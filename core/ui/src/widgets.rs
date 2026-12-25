@@ -1132,24 +1132,106 @@ pub fn hertz(freq: f32) -> String {
     }
 }
 
-/// Nawigacja po sekcjach panelu, wspólna dla integracji z wieloma stronami.
+/// Stały układ integracji. Każda strona zachowuje własną pozycję przewijania.
+pub struct PanelNavigation {
+    bar: gpui::Div,
+    horizontal: bool,
+}
+
+impl PanelNavigation {
+    pub fn status(mut self, status: Option<impl IntoElement>) -> Self {
+        if !self.horizontal {
+            self.bar = self.bar.children(status);
+        }
+        self
+    }
+}
+
+pub fn device_page(id: impl Into<SharedString>, content: impl IntoElement) -> gpui::Div {
+    div().flex().size_full().child(
+        div()
+            .id(id.into())
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .overflow_y_scroll()
+            .child(content),
+    )
+}
+
+pub fn panel_layout(
+    side: PanelNavigation,
+    page: impl Into<SharedString>,
+    content: impl IntoElement,
+) -> gpui::Div {
+    div()
+        .flex()
+        .size_full()
+        .bg(rgb(BACKGROUND))
+        .text_color(rgb(TEXT))
+        .text_sm()
+        .font_family("Segoe UI")
+        .when(side.horizontal, |layout| layout.flex_col())
+        .child(side.bar)
+        .child(
+            div()
+                .id(page.into())
+                .flex_1()
+                .min_w_0()
+                .min_h_0()
+                .overflow_y_scroll()
+                .child(content),
+        )
+}
+
+/// Nagłówek i karty w każdej integracji mają ten sam odstęp od nawigacji.
+pub fn panel_page() -> gpui::Div {
+    column().gap_4().p_6()
+}
+
+/// Nawigacja po sekcjach obsługuje też dynamiczną listę urządzeń.
+pub(crate) fn main_sidebar<T: Copy + PartialEq + 'static, P: 'static>(
+    tabs: &[(T, &'static str, Icon, &'static str)],
+    current: T,
+    cx: &mut Context<P>,
+    go: fn(&mut P, T, &mut Context<P>),
+) -> gpui::Div {
+    navigation(tabs, current, cx, go, false)
+}
+
 pub fn sidebar<T: Copy + PartialEq + 'static, P: 'static>(
     tabs: &[(T, &'static str, Icon, &'static str)],
     current: T,
     cx: &mut Context<P>,
-    go: fn(&mut P, T),
+    go: fn(&mut P, T, &mut Context<P>),
+) -> PanelNavigation {
+    let horizontal = cx.has_global::<crate::host::HubMode>();
+    PanelNavigation {
+        bar: navigation(tabs, current, cx, go, horizontal),
+        horizontal,
+    }
+}
+
+pub const SIDEBAR_WIDTH: f32 = 220.;
+
+fn navigation<T: Copy + PartialEq + 'static, P: 'static>(
+    tabs: &[(T, &'static str, Icon, &'static str)],
+    current: T,
+    cx: &mut Context<P>,
+    go: fn(&mut P, T, &mut Context<P>),
+    horizontal: bool,
 ) -> gpui::Div {
     let mut group = "";
     let mut items = Vec::new();
-    for (tab, name, symbol, part) in tabs.iter().copied() {
-        if part != group {
+    for (index, (tab, name, symbol, part)) in tabs.iter().copied().enumerate() {
+        if !horizontal && part != group {
             group = part;
             items.push(if part.is_empty() {
                 div().h(px(14.0)).into_any_element()
             } else {
                 div()
                     .px_3()
-                    .pt_3()
+                    .pt_2()
                     .pb_1()
                     .text_xs()
                     .text_color(rgb(TEXT_FAINT))
@@ -1160,10 +1242,12 @@ pub fn sidebar<T: Copy + PartialEq + 'static, P: 'static>(
         let selected = tab == current;
         items.push(
             row()
-                .id(name)
-                .gap_3()
-                .h(px(36.0))
-                .px_3()
+                .id(("section", index))
+                .gap_2()
+                .h(px(if horizontal { 32. } else { 29. }))
+                .flex_none()
+                .text_size(px(13.))
+                .px_2()
                 .rounded_md()
                 .cursor_pointer()
                 .when(selected, |this| {
@@ -1174,27 +1258,37 @@ pub fn sidebar<T: Copy + PartialEq + 'static, P: 'static>(
                         .hover(|style| style.text_color(rgb(TEXT)).bg(rgb(CARD)))
                 })
                 .on_click(cx.listener(move |panel, _, _, cx| {
-                    go(panel, tab);
+                    go(panel, tab, cx);
                     cx.notify();
                 }))
                 .child(icon(symbol, 18.0, if selected { ACCENT } else { TEXT_DIM }))
-                .child(localize(name))
+                .child(div().min_w_0().truncate().child(localize(name)))
                 .into_any_element(),
         );
     }
+    if horizontal {
+        return row()
+            .flex_none()
+            .flex_wrap()
+            .gap_1()
+            .px_4()
+            .py_2()
+            .bg(rgb(SIDEBAR))
+            .children(items);
+    }
     column()
         .flex_none()
-        .w(px(208.0))
+        .w(px(SIDEBAR_WIDTH))
         .justify_between()
         .p_3()
-        .pt_0()
+        .pt_2()
         .bg(rgb(SIDEBAR))
         .child(
             column()
                 .id("sekcje")
                 .min_h_0()
                 .overflow_y_scroll()
-                .gap(px(2.0))
+                .gap(px(1.0))
                 .children(items),
         )
 }

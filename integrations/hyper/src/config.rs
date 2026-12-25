@@ -9,12 +9,6 @@ use std::io::{self, Write};
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 
-use windows::Win32::Foundation::ERROR_SUCCESS;
-use windows::Win32::System::Registry::{
-    HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW,
-};
-use windows::core::{HSTRING, PCWSTR, w};
-
 use crate::devices::{Kind, Model};
 use crate::lighting::{Color, Lighting, Mode};
 use crate::protocol::Motion;
@@ -22,9 +16,6 @@ use crate::protocol::Motion;
 /// Rozdzielczości i częstotliwości, które rozumieją myszy.
 pub const DPI: RangeInclusive<u16> = 200..=26000;
 pub const RATES: [u16; 4] = [125, 250, 500, 1000];
-
-const RUN_KEY: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Run");
-const RUN_VALUE: PCWSTR = w!("HyperNgine");
 
 /// Panel w NGineHub i samodzielny HyperNgine używają tych samych ustawień.
 fn sibling(name: &str) -> Option<PathBuf> {
@@ -39,7 +30,17 @@ pub struct Settings {
     pub motion: Option<Motion>,
 }
 
-/// Zawartość pliku: ustawienia urządzeń według nazwy.
+/// Dla sprzętu bez numeru seryjnego system wiąże identyfikator z portem.
+/// Starsze pliki mają samą nazwę modelu, bez skrótu identyfikatora USB.
+pub fn profile_key(model: &Model, instance: &str) -> String {
+    if model.has_microphone() || instance.is_empty() {
+        model.name.to_owned()
+    } else {
+        format!("{}@{instance}", model.name)
+    }
+}
+
+/// Zawartość pliku: ustawienia według modelu i sztuki.
 #[derive(Debug, Default, PartialEq)]
 pub struct Saved {
     /// Urządzenie ostatnio pokazane w oknie.
@@ -50,16 +51,25 @@ pub struct Saved {
 }
 
 impl Saved {
+    #[cfg(test)]
     pub fn get(&self, model: &Model) -> Settings {
+        self.profile(model, model.name)
+    }
+
+    pub fn profile(&self, model: &Model, key: &str) -> Settings {
         let shared = self.microphones.filter(|_| model.kind == Kind::Microphone);
-        let own = self.devices.get(model.name).copied();
+        let own = self
+            .devices
+            .get(key)
+            .or_else(|| self.devices.get(model.name))
+            .copied();
         let mut settings = own.or(shared).unwrap_or_default();
         settings.motion = settings.motion.filter(|motion| motion.valid_for(model));
         settings
     }
 
-    pub fn set(&mut self, model: &Model, settings: Settings) {
-        self.devices.insert(model.name.into(), settings);
+    pub fn set(&mut self, key: &str, settings: Settings) {
+        self.devices.insert(key.into(), settings);
     }
 }
 
@@ -188,60 +198,41 @@ fn read(settings: &mut Settings, key: &str, value: &str) {
     }
 }
 
-/// Polecenie, które Windows ma uruchomić przy logowaniu.
-fn autostart_command() -> Option<String> {
-    let exe = sibling("hyperngine.exe")?;
-    if !exe.is_file() {
-        return None;
-    }
-    Some(format!("\"{}\" --tray", exe.display()))
-}
-
 pub fn autostart() -> bool {
-    let mut buf = [0u16; 1024];
-    let mut size = size_of_val(&buf) as u32;
-    let status = unsafe {
-        RegGetValueW(
-            HKEY_CURRENT_USER,
-            RUN_KEY,
-            RUN_VALUE,
-            RRF_RT_REG_SZ,
-            None,
-            Some(buf.as_mut_ptr().cast()),
-            Some(&mut size),
-        )
-    };
-    if status != ERROR_SUCCESS {
-        return false;
-    }
-    let len = buf.iter().position(|c| *c == 0).unwrap_or(buf.len());
-    // Wpis prowadzący do innej kopii programu nie uruchomi tej.
-    let saved = String::from_utf16_lossy(&buf[..len]);
-    autostart_command().is_some_and(|command| command.to_lowercase() == saved.to_lowercase())
+    STARTUP.enabled()
 }
 
 pub fn set_autostart(enabled: bool) {
-    unsafe {
-        if !enabled {
-            let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN_KEY, RUN_VALUE);
-        } else if let Some(command) = autostart_command() {
-            let command = HSTRING::from(command);
-            let _ = RegSetKeyValueW(
-                HKEY_CURRENT_USER,
-                RUN_KEY,
-                RUN_VALUE,
-                REG_SZ.0,
-                Some(command.as_ptr().cast()),
-                (command.len() as u32 + 1) * 2,
-            );
-        }
-    }
+    let _ = STARTUP.set(enabled);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::protocol::named;
+
+    #[test]
+    fn identical_mice_inherit_old_settings_then_keep_separate_profiles() {
+        let model = named("Pulsefire Haste 2");
+        let a = profile_key(model, "1234");
+        let b = profile_key(model, "5678");
+        let mut saved = parse("[Pulsefire Haste 2]\nmode=solid\ncolor=ff0000\ndpi=800\n");
+        let mut first = saved.profile(model, &a);
+        let second = saved.profile(model, &b);
+        assert_eq!(first, second);
+        first.motion = Some(Motion {
+            dpi: 1600,
+            rate: 500,
+        });
+        first.lighting.color = [0, 255, 0];
+        saved.set(&a, first);
+        saved.last = a.clone();
+        let restored = parse(&format(&saved));
+        assert_eq!(restored.last, a);
+        assert_eq!(restored.profile(model, &a), first);
+        assert_eq!(restored.profile(model, &b), second);
+        assert_ne!(first, second);
+    }
 
     #[test]
     fn desk_mode_uses_a_stable_ini_name() {
@@ -289,7 +280,7 @@ mod tests {
         assert_eq!(saved.get(mouse), Settings::default());
 
         // Zapis jednego mikrofonu nie zmienia ustawień pozostałych.
-        saved.set(microphone, Settings::default());
+        saved.set(microphone.name, Settings::default());
         let saved = parse(&format(&saved));
         assert_eq!(saved.get(microphone), Settings::default());
         assert_eq!(saved.get(named("DuoCast")).lighting, lighting);
@@ -332,3 +323,6 @@ mod tests {
         assert_eq!(parse(text).devices["SoloCast"], Settings::default());
     }
 }
+
+pub const STARTUP: ngine_core::startup::Startup =
+    ngine_core::startup::Startup::new("HyperNgine", "hyperngine.exe", " --tray");

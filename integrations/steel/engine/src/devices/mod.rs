@@ -11,14 +11,10 @@ use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use hidapi::{HidApi, HidDevice, HidResult};
+use ngine_core::hid;
+use ngine_core::hid::{HidDevice, HidResult};
 use steelngine_core::packet::Packet;
 use steelngine_core::{headsets, keyboards, lamps, mice, nova};
-use windows::Win32::Devices::DeviceAndDriverInstallation::{
-    CM_GET_DEVICE_INTERFACE_LIST_PRESENT, CM_Get_Device_Interface_List_SizeW,
-    CM_Get_Device_Interface_ListW, CR_SUCCESS,
-};
-use windows::core::GUID;
 
 const VENDOR: u16 = 0x1038;
 const RETRY: Duration = Duration::from_secs(2);
@@ -26,7 +22,6 @@ const RETRY: Duration = Duration::from_secs(2);
 const MAX_DRAIN: usize = 32;
 /// Tyle odstępu między poleceniami znoszą także najstarsze urządzenia.
 const GAP: Duration = Duration::from_millis(50);
-const HID: GUID = GUID::from_u128(0x4d1e55b2_f16f_11cf_88cb_001111000030);
 
 /// Jedna kolekcja HID urządzenia.
 #[derive(Clone, Debug)]
@@ -47,45 +42,23 @@ struct Seen {
 }
 
 static SEEN: Mutex<Option<Seen>> = Mutex::new(None);
-static API: Mutex<Option<HidApi>> = Mutex::new(None);
 
 /// Podłączone kolekcje HID firmy SteelSeries, same nazwy. Tanie, więc służy
 /// do wykrywania zmian.
 fn names() -> Vec<String> {
-    let mut names = Vec::new();
-    unsafe {
-        let mut length = 0;
-        let flags = CM_GET_DEVICE_INTERFACE_LIST_PRESENT;
-        if CM_Get_Device_Interface_List_SizeW(&mut length, &HID, None, flags) == CR_SUCCESS {
-            names.resize(length as usize, 0);
-            if CM_Get_Device_Interface_ListW(&HID, None, &mut names, flags) != CR_SUCCESS {
-                names.clear();
-            }
-        }
-    }
     let vendor = format!("vid_{VENDOR:04x}");
-    let names = String::from_utf16_lossy(&names).to_lowercase();
-    names
-        .split('\0')
-        .filter(|name| name.contains(&vendor))
-        .map(Into::into)
+    hid::paths()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|name| name.to_ascii_lowercase().contains(&vendor))
         .collect()
 }
 
 /// Czyta opisy kolekcji. Trwa długo, bo Windows otwiera przy tym wszystkie.
 fn enumerate() -> Vec<Found> {
-    let mut slot = API.lock().unwrap();
-    let ready = match &mut *slot {
-        Some(api) => api.refresh_devices(),
-        None => HidApi::new().map(|api| *slot = Some(api)),
-    };
-    let Some(api) = slot.as_ref().filter(|_| ready.is_ok()) else {
-        return Vec::new();
-    };
-    api.device_list()
-        // Biblioteka w Windows nie filtruje producenta, a numery innych firm
-        // mogą pokryć się z naszymi.
-        .filter(|d| d.vendor_id() == VENDOR)
+    hid::collections(VENDOR)
+        .unwrap_or_default()
+        .into_iter()
         .map(|d| Found {
             pid: d.product_id(),
             interface: d.interface_number(),
@@ -145,7 +118,7 @@ fn fit(found: &Found, interface: i32, page: u16) -> Option<u8> {
 }
 
 fn open_one(found: &Found) -> Option<HidDevice> {
-    API.lock().unwrap().as_ref()?.open_path(&found.path).ok()
+    hid::open_path(found.path.to_str().ok()?).ok()
 }
 
 /// Kolekcja, przez którą urządzenie przyjmuje polecenia.
@@ -210,11 +183,7 @@ impl<'a> Line<'a> {
 
     fn send(&mut self, packet: &Packet) -> HidResult<()> {
         thread::sleep(self.ready.saturating_duration_since(Instant::now()));
-        if packet.feature {
-            self.device.send_feature_report(&packet.raw())?;
-        } else {
-            self.device.write(&packet.raw())?;
-        }
+        hid::send(self.device, &packet.raw(), packet.feature)?;
         if packet.reply {
             self.device.read_timeout(&mut [0; 64], 200)?;
         }

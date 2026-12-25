@@ -4,28 +4,18 @@
 //! niczego nie trzeba odpytywać. Każde urządzenie, które ma coś do
 //! powiedzenia, dostaje dwa wątki: jeden pisze, drugi czyta.
 
-use std::collections::{HashMap, HashSet};
-use std::ffi::{CString, c_void};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
-use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
-
-use hidapi::{HidApi, HidDevice, HidResult};
-use windows::Win32::Devices::DeviceAndDriverInstallation::{
-    CM_GET_DEVICE_INTERFACE_LIST_PRESENT, CM_Get_Device_Interface_List_SizeW,
-    CM_Get_Device_Interface_ListW, CM_NOTIFY_ACTION, CM_NOTIFY_EVENT_DATA, CM_NOTIFY_FILTER,
-    CM_NOTIFY_FILTER_0, CM_NOTIFY_FILTER_0_0, CM_NOTIFY_FILTER_TYPE_DEVICEINTERFACE,
-    CM_Register_Notification, CM_Unregister_Notification, CR_SUCCESS, HCMNOTIFICATION,
-};
-use windows::Win32::Devices::HumanInterfaceDevice::GUID_DEVINTERFACE_HID;
-use windows::core::PCWSTR;
 
 use crate::Event;
 use crate::devices::{self, Model};
 use crate::models::MODELS;
 use crate::protocol::{self, Change, Command, Packet, Protocol};
+use ngine_core::hid::{HidDevice, HidResult, open_path, paths as present, usb_instance_for_hid};
 
 /// Świeżo podłączone urządzenie bywa jeszcze zajęte przez system.
 const RETRY: Duration = Duration::from_secs(2);
@@ -34,7 +24,8 @@ const ATTEMPTS: u32 = 5;
 pub enum Message {
     /// Zmieniło się coś w podłączonych urządzeniach.
     Changed,
-    Send(&'static Model, Command),
+    Removed(String),
+    Send(Target, Command),
     Shutdown,
 }
 
@@ -42,105 +33,12 @@ pub fn spawn(events: async_channel::Sender<Event>) -> Sender<Message> {
     let (tx, rx) = channel();
     let messages = tx.clone();
     thread::spawn(move || {
-        let watch = watch(messages);
+        let watch = ngine_core::hid::watch(move |removed| {
+            let _ = messages.send(removed.map_or(Message::Changed, Message::Removed));
+        });
         manage(rx, events, watch.is_some());
     });
     tx
-}
-
-struct Watch {
-    handle: HCMNOTIFICATION,
-    context: Arc<Sender<Message>>,
-}
-
-impl Drop for Watch {
-    fn drop(&mut self) {
-        // Po pomyślnym wyrejestrowaniu żaden callback nie użyje już context.
-        // Przy błędzie zachowujemy jedną referencję na potrzeby Windows.
-        let status = unsafe { CM_Unregister_Notification(self.handle) };
-        if status != CR_SUCCESS {
-            std::mem::forget(self.context.clone());
-            eprintln!("wyrejestrowanie powiadomień HID: {status:?}");
-        }
-    }
-}
-
-/// Prosi Windows o wiadomość przy każdym podłączeniu i odłączeniu.
-fn watch(messages: Sender<Message>) -> Option<Watch> {
-    unsafe extern "system" fn changed(
-        _: HCMNOTIFICATION,
-        context: *const c_void,
-        _: CM_NOTIFY_ACTION,
-        _: *const CM_NOTIFY_EVENT_DATA,
-        _: u32,
-    ) -> u32 {
-        let messages = unsafe { &*context.cast::<Sender<Message>>() };
-        let _ = messages.send(Message::Changed);
-        0
-    }
-    let filter = CM_NOTIFY_FILTER {
-        cbSize: size_of::<CM_NOTIFY_FILTER>() as u32,
-        FilterType: CM_NOTIFY_FILTER_TYPE_DEVICEINTERFACE,
-        u: CM_NOTIFY_FILTER_0 {
-            DeviceInterface: CM_NOTIFY_FILTER_0_0 {
-                ClassGuid: GUID_DEVINTERFACE_HID,
-            },
-        },
-        ..Default::default()
-    };
-    let context = Arc::new(messages);
-    let mut handle = HCMNOTIFICATION::default();
-    let status = unsafe {
-        CM_Register_Notification(
-            &filter,
-            Some(Arc::as_ptr(&context).cast()),
-            Some(changed),
-            &mut handle,
-        )
-    };
-    if status != CR_SUCCESS {
-        eprintln!("powiadomienia o urządzeniach: {status:?}");
-        return None;
-    }
-    Some(Watch { handle, context })
-}
-
-/// Ścieżki wszystkich podłączonych urządzeń HID. Żadnego nie otwiera.
-fn present() -> Option<Vec<String>> {
-    let mut len = 0;
-    let mut buf = vec![];
-    unsafe {
-        let flags = CM_GET_DEVICE_INTERFACE_LIST_PRESENT;
-        let class = &GUID_DEVINTERFACE_HID;
-        if CM_Get_Device_Interface_List_SizeW(&mut len, class, PCWSTR::null(), flags) != CR_SUCCESS
-        {
-            return None;
-        }
-        // Zapas na urządzenie, które pojawi się w międzyczasie.
-        buf.resize(len as usize + 1024, 0);
-        if CM_Get_Device_Interface_ListW(class, PCWSTR::null(), &mut buf, flags) != CR_SUCCESS {
-            return None;
-        }
-    }
-    Some(
-        buf.split(|c| *c == 0)
-            .filter(|path| !path.is_empty())
-            .map(String::from_utf16_lossy)
-            .collect(),
-    )
-}
-
-fn open_path(path: &str) -> HidResult<HidDevice> {
-    // disable_device_discovery jest globalne i może wywołać panic, jeśli inna
-    // integracja utworzyła już kontekst. Inicjalizujemy własny tylko raz.
-    static API: Mutex<Option<HidApi>> = Mutex::new(None);
-    let path = CString::new(path).unwrap_or_default();
-    let mut slot = API.lock().unwrap_or_else(|error| error.into_inner());
-    let api = match slot.as_ref() {
-        Some(api) => api,
-        None => slot.insert(HidApi::new()?),
-    };
-    api.open_path(&path)
 }
 
 /// Najlepsze z podłączonych urządzeń. Jeśli do fragmentu pasuje kilka części
@@ -164,24 +62,88 @@ fn locate<'a>(present: &'a [String], fragments: &[&str]) -> Option<&'a str> {
     })
 }
 
-/// Otwiera pierwsze urządzenie, którego ścieżka pasuje do podanych fragmentów.
-pub fn open(fragments: &[&str]) -> Option<HidDevice> {
-    let device = open_path(locate(&present()?, fragments)?).ok()?;
-    // Także interfejs diod może przejść do trybu aktualizacji.
-    (device.get_device_info().ok()?.release_number() > 1).then_some(device)
+/// Jedno połączenie z konkretną sztuką. Ponowne włożenie do tego samego
+/// gniazda tworzy nowy token, nawet gdy system ponownie nada tę samą ścieżkę.
+#[derive(Clone, Debug)]
+pub struct Target {
+    pub model: &'static Model,
+    pub instance: Arc<str>,
+    path: Arc<str>,
+    alive: Arc<AtomicBool>,
+}
+
+impl PartialEq for Target {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.alive, &other.alive)
+    }
+}
+
+impl Target {
+    pub fn new(model: &'static Model, instance: &str, path: &str) -> Self {
+        Self {
+            model,
+            instance: instance.into(),
+            path: path.into(),
+            alive: Arc::new(AtomicBool::new(true)),
+        }
+    }
+
+    pub fn alive(&self) -> bool {
+        self.alive.load(Ordering::Acquire)
+    }
+
+    /// Każde ponowne otwarcie sprawdza właściciela ścieżki i firmware.
+    fn open(&self) -> Option<HidDevice> {
+        if !self.alive() {
+            return None;
+        }
+        let device = open_path(&self.path).ok()?;
+        let firmware = device.get_device_info().ok()?.release_number();
+        (self.model.firmware.contains(&firmware)
+            && usb_instance_for_hid(&self.path).as_deref() == Some(&*self.instance)
+            && self.alive())
+        .then_some(device)
+    }
+
+    pub fn open_lights(&self) -> Option<HidDevice> {
+        let paths = self.model.lights.as_ref()?.paths;
+        if paths.is_empty() {
+            // Mysz, klawiatura i podkładka sterują RGB na swoim głównym HID.
+            return self.open();
+        }
+        // Niektóre mikrofony mają oddzielny kontroler o innym PID.
+        // W razie niejednoznaczności nie zgadujemy, który do nich należy.
+        let mut candidates = BTreeMap::<String, Vec<String>>::new();
+        for path in present()?
+            .into_iter()
+            .filter(|p| devices::matches(p, paths))
+        {
+            candidates
+                .entry(usb_instance_for_hid(&path)?)
+                .or_default()
+                .push(path);
+        }
+        let group = candidates.get(&*self.instance).or_else(|| {
+            if candidates.len() == 1 {
+                candidates.values().next()
+            } else {
+                None
+            }
+        })?;
+        let device = open_path(locate(group, paths)?).ok()?;
+        (self.alive() && device.get_device_info().ok()?.release_number() > 1).then_some(device)
+    }
 }
 
 struct Link {
-    model: &'static Model,
-    path: String,
+    target: Target,
     /// `None`: z tym urządzeniem nie ma o czym rozmawiać.
     commands: Option<Sender<Command>>,
-    alive: Arc<AtomicBool>,
 }
 
 impl Drop for Link {
     fn drop(&mut self) {
-        self.alive.store(false, Ordering::Relaxed);
+        self.target.alive.store(false, Ordering::Release);
         // Budzi wątek, który czeka na polecenia, żeby mógł się skończyć.
         if let Some(commands) = &self.commands {
             let _ = commands.send(Command::Poll);
@@ -209,16 +171,35 @@ fn manage(rx: Receiver<Message>, events: async_channel::Sender<Event>, watching:
             rx.recv().map_err(|_| RecvTimeoutError::Disconnected)
         };
         match message {
-            Ok(Message::Send(model, command)) => {
-                let link = links.iter().find(|link| link.model == model);
+            Ok(Message::Send(target, command)) => {
+                let link = links.iter().find(|link| link.target == target);
                 if let Some(commands) = link.and_then(|link| link.commands.as_ref()) {
                     let _ = commands.send(command);
                 }
+            }
+            Ok(Message::Removed(path)) => {
+                // Po szybkim powrocie ta sama ścieżka może być znów widoczna.
+                // Unieważniamy stare połączenie przed ponownym skanem.
+                versions.retain(|known, _| !known.eq_ignore_ascii_case(&path));
+                disconnect_path(&mut links, &path, &events);
+                (scan, attempts) = (true, ATTEMPTS);
             }
             Ok(Message::Changed) => (scan, attempts) = (true, ATTEMPTS),
             Err(RecvTimeoutError::Timeout) => scan = true,
             Ok(Message::Shutdown) | Err(RecvTimeoutError::Disconnected) => return,
         }
+    }
+}
+
+fn disconnect_path(links: &mut Vec<Link>, path: &str, events: &async_channel::Sender<Event>) {
+    if let Some(index) = links
+        .iter()
+        .position(|link| link.target.path.eq_ignore_ascii_case(path))
+    {
+        let link = links.swap_remove(index);
+        let target = link.target.clone();
+        drop(link);
+        let _ = events.send_blocking(Event::Disconnected(target));
     }
 }
 
@@ -235,74 +216,110 @@ fn rescan(
     };
     versions.retain(|path, _| present.contains(path));
     let mut complete = true;
-    // Ta sama mysz może być widoczna i przez kabel, i przez odbiornik.
-    let mut names = HashSet::new();
+    let groups = group_interfaces(present, |path| {
+        let id = usb_instance_for_hid(path);
+        complete &= id.is_some();
+        id
+    });
+    let mut wanted = Vec::new();
+    let mut claimed = HashSet::new();
+    let mut audio = HashSet::new();
     for model in MODELS {
-        let mut find = |fragments: &[&str]| {
-            let path = locate(&present, fragments)?.to_owned();
-            if !versions.contains_key(&path) {
-                match open_path(&path).and_then(|device| device.get_device_info()) {
-                    Ok(info) => versions.insert(path.clone(), info.release_number()),
-                    Err(_) => {
-                        complete = false;
-                        return None;
-                    }
-                };
+        for (instance, paths) in &groups {
+            if claimed.contains(instance) || audio.contains(model.name) {
+                continue;
             }
-            model.firmware.contains(&versions[&path]).then_some(path)
-        };
-        // Kabel ma pierwszeństwo przed odbiornikiem.
-        let wanted = find(model.control)
-            .map(|path| (path, false))
-            .or_else(|| find(model.dongle).map(|path| (path, true)))
-            .filter(|_| names.insert(model.name));
+            let mut find = |fragments: &[&str]| {
+                let path = locate(paths, fragments)?;
+                if !versions.contains_key(path) {
+                    match open_path(path).and_then(|device| device.get_device_info()) {
+                        Ok(info) => versions.insert(path.to_owned(), info.release_number()),
+                        Err(_) => {
+                            complete = false;
+                            return None;
+                        }
+                    };
+                }
+                model.firmware.contains(&versions[path]).then_some(path)
+            };
+            let candidate = find(model.control)
+                .map(|path| (path, false))
+                .or_else(|| find(model.dongle).map(|path| (path, true)));
+            if let Some((path, wireless)) = candidate {
+                claimed.insert(instance);
+                // Windows może wystawiać audio pod innym PID niż sterowanie.
+                // Dopóki nie znamy powiązania, zachowujemy jedną kartę na model.
+                if model.has_microphone() {
+                    audio.insert(model.name);
+                }
+                wanted.push((model, instance, path, wireless));
+            }
+        }
+    }
 
-        let current = links.iter().position(|link| link.model == model);
-        if current.map(|index| &links[index].path) == wanted.as_ref().map(|(path, _)| path) {
-            continue;
+    let mut previous = std::mem::take(links);
+    for (model, instance, path, wireless) in wanted {
+        let existing = previous.iter().position(|link| {
+            link.target.model == model
+                && &*link.target.instance == instance
+                && &*link.target.path == path
+        });
+        if let Some(index) = existing {
+            links.push(previous.swap_remove(index));
+        } else {
+            links.push(connect(
+                Target::new(model, instance, path),
+                wireless,
+                events,
+            ));
         }
-        if let Some(index) = current {
-            links.remove(index);
-            if wanted.is_none() {
-                let _ = events.send_blocking(Event::Disconnected(model));
-            }
-        }
-        if let Some((path, wireless)) = wanted {
-            links.push(connect(model, path, wireless, events));
-        }
+    }
+    for link in previous {
+        let target = link.target.clone();
+        drop(link);
+        let _ = events.send_blocking(Event::Disconnected(target));
     }
     complete
 }
 
-fn connect(
-    model: &'static Model,
-    path: String,
-    wireless: bool,
-    events: &async_channel::Sender<Event>,
-) -> Link {
-    let alive = Arc::new(AtomicBool::new(true));
+/// Kolekcje HID (COL) należą do jednej sztuki, nawet gdy mają różne MI.
+/// Brak potwierdzonego rodzica USB nie może oznaczać „pierwsza pasująca”.
+fn group_interfaces(
+    paths: Vec<String>,
+    mut identify: impl FnMut(&str) -> Option<String>,
+) -> BTreeMap<String, Vec<String>> {
+    let mut result = BTreeMap::<String, Vec<String>>::new();
+    for path in paths {
+        let supported = MODELS.iter().any(|model| {
+            devices::matches(&path, model.control) || devices::matches(&path, model.dongle)
+        });
+        if supported && let Some(id) = identify(&path) {
+            result.entry(id).or_default().push(path);
+        }
+    }
+    result
+}
+
+fn connect(target: Target, wireless: bool, events: &async_channel::Sender<Event>) -> Link {
     let mut commands = None;
-    if model.protocol == Protocol::None {
-        let _ = events.send_blocking(Event::Connected { model, wireless });
+    if target.model.protocol == Protocol::None {
+        let _ = events.send_blocking(Event::Connected {
+            target: target.clone(),
+            wireless,
+        });
     } else {
         let (tx, rx) = channel();
         let talk = Talk {
-            model,
-            path: path.clone(),
+            model: target.model,
+            target: target.clone(),
             wireless,
             commands: tx.clone(),
             events: events.clone(),
-            alive: alive.clone(),
         };
         commands = Some(tx);
         thread::spawn(move || talk.start(rx));
     }
-    Link {
-        model,
-        path,
-        commands,
-        alive,
-    }
+    Link { target, commands }
 }
 
 /// Rozmowa z jednym urządzeniem. Kończy ją dopiero zniknięcie ścieżki, a po
@@ -310,17 +327,15 @@ fn connect(
 #[derive(Clone)]
 struct Talk {
     model: &'static Model,
-    path: String,
+    target: Target,
     wireless: bool,
     commands: Sender<Command>,
     events: async_channel::Sender<Event>,
-    /// Gaśnie, gdy urządzenie odłączono albo znalazło się lepsze połączenie.
-    alive: Arc<AtomicBool>,
 }
 
 impl Talk {
     fn alive(&self) -> bool {
-        self.alive.load(Ordering::Relaxed)
+        self.target.alive()
     }
 
     fn report(&self, changes: impl IntoIterator<Item = Change>) {
@@ -328,21 +343,26 @@ impl Talk {
             if !self.alive() {
                 return;
             }
-            let _ = self.events.send_blocking(Event::Change(self.model, change));
+            let _ = self
+                .events
+                .send_blocking(Event::Change(self.target.clone(), change));
         }
     }
 
     fn start(self, rx: Receiver<Command>) {
         // Stan czytamy, zanim ruszy podświetlenie: oba idą tym samym kanałem.
-        let status = read_status(self.model);
+        let status = read_status(&self.target);
         // Odczyt musi czekać, zanim padnie pierwsze pytanie.
         let speaks = self.model.protocol.speaks();
-        let mut device = speaks.then(|| self.open()).flatten();
+        let mut device = speaks.then(|| self.target.open()).flatten();
         if !self.alive() {
             return;
         }
-        let (model, wireless) = (self.model, self.wireless);
-        let connected = Event::Connected { model, wireless };
+        let wireless = self.wireless;
+        let connected = Event::Connected {
+            target: self.target.clone(),
+            wireless,
+        };
         let _ = self.events.send_blocking(connected);
         self.report(status.into_iter().flatten());
         let _ = self.commands.send(Command::Refresh);
@@ -358,21 +378,11 @@ impl Talk {
                 return;
             }
             thread::sleep(RETRY);
-            device = self.open();
+            device = self.target.open();
             if device.is_some() && self.alive() {
                 let _ = self.commands.send(Command::Refresh);
             }
         }
-    }
-
-    /// Po błędzie ta sama ścieżka może prowadzić do innej wersji firmware.
-    fn open(&self) -> Option<HidDevice> {
-        if !self.alive() {
-            return None;
-        }
-        let device = open_path(&self.path).ok()?;
-        let firmware = device.get_device_info().ok()?.release_number();
-        self.model.firmware.contains(&firmware).then_some(device)
     }
 
     /// Czeka na raporty aż do pierwszego błędu.
@@ -430,7 +440,7 @@ impl Talk {
                 // Drugie podejście na wypadek, gdyby otwarte połączenie padło.
                 for _ in 0..2 {
                     if device.is_none() {
-                        device = self.open();
+                        device = self.target.open();
                     }
                     match &device {
                         Some(open) if self.send(open, &packet).is_ok() => break,
@@ -460,18 +470,19 @@ impl Talk {
 
 pub fn send(device: &HidDevice, packet: &Packet) -> HidResult<()> {
     match packet {
-        Packet::Output(bytes) => device.write(bytes).map(drop),
-        Packet::Feature(bytes) | Packet::Ask(bytes) => device.send_feature_report(bytes),
+        Packet::Output(bytes) => ngine_core::hid::send(device, bytes, false),
+        Packet::Feature(bytes) | Packet::Ask(bytes) => ngine_core::hid::send(device, bytes, true),
     }
 }
 
 /// Stan początkowy QuadCast S. Inne modele odpowiadają na zwykłe pytania.
-fn read_status(model: &Model) -> Option<[Change; 2]> {
+fn read_status(target: &Target) -> Option<[Change; 2]> {
+    let model = target.model;
     let Protocol::ReportsOnly { acknowledged, .. } = model.protocol else {
         return None;
     };
-    let device = open(model.lights.as_ref()?.paths)?;
-    device.send_feature_report(&protocol::STATUS_REQUEST).ok()?;
+    let device = target.open_lights()?;
+    ngine_core::hid::send(&device, &protocol::STATUS_REQUEST, true).ok()?;
     let mut report = [0u8; 65];
     let mut len = 0;
     for _ in 0..=acknowledged as u8 {
@@ -485,6 +496,49 @@ fn read_status(model: &Model) -> Option<[Change; 2]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn identical_hid_paths_are_grouped_by_usb_parent_or_rejected_if_unknown() {
+        let paths = ["second", "unknown", "first"]
+            .map(|serial| format!(r"\\?\HID#VID_03F0&PID_0B97&MI_02#{serial}#{{4d1e55b2}}"));
+        let groups = group_interfaces(paths.to_vec(), |path| {
+            if path == paths[2] {
+                Some("A".into())
+            } else if path == paths[0] {
+                Some("B".into())
+            } else {
+                None
+            }
+        });
+        assert_eq!(groups.len(), 2);
+        assert_eq!(groups["A"], [paths[2].clone()]);
+        assert_eq!(groups["B"], [paths[0].clone()]);
+    }
+
+    #[test]
+    fn removal_invalidates_only_that_connection_even_after_fast_reconnect() {
+        let model = crate::protocol::named("Pulsefire Haste 2");
+        let a = Target::new(model, "a", "HID#A");
+        let b = Target::new(model, "b", "HID#B");
+        let (events, rx) = async_channel::unbounded();
+        let mut links = vec![
+            Link {
+                target: a.clone(),
+                commands: None,
+            },
+            Link {
+                target: b.clone(),
+                commands: None,
+            },
+        ];
+        disconnect_path(&mut links, "hid#a", &events);
+        assert!(matches!(rx.try_recv(), Ok(Event::Disconnected(target)) if target == a));
+        assert!(!a.alive());
+        assert!(b.alive());
+        assert_eq!(links.len(), 1);
+        assert_eq!(links[0].target, b);
+        assert_ne!(a, Target::new(model, "a", "HID#A"));
+    }
 
     #[test]
     fn earlier_fragments_win() {

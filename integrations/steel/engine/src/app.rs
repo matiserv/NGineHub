@@ -1,6 +1,7 @@
 //! Serce silnika: jeden wątek, który zna ustawienia i stan, a całą resztą
 //! steruje przez kolejki.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, SyncSender, TrySendError, sync_channel};
@@ -92,8 +93,7 @@ pub struct App {
     headset_sent: Option<Headset>,
     lights: Sender<lights::Command>,
     scene: Scene,
-    mouse_applied: Option<Mouse>,
-    mouse_saved: Option<Mouse>,
+    mouse_applied: BTreeMap<u64, Mouse>,
     mouse_at: Option<Instant>,
     runner: Runner,
     keys: Keys,
@@ -305,8 +305,7 @@ impl App {
             headset_sent: None,
             lights,
             scene,
-            mouse_applied: None,
-            mouse_saved: None,
+            mouse_applied: BTreeMap::new(),
             mouse_at: None,
             runner,
             keys: Keys::default(),
@@ -390,19 +389,29 @@ impl App {
                 } else {
                     self.apply();
                 }
-                let _ = self.lights.send(lights::Command::Resend);
             }
-            Event::Mouse(mouse::Event::Battery(battery)) => self.state.mouse_battery = battery,
-            Event::Mouse(mouse::Event::Present(present)) => {
-                self.state.mouse = present;
-                self.mouse_applied = None;
-                if present.is_some_and(|pid| self.config.adopt_mouse(pid)) {
-                    self.mouse_saved = None;
+            Event::Mouse(mouse::Event::Battery(session, battery)) => {
+                if let Some(mouse) = self.state.mice.iter_mut().find(|m| m.session == session) {
+                    mouse.battery = battery;
+                    self.selected_mouse();
+                }
+            }
+            Event::Mouse(mouse::Event::Awake(session)) => {
+                self.mouse_applied.remove(&session);
+                self.mouse_at = Some(Instant::now() + SETTLE);
+                let _ = self.lights.send(lights::Command::MouseAwake(session));
+            }
+            Event::Mouse(mouse::Event::Present(devices)) => {
+                self.mouse_applied
+                    .retain(|session, _| devices.iter().any(|m| m.session == *session));
+                self.state.mice = devices;
+                let changed = self.config.attach_mice(&self.state.mice);
+                self.selected_mouse();
+                if changed {
                     self.config_changed_here();
                 } else {
                     self.apply();
                 }
-                let _ = self.lights.send(lights::Command::Resend);
             }
             Event::Lamp(present) => {
                 self.state.lamp = present;
@@ -411,7 +420,6 @@ impl App {
                 } else {
                     self.apply();
                 }
-                let _ = self.lights.send(lights::Command::Resend);
             }
             Event::Joined(panel) => {
                 let _ = panel.try_send(Update::Config(Box::new(self.config.clone())));
@@ -498,9 +506,38 @@ impl App {
         self.config_changed_here();
     }
 
+    fn selected_mouse(&mut self) {
+        let current = self
+            .state
+            .mice
+            .iter()
+            .find(|m| Some(&m.instance) == self.config.mouse_instance.as_ref());
+        self.state.mouse = current.map(|m| m.pid);
+        self.state.mouse_battery = current.and_then(|m| m.battery);
+    }
+
     fn command(&mut self, command: Command) {
         match command {
-            Command::Config(config) => {
+            Command::SelectMouse(id) => {
+                if self.state.mice.iter().any(|m| m.instance == id) && self.config.select_mouse(&id)
+                {
+                    self.selected_mouse();
+                    self.config_changed_here();
+                }
+            }
+            Command::Config(mut config) => {
+                // Opóźniona wiadomość z innego panelu nie może przejąć nowo
+                // wybranej myszy ani nadpisać profili pozostałych urządzeń.
+                if config.mouse_instance != self.config.mouse_instance
+                    || config.mouse.model != self.config.mouse.model
+                {
+                    self.broadcast(Update::Config(Box::new(self.config.clone())));
+                    return;
+                }
+                config
+                    .others
+                    .mouse_instances
+                    .clone_from(&self.config.others.mouse_instances);
                 self.config.replace(*config);
                 self.save_at = Some(Instant::now() + SETTLE);
                 self.apply();
@@ -546,8 +583,7 @@ impl App {
     /// Włącza tylko te odczyty, z których ktoś korzysta.
     fn want(&self) {
         let needs = display::needs(&self.config, &self.state);
-        let lights = [&self.scene.keyboard, &self.scene.mouse, &self.scene.lamp];
-        let dancing = lights.iter().any(|l| l.effect.needs_sound());
+        let dancing = self.scene.lighting().any(|l| l.effect.needs_sound());
         self.wanted
             .music
             .store(needs.music || self.viewing, Relaxed);
@@ -604,7 +640,13 @@ impl App {
             self.scene = scene.clone();
             let _ = self.lights.send(lights::Command::Scene(Box::new(scene)));
         }
-        if self.mouse_applied.as_ref() != Some(&hardware(&config.mouse)) && config.mouse.managed {
+        if self.state.mice.iter().any(|device| {
+            config.mouse_for(&device.instance).is_some_and(|m| {
+                m.managed
+                    && !m.untouched
+                    && self.mouse_applied.get(&device.session) != Some(&hardware(m))
+            })
+        }) {
             self.mouse_at = Some(Instant::now() + SETTLE);
         }
         let keys = Keys {
@@ -773,24 +815,22 @@ impl App {
     }
 
     fn apply_mouse(&mut self) {
-        let mouse = hardware(&self.effective().mouse);
-        // Bez myszy ustawienia poczekają na nią tutaj.
-        if !mouse.managed
-            || mouse.untouched
-            || self.state.mouse.is_none()
-            || self.mouse_applied.as_ref() == Some(&mouse)
-        {
-            return;
+        let config = self.effective();
+        for device in &self.state.mice {
+            let Some(mouse) = config.mouse_for(&device.instance) else {
+                continue;
+            };
+            if !mouse.managed || mouse.untouched || mouse.model != mice::family(device.pid) {
+                continue;
+            }
+            let settings = hardware(mouse);
+            if self.mouse_applied.get(&device.session) != Some(&settings) {
+                let command = mouse::Command::Apply(device.session, Box::new(settings.clone()));
+                if self.mouse.send(command).is_ok() {
+                    self.mouse_applied.insert(device.session, settings);
+                }
+            }
         }
-        // W pamięci myszy zapisujemy tylko zwykłe ustawienia, nie te z gry.
-        let own = hardware(&self.config.mouse);
-        let save = mouse == own && self.mouse_saved.as_ref() != Some(&own);
-        let command = mouse::Command::Apply(Box::new(mouse.clone()), save);
-        let _ = self.mouse.send(command);
-        if save {
-            self.mouse_saved = Some(own);
-        }
-        self.mouse_applied = Some(mouse);
     }
 
     fn publish(&mut self) {
@@ -876,12 +916,13 @@ fn is_user_program(exe: &str) -> bool {
     !OWN.contains(&program_key(exe).as_str())
 }
 
-fn scene(config: &Config, state: &State) -> Scene {
-    let mouse = state.mouse.and_then(mice::find);
+pub(super) fn scene(config: &Config, state: &State) -> Scene {
     let keyboard = state.keyboard.and_then(keyboards::find);
     let lamp = state.lamp.and_then(lamps::find);
     let known = |pid| config.trust_models || catalog::is_verified(pid);
     Scene {
+        keyboard_pid: state.keyboard,
+        lamp_pid: state.lamp,
         keyboard: keyboard
             .map(|_| config.keyboard.lighting.clone())
             .unwrap_or_default(),
@@ -889,11 +930,25 @@ fn scene(config: &Config, state: &State) -> Scene {
             .map(|_| config.keyboard.keys.clone())
             .unwrap_or_default(),
         full: keyboard.is_some_and(|k| k.full),
-        mouse: mouse
-            .filter(|m| !m.zones.is_empty())
-            .map(|_| config.mouse.lighting.clone())
-            .unwrap_or_default(),
-        spots: mouse.map(|m| m.spots()).unwrap_or_default(),
+        mice: state
+            .mice
+            .iter()
+            .filter_map(|device| {
+                let profile = mice::find(device.pid)?;
+                let settings = config.mouse_for(&device.instance)?;
+                if profile.zones.is_empty() || settings.model != mice::family(device.pid) {
+                    return None;
+                }
+                Some(lights::MouseLight {
+                    pid: device.pid,
+                    instance: device.instance.clone(),
+                    session: device.session,
+                    lighting: settings.lighting.clone(),
+                    spots: profile.spots(),
+                    known: known(device.pid),
+                })
+            })
+            .collect(),
         lamp: lamp
             .filter(|m| {
                 !m.is_headset() || !steelngine_core::effects::animated(&config.lamp.lighting)
@@ -902,10 +957,10 @@ fn scene(config: &Config, state: &State) -> Scene {
             .unwrap_or_default(),
         lamps: lamp.map_or(0, |l| l.zones),
         keyboard_known: state.keyboard.is_some_and(known),
-        mouse_known: state.mouse.is_some_and(known),
+        lamp_known: state.lamp.is_some_and(known),
         lamp_still: lamp.is_some_and(|l| l.is_headset()),
         count_keys: display::needs(config, state).keys,
-        sleep: if keyboard.is_some() || mouse.is_some() || lamp.is_some() {
+        sleep: if keyboard.is_some() || !state.mice.is_empty() || lamp.is_some() {
             config.lights_sleep
         } else {
             0
@@ -943,7 +998,7 @@ mod tests {
         config.lamp.lighting.effect = Effect::Wave;
         let disconnected = scene(&config, &State::default());
         assert_eq!(disconnected.keyboard.effect, Effect::Device);
-        assert_eq!(disconnected.mouse.effect, Effect::Device);
+        assert!(disconnected.mice.is_empty());
         assert_eq!(disconnected.lamp.effect, Effect::Device);
         assert_eq!(disconnected.sleep, 0);
         let state = State {

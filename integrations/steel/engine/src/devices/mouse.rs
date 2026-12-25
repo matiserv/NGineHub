@@ -1,155 +1,234 @@
 //! Myszy: czułość, odświeżanie, przyciski, światła i bateria.
 
+use std::collections::BTreeMap;
+use std::ffi::CString;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use hidapi::{HidDevice, HidResult};
+use ngine_core::adapters::usb_instance_for_hid;
+use ngine_core::hid::{HidDevice, HidResult};
+use steelngine_core::ConnectedMouse;
 use steelngine_core::config::{Mouse, Rgb};
 use steelngine_core::mice::{self, Profile};
 
-use super::{GAP, Line, RETRY, open, plugged};
+use super::{Found, GAP, Line, RETRY, fit, found, open_one};
 
-const IDLE: Duration = Duration::from_secs(2);
 const BATTERY: Duration = Duration::from_secs(60);
 
 pub enum Command {
-    /// Ustawienia myszy. `true` zapisuje je też w jej pamięci.
-    Apply(Box<Mouse>, bool),
-    /// Kolory stref w kolejności, w jakiej zna je mysz.
-    Colors(Vec<Rgb>),
+    Apply(u64, Box<Mouse>),
+    Colors(u64, Vec<Rgb>),
+    Release(u64),
     Quit,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Debug)]
 pub enum Event {
-    /// Podłączony model. Przychodzi też, gdy mysz się obudzi.
-    Present(Option<u16>),
-    Battery(Option<(u8, bool)>),
+    Present(Vec<ConnectedMouse>),
+    Battery(u64, Option<(u8, bool)>),
+    Awake(u64),
 }
 
-/// Mysz na kablu ma pierwszeństwo przed odbiornikiem radiowym.
-fn choose() -> Option<u16> {
-    let models = || mice::profiles().iter().flat_map(|p| &p.models);
-    let radio = |name: &str| name.contains("(bezprzewodowo)");
-    let cable = models().filter(|(_, name)| !radio(name));
-    plugged(
-        cable
-            .chain(models().filter(|(_, name)| radio(name)))
-            .map(|(pid, _)| *pid),
-    )
-}
-
-pub fn spawn(emit: impl Fn(Event) + Send + 'static) -> (Sender<Command>, JoinHandle<()>) {
-    let (tx, rx) = channel();
-    let thread = thread::spawn(move || {
-        let mut settings: Option<(Box<Mouse>, bool)> = None;
-        loop {
-            let chosen = choose().and_then(|pid| Some((pid, mice::find(pid)?)));
-            let device = chosen.and_then(|(pid, profile)| open(pid, profile.interface, 0xffc0));
-            if let (Some((pid, profile)), Some(device)) = (chosen, device) {
-                // Czekające ustawienia mogą należeć do innego modelu.
-                if settings
-                    .as_ref()
-                    .is_some_and(|(m, _)| m.model != mice::family(pid))
-                {
-                    settings = None;
-                }
-                emit(Event::Present(Some(pid)));
-                if serve(&device, pid, profile, &rx, &mut settings, &emit).is_ok() {
-                    return;
-                }
-                emit(Event::Battery(None));
-                emit(Event::Present(None));
-            }
-            match rx.recv_timeout(RETRY) {
-                Ok(Command::Quit) => return,
-                Ok(Command::Apply(mouse, save)) => settings = Some((mouse, save)),
-                _ => {}
-            }
+/// Wybieramy najlepszą kolekcję oddzielnie dla każdego fizycznego USB.
+/// Brak powiązania oznacza brak sterowania, nigdy pierwszą mysz o tym PID.
+fn collections<'a>(
+    entries: &'a [Found],
+    identify: impl Fn(&str) -> Option<String>,
+) -> BTreeMap<String, &'a Found> {
+    let mut best = BTreeMap::new();
+    for entry in entries {
+        let Some(profile) = mice::find(entry.pid) else {
+            continue;
+        };
+        let Some(rank) = fit(entry, profile.interface, 0xffc0) else {
+            continue;
+        };
+        let Some(id) = entry.path.to_str().ok().and_then(&identify) else {
+            continue;
+        };
+        let candidate = (rank, &entry.path, entry);
+        let current = best.entry(id).or_insert(candidate);
+        if (rank, &entry.path) < (current.0, current.1) {
+            *current = candidate;
         }
-    });
-    (tx, thread)
+    }
+    best.into_iter()
+        .map(|(id, (_, _, entry))| (id, entry))
+        .collect()
 }
 
-/// `Ok`: koniec pracy. `Err`: mysz odłączona albo podłączono lepszą.
-fn serve(
-    device: &HidDevice,
-    pid: u16,
-    profile: &Profile,
-    commands: &Receiver<Command>,
-    settings: &mut Option<(Box<Mouse>, bool)>,
-    emit: &impl Fn(Event),
-) -> HidResult<()> {
-    // Rival 5 sprawdziliśmy na sprzęcie i nadąża bez odstępów.
-    let gap = if pid == mice::RIVAL_5 {
-        Duration::ZERO
-    } else {
-        GAP
-    };
-    let mut line = Line::new(device, gap);
-    let mut shown: Option<Vec<Rgb>> = None;
-    let mut battery: Option<(u8, bool)> = None;
-    let mut battery_at = profile.battery_query().map(|_| Instant::now());
-    loop {
-        // Zmiana, która przyszła przy odłączonej myszy, czeka na nią tutaj.
-        if let Some((mouse, save)) = settings.take()
+#[derive(Default)]
+struct Pending {
+    settings: Option<Box<Mouse>>,
+    colors: Option<Vec<Rgb>>,
+    release: bool,
+}
+
+impl Pending {
+    fn accept(&mut self, session: u64, command: Command) {
+        match command {
+            Command::Apply(to, mouse) if session == to => self.settings = Some(mouse),
+            Command::Colors(to, colors) if session == to => self.colors = Some(colors),
+            Command::Release(to) if session == to => {
+                self.colors = None;
+                self.release = true;
+            }
+            _ => {}
+        }
+    }
+}
+
+struct Connection {
+    mouse: ConnectedMouse,
+    path: CString,
+    device: HidDevice,
+    profile: &'static Profile,
+    next_packet: Instant,
+    battery_at: Option<Instant>,
+    shown: Option<Vec<Rgb>>,
+    pending: Pending,
+}
+
+impl Connection {
+    fn open(instance: &str, entry: &Found, session: u64) -> Option<Self> {
+        let profile = mice::find(entry.pid)?;
+        let device = open_one(entry)?;
+        // Między skanem a otwarciem kontroler mógł się zmienić.
+        if usb_instance_for_hid(entry.path.to_str().ok()?).as_deref() != Some(instance) {
+            return None;
+        }
+        Some(Self {
+            mouse: ConnectedMouse {
+                instance: instance.to_owned(),
+                pid: entry.pid,
+                session,
+                battery: None,
+            },
+            path: entry.path.clone(),
+            device,
+            profile,
+            next_packet: Instant::now(),
+            battery_at: profile.battery_query().map(|_| Instant::now()),
+            shown: None,
+            pending: Pending::default(),
+        })
+    }
+
+    fn flush(&mut self, emit: &impl Fn(Event)) -> HidResult<()> {
+        let pid = self.mouse.pid;
+        let gap = if pid == mice::RIVAL_5 {
+            Duration::ZERO
+        } else {
+            GAP
+        };
+        let mut line = Line::new(&self.device, gap);
+        line.ready = self.next_packet;
+        let pending = std::mem::take(&mut self.pending);
+        if let Some(mouse) = pending.settings
             && mouse.model == mice::family(pid)
         {
-            let mut packets = profile.setup(&mouse);
-            if save {
-                packets.push(profile.save());
-            }
-            if let Err(error) = line.send_all(&packets) {
-                *settings = Some((mouse, save));
-                return Err(error);
-            }
+            // Profile utrwala plik SteelNgine. Przełączenie egzemplarza,
+            // gry lub ponowne podłączenie nie zapisuje pamięci myszy.
+            line.send_all(&self.profile.setup(&mouse))?;
         }
-        if battery_at.is_some_and(|at| Instant::now() >= at) {
-            let now = read_battery(&mut line, profile)?;
-            if now != battery {
-                emit(Event::Battery(now));
-                if battery.is_none() && shown.is_some() {
-                    // Obudzona mysz nie pamięta naszych kolorów.
-                    shown = None;
-                    emit(Event::Present(Some(pid)));
+        if pending.release {
+            self.shown = None;
+        }
+        if let Some(colors) = pending.colors
+            && colors.len() == self.profile.zones.len()
+        {
+            if self.shown.is_none() {
+                line.send_all(&self.profile.steady())?;
+            }
+            line.send_all(&self.profile.colors(&colors, self.shown.as_deref()))?;
+            self.shown = Some(colors);
+        }
+        if self.battery_at.is_some_and(|at| Instant::now() >= at) {
+            let battery = read_battery(&mut line, self.profile)?;
+            if battery != self.mouse.battery {
+                if self.mouse.battery.is_none() {
+                    self.shown = None;
+                    emit(Event::Awake(self.mouse.session));
                 }
-                battery = now;
+                self.mouse.battery = battery;
+                emit(Event::Battery(self.mouse.session, battery));
             }
             let wait = if battery.is_some() {
                 BATTERY
             } else {
                 BATTERY / 6
             };
-            battery_at = Some(Instant::now() + wait);
+            self.battery_at = Some(Instant::now() + wait);
         }
-        let first = match commands.recv_timeout(IDLE) {
-            Ok(command) => command,
-            Err(RecvTimeoutError::Timeout) => {
-                device.get_product_string()?;
-                if choose() != Some(pid) {
-                    return Err(hidapi::HidError::HidApiErrorEmpty);
+        self.next_packet = line.ready;
+        Ok(())
+    }
+}
+
+pub fn spawn(emit: impl Fn(Event) + Send + 'static) -> (Sender<Command>, JoinHandle<()>) {
+    let (tx, rx) = channel();
+    let thread = thread::spawn(move || run(rx, emit));
+    (tx, thread)
+}
+
+fn run(rx: Receiver<Command>, emit: impl Fn(Event)) {
+    let mut connected = BTreeMap::<String, Connection>::new();
+    let mut session = 0u64;
+    let mut scan_at = Instant::now();
+    loop {
+        let mut changed = false;
+        if Instant::now() >= scan_at {
+            let entries = found();
+            let candidates = collections(&entries, usb_instance_for_hid);
+            connected.retain(|id, current| {
+                let keep = candidates.get(id).is_some_and(|entry| {
+                    current.path == entry.path && current.device.get_product_string().is_ok()
+                });
+                changed |= !keep;
+                keep
+            });
+            for (id, entry) in candidates {
+                if !connected.contains_key(&id) {
+                    session += 1;
+                    if let Some(device) = Connection::open(&id, entry, session) {
+                        connected.insert(id, device);
+                        changed = true;
+                    }
                 }
-                continue;
             }
-            Err(_) => return Ok(()),
-        };
-        let mut colors = None;
-        for command in std::iter::once(first).chain(commands.try_iter()) {
-            match command {
-                Command::Apply(mouse, save) => *settings = Some((mouse, save)),
-                Command::Colors(c) => colors = Some(c),
-                Command::Quit => return Ok(()),
+            scan_at = Instant::now() + RETRY;
+        }
+        if changed {
+            publish(&connected, &emit);
+        }
+
+        let first = rx.recv_timeout(scan_at.saturating_duration_since(Instant::now()));
+        if matches!(first, Err(RecvTimeoutError::Disconnected)) {
+            return;
+        }
+        // Ograniczony pakiet zmian gwarantuje skan hotplug także przy animacji.
+        for command in first.into_iter().chain(rx.try_iter()).take(128) {
+            let target = match command {
+                Command::Apply(id, _) | Command::Colors(id, _) | Command::Release(id) => id,
+                Command::Quit => return,
+            };
+            if let Some(current) = connected.values_mut().find(|c| c.mouse.session == target) {
+                current.pending.accept(target, command);
             }
         }
-        if let Some(colors) = colors {
-            if shown.is_none() {
-                line.send_all(&profile.steady())?;
-            }
-            line.send_all(&profile.colors(&colors, shown.as_deref()))?;
-            shown = Some(colors);
+        let count = connected.len();
+        connected.retain(|_, current| current.flush(&emit).is_ok());
+        if connected.len() != count {
+            publish(&connected, &emit);
         }
     }
+}
+
+fn publish(connected: &BTreeMap<String, Connection>, emit: &impl Fn(Event)) {
+    let mut list: Vec<_> = connected.values().map(|c| c.mouse.clone()).collect();
+    list.sort_by_key(|mouse| mouse.pid);
+    emit(Event::Present(list));
 }
 
 fn read_battery(line: &mut Line, profile: &Profile) -> HidResult<Option<(u8, bool)>> {
@@ -169,4 +248,52 @@ fn read_battery(line: &mut Line, profile: &Profile) -> HidResult<Option<(u8, boo
     })?;
     let read = line.device.read_timeout(&mut reply, 200)?;
     Ok(profile.battery(&reply[..read]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn picks_a_vendor_collection_for_each_instance_and_never_guesses() {
+        let interface = mice::find(mice::RIVAL_5).unwrap().interface;
+        let entry = |path: &str, page| Found {
+            pid: mice::RIVAL_5,
+            interface,
+            page,
+            usage: 1,
+            path: CString::new(path).unwrap(),
+            name: "Rival 5".to_string(),
+        };
+        let entries = [
+            entry("a-alt", 0xff00),
+            entry("b", 0xffc0),
+            entry("unknown", 0xffc0),
+            entry("a", 0xffc0),
+        ];
+        let chosen = collections(&entries, |path| match path {
+            "a-alt" | "a" => Some("first".into()),
+            "b" => Some("second".into()),
+            _ => None,
+        });
+        assert_eq!(chosen.len(), 2);
+        assert_eq!(chosen["first"].path.to_str().unwrap(), "a");
+        assert_eq!(chosen["second"].path.to_str().unwrap(), "b");
+    }
+
+    #[test]
+    fn replug_rejects_all_commands_of_old_session_even_when_pid_matches() {
+        let mut pending = Pending::default();
+        pending.accept(2, Command::Apply(1, Box::default()));
+        pending.accept(2, Command::Colors(1, vec![Rgb(1, 2, 3)]));
+        pending.accept(2, Command::Release(1));
+        assert!(pending.settings.is_none());
+        assert!(pending.colors.is_none());
+        assert!(!pending.release);
+        pending.accept(2, Command::Apply(2, Box::default()));
+        pending.accept(2, Command::Colors(2, vec![Rgb(3, 2, 1)]));
+        pending.accept(2, Command::Release(1));
+        assert_eq!(pending.settings.unwrap().model, mice::RIVAL_5);
+        assert_eq!(pending.colors.unwrap(), [Rgb(3, 2, 1)]);
+    }
 }

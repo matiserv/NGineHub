@@ -12,6 +12,8 @@
   "hyper.full": "Batterie chargée.",
   "hyper.desk": "Bureau",
   "hyper.no_device": "Aucun appareil",
+  "hyper.devices": "Appareils",
+  "hyper.model": "Modèle",
   "hyper.none": "Aucun",
   "hyper.pattern": "Directivité",
   "hyper.mic_gain": "Gain du micro",

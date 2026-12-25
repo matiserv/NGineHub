@@ -183,7 +183,7 @@ fn run(mut command: Command, name: &str, seconds: u64) -> io::Result<()> {
     }
 }
 
-fn verified(directory: &Path) -> bool {
+pub(super) fn verified(directory: &Path) -> bool {
     tree_hash(directory).is_ok_and(|hash| hash == TREE_SHA256)
 }
 

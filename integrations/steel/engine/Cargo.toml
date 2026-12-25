@@ -13,7 +13,6 @@ anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 deep_filter = { git = "https://github.com/Rikorose/DeepFilterNet", rev = "7b14b895fe7fc42cab72b4a4c1e49c982bd6404b", default-features = false, features = ["tract", "default-model-ll"] }
-hidapi = { version = "2.6", default-features = false, features = ["windows-native"] }
 ndarray = "0.15"
 # DeepFilterNet kompiluje się tylko z tą wersją tract; nowsze zmieniły API.
 tract-core = "=0.21.4"

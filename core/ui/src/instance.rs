@@ -15,10 +15,19 @@ fn signal(id: &str, action: &str) -> HSTRING {
 }
 
 pub fn claim(id: &'static str, nav: Navigation) -> windows::core::Result<bool> {
+    register(id, nav, true)
+}
+
+/// Synchronizacja w tle nie otwiera okna działającej aplikacji samodzielnej.
+pub fn claim_background(id: &'static str, nav: Navigation) -> windows::core::Result<bool> {
+    register(id, nav, false)
+}
+
+fn register(id: &'static str, nav: Navigation, activate: bool) -> windows::core::Result<bool> {
     unsafe {
         let show = CreateEventW(None, false, false, &signal(id, "show"))?;
         if GetLastError() == ERROR_ALREADY_EXISTS {
-            let result = SetEvent(show);
+            let result = if activate { SetEvent(show) } else { Ok(()) };
             CloseHandle(show)?;
             result?;
             return Ok(false);

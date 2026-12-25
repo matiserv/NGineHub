@@ -95,3 +95,46 @@ pub fn start_engine(file: &str) {
         let _ = Process::new(exe.with_file_name(file)).spawn();
     }
 }
+
+/// Sprawdzenie i uruchomienie z panelu RGB odbywają się na wątku roboczym.
+pub fn ensure_engine(
+    connect: fn() -> std::io::Result<(ipc::Sender, ipc::Receiver)>,
+    file: &str,
+) -> bool {
+    ensure_engine_with(connect, file, &[])
+}
+
+/// Gotowość potwierdza połączenie z silnikiem. Sam start procesu może
+/// się udać również wtedy, gdy brakuje mu biblioteki lub nie może otworzyć IPC.
+pub fn ensure_engine_with(
+    connect: fn() -> std::io::Result<(ipc::Sender, ipc::Receiver)>,
+    file: &str,
+    args: &[&str],
+) -> bool {
+    if engine_is_running(connect) {
+        return true;
+    }
+    let Ok(mut child) = std::env::current_exe()
+        .and_then(|exe| Process::new(exe.with_file_name(file)).args(args).spawn())
+    else {
+        return false;
+    };
+    for _ in 0..50 {
+        thread::sleep(Duration::from_millis(100));
+        if engine_is_running(connect) {
+            return true;
+        }
+        if child.try_wait().is_ok_and(|status| status.is_some()) {
+            return false;
+        }
+    }
+    false
+}
+
+pub fn engine_is_running(connect: fn() -> std::io::Result<(ipc::Sender, ipc::Receiver)>) -> bool {
+    let Ok((mut tx, _)) = connect() else {
+        return false;
+    };
+    let _ = tx.finish();
+    true
+}

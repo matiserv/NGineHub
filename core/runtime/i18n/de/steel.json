@@ -332,7 +332,7 @@
   "steel.mouse.lighting": "Beleuchtung",
   "steel.mouse.reset": "Schließe die Maus erneut an, um den Werkseffekt wieder zu sehen.",
   "steel.mouse.control": "Maus hier steuern",
-  "steel.mouse.control_info": "Ist die Option aus, behält die Maus ihre GG-Einstellungen. Beim Aktivieren werden die neuen Einstellungen auch auf der Maus gespeichert.",
+  "steel.mouse.control_info": "Wenn diese Option deaktiviert ist, ändert SteelNgine weder Empfindlichkeit noch Tasten. Jede Maus hat ein eigenes Profil auf diesem PC.",
   "steel.mouse.onboard": "Die Maus nutzt noch ihren internen Speicher. Die erste Änderung an Empfindlichkeit, Abfragerate oder Tasten überträgt alle Einstellungen dieser Seite auf die Maus.",
   "steel.mouse.pad": "Mauspad — {}",
   "steel.mouse.pad_info": "Mauspad-Befehle stammen aus der Community-Dokumentation und wurden nicht am Gerät getestet.",

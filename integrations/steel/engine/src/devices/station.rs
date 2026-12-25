@@ -4,7 +4,7 @@ use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use hidapi::{HidDevice, HidResult};
+use ngine_core::hid::{HidDevice, HidResult};
 use ngine_oled::Bitmap;
 use steelngine_core::nova::{self, NovaSetting, NovaState};
 

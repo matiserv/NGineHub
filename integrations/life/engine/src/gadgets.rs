@@ -2,7 +2,8 @@
 
 use std::collections::BTreeMap;
 use std::rc::Rc;
-use std::sync::atomic::Ordering::Relaxed;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -10,9 +11,11 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use lifengine_core::OnboardOrder;
 use lifengine_core::config::{Action, Macro, Profile};
-use lifengine_core::gadget::{Dpi, Gadget, GadgetSettings};
-use lifengine_device::gadget::Session;
+use lifengine_core::gadget::{Dpi, Gadget, GadgetSettings, Kind};
+use lifengine_device::gadget::{Session, Talk};
 use lifengine_device::hidpp::{Channel, Line, Port, ports};
+use ngine_core::desk::{SyncClock, SyncMode};
+use ngine_core::layout::Element;
 
 use crate::app::Event;
 use crate::copies;
@@ -23,25 +26,51 @@ const LOOK: Duration = Duration::from_secs(2);
 /// Jak często pytamy, czy urządzenia bezprzewodowe się obudziły albo zasnęły.
 const PING: Duration = Duration::from_secs(5);
 const BATTERY: Duration = Duration::from_secs(60);
+const FRAME: Duration = Duration::from_millis(40);
+const PROFILE_CHECK: Duration = Duration::from_millis(250);
 
 type Settings = BTreeMap<String, GadgetSettings>;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Full,
+    Lights,
+}
+
 enum Order {
     Set(Settings, Vec<Macro>),
-    Onboard(String, OnboardOrder),
+    Onboard(String, u64, OnboardOrder),
+}
+
+/// Zlecenie zapisu do pamięci nie może przeżyć ponownego podłączenia.
+fn next_connection() -> u64 {
+    static NEXT: AtomicU32 = AtomicU32::new(1);
+    (u64::from(std::process::id()) << 32) | u64::from(NEXT.fetch_add(1, Relaxed))
 }
 
 pub struct Gadgets {
     orders: Option<Sender<Order>>,
+    stopping: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl Gadgets {
     pub fn new(events: Sender<Event>) -> Self {
+        Self::spawn(events, Mode::Full)
+    }
+
+    pub fn lights(events: Sender<Event>) -> Self {
+        Self::spawn(events, Mode::Lights)
+    }
+
+    fn spawn(events: Sender<Event>, mode: Mode) -> Self {
         let (orders, inbox) = channel();
-        let thread = thread::spawn(move || Worker::new(events).run(&inbox));
+        let stopping = Arc::new(AtomicBool::new(false));
+        let stop = stopping.clone();
+        let thread = thread::spawn(move || Worker::new(events, mode, stop).run(&inbox));
         Self {
             orders: Some(orders),
+            stopping,
             thread: Some(thread),
         }
     }
@@ -52,15 +81,16 @@ impl Gadgets {
         }
     }
 
-    pub fn onboard(&self, gadget: String, order: OnboardOrder) {
+    pub fn onboard(&self, gadget: String, connection: u64, order: OnboardOrder) {
         if let Some(orders) = &self.orders {
-            let _ = orders.send(Order::Onboard(gadget, order));
+            let _ = orders.send(Order::Onboard(gadget, connection, order));
         }
     }
 }
 
 impl Drop for Gadgets {
     fn drop(&mut self) {
+        self.stopping.store(true, Relaxed);
         self.orders = None;
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
@@ -74,12 +104,12 @@ struct Open {
     channel: Rc<Channel>,
     lines: Vec<Line>,
     active: Vec<Active>,
+    reopen: bool,
 }
 
 struct Active {
     session: Session<Line>,
-    input: Input,
-    presses: Presses,
+    controls: Option<(Input, Presses)>,
     /// Ustawienia tego urządzenia i przypisania z wybranego zestawu.
     wanted: GadgetSettings,
     profile: Profile,
@@ -90,6 +120,8 @@ struct Active {
 
 struct Worker {
     events: Sender<Event>,
+    mode: Mode,
+    stopping: Arc<AtomicBool>,
     settings: Settings,
     macros: Vec<Macro>,
     /// Wszystko, co widać na USB, także to bez HID++.
@@ -99,9 +131,11 @@ struct Worker {
 }
 
 impl Worker {
-    fn new(events: Sender<Event>) -> Self {
+    fn new(events: Sender<Event>, mode: Mode, stopping: Arc<AtomicBool>) -> Self {
         Self {
             events,
+            mode,
+            stopping,
             settings: Settings::new(),
             macros: Vec::new(),
             seen: Vec::new(),
@@ -112,19 +146,22 @@ impl Worker {
 
     fn run(&mut self, orders: &Receiver<Order>) {
         let (mut looked, mut pinged, mut measured) = (None, Instant::now(), Instant::now());
+        let mut clock = None;
+        let mut next_frame = Instant::now();
         let mut pending = None;
         loop {
             // Podczas przeciągania suwaka liczy się tylko ostatnia zmiana.
             let mut latest = None;
             let quit = loop {
                 match pending.take().map_or_else(|| orders.try_recv(), Ok) {
+                    Ok(_) if self.mode == Mode::Lights => continue,
                     Ok(Order::Set(settings, macros)) => latest = Some((settings, macros)),
-                    Ok(Order::Onboard(gadget, order)) => {
+                    Ok(Order::Onboard(gadget, connection, order)) => {
                         // Przed zapisem pamięci obowiązuje już ostatnia zmiana trybu.
                         if let Some((settings, macros)) = latest.take() {
                             self.change(settings, macros);
                         }
-                        self.onboard(&gadget, order);
+                        self.onboard(&gadget, connection, order);
                     }
                     Err(error) => break error == TryRecvError::Disconnected,
                 }
@@ -134,18 +171,24 @@ impl Worker {
             }
             if let Some((settings, macros)) = latest {
                 self.change(settings, macros);
+                next_frame = Instant::now();
             }
             if looked.is_none_or(|at: Instant| at.elapsed() >= LOOK) {
                 if self.look() {
                     pinged = Instant::now();
+                    next_frame = Instant::now();
                 }
                 looked = Some(Instant::now());
             }
             if pinged.elapsed() >= PING {
                 self.ping();
                 pinged = Instant::now();
+                next_frame = Instant::now();
             }
-            if measured.elapsed() >= BATTERY {
+            if self.stopping.load(Relaxed) {
+                break;
+            }
+            if self.mode == Mode::Full && measured.elapsed() >= BATTERY {
                 for active in self.active() {
                     if let Ok(battery) = active.session.battery() {
                         active.session.gadget.battery = battery;
@@ -153,13 +196,22 @@ impl Worker {
                 }
                 measured = Instant::now();
             }
-            let listening = self.listen();
+            let listening = self.mode == Mode::Full && self.listen();
+            if next_frame <= Instant::now() {
+                let interval = self.sync_lights(&mut clock);
+                next_frame = Instant::now() + interval;
+            }
             self.tell();
             if !listening {
                 let wait = looked
                     .map_or(LOOK, |at| LOOK.saturating_sub(at.elapsed()))
+                    .min(next_frame.saturating_duration_since(Instant::now()))
                     .min(PING.saturating_sub(pinged.elapsed()))
-                    .min(BATTERY.saturating_sub(measured.elapsed()));
+                    .min(if self.mode == Mode::Full {
+                        BATTERY.saturating_sub(measured.elapsed())
+                    } else {
+                        LOOK
+                    });
                 match orders.recv_timeout(wait) {
                     Ok(order) => pending = Some(order),
                     Err(RecvTimeoutError::Disconnected) => break,
@@ -167,8 +219,13 @@ impl Worker {
                 }
             }
         }
+        let mode = self.mode;
         for active in self.active() {
-            let _ = active.session.release();
+            if mode == Mode::Lights {
+                active.session.sync_color(None);
+            } else {
+                let _ = active.session.release();
+            }
         }
     }
 
@@ -176,24 +233,62 @@ impl Worker {
         self.open.iter_mut().flat_map(|open| &mut open.active)
     }
 
+    /// Odczyt i zapis korzystają z istniejącego wątku HID++, bez tworzenia
+    /// drugiego właściciela kanału. Bez zgodnych urządzeń nie czytamy profilu.
+    fn sync_lights(&mut self, clock: &mut Option<SyncClock>) -> Duration {
+        if !self.active().any(|a| a.session.can_sync()) {
+            // Błąd innej funkcji urządzenia mógł wyłączyć synchronizację
+            // w trakcie animacji. Nie zostawiamy wtedy jej ostatniej klatki.
+            if clock.is_some() {
+                for active in self.active() {
+                    active.session.sync_color(None);
+                }
+            }
+            *clock = None;
+            return LOOK;
+        }
+        let frame = clock.get_or_insert_default().frame();
+        for active in self.active() {
+            let element = match active.session.gadget.kind {
+                Kind::Keyboard => Element::Keyboard,
+                Kind::Mouse => Element::Mouse,
+                Kind::Headset => Element::Headset,
+                Kind::Speaker => Element::Speakers,
+                _ => continue,
+            };
+            let instance = active.session.gadget.instance.as_str();
+            let color = frame
+                .as_ref()
+                .map(|frame| frame.instance_color(element, Some(instance), 0.5));
+            active.session.sync_color(color);
+        }
+        if frame.is_some_and(|f| f.profile.mode != SyncMode::Solid && f.profile.brightness > 0.0) {
+            FRAME
+        } else {
+            PROFILE_CHECK
+        }
+    }
+
     fn change(&mut self, settings: Settings, macros: Vec<Macro>) {
-        if self.settings == settings
-            && self.macros == macros
-            && self
-                .active()
-                .all(|active| active.session.gadget.error.is_none())
-        {
+        if self.settings == settings && self.macros == macros {
             return;
         }
-        (self.settings, self.macros) = (settings, macros);
+        let macros_changed = self.macros != macros;
+        let previous = std::mem::replace(&mut self.settings, settings);
+        self.macros = macros;
         let (settings, macros) = (&self.settings, &self.macros);
         for active in self.open.iter_mut().flat_map(|open| &mut open.active) {
-            active.apply(settings, macros);
+            let gadget = &active.session.gadget;
+            if (macros_changed || previous.get(&gadget.id) != settings.get(&gadget.id))
+                && (!active.session.talk().wireless() || active.session.alive())
+            {
+                active.apply(settings, macros);
+            }
         }
     }
 
     /// Zmienia pamięć urządzenia, a potem wraca do ustawień z programu.
-    fn onboard(&mut self, gadget: &str, order: OnboardOrder) {
+    fn onboard(&mut self, gadget: &str, connection: u64, order: OnboardOrder) {
         let (settings, macros) = (&self.settings, &self.macros);
         let mut matching = self
             .open
@@ -205,6 +300,9 @@ impl Worker {
         };
         if matching.next().is_some() {
             active.session.gadget.error = Some(ngine_core::t!("life.error.duplicate").into());
+            return;
+        }
+        if active.session.gadget.connection != connection || !active.session.alive() {
             return;
         }
         let result = active.onboard(order);
@@ -229,6 +327,7 @@ impl Worker {
                     channel,
                     lines,
                     active: Vec::new(),
+                    reopen: false,
                 });
             }
         }
@@ -240,15 +339,45 @@ impl Worker {
     /// Uśpione urządzenie znika, a obudzone dostaje ustawienia od nowa.
     fn ping(&mut self) {
         for open in &mut self.open {
+            if self.stopping.load(Relaxed) {
+                return;
+            }
+            let had_devices = !open.active.is_empty();
             open.active.retain(|active| active.session.alive());
+            // Szybkie wypięcie i wpięcie może nie zmienić listy ścieżek
+            // między skanami, ale dotychczasowe uchwyty są już nieważne.
+            if open.reopen || (had_devices && open.active.is_empty()) {
+                open.reopen = true;
+                let Some(channel) = Channel::open(&open.port).map(Rc::new) else {
+                    continue;
+                };
+                open.lines = Line::all(&open.port, &channel);
+                open.channel = channel;
+                open.reopen = false;
+            }
             for line in &open.lines {
+                // Odbiornik ma do sześciu miejsc. Przy przekazaniu urządzeń
+                // nie czekamy na odpowiedzi z kolejnych pustych miejsc.
+                if self.stopping.load(Relaxed) {
+                    return;
+                }
                 let mut known = open.active.iter();
                 if known.any(|active| active.session.talk().device == line.device) {
                     continue;
                 }
-                if let Ok(session) = Session::open(line.clone(), open.port.product) {
+                let session = match self.mode {
+                    Mode::Full => Session::open(line.clone(), open.port.product),
+                    Mode::Lights => Session::open_lights(line.clone(), open.port.product),
+                };
+                if let Ok(mut session) = session {
+                    session
+                        .gadget
+                        .bind(open.port.instance(), line.device, next_connection());
                     let mut active = Active::new(session);
-                    active.apply(&self.settings, &self.macros);
+                    if self.mode == Mode::Full {
+                        active.note_copies();
+                        active.apply(&self.settings, &self.macros);
+                    }
                     open.active.push(active);
                 }
             }
@@ -269,6 +398,7 @@ impl Worker {
                     let _ = active.session.release();
                 }
                 open.active.clear();
+                open.reopen = true;
                 continue;
             };
             waited = true;
@@ -299,19 +429,14 @@ impl Worker {
 
 impl Active {
     fn new(session: Session<Line>) -> Self {
-        let input = Input::new();
-        let presses = input.presses();
-        let mut active = Self {
+        Self {
             session,
-            input,
-            presses,
+            controls: None,
             wanted: GadgetSettings::default(),
             profile: Profile::default(),
             held: 0,
             aim: None,
-        };
-        active.note_copies();
-        active
+        }
     }
 
     fn apply(&mut self, settings: &Settings, macros: &[Macro]) {
@@ -343,7 +468,16 @@ impl Active {
             bindings,
             ..Profile::default()
         };
-        self.input.set(self.profile.clone(), macros.to_vec());
+        if !self.session.diverts() {
+            self.controls = None;
+            return;
+        }
+        let (input, _) = self.controls.get_or_insert_with(|| {
+            let input = Input::new();
+            let presses = input.presses();
+            (input, presses)
+        });
+        input.set(self.profile.clone(), macros.to_vec());
     }
 
     fn hear(&mut self, packet: &[u8], macros: &[Macro]) {
@@ -358,12 +492,16 @@ impl Active {
 
     fn press(&mut self, pressed: u32) {
         let before = std::mem::replace(&mut self.held, pressed);
-        self.presses.send(pressed);
+        let shifted = if let Some((input, presses)) = &mut self.controls {
+            presses.send(pressed);
+            input.shift().load(Relaxed)
+        } else {
+            false
+        };
         if let Some((_, dpi)) = self.aim.filter(|(button, _)| pressed & button == 0) {
             self.aim = None;
             self.change_dpi(dpi);
         }
-        let shifted = self.input.shift().load(Relaxed);
         for button in (0..32u8).filter(|n| (pressed & !before) >> n & 1 == 1) {
             let Some(Action::Dpi(dpi)) = self.profile.action(button, shifted) else {
                 continue;
@@ -385,6 +523,9 @@ impl Active {
     }
 
     fn change_dpi(&mut self, dpi: u16) {
+        if self.session.talk().wireless() && !self.session.alive() {
+            return;
+        }
         if let Err(error) = self.session.change_dpi(dpi) {
             self.session.gadget.error = Some(ngine_core::t!("life.error.dpi_details"));
         }

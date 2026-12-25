@@ -19,6 +19,8 @@ pub struct Config {
     pub channels: Channels,
     pub mic: Mic,
     pub mouse: Mouse,
+    /// Egzemplarz aktualnie edytowany w panelu. Brak w starszych plikach.
+    pub mouse_instance: Option<String>,
     pub keyboard: Keyboard,
     pub lamp: Lamp,
     pub headset: Headset,
@@ -42,6 +44,7 @@ impl Default for Config {
             channels: Channels::default(),
             mic: Mic::default(),
             mouse: Mouse::default(),
+            mouse_instance: None,
             keyboard: Keyboard::default(),
             lamp: Lamp::default(),
             headset: Headset::default(),
@@ -354,6 +357,7 @@ pub struct Headset {
 #[serde(default)]
 pub struct Others {
     pub mice: BTreeMap<u16, Mouse>,
+    pub mouse_instances: BTreeMap<String, Mouse>,
     pub keyboards: BTreeMap<u16, Keyboard>,
     pub lamps: BTreeMap<u16, Lamp>,
     pub headsets: BTreeMap<u16, Headset>,
@@ -446,10 +450,85 @@ pub struct GameProfile {
     pub game_eq: Option<Equalizer>,
     pub lighting: Option<Lighting>,
     pub dpi: Option<Vec<u16>>,
+    pub other_dpi: BTreeMap<String, Vec<u16>>,
     pub macros_off: bool,
 }
 
 impl Config {
+    pub fn mouse_for(&self, id: &str) -> Option<&Mouse> {
+        if self.mouse_instance.as_deref() == Some(id) {
+            Some(&self.mouse)
+        } else {
+            self.others.mouse_instances.get(id)
+        }
+    }
+
+    /// Wiążemy dawny profil modelu z egzemplarzem tylko przy jednoznacznym
+    /// dopasowaniu. Druga mysz z tym samym PID zaczyna bez zmian sprzętowych.
+    pub fn attach_mice(&mut self, devices: &[crate::ConnectedMouse]) -> bool {
+        let mut changed = false;
+        for device in devices {
+            let id = &device.instance;
+            if self.mouse_for(id).is_some() {
+                continue;
+            }
+            let Some(profile) = mice::find(device.pid) else {
+                continue;
+            };
+            let model = mice::family(device.pid);
+            let unique = devices
+                .iter()
+                .filter(|d| mice::family(d.pid) == model)
+                .count()
+                == 1;
+            if unique && self.mouse_instance.is_none() && self.mouse.model == model {
+                self.mouse_instance = Some(id.clone());
+            } else {
+                let old = if unique {
+                    self.others.mice.remove(&model)
+                } else {
+                    None
+                };
+                let mouse = old.unwrap_or_else(|| Mouse {
+                    managed: self.trust_models,
+                    untouched: self.trust_models,
+                    ..profile.defaults(model)
+                });
+                self.others.mouse_instances.insert(id.clone(), mouse);
+            }
+            changed = true;
+        }
+        if self.mouse_instance.is_none()
+            && let Some(first) = devices.first()
+        {
+            self.select_mouse(&first.instance);
+        }
+        changed
+    }
+
+    /// Panel pokazuje jeden profil, silnik nadal korzysta ze wszystkich.
+    pub fn select_mouse(&mut self, id: &str) -> bool {
+        let Some(next) = self.others.mouse_instances.remove(id) else {
+            return false;
+        };
+        let previous = self.mouse_instance.replace(id.to_owned());
+        let old = std::mem::replace(&mut self.mouse, next);
+        if let Some(previous) = &previous {
+            self.others.mouse_instances.insert(previous.clone(), old);
+        } else {
+            self.others.mice.insert(old.model, old);
+        }
+        for profile in &mut self.profiles {
+            if let Some(previous) = &previous
+                && let Some(dpi) = profile.dpi.take()
+            {
+                profile.other_dpi.insert(previous.clone(), dpi);
+            }
+            profile.dpi = profile.other_dpi.remove(id);
+        }
+        true
+    }
+
     /// Każdy model ma własne ustawienia. `true`, gdy trzeba było je podmienić.
     pub fn adopt_mouse(&mut self, pid: u16) -> bool {
         let to = mice::family(pid);
@@ -565,6 +644,11 @@ impl Config {
             if let Some(dpi) = &profile.dpi {
                 config.mouse.dpi = dpi.clone();
             }
+            for (id, dpi) in &profile.other_dpi {
+                if let Some(mouse) = config.others.mouse_instances.get_mut(id) {
+                    mouse.dpi.clone_from(dpi);
+                }
+            }
             if profile.macros_off {
                 config.macros.clear();
             }
@@ -636,6 +720,68 @@ mod tests {
         assert_eq!(config.mic.gate_db, -30.0);
         assert_eq!(config.mic.strength, 1.0);
         assert_eq!(config.channels, Channels::default());
+    }
+
+    #[test]
+    fn two_rivals_keep_separate_profiles_after_game_switch_and_reconnection() {
+        let mouse = |id: &str, session| crate::ConnectedMouse {
+            pid: RIVAL_5,
+            instance: id.to_owned(),
+            session,
+            battery: None,
+        };
+        let mut config = Config::default();
+        config.mouse.managed = true;
+        config.mouse.dpi = vec![900];
+        config.profiles.push(GameProfile {
+            exe: "game.exe".into(),
+            on: true,
+            dpi: Some(vec![1100]),
+            ..Default::default()
+        });
+        assert!(config.attach_mice(&[mouse("a", 1)]));
+        assert!(config.attach_mice(&[mouse("b", 2), mouse("a", 1)]));
+        assert_eq!(config.mouse_instance.as_deref(), Some("a"));
+        assert!(config.select_mouse("b"));
+        assert!(!config.mouse.managed);
+        assert!(config.profiles[0].dpi.is_none());
+        config.mouse.dpi = vec![1600];
+        config.mouse.hz = 500;
+        config.profiles[0].dpi = Some(vec![2000]);
+        let text = serde_json::to_string(&config).unwrap();
+        let mut loaded: Config = serde_json::from_str(&text).unwrap();
+        assert!(!loaded.attach_mice(&[mouse("a", 3), mouse("b", 4)]));
+        assert!(loaded.select_mouse("a"));
+        assert_eq!(loaded.mouse.dpi, [900]);
+        assert_eq!(loaded.mouse_for("b").unwrap().hz, 500);
+        assert_eq!(loaded.mouse_for("b").unwrap().dpi, [1600]);
+        let game = loaded.for_game(Some("game.exe"));
+        assert_eq!(game.mouse_for("a").unwrap().dpi, [1100]);
+        assert_eq!(game.mouse_for("b").unwrap().dpi, [2000]);
+        assert!(!loaded.select_mouse("missing"));
+        assert_eq!(loaded.mouse_instance.as_deref(), Some("a"));
+    }
+
+    #[test]
+    fn ambiguous_legacy_profile_does_not_activate_either_copy() {
+        let first = crate::ConnectedMouse {
+            pid: RIVAL_5,
+            instance: "a".into(),
+            session: 1,
+            battery: None,
+        };
+        let second = crate::ConnectedMouse {
+            instance: "b".into(),
+            session: 2,
+            ..first.clone()
+        };
+        let mut config = Config::default();
+        config.mouse.managed = true;
+        config.mouse.dpi = vec![3200];
+        config.attach_mice(&[first, second]);
+        assert!(!config.mouse_for("a").unwrap().managed);
+        assert!(!config.mouse_for("b").unwrap().managed);
+        assert_eq!(config.others.mice[&RIVAL_5].dpi, [3200]);
     }
 
     #[test]

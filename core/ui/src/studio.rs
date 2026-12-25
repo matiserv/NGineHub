@@ -9,7 +9,7 @@ use gpui::{
 use ngine_core::{
     config::Rgb,
     desk,
-    layout::{Element as Part, HEIGHT, Layout, Placement, WIDTH},
+    layout::{Element as Part, HEIGHT, Layout, Placement, Slot, WIDTH},
     moment::Spark,
     t,
 };
@@ -19,6 +19,28 @@ use crate::{Navigation, device_art::device, widgets::*};
 const STEP: f32 = 0.5;
 const HISTORY: usize = 32;
 
+/// Podglądy zwalniamy niezależnie od tempa ustawionego dla fizycznych diod.
+pub fn preview_seconds(elapsed: std::time::Duration) -> f32 {
+    elapsed.as_secs_f32() * 0.5
+}
+
+/// Punkty na mapie są wiązane z kluczem USB, nigdy z numerem na etykiecie.
+/// Przy jednej myszy zachowujemy pozycję z istniejącego układu.
+fn assign_mice(layout: &mut Layout, cx: &App) {
+    let Some(inventory) = cx.try_global::<crate::Inventory>() else {
+        return;
+    };
+    let mice: Vec<_> = inventory
+        .devices(crate::DeviceKind::Mouse)
+        .filter_map(|r| Some((r.device.instance.as_deref()?, r.device.name.as_str())))
+        .collect();
+    if mice.len() >= 2 {
+        for (id, name) in mice {
+            layout.assign(Part::Mouse, id, name);
+        }
+    }
+}
+
 pub fn mount(nav: Navigation, window: &mut Window, cx: &mut App) -> AnyView {
     let (layout, message) = match Layout::load() {
         Ok(value) => (value, Notice::None),
@@ -27,20 +49,26 @@ pub fn mount(nav: Navigation, window: &mut Window, cx: &mut App) -> AnyView {
         }
         Err(_) => (Layout::default(), Notice::LoadError),
     };
+    let saved = layout.clone();
+    let mut layout = layout;
+    assign_mice(&mut layout, cx);
     cx.new(|cx| {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         Studio {
             nav,
             focus,
-            saved: layout.clone(),
+            saved,
             layout,
             message,
             drag: None,
             preview: None,
-            selection: Part::Keyboard,
+            selection: Part::Keyboard.into(),
             history: Vec::new(),
             unreadable: message == Notice::LoadError,
+            scanned: cx
+                .try_global::<crate::Inventory>()
+                .is_some_and(|inv| inv.scanned),
         }
     })
     .into()
@@ -68,7 +96,8 @@ struct Studio {
     layout: Layout,
     saved: Layout,
     unreadable: bool,
-    selection: Part,
+    scanned: bool,
+    selection: Slot,
     history: Vec<Layout>,
     message: Notice,
     drag: Option<Drag>,
@@ -86,11 +115,11 @@ fn inside(parent: Placement, child: Placement) -> bool {
 
 /// Obudowa zabiera ze sobą widoczne podzespoły z jej wnętrza.
 /// Po wyciągnięciu na zewnątrz można je przesuwać niezależnie.
-fn translate(layout: &mut Layout, part: Part, x: f32, y: f32) {
+fn translate(layout: &mut Layout, part: Slot, x: f32, y: f32) {
     let old = layout.get(part);
     layout.move_to(part, x, y);
     let new = layout.get(part);
-    if part == Part::Case {
+    if part.element == Part::Case {
         for component in [Part::Motherboard, Part::Gpu, Part::Fan, Part::Ram] {
             let item = layout.get(component);
             if item.visible && inside(old, item) {
@@ -100,19 +129,41 @@ fn translate(layout: &mut Layout, part: Part, x: f32, y: f32) {
     }
 }
 
-fn change_by(layout: &mut Layout, part: Part, dx: f32, dy: f32, resize: bool) {
-    let p = layout.get(part);
-    if resize {
-        // Lewy górny róg zostaje nieruchomy podczas przeciągania uchwytu.
-        let left = p.x - p.width / 2.;
-        let top = p.y - p.height / 2.;
-        let w = (p.width + dx).clamp(1., (WIDTH - left).max(1.));
-        let h = (p.height + dy).clamp(1., (HEIGHT - top).max(1.));
-        layout.set_size(part, w, h);
-        layout.move_to(part, left + w / 2., top + h / 2.);
-    } else {
-        translate(layout, part, p.x + dx, p.y + dy);
+enum Edit {
+    Move,
+    Scale,
+    Stretch,
+}
+
+fn change_by(layout: &mut Layout, part: impl Into<Slot>, dx: f32, dy: f32, edit: Edit) {
+    let part = part.into();
+    if dx == 0. && dy == 0. {
+        return;
     }
+    let p = layout.get(part);
+    // Podczas zmiany rozmiaru lewy górny róg pozostaje na miejscu.
+    let left = p.x - p.width / 2.;
+    let top = p.y - p.height / 2.;
+    let max_w = (WIDTH - left).max(1.);
+    let max_h = (HEIGHT - top).max(1.);
+    let (w, h) = match edit {
+        Edit::Move => return translate(layout, part, p.x + dx, p.y + dy),
+        Edit::Stretch => (
+            (p.width + dx).clamp(1., max_w),
+            (p.height + dy).clamp(1., max_h),
+        ),
+        Edit::Scale => {
+            // Rzut ruchu kursora na przekątną. Ograniczamy obie osie
+            // jednym mnożnikiem, również przy krawędzi planszy.
+            let delta = (dx * p.width + dy * p.height) / (p.width * p.width + p.height * p.height);
+            let min = 1. / p.width.min(p.height);
+            let max = (max_w / p.width).min(max_h / p.height);
+            let factor = (1. + delta).clamp(min, max.max(min));
+            (p.width * factor, p.height * factor)
+        }
+    };
+    layout.set_size(part, w, h);
+    layout.move_to(part, left + w / 2., top + h / 2.);
 }
 
 impl Studio {
@@ -140,7 +191,7 @@ impl Studio {
         }
     }
 
-    fn toggle(&mut self, part: Part) {
+    fn toggle(&mut self, part: Slot) {
         self.selection = part;
         self.change(|layout| layout.set_visible(part, !layout.get(part).visible));
     }
@@ -196,7 +247,7 @@ impl Studio {
                     "down" => (0., step),
                     _ => return,
                 };
-                self.change(|layout| change_by(layout, part, dx, dy, false));
+                self.change(|layout| change_by(layout, part, dx, dy, Edit::Move));
             }
             _ => return,
         }
@@ -204,7 +255,7 @@ impl Studio {
         cx.notify();
     }
 
-    fn start_drag(&mut self, part: Part, resize: bool, at: Point<Pixels>) {
+    fn start_drag(&mut self, part: Slot, resize: bool, at: Point<Pixels>) {
         self.selection = part;
         self.drag = Some(Drag {
             start: at,
@@ -229,7 +280,14 @@ impl Studio {
         let dx = snap((event.position.x - drag.start.x) / px(scale));
         let dy = snap((event.position.y - drag.start.y) / px(scale));
         let mut next = drag.before.clone();
-        change_by(&mut next, self.selection, dx, dy, drag.resize);
+        let edit = if !drag.resize {
+            Edit::Move
+        } else if event.modifiers.shift {
+            Edit::Stretch
+        } else {
+            Edit::Scale
+        };
+        change_by(&mut next, self.selection, dx, dy, edit);
         if next != self.layout {
             self.layout = next;
             self.message = Notice::None;
@@ -274,9 +332,12 @@ impl Studio {
                 t!("layout.default"),
                 true,
                 cx,
-                |view, _| {
-                    view.change(|layout| *layout = Layout::default());
-                    view.selection = Part::Keyboard;
+                |view, cx| {
+                    view.change(|layout| {
+                        *layout = Layout::default();
+                        assign_mice(layout, cx);
+                    });
+                    view.selection = Part::Keyboard.into();
                 },
             ))
             .child(button_with(
@@ -302,7 +363,10 @@ impl Studio {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll();
-        for part in Part::ALL {
+        for part in Part::ALL
+            .into_iter()
+            .flat_map(|part| self.layout.slots(part))
+        {
             let visible = self.layout.get(part).visible;
             let selected = part == self.selection;
             let (symbol, action) = if visible {
@@ -332,7 +396,7 @@ impl Studio {
                 } else {
                     TRACK
                 })))
-                .child(div().truncate().child(part.label()));
+                .child(div().truncate().child(self.layout.label(part).to_owned()));
             entries = entries.child(
                 row()
                     .id(format!("item-{part:?}"))
@@ -375,13 +439,13 @@ impl Studio {
             return controls.child(hint(t!("layout.none"))).child(button_with(
                 "restore",
                 Icon::Plus,
-                part.label(),
+                self.layout.label(part).to_owned(),
                 true,
                 cx,
                 move |view, _| view.toggle(part),
             ));
         }
-        let mut controls = controls.child(card_title(part.label()));
+        let mut controls = controls.child(card_title(self.layout.label(part).to_owned()));
         for (i, (caption, value)) in [
             ("X", p.x),
             ("Y", p.y),
@@ -402,7 +466,8 @@ impl Studio {
                     move |view, _| {
                         let step = if up { STEP } else { -STEP };
                         let (dx, dy) = if i % 2 == 0 { (step, 0.) } else { (0., step) };
-                        view.change(|layout| change_by(layout, part, dx, dy, i >= 2));
+                        let edit = if i >= 2 { Edit::Stretch } else { Edit::Move };
+                        view.change(|layout| change_by(layout, part, dx, dy, edit));
                     },
                 )
             };
@@ -521,17 +586,17 @@ fn base(scale: f32) -> gpui::Div {
         .h(px(HEIGHT * scale))
 }
 
-fn layers(layout: &Layout) -> impl Iterator<Item = Part> + '_ {
+fn layers(layout: &Layout) -> impl Iterator<Item = Slot> + '_ {
     const BACK: [Part; 3] = [Part::Mousepad, Part::Case, Part::Motherboard];
     BACK.into_iter()
         .chain(Part::ALL.into_iter().filter(|part| !BACK.contains(part)))
+        .flat_map(|part| layout.slots(part))
         .filter(|&part| layout.get(part).visible)
 }
 
-fn illustration(layout: &Layout, part: Part, scale: f32, age: Option<f32>) -> gpui::Div {
+fn illustration(layout: &Layout, part: Slot, scale: f32, age: Option<f32>) -> gpui::Div {
     let p = layout.get(part);
-    let (width, height) = (p.width * scale, p.height * scale);
-    let color = match part {
+    let color = match part.element {
         Part::Case | Part::Gpu | Part::Motherboard | Part::Ram | Part::Fan => 0x9b94ff,
         Part::Mouse | Part::Mousepad | Part::Keyboard => ACCENT,
         Part::Headset | Part::Speakers | Part::Microphone => VOICE,
@@ -554,6 +619,11 @@ fn illustration(layout: &Layout, part: Part, scale: f32, age: Option<f32>) -> gp
     } else {
         color
     };
+    tile(part.element, p, scale, accent)
+}
+
+fn tile(part: Part, p: Placement, scale: f32, accent: u32) -> gpui::Div {
+    let (width, height) = (p.width * scale, p.height * scale);
     div()
         .absolute()
         .left(px(p.x * scale - width / 2.))
@@ -586,11 +656,39 @@ pub fn overview(layout: &Layout, scale: f32, age: Option<f32>) -> gpui::Div {
     ring(base(scale).children(parts), layout, scale, age)
 }
 
+pub(crate) fn sync_preview(frame: &desk::SyncFrame, scale: f32) -> gpui::Div {
+    let layout = &frame.layout;
+    let parts = layers(layout).map(|part| {
+        tile(
+            part.element,
+            layout.get(part),
+            scale,
+            hex(frame.at(layout.point(part, 0.5, 0.5))),
+        )
+    });
+    ring(
+        base(scale).children(parts),
+        layout,
+        scale,
+        frame.events.first().map(|event| event.age),
+    )
+}
+
 impl Render for Studio {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Przy uruchomieniu z --layout skan może zakończyć się po otwarciu okna.
+        if !self.scanned
+            && self.drag.is_none()
+            && cx
+                .try_global::<crate::Inventory>()
+                .is_some_and(|inv| inv.scanned)
+        {
+            self.scanned = true;
+            assign_mice(&mut self.layout, cx);
+        }
         let age = self
             .preview
-            .map(|start| start.elapsed().as_secs_f32())
+            .map(|start| preview_seconds(start.elapsed()))
             .filter(|age| *age < desk::RIPPLE_LIFETIME);
         if age.is_some() {
             window.request_animation_frame();
@@ -652,14 +750,49 @@ mod tests {
     fn drag_and_resize_use_the_same_coordinates_as_the_preview() {
         let mut layout = Layout::default();
         let w = layout.keyboard(3., 2.);
-        change_by(&mut layout, Part::Keyboard, -2., 1., false);
+        change_by(&mut layout, Part::Keyboard, -2., 1., Edit::Move);
         let shifted = layout.keyboard(3., 2.);
         assert_eq!((shifted.x, shifted.y), (w.x - 2., w.y + 1.));
         let corner = layout.point(Part::Keyboard, 0., 0.);
-        change_by(&mut layout, Part::Keyboard, 90., 90., true);
+        change_by(&mut layout, Part::Keyboard, 90., 90., Edit::Stretch);
         let after = layout.point(Part::Keyboard, 0., 0.);
         assert_eq!((after.x, after.y), (corner.x, corner.y));
         assert_eq!(layout.point(Part::Keyboard, 1., 1.).x, WIDTH);
+    }
+
+    #[test]
+    fn corner_drag_preserves_the_anchor_and_ratio_even_at_the_edges() {
+        for part in Part::ALL {
+            for (dx, dy) in [(0., 2.), (-3., 1.), (100., 100.), (-100., -100.)] {
+                let mut layout = Layout::default();
+                let before = layout.get(part);
+                let anchor = layout.point(part, 0., 0.);
+                change_by(&mut layout, part, dx, dy, Edit::Scale);
+                let after = layout.get(part);
+                let corner = layout.point(part, 0., 0.);
+                let end = layout.point(part, 1., 1.);
+                assert!((corner.x - anchor.x).abs() < 0.0001);
+                assert!((corner.y - anchor.y).abs() < 0.0001);
+                assert!(end.x <= WIDTH + 0.0001 && end.y <= HEIGHT + 0.0001);
+                assert!(after.width >= 1. && after.height >= 1.);
+                assert!((after.width / after.height - before.width / before.height).abs() < 0.0001);
+                if dx == 0. {
+                    assert!(after.width > before.width && after.height > before.height);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn dragging_a_second_mouse_does_not_move_the_first() {
+        let mut layout = Layout::default();
+        layout.assign(Part::Mouse, "one", "Rival 5 #1");
+        layout.assign(Part::Mouse, "two", "Rival 5 #2");
+        let slots: Vec<_> = layout.slots(Part::Mouse).collect();
+        let first = layout.get(slots[0]);
+        change_by(&mut layout, slots[1], 6., 0., Edit::Move);
+        assert_eq!(layout.get(slots[0]), first);
+        assert!(layout.get(slots[1]).x > first.x + 6.);
     }
 
     #[test]
@@ -668,12 +801,12 @@ mod tests {
         let board = layout.get(Part::Motherboard);
         let gpu = layout.get(Part::Gpu);
         let mouse = layout.get(Part::Mouse);
-        change_by(&mut layout, Part::Case, -4., 2., false);
+        change_by(&mut layout, Part::Case, -4., 2., Edit::Move);
         assert_eq!(layout.get(Part::Motherboard).x, board.x - 4.);
         assert_eq!(layout.get(Part::Gpu).y, gpu.y + 2.);
         assert_eq!(layout.get(Part::Mouse), mouse);
         let parts = layers(&layout).collect::<Vec<_>>();
-        let rank = |part| parts.iter().position(|&p| p == part).unwrap();
+        let rank = |part| parts.iter().position(|p| p.element == part).unwrap();
         assert!(rank(Part::Case) < rank(Part::Motherboard));
     }
 }

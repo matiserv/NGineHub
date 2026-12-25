@@ -116,7 +116,7 @@ impl Card {
             Side::Gain => Change::Gain(level),
             Side::Volume => Change::Volume(level),
         };
-        let _ = events.send_blocking(Event::Change(self.model, change));
+        let _ = events.send_blocking(Event::Audio(self.model, change));
     }
 }
 

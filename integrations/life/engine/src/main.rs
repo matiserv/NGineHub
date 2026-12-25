@@ -8,6 +8,7 @@ mod autostart;
 mod copies;
 mod gadgets;
 mod input;
+mod lighting;
 mod telemetry;
 mod tray;
 mod trucks;
@@ -23,16 +24,30 @@ use lifengine_core::ipc::{self, Server};
 
 fn main() -> Result<()> {
     lifengine_core::log_panics();
-    match std::env::args().nth(1).as_deref() {
+    let rgb_only = match std::env::args().nth(1).as_deref() {
         Some("--zakoncz" | "--quit") => return quit(),
         Some("--odinstaluj") => return uninstall(),
-        _ => {}
-    }
+        Some("--rgb-only") => true,
+        _ => false,
+    };
     // Drugi silnik walczyłby z pierwszym o kierownicę.
     let Ok(server) = Server::bind() else {
+        if !rgb_only {
+            // Silnik świateł mógł wygrać wyścig ze startem z autostartu.
+            let _ = ipc::connect_full();
+        }
         return Ok(());
     };
     let (events, inbox) = channel();
+    app::accept(server, events.clone());
+    let waiting = if rgb_only {
+        let Some(clients) = lighting::run(&inbox, events.clone()) else {
+            return Ok(());
+        };
+        clients
+    } else {
+        Vec::new()
+    };
     let (tray, statuses) = tray::prepare();
     let (done, finished) = channel();
     let app = {
@@ -40,7 +55,7 @@ fn main() -> Result<()> {
         thread::spawn(move || {
             // Pętla Windows musi dostać sygnał końca również po panice silnika.
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                app::run(server, inbox, events, tray.clone());
+                app::run(waiting, inbox, events, tray.clone());
             }));
             let _ = done.send(());
             tray.close();

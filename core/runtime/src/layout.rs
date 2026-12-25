@@ -6,12 +6,13 @@ use serde::{Deserialize, Serialize};
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 pub const WIDTH: f32 = 64.0;
 pub const HEIGHT: f32 = 36.0;
-const KEYBOARD_WIDTH: f32 = 22.0;
-const KEYBOARD_HEIGHT: f32 = 5.0;
+const KEY_GRID_WIDTH: f32 = 22.0;
+const KEY_GRID_HEIGHT: f32 = 5.0;
 const VERSION: u8 = 1;
 const MAX_FILE_SIZE: u64 = 64 * 1024;
 const REFRESH_INTERVAL: Duration = Duration::from_secs(1);
@@ -73,21 +74,24 @@ impl Element {
     }
 
     fn initial(self) -> Placement {
+        // Wspólna skala ok. 19 mm na jednostkę. Wymiary obejmują podstawę
+        // monitora i obudowę klawiatury, niezależnie od siatki klawiszy.
+        // Komputer pokazujemy z boku, z kartą przed gniazdami PCIe.
         let (x, y, width, height, visible) = match self {
-            Self::Keyboard => (30.0, 25.0, KEYBOARD_WIDTH, KEYBOARD_HEIGHT, true),
-            Self::Mouse => (45.0, 25.0, 3.0, 5.0, true),
-            Self::Mousepad => (33.0, 25.0, 34.0, 10.0, false),
-            Self::Headset => (11.0, 13.0, 6.0, 7.0, true),
-            Self::Microphone => (13.0, 24.0, 3.0, 6.0, false),
-            Self::Monitor => (30.0, 11.0, 20.0, 10.0, true),
-            Self::Case => (56.0, 15.0, 12.0, 22.0, true),
-            Self::Motherboard => (56.0, 11.0, 8.0, 8.0, true),
-            Self::Gpu => (56.0, 20.0, 9.0, 3.0, true),
-            Self::Ram => (59.0, 11.0, 1.5, 6.0, false),
-            Self::Fan => (56.0, 24.0, 3.0, 3.0, false),
-            Self::Strip => (30.0, 2.5, 24.0, 1.0, false),
-            Self::Speakers => (43.0, 12.0, 4.0, 6.0, false),
-            Self::Wheel => (7.0, 25.0, 8.0, 8.0, false),
+            Self::Keyboard => (25.0, 28.5, 22.0, 7.5, true),
+            Self::Mouse => (39.0, 28.5, 3.5, 7.0, true),
+            Self::Mousepad => (26.0, 28.5, 32.0, 12.0, false),
+            Self::Headset => (5.5, 14.5, 9.0, 10.0, true),
+            Self::Microphone => (5.5, 28.5, 5.0, 10.0, false),
+            Self::Monitor => (26.0, 12.5, 30.0, 21.5, true),
+            Self::Case => (52.5, 17.5, 21.0, 25.0, true),
+            Self::Motherboard => (50.0, 15.5, 13.0, 16.0, true),
+            Self::Gpu => (52.0, 22.0, 17.5, 7.0, true),
+            Self::Ram => (54.0, 12.5, 2.0, 7.0, false),
+            Self::Fan => (59.5, 11.0, 6.0, 6.0, false),
+            Self::Strip => (26.0, 1.0, 24.0, 1.0, false),
+            Self::Speakers => (5.5, 5.0, 8.0, 8.0, false),
+            Self::Wheel => (7.0, 28.0, 14.0, 14.0, false),
         };
         Placement {
             x,
@@ -124,37 +128,150 @@ impl Placement {
     }
 }
 
+/// Identyfikator w edytorze. Indeks jest lokalny dla danego układu.
+/// Silniki wyszukują po kluczu urządzenia, a nie po kolejności podłączeń.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Slot {
+    pub element: Element,
+    index: Option<usize>,
+}
+
+impl From<Element> for Slot {
+    fn from(element: Element) -> Self {
+        Self {
+            element,
+            index: None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Instance {
+    element: Element,
+    id: String,
+    name: String,
+    placement: Placement,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Layout {
     slots: [Placement; Element::ALL.len()],
+    instances: Arc<Vec<Instance>>,
 }
 
 impl Default for Layout {
     fn default() -> Self {
         Self {
             slots: Element::ALL.map(Element::initial),
+            instances: Arc::default(),
         }
     }
 }
 
 impl Layout {
-    pub fn get(&self, element: Element) -> Placement {
-        self.slots[element as usize]
+    pub fn get(&self, slot: impl Into<Slot>) -> Placement {
+        let slot = slot.into();
+        self.instance(slot)
+            .map_or(self.slots[slot.element as usize], |v| v.placement)
     }
 
-    pub fn move_to(&mut self, element: Element, x: f32, y: f32) {
+    fn get_mut(&mut self, slot: Slot) -> &mut Placement {
+        if let Some(i) = slot.index
+            && self.instance(slot).is_some()
+        {
+            return &mut Arc::make_mut(&mut self.instances)[i].placement;
+        }
+        &mut self.slots[slot.element as usize]
+    }
+
+    fn instance(&self, slot: Slot) -> Option<&Instance> {
+        self.instances
+            .get(slot.index?)
+            .filter(|item| item.element == slot.element)
+    }
+
+    pub fn label(&self, slot: Slot) -> &str {
+        self.instance(slot)
+            .map_or_else(|| slot.element.label(), |v| v.name.as_str())
+    }
+
+    pub fn slots(&self, element: Element) -> impl Iterator<Item = Slot> + '_ {
+        let basic = !self.instances.iter().any(|v| v.element == element);
+        basic.then(|| element.into()).into_iter().chain(
+            self.instances
+                .iter()
+                .enumerate()
+                .filter(move |(_, v)| v.element == element)
+                .map(move |(i, _)| Slot {
+                    element,
+                    index: Some(i),
+                }),
+        )
+    }
+
+    /// Dodaje nowe egzemplarze obok siebie. Nie nadpisuje ręcznie ustawionych
+    /// współrzędnych po ponownym skanowaniu lub zmianie kolejności urządzeń.
+    pub fn assign(&mut self, element: Element, id: &str, name: &str) {
+        if !valid_instance(id, name) {
+            return;
+        }
+        let mut placement = self.get(element);
+        let instances = Arc::make_mut(&mut self.instances);
+        if let Some(existing) = instances
+            .iter_mut()
+            .find(|v| v.element == element && v.id == id)
+        {
+            existing.name = name.to_owned();
+            return;
+        }
+        let n = instances.iter().filter(|v| v.element == element).count();
+        let stride = placement.width + 0.75;
+        let x = placement.x + n as f32 * stride;
+        let y = if x + placement.width / 2. > WIDTH {
+            placement.y - placement.height - 1.
+        } else {
+            placement.y
+        };
+        placement.move_to(x, y);
+        instances.push(Instance {
+            element,
+            id: id.into(),
+            name: name.into(),
+            placement,
+        });
+    }
+
+    fn instance_slot(&self, element: Element, id: Option<&str>) -> Slot {
+        let index = id.and_then(|id| {
+            self.instances
+                .iter()
+                .position(|v| v.element == element && v.id == id)
+        });
+        Slot { element, index }
+    }
+
+    pub fn instance_point(&self, element: Element, id: Option<&str>, u: f32, v: f32) -> Point {
+        self.point(self.instance_slot(element, id), u, v)
+    }
+
+    pub fn instance_strip(&self, element: Element, id: Option<&str>, position: f32) -> Point {
+        self.strip(self.instance_slot(element, id), position)
+    }
+
+    pub fn move_to(&mut self, element: impl Into<Slot>, x: f32, y: f32) {
         if x.is_finite() && y.is_finite() {
-            self.slots[element as usize].move_to(x, y);
+            self.get_mut(element.into()).move_to(x, y);
         }
     }
 
-    pub fn set_visible(&mut self, element: Element, visible: bool) {
-        self.slots[element as usize].visible = visible;
+    pub fn set_visible(&mut self, element: impl Into<Slot>, visible: bool) {
+        self.get_mut(element.into()).visible = visible;
     }
 
-    pub fn set_size(&mut self, element: Element, width: f32, height: f32) {
+    pub fn set_size(&mut self, element: impl Into<Slot>, width: f32, height: f32) {
         if width.is_finite() && height.is_finite() {
-            let slot = &mut self.slots[element as usize];
+            let slot = self.get_mut(element.into());
             slot.width = width.clamp(1.0, WIDTH);
             slot.height = height.clamp(1.0, HEIGHT);
             slot.move_to(slot.x, slot.y);
@@ -162,7 +279,7 @@ impl Layout {
     }
 
     /// Przelicza lokalne współrzędne 0..1 na położenie diody na biurku.
-    pub fn point(&self, element: Element, u: f32, v: f32) -> Point {
+    pub fn point(&self, element: impl Into<Slot>, u: f32, v: f32) -> Point {
         let slot = self.get(element);
         let offset = |value: f32| {
             if value.is_nan() {
@@ -179,11 +296,12 @@ impl Layout {
 
     /// Oryginalna siatka klawiszy ma wymiary 22 × 5 również po skalowaniu.
     pub fn keyboard(&self, x: f32, y: f32) -> Point {
-        self.point(Element::Keyboard, x / KEYBOARD_WIDTH, y / KEYBOARD_HEIGHT)
+        self.point(Element::Keyboard, x / KEY_GRID_WIDTH, y / KEY_GRID_HEIGHT)
     }
 
     /// Jednowymiarową strefę prowadzimy środkiem wzdłuż dłuższej osi.
-    pub fn strip(&self, element: Element, position: f32) -> Point {
+    pub fn strip(&self, element: impl Into<Slot>, position: f32) -> Point {
+        let element = element.into();
         let slot = self.get(element);
         if slot.width >= slot.height {
             self.point(element, position, 0.5)
@@ -227,18 +345,32 @@ impl Layout {
             seen[index] = true;
             layout.slots[index] = entry.placement;
         }
+        let mut ids = std::collections::HashSet::new();
+        for item in &data.instances {
+            if !item.placement.valid()
+                || !valid_instance(&item.id, &item.name)
+                || !ids.insert((item.element, &item.id))
+            {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+        }
+        layout.instances = Arc::new(data.instances);
         Ok(layout)
     }
 
     fn save_to(&self, path: &Path) -> io::Result<()> {
         let data = LayoutFile {
             version: VERSION,
+            instances: self.instances.as_ref().clone(),
             elements: Element::ALL.map(|element| Entry {
                 element,
                 placement: self.get(element),
             }),
         };
         let bytes = serde_json::to_vec_pretty(&data)?;
+        if bytes.len() as u64 > MAX_FILE_SIZE {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
         let directory = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
         fs::create_dir_all(directory)?;
 
@@ -250,6 +382,12 @@ impl Layout {
         temp.persist(path).map_err(|error| error.error)?;
         Ok(())
     }
+}
+
+fn valid_instance(id: &str, name: &str) -> bool {
+    [id, name].iter().all(|text| {
+        !text.trim().is_empty() && text.len() <= 256 && !text.chars().any(char::is_control)
+    })
 }
 
 fn layout_path() -> io::Result<PathBuf> {
@@ -266,6 +404,8 @@ fn layout_path() -> io::Result<PathBuf> {
 #[serde(deny_unknown_fields)]
 struct LayoutFile {
     version: u8,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    instances: Vec<Instance>,
     elements: [Entry; Element::ALL.len()],
 }
 
@@ -351,11 +491,95 @@ mod tests {
             assert!(layout.get(element).valid());
             assert!(!element.label().is_empty());
         }
-        let w = layout.keyboard(3.0, 2.0);
-        let mouse = layout.strip(Element::Mouse, 0.4);
-        assert_eq!(coords(w), (22.0, 24.5));
-        assert_eq!(coords(mouse), (45.0, 24.5));
-        assert_eq!((mouse.x - w.x).hypot(mouse.y - w.y), 23.0);
+    }
+
+    #[test]
+    fn default_devices_share_a_physical_scale() {
+        let layout = Layout::default();
+        let monitor = layout.get(Element::Monitor);
+        let keyboard = layout.get(Element::Keyboard);
+        let mouse = layout.get(Element::Mouse);
+        let headset = layout.get(Element::Headset);
+        let case = layout.get(Element::Case);
+        let board = layout.get(Element::Motherboard);
+        let gpu = layout.get(Element::Gpu);
+
+        assert!((1.25..1.55).contains(&(monitor.width / keyboard.width)));
+        assert!((2.8..3.3).contains(&(keyboard.width / keyboard.height)));
+        assert!((0.8..1.1).contains(&(mouse.height / keyboard.height)));
+        assert!((2.3..3.0).contains(&(headset.width / mouse.width)));
+        assert!((0.78..0.83).contains(&(board.width / board.height)));
+        assert!((0.75..0.9).contains(&(gpu.width / case.width)));
+
+        for part in [
+            Element::Motherboard,
+            Element::Gpu,
+            Element::Ram,
+            Element::Fan,
+        ] {
+            let item = layout.get(part);
+            assert!((case.x - item.x).abs() + item.width / 2.0 <= case.width / 2.0);
+            assert!((case.y - item.y).abs() + item.height / 2.0 <= case.height / 2.0);
+        }
+    }
+
+    #[test]
+    fn default_desktop_devices_do_not_cover_each_other() {
+        let layout = Layout::default();
+        let parts = [
+            Element::Keyboard,
+            Element::Mouse,
+            Element::Headset,
+            Element::Monitor,
+            Element::Case,
+        ];
+        for (i, first) in parts.iter().enumerate() {
+            let a = layout.get(*first);
+            for second in &parts[i + 1..] {
+                let b = layout.get(*second);
+                assert!(
+                    (a.x - b.x).abs() >= (a.width + b.width) / 2.0
+                        || (a.y - b.y).abs() >= (a.height + b.height) / 2.0,
+                    "{first:?} overlaps {second:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn saved_instances_keep_independent_positions_after_reorder_and_reconnect() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("layout.json");
+        let mut layout = Layout::default();
+        let mouse = Element::Mouse;
+        layout.assign(mouse, "aaa", "Rival 5 #1");
+        layout.assign(mouse, "bbb", "Rival 5 #2");
+        let right = layout.slots(mouse).nth(1).unwrap();
+        layout.move_to(right, 50., 32.);
+        layout.save_to(&path).unwrap();
+        let mut loaded = read(&path).unwrap();
+        loaded.assign(mouse, "bbb", "Rival 5 #1");
+        loaded.assign(mouse, "aaa", "Rival 5 #2");
+        assert_eq!(loaded.slots(mouse).count(), 2);
+        assert_eq!(loaded.instance_point(mouse, Some("bbb"), 0.5, 0.5).x, 50.);
+        assert_eq!(loaded.instance_strip(mouse, Some("aaa"), 0.5).x, 39.);
+        assert_eq!(loaded.instance_strip(mouse, None, 0.5).x, 39.);
+        assert_eq!(loaded.instance_strip(mouse, Some("absent"), 0.5).x, 39.);
+    }
+
+    #[test]
+    fn saved_layout_keeps_the_old_key_and_mouse_coordinates() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("layout.json");
+        let mut layout = Layout::default();
+        layout.set_size(Element::Keyboard, 22.0, 5.0);
+        layout.move_to(Element::Keyboard, 30.0, 25.0);
+        layout.set_size(Element::Mouse, 3.0, 5.0);
+        layout.move_to(Element::Mouse, 45.0, 25.0);
+        layout.save_to(&path).unwrap();
+        let loaded = read(&path).unwrap();
+        assert_eq!(coords(loaded.keyboard(3.0, 2.0)), (22.0, 24.5));
+        assert_eq!(coords(loaded.strip(Element::Mouse, 0.4)), (45.0, 24.5));
     }
 
     #[test]
@@ -383,6 +607,9 @@ mod tests {
     #[test]
     fn visibility_does_not_change_physical_coordinates() {
         let mut layout = Layout::default();
+        layout.set_size(Element::Mouse, 3.0, 5.0);
+        layout.move_to(Element::Mouse, 45.0, 25.0);
+        layout.move_to(Element::Strip, 30.0, 2.5);
         layout.set_visible(Element::Mouse, false);
         assert!(!layout.get(Element::Mouse).visible);
         assert_eq!(coords(layout.strip(Element::Mouse, -1.0)), (45.0, 22.5));

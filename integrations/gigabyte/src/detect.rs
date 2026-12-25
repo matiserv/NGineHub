@@ -10,83 +10,44 @@ fn branded(value: &str) -> bool {
 }
 
 pub fn matches(controller: &Controller) -> bool {
+    if controller.name.trim().is_empty() {
+        return false;
+    }
     let vendor = controller.vendor.trim();
     branded(vendor)
         || ((vendor.is_empty() || vendor.eq_ignore_ascii_case("ITE")) && branded(&controller.name))
 }
 
 /// Dane lokalne, bez procesu pomocniczego i bez dostępu do magistrali SMBus.
-#[cfg(windows)]
-pub fn telemetry() -> Vec<String> {
-    use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1};
-    use windows::core::w;
-
+pub fn telemetry(
+    scan: &ngine_core::adapters::HardwareSnapshot,
+) -> Vec<(ngine_ui::DeviceKind, String, String)> {
     let mut devices = Vec::new();
-    if let Some(vendor) = bios_value(w!("BaseBoardManufacturer"))
-        && branded(&vendor)
-        && let Some(model) = bios_value(w!("BaseBoardProduct"))
+    if let Some((vendor, model)) = scan.base_board()
+        && branded(vendor)
     {
-        devices.push(format!("GIGABYTE • {model}"));
+        let transport = if ngine_core::openrgb::has_usb_rgb_board(scan.usb()) {
+            "RGB Fusion 2 · USB HID"
+        } else {
+            ""
+        };
+        devices.push((
+            ngine_ui::DeviceKind::Motherboard,
+            format!("GIGABYTE {model}"),
+            transport.to_owned(),
+        ));
     }
 
-    // VendorId to producent układu (np. NVIDIA), producent karty jest
-    // w dolnych 16 bitach identyfikatora podsystemu PCI.
-    if let Ok(factory) = unsafe { CreateDXGIFactory1::<IDXGIFactory1>() } {
-        for index in 0..64 {
-            let Ok(adapter) = (unsafe { factory.EnumAdapters1(index) }) else {
-                break;
-            };
-            let Ok(info) = (unsafe { adapter.GetDesc1() }) else {
-                continue;
-            };
-            if info.SubSysId & 0xFFFF == 0x1458
-                && let Some(model) = display_name(&info.Description)
-            {
-                devices.push(format!("GPU • {model}"));
-            }
+    for adapter in scan.gpus() {
+        if adapter.subsystem_vendor() == 0x1458 {
+            devices.push((
+                ngine_ui::DeviceKind::Gpu,
+                format!("GIGABYTE {}", adapter.name),
+                String::new(),
+            ));
         }
     }
     devices
-}
-
-#[cfg(windows)]
-fn bios_value(key: windows::core::PCWSTR) -> Option<String> {
-    use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
-    use windows::core::w;
-
-    let mut value = [0u16; 256];
-    let mut bytes = size_of_val(&value) as u32;
-    let status = unsafe {
-        RegGetValueW(
-            HKEY_LOCAL_MACHINE,
-            w!(r"HARDWARE\DESCRIPTION\System\BIOS"),
-            key,
-            RRF_RT_REG_SZ,
-            None,
-            Some(value.as_mut_ptr().cast()),
-            Some(&mut bytes),
-        )
-    };
-    if status.is_err() {
-        return None;
-    }
-    display_name(&value)
-}
-
-#[cfg(any(windows, test))]
-fn display_name(value: &[u16]) -> Option<String> {
-    let len = value
-        .iter()
-        .position(|&unit| unit == 0)
-        .unwrap_or(value.len());
-    let name = String::from_utf16(&value[..len]).ok()?;
-    let name = name.trim();
-    (!name.is_empty() && !name.chars().any(char::is_control)).then(|| name.to_owned())
-}
-
-#[cfg(not(windows))]
-pub fn telemetry() -> Vec<String> {
-    Vec::new()
 }
 
 #[cfg(test)]
@@ -103,6 +64,8 @@ mod tests {
             })
         };
         assert!(accepts("Gigabyte Technology Co., Ltd.", "RGB Fusion 2.0"));
+        assert!(accepts("Gigabyte", "B550 GAMING X V2"));
+        assert!(!accepts("Gigabyte", " "));
         assert!(accepts("AORUS", "GPU"));
         assert!(accepts("", "X570 Aorus Elite"));
         assert!(accepts("ITE", "GIGABYTE Controller"));
@@ -110,12 +73,5 @@ mod tests {
         assert!(!accepts("", "GigabyteClone"));
         assert!(!accepts("Gainward", "GIGABYTE compatible"));
         assert!(!accepts("Other", "RGB Fusion 2.0"));
-    }
-
-    #[test]
-    fn local_device_names_are_limited_to_the_null_terminated_string() {
-        assert_eq!(display_name(&[65, 66, 0, 67]).as_deref(), Some("AB"));
-        assert_eq!(display_name(&[0; 128]), None);
-        assert_eq!(display_name(&[65, 10, 66]), None);
     }
 }

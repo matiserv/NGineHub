@@ -1,7 +1,11 @@
 //! GPUI jest jedyną warstwą widoku dla huba i programów samodzielnych.
+mod devices;
 mod host;
 mod instance;
-pub use host::{Integration, Navigation, run, standalone};
+mod preferences;
+mod sync;
+pub use host::{Feature, Integration, Navigation, in_hub, run, standalone};
+pub use sync::RgbSupport;
 pub mod device_art;
 pub mod field;
 pub mod hardware;
@@ -9,3 +13,5 @@ pub mod icons;
 pub mod link;
 pub mod studio;
 pub mod widgets;
+
+pub use devices::{DetectedDevice, DeviceKind, Inventory, Report, selected_device};

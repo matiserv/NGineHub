@@ -6,6 +6,13 @@ use ngine_ui::{
     icons::Icon,
 };
 
+const DEVICES: Hardware = Hardware {
+    family: ngine_core::openrgb::Family::Gainward,
+    read,
+    matches: detect::matches,
+    position: |_| ngine_core::layout::Element::Gpu,
+};
+
 pub const INTEGRATION: Integration = Integration {
     id: "gainward",
     name: "GainNgnie",
@@ -13,17 +20,12 @@ pub const INTEGRATION: Integration = Integration {
     icon: Icon::Bars,
     accent: 0x6fd59c,
     description: || t!("hub.gain.summary"),
-    mount: |_, _, cx| {
-        hardware::mount(
-            &INTEGRATION,
-            Hardware {
-                family: ngine_core::openrgb::Family::Gainward,
-                read,
-                matches: detect::matches,
-            },
-            cx,
-        )
-    },
+    mount: |tab, _, cx| hardware::mount(&INTEGRATION, DEVICES, tab, cx),
+    startup: None,
+    rgb: Some(ngine_ui::RgbSupport::Controller(DEVICES)),
+    features: &[],
+    devices: &[ngine_ui::DeviceKind::Gpu],
+    detect: connected,
     background: None,
     isolated: || false,
 };
@@ -35,10 +37,25 @@ fn read() -> Result<Vec<Reading>, &'static str> {
 }
 
 fn reading(card: detect::Gpu) -> Reading {
+    let adapter = &card.adapter;
+    let name = if card.palit_5070_ti() {
+        format!("Gainward / Palit · {}", adapter.name)
+    } else {
+        format!("{} · {}", card.vendor, adapter.name)
+    };
     let mut details = vec![format!(
-        "VBIOS · {}    PCI · {}",
-        card.vendor, card.pci_bus_id
+        "VBIOS · {}    PCI · {:04X}:{:04X} / {:04X}:{:04X}",
+        card.bios_profile(),
+        adapter.vendor,
+        adapter.device,
+        adapter.subsystem_vendor(),
+        adapter.subsystem >> 16
     )];
+    if let Some(bus) = &card.pci_bus_id {
+        details.push(bus.clone());
+    } else {
+        details.push(t!("hub.gpu.dxgi").to_owned());
+    }
     if let Some(temp) = card.temperature_c {
         details.push(format!("{temp} °C"));
     }
@@ -58,15 +75,24 @@ fn reading(card: detect::Gpu) -> Reading {
     if let (Some(used), Some(total)) = (card.memory_used_mib, card.memory_total_mib) {
         details.push(format!("VRAM {used} / {total} MiB"));
     }
-    Reading {
-        name: card.name.clone(),
-        detail: details.join("   ·   "),
-        alias: (card.vendor == "Palit").then(|| hardware::Alias {
-            id: format!("{}-{}-{}", card.pci_bus_id, card.vendor, card.name),
+    // DXGI nie podaje adresu magistrali. Bez niego dwie jednakowe karty
+    // mogłyby odziedziczyć tę samą etykietę.
+    let alias = card
+        .pci_bus_id
+        .as_deref()
+        .filter(|_| card.vendor == "Palit")
+        .map(|bus| hardware::Alias {
+            id: format!("{bus}-{}-{}", card.vendor, adapter.name),
             name: "Gainward",
+            original_name: adapter.name.clone(),
             label: t!("hub.gpu.alias"),
             explanation: t!("hub.gpu.help"),
-        }),
+        });
+    Reading {
+        kind: ngine_ui::DeviceKind::Gpu,
+        name,
+        detail: details.join("   ·   "),
+        alias,
     }
 }
 
@@ -77,8 +103,13 @@ mod tests {
     fn bios_vendor_and_display_label_are_independent() {
         let card = detect::Gpu {
             vendor: "Palit",
-            name: "RTX 5070 Ti".into(),
-            pci_bus_id: "0000:01:00.0".into(),
+            adapter: ngine_core::adapters::Adapter {
+                name: "RTX 5070 Ti".into(),
+                vendor: 0x10de,
+                device: 0x2c05,
+                subsystem: 0xf320_1569,
+            },
+            pci_bus_id: Some("0000:01:00.0".into()),
             temperature_c: None,
             utilization_percent: None,
             fan_percent: None,
@@ -86,9 +117,39 @@ mod tests {
             memory_used_mib: None,
             memory_total_mib: None,
         };
-        let result = reading(card);
-        assert!(result.detail.contains("Palit"));
-        assert_eq!(result.alias.unwrap().name, "Gainward");
+        let result = reading(card.clone());
+        assert_eq!(result.name, "Gainward / Palit · RTX 5070 Ti");
+        assert!(result.detail.contains("Palit GameRock"));
+        assert!(result.detail.contains("10DE:2C05 / 1569:F320"));
+        let alias = result.alias.unwrap();
+        assert_eq!(alias.name, "Gainward");
+        assert_eq!(alias.original_name, "RTX 5070 Ti");
+        assert_eq!(alias.id, "0000:01:00.0-Palit-RTX 5070 Ti");
         assert!(!result.detail.contains("0 °C"));
+        let mut other = card;
+        other.adapter.device = 0x2c02;
+        other.adapter.name = "RTX 5080".into();
+        other.pci_bus_id = None;
+        let result = reading(other);
+        assert_eq!(result.name, "Palit · RTX 5080");
+        assert!(result.alias.is_none());
+        assert!(result.detail.contains("DXGI"));
     }
+}
+
+fn connected(scan: &ngine_core::adapters::HardwareSnapshot) -> Vec<ngine_ui::DetectedDevice> {
+    scan.gpus()
+        .iter()
+        .cloned()
+        .filter_map(detect::Gpu::from_adapter)
+        .map(|card| {
+            let reading = reading(card);
+            ngine_ui::DetectedDevice {
+                kind: reading.kind,
+                name: reading.name,
+                shared_rgb: true,
+                instance: None,
+            }
+        })
+        .collect()
 }

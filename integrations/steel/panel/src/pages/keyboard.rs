@@ -112,7 +112,7 @@ fn keys(panel: &Panel, model: &'static Model, cx: &mut Cx) -> impl IntoElement +
     let wide = width(model.full);
     let keyboard = &panel.config.keyboard;
     let device = keyboard.lighting.effect == Effect::Device;
-    let unit = ((panel.width - 208.0 - 48.0 - 60.0) / wide).clamp(30.0, 56.0);
+    let unit = ((panel.width - SIDEBAR_WIDTH - 48.0 - 60.0) / wide).clamp(30.0, 56.0);
     let lit = effects::keys(
         &keyboard.lighting,
         &keyboard.keys,

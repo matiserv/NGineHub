@@ -7,10 +7,12 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use ngine_core::desk::{SyncClock, SyncFrame, SyncMode};
 use ngine_core::layout::{Element, LayoutCache};
 use steelngine_core::config::{Effect, Lighting, Rgb};
-use steelngine_core::effects::{self, animated, nearest_zone};
+use steelngine_core::effects::{self, ZONES, animated, nearest_zone};
 use steelngine_core::keys::{KEYS, Key};
+use steelngine_core::mice::RIVAL_5;
 use steelngine_core::moment::{Input, Moment};
 use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
 
@@ -19,30 +21,116 @@ use crate::gamesense::GameSense;
 use crate::{spectrum, system};
 
 const FRAME: Duration = Duration::from_millis(33);
-/// Tak często sprawdzamy, czy pora zgasić światła, gdy nic się nie rusza.
-const CHECK: Duration = Duration::from_millis(500);
+/// Obserwujemy też zmianę profilu z huba, nawet przy efektach fabrycznych.
+const CHECK: Duration = Duration::from_millis(250);
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Scene {
+    /// Każda klatka trafia wyłącznie do modelu, dla którego powstała.
+    pub keyboard_pid: Option<u16>,
+    pub lamp_pid: Option<u16>,
     pub keyboard: Lighting,
     pub keys: BTreeMap<u8, Rgb>,
     /// Klawiatura ma blok numeryczny.
     pub full: bool,
-    pub mouse: Lighting,
-    /// Miejsca stref podłączonej myszy.
-    pub spots: Vec<f32>,
+    pub mice: Vec<MouseLight>,
     pub lamp: Lighting,
     pub lamps: usize,
     /// Światła, które wolno przejąć mimo wybranego efektu fabrycznego:
     /// tylko w modelach sprawdzonych na sprzęcie.
     pub keyboard_known: bool,
-    pub mouse_known: bool,
+    pub lamp_known: bool,
     /// Kolor trafia do pamięci urządzenia, więc nie gasimy go na chwilę.
     pub lamp_still: bool,
     /// Po ilu minutach bez ruchu światła gasną. 0: nigdy.
     pub sleep: u16,
     /// Ekran pokazuje tempo pisania, więc trzeba je liczyć.
     pub count_keys: bool,
+}
+
+impl Scene {
+    // Dla niesprawdzonych modeli nadal wymagana jest zgoda w panelu
+    // lub wcześniejsze przejęcie podświetlenia przez efekt lokalny.
+    fn sync_keyboard(&self) -> bool {
+        self.keyboard_known || self.keyboard.effect != Effect::Device
+    }
+
+    pub fn lighting(&self) -> impl Iterator<Item = &Lighting> {
+        [&self.keyboard, &self.lamp]
+            .into_iter()
+            .chain(self.mice.iter().map(|m| &m.lighting))
+    }
+
+    fn sync_pad(&self) -> bool {
+        self.lamps > 0
+            && !self.lamp_still
+            && (self.lamp_known || self.lamp.effect != Effect::Device)
+    }
+
+    fn can_sync(&self) -> bool {
+        self.sync_keyboard() || self.mice.iter().any(MouseLight::sync) || self.sync_pad()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct MouseLight {
+    pub pid: u16,
+    pub instance: String,
+    pub session: u64,
+    pub lighting: Lighting,
+    pub known: bool,
+    pub spots: Vec<f32>,
+}
+
+impl MouseLight {
+    fn sync(&self) -> bool {
+        !self.spots.is_empty() && (self.known || self.lighting.effect != Effect::Device)
+    }
+
+    fn colors(&self, moment: &Moment, shared: Option<&SyncFrame>) -> Option<Vec<Rgb>> {
+        let frame = shared.filter(|_| self.sync());
+        if frame.is_none() && self.lighting.effect != Effect::Desk {
+            return effects::zones(&self.lighting, moment, &self.spots);
+        }
+        let id = Some(self.instance.as_str());
+        let color = |(index, &spot): (usize, &f32)| {
+            // Strefy 2–9 leżą parami po bokach. Ich odległość od przodu
+            // jest taka sama, ale fala dociera do nich w różnym czasie.
+            let paired = self.pid == RIVAL_5 && (1..=8).contains(&index);
+            let side = if index % 2 == 1 { 0.1 } else { 0.9 };
+            if let Some(frame) = frame {
+                return if paired {
+                    frame.instance_point(Element::Mouse, id, side, spot)
+                } else {
+                    frame.instance_color(Element::Mouse, id, spot)
+                };
+            }
+            let layout = &moment.layout;
+            let at = if paired {
+                layout.instance_point(Element::Mouse, id, side, spot)
+            } else {
+                layout.instance_strip(Element::Mouse, id, spot)
+            };
+            ngine_core::desk::wave(layout, at, &moment.presses, self.lighting.color)
+                .scale(self.lighting.brightness)
+        };
+        Some(self.spots.iter().enumerate().map(color).collect())
+    }
+
+    fn apply_game_zones(&self, colors: &mut [Rgb], zones: &[Option<Rgb>; ZONES]) {
+        for (index, (color, &spot)) in colors.iter_mut().zip(&self.spots).enumerate() {
+            // GameSense numeruje strefy Rival 5 w kolejności HID. Wybór
+            // najbliższej pozycji gubił drugą diodę każdej pary.
+            let zone = if self.spots.len() == ZONES {
+                index
+            } else {
+                nearest_zone(spot)
+            };
+            if let Some(new) = zones[zone] {
+                *color = new;
+            }
+        }
+    }
 }
 
 /// Same liczby, bez wiedzy o tym, które klawisze to były.
@@ -54,8 +142,8 @@ pub struct Typing {
 
 pub enum Command {
     Scene(Box<Scene>),
-    /// Urządzenie właśnie wróciło i nie zna naszych kolorów.
-    Resend,
+    /// Ten sam odbiornik radiowy, ale mysz właśnie się obudziła.
+    MouseAwake(u64),
     /// Gra przysłała zdarzenie.
     Wake,
     Quit,
@@ -67,8 +155,61 @@ type KeyColors = Vec<(u8, Rgb)>;
 #[derive(Default)]
 struct Shown {
     keys: Option<KeyColors>,
-    zones: Option<Vec<Rgb>>,
+    zones: BTreeMap<u64, Vec<Rgb>>,
     lamps: Option<Vec<Rgb>>,
+}
+
+impl Shown {
+    fn reconnect(&mut self, old: &Scene, new: &Scene) {
+        if old.keyboard_pid != new.keyboard_pid {
+            self.keys = None;
+        }
+        self.zones
+            .retain(|session, _| new.mice.iter().any(|m| m.session == *session));
+        if old.lamp_pid != new.lamp_pid {
+            self.lamps = None;
+        }
+    }
+
+    fn sample(scene: &Scene, moment: &Moment, shared: Option<&SyncFrame>) -> Self {
+        let sides = (0..scene.lamps).map(|n| (n as f32 + 0.5) / scene.lamps as f32);
+        let keys = if let Some(frame) = shared {
+            scene.sync_keyboard().then(|| {
+                KEYS.iter()
+                    .filter(|key| scene.full || !key.is_numpad())
+                    .map(|key| {
+                        let at = frame.layout.keyboard(key.x, key.row as f32);
+                        (key.hid, frame.at(at))
+                    })
+                    .collect()
+            })
+        } else {
+            effects::keys(&scene.keyboard, &scene.keys, moment, scene.full)
+        };
+        let zones = scene
+            .mice
+            .iter()
+            .filter_map(|m| Some((m.session, m.colors(moment, shared)?)))
+            .collect();
+        let lamps = if let Some(frame) = shared.filter(|_| scene.sync_pad()) {
+            Some(
+                sides
+                    .map(|spot| frame.color(Element::Mousepad, spot))
+                    .collect(),
+            )
+        } else if scene.lamp_still && animated(&scene.lamp) {
+            // Ruchomy efekt zużywałby pamięć takiego urządzenia.
+            None
+        } else {
+            effects::zones_for(
+                Element::Mousepad,
+                &scene.lamp,
+                moment,
+                &sides.collect::<Vec<_>>(),
+            )
+        };
+        Self { keys, zones, lamps }
+    }
 }
 
 pub fn spawn(
@@ -98,20 +239,27 @@ fn run(
 ) {
     let mut moment = Moment::default();
     let mut layout = LayoutCache::default();
+    let mut clock: Option<SyncClock> = None;
     let mut shown = Shown::default();
     let mut last = Instant::now();
     loop {
         let now = Instant::now();
         let passed = (now - last).as_secs_f32();
         last = now;
-        let lights = [&scene.keyboard, &scene.mouse, &scene.lamp];
-        let desk = lights.iter().any(|light| light.effect == Effect::Desk);
+        let shared = if scene.can_sync() {
+            clock.get_or_insert_default().frame()
+        } else {
+            clock = None;
+            None
+        };
+        let desk = shared.is_none() && scene.lighting().any(|light| light.effect == Effect::Desk);
         if desk {
             moment.refresh_layout(&mut layout);
         }
         // Stan odczytujemy z Windows, bez podsłuchiwania klawiatury, i tylko
         // wtedy, gdy ktoś go potrzebuje.
-        let watched = scene.count_keys || lights.iter().any(|l| l.effect.needs_keys());
+        let watched = scene.count_keys
+            || (shared.is_none() && scene.lighting().any(|l| l.effect.needs_keys()));
         let down = |vk: u16| watched && unsafe { GetAsyncKeyState(vk as i32) } < 0;
         moment.step(
             if desk { passed } else { passed.min(0.2) },
@@ -126,21 +274,21 @@ fn run(
         typing.keys.store(moment.count, Relaxed);
         typing.pace.store(moment.pace() as u32, Relaxed);
 
-        let game = games.lock().unwrap().lights(now);
+        let game = if shared.is_none() {
+            games.lock().unwrap().lights(now)
+        } else {
+            None
+        };
         let all_keys = || {
             let own = KEYS.iter().filter(|k| scene.full || !k.is_numpad());
             own.map(|k| (k.hid, Rgb::default())).collect::<KeyColors>()
         };
         let black = |count: usize| vec![Rgb::default(); count];
-        let sides: Vec<f32> = (0..scene.lamps)
-            .map(|n| (n as f32 + 0.5) / scene.lamps as f32)
-            .collect();
-        let mut keys = effects::keys(&scene.keyboard, &scene.keys, &moment, scene.full);
-        let mut zones = effects::zones(&scene.mouse, &moment, &scene.spots);
-        // Ruchomy efekt zużywałby pamięć takiego urządzenia.
-        let mut lamps = (!scene.lamp_still || !animated(&scene.lamp))
-            .then(|| effects::zones_for(Element::Mousepad, &scene.lamp, &moment, &sides))
-            .flatten();
+        let Shown {
+            mut keys,
+            mut zones,
+            mut lamps,
+        } = Shown::sample(&scene, &moment, shared.as_ref());
         let limit = Duration::from_secs(scene.sleep as u64 * 60);
         let asleep = scene.sleep > 0 && game.is_none() && system::idle() >= limit;
         if asleep {
@@ -149,7 +297,9 @@ fn run(
             if keys.is_some() || scene.keyboard_known {
                 keys = Some(all_keys());
             }
-            zones = zones.map(|_| black(scene.spots.len()));
+            for colors in zones.values_mut() {
+                colors.fill(Rgb::default());
+            }
             if !scene.lamp_still {
                 lamps = lamps.map(|_| black(scene.lamps));
             }
@@ -164,49 +314,307 @@ fn run(
                 }
             }
             let zoned = game.zones.iter().any(Option::is_some);
-            if zoned && (zones.is_some() || scene.mouse_known) {
-                let base = zones.get_or_insert_with(|| black(scene.spots.len()));
-                for (slot, spot) in base.iter_mut().zip(&scene.spots) {
-                    *slot = game.zones[nearest_zone(*spot)].unwrap_or(*slot);
+            for target in &scene.mice {
+                if zoned && target.sync() {
+                    let base = zones
+                        .entry(target.session)
+                        .or_insert_with(|| black(target.spots.len()));
+                    target.apply_game_zones(base, &game.zones);
                 }
             }
         }
 
-        if keys != shown.keys {
+        if let Some(pid) = scene.keyboard_pid
+            && keys != shown.keys
+        {
             let command = match &keys {
-                Some(keys) => keyboard::Command::Colors(keys.clone()),
+                Some(keys) => keyboard::Command::Colors(pid, keys.clone()),
                 None => keyboard::Command::Release,
             };
             let _ = keyboard.send(command);
             shown.keys = keys;
         }
-        if zones != shown.zones {
-            if let Some(zones) = &zones {
-                let _ = mouse.send(mouse::Command::Colors(zones.clone()));
+        for target in &scene.mice {
+            let session = target.session;
+            let next = zones.get(&session);
+            if next == shown.zones.get(&session) {
+                continue;
             }
-            shown.zones = zones;
+            let command = match next {
+                Some(colors) => mouse::Command::Colors(session, colors.clone()),
+                None => mouse::Command::Release(session),
+            };
+            let _ = mouse.send(command);
         }
-        if lamps != shown.lamps {
-            if let Some(lamps) = &lamps {
-                let _ = lamp.send(lamp::Command::Colors(lamps.clone()));
-            }
+        shown.zones = zones;
+        if let Some(pid) = scene.lamp_pid
+            && lamps != shown.lamps
+        {
+            let command = match &lamps {
+                Some(lamps) => lamp::Command::Colors(pid, lamps.clone()),
+                None => lamp::Command::Release,
+            };
+            let _ = lamp.send(command);
             shown.lamps = lamps;
         }
 
-        let moving = scene.count_keys || game.is_some() || lights.iter().any(|l| animated(l));
+        let moving = scene.count_keys
+            || game.is_some()
+            || shared.as_ref().map_or_else(
+                || scene.lighting().any(animated),
+                |frame| frame.profile.mode != SyncMode::Solid && frame.profile.brightness > 0.0,
+            );
         // Uśpione światła dalej liczą klawisze, bo one właśnie je budzą.
         let command = if moving && (!asleep || scene.count_keys) {
             commands.recv_timeout(FRAME)
-        } else if scene.sleep > 0 {
+        } else if scene.can_sync() || scene.sleep > 0 {
             commands.recv_timeout(CHECK)
         } else {
             commands.recv().map_err(|_| RecvTimeoutError::Disconnected)
         };
         match command {
-            Ok(Command::Scene(new)) => scene = *new,
-            Ok(Command::Resend) => shown = Shown::default(),
+            Ok(Command::Scene(new)) => {
+                shown.reconnect(&scene, &new);
+                scene = *new;
+            }
+            Ok(Command::MouseAwake(session)) => {
+                shown.zones.remove(&session);
+            }
             Ok(Command::Wake) | Err(RecvTimeoutError::Timeout) => {}
             Ok(Command::Quit) | Err(RecvTimeoutError::Disconnected) => return,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ngine_core::desk::{SyncProfile, WAVE_SPEED};
+    use ngine_core::layout::Layout;
+    use ngine_core::moment::Spark;
+    use steelngine_core::{ConnectedMouse, State, config::Config, keyboards, mice};
+
+    fn rival(session: u64) -> ConnectedMouse {
+        ConnectedMouse {
+            session,
+            instance: format!("mouse-{session}"),
+            pid: mice::RIVAL_5,
+            battery: None,
+        }
+    }
+
+    fn equipped(state: &State) -> Scene {
+        let mut config = Config::default();
+        config.attach_mice(&state.mice);
+        crate::app::scene(&config, state)
+    }
+
+    #[test]
+    fn identical_rivals_get_independent_colors_and_restore_after_sync() {
+        let mut state = State {
+            mice: vec![rival(1), rival(2)],
+            ..Default::default()
+        };
+        let mut config = Config::default();
+        config.attach_mice(&state.mice);
+        for (id, color) in [("mouse-1", Rgb(255, 0, 0)), ("mouse-2", Rgb(0, 255, 0))] {
+            config.select_mouse(id);
+            config.mouse.lighting.effect = Effect::Solid;
+            config.mouse.lighting.color = color;
+        }
+        let scene = crate::app::scene(&config, &state);
+        let now = Moment::default();
+        let mut shown = Shown::sample(&scene, &now, None);
+        assert_eq!(shown.zones[&1], [Rgb(255, 0, 0); ZONES]);
+        assert_eq!(shown.zones[&2], [Rgb(0, 255, 0); ZONES]);
+        let frame = SyncFrame::new(
+            SyncProfile {
+                enabled: true,
+                mode: SyncMode::Solid,
+                color: Rgb(0, 0, 240),
+                brightness: 1.0,
+                ..Default::default()
+            },
+            Layout::default(),
+            vec![],
+            0,
+        );
+        let synced = Shown::sample(&scene, &now, Some(&frame));
+        assert_eq!(synced.zones[&1], synced.zones[&2]);
+        assert_eq!(shown.zones, Shown::sample(&scene, &now, None).zones);
+        state.mice.remove(0);
+        shown.reconnect(&scene, &crate::app::scene(&config, &state));
+        assert_eq!(shown.zones.keys().copied().collect::<Vec<_>>(), [2]);
+    }
+
+    #[test]
+    fn shared_wave_uses_each_rivals_own_position() {
+        let state = State {
+            mice: vec![rival(1), rival(2)],
+            ..Default::default()
+        };
+        let scene = equipped(&state);
+        let mut layout = Layout::default();
+        layout.assign(Element::Mouse, "mouse-1", "Rival 5 #1");
+        layout.assign(Element::Mouse, "mouse-2", "Rival 5 #2");
+        let profile = SyncProfile {
+            enabled: true,
+            mode: SyncMode::Rainbow,
+            brightness: 1.0,
+            ..Default::default()
+        };
+        let frame = SyncFrame::new(profile, layout, vec![], 0);
+        let shown = Shown::sample(&scene, &Moment::default(), Some(&frame));
+        assert_ne!(shown.zones[&1], shown.zones[&2]);
+    }
+
+    #[test]
+    fn rival_game_zones_and_shared_wave_keep_left_and_right_separate() {
+        let state = State {
+            mice: vec![rival(1)],
+            ..Default::default()
+        };
+        let scene = equipped(&state);
+        let zones = std::array::from_fn(|i| Some(Rgb(i as u8, 0, 0)));
+        let mut base = [Rgb::default(); ZONES];
+        scene.mice[0].apply_game_zones(&mut base, &zones);
+        assert_eq!(base.map(Some), zones);
+
+        let profile = SyncProfile {
+            enabled: true,
+            mode: SyncMode::Rainbow,
+            brightness: 1.0,
+            ..Default::default()
+        };
+        let frame = SyncFrame::new(profile, Layout::default(), vec![], 0);
+        let shown = Shown::sample(&scene, &Moment::default(), Some(&frame));
+        let colors = &shown.zones[&1];
+        for pair in colors[1..9].chunks_exact(2) {
+            assert_ne!(pair[0], pair[1]);
+        }
+    }
+
+    #[test]
+    fn switching_mouse_preserves_keyboard_release_and_unchanged_headset() {
+        let mut state = State {
+            keyboard: Some(keyboards::APEX_7_TKL),
+            mice: vec![rival(1)],
+            lamp: Some(0x1250),
+            ..Default::default()
+        };
+        let before = equipped(&state);
+        let mut shown = Shown {
+            keys: Some(vec![(26, Rgb(1, 0, 1))]),
+            zones: BTreeMap::from([(1, vec![Rgb(2, 0, 2); ZONES])]),
+            lamps: Some(vec![Rgb(3, 0, 3); 2]),
+        };
+        state.mice.clear();
+        shown.reconnect(&before, &equipped(&state));
+        assert!(shown.zones.is_empty());
+        assert!(shown.keys.is_some());
+        assert!(shown.lamps.is_some());
+    }
+
+    #[test]
+    fn ending_sync_restores_custom_keyboard_keys_and_local_mouse_color() {
+        let state = State {
+            keyboard: Some(keyboards::APEX_7_TKL),
+            mice: vec![rival(1)],
+            ..Default::default()
+        };
+        let mut scene = equipped(&state);
+        scene.keyboard.effect = Effect::Solid;
+        scene.keyboard.brightness = 1.0;
+        scene.keys.insert(26, Rgb(200, 30, 30));
+        scene.mice[0].lighting.effect = Effect::Solid;
+        scene.mice[0].lighting.color = Rgb(10, 20, 30);
+        scene.mice[0].lighting.brightness = 1.0;
+        let now = Moment::default();
+        let own = Shown::sample(&scene, &now, None);
+        let profile = SyncProfile {
+            enabled: true,
+            mode: SyncMode::Solid,
+            brightness: 1.0,
+            color: Rgb(0, 200, 200),
+            ..Default::default()
+        };
+        let frame = SyncFrame::new(profile, Layout::default(), vec![], 0);
+        let overlay = Shown::sample(&scene, &now, Some(&frame));
+        assert_ne!(overlay.keys, own.keys);
+        assert_ne!(overlay.zones, own.zones);
+        let after = Shown::sample(&scene, &now, None);
+        assert_eq!(after.keys, own.keys);
+        assert_eq!(after.zones, own.zones);
+        assert!(after.keys.unwrap().contains(&(26, Rgb(200, 30, 30))));
+        assert_eq!(after.zones[&1], [Rgb(10, 20, 30); ZONES]);
+    }
+
+    #[test]
+    fn shared_w_reaches_apex_7_tkl_and_rival_5_with_factory_effects() {
+        let state = State {
+            keyboard: Some(keyboards::APEX_7_TKL),
+            mice: vec![rival(1)],
+            ..Default::default()
+        };
+        let scene = equipped(&state);
+        assert!(scene.can_sync());
+        let layout = Layout::default();
+        let profile = SyncProfile {
+            enabled: true,
+            brightness: 1.0,
+            color: Rgb(255, 40, 0),
+            ..Default::default()
+        };
+        let moment = Moment::default();
+        let sample = |age| {
+            let w = Spark {
+                x: 3.0,
+                y: 2.0,
+                age,
+                seed: 1,
+            };
+            let frame = SyncFrame::new(profile, layout.clone(), vec![w], 0);
+            Shown::sample(&scene, &moment, Some(&frame))
+        };
+        let keyboard = keyboards::find(keyboards::APEX_7_TKL).unwrap();
+        let mouse = mice::find(mice::RIVAL_5).unwrap();
+        let first = sample(0.0);
+        let colors = first.keys.unwrap();
+        let report = keyboard.colors(&colors, keyboard.codes(None));
+        assert_eq!(report.bytes[0], 0x3a);
+        assert!(
+            report.bytes[2..]
+                .chunks_exact(4)
+                .any(|led| led == [26, 255, 40, 0])
+        );
+        assert!(first.zones[&1][0].0 < 20);
+        let from = layout.keyboard(3.0, 2.0);
+        let to = layout.strip(Element::Mouse, scene.mice[0].spots[0]);
+        let next = sample((to.x - from.x).hypot(to.y - from.y) / WAVE_SPEED);
+        let reports = mouse.colors(&next.zones[&1], None);
+        assert_eq!(reports[0].bytes[..6], [0x21, 0xff, 0x03, 255, 40, 0]);
+        let restored = Shown::sample(&scene, &moment, None);
+        assert!(restored.keys.is_none() && restored.zones.is_empty());
+    }
+
+    #[test]
+    fn sync_needs_connected_trusted_devices_and_never_uses_persistent_lights() {
+        let mut scene = crate::app::scene(&Config::default(), &State::default());
+        assert!(!scene.can_sync());
+        scene.mice.push(MouseLight {
+            pid: RIVAL_5,
+            session: 1,
+            instance: "a".into(),
+            spots: vec![0.5],
+            known: false,
+            lighting: Lighting::default(),
+        });
+        scene.lamp_known = true;
+        scene.lamp_still = true;
+        scene.lamps = 1;
+        assert!(!scene.can_sync());
+        scene.mice[0].known = true;
+        assert!(scene.can_sync());
+        assert!(!scene.sync_pad());
     }
 }

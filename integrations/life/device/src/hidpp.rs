@@ -1,14 +1,13 @@
 //! Łącze HID++: które urządzenia Logitech są podłączone i rozmowa z nimi.
 
 use std::cell::RefCell;
-use std::ffi::CString;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Result, bail};
-use hidapi::{HidApi, HidDevice};
 use lifengine_core::Model;
 use lifengine_core::hidpp::{Answer, Call, WIRED};
+use ngine_core::hid::HidDevice;
 
 use crate::gadget::Talk;
 use crate::wheel::HID;
@@ -26,26 +25,38 @@ const MOST_EVENTS: usize = 64;
 /// Jedno gniazdo USB urządzenia Logitech, jeszcze nieotwarte.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Port {
-    /// Wspólna część ścieżek wszystkich kanałów urządzenia.
+    /// Tożsamość urządzenia nadrzędnego łącząca jego kanały HID.
     key: String,
     pub product: u16,
     paths: Vec<String>,
 }
 
+impl Port {
+    pub fn instance(&self) -> &str {
+        &self.key
+    }
+}
+
 /// Podłączone urządzenia Logitech poza kierownicami, które mają własną obsługę.
 /// Niczego nie otwiera.
 pub fn ports() -> Vec<Port> {
-    group(interface::paths(&HID))
+    group(
+        interface::paths(&HID),
+        ngine_core::adapters::usb_instance_for_hid,
+    )
 }
 
-fn group(paths: Vec<String>) -> Vec<Port> {
+fn group(paths: Vec<String>, parent: impl Fn(&str) -> Option<String>) -> Vec<Port> {
     let mut ports: Vec<Port> = Vec::new();
     for path in paths {
         let Some(product) = ps4::product(&path).filter(|p| Model::of(*p).is_none()) else {
             continue;
         };
-        let key = key(&path);
-        match ports.iter_mut().find(|port| port.key == key) {
+        let key = parent(&path).unwrap_or_else(|| fallback_key(&path));
+        match ports
+            .iter_mut()
+            .find(|port| port.product == product && port.key == key)
+        {
             Some(port) => port.paths.push(path),
             None => ports.push(Port {
                 key,
@@ -54,12 +65,18 @@ fn group(paths: Vec<String>) -> Vec<Port> {
             }),
         }
     }
+    for port in &mut ports {
+        port.paths.sort_unstable();
+        port.paths.dedup();
+    }
+    ports.sort_by(|a, b| a.key.cmp(&b.key));
     ports
 }
 
-/// Kanały jednego urządzenia różnią się w ścieżce numerem kolekcji i ostatnią
-/// liczbą.
-fn key(path: &str) -> String {
+/// W razie braku nadrzędnego wpisu USB rozróżniamy kanały po ścieżce
+/// konkretnego HID. Nie wolno przechodzić na dopasowanie według modelu.
+fn fallback_key(path: &str) -> String {
+    use std::hash::{DefaultHasher, Hash, Hasher};
     let lower = path.to_lowercase();
     let mut parts = lower.split('#').skip(1);
     let device = parts.next().unwrap_or_default();
@@ -67,8 +84,11 @@ fn key(path: &str) -> String {
     let instance = parts.next().unwrap_or_default();
     let instance = instance
         .rsplit_once('&')
+        .filter(|(_, suffix)| suffix.len() == 4 && suffix.bytes().all(|c| c.is_ascii_hexdigit()))
         .map_or(instance, |(start, _)| start);
-    format!("{device}#{instance}")
+    let mut hash = DefaultHasher::new();
+    (device, instance).hash(&mut hash);
+    format!("hid{:016x}", hash.finish())
 }
 
 /// Otwarte kanały HID++. Krótkie i długie pakiety mają w Windows osobne
@@ -82,11 +102,8 @@ pub struct Channel {
 impl Channel {
     /// `None`, gdy urządzenie nie ma kanału HID++.
     pub fn open(port: &Port) -> Option<Self> {
-        // Ścieżki już znamy, a przeglądanie wszystkich urządzeń HID trwa.
-        #[expect(deprecated)]
-        let api = HidApi::new_without_enumerate().ok()?;
         let open = |path: &String| {
-            let handle = api.open_path(&CString::new(path.as_str()).ok()?).ok()?;
+            let handle = ngine_core::hid::open_path(path).ok()?;
             let page = handle.get_device_info().ok()?.usage_page();
             // Na tych stronach są kanały HID++. Reszta to zwykłe klawisze i osie.
             matches!(page, 0xff00 | 0xff43).then_some(handle)
@@ -103,7 +120,7 @@ impl Channel {
         if !self
             .handles
             .iter()
-            .any(|handle| handle.write(&packet).is_ok())
+            .any(|handle| ngine_core::hid::send(handle, &packet, false).is_ok())
         {
             bail!(ngine_core::t!("life.error.no_channel"));
         }
@@ -228,14 +245,19 @@ mod tests {
         let path = |device: &str, instance: &str| {
             format!(r"\\?\HID#VID_046D&PID_{device}#{instance}#{{4d1e55b2}}")
         };
-        let ports = group(vec![
-            path("C08B&MI_01&Col01", "8&aaaa&0&0000"),
-            path("C08B&MI_01&Col02", "8&aaaa&0&0001"),
-            path("C08B&MI_01&Col01", "8&bbbb&0&0000"),
-            path("C24F&MI_01&Col01", "8&cccc&0&0000"),
-            r"\\?\HID#VID_1038&PID_C08B&MI_01#8&dddd&0&0000#{4d1e55b2}".into(),
-        ]);
-        let shape: Vec<_> = ports.iter().map(|p| (p.product, p.paths.len())).collect();
-        assert_eq!(shape, [(0xc08b, 2), (0xc08b, 1)]);
+        let ports = group(
+            vec![
+                path("C08B&MI_01&Col01", "8&aaaa&0&0000"),
+                path("C08B&MI_01&Col02", "8&aaaa&0&0001"),
+                path("C08B&MI_01&Col01", "8&bbbb&0&0000"),
+                path("C24F&MI_01&Col01", "8&cccc&0&0000"),
+                r"\\?\HID#VID_1038&PID_C08B&MI_01#8&dddd&0&0000#{4d1e55b2}".into(),
+            ],
+            |_| None,
+        );
+        let mut shape: Vec<_> = ports.iter().map(|p| (p.product, p.paths.len())).collect();
+        shape.sort_unstable();
+        assert_eq!(shape, [(0xc08b, 1), (0xc08b, 2)]);
+        assert_ne!(ports[0].instance(), ports[1].instance());
     }
 }

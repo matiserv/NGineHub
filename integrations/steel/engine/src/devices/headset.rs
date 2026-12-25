@@ -5,7 +5,7 @@ use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use hidapi::{HidDevice, HidResult};
+use ngine_core::hid::{HidDevice, HidResult};
 use steelngine_core::config::Headset;
 use steelngine_core::headsets::{self, HeadsetState, Model};
 

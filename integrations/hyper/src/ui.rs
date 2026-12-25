@@ -1,16 +1,21 @@
 //! Okno panelu.
 
 use gpui::{
-    AnyElement, App, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render,
-    StatefulInteractiveElement, Styled, Window, div, prelude::*, px, rgb,
+    AnyElement, App, Context, Entity, IntoElement, ParentElement, Render, Styled, Window, div,
+    prelude::*, px,
 };
 
 use crate::audio::Side;
-use crate::devices::{Charge, Kind, Noise, Polar};
+use crate::devices::{Charge, Kind, Model, Noise, Polar};
+use crate::hid::Target;
 use crate::hub::{Device, Hub};
 use crate::lighting::{Color, Mode};
 use crate::protocol::{AUTO_OFF, Dpi, Motion, Protocol};
 use crate::widgets::*;
+use ngine_ui::{
+    DeviceKind,
+    widgets::{device_page, select},
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Slider {
@@ -23,6 +28,11 @@ pub enum Slider {
 
 pub struct Panel {
     hub: Entity<Hub>,
+    /// Brak filtra oznacza pełny panel z własną nawigacją.
+    filter: Option<DeviceKind>,
+    instance: Option<String>,
+    displayed: Option<Target>,
+    program: bool,
     controls: Controls<Self>,
 }
 
@@ -47,7 +57,6 @@ enum Card {
     AutoOff,
     Motion,
     Lights,
-    Program,
 }
 
 /// Ramki w lewej i prawej kolumnie. Pokazujemy tylko to, co urządzenie umie.
@@ -70,7 +79,6 @@ fn cards(device: &Device) -> [Vec<Card>; 2] {
     } else {
         right.extend(lights);
     }
-    right.push(Card::Program);
     [left, right]
 }
 
@@ -79,7 +87,11 @@ fn second_slider(device: &Device) -> bool {
     device.model.kind == Kind::Headset || device.volume.is_some()
 }
 
-const TABS: f32 = 48.0;
+#[derive(Clone, Copy, PartialEq)]
+enum Section {
+    Device(usize),
+    Program,
+}
 
 impl std::ops::Deref for Panel {
     type Target = Controls<Self>;
@@ -94,11 +106,63 @@ impl std::ops::DerefMut for Panel {
     }
 }
 
-pub fn mount(hub: Entity<Hub>, cx: &mut App) -> gpui::AnyView {
+/// Hub pamięta ostatnie urządzenie także po odłączeniu. W widoku kategorii
+/// pokazujemy wyłącznie obecne modele, także te podłączone przez odbiornik.
+fn visible(model: &Model, connected: bool, kind: DeviceKind) -> bool {
+    connected && DeviceKind::from(model.kind) == kind
+}
+
+fn models_in(hub: &Hub, kind: DeviceKind) -> impl Iterator<Item = (usize, &Target)> + '_ {
+    hub.devices
+        .iter()
+        .enumerate()
+        .filter(move |(_, d)| visible(d.model, d.connected, kind) && d.target.alive())
+        .map(|(index, device)| (index, &device.target))
+}
+
+fn matches_instance(target: &Target, instance: Option<&str>) -> bool {
+    instance.is_none_or(|id| id == &*target.instance)
+}
+
+fn focus_device(hub: &Entity<Hub>, kind: DeviceKind, instance: Option<&str>, cx: &mut App) {
+    let current = hub.read(cx).shown();
+    if visible(current.model, current.connected, kind)
+        && matches_instance(&current.target, instance)
+    {
+        return;
+    }
+    let first = models_in(hub.read(cx), kind)
+        .find(|(_, target)| matches_instance(target, instance))
+        .map(|(index, _)| index);
+    if let Some(index) = first {
+        // Wyświetlenie kategorii nie jest zmianą ustawień użytkownika.
+        hub.update(cx, |hub, _| hub.selected = index);
+    }
+}
+
+pub fn mount(
+    hub: Entity<Hub>,
+    filter: Option<DeviceKind>,
+    instance: Option<String>,
+    cx: &mut App,
+) -> gpui::AnyView {
+    if let Some(kind) = filter {
+        focus_device(&hub, kind, instance.as_deref(), cx);
+    }
     cx.new(|cx| {
-        cx.observe(&hub, |_, _, cx| cx.notify()).detach();
+        cx.observe(&hub, move |panel: &mut Panel, hub, cx| {
+            if let Some(kind) = filter {
+                focus_device(&hub, kind, panel.instance.as_deref(), cx);
+            }
+            cx.notify();
+        })
+        .detach();
         Panel {
             hub,
+            filter,
+            instance,
+            displayed: None,
+            program: false,
             controls: Controls::new(cx),
         }
     })
@@ -116,16 +180,6 @@ fn dpi_at(ratio: f32, max: u16, step: f32) -> u16 {
 
 fn dpi_ratio(dpi: u16, max: u16) -> f32 {
     (dpi as f32 / MIN_DPI).ln() / (max as f32 / MIN_DPI).ln()
-}
-
-fn symbol(kind: Kind) -> Icon {
-    match kind {
-        Kind::Microphone => Icon::Mic,
-        Kind::Headset => Icon::Headphones,
-        Kind::Mouse => Icon::Mouse,
-        Kind::Mousepad => Icon::Mousepad,
-        Kind::Keyboard => Icon::Keyboard,
-    }
 }
 
 /// Jedno zdanie o tym, co się dzieje z urządzeniem innym niż mikrofon.
@@ -155,6 +209,15 @@ fn status(device: &Device) -> String {
 impl Panel {
     fn edit(&mut self, cx: &mut Cx, change: impl FnOnce(&mut Hub, &mut Context<Hub>)) {
         self.hub.update(cx, |hub, cx| {
+            // Nie kieruj kliknięcia do innego sprzętu podłączonego pomiędzy
+            // narysowaniem kontrolki a odebraniem zdarzenia.
+            if !self.program
+                && (self.displayed.as_ref() != Some(&hub.shown().target)
+                    || (self.filter.is_some()
+                        && (!hub.shown().connected || !hub.shown().target.alive())))
+            {
+                return;
+            }
             change(hub, cx);
             cx.notify();
         });
@@ -180,36 +243,103 @@ impl Panel {
         });
     }
 
-    fn tabs(&self, cx: &mut Cx) -> Option<impl IntoElement + use<>> {
+    fn navigation(&self, cx: &mut Cx) -> ngine_ui::widgets::PanelNavigation {
         let hub = self.hub.read(cx);
-        if hub.devices.len() < 2 {
+        let current = hub.shown().model.name;
+        let selected = if self.program {
+            Section::Program
+        } else {
+            Section::Device(
+                hub.devices
+                    .iter()
+                    .position(|d| d.model.name == current)
+                    .unwrap_or(hub.selected),
+            )
+        };
+        let mut names = std::collections::HashSet::new();
+        let mut tabs = hub
+            .devices
+            .iter()
+            .enumerate()
+            .filter(|(_, device)| names.insert(device.model.name))
+            .map(|(index, device)| {
+                let model = device.model;
+                (
+                    Section::Device(index),
+                    model.name,
+                    DeviceKind::from(model.kind).icon(),
+                    ngine_core::t!("hyper.devices"),
+                )
+            })
+            .collect::<Vec<_>>();
+        tabs.push((
+            Section::Program,
+            ngine_core::t!("hyper.app"),
+            Icon::Gear,
+            "",
+        ));
+        sidebar(&tabs, selected, cx, |panel, section, cx| {
+            panel.program = section == Section::Program;
+            if let Section::Device(index) = section {
+                panel.edit(cx, |hub, cx| hub.select(index, cx));
+            }
+        })
+    }
+
+    fn model_picker(&self, cx: &mut Cx) -> Option<AnyElement> {
+        if self.instance.is_some() {
             return None;
         }
-        let selected = hub.selected;
-        let models: Vec<_> = hub.devices.iter().map(|device| device.model).collect();
-        let tabs = models.into_iter().enumerate().map(|(index, model)| {
-            let chosen = index == selected;
-            tab(
-                index,
-                symbol(model.kind),
-                model.name,
-                chosen,
-                cx,
-                |panel, index, cx| {
-                    panel.edit(cx, |hub, cx| hub.select(index, cx));
-                },
-            )
-        });
-        Some(
-            row()
-                .flex_none()
-                .h(px(TABS))
-                .gap_1()
-                .px_3()
-                .pb_1()
-                .bg(rgb(SIDEBAR))
-                .children(tabs),
-        )
+        let hub = self.hub.read(cx);
+        let kind = DeviceKind::from(hub.shown().model.kind);
+        let models = models_in(hub, kind)
+            .filter(|(_, target)| {
+                self.filter.is_some() || target.model.name == hub.shown().model.name
+            })
+            .map(|(_, target)| target.clone())
+            .collect::<Vec<_>>();
+        if models.len() < 2 {
+            return None;
+        }
+        let mut names = Vec::<gpui::SharedString>::new();
+        let mut current = None;
+        for (index, target) in models.iter().enumerate() {
+            let name = target.model.name;
+            let same = |other: &&Target| other.model.name == name;
+            let label = if models.iter().filter(same).count() > 1 {
+                let number = models[..index].iter().filter(same).count() + 1;
+                format!("{name} #{number}").into()
+            } else {
+                gpui::SharedString::from(name)
+            };
+            if target == &hub.shown().target {
+                current = Some(label.clone());
+            }
+            names.push(label);
+        }
+        Some(select(
+            "hyper-model",
+            ngine_core::t!("hyper.model"),
+            current?,
+            names,
+            self,
+            cx,
+            move |panel, selected, cx| {
+                let Some(target) = models.get(selected) else {
+                    return;
+                };
+                panel.edit(cx, |hub, cx| {
+                    // Używamy tożsamości połączenia. Po odłączeniu innego
+                    // urządzenia pozycje w wektorze mogą się zmienić.
+                    let index = models_in(hub, kind)
+                        .find(|&(_, candidate)| candidate == target)
+                        .map(|(index, _)| index);
+                    if let Some(index) = index {
+                        hub.select(index, cx);
+                    }
+                });
+            },
+        ))
     }
 
     fn header(&self, cx: &mut Cx) -> gpui::Div {
@@ -257,7 +387,6 @@ impl Panel {
             Card::AutoOff => self.auto_off(cx),
             Card::Motion => self.motion(cx),
             Card::Lights => self.lights(cx),
-            Card::Program => self.program(cx),
         }
     }
 
@@ -541,36 +670,96 @@ impl Panel {
 
 impl Render for Panel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let columns = cards(self.hub.read(cx).shown()).map(|names| {
-            let cards: Vec<_> = names.into_iter().map(|name| self.card(name, cx)).collect();
-            column().flex_1().min_w_0().gap_4().children(cards)
-        });
-        let page = column()
-            .gap_4()
-            .p_6()
+        if self.program {
+            let page = panel_page()
+                .child(heading(ngine_core::t!("hyper.app"), "HyperX"))
+                .child(self.program(cx));
+            return panel_layout(self.navigation(cx), "program", page);
+        }
+        let device = self.hub.read(cx).shown();
+        if let Some(kind) = self.filter
+            && (!visible(device.model, device.connected, kind)
+                || !matches_instance(&device.target, self.instance.as_deref())
+                || !device.target.alive())
+        {
+            self.displayed = None;
+            self.controls.menu = None;
+            self.controls.dragging = None;
+            let page = panel_page().child(heading(
+                ngine_core::t!("hyper.no_device"),
+                ngine_core::t!("hyper.connect"),
+            ));
+            return device_page(kind.id(), page);
+        }
+        if self.displayed.as_ref() != Some(&device.target) {
+            self.controls.menu = None;
+            self.controls.dragging = None;
+            self.displayed = Some(device.target.clone());
+        }
+        let name = device.key.clone();
+        let columns = cards(device)
+            .into_iter()
+            .filter(|names| !names.is_empty())
+            .map(|names| {
+                let items = names.into_iter().map(|name| self.card(name, cx));
+                column().flex_1().min_w_0().gap_4().children(items)
+            })
+            .collect::<Vec<_>>();
+        let page = panel_page()
+            .children(self.model_picker(cx))
             .child(self.header(cx))
+            .when(self.hub.read(cx).sync.enabled, |page| {
+                page.child(ngine_ui::widgets::banner(ngine_core::t!(
+                    "hub.sync.override"
+                )))
+            })
             .child(div().flex().items_start().gap_4().children(columns));
-        column()
-            .size_full()
-            .bg(rgb(BACKGROUND))
-            .text_color(rgb(TEXT))
-            .text_sm()
-            .font_family("Segoe UI")
-            .children(self.tabs(cx))
-            .child(
-                div()
-                    .id("strona")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .child(page),
-            )
+        if self.filter.is_some() {
+            device_page(name, page)
+        } else {
+            panel_layout(self.navigation(cx), name, page)
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pinned_page_waits_for_requested_instance_after_disconnect() {
+        let model = crate::protocol::named("Pulsefire Haste 2");
+        let a = Target::new(model, "a", "path-a");
+        let b = Target::new(model, "b", "path-b");
+        assert!(matches_instance(&a, None));
+        assert!(matches_instance(&a, Some("a")));
+        assert!(!matches_instance(&b, Some("a")));
+        let again = Target::new(model, "a", "path-a");
+        assert!(matches_instance(&again, Some("a")));
+        assert_ne!(a, again);
+    }
+
+    #[test]
+    fn device_page_filters_stale_and_unrelated_models_after_hotplug() {
+        let models = crate::models::MODELS;
+        let mic = models.iter().find(|m| m.kind == Kind::Microphone).unwrap();
+        let mice: Vec<_> = models
+            .iter()
+            .filter(|m| m.kind == Kind::Mouse)
+            .take(2)
+            .collect();
+        let list = |first, second| {
+            [(mic, true), (mice[0], first), (mice[1], second)]
+                .into_iter()
+                .filter(|&(model, connected)| visible(model, connected, DeviceKind::Mouse))
+                .map(|(model, _)| model)
+                .collect::<Vec<_>>()
+        };
+        assert!(list(false, false).is_empty());
+        assert_eq!(list(true, false), vec![mice[0]]);
+        assert_eq!(list(true, true), mice);
+        assert_eq!(list(false, true), vec![mice[1]]);
+    }
 
     #[test]
     fn dpi_slider_reaches_both_ends() {

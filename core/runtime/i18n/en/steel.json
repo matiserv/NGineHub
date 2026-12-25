@@ -332,7 +332,7 @@
   "steel.mouse.lighting": "Lighting",
   "steel.mouse.reset": "Reconnect the mouse to see its factory effect again.",
   "steel.mouse.control": "Control the mouse here",
-  "steel.mouse.control_info": "While disabled, the mouse keeps its GG settings. Enabling this also saves the new settings to the mouse.",
+  "steel.mouse.control_info": "While disabled, SteelNgine leaves sensitivity and buttons unchanged. Each mouse has its own profile on this PC.",
   "steel.mouse.onboard": "The mouse still uses its onboard settings. The first change to sensitivity, polling rate or buttons sends all settings on this page to the mouse.",
   "steel.mouse.pad": "Mouse pad — {}",
   "steel.mouse.pad_info": "Mouse pad commands are based on community documentation and have not been tested on hardware.",

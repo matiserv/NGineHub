@@ -12,23 +12,27 @@ mod tray;
 mod ui;
 mod widgets;
 
-use devices::{Charge, Model};
+use devices::{Charge, Kind, Model};
 use gpui::{App, AppContext, Entity, Global, QuitMode};
 use hub::Hub;
-use ngine_ui::{Integration, Navigation, icons::Icon};
+use ngine_core::adapters::{UsbInstance, usb_model_id};
+use ngine_core::desk::SyncProfile;
+use ngine_ui::{DetectedDevice, DeviceKind, Integration, Navigation, icons::Icon};
 use protocol::Change;
 use tray::Tray;
 
 /// Wszystko, co dzieje się poza oknem: urządzenia, Windows i zasobnik.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub enum Event {
     Connected {
-        model: &'static Model,
+        target: hid::Target,
         /// Przez odbiornik radiowy: urządzenie może jeszcze spać.
         wireless: bool,
     },
-    Disconnected(&'static Model),
-    Change(&'static Model, Change),
+    Disconnected(hid::Target),
+    Change(hid::Target, Change),
+    Audio(&'static Model, Change),
+    Sync(SyncProfile),
     ToggleMute,
     Show,
     Quit,
@@ -41,10 +45,78 @@ pub const INTEGRATION: Integration = Integration {
     description: || ngine_core::t!("hyper.summary"),
     icon: Icon::Mic,
     accent: 0xf45878,
-    mount: |_, _, cx| ui::mount(cx.global::<Session>().0.clone(), cx),
+    devices: &[
+        DeviceKind::Keyboard,
+        DeviceKind::Mouse,
+        DeviceKind::Mousepad,
+        DeviceKind::Microphone,
+        DeviceKind::Headset,
+    ],
+    detect: connected,
+    mount: |tab, _, cx| {
+        let kind = tab.and_then(DeviceKind::from_id);
+        let instance = kind
+            .and_then(|_| ngine_ui::selected_device(cx))
+            .map(str::to_owned);
+        ui::mount(cx.global::<Session>().0.clone(), kind, instance, cx)
+    },
+    startup: Some(config::STARTUP),
+    rgb: Some(ngine_ui::RgbSupport::Embedded),
+    features: &[],
     background: Some(start),
     isolated: || false,
 };
+
+impl From<Kind> for DeviceKind {
+    fn from(kind: Kind) -> Self {
+        match kind {
+            Kind::Keyboard => Self::Keyboard,
+            Kind::Mouse => Self::Mouse,
+            Kind::Mousepad => Self::Mousepad,
+            Kind::Microphone => Self::Microphone,
+            Kind::Headset => Self::Headset,
+        }
+    }
+}
+
+/// Odbiornik może być dostępny, choć urządzenie śpi. Wersję firmware
+/// i gotowość sprawdza dopiero panel po otwarciu połączenia HID.
+pub fn connected(scan: &ngine_core::adapters::HardwareSnapshot) -> Vec<DetectedDevice> {
+    identify(scan.usb().to_vec())
+}
+
+fn identify(mut usb: Vec<UsbInstance>) -> Vec<DetectedDevice> {
+    usb.sort_by(|a, b| a.id.cmp(&b.id));
+    let mut devices: Vec<DetectedDevice> = Vec::new();
+    for model in models::MODELS {
+        let ids = model
+            .control
+            .iter()
+            .chain(model.dongle)
+            .filter_map(|path| usb_model_id(path.trim_end_matches('#')))
+            .collect::<Vec<_>>();
+        for item in &usb {
+            // Kilka wersji firmware tego samego USB to jeden wpis.
+            // Odbiornik i kabel nie muszą należeć do tej samej myszy.
+            if !ids.contains(&(item.vid, item.pid))
+                || devices.iter().any(|d| {
+                    d.instance.as_deref() == Some(&item.id)
+                        || (model.has_microphone() && d.name == model.name)
+                })
+            {
+                continue;
+            }
+            devices.push(DetectedDevice {
+                kind: model.kind.into(),
+                name: model.name.to_owned(),
+                instance: Some(item.id.clone()),
+                shared_rgb: model.lights.is_some(),
+            });
+        }
+    }
+    devices.sort_by(|a, b| a.name.cmp(&b.name).then(a.instance.cmp(&b.instance)));
+    devices
+}
 
 struct Session(Entity<Hub>);
 impl Global for Session {}
@@ -59,7 +131,27 @@ fn start(nav: Navigation, cx: &mut App) {
     } else {
         nav.show(INTEGRATION.id);
     }
-    let hub = cx.new(|_| Hub::new(events));
+    // Profil obserwujemy również w trybie fabrycznym, gdy nie ma jeszcze
+    // żadnego wątku LED. Odczyt pliku odbywa się poza wątkiem interfejsu.
+    let profile = SyncProfile::load().unwrap_or_default();
+    let hub = cx.new(|_| Hub::new(events.clone(), profile));
+    let executor = cx.background_executor().clone();
+    cx.background_executor()
+        .spawn(async move {
+            let mut last = profile;
+            let mut cache = ngine_core::desk::ProfileCache::default();
+            while !events.is_closed() {
+                executor.timer(std::time::Duration::from_millis(250)).await;
+                let current = cache.current();
+                if current != last {
+                    if events.send(Event::Sync(current)).await.is_err() {
+                        break;
+                    }
+                    last = current;
+                }
+            }
+        })
+        .detach();
     cx.set_global(Session(hub.clone()));
     cx.on_app_quit(|cx| {
         let hub = cx.global::<Session>().0.clone();
@@ -98,4 +190,72 @@ fn start(nav: Navigation, cx: &mut App) {
         }
     })
     .detach();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn usb(vid: u16, pid: u16, id: &str) -> UsbInstance {
+        UsbInstance {
+            vid,
+            pid,
+            id: id.into(),
+        }
+    }
+
+    #[test]
+    fn inventory_keeps_identical_mice_but_merges_firmware_revisions() {
+        let found = identify(vec![
+            usb(0x03f0, 0x0d97, "b"),
+            usb(0x03f0, 0x0d97, "a"),
+            usb(0x03f0, 0x0d97, "a"),
+            usb(0x03f0, 0x0f98, "receiver"),
+            usb(0x03f0, 0x07af, "mic"),
+            usb(0x1234, 0x07af, "other"),
+        ]);
+        assert_eq!(found.len(), 4);
+        assert_eq!(
+            found
+                .iter()
+                .filter(|d| d.kind == DeviceKind::Mouse)
+                .filter_map(|d| d.instance.as_deref())
+                .collect::<Vec<_>>(),
+            ["a", "b", "receiver"]
+        );
+        assert!(
+            found
+                .iter()
+                .any(|d| d.kind == DeviceKind::Mouse && d.name == "Pulsefire Haste 2 Wireless")
+        );
+        assert!(
+            found
+                .iter()
+                .any(|d| d.kind == DeviceKind::Microphone && d.name == "QuadCast 2")
+        );
+        assert!(
+            identify(vec![
+                usb(0x1234, 0x07af, "other"),
+                usb(0x03f0, 0x09af, "led")
+            ])
+            .is_empty()
+        );
+    }
+
+    #[test]
+    fn every_catalog_entry_can_be_found_without_opening_hid() {
+        for model in models::MODELS {
+            let kind = DeviceKind::from(model.kind);
+            assert!(INTEGRATION.devices.contains(&kind));
+            for path in model.control.iter().chain(model.dongle) {
+                let id = ngine_core::adapters::usb_model_id(path.trim_end_matches('#')).unwrap();
+                assert!(
+                    identify(vec![usb(id.0, id.1, "test")])
+                        .iter()
+                        .any(|d| d.name == model.name && d.kind == kind),
+                    "{path}"
+                );
+            }
+        }
+    }
 }

@@ -387,11 +387,11 @@ impl Art<'_> {
                 self.disc(x, y, 1.8, EDGE);
             }
         }
-        for y in [120.0, 126.0, 132.0] {
-            self.rect([13.0, y, 26.0, 2.5], 1.0, BODY);
+        for y in [43.0, 50.0, 57.0, 64.0, 71.0, 78.0] {
+            self.rect([88.0, y, 16.0, 2.5], 1.0, BODY);
         }
-        self.rect([10.0, 180.0, 96.0, 2.0], 1.0, self.tint(60));
-        self.rect([13.0, 189.0, 21.0, 7.0], 2.0, BODY);
+        self.rect([10.0, 184.0, 96.0, 2.0], 1.0, self.tint(60));
+        self.rect([13.0, 191.0, 21.0, 7.0], 2.0, BODY);
     }
 
     fn motherboard(&mut self) {
@@ -399,9 +399,9 @@ impl Art<'_> {
         self.panel([3.0, 5.0, 15.0, 35.0], 2.0, STEEL, BODY, EDGE);
         self.rect([20.0, 4.0, 31.0, 7.0], 1.5, STEEL);
         self.line(&[(6.0, 29.0), (14.0, 21.0), (14.0, 10.0)], 2.5, self.led);
-        self.panel([22.0, 14.0, 28.0, 28.0], 2.0, EDGE, BODY, SILVER);
-        self.rect([25.0, 17.0, 22.0, 22.0], 2.0, BLACK);
-        self.panel([28.0, 20.0, 16.0, 16.0], 1.5, SILVER, EDGE, SILVER);
+        self.panel([22.0, 16.0, 28.0, 23.0], 2.0, EDGE, BODY, SILVER);
+        self.rect([25.0, 18.5, 22.0, 18.0], 2.0, BLACK);
+        self.panel([28.0, 21.0, 16.0, 13.0], 1.5, SILVER, EDGE, SILVER);
         for x in [55.0, 60.0, 65.0, 70.0] {
             self.rect([x, 6.0, 3.5, 38.0], 1.0, STEEL);
             self.rect([x, 9.0, 1.7, 32.0], 0.8, BLACK);
@@ -421,7 +421,7 @@ impl Art<'_> {
         self.rect([2.0, 0.0, 3.0, 30.0], 1.0, SILVER);
         self.panel([4.0, 1.0, 85.0, 25.0], 4.0, STEEL, GLASS, EDGE);
         for x in [18.0, 46.0, 74.0] {
-            self.rotor(x, 13.5, 10.5);
+            self.rotor(x, 13.5, 11.5);
         }
     }
 

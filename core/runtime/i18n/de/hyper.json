@@ -12,6 +12,8 @@
   "hyper.full": "Akku voll.",
   "hyper.desk": "Schreibtisch",
   "hyper.no_device": "Kein Gerät",
+  "hyper.devices": "Geräte",
+  "hyper.model": "Modell",
   "hyper.none": "Aus",
   "hyper.pattern": "Richtcharakteristik",
   "hyper.mic_gain": "Mikrofonverstärkung",

@@ -83,9 +83,13 @@ struct Running {
     thread: JoinHandle<()>,
 }
 
-pub fn run(server: Server, inbox: Receiver<Event>, events: Sender<Event>, tray: tray::Handle) {
+pub fn run(
+    waiting: Vec<(usize, Sender<Update>)>,
+    inbox: Receiver<Event>,
+    events: Sender<Event>,
+    tray: tray::Handle,
+) {
     let config = Config::load(&Config::path());
-    accept(server, events.clone());
     let watcher = watch::spawn(events.clone());
     let input = Input::new();
     let telemetry = Telemetry::new(events.clone());
@@ -117,6 +121,9 @@ pub fn run(server: Server, inbox: Receiver<Event>, events: Sender<Event>, tray: 
         unsaved: None,
     };
     app.apply();
+    for (id, updates) in waiting {
+        app.handle(Event::Joined(id, updates));
+    }
     app.show();
     app.listen(&inbox);
     app.close();
@@ -172,7 +179,15 @@ impl App {
                 }
                 self.state.wheel = connection;
             }
-            Event::Gadgets(gadgets) => self.state.gadgets = gadgets,
+            Event::Gadgets(gadgets) => {
+                if self.config.migrate_gadgets(&gadgets) {
+                    self.unsaved = Some(Instant::now());
+                    self.tell(&Update::Config(Box::new(self.config.clone())));
+                    self.gadgets
+                        .set(self.config.gadgets.clone(), self.config.macros.clone());
+                }
+                self.state.gadgets = gadgets;
+            }
             Event::Telemetry(source) => self.state.telemetry = source,
             Event::ForceDone(stop, error) => {
                 // Poprzednia próba mogła skończyć się tuż przed rozpoczęciem nowej.
@@ -202,9 +217,30 @@ impl App {
 
     fn obey(&mut self, id: usize, command: Command) {
         match command {
+            Command::Gadget(target, connection, settings) => {
+                if self
+                    .config
+                    .edit_gadget(&self.state.gadgets, target, connection, *settings)
+                {
+                    self.unsaved = Some(Instant::now());
+                    self.send_config_to_others(id);
+                    self.gadgets
+                        .set(self.config.gadgets.clone(), self.config.macros.clone());
+                }
+            }
             Command::Config(mut config) => {
                 // Ten znacznik zmienia się wyłącznie po udanej zmianie w rejestrze.
                 config.hub_disabled = self.config.hub_disabled;
+                // Inne okno mogło w międzyczasie zmienić DPI lub światła.
+                // Tylko usunięcie makra dotyczy także profili urządzeń.
+                config.gadgets = std::mem::take(&mut self.config.gadgets);
+                for old in &self.config.macros {
+                    if !config.macros.iter().any(|entry| entry.id == old.id) {
+                        for settings in config.gadgets.values_mut() {
+                            settings.forget_macro(old.id);
+                        }
+                    }
+                }
                 let config = config.checked();
                 let game = selected_after_edit(&self.config, &config, &self.seen, self.state.game);
                 if game != self.state.game || config.profile.range != self.config.profile.range {
@@ -213,11 +249,7 @@ impl App {
                 self.config = config;
                 self.unsaved = Some(Instant::now());
                 self.state.game = game;
-                if self.clients.len() > 1 {
-                    let update = Update::Config(Box::new(self.config.clone()));
-                    self.clients
-                        .retain(|client| client.id == id || client.send(&update));
-                }
+                self.send_config_to_others(id);
                 self.apply();
             }
             Command::Autostart(on) => {
@@ -259,8 +291,19 @@ impl App {
                 }
             }
             Command::TestLeds => self.wheel.order(Order::TestLeds),
-            Command::Onboard(gadget, order) => self.gadgets.onboard(gadget, order),
-            Command::Quit => {}
+            Command::Onboard(gadget, connection, order) => {
+                self.gadgets.onboard(gadget, connection, order)
+            }
+            // Pełna sesja przekazuje stan już przy Event::Joined.
+            Command::Activate | Command::Probe | Command::Quit => {}
+        }
+    }
+
+    fn send_config_to_others(&mut self, sender: usize) {
+        if self.clients.len() > 1 {
+            let update = Update::Config(Box::new(self.config.clone()));
+            self.clients
+                .retain(|client| client.id == sender || client.send(&update));
         }
     }
 
@@ -419,7 +462,7 @@ fn choose(config: &Config, seen: &Seen, now: Option<usize>) -> Option<usize> {
         .or_else(|| games.clone().find(|n| runs(*n)))
 }
 
-fn accept(server: Server, events: Sender<Event>) {
+pub fn accept(server: Server, events: Sender<Event>) {
     thread::spawn(move || {
         let mut next = 0usize;
         while let Ok((mut tx, mut rx)) = server.accept() {

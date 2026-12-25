@@ -32,3 +32,9 @@ Efekt audio nadal działa dla całego urządzenia Windows. W starszej instalacji
 Regresje obejmują krótkie raporty, wybór kolekcji HID, podłączenie przewodowe, wyciszenie, nieaktywne ekrany i RGB, dane zasobnika, migrację konfiguracji, składnię SID i wybór katalogu systemowego. Zgodność identyfikatora lub wzorca pakietu nie potwierdza działania na każdym firmware.
 
 Na sprzęcie warto sprawdzić zmianę USB na odbiornik radiowy, odłączenie podczas animacji, wznowienie po uśpieniu, zamknięcie podczas rozmowy i zachowanie wyciszenia po zmianie wejścia. Obciążenie porównywać przy zamkniętym panelu w trzech przypadkach — bez urządzeń, przy stałym świetle oraz przy aktywnym widmie i OLED.
+
+## Kilka myszy
+
+- Silnik wybiera kolekcję HID oddzielnie dla każdego fizycznego USB. Dwie myszy o takim samym PID dostają dwa połączenia i niezależne kolejki. Odłączenie unieważnia numer sesji, również dla oczekujących zmian DPI i kolorów.
+- Ustawienia myszy są zapisywane lokalnie. Podłączenie, wybór profilu i zmiana efektu nie wymuszają trwałego zapisu w myszy. Starszy profil bez ustalonej tożsamości wymaga sprawdzenia przypisania.
+- Sterownik podświetlenia rozróżnia strefy po obu stronach Rival 5. Zatrzymanie animacji przy lokalnym trybie sprzętowym może pozostawić ostatnią klatkę. Przywracanie fabrycznego wzoru wymaga obsługi odpowiedniego polecenia przez firmware.

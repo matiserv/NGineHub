@@ -1,14 +1,13 @@
-//! Katalog jest statyczny. Otwieranie huba nie uruchamia skanowania HID,
-//! procesów dostawców ani połączeń z GitHubem.
-use std::time::Instant;
-
+//! Ekran główny pokazuje zgłoszenia urządzeń bez uruchamiania ich obsługi.
 use crate::update::{self, Release, Status};
 use gpui::{
     AnyElement, AnyView, App, Context, FontWeight, IntoElement, Render, Window, div, prelude::*,
     px, rgb,
 };
-use ngine_core::{desk, layout::LayoutCache, t};
-use ngine_ui::{Integration, Navigation, widgets::*};
+use ngine_core::{layout::Layout, t};
+use ngine_ui::{
+    DeviceKind, Inventory, Navigation, Report, RgbSupport, device_art::device, widgets::*,
+};
 
 enum Updates {
     Idle,
@@ -17,21 +16,30 @@ enum Updates {
     Result(Result<Status, update::Error>),
 }
 
-struct Home {
-    entries: &'static [Integration],
-    nav: Navigation,
-    update: Updates,
-    preview: Option<Instant>,
-    layout: LayoutCache,
+#[derive(Clone, Copy, PartialEq, Default)]
+enum Package {
+    #[default]
+    Idle,
+    Preparing,
+    Ready,
+    Failed,
 }
 
-pub fn mount(entries: &'static [Integration], nav: Navigation, cx: &mut App) -> AnyView {
+struct Home {
+    nav: Navigation,
+    update: Updates,
+    package: Package,
+    expanded: Option<(u64, usize)>,
+    save_failed: bool,
+}
+
+pub fn mount(nav: Navigation, cx: &mut App) -> AnyView {
     cx.new(|_| Home {
-        entries,
         nav,
         update: Updates::Idle,
-        preview: None,
-        layout: LayoutCache::default(),
+        package: Package::default(),
+        expanded: None,
+        save_failed: false,
     })
     .into()
 }
@@ -118,153 +126,210 @@ impl Home {
             .into_any_element()
     }
 
-    fn integration(&self, entry: &'static Integration, cx: &mut Context<Self>) -> AnyElement {
-        let color = entry.accent;
-        let mark = row()
-            .justify_center()
-            .size(px(44.))
-            .rounded_lg()
-            .bg(faded(color, 0.13))
-            .child(icon(entry.icon, 24., color));
-        let header = row()
-            .gap_3()
-            .child(mark)
-            .child(
-                div()
-                    .flex_1()
-                    .text_color(rgb(TEXT_DIM))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_size(px(13.))
-                    .child(entry.vendor),
-            )
-            .child(icon(Icon::Right, 20., TEXT_DIM));
-        panel_box()
-            .id(entry.id)
-            .flex_1()
-            .min_w_0()
-            .gap_4()
-            .p_6()
-            .cursor_pointer()
-            .hover(move |style| style.bg(rgb(0x1d2025)).border_color(faded(color, 0.7)))
-            .on_click(cx.listener(move |home, _, _, _| {
-                if !matches!(home.update, Updates::Downloading) {
-                    home.nav.show(entry.id);
-                }
-            }))
-            .child(header)
-            .child(
-                column()
-                    .gap_1()
-                    .child(
-                        div()
-                            .font_family(DISPLAY)
-                            .text_size(px(25.))
-                            .child(entry.name),
-                    )
-                    .child(
-                        div()
-                            .text_color(rgb(TEXT_DIM))
-                            .line_height(px(20.))
-                            .child((entry.description)()),
-                    ),
-            )
-            .into_any_element()
+    fn prepare_package(&mut self, cx: &mut Context<Self>) {
+        if self.package == Package::Preparing {
+            return;
+        }
+        self.package = Package::Preparing;
+        cx.spawn(async move |home, cx| {
+            let result = cx
+                .background_spawn(async { ngine_core::openrgb::prepare_package() })
+                .await;
+            let _ = home.update(cx, |home, cx| {
+                home.package = if result.is_ok() {
+                    Package::Ready
+                } else {
+                    Package::Failed
+                };
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
-    fn demo(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let age = self.preview.map(|time| time.elapsed().as_secs_f32());
-        let preview = ngine_ui::studio::overview(self.layout.current(), 2.2, age);
-        column()
-            .flex_1()
+    fn requirements(&self, report: &Report, cx: &mut Context<Self>) -> gpui::Div {
+        let entry = report.entry;
+        let mut info = column().gap_2().child(divider());
+        let note = match entry.rgb {
+            Some(RgbSupport::Controller(_)) => t!("hub.rgb.automatic"),
+            Some(RgbSupport::Engine(_)) => t!("hub.devices.engine"),
+            _ => t!("hub.devices.embedded"),
+        };
+        info = info.child(hint(note));
+        if report.device.kind == DeviceKind::Wheel {
+            info = info.child(warning(t!("hub.devices.wheel")));
+        }
+        if report.device.kind == DeviceKind::Motherboard {
+            info = info.child(hint(if cx.global::<Inventory>().usb_rgb_board {
+                t!("hub.devices.usb")
+            } else {
+                t!("hub.driver.optional")
+            }));
+        }
+        if report.device.shared_rgb {
+            let mut shortcuts = row().gap_2().flex_wrap();
+            if matches!(entry.rgb, Some(RgbSupport::Controller(_))) {
+                match self.package {
+                    Package::Preparing => info = info.child(hint(t!("hub.devices.preparing"))),
+                    Package::Ready => {
+                        info = info.child(hint(t!("hub.devices.ready")).text_color(rgb(GOOD)))
+                    }
+                    state => {
+                        if state == Package::Failed {
+                            info = info.child(warning(t!("hub.rgb.package")));
+                        }
+                        shortcuts = shortcuts.child(button_with(
+                            "prepare-rgb",
+                            Icon::Download,
+                            t!("hub.devices.prepare"),
+                            true,
+                            cx,
+                            Self::prepare_package,
+                        ));
+                    }
+                }
+            }
+            info = info.child(shortcuts.child(button_with(
+                "shared-rgb",
+                Icon::Lamp,
+                t!("hub.desk.title"),
+                true,
+                cx,
+                |home, _| home.nav.shared_rgb(),
+            )));
+        }
+        if let Some(start) = entry.startup {
+            if !start.available() {
+                return info.child(warning(t!("hub.devices.missing_engine")));
+            }
+            let on = start.enabled();
+            info = info.child(switch(
+                "device-autostart",
+                t!("hub.startup"),
+                entry.name,
+                on,
+                cx,
+                move |home, _| {
+                    home.save_failed = start.set(!on).is_err();
+                },
+            ));
+        }
+        info.when(self.save_failed, |v| v.child(warning(t!("hub.save_error"))))
+    }
+
+    fn item(&self, index: usize, report: &Report, cx: &mut Context<Self>) -> AnyElement {
+        let entry = report.entry;
+        let kind = report.device.kind;
+        let placement = Layout::default().get(kind.art());
+        let scale = (86. / placement.width).min(62. / placement.height);
+        let art = row()
+            .w(px(94.))
+            .h(px(70.))
+            .flex_none()
+            .justify_center()
+            .child(device(
+                kind.art(),
+                placement.width * scale,
+                placement.height * scale,
+                entry.accent,
+            ));
+        let details = column()
+            .gap_1()
             .min_w_0()
-            .rounded_xl()
-            .p_6()
-            .gap_3()
-            .bg(rgb(0x121417))
-            .child(
-                row()
-                    .justify_between()
-                    .child(card_title(t!("hub.desk.title")))
-                    .child(icon(Icon::Motion, 19., ACCENT)),
-            )
-            .child(hint(desk::hint()))
-            .child(row().justify_center().child(preview))
+            .flex_1()
             .child(
                 row()
                     .gap_2()
-                    .flex_wrap()
-                    .child(button_with(
-                        "edit-layout",
-                        Icon::Frame,
-                        t!("layout.open"),
-                        true,
-                        cx,
-                        |home, _| home.nav.edit_layout(),
-                    ))
-                    .child(button_with(
-                        "preview",
-                        Icon::Play,
-                        t!("hub.desk.demo"),
-                        true,
-                        cx,
-                        |home, _| {
-                            home.preview = Some(Instant::now());
-                        },
-                    )),
+                    .child(icon(kind.icon(), 15., TEXT_DIM))
+                    .child(hint(kind.label())),
             )
+            .child(
+                div()
+                    .text_size(px(17.))
+                    .line_height(px(20.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(report.device.name.clone()),
+            )
+            .child(hint(entry.name));
+        let key = (cx.global::<Inventory>().generation, index);
+        let expanded = self.expanded == Some(key);
+        let selected = report.clone();
+        let actions = row()
+            .when(!expanded, |v| v.mt_auto())
+            .gap_2()
+            .justify_between()
+            .flex_wrap()
+            .child(button_with(
+                format!("needs-{index}"),
+                if expanded { Icon::Minus } else { Icon::Plus },
+                t!("hub.devices.needs"),
+                true,
+                cx,
+                move |home, _| {
+                    home.save_failed = false;
+                    home.expanded = (!expanded).then_some(key);
+                },
+            ))
+            .child(button_with(
+                format!("manage-{index}"),
+                Icon::Right,
+                t!("hub.devices.open"),
+                !matches!(self.update, Updates::Downloading),
+                cx,
+                move |home, _| home.nav.manage(&selected),
+            ));
+        panel_box()
+            .flex_1()
+            .min_w_0()
+            .gap_3()
+            .p_4()
+            .child(row().gap_4().child(art).child(details))
+            .child(actions)
+            .when(expanded, |v| v.child(self.requirements(report, cx)))
             .into_any_element()
     }
 }
 
 impl Render for Home {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if let Some(start) = self.preview {
-            if start.elapsed().as_secs_f32() <= desk::RIPPLE_LIFETIME {
-                window.request_animation_frame();
-            } else {
-                self.preview = None;
-            }
+        let inventory = cx.global::<Inventory>().clone();
+        let head = heading(t!("hub.devices.title"), t!("hub.devices.intro")).child(button_with(
+            "scan",
+            Icon::Undo,
+            t!("hub.rgb.refresh"),
+            !inventory.scanning,
+            cx,
+            |_, cx| Inventory::refresh(cx),
+        ));
+        let mut page = panel_page().child(head);
+        if inventory.reports.is_empty() {
+            page = page.child(panel_box().child(hint(
+                if !inventory.scanned || inventory.scanning {
+                    t!("hub.rgb.read")
+                } else {
+                    t!("hub.devices.empty")
+                },
+            )));
         }
-        let mut cards: Vec<_> = self
-            .entries
-            .iter()
-            .map(|item| self.integration(item, cx))
-            .collect();
-        cards.push(self.demo(cx));
-        let mut cards = cards.into_iter().peekable();
-        let mut grid = column().gap_4();
-        while cards.peek().is_some() {
-            let mut line = div().flex().gap_4();
-            for _ in 0..3 {
-                line = match cards.next() {
-                    Some(tile) => line.child(tile),
-                    None => line.child(div().flex_1()),
-                };
+        let count = if window.viewport_size().width > px(1470.) {
+            3
+        } else {
+            2
+        };
+        for (row_index, items) in inventory.reports.chunks(count).enumerate() {
+            let expanded = self.expanded.is_some_and(|(generation, index)| {
+                generation == inventory.generation && index / count == row_index
+            });
+            let mut line = div().flex().gap_4().when(expanded, |v| v.items_start());
+            for (i, report) in items.iter().enumerate() {
+                line = line.child(self.item(row_index * count + i, report, cx));
             }
-            grid = grid.child(line);
+            for _ in items.len()..count {
+                line = line.child(div().flex_1());
+            }
+            page = page.child(line);
         }
-        let layout = column()
-            .w_full()
-            .max_w(px(1250.))
-            .p_8()
-            .gap_6()
-            .child(
-                column()
-                    .gap_1()
-                    .child(
-                        div()
-                            .text_size(px(32.))
-                            .font_family(DISPLAY)
-                            .child(t!("hub.title")),
-                    )
-                    .child(div().text_color(rgb(TEXT_DIM)).child(t!("hub.subtitle"))),
-            )
-            .child(grid)
-            .child(self.footer(cx));
-        div()
-            .id("catalog")
-            .size_full()
-            .overflow_y_scroll()
-            .child(div().flex().justify_center().child(layout))
+        let content = page.child(self.footer(cx)).w_full().max_w(px(1440.));
+        device_page("catalog", div().flex().justify_center().child(content))
     }
 }

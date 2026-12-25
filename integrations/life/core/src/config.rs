@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::command::{MAX_RANGE, MIN_RANGE};
-use crate::gadget::{Dpi, GadgetSettings};
+use crate::gadget::{Dpi, Gadget, GadgetSettings};
 use crate::report::{BUTTONS, Report};
 
 /// Dłuższej przerwy w makrze nie wykonujemy.
@@ -439,6 +439,64 @@ impl Config {
         self
     }
 
+    /// Starsze wydania zapisywały tylko PID i numer jednostki. Przenosimy
+    /// profil jeden raz, wyłącznie przy jednoznacznym numerze jednostki.
+    pub fn migrate_gadgets(&mut self, connected: &[Gadget]) -> bool {
+        let mut changed = false;
+        for gadget in connected {
+            let Some(old) = gadget.legacy_id() else {
+                continue;
+            };
+            if self.gadgets.contains_key(&gadget.id) || !self.gadgets.contains_key(old) {
+                continue;
+            }
+            if connected
+                .iter()
+                .filter(|g| g.legacy_id() == Some(old))
+                .count()
+                > 1
+            {
+                // Zapamiętaj kolizję. Odpięcie jednej z myszy nie rozstrzyga,
+                // do której należał stary profil.
+                self.gadgets
+                    .insert(gadget.id.clone(), GadgetSettings::default());
+                changed = true;
+                continue;
+            }
+            let prefix = format!("{old}~");
+            if self.gadgets.keys().any(|id| id.starts_with(&prefix)) {
+                continue;
+            }
+            if let Some(settings) = self.gadgets.remove(old) {
+                self.gadgets.insert(gadget.id.clone(), settings);
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    /// Stare okno nie może zmienić ustawień innej myszy ani nowej sesji
+    /// po odłączeniu. Nie przyjmujemy też zduplikowanego identyfikatora.
+    pub fn edit_gadget(
+        &mut self,
+        connected: &[Gadget],
+        id: String,
+        connection: u64,
+        settings: GadgetSettings,
+    ) -> bool {
+        let mut matches = connected.iter().filter(|device| device.id == id);
+        if matches
+            .next()
+            .is_none_or(|device| device.connection != connection)
+            || matches.next().is_some()
+            || self.gadgets.get(&id) == Some(&settings)
+        {
+            return false;
+        }
+        self.gadgets.insert(id, settings);
+        true
+    }
+
     pub fn profile(&self, game: Option<usize>) -> &Profile {
         game.and_then(|n| self.games.get(n))
             .map_or(&self.profile, |g| &g.profile)
@@ -495,6 +553,68 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gadget::{Kind, Light};
+    use crate::hidpp::WIRED;
+
+    fn mouse(unit: &str, port: &str, connection: u64) -> Gadget {
+        let mut mouse = Gadget {
+            id: format!("C08B-{unit}"),
+            name: "G502".into(),
+            kind: Kind::Mouse,
+            ..Default::default()
+        };
+        mouse.bind(port, WIRED, connection);
+        mouse
+    }
+
+    #[test]
+    fn identical_mice_keep_their_own_dpi_and_lights_across_hotplug() {
+        let left = mouse("00000000", "left", 1);
+        let right = mouse("00000000", "right", 2);
+        let devices = [right.clone(), left.clone()];
+        let mut config = Config::default();
+        let profile = |dpi, color| GadgetSettings {
+            managed: true,
+            dpi: Some(dpi),
+            light: Some(Light {
+                color,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let red = profile(400, Rgb(255, 0, 0));
+        let blue = profile(1600, Rgb(0, 0, 255));
+        assert!(config.edit_gadget(&devices, left.id.clone(), 1, red.clone()));
+        assert!(config.edit_gadget(&devices, right.id.clone(), 2, blue.clone()));
+        let mut saved: Config =
+            serde_json::from_slice(&serde_json::to_vec(&config).unwrap()).unwrap();
+        let reconnected = [mouse("00000000", "left", 3), right.clone()];
+        assert!(!saved.edit_gadget(&reconnected, left.id.clone(), 1, blue.clone()));
+        assert!(!saved.edit_gadget(&reconnected[1..], left.id.clone(), 3, blue.clone()));
+        assert_eq!(saved.gadgets[&left.id], red);
+        assert_eq!(saved.gadgets[&right.id], blue);
+    }
+
+    #[test]
+    fn legacy_settings_move_once_only_when_the_unit_is_unambiguous() {
+        let mut config = Config::default();
+        let old = GadgetSettings {
+            managed: true,
+            dpi: Some(1200),
+            ..Default::default()
+        };
+        config.gadgets.insert("C08B-00000001".into(), old.clone());
+        config.gadgets.insert("C08B-00000002".into(), old.clone());
+        let one = mouse("00000001", "one", 1);
+        let two = mouse("00000002", "two", 2);
+        let three = mouse("00000002", "three", 3);
+        assert!(config.migrate_gadgets(&[one.clone(), two.clone(), three.clone()]));
+        assert_eq!(config.gadgets[&one.id], old);
+        assert!(!config.gadgets[&two.id].managed && !config.gadgets[&three.id].managed);
+        assert!(!config.migrate_gadgets(&[two.clone()]));
+        assert!(!config.gadgets[&two.id].managed);
+        assert_eq!(config.gadgets["C08B-00000002"], old);
+    }
 
     #[test]
     fn leds_light_up_from_the_outside_and_flash_at_the_limit() {

@@ -42,6 +42,16 @@ pub fn log_panics() {
 }
 
 /// To, co silnik widzi: urządzenia, pokrętło, błędy.
+/// Stały identyfikator egzemplarza wybiera profil. Numer sesji jest ważny
+/// tylko do odłączenia myszy i zabezpiecza kolejkę oczekujących poleceń.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConnectedMouse {
+    pub instance: String,
+    pub pid: u16,
+    pub session: u64,
+    pub battery: Option<(u8, bool)>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct State {
     pub outputs: Vec<Device>,
@@ -51,6 +61,8 @@ pub struct State {
     pub headset: Option<HeadsetState>,
     /// Numery USB podłączonych modeli.
     pub mouse: Option<u16>,
+    #[serde(default)]
+    pub mice: Vec<ConnectedMouse>,
     pub keyboard: Option<u16>,
     pub lamp: Option<u16>,
     /// Bateria myszy i to, czy się ładuje.
@@ -162,6 +174,7 @@ pub enum Panel {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Command {
     Config(Box<Config>),
+    SelectMouse(String),
     Nova(NovaSetting),
     Autostart(bool),
     ImportSonar,
@@ -183,3 +196,6 @@ pub enum Update {
     Meters(Meters),
     Live(Box<Live>),
 }
+
+pub const STARTUP: ngine_core::startup::Startup =
+    ngine_core::startup::Startup::new("SteelNgine", "steelngine-engine.exe", "");

@@ -332,7 +332,7 @@
   "steel.mouse.lighting": "Światła",
   "steel.mouse.reset": "Powrót do efektu fabrycznego widać dopiero po ponownym podłączeniu myszy.",
   "steel.mouse.control": "Steruj myszą z tego programu",
-  "steel.mouse.control_info": "Dopóki to wyłączone, mysz działa tak, jak ustawiło ją GG. Po włączeniu te ustawienia trafiają też do jej pamięci.",
+  "steel.mouse.control_info": "Gdy ta opcja jest wyłączona, SteelNgine nie zmienia czułości ani przycisków. Każda mysz ma osobny profil zapisany na tym komputerze.",
   "steel.mouse.onboard": "Mysz ma jeszcze ustawienia z własnej pamięci, a nie te poniżej. Pierwsza zmiana czułości, odświeżania albo przycisków wyśle do niej całą tę stronę.",
   "steel.mouse.pad": "Podkładka: {}",
   "steel.mouse.pad_info": "Polecenia podkładek znamy z dokumentacji społeczności, bez prób na sprzęcie.",

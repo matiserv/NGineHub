@@ -1,0 +1,329 @@
+//! Sprzęt zgłoszony przez system, bez otwierania interfejsów HID i RGB.
+//! Producent podsystemu GPU pochodzi z VBIOS, który można zmienić.
+
+use std::sync::OnceLock;
+
+/// Jedna migawka na przebieg wykrywania we wszystkich integracjach.
+/// Każde źródło odczytujemy dopiero na pierwsze żądanie.
+#[derive(Default)]
+pub struct HardwareSnapshot {
+    usb: OnceLock<Vec<UsbInstance>>,
+    gpus: OnceLock<Vec<Adapter>>,
+    board: OnceLock<Option<(String, String)>>,
+}
+
+impl HardwareSnapshot {
+    pub fn usb(&self) -> &[UsbInstance] {
+        self.usb.get_or_init(usb_instances)
+    }
+
+    pub fn gpus(&self) -> &[Adapter] {
+        self.gpus.get_or_init(adapters)
+    }
+
+    pub fn base_board(&self) -> Option<(&str, &str)> {
+        self.board
+            .get_or_init(base_board)
+            .as_ref()
+            .map(|(vendor, model)| (vendor.as_str(), model.as_str()))
+    }
+}
+
+#[cfg(windows)]
+fn base_board() -> Option<(String, String)> {
+    use windows::core::w;
+    Some((
+        bios_value(w!("BaseBoardManufacturer"))?,
+        bios_value(w!("BaseBoardProduct"))?,
+    ))
+}
+
+#[cfg(not(windows))]
+fn base_board() -> Option<(String, String)> {
+    None
+}
+
+#[cfg(windows)]
+fn bios_value(key: windows::core::PCWSTR) -> Option<String> {
+    use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
+    use windows::core::w;
+
+    let mut value = [0u16; 256];
+    let mut bytes = size_of_val(&value) as u32;
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            w!(r"HARDWARE\DESCRIPTION\System\BIOS"),
+            key,
+            RRF_RT_REG_SZ,
+            None,
+            Some(value.as_mut_ptr().cast()),
+            Some(&mut bytes),
+        )
+    };
+    if status.is_err() {
+        return None;
+    }
+    display_name(&value)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Adapter {
+    pub vendor: u32,
+    pub device: u32,
+    pub subsystem: u32,
+    pub name: String,
+}
+
+impl Adapter {
+    /// Niskie 16 bitów SUBSYS oznacza dostawcę karty, wysokie jej wariant.
+    pub fn subsystem_vendor(&self) -> u16 {
+        self.subsystem as u16
+    }
+}
+
+/// Odczyt na żądanie. Nie otwiera kontrolerów podświetlenia.
+#[cfg(windows)]
+pub fn adapters() -> Vec<Adapter> {
+    use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1};
+
+    let mut result = Vec::new();
+    // SAFETY: fabryka i interfejsy adapterów żyją do końca odczytu.
+    let Ok(factory) = (unsafe { CreateDXGIFactory1::<IDXGIFactory1>() }) else {
+        return result;
+    };
+    for index in 0..64 {
+        let Ok(adapter) = (unsafe { factory.EnumAdapters1(index) }) else {
+            break;
+        };
+        let Ok(info) = (unsafe { adapter.GetDesc1() }) else {
+            continue;
+        };
+        if let Some(name) = display_name(&info.Description) {
+            result.push(Adapter {
+                vendor: info.VendorId,
+                device: info.DeviceId,
+                subsystem: info.SubSysId,
+                name,
+            });
+        }
+    }
+    result
+}
+
+#[cfg(not(windows))]
+pub fn adapters() -> Vec<Adapter> {
+    Vec::new()
+}
+
+/// Jeden fizyczny węzeł USB. Identyfikator nie zawiera jawnego numeru seryjnego.
+/// Gdy urządzenie nie zgłasza numeru, zmiana portu może zmienić jego tożsamość.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct UsbInstance {
+    pub vid: u16,
+    pub pid: u16,
+    pub id: String,
+}
+
+pub fn present_usb_devices() -> Vec<(u16, u16)> {
+    let mut models: Vec<_> = usb_instances()
+        .into_iter()
+        .map(|u| (u.vid, u.pid))
+        .collect();
+    models.dedup();
+    models
+}
+
+#[cfg(windows)]
+pub fn usb_instances() -> Vec<UsbInstance> {
+    use windows::Win32::Devices::DeviceAndDriverInstallation::{
+        CM_GETIDLIST_FILTER_ENUMERATOR, CM_GETIDLIST_FILTER_PRESENT, CM_Get_Device_ID_List_SizeW,
+        CM_Get_Device_ID_ListW, CR_BUFFER_SMALL, CR_SUCCESS,
+    };
+    use windows::core::w;
+
+    let flags = CM_GETIDLIST_FILTER_PRESENT | CM_GETIDLIST_FILTER_ENUMERATOR;
+    // Po podłączeniu urządzenia pomiędzy zapytaniami lista może urosnąć.
+    for _ in 0..3 {
+        let mut len = 0;
+        if unsafe { CM_Get_Device_ID_List_SizeW(&mut len, w!("USB"), flags) } != CR_SUCCESS
+            || !(2..=1_048_576).contains(&len)
+        {
+            break;
+        }
+        let mut ids = vec![0u16; len as usize];
+        match unsafe { CM_Get_Device_ID_ListW(w!("USB"), &mut ids, flags) } {
+            CR_SUCCESS => return parse_usb_list(&ids),
+            CR_BUFFER_SMALL => continue,
+            _ => break,
+        }
+    }
+    Vec::new()
+}
+
+#[cfg(not(windows))]
+pub fn usb_instances() -> Vec<UsbInstance> {
+    Vec::new()
+}
+
+#[cfg(not(windows))]
+pub fn usb_instance_for_hid(_: &str) -> Option<String> {
+    None
+}
+
+/// Część identyfikatora sprzętu między nazwą magistrali i numerem instancji,
+/// np. VID_1038&PID_183C&MI_01.
+pub fn usb_model_id(model: &str) -> Option<(u16, u16)> {
+    fn number(field: &str, prefix: &str) -> Option<u16> {
+        let digits = field.get(4..)?;
+        if !field.get(..4)?.eq_ignore_ascii_case(prefix)
+            || digits.len() != 4
+            || !digits.bytes().all(|c| c.is_ascii_hexdigit())
+        {
+            return None;
+        }
+        u16::from_str_radix(digits, 16).ok()
+    }
+
+    let mut fields = model.split('&');
+    Some((
+        number(fields.next()?, "VID_")?,
+        number(fields.next()?, "PID_")?,
+    ))
+}
+
+/// Interfejsy MI_00, MI_01 itd. mają wspólnego rodzica USB. Tylko on
+/// stanowi osobny egzemplarz, również gdy kilka urządzeń ma taki sam PID.
+#[cfg(windows)]
+fn physical_usb(id: &str) -> Option<UsbInstance> {
+    use sha2::{Digest, Sha256};
+    let normalized = id.to_ascii_lowercase();
+    let (model, instance) = normalized.strip_prefix("usb\\")?.split_once('\\')?;
+    if instance.is_empty() || model.contains("&mi_") {
+        return None;
+    }
+    let (vid, pid) = usb_model_id(model)?;
+    let digest = Sha256::digest(normalized.as_bytes());
+    let id = format!(
+        "{:032x}",
+        u128::from_be_bytes(digest[..16].try_into().ok()?)
+    );
+    Some(UsbInstance { vid, pid, id })
+}
+
+#[cfg(windows)]
+fn parse_usb_list(ids: &[u16]) -> Vec<UsbInstance> {
+    let mut devices: Vec<_> = ids
+        .split(|&ch| ch == 0)
+        .take_while(|id| !id.is_empty())
+        .filter_map(|id| physical_usb(&String::from_utf16(id).ok()?))
+        .collect();
+    devices.sort_unstable();
+    devices.dedup();
+    devices
+}
+
+/// Powiąż dokładną ścieżkę z hidapi z tym samym węzłem, który widzi skan.
+/// Nie otwieramy uchwytu HID. Nie wybieramy zastępczej myszy na podstawie PID.
+#[cfg(windows)]
+pub fn usb_instance_for_hid(path: &str) -> Option<String> {
+    use windows::Win32::Devices::DeviceAndDriverInstallation::{
+        CM_Get_Device_IDW, CM_Get_Device_Interface_PropertyW, CM_Get_Parent,
+        CM_LOCATE_DEVNODE_NORMAL, CM_Locate_DevNodeW, CR_SUCCESS, MAX_DEVICE_ID_LEN,
+    };
+    use windows::Win32::Devices::Properties::{
+        DEVPKEY_Device_InstanceId, DEVPROP_TYPE_STRING, DEVPROPTYPE,
+    };
+    use windows::core::{HSTRING, PCWSTR};
+
+    if path.is_empty() || path.contains('\0') {
+        return None;
+    }
+    let mut id = [0u16; MAX_DEVICE_ID_LEN as usize];
+    let mut bytes = size_of_val(&id) as u32;
+    let mut kind = DEVPROPTYPE::default();
+    let mut node = 0;
+    // SAFETY: rozmiar właściwości podajemy w bajtach. Wskaźnik przekazujemy
+    // dalej tylko dla zakończonego zerem identyfikatora typu UTF-16.
+    let result = unsafe {
+        CM_Get_Device_Interface_PropertyW(
+            &HSTRING::from(path),
+            &DEVPKEY_Device_InstanceId,
+            &mut kind,
+            Some(id.as_mut_ptr().cast()),
+            &mut bytes,
+            0,
+        )
+    };
+    if result != CR_SUCCESS || kind != DEVPROP_TYPE_STRING || !id.contains(&0) {
+        return None;
+    }
+    if unsafe { CM_Locate_DevNodeW(&mut node, PCWSTR(id.as_ptr()), CM_LOCATE_DEVNODE_NORMAL) }
+        != CR_SUCCESS
+    {
+        return None;
+    }
+    for _ in 0..8 {
+        if let Some(device) = physical_usb(&display_name(&id)?) {
+            return Some(device.id);
+        }
+        let mut parent = 0;
+        if unsafe { CM_Get_Parent(&mut parent, node, 0) } != CR_SUCCESS
+            || unsafe { CM_Get_Device_IDW(parent, &mut id, 0) } != CR_SUCCESS
+        {
+            return None;
+        }
+        node = parent;
+    }
+    None
+}
+
+/// Przytnij stały bufor Windows do faktycznego końca tekstu UTF-16.
+pub fn display_name(value: &[u16]) -> Option<String> {
+    let len = value
+        .iter()
+        .position(|&unit| unit == 0)
+        .unwrap_or(value.len());
+    let name = String::from_utf16(&value[..len]).ok()?;
+    let name = name.trim();
+    (!name.is_empty() && !name.chars().any(char::is_control)).then(|| name.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[cfg(windows)]
+    fn usb_instances_keep_only_physical_nodes_and_separate_identical_mice() {
+        let ids: Vec<_> = concat!(
+            "USB\\VID_1038&PID_183C\\test\0",
+            "usb\\vid_1038&pid_183c\\TEST\0",
+            "usb\\vid_1038&pid_183c&mi_01\\child\0",
+            "usb\\vid_1038&pid_183c\\second\0",
+            "USB\\VID_048D&PID_5702\\board\0",
+            "USB\\VID_1038&PID_183C0\\bad\0",
+            "USB\\ROOT_HUB30\\VID_1234&PID_1234\0",
+            "HID\\VID_1234&PID_1234\\other\0",
+            "USB\\VID_+123&PID_0000\\invalid\0\0"
+        )
+        .encode_utf16()
+        .collect();
+        let devices = parse_usb_list(&ids);
+        assert_eq!(devices.len(), 3);
+        assert_eq!(devices[0].vid, 0x048d);
+        assert_eq!(devices[1].pid, 0x183c);
+        assert_eq!(devices[2].pid, 0x183c);
+        assert_ne!(devices[1].id, devices[2].id);
+        assert!(devices.iter().all(|d| d.id.len() == 32));
+        assert!(usb_instance_for_hid("").is_none());
+    }
+
+    #[test]
+    fn reads_only_the_name_inside_the_windows_buffer() {
+        assert_eq!(display_name(&[65, 66, 0, 67]).as_deref(), Some("AB"));
+        assert_eq!(display_name(&[0; 128]), None);
+        assert_eq!(display_name(&[65, 10, 66]), None);
+        assert_eq!(display_name(&[0xd800]), None);
+    }
+}

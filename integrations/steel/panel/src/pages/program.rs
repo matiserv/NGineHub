@@ -38,17 +38,6 @@ pub fn page(panel: &Panel, cx: &mut Cx) -> AnyElement {
         )
         .child(devices(panel, cx))
         .child(effect(panel, cx))
-        .child(
-            card("SteelSeries Sonar")
-                .child(hint(ngine_core::t!("steel.program.sonar_info")))
-                .child(div().flex().child(button(
-                    "import",
-                    ngine_core::t!("steel.program.import"),
-                    true,
-                    cx,
-                    |panel, _| panel.send(Command::ImportSonar),
-                ))),
-        )
         .into_any_element()
 }
 

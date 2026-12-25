@@ -12,6 +12,8 @@
   "hyper.full": "Bateria naładowana.",
   "hyper.desk": "Biurko",
   "hyper.no_device": "Brak urządzenia",
+  "hyper.devices": "Urządzenia",
+  "hyper.model": "Model",
   "hyper.none": "Brak",
   "hyper.pattern": "Charakterystyka",
   "hyper.mic_gain": "Czułość mikrofonu",

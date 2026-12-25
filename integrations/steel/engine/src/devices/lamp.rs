@@ -4,7 +4,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use hidapi::{HidDevice, HidResult};
+use ngine_core::hid::{HidDevice, HidResult};
 use steelngine_core::config::Rgb;
 use steelngine_core::lamps::{self, Model};
 
@@ -15,7 +15,9 @@ use super::{GAP, Line, RETRY, open, plugged};
 const CALM: Duration = Duration::from_millis(800);
 
 pub enum Command {
-    Colors(Vec<Rgb>),
+    Colors(u16, Vec<Rgb>),
+    /// Anuluje również odroczony zapis po wybraniu efektu urządzenia.
+    Release,
     Quit,
 }
 
@@ -50,9 +52,14 @@ fn serve(device: &HidDevice, model: &Model, commands: &Receiver<Command>) -> Hid
             at.saturating_duration_since(Instant::now())
         });
         match commands.recv_timeout(pause) {
-            Ok(Command::Colors(colors)) => {
+            Ok(Command::Colors(pid, colors)) if pid == model.pid => {
                 let at = Instant::now() + if still { CALM } else { Duration::ZERO };
                 waiting = Some((colors, at));
+            }
+            Ok(Command::Colors(..)) => continue,
+            Ok(Command::Release) => {
+                waiting = None;
+                shown = None;
             }
             Ok(Command::Quit) | Err(RecvTimeoutError::Disconnected) => return Ok(()),
             Err(RecvTimeoutError::Timeout) => drop(device.get_product_string()?),

@@ -4,9 +4,9 @@ use gpui::{
     AnyElement, Bounds, IntoElement, ParentElement, PathBuilder, Pixels, SharedString, Styled,
     canvas, div, point, prelude::FluentBuilder, px, rgb,
 };
-use steelngine_core::Health;
 use steelngine_core::cable::{self, Use};
 use steelngine_core::config::{Channel, Config, program_key};
+use steelngine_core::{Command, Health};
 
 use crate::link;
 use crate::panel::Panel;
@@ -52,6 +52,17 @@ pub fn page(panel: &Panel, cx: &mut Cx) -> AnyElement {
                 .child(output(panel, cx).flex_1().min_w_0()),
         )
         .child(wires(panel, cx))
+        .child(
+            card("SteelSeries Sonar")
+                .child(hint(ngine_core::t!("steel.program.sonar_info")))
+                .child(div().flex().child(button(
+                    "import",
+                    ngine_core::t!("steel.program.import"),
+                    true,
+                    cx,
+                    |panel, _| panel.send(Command::ImportSonar),
+                ))),
+        )
         .into_any_element()
 }
 

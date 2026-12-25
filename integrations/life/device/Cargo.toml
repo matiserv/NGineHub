@@ -8,7 +8,6 @@ description = "LifeNgine: dostęp do urządzeń Logitech w Windows"
 ngine-core.workspace = true
 lifengine-core = { path = "../core" }
 anyhow.workspace = true
-hidapi.workspace = true
 windows-core.workspace = true
 windows = { workspace = true, features = [
     "Win32_Devices_DeviceAndDriverInstallation",

@@ -1,0 +1,332 @@
+//! Rozmiarów łańcuchów ARGB nie da się odczytać z przewodu danych.
+//! https://openrgb.org/resize.html
+//! W prywatnym serwerze odtwarzamy wyłącznie liczby LED przypisane przez
+//! użytkownika do tego samego modelu płyty, portu USB i wyjścia D_LED.
+use super::{
+    Client, Controller, Data, Endpoint, MAX_CONTROLLERS, MAX_LEDS, MAX_PACKET, RESIZE_ZONE,
+    discover_at, invalid, parse_controller,
+};
+use serde::Deserialize;
+use std::{
+    fs::File,
+    io::{self, Read},
+    path::Path,
+};
+
+// Identyfikatory USB detektora Gigabyte RGB Fusion 2 USB w OpenRGB 1.1.
+const IDS: [(u16, u16); 5] = [
+    (0x048d, 0x8297),
+    (0x048d, 0x8950),
+    (0x048d, 0x5702),
+    (0x048d, 0x5711),
+    (0x0414, 0xa100),
+];
+
+/// Odczyt listy obecnych urządzeń PnP. Nie otwiera uchwytu HID ani SMBus.
+pub fn usb_rgb_board_present() -> bool {
+    has_usb_rgb_board(&crate::adapters::usb_instances())
+}
+
+pub fn has_usb_rgb_board(usb: &[crate::adapters::UsbInstance]) -> bool {
+    usb.iter().any(|u| IDS.contains(&(u.vid, u.pid)))
+}
+
+fn fusion_id(path: &str) -> Option<(u16, u16)> {
+    path.split(['\\', '#'])
+        .filter_map(crate::adapters::usb_model_id)
+        .find(|id| IDS.contains(id))
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub(super) struct Zone {
+    pub name: String,
+    #[serde(rename = "type")]
+    pub kind: u32,
+    #[serde(rename = "leds_min")]
+    pub min: u32,
+    #[serde(rename = "leds_max")]
+    pub max: u32,
+    #[serde(rename = "leds_count")]
+    pub count: u32,
+}
+
+impl Zone {
+    // W 1.0rc2 złącza na B550 GAMING X V2 nazywały się np. "D_LED2 Top".
+    // W 1.1 mają inne indeksy, a nazwy ograniczono do "D_LED2".
+    fn header(&self) -> Option<&str> {
+        let port = self.name.split_ascii_whitespace().next()?;
+        (self.kind == 1
+            && self.min == 0
+            && self.max > 0
+            && matches!(port, "D_LED" | "D_LED1" | "D_LED2" | "D_LED3" | "D_LED4"))
+        .then_some(port)
+    }
+}
+
+#[derive(Deserialize)]
+struct Board {
+    name: String,
+    vendor: String,
+    location: String,
+    #[serde(rename = "type")]
+    kind: u32,
+    zones: Vec<Zone>,
+}
+
+impl Board {
+    fn matches(&self, device: &Controller) -> bool {
+        self.kind == 0
+            && device.kind == 0
+            && self.vendor.eq_ignore_ascii_case("Gigabyte")
+            && self.vendor.eq_ignore_ascii_case(&device.vendor)
+            && !self.name.is_empty()
+            && self.name.eq_ignore_ascii_case(&device.name)
+            && fusion_id(&self.location).is_some()
+            && self.location.eq_ignore_ascii_case(&device.location)
+    }
+
+    fn size_for(&self, target: &Zone) -> Option<u32> {
+        if target.count > 0 {
+            return None;
+        }
+        let port = target.header()?;
+        let mut candidates = self.zones.iter().filter(|zone| zone.header() == Some(port));
+        let zone = candidates.next()?;
+        let max = target.max.min(zone.max).min(1024);
+        (candidates.next().is_none() && (1..=max).contains(&zone.count)).then_some(zone.count)
+    }
+}
+
+fn read_limited(path: &Path) -> io::Result<Vec<u8>> {
+    let mut bytes = vec![];
+    File::open(path)?
+        .take(MAX_PACKET as u64 + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() > MAX_PACKET {
+        return Err(invalid());
+    }
+    Ok(bytes)
+}
+
+fn legacy(bytes: &[u8]) -> io::Result<Vec<Board>> {
+    let mut data = Data(bytes);
+    if data.take(16)? != b"OPENRGB_PROFILE\0" {
+        return Err(invalid());
+    }
+    let version = data.u32()?;
+    if !(1..=5).contains(&version) {
+        return Err(invalid());
+    }
+    let mut boards = Vec::new();
+    for _ in 0..MAX_CONTROLLERS {
+        if data.0.is_empty() {
+            break;
+        }
+        let record = data.0;
+        let length = data.u32()? as usize;
+        data.take(length.checked_sub(4).ok_or_else(invalid)?)?;
+        let Ok(details) = parse_controller(&record[..length], version) else {
+            continue;
+        };
+        let device = details.device;
+        boards.push(Board {
+            name: device.name,
+            vendor: device.vendor,
+            location: device.location,
+            kind: device.kind,
+            zones: details.zones,
+        });
+    }
+    Ok(boards)
+}
+
+fn saved(root: &Path) -> io::Result<Vec<Board>> {
+    match read_limited(&root.join("Configuration.json")) {
+        Ok(bytes) => {
+            #[derive(Deserialize)]
+            struct Configuration {
+                controllers: Vec<serde_json::Value>,
+            }
+            let config: Configuration = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
+            Ok(config
+                .controllers
+                .into_iter()
+                .take(MAX_CONTROLLERS as usize)
+                .filter_map(|controller| serde_json::from_value(controller).ok())
+                .collect())
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            legacy(&read_limited(&root.join("sizes.ors"))?)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// Tylko dla procesu zarządzanego przez NGineHub. ResizeZone zapisuje zmiany
+/// w katalogu konfiguracji serwera, więc nigdy nie wywołujemy go na porcie 6742.
+pub(super) fn restore_private_sizes(endpoint: Endpoint) -> io::Result<()> {
+    let Some(app_data) = std::env::var_os("APPDATA") else {
+        return Ok(());
+    };
+    let Ok(boards) = saved(&Path::new(&app_data).join("OpenRGB")) else {
+        return Ok(());
+    };
+    if boards.is_empty() {
+        return Ok(());
+    }
+    let devices = discover_at(endpoint)?;
+    for (index, device) in devices.iter().enumerate() {
+        let mut candidates = boards.iter().filter(|board| board.matches(device));
+        let Some(board) = candidates.next() else {
+            continue;
+        };
+        if candidates.next().is_some() || devices.iter().filter(|d| board.matches(d)).count() != 1 {
+            continue;
+        }
+        let id = index as u32;
+        let mut client = Client::connect(endpoint)?;
+        let mut current = client.details(id)?;
+        if &current.device != device {
+            return Err(invalid());
+        }
+        for zone_index in 0..current.zones.len() {
+            let Some(size) = current
+                .zones
+                .get(zone_index)
+                .and_then(|zone| board.size_for(zone))
+            else {
+                continue;
+            };
+            let expected_leds = current.device.leds + size as usize;
+            if expected_leds > MAX_LEDS {
+                return Err(invalid());
+            }
+            let mut payload = [0u8; 8];
+            payload[..4].copy_from_slice(&(zone_index as u32).to_le_bytes());
+            payload[4..].copy_from_slice(&size.to_le_bytes());
+            client.send(id, RESIZE_ZONE, &payload)?;
+            current = client.details(id)?;
+            if !board.matches(&current.device)
+                || current.device.leds != expected_leds
+                || current.zones.get(zone_index).map(|zone| zone.count) != Some(size)
+            {
+                return Err(invalid());
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn connector(name: &str, count: u32) -> Zone {
+        Zone {
+            name: name.into(),
+            kind: 1,
+            min: 0,
+            max: 1024,
+            count,
+        }
+    }
+
+    fn field(record: &mut Vec<u8>, value: &str) {
+        record.extend(((value.len() + 1) as u16).to_le_bytes());
+        record.extend(value.bytes());
+        record.push(0);
+    }
+
+    // Mała, syntetyczna wersja układu v5. Stare D_LED2 jest trzecie,
+    // a po aktualizacji OpenRGB trafia na drugą pozycję.
+    fn legacy_fixture() -> Vec<u8> {
+        let mut bytes = b"OPENRGB_PROFILE\0".to_vec();
+        bytes.extend(5u32.to_le_bytes());
+        let start = bytes.len();
+        bytes.extend([0; 8]); // długość i typ kontrolera
+        for value in [
+            "B550 GAMING X V2",
+            "Gigabyte",
+            "",
+            "",
+            "",
+            "HID: HID#VID_048D&PID_5702&Col02#test",
+        ] {
+            field(&mut bytes, value);
+        }
+        bytes.extend([0; 6]); // brak trybów w atrapie
+        bytes.extend(3u16.to_le_bytes());
+        for (port, size) in [
+            ("12V RGB Strips", 0),
+            ("D_LED1 Bottom", 0),
+            ("D_LED2 Top", 14u32),
+        ] {
+            field(&mut bytes, port);
+            for number in [1, 0, 1024, size] {
+                bytes.extend(number.to_le_bytes());
+            }
+            bytes.extend([0; 8]); // macierz, segmenty i flagi
+        }
+        bytes.extend(14u16.to_le_bytes());
+        for _ in 0..14 {
+            field(&mut bytes, "LED");
+            bytes.extend([0; 4]);
+        }
+        bytes.extend(14u16.to_le_bytes());
+        bytes.extend([0; 14 * 4 + 6]); // kolory, alternatywne nazwy i flagi
+        let len = (bytes.len() - start) as u32;
+        bytes[start..start + 4].copy_from_slice(&len.to_le_bytes());
+        bytes
+    }
+
+    #[test]
+    fn transfers_only_sizes_of_the_same_board_and_connector() {
+        let data = legacy_fixture();
+        let boards = legacy(&data).unwrap();
+        let board = &boards[0];
+        let mut target = Controller {
+            vendor: "Gigabyte".into(),
+            name: "B550 GAMING X V2".into(),
+            location: "HID: HID#vid_048d&pid_5702&col02#test".into(),
+            ..Controller::default()
+        };
+        assert!(board.matches(&target));
+        target.location.push('2');
+        assert!(!board.matches(&target));
+        assert_eq!(board.size_for(&connector("D_LED2", 0)), Some(14));
+        assert_eq!(board.size_for(&connector("D_LED2", 6)), None);
+        assert_eq!(board.size_for(&connector("D_LED1", 0)), None);
+        assert_eq!(board.size_for(&connector("LED_C1", 0)), None);
+        for n in 0..data.len() {
+            assert!(legacy(&data[..n]).map_or(true, |v| v.is_empty()));
+        }
+    }
+
+    #[test]
+    fn reads_only_zone_geometry_from_new_profiles() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = serde_json::json!({"controllers":[{
+            "name": "B550 GAMING X V2", "vendor":"Gigabyte", "type":0,
+            "location":"HID: HID#VID_048D&PID_5702#test",
+            "zones":[{"name":"D_LED2", "type":1, "leds_count":14, "leds_min":0, "leds_max":1024}],
+            "configuration":{"unrelated":true}
+        }]});
+        std::fs::write(dir.path().join("Configuration.json"), config.to_string()).unwrap();
+        let mut board = saved(dir.path()).unwrap().pop().unwrap();
+        let target = connector("D_LED2", 0);
+        assert_eq!(board.size_for(&target), Some(14));
+        board.zones[0].count = 1025;
+        assert_eq!(board.size_for(&target), None);
+        board.zones[0].count = 14;
+        board.zones.push(connector("D_LED2", 14));
+        assert_eq!(board.size_for(&target), None);
+    }
+
+    #[test]
+    fn matches_only_complete_usb_identifiers() {
+        assert!(fusion_id(r"USB\VID_048D&PID_5702\device").is_some());
+        assert!(fusion_id("HID#vid_048d&pid_8297&col02").is_some());
+        assert!(fusion_id("HID#vid_048d&pid_57021").is_none());
+        assert!(fusion_id("HID#vid_048d&pid_1234").is_none());
+    }
+}

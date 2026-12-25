@@ -18,6 +18,21 @@ pub fn page(panel: &Panel, cx: &mut Cx) -> AnyElement {
         .state
         .gadgets
         .iter()
+        .filter(|gadget| {
+            panel
+                .instance
+                .as_ref()
+                .is_none_or(|instance| gadget.instance == *instance)
+        })
+        .filter(|gadget| {
+            panel.device.is_none_or(|kind| match kind {
+                ngine_ui::DeviceKind::Keyboard => gadget.kind == Kind::Keyboard,
+                ngine_ui::DeviceKind::Mouse => gadget.kind == Kind::Mouse,
+                ngine_ui::DeviceKind::Headset => gadget.kind == Kind::Headset,
+                ngine_ui::DeviceKind::Speakers => gadget.kind == Kind::Speaker,
+                _ => false,
+            })
+        })
         .map(|gadget| entry(panel, gadget, cx).into_any_element())
         .collect();
     let empty = cards.is_empty().then(|| {
@@ -27,7 +42,9 @@ pub fn page(panel: &Panel, cx: &mut Cx) -> AnyElement {
     column()
         .gap_4()
         .child(heading(
-            ngine_core::t!("life.gadgets.title"),
+            panel
+                .device
+                .map_or(ngine_core::t!("life.gadgets.title"), |kind| kind.label()),
             ngine_core::t!("life.gadgets.help"),
         ))
         .children(empty)
@@ -37,7 +54,7 @@ pub fn page(panel: &Panel, cx: &mut Cx) -> AnyElement {
 
 /// Zmienia ustawienia jednego urządzenia.
 pub fn edit(panel: &mut Panel, id: &str, cx: &mut Cx, change: impl FnOnce(&mut GadgetSettings)) {
-    panel.edit(cx, |c| change(c.gadgets.entry(id.into()).or_default()));
+    panel.edit_gadget(id, cx, change);
 }
 
 fn entry(panel: &Panel, gadget: &Gadget, cx: &mut Cx) -> impl IntoElement + use<> {
@@ -53,8 +70,21 @@ fn entry(panel: &Panel, gadget: &Gadget, cx: &mut Cx) -> impl IntoElement + use<
         (!gadget.firmware.is_empty())
             .then(|| ngine_core::t!("life.gadgets.firmware", gadget.firmware)),
     );
+    let siblings = panel
+        .state
+        .gadgets
+        .iter()
+        .filter(|other| other.kind == gadget.kind && other.name == gadget.name);
+    let title = if siblings.clone().count() > 1 {
+        let number = 1 + siblings
+            .filter(|other| other.instance < gadget.instance)
+            .count();
+        format!("{} #{number}", gadget.name)
+    } else {
+        gadget.name.clone()
+    };
     let top = card_with(
-        gadget.name.clone(),
+        title,
         div()
             .font_family(DISPLAY)
             .text_color(rgb(TEXT_DIM))

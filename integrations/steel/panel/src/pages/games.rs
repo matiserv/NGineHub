@@ -18,6 +18,7 @@ pub fn page(panel: &Panel, cx: &mut Cx) -> AnyElement {
             ngine_core::t!("steel.game.introduction"),
         ))
         .child(gamesense(panel, cx))
+        .children(super::mouse::picker(panel, cx))
         .child(add(panel, cx))
         .children(profiles)
         .into_any_element()

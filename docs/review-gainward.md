@@ -6,15 +6,22 @@ Pole `pci.sub_device_id` ma postać `0xssssvvvv`. Ostatnie cztery cyfry szesnast
 
 Producent wyświetlany na podstawie tego pola pochodzi z danych zgłoszonych przez kartę i sterownik. Po zmianie VBIOS na pochodzący z innej karty może się różnić od marki na obudowie. Nie wolno na tej podstawie dobierać charakterystyki wentylatorów, limitów mocy ani sposobu sterowania diodami.
 
+## RTX 5070 Ti z BIOS-em innego producenta
+
+Dla układu NVIDIA `10DE:2C05` i podsystemu `1569:F320` panel pokazuje grupę **Gainward / Palit** i profil BIOS-u **Palit GameRock**. Jeśli na obudowie widnieje Gainward, można włączyć **Oznacz jako Gainward**. Etykieta zależy od adresu PCI i nie zmienia działania sterownika. Sam podsystem `1569:F320` występuje też w RTX 5080, dlatego integracja sprawdza oba identyfikatory w [tabeli PCI OpenRGB 1.1](https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/release_1.1/pci_ids/pci_ids.h).
+
+[Detektor OpenRGB 1.1](https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/release_1.1/Controllers/PalitGPUController/PalitGPUControllerDetect.cpp) szuka tego wariantu pod nazwą `Palit GeForce RTX 5070 Ti GameRock`. Używa [interfejsu NVIDIA w Windows](https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/release_1.1/i2c_smbus/Windows/i2c_smbus_nvapi.cpp) i dodatkowo sprawdza odpowiedź kontrolera. Dlatego działająca telemetria i zgodne PCI nie gwarantują sterowania światłami. Panel włącza przycisk zmiany koloru tylko dla kontrolera zgłoszonego przez serwer.
+
 ## Dostępne interfejsy
 
 | Interfejs | Zakres i decyzja |
 |---|---|
-| [NVIDIA System Management Interface](https://docs.nvidia.com/deploy/nvidia-smi/index.html) | Jedno zapytanie do systemowego `nvidia-smi.exe` zwraca nazwę, adres PCI, temperaturę, obciążenie, wysterowanie wentylatora w procentach, pobór mocy i użycie pamięci. Niedostępne pomiary są opcjonalne. Program nie dostarcza kopii narzędzia NVIDIA. Starsze instalacje z narzędziem wyłącznie poza System32 nie są wykrywane. |
+| [NVIDIA System Management Interface](https://docs.nvidia.com/deploy/nvidia-smi/index.html) | Jedno zapytanie do systemowego `nvidia-smi.exe` zwraca nazwę, identyfikatory i adres PCI, temperaturę, obciążenie, wysterowanie wentylatora w procentach, pobór mocy i użycie pamięci. Niedostępne pomiary są opcjonalne. Program nie dostarcza kopii narzędzia NVIDIA. |
+| [Windows DXGI](https://learn.microsoft.com/en-us/windows/win32/api/dxgi/ns-dxgi-dxgi_adapter_desc1) | Gdy narzędzie nie jest dostępne w System32 lub nie zwraca pasującej karty, Windows może udostępnić jej nazwę i identyfikatory PCI. Wtedy nie ma pomiarów ani przypisania etykiety, bo DXGI nie podaje adresu magistrali pozwalającego odróżnić dwie takie same karty. |
 | [NVML](https://docs.nvidia.com/deploy/nvml-api/latest/api/group__nvmlDeviceQueries.html) | Dobra ścieżka rozwoju dla częstych pomiarów. NVIDIA zaleca bibliotekę dla stabilności API między wydaniami sterownika. Obecna implementacja ogranicza osobny proces do odczytu na żądanie. |
 | [EXPERTool](https://www.gainward.com/main/download.php?lang=en) | Oficjalne narzędzie producenta. W publicznej ofercie nie znaleziono udokumentowanego SDK do uniwersalnego sterowania światłami przez aplikacje trzecie. Integracja nie bundluje EXPERTool ani jego sterowników. |
 | [ARGB SYNC](https://www.gainward.com/main/argbsync/index.php) | Dla wybranych modeli producent opisuje synchronizację z płytą główną lub kontrolerem ARGB po aktywacji w EXPERTool. Jest to osobna ścieżka sprzętowa. Dostępność telemetrii nie potwierdza obsługi ARGB. |
-| [OpenRGB](https://github.com/CalcProgrammer1/OpenRGB/blob/master/Controllers/PalitGPUController/PalitGPUControllerDetect.cpp) | Projekt obsługuje konkretne warianty, m.in. Gainward RTX 3070 Phantom, RTX 3080 Phoenix i RTX 5070 Ti Phoenix. Wybierz **Steruj podświetleniem**, aby [uruchomić obsługę RGB](rgb.md). Wymagany jest kontroler widoczny w lokalnym serwerze SDK. Rozpoznanie w źródłach nie potwierdza dostępności w konkretnej wersji instalacji. |
+| [OpenRGB](https://github.com/CalcProgrammer1/OpenRGB/blob/master/Controllers/PalitGPUController/PalitGPUControllerDetect.cpp) | Wersja 1.1 obsługuje m.in. Gainward RTX 3070 Phantom i RTX 3080 Phoenix. RTX 5070 Ti z oryginalnym profilem Gainward Phoenix lub Phoenix-S znajduje się w późniejszym kodzie projektu. Wybierz **Steruj podświetleniem**, aby [uruchomić obsługę RGB](rgb.md). |
 
 [Sterownik OpenRGB Palit v2](https://github.com/CalcProgrammer1/OpenRGB/blob/master/Controllers/PalitGPUController/RGBController_PalitGPUv2.cpp) raportuje wspólne pole producenta także dla wariantów Gainward i PNY. Dlatego filtr wymaga typu GPU, co najmniej jednej diody i nazwy zaczynającej się od marki Gainward albo Palit. PNY i kontroler o niejednoznacznej nazwie są pomijane. Telemetria i lista kontrolerów powstają niezależnie. Aplikacja nie wysyła surowych komend do SMBus, nie modyfikuje VBIOS i nie ustawia zegarów.
 

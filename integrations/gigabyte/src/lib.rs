@@ -6,6 +6,17 @@ use ngine_ui::{
     icons::Icon,
 };
 
+const DEVICES: Hardware = Hardware {
+    family: ngine_core::openrgb::Family::Gigabyte,
+    read,
+    matches: detect::matches,
+    position: |device| match device.kind {
+        1 => ngine_core::layout::Element::Ram,
+        2 => ngine_core::layout::Element::Gpu,
+        _ => ngine_core::layout::Element::Motherboard,
+    },
+};
+
 pub const INTEGRATION: Integration = Integration {
     id: "gigabyte",
     name: "GigaNgine",
@@ -13,28 +24,38 @@ pub const INTEGRATION: Integration = Integration {
     icon: Icon::Screen,
     accent: 0x9b94ff,
     description: || t!("hub.giga.summary"),
-    mount: |_, _, cx| {
-        hardware::mount(
-            &INTEGRATION,
-            Hardware {
-                family: ngine_core::openrgb::Family::Gigabyte,
-                read,
-                matches: detect::matches,
-            },
-            cx,
-        )
-    },
+    mount: |tab, _, cx| hardware::mount(&INTEGRATION, DEVICES, tab, cx),
+    startup: None,
+    rgb: Some(ngine_ui::RgbSupport::Controller(DEVICES)),
+    features: &[],
+    devices: &[ngine_ui::DeviceKind::Motherboard, ngine_ui::DeviceKind::Gpu],
+    detect: connected,
     background: None,
     isolated: || false,
 };
 
 fn read() -> Result<Vec<Reading>, &'static str> {
-    Ok(detect::telemetry()
+    Ok(
+        detect::telemetry(&ngine_core::adapters::HardwareSnapshot::default())
+            .into_iter()
+            .map(|(kind, name, detail)| Reading {
+                kind,
+                name,
+                detail,
+                alias: None,
+            })
+            .collect(),
+    )
+}
+
+fn connected(scan: &ngine_core::adapters::HardwareSnapshot) -> Vec<ngine_ui::DetectedDevice> {
+    detect::telemetry(scan)
         .into_iter()
-        .map(|name| Reading {
+        .map(|(kind, name, _)| ngine_ui::DetectedDevice {
+            kind,
             name,
-            detail: String::new(),
-            alias: None,
+            instance: None,
+            shared_rgb: true,
         })
-        .collect())
+        .collect()
 }

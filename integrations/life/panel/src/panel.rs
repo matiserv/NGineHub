@@ -1,13 +1,15 @@
 //! Okno: pasek zakładek, wspólny stan i wysyłanie zmian do silnika.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
 use gpui::{
     App, Context, InteractiveElement, IntoElement, KeyDownEvent, ParentElement, PathPromptOptions,
-    Render, SharedString, StatefulInteractiveElement, Styled, Window, div, prelude::*, px, rgb,
+    Render, SharedString, Styled, Window, div, prelude::*, px, rgb,
 };
 use lifengine_core::config::{Action, Config, Profile, Rgb, Shortcut};
+use lifengine_core::gadget::GadgetSettings;
 use lifengine_core::{Command, Connection, Live, State, Update};
 
 use crate::capture::{self, Capture, Goal, Key};
@@ -49,6 +51,8 @@ pub struct Panel {
     pub state: State,
     pub live: Live,
     tab: Tab,
+    pub device: Option<ngine_ui::DeviceKind>,
+    pub instance: Option<String>,
     controls: Controls<Self>,
     pub capture: Option<Capture>,
     /// Gra, której profil jest edytowany, albo profil podstawowy.
@@ -64,6 +68,7 @@ pub struct Panel {
     /// Moc próby siły w procentach.
     pub power: u8,
     sending: bool,
+    pending_gadgets: BTreeMap<String, u64>,
 }
 
 impl std::ops::Deref for Panel {
@@ -80,17 +85,26 @@ impl std::ops::DerefMut for Panel {
 }
 
 pub fn mount(tab: Option<&str>, cx: &mut App) -> gpui::AnyView {
+    let device = tab.and_then(ngine_ui::DeviceKind::from_id);
+    let instance = device
+        .and_then(|_| ngine_ui::selected_device(cx))
+        .map(str::to_owned);
     let tab = TABS
         .iter()
         .find(|(_, name, ..)| {
             tab.is_some_and(|t| name.to_lowercase().starts_with(&t.to_lowercase()))
         })
         .map_or(Tab::Wheel, |(tab, ..)| *tab);
-    cx.new(|cx| Panel::new(tab, cx)).into()
+    let tab = match device {
+        Some(ngine_ui::DeviceKind::Wheel) | None => tab,
+        Some(_) => Tab::Gadgets,
+    };
+    cx.new(|cx| Panel::new(tab, device, instance, cx)).into()
 }
 
 impl Drop for Panel {
     fn drop(&mut self) {
+        self.flush_gadgets();
         if self.sending {
             self.send(Command::Config(Box::new(self.config.clone())));
         }
@@ -99,8 +113,13 @@ impl Drop for Panel {
 }
 
 impl Panel {
-    fn new(tab: Tab, cx: &mut Context<Self>) -> Self {
-        let (link, inbox) = Link::start(lifengine_core::ipc::connect, link::start_engine);
+    fn new(
+        tab: Tab,
+        device: Option<ngine_ui::DeviceKind>,
+        instance: Option<String>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let (link, inbox) = Link::start(lifengine_core::ipc::connect_full, link::start_engine);
         cx.spawn(async move |panel, cx| {
             while let Ok(message) = inbox.recv().await {
                 let result = panel.update(cx, |panel, cx| {
@@ -120,6 +139,8 @@ impl Panel {
             state: State::default(),
             live: Live::default(),
             tab,
+            device,
+            instance,
             controls: Controls::new(cx),
             capture: None,
             game: None,
@@ -129,6 +150,7 @@ impl Panel {
             draft: None,
             power: 30,
             sending: false,
+            pending_gadgets: BTreeMap::new(),
         }
     }
 
@@ -138,9 +160,29 @@ impl Panel {
                 self.online = true;
                 self.watch();
             }
-            Message::Offline => self.online = false,
-            Message::Update(Update::Config(config)) => self.config = *config,
+            Message::Offline => {
+                self.online = false;
+                self.pending_gadgets.clear();
+                self.draft = None;
+            }
+            Message::Update(Update::Config(mut config)) => {
+                for id in self.pending_gadgets.keys() {
+                    if let Some(settings) = self.config.gadgets.get(id) {
+                        config.gadgets.insert(id.clone(), settings.clone());
+                    }
+                }
+                self.config = *config;
+            }
             Message::Update(Update::State(state)) => {
+                if self
+                    .draft
+                    .as_ref()
+                    .is_some_and(|draft| !state.gadgets.iter().any(|g| draft.belongs_to(g)))
+                {
+                    self.draft = None;
+                    self.field = None;
+                    self.capture = None;
+                }
                 // Uruchomiona gra od razu pokazuje swój profil.
                 if state.game != self.state.game && state.game.is_some() {
                     self.game = state.game;
@@ -177,6 +219,40 @@ impl Panel {
 
     pub fn send(&self, command: Command) {
         self.link.send(command);
+    }
+
+    /// Każda mysz ma niezależny zestaw zmian. Kilka przesunięć suwaka
+    /// w tej samej klatce wysyłamy jako jedno polecenie.
+    pub fn edit_gadget(
+        &mut self,
+        id: &str,
+        cx: &mut Context<Self>,
+        change: impl FnOnce(&mut GadgetSettings),
+    ) {
+        let Some(device) = self.state.gadgets.iter().find(|g| g.id == id) else {
+            return;
+        };
+        change(self.config.gadgets.entry(id.into()).or_default());
+        cx.notify();
+        let schedule = self.pending_gadgets.is_empty();
+        self.pending_gadgets.insert(id.into(), device.connection);
+        if schedule {
+            cx.spawn(async move |panel, cx| {
+                cx.background_executor()
+                    .timer(Duration::from_millis(16))
+                    .await;
+                let _ = panel.update(cx, |panel, _| panel.flush_gadgets());
+            })
+            .detach();
+        }
+    }
+
+    fn flush_gadgets(&mut self) {
+        for (id, connection) in std::mem::take(&mut self.pending_gadgets) {
+            if let Some(settings) = self.config.gadgets.get(&id) {
+                self.send(Command::Gadget(id, connection, Box::new(settings.clone())));
+            }
+        }
     }
 
     /// Zmienia ustawienia i wysyła je silnikowi, najwyżej raz na klatkę.
@@ -270,8 +346,7 @@ impl Panel {
             Goal::Button(button, shifted) => {
                 self.edit_profile(cx, |p| p.bind(*button, *shifted, action));
             }
-            Goal::Key(gadget, bank, button, shifted) => self.edit(cx, |config| {
-                let settings = config.gadgets.entry(gadget.clone()).or_default();
+            Goal::Key(gadget, bank, button, shifted) => self.edit_gadget(gadget, cx, |settings| {
                 settings.bind(*bank, *button, *shifted, action);
             }),
             Goal::Press(button, shifted) => {
@@ -378,9 +453,7 @@ impl Render for Panel {
                 .hub_running
                 .then(|| banner(ngine_core::t!("life.panel.conflict")));
             let error = self.state.error.clone().map(banner);
-            column()
-                .gap_4()
-                .p_6()
+            panel_page()
                 .children(warning_bar)
                 .children(error)
                 .child(self.page(cx))
@@ -388,37 +461,25 @@ impl Render for Panel {
         } else {
             self.offline(cx)
         };
-        column()
-            .size_full()
-            .bg(rgb(BACKGROUND))
-            .text_color(rgb(TEXT))
-            .text_sm()
-            .font_family("Segoe UI")
-            .track_focus(&self.focus)
-            .on_key_down(cx.listener(|panel, event: &KeyDownEvent, _, cx| {
+        let page = format!("{:?}", self.tab);
+        let layout = if self.tab == Tab::Gadgets && self.device.is_some() {
+            device_page(page, content)
+        } else {
+            let tabs = if self.device.is_some() {
+                &TABS[..3]
+            } else {
+                &TABS[..]
+            };
+            let side = sidebar(tabs, self.tab, cx, |panel, tab, _| panel.go(tab))
+                .status(self.online.then(|| self.status()));
+            panel_layout(side, page, content)
+        };
+        layout.track_focus(&self.focus).on_key_down(cx.listener(
+            |panel, event: &KeyDownEvent, _, cx| {
                 if panel.field_key(event, cx) {
                     cx.stop_propagation();
                 }
-            }))
-            .child(
-                div()
-                    .flex()
-                    .flex_1()
-                    .min_h_0()
-                    .child(
-                        sidebar(&TABS, self.tab, cx, Panel::go)
-                            .children(self.online.then(|| self.status())),
-                    )
-                    .child(
-                        div()
-                            // Każda zakładka przewija się osobno.
-                            .id(SharedString::from(format!("{:?}", self.tab)))
-                            .flex_1()
-                            .min_w_0()
-                            .h_full()
-                            .overflow_y_scroll()
-                            .child(content),
-                    ),
-            )
+            },
+        ))
     }
 }

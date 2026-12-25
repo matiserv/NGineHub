@@ -4,6 +4,11 @@ use crate::config::Rgb;
 use crate::layout::Layout;
 use crate::moment::Spark;
 
+mod sync;
+pub use sync::{
+    ProfileCache, SyncClock, SyncFrame, SyncMode, SyncProfile, speed_factor, test_wave,
+};
+
 /// Liczba szerokości klawisza na sekundę, wspólna dla silników i podglądu.
 pub const WAVE_SPEED: f32 = 28.0;
 /// Czas na pokonanie przekątnej obszaru 64 × 36 wraz z szerokością fali.
@@ -47,6 +52,33 @@ mod tests {
     use std::collections::BTreeMap;
 
     #[test]
+    fn shared_wave_arrives_at_identical_mice_at_different_times() {
+        let mut layout = Layout::default();
+        layout.assign(Element::Mouse, "first", "Rival 5 #1");
+        layout.assign(Element::Mouse, "second", "Rival 5 #2");
+        let second = layout.slots(Element::Mouse).nth(1).unwrap();
+        layout.move_to(second, 58., 28.5);
+        let point = layout.instance_point(Element::Mouse, Some("first"), 0.5, 0.5);
+        let key = layout.keyboard(3., 2.);
+        let age = (point.x - key.x).hypot(point.y - key.y) / WAVE_SPEED;
+        let profile = SyncProfile {
+            speed: 0.5,
+            mode: SyncMode::Desk,
+            ..Default::default()
+        };
+        let spark = Spark {
+            x: 3.,
+            y: 2.,
+            seed: 1,
+            age: age / speed_factor(profile.speed),
+        };
+        let frame = SyncFrame::new(profile, layout, vec![spark], 0);
+        let first = frame.instance_color(Element::Mouse, Some("first"), 0.5);
+        let second = frame.instance_point(Element::Mouse, Some("second"), 0.5, 0.5);
+        assert!(first.0 > second.0);
+    }
+
+    #[test]
     fn moving_the_mouse_changes_arrival_time_without_changing_the_key() {
         let mut clock = Moment::default();
         let light = Lighting {
@@ -62,12 +94,16 @@ mod tests {
         });
         let mouse = |now: &Moment| effects::zones(&light, now, &[0.4]).unwrap()[0];
         assert!(mouse(&clock).0 < 20);
-        clock.layout.move_to(Element::Mouse, 34.0, 25.0);
+        let key = clock.layout.keyboard(3.0, 2.0);
+        let initial = clock.layout.strip(Element::Mouse, 0.4);
+        let offset = clock.layout.get(Element::Mouse).y - initial.y;
+        clock
+            .layout
+            .move_to(Element::Mouse, key.x + 12.0, key.y + offset);
         assert_eq!(mouse(&clock), light.color);
-        clock.presses[0].age = 23.0 / WAVE_SPEED;
+        clock.presses[0].age = (initial.x - key.x).hypot(initial.y - key.y) / WAVE_SPEED;
         assert!(mouse(&clock).0 < 20);
         clock.presses[0].age = 0.0;
-        let key = clock.layout.keyboard(3.0, 2.0);
         assert_eq!(
             wave(&clock.layout, key, &clock.presses, light.color),
             light.color
@@ -83,8 +119,8 @@ mod tests {
             ..Default::default()
         };
         clock.layout.move_to(Element::Keyboard, 19.0, 15.0);
-        // W po przesunięciu klawiatury leży w (11, 14.5).
-        clock.layout.move_to(Element::Mousepad, 25.0, 14.5);
+        let w = clock.layout.keyboard(3.0, 2.0);
+        clock.layout.move_to(Element::Mousepad, w.x + 14.0, w.y);
         clock.presses.push(Spark {
             x: 3.0,
             y: 2.0,
@@ -135,9 +171,10 @@ mod tests {
         assert_eq!(keys.iter().find(|k| k.0 == 26).unwrap().1, light.color);
         let mouse = clock.layout.strip(Element::Mouse, 0.4);
         let w = clock.layout.keyboard(3.0, 2.0);
-        assert_eq!((mouse.x - w.x, mouse.y - w.y), (23.0, 0.0));
+        assert!(mouse.x > w.x);
+        let distance = (mouse.x - w.x).hypot(mouse.y - w.y);
         assert!(wave(&clock.layout, mouse, &clock.presses, light.color).0 < 20);
-        for (elapsed, expected) in [(23.0 / WAVE_SPEED, true), (0.4, false)] {
+        for (elapsed, expected) in [(distance / WAVE_SPEED, true), (0.4, false)] {
             clock.step(
                 elapsed,
                 Input {

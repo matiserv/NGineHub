@@ -2,9 +2,13 @@
 extern crate self as ngine_core;
 
 pub use ngine_i18n::t;
+pub mod adapters;
+pub mod audio;
 pub mod config;
 pub mod desk;
 pub mod effects;
+#[cfg(windows)]
+pub mod hid;
 pub mod i18n;
 pub mod ico;
 pub mod ipc;
@@ -15,3 +19,5 @@ pub mod moment;
 pub mod noise;
 pub mod oled;
 pub mod openrgb;
+#[cfg(windows)]
+pub mod startup;

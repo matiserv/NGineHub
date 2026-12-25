@@ -12,6 +12,8 @@
   "hyper.full": "Battery fully charged.",
   "hyper.desk": "Desk",
   "hyper.no_device": "No device",
+  "hyper.devices": "Devices",
+  "hyper.model": "Model",
   "hyper.none": "Off",
   "hyper.pattern": "Polar pattern",
   "hyper.mic_gain": "Microphone gain",

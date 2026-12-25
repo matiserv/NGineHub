@@ -10,7 +10,6 @@ ngine-core.workspace = true
 anyhow = "1"
 async-channel.workspace = true
 gpui.workspace = true
-hidapi = { version = "2.6", default-features = false, features = ["windows-native"] }
 tray-icon.workspace = true
 windows-core = "0.62"
 windows = { version = "0.62", features = [

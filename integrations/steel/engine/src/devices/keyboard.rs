@@ -4,7 +4,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use hidapi::{HidDevice, HidResult};
+use ngine_core::hid::{HidDevice, HidResult};
 use ngine_oled::Bitmap;
 use steelngine_core::config::Rgb;
 use steelngine_core::keyboards::{self, APEX_7_TKL, Codes, Model};
@@ -16,7 +16,7 @@ const IDLE: Duration = Duration::from_secs(2);
 
 pub enum Command {
     /// Pary: kod HID i kolor.
-    Colors(Vec<(u8, Rgb)>),
+    Colors(u16, Vec<(u8, Rgb)>),
     /// Klawiatura wraca do efektu ze swojej pamięci.
     Release,
     Screen(Bitmap),
@@ -85,7 +85,8 @@ fn serve(device: &HidDevice, model: &Model, commands: &Receiver<Command>) -> Hid
         let (mut colors, mut screen, mut release, mut quit) = (None, None, false, false);
         for command in std::iter::once(first).chain(commands.try_iter()) {
             match command {
-                Command::Colors(c) => (colors, release) = (Some(c), false),
+                Command::Colors(pid, c) if pid == model.pid => (colors, release) = (Some(c), false),
+                Command::Colors(..) => {}
                 Command::Release => (colors, release) = (None, true),
                 Command::Screen(s) => screen = Some(s),
                 Command::Quit => quit = true,

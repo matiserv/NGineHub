@@ -50,6 +50,12 @@ impl Kind {
 pub struct Gadget {
     /// Stały dla egzemplarza, więc ustawienia wracają po podłączeniu.
     pub id: String,
+    /// Identyfikator USB z huba. Za odbiornikiem zawiera też numer gniazda.
+    #[serde(default)]
+    pub instance: String,
+    /// Zmienia się po ponownym otwarciu, nawet gdy profil pozostał ten sam.
+    #[serde(default)]
+    pub connection: u64,
     pub name: String,
     pub kind: Kind,
     pub firmware: String,
@@ -75,6 +81,33 @@ pub struct Gadget {
     /// Profile w pamięci urządzenia.
     pub onboard: Option<Onboard>,
     pub error: Option<String>,
+}
+
+impl Gadget {
+    /// Numer jednostki HID++ bywa zerem lub powtarza się w kilku sztukach.
+    /// Dlatego profil i kopie pamięci zawsze rozdzielamy według gniazda.
+    pub fn bind(&mut self, port: &str, slot: u8, connection: u64) {
+        let legacy = self.id.split('~').next().unwrap_or_default();
+        self.id = format!("{legacy}~{port}-{slot:02x}");
+        self.instance = if slot == crate::hidpp::WIRED {
+            port.to_owned()
+        } else {
+            format!("{port}:{slot}")
+        };
+        self.connection = connection;
+    }
+
+    pub fn usb_id(&self) -> &str {
+        self.instance.split(':').next().unwrap_or_default()
+    }
+
+    /// Stary profil bez numeru jednostki nie identyfikuje egzemplarza.
+    pub fn legacy_id(&self) -> Option<&str> {
+        let (old, _) = self.id.split_once('~')?;
+        let (_, number) = old.split_once('-')?;
+        let unit = u32::from_str_radix(number, 16).ok()?;
+        (unit != 0 && unit != u32::MAX).then_some(old)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -391,6 +424,25 @@ pub fn is_complete(bytes: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn receiver_slots_are_distinct_even_if_the_firmware_id_repeats() {
+        let mut first = Gadget {
+            id: "C543-FFFFFFFF".into(),
+            ..Default::default()
+        };
+        let mut second = first.clone();
+        first.bind("receiver", 1, 10);
+        second.bind("receiver", 2, 11);
+        assert_ne!(first.id, second.id);
+        assert_ne!(first.instance, second.instance);
+        assert_eq!(first.usb_id(), second.usb_id());
+        assert_eq!(first.legacy_id(), None);
+        let old = first.id.clone();
+        first.bind("receiver", 1, 12);
+        assert_eq!(first.id, old);
+        assert_eq!(first.connection, 12);
+    }
 
     #[test]
     fn a_step_fills_the_gap_between_neighbours() {

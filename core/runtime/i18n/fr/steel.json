@@ -332,7 +332,7 @@
   "steel.mouse.lighting": "Éclairage",
   "steel.mouse.reset": "Rebranchez la souris pour retrouver l’effet d’origine.",
   "steel.mouse.control": "Contrôler la souris ici",
-  "steel.mouse.control_info": "Si cette option est désactivée, la souris conserve les réglages de GG. L’activation enregistre aussi les nouveaux réglages dans la souris.",
+  "steel.mouse.control_info": "Quand cette option est désactivée, SteelNgine conserve la sensibilité et les boutons actuels. Chaque souris a son propre profil sur cet ordinateur.",
   "steel.mouse.onboard": "La souris utilise encore sa mémoire interne. La première modification de sensibilité, de fréquence ou de boutons lui enverra tous les réglages de cette page.",
   "steel.mouse.pad": "Tapis — {}",
   "steel.mouse.pad_info": "Les commandes des tapis proviennent de la documentation communautaire et n’ont pas été testées sur le matériel.",

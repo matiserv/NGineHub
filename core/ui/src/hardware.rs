@@ -2,7 +2,7 @@
 //! Odczyt i zapis są oddzielne. Żadna operacja sprzętowa nie blokuje GPUI.
 mod driver;
 use crate::{Integration, field::FieldEditor, widgets::*};
-use gpui::{AnyView, App, Context, IntoElement, Render, Window, div, prelude::*, px, rgb};
+use gpui::{AnyView, App, Context, IntoElement, Render, Window, div, prelude::*, rgb};
 use ngine_core::{
     config::Rgb,
     openrgb::{Controller, Family, Session, StartError},
@@ -11,6 +11,7 @@ use ngine_core::{
 use std::sync::Arc;
 
 pub struct Reading {
+    pub kind: crate::DeviceKind,
     pub name: String,
     pub detail: String,
     /// Edytowalna etykieta nie ma wpływu na wybór kontrolera.
@@ -18,16 +19,19 @@ pub struct Reading {
 }
 
 pub struct Alias {
+    pub original_name: String,
     pub id: String,
     pub name: &'static str,
     pub label: &'static str,
     pub explanation: &'static str,
 }
 
+#[derive(Clone, Copy)]
 pub struct Hardware {
     pub family: Family,
     pub read: fn() -> Result<Vec<Reading>, &'static str>,
     pub matches: fn(&Controller) -> bool,
+    pub position: fn(&Controller) -> ngine_core::layout::Element,
 }
 
 #[derive(Default)]
@@ -37,6 +41,12 @@ struct Snapshot {
     devices: Vec<Controller>,
     session: Option<Arc<Session>>,
     failure: Option<StartError>,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Page {
+    Hardware,
+    Lighting,
 }
 
 enum State {
@@ -52,6 +62,9 @@ struct Panel {
     integration: &'static Integration,
     hardware: Hardware,
     controls: Controls<Self>,
+    page: Page,
+    kind: Option<crate::DeviceKind>,
+    usb_board: bool,
     snapshot: Snapshot,
     state: State,
     driver: driver::Driver,
@@ -77,7 +90,12 @@ fn settings() -> std::io::Result<std::path::PathBuf> {
     Ok(std::env::current_exe()?.with_file_name("device-labels.txt"))
 }
 
-pub fn mount(integration: &'static Integration, hardware: Hardware, cx: &mut App) -> AnyView {
+pub fn mount(
+    integration: &'static Integration,
+    hardware: Hardware,
+    category: Option<&str>,
+    cx: &mut App,
+) -> AnyView {
     cx.new(|cx| {
         let labels = settings()
             .and_then(std::fs::read_to_string)
@@ -86,6 +104,9 @@ pub fn mount(integration: &'static Integration, hardware: Hardware, cx: &mut App
             integration,
             hardware,
             controls: Controls::new(cx),
+            page: Page::Hardware,
+            kind: category.and_then(crate::DeviceKind::from_id),
+            usb_board: false,
             snapshot: Snapshot::default(),
             state: State::Ready,
             driver: driver::Driver::new(),
@@ -114,11 +135,24 @@ impl Panel {
         }
         self.state = State::Reading;
         let read = self.hardware.read;
+        let check_usb = self.hardware.family == Family::Gigabyte;
         cx.spawn(async move |panel, cx| {
-            let readings = cx.background_spawn(async move { read() }).await;
+            let (readings, usb) = cx
+                .background_spawn(async move {
+                    (
+                        read(),
+                        check_usb && ngine_core::openrgb::usb_rgb_board_present(),
+                    )
+                })
+                .await;
             let _ = panel.update(cx, |panel, cx| {
+                panel.usb_board = usb;
                 panel.snapshot.error = readings.as_ref().err().copied();
-                panel.snapshot.readings = readings.unwrap_or_default();
+                panel.snapshot.readings = readings
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|r| panel.kind.is_none_or(|k| r.kind == k))
+                    .collect();
                 panel.state = State::Ready;
                 if panel.snapshot.session.is_some() {
                     panel.connect(cx);
@@ -135,20 +169,27 @@ impl Panel {
         if self.busy() {
             return;
         }
+        self.page = Page::Lighting;
         self.state = State::Connecting;
         let Hardware {
             family, matches, ..
         } = self.hardware;
         let existing = self.snapshot.session.take();
+        let position = self.hardware.position;
+        let selected = self.kind;
         cx.spawn(async move |panel, cx| {
             let result = cx
                 .background_spawn(async move {
                     let session = match existing {
                         Some(session) => session,
-                        None => Arc::new(Session::open(family)?),
+                        None => crate::sync::session(family)?,
                     };
                     let mut devices = session.discover().map_err(|_| StartError::Server)?;
-                    devices.retain(|device| device.leds > 0 && matches(device));
+                    devices.retain(|device| {
+                        device.leds > 0
+                            && matches(device)
+                            && selected.is_none_or(|kind| position(device) == kind.art())
+                    });
                     Ok((session, devices))
                 })
                 .await;
@@ -226,7 +267,7 @@ impl Panel {
             let selected = alias.filter(|label| self.labels.contains(&label.id));
             let name = selected.map_or_else(
                 || item.name.clone(),
-                |label| format!("{} · {}", label.name, item.name),
+                |label| format!("{} · {}", label.name, label.original_name),
             );
             rows = rows.child(
                 column()
@@ -274,7 +315,19 @@ impl Panel {
                 )));
         }
         if self.snapshot.devices.is_empty() {
-            return rows.child(hint(t!("hub.rgb.none")));
+            let message = if self.snapshot.readings.is_empty() {
+                t!("hub.rgb.none")
+            } else {
+                t!("hub.rgb.no_controller")
+            };
+            return rows.child(warning(message));
+        }
+        if cx
+            .global::<crate::sync::Services>()
+            .status(self.integration.id)
+            == Some(crate::sync::Status::Active)
+        {
+            return rows.child(hint(t!("hub.sync.override")));
         }
         rows = rows.child(hint(t!("hub.rgb.info"))).child(labeled(
             t!("hub.rgb.color"),
@@ -287,16 +340,19 @@ impl Panel {
         ));
         for (i, device) in self.snapshot.devices.iter().enumerate() {
             let text = format!("{} · {} LED", device.location, device.leds);
+            let name = if self.snapshot.readings.len() == 1
+                && let Some(alias) = &self.snapshot.readings[0].alias
+                && self.labels.contains(&alias.id)
+            {
+                format!("{} · {}", alias.name, device.name)
+            } else {
+                device.name.clone()
+            };
             rows = rows.child(divider()).child(
                 row()
                     .gap_4()
                     .justify_between()
-                    .child(
-                        column()
-                            .min_w_0()
-                            .child(device.name.clone())
-                            .child(hint(text)),
-                    )
+                    .child(column().min_w_0().child(name).child(hint(text)))
                     .child(button(
                         format!("apply-{i}"),
                         t!("hub.rgb.apply"),
@@ -320,46 +376,83 @@ impl Panel {
 
 impl Render for Panel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let head =
-            heading(self.integration.name, (self.integration.description)()).child(button_with(
-                "refresh",
-                Icon::Undo,
-                t!("hub.rgb.refresh"),
-                !self.busy(),
-                cx,
-                Self::refresh,
-            ));
-        let content = column().gap_4().p(px(32.)).child(head);
-        let content = if matches!(self.state, State::Reading) {
-            content.child(hint(t!("hub.rgb.read")))
+        let head = heading(
+            self.kind.map_or(self.integration.name, |kind| kind.label()),
+            (self.integration.description)(),
+        )
+        .child(button_with(
+            "refresh",
+            Icon::Undo,
+            t!("hub.rgb.refresh"),
+            !self.busy(),
+            cx,
+            Self::refresh,
+        ));
+        let side = sidebar(
+            &[
+                (
+                    Page::Hardware,
+                    t!("hub.hardware.title"),
+                    self.integration.icon,
+                    self.integration.vendor,
+                ),
+                (
+                    Page::Lighting,
+                    t!("hub.rgb.title"),
+                    Icon::Lamp,
+                    self.integration.vendor,
+                ),
+            ],
+            self.page,
+            cx,
+            |panel, page, _| panel.page = page,
+        );
+        let mut content = panel_page().child(head);
+        if matches!(self.state, State::Reading) {
+            content = content.child(hint(t!("hub.rgb.read")));
+        } else if self.page == Page::Hardware && self.kind.is_none() {
+            content = content.child(self.hardware(cx));
+            if self.snapshot.session.is_none() {
+                content = content.child(self.lighting(cx));
+            } else {
+                content = content.child(row().child(primary(
+                    "open-lighting",
+                    Icon::Lamp,
+                    t!("hub.rgb.title"),
+                    cx,
+                    |panel, _| panel.page = Page::Lighting,
+                )));
+            }
         } else {
-            content
-                .child(self.hardware(cx))
-                .child(self.lighting(cx))
-                .when(
-                    self.hardware.family == Family::Gigabyte
-                        && self.snapshot.session.is_some()
-                        && self.snapshot.devices.is_empty(),
-                    |content| content.child(self.driver_options(cx)),
-                )
-        };
-        let scroll = div()
-            .id("device-view")
-            .size_full()
-            .overflow_y_scroll()
-            .track_focus(&self.focus)
-            .on_key_down(cx.listener(|panel, event: &gpui::KeyDownEvent, _, cx| {
-                if panel.driver.confirming() {
-                    if event.keystroke.key == "escape" {
-                        panel.driver.cancel();
-                        cx.notify();
-                    }
-                    cx.stop_propagation();
-                } else if panel.field_key(event, cx) {
-                    cx.stop_propagation();
+            if self.kind.is_some() {
+                content = content.child(self.hardware(cx));
+            }
+            content = content.child(self.lighting(cx));
+            if self.hardware.family == Family::Gigabyte
+                && !self.usb_board
+                && self.snapshot.session.is_some()
+                && self.snapshot.devices.is_empty()
+            {
+                content = content.child(self.driver_options(cx));
+            }
+        }
+        let scroll = if let Some(kind) = self.kind {
+            device_page(kind.id(), content)
+        } else {
+            panel_layout(side, format!("{:?}", self.page), content)
+        }
+        .track_focus(&self.focus)
+        .on_key_down(cx.listener(|panel, event: &gpui::KeyDownEvent, _, cx| {
+            if panel.driver.confirming() {
+                if event.keystroke.key == "escape" {
+                    panel.driver.cancel();
+                    cx.notify();
                 }
-            }))
-            .child(content);
+                cx.stop_propagation();
+            } else if panel.field_key(event, cx) {
+                cx.stop_propagation();
+            }
+        }));
         div()
             .relative()
             .size_full()

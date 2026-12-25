@@ -6,8 +6,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     App, Context, InteractiveElement, IntoElement, KeyDownEvent, ParentElement, PathPromptOptions,
-    Render, SharedString, StatefulInteractiveElement, Styled, Window, div, prelude::*, px,
-    relative, rgb,
+    Render, StatefulInteractiveElement, Styled, Window, div, prelude::*, px, relative, rgb,
 };
 use ngine_core::layout::LayoutCache;
 use steelngine_core::config::{Action, Config, Effect, MouseButton, Rgb, Shortcut};
@@ -60,6 +59,7 @@ pub struct Panel {
     pub state: State,
     pub meters: Meters,
     tab: Tab,
+    scope: Scope,
     controls: Controls<Self>,
     pub live: Live,
     pub started: Instant,
@@ -75,6 +75,10 @@ pub struct Panel {
     /// Kolor, którym maluje się klawisze.
     pub brush: Rgb,
     pub capture: Option<Capture>,
+    /// Otwierając konkretny egzemplarz w hubie, nie pokazujemy po drodze
+    /// suwaków innej myszy, nawet jeśli ma ten sam numer produktu.
+    pub mouse_target: Option<String>,
+    mouse_requested: bool,
     sending: bool,
 }
 
@@ -91,14 +95,39 @@ impl std::ops::DerefMut for Panel {
     }
 }
 
-pub fn mount(tab: Option<&str>, cx: &mut App) -> gpui::AnyView {
-    let tab = TABS
-        .iter()
-        .find(|(_, name, ..)| {
-            tab.is_some_and(|t| name.to_lowercase().starts_with(&t.to_lowercase()))
-        })
-        .map_or(Tab::Mix, |(tab, ..)| *tab);
-    cx.new(|cx| Panel::new(tab, cx)).into()
+#[derive(Clone, Copy, PartialEq)]
+enum Scope {
+    All,
+    Audio,
+    Devices,
+    Device(ngine_ui::DeviceKind),
+}
+
+pub fn mount(section: Option<&str>, cx: &mut App) -> gpui::AnyView {
+    use ngine_ui::DeviceKind;
+    let (tab, scope) = match section {
+        Some("audio") => (Tab::Mix, Scope::Audio),
+        Some(id) if DeviceKind::from_id(id).is_some() => {
+            let kind = DeviceKind::from_id(id).unwrap();
+            let tab = match kind {
+                DeviceKind::Keyboard => Tab::Keyboard,
+                DeviceKind::Headset => Tab::Headset,
+                _ => Tab::Mouse,
+            };
+            (tab, Scope::Device(kind))
+        }
+        None if ngine_ui::in_hub(cx) => (Tab::Keyboard, Scope::Devices),
+        _ => {
+            let tab = TABS
+                .iter()
+                .find(|(_, name, ..)| {
+                    section.is_some_and(|t| name.to_lowercase().starts_with(&t.to_lowercase()))
+                })
+                .map_or(Tab::Mix, |(tab, ..)| *tab);
+            (tab, Scope::All)
+        }
+    };
+    cx.new(|cx| Panel::new(tab, scope, cx)).into()
 }
 
 impl Drop for Panel {
@@ -112,7 +141,12 @@ impl Drop for Panel {
 }
 
 impl Panel {
-    fn new(tab: Tab, cx: &mut Context<Self>) -> Self {
+    fn new(tab: Tab, scope: Scope, cx: &mut Context<Self>) -> Self {
+        let mouse_target = if scope == Scope::Device(ngine_ui::DeviceKind::Mouse) {
+            ngine_ui::selected_device(cx).map(str::to_owned)
+        } else {
+            None
+        };
         let (link, inbox) = Link::start(steelngine_core::ipc::connect, link::start_engine);
         cx.spawn(async move |panel, cx| {
             while let Ok(message) = inbox.recv().await {
@@ -133,6 +167,7 @@ impl Panel {
             state: State::default(),
             meters: Meters::default(),
             tab,
+            scope,
             controls: Controls::new(cx),
             live: Live::default(),
             started: Instant::now(),
@@ -145,6 +180,8 @@ impl Panel {
             band: 0,
             brush: PALETTE[8],
             capture: None,
+            mouse_target,
+            mouse_requested: false,
             sending: false,
         }
     }
@@ -155,9 +192,25 @@ impl Panel {
                 self.online = true;
                 self.watch();
             }
-            Message::Offline => self.online = false,
-            Message::Update(Update::Config(config)) => self.config = *config,
-            Message::Update(Update::State(state)) => self.state = *state,
+            Message::Offline => {
+                self.online = false;
+                self.mouse_requested = false;
+            }
+            Message::Update(Update::Config(config)) => {
+                if self.config.mouse_instance != config.mouse_instance {
+                    self.capture = None;
+                    self.menu = None;
+                    self.dragging = None;
+                    self.field = None;
+                    self.sending = false;
+                }
+                self.config = *config;
+                self.update_mouse();
+            }
+            Message::Update(Update::State(state)) => {
+                self.state = *state;
+                self.update_mouse();
+            }
             Message::Update(Update::Live(live)) => {
                 self.live = *live;
                 self.editor.remember(&self.live, self.started.elapsed());
@@ -174,6 +227,41 @@ impl Panel {
                 };
             }
         }
+    }
+
+    /// Stan i konfiguracja przychodzą osobno. Łączymy je po identyfikatorze,
+    /// zanim udostępnimy edycję parametrów wybranego urządzenia.
+    fn update_mouse(&mut self) {
+        let matched = self
+            .state
+            .mice
+            .iter()
+            .find(|m| Some(&m.instance) == self.config.mouse_instance.as_ref());
+        self.state.mouse = matched.map(|m| m.pid);
+        self.state.mouse_battery = matched.and_then(|m| m.battery);
+        if let Some(id) = &self.mouse_target {
+            let present = self.state.mice.iter().any(|m| &m.instance == id);
+            if !present {
+                self.mouse_requested = false;
+            } else if !self.mouse_requested && self.config.mouse_instance.as_ref() != Some(id) {
+                self.send(Command::SelectMouse(id.clone()));
+                self.mouse_requested = true;
+            }
+        }
+    }
+
+    pub fn pick_mouse(&mut self, id: &str, cx: &mut Context<Self>) {
+        if !self.state.mice.iter().any(|m| m.instance == id) {
+            return;
+        }
+        if std::mem::take(&mut self.sending) {
+            self.send(Command::Config(Box::new(self.config.clone())));
+        }
+        self.capture = None;
+        self.mouse_target = Some(id.to_owned());
+        self.mouse_requested = true;
+        self.send(Command::SelectMouse(id.to_owned()));
+        cx.notify();
     }
 
     /// Mówi silnikowi, czego potrzebuje otwarta zakładka.
@@ -216,9 +304,9 @@ impl Panel {
             if effect == Effect::Desk {
                 moment.refresh_layout(&mut self.desk.borrow_mut());
             }
-            let passed = last.elapsed().as_secs_f32().min(0.2);
+            let passed = ngine_ui::studio::preview_seconds(last.elapsed()).min(0.2);
             *last = Instant::now();
-            let run = self.started.elapsed().as_secs_f32() / 0.34;
+            let run = ngine_ui::studio::preview_seconds(self.started.elapsed()) / 0.34;
             let letter = 14 + (rnd(run as u32, 1) * 60.0) as usize;
             let down = run.fract() < 0.35;
             moment.step(
@@ -252,8 +340,9 @@ impl Panel {
                 .timer(Duration::from_millis(16))
                 .await;
             let _ = panel.update(cx, |panel, _| {
-                panel.sending = false;
-                panel.send(Command::Config(Box::new(panel.config.clone())));
+                if std::mem::take(&mut panel.sending) {
+                    panel.send(Command::Config(Box::new(panel.config.clone())));
+                }
             });
         })
         .detach();
@@ -454,6 +543,15 @@ impl Panel {
             Tab::Equalizer => pages::equalizer::page(self, cx),
             Tab::Mic => pages::mic::page(self, cx),
             Tab::Headset => pages::headset::page(self, cx),
+            Tab::Mouse if self.scope == Scope::Device(ngine_ui::DeviceKind::Mousepad) => {
+                pages::mouse::pad(self, cx).unwrap_or_else(|| {
+                    heading(
+                        ngine_core::t!("layout.mousepad"),
+                        ngine_core::t!("hub.devices.missing"),
+                    )
+                    .into_any_element()
+                })
+            }
             Tab::Mouse => pages::mouse::page(self, cx),
             Tab::Keyboard => pages::keyboard::page(self, cx),
             Tab::Screens => pages::screens::page(self, cx),
@@ -502,46 +600,32 @@ impl Render for Panel {
                 .state
                 .gg_running
                 .then(|| banner(ngine_core::t!("steel.panel.conflict")));
-            column()
-                .gap_4()
-                .p_6()
+            panel_page()
                 .children(warning_bar)
                 .child(self.page(cx))
                 .into_any_element()
         } else {
             self.offline(cx)
         };
-        column()
-            .size_full()
-            .bg(rgb(BACKGROUND))
-            .text_color(rgb(TEXT))
-            .text_sm()
-            .font_family("Segoe UI")
-            .track_focus(&self.focus)
-            .on_key_down(cx.listener(|panel, event: &KeyDownEvent, _, cx| {
+        let page = format!("{:?}", self.tab);
+        let layout = if matches!(self.scope, Scope::Device(_)) {
+            device_page(page, content)
+        } else {
+            let tabs = match self.scope {
+                Scope::Audio => &TABS[..3],
+                Scope::Devices => &TABS[3..],
+                _ => &TABS[..],
+            };
+            let side = sidebar(tabs, self.tab, cx, |panel, tab, _| panel.go(tab))
+                .status(self.online.then(|| self.status(cx)));
+            panel_layout(side, page, content)
+        };
+        layout.track_focus(&self.focus).on_key_down(cx.listener(
+            |panel, event: &KeyDownEvent, _, cx| {
                 if panel.press(event, cx) {
                     cx.stop_propagation();
                 }
-            }))
-            .child(
-                div()
-                    .flex()
-                    .flex_1()
-                    .min_h_0()
-                    .child(
-                        sidebar(&TABS, self.tab, cx, Panel::go)
-                            .children(self.online.then(|| self.status(cx))),
-                    )
-                    .child(
-                        div()
-                            // Każda zakładka przewija się osobno.
-                            .id(SharedString::from(format!("{:?}", self.tab)))
-                            .flex_1()
-                            .min_w_0()
-                            .h_full()
-                            .overflow_y_scroll()
-                            .child(content),
-                    ),
-            )
+            },
+        ))
     }
 }

@@ -1640,7 +1640,6 @@ dependencies = [
  "embed-resource",
  "ngine-core",
  "ngine-ui",
- "windows 0.62.2",
 ]
 
 [[package]]
@@ -2311,7 +2310,6 @@ dependencies = [
  "async-channel",
  "embed-resource",
  "gpui",
- "hidapi",
  "ngine-core",
  "ngine-ui",
  "tray-icon",
@@ -2855,7 +2853,6 @@ name = "lifengine-device"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "hidapi",
  "lifengine-core",
  "ngine-core",
  "windows 0.62.2",
@@ -3297,6 +3294,7 @@ checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 name = "ngine-core"
 version = "0.1.0"
 dependencies = [
+ "hidapi",
  "interprocess",
  "ngine-i18n",
  "serde",
@@ -5157,7 +5155,6 @@ dependencies = [
  "anyhow",
  "deep_filter",
  "embed-resource",
- "hidapi",
  "ndarray",
  "ngine-core",
  "ngine-oled",

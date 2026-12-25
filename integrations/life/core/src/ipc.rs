@@ -21,6 +21,14 @@ pub fn connect() -> io::Result<(Sender, Receiver)> {
     ipc::connect_to(&name())
 }
 
+/// Tylko panel i zwykły start LifeNgine mogą przełączyć istniejący proces
+/// z obsługi samego RGB na pełną obsługę urządzeń.
+pub fn connect_full() -> io::Result<(Sender, Receiver)> {
+    let (mut tx, rx) = connect()?;
+    tx.send(&crate::Command::Activate)?;
+    Ok((tx, rx))
+}
+
 pub struct Server(ipc::Server);
 
 impl Server {

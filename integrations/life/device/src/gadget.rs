@@ -91,6 +91,11 @@ enum Shown {
     Keys(KeyColors),
 }
 
+enum Previous {
+    Factory,
+    Local(Shown),
+}
+
 pub struct Session<T> {
     talk: T,
     pub gadget: Gadget,
@@ -105,6 +110,7 @@ pub struct Session<T> {
     /// Co ustawiliśmy i co trzeba oddać na koniec.
     host: bool,
     shown: Option<Shown>,
+    before_sync: Option<Previous>,
     /// Przyciski, które trafiają do nas, bit na przycisk.
     taken: u32,
     /// Czułość z ustawień, którą już wysłaliśmy. Przyciski DPI mogły ją potem
@@ -129,8 +135,7 @@ fn ping(talk: &impl Talk) -> Result<()> {
 }
 
 impl<T: Talk> Session<T> {
-    /// Pyta urządzenie o wszystko, co umiemy pokazać. Niczego nie zmienia.
-    pub fn open(talk: T, product: u16) -> Result<Self> {
+    fn identify_only(talk: T, product: u16) -> Result<Self> {
         ping(&talk).context(ngine_core::t!("life.error.no_reply"))?;
         let mut session = Self {
             talk,
@@ -144,11 +149,35 @@ impl<T: Talk> Session<T> {
             shape: None,
             host: false,
             shown: None,
+            before_sync: None,
             taken: 0,
             dpi: None,
             bank: None,
         };
         session.identify(product)?;
+        Ok(session)
+    }
+
+    fn rgb_device(&self) -> bool {
+        matches!(
+            self.gadget.kind,
+            Kind::Mouse | Kind::Keyboard | Kind::Headset | Kind::Speaker
+        )
+    }
+
+    /// Odczytuje wyłącznie identyfikację i sprzętowe efekty stref.
+    /// Nie pyta o przyciski, tryb profili, pamięć, osie ani sprzężenie zwrotne.
+    pub fn open_lights(talk: T, product: u16) -> Result<Self> {
+        let mut session = Self::identify_only(talk, product)?;
+        if session.rgb_device() {
+            session.read_lights().unwrap_or_default();
+        }
+        Ok(session)
+    }
+
+    /// Pełna sesja jest potrzebna dopiero do obsługi panelu i profili gier.
+    pub fn open(talk: T, product: u16) -> Result<Self> {
+        let mut session = Self::identify_only(talk, product)?;
         session.onboard = session.find(feature::ONBOARD)?;
         // Jedna funkcja z błędem nie może zabrać pozostałych.
         session.read_buttons().unwrap_or_default();
@@ -216,7 +245,24 @@ impl<T: Talk> Session<T> {
     }
 
     pub fn alive(&self) -> bool {
-        ping(&self.talk).is_ok()
+        if ping(&self.talk).is_err() {
+            return false;
+        }
+        // Pod tym samym numerem w odbiorniku mogło obudzić się inne
+        // urządzenie. Sam poprawny ping nie potwierdza jego tożsamości.
+        if self.talk.wireless()
+            && let Some(old) = self.gadget.legacy_id()
+        {
+            let Ok(Some(firmware)) = self.find(feature::FIRMWARE) else {
+                return false;
+            };
+            let Ok(data) = self.call(firmware, 0, &[]) else {
+                return false;
+            };
+            let unit = u32::from_be_bytes([data[1], data[2], data[3], data[4]]);
+            return old.ends_with(&format!("-{unit:08X}"));
+        }
+        true
     }
 
     pub fn battery(&self) -> Result<Option<Battery>> {
@@ -532,6 +578,63 @@ impl<T: Talk> Session<T> {
         Ok(())
     }
 
+    /// Potrzebny jest efekt stałego koloru we wszystkich strefach i funkcja
+    /// pozwalająca oddać wyłącznie światła, bez zmiany profilu urządzenia.
+    pub fn can_sync(&self) -> bool {
+        let Some((feature, new)) = self.lights else {
+            return false;
+        };
+        let supported = if new { 1..=4 } else { 1..=5 };
+        self.gadget.error.is_none()
+            && supported.contains(&feature.version)
+            && self.gadget.effects.contains(&Effect::Solid)
+            && self.rgb_device()
+    }
+
+    /// Ten sam kolor na wszystkich strefach. HID++ podaje role stref,
+    /// ale nie ich współrzędne. None przywraca lokalny efekt.
+    pub fn sync_color(&mut self, color: Option<Rgb>) {
+        let Some(color) = color.filter(|_| self.can_sync()) else {
+            if self.restore_lights().is_err() {
+                self.gadget.error = Some(ngine_core::t!("life.error.lights").into());
+            }
+            return;
+        };
+        let next = Light {
+            color,
+            ..Default::default()
+        };
+        if self.shown == Some(Shown::Effect(next)) {
+            return;
+        }
+        if self.before_sync.is_none() {
+            self.before_sync = Some(
+                self.shown
+                    .clone()
+                    .map_or(Previous::Factory, Previous::Local),
+            );
+        }
+        if self.write_light(next).is_err() {
+            // Jeden raport mógł już dotrzeć. Przywracamy wszystkie strefy
+            // i wstrzymujemy kolejne próby do ponownej konfiguracji.
+            let _ = self.restore_lights();
+            self.gadget.error = Some(ngine_core::t!("life.error.lights").into());
+        }
+    }
+
+    fn restore_lights(&mut self) -> Result<()> {
+        match self.before_sync.take() {
+            None => Ok(()),
+            Some(Previous::Factory) => {
+                self.claim_lights(false)?;
+                self.shown = None;
+                Ok(())
+            }
+            Some(Previous::Local(Shown::Effect(light))) => self.write_light(light),
+            Some(Previous::Local(Shown::Keys(keys))) => self.write_colors(&keys),
+        }
+    }
+
     fn read_lamps(&mut self) -> Result<()> {
         if let Some(new) = self.find(feature::KEY_LIGHTS_NEW)? {
             let mut zones = Vec::new();
@@ -628,6 +731,8 @@ impl<T: Talk> Session<T> {
     }
 
     fn show(&mut self, wanted: &GadgetSettings) -> Result<()> {
+        // Po zmianie w panelu to właśnie ten efekt ma wrócić po synchronizacji.
+        self.before_sync = None;
         let keys = wanted.colors.as_ref().filter(|_| self.lamps.is_some());
         let wanted = match (keys, wanted.light) {
             (Some(colors), _) => Shown::Keys(colors.clone()),
@@ -913,6 +1018,7 @@ impl<T: Talk> Session<T> {
 
     /// Oddaje urządzeniu wszystko, co od niego przejęliśmy.
     pub fn release(&mut self) -> Result<()> {
+        self.before_sync = None;
         self.take_buttons(0)?;
         if self.shown.take().is_some() {
             self.claim_lights(false)?;
@@ -1006,6 +1112,7 @@ mod tests {
         features: Vec<(u16, u8)>,
         answers: RefCell<Answers>,
         log: RefCell<Vec<(u16, u8, Vec<u8>)>>,
+        wireless: bool,
     }
 
     impl Fake {
@@ -1064,7 +1171,7 @@ mod tests {
         }
 
         fn wireless(&self) -> bool {
-            false
+            self.wireless
         }
     }
 
@@ -1217,6 +1324,120 @@ mod tests {
             [[HOST_MODE], [ONBOARD_MODE]]
         );
         assert_eq!(session.talk().sent(0x8070, 8), [[1, 1], [0, 0]]);
+    }
+
+    #[test]
+    fn a_different_mouse_in_the_same_receiver_slot_is_a_new_session() {
+        let mut fake = mouse();
+        fake.wireless = true;
+        let mut session = Session::open_lights(fake, 0xc543).unwrap();
+        session.gadget.bind("receiver", 1, 1);
+        assert!(session.alive());
+        session
+            .talk()
+            .answers
+            .borrow_mut()
+            .insert((0x0003, vec![0]), vec![1, 1, 2, 3, 5]);
+        assert!(!session.alive());
+    }
+
+    #[test]
+    fn rgb_only_needs_no_management_and_never_switches_profiles_or_buttons() {
+        for wireless in [false, true] {
+            let mut device = mouse().feature(0x8110, 0).feature(0x8010, 0);
+            device.wireless = wireless;
+            let mut session = Session::open_lights(device, 0xc08b).unwrap();
+            assert!(session.can_sync());
+            assert!(!session.host && !session.diverts());
+            assert!(
+                session
+                    .talk()
+                    .log
+                    .borrow()
+                    .iter()
+                    .all(|(feature, _, _)| matches!(feature, 0x0003 | 0x0005 | 0x8070))
+            );
+            session.talk().log.borrow_mut().clear();
+            session.sync_color(Some(Rgb(10, 20, 30)));
+            session.sync_color(Some(Rgb(10, 20, 30)));
+            session.sync_color(None);
+            session.sync_color(None);
+            let fake = session.talk();
+            assert_eq!(fake.sent(0x8070, 8), [[1, 1], [0, 0]]);
+            let sent = fake.sent(0x8070, 3);
+            assert_eq!(sent.len(), 2);
+            assert!(sent.iter().all(|packet| packet[12] == 0));
+            assert_eq!(fake.log.borrow().len(), 4);
+            assert!(!session.host && !session.diverts() && session.shown.is_none());
+        }
+    }
+
+    #[test]
+    fn rgb_only_does_not_open_wheel_features() {
+        let device = mouse().answer(0x0005, &[2], &[10]).feature(0x8123, 0);
+        let mut session = Session::open_lights(device, 0xc266).unwrap();
+        assert_eq!(session.gadget.kind, Kind::Wheel);
+        assert!(!session.can_sync());
+        session.sync_color(Some(Rgb(10, 20, 30)));
+        assert!(
+            session
+                .talk()
+                .log
+                .borrow()
+                .iter()
+                .all(|(feature, _, _)| matches!(feature, 0x0003 | 0x0005))
+        );
+    }
+
+    #[test]
+    fn sync_restores_local_lights_and_only_writes_changed_ram_colors() {
+        let mut session = Session::open(mouse(), 0xc08b).unwrap();
+        let settings = GadgetSettings {
+            managed: true,
+            light: Some(Light::default()),
+            ..Default::default()
+        };
+        let rgb = Some(Rgb(10, 20, 30));
+        session.apply(&settings);
+        assert!(session.can_sync());
+        session.talk().log.borrow_mut().clear();
+        session.sync_color(rgb);
+        session.sync_color(rgb);
+        session.sync_color(None);
+        session.sync_color(None);
+        let sent = session.talk().sent(0x8070, 3);
+        assert_eq!(sent.len(), 4);
+        assert_eq!(sent[0][..5], [0, 1, 10, 20, 30]);
+        assert_eq!(sent[1][..5], [1, 2, 10, 20, 30]);
+        assert_eq!(sent[2][..5], [0, 1, 255, 255, 255]);
+        assert_eq!(sent[3][..5], [1, 2, 255, 255, 255]);
+        assert!(sent.iter().all(|packet| packet[12] == 0));
+        // Brak dodatkowych poleceń, w szczególności do profili 0x8100.
+        assert_eq!(session.talk().log.borrow().len(), sent.len());
+        session.gadget.effects.clear();
+        assert!(!session.can_sync());
+    }
+
+    #[test]
+    fn newer_sync_uses_volatile_persistence_and_releases_to_firmware() {
+        let fake = Fake::default()
+            .feature(0x0005, 0)
+            .answer(0x0005, &[2], &[0])
+            .feature(0x8071, 1)
+            .answer(0x8071, &[0, 0xff, 0xff], &[0xff, 0xff, 1])
+            .answer(0x8071, &[0, 0, 0xff], &[0, 0xff, 0, 1, 1])
+            .answer(0x8071, &[0, 0, 0], &[0, 0, 0, 1]);
+        let mut session = Session::open_lights(fake, 0xc33e).unwrap();
+        assert!(session.can_sync());
+        session.talk().log.borrow_mut().clear();
+        session.sync_color(Some(Rgb(4, 5, 6)));
+        session.sync_color(None);
+        let sent = session.talk().sent(0x8071, 1);
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0][..5], [0, 0, 4, 5, 6]);
+        assert_eq!(sent[0][12], 1);
+        assert_eq!(session.talk().sent(0x8071, 5), [[1, 1, 0], [1, 0, 0]]);
+        assert_eq!(session.talk().log.borrow().len(), 3);
     }
 
     #[test]

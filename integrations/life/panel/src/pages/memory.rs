@@ -18,11 +18,16 @@ use crate::widgets::*;
 /// Profil w trakcie zmian.
 pub struct Draft {
     gadget: String,
+    connection: u64,
     number: u8,
     pub stored: Stored,
 }
 
 impl Draft {
+    pub fn belongs_to(&self, gadget: &Gadget) -> bool {
+        self.gadget == gadget.id && self.connection == gadget.connection
+    }
+
     fn press(&mut self, button: u8, shifted: bool, press: Press) {
         let list = if shifted {
             &mut self.stored.shifted
@@ -73,10 +78,11 @@ pub fn section(panel: &Panel, gadget: &Gadget, cx: &mut Cx) -> Option<AnyElement
         .onboard
         .as_ref()
         .filter(|onboard| !onboard.profiles.is_empty())?;
+    let connection = gadget.connection;
     let draft = panel
         .draft
         .as_ref()
-        .filter(|draft| draft.gadget == gadget.id);
+        .filter(|draft| draft.belongs_to(gadget));
     let names: Vec<_> = onboard
         .profiles
         .iter()
@@ -101,6 +107,7 @@ pub fn section(panel: &Panel, gadget: &Gadget, cx: &mut Cx) -> Option<AnyElement
                     panel.field = None;
                     panel.draft = (!open).then(|| Draft {
                         gadget: id.clone(),
+                        connection,
                         number,
                         stored: stored.clone(),
                     });
@@ -132,7 +139,11 @@ pub fn section(panel: &Panel, gadget: &Gadget, cx: &mut Cx) -> Option<AnyElement
                 {
                     move |panel, _| {
                         panel.draft = None;
-                        panel.send(Command::Onboard(id.clone(), OnboardOrder::Restore));
+                        panel.send(Command::Onboard(
+                            id.clone(),
+                            connection,
+                            OnboardOrder::Restore,
+                        ));
                     }
                 },
             ))
@@ -286,6 +297,7 @@ fn editor(
 }
 
 fn finish(gadget: &Gadget, onboard: &Onboard, draft: &Draft, cx: &mut Cx) -> AnyElement {
+    let connection = gadget.connection;
     let number = draft.number;
     let saved = onboard.profiles.get(usize::from(number));
     let changed = saved != Some(&draft.stored);
@@ -305,9 +317,13 @@ fn finish(gadget: &Gadget, onboard: &Onboard, draft: &Draft, cx: &mut Cx) -> Any
                     changed && trouble.is_none(),
                     cx,
                     move |panel, _| {
-                        if let Some(draft) = &panel.draft {
+                        if let Some(draft) = &panel.draft
+                            && draft.gadget == save
+                            && draft.connection == connection
+                            && draft.number == number
+                        {
                             let order = OnboardOrder::Save(number, Box::new(draft.stored.clone()));
-                            panel.send(Command::Onboard(save.clone(), order));
+                            panel.send(Command::Onboard(save.clone(), connection, order));
                         }
                     },
                 ))
@@ -331,7 +347,11 @@ fn finish(gadget: &Gadget, onboard: &Onboard, draft: &Draft, cx: &mut Cx) -> Any
                     cx,
                     {
                         move |panel, _| {
-                            panel.send(Command::Onboard(wear.clone(), OnboardOrder::Use(number)));
+                            panel.send(Command::Onboard(
+                                wear.clone(),
+                                connection,
+                                OnboardOrder::Use(number),
+                            ));
                         }
                     },
                 )),
@@ -449,6 +469,7 @@ mod tests {
         };
         let mut draft = Draft {
             gadget: String::new(),
+            connection: 1,
             number: 0,
             stored,
         };

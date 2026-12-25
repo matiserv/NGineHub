@@ -9,40 +9,12 @@ use crate::devices::Polar;
 use crate::lighting::Color;
 use crate::ui::{Panel, Slider};
 pub use ngine_ui::widgets::{
-    ACCENT, BACKGROUND, Controls, Icon, LINE, RAISED, SIDEBAR, TEXT, TEXT_DIM, TRACK, VOICE, card,
-    column, decibels, faded, heading, hint, icon, percent, row, switch_enabled as switch,
+    ACCENT, BACKGROUND, Controls, Icon, LINE, RAISED, TEXT, TEXT_DIM, TRACK, VOICE, card, column,
+    decibels, faded, heading, hint, panel_layout, panel_page, percent, row, sidebar,
+    switch_enabled as switch,
 };
 pub type Cx<'a> = Context<'a, Panel>;
 const DISABLED: f32 = 0.4;
-
-/// Zakładka urządzenia na pasku nad stroną.
-pub fn tab(
-    index: usize,
-    symbol: Icon,
-    name: &'static str,
-    selected: bool,
-    cx: &mut Cx,
-    pick: fn(&mut Panel, usize, &mut Cx),
-) -> AnyElement {
-    let ink = if selected { TEXT } else { TEXT_DIM };
-    row()
-        .id(("urządzenie", index))
-        .min_w_0()
-        .gap_2()
-        .px_3()
-        .h(px(32.0))
-        .rounded_md()
-        .text_color(rgb(ink))
-        .when(selected, |this| this.bg(rgb(RAISED)))
-        .when(!selected, |this| {
-            this.cursor_pointer()
-                .hover(|style| style.text_color(rgb(TEXT)))
-                .on_click(cx.listener(move |panel, _, _, cx| pick(panel, index, cx)))
-        })
-        .child(icon(symbol, 16.0, if selected { ACCENT } else { TEXT_DIM }))
-        .child(div().min_w_0().truncate().child(name))
-        .into_any_element()
-}
 
 /// Ramka z tytułem, która trzyma razem jedną sprawę.
 pub fn button(

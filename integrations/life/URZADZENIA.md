@@ -69,6 +69,38 @@ odbiornik, a 1 i dalej to urządzenia za odbiornikiem.
 Efekty: 01 stały (RGB), 03 cykl (okres P5–P6, jasność P7), 0A oddech (RGB, okres
 P3–P4, jasność P6). Pogrubiony bajt oznacza zmianę bez zapisu w pamięci.
 
+### Wspólne RGB
+
+Hub może uruchomić `lifengine-engine.exe --rgb-only` bez włączania zarządzania
+urządzeniami. Ten tryb odczytuje identyfikację i efekty strefowe HID++.
+Nie uruchamia obsługi kierownicy, kalibracji, makr ani profili gier. Nie zmienia
+trybu pamięci ani przypisań przycisków. Po wyłączeniu synchronizacji oddaje
+światła urządzeniom i kończy pracę. Otwarcie panelu LifeNgine przełącza ten sam
+proces na pełną obsługę po zwolnieniu dotychczasowych uchwytów USB.
+
+Synchronizacja działa na myszach, klawiaturach, słuchawkach i głośnikach,
+również przez obsługiwane odbiorniki. Urządzenie musi zgłosić stały kolor we
+wszystkich strefach i zaakceptować sterowanie światłami z komputera. Sprzęt
+wymagający przełączenia profilu w pamięci może odmówić takiego polecenia.
+Strefy dostają kolor ze środka urządzenia na biurku. Silnik pomija powtórki
+i po wyłączeniu synchronizacji przywraca lokalny efekt lub oddaje sterowanie
+urządzeniu. Testy z symulacją HID++
+sprawdzają, że zmiana trafia wyłącznie do RAM. Dla
+[8070](https://github.com/mevdschee/logirgb/blob/main/research/8070-color-led-effects.md)
+w wersjach 1–5 bajt 12 funkcji 3 ma wartość 0. Dla
+[8071](https://github.com/mevdschee/logirgb/blob/main/research/8071-rgb-effects.md)
+w wersjach 1–4 bajt 12 funkcji 1 ma wartość 1. Działanie na konkretnej rewizji
+sprzętu wymaga potwierdzenia.
+
+### Rozpoznawanie urządzeń w hubie
+
+Skan pyta Windows o obecne identyfikatory USB. Korzysta z tabeli kierownic,
+wybranych pozycji z [USB ID Repository](https://usb-ids.gowdy.us/read/UD/046d)
+i identyfikatorów [G560 oraz G635](https://manuals.plus/devices/usb/046d/device/0a78).
+Działający silnik przekazuje także nazwy urządzeń znane z ostatniego skanu
+HID++. Samo podłączenie odbiornika nie potwierdza obecności przypisanej myszy
+ani klawiatury. Odczyt listy nie uruchamia silnika ani nie wysyła poleceń USB.
+
 ## Profil w pamięci myszy
 
 Sektor 0 to spis: `[sektor u16, włączony, 0]` na profil, koniec `FFFF 0000`. Sektory

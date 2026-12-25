@@ -56,6 +56,19 @@ słuchawki nie mają na to polecenia.
 Rozdzielczość ustawia się tylko na czas działania programu i nie trafia do pamięci myszy. Makr
 i zmiany przypisania klawiszy nie ma.
 
+### Kilka urządzeń tego samego modelu
+
+W hubie wybierz konkretną mysz, klawiaturę lub podkładkę na liście rozpoznanych urządzeń.
+W samodzielnym HyperNgine przy identycznych modelach pojawia się lista z numerami.
+Numer na liście może się zmienić po odłączeniu. Ustawienia DPI i RGB są przypisane
+do identyfikatora USB, a w pliku `hyperngine.ini` zapisujemy jego skrót.
+Starsze ustawienia wspólne dla modelu stanowią punkt wyjścia dla każdej sztuki.
+
+Bez numeru seryjnego Windows może wiązać profil z portem. Kabel i odbiornik radiowy
+mają osobne identyfikatory i mogą pojawić się jako dwa wpisy. Jednoczesna obsługa
+kilku identycznych mikrofonów lub słuchawek pozostaje ograniczona do jednej sztuki
+ze względu na niezależne identyfikatory urządzeń audio w Windows.
+
 ## Czego brakuje
 
 - **Alloy MKW100**: kolor trzeba by zapisywać w pamięci klawiatury przy każdej zmianie.

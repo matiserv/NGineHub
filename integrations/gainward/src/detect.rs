@@ -1,24 +1,69 @@
 //! Rozpoznanie producenta zgłoszonego przez VBIOS i jednorazowy odczyt sterownika.
 //! Zapytania nie ustawiają zegarów, mocy, wentylatorów ani koloru.
 
+use ngine_core::adapters::{Adapter, adapters};
 use ngine_core::openrgb::Controller;
 
 const GPU: u32 = 2; // OpenRGB DeviceType::GPU
-const QUERY: &str = "--query-gpu=pci.sub_device_id,pci.bus_id,temperature.gpu,utilization.gpu,fan.speed,power.draw,memory.used,memory.total,name";
+const NVIDIA: u32 = 0x10de;
+const RTX_5070_TI: u32 = 0x2c05;
+const QUERY: &str = "--query-gpu=pci.device_id,pci.sub_device_id,pci.bus_id,temperature.gpu,utilization.gpu,fan.speed,power.draw,memory.used,memory.total,name";
 const MAX_OUTPUT: usize = 64 * 1024;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Gpu {
     /// Kod z PCI SUBSYS. Zmieniony BIOS może wskazywać inną markę niż na karcie.
     pub vendor: &'static str,
-    pub name: String,
-    pub pci_bus_id: String,
+    pub adapter: Adapter,
+    pub pci_bus_id: Option<String>,
     pub temperature_c: Option<u16>,
     pub utilization_percent: Option<u8>,
     pub fan_percent: Option<u8>,
     pub power_w: Option<f32>,
     pub memory_used_mib: Option<u32>,
     pub memory_total_mib: Option<u32>,
+}
+
+impl Gpu {
+    pub(super) fn from_adapter(adapter: Adapter) -> Option<Self> {
+        if adapter.vendor != NVIDIA {
+            return None;
+        }
+        let vendor = match adapter.subsystem_vendor() {
+            0x10b0 => "Gainward",
+            0x1569 => "Palit",
+            _ => return None,
+        };
+        Some(Self {
+            vendor,
+            adapter,
+            pci_bus_id: None,
+            temperature_c: None,
+            utilization_percent: None,
+            fan_percent: None,
+            power_w: None,
+            memory_used_mib: None,
+            memory_total_mib: None,
+        })
+    }
+
+    /// Nazwa profilu zgłaszanego przez VBIOS według tabeli PCI OpenRGB.
+    /// Ten sam SUBSYS bywa używany przez różne układy, np. 5070 Ti i 5080.
+    /// Etykieta nie służy do wybierania kontrolera ani protokołu RGB.
+    pub fn bios_profile(&self) -> &'static str {
+        match (self.adapter.device, self.adapter.subsystem) {
+            (RTX_5070_TI, 0xf320_1569) => "Palit GameRock",
+            (RTX_5070_TI, 0xf322_1569) => "Palit GamingPro",
+            (RTX_5070_TI, 0xf332_1569) => "Palit GamingPro-S",
+            (RTX_5070_TI, 0xf323_10b0) => "Gainward Phoenix",
+            (RTX_5070_TI, 0xf333_10b0) => "Gainward Phoenix-S",
+            _ => self.vendor,
+        }
+    }
+
+    pub fn palit_5070_ti(&self) -> bool {
+        self.adapter.device == RTX_5070_TI && self.vendor == "Palit"
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,9 +100,27 @@ pub fn matches(controller: &Controller) -> bool {
 
 /// Wywoływać poza wątkiem interfejsu. Brak kart obu firm to poprawna, pusta lista.
 pub fn detect() -> Result<Vec<Gpu>, DetectError> {
-    let bytes = query()?;
-    let text = std::str::from_utf8(&bytes).map_err(|_| DetectError::InvalidOutput)?;
-    parse(text)
+    let report = query().and_then(|bytes| {
+        let text = std::str::from_utf8(&bytes).map_err(|_| DetectError::InvalidOutput)?;
+        parse(text)
+    });
+    inventory(report, adapters)
+}
+
+/// DXGI identyfikuje kartę także bez narzędzi NVIDIA. Nie próbujemy łączyć
+/// danych z dwóch źródeł według kolejności kart na komputerze.
+fn inventory(
+    report: Result<Vec<Gpu>, DetectError>,
+    fallback: impl FnOnce() -> Vec<Adapter>,
+) -> Result<Vec<Gpu>, DetectError> {
+    if report.as_ref().is_ok_and(|cards| !cards.is_empty()) {
+        return report;
+    }
+    let cards: Vec<_> = fallback()
+        .into_iter()
+        .filter_map(Gpu::from_adapter)
+        .collect();
+    if cards.is_empty() { report } else { Ok(cards) }
 }
 
 #[cfg(windows)]
@@ -145,14 +208,26 @@ fn query() -> Result<Vec<u8>, DetectError> {
     Err(DetectError::Unavailable)
 }
 
+fn pci_id(field: &str) -> Option<u32> {
+    let hex = field
+        .strip_prefix("0x")
+        .or_else(|| field.strip_prefix("0X"))
+        .unwrap_or(field);
+    if hex.len() != 8 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    u32::from_str_radix(hex, 16).ok()
+}
+
 fn parse(text: &str) -> Result<Vec<Gpu>, DetectError> {
     let mut devices = Vec::new();
     let mut valid = false;
     for line in text.lines().filter(|line| !line.trim().is_empty()) {
         // Nazwa na końcu może zawierać przecinek. Starsze sterowniki potrafią
         // też wypisać osobny wiersz ostrzeżenia przed właściwymi wynikami.
-        let mut fields = line.splitn(9, ',').map(str::trim);
+        let mut fields = line.splitn(10, ',').map(str::trim);
         let [
+            Some(device),
             Some(subsystem),
             Some(bus),
             Some(temp),
@@ -166,33 +241,27 @@ fn parse(text: &str) -> Result<Vec<Gpu>, DetectError> {
         else {
             continue;
         };
-        let subsystem = subsystem
-            .strip_prefix("0x")
-            .or_else(|| subsystem.strip_prefix("0X"))
-            .unwrap_or(subsystem);
-        let Ok(value) = u32::from_str_radix(subsystem, 16) else {
+        let (Some(device), Some(subsystem)) = (pci_id(device), pci_id(subsystem)) else {
             continue;
         };
         let name = name.trim_matches('"').trim();
-        if subsystem.len() != 8
-            || !subsystem.bytes().all(|byte| byte.is_ascii_hexdigit())
-            || !valid_bus(bus)
-            || name.is_empty()
-            || name.chars().any(char::is_control)
-        {
+        if !valid_bus(bus) || name.is_empty() || name.chars().any(char::is_control) {
             continue;
         }
         valid = true;
-        // SUBSYS_ssssvvvv: dolne 16 bitów wskazuje zgłoszonego producenta.
-        let vendor = match value as u16 {
-            0x10b0 => "Gainward",
-            0x1569 => "Palit",
-            _ => continue,
+        let Some(mut gpu) = Gpu::from_adapter(Adapter {
+            vendor: device & 0xffff,
+            device: device >> 16,
+            subsystem,
+            name: name.into(),
+        }) else {
+            continue;
         };
-        if devices
-            .iter()
-            .any(|gpu: &Gpu| gpu.pci_bus_id.eq_ignore_ascii_case(bus))
-        {
+        if devices.iter().any(|gpu: &Gpu| {
+            gpu.pci_bus_id
+                .as_deref()
+                .is_some_and(|id| id.eq_ignore_ascii_case(bus))
+        }) {
             return Err(DetectError::InvalidOutput);
         }
         let scalar = |field: &str| {
@@ -206,19 +275,16 @@ fn parse(text: &str) -> Result<Vec<Gpu>, DetectError> {
                 .filter(|x| *x <= 100.0)
                 .map(|x| x.round() as u8)
         };
-        devices.push(Gpu {
-            vendor,
-            name: name.into(),
-            pci_bus_id: bus.into(),
-            temperature_c: scalar(temp)
-                .filter(|x| *x <= 200.0)
-                .map(|x| x.round() as u16),
-            utilization_percent: percent(load),
-            fan_percent: percent(fan),
-            power_w: scalar(power),
-            memory_used_mib: used.parse().ok(),
-            memory_total_mib: total.parse().ok(),
-        });
+        gpu.pci_bus_id = Some(bus.into());
+        gpu.temperature_c = scalar(temp)
+            .filter(|x| *x <= 200.0)
+            .map(|x| x.round() as u16);
+        gpu.utilization_percent = percent(load);
+        gpu.fan_percent = percent(fan);
+        gpu.power_w = scalar(power);
+        gpu.memory_used_mib = used.parse().ok();
+        gpu.memory_total_mib = total.parse().ok();
+        devices.push(gpu);
     }
     if !valid && !text.trim().is_empty() {
         return Err(DetectError::InvalidOutput);
@@ -254,14 +320,16 @@ mod tests {
 
     #[test]
     fn keeps_boards_separate_and_ignores_other_nvidia_partners() {
-        let rows = "0x146B10B0, 00000000:01:00.0, 31.52, 4, 30, 39.07, 3687, 8192, NVIDIA GeForce RTX 3070\r\n\
-                    0xF3201569, 00000000:07:00.0, 32.42, 0, N/A, 19.3, 812, 16303, NVIDIA GeForce RTX 5070 Ti\r\n\
-                    0x10B01458, 00000000:09:00.0, 34, 3, 12, 24.9, 12, 16303, NVIDIA GeForce RTX 5070 Ti";
+        let rows = "0x248410DE, 0x146B10B0, 00000000:01:00.0, 31.52, 4, 30, 39.07, 3687, 8192, NVIDIA GeForce RTX 3070\r\n\
+                    0x2C0510DE, 0xF3201569, 00000000:07:00.0, 32.42, 0, N/A, 19.3, 812, 16303, NVIDIA GeForce RTX 5070 Ti\r\n\
+                    0x2C0510DE, 0x10B01458, 00000000:09:00.0, 34, 3, 12, 24.9, 12, 16303, NVIDIA GeForce RTX 5070 Ti";
         let cards = parse(rows).unwrap();
         assert_eq!(cards.len(), 2);
         assert_eq!(cards[0].vendor, "Gainward");
         assert_eq!(cards[0].temperature_c, Some(32));
         assert_eq!(cards[1].vendor, "Palit");
+        assert_eq!(cards[1].bios_profile(), "Palit GameRock");
+        assert_eq!(cards[1].pci_bus_id.as_deref(), Some("00000000:07:00.0"));
         assert_eq!(cards[1].utilization_percent, Some(0));
         assert_eq!(cards[1].fan_percent, None);
         assert_eq!(cards[1].memory_total_mib, Some(16303));
@@ -269,7 +337,7 @@ mod tests {
 
     #[test]
     fn missing_metrics_are_not_zero_and_an_invalid_row_is_not_a_board() {
-        let row = "0x146b10b0, 0000:01:00.0, N/A, 105, -2, NaN, N/A, 8192, NVIDIA GPU";
+        let row = "0x248410de, 0x146b10b0, 0000:01:00.0, N/A, 105, -2, NaN, N/A, 8192, NVIDIA GPU";
         let cards = parse(row).unwrap();
         assert_eq!(cards[0].temperature_c, None);
         assert_eq!(cards[0].utilization_percent, None);
@@ -291,6 +359,50 @@ mod tests {
             Err(DetectError::InvalidOutput)
         );
         assert!(parse(&row.replace("10b0", "10de")).unwrap().is_empty());
+        assert!(
+            parse(&row.replace("248410de", "24841002"))
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn dxgi_fallback_checks_gpu_and_subsystem_separately() {
+        let cards = inventory(Err(DetectError::Unavailable), || {
+            [0xf320_1569, 0xf333_10b0, 0xf320_1458]
+                .into_iter()
+                .map(|subsystem| Adapter {
+                    vendor: NVIDIA,
+                    device: RTX_5070_TI,
+                    subsystem,
+                    name: "NVIDIA GeForce RTX 5070 Ti".into(),
+                })
+                .collect()
+        })
+        .unwrap();
+        assert_eq!(cards.len(), 2);
+        assert_eq!(cards[0].bios_profile(), "Palit GameRock");
+        assert_eq!(cards[1].bios_profile(), "Gainward Phoenix-S");
+        assert!(cards[0].temperature_c.is_none());
+        assert!(cards[0].pci_bus_id.is_none());
+        let ready = inventory(Ok(cards), || panic!("zbędne odpytywanie DXGI")).unwrap();
+        assert_eq!(ready.len(), 2);
+        assert_eq!(
+            inventory(Err(DetectError::Timeout), Vec::new),
+            Err(DetectError::Timeout)
+        );
+    }
+
+    #[test]
+    fn openrgb_palit_profile_is_accepted_for_a_5070_ti() {
+        let gpu = Controller {
+            vendor: "Palit".into(),
+            name: "Palit GeForce RTX 5070 Ti GameRock".into(),
+            location: "I2C: Nvidia NvAPI I2C on GPU 0, address 0x49".into(),
+            kind: GPU,
+            leds: 1,
+        };
+        assert!(matches(&gpu));
     }
 
     #[test]

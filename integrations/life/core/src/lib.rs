@@ -177,7 +177,14 @@ pub enum ForceTest {
 /// Okno → silnik.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Command {
+    /// Jawne otwarcie panelu lub zwykły start silnika. Samo sprawdzenie
+    /// dostępności IPC nie włącza obsługi kierownicy.
+    Activate,
+    /// Ostatnia znana lista urządzeń. Bez otwierania interfejsów USB.
+    Probe,
     Config(Box<Config>),
+    /// Zmiana tylko jednego urządzenia z aktualnej sesji.
+    Gadget(String, u64, Box<gadget::GadgetSettings>),
     Autostart(bool),
     HubAutostart(bool),
     /// Dodaje dodatek do symulatorów ciężarówek albo go usuwa.
@@ -189,7 +196,7 @@ pub enum Command {
     StopForce,
     TestLeds,
     /// Zmiana w pamięci urządzenia o tym numerze.
-    Onboard(String, OnboardOrder),
+    Onboard(String, u64, OnboardOrder),
     Quit,
 }
 
@@ -252,3 +259,6 @@ mod tests {
         assert_eq!(known(0xc08b), None);
     }
 }
+
+pub const STARTUP: ngine_core::startup::Startup =
+    ngine_core::startup::Startup::new("LifeNgine", "lifengine-engine.exe", "");

@@ -1,15 +1,14 @@
 //! Kierownica w trybie natywnym.
 
-use std::ffi::CString;
 use std::fs::{File, OpenOptions};
 use std::os::windows::io::AsRawHandle;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
-use hidapi::{HidApi, HidDevice};
 use lifengine_core::command::Command;
 use lifengine_core::report::{LENGTH, Report};
 use lifengine_core::{Mode, Model};
+use ngine_core::hid::HidDevice;
 use windows::Win32::Devices::HumanInterfaceDevice::HidD_GetInputReport;
 use windows::Win32::Foundation::HANDLE;
 use windows_core::GUID;
@@ -45,12 +44,8 @@ impl Wheel {
             }
             bail!(ngine_core::t!("life.error.wheel_missing"));
         };
-        // Znamy ścieżkę, a przeglądanie wszystkich urządzeń HID trwa.
-        #[expect(deprecated)]
-        let api = HidApi::new_without_enumerate()?;
-        let device = api
-            .open_path(&CString::new(path.as_str())?)
-            .context(ngine_core::t!("life.error.wheel_open"))?;
+        let device =
+            ngine_core::hid::open_path(&path).context(ngine_core::t!("life.error.wheel_open"))?;
         let file = OpenOptions::new().read(true).write(true).open(path)?;
         Ok(Self {
             model,
