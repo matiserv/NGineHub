@@ -1,0 +1,12 @@
+[package]
+name = "gigabyte"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+ngine-core.workspace = true
+ngine-ui.workspace = true
+windows = { workspace = true, features = ["Win32_Foundation", "Win32_System_Registry", "Win32_Graphics_Dxgi"] }
+
+[build-dependencies]
+embed-resource = "3"

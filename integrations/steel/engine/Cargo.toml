@@ -1,0 +1,60 @@
+[package]
+name = "steelngine-engine"
+version.workspace = true
+edition.workspace = true
+description = "SteelNgine: silnik dźwięku i urządzeń SteelSeries"
+
+[dependencies]
+ngine-core.workspace = true
+steelngine-core = { path = "../core" }
+steelngine-effect = { path = "../effect" }
+ngine-oled.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+deep_filter = { git = "https://github.com/Rikorose/DeepFilterNet", rev = "7b14b895fe7fc42cab72b4a4c1e49c982bd6404b", default-features = false, features = ["tract", "default-model-ll"] }
+hidapi = { version = "2.6", default-features = false, features = ["windows-native"] }
+ndarray = "0.15"
+# DeepFilterNet kompiluje się tylko z tą wersją tract; nowsze zmieniły API.
+tract-core = "=0.21.4"
+tract-onnx = "=0.21.4"
+tract-pulse = "=0.21.4"
+tract-hir = "=0.21.4"
+rtrb = "0.3"
+rustfft = "6"
+rusqlite = { version = "0.37", features = ["bundled"] }
+tiny_http = "0.12"
+tray-icon.workspace = true
+windows-core.workspace = true
+windows = { workspace = true, features = [
+    "Win32_Devices_DeviceAndDriverInstallation",
+    "Win32_Devices_FunctionDiscovery",
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Media_Audio",
+    "Win32_Media_Audio_Endpoints",
+    "Win32_Media_KernelStreaming",
+    "Win32_Media_Multimedia",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Networking_WinSock",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Registry",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell_PropertiesSystem",
+    "Win32_UI_WindowsAndMessaging",
+    "Media_Control",
+    "Foundation",
+] }
+
+[build-dependencies]
+embed-resource = "3"
+steelngine-core = { path = "../core" }

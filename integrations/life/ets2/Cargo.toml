@@ -1,0 +1,16 @@
+[package]
+name = "lifengine-ets2"
+version.workspace = true
+edition.workspace = true
+description = "LifeNgine: obroty silnika z Euro Truck Simulator 2 i American Truck Simulator"
+
+[lib]
+name = "lifengine_ets2"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Memory",
+] }

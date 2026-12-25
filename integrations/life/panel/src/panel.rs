@@ -1,0 +1,424 @@
+//! Okno: pasek zakładek, wspólny stan i wysyłanie zmian do silnika.
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use gpui::{
+    App, Context, InteractiveElement, IntoElement, KeyDownEvent, ParentElement, PathPromptOptions,
+    Render, SharedString, StatefulInteractiveElement, Styled, Window, div, prelude::*, px, rgb,
+};
+use lifengine_core::config::{Action, Config, Profile, Rgb, Shortcut};
+use lifengine_core::{Command, Connection, Live, State, Update};
+
+use crate::capture::{self, Capture, Goal, Key};
+use crate::link;
+use crate::pages;
+use crate::pages::memory::Draft;
+use crate::widgets::*;
+use ngine_ui::field::FieldEditor;
+use ngine_ui::link::{Link, Message};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tab {
+    Wheel,
+    Force,
+    Leds,
+    Gadgets,
+    Buttons,
+    Macros,
+    Games,
+    Program,
+}
+
+/// Zakładka, jej nazwa, ikona i grupa w pasku bocznym.
+const TABS: [(Tab, &str, Icon, &str); 8] = [
+    (Tab::Wheel, "Kierownica", Icon::Wheel, "Urządzenia"),
+    (Tab::Force, "Siła", Icon::Force, "Urządzenia"),
+    (Tab::Leds, "Diody", Icon::Lamp, "Urządzenia"),
+    (Tab::Gadgets, "Inne urządzenia", Icon::Mouse, "Urządzenia"),
+    (Tab::Buttons, "Przyciski", Icon::Buttons, "Granie"),
+    (Tab::Macros, "Makra", Icon::Bolt, "Granie"),
+    (Tab::Games, "Gry", Icon::Gamepad, "Granie"),
+    (Tab::Program, "Program", Icon::Gear, ""),
+];
+
+pub struct Panel {
+    link: Link<Command>,
+    pub online: bool,
+    pub config: Config,
+    pub state: State,
+    pub live: Live,
+    tab: Tab,
+    controls: Controls<Self>,
+    pub capture: Option<Capture>,
+    /// Gra, której profil jest edytowany, albo profil podstawowy.
+    pub game: Option<usize>,
+    /// Czy zakładka Przyciski pokazuje warstwę z G-Shift.
+    pub shifted: bool,
+    /// Zestaw klawiszy G, który pokazuje zakładka Inne urządzenia.
+    pub bank: u8,
+    /// Kolor, którym maluje się klawisze.
+    pub brush: Rgb,
+    /// Profil z pamięci myszy w trakcie zmian.
+    pub draft: Option<Draft>,
+    /// Moc próby siły w procentach.
+    pub power: u8,
+    sending: bool,
+}
+
+impl std::ops::Deref for Panel {
+    type Target = Controls<Self>;
+    fn deref(&self) -> &Self::Target {
+        &self.controls
+    }
+}
+
+impl std::ops::DerefMut for Panel {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.controls
+    }
+}
+
+pub fn mount(tab: Option<&str>, cx: &mut App) -> gpui::AnyView {
+    let tab = TABS
+        .iter()
+        .find(|(_, name, ..)| {
+            tab.is_some_and(|t| name.to_lowercase().starts_with(&t.to_lowercase()))
+        })
+        .map_or(Tab::Wheel, |(tab, ..)| *tab);
+    cx.new(|cx| Panel::new(tab, cx)).into()
+}
+
+impl Drop for Panel {
+    fn drop(&mut self) {
+        if self.sending {
+            self.send(Command::Config(Box::new(self.config.clone())));
+        }
+        self.send(Command::Viewing(false));
+    }
+}
+
+impl Panel {
+    fn new(tab: Tab, cx: &mut Context<Self>) -> Self {
+        let (link, inbox) = Link::start(lifengine_core::ipc::connect, link::start_engine);
+        cx.spawn(async move |panel, cx| {
+            while let Ok(message) = inbox.recv().await {
+                let result = panel.update(cx, |panel, cx| {
+                    panel.receive(message);
+                    cx.notify();
+                });
+                if result.is_err() {
+                    return;
+                }
+            }
+        })
+        .detach();
+        Self {
+            link,
+            online: false,
+            config: Config::default(),
+            state: State::default(),
+            live: Live::default(),
+            tab,
+            controls: Controls::new(cx),
+            capture: None,
+            game: None,
+            shifted: false,
+            bank: 0,
+            brush: PALETTE[2],
+            draft: None,
+            power: 30,
+            sending: false,
+        }
+    }
+
+    fn receive(&mut self, message: Message<Update>) {
+        match message {
+            Message::Online => {
+                self.online = true;
+                self.watch();
+            }
+            Message::Offline => self.online = false,
+            Message::Update(Update::Config(config)) => self.config = *config,
+            Message::Update(Update::State(state)) => {
+                // Uruchomiona gra od razu pokazuje swój profil.
+                if state.game != self.state.game && state.game.is_some() {
+                    self.game = state.game;
+                }
+                self.state = *state;
+            }
+            Message::Update(Update::Live(live)) => self.live = live,
+        }
+    }
+
+    /// Mówi silnikowi, czy otwarta zakładka pokazuje kierownicę na żywo.
+    fn watch(&self) {
+        let lively = matches!(self.tab, Tab::Wheel | Tab::Leds | Tab::Buttons | Tab::Force);
+        self.send(Command::Viewing(lively));
+    }
+
+    pub fn go(&mut self, tab: Tab) {
+        self.tab = tab;
+        self.menu = None;
+        self.capture = None;
+        self.field = None;
+        self.watch();
+    }
+
+    /// Edytowany profil.
+    pub fn profile(&self) -> &Profile {
+        self.config.profile(self.game)
+    }
+
+    pub fn edit_profile(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Profile)) {
+        let game = self.game;
+        self.edit(cx, |config| change(config.profile_mut(game)));
+    }
+
+    pub fn send(&self, command: Command) {
+        self.link.send(command);
+    }
+
+    /// Zmienia ustawienia i wysyła je silnikowi, najwyżej raz na klatkę.
+    pub fn edit(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Config)) {
+        change(&mut self.config);
+        cx.notify();
+        if std::mem::replace(&mut self.sending, true) {
+            return;
+        }
+        cx.spawn(async move |panel, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(16))
+                .await;
+            let _ = panel.update(cx, |panel, _| {
+                panel.sending = false;
+                panel.send(Command::Config(Box::new(panel.config.clone())));
+            });
+        })
+        .detach();
+    }
+
+    pub fn choose_file(
+        &mut self,
+        cx: &mut Context<Self>,
+        set: impl FnOnce(&mut Self, PathBuf, &mut Context<Self>) + 'static,
+    ) {
+        let answer = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: None,
+        });
+        cx.spawn(async move |panel, cx| {
+            if let Ok(Ok(Some(paths))) = answer.await
+                && let Some(path) = paths.into_iter().next()
+            {
+                let _ = panel.update(cx, |panel, cx| set(panel, path, cx));
+            }
+        })
+        .detach();
+    }
+
+    pub fn capture(&mut self, goal: Goal, cx: &mut Context<Self>) {
+        let (capture, keys) = Capture::start(goal.clone());
+        self.capture = Some(capture);
+        cx.spawn(async move |panel, cx| {
+            while let Ok(key) = keys.recv().await {
+                let result = panel.update(cx, |panel, cx| panel.key(&goal, key, cx));
+                if result.is_err() {
+                    return;
+                }
+            }
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn key(&mut self, goal: &Goal, key: Key, cx: &mut Context<Self>) {
+        let Some(capture) = self.capture.as_mut().filter(|c| c.goal == *goal) else {
+            return;
+        };
+        cx.notify();
+        match goal {
+            Goal::Steps(_) => capture.note(&key),
+            Goal::Button(..) | Goal::Key(..) | Goal::Press(..) if key.down => {
+                // Sam Ctrl czy Shift to dopiero początek kombinacji.
+                if (0xa0..=0xa5).contains(&key.vk) {
+                    return;
+                }
+                self.capture = None;
+                // Escape rezygnuje.
+                if key.vk == 0x1b {
+                    return;
+                }
+                let [ctrl, alt, shift] = capture::modifiers();
+                let action = Action::Key(Shortcut {
+                    key: key.vk,
+                    ctrl,
+                    alt,
+                    shift,
+                });
+                self.assign(goal, Some(action), cx);
+            }
+            _ => {}
+        }
+    }
+
+    /// Przypisuje akcję przyciskowi kierownicy albo innego urządzenia.
+    pub fn assign(&mut self, goal: &Goal, action: Option<Action>, cx: &mut Context<Self>) {
+        match goal {
+            Goal::Button(button, shifted) => {
+                self.edit_profile(cx, |p| p.bind(*button, *shifted, action));
+            }
+            Goal::Key(gadget, bank, button, shifted) => self.edit(cx, |config| {
+                let settings = config.gadgets.entry(gadget.clone()).or_default();
+                settings.bind(*bank, *button, *shifted, action);
+            }),
+            Goal::Press(button, shifted) => {
+                if let (Some(draft), Some(Action::Key(shortcut))) = (&mut self.draft, action) {
+                    draft.press_key(*button, *shifted, shortcut);
+                }
+            }
+            Goal::Steps(_) => {}
+        }
+    }
+
+    pub fn finish_recording(&mut self, cx: &mut Context<Self>) {
+        if let Some(capture) = self.capture.take()
+            && let Goal::Steps(id) = capture.goal
+            && !capture.steps.is_empty()
+        {
+            let steps = capture.steps.clone();
+            self.edit(cx, |config| {
+                if let Some(entry) = config.macros.iter_mut().find(|m| m.id == id) {
+                    entry.steps = steps;
+                }
+            });
+        }
+    }
+
+    fn status(&self) -> impl IntoElement + use<> {
+        let (text, color) = match &self.state.wheel {
+            Connection::Ready { .. } => (ngine_core::t!("life.panel.ready"), GOOD),
+            Connection::Switching => (ngine_core::t!("life.panel.switching"), WARNING),
+            Connection::Absent => (ngine_core::t!("life.panel.disconnected"), TEXT_FAINT),
+            Connection::Failed(_) => (ngine_core::t!("life.panel.error"), WARNING),
+        };
+        let game = self.state.game.and_then(|n| self.config.games.get(n));
+        let profile = game.map_or(ngine_core::t!("life.panel.default").into(), |game| {
+            game.name.clone()
+        });
+        let line = |symbol, ink, text: SharedString| {
+            row()
+                .gap_2()
+                .min_w_0()
+                .child(icon(symbol, 16.0, ink))
+                .child(div().min_w_0().truncate().child(text))
+        };
+        column()
+            .gap_3()
+            .p_3()
+            .rounded_lg()
+            .bg(rgb(CARD))
+            .text_xs()
+            .child(line(Icon::Wheel, color, text.into()))
+            .child(divider())
+            .child(line(Icon::Gamepad, TEXT_DIM, profile.into()))
+    }
+
+    fn page(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        match self.tab {
+            Tab::Wheel => pages::wheel::page(self, cx),
+            Tab::Force => pages::force::page(self, cx),
+            Tab::Leds => pages::leds::page(self, cx),
+            Tab::Gadgets => pages::gadgets::page(self, cx),
+            Tab::Buttons => pages::buttons::page(self, cx),
+            Tab::Macros => pages::macros::page(self, cx),
+            Tab::Games => pages::games::page(self, cx),
+            Tab::Program => pages::program::page(self, cx),
+        }
+    }
+
+    fn offline(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        column()
+            .size_full()
+            .items_center()
+            .justify_center()
+            .gap_4()
+            .child(icon(Icon::Power, 40.0, TEXT_FAINT))
+            .child(
+                div()
+                    .font_family(DISPLAY)
+                    .text_size(px(24.0))
+                    .child(ngine_core::t!("life.panel.offline")),
+            )
+            .child(
+                div()
+                    .text_color(rgb(TEXT_DIM))
+                    .child(ngine_core::t!("life.panel.offline_hint")),
+            )
+            .child(primary(
+                "start",
+                Icon::Play,
+                ngine_core::t!("life.panel.start"),
+                cx,
+                |_, _| {
+                    link::start_engine();
+                },
+            ))
+            .into_any_element()
+    }
+}
+
+impl Render for Panel {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let content = if self.online {
+            let warning_bar = self
+                .state
+                .hub_running
+                .then(|| banner(ngine_core::t!("life.panel.conflict")));
+            let error = self.state.error.clone().map(banner);
+            column()
+                .gap_4()
+                .p_6()
+                .children(warning_bar)
+                .children(error)
+                .child(self.page(cx))
+                .into_any_element()
+        } else {
+            self.offline(cx)
+        };
+        column()
+            .size_full()
+            .bg(rgb(BACKGROUND))
+            .text_color(rgb(TEXT))
+            .text_sm()
+            .font_family("Segoe UI")
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(|panel, event: &KeyDownEvent, _, cx| {
+                if panel.field_key(event, cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_h_0()
+                    .child(
+                        sidebar(&TABS, self.tab, cx, Panel::go)
+                            .children(self.online.then(|| self.status())),
+                    )
+                    .child(
+                        div()
+                            // Każda zakładka przewija się osobno.
+                            .id(SharedString::from(format!("{:?}", self.tab)))
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .overflow_y_scroll()
+                            .child(content),
+                    ),
+            )
+    }
+}

@@ -1,0 +1,363 @@
+; Uruchamiaj przez package.ps1. Wszystkie operacje dotyczą bieżącego użytkownika.
+Unicode true
+RequestExecutionLevel user
+ManifestDPIAware true
+SetCompressor /SOLID lzma
+!include MUI2.nsh
+!include LogicLib.nsh
+!include Sections.nsh
+!include x64.nsh
+!include FileFunc.nsh
+
+Var Stage
+Var PreviousVersion
+
+!define APP "NGineHub"
+!define UNINSTALL "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP}"
+!define RUN "Software\Microsoft\Windows\CurrentVersion\Run"
+
+Name "${APP}"
+OutFile "${OUT}"
+InstallDir "$LOCALAPPDATA\${APP}"
+VIProductVersion "${VERSION}.0"
+VIAddVersionKey "ProductName" "${APP}"
+VIAddVersionKey "FileDescription" "${APP} Setup"
+VIAddVersionKey "FileVersion" "${VERSION}"
+VIAddVersionKey "ProductVersion" "${VERSION}"
+VIAddVersionKey "LegalCopyright" ""
+
+!define MUI_LANGDLL_REGISTRY_ROOT "HKCU"
+!define MUI_LANGDLL_REGISTRY_KEY "${UNINSTALL}"
+!define MUI_LANGDLL_REGISTRY_VALUENAME "InstallerLanguage"
+!define MUI_LANGDLL_ALWAYSSHOW
+!define MUI_LANGDLL_WINDOWTITLE "${APP}"
+!define MUI_LANGDLL_INFO "Language / Język / Sprache / Langue"
+!define MUI_COMPONENTSPAGE_NODESC
+!define MUI_FINISHPAGE_RUN "$INSTDIR\nginehub.exe"
+!define MUI_UNCONFIRMPAGE_TEXT_TOP "$(un.Confirm)"
+!insertmacro MUI_PAGE_COMPONENTS
+!insertmacro MUI_PAGE_INSTFILES
+!insertmacro MUI_PAGE_FINISH
+!insertmacro MUI_UNPAGE_CONFIRM
+!insertmacro MUI_UNPAGE_INSTFILES
+!insertmacro MUI_LANGUAGE "English"
+!insertmacro MUI_LANGUAGE "Polish"
+!insertmacro MUI_LANGUAGE "German"
+!insertmacro MUI_LANGUAGE "French"
+!insertmacro MUI_RESERVEFILE_LANGDLL
+
+!macro Text Key PL EN DE FR
+  LangString ${Key} ${LANG_POLISH} "${PL}"
+  LangString ${Key} ${LANG_ENGLISH} "${EN}"
+  LangString ${Key} ${LANG_GERMAN} "${DE}"
+  LangString ${Key} ${LANG_FRENCH} "${FR}"
+!macroend
+
+!insertmacro Text DesktopLink "Skrót na pulpicie" "Desktop shortcut" "Desktopverknüpfung" "Raccourci sur le bureau"
+!insertmacro Text WrongSystem \
+  "NGineHub wymaga 64-bitowego systemu Windows." \
+  "NGineHub requires 64-bit Windows." \
+  "NGineHub benötigt ein 64-Bit-Windows." \
+  "NGineHub nécessite Windows 64 bits."
+!insertmacro Text Busy \
+  "Inna instalacja NGineHub jest w toku." \
+  "Another NGineHub setup is running." \
+  "Eine weitere NGineHub-Installation läuft bereits." \
+  "Une autre installation de NGineHub est en cours."
+!insertmacro Text CloseError \
+  "Nie udało się zakończyć $1. Zamknij aplikację i gry korzystające z jej dodatków, a następnie spróbuj ponownie." \
+  "Could not stop $1. Close the app and any games using its plugins, then try again." \
+  "$1 konnte nicht beendet werden. Schließe die App und Spiele, die ihre Plugins verwenden, und versuche es erneut." \
+  "Impossible d’arrêter $1. Fermez l’application et les jeux qui utilisent ses extensions, puis réessayez."
+!insertmacro Text FileError \
+  "Nie udało się zainstalować plików. Sprawdź wolne miejsce i dostęp do $INSTDIR." \
+  "Could not install files. Check free space and access to $INSTDIR." \
+  "Installation fehlgeschlagen. Prüfe den freien Speicherplatz und den Zugriff auf $INSTDIR." \
+  "Installation impossible. Vérifiez l’espace disponible et les droits d’accès à $INSTDIR."
+!insertmacro Text RestoreError \
+  "Nie udało się przywrócić wszystkich plików. Poprzednie wersje znajdziesz w $Stage\old." \
+  "Some files could not be restored. Previous versions are in $Stage\old." \
+  "Einige Dateien konnten nicht wiederhergestellt werden. Vorherige Versionen liegen in $Stage\old." \
+  "Certains fichiers n’ont pas pu être restaurés. Les versions précédentes se trouvent dans $Stage\old."
+!insertmacro Text LinkError \
+  "Instalacja zakończona. Nie udało się utworzyć wszystkich skrótów. Aplikację znajdziesz w $INSTDIR." \
+  "Installed. Some shortcuts could not be created. Find the app in $INSTDIR." \
+  "Installiert. Einige Verknüpfungen konnten nicht erstellt werden. Die App liegt in $INSTDIR." \
+  "Installation terminée. Certains raccourcis n’ont pas pu être créés. L’application se trouve dans $INSTDIR."
+!insertmacro Text un.Confirm \
+  "Usunąć NGineHub wraz z integracjami? Twoje profile i ustawienia pozostaną na dysku." \
+  "Remove NGineHub and its integrations? Your profiles and settings will be kept." \
+  "NGineHub und die Integrationen entfernen? Deine Profile und Einstellungen bleiben erhalten." \
+  "Supprimer NGineHub et ses intégrations ? Vos profils et paramètres seront conservés."
+!insertmacro Text un.Audio \
+  "Systemowy efekt SteelNgine jest włączony. Jeśli chcesz go usunąć, anuluj i wyłącz efekt w panelu SteelNgine. Kontynuować bez usuwania efektu?" \
+  "A system-wide SteelNgine audio effect is active. To remove it, cancel and disable the effect in SteelNgine. Continue without removing it?" \
+  "Ein systemweiter SteelNgine-Audioeffekt ist aktiv. Zum Entfernen abbrechen und den Effekt in SteelNgine deaktivieren. Ohne Entfernen fortfahren?" \
+  "Un effet audio système de SteelNgine est actif. Pour le retirer, annulez et désactivez-le dans SteelNgine. Continuer sans le retirer ?"
+!insertmacro Text un.FileError \
+  "Nie udało się usunąć wszystkich plików. Zamknij aplikacje korzystające z NGineHub i ponów odinstalowanie." \
+  "Could not remove all files. Close applications using NGineHub and run the uninstaller again." \
+  "Einige Dateien konnten nicht entfernt werden. Schließe alle Apps, die NGineHub verwenden, und starte die Deinstallation erneut." \
+  "Impossible de supprimer tous les fichiers. Fermez les applications utilisant NGineHub puis relancez la désinstallation."
+
+; Każde wydanie podmienia tylko poniższe pliki. Nigdy nie usuwamy katalogu
+; użytkownika rekurencyjnie, bo są w nim też profile, kopie i dane urządzeń.
+!macro Payload Action
+  !insertmacro ${Action} "nginehub.exe"
+  !insertmacro ${Action} "steelngine.exe"
+  !insertmacro ${Action} "lifengine.exe"
+  !insertmacro ${Action} "hyperngine.exe"
+  !insertmacro ${Action} "gigabyte.exe"
+  !insertmacro ${Action} "gainward.exe"
+  !insertmacro ${Action} "steelngine-engine.exe"
+  !insertmacro ${Action} "lifengine-engine.exe"
+  !insertmacro ${Action} "steelngine_effect.dll"
+  !insertmacro ${Action} "lifengine_ets2.dll"
+  !insertmacro ${Action} "THIRD-PARTY-NOTICES.txt"
+!macroend
+
+!macro AllFiles Action
+  !insertmacro Payload ${Action}
+  !insertmacro ${Action} "uninstall.exe"
+!macroend
+
+!macro Init
+  SetShellVarContext current
+  SetRegView 64
+  StrCpy $INSTDIR "$LOCALAPPDATA\${APP}"
+  System::Call 'kernel32::CreateMutexW(p0,i0,w "Local\NGineHub.Setup") p.r0 ?e'
+  Pop $1
+  ${If} $0 == 0
+  ${OrIf} $1 == 183
+    MessageBox MB_ICONSTOP "$(Busy)" /SD IDOK
+    SetErrorLevel 2
+    Abort
+  ${EndIf}
+!macroend
+
+!macro Stop File Arg
+  ${If} ${FileExists} "$INSTDIR\${File}"
+    StrCpy $1 "${File}"
+    ${Do}
+      ClearErrors
+      ExecWait '"$INSTDIR\${File}" ${Arg}' $0
+      ${IfNot} ${Errors}
+      ${AndIf} $0 == 0
+        ${ExitDo}
+      ${EndIf}
+      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(CloseError)" /SD IDCANCEL IDRETRY +3
+      SetErrorLevel 2
+      Abort
+    ${Loop}
+  ${EndIf}
+!macroend
+
+!macro StopApps LifeCommand
+  ; Najpierw panele, żeby po zamknięciu silnika nie uruchomiły go ponownie.
+  !insertmacro Stop "nginehub.exe" "--quit"
+  !insertmacro Stop "steelngine.exe" "--quit"
+  !insertmacro Stop "lifengine.exe" "--quit"
+  !insertmacro Stop "hyperngine.exe" "--quit"
+  !insertmacro Stop "gigabyte.exe" "--quit"
+  !insertmacro Stop "gainward.exe" "--quit"
+  !insertmacro Stop "steelngine-engine.exe" "--quit"
+  !insertmacro Stop "lifengine-engine.exe" "${LifeCommand}"
+!macroend
+
+!macro Extract FileName
+  File "${BIN}\${FileName}"
+  IfErrors failed
+!macroend
+
+!macro RequireFreeName FileName
+  IfFileExists "$INSTDIR\${FileName}" abortInstall
+!macroend
+
+!macro Replace FileName
+  ${If} ${FileExists} "$INSTDIR\${FileName}"
+    Rename "$INSTDIR\${FileName}" "$Stage\old\${FileName}"
+    IfErrors rollback
+  ${EndIf}
+  Rename "$Stage\new\${FileName}" "$INSTDIR\${FileName}"
+  IfErrors rollback
+!macroend
+
+!macro Restore FileName
+  ; Brak nowego pliku w katalogu roboczym oznacza udaną podmianę.
+  ${IfNot} ${FileExists} "$Stage\new\${FileName}"
+    Delete "$INSTDIR\${FileName}"
+  ${EndIf}
+  ${If} ${FileExists} "$Stage\old\${FileName}"
+    Rename "$Stage\old\${FileName}" "$INSTDIR\${FileName}"
+  ${EndIf}
+!macroend
+
+!macro CleanFile FileName
+  Delete "$Stage\new\${FileName}"
+  Delete "$Stage\old\${FileName}"
+!macroend
+
+Function CleanStage
+  SetOutPath "$INSTDIR"
+  !insertmacro AllFiles CleanFile
+  RMDir "$Stage\new"
+  RMDir "$Stage\old"
+  RMDir "$Stage"
+FunctionEnd
+
+Section "NGineHub + SteelNgine, HyperNgine, LifeNgine, GigaNgine, GainNgnie" SecApp
+  SectionIn RO
+  ReadRegStr $PreviousVersion HKCU "${UNINSTALL}" "DisplayVersion"
+  ${If} $PreviousVersion != ""
+    !insertmacro StopApps "--zakoncz"
+  ${Else}
+    ; Nie zastępuj nieznanych plików w miejscu pierwszej instalacji.
+    !insertmacro AllFiles RequireFreeName
+  ${EndIf}
+
+  ; Rozpakowanie i kopia poprzedniej wersji na tym samym woluminie.
+  ClearErrors
+  SetOutPath "$INSTDIR"
+  IfErrors abortInstall
+  GetTempFileName $Stage "$INSTDIR"
+  IfErrors abortInstall
+  Delete "$Stage"
+  IfErrors abortInstall
+  CreateDirectory "$Stage\old"
+  IfErrors abortInstall
+  SetOutPath "$Stage\new"
+  IfErrors failed
+  SetOverwrite try
+  !insertmacro Payload Extract
+  WriteUninstaller "$Stage\new\uninstall.exe"
+  IfErrors failed
+  SetOutPath "$INSTDIR"
+  IfErrors failed
+  !insertmacro AllFiles Replace
+
+  ClearErrors
+  WriteRegStr HKCU "${UNINSTALL}" "DisplayName" "${APP}"
+  WriteRegStr HKCU "${UNINSTALL}" "DisplayIcon" "$INSTDIR\nginehub.exe"
+  WriteRegStr HKCU "${UNINSTALL}" "InstallLocation" "$INSTDIR"
+  WriteRegStr HKCU "${UNINSTALL}" "UninstallString" '"$INSTDIR\uninstall.exe"'
+  WriteRegStr HKCU "${UNINSTALL}" "QuietUninstallString" '"$INSTDIR\uninstall.exe" /S'
+  WriteRegDWORD HKCU "${UNINSTALL}" "NoModify" 1
+  WriteRegDWORD HKCU "${UNINSTALL}" "NoRepair" 1
+  WriteRegStr HKCU "${UNINSTALL}" "DisplayVersion" "${VERSION}"
+  IfErrors registryFailed
+  Call CleanStage
+  ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
+  WriteRegDWORD HKCU "${UNINSTALL}" "EstimatedSize" $0
+
+  ClearErrors
+  CreateDirectory "$SMPROGRAMS\${APP}"
+  CreateShortcut "$SMPROGRAMS\${APP}\${APP}.lnk" "$INSTDIR\nginehub.exe"
+  CreateShortcut "$SMPROGRAMS\${APP}\SteelNgine.lnk" "$INSTDIR\steelngine.exe"
+  CreateShortcut "$SMPROGRAMS\${APP}\HyperNgine.lnk" "$INSTDIR\hyperngine.exe"
+  CreateShortcut "$SMPROGRAMS\${APP}\LifeNgine.lnk" "$INSTDIR\lifengine.exe"
+  CreateShortcut "$SMPROGRAMS\${APP}\GigaNgine.lnk" "$INSTDIR\gigabyte.exe"
+  CreateShortcut "$SMPROGRAMS\${APP}\GainNgnie.lnk" "$INSTDIR\gainward.exe"
+  ${If} ${Errors}
+    MessageBox MB_ICONEXCLAMATION "$(LinkError)" /SD IDOK
+  ${EndIf}
+  Goto done
+
+  registryFailed:
+    ${If} $PreviousVersion == ""
+      DeleteRegKey HKCU "${UNINSTALL}"
+    ${Else}
+      WriteRegStr HKCU "${UNINSTALL}" "DisplayVersion" "$PreviousVersion"
+    ${EndIf}
+  rollback:
+    ClearErrors
+    !insertmacro AllFiles Restore
+    ${If} ${Errors}
+      SetErrorLevel 3
+      Abort "$(RestoreError)"
+    ${EndIf}
+  failed:
+    Call CleanStage
+  abortInstall:
+    SetErrorLevel 2
+    Abort "$(FileError)"
+  done:
+SectionEnd
+
+Section /o "$(DesktopLink)" SecDesktop
+  ClearErrors
+  CreateShortcut "$DESKTOP\${APP}.lnk" "$INSTDIR\nginehub.exe"
+  ${If} ${Errors}
+    MessageBox MB_ICONEXCLAMATION "$(LinkError)" /SD IDOK
+  ${EndIf}
+SectionEnd
+
+Section "-shortcuts"
+  ${IfNot} ${SectionIsSelected} ${SecDesktop}
+    Delete "$DESKTOP\${APP}.lnk"
+  ${EndIf}
+SectionEnd
+
+Function .onInit
+  SetRegView 64
+  !insertmacro MUI_LANGDLL_DISPLAY
+  ${IfNot} ${RunningX64}
+    MessageBox MB_ICONSTOP "$(WrongSystem)" /SD IDOK
+    SetErrorLevel 2
+    Abort
+  ${EndIf}
+  !insertmacro Init
+  ${If} ${FileExists} "$DESKTOP\${APP}.lnk"
+    !insertmacro SelectSection ${SecDesktop}
+  ${EndIf}
+FunctionEnd
+
+Function un.onInit
+  SetRegView 64
+  !insertmacro MUI_UNGETLANGUAGE
+  !insertmacro Init
+  ; Efekty systemowe instaluje użytkownik oddzielnie. Nie modyfikujemy HKLM.
+  ReadRegStr $0 HKLM "SOFTWARE\SteelNgine\Efekt" "Wyjscie"
+  ReadRegStr $1 HKLM "SOFTWARE\SteelNgine\Glos" "Wyjscie"
+  ${If} $0 != ""
+  ${OrIf} $1 != ""
+    MessageBox MB_YESNO|MB_ICONEXCLAMATION|MB_DEFBUTTON2 "$(un.Audio)" /SD IDNO IDYES +3
+    SetErrorLevel 2
+    Abort
+  ${EndIf}
+FunctionEnd
+
+!macro RemoveFile FileName
+  Delete "$INSTDIR\${FileName}"
+!macroend
+
+!macro RemoveAutostart App Command
+  ReadRegStr $0 HKCU "${RUN}" "${App}"
+  ${If} $0 == '${Command}'
+    DeleteRegValue HKCU "${RUN}" "${App}"
+  ${EndIf}
+!macroend
+
+Section "Uninstall"
+  ; --odinstaluj obejmuje zamknięcie oraz przywrócenie ustawień G HUB.
+  !insertmacro StopApps "--odinstaluj"
+  ClearErrors
+  !insertmacro Payload RemoveFile
+  ${If} ${Errors}
+    SetErrorLevel 2
+    Abort "$(un.FileError)"
+  ${EndIf}
+  !insertmacro RemoveAutostart "SteelNgine" '"$INSTDIR\steelngine-engine.exe"'
+  !insertmacro RemoveAutostart "LifeNgine" '"$INSTDIR\lifengine-engine.exe"'
+  !insertmacro RemoveAutostart "HyperNgine" '"$INSTDIR\hyperngine.exe" --tray'
+  Delete "$SMPROGRAMS\${APP}\${APP}.lnk"
+  Delete "$SMPROGRAMS\${APP}\SteelNgine.lnk"
+  Delete "$SMPROGRAMS\${APP}\LifeNgine.lnk"
+  Delete "$SMPROGRAMS\${APP}\HyperNgine.lnk"
+  Delete "$SMPROGRAMS\${APP}\GigaNgine.lnk"
+  Delete "$SMPROGRAMS\${APP}\GainNgnie.lnk"
+  RMDir "$SMPROGRAMS\${APP}"
+  Delete "$DESKTOP\${APP}.lnk"
+  DeleteRegKey HKCU "${UNINSTALL}"
+  Delete "$INSTDIR\uninstall.exe"
+  RMDir "$INSTDIR"
+SectionEnd

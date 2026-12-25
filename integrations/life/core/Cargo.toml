@@ -1,0 +1,11 @@
+[package]
+name = "lifengine-core"
+version.workspace = true
+edition.workspace = true
+description = "LifeNgine: protokół urządzeń, ustawienia i rozmowa okna z silnikiem"
+
+[dependencies]
+anyhow.workspace = true
+ngine-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true

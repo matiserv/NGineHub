@@ -1,0 +1,114 @@
+//! Klawiatury Apex: kolory klawiszy i ekran 128×40.
+
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
+
+use hidapi::{HidDevice, HidResult};
+use ngine_oled::Bitmap;
+use steelngine_core::config::Rgb;
+use steelngine_core::keyboards::{self, APEX_7_TKL, Codes, Model};
+use steelngine_core::packet::Packet;
+
+use super::{Line, RETRY, open, plugged};
+
+const IDLE: Duration = Duration::from_secs(2);
+
+pub enum Command {
+    /// Pary: kod HID i kolor.
+    Colors(Vec<(u8, Rgb)>),
+    /// Klawiatura wraca do efektu ze swojej pamięci.
+    Release,
+    Screen(Bitmap),
+    Quit,
+}
+
+pub fn spawn(present: impl Fn(Option<u16>) + Send + 'static) -> (Sender<Command>, JoinHandle<()>) {
+    let (tx, rx) = channel();
+    let thread = thread::spawn(move || {
+        loop {
+            let model = plugged(keyboards::MODELS.iter().map(|m| m.pid)).and_then(keyboards::find);
+            let device = model.and_then(|m| open(m.pid, m.interface, 0xffc0));
+            if let (Some(model), Some(device)) = (model, device) {
+                present(Some(model.pid));
+                if serve(&device, model, &rx).is_ok() {
+                    return;
+                }
+                present(None);
+            }
+            if let Ok(Command::Quit) = rx.recv_timeout(RETRY) {
+                return;
+            }
+        }
+    });
+    (tx, thread)
+}
+
+/// Wersja oprogramowania decyduje o kodach poleceń nowszych klawiatur.
+fn firmware(device: &HidDevice) -> HidResult<Vec<u8>> {
+    device.write(&Packet::write(0, [0x90]).padded(64).raw())?;
+    let mut reply = [0; 64];
+    let read = device.read_timeout(&mut reply, 100)?;
+    Ok(reply[..read].to_vec())
+}
+
+fn serve(device: &HidDevice, model: &Model, commands: &Receiver<Command>) -> HidResult<()> {
+    // Odstęp ma tylko to, czego nie sprawdziliśmy na sprzęcie.
+    let gap = if model.pid == APEX_7_TKL { 0 } else { 5 };
+    let mut line = Line::new(device, Duration::from_millis(gap));
+    let codes: Codes = if model.asks_firmware() {
+        model.codes(Some(&firmware(device)?))
+    } else {
+        model.codes(None)
+    };
+    let mut lit = false;
+    loop {
+        let first = match commands.recv_timeout(IDLE) {
+            Ok(command) => command,
+            Err(RecvTimeoutError::Timeout) => {
+                // Puste zapytanie o wersję wykrywa odłączenie.
+                if model.pid == APEX_7_TKL {
+                    firmware(device)?;
+                    for _ in 0..super::MAX_DRAIN {
+                        if device.read_timeout(&mut [0; 64], 0)? == 0 {
+                            break;
+                        }
+                    }
+                } else {
+                    device.get_product_string()?;
+                }
+                continue;
+            }
+            Err(_) => Command::Quit,
+        };
+        // Zaległe klatki pomijamy, liczy się ostatnia każdego rodzaju.
+        let (mut colors, mut screen, mut release, mut quit) = (None, None, false, false);
+        for command in std::iter::once(first).chain(commands.try_iter()) {
+            match command {
+                Command::Colors(c) => (colors, release) = (Some(c), false),
+                Command::Release => (colors, release) = (None, true),
+                Command::Screen(s) => screen = Some(s),
+                Command::Quit => quit = true,
+            }
+        }
+        if let Some(colors) = colors {
+            if !lit {
+                line.send_all(&model.begin(codes))?;
+            }
+            line.send(&model.colors(&colors, codes))?;
+            lit = true;
+        }
+        if let Some(bitmap) = screen {
+            line.send_all(&model.screen(|x, y| bitmap.get(x, y)))?;
+        }
+        if lit && (release || quit) {
+            if let Some(packet) = model.release(codes) {
+                line.send(&packet)?;
+            }
+            lit = false;
+        }
+        if quit {
+            return Ok(());
+        }
+    }
+}

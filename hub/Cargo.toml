@@ -1,0 +1,23 @@
+[package]
+name = "nginehub"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+ngine-core.workspace = true
+ngine-ui.workspace = true
+steelngine = { path = "../integrations/steel/panel" }
+lifengine = { path = "../integrations/life/panel" }
+hyperngine = { path = "../integrations/hyper" }
+gigabyte = { path = "../integrations/gigabyte" }
+gainward = { path = "../integrations/gainward" }
+gpui.workspace = true
+semver = "1"
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.11"
+tempfile = "3"
+windows = { workspace = true, features = ["Win32_System_SystemInformation"] }
+
+[build-dependencies]
+embed-resource = "3"

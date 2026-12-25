@@ -1,0 +1,213 @@
+//! Efekty z gier (GameSense) i profile gier.
+
+use gpui::{AnyElement, IntoElement, ParentElement, SharedString, Styled, div};
+use steelngine_core::config::{Effect, GameProfile, Lighting};
+
+use super::lighting;
+use crate::panel::Panel;
+use crate::widgets::*;
+
+pub fn page(panel: &Panel, cx: &mut Cx) -> AnyElement {
+    let profiles: Vec<_> = (0..panel.config.profiles.len())
+        .map(|n| profile(panel, n, cx).into_any_element())
+        .collect();
+    column()
+        .gap_4()
+        .child(heading(
+            ngine_core::t!("steel.panel.games"),
+            ngine_core::t!("steel.game.introduction"),
+        ))
+        .child(gamesense(panel, cx))
+        .child(add(panel, cx))
+        .children(profiles)
+        .into_any_element()
+}
+
+fn gamesense(panel: &Panel, cx: &mut Cx) -> impl IntoElement + use<> {
+    let games = &panel.state.gamesense_games;
+    let status = if !panel.config.gamesense {
+        String::new()
+    } else if games.is_empty() {
+        ngine_core::t!("steel.game.waiting").into()
+    } else {
+        ngine_core::t!("steel.game.active", games.join(", "))
+    };
+    card(ngine_core::t!("steel.game.effects"))
+        .child(switch(
+            "gamesense",
+            ngine_core::t!("steel.game.receive"),
+            ngine_core::t!("steel.game.events"),
+            panel.config.gamesense,
+            cx,
+            |panel, cx| panel.edit(cx, |c| c.gamesense = !c.gamesense),
+        ))
+        .children(panel.state.gamesense_error.clone().map(warning))
+        .children((!status.is_empty()).then(|| hint(status)))
+}
+
+fn add(panel: &Panel, cx: &mut Cx) -> impl IntoElement + use<> {
+    let known = |exe: &String| {
+        let mut profiles = panel.config.profiles.iter();
+        profiles.any(|p| p.exe.eq_ignore_ascii_case(exe))
+    };
+    let options: Vec<String> = panel
+        .state
+        .recent
+        .iter()
+        .filter(|e| !known(e))
+        .cloned()
+        .collect();
+    let names = options.iter().map(|exe| exe.clone().into()).collect();
+    card(ngine_core::t!("steel.game.profiles"))
+        .child(hint(ngine_core::t!("steel.game.profile_help")))
+        .child(select(
+            "profile-add",
+            "",
+            if options.is_empty() {
+                ngine_core::t!("steel.game.no_apps")
+            } else {
+                ngine_core::t!("steel.game.add")
+            },
+            names,
+            panel,
+            cx,
+            move |panel, n, cx| {
+                let exe = options[n].clone();
+                panel.edit(cx, |c| {
+                    c.profiles.push(GameProfile {
+                        exe,
+                        on: true,
+                        ..Default::default()
+                    });
+                });
+            },
+        ))
+}
+
+fn profile(panel: &Panel, n: usize, cx: &mut Cx) -> impl IntoElement + use<> {
+    let profile = &panel.config.profiles[n];
+    let id = |part: &str| SharedString::from(format!("profile-{n}-{part}"));
+    let active = panel
+        .state
+        .game
+        .as_ref()
+        .is_some_and(|game| game.eq_ignore_ascii_case(&profile.exe));
+    let eq_note = match &profile.game_eq {
+        Some(eq) => ngine_core::t!("steel.game.saved", eq.name),
+        None => ngine_core::t!("steel.game.save_eq").into(),
+    };
+    let dpi = profile.dpi.as_ref().and_then(|d| d.first()).map(|dpi| {
+        slider(
+            id("dpi-value"),
+            ngine_core::t!("steel.game.sensitivity"),
+            (*dpi as f32 / 18_000.0).sqrt(),
+            format!("{dpi} DPI"),
+            ACCENT,
+            panel,
+            cx,
+            move |panel, v, cx| {
+                let dpi = ((v * v * 180.0).round() * 100.0).max(100.0) as u16;
+                panel.edit(cx, |c| c.profiles[n].dpi = Some(vec![dpi]));
+            },
+        )
+    });
+    let light = profile.lighting.as_ref().map(|lighting| {
+        const IDS: [&str; 4] = [
+            "game-light-0",
+            "game-light-1",
+            "game-light-2",
+            "game-light-3",
+        ];
+        lighting::editor(
+            IDS[n % 4],
+            lighting::Target::Keyboard,
+            lighting,
+            panel,
+            cx,
+            move |c| c.profiles.get_mut(n)?.lighting.as_mut(),
+        )
+    });
+    let title = if active {
+        ngine_core::t!("steel.game.active_profile", profile.exe)
+    } else {
+        profile.exe.clone()
+    };
+    card(title)
+        .child(switch(
+            id("on"),
+            ngine_core::t!("steel.game.enabled"),
+            "",
+            profile.on,
+            cx,
+            move |panel, cx| {
+                panel.edit(cx, |c| c.profiles[n].on = !c.profiles[n].on);
+            },
+        ))
+        .child(switch(
+            id("eq"),
+            ngine_core::t!("steel.game.custom_eq"),
+            eq_note,
+            profile.game_eq.is_some(),
+            cx,
+            move |panel, cx| {
+                panel.edit(cx, |c| {
+                    let eq = c.channels.game.eq.clone();
+                    let slot = &mut c.profiles[n].game_eq;
+                    *slot = slot.is_none().then_some(eq);
+                });
+            },
+        ))
+        .child(switch(
+            id("dpi"),
+            ngine_core::t!("steel.game.custom_dpi"),
+            if panel.config.mouse.managed {
+                ""
+            } else {
+                ngine_core::t!("steel.game.enable_mouse")
+            },
+            profile.dpi.is_some(),
+            cx,
+            move |panel, cx| {
+                panel.edit(cx, |c| {
+                    let now = c.mouse.dpi.first().copied().unwrap_or(800);
+                    let slot = &mut c.profiles[n].dpi;
+                    *slot = slot.is_none().then(|| vec![now]);
+                });
+            },
+        ))
+        .children(dpi)
+        .child(switch(
+            id("light"),
+            ngine_core::t!("steel.game.custom_lights"),
+            "",
+            profile.lighting.is_some(),
+            cx,
+            move |panel, cx| {
+                panel.edit(cx, |c| {
+                    let slot = &mut c.profiles[n].lighting;
+                    *slot = slot.is_none().then(|| Lighting {
+                        effect: Effect::Solid,
+                        ..Default::default()
+                    });
+                });
+            },
+        ))
+        .children(light)
+        .child(switch(
+            id("macros"),
+            ngine_core::t!("steel.game.macros_off"),
+            "",
+            profile.macros_off,
+            cx,
+            move |panel, cx| {
+                panel.edit(cx, |c| c.profiles[n].macros_off = !c.profiles[n].macros_off);
+            },
+        ))
+        .child(div().flex().child(button(
+            id("delete"),
+            ngine_core::t!("steel.game.delete"),
+            true,
+            cx,
+            move |panel, cx| panel.edit(cx, |c| drop(c.profiles.remove(n))),
+        )))
+}

@@ -1,0 +1,16 @@
+[package]
+name = "ngine-ui"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+ngine-core.workspace = true
+anyhow.workspace = true
+gpui.workspace = true
+gpui_platform.workspace = true
+serde.workspace = true
+async-channel.workspace = true
+windows = { workspace = true, features = [
+    "Win32_Foundation", "Win32_Security", "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
+] }

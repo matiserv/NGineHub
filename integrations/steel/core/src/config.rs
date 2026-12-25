@@ -1,0 +1,740 @@
+//! Ustawienia programu: to, czego chce użytkownik. Panel edytuje całość
+//! i odsyła silnikowi, a silnik sam ustala, co się zmieniło.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use crate::keyboards::{self, APEX_7_TKL};
+use crate::mice::{self, RIVAL_5};
+use crate::oled::Screens;
+
+pub const BANDS: usize = 10;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Config {
+    pub channels: Channels,
+    pub mic: Mic,
+    pub mouse: Mouse,
+    pub keyboard: Keyboard,
+    pub lamp: Lamp,
+    pub headset: Headset,
+    pub others: Others,
+    /// Po ilu minutach bez ruchu gasną światła. 0: nigdy.
+    pub lights_sleep: u16,
+    pub screens: Screens,
+    pub macros: Vec<Macro>,
+    pub shortcuts: Vec<Shortcut>,
+    /// Korektory zapisane przez użytkownika.
+    pub presets: Vec<Equalizer>,
+    pub profiles: Vec<GameProfile>,
+    pub gamesense: bool,
+    /// Zgoda na sterowanie każdym modelem od razu po podłączeniu.
+    pub trust_models: bool,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            channels: Channels::default(),
+            mic: Mic::default(),
+            mouse: Mouse::default(),
+            keyboard: Keyboard::default(),
+            lamp: Lamp::default(),
+            headset: Headset::default(),
+            others: Others::default(),
+            lights_sleep: 0,
+            screens: Screens::default(),
+            macros: Vec::new(),
+            shortcuts: Vec::new(),
+            presets: Vec::new(),
+            profiles: Vec::new(),
+            gamesense: false,
+            trust_models: false,
+        }
+    }
+}
+
+/// Dźwięk, który trafia do słuchawek.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Channels {
+    /// Identyfikator wyjścia, na którym słuchasz.
+    pub output: Option<String>,
+    pub game: Channel,
+    pub chat: Channel,
+    /// Programy do rozmów, bez rozszerzenia. Cała reszta to Gra.
+    pub chat_apps: Vec<String>,
+    /// Głośność poszczególnych programów, gdy grają prosto w słuchawki.
+    pub volumes: BTreeMap<String, f32>,
+    /// Poniżej tej części pokrętło nie ścisza kanału. 0.0: aż do ciszy.
+    pub dial_floor: f32,
+    /// Ściszaj Grę, gdy ktoś mówi na Czacie.
+    pub duck: bool,
+    /// Położenie głośności Gry na czas rozmowy, 0.0–1.0.
+    pub duck_level: f32,
+    /// Czy Gra i Czat mają być domyślnymi urządzeniami Windows.
+    pub take_defaults: bool,
+}
+
+impl Default for Channels {
+    fn default() -> Self {
+        Self {
+            output: None,
+            game: Channel::default(),
+            chat: Channel::default(),
+            chat_apps: [
+                "discord",
+                "discordptb",
+                "discordcanary",
+                "vesktop",
+                "teamspeak",
+                "ts3client_win64",
+                "mumble",
+                "ms-teams",
+                "zoom",
+                "skype",
+                "slack",
+                "signal",
+            ]
+            .map(String::from)
+            .to_vec(),
+            volumes: BTreeMap::new(),
+            dial_floor: 0.0,
+            duck: false,
+            duck_level: 0.5,
+            take_defaults: false,
+        }
+    }
+}
+
+/// Nazwa programu bez rozszerzenia, małymi literami.
+pub fn program_key(exe: &str) -> String {
+    let exe = exe.to_lowercase();
+    exe.strip_suffix(".exe").unwrap_or(&exe).to_string()
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Channel {
+    /// Wirtualne wyjście, z którego silnik zbiera dźwięk.
+    pub device: Option<String>,
+    /// Położenie suwaka 0.0–1.0.
+    pub volume: f32,
+    pub muted: bool,
+    pub eq: Equalizer,
+    /// Czyszczenie głosu rozmówców.
+    pub clean: bool,
+}
+
+impl Default for Channel {
+    fn default() -> Self {
+        Self {
+            device: None,
+            volume: 1.0,
+            muted: false,
+            eq: Equalizer::default(),
+            clean: false,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BandKind {
+    Peak,
+    LowShelf,
+    HighShelf,
+    LowPass,
+    HighPass,
+    Notch,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Band {
+    pub on: bool,
+    pub kind: BandKind,
+    pub freq: f32,
+    pub gain: f32,
+    pub q: f32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Equalizer {
+    pub name: String,
+    pub on: bool,
+    /// Wzmocnienie całego kanału w dB.
+    pub gain: f32,
+    pub bands: [Band; BANDS],
+}
+
+impl Default for Equalizer {
+    fn default() -> Self {
+        const FREQS: [f32; BANDS] = [
+            31.0, 62.0, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0,
+        ];
+        Self {
+            name: ngine_core::t!("steel.eq.flat").into(),
+            on: true,
+            gain: 0.0,
+            bands: FREQS.map(|freq| Band {
+                on: true,
+                kind: BandKind::Peak,
+                freq,
+                gain: 0.0,
+                q: std::f32::consts::FRAC_1_SQRT_2,
+            }),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Denoiser {
+    Off,
+    DeepFilter,
+    Nvidia,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Mic {
+    /// Prawdziwy mikrofon.
+    pub input: Option<String>,
+    /// Wirtualne wyjście, które Discord widzi jako mikrofon.
+    pub output: Option<String>,
+    /// Czy drugi koniec tego kabla ma być domyślnym mikrofonem Windows.
+    pub take_default: bool,
+    pub muted: bool,
+    pub denoiser: Denoiser,
+    /// 0.0–1.0: ile szumu wolno usunąć.
+    pub strength: f32,
+    pub high_pass: bool,
+    pub gate: bool,
+    pub gate_db: f32,
+    pub stabilizer: bool,
+    /// 0.0–1.0.
+    pub stabilizer_amount: f32,
+    pub eq: Equalizer,
+    /// Odsłuch siebie w słuchawkach, 0.0 wyłącza.
+    pub monitor: f32,
+    /// Folder z NVIDIA Audio Effects SDK.
+    pub nvidia_path: Option<String>,
+}
+
+impl Default for Mic {
+    fn default() -> Self {
+        Self {
+            input: None,
+            output: None,
+            take_default: false,
+            muted: false,
+            denoiser: Denoiser::DeepFilter,
+            strength: 1.0,
+            high_pass: true,
+            gate: true,
+            gate_db: -45.0,
+            stabilizer: true,
+            stabilizer_amount: 0.5,
+            eq: Equalizer::default(),
+            monitor: 0.0,
+            nvidia_path: None,
+        }
+    }
+}
+
+pub use ngine_core::config::{Axis, Effect, Lighting, Palette, Rgb};
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Mouse {
+    /// Numer USB modelu, którego dotyczą te ustawienia.
+    pub model: u16,
+    /// Dopóki jest `false`, silnik niczego w myszy nie zmienia.
+    pub managed: bool,
+    /// Zgodę dał przełącznik dla wszystkich modeli, a tej myszy nikt jeszcze
+    /// nie ustawiał. Do pierwszej zmiany zachowuje to, co ma w pamięci.
+    pub untouched: bool,
+    pub dpi: Vec<u16>,
+    pub hz: u16,
+    pub buttons: Vec<MouseButton>,
+    /// Po ilu minutach mysz bezprzewodowa zasypia. `None`: jak ustawiono w niej.
+    pub sleep: Option<u16>,
+    /// Po ilu sekundach przygasza światła.
+    pub dim: Option<u16>,
+    pub lighting: Lighting,
+}
+
+impl Default for Mouse {
+    fn default() -> Self {
+        use MouseButton::*;
+        Self {
+            model: RIVAL_5,
+            managed: false,
+            untouched: false,
+            dpi: vec![800, 1600],
+            hz: 1000,
+            sleep: None,
+            dim: None,
+            buttons: vec![
+                Button(1),
+                Button(2),
+                Button(3),
+                Button(4),
+                Button(5),
+                Disabled,
+                Disabled,
+                Disabled,
+                Dpi,
+            ],
+            lighting: Lighting::default(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MouseButton {
+    Disabled,
+    Button(u8),
+    Dpi,
+    ScrollUp,
+    ScrollDown,
+    /// Kod HID klawisza.
+    Key(u8),
+    /// Kod HID klawisza multimedialnego.
+    Media(u8),
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Keyboard {
+    /// Numer USB modelu, którego dotyczą te ustawienia.
+    pub model: u16,
+    pub lighting: Lighting,
+    /// Kolory pojedynczych klawiszy (kod HID → kolor), ponad efektem.
+    pub keys: BTreeMap<u8, Rgb>,
+}
+
+impl Default for Keyboard {
+    fn default() -> Self {
+        Self {
+            model: APEX_7_TKL,
+            lighting: Lighting::default(),
+            keys: BTreeMap::new(),
+        }
+    }
+}
+
+/// Podkładka albo światła słuchawek.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Lamp {
+    pub model: u16,
+    pub lighting: Lighting,
+}
+
+/// Słuchawki inne niż ze stacją Nova Pro, która sama pamięta ustawienia.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Headset {
+    pub model: u16,
+    /// Dopóki jest `false`, silnik tylko odczytuje stan słuchawek.
+    pub managed: bool,
+    /// Nazwa ustawienia → wartość. Brak wpisu: nie ruszamy.
+    pub values: BTreeMap<String, u8>,
+}
+
+/// Ustawienia modeli, które nie są teraz podłączone.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Others {
+    pub mice: BTreeMap<u16, Mouse>,
+    pub keyboards: BTreeMap<u16, Keyboard>,
+    pub lamps: BTreeMap<u16, Lamp>,
+    pub headsets: BTreeMap<u16, Headset>,
+}
+
+/// Odkłada ustawienia poprzedniego modelu i wyjmuje ustawienia nowego.
+fn swap<T>(
+    current: &mut T,
+    stored: &mut BTreeMap<u16, T>,
+    (from, to): (u16, u16),
+    fresh: impl FnOnce() -> T,
+) -> bool {
+    if from == to {
+        return false;
+    }
+    let next = stored.remove(&to).unwrap_or_else(fresh);
+    let previous = std::mem::replace(current, next);
+    if from != 0 {
+        stored.insert(from, previous);
+    }
+    true
+}
+
+/// Klawisz albo kombinacja, która działa w każdym programie.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Shortcut {
+    pub action: Action,
+    /// Kod wirtualny Windows, 0: nie wybrano.
+    pub key: u16,
+    #[serde(default)]
+    pub ctrl: bool,
+    #[serde(default)]
+    pub alt: bool,
+    #[serde(default)]
+    pub shift: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Action {
+    MuteMic,
+    /// Mikrofon działa tylko, gdy klawisz jest wciśnięty.
+    PushToTalk,
+    MuteGame,
+    MuteChat,
+    ToggleCleaning,
+    NextPage,
+}
+
+impl Action {
+    pub const ALL: [(Action, &'static str); 6] = [
+        (Action::MuteMic, "Wycisz mikrofon"),
+        (Action::PushToTalk, "Mów, gdy trzymasz"),
+        (Action::MuteGame, "Wycisz Grę"),
+        (Action::MuteChat, "Wycisz Czat"),
+        (Action::ToggleCleaning, "Włącz lub wyłącz oczyszczanie"),
+        (Action::NextPage, "Następna strona na ekranach"),
+    ];
+
+    pub fn name(self) -> &'static str {
+        let mut all = Self::ALL.iter();
+        all.find(|(action, _)| *action == self).map_or("", |a| a.1)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Macro {
+    pub name: String,
+    pub on: bool,
+    /// Kod wirtualny Windows klawisza, który uruchamia makro.
+    pub trigger: u16,
+    pub steps: Vec<Step>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Step {
+    Down(u16),
+    Up(u16),
+    WaitMs(u32),
+}
+
+/// Zmiany, które obowiązują, gdy na wierzchu jest dana gra.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GameProfile {
+    /// Nazwa pliku, na przykład `cs2.exe`.
+    pub exe: String,
+    pub on: bool,
+    pub game_eq: Option<Equalizer>,
+    pub lighting: Option<Lighting>,
+    pub dpi: Option<Vec<u16>>,
+    pub macros_off: bool,
+}
+
+impl Config {
+    /// Każdy model ma własne ustawienia. `true`, gdy trzeba było je podmienić.
+    pub fn adopt_mouse(&mut self, pid: u16) -> bool {
+        let to = mice::family(pid);
+        let models = (self.mouse.model, to);
+        let trusted = self.trust_models;
+        swap(&mut self.mouse, &mut self.others.mice, models, || Mouse {
+            managed: trusted,
+            untouched: trusted,
+            ..mice::find(pid).map(|p| p.defaults(to)).unwrap_or_default()
+        })
+    }
+
+    /// Ustawienia przysłane z okna. Mysz zmieniona ręcznie przestaje być
+    /// nietknięta i od tej chwili dostaje wszystko, co widać w oknie. Światła
+    /// się nie liczą, bo idą osobno i nie trafiają do jej pamięci.
+    pub fn replace(&mut self, new: Config) {
+        let before = std::mem::replace(self, new);
+        let same = Mouse {
+            untouched: before.mouse.untouched,
+            lighting: before.mouse.lighting.clone(),
+            ..self.mouse.clone()
+        } == before.mouse;
+        self.mouse.untouched = same && before.mouse.untouched;
+        if self.trust_models && !before.trust_models && self.headset.model != 0 {
+            self.headset.managed = true;
+        }
+    }
+
+    pub fn adopt_keyboard(&mut self, pid: u16) -> bool {
+        let to = keyboards::family(pid);
+        let models = (self.keyboard.model, to);
+        swap(
+            &mut self.keyboard,
+            &mut self.others.keyboards,
+            models,
+            || Keyboard {
+                model: to,
+                ..Default::default()
+            },
+        )
+    }
+
+    pub fn adopt_lamp(&mut self, pid: u16) -> bool {
+        let models = (self.lamp.model, pid);
+        swap(&mut self.lamp, &mut self.others.lamps, models, || Lamp {
+            model: pid,
+            ..Default::default()
+        })
+    }
+
+    pub fn adopt_headset(&mut self, pid: u16) -> bool {
+        let models = (self.headset.model, pid);
+        let trusted = self.trust_models;
+        swap(&mut self.headset, &mut self.others.headsets, models, || {
+            Headset {
+                model: pid,
+                managed: trusted,
+                ..Default::default()
+            }
+        })
+    }
+
+    /// Ustawienia leżą obok programu.
+    pub fn path() -> PathBuf {
+        std::env::current_exe()
+            .unwrap_or_default()
+            .with_file_name("steelngine.json")
+    }
+
+    pub fn load(path: &Path) -> Option<Self> {
+        serde_json::from_str(&fs::read_to_string(path).ok()?).ok()
+    }
+
+    /// Starsze wydania SteelNgine i LifeNgine używały tej samej nazwy.
+    /// Serde uzupełnia brakujące pola, więc wymagamy rozpoznawalnej sekcji.
+    pub fn legacy(path: &Path) -> Option<Self> {
+        let bytes = fs::read(path.with_file_name("ustawienia.json")).ok()?;
+        let json: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+        if !json["channels"].is_object() || !json["mic"].is_object() {
+            return None;
+        }
+        serde_json::from_value(json).ok()
+    }
+
+    /// Zapis przez plik tymczasowy, żeby przerwany nie zostawił połowy ustawień.
+    pub fn save(&self, path: &Path) -> anyhow::Result<()> {
+        let temp = path.with_extension("json.tmp");
+        fs::write(&temp, serde_json::to_string_pretty(self)?)?;
+        fs::rename(&temp, path)?;
+        Ok(())
+    }
+
+    pub fn has_push_to_talk(&self) -> bool {
+        let mut shortcuts = self.shortcuts.iter();
+        shortcuts.any(|s| s.action == Action::PushToTalk && s.key != 0)
+    }
+
+    /// Ustawienia po nałożeniu profilu gry.
+    pub fn for_game(&self, exe: Option<&str>) -> Self {
+        let mut config = self.clone();
+        let profile = exe.and_then(|exe| {
+            self.profiles
+                .iter()
+                .find(|p| p.on && p.exe.eq_ignore_ascii_case(exe))
+        });
+        if let Some(profile) = profile {
+            if let Some(eq) = &profile.game_eq {
+                config.channels.game.eq = eq.clone();
+            }
+            if let Some(lighting) = &profile.lighting {
+                config.keyboard.lighting = lighting.clone();
+            }
+            if let Some(dpi) = &profile.dpi {
+                config.mouse.dpi = dpi.clone();
+            }
+            if profile.macros_off {
+                config.macros.clear();
+            }
+        }
+        config
+    }
+}
+
+/// Położenie suwaka na wzmocnienie. Krzywa zbliżona do suwaka Windows:
+/// połowa to około -10 dB.
+pub fn taper(volume: f32) -> f32 {
+    volume.clamp(0.0, 1.0).powf(1.75)
+}
+
+pub fn db_to_gain(db: f32) -> f32 {
+    10f32.powf(db / 20.0)
+}
+
+pub fn gain_to_db(gain: f32) -> f32 {
+    20.0 * gain.max(1e-6).log10()
+}
+
+/// Położenie pokrętła na wzmocnienie, z dolną granicą.
+pub fn dial_gain(dial: u8, floor: f32) -> f32 {
+    let floor = floor.clamp(0.0, 1.0);
+    taper(floor + (1.0 - floor) * dial.min(100) as f32 / 100.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn migration_distinguishes_steel_settings_from_other_integrations() {
+        let dir = std::env::temp_dir().join(format!("steelngine-migration-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let old = dir.join("ustawienia.json");
+        let new = dir.join("steelngine.json");
+        fs::write(&old, r#"{"wheel":{},"macros":[]}"#).unwrap();
+        assert!(Config::legacy(&new).is_none());
+        fs::write(&old, r#"{"channels":{},"mic":{"muted":true}}"#).unwrap();
+        let imported = Config::legacy(&new).unwrap();
+        assert!(imported.mic.muted);
+        imported.save(&new).unwrap();
+        assert!(Config::load(&new).unwrap().mic.muted);
+        fs::remove_file(old).unwrap();
+        fs::remove_file(new).unwrap();
+        fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
+    fn config_survives_a_round_trip() {
+        let mut config = Config::default();
+        config.keyboard.keys.insert(26, Rgb(1, 2, 3));
+        config.macros.push(Macro {
+            name: "test".into(),
+            on: true,
+            trigger: 0x70,
+            steps: vec![Step::Down(65), Step::WaitMs(20), Step::Up(65)],
+        });
+        config.mouse.buttons[5] = MouseButton::Key(58);
+        let text = serde_json::to_string(&config).unwrap();
+        assert_eq!(serde_json::from_str::<Config>(&text).unwrap(), config);
+    }
+
+    #[test]
+    fn missing_fields_take_defaults() {
+        let config: Config = serde_json::from_str(r#"{"mic":{"gate_db":-30.0}}"#).unwrap();
+        assert_eq!(config.mic.gate_db, -30.0);
+        assert_eq!(config.mic.strength, 1.0);
+        assert_eq!(config.channels, Channels::default());
+    }
+
+    #[test]
+    fn game_profile_changes_only_what_it_names() {
+        let mut config = Config::default();
+        config.mouse.dpi = vec![5000];
+        config.profiles.push(GameProfile {
+            exe: "cs2.exe".into(),
+            on: true,
+            dpi: Some(vec![800]),
+            ..Default::default()
+        });
+        assert_eq!(config.for_game(Some("CS2.EXE")).mouse.dpi, [800]);
+        assert_eq!(config.for_game(Some("inna.exe")), config);
+        assert_eq!(config.for_game(None), config);
+    }
+
+    #[test]
+    fn dial_floor_keeps_the_quiet_channel_audible() {
+        assert_eq!((dial_gain(0, 0.0), dial_gain(100, 0.0)), (0.0, 1.0));
+        assert_eq!(dial_gain(100, 0.5), 1.0);
+        assert_eq!(dial_gain(0, 0.5), taper(0.5));
+    }
+
+    #[test]
+    fn taper_is_monotonic_and_bounded() {
+        assert_eq!(taper(0.0), 0.0);
+        assert_eq!(taper(1.0), 1.0);
+        assert!((gain_to_db(taper(0.5)) + 10.5).abs() < 0.2);
+        assert!((0..100).all(|i| taper(i as f32 / 100.0) < taper((i + 1) as f32 / 100.0)));
+    }
+
+    #[test]
+    fn every_model_keeps_its_own_settings() {
+        let mut config = Config::default();
+        config.mouse.managed = true;
+        config.mouse.dpi = vec![1200];
+        assert!(!config.adopt_mouse(0x183c));
+        assert!(config.adopt_mouse(0x1838));
+        // Nowej myszy nie wolno ruszać bez zgody.
+        assert!(!config.mouse.managed && config.mouse.lighting.effect == Effect::Device);
+        config.mouse.hz = 500;
+        // Ta sama mysz po podłączeniu kabla.
+        assert!(!config.adopt_mouse(0x183a));
+        assert!(config.adopt_mouse(0x183c));
+        assert_eq!(
+            (config.mouse.managed, &config.mouse.dpi[..]),
+            (true, &[1200][..])
+        );
+        assert!(config.adopt_mouse(0x183a));
+        assert_eq!(config.mouse.hz, 500);
+
+        config.keyboard.keys.insert(4, Rgb(1, 2, 3));
+        assert!(config.adopt_keyboard(0x161a) && config.keyboard.keys.is_empty());
+        assert!(config.adopt_keyboard(0x1618) && config.keyboard.keys.len() == 1);
+        assert!(config.adopt_headset(0x2202) && !config.headset.managed);
+        assert!(!config.others.headsets.contains_key(&0));
+
+        let text = serde_json::to_string(&config).unwrap();
+        assert_eq!(serde_json::from_str::<Config>(&text).unwrap(), config);
+    }
+
+    #[test]
+    fn trusted_models_are_ours_at_once_but_keep_their_memory() {
+        let mut config = Config {
+            trust_models: true,
+            ..Default::default()
+        };
+        assert!(config.adopt_mouse(0x1838) && config.adopt_headset(0x2202));
+        assert!(config.mouse.managed && config.mouse.untouched && config.headset.managed);
+        assert!(config.headset.values.is_empty());
+        // Zmiana czegoś innego albo samych świateł nie rusza jej pamięci.
+        let mut edited = config.clone();
+        edited.lights_sleep = 5;
+        edited.mouse.lighting.effect = Effect::Wave;
+        config.replace(edited);
+        assert!(config.mouse.untouched);
+        // Okno nadal ma starą flagę, ale liczy się zmiana.
+        let mut edited = config.clone();
+        edited.mouse.dpi = vec![900];
+        config.replace(edited.clone());
+        assert!(!config.mouse.untouched);
+        config.replace(edited);
+        assert!(!config.mouse.untouched);
+        // Mysz, którą znamy od dawna, zachowuje swoją dawną odpowiedź.
+        assert!(config.adopt_mouse(0x183c) && !config.mouse.managed);
+    }
+
+    #[test]
+    fn settings_from_before_other_models_still_load() {
+        let old = r#"{"mouse":{"managed":true,"dpi":[800],"hz":1000,"buttons":[{"button":1},
+            {"button":2},{"button":3},{"button":4},{"button":5},{"key":104},"disabled",
+            "disabled","dpi"]},"keyboard":{"keys":{"4":[1,2,3]}}}"#;
+        let config: Config = serde_json::from_str(old).unwrap();
+        assert_eq!(
+            (config.mouse.model, config.keyboard.model),
+            (0x183c, 0x1618)
+        );
+        assert_eq!(config.mouse.buttons[5], MouseButton::Key(104));
+        assert_eq!(config.mouse.buttons.len(), 9);
+    }
+}

@@ -1,0 +1,679 @@
+//! Edytor wspólny dla okna huba i programów samodzielnych.
+//! Ekran pokazuje tylko symulację. Zmiany trafiają do silników po zapisaniu.
+use std::time::Instant;
+
+use gpui::{
+    AnyView, App, Context, FocusHandle, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, Pixels, Point, Render, Window, div, prelude::*, px, rgb,
+};
+use ngine_core::{
+    config::Rgb,
+    desk,
+    layout::{Element as Part, HEIGHT, Layout, Placement, WIDTH},
+    moment::Spark,
+    t,
+};
+
+use crate::{Navigation, device_art::device, widgets::*};
+
+const STEP: f32 = 0.5;
+const HISTORY: usize = 32;
+
+pub fn mount(nav: Navigation, window: &mut Window, cx: &mut App) -> AnyView {
+    let (layout, message) = match Layout::load() {
+        Ok(value) => (value, Notice::None),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            (Layout::default(), Notice::None)
+        }
+        Err(_) => (Layout::default(), Notice::LoadError),
+    };
+    cx.new(|cx| {
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
+        Studio {
+            nav,
+            focus,
+            saved: layout.clone(),
+            layout,
+            message,
+            drag: None,
+            preview: None,
+            selection: Part::Keyboard,
+            history: Vec::new(),
+            unreadable: message == Notice::LoadError,
+        }
+    })
+    .into()
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Notice {
+    None,
+    Saved,
+    LoadError,
+    SaveError,
+    Conflict,
+    Discard,
+}
+
+struct Drag {
+    start: Point<Pixels>,
+    before: Layout,
+    resize: bool,
+}
+
+struct Studio {
+    nav: Navigation,
+    focus: FocusHandle,
+    layout: Layout,
+    saved: Layout,
+    unreadable: bool,
+    selection: Part,
+    history: Vec<Layout>,
+    message: Notice,
+    drag: Option<Drag>,
+    preview: Option<Instant>,
+}
+
+fn snap(value: f32) -> f32 {
+    (value / STEP).round() * STEP
+}
+
+fn inside(parent: Placement, child: Placement) -> bool {
+    (parent.x - child.x).abs() <= parent.width / 2.
+        && (parent.y - child.y).abs() <= parent.height / 2.
+}
+
+/// Obudowa zabiera ze sobą widoczne podzespoły z jej wnętrza.
+/// Po wyciągnięciu na zewnątrz można je przesuwać niezależnie.
+fn translate(layout: &mut Layout, part: Part, x: f32, y: f32) {
+    let old = layout.get(part);
+    layout.move_to(part, x, y);
+    let new = layout.get(part);
+    if part == Part::Case {
+        for component in [Part::Motherboard, Part::Gpu, Part::Fan, Part::Ram] {
+            let item = layout.get(component);
+            if item.visible && inside(old, item) {
+                layout.move_to(component, item.x + new.x - old.x, item.y + new.y - old.y);
+            }
+        }
+    }
+}
+
+fn change_by(layout: &mut Layout, part: Part, dx: f32, dy: f32, resize: bool) {
+    let p = layout.get(part);
+    if resize {
+        // Lewy górny róg zostaje nieruchomy podczas przeciągania uchwytu.
+        let left = p.x - p.width / 2.;
+        let top = p.y - p.height / 2.;
+        let w = (p.width + dx).clamp(1., (WIDTH - left).max(1.));
+        let h = (p.height + dy).clamp(1., (HEIGHT - top).max(1.));
+        layout.set_size(part, w, h);
+        layout.move_to(part, left + w / 2., top + h / 2.);
+    } else {
+        translate(layout, part, p.x + dx, p.y + dy);
+    }
+}
+
+impl Studio {
+    fn remember(&mut self, before: Layout) {
+        if self.layout == before {
+            return;
+        }
+        if self.history.len() == HISTORY {
+            self.history.remove(0);
+        }
+        self.history.push(before);
+        self.message = Notice::None;
+    }
+
+    fn change(&mut self, update: impl FnOnce(&mut Layout)) {
+        let before = self.layout.clone();
+        update(&mut self.layout);
+        self.remember(before);
+    }
+
+    fn undo(&mut self) {
+        if let Some(previous) = self.history.pop() {
+            self.layout = previous;
+            self.message = Notice::None;
+        }
+    }
+
+    fn toggle(&mut self, part: Part) {
+        self.selection = part;
+        self.change(|layout| layout.set_visible(part, !layout.get(part).visible));
+    }
+
+    fn save(&mut self) {
+        if !self.unreadable {
+            let current = match Layout::load() {
+                Ok(layout) => layout,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Layout::default(),
+                Err(_) => {
+                    self.message = Notice::SaveError;
+                    return;
+                }
+            };
+            if current != self.saved && current != self.layout {
+                self.message = Notice::Conflict;
+                return;
+            }
+        }
+        match self.layout.save() {
+            Ok(()) => {
+                self.unreadable = false;
+                self.saved = self.layout.clone();
+                self.message = Notice::Saved;
+            }
+            Err(_) => self.message = Notice::SaveError,
+        }
+    }
+
+    fn back(&mut self) {
+        if self.saved != self.layout && self.message != Notice::Discard {
+            self.message = Notice::Discard;
+        } else {
+            self.nav.close_layout();
+        }
+    }
+
+    fn key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let key = &event.keystroke;
+        let part = self.selection;
+        let step = if key.modifiers.shift { 2. } else { STEP };
+        match key.key.as_str() {
+            "escape" => self.back(),
+            "s" if key.modifiers.control => self.save(),
+            "z" if key.modifiers.control => self.undo(),
+            "delete" if self.layout.get(part).visible => self.toggle(part),
+            "space" => self.preview = Some(Instant::now()),
+            direction if self.layout.get(part).visible => {
+                let (dx, dy) = match direction {
+                    "left" => (-step, 0.),
+                    "right" => (step, 0.),
+                    "up" => (0., -step),
+                    "down" => (0., step),
+                    _ => return,
+                };
+                self.change(|layout| change_by(layout, part, dx, dy, false));
+            }
+            _ => return,
+        }
+        cx.stop_propagation();
+        cx.notify();
+    }
+
+    fn start_drag(&mut self, part: Part, resize: bool, at: Point<Pixels>) {
+        self.selection = part;
+        self.drag = Some(Drag {
+            start: at,
+            before: self.layout.clone(),
+            resize,
+        });
+    }
+
+    fn finish_drag(&mut self) {
+        if let Some(drag) = self.drag.take() {
+            self.remember(drag.before);
+        }
+    }
+
+    fn drag(&mut self, event: &MouseMoveEvent, scale: f32, cx: &mut Context<Self>) {
+        let Some(drag) = &self.drag else { return };
+        if event.pressed_button != Some(MouseButton::Left) {
+            self.finish_drag();
+            cx.notify();
+            return;
+        }
+        let dx = snap((event.position.x - drag.start.x) / px(scale));
+        let dy = snap((event.position.y - drag.start.y) / px(scale));
+        let mut next = drag.before.clone();
+        change_by(&mut next, self.selection, dx, dy, drag.resize);
+        if next != self.layout {
+            self.layout = next;
+            self.message = Notice::None;
+            cx.notify();
+        }
+    }
+
+    fn toolbar(&self, cx: &mut Context<Self>) -> gpui::Div {
+        let back = if self.message == Notice::Discard {
+            t!("layout.discard")
+        } else {
+            t!("layout.back")
+        };
+        row()
+            .gap_3()
+            .flex_none()
+            .child(button_with(
+                "return",
+                Icon::Left,
+                back,
+                true,
+                cx,
+                |view, _| view.back(),
+            ))
+            .child(
+                div()
+                    .flex_1()
+                    .font_family(DISPLAY)
+                    .text_size(px(24.))
+                    .child(t!("layout.title")),
+            )
+            .child(icon_button(
+                "undo",
+                Icon::Undo,
+                t!("layout.undo"),
+                !self.history.is_empty(),
+                cx,
+                |view, _| view.undo(),
+            ))
+            .child(button(
+                "default",
+                t!("layout.default"),
+                true,
+                cx,
+                |view, _| {
+                    view.change(|layout| *layout = Layout::default());
+                    view.selection = Part::Keyboard;
+                },
+            ))
+            .child(button_with(
+                "wave",
+                Icon::Play,
+                t!("hub.desk.demo"),
+                true,
+                cx,
+                |view, _| view.preview = Some(Instant::now()),
+            ))
+            .child(primary(
+                "save",
+                Icon::Save,
+                t!("layout.save"),
+                cx,
+                |view, _| view.save(),
+            ))
+    }
+
+    fn list(&self, height: f32, cx: &mut Context<Self>) -> gpui::Div {
+        let mut entries = column()
+            .id("layout-elements")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll();
+        for part in Part::ALL {
+            let visible = self.layout.get(part).visible;
+            let selected = part == self.selection;
+            let (symbol, action) = if visible {
+                (Icon::Minus, t!("layout.hide"))
+            } else {
+                (Icon::Plus, t!("layout.add"))
+            };
+            let pick = row()
+                .id(format!("choose-{part:?}"))
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .gap_2()
+                .cursor_pointer()
+                .on_click(cx.listener(move |view, _, window, cx| {
+                    window.focus(&view.focus, cx);
+                    view.selection = part;
+                    if !view.layout.get(part).visible {
+                        view.toggle(part);
+                    }
+                    cx.notify();
+                }))
+                .child(div().size(px(6.)).rounded_full().bg(rgb(if selected {
+                    ACCENT
+                } else if visible {
+                    VOICE
+                } else {
+                    TRACK
+                })))
+                .child(div().truncate().child(part.label()));
+            entries = entries.child(
+                row()
+                    .id(format!("item-{part:?}"))
+                    .h(px(32.))
+                    .flex_none()
+                    .pl_2()
+                    .rounded_md()
+                    .text_size(px(13.))
+                    .text_color(rgb(if visible { TEXT } else { TEXT_DIM }))
+                    .when(selected, |v| v.bg(rgb(RAISED)))
+                    .hover(|style| style.bg(rgb(RAISED)))
+                    .child(pick)
+                    .child(icon_button(
+                        format!("display-{part:?}"),
+                        symbol,
+                        action,
+                        true,
+                        cx,
+                        move |view, _| view.toggle(part),
+                    )),
+            );
+        }
+        column()
+            .w(px(224.))
+            .h(px(height))
+            .flex_none()
+            .rounded_xl()
+            .bg(rgb(CARD))
+            .p_3()
+            .gap_2()
+            .child(row().px_2().child(card_title(t!("layout.items"))))
+            .child(entries)
+    }
+
+    fn controls(&self, cx: &mut Context<Self>) -> gpui::Div {
+        let part = self.selection;
+        let p = self.layout.get(part);
+        let controls = row().gap_4().justify_between().flex_wrap();
+        if !p.visible {
+            return controls.child(hint(t!("layout.none"))).child(button_with(
+                "restore",
+                Icon::Plus,
+                part.label(),
+                true,
+                cx,
+                move |view, _| view.toggle(part),
+            ));
+        }
+        let mut controls = controls.child(card_title(part.label()));
+        for (i, (caption, value)) in [
+            ("X", p.x),
+            ("Y", p.y),
+            (t!("layout.width"), p.width),
+            (t!("layout.height"), p.height),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let press = |up: bool, cx: &mut Context<Self>| {
+                let symbol = if up { Icon::Plus } else { Icon::Minus };
+                icon_button(
+                    format!("adjust-{i}-{up}"),
+                    symbol,
+                    caption,
+                    true,
+                    cx,
+                    move |view, _| {
+                        let step = if up { STEP } else { -STEP };
+                        let (dx, dy) = if i % 2 == 0 { (step, 0.) } else { (0., step) };
+                        view.change(|layout| change_by(layout, part, dx, dy, i >= 2));
+                    },
+                )
+            };
+            controls = controls.child(
+                row().gap_2().child(hint(caption)).child(
+                    row()
+                        .rounded_md()
+                        .bg(rgb(SIDEBAR))
+                        .child(press(false, cx))
+                        .child(
+                            div()
+                                .w(px(41.))
+                                .text_center()
+                                .child(ngine_core::i18n::decimal(
+                                    value,
+                                    if value.fract() == 0. { 0 } else { 2 },
+                                )),
+                        )
+                        .child(press(true, cx)),
+                ),
+            );
+        }
+        controls
+    }
+
+    fn board(&self, scale: f32, age: Option<f32>, cx: &mut Context<Self>) -> gpui::Div {
+        let mut map = base(scale).rounded_xl().bg(rgb(0x121417));
+        for n in 1..16 {
+            map = map.child(
+                div()
+                    .absolute()
+                    .left(px(4. * n as f32 * scale))
+                    .w(px(1.))
+                    .h_full()
+                    .bg(rgb(0x1d2126)),
+            );
+        }
+        for n in 1..9 {
+            map = map.child(
+                div()
+                    .absolute()
+                    .top(px(4. * n as f32 * scale))
+                    .h(px(1.))
+                    .w_full()
+                    .bg(rgb(0x1d2126)),
+            );
+        }
+        for part in layers(&self.layout) {
+            let selected = self.selection == part;
+            let grip = move |resize: bool| {
+                move |view: &mut Self,
+                      event: &MouseDownEvent,
+                      window: &mut Window,
+                      cx: &mut Context<Self>| {
+                    window.focus(&view.focus, cx);
+                    view.start_drag(part, resize, event.position);
+                    cx.stop_propagation();
+                    cx.notify();
+                }
+            };
+            let tile = illustration(&self.layout, part, scale, age)
+                .id(format!("part-{part:?}"))
+                .cursor_pointer()
+                .on_mouse_down(MouseButton::Left, cx.listener(grip(false)))
+                .child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .id(format!("frame-{part:?}"))
+                        .rounded_md()
+                        .border_1()
+                        .border_color(faded(ACCENT, if selected { 1. } else { 0. }))
+                        .hover(|style| style.border_color(rgb(ACCENT))),
+                );
+            map = map.child(tile.when(selected, |tile| {
+                tile.child(
+                    div()
+                        .id("resize")
+                        .absolute()
+                        .right(px(-3.))
+                        .bottom(px(-3.))
+                        .size(px(12.))
+                        .rounded_sm()
+                        .bg(rgb(ACCENT))
+                        .border_1()
+                        .border_color(rgb(BACKGROUND))
+                        .cursor_pointer()
+                        .on_mouse_down(MouseButton::Left, cx.listener(grip(true))),
+                )
+            }));
+        }
+        ring(map, &self.layout, scale, age)
+    }
+
+    fn status(&self) -> gpui::Div {
+        let text = match self.message {
+            Notice::SaveError => return warning(t!("hub.save_error")),
+            Notice::Conflict => return warning(t!("layout.conflict")),
+            Notice::Saved => return hint(t!("layout.saved")).text_color(rgb(GOOD)),
+            _ if self.unreadable => return warning(t!("layout.load_error")),
+            _ if self.layout != self.saved => {
+                return hint(t!("layout.dirty")).text_color(rgb(WARNING));
+            }
+            _ => t!("layout.drag"),
+        };
+        hint(text)
+    }
+}
+
+fn base(scale: f32) -> gpui::Div {
+    div()
+        .relative()
+        .flex_none()
+        .overflow_hidden()
+        .w(px(WIDTH * scale))
+        .h(px(HEIGHT * scale))
+}
+
+fn layers(layout: &Layout) -> impl Iterator<Item = Part> + '_ {
+    const BACK: [Part; 3] = [Part::Mousepad, Part::Case, Part::Motherboard];
+    BACK.into_iter()
+        .chain(Part::ALL.into_iter().filter(|part| !BACK.contains(part)))
+        .filter(|&part| layout.get(part).visible)
+}
+
+fn illustration(layout: &Layout, part: Part, scale: f32, age: Option<f32>) -> gpui::Div {
+    let p = layout.get(part);
+    let (width, height) = (p.width * scale, p.height * scale);
+    let color = match part {
+        Part::Case | Part::Gpu | Part::Motherboard | Part::Ram | Part::Fan => 0x9b94ff,
+        Part::Mouse | Part::Mousepad | Part::Keyboard => ACCENT,
+        Part::Headset | Part::Speakers | Part::Microphone => VOICE,
+        _ => CHAT,
+    };
+    let accent = if let Some(age) = age {
+        let press = Spark {
+            x: 3.,
+            y: 2.,
+            seed: 1,
+            age,
+        };
+        let light = desk::wave(
+            layout,
+            layout.point(part, 0.5, 0.5),
+            &[press],
+            Rgb(255, 255, 255),
+        );
+        hex(Rgb(75, 81, 92).mix(Rgb(255, 158, 78), light.0 as f32 / 255.))
+    } else {
+        color
+    };
+    div()
+        .absolute()
+        .left(px(p.x * scale - width / 2.))
+        .top(px(p.y * scale - height / 2.))
+        .w(px(width))
+        .h(px(height))
+        .child(device(part, width, height, accent))
+}
+
+fn ring(map: gpui::Div, layout: &Layout, scale: f32, age: Option<f32>) -> gpui::Div {
+    let Some(age) = age else { return map };
+    let radius = (age * desk::WAVE_SPEED * scale).max(1.);
+    let at = layout.keyboard(3., 2.);
+    let circle = |width: f32, alpha: f32| {
+        div()
+            .absolute()
+            .top(px(at.y * scale - radius))
+            .left(px(at.x * scale - radius))
+            .size(px(2. * radius))
+            .rounded_full()
+            .border(px(width.min(radius)))
+            .border_color(faded(ACCENT, alpha))
+    };
+    map.child(circle(scale * 1.6, 0.11)).child(circle(2., 0.85))
+}
+
+/// Podgląd na stronie głównej używa tego samego rysunku i współrzędnych.
+pub fn overview(layout: &Layout, scale: f32, age: Option<f32>) -> gpui::Div {
+    let parts = layers(layout).map(|part| illustration(layout, part, scale, age));
+    ring(base(scale).children(parts), layout, scale, age)
+}
+
+impl Render for Studio {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let age = self
+            .preview
+            .map(|start| start.elapsed().as_secs_f32())
+            .filter(|age| *age < desk::RIPPLE_LIFETIME);
+        if age.is_some() {
+            window.request_animation_frame();
+        } else {
+            self.preview = None;
+        }
+        let viewport = window.viewport_size();
+        let scale = ((viewport.width / px(1.) - 288.) / WIDTH)
+            .min((viewport.height / px(1.) - 252.) / HEIGHT)
+            .clamp(8., 26.);
+        let width = WIDTH * scale + 240.;
+        let view = column()
+            .w(px(width))
+            .flex_none()
+            .gap_3()
+            .child(self.toolbar(cx))
+            .child(
+                row()
+                    .gap_4()
+                    .child(self.list(HEIGHT * scale, cx))
+                    .child(self.board(scale, age, cx)),
+            )
+            .child(
+                column()
+                    .rounded_xl()
+                    .bg(rgb(CARD))
+                    .p_3()
+                    .gap_2()
+                    .child(self.controls(cx))
+                    .child(self.status()),
+            )
+            .child(hint(t!("layout.info")));
+        div()
+            .id("studio")
+            .size_full()
+            .overflow_y_scroll()
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(Self::key))
+            .on_mouse_move(
+                cx.listener(move |view, event: &MouseMoveEvent, _, cx| view.drag(event, scale, cx)),
+            )
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|view, _: &MouseUpEvent, _, cx| {
+                    if view.drag.is_some() {
+                        view.finish_drag();
+                        cx.notify();
+                    }
+                }),
+            )
+            .child(div().flex().justify_center().py_5().child(view))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn drag_and_resize_use_the_same_coordinates_as_the_preview() {
+        let mut layout = Layout::default();
+        let w = layout.keyboard(3., 2.);
+        change_by(&mut layout, Part::Keyboard, -2., 1., false);
+        let shifted = layout.keyboard(3., 2.);
+        assert_eq!((shifted.x, shifted.y), (w.x - 2., w.y + 1.));
+        let corner = layout.point(Part::Keyboard, 0., 0.);
+        change_by(&mut layout, Part::Keyboard, 90., 90., true);
+        let after = layout.point(Part::Keyboard, 0., 0.);
+        assert_eq!((after.x, after.y), (corner.x, corner.y));
+        assert_eq!(layout.point(Part::Keyboard, 1., 1.).x, WIDTH);
+    }
+
+    #[test]
+    fn moving_the_case_keeps_its_components_together() {
+        let mut layout = Layout::default();
+        let board = layout.get(Part::Motherboard);
+        let gpu = layout.get(Part::Gpu);
+        let mouse = layout.get(Part::Mouse);
+        change_by(&mut layout, Part::Case, -4., 2., false);
+        assert_eq!(layout.get(Part::Motherboard).x, board.x - 4.);
+        assert_eq!(layout.get(Part::Gpu).y, gpu.y + 2.);
+        assert_eq!(layout.get(Part::Mouse), mouse);
+        let parts = layers(&layout).collect::<Vec<_>>();
+        let rank = |part| parts.iter().position(|&p| p == part).unwrap();
+        assert!(rank(Part::Case) < rank(Part::Motherboard));
+    }
+}

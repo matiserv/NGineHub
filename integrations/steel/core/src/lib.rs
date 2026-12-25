@@ -1,0 +1,185 @@
+//! Wspólna część silnika i panelu: ustawienia, stan i rozmowa między nimi.
+
+pub mod cable;
+pub mod catalog;
+pub mod config;
+pub use ngine_core::effects;
+pub mod eq;
+pub mod headsets;
+pub mod icon;
+pub mod ipc;
+pub mod keyboards;
+pub use ngine_core::keys;
+pub mod lamps;
+pub mod mice;
+pub use ngine_core::moment;
+pub use ngine_core::noise;
+pub mod nova;
+pub use ngine_core::oled;
+pub mod packet;
+
+use serde::{Deserialize, Serialize};
+
+use config::Config;
+use headsets::HeadsetState;
+use nova::{NovaSetting, NovaState};
+use oled::Live;
+
+/// Programy nie mają konsoli, więc przyczyna awarii trafia do pliku obok nich.
+pub fn log_panics() {
+    let usual = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if let Ok(exe) = std::env::current_exe() {
+            let when = std::time::SystemTime::UNIX_EPOCH
+                .elapsed()
+                .map_or(0, |t| t.as_secs());
+            let trace = std::backtrace::Backtrace::force_capture();
+            let text = format!("[{when}] {info}\n{trace}\n\n");
+            let _ = std::fs::write(exe.with_extension("awaria.txt"), text);
+        }
+        usual(info);
+    }));
+}
+
+/// To, co silnik widzi: urządzenia, pokrętło, błędy.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct State {
+    pub outputs: Vec<Device>,
+    pub inputs: Vec<Device>,
+    pub nova: Option<NovaState>,
+    /// Słuchawki spoza rodziny Nova Pro.
+    pub headset: Option<HeadsetState>,
+    /// Numery USB podłączonych modeli.
+    pub mouse: Option<u16>,
+    pub keyboard: Option<u16>,
+    pub lamp: Option<u16>,
+    /// Bateria myszy i to, czy się ładuje.
+    pub mouse_battery: Option<(u8, bool)>,
+    /// Urządzenia SteelSeries, których nie umiemy obsłużyć.
+    pub unknown: Vec<(u16, String)>,
+    /// Pokrętło ChatMix: Gra i Czat, 0–100.
+    pub chatmix: (u8, u8),
+    pub channels: Health,
+    pub mic: Health,
+    /// Silnik głosu, który faktycznie pracuje.
+    pub denoiser: String,
+    pub denoiser_error: Option<String>,
+    pub game: Option<String>,
+    /// Ostatnio używane programy, najnowszy pierwszy.
+    pub recent: Vec<String>,
+    /// Programy, które grają teraz prosto w słuchawki.
+    pub programs: Vec<String>,
+    pub gamesense_games: Vec<String>,
+    pub gamesense_error: Option<String>,
+    pub gg_running: bool,
+    pub autostart: bool,
+    /// Korektory Gry i Czatu wewnątrz Windows.
+    pub effect: EffectState,
+    /// Czysty głos prosto w mikrofonie.
+    pub voice: EffectState,
+    pub sample: Sample,
+    /// Makra i skróty, których klawisz zajął już inny program.
+    pub macro_errors: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Device {
+    pub id: String,
+    pub name: String,
+    /// Kabel, czyli urządzenie bez głośnika na końcu.
+    pub is_virtual: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Health {
+    /// Brakuje wybranego urządzenia.
+    #[default]
+    Unset,
+    Running,
+    Failed(String),
+}
+
+/// Efekt działający wewnątrz silnika dźwięku Windows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum EffectState {
+    /// Niezainstalowany.
+    #[default]
+    Absent,
+    /// Wpięty, ale nic jeszcze przez niego nie szło.
+    Waiting,
+    Working,
+    /// Wpięty, a Windows go nie wczytuje.
+    Refused,
+}
+
+/// Próbka do porównania silników głosu.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Sample {
+    #[default]
+    None,
+    Recording,
+    Processing,
+    Ready {
+        nvidia: bool,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SampleKind {
+    Raw,
+    DeepFilter,
+    Nvidia,
+}
+
+/// Poziomy w dBFS i liczniki, wysyłane często.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Meters {
+    pub game: f32,
+    pub chat: f32,
+    pub mic_in: f32,
+    pub mic_out: f32,
+    /// Średni czas czyszczenia jednej ramki 10 ms.
+    pub denoise_ms: f32,
+    /// Dźwięk czekający w buforach między kanałami a słuchawkami.
+    pub buffered_ms: f32,
+    /// Przerwy w dźwięku od startu.
+    pub dropouts: u32,
+    /// Szczyty programów grających prosto w słuchawki, w dBFS.
+    pub programs: Vec<(String, f32)>,
+    /// Czy Gra jest teraz ściszona, bo ktoś mówi.
+    pub ducked: bool,
+}
+
+/// Który ekran OLED.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Panel {
+    #[default]
+    Station,
+    Keyboard,
+}
+
+/// Panel → silnik.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Command {
+    Config(Box<Config>),
+    Nova(NovaSetting),
+    Autostart(bool),
+    ImportSonar,
+    RecordSample,
+    PlaySample(SampleKind),
+    /// Panel pokazuje podgląd, więc potrzebuje widma, muzyki i statystyk.
+    Viewing(bool),
+    /// Przytrzymuje stronę ekranu na czas edycji: ekran i numer strony.
+    ShowPage(Option<(Panel, usize)>),
+    Quit,
+}
+
+/// Silnik → panel.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Update {
+    /// Wysyłane przy połączeniu i gdy ustawienia zmieni sam silnik.
+    Config(Box<Config>),
+    State(Box<State>),
+    Meters(Meters),
+    Live(Box<Live>),
+}

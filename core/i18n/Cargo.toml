@@ -1,0 +1,13 @@
+[package]
+name = "ngine-i18n"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+proc-macro = true
+
+[dependencies]
+proc-macro2 = "1"
+quote = "1"
+serde_json.workspace = true
+syn = "2"

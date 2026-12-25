@@ -1,0 +1,1489 @@
+//! Odczyt i ustawianie urządzeń HID++. Zmiany działają do odłączenia
+//! urządzenia. Na stałe zapisuje tylko `onboard`, na wyraźne życzenie.
+//! Parowania ani aktualizacji nie dotykamy.
+
+use std::collections::{BTreeMap, HashMap};
+
+use anyhow::{Context, Result, bail, ensure};
+use lifengine_core::config::{PRESSABLE, Rgb};
+use lifengine_core::gadget::{
+    Battery, BatteryLevel, Button, Dial, Effect, Equalizer, Gadget, GadgetSettings, KeyColors,
+    Kind, Light, Span, is_complete, values,
+};
+use lifengine_core::lamps;
+use lifengine_core::onboard::Shape;
+
+mod onboard;
+
+pub use onboard::Sector;
+
+/// Rozmowa z jednym urządzeniem: miejsce funkcji, jej numer i parametry.
+pub trait Talk {
+    fn call(&self, index: u8, function: u8, parameters: &[u8]) -> Result<[u8; 16]>;
+    /// Czy urządzenie jest za odbiornikiem bezprzewodowym.
+    fn wireless(&self) -> bool;
+}
+
+mod feature {
+    pub const FIRMWARE: u16 = 0x0003;
+    pub const NAME: u16 = 0x0005;
+    pub const BATTERY: u16 = 0x1000;
+    pub const BATTERY_VOLTAGE: u16 = 0x1001;
+    pub const BATTERY_UNIFIED: u16 = 0x1004;
+    pub const BATTERY_HEADSET: u16 = 0x1f20;
+    pub const DPI: u16 = 0x2201;
+    pub const DPI_EXTENDED: u16 = 0x2202;
+    pub const CONTROLS: u16 = 0x1b04;
+    pub const G_KEYS: u16 = 0x8010;
+    pub const M_KEYS: u16 = 0x8020;
+    pub const BRIGHTNESS: u16 = 0x8040;
+    pub const RATE: u16 = 0x8060;
+    pub const RATE_EXTENDED: u16 = 0x8061;
+    pub const LIGHTS: u16 = 0x8070;
+    pub const LIGHTS_NEW: u16 = 0x8071;
+    pub const KEY_LIGHTS: u16 = 0x8080;
+    pub const KEY_LIGHTS_NEW: u16 = 0x8081;
+    pub const ONBOARD: u16 = 0x8100;
+    pub const MOUSE_SPY: u16 = 0x8110;
+    pub const FORCE: u16 = 0x8123;
+    pub const ROTATION: u16 = 0x8138;
+    pub const SIDETONE: u16 = 0x8300;
+    pub const EQUALIZER: u16 = 0x8310;
+    /// Funkcje wewnętrzne i ukryte. Tych nie używamy.
+    pub const PRIVATE: u8 = 0x60;
+}
+
+/// Miejsce i wersja funkcji w tym urządzeniu.
+#[derive(Clone, Copy, Debug)]
+struct Feature {
+    index: u8,
+    version: u8,
+}
+
+/// Strefa świateł: numery efektów w kolejności, w jakiej zna je strefa.
+struct Zone {
+    number: u8,
+    effects: Vec<u16>,
+}
+
+/// Skąd dowiadujemy się o przyciskach.
+enum Buttons {
+    /// Klawisze G, przejmowane wszystkie naraz.
+    Keys(Feature),
+    /// Mysz do gier i przyciski, które jej miejsca wysyłają zwykle.
+    Spy(Feature, [u8; 16]),
+    /// Mysz, której przyciski mają stałe numery.
+    Controls(Feature, Vec<(u8, u16)>),
+}
+
+/// Światła osobnych klawiszy.
+enum Lamps {
+    /// Starsza funkcja, z numerami klawiszy z HID.
+    Old(Feature),
+    /// Nowsza, z numerami stref, które ma to urządzenie.
+    New(Feature, Vec<u8>),
+}
+
+/// Światła, które teraz pokazujemy.
+#[derive(Clone, PartialEq)]
+enum Shown {
+    Effect(Light),
+    Keys(KeyColors),
+}
+
+pub struct Session<T> {
+    talk: T,
+    pub gadget: Gadget,
+    lights: Option<(Feature, bool)>,
+    zones: Vec<Zone>,
+    lamps: Option<Lamps>,
+    buttons: Option<Buttons>,
+    banks: Option<Feature>,
+    onboard: Option<Feature>,
+    /// Układ profili, gdy go znamy.
+    shape: Option<Shape>,
+    /// Co ustawiliśmy i co trzeba oddać na koniec.
+    host: bool,
+    shown: Option<Shown>,
+    /// Przyciski, które trafiają do nas, bit na przycisk.
+    taken: u32,
+    /// Czułość z ustawień, którą już wysłaliśmy. Przyciski DPI mogły ją potem
+    /// zmienić.
+    dpi: Option<u16>,
+    /// Zapalony klawisz M.
+    bank: Option<u8>,
+}
+
+const ONBOARD_MODE: u8 = 1;
+const HOST_MODE: u8 = 2;
+/// Więcej stref ani efektów żadne znane urządzenie nie ma.
+const MOST: u8 = 16;
+
+fn ping(talk: &impl Talk) -> Result<()> {
+    let [major, _, echo, ..] = talk.call(0, 1, &[0, 0, 0x5a])?;
+    ensure!(
+        major >= 2 && echo == 0x5a,
+        ngine_core::t!("life.error.bad_hidpp")
+    );
+    Ok(())
+}
+
+impl<T: Talk> Session<T> {
+    /// Pyta urządzenie o wszystko, co umiemy pokazać. Niczego nie zmienia.
+    pub fn open(talk: T, product: u16) -> Result<Self> {
+        ping(&talk).context(ngine_core::t!("life.error.no_reply"))?;
+        let mut session = Self {
+            talk,
+            gadget: Gadget::default(),
+            lights: None,
+            zones: Vec::new(),
+            lamps: None,
+            buttons: None,
+            banks: None,
+            onboard: None,
+            shape: None,
+            host: false,
+            shown: None,
+            taken: 0,
+            dpi: None,
+            bank: None,
+        };
+        session.identify(product)?;
+        session.onboard = session.find(feature::ONBOARD)?;
+        // Jedna funkcja z błędem nie może zabrać pozostałych.
+        session.read_buttons().unwrap_or_default();
+        session.read_banks().unwrap_or_default();
+        session.read_lights().unwrap_or_default();
+        session.read_lamps().unwrap_or_default();
+        session.read_onboard().unwrap_or_default();
+        session.refresh();
+        Ok(session)
+    }
+
+    fn call(&self, feature: Feature, function: u8, parameters: &[u8]) -> Result<[u8; 16]> {
+        self.talk.call(feature.index, function, parameters)
+    }
+
+    fn find(&self, id: u16) -> Result<Option<Feature>> {
+        let [index, flags, version, ..] = self.talk.call(0, 0, &id.to_be_bytes())?;
+        let usable = index != 0 && flags & feature::PRIVATE == 0;
+        Ok(usable.then_some(Feature { index, version }))
+    }
+
+    fn identify(&mut self, product: u16) -> Result<()> {
+        let mut id = format!("{product:04X}");
+        if let Some(firmware) = self.find(feature::FIRMWARE)? {
+            let about = self.call(firmware, 0, &[])?;
+            let unit = u32::from_be_bytes([about[1], about[2], about[3], about[4]]);
+            id = format!("{product:04X}-{unit:08X}");
+            for part in 0..about[0].min(8) {
+                let data = self.call(firmware, 1, &[part])?;
+                // Zero to główny program, reszta to moduły startowe.
+                if data[0] & 0x0f == 0 {
+                    let letters = String::from_utf8_lossy(&data[1..4]).trim().to_string();
+                    let text = format!("{letters} {:02x}.{:02x}", data[4], data[5]);
+                    self.gadget.firmware = text.trim().into();
+                }
+            }
+        }
+        self.gadget.id = id;
+        if let Some(name) = self.find(feature::NAME)? {
+            let length = usize::from(self.call(name, 0, &[])?[0].min(64));
+            let mut text = Vec::new();
+            while text.len() < length {
+                text.extend(self.call(name, 1, &[text.len() as u8])?);
+            }
+            text.truncate(length);
+            let text = String::from_utf8_lossy(&text);
+            self.gadget.name = text.trim_matches(['\0', ' ']).into();
+            self.gadget.kind = Kind::of(self.call(name, 2, &[])?[0]);
+        }
+        if self.gadget.name.is_empty() {
+            self.gadget.name = format!("Logitech {product:04X}");
+        }
+        Ok(())
+    }
+
+    /// Bieżące wartości. Działa też jako sprawdzenie, czy urządzenie odpowiada.
+    pub fn refresh(&mut self) {
+        self.gadget.battery = self.battery().unwrap_or_default();
+        self.gadget.dpi = self.read_dpi().unwrap_or_default();
+        self.gadget.rate = self.read_rate().unwrap_or_default();
+        self.gadget.brightness = self.read_brightness().unwrap_or_default();
+        self.gadget.rotation = self.read_rotation().unwrap_or_default();
+        self.gadget.sidetone = self.read_sidetone().unwrap_or_default();
+        self.gadget.equalizer = self.read_equalizer().unwrap_or_default();
+    }
+
+    pub fn alive(&self) -> bool {
+        ping(&self.talk).is_ok()
+    }
+
+    pub fn battery(&self) -> Result<Option<Battery>> {
+        if let Some(unified) = self.find(feature::BATTERY_UNIFIED)? {
+            let knows_percent = self.call(unified, 0, &[])?[1] & 2 != 0;
+            let [percent, level, status, ..] = self.call(unified, 1, &[])?;
+            let level = match level {
+                _ if knows_percent => None,
+                _ if level & 8 != 0 => Some(BatteryLevel::Full),
+                _ if level & 4 != 0 => Some(BatteryLevel::Good),
+                _ if level & 2 != 0 => Some(BatteryLevel::Low),
+                _ if level & 1 != 0 => Some(BatteryLevel::Critical),
+                _ => None,
+            };
+            return Ok(Some(Battery {
+                percent: (knows_percent && percent <= 100).then_some(percent),
+                level,
+                millivolts: None,
+                // W 1004 stan 3 oznacza koniec ładowania, 4 błąd.
+                charging: matches!(status, 1 | 2),
+            }));
+        }
+        if let Some(simple) = self.find(feature::BATTERY)? {
+            let [percent, _, status, ..] = self.call(simple, 0, &[])?;
+            return Ok(Some(Battery {
+                percent: match status {
+                    0 if percent <= 100 => Some(percent),
+                    3 => Some(100),
+                    _ => None,
+                },
+                // W starszej 1000 stan 4 oznacza wolne ładowanie.
+                charging: matches!(status, 1 | 2 | 4),
+                ..Battery::default()
+            }));
+        }
+        if let Some(voltage) = self.find(feature::BATTERY_VOLTAGE)? {
+            let [high, low, flags, ..] = self.call(voltage, 0, &[])?;
+            return Ok(Some(Battery {
+                millivolts: Some(u16::from_be_bytes([high, low])),
+                charging: flags & 0x87 == 0x80,
+                ..Battery::default()
+            }));
+        }
+        if let Some(headset) = self.find(feature::BATTERY_HEADSET)? {
+            let [high, low, flags, ..] = self.call(headset, 0, &[])?;
+            // Bez pierwszego bitu słuchawki są wyłączone.
+            return Ok((flags & 1 != 0).then(|| Battery {
+                millivolts: Some(u16::from_be_bytes([high, low])),
+                charging: flags & 7 == 3,
+                ..Battery::default()
+            }));
+        }
+        Ok(None)
+    }
+
+    fn read_dpi(&self) -> Result<Option<Dial>> {
+        if let Some(new) = self.find(feature::DPI_EXTENDED)? {
+            let mut list = Vec::new();
+            for page in 0..12 {
+                list.extend(&self.call(new, 2, &[0, 0, page])?[3..]);
+                if is_complete(&list) {
+                    break;
+                }
+            }
+            let now = self.call(new, 5, &[0])?;
+            return Ok(dial(values(&list), u16::from_be_bytes([now[1], now[2]])));
+        }
+        let Some(old) = self.find(feature::DPI)? else {
+            return Ok(None);
+        };
+        let list = values(&self.call(old, 1, &[0])?[1..]);
+        let now = self.call(old, 2, &[0])?;
+        Ok(dial(list, u16::from_be_bytes([now[1], now[2]])))
+    }
+
+    fn write_dpi(&self, dpi: u16) -> Result<()> {
+        let [high, low] = dpi.to_be_bytes();
+        if let Some(new) = self.find(feature::DPI_EXTENDED)? {
+            let abilities = self.call(new, 1, &[0])?[2];
+            let now = self.call(new, 5, &[0])?;
+            // Pola, których urządzenie nie zna, muszą być zerowe.
+            let y = if abilities & 1 != 0 {
+                [high, low]
+            } else {
+                [0, 0]
+            };
+            let lift = if abilities & 2 != 0 { now[9] } else { 0 };
+            self.call(new, 6, &[0, high, low, y[0], y[1], lift])?;
+        } else if let Some(old) = self.find(feature::DPI)? {
+            self.call(old, 3, &[0, high, low])?;
+        }
+        Ok(())
+    }
+
+    fn read_rate(&self) -> Result<Option<Dial>> {
+        if let Some(new) = self.find(feature::RATE_EXTENDED)? {
+            let mask = self.call(new, 1, &[])?[1];
+            let options = (0..7)
+                .filter(|n| mask >> n & 1 == 1)
+                .map(|n| 125 << n)
+                .collect();
+            let now = self.call(new, 2, &[self.talk.wireless().into()])?[0];
+            return Ok(dial(options, 125 << now.min(6)));
+        }
+        let Some(old) = self.find(feature::RATE)? else {
+            return Ok(None);
+        };
+        let mask = self.call(old, 0, &[])?[0];
+        let options = (0..8)
+            .rev()
+            .filter(|n| mask >> n & 1 == 1)
+            .map(|n| 1000 / (n + 1));
+        let now = u16::from(self.call(old, 1, &[])?[0].max(1));
+        Ok(dial(options.collect(), 1000 / now))
+    }
+
+    fn write_rate(&self, rate: u16) -> Result<()> {
+        if let Some(new) = self.find(feature::RATE_EXTENDED)? {
+            let number = (rate / 125).max(1).ilog2() as u8;
+            self.call(new, 3, &[number])?;
+        } else if let Some(old) = self.find(feature::RATE)? {
+            self.call(old, 2, &[(1000 / rate.max(1)) as u8])?;
+        }
+        Ok(())
+    }
+
+    fn read_brightness(&self) -> Result<Option<Span>> {
+        let Some(feature) = self.find(feature::BRIGHTNESS)? else {
+            return Ok(None);
+        };
+        let about = self.call(feature, 0, &[])?;
+        let now = self.call(feature, 1, &[])?;
+        let word = |a, b| u16::from_be_bytes([a, b]);
+        let (high, low) = (word(about[0], about[1]), word(about[4], about[5]));
+        Ok((high > low).then_some(Span {
+            low,
+            high,
+            value: word(now[0], now[1]),
+        }))
+    }
+
+    /// Kierownice z siłą przez HID++. Ich zakres ma jedną z dwóch funkcji.
+    fn rotation(&self) -> Result<Option<(Feature, [u8; 2], Span)>> {
+        if let Some(new) = self.find(feature::ROTATION)? {
+            return Ok(Some((
+                new,
+                [1, 2],
+                Span {
+                    low: 90,
+                    high: 2700,
+                    value: 0,
+                },
+            )));
+        }
+        let old = self.find(feature::FORCE)?;
+        Ok(old.map(|old| {
+            (
+                old,
+                [5, 6],
+                Span {
+                    low: 180,
+                    high: 900,
+                    value: 0,
+                },
+            )
+        }))
+    }
+
+    fn read_rotation(&self) -> Result<Option<Span>> {
+        let Some((feature, [get, _], span)) = self.rotation()? else {
+            return Ok(None);
+        };
+        let now = self.call(feature, get, &[])?;
+        Ok(Some(Span {
+            value: u16::from_be_bytes([now[0], now[1]]),
+            ..span
+        }))
+    }
+
+    fn read_sidetone(&self) -> Result<Option<u8>> {
+        let Some(feature) = self.find(feature::SIDETONE)? else {
+            return Ok(None);
+        };
+        Ok(Some(self.call(feature, 0, &[])?[0].min(100)))
+    }
+
+    /// Tylko wersja, która umie zmieniać korektor bez zapisu w pamięci stałej.
+    fn equalizer(&self) -> Result<Option<Feature>> {
+        Ok(self
+            .find(feature::EQUALIZER)?
+            .filter(|feature| feature.version >= 2))
+    }
+
+    fn read_equalizer(&self) -> Result<Option<Equalizer>> {
+        let Some(feature) = self.equalizer()? else {
+            return Ok(None);
+        };
+        let [count, limit, _, low, high, ..] = self.call(feature, 0, &[])?;
+        // Pakiet zmiany ma miejsce na 15 pasm.
+        let count = usize::from(count.min(15));
+        let (low, high) = match (low as i8, high as i8) {
+            (0, 0) if limit <= i8::MAX as u8 => (-(limit as i8), limit as i8),
+            known => known,
+        };
+        let mut bands = Vec::new();
+        while bands.len() < count {
+            let data = self.call(feature, 1, &[bands.len() as u8])?;
+            bands.extend(
+                data[1..15]
+                    .chunks(2)
+                    .map(|b| u16::from_be_bytes([b[0], b[1]])),
+            );
+        }
+        bands.truncate(count);
+        let gains = self.call(feature, 2, &[1])?[..count]
+            .iter()
+            .map(|g| *g as i8)
+            .collect();
+        Ok((count > 0 && low < high).then_some(Equalizer {
+            bands,
+            low,
+            high,
+            gains,
+        }))
+    }
+
+    fn read_lights(&mut self) -> Result<()> {
+        let new = self.find(feature::LIGHTS_NEW)?;
+        let old = self.find(feature::LIGHTS)?;
+        let Some((feature, is_new)) = new.map(|f| (f, true)).or(old.map(|f| (f, false))) else {
+            return Ok(());
+        };
+        let about = |zone: u8, effect: u8| -> Result<[u8; 16]> {
+            match (is_new, effect) {
+                (true, _) => self.call(feature, 0, &[zone, effect, 0]),
+                (false, 0xff) => self.call(feature, 1, &[zone]),
+                (false, _) => self.call(feature, 2, &[zone, effect]),
+            }
+        };
+        let zones = if is_new {
+            about(0xff, 0xff)?[2]
+        } else {
+            self.call(feature, 0, &[])?[0]
+        };
+        let mut found = Vec::new();
+        for number in 0..zones.min(MOST) {
+            let count = about(number, 0xff)?[if is_new { 4 } else { 3 }].min(MOST);
+            let mut effects = Vec::new();
+            for effect in 0..count {
+                let data = about(number, effect)?;
+                effects.push(u16::from_be_bytes([data[2], data[3]]));
+            }
+            found.push(Zone { number, effects });
+        }
+        let known = |effect: &Effect| {
+            !found.is_empty()
+                && found
+                    .iter()
+                    .all(|zone| zone.effects.contains(&effect.code()))
+        };
+        self.gadget.effects = Effect::ALL
+            .map(|(effect, _)| effect)
+            .into_iter()
+            .filter(known)
+            .collect();
+        self.lights = Some((feature, is_new));
+        self.zones = found;
+        Ok(())
+    }
+
+    /// Przejmuje światła od urządzenia albo mu je oddaje.
+    fn claim_lights(&self, on: bool) -> Result<()> {
+        match self.lights {
+            Some((feature, true)) => {
+                self.call(feature, 5, &[1, on.into(), 0])?;
+            }
+            Some((feature, false)) if feature.version >= 1 => {
+                self.call(feature, 8, &[on.into(), on.into()])?;
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// Przejmuje światła, jeśli jeszcze należą do urządzenia.
+    fn hold_lights(&self) -> Result<()> {
+        if self.shown.is_none() {
+            self.claim_lights(true)
+        } else {
+            Ok(())
+        }
+    }
+
+    fn write_light(&mut self, light: Light) -> Result<()> {
+        let Some((feature, is_new)) = self.lights else {
+            return Ok(());
+        };
+        self.hold_lights()?;
+        for zone in &self.zones {
+            let code = light.effect.code();
+            let Some(effect) = zone.effects.iter().position(|e| *e == code) else {
+                bail!("{}", ngine_core::t!("life.error.zone", zone.number));
+            };
+            let mut packet = [0; 13];
+            packet[..2].copy_from_slice(&[zone.number, effect as u8]);
+            packet[2..12].copy_from_slice(&light.parameters());
+            // Zmiana bez zapisu w pamięci: starsza funkcja ma na to zero, a
+            // nowsza jedynkę.
+            packet[12] = is_new.into();
+            self.call(feature, if is_new { 1 } else { 3 }, &packet)?;
+        }
+        self.shown = Some(Shown::Effect(light));
+        Ok(())
+    }
+
+    fn read_lamps(&mut self) -> Result<()> {
+        if let Some(new) = self.find(feature::KEY_LIGHTS_NEW)? {
+            let mut zones = Vec::new();
+            for page in 0..3u8 {
+                let map = &self.call(new, 0, &[0, page, 0])?[2..];
+                let on = (0..112u16).filter(|n| map[usize::from(n / 8)] >> (n % 8) & 1 == 1);
+                // Zero i 255 to nie są strefy.
+                zones.extend(
+                    on.map(|n| u16::from(page) * 112 + n)
+                        .filter(|z| (1..255).contains(z)),
+                );
+            }
+            let zones: Vec<u8> = zones.into_iter().map(|zone| zone as u8).collect();
+            let has = |lamp: &lamps::Lamp| lamps::zone(*lamp).is_some_and(|z| zones.contains(&z));
+            self.gadget.lamps = lamps::all().filter(has).collect();
+            self.lamps = Some(Lamps::New(new, zones));
+        } else if let Some(old) = self.find(feature::KEY_LIGHTS)? {
+            let word = |data: [u8; 16]| u16::from_be_bytes([data[0], data[1]]);
+            let kinds = word(self.call(old, 0, &[])?);
+            for kind in lamps::GROUPS.into_iter().filter(|kind| kinds & kind != 0) {
+                let count = usize::from(word(self.call(old, 1, &kind.to_be_bytes())?));
+                let mut list: Vec<_> = lamps::all()
+                    .filter(|l| lamps::group(*l).0 == kind)
+                    .collect();
+                match kind {
+                    // Mniejsza klawiatura nie ma cyfr po prawej.
+                    1 if count < 95 => list.retain(|lamp| !lamps::is_keypad(*lamp)),
+                    1 => {}
+                    4 | 0x10 => list.truncate(count),
+                    // Których brakuje, urządzenie nie mówi.
+                    _ if count < list.len() => list.clear(),
+                    _ => {}
+                }
+                self.gadget.lamps.extend(list);
+            }
+            self.lamps = Some(Lamps::Old(old));
+        }
+        Ok(())
+    }
+
+    fn write_colors(&mut self, colors: &KeyColors) -> Result<()> {
+        let Some(lamps) = &self.lamps else {
+            return Ok(());
+        };
+        self.hold_lights()?;
+        match lamps {
+            Lamps::New(feature, zones) => {
+                let known = self.gadget.lamps.iter();
+                let names: HashMap<u8, _> = known
+                    .filter_map(|lamp| Some((lamps::zone(*lamp)?, *lamp)))
+                    .collect();
+                let mut same: BTreeMap<Rgb, Vec<u8>> = BTreeMap::new();
+                for zone in zones {
+                    let color = names.get(zone).map_or(colors.base, |lamp| colors.of(*lamp));
+                    same.entry(color).or_default().push(*zone);
+                }
+                for (Rgb(r, g, b), zones) in same {
+                    for part in zones.chunks(13) {
+                        // Wolne miejsca zajmuje powtórzona strefa, bo pusty
+                        // numer mógłby znaczyć wszystkie naraz.
+                        let mut packet = [part[0]; 16];
+                        packet[..3].copy_from_slice(&[r, g, b]);
+                        packet[3..3 + part.len()].copy_from_slice(part);
+                        self.call(*feature, 6, &packet)?;
+                    }
+                }
+                // Same zera to pokazanie bez zapisu w pamięci.
+                self.call(*feature, 7, &[0; 5])?;
+            }
+            Lamps::Old(feature) => {
+                for kind in lamps::GROUPS {
+                    let lamps = self
+                        .gadget
+                        .lamps
+                        .iter()
+                        .map(|lamp| (*lamp, lamps::group(*lamp)));
+                    let ours: Vec<_> = lamps.filter(|(_, group)| group.0 == kind).collect();
+                    for part in ours.chunks(14) {
+                        let mut packet = vec![0; 60];
+                        packet[..2].copy_from_slice(&kind.to_be_bytes());
+                        packet[3] = part.len() as u8;
+                        for (place, (lamp, (_, number))) in packet[4..].chunks_mut(4).zip(part) {
+                            let Rgb(r, g, b) = colors.of(*lamp);
+                            place.copy_from_slice(&[*number, r, g, b]);
+                        }
+                        self.call(*feature, 3, &packet)?;
+                    }
+                }
+                self.call(*feature, 5, &[])?;
+            }
+        }
+        self.shown = Some(Shown::Keys(colors.clone()));
+        Ok(())
+    }
+
+    fn show(&mut self, wanted: &GadgetSettings) -> Result<()> {
+        let keys = wanted.colors.as_ref().filter(|_| self.lamps.is_some());
+        let wanted = match (keys, wanted.light) {
+            (Some(colors), _) => Shown::Keys(colors.clone()),
+            (None, Some(light)) => Shown::Effect(light),
+            (None, None) => {
+                if self.shown.take().is_some() {
+                    self.claim_lights(false)?;
+                }
+                return Ok(());
+            }
+        };
+        if self.shown.as_ref() == Some(&wanted) {
+            return Ok(());
+        }
+        match wanted {
+            Shown::Keys(colors) => self.write_colors(&colors),
+            Shown::Effect(light) => self.write_light(light),
+        }
+    }
+
+    /// Doprowadza urządzenie do ustawień użytkownika.
+    pub fn apply(&mut self, wanted: &GadgetSettings) {
+        let result = if wanted.managed {
+            self.set(wanted)
+        } else {
+            self.release()
+        };
+        self.gadget.error = result.err().map(|error| format!("{error:#}"));
+    }
+
+    fn set(&mut self, wanted: &GadgetSettings) -> Result<()> {
+        let buttons = self.wanted_buttons(wanted);
+        let clicks = buttons != 0 && !matches!(self.buttons, Some(Buttons::Keys(_)));
+        let lights = wanted.light.is_some() || wanted.colors.is_some();
+        if clicks || lights || wanted.dpi.is_some() || wanted.rate.is_some() {
+            self.take_over()?;
+        }
+        if let (Some(dpi), Some(dial)) = (wanted.dpi, &self.gadget.dpi)
+            && self.dpi != Some(dpi)
+            && dial.options.contains(&dpi)
+        {
+            if dpi != dial.value {
+                self.write_dpi(dpi)
+                    .context(ngine_core::t!("life.error.dpi"))?;
+                self.gadget.dpi = self.read_dpi()?;
+            }
+            self.dpi = Some(dpi);
+        }
+        if let (Some(rate), Some(dial)) = (wanted.rate, &self.gadget.rate)
+            && rate != dial.value
+            && dial.options.contains(&rate)
+        {
+            self.write_rate(rate)
+                .context(ngine_core::t!("life.error.rate"))?;
+            self.gadget.rate = self.read_rate()?;
+        }
+        if let (Some(value), Some(span)) = (wanted.brightness, self.gadget.brightness)
+            && value != span.value
+            && let Some(feature) = self.find(feature::BRIGHTNESS)?
+        {
+            let value = value.clamp(span.low, span.high);
+            self.call(feature, 2, &value.to_be_bytes())
+                .context(ngine_core::t!("life.error.brightness"))?;
+            self.gadget.brightness = Some(Span { value, ..span });
+        }
+        if let (Some(value), Some(span)) = (wanted.rotation, self.gadget.rotation)
+            && value != span.value
+            && let Some((feature, [_, set], _)) = self.rotation()?
+        {
+            let value = value.clamp(span.low, span.high);
+            let [high, low] = value.to_be_bytes();
+            self.call(feature, set, &[high, low, 0])
+                .context(ngine_core::t!("life.error.rotation"))?;
+            self.gadget.rotation = Some(Span { value, ..span });
+        }
+        if let (Some(value), Some(now)) = (wanted.sidetone, self.gadget.sidetone)
+            && value != now
+            && let Some(feature) = self.find(feature::SIDETONE)?
+        {
+            self.call(feature, 1, &[value.min(100)])
+                .context(ngine_core::t!("life.error.sidetone"))?;
+            // Niektóre słuchawki jeszcze chwilę podają starą wartość.
+            self.gadget.sidetone = Some(value.min(100));
+        }
+        self.set_equalizer(wanted)
+            .context(ngine_core::t!("life.error.eq"))?;
+        self.show(wanted)
+            .context(ngine_core::t!("life.error.lights"))?;
+        self.take_buttons(buttons)
+            .context(ngine_core::t!("life.error.take_buttons"))?;
+        self.light_bank(self.gadget.bank)
+            .context(ngine_core::t!("life.error.bank"))
+    }
+
+    /// Zmiana czułości przyciskiem, do najbliższej wartości, którą mysz zna.
+    pub fn change_dpi(&mut self, dpi: u16) -> Result<()> {
+        let Some(dial) = &self.gadget.dpi else {
+            return Ok(());
+        };
+        let near = dial
+            .options
+            .iter()
+            .min_by_key(|option| option.abs_diff(dpi));
+        let Some(near) = near.copied().filter(|near| *near != dial.value) else {
+            return Ok(());
+        };
+        self.take_over()?;
+        self.write_dpi(near)?;
+        self.gadget.dpi = self.read_dpi()?;
+        Ok(())
+    }
+
+    fn set_equalizer(&mut self, wanted: &GadgetSettings) -> Result<()> {
+        let (Some(gains), Some(now)) = (&wanted.equalizer, &self.gadget.equalizer) else {
+            return Ok(());
+        };
+        if *gains == now.gains || gains.len() != now.gains.len() {
+            return Ok(());
+        }
+        let gains: Vec<i8> = gains
+            .iter()
+            .map(|g| (*g).clamp(now.low, now.high))
+            .collect();
+        // Zero na początku to zmiana bez zapisu w pamięci.
+        let packet: Vec<u8> = [0]
+            .into_iter()
+            .chain(gains.iter().map(|g| *g as u8))
+            .collect();
+        let feature = self
+            .equalizer()?
+            .context(ngine_core::t!("life.error.no_eq"))?;
+        self.call(feature, 3, &packet)?;
+        if let Some(now) = &mut self.gadget.equalizer {
+            now.gains = gains;
+        }
+        Ok(())
+    }
+
+    /// Od tej chwili urządzenie słucha programu, a nie profilu w swojej pamięci.
+    fn take_over(&mut self) -> Result<()> {
+        if let Some(onboard) = self.onboard.filter(|_| !self.host) {
+            self.call(onboard, 1, &[HOST_MODE])
+                .context(ngine_core::t!("life.error.take_device"))?;
+            self.host = true;
+        }
+        Ok(())
+    }
+
+    fn read_buttons(&mut self) -> Result<()> {
+        let is_mouse = self.gadget.kind == Kind::Mouse;
+        if let Some(keys) = self.find(feature::G_KEYS)? {
+            let count = self.call(keys, 0, &[])?[0].min(PRESSABLE as u8);
+            let button = |number| Button {
+                number,
+                name: format!("G{}", number + 1),
+            };
+            self.gadget.buttons = (0..count).map(button).collect();
+            self.buttons = Some(Buttons::Keys(keys));
+        } else if let Some(spy) = self.find(feature::MOUSE_SPY)?.filter(|_| is_mouse) {
+            let count = self.call(spy, 0, &[])?[0].min(16);
+            let mut usual = self.call(spy, 3, &[])?;
+            usual[usize::from(count)..].fill(0);
+            self.gadget.buttons = (0..count)
+                // Bez lewego przycisku nie dałoby się już niczego kliknąć.
+                .filter(|slot| usual[usize::from(*slot)] != 1)
+                .map(|slot| Button {
+                    number: slot,
+                    name: click_name(usual[usize::from(slot)], slot),
+                })
+                .collect();
+            self.buttons = Some(Buttons::Spy(spy, usual));
+        } else if let Some(controls) = self.find(feature::CONTROLS)?.filter(|_| is_mouse) {
+            let mut list = Vec::new();
+            for number in 0..self.call(controls, 0, &[])?[0].min(PRESSABLE as u8) {
+                let about = self.call(controls, 1, &[number])?;
+                let id = u16::from_be_bytes([about[0], about[1]]);
+                // Piąty bit: przycisk umie zgłaszać się programowi.
+                if about[4] & 0x20 != 0 && id != LEFT_CONTROL {
+                    self.gadget.buttons.push(Button {
+                        number,
+                        name: control_name(id),
+                    });
+                    list.push((number, id));
+                }
+            }
+            self.buttons = Some(Buttons::Controls(controls, list));
+        }
+        Ok(())
+    }
+
+    /// Przyciski z przypisaniem w którymkolwiek zestawie.
+    fn wanted_buttons(&self, wanted: &GadgetSettings) -> u32 {
+        let known = |number: u8| self.gadget.buttons.iter().any(|b| b.number == number);
+        let numbers = wanted
+            .bindings()
+            .map(|b| b.button)
+            .filter(|number| known(*number));
+        numbers.fold(0, |mask, number| mask | 1 << number)
+    }
+
+    /// Wybrane przyciski trafiają do nas zamiast do systemu.
+    fn take_buttons(&mut self, wanted: u32) -> Result<()> {
+        if wanted == self.taken {
+            return Ok(());
+        }
+        let turns = (wanted == 0) != (self.taken == 0);
+        match &self.buttons {
+            None => return Ok(()),
+            Some(Buttons::Keys(keys)) => {
+                if turns {
+                    self.call(*keys, 2, &[(wanted != 0).into()])?;
+                }
+            }
+            Some(Buttons::Spy(spy, usual)) => {
+                let mut mapping = *usual;
+                for (slot, button) in mapping.iter_mut().enumerate() {
+                    if wanted >> slot & 1 == 1 {
+                        *button = 0;
+                    }
+                }
+                let result = self.call(*spy, 4, &mapping).and_then(|_| {
+                    let function = if wanted != 0 { 1 } else { 2 };
+                    if turns {
+                        self.call(*spy, function, &[]).map(drop)
+                    } else {
+                        Ok(())
+                    }
+                });
+                if result.is_err() {
+                    // Lepsza zwykła mysz niż przyciski, które nic nie robią.
+                    let _ = self.call(*spy, 4, usual);
+                    self.taken = 0;
+                    return result;
+                }
+            }
+            Some(Buttons::Controls(controls, list)) => {
+                for (number, id) in list {
+                    let on = wanted >> number & 1 == 1;
+                    if on != (self.taken >> number & 1 == 1) {
+                        let [high, low] = id.to_be_bytes();
+                        // Górny bit pary mówi, że dolny ma się zmienić.
+                        self.call(*controls, 3, &[high, low, 2 | u8::from(on), 0, 0])?;
+                        // Jeśli kolejny przycisk odmówi, wciąż musimy oddać poprzedni.
+                        self.taken ^= 1 << number;
+                    }
+                }
+            }
+        }
+        self.taken = wanted;
+        Ok(())
+    }
+
+    fn read_banks(&mut self) -> Result<()> {
+        self.banks = self.find(feature::M_KEYS)?;
+        if let Some(banks) = self.banks {
+            self.gadget.banks = self.call(banks, 0, &[])?[0].min(3);
+        }
+        Ok(())
+    }
+
+    fn light_bank(&mut self, bank: u8) -> Result<()> {
+        if let Some(banks) = self.banks.filter(|_| self.bank != Some(bank)) {
+            self.call(banks, 1, &[1 << bank])?;
+            self.bank = Some(bank);
+        }
+        Ok(())
+    }
+
+    /// Przełącza zestaw przypisań i jego światło.
+    pub fn choose_bank(&mut self, bank: u8) {
+        self.gadget.bank = bank;
+        // Bez światła zestaw i tak działa.
+        self.light_bank(bank).unwrap_or_default();
+    }
+
+    /// Klawisz M z pakietu od urządzenia.
+    pub fn bank(&self, packet: &[u8]) -> Option<u8> {
+        let banks = self.banks.filter(|_| self.taken != 0)?;
+        let mask = *packet.get(4)?;
+        let ours = packet[2..4] == [banks.index, 0] && mask != 0;
+        Some(mask.trailing_zeros() as u8).filter(|bank| ours && *bank < self.gadget.banks)
+    }
+
+    /// Oddaje urządzeniu wszystko, co od niego przejęliśmy.
+    pub fn release(&mut self) -> Result<()> {
+        self.take_buttons(0)?;
+        if self.shown.take().is_some() {
+            self.claim_lights(false)?;
+        }
+        self.dpi = None;
+        if let Some(onboard) = self.onboard.filter(|_| self.host) {
+            self.call(onboard, 1, &[ONBOARD_MODE])?;
+            self.host = false;
+            self.refresh();
+        }
+        Ok(())
+    }
+
+    /// Przejęte przyciski z pakietu od urządzenia, bit na przycisk.
+    pub fn pressed(&self, packet: &[u8]) -> Option<u32> {
+        let (Buttons::Keys(feature) | Buttons::Spy(feature, _) | Buttons::Controls(feature, _)) =
+            self.buttons.as_ref().filter(|_| self.taken != 0)?;
+        // Zdarzenie zero, wysłane przez urządzenie samo z siebie.
+        if packet.get(2..4)? != [feature.index, 0] {
+            return None;
+        }
+        let data = &packet[4..];
+        Some(match self.buttons.as_ref()? {
+            Buttons::Keys(_) => u32::from_le_bytes(*data.first_chunk()?),
+            Buttons::Spy(..) => u32::from(u16::from_be_bytes(*data.first_chunk()?)) & self.taken,
+            Buttons::Controls(_, list) => {
+                let ids = data.first_chunk::<8>()?.as_chunks::<2>().0;
+                let held: Vec<u16> = ids.iter().map(|id| u16::from_be_bytes(*id)).collect();
+                let ours = list.iter().filter(|(_, id)| held.contains(id));
+                ours.fold(0, |mask, (number, _)| mask | 1 << number) & self.taken
+            }
+        })
+    }
+
+    /// Czy jakieś przyciski trafiają teraz do nas.
+    pub fn diverts(&self) -> bool {
+        self.taken != 0
+    }
+
+    pub fn talk(&self) -> &T {
+        &self.talk
+    }
+}
+
+const LEFT_CONTROL: u16 = 0x50;
+
+/// Nazwa miejsca w myszy według przycisku, który zwykle wysyła.
+fn click_name(button: u8, slot: u8) -> String {
+    match button {
+        0 => ngine_core::t!("life.button.extra", slot + 1),
+        2 => ngine_core::t!("life.button.right").into(),
+        3 => ngine_core::t!("life.button.middle").into(),
+        4 => ngine_core::t!("life.button.back").into(),
+        5 => ngine_core::t!("life.button.forward").into(),
+        other => ngine_core::t!("life.button.number"),
+    }
+}
+
+fn control_name(id: u16) -> String {
+    match id {
+        0x51 => ngine_core::t!("life.button.right").into(),
+        0x52 => ngine_core::t!("life.button.middle").into(),
+        0x53 | 0x54 => ngine_core::t!("life.button.back").into(),
+        0x56 | 0x57 => ngine_core::t!("life.button.forward").into(),
+        0x5a | 0x5b => ngine_core::t!("life.memory.scroll_left").into(),
+        0x5c | 0x5d => ngine_core::t!("life.memory.scroll_right").into(),
+        0xc3 => ngine_core::t!("life.button.thumb").into(),
+        0xc4 => ngine_core::t!("life.button.mode").into(),
+        0xed | 0xfd => "DPI".into(),
+        other => ngine_core::t!("life.button.code"),
+    }
+}
+
+fn dial(options: Vec<u16>, value: u16) -> Option<Dial> {
+    (!options.is_empty()).then_some(Dial { options, value })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lifengine_core::config::{Action, Binding, Rgb};
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+
+    /// Numer funkcji HID++ i początek wywołania prowadzą do odpowiedzi.
+    type Answers = HashMap<(u16, Vec<u8>), Vec<u8>>;
+
+    /// Udawane urządzenie: odpowiedzi z góry i zapis tego, co do niego doszło.
+    #[derive(Default)]
+    struct Fake {
+        features: Vec<(u16, u8)>,
+        answers: RefCell<Answers>,
+        log: RefCell<Vec<(u16, u8, Vec<u8>)>>,
+    }
+
+    impl Fake {
+        fn feature(mut self, id: u16, version: u8) -> Self {
+            self.features.push((id, version));
+            self
+        }
+
+        /// Odpowiedź na funkcję o podanym numerze i początku parametrów.
+        fn answer(self, id: u16, call: &[u8], data: &[u8]) -> Self {
+            self.answers
+                .borrow_mut()
+                .insert((id, call.to_vec()), data.to_vec());
+            self
+        }
+
+        fn sent(&self, id: u16, function: u8) -> Vec<Vec<u8>> {
+            let log = self.log.borrow();
+            log.iter()
+                .filter(|l| (l.0, l.1) == (id, function))
+                .map(|l| l.2.clone())
+                .collect()
+        }
+    }
+
+    impl Talk for Fake {
+        fn call(&self, index: u8, function: u8, parameters: &[u8]) -> Result<[u8; 16]> {
+            let mut data = [0; 16];
+            if index == 0 {
+                if function == 1 {
+                    data[..3].copy_from_slice(&[2, 0, parameters[2]]);
+                }
+                if function == 0 {
+                    let id = u16::from_be_bytes([parameters[0], parameters[1]]);
+                    if let Some(n) = self.features.iter().position(|f| f.0 == id) {
+                        data[..3].copy_from_slice(&[n as u8 + 1, 0, self.features[n].1]);
+                    }
+                }
+                return Ok(data);
+            }
+            let id = self.features[usize::from(index) - 1].0;
+            self.log
+                .borrow_mut()
+                .push((id, function, parameters.to_vec()));
+            let answers = self.answers.borrow();
+            let mut call = vec![function];
+            call.extend(parameters);
+            while !call.is_empty() {
+                if let Some(answer) = answers.get(&(id, call.clone())) {
+                    data[..answer.len()].copy_from_slice(answer);
+                    break;
+                }
+                call.pop();
+            }
+            Ok(data)
+        }
+
+        fn wireless(&self) -> bool {
+            false
+        }
+    }
+
+    fn mouse() -> Fake {
+        Fake::default()
+            .feature(0x0003, 0)
+            .answer(0x0003, &[0], &[1, 1, 2, 3, 4])
+            .answer(0x0003, &[1], &[0, b'M', b'P', b'M', 0x18, 0x02])
+            .feature(0x0005, 0)
+            .answer(0x0005, &[0], &[18])
+            .answer(0x0005, &[1, 0], b"G502 LIGHTSPEED ")
+            .answer(0x0005, &[1, 16], b"X1")
+            .answer(0x0005, &[2], &[3])
+            .feature(0x1004, 0)
+            .answer(0x1004, &[0], &[0x0f, 2])
+            .answer(0x1004, &[1], &[64, 4, 1])
+            .feature(0x2201, 0)
+            .answer(0x2201, &[1], &[0, 0, 100, 0xe0, 50, 0x03, 0x20])
+            .answer(0x2201, &[2], &[0, 0x01, 0x90])
+            .feature(0x8060, 0)
+            .answer(0x8060, &[0], &[0b1000_1011])
+            .answer(0x8060, &[1], &[1])
+            .feature(0x8070, 4)
+            .answer(0x8070, &[0], &[2])
+            .answer(0x8070, &[1], &[0, 0, 1, 3])
+            .answer(0x8070, &[2, 0, 0], &[0, 0, 0, 0])
+            .answer(0x8070, &[2, 0, 1], &[0, 1, 0, 1])
+            .answer(0x8070, &[2, 0, 2], &[0, 2, 0, 0x0a])
+            .answer(0x8070, &[2, 1, 0], &[1, 0, 0, 0])
+            .answer(0x8070, &[2, 1, 1], &[1, 1, 0, 0x0a])
+            .answer(0x8070, &[2, 1, 2], &[1, 2, 0, 1])
+            .feature(0x8100, 0)
+    }
+
+    #[test]
+    fn a_mouse_is_described_by_what_it_reports() {
+        let session = Session::open(mouse(), 0xc08b).unwrap();
+        let gadget = &session.gadget;
+        assert_eq!(
+            (&*gadget.id, &*gadget.name),
+            ("C08B-01020304", "G502 LIGHTSPEED X1")
+        );
+        assert_eq!((gadget.kind, &*gadget.firmware), (Kind::Mouse, "MPM 18.02"));
+        let battery = Battery {
+            percent: Some(64),
+            charging: true,
+            ..Battery::default()
+        };
+        assert_eq!(gadget.battery, Some(battery));
+        let dpi = gadget.dpi.as_ref().unwrap();
+        assert_eq!(
+            (dpi.value, dpi.options.len(), dpi.options[1]),
+            (400, 15, 150)
+        );
+        let rate = gadget.rate.as_ref().unwrap();
+        assert_eq!(
+            (rate.value, &*rate.options),
+            (1000, &[125, 250, 500, 1000][..])
+        );
+        assert_eq!(
+            gadget.effects,
+            [Effect::Off, Effect::Solid, Effect::Breathe]
+        );
+        assert!(
+            gadget.sidetone.is_none() && gadget.equalizer.is_none() && gadget.buttons.is_empty()
+        );
+        // Samo patrzenie niczego nie zmienia.
+        let fake = session.talk();
+        for (id, function) in [
+            (0x2201, 3),
+            (0x8060, 2),
+            (0x8070, 3),
+            (0x8070, 8),
+            (0x8100, 1),
+            (0x8100, 3),
+            (0x8100, 6),
+        ] {
+            assert!(fake.sent(id, function).is_empty(), "{id:04x}");
+        }
+    }
+
+    #[test]
+    fn charging_depends_on_the_protocol_and_levels_are_not_percentages() {
+        let battery = |fake| Session::open(fake, 0xc08b).unwrap().gadget.battery.unwrap();
+        let old = Fake::default().feature(0x1000, 0);
+        assert!(battery(old.answer(0x1000, &[0], &[0, 0, 4])).charging);
+        let new = Fake::default().feature(0x1004, 0);
+        let low = battery(new.answer(0x1004, &[1], &[0, 2, 4]));
+        assert_eq!(
+            low,
+            Battery {
+                level: Some(BatteryLevel::Low),
+                ..Battery::default()
+            }
+        );
+        let full = Fake::default().feature(0x1000, 0);
+        let full = battery(full.answer(0x1000, &[0], &[0, 0, 3]));
+        assert_eq!(
+            full,
+            Battery {
+                percent: Some(100),
+                ..Battery::default()
+            }
+        );
+        let voltage = Fake::default().feature(0x1001, 0);
+        assert!(!battery(voltage.answer(0x1001, &[0], &[15, 0, 0x81])).charging);
+    }
+
+    #[test]
+    fn a_malformed_equalizer_range_does_not_break_other_features() {
+        let fake = mouse()
+            .feature(0x8310, 2)
+            .answer(0x8310, &[0], &[3, 128, 0, 0, 0]);
+        let session = Session::open(fake, 0xc08b).unwrap();
+        assert!(session.gadget.equalizer.is_none());
+        assert!(session.gadget.dpi.is_some());
+    }
+
+    #[test]
+    fn settings_are_sent_once_and_given_back() {
+        let mut session = Session::open(mouse(), 0xc08b).unwrap();
+        let light = Light {
+            color: Rgb(255, 0, 0),
+            ..Light::default()
+        };
+        let mut wanted = GadgetSettings {
+            managed: true,
+            dpi: Some(800),
+            rate: Some(500),
+            light: Some(light),
+            ..Default::default()
+        };
+        session.apply(&wanted);
+        assert_eq!(session.gadget.error, None);
+        let fake = session.talk();
+        assert_eq!(fake.sent(0x8100, 1), [[HOST_MODE]]);
+        assert_eq!(fake.sent(0x2201, 3), [[0, 0x03, 0x20]]);
+        assert_eq!(fake.sent(0x8060, 2), [[2]]);
+        // Każda strefa ma własną kolejność efektów, a ostatni bajt nie zapisuje.
+        let lights = fake.sent(0x8070, 3);
+        assert_eq!(lights[0], [0, 1, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(lights[1], [1, 2, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        session.apply(&wanted);
+        assert_eq!(session.talk().sent(0x8070, 3).len(), 2);
+
+        wanted.managed = false;
+        session.apply(&wanted);
+        assert_eq!(
+            session.talk().sent(0x8100, 1),
+            [[HOST_MODE], [ONBOARD_MODE]]
+        );
+        assert_eq!(session.talk().sent(0x8070, 8), [[1, 1], [0, 0]]);
+    }
+
+    #[test]
+    fn values_the_device_does_not_list_are_never_sent() {
+        let mut session = Session::open(mouse(), 0xc08b).unwrap();
+        let wanted = GadgetSettings {
+            managed: true,
+            dpi: Some(12345),
+            rate: Some(8000),
+            sidetone: Some(50),
+            brightness: Some(9),
+            ..Default::default()
+        };
+        session.apply(&wanted);
+        assert!(session.talk().sent(0x2201, 3).is_empty());
+        assert!(session.talk().sent(0x8060, 2).is_empty());
+    }
+
+    #[test]
+    fn a_keyboard_uses_the_newer_lights_and_its_g_keys() {
+        let fake = Fake::default()
+            .feature(0x8010, 0)
+            .answer(0x8010, &[0], &[5])
+            .feature(0x8040, 0)
+            .answer(0x8040, &[0], &[0, 100, 0, 0, 0, 5])
+            .answer(0x8040, &[1], &[0, 60])
+            .feature(0x8071, 1)
+            .answer(0x8071, &[0, 0xff, 0xff], &[0xff, 0xff, 1])
+            .answer(0x8071, &[0, 0, 0xff], &[0, 0xff, 0, 1, 1])
+            .answer(0x8071, &[0, 0, 0], &[0, 0, 0, 1]);
+        let mut session = Session::open(fake, 0xc33e).unwrap();
+        assert_eq!(session.gadget.name, "Logitech C33E");
+        assert_eq!(
+            session.gadget.brightness,
+            Some(Span {
+                low: 5,
+                high: 100,
+                value: 60
+            })
+        );
+        assert_eq!(
+            (session.gadget.buttons.len(), &*session.gadget.effects),
+            (5, &[Effect::Solid][..])
+        );
+        let key = Binding {
+            button: 0,
+            shifted: false,
+            action: Action::Shift,
+        };
+        let wanted = GadgetSettings {
+            managed: true,
+            light: Some(Light::default()),
+            brightness: Some(1),
+            keys: vec![key],
+            ..Default::default()
+        };
+        assert_eq!(session.pressed(&[0x11, 0xff, 1, 0, 0b10, 0, 0, 0]), None);
+        session.apply(&wanted);
+        assert_eq!(session.gadget.error, None);
+        assert_eq!(session.talk().sent(0x8071, 1)[0][12], 1);
+        assert_eq!(session.talk().sent(0x8071, 5), [[1, 1, 0]]);
+        assert_eq!(session.talk().sent(0x8040, 2), [[0, 5]]);
+        assert_eq!(session.pressed(&[0x11, 0xff, 1, 0, 0b10, 0, 0, 0]), Some(2));
+        assert_eq!(session.pressed(&[0x11, 0xff, 2, 0, 0b10, 0, 0, 0]), None);
+        assert_eq!(session.pressed(&[0x11, 0xff]), None);
+    }
+
+    #[test]
+    fn a_mouse_button_goes_silent_only_while_it_has_an_action() {
+        let fake = mouse()
+            .feature(0x8110, 0)
+            .answer(0x8110, &[0], &[6])
+            .answer(0x8110, &[3], &[1, 2, 3, 4, 5, 0, 9, 9]);
+        let mut session = Session::open(fake, 0xc08b).unwrap();
+        let names: Vec<_> = session
+            .gadget
+            .buttons
+            .iter()
+            .map(|b| (b.number, &*b.name))
+            .collect();
+        let extra = ngine_core::t!("life.button.extra", 6);
+        let usual = [
+            (1, ngine_core::t!("life.button.right")),
+            (2, ngine_core::t!("life.button.middle")),
+            (3, ngine_core::t!("life.button.back")),
+            (4, ngine_core::t!("life.button.forward")),
+            (5, extra.as_str()),
+        ];
+        assert_eq!(names, usual);
+        let mut wanted = GadgetSettings {
+            managed: true,
+            ..Default::default()
+        };
+        wanted.bind(0, 3, false, Some(Action::Shift));
+        // Lewego przycisku nie da się zabrać nawet z popsutych ustawień.
+        wanted.bind(0, 0, false, Some(Action::Shift));
+        session.apply(&wanted);
+        assert_eq!(session.gadget.error, None);
+        let zeros = [0; 10];
+        let mapping = |first: [u8; 6]| [&first[..], &zeros].concat();
+        assert_eq!(
+            session.talk().sent(0x8110, 4),
+            [mapping([1, 2, 3, 0, 5, 0])]
+        );
+        assert_eq!(session.talk().sent(0x8100, 1), [[HOST_MODE]]);
+        // Miejsce szóste to funkcja szpiega w udawanej myszy.
+        let index = session.talk().features.len() as u8;
+        assert_eq!(
+            session.pressed(&[0x11, 0xff, index, 0, 0, 0b1001, 0, 0]),
+            Some(0b1000)
+        );
+        session.apply(&GadgetSettings::default());
+        assert_eq!(
+            session.talk().sent(0x8110, 4)[1],
+            mapping([1, 2, 3, 4, 5, 0])
+        );
+        assert_eq!(session.talk().sent(0x8110, 2).len(), 1);
+        assert_eq!(
+            session.pressed(&[0x11, 0xff, index, 0, 0, 0b1001, 0, 0]),
+            None
+        );
+    }
+
+    #[test]
+    fn a_mouse_with_numbered_controls_reports_them_one_by_one() {
+        let fake = Fake::default()
+            .feature(0x0005, 0)
+            .answer(0x0005, &[2], &[3])
+            .feature(0x1b04, 4)
+            .answer(0x1b04, &[0], &[3])
+            .answer(0x1b04, &[1, 0], &[0, 0x50, 0, 0x38, 0x31])
+            .answer(0x1b04, &[1, 1], &[0, 0x53, 0, 0x3c, 0x31])
+            .answer(0x1b04, &[1, 2], &[0, 0xc3, 0, 0x9c, 0x31]);
+        let mut session = Session::open(fake, 0xc08b).unwrap();
+        assert_eq!(session.gadget.buttons.len(), 2);
+        let mut wanted = GadgetSettings {
+            managed: true,
+            ..Default::default()
+        };
+        wanted.bind(0, 2, false, Some(Action::Shift));
+        session.apply(&wanted);
+        assert_eq!(session.talk().sent(0x1b04, 3), [[0, 0xc3, 3, 0, 0]]);
+        let packet = [0x11, 0xff, 2, 0, 0, 0x53, 0, 0xc3, 0, 0, 0, 0];
+        assert_eq!(session.pressed(&packet), Some(0b100));
+        session.release().unwrap();
+        assert_eq!(session.talk().sent(0x1b04, 3)[1], [0, 0xc3, 2, 0, 0]);
+    }
+
+    #[test]
+    fn m_keys_choose_a_bank_and_light_it() {
+        let fake = Fake::default()
+            .feature(0x8010, 0)
+            .answer(0x8010, &[0], &[5])
+            .feature(0x8020, 0)
+            .answer(0x8020, &[0], &[3]);
+        let mut session = Session::open(fake, 0xc33e).unwrap();
+        assert_eq!(session.gadget.banks, 3);
+        let mut wanted = GadgetSettings {
+            managed: true,
+            ..Default::default()
+        };
+        wanted.bind(2, 0, false, Some(Action::Shift));
+        session.apply(&wanted);
+        assert_eq!(session.bank(&[0x11, 0xff, 2, 0, 0b100, 0, 0]), Some(2));
+        assert_eq!(session.bank(&[0x11, 0xff, 2, 0, 0, 0, 0]), None);
+        assert_eq!(session.bank(&[0x11, 0xff, 1, 0, 0b100, 0, 0]), None);
+        session.choose_bank(2);
+        assert_eq!(session.talk().sent(0x8020, 1), [[1], [4]]);
+    }
+
+    #[test]
+    fn every_zone_of_a_newer_keyboard_gets_its_color() {
+        let fake = Fake::default()
+            .feature(0x8081, 0)
+            // Strefy 1–23 i logo.
+            .answer(0x8081, &[0, 0, 0], &[0, 0, 0xfe, 0xff, 0xff])
+            .answer(
+                0x8081,
+                &[0, 0, 1],
+                &[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4],
+            );
+        let mut session = Session::open(fake, 0xc33e).unwrap();
+        assert_eq!(
+            (session.gadget.lamps.len(), session.gadget.lamps[0]),
+            (24, 4)
+        );
+        let colors = KeyColors {
+            base: Rgb(0, 0, 9),
+            keys: [(0x201, Rgb(9, 0, 0))].into(),
+        };
+        let wanted = GadgetSettings {
+            managed: true,
+            colors: Some(colors),
+            ..Default::default()
+        };
+        session.apply(&wanted);
+        session.apply(&wanted);
+        assert_eq!(session.gadget.error, None);
+        let sent = session.talk().sent(0x8081, 6);
+        assert_eq!(
+            sent[0],
+            [0, 0, 9, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
+        );
+        assert_eq!(
+            sent[1],
+            [0, 0, 9, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 14, 14, 14]
+        );
+        assert_eq!(
+            sent[2],
+            [
+                9, 0, 0, 210, 210, 210, 210, 210, 210, 210, 210, 210, 210, 210, 210, 210
+            ]
+        );
+        assert_eq!(session.talk().sent(0x8081, 7), [[0; 5]]);
+    }
+
+    #[test]
+    fn an_older_keyboard_gets_long_packets_by_kind() {
+        let fake = Fake::default()
+            .feature(0x8080, 0)
+            .answer(0x8080, &[0], &[0, 0x51])
+            .answer(0x8080, &[1, 0, 1], &[0, 87])
+            .answer(0x8080, &[1, 0, 0x10], &[0, 1])
+            .answer(0x8080, &[1, 0, 0x40], &[0, 2]);
+        let mut session = Session::open(fake, 0xc33e).unwrap();
+        // Bez cyfr po prawej i bez lamp, o których nie wiadomo, które są.
+        assert_eq!(session.gadget.lamps.len(), 106 - 17 + 1);
+        let colors = KeyColors {
+            base: Rgb(1, 2, 3),
+            ..Default::default()
+        };
+        session.apply(&GadgetSettings {
+            managed: true,
+            colors: Some(colors),
+            ..Default::default()
+        });
+        assert_eq!(session.gadget.error, None);
+        let sent = session.talk().sent(0x8080, 3);
+        assert!(sent.iter().all(|packet| packet.len() == 60));
+        assert_eq!(sent[0][..12], [0, 1, 0, 14, 4, 1, 2, 3, 5, 1, 2, 3]);
+        assert_eq!(sent.last().unwrap()[..9], [0, 0x10, 0, 1, 1, 1, 2, 3, 0]);
+        assert_eq!(session.talk().sent(0x8080, 5).len(), 1);
+    }
+
+    #[test]
+    fn a_headset_gets_sidetone_and_equalizer_without_saving() {
+        let fake = Fake::default()
+            .feature(0x8300, 0)
+            .answer(0x8300, &[0], &[20])
+            .feature(0x8310, 2)
+            .answer(0x8310, &[0], &[3, 12, 0, 0, 0])
+            .answer(0x8310, &[1], &[0, 0, 80, 0, 240, 0x02, 0xd0])
+            .answer(0x8310, &[2, 1], &[0, 0xfe, 3]);
+        let mut session = Session::open(fake, 0x0ab5).unwrap();
+        let equalizer = session.gadget.equalizer.clone().unwrap();
+        assert_eq!((equalizer.low, equalizer.high), (-12, 12));
+        assert_eq!(
+            (&*equalizer.bands, &*equalizer.gains),
+            (&[80, 240, 720][..], &[0, -2, 3][..])
+        );
+        session.apply(&GadgetSettings {
+            managed: true,
+            sidetone: Some(70),
+            equalizer: Some(vec![1, -20, 0]),
+            ..Default::default()
+        });
+        assert_eq!(session.talk().sent(0x8300, 1), [[70]]);
+        assert_eq!(session.talk().sent(0x8310, 3), [[0, 1, 0xf4, 0]]);
+    }
+}

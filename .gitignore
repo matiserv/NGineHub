@@ -1,0 +1,11 @@
+/target/
+/*.log
+/dist/
+*.pdb
+/.vs/
+/.idea/
+*.wav
+ustawienia.json
+/steelngine.json
+/lifengine.json
+/device-labels.txt
