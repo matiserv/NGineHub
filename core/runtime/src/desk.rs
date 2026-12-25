@@ -6,6 +6,7 @@ use crate::moment::Spark;
 
 mod ambient;
 mod input;
+pub mod media;
 #[cfg(windows)]
 mod mouse;
 mod patterns;

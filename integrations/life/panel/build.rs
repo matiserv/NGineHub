@@ -2,5 +2,5 @@
 mod resources;
 
 fn main() {
-    resources::embed("LifeNgine", |size| lifengine_core::icon::rgba(size, true));
+    resources::application("LifeNgine", resources::badge::Badge::Life);
 }

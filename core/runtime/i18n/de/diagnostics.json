@@ -1,0 +1,12 @@
+{
+  "diagnostics.title": "Diagnosebericht",
+  "diagnostics.summary": "Der Bericht enthält die Programmversion, die Anzahl der Geräte, den RGB-Status und die letzten Ereignisse dieser Sitzung. Namen, Kennungen, Pfade und persönliche Inhalte bleiben außen vor.",
+  "diagnostics.privacy": "Prüfe den Bericht, bevor du ihn in eine öffentliche Fehlermeldung einfügst. Beim Öffnen des Formulars wird der Bericht nicht übertragen.",
+  "diagnostics.preview": "Bericht ansehen",
+  "diagnostics.refresh": "Bericht aktualisieren",
+  "diagnostics.copy": "Bericht kopieren",
+  "diagnostics.copied": "Der Bericht aus der Vorschau wurde kopiert.",
+  "diagnostics.issue": "Fehler auf GitHub melden",
+  "diagnostics.clear": "Protokoll leeren",
+  "diagnostics.cleared": "Protokoll und Vorschau wurden geleert. Die Zwischenablage bleibt unverändert."
+}

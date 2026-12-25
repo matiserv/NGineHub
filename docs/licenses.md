@@ -8,8 +8,11 @@
 
 | SDK | Pliki |
 | --- | --- |
-| Integracje zewnętrzne | Katalog [sdk/](../sdk/), w tym dokumentacja, skrypty oraz przykładowa integracja Sample Light |
-| ChatMix | [Dokumentacja](chatmix.md), [klient Pythona](../examples/chatmix.py), [jego testy](../examples/test_chatmix.py), [protokół i transport](../core/runtime/src/chatmix.rs) oraz [klient wiersza poleceń](../integrations/steel/engine/src/chatmix_cli.rs) |
+| Integracje zewnętrzne | [Dokumentacja](../sdk/README.md), skrypty w [sdk/](../sdk/) oraz przykładowa integracja [Sample Light](../sdk/sample-light/) |
+| ChatMix | [Dokumentacja](chatmix.md), [klient Pythona](../examples/chatmix.py), [jego testy](../examples/test_chatmix.py), [protokół](../core/runtime/src/chatmix.rs) oraz [klient wiersza poleceń](../integrations/steel/engine/src/chatmix_cli.rs) |
+| OLED | [Protokół i serwer](../core/runtime/src/oled_sdk.rs) oraz [klient Pythona, przykład, testy i dokumentacja](../sdk/oled/) |
+| ChatMix i OLED | [Wspólny transport przez potoki nazwane Windows](../core/runtime/src/sdk_pipe.rs) |
+| Game RGB | [Klient Pythona, przykład, testy i dokumentacja](../sdk/game-rgb/) |
 
 W manifestach Cargo pakietów `ngine-core` i `steelngine-engine` zapis `MPL-2.0 AND MIT` odzwierciedla różne licencje poszczególnych plików. [Obsługa miksera w SteelNgine](../integrations/steel/engine/src/chatmix.rs) i [obsługa zewnętrznych procesów w hubie](../core/runtime/src/extensions.rs) pozostają na MPL-2.0. Autorzy niezależnych integracji wybierają własne licencje. Przy rozpowszechnianiu kopii kodu SDK lub jego istotnej części zachowaj notę praw autorskich i treść MIT.
 

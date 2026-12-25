@@ -22,6 +22,11 @@
 
 ## Pierwsze uruchomienie
 
+> [!WARNING]
+> **Ryzyko uszkodzenia sprzętu**
+>
+> Korzystasz z NGineHub i jego integracji na własne ryzyko. W zakresie dozwolonym przez prawo twórcy projektu nie odpowiadają za uszkodzenie ani zniszczenie sprzętu spowodowane działaniem oprogramowania.
+
 1. Wybierz paczkę na [stronie wydań](https://github.com/matiserv/NGineHub/releases). Uruchom `NGineHub-Setup-x64.exe` dla bieżącego użytkownika albo rozpakuj **całe** archiwum `NGineHub-portable-x64.zip` w zapisywalnym katalogu i otwórz `nginehub.exe`. Wersje rozwojowe znajdziesz w artefaktach udanych [kompilacji Windows](https://github.com/matiserv/NGineHub/actions/workflows/windows.yml).
 2. Domyślnie program działa po polsku. Na pasku tytułu możesz też wybrać angielski, niemiecki lub francuski.
 3. Otwórz **Rozpoznane urządzenia**. Wybierz **Zarządzaj**, aby przejść do ustawień sprzętu, lub **Wymagania**, aby sprawdzić połączenie, sterownik i kontroler RGB. Po wybudzeniu urządzenia bezprzewodowego naciśnij **F5**.
@@ -38,9 +43,18 @@ Wybierz urządzenie w bocznym menu. Jeśli podłączysz kilka urządzeń tej sam
 | SteelSeries | SteelNgine | `steelngine.exe` | [Słuchawki, klawiatury, myszy, baterie, RGB i OLED](docs/review-steel.md) |
 | HyperX | HyperNgine | `hyperngine.exe` | [Mikrofony, słuchawki, myszy, klawiatury i podkładki](docs/review-hyper.md) |
 | Logitech G | LifeNgine | `lifengine.exe` | [Kierownice, urządzenia HID++ i profile](docs/review-life.md) |
-| Razer | RazeNGine | `razer.exe` | [Wykrywanie USB i podświetlenie przez OpenRGB](docs/review-razer.md) |
+| Razer | RazeNGine | `razer.exe` | [Profile, przyciski i makra](docs/razer-profiles.md) · [DPI, odpytywanie, tryb gry i pamięć myszy](docs/razer-settings.md) · [USB, RGB i paski LED](docs/review-razer.md) |
 | GIGABYTE / AORUS | GigaNgine | `gigabyte.exe` | [Płyty główne, karty graficzne i kontrolery RGB](docs/review-gigabyte.md) |
 | Gainward / Palit | GainNgnie | `gainward.exe` | [Pomiary GPU, oznaczenie modelu i podświetlenie](docs/review-gainward.md) |
+
+<details>
+<summary><strong>Ikony aplikacji i stan mikrofonu w zasobniku</strong></summary>
+
+![Od lewej SteelNgine, HyperNgine, mikrofon, LifeNgine, GigaNgine, GainNgnie i RazeNGine](docs/images/tray.png)
+
+Każda integracja ma własny inicjał. W zasobniku HyperNgine pokazuje mikrofon, gdy możesz nim sterować. Czerwony minus oznacza wyciszenie, a szara ikona brak połączenia. Najedź na ikonę, aby sprawdzić poziom baterii, jeśli urządzenie go udostępnia.
+
+</details>
 
 > **Sprzęt widać na liście, ale diody nie świecą?** Sprawdź **Wymagania** i widoczność urządzenia na zapisanej mapie 2D. Windows może rozpoznać model, nawet gdy jego kontroler LED jest nieobsługiwany. Zobacz [OpenRGB, sterowniki i diagnostykę](docs/rgb.md).
 
@@ -75,21 +89,25 @@ Wybierz urządzenie w bocznym menu. Jeśli podłączysz kilka urządzeń tej sam
 3. W karcie **Efekt na mapie 2D** włącz **Wyznacz trasę** i przesuń **Cel** na mysz. Dopasuj szerokość trasy i siłę efektu. Przy efekcie ciągłym możesz też wybrać **Początek**.
 4. Wybierz **Włącz wspólne RGB** i naciśnij **W**. Kolejne zmiany zatwierdzaj przez **Zastosuj**. **Wyłącz synchronizację** przywraca lokalne profile programowe. Kontroler PC może zachować ostatnią klatkę.
 
-![Galeria wspólnego RGB z podglądem tęczy, wyborem kolorów i osobnymi ustawieniami tła](docs/images/rgb-pl.png)
+![Galeria wspólnego RGB z podglądem tęczy oraz zakładkami efektów, tła i urządzeń](docs/images/rgb-pl.png)
 
-W galerii znajdziesz **48 efektów** w grupach **Spokojne**, **W ruchu**, **Po naciśnięciu**, **Do muzyki** i **Gra**. Możesz zachować barwy wzoru, wybrać dwa kolory lub rozciągnąć gradient wzdłuż trasy. Jako tło ustaw na przykład jednolity kolor, przypływ albo zorzę polarną. **Siła efektu** określa, jak mocno efekt odcina się od tła. **Jasność** zmienia obie warstwy.
+W galerii znajdziesz **49 efektów** w grupach **Spokojne**, **W ruchu**, **Po naciśnięciu**, **Do muzyki**, **Obraz** i **Gra**. Możesz zachować barwy wzoru, wybrać dwa kolory lub rozciągnąć gradient wzdłuż trasy. Jako tło ustaw na przykład jednolity kolor, przypływ albo zorzę polarną. **Siła efektu** określa, jak mocno efekt odcina się od tła. **Jasność** zmienia obie warstwy.
+
+**Wspólne RGB → Efekty → Obraz** odwzorowuje obraz na całej mapie. Wybierz **Obraz lub GIF**, otwórz plik PNG, JPEG, BMP lub GIF i zobacz efekt na podglądzie. Po zastosowaniu hub zapisze lokalnie pomniejszone klatki 64 × 36. Przezroczyste miejsca odsłaniają warstwę **Tło**. Tryb **Dwa kolory** przypisuje barwy według jasności pikseli, a **Gradient** rozciąga je przestrzennie.
+
+Źródło **Ekran główny** zaczyna działać po zastosowaniu efektu. Kolory pulpitu mogą być widoczne na urządzeniach. Aktywny profil wraca przy następnym starcie. Zmień źródło lub zatrzymaj synchronizację, żeby zakończyć odczyt. [Podgląd źródła obrazu na dwóch myszach, klawiaturze i listwie LED](docs/images/image-pl.png) · [Format plików i ograniczenia](docs/rgb.md#obraz)
 
 <details>
 <summary><strong>Edytor stanowiska 2D, proporcje i przywracanie układu</strong></summary>
 
 Wybierz **Układ 2D** w menu huba albo na pasku tytułu samodzielnego panelu. Możesz też uruchomić `nginehub.exe --layout`. Miniatura zapisanego układu znajduje się w zakładce **Wspólne RGB**.
 
-- Na liście z lewej strony możesz włączyć klawiaturę, mysz, podkładkę, słuchawki, mikrofon, monitor, obudowę, płytę główną, kartę graficzną, RAM, wentylator, listwę LED, głośniki i kierownicę. Po wykryciu kilku myszy otwórz edytor, przesuń każdą na osobne miejsce i zapisz układ. Fala uwzględni pozycję każdej z nich. Pozostałe typy mają po jednej pozycji. Do czasu przypisania konkretnych egzemplarzy urządzenia tego samego typu współdzielą pozycję. Ukrycie przyciskiem − i zapisanie układu wyłącza dany element ze wspólnego RGB. Nadal możesz otworzyć jego panel.
+- Na liście z lewej strony możesz włączyć klawiaturę, mysz, podkładkę, słuchawki, mikrofon, monitor, obudowę, płytę główną, kartę graficzną, RAM, wentylator, listwę LED, głośniki i kierownicę. Po wykryciu kilku myszy lub pasków LED otwórz edytor, przesuń każdy egzemplarz na osobne miejsce i zapisz układ. Fala uwzględni pozycję każdej z nich. Pozostałe typy mają po jednej pozycji. Do czasu przypisania konkretnych egzemplarzy urządzenia tego samego typu współdzielą pozycję. Ukrycie przyciskiem − i zapisanie układu wyłącza dany element ze wspólnego RGB. Nadal możesz otworzyć jego panel.
 - Przeciągnij element lub przesuń go strzałkami. Shift zwiększa krok. Pomarańczowy uchwyt w prawym dolnym rogu zachowuje proporcje. Przytrzymaj Shift podczas przeciągania uchwytu lub użyj przycisków pod mapą, żeby zmienić szerokość i wysokość osobno. Przesunięcie obudowy przesuwa także te widoczne podzespoły, których środki znajdują się w jej obrębie.
 - Użyj spacji lub **Podgląd fali**, aby zobaczyć przebieg od W przy bieżących pozycjach bez sterowania sprzętem. Edytor pozwala cofnąć ostatnie 32 zmiany przez Ctrl+Z. **Domyślny układ** można również cofnąć.
 - Użyj **Zapisz układ** lub Ctrl+S. Wspólny plik `%LOCALAPPDATA%\NGineHub\layout.json` ma wersjonowany format. Aplikacja zapisuje go przez atomową podmianę. Jeśli drugie okno zmieniło układ, przed zapisem otwórz edytor ponownie.
 
-W domyślnym układzie jedna jednostka to około 19 mm. Monitor z podstawą ma około 57 × 41 cm, a pełna klawiatura 42 × 14 cm. Obudowę widać z boku. Jako punkt odniesienia dla podzespołów posłużyły [płyta ATX Gigabyte](https://www.gigabyte.com/Motherboard/B550-GAMING-X-V2-rev-10-11-12/sp) i [karta Gainward z trzema wentylatorami](https://www.gainward.com/main/vgapro.php?id=1233&lang=en). Wymiary są przykładowe. Aktualizacja zachowuje zapisane pozycje i rozmiary. Nowe proporcje możesz sprawdzić przez **Domyślny układ** i zatwierdzić przez **Zapisz układ**.
+Edytor pokazuje współrzędne środka i wymiary w centymetrach. Przelicznik wynosi 1,905 cm na jednostkę siatki. Monitor z podstawą ma około 57 × 41 cm, a pełna klawiatura 42 × 14 cm. Obudowę widać z boku. Jako punkt odniesienia dla podzespołów posłużyły [płyta ATX Gigabyte](https://www.gigabyte.com/Motherboard/B550-GAMING-X-V2-rev-10-11-12/sp) i [karta Gainward z trzema wentylatorami](https://www.gainward.com/main/vgapro.php?id=1233&lang=en). Wymiary są przykładowe. Aktualizacja zachowuje zapisane pozycje i rozmiary. Nowe proporcje możesz sprawdzić przez **Domyślny układ** i zatwierdzić przez **Zapisz układ**.
 
 [Model](core/runtime/src/layout.rs) operuje na powierzchni 64 × 36 w jednostkach szerokości klawisza. Współrzędne X i Y określają środek elementu. [Edytor](core/ui/src/studio.rs) i [ilustracje](core/ui/src/device_art.rs) są w bibliotece GUI. Integracje używają `Layout::point` dla współrzędnych względnych oraz `Layout::strip` dla jednowymiarowej strefy. Silniki wczytują zmiany podczas synchronizacji i sprawdzają plik najwyżej raz na sekundę. Widoczność ilustracji na mapie sama w sobie nie oznacza obsługi sterownika.
 
@@ -120,10 +138,10 @@ Pasek na mapie wskazuje zdrowie gracza (`HEALTH`, `HP`, `PLAYER_HEALTH`, `PLAYER
 <details>
 <summary><strong>Podświetlenie Razer, GIGABYTE i Gainward</strong></summary>
 
-[RazeNGine](docs/review-razer.md) uruchamia prywatną sesję OpenRGB tylko gdy synchronizacja obejmuje obsługiwane peryferia Razer lub użytkownik wybierze sterowanie ręczne. Przełącznik **Dołącz podzespoły PC** dotyczy płyty, GPU i RAM. Dla klawiatur z matrycą kontrolera hub wykorzystuje położenie każdej diody. Przy braku geometrii rozkłada diody wzdłuż dłuższej osi urządzenia.
+[RazeNGine](docs/review-razer.md) uruchamia prywatną sesję OpenRGB tylko gdy synchronizacja obejmuje obsługiwane peryferia Razer lub użytkownik wybierze sterowanie ręczne. Przełącznik **Wspólne RGB → Urządzenia → Dołącz podzespoły PC** dotyczy płyty, GPU i RAM. Dla klawiatur z matrycą kontrolera hub wykorzystuje położenie każdej diody. Przy braku geometrii rozkłada diody wzdłuż dłuższej osi urządzenia.
 
 1. Otwórz panel. Identyfikacja płyty i pomiary GPU działają niezależnie od RGB. Przy niestandardowym VBIOS możesz oznaczyć kartę zgłaszaną jako Palit jako Gainward. Oryginalny odczyt pozostaje widoczny, a etykieta nie ma wpływu na komendy.
-2. Wybierz **Steruj podświetleniem**. Hub uruchamia własną, zweryfikowaną kopię OpenRGB na wolnym porcie lokalnym. Zamykanie innych programów sterujących tym samym kontrolerem ogranicza konflikty. Pierwsze użycie może pobrać około 22 MB. Wykrywanie może zresetować światła.
+2. Jeśli sesja tej integracji już działa, panel urządzenia wyświetli jej kontrolery. W innym przypadku wybierz **Podświetlenie** lub **Steruj podświetleniem** przy pierwszym użyciu. Hub sprawdza wspólną kopię OpenRGB w tle. Każda rodzina kontrolerów uruchamia odpowiednie detektory na wolnym porcie lokalnym. Zamykanie innych programów sterujących tym samym kontrolerem ogranicza konflikty. Pierwsze użycie może pobrać około 22 MB. Wykrywanie może zresetować światła.
 3. Wybierz kolor, potem **Wyślij kolor** obok właściwego kontrolera. Komunikat potwierdza wysłanie polecenia. Sprawdź diody na urządzeniu. Żeby po zakończeniu synchronizacji wrócić do wybranego koloru bazowego, wybierz **Ustaw tło**.
 
 [Opis działania, sterowniki i ograniczenia](docs/rgb.md) zawiera też informacje o opcjonalnym PawnIO. Sam odczyt nazwy modelu nie potwierdza obsługi jego diod.
@@ -146,8 +164,10 @@ Wyłączenie modułu zatrzymuje przetwarzanie i zwalnia skróty audio. Program z
 | --- | --- | --- |
 | Integracja urządzenia w dowolnym języku | [SDK integracji v1](sdk/README.md) · [Sample Light w C#](sdk/sample-light/Provider.cs) | `NGineHub-Integration-SDK.zip` |
 | Pokrętło, skrót lub kontroler USB do ChatMix | [API ChatMix v1](docs/chatmix.md) · [Klient w Pythonie](examples/chatmix.py) | `NGineHub-ChatMix-SDK.zip` |
+| Tekst, pasek postępu lub rysunek na ekranie OLED SteelSeries | [SDK OLED v1](sdk/oled/README.md) · [Przykład w Pythonie](sdk/oled/demo.py) | `NGineHub-OLED-SDK.zip` |
+| Wskaźnik z gry we Wspólnym RGB lub własne klatki na klawiaturze i myszy w SteelNgine | [SDK Game RGB](sdk/game-rgb/README.md) · [Przykład w Pythonie](sdk/game-rgb/demo.py) | `NGineHub-Game-RGB-SDK.zip` |
 
-Oba SDK używają protokołu JSON Lines. SDK i przykłady są dostępne na [licencji MIT](sdk/LICENSE).
+Przykłady OLED i Game RGB możesz sprawdzić bez sprzętu w Pythonie 3.11 lub nowszym, bez dodatkowych pakietów. Rozpakuj każde archiwum do osobnego folderu i uruchom w nim `python demo.py`. Aby zobaczyć efekt na urządzeniu, włącz **Treści aplikacji (OLED SDK)** dla wybranego ekranu lub wybierz **Gra** we **Wspólnym RGB**. Game RGB wysyła zdarzenia przez lokalne HTTP. Pozostałe SDK korzystają z JSON Lines.
 
 <details>
 <summary><strong>Uruchomienie integracji zewnętrznej</strong></summary>
@@ -211,6 +231,9 @@ Wymagane są Rust stable MSVC x64, Visual Studio Build Tools z C++ i Windows SDK
 ```powershell
 cargo fmt --all -- --check
 cargo test --workspace --locked
+python -B -m unittest discover -s sdk/oled
+python -B -m unittest discover -s sdk/game-rgb
+cargo test --workspace --locked --lib python_demo_server -- --ignored
 .\scripts\test-languages.ps1
 cargo build --workspace --release --locked
 .\scripts\build-windows.ps1 -SkipBuild
@@ -223,13 +246,17 @@ Buduj cały workspace, żeby aplikacja znalazła silniki i biblioteki obok swoje
 
 Uruchom `cargo run --locked -p nginehub --example preview -- --twins`. Program otworzy osobny profil z dwiema symulowanymi myszami. Wybierz **Układ 2D** i umieść je po obu stronach klawiatury. Ukryj jedną mysz i zapisz układ. Po **F5** we **Wspólnym RGB** tylko druga powinna być na liście uczestników. Wariant `--panels` w kompilacji debug udostępnia przykładową klawiaturę i mikser bez połączenia z silnikiem.
 
-[GitHub Actions](.github/workflows/windows.yml) testuje i buduje paczki Windows. Nowy tag `vX.Y.Z` w `matiserv/NGineHub` zgodny z wersją workspace uruchamia publikację instalatora, archiwum portable, obu SDK i sum SHA-256. Kompilacje gałęzi trafiają tylko do artefaktów zadania.
+[GitHub Actions](.github/workflows/windows.yml) testuje i buduje paczki Windows. Nowy tag `vX.Y.Z` w `matiserv/NGineHub` zgodny z wersją workspace uruchamia publikację instalatora, archiwum portable, czterech paczek SDK i sum SHA-256. Kompilacje gałęzi trafiają tylko do artefaktów zadania.
 
 </details>
 
+## Zgłaszanie błędów
+
+Po odtworzeniu problemu otwórz **Ustawienia → O programie → Raport diagnostyczny**. Wybierz **Podgląd raportu**, sprawdź jego treść i kliknij **Kopiuj raport**. Otwórz [formularz zgłoszenia na GitHubie](https://github.com/matiserv/NGineHub/issues/new?template=bug_report.yml), opisz kroki i wklej raport, jeśli chcesz go publicznie udostępnić. Samo otwarcie formularza nie przesyła raportu.
+
 ## Licencje
 
-[**MPL-2.0**](LICENSE) obejmuje NGineHub, wspólny rdzeń i oficjalne integracje. [**MIT**](sdk/LICENSE) obejmuje SDK integracji, SDK ChatMix i przykłady. Zewnętrzne składniki zachowują własne licencje. Zobacz [zakres licencji i zasady dystrybucji](docs/licenses.md).
+[**MPL-2.0**](LICENSE) obejmuje NGineHub, wspólny rdzeń i oficjalne integracje z poniższymi wyjątkami. [**MIT**](sdk/LICENSE) obejmuje SDK integracji, ChatMix, OLED i Game RGB, ich przykłady, [protokół OLED](core/runtime/src/oled_sdk.rs) oraz [wspólny transport przez potoki](core/runtime/src/sdk_pipe.rs). Zewnętrzne składniki zachowują własne licencje. Zobacz [zakres licencji i zasady dystrybucji](docs/licenses.md).
 
 Otwórz **Ustawienia → O programie**, aby sprawdzić numer wersji, przeczytać obie licencje offline lub otworzyć wykaz zależności dołączony do paczek Windows.
 

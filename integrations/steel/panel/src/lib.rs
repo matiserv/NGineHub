@@ -17,7 +17,7 @@ pub const INTEGRATION: Integration = Integration {
     name: "SteelNgine",
     vendor: "SteelSeries",
     icon: Icon::Headphones,
-    accent: 0xff783e,
+    accent: ngine_core::badge::Badge::Steel.accent(),
     description: || ngine_core::t!("hub.steel.summary"),
     mount: |tab, _, cx| panel::mount(tab, cx),
     startup: Some(steelngine_core::STARTUP),
@@ -31,6 +31,7 @@ pub const INTEGRATION: Integration = Integration {
     rgb: Some(ngine_ui::RgbSupport::Engine(|| {
         ngine_ui::link::ensure_engine(steelngine_core::ipc::connect, "steelngine-engine.exe")
     })),
+    input_profiles: false,
     game_events: true,
     features: &[ngine_ui::Feature {
         id: "audio",

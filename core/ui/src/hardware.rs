@@ -1,7 +1,7 @@
 //! Wspólny panel integracji udostępniających telemetrię i kontrolery RGB.
 //! Odczyt i zapis są oddzielne. Żadna operacja sprzętowa nie blokuje GPUI.
 mod driver;
-use crate::{DeviceKind, Integration, field::FieldEditor, widgets::*};
+use crate::{DeviceKind, Integration, OpenRgbPackage, field::FieldEditor, widgets::*};
 use gpui::{AnyView, App, Context, IntoElement, Render, Window, div, prelude::*, rgb};
 use ngine_core::{
     config::Rgb,
@@ -22,6 +22,7 @@ use std::{
 
 pub struct Reading {
     pub kind: DeviceKind,
+    pub shared_rgb: bool,
     pub instance: Option<String>,
     pub name: String,
     pub detail: String,
@@ -265,10 +266,38 @@ struct Snapshot {
     failure: Option<StartError>,
 }
 
+impl Snapshot {
+    // Brak telemetrii nie wyklucza kontrolera, np. karty bez odczytu NVIDIA.
+    fn supports_lighting(&self) -> bool {
+        self.readings.is_empty() || self.readings.iter().any(|r| r.shared_rgb)
+    }
+
+    fn refresh(&mut self, readings: Result<Vec<Reading>, &'static str>, selection: &Selection) {
+        self.error = readings.as_ref().err().copied();
+        self.readings = readings
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|r| selection.includes(r.kind.art(), r.instance.as_deref()))
+            .collect();
+        self.failure = None;
+        self.devices.clear();
+        self.selected_zones.clear();
+        if !self.supports_lighting() {
+            self.session = None;
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Page {
     Hardware,
     Lighting,
+}
+
+impl Page {
+    fn should_connect(self, active: bool, package: OpenRgbPackage, failed: bool) -> bool {
+        active || (self == Self::Lighting && package == OpenRgbPackage::Ready && !failed)
+    }
 }
 
 enum State {
@@ -280,6 +309,14 @@ enum State {
     Error(usize),
 }
 
+struct Rescan(Family);
+impl gpui::Global for Rescan {}
+
+/// Ponownie odczytaj geometrię stref po zmianie liczby LED w integracji.
+pub fn rescan(family: Family, cx: &mut App) {
+    cx.set_global(Rescan(family));
+}
+
 struct Panel {
     integration: &'static Integration,
     hardware: Hardware,
@@ -288,7 +325,9 @@ struct Panel {
     selection: Selection,
     usb_board: bool,
     snapshot: Snapshot,
+    settings: Option<AnyView>,
     state: State,
+    rescan_pending: bool,
     driver: driver::Driver,
     palette: Rc<RefCell<Palette>>,
     labels: std::collections::BTreeSet<String>,
@@ -314,7 +353,7 @@ impl std::ops::DerefMut for Panel {
     }
 }
 
-fn settings() -> std::io::Result<std::path::PathBuf> {
+fn labels_path() -> std::io::Result<std::path::PathBuf> {
     Ok(std::env::current_exe()?.with_file_name("device-labels.txt"))
 }
 
@@ -324,8 +363,19 @@ pub fn mount(
     category: Option<&str>,
     cx: &mut App,
 ) -> AnyView {
+    mount_with_settings(integration, hardware, category, None, cx)
+}
+
+/// Integracja udostępnia własne ustawienia pomiędzy odczytem stanu i RGB.
+pub fn mount_with_settings(
+    integration: &'static Integration,
+    hardware: Hardware,
+    category: Option<&str>,
+    settings: Option<AnyView>,
+    cx: &mut App,
+) -> AnyView {
     cx.new(|cx| {
-        let labels = settings()
+        let labels = labels_path()
             .and_then(std::fs::read_to_string)
             .unwrap_or_default();
         let mut panel = Panel {
@@ -339,16 +389,37 @@ pub fn mount(
             },
             usb_board: false,
             snapshot: Snapshot::default(),
+            settings,
             state: State::Ready,
+            rescan_pending: false,
             driver: driver::Driver::new(),
             palette: palette(hardware.family, cx),
             labels: labels.lines().map(String::from).collect(),
             save_failed: false,
         };
+        cx.observe_global::<Rescan>(|panel, cx| {
+            if cx.global::<Rescan>().0 != panel.hardware.family {
+                return;
+            }
+            if cx
+                .global::<crate::sync::Services>()
+                .stop(panel.integration.id)
+            {
+                cx.global::<crate::Navigation>().apply_rgb();
+            }
+            panel.rescan_pending = true;
+            panel.finish_rescan(cx);
+        })
+        .detach();
         cx.observe_global::<crate::host::Refresh>(Panel::refresh)
             .detach();
         cx.observe_global::<crate::sync::Services>(|_, cx| cx.notify())
             .detach();
+        cx.observe_global::<OpenRgbPackage>(|panel, cx| {
+            panel.resume_lighting(cx);
+            cx.notify();
+        })
+        .detach();
         panel.refresh(cx);
         panel
     })
@@ -362,6 +433,13 @@ impl Panel {
                 self.state,
                 State::Reading | State::Connecting | State::Applying(_)
             )
+    }
+
+    fn finish_rescan(&mut self, cx: &mut Context<Self>) {
+        if self.rescan_pending && !self.busy() {
+            self.rescan_pending = false;
+            self.refresh(cx);
+        }
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
@@ -384,19 +462,16 @@ impl Panel {
                 .await;
             let _ = panel.update(cx, |panel, cx| {
                 panel.usb_board = usb;
-                panel.snapshot.error = readings.as_ref().err().copied();
-                panel.snapshot.readings = readings
-                    .unwrap_or_default()
-                    .into_iter()
-                    .filter(|r| {
-                        panel
-                            .selection
-                            .includes(r.kind.art(), r.instance.as_deref())
-                    })
-                    .collect();
+                panel.snapshot.refresh(readings, &panel.selection);
                 panel.state = State::Ready;
-                if panel.snapshot.session.is_some() {
+                // Odczyt stref rozpocznie się po odczycie telemetrii.
+                panel.rescan_pending = false;
+                if !panel.snapshot.supports_lighting() {
+                    panel.page = Page::Hardware;
+                } else if panel.snapshot.session.is_some() {
                     panel.connect(cx);
+                } else {
+                    panel.resume_lighting(cx);
                 }
                 cx.notify();
             });
@@ -404,14 +479,44 @@ impl Panel {
         .detach();
     }
 
-    /// Samo oglądanie telemetrii nie uruchamia detektorów. Podczas
-    /// inicjalizacji niektóre płyty resetują ustawienia kontrolera RGB.
+    /// Odczyt stref z działającej sesji nie uruchamia ponownie detektorów.
+    /// Nowy skan może zresetować światła, więc wymaga wejścia w podświetlenie.
+    fn resume_lighting(&mut self, cx: &mut Context<Self>) {
+        if self.busy() || self.snapshot.session.is_some() || !self.snapshot.supports_lighting() {
+            return;
+        }
+        let sessions = &cx.global::<crate::sync::Services>().sessions;
+        self.snapshot.session = sessions.active(self.hardware.family);
+        let ready = OpenRgbPackage::current(cx) == OpenRgbPackage::Ready;
+        if ready && matches!(self.snapshot.failure, Some(StartError::Package)) {
+            self.snapshot.failure = None;
+        }
+        if self.page.should_connect(
+            self.snapshot.session.is_some(),
+            OpenRgbPackage::current(cx),
+            self.snapshot.failure.is_some(),
+        ) {
+            self.connect(cx);
+        }
+    }
+
+    fn open_lighting(&mut self, cx: &mut Context<Self>) {
+        if !self.snapshot.supports_lighting() {
+            return;
+        }
+        self.page = Page::Lighting;
+        if self.snapshot.session.is_none() {
+            self.connect(cx);
+        }
+    }
+
     fn connect(&mut self, cx: &mut Context<Self>) {
-        if self.busy() {
+        if self.busy() || !self.snapshot.supports_lighting() {
             return;
         }
         self.state = State::Connecting;
         let hardware = self.hardware;
+        let sessions = cx.global::<crate::sync::Services>().sessions.clone();
         let existing = self.snapshot.session.take();
         let selected = self.selection.clone();
         cx.spawn(async move |panel, cx| {
@@ -419,7 +524,7 @@ impl Panel {
                 .background_spawn(async move {
                     let session = match existing {
                         Some(session) => session,
-                        None => crate::sync::session(hardware.family)?,
+                        None => sessions.acquire(hardware.family, || true)?,
                     };
                     let devices: Vec<_> = session
                         .discover_zones()
@@ -454,6 +559,7 @@ impl Panel {
                     }
                 }
                 panel.state = State::Ready;
+                panel.finish_rescan(cx);
                 cx.notify();
             });
         })
@@ -545,6 +651,7 @@ impl Panel {
                 } else {
                     State::Error(index)
                 };
+                panel.finish_rescan(cx);
                 cx.notify();
             });
         })
@@ -557,7 +664,7 @@ impl Panel {
             labels.insert(id.to_owned());
         }
         let text = labels.iter().cloned().collect::<Vec<_>>().join("\n");
-        self.save_failed = settings()
+        self.save_failed = labels_path()
             .and_then(|path| std::fs::write(path, text))
             .is_err();
         if !self.save_failed {
@@ -728,29 +835,53 @@ impl Panel {
 
     fn lighting(&self, cx: &mut Context<Self>) -> gpui::Div {
         let mut rows = card(t!("hub.rgb.title"));
+        let package = OpenRgbPackage::current(cx);
         if matches!(self.state, State::Connecting) {
-            return rows.child(hint(t!("hub.rgb.connecting")));
+            return rows.child(hint(if package == OpenRgbPackage::Preparing {
+                t!("hub.devices.preparing")
+            } else {
+                t!("hub.rgb.connecting")
+            }));
         }
         if self.snapshot.session.is_none() {
+            match package {
+                OpenRgbPackage::Checking => return rows.child(hint(t!("hub.rgb.checking"))),
+                OpenRgbPackage::Preparing => return rows.child(hint(t!("hub.devices.preparing"))),
+                OpenRgbPackage::Ready if self.snapshot.failure.is_none() => {
+                    return row()
+                        .gap_3()
+                        .flex_wrap()
+                        .child(primary(
+                            "open-lighting",
+                            Icon::Lamp,
+                            t!("hub.rgb.title"),
+                            cx,
+                            Self::open_lighting,
+                        ))
+                        .child(hint(t!("hub.rgb.scan")));
+                }
+                _ => {}
+            }
             if let Some(error) = &self.snapshot.failure {
                 let message = match error {
                     StartError::Package => t!("hub.rgb.package"),
                     StartError::Server => t!("hub.rgb.offline"),
                 };
                 rows = rows.child(warning(message));
+            } else if package == OpenRgbPackage::Failed {
+                rows = rows.child(warning(t!("hub.rgb.package")));
+            } else {
+                rows = rows.child(hint(t!("hub.rgb.download")));
             }
             return rows
-                .child(hint(t!("hub.rgb.automatic")))
+                .child(hint(t!("hub.rgb.scan")))
                 .child(row().child(button_with(
                     "connect",
-                    Icon::Motion,
+                    Icon::Lamp,
                     t!("hub.rgb.connect"),
                     !self.busy(),
                     cx,
-                    |panel, cx| {
-                        panel.page = Page::Lighting;
-                        panel.connect(cx);
-                    },
+                    Self::open_lighting,
                 )));
         }
         if self.snapshot.devices.is_empty() {
@@ -761,9 +892,7 @@ impl Panel {
             };
             return rows.child(warning(message));
         }
-        rows = rows
-            .child(hint(t!("hub.rgb.info")))
-            .child(hint(t!("hub.rgb.base_hint")));
+        rows = rows.child(hint(t!("hub.rgb.base_hint")));
         if self.palette.borrow().error {
             rows = rows.child(warning(t!("hub.save_error")));
         }
@@ -814,62 +943,73 @@ impl Render for Panel {
             t!("hub.rgb.refresh"),
             !self.busy(),
             cx,
-            Self::refresh,
-        ));
-        let side = sidebar(
-            &[
-                (
-                    Page::Hardware,
-                    t!("hub.hardware.title"),
-                    self.integration.icon,
-                    self.integration.vendor,
-                ),
-                (
-                    Page::Lighting,
-                    t!("hub.rgb.title"),
-                    Icon::Lamp,
-                    self.integration.vendor,
-                ),
-            ],
-            self.page,
-            cx,
-            |panel, page, _| {
-                panel.close_picker();
-                panel.page = page;
+            |panel, cx| {
+                if panel.snapshot.supports_lighting() {
+                    OpenRgbPackage::check(cx);
+                }
+                panel.refresh(cx);
             },
-        );
+        ));
+        let lighting = self.snapshot.supports_lighting();
         let mut content = panel_page().child(head);
         if matches!(self.state, State::Reading) {
             content = content.child(hint(t!("hub.rgb.read")));
-        } else if self.page == Page::Hardware && self.selection.kind.is_none() {
-            content = content.child(self.hardware(cx));
-            if self.snapshot.session.is_none() {
-                content = content.child(self.lighting(cx));
-            } else {
+        } else {
+            let overview = self.page == Page::Hardware && self.selection.kind.is_none();
+            if overview || self.selection.kind.is_some() || !lighting {
+                content = content
+                    .child(self.hardware(cx))
+                    .children(self.settings.clone());
+            }
+            if lighting && overview && self.snapshot.session.is_some() {
                 content = content.child(row().child(primary(
                     "open-lighting",
                     Icon::Lamp,
                     t!("hub.rgb.title"),
                     cx,
-                    |panel, _| panel.page = Page::Lighting,
+                    Self::open_lighting,
                 )));
-            }
-        } else {
-            if self.selection.kind.is_some() {
-                content = content.child(self.hardware(cx));
-            }
-            content = content.child(self.lighting(cx));
-            if self.hardware.family == Family::Gigabyte
-                && !self.usb_board
-                && self.snapshot.session.is_some()
-                && self.snapshot.devices.is_empty()
-            {
-                content = content.child(self.driver_options(cx));
+            } else if lighting {
+                content = content.child(self.lighting(cx));
+                if self.hardware.family == Family::Gigabyte
+                    && !self.usb_board
+                    && self.snapshot.session.is_some()
+                    && self.snapshot.devices.is_empty()
+                {
+                    content = content.child(self.driver_options(cx));
+                }
             }
         }
         let scroll = if let Some(kind) = self.selection.kind {
             device_page(kind.id(), content)
+        } else if !lighting {
+            device_page("hardware", content)
         } else {
+            let side = sidebar(
+                &[
+                    (
+                        Page::Hardware,
+                        t!("hub.hardware.title"),
+                        self.integration.icon,
+                        self.integration.vendor,
+                    ),
+                    (
+                        Page::Lighting,
+                        t!("hub.rgb.title"),
+                        Icon::Lamp,
+                        self.integration.vendor,
+                    ),
+                ],
+                self.page,
+                cx,
+                |panel, page, cx| {
+                    panel.close_picker();
+                    panel.page = page;
+                    if page == Page::Lighting {
+                        panel.resume_lighting(cx);
+                    }
+                },
+            );
             panel_layout(side, format!("{:?}", self.page), content)
         }
         .track_focus(&self.focus)
@@ -897,6 +1037,79 @@ impl Render for Panel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn mouse(id: &str, shared_rgb: bool) -> Reading {
+        Reading {
+            kind: DeviceKind::Mouse,
+            instance: Some(id.into()),
+            shared_rgb,
+            name: id.into(),
+            detail: String::new(),
+            alias: None,
+        }
+    }
+
+    #[test]
+    fn usb_only_selection_hides_lighting_even_with_another_rgb_mouse() {
+        let readings = || Ok(vec![mouse("usb", false), mouse("rgb", true)]);
+        let mut snapshot = Snapshot::default();
+        snapshot.refresh(readings(), &Selection::default());
+        assert!(snapshot.supports_lighting());
+        let selected = Selection {
+            kind: Some(DeviceKind::Mouse),
+            instance: Some("usb".into()),
+        };
+        snapshot.refresh(readings(), &selected);
+        assert_eq!(snapshot.readings.len(), 1);
+        assert!(!snapshot.supports_lighting());
+        snapshot.refresh(readings(), &selected);
+        assert!(!snapshot.supports_lighting());
+    }
+
+    #[test]
+    fn usb_only_refresh_clears_stale_controls_and_missing_telemetry_allows_rgb() {
+        let mut snapshot = Snapshot {
+            failure: Some(StartError::Server),
+            ..Snapshot::default()
+        };
+        snapshot.devices.push(Identified {
+            device: Controller::default(),
+            zones: Vec::new(),
+            instance: Some("old".into()),
+        });
+        snapshot.selected_zones.insert(
+            0,
+            LedZone {
+                name: "Logo".into(),
+                start: 0,
+                count: 1,
+            },
+        );
+        let all = Selection::default();
+        snapshot.refresh(Ok(vec![mouse("a", false), mouse("b", false)]), &all);
+        assert!(!snapshot.supports_lighting());
+        assert!(snapshot.failure.is_none());
+        assert!(snapshot.devices.is_empty());
+        assert!(snapshot.selected_zones.is_empty());
+        snapshot.refresh(Ok(Vec::new()), &all);
+        assert!(snapshot.supports_lighting());
+        snapshot.refresh(Err("telemetry"), &all);
+        assert!(snapshot.supports_lighting());
+        assert_eq!(snapshot.error, Some("telemetry"));
+    }
+
+    #[test]
+    fn lighting_reuses_the_session_without_starting_detection_on_a_passive_page() {
+        use OpenRgbPackage::*;
+        assert!(Page::Hardware.should_connect(true, Ready, false));
+        assert!(Page::Hardware.should_connect(true, Checking, false));
+        assert!(!Page::Hardware.should_connect(false, Ready, false));
+        assert!(Page::Lighting.should_connect(false, Ready, false));
+        assert!(!Page::Lighting.should_connect(false, Ready, true));
+        for state in [Missing, Failed, Preparing, Checking] {
+            assert!(!Page::Lighting.should_connect(false, state, false));
+        }
+    }
 
     #[test]
     fn selection_applies_to_both_telemetry_and_controller_targets() {

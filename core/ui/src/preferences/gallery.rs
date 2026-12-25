@@ -7,7 +7,8 @@ use ngine_core::i18n::label;
 use ngine_core::layout::{HEIGHT, WIDTH};
 use ngine_core::moment::Spark;
 
-const GAME: usize = Effect::GROUPS.len();
+const IMAGE: usize = Effect::GROUPS.len();
+const GAME: usize = IMAGE + 1;
 
 fn effect_count(game: bool) -> usize {
     static COUNT: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
@@ -15,6 +16,9 @@ fn effect_count(game: bool) -> usize {
 }
 
 fn group(index: usize) -> Vec<(SyncMode, &'static str)> {
+    if index == IMAGE {
+        return vec![(SyncMode::Image, t!("hub.image.title"))];
+    }
     if index == GAME {
         return vec![(SyncMode::Game, "GameSense")];
     }
@@ -65,6 +69,7 @@ pub(super) fn group_of(mode: SyncMode) -> usize {
         }
         SyncMode::Audio => 3,
         SyncMode::Game => GAME,
+        SyncMode::Image => IMAGE,
         SyncMode::Effect(e) => Effect::GROUPS
             .iter()
             .position(|(_, list)| list.iter().any(|(effect, _)| *effect == e))
@@ -105,7 +110,11 @@ pub(super) fn strip(frame: &SyncFrame, start: desk::Point) -> gpui::Div {
         };
         hex(frame.at(point))
     });
-    div().h(px(15.)).child(pixels(colors, 2.))
+    div()
+        .h(px(9.))
+        .rounded_sm()
+        .overflow_hidden()
+        .child(pixels(colors, 1.))
 }
 
 /// Statyczne próbki nie uruchamiają dodatkowych zegarów ani źródeł dźwięku.
@@ -177,25 +186,67 @@ fn thumbnail(mode: SyncMode) -> [u32; 10] {
         .map_or([TRACK; 10], |(_, colors)| *colors)
 }
 
-fn modes(group_index: usize, active: SyncMode, cx: &mut Context<Settings>) -> gpui::Div {
-    let list = group(group_index)
-        .into_iter()
-        .enumerate()
-        .map(|(i, (mode, name))| {
+fn modes(
+    group_index: usize,
+    active: SyncMode,
+    columns: usize,
+    cx: &mut Context<Settings>,
+) -> gpui::Div {
+    let mut gallery = column().gap_2();
+    for (n, line) in group(group_index).chunks(columns).enumerate() {
+        let mut items = row().gap_2();
+        for (j, &(mode, name)) in line.iter().enumerate() {
+            let selected = active == mode;
             let sample = div()
-                .w(px(30.))
-                .h(px(11.))
-                .child(pixels(thumbnail(mode), 0.5));
-            let content = row().gap_2().child(sample).child(name);
-            tile_content(
-                format!("rgb-mode-{group_index}-{i}"),
-                content,
-                active == mode,
-                cx,
-                move |view, cx| view.choose(mode, cx),
-            )
-        });
-    div().flex().flex_wrap().gap_2().children(list)
+                .h(px(7.))
+                .rounded_sm()
+                .overflow_hidden()
+                .child(pixels(thumbnail(mode), 1.));
+            items = items.child(
+                column()
+                    .spatial_id(format!("rgb-mode-{group_index}-{}", n * columns + j), cx)
+                    .flex_1()
+                    .min_w_0()
+                    .justify_center()
+                    .gap_2()
+                    .px_3()
+                    .py_2()
+                    .rounded_md()
+                    .border_1()
+                    .cursor_pointer()
+                    .border_color(rgb(if selected { ACCENT } else { LINE }))
+                    .bg(if selected {
+                        faded(ACCENT, 0.12)
+                    } else {
+                        faded(BACKGROUND, 0.68)
+                    })
+                    .hover(|style| style.border_color(rgb(ACCENT)))
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.choose(mode, cx);
+                        cx.notify();
+                    }))
+                    .child(
+                        row()
+                            .gap_1()
+                            .justify_between()
+                            .child(div().min_w_0().text_size(px(13.)).truncate().child(name))
+                            .when(selected, |v| v.child(icon(Icon::Check, 14., ACCENT))),
+                    )
+                    .child(sample),
+            );
+        }
+        for _ in line.len()..columns {
+            items = items.child(
+                div()
+                    .flex_1()
+                    .px_3()
+                    .border_1()
+                    .border_color(faded(LINE, 0.)),
+            );
+        }
+        gallery = gallery.child(items);
+    }
+    gallery
 }
 
 impl Settings {
@@ -208,7 +259,7 @@ impl Settings {
         }
     }
 
-    pub(super) fn effect(&self, cx: &mut Context<Self>) -> gpui::Div {
+    pub(super) fn effect(&self, columns: usize, cx: &mut Context<Self>) -> gpui::Div {
         use SyncMode::{Game, Rainbow, Sweep, Wave};
         let profile = self.draft;
         let mode = profile.mode;
@@ -217,6 +268,7 @@ impl Settings {
             .enumerate()
             .map(|(i, (name, _))| (i, label(name)))
             .collect();
+        groups.push((IMAGE, t!("hub.image.title")));
         if self.entries.iter().any(|entry| entry.game_events) || mode == Game {
             groups.push((GAME, t!("hub.sync.game")));
         }
@@ -225,12 +277,33 @@ impl Settings {
             .find(|(m, _)| *m == mode)
             .map(|(_, title)| title)
             .unwrap_or_default();
-        let category = tiles("rgb-group", self.group, &groups, cx, |view, n, cx| {
-            view.group = n;
-            if n == GAME {
-                view.choose(SyncMode::Game, cx);
-            }
-        });
+        let category = row()
+            .gap_1()
+            .flex_wrap()
+            .children(groups.iter().map(|&(n, name)| {
+                let selected = self.group == n;
+                row()
+                    .spatial_id(format!("rgb-group-{n}"), cx)
+                    .h(px(30.))
+                    .px_2()
+                    .rounded_md()
+                    .cursor_pointer()
+                    .text_size(px(13.))
+                    .whitespace_nowrap()
+                    .text_color(rgb(if selected { ACCENT } else { TEXT_DIM }))
+                    .when(selected, |v| v.bg(faded(ACCENT, 0.13)))
+                    .hover(|style| style.bg(rgb(RAISED)).text_color(rgb(TEXT)))
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.group = n;
+                        if n == IMAGE {
+                            view.choose(SyncMode::Image, cx);
+                        } else if n == GAME {
+                            view.choose(SyncMode::Game, cx);
+                        }
+                        cx.notify();
+                    }))
+                    .child(name)
+            }));
         let mut card = card_with(
             t!("hub.sync.gallery", effect_count(groups.len() > GAME)),
             row()
@@ -247,10 +320,13 @@ impl Settings {
                 .child(div().text_color(rgb(ACCENT)).child(current)),
         )
         .child(category);
-        if self.group != GAME {
-            card = card.child(modes(self.group, mode, cx));
+        if self.group < IMAGE {
+            card = card.child(modes(self.group, mode, columns, cx));
         }
         card = card.child(divider());
+        if mode == SyncMode::Image {
+            card = card.child(self.image_controls(cx));
+        }
         if mode == Game {
             card = card.child(hint(t!("hub.sync.game_help")));
             if self.current.enabled && self.draft == self.current {
@@ -301,7 +377,10 @@ impl Settings {
                 |view, index, _| view.draft.palette = Palette::ALL[index].0,
             ));
         }
-        if custom || (mode != Rainbow && (!palettes || profile.palette == Palette::Own)) {
+        if custom
+            || (!matches!(mode, Rainbow | SyncMode::Image)
+                && (!palettes || profile.palette == Palette::Own))
+        {
             let name = if custom {
                 t!("hub.tint.primary")
             } else if mode == Game {
@@ -343,7 +422,10 @@ impl Settings {
                 );
             }
         }
-        if custom || (mode != Rainbow && (!palettes || profile.palette == Palette::Own)) {
+        if custom
+            || (!matches!(mode, Rainbow | SyncMode::Image)
+                && (!palettes || profile.palette == Palette::Own))
+        {
             card = card.child(colors);
         }
         let mut slider_row = row().gap_4();
@@ -365,7 +447,10 @@ impl Settings {
             profile.brightness,
             |p, v| p.brightness = v,
         ));
-        if mode.animated() && mode != Game {
+        if mode.animated()
+            && mode != Game
+            && (mode != SyncMode::Image || (!profile.screen && self.media.animated()))
+        {
             slider_row = slider_row.child(control(
                 "speed",
                 t!("steel.lighting.speed"),
@@ -426,6 +511,7 @@ impl Settings {
         if matches!(
             mode,
             Wave | Rainbow
+                | SyncMode::Image
                 | SyncMode::Ambient(_)
                 | SyncMode::Effect(
                     Effect::Gradient
@@ -540,7 +626,11 @@ mod tests {
                     };
                     let frame =
                         SyncFrame::from_impulses(profile, Layout::default(), vec![event], millis)
-                            .with_game_level(Some(0.75));
+                            .with_game_level(Some(0.75))
+                            .with_image((mode == SyncMode::Image).then(|| {
+                                use desk::media::{ImageFrame, PIXELS};
+                                ImageFrame::from_rgba(vec![255; PIXELS]).unwrap()
+                            }));
                     for x in (0..=64).step_by(2) {
                         for y in (0..=36).step_by(3) {
                             let rgb = frame.at(desk::Point {
@@ -570,6 +660,6 @@ mod tests {
             }
         }
         assert_eq!(seen.len(), effect_count(true));
-        assert_eq!(seen.len(), 48);
+        assert_eq!(seen.len(), 49);
     }
 }

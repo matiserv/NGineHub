@@ -967,7 +967,7 @@ impl App {
         if let Some(image) = station {
             let _ = self.station.send(station::Command::Screen(image));
         }
-        if let Some(Some(image)) = keyboard {
+        if let Some(image) = keyboard {
             let _ = self.keyboard.send(keyboard::Command::Screen(image));
         }
 

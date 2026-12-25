@@ -1305,7 +1305,7 @@ fn navigation<T: Copy + PartialEq + 'static, P: 'static>(
             row()
                 .spatial_id(("section", index), cx)
                 .gap_2()
-                .h(px(if horizontal { 32. } else { 29. }))
+                .h(px(if horizontal { 32. } else { 27. }))
                 .flex_none()
                 .text_size(px(13.))
                 .px_2()

@@ -27,6 +27,7 @@ pub enum SyncMode {
     Rainbow,
     Sweep,
     Game,
+    Image,
     Ambient(Ambient),
     Impact(Impact),
     /// Wzór współdzielony z edytorem klawiatury.
@@ -85,6 +86,9 @@ pub struct SyncProfile {
     /// Niezależna zgoda na przekazywanie kolorów do OpenRGB.
     pub pc: bool,
     pub mode: SyncMode,
+    /// Mały plik klatek wybrany w edytorze. Oryginalna ścieżka pozostaje prywatna.
+    pub image_id: u64,
+    pub screen: bool,
     pub color: Rgb,
     pub accent: Rgb,
     pub background: Rgb,
@@ -110,6 +114,8 @@ impl Default for SyncProfile {
             enabled: false,
             pc: false,
             mode: SyncMode::Desk,
+            image_id: 0,
+            screen: false,
             color: Rgb(255, 80, 40),
             accent: Rgb(60, 135, 255),
             background: Rgb::default(),
@@ -152,7 +158,7 @@ impl SyncProfile {
         Self::read(&path("desk.json")?)
     }
 
-    fn read(path: &Path) -> io::Result<Self> {
+    pub(super) fn read(path: &Path) -> io::Result<Self> {
         let file = match File::open(path) {
             Ok(file) => file,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Self::default()),
@@ -199,8 +205,12 @@ impl SyncProfile {
     }
 
     pub fn save(&self) -> io::Result<()> {
+        self.save_to(&path("desk.json")?)
+    }
+
+    pub(super) fn save_to(&self, path: &Path) -> io::Result<()> {
         self.validate()?;
-        replace(&path("desk.json")?, &serde_json::to_vec_pretty(self)?)
+        replace(path, &serde_json::to_vec_pretty(self)?)
     }
 }
 
@@ -284,6 +294,7 @@ pub struct SyncFrame {
     phase: f32,
     audio: f32,
     game: Option<f32>,
+    image: Option<super::media::ImageFrame>,
     pattern: Option<Lighting>,
     lane: Option<Lane>,
     paths: Vec<Lane>,
@@ -361,8 +372,14 @@ impl SyncFrame {
             seconds,
             audio,
             game: None,
+            image: None,
             pattern,
         }
+    }
+
+    pub fn with_image(mut self, image: Option<super::media::ImageFrame>) -> Self {
+        self.image = image;
+        self
     }
 
     pub fn with_game_level(mut self, level: Option<f32>) -> Self {
@@ -437,6 +454,13 @@ impl SyncFrame {
         if profile.route.enabled {
             profile.axis = Axis::Across;
         }
+        if let Some(image) = &self.image
+            && profile.mode == SyncMode::Image
+        {
+            return image
+                .sample(&profile, at, background)
+                .scale(profile.brightness);
+        }
         if let Some(light) = &self.pattern {
             let light = Lighting {
                 background,
@@ -485,6 +509,7 @@ impl SyncFrame {
         let along = || crate::effects::desktop_axis(at, profile.axis);
         match profile.mode {
             SyncMode::Solid => color,
+            SyncMode::Image => background,
             SyncMode::Breathe => pulse(0.0),
             SyncMode::Wave => pulse(along()),
             SyncMode::Desk => ripple(at, events, color, background),
@@ -536,6 +561,7 @@ pub struct SyncClock {
     layout: LayoutCache,
     input: Option<DeskInput>,
     audio: AudioEnvelope,
+    media: super::media::Input,
 }
 
 #[derive(Default)]
@@ -564,6 +590,7 @@ impl SyncClock {
         let profile = self.profile.current();
         if !profile.enabled || !accepts(self.layout.current()) {
             self.input = None;
+            self.media = Default::default();
             self.audio = AudioEnvelope::default();
             return None;
         }
@@ -592,6 +619,7 @@ impl SyncClock {
         } else {
             self.audio = AudioEnvelope::default();
         }
+        frame.image = self.media.frame(&profile, now);
         if profile.mode == SyncMode::Game {
             frame.game = game::current().level();
         }

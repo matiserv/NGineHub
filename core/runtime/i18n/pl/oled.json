@@ -1,4 +1,6 @@
 {
+  "oled.sdk": "Treści aplikacji (OLED SDK)",
+  "oled.sdk_hint": "Zezwól lokalnym aplikacjom na tymczasowe wyświetlanie tekstu i grafiki. Po wygaśnięciu treści wróci zwykły widok.",
   "oled.transition.cut": "Od razu",
   "oled.transition.slide": "Przesunięcie",
   "oled.transition.rise": "Wjazd z dołu",

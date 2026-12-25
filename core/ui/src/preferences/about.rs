@@ -110,6 +110,8 @@ impl Settings {
         };
         panel_page()
             .child(project)
+            .child(banner(t!("hub.about.hardware_risk")))
+            .child(self.diagnostics_card(cx))
             .child(licenses.child(license_row(
                 t!("hub.about.third_party"),
                 t!("hub.about.notices"),

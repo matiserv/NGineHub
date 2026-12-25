@@ -6,7 +6,8 @@ use gpui::{
 };
 use ngine_core::{layout::Layout, t};
 use ngine_ui::{
-    DeviceKind, Inventory, Navigation, Report, RgbSupport, device_art::device, widgets::*,
+    DeviceKind, Inventory, Navigation, OpenRgbPackage, Report, RgbSupport, device_art::device,
+    widgets::*,
 };
 
 enum Updates {
@@ -16,30 +17,23 @@ enum Updates {
     Result(Result<Status, update::Error>),
 }
 
-#[derive(Clone, Copy, PartialEq, Default)]
-enum Package {
-    #[default]
-    Idle,
-    Preparing,
-    Ready,
-    Failed,
-}
-
 struct Home {
     nav: Navigation,
     update: Updates,
-    package: Package,
     expanded: Option<(u64, usize)>,
     save_failed: bool,
 }
 
 pub fn mount(nav: Navigation, cx: &mut App) -> AnyView {
-    cx.new(|_| Home {
-        nav,
-        update: Updates::Idle,
-        package: Package::default(),
-        expanded: None,
-        save_failed: false,
+    cx.new(|cx| {
+        cx.observe_global::<OpenRgbPackage>(|_, cx| cx.notify())
+            .detach();
+        Home {
+            nav,
+            update: Updates::Idle,
+            expanded: None,
+            save_failed: false,
+        }
     })
     .into()
 }
@@ -126,37 +120,18 @@ impl Home {
             .into_any_element()
     }
 
-    fn prepare_package(&mut self, cx: &mut Context<Self>) {
-        if self.package == Package::Preparing {
-            return;
-        }
-        self.package = Package::Preparing;
-        cx.spawn(async move |home, cx| {
-            let result = cx
-                .background_spawn(async { ngine_core::openrgb::prepare_package() })
-                .await;
-            let _ = home.update(cx, |home, cx| {
-                home.package = if result.is_ok() {
-                    Package::Ready
-                } else {
-                    Package::Failed
-                };
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
     fn requirements(&self, report: &Report, cx: &mut Context<Self>) -> gpui::Div {
         let entry = report.entry;
         let mut info = column().gap_2().child(divider());
         let note = match entry.rgb {
-            Some(RgbSupport::Controller(_)) => t!("hub.rgb.automatic"),
-            Some(RgbSupport::External) => t!("hub.sdk.intro"),
-            Some(RgbSupport::Engine(_)) => t!("hub.devices.engine"),
-            _ => t!("hub.devices.embedded"),
+            Some(RgbSupport::Controller(_)) => None,
+            Some(RgbSupport::External) => Some(t!("hub.sdk.intro")),
+            Some(RgbSupport::Engine(_)) => Some(t!("hub.devices.engine")),
+            _ => Some(t!("hub.devices.embedded")),
         };
-        info = info.child(hint(note));
+        if let Some(note) = note {
+            info = info.child(hint(note));
+        }
         if report.device.kind == DeviceKind::Wheel {
             info = info.child(warning(t!("hub.devices.wheel")));
         }
@@ -172,14 +147,19 @@ impl Home {
         if report.device.shared_rgb {
             let mut shortcuts = row().gap_2().flex_wrap();
             if matches!(entry.rgb, Some(RgbSupport::Controller(_))) {
-                match self.package {
-                    Package::Preparing => info = info.child(hint(t!("hub.devices.preparing"))),
-                    Package::Ready => {
+                match OpenRgbPackage::current(cx) {
+                    OpenRgbPackage::Checking => info = info.child(hint(t!("hub.rgb.checking"))),
+                    OpenRgbPackage::Preparing => {
+                        info = info.child(hint(t!("hub.devices.preparing")))
+                    }
+                    OpenRgbPackage::Ready => {
                         info = info.child(hint(t!("hub.devices.ready")).text_color(rgb(GOOD)))
                     }
                     state => {
-                        if state == Package::Failed {
+                        if state == OpenRgbPackage::Failed {
                             info = info.child(warning(t!("hub.rgb.package")));
+                        } else {
+                            info = info.child(hint(t!("hub.rgb.download")));
                         }
                         shortcuts = shortcuts.child(button_with(
                             "prepare-rgb",
@@ -187,7 +167,7 @@ impl Home {
                             t!("hub.devices.prepare"),
                             true,
                             cx,
-                            Self::prepare_package,
+                            |_, cx| OpenRgbPackage::prepare(cx),
                         ));
                     }
                 }
@@ -302,7 +282,10 @@ impl Render for Home {
             t!("hub.rgb.refresh"),
             !inventory.scanning,
             cx,
-            |_, cx| Inventory::refresh(cx),
+            |_, cx| {
+                Inventory::refresh(cx);
+                OpenRgbPackage::check(cx);
+            },
         ));
         let mut page = panel_page().child(head);
         if inventory.reports.is_empty() {

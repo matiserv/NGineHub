@@ -3,7 +3,7 @@ use crate::catalog::{self, Model};
 use ngine_core::{
     adapters::{HardwareSnapshot, UsbInstance, usb_instance_for_hid, usb_model_id},
     layout::Element,
-    openrgb::Controller,
+    openrgb::{Controller, razer_strip},
 };
 use ngine_ui::DeviceKind;
 
@@ -18,6 +18,7 @@ pub fn model(usb: &UsbInstance) -> Option<&'static Model> {
 // Klawiatura laptopa i dodatkowy blok klawiszy mają wspólną kategorię w hubie.
 fn kind(controller: &Controller) -> Option<DeviceKind> {
     Some(match controller.kind {
+        4 => DeviceKind::Strip,
         5 | 18 | 19 => DeviceKind::Keyboard,
         6 => DeviceKind::Mouse,
         7 => DeviceKind::Mousepad,
@@ -109,6 +110,9 @@ fn identify(
 ) -> Option<String> {
     let category = kind(controller)?;
     let name = product_name(controller)?;
+    if category == DeviceKind::Strip && name.eq_ignore_ascii_case(razer_strip::NAME) {
+        return razer_strip::instance(controller, devices, resolve_hid);
+    }
     let location = controller.location.trim();
     let path = ["HID:", "HIDRAW:", "USB:"]
         .iter()
@@ -273,8 +277,40 @@ mod tests {
     }
 
     #[test]
+    fn strips_use_their_own_usb_parent_and_argb_needs_a_unique_pair_of_interfaces() {
+        let strip = |name, location| Controller {
+            kind: 4,
+            ..mouse(name, location)
+        };
+        let hdk = strip(
+            "Razer Chroma HDK",
+            r"HID: \\?\hid#vid_1532&pid_0f09&mi_02#id",
+        );
+        let boards = [usb(0x0f09, "a"), usb(0x0f09, "b")];
+        assert_eq!(
+            identify(&hdk, &boards, |_| Some("b".into())).as_deref(),
+            Some("b")
+        );
+        let argb = strip(
+            "Razer Chroma Addressable RGB Controller",
+            r"HID: \\?\hid#vid_1532&pid_0f1f&mi_00#id",
+        );
+        let boards = [usb(0x0f1f, "a"), usb(0x0f1f, "b")];
+        assert_eq!(
+            identify(&argb, &boards[..1], |_| Some("a".into())).as_deref(),
+            Some("a")
+        );
+        assert!(identify(&argb, &boards, |_| Some("a".into())).is_none());
+        assert!(identify(&argb, &boards[..1], |_| Some("b".into())).is_none());
+        assert!(identify(&hdk, &boards, |_| Some("a".into())).is_none());
+    }
+
+    #[test]
     fn sdk_types_match_their_layout_elements() {
         for (kind, name, expected) in [
+            (4, "Chroma HDK", Element::Strip),
+            (4, "Chroma PC Case Lighting Kit", Element::Strip),
+            (4, "Chroma Addressable RGB Controller", Element::Strip),
             (5, "BlackWidow V4", Element::Keyboard),
             (6, "DeathAdder V2 (Wireless)", Element::Mouse),
             (7, "Firefly V2", Element::Mousepad),

@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "mouse": false,
+  "profile": {
+    "name": "Tekst · Klawiatura",
+    "app": "",
+    "bindings": [
+      { "source": 120, "shifted": false, "action": "layer" },
+      { "source": 119, "shifted": false, "action": { "macro": 1 } },
+      { "source": 119, "shifted": true, "action": { "key": {
+        "key": 65, "ctrl": true, "shift": false, "alt": false, "win": false
+      } } }
+    ],
+    "macros": [
+      {
+        "id": 1,
+        "name": "Zaznacz wiersz",
+        "playback": "once",
+        "steps": [
+          { "tap": 36 },
+          { "delay": 40 },
+          { "down": 160 },
+          { "tap": 35 },
+          { "up": 160 }
+        ]
+      }
+    ]
+  }
+}

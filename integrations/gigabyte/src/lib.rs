@@ -23,11 +23,12 @@ pub const INTEGRATION: Integration = Integration {
     name: "GigaNgine",
     vendor: "GIGABYTE · AORUS",
     icon: Icon::Screen,
-    accent: 0x9b94ff,
+    accent: ngine_core::badge::Badge::Giga.accent(),
     description: || t!("hub.giga.summary"),
     mount: |tab, _, cx| hardware::mount(&INTEGRATION, DEVICES, tab, cx),
     startup: None,
     rgb: Some(ngine_ui::RgbSupport::Controller(DEVICES)),
+    input_profiles: false,
     game_events: false,
     features: &[],
     devices: &[ngine_ui::DeviceKind::Motherboard, ngine_ui::DeviceKind::Gpu],
@@ -42,6 +43,7 @@ fn read() -> Result<Vec<Reading>, &'static str> {
             .into_iter()
             .map(|(kind, name, detail)| Reading {
                 kind,
+                shared_rgb: true,
                 instance: None,
                 name,
                 detail,

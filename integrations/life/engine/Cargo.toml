@@ -26,4 +26,3 @@ windows = { workspace = true, features = [
 
 [build-dependencies]
 embed-resource = "3"
-lifengine-core = { path = "../core" }

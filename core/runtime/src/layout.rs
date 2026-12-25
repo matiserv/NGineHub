@@ -226,12 +226,19 @@ impl Layout {
             return;
         }
         let n = instances.iter().filter(|v| v.element == element).count();
-        let stride = placement.width + 0.75;
-        let x = placement.x + n as f32 * stride;
-        let y = if x + placement.width / 2. > WIDTH {
-            placement.y - placement.height - 1.
+        let (x, y) = if element == Element::Strip {
+            (
+                placement.x,
+                placement.y + n as f32 * (placement.height + 0.75),
+            )
         } else {
-            placement.y
+            let x = placement.x + n as f32 * (placement.width + 0.75);
+            let y = if x + placement.width / 2. > WIDTH {
+                placement.y - placement.height - 1.
+            } else {
+                placement.y
+            };
+            (x, y)
         };
         placement.move_to(x, y);
         instances.push(Instance {
@@ -568,6 +575,23 @@ mod tests {
                     "{first:?} overlaps {second:?}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn led_strips_have_separate_positions_and_are_opt_in() {
+        let mut layout = Layout::default();
+        for id in ["one", "two", "three"] {
+            layout.assign(Element::Strip, id, "LED");
+            assert!(!layout.includes(Element::Strip, Some(id)));
+        }
+        let slots: Vec<_> = layout.slots(Element::Strip).collect();
+        assert_eq!(slots.len(), 3);
+        layout.set_visible(slots[1], true);
+        assert!(layout.includes(Element::Strip, Some("two")));
+        assert!(!layout.includes(Element::Strip, Some("one")));
+        for pair in slots.windows(2) {
+            assert!(layout.get(pair[1]).y > layout.get(pair[0]).y);
         }
     }
 

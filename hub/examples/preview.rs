@@ -57,6 +57,56 @@ fn sample(entry: Integration) -> Integration {
     }
 }
 
+// --layout --desk-demo lub --rgb --desk-demo [--en]. Dane i zmiany w katalogu testowym.
+fn demo_desk() {
+    use ngine_core::{
+        desk::{SyncMode, SyncProfile},
+        i18n::{Language, set_language},
+        layout::{Element, Layout},
+    };
+    let lang = if std::env::args().any(|arg| arg == "--en") {
+        Language::En
+    } else {
+        Language::Pl
+    };
+    set_language(lang).unwrap();
+    let mut layout = Layout::default();
+    layout.assign(Element::Mouse, "left", "Rival 5 #1");
+    layout.assign(Element::Mouse, "right", "Rival 5 #2");
+    let mice: Vec<_> = layout.slots(Element::Mouse).collect();
+    layout.move_to(mice[0], 10.5, 28.5);
+    layout.move_to(mice[1], 39.5, 28.5);
+    layout.set_visible(Element::Strip, true);
+    layout.set_visible(Element::Ram, true);
+    layout.save().unwrap();
+    SyncProfile {
+        mode: SyncMode::Rainbow,
+        pc: true,
+        ..Default::default()
+    }
+    .save()
+    .unwrap();
+}
+
+fn landing(nav: Navigation, cx: &mut App) -> AnyView {
+    struct Opened;
+    impl gpui::Global for Opened {}
+    if std::env::args().nth(1).as_deref() == Some("--rgb") && !cx.has_global::<Opened>() {
+        cx.set_global(Opened);
+        nav.shared_rgb();
+    }
+    if std::env::args().nth(1).as_deref() == Some("--profiles") && !cx.has_global::<Opened>() {
+        cx.set_global(Opened);
+        let kind = if std::env::args().any(|arg| arg == "--keyboard") {
+            DeviceKind::Keyboard
+        } else {
+            DeviceKind::Mouse
+        };
+        nav.device(kind, Some("razer"));
+    }
+    home::mount(nav, cx)
+}
+
 fn main() -> std::process::ExitCode {
     // Wszystkie pliki próbne trafiają do target, a zmiany autostartu są wyłączone.
     let folder = tempfile::Builder::new()
@@ -76,7 +126,32 @@ fn main() -> std::process::ExitCode {
         ngine_ui::extensions::INTEGRATION,
     ]
     .map(sample);
-    if std::env::args().any(|arg| arg == "--twins") {
+    let desk = std::env::args().any(|arg| arg == "--desk-demo");
+    if desk {
+        demo_desk();
+    }
+    if std::env::args().nth(1).as_deref() == Some("--profiles") {
+        entries[5].mount = |tab, _, cx| {
+            use ngine_ui::widgets::{device_page, heading, panel_page};
+            struct Demo(AnyView);
+            impl Render for Demo {
+                fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                    let body = panel_page()
+                        .child(heading("RazeNGine", (razer::INTEGRATION.description)()))
+                        .child(self.0.clone());
+                    device_page("profile-demo", body)
+                }
+            }
+            let kind = tab.and_then(DeviceKind::from_id);
+            let view = ngine_ui::bindings::mount(&razer::INTEGRATION, kind, None, cx).unwrap();
+            cx.new(|_| Demo(view)).into()
+        };
+    }
+    if std::env::args().nth(1).as_deref() == Some("--profiles") {
+        for entry in &mut entries {
+            entry.detect = |_| Vec::new();
+        }
+    } else if desk || std::env::args().any(|arg| arg == "--twins") {
         entries[0].detect = |_| {
             ["left", "right"]
                 .map(|id| DetectedDevice {
@@ -127,5 +202,5 @@ fn main() -> std::process::ExitCode {
             }]
         };
     }
-    ngine_ui::run(Box::leak(Box::new(entries)), Some(home::mount))
+    ngine_ui::run(Box::leak(Box::new(entries)), Some(landing))
 }

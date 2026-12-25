@@ -1,0 +1,13 @@
+{
+  "razer.strip.help": "Gib die LED-Anzahl für jeden Anschluss an. Lass ungenutzte Anschlüsse auf 0. Öffne nach dem Speichern die Beleuchtung, um die Farben zu prüfen.",
+  "razer.strip.channel": "Anschluss {}",
+  "razer.strip.less": "Eine LED weniger",
+  "razer.strip.more": "Eine LED mehr",
+  "razer.strip.limit": "Verringere die LED-Anzahl. Ein Controller unterstützt insgesamt bis zu {} LEDs.",
+  "razer.strip.duplicate": "Schließe nur einen Chroma Addressable Controller an und starte die OpenRGB-Sitzung neu. OpenRGB kann die Anschlüsse baugleicher Controller verwechseln.",
+  "razer.strip.save": "LED-Anzahl speichern",
+  "razer.strip.reset": "Alle auf 0 setzen",
+  "razer.strip.saved": "Für diesen Controller gespeichert. Der Hub übernimmt die Werte beim Aktualisieren der OpenRGB-Sitzung.",
+  "razer.strip.read_failed": "Die Einstellungen konnten nicht gelesen werden. Gib die LED-Anzahl erneut ein, um die gespeicherten Werte zu ersetzen.",
+  "razer.strip.save_failed": "Die Einstellungen konnten nicht gespeichert werden. Prüfe den Zugriff auf den Anwendungsdatenordner und versuche es erneut."
+}

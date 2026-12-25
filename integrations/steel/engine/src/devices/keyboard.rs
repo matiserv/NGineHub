@@ -8,6 +8,7 @@ use ngine_core::hid::{HidDevice, HidResult};
 use ngine_oled::Bitmap;
 use steelngine_core::config::Rgb;
 use steelngine_core::keyboards::{self, APEX_7_TKL, Codes, Model};
+use steelngine_core::oled::KEYBOARD;
 use steelngine_core::packet::Packet;
 
 use super::{Line, RETRY, open, plugged};
@@ -19,7 +20,7 @@ pub enum Command {
     Colors(u16, Vec<(u8, Rgb)>),
     /// Klawiatura wraca do efektu ze swojej pamięci.
     Release,
-    Screen(Bitmap),
+    Screen(Option<Bitmap>),
     Quit,
 }
 
@@ -62,6 +63,7 @@ fn serve(device: &HidDevice, model: &Model, commands: &Receiver<Command>) -> Hid
         model.codes(None)
     };
     let mut lit = false;
+    let mut drawing = false;
     loop {
         let first = match commands.recv_timeout(IDLE) {
             Ok(command) => command,
@@ -99,7 +101,8 @@ fn serve(device: &HidDevice, model: &Model, commands: &Receiver<Command>) -> Hid
             line.send(&model.colors(&colors, codes))?;
             lit = true;
         }
-        if let Some(bitmap) = screen {
+        let next = if quit { Some(None) } else { screen };
+        if let Some(bitmap) = next.and_then(|image| screen_update(&mut drawing, image)) {
             line.send_all(&model.screen(|x, y| bitmap.get(x, y)))?;
         }
         if lit && (release || quit) {
@@ -111,5 +114,31 @@ fn serve(device: &HidDevice, model: &Model, commands: &Receiver<Command>) -> Hid
         if quit {
             return Ok(());
         }
+    }
+}
+
+/// Apex nie ma tu polecenia oddania wyświetlacza jak stacja Nova.
+/// Usuń ostatnią klatkę tylko wtedy, gdy sami przejęliśmy ten ekran.
+fn screen_update(drawing: &mut bool, image: Option<Bitmap>) -> Option<Bitmap> {
+    let was_drawing = *drawing;
+    *drawing = image.is_some();
+    image.or_else(|| was_drawing.then(|| Bitmap::new(KEYBOARD.0, KEYBOARD.1)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clearing_the_apex_screen_only_follows_our_own_content() {
+        let mut drawing = false;
+        assert!(screen_update(&mut drawing, None).is_none());
+        let mut image = Bitmap::new(KEYBOARD.0, KEYBOARD.1);
+        image.set(1, 2, true);
+        assert_eq!(screen_update(&mut drawing, Some(image)).unwrap().lit(), 1);
+        let clear = screen_update(&mut drawing, None).unwrap();
+        assert_eq!((clear.width(), clear.height()), KEYBOARD);
+        assert_eq!(clear.lit(), 0);
+        assert!(screen_update(&mut drawing, None).is_none());
     }
 }

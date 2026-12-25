@@ -1,4 +1,6 @@
 {
+  "oled.sdk": "App content (OLED SDK)",
+  "oled.sdk_hint": "Allow local apps to display text and images temporarily. Your regular view returns when the content expires.",
   "oled.transition.cut": "Instant",
   "oled.transition.slide": "Slide",
   "oled.transition.rise": "Slide up",

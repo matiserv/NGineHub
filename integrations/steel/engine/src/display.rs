@@ -1,7 +1,10 @@
 //! Wybiera, co pokazać na obu ekranach OLED.
 
+mod sdk;
+
 use std::time::{Duration, Instant};
 
+use ngine_core::oled_sdk::Content;
 use ngine_oled::{Bitmap, Painter, TRANSITION, blend};
 use steelngine_core::config::Config;
 use steelngine_core::oled::{
@@ -23,6 +26,7 @@ pub struct Displays {
     started: Instant,
     station: Screen,
     keyboard: Screen,
+    sdk: sdk::Service,
     dial: Option<Instant>,
     track: Option<Instant>,
     title: String,
@@ -43,6 +47,8 @@ struct Screen {
     last: Option<(usize, Bitmap)>,
     /// Strona, która właśnie znika, i początek przejścia.
     leaving: Option<(Bitmap, Duration)>,
+    /// Treść SDK pozostaje w pamięci tylko do końca transmisji.
+    sdk_text: Option<sdk::Text>,
 }
 
 /// Zmiana dla jednego ekranu: `None` nic, `Some(None)` oddaj urządzeniu.
@@ -101,11 +107,13 @@ impl Displays {
             shown: None,
             last: None,
             leaving: None,
+            sdk_text: None,
         };
         Self {
             started: Instant::now(),
             station: screen(STATION),
             keyboard: screen(KEYBOARD),
+            sdk: sdk::Service::default(),
             dial: None,
             track: None,
             title: String::new(),
@@ -129,10 +137,13 @@ impl Displays {
 
     /// Urządzenie wróciło i nie pamięta obrazu.
     pub fn forget(&mut self, which: Panel) {
-        match which {
-            Panel::Station => self.station.shown = None,
-            Panel::Keyboard => self.keyboard.shown = None,
-        }
+        self.sdk.forget(which);
+        let screen = match which {
+            Panel::Station => &mut self.station,
+            Panel::Keyboard => &mut self.keyboard,
+        };
+        screen.shown = None;
+        screen.sdk_text = None;
     }
 
     /// Zwraca zmiany dla stacji i klawiatury oraz czas do następnej klatki.
@@ -167,42 +178,50 @@ impl Displays {
         let clock = now - self.started;
         let held = |which| self.held.filter(|(held, _)| *held == which).map(|h| h.1);
         let (station_held, keyboard_held) = (held(Panel::Station), held(Panel::Keyboard));
+        let images = self.sdk.images(config, active, now);
         let mut pace = CALM;
-        let mut run =
-            |screen: &mut Screen, display: &Display, held: Option<usize>, enabled: bool| {
-                if !enabled {
-                    // Wyłączony ekran nie przyjmuje również klatek z GameSense.
-                    screen.last = None;
-                    screen.leaving = None;
-                    return screen.shown.take().map(|_| None);
-                }
-                let game = games.screen(screen.area, now);
-                let frame = Frame {
-                    display,
-                    live,
-                    clock,
-                    idle,
-                    held,
-                    skipped: self.skipped,
-                    events,
-                };
-                let (change, lively) = screen.refresh(&frame, game);
-                if lively {
-                    pace = LIVELY;
-                }
-                change
+        let mut run = |screen: &mut Screen,
+                       display: &Display,
+                       held: Option<usize>,
+                       enabled: bool,
+                       sdk: Option<&Content>| {
+            if !enabled {
+                // Wyłączony ekran nie przyjmuje również klatek z GameSense.
+                screen.last = None;
+                screen.leaving = None;
+                screen.sdk_text = None;
+                return screen.shown.take().map(|_| None);
+            }
+            let game = games.screen(screen.area, now);
+            let frame = Frame {
+                display,
+                live,
+                clock,
+                idle,
+                held,
+                skipped: self.skipped,
+                events,
+                sdk,
             };
+            let (change, lively) = screen.refresh(&frame, game);
+            if lively {
+                pace = LIVELY;
+            }
+            change
+        };
         let station = run(
             &mut self.station,
             &config.screens.station,
             station_held,
             active.station,
+            images.station.as_deref(),
         );
         let keyboard = run(
             &mut self.keyboard,
             &config.screens.keyboard,
             keyboard_held,
             active.keyboard,
+            images.keyboard.as_deref(),
         );
         (station, keyboard, pace)
     }
@@ -217,6 +236,7 @@ struct Events {
 
 struct Frame<'a> {
     display: &'a Display,
+    sdk: Option<&'a Content>,
     live: &'a Live,
     clock: Duration,
     idle: Duration,
@@ -227,6 +247,9 @@ struct Frame<'a> {
 
 impl Screen {
     fn refresh(&mut self, frame: &Frame, game: Option<Bitmap>) -> (Change, bool) {
+        if !frame.display.sdk || !matches!(frame.sdk, Some(Content::Text(_))) {
+            self.sdk_text = None;
+        }
         let mut lively = false;
         let image = game.or_else(|| {
             if !frame.display.on {
@@ -259,7 +282,7 @@ impl Screen {
         } else if frame.events.battery && display.show_battery {
             Some(&warning)
         } else if frame.events.track && display.show_track {
-            named("Muzyka")
+            named(ngine_core::t!("oled.template.music"))
         } else {
             None
         };
@@ -277,6 +300,28 @@ impl Screen {
                 ..Default::default()
             };
             return (self.painter.page(self.area, &page, live, clock), true);
+        }
+
+        // Zgoda dotyczy tylko tego ekranu. Nie dodajemy aplikacji do stron
+        // ani do historii przejść, więc po wygaśnięciu wraca bieżąca strona.
+        if let Some(content) = frame.sdk.filter(|_| display.sdk && event.is_none()) {
+            (self.last, self.leaving) = (None, None);
+            let image = match content {
+                Content::Frame(bytes) => Bitmap::from_rows(self.area, bytes.iter().copied()),
+                Content::Text(value) => {
+                    if self
+                        .sdk_text
+                        .as_ref()
+                        .is_none_or(|text| text.value != *value)
+                    {
+                        self.sdk_text = Some(sdk::Text::new(self.area, value, clock));
+                    }
+                    let text = self.sdk_text.as_ref().unwrap();
+                    self.painter
+                        .page(self.area, &text.page, live, clock - text.since)
+                }
+            };
+            return (finish(image, frame), true);
         }
 
         let turn = clock.as_secs() / display.rotate.max(1) as u64;
@@ -310,18 +355,28 @@ impl Screen {
                 self.leaving = None;
             }
         }
-        if live.mic_muted && display.show_mute && frame.held.is_none() {
-            muted_sign(&mut image);
-        }
-        if display.shift && frame.held.is_none() {
-            let (dx, dy) = [(0, 0), (1, 0), (1, 1), (0, 1)][(clock.as_secs() / 60 % 4) as usize];
-            image = image.shifted(dx, dy);
-        }
-        if display.invert {
-            image.invert();
-        }
-        (image, lively)
+        (finish(image, frame), lively)
     }
+}
+
+fn finish(mut image: Bitmap, frame: &Frame) -> Bitmap {
+    let Frame {
+        display,
+        live,
+        clock,
+        ..
+    } = *frame;
+    if live.mic_muted && display.show_mute && frame.held.is_none() {
+        muted_sign(&mut image);
+    }
+    if display.shift && frame.held.is_none() {
+        let (dx, dy) = [(0, 0), (1, 0), (1, 1), (0, 1)][(clock.as_secs() / 60 % 4) as usize];
+        image = image.shifted(dx, dy);
+    }
+    if display.invert {
+        image.invert();
+    }
+    image
 }
 
 /// Mały przekreślony mikrofon w prawym górnym rogu.
@@ -411,6 +466,91 @@ mod tests {
         assert!(needs(&config, &state).music);
         config.screens.keyboard.on = false;
         assert_eq!(needs(&config, &state), Needs::default());
+    }
+
+    #[test]
+    fn sdk_pixels_are_temporary_and_never_part_of_local_pages() {
+        let mut displays = Displays::new();
+        for screen in [&mut displays.keyboard, &mut displays.station] {
+            let (width, height) = screen.area;
+            let mut rows = vec![0; width * height / 8];
+            rows[0] = 0x80;
+            *rows.last_mut().unwrap() = 0x01;
+            let content = Content::Frame(rows);
+            let live = Live::default();
+            let local = Display {
+                on: true,
+                shift: false,
+                ..Default::default()
+            };
+            let allowed = Display {
+                sdk: true,
+                ..local.clone()
+            };
+            let mut frame = Frame {
+                display: &local,
+                live: &live,
+                sdk: Some(&content),
+                clock: Duration::ZERO,
+                idle: Duration::ZERO,
+                held: None,
+                skipped: 0,
+                events: Events {
+                    dial: false,
+                    battery: false,
+                    track: false,
+                },
+            };
+            let before = screen.refresh(&frame, None).0.unwrap().unwrap();
+            assert!(before.lit() > 2);
+            frame.display = &allowed;
+            let bitmap = screen.refresh(&frame, None).0.unwrap().unwrap();
+            assert_eq!(bitmap.lit(), 2);
+            assert!(bitmap.get(0, 0) && bitmap.get(width - 1, height - 1));
+            assert_eq!(screen.refresh(&frame, None).0, None);
+            frame.sdk = None;
+            assert_eq!(screen.refresh(&frame, None).0, Some(Some(before.clone())));
+            frame.sdk = Some(&content);
+            assert_eq!(screen.refresh(&frame, None).0, Some(Some(bitmap)));
+            frame.display = &local;
+            assert_eq!(screen.refresh(&frame, None).0, Some(Some(before)));
+        }
+    }
+
+    #[test]
+    fn sdk_text_uses_all_rows_respects_sleep_and_releases_the_cache() {
+        let mut displays = Displays::new();
+        let screen = &mut displays.keyboard;
+        let content = Content::Text("One\nDwa\nTrois\nVier".into());
+        let display = Display {
+            on: true,
+            sdk: true,
+            sleep: 1,
+            ..Default::default()
+        };
+        let mut frame = Frame {
+            display: &display,
+            live: &Live::default(),
+            sdk: Some(&content),
+            clock: Duration::ZERO,
+            idle: Duration::ZERO,
+            held: None,
+            skipped: 0,
+            events: Events {
+                dial: false,
+                battery: false,
+                track: false,
+            },
+        };
+        let image = screen.refresh(&frame, None).0.unwrap().unwrap();
+        for row in 0..4 {
+            assert!((row * 10..row * 10 + 10).any(|y| (0..128).any(|x| image.get(x, y))));
+        }
+        frame.idle = Duration::from_secs(60);
+        assert_eq!(screen.refresh(&frame, None).0.unwrap().unwrap().lit(), 0);
+        frame.sdk = None;
+        assert_eq!(screen.refresh(&frame, None).0, None);
+        assert!(screen.sdk_text.is_none());
     }
 
     #[test]

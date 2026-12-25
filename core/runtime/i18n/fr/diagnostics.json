@@ -1,0 +1,12 @@
+{
+  "diagnostics.title": "Rapport de diagnostic",
+  "diagnostics.summary": "Le rapport indique la version de l’application, le nombre d’appareils, l’état du RGB et les derniers événements de la session. Il exclut les noms, les identifiants, les chemins et les contenus personnels.",
+  "diagnostics.privacy": "Relisez le rapport avant de le coller dans un ticket public. L’ouverture du formulaire ne transmet pas le rapport.",
+  "diagnostics.preview": "Aperçu du rapport",
+  "diagnostics.refresh": "Actualiser le rapport",
+  "diagnostics.copy": "Copier le rapport",
+  "diagnostics.copied": "Le rapport affiché dans l’aperçu a été copié.",
+  "diagnostics.issue": "Signaler un bug sur GitHub",
+  "diagnostics.clear": "Effacer le journal",
+  "diagnostics.cleared": "Le journal et l’aperçu ont été effacés. Le presse-papiers reste inchangé."
+}

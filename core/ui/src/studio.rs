@@ -16,6 +16,13 @@ use ngine_core::{
 
 use crate::{Navigation, device_art::device, spatial::Spatial, widgets::*};
 
+/// Rozstaw środków sąsiednich klawiszy w standardowej klawiaturze.
+const KEY_CM: f32 = 1.905;
+
+pub(crate) fn centimeters(units: f32) -> f32 {
+    units * KEY_CM
+}
+
 const STEP: f32 = 0.5;
 const HISTORY: usize = 32;
 
@@ -26,17 +33,20 @@ pub fn preview_seconds(elapsed: std::time::Duration) -> f32 {
 
 /// Punkty na mapie są wiązane z kluczem USB, nigdy z numerem na etykiecie.
 /// Przy jednej myszy zachowujemy pozycję z istniejącego układu.
-fn assign_mice(layout: &mut Layout, cx: &App) {
+fn assign_instances(layout: &mut Layout, cx: &App) {
     let Some(inventory) = cx.try_global::<crate::Inventory>() else {
         return;
     };
-    let mice: Vec<_> = inventory
-        .devices(crate::DeviceKind::Mouse)
-        .filter_map(|r| Some((r.device.instance.as_deref()?, r.device.name.as_str())))
-        .collect();
-    if mice.len() >= 2 || layout.slots(Part::Mouse).any(|s| s != Part::Mouse.into()) {
-        for (id, name) in mice {
-            layout.assign(Part::Mouse, id, name);
+    for kind in [crate::DeviceKind::Mouse, crate::DeviceKind::Strip] {
+        let part = kind.art();
+        let devices: Vec<_> = inventory
+            .devices(kind)
+            .filter_map(|r| Some((r.device.instance.as_deref()?, r.device.name.as_str())))
+            .collect();
+        if devices.len() >= 2 || layout.slots(part).any(|s| s != part.into()) {
+            for (id, name) in devices {
+                layout.assign(part, id, name);
+            }
         }
     }
 }
@@ -51,7 +61,7 @@ pub(crate) fn mount(nav: Navigation, window: &mut Window, cx: &mut App) -> Entit
     };
     let saved = layout.clone();
     let mut layout = layout;
-    assign_mice(&mut layout, cx);
+    assign_instances(&mut layout, cx);
     cx.new(|cx| {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
@@ -351,7 +361,7 @@ impl Studio {
                 |view, cx| {
                     view.change(|layout| {
                         *layout = Layout::default();
-                        assign_mice(layout, cx);
+                        assign_instances(layout, cx);
                     });
                     view.selection = Part::Keyboard.into();
                 },
@@ -374,16 +384,21 @@ impl Studio {
     }
 
     fn list(&self, height: f32, cx: &mut Context<Self>) -> gpui::Div {
+        let parts: Vec<_> = Part::ALL
+            .into_iter()
+            .flat_map(|part| self.layout.slots(part))
+            .collect();
+        let total = parts.len();
+        let item_height = ((height - 56.) / total as f32).clamp(28., 34.).floor();
+        let mut shown = 0;
         let mut entries = column()
             .id("layout-elements")
             .flex_1()
             .min_h_0()
             .overflow_y_scroll();
-        for part in Part::ALL
-            .into_iter()
-            .flat_map(|part| self.layout.slots(part))
-        {
+        for part in parts {
             let visible = self.layout.get(part).visible;
+            shown += usize::from(visible);
             let selected = part == self.selection;
             let (symbol, action) = if visible {
                 (Icon::Minus, t!("layout.hide"))
@@ -405,24 +420,30 @@ impl Studio {
                     }
                     cx.notify();
                 }))
-                .child(div().size(px(6.)).rounded_full().bg(rgb(if selected {
-                    ACCENT
-                } else if visible {
-                    VOICE
-                } else {
-                    TRACK
-                })))
+                .child(icon(
+                    symbol_for(part.element),
+                    16.,
+                    if selected {
+                        ACCENT
+                    } else if visible {
+                        part_color(part.element)
+                    } else {
+                        TEXT_FAINT
+                    },
+                ))
                 .child(div().truncate().child(self.layout.label(part).to_owned()));
             entries = entries.child(
                 row()
                     .id(format!("item-{part:?}"))
-                    .h(px(32.))
+                    .h(px(item_height))
                     .flex_none()
                     .pl_2()
                     .rounded_md()
                     .text_size(px(13.))
                     .text_color(rgb(if visible { TEXT } else { TEXT_DIM }))
-                    .when(selected, |v| v.bg(rgb(RAISED)))
+                    .when(selected, |v| {
+                        v.bg(faded(ACCENT, 0.13)).text_color(rgb(ACCENT))
+                    })
                     .hover(|style| style.bg(rgb(RAISED)))
                     .child(pick)
                     .child(icon_button(
@@ -435,15 +456,23 @@ impl Studio {
                     )),
             );
         }
-        column()
+        panel_box()
             .w(px(224.))
             .h(px(height))
             .flex_none()
             .rounded_xl()
             .bg(rgb(CARD))
-            .p_3()
+            .px_3()
+            .py_2()
             .gap_2()
-            .child(row().px_2().child(card_title(t!("layout.items"))))
+            .child(
+                row()
+                    .px_2()
+                    .justify_between()
+                    .child(card_title(t!("layout.items")))
+                    .child(hint(format!("{shown} / {total}"))),
+            )
+            .child(divider())
             .child(entries)
     }
 
@@ -461,7 +490,14 @@ impl Studio {
                 move |view, _| view.toggle(part),
             ));
         }
-        let mut controls = controls.child(card_title(self.layout.label(part).to_owned()));
+        let mut controls = controls.child(
+            row()
+                .w(px(188.))
+                .min_w_0()
+                .gap_2()
+                .child(icon(symbol_for(part.element), 18., ACCENT))
+                .child(card_title(self.layout.label(part).to_owned()).truncate()),
+        );
         for (i, (caption, value)) in [
             ("X", p.x),
             ("Y", p.y),
@@ -488,48 +524,50 @@ impl Studio {
                 )
             };
             controls = controls.child(
-                row().gap_2().child(hint(caption)).child(
-                    row()
-                        .rounded_md()
-                        .bg(rgb(SIDEBAR))
-                        .child(press(false, cx))
-                        .child(
-                            div()
-                                .w(px(41.))
-                                .text_center()
-                                .child(ngine_core::i18n::decimal(
-                                    value,
-                                    if value.fract() == 0. { 0 } else { 2 },
-                                )),
-                        )
-                        .child(press(true, cx)),
-                ),
+                column()
+                    .gap_1()
+                    .child(hint(format!("{caption}  ·  cm")))
+                    .child(
+                        row()
+                            .border_1()
+                            .border_color(rgb(LINE))
+                            .rounded_md()
+                            .bg(rgb(SIDEBAR))
+                            .child(press(false, cx))
+                            .child(
+                                div()
+                                    .w(px(56.))
+                                    .text_center()
+                                    .child(ngine_core::i18n::decimal(centimeters(value), 1)),
+                            )
+                            .child(press(true, cx)),
+                    ),
             );
         }
         controls
     }
 
     fn board(&self, scale: f32, age: Option<f32>, cx: &mut Context<Self>) -> gpui::Div {
-        let mut map = base(scale).rounded_xl().bg(rgb(0x121417));
-        for n in 1..16 {
-            map = map.child(
-                div()
-                    .absolute()
-                    .left(px(4. * n as f32 * scale))
-                    .w(px(1.))
-                    .h_full()
-                    .bg(rgb(0x1d2126)),
-            );
-        }
-        for n in 1..9 {
-            map = map.child(
-                div()
-                    .absolute()
-                    .top(px(4. * n as f32 * scale))
-                    .h(px(1.))
-                    .w_full()
-                    .bg(rgb(0x1d2126)),
-            );
+        let mut map = surface(scale);
+        if self.drag.is_some() {
+            let at = self.layout.get(self.selection);
+            map = map
+                .child(
+                    div()
+                        .absolute()
+                        .left(px(at.x * scale))
+                        .w(px(1.))
+                        .h_full()
+                        .bg(faded(ACCENT, 0.5)),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .top(px(at.y * scale))
+                        .h(px(1.))
+                        .w_full()
+                        .bg(faded(ACCENT, 0.5)),
+                );
         }
         for part in layers(&self.layout) {
             let selected = self.selection == part;
@@ -556,6 +594,7 @@ impl Studio {
                         .rounded_md()
                         .border_1()
                         .border_color(faded(ACCENT, if selected { 1. } else { 0. }))
+                        .when(selected, |v| v.border_2().bg(faded(ACCENT, 0.055)))
                         .hover(|style| style.border_color(rgb(ACCENT))),
                 );
             map = map.child(tile.when(selected, |tile| {
@@ -565,8 +604,8 @@ impl Studio {
                         .absolute()
                         .right(px(-3.))
                         .bottom(px(-3.))
-                        .size(px(12.))
-                        .rounded_sm()
+                        .size(px(13.))
+                        .rounded_full()
                         .bg(rgb(ACCENT))
                         .border_1()
                         .border_color(rgb(BACKGROUND))
@@ -602,6 +641,73 @@ fn base(scale: f32) -> gpui::Div {
         .h(px(HEIGHT * scale))
 }
 
+/// Jeden canvas zamiast osobnych kontrolek w każdym punkcie siatki.
+fn surface(scale: f32) -> gpui::Div {
+    let grid = gpui::canvas(
+        |_, _, _| (),
+        move |bounds, _, window, _| {
+            let mark = |x: f32, y: f32, w: f32, h: f32, color| {
+                let at = bounds.origin + gpui::point(px(x), px(y));
+                gpui::fill(gpui::Bounds::new(at, gpui::size(px(w), px(h))), rgb(color))
+            };
+            let step = if scale >= 8. { 2 } else { 4 };
+            for x in (step..WIDTH as usize).step_by(step) {
+                for y in (step..HEIGHT as usize).step_by(step) {
+                    let major = x % 8 == 0 && y % 8 == 0;
+                    let (d, color) = if major {
+                        (2., 0x3a424e)
+                    } else {
+                        (1., 0x292e36)
+                    };
+                    window.paint_quad(mark(
+                        x as f32 * scale - d / 2.,
+                        y as f32 * scale - d / 2.,
+                        d,
+                        d,
+                        color,
+                    ));
+                }
+            }
+            let w = WIDTH * scale;
+            let h = HEIGHT * scale;
+            // Podziałka przy brzegu odpowiada siatce, nie zmienia współrzędnych urządzeń.
+            for x in (4..WIDTH as usize).step_by(4) {
+                let length = if x % 8 == 0 { 7. } else { 4. };
+                for y in [0., h - length] {
+                    window.paint_quad(mark(x as f32 * scale, y, 1., length, TRACK));
+                }
+            }
+            for y in (4..HEIGHT as usize).step_by(4) {
+                let length = if y % 8 == 0 { 7. } else { 4. };
+                for x in [0., w - length] {
+                    window.paint_quad(mark(x, y as f32 * scale, length, 1., TRACK));
+                }
+            }
+        },
+    )
+    .absolute()
+    .size_full();
+    base(scale).rounded_xl().bg(rgb(0x101216)).child(grid)
+}
+
+fn symbol_for(part: Part) -> Icon {
+    match part {
+        Part::Mouse => Icon::Mouse,
+        Part::Keyboard => Icon::Keyboard,
+        Part::Mousepad => Icon::Mousepad,
+        Part::Microphone => Icon::Mic,
+        Part::Headset => Icon::Headphones,
+        Part::Monitor => Icon::Screen,
+        Part::Speakers => Icon::Volume,
+        Part::Wheel => Icon::Wheel,
+        Part::Motherboard => Icon::Grid,
+        Part::Fan => Icon::Gear,
+        Part::Case => Icon::Frame,
+        Part::Ram | Part::Gpu => Icon::Bars,
+        Part::Strip => Icon::Lamp,
+    }
+}
+
 fn layers(layout: &Layout) -> impl Iterator<Item = Slot> + '_ {
     const BACK: [Part; 3] = [Part::Mousepad, Part::Case, Part::Motherboard];
     BACK.into_iter()
@@ -610,14 +716,17 @@ fn layers(layout: &Layout) -> impl Iterator<Item = Slot> + '_ {
         .filter(|&part| layout.get(part).visible)
 }
 
-fn illustration(layout: &Layout, part: Slot, scale: f32, age: Option<f32>) -> gpui::Div {
-    let p = layout.get(part);
-    let color = match part.element {
+fn part_color(part: Part) -> u32 {
+    match part {
         Part::Case | Part::Gpu | Part::Motherboard | Part::Ram | Part::Fan => 0x9b94ff,
         Part::Mouse | Part::Mousepad | Part::Keyboard => ACCENT,
         Part::Headset | Part::Speakers | Part::Microphone => VOICE,
         _ => CHAT,
-    };
+    }
+}
+
+fn illustration(layout: &Layout, part: Slot, scale: f32, age: Option<f32>) -> gpui::Div {
+    let p = layout.get(part);
     let accent = if let Some(age) = age {
         let press = Spark {
             x: 3.,
@@ -633,7 +742,7 @@ fn illustration(layout: &Layout, part: Slot, scale: f32, age: Option<f32>) -> gp
         );
         hex(Rgb(75, 81, 92).mix(Rgb(255, 158, 78), light.0 as f32 / 255.))
     } else {
-        color
+        part_color(part.element)
     };
     tile(part.element, p, scale, accent)
 }
@@ -699,6 +808,20 @@ pub(crate) fn sync_preview(frame: &desk::SyncFrame, scale: f32) -> gpui::Div {
                 p.height * scale,
                 hex(frame.at(layout.point(part, 0.5, 0.5))),
                 Some(Box::new(keys)),
+                None,
+            );
+            return placed(p, scale, art);
+        }
+        if part.element == Part::Strip {
+            let p = layout.get(part);
+            let strip = std::array::from_fn(|i| hex(frame.at(layout.strip(part, i as f32 / 23.))));
+            let art = crate::device_art::illuminated(
+                part.element,
+                p.width * scale,
+                p.height * scale,
+                strip[12],
+                None,
+                Some(strip),
             );
             return placed(p, scale, art);
         }
@@ -715,7 +838,7 @@ pub(crate) fn sync_preview(frame: &desk::SyncFrame, scale: f32) -> gpui::Div {
             },
         )
     });
-    let mut map = base(scale).children(parts);
+    let mut map = surface(scale).children(parts);
     if frame.profile.mode == desk::SyncMode::Desk && !frame.profile.route.enabled {
         for &event in frame.events.iter().rev().take(4) {
             map = pulse_ring(map, scale, Some(event));
@@ -732,7 +855,7 @@ impl Render for Studio {
             && inv.generation != self.scanned
         {
             self.scanned = inv.generation;
-            assign_mice(&mut self.layout, cx);
+            assign_instances(&mut self.layout, cx);
         }
         let age = self
             .preview
@@ -745,8 +868,8 @@ impl Render for Studio {
         }
         let viewport = window.viewport_size();
         let scale = ((viewport.width / px(1.) - 288.) / WIDTH)
-            .min((viewport.height / px(1.) - 252.) / HEIGHT)
-            .clamp(8., 26.);
+            .min((viewport.height / px(1.) - 280.) / HEIGHT)
+            .clamp(10.5, 26.);
         let width = WIDTH * scale + 240.;
         let view = column()
             .w(px(width))
@@ -760,9 +883,7 @@ impl Render for Studio {
                     .child(self.board(scale, age, cx)),
             )
             .child(
-                column()
-                    .rounded_xl()
-                    .bg(rgb(CARD))
+                panel_box()
                     .p_3()
                     .gap_2()
                     .child(self.controls(cx))

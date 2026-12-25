@@ -41,25 +41,17 @@ function Assert-X64Binary([string]$Path) {
     }
 }
 
-function New-IntegrationSdkArchive([string]$Path) {
-    # Keep sdk/ as a sibling of the sample's target/ output. Never package
-    # an entire developer directory, which may contain local providers.
-    $entries = @(
-        'sdk/LICENSE',
-        'sdk/README.md',
-        'sdk/build.ps1',
-        'sdk/test.ps1',
-        'sdk/sample-light/Provider.cs',
-        'sdk/sample-light/integration.json'
-    )
+function New-SdkArchive([string]$Path, [string[]]$Entries, [switch]$Flat) {
+    # Package only named source files. A developer directory may contain local providers.
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $buffer = [IO.MemoryStream]::new()
     try {
         $zip = [IO.Compression.ZipArchive]::new($buffer, [IO.Compression.ZipArchiveMode]::Create, $true)
         try {
-            foreach ($entry in $entries) {
+            foreach ($entry in $Entries) {
                 $source = Join-Path $root $entry
-                [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $source, $entry)
+                $name = if ($Flat) { [IO.Path]::GetFileName($entry) } else { $entry }
+                [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $source, $name)
             }
         } finally {
             $zip.Dispose()
@@ -122,14 +114,29 @@ try {
         $notices
     )
     Compress-Archive -LiteralPath $client -DestinationPath $chatMixSdk -Force
+    # The C# sample expects sdk/ and target/ side by side. Python demos run in place.
     $integrationSdk = Join-Path $dist 'NGineHub-Integration-SDK.zip'
-    New-IntegrationSdkArchive -Path $integrationSdk
-    $lines = foreach ($path in @($installer, $portable, $chatMixSdk, $integrationSdk)) {
+    New-SdkArchive -Path $integrationSdk -Entries @(
+        'sdk/LICENSE', 'sdk/README.md', 'sdk/build.ps1', 'sdk/test.ps1',
+        'sdk/sample-light/Provider.cs', 'sdk/sample-light/integration.json'
+    )
+    $oledSdk = Join-Path $dist 'NGineHub-OLED-SDK.zip'
+    New-SdkArchive -Path $oledSdk -Flat -Entries @(
+        'sdk/LICENSE', 'sdk/oled/README.md', 'sdk/oled/oled.py', 'sdk/oled/demo.py',
+        'sdk/oled/test_oled.py', 'sdk/oled/test_pipe.py'
+    )
+    $gameRgbSdk = Join-Path $dist 'NGineHub-Game-RGB-SDK.zip'
+    New-SdkArchive -Path $gameRgbSdk -Flat -Entries @(
+        'sdk/game-rgb/LICENSE', 'sdk/game-rgb/README.md', 'sdk/game-rgb/game_rgb.py',
+        'sdk/game-rgb/demo.py', 'sdk/game-rgb/test_game_rgb.py'
+    )
+    $archives = @($portable, $chatMixSdk, $integrationSdk, $oledSdk, $gameRgbSdk)
+    $lines = foreach ($path in (@($installer) + $archives)) {
         $digest = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
         "$digest  $([IO.Path]::GetFileName($path))"
     }
     [IO.File]::WriteAllText($checksums, ($lines -join "`n") + "`n", [Text.Encoding]::ASCII)
-    Get-Item -LiteralPath $portable, $chatMixSdk, $integrationSdk, $checksums
+    Get-Item -LiteralPath ($archives + $checksums)
 } finally {
     $env:CARGO_NET_OFFLINE = $previousOffline
     Pop-Location

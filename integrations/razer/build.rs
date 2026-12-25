@@ -2,5 +2,5 @@
 mod resources;
 
 fn main() {
-    resources::embed("RazeNGine", |size| resources::grid(size, 0x62d84e));
+    resources::application("RazeNGine", resources::badge::Badge::Raze);
 }

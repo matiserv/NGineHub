@@ -1,8 +1,9 @@
 //! Ustawienia są dostępne w hubie i w samodzielnych panelach.
 //! Podgląd nie uruchamia silników, sterowników ani pomiarów audio.
 use crate::{
-    Integration, Navigation, RgbSupport,
+    Integration, Navigation, OpenRgbPackage, RgbSupport,
     field::FieldEditor,
+    spatial::Spatial,
     studio,
     sync::{Services, Status},
     widgets::*,
@@ -20,7 +21,9 @@ use ngine_core::{
 use std::time::{Duration, Instant};
 
 mod about;
+pub(crate) mod diagnostics;
 mod gallery;
+mod media;
 mod route;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -29,15 +32,26 @@ enum Tab {
     About,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Editor {
+    Effects,
+    Background,
+    Devices,
+}
+
 struct Settings {
+    editor: Editor,
+    media: media::Media,
     nav: Navigation,
     entries: &'static [Integration],
     controls: Controls<Self>,
     rgb: bool,
     tab: Tab,
     license: Option<about::License>,
+    diagnostics: diagnostics::Preview,
     draft: SyncProfile,
     current: SyncProfile,
+    profile_cache: desk::ProfileCache,
     group: usize,
     layout: LayoutCache,
     started: Instant,
@@ -79,10 +93,14 @@ pub(crate) fn mount(
             controls: Controls::new(cx),
             rgb,
             tab: Tab::General,
+            editor: Editor::Effects,
+            media: Default::default(),
             license: None,
+            diagnostics: Default::default(),
             draft: current,
             group: gallery::group_of(current.mode),
             current,
+            profile_cache: Default::default(),
             layout: LayoutCache::default(),
             started: Instant::now(),
             preview_mouse: false,
@@ -94,15 +112,12 @@ pub(crate) fn mount(
             audio_error: false,
             tick: false,
         };
+        cx.observe_global::<OpenRgbPackage>(|_, cx| cx.notify())
+            .detach();
         cx.observe_global::<crate::host::Refresh>(|view: &mut Settings, cx| {
             view.layout = LayoutCache::default();
-            if let Ok(profile) = SyncProfile::load() {
-                if view.draft == view.current {
-                    view.draft = profile;
-                    view.group = gallery::group_of(profile.mode);
-                }
-                view.current = profile;
-            }
+            view.profile_cache = Default::default();
+            view.refresh_profile();
             if !view.rgb || view.draft.mode.audio() {
                 view.source = audio::selected();
                 view.read_sources(cx);
@@ -279,16 +294,34 @@ impl Settings {
         page
     }
 
+    /// Podgląd źródeł na żywo ma tę samą granicę odświeżania co silniki.
+    /// Zmiana w innym oknie nie usuwa niezapisanej edycji.
+    fn refresh_profile(&mut self) {
+        let profile = self.profile_cache.current();
+        if self.current == profile {
+            return;
+        }
+        if self.draft == self.current {
+            self.draft = profile;
+            self.group = gallery::group_of(profile.mode);
+            if self.editor == Editor::Background && profile.mode == SyncMode::Solid {
+                self.editor = Editor::Effects;
+            }
+        }
+        self.current = profile;
+    }
+
     fn apply(&mut self, enabled: bool) {
         let mut profile = if enabled { self.draft } else { self.current };
         profile.enabled = enabled;
-        if profile.save().is_err() {
-            self.notice = Some(t!("hub.save_error"));
+        if let Err(message) = self.media.save(&mut profile) {
+            self.notice = Some(message);
             return;
         }
         self.draft = profile;
         self.group = gallery::group_of(profile.mode);
         self.current = profile;
+        self.profile_cache = Default::default();
         self.nav.apply_rgb();
         self.notice = None;
     }
@@ -376,15 +409,20 @@ impl Settings {
     }
 
     fn pc_controls(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
-        if !self.entries.iter().any(|entry| {
-            matches!(entry.rgb, Some(RgbSupport::Controller(h)) if h.family.pc())
-                || matches!(entry.rgb, Some(RgbSupport::External))
+        let openrgb = self
+            .entries
+            .iter()
+            .any(|entry| matches!(entry.rgb, Some(RgbSupport::Controller(h)) if h.family.pc()));
+        if !openrgb
+            && !self.entries.iter().any(|entry| {
+                matches!(entry.rgb, Some(RgbSupport::External))
                     && cx.global::<crate::Inventory>().reports.iter().any(|r| {
                         r.entry.id == entry.id
                             && r.device.shared_rgb
                             && matches!(r.device.kind.art(), Part::Motherboard | Part::Gpu)
                     })
-        }) {
+            })
+        {
             return None;
         }
         Some(
@@ -399,12 +437,69 @@ impl Settings {
                     cx,
                     |view, _| view.draft.pc = !view.draft.pc,
                 ))
-                .child(hint(t!("hub.rgb.automatic")))
+                .when(openrgb, |v| match OpenRgbPackage::current(cx) {
+                    OpenRgbPackage::Missing => v.child(hint(t!("hub.rgb.download"))),
+                    OpenRgbPackage::Failed => v.child(warning(t!("hub.rgb.package"))),
+                    OpenRgbPackage::Preparing => v.child(hint(t!("hub.devices.preparing"))),
+                    _ => v,
+                })
+                .when(openrgb && !self.current.pc, |v| {
+                    v.child(hint(t!("hub.rgb.scan")))
+                })
                 .when(self.draft.pc, |v| v.child(hint(t!("hub.sync.pc_note")))),
         )
     }
 
+    fn preview_animated(&self) -> bool {
+        if self.draft.mode == SyncMode::Image {
+            return self.media.animated() && !self.draft.screen
+                || self.draft.screen && self.current.enabled && self.draft == self.current
+                || self.draft.backdrop.animated();
+        }
+        self.draft.animated()
+    }
+
+    fn editor_tabs(&self, cx: &mut Context<Self>) -> gpui::Div {
+        let tabs = [
+            (Editor::Effects, t!("hub.sync.effects"), Icon::Motion),
+            (Editor::Background, t!("hub.rgb.background"), Icon::Lamp),
+            (Editor::Devices, t!("hub.devices.group"), Icon::Grid),
+        ];
+        let mut bar = row().rounded_lg().bg(rgb(CARD)).p_1().gap_1();
+        for (i, (tab, label, symbol)) in tabs.into_iter().enumerate() {
+            if tab == Editor::Background && self.draft.mode == SyncMode::Solid {
+                continue;
+            }
+            let active = self.editor == tab;
+            bar = bar.child(
+                row()
+                    .spatial_id(("editor-tab", i), cx)
+                    .flex_1()
+                    .h(px(34.))
+                    .gap_2()
+                    .justify_center()
+                    .rounded_md()
+                    .cursor_pointer()
+                    .text_color(rgb(if active { TEXT } else { TEXT_DIM }))
+                    .when(active, |v| v.bg(rgb(RAISED)))
+                    .hover(|v| v.bg(rgb(RAISED)).text_color(rgb(TEXT)))
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.menu = None;
+                        view.field = None;
+                        view.dragging = None;
+                        view.editor = tab;
+                        cx.notify();
+                    }))
+                    .child(icon(symbol, 16., if active { ACCENT } else { TEXT_DIM }))
+                    .child(label),
+            );
+        }
+        bar
+    }
+
     fn lighting(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui::Div {
+        self.refresh_profile();
+        self.restore_image(cx);
         let enabled = self.current.enabled;
         let dirty = self.current != self.draft;
         let label = if enabled {
@@ -460,7 +555,8 @@ impl Settings {
         };
         // Dla zastosowanego efektu pokazujemy rzeczywiste naciśnięcia.
         // GPUI zwalnia ten zegar po zejściu ze strony lub zmianie trybu.
-        let live_input = self.draft.mode.reactive()
+        let live_input = (self.draft.mode.reactive()
+            || self.draft.mode == SyncMode::Image && self.draft.screen)
             && enabled
             && !dirty
             && !self.entries.iter().all(|entry| (entry.isolated)());
@@ -481,7 +577,9 @@ impl Settings {
                 .unwrap_or_default();
             SyncFrame::from_impulses(self.draft, layout, events, (seconds * 1000.) as u64)
         };
-        let frame = if self.draft.mode == SyncMode::Game {
+        let frame = if self.draft.mode == SyncMode::Image && !self.draft.screen {
+            frame.with_image(self.media.frame(seconds, self.draft))
+        } else if self.draft.mode == SyncMode::Game {
             let live = self.current.enabled && !dirty;
             let value = if live {
                 game::current().level()
@@ -493,15 +591,21 @@ impl Settings {
             frame
         };
         let origin = route::origin(&frame, start);
-        let preview = self.route_preview(&frame, origin, cx);
-        let mut actions = row().gap_2().flex_wrap().child(button_with(
+        let width = window.viewport_size().width / px(1.)
+            - 48.
+            - if crate::in_hub(cx) { SIDEBAR_WIDTH } else { 0. };
+        let right_width = (width * 0.405).clamp(310., 580.);
+        let scale = (right_width - 38.) / ngine_core::layout::WIDTH;
+        let preview = self.route_preview(&frame, origin, scale, cx);
+        let layout_button = button_with(
             "layout",
             Icon::Frame,
             t!("layout.open"),
             true,
             cx,
             |view, _| view.nav.edit_layout(),
-        ));
+        );
+        let mut actions = row().gap_2().flex_wrap();
         if self.draft.mode.reactive() {
             for (from_mouse, visible, id, label) in [
                 (false, keys, "pulse-key", t!("hub.sync.test_key")),
@@ -545,40 +649,73 @@ impl Settings {
                 ));
             }
         }
-        let mut left = column().flex_1().min_w_0().gap_4().child(self.effect(cx));
-        if self.draft.mode != SyncMode::Solid {
-            left = left.child(self.background(cx));
+        if self.editor == Editor::Background && self.draft.mode == SyncMode::Solid {
+            self.editor = Editor::Effects;
         }
-        if self.draft.mode.audio() {
-            left = left.child(self.audio(cx));
-        }
-        left = left.child(self.participants(&frame.layout, cx));
+        let left = column()
+            .flex_1()
+            .min_w_0()
+            .gap_3()
+            .child(self.editor_tabs(cx));
+        let left = match self.editor {
+            Editor::Effects => {
+                let columns = ((width - right_width - 48.) / 155.).clamp(2., 4.) as usize;
+                left.child(self.effect(columns, cx))
+                    .when(self.draft.mode.audio(), |v| v.child(self.audio(cx)))
+            }
+            Editor::Background => left.child(self.background(cx)),
+            Editor::Devices => left
+                .children(self.pc_controls(cx))
+                .child(self.participants(&frame.layout, cx)),
+        };
         let right = column()
-            .w(px(340.))
+            .w(px(right_width))
             .flex_none()
-            .gap_4()
+            .gap_3()
             .child(
-                card(if live_input {
-                    t!("hub.sync.live")
-                } else {
-                    t!("hub.sync.preview")
-                })
-                .child(row().justify_center().child(preview))
-                .child(gallery::strip(&frame, origin))
-                .child(actions)
-                .when(self.draft.mode.reactive(), |v| {
-                    if start.is_none() {
-                        v.child(warning(t!("hub.sync.keyboard_needed")))
-                    } else if !enabled || dirty {
-                        v.child(hint(t!("hub.sync.preview_only")))
-                    } else {
-                        v.child(hint(t!("hub.sync.input_hint")))
-                    }
-                })
-                .when_some(self.notice, |v, message| v.child(hint(message))),
+                panel_box()
+                    .gap_3()
+                    .child(
+                        row()
+                            .justify_between()
+                            .child(
+                                row()
+                                    .gap_2()
+                                    .child(
+                                        div().size(px(7.)).rounded_full().bg(rgb(if live_input {
+                                            GOOD
+                                        } else {
+                                            ACCENT
+                                        })),
+                                    )
+                                    .child(card_title(if live_input {
+                                        t!("hub.sync.live")
+                                    } else {
+                                        t!("hub.rgb.preview")
+                                    }))
+                                    .when(!live_input && self.preview_animated(), |v| {
+                                        v.child(hint("0.5×"))
+                                    }),
+                            )
+                            .child(layout_button),
+                    )
+                    .child(preview)
+                    .child(gallery::strip(&frame, origin))
+                    .when(self.draft.mode.reactive() && start.is_some(), |v| {
+                        v.child(actions)
+                    })
+                    .when(self.draft.mode.reactive(), |v| {
+                        if start.is_none() {
+                            v.child(warning(t!("hub.sync.keyboard_needed")))
+                        } else if !enabled || dirty {
+                            v.child(hint(t!("hub.sync.preview_only")))
+                        } else {
+                            v.child(hint(t!("hub.sync.input_hint")))
+                        }
+                    })
+                    .when_some(self.notice, |v, message| v.child(hint(message))),
             )
-            .child(self.route_controls(cx))
-            .children(self.pc_controls(cx));
+            .child(self.route_controls(cx));
         panel_page()
             .child(head)
             .child(div().flex().gap_4().items_start().child(left).child(right))
@@ -590,7 +727,7 @@ impl Render for Settings {
         // Animacja tylko na widocznej stronie. Kolor stały odświeża jedynie stan usług.
         if self.rgb && !self.tick {
             self.tick = true;
-            let wait = if !self.draft.animated() { 1000 } else { 40 };
+            let wait = if !self.preview_animated() { 1000 } else { 40 };
             cx.spawn(async move |view, cx| {
                 cx.background_executor()
                     .timer(Duration::from_millis(wait))

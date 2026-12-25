@@ -19,11 +19,12 @@ pub const INTEGRATION: Integration = Integration {
     name: "GainNgnie",
     vendor: "Gainward",
     icon: Icon::Bars,
-    accent: 0x6fd59c,
+    accent: ngine_core::badge::Badge::Gain.accent(),
     description: || t!("hub.gain.summary"),
     mount: |tab, _, cx| hardware::mount(&INTEGRATION, DEVICES, tab, cx),
     startup: None,
     rgb: Some(ngine_ui::RgbSupport::Controller(DEVICES)),
+    input_profiles: false,
     game_events: false,
     features: &[],
     devices: &[ngine_ui::DeviceKind::Gpu],
@@ -92,6 +93,7 @@ fn reading(card: detect::Gpu) -> Reading {
         });
     Reading {
         kind: ngine_ui::DeviceKind::Gpu,
+        shared_rgb: true,
         instance: None,
         name,
         detail: details.join("   ·   "),

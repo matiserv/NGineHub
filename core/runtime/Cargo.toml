@@ -2,7 +2,7 @@
 name = "ngine-core"
 version.workspace = true
 edition.workspace = true
-# src/chatmix.rs belongs to the MIT-licensed ChatMix SDK.
+# src/{chatmix,oled_sdk,sdk_pipe}.rs belong to the MIT-licensed SDKs.
 license = "MPL-2.0 AND MIT"
 
 [dependencies]
@@ -16,7 +16,7 @@ tempfile = "3"
 sha2 = "0.11"
 hidapi.workspace = true
 windows = { workspace = true, features = [
-    "Win32_Devices_FunctionDiscovery", "Win32_Media_Audio", "Win32_Media_Audio_Endpoints",
+    "Win32_System_LibraryLoader", "Win32_Graphics_Gdi", "Win32_Devices_FunctionDiscovery", "Win32_Media_Audio", "Win32_Media_Audio_Endpoints",
     "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_UI_Shell_PropertiesSystem",
     "Win32_Devices_DeviceAndDriverInstallation", "Win32_Devices_Properties", "Win32_Devices_HumanInterfaceDevice", "Win32_Graphics_Dxgi",
     "Win32_NetworkManagement_IpHelper", "Win32_Networking_WinSock",

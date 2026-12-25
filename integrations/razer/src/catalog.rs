@@ -1,6 +1,6 @@
 //! Identyfikatory urządzeń USB firmy Razer (VID 1532).
 //! Źródła i ograniczenia są w docs/review-razer.md.
-use ngine_ui::DeviceKind::{self, Headset, Keyboard, Microphone, Mouse, Mousepad, Speakers};
+use ngine_ui::DeviceKind::{self, Headset, Keyboard, Microphone, Mouse, Mousepad, Speakers, Strip};
 
 pub const VID: u16 = 0x1532;
 
@@ -308,6 +308,9 @@ pub static MODELS: &[Model] = &[
     rgb(0x0c06, Mousepad, "Goliathus Chroma 3XL"),
     rgb(0x0c08, Mousepad, "Firefly V2 Pro"),
     rgb(0x0f03, Headset, "Tiamat 7.1 V2"),
+    rgb(0x0f09, Strip, "Chroma HDK"),
+    rgb(0x0f0e, Strip, "Chroma PC Case Lighting Kit"),
     rgb(0x0f19, Headset, "Kraken Kitty Edition"),
     rgb(0x0f1b, Microphone, "Seiren Emote"),
+    rgb(0x0f1f, Strip, "Chroma Addressable RGB Controller"),
 ];

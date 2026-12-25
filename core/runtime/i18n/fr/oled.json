@@ -1,4 +1,6 @@
 {
+  "oled.sdk": "Contenu des applications (OLED SDK)",
+  "oled.sdk_hint": "Autorisez les applications locales à afficher temporairement du texte et des images. L’affichage habituel revient à l’expiration du contenu.",
   "oled.transition.cut": "Instantané",
   "oled.transition.slide": "Glissement",
   "oled.transition.rise": "Vers le haut",

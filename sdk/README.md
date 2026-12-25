@@ -81,7 +81,7 @@ Odpowiedź
 
 - Zwracaj do 32 podłączonych urządzeń. Przy braku sprzętu odpowiedz `{"ok":true,"devices":[]}`.
 - `device.id` identyfikuje konkretny egzemplarz w paczce. Dla dwóch identycznych myszy zachowaj osobne, stabilne identyfikatory, np. przypisane do numerów seryjnych. Kolejność wykrycia może zmienić się po restarcie.
-- Rodzaje `kind` to `keyboard`, `mouse`, `mousepad`, `headset`, `microphone`, `motherboard`, `gpu`, `wheel` i `speakers`.
+- Rodzaje `kind` to `keyboard`, `mouse`, `mousepad`, `headset`, `microphone`, `motherboard`, `gpu`, `wheel`, `speakers` i `strip` (pasek LED).
 - `leds` oznacza liczbę niezależnych punktów RGB od 0 do 512. Wartość 0 wyłącza przesyłanie klatek dla tego urządzenia.
 - Na urządzenie przypada do 32 kontrolek. Każda ma unikatowy w urządzeniu `id`. Tłumacz `label` i teksty stanu według `language` (`pl`, `en`, `de`, `fr`). Zachowaj te same identyfikatory po zmianie języka. Nazwy, etykiety i wartości tekstowe mają być niepuste, bez znaków sterujących, do 180 bajtów UTF-8.
 

@@ -4,6 +4,8 @@ extern crate self as ngine_core;
 pub use ngine_i18n::t;
 pub mod adapters;
 pub mod audio;
+pub mod badge;
+pub mod bindings;
 pub mod chatmix;
 pub mod config;
 pub mod desk;
@@ -22,6 +24,9 @@ pub mod lighting;
 pub mod moment;
 pub mod noise;
 pub mod oled;
+pub mod oled_sdk;
 pub mod openrgb;
+#[cfg(windows)]
+mod sdk_pipe;
 #[cfg(windows)]
 pub mod startup;

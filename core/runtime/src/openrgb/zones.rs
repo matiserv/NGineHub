@@ -3,8 +3,8 @@
 //! W prywatnym serwerze odtwarzamy wyłącznie liczby LED przypisane przez
 //! użytkownika do tego samego modelu płyty, portu USB i wyjścia D_LED.
 use super::{
-    Client, Controller, Data, Endpoint, MAX_CONTROLLERS, MAX_LEDS, MAX_PACKET, RESIZE_ZONE,
-    discover_at, invalid, parse_controller,
+    Client, Controller, Data, Endpoint, MAX_CONTROLLERS, MAX_LEDS, MAX_PACKET, discover_at,
+    invalid, parse_controller,
 };
 use serde::Deserialize;
 use std::{
@@ -201,11 +201,7 @@ pub(super) fn restore_private_sizes(endpoint: Endpoint) -> io::Result<()> {
             if expected_leds > MAX_LEDS {
                 return Err(invalid());
             }
-            let mut payload = [0u8; 8];
-            payload[..4].copy_from_slice(&(zone_index as u32).to_le_bytes());
-            payload[4..].copy_from_slice(&size.to_le_bytes());
-            client.send(id, RESIZE_ZONE, &payload)?;
-            current = client.details(id)?;
+            current = client.resize_zone(id, zone_index, size)?;
             if !board.matches(&current.device)
                 || current.device.leds != expected_leds
                 || current.zones.get(zone_index).map(|zone| zone.count) != Some(size)

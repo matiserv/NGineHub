@@ -353,6 +353,8 @@ Section "Uninstall"
   !insertmacro RemoveAutostart "SteelNgine" '"$INSTDIR\steelngine-engine.exe"'
   !insertmacro RemoveAutostart "LifeNgine" '"$INSTDIR\lifengine-engine.exe"'
   !insertmacro RemoveAutostart "HyperNgine" '"$INSTDIR\hyperngine.exe" --tray'
+  !insertmacro RemoveAutostart "RazeNGine" '"$INSTDIR\razer.exe" --tray'
+  Delete "$SMPROGRAMS\${APP}\RazeNGine.lnk"
   Delete "$SMPROGRAMS\${APP}\${APP}.lnk"
   Delete "$SMPROGRAMS\${APP}\SteelNgine.lnk"
   Delete "$SMPROGRAMS\${APP}\LifeNgine.lnk"

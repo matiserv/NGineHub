@@ -17,7 +17,7 @@ const GOLD: u32 = 0xc4985a;
 
 /// Ilustracja bez podpisu i bez własnego obszaru interakcji. Kolor w formacie RRGGBB.
 pub fn device(element: Element, width: f32, height: f32, accent: u32) -> AnyElement {
-    illuminated(element, width, height, accent, None)
+    illuminated(element, width, height, accent, None, None)
 }
 
 pub(crate) type KeyGrid = [[u32; 22]; 6];
@@ -28,6 +28,7 @@ pub(crate) fn illuminated(
     height: f32,
     accent: u32,
     keys: Option<Box<KeyGrid>>,
+    strip: Option<[u32; 24]>,
 ) -> AnyElement {
     canvas(
         |_, _, _| (),
@@ -63,6 +64,7 @@ pub(crate) fn illuminated(
                 scale,
                 led: accent & 0xffffff,
                 keys: keys.as_deref(),
+                strip: strip.as_ref(),
             };
             match element {
                 Element::Keyboard => art.keyboard(),
@@ -117,6 +119,7 @@ struct Art<'a> {
     scale: f32,
     led: u32,
     keys: Option<&'a KeyGrid>,
+    strip: Option<&'a [u32; 24]>,
 }
 
 type Rect = [f32; 4]; // x, y, szerokość, wysokość
@@ -503,7 +506,8 @@ impl Art<'_> {
             self.rect(
                 [4.0 + i as f32 * step, 2.0, step * 0.76, 6.0],
                 1.5,
-                self.led,
+                self.strip
+                    .map_or(self.led, |colors| colors[i * 23 / (count - 1)]),
             );
         }
     }

@@ -1,0 +1,509 @@
+//! Edycja kopii jednego profilu. Zapis i uruchomienie należą do widoku nadrzędnego.
+use crate::{
+    field::{FieldEditor, text_field},
+    spatial::Spatial,
+    widgets::*,
+};
+use gpui::{AnyView, App, Context, Render, Window, div, prelude::*, rgb};
+use ngine_core::{
+    bindings::{
+        Action, Binding, Chord, MAX_BINDINGS, MAX_MACROS, MAX_STEPS, Macro, Playback, Profile,
+        Step, WHEEL_DOWN, WHEEL_UP, device_source, valid_output, valid_source,
+    },
+    t,
+};
+
+mod keys;
+mod macros;
+mod recorder;
+
+pub(crate) use recorder::recording;
+
+type Cx<'a> = Context<'a, Editor>;
+type Changed = Box<dyn Fn(Profile, &mut App)>;
+
+struct Editor {
+    profile: Profile,
+    on_change: Changed,
+    controls: Controls<Self>,
+    mouse: bool,
+    source: u16,
+    show_layout: bool,
+    shifted: bool,
+    show_macros: bool,
+    active: usize,
+    confirm_delete: bool,
+    selected: Option<usize>,
+    pending: Step,
+    preview: bool,
+    recording: Option<recorder::Recording>,
+}
+
+impl std::ops::Deref for Editor {
+    type Target = Controls<Self>;
+    fn deref(&self) -> &Self::Target {
+        &self.controls
+    }
+}
+impl std::ops::DerefMut for Editor {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.controls
+    }
+}
+
+pub(super) fn edit(
+    profile: Profile,
+    mouse: bool,
+    on_change: impl Fn(Profile, &mut App) + 'static,
+    cx: &mut App,
+) -> AnyView {
+    let first = profile.bindings.first();
+    let source = first.map_or(if mouse { 5 } else { 0x70 }, |b| b.source);
+    let shifted = first.is_some_and(|b| b.shifted);
+    cx.new(|cx| Editor {
+        profile,
+        mouse,
+        source,
+        show_layout: true,
+        shifted,
+        on_change: Box::new(on_change),
+        controls: Controls::new(cx),
+        show_macros: false,
+        active: 0,
+        confirm_delete: false,
+        selected: None,
+        pending: Step::Tap(0x41),
+        preview: false,
+        recording: None,
+    })
+    .into()
+}
+
+fn assign(profile: &mut Profile, source: u16, shifted: bool, action: Option<Action>) {
+    let bindings = &mut profile.bindings;
+    let existing = bindings
+        .iter()
+        .position(|b| b.source == source && b.shifted == shifted);
+    match (existing, action) {
+        (Some(i), Some(value)) => bindings[i].action = value,
+        (Some(i), None) => {
+            bindings.remove(i);
+        }
+        (None, Some(action)) if valid_source(source) && bindings.len() < MAX_BINDINGS => {
+            bindings.push(Binding {
+                source,
+                shifted,
+                action,
+            });
+        }
+        _ => {}
+    }
+}
+
+// Dwa zaimportowane makra mogą mieć tę samą nazwę. Numer jest stały
+// również po usunięciu innego makra z listy.
+fn macro_title(item: &Macro) -> String {
+    format!("#{} · {}", item.id, item.name)
+}
+
+fn action_name(action: Action, profile: &Profile) -> String {
+    match action {
+        Action::Key(chord) => return keys::shortcut(chord),
+        Action::Layer => "Hypershift",
+        Action::Macro(id) => {
+            return profile
+                .macros
+                .iter()
+                .find(|m| m.id == id)
+                .map(macro_title)
+                .unwrap_or_default();
+        }
+        Action::NextProfile => t!("binding_editor.next"),
+        Action::PreviousProfile => t!("binding_editor.previous"),
+        Action::Disabled => t!("binding_editor.disable"),
+        Action::Stop => t!("binding_editor.stop"),
+    }
+    .into()
+}
+
+impl Editor {
+    fn changed(&mut self, cx: &mut Context<Self>) {
+        (self.on_change)(self.profile.clone(), cx);
+        cx.notify();
+    }
+
+    fn bind(&mut self, action: Option<Action>, cx: &mut Context<Self>) {
+        assign(&mut self.profile, self.source, self.shifted, action);
+        self.changed(cx);
+    }
+
+    fn source_card(&self, cx: &mut Context<Self>) -> gpui::Div {
+        let layers = choices(
+            "bind-layer",
+            self.shifted,
+            &[(false, t!("binding_editor.base")), (true, "Hypershift")],
+            cx,
+            |view, shifted, _| {
+                view.menu = None;
+                view.shifted = shifted;
+            },
+        );
+        let mut card = card_with(t!("binding_editor.source"), layers).gap_2();
+        if self.shifted {
+            let layers: Vec<_> = self
+                .profile
+                .bindings
+                .iter()
+                .filter(|b| b.action == Action::Layer && !b.shifted)
+                .map(|b| keys::name(b.source))
+                .collect();
+            card = card.child(if layers.is_empty() {
+                warning(t!("binding_editor.no_layer"))
+            } else {
+                hint(t!("binding_editor.hold", layers.join(", ")))
+            });
+        }
+        let mouse = self.mouse;
+        let side_panel = mouse && !keys::mouse_key(self.source);
+        if mouse {
+            card = card.child(tiles(
+                "bind-mouse-source",
+                side_panel,
+                &[
+                    (false, t!("binding_editor.buttons")),
+                    (true, t!("binding_editor.keypad")),
+                ],
+                cx,
+                |view, panel, _| {
+                    let on_panel = !keys::mouse_key(view.source);
+                    if panel != on_panel {
+                        let source = view
+                            .profile
+                            .bindings
+                            .iter()
+                            .find(|b| {
+                                keys::mouse_key(b.source) != panel && b.shifted == view.shifted
+                            })
+                            .map_or(if panel { 0x7c } else { 5 }, |b| b.source);
+                        view.pick_source(source);
+                    }
+                },
+            ));
+        }
+        let picker = keys::picker(
+            "bind-source",
+            self.source,
+            move |key| valid_source(key) && keys::mouse_key(key) == (mouse && !side_panel),
+            self,
+            cx,
+            |view, key, _| view.pick_source(key),
+        );
+        let toggle = button_with(
+            "bind-layout",
+            if mouse { Icon::Mouse } else { Icon::Keyboard },
+            if self.show_layout {
+                t!("binding_editor.hide")
+            } else {
+                t!("binding_editor.show")
+            },
+            true,
+            cx,
+            |view, _| {
+                view.menu = None;
+                view.show_layout = !view.show_layout;
+            },
+        );
+        let note = if side_panel {
+            t!("binding_editor.keypad_hint")
+        } else if mouse {
+            t!("binding_editor.safe_mouse")
+        } else {
+            t!("binding_editor.safe_key")
+        };
+        card.child(
+            row()
+                .gap_2()
+                .child(div().min_w_0().flex_1().child(picker))
+                .child(toggle),
+        )
+        .when(self.show_layout, |v| v.child(keys::diagram(self, cx)))
+        .child(
+            row()
+                .gap_3()
+                .justify_between()
+                .flex_wrap()
+                .child(hint(note))
+                .when(self.show_layout, |v| {
+                    v.child(hint(t!("binding_editor.marked")).text_color(rgb(GOOD)))
+                }),
+        )
+    }
+
+    fn pick_source(&mut self, source: u16) {
+        if device_source(self.mouse, source) {
+            self.source = source;
+            self.menu = None;
+        }
+    }
+
+    fn action_card(&self, cx: &mut Context<Self>) -> gpui::Div {
+        let current = self
+            .profile
+            .bindings
+            .iter()
+            .find(|b| b.source == self.source && b.shifted == self.shifted)
+            .map(|b| b.action);
+        let mut card = card(t!("binding_editor.action", keys::name(self.source)));
+        if current.is_none() && self.profile.bindings.len() >= MAX_BINDINGS {
+            return card.child(warning(t!("binding_editor.full")));
+        }
+        let key = |key| {
+            Action::Key(Chord {
+                key,
+                ..Default::default()
+            })
+        };
+        let mut options = vec![
+            (None, t!("binding_editor.default")),
+            (Some(key(0x41)), t!("binding_editor.shortcut")),
+            (Some(key(1)), t!("binding_editor.mouse")),
+            (Some(key(0xb3)), t!("binding_editor.media")),
+        ];
+        let wheel = keys::wheel(self.source);
+        let available: Vec<_> = self
+            .profile
+            .macros
+            .iter()
+            .filter(|m| !wheel || m.playback != Playback::WhileHeld)
+            .collect();
+        let preferred = self
+            .profile
+            .macros
+            .get(self.active)
+            .filter(|m| !wheel || m.playback != Playback::WhileHeld)
+            .or_else(|| available.first().copied())
+            .map(|m| Action::Macro(m.id));
+        if preferred.is_some() {
+            options.push((preferred, t!("binding_editor.macro")));
+        }
+        if !self.shifted && !wheel {
+            options.push((Some(Action::Layer), "Hypershift"));
+        }
+        options.extend([
+            (Some(Action::NextProfile), t!("binding_editor.next")),
+            (Some(Action::PreviousProfile), t!("binding_editor.previous")),
+            (Some(Action::Stop), t!("binding_editor.stop")),
+        ]);
+        if !self.mouse || keys::mouse_key(self.source) {
+            options.push((Some(Action::Disabled), t!("binding_editor.disable")));
+        }
+        let selected = match current {
+            Some(Action::Key(chord)) => Some(key(match chord.key {
+                k if keys::mouse_key(k) => 1,
+                0xad..=0xb7 => 0xb3,
+                _ => 0x41,
+            })),
+            Some(Action::Macro(_)) => preferred,
+            _ => current,
+        };
+        card = card.child(tiles(
+            "bind-action",
+            selected,
+            &options,
+            cx,
+            move |view, action, cx| {
+                if selected != action {
+                    view.bind(action, cx);
+                }
+            },
+        ));
+        match current {
+            Some(Action::Key(chord)) => {
+                let mut modifiers = row().gap_2().flex_wrap();
+                for (i, (name, active)) in [
+                    ("Ctrl", chord.ctrl),
+                    ("Alt", chord.alt),
+                    ("Shift", chord.shift),
+                    ("Win", chord.win),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    modifiers = modifiers.child(tile(
+                        format!("bind-mod-{i}"),
+                        name,
+                        active,
+                        cx,
+                        move |view, cx| {
+                            let mut updated = chord;
+                            let flag = match i {
+                                0 => &mut updated.ctrl,
+                                1 => &mut updated.alt,
+                                2 => &mut updated.shift,
+                                _ => &mut updated.win,
+                            };
+                            *flag = !active;
+                            view.bind(Some(Action::Key(updated)), cx);
+                        },
+                    ));
+                }
+                card = card
+                    .child(keys::picker(
+                        "bind-key",
+                        chord.key,
+                        valid_output,
+                        self,
+                        cx,
+                        move |view, key, cx| {
+                            view.bind(Some(Action::Key(Chord { key, ..chord })), cx)
+                        },
+                    ))
+                    .child(modifiers.child(hint(keys::shortcut(chord))));
+            }
+            Some(Action::Macro(id)) => {
+                let ids: Vec<_> = available.iter().map(|m| m.id).collect();
+                card = card.child(
+                    row()
+                        .gap_2()
+                        .child(div().min_w_0().flex_1().child(select(
+                            "bind-macro",
+                            "",
+                            action_name(Action::Macro(id), &self.profile),
+                            available.iter().map(|m| macro_title(m).into()).collect(),
+                            self,
+                            cx,
+                            move |view, i, cx| view.bind(Some(Action::Macro(ids[i])), cx),
+                        )))
+                        .child(button(
+                            "bind-edit",
+                            t!("binding_editor.edit"),
+                            true,
+                            cx,
+                            move |view, _| {
+                                if let Some(i) = view.profile.macros.iter().position(|m| m.id == id)
+                                {
+                                    view.open_macro(i);
+                                }
+                            },
+                        )),
+                );
+            }
+            Some(Action::Layer) => card = card.child(hint(t!("binding_editor.layer_hint"))),
+            Some(Action::Disabled) => card = card.child(hint(t!("profiles.invalid_block"))),
+            _ => {}
+        }
+        if available.is_empty() {
+            card = card.child(button_with(
+                "bind-create",
+                Icon::Plus,
+                t!("binding_editor.create_bind"),
+                self.profile.macros.len() < MAX_MACROS,
+                cx,
+                |view, cx| view.new_macro(true, cx),
+            ));
+        }
+        card
+    }
+
+    fn assignments(&self, cx: &mut Context<Self>) -> gpui::Div {
+        let mut bindings = column()
+            .gap_3()
+            .child(self.source_card(cx))
+            .child(self.action_card(cx));
+        let rows: Vec<_> = self
+            .profile
+            .bindings
+            .iter()
+            .filter(|b| b.shifted == self.shifted)
+            .map(|binding| {
+                let source = binding.source;
+                let title = format!(
+                    "{}  →  {}",
+                    keys::name(source),
+                    action_name(binding.action, &self.profile)
+                );
+                tile_content(
+                    format!("bind-saved-{source}"),
+                    div().min_w_0().truncate().child(title),
+                    self.source == source,
+                    cx,
+                    move |view, _| view.pick_source(source),
+                )
+            })
+            .collect();
+        if !rows.is_empty() {
+            bindings = bindings.child(
+                card(t!("binding_editor.layer_list", rows.len()))
+                    .child(row().gap_2().flex_wrap().children(rows)),
+            );
+        }
+        bindings
+    }
+}
+
+impl Render for Editor {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let tabs = choices(
+            "bind-page",
+            self.show_macros,
+            &[
+                (false, t!("binding_editor.assignments")),
+                (true, t!("binding_editor.macros")),
+            ],
+            cx,
+            |view, macros, cx| {
+                view.show_macros = macros;
+                view.confirm_delete = false;
+                view.finish(cx);
+                view.field = None;
+            },
+        );
+        column()
+            .min_w_0()
+            .gap_3()
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(|view, event, _, cx| {
+                if view.field_key(event, cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .child(tabs)
+            .child(if self.show_macros {
+                self.macros(cx)
+            } else {
+                self.assignments(cx)
+            })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_restores_one_layer_without_touching_the_other() {
+        let mut profile = Profile {
+            name: "test".into(),
+            ..Default::default()
+        };
+        assign(&mut profile, 6, false, Some(Action::Layer));
+        assign(&mut profile, 5, false, Some(Action::PreviousProfile));
+        assign(&mut profile, 5, true, Some(Action::NextProfile));
+        assign(&mut profile, 5, false, Some(Action::Stop));
+        assert_eq!(profile.bindings.len(), 3);
+        assert_eq!(profile.bindings[1].action, Action::Stop);
+        assign(&mut profile, 5, false, None);
+        assert_eq!(profile.bindings.len(), 2);
+        assert_eq!(profile.bindings[1].action, Action::NextProfile);
+        assert!(profile.validate(true, false).is_ok());
+    }
+
+    #[test]
+    fn reserved_buttons_cannot_be_blocked() {
+        let mut profile = Profile::default();
+        for key in [1, 0x7b] {
+            assign(&mut profile, key, false, Some(Action::Disabled));
+        }
+        assert!(profile.bindings.is_empty());
+    }
+}

@@ -19,7 +19,7 @@ use windows::Win32::{
     System::{JobObjects::*, Threading::CREATE_NO_WINDOW},
 };
 
-use super::{COUNT, Client, DEFAULT_PORT, Endpoint, Family, MAX_CONTROLLERS};
+use super::{COUNT, Client, DEFAULT_PORT, Endpoint, Family, MAX_CONTROLLERS, razer_strip};
 
 pub(super) struct Server {
     process: Child,
@@ -127,6 +127,14 @@ fn enabled(family: Family, name: &str) -> bool {
     let name = name.to_ascii_lowercase();
     match family {
         Family::Razer => {
+            if matches!(
+                name.as_str(),
+                "razer chroma addressable rgb controller"
+                    | "razer chroma hdk"
+                    | "razer chroma pc case lighting kit"
+            ) {
+                return true;
+            }
             // PID 0F21 jest współdzielony ze stacją dokującą.
             name != "razer kraken kitty black edition"
                 && name
@@ -179,14 +187,15 @@ fn enabled(family: Family, name: &str) -> bool {
     }
 }
 
-fn settings(family: Option<Family>, address: SocketAddr) -> serde_json::Value {
+fn settings(family: Option<Family>, address: SocketAddr, unique_argb: bool) -> serde_json::Value {
     // OpenRGB domyślnie uruchamia każdy brakujący detektor. Lista pochodzi
     // z tej samej wersji co archiwum pobierane przez package.rs.
     let detectors: std::collections::BTreeMap<_, _> = include_str!("detectors.txt")
         .lines()
         .map(|name| {
             let name = name.replace("\\x20", " ");
-            let active = family.is_some_and(|f| enabled(f, &name));
+            let active = family.is_some_and(|f| enabled(f, &name))
+                && (unique_argb || name != razer_strip::DETECTOR);
             (name, active)
         })
         .collect();
@@ -229,9 +238,12 @@ pub(super) fn start(exe: &Path, family: Option<Family>) -> io::Result<(Endpoint,
     fs::create_dir(&profile)?;
     let socket = reserve_port()?;
     let endpoint = socket.local_addr()?;
+    // Ogranicz dobieranie dwóch interfejsów 0F1F już podczas startu OpenRGB.
+    let unique_argb = family == Some(Family::Razer)
+        && razer_strip::unique_id(&crate::adapters::usb_instances()).is_some();
     fs::write(
         profile.join("OpenRGB.json"),
-        settings(family, endpoint).to_string(),
+        settings(family, endpoint, unique_argb).to_string(),
     )?;
     let mut command = Command::new(exe);
     command
@@ -349,7 +361,7 @@ mod tests {
     #[test]
     fn restricts_the_private_server() {
         let address = SocketAddr::from((Ipv4Addr::LOCALHOST, 16424));
-        let cfg = settings(Some(Family::Gigabyte), address);
+        let cfg = settings(Some(Family::Gigabyte), address, false);
         assert_eq!(cfg["Server"]["default_host"], "127.0.0.1");
         assert_eq!(cfg["Server"]["default_port"], 16424);
         assert_eq!(cfg["Client"]["clients"], serde_json::json!([]));
@@ -362,6 +374,14 @@ mod tests {
                 .any(|(name, flag)| enabled(Family::Gainward, name) && flag == false)
         );
         assert!(enabled(Family::Razer, "Razer Basilisk V3"));
+        for model in [
+            "Razer Chroma Addressable RGB Controller",
+            "Razer Chroma HDK",
+            "Razer Chroma PC Case Lighting Kit",
+        ] {
+            assert!(enabled(Family::Razer, model));
+        }
+        assert!(!enabled(Family::Razer, "Razer Chroma Mug Holder"));
         assert!(!enabled(
             Family::Razer,
             "Lian Li O11 Dynamic - Razer Edition"
@@ -370,7 +390,13 @@ mod tests {
         assert!(!enabled(Family::Gigabyte, "SteelSeries Apex 7"));
         assert!(!enabled(Family::Gainward, "HyperX Pulsefire"));
         assert_eq!(flags["Gigabyte RGB Fusion 2 USB"], true);
-        let gpu = settings(Some(Family::Gainward), address);
+        for unique in [false, true] {
+            let razer = settings(Some(Family::Razer), address, unique);
+            let flags = &razer["Detectors"]["detectors"];
+            assert_eq!(flags[razer_strip::DETECTOR], unique);
+            assert_eq!(flags["Razer Chroma HDK"], true);
+        }
+        let gpu = settings(Some(Family::Gainward), address, false);
         let gpu = &gpu["Detectors"]["detectors"];
         assert_eq!(gpu["Palit GeForce RTX 5070 Ti GameRock"], true);
         assert_eq!(gpu["Gigabyte RGB Fusion 2 USB"], false);

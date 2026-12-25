@@ -25,4 +25,3 @@ windows = { workspace = true, features = [
 
 [build-dependencies]
 embed-resource = "3"
-steelngine-core = { path = "../core" }

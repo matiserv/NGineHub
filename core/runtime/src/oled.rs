@@ -22,6 +22,8 @@ pub struct Screens {
 pub struct Display {
     /// Wyłączony ekran należy do urządzenia.
     pub on: bool,
+    /// Zgoda na tymczasowe treści z lokalnego SDK. Wymaga włączonego ekranu.
+    pub sdk: bool,
     pub pages: Vec<Page>,
     /// Co ile sekund zmienia się strona.
     pub rotate: u16,
@@ -69,6 +71,7 @@ impl Default for Display {
     fn default() -> Self {
         Self {
             on: false,
+            sdk: false,
             pages: Vec::new(),
             rotate: 10,
             invert: false,

@@ -4,6 +4,7 @@
 
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::config::Rgb;
@@ -49,7 +50,10 @@ mod managed;
 #[cfg(windows)]
 mod package;
 #[cfg(windows)]
+pub use package::package_ready;
+#[cfg(windows)]
 pub mod pawnio;
+pub mod razer_strip;
 mod zones;
 pub use zones::{has_usb_rgb_board, usb_rgb_board_present};
 
@@ -85,6 +89,8 @@ struct Endpoint {
 /// przez NGineHub. Nie dołączamy do już istniejącego serwera OpenRGB.
 pub struct Session {
     endpoint: Endpoint,
+    // Panel i wspólne RGB mogą skanować tę samą sesję jednocześnie.
+    strip_lock: Option<Arc<Mutex<()>>>,
     #[cfg(windows)]
     _owner: managed::Server,
 }
@@ -117,6 +123,7 @@ impl Session {
             }
             Ok(Self {
                 endpoint,
+                strip_lock: (family == Family::Razer).then(|| Arc::new(Mutex::new(()))),
                 _owner: server,
             })
         }
@@ -128,21 +135,40 @@ impl Session {
     }
 
     pub fn discover(&self) -> io::Result<Vec<Controller>> {
-        discover_at(self.endpoint)
+        if self.strip_lock.is_none() {
+            return discover_at(self.endpoint);
+        }
+        Ok(self
+            .details()?
+            .into_iter()
+            .map(|info| info.device)
+            .collect())
+    }
+
+    fn details(&self) -> io::Result<Vec<Details>> {
+        let _guard = self.strip_lock.as_ref().map(|lock| lock.lock().unwrap());
+        query_at(self.endpoint, |client| {
+            let mut list = client
+                .indices()?
+                .map(|id| client.details(id))
+                .collect::<io::Result<Vec<_>>>()?;
+            if self.strip_lock.is_some() {
+                razer_strip::restore(client, &mut list)?;
+            }
+            Ok(list)
+        })
     }
 
     /// Pobiera nazwy stref w tym samym skanie co identyfikatory kontrolerów.
     pub fn discover_zones(&self) -> io::Result<Vec<(Controller, Vec<LedZone>)>> {
-        query_at(self.endpoint, |client| {
-            client
-                .indices()?
-                .map(|id| {
-                    let info = client.details(id)?;
-                    let zones = info.led_zones();
-                    Ok((info.device, zones))
-                })
-                .collect()
-        })
+        Ok(self
+            .details()?
+            .into_iter()
+            .map(|info| {
+                let zones = info.led_zones();
+                (info.device, zones)
+            })
+            .collect())
     }
 
     /// Sukces potwierdza bufor serwera, protokół nie odczytuje fizycznych diod.
@@ -153,7 +179,14 @@ impl Session {
     /// Otwiera jedno połączenie na czas animacji. Właściciel musi zachować sesję.
     /// Po błędzie strumień zamykamy i wymagamy ponownego wyboru kontrolera.
     pub fn stream(&self, device: &Controller) -> io::Result<ColorStream> {
-        Client::connect(self.endpoint)?.stream(device)
+        let lock = self
+            .strip_lock
+            .as_ref()
+            .filter(|_| razer_strip::is_argb(device));
+        let _guard = lock.map(|lock| lock.lock().unwrap());
+        let mut stream = Client::connect(self.endpoint)?.stream(device)?;
+        stream.strip_lock = lock.cloned();
+        Ok(stream)
     }
 }
 
@@ -179,6 +212,8 @@ pub struct ColorStream {
     client: Client,
     id: u32,
     device: Controller,
+    strip_lock: Option<Arc<Mutex<()>>>,
+    strip_lengths: Option<razer_strip::Lengths>,
     positions: Positions,
     packet: Vec<u8>,
     first: bool,
@@ -227,11 +262,18 @@ impl ColorStream {
     }
 
     fn write_frame(&mut self, paint: Option<(Option<&LedZone>, Rgb, Rgb)>) -> io::Result<()> {
+        let _guard = self.strip_lock.as_ref().map(|lock| lock.lock().unwrap());
         self.client.deadline = Instant::now() + TIMEOUT;
         self.client.bytes_left = MAX_TOTAL;
         let before = self.client.details(self.id)?;
         if before.device != self.device {
             return Err(io::Error::from(ErrorKind::NotFound));
+        }
+        // Po przeniesieniu taśmy na inne złącze suma diod może pozostać taka sama.
+        if let Some(expected) = self.strip_lengths
+            && expected != razer_strip::Lengths::from_details(&before)?
+        {
+            return Err(io::Error::from(ErrorKind::Interrupted));
         }
         if let Some((zone, from, to)) = paint {
             before.paint(&mut self.packet[6..], zone, from, to)?;
@@ -246,7 +288,9 @@ impl ColorStream {
             if mode.device != self.device || !mode.direct {
                 return Err(io::Error::from(ErrorKind::Unsupported));
             }
-            if matches!(paint, Some((Some(_), _, _))) && mode.led_zones() != before.led_zones() {
+            if (self.strip_lengths.is_some() || matches!(paint, Some((Some(_), _, _))))
+                && mode.led_zones() != before.led_zones()
+            {
                 return Err(io::Error::from(ErrorKind::Interrupted));
             }
         }
@@ -371,6 +415,15 @@ impl Client {
         parse_controller(&data, VERSION)
     }
 
+    // SDK v1 odpowiada opisem na kolejne zapytanie, samo ResizeZone nie ma odpowiedzi.
+    fn resize_zone(&mut self, id: u32, zone: usize, count: u32) -> io::Result<Details> {
+        let mut payload = [0u8; 8];
+        payload[..4].copy_from_slice(&(zone as u32).to_le_bytes());
+        payload[4..].copy_from_slice(&count.to_le_bytes());
+        self.send(id, RESIZE_ZONE, &payload)?;
+        self.details(id)
+    }
+
     fn stream(mut self, device: &Controller) -> io::Result<ColorStream> {
         if !(1..=MAX_LEDS).contains(&device.leds) || device.name.trim().is_empty() {
             return Err(io::Error::from(ErrorKind::InvalidInput));
@@ -384,10 +437,14 @@ impl Client {
                 if selected.is_some() {
                     return Err(invalid());
                 }
-                selected = Some((id, details.positions));
+                let lengths = razer_strip::is_argb(device)
+                    .then(|| razer_strip::Lengths::from_details(&details))
+                    .transpose()?;
+                selected = Some((id, details.positions, lengths));
             }
         }
-        let (id, positions) = selected.ok_or_else(|| io::Error::from(ErrorKind::NotFound))?;
+        let (id, positions, strip_lengths) =
+            selected.ok_or_else(|| io::Error::from(ErrorKind::NotFound))?;
         let size = 6 + 4 * device.leds;
         let mut colors = Vec::with_capacity(size);
         colors.extend((size as u32).to_le_bytes());
@@ -397,6 +454,8 @@ impl Client {
             client: self,
             id,
             device: device.clone(),
+            strip_lock: None,
+            strip_lengths,
             positions,
             packet: colors,
             first: true,
@@ -705,7 +764,12 @@ mod tests {
         data.extend((zones.len() as u16).to_le_bytes());
         for &(name, kind, count, matrix) in zones {
             text(&mut data, name);
-            for value in [kind, count, count, count] {
+            let (min, max) = if razer_strip::is_argb(device) {
+                (0, 80)
+            } else {
+                (count, count)
+            };
+            for value in [kind, min, max, count] {
                 data.extend(value.to_le_bytes());
             }
             data.extend((size_of_val(matrix) as u16).to_le_bytes());
@@ -769,6 +833,52 @@ mod tests {
     fn report_data(socket: &mut TcpStream, id: u32, data: &[u8]) {
         expect(socket, id, 1, &[1, 0, 0, 0]);
         socket.write_all(&frame(id, 1, data)).unwrap();
+    }
+
+    #[test]
+    fn argb_resize_uses_sdk_v1_layout_and_stale_stream_rejects_moved_strip() {
+        let board = Controller {
+            vendor: "Razer".into(),
+            name: format!("Razer {}", razer_strip::NAME),
+            location: r"HID: \\?\hid#vid_1532&pid_0f1f&mi_00#board".into(),
+            kind: 4,
+            leds: 12,
+        };
+        let describe = |first, last| {
+            describe_zones(
+                &board,
+                &[
+                    ("Channel 1", 1, first, &[]),
+                    ("Channel 2", 1, 0, &[]),
+                    ("Channel 3", 1, 0, &[]),
+                    ("Channel 4", 1, 0, &[]),
+                    ("Channel 5", 1, 0, &[]),
+                    ("Channel 6", 1, last, &[]),
+                ],
+            )
+        };
+        let configured = describe(0, 12);
+        let moved = describe(12, 0);
+        let (mut client, job) = server(move |socket| {
+            expect(socket, 0, 1000, &[5, 0, 0, 0, 12, 0, 0, 0]);
+            report_data(socket, 0, &configured);
+            expect(socket, 0, COUNT, &[]);
+            socket
+                .write_all(&frame(0, COUNT, &1u32.to_le_bytes()))
+                .unwrap();
+            report_data(socket, 0, &configured);
+            report_data(socket, 0, &moved);
+            assert_eq!(socket.read(&mut [0]).unwrap(), 0);
+        });
+        let details = client.resize_zone(0, 5, 12).unwrap();
+        assert_eq!(details.led_zones()[0].name, "Channel 6");
+        let mut stream = client.stream(&board).unwrap();
+        assert_eq!(
+            stream.set_color(Rgb(1, 2, 3)).unwrap_err().kind(),
+            ErrorKind::Interrupted
+        );
+        drop(stream);
+        job.join().unwrap();
     }
 
     #[test]

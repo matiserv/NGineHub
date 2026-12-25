@@ -1,0 +1,12 @@
+{
+  "diagnostics.title": "Diagnostic report",
+  "diagnostics.summary": "The report includes the app version, device counts, RGB status and recent events from this session. Names, identifiers, paths and user content are excluded.",
+  "diagnostics.privacy": "Review the report before pasting it into a public issue. Opening the form does not send the report.",
+  "diagnostics.preview": "Preview report",
+  "diagnostics.refresh": "Refresh report",
+  "diagnostics.copy": "Copy report",
+  "diagnostics.copied": "Copied the report shown in the preview.",
+  "diagnostics.issue": "Report a bug on GitHub",
+  "diagnostics.clear": "Clear log",
+  "diagnostics.cleared": "Cleared the log and preview. The clipboard is unchanged."
+}

@@ -231,25 +231,11 @@ impl Tray {
 }
 
 fn image(status: Status) -> Result<Icon> {
-    let mut pixels = steelngine_core::icon::rgba(32, status.connected);
-    if status.show_mute_badge() {
-        // Biała kreska na czerwonym kole pozostaje czytelna po zmniejszeniu do 16 px.
-        for y in 17usize..32 {
-            for x in 17usize..32 {
-                let dx = x.abs_diff(24);
-                let dy = y.abs_diff(24);
-                if dx * dx + dy * dy <= 49 {
-                    let pixel = if dx <= 4 && dy <= 1 {
-                        [255; 4]
-                    } else {
-                        [208, 22, 52, 255]
-                    };
-                    let offset = (32 * y + x) * 4;
-                    pixels[offset..offset + 4].copy_from_slice(&pixel);
-                }
-            }
-        }
-    }
+    let pixels = ngine_core::badge::Badge::Steel.rgba(
+        32,
+        status.connected || status.mouse.is_some(),
+        status.show_mute_badge(),
+    );
     Ok(Icon::from_rgba(pixels, 32, 32)?)
 }
 

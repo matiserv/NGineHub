@@ -2,7 +2,7 @@
 //! zależy od aktywnego profilu, a nie od otwartej strony ustawień.
 mod external;
 
-use crate::{Integration, hardware::Hardware};
+use crate::{Integration, hardware::Hardware, openrgb::Sessions};
 use ngine_core::{
     config::Rgb,
     desk::{SyncClock, SyncFrame, SyncProfile},
@@ -171,6 +171,7 @@ impl Manual {
 
 #[derive(Default)]
 pub(crate) struct Services {
+    pub sessions: Sessions,
     workers: RefCell<HashMap<&'static str, State>>,
     // Po wyłączeniu usuwamy Job natychmiast. Starszy wątek musi skończyć
     // oddawanie urządzeń przed pierwszą klatką następnej sesji.
@@ -183,6 +184,10 @@ pub(crate) struct Services {
 impl gpui::Global for Services {}
 
 impl Services {
+    pub fn stop(&self, id: &str) -> bool {
+        self.workers.borrow_mut().remove(id).is_some()
+    }
+
     pub fn status(&self, id: &str) -> Option<Status> {
         self.workers
             .borrow()
@@ -233,6 +238,7 @@ impl Services {
         profile: SyncProfile,
         inventory: &crate::Inventory,
     ) {
+        crate::preferences::diagnostics::sync_changed(profile.enabled, profile.pc);
         self.manual.take();
         self.update(integrations, profile, inventory, false);
     }
@@ -326,43 +332,23 @@ impl Services {
             }));
             let handle = Arc::downgrade(&state);
             workers.insert(entry.id, state);
+            let sessions = self.sessions.clone();
             thread::spawn(move || {
                 let status = match support {
                     RgbSupport::External => session.unwrap().stream(&handle),
-                    RgbSupport::Controller(hardware) => stream(hardware, &handle),
+                    RgbSupport::Controller(hardware) => stream(hardware, &handle, &sessions),
                     RgbSupport::Engine(start) if !start() => Err(Status::Failed),
                     _ => Ok(()),
                 };
                 if let Some(state) = handle.upgrade() {
+                    if let Err(error) = status {
+                        crate::preferences::diagnostics::sync_error(support, error);
+                    }
                     state.lock().unwrap().status = status.err().unwrap_or(Status::Active);
                 }
             });
         }
     }
-}
-
-/// Panel ręcznego sterowania i animator współdzielą proces OpenRGB.
-// Uruchomienie może pobrać pakiet. Wywoływać wyłącznie w tle.
-pub(crate) fn session(family: Family) -> Result<Arc<Session>, StartError> {
-    session_if(family, || true)
-}
-
-fn session_if(family: Family, needed: impl FnOnce() -> bool) -> Result<Arc<Session>, StartError> {
-    static SESSIONS: Mutex<[Weak<Session>; Family::COUNT]> =
-        Mutex::new([const { Weak::new() }; Family::COUNT]);
-    let mut sessions = SESSIONS.lock().unwrap();
-    // Oczekiwanie na instalację pakietu przez drugą integrację mogło
-    // potrwać dłużej niż zgoda na synchronizację tego kontrolera.
-    if !needed() {
-        return Err(StartError::Server);
-    }
-    let slot = &mut sessions[family as usize];
-    if let Some(existing) = slot.upgrade() {
-        return Ok(existing);
-    }
-    let fresh = Arc::new(Session::open(family)?);
-    *slot = Arc::downgrade(&fresh);
-    Ok(fresh)
 }
 
 struct Target {
@@ -446,9 +432,14 @@ fn sample_pixels(
     }
 }
 
-fn stream(hardware: Hardware, handle: &Weak<Mutex<Job>>) -> Result<(), Status> {
-    let owner =
-        session_if(hardware.family, || handle.strong_count() > 0).map_err(|why| match why {
+fn stream(
+    hardware: Hardware,
+    handle: &Weak<Mutex<Job>>,
+    sessions: &Sessions,
+) -> Result<(), Status> {
+    let owner = sessions
+        .acquire(hardware.family, || handle.strong_count() > 0)
+        .map_err(|why| match why {
             StartError::Package => Status::Package,
             StartError::Server => Status::Failed,
         })?;

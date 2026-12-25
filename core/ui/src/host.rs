@@ -41,6 +41,8 @@ pub struct Integration {
     pub rgb: Option<sync::RgbSupport>,
     /// Integracja potrafi dostarczać znormalizowane zdarzenia gry do RGB.
     pub game_events: bool,
+    /// Programowe profile klawiatury i myszy powiązane z fizycznym egzemplarzem.
+    pub input_profiles: bool,
     pub features: &'static [Feature],
 }
 
@@ -57,6 +59,29 @@ enum Request {
 #[derive(Clone)]
 pub struct Navigation(async_channel::Sender<Request>);
 impl gpui::Global for Navigation {}
+
+#[derive(Default)]
+struct Claimed(Vec<&'static str>);
+impl gpui::Global for Claimed {}
+
+/// Profil może wystartować przy skanowaniu, zanim użytkownik otworzy kartę.
+/// Kolejne uruchomienie panelu ma wtedy trafić do okna właściciela profili.
+pub(crate) fn claim_integration(id: &'static str, activate: bool, cx: &mut App) -> bool {
+    if cx.global::<Claimed>().0.contains(&id) {
+        return true;
+    }
+    let nav = cx.global::<Navigation>().clone();
+    let result = if activate {
+        instance::claim(id, nav)
+    } else {
+        instance::claim_background(id, nav)
+    };
+    if result.unwrap_or(false) {
+        cx.global_mut::<Claimed>().0.push(id);
+        return true;
+    }
+    false
+}
 
 /// Odbiorcy odświeżają odczyty, pozostawiając robocze ustawienia w panelu.
 pub(crate) struct Refresh;
@@ -214,12 +239,24 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
             let mut active = Vec::new();
             crate::spatial::init(cx);
             cx.set_global(nav.clone());
+            cx.set_global(Claimed::default());
             cx.set_global(Refresh);
             if home.is_some() {
                 cx.set_global(HubMode);
             }
+            preferences::diagnostics::monitor(cx);
             Inventory::monitor(integrations, cx);
-            cx.set_global(sync::Services::default());
+            if !isolated && integrations.iter().any(|entry| entry.input_profiles) {
+                crate::bindings::monitor(cx);
+            }
+            let mut services = sync::Services::default();
+            if integrations
+                .iter()
+                .any(|entry| matches!(entry.rgb, Some(sync::RgbSupport::Controller(_))))
+            {
+                services.sessions.monitor(cx);
+            }
+            cx.set_global(services);
             if home.is_none()
                 && let Some(start) = first.background
             {
@@ -271,12 +308,7 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
                                     for entry in integrations {
                                         if let Some(sync::RgbSupport::Embedded) = entry.rgb
                                             && !active.contains(&entry.id)
-                                            && (isolated
-                                                || instance::claim_background(
-                                                    entry.id,
-                                                    nav.clone(),
-                                                )
-                                                .unwrap_or(false))
+                                            && (isolated || claim_integration(entry.id, false, cx))
                                             && let Some(start) = entry.background
                                         {
                                             start(nav.clone(), cx);
@@ -335,7 +367,7 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
                     {
                         // Kliknięcie ikony silnika w zasobniku wraca do tego
                         // samego okna, nawet po powrocie na stronę integracji.
-                        if !isolated && !instance::claim(entry.id, nav.clone()).unwrap_or(false) {
+                        if !isolated && !cx.update(|cx| claim_integration(entry.id, true, cx)) {
                             continue;
                         }
                         if let Some(start) = entry.background {
@@ -559,12 +591,18 @@ impl Shell {
 
     fn refresh(&self, cx: &mut Context<Self>) {
         Inventory::refresh(cx);
+        if cx.has_global::<crate::OpenRgbPackage>() {
+            crate::OpenRgbPackage::check(cx);
+        }
         cx.set_global(Refresh);
         cx.refresh_windows();
         cx.notify();
     }
 
     fn shortcut(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if crate::bindings::recording(window, cx) {
+            return;
+        }
         let key = &event.keystroke;
         let modifiers = key.modifiers;
         if modifiers.shift || modifiers.platform || modifiers.function {
@@ -596,7 +634,9 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let MouseButton::Navigate(direction) = event.button {
+        if let MouseButton::Navigate(direction) = event.button
+            && !crate::bindings::recording(window, cx)
+        {
             self.host.nav.travel(direction);
             window.prevent_default();
             cx.stop_propagation();

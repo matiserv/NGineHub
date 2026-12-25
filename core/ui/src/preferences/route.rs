@@ -6,8 +6,6 @@ use ngine_core::{
     layout::{HEIGHT, WIDTH},
 };
 
-const SCALE: f32 = 4.5;
-
 pub(super) fn origin(frame: &SyncFrame, demo: Option<Point>) -> Point {
     let start = frame.profile.route.start;
     if frame.profile.mode.reactive() {
@@ -28,9 +26,10 @@ impl Settings {
         &self,
         frame: &SyncFrame,
         start: Point,
+        scale: f32,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
-        let map = studio::sync_preview(frame, SCALE);
+        let map = studio::sync_preview(frame, scale);
         let route = self.draft.route;
         if !route.enabled {
             return map;
@@ -41,8 +40,8 @@ impl Settings {
             move |bounds, _, window, _| {
                 let at = |p: Point| {
                     point(
-                        bounds.left() + px(p.x * SCALE),
-                        bounds.top() + px(p.y * SCALE),
+                        bounds.left() + px(p.x * scale),
+                        bounds.top() + px(p.y * scale),
                     )
                 };
                 let a = at(start);
@@ -67,7 +66,7 @@ impl Settings {
                     }
                 };
                 if a != b {
-                    line(route.radius() * SCALE * 2., (ACCENT << 8) | 0x29, false);
+                    line(route.radius() * scale * 2., (ACCENT << 8) | 0x29, false);
                     line(3.5, 0x151821df, true);
                     line(1.5, 0xf2f5ffff, true);
                 }
@@ -135,7 +134,7 @@ impl Settings {
                 "route-width",
                 t!("hub.path.width"),
                 p.route.width,
-                format!("≈ {:.0} cm", p.route.radius() * 2. * 1.905),
+                format!("≈ {:.0} cm", studio::centimeters(p.route.radius() * 2.)),
                 ACCENT,
                 self,
                 cx,

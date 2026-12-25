@@ -1,0 +1,598 @@
+use super::*;
+use crate::field::{FieldEditor, text_field};
+use gpui::{PathPromptOptions, rgb};
+use ngine_core::bindings::{Invalid, MAX_PROFILES, Profile};
+
+pub(super) fn mount(device: Device, cx: &mut App) -> AnyView {
+    cx.new(|cx| {
+        let saved = if device.instance.is_empty() {
+            Ok(Deck::default())
+        } else {
+            device.load()
+        };
+        let broken = saved.is_err();
+        let original = saved.unwrap_or_default();
+        let mut panel = Manager {
+            controls: Controls::new(cx),
+            device,
+            selected: original.selected,
+            draft: original.clone(),
+            original,
+            broken,
+            details: false,
+            confirm: false,
+            editor: None,
+            notice: None,
+            tick: false,
+        };
+        panel.edit(panel.selected, cx);
+        cx.observe_global::<crate::host::Refresh>(|panel, cx| {
+            if !panel.offline() && panel.draft == panel.original {
+                panel.reload(cx);
+            }
+        })
+        .detach();
+        panel
+    })
+    .into()
+}
+
+struct Manager {
+    controls: Controls<Self>,
+    device: Device,
+    selected: usize,
+    original: Deck,
+    draft: Deck,
+    editor: Option<AnyView>,
+    details: bool,
+    confirm: bool,
+    broken: bool,
+    tick: bool,
+    notice: Option<(&'static str, bool)>,
+}
+
+impl std::ops::Deref for Manager {
+    type Target = Controls<Self>;
+    fn deref(&self) -> &Self::Target {
+        &self.controls
+    }
+}
+impl std::ops::DerefMut for Manager {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.controls
+    }
+}
+
+fn explain(error: Invalid) -> &'static str {
+    match error {
+        Invalid::Name => t!("profiles.invalid_name"),
+        Invalid::App => t!("profiles.invalid_app"),
+        Invalid::Limit => t!("profiles.limit"),
+        Invalid::Layer => t!("profiles.invalid_layer"),
+        Invalid::Block => t!("profiles.invalid_block"),
+        Invalid::Assignment => t!("profiles.invalid_key"),
+        Invalid::Sequence => t!("profiles.invalid_step"),
+    }
+}
+
+impl Manager {
+    fn offline(&self) -> bool {
+        self.device.instance.is_empty()
+    }
+
+    fn edit(&mut self, n: usize, cx: &mut Context<Self>) {
+        self.selected = n;
+        self.confirm = false;
+        self.menu = None;
+        self.field = None;
+        self.notice = None;
+        let weak = cx.weak_entity();
+        let profile = self.draft.profiles[n].clone();
+        self.editor = Some(editor::edit(
+            profile,
+            self.device.mouse,
+            move |p, cx| {
+                let _ = weak.update(cx, |panel, cx| {
+                    let draft = &mut panel.draft.profiles[panel.selected];
+                    draft.bindings = p.bindings;
+                    draft.macros = p.macros;
+                    panel.notice = None;
+                    cx.notify();
+                });
+            },
+            cx,
+        ));
+        cx.notify();
+    }
+
+    fn add(&mut self, mut profile: Profile, cx: &mut Context<Self>) {
+        if self.draft.profiles.len() >= MAX_PROFILES {
+            self.notice = Some((t!("profiles.limit"), false));
+            return;
+        }
+        profile.name = self.draft.unique_name(&profile.name);
+        profile.app.clear();
+        let i = self.draft.profiles.len();
+        self.draft.profiles.push(profile);
+        self.details = true;
+        self.edit(i, cx);
+    }
+
+    fn delete(&mut self, cx: &mut Context<Self>) {
+        if self.draft.profiles.len() < 2 {
+            return;
+        }
+        self.draft.profiles.remove(self.selected);
+        if self.draft.selected == self.selected {
+            self.draft.selected = 0;
+        } else if self.draft.selected > self.selected {
+            self.draft.selected -= 1;
+        }
+        self.edit(self.draft.selected, cx);
+    }
+
+    fn reload(&mut self, cx: &mut Context<Self>) {
+        if !self.offline() {
+            match self.device.load() {
+                Ok(data) => {
+                    self.original = data;
+                    self.broken = false;
+                }
+                Err(_) => {
+                    self.broken = true;
+                    return;
+                }
+            }
+        }
+        self.draft = self.original.clone();
+        self.edit(self.original.selected, cx);
+    }
+
+    fn save(&mut self, cx: &mut Context<Self>) {
+        if self.offline() || self.broken {
+            return;
+        }
+        if let Err(message) = self.try_save(cx) {
+            self.notice = Some((message, false));
+        } else {
+            self.original = self.draft.clone();
+            refresh(cx, true);
+            self.notice = Some((t!("profiles.saved"), true));
+        }
+        cx.notify();
+    }
+
+    fn try_save(&self, cx: &App) -> Result<(), &'static str> {
+        self.draft.validate(self.device.mouse).map_err(explain)?;
+        if self.draft.enabled {
+            if self.draft.profiles.iter().all(|p| p.bindings.is_empty()) {
+                return Err(t!("profiles.empty"));
+            }
+            if configured(cx).iter().any(|(d, p)| {
+                d.mouse == self.device.mouse
+                    && *d != self.device
+                    && (p.replace || self.draft.replace)
+            }) {
+                return Err(t!("profiles.conflict"));
+            }
+        }
+        self.device.save(&self.original, &self.draft).map_err(|e| {
+            if e.kind() == std::io::ErrorKind::AlreadyExists {
+                t!("profiles.stale")
+            } else {
+                t!("hub.save_error")
+            }
+        })
+    }
+
+    fn pick(&mut self, app: bool, cx: &mut Context<Self>) {
+        let prompt = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: None,
+        });
+        let device = self.device.clone();
+        let selected = self.selected;
+        cx.spawn(async move |panel, cx| {
+            let Ok(Ok(Some(files))) = prompt.await else {
+                return;
+            };
+            let Some(path) = files.into_iter().next() else {
+                return;
+            };
+            if app {
+                let file = path
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or_default()
+                    .to_owned();
+                let _ = panel.update(cx, |panel, cx| {
+                    if selected != panel.selected {
+                        return;
+                    }
+                    if file.to_ascii_lowercase().ends_with(".exe") {
+                        panel.draft.profiles[selected].app = file;
+                        panel.notice = None;
+                    } else {
+                        panel.notice = Some((t!("profiles.invalid_app"), false));
+                    }
+                    cx.notify();
+                });
+            } else {
+                let data = cx
+                    .background_spawn(async move { device.import(&path) })
+                    .await;
+                let _ = panel.update(cx, |panel, cx| {
+                    if let Ok(profile) = data {
+                        panel.add(profile, cx);
+                        panel.notice = Some((t!("profiles.imported"), true));
+                    } else {
+                        panel.notice = Some((t!("profiles.file_error"), false));
+                    }
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
+    fn export(&mut self, cx: &mut Context<Self>) {
+        let profile = self.draft.profiles[self.selected].clone();
+        let device = self.device.clone();
+        if let Err(problem) = profile.validate(device.mouse, true) {
+            self.notice = Some((explain(problem), false));
+            return;
+        }
+        let Some(folder) = std::env::var_os("USERPROFILE") else {
+            self.notice = Some((t!("profiles.file_error"), false));
+            return;
+        };
+        let prompt =
+            cx.prompt_for_new_path(std::path::Path::new(&folder), Some("NGineHub-profile.json"));
+        cx.spawn(async move |panel, cx| {
+            let Ok(Ok(Some(mut path))) = prompt.await else {
+                return;
+            };
+            if path.extension().is_none() {
+                path.set_extension("json");
+                if path.exists() {
+                    let _ = panel.update(cx, |v, cx| {
+                        v.notice = Some((t!("profiles.file_error"), false));
+                        cx.notify();
+                    });
+                    return;
+                }
+            }
+            let saved = cx
+                .background_spawn(async move { device.export(&path, &profile) })
+                .await;
+            let _ = panel.update(cx, |view, cx| {
+                view.notice = Some(if saved.is_ok() {
+                    (t!("profiles.exported"), true)
+                } else {
+                    (t!("profiles.file_error"), false)
+                });
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn details(&self, cx: &mut Context<Self>) -> gpui::Div {
+        let p = &self.draft.profiles[self.selected];
+        let name = text_field(
+            "profile-name",
+            &p.name,
+            t!("profiles.name"),
+            self,
+            cx,
+            |v, name, _| {
+                v.draft.profiles[v.selected].name = name;
+                v.notice = None;
+            },
+        );
+        let mut links = row().gap_2().flex_wrap().child(button_with(
+            "profile-link",
+            Icon::Folder,
+            t!("profiles.app"),
+            true,
+            cx,
+            |v, cx| v.pick(true, cx),
+        ));
+        if !p.app.is_empty() {
+            links = links
+                .child(div().max_w_64().truncate().child(p.app.clone()))
+                .child(icon_button(
+                    "profile-clear",
+                    Icon::Close,
+                    t!("profiles.unlink"),
+                    true,
+                    cx,
+                    |v, _| {
+                        v.draft.profiles[v.selected].app.clear();
+                        v.notice = None;
+                    },
+                ));
+        }
+        let full = self.draft.profiles.len() == MAX_PROFILES;
+        let actions = row()
+            .gap_2()
+            .flex_wrap()
+            .child(button_with(
+                "profile-import",
+                Icon::Folder,
+                t!("profiles.import"),
+                !full,
+                cx,
+                |v, cx| v.pick(false, cx),
+            ))
+            .child(button_with(
+                "profile-export",
+                Icon::Download,
+                t!("profiles.export"),
+                true,
+                cx,
+                Self::export,
+            ))
+            .child(button_with(
+                "profile-copy",
+                Icon::Copy,
+                t!("profiles.copy"),
+                !full,
+                cx,
+                |v, cx| v.add(v.draft.profiles[v.selected].clone(), cx),
+            ))
+            .child(button_with(
+                "profile-delete",
+                Icon::Trash,
+                t!("profiles.delete"),
+                self.draft.profiles.len() > 1,
+                cx,
+                |v, _| v.confirm = true,
+            ));
+        let mut group = column()
+            .gap_3()
+            .child(labeled(t!("profiles.name"), name))
+            .child(links)
+            .child(hint(t!("profiles.app_hint")))
+            .child(actions);
+        if self.confirm {
+            group = group.child(
+                row()
+                    .gap_2()
+                    .flex_wrap()
+                    .child(warning(t!("profiles.confirm")))
+                    .child(button(
+                        "profile-no",
+                        t!("profiles.cancel"),
+                        true,
+                        cx,
+                        |v, _| v.confirm = false,
+                    ))
+                    .child(button(
+                        "profile-yes",
+                        t!("profiles.delete"),
+                        true,
+                        cx,
+                        Self::delete,
+                    )),
+            );
+        }
+        group
+    }
+
+    fn header(&self, cx: &mut Context<Self>) -> gpui::Div {
+        let profile = &self.draft.profiles[self.selected];
+        let list = select(
+            "profile-index",
+            "",
+            profile.name.clone(),
+            self.draft
+                .profiles
+                .iter()
+                .map(|p| p.name.clone().into())
+                .collect(),
+            self,
+            cx,
+            Self::edit,
+        );
+        let mut top = row()
+            .gap_2()
+            .flex_wrap()
+            .child(div().min_w_40().flex_1().child(list))
+            .child(button_with(
+                "profile-new",
+                Icon::Plus,
+                t!("profiles.new"),
+                self.draft.profiles.len() < MAX_PROFILES,
+                cx,
+                |v, cx| {
+                    let name = t!("profiles.number", v.draft.profiles.len() + 1);
+                    v.add(
+                        Profile {
+                            name,
+                            ..Default::default()
+                        },
+                        cx,
+                    );
+                },
+            ))
+            .child(button_with(
+                "profile-details",
+                Icon::Gear,
+                t!("profiles.more"),
+                true,
+                cx,
+                |v, _| {
+                    v.details = !v.details;
+                    v.confirm = false;
+                },
+            ));
+        if self.offline() {
+            top = top.child(button_with(
+                "profile-export-top",
+                Icon::Download,
+                t!("profiles.export"),
+                true,
+                cx,
+                Self::export,
+            ));
+        } else {
+            top = top.child(primary(
+                "profile-apply",
+                Icon::Save,
+                t!("profiles.save"),
+                cx,
+                Self::save,
+            ));
+        }
+        let mut body = panel_box().gap_3().child(top);
+        if self.details {
+            body = body.child(self.details(cx));
+        }
+        if self.draft.selected != self.selected {
+            body = body.child(
+                row()
+                    .gap_2()
+                    .flex_wrap()
+                    .child(hint(t!(
+                        "profiles.default",
+                        self.draft.profiles[self.draft.selected].name.clone()
+                    )))
+                    .child(button(
+                        "profile-select",
+                        t!("profiles.fallback"),
+                        true,
+                        cx,
+                        |v, _| {
+                            v.draft.selected = v.selected;
+                            v.notice = None;
+                        },
+                    )),
+            );
+        }
+        if self.offline() {
+            body = body.child(hint(t!("profiles.demo")));
+        } else {
+            body = body.child(switch(
+                "profile-enabled",
+                t!("profiles.enable"),
+                if self.draft.enabled || !crate::in_hub(cx) {
+                    t!("profiles.tray")
+                } else {
+                    t!("profiles.hint")
+                },
+                self.draft.enabled,
+                cx,
+                |v, _| {
+                    v.draft.enabled = !v.draft.enabled;
+                    v.notice = None;
+                },
+            ));
+        }
+        let policy = tiles(
+            "profile-policy",
+            self.draft.replace,
+            &[(false, t!("profiles.add")), (true, t!("profiles.replace"))],
+            cx,
+            |v, replace, _| {
+                v.draft.replace = replace;
+                v.notice = None;
+            },
+        );
+        let note = if !self.draft.replace {
+            hint(t!("profiles.local"))
+        } else if self.device.mouse {
+            warning(t!("profiles.wide_mouse"))
+        } else {
+            warning(t!("profiles.wide_key"))
+        };
+        body = body.child(
+            row()
+                .flex_wrap()
+                .gap_2()
+                .child(policy)
+                .child(div().flex_1().min_w_48().child(note)),
+        );
+        if self.original.enabled && !self.offline() {
+            let conflict = cx
+                .try_global::<Runtime>()
+                .is_some_and(|r| r.conflicts[self.device.mouse as usize]);
+            body = body.child(match status(&self.device, cx) {
+                _ if conflict => warning(t!("profiles.conflict")),
+                Some(Status::Active(i)) if i < self.original.profiles.len() => hint(t!(
+                    "profiles.active",
+                    self.original.profiles[i].name.clone()
+                ))
+                .text_color(rgb(GOOD)),
+                Some(Status::Paused) => warning(t!("profiles.paused")),
+                _ => warning(t!("profiles.busy")),
+            });
+        }
+        if let Some((note, good)) = self.notice {
+            body = body.child(if good {
+                hint(note).text_color(rgb(GOOD))
+            } else {
+                warning(note)
+            });
+        }
+        if self.draft != self.original {
+            body = body.child(
+                row()
+                    .gap_3()
+                    .child(hint(t!("profiles.edited")))
+                    .child(button_with(
+                        "profile-undo",
+                        Icon::Undo,
+                        t!("profiles.reset"),
+                        true,
+                        cx,
+                        Self::reload,
+                    )),
+            );
+        }
+        body
+    }
+}
+
+impl Render for Manager {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.broken {
+            return column()
+                .gap_2()
+                .child(warning(t!("profiles.read_error")))
+                .child(button(
+                    "profile-reload",
+                    t!("hub.rgb.refresh"),
+                    true,
+                    cx,
+                    Self::reload,
+                ));
+        }
+        if self.original.enabled && !self.tick {
+            self.tick = true;
+            cx.spawn(async move |v, cx| {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(650))
+                    .await;
+                let _ = v.update(cx, |v, cx| {
+                    v.tick = false;
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
+        column()
+            .gap_3()
+            .min_w_0()
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(|v, event, _, cx| {
+                if v.field_key(event, cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .child(self.header(cx))
+            .children(self.editor.clone())
+    }
+}

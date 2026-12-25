@@ -3333,10 +3333,12 @@ dependencies = [
  "async-channel",
  "gpui",
  "gpui_platform",
+ "image",
  "ngine-core",
  "serde",
  "serde_json",
  "tempfile",
+ "tray-icon",
  "windows 0.62.2",
 ]
 
@@ -4472,6 +4474,7 @@ name = "razer"
 version = "0.1.1"
 dependencies = [
  "embed-resource",
+ "gpui",
  "ngine-core",
  "ngine-ui",
 ]

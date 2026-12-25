@@ -1,0 +1,12 @@
+{
+  "diagnostics.title": "Raport diagnostyczny",
+  "diagnostics.summary": "Raport zawiera wersję programu, liczbę urządzeń, stan RGB i ostatnie zdarzenia tej sesji. Pomija nazwy, identyfikatory, ścieżki i treści użytkownika.",
+  "diagnostics.privacy": "Sprawdź raport przed wklejeniem do publicznego zgłoszenia. Otwarcie formularza nie przesyła raportu.",
+  "diagnostics.preview": "Podgląd raportu",
+  "diagnostics.refresh": "Odśwież raport",
+  "diagnostics.copy": "Kopiuj raport",
+  "diagnostics.copied": "Skopiowano raport z podglądu.",
+  "diagnostics.issue": "Zgłoś błąd na GitHubie",
+  "diagnostics.clear": "Wyczyść dziennik",
+  "diagnostics.cleared": "Wyczyszczono dziennik i podgląd. Zawartość schowka pozostała bez zmian."
+}

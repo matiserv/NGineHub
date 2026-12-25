@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "mouse": true,
+  "profile": {
+    "name": "Tekst · Mysz",
+    "app": "",
+    "bindings": [
+      { "source": 5, "shifted": false, "action": "layer" },
+      { "source": 6, "shifted": false, "action": { "macro": 1 } },
+      { "source": 6, "shifted": true, "action": { "key": {
+        "key": 65, "ctrl": true, "shift": false, "alt": false, "win": false
+      } } },
+      { "source": 124, "shifted": false, "action": { "macro": 1 } }
+    ],
+    "macros": [
+      {
+        "id": 1,
+        "name": "Zaznacz wiersz",
+        "playback": "once",
+        "steps": [
+          { "tap": 36 },
+          { "delay": 40 },
+          { "down": 160 },
+          { "tap": 35 },
+          { "up": 160 }
+        ]
+      }
+    ]
+  }
+}

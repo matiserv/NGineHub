@@ -2,5 +2,5 @@
 mod resources;
 
 fn main() {
-    resources::embed("SteelNgine", |size| steelngine_core::icon::rgba(size, true));
+    resources::application("SteelNgine", resources::badge::Badge::Steel);
 }

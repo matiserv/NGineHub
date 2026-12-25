@@ -1,4 +1,6 @@
 {
+  "oled.sdk": "App-Inhalte (OLED SDK)",
+  "oled.sdk_hint": "Lokale Apps dürfen vorübergehend Text und Bilder anzeigen. Nach Ablauf der Anzeigezeit erscheint wieder die gewohnte Ansicht.",
   "oled.transition.cut": "Sofort",
   "oled.transition.slide": "Schieben",
   "oled.transition.rise": "Von unten",

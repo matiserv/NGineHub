@@ -58,43 +58,10 @@ END
     }
 }
 
-/// Znak huba i integracji bez własnego rysunku. Prawy górny kafelek ma kolor marki.
 #[allow(dead_code)]
-pub fn grid(size: u32, accent: u32) -> Vec<u8> {
-    let [_, r, g, b] = accent.to_be_bytes();
-    let rounded = |x: f32, y: f32, half: f32, radius: f32| {
-        let edge = |delta: f32| (delta.abs() - half + radius).max(0.0);
-        edge(x).hypot(edge(y)) <= radius
-    };
-    let mut image = Vec::with_capacity((size * size * 4) as usize);
-    for row in 0..size {
-        for col in 0..size {
-            let mut sum = [0u32; 3];
-            let mut hits = 0u32;
-            for sample in 0..16 {
-                let center = |p: u32, offset: u32| {
-                    (p as f32 + (offset as f32 + 0.5) / 4.0) / size as f32 - 0.5
-                };
-                let x = center(col, sample % 4);
-                let y = center(row, sample / 4);
-                if !rounded(x, y, 0.48, 0.16) {
-                    continue;
-                }
-                let color = if !rounded(x.abs() - 0.16, y.abs() - 0.16, 0.125, 0.04) {
-                    [23, 25, 30]
-                } else if x > 0.0 && y < 0.0 {
-                    [r, g, b]
-                } else {
-                    [238, 241, 247]
-                };
-                hits += 1;
-                for (total, part) in sum.iter_mut().zip(color) {
-                    *total += u32::from(part);
-                }
-            }
-            image.extend(sum.map(|value| (value / hits.max(1)) as u8));
-            image.push((hits * 255 / 16) as u8);
-        }
-    }
-    image
+#[path = "runtime/src/badge.rs"]
+pub mod badge;
+
+pub fn application(product: &str, icon: badge::Badge) {
+    embed(product, |size| icon.rgba(size, true, false));
 }

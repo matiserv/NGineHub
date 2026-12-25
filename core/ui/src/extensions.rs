@@ -40,6 +40,7 @@ pub const INTEGRATION: Integration = Integration {
     isolated: || false,
     startup: None,
     rgb: Some(RgbSupport::External),
+    input_profiles: false,
     game_events: false,
     features: &[],
 };

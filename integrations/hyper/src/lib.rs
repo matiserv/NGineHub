@@ -3,7 +3,6 @@ mod config;
 mod devices;
 mod hid;
 mod hub;
-mod icon;
 mod layouts;
 mod lighting;
 mod models;
@@ -46,7 +45,7 @@ pub const INTEGRATION: Integration = Integration {
     vendor: "HyperX",
     description: || ngine_core::t!("hyper.summary"),
     icon: Icon::Mic,
-    accent: 0xf45878,
+    accent: ngine_core::badge::Badge::Hyper.accent(),
     devices: &[
         DeviceKind::Keyboard,
         DeviceKind::Mouse,
@@ -64,6 +63,7 @@ pub const INTEGRATION: Integration = Integration {
     },
     startup: Some(config::STARTUP),
     rgb: Some(ngine_ui::RgbSupport::Embedded),
+    input_profiles: false,
     game_events: false,
     features: &[],
     background: Some(start),

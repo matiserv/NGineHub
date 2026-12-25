@@ -22,6 +22,11 @@
 
 ## Get started
 
+> [!WARNING]
+> **Risk of hardware damage**
+>
+> Use NGineHub and its integrations at your own risk. To the extent permitted by law, the authors and contributors are not liable for damage to or destruction of hardware caused by the software.
+
 1. Choose a package from [Releases](https://github.com/matiserv/NGineHub/releases). Run `NGineHub-Setup-x64.exe` for a per-user install, or extract **all** of `NGineHub-portable-x64.zip` to a writable folder and run `nginehub.exe`. Development builds are available as artifacts of successful [Windows builds](https://github.com/matiserv/NGineHub/actions/workflows/windows.yml).
 2. Select **EN** in the title bar on first launch. The app defaults to Polish and also supports German and French.
 3. Open **Detected devices**. Choose **Manage** to open a device, or **Requirements** to check its connection, driver or RGB controller. Press **F5** after waking a wireless device.
@@ -38,9 +43,18 @@ Pick a device in the sidebar, even if you have several from the same brand. You 
 | SteelSeries | SteelNgine | `steelngine.exe` | [Headsets, keyboards, mice, batteries, RGB and OLED](docs/review-steel.md) |
 | HyperX | HyperNgine | `hyperngine.exe` | [Microphones, headsets, mice, keyboards and mouse pads](docs/review-hyper.md) |
 | Logitech G | LifeNgine | `lifengine.exe` | [Racing wheels, HID++ devices and profiles](docs/review-life.md) |
-| Razer | RazeNGine | `razer.exe` | [USB detection and lighting via OpenRGB](docs/review-razer.md) |
+| Razer | RazeNGine | `razer.exe` | [Profiles, bindings and macros](docs/razer-profiles.md) · [DPI, polling rate, game mode and onboard memory](docs/razer-settings.md) · [USB, RGB and LED strips](docs/review-razer.md) |
 | GIGABYTE / AORUS | GigaNgine | `gigabyte.exe` | [Motherboards, graphics cards and RGB controllers](docs/review-gigabyte.md) |
 | Gainward / Palit | GainNgnie | `gainward.exe` | [GPU readings, model labels and lighting](docs/review-gainward.md) |
+
+<details>
+<summary><strong>App icons and microphone status in the system tray</strong></summary>
+
+![From left to right, SteelNgine, HyperNgine, microphone, LifeNgine, GigaNgine, GainNgnie and RazeNGine](docs/images/tray.png)
+
+Each integration has its own initial. HyperNgine shows a microphone in the tray when mute controls are available. A red minus means muted and a grey icon means disconnected. Hover over the icon to check the battery level if the device reports it.
+
+</details>
 
 > **A device shows up but stays dark?** Check **Requirements** and make sure the device is visible in the saved 2D layout. Windows can identify a model even when its LED controller is unsupported. See [OpenRGB, drivers and troubleshooting](docs/rgb.md).
 
@@ -75,16 +89,20 @@ Pick a device in the sidebar, even if you have several from the same brand. You 
 3. To aim the wave, turn on **Set a path** under **Effect on the 2D map** and drag **Target** to the mouse. Adjust the width and intensity. For a continuous effect, set **Start** as well.
 4. Select **Enable shared RGB** and press **W**. Use **Apply** for later changes. **Stop sync** brings back local software profiles. PC controllers may retain the last frame.
 
-![Shared RGB effect gallery with a live rainbow preview, palette controls and an adjustable background](docs/images/rgb-en.png)
+![Shared RGB gallery with a rainbow preview and tabs for effects, background and devices](docs/images/rgb-en.png)
 
-Explore **48 effects** in **Calm**, **Motion**, **On keypress**, **Music** and **Game**. Keep the original colors, choose two colors or place a gradient along the path. Set a separate background such as a solid color, a tide or northern lights. **Effect intensity** blends the effect with the background. **Brightness** changes both layers.
+Explore **49 effects** in **Calm**, **Motion**, **On keypress**, **Music**, **Image** and **Game**. Keep the original colors, choose two colors or place a gradient along the path. Set a separate background such as a solid color, a tide or northern lights. **Effect intensity** blends the effect with the background. **Brightness** changes both layers.
+
+**Shared RGB → Effects → Image** maps the source across the desk. Choose **Image or GIF** to preview a PNG, JPEG, BMP or animated GIF. Applying the profile saves a local 64 × 36 copy. Transparency reveals the **Background** layer. **Two colors** maps luminance to your palette and **Gradient** distributes it across the map.
+
+**Main display** samples the desktop after you apply the effect. Device colors may reflect what is visible on the screen. The active profile resumes at startup. Change the source or stop sync to end sampling. [Preview an image on two mice, a keyboard and an LED strip](docs/images/image-en.png) · [Limits and file formats](docs/rgb.md#obraz)
 
 <details>
 <summary><strong>Edit the map, resize devices and restore a layout</strong></summary>
 
 Open **2D layout** from the hub, a standalone title bar or `nginehub.exe --layout`. The editor includes peripherals, monitor, speakers, wheel, case, motherboard, GPU, RAM, fans and LED strips. The map can include objects without a hardware driver.
 
-- Add and position each mouse separately. Other device categories can share one position. Hide an item with **−** and save to exclude it from sync while keeping its panel available.
+- Position each mouse or LED strip separately. Coordinates and dimensions are shown in centimeters. Other device categories can share one position. Hide an item with **−** and save to exclude it from sync while keeping its panel available.
 - Drag the orange handle to preserve proportions. Hold **Shift** to change width and height independently. Moving the case also moves visible parts whose centers are inside it.
 - **Space** previews a wave. **Ctrl+Z** undoes up to 32 changes, including **Reset layout**. **Ctrl+S** saves. If another window saved a newer version, reopen the editor first.
 - Each [map](core/runtime/src/layout.rs) uses a 64 × 36 grid. One unit represents a key pitch of about 19 mm. The default monitor measures roughly 57 × 41 cm and the keyboard 42 × 14 cm. The PC uses an [ATX board](https://www.gigabyte.com/Motherboard/B550-GAMING-X-V2-rev-10-11-12/sp) and a [three-fan card](https://www.gainward.com/main/vgapro.php?id=1233&lang=en) as references. Updates preserve saved dimensions.
@@ -118,9 +136,9 @@ The bar follows `HEALTH`, `HP`, `PLAYER_HEALTH`, `PLAYER-HEALTH` or the latest n
 <details>
 <summary><strong>Razer, GIGABYTE and Gainward lighting</strong></summary>
 
-Choose **Control lighting** for manual control. NGineHub starts its own verified copy of OpenRGB on a free local port when needed. The first run may download about 22 MB. Scanning can reset lights. Select a controller, choose **Send color** and check the physical LEDs. **Set background** sets a base color.
+Device controls reuse an active session of the same integration. Otherwise choose **Lighting**, or **Control lighting** on first use. All integrations share the same verified OpenRGB files. Each family uses its own detectors on a free local port. The first run may download about 22 MB. Scanning can reset lights. Select a controller, choose **Send color** and check the physical LEDs. **Set background** sets a base color.
 
-For sync, turn on **Include PC components** for the motherboard, GPU or RAM. Compatible Razer peripherals can sync independently. [RazeNGine](docs/review-razer.md) maps LEDs by controller geometry when available and along the longer axis otherwise.
+For sync, turn on **Shared RGB → Devices → Include PC components** for the motherboard, GPU or RAM. Compatible Razer peripherals can sync independently. [RazeNGine](docs/review-razer.md) maps LEDs by controller geometry when available and along the longer axis otherwise.
 
 Motherboard identification and GPU readings also work independently of RGB. With a custom VBIOS, a Gainward card reported as Palit can have a display label. The original reading and hardware commands stay unchanged. See [OpenRGB and optional PawnIO](docs/rgb.md).
 
@@ -142,8 +160,10 @@ Turning the module off stops processing and releases the shortcuts. It keeps you
 | --- | --- | --- |
 | A device integration in any language | [Integration SDK v1](sdk/README.md) · [Sample Light in C#](sdk/sample-light/Provider.cs) | `NGineHub-Integration-SDK.zip` |
 | A ChatMix dial, shortcut or USB controller | [ChatMix API v1](docs/chatmix.md) · [Python client](examples/chatmix.py) | `NGineHub-ChatMix-SDK.zip` |
+| Text, progress bars or drawings on a SteelSeries OLED | [OLED SDK v1](sdk/oled/README.md) · [Python demo](sdk/oled/demo.py) | `NGineHub-OLED-SDK.zip` |
+| A game meter for Shared RGB or custom keyboard and mouse frames for SteelNgine | [Game RGB SDK](sdk/game-rgb/README.md) · [Python demo](sdk/game-rgb/demo.py) | `NGineHub-Game-RGB-SDK.zip` |
 
-Both SDKs use JSON Lines. The guides are in Polish. The [MIT license](sdk/LICENSE) covers the SDKs and examples.
+Try the OLED and Game RGB demos offline with Python 3.11+ and no extra packages. Extract each ZIP into its own folder and run `python demo.py`. For live output, enable app content on the target OLED or select **Game** in **Shared RGB**. The Game RGB SDK sends game events over local HTTP. The other SDKs use JSON Lines.
 
 <details>
 <summary><strong>Run a community integration</strong></summary>
@@ -196,6 +216,9 @@ On Windows x64, install stable Rust for MSVC, Visual Studio Build Tools with C++
 ```powershell
 cargo fmt --all -- --check
 cargo test --workspace --locked
+python -B -m unittest discover -s sdk/oled
+python -B -m unittest discover -s sdk/game-rgb
+cargo test --workspace --locked --lib python_demo_server -- --ignored
 .\scripts\test-languages.ps1
 cargo build --workspace --release --locked
 .\scripts\build-windows.ps1 -SkipBuild
@@ -208,13 +231,17 @@ Build the whole workspace so the engines and libraries sit beside the executable
 
 Run `cargo run --locked -p nginehub --example preview -- --twins` for an isolated profile with two simulated mice. Open **2D layout**, place one on each side of the keyboard, hide one and save. Press **F5** and check that only the visible mouse participates in **Shared RGB**. The debug `--panels` mode lets you try a simulated keyboard and mixer without an engine.
 
-The [Windows workflow](.github/workflows/windows.yml) tests and packages each build. A new `vX.Y.Z` tag matching the workspace version in `matiserv/NGineHub` publishes the installer, portable ZIP, SDK archives and SHA-256 checksums. Branch builds upload artifacts only.
+The [Windows workflow](.github/workflows/windows.yml) tests and packages each build. A new `vX.Y.Z` tag matching the workspace version in `matiserv/NGineHub` publishes the installer, portable ZIP, four SDK archives and SHA-256 checksums. Branch builds upload artifacts only.
 
 </details>
 
+## Report a bug
+
+After reproducing the issue, go to **Settings → About → Diagnostic report**. Select **Preview report**, review the details and choose **Copy report**. Open the [GitHub issue form](https://github.com/matiserv/NGineHub/issues/new?template=bug_report.yml), describe the steps and paste the report if you want to share it publicly. Opening the form sends no report.
+
 ## Licenses
 
-[**MPL-2.0**](LICENSE) covers NGineHub, its core and official integrations. [**MIT**](sdk/LICENSE) covers the integration and ChatMix SDKs and examples. Third-party components retain their own licenses. See [license scope and distribution notes](docs/licenses.md).
+[**MPL-2.0**](LICENSE) covers NGineHub, its core and official integrations with the following exceptions. [**MIT**](sdk/LICENSE) covers the Integration, ChatMix, OLED and Game RGB SDKs, their examples, the [OLED protocol](core/runtime/src/oled_sdk.rs) and the [shared pipe transport](core/runtime/src/sdk_pipe.rs). Third-party components retain their own licenses. See [license scope and distribution notes](docs/licenses.md).
 
 Open **Settings → About** to see the running version, read both licenses offline and open the third-party notices that ship with Windows packages.
 

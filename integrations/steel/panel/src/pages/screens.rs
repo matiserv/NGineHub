@@ -116,9 +116,11 @@ impl Panel {
     }
 
     fn undo(&mut self, cx: &mut Cx) {
-        if let Some((place, before)) = self.editor.undo.pop() {
+        if let Some((place, mut before)) = self.editor.undo.pop() {
             self.editor.place = place;
             self.editor.touched = None;
+            // Cofnięcie edycji strony nie może przywrócić wycofanej zgody.
+            before.sdk = of(&self.config, place).sdk;
             self.edit(cx, |c| *of_mut(c, place) = before);
             self.settle();
         }
@@ -1466,6 +1468,14 @@ fn behaviour(panel: &Panel, cx: &mut Cx) -> impl IntoElement + use<> {
             card(ngine_core::t!("oled.overlay.title"))
                 .flex_1()
                 .min_w_0()
+                .child(flag(
+                    "oled-sdk",
+                    ngine_core::t!("oled.sdk"),
+                    ngine_core::t!("oled.sdk_hint"),
+                    display.sdk,
+                    |d| &mut d.sdk,
+                    cx,
+                ))
                 .child(flag(
                     "show-dial",
                     ngine_core::t!("oled.overlay.dial"),

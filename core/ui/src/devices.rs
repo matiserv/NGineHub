@@ -14,10 +14,11 @@ pub enum DeviceKind {
     Gpu,
     Wheel,
     Speakers,
+    Strip,
 }
 
 impl DeviceKind {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Keyboard,
         Self::Mouse,
         Self::Mousepad,
@@ -27,6 +28,7 @@ impl DeviceKind {
         Self::Gpu,
         Self::Wheel,
         Self::Speakers,
+        Self::Strip,
     ];
 
     pub fn from_id(id: &str) -> Option<Self> {
@@ -56,6 +58,7 @@ impl DeviceKind {
             Self::Motherboard => ("motherboard", Element::Motherboard, Icon::Grid),
             Self::Gpu => ("gpu", Element::Gpu, Icon::Bars),
             Self::Wheel => ("wheel", Element::Wheel, Icon::Wheel),
+            Self::Strip => ("strip", Element::Strip, Icon::Lamp),
             Self::Speakers => ("speakers", Element::Speakers, Icon::Dial),
         }
     }

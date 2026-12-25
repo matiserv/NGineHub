@@ -21,15 +21,22 @@ const TREE_SIZE: u64 = 50_790_712;
 const TREE_SHA256: &str = "eaf339e559e2b33c153787f8c719ba70bb5560d5477be61793d97519ccb127a7";
 const SUBDIRS: [&str; 3] = ["imageformats", "platforms", "styles"];
 
-pub(super) fn executable() -> Result<PathBuf, String> {
-    let local = std::env::var_os("LOCALAPPDATA")
+fn root() -> Result<PathBuf, String> {
+    std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
-        .ok_or("OpenRGB: LOCALAPPDATA")?;
-    prepare(&local.join("NGineHub"), |path| {
-        download(URL, path, ZIP_SIZE)
-    })
-    .map_err(|error| format!("OpenRGB 1.1: {error}"))
+        .map(|path| path.join("NGineHub"))
+        .ok_or_else(|| "OpenRGB: LOCALAPPDATA".into())
+}
+
+/// Odczyt w tle. Nie tworzy katalogu, nie pobiera plików i nie uruchamia detektorów.
+pub fn package_ready() -> bool {
+    root().is_ok_and(|root| verified(&root.join(INSTALL_DIR)))
+}
+
+pub(super) fn executable() -> Result<PathBuf, String> {
+    prepare(&root()?, |path| download(URL, path, ZIP_SIZE))
+        .map_err(|error| format!("OpenRGB 1.1: {error}"))
 }
 
 fn prepare(root: &Path, fetch: impl FnOnce(&Path) -> io::Result<()>) -> io::Result<PathBuf> {
@@ -266,6 +273,12 @@ fn digest(hash: Sha256) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "requires an existing NGineHub copy of OpenRGB"]
+    fn existing_package_is_ready_without_a_download_or_a_server() {
+        assert!(package_ready());
+    }
 
     #[test]
     fn verification_checks_size_hash_and_blocks_replacement() {
