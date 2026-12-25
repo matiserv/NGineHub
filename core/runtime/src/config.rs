@@ -12,6 +12,16 @@ impl Rgb {
         Self(f(self.0), f(self.1), f(self.2))
     }
 
+    /// Wzór bez wygaszonych obszarów (np. tęcza) przepuszcza część
+    /// koloru tła. Brak tła nie przyciemnia dotychczasowych ustawień.
+    pub fn over(self, background: Self) -> Self {
+        if background == Self::default() {
+            self
+        } else {
+            background.mix(self, 2. / 3.)
+        }
+    }
+
     pub fn mix(self, other: Self, t: f32) -> Self {
         let t = t.clamp(0.0, 1.0);
         let f = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * t).round() as u8;
@@ -221,6 +231,7 @@ pub struct Lighting {
     pub effect: Effect,
     pub color: Rgb,
     pub accent: Rgb,
+    pub background: Rgb,
     pub brightness: f32,
     pub speed: f32,
     pub reverse: bool,
@@ -236,6 +247,7 @@ impl Default for Lighting {
             effect: Effect::Device,
             color: Rgb(255, 24, 0),
             accent: Rgb(255, 255, 255),
+            background: Rgb::default(),
             brightness: 1.0,
             speed: 0.4,
             reverse: false,

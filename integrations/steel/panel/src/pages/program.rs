@@ -146,7 +146,7 @@ impl Plug {
             ngine_core::t!("steel.program.disable"),
             true,
             cx,
-            move |_, _| as_administrator(disable),
+            move |panel, _| panel.with_engine(|_| as_administrator(disable)),
         );
         let body = card(self.title).child(hint(self.about));
         match (state, self.enable) {
@@ -162,7 +162,7 @@ impl Plug {
                     Icon::Bolt,
                     ngine_core::t!("steel.program.enable"),
                     cx,
-                    move |_, _| as_administrator(&command),
+                    move |panel, _| panel.with_engine(|_| as_administrator(&command)),
                 ))),
             (EffectState::Waiting, _) => {
                 body.child(self.waiting).child(div().flex().child(turn_off))

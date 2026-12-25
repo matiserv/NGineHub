@@ -362,5 +362,7 @@
   "life.direction.right": "droite",
   "life.keys.space": "Espace",
   "life.keys.hid": "touche {hid}",
-  "life.keys.vk": "touche {vk}"
+  "life.keys.vk": "touche {vk}",
+  "life.gadgets.background_note": "Le fond de l’animation nécessite que LifeNgine soit actif. Seul l’effet du fabricant est enregistré sur l’appareil.",
+  "life.gadgets.background_unavailable": "Cet appareil ne prend pas en charge les fonds d’animation logiciels."
 }

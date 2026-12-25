@@ -86,8 +86,8 @@ fn devices(usb: &[UsbInstance], gadgets: Vec<Gadget>) -> Vec<DetectedDevice> {
         found.push(DetectedDevice {
             kind,
             name: name.into(),
+            shared_rgb: gadget.software_rgb(),
             instance: Some(gadget.instance),
-            shared_rgb: kind != DeviceKind::Wheel && !gadget.effects.is_empty(),
         });
     }
     for device in usb {

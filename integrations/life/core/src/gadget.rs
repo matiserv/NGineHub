@@ -2,6 +2,7 @@
 //! głośniki. Co umieją i co użytkownik im ustawił.
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
@@ -66,6 +67,12 @@ pub struct Gadget {
     pub brightness: Option<Span>,
     /// Efekty świateł, które umieją wszystkie strefy.
     pub effects: Vec<Effect>,
+    /// Sprawdzona wersja HID++ z ulotnym zapisem i zwalnianiem świateł.
+    #[serde(default)]
+    pub volatile_rgb: bool,
+    /// Silnik przejął światła tego egzemplarza dla wspólnej animacji.
+    #[serde(default)]
+    pub shared_active: bool,
     /// Podsłuch własnego głosu, 0–100.
     pub sidetone: Option<u8>,
     pub equalizer: Option<Equalizer>,
@@ -84,6 +91,10 @@ pub struct Gadget {
 }
 
 impl Gadget {
+    pub fn software_rgb(&self) -> bool {
+        self.volatile_rgb && self.effects.contains(&Effect::Solid)
+    }
+
     /// Numer jednostki HID++ bywa zerem lub powtarza się w kilku sztukach.
     /// Dlatego profil i kopie pamięci zawsze rozdzielamy według gniazda.
     pub fn bind(&mut self, port: &str, slot: u8, connection: u64) {
@@ -205,12 +216,20 @@ pub enum Effect {
 }
 
 impl Effect {
-    pub const ALL: [(Self, &str); 4] = [
-        (Self::Off, "Zgaszone"),
-        (Self::Solid, "Jeden kolor"),
-        (Self::Breathe, "Oddech"),
-        (Self::Cycle, "Zmiana kolorów"),
-    ];
+    pub const ALL: [Self; 4] = [Self::Off, Self::Solid, Self::Breathe, Self::Cycle];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Off => ngine_core::t!("life.leds.off"),
+            Self::Solid => ngine_core::t!("life.lighting.solid"),
+            Self::Breathe => ngine_core::t!("life.lighting.breathe"),
+            Self::Cycle => ngine_core::t!("life.lighting.cycle"),
+        }
+    }
+
+    pub fn animated(self) -> bool {
+        matches!(self, Self::Breathe | Self::Cycle)
+    }
 
     /// Numer efektu w HID++.
     pub fn code(self) -> u16 {
@@ -246,6 +265,23 @@ impl Default for Light {
 }
 
 impl Light {
+    /// Jedna próbka dla podglądu i animacji liczonej przez LifeNgine.
+    /// Jasność dotyczy całej kompozycji, łącznie z tłem.
+    pub fn sample(self, background: Rgb, elapsed: Duration) -> Rgb {
+        let period = f64::from(self.period.max(1)) / 1000.0;
+        let phase = (elapsed.as_secs_f64() / period).fract() as f32;
+        let color = match self.effect {
+            Effect::Off => Rgb::default(),
+            Effect::Solid => self.color,
+            Effect::Breathe => {
+                let strength = 0.5 - 0.5 * (phase * std::f32::consts::TAU).cos();
+                background.mix(self.color, strength)
+            }
+            Effect::Cycle => Rgb::hue(phase).over(background),
+        };
+        color.scale(f32::from(self.level.clamp(1, 100)) / 100.0)
+    }
+
     /// Dziesięć bajtów opisu efektu.
     pub fn parameters(&self) -> [u8; 10] {
         let Rgb(r, g, b) = self.color;
@@ -288,6 +324,9 @@ pub struct GadgetSettings {
     pub rate: Option<u16>,
     pub brightness: Option<u16>,
     pub light: Option<Light>,
+    /// Tło programowe pozostaje w profilu aplikacji. Czerń korzysta
+    /// z efektu urządzenia bez ciągłego wysyłania klatek.
+    pub background: Rgb,
     /// Ma pierwszeństwo przed `light`.
     pub colors: Option<KeyColors>,
     pub sidetone: Option<u8>,
@@ -311,6 +350,7 @@ impl Default for GadgetSettings {
             rate: None,
             brightness: None,
             light: None,
+            background: Rgb::default(),
             colors: None,
             sidetone: None,
             equalizer: None,
@@ -324,6 +364,15 @@ impl Default for GadgetSettings {
 }
 
 impl GadgetSettings {
+    pub fn local_frame(&self, elapsed: Duration) -> Option<Rgb> {
+        let light = self.light?;
+        (self.managed
+            && self.colors.is_none()
+            && light.effect.animated()
+            && self.background != Rgb::default())
+        .then(|| light.sample(self.background, elapsed))
+    }
+
     /// Przypisania pod klawiszem M o tym numerze, licząc od zera.
     pub fn bank(&self, bank: u8) -> &Vec<Binding> {
         match bank {
@@ -475,6 +524,7 @@ mod tests {
     fn old_settings_still_load() {
         let old = r#"{"managed":true,"keys":[{"button":1,"shifted":false,"action":"Shift"}]}"#;
         let mut settings: GadgetSettings = serde_json::from_str(old).unwrap();
+        assert_eq!(settings.background, Rgb::default());
         assert_eq!((settings.bank(0).len(), settings.bank(2).len()), (1, 0));
         settings.bind(2, 4, false, Some(Action::Macro(3)));
         assert_eq!(settings.bindings().count(), 2);
@@ -486,6 +536,73 @@ mod tests {
         };
         let text = serde_json::to_string(&colors).unwrap();
         assert_eq!(serde_json::from_str::<KeyColors>(&text).unwrap(), colors);
+    }
+
+    #[test]
+    fn background_is_local_and_respects_brightness_and_key_overrides() {
+        let light = Light {
+            effect: Effect::Breathe,
+            color: Rgb(200, 80, 40),
+            level: 50,
+            period: 2000,
+        };
+        let mut settings = GadgetSettings {
+            managed: true,
+            light: Some(light),
+            ..Default::default()
+        };
+        // Domyślna czerń nie wymaga żadnych klatek programowych.
+        assert_eq!(settings.local_frame(Duration::ZERO), None);
+        settings.background = Rgb(10, 20, 100);
+        let bytes = serde_json::to_vec(&settings).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<GadgetSettings>(&bytes).unwrap(),
+            settings
+        );
+        assert_eq!(settings.local_frame(Duration::ZERO), Some(Rgb(5, 10, 50)));
+        assert_eq!(
+            settings.local_frame(Duration::from_secs(1)),
+            Some(Rgb(100, 40, 20))
+        );
+        assert_eq!(
+            settings.local_frame(Duration::from_secs(2)),
+            Some(Rgb(5, 10, 50))
+        );
+        assert_eq!(settings.light.unwrap().parameters(), light.parameters());
+
+        settings.managed = false;
+        assert_eq!(settings.local_frame(Duration::ZERO), None);
+        settings.managed = true;
+        let mut keys = KeyColors {
+            keys: [(4, light.color)].into(),
+            ..Default::default()
+        };
+        keys.base = settings.background;
+        assert_eq!(keys.of(4), light.color);
+        assert_eq!(keys.of(5), settings.background);
+        settings.colors = Some(keys);
+        assert_eq!(settings.local_frame(Duration::ZERO), None);
+    }
+
+    #[test]
+    fn cycle_preview_and_software_frames_share_the_same_colors() {
+        let light = Light {
+            effect: Effect::Cycle,
+            ..Default::default()
+        };
+        let mut settings = GadgetSettings {
+            managed: true,
+            light: Some(light),
+            background: Rgb(0, 0, 120),
+            ..Default::default()
+        };
+        let start = light.sample(settings.background, Duration::ZERO);
+        assert_ne!(start, light.sample(Rgb::default(), Duration::ZERO));
+        assert_eq!(settings.local_frame(Duration::ZERO), Some(start));
+        assert_ne!(settings.local_frame(Duration::from_secs(2)), Some(start));
+        assert_eq!(settings.local_frame(Duration::from_secs(4)), Some(start));
+        settings.light = Some(Light::default());
+        assert_eq!(settings.local_frame(Duration::ZERO), None);
     }
 
     #[test]

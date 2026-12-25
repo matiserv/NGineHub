@@ -14,6 +14,8 @@
   "hyper.no_device": "No device",
   "hyper.devices": "Devices",
   "hyper.model": "Model",
+  "hyper.color": "Effect color",
+  "hyper.local_preview": "Local effect preview",
   "hyper.none": "Off",
   "hyper.pattern": "Polar pattern",
   "hyper.mic_gain": "Microphone gain",

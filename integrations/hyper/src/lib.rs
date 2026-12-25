@@ -17,8 +17,10 @@ use gpui::{App, AppContext, Entity, Global, QuitMode};
 use hub::Hub;
 use ngine_core::adapters::{UsbInstance, usb_model_id};
 use ngine_core::desk::SyncProfile;
+use ngine_core::layout::{Layout, LayoutCache};
 use ngine_ui::{DetectedDevice, DeviceKind, Integration, Navigation, icons::Icon};
 use protocol::Change;
+use std::sync::Arc;
 use tray::Tray;
 
 /// Wszystko, co dzieje się poza oknem: urządzenia, Windows i zasobnik.
@@ -32,7 +34,7 @@ pub enum Event {
     Disconnected(hid::Target),
     Change(hid::Target, Change),
     Audio(&'static Model, Change),
-    Sync(SyncProfile),
+    Sync(SyncProfile, Arc<Layout>),
     ToggleMute,
     Show,
     Quit,
@@ -62,6 +64,7 @@ pub const INTEGRATION: Integration = Integration {
     },
     startup: Some(config::STARTUP),
     rgb: Some(ngine_ui::RgbSupport::Embedded),
+    game_events: false,
     features: &[],
     background: Some(start),
     isolated: || false,
@@ -133,22 +136,33 @@ fn start(nav: Navigation, cx: &mut App) {
     }
     // Profil obserwujemy również w trybie fabrycznym, gdy nie ma jeszcze
     // żadnego wątku LED. Odczyt pliku odbywa się poza wątkiem interfejsu.
-    let profile = SyncProfile::load().unwrap_or_default();
-    let hub = cx.new(|_| Hub::new(events.clone(), profile));
+    let hub = cx.new(|_| Hub::new(events.clone()));
     let executor = cx.background_executor().clone();
     cx.background_executor()
         .spawn(async move {
-            let mut last = profile;
+            let mut last = SyncProfile::default();
+            let mut layout = Arc::new(Layout::default());
+            let mut layouts = LayoutCache::default();
             let mut cache = ngine_core::desk::ProfileCache::default();
             while !events.is_closed() {
-                executor.timer(std::time::Duration::from_millis(250)).await;
                 let current = cache.current();
-                if current != last {
-                    if events.send(Event::Sync(current)).await.is_err() {
+                // Ukrycie pojedynczej myszy w edytorze nie zmienia desk.json.
+                // Gdy synchronizacja jest wyłączona, nie sprawdzamy pliku mapy.
+                let changed = current.enabled && layouts.current() != layout.as_ref();
+                if current != last || changed {
+                    if changed {
+                        layout = Arc::new(layouts.current().clone());
+                    }
+                    if events
+                        .send(Event::Sync(current, layout.clone()))
+                        .await
+                        .is_err()
+                    {
                         break;
                     }
                     last = current;
                 }
+                executor.timer(std::time::Duration::from_millis(250)).await;
             }
         })
         .detach();

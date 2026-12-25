@@ -10,13 +10,17 @@ use crate::{
 use gpui::{AnyView, App, Context, Render, Window, div, prelude::*, px, rgb};
 use ngine_core::{
     audio,
+    config::{Axis, Effect, Palette},
     desk::{self, SyncFrame, SyncMode, SyncProfile},
+    game,
     i18n::{Language, language, set_language},
-    layout::LayoutCache,
+    layout::{Element as Part, Layout, LayoutCache},
     moment::Spark,
     t,
 };
 use std::time::{Duration, Instant};
+
+mod gallery;
 
 struct Settings {
     nav: Navigation,
@@ -25,6 +29,7 @@ struct Settings {
     rgb: bool,
     draft: SyncProfile,
     current: SyncProfile,
+    group: usize,
     layout: LayoutCache,
     started: Instant,
     notice: Option<&'static str>,
@@ -63,6 +68,7 @@ pub(crate) fn mount(
             controls: Controls::new(cx),
             rgb,
             draft: current,
+            group: gallery::group_of(current.mode),
             current,
             layout: LayoutCache::default(),
             started: Instant::now(),
@@ -73,7 +79,23 @@ pub(crate) fn mount(
             audio_error: false,
             tick: false,
         };
-        if !rgb || current.mode == SyncMode::Audio {
+        cx.observe_global::<crate::host::Refresh>(|view: &mut Settings, cx| {
+            view.layout = LayoutCache::default();
+            if let Ok(profile) = SyncProfile::load() {
+                if view.draft == view.current {
+                    view.draft = profile;
+                    view.group = gallery::group_of(profile.mode);
+                }
+                view.current = profile;
+            }
+            if !view.rgb || view.draft.mode.audio() {
+                view.source = audio::selected();
+                view.read_sources(cx);
+            }
+            cx.notify();
+        })
+        .detach();
+        if !rgb || current.mode.audio() {
             view.read_sources(cx);
         }
         view
@@ -205,81 +227,17 @@ impl Settings {
             return;
         }
         self.draft = profile;
+        self.group = gallery::group_of(profile.mode);
         self.current = profile;
         self.nav.apply_rgb();
         self.notice = None;
     }
 
-    fn effect(&self, cx: &mut Context<Self>) -> gpui::Div {
-        use SyncMode::*;
-        let modes = [
-            (Desk, t!("hub.sync.desk")),
-            (Wave, t!("hub.sync.wave")),
-            (Rainbow, t!("hub.sync.rainbow")),
-            (Sweep, t!("hub.sync.sweep")),
-            (Breathe, t!("hub.sync.breathe")),
-            (Audio, t!("hub.sync.audio")),
-            (Solid, t!("hub.sync.solid")),
-        ];
-        let profile = self.draft;
-        let mode = modes
-            .iter()
-            .find(|(mode, _)| *mode == profile.mode)
-            .unwrap()
-            .1;
-        let mut box_ = card(t!("hub.sync.effect")).child(select(
-            "effect",
-            "",
-            mode,
-            modes.iter().map(|(_, label)| (*label).into()).collect(),
-            self,
-            cx,
-            move |view, i, cx| {
-                view.draft.mode = modes[i].0;
-                view.started = Instant::now();
-                view.notice = None;
-                if view.draft.mode == Audio {
-                    view.read_sources(cx);
-                }
-            },
-        ));
-        if profile.mode != Rainbow {
-            box_ = box_.child(labeled(
-                t!("hub.rgb.color"),
-                color_field("color", profile.color, self, cx, |view, value, _| {
-                    view.draft.color = value
-                }),
-            ));
-        }
-        box_ = box_.child(slider(
-            "brightness",
-            t!("hyper.brightness"),
-            profile.brightness,
-            percent(profile.brightness),
-            ACCENT,
-            self,
-            cx,
-            |view, v, _| view.draft.brightness = v,
-        ));
-        if profile.mode != Solid {
-            box_ = box_.child(slider(
-                "speed",
-                t!("hyper.speed"),
-                profile.speed,
-                percent(profile.speed),
-                ACCENT,
-                self,
-                cx,
-                |view, v, _| view.draft.speed = v,
-            ));
-        }
-        box_
-    }
-
-    fn participants(&self, cx: &mut Context<Self>) -> gpui::Div {
+    fn participants(&self, layout: &Layout, cx: &mut Context<Self>) -> gpui::Div {
         let inventory = cx.try_global::<crate::Inventory>().filter(|v| v.scanned);
         let mut view = card(t!("hub.devices.group"));
         let mut any = false;
+        let mut outside = Vec::new();
         for entry in self.entries {
             let Some(support) = entry.rgb else { continue };
             let pc = matches!(support, RgbSupport::Controller(_));
@@ -295,15 +253,26 @@ impl Settings {
                 Some(Status::Missing) => (t!("hub.rgb.none"), WARNING),
                 Some(Status::Package) => (t!("hub.rgb.package"), WARNING),
             };
+            let before = outside.len();
             let devices: Vec<_> = inventory
                 .into_iter()
                 .flat_map(|inv| &inv.reports)
                 .filter(|r| r.entry.id == entry.id && r.device.shared_rgb)
                 .map(|r| &r.device)
+                .filter(|device| {
+                    let included = layout.includes(device.kind.art(), device.instance.as_deref());
+                    if !included {
+                        outside.push(device.name.as_str());
+                    }
+                    included
+                })
                 .collect();
             // Nie zgłaszaj jako działających modeli, których nie było w skanie.
             // Błędy usług pokazujemy również dla pominiętych urządzeń.
-            if inventory.is_some() && devices.is_empty() && color != WARNING {
+            if inventory.is_some()
+                && devices.is_empty()
+                && (color != WARNING || before != outside.len())
+            {
                 continue;
             }
             let mut label = column().min_w_0().flex_1();
@@ -331,6 +300,13 @@ impl Settings {
             any = true;
         }
         view.when(!any, |v| v.child(hint(t!("hub.sync.no_targets"))))
+            .when(!outside.is_empty(), |v| {
+                v.child(divider()).child(hint(format!(
+                    "{} · {}",
+                    t!("hub.sync.hidden"),
+                    outside.join(", ")
+                )))
+            })
     }
 
     fn pc_controls(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
@@ -369,6 +345,20 @@ impl Settings {
         let buttons = row()
             .gap_2()
             .flex_none()
+            .when(dirty, |v| {
+                v.child(icon_button(
+                    "reset",
+                    Icon::Undo,
+                    t!("hub.sync.reset"),
+                    true,
+                    cx,
+                    |view, _| {
+                        view.draft = view.current;
+                        view.group = gallery::group_of(view.draft.mode);
+                        view.notice = None;
+                    },
+                ))
+            })
             .when(enabled, |v| {
                 v.child(button(
                     "off",
@@ -381,10 +371,17 @@ impl Settings {
             .child(primary("apply", Icon::Power, label, cx, |view, _| {
                 view.apply(true)
             }));
-        let head = heading(t!("hub.desk.title"), desk::hint()).child(buttons);
+        let note = if dirty {
+            t!("layout.dirty")
+        } else {
+            desk::hint()
+        };
+        let head = heading(t!("hub.desk.title"), note).child(buttons);
         let seconds = studio::preview_seconds(self.started.elapsed());
         let interval = desk::RIPPLE_LIFETIME / desk::speed_factor(self.draft.speed);
-        let events = if self.draft.mode == SyncMode::Desk {
+        let layout = self.layout.current().clone();
+        let keys = layout.includes(Part::Keyboard, None);
+        let events = if self.draft.mode.reactive() && keys {
             vec![Spark {
                 x: 3.,
                 y: 2.,
@@ -394,12 +391,18 @@ impl Settings {
         } else {
             vec![]
         };
-        let frame = SyncFrame::new(
-            self.draft,
-            self.layout.current().clone(),
-            events,
-            (seconds * 1000.) as u64,
-        );
+        let frame = SyncFrame::new(self.draft, layout, events, (seconds * 1000.) as u64);
+        let frame = if self.draft.mode == SyncMode::Game {
+            let live = self.current.enabled && !dirty;
+            let value = if live {
+                game::current().level()
+            } else {
+                Some(0.5 + 0.45 * seconds.sin())
+            };
+            frame.with_game_level(value)
+        } else {
+            frame
+        };
         let preview = studio::sync_preview(&frame, 4.5);
         let mut actions = row().gap_2().flex_wrap().child(button_with(
             "layout",
@@ -409,7 +412,7 @@ impl Settings {
             cx,
             |view, _| view.nav.edit_layout(),
         ));
-        if self.draft.mode == SyncMode::Desk && enabled {
+        if self.draft.mode.reactive() && keys && enabled {
             actions = actions.child(button_with(
                 "pulse",
                 Icon::Play,
@@ -427,10 +430,10 @@ impl Settings {
             ));
         }
         let mut left = column().flex_1().min_w_0().gap_4().child(self.effect(cx));
-        if self.draft.mode == SyncMode::Audio {
+        if self.draft.mode.audio() {
             left = left.child(self.audio(cx));
         }
-        left = left.child(self.participants(cx));
+        left = left.child(self.participants(&frame.layout, cx));
         let right = column()
             .w(px(340.))
             .flex_none()
@@ -438,14 +441,15 @@ impl Settings {
             .child(
                 card(t!("hub.sync.preview"))
                     .child(row().justify_center().child(preview))
-                    .child(actions),
+                    .child(gallery::strip(&frame))
+                    .child(actions)
+                    .when(self.draft.mode.reactive() && !keys, |v| {
+                        v.child(warning(t!("hub.sync.keyboard_needed")))
+                    }),
             )
             .children(self.pc_controls(cx));
         panel_page()
             .child(head)
-            .when(dirty, |v| {
-                v.child(hint(t!("layout.dirty")).text_color(rgb(WARNING)))
-            })
             .child(div().flex().gap_4().items_start().child(left).child(right))
     }
 }
@@ -461,9 +465,9 @@ impl Render for Settings {
             view = view.child(hint(text).text_color(rgb(WARNING)));
         }
         // Animacja tylko na widocznej stronie. Kolor stały odświeża jedynie stan usług.
-        if self.rgb && !self.tick && (self.draft.mode != SyncMode::Solid || self.current.enabled) {
+        if self.rgb && !self.tick {
             self.tick = true;
-            let wait = if self.draft.mode == SyncMode::Solid {
+            let wait = if !self.draft.mode.animated() {
                 1000
             } else {
                 40
@@ -479,16 +483,18 @@ impl Render for Settings {
             })
             .detach();
         }
-        div()
-            .id("preferences")
-            .size_full()
-            .overflow_y_scroll()
-            .track_focus(&self.focus)
-            .on_key_down(cx.listener(|view, event: &gpui::KeyDownEvent, _, cx| {
-                if view.field_key(event, cx) {
-                    cx.stop_propagation();
-                }
-            }))
-            .child(view)
+        crate::spatial::scroll(
+            "preferences-scroll",
+            div()
+                .id("preferences")
+                .size_full()
+                .track_focus(&self.focus)
+                .on_key_down(cx.listener(|view, event: &gpui::KeyDownEvent, _, cx| {
+                    if view.field_key(event, cx) {
+                        cx.stop_propagation();
+                    }
+                }))
+                .child(view),
+        )
     }
 }

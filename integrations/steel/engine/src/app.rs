@@ -9,7 +9,9 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use steelngine_core::config::{Action, Config, Denoiser, Headset, Mouse, program_key};
+use steelngine_core::config::{
+    Action, ChatMixSource, Config, Denoiser, Headset, Mouse, program_key,
+};
 use steelngine_core::ipc::Server;
 use steelngine_core::oled::{Live, Stats, Track};
 use steelngine_core::{
@@ -28,7 +30,7 @@ use crate::watch::{self, Snapshot, Wanted};
 use crate::{autostart, sonar, spectrum, system};
 
 pub enum Event {
-    Audio(Report),
+    Audio(u64, Report),
     Station(station::Event),
     Headset(headset::Event),
     /// Numer USB podłączonego modelu.
@@ -77,6 +79,16 @@ impl MutedDevice {
 const SETTLE: Duration = Duration::from_millis(400);
 const METERS: Duration = Duration::from_millis(50);
 
+fn silence() -> Meters {
+    Meters {
+        game: -120.0,
+        chat: -120.0,
+        mic_in: -120.0,
+        mic_out: -120.0,
+        ..Default::default()
+    }
+}
+
 pub struct App {
     config: Config,
     path: PathBuf,
@@ -84,7 +96,11 @@ pub struct App {
     save_at: Option<Instant>,
     state: State,
     sent: State,
-    graph: Graph,
+    graph: Option<Graph>,
+    audio_epoch: u64,
+    hardware_mix: (u8, u8),
+    dial_enabled: bool,
+    mic_preview: bool,
     station: Sender<station::Command>,
     keyboard: Sender<keyboard::Command>,
     mouse: Sender<mouse::Command>,
@@ -104,6 +120,8 @@ pub struct App {
     last_denoiser: Denoiser,
     games: Arc<Mutex<GameSense>>,
     server: Option<gamesense::Running>,
+    sync_profile: ngine_core::desk::ProfileCache,
+    share_game: bool,
     defaults: Option<Defaults>,
     default_mic: Option<Defaults>,
     display: Displays,
@@ -126,11 +144,29 @@ pub struct App {
 
 /// Domyślne urządzenia Windows, które podmieniliśmy.
 struct Defaults {
-    previous: [Option<String>; 2],
-    ours: [String; 2],
+    previous: [Option<String>; 3],
+    ours: [String; 3],
 }
 
 impl Defaults {
+    fn restore_target<'a>(
+        &'a self,
+        index: usize,
+        current: Option<&str>,
+        real: &'a Option<String>,
+    ) -> Option<&'a str> {
+        // Jeśli ktoś w międzyczasie przełączył urządzenie w Windows, zostaw je.
+        if current != Some(self.ours[index].as_str()) {
+            return None;
+        }
+        self.previous[index]
+            .as_ref()
+            .filter(|id| !self.ours.contains(id))
+            .or(real.as_ref())
+            .map(String::as_str)
+            .filter(|id| Some(*id) != current)
+    }
+
     /// Ustawia nasze urządzenia albo, gdy nic nie chcemy, przywraca poprzednie.
     /// `real` to prawdziwe urządzenie, bo kabel bez silnika to cisza.
     fn swap(
@@ -139,16 +175,17 @@ impl Defaults {
         current: fn(Role) -> anyhow::Result<String>,
         real: &Option<String>,
     ) {
-        const ROLES: [Role; 2] = [Role::Main, Role::Chat];
+        const ROLES: [Role; 3] = [Role::Main, Role::Multimedia, Role::Chat];
+        let wanted = wanted.map(|[main, chat]| [main.clone(), main, chat]);
         if slot.as_ref().map(|d| &d.ours) == wanted.as_ref() {
             return;
         }
         let previous = slot.take();
         let Some(ours) = wanted else {
             let Some(defaults) = previous else { return };
-            for (id, role) in defaults.previous.iter().zip(ROLES) {
-                let cable = id.as_ref().is_none_or(|id| defaults.ours.contains(id));
-                if let Some(id) = if cable { real } else { id } {
+            for (index, role) in ROLES.into_iter().enumerate() {
+                let active = current(role).ok();
+                if let Some(id) = defaults.restore_target(index, active.as_deref(), real) {
                     let _ = wasapi::set_default(id, role);
                 }
             }
@@ -217,12 +254,17 @@ fn listen(server: Server, events: Sender<Event>) {
 fn first_config() -> Config {
     let mut config = Config::default();
     let _ = sonar::import(&sonar::database(), &mut config);
+    config.audio_enabled = false;
+    config.channels.mix_source = ChatMixSource::Slider;
     let pick = |list: Vec<Device>, name: &str| {
         list.into_iter()
             .find(|d| !d.is_virtual && d.name.contains(name))
             .map(|d| d.id)
     };
-    config.channels.output = pick(wasapi::outputs().unwrap_or_default(), "Arctis Nova Pro");
+    config.channels.output = wasapi::default_output(Role::Main)
+        .ok()
+        .filter(|id| cable::use_of(&config, id) == cable::Use::Free)
+        .or_else(|| pick(wasapi::outputs().unwrap_or_default(), "Arctis Nova Pro"));
     let inputs = wasapi::inputs().unwrap_or_default();
     config.mic.input = pick(inputs.clone(), "QuadCast")
         .or_else(|| pick(inputs, "Arctis Nova Pro"))
@@ -254,13 +296,10 @@ impl App {
         };
         let state = State {
             chatmix: (100, 100),
+            gg_running: system::gg_running(),
             autostart: autostart::is_on(),
             ..Default::default()
         };
-        let audio = Mutex::new(send(&events));
-        let report = Arc::new(move |r| audio.lock().unwrap()(Event::Audio(r)));
-        let graph = Graph::new(&config, state.chatmix, report);
-
         let emit = send(&events);
         let (station, station_thread) = station::spawn(move |e| emit(Event::Station(e)));
         let emit = send(&events);
@@ -296,7 +335,11 @@ impl App {
             save_at,
             sent: state.clone(),
             state,
-            graph,
+            graph: None,
+            audio_epoch: 0,
+            hardware_mix: (100, 100),
+            dial_enabled: false,
+            mic_preview: false,
             station,
             keyboard,
             mouse,
@@ -314,6 +357,8 @@ impl App {
             last_denoiser: Denoiser::DeepFilter,
             games,
             server: None,
+            sync_profile: Default::default(),
+            share_game: false,
             defaults: None,
             default_mic: None,
             display: Displays::new(),
@@ -321,7 +366,7 @@ impl App {
             typing,
             viewing: false,
             meters_at: Instant::now(),
-            meters: Meters::default(),
+            meters: silence(),
             track: None,
             stats: Stats::default(),
             wanted,
@@ -344,7 +389,9 @@ impl App {
 
     fn handle(&mut self, event: Event) {
         match event {
-            Event::Audio(report) => match report {
+            // Raporty mogą jeszcze czekać w kolejce po wyłączeniu modułu.
+            Event::Audio(epoch, _) if self.graph.is_none() || epoch != self.audio_epoch => {}
+            Event::Audio(_, report) => match report {
                 Report::Channels(health) => self.state.channels = health,
                 Report::Mic(health) => self.state.mic = health,
                 Report::Denoiser(name, error) => {
@@ -363,7 +410,7 @@ impl App {
                 let presence_changed = self.state.nova.is_some() != state.is_some();
                 if state.is_none() {
                     // Bez stacji nie ma pokrętła, więc nic nie ściszamy.
-                    self.state.chatmix = (100, 100);
+                    self.hardware_mix = (100, 100);
                     self.display.forget(Panel::Station);
                 }
                 self.state.nova = state.map(|s| *s);
@@ -425,7 +472,6 @@ impl App {
                 let _ = panel.try_send(Update::Config(Box::new(self.config.clone())));
                 let _ = panel.try_send(Update::State(Box::new(self.state.clone())));
                 self.panels.push(panel);
-                self.graph.set_preview(true, &self.config);
             }
             Event::Panel(command) => self.command(command),
             Event::Seen(snapshot) => {
@@ -457,22 +503,34 @@ impl App {
             }
             Event::Keys(Signal::Taken(names)) => self.state.macro_errors = names,
             Event::Keys(Signal::Talking(on)) => {
-                self.talking = on;
-                self.apply();
+                if self.config.audio_enabled {
+                    self.talking = on;
+                    self.apply();
+                }
             }
             Event::Keys(Signal::Action(action)) => self.act(action),
-            Event::GameEvent => drop(self.lights.send(lights::Command::Wake)),
+            Event::GameEvent => {
+                self.publish_game();
+                drop(self.lights.send(lights::Command::Wake));
+            }
             Event::ToggleMic => self.act(Action::MuteMic),
             Event::Quit => {}
         }
     }
 
-    fn turn_dial(&mut self, mix: (u8, u8)) {
+    fn turn_dial(&mut self, raw: (u8, u8)) {
+        if !self.dial_enabled {
+            return;
+        }
+        self.hardware_mix = raw;
+        let mix = self.config.chatmix(raw);
         if self.state.chatmix != mix {
             self.state.chatmix = mix;
             self.display.dial_moved();
             let config = self.effective();
-            self.graph.update(&config, mix);
+            if let Some(graph) = &mut self.graph {
+                graph.update(&config, mix);
+            }
         }
     }
 
@@ -489,6 +547,9 @@ impl App {
     }
 
     fn act(&mut self, action: Action) {
+        if !self.config.audio_enabled && action != Action::NextPage {
+            return;
+        }
         let config = &mut self.config;
         match action {
             Action::MuteMic => config.mic.muted = !config.mic.muted,
@@ -552,8 +613,17 @@ impl App {
                     self.config_changed_here();
                 }
             }
-            Command::RecordSample => self.graph.record_sample(),
-            Command::PlaySample(kind) => self.graph.play_sample(kind),
+            Command::RecordSample => {
+                if let Some(graph) = &self.graph {
+                    graph.record_sample();
+                }
+            }
+            Command::PlaySample(kind) => {
+                if let Some(graph) = &self.graph {
+                    graph.play_sample(kind);
+                }
+            }
+            Command::MicPreview(on) => self.preview_mic(on),
             Command::Viewing(on) => {
                 self.viewing = on;
                 self.want();
@@ -577,7 +647,8 @@ impl App {
     }
 
     fn software_muted(&self) -> bool {
-        self.config.mic.muted || (self.config.has_push_to_talk() && !self.talking)
+        self.config.audio_enabled
+            && (self.config.mic.muted || (self.config.has_push_to_talk() && !self.talking))
     }
 
     /// Włącza tylko te odczyty, z których ktoś korzysta.
@@ -623,11 +694,72 @@ impl App {
         }
     }
 
+    fn preview_mic(&mut self, on: bool) {
+        self.mic_preview = on;
+        if let Some(graph) = &mut self.graph {
+            graph.set_preview(on, &self.config);
+        }
+    }
+
+    fn stop_audio(&mut self) {
+        self.talking = false;
+        self.restore_defaults();
+        if let Some(device) = self.muted_device.take() {
+            device.restore();
+        }
+        // Drop czeka na zwrot głośności sesjom. HID, OLED i widmo RGB
+        // działają niezależnie od grafu audio.
+        drop(self.graph.take());
+        self.state.channels = Default::default();
+        self.state.mic = Default::default();
+        self.state.denoiser.clear();
+        self.state.denoiser_error = None;
+        self.state.effect = Default::default();
+        self.state.voice = Default::default();
+        self.state.sample = Default::default();
+        self.state.programs.clear();
+        self.meters = silence();
+    }
+
+    fn update_audio(&mut self, config: &Config) {
+        let dial = config.audio_enabled && config.channels.mix_source == ChatMixSource::Dial;
+        if self.dial_enabled != dial {
+            self.dial_enabled = dial;
+            self.hardware_mix = (100, 100);
+            let _ = self.station.send(station::Command::Dial(dial));
+            let _ = self.headset.send(headset::Command::Dial(dial));
+        }
+        let mix = config.chatmix(self.hardware_mix);
+        if mix != self.state.chatmix && config.audio_enabled {
+            self.display.dial_moved();
+        }
+        self.state.chatmix = mix;
+        if !config.audio_enabled {
+            if self.graph.is_some() {
+                self.stop_audio();
+                self.broadcast(Update::Meters(self.meters.clone()));
+            }
+            return;
+        }
+        if let Some(graph) = &mut self.graph {
+            graph.update(config, mix);
+        } else {
+            self.audio_epoch = self.audio_epoch.wrapping_add(1);
+            let epoch = self.audio_epoch;
+            let events = self.events.clone();
+            let report = Arc::new(move |r| drop(events.send(Event::Audio(epoch, r))));
+            let mut graph = Graph::new(config, mix, report);
+            graph.set_preview(self.mic_preview, config);
+            self.graph = Some(graph);
+        }
+        self.mute_device(config);
+        self.set_defaults(config);
+    }
+
     /// Rozsyła ustawienia. Każda część sama sprawdza, czy coś się zmieniło.
     fn apply(&mut self) {
         let config = self.effective();
-        self.graph.update(&config, self.state.chatmix);
-        self.mute_device(&config);
+        self.update_audio(&config);
 
         if self.headset_sent.as_ref() != Some(&config.headset) {
             let command = headset::Command::Apply(Box::new(config.headset.clone()));
@@ -651,19 +783,32 @@ impl App {
         }
         let keys = Keys {
             macros: config.macros.clone(),
-            shortcuts: config.shortcuts.clone(),
+            // Wyłączony moduł nie rezerwuje klawiszy w Windows ani nie
+            // wymusza częstego sprawdzania stanu Push-to-Talk.
+            shortcuts: config
+                .shortcuts
+                .iter()
+                .filter(|s| config.audio_enabled || s.action == Action::NextPage)
+                .cloned()
+                .collect(),
         };
         if keys != self.keys {
             self.keys = keys.clone();
             self.runner.set(keys);
         }
         self.want();
-        self.set_defaults(&config);
         self.serve_games();
     }
 
     fn serve_games(&mut self) {
-        let wanted = self.config.gamesense && !self.state.gg_running;
+        let profile = self.sync_profile.current();
+        let shared = profile.enabled && profile.mode == ngine_core::desk::SyncMode::Game;
+        if self.share_game && !shared {
+            ngine_core::game::publish(ngine_core::game::Signal::Offline, Duration::ZERO);
+        }
+        self.share_game = shared;
+        self.games.lock().unwrap().shared_only = shared && !self.config.gamesense;
+        let wanted = (self.config.gamesense || shared) && !self.state.gg_running;
         if !wanted {
             if self.server.take().is_some() {
                 self.games.lock().unwrap().clear();
@@ -681,6 +826,22 @@ impl App {
                 Err(error) => self.state.gamesense_error = Some(format!("{error:#}")),
             }
         }
+        self.publish_game();
+    }
+
+    fn publish_game(&self) {
+        use ngine_core::game::{Signal, publish};
+        if !self.share_game {
+            return;
+        }
+        let ttl = Duration::from_secs(4);
+        if self.server.is_none() {
+            publish(Signal::Blocked, ttl);
+        } else if let Some((level, left)) = self.games.lock().unwrap().level(Instant::now()) {
+            publish(Signal::Level(level), left.min(ttl));
+        } else {
+            publish(Signal::Waiting, ttl);
+        }
     }
 
     /// Gra, Czat i czysty mikrofon jako domyślne urządzenia Windows, dopóki
@@ -688,8 +849,8 @@ impl App {
     fn set_defaults(&mut self, config: &Config) {
         let channels = &config.channels;
         let target = |device: &Option<String>| device.clone().or(channels.output.clone());
-        let wanted = channels
-            .take_defaults
+        let has_cable = channels.game.device.is_some() || channels.chat.device.is_some();
+        let wanted = (channels.take_defaults && has_cable)
             .then(|| {
                 Some([
                     target(&channels.game.device)?,
@@ -741,10 +902,12 @@ impl App {
             self.apply_mouse();
         }
 
-        let metered = now >= self.meters_at;
-        if metered {
+        let metered = self.graph.is_some() && now >= self.meters_at;
+        if let Some(graph) = &self.graph
+            && metered
+        {
             self.meters_at = now + METERS;
-            self.meters = self.graph.meters();
+            self.meters = graph.meters();
         }
         let active = display::Active::new(&self.config, &self.state);
         let live = self.live();
@@ -771,7 +934,11 @@ impl App {
             self.broadcast(Update::Live(Box::new(live)));
             return pace.min(Duration::from_millis(40));
         }
-        pace.min(METERS)
+        if self.graph.is_some() {
+            pace.min(METERS)
+        } else {
+            pace
+        }
     }
 
     /// Włączone słuchawki, obojętnie z której rodziny.
@@ -844,8 +1011,11 @@ impl App {
             connected: worn.is_some(),
             battery: worn.and_then(|w| Some((w.battery?, w.charging))),
             mouse: self.state.mouse_battery,
-            muted: self.config.mic.muted,
-            push_to_talk: self.config.has_push_to_talk() && !self.talking,
+            audio_enabled: self.config.audio_enabled,
+            muted: self.config.audio_enabled && self.config.mic.muted,
+            push_to_talk: self.config.audio_enabled
+                && self.config.has_push_to_talk()
+                && !self.talking,
             hardware_muted: worn.is_some_and(|w| w.muted),
         };
         if self.tray_status.replace(status) != Some(status) {
@@ -864,7 +1034,7 @@ impl App {
                 Err(TrySendError::Disconnected(_)) => false,
             });
         if before > 0 && self.panels.is_empty() {
-            self.graph.set_preview(false, &self.config);
+            self.preview_mic(false);
             self.viewing = false;
             self.display.hold(None);
             self.want();
@@ -875,14 +1045,10 @@ impl App {
         if self.save_at.is_some() {
             let _ = self.config.save(&self.path);
         }
-        if let Some(device) = self.muted_device.take() {
-            device.restore();
-        }
         self.wanted.stop.store(true, Relaxed);
         self.sound.stop();
         self.server.take();
-        self.restore_defaults();
-        self.graph.stop();
+        self.stop_audio();
         // Światła gasną pierwsze, żeby nie nadpisały powrotu do pamięci.
         let _ = self.lights.send(lights::Command::Quit);
         if let Some(thread) = self.lights_thread.take() {
@@ -980,6 +1146,20 @@ fn hardware(mouse: &Mouse) -> Mouse {
 mod tests {
     use super::*;
     use steelngine_core::config::Effect;
+
+    #[test]
+    fn disabling_audio_respects_manual_windows_changes_and_each_default_role() {
+        let defaults = Defaults {
+            previous: ["speakers", "hdmi", "headset"].map(|id| Some(id.to_owned())),
+            ours: ["game", "game", "chat"].map(str::to_owned),
+        };
+        let restore = |index, id| defaults.restore_target(index, id, &None).map(str::to_owned);
+        assert_eq!(restore(0, Some("game")).as_deref(), Some("speakers"));
+        assert_eq!(restore(1, Some("game")).as_deref(), Some("hdmi"));
+        assert_eq!(restore(2, Some("chat")).as_deref(), Some("headset"));
+        assert_eq!(restore(2, Some("bluetooth")), None);
+        assert_eq!(restore(0, None), None);
+    }
 
     #[test]
     fn only_a_previously_open_microphone_may_be_unmuted() {

@@ -129,8 +129,9 @@ fn format(saved: &Saved) -> String {
 fn format_settings(settings: &Settings) -> String {
     let lighting = &settings.lighting;
     let [r, g, b] = lighting.color;
+    let [br, bg, bb] = lighting.background;
     let mut text = format!(
-        "mode={}\nbrightness={:.2}\nspeed={:.2}\ncolor={r:02x}{g:02x}{b:02x}\n",
+        "mode={}\nbrightness={:.2}\nspeed={:.2}\ncolor={r:02x}{g:02x}{b:02x}\nbackground={br:02x}{bg:02x}{bb:02x}\n",
         mode_name(lighting.mode),
         lighting.brightness,
         lighting.speed
@@ -184,6 +185,7 @@ fn read(settings: &mut Settings, key: &str, value: &str) {
         "brightness" => lighting.brightness = number(value).unwrap_or(lighting.brightness),
         "speed" => lighting.speed = number(value).unwrap_or(lighting.speed),
         "color" => lighting.color = parse_color(value).unwrap_or(lighting.color),
+        "background" => lighting.background = parse_color(value).unwrap_or(lighting.background),
         "dpi" => {
             let dpi = value.parse().ok().filter(|dpi| DPI.contains(dpi));
             settings.motion = dpi.map(|dpi| Motion { dpi, rate: 1000 });
@@ -225,6 +227,7 @@ mod tests {
             rate: 500,
         });
         first.lighting.color = [0, 255, 0];
+        first.lighting.background = [0, 0, 255];
         saved.set(&a, first);
         saved.last = a.clone();
         let restored = parse(&format(&saved));
@@ -261,6 +264,7 @@ mod tests {
                 brightness: 0.25,
                 speed: 0.75,
                 color: [18, 0, 255],
+                background: [0, 119, 40],
             };
             let motion = motions[index % 2];
             let settings = Settings { lighting, motion };
@@ -275,6 +279,7 @@ mod tests {
         let microphone = named("QuadCast 2");
         let lighting = saved.get(microphone).lighting;
         assert_eq!(lighting.mode, Mode::Solid);
+        assert_eq!(lighting.background, [0; 3]);
         assert_eq!((lighting.brightness, lighting.speed), (0.01, 0.63));
         let mouse = named("Pulsefire Haste 2");
         assert_eq!(saved.get(mouse), Settings::default());

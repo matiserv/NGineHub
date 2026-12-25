@@ -5,13 +5,58 @@
 
 use std::sync::OnceLock;
 
+use ngine_core::desk::{SyncFrame, wave_on};
+use ngine_core::layout::Element;
 use serde::Deserialize;
 
-use crate::config::{Mouse, MouseButton, Rgb};
-use crate::effects::SPOTS;
+use crate::config::{Effect, Lighting, Mouse, MouseButton, Rgb};
+use crate::effects::{self, SPOTS};
+use crate::moment::Moment;
 use crate::packet::Packet;
 
 pub const RIVAL_5: u16 = 0x183c;
+
+/// Silnik i podgląd korzystają z tej samej kolejności diod, pozycji USB
+/// na biurku oraz kompozycji tła. Decyzję o synchronizacji podejmuje silnik.
+pub fn light_colors(
+    pid: u16,
+    instance: Option<&str>,
+    spots: &[f32],
+    lighting: &Lighting,
+    moment: &Moment,
+    frame: Option<&SyncFrame>,
+) -> Option<Vec<Rgb>> {
+    if frame.is_none() && lighting.effect != Effect::Desk {
+        return effects::zones(lighting, moment, spots);
+    }
+    let color = |(index, &spot): (usize, &f32)| {
+        // Strefy 2–9 Rival 5 leżą parami po bokach, na tej samej wysokości.
+        let paired = pid == RIVAL_5 && (1..=8).contains(&index);
+        let side = if index % 2 == 1 { 0.1 } else { 0.9 };
+        if let Some(frame) = frame {
+            return if paired {
+                frame.instance_point(Element::Mouse, instance, side, spot)
+            } else {
+                frame.instance_color(Element::Mouse, instance, spot)
+            };
+        }
+        let layout = &moment.layout;
+        let at = if paired {
+            layout.instance_point(Element::Mouse, instance, side, spot)
+        } else {
+            layout.instance_strip(Element::Mouse, instance, spot)
+        };
+        wave_on(
+            layout,
+            at,
+            &moment.presses,
+            lighting.color,
+            lighting.background,
+        )
+        .scale(lighting.brightness)
+    };
+    Some(spots.iter().enumerate().map(color).collect())
+}
 
 #[derive(Debug, Deserialize)]
 struct Data {

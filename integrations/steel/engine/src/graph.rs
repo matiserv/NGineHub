@@ -229,6 +229,7 @@ pub struct Clip {
 
 #[derive(Default)]
 pub struct SampleBank {
+    pub cancelled: AtomicBool,
     pub recording: AtomicBool,
     pub raw: Mutex<Vec<f32>>,
     pub clean: Mutex<[Option<Vec<f32>>; 2]>,
@@ -459,6 +460,44 @@ impl Graph {
 
 impl Drop for Graph {
     fn drop(&mut self) {
+        self.samples.cancelled.store(true, Relaxed);
         self.stop();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use steelngine_core::config::ChatMixSource;
+
+    #[test]
+    fn slider_applies_the_same_balance_to_windows_sessions_and_cables() {
+        let mut config = Config::default();
+        config.channels.mix_source = ChatMixSource::Slider;
+        config.channels.balance = 100;
+        let dial = config.chatmix((100, 0));
+        let sessions = direct(&config, dial);
+        let cables = MixParams::new(&config, dial);
+        assert_eq!(sessions.game.unwrap().gain, 0.0);
+        assert_eq!(sessions.chat.unwrap().gain, 1.0);
+        assert_eq!(cables.game.gain, 0.0);
+        assert_eq!(cables.chat.gain, 1.0);
+        config.channels.dial_floor = 0.5;
+        assert_eq!(
+            direct(&config, dial).game.unwrap().gain,
+            MixParams::new(&config, dial).game.gain,
+        );
+        assert!(MixParams::new(&config, dial).game.gain > 0.0);
+    }
+
+    #[test]
+    fn dropping_the_audio_graph_cancels_pending_samples() {
+        // Brak urządzeń w konfiguracji, więc test nie otwiera WASAPI.
+        let config = Config::default();
+        let graph = Graph::new(&config, (100, 100), Arc::new(|_| {}));
+        assert!(graph.workers.is_empty());
+        let samples = graph.samples.clone();
+        drop(graph);
+        assert!(samples.cancelled.load(Relaxed));
     }
 }

@@ -362,5 +362,7 @@
   "life.direction.right": "right",
   "life.keys.space": "Space",
   "life.keys.hid": "key {hid}",
-  "life.keys.vk": "key {vk}"
+  "life.keys.vk": "key {vk}",
+  "life.gadgets.background_note": "The animated background requires LifeNgine to be running. Only the manufacturer effect is stored on the device.",
+  "life.gadgets.background_unavailable": "This device does not support a software animation background."
 }

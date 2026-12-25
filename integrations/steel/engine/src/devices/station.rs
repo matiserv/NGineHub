@@ -15,6 +15,7 @@ const REFRESH: Duration = Duration::from_secs(60);
 
 pub enum Command {
     Set(NovaSetting),
+    Dial(bool),
     /// `None` oddaje ekran stacji.
     Screen(Option<Bitmap>),
     Quit,
@@ -30,11 +31,12 @@ pub enum Event {
 pub fn spawn(emit: impl Fn(Event) + Send + 'static) -> (Sender<Command>, JoinHandle<()>) {
     let (tx, rx) = channel();
     let thread = thread::spawn(move || {
+        let mut dial = false;
         loop {
             let model = plugged(nova::MODELS.map(|(pid, _)| pid));
             let part = |page| model.and_then(|pid| open_exact(pid, Some(4), page));
             if let (Some(pid), Some(control), Some(events)) = (model, part(0xffc0), part(0xff00)) {
-                match serve(pid, &control, &events, &rx, &emit) {
+                match serve(pid, &control, &events, &rx, &mut dial, &emit) {
                     Ok(()) => return,
                     Err(_) => emit(Event::State(None)),
                 }
@@ -43,6 +45,7 @@ pub fn spawn(emit: impl Fn(Event) + Send + 'static) -> (Sender<Command>, JoinHan
             let until = Instant::now() + RETRY;
             while Instant::now() < until {
                 match rx.recv_timeout(Duration::from_millis(200)) {
+                    Ok(Command::Dial(on)) => dial = on,
                     Ok(Command::Quit) => return,
                     Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
                     _ => {}
@@ -58,6 +61,7 @@ fn serve(
     control: &HidDevice,
     events: &HidDevice,
     commands: &Receiver<Command>,
+    dial: &mut bool,
     emit: &impl Fn(Event),
 ) -> HidResult<()> {
     let send = |reports: &[nova::Report]| -> HidResult<()> {
@@ -71,7 +75,7 @@ fn serve(
     let mut save_at: Option<Instant> = None;
     let mut refresh_at = Instant::now();
     let mut drawing = false;
-    send(&nova::chatmix(true))?;
+    let mut dialed = false;
     emit(Event::State(Some(Box::new(state.clone()))));
 
     loop {
@@ -86,6 +90,7 @@ fn serve(
         let mut screen = None;
         loop {
             match commands.try_recv() {
+                Ok(Command::Dial(on)) => *dial = on,
                 Ok(Command::Set(setting)) => {
                     send(&setting.reports())?;
                     state.assume(setting);
@@ -101,10 +106,18 @@ fn serve(
                     if drawing {
                         send(&[nova::release_screen()])?;
                     }
-                    return send(&nova::chatmix(false));
+                    if dialed {
+                        send(&nova::chatmix(false))?;
+                    }
+                    return Ok(());
                 }
                 Err(TryRecvError::Empty) => break,
             }
+        }
+        if dialed != *dial {
+            send(&nova::chatmix(*dial))?;
+            dialed = *dial;
+            refresh_at = Instant::now();
         }
         match screen {
             Some(Some(bitmap)) => {
@@ -128,7 +141,7 @@ fn serve(
                     break;
                 }
                 let parsed = state.apply(&buffer[..count]);
-                if let Some((game, chat)) = parsed.chatmix {
+                if let Some((game, chat)) = parsed.chatmix.filter(|_| dialed) {
                     emit(Event::Dial(game, chat));
                 }
                 if parsed.requery {

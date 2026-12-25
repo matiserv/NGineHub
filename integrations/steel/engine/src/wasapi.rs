@@ -293,26 +293,29 @@ fn standard(device: &IMMDevice, mode: Mode) -> Result<(IAudioClient, u32)> {
 pub enum Role {
     /// Zwykły dźwięk: gry, przeglądarka.
     Main,
+    /// Odtwarzanie multimediów może mieć inne wyjście niż konsola.
+    Multimedia,
     /// Rozmowy.
     Chat,
 }
 
 impl Role {
-    fn raw(self) -> &'static [ERole] {
+    fn raw(self) -> ERole {
         match self {
-            Role::Main => &[eConsole, eMultimedia],
-            Role::Chat => &[eCommunications],
+            Role::Main => eConsole,
+            Role::Multimedia => eMultimedia,
+            Role::Chat => eCommunications,
         }
     }
 }
 
 pub fn default_output(role: Role) -> Result<String> {
-    let device = unsafe { enumerator()?.GetDefaultAudioEndpoint(eRender, role.raw()[0])? };
+    let device = unsafe { enumerator()?.GetDefaultAudioEndpoint(eRender, role.raw())? };
     id_of(&device)
 }
 
 pub fn default_input(role: Role) -> Result<String> {
-    let device = unsafe { enumerator()?.GetDefaultAudioEndpoint(eCapture, role.raw()[0])? };
+    let device = unsafe { enumerator()?.GetDefaultAudioEndpoint(eCapture, role.raw())? };
     id_of(&device)
 }
 
@@ -339,11 +342,9 @@ pub fn set_default(id: &str, role: Role) -> Result<()> {
     let id = HSTRING::from(id);
     unsafe {
         let policy: IPolicyConfig = CoCreateInstance(&POLICY_CONFIG, None, CLSCTX_ALL)?;
-        for role in role.raw() {
-            policy
-                .set_default_endpoint(PCWSTR(id.as_ptr()), *role)
-                .ok()?;
-        }
+        policy
+            .set_default_endpoint(PCWSTR(id.as_ptr()), role.raw())
+            .ok()?;
     }
     Ok(())
 }

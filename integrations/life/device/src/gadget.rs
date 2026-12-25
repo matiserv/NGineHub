@@ -523,11 +523,9 @@ impl<T: Talk> Session<T> {
                     .iter()
                     .all(|zone| zone.effects.contains(&effect.code()))
         };
-        self.gadget.effects = Effect::ALL
-            .map(|(effect, _)| effect)
-            .into_iter()
-            .filter(known)
-            .collect();
+        self.gadget.effects = Effect::ALL.into_iter().filter(known).collect();
+        let supported = if is_new { 1..=4 } else { 1..=5 };
+        self.gadget.volatile_rgb = self.rgb_device() && supported.contains(&feature.version);
         self.lights = Some((feature, is_new));
         self.zones = found;
         Ok(())
@@ -581,14 +579,7 @@ impl<T: Talk> Session<T> {
     /// Potrzebny jest efekt stałego koloru we wszystkich strefach i funkcja
     /// pozwalająca oddać wyłącznie światła, bez zmiany profilu urządzenia.
     pub fn can_sync(&self) -> bool {
-        let Some((feature, new)) = self.lights else {
-            return false;
-        };
-        let supported = if new { 1..=4 } else { 1..=5 };
-        self.gadget.error.is_none()
-            && supported.contains(&feature.version)
-            && self.gadget.effects.contains(&Effect::Solid)
-            && self.rgb_device()
+        self.gadget.error.is_none() && self.gadget.software_rgb()
     }
 
     /// Ten sam kolor na wszystkich strefach. HID++ podaje role stref,
@@ -731,25 +722,29 @@ impl<T: Talk> Session<T> {
     }
 
     fn show(&mut self, wanted: &GadgetSettings) -> Result<()> {
-        // Po zmianie w panelu to właśnie ten efekt ma wrócić po synchronizacji.
-        self.before_sync = None;
         let keys = wanted.colors.as_ref().filter(|_| self.lamps.is_some());
         let wanted = match (keys, wanted.light) {
-            (Some(colors), _) => Shown::Keys(colors.clone()),
-            (None, Some(light)) => Shown::Effect(light),
-            (None, None) => {
-                if self.shown.take().is_some() {
-                    self.claim_lights(false)?;
-                }
-                return Ok(());
-            }
+            (Some(colors), _) => Some(Shown::Keys(colors.clone())),
+            (None, Some(light)) => Some(Shown::Effect(light)),
+            (None, None) => None,
         };
-        if self.shown.as_ref() == Some(&wanted) {
+        // Podczas synchronizacji lub animacji z tłem suwak zmienia to, co
+        // wróci po jej zakończeniu. Wysłanie efektu teraz powodowałoby błysk.
+        if self.before_sync.is_some() {
+            self.before_sync = Some(wanted.map_or(Previous::Factory, Previous::Local));
+            return Ok(());
+        }
+        if self.shown == wanted {
             return Ok(());
         }
         match wanted {
-            Shown::Keys(colors) => self.write_colors(&colors),
-            Shown::Effect(light) => self.write_light(light),
+            Some(Shown::Keys(colors)) => self.write_colors(&colors),
+            Some(Shown::Effect(light)) => self.write_light(light),
+            None => {
+                self.claim_lights(false)?;
+                self.shown = None;
+                Ok(())
+            }
         }
     }
 
@@ -1416,6 +1411,54 @@ mod tests {
         assert_eq!(session.talk().log.borrow().len(), sent.len());
         session.gadget.effects.clear();
         assert!(!session.can_sync());
+    }
+
+    #[test]
+    fn unknown_lighting_revision_never_receives_software_frames() {
+        let mut fake = mouse();
+        let (_, version) = fake.features.iter_mut().find(|f| f.0 == 0x8070).unwrap();
+        *version = 6;
+        let mut session = Session::open_lights(fake, 0xc08b).unwrap();
+        assert!(session.gadget.effects.contains(&Effect::Solid));
+        assert!(!session.gadget.software_rgb());
+        session.talk().log.borrow_mut().clear();
+        session.sync_color(Some(Rgb(10, 20, 30)));
+        session.sync_color(None);
+        assert!(session.talk().log.borrow().is_empty());
+    }
+
+    #[test]
+    fn software_background_and_sync_restore_the_latest_native_effect_without_flashing() {
+        let mut session = Session::open(mouse(), 0xc08b).unwrap();
+        let mut settings = GadgetSettings {
+            managed: true,
+            light: Some(Light {
+                effect: Effect::Breathe,
+                ..Default::default()
+            }),
+            background: Rgb(10, 20, 30),
+            ..Default::default()
+        };
+        session.apply(&settings);
+        session.talk().log.borrow_mut().clear();
+        let local = settings.local_frame(std::time::Duration::ZERO);
+        session.sync_color(local);
+        session.sync_color(Some(Rgb(100, 200, 220)));
+        settings.light.as_mut().unwrap().color = Rgb(6, 9, 12);
+        session.apply(&settings);
+        assert_eq!(session.talk().sent(0x8070, 3).len(), 4);
+        // Ukrycie myszy na mapie przywraca tło, czerń oddaje efekt sprzętowi.
+        session.sync_color(local);
+        settings.background = Rgb::default();
+        session.apply(&settings);
+        session.sync_color(settings.local_frame(std::time::Duration::ZERO));
+        let sent = session.talk().sent(0x8070, 3);
+        assert_eq!(sent.len(), 8);
+        assert_eq!(sent[4][..5], [0, 1, 10, 20, 30]);
+        assert_eq!(sent[6][..5], [0, 2, 6, 9, 12]);
+        assert_eq!(sent[7][..5], [1, 1, 6, 9, 12]);
+        assert!(sent.iter().all(|packet| packet[12] == 0));
+        assert_eq!(session.talk().log.borrow().len(), sent.len());
     }
 
     #[test]

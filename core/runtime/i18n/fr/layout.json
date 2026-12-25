@@ -17,7 +17,7 @@
   "layout.title": "Plan du bureau",
   "layout.items": "Éléments",
   "layout.drag": "Déplacez avec la souris ou les flèches. Tirez le coin pour garder les proportions. Maintenez Maj pour les modifier librement.",
-  "layout.info": "L’aperçu commence sur W. Le plan place les zones des effets spatiaux. Ajouter un élément ne connecte aucun appareil.",
+  "layout.info": "Le RVB partagé inclut uniquement les appareils visibles. Ajoutez-les avec + et enregistrez le plan. L’onde part de W.",
   "layout.hide": "Masquer sur le plan",
   "layout.add": "Afficher sur le plan",
   "layout.default": "Réinitialiser",

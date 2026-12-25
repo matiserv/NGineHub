@@ -15,6 +15,7 @@ use ngine_core::config::Rgb;
 use crate::field::Field;
 use crate::field::text_field;
 pub use crate::icons::{Icon, icon};
+use crate::spatial::{Spatial, scroll};
 
 pub const BACKGROUND: u32 = 0x0e0f11;
 pub const SIDEBAR: u32 = 0x090a0b;
@@ -213,7 +214,7 @@ fn any_button<P: 'static>(
         Weight::Primary => (ACCENT, 0xff8450, 0x1b0b03),
     };
     row()
-        .id(id)
+        .enabled_id(id, enabled, cx)
         .flex_none()
         .justify_center()
         .gap_2()
@@ -292,7 +293,7 @@ pub fn icon_button<P: 'static>(
 ) -> AnyElement {
     let tip = tip.into();
     row()
-        .id(id.into())
+        .enabled_id(id.into(), enabled, cx)
         .flex_none()
         .justify_center()
         .size(px(30.0))
@@ -351,7 +352,7 @@ pub fn switch_enabled<P: 'static>(
 ) -> AnyElement {
     let note = note.into();
     row()
-        .id(id.into())
+        .enabled_id(id.into(), enabled, cx)
         .justify_between()
         .gap_4()
         .when(!enabled, |view| view.opacity(0.4))
@@ -380,7 +381,7 @@ pub fn toggle<P: 'static>(
     toggle: impl Fn(&mut P, &mut Context<P>) + 'static,
 ) -> AnyElement {
     div()
-        .id(id.into())
+        .spatial_id(id.into(), cx)
         .cursor_pointer()
         .on_click(cx.listener(move |panel, _, _, cx| {
             toggle(panel, cx);
@@ -406,7 +407,7 @@ pub fn choices<P: 'static, T: Copy + PartialEq + 'static>(
             let (value, pick) = (*value, pick.clone());
             let selected = value == current;
             row()
-                .id(SharedString::from(format!("{id}-{n}")))
+                .spatial_id(SharedString::from(format!("{id}-{n}")), cx)
                 .flex_1()
                 .justify_center()
                 .h(px(28.0))
@@ -476,8 +477,19 @@ pub fn tile<P: 'static>(
     cx: &mut Context<P>,
     pick: impl Fn(&mut P, &mut Context<P>) + 'static,
 ) -> AnyElement {
+    tile_content(id, name.into(), selected, cx, pick)
+}
+
+/// Ten sam kafelek z własną zawartością, np. próbką efektu.
+pub fn tile_content<P: 'static>(
+    id: impl Into<SharedString>,
+    content: impl IntoElement,
+    selected: bool,
+    cx: &mut Context<P>,
+    pick: impl Fn(&mut P, &mut Context<P>) + 'static,
+) -> AnyElement {
     row()
-        .id(id.into())
+        .spatial_id(id.into(), cx)
         .h(px(32.0))
         .px_3()
         .rounded_md()
@@ -494,7 +506,7 @@ pub fn tile<P: 'static>(
             pick(panel, cx);
             cx.notify();
         }))
-        .child(name.into())
+        .child(content)
         .into_any_element()
 }
 
@@ -558,7 +570,7 @@ pub fn select<P: WidgetHost>(
                 let pick = pick.clone();
                 let selected = name == current;
                 row()
-                    .id(SharedString::from(format!("{id}-{n}")))
+                    .spatial_id(SharedString::from(format!("{id}-{n}")), cx)
                     .justify_between()
                     .gap_4()
                     .px_2()
@@ -589,7 +601,7 @@ pub fn select<P: WidgetHost>(
         .relative()
         .child(
             row()
-                .id(id)
+                .spatial_id(id, cx)
                 .justify_between()
                 .gap_2()
                 .h(px(34.0))
@@ -697,8 +709,30 @@ pub fn track<P: WidgetHost>(
     let id = id.into();
     let value = value.clamp(0.0, 1.0);
     let held = panel.dragging.as_ref() == Some(&id);
+    let change = Rc::new(change);
+    let keyboard = change.clone();
     div()
-        .relative()
+        .spatial_id(id.clone(), cx)
+        .rounded_md()
+        .on_key_down(
+            cx.listener(move |panel, event: &gpui::KeyDownEvent, _, cx| {
+                let key = &event.keystroke;
+                if key.modifiers.alt || key.modifiers.control {
+                    return;
+                }
+                let step = if key.modifiers.shift { 0.1 } else { 0.01 };
+                let next = match key.key.as_str() {
+                    "left" => value - step,
+                    "right" => value + step,
+                    "home" => 0.,
+                    "end" => 1.,
+                    _ => return,
+                };
+                keyboard(panel, next.clamp(0., 1.), cx);
+                cx.stop_propagation();
+                cx.notify();
+            }),
+        )
         .h(px(22.0))
         .cursor_pointer()
         .child(
@@ -796,7 +830,7 @@ pub fn stepper<P: 'static>(
     let side = |symbol: Icon, step: i32, cx: &mut Context<P>| {
         let change = change.clone();
         row()
-            .id(SharedString::from(format!("{id}{step}")))
+            .spatial_id(SharedString::from(format!("{id}{step}")), cx)
             .justify_center()
             .size(px(26.0))
             .rounded(px(5.0))
@@ -899,6 +933,20 @@ pub fn from_hsv([h, s, v]: [f32; 3]) -> Rgb {
 }
 
 /// Kolor: próbka, która otwiera próbnik.
+/// Czerń przywraca wygaszanie zgodne ze starszymi profilami.
+pub fn background_field<P: WidgetHost>(
+    id: impl Into<SharedString>,
+    current: Rgb,
+    panel: &P,
+    cx: &mut Context<P>,
+    pick: impl Fn(&mut P, Rgb, &mut Context<P>) + 'static,
+) -> gpui::Div {
+    labeled(
+        ngine_core::t!("hub.rgb.background"),
+        color_field(id, current, panel, cx, pick),
+    )
+}
+
 pub fn color_field<P: WidgetHost>(
     id: impl Into<SharedString>,
     current: Rgb,
@@ -918,7 +966,7 @@ pub fn color_field<P: WidgetHost>(
         .relative()
         .child(
             row()
-                .id(id)
+                .spatial_id(id, cx)
                 .gap_2()
                 .h(px(34.0))
                 .px_2()
@@ -1083,19 +1131,21 @@ fn swatches<P: 'static>(
     let pick = Rc::new(pick);
     let tiles: Vec<_> = PALETTE
         .iter()
+        .copied()
+        .chain([Rgb(0, 0, 0), Rgb(20, 25, 72)])
         .enumerate()
         .map(|(n, color)| {
             let pick = pick.clone();
             div()
-                .id(SharedString::from(format!("{id}-{n}")))
-                .size(px(30.0))
+                .spatial_id(SharedString::from(format!("{id}-{n}")), cx)
+                .size(px(26.0))
                 .rounded_md()
                 .border_2()
-                .border_color(rgb(if *color == current { TEXT } else { RAISED }))
-                .bg(rgb(hex(*color)))
+                .border_color(rgb(if color == current { TEXT } else { RAISED }))
+                .bg(rgb(hex(color)))
                 .cursor_pointer()
                 .on_click(cx.listener(move |panel, _, _, cx| {
-                    pick(panel, *color, cx);
+                    pick(panel, color, cx);
                     cx.notify();
                 }))
         })
@@ -1103,7 +1153,7 @@ fn swatches<P: 'static>(
     div()
         .flex()
         .flex_wrap()
-        .gap(px(9.0))
+        .gap(px(7.0))
         .children(tiles)
         .into_any_element()
 }
@@ -1148,15 +1198,11 @@ impl PanelNavigation {
 }
 
 pub fn device_page(id: impl Into<SharedString>, content: impl IntoElement) -> gpui::Div {
-    div().flex().size_full().child(
-        div()
-            .id(id.into())
-            .flex_1()
-            .min_w_0()
-            .min_h_0()
-            .overflow_y_scroll()
-            .child(content),
-    )
+    let id = id.into();
+    div().flex().size_full().child(scroll(
+        id.clone(),
+        div().id(id).flex_1().min_w_0().min_h_0().child(content),
+    ))
 }
 
 pub fn panel_layout(
@@ -1164,6 +1210,7 @@ pub fn panel_layout(
     page: impl Into<SharedString>,
     content: impl IntoElement,
 ) -> gpui::Div {
+    let page = page.into();
     div()
         .flex()
         .size_full()
@@ -1173,15 +1220,10 @@ pub fn panel_layout(
         .font_family("Segoe UI")
         .when(side.horizontal, |layout| layout.flex_col())
         .child(side.bar)
-        .child(
-            div()
-                .id(page.into())
-                .flex_1()
-                .min_w_0()
-                .min_h_0()
-                .overflow_y_scroll()
-                .child(content),
-        )
+        .child(scroll(
+            page.clone(),
+            div().id(page).flex_1().min_w_0().min_h_0().child(content),
+        ))
 }
 
 /// Nagłówek i karty w każdej integracji mają ten sam odstęp od nawigacji.
@@ -1196,7 +1238,7 @@ pub(crate) fn main_sidebar<T: Copy + PartialEq + 'static, P: 'static>(
     cx: &mut Context<P>,
     go: fn(&mut P, T, &mut Context<P>),
 ) -> gpui::Div {
-    navigation(tabs, current, cx, go, false)
+    navigation(tabs, current, cx, go, false, None)
 }
 
 pub fn sidebar<T: Copy + PartialEq + 'static, P: 'static>(
@@ -1206,8 +1248,26 @@ pub fn sidebar<T: Copy + PartialEq + 'static, P: 'static>(
     go: fn(&mut P, T, &mut Context<P>),
 ) -> PanelNavigation {
     let horizontal = cx.has_global::<crate::host::HubMode>();
+    let previous = tabs
+        .iter()
+        .find(|item| item.0 == current)
+        .map(|item| item.1);
+    // Odtwarzamy tylko istniejącą zakładkę. Po zmianie listy urządzeń
+    // zapamiętany indeks mógłby wskazać inny model. Panel aktualizujemy po renderze.
+    if let Some(name) = crate::host::restored_section(cx)
+        && let Some(&(tab, ..)) = tabs.iter().find(|item| item.1 == name)
+        && tab != current
+    {
+        let panel = cx.weak_entity();
+        cx.defer(move |cx| {
+            let _ = panel.update(cx, |panel, cx| {
+                go(panel, tab, cx);
+                cx.notify();
+            });
+        });
+    }
     PanelNavigation {
-        bar: navigation(tabs, current, cx, go, horizontal),
+        bar: navigation(tabs, current, cx, go, horizontal, previous),
         horizontal,
     }
 }
@@ -1220,6 +1280,7 @@ fn navigation<T: Copy + PartialEq + 'static, P: 'static>(
     cx: &mut Context<P>,
     go: fn(&mut P, T, &mut Context<P>),
     horizontal: bool,
+    previous: Option<&'static str>,
 ) -> gpui::Div {
     let mut group = "";
     let mut items = Vec::new();
@@ -1242,7 +1303,7 @@ fn navigation<T: Copy + PartialEq + 'static, P: 'static>(
         let selected = tab == current;
         items.push(
             row()
-                .id(("section", index))
+                .spatial_id(("section", index), cx)
                 .gap_2()
                 .h(px(if horizontal { 32. } else { 29. }))
                 .flex_none()
@@ -1258,6 +1319,11 @@ fn navigation<T: Copy + PartialEq + 'static, P: 'static>(
                         .hover(|style| style.text_color(rgb(TEXT)).bg(rgb(CARD)))
                 })
                 .on_click(cx.listener(move |panel, _, _, cx| {
+                    if let Some(previous) = previous
+                        && !selected
+                    {
+                        crate::host::record_section(previous, name, cx);
+                    }
                     go(panel, tab, cx);
                     cx.notify();
                 }))
@@ -1283,14 +1349,10 @@ fn navigation<T: Copy + PartialEq + 'static, P: 'static>(
         .p_3()
         .pt_2()
         .bg(rgb(SIDEBAR))
-        .child(
-            column()
-                .id("sekcje")
-                .min_h_0()
-                .overflow_y_scroll()
-                .gap(px(1.0))
-                .children(items),
-        )
+        .child(scroll(
+            "sekcje",
+            column().id("sekcje").min_h_0().gap(px(1.)).children(items),
+        ))
 }
 
 #[cfg(test)]

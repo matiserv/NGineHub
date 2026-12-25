@@ -22,6 +22,7 @@ use crate::app::Event;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Status {
+    pub audio_enabled: bool,
     pub connected: bool,
     /// Poziom w procentach i informacja o ładowaniu.
     pub battery: Option<(u8, bool)>,
@@ -220,6 +221,7 @@ impl Tray {
         if let Ok(icon) = image(status) {
             let _ = self.icon.set_icon(Some(icon));
         }
+        self.mute.set_enabled(status.audio_enabled);
         self.mute.set_text(if status.muted {
             ngine_core::t!("steel.tray.unmute")
         } else {

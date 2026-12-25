@@ -54,6 +54,7 @@ icons! {
     Close: "<path d='M6 6l12 12M18 6L6 18'/>",
     Square: "<rect x='6' y='6' width='12' height='12' rx='1.5'/>",
     Check: "<path d='M5 12.5l4.5 4.5L19 7.5'/>",
+    Refresh: "<path d='M20 5v6h-6M4 19v-6h6M5 8a8 8 0 0 1 14.5 2M19 16a8 8 0 0 1-14.5-2'/>",
     Undo: "<path d='M8 5L4 9l4 4M4 9h10a6 6 0 0 1 0 12h-3'/>",
     Folder: "<path d='M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'/>",
     Save: "<path d='M5 4h11l4 4v10a2 2 0 0 1-2 2H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM8 4v5h7V4M8 20v-6h8v6'/>",

@@ -9,12 +9,13 @@ use crate::audio::Side;
 use crate::devices::{Charge, Kind, Model, Noise, Polar};
 use crate::hid::Target;
 use crate::hub::{Device, Hub};
-use crate::lighting::{Color, Mode};
+use crate::lighting::{Lighting, Mode};
 use crate::protocol::{AUTO_OFF, Dpi, Motion, Protocol};
 use crate::widgets::*;
+use ngine_core::config::Rgb;
 use ngine_ui::{
     DeviceKind,
-    widgets::{device_page, select},
+    widgets::{background_field, color_field, device_page, hex, labeled, select},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,17 +37,21 @@ pub struct Panel {
     controls: Controls<Self>,
 }
 
-const COLORS: &[(&str, Color)] = &[
-    ("czerwony", [255, 0, 0]),
-    ("pomarańczowy", [255, 80, 0]),
-    ("żółty", [255, 190, 0]),
-    ("zielony", [0, 255, 40]),
-    ("błękitny", [0, 210, 255]),
-    ("niebieski", [0, 60, 255]),
-    ("fioletowy", [140, 0, 255]),
-    ("różowy", [255, 0, 130]),
-    ("biały", [255, 255, 255]),
-];
+/// Jeden cykl widoczny od razu, bez dodatkowej pętli animacji okna.
+fn local_preview(lighting: Lighting, color: bool) -> gpui::Div {
+    let samples = (0..=24).map(|step| {
+        let sample = lighting.preview(step as f32 / 24., color);
+        div()
+            .flex_1()
+            .h(px(14.))
+            .rounded_sm()
+            .bg(gpui::rgb(hex(sample)))
+    });
+    labeled(
+        ngine_core::t!("hyper.local_preview"),
+        row().gap(px(2.)).children(samples),
+    )
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Card {
@@ -624,11 +629,36 @@ impl Panel {
                 },
             ))
             .children((lighting.mode == Mode::Desk).then(|| hint(ngine_core::desk::hint())))
-            .children(color.then(|| {
-                swatches(lighting.color, COLORS, lit, cx, |panel, color, cx| {
-                    panel.edit(cx, |hub, cx| hub.set_lighting(cx, |l| l.color = color));
-                })
+            .children((color && lit).then(|| {
+                let (effect, background) = lighting.palette(color);
+                let foreground = color_field(
+                    "hyper-color",
+                    effect,
+                    self,
+                    cx,
+                    |panel, Rgb(r, g, b), cx| {
+                        panel.edit(cx, |hub, cx| hub.set_lighting(cx, |l| l.color = [r, g, b]));
+                    },
+                );
+                row()
+                    .gap_4()
+                    .flex_wrap()
+                    .child(labeled(ngine_core::t!("hyper.color"), foreground))
+                    .children(lighting.mode.animated().then(|| {
+                        background_field(
+                            "hyper-background",
+                            background,
+                            self,
+                            cx,
+                            |panel, Rgb(r, g, b), cx| {
+                                panel.edit(cx, |hub, cx| {
+                                    hub.set_lighting(cx, |l| l.background = [r, g, b])
+                                });
+                            },
+                        )
+                    }))
             }))
+            .children(lit.then(|| local_preview(lighting, color)))
             .child(slider(
                 Slider::Brightness,
                 ngine_core::t!("hyper.brightness"),
@@ -708,7 +738,7 @@ impl Render for Panel {
         let page = panel_page()
             .children(self.model_picker(cx))
             .child(self.header(cx))
-            .when(self.hub.read(cx).sync.enabled, |page| {
+            .when(self.hub.read(cx).shared_rgb(), |page| {
                 page.child(ngine_ui::widgets::banner(ngine_core::t!(
                     "hub.sync.override"
                 )))

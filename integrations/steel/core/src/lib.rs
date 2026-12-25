@@ -69,7 +69,7 @@ pub struct State {
     pub mouse_battery: Option<(u8, bool)>,
     /// Urządzenia SteelSeries, których nie umiemy obsłużyć.
     pub unknown: Vec<(u16, String)>,
-    /// Pokrętło ChatMix: Gra i Czat, 0–100.
+    /// Położenie ChatMix z pokrętła lub suwaka, Gra i Czat po 0–100.
     pub chatmix: (u8, u8),
     pub channels: Health,
     pub mic: Health,
@@ -180,6 +180,8 @@ pub enum Command {
     ImportSonar,
     RecordSample,
     PlaySample(SampleKind),
+    /// Podgląd poziomu wejścia tylko na stronie mikrofonu.
+    MicPreview(bool),
     /// Panel pokazuje podgląd, więc potrzebuje widma, muzyki i statystyk.
     Viewing(bool),
     /// Przytrzymuje stronę ekranu na czas edycji: ekran i numer strony.

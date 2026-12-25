@@ -27,6 +27,7 @@ pub const INTEGRATION: Integration = Integration {
     mount: |tab, _, cx| hardware::mount(&INTEGRATION, DEVICES, tab, cx),
     startup: None,
     rgb: Some(ngine_ui::RgbSupport::Controller(DEVICES)),
+    game_events: false,
     features: &[],
     devices: &[ngine_ui::DeviceKind::Motherboard, ngine_ui::DeviceKind::Gpu],
     detect: connected,

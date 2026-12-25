@@ -3,9 +3,34 @@
 #[path = "../src/home.rs"]
 mod home;
 #[path = "../src/update.rs"]
-mod update;
+mod live_update;
 use gpui::{AnyView, App, Context, IntoElement, Render, Window, div, prelude::*};
 use ngine_ui::{DetectedDevice, DeviceKind, Integration, Navigation};
+
+fn panels() -> bool {
+    cfg!(debug_assertions) && std::env::args().any(|arg| arg == "--panels")
+}
+
+// W tej sesji również przyciski na ekranie głównym działają offline.
+mod update {
+    pub use super::live_update::{Error, Release, Status};
+
+    pub fn check() -> Result<Status, Error> {
+        if super::panels() {
+            Ok(Status::Empty)
+        } else {
+            super::live_update::check()
+        }
+    }
+
+    pub fn install(release: &Release) -> Result<(), Error> {
+        if super::panels() {
+            Err(Error::Other)
+        } else {
+            super::live_update::install(release)
+        }
+    }
+}
 
 struct Selection(String);
 impl Render for Selection {
@@ -63,6 +88,27 @@ fn main() -> std::process::ExitCode {
         for entry in &mut entries[1..] {
             entry.detect = |_| Vec::new();
         }
+    }
+    #[cfg(debug_assertions)]
+    if panels() {
+        // Nie przekazuj poleceń sterujących zwykłym hubem, np. --quit.
+        if std::env::args().nth(1).as_deref() != Some("--panels") {
+            return std::process::ExitCode::FAILURE;
+        }
+        for entry in &mut entries {
+            entry.detect = |_| Vec::new();
+            entry.rgb = None;
+        }
+        entries[0].mount = steelngine::preview;
+        entries[0].devices = &[DeviceKind::Keyboard];
+        entries[0].detect = |_| {
+            vec![DetectedDevice {
+                kind: DeviceKind::Keyboard,
+                name: "Apex 7 TKL".into(),
+                shared_rgb: true,
+                instance: Some("preview-apex".into()),
+            }]
+        };
     }
     ngine_ui::run(Box::leak(Box::new(entries)), Some(home::mount))
 }

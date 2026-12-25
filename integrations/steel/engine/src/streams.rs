@@ -646,8 +646,13 @@ impl VoiceSource {
         );
         thread::spawn(move || {
             report(Report::Sample(Sample::Processing));
-            let clean = |kind| render_sample(&raw, params, kind, nvidia.clone()).ok();
+            let clean = |kind| {
+                render_until_cancelled(&raw, params, kind, nvidia.clone(), &samples.cancelled).ok()
+            };
             let results = [clean(Denoiser::DeepFilter), clean(Denoiser::Nvidia)];
+            if samples.cancelled.load(Relaxed) {
+                return;
+            }
             let nvidia = results[1].is_some();
             *samples.clean.lock().unwrap() = results;
             report(Report::Sample(Sample::Ready { nvidia }));
@@ -662,6 +667,17 @@ pub fn render_sample(
     kind: Denoiser,
     nvidia: Option<PathBuf>,
 ) -> Result<Vec<f32>> {
+    render_until_cancelled(raw, params, kind, nvidia, &AtomicBool::new(false))
+}
+
+fn render_until_cancelled(
+    raw: &[f32],
+    params: MicParams,
+    kind: Denoiser,
+    nvidia: Option<PathBuf>,
+    cancelled: &AtomicBool,
+) -> Result<Vec<f32>> {
+    anyhow::ensure!(!cancelled.load(Relaxed), "Anulowano próbkę");
     let mut engine = denoise::load(kind, 1, nvidia)?;
     if let Some(engine) = &mut engine {
         engine.set_strength(params.strength);
@@ -669,6 +685,7 @@ pub fn render_sample(
     let mut chain = Chain::new(params);
     let mut out = Vec::with_capacity(raw.len());
     for block in raw.chunks_exact(HOP) {
+        anyhow::ensure!(!cancelled.load(Relaxed), "Anulowano próbkę");
         let mut voice: [f32; HOP] = block.try_into()?;
         chain.before(&mut voice);
         if let Some(engine) = &mut engine {

@@ -16,6 +16,8 @@ pub const BANDS: usize = 10;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
+    /// Niezależne od analizy widma na potrzeby podświetlenia i ekranów.
+    pub audio_enabled: bool,
     pub channels: Channels,
     pub mic: Mic,
     pub mouse: Mouse,
@@ -41,6 +43,9 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            // Starsze pliki nie zawierają przełącznika. Nowa instalacja
+            // rozpoczyna z wyłączonymi efektami w first_config().
+            audio_enabled: true,
             channels: Channels::default(),
             mic: Mic::default(),
             mouse: Mouse::default(),
@@ -61,12 +66,23 @@ impl Default for Config {
     }
 }
 
-/// Dźwięk, który trafia do słuchawek.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChatMixSource {
+    #[default]
+    Dial,
+    Slider,
+}
+
+/// Dźwięk, który trafia na wybrane wyjście Windows.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Channels {
     /// Identyfikator wyjścia, na którym słuchasz.
     pub output: Option<String>,
+    pub mix_source: ChatMixSource,
+    /// Od -100 (tylko Gra) do 100 (tylko Czat), przed zastosowaniem dial_floor.
+    pub balance: i16,
     pub game: Channel,
     pub chat: Channel,
     /// Programy do rozmów, bez rozszerzenia. Cała reszta to Gra.
@@ -87,6 +103,8 @@ impl Default for Channels {
     fn default() -> Self {
         Self {
             output: None,
+            mix_source: ChatMixSource::default(),
+            balance: 0,
             game: Channel::default(),
             chat: Channel::default(),
             chat_apps: [
@@ -455,6 +473,20 @@ pub struct GameProfile {
 }
 
 impl Config {
+    /// Położenie ChatMix wspólne dla sesji Windows, kabli i ekranów.
+    pub fn chatmix(&self, dial: (u8, u8)) -> (u8, u8) {
+        if !self.audio_enabled {
+            return (100, 100);
+        }
+        match self.channels.mix_source {
+            ChatMixSource::Dial => (dial.0.min(100), dial.1.min(100)),
+            ChatMixSource::Slider => {
+                let position = self.channels.balance.clamp(-100, 100);
+                ((100 - position.max(0)) as u8, (100 + position.min(0)) as u8)
+            }
+        }
+    }
+
     pub fn mouse_for(&self, id: &str) -> Option<&Mouse> {
         if self.mouse_instance.as_deref() == Some(id) {
             Some(&self.mouse)
@@ -680,6 +712,39 @@ pub fn dial_gain(dial: u8, floor: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn existing_settings_keep_the_dial_and_slider_ignores_hardware() {
+        let mut config: Config = serde_json::from_str(r#"{"channels":{}}"#).unwrap();
+        assert_eq!(config.chatmix((76, 100)), (76, 100));
+        config.channels.mix_source = ChatMixSource::Slider;
+        for (balance, mix) in [
+            (i16::MIN, (100, 0)),
+            (-35, (100, 65)),
+            (0, (100, 100)),
+            (85, (15, 100)),
+            (i16::MAX, (0, 100)),
+        ] {
+            config.channels.balance = balance;
+            assert_eq!(config.chatmix((76, 100)), mix);
+            assert_eq!(config.chatmix((100, 0)), mix);
+        }
+    }
+
+    #[test]
+    fn disabling_audio_preserves_the_mix_across_restarts() {
+        let mut config = Config::default();
+        config.channels.mix_source = ChatMixSource::Slider;
+        config.channels.balance = 45;
+        config.channels.output = Some("USB".into());
+        config.audio_enabled = false;
+        let data = serde_json::to_string(&config).unwrap();
+        let mut restored: Config = serde_json::from_str(&data).unwrap();
+        assert_eq!(restored.chatmix((100, 0)), (100, 100));
+        restored.audio_enabled = true;
+        assert_eq!(restored.channels.output.as_deref(), Some("USB"));
+        assert_eq!(restored.chatmix((100, 0)), (55, 100));
+    }
 
     #[test]
     fn migration_distinguishes_steel_settings_from_other_integrations() {

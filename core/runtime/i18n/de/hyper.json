@@ -14,6 +14,8 @@
   "hyper.no_device": "Kein Gerät",
   "hyper.devices": "Geräte",
   "hyper.model": "Modell",
+  "hyper.color": "Effektfarbe",
+  "hyper.local_preview": "Vorschau des lokalen Effekts",
   "hyper.none": "Aus",
   "hyper.pattern": "Richtcharakteristik",
   "hyper.mic_gain": "Mikrofonverstärkung",

@@ -8,7 +8,8 @@ use gpui::{
     App, Context, InteractiveElement, IntoElement, KeyDownEvent, ParentElement, PathPromptOptions,
     Render, StatefulInteractiveElement, Styled, Window, div, prelude::*, px, relative, rgb,
 };
-use ngine_core::layout::LayoutCache;
+use ngine_core::desk::ProfileCache;
+use ngine_core::layout::{Element, LayoutCache};
 use steelngine_core::config::{Action, Config, Effect, MouseButton, Rgb, Shortcut};
 use steelngine_core::keys::KEYS;
 use steelngine_core::moment::{Input, Moment};
@@ -52,8 +53,14 @@ const TABS: [(Tab, &str, Icon, &str); 10] = [
     (Tab::Program, "Program", Icon::Gear, ""),
 ];
 
+enum Connection {
+    Engine(Link<Command>),
+    #[cfg(debug_assertions)]
+    Preview,
+}
+
 pub struct Panel {
-    link: Link<Command>,
+    connection: Connection,
     pub online: bool,
     pub config: Config,
     pub state: State,
@@ -66,6 +73,7 @@ pub struct Panel {
     /// Ruch w podglądach świateł i chwila ostatniej klatki.
     motion: RefCell<(Moment, Instant)>,
     desk: RefCell<LayoutCache>,
+    sync: RefCell<ProfileCache>,
     pub editor: Editor,
     pub erasing: bool,
     /// Szerokość okna w pikselach logicznych.
@@ -127,7 +135,58 @@ pub fn mount(section: Option<&str>, cx: &mut App) -> gpui::AnyView {
             (tab, Scope::All)
         }
     };
-    cx.new(|cx| Panel::new(tab, scope, cx)).into()
+    cx.new(|cx| {
+        let link = Panel::connect(cx);
+        Panel::new(tab, scope, Connection::Engine(link), cx)
+    })
+    .into()
+}
+
+/// Dane tylko w pamięci. Ten konstruktor nie tworzy nawet czytnika IPC,
+/// więc awaria lub brak prawdziwego silnika nie uruchomi procesu.
+#[cfg(debug_assertions)]
+pub fn preview(section: Option<&str>, _: ngine_ui::Navigation, cx: &mut App) -> gpui::AnyView {
+    use steelngine_core::config::ChatMixSource;
+    use steelngine_core::{Device, Health, keyboards};
+    let (tab, scope) = if section == Some("audio") {
+        (Tab::Mix, Scope::Audio)
+    } else {
+        (Tab::Keyboard, Scope::Device(ngine_ui::DeviceKind::Keyboard))
+    };
+    cx.new(|cx| {
+        let mut panel = Panel::new(tab, scope, Connection::Preview, cx);
+        let device = |name: &str| Device {
+            id: name.into(),
+            name: name.into(),
+            is_virtual: false,
+        };
+        panel.online = true;
+        panel.config.channels.mix_source = ChatMixSource::Slider;
+        panel.config.channels.output = Some("USB Audio".into());
+        panel.config.mic.input = Some("USB Microphone".into());
+        panel.config.keyboard.lighting.effect = Effect::Comet;
+        panel.config.keyboard.lighting.background = Rgb(16, 24, 80);
+        panel.state = State {
+            outputs: vec![device("USB Audio"), device("HDMI")],
+            inputs: vec![device("USB Microphone")],
+            keyboard: Some(keyboards::APEX_7_TKL),
+            chatmix: (100, 100),
+            channels: Health::Running,
+            mic: Health::Running,
+            programs: vec!["Game.exe".into(), "Discord.exe".into()],
+            ..Default::default()
+        };
+        panel.meters = Meters {
+            game: -16.0,
+            chat: -21.0,
+            mic_in: -18.0,
+            mic_out: -22.0,
+            programs: vec![("Game.exe".into(), -16.0), ("Discord.exe".into(), -21.0)],
+            ..Default::default()
+        };
+        panel
+    })
+    .into()
 }
 
 impl Drop for Panel {
@@ -136,17 +195,13 @@ impl Drop for Panel {
             self.send(Command::Config(Box::new(self.config.clone())));
         }
         self.send(Command::Viewing(false));
+        self.send(Command::MicPreview(false));
         self.send(Command::ShowPage(None));
     }
 }
 
 impl Panel {
-    fn new(tab: Tab, scope: Scope, cx: &mut Context<Self>) -> Self {
-        let mouse_target = if scope == Scope::Device(ngine_ui::DeviceKind::Mouse) {
-            ngine_ui::selected_device(cx).map(str::to_owned)
-        } else {
-            None
-        };
+    fn connect(cx: &mut Context<Self>) -> Link<Command> {
         let (link, inbox) = Link::start(steelngine_core::ipc::connect, link::start_engine);
         cx.spawn(async move |panel, cx| {
             while let Ok(message) = inbox.recv().await {
@@ -160,10 +215,22 @@ impl Panel {
             }
         })
         .detach();
+        link
+    }
+
+    fn new(tab: Tab, scope: Scope, connection: Connection, cx: &mut Context<Self>) -> Self {
+        let mouse_target = if scope == Scope::Device(ngine_ui::DeviceKind::Mouse) {
+            ngine_ui::selected_device(cx).map(str::to_owned)
+        } else {
+            None
+        };
         Self {
-            link,
+            connection,
             online: false,
-            config: Config::default(),
+            config: Config {
+                audio_enabled: false,
+                ..Config::default()
+            },
             state: State::default(),
             meters: Meters::default(),
             tab,
@@ -173,6 +240,7 @@ impl Panel {
             started: Instant::now(),
             motion: RefCell::new((Moment::default(), Instant::now())),
             desk: RefCell::default(),
+            sync: RefCell::default(),
             editor: Editor::default(),
             erasing: false,
             width: 1240.0,
@@ -204,7 +272,11 @@ impl Panel {
                     self.field = None;
                     self.sending = false;
                 }
+                let audio_changed = self.config.audio_enabled != config.audio_enabled;
                 self.config = *config;
+                if audio_changed {
+                    self.watch();
+                }
                 self.update_mouse();
             }
             Message::Update(Update::State(state)) => {
@@ -266,7 +338,11 @@ impl Panel {
 
     /// Mówi silnikowi, czego potrzebuje otwarta zakładka.
     pub fn watch(&self) {
-        let lively = matches!(self.tab, Tab::Equalizer | Tab::Keyboard | Tab::Screens);
+        let lively = matches!(self.tab, Tab::Keyboard | Tab::Screens)
+            || (self.config.audio_enabled && self.tab == Tab::Equalizer);
+        self.send(Command::MicPreview(
+            self.config.audio_enabled && self.tab == Tab::Mic,
+        ));
         self.send(Command::Viewing(lively));
         let shown = (self.tab == Tab::Screens)
             .then(|| self.editor.shown())
@@ -282,8 +358,18 @@ impl Panel {
         self.watch();
     }
 
+    /// Każda akcja wychodząca, w tym start instalatora efektów, wymaga
+    /// normalnego połączenia. Podgląd nie ma dostępu do tych akcji.
+    pub fn with_engine(&self, action: impl FnOnce(&Link<Command>)) {
+        match &self.connection {
+            Connection::Engine(link) => action(link),
+            #[cfg(debug_assertions)]
+            Connection::Preview => {}
+        }
+    }
+
     pub fn send(&self, command: Command) {
-        self.link.send(command);
+        self.with_engine(|link| link.send(command));
     }
 
     pub fn nova(&mut self, setting: NovaSetting) {
@@ -294,6 +380,16 @@ impl Panel {
                 self.send(Command::Nova(setting));
             }
         }
+    }
+
+    /// Odczyt samego profilu i układu. Podgląd nie uruchamia miernika audio
+    /// ani obserwacji klawiatury używanych przez rzeczywisty efekt wspólny.
+    pub fn sync_map(&self, element: Element, id: Option<&str>) -> Option<bool> {
+        self.sync
+            .borrow_mut()
+            .current()
+            .enabled
+            .then(|| self.desk.borrow_mut().current().includes(element, id))
     }
 
     /// Chwila dla podglądów świateł. Okno nie widzi klawiszy, więc samo udaje
@@ -508,37 +604,48 @@ impl Panel {
                         .bg(rgb(color)),
                 ),
             );
+        let status = column()
+            .gap_3()
+            .p_3()
+            .rounded_lg()
+            .bg(rgb(CARD))
+            .text_xs()
+            .child(battery);
+        if !self.config.audio_enabled {
+            return status;
+        }
         let muted = self.config.mic.muted;
         let (symbol, label, ink) = if muted {
             (Icon::MicOff, ngine_core::t!("steel.panel.muted"), WARNING)
         } else {
             (Icon::Mic, ngine_core::t!("steel.panel.unmuted"), TEXT_DIM)
         };
-        column()
-            .gap_3()
-            .p_3()
-            .rounded_lg()
-            .bg(rgb(CARD))
-            .text_xs()
-            .child(battery)
-            .child(divider())
-            .child(
-                row()
-                    .id("status-mic")
-                    .gap_2()
-                    .cursor_pointer()
-                    .text_color(rgb(ink))
-                    .hover(|style| style.text_color(rgb(TEXT)))
-                    .on_click(cx.listener(|panel, _, _, cx| {
-                        panel.edit(cx, |c| c.mic.muted = !c.mic.muted);
-                    }))
-                    .child(icon(symbol, 16.0, ink))
-                    .child(label),
-            )
+        status.child(divider()).child(
+            row()
+                .id("status-mic")
+                .gap_2()
+                .cursor_pointer()
+                .text_color(rgb(ink))
+                .hover(|style| style.text_color(rgb(TEXT)))
+                .on_click(cx.listener(|panel, _, _, cx| {
+                    panel.edit(cx, |c| c.mic.muted = !c.mic.muted);
+                }))
+                .child(icon(symbol, 16.0, ink))
+                .child(label),
+        )
     }
 
     fn page(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
-        match self.tab {
+        let audio = matches!(self.tab, Tab::Mix | Tab::Equalizer | Tab::Mic);
+        let toggle = audio.then(|| pages::mix::audio_toggle(self, cx));
+        if audio && !self.config.audio_enabled {
+            return column()
+                .gap_4()
+                .child(heading("Audio", ngine_core::t!("steel.audio.off")))
+                .children(toggle)
+                .into_any_element();
+        }
+        let page = match self.tab {
             Tab::Mix => pages::mix::page(self, cx),
             Tab::Equalizer => pages::equalizer::page(self, cx),
             Tab::Mic => pages::mic::page(self, cx),
@@ -558,6 +665,15 @@ impl Panel {
             Tab::Macros => pages::macros::page(self, cx),
             Tab::Games => pages::games::page(self, cx),
             Tab::Program => pages::program::page(self, cx),
+        };
+        if let Some(toggle) = toggle {
+            column()
+                .gap_4()
+                .child(toggle)
+                .child(page)
+                .into_any_element()
+        } else {
+            page
         }
     }
 
@@ -584,9 +700,7 @@ impl Panel {
                 Icon::Play,
                 ngine_core::t!("steel.panel.start"),
                 cx,
-                |_, _| {
-                    link::start_engine();
-                },
+                |panel, _| panel.with_engine(|_| link::start_engine()),
             ))
             .into_any_element()
     }

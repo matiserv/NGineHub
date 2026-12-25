@@ -119,6 +119,14 @@ fn single(light: &Lighting, t: f32) -> Rgb {
 
 /// Błysk na tle: własny drugi kolor albo przypadkowy z zestawu.
 fn flash(light: &Lighting, amount: f32, seed: u32, back: f32) -> Rgb {
+    if light.background != Rgb::default() {
+        let front = if light.palette == Palette::Own {
+            light.accent
+        } else {
+            paint(light, rnd(seed, 5))
+        };
+        return light.background.mix(front, amount);
+    }
     match light.palette {
         Palette::Own => light.color.scale(back).mix(light.accent, amount),
         _ => paint(light, rnd(seed, 5)).scale(amount),
@@ -143,7 +151,37 @@ fn band(spectrum: &[u8], at: f32) -> f32 {
     spectrum.get(n).map_or(0.0, |v| *v as f32 / 255.0)
 }
 
-fn color(light: &Lighting, at: &Place, heat: f32, sparks: &[Spark], now: &Moment) -> Option<Rgb> {
+/// Wzory biurkowe korzystają z zegara i miernika. Nie alokują historii
+/// klawiszy, widma ani dodatkowego układu dla każdej klatki.
+#[derive(Clone, Copy)]
+struct Sample<'a> {
+    time: f32,
+    volume: f32,
+    local: Option<&'a Moment>,
+}
+
+impl<'a> Sample<'a> {
+    fn local(now: &'a Moment, effect: Effect) -> Self {
+        let volume = if matches!(effect, Effect::Volume | Effect::Sparks) {
+            now.loudness()
+        } else {
+            0.
+        };
+        Self {
+            time: now.time,
+            volume,
+            local: Some(now),
+        }
+    }
+}
+
+fn color(
+    light: &Lighting,
+    at: &Place,
+    heat: f32,
+    sparks: &[Spark],
+    now: Sample<'_>,
+) -> Option<Rgb> {
     let pace = light.speed.clamp(0.0, 1.0);
     let speed = 0.05 + pace * 0.6;
     let phase = now.time * if light.reverse { -speed } else { speed };
@@ -153,19 +191,36 @@ fn color(light: &Lighting, at: &Place, heat: f32, sparks: &[Spark], now: &Moment
     let dense = 2f32.powf((0.5 - light.size.clamp(0.0, 1.0)) * 4.0);
     let (x, y) = (at.x, at.y);
     let along = at.along(light.axis);
+    // Mieszamy przed regulacją jasności. Czerń zachowuje poziomy spoczynkowe
+    // starych profili, również w efektach z delikatną poświatą.
+    let fade = |front: Rgb, amount: f32| light.background.mix(front, amount);
+    let glow = |front: Rgb, level: f32, idle: f32| {
+        if light.background == Rgb::default() {
+            front.scale(idle + (1. - idle) * level)
+        } else {
+            fade(front, level)
+        }
+    };
     let color = match light.effect {
         Effect::Device => return None,
         Effect::Off => Rgb::default(),
         Effect::Solid => light.color,
         Effect::Desk => {
+            let now = now.local?;
             let point = now.layout.keyboard(at.u, at.v);
-            desk::wave(&now.layout, point, &now.presses, light.color)
+            desk::wave_on(
+                &now.layout,
+                point,
+                &now.presses,
+                light.color,
+                light.background,
+            )
         }
         Effect::Gradient => shade(light, if light.reverse { 1.0 - along } else { along }),
 
         Effect::Breathe => {
             let breath = 0.5 - 0.5 * (phase * TAU).cos();
-            single(light, phase.floor() * 0.23).scale(breath)
+            fade(single(light, phase.floor() * 0.23), breath)
         }
         Effect::Cycle => paint(light, phase * 0.5),
         Effect::Heartbeat => {
@@ -177,14 +232,14 @@ fn color(light: &Lighting, at: &Place, heat: f32, sparks: &[Spark], now: &Moment
             } else {
                 along
             };
-            shade(light, far).scale(0.12 + 0.88 * beat)
+            glow(shade(light, far), beat, 0.12)
         }
         Effect::Aurora => {
             let drift = flow * 0.4;
             let veil =
                 0.5 + 0.5 * (x * 7.0 * dense - drift * 0.9 + (drift * 0.5).sin() * 2.0).sin();
             let hue = 0.5 + 0.5 * (x * 3.0 * dense + drift * 0.6 + (y * 2.0 + drift).sin()).sin();
-            shade(light, hue).scale(0.15 + 0.85 * veil * (0.55 + 0.45 * y))
+            glow(shade(light, hue), veil * (0.55 + 0.45 * y), 0.15)
         }
         Effect::Lava => {
             let field: f32 = (0..4)
@@ -207,7 +262,7 @@ fn color(light: &Lighting, at: &Place, heat: f32, sparks: &[Spark], now: &Moment
                 let depth = 0.6 + swell - y;
                 let foam = 1.0 - depth * 4.0;
                 let water = shade(light, foam).scale(0.35 + 0.65 * foam.clamp(0.0, 1.0));
-                water.scale(1.0 + depth.min(0.0) * 9.0)
+                fade(water, 1.0 + depth.min(0.0) * 9.0)
             }
         }
         Effect::Plasma => {
@@ -237,17 +292,26 @@ fn color(light: &Lighting, at: &Place, heat: f32, sparks: &[Spark], now: &Moment
         Effect::Comet => {
             let way = if light.reverse { -1.0 } else { 1.0 };
             let behind = (phase * 1.4 - along * way).rem_euclid(1.4);
-            single(light, phase.floor() * 0.23 + behind * 0.3).scale(1.0 - behind * 2.2 * dense)
+            fade(
+                single(light, phase.floor() * 0.23 + behind * 0.3),
+                1.0 - behind * 2.2 * dense,
+            )
         }
         Effect::Scanner => {
             let eye = 1.0 - (2.0 * (phase * 0.6).rem_euclid(1.0) - 1.0).abs();
-            single(light, along).scale(1.0 - (along - eye).abs() * 5.0 * dense)
+            fade(
+                single(light, along),
+                1.0 - (along - eye).abs() * 5.0 * dense,
+            )
         }
         Effect::Swirl => paint(light, at.turn() - phase + at.from_middle() * 0.06 * dense),
         Effect::Radar => {
             let way = if light.reverse { -1.0 } else { 1.0 };
             let behind = (phase * way - at.turn() * way).rem_euclid(1.0);
-            single(light, at.from_middle() * 0.08).scale(1.0 - behind * 1.6 * dense.min(3.0))
+            fade(
+                single(light, at.from_middle() * 0.08),
+                1.0 - behind * 1.6 * dense.min(3.0),
+            )
         }
         Effect::Fire => {
             // Trzy fale o niewspółmiernych okresach wyglądają jak przypadek.
@@ -256,14 +320,14 @@ fn color(light: &Lighting, at: &Place, heat: f32, sparks: &[Spark], now: &Moment
                 + (x * 11.0 - t * 2.3).sin()
                 + (x * 41.0 + t * 3.1).sin();
             let warmth = (1.15 - y + flicker * 0.14).clamp(0.0, 1.0);
-            shade(light, (warmth - 0.55) * 1.6).scale(warmth)
+            fade(shade(light, (warmth - 0.55) * 1.6), warmth)
         }
         Effect::Stars => {
             let run = now.time * (0.25 + pace) + rnd(at.seed, 1) * 9.0;
             let (turn, part) = (run.floor() as u32, run.fract());
             let lit = rnd(at.seed, turn.wrapping_add(11)) < 0.35;
             let glow = if lit { (part * PI).sin().powi(2) } else { 0.0 };
-            shade(light, rnd(at.seed, turn.wrapping_add(99))).scale(glow)
+            fade(shade(light, rnd(at.seed, turn.wrapping_add(99))), glow)
         }
         Effect::Rain => {
             let column = if at.flat { 0 } else { at.u.floor() as u32 };
@@ -274,9 +338,9 @@ fn color(light: &Lighting, at: &Place, heat: f32, sparks: &[Spark], now: &Moment
             let behind = run.fract() * 2.0 - fall;
             let falls = rnd(column, (run.floor() as u32).wrapping_add(40)) > 0.2;
             match behind {
-                b if !falls || b < 0.0 => Rgb::default(),
+                b if !falls || b < 0.0 => light.background,
                 b if b < 0.18 => shade(light, 1.0),
-                b => shade(light, 0.0).scale(1.0 - (b - 0.18) * 1.5),
+                b => fade(shade(light, 0.0), 1.0 - (b - 0.18) * 1.5),
             }
         }
         Effect::Storm => {
@@ -288,9 +352,14 @@ fn color(light: &Lighting, at: &Place, heat: f32, sparks: &[Spark], now: &Moment
             let glow = (-part * 11.0).exp();
             let near = (1.0 - (x - rnd(turn, 4)).abs() * 1.4).max(0.12);
             let glow = if strikes { glow * near } else { 0.0 };
-            shade(light, 0.0).scale(0.14).mix(shade(light, 1.0), glow)
+            if light.background == Rgb::default() {
+                shade(light, 0.0).scale(0.14).mix(shade(light, 1.0), glow)
+            } else {
+                fade(shade(light, 1.0), glow)
+            }
         }
 
+        Effect::Reactive if light.background != Rgb::default() => flash(light, heat, at.seed, 1.0),
         Effect::Reactive => match light.palette {
             Palette::Own => light.color.mix(light.accent, heat),
             _ => paint(light, along).scale(0.08 + 0.92 * heat),
@@ -324,10 +393,11 @@ fn color(light: &Lighting, at: &Place, heat: f32, sparks: &[Spark], now: &Moment
         }
         Effect::Typing => {
             // 420 uderzeń na minutę to już bardzo szybko.
-            let level = now.pace() / 420.0;
-            shade(light, along).scale((level - along) * 8.0 + 0.2)
+            let level = now.local?.pace() / 420.0;
+            fade(shade(light, along), (level - along) * 8.0 + 0.2)
         }
         Effect::Usage => {
+            let now = now.local?;
             let used = if at.flat {
                 now.usage.iter().fold(0f32, |most, usage| most.max(*usage))
             } else {
@@ -335,25 +405,28 @@ fn color(light: &Lighting, at: &Place, heat: f32, sparks: &[Spark], now: &Moment
                     .position(|k| k.hid as u32 == at.seed)
                     .map_or(0.0, |n| now.usage[n])
             };
-            shade(light, used * 1.3).scale(0.2 + 0.8 * (used * 2.0).min(1.0))
+            glow(shade(light, used * 1.3), (used * 2.0).min(1.0), 0.2)
         }
 
         Effect::Spectrum => {
-            let level = band(&now.spectrum, x);
+            let level = band(&now.local?.spectrum, x);
             if at.flat {
-                shade(light, level).scale(level)
+                fade(shade(light, level), level)
             } else {
-                shade(light, y).scale((level - y) * 6.0 + 0.6)
+                fade(shade(light, y), (level - y) * 6.0 + 0.6)
             }
         }
-        Effect::Bands => paint(light, x * 0.5).scale(band(&now.spectrum, x)),
+        Effect::Bands => fade(paint(light, x * 0.5), band(&now.local?.spectrum, x)),
         Effect::Volume => {
             let far = (x - 0.5).abs() * 2.0;
-            shade(light, far).scale((now.loudness() - far) * 6.0 + 0.3)
+            fade(
+                shade(light, far),
+                (now.volume - far) * 6.0 + 0.3 * (now.volume * 10.).min(1.),
+            )
         }
-        Effect::Pulse => single(light, now.time * 0.05).scale(0.12 + 0.88 * now.bass()),
+        Effect::Pulse => glow(single(light, now.time * 0.05), now.local?.bass(), 0.12),
         Effect::Beats => {
-            let (glow, seed) = brightest(&now.beats, |beat| {
+            let (glow, seed) = brightest(&now.local?.beats, |beat| {
                 let ring =
                     1.0 - (at.from_middle() - beat.age * (5.0 + pace * 14.0)).abs() * 0.5 * dense;
                 ring.max(0.0) * (1.0 - beat.age / 1.5)
@@ -363,12 +436,52 @@ fn color(light: &Lighting, at: &Place, heat: f32, sparks: &[Spark], now: &Moment
         Effect::Sparks => {
             let run = now.time * 2.2 + rnd(at.seed, 1) * 9.0;
             let (turn, part) = (run.floor() as u32, run.fract());
-            let lit = rnd(at.seed, turn.wrapping_add(11)) < now.loudness() * 0.9;
+            let lit = rnd(at.seed, turn.wrapping_add(11)) < now.volume * 0.9;
             let glow = if lit { 1.0 - part } else { 0.0 };
-            shade(light, rnd(at.seed, turn.wrapping_add(99))).scale(glow)
+            fade(shade(light, rnd(at.seed, turn.wrapping_add(99))), glow)
         }
     };
+    let color = match light.effect {
+        Effect::Cycle
+        | Effect::Rainbow
+        | Effect::Gradient
+        | Effect::Lava
+        | Effect::Plasma
+        | Effect::Wave
+        | Effect::Stripes
+        | Effect::Swirl => color.over(light.background),
+        Effect::Ocean if at.flat => color.over(light.background),
+        _ => color,
+    };
     Some(color.scale(light.brightness))
+}
+
+/// Próbka tego samego wzoru na całej mapie. Ziarno zależy od miejsca,
+/// więc nie zmienia się przy ponownym podłączeniu kontrolera.
+pub(crate) fn desktop(light: &Lighting, point: desk::Point, time: f32, volume: f32) -> Rgb {
+    let now = Sample {
+        time,
+        volume,
+        local: None,
+    };
+    color(light, &desktop_place(point), 0., &[], now).unwrap_or_default()
+}
+
+pub(crate) fn desktop_axis(point: desk::Point, axis: Axis) -> f32 {
+    desktop_place(point).along(axis)
+}
+
+fn desktop_place(point: desk::Point) -> Place {
+    use crate::layout::{HEIGHT, WIDTH};
+    Place {
+        x: point.x / WIDTH,
+        y: 1.0 - point.y / HEIGHT,
+        u: point.x,
+        v: point.y,
+        middle: (WIDTH / 2., HEIGHT / 2.),
+        seed: (point.y as u32) * 128 + point.x as u32,
+        flat: false,
+    }
 }
 
 /// `None`: klawiatura świeci sama. `full`: ma blok numeryczny.
@@ -379,6 +492,7 @@ pub fn keys(
     full: bool,
 ) -> Option<Vec<(u8, Rgb)>> {
     let wide = width(full);
+    let sample = Sample::local(now, lighting.effect);
     KEYS.iter()
         .zip(&now.heat)
         .filter(|(key, _)| full || !key.is_numpad())
@@ -392,7 +506,7 @@ pub fn keys(
                 seed: key.hid as u32,
                 flat: false,
             };
-            let base = color(lighting, &at, *heat, &now.presses, now)?;
+            let base = color(lighting, &at, *heat, &now.presses, sample)?;
             // Własny kolor klawisza zakrywa efekt, ale nie błysk po naciśnięciu.
             let own = own
                 .get(&key.hid)
@@ -427,8 +541,14 @@ pub fn zones_for(
                 .iter()
                 .map(|&spot| {
                     let point = now.layout.strip(element, spot);
-                    desk::wave(&now.layout, point, &now.presses, lighting.color)
-                        .scale(lighting.brightness)
+                    desk::wave_on(
+                        &now.layout,
+                        point,
+                        &now.presses,
+                        lighting.color,
+                        lighting.background,
+                    )
+                    .scale(lighting.brightness)
                 })
                 .collect(),
         );
@@ -456,8 +576,9 @@ pub fn zones_for(
         seed: 1000 + n as u32,
         flat: true,
     });
+    let sample = Sample::local(now, lighting.effect);
     places
-        .map(|at| color(lighting, &at, hottest, &sparks, now))
+        .map(|at| color(lighting, &at, hottest, &sparks, sample))
         .collect()
 }
 
@@ -599,6 +720,30 @@ mod tests {
             step(&mut moment, None, 0);
         }
         assert!(lit(&moment, "L") > lit(&moment, "G"));
+    }
+
+    #[test]
+    fn local_background_reaches_keys_and_zones_before_brightness() {
+        for effect in [
+            Effect::Comet,
+            Effect::Desk,
+            Effect::Breathe,
+            Effect::Ripple,
+            Effect::Reactive,
+        ] {
+            let light = Lighting {
+                effect,
+                background: Rgb(16, 20, 200),
+                brightness: 0.5,
+                ..Default::default()
+            };
+            let now = Moment::default();
+            let base = light.background.scale(0.5);
+            let strip = zones(&light, &now, &[0.5]).unwrap();
+            assert_eq!(strip, vec![base], "{effect:?}");
+            let keyboard = keys(&light, &BTreeMap::new(), &now, true).unwrap();
+            assert!(keyboard.iter().any(|(_, rgb)| *rgb == base));
+        }
     }
 
     #[test]

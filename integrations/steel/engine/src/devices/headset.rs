@@ -19,6 +19,7 @@ const SAVE_AFTER: Duration = Duration::from_secs(2);
 
 pub enum Command {
     Apply(Box<Headset>),
+    Dial(bool),
     Quit,
 }
 
@@ -28,11 +29,12 @@ pub fn spawn(emit: impl Fn(Event) + Send + 'static) -> (Sender<Command>, JoinHan
     let (tx, rx) = channel();
     let thread = thread::spawn(move || {
         let mut wanted = Headset::default();
+        let mut dial = false;
         loop {
             let model = plugged(headsets::MODELS.iter().map(|m| m.pid)).and_then(headsets::find);
             let device = model.and_then(|m| open(m.pid, m.family.interface, m.family.page));
             if let (Some(model), Some(device)) = (model, device) {
-                if serve(&device, model, &rx, &mut wanted, &emit).is_ok() {
+                if serve(&device, model, &rx, &mut wanted, &mut dial, &emit).is_ok() {
                     return;
                 }
                 emit(None);
@@ -40,6 +42,7 @@ pub fn spawn(emit: impl Fn(Event) + Send + 'static) -> (Sender<Command>, JoinHan
             match rx.recv_timeout(RETRY) {
                 Ok(Command::Quit) => return,
                 Ok(Command::Apply(headset)) => wanted = *headset,
+                Ok(Command::Dial(on)) => dial = on,
                 Err(_) => {}
             }
         }
@@ -52,6 +55,7 @@ fn serve(
     model: &Model,
     commands: &Receiver<Command>,
     wanted: &mut Headset,
+    dial: &mut bool,
     emit: &impl Fn(Event),
 ) -> HidResult<()> {
     let family = model.family;
@@ -76,6 +80,7 @@ fn serve(
         loop {
             match commands.try_recv() {
                 Ok(Command::Apply(headset)) => *wanted = *headset,
+                Ok(Command::Dial(on)) => *dial = on,
                 Ok(Command::Quit) | Err(TryRecvError::Disconnected) => {
                     if save_at.is_some() {
                         line.send(&family.save())?;
@@ -90,11 +95,13 @@ fn serve(
         }
         // Bez zgody użytkownika tylko odczytujemy stan.
         let ours = wanted.model == model.pid && wanted.managed;
-        if ours != dialed {
-            if let Some(packet) = family.dial(ours) {
+        let use_dial = ours && *dial && family.has_dial;
+        if use_dial != dialed {
+            if let Some(packet) = family.dial(use_dial) {
                 line.send(&packet)?;
             }
-            dialed = ours;
+            dialed = use_dial;
+            ask_at = Instant::now();
         }
         if ours {
             for (id, value) in &wanted.values {
@@ -119,7 +126,7 @@ fn serve(
         }
         if Instant::now() >= ask_at {
             ask(&mut line, model, &mut state)?;
-            let follow = ours && family.has_dial && events.is_none();
+            let follow = dialed && events.is_none();
             ask_at = Instant::now() + if follow { FOLLOW } else { REFRESH };
         }
 
@@ -140,6 +147,9 @@ fn serve(
         }
         if events.is_none() {
             thread::sleep(Duration::from_millis(40));
+        }
+        if !dialed {
+            state.dial = None;
         }
         if shown.as_ref() != Some(&state) {
             emit(Some(Box::new(state.clone())));

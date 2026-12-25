@@ -6,7 +6,6 @@ use gpui::{
 };
 
 use crate::devices::Polar;
-use crate::lighting::Color;
 use crate::ui::{Panel, Slider};
 pub use ngine_ui::widgets::{
     ACCENT, BACKGROUND, Controls, Icon, LINE, RAISED, TEXT, TEXT_DIM, TRACK, VOICE, card, column,
@@ -72,45 +71,6 @@ pub fn choices<T: Copy + PartialEq + 'static>(
         .bg(rgb(BACKGROUND))
         .when(!enabled, |this| this.opacity(DISABLED))
         .children(tiles)
-        .into_any_element()
-}
-
-/// Próbki kolorów w jednym rzędzie. Wybraną otacza obwódka.
-pub fn swatches(
-    current: Color,
-    colors: &'static [(&'static str, Color)],
-    enabled: bool,
-    cx: &mut Cx,
-    pick: fn(&mut Panel, Color, &mut Cx),
-) -> AnyElement {
-    let dots = colors.iter().map(|&(name, color)| {
-        let [r, g, b] = color.map(u32::from);
-        div()
-            .id(name)
-            .p(px(3.0))
-            .rounded_full()
-            .border_2()
-            .border_color(if color == current {
-                rgb(TEXT)
-            } else {
-                faded(TEXT, 0.0)
-            })
-            .when(enabled, |this| {
-                this.cursor_pointer()
-                    .on_click(cx.listener(move |panel, _, _, cx| pick(panel, color, cx)))
-            })
-            .child(
-                div()
-                    .size(px(18.0))
-                    .rounded_full()
-                    .bg(rgb(r << 16 | g << 8 | b)),
-            )
-    });
-    row()
-        .justify_between()
-        .when(!enabled, |this| this.opacity(DISABLED))
-        .child("Kolor")
-        .child(row().gap(px(2.0)).children(dots))
         .into_any_element()
 }
 

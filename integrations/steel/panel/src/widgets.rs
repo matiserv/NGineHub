@@ -21,7 +21,9 @@ pub fn device_select(
         Some(id) => devices
             .iter()
             .find(|d| d.id == *id)
-            .map_or("odłączone urządzenie".into(), |d| d.name.clone().into()),
+            .map_or(ngine_core::t!("steel.audio.disconnected").into(), |d| {
+                d.name.clone().into()
+            }),
     };
     let names = std::iter::once(none.into())
         .chain(devices.iter().map(|d| d.name.clone().into()))

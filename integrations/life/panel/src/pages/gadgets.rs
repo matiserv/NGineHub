@@ -1,8 +1,10 @@
 //! Myszy, klawiatury, słuchawki i reszta urządzeń z HID++.
 
 use std::rc::Rc;
+use std::time::Duration;
 
 use gpui::{AnyElement, IntoElement, ParentElement, SharedString, Styled, div, px, rgb};
+use lifengine_core::config::Rgb;
 use lifengine_core::gadget::{
     Battery, Dial, Effect, Equalizer, Gadget, GadgetSettings, KeyColors, Kind, Light, Span,
 };
@@ -91,6 +93,11 @@ fn entry(panel: &Panel, gadget: &Gadget, cx: &mut Cx) -> impl IntoElement + use<
             .child(gadget.battery.map(battery).unwrap_or_default()),
     )
     .child(hint(about.join(", ")))
+    .children(
+        gadget
+            .shared_active
+            .then(|| hint(ngine_core::t!("hub.sync.override"))),
+    )
     .children(gadget.error.clone().map(warning))
     .child(switch(
         format!("{id}-managed"),
@@ -291,8 +298,8 @@ fn lights(gadget: &Gadget, settings: &GadgetSettings, panel: &Panel, cx: &mut Cx
     let mut options = vec![(Mode::Device, ngine_core::t!("life.gadgets.device_default"))];
     let known = Effect::ALL
         .into_iter()
-        .filter(|(effect, _)| gadget.effects.contains(effect));
-    options.extend(known.map(|(effect, name)| (Mode::Effect(effect), name)));
+        .filter(|effect| gadget.effects.contains(effect));
+    options.extend(known.map(|effect| (Mode::Effect(effect), effect.label())));
     options.extend(
         (!gadget.lamps.is_empty()).then_some((Mode::Keys, ngine_core::t!("life.gadgets.per_key"))),
     );
@@ -331,12 +338,54 @@ fn lights(gadget: &Gadget, settings: &GadgetSettings, panel: &Panel, cx: &mut Cx
     let id = gadget.id.clone();
     match (&settings.colors, settings.light) {
         (Some(chosen), _) => body.child(colors::keyboard(gadget, chosen, panel, cx)),
-        (None, Some(light)) => body.children(light_details(&id.clone(), light, panel, cx, {
-            move |panel, light, cx| edit(panel, &id, cx, |s| s.light = Some(light))
-        })),
+        (None, Some(light)) => {
+            let body = body.children(light_details(&gadget.id, light, panel, cx, {
+                move |panel, light, cx| edit(panel, &id, cx, |s| s.light = Some(light))
+            }));
+            if !light.effect.animated() {
+                body
+            } else if gadget.software_rgb() {
+                let id = gadget.id.clone();
+                let field = background_field(
+                    format!("{id}-background"),
+                    settings.background,
+                    panel,
+                    cx,
+                    move |panel, color, cx| edit(panel, &id, cx, |s| s.background = color),
+                );
+                body.child(
+                    row()
+                        .gap_4()
+                        .child(field)
+                        .child(preview(light, settings.background)),
+                )
+                .children(
+                    (settings.background != Rgb::default())
+                        .then(|| hint(ngine_core::t!("life.gadgets.background_note"))),
+                )
+            } else {
+                body.child(preview(light, Rgb::default()))
+                    .child(hint(ngine_core::t!("life.gadgets.background_unavailable")))
+            }
+        }
         (None, None) => body,
     }
     .into_any_element()
+}
+
+/// Cały lokalny cykl od lewej do prawej. Zmiana koloru od razu aktualizuje
+/// próbki, bez dodatkowego zegara i odpytywania urządzenia przez panel.
+fn preview(light: Light, background: Rgb) -> gpui::Div {
+    let cycle = Duration::from_millis(u64::from(light.period));
+    let samples = (0..=24).map(|step| {
+        let color = light.sample(background, cycle * step / 24);
+        div().flex_1().h(px(26.0)).rounded_sm().bg(rgb(hex(color)))
+    });
+    labeled(
+        ngine_core::t!("hub.rgb.preview"),
+        row().gap(px(1.0)).h(px(34.0)).children(samples),
+    )
+    .flex_1()
 }
 
 /// Kolor, jasność i tempo wybranego efektu.
@@ -372,7 +421,7 @@ pub fn light_details(
             },
         ));
     }
-    if matches!(light.effect, Effect::Breathe | Effect::Cycle) {
+    if light.effect.animated() {
         list.push(slider(
             format!("{id}-period"),
             ngine_core::t!("life.gadgets.cycle"),

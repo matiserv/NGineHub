@@ -14,6 +14,8 @@
   "hyper.no_device": "Aucun appareil",
   "hyper.devices": "Appareils",
   "hyper.model": "Modèle",
+  "hyper.color": "Couleur de l’effet",
+  "hyper.local_preview": "Aperçu de l’effet local",
   "hyper.none": "Aucun",
   "hyper.pattern": "Directivité",
   "hyper.mic_gain": "Gain du micro",

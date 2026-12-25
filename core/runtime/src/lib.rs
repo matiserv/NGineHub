@@ -7,6 +7,7 @@ pub mod audio;
 pub mod config;
 pub mod desk;
 pub mod effects;
+pub mod game;
 #[cfg(windows)]
 pub mod hid;
 pub mod i18n;

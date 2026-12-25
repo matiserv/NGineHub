@@ -6,6 +6,7 @@ use gpui::{AnyElement, IntoElement, ParentElement, Styled, div, px, rgb};
 use ngine_core::layout::Element;
 use steelngine_core::config::{Axis, Config, Effect, Lighting, Palette, Rgb};
 use steelngine_core::effects::{self, animated};
+use steelngine_core::{catalog, lamps, mice};
 
 use crate::panel::Panel;
 use crate::widgets::*;
@@ -110,17 +111,58 @@ fn sized(effect: Effect) -> bool {
     )
 }
 
-/// Podgląd efektu na pasku: z lewej przód myszy, z prawej tył.
+pub(super) fn sync_hint(target: Target, lighting: &Lighting, panel: &Panel) -> Option<AnyElement> {
+    let (pid, element, id) = match target {
+        Target::Keyboard => (panel.state.keyboard?, Element::Keyboard, None),
+        Target::Mouse => (
+            panel.state.mouse?,
+            Element::Mouse,
+            panel.config.mouse_instance.as_deref(),
+        ),
+        Target::Mousepad => (panel.state.lamp?, Element::Mousepad, None),
+        Target::Still => return None,
+    };
+    if lighting.effect == Effect::Device && !panel.config.trust_models && !catalog::is_verified(pid)
+    {
+        return None;
+    }
+    let text = if panel.sync_map(element, id)? {
+        ngine_core::t!("hub.sync.override")
+    } else {
+        ngine_core::t!("hub.sync.excluded")
+    };
+    Some(hint(text).into_any_element())
+}
+
+/// Każde pole odpowiada jednej rzeczywistej strefie w kolejności HID.
 fn strip(target: Target, lighting: &Lighting, panel: &Panel) -> Option<AnyElement> {
-    let element = match target {
-        Target::Mouse => Element::Mouse,
-        Target::Mousepad => Element::Mousepad,
-        Target::Still => Element::Headset,
+    let colors = match target {
+        Target::Mouse => {
+            let pid = panel.state.mouse.unwrap_or(panel.config.mouse.model);
+            let spots = mice::find(pid)?.spots();
+            mice::light_colors(
+                pid,
+                panel.config.mouse_instance.as_deref(),
+                &spots,
+                lighting,
+                &panel.motion(lighting.effect),
+                None,
+            )?
+        }
+        Target::Mousepad | Target::Still => {
+            let count = lamps::find(panel.state.lamp?)?.zones;
+            let spots: Vec<_> = (0..count)
+                .map(|i| (i as f32 + 0.5) / count as f32)
+                .collect();
+            let element = if target == Target::Still {
+                Element::Headset
+            } else {
+                Element::Mousepad
+            };
+            effects::zones_for(element, lighting, &panel.motion(lighting.effect), &spots)?
+        }
         Target::Keyboard => return None,
     };
-    const CELLS: usize = 28;
-    let spots: Vec<f32> = (0..CELLS).map(|n| n as f32 / (CELLS - 1) as f32).collect();
-    let colors = effects::zones_for(element, lighting, &panel.motion(lighting.effect), &spots)?;
     let cells = colors.into_iter().map(|color| {
         let shown = Rgb(24, 26, 30).mix(color, 0.95);
         div().flex_1().h_full().rounded_sm().bg(rgb(hex(shown)))
@@ -154,6 +196,9 @@ pub fn editor(
     let effect = lighting.effect;
     let lit = !matches!(effect, Effect::Device | Effect::Off);
     let mut parts = Vec::new();
+    if target != Target::Keyboard {
+        parts.extend(sync_hint(target, lighting, panel));
+    }
     parts.extend(strip(target, lighting, panel));
 
     let groups = Effect::GROUPS
@@ -227,6 +272,19 @@ pub fn editor(
                 .child(first)
                 .children(other)
                 .into_any_element(),
+        );
+    }
+    if (animated(lighting) || effect == Effect::Gradient) && target != Target::Still {
+        let pick = change.clone();
+        parts.push(
+            background_field(
+                format!("{id}-background"),
+                lighting.background,
+                panel,
+                cx,
+                move |panel, color, cx| pick(panel, cx, &|l| l.background = color),
+            )
+            .into_any_element(),
         );
     }
     if has_axis(effect) {

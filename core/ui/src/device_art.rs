@@ -17,6 +17,18 @@ const GOLD: u32 = 0xc4985a;
 
 /// Ilustracja bez podpisu i bez własnego obszaru interakcji. Kolor w formacie RRGGBB.
 pub fn device(element: Element, width: f32, height: f32, accent: u32) -> AnyElement {
+    illuminated(element, width, height, accent, None)
+}
+
+pub(crate) type KeyGrid = [[u32; 22]; 6];
+
+pub(crate) fn illuminated(
+    element: Element,
+    width: f32,
+    height: f32,
+    accent: u32,
+    keys: Option<Box<KeyGrid>>,
+) -> AnyElement {
     canvas(
         |_, _, _| (),
         move |bounds: Bounds<Pixels>, _, window, _| {
@@ -50,6 +62,7 @@ pub fn device(element: Element, width: f32, height: f32, accent: u32) -> AnyElem
                 transpose,
                 scale,
                 led: accent & 0xffffff,
+                keys: keys.as_deref(),
             };
             match element {
                 Element::Keyboard => art.keyboard(),
@@ -103,6 +116,7 @@ struct Art<'a> {
     transpose: bool,
     scale: f32,
     led: u32,
+    keys: Option<&'a KeyGrid>,
 }
 
 type Rect = [f32; 4]; // x, y, szerokość, wysokość
@@ -192,7 +206,10 @@ impl Art<'_> {
         if self.scale < 0.4 {
             for row in 0..3 {
                 for col in 0..12 {
-                    let color = if row == 0 && col == 0 { self.led } else { EDGE };
+                    let color = self.keys.map_or_else(
+                        || if row == 0 && col == 0 { self.led } else { EDGE },
+                        |keys| keys[row * 2][col * 21 / 11],
+                    );
                     self.rect(
                         [5.0 + col as f32 * 17.7, 5.0 + row as f32 * 14.0, 13.0, 10.0],
                         2.0,
@@ -252,7 +269,15 @@ impl Art<'_> {
 
     fn key(&mut self, x: f32, y: f32, span: f32, lit: bool) {
         let w = span * 9.5 - 1.3;
-        let color = if lit { self.tint(65) } else { STEEL };
+        let color = if let Some(keys) = self.keys {
+            let col = (((x + w / 2.) / 10.) as usize).min(21);
+            let row = (((y - 4.) / 7.) as usize).min(5);
+            keys[row][col]
+        } else if lit {
+            self.tint(65)
+        } else {
+            STEEL
+        };
         self.rect([x, y, w, 5.6], 1.25, color);
         if self.scale > 0.73 {
             self.rect(

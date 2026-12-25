@@ -24,6 +24,9 @@ const MAX_GAMES: usize = 64;
 
 #[derive(Default)]
 pub struct GameSense {
+    /// Aktywacja przez wspólne RGB nie jest zgodą na lokalne nadpisanie
+    /// klawiszy, ekranów ani myszy, zwłaszcza tych usuniętych z mapy.
+    pub shared_only: bool,
     games: HashMap<String, Game>,
 }
 
@@ -40,6 +43,8 @@ struct Event {
     handlers: Vec<Value>,
     value_optional: bool,
     value: Option<f32>,
+    range: Option<(f32, f32)>,
+    received: Option<Instant>,
     frame: Value,
     /// Kiedy przyszła ta wartość: od tego liczy się miganie i klatki ekranu.
     since: Option<Instant>,
@@ -83,7 +88,7 @@ impl GameSense {
                 }
             }
             "/game_heartbeat" => {
-                self.games.entry(name.into()).or_default().seen = Some(now);
+                self.games.entry(name.into()).or_default().touch(now);
             }
             "/game_metadata" => {
                 let game = self.games.entry(name.into()).or_default();
@@ -95,7 +100,16 @@ impl GameSense {
             "/register_game_event" | "/bind_game_event" => {
                 let event = text(body, "event").context("brak pola event")?;
                 let game = self.games.entry(name.into()).or_default();
+                ensure!(
+                    game.events.contains_key(event) || game.events.len() < 256,
+                    "za dużo zdarzeń"
+                );
                 let event = game.events.entry(event.into()).or_default();
+                if let Some(max) = number(&body["max_value"]) {
+                    let min = number(&body["min_value"]).unwrap_or(0.);
+                    event.range =
+                        (max.is_finite() && min.is_finite() && max > min).then_some((min, max));
+                }
                 event.value_optional = body["value_optional"].as_bool().unwrap_or(false);
                 if let Some(handlers) = body["handlers"].as_array() {
                     event.handlers = handlers.clone();
@@ -113,6 +127,10 @@ impl GameSense {
             "/stop_game" => {
                 if let Some(game) = self.games.get_mut(name) {
                     game.seen = None;
+                    for event in game.events.values_mut() {
+                        event.received = None;
+                        event.since = None;
+                    }
                 }
             }
             _ => return Err(anyhow!("nieznany adres {path}")),
@@ -135,12 +153,43 @@ impl GameSense {
         titles
     }
 
+    /// Ostatnia aktywna gra. Zdrowie ma pierwszeństwo przed np. liczbą
+    /// nabojów. Zdarzenia ekranów bez wartości liczbowej nie sterują RGB.
+    pub fn level(&self, now: Instant) -> Option<(f32, Duration)> {
+        let game = self.active(now).max_by_key(|game| game.seen)?;
+        let remaining = game
+            .timeout
+            .saturating_sub(now.saturating_duration_since(game.seen?));
+        let (_, _, _, level) = game
+            .events
+            .iter()
+            .filter_map(|(name, event)| {
+                let value = event.value.filter(|v| v.is_finite())?;
+                let (min, max) = event.range.unwrap_or((0., 100.));
+                let health = matches!(
+                    name.as_str(),
+                    "HEALTH" | "HP" | "PLAYER_HEALTH" | "PLAYER-HEALTH"
+                );
+                Some((
+                    health,
+                    event.received?,
+                    name,
+                    ((value - min) / (max - min)).clamp(0., 1.),
+                ))
+            })
+            .max_by_key(|(health, time, name, _)| (*health, *time, *name))?;
+        Some((level, remaining))
+    }
+
     pub fn clear(&mut self) {
         self.games.clear();
     }
 
     /// `None`, gdy żadna gra nic nie wysyła.
     pub fn lights(&self, now: Instant) -> Option<GameLights> {
+        if self.shared_only {
+            return None;
+        }
         let mut out: Option<GameLights> = None;
         for game in self.active(now) {
             let lights = out.get_or_insert_default();
@@ -168,6 +217,9 @@ impl GameSense {
 
     /// Ekran najświeższego zdarzenia, które ma coś do pokazania.
     pub fn screen(&self, area: Area, now: Instant) -> Option<Bitmap> {
+        if self.shared_only {
+            return None;
+        }
         let mut events: Vec<(&Event, Instant)> = self
             .active(now)
             .flat_map(|game| game.events.values())
@@ -189,6 +241,16 @@ impl Game {
         self.seen.is_some_and(|seen| now - seen < self.timeout)
     }
 
+    fn touch(&mut self, now: Instant) {
+        if !self.is_active(now) {
+            for event in self.events.values_mut() {
+                event.received = None;
+                event.since = None;
+            }
+        }
+        self.seen = Some(now);
+    }
+
     fn event(&mut self, body: &Value, now: Instant) -> Result<()> {
         let name = text(body, "event").context("brak pola event")?;
         // Dokumentacja dopuszcza też obiekt zapisany jako napis.
@@ -197,7 +259,7 @@ impl Game {
             data => data.clone(),
         };
         let value = number(&data["value"]);
-        self.seen = Some(now);
+        self.touch(now);
         ensure!(
             self.events.contains_key(name) || self.events.len() < 256,
             "za dużo zdarzeń"
@@ -206,6 +268,7 @@ impl Game {
         if event.value_optional || value != event.value || event.since.is_none() {
             event.since = Some(now);
         }
+        event.received = Some(now);
         event.value = value;
         event.frame = data["frame"].clone();
         Ok(())
@@ -738,6 +801,48 @@ mod tests {
         }
     }
 
+    #[test]
+    fn shared_game_uses_registered_range_priority_heartbeat_and_stop() {
+        let mut bench = Bench::new();
+        bench
+            .games
+            .handle(
+                "/register_game_event",
+                &json!({
+                    "game": "GRA", "event":"HEALTH", "min_value": 20, "max_value": 220
+                }),
+                bench.start,
+            )
+            .unwrap();
+        bench.send("HEALTH", json!({"value": 70}), 0);
+        bench.send("AMMO", json!({"value": 95}), 100);
+        assert_eq!(bench.games.level(bench.at(200)).unwrap().0, 0.25);
+        let game = json!({"game": "GRA"});
+        bench
+            .games
+            .handle("/game_heartbeat", &game, bench.at(14_000))
+            .unwrap();
+        assert_eq!(
+            bench.games.level(bench.at(16_000)),
+            Some((0.25, Duration::from_secs(13)))
+        );
+        assert!(bench.games.level(bench.at(29_000)).is_none());
+        bench
+            .games
+            .handle("/game_heartbeat", &game, bench.at(29_001))
+            .unwrap();
+        assert!(bench.games.level(bench.at(29_002)).is_none());
+        bench.games.shared_only = true;
+        assert!(bench.games.lights(bench.at(29_003)).is_none());
+        bench.send("AMMO", json!({"value": 45}), 30_000);
+        assert_eq!(bench.games.level(bench.at(30_001)).unwrap().0, 0.45);
+        bench
+            .games
+            .handle("/stop_game", &game, bench.at(31_000))
+            .unwrap();
+        assert!(bench.games.level(bench.at(31_001)).is_none());
+    }
+
     fn red() -> Value {
         json!({"red": 200, "green": 0, "blue": 0})
     }
@@ -907,6 +1012,9 @@ mod tests {
         assert!(games.lock().unwrap().titles(Instant::now()).is_empty());
         assert!(post("", event).starts_with("HTTP/1.1 200"));
         assert_eq!(games.lock().unwrap().titles(Instant::now()), ["GRA"]);
+
+        let (level, _) = games.lock().unwrap().level(Instant::now()).unwrap();
+        assert_eq!(level, 0.07);
 
         drop(running);
         assert!(fs::read_to_string(&file).unwrap().contains("oryginał"));

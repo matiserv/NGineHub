@@ -17,7 +17,7 @@
   "layout.title": "Arbeitsplatz",
   "layout.items": "Geräte",
   "layout.drag": "Mit der Maus oder den Pfeiltasten verschieben. Ziehen an der Ecke erhält die Proportionen. Mit Umschalt frei skalieren.",
-  "layout.info": "Die Vorschau beginnt bei W. Das Layout legt die Lichtzonen für räumliche Effekte fest. Hinzufügen verbindet kein Gerät.",
+  "layout.info": "Nur sichtbare Geräte nutzen das gemeinsame RGB. Mit + hinzufügen und das Layout speichern. Die Vorschau startet bei W.",
   "layout.hide": "Auf der Karte ausblenden",
   "layout.add": "Auf der Karte anzeigen",
   "layout.default": "Zurücksetzen",

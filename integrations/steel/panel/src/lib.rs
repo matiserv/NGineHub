@@ -5,6 +5,9 @@ mod pages;
 mod panel;
 mod widgets;
 
+#[cfg(debug_assertions)]
+pub use panel::preview;
+
 use icons::Icon;
 use ngine_ui::{DetectedDevice, DeviceKind, Integration, field, icons};
 use steelngine_core::{headsets, keyboards, lamps, mice, nova};
@@ -28,6 +31,7 @@ pub const INTEGRATION: Integration = Integration {
     rgb: Some(ngine_ui::RgbSupport::Engine(|| {
         ngine_ui::link::ensure_engine(steelngine_core::ipc::connect, "steelngine-engine.exe")
     })),
+    game_events: true,
     features: &[ngine_ui::Feature {
         id: "audio",
         title: || "Audio",

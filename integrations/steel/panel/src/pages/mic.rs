@@ -14,7 +14,10 @@ const GATE_LOW: f32 = -80.0;
 pub fn page(panel: &Panel, cx: &mut Cx) -> AnyElement {
     let mic = &panel.config.mic;
     let inputs = panel.state.inputs.iter().filter(|d| !d.is_virtual).cloned();
-    let cables = cable::find(&panel.state.outputs, &panel.state.inputs);
+    let cables: Vec<_> = cable::find(&panel.state.outputs, &panel.state.inputs)
+        .into_iter()
+        .filter(|c| Some(&c.entrance.id) != panel.config.channels.output.as_ref())
+        .collect();
     let chosen = cables
         .iter()
         .find(|c| Some(&c.entrance.id) == mic.output.as_ref());

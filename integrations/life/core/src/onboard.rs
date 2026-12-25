@@ -252,9 +252,9 @@ impl Stored {
 
 fn read_light(bytes: &[u8]) -> Option<Light> {
     let code = u16::from(bytes[0]);
-    let (effect, _) = *Effect::ALL
-        .iter()
-        .find(|(effect, _)| effect.code() == code)?;
+    let effect = Effect::ALL
+        .into_iter()
+        .find(|effect| effect.code() == code)?;
     let usual = Light::default();
     let color = Rgb(bytes[1], bytes[2], bytes[3]);
     let word = |n: usize| u16::from_be_bytes([bytes[n], bytes[n + 1]]);

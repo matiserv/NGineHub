@@ -3,7 +3,7 @@
 use std::time::Instant;
 
 use gpui::{
-    AnyView, App, Context, FocusHandle, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
+    App, Context, Entity, FocusHandle, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, Pixels, Point, Render, Window, div, prelude::*, px, rgb,
 };
 use ngine_core::{
@@ -14,7 +14,7 @@ use ngine_core::{
     t,
 };
 
-use crate::{Navigation, device_art::device, widgets::*};
+use crate::{Navigation, device_art::device, spatial::Spatial, widgets::*};
 
 const STEP: f32 = 0.5;
 const HISTORY: usize = 32;
@@ -34,14 +34,14 @@ fn assign_mice(layout: &mut Layout, cx: &App) {
         .devices(crate::DeviceKind::Mouse)
         .filter_map(|r| Some((r.device.instance.as_deref()?, r.device.name.as_str())))
         .collect();
-    if mice.len() >= 2 {
+    if mice.len() >= 2 || layout.slots(Part::Mouse).any(|s| s != Part::Mouse.into()) {
         for (id, name) in mice {
             layout.assign(Part::Mouse, id, name);
         }
     }
 }
 
-pub fn mount(nav: Navigation, window: &mut Window, cx: &mut App) -> AnyView {
+pub(crate) fn mount(nav: Navigation, window: &mut Window, cx: &mut App) -> Entity<Studio> {
     let (layout, message) = match Layout::load() {
         Ok(value) => (value, Notice::None),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -68,10 +68,9 @@ pub fn mount(nav: Navigation, window: &mut Window, cx: &mut App) -> AnyView {
             unreadable: message == Notice::LoadError,
             scanned: cx
                 .try_global::<crate::Inventory>()
-                .is_some_and(|inv| inv.scanned),
+                .map_or(0, |inv| inv.generation),
         }
     })
-    .into()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -90,13 +89,13 @@ struct Drag {
     resize: bool,
 }
 
-struct Studio {
+pub(crate) struct Studio {
     nav: Navigation,
     focus: FocusHandle,
     layout: Layout,
     saved: Layout,
     unreadable: bool,
-    scanned: bool,
+    scanned: u64,
     selection: Slot,
     history: Vec<Layout>,
     message: Notice,
@@ -216,25 +215,42 @@ impl Studio {
                 self.unreadable = false;
                 self.saved = self.layout.clone();
                 self.message = Notice::Saved;
+                if desk::SyncProfile::load().is_ok_and(|p| p.enabled) {
+                    self.nav.apply_rgb();
+                }
             }
             Err(_) => self.message = Notice::SaveError,
         }
     }
 
-    fn back(&mut self) {
-        if self.saved != self.layout && self.message != Notice::Discard {
-            self.message = Notice::Discard;
-        } else {
-            self.nav.close_layout();
+    /// Powiadomienie z zasobnika i kolejne kliknięcie bocznego przycisku
+    /// myszy nie mogą potwierdzić usunięcia zmian za użytkownika.
+    pub(crate) fn can_leave(&mut self, confirm: bool, cx: &mut Context<Self>) -> bool {
+        self.finish_drag();
+        if self.saved == self.layout || (confirm && self.message == Notice::Discard) {
+            return true;
         }
+        self.message = Notice::Discard;
+        cx.notify();
+        false
     }
 
-    fn key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let key = &event.keystroke;
+        // Podczas nawigacji po przyciskach strzałki nie powinny zmieniać mapy.
+        if key.modifiers.alt
+            || (!self.focus.is_focused(window)
+                && matches!(
+                    key.key.as_str(),
+                    "left" | "right" | "up" | "down" | "space" | "delete"
+                ))
+        {
+            return;
+        }
         let part = self.selection;
         let step = if key.modifiers.shift { 2. } else { STEP };
         match key.key.as_str() {
-            "escape" => self.back(),
+            "escape" if !event.is_held => self.nav.close_layout(),
             "s" if key.modifiers.control => self.save(),
             "z" if key.modifiers.control => self.undo(),
             "delete" if self.layout.get(part).visible => self.toggle(part),
@@ -310,7 +326,7 @@ impl Studio {
                 back,
                 true,
                 cx,
-                |view, _| view.back(),
+                |view, _| view.nav.close_layout(),
             ))
             .child(
                 div()
@@ -375,7 +391,7 @@ impl Studio {
                 (Icon::Plus, t!("layout.add"))
             };
             let pick = row()
-                .id(format!("choose-{part:?}"))
+                .spatial_id(format!("choose-{part:?}"), cx)
                 .flex_1()
                 .min_w_0()
                 .h_full()
@@ -623,6 +639,11 @@ fn illustration(layout: &Layout, part: Slot, scale: f32, age: Option<f32>) -> gp
 }
 
 fn tile(part: Part, p: Placement, scale: f32, accent: u32) -> gpui::Div {
+    let art = device(part, p.width * scale, p.height * scale, accent);
+    placed(p, scale, art)
+}
+
+fn placed(p: Placement, scale: f32, art: impl IntoElement) -> gpui::Div {
     let (width, height) = (p.width * scale, p.height * scale);
     div()
         .absolute()
@@ -630,7 +651,7 @@ fn tile(part: Part, p: Placement, scale: f32, accent: u32) -> gpui::Div {
         .top(px(p.y * scale - height / 2.))
         .w(px(width))
         .h(px(height))
-        .child(device(part, width, height, accent))
+        .child(art)
 }
 
 fn ring(map: gpui::Div, layout: &Layout, scale: f32, age: Option<f32>) -> gpui::Div {
@@ -659,31 +680,56 @@ pub fn overview(layout: &Layout, scale: f32, age: Option<f32>) -> gpui::Div {
 pub(crate) fn sync_preview(frame: &desk::SyncFrame, scale: f32) -> gpui::Div {
     let layout = &frame.layout;
     let parts = layers(layout).map(|part| {
+        if part.element == Part::Keyboard {
+            let p = layout.get(part);
+            let keys = std::array::from_fn(|y| {
+                std::array::from_fn(|x| {
+                    let color = frame.at(layout.keyboard(x as f32 + 0.5, y as f32));
+                    hex(Rgb(41, 46, 55).mix(color, 0.85))
+                })
+            });
+            let art = crate::device_art::illuminated(
+                part.element,
+                p.width * scale,
+                p.height * scale,
+                hex(frame.at(layout.point(part, 0.5, 0.5))),
+                Some(Box::new(keys)),
+            );
+            return placed(p, scale, art);
+        }
         tile(
             part.element,
             layout.get(part),
             scale,
-            hex(frame.at(layout.point(part, 0.5, 0.5))),
+            if !frame.profile.pc
+                && matches!(part.element, Part::Motherboard | Part::Gpu | Part::Ram)
+            {
+                TRACK
+            } else {
+                hex(frame.at(layout.point(part, 0.5, 0.5)))
+            },
         )
     });
     ring(
         base(scale).children(parts),
         layout,
         scale,
-        frame.events.first().map(|event| event.age),
+        frame
+            .events
+            .first()
+            .filter(|_| frame.profile.mode == desk::SyncMode::Desk)
+            .map(|event| event.age),
     )
 }
 
 impl Render for Studio {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Przy uruchomieniu z --layout skan może zakończyć się po otwarciu okna.
-        if !self.scanned
-            && self.drag.is_none()
-            && cx
-                .try_global::<crate::Inventory>()
-                .is_some_and(|inv| inv.scanned)
+        if self.drag.is_none()
+            && let Some(inv) = cx.try_global::<crate::Inventory>()
+            && inv.generation != self.scanned
         {
-            self.scanned = true;
+            self.scanned = inv.generation;
             assign_mice(&mut self.layout, cx);
         }
         let age = self

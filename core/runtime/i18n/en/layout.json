@@ -17,7 +17,7 @@
   "layout.title": "Desk layout",
   "layout.items": "Devices",
   "layout.drag": "Move with the mouse or arrow keys. Drag a corner to keep proportions. Hold Shift to resize freely.",
-  "layout.info": "Preview starts at W. The saved layout places lighting zones in spatial effects. Adding an item does not connect a device.",
+  "layout.info": "Shared RGB only includes visible devices. Add devices with + and save the layout. The wave preview starts at W.",
   "layout.hide": "Hide on map",
   "layout.add": "Show on map",
   "layout.default": "Reset layout",

@@ -362,5 +362,7 @@
   "life.direction.right": "prawo",
   "life.keys.space": "Spacja",
   "life.keys.hid": "klawisz {hid}",
-  "life.keys.vk": "klawisz {vk}"
+  "life.keys.vk": "klawisz {vk}",
+  "life.gadgets.background_note": "Tło animacji działa, gdy LifeNgine pracuje w tle. Pamięć urządzenia przechowuje tylko efekt producenta.",
+  "life.gadgets.background_unavailable": "To urządzenie nie obsługuje programowego tła animacji."
 }

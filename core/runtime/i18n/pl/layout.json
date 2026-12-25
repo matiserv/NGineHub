@@ -17,7 +17,7 @@
   "layout.title": "Układ stanowiska",
   "layout.items": "Elementy",
   "layout.drag": "Przesuwaj myszą lub strzałkami. Narożnik skaluje z zachowaniem proporcji. Przytrzymaj Shift, aby zmienić je swobodnie.",
-  "layout.info": "Podgląd startuje z W. Zapisany układ steruje położeniem stref w efektach przestrzennych. Samo dodanie elementu nie podłącza urządzenia.",
+  "layout.info": "Wspólne RGB obejmuje tylko widoczne urządzenia. Dodaj je przyciskiem + i zapisz układ. Podgląd fali startuje z W.",
   "layout.hide": "Ukryj na mapie",
   "layout.add": "Pokaż na mapie",
   "layout.default": "Domyślny układ",

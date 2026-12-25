@@ -242,6 +242,16 @@ impl Layout {
         });
     }
 
+    /// Po przypisaniu konkretnych egzemplarzy nie wolno wysłać sygnału
+    /// nieznanej sztuce tylko dlatego, że dawny wspólny punkt był widoczny.
+    pub fn includes(&self, element: Element, id: Option<&str>) -> bool {
+        let slot = self.instance_slot(element, id);
+        if slot.index.is_none() && self.instances.iter().any(|v| v.element == element) {
+            return false;
+        }
+        self.get(slot).visible
+    }
+
     fn instance_slot(&self, element: Element, id: Option<&str>) -> Slot {
         let index = id.and_then(|id| {
             self.instances
@@ -602,6 +612,23 @@ mod tests {
         layout.set_size(Element::Wheel, f32::NAN, 1.0);
         layout.move_to(Element::Mouse, 0.0, f32::INFINITY);
         assert_eq!(layout, before);
+    }
+
+    #[test]
+    fn only_visible_assigned_instances_participate() {
+        let mut layout = Layout::default();
+        assert!(layout.includes(Element::Mouse, Some("A")));
+        assert!(!layout.includes(Element::Microphone, None));
+        layout.assign(Element::Mouse, "A", "A");
+        layout.assign(Element::Mouse, "B", "B");
+        let slot = layout.instance_slot(Element::Mouse, Some("B"));
+        layout.set_visible(slot, false);
+        assert!(layout.includes(Element::Mouse, Some("A")));
+        for id in [Some("B"), Some("C"), None] {
+            assert!(!layout.includes(Element::Mouse, id));
+        }
+        layout.set_visible(slot, true);
+        assert!(layout.includes(Element::Mouse, Some("B")));
     }
 
     #[test]

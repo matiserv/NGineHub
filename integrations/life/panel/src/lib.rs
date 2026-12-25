@@ -27,6 +27,7 @@ pub const INTEGRATION: Integration = Integration {
     mount: |tab, _, cx| panel::mount(tab, cx),
     startup: Some(lifengine_core::STARTUP),
     rgb: Some(ngine_ui::RgbSupport::Engine(link::ensure_lights)),
+    game_events: false,
     features: &[],
     background: None,
     isolated: lifengine_core::ipc::is_apart,

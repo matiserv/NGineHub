@@ -3,6 +3,7 @@ mod devices;
 mod host;
 mod instance;
 mod preferences;
+mod spatial;
 mod sync;
 pub use host::{Feature, Integration, Navigation, in_hub, run, standalone};
 pub use sync::RgbSupport;

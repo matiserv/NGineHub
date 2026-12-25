@@ -1,10 +1,12 @@
 //! Podłączone urządzenia i ich stan, widziane przez panel i zasobnik.
 
+use std::sync::Arc;
 use std::sync::mpsc::Sender;
 use std::time::Duration;
 
 use gpui::{Context, Task};
 use ngine_core::desk::SyncProfile;
+use ngine_core::layout::Layout;
 
 use crate::Event;
 use crate::audio::{self, Level, Side};
@@ -115,20 +117,31 @@ impl Device {
         }
     }
 
-    fn scene(&self, profile: SyncProfile) -> Option<Scene> {
+    fn shared_profile(&self, profile: SyncProfile, layout: &Layout) -> Option<SyncProfile> {
+        let element = ngine_ui::DeviceKind::from(self.model.kind).art();
+        (profile.enabled
+            && self.model.lights.is_some()
+            && layout.includes(element, Some(&self.target.instance)))
+        .then_some(profile)
+    }
+
+    fn scene(&self, profile: SyncProfile, layout: &Layout) -> Option<Scene> {
         let lights = self.model.lights.as_ref()?;
         Some(Scene {
             kind: self.model.kind,
             lighting: self.settings.lighting,
-            shared: profile.enabled.then_some(profile),
+            shared: self.shared_profile(profile, layout),
             lights,
             awake: self.awake,
             dark: self.model.kind == Kind::Microphone && self.muted(),
         })
     }
 
-    fn update_leds(&mut self, profile: SyncProfile) {
-        let Some(scene) = self.scene(profile).filter(|s| self.ready() && s.active()) else {
+    fn update_leds(&mut self, profile: SyncProfile, layout: &Layout) {
+        let Some(scene) = self
+            .scene(profile, layout)
+            .filter(|s| self.ready() && s.active())
+        else {
             self.leds = None;
             return;
         };
@@ -149,7 +162,8 @@ pub struct Hub {
     /// Urządzenie pokazane w oknie.
     pub selected: usize,
     pub autostart: bool,
-    pub sync: SyncProfile,
+    sync: SyncProfile,
+    layout: Arc<Layout>,
     saved: Saved,
     hid: Sender<hid::Message>,
     audio: Sender<audio::Command>,
@@ -157,7 +171,7 @@ pub struct Hub {
 }
 
 impl Hub {
-    pub fn new(events: async_channel::Sender<Event>, sync: SyncProfile) -> Self {
+    pub fn new(events: async_channel::Sender<Event>) -> Self {
         let saved = config::load();
         let name = saved.last.split('@').next().unwrap_or_default();
         let last = MODELS.iter().find(|model| name == model.name);
@@ -169,7 +183,8 @@ impl Hub {
             devices: vec![previous],
             selected: 0,
             autostart: config::autostart(),
-            sync,
+            sync: SyncProfile::default(),
+            layout: Arc::default(),
             saved,
             hid: hid::spawn(events.clone()),
             audio: audio::spawn(events),
@@ -183,6 +198,11 @@ impl Hub {
 
     pub fn shown_mut(&mut self) -> &mut Device {
         &mut self.devices[self.selected]
+    }
+
+    pub fn shared_rgb(&self) -> bool {
+        let device = self.shown();
+        device.ready() && device.shared_profile(self.sync, &self.layout).is_some()
     }
 
     pub fn connected(&self) -> bool {
@@ -201,11 +221,20 @@ impl Hub {
     /// Zwraca true tylko wtedy, gdy okno i ikony wymagają odświeżenia.
     pub fn apply(&mut self, event: Event) -> bool {
         match event {
-            Event::Sync(profile) => {
-                self.sync = profile;
+            Event::Sync(profile, layout) => {
+                let moved_gradient = profile.mode
+                    == ngine_core::desk::SyncMode::Effect(ngine_core::config::Effect::Gradient)
+                    && self.layout != layout;
                 for device in &mut self.devices {
-                    device.update_leds(profile);
+                    let next = device.shared_profile(profile, &layout);
+                    if next != device.shared_profile(self.sync, &self.layout)
+                        || (moved_gradient && next.is_some())
+                    {
+                        device.update_leds(profile, &layout);
+                    }
                 }
+                self.sync = profile;
+                self.layout = layout;
             }
             Event::Connected { target, wireless } => {
                 if !target.alive() {
@@ -231,7 +260,7 @@ impl Hub {
                 }
                 let after = (device.awake, device.muted());
                 if before != after {
-                    device.update_leds(self.sync);
+                    device.update_leds(self.sync, &self.layout);
                 }
                 if after.0 && !before.0 {
                     self.send_motion(&target);
@@ -259,7 +288,7 @@ impl Hub {
         let settings = self.saved.profile(model, &key);
         let mut device = Device::from_target(target.clone(), key, settings);
         (device.connected, device.wireless, device.awake) = (true, wireless, !wireless);
-        device.update_leds(self.sync);
+        device.update_leds(self.sync, &self.layout);
         self.devices.push(device);
         let order = |model: &Model| MODELS.iter().position(|m| m.name == model.name);
         self.devices
@@ -369,10 +398,9 @@ impl Hub {
     }
 
     pub fn set_lighting(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Lighting)) {
-        let profile = self.sync;
-        let device = self.shown_mut();
+        let device = &mut self.devices[self.selected];
         change(&mut device.settings.lighting);
-        device.update_leds(profile);
+        device.update_leds(self.sync, &self.layout);
         self.save_later(cx);
     }
 
@@ -446,7 +474,69 @@ impl Drop for Hub {
 mod tests {
     use super::*;
     use crate::protocol::named;
+    use ngine_core::layout::Element;
     use std::sync::mpsc::channel;
+
+    #[test]
+    fn hiding_one_mouse_restores_its_local_animation_without_changing_the_profile() {
+        let model = named("Pulsefire Haste 2");
+        let mut layout = Layout::default();
+        layout.assign(Element::Mouse, "a", "Mysz 1");
+        layout.assign(Element::Mouse, "b", "Mysz 2");
+        let first = layout.slots(Element::Mouse).next().unwrap();
+        let fake = |id| {
+            let target = hid::Target::new(model, id, "fake");
+            let key = config::profile_key(model, id);
+            let mut device = Device::from_target(target, key, Settings::default());
+            device.connected = true;
+            device.awake = true;
+            device.settings.lighting.mode = lighting::Mode::Breathe;
+            device.settings.lighting.background = [0, 0, 70];
+            let (tx, rx) = channel();
+            device.leds = Some(tx);
+            (device, rx)
+        };
+        let (a, first_leds) = fake("a");
+        let (b, second_leds) = fake("b");
+        let profile = SyncProfile {
+            enabled: true,
+            ..Default::default()
+        };
+        assert!(
+            fake("not-on-map")
+                .0
+                .shared_profile(profile, &layout)
+                .is_none()
+        );
+        let mut hub = Hub {
+            devices: vec![a, b],
+            selected: 0,
+            autostart: false,
+            sync: SyncProfile::default(),
+            layout: Arc::default(),
+            saved: Saved::default(),
+            hid: channel().0,
+            audio: channel().0,
+            pending_save: None,
+        };
+        hub.apply(Event::Sync(profile, Arc::new(layout.clone())));
+        assert_eq!(first_leds.try_recv().unwrap().shared, Some(profile));
+        assert_eq!(second_leds.try_recv().unwrap().shared, Some(profile));
+        assert!(hub.shared_rgb());
+        layout.set_visible(first, false);
+        hub.apply(Event::Sync(profile, Arc::new(layout.clone())));
+        assert!(!hub.shared_rgb());
+        let restored = first_leds.try_recv().unwrap();
+        assert_eq!(restored.shared, None);
+        assert_eq!(restored.lighting.mode, lighting::Mode::Breathe);
+        assert_eq!(restored.lighting.background, [0, 0, 70]);
+        assert!(second_leds.try_recv().is_err());
+        layout.set_visible(first, true);
+        hub.apply(Event::Sync(profile, Arc::new(layout)));
+        assert!(hub.shared_rgb());
+        assert_eq!(first_leds.try_recv().unwrap().shared, Some(profile));
+        assert!(second_leds.try_recv().is_err());
+    }
 
     #[test]
     fn identical_mice_have_distinct_commands_events_and_led_workers() {
@@ -460,6 +550,7 @@ mod tests {
             selected: 0,
             autostart: false,
             sync: SyncProfile::default(),
+            layout: Arc::default(),
             saved: Saved::default(),
             hid,
             audio,
@@ -493,10 +584,10 @@ mod tests {
             enabled: true,
             ..Default::default()
         };
-        hub.apply(Event::Sync(sync));
+        hub.apply(Event::Sync(sync, Arc::default()));
         assert_eq!(rx_a.try_recv().unwrap().lighting.color, [255, 0, 0]);
         assert_eq!(rx_b.try_recv().unwrap().lighting.color, [0, 255, 0]);
-        hub.apply(Event::Sync(SyncProfile::default()));
+        hub.apply(Event::Sync(SyncProfile::default(), Arc::default()));
         assert!(hub.apply(Event::Change(b.clone(), Change::Battery(42))));
         assert_eq!(hub.devices[0].battery, None);
         assert_eq!(hub.devices[1].battery, Some(42));
@@ -522,16 +613,17 @@ mod tests {
             enabled: true,
             ..Default::default()
         };
-        device.update_leds(profile);
+        let layout = Layout::default();
+        device.update_leds(profile, &layout);
         assert_eq!(rx.try_recv().unwrap().shared, Some(profile));
         device.settings.lighting.mode = lighting::Mode::Solid;
         profile.enabled = false;
-        device.update_leds(profile);
+        device.update_leds(profile, &layout);
         let restored = rx.try_recv().unwrap();
         assert!(restored.shared.is_none());
         assert_eq!(restored.lighting, device.settings.lighting);
         device.settings.lighting.mode = lighting::Mode::Device;
-        device.update_leds(profile);
+        device.update_leds(profile, &layout);
         assert!(device.leds.is_none());
         assert!(matches!(
             rx.try_recv(),
@@ -546,14 +638,16 @@ mod tests {
         device.connected = true;
         let own = device.settings.lighting;
         let mut profile = SyncProfile::default();
-        assert!(!device.scene(profile).unwrap().active());
+        let mut layout = Layout::default();
+        layout.set_visible(ngine_core::layout::Element::Microphone, true);
+        assert!(!device.scene(profile, &layout).unwrap().active());
         profile.enabled = true;
-        let synced = device.scene(profile).unwrap();
+        let synced = device.scene(profile, &layout).unwrap();
         assert!(synced.active() && synced.shared == Some(profile));
         device.muted = true;
-        assert!(device.scene(profile).unwrap().dark);
+        assert!(device.scene(profile, &layout).unwrap().dark);
         profile.enabled = false;
-        assert!(!device.scene(profile).unwrap().active());
+        assert!(!device.scene(profile, &layout).unwrap().active());
         assert_eq!(device.settings.lighting, own);
     }
 
@@ -585,6 +679,7 @@ mod tests {
             selected: 0,
             autostart: false,
             sync: SyncProfile::default(),
+            layout: Arc::default(),
             saved: Saved::default(),
             hid,
             audio,

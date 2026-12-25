@@ -116,6 +116,10 @@ pub trait FieldEditor: WidgetHost {
     /// Klawisz dla edytowanego pola. `false`, gdy pole go nie chce.
     fn field_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) -> bool {
         let Some(field) = &mut self.field else {
+            if event.keystroke.key == "escape" && self.menu.take().is_some() {
+                cx.notify();
+                return true;
+            }
             return false;
         };
         if matches!(event.keystroke.key.as_str(), "enter" | "escape" | "tab") {
@@ -289,8 +293,9 @@ pub fn text_field<P: WidgetHost>(
         .absolute()
         .size_full()
     });
+    use crate::spatial::Spatial;
     row()
-        .id(id.clone())
+        .spatial_id(id.clone(), cx)
         .relative()
         .min_w_0()
         .overflow_hidden()

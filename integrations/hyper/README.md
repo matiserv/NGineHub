@@ -69,6 +69,17 @@ mają osobne identyfikatory i mogą pojawić się jako dwa wpisy. Jednoczesna ob
 kilku identycznych mikrofonów lub słuchawek pozostaje ograniczona do jednej sztuki
 ze względu na niezależne identyfikatory urządzeń audio w Windows.
 
+### Wspólne RGB i lokalne tło
+
+Wspólne RGB obejmuje tylko sprzęt widoczny na zapisanej mapie 2D. Ukrycie urządzenia
+przywraca jego lokalny tryb. Przy ustawieniu fabrycznym HyperNgine przestaje wysyłać
+kolory. Pokazanie urządzenia ponownie dołącza je do synchronizacji.
+
+W trybach oddychania, fali i Biurka możesz ustawić osobno kolor efektu i tła.
+Pasek pod nimi pokazuje jeden cykl lokalnej animacji. Kolory zapisują się w profilu
+urządzenia, także gdy jest ono chwilowo sterowane przez Wspólne RGB. Czarne tło
+zachowuje wygaszanie ze starszych profili. Jednobarwne diody nie mają wyboru barw.
+
 ## Czego brakuje
 
 - **Alloy MKW100**: kolor trzeba by zapisywać w pamięci klawiatury przy każdej zmianie.

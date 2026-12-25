@@ -6,7 +6,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use ngine_core::config::Rgb;
-use ngine_core::desk::{Point, RIPPLE_LIFETIME, SyncClock, SyncFrame, SyncMode, SyncProfile, wave};
+use ngine_core::desk::{Point, RIPPLE_LIFETIME, SyncClock, SyncFrame, SyncProfile, wave_on};
 use ngine_core::hid::HidDevice;
 use ngine_core::keys::Key;
 use ngine_core::layout::{Element, Layout, LayoutCache};
@@ -71,7 +71,13 @@ fn run(target: hid::Target, mut scene: Scene, rx: Receiver<Scene>) {
                 let now = Instant::now();
                 if let Some(profile) = scene.shared.filter(|_| !scene.dark) {
                     let clock = clock.get_or_insert_default();
-                    frames.shared = Some(clock.frame_for(profile));
+                    let frame = clock.frame_for(profile);
+                    let element = ngine_ui::DeviceKind::from(scene.kind).art();
+                    // Zegar może zauważyć ukrycie myszy tuż przed panelem.
+                    // Do otrzymania lokalnej sceny wstrzymujemy raporty USB.
+                    if !frames.accept_frame(frame, element) {
+                        return Some(Duration::from_millis(250));
+                    }
                 } else {
                     clock = None;
                     frames.shared = None;
@@ -147,18 +153,18 @@ impl Scene {
 
     fn animated(&self) -> bool {
         if let Some(profile) = self.shared {
-            return !self.dark && profile.mode != SyncMode::Solid && profile.brightness > 0.0;
+            return !self.dark && profile.mode.animated() && profile.brightness > 0.0;
         }
         self.lighting.mode.animated()
             && !self.dark
             && self.lighting.brightness > 0.0
-            && (!self.lights.color || self.lighting.color != [0; 3])
+            && (!self.lights.color || self.lighting.color != self.lighting.background)
     }
 
     fn reactive(&self) -> bool {
-        let desk = self.shared.map_or(self.lighting.mode == Mode::Desk, |p| {
-            p.mode == SyncMode::Desk
-        });
+        let desk = self
+            .shared
+            .map_or(self.lighting.mode == Mode::Desk, |p| p.mode.reactive());
         desk && self.animated()
     }
 
@@ -184,6 +190,24 @@ struct Frames {
 }
 
 impl Frames {
+    fn accept_frame(&mut self, frame: SyncFrame, element: Element) -> bool {
+        if !frame.layout.includes(element, self.instance.as_deref()) {
+            return false;
+        }
+        // Gradient nie ma własnego zegara animacji. Zmiana geometrii jest
+        // dla niego takim samym powodem przeliczenia kolorów jak zmiana profilu.
+        if !frame.profile.mode.animated()
+            && self
+                .shared
+                .as_ref()
+                .is_some_and(|old| old.layout != frame.layout)
+        {
+            self.next = Duration::ZERO;
+        }
+        self.shared = Some(frame);
+        true
+    }
+
     fn change_scene(&mut self, old: &Scene, new: &Scene) {
         if old.shared != new.shared || old.lighting != new.lighting || old.dark != new.dark {
             self.next = Duration::ZERO;
@@ -342,13 +366,7 @@ fn render_with_sync(
     instance: Option<&str>,
 ) -> Vec<Packet> {
     let lights = scene.lights;
-    let element = match scene.kind {
-        Kind::Keyboard => Element::Keyboard,
-        Kind::Mouse => Element::Mouse,
-        Kind::Mousepad => Element::Mousepad,
-        Kind::Microphone => Element::Microphone,
-        Kind::Headset => Element::Headset,
-    };
+    let element = ngine_ui::DeviceKind::from(scene.kind).art();
     let color = |index: usize, led: &u8| {
         if scene.dark {
             return [0; 3];
@@ -367,13 +385,9 @@ fn render_with_sync(
         }
         if scene.lighting.mode == Mode::Desk {
             let at = led_point(layout, element, instance, lights, index, position);
-            let [r, g, b] = if lights.color {
-                scene.lighting.color
-            } else {
-                [255, 0, 0]
-            };
+            let (effect, background) = scene.lighting.palette(lights.color);
             let Rgb(r, g, b) =
-                wave(layout, at, events, Rgb(r, g, b)).scale(scene.lighting.brightness);
+                wave_on(layout, at, events, effect, background).scale(scene.lighting.brightness);
             return [r, g, b];
         }
         let phase = position * lights.wave;
@@ -548,6 +562,7 @@ mod tests {
     use super::*;
     use crate::models::MODELS;
     use crate::protocol::named;
+    use ngine_core::desk::SyncMode;
     use ngine_core::desk::WAVE_SPEED;
 
     fn scene(name: &str, mode: Mode) -> Scene {
@@ -559,6 +574,7 @@ mod tests {
                 brightness: 0.5,
                 speed: 0.5,
                 color: [200, 100, 0],
+                background: [0; 3],
             },
             lights: named(name).lights.as_ref().unwrap(),
             awake: true,
@@ -700,6 +716,22 @@ mod tests {
         input.sample(end, || Some(2), |_| false);
         assert!(input.moment.presses.is_empty());
         input.sample(end + SAMPLE, || Some(2), |_| panic!("idle scan"));
+    }
+
+    #[test]
+    fn desk_and_breathing_use_local_background_even_with_black_foreground() {
+        for mode in [Mode::Desk, Mode::Breathe, Mode::Wave] {
+            let mut scene = scene("Pulsefire Raid", mode);
+            scene.lighting.color = [0; 3];
+            scene.lighting.background = [50, 80, 120];
+            assert!(scene.animated());
+            let preview = scene.lighting.preview(0.0, true);
+            let first = &sent(&scene, 0.)[0][2..5];
+            assert_eq!(first, [25, 40, 60]);
+            assert_eq!(first, [preview.0, preview.1, preview.2]);
+            scene.dark = true;
+            assert_eq!(&sent(&scene, 0.)[0][2..5], [0; 3]);
+        }
     }
 
     #[test]
@@ -852,6 +884,25 @@ mod tests {
         frames.next = Duration::ZERO;
         frames.update(&scene, SAMPLE, &[], |_| true).unwrap();
         assert_eq!(frames.packets, frame(&scene, 0.0));
+    }
+
+    #[test]
+    fn a_moved_static_gradient_is_resampled_and_hidden_devices_ignore_the_frame() {
+        let profile = SyncProfile {
+            mode: SyncMode::Effect(ngine_core::config::Effect::Gradient),
+            enabled: true,
+            ..Default::default()
+        };
+        let mut frames = Frames::default();
+        let mut layout = Layout::default();
+        let frame = |layout: &Layout| SyncFrame::new(profile, layout.clone(), vec![], 0);
+        assert!(frames.accept_frame(frame(&layout), Element::Mouse));
+        frames.next = SAMPLE;
+        layout.move_to(Element::Mouse, 14., 18.);
+        assert!(frames.accept_frame(frame(&layout), Element::Mouse));
+        assert_eq!(frames.next, Duration::ZERO);
+        layout.set_visible(Element::Mouse, false);
+        assert!(!frames.accept_frame(frame(&layout), Element::Mouse));
     }
 
     #[test]

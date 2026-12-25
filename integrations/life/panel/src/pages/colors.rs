@@ -65,10 +65,25 @@ pub fn keyboard(gadget: &Gadget, colors: &KeyColors, panel: &Panel, cx: &mut Cx)
             .children(keys)
     });
     let (all, clear) = (gadget.id.clone(), gadget.id.clone());
+    let id = gadget.id.clone();
+    let background = background_field(
+        format!("{id}-key-background"),
+        colors.base,
+        panel,
+        cx,
+        move |panel, color, cx| {
+            edit(panel, &id, cx, |s| {
+                if let Some(keys) = &mut s.colors {
+                    keys.base = color;
+                }
+            });
+        },
+    );
     column()
         .gap_4()
         .children(board)
         .children((!others.is_empty()).then(|| div().flex().flex_wrap().gap_2().children(others)))
+        .child(background)
         .child(
             row()
                 .gap_3()

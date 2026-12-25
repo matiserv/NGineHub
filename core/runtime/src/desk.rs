@@ -26,6 +26,19 @@ pub struct Point {
 
 /// Punkt diody jest już na biurku, a naciśnięcia są lokalne dla klawiatury.
 pub fn wave(layout: &Layout, at: Point, events: &[Spark], color: Rgb) -> Rgb {
+    wave_on(layout, at, events, color, Rgb::default())
+}
+
+pub fn wave_on(layout: &Layout, at: Point, events: &[Spark], color: Rgb, background: Rgb) -> Rgb {
+    let level = wave_level(layout, at, events);
+    if background == Rgb::default() {
+        color.scale(0.04 + level * 0.96)
+    } else {
+        background.mix(color, level)
+    }
+}
+
+pub fn wave_level(layout: &Layout, at: Point, events: &[Spark]) -> f32 {
     let mut level = 0.0_f32;
     for event in events
         .iter()
@@ -36,7 +49,7 @@ pub fn wave(layout: &Layout, at: Point, events: &[Spark], color: Rgb) -> Rgb {
         let edge = (distance - WAVE_SPEED * event.age).abs();
         level = level.max(1.0 - edge / 3.5);
     }
-    color.scale(0.04 + level * 0.96)
+    level
 }
 
 #[cfg(test)]

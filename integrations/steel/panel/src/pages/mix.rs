@@ -5,7 +5,7 @@ use gpui::{
     canvas, div, point, prelude::FluentBuilder, px, rgb,
 };
 use steelngine_core::cable::{self, Use};
-use steelngine_core::config::{Channel, Config, program_key};
+use steelngine_core::config::{Channel, ChatMixSource, Config, program_key};
 use steelngine_core::{Command, Health};
 
 use crate::link;
@@ -27,6 +27,20 @@ impl Which {
     }
 }
 
+pub fn audio_toggle(panel: &Panel, cx: &mut Cx) -> gpui::Div {
+    panel_box().child(switch(
+        "audio-enabled",
+        ngine_core::t!("steel.audio.enabled"),
+        ngine_core::t!("steel.audio.hint"),
+        panel.config.audio_enabled,
+        cx,
+        |panel, cx| {
+            panel.edit(cx, |c| c.audio_enabled = !c.audio_enabled);
+            panel.watch();
+        },
+    ))
+}
+
 pub fn page(panel: &Panel, cx: &mut Cx) -> AnyElement {
     column()
         .gap_4()
@@ -37,20 +51,21 @@ pub fn page(panel: &Panel, cx: &mut Cx) -> AnyElement {
         .child(
             div()
                 .flex()
+                .items_start()
+                .gap_4()
+                .child(control(panel, cx).flex_1().min_w_0())
+                .child(output(panel, cx).flex_1().min_w_0()),
+        )
+        .child(
+            div()
+                .flex()
                 .gap_4()
                 .child(channel(panel, Which::Game, cx))
                 .child(dial(panel, cx))
                 .child(channel(panel, Which::Chat, cx)),
         )
         .child(programs(panel, cx))
-        .child(
-            div()
-                .flex()
-                .items_start()
-                .gap_4()
-                .child(behaviour(panel, cx).flex_1().min_w_0())
-                .child(output(panel, cx).flex_1().min_w_0()),
-        )
+        .child(behaviour(panel, cx))
         .child(wires(panel, cx))
         .child(
             card("SteelSeries Sonar")
@@ -66,13 +81,63 @@ pub fn page(panel: &Panel, cx: &mut Cx) -> AnyElement {
         .into_any_element()
 }
 
+fn control(panel: &Panel, cx: &mut Cx) -> gpui::Div {
+    let channels = &panel.config.channels;
+    let balance = channels.balance.clamp(-100, 100);
+    let control = card("ChatMix").child(choices(
+        "chatmix-source",
+        channels.mix_source,
+        &[
+            (ChatMixSource::Slider, ngine_core::t!("steel.mix.software")),
+            (ChatMixSource::Dial, ngine_core::t!("steel.mix.hardware")),
+        ],
+        cx,
+        |panel, source, cx| panel.edit(cx, |c| c.channels.mix_source = source),
+    ));
+    if channels.mix_source == ChatMixSource::Dial {
+        return control.child(hint(ngine_core::t!("steel.mix.hardware_hint")));
+    }
+    let label = match balance.cmp(&0) {
+        std::cmp::Ordering::Less => ngine_core::t!("steel.eq.game"),
+        std::cmp::Ordering::Greater => ngine_core::t!("steel.eq.chat"),
+        std::cmp::Ordering::Equal => "",
+    };
+    control.child(
+        row()
+            .gap_3()
+            .child(div().flex_1().min_w_0().child(slider(
+                "chatmix-balance",
+                ngine_core::t!("steel.mix.balance"),
+                (balance + 100) as f32 / 200.0,
+                format!("{label} {}%", balance.abs()),
+                ACCENT,
+                panel,
+                cx,
+                |panel, value, cx| {
+                    panel.edit(cx, |c| {
+                        c.channels.balance = (value * 200.0 - 100.0).round() as i16
+                    });
+                },
+            )))
+            .child(button(
+                "chatmix-center",
+                ngine_core::t!("steel.mix.reset_balance"),
+                balance != 0,
+                cx,
+                |panel, cx| panel.edit(cx, |c| c.channels.balance = 0),
+            )),
+    )
+}
+
 const DIAL_WIDTH: f32 = 330.0;
 const DIAL_HEIGHT: f32 = 200.0;
 
 /// Tarcza: łuk Gry z lewej, Czatu z prawej i wskazówka pokrętła.
 fn dial(panel: &Panel, _: &mut Cx) -> impl IntoElement + use<> {
-    let (game, chat) = panel.state.chatmix;
-    let connected = panel.state.nova.is_some() || panel.dialing();
+    let (game, chat) = panel.config.chatmix(panel.state.chatmix);
+    let connected = panel.config.channels.mix_source == ChatMixSource::Slider
+        || panel.state.nova.is_some()
+        || panel.dialing();
     let balance = (chat as f32 - game as f32) / 100.0;
     let levels = (panel.meters.game, panel.meters.chat);
     let drawing = canvas(
@@ -487,7 +552,10 @@ fn behaviour(panel: &Panel, cx: &mut Cx) -> gpui::Div {
 
 /// Wirtualne kable: co który niesie i co z tym zrobić w innych programach.
 fn wires(panel: &Panel, cx: &mut Cx) -> impl IntoElement + use<> {
-    let cables = cable::find(&panel.state.outputs, &panel.state.inputs);
+    let cables: Vec<_> = cable::find(&panel.state.outputs, &panel.state.inputs)
+        .into_iter()
+        .filter(|c| Some(&c.entrance.id) != panel.config.channels.output.as_ref())
+        .collect();
     let empty = cables.is_empty();
     let has_vb = cables
         .iter()
@@ -546,9 +614,7 @@ fn vb_cable(cx: &mut Cx) -> impl IntoElement + use<> {
         ngine_core::t!("steel.mix.site"),
         true,
         cx,
-        |_, _| {
-            link::open_page("https://vb-audio.com/Cable/");
-        },
+        |panel, _| panel.with_engine(|_| link::open_page("https://vb-audio.com/Cable/")),
     );
     column()
         .gap_3()
@@ -560,7 +626,11 @@ fn vb_cable(cx: &mut Cx) -> impl IntoElement + use<> {
 fn output(panel: &Panel, cx: &mut Cx) -> gpui::Div {
     let channels = &panel.config.channels;
     let outputs = &panel.state.outputs;
-    let real = outputs.iter().filter(|d| !d.is_virtual).cloned().collect();
+    let available = outputs
+        .iter()
+        .filter(|device| cable::use_of(&panel.config, &device.id) == Use::Free)
+        .cloned()
+        .collect();
     let cable = channels.game.device.is_some() || channels.chat.device.is_some();
     card(ngine_core::t!("steel.mix.output"))
         .child(device_select(
@@ -568,7 +638,7 @@ fn output(panel: &Panel, cx: &mut Cx) -> gpui::Div {
             ngine_core::t!("steel.mix.headset"),
             ngine_core::t!("steel.macro.unselected"),
             &channels.output,
-            real,
+            available,
             panel,
             cx,
             |panel, id, cx| panel.edit(cx, |c| c.channels.output = id),

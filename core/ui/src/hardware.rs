@@ -8,7 +8,16 @@ use ngine_core::{
     openrgb::{Controller, Family, Session, StartError},
     t,
 };
-use std::sync::Arc;
+use serde::{Deserialize, Serialize};
+use std::{
+    cell::RefCell,
+    fs::{self, File},
+    io::{self, Read},
+    path::{Path, PathBuf},
+    rc::Rc,
+    sync::Arc,
+    time::Duration,
+};
 
 pub struct Reading {
     pub kind: crate::DeviceKind,
@@ -32,6 +41,144 @@ pub struct Hardware {
     pub read: fn() -> Result<Vec<Reading>, &'static str>,
     pub matches: fn(&Controller) -> bool,
     pub position: fn(&Controller) -> ngine_core::layout::Element,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct Colors {
+    test: Rgb,
+    background: Rgb,
+}
+
+impl Default for Colors {
+    fn default() -> Self {
+        Self {
+            test: Rgb(255, 108, 48),
+            background: Rgb::default(),
+        }
+    }
+}
+
+/// Indeks w OpenRGB może się zmienić po F5. Rozmiar strefy ARGB
+/// również nie identyfikuje kontrolera.
+#[derive(Serialize, Deserialize)]
+struct Saved {
+    vendor: String,
+    name: String,
+    location: String,
+    kind: u32,
+    colors: Colors,
+}
+
+impl Saved {
+    fn matches(&self, device: &Controller) -> bool {
+        self.kind == device.kind
+            && self.vendor == device.vendor
+            && self.name == device.name
+            && self.location == device.location
+    }
+}
+
+#[derive(Default)]
+struct Palette {
+    saved: Vec<Saved>,
+    dirty: bool,
+    error: bool,
+}
+
+impl Palette {
+    const LIMIT: u64 = 256 * 1024;
+
+    fn path(family: Family) -> io::Result<PathBuf> {
+        let local = std::env::var_os("LOCALAPPDATA")
+            .map(PathBuf::from)
+            .filter(|root| root.is_absolute())
+            .ok_or(io::ErrorKind::NotFound)?;
+        let file = match family {
+            Family::Gigabyte => "gigabyte-rgb.json",
+            Family::Gainward => "gainward-rgb.json",
+        };
+        Ok(local.join("NGineHub").join(file))
+    }
+
+    fn read(path: &Path) -> io::Result<Self> {
+        let file = match File::open(path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Self::default()),
+            Err(error) => return Err(error),
+        };
+        let mut bytes = Vec::new();
+        file.take(Self::LIMIT + 1).read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > Self::LIMIT {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        Ok(Self {
+            saved: serde_json::from_slice(&bytes)?,
+            ..Self::default()
+        })
+    }
+
+    fn write(&self, path: &Path) -> io::Result<()> {
+        let folder = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
+        fs::create_dir_all(folder)?;
+        let mut temp = tempfile::NamedTempFile::new_in(folder)?;
+        serde_json::to_writer_pretty(temp.as_file_mut(), &self.saved)?;
+        if temp.as_file().metadata()?.len() > Self::LIMIT {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        temp.persist(path).map_err(|why| why.error)?;
+        Ok(())
+    }
+
+    fn flush(&mut self, family: Family) {
+        if std::mem::take(&mut self.dirty) {
+            self.error = Self::path(family)
+                .and_then(|path| self.write(&path))
+                .is_err();
+        }
+    }
+
+    fn get(&self, device: &Controller) -> Colors {
+        self.saved
+            .iter()
+            .find(|saved| saved.matches(device))
+            .map(|saved| saved.colors)
+            .unwrap_or_default()
+    }
+
+    fn set(&mut self, device: &Controller, colors: Colors) {
+        if let Some(saved) = self.saved.iter_mut().find(|saved| saved.matches(device)) {
+            saved.colors = colors;
+        } else {
+            self.saved.push(Saved {
+                kind: device.kind,
+                vendor: device.vendor.clone(),
+                name: device.name.clone(),
+                location: device.location.clone(),
+                colors,
+            });
+        }
+        self.dirty = true;
+    }
+}
+
+/// Widok kategorii i widok całej integracji współdzielą ostatnie zmiany
+/// nawet wtedy, gdy przełączenie nastąpiło w trakcie przeciągania próbnika.
+#[derive(Default)]
+struct Palettes([Option<Rc<RefCell<Palette>>>; 2]);
+impl gpui::Global for Palettes {}
+
+fn palette(family: Family, cx: &mut App) -> Rc<RefCell<Palette>> {
+    cx.default_global::<Palettes>().0[family as usize]
+        .get_or_insert_with(|| {
+            let colors = Palette::path(family)
+                .and_then(|path| Palette::read(&path))
+                .unwrap_or_else(|_| Palette {
+                    error: true,
+                    ..Palette::default()
+                });
+            Rc::new(RefCell::new(colors))
+        })
+        .clone()
 }
 
 #[derive(Default)]
@@ -68,9 +215,15 @@ struct Panel {
     snapshot: Snapshot,
     state: State,
     driver: driver::Driver,
-    color: Rgb,
+    palette: Rc<RefCell<Palette>>,
     labels: std::collections::BTreeSet<String>,
     save_failed: bool,
+}
+
+impl Drop for Panel {
+    fn drop(&mut self) {
+        self.palette.borrow_mut().flush(self.hardware.family);
+    }
 }
 
 impl std::ops::Deref for Panel {
@@ -110,10 +263,14 @@ pub fn mount(
             snapshot: Snapshot::default(),
             state: State::Ready,
             driver: driver::Driver::new(),
-            color: Rgb(255, 108, 48),
+            palette: palette(hardware.family, cx),
             labels: labels.lines().map(String::from).collect(),
             save_failed: false,
         };
+        cx.observe_global::<crate::host::Refresh>(Panel::refresh)
+            .detach();
+        cx.observe_global::<crate::sync::Services>(|_, cx| cx.notify())
+            .detach();
         panel.refresh(cx);
         panel
     })
@@ -133,7 +290,9 @@ impl Panel {
         if self.busy() {
             return;
         }
+        self.close_picker();
         self.state = State::Reading;
+        cx.notify();
         let read = self.hardware.read;
         let check_usb = self.hardware.family == Family::Gigabyte;
         cx.spawn(async move |panel, cx| {
@@ -169,7 +328,6 @@ impl Panel {
         if self.busy() {
             return;
         }
-        self.page = Page::Lighting;
         self.state = State::Connecting;
         let Hardware {
             family, matches, ..
@@ -212,21 +370,69 @@ impl Panel {
         .detach();
     }
 
-    fn send(&mut self, index: usize, cx: &mut Context<Self>) {
+    fn close_picker(&mut self) {
+        self.menu = None;
+        self.field = None;
+        self.dragging = None;
+    }
+
+    fn pick(&mut self, device: &Controller, color: Rgb, background: bool, cx: &mut Context<Self>) {
+        if !self.snapshot.devices.contains(device) {
+            return;
+        }
+        let mut palette = self.palette.borrow_mut();
+        let mut colors = palette.get(device);
+        if background {
+            colors.background = color;
+        } else {
+            colors.test = color;
+        }
+        let pending = palette.dirty;
+        palette.set(device, colors);
+        if !self.busy() {
+            self.state = State::Ready;
+        }
+        if pending {
+            return;
+        }
+        // Przeciąganie próbnika zmienia podgląd od razu. Na dysk trafia
+        // ostatnia wartość z krótkiej serii zmian i zawsze ta z zamknięcia.
+        cx.spawn(async move |panel, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(250))
+                .await;
+            let _ = panel.update(cx, |panel, cx| {
+                panel.palette.borrow_mut().flush(panel.hardware.family);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn send(&mut self, index: usize, device: &Controller, color: Rgb, cx: &mut Context<Self>) {
         if self.busy() {
             return;
         }
-        let Some(device) = self.snapshot.devices.get(index).cloned() else {
+        let part = (self.hardware.position)(device);
+        if self.snapshot.devices.get(index) != Some(device) {
+            return;
+        }
+        let Some(manual) = cx.global::<crate::sync::Services>().manual(
+            self.integration.id,
+            self.hardware.family,
+            part,
+        ) else {
             return;
         };
+        let device = device.clone();
         let Some(session) = self.snapshot.session.clone() else {
             return;
         };
-        let color = self.color;
+        self.close_picker();
         self.state = State::Applying(index);
         cx.spawn(async move |panel, cx| {
             let sent = cx
-                .background_spawn(async move { session.set_color(&device, color).is_ok() })
+                .background_spawn(async move { manual.send(&session, &device, color) })
                 .await;
             let _ = panel.update(cx, |panel, cx| {
                 panel.state = if sent {
@@ -290,6 +496,64 @@ impl Panel {
         rows.when(self.save_failed, |v| v.child(warning(t!("hub.save_error"))))
     }
 
+    fn color_controls(
+        &self,
+        index: usize,
+        device: &Controller,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let services = cx.global::<crate::sync::Services>();
+        let part = (self.hardware.position)(device);
+        let shared = services.controls(self.integration.id, part);
+        let mut controls = column().gap_2();
+        if shared {
+            controls = controls.child(hint(t!("hub.sync.override")));
+        } else if services.excluded(part) {
+            controls = controls.child(hint(t!("hub.sync.excluded")));
+        }
+        let colors = self.palette.borrow().get(device);
+        let device = Rc::new(device.clone());
+        let enabled = !self.busy() && !shared;
+        let mut group = row().gap_4().flex_wrap();
+        for background in [false, true] {
+            let id = if background { "base" } else { "test" };
+            let current = if background {
+                colors.background
+            } else {
+                colors.test
+            };
+            let target = device.clone();
+            let pick = move |panel: &mut Self, color, cx: &mut Context<Self>| {
+                panel.pick(&target, color, background, cx);
+            };
+            let field_id = format!("color-{id}-{index}");
+            let (field, label) = if background {
+                (
+                    background_field(field_id, current, self, cx, pick),
+                    t!("hub.rgb.base"),
+                )
+            } else {
+                (
+                    labeled(
+                        t!("hub.rgb.color"),
+                        color_field(field_id, current, self, cx, pick),
+                    ),
+                    t!("hub.rgb.apply"),
+                )
+            };
+            let target = device.clone();
+            let send = button(
+                format!("apply-{id}-{index}"),
+                label,
+                enabled,
+                cx,
+                move |panel, cx| panel.send(index, &target, current, cx),
+            );
+            group = group.child(row().gap_2().items_end().child(field).child(send));
+        }
+        controls.child(group)
+    }
+
     fn lighting(&self, cx: &mut Context<Self>) -> gpui::Div {
         let mut rows = card(t!("hub.rgb.title"));
         if matches!(self.state, State::Connecting) {
@@ -311,7 +575,10 @@ impl Panel {
                     t!("hub.rgb.connect"),
                     !self.busy(),
                     cx,
-                    Self::connect,
+                    |panel, cx| {
+                        panel.page = Page::Lighting;
+                        panel.connect(cx);
+                    },
                 )));
         }
         if self.snapshot.devices.is_empty() {
@@ -322,22 +589,12 @@ impl Panel {
             };
             return rows.child(warning(message));
         }
-        if cx
-            .global::<crate::sync::Services>()
-            .status(self.integration.id)
-            == Some(crate::sync::Status::Active)
-        {
-            return rows.child(hint(t!("hub.sync.override")));
+        rows = rows
+            .child(hint(t!("hub.rgb.info")))
+            .child(hint(t!("hub.rgb.base_hint")));
+        if self.palette.borrow().error {
+            rows = rows.child(warning(t!("hub.save_error")));
         }
-        rows = rows.child(hint(t!("hub.rgb.info"))).child(labeled(
-            t!("hub.rgb.color"),
-            color_field("color", self.color, self, cx, |panel, color, _| {
-                panel.color = color;
-                if !panel.busy() {
-                    panel.state = State::Ready;
-                }
-            }),
-        ));
         for (i, device) in self.snapshot.devices.iter().enumerate() {
             let text = format!("{} · {} LED", device.location, device.leds);
             let name = if self.snapshot.readings.len() == 1
@@ -348,19 +605,10 @@ impl Panel {
             } else {
                 device.name.clone()
             };
-            rows = rows.child(divider()).child(
-                row()
-                    .gap_4()
-                    .justify_between()
-                    .child(column().min_w_0().child(name).child(hint(text)))
-                    .child(button(
-                        format!("apply-{i}"),
-                        t!("hub.rgb.apply"),
-                        !self.busy(),
-                        cx,
-                        move |panel, cx| panel.send(i, cx),
-                    )),
-            );
+            rows = rows
+                .child(divider())
+                .child(column().min_w_0().child(name).child(hint(text)))
+                .child(self.color_controls(i, device, cx));
             rows = match self.state {
                 State::Sent(n) if n == i => {
                     rows.child(hint(t!("hub.rgb.sent")).text_color(rgb(GOOD)))
@@ -405,7 +653,10 @@ impl Render for Panel {
             ],
             self.page,
             cx,
-            |panel, page, _| panel.page = page,
+            |panel, page, _| {
+                panel.close_picker();
+                panel.page = page;
+            },
         );
         let mut content = panel_page().child(head);
         if matches!(self.state, State::Reading) {
@@ -460,5 +711,58 @@ impl Render for Panel {
             .when(self.driver.confirming(), |root| {
                 root.child(self.driver_dialog(cx))
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn both_colors_survive_refresh_and_identical_controllers_do_not_share_them() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("colors.json");
+        let board = |location: &str| Controller {
+            vendor: "Gigabyte".into(),
+            name: "RGB Fusion".into(),
+            location: location.into(),
+            kind: 0,
+            leds: 8,
+        };
+        let mut a = board("USB A");
+        let b = board("USB B");
+        let mut palette = Palette::read(&path).unwrap();
+        let mut colors = Colors {
+            test: Rgb(7, 8, 9),
+            background: Rgb(18, 30, 50),
+        };
+        palette.set(&a, colors);
+        palette.write(&path).unwrap();
+        let mut changed = Palette::read(&path).unwrap();
+        assert_eq!(changed.get(&a), colors);
+        assert_eq!(changed.get(&b), Colors::default());
+        let other = Colors {
+            test: Rgb(5, 6, 7),
+            background: Rgb(12, 13, 14),
+        };
+        changed.set(&b, other);
+        colors.test = Rgb(255, 0, 0);
+        changed.set(&a, colors);
+        changed.write(&path).unwrap();
+        let restored = Palette::read(&path).unwrap();
+        a.leds = 14;
+        assert_eq!(restored.get(&b), other);
+        assert_eq!(restored.get(&a), colors);
+        assert_eq!(restored.saved.len(), 2);
+    }
+
+    #[test]
+    fn corrupt_palette_is_reported_instead_of_applying_wrong_colors() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("colors.json");
+        fs::write(&path, "[{").unwrap();
+        assert!(Palette::read(&path).is_err());
+        fs::write(&path, vec![b' '; Palette::LIMIT as usize + 1]).unwrap();
+        assert!(Palette::read(&path).is_err());
     }
 }

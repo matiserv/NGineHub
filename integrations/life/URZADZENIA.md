@@ -83,7 +83,9 @@ również przez obsługiwane odbiorniki. Urządzenie musi zgłosić stały kolor
 wszystkich strefach i zaakceptować sterowanie światłami z komputera. Sprzęt
 wymagający przełączenia profilu w pamięci może odmówić takiego polecenia.
 Strefy dostają kolor ze środka urządzenia na biurku. Silnik pomija powtórki
-i po wyłączeniu synchronizacji przywraca lokalny efekt lub oddaje sterowanie
+i uwzględnia tylko egzemplarze widoczne na mapie 2D. Każda mysz ma osobny
+identyfikator, także za odbiornikiem. Po ukryciu urządzenia na mapie lub
+wyłączeniu synchronizacji silnik przywraca lokalny efekt albo oddaje sterowanie
 urządzeniu. Testy z symulacją HID++
 sprawdzają, że zmiana trafia wyłącznie do RAM. Dla
 [8070](https://github.com/mevdschee/logirgb/blob/main/research/8070-color-led-effects.md)
@@ -91,6 +93,15 @@ w wersjach 1–5 bajt 12 funkcji 3 ma wartość 0. Dla
 [8071](https://github.com/mevdschee/logirgb/blob/main/research/8071-rgb-effects.md)
 w wersjach 1–4 bajt 12 funkcji 1 ma wartość 1. Działanie na konkretnej rewizji
 sprzętu wymaga potwierdzenia.
+
+### Lokalne tło świateł
+
+W trybach „Oddech” i „Zmiana kolorów” LifeNgine zapisuje kolor tła w profilu
+aplikacji dla konkretnego urządzenia. Czerń korzysta ze sprzętowego efektu.
+Przy innym tle silnik wylicza kolejne kolory i wysyła je wyłącznie do RAM,
+o ile urządzenie obsługuje opisane wyżej polecenia. Podgląd pokazuje jeden
+cykl od lewej do prawej. Na klawiaturze w trybie „Każdy klawisz osobno”
+zmiana tła dotyczy tylko klawiszy bez własnego koloru.
 
 ### Rozpoznawanie urządzeń w hubie
 

@@ -362,5 +362,7 @@
   "life.direction.right": "rechts",
   "life.keys.space": "Leertaste",
   "life.keys.hid": "Taste {hid}",
-  "life.keys.vk": "Taste {vk}"
+  "life.keys.vk": "Taste {vk}",
+  "life.gadgets.background_note": "Der Hintergrund der Animation erfordert, dass LifeNgine läuft. Das Gerät speichert nur den Herstellereffekt.",
+  "life.gadgets.background_unavailable": "Dieses Gerät unterstützt keinen softwaregesteuerten Animationshintergrund."
 }

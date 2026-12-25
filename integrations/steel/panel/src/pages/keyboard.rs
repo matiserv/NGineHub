@@ -35,6 +35,11 @@ pub fn page(panel: &Panel, cx: &mut Cx) -> AnyElement {
         .gap_4()
         .child(heading(ngine_core::t!("steel.panel.keyboard"), note))
         .children(untested(panel.state.keyboard))
+        .children(lighting::sync_hint(
+            lighting::Target::Keyboard,
+            &panel.config.keyboard.lighting,
+            panel,
+        ))
         .child(keys(panel, model, cx))
         .child(
             div()
@@ -135,9 +140,7 @@ fn keys(panel: &Panel, model: &'static Model, cx: &mut Cx) -> impl IntoElement +
             let hid = key.hid;
             // Kapturek jest czarny, a świeci spod niego i przez literę.
             let glow = Rgb(18, 19, 22).mix(color, 0.32);
-            let letter = Rgb(110, 114, 122)
-                .mix(color, 0.85)
-                .mix(Rgb(255, 255, 255), 0.15);
+            let letter = color.mix(Rgb(255, 255, 255), 0.53);
             row()
                 .id(key.name)
                 .absolute()

@@ -240,10 +240,11 @@ fn editor(
         let set = |panel: &mut Panel, light: Light, cx: &mut Cx| {
             change(panel, cx, |s| s.light = Some(light));
         };
-        let known = Effect::ALL
+        let known: Vec<_> = Effect::ALL
             .into_iter()
-            .filter(|(effect, _)| gadget.effects.contains(effect));
-        let known: Vec<_> = known.collect();
+            .filter(|effect| gadget.effects.contains(effect))
+            .map(|effect| (effect, effect.label()))
+            .collect();
         let effects = tiles(&format!("{prefix}-effect"), light.effect, &known, cx, {
             move |panel, effect, cx| set(panel, Light { effect, ..light }, cx)
         });
