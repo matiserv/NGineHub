@@ -1,0 +1,5 @@
+{
+  "razer.summary": "Razer keyboards, mice, mouse mats and audio devices. RGB lighting via OpenRGB.",
+  "razer.usb_only": "Device detected. RGB control unavailable in OpenRGB 1.1.",
+  "razer.openrgb": "Lighting requires Direct mode. Close Synapse before enabling RGB."
+}

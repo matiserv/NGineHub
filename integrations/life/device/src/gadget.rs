@@ -2,7 +2,9 @@
 //! urządzenia. Na stałe zapisuje tylko `onboard`, na wyraźne życzenie.
 //! Parowania ani aktualizacji nie dotykamy.
 
+use ngine_core::config::Tint;
 use std::collections::{BTreeMap, HashMap};
+use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
 use lifengine_core::config::{PRESSABLE, Rgb};
@@ -87,9 +89,12 @@ enum Lamps {
 /// Światła, które teraz pokazujemy.
 #[derive(Clone, PartialEq)]
 enum Shown {
-    Effect(Light),
+    Effect(Light, ZoneColors),
     Keys(KeyColors),
 }
+
+// Bufor na stosie także podczas animacji. Brak tablicy oznacza jeden kolor.
+type ZoneColors = Option<[Rgb; MOST as usize]>;
 
 enum Previous {
     Factory,
@@ -524,6 +529,7 @@ impl<T: Talk> Session<T> {
                     .all(|zone| zone.effects.contains(&effect.code()))
         };
         self.gadget.effects = Effect::ALL.into_iter().filter(known).collect();
+        self.gadget.light_zones = found.len() as u8;
         let supported = if is_new { 1..=4 } else { 1..=5 };
         self.gadget.volatile_rgb = self.rgb_device() && supported.contains(&feature.version);
         self.lights = Some((feature, is_new));
@@ -554,26 +560,46 @@ impl<T: Talk> Session<T> {
         }
     }
 
-    fn write_light(&mut self, light: Light) -> Result<()> {
+    fn write_light(&mut self, light: Light, colors: ZoneColors) -> Result<()> {
         let Some((feature, is_new)) = self.lights else {
             return Ok(());
         };
         self.hold_lights()?;
-        for zone in &self.zones {
+        for (index, zone) in self.zones.iter().enumerate() {
             let code = light.effect.code();
             let Some(effect) = zone.effects.iter().position(|e| *e == code) else {
                 bail!("{}", ngine_core::t!("life.error.zone", zone.number));
             };
             let mut packet = [0; 13];
             packet[..2].copy_from_slice(&[zone.number, effect as u8]);
-            packet[2..12].copy_from_slice(&light.parameters());
+            let mut local = light;
+            if let Some(colors) = &colors {
+                local.color = colors[index];
+            }
+            packet[2..12].copy_from_slice(&local.parameters());
             // Zmiana bez zapisu w pamięci: starsza funkcja ma na to zero, a
             // nowsza jedynkę.
             packet[12] = is_new.into();
             self.call(feature, if is_new { 1 } else { 3 }, &packet)?;
         }
-        self.shown = Some(Shown::Effect(light));
+        self.shown = Some(Shown::Effect(light, colors));
         Ok(())
+    }
+
+    /// HID++ podaje kolejność stref, bez pozycji na obudowie. Nie przypisujemy
+    /// strefom funkcji klawiszy ani współrzędnych urządzeń z mapy biurka.
+    fn zone_colors(&self, wanted: &GadgetSettings, elapsed: Duration) -> ZoneColors {
+        let light = wanted.light?;
+        let count = self.zones.len();
+        if count < 2 || !self.gadget.software_rgb() || wanted.tint == Tint::Original {
+            return None;
+        }
+        let mut colors = [Rgb::default(); MOST as usize];
+        for (index, color) in colors[..count].iter_mut().enumerate() {
+            let x = index as f32 / (count - 1) as f32;
+            *color = light.sample_at(wanted.background, wanted.tint, wanted.secondary, x, elapsed);
+        }
+        Some(colors)
     }
 
     /// Potrzebny jest efekt stałego koloru we wszystkich strefach i funkcja
@@ -585,6 +611,17 @@ impl<T: Talk> Session<T> {
     /// Ten sam kolor na wszystkich strefach. HID++ podaje role stref,
     /// ale nie ich współrzędne. None przywraca lokalny efekt.
     pub fn sync_color(&mut self, color: Option<Rgb>) {
+        self.sync_frame(color, None);
+    }
+
+    pub fn sync_local(&mut self, wanted: &GadgetSettings, elapsed: Duration) {
+        let colors = (wanted.tint == Tint::Gradient)
+            .then(|| self.zone_colors(wanted, elapsed))
+            .flatten();
+        self.sync_frame(wanted.local_frame(elapsed), colors);
+    }
+
+    fn sync_frame(&mut self, color: Option<Rgb>, colors: ZoneColors) {
         let Some(color) = color.filter(|_| self.can_sync()) else {
             if self.restore_lights().is_err() {
                 self.gadget.error = Some(ngine_core::t!("life.error.lights").into());
@@ -595,7 +632,7 @@ impl<T: Talk> Session<T> {
             color,
             ..Default::default()
         };
-        if self.shown == Some(Shown::Effect(next)) {
+        if self.shown == Some(Shown::Effect(next, colors)) {
             return;
         }
         if self.before_sync.is_none() {
@@ -605,7 +642,7 @@ impl<T: Talk> Session<T> {
                     .map_or(Previous::Factory, Previous::Local),
             );
         }
-        if self.write_light(next).is_err() {
+        if self.write_light(next, colors).is_err() {
             // Jeden raport mógł już dotrzeć. Przywracamy wszystkie strefy
             // i wstrzymujemy kolejne próby do ponownej konfiguracji.
             let _ = self.restore_lights();
@@ -621,7 +658,7 @@ impl<T: Talk> Session<T> {
                 self.shown = None;
                 Ok(())
             }
-            Some(Previous::Local(Shown::Effect(light))) => self.write_light(light),
+            Some(Previous::Local(Shown::Effect(light, colors))) => self.write_light(light, colors),
             Some(Previous::Local(Shown::Keys(keys))) => self.write_colors(&keys),
         }
     }
@@ -722,10 +759,19 @@ impl<T: Talk> Session<T> {
     }
 
     fn show(&mut self, wanted: &GadgetSettings) -> Result<()> {
-        let keys = wanted.colors.as_ref().filter(|_| self.lamps.is_some());
+        let keys = wanted.key_frame(&self.gadget);
         let wanted = match (keys, wanted.light) {
-            (Some(colors), _) => Some(Shown::Keys(colors.clone())),
-            (None, Some(light)) => Some(Shown::Effect(light)),
+            (Some(colors), _) => Some(Shown::Keys(colors)),
+            (None, Some(light)) => {
+                let colors = if light.effect == Effect::Solid {
+                    self.zone_colors(wanted, Duration::ZERO)
+                } else {
+                    None
+                };
+                // Próbki stref uwzględniają już jasność.
+                let level = if colors.is_some() { 100 } else { light.level };
+                Some(Shown::Effect(Light { level, ..light }, colors))
+            }
             (None, None) => None,
         };
         // Podczas synchronizacji lub animacji z tłem suwak zmienia to, co
@@ -739,7 +785,7 @@ impl<T: Talk> Session<T> {
         }
         match wanted {
             Some(Shown::Keys(colors)) => self.write_colors(&colors),
-            Some(Shown::Effect(light)) => self.write_light(light),
+            Some(Shown::Effect(light, colors)) => self.write_light(light, colors),
             None => {
                 self.claim_lights(false)?;
                 self.shown = None;
@@ -1428,6 +1474,40 @@ mod tests {
     }
 
     #[test]
+    fn static_palette_is_sent_once_per_zone_and_restored_after_shared_rgb() {
+        let mut session = Session::open(mouse(), 0xc08b).unwrap();
+        assert_eq!(session.gadget.light_zones, 2);
+        let mut settings = GadgetSettings {
+            managed: true,
+            light: Some(Light {
+                color: Rgb(200, 0, 0),
+                level: 50,
+                ..Default::default()
+            }),
+            tint: Tint::Gradient,
+            secondary: Rgb(0, 0, 140),
+            ..Default::default()
+        };
+        session.apply(&settings);
+        session.apply(&settings);
+        session.sync_color(Some(Rgb(4, 5, 6)));
+        session.sync_color(None);
+        let sent = session.talk().sent(0x8070, 3);
+        assert_eq!(sent.len(), 6);
+        assert_eq!(sent[0][..5], [0, 1, 100, 0, 0]);
+        assert_eq!(sent[1][..5], [1, 2, 0, 0, 70]);
+        assert_eq!(sent[0..2], sent[4..6]);
+        settings.light.as_mut().unwrap().effect = Effect::Breathe;
+        session.apply(&settings);
+        session.talk().log.borrow_mut().clear();
+        session.sync_local(&settings, Duration::from_secs(2));
+        let sent = session.talk().sent(0x8070, 3);
+        assert_eq!(sent[0][..5], [0, 1, 100, 0, 0]);
+        assert_eq!(sent[1][..5], [1, 2, 0, 0, 70]);
+        assert!(sent.iter().all(|packet| packet[12] == 0));
+    }
+
+    #[test]
     fn software_background_and_sync_restore_the_latest_native_effect_without_flashing() {
         let mut session = Session::open(mouse(), 0xc08b).unwrap();
         let mut settings = GadgetSettings {
@@ -1649,6 +1729,33 @@ mod tests {
         assert_eq!(session.bank(&[0x11, 0xff, 1, 0, 0b100, 0, 0]), None);
         session.choose_bank(2);
         assert_eq!(session.talk().sent(0x8020, 1), [[1], [4]]);
+    }
+
+    #[test]
+    fn keyboard_gradient_reaches_the_reported_hidpp_zones_once() {
+        // A, D, G są równo oddalone od siebie w rzędzie środkowym.
+        let fake = Fake::default()
+            .feature(0x8081, 0)
+            .answer(0x8081, &[0, 0, 0], &[0, 0, 0x92]);
+        let mut session = Session::open(fake, 0xc33e).unwrap();
+        let settings = GadgetSettings {
+            managed: true,
+            colors: Some(KeyColors {
+                base: Rgb(200, 0, 0),
+                ..Default::default()
+            }),
+            secondary: Rgb(0, 0, 120),
+            tint: Tint::Gradient,
+            ..Default::default()
+        };
+        session.apply(&settings);
+        session.apply(&settings);
+        let packets = session.talk().sent(0x8081, 6);
+        assert_eq!(packets.len(), 3);
+        for expected in [[200, 0, 0, 1], [100, 0, 60, 4], [0, 0, 120, 7]] {
+            assert!(packets.iter().any(|packet| packet[..4] == expected));
+        }
+        assert_eq!(session.talk().sent(0x8081, 7), [[0; 5]]);
     }
 
     #[test]

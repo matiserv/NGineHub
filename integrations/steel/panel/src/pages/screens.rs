@@ -54,6 +54,13 @@ enum Grab {
 }
 
 impl Editor {
+    pub fn new(place: Place) -> Self {
+        Self {
+            place,
+            ..Self::default()
+        }
+    }
+
     /// Strona, którą urządzenie ma pokazywać podczas edycji.
     pub fn shown(&self) -> Option<(Place, usize)> {
         Some((self.place, self.page))
@@ -274,19 +281,21 @@ pub fn page(panel: &Panel, cx: &mut Cx) -> AnyElement {
     let actions = row()
         .flex_none()
         .gap_4()
-        .child(div().w(px(230.0)).child(choices(
-            "screen-place",
-            place,
-            &[
-                (Place::Station, ngine_core::t!("oled.symbol.headset")),
-                (Place::Keyboard, ngine_core::t!("oled.editor.keyboard")),
-            ],
-            cx,
-            |panel, place, _| {
-                panel.editor.place = place;
-                panel.open_page(0);
-            },
-        )))
+        .children(panel.device().is_none().then(|| {
+            div().w(px(230.0)).child(choices(
+                "screen-place",
+                place,
+                &[
+                    (Place::Station, ngine_core::t!("oled.symbol.headset")),
+                    (Place::Keyboard, ngine_core::t!("oled.editor.keyboard")),
+                ],
+                cx,
+                |panel, place, _| {
+                    panel.editor.place = place;
+                    panel.open_page(0);
+                },
+            ))
+        }))
         .child(
             row()
                 .gap_2()

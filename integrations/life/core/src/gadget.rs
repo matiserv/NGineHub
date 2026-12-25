@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
+use ngine_core::config::Tint;
 use serde::{Deserialize, Serialize};
 
 use crate::config::{Action, Binding, Rgb};
@@ -67,6 +68,9 @@ pub struct Gadget {
     pub brightness: Option<Span>,
     /// Efekty świateł, które umieją wszystkie strefy.
     pub effects: Vec<Effect>,
+    /// Liczba stref w kolejności funkcji HID++ 0x8070 lub 0x8071.
+    #[serde(default)]
+    pub light_zones: u8,
     /// Sprawdzona wersja HID++ z ulotnym zapisem i zwalnianiem świateł.
     #[serde(default)]
     pub volatile_rgb: bool,
@@ -93,6 +97,14 @@ pub struct Gadget {
 impl Gadget {
     pub fn software_rgb(&self) -> bool {
         self.volatile_rgb && self.effects.contains(&Effect::Solid)
+    }
+
+    pub fn key_palette(&self) -> bool {
+        crate::keys::KEYS
+            .iter()
+            .filter(|key| self.lamps.contains(&Lamp::from(key.hid)))
+            .nth(1)
+            .is_some()
     }
 
     /// Numer jednostki HID++ bywa zerem lub powtarza się w kilku sztukach.
@@ -268,16 +280,39 @@ impl Light {
     /// Jedna próbka dla podglądu i animacji liczonej przez LifeNgine.
     /// Jasność dotyczy całej kompozycji, łącznie z tłem.
     pub fn sample(self, background: Rgb, elapsed: Duration) -> Rgb {
+        self.sample_at(background, Tint::Original, self.color, 0.5, elapsed)
+    }
+
+    pub fn sample_at(
+        self,
+        background: Rgb,
+        tint: Tint,
+        secondary: Rgb,
+        x: f32,
+        elapsed: Duration,
+    ) -> Rgb {
         let period = f64::from(self.period.max(1)) / 1000.0;
         let phase = (elapsed.as_secs_f64() / period).fract() as f32;
+        let wave = |t: f32| 0.5 - 0.5 * (t * std::f32::consts::TAU).cos();
+        let palette = |position, time| tint.colors(self.color, secondary, position, time).0;
         let color = match self.effect {
             Effect::Off => Rgb::default(),
-            Effect::Solid => self.color,
+            Effect::Solid => palette(x, Tint::fixed_phase(x)),
             Effect::Breathe => {
-                let strength = 0.5 - 0.5 * (phase * std::f32::consts::TAU).cos();
-                background.mix(self.color, strength)
+                // Każdy z dwóch kolorów osiąga pełną jasność na przemian.
+                let (time, strength) = if tint == Tint::Dual {
+                    ((phase + 0.75).fract(), wave(2.0 * phase))
+                } else {
+                    (phase, wave(phase))
+                };
+                background.mix(palette(x, time), strength)
             }
-            Effect::Cycle => Rgb::hue(phase).over(background),
+            Effect::Cycle => match tint {
+                Tint::Original => Rgb::hue(phase),
+                Tint::Dual => palette(x, phase),
+                Tint::Gradient => palette(wave(phase + x * 0.5), phase),
+            }
+            .over(background),
         };
         color.scale(f32::from(self.level.clamp(1, 100)) / 100.0)
     }
@@ -324,9 +359,10 @@ pub struct GadgetSettings {
     pub rate: Option<u16>,
     pub brightness: Option<u16>,
     pub light: Option<Light>,
-    /// Tło programowe pozostaje w profilu aplikacji. Czerń korzysta
-    /// z efektu urządzenia bez ciągłego wysyłania klatek.
+    /// Tło i paleta pozostają w profilu aplikacji, poza pamięcią urządzenia.
     pub background: Rgb,
+    pub tint: Tint,
+    pub secondary: Rgb,
     /// Ma pierwszeństwo przed `light`.
     pub colors: Option<KeyColors>,
     pub sidetone: Option<u8>,
@@ -351,6 +387,8 @@ impl Default for GadgetSettings {
             brightness: None,
             light: None,
             background: Rgb::default(),
+            tint: Tint::Original,
+            secondary: Rgb(40, 100, 255),
             colors: None,
             sidetone: None,
             equalizer: None,
@@ -364,13 +402,65 @@ impl Default for GadgetSettings {
 }
 
 impl GadgetSettings {
+    /// Rozkłada paletę po faktycznych klawiszach, w tym w modelach bez
+    /// bloku numerycznego. Ręczne kolory i lampki bez pozycji zostają.
+    pub fn key_frame(&self, gadget: &Gadget) -> Option<KeyColors> {
+        let lamps = &gadget.lamps;
+        if lamps.is_empty() {
+            return None;
+        }
+        let (mut colors, level) = if let Some(keys) = &self.colors {
+            (keys.clone(), 100)
+        } else {
+            let light = self.light?;
+            if self.tint == Tint::Original || light.effect != Effect::Solid || !gadget.key_palette()
+            {
+                return None;
+            }
+            (
+                KeyColors {
+                    base: light.color,
+                    ..Default::default()
+                },
+                light.level.clamp(1, 100),
+            )
+        };
+        if self.tint == Tint::Original || !gadget.key_palette() {
+            return Some(colors);
+        }
+        let scale = f32::from(level) / 100.0;
+        colors.base = colors.base.scale(scale);
+        let secondary = self.secondary.scale(scale);
+        let keys = crate::keys::KEYS
+            .iter()
+            .filter(|key| lamps.contains(&Lamp::from(key.hid)));
+        let (left, right) = keys
+            .clone()
+            .fold((f32::MAX, f32::MIN), |(left, right), key| {
+                (left.min(key.x), right.max(key.x))
+            });
+        for key in keys {
+            let x = if left < right {
+                (key.x - left) / (right - left)
+            } else {
+                0.5
+            };
+            let color = self
+                .tint
+                .colors(colors.base, secondary, x, Tint::fixed_phase(x))
+                .0;
+            colors.keys.entry(key.hid.into()).or_insert(color);
+        }
+        Some(colors)
+    }
+
     pub fn local_frame(&self, elapsed: Duration) -> Option<Rgb> {
         let light = self.light?;
         (self.managed
             && self.colors.is_none()
             && light.effect.animated()
-            && self.background != Rgb::default())
-        .then(|| light.sample(self.background, elapsed))
+            && (self.background != Rgb::default() || self.tint != Tint::Original))
+            .then(|| light.sample_at(self.background, self.tint, self.secondary, 0.5, elapsed))
     }
 
     /// Przypisania pod klawiszem M o tym numerze, licząc od zera.
@@ -525,6 +615,7 @@ mod tests {
         let old = r#"{"managed":true,"keys":[{"button":1,"shifted":false,"action":"Shift"}]}"#;
         let mut settings: GadgetSettings = serde_json::from_str(old).unwrap();
         assert_eq!(settings.background, Rgb::default());
+        assert_eq!(settings.tint, Tint::Original);
         assert_eq!((settings.bank(0).len(), settings.bank(2).len()), (1, 0));
         settings.bind(2, 4, false, Some(Action::Macro(3)));
         assert_eq!(settings.bindings().count(), 2);
@@ -603,6 +694,65 @@ mod tests {
         assert_eq!(settings.local_frame(Duration::from_secs(4)), Some(start));
         settings.light = Some(Light::default());
         assert_eq!(settings.local_frame(Duration::ZERO), None);
+    }
+
+    #[test]
+    fn palette_follows_present_keys_and_keeps_painted_exceptions() {
+        let gadget = Gadget {
+            lamps: vec![41, 58, 60, 69, 0x201],
+            ..Default::default()
+        };
+        let red = Rgb(255, 0, 0);
+        let blue = Rgb(0, 0, 255);
+        let painted = Rgb(0, 255, 0);
+        let mut settings = GadgetSettings {
+            tint: Tint::Gradient,
+            secondary: blue,
+            colors: Some(KeyColors {
+                base: red,
+                keys: [(58, painted)].into(),
+            }),
+            ..Default::default()
+        };
+        let gradient = settings.key_frame(&gadget).unwrap();
+        assert_eq!(gradient.of(41), red);
+        assert_eq!(gradient.of(58), painted);
+        assert_eq!(gradient.of(60), red.mix(blue, 4.0 / 14.0));
+        assert_eq!(gradient.of(69), blue);
+        assert_eq!(gradient.of(0x201), red);
+        settings.tint = Tint::Dual;
+        let split = settings.key_frame(&gadget).unwrap();
+        assert_eq!(split.of(60), red);
+        assert_eq!(split.of(69), blue);
+        settings.tint = Tint::Original;
+        assert_eq!(settings.key_frame(&gadget), settings.colors);
+    }
+
+    #[test]
+    fn dual_animation_works_with_black_background_and_preserves_original_cycle() {
+        let light = Light {
+            effect: Effect::Cycle,
+            color: Rgb(40, 100, 50),
+            ..Default::default()
+        };
+        let mut settings = GadgetSettings {
+            managed: true,
+            light: Some(light),
+            tint: Tint::Dual,
+            secondary: Rgb(200, 30, 60),
+            ..Default::default()
+        };
+        let at = |s: &GadgetSettings, n| s.local_frame(Duration::from_secs(n)).unwrap();
+        assert_eq!(at(&settings, 0), light.color);
+        assert_eq!(at(&settings, 2), settings.secondary);
+        assert_eq!(at(&settings, 4), light.color);
+        settings.light.as_mut().unwrap().effect = Effect::Breathe;
+        assert_eq!(at(&settings, 1), light.color);
+        assert_eq!(at(&settings, 3), settings.secondary);
+        assert_eq!(at(&settings, 2), Rgb::default());
+        settings.tint = Tint::Original;
+        assert_eq!(settings.local_frame(Duration::ZERO), None);
+        assert_eq!(light.sample(Rgb::default(), Duration::ZERO), Rgb::hue(0.0));
     }
 
     #[test]

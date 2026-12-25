@@ -19,7 +19,13 @@ const ROWS: u8 = 6;
 const NARROW: u8 = 0x64;
 const LEFT_SHIFT: u8 = 0xe1;
 
-pub fn keyboard(gadget: &Gadget, colors: &KeyColors, panel: &Panel, cx: &mut Cx) -> AnyElement {
+pub fn keyboard(
+    gadget: &Gadget,
+    colors: &KeyColors,
+    tinted: bool,
+    panel: &Panel,
+    cx: &mut Cx,
+) -> AnyElement {
     let has = |lamp: Lamp| gadget.lamps.contains(&lamp);
     let drawn = |lamp: &Lamp| KEYS.iter().any(|key| Lamp::from(key.hid) == *lamp);
     let right = KEYS
@@ -83,7 +89,8 @@ pub fn keyboard(gadget: &Gadget, colors: &KeyColors, panel: &Panel, cx: &mut Cx)
         .gap_4()
         .children(board)
         .children((!others.is_empty()).then(|| div().flex().flex_wrap().gap_2().children(others)))
-        .child(background)
+        .children((!tinted).then_some(background))
+        .children(tinted.then(|| hint(ngine_core::t!("life.colors.palette_hint"))))
         .child(
             row()
                 .gap_3()
@@ -106,7 +113,10 @@ pub fn keyboard(gadget: &Gadget, colors: &KeyColors, panel: &Panel, cx: &mut Cx)
                                 base,
                                 ..Default::default()
                             };
-                            edit(panel, &all, cx, |s| s.colors = Some(colors));
+                            edit(panel, &all, cx, |s| {
+                                s.tint = Default::default();
+                                s.colors = Some(colors);
+                            });
                         }
                     },
                 ))
@@ -117,7 +127,10 @@ pub fn keyboard(gadget: &Gadget, colors: &KeyColors, panel: &Panel, cx: &mut Cx)
                     cx,
                     {
                         move |panel, cx| {
-                            edit(panel, &clear, cx, |s| s.colors = Some(KeyColors::default()));
+                            edit(panel, &clear, cx, |s| {
+                                s.tint = Default::default();
+                                s.colors = Some(KeyColors::default());
+                            });
                         }
                     },
                 )),
@@ -146,7 +159,7 @@ fn cap(
         let brush = panel.brush;
         edit(panel, id, cx, |s| {
             let colors = s.colors.get_or_insert_default();
-            if colors.of(lamp) != brush {
+            if color != brush {
                 colors.keys.insert(lamp, brush);
             }
         });
@@ -170,14 +183,8 @@ fn cap(
             cx.listener(move |panel, _: &MouseDownEvent, _, cx| paint(panel, &click, cx)),
         )
         .on_mouse_move(cx.listener(move |panel, event: &MouseMoveEvent, _, cx| {
-            let wanted = panel
-                .config
-                .gadgets
-                .get(&drag)
-                .and_then(|s| s.colors.as_ref());
             // Bez nowego koloru nie ma czego wysyłać przy każdym ruchu.
-            let fresh = wanted.is_some_and(|colors| colors.of(lamp) != panel.brush);
-            if event.pressed_button == Some(MouseButton::Left) && fresh {
+            if event.pressed_button == Some(MouseButton::Left) && color != panel.brush {
                 paint(panel, &drag, cx);
             }
         }))

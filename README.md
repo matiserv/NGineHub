@@ -1,106 +1,197 @@
-# NGineHub
+<p align="center"><strong>English</strong> · <a href="README.pl.md" lang="pl">Polski</a></p>
 
-Jedno okno dla urządzeń różnych producentów. Windows x64, Rust i GPUI. Okno otwiera listę rozpoznanego sprzętu. Stałe menu prowadzi do kategorii urządzeń, wspólnego RGB, edytora 2D, Audio i ustawień. Panele integracji są na dole menu. Gdy wspólne RGB jest wyłączone, hub uruchamia obsługę sprzętu po wejściu do jego panelu.
+<h1 align="center"><img src="docs/images/nginehub.svg" width="32" height="32" alt=""> NGineHub</h1>
 
-## Uruchomienie
+<p align="center">
+  <strong>One Windows app for your keyboard, mouse, headset and PC lighting.</strong><br>
+  Arrange your devices on a map, sync lighting across brands and balance game audio with voice chat.
+</p>
 
-Zainstaluj `NGineHub-Setup-x64.exe` dla bieżącego użytkownika albo rozpakuj cały `NGineHub-portable-x64.zip` w zapisywalnym katalogu i otwórz `nginehub.exe`. Zostaw pliki obok siebie. Każdy z programów w tabeli można też uruchomić samodzielnie. Korzysta z tego samego API i kontrolek, a własne kategorie pokazuje po lewej.
+<p align="center">
+  <a href="https://github.com/matiserv/NGineHub/releases"><strong>Windows x64 releases</strong></a> ·
+  <a href="#hardware">Hardware</a> ·
+  <a href="#shared-rgb">Shared RGB</a> ·
+  <a href="#audio-and-chatmix">Audio</a> ·
+  <a href="#sdk">SDK</a> ·
+  <a href="https://github.com/matiserv/NGineHub/issues/new">Report a bug</a>
+</p>
 
-| Panel | Program | Obsługa i wyniki przeglądu |
-|---|---|---|
-| SteelNgine | `steelngine.exe` | [SteelSeries, dźwięk, mikrofon, baterie, RGB i OLED](docs/review-steel.md) |
-| HyperNgine | `hyperngine.exe` | [HyperX, mikrofony, słuchawki, myszy, klawiatury i podkładki](docs/review-hyper.md) |
-| LifeNgine | `lifengine.exe` | [Logitech G, kierownice, HID++ i profile](docs/review-life.md) |
-| GigaNgine | `gigabyte.exe` | [GIGABYTE i AORUS, identyfikacja płyty i GPU, podświetlenie](docs/review-gigabyte.md) |
-| GainNgnie | `gainward.exe` | [Gainward i Palit, pomiary GPU, etykiety, podświetlenie](docs/review-gainward.md) |
+![NGineHub 2D layout showing two identical mice on opposite sides of the keyboard, a headset and a PC](docs/images/layout-en.png)
 
-Na stronie **Rozpoznane urządzenia** wybierz **Zarządzaj**, aby otworzyć wybrany sprzęt. **Wymagania** pokazują sposób podłączenia i potrzebne składniki. Tutaj możesz włączyć autostart integracji albo wcześniej przygotować OpenRGB bez inicjowania kontrolerów. Lista reaguje na zmiany HID w Windows. Przycisk **Odśwież** powtarza wykrywanie, także dla urządzeń podłączonych przez odbiornik.
+<p align="center"><em>Two Rival 5 mice in the preview. With Click ripple enabled, each mouse can start a wave from its own position.</em></p>
 
-Gdy podłączysz kilka myszy, wybierz egzemplarz na karcie lub pasku kategorii **Mysz**. Identyczne modele mają numery, np. **Rival 5 #1** i **Rival 5 #2**. Numer porządkuje bieżącą listę. O wyborze profilu decyduje klucz egzemplarza. Gdy urządzenie nie ma numeru seryjnego, zmiana portu USB może zmienić ten klucz. Kabel i odbiornik radiowy mogą pojawić się oddzielnie. HyperNgine obsługuje jednocześnie jeden mikrofon lub zestaw słuchawkowy danego modelu.
+## Get started
 
-**Ustawienia** zawierają język, źródło dźwięku dla oświetlenia i autostart poszczególnych integracji. SteelNgine i LifeNgine uruchamiają własne silniki, które po zamknięciu panelu mogą obsługiwać sprzęt w tle. HyperNgine po uruchomieniu utrzymuje ikonę w zasobniku w tym samym procesie. Zakończenie tego procesu zamyka jego okno. Przed testami sprzętowymi zamknij konkurujące aplikacje do sterowania tym samym urządzeniem. Przy kierownicy zachowaj sterowniki potrzebne do sprzężenia zwrotnego.
+1. Choose a package from [Releases](https://github.com/matiserv/NGineHub/releases). Run `NGineHub-Setup-x64.exe` for a per-user install, or extract **all** of `NGineHub-portable-x64.zip` to a writable folder and run `nginehub.exe`. Development builds are available as artifacts of successful [Windows builds](https://github.com/matiserv/NGineHub/actions/workflows/windows.yml).
+2. Select **EN** in the title bar on first launch. The app defaults to Polish and also supports German and French.
+3. Open **Detected devices**. Choose **Manage** to open a device, or **Requirements** to check its connection, driver or RGB controller. Press **F5** after waking a wireless device.
+4. To try the lighting without sending commands to hardware, open **2D layout** and press **Space**. Watch a wave travel from **W** across the desk.
 
-### Nawigacja
+[Updates](docs/updates.md) · [Build from source](#build-and-test) · [Licenses](#licenses)
 
-- **F5** lub **Ctrl+R** odświeża listę urządzeń i bieżący widok. Niezatwierdzony profil RGB pozostaje otwarty do edycji.
-- **Alt+←** i **Alt+→**, przyciski na pasku tytułu oraz boczne przyciski myszy przechodzą wstecz i dalej. Historia zapamiętuje wybrany egzemplarz.
-- **Tab** i **Shift+Tab** przechodzą między kontrolkami. Strzałki wybierają sąsiednią kontrolkę według jej położenia. Na suwakach ← i → regulują wartość, a Shift zwiększa krok. Po wybraniu elementu mapy strzałki przesuwają ten element.
+## Hardware
 
-## Audio i ChatMix
+Pick a device in the sidebar, even if you have several from the same brand. You can also launch any of the six integrations on its own. The linked device notes are in Polish and cover model-specific support and limitations.
 
-Moduł udostępnia SteelNgine. **Audio → Moduł audio** włącza lub wyłącza przetwarzanie mikrofonu, korektor i mikser. W nowej instalacji moduł jest wyłączony. Wcześniejsze profile zachowują działanie. Wyłączenie zatrzymuje przetwarzanie, zwalnia skróty audio i przywraca ustawienia Windows zmienione przez mikser, o ile użytkownik nie zmienił ich w międzyczasie. Zachowuje konfigurację. Efekty świetlne mają osobny miernik dźwięku.
+| Brand | Integration | Standalone app | Device notes |
+| --- | --- | --- | --- |
+| SteelSeries | SteelNgine | `steelngine.exe` | [Headsets, keyboards, mice, batteries, RGB and OLED](docs/review-steel.md) |
+| HyperX | HyperNgine | `hyperngine.exe` | [Microphones, headsets, mice, keyboards and mouse pads](docs/review-hyper.md) |
+| Logitech G | LifeNgine | `lifengine.exe` | [Racing wheels, HID++ devices and profiles](docs/review-life.md) |
+| Razer | RazeNGine | `razer.exe` | [USB detection and lighting via OpenRGB](docs/review-razer.md) |
+| GIGABYTE / AORUS | GigaNgine | `gigabyte.exe` | [Motherboards, graphics cards and RGB controllers](docs/review-gigabyte.md) |
+| Gainward / Palit | GainNgnie | `gainward.exe` | [GPU readings, model labels and lighting](docs/review-gainward.md) |
 
-1. W **Audio → Miks** wybierz wyjście Windows, na którym słychać grę i rozmowę. Uruchom aplikacje i przypisz program komunikatora do kanału Czat.
-2. Wybierz **Suwak** i przesuń balans w stronę Gry lub Czatu. **Wyśrodkuj** znosi dodatkowe tłumienie. Regulacja [sesji audio Windows](https://learn.microsoft.com/en-us/windows/win32/coreaudio/audio-sessions) działa niezależnie od marki słuchawek. Gra i rozmowa połączone w jednej sesji mają wspólną głośność.
-3. **Pokrętło** pobiera położenie z obsługiwanej stacji lub słuchawek SteelSeries. Wybierz suwak, jeśli sprzęt nie zgłasza położenia pokrętła.
+> **A device shows up but stays dark?** Check **Requirements** and make sure the device is visible in the saved 2D layout. Windows can identify a model even when its LED controller is unsupported. See [OpenRGB, drivers and troubleshooting](docs/rgb.md).
 
-## Wspólne RGB
+<details>
+<summary><strong>Identical devices, receivers and background processes</strong></summary>
 
-1. Otwórz **Układ 2D**, dodaj urządzenia przyciskiem **+** i wybierz **Zapisz układ**. Tylko widoczne urządzenia z obsługą podświetlenia uczestniczą w synchronizacji. Jeśli nie zapisałeś jeszcze mapy, obowiązuje układ domyślny.
-2. We **Wspólnym RGB** wybierz efekt z galerii. W hubie jest 28 pozycji w grupach **Spokojne**, **W ruchu**, **Po naciśnięciu**, **Do muzyki** oraz **Gra**. Podgląd pokazuje przykładowy sygnał w zwolnionym tempie.
-3. Dopasuj jasność, tło i parametry dostępne dla efektu, np. paletę, tempo, kierunek lub rozmiar. Czerń przywraca wygaszanie. W panelach urządzeń możesz ustawić osobne tło lokalne. Dostępne kolory zależą od sprzętu i trybu podświetlenia.
-4. Dla sprzętu PC opcjonalnie włącz **Dołącz podzespoły PC**. Wybierz **Włącz wspólne RGB**. Późniejsze zmiany zatwierdzaj przez **Zastosuj**. Dla fali od klawisza przycisk **Test na urządzeniach** wysyła impuls od W.
-5. **Wyłącz synchronizację** przywraca lokalne ustawienia programowe. Kontroler PC może zachować ostatnią klatkę. Przy przywracaniu trybu fabrycznego część myszy i podkładek wymaga odłączenia i ponownego podłączenia.
+- **Rival 5 #1** and **Rival 5 #2** are positions in the current list. Profiles follow a device key. Moving a device without a serial number to another USB port may change its key. A cable and a receiver can appear separately. HyperNgine handles one microphone or headset of a given model at a time.
+- The list follows HID connections. **Refresh** also checks devices behind receivers. You can configure startup and prepare OpenRGB files without starting a controller scan.
+- With sync off, the hub starts hardware support when you open a panel. SteelNgine and LifeNgine can keep their engines running after you close a panel. HyperNgine keeps its tray icon in the same process as its window.
+- Close other apps controlling the same hardware before testing. Keep your wheel's force feedback driver installed.
 
-[Profil](core/runtime/src/desk/sync.rs) w `%LOCALAPPDATA%\NGineHub\desk.json` jest wspólny dla uruchomionych integracji. Hub przywraca włączony profil przy starcie. SteelNgine i HyperNgine obsługują zgodne urządzenia, w tym strefy jednokolorowe z regulacją jasności. Mikrofon może pozostać ciemny przy wyciszeniu. LifeNgine uruchamia osobno obsługę oświetlenia strefowego zgodnych urządzeń HID++. Włączenie RGB nie uruchamia obsługi kierownicy. Dostępność integracji nie gwarantuje obecności sprzętu ani reakcji diod.
+</details>
 
-Dla efektów **Do muzyki** wybierz wyjście lub wejście Windows w ustawieniach dowolnego panelu. Domyślne jest systemowe wyjście multimedialne. Wspólny [miernik](core/runtime/src/audio.rs) odczytuje poziom sygnału podczas działania efektu, bez nagrywania próbek i bez przełączania urządzeń Windows.
+<details>
+<summary><strong>Navigation and shortcuts</strong></summary>
 
-### Gra i GameSense
+| Shortcut | Action |
+| --- | --- |
+| **F5** or **Ctrl+R** | Refresh devices and the page while keeping the RGB draft. |
+| **Alt+←** or **Alt+→** | Go back or forward, including the selected device. The title bar and mouse side buttons work too. |
+| **Tab** or **Shift+Tab** | Move between controls. |
+| **Arrow keys** | Move focus by position, adjust a slider or move a selected device. Hold **Shift** for larger steps. |
 
-Zamknij SteelSeries GG, wybierz **Gra** i zatwierdź efekt przed uruchomieniem gry zgodnej z [GameSense SDK](https://github.com/SteelSeries/gamesense-sdk/blob/master/doc/api/sending-game-events.md). SteelNgine uruchamia lokalny odbiornik HTTP, udostępnia jego adres w `coreProps.json` i przy zatrzymaniu przywraca poprzedni plik, jeśli nadal jest właścicielem wpisu. Przy konflikcie z GG panel pokazuje niedostępność odbiornika.
+</details>
 
-Pasek na mapie wskazuje zdrowie gracza (`HEALTH`, `HP`, `PLAYER_HEALTH`, `PLAYER-HEALTH`) lub ostatnią wartość liczbową aktywnej gry. Skala pochodzi z rejestracji zdarzenia, domyślnie 0–100. Bez danych lub po wygaśnięciu sesji widoczne jest tło. Do pozostałych integracji trafia tylko [poziom lub stan i czas ważności](core/runtime/src/game.rs).
+## Shared RGB
 
-### GIGABYTE i Gainward
+**Try a ripple from your keyboard to a mouse of another brand.** You need two compatible devices with controllable lighting.
 
-1. Otwórz panel. Identyfikacja płyty i pomiary GPU działają niezależnie od RGB. Przy niestandardowym VBIOS możesz oznaczyć kartę zgłaszaną jako Palit jako Gainward. Oryginalny odczyt pozostaje widoczny, a etykieta nie ma wpływu na komendy.
-2. Wybierz **Steruj podświetleniem**. Hub uruchamia własną, zweryfikowaną kopię OpenRGB na wolnym porcie lokalnym. Zamykanie innych programów sterujących tym samym kontrolerem ogranicza konflikty. Pierwsze użycie może pobrać około 22 MB. Wykrywanie może zresetować światła.
-3. Wybierz kolor, potem **Wyślij kolor** obok właściwego kontrolera. Komunikat potwierdza wysłanie polecenia. Sprawdź diody na urządzeniu. Żeby po zakończeniu synchronizacji wrócić do wybranego koloru bazowego, wybierz **Ustaw tło**.
+1. In **2D layout**, add the devices with **+**, drag them to their real positions and select **Save layout**. Only visible, supported devices participate. The default map applies until you save your first layout.
+2. Open **Shared RGB → On keypress → Click ripple**. Use **Test W** or **Test mouse** to preview a pulse. While editing, these buttons affect the preview only.
+3. To aim the wave, turn on **Set a path** under **Effect on the 2D map** and drag **Target** to the mouse. Adjust the width and intensity. For a continuous effect, set **Start** as well.
+4. Select **Enable shared RGB** and press **W**. Use **Apply** for later changes. **Stop sync** brings back local software profiles. PC controllers may retain the last frame.
 
-[Opis działania, sterowniki i ograniczenia](docs/rgb.md) zawiera też informacje o opcjonalnym PawnIO. Sam odczyt nazwy modelu nie potwierdza obsługi jego diod.
+![Shared RGB effect gallery with a live rainbow preview, palette controls and an adjustable background](docs/images/rgb-en.png)
 
-## Edytor stanowiska 2D
+Explore **48 effects** in **Calm**, **Motion**, **On keypress**, **Music** and **Game**. Keep the original colors, choose two colors or place a gradient along the path. Set a separate background such as a solid color, a tide or northern lights. **Effect intensity** blends the effect with the background. **Brightness** changes both layers.
 
-Wybierz **Układ 2D** w menu huba albo na pasku tytułu samodzielnego panelu. Możesz też uruchomić `nginehub.exe --layout`. Miniatura zapisanego układu znajduje się w zakładce **Wspólne RGB**.
+<details>
+<summary><strong>Edit the map, resize devices and restore a layout</strong></summary>
 
-- Na liście z lewej strony możesz włączyć klawiaturę, mysz, podkładkę, słuchawki, mikrofon, monitor, obudowę, płytę główną, kartę graficzną, RAM, wentylator, listwę LED, głośniki i kierownicę. Po wykryciu kilku myszy otwórz edytor, przesuń każdą na osobne miejsce i zapisz układ. Fala uwzględni pozycję każdej z nich. Pozostałe typy mają po jednej pozycji. Do czasu przypisania konkretnych egzemplarzy urządzenia tego samego typu współdzielą pozycję. Ukrycie przyciskiem − i zapisanie układu wyłącza dany element ze wspólnego RGB. Nadal możesz otworzyć jego panel.
-- Przeciągnij element lub przesuń go strzałkami. Shift zwiększa krok. Pomarańczowy uchwyt w prawym dolnym rogu zachowuje proporcje. Przytrzymaj Shift podczas przeciągania uchwytu lub użyj przycisków pod mapą, żeby zmienić szerokość i wysokość osobno. Przesunięcie obudowy przesuwa także te widoczne podzespoły, których środki znajdują się w jej obrębie.
-- Użyj spacji lub **Pokaż falę**, aby zobaczyć przebieg od W przy bieżących pozycjach bez sterowania sprzętem. Edytor pozwala cofnąć ostatnie 32 zmiany przez Ctrl+Z. **Domyślny układ** można również cofnąć.
-- Użyj **Zapisz układ** lub Ctrl+S. Wspólny plik `%LOCALAPPDATA%\NGineHub\layout.json` ma wersjonowany format. Aplikacja zapisuje go przez atomową podmianę. Jeśli drugie okno zmieniło układ, przed zapisem otwórz edytor ponownie.
+Open **2D layout** from the hub, a standalone title bar or `nginehub.exe --layout`. The editor includes peripherals, monitor, speakers, wheel, case, motherboard, GPU, RAM, fans and LED strips. The map can include objects without a hardware driver.
 
-W domyślnym układzie jedna jednostka to około 19 mm. Monitor z podstawą ma około 57 × 41 cm, a pełna klawiatura 42 × 14 cm. Obudowę widać z boku. Jako punkt odniesienia dla podzespołów posłużyły [płyta ATX Gigabyte](https://www.gigabyte.com/Motherboard/B550-GAMING-X-V2-rev-10-11-12/sp) i [karta Gainward z trzema wentylatorami](https://www.gainward.com/main/vgapro.php?id=1233&lang=en). Wymiary są przykładowe. Aktualizacja zachowuje zapisane pozycje i rozmiary. Nowe proporcje możesz sprawdzić przez **Domyślny układ** i zatwierdzić przez **Zapisz układ**.
+- Add and position each mouse separately. Other device categories can share one position. Hide an item with **−** and save to exclude it from sync while keeping its panel available.
+- Drag the orange handle to preserve proportions. Hold **Shift** to change width and height independently. Moving the case also moves visible parts whose centers are inside it.
+- **Space** previews a wave. **Ctrl+Z** undoes up to 32 changes, including **Reset layout**. **Ctrl+S** saves. If another window saved a newer version, reopen the editor first.
+- Each [map](core/runtime/src/layout.rs) uses a 64 × 36 grid. One unit represents a key pitch of about 19 mm. The default monitor measures roughly 57 × 41 cm and the keyboard 42 × 14 cm. The PC uses an [ATX board](https://www.gigabyte.com/Motherboard/B550-GAMING-X-V2-rev-10-11-12/sp) and a [three-fan card](https://www.gainward.com/main/vgapro.php?id=1233&lang=en) as references. Updates preserve saved dimensions.
 
-[Model](core/runtime/src/layout.rs) operuje na powierzchni 64 × 36 w jednostkach szerokości klawisza. Współrzędne X i Y określają środek elementu. [Edytor](core/ui/src/studio.rs) i [ilustracje](core/ui/src/device_art.rs) są w bibliotece GUI. Integracje używają `Layout::point` dla współrzędnych względnych oraz `Layout::strip` dla jednowymiarowej strefy. Silniki wczytują zmiany podczas synchronizacji i sprawdzają plik najwyżej raz na sekundę. Widoczność ilustracji na mapie sama w sobie nie oznacza obsługi sterownika.
+The [editor](core/ui/src/studio.rs) and [device illustrations](core/ui/src/device_art.rs) use the center of each item for its position. The editor saves `%LOCALAPPDATA%\NGineHub\layout.json` atomically. The [lighting profile](core/runtime/src/desk/sync.rs) in `desk.json` is shared across running integrations and restored at startup.
 
-## Kod i API
+</details>
 
-- [Rdzeń](core/runtime/src/lib.rs) zawiera m.in. kolory, geometrię urządzeń, efekty, czas, IPC, obsługę OpenRGB i model OLED. [Renderer OLED](core/oled/src/lib.rs) jest oddzielną biblioteką, dzięki czemu integracje bez wyświetlacza mogą go pominąć.
-- [Wspólny interfejs](core/ui/src/host.rs) tworzy okno, obsługuje nawigację, wybór języka i pojedynczą instancję. [Kontrolki](core/ui/src/widgets.rs), ikony, edytor pól, połączenie z silnikiem oraz [panel sprzętu](core/ui/src/hardware.rs) są współdzielone.
-- Integracje zawierają katalogi urządzeń, protokoły i funkcje producenta. Windows obsługuje m.in. sterowniki, HID, klawiaturę, zasobnik i audio. Port linuksowy będzie wymagał zastąpienia tych części.
-- [Rejestr](hub/src/main.rs) jest statyczny. Program nie wyszukuje ani nie ładuje dowolnych bibliotek użytkownika.
+<details>
+<summary><strong>Mouse clicks, colors and zones</strong></summary>
 
-### Dodanie integracji
+Left, right, middle, X1 and X2 clicks can each start a ripple, even without a keyboard. [Windows Raw Input](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-registerrawinputdevices) identifies the mouse when available. If Windows reports a single ID for several mice on one receiver, the hub skips ambiguous clicks. A fallback can use a common mouse position. The hub does not log keystrokes or mouse movements to disk.
 
-Utwórz bibliotekę Rust i mały plik `src/main.rs` w `integrations/<id>`. Dodaj pakiet do workspace oraz do `hub/Cargo.toml`. Biblioteka eksportuje `pub const INTEGRATION: ngine_ui::Integration`. Podaj unikalny identyfikator, metadane, ikonę i kolor.
+**Two colors** alternates the primary and secondary colors over time, or splits a static effect in half. **Gradient** follows the selected axis or path. The background has its own speed and brightness. It remains visible outside the path. Choose solid black for a fade to black. Individual panels can have their own backgrounds.
 
-1. W `devices` wymień obsługiwane kategorie. Funkcja `detect` otrzymuje [HardwareSnapshot](core/runtime/src/adapters.rs) z listą USB, kartami DXGI i identyfikacją płyty. Jedną migawkę współdzielą wszystkie integracje podczas skanowania. Zwróć `DetectedDevice` dla każdego rozpoznanego egzemplarza. Do `instance` wpisz klucz połączenia, do `shared_rgb` informację, czy sprzęt może uczestniczyć w synchronizacji.
-2. [API HID](core/runtime/src/hid.rs) udostępnia ścieżki, kolekcje, zdarzenia podłączania i odłączania, otwieranie połączenia oraz wysyłanie raportów. `usb_instance_for_hid` przechodzi od interfejsu do fizycznego rodzica USB przez [drzewo urządzeń Windows](https://learn.microsoft.com/en-us/windows/win32/api/cfgmgr32/nf-cfgmgr32-cm_get_parent). Identyfikator wywodzi się z [identyfikatora instancji](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/device-instance-ids). Do profilu trafia skrót. Integracja dobiera kolekcję, implementuje protokół i dekoduje odpowiedzi. Przy rozłączeniu unieważnij kolejkę poleceń powiązaną z danym połączeniem.
-3. Funkcja `mount` zwraca `gpui::AnyView`. Odczytaj `ngine_ui::selected_device(cx)` przy otwieraniu widoku kategorii. Korzystaj z `device_page` albo `panel_layout`, `sidebar` i `panel_page` z [biblioteki GUI](core/ui/src/widgets.rs). Pole `features` zgłasza dodatkowe strony w menu. Pole `startup` opisuje wpis autostartu, a `background` uruchamia obsługę w procesie huba. Operacje sprzętowe wykonuj poza wątkiem GPUI. Przy osobnym silniku użyj [wspólnego połączenia](core/ui/src/link.rs).
-4. W `rgb` wybierz silnik, obsługę osadzoną albo kontroler OpenRGB. Przed pobraniem klatki sprawdź udział urządzenia przez `SyncClock::frame_if` i `Layout::includes`. Jeśli jedna klatka obsługuje więcej urządzeń, sprawdzaj widoczność każdego przed wysłaniem. Korzystaj z `SyncFrame::instance_color` lub `SyncFrame::instance_point` z tym samym kluczem co w `detect`, aby zachować pozycję urządzenia na mapie.
-5. Domyślnie ustaw `game_events: false`. Dostawca zdarzeń gry udostępnia przez `ngine_core::game::publish` poziom 0–1 z krótkim czasem ważności lub sygnał braku danych. Obecnym dostawcą jest SteelNgine. Odbiorcy korzystają z `SyncFrame` tak jak przy innych efektach. Obsługa protokołu gry pozostaje w integracji.
+Single-color zones can vary in brightness on compatible SteelNgine and HyperNgine devices. A muted microphone may stay dark. LifeNgine runs compatible HID++ lighting independently of wheel support. Some mice and pads need reconnecting to restore factory behavior.
 
-Najmniejszym przykładem jest [GigaNgine](integrations/gigabyte/src/lib.rs). Wariant z własnym widokiem pokazuje [SteelNgine](integrations/steel/panel/src/lib.rs). W programie samodzielnym wywołaj `ngine_ui::standalone(&moja_integracja::INTEGRATION)`. Dodaj wpis do `INTEGRATIONS` w hubie oraz nazwę pliku do skryptu pakowania i NSIS.
+</details>
 
-### i18n
+<details>
+<summary><strong>Music and GameSense</strong></summary>
 
-[Polski, angielski, niemiecki i francuski](core/runtime/i18n) mają osobne katalogi JSON o wspólnych kluczach. Korzystaj z `ngine_core::t!("hub.title")` lub `ngine_core::t!("hub.update.available", wersja)`. Kompilator sprawdza klucze i formaty. Test porównuje słowniki. `i18n::label` służy wyłącznie do tłumaczenia stałych etykiet w starszych tabelach. Identyfikatory protokołu, dane użytkownika i nazwy modeli pozostają bez zmian.
+For **Music**, select a Windows input or output under **Settings**. The [level meter](core/runtime/src/audio.rs) defaults to the multimedia output, works independently of the audio module and reads levels without recording samples or changing Windows audio devices.
 
-Domyślnie program używa polskiego. Wybór języka jest zapisywany w `%LOCALAPPDATA%\NGineHub\language.txt`. Osobne procesy, ikony zasobnika oraz odczytane wcześniej opisy mogą wymagać ponownego uruchomienia lub odświeżenia.
+For **Game**, close SteelSeries GG and apply the effect before launching a [GameSense-compatible game](https://github.com/SteelSeries/gamesense-sdk/blob/master/doc/api/sending-game-events.md). SteelNgine runs a local HTTP receiver, advertises it through `coreProps.json` and restores the previous file on shutdown if it still owns the entry.
 
-## Budowanie i testy
+The bar follows `HEALTH`, `HP`, `PLAYER_HEALTH`, `PLAYER-HEALTH` or the latest numeric value. The game supplies the range, which defaults to 0–100. The background returns when data expires. Other integrations receive only the [level or status and expiry](core/runtime/src/game.rs).
 
-Wymagane są Rust stable MSVC x64, Visual Studio Build Tools z C++ i Windows SDK. Do wydania potrzebne są też Python 3.11+, PowerShell oraz NSIS 3 z `makensis.exe`. W katalogu głównym uruchom
+</details>
+
+<details>
+<summary><strong>Razer, GIGABYTE and Gainward lighting</strong></summary>
+
+Choose **Control lighting** for manual control. NGineHub starts its own verified copy of OpenRGB on a free local port when needed. The first run may download about 22 MB. Scanning can reset lights. Select a controller, choose **Send color** and check the physical LEDs. **Set background** sets a base color.
+
+For sync, turn on **Include PC components** for the motherboard, GPU or RAM. Compatible Razer peripherals can sync independently. [RazeNGine](docs/review-razer.md) maps LEDs by controller geometry when available and along the longer axis otherwise.
+
+Motherboard identification and GPU readings also work independently of RGB. With a custom VBIOS, a Gainward card reported as Palit can have a display label. The original reading and hardware commands stay unchanged. See [OpenRGB and optional PawnIO](docs/rgb.md).
+
+</details>
+
+## Audio and ChatMix
+
+Turn on **Audio → Audio module** for microphone processing, EQ and the mixer. SteelNgine provides this optional module. It is disabled on fresh installs. Existing profiles keep their settings.
+
+1. In **Audio → Mixer**, choose the Windows output used by your game and voice chat. Start both apps and assign the voice app to **Chat**.
+2. Select **Slider** to adjust the balance with any headset. **Center** removes the extra attenuation. Apps sharing one [Windows audio session](https://learn.microsoft.com/en-us/windows/win32/coreaudio/audio-sessions) share one volume.
+3. Choose **Dial** if your SteelSeries headset or base station reports its position.
+
+Turning the module off stops processing and releases the shortcuts. It keeps your configuration and restores the Windows settings the mixer changed, unless you changed them yourself.
+
+## SDK
+
+| What you want to build | Start here | Windows package |
+| --- | --- | --- |
+| A device integration in any language | [Integration SDK v1](sdk/README.md) · [Sample Light in C#](sdk/sample-light/Provider.cs) | `NGineHub-Integration-SDK.zip` |
+| A ChatMix dial, shortcut or USB controller | [ChatMix API v1](docs/chatmix.md) · [Python client](examples/chatmix.py) | `NGineHub-ChatMix-SDK.zip` |
+
+Both SDKs use JSON Lines. The guides are in Polish. The [MIT license](sdk/LICENSE) covers the SDKs and examples.
+
+<details>
+<summary><strong>Run a community integration</strong></summary>
+
+An integration is a separate process. The provider detects devices and handles hardware commands. The hub displays its devices and controls in the same categories as built-in integrations and sends LED colors during sync. You can build and test [Sample Light](sdk/sample-light/Provider.cs) with `.\sdk\test.ps1` without compiling NGineHub.
+
+1. In **External integrations**, select **Open integrations folder**. Copy in the provider folder containing `integration.json` and `provider.exe`. Refresh the list.
+2. Check the source before choosing **Trust and enable**. The executable runs with your Windows permissions. Changing the manifest or executable requires new consent.
+3. Disable the integration and refresh to stop its process.
+
+</details>
+
+<details>
+<summary><strong>Control ChatMix from a script</strong></summary>
+
+With the SteelNgine engine running, open PowerShell in the folder containing `ngine-chatmix.exe`. Positive values favor chat and negative ones favor the game.
+
+```powershell
+.\ngine-chatmix.exe get
+.\ngine-chatmix.exe step 5
+.\ngine-chatmix.exe set -25
+.\ngine-chatmix.exe center
+```
+
+Use `stream` for a persistent JSON Lines connection. The [Python example](examples/chatmix.py) handles requests and replies.
+
+</details>
+
+<details>
+<summary><strong>Build an integration into NGineHub with Rust and GPUI</strong></summary>
+
+The [core](core/runtime/src/lib.rs) provides color, geometry, effects, timing, IPC, OpenRGB and an optional [OLED renderer](core/oled/src/lib.rs). The [host](core/ui/src/host.rs) owns the window, navigation, language selection and single-instance handling. Device catalogs, protocols and vendor features belong in the integration.
+
+1. Create a library and `src/main.rs` under `integrations/<id>`. Register the crate in the workspace and `hub/Cargo.toml`. Export `pub const INTEGRATION: ngine_ui::Integration` with a unique ID, metadata, icon and color.
+2. Declare categories in `devices`. All detectors share a [HardwareSnapshot](core/runtime/src/adapters.rs) of USB devices, DXGI adapters and the board. In `detect`, return one `DetectedDevice` per instance with a connection key in `instance` and a capability flag in `shared_rgb`.
+3. Use the [HID API](core/runtime/src/hid.rs) for paths, collections, hotplug and reports. `usb_instance_for_hid` follows the [Windows device tree](https://learn.microsoft.com/en-us/windows/win32/api/cfgmgr32/nf-cfgmgr32-cm_get_parent) to a USB parent. Profiles use a hash of the [instance ID](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/device-instance-ids). Decode replies in the integration and invalidate pending commands on disconnect.
+4. Return a `gpui::AnyView` from `mount`. Read `ngine_ui::selected_device(cx)` and use the shared [widgets](core/ui/src/widgets.rs), [hardware panel](core/ui/src/hardware.rs) and [engine connection](core/ui/src/link.rs). Use `features`, `startup` and `background` for extra pages, sign-in and background work. Keep hardware I/O off the UI thread.
+5. Declare an engine, embedded handler or OpenRGB controller in `rgb`. Check `SyncClock::frame_if` and `Layout::includes` for every target. Sample `SyncFrame::instance_color` or `SyncFrame::instance_point` with the same instance key as `detect`. Use `Layout::point` for coordinates and `Layout::strip` for strips.
+6. Keep `game_events: false` unless you provide game data. SteelNgine publishes a short-lived 0–1 value or a missing-data signal with `ngine_core::game::publish`. Other integrations use `SyncFrame`.
+7. Call `ngine_ui::standalone(&my_integration::INTEGRATION)` in the standalone app. Add the integration to the static [hub registry](hub/src/main.rs), Windows package script and NSIS installer. See [GigaNgine](integrations/gigabyte/src/lib.rs) for a small example and [SteelNgine](integrations/steel/panel/src/lib.rs) for a custom view.
+
+The [translation catalogs](core/runtime/i18n) share JSON keys across PL, EN, DE and FR. Use `ngine_core::t!("hub.title")` or `ngine_core::t!("hub.update.available", version)` for checked messages. Keep protocol IDs, model names and user data unchanged. The language is stored in `%LOCALAPPDATA%\NGineHub\language.txt`. Background processes may need a restart.
+
+</details>
+
+## Build and test
+
+On Windows x64, install stable Rust for MSVC, Visual Studio Build Tools with C++ and the Windows SDK. Packaging also needs Python 3.11+, PowerShell and NSIS 3 with `makensis.exe`. Run these commands from the repository root.
 
 ```powershell
 cargo fmt --all -- --check
@@ -110,8 +201,21 @@ cargo build --workspace --release --locked
 .\scripts\build-windows.ps1 -SkipBuild
 ```
 
-Buduj cały workspace, żeby aplikacja znalazła silniki i biblioteki obok swojego pliku EXE. Testy oznaczone `ignore` obejmują m.in. oddzielnie dostarczane próbki i komponenty. Uruchamiaj je pojedynczo zgodnie z opisem. Weryfikacja identyfikatorów i pakietów nie zastępuje testu danego modelu oraz wersji firmware.
+Build the whole workspace so the engines and libraries sit beside the executables. Some ignored tests require separate fixtures. Hardware support still needs testing on the target model and firmware.
 
-Interfejs można sprawdzić w osobnym profilu przez `cargo run --locked -p nginehub --example preview -- --twins`. Wybierz **Układ 2D**, ukryj jedną z dwóch identycznych myszy i zapisz układ. Po F5 we **Wspólnym RGB** tylko druga powinna być na liście uczestników. Wariant `--panels` w kompilacji debug udostępnia przykładową klawiaturę i mikser bez połączenia z silnikiem. Można w nim sprawdzić, czy po wyłączeniu i włączeniu Audio wraca ustawiony balans.
+<details>
+<summary><strong>Reproduce the screenshots and build a release</strong></summary>
 
-[GitHub Actions](.github/workflows/windows.yml) buduje wydanie Windows x64 i uruchamia testy. Nowy tag `vX.Y.Z` w `matiserv/NGineHub` musi odpowiadać wersji workspace. Taki tag uruchamia publikację instalatora, archiwum portable i sum SHA-256. Sam push gałęzi publikuje wyłącznie artefakt zadania. Zobacz [aktualizator](docs/updates.md) i [licencje dystrybucji](docs/licenses.md).
+Run `cargo run --locked -p nginehub --example preview -- --twins` for an isolated profile with two simulated mice. Open **2D layout**, place one on each side of the keyboard, hide one and save. Press **F5** and check that only the visible mouse participates in **Shared RGB**. The debug `--panels` mode lets you try a simulated keyboard and mixer without an engine.
+
+The [Windows workflow](.github/workflows/windows.yml) tests and packages each build. A new `vX.Y.Z` tag matching the workspace version in `matiserv/NGineHub` publishes the installer, portable ZIP, SDK archives and SHA-256 checksums. Branch builds upload artifacts only.
+
+</details>
+
+## Licenses
+
+[**MPL-2.0**](LICENSE) covers NGineHub, its core and official integrations. [**MIT**](sdk/LICENSE) covers the integration and ChatMix SDKs and examples. Third-party components retain their own licenses. See [license scope and distribution notes](docs/licenses.md).
+
+Open **Settings → About** to see the running version, read both licenses offline and open the third-party notices that ship with Windows packages.
+
+[GitHub](https://github.com/matiserv/NGineHub) · [Issues](https://github.com/matiserv/NGineHub/issues) · [Polski](README.pl.md)

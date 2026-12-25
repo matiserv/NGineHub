@@ -36,6 +36,14 @@ jobs:
       - name: Test all workspace members
         run: cargo test --workspace --locked
 
+      - name: Test hub protocol with a local SDK provider
+        run: |
+          .\sdk\build.ps1
+          cargo test --workspace --locked --lib sdk_provider_roundtrip -- --ignored
+
+      - name: Test ChatMix controller client
+        run: python -B -m unittest discover -s examples
+
       - name: Test libraries in all four languages
         run: .\scripts\test-languages.ps1
 
@@ -47,6 +55,30 @@ jobs:
           }
           .\scripts\build-windows.ps1 @options
 
+      - name: Test the packaged Integration SDK outside the checkout
+        run: |
+          $expected = @(
+              'sdk/LICENSE', 'sdk/README.md', 'sdk/build.ps1', 'sdk/test.ps1',
+              'sdk/sample-light/Provider.cs', 'sdk/sample-light/integration.json'
+          )
+          $archive = Join-Path $env:GITHUB_WORKSPACE 'dist/NGineHub-Integration-SDK.zip'
+          $zip = [IO.Compression.ZipFile]::OpenRead($archive)
+          try {
+              if (Compare-Object $expected $zip.Entries.FullName -CaseSensitive) {
+                  throw 'Unexpected Integration SDK archive contents.'
+              }
+          } finally {
+              $zip.Dispose()
+          }
+          $destination = Join-Path $env:RUNNER_TEMP "NGineHub SDK $([guid]::NewGuid())"
+          Expand-Archive -LiteralPath $archive -DestinationPath $destination
+          Push-Location -LiteralPath $destination
+          try {
+              .\sdk\test.ps1
+          } finally {
+              Pop-Location
+          }
+
       - name: Upload Windows packages
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -54,6 +86,8 @@ jobs:
           path: |
             dist/NGineHub-Setup-x64.exe
             dist/NGineHub-portable-x64.zip
+            dist/NGineHub-ChatMix-SDK.zip
+            dist/NGineHub-Integration-SDK.zip
             dist/SHA256SUMS.txt
           if-no-files-found: error
           compression-level: 0
@@ -93,7 +127,10 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or $commit -ne $env:GITHUB_SHA) {
               throw 'The tag moved after the build started.'
           }
-          $files = @('NGineHub-Setup-x64.exe', 'NGineHub-portable-x64.zip')
+          $files = @(
+              'NGineHub-Setup-x64.exe', 'NGineHub-portable-x64.zip',
+              'NGineHub-ChatMix-SDK.zip', 'NGineHub-Integration-SDK.zip'
+          )
           $expected = Get-Content -LiteralPath 'SHA256SUMS.txt'
           foreach ($file in $files) {
               $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()

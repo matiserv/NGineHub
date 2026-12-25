@@ -1,11 +1,12 @@
 //! Wspólny panel integracji udostępniających telemetrię i kontrolery RGB.
 //! Odczyt i zapis są oddzielne. Żadna operacja sprzętowa nie blokuje GPUI.
 mod driver;
-use crate::{Integration, field::FieldEditor, widgets::*};
+use crate::{DeviceKind, Integration, field::FieldEditor, widgets::*};
 use gpui::{AnyView, App, Context, IntoElement, Render, Window, div, prelude::*, rgb};
 use ngine_core::{
     config::Rgb,
-    openrgb::{Controller, Family, Session, StartError},
+    layout::Element,
+    openrgb::{Controller, Family, LedZone, Session, StartError},
     t,
 };
 use serde::{Deserialize, Serialize};
@@ -20,7 +21,8 @@ use std::{
 };
 
 pub struct Reading {
-    pub kind: crate::DeviceKind,
+    pub kind: DeviceKind,
+    pub instance: Option<String>,
     pub name: String,
     pub detail: String,
     /// Edytowalna etykieta nie ma wpływu na wybór kontrolera.
@@ -40,19 +42,79 @@ pub struct Hardware {
     pub family: Family,
     pub read: fn() -> Result<Vec<Reading>, &'static str>,
     pub matches: fn(&Controller) -> bool,
-    pub position: fn(&Controller) -> ngine_core::layout::Element,
+    pub position: fn(&Controller) -> Element,
+    /// Odczyt klucza z drzewa USB może blokować. Wywoływać poza GPUI.
+    pub instance: fn(&Controller) -> Option<String>,
+}
+
+/// Indeks kontrolera może się zmienić podczas odświeżania. Zachowujemy
+/// identyfikator egzemplarza razem z opisem z tego samego skanu.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Identified {
+    pub device: Controller,
+    pub zones: Vec<LedZone>,
+    pub instance: Option<String>,
+}
+
+impl Hardware {
+    /// Odrzuć niejednoznaczne urządzenia USB również przy otwieraniu
+    /// całej integracji, gdy użytkownik nie wybrał konkretnego egzemplarza.
+    pub(crate) fn target(self, device: Controller) -> Option<Identified> {
+        if device.leds == 0 || !(self.matches)(&device) {
+            return None;
+        }
+        let instance = (self.instance)(&device).filter(|id| !id.trim().is_empty());
+        if !self.family.pc() && instance.is_none() {
+            return None;
+        }
+        Some(Identified {
+            device,
+            instance,
+            zones: Vec::new(),
+        })
+    }
+}
+
+#[derive(Clone, Default)]
+struct Selection {
+    kind: Option<DeviceKind>,
+    instance: Option<String>,
+}
+
+impl Selection {
+    fn includes(&self, part: Element, instance: Option<&str>) -> bool {
+        self.kind.is_none_or(|kind| kind.art() == part)
+            && self
+                .instance
+                .as_deref()
+                .is_none_or(|id| Some(id) == instance)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct Colors {
     test: Rgb,
+    #[serde(default = "secondary_color")]
+    secondary: Rgb,
     background: Rgb,
+}
+
+fn secondary_color() -> Rgb {
+    Rgb(60, 135, 255)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Swatch {
+    Primary,
+    Secondary,
+    Background,
 }
 
 impl Default for Colors {
     fn default() -> Self {
         Self {
             test: Rgb(255, 108, 48),
+            secondary: secondary_color(),
             background: Rgb::default(),
         }
     }
@@ -65,16 +127,20 @@ struct Saved {
     vendor: String,
     name: String,
     location: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    instance: Option<String>,
     kind: u32,
     colors: Colors,
 }
 
 impl Saved {
-    fn matches(&self, device: &Controller) -> bool {
+    fn matches(&self, target: &Identified) -> bool {
+        let device = &target.device;
         self.kind == device.kind
             && self.vendor == device.vendor
             && self.name == device.name
-            && self.location == device.location
+            && self.instance == target.instance
+            && (self.instance.is_some() || self.location == device.location)
     }
 }
 
@@ -96,6 +162,7 @@ impl Palette {
         let file = match family {
             Family::Gigabyte => "gigabyte-rgb.json",
             Family::Gainward => "gainward-rgb.json",
+            Family::Razer => "razer-rgb.json",
         };
         Ok(local.join("NGineHub").join(file))
     }
@@ -137,23 +204,30 @@ impl Palette {
         }
     }
 
-    fn get(&self, device: &Controller) -> Colors {
+    fn get(&self, target: &Identified) -> Colors {
         self.saved
             .iter()
-            .find(|saved| saved.matches(device))
+            .find(|saved| saved.matches(target))
             .map(|saved| saved.colors)
             .unwrap_or_default()
     }
 
-    fn set(&mut self, device: &Controller, colors: Colors) {
-        if let Some(saved) = self.saved.iter_mut().find(|saved| saved.matches(device)) {
+    fn set(&mut self, target: &Identified, colors: Colors) {
+        if let Some(saved) = self.saved.iter_mut().find(|saved| saved.matches(target)) {
             saved.colors = colors;
         } else {
+            let device = &target.device;
             self.saved.push(Saved {
                 kind: device.kind,
                 vendor: device.vendor.clone(),
                 name: device.name.clone(),
-                location: device.location.clone(),
+                // Dla peryferiów wystarcza skrót USB, bez pełnej ścieżki HID.
+                location: if target.instance.is_some() {
+                    String::new()
+                } else {
+                    device.location.clone()
+                },
+                instance: target.instance.clone(),
                 colors,
             });
         }
@@ -164,7 +238,7 @@ impl Palette {
 /// Widok kategorii i widok całej integracji współdzielą ostatnie zmiany
 /// nawet wtedy, gdy przełączenie nastąpiło w trakcie przeciągania próbnika.
 #[derive(Default)]
-struct Palettes([Option<Rc<RefCell<Palette>>>; 2]);
+struct Palettes([Option<Rc<RefCell<Palette>>>; Family::COUNT]);
 impl gpui::Global for Palettes {}
 
 fn palette(family: Family, cx: &mut App) -> Rc<RefCell<Palette>> {
@@ -185,7 +259,8 @@ fn palette(family: Family, cx: &mut App) -> Rc<RefCell<Palette>> {
 struct Snapshot {
     readings: Vec<Reading>,
     error: Option<&'static str>,
-    devices: Vec<Controller>,
+    devices: Vec<Identified>,
+    selected_zones: std::collections::BTreeMap<usize, LedZone>,
     session: Option<Arc<Session>>,
     failure: Option<StartError>,
 }
@@ -210,7 +285,7 @@ struct Panel {
     hardware: Hardware,
     controls: Controls<Self>,
     page: Page,
-    kind: Option<crate::DeviceKind>,
+    selection: Selection,
     usb_board: bool,
     snapshot: Snapshot,
     state: State,
@@ -258,7 +333,10 @@ pub fn mount(
             hardware,
             controls: Controls::new(cx),
             page: Page::Hardware,
-            kind: category.and_then(crate::DeviceKind::from_id),
+            selection: Selection {
+                kind: category.and_then(DeviceKind::from_id),
+                instance: crate::selected_device(cx).map(str::to_owned),
+            },
             usb_board: false,
             snapshot: Snapshot::default(),
             state: State::Ready,
@@ -310,7 +388,11 @@ impl Panel {
                 panel.snapshot.readings = readings
                     .unwrap_or_default()
                     .into_iter()
-                    .filter(|r| panel.kind.is_none_or(|k| r.kind == k))
+                    .filter(|r| {
+                        panel
+                            .selection
+                            .includes(r.kind.art(), r.instance.as_deref())
+                    })
                     .collect();
                 panel.state = State::Ready;
                 if panel.snapshot.session.is_some() {
@@ -329,29 +411,37 @@ impl Panel {
             return;
         }
         self.state = State::Connecting;
-        let Hardware {
-            family, matches, ..
-        } = self.hardware;
+        let hardware = self.hardware;
         let existing = self.snapshot.session.take();
-        let position = self.hardware.position;
-        let selected = self.kind;
+        let selected = self.selection.clone();
         cx.spawn(async move |panel, cx| {
             let result = cx
                 .background_spawn(async move {
                     let session = match existing {
                         Some(session) => session,
-                        None => crate::sync::session(family)?,
+                        None => crate::sync::session(hardware.family)?,
                     };
-                    let mut devices = session.discover().map_err(|_| StartError::Server)?;
-                    devices.retain(|device| {
-                        device.leds > 0
-                            && matches(device)
-                            && selected.is_none_or(|kind| position(device) == kind.art())
-                    });
+                    let devices: Vec<_> = session
+                        .discover_zones()
+                        .map_err(|_| StartError::Server)?
+                        .into_iter()
+                        .filter_map(|(device, zones)| {
+                            let mut target = hardware.target(device)?;
+                            target.zones = zones;
+                            Some(target)
+                        })
+                        .filter(|target| {
+                            selected.includes(
+                                (hardware.position)(&target.device),
+                                target.instance.as_deref(),
+                            )
+                        })
+                        .collect();
                     Ok((session, devices))
                 })
                 .await;
             let _ = panel.update(cx, |panel, cx| {
+                panel.snapshot.selected_zones.clear();
                 match result {
                     Ok((session, devices)) => {
                         panel.snapshot.session = Some(session);
@@ -376,19 +466,19 @@ impl Panel {
         self.dragging = None;
     }
 
-    fn pick(&mut self, device: &Controller, color: Rgb, background: bool, cx: &mut Context<Self>) {
-        if !self.snapshot.devices.contains(device) {
+    fn pick(&mut self, target: &Identified, color: Rgb, swatch: Swatch, cx: &mut Context<Self>) {
+        if !self.snapshot.devices.contains(target) {
             return;
         }
         let mut palette = self.palette.borrow_mut();
-        let mut colors = palette.get(device);
-        if background {
-            colors.background = color;
-        } else {
-            colors.test = color;
+        let mut colors = palette.get(target);
+        match swatch {
+            Swatch::Primary => colors.test = color,
+            Swatch::Secondary => colors.secondary = color,
+            Swatch::Background => colors.background = color,
         }
         let pending = palette.dirty;
-        palette.set(device, colors);
+        palette.set(target, colors);
         if !self.busy() {
             self.state = State::Ready;
         }
@@ -409,30 +499,45 @@ impl Panel {
         .detach();
     }
 
-    fn send(&mut self, index: usize, device: &Controller, color: Rgb, cx: &mut Context<Self>) {
+    fn send(
+        &mut self,
+        index: usize,
+        target: &Identified,
+        from: Rgb,
+        to: Rgb,
+        cx: &mut Context<Self>,
+    ) {
         if self.busy() {
             return;
         }
-        let part = (self.hardware.position)(device);
-        if self.snapshot.devices.get(index) != Some(device) {
+        let hardware = self.hardware;
+        let part = (hardware.position)(&target.device);
+        if self.snapshot.devices.get(index) != Some(target) {
             return;
         }
         let Some(manual) = cx.global::<crate::sync::Services>().manual(
             self.integration.id,
-            self.hardware.family,
+            hardware.family,
             part,
+            target.instance.as_deref(),
         ) else {
             return;
         };
-        let device = device.clone();
+        let target = target.clone();
         let Some(session) = self.snapshot.session.clone() else {
             return;
         };
         self.close_picker();
+        let zone = self.snapshot.selected_zones.get(&index).cloned();
         self.state = State::Applying(index);
         cx.spawn(async move |panel, cx| {
             let sent = cx
-                .background_spawn(async move { manual.send(&session, &device, color) })
+                .background_spawn(async move {
+                    // Po odłączeniu nie wolno podmienić urządzenia na inną
+                    // sztukę tego samego modelu, nawet pod tą samą nazwą SDK.
+                    (hardware.instance)(&target.device) == target.instance
+                        && manual.send(&session, &target.device, zone.as_ref(), from, to)
+                })
                 .await;
             let _ = panel.update(cx, |panel, cx| {
                 panel.state = if sent {
@@ -460,6 +565,21 @@ impl Panel {
         }
     }
 
+    /// Nazwa z numerem identycznej sztuki jest taka sama jak w menu huba.
+    fn display_name(&self, instance: Option<&str>, fallback: &str, cx: &App) -> String {
+        instance
+            .and_then(|id| {
+                cx.try_global::<crate::Inventory>()?
+                    .reports
+                    .iter()
+                    .find(|r| {
+                        r.entry.id == self.integration.id
+                            && r.device.instance.as_deref() == Some(id)
+                    })
+            })
+            .map_or_else(|| fallback.to_owned(), |r| r.device.name.clone())
+    }
+
     fn hardware(&self, cx: &mut Context<Self>) -> gpui::Div {
         let mut rows = card(t!("hub.hardware.title"));
         if let Some(error) = self.snapshot.error {
@@ -472,7 +592,7 @@ impl Panel {
             let alias = item.alias.as_ref();
             let selected = alias.filter(|label| self.labels.contains(&label.id));
             let name = selected.map_or_else(
-                || item.name.clone(),
+                || self.display_name(item.instance.as_deref(), &item.name, cx),
                 |label| format!("{} · {}", label.name, label.original_name),
             );
             rows = rows.child(
@@ -499,57 +619,109 @@ impl Panel {
     fn color_controls(
         &self,
         index: usize,
-        device: &Controller,
+        target: &Identified,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
         let services = cx.global::<crate::sync::Services>();
-        let part = (self.hardware.position)(device);
-        let shared = services.controls(self.integration.id, part);
+        let part = (self.hardware.position)(&target.device);
+        let instance = target.instance.as_deref();
+        let shared = services.controls(self.integration.id, part, instance);
         let mut controls = column().gap_2();
         if shared {
             controls = controls.child(hint(t!("hub.sync.override")));
-        } else if services.excluded(part) {
+        } else if services.excluded(part, instance) {
             controls = controls.child(hint(t!("hub.sync.excluded")));
         }
-        let colors = self.palette.borrow().get(device);
-        let device = Rc::new(device.clone());
+        let colors = self.palette.borrow().get(target);
+        let device = Rc::new(target.clone());
         let enabled = !self.busy() && !shared;
-        let mut group = row().gap_4().flex_wrap();
-        for background in [false, true] {
-            let id = if background { "base" } else { "test" };
-            let current = if background {
-                colors.background
-            } else {
-                colors.test
+        let zone = self.snapshot.selected_zones.get(&index);
+        if target.zones.len() > 1 {
+            let mut options = vec![gpui::SharedString::from(t!("hub.rgb.every_zone"))];
+            options.extend(
+                target.zones.iter().enumerate().map(|(i, zone)| {
+                    format!("{}. {} · {} LED", i + 1, zone.name, zone.count).into()
+                }),
+            );
+            let which = target
+                .zones
+                .iter()
+                .position(|z| Some(z) == zone)
+                .map_or(0, |i| i + 1);
+            let current = device.clone();
+            controls = controls.child(select(
+                format!("led-zone-{index}"),
+                t!("hub.rgb.zone"),
+                options[which].clone(),
+                options,
+                self,
+                cx,
+                move |panel, n, _| {
+                    if panel.busy() || panel.snapshot.devices.get(index) != Some(current.as_ref()) {
+                        return;
+                    }
+                    if let Some(zone) = n.checked_sub(1).and_then(|i| current.zones.get(i)) {
+                        panel.snapshot.selected_zones.insert(index, zone.clone());
+                    } else {
+                        panel.snapshot.selected_zones.remove(&index);
+                    }
+                    panel.state = State::Ready;
+                },
+            ));
+        }
+        let mut group = row().gap_4().flex_wrap().items_end();
+        let gradient = zone.map_or(target.device.leds, |z| z.count) > 1;
+        for swatch in [Swatch::Primary, Swatch::Secondary, Swatch::Background] {
+            let (id, name, current, action) = match swatch {
+                Swatch::Primary => (
+                    "test",
+                    t!("hub.tint.primary"),
+                    colors.test,
+                    t!("hub.rgb.apply"),
+                ),
+                Swatch::Secondary if !gradient => continue,
+                Swatch::Secondary => (
+                    "secondary",
+                    t!("hub.tint.secondary"),
+                    colors.secondary,
+                    t!("hub.tint.gradient"),
+                ),
+                Swatch::Background => (
+                    "base",
+                    t!("hub.rgb.background"),
+                    colors.background,
+                    t!("hub.rgb.base"),
+                ),
             };
             let target = device.clone();
             let pick = move |panel: &mut Self, color, cx: &mut Context<Self>| {
-                panel.pick(&target, color, background, cx);
+                panel.pick(&target, color, swatch, cx);
             };
             let field_id = format!("color-{id}-{index}");
-            let (field, label) = if background {
-                (
-                    background_field(field_id, current, self, cx, pick),
-                    t!("hub.rgb.base"),
-                )
-            } else {
-                (
-                    labeled(
-                        t!("hub.rgb.color"),
-                        color_field(field_id, current, self, cx, pick),
-                    ),
-                    t!("hub.rgb.apply"),
-                )
-            };
+            let field = labeled(name, color_field(field_id, current, self, cx, pick));
             let target = device.clone();
+            let from = if swatch == Swatch::Secondary {
+                colors.test
+            } else {
+                current
+            };
             let send = button(
                 format!("apply-{id}-{index}"),
-                label,
+                action,
                 enabled,
                 cx,
-                move |panel, cx| panel.send(index, &target, current, cx),
+                move |panel, cx| panel.send(index, &target, from, current, cx),
             );
             group = group.child(row().gap_2().items_end().child(field).child(send));
+        }
+        if gradient {
+            group = group.child(button(
+                format!("apply-gradient-{index}"),
+                t!("hub.rgb.blend"),
+                enabled,
+                cx,
+                move |panel, cx| panel.send(index, &device, colors.test, colors.background, cx),
+            ));
         }
         controls.child(group)
     }
@@ -595,20 +767,26 @@ impl Panel {
         if self.palette.borrow().error {
             rows = rows.child(warning(t!("hub.save_error")));
         }
-        for (i, device) in self.snapshot.devices.iter().enumerate() {
-            let text = format!("{} · {} LED", device.location, device.leds);
+        for (i, target) in self.snapshot.devices.iter().enumerate() {
+            let device = &target.device;
+            let location = if target.instance.is_some() {
+                (self.hardware.position)(device).label()
+            } else {
+                &device.location
+            };
+            let text = format!("{} · {} LED", location, device.leds);
             let name = if self.snapshot.readings.len() == 1
                 && let Some(alias) = &self.snapshot.readings[0].alias
                 && self.labels.contains(&alias.id)
             {
                 format!("{} · {}", alias.name, device.name)
             } else {
-                device.name.clone()
+                self.display_name(target.instance.as_deref(), &device.name, cx)
             };
             rows = rows
                 .child(divider())
                 .child(column().min_w_0().child(name).child(hint(text)))
-                .child(self.color_controls(i, device, cx));
+                .child(self.color_controls(i, target, cx));
             rows = match self.state {
                 State::Sent(n) if n == i => {
                     rows.child(hint(t!("hub.rgb.sent")).text_color(rgb(GOOD)))
@@ -625,7 +803,9 @@ impl Panel {
 impl Render for Panel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let head = heading(
-            self.kind.map_or(self.integration.name, |kind| kind.label()),
+            self.selection
+                .kind
+                .map_or(self.integration.name, |kind| kind.label()),
             (self.integration.description)(),
         )
         .child(button_with(
@@ -661,7 +841,7 @@ impl Render for Panel {
         let mut content = panel_page().child(head);
         if matches!(self.state, State::Reading) {
             content = content.child(hint(t!("hub.rgb.read")));
-        } else if self.page == Page::Hardware && self.kind.is_none() {
+        } else if self.page == Page::Hardware && self.selection.kind.is_none() {
             content = content.child(self.hardware(cx));
             if self.snapshot.session.is_none() {
                 content = content.child(self.lighting(cx));
@@ -675,7 +855,7 @@ impl Render for Panel {
                 )));
             }
         } else {
-            if self.kind.is_some() {
+            if self.selection.kind.is_some() {
                 content = content.child(self.hardware(cx));
             }
             content = content.child(self.lighting(cx));
@@ -687,7 +867,7 @@ impl Render for Panel {
                 content = content.child(self.driver_options(cx));
             }
         }
-        let scroll = if let Some(kind) = self.kind {
+        let scroll = if let Some(kind) = self.selection.kind {
             device_page(kind.id(), content)
         } else {
             panel_layout(side, format!("{:?}", self.page), content)
@@ -719,21 +899,99 @@ mod tests {
     use super::*;
 
     #[test]
-    fn both_colors_survive_refresh_and_identical_controllers_do_not_share_them() {
+    fn selection_applies_to_both_telemetry_and_controller_targets() {
+        let selected = Selection {
+            kind: Some(DeviceKind::Mouse),
+            instance: Some("two".into()),
+        };
+        assert!(selected.includes(Element::Mouse, Some("two")));
+        assert!(!selected.includes(Element::Keyboard, Some("two")));
+        assert!(!selected.includes(Element::Mouse, Some("one")));
+        assert!(!selected.includes(Element::Mouse, None));
+        assert!(Selection::default().includes(Element::Keyboard, Some("one")));
+        assert!(Selection::default().includes(Element::Gpu, None));
+    }
+
+    #[test]
+    fn usb_controller_needs_an_unambiguous_instance_even_on_the_vendor_page() {
+        let hardware = Hardware {
+            family: Family::Razer,
+            read: || Ok(Vec::new()),
+            matches: |device| device.kind == 6,
+            position: |_| Element::Mouse,
+            instance: |_| None,
+        };
+        let device = Controller {
+            kind: 6,
+            leds: 8,
+            name: "Razer".into(),
+            ..Default::default()
+        };
+        assert!(hardware.target(device.clone()).is_none());
+        let mut known = Hardware {
+            instance: |_| Some("one".into()),
+            ..hardware
+        };
+        assert!(
+            known
+                .target(Controller {
+                    leds: 0,
+                    ..device.clone()
+                })
+                .is_none()
+        );
+        assert!(
+            known
+                .target(Controller {
+                    kind: 5,
+                    ..device.clone()
+                })
+                .is_none()
+        );
+        let first = known.target(device.clone()).unwrap();
+        known.instance = |_| Some("two".into());
+        let second = known.target(device).unwrap();
+        let mut palette = Palette::default();
+        let colors = Colors {
+            background: Rgb(7, 9, 51),
+            ..Default::default()
+        };
+        palette.set(&first, colors);
+        assert_eq!(palette.get(&first), colors);
+        assert_eq!(palette.get(&second), Colors::default());
+        assert_ne!(first, second);
+    }
+
+    #[test]
+    fn upgrading_to_three_colors_preserves_the_local_background() {
+        let saved: Colors =
+            serde_json::from_str(r#"{"test":[1,2,3],"background":[4,5,6]}"#).unwrap();
+        assert_eq!(saved.secondary, secondary_color());
+        assert_eq!(saved.test, Rgb(1, 2, 3));
+        assert_eq!(saved.background, Rgb(4, 5, 6));
+    }
+
+    #[test]
+    fn three_colors_survive_refresh_and_identical_controllers_do_not_share_them() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("colors.json");
-        let board = |location: &str| Controller {
-            vendor: "Gigabyte".into(),
-            name: "RGB Fusion".into(),
-            location: location.into(),
-            kind: 0,
-            leds: 8,
+        let board = |location: &str| Identified {
+            zones: Vec::new(),
+            instance: None,
+            device: Controller {
+                vendor: "Gigabyte".into(),
+                name: "RGB Fusion".into(),
+                location: location.into(),
+                kind: 0,
+                leds: 8,
+            },
         };
         let mut a = board("USB A");
         let b = board("USB B");
         let mut palette = Palette::read(&path).unwrap();
         let mut colors = Colors {
             test: Rgb(7, 8, 9),
+            secondary: Rgb(1, 21, 33),
             background: Rgb(18, 30, 50),
         };
         palette.set(&a, colors);
@@ -743,6 +1001,7 @@ mod tests {
         assert_eq!(changed.get(&b), Colors::default());
         let other = Colors {
             test: Rgb(5, 6, 7),
+            secondary: Rgb(2, 22, 34),
             background: Rgb(12, 13, 14),
         };
         changed.set(&b, other);
@@ -750,7 +1009,7 @@ mod tests {
         changed.set(&a, colors);
         changed.write(&path).unwrap();
         let restored = Palette::read(&path).unwrap();
-        a.leds = 14;
+        a.device.leds = 14;
         assert_eq!(restored.get(&b), other);
         assert_eq!(restored.get(&a), colors);
         assert_eq!(restored.saved.len(), 2);

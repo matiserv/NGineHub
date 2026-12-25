@@ -2,6 +2,7 @@
 name = "lifengine-core"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 description = "LifeNgine: protokół urządzeń, ustawienia i rozmowa okna z silnikiem"
 
 [dependencies]

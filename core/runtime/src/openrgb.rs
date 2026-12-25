@@ -36,6 +36,14 @@ pub struct Controller {
     pub leds: usize,
 }
 
+/// Strefę można adresować jedynie w układzie, w którym ją odczytano.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LedZone {
+    pub name: String,
+    pub start: usize,
+    pub count: usize,
+}
+
 #[cfg(windows)]
 mod managed;
 #[cfg(windows)]
@@ -56,6 +64,15 @@ pub fn prepare_package() -> Result<(), String> {
 pub enum Family {
     Gigabyte,
     Gainward,
+    Razer,
+}
+
+impl Family {
+    pub const COUNT: usize = 3;
+
+    pub fn pc(self) -> bool {
+        matches!(self, Self::Gigabyte | Self::Gainward)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -114,6 +131,20 @@ impl Session {
         discover_at(self.endpoint)
     }
 
+    /// Pobiera nazwy stref w tym samym skanie co identyfikatory kontrolerów.
+    pub fn discover_zones(&self) -> io::Result<Vec<(Controller, Vec<LedZone>)>> {
+        query_at(self.endpoint, |client| {
+            client
+                .indices()?
+                .map(|id| {
+                    let info = client.details(id)?;
+                    let zones = info.led_zones();
+                    Ok((info.device, zones))
+                })
+                .collect()
+        })
+    }
+
     /// Sukces potwierdza bufor serwera, protokół nie odczytuje fizycznych diod.
     pub fn set_color(&self, device: &Controller, color: Rgb) -> io::Result<()> {
         self.stream(device)?.set_color(color)
@@ -127,8 +158,12 @@ impl Session {
 }
 
 fn discover_at(endpoint: Endpoint) -> io::Result<Vec<Controller>> {
+    query_at(endpoint, Client::discover)
+}
+
+fn query_at<T>(endpoint: Endpoint, query: impl Fn(&mut Client) -> io::Result<T>) -> io::Result<T> {
     for attempt in 0..3 {
-        match Client::connect(endpoint).and_then(|mut client| client.discover()) {
+        match Client::connect(endpoint).and_then(|mut client| query(&mut client)) {
             Err(error) if error.kind() == ErrorKind::Interrupted && attempt < 2 => {
                 std::thread::sleep(Duration::from_millis(80));
             }
@@ -144,27 +179,62 @@ pub struct ColorStream {
     client: Client,
     id: u32,
     device: Controller,
+    positions: Positions,
     packet: Vec<u8>,
     first: bool,
     failed: bool,
 }
 
 impl ColorStream {
+    /// Pozycje diod w strefach matrycowych, w kolejności pakietu SDK.
+    /// Pusta lista oznacza brak mapy. Pojedyncze None to np. dioda logo.
+    pub fn positions(&self) -> &[Option<(f32, f32)>] {
+        &self.positions
+    }
+
     pub fn set_color(&mut self, color: Rgb) -> io::Result<()> {
+        self.send_frame(std::iter::repeat_n(color, self.device.leds))
+    }
+
+    pub fn set_colors(&mut self, colors: &[Rgb]) -> io::Result<()> {
+        if colors.len() != self.device.leds {
+            return Err(io::Error::from(ErrorKind::InvalidInput));
+        }
+        self.send_frame(colors.iter().copied())
+    }
+
+    /// Zmiana ręczna zachowuje ostatni odczyt kolorów sąsiednich stref.
+    /// Ta sama para kolorów ustawia światło stałe lub gradient.
+    pub fn paint(&mut self, zone: Option<&LedZone>, from: Rgb, to: Rgb) -> io::Result<()> {
         if self.failed {
             return Err(io::Error::from(ErrorKind::NotConnected));
         }
-        let result = self.write_frame(color);
+        let result = self.write_frame(Some((zone, from, to)));
         self.failed = result.is_err();
         result
     }
 
-    fn write_frame(&mut self, Rgb(r, g, b): Rgb) -> io::Result<()> {
+    fn send_frame(&mut self, colors: impl Iterator<Item = Rgb>) -> io::Result<()> {
+        if self.failed {
+            return Err(io::Error::from(ErrorKind::NotConnected));
+        }
+        for (pixel, Rgb(r, g, b)) in self.packet[6..].chunks_exact_mut(4).zip(colors) {
+            pixel.copy_from_slice(&[r, g, b, 0]);
+        }
+        let result = self.write_frame(None);
+        self.failed = result.is_err();
+        result
+    }
+
+    fn write_frame(&mut self, paint: Option<(Option<&LedZone>, Rgb, Rgb)>) -> io::Result<()> {
         self.client.deadline = Instant::now() + TIMEOUT;
         self.client.bytes_left = MAX_TOTAL;
         let before = self.client.details(self.id)?;
         if before.device != self.device {
             return Err(io::Error::from(ErrorKind::NotFound));
+        }
+        if let Some((zone, from, to)) = paint {
+            before.paint(&mut self.packet[6..], zone, from, to)?;
         }
         if !before.direct {
             if !self.first {
@@ -176,9 +246,9 @@ impl ColorStream {
             if mode.device != self.device || !mode.direct {
                 return Err(io::Error::from(ErrorKind::Unsupported));
             }
-        }
-        for pixel in self.packet[6..].chunks_exact_mut(4) {
-            pixel.copy_from_slice(&[r, g, b, 0]);
+            if matches!(paint, Some((Some(_), _, _))) && mode.led_zones() != before.led_zones() {
+                return Err(io::Error::from(ErrorKind::Interrupted));
+            }
         }
         self.client.send(self.id, UPDATE_LEDS, &self.packet)?;
         // W OpenRGB 1.1 aktualizacje trafiają do kolejki kontrolera. Odczyt
@@ -194,11 +264,59 @@ impl ColorStream {
     }
 }
 
+type Positions = Vec<Option<(f32, f32)>>;
+
 struct Details {
     device: Controller,
+    positions: Positions,
     direct: bool,
     colors: Vec<u8>,
     zones: Vec<zones::Zone>,
+}
+
+impl Details {
+    fn led_zones(&self) -> Vec<LedZone> {
+        let mut start = 0usize;
+        let mut zones = Vec::new();
+        for zone in &self.zones {
+            let count = zone.count as usize;
+            if count == 0 {
+                continue;
+            }
+            if count > self.device.leds - start {
+                return Vec::new();
+            }
+            zones.push(LedZone {
+                name: zone.name.clone(),
+                start,
+                count,
+            });
+            start += count;
+        }
+        if start != self.device.leds {
+            return Vec::new();
+        }
+        zones
+    }
+
+    fn paint(&self, out: &mut [u8], zone: Option<&LedZone>, from: Rgb, to: Rgb) -> io::Result<()> {
+        let (start, count) = if let Some(zone) = zone {
+            if !self.led_zones().contains(zone) {
+                return Err(io::Error::from(ErrorKind::Interrupted));
+            }
+            (zone.start, zone.count)
+        } else {
+            (0, self.device.leds)
+        };
+        out.copy_from_slice(&self.colors);
+        let pixels = &mut out[4 * start..4 * (start + count)];
+        for (i, pixel) in pixels.chunks_exact_mut(4).enumerate() {
+            let t = i as f32 / count.saturating_sub(1).max(1) as f32;
+            let Rgb(r, g, b) = from.mix(to, t);
+            pixel.copy_from_slice(&[r, g, b, 0]);
+        }
+        Ok(())
+    }
 }
 
 struct Client {
@@ -234,12 +352,18 @@ impl Client {
         Ok(client)
     }
 
-    fn discover(&mut self) -> io::Result<Vec<Controller>> {
+    fn indices(&mut self) -> io::Result<std::ops::Range<u32>> {
         let count = self.number(COUNT, &[])?;
         if count > MAX_CONTROLLERS {
             return Err(invalid());
         }
-        (0..count).map(|id| Ok(self.details(id)?.device)).collect()
+        Ok(0..count)
+    }
+
+    fn discover(&mut self) -> io::Result<Vec<Controller>> {
+        self.indices()?
+            .map(|id| Ok(self.details(id)?.device))
+            .collect()
     }
 
     fn details(&mut self, id: u32) -> io::Result<Details> {
@@ -251,20 +375,19 @@ impl Client {
         if !(1..=MAX_LEDS).contains(&device.leds) || device.name.trim().is_empty() {
             return Err(io::Error::from(ErrorKind::InvalidInput));
         }
-        let devices = self.discover()?;
-        let mut matches = devices
-            .iter()
-            .enumerate()
-            .filter(|(_, other)| *other == device);
-        let Some((index, _)) = matches.next() else {
-            return Err(io::Error::from(ErrorKind::NotFound));
-        };
-        let id = index as u32;
-        // Dwa takie same urządzenia bez rozróżnialnej lokalizacji są niejednoznaczne.
-        // Ostatni odczyt wykrywa też zmianę kolejności w trakcie skanowania.
-        if matches.next().is_some() {
-            return Err(invalid());
+        let mut selected = None;
+        for id in self.indices()? {
+            let data = self.request(id, DESCRIPTION, &VERSION.to_le_bytes())?;
+            let details = parse_description(&data, VERSION, Some(device))?;
+            if details.device == *device {
+                // Identyczne urządzenia bez rozróżnialnej lokalizacji są niejednoznaczne.
+                if selected.is_some() {
+                    return Err(invalid());
+                }
+                selected = Some((id, details.positions));
+            }
         }
+        let (id, positions) = selected.ok_or_else(|| io::Error::from(ErrorKind::NotFound))?;
         let size = 6 + 4 * device.leds;
         let mut colors = Vec::with_capacity(size);
         colors.extend((size as u32).to_le_bytes());
@@ -274,6 +397,7 @@ impl Client {
             client: self,
             id,
             device: device.clone(),
+            positions,
             packet: colors,
             first: true,
             failed: false,
@@ -387,6 +511,14 @@ impl<'a> Data<'a> {
 
 // Opisy w starszym sizes.ors mają ten sam układ co odpowiedzi SDK w wersjach 1–5.
 fn parse_controller(payload: &[u8], version: u32) -> io::Result<Details> {
+    parse_description(payload, version, None)
+}
+
+fn parse_description(
+    payload: &[u8],
+    version: u32,
+    target: Option<&Controller>,
+) -> io::Result<Details> {
     let mut data = Data(payload);
     if data.u32()? as usize != payload.len() {
         return Err(invalid());
@@ -398,6 +530,13 @@ fn parse_controller(payload: &[u8], version: u32) -> io::Result<Details> {
     data.string()?; // wersja
     data.string()?; // numer seryjny
     let location = data.string()?.to_owned();
+    // Odczyty przed każdą klatką sprawdzają tożsamość bez przeliczania matrycy.
+    let target = target.filter(|device| {
+        device.kind == kind
+            && device.name == name
+            && device.vendor == vendor
+            && device.location == location
+    });
 
     let modes = data.count()?;
     let active = data.u32()? as usize;
@@ -414,20 +553,33 @@ fn parse_controller(payload: &[u8], version: u32) -> io::Result<Details> {
         data.take(colors * 4)?;
     }
     let mut zones = Vec::new();
+    let mut positions = Positions::new();
+    let mut first_led = 0usize;
     let zone_count = data.count()?;
     if zone_count > 1024 {
         return Err(invalid());
     }
     for _ in 0..zone_count {
-        zones.push(zones::Zone {
+        let zone = zones::Zone {
             name: data.string()?.to_owned(),
             kind: data.u32()?,
             min: data.u32()?,
             max: data.u32()?,
             count: data.u32()?,
-        });
+        };
         let matrix_bytes = data.count()?;
-        data.take(matrix_bytes)?;
+        let matrix = data.take(matrix_bytes)?;
+        let end = first_led.saturating_add(zone.count as usize);
+        if let Some(device) = target
+            && zone.kind == 2
+            && !matrix.is_empty()
+        {
+            positions.resize(device.leds, None);
+            let slots = positions.get_mut(first_led..end).ok_or_else(invalid)?;
+            map_zone(matrix, slots)?;
+        }
+        first_led = end;
+        zones.push(zone);
         if version >= 4 {
             for _ in 0..data.count()? {
                 data.string()?;
@@ -467,10 +619,43 @@ fn parse_controller(payload: &[u8], version: u32) -> io::Result<Details> {
             kind,
             leds,
         },
+        positions,
         direct,
         colors,
         zones,
     })
+}
+
+// https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/release_1.1/Documentation/OpenRGBSDK.md#matrix-map-data
+// https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/release_1.1/Documentation/RGBControllerAPI.md#L166-172
+// Wiersze od góry, indeksy diod lokalne dla strefy. Puste komórki nie mają diody.
+fn map_zone(bytes: &[u8], slots: &mut [Option<(f32, f32)>]) -> io::Result<()> {
+    fn coordinate(index: usize, count: usize) -> f32 {
+        if count == 1 {
+            0.5
+        } else {
+            index as f32 / (count - 1) as f32
+        }
+    }
+
+    let mut data = Data(bytes);
+    let height = data.u32()? as usize;
+    let width = data.u32()? as usize;
+    let cells = width.checked_mul(height).ok_or_else(invalid)?;
+    if cells == 0 || cells.checked_mul(4) != Some(data.0.len()) {
+        return Err(invalid());
+    }
+    for cell in 0..cells {
+        let index = data.u32()?;
+        if index != u32::MAX {
+            let slot = slots.get_mut(index as usize).ok_or_else(invalid)?;
+            *slot = Some((
+                coordinate(cell % width, width),
+                coordinate(cell / width, height),
+            ));
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -496,6 +681,10 @@ mod tests {
     }
 
     fn description(device: &Controller) -> Vec<u8> {
+        describe_zones(device, &[("Strip", 1, device.leds as u32, &[])])
+    }
+
+    fn describe_zones(device: &Controller, zones: &[(&str, u32, u32, &[u32])]) -> Vec<u8> {
         let mut data = vec![0; 4];
         data.extend(device.kind.to_le_bytes());
         for value in [
@@ -513,10 +702,17 @@ mod tests {
         data.extend([0; 32]);
         data.extend(1u32.to_le_bytes()); // MODE_COLORS_PER_LED
         data.extend([1, 0, 8, 7, 6, 0]); // jeden kolor trybu
-        data.extend([1, 0]); // jedna strefa
-        text(&mut data, "Matrix");
-        data.extend([0; 16]);
-        data.extend([12, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
+        data.extend((zones.len() as u16).to_le_bytes());
+        for &(name, kind, count, matrix) in zones {
+            text(&mut data, name);
+            for value in [kind, count, count, count] {
+                data.extend(value.to_le_bytes());
+            }
+            data.extend((size_of_val(matrix) as u16).to_le_bytes());
+            for value in matrix {
+                data.extend(value.to_le_bytes());
+            }
+        }
         data.extend((device.leds as u16).to_le_bytes());
         for i in 0..device.leds {
             text(&mut data, "LED");
@@ -590,6 +786,114 @@ mod tests {
     }
 
     #[test]
+    fn zone_paint_preserves_neighbours_and_rejects_stale_or_incomplete_layouts() {
+        let device = Controller {
+            leds: 5,
+            ..example()
+        };
+        let desc = describe_zones(
+            &device,
+            &[
+                ("Logo", 0, 1, &[]),
+                ("Header", 1, 3, &[]),
+                ("Rear", 0, 1, &[]),
+            ],
+        );
+        let mut details = parse_controller(&desc, VERSION).unwrap();
+        details.colors = [99, 34, 17, 0].repeat(5);
+        let mut out = [0; 20];
+        let zone = details.led_zones()[1].clone();
+        let red = Rgb(240, 0, 0);
+        let blue = Rgb(0, 0, 200);
+        details.paint(&mut out, Some(&zone), red, blue).unwrap();
+        assert_eq!(&out[..4], &details.colors[..4]);
+        assert_eq!(&out[4..16], &[240, 0, 0, 0, 120, 0, 100, 0, 0, 0, 200, 0]);
+        assert_eq!(&out[16..], &details.colors[16..]);
+        details.zones.swap(0, 1);
+        assert!(details.paint(&mut out, Some(&zone), red, red).is_err());
+        details.zones[1].count = 0;
+        assert!(details.led_zones().is_empty());
+        details.zones[1].count = u32::MAX;
+        assert!(details.led_zones().is_empty());
+        details.paint(&mut out, None, red, red).unwrap();
+        assert_eq!(out.as_slice(), [240, 0, 0, 0].repeat(5));
+    }
+
+    #[test]
+    fn matrix_offsets_match_led_order_and_do_not_need_extra_sdk_requests() {
+        let keyboard = Controller {
+            vendor: "Razer".into(),
+            name: "Keyboard".into(),
+            kind: 5,
+            leds: 4,
+            ..example()
+        };
+        // Logo ma osobną strefę. Układ klawiszy nie pokrywa się z numerami LED.
+        let matrix = [2, 3, 2, u32::MAX, 0, u32::MAX, 1, u32::MAX];
+        let mut data = describe_zones(&keyboard, &[("Logo", 0, 1, &[]), ("Keys", 2, 3, &matrix)]);
+        assert!(
+            parse_controller(&data, VERSION)
+                .unwrap()
+                .positions
+                .is_empty()
+        );
+        let (client, job) = server(move |socket| {
+            expect(socket, 0, COUNT, &[]);
+            socket
+                .write_all(&frame(0, COUNT, &1u32.to_le_bytes()))
+                .unwrap();
+            report_data(socket, 0, &data);
+            report_data(socket, 0, &data);
+            let packet = [
+                22, 0, 0, 0, 4, 0, 1, 2, 3, 0, 4, 5, 6, 0, 7, 8, 9, 0, 10, 11, 12, 0,
+            ];
+            expect(socket, 0, UPDATE_LEDS, &packet);
+            let start = data.len() - 16;
+            data[start..].copy_from_slice(&packet[6..]);
+            report_data(socket, 0, &data);
+            // Zmiana urządzenia po udanej klatce przerywa strumień przed zapisem.
+            report(socket, 0, &example());
+            assert_eq!(socket.read(&mut [0]).unwrap(), 0);
+        });
+        let mut stream = client.stream(&keyboard).unwrap();
+        assert_eq!(
+            stream.positions(),
+            &[None, Some((1., 0.)), Some((0.5, 1.)), Some((0., 0.))]
+        );
+        let colors = [Rgb(1, 2, 3), Rgb(4, 5, 6), Rgb(7, 8, 9), Rgb(10, 11, 12)];
+        assert_eq!(
+            stream.set_colors(&colors[..3]).unwrap_err().kind(),
+            ErrorKind::InvalidInput
+        );
+        stream.set_colors(&colors).unwrap();
+        assert_eq!(
+            stream.set_colors(&colors).unwrap_err().kind(),
+            ErrorKind::NotFound
+        );
+        assert_eq!(
+            stream.set_color(colors[0]).unwrap_err().kind(),
+            ErrorKind::NotConnected
+        );
+        drop(stream);
+        job.join().unwrap();
+    }
+
+    #[test]
+    fn matrix_bounds_and_single_row_are_checked_before_writing() {
+        let device = example();
+        let parse = |matrix: &[u32]| {
+            let data = describe_zones(&device, &[("Keys", 2, 2, matrix)]);
+            parse_description(&data, VERSION, Some(&device))
+        };
+        let row = parse(&[1, 2, 0, 1]).unwrap();
+        assert_eq!(row.positions, [Some((0., 0.5)), Some((1., 0.5))]);
+        assert!(parse(&[u32::MAX, u32::MAX, 1]).is_err());
+        assert!(parse(&[2, 2, 0, 1]).is_err());
+        assert!(parse(&[1, 2, 0, 2]).is_err());
+        assert!(parse(&[0, 1]).is_err());
+    }
+
+    #[test]
     fn rechecks_identity_and_writes_only_the_selected_controller() {
         let (client, job) = server(|socket| {
             expect(socket, 0, 0, &[]);
@@ -632,6 +936,7 @@ mod tests {
             assert_eq!(socket.read(&mut [0]).unwrap(), 0);
         });
         let mut stream = client.stream(&example()).unwrap();
+        assert!(stream.positions().is_empty());
         stream.set_color(Rgb(23, 45, 67)).unwrap();
         stream.set_color(Rgb(1, 2, 3)).unwrap();
         assert_eq!(

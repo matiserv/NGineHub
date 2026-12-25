@@ -10,6 +10,7 @@ const DEVICES: Hardware = Hardware {
     family: ngine_core::openrgb::Family::Gainward,
     read,
     matches: detect::matches,
+    instance: |_| None,
     position: |_| ngine_core::layout::Element::Gpu,
 };
 
@@ -91,6 +92,7 @@ fn reading(card: detect::Gpu) -> Reading {
         });
     Reading {
         kind: ngine_ui::DeviceKind::Gpu,
+        instance: None,
         name,
         detail: details.join("   ·   "),
         alias,

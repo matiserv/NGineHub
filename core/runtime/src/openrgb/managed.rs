@@ -126,6 +126,44 @@ fn reserve_port() -> io::Result<TcpListener> {
 fn enabled(family: Family, name: &str) -> bool {
     let name = name.to_ascii_lowercase();
     match family {
+        Family::Razer => {
+            // PID 0F21 jest współdzielony ze stacją dokującą.
+            name != "razer kraken kitty black edition"
+                && name
+                    .strip_prefix("razer ")
+                    .and_then(|model| model.split_whitespace().next())
+                    .is_some_and(|model| {
+                        matches!(
+                            model,
+                            "abyssus"
+                                | "basilisk"
+                                | "blackwidow"
+                                | "blade"
+                                | "book"
+                                | "cobra"
+                                | "cynosa"
+                                | "deathadder"
+                                | "deathstalker"
+                                | "diamondback"
+                                | "firefly"
+                                | "goliathus"
+                                | "huntsman"
+                                | "kraken"
+                                | "lancehead"
+                                | "leviathan"
+                                | "mamba"
+                                | "naga"
+                                | "nommo"
+                                | "orbweaver"
+                                | "ornata"
+                                | "seiren"
+                                | "strider"
+                                | "tartarus"
+                                | "tiamat"
+                                | "viper"
+                        )
+                    })
+        }
         Family::Gigabyte => {
             name.starts_with("gigabyte rgb fusion")
                 || (name.starts_with("gigabyte ")
@@ -323,6 +361,12 @@ mod tests {
                 .iter()
                 .any(|(name, flag)| enabled(Family::Gainward, name) && flag == false)
         );
+        assert!(enabled(Family::Razer, "Razer Basilisk V3"));
+        assert!(!enabled(
+            Family::Razer,
+            "Lian Li O11 Dynamic - Razer Edition"
+        ));
+        assert!(!enabled(Family::Razer, "Gigabyte RGB Fusion"));
         assert!(!enabled(Family::Gigabyte, "SteelSeries Apex 7"));
         assert!(!enabled(Family::Gainward, "HyperX Pulsefire"));
         assert_eq!(flags["Gigabyte RGB Fusion 2 USB"], true);

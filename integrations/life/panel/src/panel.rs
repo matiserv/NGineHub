@@ -9,7 +9,7 @@ use gpui::{
     Render, SharedString, Styled, Window, div, prelude::*, px, rgb,
 };
 use lifengine_core::config::{Action, Config, Profile, Rgb, Shortcut};
-use lifengine_core::gadget::GadgetSettings;
+use lifengine_core::gadget::{Gadget, GadgetSettings};
 use lifengine_core::{Command, Connection, Live, State, Update};
 
 use crate::capture::{self, Capture, Goal, Key};
@@ -17,6 +17,7 @@ use crate::link;
 use crate::pages;
 use crate::pages::memory::Draft;
 use crate::widgets::*;
+use ngine_ui::DeviceKind;
 use ngine_ui::field::FieldEditor;
 use ngine_ui::link::{Link, Message};
 
@@ -26,6 +27,9 @@ pub enum Tab {
     Force,
     Leds,
     Gadgets,
+    Lighting,
+    Assignments,
+    Memory,
     Buttons,
     Macros,
     Games,
@@ -33,16 +37,92 @@ pub enum Tab {
 }
 
 /// Zakładka, jej nazwa, ikona i grupa w pasku bocznym.
-const TABS: [(Tab, &str, Icon, &str); 8] = [
+type Section = (Tab, &'static str, Icon, &'static str);
+const MACROS: Section = (Tab::Macros, "Makra", Icon::Bolt, "Granie");
+const TABS: [Section; 8] = [
     (Tab::Wheel, "Kierownica", Icon::Wheel, "Urządzenia"),
     (Tab::Force, "Siła", Icon::Force, "Urządzenia"),
     (Tab::Leds, "Diody", Icon::Lamp, "Urządzenia"),
     (Tab::Gadgets, "Inne urządzenia", Icon::Mouse, "Urządzenia"),
     (Tab::Buttons, "Przyciski", Icon::Buttons, "Granie"),
-    (Tab::Macros, "Makra", Icon::Bolt, "Granie"),
+    MACROS,
     (Tab::Games, "Gry", Icon::Gamepad, "Granie"),
     (Tab::Program, "Program", Icon::Gear, ""),
 ];
+
+/// Ten sam filtr decyduje o kartach na pasku i zawartości każdej z nich.
+pub(crate) fn selected(
+    gadget: &Gadget,
+    device: Option<DeviceKind>,
+    instance: Option<&str>,
+) -> bool {
+    instance.is_none_or(|id| gadget.instance == id)
+        && device.is_none_or(|kind| crate::detect::device_kind(gadget.kind) == Some(kind))
+}
+
+impl Tab {
+    pub(crate) fn supports(self, gadget: &Gadget) -> bool {
+        match self {
+            Self::Gadgets => true,
+            Self::Lighting => {
+                gadget.brightness.is_some()
+                    || !gadget.effects.is_empty()
+                    || !gadget.lamps.is_empty()
+            }
+            Self::Assignments | Self::Macros => !gadget.buttons.is_empty(),
+            Self::Memory => gadget
+                .onboard
+                .as_ref()
+                .is_some_and(|o| !o.profiles.is_empty()),
+            _ => false,
+        }
+    }
+}
+
+fn sections(
+    device: Option<DeviceKind>,
+    instance: Option<&str>,
+    state: &State,
+    was_hidpp: bool,
+) -> Vec<Section> {
+    let Some(kind) = device else {
+        return TABS.to_vec();
+    };
+    let gadgets = state
+        .gadgets
+        .iter()
+        .filter(|g| selected(g, device, instance));
+    // G920 i G923 Xbox zgłaszają zakres przez HID++. Po odłączeniu nie
+    // przełączamy ich panelu na sterowanie inną, klasyczną kierownicą.
+    if kind == DeviceKind::Wheel && !was_hidpp && gadgets.clone().next().is_none() {
+        let model = match &state.wheel {
+            Connection::Ready { name, .. } => lifengine_core::WHEELS
+                .iter()
+                .find(|m| m.name == name.as_str()),
+            _ => None,
+        };
+        return TABS
+            .into_iter()
+            .filter(|(tab, ..)| match tab {
+                Tab::Wheel | Tab::Force | Tab::Games => true,
+                Tab::Leds => model.is_none_or(|m| m.leds),
+                Tab::Buttons | Tab::Macros => state.wheel.is_live(),
+                _ => false,
+            })
+            .collect();
+    }
+
+    [
+        (Tab::Gadgets, "Ustawienia urządzenia", Icon::Gear, ""),
+        (Tab::Lighting, "Światła", Icon::Lamp, ""),
+        (Tab::Assignments, "Przypisania", Icon::Buttons, ""),
+        MACROS,
+        (Tab::Memory, "Pamięć myszy", Icon::Save, ""),
+    ]
+    .into_iter()
+    .filter(|(tab, ..)| *tab == Tab::Gadgets || gadgets.clone().any(|g| tab.supports(g)))
+    .collect()
+}
 
 pub struct Panel {
     link: Link<Command>,
@@ -50,7 +130,8 @@ pub struct Panel {
     pub config: Config,
     pub state: State,
     pub live: Live,
-    tab: Tab,
+    pub(crate) tab: Tab,
+    tabs: Vec<Section>,
     pub device: Option<ngine_ui::DeviceKind>,
     pub instance: Option<String>,
     controls: Controls<Self>,
@@ -139,6 +220,11 @@ impl Panel {
             state: State::default(),
             live: Live::default(),
             tab,
+            tabs: if device.is_some() {
+                Vec::new()
+            } else {
+                TABS.to_vec()
+            },
             device,
             instance,
             controls: Controls::new(cx),
@@ -188,6 +274,18 @@ impl Panel {
                     self.game = state.game;
                 }
                 self.state = *state;
+                if self.device.is_some() {
+                    let was_hidpp = self.instance.is_some() && self.has_tab(Tab::Gadgets);
+                    self.tabs = sections(
+                        self.device,
+                        self.instance.as_deref(),
+                        &self.state,
+                        was_hidpp,
+                    );
+                    if !self.has_tab(self.tab) {
+                        self.go(self.tabs[0].0);
+                    }
+                }
             }
             Message::Update(Update::Live(live)) => self.live = live,
         }
@@ -199,8 +297,13 @@ impl Panel {
         self.send(Command::Viewing(lively));
     }
 
+    pub(crate) fn has_tab(&self, tab: Tab) -> bool {
+        self.tabs.iter().any(|item| item.0 == tab)
+    }
+
     pub fn go(&mut self, tab: Tab) {
         self.tab = tab;
+        self.dragging = None;
         self.menu = None;
         self.capture = None;
         self.field = None;
@@ -406,7 +509,9 @@ impl Panel {
             Tab::Wheel => pages::wheel::page(self, cx),
             Tab::Force => pages::force::page(self, cx),
             Tab::Leds => pages::leds::page(self, cx),
-            Tab::Gadgets => pages::gadgets::page(self, cx),
+            Tab::Gadgets | Tab::Lighting | Tab::Assignments | Tab::Memory => {
+                pages::gadgets::page(self, cx)
+            }
             Tab::Buttons => pages::buttons::page(self, cx),
             Tab::Macros => pages::macros::page(self, cx),
             Tab::Games => pages::games::page(self, cx),
@@ -462,15 +567,10 @@ impl Render for Panel {
             self.offline(cx)
         };
         let page = format!("{:?}", self.tab);
-        let layout = if self.tab == Tab::Gadgets && self.device.is_some() {
+        let layout = if self.tabs.len() < 2 {
             device_page(page, content)
         } else {
-            let tabs = if self.device.is_some() {
-                &TABS[..3]
-            } else {
-                &TABS[..]
-            };
-            let side = sidebar(tabs, self.tab, cx, |panel, tab, _| panel.go(tab))
+            let side = sidebar(&self.tabs, self.tab, cx, |panel, tab, _| panel.go(tab))
                 .status(self.online.then(|| self.status()));
             panel_layout(side, page, content)
         };
@@ -481,5 +581,121 @@ impl Render for Panel {
                 }
             },
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lifengine_core::gadget::{Button, Effect, Kind};
+    use lifengine_core::onboard::{Onboard, Stored};
+
+    fn tabs(kind: DeviceKind, id: &str, state: &State) -> Vec<Tab> {
+        sections(Some(kind), Some(id), state, false)
+            .into_iter()
+            .map(|section| section.0)
+            .collect()
+    }
+
+    #[test]
+    fn capabilities_are_scoped_to_the_selected_mouse_and_receiver_slot() {
+        let mouse = Gadget {
+            kind: Kind::Mouse,
+            name: "G502".into(),
+            instance: "receiver/1".into(),
+            effects: vec![Effect::Solid],
+            ..Default::default()
+        };
+        let second = Gadget {
+            instance: "receiver/2".into(),
+            buttons: vec![Button {
+                number: 4,
+                name: "G4".into(),
+            }],
+            onboard: Some(Onboard {
+                profiles: vec![Stored::default()],
+                ..Default::default()
+            }),
+            ..mouse.clone()
+        };
+        let state = State {
+            gadgets: vec![mouse, second],
+            ..Default::default()
+        };
+        assert_eq!(
+            tabs(DeviceKind::Mouse, "receiver/1", &state),
+            [Tab::Gadgets, Tab::Lighting]
+        );
+        assert_eq!(
+            tabs(DeviceKind::Mouse, "receiver/2", &state),
+            [
+                Tab::Gadgets,
+                Tab::Lighting,
+                Tab::Assignments,
+                Tab::Macros,
+                Tab::Memory
+            ]
+        );
+        assert_eq!(
+            tabs(DeviceKind::Keyboard, "receiver/2", &state),
+            [Tab::Gadgets]
+        );
+        assert_eq!(tabs(DeviceKind::Mouse, "removed", &state), [Tab::Gadgets]);
+    }
+
+    #[test]
+    fn empty_memory_does_not_offer_a_write_page() {
+        let state = State {
+            gadgets: vec![Gadget {
+                kind: Kind::Mouse,
+                instance: "a".into(),
+                onboard: Some(Onboard::default()),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        assert_eq!(tabs(DeviceKind::Mouse, "a", &state), [Tab::Gadgets]);
+    }
+
+    #[test]
+    fn wheel_pages_follow_the_models_report_and_led_support() {
+        for model in lifengine_core::WHEELS {
+            let state = State {
+                wheel: Connection::Ready {
+                    name: model.name.into(),
+                    live: model.report,
+                },
+                ..Default::default()
+            };
+            let pages = tabs(DeviceKind::Wheel, "classic", &state);
+            assert!(pages.contains(&Tab::Games));
+            assert_eq!(pages.contains(&Tab::Leds), model.leds);
+            assert_eq!(pages.contains(&Tab::Buttons), model.report);
+            assert_eq!(pages.contains(&Tab::Macros), model.report);
+            assert!(!pages.contains(&Tab::Program));
+            assert_eq!(sections(None, None, &state, false), TABS);
+        }
+    }
+
+    #[test]
+    fn removing_hidpp_wheel_does_not_switch_to_another_wheel() {
+        let mut state = State {
+            wheel: Connection::Ready {
+                name: "Logitech G29".into(),
+                live: true,
+            },
+            gadgets: vec![Gadget {
+                kind: Kind::Wheel,
+                instance: "hidpp".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        assert_eq!(tabs(DeviceKind::Wheel, "hidpp", &state), [Tab::Gadgets]);
+        assert!(tabs(DeviceKind::Wheel, "classic", &state).contains(&Tab::Force));
+        state.gadgets.clear();
+        let pages = sections(Some(DeviceKind::Wheel), Some("hidpp"), &state, true);
+        assert_eq!(pages.len(), 1);
+        assert_eq!(pages[0].0, Tab::Gadgets);
     }
 }

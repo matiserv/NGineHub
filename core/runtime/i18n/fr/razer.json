@@ -1,0 +1,5 @@
+{
+  "razer.summary": "Claviers, souris, tapis et appareils audio Razer. Éclairage RVB via OpenRGB.",
+  "razer.usb_only": "Appareil détecté. Contrôle RVB indisponible dans OpenRGB 1.1.",
+  "razer.openrgb": "L’éclairage nécessite le mode Direct. Fermez Synapse avant d’activer le RVB."
+}

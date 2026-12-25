@@ -5,7 +5,7 @@
 
 use std::sync::OnceLock;
 
-use ngine_core::desk::{SyncFrame, wave_on};
+use ngine_core::desk::SyncFrame;
 use ngine_core::layout::Element;
 use serde::Deserialize;
 
@@ -46,14 +46,8 @@ pub fn light_colors(
         } else {
             layout.instance_strip(Element::Mouse, instance, spot)
         };
-        wave_on(
-            layout,
-            at,
-            &moment.presses,
-            lighting.color,
-            lighting.background,
-        )
-        .scale(lighting.brightness)
+        let tinted = lighting.tinted(spot, moment.time * (0.05 + lighting.speed * 0.6));
+        moment.desk_color(at, &tinted).scale(lighting.brightness)
     };
     Some(spots.iter().enumerate().map(color).collect())
 }

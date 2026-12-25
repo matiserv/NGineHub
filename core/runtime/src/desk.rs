@@ -4,7 +4,17 @@ use crate::config::Rgb;
 use crate::layout::Layout;
 use crate::moment::Spark;
 
+mod ambient;
+mod input;
+#[cfg(windows)]
+mod mouse;
+mod patterns;
+mod route;
+pub use route::Route;
 mod sync;
+pub use ambient::Ambient;
+pub use input::{DeskInput, test_mouse};
+pub use patterns::{Backdrop, Impact};
 pub use sync::{
     ProfileCache, SyncClock, SyncFrame, SyncMode, SyncProfile, speed_factor, test_wave,
 };
@@ -18,10 +28,26 @@ pub fn hint() -> &'static str {
     crate::t!("hub.desk.hint")
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Point {
     pub x: f32,
     pub y: f32,
+}
+
+/// Początek w jednostkach mapy. Różne integracje widzą tę samą geometrię.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Impulse {
+    pub origin: Point,
+    pub age: f32,
+}
+
+impl Impulse {
+    pub fn key(layout: &Layout, spark: &Spark) -> Self {
+        Self {
+            origin: layout.keyboard(spark.x, spark.y),
+            age: spark.age,
+        }
+    }
 }
 
 /// Punkt diody jest już na biurku, a naciśnięcia są lokalne dla klawiatury.
@@ -30,7 +56,10 @@ pub fn wave(layout: &Layout, at: Point, events: &[Spark], color: Rgb) -> Rgb {
 }
 
 pub fn wave_on(layout: &Layout, at: Point, events: &[Spark], color: Rgb, background: Rgb) -> Rgb {
-    let level = wave_level(layout, at, events);
+    on_background(wave_level(layout, at, events), color, background)
+}
+
+fn on_background(level: f32, color: Rgb, background: Rgb) -> Rgb {
     if background == Rgb::default() {
         color.scale(0.04 + level * 0.96)
     } else {
@@ -39,13 +68,17 @@ pub fn wave_on(layout: &Layout, at: Point, events: &[Spark], color: Rgb, backgro
 }
 
 pub fn wave_level(layout: &Layout, at: Point, events: &[Spark]) -> f32 {
+    strength(at, events.iter().map(|event| Impulse::key(layout, event)))
+}
+
+pub fn ripple(at: Point, events: &[Impulse], color: Rgb, background: Rgb) -> Rgb {
+    on_background(strength(at, events.iter().copied()), color, background)
+}
+
+fn strength(at: Point, events: impl Iterator<Item = Impulse>) -> f32 {
     let mut level = 0.0_f32;
-    for event in events
-        .iter()
-        .filter(|e| (0.0..RIPPLE_LIFETIME).contains(&e.age))
-    {
-        let from = layout.keyboard(event.x, event.y);
-        let distance = (at.x - from.x).hypot(at.y - from.y);
+    for event in events.filter(|e| (0.0..RIPPLE_LIFETIME).contains(&e.age)) {
+        let distance = (at.x - event.origin.x).hypot(at.y - event.origin.y);
         let edge = (distance - WAVE_SPEED * event.age).abs();
         level = level.max(1.0 - edge / 3.5);
     }

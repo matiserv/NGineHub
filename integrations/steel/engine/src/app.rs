@@ -10,7 +10,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use steelngine_core::config::{
-    Action, ChatMixSource, Config, Denoiser, Headset, Mouse, program_key,
+    Action, ChatMixSource, Config, Denoiser, Headset, Lamp, Mouse, program_key,
 };
 use steelngine_core::ipc::Server;
 use steelngine_core::oled::{Live, Stats, Track};
@@ -31,12 +31,13 @@ use crate::{autostart, sonar, spectrum, system};
 
 pub enum Event {
     Audio(u64, Report),
+    ChatMix(crate::chatmix::Query),
     Station(station::Event),
     Headset(headset::Event),
     /// Numer USB podłączonego modelu.
     Keyboard(Option<u16>),
     Mouse(mouse::Event),
-    Lamp(Option<u16>),
+    Lamp(lamp::Channel, Option<u16>),
     /// Panel się połączył i czeka na wiadomości.
     Joined(SyncSender<Update>),
     Panel(Command),
@@ -105,6 +106,8 @@ pub struct App {
     keyboard: Sender<keyboard::Command>,
     mouse: Sender<mouse::Command>,
     lamp: Sender<lamp::Command>,
+    headset_lamp: Sender<lamp::Command>,
+    headset_lamp_sent: Option<Lamp>,
     headset: Sender<headset::Command>,
     headset_sent: Option<Headset>,
     lights: Sender<lights::Command>,
@@ -205,6 +208,9 @@ impl Defaults {
 pub fn run(server: Server, inbox: Receiver<Event>, events: Sender<Event>, tray: tray::Handle) {
     wasapi::init_thread();
     listen(server, events.clone());
+    if !steelngine_core::ipc::is_apart() {
+        crate::chatmix::listen(events.clone());
+    }
     let mut app = App::new(events, tray);
     app.apply();
     let mut next_frame = Instant::now();
@@ -307,7 +313,13 @@ impl App {
         let emit = send(&events);
         let (mouse, mouse_thread) = mouse::spawn(move |e| emit(Event::Mouse(e)));
         let emit = send(&events);
-        let (lamp, lamp_thread) = lamp::spawn(move |on| emit(Event::Lamp(on)));
+        let (lamp, lamp_thread) = lamp::spawn(lamp::Channel::Pad, move |on| {
+            emit(Event::Lamp(lamp::Channel::Pad, on))
+        });
+        let emit = send(&events);
+        let (headset_lamp, headset_lamp_thread) = lamp::spawn(lamp::Channel::Headset, move |on| {
+            emit(Event::Lamp(lamp::Channel::Headset, on))
+        });
         let emit = send(&events);
         let (headset, headset_thread) = headset::spawn(move |e| emit(Event::Headset(e)));
         let games = Arc::new(Mutex::new(GameSense::default()));
@@ -344,6 +356,8 @@ impl App {
             keyboard,
             mouse,
             lamp,
+            headset_lamp,
+            headset_lamp_sent: None,
             headset,
             headset_sent: None,
             lights,
@@ -379,6 +393,7 @@ impl App {
                 keyboard_thread,
                 mouse_thread,
                 lamp_thread,
+                headset_lamp_thread,
                 headset_thread,
                 watcher,
                 sound_thread,
@@ -460,8 +475,14 @@ impl App {
                     self.apply();
                 }
             }
-            Event::Lamp(present) => {
-                self.state.lamp = present;
+            Event::Lamp(channel, present) => {
+                match channel {
+                    lamp::Channel::Pad => self.state.lamp = present,
+                    lamp::Channel::Headset => {
+                        self.state.headset_lamp = present;
+                        self.headset_lamp_sent = None;
+                    }
+                }
                 if present.is_some_and(|pid| self.config.adopt_lamp(pid)) {
                     self.config_changed_here();
                 } else {
@@ -474,6 +495,17 @@ impl App {
                 self.panels.push(panel);
             }
             Event::Panel(command) => self.command(command),
+            Event::ChatMix(query) => {
+                let before = self.config.channels.balance;
+                let reply = query.execute(&mut self.config, self.hardware_mix);
+                let balance = self.config.channels.balance;
+                if balance != before {
+                    self.set_mix(self.config.chatmix(self.hardware_mix));
+                    self.save_at = Some(Instant::now() + SETTLE);
+                    self.broadcast(Update::Balance(balance));
+                }
+                query.respond(reply);
+            }
             Event::Seen(snapshot) => {
                 let game = snapshot.foreground;
                 let devices = (snapshot.outputs, snapshot.inputs);
@@ -523,7 +555,10 @@ impl App {
             return;
         }
         self.hardware_mix = raw;
-        let mix = self.config.chatmix(raw);
+        self.set_mix(self.config.chatmix(raw));
+    }
+
+    fn set_mix(&mut self, mix: (u8, u8)) {
         if self.state.chatmix != mix {
             self.state.chatmix = mix;
             self.display.dial_moved();
@@ -591,6 +626,8 @@ impl App {
                 // wybranej myszy ani nadpisać profili pozostałych urządzeń.
                 if config.mouse_instance != self.config.mouse_instance
                     || config.mouse.model != self.config.mouse.model
+                    || config.lamp.model != self.config.lamp.model
+                    || config.headset_lamp.model != self.config.headset_lamp.model
                 {
                     self.broadcast(Update::Config(Box::new(self.config.clone())));
                     return;
@@ -766,6 +803,16 @@ impl App {
             let _ = self.headset.send(command);
             self.headset_sent = Some(config.headset.clone());
             self.follow_headset();
+        }
+        if let Some(pid) = self.state.headset_lamp
+            && self.headset_lamp_sent.as_ref() != Some(&config.headset_lamp)
+        {
+            let command = match lamp::headset_colors(pid, &config.headset_lamp) {
+                Some(colors) => lamp::Command::Colors(pid, colors),
+                None => lamp::Command::Release,
+            };
+            let _ = self.headset_lamp.send(command);
+            self.headset_lamp_sent = Some(config.headset_lamp.clone());
         }
         let scene = scene(&config, &self.state);
         if scene != self.scene {
@@ -1058,6 +1105,7 @@ impl App {
         let _ = self.keyboard.send(keyboard::Command::Quit);
         let _ = self.mouse.send(mouse::Command::Quit);
         let _ = self.lamp.send(lamp::Command::Quit);
+        let _ = self.headset_lamp.send(lamp::Command::Quit);
         let _ = self.headset.send(headset::Command::Quit);
         for thread in self.threads.drain(..) {
             let _ = thread.join();
@@ -1084,11 +1132,11 @@ fn is_user_program(exe: &str) -> bool {
 
 pub(super) fn scene(config: &Config, state: &State) -> Scene {
     let keyboard = state.keyboard.and_then(keyboards::find);
-    let lamp = state.lamp.and_then(lamps::find);
+    let lamp = state.lamp.and_then(lamps::find).filter(|m| !m.is_headset());
     let known = |pid| config.trust_models || catalog::is_verified(pid);
     Scene {
         keyboard_pid: state.keyboard,
-        lamp_pid: state.lamp,
+        lamp_pid: lamp.map(|m| m.pid),
         keyboard: keyboard
             .map(|_| config.keyboard.lighting.clone())
             .unwrap_or_default(),
@@ -1116,15 +1164,11 @@ pub(super) fn scene(config: &Config, state: &State) -> Scene {
             })
             .collect(),
         lamp: lamp
-            .filter(|m| {
-                !m.is_headset() || !steelngine_core::effects::animated(&config.lamp.lighting)
-            })
             .map(|_| config.lamp.lighting.clone())
             .unwrap_or_default(),
         lamps: lamp.map_or(0, |l| l.zones),
         keyboard_known: state.keyboard.is_some_and(known),
-        lamp_known: state.lamp.is_some_and(known),
-        lamp_still: lamp.is_some_and(|l| l.is_headset()),
+        lamp_known: lamp.is_some_and(|m| known(m.pid)),
         count_keys: display::needs(config, state).keys,
         sleep: if keyboard.is_some() || !state.mice.is_empty() || lamp.is_some() {
             config.lights_sleep

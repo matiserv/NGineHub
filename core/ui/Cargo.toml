@@ -2,6 +2,7 @@
 name = "ngine-ui"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 
 [dependencies]
 ngine-core.workspace = true

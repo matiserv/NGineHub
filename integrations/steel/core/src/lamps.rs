@@ -2,8 +2,10 @@
 //!
 //! Układ pakietów według dokumentacji społeczności (OpenRGB).
 
-use crate::config::Rgb;
+use crate::config::{Lighting, Rgb};
+use crate::moment::Moment;
 use crate::packet::Packet;
+use ngine_core::layout::Element;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
@@ -75,6 +77,22 @@ impl Model {
     /// Czy to światła słuchawek, a nie podkładka.
     pub fn is_headset(&self) -> bool {
         self.kind != Kind::Pad
+    }
+
+    /// Podgląd musi mieć te same strefy i ograniczenia co fizyczne urządzenie.
+    pub fn sample(&self, light: &Lighting, now: &Moment) -> Option<Vec<Rgb>> {
+        let element = if self.is_headset() {
+            if crate::effects::animated(light) {
+                return None;
+            }
+            Element::Headset
+        } else {
+            Element::Mousepad
+        };
+        let spots: Vec<_> = (0..self.zones)
+            .map(|i| (i as f32 + 0.5) / self.zones as f32)
+            .collect();
+        crate::effects::zones_for(element, light, now, &spots)
     }
 
     pub fn colors(&self, colors: &[Rgb]) -> Vec<Packet> {

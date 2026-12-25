@@ -38,3 +38,15 @@ Na sprzęcie warto sprawdzić zmianę USB na odbiornik radiowy, odłączenie pod
 - Silnik wybiera kolekcję HID oddzielnie dla każdego fizycznego USB. Dwie myszy o takim samym PID dostają dwa połączenia i niezależne kolejki. Odłączenie unieważnia numer sesji, również dla oczekujących zmian DPI i kolorów.
 - Ustawienia myszy są zapisywane lokalnie. Podłączenie, wybór profilu i zmiana efektu nie wymuszają trwałego zapisu w myszy. Starszy profil bez ustalonej tożsamości wymaga sprawdzenia przypisania.
 - Sterownik podświetlenia rozróżnia strefy po obu stronach Rival 5. Zatrzymanie animacji przy lokalnym trybie sprzętowym może pozostawić ostatnią klatkę. Przywracanie fabrycznego wzoru wymaga obsługi odpowiedniego polecenia przez firmware.
+
+## Karty urządzeń w hubie
+
+- Klawiatura i mysz prowadzą do makr i profili gier. Na karcie słuchawek są też miks, korektor i mikrofon. Przełącznik Audio nadal decyduje, czy moduł ma działać. Instalację osobnych korektorów można wywołać z edytowanego kanału.
+- W obsługiwanych modelach karta OLED otwiera ekran wybranej klawiatury lub stacji. W samodzielnym panelu nadal można zmienić ekran w edytorze.
+- Lista wsparcia numeruje identyczne myszy według klucza egzemplarza i pokazuje obie rodziny słuchawek. Dane sterownika i światła tych samych słuchawek są jednym wpisem.
+
+## QcK i oświetlenie słuchawek
+
+Podkładka i słuchawki korzystają z oddzielnych połączeń oraz ustawień. Przy wczytywaniu starszego profilu pierwszy wykryty model inicjuje rozdzielenie zapisanych kolorów. Wspólne RGB i wygaszanie po bezczynności sterują podkładką. Słuchawki dostają tylko ustawienia statyczne zgodne z numerem modelu, po 800 ms bez zmian. Powrót do efektu urządzenia anuluje oczekujący zapis.
+
+Próba sprzętowa pozostaje do wykonania. Należy podłączyć QcK i słuchawki RGB w obu kolejnościach, uruchomić falę na QcK i sprawdzić, czy zmiana koloru słuchawek pozostawia falę aktywną. Silnik nadal obsługuje jednocześnie jedną podkładkę i jeden model słuchawek RGB. Oddzielne połączenia dla identycznych egzemplarzy są dostępne dla myszy.

@@ -152,6 +152,7 @@ impl Home {
         let mut info = column().gap_2().child(divider());
         let note = match entry.rgb {
             Some(RgbSupport::Controller(_)) => t!("hub.rgb.automatic"),
+            Some(RgbSupport::External) => t!("hub.sdk.intro"),
             Some(RgbSupport::Engine(_)) => t!("hub.devices.engine"),
             _ => t!("hub.devices.embedded"),
         };
@@ -159,7 +160,9 @@ impl Home {
         if report.device.kind == DeviceKind::Wheel {
             info = info.child(warning(t!("hub.devices.wheel")));
         }
-        if report.device.kind == DeviceKind::Motherboard {
+        if report.device.kind == DeviceKind::Motherboard
+            && !matches!(entry.rgb, Some(RgbSupport::External))
+        {
             info = info.child(hint(if cx.global::<Inventory>().usb_rgb_board {
                 t!("hub.devices.usb")
             } else {

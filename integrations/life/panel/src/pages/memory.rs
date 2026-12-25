@@ -249,7 +249,7 @@ fn editor(
             move |panel, effect, cx| set(panel, Light { effect, ..light }, cx)
         });
         list.push(labeled(ngine_core::t!("life.gadgets.lighting"), effects).into_any_element());
-        list.extend(light_details(&prefix, light, panel, cx, set));
+        list.extend(light_details(&prefix, light, true, panel, cx, set));
     }
     if onboard.shift {
         list.push(layers(&prefix, panel, cx));

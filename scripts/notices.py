@@ -1,8 +1,9 @@
-"""Collect the notices for the Windows distribution from Cargo's locked sources."""
+"""Collect project licenses and third-party notices for the Windows distribution."""
 
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -124,7 +125,18 @@ def generate() -> str:
         return texts.setdefault(text, f"[{len(texts) + 1:03}]")
 
     compiler = subprocess.check_output(["rustc", "--version"], cwd=ROOT, text=True).strip()
+    version = next(p["version"] for p in data["packages"]
+                   if p["id"] in data["workspace_members"] and p["name"] == "nginehub")
+    commit = os.environ.get("GITHUB_SHA", "")
+    revision = commit if re.fullmatch(r"[a-fA-F0-9]{40}", commit) else f"v{version}"
+    mpl = read(ROOT / "LICENSE")
+    sdk_mit = read(ROOT / "sdk" / "LICENSE")
     sections = [
+        f"NGineHub {version} | Project licenses and source code\n"
+        f"Hub, shared core and official integrations | MPL-2.0 {reference(mpl)}\n"
+        f"Integration SDK and ChatMix SDK including ngine-chatmix.exe | MIT {reference(sdk_mit)}\n"
+        f"Official source code: https://github.com/matiserv/NGineHub/tree/{revision}\n"
+        "See docs/licenses.md in the source for file-level license details.",
         "NGineHub | Third-party notices\n"
         f"Cargo workspace for {TARGET}, including build and development dependencies.\n"
         "Bracketed numbers refer to the full texts below. Alternative licenses remain alternatives.",

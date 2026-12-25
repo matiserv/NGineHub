@@ -34,7 +34,7 @@ fn catalogs() -> &'static [Catalog; 4] {
     }
     macro_rules! languages {
         ($($lang:literal),+) => {
-            [$(read!($lang, "hub", "steel", "life", "hyper", "oled", "layout")),+]
+            [$(read!($lang, "hub", "steel", "life", "hyper", "oled", "layout", "ambient", "razer")),+]
         };
     }
     ALL.get_or_init(|| languages!("pl", "en", "de", "fr"))

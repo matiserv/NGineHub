@@ -41,6 +41,35 @@ function Assert-X64Binary([string]$Path) {
     }
 }
 
+function New-IntegrationSdkArchive([string]$Path) {
+    # Keep sdk/ as a sibling of the sample's target/ output. Never package
+    # an entire developer directory, which may contain local providers.
+    $entries = @(
+        'sdk/LICENSE',
+        'sdk/README.md',
+        'sdk/build.ps1',
+        'sdk/test.ps1',
+        'sdk/sample-light/Provider.cs',
+        'sdk/sample-light/integration.json'
+    )
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $buffer = [IO.MemoryStream]::new()
+    try {
+        $zip = [IO.Compression.ZipArchive]::new($buffer, [IO.Compression.ZipArchiveMode]::Create, $true)
+        try {
+            foreach ($entry in $entries) {
+                $source = Join-Path $root $entry
+                [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $source, $entry)
+            }
+        } finally {
+            $zip.Dispose()
+        }
+        [IO.File]::WriteAllBytes($Path, $buffer.ToArray())
+    } finally {
+        $buffer.Dispose()
+    }
+}
+
 Push-Location -LiteralPath $root
 try {
     if ($Offline) { $env:CARGO_NET_OFFLINE = 'true' }
@@ -60,7 +89,7 @@ try {
     $bin = Join-Path $target 'release'
     $payload = @(
         'nginehub.exe', 'steelngine.exe', 'hyperngine.exe', 'lifengine.exe',
-        'gigabyte.exe', 'gainward.exe',
+        'gigabyte.exe', 'gainward.exe', 'razer.exe', 'ngine-chatmix.exe',
         'steelngine-engine.exe', 'lifengine-engine.exe',
         'steelngine_effect.dll', 'lifengine_ets2.dll'
     )
@@ -84,12 +113,23 @@ try {
     # Store only named files, with no build paths or top-level directory.
     $files = foreach ($name in $payload) { Join-Path $bin $name }
     Compress-Archive -LiteralPath $files -DestinationPath $portable -Force
-    $lines = foreach ($path in @($installer, $portable)) {
+    # Controller authors can use a small client bundle with a running hub.
+    $chatMixSdk = Join-Path $dist 'NGineHub-ChatMix-SDK.zip'
+    $client = @(
+        (Join-Path $bin 'ngine-chatmix.exe'),
+        (Join-Path $root 'examples\chatmix.py'),
+        (Join-Path $root 'docs\chatmix.md'),
+        $notices
+    )
+    Compress-Archive -LiteralPath $client -DestinationPath $chatMixSdk -Force
+    $integrationSdk = Join-Path $dist 'NGineHub-Integration-SDK.zip'
+    New-IntegrationSdkArchive -Path $integrationSdk
+    $lines = foreach ($path in @($installer, $portable, $chatMixSdk, $integrationSdk)) {
         $digest = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
         "$digest  $([IO.Path]::GetFileName($path))"
     }
     [IO.File]::WriteAllText($checksums, ($lines -join "`n") + "`n", [Text.Encoding]::ASCII)
-    Get-Item -LiteralPath $portable, $checksums
+    Get-Item -LiteralPath $portable, $chatMixSdk, $integrationSdk, $checksums
 } finally {
     $env:CARGO_NET_OFFLINE = $previousOffline
     Pop-Location

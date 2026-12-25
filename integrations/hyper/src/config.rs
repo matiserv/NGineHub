@@ -10,8 +10,9 @@ use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 
 use crate::devices::{Kind, Model};
-use crate::lighting::{Color, Lighting, Mode};
+use crate::lighting::{Color, Lighting, Mode, Zones};
 use crate::protocol::Motion;
+use ngine_core::config::Tint;
 
 /// Rozdzielczości i częstotliwości, które rozumieją myszy.
 pub const DPI: RangeInclusive<u16> = 200..=26000;
@@ -26,6 +27,7 @@ fn sibling(name: &str) -> Option<PathBuf> {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Settings {
     pub lighting: Lighting,
+    pub zones: Zones,
     /// `None`: mysz trzyma się własnych ustawień.
     pub motion: Option<Motion>,
 }
@@ -65,6 +67,14 @@ impl Saved {
             .copied();
         let mut settings = own.or(shared).unwrap_or_default();
         settings.motion = settings.motion.filter(|motion| motion.valid_for(model));
+        if !model.lights.as_ref().is_some_and(|lights| lights.split()) {
+            settings.zones.enabled = false;
+            settings.zones.levels = [100; 2];
+        }
+        if !model.lights.as_ref().is_some_and(|lights| lights.color) {
+            settings.zones.tint = Tint::Original;
+            settings.zones.second = Zones::default().second;
+        }
         settings
     }
 
@@ -136,6 +146,21 @@ fn format_settings(settings: &Settings) -> String {
         lighting.brightness,
         lighting.speed
     );
+    if settings.zones != Zones::default() {
+        let Zones {
+            enabled,
+            tint,
+            second: [r, g, b],
+            levels: [a, z],
+        } = settings.zones;
+        text +=
+            &format!("zones={enabled}\nzone_color={r:02x}{g:02x}{b:02x}\nzone_levels={a},{z}\n");
+        match tint {
+            Tint::Original => (),
+            Tint::Dual => text += "tint=dual\n",
+            Tint::Gradient => text += "tint=gradient\n",
+        }
+    }
     if let Some(motion) = settings.motion {
         text += &format!("dpi={}\nrate={}\n", motion.dpi, motion.rate);
     }
@@ -186,6 +211,23 @@ fn read(settings: &mut Settings, key: &str, value: &str) {
         "speed" => lighting.speed = number(value).unwrap_or(lighting.speed),
         "color" => lighting.color = parse_color(value).unwrap_or(lighting.color),
         "background" => lighting.background = parse_color(value).unwrap_or(lighting.background),
+        "zones" => settings.zones.enabled = value == "true",
+        "tint" => {
+            settings.zones.tint = match value {
+                "dual" => Tint::Dual,
+                "gradient" => Tint::Gradient,
+                _ => Tint::Original,
+            }
+        }
+        "zone_color" => settings.zones.second = parse_color(value).unwrap_or(settings.zones.second),
+        "zone_levels" => {
+            let level = |s: &str| s.trim().parse::<u8>().ok().filter(|v| *v <= 100);
+            if let Some((a, b)) = value.split_once(',')
+                && let (Some(first), Some(second)) = (level(a), level(b))
+            {
+                settings.zones.levels = [first, second];
+            }
+        }
         "dpi" => {
             let dpi = value.parse().ok().filter(|dpi| DPI.contains(dpi));
             settings.motion = dpi.map(|dpi| Motion { dpi, rate: 1000 });
@@ -238,6 +280,56 @@ mod tests {
     }
 
     #[test]
+    fn local_zones_round_trip_and_only_apply_to_multi_zone_models() {
+        let text = "[QuadCast 2 S]\nmode=solid\nzones=true\nzone_color=02aa77\nzone_levels=25,90\n";
+        let saved = parse(text);
+        let stored = parse(&format(&saved));
+        assert_eq!(stored, saved);
+        assert_eq!(
+            stored.get(named("QuadCast 2 S")).zones,
+            Zones {
+                enabled: true,
+                second: [2, 170, 119],
+                levels: [25, 90],
+                ..Default::default()
+            }
+        );
+        let single = parse(&text.replace("QuadCast 2 S", "Pulsefire Haste 2"));
+        assert_eq!(
+            single.get(named("Pulsefire Haste 2")).zones,
+            Zones {
+                second: [2, 170, 119],
+                ..Default::default()
+            }
+        );
+        let bad = parse("[DuoCast]\nzones=true\nzone_color=bad\nzone_levels=0,101\n");
+        assert_eq!(
+            bad.get(named("DuoCast")).zones,
+            Zones {
+                enabled: true,
+                ..Default::default()
+            }
+        );
+    }
+
+    #[test]
+    fn palettes_survive_single_led_profiles_and_do_not_recolor_red_only_devices() {
+        for (name, tint) in [("dual", Tint::Dual), ("gradient", Tint::Gradient)] {
+            let text =
+                format!("[Pulsefire Haste 2]\nmode=breathe\ntint={name}\nzone_color=123456\n");
+            let restored = parse(&format(&parse(&text)));
+            let zones = restored.get(named("Pulsefire Haste 2")).zones;
+            assert_eq!(zones.tint, tint);
+            assert_eq!(zones.second, [0x12, 0x34, 0x56]);
+            assert!(!zones.enabled);
+            let mono = parse(&text.replace("Pulsefire Haste 2", "QuadCast 2"));
+            assert_eq!(mono.get(named("QuadCast 2")).zones.tint, Tint::Original);
+        }
+        let unknown = parse("[DuoCast]\ntint=unknown\n");
+        assert_eq!(unknown.get(named("DuoCast")).zones.tint, Tint::Original);
+    }
+
+    #[test]
     fn desk_mode_uses_a_stable_ini_name() {
         let saved = parse("[QuadCast 2]\nmode=desk\n");
         assert_eq!(saved.get(named("QuadCast 2")).lighting.mode, Mode::Desk);
@@ -267,7 +359,11 @@ mod tests {
                 background: [0, 119, 40],
             };
             let motion = motions[index % 2];
-            let settings = Settings { lighting, motion };
+            let settings = Settings {
+                lighting,
+                motion,
+                ..Default::default()
+            };
             saved.devices.insert(format!("Mysz {index}"), settings);
         }
         assert_eq!(parse(&format(&saved)), saved);

@@ -136,6 +136,9 @@ impl Inventory {
                 generation += 1;
                 next.generation = generation;
                 cx.update(|cx| {
+                    if let Some(services) = cx.try_global::<crate::sync::Services>() {
+                        services.refresh_usb(entries, &next);
+                    }
                     cx.set_global(next);
                     cx.refresh_windows();
                 });

@@ -130,6 +130,7 @@ impl Device {
         Some(Scene {
             kind: self.model.kind,
             lighting: self.settings.lighting,
+            zones: self.settings.zones,
             shared: self.shared_profile(profile, layout),
             lights,
             awake: self.awake,
@@ -398,8 +399,12 @@ impl Hub {
     }
 
     pub fn set_lighting(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Lighting)) {
+        self.edit_lights(cx, |settings| change(&mut settings.lighting));
+    }
+
+    pub fn edit_lights(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Settings)) {
         let device = &mut self.devices[self.selected];
-        change(&mut device.settings.lighting);
+        change(&mut device.settings);
         device.update_leds(self.sync, &self.layout);
         self.save_later(cx);
     }

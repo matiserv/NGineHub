@@ -80,6 +80,18 @@ Pasek pod nimi pokazuje jeden cykl lokalnej animacji. Kolory zapisują się w pr
 urządzenia, także gdy jest ono chwilowo sterowane przez Wspólne RGB. Czarne tło
 zachowuje wygaszanie ze starszych profili. Jednobarwne diody nie mają wyboru barw.
 
+### Dwie strefy
+
+W panelu urządzenia wybierz stałe światło albo animację i włącz **Dwie strefy**.
+Na QuadCast 2 osobno przyciemnisz górę i dół czerwonego oświetlenia.
+W mikrofonach RGB ustawisz też dwa kolory. Na klawiaturze strefy odpowiadają
+lewej i prawej części. W pozostałych modelach podział wynika z mapy diod.
+Opcja jest dostępna na urządzeniach z diodami w obu częściach mapy.
+
+Główna jasność działa na obie strefy. Przy 50% jasności urządzenia oraz 50%
+jasności strefy ta część świeci na 25%. Wyciszenie mikrofonu wygasza obie.
+Ustawienia stref wracają po wyłączeniu wspólnego RGB.
+
 ## Czego brakuje
 
 - **Alloy MKW100**: kolor trzeba by zapisywać w pamięci klawiatury przy każdej zmianie.

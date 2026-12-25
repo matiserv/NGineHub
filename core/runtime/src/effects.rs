@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::f32::consts::{PI, TAU};
 
-use crate::config::{Axis, Effect, Lighting, Palette, Rgb};
+use crate::config::{Axis, Effect, Lighting, Palette, Rgb, Tint};
 use crate::desk;
 use crate::keys::{KEYS, width};
 use crate::layout::Element;
@@ -84,7 +84,7 @@ fn between(stops: &[Rgb], at: f32) -> Rgb {
 }
 
 /// Kolor zestawu w kółko: 1.0 to znowu początek.
-fn paint(light: &Lighting, t: f32) -> Rgb {
+pub(crate) fn paint(light: &Lighting, t: f32) -> Rgb {
     let t = t.rem_euclid(1.0);
     match light.palette {
         Palette::Own => light.color.mix(light.accent, 0.5 - 0.5 * (t * TAU).cos()),
@@ -191,6 +191,8 @@ fn color(
     let dense = 2f32.powf((0.5 - light.size.clamp(0.0, 1.0)) * 4.0);
     let (x, y) = (at.x, at.y);
     let along = at.along(light.axis);
+    let custom = (light.tint != Tint::Original).then(|| light.tinted(along, phase));
+    let light = custom.as_ref().unwrap_or(light);
     // Mieszamy przed regulacją jasności. Czerń zachowuje poziomy spoczynkowe
     // starych profili, również w efektach z delikatną poświatą.
     let fade = |front: Rgb, amount: f32| light.background.mix(front, amount);
@@ -208,14 +210,9 @@ fn color(
         Effect::Desk => {
             let now = now.local?;
             let point = now.layout.keyboard(at.u, at.v);
-            desk::wave_on(
-                &now.layout,
-                point,
-                &now.presses,
-                light.color,
-                light.background,
-            )
+            now.desk_color(point, light)
         }
+        Effect::Gradient if light.tint != Tint::Original => light.color,
         Effect::Gradient => shade(light, if light.reverse { 1.0 - along } else { along }),
 
         Effect::Breathe => {
@@ -280,7 +277,12 @@ fn color(
             } else {
                 0.0
             };
-            Rgb::hue(along * dense + slant - phase)
+            let hue = along * dense + slant - phase;
+            if light.tint == Tint::Original {
+                Rgb::hue(hue)
+            } else {
+                paint(light, hue)
+            }
         }
         Effect::Wave => paint(light, along * dense - phase + 0.25),
         Effect::Stripes => {
@@ -541,14 +543,8 @@ pub fn zones_for(
                 .iter()
                 .map(|&spot| {
                     let point = now.layout.strip(element, spot);
-                    desk::wave_on(
-                        &now.layout,
-                        point,
-                        &now.presses,
-                        lighting.color,
-                        lighting.background,
-                    )
-                    .scale(lighting.brightness)
+                    let tinted = lighting.tinted(spot, now.time * (0.05 + lighting.speed * 0.6));
+                    now.desk_color(point, &tinted).scale(lighting.brightness)
                 })
                 .collect(),
         );

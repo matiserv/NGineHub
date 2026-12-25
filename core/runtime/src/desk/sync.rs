@@ -1,15 +1,16 @@
 //! Wspólny profil, zegar i próbkowanie kolorów dla integracji.
-use super::{Point, RIPPLE_LIFETIME, wave_on};
-use crate::config::{Axis, Effect, Lighting, Palette, Rgb};
+use super::{
+    Ambient, Backdrop, DeskInput, Impact, Impulse, Point, RIPPLE_LIFETIME, Route, ripple,
+    route::Lane,
+};
+use crate::config::{Axis, Effect, Lighting, Palette, Rgb, Tint};
 use crate::game;
-use crate::keys::KEYS;
 use crate::layout::{Element, Layout, LayoutCache};
 use crate::moment::Spark;
 use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Profil jest nakładką na czas synchronizacji. Ustawienia poszczególnych
@@ -26,6 +27,8 @@ pub enum SyncMode {
     Rainbow,
     Sweep,
     Game,
+    Ambient(Ambient),
+    Impact(Impact),
     /// Wzór współdzielony z edytorem klawiatury.
     Effect(Effect),
 }
@@ -36,6 +39,9 @@ impl SyncMode {
     }
 
     pub fn audio(self) -> bool {
+        if let Self::Ambient(pattern) = self {
+            return pattern.audio();
+        }
         matches!(
             self,
             Self::Audio | Self::Effect(Effect::Volume | Effect::Sparks)
@@ -45,7 +51,7 @@ impl SyncMode {
     pub fn reactive(self) -> bool {
         matches!(
             self,
-            Self::Desk | Self::Effect(Effect::Cross | Effect::Reactive)
+            Self::Desk | Self::Impact(_) | Self::Effect(Effect::Cross | Effect::Reactive)
         )
     }
 
@@ -82,10 +88,18 @@ pub struct SyncProfile {
     pub color: Rgb,
     pub accent: Rgb,
     pub background: Rgb,
+    pub backdrop: Backdrop,
+    pub background_accent: Rgb,
+    pub background_brightness: f32,
+    pub background_speed: f32,
     pub palette: Palette,
+    pub tint: Tint,
     pub axis: Axis,
     pub reverse: bool,
     pub size: f32,
+    pub route: Route,
+    /// Udział efektu na tle. Jasność pozostaje wspólna dla obu warstw.
+    pub intensity: f32,
     pub brightness: f32,
     pub speed: f32,
 }
@@ -99,17 +113,24 @@ impl Default for SyncProfile {
             color: Rgb(255, 80, 40),
             accent: Rgb(60, 135, 255),
             background: Rgb::default(),
+            backdrop: Backdrop::Still,
+            background_accent: Rgb(40, 100, 240),
+            background_brightness: 1.0,
+            background_speed: 0.3,
             palette: Palette::Own,
+            tint: Tint::Original,
             axis: Axis::Across,
             reverse: false,
             size: 0.5,
+            route: Route::default(),
+            intensity: 1.0,
             brightness: 0.7,
             speed: 0.4,
         }
     }
 }
 
-fn path(name: &str) -> io::Result<PathBuf> {
+pub(super) fn path(name: &str) -> io::Result<PathBuf> {
     let local = std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
         .filter(|root| root.is_absolute())
@@ -117,7 +138,7 @@ fn path(name: &str) -> io::Result<PathBuf> {
     Ok(local.join("NGineHub").join(name))
 }
 
-fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
+pub(super) fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let folder = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
     std::fs::create_dir_all(folder)?;
     let mut temp = tempfile::NamedTempFile::new_in(folder)?;
@@ -147,13 +168,28 @@ impl SyncProfile {
         Ok(profile)
     }
 
+    pub fn animated(&self) -> bool {
+        self.mode.animated()
+            || (self.mode != SyncMode::Solid
+                && self.backdrop.animated()
+                && self.background_brightness > 0.)
+    }
+
     fn validate(&self) -> io::Result<()> {
         if let SyncMode::Effect(effect) = self.mode
             && SyncMode::from_effect(effect) != Some(self.mode)
         {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        if [self.brightness, self.speed, self.size]
+        if !self.route.valid()
+            || [
+                self.intensity,
+                self.brightness,
+                self.speed,
+                self.size,
+                self.background_speed,
+                self.background_brightness,
+            ]
             .iter()
             .any(|v| !(0.0..=1.0).contains(v))
         {
@@ -181,19 +217,17 @@ pub fn speed_factor(speed: f32) -> f32 {
 /// Wspólny znacznik czasu dla oddzielnych procesów. Przez plik przechodzi
 /// tylko polecenie testu W, nigdy informacje o naciskanych klawiszach.
 pub fn test_wave() -> io::Result<()> {
-    // Dajemy uruchomionym silnikom czas na odebranie testu przed startem.
-    let start = unix_millis() + 300;
-    replace(&path("desk-preview")?, &start.to_le_bytes())
+    super::input::test("desk-preview")
 }
 
-fn unix_millis() -> u64 {
+pub(super) fn unix_millis() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis() as u64
 }
 
-fn uptime() -> u64 {
+pub(super) fn uptime() -> u64 {
     #[cfg(windows)]
     unsafe {
         windows::Win32::System::SystemInformation::GetTickCount64()
@@ -246,16 +280,28 @@ impl ProfileCache {
 pub struct SyncFrame {
     pub profile: SyncProfile,
     pub layout: Layout,
-    pub events: Vec<Spark>,
+    pub events: Vec<Impulse>,
     phase: f32,
     audio: f32,
     game: Option<f32>,
     pattern: Option<Lighting>,
+    lane: Option<Lane>,
+    paths: Vec<Lane>,
     seconds: f32,
 }
 
 impl SyncFrame {
-    pub fn new(profile: SyncProfile, layout: Layout, mut events: Vec<Spark>, millis: u64) -> Self {
+    pub fn new(profile: SyncProfile, layout: Layout, events: Vec<Spark>, millis: u64) -> Self {
+        let events = events.iter().map(|e| Impulse::key(&layout, e)).collect();
+        Self::from_impulses(profile, layout, events, millis)
+    }
+
+    pub fn from_impulses(
+        profile: SyncProfile,
+        layout: Layout,
+        mut events: Vec<Impulse>,
+        millis: u64,
+    ) -> Self {
         let factor = speed_factor(profile.speed);
         for event in &mut events {
             event.age *= factor;
@@ -281,7 +327,12 @@ impl SyncFrame {
                     brightness: profile.brightness,
                     speed: profile.speed,
                     palette: profile.palette,
-                    axis: profile.axis,
+                    tint: profile.tint,
+                    axis: if profile.route.enabled {
+                        Axis::Across
+                    } else {
+                        profile.axis
+                    },
                     reverse: profile.reverse,
                     size: profile.size,
                 };
@@ -290,9 +341,21 @@ impl SyncFrame {
             _ => None,
         };
         let seconds = (millis % 3_600_000) as f32 * 0.001;
+        let route = profile.route;
+        let lane = (route.enabled && !profile.mode.reactive()).then(|| route.lane(route.start));
+        let paths = if route.enabled && profile.mode.reactive() {
+            events
+                .iter()
+                .map(|event| route.lane(event.origin))
+                .collect()
+        } else {
+            Vec::new()
+        };
         Self {
             profile,
             layout,
+            lane,
+            paths,
             events,
             phase,
             seconds,
@@ -320,12 +383,89 @@ impl SyncFrame {
     }
 
     pub fn at(&self, at: Point) -> Rgb {
-        if let Some(light) = &self.pattern {
-            return crate::effects::desktop(light, at, self.seconds, self.audio);
+        let p = self.profile;
+        let background = if p.mode == SyncMode::Solid {
+            Rgb::default()
+        } else {
+            p.backdrop.sample(&p, at, self.seconds)
+        };
+        if !p.route.enabled && p.intensity == 1. {
+            return self.sample(at, background, &self.events);
         }
-        let profile = self.profile;
+        let base = background.scale(p.brightness);
+        if p.intensity == 0. {
+            return base;
+        }
+        let mix = |color, level| base.mix(color, p.intensity * level);
+        if let Some(lane) = &self.lane {
+            let (local, level) = lane.project(at);
+            return if level > 0. {
+                mix(self.sample(local, background, &[]), level)
+            } else {
+                base
+            };
+        }
+        if !p.route.enabled {
+            return mix(self.sample(at, background, &self.events), 1.);
+        }
+        // Każdy impuls biegnie od swojego przycisku do celu. W miejscu
+        // przecięcia zachowujemy silniejszy z nich, bez dodawania jasności.
+        let mut winner = base;
+        let mut best = 0;
+        for (lane, event) in self.paths.iter().zip(&self.events) {
+            let (_, level) = lane.project(at);
+            if level == 0. {
+                continue;
+            }
+            let color = mix(
+                self.sample(at, background, std::slice::from_ref(event)),
+                level,
+            );
+            let contrast = u16::from(color.0.abs_diff(base.0))
+                + u16::from(color.1.abs_diff(base.1))
+                + u16::from(color.2.abs_diff(base.2));
+            if contrast > best {
+                best = contrast;
+                winner = color;
+            }
+        }
+        winner
+    }
+
+    fn sample(&self, at: Point, background: Rgb, events: &[Impulse]) -> Rgb {
+        let mut profile = self.profile;
+        if profile.route.enabled {
+            profile.axis = Axis::Across;
+        }
+        if let Some(light) = &self.pattern {
+            let light = Lighting {
+                background,
+                ..light.clone()
+            };
+            return crate::effects::desktop(&light, at, self.seconds, self.audio);
+        }
+        profile.background = background;
+        if profile.tint != Tint::Original {
+            let position = if profile.route.enabled
+                && let Some(event) = events.first()
+            {
+                let (local, _) = profile.route.lane(event.origin).project(at);
+                local.x / crate::layout::WIDTH
+            } else {
+                crate::effects::desktop_axis(at, profile.axis)
+            };
+            let phase = if profile.mode == SyncMode::Solid {
+                Tint::fixed_phase(position)
+            } else {
+                self.phase
+            };
+            (profile.color, profile.accent) =
+                profile
+                    .tint
+                    .colors(profile.color, profile.accent, position, phase);
+            profile.palette = Palette::Own;
+        }
         let color = profile.color;
-        let background = profile.background;
         let fade = |level: f32| {
             if background == Rgb::default() {
                 color.scale(0.04 + level * 0.96)
@@ -347,8 +487,16 @@ impl SyncFrame {
             SyncMode::Solid => color,
             SyncMode::Breathe => pulse(0.0),
             SyncMode::Wave => pulse(along()),
-            SyncMode::Desk => wave_on(&self.layout, at, &self.events, color, background),
+            SyncMode::Desk => ripple(at, events, color, background),
+            SyncMode::Ambient(effect) => {
+                return effect.sample(&profile, at, self.seconds, self.audio);
+            }
+            SyncMode::Impact(effect) => effect.sample(&profile, at, events),
             SyncMode::Audio => fade(self.audio),
+            SyncMode::Rainbow if profile.tint != Tint::Original => {
+                let t = 0.5 - 0.5 * ((phase - along()) * std::f32::consts::TAU).cos();
+                color.mix(profile.accent, t).over(background)
+            }
             SyncMode::Rainbow => Rgb::hue(phase - along()).over(background),
             SyncMode::Sweep => {
                 let center = 1.0 - (self.phase * 2.0 - 1.0).abs();
@@ -360,19 +508,14 @@ impl SyncFrame {
                 background.mix(color.mix(profile.accent, level), fill)
             }),
             SyncMode::Effect(Effect::Reactive) => {
-                let strength = self
-                    .events
-                    .iter()
-                    .map(|e| 1. - e.age * 1.4)
-                    .fold(0., f32::max);
+                let strength = events.iter().map(|e| 1. - e.age * 1.4).fold(0., f32::max);
                 fade(strength)
             }
             SyncMode::Effect(Effect::Cross) => {
-                let strength = self
-                    .events
+                let strength = events
                     .iter()
                     .map(|event| {
-                        let origin = self.layout.keyboard(event.x, event.y);
+                        let origin = event.origin;
                         let dx = (origin.x - at.x).abs();
                         let dy = (origin.y - at.y).abs();
                         let front = (dx.max(dy) - event.age * super::WAVE_SPEED).abs();
@@ -391,7 +534,7 @@ impl SyncFrame {
 pub struct SyncClock {
     profile: ProfileCache,
     layout: LayoutCache,
-    input: Option<Arc<Mutex<Presses>>>,
+    input: Option<DeskInput>,
     audio: AudioEnvelope,
 }
 
@@ -432,15 +575,17 @@ impl SyncClock {
         let now = uptime();
         let events = if profile.mode.reactive()
             && profile.brightness > 0.0
-            && self.layout.current().includes(Element::Keyboard, None)
+            && DeskInput::available(self.layout.current())
         {
-            let input = self.input.get_or_insert_with(Presses::shared);
-            input.lock().unwrap().events(now)
+            self.input
+                .get_or_insert_default()
+                .at(self.layout.current(), now)
         } else {
             self.input = None;
             Vec::new()
         };
-        let mut frame = SyncFrame::new(profile, self.layout.current().clone(), events, now);
+        let mut frame =
+            SyncFrame::from_impulses(profile, self.layout.current().clone(), events, now);
         if profile.mode.audio() && profile.brightness > 0.0 {
             let peak = crate::audio::peak().unwrap_or_default();
             frame.audio = self.audio.update(now, peak, profile.speed);
@@ -452,134 +597,6 @@ impl SyncClock {
         }
         frame
     }
-}
-
-struct Press {
-    millis: u64,
-    x: f32,
-    y: f32,
-}
-
-/// Jeden skan w procesie. Silniki w osobnych procesach odnoszą wiek
-/// impulsu do znacznika ostatniego wejścia z Windows.
-struct Presses {
-    down: [bool; KEYS.len()],
-    recent: Vec<Press>,
-    last_scan: Option<u64>,
-    activity: Option<u32>,
-    preview_check: Option<u64>,
-    preview_at: Option<u64>,
-}
-
-impl Presses {
-    fn shared() -> Arc<Mutex<Self>> {
-        static INPUT: Mutex<Weak<Mutex<Presses>>> = Mutex::new(Weak::new());
-        let mut current = INPUT.lock().unwrap();
-        if let Some(input) = current.upgrade() {
-            return input;
-        }
-        let input = Arc::new(Mutex::new(Self {
-            down: [false; KEYS.len()],
-            recent: Vec::new(),
-            last_scan: None,
-            activity: None,
-            preview_check: None,
-            preview_at: None,
-        }));
-        *current = Arc::downgrade(&input);
-        input
-    }
-
-    fn events(&mut self, now: u64) -> Vec<Spark> {
-        if self
-            .last_scan
-            .is_none_or(|last| now.saturating_sub(last) >= 12)
-        {
-            self.last_scan = Some(now);
-            self.scan(now);
-        }
-        if self
-            .preview_check
-            .is_none_or(|last| now.saturating_sub(last) >= 150)
-        {
-            self.preview_check = Some(now);
-            self.preview_at = Self::preview(now);
-        }
-        let mut events = Vec::new();
-        let lifetime = (RIPPLE_LIFETIME / speed_factor(0.0) * 1000.0) as u64;
-        self.recent
-            .retain(|p| now.saturating_sub(p.millis) < lifetime);
-        for press in &self.recent {
-            events.push(Spark {
-                x: press.x,
-                y: press.y,
-                age: now.saturating_sub(press.millis) as f32 * 0.001,
-                seed: 0,
-            });
-        }
-        if let Some(start) = self.preview_at
-            && let Some(age) = now.checked_sub(start).filter(|age| *age < lifetime)
-        {
-            events.push(Spark {
-                x: 3.0,
-                y: 2.0,
-                age: age as f32 * 0.001,
-                seed: 0,
-            });
-        }
-        events
-    }
-
-    fn preview(now: u64) -> Option<u64> {
-        let mut bytes = [0; 8];
-        File::open(path("desk-preview").ok()?)
-            .ok()?
-            .read_exact(&mut bytes)
-            .ok()?;
-        let delta = u64::from_le_bytes(bytes) as i128 - unix_millis() as i128;
-        (-7000..=500)
-            .contains(&delta)
-            .then(|| now.saturating_add_signed(delta as i64))
-    }
-
-    #[cfg(windows)]
-    fn scan(&mut self, now: u64) {
-        use windows::Win32::UI::Input::KeyboardAndMouse::{
-            GetAsyncKeyState, GetLastInputInfo, LASTINPUTINFO,
-        };
-        let mut info = LASTINPUTINFO {
-            cbSize: size_of::<LASTINPUTINFO>() as u32,
-            dwTime: 0,
-        };
-        let tick = unsafe { GetLastInputInfo(&mut info) }
-            .as_bool()
-            .then_some(info.dwTime);
-        if tick.is_some() && self.activity == tick {
-            return;
-        }
-        self.activity = tick;
-        // dwTime jest 32-bitowe. Krótki, ograniczony odstęp działa też po przepełnieniu.
-        let delay = tick
-            .map(|at| (now as u32).wrapping_sub(at))
-            .filter(|n| *n <= 100)
-            .unwrap_or(0);
-        let millis = now.saturating_sub(delay as u64);
-        for (key, held) in KEYS.iter().zip(&mut self.down) {
-            let down = key.vk != 0 && unsafe { GetAsyncKeyState(key.vk as i32) } < 0;
-            if down && !*held {
-                self.recent.push(Press {
-                    millis,
-                    x: key.x,
-                    y: key.row as f32,
-                });
-            }
-            *held = down;
-        }
-        self.recent.drain(..self.recent.len().saturating_sub(48));
-    }
-
-    #[cfg(not(windows))]
-    fn scan(&mut self, _now: u64) {}
 }
 
 #[cfg(test)]
@@ -595,6 +612,81 @@ mod tests {
             brightness: 1.0,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn custom_colors_apply_to_clicks_rainbow_and_static_routes() {
+        let mut p = profile(SyncMode::Solid);
+        p.tint = Tint::Gradient;
+        p.route.enabled = true;
+        let frame = SyncFrame::new(p, Layout::default(), vec![], 0);
+        assert_eq!(frame.at(p.route.start), p.color);
+        assert_eq!(frame.at(p.route.end), p.accent);
+        p.mode = SyncMode::Desk;
+        let origin = Point {
+            x: p.route.end.x - 14.,
+            y: p.route.end.y,
+        };
+        let frame =
+            SyncFrame::from_impulses(p, Layout::default(), vec![Impulse { origin, age: 0.5 }], 0);
+        assert_eq!(frame.at(p.route.end), p.accent);
+        p.mode = SyncMode::Rainbow;
+        p.color = Rgb(255, 0, 0);
+        p.accent = Rgb(0, 0, 255);
+        let frame = SyncFrame::new(p, Layout::default(), Vec::new(), 1000);
+        assert_eq!(frame.at(p.route.start).1, 0);
+        assert!(frame.at(p.route.end).2 > 0);
+    }
+
+    #[test]
+    fn route_directs_non_reactive_patterns_and_preserves_background() {
+        let start = Point { x: 11., y: 7. };
+        let end = Point { x: 11., y: 25. };
+        let mut p = profile(SyncMode::Wave);
+        p.route = Route {
+            enabled: true,
+            start,
+            end,
+            width: 0.1,
+        };
+        p.background = Rgb(0, 0, 80);
+        p.intensity = 0.5;
+        let frame = SyncFrame::new(p, Layout::default(), vec![], 0);
+        let middle = frame.at(Point { x: 11., y: 16. });
+        assert!((127..=128).contains(&middle.0));
+        assert_eq!(middle.2, 40);
+        assert_eq!(frame.at(Point { x: 21., y: 16. }), p.background);
+        assert_eq!(frame.at(Point { x: 11., y: 32. }), p.background);
+        assert_eq!(frame.at(start), p.background);
+        p.route.end = start;
+        p.intensity = 0.;
+        let spot = SyncFrame::new(p, Layout::default(), vec![], 2000);
+        assert_eq!(spot.at(start), p.background);
+        p.route.start.x = -1.;
+        assert!(p.validate().is_err());
+    }
+
+    #[test]
+    fn clicks_keep_their_own_origins_and_only_light_the_way_to_the_target() {
+        let mut p = profile(SyncMode::Desk);
+        p.route.enabled = true;
+        p.route.width = 0.08;
+        p.route.end = Point { x: 32., y: 16. };
+        let events = vec![
+            Impulse {
+                origin: Point { x: 4., y: 16. },
+                age: 0.5,
+            },
+            Impulse {
+                origin: Point { x: 32., y: 32. },
+                age: 0.5,
+            },
+        ];
+        let frame = SyncFrame::from_impulses(p, Layout::default(), events, 0);
+        assert_eq!(frame.at(Point { x: 18., y: 16. }), p.color);
+        assert_eq!(frame.at(Point { x: 32., y: 18. }), p.color);
+        assert_eq!(frame.at(Point { x: 4., y: 30. }), p.background);
+        assert_eq!(frame.at(Point { x: 46., y: 32. }), p.background);
     }
 
     #[test]

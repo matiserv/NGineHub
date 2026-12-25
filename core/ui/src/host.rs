@@ -284,8 +284,12 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
                                         }
                                     }
                                 }
-                                cx.global_mut::<sync::Services>()
-                                    .apply(integrations, profile);
+                                let inventory = cx.global::<Inventory>().clone();
+                                cx.global_mut::<sync::Services>().apply(
+                                    integrations,
+                                    profile,
+                                    &inventory,
+                                );
                             });
                             continue;
                         }
@@ -689,7 +693,12 @@ impl Shell {
         }
         tabs.push((SETTINGS, t!("hub.settings"), Icon::Gear, "NGineHub"));
         for entry in self.host.integrations {
-            tabs.push((entry.id, entry.name, entry.icon, t!("hub.title")));
+            let title = if matches!(entry.rgb, Some(sync::RgbSupport::External)) {
+                t!("hub.sdk.title")
+            } else {
+                entry.name
+            };
+            tabs.push((entry.id, title, entry.icon, t!("hub.title")));
         }
         let page = self.history.current();
         let current = page.device.map(DeviceKind::id).unwrap_or(page.id);
@@ -742,6 +751,7 @@ impl Render for Shell {
                 .hover(|v| v.bg(rgb(TRACK)))
                 .on_click(cx.listener(move |shell, _, _, cx| {
                     shell.error = set_language(lang).is_err();
+                    Inventory::refresh(cx);
                     cx.refresh_windows();
                     cx.notify();
                 }))

@@ -109,6 +109,8 @@ VIAddVersionKey "LegalCopyright" ""
   !insertmacro ${Action} "hyperngine.exe"
   !insertmacro ${Action} "gigabyte.exe"
   !insertmacro ${Action} "gainward.exe"
+  !insertmacro ${Action} "razer.exe"
+  !insertmacro ${Action} "ngine-chatmix.exe"
   !insertmacro ${Action} "steelngine-engine.exe"
   !insertmacro ${Action} "lifengine-engine.exe"
   !insertmacro ${Action} "steelngine_effect.dll"
@@ -160,6 +162,7 @@ VIAddVersionKey "LegalCopyright" ""
   !insertmacro Stop "hyperngine.exe" "--quit"
   !insertmacro Stop "gigabyte.exe" "--quit"
   !insertmacro Stop "gainward.exe" "--quit"
+  !insertmacro Stop "razer.exe" "--quit"
   !insertmacro Stop "steelngine-engine.exe" "--quit"
   !insertmacro Stop "lifengine-engine.exe" "${LifeCommand}"
 !macroend
@@ -257,6 +260,7 @@ Section "NGineHub + SteelNgine, HyperNgine, LifeNgine, GigaNgine, GainNgnie" Sec
   CreateShortcut "$SMPROGRAMS\${APP}\LifeNgine.lnk" "$INSTDIR\lifengine.exe"
   CreateShortcut "$SMPROGRAMS\${APP}\GigaNgine.lnk" "$INSTDIR\gigabyte.exe"
   CreateShortcut "$SMPROGRAMS\${APP}\GainNgnie.lnk" "$INSTDIR\gainward.exe"
+  CreateShortcut "$SMPROGRAMS\${APP}\RazeNGine.lnk" "$INSTDIR\razer.exe"
   ${If} ${Errors}
     MessageBox MB_ICONEXCLAMATION "$(LinkError)" /SD IDOK
   ${EndIf}

@@ -26,6 +26,8 @@ macro_rules! icons {
 }
 
 icons! {
+    Info: "<circle cx='12' cy='12' r='9'/><path d='M11 11h1v5h1M12 7.5h.01'/>",
+    External: "<path d='M10 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5M14 3h7v7M21 3 10 14'/>",
     Wheel: "<circle cx='12' cy='12' r='9'/><circle cx='12' cy='12' r='2.2'/><path d='M3.2 11h6.7M14.1 11h6.7M12 14.2V21'/>",
     Force: "<path d='M4 12h16M8 7l-5 5 5 5M16 7l5 5-5 5'/>",
     Lamp: "<circle cx='5' cy='12' r='2'/><circle cx='12' cy='12' r='2' fill='black'/><circle cx='19' cy='12' r='2'/><path d='M12 5v2M12 17v2'/>",

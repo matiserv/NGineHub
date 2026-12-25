@@ -655,9 +655,14 @@ fn placed(p: Placement, scale: f32, art: impl IntoElement) -> gpui::Div {
 }
 
 fn ring(map: gpui::Div, layout: &Layout, scale: f32, age: Option<f32>) -> gpui::Div {
-    let Some(age) = age else { return map };
-    let radius = (age * desk::WAVE_SPEED * scale).max(1.);
-    let at = layout.keyboard(3., 2.);
+    let origin = layout.keyboard(3., 2.);
+    pulse_ring(map, scale, age.map(|age| desk::Impulse { origin, age }))
+}
+
+fn pulse_ring(map: gpui::Div, scale: f32, event: Option<desk::Impulse>) -> gpui::Div {
+    let Some(event) = event else { return map };
+    let radius = (event.age * desk::WAVE_SPEED * scale).max(1.);
+    let at = event.origin;
     let circle = |width: f32, alpha: f32| {
         div()
             .absolute()
@@ -710,16 +715,13 @@ pub(crate) fn sync_preview(frame: &desk::SyncFrame, scale: f32) -> gpui::Div {
             },
         )
     });
-    ring(
-        base(scale).children(parts),
-        layout,
-        scale,
-        frame
-            .events
-            .first()
-            .filter(|_| frame.profile.mode == desk::SyncMode::Desk)
-            .map(|event| event.age),
-    )
+    let mut map = base(scale).children(parts);
+    if frame.profile.mode == desk::SyncMode::Desk && !frame.profile.route.enabled {
+        for &event in frame.events.iter().rev().take(4) {
+            map = pulse_ring(map, scale, Some(event));
+        }
+    }
+    map
 }
 
 impl Render for Studio {

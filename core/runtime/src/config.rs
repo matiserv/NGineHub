@@ -177,6 +177,47 @@ impl Effect {
     }
 }
 
+/// Opcjonalna warstwa barw nad wzorem. Dotychczasowe profile domyślnie
+/// korzystają z własnej palety wybranego efektu.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Tint {
+    #[default]
+    Original,
+    Dual,
+    Gradient,
+}
+
+impl Tint {
+    pub fn options() -> [(Self, &'static str); 3] {
+        [
+            (Self::Original, crate::t!("hub.tint.original")),
+            (Self::Dual, crate::t!("hub.tint.dual")),
+            (Self::Gradient, crate::t!("hub.tint.gradient")),
+        ]
+    }
+
+    /// Pierwszy kolor rysuje efekt, drugi zachowuje kontrast wewnątrz
+    /// wielobarwnych wzorów. Tło jest niezależne od obu.
+    pub fn colors(self, primary: Rgb, secondary: Rgb, position: f32, phase: f32) -> (Rgb, Rgb) {
+        match self {
+            Self::Original => (primary, secondary),
+            Self::Dual => {
+                let t = 0.5 - 0.5 * (phase * std::f32::consts::TAU).cos();
+                (primary.mix(secondary, t), secondary.mix(primary, t))
+            }
+            Self::Gradient => {
+                let color = primary.mix(secondary, position);
+                (color, color.scale(0.28))
+            }
+        }
+    }
+
+    pub fn fixed_phase(position: f32) -> f32 {
+        if position < 0.5 { 0. } else { 0.5 }
+    }
+}
+
 /// Gotowe zestawy kolorów.
 #[derive(
     Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
@@ -229,6 +270,7 @@ pub enum Axis {
 #[serde(default)]
 pub struct Lighting {
     pub effect: Effect,
+    pub tint: Tint,
     pub color: Rgb,
     pub accent: Rgb,
     pub background: Rgb,
@@ -245,6 +287,7 @@ impl Default for Lighting {
     fn default() -> Self {
         Self {
             effect: Effect::Device,
+            tint: Tint::Original,
             color: Rgb(255, 24, 0),
             accent: Rgb(255, 255, 255),
             background: Rgb::default(),
@@ -255,5 +298,41 @@ impl Default for Lighting {
             axis: Axis::Across,
             size: 0.5,
         }
+    }
+}
+
+impl Lighting {
+    /// Barwa pojedynczej strefy, wspólna dla klawiszy, pasków i myszy.
+    pub fn tinted(&self, position: f32, phase: f32) -> Self {
+        if self.tint == Tint::Original {
+            return self.clone();
+        }
+        let phase = if matches!(self.effect, Effect::Solid | Effect::Gradient) {
+            Tint::fixed_phase(position)
+        } else {
+            phase
+        };
+        let (color, accent) = self.tint.colors(self.color, self.accent, position, phase);
+        Self {
+            color,
+            accent,
+            palette: Palette::Own,
+            ..self.clone()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tint_tests {
+    use super::*;
+    #[test]
+    fn legacy_lighting_defaults_and_both_ends_of_each_color_mode() {
+        let light: Lighting = serde_json::from_str("{}").unwrap();
+        assert_eq!(light.tint, Tint::Original);
+        let (a, b) = (light.color, light.accent);
+        assert_eq!(Tint::Gradient.colors(a, b, 0., 0.4).0, a);
+        assert_eq!(Tint::Gradient.colors(a, b, 1., 0.4).0, b);
+        assert_eq!(Tint::Dual.colors(a, b, 0.2, 0.), (a, b));
+        assert_eq!(Tint::Dual.colors(a, b, 0.2, 0.5), (b, a));
     }
 }

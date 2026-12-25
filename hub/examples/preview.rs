@@ -72,6 +72,8 @@ fn main() -> std::process::ExitCode {
         lifengine::INTEGRATION,
         gigabyte::INTEGRATION,
         gainward::INTEGRATION,
+        razer::INTEGRATION,
+        ngine_ui::extensions::INTEGRATION,
     ]
     .map(sample);
     if std::env::args().any(|arg| arg == "--twins") {
@@ -87,6 +89,21 @@ fn main() -> std::process::ExitCode {
         };
         for entry in &mut entries[1..] {
             entry.detect = |_| Vec::new();
+        }
+    }
+    #[cfg(debug_assertions)]
+    if std::env::args().nth(1).as_deref() == Some("--sdk") {
+        for entry in &mut entries {
+            entry.detect = |_| Vec::new();
+        }
+        let sdk = entries.last_mut().unwrap();
+        sdk.detect = ngine_ui::extensions::INTEGRATION.detect;
+        sdk.mount = ngine_ui::extensions::INTEGRATION.mount;
+        let sample = std::path::Path::new("target/sdk/sample-light");
+        let slot = folder.path().join("NGineHub/integrations/sample-light");
+        std::fs::create_dir_all(&slot).unwrap();
+        for name in ["integration.json", "provider.exe"] {
+            std::fs::copy(sample.join(name), slot.join(name)).unwrap();
         }
     }
     #[cfg(debug_assertions)]

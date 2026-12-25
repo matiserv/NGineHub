@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use ngine_core::desk::{SyncClock, SyncFrame};
+use ngine_core::desk::{DeskInput, RIPPLE_LIFETIME, SyncClock, SyncFrame};
 use ngine_core::layout::{Element, Layout, LayoutCache};
 use steelngine_core::config::{Effect, Lighting, Rgb};
 use steelngine_core::effects::{self, ZONES, animated, nearest_zone};
@@ -40,8 +40,6 @@ pub struct Scene {
     /// tylko w modelach sprawdzonych na sprzęcie.
     pub keyboard_known: bool,
     pub lamp_known: bool,
-    /// Kolor trafia do pamięci urządzenia, więc nie gasimy go na chwilę.
-    pub lamp_still: bool,
     /// Po ilu minutach bez ruchu światła gasną. 0: nigdy.
     pub sleep: u16,
     /// Ekran pokazuje tempo pisania, więc trzeba je liczyć.
@@ -62,9 +60,7 @@ impl Scene {
     }
 
     fn sync_pad(&self) -> bool {
-        self.lamps > 0
-            && !self.lamp_still
-            && (self.lamp_known || self.lamp.effect != Effect::Device)
+        self.lamps > 0 && (self.lamp_known || self.lamp.effect != Effect::Device)
     }
 
     fn can_sync(&self) -> bool {
@@ -227,9 +223,6 @@ impl Shown {
                     .map(|spot| frame.color(Element::Mousepad, spot))
                     .collect(),
             )
-        } else if scene.lamp_still && animated(&scene.lamp) {
-            // Ruchomy efekt zużywałby pamięć takiego urządzenia.
-            None
         } else {
             effects::zones_for(
                 Element::Mousepad,
@@ -290,6 +283,7 @@ fn run(
     let mut moment = Moment::default();
     let mut layout = LayoutCache::default();
     let mut clock: Option<SyncClock> = None;
+    let mut desk_input: Option<DeskInput> = None;
     let mut shown = Shown::default();
     let mut last = Instant::now();
     loop {
@@ -305,20 +299,31 @@ fn run(
             None
         };
         let shared = shared.as_ref();
-        let desk = scene.local(shared).any(|l| l.effect == Effect::Desk);
+        let desk = scene
+            .local(shared)
+            .any(|l| l.effect == Effect::Desk && l.brightness > 0.0);
         if desk {
             moment.refresh_layout(&mut layout);
+            let mut pulses = desk_input.get_or_insert_default().sample(&moment.layout);
+            pulses.retain(|event| event.age < RIPPLE_LIFETIME);
+            moment.desk = Some(pulses);
+        } else {
+            desk_input = None;
+            moment.desk = None;
         }
-        // Stan odczytujemy z Windows, bez podsłuchiwania klawiatury, i tylko
-        // wtedy, gdy ktoś go potrzebuje.
-        let watched = scene.count_keys || scene.local(shared).any(|l| l.effect.needs_keys());
+        // Biurko dostaje impulsy z rdzenia. Odczytu stanu przytrzymanych
+        // klawiszy potrzebują tylko pozostałe efekty i licznik pisania.
+        let watched = scene.count_keys
+            || scene
+                .local(shared)
+                .any(|l| l.effect != Effect::Desk && l.effect.needs_keys());
         let down = |vk: u16| watched && unsafe { GetAsyncKeyState(vk as i32) } < 0;
         moment.step(
             if desk { passed } else { passed.min(0.2) },
             Input {
                 down: |key: &Key| key.vk != 0 && down(key.vk),
-                // Lewy, prawy i środkowy przycisk myszy.
-                click: [1, 2, 4].into_iter().any(down),
+                // Lewy, prawy, środkowy i dwa boczne przyciski myszy.
+                click: [1, 2, 4, 5, 6].into_iter().any(down),
                 spectrum: sound.bands(),
                 cooling: scene.keyboard.speed,
             },
@@ -351,9 +356,7 @@ fn run(
             for colors in zones.values_mut() {
                 colors.fill(Rgb::default());
             }
-            if !scene.lamp_still {
-                lamps = lamps.map(|_| vec![Rgb::default(); scene.lamps]);
-            }
+            lamps = lamps.map(|_| vec![Rgb::default(); scene.lamps]);
         }
 
         if let Some(pid) = scene.keyboard_pid
@@ -393,7 +396,7 @@ fn run(
         let moving = scene.count_keys
             || game.is_some()
             || scene.local(shared).any(animated)
-            || shared.is_some_and(|f| f.profile.mode.animated() && f.profile.brightness > 0.0);
+            || shared.is_some_and(|f| f.profile.animated() && f.profile.brightness > 0.0);
         // Uśpione światła dalej liczą klawisze, bo one właśnie je budzą.
         let command = if moving && (!asleep || scene.count_keys) {
             commands.recv_timeout(FRAME)
@@ -419,7 +422,7 @@ fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ngine_core::desk::{SyncMode, SyncProfile, WAVE_SPEED};
+    use ngine_core::desk::{Impulse, SyncMode, SyncProfile, WAVE_SPEED};
     use ngine_core::moment::Spark;
     use steelngine_core::{ConnectedMouse, State, config::Config, keyboards, mice};
 
@@ -609,11 +612,11 @@ mod tests {
     }
 
     #[test]
-    fn switching_mouse_preserves_keyboard_release_and_unchanged_headset() {
+    fn switching_mouse_preserves_keyboard_release_and_unchanged_pad() {
         let mut state = State {
             keyboard: Some(keyboards::APEX_7_TKL),
             mice: vec![rival(1)],
-            lamp: Some(0x1250),
+            lamp: Some(0x150a),
             ..Default::default()
         };
         let before = equipped(&state);
@@ -712,6 +715,71 @@ mod tests {
     }
 
     #[test]
+    fn rival_click_reaches_apex_w_in_both_local_and_shared_desk_reports() {
+        let mut scene = equipped(&State {
+            keyboard: Some(keyboards::APEX_7_TKL),
+            mice: vec![rival(1), rival(2)],
+            ..Default::default()
+        });
+        let mut layout = Layout::default();
+        layout.assign(Element::Mouse, "mouse-1", "Rival 5 #1");
+        layout.assign(Element::Mouse, "mouse-2", "Rival 5 #2");
+        let clicked = layout.slots(Element::Mouse).next().unwrap();
+        layout.move_to(clicked, 57., 26.);
+        let origin = DeskInput::first_mouse(&layout).unwrap();
+        let wheel = layout.strip(clicked, scene.mice[0].spots[0]);
+        let wheel_arrival = (origin.x - wheel.x).hypot(origin.y - wheel.y) / WAVE_SPEED;
+        let w = layout.keyboard(3., 2.);
+        let arrival = (origin.x - w.x).hypot(origin.y - w.y) / WAVE_SPEED;
+        let keyboard = keyboards::find(keyboards::APEX_7_TKL).unwrap();
+        let mouse = mice::find(mice::RIVAL_5).unwrap();
+        let light = Lighting {
+            effect: Effect::Desk,
+            brightness: 1.0,
+            color: Rgb(255, 40, 0),
+            background: Rgb(1, 2, 3),
+            ..Default::default()
+        };
+        let profile = SyncProfile {
+            enabled: true,
+            brightness: light.brightness,
+            color: light.color,
+            background: light.background,
+            ..Default::default()
+        };
+        scene.keyboard = light.clone();
+        for device in &mut scene.mice {
+            device.lighting = light.clone();
+        }
+        for shared in [false, true] {
+            let sample = |age| {
+                let events = vec![Impulse { origin, age }];
+                let mut moment = Moment::default();
+                moment.layout = layout.clone();
+                if shared {
+                    let frame = SyncFrame::from_impulses(profile, layout.clone(), events, 0);
+                    Shown::sample(&scene, &moment, Some(&frame))
+                } else {
+                    moment.desk = Some(events);
+                    Shown::sample(&scene, &moment, None)
+                }
+            };
+            let first = sample(wheel_arrival);
+            assert_eq!(first.zones[&2][0], light.background);
+            let reports = mouse.colors(&first.zones[&1], None);
+            assert_eq!(reports[0].bytes[..6], [0x21, 0xff, 0x03, 255, 40, 0]);
+            assert!(first.keys.unwrap().contains(&(26, light.background)));
+            let keys = sample(arrival).keys.unwrap();
+            let report = keyboard.colors(&keys, keyboard.codes(None));
+            assert!(
+                report.bytes[2..]
+                    .chunks_exact(4)
+                    .any(|led| led == [26, 255, 40, 0])
+            );
+        }
+    }
+
+    #[test]
     fn sync_needs_connected_trusted_devices_and_never_uses_persistent_lights() {
         let mut scene = crate::app::scene(&Config::default(), &State::default());
         assert!(!scene.can_sync());
@@ -723,12 +791,25 @@ mod tests {
             known: false,
             lighting: Lighting::default(),
         });
-        scene.lamp_known = true;
-        scene.lamp_still = true;
-        scene.lamps = 1;
         assert!(!scene.can_sync());
         scene.mice[0].known = true;
         assert!(scene.can_sync());
         assert!(!scene.sync_pad());
+
+        let config = Config {
+            trust_models: true,
+            ..Default::default()
+        };
+        let mut state = State {
+            headset_lamp: Some(0x1250),
+            ..Default::default()
+        };
+        assert!(!crate::app::scene(&config, &state).can_sync());
+        state.lamp = Some(0x1250);
+        assert!(!crate::app::scene(&config, &state).can_sync());
+        state.lamp = Some(0x150a);
+        let scene = crate::app::scene(&config, &state);
+        assert!(scene.sync_pad());
+        assert_eq!(scene.lamp_pid, Some(0x150a));
     }
 }

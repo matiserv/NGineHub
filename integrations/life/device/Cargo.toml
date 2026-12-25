@@ -2,6 +2,7 @@
 name = "lifengine-device"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 description = "LifeNgine: dostęp do urządzeń Logitech w Windows"
 
 [dependencies]

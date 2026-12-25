@@ -4,9 +4,12 @@ extern crate self as ngine_core;
 pub use ngine_i18n::t;
 pub mod adapters;
 pub mod audio;
+pub mod chatmix;
 pub mod config;
 pub mod desk;
 pub mod effects;
+#[cfg(windows)]
+pub mod extensions;
 pub mod game;
 #[cfg(windows)]
 pub mod hid;

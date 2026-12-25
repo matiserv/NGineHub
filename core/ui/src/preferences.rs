@@ -15,23 +15,34 @@ use ngine_core::{
     game,
     i18n::{Language, language, set_language},
     layout::{Element as Part, Layout, LayoutCache},
-    moment::Spark,
     t,
 };
 use std::time::{Duration, Instant};
 
+mod about;
 mod gallery;
+mod route;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tab {
+    General,
+    About,
+}
 
 struct Settings {
     nav: Navigation,
     entries: &'static [Integration],
     controls: Controls<Self>,
     rgb: bool,
+    tab: Tab,
+    license: Option<about::License>,
     draft: SyncProfile,
     current: SyncProfile,
     group: usize,
     layout: LayoutCache,
     started: Instant,
+    preview_mouse: bool,
+    move_start: bool,
     notice: Option<&'static str>,
     sources: Vec<audio::Source>,
     source: String,
@@ -67,11 +78,15 @@ pub(crate) fn mount(
             entries,
             controls: Controls::new(cx),
             rgb,
+            tab: Tab::General,
+            license: None,
             draft: current,
             group: gallery::group_of(current.mode),
             current,
             layout: LayoutCache::default(),
             started: Instant::now(),
+            preview_mouse: false,
+            move_start: false,
             notice,
             sources: Vec::new(),
             source: audio::selected(),
@@ -178,6 +193,33 @@ impl Settings {
             })
     }
 
+    fn settings(&self, cx: &mut Context<Self>) -> gpui::Div {
+        // Pasek zapamiętuje stałe etykiety, tłumaczy je dopiero przy rysowaniu.
+        let tabs = sidebar(
+            &[
+                (Tab::General, "Ogólne", Icon::Gear, ""),
+                (Tab::About, "O programie", Icon::Info, ""),
+            ],
+            self.tab,
+            cx,
+            |view, tab, _| {
+                view.tab = tab;
+                view.menu = None;
+                view.dragging = None;
+                view.license = None;
+            },
+        );
+        match self.tab {
+            Tab::General => {
+                let content = self
+                    .general(cx)
+                    .when_some(self.notice, |page, text| page.child(warning(text)));
+                panel_layout(tabs, "settings-general", content)
+            }
+            Tab::About => panel_layout(tabs, "settings-about", self.about(cx)),
+        }
+    }
+
     fn general(&self, cx: &mut Context<Self>) -> gpui::Div {
         let langs = Language::ALL.map(|lang| (lang, lang.name()));
         let mut page = panel_page()
@@ -191,10 +233,28 @@ impl Settings {
                     view.notice = set_language(lang)
                         .is_err()
                         .then(|| t!("hub.language_error"));
+                    crate::Inventory::refresh(cx);
                     cx.refresh_windows();
                 },
             )))
             .child(self.audio(cx));
+        if let Some(entry) = self
+            .entries
+            .iter()
+            .find(|e| matches!(e.rgb, Some(RgbSupport::External)))
+        {
+            page = page.child(
+                card(t!("hub.sdk.title"))
+                    .child(hint(t!("hub.sdk.intro")))
+                    .child(row().child(button(
+                        "sdk-panel",
+                        t!("hub.devices.open"),
+                        true,
+                        cx,
+                        move |view, _| view.nav.show(entry.id),
+                    ))),
+            );
+        }
         let mut startup = card(t!("hub.startup"));
         let mut any = false;
         for entry in self.entries {
@@ -240,7 +300,7 @@ impl Settings {
         let mut outside = Vec::new();
         for entry in self.entries {
             let Some(support) = entry.rgb else { continue };
-            let pc = matches!(support, RgbSupport::Controller(_));
+            let pc = matches!(support, RgbSupport::Controller(h) if h.family.pc());
             if pc && !self.draft.pc {
                 continue;
             }
@@ -260,6 +320,12 @@ impl Settings {
                 .filter(|r| r.entry.id == entry.id && r.device.shared_rgb)
                 .map(|r| &r.device)
                 .filter(|device| {
+                    if matches!(support, RgbSupport::External)
+                        && !self.draft.pc
+                        && matches!(device.kind.art(), Part::Motherboard | Part::Gpu)
+                    {
+                        return false;
+                    }
                     let included = layout.includes(device.kind.art(), device.instance.as_deref());
                     if !included {
                         outside.push(device.name.as_str());
@@ -310,11 +376,15 @@ impl Settings {
     }
 
     fn pc_controls(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
-        if !self
-            .entries
-            .iter()
-            .any(|entry| matches!(entry.rgb, Some(RgbSupport::Controller(_))))
-        {
+        if !self.entries.iter().any(|entry| {
+            matches!(entry.rgb, Some(RgbSupport::Controller(h)) if h.family.pc())
+                || matches!(entry.rgb, Some(RgbSupport::External))
+                    && cx.global::<crate::Inventory>().reports.iter().any(|r| {
+                        r.entry.id == entry.id
+                            && r.device.shared_rgb
+                            && matches!(r.device.kind.art(), Part::Motherboard | Part::Gpu)
+                    })
+        }) {
             return None;
         }
         Some(
@@ -334,7 +404,7 @@ impl Settings {
         )
     }
 
-    fn lighting(&mut self, cx: &mut Context<Self>) -> gpui::Div {
+    fn lighting(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui::Div {
         let enabled = self.current.enabled;
         let dirty = self.current != self.draft;
         let label = if enabled {
@@ -381,17 +451,36 @@ impl Settings {
         let interval = desk::RIPPLE_LIFETIME / desk::speed_factor(self.draft.speed);
         let layout = self.layout.current().clone();
         let keys = layout.includes(Part::Keyboard, None);
-        let events = if self.draft.mode.reactive() && keys {
-            vec![Spark {
-                x: 3.,
-                y: 2.,
-                seed: 1,
-                age: seconds % interval,
-            }]
+        let mouse = desk::DeskInput::first_mouse(&layout);
+        let key_origin = keys.then(|| layout.keyboard(3., 2.));
+        let start = if self.preview_mouse {
+            mouse.or(key_origin)
         } else {
-            vec![]
+            key_origin.or(mouse)
         };
-        let frame = SyncFrame::new(self.draft, layout, events, (seconds * 1000.) as u64);
+        // Dla zastosowanego efektu pokazujemy rzeczywiste naciśnięcia.
+        // GPUI zwalnia ten zegar po zejściu ze strony lub zmianie trybu.
+        let live_input = self.draft.mode.reactive()
+            && enabled
+            && !dirty
+            && !self.entries.iter().all(|entry| (entry.isolated)());
+        let frame = if live_input {
+            let clock = window.use_keyed_state("desk-preview-clock", cx, |_, _| {
+                std::cell::RefCell::new(desk::SyncClock::default())
+            });
+            clock.read(cx).borrow_mut().frame_for(self.draft)
+        } else {
+            let events = start
+                .filter(|_| self.draft.mode.reactive())
+                .map(|origin| {
+                    vec![desk::Impulse {
+                        origin,
+                        age: seconds % interval,
+                    }]
+                })
+                .unwrap_or_default();
+            SyncFrame::from_impulses(self.draft, layout, events, (seconds * 1000.) as u64)
+        };
         let frame = if self.draft.mode == SyncMode::Game {
             let live = self.current.enabled && !dirty;
             let value = if live {
@@ -403,7 +492,8 @@ impl Settings {
         } else {
             frame
         };
-        let preview = studio::sync_preview(&frame, 4.5);
+        let origin = route::origin(&frame, start);
+        let preview = self.route_preview(&frame, origin, cx);
         let mut actions = row().gap_2().flex_wrap().child(button_with(
             "layout",
             Icon::Frame,
@@ -412,24 +502,53 @@ impl Settings {
             cx,
             |view, _| view.nav.edit_layout(),
         ));
-        if self.draft.mode.reactive() && keys && enabled {
-            actions = actions.child(button_with(
-                "pulse",
-                Icon::Play,
-                t!("hub.sync.test"),
-                !dirty,
-                cx,
-                |view, _| {
-                    view.started = Instant::now();
-                    view.notice = Some(if desk::test_wave().is_ok() {
-                        t!("hub.sync.sent")
+        if self.draft.mode.reactive() {
+            for (from_mouse, visible, id, label) in [
+                (false, keys, "pulse-key", t!("hub.sync.test_key")),
+                (
+                    true,
+                    mouse.is_some(),
+                    "pulse-mouse",
+                    t!("hub.sync.test_mouse"),
+                ),
+            ] {
+                if !visible {
+                    continue;
+                }
+                actions = actions.child(button_with(
+                    id,
+                    if from_mouse {
+                        Icon::Mouse
                     } else {
-                        t!("hub.save_error")
-                    });
-                },
-            ));
+                        Icon::Keyboard
+                    },
+                    label,
+                    true,
+                    cx,
+                    move |view, _| {
+                        view.preview_mouse = from_mouse;
+                        view.started = Instant::now();
+                        view.notice = None;
+                        if enabled && !dirty {
+                            let test = if from_mouse {
+                                desk::test_mouse()
+                            } else {
+                                desk::test_wave()
+                            };
+                            view.notice = Some(match test {
+                                Err(_) => t!("hub.save_error"),
+                                Ok(()) if from_mouse => t!("hub.sync.mouse_sent"),
+                                Ok(()) => t!("hub.sync.sent"),
+                            });
+                        }
+                    },
+                ));
+            }
         }
         let mut left = column().flex_1().min_w_0().gap_4().child(self.effect(cx));
+        if self.draft.mode != SyncMode::Solid {
+            left = left.child(self.background(cx));
+        }
         if self.draft.mode.audio() {
             left = left.child(self.audio(cx));
         }
@@ -439,14 +558,26 @@ impl Settings {
             .flex_none()
             .gap_4()
             .child(
-                card(t!("hub.sync.preview"))
-                    .child(row().justify_center().child(preview))
-                    .child(gallery::strip(&frame))
-                    .child(actions)
-                    .when(self.draft.mode.reactive() && !keys, |v| {
+                card(if live_input {
+                    t!("hub.sync.live")
+                } else {
+                    t!("hub.sync.preview")
+                })
+                .child(row().justify_center().child(preview))
+                .child(gallery::strip(&frame, origin))
+                .child(actions)
+                .when(self.draft.mode.reactive(), |v| {
+                    if start.is_none() {
                         v.child(warning(t!("hub.sync.keyboard_needed")))
-                    }),
+                    } else if !enabled || dirty {
+                        v.child(hint(t!("hub.sync.preview_only")))
+                    } else {
+                        v.child(hint(t!("hub.sync.input_hint")))
+                    }
+                })
+                .when_some(self.notice, |v, message| v.child(hint(message))),
             )
+            .child(self.route_controls(cx))
             .children(self.pc_controls(cx));
         panel_page()
             .child(head)
@@ -455,23 +586,11 @@ impl Settings {
 }
 
 impl Render for Settings {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut view = if self.rgb {
-            self.lighting(cx)
-        } else {
-            self.general(cx)
-        };
-        if let Some(text) = self.notice {
-            view = view.child(hint(text).text_color(rgb(WARNING)));
-        }
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Animacja tylko na widocznej stronie. Kolor stały odświeża jedynie stan usług.
         if self.rgb && !self.tick {
             self.tick = true;
-            let wait = if !self.draft.mode.animated() {
-                1000
-            } else {
-                40
-            };
+            let wait = if !self.draft.animated() { 1000 } else { 40 };
             cx.spawn(async move |view, cx| {
                 cx.background_executor()
                     .timer(Duration::from_millis(wait))
@@ -483,18 +602,17 @@ impl Render for Settings {
             })
             .detach();
         }
-        crate::spatial::scroll(
-            "preferences-scroll",
-            div()
-                .id("preferences")
-                .size_full()
-                .track_focus(&self.focus)
-                .on_key_down(cx.listener(|view, event: &gpui::KeyDownEvent, _, cx| {
-                    if view.field_key(event, cx) {
-                        cx.stop_propagation();
-                    }
-                }))
-                .child(view),
-        )
+        let layout = if self.rgb {
+            device_page("preferences-scroll", self.lighting(window, cx))
+        } else {
+            self.settings(cx)
+        };
+        layout.track_focus(&self.focus).on_key_down(cx.listener(
+            |view, event: &gpui::KeyDownEvent, _, cx| {
+                if view.field_key(event, cx) {
+                    cx.stop_propagation();
+                }
+            },
+        ))
     }
 }

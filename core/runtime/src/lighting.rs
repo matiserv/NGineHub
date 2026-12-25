@@ -66,7 +66,7 @@ impl Lighting {
         (Rgb(r, g, b), Rgb(br, bg, bb))
     }
 
-    fn period(&self) -> f32 {
+    pub fn period(&self) -> f32 {
         6.0 - 5.2 * self.speed
     }
 

@@ -462,16 +462,25 @@ mod tests {
 
     #[test]
     fn a_held_macro_repeats_until_release_and_lets_keys_go() {
-        let (mut worker, log) = worker();
+        // Czekamy na rzeczywiste powtórzenie, również gdy wątek makra
+        // dostanie czas procesora dopiero po zakończeniu innych testów.
+        let (send, received) = std::sync::mpsc::channel();
+        let emit = Arc::new(move |out| send.send(out).unwrap());
+        let mut worker = Worker::new(emit, Arc::new(AtomicBool::new(false)));
         worker.macros = macros(Repeat::Held, vec![Step::Down(65), Step::WaitMs(5)]);
         worker.profile.bind(0, false, Some(Action::Macro(7)));
         worker.press(1);
-        thread::sleep(Duration::from_millis(150));
+        let mut log = Vec::new();
+        for _ in 0..3 {
+            log.push(received.recv_timeout(Duration::from_secs(2)).unwrap());
+        }
         worker.press(0);
-        let log = log.lock().unwrap();
-        let count = |down| log.iter().filter(|out| **out == Out::Key(65, down)).count();
-        assert!(count(true) >= 2, "{log:?}");
-        assert_eq!(count(true), count(false));
+        log.extend(received.try_iter());
+        assert!(log.len() >= 4 && log.len() % 2 == 0, "{log:?}");
+        for pair in log.chunks_exact(2) {
+            assert_eq!(pair, [Out::Key(65, true), Out::Key(65, false)]);
+        }
+        assert!(worker.playing.is_empty());
     }
 
     #[test]

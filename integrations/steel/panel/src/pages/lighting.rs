@@ -3,9 +3,10 @@
 use std::rc::Rc;
 
 use gpui::{AnyElement, IntoElement, ParentElement, Styled, div, px, rgb};
+use ngine_core::config::Tint;
 use ngine_core::layout::Element;
 use steelngine_core::config::{Axis, Config, Effect, Lighting, Palette, Rgb};
-use steelngine_core::effects::{self, animated};
+use steelngine_core::effects::animated;
 use steelngine_core::{catalog, lamps, mice};
 
 use crate::panel::Panel;
@@ -150,16 +151,12 @@ fn strip(target: Target, lighting: &Lighting, panel: &Panel) -> Option<AnyElemen
             )?
         }
         Target::Mousepad | Target::Still => {
-            let count = lamps::find(panel.state.lamp?)?.zones;
-            let spots: Vec<_> = (0..count)
-                .map(|i| (i as f32 + 0.5) / count as f32)
-                .collect();
-            let element = if target == Target::Still {
-                Element::Headset
+            let pid = if target == Target::Still {
+                panel.state.headset_lamp?
             } else {
-                Element::Mousepad
+                panel.state.lamp?
             };
-            effects::zones_for(element, lighting, &panel.motion(lighting.effect), &spots)?
+            lamps::find(pid)?.sample(lighting, &panel.motion(lighting.effect))?
         }
         Target::Keyboard => return None,
     };
@@ -236,9 +233,19 @@ pub fn editor(
         parts.push(hint(ngine_core::desk::hint()).into_any_element());
     }
 
-    // Stały kolor jest jeden, więc zestaw nic by mu nie dał.
-    let colors = colored(effect);
-    let sets = colors && !matches!(effect, Effect::Solid | Effect::Desk);
+    let custom = lit && lighting.tint != Tint::Original;
+    if lit {
+        let pick = change.clone();
+        parts.push(tiles(
+            &format!("{id}-tint"),
+            lighting.tint,
+            &Tint::options(),
+            cx,
+            move |panel, tint, cx| pick(panel, cx, &|l| l.tint = tint),
+        ));
+    }
+    let colors = custom || colored(effect);
+    let sets = colors && !custom && !matches!(effect, Effect::Solid | Effect::Desk);
     if sets {
         let pick = change.clone();
         let list = tiles(
@@ -259,12 +266,21 @@ pub fn editor(
             labeled(name, field).flex_1()
         };
         let first = field(
-            ngine_core::t!("steel.lighting.color"),
+            if custom {
+                ngine_core::t!("hub.tint.primary")
+            } else {
+                ngine_core::t!("steel.lighting.color")
+            },
             "color",
             lighting.color,
             |l, color| l.color = color,
         );
-        let other = second(effect)
+        let second_label = if custom {
+            Some(ngine_core::t!("hub.tint.secondary"))
+        } else {
+            second(effect)
+        };
+        let other = second_label
             .map(|name| field(name, "accent", lighting.accent, |l, color| l.accent = color));
         parts.push(
             row()
@@ -287,7 +303,7 @@ pub fn editor(
             .into_any_element(),
         );
     }
-    if has_axis(effect) {
+    if has_axis(effect) || (custom && (lighting.tint == Tint::Gradient || !animated(lighting))) {
         let all = [
             (Axis::Across, ngine_core::t!("steel.lighting.across")),
             (Axis::Up, ngine_core::t!("steel.lighting.upward")),

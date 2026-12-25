@@ -5,12 +5,14 @@ mod update;
 
 use ngine_ui::Integration;
 
-static INTEGRATIONS: [Integration; 5] = [
+static INTEGRATIONS: [Integration; 7] = [
     steelngine::INTEGRATION,
     hyperngine::INTEGRATION,
     lifengine::INTEGRATION,
     gigabyte::INTEGRATION,
     gainward::INTEGRATION,
+    razer::INTEGRATION,
+    ngine_ui::extensions::INTEGRATION,
 ];
 
 fn main() -> std::process::ExitCode {

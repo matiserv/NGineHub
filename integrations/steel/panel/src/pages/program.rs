@@ -1,7 +1,7 @@
 //! Ustawienia samego programu.
 
 use gpui::{AnyElement, IntoElement, ParentElement, Styled, div, rgb};
-use steelngine_core::{Command, EffectState, catalog};
+use steelngine_core::{Command, EffectState, State, catalog};
 
 use crate::icons::Icon;
 use crate::link::as_administrator;
@@ -41,11 +41,36 @@ pub fn page(panel: &Panel, cx: &mut Cx) -> AnyElement {
         .into_any_element()
 }
 
+fn attached(state: &State) -> Vec<(u16, String)> {
+    let mut result = Vec::new();
+    // Odczyt stanu i oświetlenie mogą zgłaszać te same słuchawki.
+    for pid in [
+        state.nova.as_ref().map(|n| n.model),
+        state.headset.as_ref().map(|h| h.model),
+        state.headset_lamp,
+        state.keyboard,
+        state.lamp,
+        state.mouse.filter(|_| state.mice.is_empty()),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if !result.iter().any(|(id, _)| *id == pid) {
+            let name = catalog::name(pid).unwrap_or(ngine_core::t!("steel.program.device"));
+            result.push((pid, name.to_owned()));
+        }
+    }
+    result.extend(
+        super::mouse::named(&state.mice)
+            .into_iter()
+            .map(|(m, name)| (m.pid, name)),
+    );
+    result
+}
+
 /// Co jest podłączone i skąd wiemy, jak z tym rozmawiać.
 fn devices(panel: &Panel, cx: &mut Cx) -> impl IntoElement + use<> {
     let state = &panel.state;
-    let headset = state.nova.as_ref().map(|n| n.model);
-    let headset = headset.or(state.headset.as_ref().map(|h| h.model));
     let line = |name: String, about: &'static str, color: u32| {
         row()
             .justify_between()
@@ -53,25 +78,11 @@ fn devices(panel: &Panel, cx: &mut Cx) -> impl IntoElement + use<> {
             .child(name)
             .child(div().text_sm().text_color(rgb(color)).child(about))
     };
-    let mut known: Vec<u16> = Vec::new();
-    for pid in [headset, state.mouse, state.keyboard, state.lamp]
+    let mut lines: Vec<_> = attached(state)
         .into_iter()
-        .flatten()
-    {
-        if !known.contains(&pid) {
-            known.push(pid);
-        }
-    }
-    let mut lines: Vec<_> = known
-        .iter()
-        .map(|pid| {
-            let name = catalog::name(*pid)
-                .unwrap_or(ngine_core::t!("steel.program.device"))
-                .to_string();
-            match catalog::is_verified(*pid) {
-                true => line(name, ngine_core::t!("steel.program.tested"), VOICE),
-                false => line(name, ngine_core::t!("steel.program.docs"), WARNING),
-            }
+        .map(|(pid, name)| match catalog::is_verified(pid) {
+            true => line(name, ngine_core::t!("steel.program.tested"), VOICE),
+            false => line(name, ngine_core::t!("steel.program.docs"), WARNING),
         })
         .collect();
     lines.extend(state.unknown.iter().map(|(pid, name)| {
@@ -107,7 +118,7 @@ fn devices(panel: &Panel, cx: &mut Cx) -> impl IntoElement + use<> {
 }
 
 /// Korektor wewnątrz silnika dźwięku Windows.
-fn effect(panel: &Panel, cx: &mut Cx) -> impl IntoElement + use<> {
+pub(super) fn effect(panel: &Panel, cx: &mut Cx) -> impl IntoElement + use<> {
     let output = panel.config.channels.output.as_ref();
     let plug = Plug {
         id: "effect",
@@ -183,4 +194,45 @@ fn effect_available() -> bool {
         std::env::current_exe()
             .is_ok_and(|exe| exe.with_file_name("steelngine_effect.dll").is_file())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use steelngine_core::{ConnectedMouse, headsets::HeadsetState, mice::RIVAL_5, nova};
+
+    #[test]
+    fn support_list_keeps_instances_and_combines_only_the_same_headset() {
+        let mouse = |id: &str, session| ConnectedMouse {
+            pid: RIVAL_5,
+            instance: id.into(),
+            session,
+            battery: None,
+        };
+        let state = State {
+            mouse: Some(RIVAL_5),
+            mice: vec![mouse("b", 1), mouse("a", 2)],
+            nova: Some(nova::NovaState {
+                model: nova::WIRELESS,
+                ..Default::default()
+            }),
+            headset: Some(HeadsetState {
+                model: 0x1250,
+                ..Default::default()
+            }),
+            headset_lamp: Some(0x1250),
+            lamp: Some(0x150a),
+            ..Default::default()
+        };
+        let devices = attached(&state);
+        assert_eq!(devices.len(), 5);
+        assert_eq!(devices[0].0, nova::WIRELESS);
+        assert_eq!(devices[1].0, 0x1250);
+        assert_eq!(devices[2].0, 0x150a);
+        assert_eq!(devices[3].1, "Rival 5 #1");
+        assert_eq!(devices[4].1, "Rival 5 #2");
+        let names = super::super::mouse::named(&state.mice);
+        assert_eq!(names[0].0.instance, "a");
+        assert_eq!(names[1].0.instance, "b");
+    }
 }

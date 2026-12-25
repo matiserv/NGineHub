@@ -1,10 +1,18 @@
 //! Katalog klawiatury ograniczony do efektów, które potrafimy policzyć
 //! na całym biurku. Zmiana grupy nie zmienia zastosowanego efektu.
 use super::*;
+use ngine_core::config::Tint;
+use ngine_core::desk::{Ambient, Backdrop, Impact};
 use ngine_core::i18n::label;
 use ngine_core::layout::{HEIGHT, WIDTH};
+use ngine_core::moment::Spark;
 
 const GAME: usize = Effect::GROUPS.len();
+
+fn effect_count(game: bool) -> usize {
+    static COUNT: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    COUNT.get_or_init(|| (0..GAME).map(|i| group(i).len()).sum()) + usize::from(game)
+}
 
 fn group(index: usize) -> Vec<(SyncMode, &'static str)> {
     if index == GAME {
@@ -28,6 +36,16 @@ fn group(index: usize) -> Vec<(SyncMode, &'static str)> {
             list.push((mode, title));
         }
     }
+    if index == 2 {
+        list.extend(Impact::ALL.map(|(effect, name)| (SyncMode::Impact(effect), label(name))));
+    } else {
+        let i = if index == 3 { 2 } else { index };
+        list.extend(
+            Ambient::GROUPS[i]
+                .iter()
+                .map(|&(effect, name)| (SyncMode::Ambient(effect), label(name))),
+        );
+    }
     list
 }
 
@@ -35,7 +53,16 @@ pub(super) fn group_of(mode: SyncMode) -> usize {
     match mode {
         SyncMode::Solid | SyncMode::Breathe => 0,
         SyncMode::Wave | SyncMode::Sweep | SyncMode::Rainbow => 1,
-        SyncMode::Desk => 2,
+        SyncMode::Desk | SyncMode::Impact(_) => 2,
+        SyncMode::Ambient(effect) => {
+            if effect.audio() {
+                3
+            } else if Ambient::GROUPS[0].iter().any(|&(e, _)| e == effect) {
+                0
+            } else {
+                1
+            }
+        }
         SyncMode::Audio => 3,
         SyncMode::Game => GAME,
         SyncMode::Effect(e) => Effect::GROUPS
@@ -62,14 +89,21 @@ fn pixels<const N: usize>(colors: [u32; N], gap: f32) -> impl IntoElement {
     .size_full()
 }
 
-pub(super) fn strip(frame: &SyncFrame) -> gpui::Div {
+pub(super) fn strip(frame: &SyncFrame, start: desk::Point) -> gpui::Div {
     // Przekrój na wysokości klawiatury, ułatwia ustawianie tempa i tła.
     let y = frame.layout.get(Part::Keyboard).y.min(HEIGHT);
     let colors: [u32; 36] = std::array::from_fn(|i| {
-        hex(frame.at(desk::Point {
-            x: WIDTH * i as f32 / 35.,
-            y,
-        }))
+        let t = i as f32 / 35.;
+        let route = frame.profile.route;
+        let point = if route.enabled {
+            desk::Point {
+                x: start.x + t * (route.end.x - start.x),
+                y: start.y + t * (route.end.y - start.y),
+            }
+        } else {
+            desk::Point { x: WIDTH * t, y }
+        };
+        hex(frame.at(point))
     });
     div().h(px(15.)).child(pixels(colors, 2.))
 }
@@ -106,7 +140,7 @@ fn thumbnail(mode: SyncMode) -> [u32; 10] {
                     let ms = if time_series {
                         i * 390
                     } else if mode.audio() {
-                        770
+                        760
                     } else {
                         2120
                     };
@@ -125,6 +159,8 @@ fn thumbnail(mode: SyncMode) -> [u32; 10] {
                         x: x * WIDTH,
                         y: if mode.reactive() {
                             frame.layout.keyboard(3., 2.).y
+                        } else if mode == SyncMode::Ambient(Ambient::VuMeter) {
+                            HEIGHT * x
                         } else {
                             23.
                         },
@@ -173,7 +209,7 @@ impl Settings {
     }
 
     pub(super) fn effect(&self, cx: &mut Context<Self>) -> gpui::Div {
-        use SyncMode::{Game, Rainbow, Solid, Sweep, Wave};
+        use SyncMode::{Game, Rainbow, Sweep, Wave};
         let profile = self.draft;
         let mode = profile.mode;
         let mut groups: Vec<_> = Effect::GROUPS
@@ -196,7 +232,7 @@ impl Settings {
             }
         });
         let mut card = card_with(
-            t!("hub.sync.effect"),
+            t!("hub.sync.gallery", effect_count(groups.len() > GAME)),
             row()
                 .gap_2()
                 .child(icon(
@@ -233,7 +269,19 @@ impl Settings {
             _ => None,
         };
         let mut colors = row().gap_3().flex_wrap();
-        if pattern.is_some() {
+        let extended = matches!(mode, SyncMode::Impact(_) | SyncMode::Ambient(_));
+        let custom = profile.tint != Tint::Original;
+        card = card.child(tiles(
+            "sync-tint",
+            profile.tint,
+            &Tint::options(),
+            cx,
+            |view, tint, _| {
+                view.draft.tint = tint;
+            },
+        ));
+        let palettes = !custom && (extended || pattern.is_some());
+        if palettes {
             let options = Palette::ALL
                 .iter()
                 .map(|(_, name)| label(name).into())
@@ -253,8 +301,10 @@ impl Settings {
                 |view, index, _| view.draft.palette = Palette::ALL[index].0,
             ));
         }
-        if mode != Rainbow && (pattern.is_none() || profile.palette == Palette::Own) {
-            let name = if mode == Game {
+        if custom || (mode != Rainbow && (!palettes || profile.palette == Palette::Own)) {
+            let name = if custom {
+                t!("hub.tint.primary")
+            } else if mode == Game {
                 t!("hub.sync.low")
             } else {
                 t!("steel.lighting.color")
@@ -269,9 +319,14 @@ impl Settings {
                 .flex_1()
                 .min_w(px(112.)),
             );
-            if mode == Game || pattern.is_some_and(|e| !matches!(e, Effect::Comet | Effect::Radar))
+            if custom
+                || mode == Game
+                || extended
+                || pattern.is_some_and(|e| !matches!(e, Effect::Comet | Effect::Radar))
             {
-                let name = if mode == Game {
+                let name = if custom {
+                    t!("hub.tint.secondary")
+                } else if mode == Game {
                     t!("hub.sync.high")
                 } else {
                     t!("steel.lighting.secondary")
@@ -288,16 +343,9 @@ impl Settings {
                 );
             }
         }
-        if mode != Solid {
-            colors = colors.child(
-                background_field("background", profile.background, self, cx, |view, v, _| {
-                    view.draft.background = v
-                })
-                .flex_1()
-                .min_w(px(112.)),
-            );
+        if custom || (mode != Rainbow && (!palettes || profile.palette == Palette::Own)) {
+            card = card.child(colors);
         }
-        card = card.child(colors);
         let mut slider_row = row().gap_4();
         let mut control = |id, title, v, set: fn(&mut SyncProfile, f32)| {
             div().flex_1().min_w_0().child(slider(
@@ -329,6 +377,8 @@ impl Settings {
         if matches!(
             mode,
             Sweep
+                | SyncMode::Ambient(_)
+                | SyncMode::Impact(_)
                 | SyncMode::Effect(
                     Effect::Aurora
                         | Effect::Lava
@@ -348,15 +398,18 @@ impl Settings {
                 |p, v| p.size = v,
             ));
         }
-        if matches!(
-            mode,
-            Wave | Rainbow
-                | Sweep
-                | Game
-                | SyncMode::Effect(
-                    Effect::Gradient | Effect::Wave | Effect::Stripes | Effect::Comet
-                )
-        ) {
+        if !profile.route.enabled
+            && (custom
+                || matches!(
+                    mode,
+                    Wave | Rainbow
+                        | Sweep
+                        | Game
+                        | SyncMode::Effect(
+                            Effect::Gradient | Effect::Wave | Effect::Stripes | Effect::Comet
+                        )
+                ))
+        {
             let axes = [
                 (Axis::Across, t!("steel.lighting.across")),
                 (Axis::Up, t!("steel.lighting.upward")),
@@ -373,6 +426,7 @@ impl Settings {
         if matches!(
             mode,
             Wave | Rainbow
+                | SyncMode::Ambient(_)
                 | SyncMode::Effect(
                     Effect::Gradient
                         | Effect::Cycle
@@ -395,11 +449,114 @@ impl Settings {
         }
         card
     }
+
+    pub(super) fn background(&self, cx: &mut Context<Self>) -> gpui::Div {
+        let p = self.draft;
+        let mut section = card(t!("hub.rgb.background")).child(tiles(
+            "rgb-base",
+            p.backdrop,
+            &Backdrop::ALL,
+            cx,
+            |view, style, _| {
+                view.draft.backdrop = style;
+            },
+        ));
+        if p.backdrop != Backdrop::Spectrum {
+            let mut colors = row().gap_3().child(
+                labeled(
+                    t!("hub.sync.base_color"),
+                    color_field("background", p.background, self, cx, |view, v, _| {
+                        view.draft.background = v
+                    }),
+                )
+                .flex_1(),
+            );
+            if p.backdrop != Backdrop::Still {
+                colors = colors.child(
+                    labeled(
+                        t!("steel.lighting.secondary"),
+                        color_field(
+                            "background-accent",
+                            p.background_accent,
+                            self,
+                            cx,
+                            |view, v, _| view.draft.background_accent = v,
+                        ),
+                    )
+                    .flex_1(),
+                );
+            }
+            section = section.child(colors);
+        }
+        let mut controls = row().gap_3().child(div().min_w_0().flex_1().child(slider(
+            "base-brightness",
+            t!("hub.sync.back_dim"),
+            p.background_brightness,
+            percent(p.background_brightness),
+            ACCENT,
+            self,
+            cx,
+            |view, v, _| view.draft.background_brightness = v,
+        )));
+        if p.backdrop.animated() {
+            controls = controls.child(div().min_w_0().flex_1().child(slider(
+                "base-speed",
+                t!("hub.sync.back_speed"),
+                p.background_speed,
+                percent(p.background_speed),
+                ACCENT,
+                self,
+                cx,
+                |view, v, _| view.draft.background_speed = v,
+            )));
+        }
+        section.child(controls)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn both_custom_palettes_override_presets_in_every_shared_mode() {
+        use ngine_core::config::Rgb;
+        let origin = desk::Point { x: 32., y: 18. };
+        for (mode, _) in (0..=GAME).flat_map(group) {
+            for tint in [Tint::Dual, Tint::Gradient] {
+                let profile = SyncProfile {
+                    mode,
+                    tint,
+                    palette: Palette::Forest,
+                    color: Rgb(255, 0, 0),
+                    accent: Rgb(0, 0, 255),
+                    brightness: 1.,
+                    ..Default::default()
+                };
+                let mut lit = false;
+                for millis in [0, 170, 660, 1050, 1500, 3000, 4380] {
+                    let event = desk::Impulse {
+                        origin,
+                        age: millis as f32 * 0.001,
+                    };
+                    let frame =
+                        SyncFrame::from_impulses(profile, Layout::default(), vec![event], millis)
+                            .with_game_level(Some(0.75));
+                    for x in (0..=64).step_by(2) {
+                        for y in (0..=36).step_by(3) {
+                            let rgb = frame.at(desk::Point {
+                                x: x as f32,
+                                y: y as f32,
+                            });
+                            assert_eq!(rgb.1, 0, "{mode:?} {tint:?} ignored custom colors");
+                            lit |= rgb.0 > 0 || rgb.2 > 0;
+                        }
+                    }
+                }
+                assert!(lit, "{mode:?} {tint:?} never lit");
+            }
+        }
+    }
+
     #[test]
     fn every_tile_selects_one_distinct_mode_in_its_own_group() {
         let mut seen = Vec::new();
@@ -412,6 +569,7 @@ mod tests {
                 seen.push(mode);
             }
         }
-        assert_eq!(seen.len(), 28);
+        assert_eq!(seen.len(), effect_count(true));
+        assert_eq!(seen.len(), 48);
     }
 }

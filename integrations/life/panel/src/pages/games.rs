@@ -26,7 +26,12 @@ pub fn page(panel: &Panel, cx: &mut Cx) -> AnyElement {
             ngine_core::t!("life.games.help"),
         ))
         .child(add(panel, cx))
-        .children(trucks(panel, cx))
+        .children(
+            panel
+                .has_tab(Tab::Leds)
+                .then(|| trucks(panel, cx))
+                .flatten(),
+        )
         .children(entries)
         .into_any_element()
 }
@@ -198,13 +203,19 @@ fn entry(panel: &Panel, n: usize, cx: &mut Cx) -> impl IntoElement + use<> {
                     Tab::Wheel,
                     cx,
                 ))
-                .child(go("leds", ngine_core::t!("life.leds.title"), Tab::Leds, cx))
-                .child(go(
-                    "buttons",
-                    ngine_core::t!("life.buttons.title"),
-                    Tab::Buttons,
-                    cx,
-                ))
+                .children(
+                    panel
+                        .has_tab(Tab::Leds)
+                        .then(|| go("leds", ngine_core::t!("life.leds.title"), Tab::Leds, cx)),
+                )
+                .children(panel.has_tab(Tab::Buttons).then(|| {
+                    go(
+                        "buttons",
+                        ngine_core::t!("life.buttons.title"),
+                        Tab::Buttons,
+                        cx,
+                    )
+                }))
                 .child(button(
                     id("delete"),
                     ngine_core::t!("life.games.remove"),

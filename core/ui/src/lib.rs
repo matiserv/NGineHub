@@ -1,5 +1,6 @@
 //! GPUI jest jedyną warstwą widoku dla huba i programów samodzielnych.
 mod devices;
+pub mod extensions;
 mod host;
 mod instance;
 mod preferences;

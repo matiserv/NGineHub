@@ -12,7 +12,7 @@ use steelngine_core::eq::{STATION_FREQS, for_station, from_text, ready_made, res
 use steelngine_core::nova::{CUSTOM_PRESET, NovaSetting};
 
 use crate::field::text_field;
-use crate::panel::{Panel, Tab};
+use crate::panel::Panel;
 use crate::widgets::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -113,27 +113,43 @@ pub fn page(panel: &Panel, cx: &mut Cx) -> AnyElement {
         .into_any_element()
 }
 
-/// Uwaga, gdy kanał nie ma drogi, na której korektor mógłby działać.
-fn bypassed(panel: &Panel, target: Target, shape: &Equalizer, cx: &mut Cx) -> Option<AnyElement> {
+/// W hubie ustawienia programu nie należą do zakładek Audio. Osobne
+/// korektory można włączyć i wyłączyć bez opuszczania edytowanego kanału.
+fn direct_output(
+    panel: &Panel,
+    target: Target,
+    shape: &Equalizer,
+    cx: &mut Cx,
+) -> Option<AnyElement> {
     let channels = &panel.config.channels;
     let direct = match target {
         Target::Game => channels.game.device.is_none(),
         Target::Chat => channels.chat.device.is_none(),
         _ => false,
     };
+    if !matches!(target, Target::Game | Target::Chat)
+        || (!direct && panel.state.effect == EffectState::Absent)
+    {
+        return None;
+    }
+    let effect = super::program::effect(panel, cx);
     if !direct
         || matches!(
             panel.state.effect,
             EffectState::Working | EffectState::Waiting
         )
     {
-        return None;
+        return Some(effect.into_any_element());
     }
     let shape = shape.clone();
     let move_it = button(
         "to-station",
         ngine_core::t!("steel.eq.transfer"),
-        panel.state.nova.is_some(),
+        panel
+            .state
+            .nova
+            .as_ref()
+            .is_some_and(|n| panel.shows_headset(n.model)),
         cx,
         move |panel, _| {
             panel.nova(NovaSetting::Eq(for_station(&shape)));
@@ -141,22 +157,10 @@ fn bypassed(panel: &Panel, target: Target, shape: &Equalizer, cx: &mut Cx) -> Op
         },
     );
     Some(
-        banner(ngine_core::t!("steel.eq.limited"))
-            .child(
-                row()
-                    .flex_none()
-                    .gap_2()
-                    .child(button(
-                        "to-program",
-                        ngine_core::t!("steel.eq.separate"),
-                        true,
-                        cx,
-                        |panel, _| {
-                            panel.go(Tab::Program);
-                        },
-                    ))
-                    .child(move_it),
-            )
+        column()
+            .gap_3()
+            .child(banner(ngine_core::t!("steel.eq.limited")).child(move_it))
+            .child(effect)
             .into_any_element(),
     )
 }
@@ -187,7 +191,7 @@ fn software(panel: &Panel, target: Target, cx: &mut Cx) -> AnyElement {
     );
     column()
         .gap_4()
-        .children(bypassed(panel, target, eq, cx))
+        .children(direct_output(panel, target, eq, cx))
         .child(
             panel_box()
                 .child(toolbar(panel, target, eq, cx))
@@ -441,7 +445,12 @@ fn whole(panel: &Panel, target: Target, eq: &Equalizer, cx: &mut Cx) -> gpui::Di
 }
 
 fn station(panel: &Panel, cx: &mut Cx) -> AnyElement {
-    let Some(nova) = &panel.state.nova else {
+    let Some(nova) = panel
+        .state
+        .nova
+        .as_ref()
+        .filter(|n| panel.shows_headset(n.model))
+    else {
         return hint(ngine_core::t!("steel.eq.dock")).into_any_element();
     };
     let own = nova.eq_preset == CUSTOM_PRESET;

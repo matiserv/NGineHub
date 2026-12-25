@@ -33,6 +33,9 @@ pub struct Moment {
     pub heat: Heat,
     /// Jak często używany jest klawisz, 0.0–1.0. Nigdzie tego nie zapisujemy.
     pub usage: Heat,
+    /// Silniki Biurka korzystają z jednego strumienia klawiatury i myszy.
+    /// Podglądy lokalne mogą też dostarczać same próbne klawisze.
+    pub desk: Option<Vec<crate::desk::Impulse>>,
     pub presses: Vec<Spark>,
     pub clicks: Vec<Spark>,
     /// Rozgrzanie myszy po kliknięciu.
@@ -58,6 +61,7 @@ impl Default for Moment {
             time: 0.0,
             heat: [0.0; KEYS.len()],
             usage: [0.0; KEYS.len()],
+            desk: None,
             presses: Vec::new(),
             clicks: Vec::new(),
             click: 0.0,
@@ -84,6 +88,23 @@ pub struct Input<F> {
 }
 
 impl Moment {
+    pub fn desk_color(
+        &self,
+        point: crate::desk::Point,
+        light: &crate::config::Lighting,
+    ) -> crate::config::Rgb {
+        match &self.desk {
+            Some(events) => crate::desk::ripple(point, events, light.color, light.background),
+            None => crate::desk::wave_on(
+                &self.layout,
+                point,
+                &self.presses,
+                light.color,
+                light.background,
+            ),
+        }
+    }
+
     /// Silnik wywołuje raz na klatkę tylko przy aktywnym efekcie Biurko.
     pub fn refresh_layout(&mut self, cache: &mut LayoutCache) {
         let current = cache.current();

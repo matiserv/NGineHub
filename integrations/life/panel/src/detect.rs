@@ -52,6 +52,17 @@ fn read_state() -> std::io::Result<Vec<Gadget>> {
     Ok(Vec::new())
 }
 
+pub(crate) fn device_kind(kind: Kind) -> Option<DeviceKind> {
+    Some(match kind {
+        Kind::Mouse => DeviceKind::Mouse,
+        Kind::Keyboard => DeviceKind::Keyboard,
+        Kind::Headset => DeviceKind::Headset,
+        Kind::Wheel => DeviceKind::Wheel,
+        Kind::Speaker => DeviceKind::Speakers,
+        Kind::Other => return None,
+    })
+}
+
 fn devices(usb: &[UsbInstance], gadgets: Vec<Gadget>) -> Vec<DetectedDevice> {
     let mut found = Vec::new();
     let mut reported = Vec::new();
@@ -70,13 +81,8 @@ fn devices(usb: &[UsbInstance], gadgets: Vec<Gadget>) -> Vec<DetectedDevice> {
         {
             continue;
         }
-        let kind = match gadget.kind {
-            Kind::Mouse => DeviceKind::Mouse,
-            Kind::Keyboard => DeviceKind::Keyboard,
-            Kind::Headset => DeviceKind::Headset,
-            Kind::Wheel => DeviceKind::Wheel,
-            Kind::Speaker => DeviceKind::Speakers,
-            Kind::Other => continue,
+        let Some(kind) = device_kind(gadget.kind) else {
+            continue;
         };
         let name = gadget.name.trim();
         if name.is_empty() || name.chars().any(char::is_control) {

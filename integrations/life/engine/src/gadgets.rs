@@ -152,7 +152,7 @@ fn lighting(
         return Lighting {
             color: Some(frame.instance_color(element, id, 0.5)),
             shared: true,
-            animated: frame.profile.mode.animated() && frame.profile.brightness > 0.0,
+            animated: frame.profile.animated() && frame.profile.brightness > 0.0,
         };
     }
     let color = settings.local_frame(elapsed);
@@ -308,7 +308,11 @@ impl Worker {
             } else {
                 Lighting::default()
             };
-            session.sync_color(output.color);
+            if !output.shared && output.color.is_some() {
+                session.sync_local(&active.wanted, elapsed);
+            } else {
+                session.sync_color(output.color);
+            }
             session.gadget.shared_active = output.shared && session.gadget.error.is_none();
             animated |= output.animated;
         }

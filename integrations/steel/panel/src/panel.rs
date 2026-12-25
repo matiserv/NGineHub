@@ -10,13 +10,14 @@ use gpui::{
 };
 use ngine_core::desk::ProfileCache;
 use ngine_core::layout::{Element, LayoutCache};
+use ngine_ui::DeviceKind;
 use steelngine_core::config::{Action, Config, Effect, MouseButton, Rgb, Shortcut};
 use steelngine_core::keys::KEYS;
 use steelngine_core::moment::{Input, Moment};
 use steelngine_core::noise::rnd;
 use steelngine_core::nova::{NovaSetting, is_wired};
 use steelngine_core::oled::Live;
-use steelngine_core::{Command, Meters, State, Update};
+use steelngine_core::{Command, Meters, State, Update, keyboards};
 
 use crate::capture::{self, Capture, Goal, Key};
 use crate::link;
@@ -40,7 +41,8 @@ pub enum Tab {
 }
 
 /// Zakładka, jej nazwa, ikona i grupa w pasku bocznym.
-const TABS: [(Tab, &str, Icon, &str); 10] = [
+type TabEntry = (Tab, &'static str, Icon, &'static str);
+const TABS: [TabEntry; 10] = [
     (Tab::Mix, "Miks", Icon::Dial, "Dźwięk"),
     (Tab::Equalizer, "Korektor", Icon::Curve, "Dźwięk"),
     (Tab::Mic, "Mikrofon", Icon::Mic, "Dźwięk"),
@@ -67,6 +69,8 @@ pub struct Panel {
     pub meters: Meters,
     tab: Tab,
     scope: Scope,
+    /// Nazwa modelu ogranicza widoczne karty, nie służy do adresowania HID.
+    device_model: Option<String>,
     controls: Controls<Self>,
     pub live: Live,
     pub started: Instant,
@@ -108,11 +112,81 @@ enum Scope {
     All,
     Audio,
     Devices,
-    Device(ngine_ui::DeviceKind),
+    Device(DeviceKind),
+}
+
+impl Scope {
+    fn model(self, cx: &App) -> Option<String> {
+        let Self::Device(kind) = self else {
+            return None;
+        };
+        let id = ngine_ui::selected_device(cx)?;
+        let inventory = cx.try_global::<ngine_ui::Inventory>()?;
+        let report = inventory.devices(kind).find(|r| {
+            r.entry.id == crate::INTEGRATION.id && r.device.instance.as_deref() == Some(id)
+        })?;
+        Some(report.device.name.split(" #").next()?.to_owned())
+    }
+
+    /// Przy powrocie z historii pierwsze renderowanie poprzedza dane IPC.
+    /// O dostępności OLED decyduje już wtedy model z katalogu urządzeń.
+    fn has_screen(self, model: Option<&str>, state: &State) -> bool {
+        match self {
+            Self::Device(DeviceKind::Keyboard) => {
+                let name =
+                    model.or_else(|| state.keyboard.and_then(steelngine_core::catalog::name));
+                keyboards::MODELS
+                    .iter()
+                    .any(|k| Some(k.name) == name && k.screen != keyboards::Screen::None)
+            }
+            Self::Device(DeviceKind::Headset) => model.map_or_else(
+                || state.nova.is_some(),
+                |name| {
+                    steelngine_core::nova::MODELS
+                        .iter()
+                        .any(|(_, n)| *n == name)
+                },
+            ),
+            _ => false,
+        }
+    }
+
+    fn tabs(self, oled: bool) -> Vec<TabEntry> {
+        use Tab::*;
+        let visible = |tab| match self {
+            Self::All => true,
+            Self::Audio => matches!(tab, Mix | Equalizer | Mic),
+            Self::Devices => !matches!(tab, Mix | Equalizer | Mic),
+            Self::Device(DeviceKind::Keyboard) => {
+                matches!(tab, Keyboard | Macros | Games) || (oled && tab == Screens)
+            }
+            Self::Device(DeviceKind::Mouse) => matches!(tab, Mouse | Macros | Games),
+            Self::Device(DeviceKind::Headset) => {
+                matches!(tab, Headset | Mix | Equalizer | Mic | Games) || (oled && tab == Screens)
+            }
+            Self::Device(_) => tab == Mouse,
+        };
+        let mut tabs: Vec<_> = TABS.into_iter().filter(|entry| visible(entry.0)).collect();
+        if self == Self::Device(DeviceKind::Headset) {
+            // Najpierw sprzęt i jego ekran, później wspólne narzędzia Audio.
+            tabs.sort_by_key(|entry| match entry.0 {
+                Headset => 0,
+                Screens => 1,
+                _ => 2,
+            });
+        }
+        tabs
+    }
+
+    fn screen(self) -> steelngine_core::Panel {
+        match self {
+            Self::Device(DeviceKind::Keyboard) => steelngine_core::Panel::Keyboard,
+            _ => steelngine_core::Panel::Station,
+        }
+    }
 }
 
 pub fn mount(section: Option<&str>, cx: &mut App) -> gpui::AnyView {
-    use ngine_ui::DeviceKind;
     let (tab, scope) = match section {
         Some("audio") => (Tab::Mix, Scope::Audio),
         Some(id) if DeviceKind::from_id(id).is_some() => {
@@ -147,7 +221,7 @@ pub fn mount(section: Option<&str>, cx: &mut App) -> gpui::AnyView {
 #[cfg(debug_assertions)]
 pub fn preview(section: Option<&str>, _: ngine_ui::Navigation, cx: &mut App) -> gpui::AnyView {
     use steelngine_core::config::ChatMixSource;
-    use steelngine_core::{Device, Health, keyboards};
+    use steelngine_core::{Device, Health};
     let (tab, scope) = if section == Some("audio") {
         (Tab::Mix, Scope::Audio)
     } else {
@@ -219,7 +293,7 @@ impl Panel {
     }
 
     fn new(tab: Tab, scope: Scope, connection: Connection, cx: &mut Context<Self>) -> Self {
-        let mouse_target = if scope == Scope::Device(ngine_ui::DeviceKind::Mouse) {
+        let mouse_target = if scope == Scope::Device(DeviceKind::Mouse) {
             ngine_ui::selected_device(cx).map(str::to_owned)
         } else {
             None
@@ -235,13 +309,14 @@ impl Panel {
             meters: Meters::default(),
             tab,
             scope,
+            device_model: scope.model(cx),
             controls: Controls::new(cx),
             live: Live::default(),
             started: Instant::now(),
             motion: RefCell::new((Moment::default(), Instant::now())),
             desk: RefCell::default(),
             sync: RefCell::default(),
-            editor: Editor::default(),
+            editor: Editor::new(scope.screen()),
             erasing: false,
             width: 1240.0,
             target: Target::Game,
@@ -278,6 +353,9 @@ impl Panel {
                     self.watch();
                 }
                 self.update_mouse();
+            }
+            Message::Update(Update::Balance(balance)) => {
+                self.config.channels.balance = balance;
             }
             Message::Update(Update::State(state)) => {
                 self.state = *state;
@@ -356,6 +434,21 @@ impl Panel {
         self.capture = None;
         self.field = None;
         self.watch();
+    }
+
+    pub fn device(&self) -> Option<DeviceKind> {
+        match self.scope {
+            Scope::Device(kind) => Some(kind),
+            _ => None,
+        }
+    }
+
+    pub fn shows_headset(&self, pid: u16) -> bool {
+        self.device() != Some(DeviceKind::Headset)
+            || self
+                .device_model
+                .as_deref()
+                .is_none_or(|name| steelngine_core::catalog::name(pid) == Some(name))
     }
 
     /// Każda akcja wychodząca, w tym start instalatora efektów, wymaga
@@ -650,7 +743,7 @@ impl Panel {
             Tab::Equalizer => pages::equalizer::page(self, cx),
             Tab::Mic => pages::mic::page(self, cx),
             Tab::Headset => pages::headset::page(self, cx),
-            Tab::Mouse if self.scope == Scope::Device(ngine_ui::DeviceKind::Mousepad) => {
+            Tab::Mouse if self.scope == Scope::Device(DeviceKind::Mousepad) => {
                 pages::mouse::pad(self, cx).unwrap_or_else(|| {
                     heading(
                         ngine_core::t!("layout.mousepad"),
@@ -722,15 +815,14 @@ impl Render for Panel {
             self.offline(cx)
         };
         let page = format!("{:?}", self.tab);
-        let layout = if matches!(self.scope, Scope::Device(_)) {
+        let oled = self
+            .scope
+            .has_screen(self.device_model.as_deref(), &self.state);
+        let tabs = self.scope.tabs(oled || self.tab == Tab::Screens);
+        let layout = if tabs.len() == 1 {
             device_page(page, content)
         } else {
-            let tabs = match self.scope {
-                Scope::Audio => &TABS[..3],
-                Scope::Devices => &TABS[3..],
-                _ => &TABS[..],
-            };
-            let side = sidebar(tabs, self.tab, cx, |panel, tab, _| panel.go(tab))
+            let side = sidebar(&tabs, self.tab, cx, |panel, tab, _| panel.go(tab))
                 .status(self.online.then(|| self.status(cx)));
             panel_layout(side, page, content)
         };
@@ -741,5 +833,54 @@ impl Render for Panel {
                 }
             },
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use steelngine_core::Panel as Place;
+
+    fn tabs(kind: DeviceKind, name: &str) -> Vec<Tab> {
+        let scope = Scope::Device(kind);
+        let oled = scope.has_screen(Some(name), &State::default());
+        scope.tabs(oled).into_iter().map(|t| t.0).collect()
+    }
+
+    #[test]
+    fn device_navigation_is_available_before_first_ipc_update() {
+        use Tab::*;
+        assert_eq!(
+            tabs(DeviceKind::Keyboard, "Apex 7 TKL"),
+            [Keyboard, Screens, Macros, Games]
+        );
+        assert_eq!(
+            tabs(DeviceKind::Keyboard, "Apex 3"),
+            [Keyboard, Macros, Games]
+        );
+        assert_eq!(tabs(DeviceKind::Mouse, "Rival 5"), [Mouse, Macros, Games]);
+        assert_eq!(tabs(DeviceKind::Mousepad, "QcK Prism Cloth M"), [Mouse]);
+        let station = steelngine_core::nova::MODELS[0].1;
+        assert_eq!(
+            tabs(DeviceKind::Headset, station),
+            [Headset, Screens, Mix, Equalizer, Mic, Games]
+        );
+        assert_eq!(
+            tabs(DeviceKind::Headset, "Arctis 5"),
+            [Headset, Mix, Equalizer, Mic, Games]
+        );
+        assert_eq!(Scope::All.tabs(false).len(), TABS.len());
+        assert_eq!(Scope::Audio.tabs(false).len(), 3);
+    }
+
+    #[test]
+    fn oled_editor_targets_the_device_opened_in_the_hub() {
+        for (kind, place) in [
+            (DeviceKind::Keyboard, Place::Keyboard),
+            (DeviceKind::Headset, Place::Station),
+        ] {
+            let editor = Editor::new(Scope::Device(kind).screen());
+            assert_eq!(editor.shown(), Some((place, 0)));
+        }
     }
 }

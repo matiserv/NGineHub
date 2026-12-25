@@ -8,6 +8,9 @@ use crate::panel::Panel;
 use crate::widgets::*;
 
 pub fn page(panel: &Panel, cx: &mut Cx) -> AnyElement {
+    if super::mouse::waiting(panel) {
+        return super::mouse::page(panel, cx);
+    }
     let profiles: Vec<_> = (0..panel.config.profiles.len())
         .map(|n| profile(panel, n, cx).into_any_element())
         .collect();

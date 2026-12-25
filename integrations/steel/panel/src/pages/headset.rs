@@ -10,11 +10,23 @@ use crate::panel::Panel;
 use crate::widgets::*;
 
 pub fn page(panel: &Panel, cx: &mut Cx) -> AnyElement {
-    if let Some(nova) = &panel.state.nova {
-        return nova_page(panel, nova, cx);
-    }
-    if let Some(headset) = &panel.state.headset {
-        return other_page(panel, headset, cx);
+    let nova = panel
+        .state
+        .nova
+        .as_ref()
+        .filter(|n| panel.shows_headset(n.model));
+    let headset = panel
+        .state
+        .headset
+        .as_ref()
+        .filter(|h| panel.shows_headset(h.model));
+    if nova.is_some() || headset.is_some() {
+        return column()
+            .gap_4()
+            .children(nova.map(|n| nova_page(panel, n, cx)))
+            .children(headset.map(|h| other_page(panel, h, cx)))
+            .children(lights(panel, cx))
+            .into_any_element();
     }
     let lights = lights(panel, cx);
     let note = match &lights {
@@ -144,7 +156,6 @@ fn other_page(panel: &Panel, headset: &HeadsetState, cx: &mut Cx) -> AnyElement 
             |panel, cx| panel.edit(cx, |c| c.headset.managed = !c.headset.managed),
         )))
         .children(settings)
-        .children(lights(panel, cx))
         .into_any_element()
 }
 
@@ -234,18 +245,25 @@ fn setting(
 fn lights(panel: &Panel, cx: &mut Cx) -> Option<AnyElement> {
     let model = panel
         .state
-        .lamp
+        .headset_lamp
         .and_then(lamps::find)
-        .filter(|m| m.is_headset())?;
+        .filter(|m| m.is_headset() && panel.shows_headset(m.pid))?;
     Some(
         card(ngine_core::t!("steel.headset.lights", model.name))
+            .children(untested(Some(model.pid).filter(|pid| {
+                !panel
+                    .state
+                    .headset
+                    .as_ref()
+                    .is_some_and(|h| h.model == *pid)
+            })))
             .child(lighting::editor(
                 "headset-light",
                 lighting::Target::Still,
-                &panel.config.lamp.lighting,
+                &panel.config.headset_lamp.lighting,
                 panel,
                 cx,
-                |c| Some(&mut c.lamp.lighting),
+                |c| Some(&mut c.headset_lamp.lighting),
             ))
             .child(hint(ngine_core::t!("steel.headset.static_only")))
             .into_any_element(),

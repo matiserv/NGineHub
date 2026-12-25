@@ -2,6 +2,7 @@
 name = "nginehub"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 
 [dependencies]
 ngine-core.workspace = true
@@ -11,6 +12,7 @@ lifengine = { path = "../integrations/life/panel" }
 hyperngine = { path = "../integrations/hyper" }
 gigabyte = { path = "../integrations/gigabyte" }
 gainward = { path = "../integrations/gainward" }
+razer = { path = "../integrations/razer" }
 gpui.workspace = true
 semver = "1"
 serde.workspace = true

@@ -5,6 +5,7 @@
 mod app;
 mod autostart;
 mod bridge;
+mod chatmix;
 mod check;
 mod denoise;
 mod devices;

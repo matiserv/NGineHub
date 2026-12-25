@@ -1,0 +1,5 @@
+{
+  "razer.summary": "Tastaturen, Mäuse, Mauspads und Audiogeräte von Razer. RGB-Beleuchtung über OpenRGB.",
+  "razer.usb_only": "Gerät erkannt. Keine RGB-Steuerung in OpenRGB 1.1.",
+  "razer.openrgb": "Die Beleuchtung erfordert den Direct-Modus. Beende Synapse vor dem Aktivieren von RGB."
+}

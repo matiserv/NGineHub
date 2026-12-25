@@ -9,10 +9,10 @@ use crate::audio::Side;
 use crate::devices::{Charge, Kind, Model, Noise, Polar};
 use crate::hid::Target;
 use crate::hub::{Device, Hub};
-use crate::lighting::{Lighting, Mode};
+use crate::lighting::{Lighting, Mode, Zones};
 use crate::protocol::{AUTO_OFF, Dpi, Motion, Protocol};
 use crate::widgets::*;
-use ngine_core::config::Rgb;
+use ngine_core::config::{Rgb, Tint};
 use ngine_ui::{
     DeviceKind,
     widgets::{background_field, color_field, device_page, hex, labeled, select},
@@ -23,6 +23,7 @@ pub enum Slider {
     Gain,
     Volume,
     Brightness,
+    Zone(usize),
     Speed,
     Dpi,
 }
@@ -38,9 +39,18 @@ pub struct Panel {
 }
 
 /// Jeden cykl widoczny od razu, bez dodatkowej pętli animacji okna.
-fn local_preview(lighting: Lighting, color: bool) -> gpui::Div {
+fn local_preview(lighting: Lighting, color: bool, zones: Zones, single: bool) -> gpui::Div {
     let samples = (0..=24).map(|step| {
-        let sample = lighting.preview(step as f32 / 24., color);
+        let progress = step as f32 / 24.;
+        let cycles = if (zones.enabled && zones.tint == Tint::Original)
+            || (lighting.mode == Mode::Breathe && zones.tint == Tint::Dual)
+        {
+            progress * 2.
+        } else {
+            progress
+        };
+        let local = zones.apply(lighting, if single { 0.5 } else { progress }, cycles);
+        let sample = local.preview(cycles.fract(), color);
         div()
             .flex_1()
             .h(px(14.))
@@ -233,6 +243,9 @@ impl Panel {
             Slider::Gain => hub.set_level(Side::Gain, value),
             Slider::Volume => hub.set_level(Side::Volume, value),
             Slider::Brightness => hub.set_lighting(cx, |l| l.brightness = value),
+            Slider::Zone(zone) => hub.edit_lights(cx, |settings| {
+                settings.zones.levels[zone] = (value.clamp(0., 1.) * 100.).round() as u8;
+            }),
             Slider::Speed => hub.set_lighting(cx, |l| l.speed = value),
             Slider::Dpi => {
                 let device = hub.shown();
@@ -598,10 +611,28 @@ impl Panel {
     fn lights(&self, cx: &mut Cx) -> AnyElement {
         let device = self.hub.read(cx).shown();
         let lighting = device.settings.lighting;
+        let names = match device.model.kind {
+            Kind::Microphone => [
+                ngine_core::t!("hyper.zone_top"),
+                ngine_core::t!("hyper.zone_bottom"),
+            ],
+            Kind::Keyboard => [
+                ngine_core::t!("hyper.zone_left"),
+                ngine_core::t!("hyper.zone_right"),
+            ],
+            _ => [
+                ngine_core::t!("hyper.zone_first"),
+                ngine_core::t!("hyper.zone_second"),
+            ],
+        };
         let lights = device.model.lights.as_ref();
         let color = lights.is_some_and(|lights| lights.color);
+        let split = lights.is_some_and(|lights| lights.split());
         // Po jednej diodzie nie ma gdzie biec fala.
         let wave = lights.is_some_and(|lights| lights.leds.len() > 1);
+        let single = !wave;
+        let zones = device.settings.zones.for_mode(lighting.mode, single);
+        let custom = zones.tint != Tint::Original;
         let lit = !matches!(lighting.mode, Mode::Device | Mode::Off);
         let modes: Vec<_> = Mode::ALL
             .into_iter()
@@ -619,16 +650,65 @@ impl Panel {
             })
             .collect();
         card(ngine_core::t!("hyper.lighting"))
-            .child(choices(
-                Some(lighting.mode),
+            .child(ngine_ui::widgets::tiles(
+                "hyper-mode",
+                lighting.mode,
                 &modes,
-                true,
                 cx,
                 |panel, mode, cx| {
                     panel.edit(cx, |hub, cx| hub.set_lighting(cx, |l| l.mode = mode));
                 },
             ))
             .children((lighting.mode == Mode::Desk).then(|| hint(ngine_core::desk::hint())))
+            .children((color && lit).then(|| {
+                let palettes: Vec<_> = Tint::options()
+                    .into_iter()
+                    .filter(|(tint, _)| {
+                        !(single && lighting.mode == Mode::Solid && *tint == Tint::Dual)
+                    })
+                    .collect();
+                ngine_ui::widgets::tiles(
+                    "hyper-palette",
+                    zones.tint,
+                    &palettes,
+                    cx,
+                    |panel, tint, cx| {
+                        panel.edit(cx, |hub, cx| {
+                            hub.edit_lights(cx, |settings| settings.zones.tint = tint)
+                        });
+                    },
+                )
+            }))
+            .children(
+                (lit && color && single && zones.tint == Tint::Gradient)
+                    .then(|| hint(ngine_core::t!("hyper.single_mix"))),
+            )
+            .children(split.then(|| {
+                let note = if lit {
+                    ""
+                } else {
+                    ngine_core::t!("hyper.zone_hint")
+                };
+                switch(
+                    "hyper-zones",
+                    if custom {
+                        ngine_core::t!("hyper.zone_brightness")
+                    } else {
+                        ngine_core::t!("hyper.zones")
+                    },
+                    note,
+                    zones.enabled,
+                    lit,
+                    cx,
+                    |panel, cx| {
+                        panel.edit(cx, |hub, cx| {
+                            hub.edit_lights(cx, |settings| {
+                                settings.zones.enabled = !settings.zones.enabled
+                            });
+                        })
+                    },
+                )
+            }))
             .children((color && lit).then(|| {
                 let (effect, background) = lighting.palette(color);
                 let foreground = color_field(
@@ -643,7 +723,39 @@ impl Panel {
                 row()
                     .gap_4()
                     .flex_wrap()
-                    .child(labeled(ngine_core::t!("hyper.color"), foreground))
+                    .child(labeled(
+                        if custom {
+                            ngine_core::t!("hub.tint.primary")
+                        } else if zones.enabled {
+                            names[0]
+                        } else {
+                            ngine_core::t!("hyper.color")
+                        },
+                        foreground,
+                    ))
+                    .children((custom || zones.enabled).then(|| {
+                        let [r, g, b] = zones.second;
+                        labeled(
+                            if custom {
+                                ngine_core::t!("hub.tint.secondary")
+                            } else {
+                                names[1]
+                            },
+                            color_field(
+                                "hyper-zone-color",
+                                Rgb(r, g, b),
+                                self,
+                                cx,
+                                |panel, Rgb(r, g, b), cx| {
+                                    panel.edit(cx, |hub, cx| {
+                                        hub.edit_lights(cx, |settings| {
+                                            settings.zones.second = [r, g, b];
+                                        })
+                                    });
+                                },
+                            ),
+                        )
+                    }))
                     .children(lighting.mode.animated().then(|| {
                         background_field(
                             "hyper-background",
@@ -658,7 +770,25 @@ impl Panel {
                         )
                     }))
             }))
-            .children(lit.then(|| local_preview(lighting, color)))
+            .children(lit.then(|| local_preview(lighting, color, zones, single)))
+            .children((lit && zones.enabled).then(|| {
+                let mut levels = row().gap_4();
+                for (zone, title) in names.into_iter().enumerate() {
+                    let value = zones.levels[zone] as f32 / 100.;
+                    let control = slider(
+                        Slider::Zone(zone),
+                        title,
+                        value,
+                        percent(value),
+                        ACCENT,
+                        true,
+                        self,
+                        cx,
+                    );
+                    levels = levels.child(div().flex_1().min_w_0().child(control));
+                }
+                levels
+            }))
             .child(slider(
                 Slider::Brightness,
                 ngine_core::t!("hyper.brightness"),
@@ -675,7 +805,8 @@ impl Panel {
                 lighting.speed,
                 percent(lighting.speed),
                 ACCENT,
-                lighting.mode.animated() && lighting.mode != Mode::Desk,
+                lighting.mode.animated()
+                    && (lighting.mode != Mode::Desk || zones.tint == Tint::Dual),
                 self,
                 cx,
             ))

@@ -10,6 +10,7 @@ const DEVICES: Hardware = Hardware {
     family: ngine_core::openrgb::Family::Gigabyte,
     read,
     matches: detect::matches,
+    instance: |_| None,
     position: |device| match device.kind {
         1 => ngine_core::layout::Element::Ram,
         2 => ngine_core::layout::Element::Gpu,
@@ -41,6 +42,7 @@ fn read() -> Result<Vec<Reading>, &'static str> {
             .into_iter()
             .map(|(kind, name, detail)| Reading {
                 kind,
+                instance: None,
                 name,
                 detail,
                 alias: None,

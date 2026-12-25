@@ -1,4 +1,23 @@
-# Licencje w wydaniu Windows
+# Licencje NGineHub
+
+## Kod projektu
+
+[Mozilla Public License 2.0](../LICENSE) obejmuje kod NGineHub w tym repozytorium, w tym rdzeń, interfejs, narzędzia wydania i oficjalne integracje SteelNgine, HyperNgine, LifeNgine, GigaNgine, GainNgnie oraz RazeNGine. Wyjątki dla SDK opisano poniżej. Zewnętrzne biblioteki i zasoby zachowują własne licencje.
+
+[Licencja MIT](../sdk/LICENSE) obejmuje następujące części projektu.
+
+| SDK | Pliki |
+| --- | --- |
+| Integracje zewnętrzne | Katalog [sdk/](../sdk/), w tym dokumentacja, skrypty oraz przykładowa integracja Sample Light |
+| ChatMix | [Dokumentacja](chatmix.md), [klient Pythona](../examples/chatmix.py), [jego testy](../examples/test_chatmix.py), [protokół i transport](../core/runtime/src/chatmix.rs) oraz [klient wiersza poleceń](../integrations/steel/engine/src/chatmix_cli.rs) |
+
+W manifestach Cargo pakietów `ngine-core` i `steelngine-engine` zapis `MPL-2.0 AND MIT` odzwierciedla różne licencje poszczególnych plików. [Obsługa miksera w SteelNgine](../integrations/steel/engine/src/chatmix.rs) i [obsługa zewnętrznych procesów w hubie](../core/runtime/src/extensions.rs) pozostają na MPL-2.0. Autorzy niezależnych integracji wybierają własne licencje. Przy rozpowszechnianiu kopii kodu SDK lub jego istotnej części zachowaj notę praw autorskich i treść MIT.
+
+## Wydania Windows
+
+W zakładce **Ustawienia → O programie** znajdziesz numer wersji, odnośnik do repozytorium i pełne teksty obu licencji. Przycisk **Otwórz wykaz** otwiera plik z licencjami zależności. Jeśli brakuje go obok programu, w tym miejscu pojawia się odnośnik do dokumentacji na GitHubie.
+
+W instalatorze i wersji przenośnej plik `THIRD-PARTY-NOTICES.txt` zawiera także licencje projektu i adres źródeł. Dla oficjalnego wydania źródła są dostępne w [repozytorium NGineHub](https://github.com/matiserv/NGineHub) pod tagiem `vX.Y.Z` odpowiadającym wersji programu. Jeśli rozpowszechniasz zmieniony program, udostępnij odbiorcom źródła plików objętych MPL-2.0 z wprowadzonymi zmianami i wskaż im, gdzie je pobrać.
 
 Z katalogu repozytorium uruchom w PowerShell z Cargo i Pythonem 3.11 lub nowszym na `PATH`.
 

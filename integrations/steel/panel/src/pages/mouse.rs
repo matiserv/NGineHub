@@ -1,6 +1,7 @@
 //! Mysz: każdy model pokazuje tylko to, co potrafi.
 
 use gpui::{AnyElement, IntoElement, ParentElement, SharedString, Styled, div, px};
+use steelngine_core::ConnectedMouse;
 use steelngine_core::config::MouseButton;
 use steelngine_core::keys::{EXTRA, extra_hid, hid_name};
 use steelngine_core::lamps;
@@ -63,10 +64,35 @@ fn options(profile: &Profile) -> Vec<MouseButton> {
     list
 }
 
+/// Numeracja jak w Inventory huba. Numer jest wyłącznie etykietą, a do
+/// silnika przekazujemy identyfikator fizycznego egzemplarza.
+pub(super) fn named(mice: &[ConnectedMouse]) -> Vec<(&ConnectedMouse, String)> {
+    let mut devices: Vec<_> = mice.iter().collect();
+    devices.sort_by(|a, b| a.instance.cmp(&b.instance));
+    let mut counts = std::collections::BTreeMap::new();
+    let name = |m: &ConnectedMouse| mice::name(m.pid).unwrap_or_default();
+    for mouse in &devices {
+        counts.entry(name(mouse)).or_insert((0, 0)).0 += 1;
+    }
+    devices
+        .into_iter()
+        .map(|mouse| {
+            let label = name(mouse);
+            let (total, number) = counts.get_mut(label).unwrap();
+            *number += 1;
+            if *total > 1 {
+                (mouse, format!("{label} #{number}"))
+            } else {
+                (mouse, label.to_owned())
+            }
+        })
+        .collect()
+}
+
 pub(super) fn picker(panel: &Panel, cx: &mut Cx) -> Option<AnyElement> {
     // Hub ma własny pasek egzemplarzy. W jego widoku konkretnej myszy
     // zmiana wyboru musi przejść przez ten pasek.
-    if ngine_ui::in_hub(cx) && ngine_ui::selected_device(cx).is_some() {
+    if panel.device() == Some(ngine_ui::DeviceKind::Mouse) {
         return None;
     }
     let mice = &panel.state.mice;
@@ -76,14 +102,8 @@ pub(super) fn picker(panel: &Panel, cx: &mut Cx) -> Option<AnyElement> {
     let mut ids = Vec::new();
     let mut options = Vec::new();
     let mut current = SharedString::from("—");
-    for (index, mouse) in mice.iter().enumerate() {
-        let name = mice::name(mouse.pid).unwrap_or_default();
-        let label = if mice.iter().filter(|m| m.pid == mouse.pid).count() > 1 {
-            let number = mice[..=index].iter().filter(|m| m.pid == mouse.pid).count();
-            SharedString::from(format!("{name} #{number}"))
-        } else {
-            SharedString::from(name)
-        };
+    for (mouse, label) in named(mice) {
+        let label = SharedString::from(label);
         if !waiting(panel) && panel.config.mouse_instance.as_ref() == Some(&mouse.instance) {
             current = label.clone();
         }
@@ -195,7 +215,7 @@ pub fn page(panel: &Panel, cx: &mut Cx) -> AnyElement {
         )
         .children(settings)
         .children(lights)
-        .children(pad(panel, cx))
+        .children(panel.device().is_none().then(|| pad(panel, cx)).flatten())
         .into_any_element()
 }
 
@@ -206,17 +226,29 @@ pub fn pad(panel: &Panel, cx: &mut Cx) -> Option<AnyElement> {
         .lamp
         .and_then(lamps::find)
         .filter(|m| !m.is_headset())?;
+    let separate = panel.device() == Some(ngine_ui::DeviceKind::Mousepad);
+    let title = if separate {
+        ngine_core::t!("steel.mouse.lighting").to_owned()
+    } else {
+        ngine_core::t!("steel.mouse.pad", model.name)
+    };
     Some(
-        card(ngine_core::t!("steel.mouse.pad", model.name))
-            .child(lighting::editor(
-                "pad-light",
-                lighting::Target::Mousepad,
-                &panel.config.lamp.lighting,
-                panel,
-                cx,
-                |c| Some(&mut c.lamp.lighting),
-            ))
-            .child(hint(ngine_core::t!("steel.mouse.pad_info")))
+        column()
+            .gap_4()
+            .children(separate.then(|| heading(ngine_core::t!("layout.mousepad"), model.name)))
+            .children(untested(Some(model.pid)))
+            .child(
+                card(title)
+                    .child(lighting::editor(
+                        "pad-light",
+                        lighting::Target::Mousepad,
+                        &panel.config.lamp.lighting,
+                        panel,
+                        cx,
+                        |c| Some(&mut c.lamp.lighting),
+                    ))
+                    .child(hint(ngine_core::t!("steel.mouse.pad_info"))),
+            )
             .into_any_element(),
     )
 }

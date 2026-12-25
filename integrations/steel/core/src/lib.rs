@@ -65,6 +65,9 @@ pub struct State {
     pub mice: Vec<ConnectedMouse>,
     pub keyboard: Option<u16>,
     pub lamp: Option<u16>,
+    /// Oświetlenie słuchawek ma osobny kanał od podkładki QcK.
+    #[serde(default)]
+    pub headset_lamp: Option<u16>,
     /// Bateria myszy i to, czy się ładuje.
     pub mouse_battery: Option<(u8, bool)>,
     /// Urządzenia SteelSeries, których nie umiemy obsłużyć.
@@ -194,6 +197,8 @@ pub enum Command {
 pub enum Update {
     /// Wysyłane przy połączeniu i gdy ustawienia zmieni sam silnik.
     Config(Box<Config>),
+    /// Enkoder zmienił wyłącznie suwak. Pozostaw pozostałe edycje panelu.
+    Balance(i16),
     State(Box<State>),
     Meters(Meters),
     Live(Box<Live>),

@@ -1,0 +1,5 @@
+{
+  "razer.summary": "Klawiatury, myszy, podkładki i sprzęt audio Razer. Sterowanie RGB przez OpenRGB.",
+  "razer.usb_only": "Rozpoznano urządzenie. Brak obsługi RGB w OpenRGB 1.1.",
+  "razer.openrgb": "Oświetlenie zależy od trybu Direct. Przed włączeniem RGB zamknij Synapse."
+}

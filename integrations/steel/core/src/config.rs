@@ -24,7 +24,9 @@ pub struct Config {
     /// Egzemplarz aktualnie edytowany w panelu. Brak w starszych plikach.
     pub mouse_instance: Option<String>,
     pub keyboard: Keyboard,
+    /// Pole z dawnych profili. Teraz zarezerwowane dla podkładki.
     pub lamp: Lamp,
+    pub headset_lamp: Lamp,
     pub headset: Headset,
     pub others: Others,
     /// Po ilu minutach bez ruchu gasną światła. 0: nigdy.
@@ -52,6 +54,7 @@ impl Default for Config {
             mouse_instance: None,
             keyboard: Keyboard::default(),
             lamp: Lamp::default(),
+            headset_lamp: Lamp::default(),
             headset: Headset::default(),
             others: Others::default(),
             lights_sleep: 0,
@@ -604,11 +607,27 @@ impl Config {
     }
 
     pub fn adopt_lamp(&mut self, pid: u16) -> bool {
-        let models = (self.lamp.model, pid);
-        swap(&mut self.lamp, &mut self.others.lamps, models, || Lamp {
+        let Some(model) = crate::lamps::find(pid) else {
+            return false;
+        };
+        // Dawne profile używały jednego aktywnego pola dla obu rodzajów.
+        // Przenieś słuchawki przed wyborem urządzenia, niezależnie od
+        // kolejności, w której zgłoszą się oba wątki HID.
+        let migrate = self.headset_lamp.model == 0
+            && crate::lamps::find(self.lamp.model).is_some_and(|m| m.is_headset());
+        if migrate {
+            self.headset_lamp = std::mem::take(&mut self.lamp);
+        }
+        let current = if model.is_headset() {
+            &mut self.headset_lamp
+        } else {
+            &mut self.lamp
+        };
+        let models = (current.model, pid);
+        swap(current, &mut self.others.lamps, models, || Lamp {
             model: pid,
             ..Default::default()
-        })
+        }) || migrate
     }
 
     pub fn adopt_headset(&mut self, pid: u16) -> bool {
@@ -712,6 +731,32 @@ pub fn dial_gain(dial: u8, floor: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn old_lamp_profiles_split_in_either_connection_order() {
+        for order in [[0x150a, 0x1250], [0x1250, 0x150a]] {
+            let mut config: Config = serde_json::from_str(r#"{"lamp":{"model":4688}}"#).unwrap();
+            config.lamp.lighting.color = Rgb(1, 2, 3);
+            let mut pad = Lamp {
+                model: 0x150a,
+                ..Default::default()
+            };
+            pad.lighting.color = Rgb(4, 5, 6);
+            config.others.lamps.insert(pad.model, pad.clone());
+            assert!(config.adopt_lamp(order[0]));
+            // Gdy pierwsza była podkładka, migracja przeniosła już słuchawki.
+            // Drugi meldunek tego samego modelu nie wymaga zapisu konfiguracji.
+            assert_eq!(config.adopt_lamp(order[1]), order[1] == pad.model);
+            assert_eq!(config.lamp, pad);
+            assert_eq!(config.headset_lamp.model, 0x1250);
+            assert_eq!(config.headset_lamp.lighting.color, Rgb(1, 2, 3));
+            assert!(!config.adopt_lamp(0x1250));
+            assert!(config.adopt_lamp(0x12ec));
+            assert!(config.adopt_lamp(0x1250));
+            assert_eq!(config.headset_lamp.lighting.color, Rgb(1, 2, 3));
+            assert_eq!(config.lamp, pad);
+        }
+    }
 
     #[test]
     fn existing_settings_keep_the_dial_and_slider_ignores_hardware() {

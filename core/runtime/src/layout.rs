@@ -252,6 +252,21 @@ impl Layout {
         self.get(slot).visible
     }
 
+    /// Raw Input wskazuje węzeł USB. Odbiornik HID++ może zgłaszać
+    /// więcej niż jedną mysz z tym samym węzłem i różnymi numerami slotu.
+    pub fn mouse_slot(&self, usb: Option<&str>) -> Option<Slot> {
+        let mut candidates = self.slots(Element::Mouse).filter(|&slot| {
+            let Some(instance) = self.instance(slot) else {
+                return true;
+            };
+            let id = instance.id.split(':').next();
+            usb.is_some() && id == usb
+        });
+        let slot = candidates.next()?;
+        // Ukryte sztuki też liczą się przy ustalaniu niejednoznaczności.
+        (candidates.next().is_none() && self.get(slot).visible).then_some(slot)
+    }
+
     fn instance_slot(&self, element: Element, id: Option<&str>) -> Slot {
         let index = id.and_then(|id| {
             self.instances

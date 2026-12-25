@@ -1,19 +1,16 @@
-//! Podświetlenie. Wspólne odczyty klawiatury, niezależne terminy raportów HID.
+//! Podświetlenie. Wspólne impulsy z biurka, niezależne terminy raportów HID.
 
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
-use std::sync::{Arc, Mutex, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use ngine_core::config::Rgb;
-use ngine_core::desk::{Point, RIPPLE_LIFETIME, SyncClock, SyncFrame, SyncProfile, wave_on};
-use ngine_core::hid::HidDevice;
-use ngine_core::keys::Key;
-use ngine_core::layout::{Element, Layout, LayoutCache};
-use ngine_core::moment::{Input, Moment, Spark};
-use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, GetLastInputInfo, LASTINPUTINFO,
+use ngine_core::config::{Rgb, Tint};
+use ngine_core::desk::{
+    DeskInput, Impulse, Point, RIPPLE_LIFETIME, SyncClock, SyncFrame, SyncProfile, ripple,
 };
+use ngine_core::hid::HidDevice;
+use ngine_core::layout::{Element, Layout, LayoutCache};
 
 use crate::devices::{Format, Kind, Lights};
 use crate::hid;
@@ -24,11 +21,74 @@ const SAMPLE: Duration = Duration::from_millis(16);
 
 pub use ngine_core::lighting::{Color, Lighting, Mode};
 
+/// Lokalna paleta i opcjonalny podział diod na dwie grupy jasności.
+/// Oryginalna paleta zachowuje osobny kolor każdej włączonej strefy.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Zones {
+    pub enabled: bool,
+    pub tint: Tint,
+    pub second: Color,
+    pub levels: [u8; 2],
+}
+
+impl Default for Zones {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            tint: Tint::Original,
+            second: [0, 140, 255],
+            levels: [100; 2],
+        }
+    }
+}
+
+impl Zones {
+    /// Jedna nieruchoma dioda może pokazać mieszankę, ale nie dwie połówki.
+    pub fn for_mode(mut self, mode: Mode, single: bool) -> Self {
+        if single && mode == Mode::Solid && self.tint == Tint::Dual {
+            self.tint = Tint::Gradient;
+        }
+        self
+    }
+
+    /// Położenie pozostaje ciągłe w obu strefach, także na granicy gradientu.
+    pub fn apply(self, mut light: Lighting, position: f32, phase: f32) -> Lighting {
+        let zone = usize::from(position >= 0.5);
+        if self.tint == Tint::Original {
+            if self.enabled && zone == 1 {
+                light.color = self.second;
+            }
+        } else {
+            let phase = match light.mode {
+                Mode::Solid => Tint::fixed_phase(position),
+                // Kolejne szczyty oddechu pokazują na zmianę oba kolory.
+                Mode::Breathe => (phase * 0.5 + 0.25).fract(),
+                _ => phase.fract(),
+            };
+            let [r, g, b] = self.second;
+            let (primary, _) = light.palette(true);
+            let (Rgb(r, g, b), _) = self.tint.colors(primary, Rgb(r, g, b), position, phase);
+            light.color = [r, g, b];
+        }
+        if self.enabled {
+            light.brightness *= self.levels[zone] as f32 / 100.;
+        }
+        light
+    }
+}
+
+impl Lights {
+    pub fn split(&self) -> bool {
+        self.leds.iter().any(|&p| p < 128) && self.leds.iter().any(|&p| p >= 128)
+    }
+}
+
 /// Co świeci i na czym.
 #[derive(Clone, Copy)]
 pub struct Scene {
     pub kind: Kind,
     pub lighting: Lighting,
+    pub zones: Zones,
     /// Nakładka z huba nie nadpisuje lokalnego profilu urządzenia.
     pub shared: Option<SyncProfile>,
     pub lights: &'static Lights,
@@ -47,9 +107,9 @@ pub fn spawn(target: hid::Target, initial: Scene) -> Sender<Scene> {
 
 fn run(target: hid::Target, mut scene: Scene, rx: Receiver<Scene>) {
     let start = Instant::now();
-    let mut input = None;
+    let mut input: Option<DeskInput> = None;
+    let mut layout = LayoutCache::default();
     let mut clock: Option<SyncClock> = None;
-    let mut pulses = Vec::new();
     let reset = || Frames {
         instance: Some(target.instance.clone()),
         ..Default::default()
@@ -69,6 +129,19 @@ fn run(target: hid::Target, mut scene: Scene, rx: Receiver<Scene>) {
             }
             let shown = device.as_ref().and_then(|device| {
                 let now = Instant::now();
+                let pulses = if scene.shared.is_none() && scene.reactive() {
+                    let current = layout.current();
+                    if &frames.layout != current {
+                        frames.layout.clone_from(current);
+                        frames.next = Duration::ZERO;
+                    }
+                    let mut events = input.get_or_insert_default().sample(current);
+                    events.retain(|event| event.age < RIPPLE_LIFETIME);
+                    events
+                } else {
+                    input = None;
+                    Vec::new()
+                };
                 if let Some(profile) = scene.shared.filter(|_| !scene.dark) {
                     let clock = clock.get_or_insert_default();
                     let frame = clock.frame_for(profile);
@@ -81,26 +154,6 @@ fn run(target: hid::Target, mut scene: Scene, rx: Receiver<Scene>) {
                 } else {
                     clock = None;
                     frames.shared = None;
-                }
-                if scene.shared.is_none() && scene.reactive() {
-                    let desk = input.get_or_insert_with(shared_desk);
-                    let mut keys = desk.lock().unwrap();
-                    keys.sample(now, last_input, |key| {
-                        key.vk != 0 && unsafe { GetAsyncKeyState(key.vk as i32) } < 0
-                    });
-                    pulses.clone_from(&keys.moment.presses);
-                    // Jeden odczyt układu dla wszystkich urządzeń. Bez impulsów
-                    // kolor spoczynkowy nie zależy od położenia diod.
-                    if !pulses.is_empty() {
-                        let layout = keys.layout.current();
-                        if &frames.layout != layout {
-                            frames.layout.clone_from(layout);
-                            frames.next = Duration::ZERO;
-                        }
-                    }
-                } else {
-                    input = None;
-                    pulses.clear();
                 }
                 // Renderowanie i zapis na USB nigdy nie blokują wspólnego zegara.
                 let elapsed = now.duration_since(start);
@@ -153,12 +206,23 @@ impl Scene {
 
     fn animated(&self) -> bool {
         if let Some(profile) = self.shared {
-            return !self.dark && profile.mode.animated() && profile.brightness > 0.0;
+            return !self.dark && profile.animated() && profile.brightness > 0.0;
         }
-        self.lighting.mode.animated()
-            && !self.dark
-            && self.lighting.brightness > 0.0
-            && (!self.lights.color || self.lighting.color != self.lighting.background)
+        let light = self.lighting;
+        if !light.mode.animated() || self.dark || light.brightness <= 0. {
+            return false;
+        }
+        let visible = |zone: usize| !self.zones.enabled || self.zones.levels[zone] > 0;
+        if !self.lights.color {
+            return visible(0) || visible(1);
+        }
+        let primary = light.color != light.background;
+        let secondary = self.zones.second != light.background;
+        if self.zones.tint != Tint::Original {
+            (visible(0) || visible(1)) && (primary || secondary)
+        } else {
+            (visible(0) && primary) || (self.zones.enabled && visible(1) && secondary)
+        }
     }
 
     fn reactive(&self) -> bool {
@@ -196,7 +260,7 @@ impl Frames {
         }
         // Gradient nie ma własnego zegara animacji. Zmiana geometrii jest
         // dla niego takim samym powodem przeliczenia kolorów jak zmiana profilu.
-        if !frame.profile.mode.animated()
+        if !frame.profile.animated()
             && self
                 .shared
                 .as_ref()
@@ -209,7 +273,11 @@ impl Frames {
     }
 
     fn change_scene(&mut self, old: &Scene, new: &Scene) {
-        if old.shared != new.shared || old.lighting != new.lighting || old.dark != new.dark {
+        if old.shared != new.shared
+            || old.lighting != new.lighting
+            || old.zones != new.zones
+            || old.dark != new.dark
+        {
             self.next = Duration::ZERO;
             self.shared = None;
         }
@@ -220,14 +288,17 @@ impl Frames {
         &mut self,
         scene: &Scene,
         now: Duration,
-        events: &[Spark],
+        events: &[Impulse],
         mut send: impl FnMut(&Packet) -> bool,
     ) -> Option<Duration> {
         let events = self
             .shared
             .as_ref()
             .map_or(events, |frame| frame.events.as_slice());
-        let moving = scene.animated() && (!scene.reactive() || !events.is_empty());
+        let backdrop = scene
+            .shared
+            .is_some_and(|p| p.backdrop.animated() && p.background_brightness > 0.);
+        let moving = scene.animated() && (backdrop || !scene.reactive() || !events.is_empty());
         // Po pierwszym naciśnięciu nie czekamy na podtrzymanie. Po ostatnim
         // impulsie rysujemy jeszcze raz, nawet jeśli kolejnym kolorem jest czerń.
         if self.next.is_zero() || self.moving != moving || (moving && now >= self.next) {
@@ -282,91 +353,33 @@ impl Frames {
     }
 }
 
-/// Ostatnie urządzenie wychodzące z trybu Biurko zwalnia również pamięć
-/// naciśnięć. Nie ma osobnego wątku ani odczytów bez aktywnego odbiorcy.
-fn shared_desk() -> Arc<Mutex<DeskInput>> {
-    static DESK: Mutex<Weak<Mutex<DeskInput>>> = Mutex::new(Weak::new());
-    let mut current = DESK.lock().unwrap();
-    if let Some(input) = current.upgrade() {
-        return input;
-    }
-    let input = Arc::new(Mutex::new(DeskInput::default()));
-    *current = Arc::downgrade(&input);
-    input
-}
-
-fn last_input() -> Option<u32> {
-    let mut info = LASTINPUTINFO {
-        cbSize: size_of::<LASTINPUTINFO>() as u32,
-        dwTime: 0,
-    };
-    unsafe { GetLastInputInfo(&mut info) }
-        .as_bool()
-        .then_some(info.dwTime)
-}
-
-#[derive(Default)]
-struct DeskInput {
-    last: Option<Instant>,
-    activity: Option<u32>,
-    moment: Moment,
-    layout: LayoutCache,
-}
-
-impl DeskInput {
-    fn sample(
-        &mut self,
-        now: Instant,
-        activity: impl FnOnce() -> Option<u32>,
-        down: impl Fn(&Key) -> bool,
-    ) {
-        let elapsed = self.last.map(|last| now.saturating_duration_since(last));
-        if elapsed.is_some_and(|dt| dt < SAMPLE) {
-            return;
-        }
-        self.last = Some(now);
-        // W spoczynku jedno pytanie do Windows zastępuje skan całej klawiatury.
-        // Po błędzie odczytu zachowujemy zwykłe próbkowanie.
-        let tick = activity();
-        if tick.is_some() && self.activity == tick && self.moment.presses.is_empty() {
-            return;
-        }
-        self.activity = tick;
-        self.moment.step(
-            elapsed.unwrap_or_default().as_secs_f32(),
-            Input {
-                down,
-                click: false,
-                spectrum: Vec::new(),
-                cooling: 0.4,
-            },
-        );
-        self.moment
-            .presses
-            .retain(|spark| spark.age < RIPPLE_LIFETIME);
-    }
-}
-
 #[cfg(test)]
 fn frame(scene: &Scene, t: f32) -> Vec<Packet> {
     render(scene, t, &[], &Layout::default())
 }
 
 #[cfg(test)]
-fn render(scene: &Scene, t: f32, events: &[Spark], layout: &Layout) -> Vec<Packet> {
+fn render(scene: &Scene, t: f32, events: &[Impulse], layout: &Layout) -> Vec<Packet> {
     render_with_sync(scene, t, events, layout, None, None)
 }
 
 fn render_with_sync(
     scene: &Scene,
     t: f32,
-    events: &[Spark],
+    events: &[Impulse],
     layout: &Layout,
     shared: Option<&SyncFrame>,
     instance: Option<&str>,
 ) -> Vec<Packet> {
     let lights = scene.lights;
     let element = ngine_ui::DeviceKind::from(scene.kind).art();
+    let single = lights.leds.len() == 1;
+    let zones = scene.zones.for_mode(scene.lighting.mode, single);
+    let cycles = if scene.lighting.mode == Mode::Desk && events.is_empty() {
+        0.
+    } else {
+        t / scene.lighting.period()
+    };
     let color = |index: usize, led: &u8| {
         if scene.dark {
             return [0; 3];
@@ -383,15 +396,17 @@ fn render_with_sync(
                 [r.max(g).max(b), 0, 0]
             };
         }
-        if scene.lighting.mode == Mode::Desk {
+        // Pozycja z mapy uwzględnia odwróconą kolejność stref QuadCast 2
+        // oraz kolejne kolumny prowadzone wężykiem w QuadCast 2 S.
+        let local = zones.apply(scene.lighting, if single { 0.5 } else { position }, cycles);
+        if local.mode == Mode::Desk {
             let at = led_point(layout, element, instance, lights, index, position);
-            let (effect, background) = scene.lighting.palette(lights.color);
-            let Rgb(r, g, b) =
-                wave_on(layout, at, events, effect, background).scale(scene.lighting.brightness);
+            let (effect, background) = local.palette(lights.color);
+            let Rgb(r, g, b) = ripple(at, events, effect, background).scale(local.brightness);
             return [r, g, b];
         }
         let phase = position * lights.wave;
-        scene.lighting.at(t, phase, lights.color)
+        local.at(t, phase, lights.color)
     };
     let colors: Vec<Color> = lights
         .leds
@@ -568,6 +583,7 @@ mod tests {
     fn scene(name: &str, mode: Mode) -> Scene {
         Scene {
             kind: named(name).kind,
+            zones: Zones::default(),
             shared: None,
             lighting: Lighting {
                 mode,
@@ -686,36 +702,37 @@ mod tests {
     }
 
     #[test]
-    fn desk_samples_once_for_all_devices_and_skips_scans_when_idle() {
-        let a = shared_desk();
-        let b = shared_desk();
-        assert!(Arc::ptr_eq(&a, &b));
-        let now = Instant::now();
-        let mut input = a.lock().unwrap();
-        input.sample(now, || Some(1), |_| false);
-        input.sample(now + SAMPLE, || Some(1), |_| panic!("idle scan"));
-        input.sample(now + SAMPLE * 2, || Some(2), |key| key.hid == 26);
-        assert_eq!(input.moment.presses.len(), 1);
-        drop(input);
-        b.lock().unwrap().sample(
-            now + SAMPLE * 2,
-            || panic!("duplicate poll"),
-            |_| panic!("duplicate scan"),
+    fn mouse_click_reaches_duocast_without_keyboard_in_local_and_shared_desk() {
+        let scene = scene("DuoCast", Mode::Desk);
+        let mut layout = Layout::default();
+        layout.set_visible(Element::Keyboard, false);
+        layout.set_visible(Element::Microphone, true);
+        let origin = DeskInput::first_mouse(&layout).unwrap();
+        let target = layout.strip(Element::Microphone, scene.lights.leds[0] as f32 / 255.);
+        let start = Impulse { origin, age: 0. };
+        let arrival = Impulse {
+            origin,
+            age: (target.x - origin.x).hypot(target.y - origin.y) / WAVE_SPEED,
+        };
+        let idle = render(&scene, 0., &[], &layout);
+        assert_eq!(render(&scene, 0., &[start], &layout), idle);
+        let hit = render(&scene, 0., &[arrival], &layout);
+        let Packet::Feature(page) = &hit[1] else {
+            panic!()
+        };
+        assert_eq!(page[2..5], [100, 50, 0]);
+        let profile = SyncProfile {
+            enabled: true,
+            mode: SyncMode::Desk,
+            color: Rgb(200, 100, 0),
+            brightness: 0.5,
+            ..Default::default()
+        };
+        let shared = SyncFrame::from_impulses(profile, layout.clone(), vec![arrival], 0);
+        assert_eq!(
+            render_with_sync(&scene, 0., &[], &layout, Some(&shared), None),
+            hit
         );
-        drop((a, b));
-        assert!(shared_desk().lock().unwrap().moment.presses.is_empty());
-    }
-
-    #[test]
-    fn desk_stops_scanning_when_the_last_wave_has_passed() {
-        let mut input = DeskInput::default();
-        let now = Instant::now();
-        input.sample(now, || Some(1), |key| key.hid == 26);
-        assert_eq!(input.moment.presses.len(), 1);
-        let end = now + Duration::from_secs_f32(RIPPLE_LIFETIME);
-        input.sample(end, || Some(2), |_| false);
-        assert!(input.moment.presses.is_empty());
-        input.sample(end + SAMPLE, || Some(2), |_| panic!("idle scan"));
     }
 
     #[test]
@@ -739,7 +756,7 @@ mod tests {
         let scene = scene("Pulsefire Dart", Mode::Desk);
         let mut frames = Frames::default();
         let mut sent = Vec::new();
-        let mut update = |ms, events: &[Spark]| {
+        let mut update = |ms, events: &[Impulse]| {
             sent.clear();
             frames
                 .update(&scene, Duration::from_millis(ms), events, |packet| {
@@ -752,17 +769,15 @@ mod tests {
         let resting = update(0, &[]);
         assert_eq!(resting.len(), 2);
         assert!(update(200, &[]).is_empty());
-        let w = Spark {
-            x: 3.0,
-            y: 2.0,
-            age: 0.0,
-            seed: 1,
+        let layout = Layout::default();
+        let key = layout.keyboard(3.0, 2.0);
+        let w = Impulse {
+            origin: key,
+            age: 0.,
         };
         assert!(update(300, &[w]).is_empty());
-        let layout = Layout::default();
-        let key = layout.keyboard(w.x, w.y);
         let led = layout.strip(Element::Mouse, scene.lights.leds[0] as f32 / 255.0);
-        let hit = Spark {
+        let hit = Impulse {
             age: (led.x - key.x).hypot(led.y - key.y) / WAVE_SPEED,
             ..w
         };
@@ -779,15 +794,13 @@ mod tests {
     fn desk_uses_the_moved_mouse_position_for_hid_colors() {
         let scene = scene("Pulsefire Dart", Mode::Desk);
         let mut layout = Layout::default();
-        let early = Spark {
-            x: 3.0,
-            y: 2.0,
+        let key = layout.keyboard(3.0, 2.0);
+        let early = Impulse {
+            origin: key,
             age: 12.0 / WAVE_SPEED,
-            seed: 1,
         };
         let resting = frame(&scene, 0.0);
         assert_eq!(render(&scene, 0.0, &[early], &layout), resting);
-        let key = layout.keyboard(early.x, early.y);
         layout.move_to(Element::Mouse, key.x + 12.0, key.y);
         assert_ne!(render(&scene, 0.0, &[early], &layout), resting);
     }
@@ -808,11 +821,9 @@ mod tests {
             let target = frames
                 .layout
                 .strip(element, scene.lights.leds[0] as f32 / 255.0);
-            let spark = Spark {
-                x: 3.0,
-                y: 2.0,
+            let spark = Impulse {
+                origin: source,
                 age: (target.x - source.x).hypot(target.y - source.y) / WAVE_SPEED,
-                seed: 1,
             };
             frames
                 .update(&scene, Duration::ZERO, &[spark], |_| true)
@@ -847,6 +858,154 @@ mod tests {
             Some(SAMPLE)
         );
         assert_eq!(frames.update(&scene, scene.refresh(), &[], |_| false), None);
+    }
+
+    #[test]
+    fn quadcast_two_keeps_red_only_and_maps_the_upper_zone_to_the_second_slot() {
+        let mut mic = scene("QuadCast 2", Mode::Solid);
+        assert!(mic.lights.split());
+        mic.zones = Zones {
+            enabled: true,
+            second: [0, 0, 255],
+            levels: [25, 75],
+            ..Default::default()
+        };
+        let packets = sent(&mic, 0.);
+        assert_eq!(packets[1][..9], [0, 0x81, 96, 0, 0, 0x81, 32, 0, 0]);
+        mic.dark = true;
+        assert_eq!(sent(&mic, 0.)[1][..9], [0, 0x81, 0, 0, 0, 0x81, 0, 0, 0]);
+    }
+
+    #[test]
+    fn rgb_zones_follow_alternating_columns_and_respect_the_main_brightness() {
+        let mut mic = scene("QuadCast 2 S", Mode::Solid);
+        mic.zones = Zones {
+            enabled: true,
+            second: [0, 0, 200],
+            levels: [100, 50],
+            ..Default::default()
+        };
+        let packets = sent(&mic, 0.);
+        let colors: Vec<_> = packets[1..]
+            .iter()
+            .flat_map(|p| p[4..].chunks_exact(3))
+            .collect();
+        assert_eq!(colors.len(), 108);
+        for column in 0..12 {
+            let start = column * 9;
+            let top = if column % 2 == 0 { start + 8 } else { start };
+            let bottom = if column % 2 == 0 { start } else { start + 8 };
+            assert_eq!(colors[top], [100, 50, 0]);
+            assert_eq!(colors[bottom], [0, 0, 50]);
+        }
+    }
+
+    #[test]
+    fn gradient_runs_across_the_whole_microphone_before_zone_dimming() {
+        let mut mic = scene("QuadCast 2 S", Mode::Solid);
+        mic.zones = Zones {
+            enabled: true,
+            tint: Tint::Gradient,
+            second: [0, 0, 200],
+            levels: [100, 25],
+        };
+        let packets = sent(&mic, 0.);
+        let colors: Vec<_> = packets[1..]
+            .iter()
+            .flat_map(|p| p[4..].chunks_exact(3))
+            .collect();
+        assert_eq!(colors[8], [100, 50, 0]);
+        assert_eq!(colors[4], [50, 25, 50]);
+        assert_eq!(colors[0], [0, 0, 25]);
+        assert_eq!(colors[0], colors[17]);
+        assert!(!mic.animated());
+    }
+
+    #[test]
+    fn solid_dual_splits_a_strip_and_mixes_on_a_single_led() {
+        let mut mic = scene("DuoCast", Mode::Solid);
+        mic.zones.tint = Tint::Dual;
+        mic.zones.second = [0, 0, 200];
+        assert_eq!(
+            sent(&mic, 0.)[1][..9],
+            [0, 0x81, 100, 50, 0, 0x81, 0, 0, 100]
+        );
+        let mut mouse = scene("Pulsefire Haste 2", Mode::Solid);
+        mouse.zones = mic.zones;
+        assert_eq!(sent(&mouse, 0.)[1][4..7], [50, 25, 50]);
+        assert_eq!(sent(&mouse, 0.), sent(&mouse, 30.));
+    }
+
+    #[test]
+    fn dual_alternates_breaths_without_changing_the_background() {
+        let mut mic = scene("DuoCast", Mode::Breathe);
+        mic.zones.tint = Tint::Dual;
+        mic.zones.second = [0, 0, 200];
+        mic.lighting.background = [0, 120, 0];
+        let period = mic.lighting.period();
+        assert_eq!(sent(&mic, 0.)[1][2..5], [0, 60, 0]);
+        assert_eq!(sent(&mic, period * 0.5)[1][2..5], [0, 0, 100]);
+        assert_eq!(sent(&mic, period * 1.5)[1][2..5], [100, 50, 0]);
+        mic.lighting.color = mic.lighting.background;
+        assert!(mic.animated());
+        mic.zones.second = mic.lighting.background;
+        assert!(!mic.animated());
+    }
+
+    #[test]
+    fn dual_tints_local_wave_and_desk_even_when_the_primary_is_black() {
+        let mut mic = scene("DuoCast", Mode::Wave);
+        mic.zones.tint = Tint::Dual;
+        mic.lighting.color = [0; 3];
+        mic.zones.second = [0, 0, 200];
+        let peak = mic.lighting.period() * 0.5;
+        assert_eq!(sent(&mic, peak)[1][2..5], [0, 0, 100]);
+        mic.lighting.mode = Mode::Desk;
+        assert!(mic.reactive());
+        let layout = Layout::default();
+        let hit = Impulse {
+            origin: layout.strip(Element::Microphone, 0.),
+            age: 0.,
+        };
+        let packets = render(&mic, peak, &[hit], &layout);
+        let Packet::Feature(page) = &packets[1] else {
+            panic!()
+        };
+        assert_eq!(page[2..5], [0, 0, 100]);
+        assert_eq!(sent(&mic, peak)[1][2..5], [0; 3]);
+    }
+
+    #[test]
+    fn zone_animation_survives_a_black_first_zone_and_sync_temporarily_overrides_both() {
+        let mut mic = scene("DuoCast", Mode::Breathe);
+        mic.lighting.color = [0; 3];
+        mic.zones = Zones {
+            enabled: true,
+            second: [0, 0, 200],
+            levels: [0, 100],
+            ..Default::default()
+        };
+        assert!(mic.animated());
+        let local = frame(&mic, 1.7);
+        assert_eq!(sent(&mic, 1.7)[1][..9], [0, 0x81, 0, 0, 0, 0x81, 0, 0, 100]);
+        let profile = SyncProfile {
+            mode: SyncMode::Solid,
+            enabled: true,
+            brightness: 1.,
+            color: Rgb(0, 123, 0),
+            ..Default::default()
+        };
+        let mut layout = Layout::default();
+        layout.set_visible(Element::Microphone, true);
+        let shared = SyncFrame::new(profile, layout.clone(), vec![], 0);
+        let synced = render_with_sync(&mic, 1.7, &[], &layout, Some(&shared), None);
+        let Packet::Feature(page) = &synced[1] else {
+            panic!()
+        };
+        assert_eq!(page[..9], [0, 0x81, 0, 123, 0, 0x81, 0, 123, 0]);
+        assert_eq!(local, frame(&mic, 1.7));
+        mic.zones.levels = [0; 2];
+        assert!(!mic.animated());
     }
 
     #[test]
@@ -928,6 +1087,27 @@ mod tests {
     }
 
     #[test]
+    fn reactive_effect_keeps_animating_its_background_between_clicks() {
+        let profile = SyncProfile {
+            enabled: true,
+            mode: SyncMode::Desk,
+            backdrop: ngine_core::desk::Backdrop::Spectrum,
+            ..Default::default()
+        };
+        let mut scene = scene("Pulsefire Dart", Mode::Device);
+        scene.shared = Some(profile);
+        let mut frames = Frames::default();
+        let mut update = |ms| {
+            frames.shared = Some(SyncFrame::new(profile, Layout::default(), vec![], ms));
+            frames
+                .update(&scene, Duration::from_millis(ms), &[], |_| true)
+                .unwrap();
+            frames.packets.clone()
+        };
+        assert_ne!(update(0), update(1000));
+    }
+
+    #[test]
     fn shared_desk_animates_even_with_local_device_mode() {
         let mut scene = scene("Pulsefire Dart", Mode::Device);
         let profile = SyncProfile {
@@ -940,15 +1120,18 @@ mod tests {
         let layout = Layout::default();
         let from = layout.keyboard(3.0, 2.0);
         let to = layout.strip(Element::Mouse, scene.lights.leds[0] as f32 / 255.0);
-        let hit = Spark {
-            x: 3.0,
-            y: 2.0,
+        let hit = Impulse {
+            origin: from,
             age: (to.x - from.x).hypot(to.y - from.y) / WAVE_SPEED,
-            seed: 1,
         };
         let mut frames = Frames::default();
         let mut update = |ms, events| {
-            frames.shared = Some(SyncFrame::new(profile, layout.clone(), events, ms));
+            frames.shared = Some(SyncFrame::from_impulses(
+                profile,
+                layout.clone(),
+                events,
+                ms,
+            ));
             frames
                 .update(&scene, Duration::from_millis(ms), &[], |_| true)
                 .unwrap();
