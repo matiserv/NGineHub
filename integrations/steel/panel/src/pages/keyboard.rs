@@ -30,11 +30,22 @@ pub fn page(panel: &Panel, cx: &mut Cx) -> AnyElement {
         (_, true) => ngine_core::t!("steel.keyboard.paint_guide"),
         (_, false) => ngine_core::t!("steel.keyboard.zones"),
     };
+    column()
+        .gap_4()
+        .child(heading(
+            panel.page_title(ngine_core::t!("steel.panel.keyboard")),
+            note,
+        ))
+        .children(untested(panel.state.keyboard))
+        .children(panel.cards())
+        .children(model.has_lights().then(|| lights(panel, model, cx)))
+        .into_any_element()
+}
+
+fn lights(panel: &Panel, model: &'static Model, cx: &mut Cx) -> gpui::Div {
     let sleep = panel.config.lights_sleep;
     column()
         .gap_4()
-        .child(heading(ngine_core::t!("steel.panel.keyboard"), note))
-        .children(untested(panel.state.keyboard))
         .children(lighting::sync_hint(
             lighting::Target::Keyboard,
             &panel.config.keyboard.lighting,
@@ -82,7 +93,6 @@ pub fn page(panel: &Panel, cx: &mut Cx) -> AnyElement {
                         .child(hint(ngine_core::t!("steel.keyboard.applies_to"))),
                 ),
         )
-        .into_any_element()
 }
 
 /// Czy każdy klawisz ma własną diodę.

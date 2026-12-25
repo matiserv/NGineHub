@@ -36,7 +36,8 @@ fn catalogs() -> &'static [Catalog; 4] {
         ($($lang:literal),+) => {
             [$(read!(
                 $lang, "hub", "steel", "life", "hyper", "oled", "layout", "ambient",
-                "razer", "razer_strip", "razer_memory", "diagnostics", "binding_editor", "profiles"
+                "razer", "razer_strip", "diagnostics", "binding_editor", "profiles",
+                "device", "nubi", "dark", "genesis", "asus"
             )),+]
         };
     }

@@ -9,12 +9,12 @@ GigaNgine, GainNgnie i RazeNGine widzą wynik jednej weryfikacji pakietu. Hub od
 1. [package.rs](../core/runtime/src/openrgb/package.rs) sprawdza kopię w `%LOCALAPPDATA%\NGineHub\OpenRGB-1.1-x64`. Przy pierwszym użyciu lub wykryciu uszkodzenia pobiera [oficjalne wydanie portable](https://openrgb.org/releases.html) z Codeberg. ZIP ma 22 019 605 bajtów. W kodzie zapisano SHA-256 archiwum oraz kompletu rozpakowanych plików. Sumy obliczono podczas przygotowania integracji. Przed zmianą wydania trzeba zweryfikować nowy pakiet i listę detektorów. Serwer nie jest częścią instalatora NGineHub.
 2. [managed.rs](../core/runtime/src/openrgb/managed.rs) rezerwuje wolny port na `127.0.0.1` i zwalnia go tuż przed uruchomieniem serwera. Przed wysłaniem pierwszego pakietu na każdym połączeniu [sprawdza w Windows](https://learn.microsoft.com/en-us/windows/win32/api/iphlpapi/nf-iphlpapi-getextendedtcptable) właściciela połączenia TCP. Jeśli PID po stronie serwera różni się od PID uruchomionego procesu, połączenie zostaje odrzucone. SDK nie uwierzytelnia innych programów lokalnych, które mogłyby połączyć się z tym samym serwerem.
 3. Hub uruchamia proces bez okna, ze zwykłymi uprawnieniami i osobnym profilem tymczasowym. Nie kopiuje wtyczek ani plików z ustawieniami użytkownika. Proces kończy się z zamknięciem sesji. [Windows Job Object](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects) ogranicza ryzyko pozostawienia procesu po awarii.
-4. [OpenRGB otwiera port przed skanowaniem](https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/release_1.1/ResourceManager.cpp#L1239-1254). Klient czeka na stabilną listę kontrolerów. Na pustą listę daje osiem sekund, a na cały rozruch do 25 sekund. W SDK v1 zdarzenie zakończenia skanowania jest niedostępne, więc szczególnie wolny sprzęt może wymagać odświeżenia.
+4. [OpenRGB otwiera port przed skanowaniem](https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/release_1.1/ResourceManager.cpp#L1239-1254). Klient czeka na stabilną listę kontrolerów. Na pustą listę daje osiem sekund, a na cały rozruch do 25 sekund. W SDK w wersji 5 zdarzenie zakończenia skanowania jest niedostępne, więc szczególnie wolny sprzęt może wymagać odświeżenia.
 5. [Klient SDK](../core/runtime/src/openrgb.rs) sprawdza tożsamość wybranego urządzenia i tryb obsługujący kolory poszczególnych diod. Pierwszą wysłaną klatkę porównuje z buforem serwera. Dla animacji utrzymuje jedno połączenie i sprawdza kontroler przed każdą klatką. Zmiana listy lub przejęcie trybu przez inny program przerywa strumień. Potwierdzenie bufora nie gwarantuje fizycznej reakcji diod.
 
 ## Zakres detekcji
 
-[Listę nazw](../core/runtime/src/openrgb/detectors.txt) przygotowano na podstawie rejestracji detektorów [OpenRGB 1.1](https://codeberg.org/OpenRGB/OpenRGB/src/tag/release_1.1/Controllers). Dosłowny zapis `\x20` oznacza końcową spację w jednym z kluczy. Dla serwera uruchamianego przez hub włączamy odpowiednie detektory RGB Fusion i GPU GIGABYTE albo Palit i Gainward. Pomijamy m.in. skan starszych Palit GTX 10xx.
+[Listę nazw](../core/runtime/src/openrgb/detectors.txt) przygotowano na podstawie rejestracji detektorów [OpenRGB 1.1](https://codeberg.org/OpenRGB/OpenRGB/src/tag/release_1.1/Controllers). Dosłowny zapis `\x20` oznacza końcową spację w jednym z kluczy. Dla serwera uruchamianego przez hub włączamy odpowiednie detektory RGB Fusion i GPU GIGABYTE albo Palit i Gainward. Obejmuje to także starsze karty Palit GTX 10xx i peryferia AORUS. Detektor SuperIO działa tylko na dwóch [obsługiwanych płytach](review-gigabyte.md#dodatkowe-modele).
 
 Filtr nazw ogranicza skanowanie. Nie izoluje sprzętu przed samą enumeracją magistrali i procedurami inicjalizacji OpenRGB. [Detekcja](https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/release_1.1/DetectionManager.cpp) może aktywować brakujące w konfiguracji detektory. [Sterownik GIGABYTE USB](https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/release_1.1/Controllers/GigabyteRGBFusion2USBController/GigabyteRGBFusion2USBController.cpp#L79-94) przy wykryciu może zresetować stan kontrolera. Jeśli diody należą do innej aplikacji, najpierw zakończ w niej sterowanie.
 
@@ -24,9 +24,20 @@ Po połączeniu z kontrolerem otwórz **Podświetlenie**. Jeśli urządzenie rap
 
 Wspólne RGB ma pierwszeństwo przed sterowaniem ręcznym. Macierz SDK wyznacza pozycje diod na mapie, jeśli kontroler ją udostępnia. Bez macierzy hub rozmieszcza diody w kolejności SDK wzdłuż dłuższej osi urządzenia. Rzeczywista kolejność na przewodach ARGB może się różnić. Pojedyncza dioda korzysta z koloru pośrodku urządzenia.
 
+## Wbudowane efekty
+
+GigaNgine i GainNgnie pokazują pod kolorami efekty działające w samym kontrolerze. Klient używa [SDK w wersji 5](https://codeberg.org/OpenRGB/OpenRGB/src/tag/release_1.1/Documentation/OpenRGBSDK.md). Jasność i zapis trybu istnieją od wersji 3. Wersja 6 zmienia numerację urządzeń, więc hub jej nie negocjuje.
+
+1. Hub szuka kontrolera o tym samym producencie, nazwie, położeniu, typie i liczbie diod. Dwa identyczne opisy blokują zapis.
+2. Jeśli efekt się różni, wysyła `UPDATEMODE`. Wartości przycina do zakresu z opisu, bo serwer odrzuca inne bez komunikatu. Efekty korzystające z bufora diod dostają też `UPDATELEDS`.
+3. Czeka 300 ms, odczytuje opis i porównuje tryb oraz kolory. Różnica kończy operację błędem, bez zapisu.
+4. `SAVEMODE` wysyła tylko po kliknięciu i tylko dla trybu z flagą ręcznego zapisu `0x100`. Efekt zapisany już w tej sesji nie jest zapisywany ponownie.
+
+Efektów nie da się zmieniać, gdy kontrolerem steruje wspólne RGB. Klatki animacji i zmiana efektu mają jedną blokadę, więc zapis nie utrwali przypadkowej klatki. Kontroler bez kolorów poszczególnych diod ma tylko listę efektów. Odczyt pochodzi z bufora serwera i po nowym skanie może pokazać wartości domyślne zamiast zapisanych w urządzeniu.
+
 ## Rozmiary złączy ARGB
 
-[Jednokierunkowa magistrala ARGB](https://openrgb.org/resize.html) nie raportuje długości łańcucha. Dla płyt GIGABYTE USB [zones.rs](../core/runtime/src/openrgb/zones.rs) odczytuje liczby LED z `%APPDATA%\OpenRGB\Configuration.json` lub, gdy go nie ma, ze starszego `sizes.ors`. Wymaga zgodności producenta, typu, modelu, ścieżki HID i numeru złącza. Pomija zdublowane wpisy, pliki większe niż 1 MiB i liczby wykraczające poza zakres kontrolera. Odtwarza wyłącznie rozmiar pustego złącza w prywatnej sesji, bez zapisu do oryginalnego profilu. Bez danych o długości nie zgaduje liczby diod. Nieskonfigurowane wyjście może pozostać ciemne.
+[Jednokierunkowa magistrala ARGB](https://openrgb.org/resize.html) nie raportuje długości łańcucha. Dla płyt GIGABYTE USB [zones.rs](../core/runtime/src/openrgb/zones.rs) odczytuje liczby LED z `%APPDATA%\OpenRGB\Configuration.json` lub, gdy go nie ma, ze starszego `sizes.ors`. Rozpoznaje złącza `D_LED` i `ARGB_V2`, także ze wspólną nazwą. Wymaga zgodności producenta, typu, modelu, ścieżki HID i numeru złącza. Pomija zdublowane wpisy, pliki większe niż 1 MiB i liczby wykraczające poza zakres kontrolera. Odtwarza wyłącznie rozmiar pustego złącza w prywatnej sesji, bez zapisu do oryginalnego profilu. Bez danych o długości nie zgaduje liczby diod. Nieskonfigurowane wyjście może pozostać ciemne.
 
 ## Sterownik tylko po zgodzie
 

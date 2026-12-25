@@ -6,15 +6,14 @@ use std::time::{Duration, Instant};
 
 use ngine_core::hid::{HidDevice, HidResult};
 use ngine_oled::Bitmap;
-use steelngine_core::nova::{self, NovaSetting, NovaState};
+use steelngine_core::nova::{self, NovaState};
 
-use super::{RETRY, open_exact, plugged};
+use super::{Line, Opened, Question, RETRY, open_exact, open_sibling, plugged};
 
-const SAVE_AFTER: Duration = Duration::from_secs(2);
 const REFRESH: Duration = Duration::from_secs(60);
 
 pub enum Command {
-    Set(NovaSetting),
+    Ask(Question),
     Dial(bool),
     /// `None` oddaje ekran stacji.
     Screen(Option<Bitmap>),
@@ -33,19 +32,21 @@ pub fn spawn(emit: impl Fn(Event) + Send + 'static) -> (Sender<Command>, JoinHan
     let thread = thread::spawn(move || {
         let mut dial = false;
         loop {
-            let model = plugged(nova::MODELS.map(|(pid, _)| pid));
-            let part = |page| model.and_then(|pid| open_exact(pid, Some(4), page));
-            if let (Some(pid), Some(control), Some(events)) = (model, part(0xffc0), part(0xff00)) {
+            let model = plugged(nova::MODELS.iter().map(|station| station.pid));
+            let control = model.and_then(|pid| open_exact(pid, Some(4), 0xffc0));
+            let events = (model.zip(control.as_ref()))
+                .and_then(|(pid, control)| open_sibling(control, pid, 0xff00));
+            if let (Some(pid), Some(control), Some(events)) = (model, control, events) {
                 match serve(pid, &control, &events, &rx, &mut dial, &emit) {
                     Ok(()) => return,
                     Err(_) => emit(Event::State(None)),
                 }
             }
-            // Polecenia dla odłączonej stacji nie mają adresata.
             let until = Instant::now() + RETRY;
             while Instant::now() < until {
                 match rx.recv_timeout(Duration::from_millis(200)) {
                     Ok(Command::Dial(on)) => dial = on,
+                    Ok(Command::Ask(question)) => question.answer_alone(),
                     Ok(Command::Quit) => return,
                     Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
                     _ => {}
@@ -58,7 +59,10 @@ pub fn spawn(emit: impl Fn(Event) + Send + 'static) -> (Sender<Command>, JoinHan
 
 fn serve(
     model: u16,
-    control: &HidDevice,
+    Opened {
+        device: control,
+        instance,
+    }: &Opened,
     events: &HidDevice,
     commands: &Receiver<Command>,
     dial: &mut bool,
@@ -72,7 +76,6 @@ fn serve(
         connected: nova::is_wired(model),
         ..Default::default()
     };
-    let mut save_at: Option<Instant> = None;
     let mut refresh_at = Instant::now();
     let mut drawing = false;
     let mut dialed = false;
@@ -83,26 +86,18 @@ fn serve(
             send(&nova::queries())?;
             refresh_at = Instant::now() + REFRESH;
         }
-        if save_at.is_some_and(|at| Instant::now() >= at) {
-            send(&[nova::save()])?;
-            save_at = None;
-        }
         let mut screen = None;
         loop {
             match commands.try_recv() {
                 Ok(Command::Dial(on)) => *dial = on,
-                Ok(Command::Set(setting)) => {
-                    send(&setting.reports())?;
-                    state.assume(setting);
-                    emit(Event::State(Some(Box::new(state.clone()))));
-                    save_at = Some(Instant::now() + SAVE_AFTER);
+                Ok(Command::Ask(question)) if question.is_for(instance.as_deref()) => {
+                    question.answer(&mut Line::new(control, Duration::ZERO));
+                    refresh_at = Instant::now();
                 }
+                Ok(Command::Ask(question)) => question.answer_alone(),
                 // Liczy się tylko najnowsza klatka.
                 Ok(Command::Screen(bitmap)) => screen = Some(bitmap),
                 Ok(Command::Quit) | Err(TryRecvError::Disconnected) => {
-                    if save_at.is_some() {
-                        send(&[nova::save()])?;
-                    }
                     if drawing {
                         send(&[nova::release_screen()])?;
                     }

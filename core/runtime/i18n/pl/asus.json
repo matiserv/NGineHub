@@ -1,0 +1,13 @@
+{
+  "asus.summary": "Sprzęt ASUS, ROG i TUF Gaming: ustawienia i podświetlenie.",
+  "asus.lift_off.low": "Niska",
+  "asus.lift_off.high": "Wyższa",
+  "asus.light.battery": "Poziom baterii",
+  "asus.light.quicksand": "Ruchome piaski",
+  "asus.light.current": "Prąd",
+  "asus.zones_differ": "Strefy światła mają teraz różne efekty. Zmiana podświetlenia ustawi je jednakowo.",
+  "asus.equaliser.own": "Pasma poniżej",
+  "asus.voice.tones": "Same dźwięki",
+  "asus.voice.english": "Angielski",
+  "asus.voice.chinese": "Chiński"
+}

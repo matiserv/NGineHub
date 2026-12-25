@@ -3,8 +3,8 @@
 use std::f32::consts::TAU;
 
 use gpui::{
-    AnyElement, Bounds, IntoElement, ParentElement, PathBuilder, Pixels, Styled, canvas, div,
-    point, px, relative, rgb,
+    AnyElement, Bounds, IntoElement, ParentElement, PathBuilder, Pixels, SharedString, Styled,
+    canvas, div, point, px, relative, rgb,
 };
 use lifengine_core::command::{MAX_RANGE, MIN_RANGE};
 use lifengine_core::config::{Axis, LINEAR, curved};
@@ -32,11 +32,39 @@ pub fn page(panel: &Panel, cx: &mut Cx) -> AnyElement {
     column()
         .gap_4()
         .child(heading(ngine_core::t!("life.wheel.title"), name))
+        .child(status(panel))
         .children(trouble(&panel.state.wheel))
         .child(live(panel))
         .child(settings(panel, cx))
         .children(has_axes(&panel.state.wheel).then(|| axes(panel, cx)))
         .into_any_element()
+}
+
+/// Stan kierownicy i profil, który teraz działa.
+fn status(panel: &Panel) -> gpui::Div {
+    let (text, color) = match &panel.state.wheel {
+        Connection::Ready { .. } => (ngine_core::t!("life.panel.ready"), GOOD),
+        Connection::Switching => (ngine_core::t!("life.panel.switching"), WARNING),
+        Connection::Absent => (ngine_core::t!("life.panel.disconnected"), TEXT_FAINT),
+        Connection::Failed(_) => (ngine_core::t!("life.panel.error"), WARNING),
+    };
+    let game = panel.state.game.and_then(|n| panel.config.games.get(n));
+    let profile = game.map_or(ngine_core::t!("life.panel.default").into(), |game| {
+        game.name.clone()
+    });
+    let line = |symbol, ink, text: SharedString| {
+        row()
+            .gap_2()
+            .min_w_0()
+            .child(icon(symbol, 16.0, ink))
+            .child(div().min_w_0().truncate().child(text))
+    };
+    panel_box().child(
+        row()
+            .gap_6()
+            .child(line(Icon::Wheel, color, text.into()))
+            .child(line(Icon::Gamepad, TEXT_DIM, profile.into())),
+    )
 }
 
 fn trouble(connection: &Connection) -> Option<gpui::Div> {

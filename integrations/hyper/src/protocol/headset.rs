@@ -15,6 +15,8 @@ struct Table {
     sidetone: (u8, u8),
     auto_off: (u8, u8),
     noise: (u8, u8),
+    voice_prompts: (u8, u8),
+    gate: (u8, u8),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -40,6 +42,8 @@ const CLOUD_II: Table = Table {
     sidetone: (0x19, 0),
     auto_off: (0x18, 0x1A),
     noise: NOTHING,
+    voice_prompts: NOTHING,
+    gate: NOTHING,
 };
 
 /// O odsłuch pyta się numerem 9, a o mikrofon numerem 1D.
@@ -59,6 +63,8 @@ const DTS: Table = Table {
     sidetone: (0x21, 0x06),
     auto_off: (0x22, 0x07),
     noise: NOTHING,
+    voice_prompts: NOTHING,
+    gate: NOTHING,
 };
 
 const DTS_WITHOUT_MUTE: Table = Table {
@@ -75,6 +81,8 @@ const ALPHA: Table = Table {
     sidetone: (0x10, 0x05),
     auto_off: (0x12, 0x07),
     noise: NOTHING,
+    voice_prompts: (0x13, 0x09),
+    gate: NOTHING,
 };
 
 const CLOUD_CORE: Table = Table {
@@ -86,6 +94,13 @@ const CLOUD_CORE: Table = Table {
     sidetone: (0x01, 0x84),
     auto_off: (0x02, 0x85),
     noise: NOTHING,
+    voice_prompts: NOTHING,
+    gate: NOTHING,
+};
+
+const CLOUD_CORE_WITH_GATE: Table = Table {
+    gate: (0x0F, 0x8D),
+    ..CLOUD_CORE
 };
 
 const CLOUD_S: Table = Table {
@@ -99,12 +114,15 @@ const CLOUD_S: Table = Table {
     sidetone: (0x0D, 0x16),
     auto_off: (0x4A, 0x4B),
     noise: NOTHING,
+    voice_prompts: (0x0B, 0x14),
+    gate: NOTHING,
 };
 
 const MIX_2: Table = Table {
     charge: 0,
     auto_off: NOTHING,
     noise: (0x07, 0x0E),
+    voice_prompts: NOTHING,
     ..CLOUD_S
 };
 
@@ -124,6 +142,8 @@ const LAPTOP: Table = Table {
     sidetone: (0x05, 0x05),
     auto_off: (0x03, 0x03),
     noise: NOTHING,
+    voice_prompts: NOTHING,
+    gate: NOTHING,
 };
 
 fn table(protocol: Protocol) -> Option<&'static Table> {
@@ -133,7 +153,8 @@ fn table(protocol: Protocol) -> Option<&'static Table> {
         Protocol::Dts { mutes: true } => &DTS,
         Protocol::Dts { mutes: false } => &DTS_WITHOUT_MUTE,
         Protocol::Alpha => &ALPHA,
-        Protocol::CloudCore => &CLOUD_CORE,
+        Protocol::CloudCore { gate: false } => &CLOUD_CORE,
+        Protocol::CloudCore { gate: true } => &CLOUD_CORE_WITH_GATE,
         Protocol::CloudS => &CLOUD_S,
         Protocol::Mix2 => &MIX_2,
         Protocol::Laptop => &LAPTOP,
@@ -160,7 +181,15 @@ fn noise(raw: u8) -> Vec<Change> {
 
 pub fn packets(protocol: Protocol, command: Command) -> Vec<Packet> {
     match protocol {
-        Protocol::CloudIII => cloud_iii(command),
+        Protocol::CloudIII { answers } => cloud_iii(answers, command),
+        Protocol::Dock => match command {
+            Command::Refresh => vec![
+                Packet::Output(vec![0x50, 0x02]),
+                Packet::Output(vec![0x60, 0x02]),
+            ],
+            Command::Poll => vec![Packet::Output(vec![0x50, 0x02])],
+            _ => vec![],
+        },
         Protocol::Flight => match command {
             Command::Refresh | Command::Poll => vec![Packet::Output(vec![0x21, 0xFF, 0x05])],
             _ => vec![],
@@ -195,10 +224,14 @@ fn from_table(protocol: Protocol, table: &Table, command: Command) -> Vec<Packet
             table.sidetone.1,
             table.auto_off.1,
             table.noise.1,
+            table.voice_prompts.1,
+            table.gate.1,
         ]),
         Command::Poll => ask(&[table.awake, table.battery, table.charge]),
         Command::Mute(on) => set(table.mute, &[on as u8]),
         Command::Sidetone(on) => set(table.sidetone, &[on as u8]),
+        Command::VoicePrompts(on) => set(table.voice_prompts, &[on as u8]),
+        Command::Gate(on) => set(table.gate, &[on as u8]),
         Command::AutoOff(minutes) if protocol == Protocol::CloudS => {
             set(table.auto_off, &(minutes * 60).to_be_bytes())
         }
@@ -210,7 +243,13 @@ fn from_table(protocol: Protocol, table: &Table, command: Command) -> Vec<Packet
 }
 
 /// Cloud III na kablu: tylko odsłuch własnego głosu, w raportach funkcji.
-fn cloud_iii(command: Command) -> Vec<Packet> {
+fn cloud_iii(answers: bool, command: Command) -> Vec<Packet> {
+    if !answers {
+        return match command {
+            Command::Sidetone(on) => vec![Packet::Feature(vec![0x20, 0x86, on as u8])],
+            _ => vec![],
+        };
+    }
     let state = Packet::Ask(vec![0x20, 0x06]);
     match command {
         Command::Refresh => vec![state],
@@ -279,10 +318,11 @@ pub fn parse(protocol: Protocol, report: &[u8]) -> Vec<Change> {
                 0x0A | 0x23 => vec![Change::Muted(value == 1)],
                 0x05 | 0x22 => vec![Change::Sidetone(value == 1)],
                 0x07 => vec![Change::AutoOff(value.into())],
+                0x09 | 0x13 => vec![Change::VoicePrompts(value == 1)],
                 _ => vec![],
             }
         }
-        Protocol::CloudCore if matches!(report, [0x66, _, _, ..]) => {
+        Protocol::CloudCore { gate } if matches!(report, [0x66, _, _, ..]) => {
             let value = report[2];
             match report[1] {
                 0x82 | 0x0B => vec![Change::Awake(value == 1)],
@@ -291,11 +331,21 @@ pub fn parse(protocol: Protocol, report: &[u8]) -> Vec<Change> {
                 0x86 | 0x0A => vec![Change::Muted(value == 1)],
                 0x84 | 0x09 => vec![Change::Sidetone(value == 1)],
                 0x85 => vec![Change::AutoOff(value.into())],
+                0x8D if gate => vec![Change::Gate(value == 1)],
                 _ => vec![],
             }
         }
         Protocol::CloudS | Protocol::Mix2 if report.len() >= 6 => cloud_s(protocol, report),
         Protocol::Laptop if report.len() >= 6 => laptop(report),
+        // Przełącznik mikrofonu na słuchawce.
+        Protocol::Flight if report[0] == 0x65 => vec![Change::Muted(report[1] == 4)],
+        Protocol::Dock => match *report {
+            [0x51, 0x02, percent, ..] | [0xFB, 0x13, percent, ..] => battery(percent),
+            [0x61, 0x02, 0x5A, 0, muted, ..] | [0xFB, 0x0D, muted, ..] => {
+                vec![Change::Muted(muted == 1)]
+            }
+            _ => vec![],
+        },
         Protocol::Flight if matches!(report, [0x21, 0xFF, 0x05, _, _, ..]) => {
             flight(u16::from_be_bytes([report[3], report[4]]))
         }
@@ -325,6 +375,7 @@ fn cloud_s(protocol: Protocol, report: &[u8]) -> Vec<Change> {
                 0x04 => vec![Change::Muted(value == 1)],
                 0x06 => battery(value),
                 0x0E if mix => noise(value),
+                0x14 if !mix => vec![Change::VoicePrompts(value == 1)],
                 0x16 => vec![Change::Sidetone(value == 1)],
                 0x48 if !mix => vec![charging(value == 1)],
                 0x4B if !mix && report.len() >= 8 => {
@@ -416,7 +467,7 @@ pub fn answer(protocol: Protocol, asked: &[u8], reply: &[u8]) -> Vec<Change> {
         return vec![];
     };
     match (protocol, asked) {
-        (Protocol::CloudIII, [_, 0x06, ..]) => vec![Change::Sidetone(third == 1)],
+        (Protocol::CloudIII { .. }, [_, 0x06, ..]) => vec![Change::Sidetone(third == 1)],
         (Protocol::Buds, [_, _, 0x02, ..]) => vec![Change::Awake(second == 1)],
         (Protocol::Buds, [_, _, 0x22, ..]) => ears(second, third),
         // Pierwszy bajt mówi, na które pytanie to odpowiedź.
@@ -553,6 +604,51 @@ mod tests {
         );
         assert_eq!(heard(name, &[0x0C, 2, 3, 1, 0, 6, 0xFF]), []);
         assert_eq!(heard(name, &[0x0D, 2, 3, 0, 3, 1]), [Change::Muted(true)]);
+    }
+
+    #[test]
+    fn voice_prompts_and_noise_gate_follow_their_own_models() {
+        assert_eq!(
+            sent("Cloud Alpha Wireless", Command::VoicePrompts(true)),
+            [vec![0x21, 0xBB, 0x13, 1], vec![0x21, 0xBB, 0x09]]
+        );
+        assert_eq!(
+            sent("Cloud III S Wireless", Command::VoicePrompts(false)),
+            [
+                vec![0x0C, 2, 3, 0, 0, 0x0B, 0],
+                vec![0x0C, 2, 3, 1, 0, 0x14]
+            ]
+        );
+        assert_eq!(
+            heard("Cloud III S Wireless", &[0x0C, 2, 3, 1, 0, 0x14, 1]),
+            [Change::VoicePrompts(true)]
+        );
+        assert_eq!(
+            sent("Cloud II Core Wireless", Command::Gate(true)),
+            [vec![0x66, 0x0F, 1], vec![0x66, 0x8D]]
+        );
+        assert_eq!(
+            heard("Cloud II Core Wireless", &[0x66, 0x8D, 1]),
+            [Change::Gate(true)]
+        );
+        assert_eq!(heard("Cloud III Wireless", &[0x66, 0x8D, 1]), []);
+    }
+
+    #[test]
+    fn the_dock_reports_battery_and_its_own_mute() {
+        let name = "Cloud Alpha 2 Wireless";
+        assert_eq!(heard(name, &[0x51, 2, 80, 0]), [Change::Battery(80)]);
+        assert_eq!(heard(name, &[0xFB, 0x0D, 1]), [Change::Muted(true)]);
+        assert_eq!(
+            heard(name, &[0x61, 2, 0x5A, 0, 0, 12]),
+            [Change::Muted(false)]
+        );
+    }
+
+    #[test]
+    fn cloud_iii_2026_gets_only_the_documented_switch() {
+        let packets = packets(named("Cloud III (2026)"), Command::Sidetone(true));
+        assert_eq!(packets, [Packet::Feature(vec![0x20, 0x86, 1])]);
     }
 
     #[test]

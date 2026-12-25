@@ -123,6 +123,44 @@ fn reserve_port() -> io::Result<TcpListener> {
     Ok(socket)
 }
 
+/// Sterownik SuperIO. W OpenRGB 1.1 obsługuje tylko dwie płyty, ale zanim
+/// sprawdzi model, wysyła polecenia do układu na każdej płycie GIGABYTE.
+const SUPER_IO: &str = "Gigabyte RGB";
+const SUPER_IO_BOARDS: [&str; 2] = ["X570 UD", "Z390 DESIGNARE-CF"];
+
+/// Urządzenia AORUS spoza kart i płyt, wszystkie z interfejsem USB.
+const GIGABYTE_PERIPHERALS: [&str; 8] = [
+    "gigabyte aorus atc800",
+    "gigabyte aorus c300 glass",
+    "gigabyte aorus 15bkf backlight",
+    "gigabyte aorus 15bkf keyboard",
+    "gigabyte aorus 17x backlight",
+    "gigabyte aorus 17x keyboard",
+    "gigabyte aorus m2",
+    "gigabyte aorus waterforce x ii 360",
+];
+
+/// Karty Palit i Gainward, które OpenRGB wykrywa pod nazwą układu NVIDIA.
+const NVIDIA_NAMED_CARDS: [&str; 3] = [
+    "nvidia geforce rtx 2060 super",
+    "nvidia geforce rtx 2080 super",
+    "nvidia nvapi illumination",
+];
+
+/// Detektory ASUS, które działają na magistrali płyty głównej, w sterowniku
+/// ACPI, przez dysk albo na wbudowanej klawiaturze laptopa. Pomyłka może tam
+/// zaszkodzić sprzętowi, którego nie da się odłączyć.
+const RISKY_ASUS: [&str; 8] = [
+    "asus aura smbus motherboard",
+    "asus aura core",
+    "asus tuf laptop",
+    "asus rog strix scar 15",
+    "asus rog strix scar 17",
+    "asus rog ally",
+    "asus rog ally x",
+    "asus rog arion",
+];
+
 fn enabled(family: Family, name: &str) -> bool {
     let name = name.to_ascii_lowercase();
     match family {
@@ -178,24 +216,63 @@ fn enabled(family: Family, name: &str) -> bool {
                     && ["geforce ", "gtx ", "radeon ", " rx "]
                         .iter()
                         .any(|word| name.contains(word)))
+                || name.eq_ignore_ascii_case(SUPER_IO)
+                || GIGABYTE_PERIPHERALS.contains(&name.as_str())
         }
         Family::Gainward => {
-            name.starts_with("palit geforce rtx ")
-                || name.starts_with("gainward geforce rtx ")
-                || name == "gainward geforce gtx 1660 super ghost"
+            name.starts_with("palit geforce ")
+                || name.starts_with("gainward geforce ")
+                || NVIDIA_NAMED_CARDS.contains(&name.as_str())
+        }
+        Family::Asus => name.starts_with("asus ") && !RISKY_ASUS.contains(&name.as_str()),
+    }
+}
+
+/// Detektory dopuszczone tylko wtedy, gdy pasuje do nich sprzęt w komputerze.
+#[derive(Clone, Copy, Default)]
+struct Conditions {
+    unique_argb: bool,
+    super_io_board: bool,
+}
+
+impl Conditions {
+    fn check(family: Option<Family>) -> Self {
+        let hardware = crate::adapters::HardwareSnapshot::default();
+        Self {
+            // Ogranicz dobieranie dwóch interfejsów 0F1F już podczas startu OpenRGB.
+            unique_argb: family == Some(Family::Razer)
+                && razer_strip::unique_id(hardware.usb()).is_some(),
+            super_io_board: family == Some(Family::Gigabyte)
+                && !super::has_usb_rgb_board(hardware.usb())
+                && hardware.base_board().is_some_and(super_io_board),
+        }
+    }
+
+    fn allow(self, detector: &str) -> bool {
+        match detector {
+            razer_strip::DETECTOR => self.unique_argb,
+            SUPER_IO => self.super_io_board,
+            _ => true,
         }
     }
 }
 
-fn settings(family: Option<Family>, address: SocketAddr, unique_argb: bool) -> serde_json::Value {
+fn super_io_board((vendor, model): (&str, &str)) -> bool {
+    vendor == "Gigabyte Technology Co., Ltd." && SUPER_IO_BOARDS.contains(&model)
+}
+
+fn settings(
+    family: Option<Family>,
+    address: SocketAddr,
+    conditions: Conditions,
+) -> serde_json::Value {
     // OpenRGB domyślnie uruchamia każdy brakujący detektor. Lista pochodzi
     // z tej samej wersji co archiwum pobierane przez package.rs.
     let detectors: std::collections::BTreeMap<_, _> = include_str!("detectors.txt")
         .lines()
         .map(|name| {
             let name = name.replace("\\x20", " ");
-            let active = family.is_some_and(|f| enabled(f, &name))
-                && (unique_argb || name != razer_strip::DETECTOR);
+            let active = family.is_some_and(|f| enabled(f, &name)) && conditions.allow(&name);
             (name, active)
         })
         .collect();
@@ -208,8 +285,8 @@ fn settings(family: Option<Family>, address: SocketAddr, unique_argb: bool) -> s
     })
 }
 
-// ResourceManager OpenRGB 1.1 otwiera port przed BeginDetection. SDK v1 nie
-// dostaje komunikatu DetectionComplete. Czekamy na stabilną listę urządzeń
+// ResourceManager OpenRGB 1.1 otwiera port przed BeginDetection. SDK w wersji 5
+// nie dostaje komunikatu DetectionComplete. Czekamy na stabilną listę urządzeń
 // i uwzględniamy wolniejsze wykrywanie USB po enumeracji interfejsów I2C.
 #[derive(Default)]
 struct Scan {
@@ -238,12 +315,9 @@ pub(super) fn start(exe: &Path, family: Option<Family>) -> io::Result<(Endpoint,
     fs::create_dir(&profile)?;
     let socket = reserve_port()?;
     let endpoint = socket.local_addr()?;
-    // Ogranicz dobieranie dwóch interfejsów 0F1F już podczas startu OpenRGB.
-    let unique_argb = family == Some(Family::Razer)
-        && razer_strip::unique_id(&crate::adapters::usb_instances()).is_some();
     fs::write(
         profile.join("OpenRGB.json"),
-        settings(family, endpoint, unique_argb).to_string(),
+        settings(family, endpoint, Conditions::check(family)).to_string(),
     )?;
     let mut command = Command::new(exe);
     command
@@ -361,7 +435,7 @@ mod tests {
     #[test]
     fn restricts_the_private_server() {
         let address = SocketAddr::from((Ipv4Addr::LOCALHOST, 16424));
-        let cfg = settings(Some(Family::Gigabyte), address, false);
+        let cfg = settings(Some(Family::Gigabyte), address, Conditions::default());
         assert_eq!(cfg["Server"]["default_host"], "127.0.0.1");
         assert_eq!(cfg["Server"]["default_port"], 16424);
         assert_eq!(cfg["Client"]["clients"], serde_json::json!([]));
@@ -391,15 +465,85 @@ mod tests {
         assert!(!enabled(Family::Gainward, "HyperX Pulsefire"));
         assert_eq!(flags["Gigabyte RGB Fusion 2 USB"], true);
         for unique in [false, true] {
-            let razer = settings(Some(Family::Razer), address, unique);
+            let conditions = Conditions {
+                unique_argb: unique,
+                ..Conditions::default()
+            };
+            let razer = settings(Some(Family::Razer), address, conditions);
             let flags = &razer["Detectors"]["detectors"];
             assert_eq!(flags[razer_strip::DETECTOR], unique);
             assert_eq!(flags["Razer Chroma HDK"], true);
         }
-        let gpu = settings(Some(Family::Gainward), address, false);
+        let gpu = settings(Some(Family::Gainward), address, Conditions::default());
         let gpu = &gpu["Detectors"]["detectors"];
         assert_eq!(gpu["Palit GeForce RTX 5070 Ti GameRock"], true);
         assert_eq!(gpu["Gigabyte RGB Fusion 2 USB"], false);
+    }
+
+    #[test]
+    fn every_pinned_detector_of_both_pc_brands_is_enabled() {
+        let address = SocketAddr::from((Ipv4Addr::LOCALHOST, 16424));
+        let active = |family| {
+            let config = settings(Some(family), address, Conditions::default());
+            let detectors = config["Detectors"]["detectors"].as_object().unwrap();
+            let names = detectors.iter().filter(|(_, on)| **on == true);
+            names.map(|(name, _)| name.clone()).collect::<Vec<_>>()
+        };
+        let gigabyte = active(Family::Gigabyte);
+        let gainward = active(Family::Gainward);
+        for line in include_str!("detectors.txt").lines() {
+            let name = line.to_string();
+            let lower = name.to_ascii_lowercase();
+            if lower.starts_with("gigabyte ") && name != SUPER_IO {
+                assert!(gigabyte.contains(&name), "{name}");
+            }
+            if lower.starts_with("palit ") || lower.starts_with("gainward ") {
+                assert!(gainward.contains(&name), "{name}");
+            }
+        }
+        for name in ["NVIDIA GeForce RTX 2060 SUPER", "Nvidia NvAPI Illumination"] {
+            assert!(gainward.iter().any(|active| active == name), "{name}");
+        }
+        assert!(!gainward.iter().any(|name| name.contains("Dell")));
+    }
+
+    #[test]
+    fn asus_detectors_stay_away_from_the_system_bus_and_laptops() {
+        let address = SocketAddr::from((Ipv4Addr::LOCALHOST, 16424));
+        let config = settings(Some(Family::Asus), address, Conditions::default());
+        let detectors = &config["Detectors"]["detectors"];
+        for name in [
+            "ASUS Aura Motherboard",
+            "ASUS Aura Addressable",
+            "ASUS TUF GeForce RTX 4090 Gaming OC",
+            "Asus ROG Chakram Core",
+        ] {
+            assert_eq!(detectors[name], true, "{name}");
+        }
+        let mut blocked = 0;
+        for (name, on) in detectors.as_object().unwrap() {
+            let lower = name.to_ascii_lowercase();
+            if RISKY_ASUS.contains(&lower.as_str()) {
+                assert_eq!(*on, false, "{name}");
+                blocked += 1;
+            } else {
+                assert_eq!(*on, lower.starts_with("asus "), "{name}");
+            }
+        }
+        assert_eq!(blocked, RISKY_ASUS.len());
+        assert_eq!(detectors["ENE SMBus DRAM"], false);
+    }
+
+    #[test]
+    fn super_io_detector_needs_one_of_its_two_boards() {
+        let gigabyte = "Gigabyte Technology Co., Ltd.";
+        assert!(super_io_board((gigabyte, "X570 UD")));
+        assert!(super_io_board((gigabyte, "Z390 DESIGNARE-CF")));
+        assert!(!super_io_board((gigabyte, "X570 UD-CF")));
+        assert!(!super_io_board((gigabyte, "B550 GAMING X V2")));
+        assert!(!super_io_board(("ASUSTeK", "X570 UD")));
+        assert!(!Conditions::default().allow(SUPER_IO));
+        assert!(Conditions::default().allow("Gigabyte RGB Fusion"));
     }
 
     #[test]

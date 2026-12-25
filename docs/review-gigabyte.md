@@ -4,9 +4,30 @@
 
 GigaNgine wyświetla model płyty głównej i nazwy adapterów graficznych z podsystemem GIGABYTE. Odczyty pochodzą z Windows i działają bez serwera RGB. GigaNgine i GainNgnie korzystają ze wspólnego [klienta SDK](../core/runtime/src/openrgb.rs) oraz niezależnych procesów OpenRGB.
 
-Włączenie sterowania podświetleniem uruchamia [zweryfikowaną kopię OpenRGB 1.1](rgb.md) na wolnym porcie lokalnym. NGineHub sprawdza właściciela połączenia i pomija domyślny port 6742. Po wybraniu koloru wskaż kontroler, do którego trafi zmiana. Aplikacja sprawdza tryb i odpowiedź serwera. Nie odczytuje fizycznego stanu diod i nie zapisuje efektu w pamięci urządzenia.
+Włączenie sterowania podświetleniem uruchamia [zweryfikowaną kopię OpenRGB 1.1](rgb.md) na wolnym porcie lokalnym. NGineHub sprawdza właściciela połączenia i pomija domyślny port 6742. Po wybraniu koloru wskaż kontroler, do którego trafi zmiana. Aplikacja sprawdza tryb i odpowiedź serwera. Nie odczytuje fizycznego stanu diod. Kolory ręczne i wspólne RGB nie trafiają do pamięci urządzenia, zapisuje się w niej tylko wbudowany efekt.
 
 Wpis z nazwą karty graficznej lub płyty nie oznacza dostępności podświetlenia. Instalacja opcjonalnego PawnIO wymaga zgody użytkownika i UAC. GigaNgine bezpośrednio nie steruje SMBus, nie zmienia BIOS-u, napięć, zegarów ani wentylatorów.
+
+## Wbudowane efekty i zapis w urządzeniu
+
+Pod kolorami każdego kontrolera jest ten sam panel ustawień co w pozostałych integracjach: efekt, jasność, tempo, kierunek i kolory. Listę i zakresy podaje sterownik OpenRGB danego urządzenia. Hub zmienia efekt dopiero po kliknięciu, odczytuje go z serwera i porównuje. Szczegóły są w [opisie podświetlenia](rgb.md).
+
+| Urządzenie | Co zostaje w pamięci |
+|---|---|
+| Płyty RGB Fusion 2 USB | Każdy efekt poza kolorami diod. Pamięć muszą mieć sam układ i firmware |
+| Karty RGB Fusion i RGB Fusion 2 | Każdy efekt, dla którego sterownik OpenRGB podaje ręczny zapis. W RGB Fusion 2 wyjątkiem jest cykl kolorów |
+| Chłodzenie ATC800, obudowa C300 GLASS, laptopy 15BKF i 17X | OpenRGB podaje zapis automatyczny. Hub nie może go potwierdzić, więc opisuje zmianę jako tymczasową |
+| Płyty przez SMBus i SuperIO, pamięć RAM, WATERFORCE X II, mysz M2, klawiatura K9 Optical | Nic. Nie ma znanego polecenia zapisu |
+
+Zapis widać w panelu jako **Zapisz w urządzeniu**. Przy aktywnym efekcie, którego hub nie zapisał w bieżącej sesji, panel uprzedza, że nie wiadomo, czy urządzenie go pamięta. Potwierdzenie pochodzi z serwera OpenRGB, bo kontrolery nie odsyłają zapisanego efektu.
+
+## Dodatkowe modele
+
+- Przez OpenRGB: chłodzenia [ATC800](https://codeberg.org/OpenRGB/OpenRGB/src/tag/release_1.1/Controllers/GigabyteAorusCPUCoolerController) i [WATERFORCE X II 360](https://codeberg.org/OpenRGB/OpenRGB/src/tag/release_1.1/Controllers/GigabyteCastor3Controller), obudowa C300 GLASS, mysz M2 oraz klawiatury i paski świetlne [laptopów AORUS 15BKF i 17X](https://codeberg.org/OpenRGB/OpenRGB/src/tag/release_1.1/Controllers/GigabyteAorusLaptopController). Chłodzenia i obudowa nie mają kategorii w menu, więc są dostępne tylko na stronie GigaNgine.
+- Bez OpenRGB: klawiatura **AORUS K9 Optical** (`1044:7A35`). [Opis protokołu](https://github.com/Igoryok95/signalrgb-aorus-k9/blob/main/docs/protocol.md) powstał z nagrań USB. Hub wysyła tylko nagrane polecenia: stały kolor, oddychanie, tęczową falę, kręgi i rozbłysk po naciśnięciu. Drugie tempo jest znane tylko dla fali. Klawiatura potwierdza numer polecenia, ale nie podaje bieżącego efektu.
+- Mysz M2 podaje w OpenRGB 1.1 kolor i jednocześnie limit zera kolorów. Serwer odrzuca takie efekty, dlatego nie ma ich na liście.
+- Detektor SuperIO `Gigabyte RGB` obsługuje tylko płyty **X570 UD** i **Z390 DESIGNARE-CF**, ale [wysyła polecenia do układu](https://codeberg.org/OpenRGB/OpenRGB/src/tag/release_1.1/Controllers/GigabyteSuperIORGBController), zanim sprawdzi model. Hub włącza go wyłącznie na tych dwóch płytach i tylko bez kontrolera USB.
+- Pominięto pierwszą generację WATERFORCE X (`1044:7A4D`). Publiczne opisy są niepełne i różnią się kolejnością kolorów.
 
 ## B550 GAMING X V2
 
@@ -27,4 +48,4 @@ Wcześniejszy profil OpenRGB 1.0rc2 zawierał 14 diod na wyjściu `D_LED2 Top`. 
 
 Testy korzystają z atrap serwera na wolnych portach pętli zwrotnej. Sprawdzają negocjację wersji, wybór urządzenia, zmianę listy, duplikaty, wybór trybu, porównanie kolorów z buforem serwera, kilka klatek na jednym połączeniu, ucięte raporty, błędne nagłówki i przekroczenie limitów. Dodatkowe przypadki obejmują opóźnioną detekcję, złą tożsamość procesu oraz migrację liczby LED ze starszego formatu. Klient ogranicza pojedynczą operację do 2 sekund, odpowiedź do 1 MiB, sumę odpowiedzi w operacji do 4 MiB, liczbę kontrolerów do 64 i liczbę LED na kontroler do 8192.
 
-Przed wysyłką klient ponownie pobiera opis urządzenia i porównuje nazwę, producenta, położenie, typ oraz liczbę LED. Dwa identyczne opisy blokują zapis. W SDK v1 indeks może zmienić się tuż po ostatnim odczycie, dlatego podczas zmiany koloru nie należy przeprowadzać ponownego wykrywania urządzeń. Test odczytu starszego profilu potwierdził liczbę diod. Reakcja fizycznej płyty i karty pozostaje niezweryfikowana.
+Przed wysyłką klient ponownie pobiera opis urządzenia i porównuje nazwę, producenta, położenie, typ oraz liczbę LED. Dwa identyczne opisy blokują zapis. Indeks w SDK może zmienić się tuż po ostatnim odczycie, dlatego podczas zmiany koloru nie należy przeprowadzać ponownego wykrywania urządzeń. Test odczytu starszego profilu potwierdził liczbę diod. Reakcja fizycznej płyty i karty pozostaje niezweryfikowana.

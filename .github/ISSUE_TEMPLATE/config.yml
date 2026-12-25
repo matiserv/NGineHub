@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Wiki
+    url: https://github.com/matiserv/NGineHub/wiki
+    about: First steps, supported devices and troubleshooting.
+  - name: Downloads
+    url: https://github.com/matiserv/NGineHub/releases
+    about: Check whether the newest release already fixes the problem.

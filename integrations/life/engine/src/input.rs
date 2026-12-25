@@ -477,8 +477,8 @@ mod tests {
         worker.press(0);
         log.extend(received.try_iter());
         assert!(log.len() >= 4 && log.len() % 2 == 0, "{log:?}");
-        for pair in log.chunks_exact(2) {
-            assert_eq!(pair, [Out::Key(65, true), Out::Key(65, false)]);
+        for pair in log.as_chunks::<2>().0 {
+            assert_eq!(*pair, [Out::Key(65, true), Out::Key(65, false)]);
         }
         assert!(worker.playing.is_empty());
     }

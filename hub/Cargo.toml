@@ -13,6 +13,10 @@ hyperngine = { path = "../integrations/hyper" }
 gigabyte = { path = "../integrations/gigabyte" }
 gainward = { path = "../integrations/gainward" }
 razer = { path = "../integrations/razer" }
+nubi = { path = "../integrations/nubi" }
+dark = { path = "../integrations/dark" }
+genesis = { path = "../integrations/genesis" }
+asus = { path = "../integrations/asus" }
 gpui.workspace = true
 semver = "1"
 serde.workspace = true

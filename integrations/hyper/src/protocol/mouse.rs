@@ -1,6 +1,6 @@
 //! Myszy oraz nowsze klawiatury i słuchawki, które mówią tym samym językiem.
 
-use super::{Change, Command, Dpi, Motion, Packet, Protocol, battery, charge};
+use super::{Change, Command, Motion, Packet, Protocol, battery, charge};
 use crate::devices::Model;
 
 /// Tyle minut NGENUITY wpisuje zamiast „nigdy".
@@ -9,7 +9,7 @@ const NEVER: u32 = 18000;
 pub fn packets(model: &Model, command: Command) -> Vec<Packet> {
     let raw = match model.protocol {
         Protocol::Universal => universal(model, command),
-        Protocol::Radio(dpi) => radio(model, dpi, command),
+        Protocol::Radio => radio(model, command),
         _ => vec![],
     };
     raw.into_iter().map(Packet::Output).collect()
@@ -44,30 +44,18 @@ fn resolution(motion: Motion) -> Vec<u8> {
     vec![0x32, 0x01, 0, 0, rate, 0b1, 0, low, high, 0xFF, 0xFF, 0xFF]
 }
 
-fn radio(model: &Model, dpi: Dpi, command: Command) -> Vec<Vec<u8>> {
+fn radio(model: &Model, command: Command) -> Vec<Vec<u8>> {
     match command {
         Command::Reach => vec![vec![0, 0x46]],
         Command::Refresh | Command::Poll if !model.dongle.is_empty() => vec![vec![0, 0x51]],
+        // Jeden poziom, włączony i wybrany. Mysz trzyma go do odłączenia.
         Command::Motion(motion) => {
-            let one_level = vec![0, 0xD3, 0x01, 0, 0x01, 0b1];
-            let first_level = vec![0, 0xD3, 0x00, 0, 0x01, 0];
-            match dpi {
-                Dpi::Fine => {
-                    let [low, high] = (motion.dpi / 50).to_le_bytes();
-                    vec![
-                        vec![0, 0xD3, 0x02, 0, 0x02, low, high],
-                        one_level,
-                        first_level,
-                    ]
-                }
-                Dpi::Coarse => vec![
-                    one_level,
-                    vec![0, 0xD3, 0x02, 0, 0x02, (motion.dpi / 100) as u8],
-                    first_level,
-                    // Ta mysz przyjmuje zmianę dopiero po zatwierdzeniu.
-                    vec![0, 0xDE, 0x03],
-                ],
-            }
+            let [low, high] = (motion.dpi / 50).to_le_bytes();
+            vec![
+                vec![0, 0xD3, 0x02, 0, 0x02, low, high],
+                vec![0, 0xD3, 0x01, 0, 0x01, 0b1],
+                vec![0, 0xD3, 0x00, 0, 0x01, 0],
+            ]
         }
         _ => vec![],
     }
@@ -76,7 +64,7 @@ fn radio(model: &Model, dpi: Dpi, command: Command) -> Vec<Vec<u8>> {
 pub fn parse(model: &Model, report: &[u8]) -> Vec<Change> {
     match model.protocol {
         Protocol::Universal => parse_universal(model, report),
-        Protocol::Radio(_) => parse_radio(report),
+        Protocol::Radio => parse_radio(report),
         _ => vec![],
     }
 }
@@ -122,6 +110,7 @@ mod tests {
     use super::super::{named, packets, parse};
     use super::*;
     use crate::devices::Charge;
+    use crate::models::MODELS;
 
     fn sent(name: &str, command: Command) -> Vec<Vec<u8>> {
         let bytes = |packet| match packet {
@@ -188,11 +177,23 @@ mod tests {
     }
 
     #[test]
-    fn radio_mice_write_resolution_their_own_way() {
-        assert_eq!(sent("Pulsefire Dart", MOTION)[0], [0, 0xD3, 2, 0, 2, 32, 0]);
-        let haste = sent("Pulsefire Haste Wireless", MOTION);
-        assert_eq!(haste[1], [0, 0xD3, 2, 0, 2, 16]);
-        assert_eq!(haste[3], [0, 0xDE, 3]);
+    fn radio_mouse_without_memory_gets_one_temporary_level() {
+        let model = MODELS
+            .iter()
+            .find(|model| model.protocol == Protocol::Radio && model.max_dpi.is_some())
+            .unwrap();
+        let sent: Vec<_> = packets(model, MOTION)
+            .iter()
+            .map(|packet| packet.bytes().to_vec())
+            .collect();
+        assert_eq!(
+            sent,
+            [
+                vec![0, 0xD3, 2, 0, 2, 32, 0],
+                vec![0, 0xD3, 1, 0, 1, 1],
+                vec![0, 0xD3, 0, 0, 1, 0],
+            ]
+        );
     }
 
     #[test]

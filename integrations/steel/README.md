@@ -1,6 +1,6 @@
 # SteelNgine
 
-Integracja NGineHub dla słuchawek, myszy, klawiatur i podkładek SteelSeries.
+Integracja NGineHub dla słuchawek, myszy, klawiatur, podkładek, mikrofonów i głośników SteelSeries.
 Mikrofon może być dowolny. W hubie wybierz **SteelNgine**.
 
 Do uruchomienia integracji osobno służą te same pliki wydania Windows.
@@ -88,72 +88,83 @@ Wireless** (`1038:12E0`), **Rival 5** (`1038:183C`) i **Apex 7 TKL** (`1038:1618
 Polecenia pozostałych modeli pochodzą z dokumentacji społeczności. Zobacz
 [zakres przeglądu integracji](../../docs/review-steel.md).
 
-Zasady dla modeli niesprawdzonych:
+Ustawienia są na wspólnych kartach, takich samych jak w innych integracjach. Program najpierw
+odczytuje urządzenie, a zmiany wysyła dopiero po kliknięciu przycisku zapisu. Karta mówi, czy
+ustawienia zostaną w urządzeniu, czy tylko do odłączenia, oraz których wartości urządzenie nie
+podaje. Dla takich wartości program pokazuje to, co sam ostatnio zapisał w tym egzemplarzu.
 
-- Zgodę dajesz osobno przy każdym urządzeniu albo raz dla wszystkich: zakładka **Program**,
-  „Steruj nowymi modelami od razu”. Nowa mysz zachowuje wtedy ustawienia ze swojej pamięci,
-  dopóki nie zmienisz w oknie czułości, odświeżania albo przycisków.
-- Dopóki nie włączysz sterowania, program najwyżej odczytuje stan (na przykład baterię).
-  Są dwa wyjątki. W stacjach rodziny Nova Pro, które mówią tym samym protokołem co sprawdzona,
-  program od razu przejmuje pokrętło. Ekran stacji i klawiatury rysuje wtedy, gdy masz
-  włączone sterowanie tym ekranem.
+- Bez kliknięcia zapisu program nie zmienia ustawień. Światła i ekrany modeli niesprawdzonych
+  włączasz osobno albo raz dla wszystkich: zakładka **Program**, „Steruj nowymi modelami od razu”.
+- Pokrętło ChatMix program przejmuje tylko przy włączonym module Audio.
 - Urządzeniom, których nie zna, nie wysyła niczego. Widać je w zakładce **Program**.
-- Każdy model ma własne ustawienia, więc podłączenie innej myszy nie rusza poprzednich.
 
-- **Słuchawki (46):** Arctis 1 Wireless, Arctis 1 Wireless Cyberpunk 2077, Arctis 1 Wireless
-  Xbox, Arctis 1 Wireless Xbox Cyberpunk 2077, Arctis 5, Arctis 5 (2018), Arctis 7, Arctis 7
-  (2019), Arctis 7+, Arctis 7+ Destiny 2, Arctis 7P, Arctis 7P+, Arctis 7X, Arctis 7X+, Arctis
-  9, Arctis 9 (nowsza), Arctis GameBuds, Arctis GameBuds X, Arctis Nova 3, Arctis Nova 3P
-  Wireless, Arctis Nova 3X Wireless, Arctis Nova 4, Arctis Nova 4X, Arctis Nova 5, Arctis Nova
-  5X, Arctis Nova 5X White, Arctis Nova 7, Arctis Nova 7 Diablo IV, Arctis Nova 7 Gen 2,
-  Arctis Nova 7 WoW, Arctis Nova 7P, Arctis Nova 7P Gen 2, Arctis Nova 7X, Arctis Nova 7X Gen
-  2, Arctis Nova 7X White, Arctis Nova Elite, Arctis Nova Elite SNG, Arctis Nova Pro, Arctis
-  Nova Pro Omni, Arctis Nova Pro Wireless, Arctis Nova Pro Wireless X, Arctis Nova Pro
-  Wireless X White, Arctis Nova Pro Xbox, Arctis Pro + GameDAC, Arctis Pro Wireless, Siberia
-  350.
-- **Myszy (65):** Aerox 3, Aerox 3 Wireless, Aerox 3 Wireless CS2 Dragon Lore Edition, Aerox
-  5, Aerox 5 Wireless, Aerox 5 Wireless Destiny 2 Edition, Aerox 5 Wireless Diablo IV Edition,
-  Aerox 9 Wireless, Aerox 9 Wireless WOW Edition, Kana v2, Kinzu v2, Prime, Prime CS:GO Neo
-  Noir Edition, Prime Mini, Prime Mini Wireless, Prime Rainbow 6 Siege Black Ice Edition,
-  Prime Wireless, Prime+, Rival, Rival 100, Rival 100 (Dell China), Rival 100 Dota 2 Edition
-  (Lenovo), Rival 100 Dota 2 Edition (retail), Rival 100 PC Bang, Rival 105, Rival 106, Rival
-  110, Rival 3, Rival 3 (firmware v0.37.0.0), Rival 3 Gen 2, Rival 3 Wireless, Rival 3
-  Wireless Gen 2, Rival 300, Rival 300 Acer Predator Edition, Rival 300 CS:GO Fade Edition,
-  Rival 300 CS:GO Fade Edition (stm32), Rival 300 CS:GO Hyper Beast Edition, Rival 300 Evil
-  Geniuses Edition, Rival 300 Fallout 4 Edition, Rival 300 HP OMEN Edition, Rival 300S, Rival
-  310, Rival 310 CS:GO Howl Edition, Rival 310 PUBG Edition, Rival 5, Rival 5 Destiny Edition,
-  Rival 500, Rival 600, Rival 600 Dota 2 Edition, Rival 650 Wireless, Rival 700, Rival 710,
-  Rival 95, Rival 95 MSI Edition, Rival 95 PC Bang, Rival Dota 2 Edition, Sensei 310, Sensei
-  TEN, Sensei TEN CS:GO Neon Rider Edition, Sensei [RAW], Sensei [RAW] CoD Black Ops II
-  Edition, Sensei [RAW] Diablo III Edition, Sensei [RAW] Guild Wars 2 Edition, Sensei [RAW]
-  Heroes of the Storm Edition, Sensei [RAW] World of Tanks Edition.
-- **Klawiatury (17):** Apex (2014), Apex 3, Apex 3 TKL, Apex 350, Apex 5, Apex 7, Apex 7 TKL,
-  Apex 9 Mini, Apex 9 TKL, Apex M750, Apex Pro, Apex Pro Gen 3, Apex Pro TKL, Apex Pro TKL
-  2023, Apex Pro TKL Gen 3, Apex Pro TKL Wireless 2023, Apex Pro TKL Wireless Gen 3.
-- **Podkładki (9):** QcK Prism Cloth 3XL, QcK Prism Cloth 4XL, QcK Prism Cloth 5XL, QcK Prism
-  Cloth M, QcK Prism Cloth XL, QcK Prism Cloth XL Destiny, QcK Prism Cloth XL Destiny 2
-  Lightfall, QcK Prism Cloth XL Neo Noir, QcK Prism Cloth XL Neon Rider.
+- **Słuchawki (56):** Arctis 1 Wireless, Arctis 1 Wireless Cyberpunk 2077, Arctis 1 Wireless
+  Xbox, Arctis 1 Wireless Xbox Cyberpunk 2077, Arctis 5, Arctis 5 (2018), Arctis 5 Dota 2,
+  Arctis 5 PUBG, Arctis 7, Arctis 7 (2019), Arctis 7+, Arctis 7+ Destiny 2, Arctis 7P, Arctis
+  7P+, Arctis 7X, Arctis 7X+, Arctis 9, Arctis 9 (nowsza), Arctis GameBuds, Arctis GameBuds X,
+  Arctis Nova 3, Arctis Nova 3P Wireless, Arctis Nova 3X Wireless, Arctis Nova 4, Arctis Nova
+  4X, Arctis Nova 5, Arctis Nova 5X, Arctis Nova 5X White, Arctis Nova 7, Arctis Nova 7 Diablo
+  IV, Arctis Nova 7 Gen 2, Arctis Nova 7 WoW, Arctis Nova 7P, Arctis Nova 7P Gen 2, Arctis Nova
+  7X, Arctis Nova 7X Gen 2, Arctis Nova 7X White, Arctis Nova Elite, Arctis Nova Elite SNG,
+  Arctis Nova Pro, Arctis Nova Pro Omni, Arctis Nova Pro Wireless, Arctis Nova Pro Wireless X,
+  Arctis Nova Pro Wireless X White, Arctis Nova Pro Xbox, Arctis Pro, Arctis Pro + GameDAC,
+  Arctis Pro Wireless, Dell Performance AE2, Diablo III, Siberia 150, Siberia 350, Siberia
+  [RAW] Prism, Siberia v2 Frost Blue, Siberia v3 Prism, The Sims 4.
+- **Myszy (71):** Aerox 3, Aerox 3 Wireless, Aerox 3 Wireless CS2 Dragon Lore Edition, Aerox 3
+  Wireless Gen 2, Aerox 5, Aerox 5 Wireless, Aerox 5 Wireless Destiny 2 Edition, Aerox 5
+  Wireless Diablo IV Edition, Aerox 9 Wireless, Aerox 9 Wireless WOW Edition, Kana v2, Kinzu
+  v2, Prime, Prime CS:GO Neo Noir Edition, Prime Mini, Prime Mini Wireless, Prime Rainbow 6
+  Siege Black Ice Edition, Prime Wireless, Prime+, Rival, Rival 100, Rival 100 (Dell China),
+  Rival 100 Dota 2 Edition (Lenovo), Rival 100 Dota 2 Edition (retail), Rival 100 PC Bang,
+  Rival 105, Rival 106, Rival 110, Rival 3, Rival 3 (firmware v0.37.0.0), Rival 3 Gen 2, Rival
+  3 Wireless, Rival 3 Wireless Gen 2, Rival 300, Rival 300 Acer Predator Edition, Rival 300
+  CS:GO Fade Edition, Rival 300 CS:GO Fade Edition (stm32), Rival 300 CS:GO Hyper Beast
+  Edition, Rival 300 Evil Geniuses Edition, Rival 300 Fallout 4 Edition, Rival 300 HP OMEN
+  Edition, Rival 300S, Rival 310, Rival 310 CS:GO Howl Edition, Rival 310 PUBG Edition, Rival
+  5, Rival 5 Destiny Edition, Rival 50 MSI, Rival 500, Rival 600, Rival 600 Dota 2 Edition,
+  Rival 650 Wireless, Rival 700, Rival 710, Rival 95, Rival 95 MSI Edition, Rival 95 PC Bang,
+  Rival Dota 2 Edition, Sensei 310, Sensei TEN, Sensei TEN CS:GO Neon Rider Edition, Sensei
+  Wireless, Sensei [RAW], Sensei [RAW] CoD Black Ops II Edition, Sensei [RAW] Diablo III
+  Edition, Sensei [RAW] Guild Wars 2 Edition, Sensei [RAW] Heroes of the Storm Edition, Sensei
+  [RAW] Optical RGB, Sensei [RAW] Optical v2, Sensei [RAW] World of Tanks Edition, The Sims 4.
+- **Klawiatury (37):** Apex (2014), Apex 100, Apex 150, Apex 3, Apex 3 TKL, Apex 300, Apex 350,
+  Apex 5, Apex 5 (2024), Apex 7, Apex 7 (2024), Apex 7 TKL, Apex 9 Mini, Apex 9 TKL, Apex M400,
+  Apex M500, Apex M500 Evil Geniuses, Apex M650, Apex M750, Apex M750 TKL, Apex M750 TKL PUBG,
+  Apex M800, Apex M800 Dota 2, Apex M800 Dota 2 2015, Apex Pro, Apex Pro Gen 3, Apex Pro Mini,
+  Apex Pro Mini Gen 3, Apex Pro Mini Wireless, Apex Pro TKL, Apex Pro TKL 2023, Apex Pro TKL
+  Gen 3, Apex Pro TKL Wireless 2023, Apex Pro TKL Wireless Gen 3, Apex [RAW], Guild Wars 2,
+  OMEN Keyboard.
+- **Podkładki (11):** QcK Prism, QcK Prism Cloth 3XL, QcK Prism Cloth 4XL, QcK Prism Cloth 5XL,
+  QcK Prism Cloth Dota 2, QcK Prism Cloth M, QcK Prism Cloth XL, QcK Prism Cloth XL Destiny,
+  QcK Prism Cloth XL Destiny 2 Lightfall, QcK Prism Cloth XL Neo Noir, QcK Prism Cloth XL Neon
+  Rider.
+- **Mikrofony i głośniki (4):** Alias, Alias Pro, Arena 7, Arena 9.
 
 Co potrafi dany model, zależy od niego. Okno pokazuje tylko to, co jest dostępne:
 
-| Rodzaj | Zakres |
-|---|---|
-| Myszy | czułość i odświeżanie wszystkie; przyciski, światła, usypianie i bateria tam, gdzie znane są polecenia |
-| Klawiatury | kolor każdego klawisza albo pasów (Apex 3, starsza Apex); ekran: Apex 5, 7, Pro, Pro TKL, Pro Gen 3 i bezprzewodowa Pro TKL Gen 3 |
-| Słuchawki | własny głos, mikrofon, wyłączanie, dioda, ogranicznik, Bluetooth, redukcja hałasu, korektor w słuchawkach, bateria – zależnie od modelu |
-| ChatMix z pokrętła | Nova Pro, Pro Omni, Elite, Nova 3 Wireless, 4, 5, 7 oraz Arctis 7+ |
-| Podkładki | dwie strefy światła |
+| Rodzaj | Ustawienia | Gdzie zostają |
+|---|---|---|
+| Myszy | czułość, odświeżanie, przyciski, usypianie i przygaszanie, bateria | w myszy (76 wariantów); Sensei Wireless i obie Sensei [RAW] Optical do odłączenia; Aerox 3 Wireless Gen 2 w myszy tylko przez kabel |
+| Apex 5 i 7 | przygaszanie, pięć profili, w Apex 7 także Rapid Tap | w czynnym profilu klawiatury |
+| Apex Pro, Pro TKL i Pro Gen 3 | punkt zadziałania, Rapid Trigger, Rapid Tap, przygaszanie, profile | w czynnym profilu, tylko oprogramowanie 4.16 |
+| Nowsze Apex Pro TKL i Mini | punkt zadziałania, Rapid Trigger, Rapid Tap, bateria | do odłączenia |
+| Starsze Apex | jasność, odświeżanie | w klawiaturze, z wyjątkiem Apex 3 TKL, 9, M650 i M750 |
+| Słuchawki | własny głos, mikrofon, wyłączanie, dioda, ogranicznik, Bluetooth, redukcja hałasu, korektor, bateria – zależnie od modelu | w słuchawkach albo w stacji, jeśli model zna polecenie zapisu |
+| Podkładki | jasność | tylko QcK Prism (twarda) zapisuje ją w sobie |
+| Alias, Arena | mikrofon i odsłuch albo głośniki i korektor | zależnie od modelu, opisuje to karta |
 
-W Arctis 7 i 9 pokrętło miesza dźwięk samo, w nadajniku, więc program go nie używa. Czego
-nie ma, bo polecenia nie są publicznie znane: makr zapisanych w klawiaturze, głębokości
-zadziałania klawiszy Apex Pro, ekranu Apex Pro TKL 2023, ekranów Nova Elite i Pro Omni.
+Pokrętło ChatMix działa w Nova Pro, Pro Omni, Elite, Nova 3 Wireless, 4, 5, 7 oraz Arctis 7+.
+W Arctis 7 i 9 miesza dźwięk samo, w nadajniku, więc program go nie używa. Czego nie ma i dlaczego,
+opisuje [przegląd integracji](../../docs/review-steel.md#czego-nie-dodano).
 
 Dane myszy pochodzą z projektu [rivalcfg](https://github.com/flozz/rivalcfg) (WTFPL), a test
 porównuje pakiety z jego pakietami. Wiedza o reszcie pochodzi z projektów
 [HeadsetControl](https://github.com/Sapd/HeadsetControl),
 [Linux-Arctis-Manager](https://github.com/elegos/Linux-Arctis-Manager),
 [OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB) i
-[apex-tux](https://github.com/not-jan/apex-tux); kod jest napisany od nowa.
+[apex-tux](https://github.com/not-jan/apex-tux); kod jest napisany od nowa. Tabele przełączników
+magnetycznych pochodzą z projektu [steelmc](https://github.com/milescoviello/steelmc) na
+[licencji MIT](core/data/switches-LICENSE.txt).
 
 ## Światła
 

@@ -2,6 +2,7 @@
 
 use std::ops::RangeInclusive;
 
+use crate::memory::Memory;
 use crate::protocol::Protocol;
 
 /// Fragmenty ścieżki urządzenia HID, od najlepszego. Wielkie litery.
@@ -32,8 +33,9 @@ pub enum Noise {
     Ambient,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Charge {
+    #[default]
     None,
     Charging,
     Full,
@@ -58,8 +60,13 @@ pub struct Model {
     /// Karty dźwiękowe urządzenia w Windows.
     pub audio: Paths,
     pub lights: Option<Lights>,
-    /// Największa rozdzielczość myszy, jeśli umiemy ją ustawić.
+    /// Największa rozdzielczość, którą program ustawia do odłączenia myszy.
+    /// Mysz z opisaną pamięcią trzyma własne poziomy.
     pub max_dpi: Option<u16>,
+    /// Źródło potwierdza, że zmiany z `protocol` przetrwają odłączenie.
+    pub keeps_settings: bool,
+    /// Zapis do pamięci urządzenia, jeśli jest udokumentowany.
+    pub memory: Option<&'static dyn Memory>,
 }
 
 /// Wartości, od których zaczyna się opis każdego modelu.
@@ -75,6 +82,8 @@ pub const BLANK: Model = Model {
     audio: &[],
     lights: None,
     max_dpi: None,
+    keeps_settings: false,
+    memory: None,
 };
 
 #[derive(Debug)]
@@ -95,8 +104,14 @@ pub struct Lights {
 pub enum Format {
     /// Zapowiedź `04 F2`, potem tyle stron po 16 diod.
     Pages(u8),
-    /// `44 02` i po 20 diod. Starsze myszy nie znają zapowiedzi `44 01`.
+    /// `44 02` i po 20 diod. Starsze myszy nie znają zapowiedzi `44 01`,
+    /// w której jest liczba stron.
     Universal { announced: bool },
+    /// To samo, ale zapowiedź ma zawsze cztery strony. Liczbę wysłanych
+    /// stron podaje źródło.
+    Origins2 { pages: u8 },
+    /// Stacja Cloud Alpha 2: strony, a dopiero po nich `44 01`.
+    Dock,
     /// Osobny raport na każdą składową, na końcu pasek.
     Planes { bar: &'static [[u8; 4]] },
     /// Alloy Origins Core: składowe na przemian po 16.
@@ -126,6 +141,11 @@ impl Model {
     /// Charakterystykę zmienia się tylko pokrętłem.
     pub fn polar_by_hand(&self) -> bool {
         matches!(self.protocol, Protocol::ReportsOnly { .. })
+    }
+
+    /// Uśpione urządzenie za odbiornikiem nie poda swojego stanu.
+    pub fn answers_only_awake(&self) -> bool {
+        !self.dongle.is_empty() && (self.has_microphone() || self.memory.is_some())
     }
 
     pub fn has_microphone(&self) -> bool {

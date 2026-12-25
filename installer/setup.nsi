@@ -110,6 +110,10 @@ VIAddVersionKey "LegalCopyright" ""
   !insertmacro ${Action} "gigabyte.exe"
   !insertmacro ${Action} "gainward.exe"
   !insertmacro ${Action} "razer.exe"
+  !insertmacro ${Action} "nubi.exe"
+  !insertmacro ${Action} "dark.exe"
+  !insertmacro ${Action} "genesis.exe"
+  !insertmacro ${Action} "asus.exe"
   !insertmacro ${Action} "ngine-chatmix.exe"
   !insertmacro ${Action} "steelngine-engine.exe"
   !insertmacro ${Action} "lifengine-engine.exe"
@@ -163,6 +167,10 @@ VIAddVersionKey "LegalCopyright" ""
   !insertmacro Stop "gigabyte.exe" "--quit"
   !insertmacro Stop "gainward.exe" "--quit"
   !insertmacro Stop "razer.exe" "--quit"
+  !insertmacro Stop "nubi.exe" "--quit"
+  !insertmacro Stop "dark.exe" "--quit"
+  !insertmacro Stop "genesis.exe" "--quit"
+  !insertmacro Stop "asus.exe" "--quit"
   !insertmacro Stop "steelngine-engine.exe" "--quit"
   !insertmacro Stop "lifengine-engine.exe" "${LifeCommand}"
 !macroend
@@ -208,7 +216,7 @@ Function CleanStage
   RMDir "$Stage"
 FunctionEnd
 
-Section "NGineHub + SteelNgine, HyperNgine, LifeNgine, GigaNgine, GainNgnie" SecApp
+Section "NGineHub" SecApp
   SectionIn RO
   ReadRegStr $PreviousVersion HKCU "${UNINSTALL}" "DisplayVersion"
   ${If} $PreviousVersion != ""
@@ -261,6 +269,10 @@ Section "NGineHub + SteelNgine, HyperNgine, LifeNgine, GigaNgine, GainNgnie" Sec
   CreateShortcut "$SMPROGRAMS\${APP}\GigaNgine.lnk" "$INSTDIR\gigabyte.exe"
   CreateShortcut "$SMPROGRAMS\${APP}\GainNgnie.lnk" "$INSTDIR\gainward.exe"
   CreateShortcut "$SMPROGRAMS\${APP}\RazeNGine.lnk" "$INSTDIR\razer.exe"
+  CreateShortcut "$SMPROGRAMS\${APP}\NubiNgine.lnk" "$INSTDIR\nubi.exe"
+  CreateShortcut "$SMPROGRAMS\${APP}\DarkNgine.lnk" "$INSTDIR\dark.exe"
+  CreateShortcut "$SMPROGRAMS\${APP}\GeneNgine.lnk" "$INSTDIR\genesis.exe"
+  CreateShortcut "$SMPROGRAMS\${APP}\AsuNgine.lnk" "$INSTDIR\asus.exe"
   ${If} ${Errors}
     MessageBox MB_ICONEXCLAMATION "$(LinkError)" /SD IDOK
   ${EndIf}
@@ -355,6 +367,10 @@ Section "Uninstall"
   !insertmacro RemoveAutostart "HyperNgine" '"$INSTDIR\hyperngine.exe" --tray'
   !insertmacro RemoveAutostart "RazeNGine" '"$INSTDIR\razer.exe" --tray'
   Delete "$SMPROGRAMS\${APP}\RazeNGine.lnk"
+  Delete "$SMPROGRAMS\${APP}\NubiNgine.lnk"
+  Delete "$SMPROGRAMS\${APP}\DarkNgine.lnk"
+  Delete "$SMPROGRAMS\${APP}\GeneNgine.lnk"
+  Delete "$SMPROGRAMS\${APP}\AsuNgine.lnk"
   Delete "$SMPROGRAMS\${APP}\${APP}.lnk"
   Delete "$SMPROGRAMS\${APP}\SteelNgine.lnk"
   Delete "$SMPROGRAMS\${APP}\LifeNgine.lnk"

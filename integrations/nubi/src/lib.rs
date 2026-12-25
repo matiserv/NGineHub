@@ -1,0 +1,145 @@
+//! NubiNgine: klawiatury Nubi. Ustawienia trafiają do pamięci klawiatury.
+
+mod catalog;
+
+use std::sync::Arc;
+
+use ngine_core::{
+    adapters::{HardwareSnapshot, UsbDescription},
+    badge::Badge,
+    device::Connection,
+    protocols::{
+        qmk::{self, Firmware, QmkKeyboard},
+        sonix::{Model, SonixKeyboard},
+    },
+    t,
+};
+use ngine_ui::{
+    DetectedDevice, DeviceKind, Integration,
+    catalogue::Listed,
+    device_panel::{self, Device},
+    icons::Icon,
+};
+
+pub const INTEGRATION: Integration = Integration {
+    id: "nubi",
+    name: "NubiNgine",
+    vendor: "Nubi",
+    icon: Icon::Keyboard,
+    accent: Badge::Nubi.accent(),
+    description: || t!("nubi.summary"),
+    devices: &[DeviceKind::Keyboard],
+    detect: |scan| {
+        scan.usb_descriptions()
+            .iter()
+            .filter_map(detected)
+            .collect()
+    },
+    mount: |tab, _, cx| device_panel::mount(&INTEGRATION, connected, tab, cx),
+    startup: None,
+    rgb: None,
+    input_profiles: false,
+    game_events: false,
+    features: &[],
+    background: None,
+    isolated: || false,
+};
+
+/// Modele do listy w `checked.md`.
+pub fn catalogue() -> Vec<Listed> {
+    let keyboards = catalog::MODELS.iter().map(Keyboard::Sonix);
+    keyboards
+        .chain([Keyboard::Vial])
+        .map(|keyboard| Listed::unchecked(DeviceKind::Keyboard, keyboard.name(), true))
+        .collect()
+}
+
+/// Podłączona klawiatura i protokół, którym się z nią rozmawia.
+enum Keyboard {
+    Sonix(&'static Model),
+    /// NK68 CNC. Producent nie podaje jej identyfikatora USB.
+    Vial,
+}
+
+impl Keyboard {
+    fn recognise(device: &UsbDescription) -> Option<Self> {
+        let usb = &device.usb;
+        if let Some(model) = Model::find(catalog::MODELS, usb.vid, usb.pid, &device.product) {
+            return Some(Self::Sonix(model));
+        }
+        let is_nk68 = device.product.to_ascii_lowercase().contains("nk68");
+        (is_nk68 && device.serial.contains(qmk::SERIAL_MARK)).then_some(Self::Vial)
+    }
+
+    fn name(&self) -> String {
+        match self {
+            Self::Sonix(model) => format!("Nubi {}", model.name),
+            Self::Vial => "Nubi NK68 CNC".into(),
+        }
+    }
+
+    fn connect(&self, device: &UsbDescription) -> Arc<dyn Connection> {
+        let usb = &device.usb;
+        match self {
+            Self::Sonix(model) => Arc::new(SonixKeyboard::new(model, usb.id.clone())),
+            Self::Vial => {
+                let id = usb.id.clone();
+                Arc::new(QmkKeyboard::new(Firmware::Vial, usb.vid, usb.pid, id))
+            }
+        }
+    }
+}
+
+fn detected(device: &UsbDescription) -> Option<DetectedDevice> {
+    Some(DetectedDevice {
+        kind: DeviceKind::Keyboard,
+        name: Keyboard::recognise(device)?.name(),
+        instance: Some(device.usb.id.clone()),
+        shared_rgb: false,
+    })
+}
+
+fn connected() -> Vec<Device> {
+    HardwareSnapshot::default()
+        .usb_descriptions()
+        .iter()
+        .filter_map(|device| {
+            let keyboard = Keyboard::recognise(device)?;
+            Some(Device {
+                kind: DeviceKind::Keyboard,
+                name: keyboard.name(),
+                instance: device.usb.id.clone(),
+                connection: Some(keyboard.connect(device)),
+            })
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ngine_core::adapters::UsbInstance;
+
+    fn usb(vid: u16, pid: u16, product: &str, serial: &str) -> UsbDescription {
+        UsbDescription {
+            usb: UsbInstance {
+                vid,
+                pid,
+                id: "one".into(),
+            },
+            product: product.into(),
+            serial: serial.into(),
+        }
+    }
+
+    #[test]
+    fn keyboards_are_recognised_by_name_and_vial_also_by_its_mark() {
+        let name = |device| detected(&device).map(|device| device.name);
+        let he = usb(0x0c45, 0x80c9, "NK68-HE-WH", "");
+        assert_eq!(name(he).as_deref(), Some("Nubi NK68 HE"));
+        let cnc = usb(0x1234, 1, "NK68 CNC", "vial:f64c2b3c");
+        assert_eq!(name(cnc).as_deref(), Some("Nubi NK68 CNC"));
+        assert_eq!(name(usb(0x1234, 1, "NK68 CNC", "")), None);
+        assert_eq!(name(usb(0x1234, 1, "Other", "vial:f64c2b3c")), None);
+    }
+}

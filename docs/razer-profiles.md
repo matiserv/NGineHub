@@ -32,7 +32,7 @@ Przed włączeniem możesz obejrzeć kroki w **Makra → Podgląd**. Do próby p
 
 ## Mysz z panelem bocznym
 
-Jeśli mysz zgłasza dodatkowe przyciski jako klawisze, wybierz **Przypisania → Panel boczny**, wskaż klawisz wysyłany przez mysz i przypisz do niego makro. Na przykład na [obsługiwanym panelu Naga](razer-settings.md#dodatkowe-przyciski-myszy) można ustawić **Klawisz lub skrót → F13** w pamięci myszy i wybrać F13 w profilu programowym. Przyciski z cyframi i F13–F24 są widoczne na siatce. Inne klawisze, w tym numeryczne, można wybrać z listy.
+Jeśli mysz zgłasza dodatkowe przyciski jako klawisze, wybierz **Przypisania → Panel boczny**, wskaż klawisz wysyłany przez mysz i przypisz do niego makro. Na przykład na [obsługiwanym panelu Naga](razer-settings.md#dodatkowe-przyciski-myszy) można zapisać w pamięci myszy klawisz **F13** i wybrać F13 w profilu programowym. Przyciski z cyframi i F13–F24 są widoczne na siatce. Inne klawisze, w tym numeryczne, można wybrać z listy.
 
 Windows musi przypisać interfejs klawiatury myszy do tego samego urządzenia USB. Hub dodaje działanie dla tego egzemplarza i zachowuje sygnał klawisza, również w trybie zastępowania zwykłych przycisków myszy. Globalne przypisanie tego samego klawisza na klawiaturze ma pierwszeństwo. Wybierz wtedy inny klawisz na panelu myszy.
 

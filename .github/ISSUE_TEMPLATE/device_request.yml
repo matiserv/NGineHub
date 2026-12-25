@@ -1,0 +1,60 @@
+name: Device support
+description: Ask for a missing device or report that a listed device was not tested or does not respond.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue will be public. Omit serial numbers and account names.
+        You can write in English or Polish. / Możesz pisać po polsku lub angielsku.
+  - type: input
+    id: model
+    attributes:
+      label: Exact model
+      description: Copy the full name from the label or the store page, including the variant.
+      placeholder: Nubi NK68 HE Black, ANSI
+    validations:
+      required: true
+  - type: textarea
+    id: usb
+    attributes:
+      label: USB name and VID:PID
+      description: |
+        Connect the device and run this command in PowerShell. Paste only the lines about this device.
+        `Get-PnpDevice -PresentOnly -InstanceId 'USB\VID*' | ForEach-Object { '{0}  {1}' -f $_.InstanceId.Split('\')[1], (Get-PnpDeviceProperty -InstanceId $_.InstanceId -KeyName 'DEVPKEY_Device_BusReportedDeviceDesc').Data }`
+        If it works by cable and through a receiver, add both.
+      placeholder: "VID_0C45&PID_80C9  NK68 HE Black ANSI"
+      render: text
+    validations:
+      required: true
+  - type: dropdown
+    id: state
+    attributes:
+      label: What happens in NGineHub now?
+      options:
+        - The device is not on the list
+        - The device is listed, but has no settings
+        - Settings are shown, but the device does not react
+        - Settings work, but disappear after reconnecting
+        - Everything works and I want to confirm it
+    validations:
+      required: true
+  - type: textarea
+    id: wanted
+    attributes:
+      label: Which functions do you need?
+      description: For example DPI, polling rate, lighting, key assignments, battery.
+    validations:
+      required: true
+  - type: input
+    id: software
+    attributes:
+      label: Vendor software or web configurator
+      description: A link to the official page helps to find out how the device works. Do not attach programs or firmware.
+      placeholder: https://…
+  - type: checkboxes
+    id: testing
+    attributes:
+      label: Testing
+      options:
+        - label: I can test a development build on this device.

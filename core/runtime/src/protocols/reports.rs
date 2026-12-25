@@ -1,0 +1,191 @@
+//! Raporty HID urządzenia, które dzieli je między kilka kolekcji.
+//!
+//! Windows pokazuje każdą kolekcję jako osobne urządzenie, często z tą samą
+//! stroną i funkcją HID. Właściwą wybieramy więc po numerze raportu, który
+//! kolekcja sama deklaruje. Do urządzenia nic przy tym nie trafia.
+
+use std::{thread::sleep, time::Duration};
+
+use hidapi::{DeviceInfo, HidDevice};
+
+use crate::{adapters::UsbInstance, device::Error, hid};
+
+/// Rozmowa z urządzeniem. Pierwszy bajt raportu to zawsze jego numer, a zero
+/// oznacza raport bez numeru. Testy podstawiają urządzenie w pamięci.
+pub trait Port {
+    fn send_feature(&mut self, report: &[u8]) -> Result<(), Error>;
+    /// Czyta raport o podanym numerze i długości razem z numerem.
+    fn feature(&mut self, id: u8, length: usize) -> Result<Vec<u8>, Error>;
+    fn send_output(&mut self, report: &[u8]) -> Result<(), Error>;
+    /// `None` oznacza, że w podanym czasie nic nie przyszło.
+    fn input(&mut self, id: u8, wait: Duration) -> Result<Option<Vec<u8>>, Error>;
+    fn pause(&mut self, time: Duration);
+}
+
+/// Kolekcje, które wolno otworzyć. Zwykłej myszy ani klawiatury nie ruszamy,
+/// jeśli protokół ich nie potrzebuje.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Place {
+    /// `None`, gdy źródło nie podaje numeru interfejsu.
+    pub interface: Option<i32>,
+    /// Strona HID i funkcja. `None` w miejscu funkcji, gdy źródło jej nie podaje.
+    pub usages: &'static [(u16, Option<u16>)],
+}
+
+impl Place {
+    fn contains(&self, info: &DeviceInfo) -> bool {
+        self.interface
+            .is_none_or(|number| number == info.interface_number())
+            && self.usages.iter().any(|&(page, usage)| {
+                page == info.usage_page() && usage.is_none_or(|usage| usage == info.usage())
+            })
+    }
+
+    /// Otwiera kolekcje dokładnie tego egzemplarza USB.
+    pub fn open(&self, usb: &UsbInstance) -> Result<HidPort, Error> {
+        let mut collections = hid::instance_collections(usb.vid, usb.pid, &usb.id)?;
+        collections.retain(|info| self.contains(info));
+        if collections.is_empty() {
+            return Err(Error::Unavailable);
+        }
+        let opened: Option<Vec<_>> = collections.iter().map(Collection::open).collect();
+        opened.map(HidPort).ok_or(Error::Unavailable)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    Input,
+    Output,
+    Feature,
+}
+
+struct Collection {
+    device: HidDevice,
+    reports: Vec<(Kind, u8)>,
+}
+
+impl Collection {
+    fn open(info: &DeviceInfo) -> Option<Self> {
+        let device = hid::open_path(info.path().to_str().ok()?).ok()?;
+        let mut descriptor = [0; hidapi::MAX_REPORT_DESCRIPTOR_SIZE];
+        let length = device.get_report_descriptor(&mut descriptor).ok()?;
+        Some(Self {
+            device,
+            reports: declared_reports(&descriptor[..length]),
+        })
+    }
+}
+
+/// Czyta z opisu HID rodzaje i numery raportów. Resztę opisu pomija.
+fn declared_reports(descriptor: &[u8]) -> Vec<(Kind, u8)> {
+    const REPORT_ID: u8 = 0x84;
+    const INPUT: u8 = 0x80;
+    const OUTPUT: u8 = 0x90;
+    const FEATURE: u8 = 0xb0;
+    let mut reports = Vec::new();
+    let mut id = 0;
+    let mut rest = descriptor;
+    while let Some((&prefix, data)) = rest.split_first() {
+        // Dwa najniższe bity podają liczbę bajtów danych: 0, 1, 2 albo 4.
+        let size = [0, 1, 2, 4][usize::from(prefix & 0x03)];
+        let Some((value, next)) = data.split_at_checked(size) else {
+            break;
+        };
+        let kind = match prefix & 0xfc {
+            REPORT_ID => {
+                id = value.first().copied().unwrap_or_default();
+                None
+            }
+            INPUT => Some(Kind::Input),
+            OUTPUT => Some(Kind::Output),
+            FEATURE => Some(Kind::Feature),
+            _ => None,
+        };
+        if let Some(kind) = kind
+            && !reports.contains(&(kind, id))
+        {
+            reports.push((kind, id));
+        }
+        rest = next;
+    }
+    reports
+}
+
+pub struct HidPort(Vec<Collection>);
+
+impl HidPort {
+    /// Raport zadeklarowany w dwóch kolekcjach mógłby trafić nie tam, gdzie
+    /// trzeba, dlatego wtedy niczego nie wysyłamy.
+    fn collection(&self, kind: Kind, id: u8) -> Result<&HidDevice, Error> {
+        let mut matching = self
+            .0
+            .iter()
+            .filter(|collection| collection.reports.contains(&(kind, id)));
+        let found = matching.next().ok_or(Error::Unavailable)?;
+        match matching.next() {
+            Some(_) => Err(Error::Ambiguous),
+            None => Ok(&found.device),
+        }
+    }
+}
+
+impl Port for HidPort {
+    fn send_feature(&mut self, report: &[u8]) -> Result<(), Error> {
+        let device = self.collection(Kind::Feature, report[0])?;
+        hid::send(device, report, true).map_err(|_| Error::Unavailable)
+    }
+
+    fn feature(&mut self, id: u8, length: usize) -> Result<Vec<u8>, Error> {
+        let device = self.collection(Kind::Feature, id)?;
+        let mut report = vec![0; length];
+        report[0] = id;
+        let received = device
+            .get_feature_report(&mut report)
+            .map_err(|_| Error::Unavailable)?;
+        report.truncate(received);
+        Ok(report)
+    }
+
+    fn send_output(&mut self, report: &[u8]) -> Result<(), Error> {
+        let device = self.collection(Kind::Output, report[0])?;
+        hid::send(device, report, false).map_err(|_| Error::Unavailable)
+    }
+
+    fn input(&mut self, id: u8, wait: Duration) -> Result<Option<Vec<u8>>, Error> {
+        let device = self.collection(Kind::Input, id)?;
+        let mut report = [0; 64];
+        let received = device
+            .read_timeout(&mut report, wait.as_millis() as i32)
+            .map_err(|_| Error::Unavailable)?;
+        Ok((received > 0).then(|| report[..received].to_vec()))
+    }
+
+    fn pause(&mut self, time: Duration) {
+        sleep(time);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reports_are_found_by_kind_and_number() {
+        #[rustfmt::skip]
+        let descriptor = [
+            0x06, 0x00, 0xff, 0x09, 0x01, 0xa1, 0x01, // kolekcja producenta
+            0x85, 0x04, 0x75, 0x08, 0x96, 0x07, 0x02, 0xb1, 0x02,
+            0x85, 0x05, 0x95, 0x05, 0xb1, 0x02, 0x81, 0x02, 0x81, 0x02,
+            0xc0,
+        ];
+        let expected = [(Kind::Feature, 4), (Kind::Feature, 5), (Kind::Input, 5)];
+        assert_eq!(declared_reports(&descriptor), expected);
+    }
+
+    #[test]
+    fn a_report_without_a_number_counts_as_zero_and_a_cut_descriptor_is_safe() {
+        assert_eq!(declared_reports(&[0xb1, 0x02]), [(Kind::Feature, 0)]);
+        assert_eq!(declared_reports(&[0x91, 0x02, 0x85]), [(Kind::Output, 0)]);
+    }
+}

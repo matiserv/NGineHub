@@ -333,8 +333,11 @@ impl Settings {
         let mut outside = Vec::new();
         for entry in self.entries {
             let Some(support) = entry.rgb else { continue };
-            let pc = matches!(support, RgbSupport::Controller(h) if h.family.pc());
-            if pc && !self.draft.pc {
+            let only_parts = matches!(
+                support,
+                RgbSupport::Controller(h) if h.family.has_parts() && !h.family.has_usb()
+            );
+            if only_parts && !self.draft.pc {
                 continue;
             }
             let status = cx.global::<Services>().status(entry.id);
@@ -409,10 +412,9 @@ impl Settings {
     }
 
     fn pc_controls(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
-        let openrgb = self
-            .entries
-            .iter()
-            .any(|entry| matches!(entry.rgb, Some(RgbSupport::Controller(h)) if h.family.pc()));
+        let openrgb = self.entries.iter().any(
+            |entry| matches!(entry.rgb, Some(RgbSupport::Controller(h)) if h.family.has_parts()),
+        );
         if !openrgb
             && !self.entries.iter().any(|entry| {
                 matches!(entry.rgb, Some(RgbSupport::External))

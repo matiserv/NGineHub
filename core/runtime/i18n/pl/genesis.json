@@ -1,0 +1,14 @@
+{
+  "genesis.summary": "Myszy i klawiatury Genesis: ustawienia z zapisem w urządzeniu. Zestawy słuchawkowe i mikrofony program tylko rozpoznaje.",
+  "genesis.colour.red": "Czerwony",
+  "genesis.colour.green": "Zielony",
+  "genesis.colour.blue": "Niebieski",
+  "genesis.colour.yellow": "Żółty",
+  "genesis.colour.violet": "Fioletowy",
+  "genesis.colour.cyan": "Turkusowy",
+  "genesis.colour.white": "Biały",
+  "genesis.notice.unproven": "Sterownik OpenRGB zakłada, że urządzenie samo zapamiętuje podświetlenie. Nikt nie potwierdził tego po odłączeniu.",
+  "genesis.notice.zircon_500": "Zmiana jednego poziomu czułości zapisuje wszystkie widoczne poziomy, a zmiana czasu uśpienia wyłącza gaszenie światła podczas ruchu. Producent podaje, że mysz ma pamięć, ale nikt nie sprawdził jej po odłączeniu.",
+  "genesis.notice.thor_303": "Zapis wysyła całą tabelę klawiszy, więc najpewniej przywróci fabryczne działanie klawiszom zmienionym w programie Genesis. Trwa około 4 sekund.",
+  "genesis.notice.thor_404": "Zapis podświetlenia kasuje kolory pojedynczych klawiszy i przywraca fabryczne ustawienia pozostałych efektów. Blokada skrótu w trybie gry wyłącza oba jego klawisze."
+}

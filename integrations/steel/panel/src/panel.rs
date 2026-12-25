@@ -5,19 +5,21 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    App, Context, InteractiveElement, IntoElement, KeyDownEvent, ParentElement, PathPromptOptions,
-    Render, StatefulInteractiveElement, Styled, Window, div, prelude::*, px, relative, rgb,
+    AnyView, App, Context, InteractiveElement, IntoElement, KeyDownEvent, ParentElement,
+    PathPromptOptions, Render, StatefulInteractiveElement, Styled, Window, div, prelude::*, px,
+    relative, rgb,
 };
 use ngine_core::desk::ProfileCache;
+use ngine_core::device::Error;
 use ngine_core::layout::{Element, LayoutCache};
-use ngine_ui::DeviceKind;
-use steelngine_core::config::{Action, Config, Effect, MouseButton, Rgb, Shortcut};
+use ngine_ui::{DeviceKind, device_panel};
+use steelngine_core::config::{Action, Config, Effect, Rgb, Shortcut};
 use steelngine_core::keys::KEYS;
 use steelngine_core::moment::{Input, Moment};
 use steelngine_core::noise::rnd;
-use steelngine_core::nova::{NovaSetting, is_wired};
+use steelngine_core::nova::{self, is_wired};
 use steelngine_core::oled::Live;
-use steelngine_core::{Command, Meters, State, Update, keyboards};
+use steelngine_core::{Command, Meters, State, Update, headsets, keyboards, lamps, mice};
 
 use crate::capture::{self, Capture, Goal, Key};
 use crate::link;
@@ -69,6 +71,12 @@ pub struct Panel {
     pub meters: Meters,
     tab: Tab,
     scope: Scope,
+    /// W hubie edytory stoją pod wspólnymi kartami ustawień urządzenia.
+    embedded: bool,
+    /// Te same karty w zakładkach programu samodzielnego.
+    cards: Vec<AnyView>,
+    /// Wynik ostatniego przeniesienia korektora do stacji.
+    pub transferred: Option<Result<(), Error>>,
     /// Nazwa modelu ogranicza widoczne karty, nie służy do adresowania HID.
     device_model: Option<String>,
     controls: Controls<Self>,
@@ -142,27 +150,60 @@ impl Scope {
             Self::Device(DeviceKind::Headset) => model.map_or_else(
                 || state.nova.is_some(),
                 |name| {
-                    steelngine_core::nova::MODELS
-                        .iter()
-                        .any(|(_, n)| *n == name)
+                    let mut stations = nova::MODELS.iter();
+                    stations.any(|station| station.name == name)
                 },
             ),
             _ => false,
         }
     }
 
-    fn tabs(self, oled: bool) -> Vec<TabEntry> {
+    /// Czy poza kartami ustawień jest co pokazać: stan albo światła.
+    fn has_own_page(self, model: Option<&str>) -> bool {
+        let Some(name) = model else {
+            return true;
+        };
+        match self {
+            Self::Device(DeviceKind::Keyboard) => {
+                let mut models = keyboards::MODELS.iter();
+                models.any(|k| k.name == name && k.has_lights())
+            }
+            Self::Device(DeviceKind::Mouse) => mice::profiles().iter().any(|profile| {
+                let mut names = profile.models.iter().map(|(_, name)| name);
+                !profile.zones.is_empty() && names.any(|own| own == name)
+            }),
+            Self::Device(DeviceKind::Headset) => {
+                let reports = |m: &headsets::Model| !m.family.queries().is_empty();
+                nova::MODELS
+                    .iter()
+                    .any(|s| s.name == name && !is_wired(s.pid))
+                    || headsets::MODELS
+                        .iter()
+                        .any(|m| m.name == name && reports(m))
+                    || lamps::MODELS.iter().any(|m| m.name == name)
+            }
+            _ => true,
+        }
+    }
+
+    fn tabs(self, own_page: bool, oled: bool) -> Vec<TabEntry> {
         use Tab::*;
         let visible = |tab| match self {
             Self::All => true,
             Self::Audio => matches!(tab, Mix | Equalizer | Mic),
             Self::Devices => !matches!(tab, Mix | Equalizer | Mic),
             Self::Device(DeviceKind::Keyboard) => {
-                matches!(tab, Keyboard | Macros | Games) || (oled && tab == Screens)
+                matches!(tab, Macros | Games)
+                    || (own_page && tab == Keyboard)
+                    || (oled && tab == Screens)
             }
-            Self::Device(DeviceKind::Mouse) => matches!(tab, Mouse | Macros | Games),
+            Self::Device(DeviceKind::Mouse) => {
+                matches!(tab, Macros | Games) || (own_page && tab == Mouse)
+            }
             Self::Device(DeviceKind::Headset) => {
-                matches!(tab, Headset | Mix | Equalizer | Mic | Games) || (oled && tab == Screens)
+                matches!(tab, Mix | Equalizer | Mic | Games)
+                    || (own_page && tab == Headset)
+                    || (oled && tab == Screens)
             }
             Self::Device(_) => tab == Mouse,
         };
@@ -186,18 +227,12 @@ impl Scope {
     }
 }
 
-pub fn mount(section: Option<&str>, cx: &mut App) -> gpui::AnyView {
+pub fn mount(section: Option<&str>, cx: &mut App) -> AnyView {
+    if let Some(kind) = section.and_then(DeviceKind::from_id) {
+        return mount_device(kind, cx);
+    }
     let (tab, scope) = match section {
         Some("audio") => (Tab::Mix, Scope::Audio),
-        Some(id) if DeviceKind::from_id(id).is_some() => {
-            let kind = DeviceKind::from_id(id).unwrap();
-            let tab = match kind {
-                DeviceKind::Keyboard => Tab::Keyboard,
-                DeviceKind::Headset => Tab::Headset,
-                _ => Tab::Mouse,
-            };
-            (tab, Scope::Device(kind))
-        }
         None if ngine_ui::in_hub(cx) => (Tab::Keyboard, Scope::Devices),
         _ => {
             let tab = TABS
@@ -211,15 +246,41 @@ pub fn mount(section: Option<&str>, cx: &mut App) -> gpui::AnyView {
     };
     cx.new(|cx| {
         let link = Panel::connect(cx);
-        Panel::new(tab, scope, Connection::Engine(link), cx)
+        let mut panel = Panel::new(tab, scope, Connection::Engine(link), cx);
+        panel.show_cards(cx);
+        panel
     })
     .into()
+}
+
+/// Strona jednego rodzaju urządzeń: wspólne ustawienia, a pod nimi edytory.
+fn mount_device(kind: DeviceKind, cx: &mut App) -> AnyView {
+    let mut editors: Vec<AnyView> = Vec::new();
+    // Mikrofony i głośniki nie mają niczego poza ustawieniami.
+    if !matches!(kind, DeviceKind::Microphone | DeviceKind::Speakers) {
+        let scope = Scope::Device(kind);
+        let editor = cx.new(|cx| {
+            let link = Panel::connect(cx);
+            let mut panel = Panel::new(Tab::Mouse, scope, Connection::Engine(link), cx);
+            panel.embedded = true;
+            panel.tab = panel.tabs()[0].0;
+            panel
+        });
+        editors.push(editor.into());
+    }
+    device_panel::mount_with(
+        &crate::INTEGRATION,
+        crate::device::connected,
+        Some(kind.id()),
+        editors,
+        cx,
+    )
 }
 
 /// Dane tylko w pamięci. Ten konstruktor nie tworzy nawet czytnika IPC,
 /// więc awaria lub brak prawdziwego silnika nie uruchomi procesu.
 #[cfg(debug_assertions)]
-pub fn preview(section: Option<&str>, _: ngine_ui::Navigation, cx: &mut App) -> gpui::AnyView {
+pub fn preview(section: Option<&str>, _: ngine_ui::Navigation, cx: &mut App) -> AnyView {
     use steelngine_core::config::ChatMixSource;
     use steelngine_core::{Device, Health};
     let (tab, scope) = if section == Some("audio") {
@@ -229,6 +290,7 @@ pub fn preview(section: Option<&str>, _: ngine_ui::Navigation, cx: &mut App) -> 
     };
     cx.new(|cx| {
         let mut panel = Panel::new(tab, scope, Connection::Preview, cx);
+        panel.embedded = section != Some("audio");
         let device = |name: &str| Device {
             id: name.into(),
             name: name.into(),
@@ -280,7 +342,7 @@ impl Panel {
         cx.spawn(async move |panel, cx| {
             while let Ok(message) = inbox.recv().await {
                 let result = panel.update(cx, |panel, cx| {
-                    panel.receive(message);
+                    panel.receive(message, cx);
                     cx.notify();
                 });
                 if result.is_err() {
@@ -309,6 +371,9 @@ impl Panel {
             meters: Meters::default(),
             tab,
             scope,
+            embedded: false,
+            cards: Vec::new(),
+            transferred: None,
             device_model: scope.model(cx),
             controls: Controls::new(cx),
             live: Live::default(),
@@ -329,7 +394,7 @@ impl Panel {
         }
     }
 
-    fn receive(&mut self, message: Message<Update>) {
+    fn receive(&mut self, message: Message<Update>, cx: &mut Context<Self>) {
         match message {
             Message::Online => {
                 self.online = true;
@@ -358,9 +423,14 @@ impl Panel {
                 self.config.channels.balance = balance;
             }
             Message::Update(Update::State(state)) => {
-                self.state = *state;
+                let before = std::mem::replace(&mut self.state, *state);
                 self.update_mouse();
+                if present(&before) != present(&self.state) {
+                    self.show_cards(cx);
+                }
             }
+            // Panel ustawień pyta przez własne, krótkie połączenie.
+            Message::Update(Update::Device(_)) => {}
             Message::Update(Update::Live(live)) => {
                 self.live = *live;
                 self.editor.remember(&self.live, self.started.elapsed());
@@ -428,8 +498,48 @@ impl Panel {
         self.send(Command::ShowPage(shown));
     }
 
-    pub fn go(&mut self, tab: Tab) {
+    fn tabs(&self) -> Vec<TabEntry> {
+        let model = self.device_model.as_deref();
+        let oled = self.scope.has_screen(model, &self.state) || self.tab == Tab::Screens;
+        self.scope.tabs(self.scope.has_own_page(model), oled)
+    }
+
+    /// Karty ustawień dla otwartej zakładki programu samodzielnego.
+    fn show_cards(&mut self, cx: &mut Context<Self>) {
+        let kinds: &[DeviceKind] = match self.tab {
+            _ if self.embedded => &[],
+            Tab::Headset => &[
+                DeviceKind::Headset,
+                DeviceKind::Microphone,
+                DeviceKind::Speakers,
+            ],
+            Tab::Mouse => &[DeviceKind::Mouse, DeviceKind::Mousepad],
+            Tab::Keyboard => &[DeviceKind::Keyboard],
+            _ => &[],
+        };
+        let embed = |kind: &DeviceKind| {
+            device_panel::embed(crate::device::connected(), Some(kind.id()), cx)
+        };
+        self.cards = kinds.iter().filter_map(embed).collect();
+    }
+
+    /// Karty tego samego panelu ustawień, którego używa hub.
+    pub fn cards(&self) -> Vec<AnyView> {
+        self.cards.clone()
+    }
+
+    /// Pod wspólnymi kartami zostają światła, więc tak nazywamy resztę strony.
+    pub fn page_title(&self, own: &'static str) -> &'static str {
+        if self.embedded {
+            ngine_core::t!("steel.mouse.lighting")
+        } else {
+            own
+        }
+    }
+
+    pub fn go(&mut self, tab: Tab, cx: &mut Context<Self>) {
         self.tab = tab;
+        self.show_cards(cx);
         self.menu = None;
         self.capture = None;
         self.field = None;
@@ -465,14 +575,24 @@ impl Panel {
         self.with_engine(|link| link.send(command));
     }
 
-    pub fn nova(&mut self, setting: NovaSetting) {
-        if let Some(nova) = &mut self.state.nova {
-            let before = nova.clone();
-            nova.assume(setting);
-            if *nova != before {
-                self.send(Command::Nova(setting));
-            }
-        }
+    /// Zapisuje krzywą w korektorze stacji Nova Pro, tak jak przycisk zapisu
+    /// na wspólnych kartach.
+    pub fn transfer_equaliser(&mut self, gains: [f32; 10], cx: &mut Context<Self>) {
+        self.transferred = None;
+        let opened = ngine_ui::selected_device(cx).filter(|_| self.device().is_some());
+        let instance = opened.map(str::to_owned);
+        cx.spawn(async move |panel, cx| {
+            let stored = cx.background_spawn(async move {
+                crate::device::store_equaliser(gains, instance.as_deref())
+            });
+            let result = stored.await;
+            let _ = panel.update(cx, |panel, cx| {
+                panel.transferred = Some(result);
+                device_panel::reload(cx);
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// Odczyt samego profilu i układu. Podgląd nie uruchamia miernika audio
@@ -514,7 +634,7 @@ impl Panel {
     /// Czy ChatMix steruje pokrętło słuchawek spoza rodziny Nova Pro.
     pub fn dialing(&self) -> bool {
         let turned = self.state.headset.as_ref().filter(|h| h.connected);
-        turned.is_some_and(|h| h.dial.is_some()) && self.config.headset.managed
+        turned.is_some_and(|h| h.dial.is_some())
     }
 
     /// Zmienia ustawienia i wysyła je silnikowi, najwyżej raz na klatkę.
@@ -618,14 +738,6 @@ impl Panel {
                     }
                 });
             }
-            Goal::MouseButton(n) if key.down => {
-                self.capture = None;
-                if let Some(known) = KEYS.iter().find(|k| k.vk == key.vk && k.vk != 0) {
-                    self.edit(cx, |config| {
-                        config.mouse.buttons[n] = MouseButton::Key(known.hid);
-                    });
-                }
-            }
             _ => {}
         }
     }
@@ -655,7 +767,7 @@ impl Panel {
         let on = nova.is_some_and(|n| n.connected) || other.is_some_and(|h| h.connected);
         let charging = nova.is_some_and(|n| n.charging) || other.is_some_and(|h| h.charging);
         let level = match (nova, other) {
-            (Some(n), _) if !is_wired(n.model) => Some(n.battery as f32 / 8.0),
+            (Some(n), _) if !is_wired(n.model) => Some(n.battery_percent() as f32 / 100.0),
             (_, Some(h)) => h.battery.map(|b| b as f32 / 100.0),
             _ => None,
         }
@@ -770,6 +882,14 @@ impl Panel {
         }
     }
 
+    fn tab_name(&self, entry: &TabEntry) -> &'static str {
+        match entry.0 {
+            Tab::Mouse | Tab::Keyboard => ngine_core::t!("steel.mouse.lighting"),
+            Tab::Headset => ngine_core::t!("steel.headset.state"),
+            _ => entry.1,
+        }
+    }
+
     fn offline(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
         column()
             .size_full()
@@ -799,6 +919,19 @@ impl Panel {
     }
 }
 
+/// Urządzenia, których pojawienie się zmienia listę kart.
+fn present(state: &State) -> (Vec<u16>, Vec<&str>) {
+    let models = [
+        state.nova.as_ref().map(|n| n.model),
+        state.headset.as_ref().map(|h| h.model),
+        state.headset_lamp,
+        state.keyboard,
+        state.lamp,
+    ];
+    let mice = state.mice.iter().map(|mouse| mouse.instance.as_str());
+    (models.into_iter().flatten().collect(), mice.collect())
+}
+
 impl Render for Panel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.width = window.viewport_size().width / px(1.0);
@@ -807,7 +940,13 @@ impl Render for Panel {
                 .state
                 .gg_running
                 .then(|| banner(ngine_core::t!("steel.panel.conflict")));
-            panel_page()
+            // Osadzone edytory mają już odstępy strony, w której stoją.
+            let frame = if self.embedded {
+                column().gap_4()
+            } else {
+                panel_page()
+            };
+            frame
                 .children(warning_bar)
                 .child(self.page(cx))
                 .into_any_element()
@@ -815,15 +954,23 @@ impl Render for Panel {
             self.offline(cx)
         };
         let page = format!("{:?}", self.tab);
-        let oled = self
-            .scope
-            .has_screen(self.device_model.as_deref(), &self.state);
-        let tabs = self.scope.tabs(oled || self.tab == Tab::Screens);
-        let layout = if tabs.len() == 1 {
+        let tabs = self.tabs();
+        let layout = if self.embedded {
+            let names: Vec<_> = tabs
+                .iter()
+                .map(|entry| (entry.0, self.tab_name(entry)))
+                .collect();
+            let strip = (tabs.len() > 1).then(|| {
+                tiles("steel-tab", self.tab, &names, cx, |panel, tab, cx| {
+                    panel.go(tab, cx)
+                })
+            });
+            column().gap_4().children(strip).child(content)
+        } else if tabs.len() == 1 {
             device_page(page, content)
         } else {
-            let side = sidebar(&tabs, self.tab, cx, |panel, tab, _| panel.go(tab))
-                .status(self.online.then(|| self.status(cx)));
+            let side =
+                sidebar(&tabs, self.tab, cx, Self::go).status(self.online.then(|| self.status(cx)));
             panel_layout(side, page, content)
         };
         layout.track_focus(&self.focus).on_key_down(cx.listener(
@@ -844,7 +991,11 @@ mod tests {
     fn tabs(kind: DeviceKind, name: &str) -> Vec<Tab> {
         let scope = Scope::Device(kind);
         let oled = scope.has_screen(Some(name), &State::default());
-        scope.tabs(oled).into_iter().map(|t| t.0).collect()
+        scope
+            .tabs(scope.has_own_page(Some(name)), oled)
+            .into_iter()
+            .map(|t| t.0)
+            .collect()
     }
 
     #[test]
@@ -860,7 +1011,7 @@ mod tests {
         );
         assert_eq!(tabs(DeviceKind::Mouse, "Rival 5"), [Mouse, Macros, Games]);
         assert_eq!(tabs(DeviceKind::Mousepad, "QcK Prism Cloth M"), [Mouse]);
-        let station = steelngine_core::nova::MODELS[0].1;
+        let station = "Arctis Nova Pro Wireless";
         assert_eq!(
             tabs(DeviceKind::Headset, station),
             [Headset, Screens, Mix, Equalizer, Mic, Games]
@@ -869,8 +1020,17 @@ mod tests {
             tabs(DeviceKind::Headset, "Arctis 5"),
             [Headset, Mix, Equalizer, Mic, Games]
         );
-        assert_eq!(Scope::All.tabs(false).len(), TABS.len());
-        assert_eq!(Scope::Audio.tabs(false).len(), 3);
+        assert_eq!(
+            tabs(DeviceKind::Headset, "Arctis Nova 1"),
+            [Mix, Equalizer, Mic, Games]
+        );
+        assert_eq!(tabs(DeviceKind::Keyboard, "Apex 100"), [Macros, Games]);
+        assert_eq!(
+            tabs(DeviceKind::Mouse, "Aerox 3 Wireless Gen 2"),
+            [Macros, Games]
+        );
+        assert_eq!(Scope::All.tabs(true, false).len(), TABS.len());
+        assert_eq!(Scope::Audio.tabs(true, false).len(), 3);
     }
 
     #[test]

@@ -1,10 +1,13 @@
 //! Klawiatury Apex: kolory, ekran i powrót do fabrycznego efektu.
 //!
-//! Układ pakietów według dokumentacji społeczności (OpenRGB, apex-tux).
+//! Układ pakietów według dokumentacji społeczności (OpenRGB, apex-tux,
+//! steelmc, ggez i OpenMouse).
 
 use crate::config::Rgb;
 use crate::keys::{KEYS, Key};
 use crate::packet::Packet;
+use crate::settings::{Adjustable, Port};
+use crate::{boards, switches};
 
 pub const APEX_7_TKL: u16 = 0x1618;
 
@@ -19,6 +22,18 @@ pub enum Lights {
     Zones(usize),
     /// Pięć części starej Apex.
     Parts,
+    /// Jeden kolor całej klawiatury.
+    Whole(Whole),
+    /// Klawiatura bez kolorów albo bez opisanego sterowania nimi.
+    None,
+}
+
+/// Polecenie koloru dla całej klawiatury.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Whole {
+    M800,
+    /// Apex M650 i M750 TKL. Liczba to długość raportu.
+    Feature(usize),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,16 +102,32 @@ const fn simple(pid: u16, name: &'static str, interface: i32, full: bool, lights
 
 use Codes::*;
 
-pub const MODELS: [Model; 19] = [
+const fn whole(pid: u16, name: &'static str, interface: i32, full: bool, kind: Whole) -> Model {
+    simple(pid, name, interface, full, Lights::Whole(kind))
+}
+
+/// Klawiatura, w której ustawiamy tylko to, co jest we wspólnym panelu.
+const fn dark(pid: u16, name: &'static str, interface: i32, full: bool) -> Model {
+    simple(pid, name, interface, full, Lights::None)
+}
+
+pub const MODELS: [Model; 40] = [
     model(0x161c, "Apex 5", First, true, Screen::Rows),
+    model(0x1650, "Apex 5 (2024)", First, true, Screen::Rows),
     model(0x1612, "Apex 7", First, true, Screen::Rows),
+    model(0x1652, "Apex 7 (2024)", First, true, Screen::Rows),
     model(APEX_7_TKL, "Apex 7 TKL", First, false, Screen::Rows),
     model(0x1610, "Apex Pro", First, true, Screen::Rows),
     model(0x1614, "Apex Pro TKL", Updated(false), false, Screen::Rows),
     model(0x1640, "Apex Pro Gen 3", First, true, Screen::Pages),
+    model(0x161e, "Apex Pro Mini", Second, false, Screen::None),
+    model(0x1648, "Apex Pro Mini Gen 3", Second, false, Screen::None),
     model(0x1634, "Apex 9 TKL", Updated(true), false, Screen::None),
     model(0x1620, "Apex 9 Mini", Updated(true), false, Screen::None),
-    model(0x1628, "Apex Pro TKL 2023", Second, false, Screen::None),
+    // Obie klawiatury przyjmują obraz tym samym poleceniem, ale sprawdzone
+    // źródła podają dla nich różną kolejność bitów.
+    model(0x1628, "Apex Pro TKL 2023", Second, false, Screen::Rows),
+    model(0x1642, "Apex Pro TKL Gen 3", Third, false, Screen::Pages),
     radio(model(
         0x1630,
         "Apex Pro TKL Wireless 2023",
@@ -111,7 +142,6 @@ pub const MODELS: [Model; 19] = [
         false,
         Screen::None,
     )),
-    model(0x1642, "Apex Pro TKL Gen 3", Third, false, Screen::None),
     radio(model(
         0x1644,
         "Apex Pro TKL Wireless Gen 3",
@@ -126,15 +156,63 @@ pub const MODELS: [Model; 19] = [
         false,
         Screen::Parts(0x0c),
     )),
+    dark(0x1624, "Apex Pro Mini Wireless", 3, false),
+    dark(0x1626, "Apex Pro Mini Wireless", 3, false),
     simple(0x161a, "Apex 3", 3, true, Lights::Zones(10)),
     simple(0x1622, "Apex 3 TKL", 1, false, Lights::Zones(8)),
+    simple(0x1616, "Apex 150", 3, true, Lights::Zones(10)),
     simple(0x0616, "Apex M750", 2, true, Lights::Matrix),
+    whole(0x0617, "Apex M750 TKL", 2, false, Whole::Feature(512)),
+    whole(0x0619, "Apex M750 TKL PUBG", 2, false, Whole::Feature(512)),
+    whole(0x0615, "Apex M650", 2, true, Whole::Feature(64)),
+    whole(0x1600, "Apex M800", 0, true, Whole::M800),
+    whole(0x1603, "Apex M800 Dota 2 2015", 0, true, Whole::M800),
+    whole(0x1605, "Apex M800 Dota 2", 0, true, Whole::M800),
+    dark(0x160c, "Apex M400", 0, true),
+    dark(0x1607, "Apex M500", 0, true),
+    dark(0x1609, "Apex M500 Evil Geniuses", 0, true),
+    dark(0x160e, "Apex 100", 0, true),
     simple(0x1202, "Apex (2014)", 0, true, Lights::Parts),
     simple(0x1206, "Apex 350", 0, true, Lights::Parts),
+    simple(0x120a, "OMEN Keyboard", 0, true, Lights::Parts),
+    dark(0x1200, "Apex [RAW]", 0, true),
+    dark(0x1208, "Apex 300", 0, true),
+    dark(0x1204, "Guild Wars 2", 0, true),
 ];
+
+impl Model {
+    pub fn has_lights(&self) -> bool {
+        !matches!(self.lights, Lights::None)
+    }
+}
 
 pub fn find(pid: u16) -> Option<&'static Model> {
     MODELS.iter().find(|m| m.pid == pid)
+}
+
+pub fn adjustable(pid: u16) -> Option<(Port, &'static dyn Adjustable)> {
+    let model = find(pid)?;
+    let port = Port {
+        interface: model.interface,
+        page: 0xffc0,
+    };
+    let settings: &'static dyn Adjustable = match pid {
+        0x161c | 0x1650 => &boards::APEX_5,
+        0x1612 | 0x1652 | APEX_7_TKL => &boards::APEX_7,
+        0x1610 | 0x1614 | 0x1640 => &switches::ApexPro,
+        0x1634 | 0x1620 => &boards::APEX_9,
+        0x161a => &boards::APEX_3,
+        0x1616 => &boards::APEX_150,
+        0x1622 => &boards::APEX_3_TKL,
+        0x0616 | 0x0617 | 0x0619 => &boards::APEX_M750,
+        0x0615 => &boards::APEX_M650,
+        0x1600 | 0x1603 | 0x1605 => &boards::APEX_M800,
+        0x160c | 0x1607 | 0x1609 | 0x160e => &boards::ONE_COLOUR,
+        0x1202 | 0x1206 | 0x120a => &boards::FIVE_ZONES,
+        0x1200 | 0x1208 | 0x1204 => &boards::APEX_RAW,
+        _ => switches::find(pid)?,
+    };
+    Some((port, settings))
 }
 
 /// Klawiatura na kablu i przez radio ma dwa numery, a jedne ustawienia.
@@ -160,7 +238,8 @@ const MATRIX: [u8; 132] = [
 /// litery, blok numeryczny, rząd F, klawisze makr i logo.
 const PARTS: [u8; 5] = [10, 93, 63, 41, 44];
 
-pub const SCREEN_CODE: u8 = 0x61;
+/// Klawisz, od którego klawiatura z jednym kolorem bierze barwę.
+const MIDDLE: u8 = 10;
 
 impl Model {
     /// Czy w ogóle warto pytać o oprogramowanie.
@@ -206,20 +285,20 @@ impl Model {
             ]
             .map(|bytes| Packet::feature(0, bytes).padded(512))
             .to_vec(),
-            Lights::Zones(10) => vec![Packet::write(0, [0x0a, 0, 100]).padded(32)],
-            Lights::Zones(_) => vec![Packet::write(0, [0x23, 0x10]).padded(64)],
             _ => Vec::new(),
         }
     }
 
     /// Klawiatura wraca do efektu ze swojej pamięci.
     pub fn release(&self, codes: Codes) -> Option<Packet> {
+        // Dla modeli Mini żadne źródło nie podaje tego polecenia.
+        let documented = self.lights == Lights::Keys && !matches!(self.pid, 0x161e | 0x1648);
         let code = if codes == Third { 0x41 } else { 0x3b };
-        (self.lights == Lights::Keys).then(|| Packet::write(0, [code]).padded(64))
+        documented.then(|| Packet::write(0, [code]).padded(64))
     }
 
     /// Pary: kod HID i kolor.
-    pub fn colors(&self, colors: &[(u8, Rgb)], codes: Codes) -> Packet {
+    pub fn colors(&self, colors: &[(u8, Rgb)], codes: Codes) -> Vec<Packet> {
         let of = |hid: u8| {
             let known = colors.iter().find(|(key, _)| *key == hid);
             known.map_or(Rgb::default(), |(_, color)| *color)
@@ -231,7 +310,7 @@ impl Model {
                     _ if self.radio => 0x61,
                     _ => 0x40,
                 };
-                let short = matches!(self.pid, 0x1634 | 0x1620);
+                let short = matches!(self.pid, 0x1634 | 0x1620 | 0x161e | 0x1648);
                 let length = if short { 512 } else { 642 };
                 let own =
                     |hid: &u8| self.full || !KEYS.iter().any(|k| k.hid == *hid && k.is_numpad());
@@ -242,7 +321,7 @@ impl Model {
                         bytes[1] += 1;
                     }
                 }
-                Packet::feature(0, bytes).padded(length)
+                vec![Packet::feature(0, bytes).padded(length)]
             }
             Lights::Matrix => {
                 let mut bytes = vec![0, 0, 1, 0x8e, 1, 3, 6, 0x16];
@@ -250,7 +329,7 @@ impl Model {
                     let Rgb(r, g, b) = of(hid);
                     bytes.extend(if hid == 0 { [0xff, 0x32, 0] } else { [r, g, b] });
                 }
-                Packet::feature(0, bytes).padded(512)
+                vec![Packet::feature(0, bytes).padded(512)]
             }
             Lights::Zones(count) => {
                 let mut bytes = if count == 10 {
@@ -267,7 +346,7 @@ impl Model {
                     let Rgb(r, g, b) = near.map_or(Rgb::default(), |key| of(key.hid));
                     bytes.extend([r, g, b]);
                 }
-                Packet::write(0, bytes).padded(if count == 10 { 32 } else { 64 })
+                vec![Packet::write(0, bytes).padded(if count == 10 { 32 } else { 64 })]
             }
             Lights::Parts => {
                 let mut bytes = vec![7, 0];
@@ -275,9 +354,21 @@ impl Model {
                     let Rgb(r, g, b) = of(hid);
                     bytes.extend([r, g, b, FULL_LIGHT]);
                 }
-                Packet::write(0, bytes).padded(32)
+                vec![Packet::write(0, bytes).padded(32)]
             }
+            Lights::Whole(kind) => kind.packets(of(MIDDLE)),
+            Lights::None => Vec::new(),
         }
+    }
+
+    fn returns_screen(&self) -> bool {
+        matches!(self.pid, 0x1628 | 0x1642)
+    }
+
+    /// Oddaje ekran klawiaturze. Pozostałe modele nie mają takiego polecenia.
+    pub fn release_screen(&self) -> Option<Packet> {
+        let packet = || Packet::write(0, [0x1f, 0x82]).padded(64);
+        self.returns_screen().then(packet)
     }
 
     /// Obraz 128 × 40.
@@ -292,10 +383,14 @@ impl Model {
                 }
             }
         }
+        let (command, length): (&[u8], usize) = if self.returns_screen() {
+            (&[0x1f, 0x81], 644)
+        } else {
+            (&[0x61], 642)
+        };
         let whole = |image: Vec<u8>| {
-            let mut bytes = vec![SCREEN_CODE];
-            bytes.extend(image);
-            vec![Packet::feature(0, bytes).padded(642)]
+            let bytes = [command, &image].concat();
+            vec![Packet::feature(0, bytes).padded(length)]
         };
         match self.screen {
             Screen::None => Vec::new(),
@@ -317,6 +412,21 @@ impl Model {
 
 const FULL_LIGHT: u8 = 8;
 
+impl Whole {
+    fn packets(self, Rgb(r, g, b): Rgb) -> Vec<Packet> {
+        match self {
+            Self::M800 => vec![Packet::write(0, [0x30, 0, r, g, b]).padded(32)],
+            Self::Feature(length) => [
+                &[0, 0, 0, 5, 1, 1, 0, 0, r, g, b][..],
+                &[0, 0, 0, 4, 1, 0, 0, 0, 1, 0],
+                &[0, 0, 0, 4, 1, 0, 1, 0, 1, 0],
+            ]
+            .map(|bytes| Packet::feature(0, bytes).padded(length))
+            .to_vec(),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -325,10 +435,12 @@ mod tests {
     fn apex_7_tkl_keeps_the_reports_checked_on_hardware() {
         let apex = find(APEX_7_TKL).unwrap();
         let codes = apex.codes(None);
-        let colors = apex.colors(
-            &[(4, Rgb(1, 2, 3)), (93, Rgb(5, 5, 5)), (41, Rgb(9, 8, 7))],
-            codes,
-        );
+        let colors = apex
+            .colors(
+                &[(4, Rgb(1, 2, 3)), (93, Rgb(5, 5, 5)), (41, Rgb(9, 8, 7))],
+                codes,
+            )
+            .remove(0);
         assert!(colors.feature && colors.raw().len() == 643);
         assert_eq!(colors.raw()[..11], [0, 0x3a, 2, 4, 1, 2, 3, 41, 9, 8, 7]);
         assert_eq!(apex.release(codes).unwrap().raw()[..3], [0, 0x3b, 0]);
@@ -345,7 +457,7 @@ mod tests {
         let many = vec![(4, Rgb(1, 1, 1)); 500];
         let count = |pid| {
             let model = find(pid).unwrap();
-            let packet = model.colors(&many, model.codes(None));
+            let packet = model.colors(&many, model.codes(None)).remove(0);
             (packet.bytes[1], packet.raw().len())
         };
         assert_eq!(count(APEX_7_TKL), (160, 643));
@@ -361,10 +473,10 @@ mod tests {
         assert_eq!(pro.codes(Some(b"\x902.0.0")), Third);
         assert_eq!(pro.codes(Some(b"\x40xyz")), First);
         assert_eq!(find(0x1634).unwrap().codes(None), Second);
-        assert_eq!(pro.colors(&[], Third).bytes[0], 0x40);
+        assert_eq!(pro.colors(&[], Third)[0].bytes[0], 0x40);
         assert_eq!(pro.begin(Third)[0].bytes[0], 0x4b);
         assert_eq!(pro.release(Third).unwrap().bytes[0], 0x41);
-        assert_eq!(find(0x1644).unwrap().colors(&[], Third).bytes[0], 0x61);
+        assert_eq!(find(0x1644).unwrap().colors(&[], Third)[0].bytes[0], 0x61);
     }
 
     #[test]
@@ -375,7 +487,7 @@ mod tests {
             .collect();
         for (pid, count) in [(0x161a, 10), (0x1622, 8)] {
             let model = find(pid).unwrap();
-            let packet = model.colors(&all, First);
+            let packet = model.colors(&all, First).remove(0);
             let reds: Vec<u8> = packet.bytes[2..2 + count * 3]
                 .iter()
                 .step_by(3)
@@ -389,11 +501,11 @@ mod tests {
     fn matrix_and_parts_have_the_documented_length() {
         let red = Rgb(200, 0, 0);
         let all: Vec<_> = KEYS.iter().map(|k| (k.hid, red)).collect();
-        let m750 = find(0x0616).unwrap().colors(&all, First);
+        let m750 = find(0x0616).unwrap().colors(&all, First).remove(0);
         assert_eq!(m750.raw().len(), 513);
         assert_eq!(m750.raw()[3..12], [1, 0x8e, 1, 3, 6, 0x16, 200, 0, 0]);
         assert_eq!(m750.raw()[9 + 3 * 3..12 + 3 * 3], [0xff, 0x32, 0]);
-        let old = find(0x1202).unwrap().colors(&all, First);
+        let old = find(0x1202).unwrap().colors(&all, First).remove(0);
         assert_eq!(old.raw().len(), 33);
         assert_eq!(old.raw()[1..8], [7, 0, 200, 0, 0, 8, 200]);
     }
@@ -407,6 +519,42 @@ mod tests {
         assert_eq!(parts[2].raw()[..7], [0, 0x0c, 1, 160, 0, 80, 0]);
         assert_eq!(parts[2].bytes[6 + 49], 0b10);
         assert!(parts.iter().all(|p| p.raw().len() == 642));
+    }
+
+    #[test]
+    fn wired_tkl_screens_differ_only_in_bit_order() {
+        let frame = |pid| {
+            let model = find(pid).unwrap();
+            assert_eq!(model.release_screen().unwrap().bytes[..2], [0x1f, 0x82]);
+            model.screen(|x, y| (x, y) == (9, 1)).remove(0)
+        };
+        let (rows, pages) = (frame(0x1628), frame(0x1642));
+        for packet in [&rows, &pages] {
+            assert_eq!(packet.bytes[..2], [0x1f, 0x81]);
+            assert_eq!(packet.raw().len(), 645);
+        }
+        assert_eq!(rows.bytes[2 + 17], 0x40);
+        assert_eq!(pages.bytes[2 + 9], 0b10);
+        assert!(find(APEX_7_TKL).unwrap().release_screen().is_none());
+    }
+
+    #[test]
+    fn one_colour_keyboards_take_it_from_the_middle_key() {
+        let colors = [(MIDDLE, Rgb(1, 2, 3))];
+        let m800 = find(0x1600).unwrap().colors(&colors, First);
+        assert_eq!(m800[0].bytes[..5], [0x30, 0, 1, 2, 3]);
+        let m650 = find(0x0615).unwrap().colors(&colors, First);
+        assert_eq!((m650.len(), m650[0].raw().len()), (3, 65));
+        assert_eq!(m650[0].bytes[..11], [0, 0, 0, 5, 1, 1, 0, 0, 1, 2, 3]);
+        assert!(find(0x160e).unwrap().colors(&colors, First).is_empty());
+    }
+
+    #[test]
+    fn every_keyboard_uses_the_shared_panel() {
+        for model in &MODELS {
+            let (port, _) = adjustable(model.pid).unwrap();
+            assert_eq!(port.interface, model.interface, "{}", model.name);
+        }
     }
 
     #[test]

@@ -22,6 +22,20 @@ const IDS: [(u16, u16); 5] = [
     (0x0414, 0xa100),
 ];
 
+const HEADERS: [&str; 11] = [
+    "D_LED",
+    "D_LED1",
+    "D_LED2",
+    "D_LED3",
+    "D_LED4",
+    "D_LED1/D_LED2",
+    "ARGB_V2_1",
+    "ARGB_V2_2",
+    "ARGB_V2_3",
+    "ARGB_V2_4",
+    "ARGB_V2_1/ARGB_V2_3",
+];
+
 /// Odczyt listy obecnych urządzeń PnP. Nie otwiera uchwytu HID ani SMBus.
 pub fn usb_rgb_board_present() -> bool {
     has_usb_rgb_board(&crate::adapters::usb_instances())
@@ -51,15 +65,18 @@ pub(super) struct Zone {
 }
 
 impl Zone {
+    /// Serwer robi to samo dla klientów SDK starszych niż wersja 5.
+    pub fn shrink_to_one_led(&mut self) {
+        let size = self.count.min(1);
+        (self.min, self.max, self.count) = (size, size, size);
+    }
+
     // W 1.0rc2 złącza na B550 GAMING X V2 nazywały się np. "D_LED2 Top".
-    // W 1.1 mają inne indeksy, a nazwy ograniczono do "D_LED2".
+    // W 1.1 mają inne indeksy, a nazwy ograniczono do "D_LED2". Złącza ARGB
+    // drugiej generacji i wyjścia wspólne mają w 1.1 własne nazwy.
     fn header(&self) -> Option<&str> {
         let port = self.name.split_ascii_whitespace().next()?;
-        (self.kind == 1
-            && self.min == 0
-            && self.max > 0
-            && matches!(port, "D_LED" | "D_LED1" | "D_LED2" | "D_LED3" | "D_LED4"))
-        .then_some(port)
+        (self.kind == 1 && self.min == 0 && self.max > 0 && HEADERS.contains(&port)).then_some(port)
     }
 }
 
@@ -293,6 +310,8 @@ mod tests {
         assert_eq!(board.size_for(&connector("D_LED2", 6)), None);
         assert_eq!(board.size_for(&connector("D_LED1", 0)), None);
         assert_eq!(board.size_for(&connector("LED_C1", 0)), None);
+        assert_eq!(connector("D_LED2 + Aux", 0).header(), Some("D_LED2"));
+        assert_eq!(connector("ARGB_V2_3", 0).header(), Some("ARGB_V2_3"));
         for n in 0..data.len() {
             assert!(legacy(&data[..n]).map_or(true, |v| v.is_empty()));
         }

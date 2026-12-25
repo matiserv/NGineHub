@@ -8,6 +8,7 @@ use std::sync::OnceLock;
 #[derive(Default)]
 pub struct HardwareSnapshot {
     usb: OnceLock<Vec<UsbInstance>>,
+    usb_descriptions: OnceLock<Vec<UsbDescription>>,
     gpus: OnceLock<Vec<Adapter>>,
     board: OnceLock<Option<(String, String)>>,
 }
@@ -15,6 +16,12 @@ pub struct HardwareSnapshot {
 impl HardwareSnapshot {
     pub fn usb(&self) -> &[UsbInstance] {
         self.usb.get_or_init(usb_instances)
+    }
+
+    /// Nazwy produktów są potrzebne tylko tam, gdzie wiele marek dzieli
+    /// jeden identyfikator USB.
+    pub fn usb_descriptions(&self) -> &[UsbDescription] {
+        self.usb_descriptions.get_or_init(usb_descriptions)
     }
 
     pub fn gpus(&self) -> &[Adapter] {
@@ -125,6 +132,26 @@ pub struct UsbInstance {
     pub id: String,
 }
 
+/// Urządzenie USB razem z tekstami, które samo podaje systemowi.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UsbDescription {
+    pub usb: UsbInstance,
+    pub product: String,
+    /// Małymi literami. Pusty, gdy urządzenie nie ma numeru.
+    pub serial: String,
+}
+
+impl UsbDescription {
+    /// Nazwa dla numeru USB, którego używa kilka marek. Podaje to, co widzi
+    /// Windows, a model marki tylko ze znakiem zapytania.
+    pub fn possibly(&self, model: &str) -> String {
+        match self.product.trim() {
+            "" => format!("{model}?"),
+            product => format!("{product} ({model}?)"),
+        }
+    }
+}
+
 pub fn present_usb_devices() -> Vec<(u16, u16)> {
     let mut models: Vec<_> = usb_instances()
         .into_iter()
@@ -136,6 +163,76 @@ pub fn present_usb_devices() -> Vec<(u16, u16)> {
 
 #[cfg(windows)]
 pub fn usb_instances() -> Vec<UsbInstance> {
+    parse_usb_list(&present_usb_ids())
+}
+
+/// Windows zapamiętuje te teksty przy podłączeniu, więc nie otwieramy urządzeń.
+#[cfg(windows)]
+pub fn usb_descriptions() -> Vec<UsbDescription> {
+    present_usb_ids()
+        .split(|&unit| unit == 0)
+        .take_while(|id| !id.is_empty())
+        .filter_map(|id| {
+            let id = String::from_utf16(id).ok()?;
+            Some(UsbDescription {
+                usb: physical_usb(&id)?,
+                product: usb_product(&id)?,
+                serial: usb_serial(&id),
+            })
+        })
+        .collect()
+}
+
+#[cfg(not(windows))]
+pub fn usb_descriptions() -> Vec<UsbDescription> {
+    Vec::new()
+}
+
+/// Bez numeru seryjnego Windows wpisuje w to miejsce położenie gniazda ze
+/// znakami "&".
+#[cfg(windows)]
+fn usb_serial(id: &str) -> String {
+    let instance = id.rsplit('\\').next().unwrap_or_default();
+    match instance.contains('&') {
+        true => String::new(),
+        false => instance.to_ascii_lowercase(),
+    }
+}
+
+#[cfg(windows)]
+fn usb_product(id: &str) -> Option<String> {
+    use windows::Win32::Devices::DeviceAndDriverInstallation::{
+        CM_Get_DevNode_PropertyW, CM_LOCATE_DEVNODE_NORMAL, CM_Locate_DevNodeW, CR_SUCCESS,
+    };
+    use windows::Win32::Devices::Properties::{
+        DEVPKEY_Device_BusReportedDeviceDesc, DEVPROP_TYPE_STRING, DEVPROPTYPE,
+    };
+    use windows::core::HSTRING;
+
+    let mut node = 0;
+    let mut text = [0u16; 256];
+    let mut bytes = size_of_val(&text) as u32;
+    let mut kind = DEVPROPTYPE::default();
+    // SAFETY: wszystkie bufory żyją do końca wywołań, a rozmiar jest w bajtach.
+    let found = unsafe {
+        CM_Locate_DevNodeW(&mut node, &HSTRING::from(id), CM_LOCATE_DEVNODE_NORMAL) == CR_SUCCESS
+            && CM_Get_DevNode_PropertyW(
+                node,
+                &DEVPKEY_Device_BusReportedDeviceDesc,
+                &mut kind,
+                Some(text.as_mut_ptr().cast()),
+                &mut bytes,
+                0,
+            ) == CR_SUCCESS
+    };
+    (found && kind == DEVPROP_TYPE_STRING)
+        .then(|| display_name(&text))
+        .flatten()
+}
+
+/// Lista zakończona zerami, dokładnie taka, jaką podaje Windows.
+#[cfg(windows)]
+fn present_usb_ids() -> Vec<u16> {
     use windows::Win32::Devices::DeviceAndDriverInstallation::{
         CM_GETIDLIST_FILTER_ENUMERATOR, CM_GETIDLIST_FILTER_PRESENT, CM_Get_Device_ID_List_SizeW,
         CM_Get_Device_ID_ListW, CR_BUFFER_SMALL, CR_SUCCESS,
@@ -153,7 +250,7 @@ pub fn usb_instances() -> Vec<UsbInstance> {
         }
         let mut ids = vec![0u16; len as usize];
         match unsafe { CM_Get_Device_ID_ListW(w!("USB"), &mut ids, flags) } {
-            CR_SUCCESS => return parse_usb_list(&ids),
+            CR_SUCCESS => return ids,
             CR_BUFFER_SMALL => continue,
             _ => break,
         }
@@ -317,6 +414,27 @@ mod tests {
         assert_ne!(devices[1].id, devices[2].id);
         assert!(devices.iter().all(|d| d.id.len() == 32));
         assert!(usb_instance_for_hid("").is_none());
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn a_port_position_is_not_mistaken_for_a_serial_number() {
+        assert_eq!(usb_serial(r"USB\VID_1234&PID_0001\6&1A2B&0&3"), "");
+        let vial = usb_serial(r"USB\VID_1234&PID_0001\vial:F64C2B3C");
+        assert_eq!(vial, "vial:f64c2b3c");
+    }
+
+    #[test]
+    #[ignore = "Odczyt nazw podłączonych urządzeń z Windows"]
+    fn connected_devices_report_their_names() {
+        let known = usb_instances();
+        let described = usb_descriptions();
+        assert!(!described.is_empty());
+        assert!(described.iter().all(|d| known.contains(&d.usb)));
+        for device in described {
+            let usb = &device.usb;
+            eprintln!("{:04X}:{:04X} {}", usb.vid, usb.pid, device.product);
+        }
     }
 
     #[test]

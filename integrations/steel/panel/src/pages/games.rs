@@ -164,7 +164,7 @@ fn profile(panel: &Panel, n: usize, cx: &mut Cx) -> impl IntoElement + use<> {
         .child(switch(
             id("dpi"),
             ngine_core::t!("steel.game.custom_dpi"),
-            if panel.config.mouse.managed {
+            if panel.config.mouse.has_known_dpi() {
                 ""
             } else {
                 ngine_core::t!("steel.game.enable_mouse")

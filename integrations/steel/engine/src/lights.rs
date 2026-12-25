@@ -697,7 +697,7 @@ mod tests {
         let mouse = mice::find(mice::RIVAL_5).unwrap();
         let first = sample(0.0);
         let colors = first.keys.unwrap();
-        let report = keyboard.colors(&colors, keyboard.codes(None));
+        let report = keyboard.colors(&colors, keyboard.codes(None)).remove(0);
         assert_eq!(report.bytes[0], 0x3a);
         assert!(
             report.bytes[2..]
@@ -770,7 +770,7 @@ mod tests {
             assert_eq!(reports[0].bytes[..6], [0x21, 0xff, 0x03, 255, 40, 0]);
             assert!(first.keys.unwrap().contains(&(26, light.background)));
             let keys = sample(arrival).keys.unwrap();
-            let report = keyboard.colors(&keys, keyboard.codes(None));
+            let report = keyboard.colors(&keys, keyboard.codes(None)).remove(0);
             assert!(
                 report.bytes[2..]
                     .chunks_exact(4)

@@ -1,8 +1,10 @@
 //! Wspólna część silnika, okna i narzędzia testowego: protokół urządzeń,
 //! ustawienia i rozmowa między programami. Sama nie dotyka sprzętu.
 
+pub mod catalog;
 pub mod command;
 pub mod config;
+pub mod controls;
 pub mod gadget;
 pub mod hidpp;
 pub mod icon;
@@ -11,11 +13,12 @@ pub mod keys;
 pub mod lamps;
 pub mod onboard;
 pub mod report;
+pub mod shared;
 
 use serde::{Deserialize, Serialize};
 
 use config::Config;
-use gadget::Gadget;
+use gadget::{Gadget, GadgetSettings, Light};
 use onboard::Stored;
 use report::Report;
 
@@ -184,7 +187,7 @@ pub enum Command {
     Probe,
     Config(Box<Config>),
     /// Zmiana tylko jednego urządzenia z aktualnej sesji.
-    Gadget(String, u64, Box<gadget::GadgetSettings>),
+    Gadget(String, u64, Box<GadgetSettings>),
     Autostart(bool),
     HubAutostart(bool),
     /// Dodaje dodatek do symulatorów ciężarówek albo go usuwa.
@@ -197,7 +200,17 @@ pub enum Command {
     TestLeds,
     /// Zmiana w pamięci urządzenia o tym numerze.
     Onboard(String, u64, OnboardOrder),
+    /// Świeży odczyt egzemplarza o tym identyfikatorze USB. Liczba wraca
+    /// w odpowiedzi, żeby spóźniona nie udawała potwierdzenia zapisu.
+    Read(u64, String),
     Quit,
+}
+
+/// Jedno urządzenie razem z ustawieniami, które silnik mu narzuca.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Reading {
+    pub gadget: Gadget,
+    pub settings: GadgetSettings,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -208,6 +221,8 @@ pub enum OnboardOrder {
     Use(u8),
     /// Przywraca pamięć sprzed pierwszego zapisu.
     Restore,
+    /// Zapisuje na stałe efekt świateł w urządzeniu bez profili.
+    Light(Light),
 }
 
 /// Silnik → okno.
@@ -217,6 +232,9 @@ pub enum Update {
     Config(Box<Config>),
     State(Box<State>),
     Live(Live),
+    /// Odpowiedź na `Command::Read`, tylko dla tego, kto pytał. `None`, gdy
+    /// urządzenia nie ma albo śpi.
+    Reading(u64, Option<Box<Reading>>),
 }
 
 impl Connection {
@@ -229,6 +247,9 @@ impl Connection {
         matches!(self, Self::Ready { live: true, .. })
     }
 }
+
+pub const STARTUP: ngine_core::startup::Startup =
+    ngine_core::startup::Startup::new("LifeNgine", "lifengine-engine.exe", "");
 
 #[cfg(test)]
 mod tests {
@@ -259,6 +280,3 @@ mod tests {
         assert_eq!(known(0xc08b), None);
     }
 }
-
-pub const STARTUP: ngine_core::startup::Startup =
-    ngine_core::startup::Startup::new("LifeNgine", "lifengine-engine.exe", "");

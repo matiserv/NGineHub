@@ -7,7 +7,25 @@ use ngine_core::openrgb::Controller;
 const GPU: u32 = 2; // OpenRGB DeviceType::GPU
 const NVIDIA: u32 = 0x10de;
 const RTX_5070_TI: u32 = 0x2c05;
-const QUERY: &str = "--query-gpu=pci.device_id,pci.sub_device_id,pci.bus_id,temperature.gpu,utilization.gpu,fan.speed,power.draw,memory.used,memory.total,name";
+
+/// Kolumny zapytania nvidia-smi. Nazwa karty jest ostatnia, bo może zawierać
+/// przecinek.
+struct Query {
+    argument: &'static str,
+    columns: usize,
+}
+
+const BASIC_COLUMNS: usize = 9;
+const BASIC: Query = Query {
+    argument: "--query-gpu=pci.device_id,pci.sub_device_id,pci.bus_id,temperature.gpu,utilization.gpu,fan.speed,power.draw,memory.used,memory.total,name",
+    columns: BASIC_COLUMNS + 1,
+};
+/// nvidia-smi odrzuca całe zapytanie z nieznaną kolumną, więc starszy
+/// sterownik dostaje po błędzie krótszą wersję.
+const FULL: Query = Query {
+    argument: "--query-gpu=pci.device_id,pci.sub_device_id,pci.bus_id,temperature.gpu,utilization.gpu,fan.speed,power.draw,memory.used,memory.total,temperature.memory,power.limit,clocks.current.graphics,clocks.current.memory,clocks_throttle_reasons.sw_power_cap,clocks_throttle_reasons.sw_thermal_slowdown,clocks_throttle_reasons.hw_thermal_slowdown,clocks_throttle_reasons.hw_power_brake_slowdown,name",
+    columns: BASIC_COLUMNS + 9,
+};
 const MAX_OUTPUT: usize = 64 * 1024;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -22,6 +40,21 @@ pub struct Gpu {
     pub power_w: Option<f32>,
     pub memory_used_mib: Option<u32>,
     pub memory_total_mib: Option<u32>,
+    /// Większość kart GeForce nie podaje tej temperatury.
+    pub memory_temperature_c: Option<u16>,
+    pub power_limit_w: Option<f32>,
+    pub core_clock_mhz: Option<u32>,
+    pub memory_clock_mhz: Option<u32>,
+    /// Co właśnie obniża zegary. Pusta lista to normalna praca.
+    pub limited_by: Vec<Limit>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Limit {
+    Power,
+    Heat,
+    /// Zewnętrzny sygnał, np. z zasilacza.
+    PowerSupply,
 }
 
 impl Gpu {
@@ -44,6 +77,11 @@ impl Gpu {
             power_w: None,
             memory_used_mib: None,
             memory_total_mib: None,
+            memory_temperature_c: None,
+            power_limit_w: None,
+            core_clock_mhz: None,
+            memory_clock_mhz: None,
+            limited_by: Vec::new(),
         })
     }
 
@@ -61,6 +99,37 @@ impl Gpu {
         }
     }
 
+    /// Kolumny, których nie ma w zapytaniu `BASIC`.
+    fn add_details(&mut self, fields: &[&str]) {
+        let [
+            memory_temperature,
+            limit,
+            core,
+            memory,
+            power,
+            heat,
+            hot_chip,
+            supply,
+        ] = fields
+        else {
+            return;
+        };
+        self.memory_temperature_c = temperature(memory_temperature);
+        self.power_limit_w = scalar(limit);
+        self.core_clock_mhz = core.parse().ok();
+        self.memory_clock_mhz = memory.parse().ok();
+        let active = |field: &str| field == "Active";
+        for (on, reason) in [
+            (active(power), Limit::Power),
+            (active(heat) || active(hot_chip), Limit::Heat),
+            (active(supply), Limit::PowerSupply),
+        ] {
+            if on {
+                self.limited_by.push(reason);
+            }
+        }
+    }
+
     pub fn palit_5070_ti(&self) -> bool {
         self.adapter.device == RTX_5070_TI && self.vendor == "Palit"
     }
@@ -73,6 +142,13 @@ pub enum DetectError {
     Failed,
     InvalidOutput,
 }
+
+/// Karty Palit, które sterownik PalitGPUv2 zgłasza pod nazwą układu.
+/// https://codeberg.org/OpenRGB/OpenRGB/src/tag/release_1.1/Controllers/PalitGPUController/PalitGPUControllerDetect.cpp
+const NVIDIA_NAMED_PALIT: [&str; 2] = [
+    "NVIDIA GeForce RTX 2060 SUPER",
+    "NVIDIA GeForce RTX 2080 SUPER",
+];
 
 /// Identyfikator OpenRGB jest niezależny od telemetrii. Sama obecność
 /// obsługiwanej karty w komputerze nie uprawnia do zmiany koloru innej.
@@ -92,6 +168,9 @@ pub fn matches(controller: &Controller) -> bool {
     };
     // Sterownik PalitGPUv2 w OpenRGB podaje „Palit” również dla Gainward
     // i PNY. Z tego powodu wymagamy nazwy jednej z obsługiwanych marek.
+    if vendor == "Palit" && NVIDIA_NAMED_PALIT.contains(&controller.name.as_str()) {
+        return true;
+    }
     first_word(&controller.name).is_some()
         && (first_word(vendor).is_some()
             || vendor.is_empty()
@@ -100,11 +179,17 @@ pub fn matches(controller: &Controller) -> bool {
 
 /// Wywoływać poza wątkiem interfejsu. Brak kart obu firm to poprawna, pusta lista.
 pub fn detect() -> Result<Vec<Gpu>, DetectError> {
-    let report = query().and_then(|bytes| {
-        let text = std::str::from_utf8(&bytes).map_err(|_| DetectError::InvalidOutput)?;
-        parse(text)
-    });
+    let report = match ask(&FULL) {
+        Err(DetectError::Failed) => ask(&BASIC),
+        report => report,
+    };
     inventory(report, adapters)
+}
+
+fn ask(columns: &Query) -> Result<Vec<Gpu>, DetectError> {
+    let bytes = run(columns)?;
+    let text = std::str::from_utf8(&bytes).map_err(|_| DetectError::InvalidOutput)?;
+    parse(text, columns)
 }
 
 /// DXGI identyfikuje kartę także bez narzędzi NVIDIA. Nie próbujemy łączyć
@@ -124,7 +209,7 @@ fn inventory(
 }
 
 #[cfg(windows)]
-fn query() -> Result<Vec<u8>, DetectError> {
+fn run(query: &Query) -> Result<Vec<u8>, DetectError> {
     use std::io::Read;
     use std::os::windows::process::CommandExt;
     use std::process::{Command, Stdio};
@@ -134,7 +219,7 @@ fn query() -> Result<Vec<u8>, DetectError> {
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let path = nvidia_smi().ok_or(DetectError::Unavailable)?;
     let mut child = Command::new(path)
-        .args([QUERY, "--format=csv,noheader,nounits"])
+        .args([query.argument, "--format=csv,noheader,nounits"])
         .creation_flags(CREATE_NO_WINDOW)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -204,7 +289,7 @@ fn nvidia_smi() -> Option<std::path::PathBuf> {
 }
 
 #[cfg(not(windows))]
-fn query() -> Result<Vec<u8>, DetectError> {
+fn run(_: &Query) -> Result<Vec<u8>, DetectError> {
     Err(DetectError::Unavailable)
 }
 
@@ -219,25 +304,29 @@ fn pci_id(field: &str) -> Option<u32> {
     u32::from_str_radix(hex, 16).ok()
 }
 
-fn parse(text: &str) -> Result<Vec<Gpu>, DetectError> {
+fn parse(text: &str, query: &Query) -> Result<Vec<Gpu>, DetectError> {
     let mut devices = Vec::new();
     let mut valid = false;
     for line in text.lines().filter(|line| !line.trim().is_empty()) {
-        // Nazwa na końcu może zawierać przecinek. Starsze sterowniki potrafią
-        // też wypisać osobny wiersz ostrzeżenia przed właściwymi wynikami.
-        let mut fields = line.splitn(10, ',').map(str::trim);
+        // Starsze sterowniki potrafią wypisać osobny wiersz ostrzeżenia
+        // przed właściwymi wynikami.
+        let fields: Vec<_> = line.splitn(query.columns, ',').map(str::trim).collect();
+        if fields.len() != query.columns {
+            continue;
+        }
         let [
-            Some(device),
-            Some(subsystem),
-            Some(bus),
-            Some(temp),
-            Some(load),
-            Some(fan),
-            Some(power),
-            Some(used),
-            Some(total),
-            Some(name),
-        ] = std::array::from_fn(|_| fields.next())
+            device,
+            subsystem,
+            bus,
+            temp,
+            load,
+            fan,
+            power,
+            used,
+            total,
+            details @ ..,
+            name,
+        ] = &fields[..]
         else {
             continue;
         };
@@ -264,32 +353,35 @@ fn parse(text: &str) -> Result<Vec<Gpu>, DetectError> {
         }) {
             return Err(DetectError::InvalidOutput);
         }
-        let scalar = |field: &str| {
-            field
-                .parse::<f32>()
-                .ok()
-                .filter(|x| x.is_finite() && *x >= 0.0)
-        };
         let percent = |field| {
             scalar(field)
                 .filter(|x| *x <= 100.0)
                 .map(|x| x.round() as u8)
         };
-        gpu.pci_bus_id = Some(bus.into());
-        gpu.temperature_c = scalar(temp)
-            .filter(|x| *x <= 200.0)
-            .map(|x| x.round() as u16);
+        gpu.pci_bus_id = Some((*bus).into());
+        gpu.temperature_c = temperature(temp);
         gpu.utilization_percent = percent(load);
         gpu.fan_percent = percent(fan);
         gpu.power_w = scalar(power);
         gpu.memory_used_mib = used.parse().ok();
         gpu.memory_total_mib = total.parse().ok();
+        gpu.add_details(details);
         devices.push(gpu);
     }
     if !valid && !text.trim().is_empty() {
         return Err(DetectError::InvalidOutput);
     }
     Ok(devices)
+}
+
+fn scalar(field: &str) -> Option<f32> {
+    let number = field.parse::<f32>().ok()?;
+    (number.is_finite() && number >= 0.0).then_some(number)
+}
+
+fn temperature(field: &str) -> Option<u16> {
+    let degrees = scalar(field)?;
+    (degrees <= 200.0).then_some(degrees.round() as u16)
 }
 
 fn valid_bus(bus: &str) -> bool {
@@ -323,7 +415,7 @@ mod tests {
         let rows = "0x248410DE, 0x146B10B0, 00000000:01:00.0, 31.52, 4, 30, 39.07, 3687, 8192, NVIDIA GeForce RTX 3070\r\n\
                     0x2C0510DE, 0xF3201569, 00000000:07:00.0, 32.42, 0, N/A, 19.3, 812, 16303, NVIDIA GeForce RTX 5070 Ti\r\n\
                     0x2C0510DE, 0x10B01458, 00000000:09:00.0, 34, 3, 12, 24.9, 12, 16303, NVIDIA GeForce RTX 5070 Ti";
-        let cards = parse(rows).unwrap();
+        let cards = parse(rows, &BASIC).unwrap();
         assert_eq!(cards.len(), 2);
         assert_eq!(cards[0].vendor, "Gainward");
         assert_eq!(cards[0].temperature_c, Some(32));
@@ -338,32 +430,53 @@ mod tests {
     #[test]
     fn missing_metrics_are_not_zero_and_an_invalid_row_is_not_a_board() {
         let row = "0x248410de, 0x146b10b0, 0000:01:00.0, N/A, 105, -2, NaN, N/A, 8192, NVIDIA GPU";
-        let cards = parse(row).unwrap();
+        let cards = parse(row, &BASIC).unwrap();
         assert_eq!(cards[0].temperature_c, None);
         assert_eq!(cards[0].utilization_percent, None);
         assert_eq!(cards[0].power_w, None);
         assert_eq!(cards[0].memory_used_mib, None);
-        assert_eq!(parse("N/A"), Err(DetectError::InvalidOutput));
+        assert_eq!(parse("N/A", &BASIC), Err(DetectError::InvalidOutput));
         for bad in ["0000.01:00.0", "0000:01:20.0", "0000:01:00.8"] {
             assert_eq!(
-                parse(&row.replace("0000:01:00.0", bad)),
+                parse(&row.replace("0000:01:00.0", bad), &BASIC),
                 Err(DetectError::InvalidOutput)
             );
         }
         assert_eq!(
-            parse(&row.replace("146b10b0", "10b0")),
+            parse(&row.replace("146b10b0", "10b0"), &BASIC),
             Err(DetectError::InvalidOutput)
         );
         assert_eq!(
-            parse(&format!("{row}\n{row}")),
+            parse(&format!("{row}\n{row}"), &BASIC),
             Err(DetectError::InvalidOutput)
         );
-        assert!(parse(&row.replace("10b0", "10de")).unwrap().is_empty());
         assert!(
-            parse(&row.replace("248410de", "24841002"))
+            parse(&row.replace("10b0", "10de"), &BASIC)
                 .unwrap()
                 .is_empty()
         );
+        assert!(
+            parse(&row.replace("248410de", "24841002"), &BASIC)
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn full_query_adds_limits_and_clocks_but_not_missing_values() {
+        for query in [&BASIC, &FULL] {
+            assert_eq!(query.argument.split(',').count(), query.columns);
+        }
+        let row = "0x2C0510DE, 0xF3201569, 00000000:07:00.0, 72, 99, 60, 299.5, 812, 16303, \
+                   N/A, 300.00, 2452, 14001, Active, Not Active, Active, Not Active, \
+                   NVIDIA GeForce RTX 5070 Ti, OEM";
+        let card = parse(row, &FULL).unwrap().remove(0);
+        assert_eq!(card.adapter.name, "NVIDIA GeForce RTX 5070 Ti, OEM");
+        assert_eq!(card.memory_temperature_c, None);
+        assert_eq!(card.power_limit_w, Some(300.0));
+        assert_eq!(card.core_clock_mhz, Some(2452));
+        assert_eq!(card.memory_clock_mhz, Some(14001));
+        assert_eq!(card.limited_by, [Limit::Power, Limit::Heat]);
     }
 
     #[test]
@@ -418,6 +531,12 @@ mod tests {
         controller.vendor = "Palit Microsystems".into();
         assert!(matches(&controller));
         controller.name = "PNY GeForce RTX 3070".into();
+        assert!(!matches(&controller));
+        controller.name = "NVIDIA GeForce RTX 2060 SUPER".into();
+        controller.vendor = "Palit".into();
+        assert!(matches(&controller));
+        // Ta sama nazwa od NvAPI nie wskazuje producenta karty.
+        controller.vendor = "NVIDIA".into();
         assert!(!matches(&controller));
         controller.name = "RTX 3070".into();
         controller.vendor.clear();

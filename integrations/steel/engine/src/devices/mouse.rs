@@ -9,17 +9,25 @@ use std::time::{Duration, Instant};
 use ngine_core::adapters::usb_instance_for_hid;
 use ngine_core::hid::{HidDevice, HidResult};
 use steelngine_core::ConnectedMouse;
-use steelngine_core::config::{Mouse, Rgb};
+use steelngine_core::config::Rgb;
 use steelngine_core::mice::{self, Profile};
+use steelngine_core::packet::Packet;
 
-use super::{Found, GAP, Line, RETRY, fit, found, open_one};
+use super::{Found, GAP, Line, Question, RETRY, fit, found, open_one};
 
 const BATTERY: Duration = Duration::from_secs(60);
+/// Rival 5 potrafi sama zapisać kolory, więc dostaje najwyżej 10 klatek
+/// na sekundę.
+const GENTLE_FRAME: Duration = Duration::from_millis(100);
+const RIVAL_5_DESTINY: u16 = 0x183e;
 
 pub enum Command {
-    Apply(u64, Box<Mouse>),
+    /// Ustawienia do pamięci ulotnej: czułość na czas gry albo profil
+    /// ze starszego pliku. Nigdy nie zapisują się na stałe.
+    Setup(u64, Vec<Packet>),
     Colors(u64, Vec<Rgb>),
     Release(u64),
+    Ask(Question),
     Quit,
 }
 
@@ -60,7 +68,7 @@ fn collections<'a>(
 
 #[derive(Default)]
 struct Pending {
-    settings: Option<Box<Mouse>>,
+    setup: Vec<Packet>,
     colors: Option<Vec<Rgb>>,
     release: bool,
 }
@@ -68,7 +76,7 @@ struct Pending {
 impl Pending {
     fn accept(&mut self, session: u64, command: Command) {
         match command {
-            Command::Apply(to, mouse) if session == to => self.settings = Some(mouse),
+            Command::Setup(to, packets) if session == to => self.setup = packets,
             Command::Colors(to, colors) if session == to => self.colors = Some(colors),
             Command::Release(to) if session == to => {
                 self.colors = None;
@@ -87,6 +95,10 @@ struct Connection {
     next_packet: Instant,
     battery_at: Option<Instant>,
     shown: Option<Vec<Rgb>>,
+    /// W pamięci ulotnej mogła zostać ostatnia klatka animacji.
+    repainted: bool,
+    /// Najwcześniejsza chwila następnej zmiany kolorów.
+    frame_at: Instant,
     pending: Pending,
 }
 
@@ -111,27 +123,38 @@ impl Connection {
             next_packet: Instant::now(),
             battery_at: profile.battery_query().map(|_| Instant::now()),
             shown: None,
+            repainted: false,
+            frame_at: Instant::now(),
             pending: Pending::default(),
         })
     }
 
-    fn flush(&mut self, emit: &impl Fn(Event)) -> HidResult<()> {
-        let pid = self.mouse.pid;
-        let gap = if pid == mice::RIVAL_5 {
-            Duration::ZERO
-        } else {
-            GAP
-        };
-        let mut line = Line::new(&self.device, gap);
-        line.ready = self.next_packet;
-        let pending = std::mem::take(&mut self.pending);
-        if let Some(mouse) = pending.settings
-            && mouse.model == mice::family(pid)
-        {
-            // Profile utrwala plik SteelNgine. Przełączenie egzemplarza,
-            // gry lub ponowne podłączenie nie zapisuje pamięci myszy.
-            line.send_all(&self.profile.setup(&mouse))?;
+    /// Zapis utrwala także światła, więc klatkę animacji zastępuje na ten czas
+    /// stały kolor.
+    fn answer(&mut self, question: Question) -> HidResult<()> {
+        let mut line = line_to(&self.device, &self.mouse, self.next_packet);
+        let repaint = self.repainted && question.writes();
+        if repaint {
+            let still = vec![question.still.unwrap_or_default(); self.profile.zones.len()];
+            // Zerwane połączenie wykryje samo pytanie i odpowie panelowi.
+            let _ = line.send_all(&self.profile.colors(&still, None));
         }
+        question.answer(&mut line);
+        if let Some(colors) = self.shown.as_ref().filter(|_| repaint) {
+            line.send_all(&self.profile.colors(colors, None))?;
+        }
+        self.next_packet = line.ready;
+        Ok(())
+    }
+
+    fn flush(&mut self, emit: &impl Fn(Event)) -> HidResult<()> {
+        let mut pending = std::mem::take(&mut self.pending);
+        if Instant::now() < self.frame_at {
+            // Liczy się tylko ostatnia klatka, więc poczeka na swoją kolej.
+            self.pending.colors = pending.colors.take();
+        }
+        let mut line = line_to(&self.device, &self.mouse, self.next_packet);
+        line.send_all(&pending.setup)?;
         if pending.release {
             self.shown = None;
         }
@@ -143,6 +166,10 @@ impl Connection {
             }
             line.send_all(&self.profile.colors(&colors, self.shown.as_deref()))?;
             self.shown = Some(colors);
+            self.repainted = true;
+            if matches!(self.mouse.pid, mice::RIVAL_5 | RIVAL_5_DESTINY) {
+                self.frame_at = Instant::now() + GENTLE_FRAME;
+            }
         }
         if self.battery_at.is_some_and(|at| Instant::now() >= at) {
             let battery = read_battery(&mut line, self.profile)?;
@@ -164,6 +191,17 @@ impl Connection {
         self.next_packet = line.ready;
         Ok(())
     }
+}
+
+fn line_to<'a>(device: &'a HidDevice, mouse: &ConnectedMouse, ready: Instant) -> Line<'a> {
+    let gap = if mouse.pid == mice::RIVAL_5 {
+        Duration::ZERO
+    } else {
+        GAP
+    };
+    let mut line = Line::new(device, gap);
+    line.ready = ready;
+    line
 }
 
 pub fn spawn(emit: impl Fn(Event) + Send + 'static) -> (Sender<Command>, JoinHandle<()>) {
@@ -203,14 +241,21 @@ fn run(rx: Receiver<Command>, emit: impl Fn(Event)) {
             publish(&connected, &emit);
         }
 
-        let first = rx.recv_timeout(scan_at.saturating_duration_since(Instant::now()));
+        let waiting = connected.values().filter(|c| c.pending.colors.is_some());
+        let wake_at = waiting.map(|c| c.frame_at).fold(scan_at, Instant::min);
+        let first = rx.recv_timeout(wake_at.saturating_duration_since(Instant::now()));
         if matches!(first, Err(RecvTimeoutError::Disconnected)) {
             return;
         }
+        let mut questions = Vec::new();
         // Ograniczony pakiet zmian gwarantuje skan hotplug także przy animacji.
         for command in first.into_iter().chain(rx.try_iter()).take(128) {
             let target = match command {
-                Command::Apply(id, _) | Command::Colors(id, _) | Command::Release(id) => id,
+                Command::Setup(id, _) | Command::Colors(id, _) | Command::Release(id) => id,
+                Command::Ask(question) => {
+                    questions.push(question);
+                    continue;
+                }
                 Command::Quit => return,
             };
             if let Some(current) = connected.values_mut().find(|c| c.mouse.session == target) {
@@ -219,6 +264,18 @@ fn run(rx: Receiver<Command>, emit: impl Fn(Event)) {
         }
         let count = connected.len();
         connected.retain(|_, current| current.flush(&emit).is_ok());
+        for question in questions {
+            // Każda podłączona mysz ma tu swoje połączenie, więc brak wpisu
+            // oznacza, że właśnie zniknęła albo jeszcze się nie zgłosiła.
+            let id = question.request.instance.clone();
+            let Some(current) = connected.get_mut(&id) else {
+                question.answer_alone();
+                continue;
+            };
+            if current.answer(question).is_err() {
+                connected.remove(&id);
+            }
+        }
         if connected.len() != count {
             publish(&connected, &emit);
         }
@@ -242,7 +299,7 @@ fn read_battery(line: &mut Line, profile: &Profile) -> HidResult<Option<(u8, boo
         }
     }
     // Odpowiedź odczytujemy sami.
-    line.send(&steelngine_core::packet::Packet {
+    line.send(&Packet {
         reply: false,
         ..query
     })?;
@@ -284,16 +341,16 @@ mod tests {
     #[test]
     fn replug_rejects_all_commands_of_old_session_even_when_pid_matches() {
         let mut pending = Pending::default();
-        pending.accept(2, Command::Apply(1, Box::default()));
+        pending.accept(2, Command::Setup(1, vec![Packet::default()]));
         pending.accept(2, Command::Colors(1, vec![Rgb(1, 2, 3)]));
         pending.accept(2, Command::Release(1));
-        assert!(pending.settings.is_none());
+        assert!(pending.setup.is_empty());
         assert!(pending.colors.is_none());
         assert!(!pending.release);
-        pending.accept(2, Command::Apply(2, Box::default()));
+        pending.accept(2, Command::Setup(2, vec![Packet::default()]));
         pending.accept(2, Command::Colors(2, vec![Rgb(3, 2, 1)]));
         pending.accept(2, Command::Release(1));
-        assert_eq!(pending.settings.unwrap().model, mice::RIVAL_5);
+        assert_eq!(pending.setup.len(), 1);
         assert_eq!(pending.colors.unwrap(), [Rgb(3, 2, 1)]);
     }
 }

@@ -11,10 +11,14 @@ use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use ngine_core::adapters::usb_instance_for_hid;
+use ngine_core::device::Error;
 use ngine_core::hid;
 use ngine_core::hid::{HidDevice, HidResult};
+use steelngine_core::catalog;
+use steelngine_core::config::Rgb;
 use steelngine_core::packet::Packet;
-use steelngine_core::{headsets, keyboards, lamps, mice, nova};
+use steelngine_core::settings::{self, Action, Port, Reading, Request, Wire};
 
 const VENDOR: u16 = 0x1038;
 const RETRY: Duration = Duration::from_secs(2);
@@ -117,25 +121,51 @@ fn fit(found: &Found, interface: i32, page: u16) -> Option<u8> {
     }
 }
 
+impl Found {
+    /// Identyfikator USB egzemplarza, do którego należy kolekcja.
+    fn instance(&self) -> Option<String> {
+        usb_instance_for_hid(self.path.to_str().ok()?)
+    }
+}
+
+/// Otwarta kolekcja i egzemplarz, do którego należy.
+struct Opened {
+    device: HidDevice,
+    instance: Option<String>,
+}
+
 fn open_one(found: &Found) -> Option<HidDevice> {
     hid::open_path(found.path.to_str().ok()?).ok()
 }
 
+fn open_with_instance(found: &Found) -> Option<Opened> {
+    Some(Opened {
+        device: open_one(found)?,
+        instance: found.instance(),
+    })
+}
+
 /// Kolekcja, przez którą urządzenie przyjmuje polecenia.
-fn open(pid: u16, interface: i32, page: u16) -> Option<HidDevice> {
-    let found = found();
-    let best = found
-        .iter()
-        .filter(|f| f.pid == pid)
-        .filter_map(|f| Some((fit(f, interface, page)?, f)))
-        .min_by_key(|(fit, _)| *fit)?;
-    open_one(best.1)
+fn open(pid: u16, interface: i32, page: u16) -> Option<Opened> {
+    open_with_instance(best(&found(), pid, interface, page)?)
+}
+
+fn best(found: &[Found], pid: u16, interface: i32, page: u16) -> Option<&Found> {
+    let ranked = found.iter().filter(|f| f.pid == pid);
+    let ranked = ranked.filter_map(|f| Some((fit(f, interface, page)?, f)));
+    ranked.min_by_key(|(fit, _)| *fit).map(|(_, found)| found)
 }
 
 /// Dokładnie ta kolekcja albo żadna.
-fn open_exact(pid: u16, interface: Option<i32>, page: u16) -> Option<HidDevice> {
+fn open_exact(pid: u16, interface: Option<i32>, page: u16) -> Option<Opened> {
     let same =
         |f: &&Found| f.pid == pid && f.page == page && interface.is_none_or(|n| n == f.interface);
+    open_with_instance(found().iter().find(same)?)
+}
+
+/// Druga kolekcja tego samego egzemplarza.
+fn open_sibling(of: &Opened, pid: u16, page: u16) -> Option<HidDevice> {
+    let same = |f: &&Found| f.pid == pid && f.page == page && f.instance() == of.instance;
     open_one(found().iter().find(same)?)
 }
 
@@ -149,13 +179,7 @@ fn plugged(models: impl IntoIterator<Item = u16>) -> Option<u16> {
 
 /// Podłączone urządzenia, których nie ma w żadnej z naszych tabel.
 pub fn unknown() -> Vec<(u16, String)> {
-    let known = |pid: u16| {
-        mice::find(pid).is_some()
-            || keyboards::find(pid).is_some()
-            || lamps::find(pid).is_some()
-            || headsets::find(pid).is_some()
-            || nova::name(pid).is_some()
-    };
+    let known = |pid: u16| catalog::name(pid).is_some();
     let mut list: Vec<(u16, String)> = Vec::new();
     for found in found() {
         if !known(found.pid) && list.iter().all(|(pid, _)| *pid != found.pid) {
@@ -196,9 +220,87 @@ impl<'a> Line<'a> {
     }
 }
 
+impl Wire for Line<'_> {
+    fn send(&mut self, packet: &Packet) -> Result<(), Error> {
+        Line::send(self, packet).map_err(|_| Error::Unavailable)
+    }
+
+    fn receive(&mut self, timeout: Duration) -> Result<Option<Vec<u8>>, Error> {
+        let mut buffer = [0; 64];
+        let read = self
+            .device
+            .read_timeout(&mut buffer, timeout.as_millis() as i32)
+            .map_err(|_| Error::Unavailable)?;
+        Ok((read > 0).then(|| buffer[..read].to_vec()))
+    }
+
+    fn release(&self) -> u16 {
+        let info = self.device.get_device_info();
+        info.map_or(0, |info| info.release_number())
+    }
+
+    fn pause(&mut self, time: Duration) {
+        thread::sleep(time);
+    }
+}
+
+/// Pytanie panelu o ustawienia jednego egzemplarza. Trafia do wątku, który
+/// trzyma jego uchwyt, żeby odpowiedzi nie mieszały się ze światłami i ekranem.
+pub struct Question {
+    pub pid: u16,
+    pub request: Request,
+    /// Stały kolor, który może trafić do pamięci razem z ustawieniami, zamiast
+    /// przypadkowej klatki animacji.
+    pub still: Option<Rgb>,
+    pub reply: Box<dyn FnOnce(Request, Result<Reading, Error>) + Send>,
+}
+
+impl Question {
+    fn is_for(&self, instance: Option<&str>) -> bool {
+        instance == Some(&self.request.instance)
+    }
+
+    /// Czy odpowiedź może zmienić pamięć urządzenia.
+    fn writes(&self) -> bool {
+        matches!(self.request.action, Action::Write { .. })
+    }
+
+    fn answer(self, line: &mut Line) {
+        let result = settings::find(self.pid)
+            .ok_or(Error::Unavailable)
+            .and_then(|(_, model)| settings::perform(model, line, &self.request.action));
+        (self.reply)(self.request, result);
+    }
+
+    /// Otwiera wskazany egzemplarz tylko na czas rozmowy. Dotyczy urządzeń
+    /// bez własnego wątku i drugiego z dwóch takich samych.
+    pub fn answer_alone(self) {
+        thread::spawn(move || {
+            let port = settings::find(self.pid).map(|(port, _)| port);
+            match port.and_then(|port| open_instance(self.pid, &self.request.instance, port)) {
+                Some(device) => self.answer(&mut Line::new(&device, GAP)),
+                None => (self.reply)(self.request, Err(Error::Unavailable)),
+            }
+        });
+    }
+}
+
+fn open_instance(pid: u16, instance: &str, port: Port) -> Option<HidDevice> {
+    let mut found = found();
+    found.retain(|f| f.pid == pid && f.instance().as_deref() == Some(instance));
+    open_one(best(&found, pid, port.interface, port.page)?)
+}
+
+/// Model podłączony pod tym identyfikatorem USB.
+pub fn model_of(instance: &str) -> Option<u16> {
+    let same = |f: &Found| f.instance().as_deref() == Some(instance);
+    found().into_iter().find(same).map(|f| f.pid)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use steelngine_core::{gadgets, headsets, keyboards, lamps, mice, nova};
 
     fn at(interface: i32, page: u16, usage: u16) -> Found {
         Found {
@@ -232,12 +334,17 @@ mod tests {
 
     #[test]
     fn no_model_belongs_to_two_threads() {
-        let all = mice::profiles().iter().flat_map(|p| &p.models).map(|m| m.0);
-        for pid in all {
-            assert!(keyboards::find(pid).is_none() && headsets::find(pid).is_none());
-        }
-        for model in &headsets::MODELS {
-            assert!(nova::name(model.pid).is_none() && keyboards::find(model.pid).is_none());
+        for pid in 0..=u16::MAX {
+            let owners = [
+                mice::find(pid).is_some(),
+                keyboards::find(pid).is_some(),
+                headsets::find(pid).is_some(),
+                nova::find(pid).is_some(),
+                lamps::find(pid).is_some_and(|model| !model.is_headset()),
+                gadgets::find(pid).is_some(),
+            ];
+            let count = owners.iter().filter(|owns| **owns).count();
+            assert!(count <= 1, "{pid:04x}");
         }
     }
 }

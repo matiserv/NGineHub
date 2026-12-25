@@ -46,7 +46,8 @@ pub fn page(panel: &Panel, cx: &mut Cx) -> AnyElement {
         .child(shortcuts(panel, cx))
         .child(
             card_with(ngine_core::t!("steel.macro.title"), add)
-                .child(hint(ngine_core::t!("steel.macro.warning"))),
+                .child(hint(ngine_core::t!("steel.macro.warning")))
+                .child(hint(ngine_core::t!("steel.mouse.macro_hint"))),
         )
         .children(entries)
         .into_any_element()

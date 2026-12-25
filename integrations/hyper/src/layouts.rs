@@ -72,6 +72,17 @@ pub const RISE_75: [u8; 103] = [
     255,
 ];
 
+/// Origins 2 65. Kolejność diod z OpenRGB, położenie z szerokości klawiszy.
+pub const ORIGINS_2_65: [u8; 74] = [
+    0, 17, 34, 51, 68, 85, 102, 119, 136, 153, 170, 187, 204, 230, 255, 4, 26, 42, 60, 76, 94, 110,
+    128, 144, 162, 178, 196, 212, 234, 255, 6, 30, 47, 64, 81, 98, 115, 132, 149, 166, 183, 200,
+    217, 236, 255, 2, 38, 55, 72, 89, 106, 123, 140, 157, 174, 191, 215, 238, 128, 255, 2, 21, 25,
+    48, 128, 77, 116, 155, 128, 182, 200, 219, 237, 255,
+];
+
+/// Eve 1800: dziesięć stref od lewej do prawej.
+pub const EVE_1800: [u8; 10] = [0, 28, 57, 85, 113, 142, 170, 198, 227, 255];
+
 /// Alloy Elite RGB, klawisze.
 pub const ELITE: [u8; 144] = [
     0, 0, 3, 4, 7, 2, 166, 142, 130, 106, 112, 115, 109, 149, 128, 181, 24, 12, 18, 20, 15, 16,
@@ -157,16 +168,22 @@ pub const SURGE: [u8; 33] = {
     leds
 };
 
-/// FURY Ultra: listwa dookoła podkładki.
-pub const FURY_ULTRA: [u8; 20] = {
-    let mut leds = [0; 20];
+/// Fala obiega listwę dookoła.
+const fn around<const LEDS: usize>() -> [u8; LEDS] {
+    let mut leds = [0; LEDS];
     let mut led = 0;
-    while led < leds.len() {
-        leds[led] = (led * 255 / leds.len()) as u8;
+    while led < LEDS {
+        leds[led] = (led * 255 / LEDS) as u8;
         led += 1;
     }
     leds
-};
+}
+
+/// FURY Ultra: listwa dookoła podkładki.
+pub const FURY_ULTRA: [u8; 20] = around();
+
+/// Stacja Cloud Alpha 2: pierścień od dołu, zgodnie z ruchem wskazówek.
+pub const DOCK: [u8; 21] = around();
 
 #[cfg(test)]
 mod tests {

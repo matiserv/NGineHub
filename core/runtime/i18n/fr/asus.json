@@ -1,0 +1,13 @@
+{
+  "asus.summary": "Matériel ASUS, ROG et TUF Gaming : réglages et éclairage.",
+  "asus.lift_off.low": "Basse",
+  "asus.lift_off.high": "Plus haute",
+  "asus.light.battery": "Niveau de batterie",
+  "asus.light.quicksand": "Sables mouvants",
+  "asus.light.current": "Courant",
+  "asus.zones_differ": "Les zones lumineuses ont actuellement des effets différents. Toute modification les rendra identiques.",
+  "asus.equaliser.own": "Bandes ci-dessous",
+  "asus.voice.tones": "Sons seulement",
+  "asus.voice.english": "Anglais",
+  "asus.voice.chinese": "Chinois"
+}

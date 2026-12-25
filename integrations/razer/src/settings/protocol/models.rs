@@ -1,202 +1,369 @@
-//! Każda lista PID opisuje konkretną cechę protokołu USB. Wersje
-//! przewodowe i odbiorniki mają oddzielne wpisy. Źródła w docs/razer-settings.md.
-use super::{Collection, Feature, Model, Polling};
-use Collection::*;
+//! Każda lista PID opisuje jedną cechę protokołu USB. Wersje przewodowe
+//! i odbiorniki mają oddzielne wpisy. Źródła w docs/razer-settings.md.
 
-impl Model {
-    pub fn from_pid(pid: u16) -> Option<Self> {
-        let mouse = |max_dpi, transaction| Self {
-            feature: Feature::Mouse { max_dpi },
-            transaction,
-            polling: Polling::for_mouse(pid, transaction),
-            collection: match pid {
-                0x00e7 | 0x00e8 => NagaV3,
-                0x0032 | 0x0034 | 0x0040 | 0x0048 | 0x004f | 0x0054 | 0x005b | 0x005e | 0x0062
-                | 0x0077 | 0x0080 | 0x0083 | 0x0094 | 0x009a | 0x009c | 0x009e | 0x009f
-                | 0x00a1 | 0x00a5 | 0x00a6 | 0x00b2 | 0x00b4 | 0x00b6 | 0x00b7 | 0x00b8
-                | 0x00be | 0x00bf | 0x00c0 | 0x00c1 | 0x00c2 | 0x00c3 | 0x00c4 | 0x00c5
-                | 0x00c7 | 0x00c8 | 0x00d0 | 0x00d1 | 0x00d3 | 0x00d4 => Interface(0),
-                0x0096 => Interface(3),
-                0x0099 | 0x00cb => Consumer,
-                _ => Mouse,
-            },
-            wait_ms: match pid {
-                0x00e7 | 0x00e8 => 35,
-                0x006f | 0x0070 | 0x0072 | 0x0073 | 0x0077 | 0x0080 | 0x0083 | 0x0086 | 0x0088
-                | 0x0090 | 0x009a | 0x009c | 0x00a5 | 0x00a6 | 0x00a7 | 0x00a8 | 0x00af
-                | 0x00b0 | 0x00b4 | 0x00b6 | 0x00b7 | 0x00b9 | 0x00be | 0x00bf | 0x00c0
-                | 0x00c2 | 0x00c3 | 0x00c4 | 0x00c5 | 0x00c7 | 0x00c8 | 0x00cc | 0x00cd
-                | 0x00d0 | 0x00d1 | 0x00d3 | 0x00d4 | 0x00d6 | 0x00d7 => 31,
-                0x007a | 0x007b | 0x007c | 0x007d | 0x009e | 0x009f | 0x00b8 | 0x00c1 => 60,
-                0x0062 | 0x0094 => 400,
-                _ => 1,
-            },
-        };
-        let keyboard = |collection| {
-            let temporary = matches!(pid, 0x026b | 0x026c);
-            Self {
-                feature: Feature::Game {
-                    storage: u8::from(!temporary),
-                },
-                transaction: if temporary { 0x1f } else { 0xff },
-                polling: Polling::None,
-                wait_ms: match pid {
-                    0x025c | 0x0271 | 0x0290 | 0x0296 | 0x02ba | 0x02d2 | 0x02d5 => 5,
-                    _ => 1,
-                },
-                collection,
-            }
-        };
-        Some(match pid {
-            0x0024 | 0x0025 | 0x006e | 0x0071 | 0x0098 => mouse(6400, 0xff),
-            0x0032 | 0x0034 | 0x003e | 0x0040 | 0x0048 => mouse(8200, 0xff),
-            0x0043 => mouse(10000, 0xff),
-            0x0044 | 0x0045 | 0x0046 | 0x004c | 0x0053 | 0x0067 | 0x0078 | 0x0083 => {
-                mouse(16000, 0xff)
-            }
-            0x004f | 0x005e => mouse(2000, 0xff),
-            0x0050 | 0x0059 | 0x005a | 0x005c | 0x0060 | 0x0064 | 0x006f | 0x0070 | 0x0072
-            | 0x0073 => mouse(16000, 0x3f),
-            0x0054 => mouse(3500, 0xff),
-            0x005b => mouse(5000, 0xff),
-            0x0062 => mouse(7200, 0x1f),
-            0x0065 => mouse(6400, 0x3f),
-            0x006a | 0x006b => mouse(7200, 0xff),
-            0x006c | 0x0077 | 0x0080 => mouse(16000, 0x1f),
-            0x007a | 0x007b | 0x0091 => mouse(20000, 0xff),
-            0x007c | 0x007d | 0x0084 => mouse(20000, 0x3f),
-            0x0085 | 0x0086 | 0x0088 | 0x008d | 0x008f | 0x0090 => mouse(20000, 0x1f),
-            0x008a | 0x00a3 => mouse(8500, 0xff),
-            0x008c => mouse(8500, 0x3f),
-            0x0094 | 0x0096 | 0x00b9 | 0x00d3 | 0x00d4 => mouse(18000, 0x1f),
-            0x0099 | 0x00c4 | 0x00c5 => mouse(26000, 0x1f),
-            0x009a => mouse(12000, 0x1f),
-            0x009c => mouse(14000, 0x1f),
-            0x009e | 0x009f | 0x00a5 | 0x00a6 | 0x00a7 | 0x00a8 | 0x00af | 0x00b0 | 0x00b2
-            | 0x00b4 | 0x00b6 | 0x00b7 | 0x00b8 | 0x00c2 | 0x00c3 | 0x00c7 | 0x00c8 | 0x00d0
-            | 0x00d1 => mouse(30000, 0x1f),
-            0x00a1 => mouse(8500, 0x1f),
-            0x00be | 0x00bf => mouse(45000, 0x1f),
-            0x00e7 | 0x00e8 => mouse(50000, 0x1f),
-            0x00c0 | 0x00c1 | 0x00cb | 0x00cc | 0x00cd | 0x00d6 | 0x00d7 => mouse(35000, 0x1f),
-            // W V3 Pro pierwszy argument polecenia DPI wybiera konkretny
-            // profil. Zwykła ścieżka ustawień myszy zapisałaby zawsze nr 1.
-            0x00aa | 0x00ab => Self {
-                feature: Feature::Onboard,
-                transaction: 0x1f,
-                polling: Polling::None,
-                collection: Mouse,
-                wait_ms: 35,
-            },
-            0x010d | 0x010e | 0x0118 | 0x011a | 0x011b | 0x011c | 0x0202 | 0x0203 | 0x0204
-            | 0x0209 | 0x0211 | 0x0214 | 0x0216 | 0x0217 | 0x021a | 0x021e | 0x021f | 0x0221
-            | 0x0226 | 0x0227 | 0x0228 | 0x022a | 0x022b | 0x022c | 0x0235 | 0x0237 | 0x023f
-            | 0x0241 | 0x025e | 0x0294 | 0x02a2 => keyboard(Interface(1)),
-            0x010f | 0x025c | 0x0269 => keyboard(Interface(2)),
-            0x0243 | 0x0257 | 0x025a | 0x025d | 0x028f | 0x0290 | 0x0293 | 0x0296 | 0x02a1
-            | 0x02a3 | 0x02d2 | 0x02d5 | 0x0a24 => keyboard(Keyboard),
-            0x024e | 0x0258 | 0x0266 | 0x026b | 0x026c | 0x0271 | 0x0282 | 0x0292 | 0x0295
-            | 0x0298 | 0x02a6 | 0x02a7 | 0x02d4 | 0x02d7 => keyboard(Consumer),
-            0x0287 | 0x028d => keyboard(BlackWidowV4),
-            0x02a5 => keyboard(Desktop),
-            0x02b0 | 0x02b9 | 0x02ba | 0x02cf => keyboard(Interface(3)),
-            _ => return None,
-        })
-    }
+use super::buttons::Layout;
+use super::lighting::Lighting;
+use super::profiles::Bank;
+use super::sensitivity::{ALL_RATES, CurrentDpi, Polling, UP_TO_1000, UP_TO_8000, WITH_250};
+use super::switches::{GameMode, LowBattery, Sleep};
 
-    pub fn stages(pid: u16) -> Option<Self> {
-        let model = Self::from_pid(pid)?;
-        let Feature::Mouse { max_dpi } = model.feature else {
-            return None;
-        };
-        // Identyfikator transakcji dla tabeli może się różnić od DPI XY.
-        let transaction = match pid {
-            0x00e7 | 0x00e8 => 0x1f,
-            0x0059 | 0x005a | 0x0060 | 0x0062 | 0x0065 | 0x006f | 0x0070 | 0x0078 | 0x007a
-            | 0x007b | 0x007c | 0x007d | 0x0083 | 0x008a | 0x008c | 0x0091 | 0x0096 | 0x0099
-            | 0x00a1 | 0x00a3 => 0xff,
-            0x0077 | 0x0080 | 0x008f | 0x0090 | 0x0094 | 0x009a | 0x009c | 0x009e | 0x009f
-            | 0x00a5 | 0x00a6 | 0x00a7 | 0x00a8 | 0x00af | 0x00b0 | 0x00b2 | 0x00b4 | 0x00b6
-            | 0x00b7 | 0x00b8 | 0x00b9 | 0x00be | 0x00bf | 0x00c0 | 0x00c1 | 0x00c2 | 0x00c3
-            | 0x00c4 | 0x00c5 | 0x00c7 | 0x00c8 | 0x00cb | 0x00cc | 0x00cd | 0x00d0 | 0x00d1
-            | 0x00d3 | 0x00d4 | 0x00d6 | 0x00d7 => 0x1f,
-            _ => return None,
-        };
-        Some(Self {
-            feature: Feature::Stages { max_dpi },
-            transaction,
-            polling: Polling::None,
-            ..model
-        })
-    }
+/// Kolekcja HID, która przyjmuje polecenia ustawień.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Collection {
+    /// Źródła podają tylko numer interfejsu, więc musi mieć jedną kolekcję.
+    Interface(i32),
+    Exact {
+        interface: i32,
+        page: u16,
+        usage: u16,
+    },
+    NagaV3,
+    /// Firmware starszy niż 1.5 zgłasza inną kolekcję na tym samym interfejsie.
+    BlackWidowV4,
+}
 
-    pub fn buttons(pid: u16) -> Option<Self> {
-        use super::buttons::Layout;
-        let layout = match pid {
-            0x00aa | 0x00ab => Layout::BasiliskPro,
-            0x00b9 => Layout::BasiliskX,
-            0x00cb => Layout::Basilisk35K,
-            0x00a8 => Layout::NagaV2,
-            0x00e8 => Layout::NagaV3,
-            _ => return None,
-        };
-        Some(Self {
-            feature: Feature::Button {
-                layout,
-                slot: layout.slots()[0],
-            },
-            polling: Polling::None,
-            transaction: 0x1f,
-            ..Self::from_pid(pid)?
-        })
+const fn exact(interface: i32, page: u16, usage: u16) -> Collection {
+    Collection::Exact {
+        interface,
+        page,
+        usage,
     }
 }
 
-impl Polling {
-    fn for_mouse(pid: u16, transaction: u8) -> Self {
-        match pid {
-            0x0046 | 0x004c => Self::None,
-            0x0044 | 0x0045 => Self::Standard {
-                read: 0xff,
-                write: 0x3f,
-            },
-            0x006c => Self::Standard {
-                read: 0xff,
-                write: 0xff,
-            },
-            0x0086 | 0x0088 => Self::Standard {
-                read: 0xff,
-                write: 0x1f,
-            },
-            0x0091 | 0x00c3 => Self::Extended {
-                save: 0xff,
-                max: 8000,
-            },
-            0x009e => Self::Extended {
-                save: 0x1f,
-                max: 1000,
-            },
-            0x009f | 0x00b2 | 0x00be | 0x00bf | 0x00c1 => Self::Extended {
-                save: 0x1f,
-                max: 8000,
-            },
-            _ => Self::Standard {
-                read: transaction,
-                write: transaction,
-            },
-        }
+const MOUSE: Collection = exact(0, 1, 2);
+const KEYBOARD: Collection = exact(2, 1, 2);
+const CONSUMER: Collection = exact(3, 0x0c, 1);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Model {
+    pub wait_ms: u64,
+    collection: Collection,
+    pub(super) bank: Bank,
+    pub(super) max_dpi: u16,
+    pub(super) current_dpi: Option<CurrentDpi>,
+    /// Transakcja tabeli poziomów. Może się różnić od bieżącej czułości.
+    pub(super) stages: Option<u8>,
+    /// Zapis tabeli krótszej niż pięć poziomów nie jest sprawdzony.
+    pub(super) needs_all_stages: bool,
+    pub(super) polling: Option<Polling>,
+    pub(super) buttons: Option<Layout>,
+    pub(super) has_wheel_controls: bool,
+    pub(super) lighting: Option<Lighting>,
+    pub(super) game_mode: Option<GameMode>,
+    pub(super) battery: Option<u8>,
+    pub(super) sleep: Option<Sleep>,
+    pub(super) low_battery: Option<LowBattery>,
+}
+
+impl Model {
+    /// `None` oznacza model bez udokumentowanych ustawień.
+    pub fn from_pid(pid: u16) -> Option<Self> {
+        let model = Self {
+            wait_ms: wait_ms(pid),
+            collection: collection(pid),
+            bank: bank(pid),
+            max_dpi: max_dpi(pid),
+            current_dpi: current_dpi(pid),
+            stages: stages(pid),
+            needs_all_stages: matches!(pid, 0x00aa | 0x00ab | 0x00ea | 0x00eb),
+            polling: polling(pid),
+            buttons: Layout::for_pid(pid),
+            has_wheel_controls: matches!(
+                pid,
+                0x0099 | 0x00aa | 0x00ab | 0x00cb | 0x00cc | 0x00cd | 0x00d6 | 0x00d7
+            ),
+            lighting: Lighting::for_pid(pid),
+            game_mode: game_mode(pid),
+            battery: battery(pid),
+            sleep: sleep(pid),
+            low_battery: low_battery(pid),
+        };
+        let has_settings = model.current_dpi.is_some()
+            || model.stages.is_some()
+            || model.polling.is_some()
+            || model.lighting.is_some()
+            || model.game_mode.is_some();
+        has_settings.then_some(model)
     }
 
-    pub fn supports_8k(self) -> bool {
-        matches!(self, Self::Extended { max: 8000, .. })
-    }
-
-    pub(super) fn valid(self, hz: Option<u16>) -> bool {
-        match hz {
-            Some(125 | 500 | 1000) => self != Self::None,
-            Some(2000 | 4000 | 8000) => self.supports_8k(),
-            None => self == Self::None,
-            _ => false,
+    pub fn accepts(&self, interface: i32, page: u16, usage: u16) -> bool {
+        let endpoint = exact(interface, page, usage);
+        match self.collection {
+            Collection::Interface(number) => interface == number,
+            Collection::Exact { .. } => endpoint == self.collection,
+            Collection::NagaV3 => (page, usage) == (1, 3),
+            Collection::BlackWidowV4 => endpoint == CONSUMER || endpoint == exact(3, 1, 0),
         }
     }
+}
+
+fn collection(pid: u16) -> Collection {
+    use Collection::Interface;
+    match pid {
+        0x00e7 | 0x00e8 => Collection::NagaV3,
+        0x0287 | 0x028d => Collection::BlackWidowV4,
+        0x0015 | 0x001f | 0x0020 | 0x002e | 0x002f | 0x0032 | 0x0034 | 0x0036 | 0x0037 | 0x0038
+        | 0x0039 | 0x003f | 0x0040 | 0x0041 | 0x0042 | 0x0048 | 0x004f | 0x0054 | 0x005b
+        | 0x005e | 0x005f | 0x0062 | 0x0077 | 0x0080 | 0x0083 | 0x0094 | 0x0095 | 0x009a
+        | 0x009c | 0x009e | 0x009f | 0x00a1 | 0x00a5 | 0x00a6 | 0x00b2 | 0x00b3 | 0x00b4
+        | 0x00b6 | 0x00b7 | 0x00b8 | 0x00be | 0x00bf | 0x00c0 | 0x00c1 | 0x00c2 | 0x00c3
+        | 0x00c4 | 0x00c5 | 0x00c7 | 0x00c8 | 0x00d0 | 0x00d1 | 0x00d3 | 0x00d4 | 0x00da
+        | 0x00db | 0x00de | 0x00df | 0x00e0 | 0x0f12 | 0x0f17 | 0x0f1f => Interface(0),
+        0x010d | 0x010e | 0x0118 | 0x011a | 0x011b | 0x011c | 0x0202 | 0x0214 | 0x0217 | 0x021f
+        | 0x022c | 0x0235 | 0x0237 => Interface(1),
+        0x010f | 0x025c | 0x0269 | 0x02e3 => Interface(2),
+        0x0096 | 0x00e5 | 0x00e6 | 0x00ea | 0x00eb | 0x02b0 | 0x02b9 | 0x02ba | 0x02cd | 0x02cf
+        | 0x02ea => Interface(3),
+        0x0203 | 0x0204 | 0x0209 | 0x0211 | 0x0216 | 0x021a | 0x021e | 0x0221 | 0x0226 | 0x0227
+        | 0x0228 | 0x022a | 0x022b | 0x023f | 0x0241 | 0x0243 | 0x0244 | 0x0257 | 0x025a
+        | 0x025d | 0x025e | 0x028f | 0x0290 | 0x0293 | 0x0294 | 0x0296 | 0x02a1 | 0x02a2
+        | 0x02a3 | 0x02d2 | 0x02d5 | 0x0a24 | 0x0f09 | 0x0f13 | 0x0f1a => KEYBOARD,
+        0x0099 | 0x00cb | 0x00f1 | 0x024e | 0x0258 | 0x0266 | 0x026b | 0x026c | 0x0271 | 0x0282
+        | 0x0292 | 0x0295 | 0x0298 | 0x02a6 | 0x02a7 | 0x02d4 | 0x02d7 => CONSUMER,
+        0x02a5 => exact(3, 1, 0),
+        0x0517 | 0x0518 => exact(0, 1, 0),
+        0x0f19 => exact(1, 1, 3),
+        0x0f26 | 0x0f28 => exact(0, 0x0c, 1),
+        _ => MOUSE,
+    }
+}
+
+/// Czas między pytaniem a odczytem odpowiedzi.
+fn wait_ms(pid: u16) -> u64 {
+    match pid {
+        0x00aa | 0x00ab | 0x00e7 | 0x00e8 => 35,
+        0x0062 | 0x0094 | 0x0095 | 0x00e0 => 400,
+        0x007a | 0x007b | 0x007c | 0x007d | 0x009e | 0x009f | 0x00b3 | 0x00b8 | 0x00c1 | 0x00df
+        | 0x00e5 | 0x00e6 => 60,
+        0x006f | 0x0070 | 0x0072 | 0x0073 | 0x0077 | 0x007e | 0x0080 | 0x0083 | 0x0086 | 0x0088
+        | 0x0090 | 0x009a | 0x009c | 0x00a4 | 0x00a5 | 0x00a6 | 0x00a7 | 0x00a8 | 0x00af
+        | 0x00b0 | 0x00b4 | 0x00b6 | 0x00b7 | 0x00b9 | 0x00be | 0x00bf | 0x00c0 | 0x00c2
+        | 0x00c3 | 0x00c4 | 0x00c5 | 0x00c7 | 0x00c8 | 0x00cc | 0x00cd | 0x00d0 | 0x00d1
+        | 0x00d3 | 0x00d4 | 0x00d6 | 0x00d7 | 0x00da | 0x00db | 0x00de | 0x00ea | 0x00eb
+        | 0x00f1 => 31,
+        0x025c | 0x0271 | 0x0290 | 0x0296 | 0x02ba | 0x02d2 | 0x02d5 => 5,
+        _ => 1,
+    }
+}
+
+fn bank(pid: u16) -> Bank {
+    match pid {
+        0x00aa | 0x00ab => Bank::ActiveProfile,
+        0x02a7 | 0x02cf | 0x02ea => Bank::ActiveKeyboardProfile,
+        _ => Bank::First,
+    }
+}
+
+fn max_dpi(pid: u16) -> u16 {
+    match pid {
+        0x004f | 0x005e | 0x005f => 2000,
+        0x0054 => 3500,
+        0x005b => 5000,
+        0x0024 | 0x0025 | 0x002f | 0x0039 | 0x0065 | 0x006e | 0x0071 | 0x0098 => 6400,
+        0x0062 | 0x006a | 0x006b => 7200,
+        0x0032 | 0x0034 | 0x003e | 0x003f | 0x0040 | 0x0048 => 8200,
+        0x008a | 0x008c | 0x00a1 | 0x00a3 => 8500,
+        0x0043 => 10_000,
+        0x009a => 12_000,
+        0x009c => 14_000,
+        0x007a | 0x007b | 0x007c | 0x007d | 0x0084 | 0x0085 | 0x0086 | 0x0088 | 0x008d | 0x008f
+        | 0x0090 | 0x0091 => 20_000,
+        0x0094 | 0x0095 | 0x0096 | 0x00b9 | 0x00d3 | 0x00d4 | 0x00e0 => 18_000,
+        0x0099 | 0x00c4 | 0x00c5 | 0x00da | 0x00db => 26_000,
+        // DeathAdder V3 Pro ma w specyfikacji Razer 30 000 DPI.
+        0x009e | 0x009f | 0x00a5 | 0x00a6 | 0x00a7 | 0x00a8 | 0x00aa | 0x00ab | 0x00af | 0x00b0
+        | 0x00b2 | 0x00b3 | 0x00b4 | 0x00b6 | 0x00b7 | 0x00b8 | 0x00c2 | 0x00c3 | 0x00c7
+        | 0x00c8 | 0x00d0 | 0x00d1 => 30_000,
+        // Źródło sprawdziło oś pionową tylko do 32 000 DPI.
+        0x00ea | 0x00eb => 32_000,
+        0x00c0 | 0x00c1 | 0x00cb | 0x00cc | 0x00cd | 0x00d6 | 0x00d7 | 0x00de | 0x00df => 35_000,
+        0x00be | 0x00bf => 45_000,
+        0x00e5..=0x00e8 => 50_000,
+        _ => 16_000,
+    }
+}
+
+fn current_dpi(pid: u16) -> Option<CurrentDpi> {
+    let read_bank = u8::from(matches!(pid, 0x002f | 0x0039));
+    let transaction = match pid {
+        0x0024 | 0x0025 | 0x002f | 0x0032 | 0x0034 | 0x0039 | 0x003e | 0x003f | 0x0040 | 0x0043
+        | 0x0044 | 0x0045 | 0x0046 | 0x0048 | 0x004c | 0x004f | 0x0053 | 0x0054 | 0x005b
+        | 0x005e | 0x005f | 0x0067 | 0x006a | 0x006b | 0x006e | 0x0071 | 0x0078 | 0x007a
+        | 0x007b | 0x0083 | 0x008a | 0x0091 | 0x0098 | 0x00a3 => 0xff,
+        0x0050 | 0x0059 | 0x005a | 0x005c | 0x0060 | 0x0064 | 0x0065 | 0x006f | 0x0070 | 0x0072
+        | 0x0073 | 0x007c | 0x007d | 0x0084 | 0x008c => 0x3f,
+        0x0062 | 0x006c | 0x0077 | 0x0080 | 0x0085 | 0x0086 | 0x0088 | 0x008d | 0x008f | 0x0090
+        | 0x0094 | 0x0095 | 0x0096 | 0x0099 | 0x009a | 0x009c | 0x009e | 0x009f | 0x00a1
+        | 0x00a5 | 0x00a6 | 0x00a7 | 0x00a8 | 0x00af | 0x00b0 | 0x00b2 | 0x00b3 | 0x00b4
+        | 0x00b6 | 0x00b7 | 0x00b8 | 0x00b9 | 0x00be | 0x00bf | 0x00c0 | 0x00c1 | 0x00c2
+        | 0x00c3 | 0x00c4 | 0x00c5 | 0x00c7 | 0x00c8 | 0x00cb | 0x00cc | 0x00cd | 0x00d0
+        | 0x00d1 | 0x00d3 | 0x00d4 | 0x00d6 | 0x00d7 | 0x00da | 0x00db | 0x00de | 0x00df
+        | 0x00e0 | 0x00e5 | 0x00e6 | 0x00e7 | 0x00e8 => 0x1f,
+        // Basilisk V3 Pro zmieniamy tylko przez tabelę aktywnego profilu.
+        _ => return None,
+    };
+    Some(CurrentDpi {
+        transaction,
+        read_bank,
+    })
+}
+
+fn stages(pid: u16) -> Option<u8> {
+    Some(match pid {
+        0x0059 | 0x005a | 0x0060 | 0x0062 | 0x0065 | 0x006f | 0x0070 | 0x0078 | 0x007a | 0x007b
+        | 0x007c | 0x007d | 0x0083 | 0x008a | 0x008c | 0x0091 | 0x0096 | 0x0099 | 0x00a1
+        | 0x00a3 => 0xff,
+        0x0077 | 0x0080 | 0x008f | 0x0090 | 0x0094 | 0x0095 | 0x009a | 0x009c | 0x009e | 0x009f
+        | 0x00a5 | 0x00a6 | 0x00a7 | 0x00a8 | 0x00aa | 0x00ab | 0x00af | 0x00b0 | 0x00b2
+        | 0x00b3 | 0x00b4 | 0x00b6 | 0x00b7 | 0x00b8 | 0x00b9 | 0x00be | 0x00bf | 0x00c0
+        | 0x00c1 | 0x00c2 | 0x00c3 | 0x00c4 | 0x00c5 | 0x00c7 | 0x00c8 | 0x00cb | 0x00cc
+        | 0x00cd | 0x00d0 | 0x00d1 | 0x00d3 | 0x00d4 | 0x00d6 | 0x00d7 | 0x00da | 0x00db
+        | 0x00de | 0x00df | 0x00e0 | 0x00e5 | 0x00e6 | 0x00e7 | 0x00e8 | 0x00ea | 0x00eb => 0x1f,
+        _ => return None,
+    })
+}
+
+fn polling(pid: u16) -> Option<Polling> {
+    let standard = |transaction| Polling::Standard {
+        read: transaction,
+        write: transaction,
+    };
+    let extended = |transaction, save, rates| Polling::Extended {
+        transaction,
+        save,
+        query: if pid == 0x00eb { &[0, 0] } else { &[0] },
+        rates,
+    };
+    Some(match pid {
+        0x0044 | 0x0045 => Polling::Standard {
+            read: 0xff,
+            write: 0x3f,
+        },
+        0x0086 | 0x0088 => Polling::Standard {
+            read: 0xff,
+            write: 0x1f,
+        },
+        0x0091 | 0x00b3 | 0x00c3 => extended(0x1f, Some(0xff), UP_TO_8000),
+        0x009e => extended(0x1f, Some(0x1f), UP_TO_1000),
+        0x009f | 0x00b2 | 0x00be | 0x00bf | 0x00c1 | 0x00e5 | 0x00e6 => {
+            extended(0x1f, Some(0x1f), UP_TO_8000)
+        }
+        0x00ea => Polling::Receiver,
+        // W tych modelach źródła opisują tylko zapis bieżącej wartości.
+        0x00eb | 0x02d4 | 0x02d7 => extended(0x1f, None, WITH_250),
+        0x02d2 | 0x02d5 => extended(0x9f, None, WITH_250),
+        0x026b | 0x026c | 0x0287 | 0x028d | 0x02a5 => extended(0x1f, None, ALL_RATES),
+        0x0015 | 0x001f | 0x0020 | 0x002e | 0x0036 | 0x0037 | 0x0038 | 0x0041 | 0x0042 | 0x006c => {
+            standard(0xff)
+        }
+        0x0046 | 0x004c => return None,
+        0x00aa | 0x00ab => standard(0x1f),
+        _ => standard(current_dpi(pid)?.transaction),
+    })
+}
+
+fn game_mode(pid: u16) -> Option<GameMode> {
+    match pid {
+        0x026b | 0x026c => Some(GameMode {
+            transaction: 0x1f,
+            bank: 0,
+        }),
+        0x010d | 0x010e | 0x010f | 0x0118 | 0x011a | 0x011b | 0x011c | 0x0202 | 0x0203 | 0x0204
+        | 0x0209 | 0x0211 | 0x0214 | 0x0216 | 0x0217 | 0x021a | 0x021e | 0x021f | 0x0221
+        | 0x0226 | 0x0227 | 0x0228 | 0x022a | 0x022b | 0x022c | 0x0235 | 0x0237 | 0x023f
+        | 0x0241 | 0x0243 | 0x024e | 0x0257 | 0x0258 | 0x025a | 0x025c | 0x025d | 0x025e
+        | 0x0266 | 0x0269 | 0x0271 | 0x0282 | 0x0287 | 0x028d | 0x028f | 0x0290 | 0x0292
+        | 0x0293 | 0x0294 | 0x0295 | 0x0296 | 0x0298 | 0x02a1 | 0x02a2 | 0x02a3 | 0x02a5
+        | 0x02a6 | 0x02a7 | 0x02b0 | 0x02b9 | 0x02ba | 0x02cd | 0x02cf | 0x02d2 | 0x02d4
+        | 0x02d5 | 0x02d7 | 0x02e3 | 0x02ea | 0x0a24 => Some(GameMode {
+            transaction: 0xff,
+            bank: 1,
+        }),
+        _ => None,
+    }
+}
+
+fn battery(pid: u16) -> Option<u8> {
+    Some(match pid {
+        0x001f | 0x0024 | 0x0025 | 0x0032 | 0x003e | 0x003f | 0x0044 | 0x0045 | 0x007a | 0x007b
+        | 0x0083 => 0xff,
+        0x0059 | 0x005a | 0x0072 | 0x0073 | 0x007c | 0x007d | 0x025a => 0x3f,
+        0x025c | 0x0271 | 0x0290 | 0x0296 | 0x02ba | 0x02d2 | 0x02d5 => 0x9f,
+        0x0258 | 0x0292 | 0x0298 | 0x02b9 | 0x02cd | 0x02d4 | 0x02d7 => 0x1f,
+        0x0062 | 0x006f | 0x0070 | 0x0077 | 0x0080 | 0x0086 | 0x0088 | 0x0094 | 0x0095 | 0x00e0 => {
+            0x1f
+        }
+        _ => sleeps_with_modern_transaction(pid).then_some(0x1f)?,
+    })
+}
+
+fn sleep(pid: u16) -> Option<Sleep> {
+    let transaction = match pid {
+        0x001f | 0x0024 | 0x0025 | 0x0032 | 0x003e | 0x003f | 0x0044 | 0x0045 | 0x0048 | 0x0059
+        | 0x005a | 0x0062 | 0x006f | 0x0070 | 0x0072 | 0x0073 | 0x0077 | 0x007a | 0x007b
+        | 0x007c | 0x007d | 0x0080 | 0x0083 | 0x0086 | 0x0088 | 0x0094 | 0x0095 | 0x00e0 => 0xff,
+        _ => sleeps_with_modern_transaction(pid).then_some(0x1f)?,
+    };
+    Some(Sleep { transaction })
+}
+
+/// Myszy, które stan baterii i czas uśpienia podają w transakcji 1F.
+fn sleeps_with_modern_transaction(pid: u16) -> bool {
+    matches!(
+        pid,
+        0x008f
+            | 0x0090
+            | 0x009a
+            | 0x009c
+            | 0x009e
+            | 0x009f
+            | 0x00a5..=0x00a8
+            | 0x00aa
+            | 0x00ab
+            | 0x00af
+            | 0x00b0
+            | 0x00b3
+            | 0x00b4
+            | 0x00b6..=0x00b9
+            | 0x00be..=0x00c5
+            | 0x00c7
+            | 0x00c8
+            | 0x00cc
+            | 0x00cd
+            | 0x00d0
+            | 0x00d1
+            | 0x00d3
+            | 0x00d4
+            | 0x00d6
+            | 0x00d7
+            | 0x00da
+            | 0x00db
+            | 0x00de
+            | 0x00df
+            | 0x00e5
+            | 0x00e6
+            | 0x00e7
+            | 0x00e8
+            | 0x00ea
+            | 0x00eb
+    )
+}
+
+fn low_battery(pid: u16) -> Option<LowBattery> {
+    let same = |transaction| LowBattery {
+        read: transaction,
+        write: transaction,
+    };
+    Some(match pid {
+        // Tu odczyt i zapis mają różne transakcje.
+        0x00b4 => LowBattery {
+            read: 0x1f,
+            write: 0xff,
+        },
+        0x009c | 0x00a5 | 0x00a6 | 0x00aa | 0x00ab | 0x00af | 0x00b0 | 0x00b3 | 0x00cc | 0x00cd
+        | 0x00d6 | 0x00d7 | 0x00da | 0x025a | 0x025c => same(0xff),
+        // Źródła nie potwierdzają zapisu progu na Naga V3 Pro.
+        0x00e7 | 0x00e8 => return None,
+        _ => same(sleep(pid)?.transaction),
+    })
 }

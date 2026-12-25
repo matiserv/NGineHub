@@ -1,0 +1,127 @@
+use super::*;
+
+#[test]
+fn both_axes_reach_the_mouse_with_the_transaction_of_its_family() {
+    for (pid, transaction) in [
+        (0x0043, 0xff),
+        (0x006e, 0xff),
+        (0x0050, 0x3f),
+        (0x0084, 0x3f),
+        (0x0085, 0x1f),
+    ] {
+        let mut device = Virtual::default();
+        let before = open(&mut device, pid);
+        assert_eq!(before.number(Setting::DpiStage(1)), Some(800));
+        assert_eq!(before.number(Setting::DpiStageVertical(1)), Some(1600));
+        let changes = [
+            (Setting::DpiStage(1), Value::Number(400)),
+            (Setting::DpiStageVertical(1), Value::Number(3200)),
+        ];
+        save(&mut device, pid, &before, &changes).unwrap();
+        assert_eq!(device.writes.len(), 1);
+        assert_eq!(
+            device.writes[0][..15],
+            [0, transaction, 0, 0, 0, 7, 4, 5, 1, 1, 0x90, 12, 0x80, 0, 0]
+        );
+        assert_eq!(device.writes[0][88], 0x1a);
+    }
+}
+
+#[test]
+fn standard_polling_can_use_different_transactions_for_read_and_write() {
+    for (pid, transaction) in [(0x0044, 0x3f), (0x006c, 0xff), (0x0086, 0x1f)] {
+        let mut device = Virtual::default();
+        let before = open(&mut device, pid);
+        let faster = [(Setting::PollingRate, Value::Number(500))];
+        save(&mut device, pid, &before, &faster).unwrap();
+        assert_eq!(device.writes[0][1], transaction);
+        assert_eq!(body(&device.writes[0]), [1, 0, 5, 2]);
+        assert_eq!(before.maybe_forgotten, [Setting::PollingRate]);
+    }
+}
+
+#[test]
+fn fast_polling_is_verified_before_it_is_stored() {
+    for (pid, transaction) in [(0x0091, 0xff), (0x00b2, 0x1f), (0x00c3, 0xff)] {
+        let mut device = Virtual::default();
+        let before = open(&mut device, pid);
+        assert_eq!(before.number(Setting::PollingRate), Some(1000));
+        assert!(before.maybe_forgotten.is_empty());
+        let faster = [(Setting::PollingRate, Value::Number(4000))];
+        let saved = save(&mut device, pid, &before, &faster).unwrap();
+        assert_eq!(device.writes[0][1], 0x1f);
+        assert_eq!(body(&device.writes[0]), [2, 0, 0x40, 0, 2]);
+        assert_eq!(device.writes[1][1], transaction);
+        assert_eq!(body(&device.writes[1]), [2, 0, 0x40, 1, 2]);
+        device.ignore_changes = true;
+        let slower = [(Setting::PollingRate, Value::Number(125))];
+        assert_eq!(
+            save(&mut device, pid, &saved, &slower),
+            Err(Error::NotConfirmed)
+        );
+        assert_eq!(device.writes.len(), 3);
+    }
+}
+
+#[test]
+fn stage_table_keeps_its_own_numbers_and_the_untouched_axis() {
+    let mut device = Virtual::default();
+    let before = open(&mut device, 0x00ab);
+    assert_eq!(before.number(Setting::ActiveDpiStage), Some(3));
+    let change = [(Setting::DpiStage(1), Value::Number(1200))];
+    let saved = save(&mut device, 0x00ab, &before, &change).unwrap();
+    assert_eq!(device.writes.len(), 1);
+    assert_eq!(
+        body(&device.writes[0])[..13],
+        [38, 4, 6, 1, 7, 5, 2, 4, 176, 6, 64, 0, 0]
+    );
+    let restored = write(&mut device, model(0x00ab), &saved, &before);
+    assert_eq!(restored, Ok(before));
+}
+
+#[test]
+fn choosing_a_stage_also_changes_the_current_sensitivity() {
+    let mut device = Virtual::default();
+    device.stages[4..8].copy_from_slice(&[1, 144, 1, 144]);
+    let before = open(&mut device, 0x0099);
+    let first = [(Setting::ActiveDpiStage, Value::Number(1))];
+    save(&mut device, 0x0099, &before, &first).unwrap();
+    assert_eq!(device.stages[1], 2);
+    assert_eq!(device.dpi, [400, 400]);
+    assert_eq!(device.writes[0][1], 0xff);
+    assert_eq!(device.writes[1][1], 0x1f);
+}
+
+#[test]
+fn incomplete_or_unknown_stage_tables_are_not_edited() {
+    let broken: [fn(&mut Virtual); 4] = [
+        |device| device.stages[1] = 3,
+        |device| device.stages[8] = 1,
+        |device| device.stages[2] = 4,
+        |device| device.stages[2] = 0,
+    ];
+    for damage in broken {
+        let mut device = Virtual::default();
+        damage(&mut device);
+        let settings = open(&mut device, 0x0099);
+        assert_eq!(settings.number(Setting::ActiveDpiStage), None);
+        // Zostaje sama bieżąca czułość.
+        assert_eq!(settings.number(Setting::DpiStage(1)), Some(800));
+        assert_eq!(settings.number(Setting::DpiStage(2)), None);
+    }
+}
+
+#[test]
+fn shorter_tables_are_edited_only_where_this_is_documented() {
+    let mut device = Virtual::default();
+    device.stages[1..3].copy_from_slice(&[2, 2]);
+    device.stages[17..].fill(0);
+    assert_eq!(
+        open(&mut device, 0x0099).number(Setting::DpiStage(2)),
+        Some(800)
+    );
+    for pid in [0x00aa, 0x00ea] {
+        let settings = open(&mut device, pid);
+        assert_eq!(settings.number(Setting::DpiStage(1)), None);
+    }
+}

@@ -13,7 +13,8 @@
   <a href="#shared-rgb">Shared RGB</a> ·
   <a href="#audio-and-chatmix">Audio</a> ·
   <a href="#sdk">SDK</a> ·
-  <a href="https://github.com/matiserv/NGineHub/issues/new">Report a bug</a>
+  <a href="https://github.com/matiserv/NGineHub/wiki">Wiki</a> ·
+  <a href="https://github.com/matiserv/NGineHub/issues/new/choose">Report a bug</a>
 </p>
 
 ![NGineHub 2D layout showing two identical mice on opposite sides of the keyboard, a headset and a PC](docs/images/layout-en.png)
@@ -36,7 +37,7 @@
 
 ## Hardware
 
-Pick a device in the sidebar, even if you have several from the same brand. You can also launch any of the six integrations on its own. The linked device notes are in Polish and cover model-specific support and limitations.
+Pick a device in the sidebar, even if you have several from the same brand. You can also launch any of the ten integrations on its own. The linked device notes are in Polish and cover model-specific support and limitations.
 
 | Brand | Integration | Standalone app | Device notes |
 | --- | --- | --- | --- |
@@ -46,11 +47,17 @@ Pick a device in the sidebar, even if you have several from the same brand. You 
 | Razer | RazeNGine | `razer.exe` | [Profiles, bindings and macros](docs/razer-profiles.md) · [DPI, polling rate, game mode and onboard memory](docs/razer-settings.md) · [USB, RGB and LED strips](docs/review-razer.md) |
 | GIGABYTE / AORUS | GigaNgine | `gigabyte.exe` | [Motherboards, graphics cards and RGB controllers](docs/review-gigabyte.md) |
 | Gainward / Palit | GainNgnie | `gainward.exe` | [GPU readings, model labels and lighting](docs/review-gainward.md) |
+| ASUS / ROG / TUF Gaming | AsuNgine | `asus.exe` | [Mice, keyboards, headsets and PC parts](docs/review-asus.md) |
+| Genesis | GeneNgine | `genesis.exe` | [Mice, keyboards and audio devices](docs/review-genesis.md) |
+| Dark Project | DarkNgine | `dark.exe` | [Keyboards with onboard memory](docs/review-dark.md) |
+| Nubi | NubiNgine | `nubi.exe` | [Keyboards with onboard memory](docs/review-nubi.md) |
+
+Every brand uses the same settings page. **Save to device** writes your settings to the device, so they work on another computer and without NGineHub. If a device cannot store a setting, the button says **Apply** instead. See [which devices work and which still need testing](checked.md).
 
 <details>
 <summary><strong>App icons and microphone status in the system tray</strong></summary>
 
-![From left to right, SteelNgine, HyperNgine, microphone, LifeNgine, GigaNgine, GainNgnie and RazeNGine](docs/images/tray.png)
+![From left to right, SteelNgine, HyperNgine, microphone, LifeNgine, GigaNgine, GainNgnie, RazeNGine, GeneNgine, DarkNgine, NubiNgine and AsuNgine](docs/images/tray.png)
 
 Each integration has its own initial. HyperNgine shows a microphone in the tray when mute controls are available. A red minus means muted and a grey icon means disconnected. Hover over the icon to check the battery level if the device reports it.
 

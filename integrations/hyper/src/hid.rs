@@ -5,9 +5,9 @@
 //! powiedzenia, dostaje dwa wątki: jeden pisze, drugi czyta.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::Duration;
 
@@ -15,6 +15,7 @@ use crate::Event;
 use crate::devices::{self, Model};
 use crate::models::MODELS;
 use crate::protocol::{self, Change, Command, Packet, Protocol};
+use crate::wire::{Job, Port};
 use ngine_core::hid::{HidDevice, HidResult, open_path, paths as present, usb_instance_for_hid};
 
 /// Świeżo podłączone urządzenie bywa jeszcze zajęte przez system.
@@ -26,7 +27,15 @@ pub enum Message {
     Changed,
     Removed(String),
     Send(Target, Command),
+    /// Rozmowa krok po kroku, na przykład zapis do pamięci urządzenia.
+    Run(Target, Port, Job),
     Shutdown,
+}
+
+/// Zlecenie dla wątku, który pisze do jednego urządzenia.
+enum Task {
+    Command(Command),
+    Job(Port, Job),
 }
 
 pub fn spawn(events: async_channel::Sender<Event>) -> Sender<Message> {
@@ -70,6 +79,8 @@ pub struct Target {
     pub instance: Arc<str>,
     path: Arc<str>,
     alive: Arc<AtomicBool>,
+    /// Klatki podświetlenia nie mogą wejść w środek zapisu do pamięci.
+    traffic: Arc<Mutex<()>>,
 }
 
 impl PartialEq for Target {
@@ -85,7 +96,16 @@ impl Target {
             instance: instance.into(),
             path: path.into(),
             alive: Arc::new(AtomicBool::new(true)),
+            traffic: Arc::default(),
         }
+    }
+
+    /// Rozmowa na wyłączność. Blokada nie chroni danych, więc panika
+    /// innego wątku niczego w niej nie psuje.
+    pub fn exclusive(&self) -> MutexGuard<'_, ()> {
+        self.traffic
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     pub fn alive(&self) -> bool {
@@ -138,15 +158,15 @@ impl Target {
 struct Link {
     target: Target,
     /// `None`: z tym urządzeniem nie ma o czym rozmawiać.
-    commands: Option<Sender<Command>>,
+    tasks: Option<Sender<Task>>,
 }
 
 impl Drop for Link {
     fn drop(&mut self) {
         self.target.alive.store(false, Ordering::Release);
         // Budzi wątek, który czeka na polecenia, żeby mógł się skończyć.
-        if let Some(commands) = &self.commands {
-            let _ = commands.send(Command::Poll);
+        if let Some(tasks) = &self.tasks {
+            let _ = tasks.send(Task::Command(Command::Poll));
         }
     }
 }
@@ -171,12 +191,8 @@ fn manage(rx: Receiver<Message>, events: async_channel::Sender<Event>, watching:
             rx.recv().map_err(|_| RecvTimeoutError::Disconnected)
         };
         match message {
-            Ok(Message::Send(target, command)) => {
-                let link = links.iter().find(|link| link.target == target);
-                if let Some(commands) = link.and_then(|link| link.commands.as_ref()) {
-                    let _ = commands.send(command);
-                }
-            }
+            Ok(Message::Send(target, command)) => assign(&links, &target, Task::Command(command)),
+            Ok(Message::Run(target, port, job)) => assign(&links, &target, Task::Job(port, job)),
             Ok(Message::Removed(path)) => {
                 // Po szybkim powrocie ta sama ścieżka może być znów widoczna.
                 // Unieważniamy stare połączenie przed ponownym skanem.
@@ -188,6 +204,15 @@ fn manage(rx: Receiver<Message>, events: async_channel::Sender<Event>, watching:
             Err(RecvTimeoutError::Timeout) => scan = true,
             Ok(Message::Shutdown) | Err(RecvTimeoutError::Disconnected) => return,
         }
+    }
+}
+
+/// Zlecenie dla urządzenia, którego już nie ma, przepada. Nadawca pracy
+/// pozna to po zamkniętym kanale.
+fn assign(links: &[Link], target: &Target, task: Task) {
+    let link = links.iter().find(|link| link.target == *target);
+    if let Some(tasks) = link.and_then(|link| link.tasks.as_ref()) {
+        let _ = tasks.send(task);
     }
 }
 
@@ -301,8 +326,8 @@ fn group_interfaces(
 }
 
 fn connect(target: Target, wireless: bool, events: &async_channel::Sender<Event>) -> Link {
-    let mut commands = None;
-    if target.model.protocol == Protocol::None {
+    let mut tasks = None;
+    if target.model.protocol == Protocol::None && target.model.memory.is_none() {
         let _ = events.send_blocking(Event::Connected {
             target: target.clone(),
             wireless,
@@ -313,13 +338,13 @@ fn connect(target: Target, wireless: bool, events: &async_channel::Sender<Event>
             model: target.model,
             target: target.clone(),
             wireless,
-            commands: tx.clone(),
+            tasks: tx.clone(),
             events: events.clone(),
         };
-        commands = Some(tx);
+        tasks = Some(tx);
         thread::spawn(move || talk.start(rx));
     }
-    Link { target, commands }
+    Link { target, tasks }
 }
 
 /// Rozmowa z jednym urządzeniem. Kończy ją dopiero zniknięcie ścieżki, a po
@@ -329,7 +354,7 @@ struct Talk {
     model: &'static Model,
     target: Target,
     wireless: bool,
-    commands: Sender<Command>,
+    tasks: Sender<Task>,
     events: async_channel::Sender<Event>,
 }
 
@@ -349,7 +374,11 @@ impl Talk {
         }
     }
 
-    fn start(self, rx: Receiver<Command>) {
+    fn refresh(&self) {
+        let _ = self.tasks.send(Task::Command(Command::Refresh));
+    }
+
+    fn start(self, rx: Receiver<Task>) {
         // Stan czytamy, zanim ruszy podświetlenie: oba idą tym samym kanałem.
         let status = read_status(&self.target);
         // Odczyt musi czekać, zanim padnie pierwsze pytanie.
@@ -365,7 +394,7 @@ impl Talk {
         };
         let _ = self.events.send_blocking(connected);
         self.report(status.into_iter().flatten());
-        let _ = self.commands.send(Command::Refresh);
+        self.refresh();
         let writer = self.clone();
         thread::spawn(move || writer.write(rx));
 
@@ -380,7 +409,7 @@ impl Talk {
             thread::sleep(RETRY);
             device = self.target.open();
             if device.is_some() && self.alive() {
-                let _ = self.commands.send(Command::Refresh);
+                self.refresh();
             }
         }
     }
@@ -406,49 +435,65 @@ impl Talk {
             if let Some(awake) = awake {
                 // Uśpione urządzenie nie odpowiadało, więc pytamy jeszcze raz.
                 if awake && *asleep {
-                    let _ = self.commands.send(Command::Refresh);
+                    self.refresh();
                 }
                 *asleep = !awake;
             }
         }
     }
 
-    fn write(&self, rx: Receiver<Command>) {
+    fn write(&self, rx: Receiver<Task>) {
         let mut device = None;
         let poll = self.model.protocol.poll(self.model);
         loop {
-            let command = match poll {
+            let task = match poll {
                 Some(interval) => rx.recv_timeout(interval),
                 None => rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
             };
             if !self.alive() {
                 return;
             }
-            let command = match command {
-                Ok(command) => command,
-                Err(RecvTimeoutError::Timeout) => Command::Poll,
+            match task {
+                Ok(Task::Command(command)) => self.obey(command, &mut device),
+                Ok(Task::Job(port, job)) => self.perform(port, job),
+                Err(RecvTimeoutError::Timeout) => self.obey(Command::Poll, &mut device),
                 Err(RecvTimeoutError::Disconnected) => return,
-            };
-            let mut packets = protocol::packets(self.model, command);
-            if self.wireless && matches!(command, Command::Refresh | Command::Poll) {
-                packets.splice(0..0, protocol::packets(self.model, Command::Reach));
             }
-            for packet in packets {
-                if !self.alive() {
-                    return;
-                }
-                // Drugie podejście na wypadek, gdyby otwarte połączenie padło.
-                for _ in 0..2 {
-                    if device.is_none() {
-                        device = self.target.open();
-                    }
-                    match &device {
-                        Some(open) if self.send(open, &packet).is_ok() => break,
-                        _ => device = None,
-                    }
-                }
-                thread::sleep(self.model.protocol.pause());
+        }
+    }
+
+    fn obey(&self, command: Command, device: &mut Option<HidDevice>) {
+        let mut packets = protocol::packets(self.model, command);
+        if self.wireless && matches!(command, Command::Refresh | Command::Poll) {
+            packets.splice(0..0, protocol::packets(self.model, Command::Reach));
+        }
+        for packet in packets {
+            if !self.alive() {
+                return;
             }
+            // Drugie podejście na wypadek, gdyby otwarte połączenie padło.
+            for _ in 0..2 {
+                if device.is_none() {
+                    *device = self.target.open();
+                }
+                match device {
+                    Some(open) if self.send(open, &packet).is_ok() => break,
+                    _ => *device = None,
+                }
+            }
+            thread::sleep(self.model.protocol.pause());
+        }
+    }
+
+    /// Nowy uchwyt ma pustą kolejkę, więc praca widzi tylko świeże odpowiedzi.
+    fn perform(&self, port: Port, job: Job) {
+        let _exclusive = self.target.exclusive();
+        let device = match port {
+            Port::Control => self.target.open(),
+            Port::Lights => self.target.open_lights(),
+        };
+        if let Some(mut device) = device {
+            job(&mut device);
         }
     }
 
@@ -524,11 +569,11 @@ mod tests {
         let mut links = vec![
             Link {
                 target: a.clone(),
-                commands: None,
+                tasks: None,
             },
             Link {
                 target: b.clone(),
-                commands: None,
+                tasks: None,
             },
         ];
         disconnect_path(&mut links, "hid#a", &events);

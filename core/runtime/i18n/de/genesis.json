@@ -1,0 +1,14 @@
+{
+  "genesis.summary": "Genesis-Mäuse und -Tastaturen mit Einstellungen im Gerät. Headsets und Mikrofone werden nur erkannt.",
+  "genesis.colour.red": "Rot",
+  "genesis.colour.green": "Grün",
+  "genesis.colour.blue": "Blau",
+  "genesis.colour.yellow": "Gelb",
+  "genesis.colour.violet": "Violett",
+  "genesis.colour.cyan": "Türkis",
+  "genesis.colour.white": "Weiß",
+  "genesis.notice.unproven": "Der OpenRGB-Treiber geht davon aus, dass sich das Gerät die Beleuchtung selbst merkt. Nach dem Abziehen hat das niemand bestätigt.",
+  "genesis.notice.zircon_500": "Wer eine Empfindlichkeitsstufe ändert, speichert alle angezeigten Stufen. Eine neue Ruhezeit beendet das Abschalten der Beleuchtung bei Bewegung. Laut Hersteller hat die Maus einen Speicher, nach dem Abziehen hat das aber niemand geprüft.",
+  "genesis.notice.thor_303": "Beim Speichern wird die ganze Tastentabelle gesendet. Im Genesis-Programm geänderte Tasten erhalten dadurch wahrscheinlich ihre Werksfunktion zurück. Das dauert etwa 4 Sekunden.",
+  "genesis.notice.thor_404": "Das Speichern der Beleuchtung löscht die Farben einzelner Tasten und setzt die übrigen Effekte auf Werkseinstellungen zurück. Eine Sperre im Spielmodus schaltet beide Tasten der Kombination ab."
+}

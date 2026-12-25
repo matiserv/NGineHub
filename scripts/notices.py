@@ -145,6 +145,11 @@ def generate() -> str:
         "https://thanks.rust-lang.org/",
         "SteelSeries mouse definitions derived from rivalcfg | FLOZz and contributors | WTFPL v2\n"
         "https://github.com/flozz/rivalcfg/blob/master/LICENSE",
+        "Genesis Thor 303 TKL key table from Genesis-Thor-303-TKL-Linux | DanFormerly | MIT "
+        f"{reference(read(ROOT / 'integrations/genesis/data/thor303-LICENSE.txt'))}\n"
+        "https://github.com/DanFormerly/Genesis-Thor-303-TKL-Linux",
+        "SteelSeries magnetic switch tables from steelmc | milescoviello | MIT "
+        f"{reference(read(ROOT / 'integrations/steel/core/data/switches-LICENSE.txt'))}",
         font_notices(by_name["embedded-graphics"]),
     ]
     deep_filter = by_name["deep_filter"]

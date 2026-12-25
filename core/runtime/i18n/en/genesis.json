@@ -1,0 +1,14 @@
+{
+  "genesis.summary": "Genesis mice and keyboards with settings stored on the device. Headsets and microphones are only recognized.",
+  "genesis.colour.red": "Red",
+  "genesis.colour.green": "Green",
+  "genesis.colour.blue": "Blue",
+  "genesis.colour.yellow": "Yellow",
+  "genesis.colour.violet": "Violet",
+  "genesis.colour.cyan": "Cyan",
+  "genesis.colour.white": "White",
+  "genesis.notice.unproven": "The OpenRGB driver assumes that the device remembers its lighting on its own. Nobody has confirmed this after unplugging it.",
+  "genesis.notice.zircon_500": "Changing one sensitivity level saves every level shown, and changing the sleep time stops the lights from turning off while the mouse moves. The maker says the mouse has memory, but nobody has checked it after unplugging.",
+  "genesis.notice.thor_303": "Saving sends the whole key table, so it most likely restores factory actions for keys changed in the Genesis app. It takes about 4 seconds.",
+  "genesis.notice.thor_404": "Saving the lighting erases the colors of single keys and restores factory settings of the other effects. Locking a shortcut in game mode turns off both of its keys."
+}

@@ -1,16 +1,24 @@
 //! Podkładki QcK Prism i światła słuchawek.
 //!
-//! Układ pakietów według dokumentacji społeczności (OpenRGB).
+//! Układ pakietów według dokumentacji społeczności (OpenRGB, steelmc).
 
 use crate::config::{Lighting, Rgb};
+use crate::controls::{Shape, percent};
+use crate::family::{COMMON, Family};
 use crate::moment::Moment;
 use crate::packet::Packet;
+use crate::settings::{Adjustable, Port};
+use ngine_core::device::Setting;
 use ngine_core::layout::Element;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
     Pad,
+    /// Twarda podkładka z dwunastoma diodami.
+    HardPad,
     Siberia,
+    /// Siberia v2 Frost Blue i słuchawki Diablo III.
+    SiberiaV2,
     Arctis5,
     Nova3,
 }
@@ -20,6 +28,7 @@ pub struct Model {
     pub pid: u16,
     pub name: &'static str,
     pub interface: i32,
+    pub page: u16,
     pub zones: usize,
     kind: Kind,
 }
@@ -29,24 +38,37 @@ const fn pad(pid: u16, name: &'static str) -> Model {
         pid,
         name,
         interface: 0,
+        page: 0xffc0,
         zones: 2,
         kind: Kind::Pad,
     }
 }
 
 const fn ears(pid: u16, name: &'static str, interface: i32, zones: usize, kind: Kind) -> Model {
+    // Starsze słuchawki przyjmują kolory kolekcją klawiszy multimedialnych.
+    let page = match kind {
+        Kind::Siberia | Kind::SiberiaV2 => 0x000c,
+        _ => 0xffc0,
+    };
     Model {
         pid,
         name,
         interface,
+        page,
         zones,
         kind,
     }
 }
 
-pub const MODELS: [Model; 13] = [
+pub const MODELS: [Model; 22] = [
+    Model {
+        zones: 12,
+        kind: Kind::HardPad,
+        ..pad(0x1507, "QcK Prism")
+    },
     pad(0x150a, "QcK Prism Cloth M"),
     pad(0x150d, "QcK Prism Cloth XL"),
+    pad(0x1512, "QcK Prism Cloth Dota 2"),
     pad(0x1514, "QcK Prism Cloth XL Neon Rider"),
     pad(0x1516, "QcK Prism Cloth 3XL"),
     pad(0x1518, "QcK Prism Cloth 4XL"),
@@ -54,7 +76,14 @@ pub const MODELS: [Model; 13] = [
     pad(0x151c, "QcK Prism Cloth XL Neo Noir"),
     pad(0x151e, "QcK Prism Cloth XL Destiny"),
     pad(0x1520, "QcK Prism Cloth XL Destiny 2 Lightfall"),
+    ears(0x1228, "Siberia 150", 3, 1, Kind::Siberia),
     ears(0x1229, "Siberia 350", 3, 1, Kind::Siberia),
+    ears(0x1226, "Siberia v3 Prism", 3, 1, Kind::Siberia),
+    ears(0x1224, "Siberia [RAW] Prism", 3, 1, Kind::Siberia),
+    ears(0x1222, "The Sims 4", 3, 1, Kind::Siberia),
+    ears(0x122a, "Dell Performance AE2", 3, 1, Kind::Siberia),
+    ears(0x1210, "Diablo III", 3, 1, Kind::SiberiaV2),
+    ears(0x1211, "Siberia v2 Frost Blue", 3, 1, Kind::SiberiaV2),
     ears(0x1250, "Arctis 5", 5, 2, Kind::Arctis5),
     ears(0x12aa, "Arctis 5 (2018)", 5, 2, Kind::Arctis5),
     ears(0x12ec, "Arctis Nova 3", 4, 2, Kind::Nova3),
@@ -62,6 +91,31 @@ pub const MODELS: [Model; 13] = [
 
 pub fn find(pid: u16) -> Option<&'static Model> {
     MODELS.iter().find(|m| m.pid == pid)
+}
+
+/// Żadna podkładka nie ma opisanego zapisu poza twardą QcK Prism.
+static PAD: Family = Family {
+    port: Port {
+        interface: 0,
+        page: 0xffc0,
+    },
+    controls: &[percent(Setting::Brightness, &[0x0c, 0]).shaped(Shape::WholeByte)],
+    save: None,
+    ..COMMON
+};
+
+static HARD_PAD: Family = Family {
+    save: Some(&[0x09]),
+    ..PAD
+};
+
+pub fn adjustable(pid: u16) -> Option<(Port, &'static dyn Adjustable)> {
+    let family = match find(pid)?.kind {
+        Kind::Pad => &PAD,
+        Kind::HardPad => &HARD_PAD,
+        _ => return None,
+    };
+    Some((family.port, family))
 }
 
 /// Wpisuje bajty w podane miejsca pakietu o stałej długości.
@@ -76,7 +130,7 @@ fn sparse(length: usize, fields: &[(usize, &[u8])]) -> Vec<u8> {
 impl Model {
     /// Czy to światła słuchawek, a nie podkładka.
     pub fn is_headset(&self) -> bool {
-        self.kind != Kind::Pad
+        !matches!(self.kind, Kind::Pad | Kind::HardPad)
     }
 
     /// Podgląd musi mieć te same strefy i ograniczenia co fizyczne urządzenie.
@@ -117,6 +171,20 @@ impl Model {
                     Packet::feature(0, main),
                     Packet::write(0, [0x0d]).padded(64),
                 ]
+            }
+            Kind::HardPad => {
+                let mut bytes = vec![0x0c, 0, self.zones as u8, 0];
+                for index in 0..self.zones {
+                    bytes.push(index as u8);
+                    bytes.extend(of(index));
+                }
+                vec![Packet::feature(0, bytes).padded(524)]
+            }
+            Kind::SiberiaV2 => {
+                let [r, g, b] = of(0);
+                [(0x89, r), (0x8a, g), (0x8b, b), (0x54, 0x93)]
+                    .map(|(code, value)| Packet::write(4, [0x40, 1, 0x11, code, value]).padded(36))
+                    .to_vec()
             }
             Kind::Siberia => {
                 let command = |code: u8, payload: &[u8]| {
@@ -217,9 +285,34 @@ mod tests {
     }
 
     #[test]
+    fn hard_pad_sets_each_of_its_lights() {
+        let colors: Vec<_> = (0..12).map(|n| Rgb(n, 20, 30)).collect();
+        let packets = find(0x1507).unwrap().colors(&colors);
+        let raw = packets[0].raw();
+        assert!(packets[0].feature && raw.len() == 525);
+        assert_eq!(raw[..9], [0, 0x0c, 0, 0x0c, 0, 0, 0, 20, 30]);
+        assert_eq!(raw[5 + 11 * 4..5 + 12 * 4], [11, 11, 20, 30]);
+    }
+
+    #[test]
+    fn old_headsets_get_each_channel_and_one_ending() {
+        let packets = find(0x1210).unwrap().colors(&TWO);
+        let codes: Vec<_> = packets.iter().map(|p| p.raw()[4..6].to_vec()).collect();
+        assert_eq!(codes, [[0x89, 1], [0x8a, 2], [0x8b, 3], [0x54, 0x93]]);
+        assert!(packets.iter().all(|p| p.id == 4 && p.raw().len() == 37));
+    }
+
+    #[test]
+    fn only_pads_offer_brightness() {
+        for model in &MODELS {
+            assert_eq!(adjustable(model.pid).is_some(), !model.is_headset());
+        }
+    }
+
+    #[test]
     fn missing_colors_are_black() {
         for model in &MODELS {
-            assert_eq!(model.colors(&[]), model.colors(&[Rgb::default(); 2]));
+            assert_eq!(model.colors(&[]), model.colors(&[Rgb::default(); 12]));
         }
     }
 }

@@ -1,0 +1,126 @@
+//! Ustawienia, które mieszczą się w jednym lub dwóch bajtach: tryb gry,
+//! rolka, uśpienie i bateria.
+
+use ngine_core::device::Error;
+
+use super::{Fault, Opcode, Reply, Session, confirm};
+
+/// Sprzętowy tryb gry klawiatury, sterowany jak dioda numer 8.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GameMode {
+    pub transaction: u8,
+    /// Zero oznacza stan, który znika po odłączeniu.
+    pub bank: u8,
+}
+
+impl GameMode {
+    const READ: Opcode = (3, 0x80);
+    const WRITE: Opcode = (3, 0x00);
+    const LED: u8 = 8;
+
+    pub fn is_stored(self) -> bool {
+        self.bank != 0
+    }
+
+    pub fn read(self, session: &mut Session) -> Reply<bool> {
+        let query = [self.bank, Self::LED, 0];
+        match session.get(self.transaction, Self::READ, &query, 3)? {
+            [_, Self::LED, state @ (0 | 1), ..] => Ok(state == 1),
+            _ => Err(Fault::Broken(Error::UnexpectedReply)),
+        }
+    }
+
+    pub fn write(self, on: bool, session: &mut Session) -> Reply<()> {
+        let command = [self.bank, Self::LED, u8::from(on)];
+        session.set(self.transaction, Self::WRITE, &command)?;
+        confirm(&on, || self.read(session))
+    }
+}
+
+/// Przełącznik rolki zapisywany w pamięci myszy.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wheel {
+    FreeSpin,
+    Acceleration,
+    SmartReel,
+}
+
+impl Wheel {
+    const TRANSACTION: u8 = 0x1f;
+
+    fn read_opcode(self) -> Opcode {
+        let (class, write) = self.write_opcode();
+        (class, write | 0x80)
+    }
+
+    fn write_opcode(self) -> Opcode {
+        match self {
+            Self::FreeSpin => (2, 0x14),
+            Self::Acceleration => (2, 0x16),
+            Self::SmartReel => (2, 0x17),
+        }
+    }
+
+    pub fn read(self, bank: u8, session: &mut Session) -> Reply<bool> {
+        match session.get(Self::TRANSACTION, self.read_opcode(), &[bank, 0], 2)?[1] {
+            state @ (0 | 1) => Ok(state == 1),
+            _ => Err(Fault::Refused),
+        }
+    }
+
+    pub fn write(self, bank: u8, on: bool, session: &mut Session) -> Reply<()> {
+        let command = [bank, u8::from(on)];
+        session.set(Self::TRANSACTION, self.write_opcode(), &command)?;
+        confirm(&on, || self.read(bank, session))
+    }
+}
+
+const READ_BATTERY: Opcode = (7, 0x80);
+
+/// Zero podaje uśpione urządzenie, więc nie pokazujemy go jako stanu baterii.
+pub fn battery_percent(transaction: u8, session: &mut Session) -> Reply<Option<u8>> {
+    let level = session.get(transaction, READ_BATTERY, &[0, 0], 2)?[1];
+    Ok((level > 0).then(|| ((u32::from(level) * 100 + 127) / 255) as u8))
+}
+
+/// Czas do uśpienia w sekundach.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sleep {
+    pub transaction: u8,
+}
+
+impl Sleep {
+    const READ: Opcode = (7, 0x83);
+    const WRITE: Opcode = (7, 0x03);
+
+    pub fn read(self, session: &mut Session) -> Reply<u16> {
+        let reply = session.get(self.transaction, Self::READ, &[0, 0], 2)?;
+        Ok(u16::from_be_bytes([reply[0], reply[1]]))
+    }
+
+    pub fn write(self, seconds: u16, session: &mut Session) -> Reply<()> {
+        session.set(self.transaction, Self::WRITE, &seconds.to_be_bytes())?;
+        confirm(&seconds, || self.read(session))
+    }
+}
+
+/// Próg ostrzeżenia o baterii. Bajt 255 oznacza 100%.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LowBattery {
+    pub read: u8,
+    pub write: u8,
+}
+
+impl LowBattery {
+    const READ: Opcode = (7, 0x81);
+    const WRITE: Opcode = (7, 0x01);
+
+    pub fn read(self, session: &mut Session) -> Reply<u8> {
+        Ok(session.get(self.read, Self::READ, &[0], 1)?[0])
+    }
+
+    pub fn write(self, level: u8, session: &mut Session) -> Reply<()> {
+        session.set(self.write, Self::WRITE, &[level])?;
+        confirm(&level, || self.read(session))
+    }
+}

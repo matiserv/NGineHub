@@ -9,6 +9,7 @@ pub mod bindings;
 pub mod chatmix;
 pub mod config;
 pub mod desk;
+pub mod device;
 pub mod effects;
 #[cfg(windows)]
 pub mod extensions;
@@ -26,6 +27,8 @@ pub mod noise;
 pub mod oled;
 pub mod oled_sdk;
 pub mod openrgb;
+#[cfg(windows)]
+pub mod protocols;
 #[cfg(windows)]
 mod sdk_pipe;
 #[cfg(windows)]

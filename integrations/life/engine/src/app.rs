@@ -294,6 +294,12 @@ impl App {
             Command::Onboard(gadget, connection, order) => {
                 self.gadgets.onboard(gadget, connection, order)
             }
+            Command::Read(question, instance) => {
+                if let Some(client) = self.clients.iter().find(|client| client.id == id) {
+                    self.gadgets
+                        .read(question, instance, client.updates.clone());
+                }
+            }
             // Pełna sesja przekazuje stan już przy Event::Joined.
             Command::Activate | Command::Probe | Command::Quit => {}
         }

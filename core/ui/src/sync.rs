@@ -33,7 +33,7 @@ impl RgbSupport {
     fn uses_inventory(self) -> bool {
         match self {
             Self::External => true,
-            Self::Controller(h) => !h.family.pc(),
+            Self::Controller(h) => h.family.has_usb(),
             _ => false,
         }
     }
@@ -73,6 +73,8 @@ impl Parts {
                 gpu: self.gpu,
                 ..Self::default()
             },
+            // Pamięci ASUS nie robi, a sterownik cudzych modułów jest wyłączony.
+            Family::Asus => Self { ram: false, ..self },
         }
     }
 
@@ -90,14 +92,22 @@ impl Parts {
     }
 }
 
-/// Wiele urządzeń USB tej samej kategorii może być na mapie jednocześnie.
+/// Części komputera są pojedyncze. Urządzeń USB tej samej kategorii może być
+/// na mapie kilka, więc każde ma własny identyfikator.
 #[derive(Clone, PartialEq, Eq)]
-enum Targets {
-    Pc(Parts),
-    Usb(Arc<[(Element, String)]>),
+struct Targets {
+    parts: Parts,
+    usb: Arc<[(Element, String)]>,
 }
 
 impl Targets {
+    fn only_parts(parts: Parts) -> Self {
+        Self {
+            parts,
+            usb: Arc::default(),
+        }
+    }
+
     fn usb(id: &str, inventory: &crate::Inventory, layout: &Layout, pc: bool) -> Self {
         let devices = inventory
             .reports
@@ -110,28 +120,32 @@ impl Targets {
                     .then(|| (part, instance.to_owned()))
             })
             .collect();
-        Self::Usb(devices)
+        Self {
+            parts: Parts::default(),
+            usb: devices,
+        }
     }
 
     fn includes(&self, part: Element, instance: Option<&str>) -> bool {
-        match self {
-            Self::Pc(parts) => parts.includes(part),
-            Self::Usb(devices) => devices
+        self.parts.includes(part)
+            || self
+                .usb
                 .iter()
-                .any(|(kind, id)| *kind == part && Some(id.as_str()) == instance),
-        }
+                .any(|(kind, id)| *kind == part && Some(id.as_str()) == instance)
     }
 
     fn any(&self) -> bool {
-        match self {
-            Self::Pc(parts) => parts.any(),
-            Self::Usb(devices) => !devices.is_empty(),
-        }
+        self.parts.any() || !self.usb.is_empty()
     }
 }
 
+/// Element wbudowany w komputer. Pozostałe podłącza się przez USB.
+pub(crate) fn is_built_in(part: Element) -> bool {
+    matches!(part, Element::Motherboard | Element::Gpu | Element::Ram)
+}
+
 fn allowed(part: Element, pc: bool) -> bool {
-    pc || !matches!(part, Element::Motherboard | Element::Gpu | Element::Ram)
+    pc || !is_built_in(part)
 }
 
 #[derive(Clone)]
@@ -282,17 +296,22 @@ impl Services {
                 continue;
             }
             let targets = match support {
-                RgbSupport::Controller(h) if h.family.pc() => {
-                    Targets::Pc(self.pc.get().unwrap_or_default().for_family(h.family))
-                }
                 RgbSupport::Controller(_) | RgbSupport::External => {
                     let Some(layout) = layout.as_ref() else {
                         workers.remove(entry.id);
                         continue;
                     };
-                    Targets::usb(entry.id, inventory, layout, profile.pc)
+                    let mut targets = if usb {
+                        Targets::usb(entry.id, inventory, layout, profile.pc)
+                    } else {
+                        Targets::only_parts(Parts::default())
+                    };
+                    if let RgbSupport::Controller(h) = support {
+                        targets.parts = self.pc.get().unwrap_or_default().for_family(h.family);
+                    }
+                    targets
                 }
-                _ => Targets::Pc(Parts::default()),
+                _ => Targets::only_parts(Parts::default()),
             };
             if !profile.enabled
                 || (matches!(support, RgbSupport::Controller(_) | RgbSupport::External)
@@ -312,6 +331,11 @@ impl Services {
                 && let Some(state) = workers.get(entry.id)
             {
                 let mut job = state.lock().unwrap();
+                // Podłączenie myszy innej marki nie ponawia nieudanego
+                // wykrywania płyty i karty.
+                if usb_only && targets.usb.is_empty() && job.targets == targets {
+                    continue;
+                }
                 // Po zmianie zestawu USB odczytujemy ponownie kontrolery i ich matryce.
                 if matches!(job.status, Status::Starting | Status::Active)
                     && !rescan
@@ -483,7 +507,7 @@ fn stream(
                 .iter()
                 .any(|target| target.selected(&selected, layout))
         });
-        let Some(frame) = frame.filter(|frame| !hardware.family.pc() || frame.profile.pc) else {
+        let Some(frame) = frame.filter(|frame| frame.profile.pc || !selected.usb.is_empty()) else {
             if !current() {
                 continue;
             }
@@ -544,6 +568,24 @@ mod tests {
     }
 
     #[test]
+    fn one_brand_can_drive_parts_and_usb_devices_together() {
+        let all = Parts {
+            board: true,
+            gpu: true,
+            ram: true,
+        };
+        let mut asus = Targets::only_parts(all.for_family(Family::Asus));
+        asus.usb = vec![(Element::Mouse, "a".to_owned())].into();
+        assert!(asus.includes(Element::Gpu, None));
+        assert!(!asus.includes(Element::Ram, None));
+        assert!(asus.includes(Element::Mouse, Some("a")));
+        assert!(!asus.includes(Element::Mouse, Some("b")));
+        // Bez zgody na części komputera zostają same urządzenia USB.
+        asus.parts = Parts::default();
+        assert!(asus.any() && !asus.includes(Element::Motherboard, None));
+    }
+
+    #[test]
     fn active_board_leaves_hidden_gpu_available_for_manual_updates() {
         let services = Services::default();
         let parts = Parts {
@@ -553,7 +595,7 @@ mod tests {
         services.pc.set(Some(parts));
         let job = Arc::new(Mutex::new(Job {
             status: Status::Active,
-            targets: Targets::Pc(parts),
+            targets: Targets::only_parts(parts),
             revision: 1,
         }));
         services
@@ -586,7 +628,8 @@ mod tests {
         layout.assign(Element::Mouse, "b", "Basilisk #2");
         let second = layout.slots(Element::Mouse).nth(1).unwrap();
         layout.set_visible(second, false);
-        let selected = Targets::Usb(vec![(Element::Mouse, "a".to_owned())].into());
+        let mut selected = Targets::only_parts(Parts::default());
+        selected.usb = vec![(Element::Mouse, "a".to_owned())].into();
         assert!(selected.includes(Element::Mouse, Some("a")));
         assert!(!selected.includes(Element::Mouse, Some("b")));
         assert!(!selected.includes(Element::Mouse, None));
@@ -595,7 +638,7 @@ mod tests {
             mode: ngine_core::desk::SyncMode::Rainbow,
             ..Default::default()
         };
-        assert!(!profile.pc && !Family::Razer.pc());
+        assert!(!profile.pc && !Family::Razer.has_parts());
         let frame = SyncFrame::new(profile, layout, vec![], 250);
         let mut pixels = Vec::new();
         sample_pixels(

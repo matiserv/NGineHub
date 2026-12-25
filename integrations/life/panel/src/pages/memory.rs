@@ -1,15 +1,16 @@
-//! Profile w pamięci myszy. Zmiany zbierają się w szkicu, a mysz zapisuje je
-//! dopiero po naciśnięciu przycisku.
+//! Profile w pamięci myszy: nazwa, włączanie, skróty klawiszy i warstwa
+//! G-Shift. Czułość, częstotliwość i światła zmienia wspólny panel. Zmiany
+//! zbierają się w szkicu, a mysz zapisuje je dopiero po naciśnięciu przycisku.
 
 use gpui::{AnyElement, IntoElement, ParentElement, SharedString, Styled, div, px};
+use lifengine_core::OnboardOrder;
 use lifengine_core::config::Shortcut;
-use lifengine_core::gadget::{Effect, Gadget, Light};
+use lifengine_core::gadget::Gadget;
 use lifengine_core::keys::{hid, hid_name};
 use lifengine_core::onboard::{Onboard, Press, Stored};
-use lifengine_core::{Command, OnboardOrder};
 
 use super::buttons::named;
-use super::gadgets::{layers, levels, light_details};
+use super::gadgets::layers;
 use crate::capture::Goal;
 use crate::field::text_field;
 use crate::panel::Panel;
@@ -20,10 +21,32 @@ pub struct Draft {
     gadget: String,
     connection: u64,
     number: u8,
-    pub stored: Stored,
+    /// Profil, od którego zaczęły się zmiany.
+    base: Stored,
+    stored: Stored,
 }
 
 impl Draft {
+    /// Ten sam profil zmienia też wspólny panel. Czego tu nie ruszono, to
+    /// bierzemy z myszy, żeby zapis nie cofnął tamtych zmian.
+    pub fn follow(&mut self, gadgets: &[Gadget]) {
+        let gadget = gadgets.iter().find(|gadget| self.belongs_to(gadget));
+        let onboard = gadget.and_then(|gadget| gadget.onboard.as_ref());
+        let Some(now) = onboard.and_then(|o| o.profiles.get(usize::from(self.number))) else {
+            return;
+        };
+        let (mine, base) = (&self.stored, &self.base);
+        self.stored = Stored {
+            on: merged(&mine.on, &base.on, &now.on),
+            name: merged(&mine.name, &base.name, &now.name),
+            shift: merged(&mine.shift, &base.shift, &now.shift),
+            buttons: merged_presses(&mine.buttons, &base.buttons, &now.buttons),
+            shifted: merged_presses(&mine.shifted, &base.shifted, &now.shifted),
+            ..now.clone()
+        };
+        self.base = now.clone();
+    }
+
     pub fn belongs_to(&self, gadget: &Gadget) -> bool {
         self.gadget == gadget.id && self.connection == gadget.connection
     }
@@ -49,12 +72,16 @@ impl Draft {
     }
 }
 
-const RATES: [(u16, &str); 4] = [
-    (125, "125 Hz"),
-    (250, "250 Hz"),
-    (500, "500 Hz"),
-    (1000, "1000 Hz"),
-];
+fn merged<T: Clone + PartialEq>(mine: &T, base: &T, now: &T) -> T {
+    if mine == base { now } else { mine }.clone()
+}
+
+fn merged_presses(mine: &[Press], base: &[Press], now: &[Press]) -> Vec<Press> {
+    let ours = mine.iter().zip(base);
+    ours.zip(now)
+        .map(|((mine, base), now)| merged(mine, base, now))
+        .collect()
+}
 
 const CLICKS: [(Press, &str); 5] = [
     (Press::Mouse(1), "Mysz: lewy"),
@@ -109,6 +136,7 @@ pub fn section(panel: &Panel, gadget: &Gadget, cx: &mut Cx) -> Option<AnyElement
                         gadget: id.clone(),
                         connection,
                         number,
+                        base: stored.clone(),
                         stored: stored.clone(),
                     });
                 },
@@ -139,11 +167,7 @@ pub fn section(panel: &Panel, gadget: &Gadget, cx: &mut Cx) -> Option<AnyElement
                 {
                     move |panel, _| {
                         panel.draft = None;
-                        panel.send(Command::Onboard(
-                            id.clone(),
-                            connection,
-                            OnboardOrder::Restore,
-                        ));
+                        panel.order_memory(id.clone(), connection, OnboardOrder::Restore);
                     }
                 },
             ))
@@ -194,62 +218,17 @@ fn editor(
             |panel, cx| change(panel, cx, |s| s.on = !s.on),
         ),
     ];
-    // Szybsze myszy zapisują częstotliwość inaczej, a tego zapisu nie znamy.
-    if gadget
-        .rate
-        .as_ref()
-        .is_some_and(|dial| dial.options.iter().all(|rate| *rate <= 1000))
-    {
-        let options = RATES.iter().filter(|(rate, _)| {
-            gadget
-                .rate
-                .as_ref()
-                .is_some_and(|dial| dial.options.contains(rate))
-        });
-        let options: Vec<_> = options.copied().collect();
-        let rates = choices(&format!("{prefix}-rate"), stored.rate, &options, cx, {
-            |panel, rate, cx| change(panel, cx, |s| s.rate = rate)
-        });
-        list.push(labeled(ngine_core::t!("life.gadgets.rate"), rates).into_any_element());
-    }
-    if let Some(dial) = &gadget.dpi {
-        let sliders = levels(&prefix, stored.dpi, dial, panel, cx, |panel, levels, cx| {
-            change(panel, cx, |s| s.dpi = levels);
-        });
-        list.push(labeled(ngine_core::t!("life.gadgets.dpi"), sliders).into_any_element());
-        let known = (0..stored.dpi.len()).filter(|n| stored.dpi[*n] != 0);
+    if gadget.dpi.is_some() {
         let names = ["1", "2", "3", "4", "5"];
-        let known: Vec<(u8, &str)> = known.map(|n| (n as u8, names[n])).collect();
-        let usual = choices(&format!("{prefix}-usual"), stored.usual, &known, cx, {
-            |panel, level, cx| change(panel, cx, |s| s.usual = level)
-        });
+        let used = names.into_iter().zip(stored.dpi).zip(0u8..);
+        let known: Vec<(u8, &str)> = used
+            .filter(|((_, dpi), _)| *dpi != 0)
+            .map(|((name, _), level)| (level, name))
+            .collect();
         let shift = choices(&format!("{prefix}-shift"), stored.shift, &known, cx, {
             |panel, level, cx| change(panel, cx, |s| s.shift = level)
         });
-        list.push(
-            div()
-                .grid()
-                .grid_cols(2)
-                .gap_x_6()
-                .child(labeled(ngine_core::t!("life.memory.start"), usual))
-                .child(labeled(ngine_core::t!("life.memory.shift"), shift))
-                .into_any_element(),
-        );
-    }
-    if let Some(light) = stored.light.filter(|_| !gadget.effects.is_empty()) {
-        let set = |panel: &mut Panel, light: Light, cx: &mut Cx| {
-            change(panel, cx, |s| s.light = Some(light));
-        };
-        let known: Vec<_> = Effect::ALL
-            .into_iter()
-            .filter(|effect| gadget.effects.contains(effect))
-            .map(|effect| (effect, effect.label()))
-            .collect();
-        let effects = tiles(&format!("{prefix}-effect"), light.effect, &known, cx, {
-            move |panel, effect, cx| set(panel, Light { effect, ..light }, cx)
-        });
-        list.push(labeled(ngine_core::t!("life.gadgets.lighting"), effects).into_any_element());
-        list.extend(light_details(&prefix, light, true, panel, cx, set));
+        list.push(labeled(ngine_core::t!("life.memory.shift"), shift).into_any_element());
     }
     if onboard.shift {
         list.push(layers(&prefix, panel, cx));
@@ -303,7 +282,7 @@ fn finish(gadget: &Gadget, onboard: &Onboard, draft: &Draft, cx: &mut Cx) -> Any
     let saved = onboard.profiles.get(usize::from(number));
     let changed = saved != Some(&draft.stored);
     let trouble = draft.stored.trouble();
-    let (save, undo, wear) = (gadget.id.clone(), saved.cloned(), gadget.id.clone());
+    let (save, undo) = (gadget.id.clone(), saved.cloned());
     let id = format!("{}-stored-{number}", gadget.id);
     column()
         .gap_3()
@@ -324,7 +303,7 @@ fn finish(gadget: &Gadget, onboard: &Onboard, draft: &Draft, cx: &mut Cx) -> Any
                             && draft.number == number
                         {
                             let order = OnboardOrder::Save(number, Box::new(draft.stored.clone()));
-                            panel.send(Command::Onboard(save.clone(), connection, order));
+                            panel.order_memory(save.clone(), connection, order);
                         }
                     },
                 ))
@@ -338,21 +317,6 @@ fn finish(gadget: &Gadget, onboard: &Onboard, draft: &Draft, cx: &mut Cx) -> Any
                             if let Some(saved) = undo.clone() {
                                 change(panel, cx, |s| *s = saved);
                             }
-                        }
-                    },
-                ))
-                .child(button(
-                    format!("{id}-use"),
-                    ngine_core::t!("life.memory.use"),
-                    !changed,
-                    cx,
-                    {
-                        move |panel, _| {
-                            panel.send(Command::Onboard(
-                                wear.clone(),
-                                connection,
-                                OnboardOrder::Use(number),
-                            ));
                         }
                     },
                 )),
@@ -472,6 +436,7 @@ mod tests {
             gadget: String::new(),
             connection: 1,
             number: 0,
+            base: stored.clone(),
             stored,
         };
         draft.press_key(
@@ -510,5 +475,45 @@ mod tests {
             },
         );
         assert_eq!(draft.stored.buttons[0], Press::Mouse(1));
+    }
+
+    #[test]
+    fn a_draft_keeps_its_own_changes_and_takes_the_rest_from_the_mouse() {
+        let base = Stored {
+            name: "Praca".into(),
+            dpi: [400, 800, 0, 0, 0],
+            buttons: vec![Press::Mouse(1), Press::Mouse(2), Press::Mouse(3)],
+            ..Default::default()
+        };
+        let mut draft = Draft {
+            gadget: "mouse".into(),
+            connection: 1,
+            number: 0,
+            base: base.clone(),
+            stored: base.clone(),
+        };
+        draft.press(1, false, Press::Nothing);
+        draft.stored.on = true;
+        let now = Stored {
+            dpi: [1600, 0, 0, 0, 0],
+            buttons: vec![Press::Mouse(1), Press::Mouse(2), Press::Mouse(4)],
+            ..base
+        };
+        let gadget = Gadget {
+            id: "mouse".into(),
+            connection: 1,
+            onboard: Some(Onboard {
+                profiles: vec![now.clone()],
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        draft.follow(&[gadget]);
+        let expected = Stored {
+            on: true,
+            buttons: vec![Press::Mouse(1), Press::Nothing, Press::Mouse(4)],
+            ..now
+        };
+        assert_eq!(draft.stored, expected);
     }
 }

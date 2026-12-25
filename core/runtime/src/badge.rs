@@ -13,6 +13,10 @@ pub enum Badge {
     Giga,
     Gain,
     Raze,
+    Gene,
+    Dark,
+    Nubi,
+    Asus,
 }
 
 impl Badge {
@@ -25,6 +29,10 @@ impl Badge {
             Self::Giga => 0x9b94ff,
             Self::Gain => 0x6fd59c,
             Self::Raze => 0x62d84e,
+            Self::Gene => 0xf04438,
+            Self::Dark => 0xe3b64b,
+            Self::Nubi => 0x3fd0c2,
+            Self::Asus => 0xe05adf,
         }
     }
 
@@ -200,6 +208,55 @@ impl Badge {
                 (11, 25),
                 (4, 30),
             ],
+            Self::Gene => {
+                // Okrągłe G odróżnia znak od kanciastych GigaNgine i GainNgnie.
+                let radius = (x - 16.).hypot(y - 16.);
+                let opening = x > 16. && (9.5..15.).contains(&y);
+                let bar = (16.0..29.0).contains(&x) && (15.0..20.5).contains(&y);
+                return ((7.0..13.2).contains(&radius) && !opening) || bar;
+            }
+            // Powrót do pierwszego punktu łączy obrys z otworem litery D.
+            Self::Dark => &[
+                (4, 3),
+                (18, 3),
+                (29, 12),
+                (29, 20),
+                (18, 29),
+                (4, 29),
+                (4, 3),
+                (11, 10),
+                (11, 22),
+                (16, 22),
+                (22, 18),
+                (22, 14),
+                (16, 10),
+                (11, 10),
+            ],
+            Self::Nubi => &[
+                (3, 29),
+                (3, 3),
+                (10, 3),
+                (22, 18),
+                (22, 3),
+                (29, 3),
+                (29, 29),
+                (22, 29),
+                (10, 14),
+                (10, 29),
+            ],
+            Self::Asus => &[
+                (2, 29),
+                (12, 3),
+                (20, 3),
+                (30, 29),
+                (22, 29),
+                (20, 23),
+                (12, 23),
+                (14, 17),
+                (18, 17),
+                (16, 11),
+                (10, 29),
+            ],
         };
         // Przecięcia poziomej półprostej z obrysem znaku.
         let (mut a, mut b) = path[path.len() - 1];
@@ -250,7 +307,9 @@ mod tests {
     #[test]
     fn small_icons_remain_distinct_without_color_and_show_mute() {
         let mut seen = std::collections::HashSet::new();
-        for app in [Steel, Hyper, Microphone, Life, Giga, Gain, Raze] {
+        for app in [
+            Steel, Hyper, Microphone, Life, Giga, Gain, Raze, Gene, Dark, Nubi, Asus,
+        ] {
             let offline = app.rgba(16, false, false);
             let active = app.rgba(16, true, false);
             assert_eq!(active.len(), 16 * 16 * 4);

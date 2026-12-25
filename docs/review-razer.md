@@ -4,26 +4,37 @@ W NGineHub wybierz sprzęt w **Rozpoznanych urządzeniach** lub uruchom samodzie
 
 Przed włączeniem podświetlenia zamknij Synapse. Do sterowania służy [prywatna sesja OpenRGB 1.1](rgb.md). Klient odrzuca kontrolery bez diod i sprawdza tryb sterowania kolorem poszczególnych diod. Aby dołączyć sprzęt do wspólnego efektu, pokaż go na mapie 2D i zapisz układ. Przy dwóch jednakowych myszach ustaw pozycję każdego egzemplarza oddzielnie.
 
-W [ustawieniach sprzętowych](razer-settings.md) 96 identyfikatorów myszy ma regulację czułości, w tym 94 również częstotliwości odpytywania, a 68 identyfikatorów klawiatur udostępnia tryb gry. Dla dwóch dodatkowych identyfikatorów [Basilisk V3 Pro po kablu i przez odbiornik HyperSpeed](razer-settings.md#pamięć-myszy-basilisk-v3-pro) można przełączać zapisane profile i zmieniać pięć poziomów DPI. Łącznie 64 identyfikatory myszy mają edytor poziomów DPI, a 6 udostępnia [przypisania wybranych przycisków](razer-settings.md#dodatkowe-przyciski-myszy). Po zastosowaniu zmian panel ponownie odczytuje ustawienia. Aktualizacje firmware pozostają poza zakresem integracji.
+[Ustawienia sprzętowe](razer-settings.md) ma 220 identyfikatorów. W pamięci urządzenia zostają czułość, poziomy DPI, efekt i jasność podświetlenia, [przypisania przycisków](razer-settings.md#dodatkowe-przyciski-myszy), ustawienia rolki, uśpienie i próg baterii. Zwykłe odpytywanie do 1000 Hz może wrócić do poprzedniej wartości po odłączeniu, bo źródła nie potwierdzają jego trwałości. [Basilisk V3 Pro](razer-settings.md#pamięć-myszy-basilisk-v3-pro) pozwala też przełączać zapisane profile. Efekty wspólnego RGB działają tylko przy włączonym programie. Firmware nie aktualizujemy.
 
-[Profile, przyciski i makra](razer-profiles.md) są dostępne dla wszystkich 114 identyfikatorów myszy i 124 identyfikatorów klawiatur z katalogu. Edytor korzysta z wejść rozpoznawanych przez Windows i działa także bez uruchamiania OpenRGB. Wybierz **Dodaj akcję**, gdy chcesz rozróżnić dwa egzemplarze tego samego modelu.
+[Profile, przyciski i makra](razer-profiles.md) są dostępne dla wszystkich 131 identyfikatorów myszy i 141 identyfikatorów klawiatur z katalogu. Edytor korzysta z wejść rozpoznawanych przez Windows i działa także bez uruchamiania OpenRGB. Wybierz **Dodaj akcję**, gdy chcesz rozróżnić dwa egzemplarze tego samego modelu.
 
 ## Zakres rozpoznawania
 
-[Katalog USB](../integrations/razer/src/catalog.rs) obejmuje 271 identyfikatorów produktu firmy Razer (`VID 1532`). Osobne numery wersji przewodowych i bezprzewodowych liczymy oddzielnie. Liczby w tabeli opisują zakres katalogu. Reakcja sprzętu wymaga sprawdzenia na poszczególnych urządzeniach.
+[Katalog USB](../integrations/razer/src/catalog.rs) obejmuje 342 identyfikatory produktu firmy Razer (`VID 1532`). Osobne numery wersji przewodowych i bezprzewodowych liczymy oddzielnie. Liczby w tabeli opisują zakres katalogu. Reakcja sprzętu wymaga sprawdzenia na poszczególnych urządzeniach.
 
-| Kategoria w hubie | Rozpoznawane PID | W tym z detektorem OpenRGB 1.1 |
-| --- | ---: | ---: |
-| Klawiatury, bloki klawiszy i klawiatury laptopów | 124 | 91 |
-| Myszy | 114 | 60 |
-| Podkładki | 8 | 8 |
-| Słuchawki | 17 | 16 |
-| Mikrofony | 1 | 1 |
-| Głośniki i soundbary | 4 | 4 |
-| Paski LED i kontrolery ARGB | 3 | 3 |
-| Razem | 271 | 183 |
+| Kategoria w hubie | Rozpoznawane PID | Z detektorem OpenRGB 1.1 | Z ustawieniami w urządzeniu |
+| --- | ---: | ---: | ---: |
+| Klawiatury, bloki klawiszy i klawiatury laptopów | 141 | 91 | 72 |
+| Myszy i ich odbiorniki | 131 | 60 | 122 |
+| Podkładki | 8 | 8 | 7 |
+| Słuchawki | 32 | 16 | 1 |
+| Mikrofony | 2 | 1 | 0 |
+| Głośniki i soundbary | 5 | 4 | 2 |
+| Paski LED, stacje, stojaki i obudowy | 23 | 15 | 16 |
+| Razem | 342 | 195 | 220 |
+
+Stacje dokujące, stojaki, podstawki, ładowarki, obudowy i monitory Raptor nie mają w hubie własnej kategorii. Pokazujemy je razem z paskami LED.
 
 Numery produktów sprawdzono w [wykazie OpenRazer](https://openrazer.github.io/#devices) i [tabeli identyfikatorów OpenRGB 1.1](https://gitlab.com/CalcProgrammer1/OpenRGB/-/raw/release_1.1/Controllers/RazerController/RazerDevices.h). Wpisy `usb` zapewniają samą identyfikację. Wpisy `rgb` mają również [zarejestrowany detektor OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB/-/raw/release_1.1/Controllers/RazerController/RazerControllerDetect.cpp). Faktyczna obsługa animacji zależy od trybu kontrolera, wersji firmware i połączenia. OpenRazer służy jako źródło danych identyfikacyjnych, bez instalowania jego sterowników.
+
+### Nowe identyfikatory
+
+- Z OpenRazer: 003F, 005F, 007E, 0095, 00A4, 00B3, 00DA, 00DB, 00DE, 00DF, 00E0, 00E5, 00E6, 00F1, 0215, 02CD, 02E0, 02E1, 02E3, 02EA, 0F07, 0F08, 0F0D, 0F12, 0F13, 0F17, 0F1A, 0F1D, 0F20, 0F26, 0F28, 0F2B.
+- Z [tabeli OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/master/Controllers/RazerController/RazerDevices.h): 00E2, 00E3, 0F35, 0F52.
+- Z [propozycji zmian w OpenRazer](https://github.com/openrazer/openrazer/pulls): 0033, 0075, 023E, 0277, 027B, 02B1, 02B7, 02C2, 02C4, 02C9, 02CC, 02D0, 02EB, 051A–051D, 052C, 053C, 0555, 055C, 0565, 056E, 056F, 0576, 0577, 0579, 057A, 057C, 057D, 0904, 0F43, 0F53. Te modele tylko rozpoznajemy.
+- Z propozycji zmian i [pomiarów OpenSnek](https://github.com/gh123man/OpenSnek): 00EA i 00EB, razem z ustawieniami.
+
+Pomijamy numery Bluetooth z producentem `068E`, `0F57`, czyli dźwięk w stacji Thunderbolt 5 rozpoznanej już jako `0F53`, oraz `0F21` opisany niżej.
 
 ## Wybór egzemplarza
 

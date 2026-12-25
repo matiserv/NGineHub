@@ -9,6 +9,7 @@ description = "LifeNgine: okno programu"
 ngine-core.workspace = true
 ngine-ui.workspace = true
 lifengine-core = { path = "../core" }
+lifengine-device = { path = "../device" }
 anyhow.workspace = true
 async-channel.workspace = true
 gpui.workspace = true

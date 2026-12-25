@@ -13,7 +13,8 @@
   <a href="#wspólne-rgb">Wspólne RGB</a> ·
   <a href="#audio-i-chatmix">Audio</a> ·
   <a href="#sdk">SDK</a> ·
-  <a href="https://github.com/matiserv/NGineHub/issues/new">Zgłoś błąd</a>
+  <a href="https://github.com/matiserv/NGineHub/wiki">Wiki</a> ·
+  <a href="https://github.com/matiserv/NGineHub/issues/new/choose">Zgłoś błąd</a>
 </p>
 
 ![Układ 2D w NGineHub z dwiema identycznymi myszami po obu stronach klawiatury, słuchawkami i komputerem](docs/images/layout-pl.png)
@@ -36,7 +37,7 @@
 
 ## Sprzęt
 
-Wybierz urządzenie w bocznym menu. Jeśli podłączysz kilka urządzeń tej samej marki, możesz przełączać się między nimi. Każdą z sześciu integracji możesz też uruchomić osobno. W tabeli znajdziesz opisy obsługiwanych modeli i ograniczeń.
+Wybierz urządzenie w bocznym menu. Jeśli podłączysz kilka urządzeń tej samej marki, możesz przełączać się między nimi. Każdą z dziesięciu integracji możesz też uruchomić osobno. W tabeli znajdziesz opisy obsługiwanych modeli i ograniczeń.
 
 | Marka | Integracja | Osobny program | Zakres obsługi |
 | --- | --- | --- | --- |
@@ -46,11 +47,17 @@ Wybierz urządzenie w bocznym menu. Jeśli podłączysz kilka urządzeń tej sam
 | Razer | RazeNGine | `razer.exe` | [Profile, przyciski i makra](docs/razer-profiles.md) · [DPI, odpytywanie, tryb gry i pamięć myszy](docs/razer-settings.md) · [USB, RGB i paski LED](docs/review-razer.md) |
 | GIGABYTE / AORUS | GigaNgine | `gigabyte.exe` | [Płyty główne, karty graficzne i kontrolery RGB](docs/review-gigabyte.md) |
 | Gainward / Palit | GainNgnie | `gainward.exe` | [Pomiary GPU, oznaczenie modelu i podświetlenie](docs/review-gainward.md) |
+| ASUS / ROG / TUF Gaming | AsuNgine | `asus.exe` | [Myszy, klawiatury, słuchawki i podzespoły](docs/review-asus.md) |
+| Genesis | GeneNgine | `genesis.exe` | [Myszy, klawiatury i zestawy audio](docs/review-genesis.md) |
+| Dark Project | DarkNgine | `dark.exe` | [Klawiatury z własną pamięcią](docs/review-dark.md) |
+| Nubi | NubiNgine | `nubi.exe` | [Klawiatury z własną pamięcią](docs/review-nubi.md) |
+
+Każda marka ma taką samą stronę ustawień. **Zapisz w urządzeniu** zapisuje je w pamięci sprzętu, więc działają na innym komputerze i bez NGineHub. Jeśli urządzenie nie potrafi czegoś zapamiętać, przycisk nazywa się **Zastosuj**. Zobacz, [co działa, a co trzeba jeszcze sprawdzić](checked.md).
 
 <details>
 <summary><strong>Ikony aplikacji i stan mikrofonu w zasobniku</strong></summary>
 
-![Od lewej SteelNgine, HyperNgine, mikrofon, LifeNgine, GigaNgine, GainNgnie i RazeNGine](docs/images/tray.png)
+![Od lewej SteelNgine, HyperNgine, mikrofon, LifeNgine, GigaNgine, GainNgnie, RazeNGine, GeneNgine, DarkNgine, NubiNgine i AsuNgine](docs/images/tray.png)
 
 Każda integracja ma własny inicjał. W zasobniku HyperNgine pokazuje mikrofon, gdy możesz nim sterować. Czerwony minus oznacza wyciszenie, a szara ikona brak połączenia. Najedź na ikonę, aby sprawdzić poziom baterii, jeśli urządzenie go udostępnia.
 

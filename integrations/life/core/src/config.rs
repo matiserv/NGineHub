@@ -611,7 +611,7 @@ mod tests {
         assert!(config.migrate_gadgets(&[one.clone(), two.clone(), three.clone()]));
         assert_eq!(config.gadgets[&one.id], old);
         assert!(!config.gadgets[&two.id].managed && !config.gadgets[&three.id].managed);
-        assert!(!config.migrate_gadgets(&[two.clone()]));
+        assert!(!config.migrate_gadgets(std::slice::from_ref(&two)));
         assert!(!config.gadgets[&two.id].managed);
         assert_eq!(config.gadgets["C08B-00000002"], old);
     }

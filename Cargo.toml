@@ -17,7 +17,11 @@ members = [
     "integrations/life/ets2",
     "integrations/life/panel",
     "integrations/life/probe",
+    "integrations/asus",
+    "integrations/dark",
+    "integrations/genesis",
     "integrations/hyper",
+    "integrations/nubi",
 ]
 
 [workspace.package]

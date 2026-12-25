@@ -84,6 +84,60 @@ pub fn open_path(path: &str) -> HidResult<HidDevice> {
     with_api(false, |api| api.open_path(&path))
 }
 
+/// Wszystkie kolekcje jednego egzemplarza USB.
+pub fn instance_collections(
+    vid: u16,
+    pid: u16,
+    instance: &str,
+) -> Result<Vec<DeviceInfo>, crate::device::Error> {
+    let belongs = |info: &DeviceInfo| {
+        let path = info.path().to_str().ok();
+        info.product_id() == pid && path.and_then(usb_instance_for_hid).as_deref() == Some(instance)
+    };
+    let mut devices = collections(vid).map_err(|_| crate::device::Error::Unavailable)?;
+    devices.retain(belongs);
+    Ok(devices)
+}
+
+/// Kolekcja HID, którą protokół urządzenia wybiera do rozmowy.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Collection {
+    pub vid: u16,
+    pub pid: u16,
+    /// Numer potrzebny tylko wtedy, gdy strona i funkcja HID się powtarzają.
+    pub interface: Option<i32>,
+    pub usage_page: u16,
+    pub usage: u16,
+}
+
+impl Collection {
+    fn describes(&self, info: &DeviceInfo) -> bool {
+        info.vendor_id() == self.vid
+            && info.product_id() == self.pid
+            && info.usage_page() == self.usage_page
+            && info.usage() == self.usage
+            && self
+                .interface
+                .is_none_or(|number| number == info.interface_number())
+    }
+
+    /// Otwiera kolekcję dokładnie tego egzemplarza USB. Nigdy nie wybiera
+    /// zastępczo innej sztuki o tym samym modelu.
+    pub fn open(&self, instance: &str) -> Result<HidDevice, crate::device::Error> {
+        use crate::device::Error;
+        let devices = instance_collections(self.vid, self.pid, instance)?;
+        let mut paths = devices
+            .iter()
+            .filter(|info| self.describes(info))
+            .filter_map(|info| info.path().to_str().ok());
+        let path = paths.next().ok_or(Error::Unavailable)?;
+        if paths.next().is_some() {
+            return Err(Error::Ambiguous);
+        }
+        open_path(path).map_err(|_| Error::Unavailable)
+    }
+}
+
 /// Pierwszy bajt raportu to identyfikator wymagany przez HID.
 pub fn send(device: &HidDevice, report: &[u8], feature: bool) -> HidResult<()> {
     if report.is_empty() {

@@ -249,6 +249,44 @@ impl Layout {
         });
     }
 
+    /// Przypisuje wynik pełnego skanu. To samo urządzenie może wrócić pod
+    /// innym kluczem USB albo z nazwą odczytaną ze sprzętu zamiast z katalogu.
+    /// Jego dawny wpis scalamy. Odłączona sztuka z pary "#1", "#2" zostaje.
+    pub fn reconcile(&mut self, element: Element, connected: &[(&str, &str)]) {
+        for &(id, name) in connected {
+            let model = model_key(name);
+            let unique = connected
+                .iter()
+                .filter(|(_, other)| model_key(other) == model)
+                .count()
+                == 1;
+            if model.is_empty() || !unique || !valid_instance(id, name) {
+                continue;
+            }
+            let mut present = self
+                .instances
+                .iter()
+                .any(|v| v.element == element && v.id == id);
+            let new = !present;
+            Arc::make_mut(&mut self.instances).retain_mut(|v| {
+                let stale = v.element == element
+                    && !connected.iter().any(|(other, _)| *other == v.id)
+                    && model_key(&v.name) == model
+                    && (new || v.name != name);
+                if stale && !present {
+                    // Nowy klucz przejmuje ustawione wcześniej miejsce.
+                    v.id = id.to_owned();
+                    present = true;
+                    return true;
+                }
+                !stale
+            });
+        }
+        for &(id, name) in connected {
+            self.assign(element, id, name);
+        }
+    }
+
     /// Po przypisaniu konkretnych egzemplarzy nie wolno wysłać sygnału
     /// nieznanej sztuce tylko dlatego, że dawny wspólny punkt był widoczny.
     pub fn includes(&self, element: Element, id: Option<&str>) -> bool {
@@ -414,6 +452,16 @@ impl Layout {
         temp.persist(path).map_err(|error| error.error)?;
         Ok(())
     }
+}
+
+/// Model bez producenta i ogólnych słów: "Logitech G502 HERO" z katalogu USB
+/// i "G502 HERO Gaming Mouse" z HID++ to ta sama mysz. Numer "#2" pozostaje
+/// częścią klucza, bo oznacza osobną sztukę.
+fn model_key(name: &str) -> Vec<String> {
+    name.split_whitespace()
+        .map(str::to_lowercase)
+        .filter(|word| !matches!(word.as_str(), "logitech" | "g" | "gaming" | "mouse"))
+        .collect()
 }
 
 fn valid_instance(id: &str, name: &str) -> bool {
@@ -614,6 +662,54 @@ mod tests {
         assert_eq!(loaded.instance_strip(mouse, Some("aaa"), 0.5).x, 39.);
         assert_eq!(loaded.instance_strip(mouse, None, 0.5).x, 39.);
         assert_eq!(loaded.instance_strip(mouse, Some("absent"), 0.5).x, 39.);
+    }
+
+    #[test]
+    fn one_mouse_under_two_names_and_keys_becomes_a_single_entry() {
+        let mouse = Element::Mouse;
+        let usb = "Logitech G502 HERO";
+        let hidpp = "G502 HERO Gaming Mouse";
+        let mut layout = Layout::default();
+        layout.assign(mouse, "old", usb);
+        layout.assign(mouse, "new", hidpp);
+        let kept = layout.instance_point(mouse, Some("new"), 0.5, 0.5);
+        layout.reconcile(mouse, &[("new", hidpp)]);
+        let slots: Vec<_> = layout.slots(mouse).collect();
+        assert_eq!(slots.len(), 1);
+        assert_eq!(layout.label(slots[0]), hidpp);
+        assert_eq!(
+            coords(layout.instance_point(mouse, Some("new"), 0.5, 0.5)),
+            coords(kept)
+        );
+        assert!(!layout.includes(mouse, Some("old")));
+
+        // Po zmianie klucza mysz zachowuje miejsce i ukrycie.
+        layout.move_to(slots[0], 50., 30.);
+        layout.set_visible(slots[0], false);
+        layout.reconcile(mouse, &[("port", hidpp)]);
+        assert_eq!(layout.slots(mouse).count(), 1);
+        assert_eq!(layout.instance_point(mouse, Some("port"), 0.5, 0.5).x, 50.);
+        assert!(!layout.includes(mouse, Some("port")));
+    }
+
+    #[test]
+    fn reconcile_keeps_other_models_and_disconnected_twins() {
+        let mouse = Element::Mouse;
+        let mut layout = Layout::default();
+        let pair = [("a", "Rival 5 #1"), ("b", "Rival 5 #2")];
+        layout.reconcile(mouse, &pair);
+        layout.reconcile(mouse, &[("a", "Rival 5")]);
+        assert_eq!(layout.slots(mouse).count(), 2);
+        layout.reconcile(mouse, &[("b", "Rival 5")]);
+        assert_eq!(layout.slots(mouse).count(), 2);
+        layout.reconcile(mouse, &[("c", "Logitech G502 HERO")]);
+        assert_eq!(layout.slots(mouse).count(), 3);
+        // Obie sztuki są podłączone, więc różnica nazw niczego nie scala.
+        let mixed = [("c", "Logitech G502 HERO"), ("d", "G502 HERO Gaming Mouse")];
+        layout.reconcile(mouse, &mixed);
+        assert_eq!(layout.slots(mouse).count(), 4);
+        layout.reconcile(mouse, &[]);
+        assert_eq!(layout.slots(mouse).count(), 4);
     }
 
     #[test]

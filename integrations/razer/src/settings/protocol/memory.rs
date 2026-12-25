@@ -1,321 +1,205 @@
-//! Pamięć Basilisk V3 Pro. Zapis dotyczy jednej opcji aktywnego profilu.
-//! Numer 0 jest widokiem bieżących ustawień i nigdy nie jest celem zapisu.
+//! Komplet ustawień jednego urządzenia. Zapis zaczyna się od świeżego odczytu
+//! i wysyła tylko różnice, a każdą z nich potwierdza kolejny odczyt.
 
-use super::{Error, Session, Transport};
+use ngine_core::device::{Error, Settings};
 
-const SIDE_BUTTONS: [u8; 2] = [0x04, 0x05];
-pub const MAX_DPI: u16 = 30_000;
+use super::buttons::Assignment;
+use super::lighting::Effect;
+use super::models::Model;
+use super::profiles::{Bank, Profiles};
+use super::sensitivity::{Dpi, Stages};
+use super::switches::{Wheel, battery_percent};
+use super::{Reply, Session, Transport, optional};
 
-/// Klawisz z USB HID Keyboard/Keypad (strona 07) i maska LCtrl…RWin.
-/// Sam modyfikator, błędy rollover i klawisze producenta są poza edytorem.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Shortcut {
-    hid: u8,
-    modifiers: u8,
-}
-
-impl Shortcut {
-    pub fn new(hid: u8, modifiers: u8) -> Option<Self> {
-        matches!(hid, 0x04..=0x31 | 0x33..=0x45 | 0x49..=0x63 | 0x68..=0x73)
-            .then_some(Self { hid, modifiers })
-    }
-
-    pub fn hid(self) -> u8 {
-        self.hid
-    }
-
-    pub fn modifiers(self) -> u8 {
-        self.modifiers
-    }
-
-    pub fn toggle(self, mask: u8) -> Self {
-        Self {
-            modifiers: self.modifiers ^ mask,
-            ..self
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Binding {
-    Middle,
-    Back,
-    Forward,
-    ScrollUp,
-    ScrollDown,
-    CycleDpi,
-    CycleProfile,
-    Keyboard(Shortcut),
-}
-
-impl Binding {
-    pub const COPY: Self = Self::Keyboard(Shortcut {
-        hid: 0x06,
-        modifiers: 1,
-    });
-    pub const PASTE: Self = Self::Keyboard(Shortcut {
-        hid: 0x19,
-        modifiers: 1,
-    });
-
-    pub(super) fn bytes(self) -> [u8; 7] {
-        match self {
-            Self::Middle => [1, 1, 3, 0, 0, 0, 0],
-            Self::Back => [1, 1, 4, 0, 0, 0, 0],
-            Self::Forward => [1, 1, 5, 0, 0, 0, 0],
-            Self::ScrollUp => [1, 1, 9, 0, 0, 0, 0],
-            Self::ScrollDown => [1, 1, 10, 0, 0, 0, 0],
-            Self::CycleDpi => [6, 1, 6, 0, 0, 0, 0],
-            Self::CycleProfile => [7, 1, 4, 0, 0, 0, 0],
-            Self::Keyboard(key) => [2, 2, key.modifiers, key.hid, 0, 0, 0],
-        }
-    }
-
-    pub(super) fn decode(bytes: [u8; 7]) -> Option<Self> {
-        // Nietypowa długość albo dodatkowe dane mogą oznaczać inną funkcję.
-        if let [2, 2, modifiers, hid, 0, 0, 0] = bytes {
-            return Shortcut::new(hid, modifiers).map(Self::Keyboard);
-        }
-        [
-            Self::Middle,
-            Self::Back,
-            Self::Forward,
-            Self::ScrollUp,
-            Self::ScrollDown,
-            Self::CycleDpi,
-            Self::CycleProfile,
-        ]
-        .into_iter()
-        .find(|binding| binding.bytes() == bytes)
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Stage {
-    token: u8,
-    pub dpi: [u16; 2],
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Stages {
-    active: u8,
-    count: u8,
-    pub rows: [Stage; 5],
-}
-
-impl Stages {
-    fn decode(data: &[u8], max_dpi: u16) -> Option<Self> {
-        // Modyfikujemy wyłącznie kompletne tabele. Nie uzupełniamy brakujących
-        // poziomów ani nie nadpisujemy bajtów o nieznanym znaczeniu.
-        if !(1..=5).contains(&data[2]) || data[3..].chunks_exact(7).any(|row| row[5..] != [0, 0]) {
-            return None;
-        }
-        let stages = Self {
-            active: data[1],
-            count: data[2],
-            rows: std::array::from_fn(|i| {
-                let row = &data[3 + i * 7..];
-                Stage {
-                    token: row[0],
-                    dpi: [
-                        u16::from_be_bytes([row[1], row[2]]),
-                        u16::from_be_bytes([row[3], row[4]]),
-                    ],
-                }
-            }),
-        };
-        stages.valid(max_dpi).then_some(stages)
-    }
-
-    pub fn visible(&self) -> &[Stage] {
-        &self.rows[..usize::from(self.count)]
-    }
-
-    pub(super) fn valid(self, max_dpi: u16) -> bool {
-        (1..=5).contains(&self.count)
-            && self.visible().iter().any(|row| row.token == self.active)
-            && self.rows[usize::from(self.count)..]
-                .iter()
-                .all(|row| row.token == 0 && row.dpi == [0, 0])
-            && self.visible().iter().enumerate().all(|(i, row)| {
-                row.dpi.into_iter().all(|v| (100..=max_dpi).contains(&v))
-                    && self.rows[..i].iter().all(|prev| prev.token != row.token)
-            })
-    }
-
-    pub fn same_layout(self, other: Self) -> bool {
-        self.active == other.active
-            && self.count == other.count
-            && self.rows.map(|s| s.token) == other.rows.map(|s| s.token)
-    }
-
-    pub fn is_active(self, index: usize) -> bool {
-        self.rows[index].token == self.active
-    }
-
-    pub(super) fn bytes(self, profile: u8) -> [u8; 38] {
-        let mut data = [0; 38];
-        data[..3].copy_from_slice(&[profile, self.active, self.count]);
-        for (row, stage) in data[3..].chunks_exact_mut(7).zip(self.rows) {
-            row[0] = stage.token;
-            row[1..3].copy_from_slice(&stage.dpi[0].to_be_bytes());
-            row[3..5].copy_from_slice(&stage.dpi[1].to_be_bytes());
-        }
-        data
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Snapshot {
-    pub active: u8,
-    pub assigned: [bool; 5],
-    bindings: [[u8; 7]; 2],
+/// `None` oznacza ustawienie, którego model nie ma albo którego nie podał.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Memory {
+    pub model: Model,
+    bank: u8,
+    pub profiles: Option<Profiles>,
+    pub battery_percent: Option<u8>,
+    pub current_dpi: Option<Dpi>,
     pub stages: Option<Stages>,
+    pub polling_hertz: Option<u16>,
+    pub buttons: Vec<Assignment>,
+    pub wheel: Vec<(Wheel, bool)>,
+    pub effect: Option<Effect>,
+    pub brightness: Option<u8>,
+    pub game_mode: Option<bool>,
+    pub sleep_seconds: Option<u16>,
+    pub low_battery: Option<u8>,
 }
 
-impl Snapshot {
-    pub fn binding(&self, index: usize) -> Option<Binding> {
-        Binding::decode(self.bindings[index])
-    }
+pub fn read(device: &mut dyn Transport, model: Model) -> Result<Settings, Error> {
+    let memory = Memory::read(model, &mut Session { device })?;
+    Ok(memory.describe())
+}
 
-    pub fn bind(&mut self, index: usize, binding: Binding) {
-        self.bindings[index] = binding.bytes();
+pub fn write(
+    device: &mut dyn Transport,
+    model: Model,
+    before: &Settings,
+    after: &Settings,
+) -> Result<Settings, Error> {
+    let session = &mut Session { device };
+    let mut old = Memory::read(model, session)?;
+    old.recall_unreported(before);
+    let current = old.describe();
+    let same_controls = current.changed_from(before).is_empty();
+    if !same_controls || current.profiles != before.profiles {
+        return Err(Error::ChangedMeanwhile);
     }
-
-    pub(super) fn valid(self) -> bool {
-        (1..=5).contains(&self.active)
-            && self.assigned[usize::from(self.active - 1)]
-            && self.stages.is_none_or(|s| s.count == 5 && s.valid(MAX_DPI))
+    let mut new = old.clone();
+    new.apply(before, after);
+    if new == old {
+        return Ok(current);
     }
+    // Część zmian mogła już wejść w życie, więc panel prosi o nowy odczyt.
+    new.write_changes(&old, session)
+        .map_err(|_| Error::NotConfirmed)?;
+    let mut stored = Memory::read(model, session)?;
+    stored.recall_unreported(after);
+    stored.describe().confirm(before, after)
+}
 
-    pub(super) fn check_edit(self, new: Self) -> Result<(), Error> {
-        let changed = usize::from(self.active != new.active)
-            + usize::from(self.stages != new.stages)
-            + self
-                .bindings
-                .iter()
-                .zip(new.bindings)
-                .filter(|(a, b)| **a != *b)
-                .count();
-        if changed != 1 || self.assigned != new.assigned {
-            return Err(Error::Invalid);
+pub fn select_profile(
+    device: &mut dyn Transport,
+    model: Model,
+    number: u8,
+) -> Result<Settings, Error> {
+    let session = &mut Session { device };
+    if model.bank != Bank::ActiveProfile {
+        return Err(Error::Unavailable);
+    }
+    required(Profiles::read(session).and_then(|profiles| profiles.select(number, session)))?;
+    Ok(Memory::read(model, session)?.describe())
+}
+
+/// Bez tej odpowiedzi nie wiadomo, gdzie zapisywać.
+fn required<T>(reply: Reply<T>) -> Result<T, Error> {
+    optional(reply)?.ok_or(Error::UnexpectedReply)
+}
+
+/// Pyta tylko o to, co ma dany model.
+fn ask<F, T>(feature: Option<F>, question: impl FnOnce(F) -> Reply<T>) -> Result<Option<T>, Error> {
+    match feature {
+        Some(feature) => optional(question(feature)),
+        None => Ok(None),
+    }
+}
+
+impl Memory {
+    fn read(model: Model, session: &mut Session) -> Result<Self, Error> {
+        let profiles = match model.bank {
+            Bank::ActiveProfile => Some(required(Profiles::read(session))?),
+            Bank::First | Bank::ActiveKeyboardProfile => None,
+        };
+        let bank = required(model.bank.number(session))?;
+        let stages = ask(model.stages, |transaction| {
+            Stages::read(transaction, bank, model.max_dpi, session)
+        })?;
+        let light = model.lighting;
+        let memory = Self {
+            model,
+            bank,
+            profiles,
+            battery_percent: ask(model.battery, |tx| battery_percent(tx, session))?.flatten(),
+            current_dpi: ask(model.current_dpi, |dpi| dpi.read(session))?,
+            stages: stages.filter(|stages| !model.needs_all_stages || stages.uses_all_rows()),
+            polling_hertz: ask(model.polling, |polling| polling.read(session))?,
+            buttons: read_buttons(model, bank, session)?,
+            wheel: read_wheel(model, bank, session)?,
+            effect: ask(light.filter(|light| light.reports_effect()), |light| {
+                light.read_effect(bank, session)
+            })?
+            .flatten(),
+            brightness: ask(light.filter(|light| light.reports_brightness()), |light| {
+                light.read_brightness(bank, session)
+            })?,
+            game_mode: ask(model.game_mode, |mode| mode.read(session))?,
+            sleep_seconds: ask(model.sleep, |sleep| sleep.read(session))?,
+            low_battery: ask(model.low_battery, |warning| warning.read(session))?,
+        };
+        // Przycisk profilu wciśnięty w trakcie odczytu miesza dwa komplety.
+        if required(model.bank.number(session))? != bank {
+            return Err(Error::ChangedMeanwhile);
         }
-        for i in 0..2 {
-            if self.bindings[i] != new.bindings[i]
-                && (self.binding(i).is_none() || new.binding(i).is_none())
-            {
-                return Err(Error::Invalid);
+        Ok(memory)
+    }
+
+    fn write_changes(&self, old: &Self, session: &mut Session) -> Reply<()> {
+        let model = self.model;
+        if let Some((mode, on)) = changed(model.game_mode, self.game_mode, old.game_mode) {
+            mode.write(on, session)?;
+        }
+        if let Some((polling, hertz)) =
+            changed(model.polling, self.polling_hertz, old.polling_hertz)
+        {
+            polling.write(hertz, session)?;
+        }
+        if self.stages != old.stages
+            && let (Some(transaction), Some(stages)) = (model.stages, &self.stages)
+        {
+            stages.write(transaction, self.bank, model.max_dpi, session)?;
+        }
+        // Tabela nie zmienia bieżącej czułości, więc wysyłamy ją osobno.
+        if let Some((current, dpi)) = changed(model.current_dpi, self.current_dpi, old.current_dpi)
+        {
+            current.write(dpi, session)?;
+        }
+        for (new, old) in self.buttons.iter().zip(&old.buttons) {
+            if new != old {
+                new.write(self.bank, session)?;
             }
         }
-        if self.stages != new.stages {
-            let (Some(old), Some(new)) = (self.stages, new.stages) else {
-                return Err(Error::Invalid);
-            };
-            if !old.same_layout(new) {
-                return Err(Error::Invalid);
+        for (new, old) in self.wheel.iter().zip(&old.wheel) {
+            if new != old {
+                new.0.write(self.bank, new.1, session)?;
             }
+        }
+        if let Some((light, effect)) = changed(model.lighting, self.effect, old.effect) {
+            light.write_effect(effect, self.bank, session)?;
+        }
+        if let Some((light, level)) = changed(model.lighting, self.brightness, old.brightness) {
+            light.write_brightness(level, self.bank, session)?;
+        }
+        if let Some((sleep, seconds)) = changed(model.sleep, self.sleep_seconds, old.sleep_seconds)
+        {
+            sleep.write(seconds, session)?;
+        }
+        if let Some((warning, level)) =
+            changed(model.low_battery, self.low_battery, old.low_battery)
+        {
+            warning.write(level, session)?;
         }
         Ok(())
     }
 }
 
-impl<T: Transport> Session<'_, T> {
-    pub(super) fn read_stages(&mut self, bank: u8, max_dpi: u16) -> Result<Option<Stages>, Error> {
-        let mut query = [0; 38];
-        query[0] = bank;
-        let table = self.command(4, 0x86, &query)?;
-        if table[8] != bank {
-            return Err(Error::Invalid);
-        }
-        Ok(Stages::decode(&table[8..46], max_dpi))
-    }
-
-    pub(super) fn active_profile(&mut self) -> Result<u8, Error> {
-        // Nawet przy data_size = 0 mysz zwraca numer w pierwszym argumencie.
-        let id = self.command_with_size(5, 0x84, &[], 1)?[8];
-        (1..=5).contains(&id).then_some(id).ok_or(Error::Invalid)
-    }
-
-    pub(super) fn inventory(&mut self) -> Result<[bool; 5], Error> {
-        let count = usize::from(self.command_with_size(5, 0x80, &[], 1)?[8]);
-        if !(1..=5).contains(&count) {
-            return Err(Error::Invalid);
-        }
-        let reply = self.command_with_size(5, 0x81, &[], 1 + count)?;
-        // Pierwszy argument to pojemność. Zajęte mogą być np. tylko 1 i 3.
-        if reply[8] != 5 {
-            return Err(Error::Invalid);
-        }
-        let mut assigned = [false; 5];
-        for &id in &reply[9..9 + count] {
-            if !(1..=5).contains(&id) || assigned[usize::from(id - 1)] {
-                return Err(Error::Invalid);
-            }
-            assigned[usize::from(id - 1)] = true;
-        }
-        Ok(assigned)
-    }
-
-    pub(super) fn read_memory(&mut self) -> Result<Snapshot, Error> {
-        let assigned = self.inventory()?;
-        let active = self.active_profile()?;
-        if !assigned[usize::from(active - 1)] {
-            return Err(Error::Changed);
-        }
-        let mut bindings = [[0; 7]; 2];
-        for (binding, slot) in bindings.iter_mut().zip(SIDE_BUTTONS) {
-            let mut query = [0; 10];
-            query[..2].copy_from_slice(&[active, slot]);
-            let reply = self.command(2, 0x8c, &query)?;
-            if reply[8..11] != query[..3] || reply[12] > 5 {
-                return Err(Error::Invalid);
-            }
-            binding.copy_from_slice(&reply[11..18]);
-        }
-        let stages = self.read_stages(active, MAX_DPI)?.filter(|s| s.count == 5);
-        if self.active_profile()? != active {
-            return Err(Error::Changed);
-        }
-        Ok(Snapshot {
-            active,
-            assigned,
-            bindings,
-            stages,
-        })
-    }
-
-    pub(super) fn write_memory(&mut self, old: Snapshot, new: Snapshot) -> Result<Snapshot, Error> {
-        // run() sprawdził przed chwilą cały stan łącznie z aktywnym profilem.
-        if old.active != new.active {
-            if self.command(5, 4, &[new.active])?[8] != new.active {
-                return Err(Error::Unconfirmed);
-            }
-        } else if old.stages != new.stages {
-            let data = new.stages.ok_or(Error::Invalid)?.bytes(old.active);
-            if self.command(4, 6, &data)?[8] != old.active {
-                return Err(Error::Unconfirmed);
-            }
-        } else {
-            let i = (0..2)
-                .find(|&i| old.bindings[i] != new.bindings[i])
-                .ok_or(Error::Invalid)?;
-            let mut data = [0; 10];
-            data[..2].copy_from_slice(&[old.active, SIDE_BUTTONS[i]]);
-            data[3..].copy_from_slice(&new.bindings[i]);
-            if self.command(2, 0x0c, &data)?[8..18] != data {
-                return Err(Error::Unconfirmed);
-            }
-        }
-        let actual = self.read_memory()?;
-        if actual.assigned != new.assigned
-            || actual.active != new.active
-            || (old.active == new.active && actual != new)
-        {
-            return Err(Error::Unconfirmed);
-        }
-        Ok(actual)
-    }
+/// Cecha modelu i jej nowa wartość, o ile różni się od zapisanej.
+fn changed<F, T: PartialEq>(feature: Option<F>, new: Option<T>, old: Option<T>) -> Option<(F, T)> {
+    if new == old { None } else { feature.zip(new) }
 }
 
-#[cfg(test)]
-mod tests;
+fn read_buttons(model: Model, bank: u8, session: &mut Session) -> Result<Vec<Assignment>, Error> {
+    let Some(layout) = model.buttons else {
+        return Ok(Vec::new());
+    };
+    if layout.needs_first_profile() {
+        let profiles = optional(Profiles::read(session))?;
+        if profiles.is_none_or(|profiles| profiles.active != 1) {
+            return Ok(Vec::new());
+        }
+    }
+    Assignment::read_all(layout, bank, session)
+}
+
+fn read_wheel(model: Model, bank: u8, session: &mut Session) -> Result<Vec<(Wheel, bool)>, Error> {
+    let mut states = Vec::new();
+    if model.has_wheel_controls {
+        for wheel in [Wheel::FreeSpin, Wheel::Acceleration, Wheel::SmartReel] {
+            states.extend(optional(wheel.read(bank, session))?.map(|on| (wheel, on)));
+        }
+    }
+    Ok(states)
+}

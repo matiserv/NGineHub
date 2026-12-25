@@ -1,5 +1,6 @@
 //! Odczyt i ustawianie urządzeń HID++. Zmiany działają do odłączenia
-//! urządzenia. Na stałe zapisuje tylko `onboard`, na wyraźne życzenie.
+//! urządzenia. Na stałe zapisują tylko `onboard` i `store_light`, na wyraźne
+//! życzenie.
 //! Parowania ani aktualizacji nie dotykamy.
 
 use ngine_core::config::Tint;
@@ -13,7 +14,7 @@ use lifengine_core::gadget::{
     Kind, Light, Span, is_complete, values,
 };
 use lifengine_core::lamps;
-use lifengine_core::onboard::Shape;
+use lifengine_core::onboard::{Onboard, Shape, as_stored, read_light};
 
 mod onboard;
 
@@ -25,6 +26,23 @@ pub trait Talk {
     /// Czy urządzenie jest za odbiornikiem bezprzewodowym.
     fn wireless(&self) -> bool;
 }
+
+/// Odmowa z numerem błędu HID++ 2.0.
+#[derive(Debug)]
+pub struct Refused(pub u8);
+
+impl Refused {
+    pub const INVALID_ARGUMENT: u8 = 2;
+}
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        let code = self.0;
+        f.write_str(&ngine_core::t!("life.error.rejected"))
+    }
+}
+
+impl std::error::Error for Refused {}
 
 mod feature {
     pub const FIRMWARE: u16 = 0x0003;
@@ -127,6 +145,15 @@ pub struct Session<T> {
 
 const ONBOARD_MODE: u8 = 1;
 const HOST_MODE: u8 = 2;
+
+/// Miejsce zapisu efektu. Obie funkcje mają je w dwunastym bajcie, ale te
+/// same liczby znaczą w nich co innego.
+mod persistence {
+    pub const LIGHTS_RAM: u8 = 0;
+    pub const LIGHTS_RAM_AND_EEPROM: u8 = 1;
+    pub const LIGHTS_NEW_RAM: u8 = 1;
+    pub const LIGHTS_NEW_RAM_AND_EEPROM: u8 = 3;
+}
 /// Więcej stref ani efektów żadne znane urządzenie nie ma.
 const MOST: u8 = 16;
 
@@ -188,6 +215,7 @@ impl<T: Talk> Session<T> {
         session.read_buttons().unwrap_or_default();
         session.read_banks().unwrap_or_default();
         session.read_lights().unwrap_or_default();
+        session.read_light_storage().unwrap_or_default();
         session.read_lamps().unwrap_or_default();
         session.read_onboard().unwrap_or_default();
         session.refresh();
@@ -246,7 +274,17 @@ impl<T: Talk> Session<T> {
         self.gadget.brightness = self.read_brightness().unwrap_or_default();
         self.gadget.rotation = self.read_rotation().unwrap_or_default();
         self.gadget.sidetone = self.read_sidetone().unwrap_or_default();
+        self.gadget.sleep = self.read_sleep().unwrap_or_default();
         self.gadget.equalizer = self.read_equalizer().unwrap_or_default();
+    }
+
+    /// Profile i zapisany efekt. Mógł je zmienić przycisk albo inny program.
+    pub fn refresh_memory(&mut self) {
+        // Nieudany odczyt zostawia poprzedni stan, a błąd pokaże dopiero zapis.
+        self.read_onboard().unwrap_or_default();
+        if let Ok(stored) = self.read_stored_light() {
+            self.gadget.stored_light = stored;
+        }
     }
 
     pub fn alive(&self) -> bool {
@@ -323,6 +361,16 @@ impl<T: Talk> Session<T> {
         Ok(None)
     }
 
+    /// G602 liczy czujniki od jedynki, a na liście czułości podaje najpierw
+    /// zakres, bez zwykłego znacznika kroku. Jej światła też są nietypowe.
+    fn is_g602(&self) -> bool {
+        self.gadget.name.contains("G602")
+    }
+
+    fn sensor(&self) -> u8 {
+        self.is_g602().into()
+    }
+
     fn read_dpi(&self) -> Result<Option<Dial>> {
         if let Some(new) = self.find(feature::DPI_EXTENDED)? {
             let mut list = Vec::new();
@@ -338,8 +386,14 @@ impl<T: Talk> Session<T> {
         let Some(old) = self.find(feature::DPI)? else {
             return Ok(None);
         };
-        let list = values(&self.call(old, 1, &[0])?[1..]);
-        let now = self.call(old, 2, &[0])?;
+        let mut list = self.call(old, 1, &[self.sensor()])?;
+        let list = if self.is_g602() {
+            list[2] |= 0xe0;
+            values(&list)
+        } else {
+            values(&list[1..])
+        };
+        let now = self.call(old, 2, &[self.sensor()])?;
         Ok(dial(list, u16::from_be_bytes([now[1], now[2]])))
     }
 
@@ -357,7 +411,7 @@ impl<T: Talk> Session<T> {
             let lift = if abilities & 2 != 0 { now[9] } else { 0 };
             self.call(new, 6, &[0, high, low, y[0], y[1], lift])?;
         } else if let Some(old) = self.find(feature::DPI)? {
-            self.call(old, 3, &[0, high, low])?;
+            self.call(old, 3, &[self.sensor(), high, low])?;
         }
         Ok(())
     }
@@ -394,7 +448,7 @@ impl<T: Talk> Session<T> {
         Ok(())
     }
 
-    fn read_brightness(&self) -> Result<Option<Span>> {
+    fn read_brightness(&mut self) -> Result<Option<Span>> {
         let Some(feature) = self.find(feature::BRIGHTNESS)? else {
             return Ok(None);
         };
@@ -402,6 +456,8 @@ impl<T: Talk> Session<T> {
         let now = self.call(feature, 1, &[])?;
         let word = |a, b| u16::from_be_bytes([a, b]);
         let (high, low) = (word(about[0], about[1]), word(about[4], about[5]));
+        const FORGOTTEN: u8 = 0x10;
+        self.gadget.keeps_brightness = about[3] & FORGOTTEN == 0;
         Ok((high > low).then_some(Span {
             low,
             high,
@@ -454,6 +510,20 @@ impl<T: Talk> Session<T> {
         Ok(Some(self.call(feature, 0, &[])?[0].min(100)))
     }
 
+    /// Od drugiej wersji funkcja baterii słuchawek ma też czas do wyłączenia.
+    fn sleep(&self) -> Result<Option<Feature>> {
+        Ok(self
+            .find(feature::BATTERY_HEADSET)?
+            .filter(|feature| feature.version >= 2))
+    }
+
+    fn read_sleep(&self) -> Result<Option<u8>> {
+        let Some(feature) = self.sleep()? else {
+            return Ok(None);
+        };
+        Ok(Some(self.call(feature, 1, &[])?[0]))
+    }
+
     /// Tylko wersja, która umie zmieniać korektor bez zapisu w pamięci stałej.
     fn equalizer(&self) -> Result<Option<Feature>> {
         Ok(self
@@ -496,7 +566,7 @@ impl<T: Talk> Session<T> {
 
     fn read_lights(&mut self) -> Result<()> {
         let new = self.find(feature::LIGHTS_NEW)?;
-        let old = self.find(feature::LIGHTS)?;
+        let old = self.find(feature::LIGHTS)?.filter(|_| !self.is_g602());
         let Some((feature, is_new)) = new.map(|f| (f, true)).or(old.map(|f| (f, false))) else {
             return Ok(());
         };
@@ -537,6 +607,84 @@ impl<T: Talk> Session<T> {
         Ok(())
     }
 
+    /// Profil myszy przy każdym wczytaniu ustawia własne światła, więc efekt
+    /// strefy zapisujemy tylko w urządzeniach, które profili nie mają.
+    fn read_light_storage(&mut self) -> Result<()> {
+        let Some((feature, is_new)) = self.lights.filter(|_| self.onboard.is_none()) else {
+            return Ok(());
+        };
+        let mut stores = !self.gadget.effects.is_empty();
+        if is_new {
+            for zone in &self.zones {
+                stores &= self.call(feature, 0, &[zone.number, 0xff, 0])?[6] == 1;
+            }
+        } else {
+            stores &= feature.version >= 2;
+        }
+        self.gadget.stores_light = stores;
+        self.gadget.stored_light = self.read_stored_light()?;
+        Ok(())
+    }
+
+    /// Zapisany efekt, o ile urządzenie umie go oddać i jest taki sam wszędzie.
+    fn read_stored_light(&self) -> Result<Option<Light>> {
+        const EEPROM: u8 = 1;
+        let Some((feature, false)) = self.lights.filter(|_| self.gadget.stores_light) else {
+            return Ok(None);
+        };
+        let readable = self.call(feature, 0, &[])?[4] & 1 != 0;
+        if feature.version < 3 || !readable {
+            return Ok(None);
+        }
+        let mut stored = None;
+        for zone in &self.zones {
+            let mut data = self.call(feature, 14, &[zone.number, EEPROM])?;
+            let Some(effect) = zone.effects.get(usize::from(data[1])) else {
+                return Ok(None);
+            };
+            data[1] = (*effect).try_into().unwrap_or(u8::MAX);
+            let light = read_light(&data[1..12]);
+            if light.is_none() || stored.is_some_and(|other| light != Some(other)) {
+                return Ok(None);
+            }
+            stored = light;
+        }
+        Ok(stored)
+    }
+
+    /// Zapisuje efekt na stałe. Urządzenie pokazuje go potem samo, więc
+    /// oddajemy mu światła, jeśli wcześniej je przejęliśmy.
+    pub fn store_light(&mut self, light: Light) -> Result<()> {
+        ensure!(
+            self.gadget.stores_light,
+            ngine_core::t!("life.error.lights")
+        );
+        let Some((_, is_new)) = self.lights else {
+            return Ok(());
+        };
+        self.before_sync = None;
+        self.shown = None;
+        // Starsza funkcja nie zapisuje nic, dopóki światłami steruje program,
+        // a nowsza przyjmuje efekt tylko wtedy.
+        self.claim_lights(is_new)?;
+        let place = if is_new {
+            persistence::LIGHTS_NEW_RAM_AND_EEPROM
+        } else {
+            persistence::LIGHTS_RAM_AND_EEPROM
+        };
+        let written = self.send_light(light, None, place);
+        self.claim_lights(false)?;
+        written?;
+        self.gadget.stored_light = self.read_stored_light()?;
+        ensure!(
+            self.gadget
+                .stored_light
+                .is_none_or(|stored| stored == as_stored(light)),
+            ngine_core::t!("life.error.verify")
+        );
+        Ok(())
+    }
+
     /// Przejmuje światła od urządzenia albo mu je oddaje.
     fn claim_lights(&self, on: bool) -> Result<()> {
         match self.lights {
@@ -561,10 +709,25 @@ impl<T: Talk> Session<T> {
     }
 
     fn write_light(&mut self, light: Light, colors: ZoneColors) -> Result<()> {
-        let Some((feature, is_new)) = self.lights else {
+        let Some((_, is_new)) = self.lights else {
             return Ok(());
         };
         self.hold_lights()?;
+        let place = if is_new {
+            persistence::LIGHTS_NEW_RAM
+        } else {
+            persistence::LIGHTS_RAM
+        };
+        self.send_light(light, colors, place)?;
+        self.shown = Some(Shown::Effect(light, colors));
+        Ok(())
+    }
+
+    /// Ten sam efekt dla każdej strefy, w miejscu z `persistence`.
+    fn send_light(&self, light: Light, colors: ZoneColors, place: u8) -> Result<()> {
+        let Some((feature, is_new)) = self.lights else {
+            return Ok(());
+        };
         for (index, zone) in self.zones.iter().enumerate() {
             let code = light.effect.code();
             let Some(effect) = zone.effects.iter().position(|e| *e == code) else {
@@ -577,12 +740,9 @@ impl<T: Talk> Session<T> {
                 local.color = colors[index];
             }
             packet[2..12].copy_from_slice(&local.parameters());
-            // Zmiana bez zapisu w pamięci: starsza funkcja ma na to zero, a
-            // nowsza jedynkę.
-            packet[12] = is_new.into();
+            packet[12] = place;
             self.call(feature, if is_new { 1 } else { 3 }, &packet)?;
         }
-        self.shown = Some(Shown::Effect(light, colors));
         Ok(())
     }
 
@@ -811,6 +971,7 @@ impl<T: Talk> Session<T> {
         if clicks || lights || wanted.dpi.is_some() || wanted.rate.is_some() {
             self.take_over()?;
         }
+        let wanted = &self.with_profile(wanted);
         if let (Some(dpi), Some(dial)) = (wanted.dpi, &self.gadget.dpi)
             && self.dpi != Some(dpi)
             && dial.options.contains(&dpi)
@@ -858,6 +1019,14 @@ impl<T: Talk> Session<T> {
             // Niektóre słuchawki jeszcze chwilę podają starą wartość.
             self.gadget.sidetone = Some(value.min(100));
         }
+        if let (Some(value), Some(now)) = (wanted.sleep, self.gadget.sleep)
+            && value != now
+            && let Some(feature) = self.sleep()?
+        {
+            self.call(feature, 2, &[value])
+                .context(ngine_core::t!("life.error.sleep"))?;
+            self.gadget.sleep = Some(value);
+        }
         self.set_equalizer(wanted)
             .context(ngine_core::t!("life.error.eq"))?;
         self.show(wanted)
@@ -866,6 +1035,26 @@ impl<T: Talk> Session<T> {
             .context(ngine_core::t!("life.error.take_buttons"))?;
         self.light_bank(self.gadget.bank)
             .context(ngine_core::t!("life.error.bank"))
+    }
+
+    /// Pod kontrolą programu mysz nie korzysta ze swojego profilu. Czego
+    /// program nie zmienia, to bierzemy z niego sami.
+    fn with_profile(&self, wanted: &GadgetSettings) -> GadgetSettings {
+        let mut wanted = wanted.clone();
+        let profile = self.gadget.onboard.as_ref().and_then(Onboard::current);
+        let Some(profile) = profile.filter(|_| self.host) else {
+            return wanted;
+        };
+        let level = profile.dpi.get(usize::from(profile.usual)).copied();
+        wanted.dpi = wanted.dpi.or(level.filter(|dpi| *dpi != 0));
+        wanted.rate = wanted.rate.or(Some(profile.rate));
+        if wanted.light.is_none() && wanted.colors.is_none() {
+            let known = |light: &Light| self.gadget.effects.contains(&light.effect);
+            wanted.light = profile.light.filter(known);
+            wanted.tint = Tint::Original;
+            wanted.background = Rgb::default();
+        }
+        wanted
     }
 
     /// Zmiana czułości przyciskiem, do najbliższej wartości, którą mysz zna.
@@ -1856,5 +2045,139 @@ mod tests {
         });
         assert_eq!(session.talk().sent(0x8300, 1), [[70]]);
         assert_eq!(session.talk().sent(0x8310, 3), [[0, 1, 0xf4, 0]]);
+    }
+
+    #[test]
+    fn a_headset_reads_and_changes_its_auto_off_time() {
+        let fake = |version| {
+            Fake::default()
+                .feature(0x1f20, version)
+                .answer(0x1f20, &[1], &[30])
+        };
+        assert_eq!(Session::open(fake(1), 0x0ac4).unwrap().gadget.sleep, None);
+        let mut session = Session::open(fake(2), 0x0ac4).unwrap();
+        assert_eq!(session.gadget.sleep, Some(30));
+        session.apply(&GadgetSettings {
+            managed: true,
+            sleep: Some(5),
+            ..Default::default()
+        });
+        assert_eq!(session.talk().sent(0x1f20, 2), [[5]]);
+    }
+
+    #[test]
+    fn g602_uses_its_own_sensor_number_and_dpi_list() {
+        let fake = Fake::default()
+            .feature(0x0005, 0)
+            .answer(0x0005, &[0], &[4])
+            .answer(0x0005, &[1, 0], b"G602")
+            .answer(0x0005, &[2], &[3])
+            .feature(0x2201, 0)
+            .answer(0x2201, &[1, 1], &[0, 250, 0, 50, 0x09, 0xc4])
+            .answer(0x2201, &[2, 1], &[1, 0x03, 0x20])
+            .feature(0x8070, 2)
+            .answer(0x8070, &[0], &[1]);
+        let mut session = Session::open(fake, 0xc537).unwrap();
+        let dpi = session.gadget.dpi.clone().unwrap();
+        assert_eq!((dpi.value, dpi.options[0], dpi.options[1]), (800, 250, 300));
+        assert_eq!(dpi.options.last(), Some(&2500));
+        assert_eq!(session.gadget.light_zones, 0);
+        session.apply(&GadgetSettings {
+            managed: true,
+            dpi: Some(400),
+            ..Default::default()
+        });
+        assert_eq!(session.talk().sent(0x2201, 3), [[1, 0x01, 0x90]]);
+    }
+
+    const RED: Light = Light {
+        effect: Effect::Solid,
+        color: Rgb(255, 0, 0),
+        period: 4000,
+        level: 100,
+    };
+
+    #[test]
+    fn older_lights_are_saved_after_the_program_gives_them_back() {
+        let mut fake = mouse()
+            .answer(0x8070, &[0], &[2, 0, 0, 0, 1])
+            .answer(0x8070, &[14, 0, 1], &[0, 1, 255, 0, 0])
+            .answer(0x8070, &[14, 1, 1], &[1, 2, 255, 0, 0]);
+        fake.features.retain(|(id, _)| *id != 0x8100);
+        let mut session = Session::open(fake, 0xc336).unwrap();
+        assert!(session.gadget.stores_light);
+        assert_eq!(session.gadget.stored_light, Some(RED));
+        assert!(session.talk().sent(0x8070, 3).is_empty());
+        session.store_light(RED).unwrap();
+        let fake = session.talk();
+        assert_eq!(fake.sent(0x8070, 8), [[0, 0], [0, 0]]);
+        let places: Vec<_> = fake.sent(0x8070, 3).iter().map(|p| p[12]).collect();
+        assert_eq!(places, [1, 1]);
+        // Urządzenie nadal pamięta czerwony, więc inny kolor to błąd zapisu.
+        let blue = Light {
+            color: Rgb(0, 0, 255),
+            ..RED
+        };
+        assert!(session.store_light(blue).is_err());
+    }
+
+    #[test]
+    fn newer_lights_are_saved_only_where_the_zone_can_keep_them() {
+        let keyboard = |persistent| {
+            Fake::default()
+                .feature(0x0005, 0)
+                .answer(0x0005, &[2], &[0])
+                .feature(0x8071, 1)
+                .answer(0x8071, &[0, 0xff, 0xff], &[0xff, 0xff, 1])
+                .answer(0x8071, &[0, 0, 0xff], &[0, 0xff, 0, 1, 1, 0, persistent])
+                .answer(0x8071, &[0, 0, 0], &[0, 0, 0, 1])
+        };
+        let mut session = Session::open(keyboard(0), 0xc33e).unwrap();
+        assert!(session.store_light(RED).is_err());
+        assert!(session.talk().sent(0x8071, 1).is_empty());
+        let mut session = Session::open(keyboard(1), 0xc33e).unwrap();
+        session.store_light(RED).unwrap();
+        let fake = session.talk();
+        assert_eq!(fake.sent(0x8071, 5), [[1, 1, 0], [1, 0, 0]]);
+        assert_eq!(fake.sent(0x8071, 1)[0][12], 3);
+    }
+
+    #[test]
+    fn a_device_with_profiles_never_gets_a_saved_zone_effect() {
+        let mut session = Session::open(mouse(), 0xc08b).unwrap();
+        assert!(!session.gadget.stores_light);
+        assert!(session.store_light(RED).is_err());
+        assert!(session.talk().sent(0x8070, 3).is_empty());
+    }
+
+    #[test]
+    fn the_program_repeats_the_profile_when_it_takes_a_mouse_over() {
+        let fake = mouse()
+            .feature(0x8110, 0)
+            .answer(0x8110, &[0], &[6])
+            .answer(0x8110, &[3], &[1, 2, 3, 4, 5, 0]);
+        let mut session = Session::open(fake, 0xc08b).unwrap();
+        session.gadget.onboard = Some(Onboard {
+            profiles: vec![lifengine_core::onboard::Stored {
+                on: true,
+                rate: 500,
+                dpi: [800, 0, 0, 0, 0],
+                light: Some(RED),
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        let mut wanted = GadgetSettings {
+            managed: true,
+            ..Default::default()
+        };
+        // Bez przejętych przycisków mysz działa sama i niczego nie wysyłamy.
+        session.apply(&wanted);
+        assert!(session.talk().sent(0x2201, 3).is_empty());
+        wanted.bind(0, 3, false, Some(Action::Shift));
+        session.apply(&wanted);
+        assert_eq!(session.talk().sent(0x2201, 3), [[0, 0x03, 0x20]]);
+        assert_eq!(session.talk().sent(0x8060, 2), [[2]]);
+        assert_eq!(session.talk().sent(0x8070, 3).len(), 2);
     }
 }

@@ -157,6 +157,7 @@ fn run(target: hid::Target, mut scene: Scene, rx: Receiver<Scene>) {
                 }
                 // Renderowanie i zapis na USB nigdy nie blokują wspólnego zegara.
                 let elapsed = now.duration_since(start);
+                let _exclusive = target.exclusive();
                 frames.update(&scene, elapsed, &pulses, |packet| {
                     target.alive() && hid::send(device, packet).is_ok()
                 })
@@ -417,6 +418,12 @@ fn render_with_sync(
     match lights.format {
         Format::Pages(pages) => paged(&colors, pages),
         Format::Universal { announced } => universal(&colors, announced),
+        Format::Origins2 { pages } => origins_2(&colors, pages),
+        Format::Dock => {
+            let mut packets = universal(&colors, false);
+            packets.push(Packet::Output(vec![0x44, 0x01, packets.len() as u8]));
+            packets
+        }
         Format::Planes { bar } => {
             let bar: Vec<_> = bar.iter().map(|led| (led, color(0, &led[3]))).collect();
             planes(&colors, &bar)
@@ -517,6 +524,15 @@ fn universal(colors: &[Color], announced: bool) -> Vec<Packet> {
     out
 }
 
+/// Nowsze klawiatury spodziewają się stałej zapowiedzi `44 01 04`.
+fn origins_2(colors: &[Color], pages: u8) -> Vec<Packet> {
+    let mut colors = colors.to_vec();
+    colors.resize(usize::from(pages) * 20, [0; 3]);
+    let mut packets = universal(&colors, false);
+    packets.insert(0, Packet::Output(vec![0x44, 0x01, 0x04]));
+    packets
+}
+
 /// Osobny raport na czerwień, zieleń i niebieski, a na końcu pasek, w którym
 /// każda dioda ma swoje trzy miejsca.
 fn planes(colors: &[Color], bar: &[(&[u8; 4], Color)]) -> Vec<Packet> {
@@ -613,6 +629,29 @@ mod tests {
         tx.send(light).unwrap();
         drop(tx);
         assert!(latest_scene(light, &rx).is_none());
+    }
+
+    #[test]
+    fn new_formats_frame_their_pages_as_documented() {
+        let starts = |name| -> Vec<Vec<u8>> {
+            let packets = solid(name);
+            packets.iter().map(|packet| packet[..3].to_vec()).collect()
+        };
+        assert_eq!(starts("Eve 1800"), [[0x44, 1, 4], [0x44, 2, 0]]);
+        assert_eq!(
+            starts("Origins 2 65"),
+            [
+                [0x44, 1, 4],
+                [0x44, 2, 0],
+                [0x44, 2, 1],
+                [0x44, 2, 2],
+                [0x44, 2, 3]
+            ]
+        );
+        assert_eq!(
+            starts("Cloud Alpha 2 Wireless"),
+            [[0x44, 2, 0], [0x44, 2, 1], [0x44, 1, 2]]
+        );
     }
 
     #[test]
@@ -888,7 +927,7 @@ mod tests {
         let packets = sent(&mic, 0.);
         let colors: Vec<_> = packets[1..]
             .iter()
-            .flat_map(|p| p[4..].chunks_exact(3))
+            .flat_map(|p| p[4..].as_chunks::<3>().0.iter().copied())
             .collect();
         assert_eq!(colors.len(), 108);
         for column in 0..12 {
@@ -912,7 +951,7 @@ mod tests {
         let packets = sent(&mic, 0.);
         let colors: Vec<_> = packets[1..]
             .iter()
-            .flat_map(|p| p[4..].chunks_exact(3))
+            .flat_map(|p| p[4..].as_chunks::<3>().0.iter().copied())
             .collect();
         assert_eq!(colors[8], [100, 50, 0]);
         assert_eq!(colors[4], [50, 25, 50]);

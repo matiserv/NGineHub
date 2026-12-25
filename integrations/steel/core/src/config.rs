@@ -10,6 +10,9 @@ use serde::{Deserialize, Serialize};
 use crate::keyboards::{self, APEX_7_TKL};
 use crate::mice::{self, RIVAL_5};
 use crate::oled::Screens;
+use crate::settings::Values;
+use crate::{ConnectedMouse, headsets};
+use ngine_core::device::Setting;
 
 pub const BANDS: usize = 10;
 
@@ -27,8 +30,12 @@ pub struct Config {
     /// Pole z dawnych profili. Teraz zarezerwowane dla podkładki.
     pub lamp: Lamp,
     pub headset_lamp: Lamp,
+    /// Tylko do odczytu starszych plików. Nowe zapisy trafiają do `saved`.
     pub headset: Headset,
     pub others: Others,
+    /// Co zapisaliśmy w urządzeniach, które nie podają swoich ustawień.
+    /// Kluczem jest identyfikator USB egzemplarza.
+    pub saved: BTreeMap<String, Values>,
     /// Po ilu minutach bez ruchu gasną światła. 0: nigdy.
     pub lights_sleep: u16,
     pub screens: Screens,
@@ -57,6 +64,7 @@ impl Default for Config {
             headset_lamp: Lamp::default(),
             headset: Headset::default(),
             others: Others::default(),
+            saved: BTreeMap::new(),
             lights_sleep: 0,
             screens: Screens::default(),
             macros: Vec::new(),
@@ -278,11 +286,13 @@ pub use ngine_core::config::{Axis, Effect, Lighting, Palette, Rgb};
 pub struct Mouse {
     /// Numer USB modelu, którego dotyczą te ustawienia.
     pub model: u16,
-    /// Dopóki jest `false`, silnik niczego w myszy nie zmienia.
+    /// Pola ze starszych plików: mysz bez zapisu w pamięci dostawała ustawienia
+    /// po każdym podłączeniu. Trwa to do pierwszego zapisu z panelu.
     pub managed: bool,
-    /// Zgodę dał przełącznik dla wszystkich modeli, a tej myszy nikt jeszcze
-    /// nie ustawiał. Do pierwszej zmiany zachowuje to, co ma w pamięci.
     pub untouched: bool,
+    /// Czułość z tego pliku jest też w pamięci myszy, więc po grze wiemy,
+    /// do czego wrócić.
+    pub dpi_saved: bool,
     pub dpi: Vec<u16>,
     pub hz: u16,
     pub buttons: Vec<MouseButton>,
@@ -300,6 +310,7 @@ impl Default for Mouse {
             model: RIVAL_5,
             managed: false,
             untouched: false,
+            dpi_saved: false,
             dpi: vec![800, 1600],
             hz: 1000,
             sleep: None,
@@ -317,6 +328,18 @@ impl Default for Mouse {
             ],
             lighting: Lighting::default(),
         }
+    }
+}
+
+impl Mouse {
+    /// Czy mysz trzeba ustawiać od nowa po każdym podłączeniu.
+    pub fn needs_reminding(&self) -> bool {
+        self.managed && !self.untouched
+    }
+
+    /// Dopiero wtedy wiemy, do jakiej czułości wrócić po grze.
+    pub fn has_known_dpi(&self) -> bool {
+        self.dpi_saved || self.needs_reminding()
     }
 }
 
@@ -362,14 +385,13 @@ pub struct Lamp {
     pub lighting: Lighting,
 }
 
-/// Słuchawki inne niż ze stacją Nova Pro, która sama pamięta ustawienia.
+/// Ustawienia słuchawek z czasów, gdy pamiętaliśmy je dla modelu, a nie
+/// egzemplarza.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Headset {
     pub model: u16,
-    /// Dopóki jest `false`, silnik tylko odczytuje stan słuchawek.
-    pub managed: bool,
-    /// Nazwa ustawienia → wartość. Brak wpisu: nie ruszamy.
+    /// Dawna nazwa ustawienia → wartość.
     pub values: BTreeMap<String, u8>,
 }
 
@@ -500,7 +522,7 @@ impl Config {
 
     /// Wiążemy dawny profil modelu z egzemplarzem tylko przy jednoznacznym
     /// dopasowaniu. Druga mysz z tym samym PID zaczyna bez zmian sprzętowych.
-    pub fn attach_mice(&mut self, devices: &[crate::ConnectedMouse]) -> bool {
+    pub fn attach_mice(&mut self, devices: &[ConnectedMouse]) -> bool {
         let mut changed = false;
         for device in devices {
             let id = &device.instance;
@@ -524,11 +546,7 @@ impl Config {
                 } else {
                     None
                 };
-                let mouse = old.unwrap_or_else(|| Mouse {
-                    managed: self.trust_models,
-                    untouched: self.trust_models,
-                    ..profile.defaults(model)
-                });
+                let mouse = old.unwrap_or_else(|| profile.defaults(model));
                 self.others.mouse_instances.insert(id.clone(), mouse);
             }
             changed = true;
@@ -564,32 +582,60 @@ impl Config {
         true
     }
 
-    /// Każdy model ma własne ustawienia. `true`, gdy trzeba było je podmienić.
-    pub fn adopt_mouse(&mut self, pid: u16) -> bool {
-        let to = mice::family(pid);
-        let models = (self.mouse.model, to);
-        let trusted = self.trust_models;
-        swap(&mut self.mouse, &mut self.others.mice, models, || Mouse {
-            managed: trusted,
-            untouched: trusted,
-            ..mice::find(pid).map(|p| p.defaults(to)).unwrap_or_default()
+    /// Ustawienia przysłane z okna. To, co jest w urządzeniach, zmienia tylko
+    /// udany zapis, więc spóźniona wiadomość nie może tego cofnąć.
+    pub fn replace(&mut self, new: Config) {
+        let before = std::mem::replace(self, new);
+        self.mouse = Mouse {
+            lighting: std::mem::take(&mut self.mouse.lighting),
+            ..before.mouse
+        };
+        self.saved = before.saved;
+        self.headset = before.headset;
+        self.others.headsets = before.others.headsets;
+    }
+
+    fn mouse_for_mut(&mut self, id: &str) -> Option<&mut Mouse> {
+        if self.mouse_instance.as_deref() == Some(id) {
+            Some(&mut self.mouse)
+        } else {
+            self.others.mouse_instances.get_mut(id)
+        }
+    }
+
+    /// Co wiemy o ustawieniach, których urządzenie samo nie poda.
+    pub fn remembered(&self, instance: &str, pid: u16) -> Values {
+        if let (Some(profile), Some(mouse)) = (mice::find(pid), self.mouse_for(instance)) {
+            return profile.values(mouse);
+        }
+        if let Some(values) = self.saved.get(instance) {
+            return values.clone();
+        }
+        let stored = self.others.headsets.get(&pid);
+        let old = stored.or(Some(&self.headset).filter(|headset| headset.model == pid));
+        old.map_or_else(Values::default, |old| {
+            headsets::old_values(pid, &old.values)
         })
     }
 
-    /// Ustawienia przysłane z okna. Mysz zmieniona ręcznie przestaje być
-    /// nietknięta i od tej chwili dostaje wszystko, co widać w oknie. Światła
-    /// się nie liczą, bo idą osobno i nie trafiają do jej pamięci.
-    pub fn replace(&mut self, new: Config) {
-        let before = std::mem::replace(self, new);
-        let same = Mouse {
-            untouched: before.mouse.untouched,
-            lighting: before.mouse.lighting.clone(),
-            ..self.mouse.clone()
-        } == before.mouse;
-        self.mouse.untouched = same && before.mouse.untouched;
-        if self.trust_models && !before.trust_models && self.headset.model != 0 {
-            self.headset.managed = true;
+    /// Zapamiętuje to, co urządzenie właśnie przyjęło.
+    pub fn remember(&mut self, instance: &str, pid: u16, wanted: &Values, changed: &[Setting]) {
+        let accepted = wanted.only(changed);
+        if let (Some(profile), Some(mouse)) = (mice::find(pid), self.mouse_for_mut(instance)) {
+            profile.store(&accepted, mouse);
+            mouse.managed = false;
+            let is_dpi = |s: &Setting| matches!(s, Setting::DpiStage(_) | Setting::DpiStageCount);
+            mouse.dpi_saved |= changed.iter().any(is_dpi);
+            return;
         }
+        let mut values = self.remembered(instance, pid);
+        values.merge(&accepted);
+        self.saved.insert(instance.to_owned(), values);
+    }
+
+    /// Inny profil w pamięci urządzenia ma inne ustawienia, których nie znamy.
+    pub fn forget(&mut self, instance: &str) {
+        self.saved.remove(instance);
     }
 
     pub fn adopt_keyboard(&mut self, pid: u16) -> bool {
@@ -628,18 +674,6 @@ impl Config {
             model: pid,
             ..Default::default()
         }) || migrate
-    }
-
-    pub fn adopt_headset(&mut self, pid: u16) -> bool {
-        let models = (self.headset.model, pid);
-        let trusted = self.trust_models;
-        swap(&mut self.headset, &mut self.others.headsets, models, || {
-            Headset {
-                model: pid,
-                managed: trusted,
-                ..Default::default()
-            }
-        })
     }
 
     /// Ustawienia leżą obok programu.
@@ -692,11 +726,14 @@ impl Config {
             if let Some(lighting) = &profile.lighting {
                 config.keyboard.lighting = lighting.clone();
             }
-            if let Some(dpi) = &profile.dpi {
-                config.mouse.dpi = dpi.clone();
+            if let Some(dpi) = &profile.dpi
+                && config.mouse.has_known_dpi()
+            {
+                config.mouse.dpi.clone_from(dpi);
             }
             for (id, dpi) in &profile.other_dpi {
-                if let Some(mouse) = config.others.mouse_instances.get_mut(id) {
+                let mouse = config.others.mouse_instances.get_mut(id);
+                if let Some(mouse) = mouse.filter(|mouse| mouse.has_known_dpi()) {
                     mouse.dpi.clone_from(dpi);
                 }
             }
@@ -731,6 +768,7 @@ pub fn dial_gain(dial: u8, floor: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ngine_core::device::Value;
 
     #[test]
     fn old_lamp_profiles_split_in_either_connection_order() {
@@ -841,7 +879,7 @@ mod tests {
             battery: None,
         };
         let mut config = Config::default();
-        config.mouse.managed = true;
+        config.mouse.dpi_saved = true;
         config.mouse.dpi = vec![900];
         config.profiles.push(GameProfile {
             exe: "game.exe".into(),
@@ -853,8 +891,9 @@ mod tests {
         assert!(config.attach_mice(&[mouse("b", 2), mouse("a", 1)]));
         assert_eq!(config.mouse_instance.as_deref(), Some("a"));
         assert!(config.select_mouse("b"));
-        assert!(!config.mouse.managed);
+        assert!(!config.mouse.has_known_dpi());
         assert!(config.profiles[0].dpi.is_none());
+        config.mouse.dpi_saved = true;
         config.mouse.dpi = vec![1600];
         config.mouse.hz = 500;
         config.profiles[0].dpi = Some(vec![2000]);
@@ -898,6 +937,7 @@ mod tests {
     fn game_profile_changes_only_what_it_names() {
         let mut config = Config::default();
         config.mouse.dpi = vec![5000];
+        config.mouse.dpi_saved = true;
         config.profiles.push(GameProfile {
             exe: "cs2.exe".into(),
             on: true,
@@ -907,6 +947,9 @@ mod tests {
         assert_eq!(config.for_game(Some("CS2.EXE")).mouse.dpi, [800]);
         assert_eq!(config.for_game(Some("inna.exe")), config);
         assert_eq!(config.for_game(None), config);
+        // Bez zapisu z panelu nie wiemy, do czego wrócić po grze.
+        config.mouse.dpi_saved = false;
+        assert_eq!(config.for_game(Some("cs2.exe")).mouse.dpi, [5000]);
     }
 
     #[test]
@@ -925,59 +968,72 @@ mod tests {
     }
 
     #[test]
-    fn every_model_keeps_its_own_settings() {
+    fn every_keyboard_keeps_its_own_colours() {
         let mut config = Config::default();
-        config.mouse.managed = true;
-        config.mouse.dpi = vec![1200];
-        assert!(!config.adopt_mouse(0x183c));
-        assert!(config.adopt_mouse(0x1838));
-        // Nowej myszy nie wolno ruszać bez zgody.
-        assert!(!config.mouse.managed && config.mouse.lighting.effect == Effect::Device);
-        config.mouse.hz = 500;
-        // Ta sama mysz po podłączeniu kabla.
-        assert!(!config.adopt_mouse(0x183a));
-        assert!(config.adopt_mouse(0x183c));
-        assert_eq!(
-            (config.mouse.managed, &config.mouse.dpi[..]),
-            (true, &[1200][..])
-        );
-        assert!(config.adopt_mouse(0x183a));
-        assert_eq!(config.mouse.hz, 500);
-
         config.keyboard.keys.insert(4, Rgb(1, 2, 3));
         assert!(config.adopt_keyboard(0x161a) && config.keyboard.keys.is_empty());
         assert!(config.adopt_keyboard(0x1618) && config.keyboard.keys.len() == 1);
-        assert!(config.adopt_headset(0x2202) && !config.headset.managed);
-        assert!(!config.others.headsets.contains_key(&0));
-
-        let text = serde_json::to_string(&config).unwrap();
-        assert_eq!(serde_json::from_str::<Config>(&text).unwrap(), config);
     }
 
     #[test]
-    fn trusted_models_are_ours_at_once_but_keep_their_memory() {
+    fn a_late_window_message_cannot_undo_a_save() {
         let mut config = Config {
-            trust_models: true,
+            mouse_instance: Some("a".into()),
             ..Default::default()
         };
-        assert!(config.adopt_mouse(0x1838) && config.adopt_headset(0x2202));
-        assert!(config.mouse.managed && config.mouse.untouched && config.headset.managed);
-        assert!(config.headset.values.is_empty());
-        // Zmiana czegoś innego albo samych świateł nie rusza jej pamięci.
-        let mut edited = config.clone();
-        edited.lights_sleep = 5;
-        edited.mouse.lighting.effect = Effect::Wave;
-        config.replace(edited);
-        assert!(config.mouse.untouched);
-        // Okno nadal ma starą flagę, ale liczy się zmiana.
-        let mut edited = config.clone();
-        edited.mouse.dpi = vec![900];
-        config.replace(edited.clone());
-        assert!(!config.mouse.untouched);
-        config.replace(edited);
-        assert!(!config.mouse.untouched);
-        // Mysz, którą znamy od dawna, zachowuje swoją dawną odpowiedź.
-        assert!(config.adopt_mouse(0x183c) && !config.mouse.managed);
+        let mut window = config.clone();
+        window.mouse.lighting.effect = Effect::Wave;
+        window.lights_sleep = 5;
+        let wanted: Values = vec![(Setting::PollingRate, Value::Number(500))].into();
+        config.remember("a", RIVAL_5, &wanted, &[Setting::PollingRate]);
+        config.remember("pad", 0x150a, &wanted, &[]);
+        config.replace(window);
+        // Zapis częstotliwości nie mówi, jaką czułość ma mysz.
+        assert_eq!((config.mouse.hz, config.mouse.dpi_saved), (500, false));
+        assert_eq!(config.mouse.lighting.effect, Effect::Wave);
+        assert_eq!(config.lights_sleep, 5);
+        assert!(config.saved.contains_key("pad"));
+    }
+
+    #[test]
+    fn settings_are_remembered_for_each_copy_and_not_for_the_model() {
+        let mut config = Config::default();
+        let wanted: Values = vec![
+            (Setting::Sidetone, Value::Number(2)),
+            (Setting::VolumeLimiter, Value::Toggle(true)),
+        ]
+        .into();
+        config.remember("a", 0x2202, &wanted, &[Setting::Sidetone]);
+        let first = config.remembered("a", 0x2202);
+        assert_eq!(first.number(Setting::Sidetone), Some(2));
+        assert_eq!(first.is_on(Setting::VolumeLimiter), None);
+        assert!(config.remembered("b", 0x2202).is_empty());
+        let text = serde_json::to_string(&config).unwrap();
+        assert_eq!(serde_json::from_str::<Config>(&text).unwrap(), config);
+        config.forget("a");
+        assert!(config.remembered("a", 0x2202).is_empty());
+    }
+
+    #[test]
+    fn headset_values_from_old_files_are_shown_until_the_first_save() {
+        let old = r#"{"headset":{"model":8706,"managed":true,
+            "values":{"sidetone":3,"limiter":1,"off":30,"gone":1}}}"#;
+        let config: Config = serde_json::from_str(old).unwrap();
+        let values = config.remembered("a", 0x2202);
+        assert_eq!(values.number(Setting::Sidetone), Some(3));
+        assert_eq!(values.is_on(Setting::VolumeLimiter), Some(true));
+        assert_eq!(values.number(Setting::SleepTime), Some(30));
+        assert_eq!(values.iter().count(), 3);
+        assert!(config.remembered("a", 0x2206).is_empty());
+    }
+
+    #[test]
+    fn a_mouse_from_an_old_file_is_reminded_until_the_first_save() {
+        let old = r#"{"mouse":{"managed":true},"mouse_instance":"a"}"#;
+        let mut config: Config = serde_json::from_str(old).unwrap();
+        assert!(config.mouse.needs_reminding());
+        config.remember("a", RIVAL_5, &Values::default(), &[Setting::DpiStageCount]);
+        assert!(!config.mouse.needs_reminding() && config.mouse.has_known_dpi());
     }
 
     #[test]

@@ -1,24 +1,22 @@
 //! Słuchawki spoza rodziny Nova Pro: stan, ustawienia i pokrętło ChatMix.
 
-use std::collections::BTreeMap;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use ngine_core::hid::{HidDevice, HidResult};
-use steelngine_core::config::Headset;
-use steelngine_core::headsets::{self, HeadsetState, Model};
+use ngine_core::hid::HidResult;
+use steelngine_core::family::HeadsetState;
+use steelngine_core::headsets::{self, Model};
 
-use super::{Line, RETRY, open, open_exact, plugged};
+use super::{Line, Opened, Question, RETRY, open, open_sibling, plugged};
 
 const GAP: Duration = Duration::from_millis(30);
 const REFRESH: Duration = Duration::from_secs(30);
 /// Pytamy tak często, gdy pokrętło nie przysyła zdarzeń.
 const FOLLOW: Duration = Duration::from_millis(500);
-const SAVE_AFTER: Duration = Duration::from_secs(2);
 
 pub enum Command {
-    Apply(Box<Headset>),
+    Ask(Question),
     Dial(bool),
     Quit,
 }
@@ -28,20 +26,22 @@ pub type Event = Option<Box<HeadsetState>>;
 pub fn spawn(emit: impl Fn(Event) + Send + 'static) -> (Sender<Command>, JoinHandle<()>) {
     let (tx, rx) = channel();
     let thread = thread::spawn(move || {
-        let mut wanted = Headset::default();
         let mut dial = false;
         loop {
             let model = plugged(headsets::MODELS.iter().map(|m| m.pid)).and_then(headsets::find);
-            let device = model.and_then(|m| open(m.pid, m.family.interface, m.family.page));
+            let device = model.and_then(|m| {
+                let port = m.family.port;
+                open(m.pid, port.interface, port.page)
+            });
             if let (Some(model), Some(device)) = (model, device) {
-                if serve(&device, model, &rx, &mut wanted, &mut dial, &emit).is_ok() {
+                if serve(&device, model, &rx, &mut dial, &emit).is_ok() {
                     return;
                 }
                 emit(None);
             }
             match rx.recv_timeout(RETRY) {
                 Ok(Command::Quit) => return,
-                Ok(Command::Apply(headset)) => wanted = *headset,
+                Ok(Command::Ask(question)) => question.answer_alone(),
                 Ok(Command::Dial(on)) => dial = on,
                 Err(_) => {}
             }
@@ -51,40 +51,33 @@ pub fn spawn(emit: impl Fn(Event) + Send + 'static) -> (Sender<Command>, JoinHan
 }
 
 fn serve(
-    control: &HidDevice,
+    opened: &Opened,
     model: &Model,
     commands: &Receiver<Command>,
-    wanted: &mut Headset,
     dial: &mut bool,
     emit: &impl Fn(Event),
 ) -> HidResult<()> {
+    let control = &opened.device;
     let family = model.family;
     // Zdarzenia przychodzą osobną kolekcją, jeśli słuchawki ją mają.
-    let events = (family.has_dial && family.page != 0xff00)
-        .then(|| open_exact(model.pid, None, 0xff00))
+    let events = (family.has_dial && family.port.page != 0xff00)
+        .then(|| open_sibling(opened, model.pid, 0xff00))
         .flatten();
     let mut line = Line::new(control, GAP);
-    let mut state = HeadsetState {
-        model: model.pid,
-        // Kto nie umie powiedzieć, czy jest włączony, uchodzi za włączonego.
-        connected: family.queries().is_empty(),
-        ..Default::default()
-    };
+    let mut state = family.initial_state(model.pid);
     let mut shown: Option<HeadsetState> = None;
-    let mut sent: BTreeMap<String, u8> = BTreeMap::new();
-    let mut fresh = true;
     let mut dialed = false;
-    let mut save_at: Option<Instant> = None;
     let mut ask_at = Instant::now();
     loop {
         loop {
             match commands.try_recv() {
-                Ok(Command::Apply(headset)) => *wanted = *headset,
+                Ok(Command::Ask(question)) if question.is_for(opened.instance.as_deref()) => {
+                    question.answer(&mut line);
+                    ask_at = Instant::now();
+                }
+                Ok(Command::Ask(question)) => question.answer_alone(),
                 Ok(Command::Dial(on)) => *dial = on,
                 Ok(Command::Quit) | Err(TryRecvError::Disconnected) => {
-                    if save_at.is_some() {
-                        line.send(&family.save())?;
-                    }
                     if let Some(packet) = family.dial(false).filter(|_| dialed) {
                         line.send(&packet)?;
                     }
@@ -93,36 +86,13 @@ fn serve(
                 Err(TryRecvError::Empty) => break,
             }
         }
-        // Bez zgody użytkownika tylko odczytujemy stan.
-        let ours = wanted.model == model.pid && wanted.managed;
-        let use_dial = ours && *dial && family.has_dial;
+        let use_dial = *dial && family.has_dial;
         if use_dial != dialed {
             if let Some(packet) = family.dial(use_dial) {
                 line.send(&packet)?;
             }
             dialed = use_dial;
             ask_at = Instant::now();
-        }
-        if ours {
-            for (id, value) in &wanted.values {
-                if sent.get(id) == Some(value) {
-                    continue;
-                }
-                if let Some(packet) = family.set(id, *value) {
-                    line.send(&packet)?;
-                    state.values.insert(id.clone(), *value);
-                    // Po podłączeniu tylko przypominamy to, co już zapisane.
-                    if !fresh {
-                        save_at = Some(Instant::now() + SAVE_AFTER);
-                    }
-                }
-                sent.insert(id.clone(), *value);
-            }
-            fresh = false;
-        }
-        if save_at.is_some_and(|at| Instant::now() >= at) {
-            line.send(&family.save())?;
-            save_at = None;
         }
         if Instant::now() >= ask_at {
             ask(&mut line, model, &mut state)?;

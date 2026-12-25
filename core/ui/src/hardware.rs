@@ -1,12 +1,15 @@
 //! Wspólny panel integracji udostępniających telemetrię i kontrolery RGB.
 //! Odczyt i zapis są oddzielne. Żadna operacja sprzętowa nie blokuje GPUI.
 mod driver;
-use crate::{DeviceKind, Integration, OpenRgbPackage, field::FieldEditor, widgets::*};
+mod effects;
+use crate::{
+    DeviceKind, Integration, OpenRgbPackage, field::FieldEditor, sync::is_built_in, widgets::*,
+};
 use gpui::{AnyView, App, Context, IntoElement, Render, Window, div, prelude::*, rgb};
 use ngine_core::{
     config::Rgb,
     layout::Element,
-    openrgb::{Controller, Family, LedZone, Session, StartError},
+    openrgb::{Controller, Family, Found, LedZone, Session, StartError},
     t,
 };
 use serde::{Deserialize, Serialize};
@@ -55,6 +58,9 @@ pub(crate) struct Identified {
     pub device: Controller,
     pub zones: Vec<LedZone>,
     pub instance: Option<String>,
+    /// Przyjmuje kolory diod. Część kontrolerów ma tylko własne efekty.
+    pub paintable: bool,
+    pub has_effects: bool,
 }
 
 impl Hardware {
@@ -65,14 +71,37 @@ impl Hardware {
             return None;
         }
         let instance = (self.instance)(&device).filter(|id| !id.trim().is_empty());
-        if !self.family.pc() && instance.is_none() {
+        let part = (self.position)(&device);
+        if instance.is_none() && self.family.has_usb() && !is_built_in(part) {
             return None;
         }
         Some(Identified {
             device,
             instance,
             zones: Vec::new(),
+            paintable: true,
+            has_effects: false,
         })
+    }
+
+    fn found(self, found: Found) -> Option<Identified> {
+        let target = self.target(found.device)?;
+        let built_in = !self.has_own_settings((self.position)(&target.device));
+        Some(Identified {
+            zones: found.zones,
+            paintable: found.paintable || !built_in,
+            has_effects: found.has_effects && built_in,
+            ..target
+        })
+    }
+
+    /// Wbudowane efekty tych urządzeń ustawia panel samej integracji.
+    fn has_own_settings(self, part: Element) -> bool {
+        match self.family {
+            Family::Razer => true,
+            Family::Asus => matches!(part, Element::Mouse | Element::Keyboard | Element::Headset),
+            Family::Gigabyte | Family::Gainward => false,
+        }
     }
 }
 
@@ -164,6 +193,7 @@ impl Palette {
             Family::Gigabyte => "gigabyte-rgb.json",
             Family::Gainward => "gainward-rgb.json",
             Family::Razer => "razer-rgb.json",
+            Family::Asus => "asus-rgb.json",
         };
         Ok(local.join("NGineHub").join(file))
     }
@@ -261,6 +291,8 @@ struct Snapshot {
     readings: Vec<Reading>,
     error: Option<&'static str>,
     devices: Vec<Identified>,
+    /// Panele efektów w kolejności `devices`.
+    effects: Vec<Option<AnyView>>,
     selected_zones: std::collections::BTreeMap<usize, LedZone>,
     session: Option<Arc<Session>>,
     failure: Option<StartError>,
@@ -281,6 +313,7 @@ impl Snapshot {
             .collect();
         self.failure = None;
         self.devices.clear();
+        self.effects.clear();
         self.selected_zones.clear();
         if !self.supports_lighting() {
             self.session = None;
@@ -413,8 +446,11 @@ pub fn mount_with_settings(
         .detach();
         cx.observe_global::<crate::host::Refresh>(Panel::refresh)
             .detach();
-        cx.observe_global::<crate::sync::Services>(|_, cx| cx.notify())
-            .detach();
+        cx.observe_global::<crate::sync::Services>(|panel, cx| {
+            panel.update_effects(cx);
+            cx.notify();
+        })
+        .detach();
         cx.observe_global::<OpenRgbPackage>(|panel, cx| {
             panel.resume_lighting(cx);
             cx.notify();
@@ -527,14 +563,10 @@ impl Panel {
                         None => sessions.acquire(hardware.family, || true)?,
                     };
                     let devices: Vec<_> = session
-                        .discover_zones()
+                        .survey()
                         .map_err(|_| StartError::Server)?
                         .into_iter()
-                        .filter_map(|(device, zones)| {
-                            let mut target = hardware.target(device)?;
-                            target.zones = zones;
-                            Some(target)
-                        })
+                        .filter_map(|found| hardware.found(found))
                         .filter(|target| {
                             selected.includes(
                                 (hardware.position)(&target.device),
@@ -547,6 +579,7 @@ impl Panel {
                 .await;
             let _ = panel.update(cx, |panel, cx| {
                 panel.snapshot.selected_zones.clear();
+                panel.snapshot.effects.clear();
                 match result {
                     Ok((session, devices)) => {
                         panel.snapshot.session = Some(session);
@@ -559,6 +592,7 @@ impl Panel {
                     }
                 }
                 panel.state = State::Ready;
+                panel.update_effects(cx);
                 panel.finish_rescan(cx);
                 cx.notify();
             });
@@ -651,6 +685,11 @@ impl Panel {
                 } else {
                     State::Error(index)
                 };
+                // Kolor wyłączył wbudowany efekt, więc jego panel czyta stan od nowa.
+                if let Some(effects) = panel.snapshot.effects.get_mut(index) {
+                    *effects = None;
+                }
+                panel.update_effects(cx);
                 panel.finish_rescan(cx);
                 cx.notify();
             });
@@ -723,6 +762,14 @@ impl Panel {
         rows.when(self.save_failed, |v| v.child(warning(t!("hub.save_error"))))
     }
 
+    fn shared(&self, target: &Identified, cx: &App) -> bool {
+        cx.global::<crate::sync::Services>().controls(
+            self.integration.id,
+            (self.hardware.position)(&target.device),
+            target.instance.as_deref(),
+        )
+    }
+
     fn color_controls(
         &self,
         index: usize,
@@ -732,12 +779,15 @@ impl Panel {
         let services = cx.global::<crate::sync::Services>();
         let part = (self.hardware.position)(&target.device);
         let instance = target.instance.as_deref();
-        let shared = services.controls(self.integration.id, part, instance);
+        let shared = self.shared(target, cx);
         let mut controls = column().gap_2();
         if shared {
             controls = controls.child(hint(t!("hub.sync.override")));
         } else if services.excluded(part, instance) {
             controls = controls.child(hint(t!("hub.sync.excluded")));
+        }
+        if !target.paintable {
+            return controls.child(hint(t!("hub.rgb.effects_only")));
         }
         let colors = self.palette.borrow().get(target);
         let device = Rc::new(target.clone());
@@ -971,6 +1021,9 @@ impl Render for Panel {
                 )));
             } else if lighting {
                 content = content.child(self.lighting(cx));
+                if !matches!(self.state, State::Connecting) {
+                    content = content.children(self.snapshot.effects.iter().flatten().cloned());
+                }
                 if self.hardware.family == Family::Gigabyte
                     && !self.usb_board
                     && self.snapshot.session.is_some()
@@ -1076,6 +1129,8 @@ mod tests {
             device: Controller::default(),
             zones: Vec::new(),
             instance: Some("old".into()),
+            paintable: true,
+            has_effects: false,
         });
         snapshot.selected_zones.insert(
             0,
@@ -1176,6 +1231,31 @@ mod tests {
     }
 
     #[test]
+    fn built_in_effects_are_offered_only_for_pc_brands() {
+        let hardware = |family| Hardware {
+            family,
+            read: || Ok(Vec::new()),
+            matches: |_| true,
+            position: |_| Element::Case,
+            instance: |_| Some("one".into()),
+        };
+        let found = || Found {
+            device: Controller {
+                name: "C300 GLASS".into(),
+                leds: 1,
+                ..Controller::default()
+            },
+            zones: Vec::new(),
+            paintable: false,
+            has_effects: true,
+        };
+        let case = hardware(Family::Gigabyte).found(found()).unwrap();
+        assert!(case.has_effects && !case.paintable);
+        let razer = hardware(Family::Razer).found(found()).unwrap();
+        assert!(razer.paintable && !razer.has_effects);
+    }
+
+    #[test]
     fn upgrading_to_three_colors_preserves_the_local_background() {
         let saved: Colors =
             serde_json::from_str(r#"{"test":[1,2,3],"background":[4,5,6]}"#).unwrap();
@@ -1191,6 +1271,8 @@ mod tests {
         let board = |location: &str| Identified {
             zones: Vec::new(),
             instance: None,
+            paintable: true,
+            has_effects: true,
             device: Controller {
                 vendor: "Gigabyte".into(),
                 name: "RGB Fusion".into(),

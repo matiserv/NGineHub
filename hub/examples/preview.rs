@@ -1,5 +1,7 @@
 //! Izolowany widok okna do testów układu GUI na Windows, bez obsługi urządzeń.
 #![windows_subsystem = "windows"]
+#[path = "support/device_demo.rs"]
+mod device_demo;
 #[path = "../src/home.rs"]
 mod home;
 #[path = "../src/update.rs"]
@@ -104,6 +106,15 @@ fn landing(nav: Navigation, cx: &mut App) -> AnyView {
         };
         nav.device(kind, Some("razer"));
     }
+    if std::env::args().nth(1).as_deref() == Some("--device") && !cx.has_global::<Opened>() {
+        cx.set_global(Opened);
+        nav.device(DeviceKind::Keyboard, Some("nubi"));
+    }
+    // --panels --open: od razu panel SteelNgine z danymi w pamięci.
+    if panels() && std::env::args().any(|arg| arg == "--open") && !cx.has_global::<Opened>() {
+        cx.set_global(Opened);
+        nav.device(DeviceKind::Keyboard, Some("steelngine"));
+    }
     home::mount(nav, cx)
 }
 
@@ -123,6 +134,10 @@ fn main() -> std::process::ExitCode {
         gigabyte::INTEGRATION,
         gainward::INTEGRATION,
         razer::INTEGRATION,
+        nubi::INTEGRATION,
+        dark::INTEGRATION,
+        genesis::INTEGRATION,
+        asus::INTEGRATION,
         ngine_ui::extensions::INTEGRATION,
     ]
     .map(sample);
@@ -166,6 +181,13 @@ fn main() -> std::process::ExitCode {
             entry.detect = |_| Vec::new();
         }
     }
+    if std::env::args().nth(1).as_deref() == Some("--device") {
+        for entry in &mut entries {
+            entry.detect = |_| Vec::new();
+        }
+        entries[6].detect = |_| device_demo::detected();
+        entries[6].mount = |tab, _, cx| device_demo::mount(tab, cx);
+    }
     #[cfg(debug_assertions)]
     if std::env::args().nth(1).as_deref() == Some("--sdk") {
         for entry in &mut entries {
@@ -191,14 +213,27 @@ fn main() -> std::process::ExitCode {
             entry.detect = |_| Vec::new();
             entry.rgb = None;
         }
-        entries[0].mount = steelngine::preview;
+        // Jak w programie: wspólne karty, a pod nimi edytory marki.
+        entries[0].mount = |tab, nav, cx| {
+            let editors = vec![steelngine::preview(tab, nav, cx)];
+            if tab == Some("audio") {
+                return editors.into_iter().next().unwrap();
+            }
+            ngine_ui::device_panel::mount_with(
+                &steelngine::INTEGRATION,
+                || device_demo::connected("Apex 7 TKL"),
+                tab,
+                editors,
+                cx,
+            )
+        };
         entries[0].devices = &[DeviceKind::Keyboard];
         entries[0].detect = |_| {
             vec![DetectedDevice {
                 kind: DeviceKind::Keyboard,
                 name: "Apex 7 TKL".into(),
                 shared_rgb: true,
-                instance: Some("preview-apex".into()),
+                instance: Some(device_demo::INSTANCE.into()),
             }]
         };
     }

@@ -1,0 +1,13 @@
+{
+  "asus.summary": "ASUS, ROG and TUF Gaming hardware: settings and lighting.",
+  "asus.lift_off.low": "Low",
+  "asus.lift_off.high": "Higher",
+  "asus.light.battery": "Battery level",
+  "asus.light.quicksand": "Quicksand",
+  "asus.light.current": "Current",
+  "asus.zones_differ": "The lighting zones have different effects now. Changing the light will make them all the same.",
+  "asus.equaliser.own": "Bands below",
+  "asus.voice.tones": "Tones only",
+  "asus.voice.english": "English",
+  "asus.voice.chinese": "Chinese"
+}

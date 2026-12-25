@@ -1,11 +1,13 @@
 //! Obsługiwane urządzenia HyperX.
 //!
-//! Identyfikatory i polecenia pochodzą z NGENUITY 2.35. Na prawdziwym sprzęcie
+//! Identyfikatory i polecenia pochodzą z NGENUITY 2.35, a nowsze modele ze
+//! źródeł wymienionych w `docs/review-hyper.md`. Na prawdziwym sprzęcie
 //! sprawdzony jest tylko QuadCast 2.
 
 use crate::devices::{BLANK, Format, Kind, Lights, Model, Polar};
 use crate::layouts;
-use crate::protocol::{Dpi, Protocol};
+use crate::memory;
+use crate::protocol::Protocol;
 
 /// Numeracja z QuadCast S i QuadCast 2 S. QuadCast 2 ma inną.
 const SELECTOR: &[(u8, Polar)] = &[
@@ -60,6 +62,7 @@ pub static MODELS: &[Model] = &[
             report: 0x77,
             mute: 0x06,
             polled: false,
+            monitors: false,
         },
         polars: &[
             (0, Polar::Cardioid),
@@ -86,6 +89,7 @@ pub static MODELS: &[Model] = &[
             report: 0x77,
             mute: 0x06,
             polled: false,
+            monitors: false,
         },
         polars: SELECTOR,
         high_pass: true,
@@ -97,6 +101,7 @@ pub static MODELS: &[Model] = &[
             wave: 0.35,
             color: true,
         }),
+        memory: Some(memory::QUADCAST_2_S),
         ..MICROPHONE
     },
     Model {
@@ -124,6 +129,7 @@ pub static MODELS: &[Model] = &[
             wave: 0.35,
             color: true,
         }),
+        memory: Some(memory::QUADCAST_S),
         ..MICROPHONE
     },
     // Późniejsza wersja sprzętu, z zewnątrz taka sama.
@@ -147,6 +153,7 @@ pub static MODELS: &[Model] = &[
             wave: 0.35,
             color: true,
         }),
+        memory: Some(memory::QUADCAST_S),
         ..MICROPHONE
     },
     Model {
@@ -157,6 +164,7 @@ pub static MODELS: &[Model] = &[
             report: 0x66,
             mute: 0x06,
             polled: true,
+            monitors: true,
         },
         polars: &[(1, Polar::Cardioid), (2, Polar::Omni)],
         high_pass: true,
@@ -168,6 +176,8 @@ pub static MODELS: &[Model] = &[
             wave: 0.35,
             color: true,
         }),
+        keeps_settings: true,
+        memory: Some(memory::DUOCAST),
         ..MICROPHONE
     },
     Model {
@@ -181,6 +191,7 @@ pub static MODELS: &[Model] = &[
             report: 0x66,
             mute: 0x01,
             polled: true,
+            monitors: false,
         },
         audio: &[
             "VID_0951&PID_170F",
@@ -227,15 +238,22 @@ pub static MODELS: &[Model] = &[
             "VID_03F0&PID_0995&MI_03&COL02",
             "VID_03F0&PID_069F&MI_03&COL02",
         ],
-        protocol: Protocol::CloudCore,
+        protocol: Protocol::CloudCore { gate: true },
         audio: &["VID_03F0&PID_0995", "VID_03F0&PID_069F"],
         ..HEADSET
     },
     Model {
         name: "Cloud III",
         control: &["VID_03F0&PID_089D&MI_03&COL02"],
-        protocol: Protocol::CloudIII,
+        protocol: Protocol::CloudIII { answers: true },
         audio: &["VID_03F0&PID_089D"],
+        ..HEADSET
+    },
+    Model {
+        name: "Cloud III (2026)",
+        control: &["VID_03F0&PID_03CC&MI_03&COL02"],
+        protocol: Protocol::CloudIII { answers: false },
+        audio: &["VID_03F0&PID_03CC"],
         ..HEADSET
     },
     Model {
@@ -244,24 +262,43 @@ pub static MODELS: &[Model] = &[
             "VID_03F0&PID_0C9D&MI_03&COL01",
             "VID_03F0&PID_05B7&MI_03&COL01",
         ],
-        protocol: Protocol::CloudCore,
+        protocol: Protocol::CloudCore { gate: false },
         audio: &["VID_03F0&PID_0C9D", "VID_03F0&PID_05B7"],
         ..HEADSET
     },
     Model {
         name: "Cloud III S Wireless",
-        dongle: &["VID_03F0&PID_06BE&MI_03&COL05"],
+        dongle: &[
+            "VID_03F0&PID_06BE&MI_03&COL05",
+            "VID_03F0&PID_02CC&MI_03&COL05",
+        ],
         protocol: Protocol::CloudS,
-        audio: &["VID_03F0&PID_06BE"],
+        audio: &["VID_03F0&PID_06BE", "VID_03F0&PID_02CC"],
+        memory: Some(memory::CLOUD_III_S),
         ..HEADSET
     },
     Model {
         name: "Cloud Alpha S",
-        control: &[
-            "VID_0951&PID_16ED&MI_05&COL03",
-            "VID_03F0&PID_0C91&MI_05&COL03",
-        ],
-        audio: &["VID_0951&PID_16ED", "VID_03F0&PID_0C91"],
+        control: &["VID_0951&PID_16ED&MI_05&COL03"],
+        audio: &["VID_0951&PID_16ED"],
+        memory: Some(memory::CLOUD_ALPHA_S),
+        ..HEADSET
+    },
+    // Nikt nie potwierdził, że wersja z numerem HP zna te same polecenia.
+    Model {
+        name: "Cloud Alpha S",
+        control: &["VID_03F0&PID_0C91&MI_05&COL03"],
+        audio: &["VID_03F0&PID_0C91"],
+        ..HEADSET
+    },
+    Model {
+        name: "Cloud Alpha 2 Wireless",
+        // Steruje się stacją. Jej karta dźwiękowa to osobne urządzenie USB.
+        control: &["VID_03F0&PID_08BE&MI_02"],
+        protocol: Protocol::Dock,
+        audio: &["VID_03F0&PID_0ABE"],
+        lights: lights(Format::Dock, &layouts::DOCK),
+        memory: Some(memory::CLOUD_ALPHA_2),
         ..HEADSET
     },
     Model {
@@ -292,12 +329,14 @@ pub static MODELS: &[Model] = &[
         control: &[
             "VID_0951&PID_16C4&MI_03&COL03",
             "VID_0951&PID_1723&MI_03&COL03",
+            "VID_0951&PID_1749&MI_03&COL03",
             "VID_03F0&PID_0E90&MI_03&COL03",
         ],
         protocol: Protocol::Flight,
         audio: &[
             "VID_0951&PID_16C4",
             "VID_0951&PID_1723",
+            "VID_0951&PID_1749",
             "VID_03F0&PID_0E90",
         ],
         ..HEADSET
@@ -410,7 +449,7 @@ pub static MODELS: &[Model] = &[
     Model {
         name: "Pulsefire FPS Pro",
         control: &["VID_0951&PID_1729&MI_02", "VID_03F0&PID_0693&MI_02"],
-        protocol: Protocol::Radio(Dpi::Fine),
+        protocol: Protocol::Radio,
         lights: lights(Format::WheelAndLogo, &[0, 128]),
         max_dpi: Some(16000),
         ..MOUSE
@@ -426,18 +465,18 @@ pub static MODELS: &[Model] = &[
     },
     Model {
         name: "Pulsefire Dart",
-        control: &["VID_0951&PID_16E2&MI_01", "VID_03F0&PID_088E&MI_01"],
-        dongle: &["VID_0951&PID_16E1&MI_02", "VID_03F0&PID_068E&MI_02"],
-        protocol: Protocol::Radio(Dpi::Fine),
-        // Logo i kółko.
-        lights: lights(
-            Format::Radio {
-                zones: &[0x00, 0x10],
-            },
-            &[128, 0],
-        ),
+        control: &["VID_0951&PID_16E2&MI_01"],
+        dongle: &["VID_0951&PID_16E1&MI_02"],
+        memory: Some(memory::DART),
+        ..DART
+    },
+    // Opis zapisu do pamięci nie obejmuje wersji z numerem HP.
+    Model {
+        name: "Pulsefire Dart",
+        control: &["VID_03F0&PID_088E&MI_01"],
+        dongle: &["VID_03F0&PID_068E&MI_02"],
         max_dpi: Some(16000),
-        ..MOUSE
+        ..DART
     },
     Model {
         name: "Pulsefire Haste",
@@ -449,9 +488,9 @@ pub static MODELS: &[Model] = &[
         name: "Pulsefire Haste Wireless",
         control: &["VID_03F0&PID_048E&MI_02"],
         dongle: &["VID_03F0&PID_028E&MI_02"],
-        protocol: Protocol::Radio(Dpi::Coarse),
+        protocol: Protocol::Radio,
         lights: lights(Format::Radio { zones: &[0x00] }, ONE_LED),
-        max_dpi: Some(16000),
+        memory: Some(memory::HASTE_WIRELESS),
         ..MOUSE
     },
     Model {
@@ -480,12 +519,16 @@ pub static MODELS: &[Model] = &[
         name: "Pulsefire Haste 2 Wireless",
         dongle: &["VID_03F0&PID_0F98&MI_02"],
         firmware: 0x1000..=0x4104,
+        max_dpi: None,
+        memory: Some(memory::HASTE_2_WIRELESS),
         ..HASTE_2_WIRELESS_OLD
     },
     Model {
         name: "Pulsefire Haste 2 Wireless",
         dongle: &["VID_03F0&PID_0F98&MI_02"],
         firmware: 0x4105..=u16::MAX,
+        max_dpi: None,
+        memory: Some(memory::HASTE_2_WIRELESS),
         ..HASTE_2_WIRELESS
     },
     Model {
@@ -532,6 +575,8 @@ pub static MODELS: &[Model] = &[
         name: "Pulsefire Saga Pro",
         control: &["VID_03F0&PID_04BF&MI_02"],
         dongle: &["VID_03F0&PID_06BF&MI_03"],
+        max_dpi: None,
+        memory: Some(memory::SAGA_PRO),
         ..HASTE_2_WIRELESS
     },
     // ---------------------------------------------------------- Podkładki
@@ -563,6 +608,7 @@ pub static MODELS: &[Model] = &[
         name: "Alloy FPS RGB",
         control: &["VID_0951&PID_16DC&MI_02&COL05"],
         lights: lights(Format::Planes { bar: &[] }, &layouts::FPS),
+        memory: Some(memory::ALLOY_FPS),
         ..KEYBOARD
     },
     Model {
@@ -575,6 +621,7 @@ pub static MODELS: &[Model] = &[
         name: "Alloy Origins",
         control: &["VID_0951&PID_16E5&MI_03", "VID_03F0&PID_0591&MI_03"],
         lights: lights(Format::Pages(9), &layouts::ORIGINS),
+        memory: Some(memory::ALLOY_ORIGINS),
         ..KEYBOARD
     },
     Model {
@@ -593,6 +640,24 @@ pub static MODELS: &[Model] = &[
         name: "Alloy Origins 65",
         control: &["VID_03F0&PID_038F&MI_03"],
         lights: lights(Format::Pages(5), &layouts::ORIGINS_65),
+        ..KEYBOARD
+    },
+    Model {
+        name: "Alloy MKW100",
+        control: &["VID_03F0&PID_0B8F&MI_00"],
+        memory: Some(memory::MKW100),
+        ..KEYBOARD
+    },
+    Model {
+        name: "Eve 1800",
+        control: &["VID_03F0&PID_08C2&MI_02"],
+        lights: lights(Format::Origins2 { pages: 1 }, &layouts::EVE_1800),
+        ..KEYBOARD
+    },
+    Model {
+        name: "Origins 2 65",
+        control: &["VID_03F0&PID_0CC2&MI_03"],
+        lights: lights(Format::Origins2 { pages: 4 }, &layouts::ORIGINS_2_65),
         ..KEYBOARD
     },
     Model {
@@ -618,6 +683,18 @@ pub static MODELS: &[Model] = &[
         ..KEYBOARD
     },
 ];
+
+const DART: Model = Model {
+    protocol: Protocol::Radio,
+    // Logo i kółko.
+    lights: lights(
+        Format::Radio {
+            zones: &[0x00, 0x10],
+        },
+        &[128, 0],
+    ),
+    ..MOUSE
+};
 
 const HASTE_2_WIRELESS: Model = Model {
     protocol: Protocol::Universal,
@@ -746,6 +823,8 @@ mod tests {
             let room = match lights.format {
                 Format::Pages(pages) => pages as usize * 16,
                 Format::Universal { .. } => 0xFF * 20,
+                Format::Origins2 { pages } => pages as usize * 20,
+                Format::Dock => 2 * 20,
                 Format::Planes { .. } => 144,
                 Format::Interleaved => 128,
                 Format::Zones | Format::WheelAndLogo => 2,

@@ -74,12 +74,24 @@ pub struct Gadget {
     /// Sprawdzona wersja HID++ z ulotnym zapisem i zwalnianiem świateł.
     #[serde(default)]
     pub volatile_rgb: bool,
+    /// Urządzenie zachowuje efekt w pamięci stałej i samo go pokazuje.
+    #[serde(default)]
+    pub stores_light: bool,
+    /// Zapisany efekt, gdy urządzenie pozwala go odczytać.
+    #[serde(default)]
+    pub stored_light: Option<Light>,
+    /// Jasność z funkcji 0x8040 przetrwa wyłączenie zasilania.
+    #[serde(default)]
+    pub keeps_brightness: bool,
     /// Silnik przejął światła tego egzemplarza dla wspólnej animacji.
     #[serde(default)]
     pub shared_active: bool,
     /// Podsłuch własnego głosu, 0–100.
     pub sidetone: Option<u8>,
     pub equalizer: Option<Equalizer>,
+    /// Po ilu minutach bezczynności słuchawki się wyłączają. Zero to nigdy.
+    #[serde(default)]
+    pub sleep: Option<u8>,
     /// Zakres obrotu kierownicy w stopniach.
     pub rotation: Option<Span>,
     /// Klawisze G albo przyciski myszy, którym można dać akcję.
@@ -239,6 +251,12 @@ impl Effect {
         }
     }
 
+    pub fn from_code(code: u32) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|effect| u32::from(effect.code()) == code)
+    }
+
     pub fn animated(self) -> bool {
         matches!(self, Self::Breathe | Self::Cycle)
     }
@@ -367,6 +385,9 @@ pub struct GadgetSettings {
     pub colors: Option<KeyColors>,
     pub sidetone: Option<u8>,
     pub equalizer: Option<Vec<i8>>,
+    pub sleep: Option<u8>,
+    /// Ostatni efekt zapisany na stałe w urządzeniu, które nie umie go odczytać.
+    pub stored_light: Option<Light>,
     pub rotation: Option<u16>,
     /// Akcje klawiszy G albo przycisków myszy.
     pub keys: Vec<Binding>,
@@ -392,6 +413,8 @@ impl Default for GadgetSettings {
             colors: None,
             sidetone: None,
             equalizer: None,
+            sleep: None,
+            stored_light: None,
             rotation: None,
             keys: Vec::new(),
             more_keys: Default::default(),

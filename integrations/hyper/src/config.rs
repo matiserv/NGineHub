@@ -1,7 +1,7 @@
 //! Ustawienia urządzeń (plik obok programu) i autostart (rejestr).
 //!
-//! Zapisujemy tylko to, czego urządzenie samo nie pamięta. Wyciszenie,
-//! charakterystykę czy odsłuch panel zawsze odczytuje z urządzenia.
+//! Zapisujemy tylko to, czego urządzenie samo nie pamięta albo nie potrafi
+//! podać. Wyciszenie, charakterystykę czy odsłuch panel zawsze odczytuje.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -11,12 +11,16 @@ use std::path::{Path, PathBuf};
 
 use crate::devices::{Kind, Model};
 use crate::lighting::{Color, Lighting, Mode, Zones};
+use crate::memory::Notes;
 use crate::protocol::Motion;
 use ngine_core::config::Tint;
 
 /// Rozdzielczości i częstotliwości, które rozumieją myszy.
 pub const DPI: RangeInclusive<u16> = 200..=26000;
 pub const RATES: [u16; 4] = [125, 250, 500, 1000];
+
+/// Przedrostek wartości z `Notes`, na przykład `kept.Colour(1)=16711680`.
+const KEPT: &str = "kept.";
 
 /// Panel w NGineHub i samodzielny HyperNgine używają tych samych ustawień.
 fn sibling(name: &str) -> Option<PathBuf> {
@@ -45,11 +49,10 @@ pub fn profile_key(model: &Model, instance: &str) -> String {
 /// Zawartość pliku: ustawienia według modelu i sztuki.
 #[derive(Debug, Default, PartialEq)]
 pub struct Saved {
-    /// Urządzenie ostatnio pokazane w oknie.
-    pub last: String,
     /// Do wersji 0.3 plik opisywał jedno podświetlenie, wspólne dla mikrofonów.
     microphones: Option<Settings>,
     devices: BTreeMap<String, Settings>,
+    notes: BTreeMap<String, Notes>,
 }
 
 impl Saved {
@@ -80,6 +83,14 @@ impl Saved {
 
     pub fn set(&mut self, key: &str, settings: Settings) {
         self.devices.insert(key.into(), settings);
+    }
+
+    pub fn notes(&self, key: &str) -> Notes {
+        self.notes.get(key).cloned().unwrap_or_default()
+    }
+
+    pub fn note(&mut self, key: &str, newer: Notes) {
+        self.notes.entry(key.into()).or_default().merge(newer);
     }
 }
 
@@ -124,14 +135,14 @@ fn mode_name(mode: Mode) -> &'static str {
 
 fn format(saved: &Saved) -> String {
     let mut text = String::new();
-    if !saved.last.is_empty() {
-        text += &format!("last={}\n", saved.last);
-    }
     if let Some(settings) = &saved.microphones {
         text += &format_settings(settings);
     }
     for (name, settings) in &saved.devices {
         text += &format!("\n[{name}]\n{}", format_settings(settings));
+        for (setting, value) in saved.notes.get(name).iter().flat_map(|n| n.entries()) {
+            text += &format!("{KEPT}{setting}={value}\n");
+        }
     }
     text
 }
@@ -185,11 +196,16 @@ fn parse(text: &str) -> Saved {
         } else if let Some((key, value)) = line.split_once('=') {
             let (key, value) = (key.trim(), value.trim());
             let settings = match section {
-                Some(name) => saved.devices.entry(name.into()).or_default(),
-                None if key == "last" => {
-                    saved.last = value.into();
-                    continue;
+                Some(name) => {
+                    if let (Some(setting), Ok(value)) = (key.strip_prefix(KEPT), value.parse()) {
+                        let notes = saved.notes.entry(name.into()).or_default();
+                        notes.load(setting, value);
+                        continue;
+                    }
+                    saved.devices.entry(name.into()).or_default()
                 }
+                // Starsze wersje zapisywały tu urządzenie pokazane w oknie.
+                None if key == "last" => continue,
                 None => saved.microphones.get_or_insert_default(),
             };
             read(settings, key, value);
@@ -250,9 +266,13 @@ pub fn set_autostart(enabled: bool) {
     let _ = STARTUP.set(enabled);
 }
 
+pub const STARTUP: ngine_core::startup::Startup =
+    ngine_core::startup::Startup::new("HyperNgine", "hyperngine.exe", " --tray");
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::models::MODELS;
     use crate::protocol::named;
 
     #[test]
@@ -271,9 +291,7 @@ mod tests {
         first.lighting.color = [0, 255, 0];
         first.lighting.background = [0, 0, 255];
         saved.set(&a, first);
-        saved.last = a.clone();
         let restored = parse(&format(&saved));
-        assert_eq!(restored.last, a);
         assert_eq!(restored.profile(model, &a), first);
         assert_eq!(restored.profile(model, &b), second);
         assert_ne!(first, second);
@@ -339,7 +357,6 @@ mod tests {
     #[test]
     fn settings_survive_a_round_trip() {
         let mut saved = Saved {
-            last: "Pulsefire Haste 2".into(),
             microphones: Some(Settings::default()),
             ..Default::default()
         };
@@ -366,7 +383,17 @@ mod tests {
             };
             saved.devices.insert(format!("Mysz {index}"), settings);
         }
+        let mut notes = Notes::default();
+        notes.load("Colour(1)", 0xFF8000);
+        saved.note("Mysz 0", notes);
         assert_eq!(parse(&format(&saved)), saved);
+    }
+
+    #[test]
+    fn window_selection_from_older_versions_is_not_a_microphone_profile() {
+        let saved = parse("last=QuadCast 2\n[DuoCast]\nmode=solid\n");
+        assert_eq!(saved.microphones, None);
+        assert_eq!(saved.get(named("DuoCast")).lighting.mode, Mode::Solid);
     }
 
     #[test]
@@ -388,11 +415,13 @@ mod tests {
     }
 
     #[test]
-    fn ini_cannot_exceed_sensor_limits_or_overflow_coarse_dpi() {
+    fn ini_cannot_exceed_sensor_limits() {
         let saved = parse(
-            "[Pulsefire Haste Wireless]\ndpi=26000\n[Pulsefire Haste 2 Core Wireless]\ndpi=16000\n[Pulsefire Haste 2]\ndpi=26000\n",
+            "[Pulsefire FPS Pro]\ndpi=26000\n[Pulsefire Haste 2 Core Wireless]\ndpi=16000\n[Pulsefire Haste 2]\ndpi=26000\n",
         );
-        assert_eq!(saved.get(named("Pulsefire Haste Wireless")).motion, None);
+        for model in MODELS.iter().filter(|m| m.name == "Pulsefire FPS Pro") {
+            assert_eq!(saved.get(model).motion, None);
+        }
         assert_eq!(
             saved.get(named("Pulsefire Haste 2 Core Wireless")).motion,
             None
@@ -424,6 +453,3 @@ mod tests {
         assert_eq!(parse(text).devices["SoloCast"], Settings::default());
     }
 }
-
-pub const STARTUP: ngine_core::startup::Startup =
-    ngine_core::startup::Startup::new("HyperNgine", "hyperngine.exe", " --tray");

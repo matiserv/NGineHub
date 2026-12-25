@@ -1,13 +1,12 @@
-//! Myszy, klawiatury, słuchawki i reszta urządzeń z HID++.
+//! Edytory myszy, klawiatur i reszty urządzeń z HID++: światła i przypisania,
+//! które liczy program. Zwykłe ustawienia pokazuje wspólny panel.
 
 use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::{AnyElement, IntoElement, ParentElement, SharedString, Styled, div, px, rgb};
 use lifengine_core::config::Rgb;
-use lifengine_core::gadget::{
-    Battery, Dial, Effect, Equalizer, Gadget, GadgetSettings, KeyColors, Kind, Light, Span,
-};
+use lifengine_core::gadget::{Dial, Effect, Gadget, GadgetSettings, KeyColors, Kind, Light, Span};
 use ngine_core::config::Tint;
 
 use super::buttons::action_select;
@@ -16,16 +15,21 @@ use crate::capture::Goal;
 use crate::panel::{Panel, Tab, selected};
 use crate::widgets::*;
 
+/// W osobnym programie wszystkie urządzenia, najpierw karty wspólnego panelu,
+/// a pod nimi edytory. W hubie sam edytor wybranego urządzenia.
 pub fn page(panel: &Panel, cx: &mut Cx) -> AnyElement {
     let cards: Vec<_> = panel
         .state
         .gadgets
         .iter()
         .filter(|gadget| selected(gadget, panel.device, panel.instance.as_deref()))
-        .filter(|gadget| panel.tab.supports(gadget))
+        .filter(|gadget| has_editor(panel.tab, gadget))
         .map(|gadget| entry(panel, gadget, cx).into_any_element())
         .collect();
-    let empty = cards.is_empty().then(|| {
+    if panel.tab != Tab::Gadgets {
+        return column().gap_4().children(cards).into_any_element();
+    }
+    let empty = (cards.is_empty() && panel.shared.is_none()).then(|| {
         card(ngine_core::t!("life.gadgets.empty"))
             .child(hint(ngine_core::t!("life.gadgets.connect")))
     });
@@ -38,8 +42,21 @@ pub fn page(panel: &Panel, cx: &mut Cx) -> AnyElement {
             ngine_core::t!("life.gadgets.help"),
         ))
         .children(empty)
+        .children(panel.shared.clone())
         .children(cards)
         .into_any_element()
+}
+
+fn has_editor(tab: Tab, gadget: &Gadget) -> bool {
+    if tab != Tab::Gadgets {
+        return tab.supports(gadget);
+    }
+    needs_program(gadget) || Tab::Memory.supports(gadget)
+}
+
+/// Czy któryś edytor tego urządzenia działa tylko razem z programem.
+fn needs_program(gadget: &Gadget) -> bool {
+    gadget.rotation.is_some() || Tab::Lighting.supports(gadget) || Tab::Assignments.supports(gadget)
 }
 
 /// Zmienia ustawienia jednego urządzenia.
@@ -78,7 +95,7 @@ fn entry(panel: &Panel, gadget: &Gadget, cx: &mut Cx) -> impl IntoElement + use<
         div()
             .font_family(DISPLAY)
             .text_color(rgb(TEXT_DIM))
-            .child(gadget.battery.map(battery).unwrap_or_default()),
+            .child(gadget.battery.map(|b| b.label()).unwrap_or_default()),
     )
     .child(hint(about.join(", ")))
     .children(
@@ -87,8 +104,11 @@ fn entry(panel: &Panel, gadget: &Gadget, cx: &mut Cx) -> impl IntoElement + use<
             .then(|| hint(ngine_core::t!("hub.sync.override"))),
     )
     .children(gadget.error.clone().map(warning));
-    if panel.tab == Tab::Memory {
-        return top.children(memory::section(panel, gadget, cx));
+    let memory = matches!(panel.tab, Tab::Memory | Tab::Gadgets)
+        .then(|| memory::section(panel, gadget, cx))
+        .flatten();
+    if panel.tab == Tab::Memory || !needs_program(gadget) {
+        return top.children(memory);
     }
     let top = top.child(switch(
         format!("{id}-managed"),
@@ -98,205 +118,80 @@ fn entry(panel: &Panel, gadget: &Gadget, cx: &mut Cx) -> impl IntoElement + use<
         cx,
         move |panel, cx| edit(panel, &id, cx, |s| s.managed = !s.managed),
     ));
-    let controls = settings
-        .managed
-        .then(|| controls(panel, gadget, &settings, cx));
-    let top = top
-        .children(
-            (!settings.managed && matches!(panel.tab, Tab::Lighting | Tab::Assignments))
-                .then(|| hint(ngine_core::t!("life.gadgets.enable_hint"))),
-        )
-        .children(controls.into_iter().flatten());
-    if panel.device.is_none() {
-        top.children(memory::section(panel, gadget, cx))
+    let top = if settings.managed {
+        top.children(controls(panel, gadget, &settings, cx))
     } else {
-        top
-    }
+        top.child(hint(ngine_core::t!("life.gadgets.enable_hint")))
+    };
+    top.children(memory)
 }
 
-fn battery(battery: Battery) -> String {
-    battery.label()
-}
-
+/// To, czego urządzenie nie umie zapamiętać, więc pilnuje tego program.
 fn controls(
     panel: &Panel,
     gadget: &Gadget,
     settings: &GadgetSettings,
     cx: &mut Cx,
 ) -> Vec<AnyElement> {
-    let id = &gadget.id;
+    let shows = |tab| (panel.tab == tab || panel.tab == Tab::Gadgets) && tab.supports(gadget);
     let mut list = Vec::new();
-    if panel.tab == Tab::Gadgets {
-        general_controls(&mut list, panel, gadget, settings, cx);
+    if let Some(span) = gadget.rotation.filter(|_| panel.tab == Tab::Gadgets) {
+        list.push(rotation(&gadget.id, settings, span, panel, cx));
     }
-    if panel.device.is_none() || panel.tab == Tab::Lighting {
-        if let Some(span) = gadget.brightness {
-            let value = settings.brightness.unwrap_or(span.value);
-            list.push(span_slider(
-                id,
-                "brightness",
-                ngine_core::t!("life.gadgets.brightness"),
-                value,
-                "",
-                span,
-                panel,
-                cx,
-                |s, v| {
-                    s.brightness = Some(v);
-                },
-            ));
-        }
-        if !gadget.effects.is_empty() || !gadget.lamps.is_empty() {
-            list.push(lights(gadget, settings, panel, cx));
-        }
+    if shows(Tab::Lighting) {
+        list.push(lights(gadget, settings, panel, cx));
     }
-    if (panel.device.is_none() || panel.tab == Tab::Assignments) && !gadget.buttons.is_empty() {
+    if shows(Tab::Assignments) {
         list.push(keys(gadget, settings, panel, cx));
     }
     list
 }
 
-fn general_controls(
-    list: &mut Vec<AnyElement>,
-    panel: &Panel,
-    gadget: &Gadget,
+/// Zakres obrotu kierownicy, która rozmawia przez HID++.
+fn rotation(
+    gadget: &str,
     settings: &GadgetSettings,
+    span: Span,
+    panel: &Panel,
     cx: &mut Cx,
-) {
-    let id = &gadget.id;
-    if let Some(dial) = &gadget.dpi {
-        let value = settings.dpi.unwrap_or(dial.value);
-        list.push(dial_slider(
-            id,
-            "dpi",
-            ngine_core::t!("life.gadgets.dpi"),
-            value,
-            "DPI",
-            dial,
-            panel,
-            cx,
-            |s, v| {
-                s.dpi = Some(v);
-            },
-        ));
-    }
-    if let Some(dial) = &gadget.rate {
-        let value = settings.rate.unwrap_or(dial.value);
-        list.push(dial_slider(
-            id,
-            "rate",
-            ngine_core::t!("life.gadgets.rate"),
-            value,
-            "Hz",
-            dial,
-            panel,
-            cx,
-            |s, v| {
-                s.rate = Some(v);
-            },
-        ));
-    }
-    if let Some(span) = gadget.rotation {
-        let value = settings.rotation.unwrap_or(span.value);
-        list.push(span_slider(
-            id,
-            "rotation",
-            ngine_core::t!("life.gadgets.range"),
-            value,
-            "°",
-            span,
-            panel,
-            cx,
-            |s, v| {
-                s.rotation = Some(v / 10 * 10);
-            },
-        ));
-    }
-    if let Some(now) = gadget.sidetone {
-        let value = u16::from(settings.sidetone.unwrap_or(now));
-        let span = Span {
-            low: 0,
-            high: 100,
-            value,
-        };
-        list.push(span_slider(
-            id,
-            "sidetone",
-            ngine_core::t!("life.gadgets.sidetone"),
-            value,
-            "%",
-            span,
-            panel,
-            cx,
-            |s, v| {
-                s.sidetone = Some(v as u8);
-            },
-        ));
-    }
-    if let Some(equalizer) = &gadget.equalizer {
-        list.push(bands(id, equalizer, settings.equalizer.as_ref(), panel, cx));
-    }
+) -> AnyElement {
+    let (low, width) = (f32::from(span.low), f32::from(span.high - span.low));
+    let value = settings.rotation.unwrap_or(span.value);
+    let id = gadget.to_string();
+    slider(
+        format!("{gadget}-rotation"),
+        ngine_core::t!("life.gadgets.range"),
+        (f32::from(value) - low) / width,
+        format!("{value}°"),
+        ACCENT,
+        panel,
+        cx,
+        move |panel, ratio, cx| {
+            let degrees = (low + ratio * width).round() as u16 / 10 * 10;
+            edit(panel, &id, cx, |s| s.rotation = Some(degrees));
+        },
+    )
 }
 
-/// Suwak po wartościach, które urządzenie zna.
-#[allow(clippy::too_many_arguments)]
-fn dial_slider(
-    gadget: &str,
-    part: &str,
-    label: &'static str,
-    value: u16,
-    unit: &str,
-    dial: &Dial,
-    panel: &Panel,
-    cx: &mut Cx,
-    set: fn(&mut GadgetSettings, u16),
-) -> AnyElement {
+/// Czułość na czas trzymania przycisku. Suwak chodzi po wartościach, które
+/// mysz zna.
+fn aim(gadget: &str, value: u16, dial: &Dial, panel: &Panel, cx: &mut Cx) -> AnyElement {
     let options = dial.options.clone();
     let last = options.len().saturating_sub(1).max(1) as f32;
     let at = options.partition_point(|option| *option < value);
     let id = gadget.to_string();
     slider(
-        format!("{gadget}-{part}"),
-        label,
+        format!("{gadget}-aim"),
+        ngine_core::t!("life.gadgets.aim"),
         at as f32 / last,
-        format!("{value} {unit}"),
+        format!("{value} DPI"),
         ACCENT,
         panel,
         cx,
         move |panel, ratio, cx| {
             if let Some(value) = options.get((ratio * last).round() as usize) {
-                edit(panel, &id, cx, |s| set(s, *value));
+                edit(panel, &id, cx, |s| s.aim = *value);
             }
-        },
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-fn span_slider(
-    gadget: &str,
-    part: &str,
-    label: &'static str,
-    value: u16,
-    unit: &str,
-    span: Span,
-    panel: &Panel,
-    cx: &mut Cx,
-    set: fn(&mut GadgetSettings, u16),
-) -> AnyElement {
-    let (low, width) = (f32::from(span.low), f32::from(span.high - span.low));
-    let id = gadget.to_string();
-    slider(
-        format!("{gadget}-{part}"),
-        label,
-        (f32::from(value) - low) / width,
-        format!("{value}{unit}"),
-        ACCENT,
-        panel,
-        cx,
-        move |panel, ratio, cx| {
-            edit(panel, &id, cx, |s| {
-                set(s, (low + ratio * width).round() as u16)
-            });
         },
     )
 }
@@ -324,8 +219,9 @@ fn lights(gadget: &Gadget, settings: &GadgetSettings, panel: &Panel, cx: &mut Cx
         (None, None) => Mode::Device,
     };
     let id = gadget.id.clone();
-    let body = column().gap_4().child(divider()).child(labeled(
-        ngine_core::t!("life.gadgets.lighting"),
+    let note = hint(ngine_core::t!("life.gadgets.program_lights_hint"));
+    let body = column().gap_4().child(divider()).child(note).child(labeled(
+        ngine_core::t!("life.gadgets.program_lights"),
         tiles(
             &format!("{id}-effect"),
             mode,
@@ -522,7 +418,7 @@ fn preview(light: Light, settings: &GadgetSettings, software: bool, zones: u8) -
 }
 
 /// Kolor, jasność i tempo wybranego efektu.
-pub fn light_details(
+fn light_details(
     id: &str,
     light: Light,
     show_color: bool,
@@ -573,8 +469,8 @@ pub fn light_details(
     list
 }
 
-/// Pięć poziomów czułości. Zero to wyłączony poziom.
-pub fn levels(
+/// Pięć poziomów czułości pod przyciskami. Zero to wyłączony poziom.
+fn levels(
     id: &str,
     levels: [u16; 5],
     dial: &Dial,
@@ -621,56 +517,6 @@ pub fn levels(
         .gap_x_6()
         .gap_y_2()
         .children(sliders)
-        .into_any_element()
-}
-
-fn bands(
-    gadget: &str,
-    equalizer: &Equalizer,
-    chosen: Option<&Vec<i8>>,
-    panel: &Panel,
-    cx: &mut Cx,
-) -> AnyElement {
-    let gains = chosen
-        .filter(|g| g.len() == equalizer.gains.len())
-        .unwrap_or(&equalizer.gains);
-    let (low, width) = (
-        f32::from(equalizer.low),
-        f32::from(equalizer.high) - f32::from(equalizer.low),
-    );
-    let sliders: Vec<_> = equalizer
-        .bands
-        .iter()
-        .zip(gains)
-        .enumerate()
-        .map(|(n, (band, gain))| {
-            let (id, gains) = (gadget.to_string(), gains.clone());
-            slider(
-                format!("{gadget}-band-{n}"),
-                hertz(f32::from(*band)),
-                (f32::from(*gain) - low) / width,
-                format!("{gain:+} dB"),
-                ACCENT,
-                panel,
-                cx,
-                move |panel, value, cx| {
-                    let mut gains = gains.clone();
-                    gains[n] = (low + value * width).round() as i8;
-                    edit(panel, &id, cx, |s| s.equalizer = Some(gains));
-                },
-            )
-        })
-        .collect();
-    let grid = div()
-        .grid()
-        .grid_cols(2)
-        .gap_x_6()
-        .gap_y_2()
-        .children(sliders);
-    column()
-        .gap_4()
-        .child(divider())
-        .child(labeled(ngine_core::t!("life.gadgets.eq"), grid))
         .into_any_element()
 }
 
@@ -750,17 +596,7 @@ fn keys(gadget: &Gadget, settings: &GadgetSettings, panel: &Panel, cx: &mut Cx) 
                 edit(panel, &id, cx, |s| s.levels = levels);
             },
         );
-        let aim = dial_slider(
-            &gadget.id,
-            "aim",
-            ngine_core::t!("life.gadgets.aim"),
-            settings.aim,
-            "DPI",
-            dial,
-            panel,
-            cx,
-            |s, value| s.aim = value,
-        );
+        let aim = aim(&gadget.id, settings.aim, dial, panel, cx);
         body = body
             .child(labeled(ngine_core::t!("life.gadgets.dpi_buttons"), list))
             .child(aim)
@@ -789,17 +625,18 @@ pub fn layers(id: &str, panel: &Panel, cx: &mut Cx) -> AnyElement {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use lifengine_core::gadget::Battery;
 
     #[test]
     fn battery_reads_naturally() {
         let text = |percent, millivolts, charging| {
-            battery(Battery {
+            Battery {
                 percent,
                 millivolts,
                 charging,
                 ..Battery::default()
-            })
+            }
+            .label()
         };
         let (percent, volts, charging, low) = [
             (
@@ -827,10 +664,11 @@ mod tests {
         assert_eq!(text(None, None, true), charging);
         let level = Some(lifengine_core::gadget::BatteryLevel::Low);
         assert_eq!(
-            battery(Battery {
+            Battery {
                 level,
                 ..Battery::default()
-            }),
+            }
+            .label(),
             low
         );
     }

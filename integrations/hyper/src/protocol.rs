@@ -22,6 +22,8 @@ pub enum Protocol {
         mute: u8,
         /// Mikrofon nie zgłasza wyciszenia wiarygodnie, trzeba o nie pytać.
         polled: bool,
+        /// Odsłuch własnego głosu.
+        monitors: bool,
     },
     /// SoloCast z układem Conexant.
     Conexant,
@@ -43,7 +45,10 @@ pub enum Protocol {
     /// Cloud Alpha Wireless, `21 BB`.
     Alpha,
     /// Cloud II Core i Cloud III Wireless, `66`.
-    CloudCore,
+    CloudCore {
+        /// Tylko Cloud II Core ma opisaną bramkę szumów.
+        gate: bool,
+    },
     /// Cloud III S, `0C 02 03`.
     CloudS,
     /// Cloud Mix 2: jak Cloud III S, ale z tłumieniem otoczenia.
@@ -51,24 +56,20 @@ pub enum Protocol {
     /// Nadajnik w laptopie, `0C 02 02`.
     Laptop,
     /// Cloud III na kablu.
-    CloudIII,
+    CloudIII {
+        /// Dla wersji z 2026 roku źródło zna tylko przełącznik odsłuchu.
+        answers: bool,
+    },
     /// Cloud Flight, mówi tylko o baterii.
     Flight,
     Buds,
     Buds2,
+    /// Stacja Cloud Alpha 2.
+    Dock,
     /// Wspólny język nowszych myszy, klawiatur i słuchawek.
     Universal,
     /// Pulsefire Dart i pokrewne.
-    Radio(Dpi),
-}
-
-/// Zapis rozdzielczości w myszach `Radio`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Dpi {
-    /// Dwa bajty, co 50.
-    Fine,
-    /// Jeden bajt, co 100.
-    Coarse,
+    Radio,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -83,6 +84,8 @@ pub enum Command {
     Polar(Polar),
     HighPass(bool),
     Sidetone(bool),
+    VoicePrompts(bool),
+    Gate(bool),
     /// Minuty, zero wyłącza.
     AutoOff(u16),
     Noise(Noise),
@@ -102,12 +105,8 @@ impl Motion {
         let Some(max) = model.max_dpi else {
             return false;
         };
-        let step = match model.protocol {
-            Protocol::Radio(Dpi::Coarse) => 100,
-            _ => 50,
-        };
         (200..=max).contains(&self.dpi)
-            && self.dpi.is_multiple_of(step)
+            && self.dpi.is_multiple_of(50)
             && crate::config::RATES.contains(&self.rate)
     }
 }
@@ -123,6 +122,8 @@ pub enum Change {
     Battery(u8),
     Charge(Charge),
     Sidetone(bool),
+    VoicePrompts(bool),
+    Gate(bool),
     AutoOff(u16),
     Noise(Noise),
     Gain(Option<Level>),
@@ -137,6 +138,14 @@ pub enum Packet {
     Ask(Vec<u8>),
 }
 
+impl Packet {
+    #[cfg(test)]
+    pub fn bytes(&self) -> &[u8] {
+        let (Self::Output(bytes) | Self::Feature(bytes) | Self::Ask(bytes)) = self;
+        bytes
+    }
+}
+
 /// Wyłączanie po bezczynności, które oferuje każdy model.
 pub const AUTO_OFF: [u16; 4] = [0, 10, 20, 30];
 
@@ -149,7 +158,7 @@ impl Protocol {
                 | Conexant
                 | Dts { mutes: true }
                 | Alpha
-                | CloudCore
+                | CloudCore { .. }
                 | CloudS
                 | Mix2
                 | Laptop
@@ -161,7 +170,16 @@ impl Protocol {
         use Protocol::*;
         matches!(
             self,
-            CloudII | FlightS | Dts { .. } | Alpha | CloudCore | CloudS | Mix2 | Laptop | CloudIII
+            Codec { monitors: true, .. }
+                | CloudII
+                | FlightS
+                | Dts { .. }
+                | Alpha
+                | CloudCore { .. }
+                | CloudS
+                | Mix2
+                | Laptop
+                | CloudIII { .. }
         )
     }
 
@@ -169,25 +187,31 @@ impl Protocol {
     pub fn auto_off(self, model: &Model) -> bool {
         use Protocol::*;
         match self {
-            CloudII | Dts { .. } | Alpha | CloudCore | CloudS | Laptop => true,
+            CloudII | Dts { .. } | Alpha | CloudCore { .. } | CloudS | Laptop => true,
             Universal => model.has_microphone(),
             _ => false,
         }
+    }
+
+    pub fn voice_prompts(self) -> bool {
+        matches!(self, Protocol::Alpha | Protocol::CloudS)
+    }
+
+    pub fn gate(self) -> bool {
+        self == Protocol::CloudCore { gate: true }
     }
 
     pub fn noise(self) -> bool {
         matches!(self, Protocol::Mix2 | Protocol::Buds2)
     }
 
-    /// Nowsze myszy przyjmują częstotliwość razem z rozdzielczością.
-    pub fn rate(self) -> bool {
-        self == Protocol::Universal
-    }
-
-    /// Czy urządzenie przysyła raporty. Te dwa odpowiadają tylko na pytania
-    /// i odczyt skończyłby się na nich błędem.
+    /// Czy urządzenie przysyła raporty. Cloud III i Buds odpowiadają tylko
+    /// na pytania i odczyt skończyłby się na nich błędem.
     pub fn speaks(self) -> bool {
-        !matches!(self, Protocol::CloudIII | Protocol::Buds)
+        !matches!(
+            self,
+            Protocol::None | Protocol::CloudIII { .. } | Protocol::Buds
+        )
     }
 
     /// Jak często pytać o to, czego urządzenie samo nie zgłasza.
@@ -195,9 +219,9 @@ impl Protocol {
         use Protocol::*;
         match self {
             Codec { polled: true, .. } | Conexant => Some(Duration::from_millis(250)),
-            Codec { .. } | ReportsOnly { .. } | None | CloudIII => Option::None,
+            Codec { .. } | ReportsOnly { .. } | None | CloudIII { .. } => Option::None,
             // Na samym kablu nie ma baterii.
-            Universal | Radio(_) if model.dongle.is_empty() => Option::None,
+            Universal | Radio if model.dongle.is_empty() => Option::None,
             _ => Some(Duration::from_secs(60)),
         }
     }
@@ -224,7 +248,7 @@ pub fn packets(model: &Model, command: Command) -> Vec<Packet> {
     match model.protocol {
         None => vec![],
         Codec { .. } | Conexant | ReportsOnly { .. } => microphone::packets(model, command),
-        Universal | Radio(_) => mouse::packets(model, command),
+        Universal | Radio => mouse::packets(model, command),
         _ => headset::packets(model.protocol, command),
     }
 }
@@ -242,7 +266,7 @@ pub fn parse(model: &Model, report: &[u8]) -> Vec<Change> {
         Codec { .. } | Conexant | ReportsOnly { .. } => {
             microphone::parse(model, report).into_iter().collect()
         }
-        Universal | Radio(_) => mouse::parse(model, report),
+        Universal | Radio => mouse::parse(model, report),
         _ => headset::parse(model.protocol, report),
     }
 }
@@ -287,6 +311,8 @@ mod tests {
                 Command::Mute(on),
                 Command::HighPass(on),
                 Command::Sidetone(on),
+                Command::VoicePrompts(on),
+                Command::Gate(on),
             ]);
         }
         all.extend(AUTO_OFF.map(Command::AutoOff));
@@ -314,7 +340,7 @@ mod tests {
         for model in MODELS {
             for command in every_command() {
                 for packet in packets(model, command) {
-                    let (Packet::Output(b) | Packet::Feature(b) | Packet::Ask(b)) = packet;
+                    let b = packet.bytes();
                     let known = match model.protocol {
                         Protocol::Codec { report, .. } => b[0] == report,
                         Protocol::Conexant => b[0] == 0x30,
@@ -323,19 +349,20 @@ mod tests {
                         }
                         Protocol::Dts { .. } => b[..3] == [6, 0xFF, 0xBB],
                         Protocol::Alpha => b[..2] == [0x21, 0xBB],
-                        Protocol::CloudCore => b[0] == 0x66,
+                        Protocol::CloudCore { .. } => b[0] == 0x66,
                         Protocol::CloudS | Protocol::Mix2 => b[..3] == [0x0C, 2, 3],
                         // `0C 01 01 01 08` kasuje parowanie.
                         Protocol::Laptop => b[..3] == [0x0C, 2, 2] || b[..] == [0x0C, 1, 1, 2, 1],
-                        Protocol::CloudIII => b[0] == 0x20,
+                        Protocol::CloudIII { answers } => b[0] == 0x20 && (answers || b[1] == 0x86),
+                        // `10 02` uruchamia tryb aktualizacji stacji.
+                        Protocol::Dock => matches!(b[..], [0x50 | 0x60, 0x02]),
                         Protocol::Flight => b[..] == [0x21, 0xFF, 5],
                         Protocol::Buds | Protocol::Buds2 => b[..2] == [0x0C, 0x1E],
                         Protocol::Universal => {
                             matches!(b[0], 0x50 | 0x52 | 0x54 | 0x32)
                         }
-                        Protocol::Radio(_) => {
-                            b[0] == 0 && matches!(b[1], 0x46 | 0x51 | 0xD3 | 0xDE)
-                        }
+                        // Zapis do pamięci (`DE`) należy wyłącznie do `memory`.
+                        Protocol::Radio => b[0] == 0 && matches!(b[1], 0x46 | 0x51 | 0xD3),
                         Protocol::None | Protocol::ReportsOnly { .. } => false,
                     };
                     assert!(known, "{} {command:?} {b:02X?}", model.name);
@@ -351,6 +378,8 @@ mod tests {
             let protocol = model.protocol;
             assert_eq!(sends(Command::Mute(true)), protocol.mutes());
             assert_eq!(sends(Command::Sidetone(true)), protocol.sidetone());
+            assert_eq!(sends(Command::VoicePrompts(true)), protocol.voice_prompts());
+            assert_eq!(sends(Command::Gate(true)), protocol.gate());
             assert_eq!(sends(Command::AutoOff(10)), protocol.auto_off(model));
             assert_eq!(sends(Command::Noise(Noise::Cancel)), protocol.noise());
             let motion = Command::Motion(Motion {

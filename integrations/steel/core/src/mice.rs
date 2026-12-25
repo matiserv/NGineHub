@@ -3,6 +3,10 @@
 //! Opisy modeli w `data/mice.json` powstały z danych projektu rivalcfg
 //! (licencja WTFPL). Test porównuje ten koder z pakietami samego rivalcfg.
 
+mod onboard;
+
+pub use onboard::adjustable;
+
 use std::sync::OnceLock;
 
 use ngine_core::desk::SyncFrame;
@@ -323,11 +327,9 @@ impl Buttons {
 impl Profile {
     /// Ustawienia, od których zaczyna mysz podłączona pierwszy raz.
     pub fn defaults(&self, model: u16) -> Mouse {
-        let range = self.dpi_range();
-        let near = |dpi: u16| dpi.clamp(range.0, range.1);
         Mouse {
             model,
-            dpi: vec![near(800), near(1600)],
+            dpi: vec![self.nearest_dpi(800), self.nearest_dpi(1600)],
             buttons: self
                 .buttons
                 .as_ref()
@@ -337,21 +339,21 @@ impl Profile {
         }
     }
 
-    pub fn dpi_range(&self) -> (u16, u16) {
+    /// Najbliższa czułość, którą zna ta mysz.
+    fn nearest_dpi(&self, dpi: u16) -> u16 {
+        let known = data().tables[self.dpi.table].0.iter();
+        known
+            .copied()
+            .min_by_key(|own| own.abs_diff(dpi))
+            .unwrap_or(dpi)
+    }
+
+    fn dpi_range(&self) -> (u16, u16) {
         let at = &data().tables[self.dpi.table].0;
         (
             at.first().copied().unwrap_or(0),
             at.last().copied().unwrap_or(0),
         )
-    }
-
-    /// Najbliższa czułość, którą ta mysz zna, o `by` kroków dalej.
-    pub fn dpi_step(&self, from: u16, by: i32) -> u16 {
-        let at = &data().tables[self.dpi.table].0;
-        let near = (0..at.len())
-            .min_by_key(|n| at[*n].abs_diff(from))
-            .unwrap_or(0);
-        at[(near as i32 + by).clamp(0, at.len() as i32 - 1) as usize]
     }
 
     pub fn levels(&self) -> usize {
@@ -388,7 +390,7 @@ impl Profile {
         self.battery.is_some()
     }
 
-    fn dpi_packets(&self, levels: &[u16]) -> Vec<Packet> {
+    pub fn dpi_packets(&self, levels: &[u16]) -> Vec<Packet> {
         let dpi = &self.dpi;
         let codes: Vec<u32> = levels
             .iter()
@@ -427,14 +429,15 @@ impl Profile {
         vec![dpi.route.packet(value)]
     }
 
-    /// Czułość, odświeżanie, przyciski i usypianie.
+    fn rate_packet(&self, hertz: u16) -> Packet {
+        let code = code(self.rate.table, hertz) as u32;
+        self.rate.route.packet(little(code, 1))
+    }
+
+    /// Czułość, odświeżanie, przyciski i usypianie, bez trwałego zapisu.
     pub fn setup(&self, mouse: &Mouse) -> Vec<Packet> {
         let mut packets = self.dpi_packets(&mouse.dpi);
-        packets.push(
-            self.rate
-                .route
-                .packet(little(code(self.rate.table, mouse.hz) as u32, 1)),
-        );
+        packets.push(self.rate_packet(mouse.hz));
         packets.extend(self.buttons.as_ref().map(|b| b.packet(&mouse.buttons)));
         for (span, value) in [(&self.sleep, mouse.sleep), (&self.dim, mouse.dim)] {
             if let (Some(span), Some(value)) = (span, value) {
@@ -444,7 +447,7 @@ impl Profile {
         packets
     }
 
-    pub fn save(&self) -> Packet {
+    fn save(&self) -> Packet {
         self.save.packet([])
     }
 
@@ -490,26 +493,6 @@ impl Profile {
             (*reply.first()? as u16, *reply.get(2)? != 0)
         };
         (level <= 100).then_some((level as u8, charging))
-    }
-}
-
-/// Nazwy przycisków w kolejności, w jakiej zna je mysz.
-pub fn button_label(profile: &Profile, n: usize) -> String {
-    let name = profile
-        .buttons
-        .as_ref()
-        .and_then(|b| b.list.get(n))
-        .map_or("", |b| b.0.as_str());
-    match name {
-        "Button1" => ngine_core::t!("steel.mouse.left").into(),
-        "Button2" => ngine_core::t!("steel.mouse.right").into(),
-        "Button3" => ngine_core::t!("steel.mouse.wheel").into(),
-        "TiltLeft" => ngine_core::t!("steel.mouse.tilt_left").into(),
-        "TiltRight" => ngine_core::t!("steel.mouse.tilt_right").into(),
-        name => ngine_core::t!(
-            "steel.mouse.generic_button",
-            name.trim_start_matches("Button")
-        ),
     }
 }
 

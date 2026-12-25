@@ -5,21 +5,22 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use gpui::{
-    App, Context, InteractiveElement, IntoElement, KeyDownEvent, ParentElement, PathPromptOptions,
-    Render, SharedString, Styled, Window, div, prelude::*, px, rgb,
+    AnyElement, AnyView, App, Context, InteractiveElement, IntoElement, KeyDownEvent,
+    ParentElement, PathPromptOptions, Render, Styled, Window, div, prelude::*, px, rgb,
 };
 use lifengine_core::config::{Action, Config, Profile, Rgb, Shortcut};
 use lifengine_core::gadget::{Gadget, GadgetSettings};
-use lifengine_core::{Command, Connection, Live, State, Update};
+use lifengine_core::{Command, Connection, Live, OnboardOrder, State, Update};
 
 use crate::capture::{self, Capture, Goal, Key};
+use crate::detect;
 use crate::link;
 use crate::pages;
 use crate::pages::memory::Draft;
 use crate::widgets::*;
-use ngine_ui::DeviceKind;
 use ngine_ui::field::FieldEditor;
 use ngine_ui::link::{Link, Message};
+use ngine_ui::{DeviceKind, device_panel};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
@@ -50,6 +51,14 @@ const TABS: [Section; 8] = [
     (Tab::Program, "Program", Icon::Gear, ""),
 ];
 
+/// Edytory pod kartami wspólnego panelu.
+const EDITORS: [Section; 4] = [
+    (Tab::Lighting, "Światła z programu", Icon::Lamp, ""),
+    (Tab::Assignments, "Przypisania", Icon::Buttons, ""),
+    MACROS,
+    (Tab::Memory, "Pamięć myszy", Icon::Save, ""),
+];
+
 /// Ten sam filtr decyduje o kartach na pasku i zawartości każdej z nich.
 pub(crate) fn selected(
     gadget: &Gadget,
@@ -64,11 +73,9 @@ impl Tab {
     pub(crate) fn supports(self, gadget: &Gadget) -> bool {
         match self {
             Self::Gadgets => true,
-            Self::Lighting => {
-                gadget.brightness.is_some()
-                    || !gadget.effects.is_empty()
-                    || !gadget.lamps.is_empty()
-            }
+            // Zwykły efekt ustawia wspólny panel. Tu są palety, tło i kolory
+            // klawiszy, które liczy program.
+            Self::Lighting => gadget.software_rgb() || !gadget.lamps.is_empty(),
             Self::Assignments | Self::Macros => !gadget.buttons.is_empty(),
             Self::Memory => gadget
                 .onboard
@@ -92,9 +99,15 @@ fn sections(
         .gadgets
         .iter()
         .filter(|g| selected(g, device, instance));
+    if kind != DeviceKind::Wheel {
+        return EDITORS
+            .into_iter()
+            .filter(|(tab, ..)| gadgets.clone().any(|gadget| tab.supports(gadget)))
+            .collect();
+    }
     // G920 i G923 Xbox zgłaszają zakres przez HID++. Po odłączeniu nie
     // przełączamy ich panelu na sterowanie inną, klasyczną kierownicą.
-    if kind == DeviceKind::Wheel && !was_hidpp && gadgets.clone().next().is_none() {
+    if !was_hidpp && gadgets.clone().next().is_none() {
         let model = match &state.wheel {
             Connection::Ready { name, .. } => lifengine_core::WHEELS
                 .iter()
@@ -111,17 +124,7 @@ fn sections(
             })
             .collect();
     }
-
-    [
-        (Tab::Gadgets, "Ustawienia urządzenia", Icon::Gear, ""),
-        (Tab::Lighting, "Światła", Icon::Lamp, ""),
-        (Tab::Assignments, "Przypisania", Icon::Buttons, ""),
-        MACROS,
-        (Tab::Memory, "Pamięć myszy", Icon::Save, ""),
-    ]
-    .into_iter()
-    .filter(|(tab, ..)| *tab == Tab::Gadgets || gadgets.clone().any(|g| tab.supports(g)))
-    .collect()
+    vec![(Tab::Gadgets, "Ustawienia urządzenia", Icon::Gear, "")]
 }
 
 pub struct Panel {
@@ -132,7 +135,7 @@ pub struct Panel {
     pub live: Live,
     pub(crate) tab: Tab,
     tabs: Vec<Section>,
-    pub device: Option<ngine_ui::DeviceKind>,
+    pub device: Option<DeviceKind>,
     pub instance: Option<String>,
     controls: Controls<Self>,
     pub capture: Option<Capture>,
@@ -146,6 +149,10 @@ pub struct Panel {
     pub brush: Rgb,
     /// Profil z pamięci myszy w trakcie zmian.
     pub draft: Option<Draft>,
+    /// Czekamy na wynik zapisu, bo zmienia on też karty wspólnego panelu.
+    saving_memory: bool,
+    /// Karty wspólnego panelu w zakładce Inne urządzenia osobnego programu.
+    pub shared: Option<AnyView>,
     /// Moc próby siły w procentach.
     pub power: u8,
     sending: bool,
@@ -165,22 +172,34 @@ impl std::ops::DerefMut for Panel {
     }
 }
 
-pub fn mount(tab: Option<&str>, cx: &mut App) -> gpui::AnyView {
-    let device = tab.and_then(ngine_ui::DeviceKind::from_id);
+pub fn mount(name: Option<&str>, cx: &mut App) -> AnyView {
+    let device = name.and_then(DeviceKind::from_id);
     let instance = device
         .and_then(|_| ngine_ui::selected_device(cx))
         .map(str::to_owned);
     let tab = TABS
         .iter()
-        .find(|(_, name, ..)| {
-            tab.is_some_and(|t| name.to_lowercase().starts_with(&t.to_lowercase()))
+        .find(|(_, label, ..)| {
+            name.is_some_and(|name| label.to_lowercase().starts_with(&name.to_lowercase()))
         })
         .map_or(Tab::Wheel, |(tab, ..)| *tab);
-    let tab = match device {
-        Some(ngine_ui::DeviceKind::Wheel) | None => tab,
-        Some(_) => Tab::Gadgets,
-    };
-    cx.new(|cx| Panel::new(tab, device, instance, cx)).into()
+    let page = cx.new(|cx| Panel::new(tab, device, instance, cx)).into();
+    if has_own_page(device) {
+        return page;
+    }
+    device_panel::mount_with(
+        &crate::INTEGRATION,
+        detect::shared_devices,
+        name,
+        vec![page],
+        cx,
+    )
+}
+
+/// Kierownica i osobny program mają własną stronę. Pozostałe urządzenia
+/// ustawia wspólny panel, a pod jego kartami stoją nasze edytory.
+fn has_own_page(device: Option<DeviceKind>) -> bool {
+    matches!(device, None | Some(DeviceKind::Wheel))
 }
 
 impl Drop for Panel {
@@ -196,7 +215,7 @@ impl Drop for Panel {
 impl Panel {
     fn new(
         tab: Tab,
-        device: Option<ngine_ui::DeviceKind>,
+        device: Option<DeviceKind>,
         instance: Option<String>,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -204,7 +223,7 @@ impl Panel {
         cx.spawn(async move |panel, cx| {
             while let Ok(message) = inbox.recv().await {
                 let result = panel.update(cx, |panel, cx| {
-                    panel.receive(message);
+                    panel.receive(message, cx);
                     cx.notify();
                 });
                 if result.is_err() {
@@ -234,13 +253,15 @@ impl Panel {
             bank: 0,
             brush: PALETTE[2],
             draft: None,
+            saving_memory: false,
+            shared: None,
             power: 30,
             sending: false,
             pending_gadgets: BTreeMap::new(),
         }
     }
 
-    fn receive(&mut self, message: Message<Update>) {
+    fn receive(&mut self, message: Message<Update>, cx: &mut Context<Self>) {
         match message {
             Message::Online => {
                 self.online = true;
@@ -269,11 +290,15 @@ impl Panel {
                     self.field = None;
                     self.capture = None;
                 }
+                if let Some(draft) = &mut self.draft {
+                    draft.follow(&state.gadgets);
+                }
                 // Uruchomiona gra od razu pokazuje swój profil.
                 if state.game != self.state.game && state.game.is_some() {
                     self.game = state.game;
                 }
-                self.state = *state;
+                let old = std::mem::replace(&mut self.state, *state);
+                self.update_shared(&old, cx);
                 if self.device.is_some() {
                     let was_hidpp = self.instance.is_some() && self.has_tab(Tab::Gadgets);
                     self.tabs = sections(
@@ -282,13 +307,46 @@ impl Panel {
                         &self.state,
                         was_hidpp,
                     );
-                    if !self.has_tab(self.tab) {
-                        self.go(self.tabs[0].0);
+                    if !self.has_tab(self.tab)
+                        && let Some((first, ..)) = self.tabs.first()
+                    {
+                        self.go(*first);
                     }
                 }
             }
             Message::Update(Update::Live(live)) => self.live = live,
+            // O odczyt pytają tylko połączenia wspólnego panelu.
+            Message::Update(Update::Reading(..)) => {}
         }
+    }
+
+    /// Karty wspólnego panelu same nie widzą nowych urządzeń ani zapisów
+    /// z edytora pamięci.
+    fn update_shared(&mut self, old: &State, cx: &mut Context<Self>) {
+        let (old, new) = (&old.gadgets, &self.state.gadgets);
+        let new_devices = !old
+            .iter()
+            .map(|g| &g.instance)
+            .eq(new.iter().map(|g| &g.instance));
+        let new_memory = !old
+            .iter()
+            .map(|g| &g.onboard)
+            .eq(new.iter().map(|g| &g.onboard));
+        let saved = self.saving_memory && new_memory;
+        detect::remember(new);
+        self.saving_memory &= !saved;
+        if self.device.is_none() {
+            if new_devices || saved || self.shared.is_none() {
+                self.shared = device_panel::embed(detect::shared_devices(), None, cx);
+            }
+        } else if saved {
+            device_panel::reload(cx);
+        }
+    }
+
+    pub fn order_memory(&mut self, gadget: String, connection: u64, order: OnboardOrder) {
+        self.saving_memory = true;
+        self.send(Command::Onboard(gadget, connection, order));
     }
 
     /// Mówi silnikowi, czy otwarta zakładka pokazuje kierownicę na żywo.
@@ -475,36 +533,7 @@ impl Panel {
         }
     }
 
-    fn status(&self) -> impl IntoElement + use<> {
-        let (text, color) = match &self.state.wheel {
-            Connection::Ready { .. } => (ngine_core::t!("life.panel.ready"), GOOD),
-            Connection::Switching => (ngine_core::t!("life.panel.switching"), WARNING),
-            Connection::Absent => (ngine_core::t!("life.panel.disconnected"), TEXT_FAINT),
-            Connection::Failed(_) => (ngine_core::t!("life.panel.error"), WARNING),
-        };
-        let game = self.state.game.and_then(|n| self.config.games.get(n));
-        let profile = game.map_or(ngine_core::t!("life.panel.default").into(), |game| {
-            game.name.clone()
-        });
-        let line = |symbol, ink, text: SharedString| {
-            row()
-                .gap_2()
-                .min_w_0()
-                .child(icon(symbol, 16.0, ink))
-                .child(div().min_w_0().truncate().child(text))
-        };
-        column()
-            .gap_3()
-            .p_3()
-            .rounded_lg()
-            .bg(rgb(CARD))
-            .text_xs()
-            .child(line(Icon::Wheel, color, text.into()))
-            .child(divider())
-            .child(line(Icon::Gamepad, TEXT_DIM, profile.into()))
-    }
-
-    fn page(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+    fn page(&self, cx: &mut Context<Self>) -> AnyElement {
         match self.tab {
             Tab::Wheel => pages::wheel::page(self, cx),
             Tab::Force => pages::force::page(self, cx),
@@ -519,7 +548,7 @@ impl Panel {
         }
     }
 
-    fn offline(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+    fn offline(&self, cx: &mut Context<Self>) -> AnyElement {
         column()
             .size_full()
             .items_center()
@@ -550,29 +579,65 @@ impl Panel {
     }
 }
 
-impl Render for Panel {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+impl Panel {
+    /// Ostrzeżenia silnika nad każdą stroną.
+    fn banners(&self) -> impl Iterator<Item = gpui::Div> + use<> {
+        let conflict = self
+            .state
+            .hub_running
+            .then(|| banner(ngine_core::t!("life.panel.conflict")));
+        conflict
+            .into_iter()
+            .chain(self.state.error.clone().map(banner))
+    }
+
+    /// Edytory bez własnej ramki, bo stoją na stronie wspólnego panelu. Gdy
+    /// silnik nie działa, mówią o tym karty nad nimi.
+    fn editors(&self, cx: &mut Context<Self>) -> gpui::Div {
+        let sections = column().gap_4();
+        if !self.online {
+            return sections;
+        }
+        let names: Vec<_> = self
+            .tabs
+            .iter()
+            .map(|(tab, name, ..)| (*tab, ngine_core::i18n::label(name)))
+            .collect();
+        let pick = (names.len() > 1).then(|| {
+            choices("editors", self.tab, &names, cx, |panel, tab, _| {
+                panel.go(tab)
+            })
+        });
+        sections
+            .children(self.banners())
+            .children(pick)
+            .children(self.has_tab(self.tab).then(|| self.page(cx)))
+    }
+
+    fn whole_page(&self, cx: &mut Context<Self>) -> gpui::Div {
         let content = if self.online {
-            let warning_bar = self
-                .state
-                .hub_running
-                .then(|| banner(ngine_core::t!("life.panel.conflict")));
-            let error = self.state.error.clone().map(banner);
             panel_page()
-                .children(warning_bar)
-                .children(error)
+                .children(self.banners())
                 .child(self.page(cx))
                 .into_any_element()
         } else {
             self.offline(cx)
         };
         let page = format!("{:?}", self.tab);
-        let layout = if self.tabs.len() < 2 {
-            device_page(page, content)
+        if self.tabs.len() < 2 {
+            return device_page(page, content);
+        }
+        let side = sidebar(&self.tabs, self.tab, cx, |panel, tab, _| panel.go(tab));
+        panel_layout(side, page, content)
+    }
+}
+
+impl Render for Panel {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let layout = if has_own_page(self.device) {
+            self.whole_page(cx)
         } else {
-            let side = sidebar(&self.tabs, self.tab, cx, |panel, tab, _| panel.go(tab))
-                .status(self.online.then(|| self.status()));
-            panel_layout(side, page, content)
+            self.editors(cx)
         };
         layout.track_focus(&self.focus).on_key_down(cx.listener(
             |panel, event: &KeyDownEvent, _, cx| {
@@ -604,6 +669,7 @@ mod tests {
             name: "G502".into(),
             instance: "receiver/1".into(),
             effects: vec![Effect::Solid],
+            volatile_rgb: true,
             ..Default::default()
         };
         let second = Gadget {
@@ -624,23 +690,14 @@ mod tests {
         };
         assert_eq!(
             tabs(DeviceKind::Mouse, "receiver/1", &state),
-            [Tab::Gadgets, Tab::Lighting]
+            [Tab::Lighting]
         );
         assert_eq!(
             tabs(DeviceKind::Mouse, "receiver/2", &state),
-            [
-                Tab::Gadgets,
-                Tab::Lighting,
-                Tab::Assignments,
-                Tab::Macros,
-                Tab::Memory
-            ]
+            [Tab::Lighting, Tab::Assignments, Tab::Macros, Tab::Memory]
         );
-        assert_eq!(
-            tabs(DeviceKind::Keyboard, "receiver/2", &state),
-            [Tab::Gadgets]
-        );
-        assert_eq!(tabs(DeviceKind::Mouse, "removed", &state), [Tab::Gadgets]);
+        assert!(tabs(DeviceKind::Keyboard, "receiver/2", &state).is_empty());
+        assert!(tabs(DeviceKind::Mouse, "removed", &state).is_empty());
     }
 
     #[test]
@@ -654,7 +711,7 @@ mod tests {
             }],
             ..Default::default()
         };
-        assert_eq!(tabs(DeviceKind::Mouse, "a", &state), [Tab::Gadgets]);
+        assert!(tabs(DeviceKind::Mouse, "a", &state).is_empty());
     }
 
     #[test]

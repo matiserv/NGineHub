@@ -1,10 +1,14 @@
 //! Wspólna część silnika i panelu: ustawienia, stan i rozmowa między nimi.
 
+pub mod boards;
 pub mod cable;
 pub mod catalog;
 pub mod config;
+pub mod controls;
 pub use ngine_core::effects;
 pub mod eq;
+pub mod family;
+pub mod gadgets;
 pub mod headsets;
 pub mod icon;
 pub mod ipc;
@@ -16,14 +20,18 @@ pub use ngine_core::moment;
 pub use ngine_core::noise;
 pub mod nova;
 pub use ngine_core::oled;
+mod onboard_eq;
 pub mod packet;
+pub mod settings;
+pub mod switches;
 
 use serde::{Deserialize, Serialize};
 
 use config::Config;
-use headsets::HeadsetState;
-use nova::{NovaSetting, NovaState};
+use family::HeadsetState;
+use nova::NovaState;
 use oled::Live;
+use settings::{Reading, Request};
 
 /// Programy nie mają konsoli, więc przyczyna awarii trafia do pliku obok nich.
 pub fn log_panics() {
@@ -178,7 +186,8 @@ pub enum Panel {
 pub enum Command {
     Config(Box<Config>),
     SelectMouse(String),
-    Nova(NovaSetting),
+    /// Odczyt albo zapis ustawień jednego egzemplarza.
+    Device(Request),
     Autostart(bool),
     ImportSonar,
     RecordSample,
@@ -202,6 +211,8 @@ pub enum Update {
     State(Box<State>),
     Meters(Meters),
     Live(Box<Live>),
+    /// Odpowiedź tylko dla tego, kto pytał.
+    Device(Result<Reading, ngine_core::device::Error>),
 }
 
 pub const STARTUP: ngine_core::startup::Startup =

@@ -11,6 +11,7 @@ use ngine_core::{
 };
 use ngine_ui::{
     DetectedDevice, DeviceKind, Integration, RgbSupport,
+    catalogue::Listed,
     hardware::{self, Hardware, Reading},
     icons::Icon,
 };
@@ -34,7 +35,7 @@ pub const INTEGRATION: Integration = Integration {
         let kind = tab.and_then(DeviceKind::from_id);
         let instance = ngine_ui::selected_device(cx).map(str::to_owned);
         let strip = strip::mount(cx, kind, instance.as_deref());
-        let settings = settings::mount(cx, kind, instance);
+        let settings = settings::mount(tab, cx);
         let settings = strip::combine(cx, strip, settings);
         let profiles = ngine_ui::bindings::mount(
             &INTEGRATION,
@@ -71,6 +72,15 @@ pub const INTEGRATION: Integration = Integration {
     }),
     isolated: || false,
 };
+
+/// Modele do listy w `checked.md`.
+pub fn catalogue() -> Vec<Listed> {
+    let listed = |model: &catalog::Model| {
+        let supported = model.shared_rgb || settings::exist_for(model.pid);
+        Listed::unchecked(model.kind, format!("Razer {}", model.name), supported)
+    };
+    catalog::MODELS.iter().map(listed).collect()
+}
 
 fn device(usb: &UsbInstance) -> Option<DetectedDevice> {
     let model = detect::model(usb)?;

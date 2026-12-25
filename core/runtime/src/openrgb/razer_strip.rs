@@ -227,7 +227,6 @@ mod tests {
                 location: r"HID: \\?\hid#vid_1532&pid_0f1f&mi_00#board".into(),
                 leds,
             },
-            positions: Vec::new(),
             direct: true,
             colors: vec![0; leds * 4],
             zones: channels
@@ -241,6 +240,7 @@ mod tests {
                     count: u32::from(count),
                 })
                 .collect(),
+            ..Details::default()
         }
     }
 

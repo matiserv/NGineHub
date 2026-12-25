@@ -1,5 +1,6 @@
 //! SteelNgine – ten sam widok dla programu samodzielnego i NGineHub.
 mod capture;
+mod device;
 mod link;
 mod pages;
 mod panel;
@@ -9,8 +10,10 @@ mod widgets;
 pub use panel::preview;
 
 use icons::Icon;
+use ngine_ui::catalogue::{Listed, Support};
 use ngine_ui::{DetectedDevice, DeviceKind, Integration, field, icons};
-use steelngine_core::{headsets, keyboards, lamps, mice, nova};
+use steelngine_core::keyboards::Model;
+use steelngine_core::{catalog, gadgets, headsets, keyboards, lamps, mice, nova};
 
 pub const INTEGRATION: Integration = Integration {
     id: "steelngine",
@@ -26,6 +29,8 @@ pub const INTEGRATION: Integration = Integration {
         DeviceKind::Mouse,
         DeviceKind::Mousepad,
         DeviceKind::Headset,
+        DeviceKind::Microphone,
+        DeviceKind::Speakers,
     ],
     detect: connected,
     rgb: Some(ngine_ui::RgbSupport::Engine(|| {
@@ -41,6 +46,21 @@ pub const INTEGRATION: Integration = Integration {
     background: None,
     isolated: steelngine_core::ipc::is_apart,
 };
+
+/// Modele do listy w `checked.md`.
+pub fn catalogue() -> Vec<Listed> {
+    let listed = |pid| {
+        let model = identify(0x1038, pid, String::new())?;
+        let support = if catalog::is_verified(pid) {
+            Support::Checked
+        } else {
+            Support::Expected
+        };
+        let name = format!("SteelSeries {}", catalog::without_link(&model.name));
+        Some(Listed::new(model.kind, name, support))
+    };
+    (0..=u16::MAX).filter_map(listed).collect()
+}
 
 /// Nie uruchamia silnika ani połączeń HID. Odbiornik radiowy świadczy
 /// o obecności odbiornika, stan połączenia pokazuje dopiero panel.
@@ -61,6 +81,13 @@ fn identify(vid: u16, pid: u16, id: String) -> Option<DetectedDevice> {
         (DeviceKind::Mouse, name)
     } else if let Some(name) = nova::name(pid).or_else(|| headsets::find(pid).map(|m| m.name)) {
         (DeviceKind::Headset, name)
+    } else if let Some(model) = gadgets::find(pid) {
+        let kind = match model.kind {
+            gadgets::Kind::Mouse => DeviceKind::Mouse,
+            gadgets::Kind::Microphone => DeviceKind::Microphone,
+            gadgets::Kind::Speakers => DeviceKind::Speakers,
+        };
+        (kind, model.name)
     } else {
         let model = lamps::find(pid)?;
         let kind = if model.is_headset() {
@@ -75,7 +102,8 @@ fn identify(vid: u16, pid: u16, id: String) -> Option<DetectedDevice> {
         name: name.to_owned(),
         instance: Some(id),
         shared_rgb: match kind {
-            DeviceKind::Keyboard | DeviceKind::Mousepad => true,
+            DeviceKind::Keyboard => keyboards::find(pid).is_some_and(Model::has_lights),
+            DeviceKind::Mousepad => true,
             DeviceKind::Mouse => mice::find(pid).is_some_and(|profile| !profile.zones.is_empty()),
             _ => false,
         },
@@ -94,6 +122,9 @@ mod tests {
             (0x150a, DeviceKind::Mousepad, "QcK Prism Cloth M"),
             (0x1250, DeviceKind::Headset, "Arctis 5"),
             (0x12ec, DeviceKind::Headset, "Arctis Nova 3"),
+            (0x1b04, DeviceKind::Microphone, "Alias"),
+            (0x1a00, DeviceKind::Speakers, "Arena 7"),
+            (0x1890, DeviceKind::Mouse, "Aerox 3 Wireless Gen 2"),
             (
                 nova::WIRELESS,
                 DeviceKind::Headset,
@@ -105,6 +136,8 @@ mod tests {
             assert_eq!(model.name, name);
             assert_eq!(model.instance.as_deref(), Some("test"));
         }
+        let shared = |pid| identify(0x1038, pid, "a".into()).unwrap().shared_rgb;
+        assert!(shared(keyboards::APEX_7_TKL) && !shared(0x1624) && !shared(0x1890));
         assert!(identify(0x1234, mice::RIVAL_5, "a".into()).is_none());
         assert!(identify(0x1038, 0xffff, "a".into()).is_none());
     }

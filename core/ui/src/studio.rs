@@ -44,9 +44,7 @@ fn assign_instances(layout: &mut Layout, cx: &App) {
             .filter_map(|r| Some((r.device.instance.as_deref()?, r.device.name.as_str())))
             .collect();
         if devices.len() >= 2 || layout.slots(part).any(|s| s != part.into()) {
-            for (id, name) in devices {
-                layout.assign(part, id, name);
-            }
+            layout.reconcile(part, &devices);
         }
     }
 }
@@ -856,6 +854,13 @@ impl Render for Studio {
         {
             self.scanned = inv.generation;
             assign_instances(&mut self.layout, cx);
+            // Po scaleniu wpisów zaznaczenie mogło wskazywać usunięty.
+            let part = self.selection.element;
+            if !self.layout.slots(part).any(|slot| slot == self.selection)
+                && let Some(first) = self.layout.slots(part).next()
+            {
+                self.selection = first;
+            }
         }
         let age = self
             .preview

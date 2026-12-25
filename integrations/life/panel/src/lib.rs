@@ -1,5 +1,6 @@
 //! LifeNgine – ten sam widok dla programu samodzielnego i NGineHub.
 mod capture;
+mod connection;
 mod detect;
 mod link;
 mod pages;
@@ -7,7 +8,12 @@ mod panel;
 mod widgets;
 
 use icons::Icon;
-use ngine_ui::{Integration, field, icons};
+use lifengine_core::{
+    WHEELS,
+    catalog::{self, Protocol},
+};
+use ngine_ui::catalogue::{Listed, Support};
+use ngine_ui::{DeviceKind, Integration, field, icons};
 
 pub const INTEGRATION: Integration = Integration {
     id: "lifengine",
@@ -33,3 +39,20 @@ pub const INTEGRATION: Integration = Integration {
     background: None,
     isolated: lifengine_core::ipc::is_apart,
 };
+
+/// Modele do listy w `checked.md`.
+pub fn catalogue() -> Vec<Listed> {
+    let wheels = WHEELS.iter().map(|wheel| {
+        let support = match wheel.name {
+            "Logitech G29" => Support::Checked,
+            _ => Support::Expected,
+        };
+        Listed::new(DeviceKind::Wheel, wheel.name, support)
+    });
+    let products = catalog::PRODUCTS.iter().filter_map(|product| {
+        let has_settings = product.protocol != Protocol::Unknown;
+        let kind = detect::device_kind(product.kind)?;
+        Some(Listed::unchecked(kind, product.name, has_settings))
+    });
+    wheels.chain(products).collect()
+}

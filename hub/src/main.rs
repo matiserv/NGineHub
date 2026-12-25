@@ -5,13 +5,17 @@ mod update;
 
 use ngine_ui::Integration;
 
-static INTEGRATIONS: [Integration; 7] = [
+static INTEGRATIONS: [Integration; 11] = [
     steelngine::INTEGRATION,
     hyperngine::INTEGRATION,
     lifengine::INTEGRATION,
     gigabyte::INTEGRATION,
     gainward::INTEGRATION,
     razer::INTEGRATION,
+    nubi::INTEGRATION,
+    dark::INTEGRATION,
+    genesis::INTEGRATION,
+    asus::INTEGRATION,
     ngine_ui::extensions::INTEGRATION,
 ];
 

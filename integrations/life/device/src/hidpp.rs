@@ -9,16 +9,33 @@ use lifengine_core::Model;
 use lifengine_core::hidpp::{Answer, Call, WIRED};
 use ngine_core::hid::HidDevice;
 
-use crate::gadget::Talk;
+use crate::gadget::{Refused, Talk};
 use crate::wheel::HID;
 use crate::{interface, ps4};
 
 const TIMEOUT: Duration = Duration::from_millis(700);
-/// Odbiorniki LIGHTSPEED. Urządzenia za nimi mają numery od jednego.
-const RECEIVERS: [u16; 9] = [
-    0xc539, 0xc53a, 0xc53d, 0xc53f, 0xc541, 0xc543, 0xc545, 0xc547, 0xc54d,
+/// Odbiorniki LIGHTSPEED, Unifying i Bolt z sześcioma miejscami.
+const RECEIVERS: [u16; 12] = [
+    0xc539, 0xc53a, 0xc53d, 0xc53f, 0xc541, 0xc543, 0xc545, 0xc547, 0xc54d, // LIGHTSPEED
+    0xc52b, 0xc532, // Unifying
+    0xc548, // Bolt
 ];
-const SLOTS: u8 = 6;
+/// Małe odbiorniki sprzedawane z jednym urządzeniem.
+const NANO_RECEIVERS: [u16; 11] = [
+    0xc518, 0xc51a, 0xc51b, 0xc521, 0xc525, 0xc526, 0xc52e, 0xc52f, 0xc531, 0xc535, 0xc537,
+];
+/// Odbiornik zestawu z klawiaturą i myszą.
+const COMBO_RECEIVER: u16 = 0xc534;
+
+/// Liczba urządzeń za odbiornikiem. Mają numery od jednego.
+fn slots(product: u16) -> Option<u8> {
+    match product {
+        COMBO_RECEIVER => Some(2),
+        _ if RECEIVERS.contains(&product) => Some(6),
+        _ if NANO_RECEIVERS.contains(&product) => Some(1),
+        _ => None,
+    }
+}
 /// Tyle nieodebranych zdarzeń pamiętamy.
 const MOST_EVENTS: usize = 64;
 
@@ -132,9 +149,7 @@ impl Channel {
                 };
                 match call.answer(&packet) {
                     Some(Answer::Data(data)) => return Ok(data),
-                    Some(Answer::Refused(code)) => {
-                        bail!("{}", ngine_core::t!("life.error.rejected"))
-                    }
+                    Some(Answer::Refused(code)) => bail!(Refused(code)),
                     None => self.keep(packet),
                 }
             }
@@ -186,10 +201,9 @@ impl Line {
             channel: channel.clone(),
             device,
         };
-        if RECEIVERS.contains(&port.product) {
-            (1..=SLOTS).map(line).collect()
-        } else {
-            vec![line(WIRED)]
+        match slots(port.product) {
+            Some(count) => (1..=count).map(line).collect(),
+            None => vec![line(WIRED)],
         }
     }
 }
@@ -216,7 +230,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn lightspeed_receivers_use_device_slots_and_wired_devices_do_not() {
+    fn receivers_use_device_slots_and_wired_devices_do_not() {
         let channel = Rc::new(Channel {
             handles: Vec::new(),
             events: RefCell::default(),
@@ -236,7 +250,10 @@ mod tests {
             assert_eq!(slots(pid), [1, 2, 3, 4, 5, 6]);
             assert!(Model::of(pid).is_none());
         }
-        assert_eq!(slots(0xc543), [1, 2, 3, 4, 5, 6]);
+        for pid in NANO_RECEIVERS {
+            assert_eq!(slots(pid), [1]);
+        }
+        assert_eq!(slots(COMBO_RECEIVER), [1, 2]);
         assert_eq!(slots(0xc08b), [WIRED]);
     }
 

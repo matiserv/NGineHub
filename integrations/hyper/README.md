@@ -15,7 +15,7 @@ test, który przepuszcza każde polecenie przez każdy model.
 | QuadCast 2 | tak | 4, z programu | tak | czerwone |
 | QuadCast 2 S | tak | 4, z programu | tak | kolorowe, 108 diod |
 | QuadCast S | przez Windows | 4, tylko pokrętłem | nie | kolorowe |
-| DuoCast | tak | 2, z programu | tak | kolorowe |
+| DuoCast (z odsłuchem) | tak | 2, z programu | tak | kolorowe |
 | SoloCast | tak | nie | nie | nie |
 
 ## Słuchawki
@@ -36,8 +36,12 @@ słuchawki nie mają na to polecenia.
 | Cloud Mix 2 (z tłumieniem otoczenia) | tak | tak | tak | nie |
 | Cloud Mix Buds 2 (z tłumieniem otoczenia) | tak | tak | nie | nie |
 | Odbiornik wbudowany w laptop | tak | tak | tak | tak |
-| Cloud III na kablu | nie | Windows | tak | nie |
-| Cloud Alpha S, Stinger S, Stinger Core 7.1, Stinger Core Wireless | nie | Windows | nie | nie |
+| Cloud Alpha 2 Wireless, przez stację (z podświetleniem) | tak | Windows | tak | nie |
+| Cloud III na kablu, także z 2026 roku, Cloud Alpha S (Kingston) | nie | Windows | tak | nie |
+| Cloud Alpha S (HP), Stinger S, Stinger Core 7.1, Stinger Core Wireless | nie | Windows | nie | nie |
+
+Cloud III S ma też korektor i komunikaty głosowe, Cloud Alpha Wireless komunikaty głosowe,
+a Cloud II Core Wireless bramkę szumów mikrofonu.
 
 ## Myszy, podkładki, klawiatury
 
@@ -50,11 +54,24 @@ słuchawki nie mają na to polecenia.
 | Pulsefire FPS Pro (nowsza wersja) | tak | tak | nie |
 | Pulsefire Surge, Raid, Core, Haste, FPS Pro (starsza) | tak | nie | nie |
 | Pulsefire Mat RGB, FURY Ultra | tak | | |
-| Alloy Origins, Origins Core, 60, 65, Elite RGB, Elite 2, FPS RGB, Rise, Rise 75 | tak | | nie |
+| Alloy Origins, Origins Core, 60, 65, Elite RGB, Elite 2, FPS RGB, Rise, Rise 75, Origins 2 65, Eve 1800 | tak | | nie |
+| Alloy MKW100 | tylko zapisane w klawiaturze | | nie |
 | Alloy Rise 75 Wireless | tak | | tak |
 
-Rozdzielczość ustawia się tylko na czas działania programu i nie trafia do pamięci myszy. Makr
-i zmiany przypisania klawiszy nie ma.
+Makr i zmiany przypisania klawiszy nie ma.
+
+## Pamięć urządzeń
+
+Karty z ustawieniami są wspólne dla wszystkich marek. Przycisk **Zapisz** zapisuje w urządzeniu:
+
+- **Pulsefire Haste Wireless, Dart (Kingston), Haste 2 Wireless, Saga Pro**: poziomy DPI z kolorami, częstotliwość i światło;
+- **DuoCast, QuadCast S, QuadCast 2 S**: światło, które działa bez programu;
+- **Alloy FPS RGB, Alloy Origins**: trzy profile, a **Alloy MKW100** jeden zestaw efektów;
+- **Cloud Alpha 2 Wireless**: dźwięk i kolory klawiszy stacji.
+
+W pozostałych modelach zmiany działają do odłączenia. Panel mówi o tym wprost. Myszom bez
+opisanej pamięci program wysyła wybrane DPI po każdym podłączeniu. Efekty na żywo nigdy
+nie trafiają do pamięci. Szczegóły i źródła są w [przeglądzie](../../docs/review-hyper.md).
 
 ### Kilka urządzeń tego samego modelu
 
@@ -94,10 +111,10 @@ Ustawienia stref wracają po wyłączeniu wspólnego RGB.
 
 ## Czego brakuje
 
-- **Alloy MKW100**: kolor trzeba by zapisywać w pamięci klawiatury przy każdej zmianie.
+- **Efekty na żywo w Alloy MKW100**: każda zmiana nagrywałaby pamięć klawiatury.
 - **Haste 2 Core na kablu**: NGENUITY też jej nie obsługuje.
 - **Odbiornik 3 w 1 (TIO)**: kilka urządzeń za jednym odbiornikiem wymaga osobnego adresowania.
-- **Rozdzielczość starszych myszy**: wymaga zapisania całego profilu w myszy.
+- **Rozdzielczość starszych myszy**: nie znamy opisu ich pamięci.
 
 Zamknięcie okna chowa program do zasobnika. Kończy go dopiero „Zakończ” z menu ikony.
 
@@ -126,13 +143,16 @@ Przenieś projekt płycej albo ustaw `CARGO_TARGET_DIR` na krótki katalog.
 | `src/models.rs`, `src/layouts.rs` | obsługiwane modele i położenie ich diod |
 | `src/devices.rs` | z czego składa się opis modelu |
 | `src/protocol.rs`, `src/protocol/` | polecenia na bajty, bajty na stan |
+| `src/state.rs`, `src/controls.rs` | stan urządzenia i jego opis dla wspólnego panelu |
+| `src/memory.rs`, `src/memory/` | zapis do pamięci, jeden plik na rodzinę urządzeń |
+| `src/wire.rs`, `src/panel.rs` | rozmowa krok po kroku i jej droga z panelu do huba |
 | `src/hid.rs` | podłączanie i rozmowa z urządzeniami |
 | `src/lighting.rs` | wysyłka klatek z efektami rdzenia |
 | `src/audio.rs` | czułość i głośność przez Windows Core Audio |
 | `src/config.rs` | plik ustawień obok programu, autostart |
 | `src/hub.rs` | wspólny stan wszystkich urządzeń |
-| `src/ui.rs`, `src/tray.rs` | okno i zasobnik |
-| `src/widgets.rs`, `../../core/ui/` | kontrolki i ikony |
+| `src/ui.rs`, `src/tray.rs` | edytor świateł na żywo i zasobnik |
+| `../../core/ui/` | wspólny panel, kontrolki i ikony |
 | `../../installer/` | wspólny instalator NSIS |
 
 ## Protokół

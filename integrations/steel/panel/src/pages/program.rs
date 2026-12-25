@@ -199,7 +199,7 @@ fn effect_available() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use steelngine_core::{ConnectedMouse, headsets::HeadsetState, mice::RIVAL_5, nova};
+    use steelngine_core::{ConnectedMouse, family::HeadsetState, mice::RIVAL_5, nova};
 
     #[test]
     fn support_list_keeps_instances_and_combines_only_the_same_headset() {

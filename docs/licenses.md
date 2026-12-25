@@ -2,7 +2,7 @@
 
 ## Kod projektu
 
-[Mozilla Public License 2.0](../LICENSE) obejmuje kod NGineHub w tym repozytorium, w tym rdzeń, interfejs, narzędzia wydania i oficjalne integracje SteelNgine, HyperNgine, LifeNgine, GigaNgine, GainNgnie oraz RazeNGine. Wyjątki dla SDK opisano poniżej. Zewnętrzne biblioteki i zasoby zachowują własne licencje.
+[Mozilla Public License 2.0](../LICENSE) obejmuje kod NGineHub w tym repozytorium, w tym rdzeń, interfejs, narzędzia wydania i oficjalne integracje SteelNgine, HyperNgine, LifeNgine, GigaNgine, GainNgnie, RazeNGine, AsuNgine, GeneNgine, DarkNgine oraz NubiNgine. Wyjątki dla SDK opisano poniżej. Zewnętrzne biblioteki i zasoby zachowują własne licencje.
 
 [Licencja MIT](../sdk/LICENSE) obejmuje następujące części projektu.
 
@@ -37,7 +37,7 @@ Dołącz wygenerowany plik do wydania. Skrypt odczytuje `cargo metadata --locked
 | Rust i biblioteki | [Biblioteka standardowa](https://rustc-dev-guide.rust-lang.org/licenses.html) korzysta zasadniczo z MIT lub Apache-2.0. Informacje o poszczególnych pakietach pochodzą z manifestów i plików licencji. Dla `regex-syntax` dołączamy też licencję tabel Unicode. |
 | Filtr głosu | [DeepFilterNet](https://github.com/Rikorose/DeepFilterNet/blob/7b14b895fe7fc42cab72b4a4c1e49c982bd6404b/README.md#license) udostępnia kod i wagi na MIT lub Apache-2.0. Skrypt sprawdza rewizję, aktywny wariant `default-model-ll` i SHA-256 archiwum `DeepFilterNet3_ll_onnx.tar.gz`. |
 | Ekrany OLED | Dziewięć odmian bitmapowych pochodzi z [X.Org przez embedded-graphics](https://github.com/embedded-graphics/embedded-graphics/tree/master/fonts/src). Skrypt odczytuje deklaracje domeny publicznej z nagłówków BDF. Segoe UI, Bahnschrift, Consolas i Impact są odczytywane na komputerze użytkownika zgodnie z [zasadami Microsoftu](https://learn.microsoft.com/en-us/typography/fonts/font-faq). Plików czcionek systemowych nie dołączamy. |
-| Dane urządzeń i import | Opisy myszy SteelSeries pochodzą z [rivalcfg na WTFPL v2](https://github.com/flozz/rivalcfg/blob/master/LICENSE). [SQLite](https://sqlite.org/copyright.html) wbudowane w `libsqlite3-sys` jest w domenie publicznej. |
+| Dane urządzeń i import | Opisy myszy SteelSeries pochodzą z [rivalcfg na WTFPL v2](https://github.com/flozz/rivalcfg/blob/master/LICENSE). Tabela klawiszy Genesis Thor 303 pochodzi z [Genesis-Thor-303-TKL-Linux na MIT](../integrations/genesis/data/thor303-LICENSE.txt), a tabele przełączników magnetycznych SteelSeries z [steelmc na MIT](../integrations/steel/core/data/switches-LICENSE.txt). [SQLite](https://sqlite.org/copyright.html) wbudowane w `libsqlite3-sys` jest w domenie publicznej. |
 
 ## Wyjątki i ograniczenia
 

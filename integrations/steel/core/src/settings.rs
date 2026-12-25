@@ -1,0 +1,363 @@
+//! Rozmowa o ustawieniach zapisanych w urządzeniu. Uchwyt HID należy do
+//! silnika, więc panel wysyła pytanie, a silnik je wykonuje.
+
+use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
+
+use ngine_core::device::{Error, Origin, Setting, Settings, Value};
+use serde::{Deserialize, Serialize};
+
+use crate::packet::Packet;
+use crate::{gadgets, headsets, keyboards, lamps, mice, nova};
+
+/// Wartości ustawień. W pliku i potoku to lista par, bo klucz JSON musi być
+/// napisem.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "Vec<(Setting, Value)>", into = "Vec<(Setting, Value)>")]
+pub struct Values(BTreeMap<Setting, Value>);
+
+impl From<Vec<(Setting, Value)>> for Values {
+    fn from(list: Vec<(Setting, Value)>) -> Self {
+        Self(list.into_iter().collect())
+    }
+}
+
+impl From<Values> for Vec<(Setting, Value)> {
+    fn from(values: Values) -> Self {
+        values.0.into_iter().collect()
+    }
+}
+
+impl Values {
+    pub fn get(&self, setting: Setting) -> Option<Value> {
+        self.0.get(&setting).copied()
+    }
+
+    pub fn number(&self, setting: Setting) -> Option<u32> {
+        match self.get(setting)? {
+            Value::Number(number) => Some(number),
+            _ => None,
+        }
+    }
+
+    pub fn is_on(&self, setting: Setting) -> Option<bool> {
+        match self.get(setting)? {
+            Value::Toggle(on) => Some(on),
+            _ => None,
+        }
+    }
+
+    pub fn set(&mut self, setting: Setting, value: Value) {
+        self.0.insert(setting, value);
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = (Setting, Value)> {
+        self.0.iter().map(|(setting, value)| (*setting, *value))
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// Same wymienione ustawienia. Pozostałe panel mógł tylko założyć.
+    pub fn only(&self, settings: &[Setting]) -> Self {
+        let chosen = self.iter().filter(|(own, _)| settings.contains(own));
+        Self(chosen.collect())
+    }
+
+    /// Wartości z `newer` mają pierwszeństwo.
+    pub fn merge(&mut self, newer: &Self) {
+        self.0.extend(newer.iter());
+    }
+
+    /// Wszystkie wartości kopii roboczej panelu.
+    pub fn of(settings: &Settings) -> Self {
+        let topics = settings.topics();
+        let controls = topics.iter().flat_map(|(_, controls)| controls);
+        Self(controls.map(|(s, input)| (*s, input.value())).collect())
+    }
+}
+
+/// Pytanie o jeden egzemplarz, wskazany identyfikatorem USB.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Request {
+    pub instance: String,
+    pub action: Action,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Action {
+    Read,
+    /// `wanted` zawiera komplet, bo część poleceń ustawia kilka wartości naraz.
+    Write {
+        wanted: Values,
+        changed: Vec<Setting>,
+    },
+    SelectProfile(u8),
+}
+
+/// To, co urządzenie powiedziało o sobie. Silnik dokłada wartości, których
+/// urządzenie nie podaje, a które sam kiedyś w nim zapisał.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Reading {
+    pub values: Values,
+    pub battery: Option<u8>,
+    pub profile: Option<u8>,
+}
+
+/// Otwarte urządzenie. W testach zastępuje je nagranie.
+pub trait Wire {
+    fn send(&mut self, packet: &Packet) -> Result<(), Error>;
+    /// Jeden raport albo nic, gdy minął czas.
+    fn receive(&mut self, timeout: Duration) -> Result<Option<Vec<u8>>, Error>;
+    /// Wersja z deskryptora USB, np. 0x0416.
+    fn release(&self) -> u16;
+    fn pause(&mut self, time: Duration);
+}
+
+/// Nie pozwalamy, aby stały strumień raportów zagłodził rozmowę.
+const MAX_DRAIN: usize = 32;
+const TRIES: usize = 4;
+
+/// Wysyła pytanie i czeka na odpowiedź, którą rozpozna `accepts`.
+pub fn ask(
+    wire: &mut dyn Wire,
+    question: &Packet,
+    patience: Duration,
+    accepts: impl Fn(&[u8]) -> bool,
+) -> Result<Option<Vec<u8>>, Error> {
+    for _ in 0..MAX_DRAIN {
+        if wire.receive(Duration::ZERO)?.is_none() {
+            break;
+        }
+    }
+    wire.send(question)?;
+    let until = Instant::now() + patience;
+    for _ in 0..MAX_DRAIN {
+        let left = until.saturating_duration_since(Instant::now());
+        match wire.receive(left)? {
+            Some(reply) if accepts(&reply) => return Ok(Some(reply)),
+            Some(_) => {}
+            None => break,
+        }
+    }
+    Ok(None)
+}
+
+/// Model, który umie zmienić ustawienia w sobie.
+pub trait Adjustable: Sync {
+    /// Opis dla panelu. Wartości spoza `reading` są początkowe.
+    fn describe(&self, reading: &Reading) -> Settings;
+
+    fn read(&self, wire: &mut dyn Wire) -> Result<Reading, Error>;
+
+    /// Wysyła zmiany i, jeśli model to potrafi, zapisuje je w jego pamięci.
+    fn write(&self, wire: &mut dyn Wire, wanted: &Values, changed: &[Setting])
+    -> Result<(), Error>;
+
+    /// Dopasowuje kopię roboczą panelu, gdy jedno ustawienie wynika z innego.
+    fn reshape(&self, _changed: Setting, draft: Settings) -> Settings {
+        draft
+    }
+
+    fn select_profile(&self, _wire: &mut dyn Wire, _number: u8) -> Result<(), Error> {
+        Err(Error::Unavailable)
+    }
+}
+
+/// Kolekcja HID, która przyjmuje ustawienia modelu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Port {
+    pub interface: i32,
+    pub page: u16,
+}
+
+pub fn find(pid: u16) -> Option<(Port, &'static dyn Adjustable)> {
+    mice::adjustable(pid)
+        .or_else(|| nova::adjustable(pid))
+        .or_else(|| headsets::adjustable(pid))
+        .or_else(|| keyboards::adjustable(pid))
+        .or_else(|| lamps::adjustable(pid))
+        .or_else(|| gadgets::adjustable(pid))
+}
+
+/// Wykonuje jedno pytanie. Udany zapis oznacza, że wszystko, co urządzenie
+/// potrafi podać, zgadza się z życzeniem.
+pub fn perform(
+    model: &dyn Adjustable,
+    wire: &mut dyn Wire,
+    action: &Action,
+) -> Result<Reading, Error> {
+    match action {
+        Action::Read => model.read(wire),
+        Action::SelectProfile(number) => {
+            model.select_profile(wire, *number)?;
+            model.read(wire)
+        }
+        Action::Write { wanted, changed } => {
+            if !changed.is_empty() {
+                model.write(wire, wanted, changed)?;
+            }
+            confirmed(model, wire, wanted, changed)
+        }
+    }
+}
+
+/// Urządzenie potrzebuje chwili, żeby podać nowe wartości, więc ponawiamy
+/// tylko odczyt.
+fn confirmed(
+    model: &dyn Adjustable,
+    wire: &mut dyn Wire,
+    wanted: &Values,
+    changed: &[Setting],
+) -> Result<Reading, Error> {
+    for _ in 0..TRIES {
+        let reading = model.read(wire)?;
+        let applied = changed.iter().all(|&setting| {
+            let now = reading.values.get(setting);
+            now.is_none() || now == wanted.get(setting)
+        });
+        if applied {
+            return Ok(reading);
+        }
+        wire.pause(Duration::from_millis(150));
+    }
+    Err(Error::NotConfirmed)
+}
+
+/// Oddziela wartości odczytane od tych, które tylko pamiętamy.
+pub fn mark_origin(settings: &mut Settings, reads: impl Fn(Setting) -> bool) {
+    let all = Values::of(settings);
+    let (read, silent): (Vec<_>, Vec<_>) = all.0.keys().partition(|setting| reads(**setting));
+    if read.is_empty() {
+        settings.origin = Origin::Assumed;
+    } else {
+        settings.not_reported = silent;
+    }
+}
+
+#[cfg(test)]
+pub mod fake {
+    //! Urządzenie na niby: zapisuje polecenia i odpowiada z listy.
+    use super::*;
+    use std::collections::VecDeque;
+
+    #[derive(Default)]
+    pub struct Recorder {
+        pub sent: Vec<Packet>,
+        /// Początek pytania i odpowiedź na nie.
+        pub replies: Vec<(Vec<u8>, Vec<u8>)>,
+        pub release: u16,
+        waiting: VecDeque<Vec<u8>>,
+    }
+
+    impl Recorder {
+        pub fn answering(replies: &[(&[u8], &[u8])]) -> Self {
+            let own = |&(question, reply): &(&[u8], &[u8])| (question.to_vec(), reply.to_vec());
+            Self {
+                replies: replies.iter().map(own).collect(),
+                ..Default::default()
+            }
+        }
+
+        /// Początki poleceń, które nie były pytaniami.
+        pub fn commands(&self) -> Vec<&[u8]> {
+            let asked = |p: &&Packet| !self.replies.iter().any(|(q, _)| p.bytes.starts_with(q));
+            self.sent
+                .iter()
+                .filter(asked)
+                .map(|p| &p.bytes[..])
+                .collect()
+        }
+    }
+
+    impl Wire for Recorder {
+        fn send(&mut self, packet: &Packet) -> Result<(), Error> {
+            let reply = self
+                .replies
+                .iter()
+                .find(|(q, _)| packet.bytes.starts_with(q));
+            self.waiting.extend(reply.map(|(_, reply)| reply.clone()));
+            self.sent.push(packet.clone());
+            Ok(())
+        }
+
+        fn receive(&mut self, _: Duration) -> Result<Option<Vec<u8>>, Error> {
+            Ok(self.waiting.pop_front())
+        }
+
+        fn release(&self) -> u16 {
+            self.release
+        }
+
+        fn pause(&mut self, _: Duration) {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn values_survive_the_pipe_and_the_settings_file() {
+        let mut values = Values::default();
+        values.set(Setting::EqualiserBand(125), Value::Number(24));
+        values.set(Setting::Surround, Value::Toggle(true));
+        let request = Request {
+            instance: "USB\\1".into(),
+            action: Action::Write {
+                wanted: values.clone(),
+                changed: vec![Setting::Surround],
+            },
+        };
+        let text = serde_json::to_string(&request).unwrap();
+        assert_eq!(serde_json::from_str::<Request>(&text).unwrap(), request);
+    }
+
+    struct Stubborn;
+
+    impl Adjustable for Stubborn {
+        fn describe(&self, _: &Reading) -> Settings {
+            unreachable!()
+        }
+        fn read(&self, _: &mut dyn Wire) -> Result<Reading, Error> {
+            let values = vec![(Setting::Surround, Value::Toggle(false))];
+            Ok(Reading {
+                values: values.into(),
+                ..Default::default()
+            })
+        }
+        fn write(&self, wire: &mut dyn Wire, _: &Values, _: &[Setting]) -> Result<(), Error> {
+            wire.send(&Packet::write(0, [1]))
+        }
+    }
+
+    #[test]
+    fn a_device_that_kept_the_old_value_is_not_reported_as_saved() {
+        let mut wire = fake::Recorder::default();
+        let write = |setting, value| Action::Write {
+            wanted: vec![(setting, value)].into(),
+            changed: vec![setting],
+        };
+        let surround = write(Setting::Surround, Value::Toggle(true));
+        assert_eq!(
+            perform(&Stubborn, &mut wire, &surround),
+            Err(Error::NotConfirmed)
+        );
+        assert_eq!(wire.sent.len(), 1, "ponawiamy odczyt, nigdy zapis");
+        // Tego ustawienia urządzenie nie podaje, więc nie ma czego porównać.
+        let sidetone = write(Setting::Sidetone, Value::Number(3));
+        assert!(perform(&Stubborn, &mut wire, &sidetone).is_ok());
+    }
+
+    #[test]
+    fn nothing_is_sent_when_nothing_changed() {
+        let mut wire = fake::Recorder::default();
+        let action = Action::Write {
+            wanted: Values::default(),
+            changed: Vec::new(),
+        };
+        assert!(perform(&Stubborn, &mut wire, &action).is_ok());
+        assert!(wire.sent.is_empty());
+    }
+}

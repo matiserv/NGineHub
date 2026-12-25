@@ -5,11 +5,18 @@ use crate::devices::Model;
 
 const POLAR: u8 = 0x05;
 const HIGH_PASS: u8 = 0x07;
+/// Jedynka wyłącza odsłuch, odwrotnie niż w pozostałych przełącznikach.
+const MONITOR_OFF: u8 = 0x09;
 const QUERY: u8 = 0x80;
 
 pub fn packets(model: &Model, command: Command) -> Vec<Packet> {
     let raw: Vec<[u8; 3]> = match model.protocol {
-        Protocol::Codec { report, mute, .. } => {
+        Protocol::Codec {
+            report,
+            mute,
+            monitors,
+            ..
+        } => {
             // Po każdym zapisie pytamy o stan, żeby panel pokazywał to, co
             // mikrofon naprawdę ustawił.
             let ask = |cmd: u8| [report, cmd | QUERY, 0];
@@ -21,6 +28,7 @@ pub fn packets(model: &Model, command: Command) -> Vec<Packet> {
                     .map(|raw| set(POLAR, raw))
                     .unwrap_or_default(),
                 Command::HighPass(on) if model.high_pass => set(HIGH_PASS, on as u8),
+                Command::Sidetone(on) if monitors => set(MONITOR_OFF, !on as u8),
                 Command::Refresh => {
                     let mut all = vec![ask(mute)];
                     if !model.polars.is_empty() {
@@ -28,6 +36,9 @@ pub fn packets(model: &Model, command: Command) -> Vec<Packet> {
                     }
                     if model.high_pass {
                         all.push(ask(HIGH_PASS));
+                    }
+                    if monitors {
+                        all.push(ask(MONITOR_OFF));
                     }
                     all
                 }
@@ -57,6 +68,7 @@ pub fn parse(model: &Model, report: &[u8]) -> Option<Change> {
             report,
             mute,
             polled,
+            monitors,
         } if first == report => match command & !QUERY {
             // Bez pytania przychodzi tu też echo poleceń, a nie tylko stan.
             c if c == mute && value <= 1 && (!polled || command & QUERY != 0) => {
@@ -64,6 +76,7 @@ pub fn parse(model: &Model, report: &[u8]) -> Option<Change> {
             }
             POLAR if !model.polars.is_empty() => model.polar(value).map(Change::Polar),
             HIGH_PASS if model.high_pass && value <= 1 => Some(Change::HighPass(value == 1)),
+            MONITOR_OFF if monitors && value <= 1 => Some(Change::Sidetone(value == 0)),
             _ => None,
         },
         Protocol::Conexant if (first, command) == (0x03, 0x00) && value <= 1 => {
@@ -122,6 +135,22 @@ mod tests {
             other => panic!("{other:?}"),
         };
         packets(model, command).into_iter().map(bytes).collect()
+    }
+
+    #[test]
+    fn duocast_monitoring_is_inverted_and_belongs_to_that_model_only() {
+        let duocast = named("DuoCast");
+        assert_eq!(
+            sent(duocast, Command::Sidetone(true)),
+            [[0x66, 0x09, 0], [0x66, 0x89, 0]]
+        );
+        assert_eq!(
+            parse(duocast, &[0x66, 0x89, 1, 0]),
+            [Change::Sidetone(false)]
+        );
+        for name in ["SoloCast", "QuadCast 2"] {
+            assert!(sent(named(name), Command::Sidetone(true)).is_empty());
+        }
     }
 
     #[test]

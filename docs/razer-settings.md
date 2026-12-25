@@ -1,216 +1,355 @@
-# RazeNGine — ustawienia myszy i klawiatur USB
+# RazeNGine — ustawienia zapisywane w sprzęcie
 
-W karcie urządzenia wybierz **Odczytaj z urządzenia**. Po potwierdzeniu odpowiedzi HID pojawią się ustawienia danego modelu. Ruch suwaka i wybór opcji zmieniają podgląd w panelu. Dopiero **Zastosuj** wysyła ustawienia do urządzenia. Panel ponownie odczytuje sprzęt, aby sprawdzić wynik.
+Karta urządzenia sama odczytuje jego ustawienia. Zmiana w panelu pozostaje podglądem, dopóki nie klikniesz **Zapisz w urządzeniu**. Program wysyła wtedy tylko to, co się zmieniło, i ponownie odczytuje sprzęt. Po zapisie ustawienia działają bez NGineHub, także na innym komputerze.
 
-**Wczytaj początkowe** przywraca w edytorze wartości z pierwszego poprawnego odczytu w tym panelu. Aby przywrócić je także na urządzeniu, wybierz **Zastosuj**. Po zamknięciu panelu kopia początkowych ustawień znika. Urządzenie może zapamiętać wprowadzone zmiany.
+Każde podłączone urządzenie ma jeden panel. Dwa egzemplarze tego samego modelu mają osobne panele, a polecenia trafiają tylko do wybranej sztuki.
+
+Zamknij Synapse przed pierwszym odczytem. Gdy panel zgłosi nieoczekiwaną odpowiedź, wstrzymaj wspólne RGB i odczytaj ustawienia ponownie, ponieważ podświetlenie korzysta z tego samego połączenia.
+
+## Co zostaje w urządzeniu
+
+| Ustawienie | Trwałość |
+|---|---|
+| Czułość i poziomy DPI | Zapis w pamięci myszy |
+| Efekt, kolory i jasność | Zapis w pamięci urządzenia |
+| Przyciski, rolka | Zapis w pamięci myszy |
+| Uśpienie i próg baterii | Urządzenie przechowuje wartość, ale protokół nie ma osobnego polecenia trwałego zapisu |
+| Odpytywanie 2000–8000 Hz oraz 009E | Osobny zapis w pamięci po sprawdzeniu nowej wartości |
+| Odpytywanie pozostałych modeli | Źródła nie potwierdzają trwałości. Panel ostrzega o tym przy zapisie |
+| Tryb gry | Zapis w pamięci. Wyjątkiem są Huntsman V2 i V2 TKL (026B, 026C), które zapominają go po odłączeniu |
+
+Wspólne RGB i animacje z programu nie zapisują niczego w urządzeniu.
 
 ## Zakres
 
-Panel ustawień HID obejmuje 166 identyfikatorów USB z [katalogu RazeNGine](../integrations/razer/src/catalog.rs). Są to 96 identyfikatorów z osobną regulacją czułości, dwa z edytorem profili Basilisk V3 Pro i 68 z trybem gry klawiatury. Wersje przewodowe i odbiorniki mają osobne wpisy. Rozpoznanie nazwy przez Windows nie wystarcza do włączenia zapisu. Na każdym egzemplarzu wymagany jest poprawny odczyt.
+Ustawienia ma 220 z 342 identyfikatorów w [katalogu](../integrations/razer/src/catalog.rs). Wersje przewodowe i odbiorniki liczymy osobno.
 
-### Czułość i odpytywanie
+| Funkcja | Liczba identyfikatorów |
+|---|---:|
+| Bieżąca czułość | 109 |
+| Poziomy DPI | 75 |
+| Częstotliwość odpytywania | 129, w tym 11 z trwałym zapisem |
+| Podświetlenie w pamięci | 138, w tym 15 z odczytem efektu |
+| Tryb gry | 71 |
+| Stan baterii | 90 |
+| Czas do uśpienia | 76 |
+| Próg ostrzeżenia o baterii | 76 |
+| Tryb, przyspieszenie i automatyka rolki | 8 |
+| Przypisania przycisków | 6 |
 
-Suwaki X i Y zaczynają się od 100 DPI z krokiem 100 DPI. Panel zachowuje także odczytane wartości pomiędzy krokami. Dla 94 identyfikatorów dostępne są częstotliwości 125, 500 i 1000 Hz, w tym dla siedmiu również 2000, 4000 i 8000 Hz. Wyższe częstotliwości mogą zwiększyć obciążenie komputera. Dopóki użytkownik nie zmieni ustawienia, integracja zachowuje bieżącą wartość.
+Model bez ustawień jest tylko rozpoznawany i program niczego do niego nie wysyła.
 
-Kolumny XY i Poziomy podają osobne identyfikatory transakcji w zapisie szesnastkowym. Kreska oznacza brak kontrolki. W tabeli identyfikator producenta to 1532.
+### Myszy
 
-| PID | Model | Maks. DPI | XY | Maks. Hz | Poziomy |
-|---|---|---:|---|---:|---|
-| 0024 | Mamba 2012 (kabel) | 6 400 | FF | 1000 | — |
-| 0025 | Mamba 2012 (odbiornik) | 6 400 | FF | 1000 | — |
-| 0032 | Ouroboros | 8 200 | FF | 1000 | — |
-| 0034 | Taipan | 8 200 | FF | 1000 | — |
-| 003E | Naga Epic Chroma | 8 200 | FF | 1000 | — |
-| 0040 | Naga 2014 | 8 200 | FF | 1000 | — |
-| 0043 | DeathAdder Chroma | 10 000 | FF | 1000 | — |
-| 0044 | Mamba 2015 (kabel) | 16 000 | FF | 1000 | — |
-| 0045 | Mamba 2015 (odbiornik) | 16 000 | FF | 1000 | — |
-| 0046 | Mamba Tournament Edition | 16 000 | FF | — | — |
-| 0048 | Orochi | 8 200 | FF | 1000 | — |
-| 004C | Diamondback | 16 000 | FF | — | — |
-| 004F | DeathAdder 2000 | 2 000 | FF | 1000 | — |
-| 0050 | Naga Hex V2 | 16 000 | 3F | 1000 | — |
-| 0053 | Naga Chroma | 16 000 | FF | 1000 | — |
-| 0054 | DeathAdder 3500 | 3 500 | FF | 1000 | — |
-| 0059 | Lancehead 2017 (kabel) | 16 000 | 3F | 1000 | FF |
-| 005A | Lancehead 2017 (odbiornik) | 16 000 | 3F | 1000 | FF |
-| 005B | Abyssus V2 | 5 000 | FF | 1000 | — |
-| 005C | DeathAdder Elite | 16 000 | 3F | 1000 | — |
-| 005E | Abyssus 2000 | 2 000 | FF | 1000 | — |
-| 0060 | Lancehead Tournament Edition | 16 000 | 3F | 1000 | FF |
-| 0062 | Atheris | 7 200 | 1F | 1000 | FF |
-| 0064 | Basilisk | 16 000 | 3F | 1000 | — |
-| 0065 | Basilisk Essential | 6 400 | 3F | 1000 | FF |
-| 0067 | Naga Trinity | 16 000 | FF | 1000 | — |
-| 006A | Abyssus Elite D.Va Edition | 7 200 | FF | 1000 | — |
-| 006B | Abyssus Essential | 7 200 | FF | 1000 | — |
-| 006C | Mamba Elite | 16 000 | 1F | 1000 | — |
-| 006E | DeathAdder Essential | 6 400 | FF | 1000 | — |
-| 006F | Lancehead 2019 (odbiornik) | 16 000 | 3F | 1000 | FF |
-| 0070 | Lancehead 2019 (kabel) | 16 000 | 3F | 1000 | FF |
-| 0071 | DeathAdder Essential White Edition | 6 400 | FF | 1000 | — |
-| 0072 | Mamba 2018 (odbiornik) | 16 000 | 3F | 1000 | — |
-| 0073 | Mamba 2018 (kabel) | 16 000 | 3F | 1000 | — |
-| 0077 | Pro Click | 16 000 | 1F | 1000 | 1F |
-| 0078 | Viper | 16 000 | FF | 1000 | FF |
-| 007A | Viper Ultimate (kabel) | 20 000 | FF | 1000 | FF |
-| 007B | Viper Ultimate (odbiornik) | 20 000 | FF | 1000 | FF |
-| 007C | DeathAdder V2 Pro (kabel) | 20 000 | 3F | 1000 | FF |
-| 007D | DeathAdder V2 Pro (odbiornik) | 20 000 | 3F | 1000 | FF |
-| 0080 | Pro Click | 16 000 | 1F | 1000 | 1F |
-| 0083 | Basilisk X HyperSpeed | 16 000 | FF | 1000 | FF |
-| 0084 | DeathAdder V2 | 20 000 | 3F | 1000 | — |
-| 0085 | Basilisk V2 | 20 000 | 1F | 1000 | — |
-| 0086 | Basilisk Ultimate (kabel) | 20 000 | 1F | 1000 | — |
-| 0088 | Basilisk Ultimate (odbiornik) | 20 000 | 1F | 1000 | — |
-| 008A | Viper Mini | 8 500 | FF | 1000 | FF |
-| 008C | DeathAdder V2 Mini | 8 500 | 3F | 1000 | FF |
-| 008D | Naga Left Handed | 20 000 | 1F | 1000 | — |
-| 008F | Naga Pro (kabel) | 20 000 | 1F | 1000 | 1F |
-| 0090 | Naga Pro (odbiornik) | 20 000 | 1F | 1000 | 1F |
-| 0091 | Viper 8kHz | 20 000 | FF | 8000 | FF |
-| 0094 | Orochi V2 | 18 000 | 1F | 1000 | 1F |
-| 0096 | Naga X | 18 000 | 1F | 1000 | FF |
-| 0098 | DeathAdder Essential V2 | 6 400 | FF | 1000 | — |
-| 0099 | Basilisk V3 | 26 000 | 1F | 1000 | FF |
-| 009A | Pro Click Mini | 12 000 | 1F | 1000 | 1F |
-| 009C | DeathAdder V2 X HyperSpeed | 14 000 | 1F | 1000 | 1F |
-| 009E | Viper Mini Signature Edition | 30 000 | 1F | 1000 | 1F |
-| 009F | Viper Mini Signature Edition | 30 000 | 1F | 8000 | 1F |
-| 00A1 | DeathAdder V2 Lite | 8 500 | 1F | 1000 | FF |
-| 00A3 | Cobra | 8 500 | FF | 1000 | FF |
-| 00A5 | Viper V2 Pro | 30 000 | 1F | 1000 | 1F |
-| 00A6 | Viper V2 Pro | 30 000 | 1F | 1000 | 1F |
-| 00A7 | Naga Pro V2 (kabel) | 30 000 | 1F | 1000 | 1F |
-| 00A8 | Naga Pro V2 (odbiornik) | 30 000 | 1F | 1000 | 1F |
-| 00AF | Cobra Pro (kabel) | 30 000 | 1F | 1000 | 1F |
-| 00B0 | Cobra Pro (odbiornik) | 30 000 | 1F | 1000 | 1F |
-| 00B2 | DeathAdder V3 | 30 000 | 1F | 8000 | 1F |
-| 00B4 | Naga V2 HyperSpeed | 30 000 | 1F | 1000 | 1F |
-| 00B6 | DeathAdder V3 Pro | 30 000 | 1F | 1000 | 1F |
-| 00B7 | DeathAdder V3 Pro | 30 000 | 1F | 1000 | 1F |
-| 00B8 | Viper V3 HyperSpeed | 30 000 | 1F | 1000 | 1F |
-| 00B9 | Basilisk V3 X HyperSpeed | 18 000 | 1F | 1000 | 1F |
-| 00BE | DeathAdder V4 Pro | 45 000 | 1F | 8000 | 1F |
-| 00BF | DeathAdder V4 Pro | 45 000 | 1F | 8000 | 1F |
-| 00C0 | Viper V3 Pro | 35 000 | 1F | 1000 | 1F |
-| 00C1 | Viper V3 Pro | 35 000 | 1F | 8000 | 1F |
-| 00C2 | DeathAdder V3 Pro | 30 000 | 1F | 1000 | 1F |
-| 00C3 | DeathAdder V3 Pro | 30 000 | 1F | 8000 | 1F |
-| 00C4 | DeathAdder V3 HyperSpeed | 26 000 | 1F | 1000 | 1F |
-| 00C5 | DeathAdder V3 HyperSpeed | 26 000 | 1F | 1000 | 1F |
-| 00C7 | Pro Click V2 Vertical Edition | 30 000 | 1F | 1000 | 1F |
-| 00C8 | Pro Click V2 Vertical Edition | 30 000 | 1F | 1000 | 1F |
-| 00CB | Basilisk V3 35K | 35 000 | 1F | 1000 | 1F |
-| 00CC | Basilisk V3 Pro 35K (kabel) | 35 000 | 1F | 1000 | 1F |
-| 00CD | Basilisk V3 Pro 35K (odbiornik) | 35 000 | 1F | 1000 | 1F |
-| 00D0 | Pro Click V2 | 30 000 | 1F | 1000 | 1F |
-| 00D1 | Pro Click V2 | 30 000 | 1F | 1000 | 1F |
-| 00D3 | Basilisk Mobile | 18 000 | 1F | 1000 | 1F |
-| 00D4 | Basilisk Mobile | 18 000 | 1F | 1000 | 1F |
-| 00D6 | Basilisk V3 Pro 35K Phantom Green (kabel) | 35 000 | 1F | 1000 | 1F |
-| 00D7 | Basilisk V3 Pro 35K Phantom Green (odbiornik) | 35 000 | 1F | 1000 | 1F |
-| 00E7 | Naga Pro V3 (kabel) | 50 000 | 1F | 1000 | 1F |
-| 00E8 | Naga Pro V3 (odbiornik) | 50 000 | 1F | 1000 | 1F |
+| PID | Model | Maks. DPI | Poziomy | Maks. Hz | Światło | Zasilanie | Inne |
+|---|---|---:|---|---:|---|---|---|
+| 0015 | Naga | — | — | 1000 | — | — | — |
+| 001F | Naga Epic | — | — | 1000 | — | stan, uśpienie, próg | — |
+| 0020 | Abyssus 1800 | — | — | 1000 | — | — | — |
+| 0024 | Mamba 2012 (kabel) | 6 400 | — | 1000 | — | stan, uśpienie, próg | — |
+| 0025 | Mamba 2012 (odbiornik) | 6 400 | — | 1000 | — | stan, uśpienie, próg | — |
+| 002E | Naga 2012 | — | — | 1000 | — | — | — |
+| 002F | Imperator 2012 | 6 400 | — | 1000 | — | — | — |
+| 0032 | Ouroboros | 8 200 | — | 1000 | — | stan, uśpienie, próg | — |
+| 0034 | Taipan | 8 200 | — | 1000 | — | — | — |
+| 0036 | Naga Hex (Red) | — | — | 1000 | — | — | — |
+| 0037 | DeathAdder 2013 | — | — | 1000 | — | — | — |
+| 0038 | DeathAdder 1800 | — | — | 1000 | — | — | — |
+| 0039 | Orochi 2013 | 6 400 | — | 1000 | — | — | — |
+| 003E | Naga Epic Chroma | 8 200 | — | 1000 | — | stan, uśpienie, próg | — |
+| 003F | Naga Epic Chroma (Dock) | 8 200 | — | 1000 | — | stan, uśpienie, próg | — |
+| 0040 | Naga 2014 | 8 200 | — | 1000 | — | — | — |
+| 0041 | Naga Hex | — | — | 1000 | — | — | — |
+| 0042 | Abyssus 2014 | — | — | 1000 | — | — | — |
+| 0043 | DeathAdder Chroma | 10 000 | — | 1000 | — | — | — |
+| 0044 | Mamba 2015 (kabel) | 16 000 | — | 1000 | — | stan, uśpienie, próg | — |
+| 0045 | Mamba 2015 (odbiornik) | 16 000 | — | 1000 | — | stan, uśpienie, próg | — |
+| 0046 | Mamba Tournament Edition | 16 000 | — | — | — | — | — |
+| 0048 | Orochi | 8 200 | — | 1000 | — | uśpienie, próg | — |
+| 004C | Diamondback | 16 000 | — | — | — | — | — |
+| 004F | DeathAdder 2000 | 2 000 | — | 1000 | — | — | — |
+| 0050 | Naga Hex V2 | 16 000 | — | 1000 | — | — | — |
+| 0053 | Naga Chroma | 16 000 | — | 1000 | — | — | — |
+| 0054 | DeathAdder 3500 | 3 500 | — | 1000 | — | — | — |
+| 0059 | Lancehead 2017 (kabel) | 16 000 | tak | 1000 | efekt i jasność | stan, uśpienie, próg | — |
+| 005A | Lancehead 2017 (odbiornik) | 16 000 | tak | 1000 | efekt i jasność | stan, uśpienie, próg | — |
+| 005B | Abyssus V2 | 5 000 | — | 1000 | — | — | — |
+| 005C | DeathAdder Elite | 16 000 | — | 1000 | efekt i jasność | — | — |
+| 005E | Abyssus 2000 | 2 000 | — | 1000 | — | — | — |
+| 005F | DeathAdder 2000 | 2 000 | — | 1000 | — | — | — |
+| 0060 | Lancehead Tournament Edition | 16 000 | tak | 1000 | efekt z odczytem i jasność | — | — |
+| 0062 | Atheris | 7 200 | tak | 1000 | — | stan, uśpienie, próg | — |
+| 0064 | Basilisk | 16 000 | — | 1000 | efekt z odczytem i jasność | — | — |
+| 0065 | Basilisk Essential | 6 400 | tak | 1000 | efekt i jasność | — | — |
+| 0067 | Naga Trinity | 16 000 | — | 1000 | — | — | — |
+| 006A | Abyssus Elite D.Va Edition | 7 200 | — | 1000 | efekt i jasność | — | — |
+| 006B | Abyssus Essential | 7 200 | — | 1000 | efekt i jasność | — | — |
+| 006C | Mamba Elite | 16 000 | — | 1000 | efekt i jasność | — | — |
+| 006E | DeathAdder Essential | 6 400 | — | 1000 | efekt i jasność | — | — |
+| 006F | Lancehead 2019 (odbiornik) | 16 000 | tak | 1000 | efekt i jasność | stan, uśpienie, próg | — |
+| 0070 | Lancehead 2019 (kabel) | 16 000 | tak | 1000 | efekt i jasność | stan, uśpienie, próg | — |
+| 0071 | DeathAdder Essential White Edition | 6 400 | — | 1000 | efekt i jasność | — | — |
+| 0072 | Mamba 2018 (odbiornik) | 16 000 | — | 1000 | efekt i jasność | stan, uśpienie, próg | — |
+| 0073 | Mamba 2018 (kabel) | 16 000 | — | 1000 | efekt i jasność | stan, uśpienie, próg | — |
+| 0077 | Pro Click | 16 000 | tak | 1000 | — | stan, uśpienie, próg | — |
+| 0078 | Viper | 16 000 | tak | 1000 | efekt i jasność | — | — |
+| 007A | Viper Ultimate (kabel) | 20 000 | tak | 1000 | efekt i jasność | stan, uśpienie, próg | — |
+| 007B | Viper Ultimate (odbiornik) | 20 000 | tak | 1000 | efekt i jasność | stan, uśpienie, próg | — |
+| 007C | DeathAdder V2 Pro (kabel) | 20 000 | tak | 1000 | efekt i jasność | stan, uśpienie, próg | — |
+| 007D | DeathAdder V2 Pro (odbiornik) | 20 000 | tak | 1000 | efekt i jasność | stan, uśpienie, próg | — |
+| 0080 | Pro Click | 16 000 | tak | 1000 | — | stan, uśpienie, próg | — |
+| 0083 | Basilisk X HyperSpeed | 16 000 | tak | 1000 | — | stan, uśpienie, próg | — |
+| 0084 | DeathAdder V2 | 20 000 | — | 1000 | efekt i jasność | — | — |
+| 0085 | Basilisk V2 | 20 000 | — | 1000 | efekt i jasność | — | — |
+| 0086 | Basilisk Ultimate (kabel) | 20 000 | — | 1000 | efekt i jasność | stan, uśpienie, próg | — |
+| 0088 | Basilisk Ultimate (odbiornik) | 20 000 | — | 1000 | efekt i jasność | stan, uśpienie, próg | — |
+| 008A | Viper Mini | 8 500 | tak | 1000 | efekt i jasność | — | — |
+| 008C | DeathAdder V2 Mini | 8 500 | tak | 1000 | efekt i jasność | — | — |
+| 008D | Naga Left Handed | 20 000 | — | 1000 | efekt i jasność | — | — |
+| 008F | Naga Pro (kabel) | 20 000 | tak | 1000 | efekt i jasność | stan, uśpienie, próg | — |
+| 0090 | Naga Pro (odbiornik) | 20 000 | tak | 1000 | efekt i jasność | stan, uśpienie, próg | — |
+| 0091 | Viper 8kHz | 20 000 | tak | 8000 | efekt i jasność | — | — |
+| 0094 | Orochi V2 | 18 000 | tak | 1000 | — | stan, uśpienie, próg | — |
+| 0095 | Orochi V2 (Bluetooth) | 18 000 | tak | 1000 | — | stan, uśpienie, próg | — |
+| 0096 | Naga X | 18 000 | tak | 1000 | efekt i jasność | — | — |
+| 0098 | DeathAdder Essential V2 | 6 400 | — | 1000 | efekt i jasność | — | — |
+| 0099 | Basilisk V3 | 26 000 | tak | 1000 | efekt i jasność | — | rolka |
+| 009A | Pro Click Mini | 12 000 | tak | 1000 | — | stan, uśpienie, próg | — |
+| 009C | DeathAdder V2 X HyperSpeed | 14 000 | tak | 1000 | — | stan, uśpienie, próg | — |
+| 009E | Viper Mini Signature Edition | 30 000 | tak | 1000 | — | stan, uśpienie, próg | — |
+| 009F | Viper Mini Signature Edition | 30 000 | tak | 8000 | — | stan, uśpienie, próg | — |
+| 00A1 | DeathAdder V2 Lite | 8 500 | tak | 1000 | efekt i jasność | — | — |
+| 00A3 | Cobra | 8 500 | tak | 1000 | efekt i jasność | — | — |
+| 00A5 | Viper V2 Pro | 30 000 | tak | 1000 | — | stan, uśpienie, próg | — |
+| 00A6 | Viper V2 Pro | 30 000 | tak | 1000 | — | stan, uśpienie, próg | — |
+| 00A7 | Naga Pro V2 (kabel) | 30 000 | tak | 1000 | efekt z odczytem i jasność | stan, uśpienie, próg | — |
+| 00A8 | Naga Pro V2 (odbiornik) | 30 000 | tak | 1000 | efekt z odczytem i jasność | stan, uśpienie, próg | przyciski |
+| 00AA | Basilisk V3 Pro (kabel) | 30 000 | tak | 1000 | efekt z odczytem i jasność | stan, uśpienie, próg | rolka, przyciski |
+| 00AB | Basilisk V3 Pro (odbiornik) | 30 000 | tak | 1000 | efekt z odczytem i jasność | stan, uśpienie, próg | rolka, przyciski |
+| 00AF | Cobra Pro (kabel) | 30 000 | tak | 1000 | efekt i jasność | stan, uśpienie, próg | — |
+| 00B0 | Cobra Pro (odbiornik) | 30 000 | tak | 1000 | efekt i jasność | stan, uśpienie, próg | — |
+| 00B2 | DeathAdder V3 | 30 000 | tak | 8000 | — | — | — |
+| 00B3 | HyperPolling Wireless Dongle | 30 000 | tak | 8000 | — | stan, uśpienie, próg | — |
+| 00B4 | Naga V2 HyperSpeed | 30 000 | tak | 1000 | — | stan, uśpienie, próg | — |
+| 00B6 | DeathAdder V3 Pro | 30 000 | tak | 1000 | — | stan, uśpienie, próg | — |
+| 00B7 | DeathAdder V3 Pro | 30 000 | tak | 1000 | — | stan, uśpienie, próg | — |
+| 00B8 | Viper V3 HyperSpeed | 30 000 | tak | 1000 | — | stan, uśpienie, próg | — |
+| 00B9 | Basilisk V3 X HyperSpeed | 18 000 | tak | 1000 | efekt z odczytem i jasność | stan, uśpienie, próg | przyciski |
+| 00BE | DeathAdder V4 Pro | 45 000 | tak | 8000 | — | stan, uśpienie, próg | — |
+| 00BF | DeathAdder V4 Pro | 45 000 | tak | 8000 | — | stan, uśpienie, próg | — |
+| 00C0 | Viper V3 Pro | 35 000 | tak | 1000 | — | stan, uśpienie, próg | — |
+| 00C1 | Viper V3 Pro | 35 000 | tak | 8000 | — | stan, uśpienie, próg | — |
+| 00C2 | DeathAdder V3 Pro | 30 000 | tak | 1000 | — | stan, uśpienie, próg | — |
+| 00C3 | DeathAdder V3 Pro | 30 000 | tak | 8000 | — | stan, uśpienie, próg | — |
+| 00C4 | DeathAdder V3 HyperSpeed | 26 000 | tak | 1000 | — | stan, uśpienie, próg | — |
+| 00C5 | DeathAdder V3 HyperSpeed | 26 000 | tak | 1000 | — | stan, uśpienie, próg | — |
+| 00C7 | Pro Click V2 Vertical Edition | 30 000 | tak | 1000 | efekt i jasność | stan, uśpienie, próg | — |
+| 00C8 | Pro Click V2 Vertical Edition | 30 000 | tak | 1000 | efekt i jasność | stan, uśpienie, próg | — |
+| 00CB | Basilisk V3 35K | 35 000 | tak | 1000 | efekt z odczytem i jasność | — | rolka, przyciski |
+| 00CC | Basilisk V3 Pro 35K (kabel) | 35 000 | tak | 1000 | efekt i jasność | stan, uśpienie, próg | rolka |
+| 00CD | Basilisk V3 Pro 35K (odbiornik) | 35 000 | tak | 1000 | efekt i jasność | stan, uśpienie, próg | rolka |
+| 00D0 | Pro Click V2 | 30 000 | tak | 1000 | efekt i jasność | stan, uśpienie, próg | — |
+| 00D1 | Pro Click V2 | 30 000 | tak | 1000 | efekt i jasność | stan, uśpienie, próg | — |
+| 00D3 | Basilisk Mobile | 18 000 | tak | 1000 | — | stan, uśpienie, próg | — |
+| 00D4 | Basilisk Mobile | 18 000 | tak | 1000 | — | stan, uśpienie, próg | — |
+| 00D6 | Basilisk V3 Pro 35K Phantom Green (kabel) | 35 000 | tak | 1000 | efekt i jasność | stan, uśpienie, próg | rolka |
+| 00D7 | Basilisk V3 Pro 35K Phantom Green (odbiornik) | 35 000 | tak | 1000 | efekt i jasność | stan, uśpienie, próg | rolka |
+| 00DA | Cobra HyperSpeed (kabel) | 26 000 | tak | 1000 | efekt i jasność | stan, uśpienie, próg | — |
+| 00DB | Cobra HyperSpeed (odbiornik) | 26 000 | tak | 1000 | efekt i jasność | stan, uśpienie, próg | — |
+| 00DE | Viper V3 Pro SE (kabel) | 35 000 | tak | 1000 | — | stan, uśpienie, próg | — |
+| 00DF | Viper V3 Pro SE (odbiornik) | 35 000 | tak | 1000 | — | stan, uśpienie, próg | — |
+| 00E0 | Orochi V2 (2026) | 18 000 | tak | 1000 | — | stan, uśpienie, próg | — |
+| 00E5 | Viper V4 Pro (kabel) | 50 000 | tak | 8000 | — | stan, uśpienie, próg | — |
+| 00E6 | Viper V4 Pro (odbiornik) | 50 000 | tak | 8000 | — | stan, uśpienie, próg | — |
+| 00E7 | Naga Pro V3 (kabel) | 50 000 | tak | 1000 | efekt z odczytem i jasność | stan, uśpienie | — |
+| 00E8 | Naga Pro V3 (odbiornik) | 50 000 | tak | 1000 | efekt z odczytem i jasność | stan, uśpienie | przyciski |
+| 00EA | Basilisk V4 HyperSpeed (odbiornik) | 32 000 | tak | 1000 | efekt z odczytem i jasność | stan, uśpienie, próg | — |
+| 00EB | Basilisk V4 HyperSpeed (kabel) | 32 000 | tak | 1000 | efekt z odczytem i jasność | stan, uśpienie, próg | — |
 
-Identyfikatory i zakresy wynikają z [tabeli urządzeń OpenRazer](https://github.com/openrazer/openrazer/blob/master/driver/razermouse_driver.h) oraz [deklaracji funkcji i maksymalnej czułości poszczególnych modeli](https://github.com/openrazer/openrazer/blob/master/daemon/openrazer_daemon/hardware/mouse.py). Dla DeathAdder V3 Pro przyjęto niższy limit [30 000 DPI ze specyfikacji Razer](https://mysupport.razer.com/app/answers/detail/a_id/20273). Dla Naga V3 Pro wykorzystano [raporty z odbiornika](https://github.com/gh123man/OpenSnek/blob/main/docs/protocol/USB_PROTOCOL.md#L992-L1017) i [oddzielne pomiary przewodowe](https://github.com/gh123man/OpenSnek/blob/main/captures/usb/2026-10-18-naga-v3-pro-wired/README.md).
+W kolumnie Zasilanie „stan” to procent baterii, a „próg” to poziom, od którego mysz ostrzega o rozładowaniu.
 
-### Poziomy DPI
+### Pozostałe urządzenia
 
-Dla 62 PID z tabeli dostępna jest osobna karta **Poziomy DPI**. Wybierz **Odczytaj z urządzenia** w tej karcie. Edytor zachowuje liczbę poziomów od 1 do 5, ich identyfikatory oraz bieżący poziom. Zapis dotyczy tabeli w pamięci 01, która na myszach wieloprofilowych może odpowiadać pierwszemu profilowi. Po zmianie czułości lub przełączeniu profilu odczytaj wartości ponownie. Niepełna, niejednoznaczna tabela, niezerowe dane poza nią lub zmiana układu w trakcie edycji blokują zapis.
+| PID | Model | Maks. Hz | Światło | Bateria | Tryb gry |
+|---|---|---:|---|---|---|
+| 0068 | Firefly Hyperflux | — | efekt i jasność | — | — |
+| 007E | Mouse Dock Chroma | — | efekt i jasność | — | — |
+| 00A4 | Mouse Dock Pro | — | efekt z odczytem i jasność | — | — |
+| 00F1 | Mouse Dock V2 Pro | — | efekt i jasność | — | — |
+| 010D | BlackWidow Ultimate 2012 | — | — | — | tak |
+| 010E | BlackWidow Stealth Edition | — | — | — | tak |
+| 010F | Anansi | — | — | — | tak |
+| 0118 | DeathStalker (Essential) | — | — | — | tak |
+| 011A | BlackWidow Ultimate 2013 | — | — | — | tak |
+| 011B | BlackWidow Stealth | — | — | — | tak |
+| 011C | BlackWidow Tournament Edition 2014 | — | — | — | tak |
+| 0202 | DeathStalker Expert | — | — | — | tak |
+| 0203 | BlackWidow Chroma | — | — | — | tak |
+| 0204 | DeathStalker Chroma | — | — | — | tak |
+| 0209 | BlackWidow Chroma Tournament Edition | — | — | — | tak |
+| 0211 | BlackWidow Overwatch | — | — | — | tak |
+| 0214 | BlackWidow Ultimate 2016 | — | — | — | tak |
+| 0216 | BlackWidow X Chroma | — | — | — | tak |
+| 0217 | BlackWidow X Ultimate | — | — | — | tak |
+| 021A | BlackWidow X Chroma Tournament Edition | — | — | — | tak |
+| 021E | Ornata Chroma | — | efekt i jasność | — | tak |
+| 021F | Ornata | — | efekt i jasność | — | tak |
+| 0221 | BlackWidow Chroma V2 | — | — | — | tak |
+| 0226 | Huntsman Elite | — | efekt i jasność | — | tak |
+| 0227 | Huntsman | — | efekt i jasność | — | tak |
+| 0228 | BlackWidow Elite | — | efekt i jasność | — | tak |
+| 022A | Cynosa Chroma | — | efekt i jasność | — | tak |
+| 022B | Tartarus V2 | — | efekt i jasność | — | tak |
+| 022C | Cynosa Chroma Pro | — | efekt i jasność | — | tak |
+| 0235 | BlackWidow Lite | — | efekt i jasność | — | tak |
+| 0237 | BlackWidow Essential | — | efekt i jasność | — | tak |
+| 023F | Cynosa Lite | — | efekt i jasność | — | tak |
+| 0241 | BlackWidow 2019 | — | efekt i jasność | — | tak |
+| 0243 | Huntsman Tournament Edition | — | efekt i jasność | — | tak |
+| 0244 | Tartarus Pro | — | efekt z odczytem i jasność | — | — |
+| 024E | BlackWidow V3 | — | efekt i jasność | — | tak |
+| 0257 | Huntsman Mini | — | efekt z odczytem i jasność | — | tak |
+| 0258 | BlackWidow V3 Mini (kabel) | — | efekt i jasność | tak | tak |
+| 025A | BlackWidow V3 Pro (kabel) | — | efekt i jasność | tak | tak |
+| 025C | BlackWidow V3 Pro (odbiornik) | — | efekt i jasność | tak | tak |
+| 025D | Ornata Chroma V2 | — | efekt i jasność | — | tak |
+| 025E | Cynosa Chroma V2 | — | efekt i jasność | — | tak |
+| 0266 | Huntsman V2 Analog | — | efekt | — | tak |
+| 0269 | Huntsman Mini (JP) | — | efekt i jasność | — | tak |
+| 026B | Huntsman V2 TKL | 8000 | efekt i jasność | — | tak |
+| 026C | Huntsman V2 | 8000 | efekt i jasność | — | tak |
+| 0271 | BlackWidow V3 Mini (odbiornik) | — | efekt i jasność | tak | tak |
+| 0282 | Huntsman Mini Analog | — | efekt | — | tak |
+| 0287 | BlackWidow V4 | 8000 | efekt i jasność | — | tak |
+| 028D | BlackWidow V4 Pro | 8000 | efekt i jasność | — | tak |
+| 028F | Ornata V3 | — | efekt i jasność | — | tak |
+| 0290 | DeathStalker V2 Pro (odbiornik) | — | efekt i jasność | tak | tak |
+| 0292 | DeathStalker V2 Pro (kabel) | — | efekt i jasność | tak | tak |
+| 0293 | BlackWidow V4 X | — | efekt i jasność | — | tak |
+| 0294 | Ornata V3 X | — | efekt i jasność | — | tak |
+| 0295 | DeathStalker V2 | — | efekt i jasność | — | tak |
+| 0296 | DeathStalker V2 Pro TKL (odbiornik) | — | efekt i jasność | tak | tak |
+| 0298 | DeathStalker V2 Pro TKL (kabel) | — | efekt i jasność | tak | tak |
+| 02A1 | Ornata V3 Rev2 | — | efekt i jasność | — | tak |
+| 02A2 | Ornata V3 X Rev2 | — | efekt i jasność | — | tak |
+| 02A3 | Ornata V3 TKL | — | efekt i jasność | — | tak |
+| 02A5 | BlackWidow V4 75% (kabel) | 8000 | efekt i jasność | — | tak |
+| 02A6 | Huntsman V3 Pro | — | efekt | — | tak |
+| 02A7 | Huntsman V3 Pro TKL White | — | efekt i jasność | — | tak |
+| 02B0 | Huntsman V3 Pro Mini | — | efekt | — | tak |
+| 02B9 | BlackWidow V4 Mini Hyperspeed | — | efekt i jasność | tak | tak |
+| 02BA | BlackWidow V4 Mini Hyperspeed | — | efekt i jasność | tak | tak |
+| 02CD | Joro | — | efekt i jasność | tak | tak |
+| 02CF | Huntsman V3 Pro 8KHz | — | efekt | — | tak |
+| 02D2 | BlackWidow V4 Low Profile TKL (odbiornik) | 1000 | efekt i jasność | tak | tak |
+| 02D4 | BlackWidow V4 Low Profile TKL (kabel) | 1000 | efekt i jasność | tak | tak |
+| 02D5 | BlackWidow V4 TKL (odbiornik) | 1000 | efekt i jasność | tak | tak |
+| 02D7 | BlackWidow V4 TKL (kabel) | 1000 | efekt i jasność | tak | tak |
+| 02E3 | Reclusa X Mini 65% | — | efekt i jasność | — | tak |
+| 02EA | Huntsman V3 HE Magnetic TKL 8KHz | — | efekt | — | tak |
+| 0517 | Nommo Chroma | — | efekt i jasność | — | — |
+| 0518 | Nommo Pro | — | efekt i jasność | — | — |
+| 0A24 | BlackWidow V3 TKL | — | efekt i jasność | — | tak |
+| 0C01 | Goliathus | — | efekt i jasność | — | — |
+| 0C02 | Goliathus Extended | — | efekt i jasność | — | — |
+| 0C04 | Firefly V2 | — | efekt i jasność | — | — |
+| 0C05 | Strider Chroma | — | efekt i jasność | — | — |
+| 0C06 | Goliathus Chroma 3XL | — | efekt i jasność | — | — |
+| 0C08 | Firefly V2 Pro | — | efekt i jasność | — | — |
+| 0F08 | Base Station Chroma | — | efekt i jasność | — | — |
+| 0F09 | Chroma HDK | — | efekt i jasność | — | — |
+| 0F0D | Laptop Stand Chroma | — | efekt i jasność | — | — |
+| 0F12 | Raptor 27 | — | efekt i jasność | — | — |
+| 0F13 | Lian Li O11 Dynamic | — | efekt i jasność | — | — |
+| 0F17 | Tomahawk ATX | — | efekt i jasność | — | — |
+| 0F19 | Kraken Kitty Edition | — | efekt i jasność | — | — |
+| 0F1A | Core X | — | efekt i jasność | — | — |
+| 0F1D | Mouse Bungee V3 Chroma | — | efekt i jasność | — | — |
+| 0F1F | Chroma Addressable RGB Controller | — | efekt i jasność | — | — |
+| 0F20 | Base Station V2 Chroma | — | efekt i jasność | — | — |
+| 0F26 | Charging Pad Chroma | — | efekt i jasność | — | — |
+| 0F28 | Raptor 27 (165 Hz) | — | efekt i jasność | — | — |
+| 0F2B | Laptop Stand Chroma V2 | — | efekt i jasność | — | — |
 
-Dla tych myszy [sterownik OpenRazer określa transakcje oddzielnie dla tabel DPI](https://github.com/openrazer/openrazer/blob/master/driver/razermouse_driver.c#L2980-L3252). [Format poleceń](https://github.com/openrazer/openrazer/blob/master/driver/razerchromacommon.c#L1185-L1225) obejmuje 38 bajtów. W każdej pozycji przechowywane są numer, wartości X i Y oraz dwa bajty zarezerwowane. Dwa dodatkowe PID Basilisk V3 Pro mają osobny edytor aktywnego profilu, opisany poniżej.
+## Czułość i odpytywanie
 
-### Tryb gry klawiatury
+Osie X i Y ustawisz osobno, od 100 DPI co 50 DPI. Gdy mysz ma tabelę poziomów, panel pokazuje wszystkie jej pozycje i wybór aktywnej. Zapis zachowuje ich liczbę i numery nadane przez mysz. Zmiana aktywnego poziomu ustawia od razu także bieżącą czułość. Tabeli z nieznanymi danymi nie edytujemy. Panel pokazuje wtedy samą bieżącą czułość. Basilisk V3 Pro i V4 HyperSpeed wymagają kompletu pięciu poziomów.
 
-Oznaczenie MI to numer interfejsu USB. Model po numerze PID można znaleźć w [katalogu](../integrations/razer/src/catalog.rs). Listę ograniczono do modeli o zgodnym [zestawie funkcji klawiatur](https://github.com/openrazer/openrazer/blob/master/daemon/openrazer_daemon/hardware/keyboards.py) i [identyfikatorach urządzeń](https://github.com/openrazer/openrazer/blob/master/driver/razerkbd_driver.h).
+DeathAdder V3 Pro ma limit [30 000 DPI ze specyfikacji Razer](https://mysupport.razer.com/app/answers/detail/a_id/20273). Basilisk V4 HyperSpeed ograniczamy do 32 000 DPI, bo wyższych wartości [nie sprawdzono w osi pionowej](https://github.com/gh123man/OpenSnek/blob/main/docs/research/BASILISK_V4_HYPERSPEED_USB.md).
 
-| MI | Czas oczekiwania | PID USB dla VID 1532 |
+## Podświetlenie
+
+Efekt obejmuje wszystkie strefy urządzenia naraz. Lista zawiera tylko efekty, które źródła przypisują danemu modelowi. Efekt nieznany panelowi, dwukolorowy albo różny w poszczególnych strefach widnieje jako **Inne, z urządzenia** i pozostaje bez zmian, dopóki nie wybierzesz innego.
+
+Większość urządzeń przyjmuje efekt, ale nie potrafi go odczytać. Panel zaznacza to i pokazuje ostatnio zapisaną wartość. Takiego zapisu nie da się potwierdzić odczytem. Odczyt efektu jest opisany dla 0060, 0064, 00A4, 00A7, 00A8, 00AA, 00AB, 00B9, 00CB, 00E7, 00E8, 00EA, 00EB, 0244 i 0257.
+
+- Huntsman V3 Pro TKL, V3 Pro 8KHz i V3 HE (02A7, 02CF, 02EA) zapisują światło w aktywnym profilu, dlatego najpierw pytamy o jego numer.
+- Mouse Dock Pro (00A4) odpowiada tylko na transakcję FF.
+- Charging Pad Chroma (0F26) przed zapisem wraca z trybu sterowania przez program do własnych efektów.
+- Jasności nie ma tam, gdzie źródła odczytują ją innym poleceniem niż zapisują: 0266, 0282, 02A6, 02B0, 02CF, 02EA.
+- Starsze klawiatury, Blade, Core i Chroma Mug Holder używają innego formatu efektów. Źródła nie mówią, czy zostaje on w pamięci, więc go nie wysyłamy.
+
+## Dodatkowe przyciski myszy
+
+| Model i PID | Przyciski | Miejsce zapisu |
 |---|---|---|
-| 01 | 1 ms | 010D, 010E, 0118, 011A, 011B, 011C, 0202, 0203, 0204, 0209, 0211, 0214, 0216, 0217, 021A, 021E, 021F, 0221, 0226, 0227, 0228, 022A, 022B, 022C, 0235, 0237, 023F, 0241, 025E, 0294, 02A2 |
-| 02 | 1 ms | 010F, 0243, 0257, 025A, 025D, 0269, 028F, 0293, 02A1, 02A3, 0A24 |
-| 02 | 5 ms | 025C, 0290, 0296, 02D2, 02D5 |
-| 03 | 1 ms | 024E, 0258, 0266, 026B, 026C, 0282, 0287, 028D, 0292, 0295, 0298, 02A5, 02A6, 02A7, 02B0, 02B9, 02CF, 02D4, 02D7 |
-| 03 | 5 ms | 0271, 02BA |
+| Basilisk V3 Pro 00AA, 00AB | Kliknięcie rolką, oba boczne, łopatka DPI, przechylenia rolki, przycisk DPI | Aktywny profil |
+| Basilisk V3 X HyperSpeed 00B9 | Kliknięcie rolką, oba boczne, Hypershift, przycisk DPI | Pamięć 1 |
+| Basilisk V3 35K 00CB | Łopatka DPI | Pamięć 1 |
+| Naga V2 Pro 00A8 | Tylny boczny, przechylenie w lewo, przycisk 1 na panelu 12 oraz 4 i 6 na panelu 6 | Profil 1 |
+| Naga V3 Pro 00E8 | Kliknięcie rolką, oba boczne, przechylenia i wszystkie przyciski paneli 6 oraz 12 | Profil 1 |
 
-Przełącznik steruje sprzętowym stanem trybu gry, odczytywanym przez polecenie diody Game. Zachowanie klawiszy po włączeniu zależy od firmware klawiatury.
+Do przycisku przypiszesz funkcję myszy albo jeden ze 104 klawiszy, w tym F13–F24, razem z Ctrl, Shift, Alt, Win lub AltGr. Na przykład Ctrl+C to klawisz C z wybranym Ctrl. **Fabryczne** przywraca fabryczne bajty, jeśli je znamy.
 
-### Dodatkowe przyciski myszy
-
-Wybierz przycisk fizyczny w karcie **Dodatkowe przyciski myszy**, odczytaj przypisanie, wybierz nową funkcję i użyj **Zastosuj**. Karta odpytuje tylko ten przycisk. **Wczytaj początkowe** przywraca w edytorze pierwsze odczytane przypisanie danego przycisku w tym profilu. Odczytane makra i nieznane bloki są chronione przed nadpisaniem. Przycisk lewy, prawy i przełącznik profilu pozostają poza edytorem.
-
-| Model i PID | Dostępne przyciski | Miejsce zapisu |
-|---|---|---|
-| Basilisk V3 Pro 00AA, 00AB | Kliknięcie rolką, łopatka DPI, przechylenie w lewo i prawo, górny przycisk DPI. Dwa boczne przyciski są w karcie pamięci | Aktywny profil 1–5 |
-| Basilisk V3 X HyperSpeed 00B9 | Kliknięcie rolką, oba boczne przyciski, Hypershift i górny przycisk DPI | Pamięć 01 |
-| Basilisk V3 35K 00CB | Łopatka DPI | Pamięć 01 |
-| Naga V2 Pro 00A8, odbiornik | Tylny przycisk boczny, przechylenie w lewo, przycisk 1 na panelu 12 oraz przyciski 4 i 6 na panelu 6 | Profil 1, gdy jest aktywny |
-| Naga V3 Pro 00E8, odbiornik | Kliknięcie rolką, dwa przyciski boczne, obydwa przechylenia i przyciski paneli 6 oraz 12 | Profil 1, gdy jest aktywny |
-
-Przed użyciem paneli Naga przełącz mysz na pierwszy profil. Wybierz numer na panelu, który chcesz skonfigurować. Aplikacja nie wykrywa zamontowanej płytki. Dla Basilisk V3 X odróżnia odpowiedzi o długości 9 i 10 bajtów, a dla pozostałych wymaga 10 bajtów. Przy innych układach warstwy Hypershift zapis jest wstrzymany. Przyciski wymagają dokładnego potwierdzenia zapisu oraz zgodnego odczytu. Nie wysyłamy drugiej kopii do warstwy tymczasowej. Zależnie od firmware zmianę można zauważyć dopiero po przełączeniu profilu.
-
-Dane pochodzą z [pomiarów gniazd i warstw przypisań Basilisk](https://github.com/gh123man/OpenSnek/blob/main/docs/protocol/USB_PROTOCOL.md#L179-L260), [prób zmiany i przywracania Naga V2 Pro](https://github.com/gh123man/OpenSnek/blob/main/docs/protocol/USB_PROTOCOL.md#L918-L943) i [odczytów oraz prób powtórnego zapisu na Naga V3 Pro](https://github.com/gh123man/OpenSnek/blob/main/docs/protocol/USB_PROTOCOL.md#L992-L1017). W przypadku V3 Pro pominięto gniazdo 6A, które po kilku próbach potrafiło przestać odpowiadać.
-
-### Własny klawisz lub skrót w pamięci myszy
-
-W **Dodatkowych przyciskach myszy** oraz w sekcjach bocznych przycisków **Pamięci myszy** na Basilisk V3 Pro dostępny jest ten sam edytor. Wybierz przycisk i odczytaj jego ustawienie. Z listy **Klawisz lub skrót** wybierz jedną z 104 pozycji. Następnie możesz włączyć dowolną kombinację lewego i prawego Ctrl, Shift, Alt i Win. Zobaczysz pełny skrót przed użyciem **Zastosuj**. Lewy i prawy modyfikator mają osobne przełączniki. Wyłączenie wszystkich pozostawia pojedynczy klawisz.
-
-Na początku listy są F13–F24, np. dla 12 przycisków panelu Naga. Jeśli przypiszesz F13 do jednego z nich, program docelowy musi przyjmować F13. Dostępne są również F1–F12, litery, cyfry, znaki, nawigacja i blok numeryczny. Układ systemowy wpływa na znaki. Mysz przechowuje kod pozycji HID. Odczyt potwierdza zapis bloku w pamięci. Skutek naciśnięcia zależy od firmware, systemu i aplikacji.
-
-[Format skrótów z raportów Razer](https://github.com/gh123man/OpenSnek/blob/main/docs/protocol/USB_PROTOCOL.md#L223-L263) zawiera klasę 02, długość 02, maskę ośmiu modyfikatorów, kod klawisza i trzy zera. Przykład Ctrl+Shift+T ma maskę 03 i klawisz 17, zgodnie z [pomiarem na Basilisk V3 Pro](https://github.com/kev-landry/basilisk-configurator/blob/main/docs/protocol.md#L69-L72). F13–F24 odpowiadają kodom 68–73 ze [specyfikacji USB HID Keyboard/Keypad](https://usb.org/sites/default/files/hut1_3_0.pdf#page=92). [Test użytkownika Naga V3 Pro z odbiornikiem 00E8](https://github.com/A1mAssist/OpenSynapse/issues/55) potwierdził działanie tych klawiszy w innym narzędziu.
-
-Edytor zachowuje krótsze fabryczne bloki cyfr i znaków na bocznych panelach Naga. **Wczytaj początkowe** przywraca oryginalny format co do bajtu. Nierozpoznane kody, samodzielne modyfikatory, turbo, makra oraz bloki z dodatkowymi danymi pozostają chronione przed nadpisaniem. Zmiana wymaga ponownego odczytu tego samego przycisku w tym samym profilu. Po zapisie porównujemy cały blok z odczytem kontrolnym.
+Makr i nieznanych funkcji nie da się nadpisać. Lewy i prawy przycisk, przełącznik profilu oraz warstwa Hypershift pozostają bez zmian. Panel nie wie, która płytka Naga jest zamontowana, dlatego pokazuje przyciski obu. Gdy mysz Naga ma aktywny inny profil niż pierwszy, przyciski są ukryte. Na Naga V3 Pro pomijamy gniazdo 6A, bo po kilku próbach potrafiło przestać odpowiadać.
 
 ## Pamięć myszy Basilisk V3 Pro
 
-Panel **Pamięć myszy** jest dostępny dla połączenia przewodowego `1532:00AA` i odbiornika HyperSpeed `1532:00AB`. Po odczycie widoczny jest numer aktywnego profilu. Zmiany dotyczą ustawień przechowywanych przez mysz. Po zamknięciu huba mogą nadal działać.
+Mysz po kablu (00AA) i przez odbiornik (00AB) ma do pięciu profili. Panel zapisuje czułość, przyciski, rolkę i światło w aktywnym. Przełącznik profili pojawia się, gdy nie masz niezapisanych zmian. Numery mogą nie być kolejne, na przykład 1 i 3. Wybór pustego miejsca kończy się komunikatem, a mysz pozostaje na dotychczasowym profilu. Profili nie tworzymy ani nie usuwamy.
 
-1. Wybierz **Profil**. Lista zawiera wyłącznie profile zgłoszone jako zajęte, np. 1 i 3. Zaznacz numer i wybierz **Zastosuj**. Po przełączeniu panel odczyta nowe przypisania i poziomy czułości.
-2. Wybierz **Tylny przycisk boczny** lub **Przedni przycisk boczny**. Dostępne są nawigacja wstecz i dalej, środkowy przycisk, przewijanie, Ctrl+C i Ctrl+V oraz cykliczna zmiana DPI lub profilu. Wybierz funkcję i użyj **Zastosuj**. Zapis dotyczy jednego przycisku w zwykłej warstwie. Warstwa Hypershift, przyciski główne, makra i nierozpoznane funkcje są chronione przed nadpisaniem.
-3. W **Poziomach DPI** ustaw osobno czułość X i Y dla pięciu poziomów. **Zastosuj** zapisuje całą tabelę. Zmiana aktywnego poziomu może natychmiast wpłynąć na ruch kursora. Edycja wymaga pięciu poprawnych wierszy. Mysz zachowuje identyfikatory poziomów i wybór aktywnego wiersza.
+## Czego nie zapisujemy
 
-Przejście do innej sekcji odrzuca niezastosowane zmiany. **Wczytaj początkowe** przywraca w edytorze pierwsze odczytane wartości wybranej sekcji osobno dla każdego profilu. W sekcji **Profil** wskazuje profil aktywny przy pierwszym odczycie. Utworzenie i usunięcie profilu, zapis metadanych oraz sterowanie przez Bluetooth są poza zakresem tego panelu.
-
-| Operacja w pamięci, transakcja 1F | Odczyt | Zmiana | Kontrola |
-|---|---|---|---|
-| Liczba i lista przypisanych profili | 05/80 i 05/81 | — | Pojemność 5, od 1 do 5 różnych zajętych numerów |
-| Aktywny profil | 05/84 | 05/04 | Echo numeru w odpowiedzi i ponowny odczyt profilu wraz z jego zawartością |
-| Tylny i przedni przycisk | 02/8C | 02/0C | Numer profilu, przycisk 04 lub 05, warstwa 00, 7 bajtów przypisania |
-| Pięć poziomów DPI | 04/86 | 04/06 | 38 bajtów danych, pełna tabela, niezmienione identyfikatory i zakres 100–30 000 DPI |
-
-Pole długości w odpowiedziach klasy 05 może pozostać zerem mimo danych w argumentach. Sprawdzamy zawartość raportu i zgodność aktywnego profilu z listą. Polecenia zmiany nigdy nie trafiają do profilu 0 ani do pustych miejsc. Każdy zapis poprzedza ponowny odczyt stanu, kończący się sprawdzeniem aktywnego profilu. Drugi odczyt po zapisie potwierdza wynik. W razie równoczesnej zmiany przyciskiem na spodzie myszy lub przez inny program ponownie odczytaj stan.
-
-Źródłami pól raportów są [specyfikacja pamięci profili OpenSnek](https://github.com/gh123man/OpenSnek/blob/main/docs/protocol/USB_PROFILE_CRUD_SPEC.md#storage-model), [pomiary aktywnego profilu](https://github.com/gh123man/OpenSnek/blob/main/docs/protocol/USB_PROTOCOL.md#L566-L604), [format tabeli DPI i wyniki prób na V3 Pro](https://github.com/gh123man/OpenSnek/blob/main/docs/protocol/USB_PROTOCOL.md#L340-L375) oraz [opis kolekcji HID i przypisań przycisków sprawdzonych w Windows na odbiorniku 00AB](https://github.com/kev-landry/basilisk-configurator/blob/main/docs/protocol.md#button-slots-arg1). Zakres czułości wynika z [deklaracji OpenRazer dla wersji 00AA i 00AB](https://github.com/openrazer/openrazer/blob/master/daemon/openrazer_daemon/hardware/mouse.py#L1551-L1591). To publiczne obserwacje protokołu, Razer nie gwarantuje zgodności kolejnych wersji firmware.
-
-Model Basilisk V3 35K `00CB` ma oddzielną ścieżkę czułości i częstotliwości. Udokumentowano [odczyt i zapis czułości 00/01](https://github.com/gh123man/OpenSnek/blob/main/docs/protocol/USB_PROTOCOL.md#L322-L326) oraz [zakresy 35K](https://github.com/gh123man/OpenSnek/blob/main/docs/protocol/USB_PROTOCOL.md#L829-L838). Panel pamięci 00AA/00AB pozostaje ograniczony do tych dwóch identyfikatorów.
+- Korektora, mikrofonu i podświetlenia słuchawek. Nie mamy dla nich sprawdzonego źródła poleceń.
+- Punktu zadziałania i Rapid Trigger klawiatur Huntsman.
+- Wysokości podniesienia i asymetrii czujnika.
+- Kolorów pojedynczych klawiszy i liczby poziomów DPI.
+- Parowania odbiorników, przywracania ustawień fabrycznych i firmware.
 
 ## Jak działa połączenie
 
-RazeNGine rozróżnia egzemplarze za pomocą pełnego identyfikatora fizycznego węzła USB. Na karcie widnieje skrót. Przy każdym odczycie i zastosowaniu zmian integracja ponownie sprawdza model, kolekcję HID i zgodność identyfikatora z otwartym uchwytem. Przy braku jednoznacznego dopasowania odmawia wysłania polecenia.
+Program wybiera kolekcję HID dokładnie tego egzemplarza USB. Gdy pasuje więcej niż jedna, niczego nie wysyła. Kolekcje ustalają [detektory OpenRGB 1.1](https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/release_1.1/Controllers/RazerController/RazerControllerDetect.cpp). Tryb gry klawiatur z takim detektorem idzie przez tę samą kolekcję co ich podświetlenie. Dla pozostałych modeli OpenRazer podaje sam numer interfejsu, więc musi on mieć jedną kolekcję.
 
-Interfejs i parę strona/użycie ustalono na podstawie [detektorów OpenRGB 1.1](https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/release_1.1/Controllers/RazerController/RazerControllerDetect.cpp), [sterownika klawiatur](https://github.com/openrazer/openrazer/blob/master/driver/razerkbd_driver.c#L326-L397) i [sterownika myszy](https://github.com/openrazer/openrazer/blob/master/driver/razermouse_driver.c#L29-L114).
+Raport Feature nr 0 ma 90 bajtów: stan, numer transakcji, długość, klasę, polecenie, do 80 bajtów danych i sumę kontrolną. Najstarszy bit polecenia oznacza odczyt.
 
-- Gdy dla danego polecenia znany jest tylko numer MI, integracja wymaga dokładnie jednej kolekcji HID na tym interfejsie. W szczególności do trybu gry części starszych klawiatur służy MI 01, mimo że podświetleniem steruje się przez inny interfejs. Panel może odmówić połączenia, jeśli system udostępnia wiele kolekcji na jednym MI.
-- Myszy najczęściej korzystają z MI 00. Basilisk V3, Basilisk V3 35K i Naga X wymagają MI 03. Dla Naga V3 Pro detektor wskazuje parę strona/użycie 01/03. Na pozostałych modelach z potwierdzoną kolekcją wymagane jest 01/02 na MI 00 lub 0C/01 na MI 03.
-- Klawiatury ze znaną kolekcją na MI 02 wymagają 01/02. Na MI 03 typowe jest 0C/01. BlackWidow V4 75% wymaga 01/00. BlackWidow V4 i V4 Pro mogą zgłaszać 01/00 lub 0C/01 zależnie od wersji firmware.
+| Ustawienie | Klasa | Odczyt | Zapis | Dane |
+|---|---|---|---|---|
+| Czułość | 04 | 85 | 05 | Pamięć, X, Y, dwa zera |
+| Poziomy DPI | 04 | 86 | 06 | Pamięć, aktywny numer, liczba, pięć pozycji po 7 bajtów |
+| Odpytywanie zwykłe | 00 | 85 | 05 | Dzielnik 1000 Hz |
+| Odpytywanie rozszerzone | 00 | C0 | 40 | Pamięć 00 lub 01, dzielnik 8000 Hz |
+| Odpytywanie odbiornika 00EA | 00 | 8E | 0E | 01, dzielnik 1000 Hz |
+| Tryb gry | 03 | 80 | 00 | Pamięć, dioda 08, stan |
+| Efekt | 0F | 82 | 02 | Pamięć, dioda, efekt, parametry |
+| Jasność | 0F | 84 | 04 | Pamięć, dioda, 0–255 |
+| Tryb rolki, przyspieszenie, automatyka | 02 | 94, 96, 97 | 14, 16, 17 | Pamięć, stan |
+| Przycisk | 02 | 8C | 0C | Pamięć, przycisk, warstwa 00, 7 bajtów |
+| Lista i liczba profili | 05 | 81, 80 | — | Pojemność, zajęte numery |
+| Aktywny profil | 05 | 84 | 04 | Numer 1–5 |
+| Bateria | 07 | 80 | — | 0–255 |
+| Uśpienie | 07 | 83 | 03 | Sekundy, 60–900 |
+| Próg baterii | 07 | 81 | 01 | 0–255 |
 
-Warstwa HID korzysta ze wspólnego transportu NGineHub. Ustawienia działają niezależnie od serwera RGB. Każde żądanie to raport Feature nr 0 z 90 bajtami danych. Po wysłaniu integracja czeka od 1 do 400 ms zależnie od modelu, poza wątkiem interfejsu. Czasy uwzględniają [opóźnienia poszczególnych modeli](https://github.com/openrazer/openrazer/blob/master/driver/razermouse_driver.h#L134-L137) oraz [pomiar 35 ms dla Basilisk V3 Pro](https://github.com/kev-landry/basilisk-configurator/blob/main/docs/protocol.md#transport). Dla Naga V3 Pro również stosujemy ostrożnie 35 ms. Wymagane są poprawna długość, status sukcesu, zgodne pola nagłówka i suma kontrolna. Format raportu opisuje [warstwa transportowa OpenRazer](https://github.com/openrazer/openrazer/blob/master/driver/razercommon.c#L58-L131).
+Numery transakcji zależą od modelu i polecenia. Są w [tabeli modeli](../integrations/razer/src/settings/protocol/models.rs) i [tabeli podświetlenia](../integrations/razer/src/settings/protocol/lighting/models.rs).
 
-Dla standardowego odpytywania Mamba 2015 ma transakcje FF przy odczycie i 3F przy zmianie, Mamba Elite FF w obu kierunkach, Basilisk Ultimate FF przy odczycie i 1F przy zmianie. Pozostałe standardowe modele używają transakcji XY. Rozszerzony format stosujemy dla 0091, 009E, 009F, 00B2, 00BE, 00BF, 00C1 i 00C3. Pierwsza zmiana wymaga odczytu przed zapisem do pamięci. Przy ostatnim poleceniu 0091 i 00C3 używają transakcji FF. Pozostałe operacje mają transakcję 1F. Szczegóły podano w [procedurach odpytywania OpenRazer](https://github.com/openrazer/openrazer/blob/master/driver/razermouse_driver.c#L1818-L2209) i [tabeli dzielników](https://github.com/openrazer/openrazer/blob/master/driver/razerchromacommon.c#L1050-L1096).
+Przed zapisem program odczytuje cały stan. Jeśli zmienił go przycisk profilu albo inny program, przerywa pracę. Wartość po każdym poleceniu porównuje z odczytem, o ile urządzenie go obsługuje. Przy niezgodności nie wysyła kolejnych poleceń i nie ponawia zapisu.
 
-| Ustawienie | Transakcja | Klasa | Odczyt | Zmiana | Dane |
-|---|---|---|---|---|---|
-| DPI | według tabeli myszy | 04 | 85 | 05 | 7 bajtów, X i Y w kolejności od starszego bajtu |
-| Częstotliwość standardowa | według opisu | 00 | 85 | 05 | 1 bajt, dzielnik 1, 2 lub 8 |
-| Częstotliwość rozszerzona | według opisu | 00 | C0 | 40 | Wybór 00 i 01, dzielnik 1, 2, 4, 8, 16 lub 64 |
-| Poziomy DPI | według tabeli myszy | 04 | 86 | 06 | 38 bajtów, pamięć 01, aktywny poziom, liczba pozycji i pięć pól po 7 bajtów |
-| Tryb gry 026B i 026C | 1F | 03 | 80 | 00 | 3 bajty, wybór pamięci 00, identyfikator 08, stan 0 albo 1 |
-| Tryb gry pozostałych klawiatur z tabeli | FF | 03 | 80 | 00 | 3 bajty, wybór pamięci 01, identyfikator 08, stan 0 albo 1 |
+## Źródła
 
-Wartości w kolumnach transakcji i poleceń są szesnastkowe. Dobór transakcji i danych został sprawdzony z obsługą [myszy](https://github.com/openrazer/openrazer/blob/master/driver/razermouse_driver.c#L1818-L2775), [klawiatur](https://github.com/openrazer/openrazer/blob/master/driver/razerkbd_driver.c#L898-L1095) oraz [formatami poleceń](https://github.com/openrazer/openrazer/blob/master/driver/razerchromacommon.c). Dla DPI bajt wyboru pamięci ma wartość 0 przy odczycie i 1 przy zmianie, zgodnie z rzeczywistą zawartością raportu w funkcji `razer_chroma_misc_set_dpi_xy`.
+- OpenRazer: [myszy](https://github.com/openrazer/openrazer/blob/master/driver/razermouse_driver.c), [klawiatury](https://github.com/openrazer/openrazer/blob/master/driver/razerkbd_driver.c), [akcesoria](https://github.com/openrazer/openrazer/blob/master/driver/razeraccessory_driver.c), [formaty poleceń](https://github.com/openrazer/openrazer/blob/master/driver/razerchromacommon.c), [zakresy modeli](https://github.com/openrazer/openrazer/tree/master/daemon/openrazer_daemon/hardware). Korzystamy z samych faktów o protokole, bez kodu.
+- OpenSnek: [Basilisk V4 HyperSpeed](https://github.com/gh123man/OpenSnek/blob/main/docs/research/BASILISK_V4_HYPERSPEED_USB.md) i [protokół USB](https://github.com/gh123man/OpenSnek/blob/main/docs/protocol/USB_PROTOCOL.md), w tym odczyt efektów, rolka, przyciski, profile i Naga V3 Pro.
+- [Pomiary Basilisk V3 Pro w Windows](https://github.com/kev-landry/basilisk-configurator/blob/main/docs/protocol.md).
+- [Test F13–F24 na Naga V3 Pro](https://github.com/A1mAssist/OpenSynapse/issues/55) i [tabela klawiszy USB HID](https://usb.org/sites/default/files/hut1_3_0.pdf#page=92).
 
-## Błędy i weryfikacja
+## Weryfikacja
 
-Jeżeli ustawienia zmieniły się od odczytu, panel zatrzymuje zapis. Potwierdzenie zapisu (ACK) może mieć zerową długość danych. Wciąż musi mieć poprawny pełny raport i status 02. Każdy zapis wymaga osobnego odczytu wartości. Po zmianie DPI panel sprawdza obie osie oraz dotychczasową częstotliwość przed wysłaniem kolejnego polecenia. W razie braku potwierdzenia nie ponawia wysyłki. Część zmian może być już aktywna. Wstrzymaj synchronizację RGB, zamknij Synapse i ponownie odczytaj stan.
-
-[Testy z wirtualnym urządzeniem](../integrations/razer/src/settings/protocol/tests.rs) sprawdzają zawartość raportów, przywracanie ustawień, błędne odpowiedzi, równoczesną zmianę stanu i przerwanie operacji po braku potwierdzenia. [Testy pamięci](../integrations/razer/src/settings/protocol/memory/tests.rs) obejmują między innymi puste miejsca, zmianę profilu, ochronę makr, nieciągłe identyfikatory poziomów i fałszywe potwierdzenia. [Test doboru egzemplarza](../integrations/razer/src/settings/usb.rs) rozróżnia także wersje przewodowe i odbiorniki. Działanie na fizycznych egzemplarzach wymaga jeszcze weryfikacji.
+[Testy](../integrations/razer/src/settings/protocol/tests.rs) prowadzą rozmowę z wirtualnym urządzeniem. Dla każdego z 220 identyfikatorów zmieniają kolejno wszystkie ustawienia z panelu. Osobne przypadki sprawdzają dokładne bajty, przerwanie po fałszywym potwierdzeniu, równoczesną zmianę, ochronę makr i puste profile. Nie sprawdziliśmy tych ustawień na fizycznym sprzęcie.

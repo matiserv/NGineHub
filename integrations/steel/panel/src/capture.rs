@@ -15,8 +15,6 @@ pub enum Goal {
     Trigger(usize),
     /// Cała sekwencja makra.
     Steps(usize),
-    /// Klawisz dla przycisku myszy.
-    MouseButton(usize),
     /// Klawisz albo kombinacja dla skrótu.
     Shortcut(Action),
 }

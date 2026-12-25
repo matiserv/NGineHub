@@ -9,9 +9,9 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use lifengine_core::OnboardOrder;
 use lifengine_core::config::{Action, Macro, Profile, Rgb};
 use lifengine_core::gadget::{Dpi, Gadget, GadgetSettings, Kind};
+use lifengine_core::{OnboardOrder, Reading, Update};
 use lifengine_device::gadget::{Session, Talk};
 use lifengine_device::hidpp::{Channel, Line, Port, ports};
 use ngine_core::desk::{SyncClock, SyncFrame};
@@ -40,6 +40,8 @@ enum Mode {
 enum Order {
     Set(Settings, Vec<Macro>),
     Onboard(String, u64, OnboardOrder),
+    /// Numer pytania, identyfikator USB i adres odpowiedzi.
+    Read(u64, String, Sender<Update>),
 }
 
 /// Zlecenie zapisu do pamięci nie może przeżyć ponownego podłączenia.
@@ -84,6 +86,12 @@ impl Gadgets {
     pub fn onboard(&self, gadget: String, connection: u64, order: OnboardOrder) {
         if let Some(orders) = &self.orders {
             let _ = orders.send(Order::Onboard(gadget, connection, order));
+        }
+    }
+
+    pub fn read(&self, question: u64, instance: String, answer: Sender<Update>) {
+        if let Some(orders) = &self.orders {
+            let _ = orders.send(Order::Read(question, instance, answer));
         }
     }
 }
@@ -208,6 +216,16 @@ impl Worker {
                             self.change(settings, macros);
                         }
                         self.onboard(&gadget, connection, order);
+                    }
+                    Ok(Order::Read(question, instance, answer)) => {
+                        if let Some((settings, macros)) = latest.take() {
+                            self.change(settings, macros);
+                        }
+                        let reading = self.read(&instance).map(Box::new);
+                        // Kto pytał, może zaraz coś zmienić, a silnik przyjmie
+                        // to tylko dla urządzenia, które już ma na liście.
+                        self.tell();
+                        let _ = answer.send(Update::Reading(question, reading));
                     }
                     Err(error) => break error == TryRecvError::Disconnected,
                 }
@@ -360,6 +378,25 @@ impl Worker {
         if let Err(error) = result {
             active.session.gadget.error = Some(format!("{error:#}"));
         }
+    }
+
+    /// Pyta urządzenie od nowa. Dwóch o tym samym identyfikatorze nie
+    /// rozróżnimy, więc wtedy nie odpowiadamy za żadne.
+    fn read(&mut self, instance: &str) -> Option<Reading> {
+        let mut matching = self
+            .active()
+            .filter(|active| active.session.gadget.instance == instance);
+        let active = matching.next()?;
+        if matching.next().is_some() || !active.session.alive() {
+            return None;
+        }
+        active.session.refresh();
+        active.session.refresh_memory();
+        active.note_copies();
+        Some(Reading {
+            gadget: active.session.gadget.clone(),
+            settings: active.wanted.clone(),
+        })
     }
 
     /// Zauważa podłączone i odłączone urządzenia.
@@ -591,6 +628,7 @@ impl Active {
                     })
             }
             OnboardOrder::Use(number) => self.session.use_profile(number),
+            OnboardOrder::Light(light) => self.session.store_light(light),
             OnboardOrder::Restore => {
                 copies::read(&folder).and_then(|sectors| self.session.restore_memory(sectors))
             }

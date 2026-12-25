@@ -1,15 +1,19 @@
 mod audio;
 mod config;
+mod controls;
 mod devices;
 mod hid;
 mod hub;
 mod layouts;
 mod lighting;
+mod memory;
 mod models;
+mod panel;
 mod protocol;
+mod state;
 mod tray;
 mod ui;
-mod widgets;
+mod wire;
 
 use devices::{Charge, Kind, Model};
 use gpui::{App, AppContext, Entity, Global, QuitMode};
@@ -17,13 +21,15 @@ use hub::Hub;
 use ngine_core::adapters::{UsbInstance, usb_model_id};
 use ngine_core::desk::SyncProfile;
 use ngine_core::layout::{Layout, LayoutCache};
-use ngine_ui::{DetectedDevice, DeviceKind, Integration, Navigation, icons::Icon};
+use ngine_ui::catalogue::{Listed, Support};
+use ngine_ui::{DetectedDevice, DeviceKind, Integration, Navigation, device_panel, icons::Icon};
 use protocol::Change;
 use std::sync::Arc;
+use std::sync::mpsc::Sender;
 use tray::Tray;
 
-/// Wszystko, co dzieje się poza oknem: urządzenia, Windows i zasobnik.
-#[derive(Clone, Debug)]
+/// Wszystko, co dzieje się poza oknem: urządzenia, Windows, zasobnik
+/// i rozmowy wspólnego panelu ze sprzętem.
 pub enum Event {
     Connected {
         target: hid::Target,
@@ -35,6 +41,9 @@ pub enum Event {
     Audio(&'static Model, Change),
     Sync(SyncProfile, Arc<Layout>),
     ToggleMute,
+    /// Pytanie o jedną sztukę. Zamknięty kanał oznacza, że jej nie ma.
+    Look(String, Sender<hub::View>),
+    Order(hid::Target, hub::Order),
     Show,
     Quit,
 }
@@ -59,7 +68,9 @@ pub const INTEGRATION: Integration = Integration {
         let instance = kind
             .and_then(|_| ngine_ui::selected_device(cx))
             .map(str::to_owned);
-        ui::mount(cx.global::<Session>().0.clone(), kind, instance, cx)
+        let hub = cx.global::<Session>().0.clone();
+        let editors = ui::editors(hub, kind, instance, cx);
+        device_panel::mount_with(&INTEGRATION, panel::connected, tab, editors, cx)
     },
     startup: Some(config::STARTUP),
     rgb: Some(ngine_ui::RgbSupport::Embedded),
@@ -69,6 +80,19 @@ pub const INTEGRATION: Integration = Integration {
     background: Some(start),
     isolated: || false,
 };
+
+/// Modele do listy w `checked.md`.
+pub fn catalogue() -> Vec<Listed> {
+    let listed = |model: &Model| {
+        // Próbę na tym mikrofonie opisał projekt, z którego pochodzi protokół.
+        let support = match model.name {
+            "QuadCast 2" => Support::Checked,
+            _ => Support::Expected,
+        };
+        Listed::new(model.kind.into(), format!("HyperX {}", model.name), support)
+    };
+    models::MODELS.iter().map(listed).collect()
+}
 
 impl From<Kind> for DeviceKind {
     fn from(kind: Kind) -> Self {
@@ -126,6 +150,7 @@ impl Global for Session {}
 
 fn start(nav: Navigation, cx: &mut App) {
     let (events, inbox) = async_channel::unbounded();
+    panel::attach(events.clone());
     let mut tray = Tray::new(events.clone())
         .inspect_err(|err| eprintln!("tray: {err}"))
         .ok();
@@ -182,7 +207,7 @@ fn start(nav: Navigation, cx: &mut App) {
                 }
                 Event::Show => nav.show(INTEGRATION.id),
                 event => hub.update(cx, |hub, cx| {
-                    if !hub.apply(event) {
+                    if !hub.apply(event, cx) {
                         return;
                     }
                     cx.notify();
@@ -191,10 +216,12 @@ fn start(nav: Navigation, cx: &mut App) {
                             .devices
                             .iter()
                             .filter(|d| d.ready())
-                            .filter_map(|d| Some((d.battery?, d.charge == Charge::Charging)))
+                            .filter_map(|d| {
+                                Some((d.state.battery?, d.state.charge == Charge::Charging))
+                            })
                             .min_by_key(|(percent, _)| *percent);
                         tray.update(tray::Shown {
-                            connected: hub.connected(),
+                            connected: !hub.devices.is_empty(),
                             muted: hub.microphone().map(|device| device.muted()),
                             battery,
                         });

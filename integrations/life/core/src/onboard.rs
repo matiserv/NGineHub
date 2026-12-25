@@ -11,8 +11,12 @@ pub const LEVELS: usize = 5;
 const NAME: std::ops::Range<usize> = 160..208;
 const BUTTONS: usize = 32;
 const SHIFTED: usize = 96;
-/// Dwa pierwsze z czterech opisów świateł, każdy po 11 bajtów.
+const SNAPPING: usize = 17;
+/// Opisy świateł, każdy po 11 bajtów: zwykłe i na czas bezczynności.
 const LIGHTS: [usize; 2] = [208, 219];
+const IDLE_LIGHTS: [usize; 2] = [230, 241];
+/// Numer animacji z G HUB, która w G502 X PLUS i G705 zasłania zwykły efekt.
+const ANIMATION: usize = 252;
 /// Krótszy sektor nie pomieści profilu.
 const SMALLEST: usize = 254;
 
@@ -26,6 +30,8 @@ pub struct Shape {
     pub sector: usize,
     /// Druga warstwa przycisków pod G-Shift.
     pub shift: bool,
+    /// Światła mogą grać własną animację zapisaną przez G HUB.
+    pub animations: bool,
 }
 
 impl Shape {
@@ -39,6 +45,7 @@ impl Shape {
             sectors: about[6],
             sector: u16::from_be_bytes([about[7], about[8]]).into(),
             shift: about[9] & 3 == 2,
+            animations: false,
         };
         let fits = (SMALLEST..=1024).contains(&shape.sector)
             && (1..=16).contains(&shape.profiles)
@@ -52,10 +59,28 @@ impl Shape {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Onboard {
     pub profiles: Vec<Stored>,
+    /// Miejsce działającego profilu na liście.
+    #[serde(default)]
+    pub active: u8,
     /// Czy przyciski mają drugą warstwę.
     pub shift: bool,
     /// Jest kopia sprzed pierwszego zapisu.
     pub backup: bool,
+}
+
+impl Onboard {
+    pub fn current(&self) -> Option<&Stored> {
+        self.profiles.get(usize::from(self.active))
+    }
+
+    /// Numery włączonych profili. Tylko między nimi mysz umie się przełączać.
+    pub fn enabled(&self) -> Vec<u8> {
+        (0..)
+            .zip(&self.profiles)
+            .filter(|(_, profile)| profile.on)
+            .map(|(number, _)| number)
+            .collect()
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -70,6 +95,9 @@ pub struct Stored {
     pub usual: u8,
     /// Poziom na czas trzymania przycisku DPI.
     pub shift: u8,
+    /// Prostowanie ruchu. `None`, gdy mysz nie wypełnia tego pola.
+    #[serde(default)]
+    pub snapping: Option<bool>,
     pub light: Option<Light>,
     pub buttons: Vec<Press>,
     pub shifted: Vec<Press>,
@@ -110,6 +138,15 @@ impl Press {
         (0x11, "Rolka w górę"),
         (0x10, "Rolka w dół"),
     ];
+
+    /// Liczba, pod którą działanie widać na liście wyboru.
+    pub fn code(self) -> u32 {
+        u32::from_be_bytes(self.bytes())
+    }
+
+    pub fn from_code(code: u32) -> Self {
+        Self::read(code.to_be_bytes())
+    }
 
     fn read(bytes: [u8; 4]) -> Self {
         let word = u16::from_be_bytes([bytes[2], bytes[3]]);
@@ -170,6 +207,11 @@ impl Stored {
             }),
             usual: sector[1],
             shift: sector[2],
+            snapping: match sector[SNAPPING] {
+                0 => Some(false),
+                1 => Some(true),
+                _ => None,
+            },
             light: read_light(&sector[LIGHTS[0]..][..11]),
             buttons: presses(BUTTONS, shape.buttons),
             shifted: presses(SHIFTED, if shape.shift { shape.buttons } else { 0 }),
@@ -212,10 +254,21 @@ impl Stored {
                 }
             }
         }
+        if let Some(snapping) = self.snapping.filter(|_| self.snapping != old.snapping) {
+            sector[SNAPPING] = snapping.into();
+        }
         if let Some(light) = self.light.filter(|_| self.light != old.light) {
             for start in LIGHTS {
-                sector[start] = light.effect.code() as u8;
-                sector[start + 1..][..10].copy_from_slice(&light.parameters());
+                sector[start..][..11].copy_from_slice(&light_bytes(light));
+            }
+            // Puste pole znaczy „jak zwykle”, więc takiego nie wypełniamy.
+            for start in IDLE_LIGHTS {
+                if sector[start] != 0xff {
+                    sector[start..][..11].copy_from_slice(&light_bytes(light));
+                }
+            }
+            if shape.animations {
+                sector[ANIMATION] = 0;
             }
         }
         seal(sector);
@@ -250,7 +303,21 @@ impl Stored {
     }
 }
 
-fn read_light(bytes: &[u8]) -> Option<Light> {
+fn light_bytes(light: Light) -> [u8; 11] {
+    let mut bytes = [0; 11];
+    bytes[0] = light.effect.code() as u8;
+    bytes[1..].copy_from_slice(&light.parameters());
+    bytes
+}
+
+/// Efekt w takiej postaci, w jakiej urządzenie go odda: stały kolor nie ma
+/// osobnej jasności, a wyłączone światła nie pamiętają koloru.
+pub fn as_stored(light: Light) -> Light {
+    read_light(&light_bytes(light)).unwrap_or(light)
+}
+
+/// Pierwszy bajt to numer efektu, dalej jego dziesięć parametrów.
+pub fn read_light(bytes: &[u8]) -> Option<Light> {
     let code = u16::from(bytes[0]);
     let effect = Effect::ALL
         .into_iter()
@@ -362,6 +429,7 @@ mod tests {
         sectors: 16,
         sector: 255,
         shift: true,
+        animations: false,
     };
 
     /// Sektor z wymyślonymi wartościami w polach, których nie znamy.
@@ -417,6 +485,58 @@ mod tests {
             assert!(before[n] == after[n] || allowed(n), "bajt {n}");
         }
         assert_eq!(Stored::read(&after, &SHAPE, true), stored);
+    }
+
+    #[test]
+    fn a_new_light_fills_idle_blocks_only_when_the_mouse_uses_them() {
+        let light = Some(Light {
+            color: Rgb(1, 2, 3),
+            ..Default::default()
+        });
+        let mut before = sector();
+        before[IDLE_LIGHTS[1]..][..11].fill(0xff);
+        let mut stored = Stored::read(&before, &SHAPE, true);
+        stored.light = light;
+        let mut after = before.clone();
+        stored.write(&mut after, &SHAPE);
+        for start in [LIGHTS[0], LIGHTS[1], IDLE_LIGHTS[0]] {
+            assert_eq!(after[start..][..4], [1, 1, 2, 3]);
+        }
+        assert_eq!(after[IDLE_LIGHTS[1]..][..11], [0xff; 11]);
+        assert_eq!(after[ANIMATION], before[ANIMATION]);
+        let animated = Shape {
+            animations: true,
+            ..SHAPE
+        };
+        stored.light = Some(Light::default());
+        stored.write(&mut after, &animated);
+        assert_eq!(after[ANIMATION], 0);
+    }
+
+    #[test]
+    fn snapping_is_offered_only_when_the_field_is_filled() {
+        let mut bytes = sector();
+        for (byte, expected) in [(0, Some(false)), (1, Some(true)), (0xff, None)] {
+            bytes[SNAPPING] = byte;
+            assert_eq!(Stored::read(&bytes, &SHAPE, true).snapping, expected);
+        }
+        bytes[SNAPPING] = 0;
+        let mut stored = Stored::read(&bytes, &SHAPE, true);
+        stored.snapping = Some(true);
+        stored.write(&mut bytes, &SHAPE);
+        assert_eq!(bytes[SNAPPING], 1);
+    }
+
+    #[test]
+    fn stored_light_keeps_only_what_the_device_remembers() {
+        let half = Light {
+            color: Rgb(200, 100, 0),
+            level: 50,
+            ..Default::default()
+        };
+        let stored = as_stored(half);
+        assert_eq!((stored.color, stored.level), (Rgb(100, 50, 0), 100));
+        assert_eq!(as_stored(stored), stored);
     }
 
     #[test]

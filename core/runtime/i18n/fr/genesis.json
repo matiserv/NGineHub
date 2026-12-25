@@ -1,0 +1,14 @@
+{
+  "genesis.summary": "Souris et claviers Genesis avec réglages enregistrés dans l’appareil. Les casques et microphones sont seulement reconnus.",
+  "genesis.colour.red": "Rouge",
+  "genesis.colour.green": "Vert",
+  "genesis.colour.blue": "Bleu",
+  "genesis.colour.yellow": "Jaune",
+  "genesis.colour.violet": "Violet",
+  "genesis.colour.cyan": "Cyan",
+  "genesis.colour.white": "Blanc",
+  "genesis.notice.unproven": "Le pilote OpenRGB suppose que l’appareil mémorise lui-même l’éclairage. Personne ne l’a confirmé après débranchement.",
+  "genesis.notice.zircon_500": "Modifier un niveau de sensibilité enregistre tous les niveaux affichés, et modifier la mise en veille annule l’extinction de l’éclairage pendant les mouvements. Selon le fabricant, la souris a une mémoire, mais personne ne l’a vérifiée après débranchement.",
+  "genesis.notice.thor_303": "L’enregistrement envoie toute la table des touches. Les touches modifiées dans le programme Genesis retrouvent donc sans doute leur fonction d’usine. Cela prend environ 4 secondes.",
+  "genesis.notice.thor_404": "Enregistrer l’éclairage efface les couleurs de chaque touche et rétablit les réglages d’usine des autres effets. Bloquer un raccourci en mode jeu désactive ses deux touches."
+}

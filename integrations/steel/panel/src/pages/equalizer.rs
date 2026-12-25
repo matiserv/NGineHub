@@ -8,8 +8,7 @@ use gpui::{
 };
 use steelngine_core::EffectState;
 use steelngine_core::config::{Band, BandKind, Config, Equalizer};
-use steelngine_core::eq::{STATION_FREQS, for_station, from_text, ready_made, response, to_text};
-use steelngine_core::nova::{CUSTOM_PRESET, NovaSetting};
+use steelngine_core::eq::{for_station, from_text, ready_made, response, to_text};
 
 use crate::field::text_field;
 use crate::panel::Panel;
@@ -20,8 +19,6 @@ pub enum Target {
     Game,
     Chat,
     Mic,
-    /// Korektor w stacji.
-    Station,
 }
 
 const RANGE: f32 = 18.0;
@@ -35,7 +32,7 @@ fn of(config: &mut Config, target: Target) -> &mut Equalizer {
     match target {
         Target::Mic => &mut config.mic.eq,
         Target::Chat => &mut config.channels.chat.eq,
-        _ => &mut config.channels.game.eq,
+        Target::Game => &mut config.channels.game.eq,
     }
 }
 
@@ -72,7 +69,7 @@ impl Target {
         match self {
             Target::Chat => CHAT,
             Target::Mic => VOICE,
-            _ => ACCENT,
+            Target::Game => ACCENT,
         }
     }
 }
@@ -86,7 +83,6 @@ pub fn page(panel: &Panel, cx: &mut Cx) -> AnyElement {
             (Target::Game, ngine_core::t!("steel.eq.game")),
             (Target::Chat, ngine_core::t!("steel.eq.chat")),
             (Target::Mic, ngine_core::t!("steel.panel.mic")),
-            (Target::Station, ngine_core::t!("steel.eq.device")),
         ],
         cx,
         |panel, target, _| {
@@ -95,21 +91,15 @@ pub fn page(panel: &Panel, cx: &mut Cx) -> AnyElement {
             panel.field = None;
         },
     ));
-    let content = if target == Target::Station {
-        station(panel, cx)
-    } else {
-        software(panel, target, cx)
-    };
     let note = match target {
         Target::Game => ngine_core::t!("steel.eq.game_help"),
         Target::Chat => ngine_core::t!("steel.eq.chat_help"),
         Target::Mic => ngine_core::t!("steel.eq.mic_help"),
-        Target::Station => ngine_core::t!("steel.eq.device_help"),
     };
     column()
         .gap_4()
         .child(heading(ngine_core::t!("steel.panel.equalizer"), note).child(tabs))
-        .child(content)
+        .child(software(panel, target, cx))
         .into_any_element()
 }
 
@@ -151,15 +141,17 @@ fn direct_output(
             .as_ref()
             .is_some_and(|n| panel.shows_headset(n.model)),
         cx,
-        move |panel, _| {
-            panel.nova(NovaSetting::Eq(for_station(&shape)));
-            panel.target = Target::Station;
-        },
+        move |panel, cx| panel.transfer_equaliser(for_station(&shape), cx),
     );
+    let outcome = panel.transferred.map(|result| match result {
+        Ok(()) => hint(ngine_core::t!("device.saved")),
+        Err(error) => warning(error.message()),
+    });
     Some(
         column()
             .gap_3()
             .child(banner(ngine_core::t!("steel.eq.limited")).child(move_it))
+            .children(outcome)
             .child(effect)
             .into_any_element(),
     )
@@ -170,7 +162,7 @@ fn software(panel: &Panel, target: Target, cx: &mut Cx) -> AnyElement {
     let eq = match target {
         Target::Mic => &config.mic.eq,
         Target::Chat => &config.channels.chat.eq,
-        _ => &config.channels.game.eq,
+        Target::Game => &config.channels.game.eq,
     };
     let color = target.color();
     let curve = graph(
@@ -444,52 +436,6 @@ fn whole(panel: &Panel, target: Target, eq: &Equalizer, cx: &mut Cx) -> gpui::Di
         .child(hint(ngine_core::t!("steel.eq.clipboard")))
 }
 
-fn station(panel: &Panel, cx: &mut Cx) -> AnyElement {
-    let Some(nova) = panel
-        .state
-        .nova
-        .as_ref()
-        .filter(|n| panel.shows_headset(n.model))
-    else {
-        return hint(ngine_core::t!("steel.eq.dock")).into_any_element();
-    };
-    let own = nova.eq_preset == CUSTOM_PRESET;
-    let mut eq = Equalizer::default();
-    for (n, band) in eq.bands.iter_mut().enumerate() {
-        *band = Band {
-            on: true,
-            kind: BandKind::Peak,
-            freq: STATION_FREQS[n],
-            gain: if own { nova.eq[n] } else { 0.0 },
-            q: 1.41,
-        };
-    }
-    let shape = eq.clone();
-    let bands = eq.bands.map(|b| b.gain);
-    panel_box()
-        .child(choices(
-            "station-preset",
-            nova.eq_preset.min(CUSTOM_PRESET),
-            &[
-                (0, ngine_core::t!("steel.eq.flat")),
-                (1, ngine_core::t!("steel.eq.bass")),
-                (2, ngine_core::t!("steel.eq.focus")),
-                (3, ngine_core::t!("steel.eq.smile")),
-                (CUSTOM_PRESET, ngine_core::t!("steel.eq.user")),
-            ],
-            cx,
-            |panel, preset, _| panel.nova(NovaSetting::EqPreset(preset)),
-        ))
-        .children(own.then(|| {
-            graph(panel, shape, ACCENT, cx, move |panel, band, _, db, _| {
-                let mut bands = bands;
-                bands[band] = (db.clamp(-10.0, 10.0) * 2.0).round() / 2.0;
-                panel.nova(NovaSetting::Eq(bands));
-            })
-        }))
-        .into_any_element()
-}
-
 type Moved = std::rc::Rc<dyn Fn(&mut Panel, usize, f32, f32, &mut Cx)>;
 
 fn graph(
@@ -543,29 +489,27 @@ fn graph(
                     });
                 }
             });
-            if target != Target::Station {
-                window.on_mouse_event({
-                    let entity = entity.clone();
-                    move |event: &ScrollEvent, phase, window, cx| {
-                        // Kółko działa tylko nad punktem, dalej przewija stronę.
-                        if !phase.bubble() || !hitbox.is_hovered(window) {
-                            return;
-                        }
-                        let Some(band) = nearest(&bands, bounds, event.position) else {
-                            return;
-                        };
-                        let up = event.delta.pixel_delta(px(16.0)).y > px(0.0);
-                        entity.update(cx, |panel, cx| {
-                            panel.band = band;
-                            panel.edit(cx, |c| {
-                                let q = &mut of(c, target).bands[band].q;
-                                *q = (*q * if up { 1.12 } else { 1.0 / 1.12 }).clamp(0.2, 10.0);
-                            });
-                        });
-                        cx.stop_propagation();
+            window.on_mouse_event({
+                let entity = entity.clone();
+                move |event: &ScrollEvent, phase, window, cx| {
+                    // Kółko działa tylko nad punktem, dalej przewija stronę.
+                    if !phase.bubble() || !hitbox.is_hovered(window) {
+                        return;
                     }
-                });
-            }
+                    let Some(band) = nearest(&bands, bounds, event.position) else {
+                        return;
+                    };
+                    let up = event.delta.pixel_delta(px(16.0)).y > px(0.0);
+                    entity.update(cx, |panel, cx| {
+                        panel.band = band;
+                        panel.edit(cx, |c| {
+                            let q = &mut of(c, target).bands[band].q;
+                            *q = (*q * if up { 1.12 } else { 1.0 / 1.12 }).clamp(0.2, 10.0);
+                        });
+                    });
+                    cx.stop_propagation();
+                }
+            });
             if !dragging {
                 return;
             }
@@ -625,10 +569,6 @@ fn graph(
 
 /// Częstotliwość i wzmocnienie ciągniętego pasma.
 fn panel_band(panel: &Panel) -> (f32, f32) {
-    if panel.target == Target::Station {
-        let gain = panel.state.nova.as_ref().map_or(0.0, |n| n.eq[panel.band]);
-        return (STATION_FREQS[panel.band], gain);
-    }
     let mut config = panel.config.clone();
     let band = of(&mut config, panel.target).bands[panel.band];
     (band.freq, point_db(&band))

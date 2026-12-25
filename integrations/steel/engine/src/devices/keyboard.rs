@@ -8,10 +8,11 @@ use ngine_core::hid::{HidDevice, HidResult};
 use ngine_oled::Bitmap;
 use steelngine_core::config::Rgb;
 use steelngine_core::keyboards::{self, APEX_7_TKL, Codes, Model};
+use steelngine_core::keys::KEYS;
 use steelngine_core::oled::KEYBOARD;
 use steelngine_core::packet::Packet;
 
-use super::{Line, RETRY, open, plugged};
+use super::{Line, Opened, Question, RETRY, open, plugged};
 
 const IDLE: Duration = Duration::from_secs(2);
 
@@ -21,6 +22,7 @@ pub enum Command {
     /// Klawiatura wraca do efektu ze swojej pamięci.
     Release,
     Screen(Option<Bitmap>),
+    Ask(Question),
     Quit,
 }
 
@@ -37,8 +39,10 @@ pub fn spawn(present: impl Fn(Option<u16>) + Send + 'static) -> (Sender<Command>
                 }
                 present(None);
             }
-            if let Ok(Command::Quit) = rx.recv_timeout(RETRY) {
-                return;
+            match rx.recv_timeout(RETRY) {
+                Ok(Command::Quit) => return,
+                Ok(Command::Ask(question)) => question.answer_alone(),
+                _ => {}
             }
         }
     });
@@ -53,7 +57,8 @@ fn firmware(device: &HidDevice) -> HidResult<Vec<u8>> {
     Ok(reply[..read].to_vec())
 }
 
-fn serve(device: &HidDevice, model: &Model, commands: &Receiver<Command>) -> HidResult<()> {
+fn serve(opened: &Opened, model: &Model, commands: &Receiver<Command>) -> HidResult<()> {
+    let device = &opened.device;
     // Odstęp ma tylko to, czego nie sprawdziliśmy na sprzęcie.
     let gap = if model.pid == APEX_7_TKL { 0 } else { 5 };
     let mut line = Line::new(device, Duration::from_millis(gap));
@@ -62,7 +67,9 @@ fn serve(device: &HidDevice, model: &Model, commands: &Receiver<Command>) -> Hid
     } else {
         model.codes(None)
     };
-    let mut lit = false;
+    let mut shown: Option<Vec<(u8, Rgb)>> = None;
+    // W pamięci ulotnej mogła zostać ostatnia klatka animacji.
+    let mut repainted = false;
     let mut drawing = false;
     loop {
         let first = match commands.recv_timeout(IDLE) {
@@ -85,31 +92,52 @@ fn serve(device: &HidDevice, model: &Model, commands: &Receiver<Command>) -> Hid
         };
         // Zaległe klatki pomijamy, liczy się ostatnia każdego rodzaju.
         let (mut colors, mut screen, mut release, mut quit) = (None, None, false, false);
+        let mut questions = Vec::new();
         for command in std::iter::once(first).chain(commands.try_iter()) {
             match command {
                 Command::Colors(pid, c) if pid == model.pid => (colors, release) = (Some(c), false),
                 Command::Colors(..) => {}
                 Command::Release => (colors, release) = (None, true),
                 Command::Screen(s) => screen = Some(s),
+                Command::Ask(question) => questions.push(question),
                 Command::Quit => quit = true,
             }
         }
         if let Some(colors) = colors {
-            if !lit {
+            if shown.is_none() {
                 line.send_all(&model.begin(codes))?;
             }
-            line.send(&model.colors(&colors, codes))?;
-            lit = true;
+            line.send_all(&model.colors(&colors, codes))?;
+            shown = Some(colors);
+            repainted = true;
         }
         let next = if quit { Some(None) } else { screen };
         if let Some(bitmap) = next.and_then(|image| screen_update(&mut drawing, image)) {
-            line.send_all(&model.screen(|x, y| bitmap.get(x, y)))?;
-        }
-        if lit && (release || quit) {
-            if let Some(packet) = model.release(codes) {
-                line.send(&packet)?;
+            let returned = model.release_screen().filter(|_| !drawing);
+            match returned {
+                Some(packet) => line.send(&packet)?,
+                None => line.send_all(&model.screen(|x, y| bitmap.get(x, y)))?,
             }
-            lit = false;
+        }
+        if (release || quit) && shown.take().is_some() {
+            line.send_all(&model.release(codes).into_iter().collect::<Vec<_>>())?;
+        }
+        for question in questions {
+            if !question.is_for(opened.instance.as_deref()) {
+                question.answer_alone();
+                continue;
+            }
+            // Zapis utrwala także światła, więc animacja musi na chwilę zejść.
+            let repaint = repainted && question.writes();
+            if repaint {
+                // Zerwane połączenie wykryje samo pytanie i odpowie panelowi.
+                let _ = line.send_all(&resting(model, codes, question.still));
+            }
+            question.answer(&mut line);
+            if let Some(colors) = shown.as_ref().filter(|_| repaint) {
+                line.send_all(&model.begin(codes))?;
+                line.send_all(&model.colors(colors, codes))?;
+            }
         }
         if quit {
             return Ok(());
@@ -117,7 +145,17 @@ fn serve(device: &HidDevice, model: &Model, commands: &Receiver<Command>) -> Hid
     }
 }
 
-/// Apex nie ma tu polecenia oddania wyświetlacza jak stacja Nova.
+/// Światła, które mogą trafić do pamięci: własne klawiatury albo stały kolor.
+fn resting(model: &Model, codes: Codes, still: Option<Rgb>) -> Vec<Packet> {
+    if let Some(packet) = model.release(codes) {
+        return vec![packet];
+    }
+    let color = still.unwrap_or_default();
+    let keys: Vec<_> = KEYS.iter().map(|key| (key.hid, color)).collect();
+    model.colors(&keys, codes)
+}
+
+/// Większość Apex nie ma polecenia oddania wyświetlacza jak stacja Nova.
 /// Usuń ostatnią klatkę tylko wtedy, gdy sami przejęliśmy ten ekran.
 fn screen_update(drawing: &mut bool, image: Option<Bitmap>) -> Option<Bitmap> {
     let was_drawing = *drawing;
@@ -128,6 +166,17 @@ fn screen_update(drawing: &mut bool, image: Option<Bitmap>) -> Option<Bitmap> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_animation_frame_is_never_left_for_the_save() {
+        let apex_7 = keyboards::find(APEX_7_TKL).unwrap();
+        let packets = resting(apex_7, Codes::First, Some(Rgb(9, 9, 9)));
+        assert_eq!(packets.len(), 1);
+        assert_eq!(packets[0].bytes[0], 0x3b);
+        let apex_3 = keyboards::find(0x161a).unwrap();
+        let packets = resting(apex_3, Codes::First, Some(Rgb(1, 2, 3)));
+        assert_eq!(packets[0].bytes[..8], [0x0b, 0, 1, 2, 3, 1, 2, 3]);
+    }
 
     #[test]
     fn clearing_the_apex_screen_only_follows_our_own_content() {

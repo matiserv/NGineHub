@@ -9,16 +9,20 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use ngine_core::device::{Error, Setting};
 use steelngine_core::config::{
-    Action, ChatMixSource, Config, Denoiser, Headset, Lamp, Mouse, program_key,
+    Action, ChatMixSource, Config, Denoiser, Effect, Lamp, Mouse, Rgb, program_key,
 };
 use steelngine_core::ipc::Server;
 use steelngine_core::oled::{Live, Stats, Track};
+use steelngine_core::packet::Packet;
+use steelngine_core::settings::{self, Reading, Request};
 use steelngine_core::{
-    Command, Device, Meters, Panel, State, Update, cable, catalog, keyboards, lamps, mice, nova,
+    Command, ConnectedMouse, Device, Meters, Panel, State, Update, cable, catalog, headsets,
+    keyboards, lamps, mice, nova,
 };
 
-use crate::devices::{headset, keyboard, lamp, mouse, station};
+use crate::devices::{self, Question, headset, keyboard, lamp, mouse, station};
 use crate::display::{self, Displays};
 use crate::gamesense::{self, GameSense};
 use crate::graph::{Graph, Report};
@@ -41,11 +45,22 @@ pub enum Event {
     /// Panel się połączył i czeka na wiadomości.
     Joined(SyncSender<Update>),
     Panel(Command),
+    /// Pytanie o ustawienia urządzenia i kolejka tego, kto je zadał.
+    Ask(Request, SyncSender<Update>),
+    Answered(Box<Answer>),
     Seen(Box<Snapshot>),
     Keys(Signal),
     GameEvent,
     ToggleMic,
     Quit,
+}
+
+/// Wynik rozmowy z urządzeniem, zanim zobaczy go panel.
+pub struct Answer {
+    pid: u16,
+    request: Request,
+    result: Result<Reading, Error>,
+    panel: SyncSender<Update>,
 }
 
 #[derive(Clone, Copy)]
@@ -109,7 +124,6 @@ pub struct App {
     headset_lamp: Sender<lamp::Command>,
     headset_lamp_sent: Option<Lamp>,
     headset: Sender<headset::Command>,
-    headset_sent: Option<Headset>,
     lights: Sender<lights::Command>,
     scene: Scene,
     mouse_applied: BTreeMap<u64, Mouse>,
@@ -234,7 +248,7 @@ fn listen(server: Server, events: Sender<Event>) {
     thread::spawn(move || {
         while let Ok((mut tx, mut rx)) = server.accept() {
             let (queue, updates) = sync_channel::<Update>(64);
-            if events.send(Event::Joined(queue)).is_err() {
+            if events.send(Event::Joined(queue.clone())).is_err() {
                 return;
             }
             thread::spawn(move || {
@@ -247,7 +261,11 @@ fn listen(server: Server, events: Sender<Event>) {
             let events = events.clone();
             thread::spawn(move || {
                 while let Ok(Some(command)) = rx.recv::<Command>() {
-                    if events.send(Event::Panel(command)).is_err() {
+                    let event = match command {
+                        Command::Device(request) => Event::Ask(request, queue.clone()),
+                        command => Event::Panel(command),
+                    };
+                    if events.send(event).is_err() {
                         return;
                     }
                 }
@@ -359,7 +377,6 @@ impl App {
             headset_lamp,
             headset_lamp_sent: None,
             headset,
-            headset_sent: None,
             lights,
             scene,
             mouse_applied: BTreeMap::new(),
@@ -435,11 +452,6 @@ impl App {
                 }
             }
             Event::Headset(state) => {
-                if let Some(pid) = state.as_ref().map(|s| s.model)
-                    && self.config.adopt_headset(pid)
-                {
-                    self.config_changed_here();
-                }
                 self.state.headset = state.map(|s| *s);
                 self.follow_headset();
             }
@@ -495,6 +507,8 @@ impl App {
                 self.panels.push(panel);
             }
             Event::Panel(command) => self.command(command),
+            Event::Ask(request, panel) => self.ask(request, panel),
+            Event::Answered(answer) => self.answered(*answer),
             Event::ChatMix(query) => {
                 let before = self.config.channels.balance;
                 let reply = query.execute(&mut self.config, self.hardware_mix);
@@ -575,10 +589,8 @@ impl App {
         if self.state.nova.is_some() {
             return;
         }
-        let ours = self.state.headset.as_ref().filter(|h| {
-            h.connected && self.config.headset.managed && self.config.headset.model == h.model
-        });
-        self.turn_dial(ours.and_then(|h| h.dial).unwrap_or((100, 100)));
+        let worn = self.state.headset.as_ref().filter(|h| h.connected);
+        self.turn_dial(worn.and_then(|h| h.dial).unwrap_or((100, 100)));
     }
 
     fn act(&mut self, action: Action) {
@@ -640,7 +652,8 @@ impl App {
                 self.save_at = Some(Instant::now() + SETTLE);
                 self.apply();
             }
-            Command::Nova(setting) => drop(self.station.send(station::Command::Set(setting))),
+            // Takie pytania oddziela już wątek połączenia.
+            Command::Device(_) => {}
             Command::Autostart(on) => {
                 let _ = autostart::set(on);
                 self.state.autostart = autostart::is_on();
@@ -667,6 +680,120 @@ impl App {
             }
             Command::ShowPage(page) => self.display.hold(page),
             Command::Quit => drop(self.events.send(Event::Quit)),
+        }
+    }
+
+    /// Oddaje pytanie wątkowi, który trzyma uchwyt urządzenia.
+    fn ask(&mut self, mut request: Request, panel: SyncSender<Update>) {
+        let Some(pid) = devices::model_of(&request.instance) else {
+            let _ = panel.try_send(Update::Device(Err(Error::Unavailable)));
+            return;
+        };
+        self.complete(&mut request, pid);
+        let events = self.events.clone();
+        let reply = move |request, result| {
+            let answer = Answer {
+                pid,
+                request,
+                result,
+                panel,
+            };
+            let _ = events.send(Event::Answered(Box::new(answer)));
+        };
+        let question = Question {
+            pid,
+            still: self.still_colour(&request.instance, pid),
+            request,
+            reply: Box::new(reply),
+        };
+        // Wątek kończy się dopiero razem z silnikiem, więc utrata pytania
+        // oznacza tylko zamykanie programu.
+        match Owner::of(pid) {
+            Owner::Station => drop(self.station.send(station::Command::Ask(question))),
+            Owner::Headset => drop(self.headset.send(headset::Command::Ask(question))),
+            Owner::Keyboard => drop(self.keyboard.send(keyboard::Command::Ask(question))),
+            Owner::Mouse => drop(self.mouse.send(mouse::Command::Ask(question))),
+            Owner::Pad => drop(self.lamp.send(lamp::Command::Ask(question))),
+            Owner::None => question.answer_alone(),
+        }
+    }
+
+    /// Trwały zapis myszy obejmuje wszystko, co ma w pamięci ulotnej. Dokładamy
+    /// więc ustawienia, które różnią się tam od zapisanych.
+    fn complete(&self, request: &mut Request, pid: u16) {
+        let settings::Action::Write { changed, .. } = &mut request.action else {
+            return;
+        };
+        if mice::find(pid).is_none() || changed.is_empty() {
+            return;
+        }
+        let Some(saved) = self.config.mouse_for(&request.instance) else {
+            return;
+        };
+        let session = self
+            .state
+            .mice
+            .iter()
+            .find(|m| m.instance == request.instance);
+        let temporary = session.and_then(|m| self.mouse_applied.get(&m.session));
+        if saved.needs_reminding() {
+            let known = self.config.remembered(&request.instance, pid);
+            changed.extend(known.iter().map(|(setting, _)| setting));
+        } else if temporary.is_some_and(|now| now.dpi != saved.dpi) {
+            changed.push(Setting::DpiStageCount);
+        }
+    }
+
+    /// Kolor wybrany przez użytkownika, gdy światła prowadzi program.
+    fn still_colour(&self, instance: &str, pid: u16) -> Option<Rgb> {
+        let lighting = if mice::find(pid).is_some() {
+            &self.config.mouse_for(instance)?.lighting
+        } else if lamps::find(pid).is_some() {
+            &self.config.lamp.lighting
+        } else {
+            &self.config.keyboard.lighting
+        };
+        let is_off = lighting.effect == Effect::Off;
+        let brightness = if is_off { 0.0 } else { lighting.brightness };
+        Some(lighting.color.scale(brightness))
+    }
+
+    /// Uzupełnia odczyt o to, czego urządzenie nie podaje, i pamięta udany zapis.
+    fn answered(&mut self, answer: Answer) {
+        let Answer {
+            pid,
+            request,
+            mut result,
+            panel,
+        } = answer;
+        let id = &request.instance;
+        if result.is_ok() {
+            match &request.action {
+                settings::Action::Read => {}
+                settings::Action::SelectProfile(_) => self.config.forget(id),
+                settings::Action::Write { wanted, changed } => {
+                    self.config.remember(id, pid, wanted, changed);
+                }
+            }
+        }
+        if let Ok(reading) = &mut result {
+            let mut values = self.config.remembered(id, pid);
+            values.merge(&reading.values);
+            reading.values = values;
+        }
+        let changed = result.is_ok() && request.action != settings::Action::Read;
+        let _ = panel.try_send(Update::Device(result));
+        if changed {
+            if let Some(device) = self
+                .state
+                .mice
+                .iter()
+                .find(|m| m.instance == request.instance)
+            {
+                // Mysz ma teraz w pamięci zapisane wartości, nie te z gry.
+                self.mouse_applied.remove(&device.session);
+            }
+            self.config_changed_here();
         }
     }
 
@@ -798,12 +925,6 @@ impl App {
         let config = self.effective();
         self.update_audio(&config);
 
-        if self.headset_sent.as_ref() != Some(&config.headset) {
-            let command = headset::Command::Apply(Box::new(config.headset.clone()));
-            let _ = self.headset.send(command);
-            self.headset_sent = Some(config.headset.clone());
-            self.follow_headset();
-        }
         if let Some(pid) = self.state.headset_lamp
             && self.headset_lamp_sent.as_ref() != Some(&config.headset_lamp)
         {
@@ -819,13 +940,7 @@ impl App {
             self.scene = scene.clone();
             let _ = self.lights.send(lights::Command::Scene(Box::new(scene)));
         }
-        if self.state.mice.iter().any(|device| {
-            config.mouse_for(&device.instance).is_some_and(|m| {
-                m.managed
-                    && !m.untouched
-                    && self.mouse_applied.get(&device.session) != Some(&hardware(m))
-            })
-        }) {
+        if !self.mouse_changes(&config).is_empty() {
             self.mouse_at = Some(Instant::now() + SETTLE);
         }
         let keys = Keys {
@@ -992,8 +1107,7 @@ impl App {
     fn worn(&self) -> Option<Worn> {
         if let Some(nova) = &self.state.nova {
             return nova.connected.then_some(Worn {
-                battery: (!nova::is_wired(nova.model))
-                    .then_some((nova.battery.min(8) as u16 * 100 / 8) as u8),
+                battery: (!nova::is_wired(nova.model)).then(|| nova.battery_percent()),
                 charging: nova.charging,
                 muted: nova.mic_muted,
             });
@@ -1028,21 +1142,26 @@ impl App {
         }
     }
 
+    /// Myszy, które mają w pamięci ulotnej coś innego, niż powinny.
+    fn mouse_changes(&self, config: &Config) -> Vec<(u64, Mouse, Vec<Packet>)> {
+        let change = |device: &ConnectedMouse| {
+            let mouse = config.mouse_for(&device.instance)?;
+            let saved = self.config.mouse_for(&device.instance)?;
+            let applied = self.mouse_applied.get(&device.session);
+            let packets = temporary_setup(device.pid, mouse, saved, applied)?;
+            Some((device.session, hardware(mouse), packets))
+        };
+        self.state.mice.iter().filter_map(change).collect()
+    }
+
     fn apply_mouse(&mut self) {
-        let config = self.effective();
-        for device in &self.state.mice {
-            let Some(mouse) = config.mouse_for(&device.instance) else {
-                continue;
-            };
-            if !mouse.managed || mouse.untouched || mouse.model != mice::family(device.pid) {
-                continue;
-            }
-            let settings = hardware(mouse);
-            if self.mouse_applied.get(&device.session) != Some(&settings) {
-                let command = mouse::Command::Apply(device.session, Box::new(settings.clone()));
-                if self.mouse.send(command).is_ok() {
-                    self.mouse_applied.insert(device.session, settings);
-                }
+        for (session, mouse, packets) in self.mouse_changes(&self.effective()) {
+            if self
+                .mouse
+                .send(mouse::Command::Setup(session, packets))
+                .is_ok()
+            {
+                self.mouse_applied.insert(session, mouse);
             }
         }
     }
@@ -1178,6 +1297,54 @@ pub(super) fn scene(config: &Config, state: &State) -> Scene {
     }
 }
 
+/// Wątek, który trzyma uchwyt urządzenia.
+#[derive(Debug, PartialEq)]
+enum Owner {
+    Station,
+    Headset,
+    Keyboard,
+    Mouse,
+    Pad,
+    /// Urządzenie bez świateł i ekranu otwieramy tylko na czas rozmowy.
+    None,
+}
+
+impl Owner {
+    fn of(pid: u16) -> Self {
+        if nova::find(pid).is_some() {
+            Self::Station
+        } else if headsets::find(pid).is_some() {
+            Self::Headset
+        } else if keyboards::find(pid).is_some() {
+            Self::Keyboard
+        } else if mice::find(pid).is_some() {
+            Self::Mouse
+        } else if lamps::find(pid).is_some() {
+            Self::Pad
+        } else {
+            Self::None
+        }
+    }
+}
+
+/// Co wysłać myszy bez trwałego zapisu. Mysz zapisana z panelu dostaje tylko
+/// czułość na czas gry, a potem swoją zapisaną. Profil ze starszego pliku
+/// idzie w całości, bo mysz go nie pamięta.
+fn temporary_setup(
+    pid: u16,
+    wanted: &Mouse,
+    saved: &Mouse,
+    applied: Option<&Mouse>,
+) -> Option<Vec<Packet>> {
+    let profile = mice::find(pid).filter(|_| wanted.model == mice::family(pid))?;
+    if wanted.needs_reminding() {
+        let current = applied == Some(&hardware(wanted));
+        return (!current).then(|| profile.setup(wanted));
+    }
+    let now = applied.map_or(&saved.dpi, |mouse| &mouse.dpi);
+    (wanted.dpi_saved && *now != wanted.dpi).then(|| profile.dpi_packets(&wanted.dpi))
+}
+
 /// Mysz bez świateł, bo te mają własną drogę i nie trafiają do jej pamięci.
 fn hardware(mouse: &Mouse) -> Mouse {
     Mouse {
@@ -1189,7 +1356,6 @@ fn hardware(mouse: &Mouse) -> Mouse {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use steelngine_core::config::Effect;
 
     #[test]
     fn disabling_audio_respects_manual_windows_changes_and_each_default_role() {
@@ -1211,6 +1377,57 @@ mod tests {
         assert!(restore(Ok(false)));
         assert!(!restore(Ok(true)));
         assert!(!restore(Err(anyhow::anyhow!("odłączony"))));
+    }
+
+    #[test]
+    fn a_saved_mouse_gets_only_the_sensitivity_of_a_game() {
+        let pid = mice::RIVAL_5;
+        let saved = Mouse {
+            dpi_saved: true,
+            dpi: vec![800],
+            ..Default::default()
+        };
+        let game = Mouse {
+            dpi: vec![400],
+            ..saved.clone()
+        };
+        let packets = |wanted, applied| temporary_setup(pid, wanted, &saved, applied);
+        assert!(
+            packets(&saved, None).is_none(),
+            "zapisanej nie przypominamy"
+        );
+        let start = packets(&game, None).unwrap();
+        assert_eq!((start.len(), start[0].bytes[0]), (1, 0x2d));
+        assert!(packets(&game, Some(&game)).is_none());
+        assert_eq!(packets(&saved, Some(&game)).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn only_a_mouse_from_an_old_file_is_set_up_after_connecting() {
+        let mut mouse = Mouse::default();
+        let packets = |mouse: &Mouse| temporary_setup(mice::RIVAL_5, mouse, mouse, None);
+        assert!(packets(&mouse).is_none());
+        mouse.managed = true;
+        assert_eq!(packets(&mouse).unwrap().len(), 3);
+        assert!(temporary_setup(mice::RIVAL_5, &mouse, &mouse, Some(&mouse)).is_none());
+        mouse.managed = false;
+        mouse.dpi_saved = true;
+        assert!(packets(&mouse).is_none());
+    }
+
+    #[test]
+    fn each_device_with_lights_or_a_screen_has_one_owner() {
+        for (pid, owner) in [
+            (nova::WIRELESS, Owner::Station),
+            (0x1250, Owner::Headset),
+            (keyboards::APEX_7_TKL, Owner::Keyboard),
+            (mice::RIVAL_5, Owner::Mouse),
+            (0x150a, Owner::Pad),
+            (0x1b04, Owner::None),
+        ] {
+            assert_eq!(Owner::of(pid), owner);
+            assert!(settings::find(pid).is_some());
+        }
     }
 
     #[test]

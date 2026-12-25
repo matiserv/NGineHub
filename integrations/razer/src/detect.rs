@@ -18,7 +18,8 @@ pub fn model(usb: &UsbInstance) -> Option<&'static Model> {
 // Klawiatura laptopa i dodatkowy blok klawiszy mają wspólną kategorię w hubie.
 fn kind(controller: &Controller) -> Option<DeviceKind> {
     Some(match controller.kind {
-        4 => DeviceKind::Strip,
+        // Taśmy, a także obudowy kart, pompy, stojaki, stacje i podstawki.
+        2 | 3 | 4 | 9 | 11 | 17 => DeviceKind::Strip,
         5 | 18 | 19 => DeviceKind::Keyboard,
         6 => DeviceKind::Mouse,
         7 => DeviceKind::Mousepad,
@@ -311,6 +312,11 @@ mod tests {
             (4, "Chroma HDK", Element::Strip),
             (4, "Chroma PC Case Lighting Kit", Element::Strip),
             (4, "Chroma Addressable RGB Controller", Element::Strip),
+            (2, "Core X", Element::Strip),
+            (3, "Hanbo Chroma", Element::Strip),
+            (9, "Base Station V2 Chroma", Element::Strip),
+            (11, "Mouse Dock Pro", Element::Strip),
+            (17, "Charging Pad Chroma", Element::Strip),
             (5, "BlackWidow V4", Element::Keyboard),
             (6, "DeathAdder V2 (Wireless)", Element::Mouse),
             (7, "Firefly V2", Element::Mousepad),

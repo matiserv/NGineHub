@@ -1,4 +1,5 @@
-//! Podłączone urządzenia i ich stan, widziane przez panel i zasobnik.
+//! Podłączone urządzenia i ich stan. Tu spotykają się panel, zasobnik,
+//! podświetlenie i wątki, które rozmawiają ze sprzętem.
 
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
@@ -9,112 +10,98 @@ use ngine_core::desk::SyncProfile;
 use ngine_core::layout::Layout;
 
 use crate::Event;
-use crate::audio::{self, Level, Side};
+use crate::audio::{self, Side};
 use crate::config::{self, Saved, Settings};
-use crate::devices::{Charge, Kind, Model, Noise, Polar};
+use crate::devices::{Charge, Kind, Model};
 use crate::hid;
-use crate::lighting::{self, Lighting, Scene};
+use crate::lighting::{self, Scene};
+use crate::memory::Notes;
 use crate::models::MODELS;
 use crate::protocol::{Change, Command, Motion};
+use crate::state::State;
+use crate::wire::{Job, Port};
 
 pub struct Device {
     pub model: &'static Model,
     pub target: hid::Target,
     pub key: String,
-    pub connected: bool,
     /// Połączone przez odbiornik radiowy.
     wireless: bool,
     /// Wyłączone słuchawki i uśpiona mysz nie odpowiadają.
     pub awake: bool,
-    pub polar: Option<Polar>,
-    pub high_pass: bool,
-    pub gain: Option<Level>,
-    pub volume: Option<Level>,
-    pub battery: Option<u8>,
-    pub charge: Charge,
-    pub sidetone: bool,
-    /// Minuty bezczynności, po których słuchawki się wyłączą.
-    pub auto_off: Option<u16>,
-    pub noise: Option<Noise>,
+    pub state: State,
     pub settings: Settings,
-    /// Wyciszenie w samym urządzeniu.
-    muted: bool,
     leds: Option<Sender<Scene>>,
 }
 
-impl Device {
-    fn new(model: &'static Model, settings: Settings) -> Self {
-        Self::from_target(hid::Target::new(model, "", ""), model.name.into(), settings)
-    }
+/// To, co wspólny panel wie o jednej sztuce.
+pub struct View {
+    pub target: hid::Target,
+    pub awake: bool,
+    pub state: State,
+    /// Ruch, który program wysyła po każdym podłączeniu myszy.
+    pub motion: Option<Motion>,
+    pub notes: Notes,
+}
 
-    fn from_target(target: hid::Target, key: String, settings: Settings) -> Self {
+/// Rozkaz dla właściciela urządzenia.
+pub enum Order {
+    Command(Command),
+    Mute(bool),
+    /// Poziom w procentach, ustawiany w Windows.
+    Level(Side, u32),
+    /// `None`: mysz wraca do własnych ustawień po ponownym podłączeniu.
+    Motion(Option<Motion>),
+    Run(Port, Job),
+    Note(Notes),
+}
+
+impl Device {
+    fn new(target: hid::Target, wireless: bool, settings: Settings) -> Self {
+        let model = target.model;
         Self {
-            model: target.model,
+            model,
+            key: config::profile_key(model, &target.instance),
             target,
-            key,
-            connected: false,
-            wireless: false,
-            awake: false,
-            polar: None,
-            high_pass: false,
-            gain: None,
-            volume: None,
-            battery: None,
-            charge: Charge::None,
-            sidetone: false,
-            auto_off: None,
-            noise: None,
+            wireless,
+            awake: !wireless,
+            state: State::default(),
             settings,
-            muted: false,
             leds: None,
         }
     }
 
     /// Urządzenie jest podłączone i odpowiada.
     pub fn ready(&self) -> bool {
-        self.connected && self.awake && self.target.alive()
+        self.awake && self.target.alive()
     }
 
-    /// Mikrofon milczy, jeśli wyciszono go w urządzeniu albo w Windows.
     pub fn muted(&self) -> bool {
-        self.muted || self.gain.is_some_and(|gain| gain.muted)
+        self.state.silent()
     }
 
     /// Wyciszono ręcznie urządzenie, którego program nie umie włączyć.
     pub fn muted_by_hand(&self) -> bool {
-        self.muted && self.model.muted_by_windows()
+        self.state.muted == Some(true) && self.model.muted_by_windows()
     }
 
     /// Raporty okresowe często powtarzają poprzedni stan.
     fn change(&mut self, change: Change) -> bool {
-        fn update<T: PartialEq>(current: &mut T, next: T) -> bool {
-            std::mem::replace(current, next) != *current
+        let Change::Awake(awake) = change else {
+            return self.state.update(change);
+        };
+        // Na kablu urządzenie działa zawsze.
+        if !self.wireless {
+            return false;
         }
-
-        match change {
-            // Na kablu urządzenie działa zawsze.
-            Change::Awake(awake) if self.wireless => {
-                let changed = update(&mut self.awake, awake);
-                if !awake {
-                    // Po włączeniu słuchawki mogą zgłosić co innego.
-                    let had_battery = self.battery.take().is_some();
-                    let charging = update(&mut self.charge, Charge::None);
-                    return changed || had_battery || charging;
-                }
-                changed
-            }
-            Change::Awake(_) => false,
-            Change::Muted(muted) => update(&mut self.muted, muted),
-            Change::Polar(polar) => update(&mut self.polar, Some(polar)),
-            Change::HighPass(on) => update(&mut self.high_pass, on),
-            Change::Battery(percent) => update(&mut self.battery, Some(percent)),
-            Change::Charge(charge) => update(&mut self.charge, charge),
-            Change::Sidetone(on) => update(&mut self.sidetone, on),
-            Change::AutoOff(minutes) => update(&mut self.auto_off, Some(minutes)),
-            Change::Noise(noise) => update(&mut self.noise, Some(noise)),
-            Change::Gain(level) => update(&mut self.gain, level),
-            Change::Volume(level) => update(&mut self.volume, level),
+        let before = (self.awake, self.state);
+        self.awake = awake;
+        if !awake {
+            // Po włączeniu słuchawki mogą zgłosić co innego.
+            self.state.battery = None;
+            self.state.charge = Charge::None;
         }
+        before != (self.awake, self.state)
     }
 
     fn shared_profile(&self, profile: SyncProfile, layout: &Layout) -> Option<SyncProfile> {
@@ -158,10 +145,7 @@ impl Device {
 }
 
 pub struct Hub {
-    /// Podłączone urządzenia, a gdy nie ma żadnego, to ostatnio używane.
     pub devices: Vec<Device>,
-    /// Urządzenie pokazane w oknie.
-    pub selected: usize,
     pub autostart: bool,
     sync: SyncProfile,
     layout: Arc<Layout>,
@@ -173,41 +157,30 @@ pub struct Hub {
 
 impl Hub {
     pub fn new(events: async_channel::Sender<Event>) -> Self {
-        let saved = config::load();
-        let name = saved.last.split('@').next().unwrap_or_default();
-        let last = MODELS.iter().find(|model| name == model.name);
-        let model = last.unwrap_or(&MODELS[0]);
-        let key = last.map_or_else(|| model.name.into(), |_| saved.last.clone());
-        let mut previous = Device::new(model, saved.profile(model, &key));
-        previous.key = key;
         Self {
-            devices: vec![previous],
-            selected: 0,
+            devices: vec![],
             autostart: config::autostart(),
             sync: SyncProfile::default(),
             layout: Arc::default(),
-            saved,
+            saved: config::load(),
             hid: hid::spawn(events.clone()),
             audio: audio::spawn(events),
             pending_save: None,
         }
     }
 
-    pub fn shown(&self) -> &Device {
-        &self.devices[self.selected]
+    pub fn device(&self, target: &hid::Target) -> Option<&Device> {
+        self.devices.iter().find(|device| device.target == *target)
     }
 
-    pub fn shown_mut(&mut self) -> &mut Device {
-        &mut self.devices[self.selected]
+    fn device_mut(&mut self, target: &hid::Target) -> Option<&mut Device> {
+        self.devices
+            .iter_mut()
+            .find(|device| device.target == *target)
     }
 
-    pub fn shared_rgb(&self) -> bool {
-        let device = self.shown();
+    pub fn shared_rgb(&self, device: &Device) -> bool {
         device.ready() && device.shared_profile(self.sync, &self.layout).is_some()
-    }
-
-    pub fn connected(&self) -> bool {
-        self.devices.iter().any(|device| device.connected)
     }
 
     /// Mikrofon, którym steruje zasobnik.
@@ -220,7 +193,19 @@ impl Hub {
     }
 
     /// Zwraca true tylko wtedy, gdy okno i ikony wymagają odświeżenia.
-    pub fn apply(&mut self, event: Event) -> bool {
+    pub fn apply(&mut self, event: Event, cx: &mut Context<Self>) -> bool {
+        match event {
+            Event::Order(target, order) => {
+                if self.obey(&target, order) {
+                    self.save_later(cx);
+                }
+                true
+            }
+            event => self.observe(event),
+        }
+    }
+
+    fn observe(&mut self, event: Event) -> bool {
         match event {
             Event::Sync(profile, layout) => {
                 let moved_gradient = profile.mode
@@ -248,53 +233,105 @@ impl Hub {
                 let Some(device) = self.devices.iter().find(|d| d.model == model) else {
                     return false;
                 };
-                return self.apply(Event::Change(device.target.clone(), change));
+                return self.observe(Event::Change(device.target.clone(), change));
             }
-            Event::Change(target, change) => {
-                let known = self.devices.iter_mut().find(|d| d.target == target);
-                let Some(device) = known.filter(|d| d.connected && target.alive()) else {
-                    return false;
-                };
-                let before = (device.awake, device.muted());
-                if !device.change(change) {
-                    return false;
-                }
-                let after = (device.awake, device.muted());
-                if before != after {
-                    device.update_leds(self.sync, &self.layout);
-                }
-                if after.0 && !before.0 {
-                    self.send_motion(&target);
-                }
-            }
+            Event::Change(target, change) => return self.change(&target, change),
             Event::ToggleMute => {
-                if let Some(model) = self.microphone().map(|device| device.model) {
-                    self.toggle_mute(model);
+                let microphone = self.microphone().filter(|device| !device.muted_by_hand());
+                if let Some(device) = microphone {
+                    self.mute(device, !device.muted());
                 }
                 return false;
             }
-            Event::Show | Event::Quit => return false,
+            Event::Look(instance, reply) => {
+                if let Some(view) = self.view(&instance) {
+                    let _ = reply.send(view);
+                }
+                return false;
+            }
+            Event::Order(..) | Event::Show | Event::Quit => return false,
         }
         true
     }
 
+    fn change(&mut self, target: &hid::Target, change: Change) -> bool {
+        let (sync, layout) = (self.sync, self.layout.clone());
+        let Some(device) = self.device_mut(target).filter(|_| target.alive()) else {
+            return false;
+        };
+        let before = (device.awake, device.muted());
+        if !device.change(change) {
+            return false;
+        }
+        let after = (device.awake, device.muted());
+        if before != after {
+            device.update_leds(sync, &layout);
+        }
+        if after.0 && !before.0 {
+            self.send_motion(target);
+        }
+        true
+    }
+
+    fn view(&self, instance: &str) -> Option<View> {
+        let device = self
+            .devices
+            .iter()
+            .find(|device| &*device.target.instance == instance && device.target.alive())?;
+        Some(View {
+            target: device.target.clone(),
+            awake: device.awake,
+            state: device.state,
+            motion: device.settings.motion,
+            notes: self.saved.notes(&device.key),
+        })
+    }
+
+    /// Zwraca true, gdy rozkaz zmienia plik ustawień.
+    fn obey(&mut self, target: &hid::Target, order: Order) -> bool {
+        let Some(device) = self.device(target).filter(|_| target.alive()) else {
+            return false;
+        };
+        let model = device.model;
+        match order {
+            Order::Command(command) => {
+                let _ = self.hid.send(hid::Message::Send(target.clone(), command));
+            }
+            Order::Run(port, job) => {
+                let _ = self.hid.send(hid::Message::Run(target.clone(), port, job));
+            }
+            Order::Mute(on) => self.mute(device, on),
+            Order::Level(side, percent) => {
+                let value = percent.min(100) as f32 / 100.;
+                let _ = self.audio.send(audio::Command::Set(model, side, value));
+            }
+            Order::Note(notes) => {
+                let key = device.key.clone();
+                self.saved.note(&key, notes);
+                return true;
+            }
+            Order::Motion(motion) => {
+                if let Some(device) = self.device_mut(target) {
+                    device.settings.motion = motion;
+                }
+                self.send_motion(target);
+                return true;
+            }
+        }
+        false
+    }
+
     fn attach(&mut self, target: hid::Target, wireless: bool) {
         self.flush_pending();
-        let shown = self.shown().key.clone();
         let model = target.model;
         let key = config::profile_key(model, &target.instance);
-        // Urządzenie, którego już nie ma, trzymaliśmy tylko po to, żeby okno
-        // nie było puste.
-        self.devices.retain(|d| d.connected && d.key != key);
-        let settings = self.saved.profile(model, &key);
-        let mut device = Device::from_target(target.clone(), key, settings);
-        (device.connected, device.wireless, device.awake) = (true, wireless, !wireless);
+        self.devices.retain(|d| d.key != key);
+        let mut device = Device::new(target.clone(), wireless, self.saved.profile(model, &key));
         device.update_leds(self.sync, &self.layout);
         self.devices.push(device);
         let order = |model: &Model| MODELS.iter().position(|m| m.name == model.name);
         self.devices
             .sort_by(|a, b| order(a.model).cmp(&order(b.model)).then(a.key.cmp(&b.key)));
-        self.show(&shown);
 
         if !model.audio.is_empty() {
             let _ = self.audio.send(audio::Command::Attach(model));
@@ -305,121 +342,48 @@ impl Hub {
     }
 
     fn detach(&mut self, target: hid::Target) {
-        if !self.devices.iter().any(|d| d.target == target) {
+        if self.device(&target).is_none() {
             return;
         }
         self.flush_pending();
         if !target.model.audio.is_empty() {
             let _ = self.audio.send(audio::Command::Detach(target.model));
         }
-        let shown = self.shown().key.clone();
-        if self.devices.len() > 1 {
-            self.devices.retain(|device| device.target != target);
-        } else if let Some(device) = self.devices.first_mut() {
-            *device = Device::from_target(target, shown.clone(), device.settings);
+        self.devices.retain(|device| device.target != target);
+    }
+
+    /// Mikrofon może być wyciszony w dwóch miejscach. Włączenie zdejmuje oba.
+    fn mute(&self, device: &Device, on: bool) {
+        let model = device.model;
+        if !on || model.muted_by_windows() {
+            let _ = self.audio.send(audio::Command::Mute(model, on));
         }
-        self.show(&shown);
+        let command = Command::Mute(on);
+        let _ = self
+            .hid
+            .send(hid::Message::Send(device.target.clone(), command));
     }
 
-    /// Pokazuje urządzenie, które użytkownik wybrał ostatnio, a jeśli go nie
-    /// ma, to zostaje przy podanym.
-    fn show(&mut self, name: &str) {
-        let place = |key: &str| self.devices.iter().position(|d| d.key == key);
-        self.selected = place(&self.saved.last).or_else(|| place(name)).unwrap_or(0);
-    }
-
-    pub fn select(&mut self, index: usize, cx: &mut Context<Self>) {
-        if index >= self.devices.len() {
-            return;
-        }
-        self.selected = index;
-        self.saved.last = self.shown().key.clone();
-        self.save_later(cx);
-    }
-
-    fn send(&self, command: Command) {
-        let message = hid::Message::Send(self.shown().target.clone(), command);
-        let _ = self.hid.send(message);
-    }
-
-    pub fn toggle_mute(&mut self, model: &'static Model) {
-        let Some(device) = self.devices.iter().find(|d| d.model == model) else {
+    pub fn edit_lights(
+        &mut self,
+        target: &hid::Target,
+        cx: &mut Context<Self>,
+        change: impl FnOnce(&mut Settings),
+    ) {
+        let (sync, layout) = (self.sync, self.layout.clone());
+        // Nie kieruj kliknięcia do sprzętu odłączonego pomiędzy narysowaniem
+        // kontrolki a odebraniem zdarzenia.
+        let Some(device) = self.device_mut(target) else {
             return;
         };
-        // Ikona w zasobniku musi respektować blokadę sprzętową tak jak panel.
-        if !device.ready() || device.muted_by_hand() || !model.has_microphone() {
-            return;
-        }
-        let mute = !device.muted();
-        if !mute || model.muted_by_windows() {
-            let _ = self.audio.send(audio::Command::Mute(model, mute));
-        }
-        let _ = self.hid.send(hid::Message::Send(
-            device.target.clone(),
-            Command::Mute(mute),
-        ));
-    }
-
-    pub fn set_polar(&self, polar: Polar) {
-        self.send(Command::Polar(polar));
-    }
-
-    pub fn toggle_high_pass(&self) {
-        self.send(Command::HighPass(!self.shown().high_pass));
-    }
-
-    pub fn toggle_sidetone(&mut self) {
-        let on = !self.shown().sidetone;
-        // Część słuchawek nie odpowiada na pytanie o odsłuch.
-        self.shown_mut().sidetone = on;
-        self.send(Command::Sidetone(on));
-    }
-
-    pub fn set_auto_off(&mut self, minutes: u16) {
-        self.shown_mut().auto_off = Some(minutes);
-        self.send(Command::AutoOff(minutes));
-    }
-
-    pub fn set_noise(&mut self, noise: Noise) {
-        self.shown_mut().noise = Some(noise);
-        self.send(Command::Noise(noise));
-    }
-
-    pub fn set_level(&mut self, side: Side, value: f32) {
-        let device = self.shown_mut();
-        let level = match side {
-            Side::Gain => &mut device.gain,
-            Side::Volume => &mut device.volume,
-        };
-        if let Some(level) = level {
-            level.value = value;
-            let model = device.model;
-            let _ = self.audio.send(audio::Command::Set(model, side, value));
-        }
-    }
-
-    pub fn set_lighting(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Lighting)) {
-        self.edit_lights(cx, |settings| change(&mut settings.lighting));
-    }
-
-    pub fn edit_lights(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Settings)) {
-        let device = &mut self.devices[self.selected];
         change(&mut device.settings);
-        device.update_leds(self.sync, &self.layout);
-        self.save_later(cx);
-    }
-
-    pub fn set_motion(&mut self, cx: &mut Context<Self>, motion: Option<Motion>) {
-        self.shown_mut().settings.motion = motion;
+        device.update_leds(sync, &layout);
         self.save_later(cx);
     }
 
     /// Wysyła do myszy zapisaną rozdzielczość, jeśli użytkownik ją ustawił.
     fn send_motion(&self, target: &hid::Target) {
-        let device = self
-            .devices
-            .iter()
-            .find(|d| d.target == *target && d.ready());
+        let device = self.device(target).filter(|device| device.ready());
         if let Some(motion) = device.and_then(|device| device.settings.motion) {
             let command = Command::Motion(motion);
             let _ = self.hid.send(hid::Message::Send(target.clone(), command));
@@ -442,14 +406,7 @@ impl Hub {
             return;
         }
         for device in &self.devices {
-            let (model, settings) = (device.model, device.settings);
-            if self.saved.profile(model, &device.key).motion != settings.motion {
-                self.send_motion(&device.target);
-            }
-            self.saved.set(&device.key, settings);
-        }
-        if self.saved.last.is_empty() {
-            self.saved.last = self.shown().key.clone();
+            self.saved.set(&device.key, device.settings);
         }
         config::save(&self.saved);
     }
@@ -480,21 +437,38 @@ mod tests {
     use super::*;
     use crate::protocol::named;
     use ngine_core::layout::Element;
-    use std::sync::mpsc::channel;
+    use std::sync::mpsc::{Receiver, channel};
+
+    fn wired(name: &str, instance: &str) -> Device {
+        let target = hid::Target::new(named(name), instance, "fake");
+        Device::new(target, false, Settings::default())
+    }
+
+    /// Hub bez wątków. Polecenia dla HID i Windows trafiają do kanałów testu.
+    fn hub(devices: Vec<Device>) -> (Hub, Receiver<hid::Message>, Receiver<audio::Command>) {
+        let (hid, commands) = channel();
+        let (audio, levels) = channel();
+        let hub = Hub {
+            devices,
+            autostart: false,
+            sync: SyncProfile::default(),
+            layout: Arc::default(),
+            saved: Saved::default(),
+            hid,
+            audio,
+            pending_save: None,
+        };
+        (hub, commands, levels)
+    }
 
     #[test]
     fn hiding_one_mouse_restores_its_local_animation_without_changing_the_profile() {
-        let model = named("Pulsefire Haste 2");
         let mut layout = Layout::default();
         layout.assign(Element::Mouse, "a", "Mysz 1");
         layout.assign(Element::Mouse, "b", "Mysz 2");
         let first = layout.slots(Element::Mouse).next().unwrap();
         let fake = |id| {
-            let target = hid::Target::new(model, id, "fake");
-            let key = config::profile_key(model, id);
-            let mut device = Device::from_target(target, key, Settings::default());
-            device.connected = true;
-            device.awake = true;
+            let mut device = wired("Pulsefire Haste 2", id);
             device.settings.lighting.mode = lighting::Mode::Breathe;
             device.settings.lighting.background = [0, 0, 70];
             let (tx, rx) = channel();
@@ -513,54 +487,32 @@ mod tests {
                 .shared_profile(profile, &layout)
                 .is_none()
         );
-        let mut hub = Hub {
-            devices: vec![a, b],
-            selected: 0,
-            autostart: false,
-            sync: SyncProfile::default(),
-            layout: Arc::default(),
-            saved: Saved::default(),
-            hid: channel().0,
-            audio: channel().0,
-            pending_save: None,
-        };
-        hub.apply(Event::Sync(profile, Arc::new(layout.clone())));
+        let (mut hub, _commands, _levels) = hub(vec![a, b]);
+        hub.observe(Event::Sync(profile, Arc::new(layout.clone())));
         assert_eq!(first_leds.try_recv().unwrap().shared, Some(profile));
         assert_eq!(second_leds.try_recv().unwrap().shared, Some(profile));
-        assert!(hub.shared_rgb());
+        assert!(hub.shared_rgb(&hub.devices[0]));
         layout.set_visible(first, false);
-        hub.apply(Event::Sync(profile, Arc::new(layout.clone())));
-        assert!(!hub.shared_rgb());
+        hub.observe(Event::Sync(profile, Arc::new(layout.clone())));
+        assert!(!hub.shared_rgb(&hub.devices[0]));
         let restored = first_leds.try_recv().unwrap();
         assert_eq!(restored.shared, None);
         assert_eq!(restored.lighting.mode, lighting::Mode::Breathe);
         assert_eq!(restored.lighting.background, [0, 0, 70]);
         assert!(second_leds.try_recv().is_err());
         layout.set_visible(first, true);
-        hub.apply(Event::Sync(profile, Arc::new(layout)));
-        assert!(hub.shared_rgb());
+        hub.observe(Event::Sync(profile, Arc::new(layout)));
+        assert!(hub.shared_rgb(&hub.devices[0]));
         assert_eq!(first_leds.try_recv().unwrap().shared, Some(profile));
         assert!(second_leds.try_recv().is_err());
     }
 
     #[test]
     fn identical_mice_have_distinct_commands_events_and_led_workers() {
-        let (hid, commands) = channel();
-        let (audio, _) = channel();
+        let (mut hub, commands, _levels) = hub(vec![]);
         let model = named("Pulsefire Haste 2");
         let a = hid::Target::new(model, "a", "path-a");
         let b = hid::Target::new(model, "b", "path-b");
-        let mut hub = Hub {
-            devices: vec![Device::new(model, Settings::default())],
-            selected: 0,
-            autostart: false,
-            sync: SyncProfile::default(),
-            layout: Arc::default(),
-            saved: Saved::default(),
-            hid,
-            audio,
-            pending_save: None,
-        };
         let dpi = |dpi| Motion { dpi, rate: 1000 };
         for (target, resolution) in [(&b, 800), (&a, 1600)] {
             let key = config::profile_key(model, &target.instance);
@@ -578,7 +530,8 @@ mod tests {
             );
         }
         assert_eq!(hub.devices.len(), 2);
-        assert_eq!(hub.shown().target, b);
+        assert_eq!(hub.view("b").unwrap().target, b);
+        assert!(hub.view("elsewhere").is_none());
         let (led_a, rx_a) = channel();
         let (led_b, rx_b) = channel();
         hub.devices[0].leds = Some(led_a);
@@ -589,29 +542,28 @@ mod tests {
             enabled: true,
             ..Default::default()
         };
-        hub.apply(Event::Sync(sync, Arc::default()));
+        hub.observe(Event::Sync(sync, Arc::default()));
         assert_eq!(rx_a.try_recv().unwrap().lighting.color, [255, 0, 0]);
         assert_eq!(rx_b.try_recv().unwrap().lighting.color, [0, 255, 0]);
-        hub.apply(Event::Sync(SyncProfile::default(), Arc::default()));
-        assert!(hub.apply(Event::Change(b.clone(), Change::Battery(42))));
-        assert_eq!(hub.devices[0].battery, None);
-        assert_eq!(hub.devices[1].battery, Some(42));
+        hub.observe(Event::Sync(SyncProfile::default(), Arc::default()));
+        assert!(hub.observe(Event::Change(b.clone(), Change::Battery(42))));
+        assert_eq!(hub.devices[0].state.battery, None);
+        assert_eq!(hub.devices[1].state.battery, Some(42));
         hub.detach(b.clone());
-        assert_eq!(hub.shown().target, a);
+        assert_eq!(hub.devices.len(), 1);
+        assert_eq!(hub.devices[0].target, a);
         let replacement = hid::Target::new(model, "b", "path-b");
         hub.attach(replacement.clone(), false);
-        assert!(!hub.apply(Event::Change(b.clone(), Change::Battery(99))));
+        assert!(!hub.observe(Event::Change(b.clone(), Change::Battery(99))));
         hub.detach(b);
         assert_eq!(hub.devices.len(), 2);
         assert_eq!(hub.devices[1].target, replacement);
-        assert_eq!(hub.devices[1].battery, None);
+        assert_eq!(hub.devices[1].state.battery, None);
     }
 
     #[test]
     fn sync_uses_one_worker_and_returns_to_latest_local_effect_then_releases_it() {
-        let mut device = Device::new(named("Pulsefire Dart"), Settings::default());
-        device.awake = true;
-        device.connected = true;
+        let mut device = wired("Pulsefire Dart", "a");
         let (tx, rx) = channel();
         device.leds = Some(tx);
         let mut profile = SyncProfile {
@@ -638,9 +590,7 @@ mod tests {
 
     #[test]
     fn sync_activates_factory_lights_and_restores_the_original_settings() {
-        let mut device = Device::new(named("QuadCast 2"), Settings::default());
-        device.awake = true;
-        device.connected = true;
+        let mut device = wired("QuadCast 2", "a");
         let own = device.settings.lighting;
         let mut profile = SyncProfile::default();
         let mut layout = Layout::default();
@@ -649,7 +599,7 @@ mod tests {
         profile.enabled = true;
         let synced = device.scene(profile, &layout).unwrap();
         assert!(synced.active() && synced.shared == Some(profile));
-        device.muted = true;
+        device.state.muted = Some(true);
         assert!(device.scene(profile, &layout).unwrap().dark);
         profile.enabled = false;
         assert!(!device.scene(profile, &layout).unwrap().active());
@@ -658,8 +608,8 @@ mod tests {
 
     #[test]
     fn repeated_status_does_not_invalidate_ui_and_sleep_clears_the_battery() {
-        let mut device = Device::new(named("Cloud III Wireless"), Settings::default());
-        device.wireless = true;
+        let target = hid::Target::new(named("Cloud III Wireless"), "a", "");
+        let mut device = Device::new(target, true, Settings::default());
         for change in [
             Change::Awake(true),
             Change::Muted(true),
@@ -670,38 +620,73 @@ mod tests {
             assert!(device.change(change));
             assert!(!device.change(change));
         }
-        assert_eq!((device.battery, device.charge), (None, Charge::None));
+        assert_eq!(
+            (device.state.battery, device.state.charge),
+            (None, Charge::None)
+        );
     }
 
     #[test]
     fn tray_cannot_unmute_a_physically_muted_mic_or_target_a_sleeping_headset() {
-        let (hid, hid_rx) = channel();
-        let (audio, audio_rx) = channel();
+        let (mut hub, hid_rx, audio_rx) = hub(vec![]);
         let mic = named("QuadCast S");
         let headset = named("Cloud III Wireless");
-        let mut hub = Hub {
-            devices: vec![Device::new(mic, Settings::default())],
-            selected: 0,
-            autostart: false,
-            sync: SyncProfile::default(),
-            layout: Arc::default(),
-            saved: Saved::default(),
-            hid,
-            audio,
-            pending_save: None,
-        };
         hub.attach(hid::Target::new(headset, "headset", ""), true);
         assert!(hub.microphone().is_none());
         let target = hid::Target::new(mic, "mic", "");
         hub.attach(target.clone(), false);
-        assert!(hub.shown().leds.is_none());
-        assert!(hub.apply(Event::Change(target, Change::Muted(true))));
+        assert!(hub.device(&target).unwrap().leds.is_none());
+        assert!(hub.observe(Event::Change(target, Change::Muted(true))));
         audio_rx.try_iter().for_each(drop);
-        hub.apply(Event::ToggleMute);
+        hub.observe(Event::ToggleMute);
         assert!(audio_rx.try_recv().is_err());
         assert!(hid_rx.try_recv().is_err());
         drop(hub);
         assert!(matches!(hid_rx.try_recv(), Ok(hid::Message::Shutdown)));
         assert!(matches!(audio_rx.try_recv(), Ok(audio::Command::Shutdown)));
+    }
+
+    #[test]
+    fn panel_orders_reach_only_their_own_device_and_mute_uses_the_right_path() {
+        let solo = wired("SoloCast", "solo");
+        let quad = wired("QuadCast S", "quad");
+        let (solo_target, quad_target) = (solo.target.clone(), quad.target.clone());
+        let (mut hub, commands, levels) = hub(vec![solo, quad]);
+        assert!(!hub.obey(&solo_target, Order::Mute(true)));
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(hid::Message::Send(to, Command::Mute(true))) if to == solo_target
+        ));
+        assert!(levels.try_recv().is_err());
+        hub.obey(&quad_target, Order::Mute(true));
+        assert!(matches!(
+            levels.try_recv(),
+            Ok(audio::Command::Mute(model, true)) if model.name == "QuadCast S"
+        ));
+        hub.obey(&quad_target, Order::Level(Side::Gain, 40));
+        assert!(matches!(
+            levels.try_recv(),
+            Ok(audio::Command::Set(_, Side::Gain, value)) if value == 0.4
+        ));
+    }
+
+    #[test]
+    fn temporary_resolution_is_kept_for_reconnection_until_released() {
+        let mouse = wired("Pulsefire Haste 2", "a");
+        let target = mouse.target.clone();
+        let (mut hub, commands, _levels) = hub(vec![mouse]);
+        let motion = Motion {
+            dpi: 1600,
+            rate: 500,
+        };
+        assert!(hub.obey(&target, Order::Motion(Some(motion))));
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(hid::Message::Send(_, Command::Motion(sent))) if sent == motion
+        ));
+        assert_eq!(hub.view("a").unwrap().motion, Some(motion));
+        assert!(hub.obey(&target, Order::Motion(None)));
+        assert_eq!(hub.view("a").unwrap().motion, None);
+        assert!(commands.try_recv().is_err());
     }
 }
