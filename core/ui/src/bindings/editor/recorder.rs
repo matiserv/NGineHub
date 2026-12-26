@@ -29,7 +29,10 @@ pub(super) struct Recording {
     _activation: Subscription,
 }
 
-fn virtual_key(key: &str) -> Option<u16> {
+pub(crate) fn register_focus(focus: &FocusHandle, cx: &mut App) {
+    cx.set_global(RecordingFocus(focus.downgrade()));
+}
+pub(crate) fn virtual_key(key: &str) -> Option<u16> {
     let vk = match key {
         "backspace" => 8,
         "tab" => 9,
@@ -121,7 +124,7 @@ impl Editor {
                 view.finish(cx);
             }
         });
-        cx.set_global(RecordingFocus(focus.downgrade()));
+        register_focus(&focus, cx);
         window.focus(&focus, cx);
         self.recording = Some(Recording {
             focus,

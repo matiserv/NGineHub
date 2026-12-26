@@ -15,7 +15,7 @@ use ngine_core::{
 
 mod keys;
 mod macros;
-mod recorder;
+pub(super) mod recorder;
 
 pub(crate) use recorder::recording;
 
@@ -107,6 +107,31 @@ pub(super) fn library(
         e.update(cx, |v, _| v.library = Some(mode));
     }
     view
+}
+
+pub(super) fn chord_label(c: Chord) -> String {
+    keys::shortcut(c)
+}
+pub(super) fn active_macro(view: &AnyView, cx: &App) -> Option<u32> {
+    let editor = view.clone().downcast::<Editor>().ok()?;
+    let editor = editor.read(cx);
+    editor.profile.macros.get(editor.active).map(|m| m.id)
+}
+
+pub(super) fn shortcut_picker<P: WidgetHost>(
+    current: u16,
+    panel: &P,
+    cx: &mut Context<P>,
+    choose: impl Fn(&mut P, u16, &mut Context<P>) + Copy + 'static,
+) -> gpui::Div {
+    keys::picker(
+        "general-key",
+        current,
+        |k| k == 0 || ngine_core::bindings::general::key_allowed(k),
+        panel,
+        cx,
+        choose,
+    )
 }
 
 pub fn trigger_picker<P: WidgetHost>(

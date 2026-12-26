@@ -25,7 +25,7 @@ CoolNGine recognizes Cooler Master hardware by USB ID and illuminates it through
 
 ## Strip length
 
-Headers on controllers `1011` and `1000` initially report zero LEDs. On Windows, the hub transfers lengths from the user's OpenRGB settings if the model, USB port, and connector name match. This only happens in a private session and only for empty connectors. Set unconfigured outputs on the [Digital LED panel](rgb.md#digital-led-lengths).
+Headers on controllers `1011` and `1000` initially report zero LEDs. On Windows, the hub transfers lengths from the user's OpenRGB settings if the model, USB port, and connector name match. This only happens in a private session and only for empty connectors. Set unconfigured outputs in [Settings → RGB outputs](rgb.md#digital-led-lengths).
 
 A1 controllers provide their own length, so the hub does not change it.
 

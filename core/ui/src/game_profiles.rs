@@ -81,6 +81,7 @@ fn assignments(deck: Deck) -> Vec<Game> {
 
 #[derive(Clone)]
 enum Editor {
+    General,
     Device(Report),
     Brand(&'static Integration, Source),
 }
@@ -88,6 +89,7 @@ enum Editor {
 impl Editor {
     fn title(&self) -> &str {
         match self {
+            Self::General => t!("global.games"),
             Self::Device(r) => &r.device.name,
             Self::Brand(entry, _) => entry.name,
         }
@@ -95,13 +97,15 @@ impl Editor {
 
     fn symbol(&self) -> Icon {
         match self {
+            Self::General => Icon::Record,
             Self::Device(r) => r.device.kind.icon(),
             Self::Brand(entry, _) => entry.symbol(),
         }
     }
 
-    fn open(&self, nav: &Navigation) {
+    fn open(&self, nav: &Navigation, app: String, cx: &mut App) {
         match self {
+            Self::General => crate::macro_page::open_general(app, cx),
             Self::Device(r) => nav.manage_section(r, bindings::SECTION),
             Self::Brand(entry, source) if entry.sound.is_some() => {
                 nav.show_section(crate::sound::PAGE, source.section)
@@ -112,6 +116,25 @@ impl Editor {
 
     fn read(&self) -> io::Result<Vec<Game>> {
         match self {
+            Self::General => {
+                let config = ngine_core::bindings::general::General::load()?;
+                Ok(config
+                    .profiles
+                    .iter()
+                    .filter(|p| !p.bindings.is_empty() || !p.app.is_empty())
+                    .map(|p| Game {
+                        exe: p.app.clone(),
+                        name: if p.app.is_empty() {
+                            t!("global.everywhere").into()
+                        } else {
+                            String::new()
+                        },
+                        summary: t!("global.count", p.bindings.len()),
+                        enabled: config.enabled,
+                        audio: false,
+                    })
+                    .collect())
+            }
             Self::Device(r) => {
                 let Some(device) = bindings::device(r) else {
                     return Ok(Vec::new());
@@ -221,12 +244,17 @@ impl Overview {
             .cloned()
             .map(Editor::Device)
             .collect();
+        editors.insert(0, Editor::General);
         for &source in SOURCES.get().copied().unwrap_or_default() {
             if let Some(entry) = self
                 .entries
                 .iter()
                 .chain(crate::sound::owner(self.entries))
-                .find(|entry| entry.id == source.id && !(entry.isolated)())
+                .find(|entry| {
+                    entry.id == source.id
+                        && !(entry.isolated)()
+                        && (entry.sound.is_some() || inventory.has_brand(entry.id))
+                })
             {
                 editors.push(Editor::Brand(entry, source));
             }
@@ -338,13 +366,14 @@ impl Overview {
             )
             .child(status);
         let editor = editor.clone();
+        let app = game.exe.clone();
         line.child(button_with(
             format!("game-open-{i}"),
             Icon::Gear,
             t!("hub.settings"),
             true,
             cx,
-            move |view, _| editor.open(&view.nav),
+            move |view, cx| editor.open(&view.nav, app.clone(), cx),
         ))
     }
 }
@@ -371,7 +400,7 @@ impl Render for Overview {
                 editor.title().to_owned(),
                 true,
                 cx,
-                move |view, _| editor.open(&view.nav),
+                move |view, cx| editor.open(&view.nav, String::new(), cx),
             ));
         }
         tools = tools.child(button_with(

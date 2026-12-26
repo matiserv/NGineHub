@@ -2,7 +2,6 @@
 mod catalog;
 mod detect;
 mod settings;
-mod strip;
 
 use ngine_core::{
     adapters::{HardwareSnapshot, UsbInstance},
@@ -36,7 +35,6 @@ pub const INTEGRATION: Integration = Integration {
         let kind = tab.and_then(DeviceKind::from_id);
         let instance = ngine_ui::selected_device(cx).map(str::to_owned);
         let mut editors = Vec::new();
-        editors.extend(strip::editor(kind, instance.as_deref(), cx));
         let profiles = ngine_ui::bindings::mount(&INTEGRATION, kind, instance, cx);
         editors.extend(profiles.map(|view| Editor {
             id: "profiles",

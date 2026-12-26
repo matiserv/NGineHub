@@ -91,8 +91,12 @@ impl<C: Serialize + Send + 'static> Link<C> {
 }
 
 pub fn start_engine(file: &str) {
+    start_engine_with(file, &[]);
+}
+
+pub fn start_engine_with(file: &str, args: &[&str]) {
     if let Ok(exe) = std::env::current_exe() {
-        let _ = Process::new(exe.with_file_name(file)).spawn();
+        let _ = Process::new(exe.with_file_name(file)).args(args).spawn();
     }
 }
 

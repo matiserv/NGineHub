@@ -385,6 +385,13 @@ pub(crate) fn edit(cx: &mut App, change: impl FnOnce(&mut Preferences)) -> bool 
 #[cfg(windows)]
 mod system_tray;
 
+#[cfg(windows)]
+pub(crate) fn refresh_tray(cx: &mut App) {
+    if cx.has_global::<Status>() {
+        system_tray::apply(cx);
+    }
+}
+
 /// Nazwa wyzwalacza na liście i w tytule reguły.
 pub(crate) fn title(trigger: Trigger) -> SharedString {
     match trigger {

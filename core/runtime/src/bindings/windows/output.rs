@@ -25,6 +25,47 @@ pub fn send(vk: u16, down: bool) -> bool {
     unsafe { SendInput(&[input], size_of::<INPUT>() as i32) == 1 }
 }
 
+fn text_packets(text: &str, enter: bool) -> Vec<INPUT> {
+    use windows::Win32::UI::Input::KeyboardAndMouse::KEYEVENTF_UNICODE;
+    let mut out = Vec::new();
+    for unit in text.encode_utf16() {
+        for flag in [KEYEVENTF_UNICODE, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP] {
+            out.push(INPUT {
+                r#type: INPUT_KEYBOARD,
+                Anonymous: INPUT_0 {
+                    ki: KEYBDINPUT {
+                        wScan: unit,
+                        dwFlags: flag,
+                        dwExtraInfo: OUR_INPUT as usize,
+                        ..Default::default()
+                    },
+                },
+            });
+        }
+    }
+    if enter {
+        out.extend([keyboard(13, true, 0), keyboard(13, false, 0)]);
+    }
+    out
+}
+pub(crate) fn type_text(text: &str, enter: bool) -> bool {
+    let inputs = text_packets(text, enter);
+    unsafe { SendInput(&inputs, size_of::<INPUT>() as i32) as usize == inputs.len() }
+}
+
+#[test]
+fn command_inserts_unicode_and_only_sends_enter_when_requested() {
+    let plain = text_packets("ą🚲", false);
+    assert_eq!(plain.len(), 6);
+    let submit = text_packets("/help", true);
+    assert_eq!(submit.len(), 12);
+    unsafe {
+        assert_eq!(plain[0].Anonymous.ki.wScan, 'ą' as u16);
+        assert_eq!(submit[10].Anonymous.ki.wVk.0, 13);
+        assert!(submit[11].Anonymous.ki.dwFlags.contains(KEYEVENTF_KEYUP));
+    }
+}
+
 fn packet(vk: u16, down: bool, scan: impl FnOnce(u16) -> u32) -> Option<INPUT> {
     let (flags, data) = match vk {
         1 => (

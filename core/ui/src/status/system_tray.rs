@@ -17,7 +17,10 @@ pub(super) fn apply(cx: &mut App) {
     if !status.outside {
         return;
     }
-    let (background, style) = (status.preferences.background, status.preferences.tray);
+    // The macro tray already provides Open, Settings and Quit plus Pause/Resume.
+    let macros = crate::bindings::has_hub_tray(cx);
+    let background = status.preferences.background && !macros;
+    let style = status.preferences.tray;
     let nav = cx.global::<Navigation>().clone();
     let status = cx.global_mut::<Status>();
     let drawn = if background || style != TrayStyle::Off {
@@ -30,7 +33,7 @@ pub(super) fn apply(cx: &mut App) {
     if let Err(error) = &drawn {
         eprintln!("zasobnik: {error}");
     }
-    if background && drawn.is_ok() {
+    if macros || (background && drawn.is_ok()) {
         cx.set_quit_mode(QuitMode::Explicit);
         return;
     }

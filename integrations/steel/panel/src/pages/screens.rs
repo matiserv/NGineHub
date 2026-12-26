@@ -808,7 +808,9 @@ fn describe(kind: &Kind) -> (&'static str, Icon) {
         Kind::Binary => (ngine_core::t!("oled.template.binary"), Icon::Binary),
         Kind::Motion(_) => (ngine_core::t!("oled.item.motion"), Icon::Motion),
         Kind::Date(_) => (ngine_core::t!("oled.item.date"), Icon::Calendar),
-        Kind::Text(_) => (ngine_core::t!("oled.template.text"), Icon::Text),
+        Kind::Text(_) | Kind::Caption(_) | Kind::Sample => {
+            (ngine_core::t!("oled.template.text"), Icon::Text)
+        }
         Kind::Title => (ngine_core::t!("oled.track.title"), Icon::Note),
         Kind::Artist => (ngine_core::t!("oled.track.artist"), Icon::Person),
         Kind::TrackBar => (ngine_core::t!("oled.item.track_progress"), Icon::Bar),
@@ -1100,7 +1102,7 @@ fn letters(item: &Item, panel: &Panel, cx: &mut Cx) -> impl IntoElement + use<> 
         .child(select(
             "item-font",
             ngine_core::t!("oled.font.family"),
-            name(item.font),
+            ngine_core::i18n::label(name(item.font)),
             FONTS
                 .map(|(_, name)| ngine_core::i18n::label(name).into())
                 .to_vec(),
@@ -1218,12 +1220,12 @@ fn options(item: &Item, panel: &Panel, cx: &mut Cx) -> Vec<AnyElement> {
             cx,
             |panel, style, cx| set_kind(panel, Kind::Date(style), cx),
         )],
-        Kind::Text(text) => vec![
+        Kind::Text(_) | Kind::Caption(_) | Kind::Sample => vec![
             labeled(
                 ngine_core::t!("oled.text.content"),
                 text_field(
                     "item-text",
-                    &text,
+                    item.kind.caption().unwrap_or_default(),
                     ngine_core::t!("oled.text.prompt"),
                     panel,
                     cx,

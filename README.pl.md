@@ -81,9 +81,13 @@ Wersja eksperymentalna zawiera [12 paneli integracji](docs/linux.md#devices-and-
 
 Dalsza część poradnika dotyczy Windows. Wybierz urządzenie w bocznym menu. Jeśli podłączysz kilka urządzeń tej samej marki, możesz przełączać się między nimi. Każdą z 19 integracji możesz też uruchomić osobno. W tabeli znajdziesz opisy obsługiwanych modeli i ograniczeń.
 
+Instalator tworzy tylko skrót do NGineHub w menu Start i opcjonalnie na pulpicie. Przy aktualizacji usuwa stare skróty integracji ze swojego folderu w menu Start. Samodzielne programy pozostają w katalogu instalacji.
+
+**Ustawienia** pokazują autostart dla wykrytych urządzeń z osobnym silnikiem lub aplikacją w zasobniku oraz dla AudioNGine. Po odłączeniu sprzętu nadal możesz wyłączyć wcześniej włączony autostart. Pozostałe integracje działają w Hubie.
+
 **Aktualizacja do 0.3.9 w Windows**
 
-Integracja Logitech G nosi teraz nazwę **LogiNGine**. Panel uruchomisz przez `logingine.exe`, a silnik przez `logingine-engine.exe`. Instalator aktualizuje skrót w menu Start i przenosi włączony autostart tej instalacji. Własne skróty i skrypty wymagają zmiany ścieżek.
+Integracja Logitech G nosi teraz nazwę **LogiNGine**. Panel uruchomisz przez `logingine.exe`, a silnik przez `logingine-engine.exe`. Instalator przenosi włączony autostart tej instalacji. Własne skróty i skrypty wymagają zmiany ścieżek.
 
 Wersję przenośną rozpakuj do nowego folderu. Po zamknięciu poprzedniej wersji skopiuj pliki ustawień, w tym `lifengine.json`, obok nowych programów i w razie potrzeby ponownie włącz autostart. Dotychczasowe profile, makra i polecenie `nginehub.exe --only lifengine` nadal działają. Możesz też użyć `nginehub.exe --only logingine`.
 
@@ -148,6 +152,16 @@ Każda integracja ma własną ikonę. HyperNGine pokazuje mikrofon, gdy możesz 
 </details>
 
 ## Makra
+
+### Skróty dla dowolnej klawiatury
+
+1. Otwórz **Makra → Ogólne**. W **Sekwencjach** nagraj serię klawiszy, kliknięć i przerw. W **Komendach** możesz też dodać tekst z opcjonalnym Enterem lub uruchomienie zaufanego lokalnego pliku EXE z argumentami. Argumenty ze spacjami umieść w cudzysłowie.
+2. W **Skrótach** wybierz akcję i kliknij **Nagraj skrót**. Naciśnij **Alt+3**, wybierz **Dodaj skrót** i kliknij **Zastosuj**. Pierwsze przypisanie włącza skróty ogólne w Windows. W innej aplikacji naciśnij i puść tę kombinację, żeby wykonać akcję. **F12** zatrzymuje sekwencję.
+3. Wybierz **Dodaj grę** i wskaż jej plik lub wpisz jego nazwę, np. `game.exe`. Przypisz do tego samego skrótu inną akcję. Gdy gra jest na pierwszym planie, zastępuje tylko pokrywające się skróty. Do zapisanych przypisań wrócisz przez **Profile gier**.
+
+W Windows pozostaw NGineHub uruchomiony. Skróty są wstrzymane podczas edycji w Hubie. Nie wpisuj haseł w komendach. Hub zapisuje akcje lokalnie jawnym tekstem, osobno od profili urządzeń. Na Linuksie możesz je edytować i zapisywać.
+
+### Makra urządzeń
 
 W menu po lewej wybierz **Makra**, mysz lub klawiaturę i profil. Kliknij **Nowe makro**, rozpocznij nagrywanie i w zaznaczonym polu użyj klawiszy, przycisków myszy lub rolki. **Esc** albo zmiana okna kończy nagranie. **Podgląd** pokazuje kroki bez ich wykonywania. Przytrzymania, zwolnienia i przerwy możesz też dodać ręcznie.
 
@@ -246,9 +260,13 @@ Każdy kontroler ma tę samą stronę co klawiatura SteelSeries: rysunek, wspól
 
 </details>
 
+## Ekrany OLED
+
+W Windows zmiana języka Huba aktualizuje wbudowane napisy w podglądzie oraz na obsługiwanych klawiaturach i stacjach bazowych SteelSeries. Dotyczy to m.in. ChatMix, wskaźników czasu, komunikatów o braku muzyki lub obrazu i ostrzeżenia o niskim poziomie baterii. Jeśli zmienisz podpis ręcznie, pozostanie w Twojej wersji. Tytuły utworów, własne wiadomości i obrazy z OLED SDK zachowują oryginalną treść.
+
 ## Audio i ChatMix
 
-W Windows otwórz **Audio** w NGineHub lub uruchom **AudioNGine** przez `audiongine.exe` i włącz **Moduł audio**. Mikser, obróbka mikrofonu, korektor, profile i skróty audio działają w procesie `audiongine-engine.exe`. Po nowej instalacji moduł jest wyłączony. Przy pierwszym uruchomieniu przenosi ustawienia audio z `steelngine.json` do `audiongine.json` obok programu. Hub wznawia pracę modułu tylko wtedy, gdy pozostał włączony. Fizyczne pokrętło ChatMix korzysta ze SteelNGine przy zgodnym sprzęcie SteelSeries. Suwak programowy działa niezależnie.
+W Windows otwórz **Integracje → AudioNGine** w NGineHub lub uruchom **AudioNGine** przez `audiongine.exe` i włącz **Moduł audio**. Mikser, obróbka mikrofonu, korektor, profile i skróty audio działają w procesie `audiongine-engine.exe`. Po nowej instalacji moduł jest wyłączony. Przy pierwszym uruchomieniu przenosi ustawienia audio z `steelngine.json` do `audiongine.json` obok programu. Hub wznawia pracę modułu tylko wtedy, gdy pozostał włączony. Fizyczne pokrętło ChatMix korzysta ze SteelNGine przy zgodnym sprzęcie SteelSeries. Suwak programowy działa niezależnie.
 
 1. W **Audio → Miks** wybierz wyjście Windows, na którym słychać grę i rozmowę. Uruchom obie aplikacje i przypisz komunikator do kanału **Czat**.
 2. Wybierz **Suwak** i przesuń balans w stronę gry lub czatu. **Wyśrodkuj** znosi dodatkowe tłumienie. Regulacja działa niezależnie od marki słuchawek. Aplikacje korzystające z jednej [sesji audio Windows](https://learn.microsoft.com/en-us/windows/win32/coreaudio/audio-sessions) mają wspólną głośność.

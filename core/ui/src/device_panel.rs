@@ -326,21 +326,12 @@ impl Page {
                         && panel.failure.is_none())
                         || panel.busy
                         || panel.aliases.editing()
-                        || panel.is_changed()
-                        || panel
-                            .digital
-                            .as_ref()
-                            .is_some_and(|editor| editor.pending || editor.changed()))
+                        || panel.is_changed())
                         && panel.device.connection.is_some() == device.connection.is_some()
                         && panel.device.name == device.name
                     {
                         entity.update(cx, |panel, cx| {
-                            panel.digital = digital::Editor::updated(
-                                panel.digital.take(),
-                                self.integration,
-                                &device,
-                                cx,
-                            );
+                            panel.digital = digital::Monitor::new(self.integration, &device, cx);
                             panel.light.lights = device.lights.clone();
                             panel.light.set_outputs(crate::rgb_outputs::for_panel(
                                 self.integration,
@@ -367,8 +358,7 @@ impl Page {
                 let entry = cache::open(cx, self.integration.id, &device);
                 cx.new(|cx| {
                     let mut panel = Panel::new(device, artwork, editors, range, place, entry, cx);
-                    panel.digital =
-                        digital::Editor::updated(None, self.integration, &panel.device, cx);
+                    panel.digital = digital::Monitor::new(self.integration, &panel.device, cx);
                     panel.aliases = aliases::Aliases::open(self.integration, &panel.device, cx);
                     panel.light.set_outputs(crate::rgb_outputs::for_panel(
                         self.integration,
@@ -590,7 +580,7 @@ struct Panel {
     /// Rysunek tego modelu, jeśli marka go podała.
     artwork: Option<&'static Artwork>,
     cache: Rc<cache::Entry>,
-    digital: Option<digital::Editor>,
+    digital: Option<digital::Monitor>,
     /// Tylko do wyświetlenia podczas odczytu. Nie służy do zapisu.
     preview: Option<Rc<Settings>>,
     /// Kopia robocza istnieje tylko po udanym odczycie.

@@ -189,9 +189,7 @@ impl Panel {
                 .into_any_element(),
             Some(Tab::Topic(topic)) => {
                 let content = self.topic(topic, cx);
-                if self.preview.is_some()
-                    || self.digital.as_ref().is_some_and(|editor| editor.pending)
-                {
+                if self.preview.is_some() {
                     preview_only(content).into_any_element()
                 } else {
                     content.into_any_element()
@@ -538,11 +536,6 @@ impl Panel {
                 .children(
                     (topic == Topic::Lighting)
                         .then(|| self.zone_controls(&targets, cx))
-                        .flatten(),
-                )
-                .children(
-                    (topic == Topic::Lighting)
-                        .then(|| self.digital_controls(cx))
                         .flatten(),
                 )
                 .children(effects)

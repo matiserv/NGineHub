@@ -36,7 +36,7 @@ fn catalogs() -> &'static [Catalog; 4] {
         ($($lang:literal),+) => {
             [$(read!(
                 $lang, "hub", "steel", "life", "hyper", "oled", "layout", "ambient",
-                "razer", "razer_strip", "diagnostics", "binding_editor", "profiles", "game_profiles", "studio", "zone_aliases",
+                "razer", "razer_strip", "diagnostics", "binding_editor", "profiles", "global", "game_profiles", "studio", "zone_aliases",
                 "device", "nubi", "dark", "genesis", "asus", "corsair", "lights",
                 "alerts", "remote", "scripts", "network", "wooting", "via", "roccat", "endorfy", "coolermaster", "msi", "aim"
             )),+]
@@ -91,6 +91,22 @@ pub fn t(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
         }
     })
     .into()
+}
+
+/// All spellings of a built-in caption, for recognizing legacy OLED templates.
+#[proc_macro]
+pub fn translations(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
+    let key = syn::parse_macro_input!(input as LitStr);
+    let mut values = Vec::new();
+    for catalog in catalogs() {
+        let Some(value) = catalog.get(&key.value()) else {
+            return syn::Error::new(key.span(), key.value())
+                .to_compile_error()
+                .into();
+        };
+        values.push(LitStr::new(value, key.span()));
+    }
+    quote!([#(#values),*]).into()
 }
 
 #[test]

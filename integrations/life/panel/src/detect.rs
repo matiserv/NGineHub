@@ -181,15 +181,10 @@ pub fn remember(gadgets: &[Gadget]) {
 fn find(usb: &[UsbInstance], gadgets: Vec<Gadget>) -> Vec<Found> {
     let mut found: Vec<Found> = Vec::new();
     let mut reported = Vec::new();
-    let cabled = cabled_units(&gadgets);
+    // Match cable and radio only after confirming the current USB parent and
+    // removing repeated HID reports. Unit numbers are not globally unique.
+    let mut units = std::collections::HashMap::<_, Vec<_>>::new();
     for gadget in gadgets {
-        if gadget.instance.contains(':')
-            && unit(&gadget).is_some_and(|unit| cabled.contains(&(gadget.kind, unit)))
-        {
-            // Mysz na kablu, którą odbiornik jeszcze pamięta.
-            reported.push(gadget.usb_id().to_owned());
-            continue;
-        }
         let port = usb
             .iter()
             .find(|device| device.vid == VENDOR && device.id == gadget.usb_id());
@@ -209,6 +204,14 @@ fn find(usb: &[UsbInstance], gadgets: Vec<Gadget>) -> Vec<Found> {
         if found.iter().any(same) {
             continue;
         }
+        if let Some(number) = unit(&gadget) {
+            let model = ngine_core::layout::split_link(gadget.name.trim()).0;
+            units.entry((kind, number)).or_default().push((
+                gadget.instance.contains(':'),
+                gadget.instance.clone(),
+                model.to_owned(),
+            ));
+        }
         found.push(Found {
             lights: lights::shape(&gadget).map(|(_, shape)| shape.into()),
             note: gadget.firmware.clone(),
@@ -219,6 +222,15 @@ fn find(usb: &[UsbInstance], gadgets: Vec<Gadget>) -> Vec<Found> {
             shared_rgb: gadget.software_rgb(),
             instance: gadget.instance,
         });
+    }
+    for candidates in units.values() {
+        let [(a_radio, a_id, a_name), (b_radio, b_id, b_name)] = candidates.as_slice() else {
+            continue;
+        };
+        if a_radio != b_radio && !a_name.is_empty() && a_name.eq_ignore_ascii_case(b_name) {
+            let radio = if *a_radio { a_id } else { b_id };
+            found.retain(|entry| &entry.instance != radio);
+        }
     }
     let silent = usb
         .iter()
@@ -232,17 +244,9 @@ fn find(usb: &[UsbInstance], gadgets: Vec<Gadget>) -> Vec<Found> {
     found
 }
 
-/// Numery sztuk podłączonych kablem.
-fn cabled_units(gadgets: &[Gadget]) -> Vec<(Kind, String)> {
-    let cabled = gadgets.iter().filter(|g| !g.instance.contains(':'));
-    cabled
-        .filter_map(|gadget| Some((gadget.kind, unit(gadget)?)))
-        .collect()
-}
-
-fn unit(gadget: &Gadget) -> Option<String> {
+fn unit(gadget: &Gadget) -> Option<u32> {
     let (_, unit) = gadget.legacy_id()?.split_once('-')?;
-    Some(unit.to_owned())
+    u32::from_str_radix(unit, 16).ok()
 }
 
 /// Silnik zaczyna identyfikator urządzenia od numeru produktu USB.
@@ -395,6 +399,38 @@ mod tests {
         let instances: Vec<_> = found.iter().map(|found| &*found.instance).collect();
         assert_eq!(instances, ["cable", "receiver:2"]);
         assert_eq!(find(&usb[1..], vec![same]).len(), 1);
+    }
+
+    #[test]
+    fn receiver_slots_survive_repeated_units_and_stale_cable_reports() {
+        for receiver in [0xc539, 0xc52b] {
+            let bus = [usb(receiver, "rx"), usb(0xc08d, "wire")];
+            let mouse = |pid: u16, port: &str, slot: u8| {
+                let mut dev = Gadget {
+                    id: format!("{pid:04X}-01020304"),
+                    name: "G502 LIGHTSPEED".into(),
+                    kind: Kind::Mouse,
+                    ..Default::default()
+                };
+                dev.bind(port, slot, 1);
+                dev
+            };
+            let first = mouse(receiver, "rx", 1);
+            let second = mouse(receiver, "rx", 2);
+            let wired = mouse(0xc08d, "wire", lifengine_core::hidpp::WIRED);
+            let reports = vec![first.clone(), second.clone(), first.clone(), wired.clone()];
+            // Two different slots with the same unit number make a match ambiguous.
+            let devices = find(&bus, reports);
+            let ids: Vec<_> = devices.iter().map(|d| d.instance.as_str()).collect();
+            assert_eq!(ids, ["rx:1", "rx:2", "wire"]);
+            let devices = find(&bus[..1], vec![first.clone(), wired.clone()]);
+            assert_eq!(devices.len(), 1);
+            assert_eq!(devices[0].instance, "rx:1");
+            // Duplicate reports do not count as another real slot.
+            let devices = find(&bus, vec![first.clone(), first, wired]);
+            assert_eq!(devices.len(), 1);
+            assert_eq!(devices[0].instance, "wire");
+        }
     }
 
     #[test]

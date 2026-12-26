@@ -165,6 +165,13 @@ pub(crate) fn mount(
         cx.observe_global::<crate::Inventory>(|view, cx| {
             if !cx.global::<crate::Inventory>().scanning {
                 view.refresh_outputs(cx);
+                if let Tab::Brand(n) = view.tab
+                    && !view.present(view.entries[n].id, cx)
+                {
+                    view.brand = None;
+                    view.tab = Tab::General;
+                }
+                cx.notify();
             }
         })
         .detach();
@@ -274,6 +281,12 @@ impl Settings {
             })
     }
 
+    fn present(&self, id: &str, cx: &gpui::App) -> bool {
+        !crate::in_hub(cx)
+            || cx
+                .try_global::<crate::Inventory>()
+                .is_some_and(|inv| inv.has_brand(id))
+    }
     fn settings(&self, cx: &mut Context<Self>) -> gpui::Div {
         // Pasek zapamiętuje stałe etykiety, tłumaczy je dopiero przy rysowaniu.
         let mut tabs = vec![(Tab::General, "Ogólne", Icon::Gear, "")];
@@ -284,7 +297,7 @@ impl Settings {
             tabs.push((Tab::Programs, "Programy", Icon::External, ""));
         }
         for (n, entry) in self.entries.iter().enumerate() {
-            if entry.settings.is_some() {
+            if entry.settings.is_some() && self.present(entry.id, cx) {
                 tabs.push((Tab::Brand(n), entry.name, entry.symbol(), ""));
             }
         }
@@ -381,11 +394,20 @@ impl Settings {
         for entry in self.entries.iter().chain(audio) {
             if let Some(start) = entry.startup {
                 let on = start.enabled();
+                let present = entry.sound.is_some() || self.present(entry.id, cx);
+                // Keep a saved entry reachable so it can still be switched off.
+                if !present && !on {
+                    continue;
+                }
                 any = true;
                 startup = startup.child(switch(
                     entry.id,
                     entry.name,
-                    t!("hub.background"),
+                    if present {
+                        t!("hub.background")
+                    } else {
+                        t!("global.disconnected")
+                    },
                     on,
                     cx,
                     move |view, _| {
@@ -395,7 +417,7 @@ impl Settings {
             }
         }
         if any {
-            page = page.child(startup);
+            page = page.child(startup.child(hint(t!("global.startup"))));
         }
         page
     }

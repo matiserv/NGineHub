@@ -5,7 +5,7 @@ use windows::Win32::UI::WindowsAndMessaging::{SHOW_WINDOW_CMD, SW_HIDE, SW_SHOWN
 use windows::core::{HSTRING, PCWSTR, w};
 
 pub fn start_engine() {
-    ngine_ui::link::start_engine("steelngine-engine.exe");
+    ngine_ui::link::start_engine_with("steelngine-engine.exe", &["--panel"]);
 }
 
 pub fn start_audio() {

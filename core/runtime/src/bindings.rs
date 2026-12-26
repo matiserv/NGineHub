@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
+pub mod general;
 #[cfg(any(test, windows))]
 mod playback;
 mod store;
@@ -154,7 +155,7 @@ pub fn valid_output(key: u16) -> bool {
             ))
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Chord {
     pub key: u16,

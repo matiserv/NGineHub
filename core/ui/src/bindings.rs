@@ -23,6 +23,7 @@ pub use editor::trigger_picker;
 mod background;
 #[cfg(windows)]
 pub use background::background;
+pub(crate) mod general;
 mod manager;
 use crate::{DeviceKind, Integration, Inventory, Report, widgets::*};
 use gpui::{AnyView, App, Context, Render, Window, div, prelude::*};
@@ -62,6 +63,8 @@ pub(crate) fn device(report: &Report) -> Option<Device> {
 
 #[derive(Default)]
 struct Runtime {
+    #[cfg(windows)]
+    general: Option<ngine_core::bindings::general::Service>,
     service: Option<Service>,
     paused: bool,
     pending_resume: bool,
@@ -97,6 +100,10 @@ fn refresh(cx: &mut App, resume: bool) {
     let Some(resume) = cx.global_mut::<Runtime>().request(resume, scanning) else {
         return;
     };
+    #[cfg(windows)]
+    if resume {
+        load_general(cx);
+    }
     let mut devices = configured(cx);
     if crate::in_hub(cx) {
         let providers: Vec<_> = cx
@@ -126,19 +133,48 @@ fn refresh(cx: &mut App, resume: bool) {
     *active = None;
     if !devices.is_empty() {
         *active = Service::start(devices).ok();
-        #[cfg(windows)]
-        if active.is_some() {
-            background::hub(cx);
-        }
+    }
+    #[cfg(windows)]
+    background::hub(cx);
+}
+
+#[cfg(windows)]
+pub(crate) fn has_hub_tray(cx: &App) -> bool {
+    crate::in_hub(cx) && background::present(cx)
+}
+
+#[cfg(windows)]
+fn start_general(cx: &mut App) {
+    load_general(cx);
+    background::hub(cx);
+}
+
+#[cfg(windows)]
+fn load_general(cx: &mut App) {
+    if !crate::in_hub(cx) {
+        return;
+    }
+    cx.global_mut::<Runtime>().general = None;
+    if let Ok(config) = ngine_core::bindings::general::General::load()
+        && config.enabled
+    {
+        cx.global_mut::<Runtime>().general =
+            ngine_core::bindings::general::Service::start(config).ok();
     }
 }
 
 pub(crate) fn monitor(cx: &mut App) {
     cx.set_global(Runtime::default());
+    #[cfg(windows)]
+    start_general(cx);
     cx.observe_global::<Inventory>(|cx| refresh(cx, false))
         .detach();
     cx.on_app_quit(|cx| {
         cx.global_mut::<Runtime>().service = None;
+        #[cfg(windows)]
+        {
+            cx.global_mut::<Runtime>().general = None;
+        }
         std::future::ready(())
     })
     .detach();

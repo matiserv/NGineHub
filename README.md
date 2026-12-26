@@ -81,9 +81,13 @@ The experimental build includes [12 integration panels](docs/linux.md#devices-an
 
 The following walkthrough covers Windows. Pick a device in the sidebar, even if you have several from the same brand. You can also launch any of the 19 integrations on its own. The device notes cover model-specific support and limitations.
 
+The installer creates only the NGineHub shortcut in the Start menu and optionally on the desktop. On upgrade it removes old integration shortcuts from its Start menu folder. The standalone programs remain in the installation folder.
+
+**Settings** shows startup options for detected devices with a separate background engine or tray app, plus AudioNGine. If you unplug a device, its enabled startup entry remains visible so you can switch it off. Other integrations run inside the Hub.
+
 **Upgrading to 0.3.9 on Windows**
 
-The Logitech G integration is now **LogiNGine**. Use `logingine.exe` for the panel and `logingine-engine.exe` for the engine. The installer updates the Start menu shortcut and migrates an existing startup entry for this installation. Update your custom shortcuts and scripts.
+The Logitech G integration is now **LogiNGine**. Use `logingine.exe` for the panel and `logingine-engine.exe` for the engine. The installer migrates an existing startup entry for this installation. Update your custom shortcuts and scripts.
 
 Extract the portable version into a fresh folder. Close the older version, copy your settings files including `lifengine.json` beside the new executables and enable startup again if needed. Profiles, macros and the `nginehub.exe --only lifengine` command still work. You can also use `nginehub.exe --only logingine`.
 
@@ -148,6 +152,16 @@ Each integration has its own icon. HyperNGine shows a microphone when mute contr
 </details>
 
 ## Macros
+
+### Shortcuts for any keyboard
+
+1. Open **Macros → General**. In **Sequences**, record a series of keys, mouse clicks and delays. Or use **Commands** to type text, optionally followed by Enter, or start a trusted local EXE with arguments. Quote arguments that contain spaces.
+2. In **Shortcuts**, choose the action and **Record shortcut**. Press **Alt+3**, choose **Add shortcut** and select **Apply**. The first shortcut enables global shortcuts on Windows. Release the keys in another app to run it. **F12** stops a sequence.
+3. For a game, choose **Add game** and select its executable or enter its file name, for example `game.exe`. Assign a different action to the same shortcut. While the game is in front, only matching shortcuts change. Reopen saved assignments from **Game profiles**.
+
+Keep NGineHub running on Windows. Shortcuts pause while editing in the Hub. Avoid storing secrets in text commands. The Hub saves these actions locally in plain text, separately from device profiles. On Linux you can edit and save them.
+
+### Device macros
 
 Open **Macros** in the sidebar and choose the mouse or keyboard and profile. Pick **New macro**, start recording, then use keys, mouse buttons or the wheel inside the highlighted area. **Esc** or switching windows ends recording. **Preview** shows the steps without sending input. You can also add holds, releases and delays manually.
 
@@ -244,9 +258,13 @@ Motherboard identification and GPU readings also work independently of RGB. With
 
 </details>
 
+## OLED displays
+
+On Windows, changing the Hub language updates built-in captions in the preview and on supported SteelSeries keyboards and base stations. This includes ChatMix, time meters, the empty media and image messages, and the low-battery alert. Edit a caption to replace it with your own fixed text. Track metadata, custom messages and images from the OLED SDK keep their original content.
+
 ## Audio and ChatMix
 
-On Windows, open **Audio** in NGineHub or launch **AudioNGine** with `audiongine.exe` and turn on **Audio module**. The mixer, microphone processing, EQ, audio profiles and shortcuts run in `audiongine-engine.exe`. New installations start with audio off. The first launch imports audio settings from `steelngine.json` into `audiongine.json` beside the executable. The hub resumes audio only if you left it enabled. The physical ChatMix dial uses SteelNGine for compatible SteelSeries hardware. The software slider works independently.
+On Windows, open **Integrations → AudioNGine** in NGineHub or launch **AudioNGine** with `audiongine.exe` and turn on **Audio module**. The mixer, microphone processing, EQ, audio profiles and shortcuts run in `audiongine-engine.exe`. New installations start with audio off. The first launch imports audio settings from `steelngine.json` into `audiongine.json` beside the executable. The hub resumes audio only if you left it enabled. The physical ChatMix dial uses SteelNGine for compatible SteelSeries hardware. The software slider works independently.
 
 1. In **Audio → Mixer**, choose the Windows output used by your game and voice chat. Start both apps and assign the voice app to **Chat**.
 2. Select **Slider** to adjust the balance with any headset. **Center** removes the extra attenuation. Apps sharing one [Windows audio session](https://learn.microsoft.com/en-us/windows/win32/coreaudio/audio-sessions) share one volume.

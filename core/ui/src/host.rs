@@ -301,7 +301,7 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
     // Autostart huba ma sens tylko z włączonym działaniem w tle.
     if home.is_none()
         && argument.as_deref() == Some("--tray")
-        && matches!(first.rgb, Some(sync::RgbSupport::Embedded))
+        && first.startup.is_some()
         && (first.detect)(&Default::default()).is_empty()
     {
         return ExitCode::SUCCESS;
@@ -723,14 +723,21 @@ struct MoreIntegrations {
 impl Render for MoreIntegrations {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut content = panel_page().child(heading(t!("hub.more.title"), t!("hub.more.intro")));
-        for entry in by_presence(self.entries, cx).1 {
+        let audio =
+            sound::owner(self.entries).filter(|a| !self.entries.iter().any(|e| e.id == a.id));
+        for entry in audio.into_iter().chain(by_presence(self.entries, cx).1) {
+            let page = if entry.sound.is_some() {
+                sound::PAGE
+            } else {
+                entry.id
+            };
             let open = button_with(
                 entry.id,
                 Icon::Right,
                 t!("hub.devices.open"),
                 true,
                 cx,
-                move |view: &mut Self, _| view.nav.show(entry.id),
+                move |view: &mut Self, _| view.nav.show(page),
             );
             let name = row()
                 .flex_1()
@@ -1155,10 +1162,10 @@ impl Shell {
             Icon::Record,
             "NGineHub",
         ));
-        if sound::owner(self.host.integrations).is_some() {
-            tabs.push((sound::PAGE, "Audio", Icon::Volume, "NGineHub"));
-        }
         tabs.push((SETTINGS, t!("hub.settings"), Icon::Gear, "NGineHub"));
+        if let Some(entry) = sound::owner(self.host.integrations) {
+            tabs.push((sound::PAGE, entry.name, entry.symbol(), t!("hub.title")));
+        }
         let (found, rest) = by_presence(self.host.integrations, cx);
         for entry in found {
             tabs.push((entry.id, entry.name, entry.symbol(), t!("hub.title")));

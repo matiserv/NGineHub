@@ -273,16 +273,22 @@ impl Screen {
             clock,
             ..
         } = *frame;
-        let named = |name: &str| self.templates.iter().find(|page| page.name == name);
+        // Captions depend on the language. Pick overlays by content, even
+        // when the engine cached them before the Hub switched languages.
+        let overlay = |kind: Kind| {
+            self.templates
+                .iter()
+                .find(|page| page.uses(|item| item.kind == kind))
+        };
         let warning = low_battery(self.area, live);
         let event = if frame.held.is_some() {
             None
         } else if frame.events.dial && display.show_dial {
-            named("ChatMix")
+            overlay(Kind::Bar(Source::Game))
         } else if frame.events.battery && display.show_battery {
             Some(&warning)
         } else if frame.events.track && display.show_track {
-            named(ngine_core::t!("oled.template.music"))
+            overlay(Kind::Title)
         } else {
             None
         };
@@ -390,7 +396,7 @@ fn muted_sign(image: &mut Bitmap) {
 }
 
 fn low_battery((width, height): Area, live: &Live) -> Page {
-    let text = format!("Słuchawki: {}", live.text(Source::Battery));
+    let text = ngine_core::t!("oled.battery.warning", live.text(Source::Battery));
     let item = |kind, x: usize, y: usize, w: usize, h: usize| Item {
         kind,
         x: x as i16,
@@ -402,7 +408,7 @@ fn low_battery((width, height): Area, live: &Live) -> Page {
     };
     let middle = height / 2;
     Page {
-        name: "Bateria".into(),
+        name: Source::Battery.name().into(),
         items: vec![
             item(Kind::Symbol(Symbol::Headphones), 28, middle - 17, 16, 16),
             item(Kind::Battery, 52, middle - 16, 48, 14),
@@ -451,6 +457,48 @@ mod tests {
             self.displays.forget(Panel::Station);
             self.run(0).0.unwrap().unwrap()
         }
+    }
+
+    #[test]
+    fn event_overlays_use_localized_pixels_even_with_old_template_names() {
+        let mut b = Bench::new();
+        let screen = &mut b.displays.station;
+        for page in &mut screen.templates {
+            page.name = "old language".into();
+        }
+        let display = &mut b.config.screens.station;
+        display.show_track = true;
+        display.shift = false;
+        display.invert = false;
+        let frame = Frame {
+            display,
+            sdk: None,
+            live: &b.live,
+            clock: Duration::ZERO,
+            idle: Duration::ZERO,
+            held: None,
+            skipped: 0,
+            events: Events {
+                track: true,
+                dial: false,
+                battery: false,
+            },
+        };
+        let music = templates(STATION)
+            .into_iter()
+            .find(|p| p.name == ngine_core::t!("oled.template.music"))
+            .unwrap();
+        assert_eq!(
+            screen.draw(&frame).0,
+            Painter::default().page(STATION, &music, &b.live, Duration::ZERO)
+        );
+        assert_eq!(
+            low_battery(KEYBOARD, &b.live).items[2].kind,
+            Kind::Text(ngine_core::t!(
+                "oled.battery.warning",
+                b.live.text(Source::Battery)
+            ))
+        );
     }
 
     #[test]

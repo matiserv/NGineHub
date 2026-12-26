@@ -5,6 +5,7 @@ mod output;
 mod raw;
 
 pub use output::send;
+pub(super) use output::type_text;
 pub use raw::Raw;
 
 use super::{PAUSE_KEY, WHEEL_DOWN, WHEEL_UP, valid_source};

@@ -33,7 +33,7 @@ pub(super) fn folder() -> io::Result<PathBuf> {
     Ok(ngine_platform::data_dir()?.join("bindings"))
 }
 
-fn read<T: serde::de::DeserializeOwned>(path: &Path, max: usize) -> io::Result<T> {
+pub(super) fn read<T: serde::de::DeserializeOwned>(path: &Path, max: usize) -> io::Result<T> {
     let file = File::open(path)?;
     if !file.metadata()?.is_file() {
         return Err(io::ErrorKind::InvalidInput.into());
@@ -46,7 +46,7 @@ fn read<T: serde::de::DeserializeOwned>(path: &Path, max: usize) -> io::Result<T
     Ok(serde_json::from_slice(&bytes)?)
 }
 
-fn write(path: &Path, data: impl Serialize, max: usize) -> io::Result<()> {
+pub(super) fn write(path: &Path, data: impl Serialize, max: usize) -> io::Result<()> {
     let bytes = serde_json::to_vec(&data)?;
     if bytes.len() > max {
         return Err(io::ErrorKind::InvalidData.into());

@@ -47,13 +47,24 @@ fn file() -> io::Result<PathBuf> {
     Ok(ngine_platform::data_dir()?.join("language.txt"))
 }
 
+fn read_language(path: &std::path::Path) -> Option<Language> {
+    Language::parse(&std::fs::read_to_string(path).ok()?)
+}
+
+/// Background processes keep running across a language change in the Hub.
+/// A partial or inaccessible settings file must not reset the current language.
+pub fn refresh_language() {
+    if let Some(lang) = file().ok().and_then(|path| read_language(&path)) {
+        selected().store(lang as u8, Ordering::Relaxed);
+    }
+}
+
 fn selected() -> &'static AtomicU8 {
     static LANGUAGE: OnceLock<AtomicU8> = OnceLock::new();
     LANGUAGE.get_or_init(|| {
         let lang = file()
-            .and_then(std::fs::read_to_string)
             .ok()
-            .and_then(|code| Language::parse(&code))
+            .and_then(|path| read_language(&path))
             .unwrap_or(Language::Pl);
         AtomicU8::new(lang as u8)
     })

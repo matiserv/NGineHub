@@ -295,17 +295,30 @@ Function CleanStage
   RMDir "$Stage"
 FunctionEnd
 
-; Windows przy zapisie istniejącego skrótu zachowuje jego dawną pisownię.
-; Podmieniamy plik dopiero po utworzeniu nowego w tym samym katalogu.
-!macro AppShortcut Link Program
-  ClearErrors
-  GetTempFileName $7 "$SMPROGRAMS\${APP}"
-  IfErrors shortcutError
-  CreateShortcut "$7.lnk" "${Program}"
-  Delete "$7"
-  IfErrors shortcutCleanup
-  System::Call 'kernel32::MoveFileExW(w "$7.lnk", w "${Link}", i 1)i.r0'
-  StrCmp $0 0 shortcutCleanup
+; Only links previously created by this installer inside its Start menu folder.
+!macro RemoveIntegrationLinks
+  Delete "$SMPROGRAMS\${APP}\RazeNGine.lnk"
+  Delete "$SMPROGRAMS\${APP}\NubiNGine.lnk"
+  Delete "$SMPROGRAMS\${APP}\DarkNGine.lnk"
+  Delete "$SMPROGRAMS\${APP}\GeneNGine.lnk"
+  Delete "$SMPROGRAMS\${APP}\AsuNGine.lnk"
+  Delete "$SMPROGRAMS\${APP}\CorsNGine.lnk"
+  Delete "$SMPROGRAMS\${APP}\LumiNGine.lnk"
+  Delete "$SMPROGRAMS\${APP}\WootNGine.lnk"
+  Delete "$SMPROGRAMS\${APP}\QmkNGine.lnk"
+  Delete "$SMPROGRAMS\${APP}\RocNGine.lnk"
+  Delete "$SMPROGRAMS\${APP}\EndoNGine.lnk"
+  Delete "$SMPROGRAMS\${APP}\CoolNGine.lnk"
+  Delete "$SMPROGRAMS\${APP}\MystNGine.lnk"
+  Delete "$SMPROGRAMS\${APP}\AimNGine.lnk"
+  Delete "$SMPROGRAMS\${APP}\SteelNGine.lnk"
+  Delete "$SMPROGRAMS\${APP}\AudioNGine.lnk"
+  Delete "$SMPROGRAMS\${APP}\LogiNGine.lnk"
+  Delete "$SMPROGRAMS\${APP}\LifeNgine.lnk"
+  Delete "$SMPROGRAMS\${APP}\HyperNGine.lnk"
+  Delete "$SMPROGRAMS\${APP}\GigaNGine.lnk"
+  Delete "$SMPROGRAMS\${APP}\GainNGine.lnk"
+  Delete "$SMPROGRAMS\${APP}\GainNgnie.lnk"
 !macroend
 
 ; Klucze autostartu w Windows nie rozróżniają wielkości liter.
@@ -411,37 +424,13 @@ Section "NGineHub" SecApp
 
   ClearErrors
   CreateDirectory "$SMPROGRAMS\${APP}"
-  !insertmacro AppShortcut "$SMPROGRAMS\${APP}\${APP}.lnk" "$INSTDIR\nginehub.exe"
-  !insertmacro AppShortcut "$SMPROGRAMS\${APP}\SteelNGine.lnk" "$INSTDIR\steelngine.exe"
-  !insertmacro AppShortcut "$SMPROGRAMS\${APP}\AudioNGine.lnk" "$INSTDIR\audiongine.exe"
-  !insertmacro AppShortcut "$SMPROGRAMS\${APP}\HyperNGine.lnk" "$INSTDIR\hyperngine.exe"
-  !insertmacro AppShortcut "$SMPROGRAMS\${APP}\LogiNGine.lnk" "$INSTDIR\logingine.exe"
-  !insertmacro AppShortcut "$SMPROGRAMS\${APP}\GigaNGine.lnk" "$INSTDIR\gigangine.exe"
-  !insertmacro AppShortcut "$SMPROGRAMS\${APP}\GainNGine.lnk" "$INSTDIR\gainngine.exe"
-  !insertmacro AppShortcut "$SMPROGRAMS\${APP}\RazeNGine.lnk" "$INSTDIR\razengine.exe"
-  !insertmacro AppShortcut "$SMPROGRAMS\${APP}\NubiNGine.lnk" "$INSTDIR\nubingine.exe"
-  !insertmacro AppShortcut "$SMPROGRAMS\${APP}\DarkNGine.lnk" "$INSTDIR\darkngine.exe"
-  !insertmacro AppShortcut "$SMPROGRAMS\${APP}\GeneNGine.lnk" "$INSTDIR\genengine.exe"
-  !insertmacro AppShortcut "$SMPROGRAMS\${APP}\AsuNGine.lnk" "$INSTDIR\asungine.exe"
-  !insertmacro AppShortcut "$SMPROGRAMS\${APP}\CorsNGine.lnk" "$INSTDIR\corsngine.exe"
-  !insertmacro AppShortcut "$SMPROGRAMS\${APP}\LumiNGine.lnk" "$INSTDIR\lumingine.exe"
-  !insertmacro AppShortcut "$SMPROGRAMS\${APP}\WootNGine.lnk" "$INSTDIR\wootngine.exe"
-  !insertmacro AppShortcut "$SMPROGRAMS\${APP}\QmkNGine.lnk" "$INSTDIR\qmkngine.exe"
-  !insertmacro AppShortcut "$SMPROGRAMS\${APP}\RocNGine.lnk" "$INSTDIR\rocngine.exe"
-  !insertmacro AppShortcut "$SMPROGRAMS\${APP}\EndoNGine.lnk" "$INSTDIR\endongine.exe"
-  !insertmacro AppShortcut "$SMPROGRAMS\${APP}\CoolNGine.lnk" "$INSTDIR\coolngine.exe"
-  !insertmacro AppShortcut "$SMPROGRAMS\${APP}\MystNGine.lnk" "$INSTDIR\mystngine.exe"
-  !insertmacro AppShortcut "$SMPROGRAMS\${APP}\AimNGine.lnk" "$INSTDIR\aimngine.exe"
-  ; Usuń dawne skróty dopiero po utworzeniu nowych.
-  Delete "$SMPROGRAMS\${APP}\GainNgnie.lnk"
-  Delete "$SMPROGRAMS\${APP}\LifeNgine.lnk"
-  Goto done
-
-  shortcutCleanup:
-    Delete "$7.lnk"
-  shortcutError:
+  CreateShortcut "$SMPROGRAMS\${APP}\${APP}.lnk" "$INSTDIR\nginehub.exe"
+  ${If} ${Errors}
     MessageBox MB_ICONEXCLAMATION "$(LinkError)" /SD IDOK
-    Goto done
+  ${ElseIf} $PreviousVersion != ""
+    !insertmacro RemoveIntegrationLinks
+  ${EndIf}
+  Goto done
 
   registryFailed:
     ${If} $PreviousVersion == ""
@@ -537,29 +526,8 @@ Section "Uninstall"
   !insertmacro RemoveAutostart "${APP}" '"$INSTDIR\nginehub.exe" --tray'
   DeleteRegKey HKCU "Software\Classes\AppUserModelId\${APP}"
   !insertmacro RemoveAutostart "RazeNGine" '"$INSTDIR\razengine.exe" --tray'
-  Delete "$SMPROGRAMS\${APP}\RazeNGine.lnk"
-  Delete "$SMPROGRAMS\${APP}\NubiNGine.lnk"
-  Delete "$SMPROGRAMS\${APP}\DarkNGine.lnk"
-  Delete "$SMPROGRAMS\${APP}\GeneNGine.lnk"
-  Delete "$SMPROGRAMS\${APP}\AsuNGine.lnk"
-  Delete "$SMPROGRAMS\${APP}\CorsNGine.lnk"
-  Delete "$SMPROGRAMS\${APP}\LumiNGine.lnk"
-  Delete "$SMPROGRAMS\${APP}\WootNGine.lnk"
-  Delete "$SMPROGRAMS\${APP}\QmkNGine.lnk"
-  Delete "$SMPROGRAMS\${APP}\RocNGine.lnk"
-  Delete "$SMPROGRAMS\${APP}\EndoNGine.lnk"
-  Delete "$SMPROGRAMS\${APP}\CoolNGine.lnk"
-  Delete "$SMPROGRAMS\${APP}\MystNGine.lnk"
-  Delete "$SMPROGRAMS\${APP}\AimNGine.lnk"
   Delete "$SMPROGRAMS\${APP}\${APP}.lnk"
-  Delete "$SMPROGRAMS\${APP}\SteelNGine.lnk"
-  Delete "$SMPROGRAMS\${APP}\AudioNGine.lnk"
-  Delete "$SMPROGRAMS\${APP}\LogiNGine.lnk"
-  Delete "$SMPROGRAMS\${APP}\LifeNgine.lnk"
-  Delete "$SMPROGRAMS\${APP}\HyperNGine.lnk"
-  Delete "$SMPROGRAMS\${APP}\GigaNGine.lnk"
-  Delete "$SMPROGRAMS\${APP}\GainNGine.lnk"
-  Delete "$SMPROGRAMS\${APP}\GainNgnie.lnk"
+  !insertmacro RemoveIntegrationLinks
   RMDir "$SMPROGRAMS\${APP}"
   Delete "$DESKTOP\${APP}.lnk"
   DeleteRegKey HKCU "${UNINSTALL}"

@@ -24,6 +24,7 @@ pub struct Display {
     pub on: bool,
     /// Zgoda na tymczasowe treści z lokalnego SDK. Wymaga włączonego ekranu.
     pub sdk: bool,
+    #[serde(default, deserialize_with = "read_pages")]
     pub pages: Vec<Page>,
     /// Co ile sekund zmienia się strona.
     pub rotate: u16,
@@ -152,6 +153,8 @@ impl Item {
                     | Kind::Image { .. }
                     | Kind::Title
                     | Kind::Text(_)
+                    | Kind::Caption(_)
+                    | Kind::Sample
                     | Kind::Motion(_)
             )
     }
@@ -220,6 +223,10 @@ pub enum Kind {
     Motion(Scene),
     Date(DateStyle),
     Text(String),
+    /// Built-in text is resolved by both renderers at draw time. Once the user
+    /// edits it the inspector replaces the caption with literal Text.
+    Caption(Source),
+    Sample,
     Title,
     Artist,
     TrackBar,
@@ -683,13 +690,81 @@ fn speed(bytes: f32) -> String {
     }
 }
 
+fn read_pages<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec<Page>, D::Error> {
+    let mut pages = Vec::<Page>::deserialize(deserializer)?;
+    for page in &mut pages {
+        page.restore_captions();
+    }
+    Ok(pages)
+}
+
 impl Page {
+    // Older versions saved translated labels as plain text. Limit recognition to
+    // the original page, matching meter and exact default caption in its language.
+    fn restore_captions(&mut self) {
+        use ngine_i18n::translations;
+        if self.items.len() == 1
+            && let Kind::Text(text) = &self.items[0].kind
+            && translations!("oled.template.text")
+                .iter()
+                .zip(translations!("oled.template.sample"))
+                .any(|(name, sample)| self.name == *name && text == sample)
+        {
+            self.items[0].kind = Kind::Sample;
+            return;
+        }
+        if self.items.len() != 9 {
+            return;
+        }
+        let chat = self.name == "ChatMix";
+        let time = translations!("oled.template.time").contains(&self.name.as_str());
+        if !chat && !time {
+            return;
+        }
+        for row in self.items.chunks_exact_mut(3) {
+            let (
+                Kind::Text(text),
+                Kind::Bar(source),
+                Kind::Value {
+                    source: data,
+                    label: false,
+                },
+            ) = (&row[0].kind, &row[1].kind, &row[2].kind)
+            else {
+                continue;
+            };
+            if source != data {
+                continue;
+            }
+            let labels = match source {
+                Source::Game if chat => translations!("oled.label.game"),
+                Source::Chat if chat => translations!("oled.label.chat"),
+                Source::Minute if time => translations!("oled.label.minute"),
+                Source::Day if time => translations!("oled.label.day"),
+                Source::Year if time => translations!("oled.label.year"),
+                _ => continue,
+            };
+            if labels.contains(&text.as_str()) {
+                row[0].kind = Kind::Caption(*source);
+            }
+        }
+    }
+
     pub fn uses(&self, wanted: impl Fn(&Item) -> bool) -> bool {
         self.items.iter().any(wanted)
     }
 }
 
 impl Kind {
+    pub fn caption(&self) -> Option<&str> {
+        match self {
+            Kind::Text(text) => Some(text),
+            Kind::Caption(source) => Some(source.label()),
+            Kind::Sample => Some(ngine_core::t!("oled.template.sample")),
+            _ => None,
+        }
+    }
+
     pub fn needs_music(&self) -> bool {
         matches!(
             self,
@@ -728,6 +803,8 @@ impl Kind {
             Kind::Time { .. }
                 | Kind::Date(_)
                 | Kind::Text(_)
+                | Kind::Caption(_)
+                | Kind::Sample
                 | Kind::Title
                 | Kind::Artist
                 | Kind::TrackTime
@@ -778,8 +855,8 @@ pub fn templates((_, height): Area) -> Vec<Page> {
         let y = row * step;
         let bar = if tall { 14 } else { 10 };
         vec![
-            item(Kind::Text(source.label().into()), (0, y + 1, 26, 11)),
-            item(Kind::Bar(source), (28, y, 64, bar)),
+            item(Kind::Caption(source), (0, y + 1, 30, 11)),
+            item(Kind::Bar(source), (32, y, 60, bar)),
             styled(
                 Kind::Value {
                     source,
@@ -805,7 +882,7 @@ pub fn templates((_, height): Area) -> Vec<Page> {
         vec![
             item(Kind::Ring(source), (x, 0, side, side)),
             styled(
-                Kind::Text(source.label().into()),
+                Kind::Caption(source),
                 (n * 43, pick(tall, 46, 30), 42, 10),
                 Pixel,
                 10,
@@ -985,7 +1062,7 @@ pub fn templates((_, height): Area) -> Vec<Page> {
         page(
             ngine_core::t!("oled.template.text"),
             vec![styled(
-                Kind::Text(ngine_core::t!("oled.template.sample").into()),
+                Kind::Sample,
                 (0, height as i16 / 2 - 14, 128, 28),
                 Segoe,
                 24,
@@ -1118,6 +1195,68 @@ pub fn scene(scene: Scene, height: usize) -> Item {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn old_meter_captions_follow_the_locale_but_keep_custom_text() {
+        for area in [KEYBOARD, STATION] {
+            let mut display = Display {
+                pages: templates(area),
+                ..Default::default()
+            };
+            let chat = display
+                .pages
+                .iter_mut()
+                .find(|p| p.name == "ChatMix")
+                .unwrap();
+            chat.items[0].kind = Kind::Text("Gra".into());
+            chat.items[3].kind = Kind::Text("My channel".into());
+            let time = display
+                .pages
+                .iter_mut()
+                .find(|p| p.name == crate::t!("oled.template.time"))
+                .unwrap();
+            time.name = "Czas mija".into();
+            for (i, text) in [(0, "Min"), (3, "Doba"), (6, "Rok")] {
+                time.items[i].kind = Kind::Text(text.into());
+            }
+            let sample = display
+                .pages
+                .iter_mut()
+                .find(|p| p.name == crate::t!("oled.template.text"))
+                .unwrap();
+            sample.name = "Napis".into();
+            sample.items[0].kind = Kind::Text("Twój napis".into());
+            let custom = Page {
+                name: "Custom".into(),
+                items: sample.items.clone(),
+            };
+            display.pages.push(custom);
+            let saved = serde_json::to_string(&display).unwrap();
+            let restored: Display = serde_json::from_str(&saved).unwrap();
+            let find = |name: &str| restored.pages.iter().find(|p| p.name == name).unwrap();
+            assert_eq!(find("ChatMix").items[0].kind, Kind::Caption(Source::Game));
+            assert_eq!(
+                find("ChatMix").items[3].kind,
+                Kind::Text("My channel".into())
+            );
+            assert_eq!(
+                find("Czas mija").items[3].kind.caption(),
+                Some(Source::Day.label())
+            );
+            assert_eq!(
+                find("Czas mija").items[6].kind.caption(),
+                Some(Source::Year.label())
+            );
+            assert_eq!(find("Napis").items[0].kind, Kind::Sample);
+            assert_eq!(
+                find("Custom").items[0].kind,
+                Kind::Text("Twój napis".into())
+            );
+            let round_trip: Display =
+                serde_json::from_str(&serde_json::to_string(&restored).unwrap()).unwrap();
+            assert_eq!(round_trip, restored);
+        }
+    }
 
     #[test]
     fn templates_fit_their_screens() {

@@ -545,6 +545,38 @@ impl Settings {
 mod tests {
     use super::*;
     #[test]
+    fn razer_lengths_belong_to_identified_argb_controllers_only() {
+        const RAZER: crate::Integration = crate::Integration {
+            id: "razer",
+            ..crate::devices::tests::FIXTURE
+        };
+        let report = |name: String, id: Option<&str>| crate::Report {
+            entry: &RAZER,
+            device: crate::DetectedDevice {
+                name,
+                kind: crate::DeviceKind::Strip,
+                instance: id.map(String::from),
+                shared_rgb: true,
+            },
+        };
+        let mut inventory = crate::Inventory::default();
+        let name = format!("Razer {}", razer_strip::NAME);
+        inventory
+            .reports
+            .push(report("Razer fixed".into(), Some("fixed")));
+        inventory.reports.push(report(name.clone(), None));
+        assert!(razer(&inventory).is_empty());
+        inventory
+            .reports
+            .push(report(format!("{name} #1"), Some("a")));
+        assert!(matches!(razer(&inventory).as_slice(), [("a", _)]));
+        inventory
+            .reports
+            .push(report(format!("{name} #2"), Some("b")));
+        assert!(matches!(razer(&inventory).as_slice(), [("a", _), ("b", _)]));
+    }
+
+    #[test]
     fn empty_razer_connectors_have_distinct_ids_and_validate_both_limits() {
         let ports = razer_ports(Lengths {
             channels: [0, 12, 0, 0, 5, 32],

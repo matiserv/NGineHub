@@ -22,12 +22,33 @@ use anyhow::Result;
 use lifengine_core::config::Config;
 use lifengine_core::ipc::{self, Server};
 
+fn has_gear(usb: &[(u16, u16)]) -> bool {
+    usb.iter().any(|&(vid, pid)| {
+        vid == lifengine_core::VENDOR
+            && (lifengine_core::Model::of(pid).is_some()
+                || lifengine_core::catalog::Product::find(pid).is_some()
+                || lifengine_device::hidpp::is_receiver(pid))
+    })
+}
+
+#[test]
+fn login_accepts_wheels_mice_and_receivers_but_not_unrelated_hardware() {
+    assert!(!has_gear(&[]));
+    assert!(!has_gear(&[(0x046d, 0xffff), (0x1038, 0xc08b)]));
+    for pid in [0xc08b, 0xc539, 0xc260, 0xc24f] {
+        assert!(has_gear(&[(0x046d, pid)]));
+    }
+}
+
 fn main() -> Result<()> {
     lifengine_core::log_panics();
     let rgb_only = match std::env::args().nth(1).as_deref() {
         Some("--zakoncz" | "--quit") => return quit(),
         Some("--odinstaluj") => return uninstall(),
         Some("--rgb-only") => true,
+        None if !ipc::is_apart() && !has_gear(&ngine_core::adapters::present_usb_devices()) => {
+            return Ok(());
+        }
         _ => false,
     };
     // Drugi silnik walczyłby z pierwszym o kierownicę.

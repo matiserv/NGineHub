@@ -54,6 +54,10 @@ pub fn spawn(wanted: Arc<Wanted>, events: Sender<Event>) -> JoinHandle<()> {
                 now.outputs = wasapi::outputs().unwrap_or_default();
                 now.inputs = wasapi::inputs().unwrap_or_default();
             }
+            // Refresh outside the frame loop so language changes reach a running OLED.
+            if !crate::audio() {
+                ngine_core::i18n::refresh_language();
+            }
             if !crate::audio() && (asked || turn.is_multiple_of(5)) {
                 now.gg_running = system::gg_running();
                 now.unknown = crate::devices::unknown();

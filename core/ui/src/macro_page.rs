@@ -16,6 +16,7 @@ pub fn register(entries: &'static [Source]) {
 
 #[derive(Clone, PartialEq, Eq)]
 enum Choice {
+    General(Option<String>),
     Device(Device),
     Brand(&'static str),
 }
@@ -25,6 +26,12 @@ pub(crate) struct Active(pub bool);
 impl gpui::Global for Active {}
 pub(crate) fn editing(cx: &App) -> bool {
     cx.try_global::<Active>().is_some_and(|s| s.0)
+}
+pub(crate) fn open_general(app: String, cx: &mut App) {
+    cx.set_global(Wanted(Some(Choice::General(Some(app)))));
+    if let Some(nav) = cx.try_global::<Navigation>() {
+        nav.show(PAGE);
+    }
 }
 pub(crate) fn open_device(device: Device, cx: &mut App) {
     cx.set_global(Wanted(Some(Choice::Device(device))));
@@ -41,7 +48,6 @@ pub fn open_brand(id: &'static str, cx: &mut App) {
 
 struct Library {
     entries: &'static [Integration],
-    initial: bool,
     current: Option<Choice>,
     editor: Option<AnyView>,
 }
@@ -52,13 +58,10 @@ pub(crate) fn mount(entries: &'static [Integration], cx: &mut App) -> AnyView {
     cx.new(|cx| {
         let mut page = Library {
             entries,
-            initial: true,
             current: None,
             editor: None,
         };
-        if let Some(choice) = wanted {
-            page.select(choice, cx);
-        }
+        page.select(wanted.unwrap_or(Choice::General(None)), cx);
         cx.observe_global::<Inventory>(|page, cx| {
             let scan = cx.global::<Inventory>();
             if scan.scanning || !scan.scanned {
@@ -71,8 +74,11 @@ pub(crate) fn mount(entries: &'static [Integration], cx: &mut App) -> AnyView {
                     .any(|r| bindings::device(r).as_ref() == Some(device))
                 && !device.instance.is_empty()
             {
-                page.editor = None;
-                page.current = None;
+                page.select(Choice::General(None), cx);
+            } else if let Some(Choice::Brand(id)) = &page.current
+                && !scan.has_brand(id)
+            {
+                page.select(Choice::General(None), cx);
             }
             cx.notify();
         })
@@ -87,6 +93,7 @@ impl Library {
             return;
         }
         let view = match &choice {
+            Choice::General(app) => bindings::general::mount(app.as_deref(), cx),
             Choice::Device(d) => bindings::draft(d, cx),
             Choice::Brand(id) => {
                 let Some(src) = SOURCES
@@ -100,8 +107,10 @@ impl Library {
                 (src.mount)(cx)
             }
         };
-        self.initial = false;
-        self.current = Some(choice);
+        self.current = Some(match choice {
+            Choice::General(_) => Choice::General(None),
+            other => other,
+        });
         self.editor = Some(view);
         cx.notify();
     }
@@ -109,7 +118,11 @@ impl Library {
 
 impl Render for Library {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut options = Vec::new();
+        let mut options = vec![(
+            Choice::General(None),
+            t!("global.title").to_string(),
+            Icon::Record,
+        )];
         for r in &cx.global::<Inventory>().reports {
             if let Some(d) = bindings::device(r)
                 && !options
@@ -124,7 +137,7 @@ impl Render for Library {
             }
         }
         // Also allow offline profile authoring and export.
-        if options.is_empty()
+        if options.len() == 1
             || matches!(&self.current,Some(Choice::Device(d)) if d.instance.is_empty())
         {
             for mouse in [false, true] {
@@ -148,11 +161,9 @@ impl Render for Library {
             }
         }
         for source in SOURCES.get().copied().unwrap_or_default() {
-            if let Some(entry) = self
-                .entries
-                .iter()
-                .find(|e| e.id == source.id && !(e.isolated)())
-            {
+            if let Some(entry) = self.entries.iter().find(|e| {
+                e.id == source.id && !(e.isolated)() && cx.global::<Inventory>().has_brand(e.id)
+            }) {
                 options.push((
                     Choice::Brand(source.id),
                     entry.name.to_string(),
@@ -160,12 +171,8 @@ impl Render for Library {
                 ));
             }
         }
-        if self.initial
-            && cx.global::<Inventory>().scanned
-            && !cx.global::<Inventory>().scanning
-            && let Some((choice, _, _)) = options.first()
-        {
-            self.select(choice.clone(), cx);
+        if self.current.is_none() {
+            self.select(Choice::General(None), cx);
         }
         let mut line = row().gap_2().flex_wrap();
         for (i, (choice, name, icon)) in options.into_iter().enumerate() {
@@ -180,6 +187,7 @@ impl Render for Library {
             });
         }
         let key = match &self.current {
+            Some(Choice::General(_)) => "macro-general".to_owned(),
             Some(Choice::Device(device)) => format!(
                 "macros-{}-{}-{}",
                 device.provider, device.mouse, device.instance
@@ -190,7 +198,9 @@ impl Render for Library {
         let head = panel_page()
             .child(heading(
                 t!("binding_editor.macros"),
-                if cfg!(windows) {
+                if matches!(self.current, Some(Choice::General(_))) {
+                    t!("global.intro")
+                } else if cfg!(windows) {
                     t!("binding_editor.library")
                 } else {
                     t!("binding_editor.export_hint")

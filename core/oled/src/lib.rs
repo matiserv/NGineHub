@@ -91,9 +91,14 @@ impl Painter {
                 self.write(&mut out, item, &live.time.clock(*seconds, *twelve), now);
             }
             Kind::Date(style) => self.write(&mut out, item, &live.time.date(*style), now),
-            Kind::Text(text) => self.write(&mut out, item, text, now),
+            Kind::Text(_) | Kind::Caption(_) | Kind::Sample => {
+                self.write(&mut out, item, item.kind.caption().unwrap_or_default(), now)
+            }
             Kind::Title => {
-                let title = live.track.as_ref().map_or("Nic nie gra", |t| &t.title);
+                let title = live
+                    .track
+                    .as_ref()
+                    .map_or(ngine_core::t!("oled.track.empty"), |t| &t.title);
                 self.write(&mut out, item, title, now);
             }
             Kind::Artist => {
@@ -142,7 +147,7 @@ impl Painter {
                     align: Align::Center,
                     ..Item::default()
                 };
-                self.write(&mut out, &small, "wybierz obraz", now);
+                self.write(&mut out, &small, ngine_core::t!("oled.image.empty"), now);
             }
             Kind::Symbol(symbol) => symbols::draw(&mut out, *symbol),
             Kind::Frame => out.frame(0, 0, wide, high),
@@ -459,6 +464,81 @@ mod tests {
                 start.elapsed().as_secs_f64() * 1e4,
                 page.name
             );
+        }
+    }
+
+    #[test]
+    fn localized_captions_and_empty_media_are_in_the_rendered_pixels() {
+        let lang = ngine_core::i18n::language() as usize;
+        let mut painter = Painter::default();
+        for area in [KEYBOARD, STATION] {
+            let render = |p: &mut Painter, kind| {
+                p.page(
+                    area,
+                    &Page {
+                        name: String::new(),
+                        items: vec![Item {
+                            kind,
+                            ..Default::default()
+                        }],
+                    },
+                    &Live::default(),
+                    Duration::ZERO,
+                )
+            };
+            for (kind, text) in [
+                (
+                    Kind::Caption(Source::Game),
+                    ["Gra", "Game", "Spiel", "Jeu"][lang],
+                ),
+                (
+                    Kind::Caption(Source::Day),
+                    ["Doba", "Day", "Tag", "Jour"][lang],
+                ),
+                (Kind::Sample, ngine_core::t!("oled.template.sample")),
+                (
+                    Kind::Title,
+                    [
+                        "Nic nie gra",
+                        "Nothing playing",
+                        "Keine Wiedergabe",
+                        "Aucune lecture",
+                    ][lang],
+                ),
+            ] {
+                let actual = render(&mut painter, kind);
+                assert!(actual.lit() > 10);
+                assert_eq!(actual, render(&mut painter, Kind::Text(text.into())));
+            }
+            let mut image = Bitmap::new(128, 12);
+            image.frame(0, 0, 128, 12);
+            let placeholder = [
+                "Wybierz obraz",
+                "Choose image",
+                "Bild wählen",
+                "Choisir une image",
+            ][lang];
+            painter.write(
+                &mut image,
+                &Item {
+                    align: Align::Center,
+                    ..Default::default()
+                },
+                placeholder,
+                Duration::ZERO,
+            );
+            let actual = painter.item(
+                &Item {
+                    kind: Kind::Image {
+                        path: PathBuf::new(),
+                        tone: Tone::Dither,
+                    },
+                    ..Default::default()
+                },
+                &Live::default(),
+                Duration::ZERO,
+            );
+            assert_eq!(actual, image);
         }
     }
 

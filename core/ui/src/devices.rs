@@ -116,6 +116,9 @@ struct Monitor {
 impl gpui::Global for Monitor {}
 
 impl Inventory {
+    pub(crate) fn has_brand(&self, id: &str) -> bool {
+        self.reports.iter().any(|r| r.entry.id == id)
+    }
     /// Jeden skan w toku. Powiadomienia z wielu interfejsów tego samego
     /// urządzenia łączymy w jedno. Brak cyklicznego odpytywania w spoczynku.
     pub(crate) fn monitor(entries: &'static [Integration], isolated: bool, cx: &mut gpui::App) {
@@ -303,6 +306,11 @@ fn hide_idle_receivers(reports: &mut Vec<Report>) {
     reports.retain(|_| {
         let (entry, kind, model, radio) = &known[at];
         at += 1;
+        // LogiNGine already resolves cable/receiver pairs by HID++ identity.
+        // A model suffix alone cannot identify a paired device or its slot.
+        if *entry == "lifengine" {
+            return true;
+        }
         let same = |wanted: bool| {
             let twins = known.iter().filter(|other| {
                 other.0 == *entry && other.1 == *kind && other.2 == *model && other.3 == wanted
@@ -323,7 +331,7 @@ fn follow_in_layout(inventory: &Inventory) -> std::io::Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -358,7 +366,7 @@ mod tests {
         assert!(inventory.only_device(mouse).is_none());
     }
 
-    const FIXTURE: Integration = Integration {
+    pub(crate) const FIXTURE: Integration = Integration {
         id: crate::extensions::ID,
         name: "Test",
         vendor: "Test",
@@ -412,6 +420,35 @@ mod tests {
         assert_eq!(ids(&[guess, package]), ["guess"]);
         assert_eq!(ids(&[package]), [crate::extensions::ID]);
         assert_eq!(ids(&[guess, (&SURE, "Receiver (ME4?)")]).len(), 2);
+    }
+
+    #[test]
+    fn logitech_instances_are_not_merged_by_model_or_receiver() {
+        const LOGI: Integration = Integration {
+            id: "lifengine",
+            ..FIXTURE
+        };
+        let report = |id: &str, name: &str| Report {
+            entry: &LOGI,
+            device: DetectedDevice {
+                kind: DeviceKind::Mouse,
+                name: name.into(),
+                instance: Some(id.into()),
+                shared_rgb: false,
+            },
+        };
+        let mut list = vec![
+            report("wire", "G502 (Wired)"),
+            report("rx:1", "G502 (Wireless)"),
+            report("rx:1", "G502 (Wireless)"),
+            report("rx:2", "Other mouse"),
+        ];
+        Inventory::organize(&mut list);
+        let instances: Vec<_> = list
+            .iter()
+            .filter_map(|r| r.device.instance.as_deref())
+            .collect();
+        assert_eq!(instances, ["rx:1", "rx:2", "wire"]);
     }
 
     #[test]

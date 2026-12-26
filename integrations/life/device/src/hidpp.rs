@@ -28,6 +28,11 @@ const NANO_RECEIVERS: [u16; 11] = [
 /// Odbiornik zestawu z klawiaturą i myszą.
 const COMBO_RECEIVER: u16 = 0xc534;
 
+/// These receivers may need the engine before their paired devices are visible.
+pub fn is_receiver(product: u16) -> bool {
+    slots(product).is_some()
+}
+
 /// Liczba urządzeń za odbiornikiem. Mają numery od jednego.
 fn slots(product: u16) -> Option<u8> {
     match product {

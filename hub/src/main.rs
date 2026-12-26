@@ -136,6 +136,17 @@ mod tests {
         let table = include_str!("../../launchers/build.rs");
         let installer = include_str!("../../installer/setup.nsi");
         let portable = include_str!("../../scripts/build-windows.ps1");
+        let shortcuts: Vec<_> = installer
+            .lines()
+            .map(str::trim)
+            .filter(|l| l.starts_with("CreateShortcut "))
+            .collect();
+        assert_eq!(shortcuts.len(), 2);
+        assert!(
+            shortcuts
+                .iter()
+                .all(|l| l.ends_with(r#"\${APP}.lnk" "$INSTDIR\nginehub.exe""#))
+        );
         let mut files = std::collections::HashSet::new();
         let brands = INTEGRATIONS.iter().filter(|e| e.id != "external-sdk");
         for entry in brands {
@@ -156,9 +167,8 @@ mod tests {
             );
             assert!(portable.contains(&format!("'{file}'")), "{file}");
             let payload = format!(r#"!insertmacro ${{Action}} "{file}""#);
-            let shortcut = format!(r#"\{}.lnk" "$INSTDIR\{file}""#, entry.name);
             assert!(installer.contains(&payload), "{file}");
-            assert!(installer.contains(&shortcut), "{file}");
+            assert!(installer.contains(&format!(r#"\{}.lnk""#, entry.name)));
             if stem != entry.id {
                 let migration = format!(r#"!insertmacro ${{Action}} "{}" "{file}""#, entry.id);
                 assert!(installer.contains(&migration), "{file}");

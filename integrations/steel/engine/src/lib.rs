@@ -36,12 +36,32 @@ fn audio() -> bool {
     AUDIO.get().copied().unwrap_or(false)
 }
 
+fn has_gear(usb: &[(u16, u16)]) -> bool {
+    usb.iter()
+        .any(|&(vid, pid)| vid == 0x1038 && steelngine_core::catalog::name(pid).is_some())
+}
+
+#[test]
+fn automatic_start_needs_recognised_hardware() {
+    assert!(!has_gear(&[]));
+    assert!(!has_gear(&[(0x046d, 0xc08b), (0x1038, 0xffff)]));
+    assert!(has_gear(&[(0x1038, steelngine_core::mice::RIVAL_5)]));
+}
+
 pub fn run(audio: bool) -> Result<()> {
     AUDIO.set(audio).expect("one engine per process");
     steelngine_core::log_panics();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     match args[..] {
+        // Old and current Windows startup entries pass no arguments.
+        [] if !audio
+            && !ipc::is_apart()
+            && !has_gear(&ngine_core::adapters::present_usb_devices()) =>
+        {
+            Ok(())
+        }
+        ["--panel"] if !audio => start(),
         [] => start(),
         ["--startup"] if audio => {
             if steelngine_core::config::Config::audio_requested() {
