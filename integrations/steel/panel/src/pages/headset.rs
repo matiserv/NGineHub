@@ -1,15 +1,13 @@
-//! Słuchawki: stan i światła. Ustawienia są na wspólnych kartach.
+//! Stan słuchawek. Ustawienia i światła ma wspólna strona.
 
 use gpui::{AnyElement, IntoElement, ParentElement, Styled, div, px};
 use steelngine_core::family::HeadsetState;
-use steelngine_core::lamps;
 use steelngine_core::nova::{self, NovaState};
 
-use super::{lighting, untested};
 use crate::panel::Panel;
 use crate::widgets::*;
 
-pub fn page(panel: &Panel, cx: &mut Cx) -> AnyElement {
+pub fn page(panel: &Panel) -> AnyElement {
     let nova = panel
         .state
         .nova
@@ -20,26 +18,16 @@ pub fn page(panel: &Panel, cx: &mut Cx) -> AnyElement {
         .headset
         .as_ref()
         .filter(|h| panel.shows_headset(h.model));
-    let lights = lights(panel, cx);
-    let note = match (nova.is_some() || headset.is_some(), &lights) {
-        (true, _) => ngine_core::t!("steel.headset.state_info"),
-        (_, Some(_)) => ngine_core::t!("steel.headset.lighting_only"),
-        _ => ngine_core::t!("steel.headset.connect"),
+    let note = if nova.is_some() || headset.is_some() {
+        ngine_core::t!("steel.headset.state_info")
+    } else {
+        ngine_core::t!("steel.headset.connect")
     };
-    let models = [nova.map(|n| n.model), headset.map(|h| h.model)];
     column()
         .gap_4()
         .child(heading(ngine_core::t!("steel.panel.headphones"), note))
-        .children(
-            models
-                .map(|model| untested(model.filter(|pid| *pid != 0)))
-                .into_iter()
-                .flatten(),
-        )
-        .children(panel.cards())
         .children(nova.filter(|n| !nova::is_wired(n.model)).map(nova_status))
         .children(headset.and_then(other_status))
-        .children(lights)
         .into_any_element()
 }
 
@@ -80,35 +68,6 @@ fn microphone(muted: bool) -> String {
     } else {
         ngine_core::t!("steel.headset.enabled").into()
     }
-}
-
-/// Światła na słuchawkach, jeśli ten model je ma.
-fn lights(panel: &Panel, cx: &mut Cx) -> Option<AnyElement> {
-    let model = panel
-        .state
-        .headset_lamp
-        .and_then(lamps::find)
-        .filter(|m| m.is_headset() && panel.shows_headset(m.pid))?;
-    Some(
-        card(ngine_core::t!("steel.headset.lights", model.name))
-            .children(untested(Some(model.pid).filter(|pid| {
-                !panel
-                    .state
-                    .headset
-                    .as_ref()
-                    .is_some_and(|h| h.model == *pid)
-            })))
-            .child(lighting::editor(
-                "headset-light",
-                lighting::Target::Still,
-                &panel.config.headset_lamp.lighting,
-                panel,
-                cx,
-                |c| Some(&mut c.headset_lamp.lighting),
-            ))
-            .child(hint(ngine_core::t!("steel.headset.static_only")))
-            .into_any_element(),
-    )
 }
 
 /// Zapasowa bateria w stacji i wyciszenie, których nie ma wśród ustawień.

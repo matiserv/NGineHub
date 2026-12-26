@@ -1,21 +1,38 @@
-//! Jeden panel ustawień dla wszystkich marek. Integracja podaje listę
-//! urządzeń, a wygląd, zapis, cofanie zmian i komunikaty należą do panelu.
+//! Jedna strona urządzenia dla wszystkich marek. Integracja podaje listę
+//! urządzeń, a rysunek, zakładki, efekty, zapis i komunikaty należą do strony.
 
+use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 
 use gpui::{AnyElement, AnyView, App, Context, Entity, IntoElement, Render, Window, prelude::*};
 use ngine_core::{
-    device::{Connection, Error, Input, Origin, Setting, Settings, Storage, Topic, Value},
+    device::{Connection, Error, Origin, Setting, Settings, Topic, Value},
+    lights::Shape,
     t,
 };
 
 use crate::{
-    DeviceKind, Integration, field::FieldEditor, icons::Icon, selected_device, widgets::*,
+    DeviceKind, Integration,
+    artwork::{self, Artwork},
+    field::FieldEditor,
+    host::HubMode,
+    icons::Icon,
+    selected_device,
+    widgets::*,
 };
 
-/// Powyżej tylu pozycji kafelki zastępuje rozwijana lista.
-const MOST_TILES: usize = 6;
-const PROFILE_NAMES: [&str; 8] = ["1", "2", "3", "4", "5", "6", "7", "8"];
+mod graphs;
+mod light;
+mod view;
+
+use light::Light;
+use view::Target;
+
+/// Tak szybko odświeża się ruch na rysunku, a tak wolno nieruchomy obraz.
+const FRAME: Duration = Duration::from_millis(40);
+const STILL: Duration = Duration::from_millis(200);
+const NOTES: Duration = Duration::from_secs(3);
 
 pub struct Device {
     pub kind: DeviceKind,
@@ -23,6 +40,50 @@ pub struct Device {
     pub instance: String,
     /// Brak połączenia oznacza model rozpoznany, ale bez znanego protokołu.
     pub connection: Option<Arc<dyn Connection>>,
+    /// Diody, do których sterownik marki wysyła kolory z programu. Brak
+    /// oznacza, że urządzenie zna tylko efekty zapisane w sobie.
+    pub lights: Option<Lights>,
+    /// Krótki opis pod nazwą, np. temperatura karty. Może być pusty.
+    pub note: String,
+}
+
+/// Rozmieszczenie diod i to, co potrafią. Efekty, ich opcje, zapis i podgląd
+/// są wspólne dla wszystkich marek.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Lights {
+    pub shape: Shape,
+    /// Diody w jednej barwie, np. czerwone w mikrofonie, nie mają kolorów
+    /// do wyboru.
+    pub single_colour: bool,
+    /// Każda zmiana trafia do trwałej pamięci, więc wolno wybrać tylko efekty
+    /// bez ruchu, a sterownik wysyła je dopiero po ustaniu zmian.
+    pub still: bool,
+}
+
+impl From<Shape> for Lights {
+    fn from(shape: Shape) -> Self {
+        Self {
+            shape,
+            single_colour: false,
+            still: false,
+        }
+    }
+}
+
+/// Dodatkowa zakładka strony urządzenia, np. ekran OLED albo makra.
+pub struct Editor {
+    pub id: &'static str,
+    pub title: &'static str,
+    pub icon: Icon,
+    /// Rodzaje urządzeń, przy których pokazać zakładkę. Pusta lista: wszystkie.
+    pub kinds: &'static [DeviceKind],
+    pub view: AnyView,
+}
+
+impl Editor {
+    fn suits(&self, kind: Option<DeviceKind>) -> bool {
+        self.kinds.is_empty() || kind.is_none_or(|kind| self.kinds.contains(&kind))
+    }
 }
 
 impl Device {
@@ -43,12 +104,24 @@ pub fn mount(
 }
 
 /// `editors` to rozbudowane edytory marki, na przykład korektor albo ekran.
-/// Stoją pod wspólnymi ustawieniami, w tej samej ramce strony.
+/// Są kolejnymi zakładkami tej samej strony.
 pub fn mount_with(
     integration: &'static Integration,
     devices: fn() -> Vec<Device>,
     category: Option<&str>,
-    editors: Vec<AnyView>,
+    editors: Vec<Editor>,
+    cx: &mut App,
+) -> AnyView {
+    mount_from(integration, move |_| devices(), category, editors, cx)
+}
+
+/// Jak `mount_with`, dla marek, których sprzęt poznajemy dopiero po starcie
+/// usługi, np. OpenRGB. Po zmianie listy wywołaj `reload`.
+pub fn mount_from(
+    integration: &'static Integration,
+    devices: impl Fn(&App) -> Vec<Device> + 'static,
+    category: Option<&str>,
+    editors: Vec<Editor>,
     cx: &mut App,
 ) -> AnyView {
     let kind = category.and_then(DeviceKind::from_id);
@@ -58,95 +131,209 @@ pub fn mount_with(
             .detach();
         let mut page = Page {
             integration,
-            devices,
+            devices: Box::new(devices),
             kind,
             instance,
             panels: Vec::new(),
-            editors,
+            current: 0,
+            editors: editors.into(),
+            editor: 0,
         };
         page.reload(cx);
+        page.watch_notes(cx);
         page
     })
     .into()
 }
 
-/// Same karty ustawień, do wstawienia w istniejącą stronę marki. `None`, gdy
-/// nie ma czego ustawiać.
-pub fn embed(devices: Vec<Device>, category: Option<&str>, cx: &mut App) -> Option<AnyView> {
-    let kind = category.and_then(DeviceKind::from_id);
-    let instance = selected_device(cx).map(str::to_owned);
-    let panels: Vec<_> = devices
-        .into_iter()
-        .filter(|device| device.matches(kind, instance.as_deref()))
-        .map(|device| cx.new(|cx| Panel::new(device, cx)))
-        .collect();
-    (!panels.is_empty()).then(|| cx.new(|_| Embedded(panels)).into())
-}
-
-/// Edytor marki zapisał coś w urządzeniu, więc karty muszą odczytać je od nowa.
+/// Edytor marki zapisał coś w urządzeniu, więc strona musi odczytać je od nowa.
 pub fn reload(cx: &mut App) {
     cx.set_global(crate::host::Refresh);
 }
 
-struct Embedded(Vec<Entity<Panel>>);
-
-impl Render for Embedded {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        column().gap_4().children(self.0.iter().cloned())
-    }
-}
+type List = Box<dyn Fn(&App) -> Vec<Device>>;
 
 struct Page {
     integration: &'static Integration,
-    devices: fn() -> Vec<Device>,
+    devices: List,
     kind: Option<DeviceKind>,
     instance: Option<String>,
     panels: Vec<Entity<Panel>>,
-    editors: Vec<AnyView>,
+    current: usize,
+    editors: Rc<[Editor]>,
+    /// Zakładka edytora, gdy żadne urządzenie nie jest podłączone.
+    editor: usize,
 }
 
 impl Page {
     fn reload(&mut self, cx: &mut Context<Self>) {
-        let devices = (self.devices)();
+        let devices = (self.devices)(cx);
+        // Odświeżenie listy nie może zamknąć zakładki ani zmienić urządzenia.
+        let places: Vec<_> = self
+            .panels
+            .iter()
+            .map(|panel| panel.read(cx).place())
+            .collect();
+        let current = places.get(self.current).map(|place| place.key.clone());
         self.panels = devices
             .into_iter()
             .filter(|device| device.matches(self.kind, self.instance.as_deref()))
-            .map(|device| cx.new(|cx| Panel::new(device, cx)))
+            .map(|device| {
+                let key = light::key(&device);
+                let place = places.iter().find(|place| place.key == key).cloned();
+                let artwork = artwork::find(self.integration.artwork, device.kind, &device.name);
+                cx.new(|cx| Panel::new(device, artwork, self.editors.clone(), place, cx))
+            })
             .collect();
+        self.current = self
+            .panels
+            .iter()
+            .position(|panel| Some(&panel.read(cx).light.key) == current.as_ref())
+            .unwrap_or(0);
+        self.choose(self.current, cx);
+    }
+
+    /// Opis, np. temperatura albo wyciszenie, zmienia się przy otwartej stronie.
+    /// Urządzenia bez opisu nie są ponownie wyliczane.
+    fn watch_notes(&self, cx: &mut Context<Self>) {
+        cx.spawn(async move |page, cx| {
+            loop {
+                cx.background_executor().timer(NOTES).await;
+                let updated = page.update(cx, |page, cx| {
+                    let has_note = |panel: &Entity<Panel>| !panel.read(cx).device.note.is_empty();
+                    if !page.panels.iter().any(has_note) {
+                        return;
+                    }
+                    for device in (page.devices)(cx) {
+                        let key = light::key(&device);
+                        let panel = page.panels.iter().find(|p| p.read(cx).light.key == key);
+                        if let Some(panel) = panel
+                            && panel.read(cx).device.note != device.note
+                        {
+                            panel.update(cx, |panel, cx| {
+                                panel.device.note = device.note;
+                                cx.notify();
+                            });
+                        }
+                    }
+                });
+                if updated.is_err() {
+                    return;
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn choose(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.current = index;
+        // Zakładki marki pokazują to samo urządzenie co strona.
+        self.select(cx);
+        for (n, panel) in self.panels.iter().enumerate() {
+            panel.update(cx, |panel, _| panel.shown = n == index);
+        }
         cx.notify();
+    }
+
+    fn select(&self, cx: &mut Context<Self>) {
+        let Some(panel) = self.panels.get(self.current) else {
+            return;
+        };
+        let instance = panel.read(cx).device.instance.clone();
+        if selected_device(cx) != Some(&instance) {
+            cx.set_global(crate::devices::Selection(Some(instance)));
+        }
+    }
+
+    /// W oknie marki lista urządzeń stoi z boku, tak jak menu w hubie.
+    fn list(&self, upright: bool, cx: &mut Context<Self>) -> gpui::Div {
+        let items: Vec<_> = self
+            .panels
+            .iter()
+            .enumerate()
+            .map(|(n, panel)| {
+                let device = &panel.read(cx).device;
+                (n, device.name.clone(), device.kind.icon())
+            })
+            .collect();
+        let items = items.into_iter().map(|(n, name, symbol)| {
+            navigation_item(
+                ("device", n),
+                name,
+                symbol,
+                n == self.current,
+                cx,
+                move |page, cx| page.choose(n, cx),
+            )
+        });
+        let list = if upright {
+            column().flex_none().w(gpui::px(SIDEBAR_WIDTH)).p_3()
+        } else {
+            row().flex_wrap().px_4().py_2()
+        };
+        list.gap_1().bg(gpui::rgb(SIDEBAR)).children(items)
+    }
+
+    /// Brak urządzenia nie zamyka edytorów marki, np. miksera.
+    fn without_device(&self, cx: &mut Context<Self>) -> gpui::Div {
+        let title = self.kind.map_or(self.integration.name, DeviceKind::label);
+        let refresh = button_with(
+            "refresh-devices",
+            Icon::Refresh,
+            t!("hub.rgb.refresh"),
+            true,
+            cx,
+            Self::reload,
+        );
+        let page = panel_page()
+            .child(heading(title, (self.integration.description)()).child(refresh))
+            .child(panel_box().child(hint(t!("device.missing", self.integration.vendor))));
+        let tabs: Vec<_> = self
+            .editors
+            .iter()
+            .enumerate()
+            .filter(|(_, editor)| editor.suits(self.kind))
+            .map(|(n, editor)| (n, editor.title, editor.icon, ""))
+            .collect();
+        let chosen = tabs
+            .iter()
+            .find(|tab| tab.0 == self.editor)
+            .or(tabs.first())
+            .map_or(usize::MAX, |tab| tab.0);
+        let bar =
+            (tabs.len() > 1).then(|| tab_bar(&tabs, chosen, cx, |page, n, _| page.editor = n));
+        page.children(bar)
+            .children(self.editors.get(chosen).map(|e| e.view.clone()))
     }
 }
 
 impl Render for Page {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let title = self.kind.map_or(self.integration.name, DeviceKind::label);
-        let head = heading(title, (self.integration.description)()).child(button_with(
-            "refresh-devices",
-            Icon::Undo,
-            t!("hub.rgb.refresh"),
-            true,
-            cx,
-            Self::reload,
-        ));
-        let missing = self
-            .panels
-            .is_empty()
-            .then(|| panel_box().child(hint(t!("device.missing", self.integration.vendor))));
-        let content = panel_page()
-            .child(head)
-            .children(missing)
-            .children(self.panels.iter().cloned())
-            .children(self.editors.iter().cloned());
-        device_page(self.integration.id, content)
+        let Some(panel) = self.panels.get(self.current).cloned() else {
+            return device_page(self.integration.id, self.without_device(cx));
+        };
+        // Powrót z innej strony okna zostawia tamten wybór.
+        self.select(cx);
+        // Osobne przewijanie dla każdego urządzenia.
+        let id = format!("{}-{}", self.integration.id, panel.read(cx).light.key);
+        let page = device_page(id, panel_page().child(panel));
+        if cx.has_global::<HubMode>() {
+            if self.panels.len() < 2 {
+                return page;
+            }
+            let list = self.list(false, cx);
+            return column()
+                .size_full()
+                .child(list)
+                .child(gpui::div().flex_1().min_h_0().child(page));
+        }
+        let list = self.list(true, cx);
+        gpui::div()
+            .flex()
+            .size_full()
+            .child(list)
+            .child(gpui::div().flex_1().min_w_0().child(page))
     }
-}
-
-/// Stan rozmowy z urządzeniem. Kopia robocza istnieje tylko po udanym odczycie.
-enum State {
-    RecognisedOnly,
-    Busy,
-    Failed(Error),
-    Ready(Box<Draft>),
 }
 
 struct Draft {
@@ -155,11 +342,40 @@ struct Draft {
     just_saved: bool,
 }
 
+/// Zakładka strony. Edytory marki mają numer z listy integracji.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Tab {
+    Topic(Topic),
+    Editor(usize),
+}
+
+/// To, co przetrwa odświeżenie listy urządzeń.
+#[derive(Clone)]
+struct Place {
+    key: String,
+    tab: Option<Tab>,
+    picked: Option<Target>,
+}
+
 struct Panel {
     device: Device,
-    state: State,
-    /// Klawisz wybrany do zmiany, osobno dla warstwy zwykłej i z Fn.
-    picked_keys: Vec<(Topic, Setting)>,
+    /// Rysunek tego modelu, jeśli marka go podała.
+    artwork: Option<&'static Artwork>,
+    /// Kopia robocza istnieje tylko po udanym odczycie.
+    draft: Option<Draft>,
+    failure: Option<Error>,
+    busy: bool,
+    tab: Option<Tab>,
+    editors: Rc<[Editor]>,
+    /// Miejsce wskazane na rysunku.
+    picked: Option<Target>,
+    fn_layer: bool,
+    /// Punkt wykresu trzymany myszą.
+    grabbed: Option<Setting>,
+    light: Light,
+    /// Tylko widoczne urządzenie liczy klatki podglądu.
+    shown: bool,
+    width: f32,
     confirming_reset: bool,
     controls: Controls<Self>,
 }
@@ -178,16 +394,72 @@ impl std::ops::DerefMut for Panel {
 }
 
 impl Panel {
-    fn new(device: Device, cx: &mut Context<Self>) -> Self {
+    fn new(
+        device: Device,
+        artwork: Option<&'static Artwork>,
+        editors: Rc<[Editor]>,
+        place: Option<Place>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let mut panel = Self {
+            light: Light::new(&device),
+            artwork,
             device,
-            state: State::RecognisedOnly,
-            picked_keys: Vec::new(),
+            draft: None,
+            failure: None,
+            busy: false,
+            tab: place.as_ref().and_then(|place| place.tab),
+            editors,
+            picked: place.and_then(|place| place.picked),
+            fn_layer: false,
+            grabbed: None,
+            shown: true,
+            width: 0.,
             confirming_reset: false,
             controls: Controls::new(cx),
         };
         panel.read(cx);
+        panel.animate(cx);
         panel
+    }
+
+    fn place(&self) -> Place {
+        Place {
+            key: self.light.key.clone(),
+            tab: self.tab,
+            picked: self.picked,
+        }
+    }
+
+    /// Rysunek pokazuje kolory wysyłane do urządzenia, więc strona sprawdza je
+    /// tak często, jak często się zmieniają.
+    fn animate(&self, cx: &mut Context<Self>) {
+        cx.spawn(async move |panel, cx| {
+            let mut pause = FRAME;
+            loop {
+                cx.background_executor().timer(pause).await;
+                let Ok(moving) = panel.update(cx, |panel, cx| {
+                    if !panel.shown {
+                        return false;
+                    }
+                    let gallery = panel.light.has_editor()
+                        && panel.current_tab() == Some(Tab::Topic(Topic::Lighting));
+                    panel.light.joins_desk = crate::devices::joins_desk(&panel.device.instance, cx);
+                    let moving = panel.light.step(gallery);
+                    if std::mem::take(&mut panel.light.just_saved) {
+                        crate::sync::keep_engines(cx);
+                    }
+                    if moving {
+                        cx.notify();
+                    }
+                    moving
+                }) else {
+                    return;
+                };
+                pause = if moving { FRAME } else { STILL };
+            }
+        })
+        .detach();
     }
 
     fn read(&mut self, cx: &mut Context<Self>) {
@@ -195,7 +467,7 @@ impl Panel {
     }
 
     fn save(&mut self, cx: &mut Context<Self>) {
-        let State::Ready(draft) = &self.state else {
+        let Some(draft) = &self.draft else {
             return;
         };
         let (before, after) = (draft.stored.clone(), draft.edited.clone());
@@ -214,7 +486,11 @@ impl Panel {
         let Some(connection) = self.device.connection.clone() else {
             return;
         };
-        self.state = State::Busy;
+        if self.busy {
+            return;
+        }
+        self.busy = true;
+        self.failure = None;
         self.confirming_reset = false;
         self.controls.menu = None;
         self.controls.dragging = None;
@@ -223,14 +499,21 @@ impl Panel {
                 .background_spawn(async move { request(connection.as_ref()) })
                 .await;
             let _ = panel.update(cx, |panel, cx| {
-                panel.state = match result {
-                    Ok(stored) => State::Ready(Box::new(Draft {
-                        edited: stored.clone(),
-                        stored,
-                        just_saved: saving,
-                    })),
-                    Err(error) => State::Failed(error),
-                };
+                panel.busy = false;
+                match result {
+                    Ok(stored) => {
+                        panel.draft = Some(Draft {
+                            edited: stored.clone(),
+                            stored,
+                            just_saved: saving,
+                        });
+                    }
+                    Err(error) => {
+                        // Po nieudanej rozmowie nie wiadomo, co jest w urządzeniu.
+                        panel.draft = None;
+                        panel.failure = Some(error);
+                    }
+                }
                 cx.notify();
             });
         })
@@ -239,7 +522,10 @@ impl Panel {
     }
 
     fn change(&mut self, setting: Setting, value: Value) {
-        if let State::Ready(draft) = &mut self.state
+        if self.busy {
+            return;
+        }
+        if let Some(draft) = &mut self.draft
             && draft.edited.set(setting, value)
         {
             if let Some(connection) = &self.device.connection {
@@ -259,261 +545,86 @@ impl Panel {
     }
 
     fn undo(&mut self) {
-        if let State::Ready(draft) = &mut self.state {
+        if let Some(draft) = &mut self.draft {
             draft.edited = draft.stored.clone();
         }
     }
 
-    fn header(&self) -> gpui::Div {
-        let (own_name, battery) = match &self.state {
-            State::Ready(draft) => (draft.stored.own_name, draft.stored.battery_percent),
-            _ => (None, None),
-        };
-        card_with(
-            own_name.map_or_else(|| self.device.name.clone(), str::to_owned),
-            hint(battery.map_or(String::new(), |percent| t!("device.battery", percent))),
-        )
-    }
-
     /// Mysz i klawiatura za jednym odbiornikiem mają ten sam egzemplarz USB.
-    fn id(&self, part: String) -> String {
-        format!("{}-{:?}-{part}", self.device.instance, self.device.kind)
+    fn id(&self, part: impl std::fmt::Display) -> String {
+        format!("{}-{part}", self.light.key)
     }
 
-    fn control(&self, setting: Setting, input: &Input, cx: &mut Context<Self>) -> AnyElement {
-        let id = self.id(format!("{setting:?}"));
-        let label = match setting {
-            Setting::Key(_) | Setting::FnKey(_) => t!("device.key_action").to_owned(),
-            _ => setting.label(),
-        };
-        match input {
-            Input::Toggle(on) => {
-                let on = *on;
-                switch(id, label, "", on, cx, move |panel, _| {
-                    panel.change(setting, Value::Toggle(!on));
-                })
-            }
-            Input::Choice { selected, options } if options.len() <= MOST_TILES => {
-                let options: Vec<_> = options.iter().map(|o| (o.value, o.label)).collect();
-                let pick = tiles(&id, *selected, &options, cx, move |panel, value, _| {
-                    panel.change(setting, Value::Number(value));
-                });
-                labeled(label, pick).into_any_element()
-            }
-            Input::Choice { selected, options } => {
-                let current = options.iter().find(|option| option.value == *selected);
-                let values: Vec<_> = options.iter().map(|option| option.value).collect();
-                select(
-                    id,
-                    label,
-                    current.map_or("", |option| option.label),
-                    options.iter().map(|option| option.label.into()).collect(),
-                    self,
-                    cx,
-                    move |panel, index, _| {
-                        panel.change(setting, Value::Number(values[index]));
-                    },
-                )
-            }
-            Input::Range {
-                value,
-                min,
-                max,
-                step,
-                unit,
-            } => {
-                let (min, step) = (*min, *step);
-                let steps = (*max - min) / step;
-                let position = ((*value - min) / step) as f32 / steps.max(1) as f32;
-                slider(
-                    id,
-                    label,
-                    position,
-                    unit.format(*value),
-                    ACCENT,
-                    self,
-                    cx,
-                    move |panel, position, _| {
-                        let chosen = (position.clamp(0., 1.) * steps as f32).round() as u32;
-                        panel.change(setting, Value::Number(min + chosen * step));
-                    },
-                )
-            }
-            Input::Colour(colour) => {
-                let field = color_field(id, *colour, self, cx, move |panel, colour, _| {
-                    panel.change(setting, Value::Colour(colour));
-                });
-                labeled(label, field).into_any_element()
-            }
-        }
-    }
-
-    fn cards(&self, draft: &Draft, cx: &mut Context<Self>) -> Vec<gpui::Div> {
-        draft
-            .edited
-            .topics()
-            .into_iter()
-            .map(|(topic, controls)| {
-                let card = card(topic.title());
-                if matches!(topic, Topic::Keys | Topic::FnKeys) {
-                    return card.child(self.key_picker(topic, &controls, cx));
-                }
-                card.children(
-                    controls
-                        .into_iter()
-                        .map(|(setting, input)| self.control(setting, input, cx))
-                        .collect::<Vec<_>>(),
-                )
-            })
-            .collect()
-    }
-
-    /// Dziesiątki klawiszy zajęłyby całą stronę, więc zmieniamy je po jednym.
-    fn key_picker(
-        &self,
-        topic: Topic,
-        keys: &[(Setting, &Input)],
-        cx: &mut Context<Self>,
-    ) -> gpui::Div {
-        let picked = self.picked_keys.iter().find(|(other, _)| *other == topic);
-        let index = picked
-            .and_then(|(_, picked)| keys.iter().position(|(key, _)| key == picked))
-            .unwrap_or(0);
-        let (setting, input) = keys[index];
-        let settings: Vec<_> = keys.iter().map(|(setting, _)| *setting).collect();
-        let names: Vec<_> = keys.iter().map(|(key, _)| key.label().into()).collect();
-        let key = select(
-            self.id(format!("{topic:?}")),
-            t!("device.pick_key"),
-            setting.label(),
-            names,
-            self,
-            cx,
-            move |panel, index, _| {
-                panel.picked_keys.retain(|(other, _)| *other != topic);
-                panel.picked_keys.push((topic, settings[index]));
-            },
-        );
-        column()
-            .gap_3()
-            .child(key)
-            .child(self.control(setting, input, cx))
-    }
-
-    /// Zmiana profilu wczytuje inne ustawienia, więc czeka na zapis bieżących.
-    fn profiles(&self, draft: &Draft, cx: &mut Context<Self>) -> Option<gpui::Div> {
-        let profiles = draft.stored.profiles?;
-        if draft.edited != draft.stored {
-            return None;
-        }
-        let numbers: Vec<_> = (1..=profiles.count).zip(PROFILE_NAMES).collect();
-        let id = self.id("profile".into());
-        let pick = tiles(&id, profiles.active, &numbers, cx, |panel, number, cx| {
-            panel.talk(false, cx, move |connection| {
-                connection.select_profile(number)
-            });
+    fn tabs(&self) -> Vec<(Tab, &'static str, Icon, &'static str)> {
+        let mut topics: Vec<Topic> = self.draft.iter().fold(Vec::new(), |mut all, draft| {
+            all.extend(draft.edited.topics().into_iter().map(|(topic, _)| topic));
+            all
         });
-        Some(panel_box().child(labeled(t!("device.profile"), pick)))
+        // Obie warstwy klawiszy są na jednej zakładce.
+        if topics.contains(&Topic::FnKeys) && !topics.contains(&Topic::Keys) {
+            topics.push(Topic::Keys);
+        }
+        topics.retain(|topic| *topic != Topic::FnKeys);
+        if self.light.has_editor() && !topics.contains(&Topic::Lighting) {
+            topics.push(Topic::Lighting);
+        }
+        topics.sort();
+        let topics = topics
+            .into_iter()
+            .map(|topic| (Tab::Topic(topic), topic.title(), view::icon(topic), ""));
+        let editors = self
+            .editors
+            .iter()
+            .enumerate()
+            .filter(|(_, editor)| editor.suits(Some(self.device.kind)))
+            .map(|(n, editor)| (Tab::Editor(n), editor.title, editor.icon, ""));
+        topics.chain(editors).collect()
     }
 
-    /// Pasek zapisu wygląda tak samo dla każdej marki. Różni się tylko opisem
-    /// trwałości, bo ten zależy od urządzenia.
-    fn save_bar(&self, draft: &Draft, cx: &mut Context<Self>) -> gpui::Div {
-        let (save, storage, done) = match draft.edited.storage {
-            Storage::Device => (t!("device.save"), t!("device.stored"), t!("device.saved")),
-            Storage::UntilReconnected => (
-                t!("device.apply"),
-                t!("device.temporary"),
-                t!("device.applied"),
-            ),
-        };
-        let mut bar = panel_box().child(hint(storage));
-        let uncertain = &draft.stored.maybe_forgotten;
-        if !uncertain.is_empty() {
-            bar = bar.child(hint(t!("device.maybe_forgotten", labels(uncertain))));
-        }
-        if draft.stored.origin == Origin::Assumed {
-            bar = bar.child(warning(t!("device.assumed")));
-        }
-        let silent = &draft.stored.not_reported;
-        if !silent.is_empty() {
-            bar = bar.child(warning(t!("device.not_reported", labels(silent))));
-        }
-        if let Some(notice) = draft.stored.notice {
-            bar = bar.child(warning(notice));
-        }
-        if draft.just_saved {
-            bar = bar.child(hint(done).text_color(gpui::rgb(GOOD)));
-        }
-        let mut actions = row().gap_2().flex_wrap();
-        let changed = draft.edited != draft.stored;
-        if !changed && draft.stored.unsaved {
-            bar = bar.child(warning(t!("device.unsaved")));
-        }
-        if changed || draft.stored.unsaved {
-            actions = actions.child(primary("save-device", Icon::Save, save, cx, Self::save));
-        }
-        if changed {
-            actions = actions.child(button(
-                "undo-device",
-                t!("device.undo"),
-                true,
-                cx,
-                |panel, _| {
-                    panel.undo();
-                },
-            ));
-        }
-        actions = actions.child(self.reload_button(cx));
-        if draft.stored.can_restore_factory {
-            let label = if self.confirming_reset {
-                t!("device.factory_confirm")
-            } else {
-                t!("device.factory")
-            };
-            let reset = button("factory-device", label, true, cx, Self::restore_factory);
-            actions = actions.child(reset);
-        }
-        bar.child(actions)
+    fn current_tab(&self) -> Option<Tab> {
+        let tabs = self.tabs();
+        let chosen = tabs.iter().find(|item| Some(item.0) == self.tab);
+        chosen.or(tabs.first()).map(|item| item.0)
+    }
+
+    fn open_tab(&mut self, tab: Tab, _: &mut Context<Self>) {
+        self.tab = Some(tab);
+        self.menu = None;
     }
 
     fn reload_button(&self, cx: &mut Context<Self>) -> AnyElement {
-        button("reload-device", t!("device.reload"), true, cx, Self::read)
+        button(
+            "reload-device",
+            t!("device.reload"),
+            !self.busy,
+            cx,
+            Self::read,
+        )
+    }
+
+    fn is_changed(&self) -> bool {
+        self.draft
+            .as_ref()
+            .is_some_and(|draft| draft.edited != draft.stored)
+    }
+
+    fn origin(&self) -> Option<Origin> {
+        self.draft.as_ref().map(|draft| draft.stored.origin)
     }
 }
 
-fn labels(settings: &[Setting]) -> String {
-    let names: Vec<_> = settings.iter().map(|setting| setting.label()).collect();
-    names.join(", ")
+impl Drop for Panel {
+    fn drop(&mut self) {
+        self.light.save();
+    }
 }
 
 impl Render for Panel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let header = self.header();
-        let page = column().gap_4();
-        let page = match &self.state {
-            State::RecognisedOnly => page.child(header.child(hint(t!("device.unsupported")))),
-            State::Busy => page.child(header.child(hint(t!("device.busy")))),
-            State::Failed(error) => page.child(
-                header
-                    .child(warning(error.message()))
-                    .child(row().child(self.reload_button(cx))),
-            ),
-            State::Ready(draft) if draft.stored.is_empty() => {
-                let battery = draft.stored.battery_percent.map(|_| {
-                    column()
-                        .gap_3()
-                        .child(hint(t!("device.battery_only")))
-                        .child(row().child(self.reload_button(cx)))
-                });
-                page.child(header.children(battery))
-            }
-            State::Ready(draft) => page
-                .child(header)
-                .children(self.profiles(draft, cx))
-                .children(self.cards(draft, cx))
-                .child(self.save_bar(draft, cx)),
-        };
+        if self.dragging.is_none() {
+            self.grabbed = None;
+        }
+        let page = self.page(cx);
         page.track_focus(&self.focus).on_key_down(cx.listener(
             |panel, event: &gpui::KeyDownEvent, _, cx| {
                 if panel.field_key(event, cx) {
@@ -523,3 +634,6 @@ impl Render for Panel {
         ))
     }
 }
+
+#[cfg(test)]
+mod tests;

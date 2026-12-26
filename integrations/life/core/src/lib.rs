@@ -11,6 +11,7 @@ pub mod icon;
 pub mod ipc;
 pub mod keys;
 pub mod lamps;
+pub mod lights;
 pub mod onboard;
 pub mod report;
 pub mod shared;
@@ -141,6 +142,9 @@ pub struct State {
     pub gadgets: Vec<Gadget>,
     /// Co poszło nie tak przy ostatnim poleceniu.
     pub error: Option<String>,
+    /// To samo dla poleceń kierownicy i gier. Tych nie widać przy myszy.
+    #[serde(default)]
+    pub wheel_error: Option<String>,
 }
 
 /// Gra, która potrzebuje dodatku, żeby podać obroty.

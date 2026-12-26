@@ -1,5 +1,5 @@
 {
-  "razer.strip.help": "Set the number of LEDs connected to each port. Leave unused ports at 0. After saving, open Lighting to check the colours.",
+  "razer.strip.help": "Set the number of LEDs connected to each header. Leave empty headers at 0.",
   "razer.strip.channel": "Port {}",
   "razer.strip.less": "Remove one LED",
   "razer.strip.more": "Add one LED",
@@ -9,5 +9,6 @@
   "razer.strip.reset": "Clear all",
   "razer.strip.saved": "Saved for this controller. The hub will apply the counts when it refreshes the OpenRGB session.",
   "razer.strip.read_failed": "Could not read the settings. Enter the LED counts again to replace the saved values.",
-  "razer.strip.save_failed": "Could not save the settings. Check access to the application data folder and try again."
+  "razer.strip.save_failed": "Could not save the settings. Check access to the application data folder and try again.",
+  "razer.strip.tab": "Headers"
 }

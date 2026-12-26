@@ -1,0 +1,646 @@
+//! Wygląd świateł jednego urządzenia. Wszystkie marki mają ten sam katalog
+//! efektów, te same ustawienia i ten sam zapis. Integracja podaje tylko, gdzie
+//! są diody, i wysyła do nich gotowe kolory.
+
+use std::collections::BTreeMap;
+use std::fs::{File, TryLockError};
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime};
+
+use serde::{Deserialize, Serialize};
+
+use crate::config::{Effect, Lighting, Rgb};
+use crate::desk::{DeskInput, RIPPLE_LIFETIME};
+use crate::device::{Error, LightZone};
+use crate::effects;
+use crate::keys::Key;
+use crate::layout::{Element, LayoutCache};
+use crate::live::Frame;
+use crate::moment::{Input, Moment};
+
+/// Efekt i miejsca pomalowane ręcznie, które go zasłaniają.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Look {
+    pub lighting: Lighting,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub keys: BTreeMap<u8, Rgb>,
+    /// Numer strefy z `Shape::Zones`.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub zones: BTreeMap<u16, Rgb>,
+}
+
+impl Look {
+    /// Czy program ma przejąć światła. Bez tego urządzenie świeci samo.
+    pub fn is_ours(&self) -> bool {
+        self.lighting.effect != Effect::Device
+    }
+}
+
+/// Dioda albo strefa na rysunku urządzenia. Obie osie biegną od 0.0 do 1.0,
+/// `y` rośnie w dół, czyli w myszy od kabla do nadgarstka.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Spot {
+    pub x: f32,
+    pub y: f32,
+    pub name: Option<LightZone>,
+    /// Kod HID klawisza nad diodą. Bez niego o reakcji decyduje odległość.
+    pub key: Option<u8>,
+}
+
+impl Spot {
+    pub const fn new(x: f32, y: f32) -> Self {
+        Self {
+            x,
+            y,
+            name: None,
+            key: None,
+        }
+    }
+
+    pub const fn named(self, name: LightZone) -> Self {
+        Self {
+            name: Some(name),
+            ..self
+        }
+    }
+
+    pub const fn under(self, hid: u8) -> Self {
+        Self {
+            key: Some(hid),
+            ..self
+        }
+    }
+}
+
+/// Rozmieszczenie diod.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Shape {
+    /// Dioda pod każdym klawiszem. `full`: razem z blokiem numerycznym.
+    Keys { full: bool },
+    /// Strefy w kolejności, w jakiej przyjmuje je urządzenie.
+    Zones(Arc<[Spot]>),
+    /// Klawiatura z diodami, które nie odpowiadają dokładnie klawiszom.
+    /// Rozmiar pozwala ułożyć na niej wzór w tej samej skali co na innych.
+    Board { size: Board, spots: Arc<[Spot]> },
+}
+
+/// Rozmiar klawiatury w zwykłych klawiszach. Diody zajmują go od 0.0 do 1.0.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Board {
+    pub columns: f32,
+    /// Bez rzędu F pierwszy jest rząd cyfr, czyli 1.
+    pub first_row: u8,
+}
+
+impl Board {
+    pub const FULL: Self = Self {
+        columns: 22.5,
+        first_row: 0,
+    };
+    pub const TENKEYLESS: Self = Self {
+        columns: 18.25,
+        first_row: 0,
+    };
+
+    /// Miejsce diody w szerokościach klawisza i rzędach, jak w `KEYS`.
+    pub fn grid(self, (x, y): (f32, f32)) -> (f32, f32) {
+        let first = f32::from(self.first_row);
+        (x * self.columns, first + y * (5. - first))
+    }
+}
+
+impl Shape {
+    pub fn zones(spots: impl IntoIterator<Item = Spot>) -> Self {
+        Self::Zones(spots.into_iter().collect())
+    }
+
+    pub fn board(size: Board, spots: impl IntoIterator<Item = Spot>) -> Self {
+        Self::Board {
+            size,
+            spots: spots.into_iter().collect(),
+        }
+    }
+
+    /// Diody spoza siatki klawiszy, w kolejności urządzenia.
+    pub fn spots(&self) -> &[Spot] {
+        match self {
+            Self::Keys { .. } => &[],
+            Self::Zones(spots) | Self::Board { spots, .. } => spots,
+        }
+    }
+
+    /// Diody, które należą do klawisza: opisane jego kodem albo najbliższa.
+    pub fn spots_of(&self, key: &Key) -> Vec<usize> {
+        spots_of(self.board_size(), self.spots(), key)
+    }
+
+    pub fn board_size(&self) -> Board {
+        match self {
+            Self::Board { size, .. } => *size,
+            Self::Keys { full: false } => Board::TENKEYLESS,
+            Self::Keys { full: true } | Self::Zones(_) => Board::FULL,
+        }
+    }
+
+    /// `count` diod w jednej linii wzdłuż dłuższej osi urządzenia.
+    pub fn line(element: Element, count: usize) -> Self {
+        let upright = matches!(
+            element,
+            Element::Mouse | Element::Microphone | Element::Ram | Element::Headset
+        );
+        Self::zones((0..count).map(|n| {
+            let along = (n as f32 + 0.5) / count as f32;
+            if upright {
+                Spot::new(0.5, along)
+            } else {
+                Spot::new(along, 0.5)
+            }
+        }))
+    }
+}
+
+pub(crate) fn spots_of(board: Board, spots: &[Spot], key: &Key) -> Vec<usize> {
+    let own: Vec<_> = (0..spots.len())
+        .filter(|n| spots[*n].key == Some(key.hid))
+        .collect();
+    if !own.is_empty() {
+        return own;
+    }
+    let distance = |n: &usize| {
+        let (x, row) = board.grid((spots[*n].x, spots[*n].y));
+        (x - key.x).hypot(row - f32::from(key.row))
+    };
+    // Dioda innego klawisza zapaliłaby się pod niewciśniętym.
+    let nearest = (0..spots.len())
+        .filter(|n| spots[*n].key.is_none())
+        .min_by(|a, b| distance(a).total_cmp(&distance(b)));
+    let is_mapped = spots.iter().any(|spot| spot.key.is_some());
+    nearest.filter(|_| !is_mapped).into_iter().collect()
+}
+
+/// Otwarte urządzenie, które przyjmuje kolory na żywo. Wolno tu użyć tylko
+/// poleceń, które nie zapisują pamięci, bo klatki idą wiele razy na sekundę.
+pub trait Output {
+    fn send(&mut self, frame: &Frame) -> Result<(), Error>;
+
+    /// Oddaje światła urządzeniu, czyli przywraca jego zapisany efekt.
+    fn release(&mut self) -> Result<(), Error> {
+        Ok(())
+    }
+
+    /// Najkrótsza przerwa między klatkami, jaką znosi urządzenie.
+    fn pause(&self) -> Duration {
+        Duration::from_millis(40)
+    }
+}
+
+/// Mysz i klawiatura za jednym odbiornikiem mają ten sam identyfikator USB,
+/// więc klucz zawiera też rodzaj urządzenia. Służy zapisowi i klatkom na żywo.
+pub fn key(element: Element, instance: &str) -> String {
+    format!("{element:?}/{instance}").to_lowercase()
+}
+
+pub type Looks = BTreeMap<String, Look>;
+
+const MAX_FILE_SIZE: u64 = 4 * 1024 * 1024;
+
+fn file() -> io::Result<PathBuf> {
+    let local = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .filter(|root| root.is_absolute())
+        .ok_or(io::ErrorKind::NotFound)?;
+    Ok(local.join("NGineHub").join("lights.json"))
+}
+
+type Entries = BTreeMap<String, serde_json::Value>;
+
+/// Wpisy z nowszej wersji programu zostają w pliku, choć ich nie rozumiemy.
+fn entries(path: &Path) -> io::Result<Entries> {
+    let file = match File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Entries::new()),
+        Err(error) => return Err(error),
+    };
+    let mut bytes = Vec::new();
+    file.take(MAX_FILE_SIZE + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_FILE_SIZE {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    serde_json::from_slice(&bytes)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+}
+
+fn read(path: &Path) -> io::Result<Looks> {
+    let known = entries(path)?.into_iter();
+    Ok(known
+        .filter_map(|(key, look)| Some((key, serde_json::from_value(look).ok()?)))
+        .collect())
+}
+
+fn write(path: &Path, looks: &Entries) -> io::Result<()> {
+    let folder = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
+    let mut temp = tempfile::NamedTempFile::new_in(folder)?;
+    temp.write_all(&serde_json::to_vec_pretty(looks)?)?;
+    // Bez tego po zaniku zasilania zostaje pusty plik pod właściwą nazwą.
+    temp.as_file().sync_all()?;
+    let until = Instant::now() + PATIENCE;
+    loop {
+        match temp.persist(path) {
+            Ok(_) => return Ok(()),
+            // Windows nie podmieni pliku, który ktoś właśnie czyta.
+            Err(error)
+                if error.error.kind() == io::ErrorKind::PermissionDenied
+                    && Instant::now() < until =>
+            {
+                temp = error.file;
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(error) => return Err(error.error),
+        }
+    }
+}
+
+/// Zapis wywołuje też okno, więc nie może czekać długo.
+const PATIENCE: Duration = Duration::from_millis(200);
+
+/// Silniki marek zapisują ten sam plik z osobnych procesów. System zwalnia
+/// blokadę razem z uchwytem, także po awarii.
+fn lock(path: &Path) -> io::Result<File> {
+    let guard = File::create(path.with_extension("lock"))?;
+    let until = Instant::now() + PATIENCE;
+    loop {
+        match guard.try_lock() {
+            Ok(()) => return Ok(guard),
+            Err(TryLockError::WouldBlock) if Instant::now() < until => {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Err(error) => return Err(error.into()),
+        }
+    }
+}
+
+pub fn load(key: &str) -> io::Result<Look> {
+    Ok(read(&file()?)?.remove(key).unwrap_or_default())
+}
+
+pub fn save(key: &str, look: &Look) -> io::Result<()> {
+    save_in(&file()?, key, look, true)
+}
+
+/// Przenosi wygląd ze starszej wersji. Nowszy wybór użytkownika zostaje.
+pub fn adopt(key: &str, look: &Look) -> io::Result<()> {
+    save_in(&file()?, key, look, false)
+}
+
+fn save_in(path: &Path, key: &str, look: &Look, replace: bool) -> io::Result<()> {
+    let folder = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
+    std::fs::create_dir_all(folder)?;
+    let _guard = lock(path)?;
+    let mut looks = match entries(path) {
+        // Uszkodzony plik blokowałby każdy następny zapis. Kopia zostaje obok.
+        Err(error) if error.kind() == io::ErrorKind::InvalidData => {
+            std::fs::rename(path, path.with_extension("broken.json"))?;
+            Entries::new()
+        }
+        other => other?,
+    };
+    if !replace && looks.contains_key(key) {
+        return Ok(());
+    }
+    let look = serde_json::to_value(look)?;
+    if looks.get(key) != Some(&look) {
+        looks.insert(key.to_owned(), look);
+        write(path, &looks)?;
+    }
+    Ok(())
+}
+
+/// Zapisane wyglądy dla sterownika. Plik sprawdza najwyżej co ćwierć sekundy.
+pub struct LooksCache {
+    path: Option<PathBuf>,
+    looks: Looks,
+    checked: Option<Instant>,
+    stamp: Option<(SystemTime, u64)>,
+}
+
+impl Default for LooksCache {
+    fn default() -> Self {
+        Self {
+            path: file().ok(),
+            looks: Looks::new(),
+            checked: None,
+            stamp: None,
+        }
+    }
+}
+
+impl LooksCache {
+    const REFRESH: Duration = Duration::from_millis(250);
+
+    pub fn current(&mut self) -> &Looks {
+        if self.checked.is_none_or(|at| at.elapsed() >= Self::REFRESH) {
+            self.checked = Some(Instant::now());
+            self.refresh();
+        }
+        &self.looks
+    }
+
+    pub fn get(&mut self, key: &str) -> Look {
+        self.current().get(key).cloned().unwrap_or_default()
+    }
+
+    fn refresh(&mut self) {
+        let Some(path) = &self.path else { return };
+        let stamp = std::fs::metadata(path)
+            .ok()
+            .and_then(|meta| Some((meta.modified().ok()?, meta.len())));
+        if stamp == self.stamp {
+            return;
+        }
+        // W razie błędu zostaje ostatni poprawny wygląd.
+        if let Ok(looks) = read(path) {
+            self.looks = looks;
+            self.stamp = stamp;
+        }
+    }
+}
+
+/// Zegar, klawiatura, mysz i dźwięk, z których korzystają efekty. Jeden na
+/// wątek sterownika, wspólny dla wszystkich jego urządzeń.
+pub struct Renderer {
+    pub moment: Moment,
+    layout: LayoutCache,
+    desk: Option<DeskInput>,
+    last: Instant,
+}
+
+impl Default for Renderer {
+    fn default() -> Self {
+        Self {
+            moment: Moment::default(),
+            layout: LayoutCache::default(),
+            desk: None,
+            last: Instant::now(),
+        }
+    }
+}
+
+impl Renderer {
+    /// Przesuwa zegar. Wywołaj raz na klatkę, przed malowaniem urządzeń.
+    pub fn step<'a>(&mut self, looks: impl Iterator<Item = &'a Lighting> + Clone) {
+        let now = Instant::now();
+        let passed = (now - self.last).as_secs_f32();
+        self.last = now;
+        let used = |test: fn(Effect) -> bool| {
+            let mut looks = looks.clone();
+            looks.any(|light| light.brightness > 0. && test(light.effect))
+        };
+        let desk = used(|effect| effect == Effect::Desk);
+        if desk {
+            self.moment.refresh_layout(&mut self.layout);
+            let input = self.desk.get_or_insert_default();
+            let mut pulses = input.sample(&self.moment.layout);
+            pulses.retain(|event| event.age < RIPPLE_LIFETIME);
+            self.moment.desk = Some(pulses);
+        } else {
+            self.desk = None;
+            self.moment.desk = None;
+        }
+        let watched = used(|effect| effect != Effect::Desk && effect.needs_keys());
+        let down = |vk: u16| watched && is_down(vk);
+        let spectrum = if used(Effect::needs_sound) {
+            crate::spectrum::bands()
+        } else {
+            Vec::new()
+        };
+        let cooling = looks.clone().map(|light| light.speed).fold(0., f32::max);
+        self.moment.step(
+            if desk { passed } else { passed.min(0.2) },
+            Input {
+                down: |key: &Key| key.vk != 0 && down(key.vk),
+                // Lewy, prawy, środkowy i dwa boczne przyciski myszy.
+                click: [1, 2, 4, 5, 6].into_iter().any(down),
+                spectrum,
+                cooling,
+            },
+        );
+    }
+
+    /// `None`, gdy urządzenie ma świecić samo.
+    pub fn paint(&self, element: Element, shape: &Shape, look: &Look) -> Option<Frame> {
+        paint(&self.moment, element, shape, look)
+    }
+
+    /// Przerwa do następnej klatki. Nieruchome światła czekają na zmianę zapisu.
+    pub fn delay<'a>(looks: impl Iterator<Item = &'a Lighting>) -> Duration {
+        let mut looks = looks;
+        let moving = looks.any(|light| effects::animated(light) && light.brightness > 0.);
+        Duration::from_millis(if moving { 40 } else { 250 })
+    }
+}
+
+/// Kolory wszystkich diod w tej chwili. Tak samo liczy je sterownik i podgląd.
+pub fn paint(moment: &Moment, element: Element, shape: &Shape, look: &Look) -> Option<Frame> {
+    let light = &look.lighting;
+    Some(match shape {
+        Shape::Keys { full } => Frame {
+            keys: effects::keys(light, &look.keys, moment, *full)?,
+            zones: Vec::new(),
+        },
+        Shape::Zones(spots) | Shape::Board { spots, .. } => {
+            let mut zones = if element == Element::Keyboard {
+                effects::points(light, moment, shape.board_size(), spots)?
+            } else {
+                effects::zones_for(element, light, moment, &along(element, spots))?
+            };
+            for (number, colour) in &look.zones {
+                if let Some(zone) = zones.get_mut(usize::from(*number)) {
+                    *zone = colour.scale(light.brightness);
+                }
+            }
+            Frame {
+                keys: Vec::new(),
+                zones,
+            }
+        }
+    })
+}
+
+/// Efekty biegną wzdłuż osi, na której diody są bardziej rozrzucone.
+fn along(element: Element, spots: &[Spot]) -> Vec<f32> {
+    let spread = |axis: fn(&Spot) -> f32| {
+        let values = || spots.iter().map(axis);
+        values().fold(f32::MIN, f32::max) - values().fold(f32::MAX, f32::min)
+    };
+    let (wide, tall) = (spread(|spot| spot.x), spread(|spot| spot.y));
+    let upright = tall > wide || (tall == wide && element == Element::Mouse);
+    let axis = |spot: &Spot| if upright { spot.y } else { spot.x };
+    spots.iter().map(axis).collect()
+}
+
+#[cfg(windows)]
+fn is_down(vk: u16) -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+    // SAFETY: funkcja tylko odczytuje stan klawisza.
+    unsafe { GetAsyncKeyState(i32::from(vk)) < 0 }
+}
+
+#[cfg(not(windows))]
+fn is_down(_: u16) -> bool {
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn look(effect: Effect) -> Look {
+        Look {
+            lighting: Lighting {
+                effect,
+                color: Rgb(200, 0, 0),
+                accent: Rgb(0, 0, 200),
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn every_effect_of_the_catalogue_works_on_every_kind_of_device() {
+        let shapes = [
+            (Element::Keyboard, Shape::Keys { full: true }, 101),
+            (Element::Keyboard, Shape::line(Element::Keyboard, 5), 5),
+            (
+                Element::Keyboard,
+                Shape::board(Board::TENKEYLESS, [Spot::new(0.1, 0.1); 7]),
+                7,
+            ),
+            (Element::Mouse, Shape::line(Element::Mouse, 3), 3),
+            (Element::Headset, Shape::line(Element::Headset, 1), 1),
+            (Element::Gpu, Shape::line(Element::Gpu, 20), 20),
+        ];
+        let moment = Moment::default();
+        for (_, effects) in Effect::GROUPS {
+            for (effect, name) in effects {
+                for (element, shape, count) in &shapes {
+                    let frame = paint(&moment, *element, shape, &look(*effect));
+                    if *effect == Effect::Device {
+                        assert_eq!(frame, None);
+                        continue;
+                    }
+                    let frame = frame.unwrap_or_else(|| panic!("{name} {element:?}"));
+                    assert_eq!(frame.keys.len() + frame.zones.len(), *count, "{name}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_small_keyboard_lights_up_under_the_pressed_key() {
+        use crate::moment::Input;
+        let mut moment = Moment::default();
+        moment.step(
+            0.03,
+            Input {
+                down: |key: &Key| key.name == "Backspace",
+                click: false,
+                spectrum: Vec::new(),
+                cooling: 0.4,
+            },
+        );
+        // Klawiatura 60%: Backspace kończy jej pierwszy rząd.
+        let size = Board {
+            columns: 15.,
+            first_row: 1,
+        };
+        let shape = Shape::board(size, [Spot::new(0.95, 0.), Spot::new(0.62, 0.)]);
+        let frame = paint(&moment, Element::Keyboard, &shape, &look(Effect::Reactive)).unwrap();
+        assert_ne!(frame.zones[0], frame.zones[1]);
+        assert_eq!(frame.zones[0], Rgb(0, 0, 200));
+    }
+
+    #[test]
+    fn a_painted_zone_covers_the_effect_and_follows_brightness() {
+        let mut look = look(Effect::Solid);
+        look.zones.insert(1, Rgb(0, 100, 0));
+        look.zones.insert(9, Rgb(1, 1, 1));
+        look.lighting.brightness = 0.5;
+        let shape = Shape::line(Element::Mouse, 2);
+        let frame = paint(&Moment::default(), Element::Mouse, &shape, &look).unwrap();
+        assert_eq!(frame.zones, [Rgb(100, 0, 0), Rgb(0, 50, 0)]);
+    }
+
+    #[test]
+    fn saved_looks_are_separate_and_a_broken_file_is_left_alone() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("NGineHub").join("lights.json");
+        let mouse = key(Element::Mouse, "receiver:1");
+        let board = key(Element::Keyboard, "receiver:1");
+        assert_ne!(mouse, board);
+        let mut painted = look(Effect::Aurora);
+        painted.keys.insert(4, Rgb(1, 2, 3));
+        save_in(&path, &board, &painted, true).unwrap();
+        save_in(&path, &mouse, &look(Effect::Fire), true).unwrap();
+        let looks = read(&path).unwrap();
+        assert_eq!(looks[&board], painted);
+        assert_eq!(looks[&mouse], look(Effect::Fire));
+        // Starszy wygląd nie zastępuje wybranego, a obcy wpis zostaje w pliku.
+        save_in(&path, &mouse, &painted, false).unwrap();
+        assert_eq!(read(&path).unwrap()[&mouse], look(Effect::Fire));
+        let mut newer = entries(&path).unwrap();
+        let unknown = serde_json::json!({"lighting": {"effect": "z przyszłości"}});
+        newer.insert("mouse/new".into(), unknown.clone());
+        write(&path, &newer).unwrap();
+        save_in(&path, &mouse, &painted, true).unwrap();
+        assert_eq!(read(&path).unwrap().len(), 2);
+        assert_eq!(entries(&path).unwrap()["mouse/new"], unknown);
+
+        std::fs::write(&path, "{").unwrap();
+        save_in(&path, &mouse, &painted, true).unwrap();
+        assert_eq!(read(&path).unwrap().len(), 1);
+        let broken = path.with_extension("broken.json");
+        assert_eq!(std::fs::read(broken).unwrap(), b"{");
+    }
+
+    #[test]
+    fn saving_waits_for_another_process_and_keeps_its_change() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("lights.json");
+        // Blokada osobnego uchwytu działa tak samo jak innego procesu.
+        let other = File::create(path.with_extension("lock")).unwrap();
+        other.lock().unwrap();
+        let ours = {
+            let path = path.clone();
+            std::thread::spawn(move || save_in(&path, "mouse/a", &look(Effect::Wave), true))
+        };
+        std::thread::sleep(Duration::from_millis(60));
+        assert!(!ours.is_finished());
+        let fire = serde_json::to_value(look(Effect::Fire)).unwrap();
+        let theirs = Entries::from([("mouse/b".to_owned(), fire)]);
+        write(&path, &theirs).unwrap();
+        drop(other);
+        ours.join().unwrap().unwrap();
+        assert_eq!(read(&path).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn the_cache_notices_a_change_and_keeps_the_last_good_look() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("lights.json");
+        let mut cache = LooksCache {
+            path: Some(path.clone()),
+            ..Default::default()
+        };
+        assert!(!cache.get("mouse/a").is_ours());
+        save_in(&path, "mouse/a", &look(Effect::Wave), true).unwrap();
+        cache.refresh();
+        assert!(cache.get("mouse/a").is_ours());
+        std::fs::write(&path, "[").unwrap();
+        cache.refresh();
+        assert!(cache.get("mouse/a").is_ours());
+    }
+}

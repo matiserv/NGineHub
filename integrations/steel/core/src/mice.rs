@@ -6,55 +6,19 @@
 mod onboard;
 
 pub use onboard::adjustable;
+pub(crate) use onboard::is_dpi;
 
 use std::sync::OnceLock;
 
-use ngine_core::desk::SyncFrame;
-use ngine_core::layout::Element;
+use ngine_core::device::LightZone;
+use ngine_core::lights::Spot;
 use serde::Deserialize;
 
-use crate::config::{Effect, Lighting, Mouse, MouseButton, Rgb};
-use crate::effects::{self, SPOTS};
-use crate::moment::Moment;
+use crate::config::{Mouse, MouseButton, Rgb};
+use crate::effects::SPOTS;
 use crate::packet::Packet;
 
 pub const RIVAL_5: u16 = 0x183c;
-
-/// Silnik i podgląd korzystają z tej samej kolejności diod, pozycji USB
-/// na biurku oraz kompozycji tła. Decyzję o synchronizacji podejmuje silnik.
-pub fn light_colors(
-    pid: u16,
-    instance: Option<&str>,
-    spots: &[f32],
-    lighting: &Lighting,
-    moment: &Moment,
-    frame: Option<&SyncFrame>,
-) -> Option<Vec<Rgb>> {
-    if frame.is_none() && lighting.effect != Effect::Desk {
-        return effects::zones(lighting, moment, spots);
-    }
-    let color = |(index, &spot): (usize, &f32)| {
-        // Strefy 2–9 Rival 5 leżą parami po bokach, na tej samej wysokości.
-        let paired = pid == RIVAL_5 && (1..=8).contains(&index);
-        let side = if index % 2 == 1 { 0.1 } else { 0.9 };
-        if let Some(frame) = frame {
-            return if paired {
-                frame.instance_point(Element::Mouse, instance, side, spot)
-            } else {
-                frame.instance_color(Element::Mouse, instance, spot)
-            };
-        }
-        let layout = &moment.layout;
-        let at = if paired {
-            layout.instance_point(Element::Mouse, instance, side, spot)
-        } else {
-            layout.instance_strip(Element::Mouse, instance, spot)
-        };
-        let tinted = lighting.tinted(spot, moment.time * (0.05 + lighting.speed * 0.6));
-        moment.desk_color(at, &tinted).scale(lighting.brightness)
-    };
-    Some(spots.iter().enumerate().map(color).collect())
-}
 
 #[derive(Debug, Deserialize)]
 struct Data {
@@ -364,26 +328,57 @@ impl Profile {
         &data().tables[self.rate.table].0
     }
 
-    /// Miejsca stref od przodu myszy do tyłu.
-    pub fn spots(&self) -> Vec<f32> {
-        if self.zones.len() == SPOTS.len() {
-            return SPOTS.to_vec();
-        }
-        let plain = |zone: &&Zone| zone.name.starts_with("Strefa");
-        let count = self.zones.iter().filter(plain).count();
-        let named = count < self.zones.len();
-        let (low, high) = if named { (0.2, 0.8) } else { (0.0, 1.0) };
-        let mut seen = 0;
-        let place = |zone: &Zone| match zone.name.as_str() {
-            "Kółko" => 0.05,
-            "Logo" => 1.0,
-            _ if !plain(&zone) => 0.5,
-            _ => {
-                seen += 1;
-                low + (high - low) * (seen - 1) as f32 / (count.max(2) - 1) as f32
+    /// Miejsca stref na myszy widzianej z góry, w kolejności wysyłania.
+    pub fn spots(&self) -> Vec<Spot> {
+        let named = |zone: &Zone, count| match zone.name.as_str() {
+            "Kółko" => Some(LightZone::Wheel),
+            "Logo" => Some(LightZone::Logo),
+            name => {
+                let number: u8 = name.strip_prefix("Strefa ")?.parse().ok()?;
+                Some(match (count, number) {
+                    (3, 1) => LightZone::Top,
+                    (3, 2) => LightZone::Middle,
+                    (3, 3) => LightZone::Bottom,
+                    _ => LightZone::Extra(number),
+                })
             }
         };
-        self.zones.iter().map(place).collect()
+        let plain = |zone: &&Zone| zone.name.starts_with("Strefa");
+        let count = self.zones.iter().filter(plain).count();
+        let (low, high) = if count < self.zones.len() {
+            (0.2, 0.8)
+        } else {
+            (0.0, 1.0)
+        };
+        // Strefy 2–9 Rival 5 leżą parami po bokach, na tej samej wysokości.
+        let paired = self.zones.len() == SPOTS.len();
+        let mut seen = 0;
+        let place = |(index, zone): (usize, &Zone)| {
+            let name = named(zone, count);
+            let (x, y) = match name {
+                _ if paired && plain(&zone) => {
+                    (if index % 2 == 1 { 0.1 } else { 0.9 }, SPOTS[index])
+                }
+                Some(LightZone::Wheel) => (0.5, 0.05),
+                Some(LightZone::Logo) => (0.5, 1.0),
+                None => (0.5, 0.5),
+                Some(_) => {
+                    seen += 1;
+                    let step = (high - low) / (count.max(2) - 1) as f32;
+                    (0.5, low + step * (seen - 1) as f32)
+                }
+            };
+            Spot {
+                name,
+                ..Spot::new(x, y)
+            }
+        };
+        self.zones.iter().enumerate().map(place).collect()
+    }
+
+    /// Diody w jednej barwie, w których można zmienić tylko jasność.
+    pub fn is_single_colour(&self) -> bool {
+        self.zones.iter().all(|zone| zone.kind == ZoneKind::Level)
     }
 
     pub fn has_battery(&self) -> bool {
@@ -599,6 +594,30 @@ mod tests {
         assert_eq!(colors.len(), 1);
         assert_eq!(colors[0].bytes[..6], [0x21, 0xff, 0x03, 1, 2, 3]);
         assert_eq!(colors[0].bytes.len(), 33);
+    }
+
+    #[test]
+    fn zones_are_drawn_where_they_shine() {
+        let rival_5 = find(RIVAL_5).unwrap().spots();
+        let heights: Vec<f32> = rival_5.iter().map(|spot| spot.y).collect();
+        assert_eq!(heights, SPOTS);
+        assert_eq!(rival_5[0].name, Some(LightZone::Wheel));
+        assert_eq!(rival_5[9].name, Some(LightZone::Logo));
+        for (n, pair) in rival_5[1..9].chunks(2).enumerate() {
+            assert_eq!((pair[0].x, pair[1].x), (0.1, 0.9));
+            assert_eq!(pair[0].name, Some(LightZone::Extra(2 * n as u8 + 2)));
+        }
+        let aerox: Vec<_> = find(0x1838).unwrap().spots();
+        assert_eq!(aerox[0], Spot::new(0.5, 0.0).named(LightZone::Top));
+        assert_eq!(aerox[2], Spot::new(0.5, 1.0).named(LightZone::Bottom));
+        for profile in profiles() {
+            let spots = profile.spots();
+            assert_eq!(spots.len(), profile.zones.len());
+            for (n, spot) in spots.iter().enumerate() {
+                assert!(!spots[..n].contains(spot), "{}", profile.models[0].1);
+            }
+        }
+        assert!(!find(RIVAL_5).unwrap().is_single_colour());
     }
 
     #[test]

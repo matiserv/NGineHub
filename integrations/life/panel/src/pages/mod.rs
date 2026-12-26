@@ -1,7 +1,6 @@
 //! Zakładki okna.
 
 pub mod buttons;
-pub mod colors;
 pub mod force;
 pub mod gadgets;
 pub mod games;

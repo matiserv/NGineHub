@@ -31,6 +31,7 @@ fn brands() -> Vec<Brand> {
         brand("Genesis", genesis::catalogue()),
         brand("Dark Project", dark::catalogue()),
         brand("Nubi", nubi::catalogue()),
+        brand("Corsair", corsair::catalogue()),
         Brand {
             note: "Do tego karty graficzne, płyty główne z Aurą na USB, chłodzenia, stojaki i \
                 monitory ASUS, których podświetlenie zna OpenRGB 1.1.",

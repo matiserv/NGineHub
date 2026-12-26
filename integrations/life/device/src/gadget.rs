@@ -3,18 +3,18 @@
 //! życzenie.
 //! Parowania ani aktualizacji nie dotykamy.
 
-use ngine_core::config::Tint;
-use std::collections::{BTreeMap, HashMap};
-use std::time::Duration;
+use std::collections::BTreeMap;
 
 use anyhow::{Context, Result, bail, ensure};
+use lifengine_core::catalog::Product;
 use lifengine_core::config::{PRESSABLE, Rgb};
 use lifengine_core::gadget::{
-    Battery, BatteryLevel, Button, Dial, Effect, Equalizer, Gadget, GadgetSettings, KeyColors,
-    Kind, Light, Span, is_complete, values,
+    Battery, BatteryLevel, Button, Dial, Effect, Equalizer, Gadget, GadgetSettings, Kind, Light,
+    Span, is_complete, values,
 };
 use lifengine_core::lamps;
 use lifengine_core::onboard::{Onboard, Shape, as_stored, read_light};
+use ngine_core::live::Frame;
 
 mod onboard;
 
@@ -97,26 +97,28 @@ enum Buttons {
 }
 
 /// Światła osobnych klawiszy.
-enum Lamps {
-    /// Starsza funkcja, z numerami klawiszy z HID.
-    Old(Feature),
-    /// Nowsza, z numerami stref, które ma to urządzenie.
-    New(Feature, Vec<u8>),
+struct Lamps {
+    feature: Feature,
+    /// Nowsza funkcja ma własne numery stref, a starsza numery z HID.
+    is_new: bool,
+    list: Vec<Lamp>,
+}
+
+struct Lamp {
+    /// Rodzaj lampy, tylko w starszej funkcji.
+    kind: u16,
+    number: u8,
+    /// Klawisz, z którego lampa bierze kolor.
+    source: u8,
 }
 
 /// Światła, które teraz pokazujemy.
 #[derive(Clone, PartialEq)]
 enum Shown {
-    Effect(Light, ZoneColors),
-    Keys(KeyColors),
-}
-
-// Bufor na stosie także podczas animacji. Brak tablicy oznacza jeden kolor.
-type ZoneColors = Option<[Rgb; MOST as usize]>;
-
-enum Previous {
-    Factory,
-    Local(Shown),
+    /// Efekt, który urządzenie liczy samo.
+    Effect(Light),
+    /// Klatka z programu: kolor każdej lampy albo strefy po kolei.
+    Frame(Vec<Rgb>),
 }
 
 pub struct Session<T> {
@@ -132,8 +134,13 @@ pub struct Session<T> {
     shape: Option<Shape>,
     /// Co ustawiliśmy i co trzeba oddać na koniec.
     host: bool,
+    claimed: bool,
     shown: Option<Shown>,
-    before_sync: Option<Previous>,
+    /// Efekt producenta, który wraca, gdy program nie wysyła klatek.
+    base: Option<Light>,
+    /// Kolejne nieudane klatki i czy czekamy z następną.
+    refusals: u8,
+    paused: bool,
     /// Przyciski, które trafiają do nas, bit na przycisk.
     taken: u32,
     /// Czułość z ustawień, którą już wysłaliśmy. Przyciski DPI mogły ją potem
@@ -154,6 +161,8 @@ mod persistence {
     pub const LIGHTS_NEW_RAM: u8 = 1;
     pub const LIGHTS_NEW_RAM_AND_EEPROM: u8 = 3;
 }
+/// Po tylu odmowach z rzędu przestajemy wysyłać klatki do zmiany ustawień.
+const MOST_REFUSALS: u8 = 3;
 /// Więcej stref ani efektów żadne znane urządzenie nie ma.
 const MOST: u8 = 16;
 
@@ -180,8 +189,11 @@ impl<T: Talk> Session<T> {
             onboard: None,
             shape: None,
             host: false,
+            claimed: false,
             shown: None,
-            before_sync: None,
+            base: None,
+            refusals: 0,
+            paused: false,
             taken: 0,
             dpi: None,
             bank: None,
@@ -197,12 +209,13 @@ impl<T: Talk> Session<T> {
         )
     }
 
-    /// Odczytuje wyłącznie identyfikację i sprzętowe efekty stref.
+    /// Odczytuje wyłącznie identyfikację, strefy i światła klawiszy.
     /// Nie pyta o przyciski, tryb profili, pamięć, osie ani sprzężenie zwrotne.
     pub fn open_lights(talk: T, product: u16) -> Result<Self> {
         let mut session = Self::identify_only(talk, product)?;
         if session.rgb_device() {
             session.read_lights().unwrap_or_default();
+            session.read_lamps().unwrap_or_default();
         }
         Ok(session)
     }
@@ -260,7 +273,12 @@ impl<T: Talk> Session<T> {
             self.gadget.name = text.trim_matches(['\0', ' ']).into();
             self.gadget.kind = Kind::of(self.call(name, 2, &[])?[0]);
         }
-        if self.gadget.name.is_empty() {
+        // Ta sama nazwa co na liście huba, zanim silnik zdąży odpowiedzieć.
+        // Numer odbiornika nie jest w katalogu, bo nie mówi, co za nim stoi.
+        if let Some(known) = Product::find(product) {
+            self.gadget.name = known.name.into();
+            self.gadget.kind = known.kind;
+        } else if self.gadget.name.is_empty() {
             self.gadget.name = format!("Logitech {product:04X}");
         }
         Ok(())
@@ -583,8 +601,12 @@ impl<T: Talk> Session<T> {
             self.call(feature, 0, &[])?[0]
         };
         let mut found = Vec::new();
+        let mut places = Vec::new();
         for number in 0..zones.min(MOST) {
-            let count = about(number, 0xff)?[if is_new { 4 } else { 3 }].min(MOST);
+            let zone = about(number, 0xff)?;
+            let at = if is_new { 2 } else { 1 };
+            places.push(u16::from_be_bytes([zone[at], zone[at + 1]]));
+            let count = zone[at + 2].min(MOST);
             let mut effects = Vec::new();
             for effect in 0..count {
                 let data = about(number, effect)?;
@@ -599,7 +621,7 @@ impl<T: Talk> Session<T> {
                     .all(|zone| zone.effects.contains(&effect.code()))
         };
         self.gadget.effects = Effect::ALL.into_iter().filter(known).collect();
-        self.gadget.light_zones = found.len() as u8;
+        self.gadget.zones = places;
         let supported = if is_new { 1..=4 } else { 1..=5 };
         self.gadget.volatile_rgb = self.rgb_device() && supported.contains(&feature.version);
         self.lights = Some((feature, is_new));
@@ -662,7 +684,6 @@ impl<T: Talk> Session<T> {
         let Some((_, is_new)) = self.lights else {
             return Ok(());
         };
-        self.before_sync = None;
         self.shown = None;
         // Starsza funkcja nie zapisuje nic, dopóki światłami steruje program,
         // a nowsza przyjmuje efekt tylko wtedy.
@@ -672,7 +693,7 @@ impl<T: Talk> Session<T> {
         } else {
             persistence::LIGHTS_RAM_AND_EEPROM
         };
-        let written = self.send_light(light, None, place);
+        let written = self.send_light(light, place);
         self.claim_lights(false)?;
         written?;
         self.gadget.stored_light = self.read_stored_light()?;
@@ -686,7 +707,7 @@ impl<T: Talk> Session<T> {
     }
 
     /// Przejmuje światła od urządzenia albo mu je oddaje.
-    fn claim_lights(&self, on: bool) -> Result<()> {
+    fn claim_lights(&mut self, on: bool) -> Result<()> {
         match self.lights {
             Some((feature, true)) => {
                 self.call(feature, 5, &[1, on.into(), 0])?;
@@ -696,134 +717,210 @@ impl<T: Talk> Session<T> {
             }
             _ => {}
         }
+        self.claimed = on;
+        Ok(())
+    }
+
+    /// Miejsce zapisu, które znika po odłączeniu.
+    fn volatile(is_new: bool) -> u8 {
+        if is_new {
+            persistence::LIGHTS_NEW_RAM
+        } else {
+            persistence::LIGHTS_RAM
+        }
+    }
+
+    /// Ten sam efekt dla każdej strefy, w miejscu z `persistence`.
+    fn send_light(&self, light: Light, place: u8) -> Result<()> {
+        for zone in &self.zones {
+            self.send_zone(zone, light, place)?;
+        }
+        Ok(())
+    }
+
+    fn send_zone(&self, zone: &Zone, light: Light, place: u8) -> Result<()> {
+        let Some((feature, is_new)) = self.lights else {
+            return Ok(());
+        };
+        let code = light.effect.code();
+        let Some(effect) = zone.effects.iter().position(|e| *e == code) else {
+            bail!("{}", ngine_core::t!("life.error.zone", zone.number));
+        };
+        let mut packet = [0; 13];
+        packet[..2].copy_from_slice(&[zone.number, effect as u8]);
+        packet[2..12].copy_from_slice(&light.parameters());
+        packet[12] = place;
+        self.call(feature, if is_new { 1 } else { 3 }, &packet)?;
+        Ok(())
+    }
+
+    /// Potrzebne są kolory stref albo klawiszy i funkcja pozwalająca oddać
+    /// wyłącznie światła, bez zmiany profilu urządzenia.
+    pub fn can_sync(&self) -> bool {
+        !self.paused && self.gadget.software_rgb()
+    }
+
+    /// Po odmowie daje światłom kolejną szansę, ale nie bez końca.
+    pub fn retry_lights(&mut self) {
+        self.paused &= self.refusals >= MOST_REFUSALS;
+    }
+
+    /// Pokazuje klatkę, a `None` oddaje światła urządzeniu. Zwraca, czy
+    /// urządzenie świeci teraz klatką.
+    pub fn show_frame(&mut self, frame: Option<&Frame>) -> bool {
+        if self.paused {
+            return false;
+        }
+        let frame = frame.filter(|_| self.can_sync());
+        let result = match frame {
+            Some(frame) => self.send_frame(frame),
+            None => self.show_base(),
+        };
+        self.gadget.refuses_colors = result.is_err();
+        if result.is_err() {
+            // Część raportów mogła już dotrzeć, więc oddajemy wszystkie strefy.
+            self.shown = None;
+            let _ = self.show_base();
+            self.refusals += 1;
+            self.paused = true;
+            return false;
+        }
+        self.refusals = 0;
+        frame.is_some()
+    }
+
+    fn shows_frame(&self) -> bool {
+        matches!(self.shown, Some(Shown::Frame(_)))
+    }
+
+    /// Efekt producenta, a bez niego światła wracają do urządzenia.
+    fn show_base(&mut self) -> Result<()> {
+        let Some(light) = self.base else {
+            if self.claimed {
+                self.claim_lights(false)?;
+            }
+            self.shown = None;
+            return Ok(());
+        };
+        let wanted = Some(Shown::Effect(light));
+        if let Some((_, is_new)) = self.lights.filter(|_| self.shown != wanted) {
+            self.hold_lights()?;
+            self.send_light(light, Self::volatile(is_new))?;
+            self.shown = wanted;
+        }
         Ok(())
     }
 
     /// Przejmuje światła, jeśli jeszcze należą do urządzenia.
-    fn hold_lights(&self) -> Result<()> {
-        if self.shown.is_none() {
-            self.claim_lights(true)
-        } else {
+    fn hold_lights(&mut self) -> Result<()> {
+        if self.claimed {
             Ok(())
-        }
-    }
-
-    fn write_light(&mut self, light: Light, colors: ZoneColors) -> Result<()> {
-        let Some((_, is_new)) = self.lights else {
-            return Ok(());
-        };
-        self.hold_lights()?;
-        let place = if is_new {
-            persistence::LIGHTS_NEW_RAM
         } else {
-            persistence::LIGHTS_RAM
+            self.claim_lights(true)
+        }
+    }
+
+    /// Wysyła tylko to, co zmieniło się od poprzedniej klatki.
+    fn send_frame(&mut self, frame: &Frame) -> Result<()> {
+        let lamps = self.lamps.as_ref().filter(|_| self.gadget.has_key_lights());
+        let colors: Vec<Rgb> = match lamps {
+            Some(lamps) => {
+                let color = |lamp: &Lamp| frame.key(lamp.source).unwrap_or_default();
+                lamps.list.iter().map(color).collect()
+            }
+            None => frame.zones.iter().copied().take(self.zones.len()).collect(),
         };
-        self.send_light(light, colors, place)?;
-        self.shown = Some(Shown::Effect(light, colors));
+        let before = match &self.shown {
+            Some(Shown::Frame(before)) => &before[..],
+            _ => &[],
+        };
+        let changed: Vec<(usize, Rgb)> = colors
+            .iter()
+            .copied()
+            .enumerate()
+            .filter(|(place, color)| before.get(*place) != Some(color))
+            .collect();
+        if changed.is_empty() {
+            return Ok(());
+        }
+        self.hold_lights()?;
+        if self.gadget.has_key_lights() {
+            self.send_lamps(&changed)?;
+        } else if let Some((_, is_new)) = self.lights {
+            for (place, color) in changed {
+                let light = Light {
+                    color,
+                    ..Light::default()
+                };
+                self.send_zone(&self.zones[place], light, Self::volatile(is_new))?;
+            }
+        }
+        self.shown = Some(Shown::Frame(colors));
         Ok(())
     }
 
-    /// Ten sam efekt dla każdej strefy, w miejscu z `persistence`.
-    fn send_light(&self, light: Light, colors: ZoneColors, place: u8) -> Result<()> {
-        let Some((feature, is_new)) = self.lights else {
+    /// Kolory lamp o podanych miejscach na liście, na koniec pokazane naraz.
+    fn send_lamps(&self, changed: &[(usize, Rgb)]) -> Result<()> {
+        let Some(lamps) = &self.lamps else {
             return Ok(());
         };
-        for (index, zone) in self.zones.iter().enumerate() {
-            let code = light.effect.code();
-            let Some(effect) = zone.effects.iter().position(|e| *e == code) else {
-                bail!("{}", ngine_core::t!("life.error.zone", zone.number));
-            };
-            let mut packet = [0; 13];
-            packet[..2].copy_from_slice(&[zone.number, effect as u8]);
-            let mut local = light;
-            if let Some(colors) = &colors {
-                local.color = colors[index];
+        let feature = lamps.feature;
+        if lamps.is_new {
+            let mut same: BTreeMap<Rgb, Vec<u8>> = BTreeMap::new();
+            for (place, color) in changed {
+                let zones = same.entry(*color).or_default();
+                zones.push(lamps.list[*place].number);
             }
-            packet[2..12].copy_from_slice(&local.parameters());
-            packet[12] = place;
-            self.call(feature, if is_new { 1 } else { 3 }, &packet)?;
+            // Pakiet mieści 13 stref w jednym kolorze albo 4 w różnych.
+            let mut single = Vec::new();
+            for (Rgb(r, g, b), zones) in same {
+                if zones.len() <= 4 {
+                    single.extend(zones.into_iter().map(|zone| [zone, r, g, b]));
+                    continue;
+                }
+                for part in zones.chunks(13) {
+                    // Wolne miejsca zajmuje powtórzona strefa, bo pusty
+                    // numer mógłby znaczyć wszystkie naraz.
+                    let mut packet = [part[0]; 16];
+                    packet[..3].copy_from_slice(&[r, g, b]);
+                    packet[3..3 + part.len()].copy_from_slice(part);
+                    self.call(feature, 6, &packet)?;
+                }
+            }
+            for part in single.chunks(4) {
+                let mut packet = [part[0]; 4];
+                packet[..part.len()].copy_from_slice(part);
+                self.call(feature, 1, packet.as_flattened())?;
+            }
+            // Same zera to pokazanie bez zapisu w pamięci.
+            self.call(feature, 7, &[0; 5])?;
+            return Ok(());
         }
+        for kind in lamps::GROUPS {
+            let ours: Vec<_> = changed
+                .iter()
+                .map(|(place, color)| (&lamps.list[*place], *color))
+                .filter(|(lamp, _)| lamp.kind == kind)
+                .collect();
+            for part in ours.chunks(14) {
+                let mut packet = vec![0; 60];
+                packet[..2].copy_from_slice(&kind.to_be_bytes());
+                packet[3] = part.len() as u8;
+                for (place, (lamp, Rgb(r, g, b))) in packet[4..].chunks_mut(4).zip(part) {
+                    place.copy_from_slice(&[lamp.number, *r, *g, *b]);
+                }
+                self.call(feature, 3, &packet)?;
+            }
+        }
+        self.call(feature, 5, &[])?;
         Ok(())
-    }
-
-    /// HID++ podaje kolejność stref, bez pozycji na obudowie. Nie przypisujemy
-    /// strefom funkcji klawiszy ani współrzędnych urządzeń z mapy biurka.
-    fn zone_colors(&self, wanted: &GadgetSettings, elapsed: Duration) -> ZoneColors {
-        let light = wanted.light?;
-        let count = self.zones.len();
-        if count < 2 || !self.gadget.software_rgb() || wanted.tint == Tint::Original {
-            return None;
-        }
-        let mut colors = [Rgb::default(); MOST as usize];
-        for (index, color) in colors[..count].iter_mut().enumerate() {
-            let x = index as f32 / (count - 1) as f32;
-            *color = light.sample_at(wanted.background, wanted.tint, wanted.secondary, x, elapsed);
-        }
-        Some(colors)
-    }
-
-    /// Potrzebny jest efekt stałego koloru we wszystkich strefach i funkcja
-    /// pozwalająca oddać wyłącznie światła, bez zmiany profilu urządzenia.
-    pub fn can_sync(&self) -> bool {
-        self.gadget.error.is_none() && self.gadget.software_rgb()
-    }
-
-    /// Ten sam kolor na wszystkich strefach. HID++ podaje role stref,
-    /// ale nie ich współrzędne. None przywraca lokalny efekt.
-    pub fn sync_color(&mut self, color: Option<Rgb>) {
-        self.sync_frame(color, None);
-    }
-
-    pub fn sync_local(&mut self, wanted: &GadgetSettings, elapsed: Duration) {
-        let colors = (wanted.tint == Tint::Gradient)
-            .then(|| self.zone_colors(wanted, elapsed))
-            .flatten();
-        self.sync_frame(wanted.local_frame(elapsed), colors);
-    }
-
-    fn sync_frame(&mut self, color: Option<Rgb>, colors: ZoneColors) {
-        let Some(color) = color.filter(|_| self.can_sync()) else {
-            if self.restore_lights().is_err() {
-                self.gadget.error = Some(ngine_core::t!("life.error.lights").into());
-            }
-            return;
-        };
-        let next = Light {
-            color,
-            ..Default::default()
-        };
-        if self.shown == Some(Shown::Effect(next, colors)) {
-            return;
-        }
-        if self.before_sync.is_none() {
-            self.before_sync = Some(
-                self.shown
-                    .clone()
-                    .map_or(Previous::Factory, Previous::Local),
-            );
-        }
-        if self.write_light(next, colors).is_err() {
-            // Jeden raport mógł już dotrzeć. Przywracamy wszystkie strefy
-            // i wstrzymujemy kolejne próby do ponownej konfiguracji.
-            let _ = self.restore_lights();
-            self.gadget.error = Some(ngine_core::t!("life.error.lights").into());
-        }
-    }
-
-    fn restore_lights(&mut self) -> Result<()> {
-        match self.before_sync.take() {
-            None => Ok(()),
-            Some(Previous::Factory) => {
-                self.claim_lights(false)?;
-                self.shown = None;
-                Ok(())
-            }
-            Some(Previous::Local(Shown::Effect(light, colors))) => self.write_light(light, colors),
-            Some(Previous::Local(Shown::Keys(keys))) => self.write_colors(&keys),
-        }
     }
 
     fn read_lamps(&mut self) -> Result<()> {
+        // Mysz numeruje tą funkcją swoje diody, a nie klawisze.
+        if self.gadget.kind != Kind::Keyboard {
+            return Ok(());
+        }
         if let Some(new) = self.find(feature::KEY_LIGHTS_NEW)? {
             let mut zones = Vec::new();
             for page in 0..3u8 {
@@ -835,10 +932,25 @@ impl<T: Talk> Session<T> {
                         .filter(|z| (1..255).contains(z)),
                 );
             }
-            let zones: Vec<u8> = zones.into_iter().map(|zone| zone as u8).collect();
-            let has = |lamp: &lamps::Lamp| lamps::zone(*lamp).is_some_and(|z| zones.contains(&z));
+            let name = |zone: u8| lamps::all().find(|lamp| lamps::zone(*lamp) == Some(zone));
+            let list = zones.into_iter().map(|zone| {
+                let zone = zone as u8;
+                Lamp {
+                    kind: 0,
+                    number: zone,
+                    source: lamps::source(name(zone).unwrap_or(lamps::UNKNOWN)),
+                }
+            });
+            let list: Vec<Lamp> = list.collect();
+            let has = |lamp: &lamps::Lamp| {
+                lamps::zone(*lamp).is_some_and(|zone| list.iter().any(|l| l.number == zone))
+            };
             self.gadget.lamps = lamps::all().filter(has).collect();
-            self.lamps = Some(Lamps::New(new, zones));
+            self.lamps = Some(Lamps {
+                feature: new,
+                is_new: true,
+                list,
+            });
         } else if let Some(old) = self.find(feature::KEY_LIGHTS)? {
             let word = |data: [u8; 16]| u16::from_be_bytes([data[0], data[1]]);
             let kinds = word(self.call(old, 0, &[])?);
@@ -858,108 +970,31 @@ impl<T: Talk> Session<T> {
                 }
                 self.gadget.lamps.extend(list);
             }
-            self.lamps = Some(Lamps::Old(old));
+            let list = self.gadget.lamps.iter().map(|lamp| {
+                let (kind, number) = lamps::group(*lamp);
+                Lamp {
+                    kind,
+                    number,
+                    source: lamps::source(*lamp),
+                }
+            });
+            self.lamps = Some(Lamps {
+                feature: old,
+                is_new: false,
+                list: list.collect(),
+            });
         }
         Ok(())
     }
 
-    fn write_colors(&mut self, colors: &KeyColors) -> Result<()> {
-        let Some(lamps) = &self.lamps else {
-            return Ok(());
-        };
-        self.hold_lights()?;
-        match lamps {
-            Lamps::New(feature, zones) => {
-                let known = self.gadget.lamps.iter();
-                let names: HashMap<u8, _> = known
-                    .filter_map(|lamp| Some((lamps::zone(*lamp)?, *lamp)))
-                    .collect();
-                let mut same: BTreeMap<Rgb, Vec<u8>> = BTreeMap::new();
-                for zone in zones {
-                    let color = names.get(zone).map_or(colors.base, |lamp| colors.of(*lamp));
-                    same.entry(color).or_default().push(*zone);
-                }
-                for (Rgb(r, g, b), zones) in same {
-                    for part in zones.chunks(13) {
-                        // Wolne miejsca zajmuje powtórzona strefa, bo pusty
-                        // numer mógłby znaczyć wszystkie naraz.
-                        let mut packet = [part[0]; 16];
-                        packet[..3].copy_from_slice(&[r, g, b]);
-                        packet[3..3 + part.len()].copy_from_slice(part);
-                        self.call(*feature, 6, &packet)?;
-                    }
-                }
-                // Same zera to pokazanie bez zapisu w pamięci.
-                self.call(*feature, 7, &[0; 5])?;
-            }
-            Lamps::Old(feature) => {
-                for kind in lamps::GROUPS {
-                    let lamps = self
-                        .gadget
-                        .lamps
-                        .iter()
-                        .map(|lamp| (*lamp, lamps::group(*lamp)));
-                    let ours: Vec<_> = lamps.filter(|(_, group)| group.0 == kind).collect();
-                    for part in ours.chunks(14) {
-                        let mut packet = vec![0; 60];
-                        packet[..2].copy_from_slice(&kind.to_be_bytes());
-                        packet[3] = part.len() as u8;
-                        for (place, (lamp, (_, number))) in packet[4..].chunks_mut(4).zip(part) {
-                            let Rgb(r, g, b) = colors.of(*lamp);
-                            place.copy_from_slice(&[*number, r, g, b]);
-                        }
-                        self.call(*feature, 3, &packet)?;
-                    }
-                }
-                self.call(*feature, 5, &[])?;
-            }
-        }
-        self.shown = Some(Shown::Keys(colors.clone()));
-        Ok(())
-    }
-
-    fn show(&mut self, wanted: &GadgetSettings) -> Result<()> {
-        let keys = wanted.key_frame(&self.gadget);
-        let wanted = match (keys, wanted.light) {
-            (Some(colors), _) => Some(Shown::Keys(colors)),
-            (None, Some(light)) => {
-                let colors = if light.effect == Effect::Solid {
-                    self.zone_colors(wanted, Duration::ZERO)
-                } else {
-                    None
-                };
-                // Próbki stref uwzględniają już jasność.
-                let level = if colors.is_some() { 100 } else { light.level };
-                Some(Shown::Effect(Light { level, ..light }, colors))
-            }
-            (None, None) => None,
-        };
-        // Podczas synchronizacji lub animacji z tłem suwak zmienia to, co
-        // wróci po jej zakończeniu. Wysłanie efektu teraz powodowałoby błysk.
-        if self.before_sync.is_some() {
-            self.before_sync = Some(wanted.map_or(Previous::Factory, Previous::Local));
-            return Ok(());
-        }
-        if self.shown == wanted {
-            return Ok(());
-        }
-        match wanted {
-            Some(Shown::Keys(colors)) => self.write_colors(&colors),
-            Some(Shown::Effect(light, colors)) => self.write_light(light, colors),
-            None => {
-                self.claim_lights(false)?;
-                self.shown = None;
-                Ok(())
-            }
-        }
-    }
-
-    /// Doprowadza urządzenie do ustawień użytkownika.
+    /// Doprowadza urządzenie do ustawień użytkownika. Klatki z programu nie
+    /// należą do tych ustawień, więc trwają bez mignięcia.
     pub fn apply(&mut self, wanted: &GadgetSettings) {
+        (self.refusals, self.paused) = (0, false);
         let result = if wanted.managed {
             self.set(wanted)
         } else {
-            self.release()
+            self.give_back()
         };
         self.gadget.error = result.err().map(|error| format!("{error:#}"));
     }
@@ -967,8 +1002,7 @@ impl<T: Talk> Session<T> {
     fn set(&mut self, wanted: &GadgetSettings) -> Result<()> {
         let buttons = self.wanted_buttons(wanted);
         let clicks = buttons != 0 && !matches!(self.buttons, Some(Buttons::Keys(_)));
-        let lights = wanted.light.is_some() || wanted.colors.is_some();
-        if clicks || lights || wanted.dpi.is_some() || wanted.rate.is_some() {
+        if clicks || wanted.light.is_some() || wanted.dpi.is_some() || wanted.rate.is_some() {
             self.take_over()?;
         }
         let wanted = &self.with_profile(wanted);
@@ -1029,8 +1063,11 @@ impl<T: Talk> Session<T> {
         }
         self.set_equalizer(wanted)
             .context(ngine_core::t!("life.error.eq"))?;
-        self.show(wanted)
-            .context(ngine_core::t!("life.error.lights"))?;
+        self.base = wanted.light;
+        if !self.shows_frame() {
+            self.show_base()
+                .context(ngine_core::t!("life.error.lights"))?;
+        }
         self.take_buttons(buttons)
             .context(ngine_core::t!("life.error.take_buttons"))?;
         self.light_bank(self.gadget.bank)
@@ -1048,12 +1085,8 @@ impl<T: Talk> Session<T> {
         let level = profile.dpi.get(usize::from(profile.usual)).copied();
         wanted.dpi = wanted.dpi.or(level.filter(|dpi| *dpi != 0));
         wanted.rate = wanted.rate.or(Some(profile.rate));
-        if wanted.light.is_none() && wanted.colors.is_none() {
-            let known = |light: &Light| self.gadget.effects.contains(&light.effect);
-            wanted.light = profile.light.filter(known);
-            wanted.tint = Tint::Original;
-            wanted.background = Rgb::default();
-        }
+        let known = |light: &Light| self.gadget.effects.contains(&light.effect);
+        wanted.light = wanted.light.or(profile.light.filter(known));
         wanted
     }
 
@@ -1248,15 +1281,24 @@ impl<T: Talk> Session<T> {
 
     /// Oddaje urządzeniu wszystko, co od niego przejęliśmy.
     pub fn release(&mut self) -> Result<()> {
-        self.before_sync = None;
+        // Zapomniana klatka nie wstrzyma oddania świateł.
+        self.shown = None;
+        self.give_back()
+    }
+
+    /// Oddaje wszystko poza światłami, które zajmuje klatka z programu.
+    fn give_back(&mut self) -> Result<()> {
         self.take_buttons(0)?;
-        if self.shown.take().is_some() {
-            self.claim_lights(false)?;
+        self.base = None;
+        if !self.shows_frame() {
+            self.show_base()?;
         }
         self.dpi = None;
         if let Some(onboard) = self.onboard.filter(|_| self.host) {
             self.call(onboard, 1, &[ONBOARD_MODE])?;
             self.host = false;
+            // Wczytany profil mógł zmienić światła, więc klatka idzie od nowa.
+            self.shown = None;
             self.refresh();
         }
         Ok(())
@@ -1405,6 +1447,14 @@ mod tests {
         }
     }
 
+    /// Klatka w jednym kolorze dla dwóch stref.
+    fn zones(color: Rgb) -> Frame {
+        Frame {
+            zones: vec![color; 2],
+            ..Default::default()
+        }
+    }
+
     fn mouse() -> Fake {
         Fake::default()
             .feature(0x0003, 0)
@@ -1426,7 +1476,8 @@ mod tests {
             .answer(0x8060, &[1], &[1])
             .feature(0x8070, 4)
             .answer(0x8070, &[0], &[2])
-            .answer(0x8070, &[1], &[0, 0, 1, 3])
+            .answer(0x8070, &[1, 0], &[0, 0, 1, 3])
+            .answer(0x8070, &[1, 1], &[1, 0, 2, 3])
             .answer(0x8070, &[2, 0, 0], &[0, 0, 0, 0])
             .answer(0x8070, &[2, 0, 1], &[0, 1, 0, 1])
             .answer(0x8070, &[2, 0, 2], &[0, 2, 0, 0x0a])
@@ -1442,8 +1493,9 @@ mod tests {
         let gadget = &session.gadget;
         assert_eq!(
             (&*gadget.id, &*gadget.name),
-            ("C08B-01020304", "G502 LIGHTSPEED X1")
+            ("C08B-01020304", "Logitech G502 HERO")
         );
+        assert_eq!(gadget.zones, [1, 2]);
         assert_eq!((gadget.kind, &*gadget.firmware), (Kind::Mouse, "MPM 18.02"));
         let battery = Battery {
             percent: Some(64),
@@ -1561,6 +1613,8 @@ mod tests {
         let mut fake = mouse();
         fake.wireless = true;
         let mut session = Session::open_lights(fake, 0xc543).unwrap();
+        // Numer odbiornika nie mówi, co za nim stoi, więc pyta urządzenie.
+        assert_eq!(session.gadget.name, "G502 LIGHTSPEED X1");
         session.gadget.bind("receiver", 1, 1);
         assert!(session.alive());
         session
@@ -1588,10 +1642,10 @@ mod tests {
                     .all(|(feature, _, _)| matches!(feature, 0x0003 | 0x0005 | 0x8070))
             );
             session.talk().log.borrow_mut().clear();
-            session.sync_color(Some(Rgb(10, 20, 30)));
-            session.sync_color(Some(Rgb(10, 20, 30)));
-            session.sync_color(None);
-            session.sync_color(None);
+            assert!(session.show_frame(Some(&zones(Rgb(10, 20, 30)))));
+            assert!(session.show_frame(Some(&zones(Rgb(10, 20, 30)))));
+            assert!(!session.show_frame(None));
+            assert!(!session.show_frame(None));
             let fake = session.talk();
             assert_eq!(fake.sent(0x8070, 8), [[1, 1], [0, 0]]);
             let sent = fake.sent(0x8070, 3);
@@ -1608,7 +1662,7 @@ mod tests {
         let mut session = Session::open_lights(device, 0xc266).unwrap();
         assert_eq!(session.gadget.kind, Kind::Wheel);
         assert!(!session.can_sync());
-        session.sync_color(Some(Rgb(10, 20, 30)));
+        session.show_frame(Some(&zones(Rgb(10, 20, 30))));
         assert!(
             session
                 .talk()
@@ -1620,21 +1674,30 @@ mod tests {
     }
 
     #[test]
-    fn sync_restores_local_lights_and_only_writes_changed_ram_colors() {
+    fn a_frame_restores_the_imposed_effect_and_only_writes_changed_zones() {
         let mut session = Session::open(mouse(), 0xc08b).unwrap();
         let settings = GadgetSettings {
             managed: true,
             light: Some(Light::default()),
             ..Default::default()
         };
-        let rgb = Some(Rgb(10, 20, 30));
         session.apply(&settings);
         assert!(session.can_sync());
         session.talk().log.borrow_mut().clear();
-        session.sync_color(rgb);
-        session.sync_color(rgb);
-        session.sync_color(None);
-        session.sync_color(None);
+        session.show_frame(Some(&zones(Rgb(10, 20, 30))));
+        let mut half = zones(Rgb(10, 20, 30));
+        session.show_frame(Some(&half));
+        // Nowe ustawienia nie przerywają klatek, a zmieniona jest jedna strefa.
+        session.apply(&settings);
+        half.zones[1] = Rgb(1, 2, 3);
+        session.show_frame(Some(&half));
+        assert_eq!(
+            session.talk().sent(0x8070, 3)[2..],
+            [[1, 2, 1, 2, 3, 0, 0, 0, 0, 0, 0, 0, 0]]
+        );
+        session.talk().log.borrow_mut().remove(2);
+        session.show_frame(None);
+        session.show_frame(None);
         let sent = session.talk().sent(0x8070, 3);
         assert_eq!(sent.len(), 4);
         assert_eq!(sent[0][..5], [0, 1, 10, 20, 30]);
@@ -1657,77 +1720,28 @@ mod tests {
         assert!(session.gadget.effects.contains(&Effect::Solid));
         assert!(!session.gadget.software_rgb());
         session.talk().log.borrow_mut().clear();
-        session.sync_color(Some(Rgb(10, 20, 30)));
-        session.sync_color(None);
+        session.show_frame(Some(&zones(Rgb(10, 20, 30))));
+        session.show_frame(None);
         assert!(session.talk().log.borrow().is_empty());
     }
 
     #[test]
-    fn static_palette_is_sent_once_per_zone_and_restored_after_shared_rgb() {
+    fn refused_frames_stop_after_a_few_tries_and_a_new_setting_starts_over() {
         let mut session = Session::open(mouse(), 0xc08b).unwrap();
-        assert_eq!(session.gadget.light_zones, 2);
-        let mut settings = GadgetSettings {
-            managed: true,
-            light: Some(Light {
-                color: Rgb(200, 0, 0),
-                level: 50,
-                ..Default::default()
-            }),
-            tint: Tint::Gradient,
-            secondary: Rgb(0, 0, 140),
-            ..Default::default()
-        };
-        session.apply(&settings);
-        session.apply(&settings);
-        session.sync_color(Some(Rgb(4, 5, 6)));
-        session.sync_color(None);
-        let sent = session.talk().sent(0x8070, 3);
-        assert_eq!(sent.len(), 6);
-        assert_eq!(sent[0][..5], [0, 1, 100, 0, 0]);
-        assert_eq!(sent[1][..5], [1, 2, 0, 0, 70]);
-        assert_eq!(sent[0..2], sent[4..6]);
-        settings.light.as_mut().unwrap().effect = Effect::Breathe;
-        session.apply(&settings);
-        session.talk().log.borrow_mut().clear();
-        session.sync_local(&settings, Duration::from_secs(2));
-        let sent = session.talk().sent(0x8070, 3);
-        assert_eq!(sent[0][..5], [0, 1, 100, 0, 0]);
-        assert_eq!(sent[1][..5], [1, 2, 0, 0, 70]);
-        assert!(sent.iter().all(|packet| packet[12] == 0));
-    }
-
-    #[test]
-    fn software_background_and_sync_restore_the_latest_native_effect_without_flashing() {
-        let mut session = Session::open(mouse(), 0xc08b).unwrap();
-        let mut settings = GadgetSettings {
-            managed: true,
-            light: Some(Light {
-                effect: Effect::Breathe,
-                ..Default::default()
-            }),
-            background: Rgb(10, 20, 30),
-            ..Default::default()
-        };
-        session.apply(&settings);
-        session.talk().log.borrow_mut().clear();
-        let local = settings.local_frame(std::time::Duration::ZERO);
-        session.sync_color(local);
-        session.sync_color(Some(Rgb(100, 200, 220)));
-        settings.light.as_mut().unwrap().color = Rgb(6, 9, 12);
-        session.apply(&settings);
-        assert_eq!(session.talk().sent(0x8070, 3).len(), 4);
-        // Ukrycie myszy na mapie przywraca tło, czerń oddaje efekt sprzętowi.
-        session.sync_color(local);
-        settings.background = Rgb::default();
-        session.apply(&settings);
-        session.sync_color(settings.local_frame(std::time::Duration::ZERO));
-        let sent = session.talk().sent(0x8070, 3);
-        assert_eq!(sent.len(), 8);
-        assert_eq!(sent[4][..5], [0, 1, 10, 20, 30]);
-        assert_eq!(sent[6][..5], [0, 2, 6, 9, 12]);
-        assert_eq!(sent[7][..5], [1, 1, 6, 9, 12]);
-        assert!(sent.iter().all(|packet| packet[12] == 0));
-        assert_eq!(session.talk().log.borrow().len(), sent.len());
+        let frame = zones(Rgb(1, 2, 3));
+        // Strefa bez stałego koloru odmawia każdej klatce.
+        session.zones[1].effects.clear();
+        for _ in 0..5 {
+            assert!(!session.show_frame(Some(&frame)));
+            assert!(!session.can_sync() && !session.claimed);
+            session.retry_lights();
+        }
+        assert_eq!(session.talk().sent(0x8070, 3).len(), 3);
+        assert!(session.gadget.refuses_colors);
+        session.zones[1].effects = vec![1];
+        session.apply(&GadgetSettings::default());
+        assert!(session.show_frame(Some(&frame)));
+        assert!(!session.gadget.refuses_colors);
     }
 
     #[test]
@@ -1740,10 +1754,11 @@ mod tests {
             .answer(0x8071, &[0, 0, 0xff], &[0, 0xff, 0, 1, 1])
             .answer(0x8071, &[0, 0, 0], &[0, 0, 0, 1]);
         let mut session = Session::open_lights(fake, 0xc33e).unwrap();
+        assert_eq!(session.gadget.zones, [1]);
         assert!(session.can_sync());
         session.talk().log.borrow_mut().clear();
-        session.sync_color(Some(Rgb(4, 5, 6)));
-        session.sync_color(None);
+        session.show_frame(Some(&zones(Rgb(4, 5, 6))));
+        session.show_frame(None);
         let sent = session.talk().sent(0x8071, 1);
         assert_eq!(sent.len(), 1);
         assert_eq!(sent[0][..5], [0, 0, 4, 5, 6]);
@@ -1781,7 +1796,7 @@ mod tests {
             .answer(0x8071, &[0, 0, 0xff], &[0, 0xff, 0, 1, 1])
             .answer(0x8071, &[0, 0, 0], &[0, 0, 0, 1]);
         let mut session = Session::open(fake, 0xc33e).unwrap();
-        assert_eq!(session.gadget.name, "Logitech C33E");
+        assert_eq!(session.gadget.name, "Logitech G915");
         assert_eq!(
             session.gadget.brightness,
             Some(Span {
@@ -1920,36 +1935,31 @@ mod tests {
         assert_eq!(session.talk().sent(0x8020, 1), [[1], [4]]);
     }
 
-    #[test]
-    fn keyboard_gradient_reaches_the_reported_hidpp_zones_once() {
-        // A, D, G są równo oddalone od siebie w rzędzie środkowym.
-        let fake = Fake::default()
-            .feature(0x8081, 0)
-            .answer(0x8081, &[0, 0, 0], &[0, 0, 0x92]);
-        let mut session = Session::open(fake, 0xc33e).unwrap();
-        let settings = GadgetSettings {
-            managed: true,
-            colors: Some(KeyColors {
-                base: Rgb(200, 0, 0),
-                ..Default::default()
-            }),
-            secondary: Rgb(0, 0, 120),
-            tint: Tint::Gradient,
-            ..Default::default()
+    /// Klawiatura z jedną strefą, której światła można przejąć i oddać.
+    fn keyboard() -> Fake {
+        Fake::default()
+            .feature(0x8071, 1)
+            .answer(0x8071, &[0, 0xff, 0xff], &[0xff, 0xff, 1])
+            .answer(0x8071, &[0, 0, 0xff], &[0, 0xff, 0, 1, 1])
+            .answer(0x8071, &[0, 0, 0], &[0, 0, 0, 1])
+    }
+
+    /// Każdy klawisz ma jeden kolor, poza wymienionymi.
+    fn keys(base: Rgb, other: &[(u8, Rgb)]) -> Frame {
+        let color = |hid| {
+            let own = other.iter().find(|(key, _)| *key == hid);
+            own.map_or(base, |(_, color)| *color)
         };
-        session.apply(&settings);
-        session.apply(&settings);
-        let packets = session.talk().sent(0x8081, 6);
-        assert_eq!(packets.len(), 3);
-        for expected in [[200, 0, 0, 1], [100, 0, 60, 4], [0, 0, 120, 7]] {
-            assert!(packets.iter().any(|packet| packet[..4] == expected));
+        let keys = ngine_core::keys::KEYS.iter();
+        Frame {
+            keys: keys.map(|key| (key.hid, color(key.hid))).collect(),
+            ..Default::default()
         }
-        assert_eq!(session.talk().sent(0x8081, 7), [[0; 5]]);
     }
 
     #[test]
     fn every_zone_of_a_newer_keyboard_gets_its_color() {
-        let fake = Fake::default()
+        let fake = keyboard()
             .feature(0x8081, 0)
             // Strefy 1–23 i logo.
             .answer(0x8081, &[0, 0, 0], &[0, 0, 0xfe, 0xff, 0xff])
@@ -1958,61 +1968,50 @@ mod tests {
                 &[0, 0, 1],
                 &[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4],
             );
-        let mut session = Session::open(fake, 0xc33e).unwrap();
+        // Tak samo widzi ją tryb samych świateł.
+        let mut session = Session::open_lights(fake, 0xc33e).unwrap();
         assert_eq!(
             (session.gadget.lamps.len(), session.gadget.lamps[0]),
             (24, 4)
         );
-        let colors = KeyColors {
-            base: Rgb(0, 0, 9),
-            keys: [(0x201, Rgb(9, 0, 0))].into(),
-        };
-        let wanted = GadgetSettings {
-            managed: true,
-            colors: Some(colors),
-            ..Default::default()
-        };
-        session.apply(&wanted);
-        session.apply(&wanted);
-        assert_eq!(session.gadget.error, None);
+        let blue = Rgb(0, 0, 9);
+        // Logo bierze kolor z Escape.
+        let frame = keys(blue, &[(41, Rgb(9, 0, 0))]);
+        assert!(session.show_frame(Some(&frame)));
+        assert!(session.show_frame(Some(&frame)));
         let sent = session.talk().sent(0x8081, 6);
         assert_eq!(
-            sent[0],
-            [0, 0, 9, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
-        );
-        assert_eq!(
-            sent[1],
-            [0, 0, 9, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 14, 14, 14]
-        );
-        assert_eq!(
-            sent[2],
+            sent,
             [
-                9, 0, 0, 210, 210, 210, 210, 210, 210, 210, 210, 210, 210, 210, 210, 210
+                [0, 0, 9, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13],
+                [0, 0, 9, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 14, 14, 14]
             ]
         );
+        let single = |zone| [zone, 9, 0, 0].repeat(4);
+        assert_eq!(session.talk().sent(0x8081, 1), [single(210)]);
         assert_eq!(session.talk().sent(0x8081, 7), [[0; 5]]);
+        // Potem idą już tylko klawisze, które się zmieniły.
+        let frame = keys(blue, &[(41, Rgb(9, 0, 0)), (4, Rgb(1, 2, 3))]);
+        session.show_frame(Some(&frame));
+        let sent = session.talk().sent(0x8081, 1);
+        assert_eq!(sent[1], [1, 1, 2, 3].repeat(4));
+        assert_eq!(session.talk().sent(0x8081, 6).len(), 2);
+        session.show_frame(None);
+        assert_eq!(session.talk().sent(0x8071, 5), [[1, 1, 0], [1, 0, 0]]);
     }
 
     #[test]
     fn an_older_keyboard_gets_long_packets_by_kind() {
-        let fake = Fake::default()
+        let fake = keyboard()
             .feature(0x8080, 0)
             .answer(0x8080, &[0], &[0, 0x51])
             .answer(0x8080, &[1, 0, 1], &[0, 87])
             .answer(0x8080, &[1, 0, 0x10], &[0, 1])
             .answer(0x8080, &[1, 0, 0x40], &[0, 2]);
-        let mut session = Session::open(fake, 0xc33e).unwrap();
+        let mut session = Session::open(fake, 0xc33a).unwrap();
         // Bez cyfr po prawej i bez lamp, o których nie wiadomo, które są.
         assert_eq!(session.gadget.lamps.len(), 106 - 17 + 1);
-        let colors = KeyColors {
-            base: Rgb(1, 2, 3),
-            ..Default::default()
-        };
-        session.apply(&GadgetSettings {
-            managed: true,
-            colors: Some(colors),
-            ..Default::default()
-        });
+        session.show_frame(Some(&keys(Rgb(1, 2, 3), &[])));
         assert_eq!(session.gadget.error, None);
         let sent = session.talk().sent(0x8080, 3);
         assert!(sent.iter().all(|packet| packet.len() == 60));
@@ -2081,7 +2080,7 @@ mod tests {
         let dpi = session.gadget.dpi.clone().unwrap();
         assert_eq!((dpi.value, dpi.options[0], dpi.options[1]), (800, 250, 300));
         assert_eq!(dpi.options.last(), Some(&2500));
-        assert_eq!(session.gadget.light_zones, 0);
+        assert!(session.gadget.zones.is_empty());
         session.apply(&GadgetSettings {
             managed: true,
             dpi: Some(400),

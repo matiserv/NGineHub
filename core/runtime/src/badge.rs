@@ -17,6 +17,7 @@ pub enum Badge {
     Dark,
     Nubi,
     Asus,
+    Cors,
 }
 
 impl Badge {
@@ -33,6 +34,7 @@ impl Badge {
             Self::Dark => 0xe3b64b,
             Self::Nubi => 0x3fd0c2,
             Self::Asus => 0xe05adf,
+            Self::Cors => 0xf2e14c,
         }
     }
 
@@ -257,6 +259,21 @@ impl Badge {
                 (16, 11),
                 (10, 29),
             ],
+            // Ścięte końce odróżniają literę C od G z GainNgnie.
+            Self::Cors => &[
+                (29, 3),
+                (24, 10),
+                (13, 10),
+                (9, 14),
+                (9, 18),
+                (13, 22),
+                (24, 22),
+                (29, 29),
+                (10, 29),
+                (2, 21),
+                (2, 11),
+                (10, 3),
+            ],
         };
         // Przecięcia poziomej półprostej z obrysem znaku.
         let (mut a, mut b) = path[path.len() - 1];
@@ -308,7 +325,7 @@ mod tests {
     fn small_icons_remain_distinct_without_color_and_show_mute() {
         let mut seen = std::collections::HashSet::new();
         for app in [
-            Steel, Hyper, Microphone, Life, Giga, Gain, Raze, Gene, Dark, Nubi, Asus,
+            Steel, Hyper, Microphone, Life, Giga, Gain, Raze, Gene, Dark, Nubi, Asus, Cors,
         ] {
             let offline = app.rgba(16, false, false);
             let active = app.rgba(16, true, false);

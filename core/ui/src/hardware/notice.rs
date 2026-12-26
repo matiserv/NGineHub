@@ -1,0 +1,159 @@
+//! Pasek nad stroną urządzeń. Pojawia się tylko wtedy, gdy światła czegoś
+//! wymagają: zgody na pobranie, ponownej próby albo włączenia serwera SDK.
+use super::Family;
+use crate::{
+    DeviceKind, Integration, Inventory, OpenRgbPackage,
+    openrgb::{Changed, Link},
+    sync::Services,
+    widgets::*,
+};
+use gpui::{AnyView, Context, IntoElement, Render, Window, div, prelude::*};
+use ngine_core::t;
+
+pub(super) struct Page {
+    integration: &'static Integration,
+    family: Family,
+    kind: Option<DeviceKind>,
+    instance: Option<String>,
+    devices: AnyView,
+}
+
+/// Co pokazać. Osobno od rysowania, żeby dało się sprawdzić każdy stan.
+#[derive(Debug, PartialEq, Eq)]
+enum Notice {
+    Nothing,
+    Install { failed: bool },
+    Installing,
+    Connecting,
+    Retrying,
+    Failed,
+    Unreachable,
+    Attached,
+}
+
+fn notice(link: Link, package: OpenRgbPackage) -> Notice {
+    match link {
+        Link::Idle | Link::Ready => Notice::Nothing,
+        Link::Package => match package {
+            OpenRgbPackage::Preparing => Notice::Installing,
+            OpenRgbPackage::Failed => Notice::Install { failed: true },
+            OpenRgbPackage::Missing => Notice::Install { failed: false },
+            // Pakiet właśnie doszedł, a sesja zaraz ruszy.
+            OpenRgbPackage::Checking | OpenRgbPackage::Ready => Notice::Connecting,
+        },
+        Link::Connecting => Notice::Connecting,
+        Link::Retrying => Notice::Retrying,
+        Link::Failed => Notice::Failed,
+        Link::Unreachable => Notice::Unreachable,
+        Link::Attached => Notice::Attached,
+    }
+}
+
+impl Page {
+    pub fn new(
+        integration: &'static Integration,
+        family: Family,
+        kind: Option<DeviceKind>,
+        instance: Option<String>,
+        devices: AnyView,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        cx.observe_global::<Changed>(|_, cx| cx.notify()).detach();
+        cx.observe_global::<OpenRgbPackage>(|_, cx| cx.notify())
+            .detach();
+        Self {
+            integration,
+            family,
+            kind,
+            instance,
+            devices,
+        }
+    }
+
+    /// Strona klawiatury z własnym protokołem nie powinna mówić o OpenRGB.
+    fn needs_openrgb(&self, cx: &Context<Self>) -> bool {
+        let Some(inventory) = cx.try_global::<Inventory>() else {
+            return false;
+        };
+        inventory.reports.iter().any(|report| {
+            report.entry.id == self.integration.id
+                && report.device.shared_rgb
+                && self.kind.is_none_or(|kind| kind == report.device.kind)
+                && (self.instance.is_none() || self.instance == report.device.instance)
+        })
+    }
+
+    fn strip(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
+        if !self.needs_openrgb(cx) {
+            return None;
+        }
+        let link = cx.try_global::<Services>()?.sessions.link(self.family);
+        let line = row().gap_3().flex_wrap().px_6().pt_4();
+        let text = |note: gpui::Div| div().min_w_0().flex_1().child(note);
+        Some(match notice(link, OpenRgbPackage::current(cx)) {
+            Notice::Nothing => return None,
+            Notice::Installing => line.child(text(hint(t!("hub.devices.preparing")))),
+            Notice::Connecting => line.child(text(hint(t!("hub.rgb.connecting")))),
+            Notice::Retrying => line.child(text(hint(t!("hub.rgb.retrying")))),
+            Notice::Attached => line.child(text(hint(t!("hub.rgb.own")))),
+            Notice::Unreachable => line.child(text(warning(t!("hub.rgb.own_silent")))),
+            Notice::Install { failed } => line
+                .child(text(if failed {
+                    warning(t!("hub.rgb.package"))
+                } else {
+                    hint(t!("hub.rgb.download"))
+                }))
+                .child(primary(
+                    "install-openrgb",
+                    Icon::Download,
+                    t!("hub.devices.prepare"),
+                    cx,
+                    |_, cx| OpenRgbPackage::prepare(cx),
+                )),
+            Notice::Failed => line
+                .child(text(warning(t!("hub.rgb.offline"))))
+                .child(button_with(
+                    "retry-openrgb",
+                    Icon::Refresh,
+                    t!("hub.rgb.retry"),
+                    true,
+                    cx,
+                    |page, cx| cx.global::<Services>().sessions.retry(page.family),
+                )),
+        })
+    }
+}
+
+impl Render for Page {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        column()
+            .size_full()
+            .children(self.strip(cx))
+            .child(div().flex_1().min_h_0().child(self.devices.clone()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_missing_package_offers_one_action_and_then_connects_by_itself() {
+        use OpenRgbPackage::*;
+        let missing = |package| notice(Link::Package, package);
+        assert_eq!(missing(Missing), Notice::Install { failed: false });
+        assert_eq!(missing(Preparing), Notice::Installing);
+        assert_eq!(missing(Failed), Notice::Install { failed: true });
+        assert_eq!(missing(Ready), Notice::Connecting);
+    }
+
+    #[test]
+    fn a_working_session_needs_no_explanation_unless_it_belongs_to_the_user() {
+        let ready = OpenRgbPackage::Ready;
+        assert_eq!(notice(Link::Ready, ready), Notice::Nothing);
+        assert_eq!(notice(Link::Idle, OpenRgbPackage::Missing), Notice::Nothing);
+        assert_eq!(notice(Link::Attached, ready), Notice::Attached);
+        assert_eq!(notice(Link::Unreachable, ready), Notice::Unreachable);
+        assert_eq!(notice(Link::Failed, ready), Notice::Failed);
+    }
+}

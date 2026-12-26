@@ -7,12 +7,12 @@ mod hub;
 mod layouts;
 mod lighting;
 mod memory;
+mod migration;
 mod models;
 mod panel;
 mod protocol;
 mod state;
 mod tray;
-mod ui;
 mod wire;
 
 use devices::{Charge, Kind, Model};
@@ -21,6 +21,7 @@ use hub::Hub;
 use ngine_core::adapters::{UsbInstance, usb_model_id};
 use ngine_core::desk::SyncProfile;
 use ngine_core::layout::{Layout, LayoutCache};
+use ngine_core::lights::{Looks, LooksCache};
 use ngine_ui::catalogue::{Listed, Support};
 use ngine_ui::{DetectedDevice, DeviceKind, Integration, Navigation, device_panel, icons::Icon};
 use protocol::Change;
@@ -40,6 +41,8 @@ pub enum Event {
     Change(hid::Target, Change),
     Audio(&'static Model, Change),
     Sync(SyncProfile, Arc<Layout>),
+    /// Zapisane wyglądy świateł. Panel może działać w innym procesie.
+    Looks(Looks),
     ToggleMute,
     /// Pytanie o jedną sztukę. Zamknięty kanał oznacza, że jej nie ma.
     Look(String, Sender<hub::View>),
@@ -64,19 +67,14 @@ pub const INTEGRATION: Integration = Integration {
     ],
     detect: connected,
     mount: |tab, _, cx| {
-        let kind = tab.and_then(DeviceKind::from_id);
-        let instance = kind
-            .and_then(|_| ngine_ui::selected_device(cx))
-            .map(str::to_owned);
-        let hub = cx.global::<Session>().0.clone();
-        let editors = ui::editors(hub, kind, instance, cx);
-        device_panel::mount_with(&INTEGRATION, panel::connected, tab, editors, cx)
+        device_panel::mount_from(&INTEGRATION, panel::connected, tab, Vec::new(), cx)
     },
     startup: Some(config::STARTUP),
     rgb: Some(ngine_ui::RgbSupport::Embedded),
     input_profiles: false,
     game_events: false,
     features: &[],
+    artwork: &[],
     background: Some(start),
     isolated: || false,
 };
@@ -109,12 +107,21 @@ impl From<Kind> for DeviceKind {
 /// Odbiornik może być dostępny, choć urządzenie śpi. Wersję firmware
 /// i gotowość sprawdza dopiero panel po otwarciu połączenia HID.
 pub fn connected(scan: &ngine_core::adapters::HardwareSnapshot) -> Vec<DetectedDevice> {
-    identify(scan.usb().to_vec())
+    let found = identify(scan.usb().to_vec()).into_iter();
+    found
+        .map(|(model, instance)| DetectedDevice {
+            kind: model.kind.into(),
+            name: model.name.to_owned(),
+            instance: Some(instance),
+            shared_rgb: model.lights.is_some(),
+        })
+        .collect()
 }
 
-fn identify(mut usb: Vec<UsbInstance>) -> Vec<DetectedDevice> {
+/// Model i identyfikator USB każdej sztuki.
+fn identify(mut usb: Vec<UsbInstance>) -> Vec<(&'static Model, String)> {
     usb.sort_by(|a, b| a.id.cmp(&b.id));
-    let mut devices: Vec<DetectedDevice> = Vec::new();
+    let mut devices: Vec<(&'static Model, String)> = Vec::new();
     for model in models::MODELS {
         let ids = model
             .control
@@ -125,23 +132,16 @@ fn identify(mut usb: Vec<UsbInstance>) -> Vec<DetectedDevice> {
         for item in &usb {
             // Kilka wersji firmware tego samego USB to jeden wpis.
             // Odbiornik i kabel nie muszą należeć do tej samej myszy.
-            if !ids.contains(&(item.vid, item.pid))
-                || devices.iter().any(|d| {
-                    d.instance.as_deref() == Some(&item.id)
-                        || (model.has_microphone() && d.name == model.name)
+            if ids.contains(&(item.vid, item.pid))
+                && !devices.iter().any(|(other, instance)| {
+                    *instance == item.id || (model.has_microphone() && other.name == model.name)
                 })
             {
-                continue;
+                devices.push((model, item.id.clone()));
             }
-            devices.push(DetectedDevice {
-                kind: model.kind.into(),
-                name: model.name.to_owned(),
-                instance: Some(item.id.clone()),
-                shared_rgb: model.lights.is_some(),
-            });
         }
     }
-    devices.sort_by(|a, b| a.name.cmp(&b.name).then(a.instance.cmp(&b.instance)));
+    devices.sort_by(|a, b| a.0.name.cmp(b.0.name).then(a.1.cmp(&b.1)));
     devices
 }
 
@@ -166,10 +166,18 @@ fn start(nav: Navigation, cx: &mut App) {
     cx.background_executor()
         .spawn(async move {
             let mut last = SyncProfile::default();
+            let mut looks = Looks::new();
+            let mut saved = LooksCache::default();
             let mut layout = Arc::new(Layout::default());
             let mut layouts = LayoutCache::default();
             let mut cache = ngine_core::desk::ProfileCache::default();
             while !events.is_closed() {
+                if *saved.current() != looks {
+                    looks.clone_from(saved.current());
+                    if events.send(Event::Looks(looks.clone())).await.is_err() {
+                        break;
+                    }
+                }
                 let current = cache.current();
                 // Ukrycie pojedynczej myszy w edytorze nie zmienia desk.json.
                 // Gdy synchronizacja jest wyłączona, nie sprawdzamy pliku mapy.
@@ -259,20 +267,19 @@ mod tests {
         assert_eq!(
             found
                 .iter()
-                .filter(|d| d.kind == DeviceKind::Mouse)
-                .filter_map(|d| d.instance.as_deref())
+                .filter(|(model, _)| model.kind == Kind::Mouse)
+                .map(|(_, instance)| instance.as_str())
                 .collect::<Vec<_>>(),
             ["a", "b", "receiver"]
         );
         assert!(
-            found
-                .iter()
-                .any(|d| d.kind == DeviceKind::Mouse && d.name == "Pulsefire Haste 2 Wireless")
+            found.iter().any(|(model, _)| model.kind == Kind::Mouse
+                && model.name == "Pulsefire Haste 2 Wireless")
         );
         assert!(
             found
                 .iter()
-                .any(|d| d.kind == DeviceKind::Microphone && d.name == "QuadCast 2")
+                .any(|(model, _)| model.kind == Kind::Microphone && model.name == "QuadCast 2")
         );
         assert!(
             identify(vec![
@@ -293,7 +300,7 @@ mod tests {
                 assert!(
                     identify(vec![usb(id.0, id.1, "test")])
                         .iter()
-                        .any(|d| d.name == model.name && d.kind == kind),
+                        .any(|(found, _)| found.name == model.name && found.kind == model.kind),
                     "{path}"
                 );
             }

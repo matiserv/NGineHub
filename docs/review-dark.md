@@ -17,6 +17,21 @@ DarkNgine odczytuje ustawienia klawiatur i myszy Dark Project i zapisuje je w ic
 
 Pełna lista jest w [katalogu](../integrations/dark/src/catalog.rs). Protokoły opisują [SONiX](protocols/sonix.md), [QMK](protocols/qmk.md) i moduły w [protocols/](../integrations/dark/src/protocols/).
 
+## Kolory z programu
+
+Wspólne efekty wysyłamy tylko tam, gdzie znamy polecenia, które niczego nie zapisują. Wszystkie czekają na próbę na sprzęcie.
+
+| Klawiatura | Diody | Po oddaniu świateł |
+| --- | --- | --- |
+| KD98A z nazwą USB `KD98` | każdy klawisz | zostaje ostatnia klatka |
+| KD3B rev.2 `195D:2061` | każdy klawisz | zostaje ostatnia klatka |
+| Terra Nova i Terra Nostra z Vial | każdy klawisz | wraca poprzedni efekt |
+| KD83A i KD87A BFG Edition | jeden kolor całej klawiatury | wraca poprzedni efekt |
+
+- KD98A i KD3B odzyskują własny efekt po odłączeniu. KD98A można też przełączyć, zapisując w panelu inny efekt. Panel uprzedza o tym pod nazwą klawiatury. Samo oddanie świateł niczego nie zapisuje, żeby nie zużywać pamięci.
+- KD98A o nazwie `SUNS_ANSI_EN` ma inną numerację diod, której nikt nie sprawdził, więc zostaje przy efektach klawiatury.
+- ALU87A i DP One zapisują każdy kolor w pamięci. W platformach SONiX i Witmod nikt nie potwierdził, że kolory na żywo ją omijają.
+
 ## Myszy
 
 | Mysz | Kabel | Odbiornik | Najwyższe DPI |
@@ -43,8 +58,9 @@ Te same numery USB mają też myszy innych marek. Dlatego nazwa ma znak zapytani
 | ALU87A Onionite przez odbiornik `342D:E411` | nikt nie sprawdził protokołu odbiornika |
 | Terra Nova `0C45:8006` i Terra Nostra `FEFE:003D` z fabrycznym oprogramowaniem | starsza, inna odmiana protokołu |
 | ALU87B Gamma | nie wiadomo, czy ustawienia są trwałe |
-| KD3B | klawiatura nie pozwala odczytać ustawień, więc zapis skasowałby je bez ostrzeżenia |
 | Mysz ME4 One Wired `2EA8:2203` | zapis podmienia wszystkie ustawienia razem z przyciskami, a układu odczytu nikt nie potwierdził |
+
+KD3B przyjmuje kolory z programu, ale ustawień nie zmienimy. Klawiatura nie pozwala ich odczytać, więc zapis skasowałby je bez ostrzeżenia.
 
 Słuchawek i mikrofonów program nie wykrywa. Producent nie publikuje ich numerów USB. Pomijamy też konfigurator hub.darkproject.ru, bo jego twórcy zabraniają analizowania kodu.
 
@@ -52,7 +68,8 @@ Słuchawek i mikrofonów program nie wykrywa. Producent nie publikuje ich numer�
 
 - [Eclipse](https://github.com/patryksztuczka/eclipse), sprawdzony przez autora na ALU87A Onionite. Zapis zwykłej warstwy klawiszy znika, jeśli zaraz po nim klawiatura nie dostanie warstwy Fn. Integracja zawsze wysyła obie.
 - [Fuji](https://github.com/CyberIce2077/fuji), sprawdzony przez autora na DP One 87 ISO. Potwierdza trwały zapis efektów i klawiszy.
-- [KD98 w OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB/-/merge_requests/3951). Potwierdza trwały zapis podświetlenia.
+- [KD98 w OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB/-/merge_requests/3951). Potwierdza trwały zapis podświetlenia i ulotne kolory na żywo.
+- [darkproject-kd3b-control](https://github.com/Akseleron/darkproject-kd3b-control), sprawdzony przez autora na KD3B rev.2, i [sterownik w OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB/-/tree/master/Controllers/DarkProject). Opisują tylko kolory na żywo.
 - [KD104A w OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB/-/merge_requests/3411) i konfigurator [software.darkproject.eu](https://software.darkproject.eu/).
 - Programy do myszy ze strony [darkproject.eu/drivers](https://darkproject.eu/drivers). Pliki rozpakowaliśmy i przeczytaliśmy bez uruchamiania. Pochodzą z nich numery USB, numery modeli i zakresy DPI, a biblioteka programu Novus potwierdza położenie ustawień w pamięci.
 

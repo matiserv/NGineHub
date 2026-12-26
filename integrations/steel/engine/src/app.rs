@@ -1,7 +1,7 @@
 //! Serce silnika: jeden wątek, który zna ustawienia i stan, a całą resztą
 //! steruje przez kolejki.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, SyncSender, TrySendError, sync_channel};
@@ -9,9 +9,12 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use ngine_core::device::{Error, Setting};
+use ngine_core::device::{Error, Setting, Storage};
+use ngine_core::layout::Element;
+use ngine_core::lights::{self as shared_lights, Look, key as lights_key};
+use ngine_core::spectrum;
 use steelngine_core::config::{
-    Action, ChatMixSource, Config, Denoiser, Effect, Lamp, Mouse, Rgb, program_key,
+    Action, ChatMixSource, Config, Denoiser, Effect, Lighting, Mouse, Rgb, program_key,
 };
 use steelngine_core::ipc::Server;
 use steelngine_core::oled::{Live, Stats, Track};
@@ -22,26 +25,28 @@ use steelngine_core::{
     keyboards, lamps, mice, nova,
 };
 
-use crate::devices::{self, Question, headset, keyboard, lamp, mouse, station};
+use crate::devices::{
+    self, Present, Question, headset, headset_lamp, keyboard, lamp, mouse, station,
+};
 use crate::display::{self, Displays};
 use crate::gamesense::{self, GameSense};
 use crate::graph::{Graph, Report};
-use crate::lights::{self, Scene, Typing};
+use crate::lights::{self, Light, Outputs, Scene, Typing};
 use crate::macros::{Keys, Runner, Signal};
 use crate::tray;
 use crate::wasapi::{self, Role};
 use crate::watch::{self, Snapshot, Wanted};
-use crate::{autostart, sonar, spectrum, system};
+use crate::{autostart, sonar, system};
 
 pub enum Event {
     Audio(u64, Report),
     ChatMix(crate::chatmix::Query),
     Station(station::Event),
     Headset(headset::Event),
-    /// Numer USB podłączonego modelu.
-    Keyboard(Option<u16>),
+    Keyboard(Present),
     Mouse(mouse::Event),
-    Lamp(lamp::Channel, Option<u16>),
+    Lamp(Present),
+    HeadsetLamp(Present),
     /// Panel się połączył i czeka na wiadomości.
     Joined(SyncSender<Update>),
     Panel(Command),
@@ -121,8 +126,7 @@ pub struct App {
     keyboard: Sender<keyboard::Command>,
     mouse: Sender<mouse::Command>,
     lamp: Sender<lamp::Command>,
-    headset_lamp: Sender<lamp::Command>,
-    headset_lamp_sent: Option<Lamp>,
+    headset_lamp: Sender<headset_lamp::Quit>,
     headset: Sender<headset::Command>,
     lights: Sender<lights::Command>,
     scene: Scene,
@@ -142,7 +146,11 @@ pub struct App {
     defaults: Option<Defaults>,
     default_mic: Option<Defaults>,
     display: Displays,
-    sound: Arc<spectrum::Shared>,
+    /// Ekran albo panel pokazuje widmo dźwięku.
+    hears: bool,
+    /// Co dostały urządzenia, które zapominają ustawienia po odłączeniu.
+    applied: Applied,
+    stills: Stills,
     typing: Arc<Typing>,
     /// Panel pokazuje podgląd ekranów albo świateł.
     viewing: bool,
@@ -331,29 +339,22 @@ impl App {
         let emit = send(&events);
         let (mouse, mouse_thread) = mouse::spawn(move |e| emit(Event::Mouse(e)));
         let emit = send(&events);
-        let (lamp, lamp_thread) = lamp::spawn(lamp::Channel::Pad, move |on| {
-            emit(Event::Lamp(lamp::Channel::Pad, on))
-        });
+        let (lamp, lamp_thread) = lamp::spawn(move |on| emit(Event::Lamp(on)));
         let emit = send(&events);
-        let (headset_lamp, headset_lamp_thread) = lamp::spawn(lamp::Channel::Headset, move |on| {
-            emit(Event::Lamp(lamp::Channel::Headset, on))
-        });
+        let (headset_lamp, headset_lamp_thread) =
+            headset_lamp::spawn(move |on| emit(Event::HeadsetLamp(on)));
         let emit = send(&events);
         let (headset, headset_thread) = headset::spawn(move |e| emit(Event::Headset(e)));
         let games = Arc::new(Mutex::new(GameSense::default()));
-        let sound = Arc::new(spectrum::Shared::default());
         let typing = Arc::new(Typing::default());
-        let sound_thread = spectrum::spawn(sound.clone());
         let scene = scene(&config, &state);
-        let (lights, lights_thread) = lights::spawn(
-            keyboard.clone(),
-            mouse.clone(),
-            lamp.clone(),
-            games.clone(),
-            sound.clone(),
-            typing.clone(),
-            scene.clone(),
-        );
+        let outputs = Outputs {
+            keyboard: keyboard.clone(),
+            mouse: mouse.clone(),
+            lamp: lamp.clone(),
+        };
+        let (lights, lights_thread) =
+            lights::spawn(outputs, games.clone(), typing.clone(), scene.clone());
         let emit = send(&events);
         let runner = Runner::new(move |signal| emit(Event::Keys(signal)));
         let wanted = Arc::new(Wanted::default());
@@ -375,7 +376,6 @@ impl App {
             mouse,
             lamp,
             headset_lamp,
-            headset_lamp_sent: None,
             headset,
             lights,
             scene,
@@ -393,7 +393,9 @@ impl App {
             defaults: None,
             default_mic: None,
             display: Displays::new(),
-            sound,
+            hears: false,
+            applied: Applied::default(),
+            stills: Stills::default(),
             typing,
             viewing: false,
             meters_at: Instant::now(),
@@ -413,7 +415,6 @@ impl App {
                 headset_lamp_thread,
                 headset_thread,
                 watcher,
-                sound_thread,
             ],
             lights_thread: Some(lights_thread),
         }
@@ -456,9 +457,11 @@ impl App {
                 self.follow_headset();
             }
             Event::Keyboard(present) => {
-                self.state.keyboard = present;
+                self.applied.forget(self.state.keyboard_id.as_deref());
                 self.display.forget(Panel::Keyboard);
-                if present.is_some_and(|pid| self.config.adopt_keyboard(pid)) {
+                (self.state.keyboard, self.state.keyboard_id) = split(present);
+                let (pid, id) = (self.state.keyboard, self.state.keyboard_id.clone());
+                if self.hand_over_lights(Element::Keyboard, pid, id) {
                     self.config_changed_here();
                 } else {
                     self.apply();
@@ -479,7 +482,11 @@ impl App {
                 self.mouse_applied
                     .retain(|session, _| devices.iter().any(|m| m.session == *session));
                 self.state.mice = devices;
-                let changed = self.config.attach_mice(&self.state.mice);
+                let mut changed = self.config.attach_mice(&self.state.mice);
+                for mouse in self.state.mice.clone() {
+                    let (pid, id) = (Some(mouse.pid), Some(mouse.instance));
+                    changed |= self.hand_over_lights(Element::Mouse, pid, id);
+                }
                 self.selected_mouse();
                 if changed {
                     self.config_changed_here();
@@ -487,15 +494,19 @@ impl App {
                     self.apply();
                 }
             }
-            Event::Lamp(channel, present) => {
-                match channel {
-                    lamp::Channel::Pad => self.state.lamp = present,
-                    lamp::Channel::Headset => {
-                        self.state.headset_lamp = present;
-                        self.headset_lamp_sent = None;
-                    }
+            Event::Lamp(present) => {
+                let (pid, id) = split(present);
+                (self.state.lamp, self.state.lamp_id) = (pid, id.clone());
+                if self.hand_over_lights(Element::Mousepad, pid, id) {
+                    self.config_changed_here();
+                } else {
+                    self.apply();
                 }
-                if present.is_some_and(|pid| self.config.adopt_lamp(pid)) {
+            }
+            Event::HeadsetLamp(present) => {
+                let (pid, id) = split(present);
+                self.state.headset_lamp = pid;
+                if self.hand_over_lights(Element::Headset, pid, id) {
                     self.config_changed_here();
                 } else {
                     self.apply();
@@ -562,6 +573,27 @@ impl App {
             Event::ToggleMic => self.act(Action::MuteMic),
             Event::Quit => {}
         }
+    }
+
+    /// Raz przenosi światła ze starszego pliku do wspólnego zapisu. Przy
+    /// okazji zapamiętuje kolor na wypadek, gdyby plik był potem nieczytelny.
+    fn hand_over_lights(
+        &mut self,
+        element: Element,
+        pid: Option<u16>,
+        instance: Option<String>,
+    ) -> bool {
+        let (Some(pid), Some(instance)) = (pid, instance) else {
+            return false;
+        };
+        let key = lights_key(element, &instance);
+        let changed = self
+            .config
+            .hand_over_lights(element, pid, &instance, |look| {
+                shared_lights::adopt(&key, look)
+            });
+        self.still_colour(&instance, pid);
+        changed
     }
 
     fn turn_dial(&mut self, raw: (u8, u8)) {
@@ -633,21 +665,15 @@ impl App {
                     self.config_changed_here();
                 }
             }
-            Command::Config(mut config) => {
+            Command::Config(config) => {
                 // Opóźniona wiadomość z innego panelu nie może przejąć nowo
                 // wybranej myszy ani nadpisać profili pozostałych urządzeń.
                 if config.mouse_instance != self.config.mouse_instance
                     || config.mouse.model != self.config.mouse.model
-                    || config.lamp.model != self.config.lamp.model
-                    || config.headset_lamp.model != self.config.headset_lamp.model
                 {
                     self.broadcast(Update::Config(Box::new(self.config.clone())));
                     return;
                 }
-                config
-                    .others
-                    .mouse_instances
-                    .clone_from(&self.config.others.mouse_instances);
                 self.config.replace(*config);
                 self.save_at = Some(Instant::now() + SETTLE);
                 self.apply();
@@ -737,25 +763,18 @@ impl App {
             .find(|m| m.instance == request.instance);
         let temporary = session.and_then(|m| self.mouse_applied.get(&m.session));
         if saved.needs_reminding() {
-            let known = self.config.remembered(&request.instance, pid);
-            changed.extend(known.iter().map(|(setting, _)| setting));
+            let known = self.config.remembered(&request.instance, pid, None);
+            changed.extend(known.values.iter().map(|(setting, _)| setting));
         } else if temporary.is_some_and(|now| now.dpi != saved.dpi) {
             changed.push(Setting::DpiStageCount);
         }
     }
 
     /// Kolor wybrany przez użytkownika, gdy światła prowadzi program.
-    fn still_colour(&self, instance: &str, pid: u16) -> Option<Rgb> {
-        let lighting = if mice::find(pid).is_some() {
-            &self.config.mouse_for(instance)?.lighting
-        } else if lamps::find(pid).is_some() {
-            &self.config.lamp.lighting
-        } else {
-            &self.config.keyboard.lighting
-        };
-        let is_off = lighting.effect == Effect::Off;
-        let brightness = if is_off { 0.0 } else { lighting.brightness };
-        Some(lighting.color.scale(brightness))
+    fn still_colour(&mut self, instance: &str, pid: u16) -> Option<Rgb> {
+        let (element, _) = catalog::lights(pid)?;
+        let key = lights_key(element, instance);
+        self.stills.colour(&key, shared_lights::load(&key))
     }
 
     /// Uzupełnia odczyt o to, czego urządzenie nie podaje, i pamięta udany zapis.
@@ -767,19 +786,25 @@ impl App {
             panel,
         } = answer;
         let id = &request.instance;
-        if result.is_ok() {
-            match &request.action {
-                settings::Action::Read => {}
-                settings::Action::SelectProfile(_) => self.config.forget(id),
-                settings::Action::Write { wanted, changed } => {
-                    self.config.remember(id, pid, wanted, changed);
+        if let Ok(reading) = &mut result {
+            let connected = devices::connected_since(id);
+            if let settings::Action::Write { wanted, changed } = &request.action {
+                self.config
+                    .remember(id, pid, reading.profile, wanted, changed);
+                if let Some((_, model)) = settings::find(pid) {
+                    let written = model.written(wanted, changed);
+                    self.applied.add(id, written, connected, Instant::now());
                 }
             }
-        }
-        if let Ok(reading) = &mut result {
-            let mut values = self.config.remembered(id, pid);
+            let memory = self.config.remembered(id, pid, reading.profile);
+            let mut values = memory.values;
             values.merge(&reading.values);
             reading.values = values;
+            reading.stored = if forgets_everything(pid) {
+                self.applied.since(id, connected)
+            } else {
+                memory.stored
+            };
         }
         let changed = result.is_ok() && request.action != settings::Action::Read;
         let _ = panel.try_send(Update::Device(result));
@@ -816,26 +841,18 @@ impl App {
     }
 
     /// Włącza tylko te odczyty, z których ktoś korzysta.
-    fn want(&self) {
+    fn want(&mut self) {
         let needs = display::needs(&self.config, &self.state);
-        let dancing = self.scene.lighting().any(|l| l.effect.needs_sound());
         self.wanted
             .music
             .store(needs.music || self.viewing, Relaxed);
         self.wanted
             .stats
             .store(needs.stats || self.viewing, Relaxed);
-        let sound = needs.sound || dancing || self.viewing;
-        let output = sound
-            .then(|| {
-                self.config
-                    .channels
-                    .output
-                    .clone()
-                    .or_else(|| wasapi::default_output(Role::Main).ok())
-            })
-            .flatten();
-        self.sound.listen_to(output);
+        self.hears = needs.sound || self.viewing;
+        // Efekty mają tańczyć do tego, co słychać w słuchawkach, a nie do
+        // kabla, który bywa wtedy wyjściem domyślnym.
+        spectrum::prefer(self.config.channels.output.clone());
     }
 
     /// Bez kabla programy słyszą prawdziwy mikrofon, więc wyciszamy właśnie jego.
@@ -925,16 +942,6 @@ impl App {
         let config = self.effective();
         self.update_audio(&config);
 
-        if let Some(pid) = self.state.headset_lamp
-            && self.headset_lamp_sent.as_ref() != Some(&config.headset_lamp)
-        {
-            let command = match lamp::headset_colors(pid, &config.headset_lamp) {
-                Some(colors) => lamp::Command::Colors(pid, colors),
-                None => lamp::Command::Release,
-            };
-            let _ = self.headset_lamp.send(command);
-            self.headset_lamp_sent = Some(config.headset_lamp.clone());
-        }
         let scene = scene(&config, &self.state);
         if scene != self.scene {
             self.scene = scene.clone();
@@ -1136,7 +1143,11 @@ impl App {
             spare: nova.map(|n| n.spare),
             mic_muted: self.software_muted() || worn.is_some_and(|w| w.muted),
             mic_level: (self.meters.mic_out / 60.0 + 1.0).clamp(0.0, 1.0),
-            spectrum: self.sound.bands(),
+            spectrum: if self.hears {
+                spectrum::bands()
+            } else {
+                Vec::new()
+            },
             keys: self.typing.keys.load(Relaxed),
             pace: self.typing.pace.load(Relaxed) as u16,
         }
@@ -1149,7 +1160,7 @@ impl App {
             let saved = self.config.mouse_for(&device.instance)?;
             let applied = self.mouse_applied.get(&device.session);
             let packets = temporary_setup(device.pid, mouse, saved, applied)?;
-            Some((device.session, hardware(mouse), packets))
+            Some((device.session, mouse.clone(), packets))
         };
         self.state.mice.iter().filter_map(change).collect()
     }
@@ -1212,7 +1223,6 @@ impl App {
             let _ = self.config.save(&self.path);
         }
         self.wanted.stop.store(true, Relaxed);
-        self.sound.stop();
         self.server.take();
         self.stop_audio();
         // Światła gasną pierwsze, żeby nie nadpisały powrotu do pamięci.
@@ -1224,7 +1234,7 @@ impl App {
         let _ = self.keyboard.send(keyboard::Command::Quit);
         let _ = self.mouse.send(mouse::Command::Quit);
         let _ = self.lamp.send(lamp::Command::Quit);
-        let _ = self.headset_lamp.send(lamp::Command::Quit);
+        let _ = self.headset_lamp.send(headset_lamp::Quit);
         let _ = self.headset.send(headset::Command::Quit);
         for thread in self.threads.drain(..) {
             let _ = thread.join();
@@ -1249,51 +1259,103 @@ fn is_user_program(exe: &str) -> bool {
     !OWN.contains(&program_key(exe).as_str())
 }
 
+fn split(present: Present) -> (Option<u16>, Option<String>) {
+    present.map_or((None, None), |(pid, instance)| (Some(pid), instance))
+}
+
+/// Urządzenie bez zapisu w pamięci wraca po odłączeniu do swoich wartości.
+fn forgets_everything(pid: u16) -> bool {
+    settings::find(pid).is_some_and(|(_, model)| {
+        model.describe(&Reading::default()).storage == Storage::UntilReconnected
+    })
+}
+
+/// Ostatni znany stały kolor każdego urządzenia. Trafia do pamięci razem
+/// z ustawieniami, więc błędu odczytu nie wolno pomylić z czernią.
+#[derive(Default)]
+struct Stills(BTreeMap<String, Rgb>);
+
+impl Stills {
+    fn colour(&mut self, key: &str, look: std::io::Result<Look>) -> Option<Rgb> {
+        if let Ok(Look { lighting, .. }) = look {
+            let is_off = lighting.effect == Effect::Off;
+            let brightness = if is_off { 0.0 } else { lighting.brightness };
+            let colour = lighting.color.scale(brightness);
+            self.0.insert(key.to_owned(), colour);
+        }
+        self.0.get(key).copied()
+    }
+}
+
+/// Ustawienia, które działają tylko do odłączenia urządzenia.
+#[derive(Default)]
+struct Applied(BTreeMap<String, (Instant, BTreeSet<Setting>)>);
+
+impl Applied {
+    fn add(
+        &mut self,
+        instance: &str,
+        written: Vec<Setting>,
+        connected: Option<Instant>,
+        now: Instant,
+    ) {
+        let mut all: BTreeSet<_> = self.since(instance, connected).into_iter().collect();
+        all.extend(written);
+        self.0.insert(instance.to_owned(), (now, all));
+    }
+
+    /// Co dostał egzemplarz podłączony od tej chwili bez przerwy.
+    fn since(&self, instance: &str, connected: Option<Instant>) -> Vec<Setting> {
+        let known = self.0.get(instance).zip(connected);
+        let valid = known.filter(|((at, _), connected)| at >= connected);
+        valid.map_or_else(Vec::new, |((_, settings), _)| {
+            settings.iter().copied().collect()
+        })
+    }
+
+    fn forget(&mut self, instance: Option<&str>) {
+        if let Some(instance) = instance {
+            self.0.remove(instance);
+        }
+    }
+}
+
 pub(super) fn scene(config: &Config, state: &State) -> Scene {
-    let keyboard = state.keyboard.and_then(keyboards::find);
-    let lamp = state.lamp.and_then(lamps::find).filter(|m| !m.is_headset());
-    let known = |pid| config.trust_models || catalog::is_verified(pid);
+    let light = |pid: u16, instance: Option<&str>, session, game: Option<&Lighting>| {
+        let (element, shape) = catalog::lights(pid)?;
+        Some(Light {
+            element,
+            pid,
+            instance: instance.unwrap_or_default().to_owned(),
+            session,
+            shape,
+            zone_keys: keyboards::find(pid).map_or_else(Vec::new, |model| model.zone_keys()),
+            known: config.trust_models || catalog::is_verified(pid),
+            game: game.cloned(),
+            look: Look::default(),
+        })
+    };
+    let game = config.game_lighting(state.game.as_deref());
+    let keyboard = state
+        .keyboard
+        .and_then(|pid| light(pid, state.keyboard_id.as_deref(), 0, game));
+    let mice = state.mice.iter().filter_map(|device| {
+        let settings = config.mouse_for(&device.instance)?;
+        let own = settings.model == mice::family(device.pid);
+        own.then(|| light(device.pid, Some(&device.instance), device.session, None))?
+    });
+    let pad = state
+        .lamp
+        .and_then(|pid| light(pid, state.lamp_id.as_deref(), 0, None));
+    let lights: Vec<_> = keyboard.into_iter().chain(mice).chain(pad).collect();
     Scene {
-        keyboard_pid: state.keyboard,
-        lamp_pid: lamp.map(|m| m.pid),
-        keyboard: keyboard
-            .map(|_| config.keyboard.lighting.clone())
-            .unwrap_or_default(),
-        keys: keyboard
-            .map(|_| config.keyboard.keys.clone())
-            .unwrap_or_default(),
-        full: keyboard.is_some_and(|k| k.full),
-        mice: state
-            .mice
-            .iter()
-            .filter_map(|device| {
-                let profile = mice::find(device.pid)?;
-                let settings = config.mouse_for(&device.instance)?;
-                if profile.zones.is_empty() || settings.model != mice::family(device.pid) {
-                    return None;
-                }
-                Some(lights::MouseLight {
-                    pid: device.pid,
-                    instance: device.instance.clone(),
-                    session: device.session,
-                    lighting: settings.lighting.clone(),
-                    spots: profile.spots(),
-                    known: known(device.pid),
-                })
-            })
-            .collect(),
-        lamp: lamp
-            .map(|_| config.lamp.lighting.clone())
-            .unwrap_or_default(),
-        lamps: lamp.map_or(0, |l| l.zones),
-        keyboard_known: state.keyboard.is_some_and(known),
-        lamp_known: lamp.is_some_and(|m| known(m.pid)),
-        count_keys: display::needs(config, state).keys,
-        sleep: if keyboard.is_some() || !state.mice.is_empty() || lamp.is_some() {
-            config.lights_sleep
-        } else {
+        sleep: if lights.is_empty() {
             0
+        } else {
+            config.lights_sleep
         },
+        lights,
+        count_keys: display::needs(config, state).keys,
     }
 }
 
@@ -1338,24 +1400,17 @@ fn temporary_setup(
 ) -> Option<Vec<Packet>> {
     let profile = mice::find(pid).filter(|_| wanted.model == mice::family(pid))?;
     if wanted.needs_reminding() {
-        let current = applied == Some(&hardware(wanted));
+        let current = applied == Some(wanted);
         return (!current).then(|| profile.setup(wanted));
     }
     let now = applied.map_or(&saved.dpi, |mouse| &mouse.dpi);
     (wanted.dpi_saved && *now != wanted.dpi).then(|| profile.dpi_packets(&wanted.dpi))
 }
 
-/// Mysz bez świateł, bo te mają własną drogę i nie trafiają do jej pamięci.
-fn hardware(mouse: &Mouse) -> Mouse {
-    Mouse {
-        lighting: Default::default(),
-        ..mouse.clone()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use steelngine_core::config::GameProfile;
 
     #[test]
     fn disabling_audio_respects_manual_windows_changes_and_each_default_role() {
@@ -1432,20 +1487,72 @@ mod tests {
 
     #[test]
     fn disconnected_devices_do_not_drive_rgb_animation_or_input_polling() {
-        let mut config = Config::default();
-        config.lights_sleep = 3;
-        config.keyboard.lighting.effect = Effect::Wave;
-        config.mouse.lighting.effect = Effect::Wave;
-        config.lamp.lighting.effect = Effect::Wave;
-        let disconnected = scene(&config, &State::default());
-        assert_eq!(disconnected.keyboard.effect, Effect::Device);
-        assert!(disconnected.mice.is_empty());
-        assert_eq!(disconnected.lamp.effect, Effect::Device);
-        assert_eq!(disconnected.sleep, 0);
-        let state = State {
-            keyboard: Some(keyboards::APEX_7_TKL),
+        let mut config = Config {
+            lights_sleep: 3,
             ..Default::default()
         };
-        assert_eq!(scene(&config, &state).keyboard.effect, Effect::Wave);
+        let disconnected = scene(&config, &State::default());
+        assert!(disconnected.lights.is_empty());
+        assert_eq!(disconnected.sleep, 0);
+        config.profiles.push(GameProfile {
+            exe: "game.exe".into(),
+            on: true,
+            lighting: Some(Lighting::default()),
+            ..Default::default()
+        });
+        let mut state = State {
+            keyboard: Some(keyboards::APEX_7_TKL),
+            keyboard_id: Some("board".into()),
+            ..Default::default()
+        };
+        let connected = scene(&config, &state);
+        assert_eq!((connected.lights.len(), connected.sleep), (1, 3));
+        assert_eq!(connected.lights[0].instance, "board");
+        assert!(connected.lights[0].game.is_none());
+        state.game = Some("GAME.exe".into());
+        assert!(scene(&config, &state).lights[0].game.is_some());
+        // Klawiatura bez sterowanych diod nie potrzebuje klatek.
+        state.keyboard = Some(0x160e);
+        assert!(scene(&config, &state).lights.is_empty());
+    }
+
+    #[test]
+    fn an_unreadable_file_never_turns_the_saved_colour_black() {
+        let broken = || Err(std::io::ErrorKind::PermissionDenied.into());
+        let look = |effect| {
+            let mut look = Look::default();
+            look.lighting.effect = effect;
+            look.lighting.color = Rgb(10, 20, 30);
+            look.lighting.brightness = 1.0;
+            Ok(look)
+        };
+        let mut stills = Stills::default();
+        assert_eq!(stills.colour("a", broken()), None);
+        let known = Some(Rgb(10, 20, 30));
+        assert_eq!(stills.colour("a", look(Effect::Wave)), known);
+        assert_eq!(stills.colour("a", broken()), known);
+        assert_eq!(stills.colour("b", broken()), None);
+        // Czerń wybrana przez użytkownika nadal jest czernią.
+        assert_eq!(stills.colour("a", look(Effect::Off)), Some(Rgb::default()));
+    }
+
+    #[test]
+    fn temporary_settings_are_forgotten_after_reconnecting() {
+        assert!(forgets_everything(0x1628));
+        assert!(!forgets_everything(keyboards::APEX_7_TKL));
+        let start = Instant::now();
+        let at = |seconds| start + Duration::from_secs(seconds);
+        let mut applied = Applied::default();
+        let first = || vec![Setting::ActuationPoint];
+        assert!(applied.since("a", Some(start)).is_empty());
+        applied.add("a", first(), Some(start), at(1));
+        applied.add("a", vec![Setting::RapidTrigger], Some(start), at(2));
+        assert_eq!(applied.since("a", Some(start)).len(), 2);
+        assert!(applied.since("b", Some(start)).is_empty());
+        assert!(applied.since("a", None).is_empty());
+        // Podłączona od nowa: wcześniejsze wartości przepadły.
+        assert!(applied.since("a", Some(at(5))).is_empty());
+        applied.add("a", first(), Some(at(5)), at(6));
+        assert_eq!(applied.since("a", Some(at(5))), first());
     }
 }

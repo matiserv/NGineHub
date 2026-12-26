@@ -307,7 +307,7 @@ impl Adjustable for Station {
         Ok(Reading {
             values: state.values(),
             battery: has_battery.then(|| state.battery_percent()),
-            profile: None,
+            ..Default::default()
         })
     }
 

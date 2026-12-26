@@ -163,6 +163,9 @@ fn motion(mut sheet: Sheet, view: &View) -> Sheet {
     }
     if view.motion.is_none() {
         sheet.settings.not_reported.extend(shown);
+    } else {
+        sheet.settings.can_restore_factory = true;
+        sheet.settings.notice = Some(t!("hyper.mouse_hint"));
     }
     sheet
 }

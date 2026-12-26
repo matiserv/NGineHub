@@ -1,0 +1,513 @@
+//! Kolory na żywo w klawiaturach QMK. Zmieniamy wyłącznie pamięć roboczą, więc
+//! polecenia trwałego zapisu tu nie ma. Vial przyjmuje kolor każdej diody,
+//! a VIA tylko jeden kolor całej klawiatury.
+
+use super::{Firmware, GET_LIGHTING, Light, Port, SET_LIGHTING, Taken, turn, via_rgb, vial_rgb};
+use super::{hue_and_saturation, request, to_via_effect, vial_effects};
+use crate::config::Rgb;
+use crate::device::Error;
+use crate::keys::KEYS;
+use crate::lights::Output;
+use crate::live::Frame;
+
+const GET_KEYCODE: u8 = 0x04;
+const LED_COUNT: u8 = 0x43;
+const LED_INFO: u8 = 0x44;
+const SET_LEDS: u8 = 0x42;
+/// Tyle diod mieści jeden raport.
+const LEDS_IN_REPORT: usize = 9;
+/// Dioda poza klawiszami, na przykład pod obudową.
+const NO_KEY: u8 = 0xff;
+
+type Hsv = [u8; 3];
+
+pub(super) struct Live<P: Port> {
+    firmware: Firmware,
+    port: P,
+    instance: String,
+    /// Kod HID klawisza przy każdej diodzie. Pusta lista w VIA.
+    leds: Vec<u8>,
+    brightest: u8,
+    /// Kolory, które klawiatura już ma. Wysyłamy tylko zmiany.
+    shown: Vec<Hsv>,
+    /// Tym uchwytem włączyliśmy już tryb na żywo.
+    engaged: bool,
+}
+
+impl<P: Port> Live<P> {
+    pub(super) fn new(firmware: Firmware, mut port: P, instance: String) -> Result<Self, Error> {
+        let brightest = firmware.brightest(&mut port)?;
+        let leds = match firmware {
+            Firmware::Vial if !vial_effects(&mut port)?.contains(&vial_rgb::DIRECT) => {
+                return Err(Error::Unavailable);
+            }
+            Firmware::Vial => keys_by_led(&mut port)?,
+            Firmware::Via => Vec::new(),
+        };
+        Ok(Self {
+            firmware,
+            port,
+            instance,
+            leds,
+            brightest,
+            shown: Vec::new(),
+            engaged: false,
+        })
+    }
+
+    /// Zapamiętuje efekt klawiatury i włącza tryb, w którym widać nasze kolory.
+    fn take_over(&mut self, taken: &mut Taken) -> Result<(), Error> {
+        self.shown.clear();
+        let shown = self.firmware.light(&mut self.port)?;
+        let live = self.firmware.live_effect();
+        if shown.effect != live {
+            taken.insert(self.instance.clone(), shown);
+        } else if !taken.contains_key(&self.instance) {
+            // Tryb na żywo nie jest wyborem użytkownika. Został po programie,
+            // który zamknięto w trakcie animacji.
+            let own = Light {
+                effect: vial_rgb::SOLID,
+                ..shown
+            };
+            taken.insert(self.instance.clone(), own);
+        }
+        // Zapis jest wcześniej, bo błąd może przyjść już po zmianie trybu.
+        match self.firmware {
+            Firmware::Vial => {
+                let light = Light {
+                    effect: live,
+                    ..shown
+                };
+                self.firmware.set(&mut self.port, light)
+            }
+            Firmware::Via => self.set_via(via_rgb::EFFECT, &[to_via_effect(live)]),
+        }
+    }
+
+    fn set_via(&mut self, id: u8, value: &[u8]) -> Result<(), Error> {
+        let packet = [&[SET_LIGHTING, via_rgb::CHANNEL, id], value].concat();
+        self.port.exchange(request(&packet)).map(drop)
+    }
+
+    fn colours(&self, frame: &Frame) -> Vec<Hsv> {
+        let colour = |rgb: Option<Rgb>| hsv(rgb.unwrap_or_default(), self.brightest);
+        match self.firmware {
+            Firmware::Vial => self
+                .leds
+                .iter()
+                .map(|key| colour(frame.key(*key)))
+                .collect(),
+            Firmware::Via => vec![colour(frame.zones.first().copied())],
+        }
+    }
+
+    fn show(&mut self, colours: &[Hsv]) -> Result<(), Error> {
+        if self.firmware == Firmware::Via {
+            if self.shown != colours {
+                let [hue, saturation, value] = colours[0];
+                self.set_via(via_rgb::COLOUR, &[hue, saturation])?;
+                self.set_via(via_rgb::BRIGHTNESS, &[value])?;
+            }
+            return Ok(());
+        }
+        for (number, leds) in colours.chunks(LEDS_IN_REPORT).enumerate() {
+            let first = number * LEDS_IN_REPORT;
+            if self.shown.get(first..first + leds.len()) == Some(leds) {
+                continue;
+            }
+            let [low, high] = (first as u16).to_le_bytes();
+            let head = [SET_LIGHTING, SET_LEDS, low, high, leds.len() as u8];
+            let packet = [&head[..], leds.as_flattened()].concat();
+            self.port.exchange(request(&packet))?;
+        }
+        Ok(())
+    }
+}
+
+impl<P: Port> Output for Live<P> {
+    fn send(&mut self, frame: &Frame) -> Result<(), Error> {
+        let mut taken = turn();
+        if !self.engaged {
+            self.take_over(&mut taken)?;
+            self.engaged = true;
+        }
+        let colours = self.colours(frame);
+        let sent = self.show(&colours);
+        // Po błędzie nie wiadomo, co doszło, więc następna klatka idzie cała.
+        self.shown = if sent.is_ok() { colours } else { Vec::new() };
+        sent
+    }
+
+    fn release(&mut self) -> Result<(), Error> {
+        let mut taken = turn();
+        self.engaged = false;
+        let Some(own) = taken.get(&self.instance).copied() else {
+            return Ok(());
+        };
+        self.firmware.set(&mut self.port, own)?;
+        // Dopiero teraz, bo nieudane oddanie trzeba powtórzyć.
+        taken.remove(&self.instance);
+        Ok(())
+    }
+}
+
+impl<P: Port> Drop for Live<P> {
+    fn drop(&mut self) {
+        // Odłączonej klawiaturze nie ma czego oddawać.
+        let _ = self.release();
+    }
+}
+
+/// Jasność liczona w skali firmware'u, który obcina większe wartości.
+fn hsv(colour: Rgb, brightest: u8) -> Hsv {
+    let (hue, saturation) = hue_and_saturation(colour);
+    let value = u16::from(colour.0.max(colour.1).max(colour.2));
+    let value = (value * u16::from(brightest) + 127) / 255;
+    [hue, saturation, value as u8]
+}
+
+/// Diodę opisuje klawisz z pierwszej warstwy. Diody bez znanego klawisza, czyli
+/// Fn, multimedia i podświetlenie obudowy, biorą kolor od najbliższego.
+fn keys_by_led(port: &mut dyn Port) -> Result<Vec<u8>, Error> {
+    let reply = port.exchange(request(&[GET_LIGHTING, LED_COUNT]))?;
+    let count = u16::from_le_bytes([reply[2], reply[3]]);
+    // Opis diody firmware wybiera tylko młodszym bajtem numeru.
+    if !(1..=256).contains(&count) {
+        return Err(Error::UnexpectedReply);
+    }
+    let mut leds = Vec::new();
+    for led in 0..count {
+        let reply = port.exchange(request(&[GET_LIGHTING, LED_INFO, led as u8, 0]))?;
+        let [x, y, _, row, column] = [2, 3, 4, 5, 6].map(|offset| reply[offset]);
+        let key = if row == NO_KEY {
+            None
+        } else {
+            const LAYER: u8 = 0;
+            let reply = port.exchange(request(&[GET_KEYCODE, LAYER, row, column]))?;
+            key(u16::from_be_bytes([reply[4], reply[5]]))
+        };
+        leds.push(((x, y), key));
+    }
+    let known: Vec<_> = leds
+        .iter()
+        .filter_map(|(spot, key)| Some((*spot, (*key)?)))
+        .collect();
+    let nearest = |spot| known.iter().min_by_key(|(other, _)| distance(spot, *other));
+    leds.iter()
+        .map(|(spot, key)| key.or_else(|| Some(nearest(*spot)?.1)))
+        .collect::<Option<_>>()
+        .ok_or(Error::UnexpectedReply)
+}
+
+/// Podstawowe kody QMK to numery HID. Menu ma na wspólnym rysunku miejsce
+/// klawisza SteelSeries.
+fn key(code: u16) -> Option<u8> {
+    const MENU: u16 = 0x65;
+    const MENU_PLACE: u8 = 240;
+    if code == MENU {
+        return Some(MENU_PLACE);
+    }
+    let mut keys = KEYS.iter().filter(|key| key.vk != 0 && !key.is_numpad());
+    keys.find(|key| u16::from(key.hid) == code)
+        .map(|key| key.hid)
+}
+
+fn distance((x, y): (u8, u8), (other_x, other_y): (u8, u8)) -> u32 {
+    u32::from(x.abs_diff(other_x)).pow(2) + u32::from(y.abs_diff(other_y)).pow(2)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::device::{Setting, Value};
+    use crate::protocols::qmk::{REPORT, Report, SAVE_LIGHTING, forget_stale, read, write};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    /// Jedenaście diod: dziesięć liter od A i jedna pod obudową, obok litery B.
+    struct Board {
+        firmware: Firmware,
+        light: Light,
+        direct: bool,
+        broken: bool,
+        sent: Vec<Report>,
+    }
+
+    #[derive(Clone)]
+    struct Shared(Rc<RefCell<Board>>);
+
+    const OWN: Light = Light {
+        effect: 6,
+        speed: 128,
+        hue: 10,
+        saturation: 20,
+        value: 100,
+    };
+
+    fn board(firmware: Firmware) -> Shared {
+        Shared(Rc::new(RefCell::new(Board {
+            firmware,
+            light: OWN,
+            direct: true,
+            broken: false,
+            sent: Vec::new(),
+        })))
+    }
+
+    impl Port for Shared {
+        fn exchange(&mut self, request: Report) -> Result<Report, Error> {
+            let mut board = self.0.borrow_mut();
+            let mut reply = request;
+            if board.broken {
+                return Err(Error::Unavailable);
+            }
+            if matches!(request[0], SET_LIGHTING | SAVE_LIGHTING) {
+                board.sent.push(request);
+            }
+            match (board.firmware, request[0], request[1]) {
+                (Firmware::Vial, GET_LIGHTING, vial_rgb::INFO) => {
+                    reply[2..5].copy_from_slice(&[1, 0, 200]);
+                }
+                (Firmware::Vial, GET_LIGHTING, vial_rgb::SUPPORTED) => {
+                    reply[2..].fill(0xff);
+                    let first = if board.direct { 1 } else { 2 };
+                    if request[2] == 0 {
+                        reply[2..4].copy_from_slice(&[first, 0]);
+                    }
+                }
+                (Firmware::Vial, GET_LIGHTING, LED_COUNT) => reply[2] = 11,
+                (Firmware::Vial, GET_LIGHTING, LED_INFO) => {
+                    let led = request[2];
+                    let info = match led {
+                        10 => [22, 60, 2, NO_KEY, NO_KEY],
+                        _ => [led * 20, 0, 4, 0, led],
+                    };
+                    reply[2..7].copy_from_slice(&info);
+                }
+                (Firmware::Vial, GET_KEYCODE, 0) => reply[5] = 4 + request[3],
+                (Firmware::Vial, GET_LIGHTING, vial_rgb::MODE) => {
+                    let light = board.light;
+                    reply[2] = light.effect as u8;
+                    reply[3..8].copy_from_slice(&[
+                        0,
+                        light.speed,
+                        light.hue,
+                        light.saturation,
+                        light.value,
+                    ]);
+                }
+                (Firmware::Vial, SET_LIGHTING, vial_rgb::MODE) => {
+                    board.light = Light {
+                        effect: request[2].into(),
+                        speed: request[4],
+                        hue: request[5],
+                        saturation: request[6],
+                        value: request[7],
+                    };
+                }
+                (Firmware::Via, GET_LIGHTING, via_rgb::CHANNEL) => {
+                    let light = board.light;
+                    let value = match request[2] {
+                        via_rgb::BRIGHTNESS => [light.value, 0],
+                        via_rgb::EFFECT => [super::super::to_via_effect(light.effect), 0],
+                        via_rgb::SPEED => [light.speed, 0],
+                        _ => [light.hue, light.saturation],
+                    };
+                    reply[3..5].copy_from_slice(&value);
+                }
+                (_, SET_LIGHTING, _) | (_, SAVE_LIGHTING, _) => {}
+                _ => panic!("nieznane polecenie {request:02x?}"),
+            }
+            Ok(reply)
+        }
+    }
+
+    fn live(board: &Shared, instance: &str) -> Live<Shared> {
+        let firmware = board.0.borrow().firmware;
+        Live::new(firmware, board.clone(), instance.into()).unwrap()
+    }
+
+    fn sent(board: &Shared) -> Vec<Report> {
+        std::mem::take(&mut board.0.borrow_mut().sent)
+    }
+
+    fn starts(packets: &[Report]) -> Vec<[u8; 2]> {
+        packets
+            .iter()
+            .map(|packet| [packet[0], packet[1]])
+            .collect()
+    }
+
+    /// Litera A czerwona, B w połowie zielona, reszta zgaszona.
+    fn frame() -> Frame {
+        Frame {
+            keys: vec![(4, Rgb(255, 0, 0)), (5, Rgb(0, 128, 0))],
+            zones: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn vial_frames_use_nine_leds_in_a_report_and_scale_brightness() {
+        let board = board(Firmware::Vial);
+        let mut lights = live(&board, "vial frame");
+        assert!(sent(&board).is_empty(), "otwarcie niczego nie zmienia");
+        lights.send(&frame()).unwrap();
+        let packets = sent(&board);
+        assert_eq!(packets.len(), 3);
+        assert_eq!(packets[0][..8], [0x07, 0x41, 1, 0, 128, 10, 20, 100]);
+        assert_eq!(packets[0][8..], [0; REPORT - 8]);
+        let first = [0x07, 0x42, 0, 0, 9, 0, 255, 200, 85, 255, 100, 0, 0, 0];
+        assert_eq!(packets[1][..14], first);
+        // Dioda pod obudową świeci jak najbliższa litera B.
+        let second = [0x07, 0x42, 9, 0, 2, 0, 0, 0, 85, 255, 100, 0];
+        assert_eq!(packets[2][..12], second);
+    }
+
+    #[test]
+    fn only_changed_leds_are_sent_again() {
+        let board = board(Firmware::Vial);
+        let mut lights = live(&board, "vial changes");
+        lights.send(&frame()).unwrap();
+        sent(&board);
+        lights.send(&frame()).unwrap();
+        assert!(sent(&board).is_empty());
+        let mut next = frame();
+        next.keys[0].1 = Rgb(0, 0, 255);
+        lights.send(&next).unwrap();
+        let packets = sent(&board);
+        assert_eq!(packets.len(), 1);
+        assert_eq!(packets[0][..8], [0x07, 0x42, 0, 0, 9, 171, 255, 200]);
+        // Po zerwanej klatce klawiatura dostaje wszystkie diody.
+        board.0.borrow_mut().broken = true;
+        assert!(lights.send(&frame()).is_err());
+        board.0.borrow_mut().broken = false;
+        lights.send(&frame()).unwrap();
+        assert_eq!(sent(&board).len(), 2);
+    }
+
+    #[test]
+    fn leaving_restores_the_previous_effect_and_nothing_is_ever_saved() {
+        let board = board(Firmware::Vial);
+        let mut lights = live(&board, "vial leave");
+        lights.release().unwrap();
+        assert!(sent(&board).is_empty(), "nie ma czego oddawać");
+        lights.send(&frame()).unwrap();
+        lights.release().unwrap();
+        lights.release().unwrap();
+        assert_eq!(board.0.borrow().light, OWN);
+        lights.send(&frame()).unwrap();
+        drop(lights);
+        assert_eq!(board.0.borrow().light, OWN);
+        let taking = [[0x07, 0x41], [0x07, 0x42], [0x07, 0x42], [0x07, 0x41]];
+        assert_eq!(starts(&sent(&board)), [taking, taking].concat());
+    }
+
+    #[test]
+    fn a_keyboard_left_in_live_mode_goes_back_to_a_solid_colour() {
+        let board = board(Firmware::Vial);
+        board.0.borrow_mut().light.effect = vial_rgb::DIRECT;
+        let mut lights = live(&board, "vial abandoned");
+        lights.send(&frame()).unwrap();
+        lights.release().unwrap();
+        assert_eq!(board.0.borrow().light.effect, vial_rgb::SOLID);
+    }
+
+    #[test]
+    fn a_failed_release_keeps_the_effect_for_the_next_handle() {
+        let board = board(Firmware::Vial);
+        let mut lights = live(&board, "vial owed");
+        lights.send(&frame()).unwrap();
+        board.0.borrow_mut().broken = true;
+        assert!(lights.release().is_err());
+        drop(lights);
+        board.0.borrow_mut().broken = false;
+        assert_eq!(board.0.borrow().light.effect, vial_rgb::DIRECT);
+        // Nowa animacja nie bierze trybu na żywo za wybór użytkownika.
+        let mut lights = live(&board, "vial owed");
+        lights.send(&frame()).unwrap();
+        assert_eq!(turn()["vial owed"], OWN);
+        drop(lights);
+        assert_eq!(board.0.borrow().light, OWN);
+        // Samo otwarcie i oddanie też wystarcza.
+        turn().insert("vial owed".into(), OWN);
+        board.0.borrow_mut().light.effect = vial_rgb::DIRECT;
+        live(&board, "vial owed").release().unwrap();
+        assert_eq!(board.0.borrow().light, OWN);
+        assert!(!turn().contains_key("vial owed"));
+    }
+
+    #[test]
+    fn a_reconnected_keyboard_shows_its_newer_effect_and_enters_live_mode_again() {
+        let mut board = board(Firmware::Vial);
+        let newer = Light { effect: 9, ..OWN };
+        turn().insert("vial replug".into(), OWN);
+        board.0.borrow_mut().light = newer;
+        let mut lights = live(&board, "vial replug");
+        lights.send(&frame()).unwrap();
+        assert_eq!(board.0.borrow().light.effect, vial_rgb::DIRECT);
+        assert_eq!(turn()["vial replug"], newer);
+        let stale = |board: &mut Shared| {
+            forget_stale(&mut turn(), "vial replug", Firmware::Vial, board).unwrap();
+            !turn().contains_key("vial replug")
+        };
+        assert!(!stale(&mut board));
+        board.0.borrow_mut().light = newer;
+        assert!(stale(&mut board));
+    }
+
+    #[test]
+    fn firmware_without_the_live_mode_is_left_alone() {
+        let board = board(Firmware::Vial);
+        board.0.borrow_mut().direct = false;
+        let lights = Live::new(Firmware::Vial, board.clone(), "vial old".into());
+        assert_eq!(lights.err(), Some(Error::Unavailable));
+        assert!(sent(&board).is_empty());
+    }
+
+    #[test]
+    fn saving_from_the_panel_never_stores_the_animation() {
+        let board = board(Firmware::Vial);
+        let mut lights = live(&board, "vial panel");
+        lights.send(&frame()).unwrap();
+        sent(&board);
+        let mut own = turn()["vial panel"];
+        let mut port = board.clone();
+        let before = read(Firmware::Vial, &mut port, Some(own)).unwrap();
+        assert_eq!(before.number(Setting::Effect), Some(6));
+        let mut after = before.clone();
+        assert!(after.set(Setting::Colour(1), Value::Colour(Rgb(0, 0, 255))));
+        write(Firmware::Vial, &mut port, Some(&mut own), &before, &after).unwrap();
+        let packets = sent(&board);
+        assert_eq!(starts(&packets), [[0x07, 0x41], [0x09, 0], [0x07, 0x41]]);
+        assert_eq!((packets[0][2], packets[2][2]), (6, 1));
+        assert_eq!((own.effect, own.hue), (6, 171));
+    }
+
+    #[test]
+    fn via_changes_the_whole_board_and_restores_it() {
+        let board = board(Firmware::Via);
+        let mut lights = live(&board, "via");
+        let frame = Frame {
+            keys: Vec::new(),
+            zones: vec![Rgb(0, 128, 0)],
+        };
+        lights.send(&frame).unwrap();
+        lights.send(&frame).unwrap();
+        lights.release().unwrap();
+        let packets: Vec<_> = sent(&board)
+            .iter()
+            .map(|packet| <[u8; 5]>::try_from(&packet[..5]).unwrap())
+            .collect();
+        let expected = [
+            [0x07, 3, 2, 1, 0],
+            [0x07, 3, 4, 85, 255],
+            [0x07, 3, 1, 128, 0],
+            // Oddanie: efekt, tempo, barwa i jasność sprzed animacji.
+            [0x07, 3, 2, 5, 0],
+            [0x07, 3, 3, 128, 0],
+            [0x07, 3, 4, 10, 20],
+            [0x07, 3, 1, 100, 0],
+        ];
+        assert_eq!(packets, expected);
+    }
+}

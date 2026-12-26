@@ -11,7 +11,7 @@ pub use peripherals::catalogue;
 use ngine_core::{adapters::HardwareSnapshot, badge::Badge, openrgb::Family, t};
 use ngine_ui::{
     DetectedDevice, DeviceKind, Integration, RgbSupport,
-    device_panel::{self, Device},
+    device_panel::Device,
     hardware::{self, Hardware, Reading},
     icons::Icon,
 };
@@ -42,15 +42,13 @@ pub const INTEGRATION: Integration = Integration {
         DeviceKind::Strip,
     ],
     detect: connected,
-    mount: |tab, _, cx| {
-        let settings = device_panel::embed(peripherals(), tab, cx);
-        hardware::mount_with_settings(&INTEGRATION, DEVICES, tab, settings, cx)
-    },
+    mount: |tab, _, cx| hardware::mount(&INTEGRATION, DEVICES, peripherals, tab, Vec::new(), cx),
     startup: None,
     rgb: Some(RgbSupport::Controller(DEVICES)),
     input_profiles: false,
     game_events: false,
     features: &[],
+    artwork: &[],
     background: None,
     isolated: || false,
 };
@@ -88,11 +86,9 @@ fn read() -> Result<Vec<Reading>, &'static str> {
         .into_iter()
         .map(|device| Reading {
             kind: device.kind,
-            shared_rgb: device.shared_rgb,
             instance: device.instance,
             name: device.name,
             detail: String::new(),
-            alias: None,
         });
     Ok(readings.collect())
 }

@@ -1,61 +1,34 @@
-//! Podkładki i światła słuchawek.
+//! Światła podkładki.
 
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use ngine_core::hid::HidResult;
-use steelngine_core::config::{Lamp, Rgb};
+use ngine_core::layout::Element;
+use ngine_core::live::Frame;
+use steelngine_core::config::Rgb;
 use steelngine_core::lamps::{self, Model};
+use steelngine_core::packet::Packet;
 
-use super::{GAP, Line, Opened, Question, RETRY, open, plugged};
-
-/// Słuchawki dostają kolor dopiero, gdy przestanie się zmieniać, bo część
-/// z nich zapisuje go od razu w pamięci trwałej.
-const CALM: Duration = Duration::from_millis(800);
+use super::{Line, Opened, Present, Question, RETRY, Shown, open, plugged};
 
 pub enum Command {
     Colors(u16, Vec<Rgb>),
-    /// Anuluje również odroczony zapis po wybraniu efektu urządzenia.
     Release,
     Ask(Question),
     Quit,
 }
 
-#[derive(Clone, Copy)]
-pub enum Channel {
-    Pad,
-    Headset,
-}
-
-impl Channel {
-    fn matches(self, model: &Model) -> bool {
-        model.is_headset() == matches!(self, Self::Headset)
-    }
-}
-
-/// Słuchawki nie otrzymują klatek wspólnego RGB, zmian uśpienia ani zdarzeń
-/// z gier. Do urządzenia może trafić tylko stałe ustawienie jego modelu.
-pub fn headset_colors(pid: u16, settings: &Lamp) -> Option<Vec<Rgb>> {
-    let model = lamps::find(pid)?;
-    if settings.model != pid || !model.is_headset() {
-        return None;
-    }
-    model.sample(&settings.lighting, &Default::default())
-}
-
-pub fn spawn(
-    kind: Channel,
-    present: impl Fn(Option<u16>) + Send + 'static,
-) -> (Sender<Command>, JoinHandle<()>) {
+pub fn spawn(present: impl Fn(Present) + Send + 'static) -> (Sender<Command>, JoinHandle<()>) {
     let (tx, rx) = channel();
     let thread = thread::spawn(move || {
         loop {
-            let devices = lamps::MODELS.iter().filter(|model| kind.matches(model));
+            let devices = lamps::MODELS.iter().filter(|model| !model.is_headset());
             let model = plugged(devices.map(|m| m.pid)).and_then(lamps::find);
             let device = model.and_then(|m| open(m.pid, m.interface, m.page));
             if let (Some(model), Some(device)) = (model, device) {
-                present(Some(model.pid));
+                present(Some((model.pid, device.instance.clone())));
                 if serve(&device, model, &rx).is_ok() {
                     return;
                 }
@@ -73,78 +46,56 @@ pub fn spawn(
 
 fn serve(opened: &Opened, model: &Model, commands: &Receiver<Command>) -> HidResult<()> {
     let device = &opened.device;
-    let still = model.is_headset();
-    let mut line = Line::new(device, if still { GAP } else { Duration::ZERO });
-    let mut waiting: Option<(Vec<Rgb>, Instant)> = None;
-    let mut shown = None;
+    let mut line = Line::new(device, Duration::ZERO);
+    let mut shown = Shown::new(Element::Mousepad, opened.instance.as_deref());
     // W pamięci ulotnej mogła zostać ostatnia klatka animacji.
     let mut repainted = false;
     loop {
-        let pause = waiting.as_ref().map_or(RETRY, |(_, at)| {
-            at.saturating_duration_since(Instant::now())
-        });
-        match commands.recv_timeout(pause) {
-            Ok(Command::Colors(pid, colors)) if pid == model.pid => {
-                let at = Instant::now() + if still { CALM } else { Duration::ZERO };
-                waiting = Some((colors, at));
+        match commands.recv_timeout(RETRY) {
+            Ok(Command::Colors(pid, zones)) if pid == model.pid => {
+                line.send_all(&model.colors(&zones))?;
+                shown.set(Frame {
+                    zones,
+                    ..Default::default()
+                });
+                repainted = true;
             }
-            Ok(Command::Colors(..)) => continue,
-            Ok(Command::Release) => {
-                waiting = None;
-                shown = None;
-            }
+            Ok(Command::Colors(..)) => {}
+            Ok(Command::Release) => drop(shown.clear()),
             Ok(Command::Ask(question)) if question.is_for(opened.instance.as_deref()) => {
                 let repaint = repainted && question.writes();
                 if repaint {
-                    let color = question.still.unwrap_or_default();
                     // Zerwane połączenie wykryje samo pytanie i odpowie panelowi.
-                    let _ = line.send_all(&model.colors(&vec![color; model.zones]));
+                    let _ = line.send_all(&resting(model, question.still));
                 }
                 question.answer(&mut line);
-                if repaint {
-                    let frame = shown.take().map(|colors| (colors, Instant::now()));
-                    waiting = waiting.or(frame);
+                if let Some(frame) = shown.frame.as_ref().filter(|_| repaint) {
+                    line.send_all(&model.colors(&frame.zones))?;
                 }
             }
             Ok(Command::Ask(question)) => question.answer_alone(),
             Ok(Command::Quit) | Err(RecvTimeoutError::Disconnected) => return Ok(()),
             Err(RecvTimeoutError::Timeout) => drop(device.get_product_string()?),
         }
-        if let Some((colors, _)) = waiting.take_if(|(_, at)| Instant::now() >= *at)
-            && shown.as_ref() != Some(&colors)
-        {
-            line.send_all(&model.colors(&colors))?;
-            shown = Some(colors);
-            repainted = true;
-        }
     }
+}
+
+/// Światła, które mogą trafić do pamięci razem z ustawieniami.
+fn resting(model: &Model, still: Option<Rgb>) -> Vec<Packet> {
+    still.map_or_else(Vec::new, |color| model.colors(&vec![color; model.zones]))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use steelngine_core::config::Effect;
 
     #[test]
-    fn each_model_has_one_channel_and_headsets_reject_animation() {
-        for model in &lamps::MODELS {
-            assert_ne!(Channel::Pad.matches(model), Channel::Headset.matches(model));
-            let mut profile = Lamp {
-                model: model.pid,
-                ..Default::default()
-            };
-            profile.lighting.color = Rgb(100, 50, 25);
-            profile.lighting.brightness = 1.0;
-            profile.lighting.effect = Effect::Solid;
-            let expected = model
-                .is_headset()
-                .then(|| vec![profile.lighting.color; model.zones]);
-            assert_eq!(headset_colors(model.pid, &profile), expected);
-            assert!(headset_colors(0, &profile).is_none());
-            for effect in [Effect::Device, Effect::Wave, Effect::Desk] {
-                profile.lighting.effect = effect;
-                assert!(headset_colors(model.pid, &profile).is_none());
-            }
+    fn a_save_without_a_known_colour_sends_no_lights() {
+        for model in lamps::MODELS.iter().filter(|model| !model.is_headset()) {
+            assert!(resting(model, None).is_empty());
+            let color = Rgb(1, 2, 3);
+            let expected = model.colors(&vec![color; model.zones]);
+            assert_eq!(resting(model, Some(color)), expected);
         }
     }
 }

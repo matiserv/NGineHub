@@ -8,6 +8,7 @@ use std::time::Duration;
 use gpui::{Context, Task};
 use ngine_core::desk::SyncProfile;
 use ngine_core::layout::Layout;
+use ngine_core::lights::{self, Look, Looks, LooksCache};
 
 use crate::Event;
 use crate::audio::{self, Side};
@@ -31,6 +32,9 @@ pub struct Device {
     pub awake: bool,
     pub state: State,
     pub settings: Settings,
+    /// Wygląd świateł zapisany w panelu i jego klucz.
+    look: Look,
+    look_key: String,
     leds: Option<Sender<Scene>>,
 }
 
@@ -57,11 +61,13 @@ pub enum Order {
 }
 
 impl Device {
-    fn new(target: hid::Target, wireless: bool, settings: Settings) -> Self {
+    pub fn new(target: hid::Target, wireless: bool, settings: Settings) -> Self {
         let model = target.model;
         Self {
             model,
             key: config::profile_key(model, &target.instance),
+            look: Look::default(),
+            look_key: lighting::look_key(model.kind, &target.instance),
             target,
             wireless,
             awake: !wireless,
@@ -105,7 +111,7 @@ impl Device {
     }
 
     fn shared_profile(&self, profile: SyncProfile, layout: &Layout) -> Option<SyncProfile> {
-        let element = ngine_ui::DeviceKind::from(self.model.kind).art();
+        let element = lighting::element(self.model.kind);
         (profile.enabled
             && self.model.lights.is_some()
             && layout.includes(element, Some(&self.target.instance)))
@@ -116,8 +122,7 @@ impl Device {
         let lights = self.model.lights.as_ref()?;
         Some(Scene {
             kind: self.model.kind,
-            lighting: self.settings.lighting,
-            zones: self.settings.zones,
+            look: self.look.clone(),
             shared: self.shared_profile(profile, layout),
             lights,
             awake: self.awake,
@@ -125,30 +130,26 @@ impl Device {
         })
     }
 
+    /// Wątek rusza dopiero, gdy jest co wysyłać. Potem żyje do odłączenia
+    /// i sam oddaje światła, więc dwa wątki nigdy nie piszą na zmianę.
     fn update_leds(&mut self, profile: SyncProfile, layout: &Layout) {
-        let Some(scene) = self
-            .scene(profile, layout)
-            .filter(|s| self.ready() && s.active())
-        else {
-            self.leds = None;
+        let Some(scene) = self.scene(profile, layout) else {
             return;
         };
-        if self
-            .leds
-            .as_ref()
-            .is_some_and(|leds| leds.send(scene).is_ok())
-        {
+        let leds = self.leds.as_ref();
+        if leds.is_some_and(|leds| leds.send(scene.clone()).is_ok()) {
             return;
         }
-        self.leds = Some(lighting::spawn(self.target.clone(), scene));
+        let needed = self.ready() && scene.active();
+        self.leds = needed.then(|| lighting::spawn(self.target.clone(), scene));
     }
 }
 
 pub struct Hub {
     pub devices: Vec<Device>,
-    pub autostart: bool,
     sync: SyncProfile,
     layout: Arc<Layout>,
+    looks: Looks,
     saved: Saved,
     hid: Sender<hid::Message>,
     audio: Sender<audio::Command>,
@@ -159,9 +160,9 @@ impl Hub {
     pub fn new(events: async_channel::Sender<Event>) -> Self {
         Self {
             devices: vec![],
-            autostart: config::autostart(),
             sync: SyncProfile::default(),
             layout: Arc::default(),
+            looks: LooksCache::default().current().clone(),
             saved: config::load(),
             hid: hid::spawn(events.clone()),
             audio: audio::spawn(events),
@@ -173,14 +174,16 @@ impl Hub {
         self.devices.iter().find(|device| device.target == *target)
     }
 
+    /// Podłączona sztuka o podanym identyfikatorze USB.
+    pub fn instance(&self, instance: &str) -> Option<&Device> {
+        let mut devices = self.devices.iter();
+        devices.find(|device| &*device.target.instance == instance && device.target.alive())
+    }
+
     fn device_mut(&mut self, target: &hid::Target) -> Option<&mut Device> {
         self.devices
             .iter_mut()
             .find(|device| device.target == *target)
-    }
-
-    pub fn shared_rgb(&self, device: &Device) -> bool {
-        device.ready() && device.shared_profile(self.sync, &self.layout).is_some()
     }
 
     /// Mikrofon, którym steruje zasobnik.
@@ -221,6 +224,17 @@ impl Hub {
                 }
                 self.sync = profile;
                 self.layout = layout;
+            }
+            Event::Looks(looks) => {
+                for device in &mut self.devices {
+                    let look = looks.get(&device.look_key).cloned().unwrap_or_default();
+                    if device.look != look {
+                        device.look = look;
+                        device.update_leds(self.sync, &self.layout);
+                    }
+                }
+                self.looks = looks;
+                return false;
             }
             Event::Connected { target, wireless } => {
                 if !target.alive() {
@@ -274,10 +288,7 @@ impl Hub {
     }
 
     fn view(&self, instance: &str) -> Option<View> {
-        let device = self
-            .devices
-            .iter()
-            .find(|device| &*device.target.instance == instance && device.target.alive())?;
+        let device = self.instance(instance)?;
         Some(View {
             target: device.target.clone(),
             awake: device.awake,
@@ -327,6 +338,9 @@ impl Hub {
         let key = config::profile_key(model, &target.instance);
         self.devices.retain(|d| d.key != key);
         let mut device = Device::new(target.clone(), wireless, self.saved.profile(model, &key));
+        if self.adopt_old_look(&mut device, |key, look| lights::adopt(key, look).is_ok()) {
+            config::save(&self.saved);
+        }
         device.update_leds(self.sync, &self.layout);
         self.devices.push(device);
         let order = |model: &Model| MODELS.iter().position(|m| m.name == model.name);
@@ -339,6 +353,29 @@ impl Hub {
         if !wireless {
             self.send_motion(&target);
         }
+    }
+
+    /// Wczytuje wygląd sztuki. Gdy panel jeszcze go nie zna, przenosi światła
+    /// zapisane przez starszą wersję. Zwraca true po przeniesieniu.
+    fn adopt_old_look(
+        &mut self,
+        device: &mut Device,
+        store: impl FnOnce(&str, &Look) -> bool,
+    ) -> bool {
+        if let Some(look) = self.looks.get(&device.look_key) {
+            device.look = look.clone();
+            return false;
+        }
+        let Some(look) = self.saved.old_look(device.model, &device.key) else {
+            return false;
+        };
+        let stored = store(&device.look_key, &look);
+        if stored {
+            self.saved.forget_old_look(&device.key);
+            self.looks.insert(device.look_key.clone(), look.clone());
+        }
+        device.look = look;
+        stored
     }
 
     fn detach(&mut self, target: hid::Target) {
@@ -362,23 +399,6 @@ impl Hub {
         let _ = self
             .hid
             .send(hid::Message::Send(device.target.clone(), command));
-    }
-
-    pub fn edit_lights(
-        &mut self,
-        target: &hid::Target,
-        cx: &mut Context<Self>,
-        change: impl FnOnce(&mut Settings),
-    ) {
-        let (sync, layout) = (self.sync, self.layout.clone());
-        // Nie kieruj kliknięcia do sprzętu odłączonego pomiędzy narysowaniem
-        // kontrolki a odebraniem zdarzenia.
-        let Some(device) = self.device_mut(target) else {
-            return;
-        };
-        change(&mut device.settings);
-        device.update_leds(sync, &layout);
-        self.save_later(cx);
     }
 
     /// Wysyła do myszy zapisaną rozdzielczość, jeśli użytkownik ją ustawił.
@@ -419,11 +439,6 @@ impl Hub {
         let _ = self.hid.send(hid::Message::Shutdown);
         let _ = self.audio.send(audio::Command::Shutdown);
     }
-
-    pub fn toggle_autostart(&mut self) {
-        config::set_autostart(!self.autostart);
-        self.autostart = config::autostart();
-    }
 }
 
 impl Drop for Hub {
@@ -436,6 +451,7 @@ impl Drop for Hub {
 mod tests {
     use super::*;
     use crate::protocol::named;
+    use ngine_core::config::{Effect, Lighting, Rgb};
     use ngine_core::layout::Element;
     use std::sync::mpsc::{Receiver, channel};
 
@@ -444,15 +460,25 @@ mod tests {
         Device::new(target, false, Settings::default())
     }
 
+    fn look(effect: Effect) -> Look {
+        Look {
+            lighting: Lighting {
+                effect,
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    }
+
     /// Hub bez wątków. Polecenia dla HID i Windows trafiają do kanałów testu.
     fn hub(devices: Vec<Device>) -> (Hub, Receiver<hid::Message>, Receiver<audio::Command>) {
         let (hid, commands) = channel();
         let (audio, levels) = channel();
         let hub = Hub {
             devices,
-            autostart: false,
             sync: SyncProfile::default(),
             layout: Arc::default(),
+            looks: Looks::new(),
             saved: Saved::default(),
             hid,
             audio,
@@ -469,8 +495,7 @@ mod tests {
         let first = layout.slots(Element::Mouse).next().unwrap();
         let fake = |id| {
             let mut device = wired("Pulsefire Haste 2", id);
-            device.settings.lighting.mode = lighting::Mode::Breathe;
-            device.settings.lighting.background = [0, 0, 70];
+            device.look = look(Effect::Breathe);
             let (tx, rx) = channel();
             device.leds = Some(tx);
             (device, rx)
@@ -491,18 +516,14 @@ mod tests {
         hub.observe(Event::Sync(profile, Arc::new(layout.clone())));
         assert_eq!(first_leds.try_recv().unwrap().shared, Some(profile));
         assert_eq!(second_leds.try_recv().unwrap().shared, Some(profile));
-        assert!(hub.shared_rgb(&hub.devices[0]));
         layout.set_visible(first, false);
         hub.observe(Event::Sync(profile, Arc::new(layout.clone())));
-        assert!(!hub.shared_rgb(&hub.devices[0]));
         let restored = first_leds.try_recv().unwrap();
         assert_eq!(restored.shared, None);
-        assert_eq!(restored.lighting.mode, lighting::Mode::Breathe);
-        assert_eq!(restored.lighting.background, [0, 0, 70]);
+        assert_eq!(restored.look, look(Effect::Breathe));
         assert!(second_leds.try_recv().is_err());
         layout.set_visible(first, true);
         hub.observe(Event::Sync(profile, Arc::new(layout)));
-        assert!(hub.shared_rgb(&hub.devices[0]));
         assert_eq!(first_leds.try_recv().unwrap().shared, Some(profile));
         assert!(second_leds.try_recv().is_err());
     }
@@ -520,7 +541,6 @@ mod tests {
                 &key,
                 Settings {
                     motion: Some(dpi(resolution)),
-                    ..Default::default()
                 },
             );
             hub.attach(target.clone(), false);
@@ -536,15 +556,15 @@ mod tests {
         let (led_b, rx_b) = channel();
         hub.devices[0].leds = Some(led_a);
         hub.devices[1].leds = Some(led_b);
-        hub.devices[0].settings.lighting.color = [255, 0, 0];
-        hub.devices[1].settings.lighting.color = [0, 255, 0];
+        hub.devices[0].look = look(Effect::Fire);
+        hub.devices[1].look = look(Effect::Rain);
         let sync = SyncProfile {
             enabled: true,
             ..Default::default()
         };
         hub.observe(Event::Sync(sync, Arc::default()));
-        assert_eq!(rx_a.try_recv().unwrap().lighting.color, [255, 0, 0]);
-        assert_eq!(rx_b.try_recv().unwrap().lighting.color, [0, 255, 0]);
+        assert_eq!(rx_a.try_recv().unwrap().look, look(Effect::Fire));
+        assert_eq!(rx_b.try_recv().unwrap().look, look(Effect::Rain));
         hub.observe(Event::Sync(SyncProfile::default(), Arc::default()));
         assert!(hub.observe(Event::Change(b.clone(), Change::Battery(42))));
         assert_eq!(hub.devices[0].state.battery, None);
@@ -562,6 +582,46 @@ mod tests {
     }
 
     #[test]
+    fn old_lights_move_once_and_a_failed_save_keeps_them_in_the_file() {
+        let (mut hub, _commands, _levels) = hub(vec![]);
+        hub.saved = config::parse("[QuadCast 2]\nmode=breathe\n");
+        let mut mic = wired("QuadCast 2", "a");
+        assert!(!hub.adopt_old_look(&mut mic, |_, _| false));
+        assert_eq!(mic.look.lighting.effect, Effect::Breathe);
+        assert!(hub.adopt_old_look(&mut mic, |key, look| {
+            assert_eq!(key, "microphone/a");
+            assert_eq!(look.lighting.color, Rgb(255, 0, 0));
+            true
+        }));
+        assert!(hub.saved.old_look(mic.model, &mic.key).is_none());
+        // Od teraz liczy się tylko wygląd z panelu.
+        hub.looks.insert(mic.look_key.clone(), look(Effect::Fire));
+        assert!(!hub.adopt_old_look(&mut mic, |_, _| panic!("drugie przeniesienie")));
+        assert_eq!(mic.look, look(Effect::Fire));
+    }
+
+    #[test]
+    fn a_saved_look_reaches_only_its_own_device() {
+        let fake = |id| {
+            let mut device = wired("Pulsefire Haste 2", id);
+            let (tx, rx) = channel();
+            device.leds = Some(tx);
+            (device, rx)
+        };
+        let ((a, first), (b, second)) = (fake("a"), fake("b"));
+        let key = b.look_key.clone();
+        let (mut hub, _commands, _levels) = hub(vec![a, b]);
+        let looks = Looks::from([(key, look(Effect::Aurora))]);
+        assert!(!hub.observe(Event::Looks(looks.clone())));
+        assert!(first.try_recv().is_err());
+        assert_eq!(second.try_recv().unwrap().look, look(Effect::Aurora));
+        hub.observe(Event::Looks(looks));
+        assert!(second.try_recv().is_err());
+        hub.observe(Event::Looks(Looks::new()));
+        assert!(!second.try_recv().unwrap().active());
+    }
+
+    #[test]
     fn sync_uses_one_worker_and_returns_to_latest_local_effect_then_releases_it() {
         let mut device = wired("Pulsefire Dart", "a");
         let (tx, rx) = channel();
@@ -573,25 +633,24 @@ mod tests {
         let layout = Layout::default();
         device.update_leds(profile, &layout);
         assert_eq!(rx.try_recv().unwrap().shared, Some(profile));
-        device.settings.lighting.mode = lighting::Mode::Solid;
+        device.look = look(Effect::Solid);
         profile.enabled = false;
         device.update_leds(profile, &layout);
         let restored = rx.try_recv().unwrap();
         assert!(restored.shared.is_none());
-        assert_eq!(restored.lighting, device.settings.lighting);
-        device.settings.lighting.mode = lighting::Mode::Device;
+        assert_eq!(restored.look, device.look);
+        device.look = Look::default();
+        device.update_leds(profile, &layout);
+        // Ten sam wątek dostaje polecenie oddania świateł.
+        assert!(!rx.try_recv().unwrap().active());
+        device.leds = None;
         device.update_leds(profile, &layout);
         assert!(device.leds.is_none());
-        assert!(matches!(
-            rx.try_recv(),
-            Err(std::sync::mpsc::TryRecvError::Disconnected)
-        ));
     }
 
     #[test]
     fn sync_activates_factory_lights_and_restores_the_original_settings() {
         let mut device = wired("QuadCast 2", "a");
-        let own = device.settings.lighting;
         let mut profile = SyncProfile::default();
         let mut layout = Layout::default();
         layout.set_visible(ngine_core::layout::Element::Microphone, true);
@@ -603,7 +662,7 @@ mod tests {
         assert!(device.scene(profile, &layout).unwrap().dark);
         profile.enabled = false;
         assert!(!device.scene(profile, &layout).unwrap().active());
-        assert_eq!(device.settings.lighting, own);
+        assert_eq!(device.look, Look::default());
     }
 
     #[test]

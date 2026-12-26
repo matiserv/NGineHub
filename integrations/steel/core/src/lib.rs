@@ -73,6 +73,11 @@ pub struct State {
     pub mice: Vec<ConnectedMouse>,
     pub keyboard: Option<u16>,
     pub lamp: Option<u16>,
+    /// Egzemplarze USB, od których zależą zapisane światła.
+    #[serde(default)]
+    pub keyboard_id: Option<String>,
+    #[serde(default)]
+    pub lamp_id: Option<String>,
     /// Oświetlenie słuchawek ma osobny kanał od podkładki QcK.
     #[serde(default)]
     pub headset_lamp: Option<u16>,

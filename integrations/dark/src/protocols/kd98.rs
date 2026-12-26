@@ -1,4 +1,7 @@
-//! KD98A Sunset (05AC:024F i 0250): podświetlenie z trwałym zapisem.
+//! KD98A Sunset (05AC:024F i 0250): podświetlenie z trwałym zapisem. Kolory
+//! na żywo, które niczego nie zapisują, są w `live`.
+
+pub mod live;
 
 use std::{sync::Arc, time::Duration};
 
@@ -37,9 +40,9 @@ pub struct Kd98;
 
 type Page = [u8; REPORT_SIZE - 1];
 
-fn send(port: &mut dyn Port, page: &Page) -> Result<(), Error> {
+fn send(port: &mut dyn Port, page: &Page, delay: Duration) -> Result<(), Error> {
     port.send_feature(&[&[0], &page[..]].concat())?;
-    port.pause(DELAY);
+    port.pause(delay);
     Ok(())
 }
 
@@ -50,21 +53,22 @@ fn receive(port: &mut dyn Port) -> Result<Page, Error> {
 }
 
 /// Zapowiada liczbę stron danych i czeka, aż klawiatura przyjmie polecenie.
-fn command(port: &mut dyn Port, code: u8, pages: u8) -> Result<(), Error> {
+fn command(port: &mut dyn Port, code: u8, pages: u8, delay: Duration) -> Result<(), Error> {
     const WAIT: u8 = 0;
     const ACCEPTED: u8 = 1;
     let mut request = [0; REPORT_SIZE - 1];
     request[..2].copy_from_slice(&[COMMAND, code]);
     request[8] = pages;
-    send(port, &request)?;
+    send(port, &request, delay)?;
     for _ in 0..ATTEMPTS {
         let reply = receive(port)?;
+        port.pause(delay);
         if reply[..2] != [COMMAND, code] {
             return Err(Error::UnexpectedReply);
         }
         match reply[3] {
             ACCEPTED => return Ok(()),
-            WAIT => port.pause(DELAY),
+            WAIT => {}
             _ => break,
         }
     }
@@ -72,7 +76,7 @@ fn command(port: &mut dyn Port, code: u8, pages: u8) -> Result<(), Error> {
 }
 
 fn read_page(port: &mut dyn Port) -> Result<Page, Error> {
-    command(port, READ_LIGHTING, 1)?;
+    command(port, READ_LIGHTING, 1, DELAY)?;
     receive(port)
 }
 
@@ -128,11 +132,11 @@ impl Family for Kd98 {
         for (offset, marker) in field::MARKERS {
             page[offset] = marker;
         }
-        command(port, BEGIN, 0)?;
-        command(port, WRITE_LIGHTING, 1)?;
-        send(port, &page)?;
-        command(port, END, 0)?;
-        command(port, APPLY, 0)
+        command(port, BEGIN, 0, DELAY)?;
+        command(port, WRITE_LIGHTING, 1, DELAY)?;
+        send(port, &page, DELAY)?;
+        command(port, END, 0, DELAY)?;
+        command(port, APPLY, 0, DELAY)
     }
 }
 

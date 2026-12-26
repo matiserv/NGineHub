@@ -1,6 +1,7 @@
 //! Profile w pamięci myszy. Układ jest wspólny dla formatów 1–5, a wszystko,
 //! czego nie znamy, przepisujemy bez zmian.
 
+use ngine_core::device::MouseButton;
 use serde::{Deserialize, Serialize};
 
 use crate::config::Rgb;
@@ -66,11 +67,27 @@ pub struct Onboard {
     pub shift: bool,
     /// Jest kopia sprzed pierwszego zapisu.
     pub backup: bool,
+    /// Fabryczne działania przycisków. Po nich poznajemy, gdzie który leży.
+    #[serde(default)]
+    pub factory: Vec<Press>,
 }
 
 impl Onboard {
     pub fn current(&self) -> Option<&Stored> {
         self.profiles.get(usize::from(self.active))
+    }
+
+    /// Przyciski w kolejności pamięci. Nazwę dostaje ten, którego fabryczne
+    /// działanie wskazuje jeden konkretny przycisk, reszta zostaje z numerem.
+    pub fn names(&self) -> Vec<MouseButton> {
+        let mut names: Vec<MouseButton> = Vec::new();
+        let count = self.current().map_or(0, |profile| profile.buttons.len());
+        for (place, number) in (0..count).zip(1..) {
+            let known = self.factory.get(place).and_then(|press| press.place());
+            let known = known.filter(|name| !names.contains(name));
+            names.push(known.unwrap_or(MouseButton::Extra(number)));
+        }
+        names
     }
 
     /// Numery włączonych profili. Tylko między nimi mysz umie się przełączać.
@@ -146,6 +163,21 @@ impl Press {
 
     pub fn from_code(code: u32) -> Self {
         Self::read(code.to_be_bytes())
+    }
+
+    fn place(self) -> Option<MouseButton> {
+        Some(match self {
+            Self::Mouse(1) => MouseButton::Left,
+            Self::Mouse(2) => MouseButton::Right,
+            Self::Mouse(3) => MouseButton::Middle,
+            Self::Mouse(4) => MouseButton::Back,
+            Self::Mouse(5) => MouseButton::Forward,
+            Self::Special(0x01) => MouseButton::TiltLeft,
+            Self::Special(0x02) => MouseButton::TiltRight,
+            Self::Special(0x05) => MouseButton::Dpi,
+            Self::Special(0x07) => MouseButton::Sniper,
+            _ => return None,
+        })
     }
 
     fn read(bytes: [u8; 4]) -> Self {

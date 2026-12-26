@@ -4,7 +4,7 @@
 use anyhow::{Context, Result, bail, ensure};
 use lifengine_core::gadget::Kind;
 use lifengine_core::onboard::{
-    Onboard, Shape, Stored, directory, enable, is_sealed, write_directory,
+    Onboard, Press, Shape, Stored, directory, enable, is_sealed, write_directory,
 };
 
 use super::{Feature, HOST_MODE, ONBOARD_MODE, Refused, Session, Talk};
@@ -62,14 +62,29 @@ impl<T: Talk> Session<T> {
                 on,
             ));
         }
+        // Pamięć fabryczna się nie zmienia, więc czytamy ją raz.
+        let factory = match self.gadget.onboard.take() {
+            Some(known) => known.factory,
+            None => self.factory_presses(onboard, &shape).unwrap_or_default(),
+        };
         self.shape = Some(shape);
         self.gadget.onboard = Some(Onboard {
+            factory,
             profiles,
             active,
             shift: shape.shift,
             backup: false,
         });
         Ok(())
+    }
+
+    /// Fabryczne działania przycisków, a po nich widać, gdzie który leży.
+    fn factory_presses(&self, onboard: Feature, shape: &Shape) -> Result<Vec<Press>> {
+        let bytes = self.sector(onboard, FACTORY | 1, shape.sector)?;
+        if shape.factory == 0 || erased(&bytes) {
+            return Ok(Vec::new());
+        }
+        Ok(Stored::read(&bytes, shape, true).buttons)
     }
 
     /// Zapisuje profil na stałe. `keep` dostaje dawną zawartość każdego
@@ -332,7 +347,7 @@ impl<T: Talk> Session<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lifengine_core::onboard::Press;
+    use ngine_core::device::MouseButton;
     use std::cell::{Cell, RefCell};
     use std::collections::BTreeMap;
 
@@ -488,6 +503,8 @@ mod tests {
         let session = open(false);
         assert_eq!(profiles(&session).len(), 3);
         assert_eq!(profiles(&session)[0].dpi, [400, 800, 1600, 0, 0]);
+        let names = session.gadget.onboard.as_ref().unwrap().names();
+        assert_eq!(names[..2], [MouseButton::Left, MouseButton::Extra(2)]);
         assert_eq!(
             [0, 1, 2].map(|n| profiles(&session)[n].on),
             [true, false, false]

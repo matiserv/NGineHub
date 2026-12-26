@@ -369,7 +369,7 @@ impl Settings {
                 .1;
             card = card.child(select(
                 "rgb-palette",
-                t!("steel.lighting.colors"),
+                t!("lights.colors"),
                 label(current),
                 options,
                 self,
@@ -386,7 +386,7 @@ impl Settings {
             } else if mode == Game {
                 t!("hub.sync.low")
             } else {
-                t!("steel.lighting.color")
+                t!("lights.color")
             };
             colors = colors.child(
                 labeled(
@@ -408,7 +408,7 @@ impl Settings {
                 } else if mode == Game {
                     t!("hub.sync.high")
                 } else {
-                    t!("steel.lighting.secondary")
+                    t!("lights.secondary")
                 };
                 colors = colors.child(
                     labeled(
@@ -443,7 +443,7 @@ impl Settings {
         };
         slider_row = slider_row.child(control(
             "brightness",
-            t!("steel.lighting.brightness"),
+            t!("lights.brightness"),
             profile.brightness,
             |p, v| p.brightness = v,
         ));
@@ -453,7 +453,7 @@ impl Settings {
         {
             slider_row = slider_row.child(control(
                 "speed",
-                t!("steel.lighting.speed"),
+                t!("lights.speed"),
                 profile.speed,
                 |p, v| p.speed = v,
             ));
@@ -476,12 +476,9 @@ impl Settings {
                         | Effect::Radar
                 )
         ) {
-            card = card.child(control(
-                "size",
-                t!("steel.lighting.size"),
-                profile.size,
-                |p, v| p.size = v,
-            ));
+            card = card.child(control("size", t!("lights.size"), profile.size, |p, v| {
+                p.size = v
+            }));
         }
         if !profile.route.enabled
             && (custom
@@ -496,13 +493,13 @@ impl Settings {
                 ))
         {
             let axes = [
-                (Axis::Across, t!("steel.lighting.across")),
-                (Axis::Up, t!("steel.lighting.upward")),
-                (Axis::Diagonal, t!("steel.lighting.diagonal")),
-                (Axis::Center, t!("steel.lighting.center")),
+                (Axis::Across, t!("lights.across")),
+                (Axis::Up, t!("lights.upward")),
+                (Axis::Diagonal, t!("lights.diagonal")),
+                (Axis::Center, t!("lights.center")),
             ];
             card = card.child(labeled(
-                t!("steel.lighting.direction"),
+                t!("lights.direction"),
                 tiles("rgb-axis", profile.axis, &axes, cx, |view, axis, _| {
                     view.draft.axis = axis
                 }),
@@ -526,7 +523,7 @@ impl Settings {
         ) {
             card = card.child(switch(
                 "reverse",
-                t!("steel.lighting.reverse"),
+                t!("lights.reverse"),
                 "",
                 profile.reverse,
                 cx,
@@ -560,7 +557,7 @@ impl Settings {
             if p.backdrop != Backdrop::Still {
                 colors = colors.child(
                     labeled(
-                        t!("steel.lighting.secondary"),
+                        t!("lights.secondary"),
                         color_field(
                             "background-accent",
                             p.background_accent,

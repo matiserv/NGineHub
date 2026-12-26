@@ -180,7 +180,12 @@ impl App {
                 self.state.wheel = connection;
             }
             Event::Gadgets(gadgets) => {
-                if self.config.migrate_gadgets(&gadgets) {
+                let renamed = self.config.migrate_gadgets(&gadgets);
+                let handed = self.config.hand_over_lights(&gadgets, |key, look| {
+                    // Wybór zrobiony już we wspólnym panelu jest nowszy.
+                    ngine_core::lights::adopt(key, look).is_ok()
+                });
+                if renamed || handed {
                     self.unsaved = Some(Instant::now());
                     self.tell(&Update::Config(Box::new(self.config.clone())));
                     self.gadgets
@@ -199,7 +204,7 @@ impl App {
                     return;
                 }
                 self.stop_force();
-                self.state.error = error;
+                self.state.wheel_error = error;
             }
             Event::Quit | Event::Live(_) => {}
         }
@@ -273,7 +278,7 @@ impl App {
                 self.state.hub_autostart = autostart::hub();
             }
             Command::TruckPlugin(on) => {
-                self.state.error = trucks::set(on).err().map(|error| format!("{error:#}"));
+                self.state.wheel_error = trucks::set(on).err().map(|error| format!("{error:#}"));
                 self.state.trucks = trucks::list();
             }
             Command::Viewing(on) => {
@@ -348,7 +353,7 @@ impl App {
 
     fn try_force(&mut self, owner: usize, test: ForceTest, percent: u8) {
         self.stop_force();
-        self.state.error = match (&self.state.wheel, self.state.game) {
+        self.state.wheel_error = match (&self.state.wheel, self.state.game) {
             (_, Some(_)) => Some(ngine_core::t!("life.error.force_game").into()),
             (Connection::Ready { live: true, .. }, None) => None,
             (Connection::Ready { live: false, .. }, None) => {
@@ -356,7 +361,7 @@ impl App {
             }
             _ => Some(ngine_core::t!("life.error.force_absent").into()),
         };
-        if self.state.error.is_some() {
+        if self.state.wheel_error.is_some() {
             return;
         }
         let stop = Arc::new(AtomicBool::new(false));

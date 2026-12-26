@@ -21,6 +21,7 @@ const HAS_LED_COLORS: u32 = 1 << 5;
 const HAS_OWN_COLORS: u32 = 1 << 6;
 const HAS_RANDOM_COLORS: u32 = 1 << 7;
 const MANUAL_SAVE: u32 = 1 << 8;
+const AUTOMATIC_SAVE: u32 = 1 << 9;
 
 // Źródło kolorów trybu.
 const NO_COLORS: u32 = 0;
@@ -182,6 +183,11 @@ impl Mode {
         self.has(MANUAL_SAVE)
     }
 
+    /// Każda zmiana trafia od razu do pamięci urządzenia.
+    pub fn saves_itself(&self) -> bool {
+        self.has(AUTOMATIC_SAVE)
+    }
+
     pub fn has_brightness(&self) -> bool {
         self.has(HAS_BRIGHTNESS) && self.brightnesses.steps() > 0
     }
@@ -314,13 +320,14 @@ pub(super) fn light_up(colors: &mut [Rgb]) {
     }
 }
 
-/// Czy SetCustomMode wybierze tryb z osobnym kolorem każdej diody.
+/// Czy SetCustomMode wybierze tryb z osobnym kolorem każdej diody. Tryb, który
+/// sam się zapisuje, zużywałby pamięć urządzenia kilkanaście razy na sekundę.
 pub(super) fn paintable(modes: &[Mode]) -> bool {
     CUSTOM_NAMES
         .iter()
         .flat_map(|name| modes.iter().filter(move |mode| mode.name == *name))
         .find(|mode| matches!(mode.color_source, LED_COLORS | OWN_COLORS))
-        .is_some_and(Mode::uses_led_colors)
+        .is_some_and(|mode| mode.uses_led_colors() && !mode.saves_itself())
 }
 
 /// Lista efektów z numerami trybów. Pomija te, których nie da się włączyć.

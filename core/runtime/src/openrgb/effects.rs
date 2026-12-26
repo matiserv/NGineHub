@@ -103,10 +103,21 @@ impl Effects {
         }
     }
 
+    /// W OpenRGB użytkownika zmieniamy tylko to, co widać. O zapisie w pamięci
+    /// urządzeń decyduje on sam.
+    fn offer(&self, look: &Look, modes: &[Mode], saved: bool) -> Settings {
+        let mut settings = look.settings(modes, saved);
+        if self.session.attached() {
+            settings.storage = Storage::UntilReconnected;
+            settings.unsaved = false;
+        }
+        settings
+    }
+
     fn show(&self, details: Details) -> Result<Settings, Error> {
         let look = Look::active(&details)?;
         let saved = self.session.saved_look(&self.device).as_ref() == Some(&look);
-        let settings = look.settings(&details.modes, saved);
+        let settings = self.offer(&look, &details.modes, saved);
         *self.last.lock().unwrap() = Some(details);
         Ok(settings)
     }
@@ -134,7 +145,7 @@ impl Connection for Effects {
             look.adjust(&draft);
         }
         let saved = self.session.saved_look(&self.device).as_ref() == Some(&look);
-        look.settings(&details.modes, saved)
+        self.offer(&look, &details.modes, saved)
     }
 
     fn write(&self, _: &Settings, after: &Settings) -> Result<Settings, Error> {
@@ -143,7 +154,8 @@ impl Connection for Effects {
             let _writer = self.session.lock.lock().unwrap();
             let mut client = Client::connect(self.session.endpoint).map_err(problem)?;
             let saved = self.session.saved_look(&self.device);
-            let change = change(&mut client, &self.device, after, saved.as_ref())?;
+            let keep = !self.session.attached();
+            let change = change(&mut client, &self.device, after, saved.as_ref(), keep)?;
             if let Some(look) = change.newly_saved {
                 self.session.remember_look(&self.device, look);
             }
@@ -165,12 +177,16 @@ fn change(
     device: &Controller,
     settings: &Settings,
     saved: Option<&Look>,
+    keep: bool,
 ) -> Result<Change, Error> {
     let (id, mut details) = client.locate(device).map_err(problem)?;
     let mut wanted = Look::chosen(&details, settings).ok_or(Error::UnexpectedReply)?;
     wanted.adjust(settings);
     let packet = wanted.mode.packet(wanted.index);
     if Look::active(&details)? != wanted {
+        if !keep && wanted.mode.saves_itself() {
+            return Err(Error::Unavailable);
+        }
         client.send(id, UPDATE_MODE, &packet).map_err(problem)?;
         if wanted.mode.uses_led_colors() {
             let leds = super::led_packet(&wanted.leds);
@@ -179,7 +195,7 @@ fn change(
         thread::sleep(SETTLE);
         details = confirm(client, id, device, &wanted)?;
     }
-    if !wanted.mode.saves() || saved == Some(&wanted) {
+    if !keep || !wanted.mode.saves() || saved == Some(&wanted) {
         return Ok(Change {
             details,
             newly_saved: None,
@@ -304,14 +320,32 @@ mod tests {
             listed(socket, &[&after]);
             silent(socket);
         });
-        let first = change(&mut client, &example(), &settings, None).unwrap();
+        let first = change(&mut client, &example(), &settings, None, true).unwrap();
         let saved = first.newly_saved.unwrap();
         let shown = Look::active(&first.details)
             .unwrap()
             .settings(&first.details.modes, true);
         assert!(!shown.unsaved);
-        let again = change(&mut client, &example(), &shown, Some(&saved)).unwrap();
+        let again = change(&mut client, &example(), &shown, Some(&saved), true).unwrap();
         assert!(again.newly_saved.is_none());
+        drop(client);
+        job.join().unwrap();
+    }
+
+    #[test]
+    fn nothing_is_saved_through_a_server_of_the_user() {
+        let before = board(0, [5, 0], [0; 4]);
+        let after = board(1, [5, 2], [255, 0, 0, 0]);
+        let settings = red_breathing(&parse_controller(&before, VERSION).unwrap());
+        let (mut client, job) = server(move |socket| {
+            listed(socket, &[&before]);
+            let packet = breathing_packet([5, 2], [255, 0, 0, 0]);
+            expect(socket, 0, UPDATE_MODE, &packet);
+            report_data(socket, 0, &after);
+            silent(socket);
+        });
+        let result = change(&mut client, &example(), &settings, None, false).unwrap();
+        assert!(result.newly_saved.is_none());
         drop(client);
         job.join().unwrap();
     }
@@ -327,7 +361,7 @@ mod tests {
             report_data(socket, 0, &before);
             silent(socket);
         });
-        let result = change(&mut client, &example(), &settings, None);
+        let result = change(&mut client, &example(), &settings, None, true);
         assert_eq!(result.err(), Some(Error::NotConfirmed));
         drop(client);
         job.join().unwrap();
@@ -361,7 +395,7 @@ mod tests {
             report_data(socket, 0, &after);
             silent(socket);
         });
-        let result = change(&mut client, &example(), &draft, None).unwrap();
+        let result = change(&mut client, &example(), &draft, None, true).unwrap();
         assert!(result.newly_saved.is_none());
         drop(client);
         job.join().unwrap();
@@ -375,7 +409,7 @@ mod tests {
             listed(socket, &[&before, &before]);
             silent(socket);
         });
-        let result = change(&mut client, &example(), &settings, None);
+        let result = change(&mut client, &example(), &settings, None, true);
         assert_eq!(result.err(), Some(Error::Ambiguous));
         drop(client);
         job.join().unwrap();

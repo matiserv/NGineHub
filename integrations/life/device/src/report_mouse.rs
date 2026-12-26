@@ -40,7 +40,7 @@ struct Layout {
     rate: usize,
     levels: usize,
     buttons: usize,
-    button_count: usize,
+    button_names: &'static [MouseButton],
     dpi_step: u16,
     /// Najmniejsza i największa czułość, w krokach.
     dpi_steps: (u8, u8),
@@ -54,7 +54,18 @@ const G300: Layout = Layout {
     rate: 2,
     levels: 3,
     buttons: 8,
-    button_count: 9,
+    // Miejsca według rysunku myszy z programu Piper.
+    button_names: &[
+        MouseButton::Left,
+        MouseButton::Right,
+        MouseButton::Middle,
+        MouseButton::Extra(4),
+        MouseButton::Extra(5),
+        MouseButton::Extra(6),
+        MouseButton::Extra(7),
+        MouseButton::Extra(8),
+        MouseButton::Extra(9),
+    ],
     dpi_step: 250,
     dpi_steps: (1, 10),
     rates: &[125, 250, 500, 1000],
@@ -67,11 +78,37 @@ const G600: Layout = Layout {
     rate: 11,
     levels: 14,
     buttons: 31,
-    button_count: 20,
+    button_names: &[
+        MouseButton::Left,
+        MouseButton::Right,
+        MouseButton::Middle,
+        MouseButton::TiltLeft,
+        MouseButton::TiltRight,
+        MouseButton::Extra(6),
+        MouseButton::Extra(7),
+        MouseButton::Extra(8),
+        side(1),
+        side(2),
+        side(3),
+        side(4),
+        side(5),
+        side(6),
+        side(7),
+        side(8),
+        side(9),
+        side(10),
+        side(11),
+        side(12),
+    ],
     dpi_step: 50,
     dpi_steps: (4, 164),
     rates: &[125, 142, 166, 200, 250, 333, 500, 1000],
 };
+
+/// Klawisze na boku G600, w grze pod kciukiem.
+const fn side(number: u8) -> MouseButton {
+    MouseButton::Side { panel: 12, number }
+}
 
 /// Pola, które ma tylko G600.
 mod g600 {
@@ -115,10 +152,15 @@ impl Model {
         if self == Self::G600 {
             controls.extend(effect_controls(report));
         }
-        let presses: Vec<u32> = (0..layout.button_count)
+        let presses: Vec<u32> = (0..layout.button_names.len())
             .map(|n| press(&report[layout.buttons + n * 3..]))
             .collect();
-        controls.extend(button_controls(&presses, LEFT_CLICK, &self.actions()));
+        controls.extend(button_controls(
+            layout.button_names,
+            &presses,
+            LEFT_CLICK,
+            &self.actions(),
+        ));
 
         let empty = Settings::new(Storage::Device, Origin::Device);
         let mut settings = controls
@@ -157,9 +199,12 @@ impl Model {
                 Setting::Speed => {
                     report[g600::SECONDS] = g600::MOST_SECONDS + 1 - value as u8;
                 }
-                Setting::Button(MouseButton::Extra(place)) => {
-                    let start = layout.buttons + (usize::from(place) - 1) * 3;
-                    report[start..][..3].copy_from_slice(&value.to_be_bytes()[1..]);
+                Setting::Button(button) => {
+                    let mut names = layout.button_names.iter();
+                    if let Some(place) = names.position(|name| *name == button) {
+                        let start = layout.buttons + place * 3;
+                        report[start..][..3].copy_from_slice(&value.to_be_bytes()[1..]);
+                    }
                 }
                 _ => {}
             }
@@ -537,14 +582,15 @@ mod tests {
             assert_eq!(settings.number(Setting::ActiveDpiStage), Some(2));
             assert_eq!(settings.number(Setting::PollingRate), Some(1000));
             assert_eq!(settings.colour(Setting::Colour(1)), Some(Rgb(255, 0, 0)));
-            let left = Setting::Button(MouseButton::Extra(1));
+            let left = Setting::Button(MouseButton::Left);
             assert_eq!(settings.number(left), None);
         }
     }
 
     #[test]
     fn one_change_touches_only_its_own_bytes() {
-        let button = Setting::Button(MouseButton::Extra(2));
+        let button = Setting::Button(MouseButton::Right);
+        let thumb = Setting::Button(side(1));
         for (model, setting, value, bytes) in [
             (Model::G300, Setting::PollingRate, 250, vec![2]),
             (Model::G300, Setting::DpiStage(1), 750, vec![3]),
@@ -556,6 +602,7 @@ mod tests {
             (Model::G600, Setting::Effect, 2, vec![4]),
             (Model::G600, Setting::Speed, 15, vec![5]),
             (Model::G600, button, 0x17_0000, vec![34, 35, 36]),
+            (Model::G600, thumb, 0x04_0000, vec![55, 56, 57]),
         ] {
             let mouse = mouse(model);
             let old = mouse.profile(1).unwrap();

@@ -5,20 +5,20 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use ngine_core::hid::{HidDevice, HidResult};
+use ngine_core::layout::Element;
+use ngine_core::live::Frame;
 use ngine_oled::Bitmap;
 use steelngine_core::config::Rgb;
 use steelngine_core::keyboards::{self, APEX_7_TKL, Codes, Model};
-use steelngine_core::keys::KEYS;
 use steelngine_core::oled::KEYBOARD;
 use steelngine_core::packet::Packet;
 
-use super::{Line, Opened, Question, RETRY, open, plugged};
+use super::{Line, Opened, Present, Question, RETRY, Shown, open, plugged};
 
 const IDLE: Duration = Duration::from_secs(2);
 
 pub enum Command {
-    /// Pary: kod HID i kolor.
-    Colors(u16, Vec<(u8, Rgb)>),
+    Colors(u16, Frame),
     /// Klawiatura wraca do efektu ze swojej pamięci.
     Release,
     Screen(Option<Bitmap>),
@@ -26,14 +26,14 @@ pub enum Command {
     Quit,
 }
 
-pub fn spawn(present: impl Fn(Option<u16>) + Send + 'static) -> (Sender<Command>, JoinHandle<()>) {
+pub fn spawn(present: impl Fn(Present) + Send + 'static) -> (Sender<Command>, JoinHandle<()>) {
     let (tx, rx) = channel();
     let thread = thread::spawn(move || {
         loop {
             let model = plugged(keyboards::MODELS.iter().map(|m| m.pid)).and_then(keyboards::find);
             let device = model.and_then(|m| open(m.pid, m.interface, 0xffc0));
             if let (Some(model), Some(device)) = (model, device) {
-                present(Some(model.pid));
+                present(Some((model.pid, device.instance.clone())));
                 if serve(&device, model, &rx).is_ok() {
                     return;
                 }
@@ -67,7 +67,7 @@ fn serve(opened: &Opened, model: &Model, commands: &Receiver<Command>) -> HidRes
     } else {
         model.codes(None)
     };
-    let mut shown: Option<Vec<(u8, Rgb)>> = None;
+    let mut shown = Shown::new(Element::Keyboard, opened.instance.as_deref());
     // W pamięci ulotnej mogła zostać ostatnia klatka animacji.
     let mut repainted = false;
     let mut drawing = false;
@@ -104,11 +104,11 @@ fn serve(opened: &Opened, model: &Model, commands: &Receiver<Command>) -> HidRes
             }
         }
         if let Some(colors) = colors {
-            if shown.is_none() {
+            if shown.frame.is_none() {
                 line.send_all(&model.begin(codes))?;
             }
             line.send_all(&model.colors(&colors, codes))?;
-            shown = Some(colors);
+            shown.set(colors);
             repainted = true;
         }
         let next = if quit { Some(None) } else { screen };
@@ -119,7 +119,7 @@ fn serve(opened: &Opened, model: &Model, commands: &Receiver<Command>) -> HidRes
                 None => line.send_all(&model.screen(|x, y| bitmap.get(x, y)))?,
             }
         }
-        if (release || quit) && shown.take().is_some() {
+        if (release || quit) && shown.clear() {
             line.send_all(&model.release(codes).into_iter().collect::<Vec<_>>())?;
         }
         for question in questions {
@@ -134,7 +134,7 @@ fn serve(opened: &Opened, model: &Model, commands: &Receiver<Command>) -> HidRes
                 let _ = line.send_all(&resting(model, codes, question.still));
             }
             question.answer(&mut line);
-            if let Some(colors) = shown.as_ref().filter(|_| repaint) {
+            if let Some(colors) = shown.frame.as_ref().filter(|_| repaint) {
                 line.send_all(&model.begin(codes))?;
                 line.send_all(&model.colors(colors, codes))?;
             }
@@ -150,9 +150,7 @@ fn resting(model: &Model, codes: Codes, still: Option<Rgb>) -> Vec<Packet> {
     if let Some(packet) = model.release(codes) {
         return vec![packet];
     }
-    let color = still.unwrap_or_default();
-    let keys: Vec<_> = KEYS.iter().map(|key| (key.hid, color)).collect();
-    model.colors(&keys, codes)
+    still.map_or_else(Vec::new, |color| model.colors(&model.solid(color), codes))
 }
 
 /// Większość Apex nie ma polecenia oddania wyświetlacza jak stacja Nova.
@@ -176,6 +174,8 @@ mod tests {
         let apex_3 = keyboards::find(0x161a).unwrap();
         let packets = resting(apex_3, Codes::First, Some(Rgb(1, 2, 3)));
         assert_eq!(packets[0].bytes[..8], [0x0b, 0, 1, 2, 3, 1, 2, 3]);
+        assert_eq!(resting(apex_7, Codes::First, None).len(), 1);
+        assert!(resting(apex_3, Codes::First, None).is_empty());
     }
 
     #[test]

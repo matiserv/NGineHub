@@ -1,3 +1,5 @@
 {
-  "dark.summary": "Claviers et souris Dark Project : éclairage, touches, profils, DPI et switches magnétiques, enregistrés dans l’appareil."
+  "dark.summary": "Claviers et souris Dark Project : éclairage, touches, profils, DPI et switches magnétiques, enregistrés dans l’appareil.",
+  "dark.note.kd98": "Quand le programme rend l’éclairage, le clavier garde les dernières couleurs jusqu’à ce que vous y enregistriez un autre effet ou que vous le débranchiez.",
+  "dark.note.kd3b": "Quand le programme rend l’éclairage, le clavier garde les dernières couleurs jusqu’à ce que vous le débranchiez."
 }

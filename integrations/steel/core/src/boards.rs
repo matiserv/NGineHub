@@ -145,6 +145,10 @@ impl Adjustable for WithProfiles {
         save_profile(wire, number)
     }
 
+    fn has_profiles(&self) -> bool {
+        true
+    }
+
     fn select_profile(&self, wire: &mut dyn Wire, number: u8) -> Result<(), Error> {
         select_profile(wire, number)
     }

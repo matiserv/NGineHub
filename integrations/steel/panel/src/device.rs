@@ -7,10 +7,10 @@ use std::time::{Duration, Instant};
 
 use ngine_core::adapters::HardwareSnapshot;
 use ngine_core::device::{Connection, Error, Setting, Settings};
-use ngine_ui::device_panel::Device;
-use steelngine_core::nova;
+use ngine_core::t;
+use ngine_ui::device_panel::{Device, Lights};
 use steelngine_core::settings::{self, Action, Adjustable, Reading, Request, Values};
-use steelngine_core::{Command, Update};
+use steelngine_core::{Command, Update, catalog, lamps, mice, nova};
 
 /// Zapis profilu w starszej klawiaturze trwa kilka sekund.
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -21,6 +21,8 @@ pub fn connected() -> Vec<Device> {
     let found = scan.usb().iter().filter_map(|usb| {
         let device = crate::identify(usb.vid, usb.pid, usb.id.clone())?;
         Some(Device {
+            lights: lights(usb.pid),
+            note: note(usb.pid),
             kind: device.kind,
             name: device.name,
             instance: usb.id.clone(),
@@ -28,6 +30,35 @@ pub fn connected() -> Vec<Device> {
         })
     });
     found.collect()
+}
+
+fn lights(pid: u16) -> Option<Lights> {
+    let headset = headset_lights(pid);
+    let shape = match headset {
+        Some(model) => model.shape(),
+        None => catalog::lights(pid)?.1,
+    };
+    Some(Lights {
+        shape,
+        single_colour: mice::find(pid).is_some_and(|profile| profile.is_single_colour()),
+        still: headset.is_some(),
+    })
+}
+
+fn headset_lights(pid: u16) -> Option<&'static lamps::Model> {
+    lamps::find(pid).filter(|model| model.is_headset())
+}
+
+/// Uczciwa uwaga przy modelu, którego nie mieliśmy w ręku.
+fn note(pid: u16) -> String {
+    let has_mouse_lights = mice::find(pid).is_some_and(|profile| !profile.zones.is_empty());
+    let is_verified = catalog::is_verified(pid);
+    let notes = [
+        (!is_verified).then(|| t!("steel.mix.unverified")),
+        (is_verified && has_mouse_lights).then(|| t!("steel.mouse.reset")),
+        headset_lights(pid).map(|_| t!("steel.headset.static_only")),
+    ];
+    notes.into_iter().flatten().collect::<Vec<_>>().join(" ")
 }
 
 fn connection(pid: u16, instance: String) -> Option<Arc<dyn Connection>> {
@@ -46,7 +77,10 @@ impl EngineConnection {
             instance: self.instance.clone(),
             action,
         };
-        Ok(self.model.describe(&ask_engine(request)?))
+        let reading = ask_engine(request)?;
+        let mut settings = self.model.describe(&reading);
+        settings::mark_stored(&mut settings, &reading.stored);
+        Ok(settings)
     }
 }
 
@@ -56,7 +90,7 @@ impl Connection for EngineConnection {
     }
 
     fn write(&self, before: &Settings, after: &Settings) -> Result<Settings, Error> {
-        let changed = after.changed_from(before);
+        let changed = settings::to_write(before, after);
         if changed.is_empty() {
             return Ok(after.clone());
         }
@@ -132,6 +166,25 @@ mod tests {
         };
         let settings = model.describe(&Reading::default());
         assert_eq!(connection.write(&settings, &settings), Ok(settings.clone()));
+    }
+
+    #[test]
+    fn lights_are_offered_for_every_model_the_engine_can_stream_to() {
+        use ngine_core::lights::Shape;
+        let shape = |pid| lights(pid).map(|lights| lights.shape);
+        assert_eq!(shape(0x1618), Some(Shape::Keys { full: false }));
+        for (pid, count) in [(mice::RIVAL_5, 10), (0x150a, 2), (0x161a, 10)] {
+            assert_eq!(shape(pid).unwrap().spots().len(), count);
+        }
+        // Kolory słuchawek mogą trafiać do pamięci trwałej.
+        for (pid, still) in [(0x1250, true), (0x12ec, true), (0x150a, false)] {
+            assert_eq!(lights(pid).unwrap().still, still);
+        }
+        assert_eq!(shape(0x1250).unwrap().spots().len(), 2);
+        assert!(note(0x1250).ends_with(t!("steel.headset.static_only")));
+        assert_eq!(shape(nova::WIRELESS), None);
+        assert_eq!(note(0x1618), "");
+        assert!(!note(mice::RIVAL_5).is_empty() && !note(0x150a).is_empty());
     }
 
     #[test]

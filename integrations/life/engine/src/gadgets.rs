@@ -9,13 +9,18 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use lifengine_core::config::{Action, Macro, Profile, Rgb};
-use lifengine_core::gadget::{Dpi, Gadget, GadgetSettings, Kind};
+use lifengine_core::config::{Action, Macro, Profile};
+use lifengine_core::gadget::{Dpi, Gadget, GadgetSettings};
+use lifengine_core::lights;
+use lifengine_core::onboard::Onboard;
 use lifengine_core::{OnboardOrder, Reading, Update};
 use lifengine_device::gadget::{Session, Talk};
 use lifengine_device::hidpp::{Channel, Line, Port, ports};
 use ngine_core::desk::{SyncClock, SyncFrame};
+use ngine_core::keys::{KEYS, width};
 use ngine_core::layout::{Element, Layout};
+use ngine_core::lights::{Look, LooksCache, Renderer, Shape};
+use ngine_core::live::{Frame, Publisher};
 
 use crate::app::Event;
 use crate::copies;
@@ -27,7 +32,6 @@ const LOOK: Duration = Duration::from_secs(2);
 const PING: Duration = Duration::from_secs(5);
 const BATTERY: Duration = Duration::from_secs(60);
 const FRAME: Duration = Duration::from_millis(40);
-const PROFILE_CHECK: Duration = Duration::from_millis(250);
 
 type Settings = BTreeMap<String, GadgetSettings>;
 
@@ -117,6 +121,7 @@ struct Open {
 
 struct Active {
     session: Session<Line>,
+    light: Option<Light>,
     controls: Option<(Input, Presses)>,
     /// Ustawienia tego urządzenia i przypisania z wybranego zestawu.
     wanted: GadgetSettings,
@@ -126,49 +131,64 @@ struct Active {
     aim: Option<(u32, u16)>,
 }
 
-/// Ten sam identyfikator co w skanie huba, łącznie z numerem urządzenia
-/// za odbiornikiem. Dwie myszy tego samego modelu mogą mieć różne ustawienia.
-fn target<'a>(gadget: &'a Gadget, layout: &Layout) -> Option<(Element, Option<&'a str>)> {
-    let element = match gadget.kind {
-        Kind::Keyboard => Element::Keyboard,
-        Kind::Mouse => Element::Mouse,
-        Kind::Headset => Element::Headset,
-        Kind::Speaker => Element::Speakers,
-        _ => return None,
-    };
-    let id = (!gadget.instance.is_empty()).then_some(gadget.instance.as_str());
-    layout.includes(element, id).then_some((element, id))
+/// Diody jednego urządzenia i podgląd, z którego korzysta panel.
+struct Light {
+    element: Element,
+    shape: Shape,
+    /// Klucz zapisanego wyglądu i podglądu na żywo.
+    key: String,
+    preview: Publisher,
 }
 
-#[derive(Default)]
-struct Lighting {
-    /// Brak koloru oddaje sterowanie efektowi urządzenia lub kolorom klawiszy.
-    color: Option<Rgb>,
-    shared: bool,
-    animated: bool,
+impl Light {
+    fn new(gadget: &Gadget) -> Option<Self> {
+        let (element, shape) = lights::shape(gadget)?;
+        let key = lights::key(gadget)?;
+        Some(Self {
+            element,
+            shape,
+            preview: Publisher::new(&key),
+            key,
+        })
+    }
 }
 
-fn lighting(
+/// Czy wspólne światła biurka obejmują ten egzemplarz. Dwie myszy tego samego
+/// modelu mogą mieć różne ustawienia, a pusty identyfikator oznacza każdą.
+fn shares(element: Element, gadget: &Gadget, layout: &Layout) -> bool {
+    layout.includes(element, instance(gadget))
+}
+
+fn instance(gadget: &Gadget) -> Option<&str> {
+    (!gadget.instance.is_empty()).then_some(gadget.instance.as_str())
+}
+
+/// Wspólna klatka biurka w miejscach, w których leżą diody. `None`, gdy
+/// urządzenie nie bierze w niej udziału.
+fn shared_frame(
+    sync: &SyncFrame,
+    element: Element,
+    shape: &Shape,
     gadget: &Gadget,
-    settings: &GadgetSettings,
-    frame: Option<&SyncFrame>,
-    elapsed: Duration,
-) -> Lighting {
-    if let Some(frame) = frame
-        && let Some((element, id)) = target(gadget, &frame.layout)
-    {
-        return Lighting {
-            color: Some(frame.instance_color(element, id, 0.5)),
-            shared: true,
-            animated: frame.profile.animated() && frame.profile.brightness > 0.0,
-        };
+) -> Option<Frame> {
+    if !shares(element, gadget, &sync.layout) {
+        return None;
     }
-    let color = settings.local_frame(elapsed);
-    Lighting {
-        color,
-        shared: false,
-        animated: color.is_some(),
-    }
+    let at = |x, y| sync.instance_point(element, instance(gadget), x, y);
+    Some(match shape {
+        Shape::Keys { full } => {
+            let keys = KEYS.iter().filter(|key| *full || !key.is_numpad());
+            let place = |x: f32, row: u8| at(x / width(*full), f32::from(row) / 5.0);
+            Frame {
+                keys: keys.map(|key| (key.hid, place(key.x, key.row))).collect(),
+                ..Default::default()
+            }
+        }
+        lit => Frame {
+            zones: lit.spots().iter().map(|spot| at(spot.x, spot.y)).collect(),
+            ..Default::default()
+        },
+    })
 }
 
 struct Worker {
@@ -181,6 +201,9 @@ struct Worker {
     seen: Vec<Port>,
     open: Vec<Open>,
     told: Vec<Gadget>,
+    looks: LooksCache,
+    renderer: Renderer,
+    clock: Option<SyncClock>,
 }
 
 impl Worker {
@@ -194,14 +217,15 @@ impl Worker {
             seen: Vec::new(),
             open: Vec::new(),
             told: Vec::new(),
+            looks: LooksCache::default(),
+            renderer: Renderer::default(),
+            clock: None,
         }
     }
 
     fn run(&mut self, orders: &Receiver<Order>) {
         let (mut looked, mut pinged, mut measured) = (None, Instant::now(), Instant::now());
-        let mut clock = None;
-        let started = Instant::now();
-        let mut next_frame = started;
+        let mut next_frame = Instant::now();
         let mut pending = None;
         loop {
             // Podczas przeciągania suwaka liczy się tylko ostatnia zmiana.
@@ -262,7 +286,7 @@ impl Worker {
             }
             let listening = self.mode == Mode::Full && self.listen();
             if next_frame <= Instant::now() {
-                let interval = self.sync_lights(&mut clock, started.elapsed());
+                let interval = self.draw();
                 next_frame = Instant::now() + interval;
             }
             self.tell();
@@ -283,13 +307,8 @@ impl Worker {
                 }
             }
         }
-        let mode = self.mode;
         for active in self.active() {
-            if mode == Mode::Lights {
-                active.session.sync_color(None);
-            } else {
-                let _ = active.session.release();
-            }
+            let _ = active.session.release();
         }
     }
 
@@ -297,44 +316,59 @@ impl Worker {
         self.open.iter_mut().flat_map(|open| &mut open.active)
     }
 
-    /// Odczyt i zapis korzystają z istniejącego wątku HID++, bez tworzenia
-    /// drugiego właściciela kanału. Bez zgodnych urządzeń nie czytamy profilu.
-    fn sync_lights(&mut self, clock: &mut Option<SyncClock>, elapsed: Duration) -> Duration {
-        if !self.active().any(|a| a.session.can_sync()) {
-            // Błąd innej funkcji urządzenia mógł wyłączyć synchronizację
-            // w trakcie animacji. Nie zostawiamy wtedy jej ostatniej klatki.
-            if clock.is_some() {
-                for active in self.active() {
-                    active.session.sync_color(None);
-                    active.session.gadget.shared_active = false;
-                }
+    /// Wysyła klatkę każdemu urządzeniu, które przyjmuje kolory. Wspólne światła
+    /// biurka mają pierwszeństwo przed własnym wyglądem, a bez obu urządzenie
+    /// świeci samo. Zwraca przerwę do następnej klatki.
+    fn draw(&mut self) -> Duration {
+        let started = Instant::now();
+        let active = self.open.iter_mut().flat_map(|open| &mut open.active);
+        let mut lit: Vec<(&mut Session<Line>, &mut Light, Look)> = Vec::new();
+        for Active { session, light, .. } in active {
+            let Some(light) = light else { continue };
+            if session.can_sync() {
+                let look = self.looks.get(&light.key);
+                lit.push((session, light, look));
+            } else {
+                light.preview.publish(&Frame::default());
             }
-            *clock = None;
+        }
+        if lit.is_empty() {
+            self.clock = None;
+            // Bez odbiorców nie słuchamy dźwięku ani klawiszy.
+            self.renderer.step(std::iter::empty());
             return LOOK;
         }
         // Po usunięciu ostatniego urządzenia z mapy nie mierzymy dźwięku
         // ani nie śledzimy klawiszy, nawet jeśli synchronizacja jest włączona.
-        let frame = clock.get_or_insert_default().frame_if(|layout| {
-            self.active()
-                .any(|a| a.session.can_sync() && target(&a.session.gadget, layout).is_some())
+        let sync = self.clock.get_or_insert_default().frame_if(|layout| {
+            let mut lit = lit.iter();
+            lit.any(|(session, light, _)| shares(light.element, &session.gadget, layout))
         });
-        let mut animated = false;
-        for active in self.active() {
-            let session = &mut active.session;
-            let output = if session.can_sync() {
-                lighting(&session.gadget, &active.wanted, frame.as_ref(), elapsed)
-            } else {
-                Lighting::default()
-            };
-            if !output.shared && output.color.is_some() {
-                session.sync_local(&active.wanted, elapsed);
-            } else {
-                session.sync_color(output.color);
-            }
-            session.gadget.shared_active = output.shared && session.gadget.error.is_none();
-            animated |= output.animated;
+        let shared: Vec<Option<Frame>> = lit
+            .iter()
+            .map(|(session, light, _)| {
+                let sync = sync.as_ref()?;
+                shared_frame(sync, light.element, &light.shape, &session.gadget)
+            })
+            .collect();
+        let own = lit.iter().zip(&shared);
+        let own = own.filter(|(_, shared)| shared.is_none());
+        let own = own.map(|((.., look), _)| &look.lighting);
+        self.renderer.step(own.clone());
+        let mut delay = Renderer::delay(own);
+        let moving = |sync: &SyncFrame| sync.profile.animated() && sync.profile.brightness > 0.0;
+        if shared.iter().any(Option::is_some) && sync.as_ref().is_some_and(moving) {
+            delay = FRAME;
         }
-        if animated { FRAME } else { PROFILE_CHECK }
+        for ((session, light, look), shared) in lit.into_iter().zip(shared) {
+            let (element, shape) = (light.element, &light.shape);
+            let frame = shared.or_else(|| self.renderer.paint(element, shape, &look));
+            let shown = session.show_frame(frame.as_ref());
+            let frame = frame.filter(|_| shown).unwrap_or_default();
+            light.preview.publish(&frame);
+        }
+        // Wolne łącze dostaje tyle czasu na przyciski, ile zajęła mu klatka.
+        delay.max(started.elapsed())
     }
 
     fn change(&mut self, settings: Settings, macros: Vec<Macro>) {
@@ -431,6 +465,9 @@ impl Worker {
             }
             let had_devices = !open.active.is_empty();
             open.active.retain(|active| active.session.alive());
+            for active in &mut open.active {
+                active.session.retry_lights();
+            }
             // Szybkie wypięcie i wpięcie może nie zmienić listy ścieżek
             // między skanami, ale dotychczasowe uchwyty są już nieważne.
             if open.reopen || (had_devices && open.active.is_empty()) {
@@ -517,6 +554,7 @@ impl Worker {
 impl Active {
     fn new(session: Session<Line>) -> Self {
         Self {
+            light: Light::new(&session.gadget),
             session,
             controls: None,
             wanted: GadgetSettings::default(),
@@ -599,7 +637,9 @@ impl Active {
                 .dpi
                 .as_ref()
                 .map_or(0, |dial| dial.value);
-            let Some(next) = self.wanted.step(now, *dpi) else {
+            let onboard = self.session.gadget.onboard.as_ref();
+            let profile = onboard.and_then(Onboard::current);
+            let Some(next) = self.wanted.step(now, *dpi, profile) else {
                 continue;
             };
             if *dpi == Dpi::Aim {
@@ -648,19 +688,26 @@ impl Active {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lifengine_core::gadget::{Effect, Light};
+    use lifengine_core::config::Rgb;
+    use lifengine_core::gadget::{Effect, Kind};
     use ngine_core::desk::{SyncMode, SyncProfile};
 
-    #[test]
-    fn only_visible_mice_share_rgb_and_each_recovers_its_own_background() {
-        let mouse = |id: &str| Gadget {
+    fn gadget(kind: Kind, instance: &str) -> Gadget {
+        Gadget {
             name: "G502".into(),
-            instance: id.into(),
-            kind: Kind::Mouse,
+            instance: instance.into(),
+            kind,
+            effects: vec![Effect::Solid],
+            zones: vec![1, 2],
+            volatile_rgb: true,
             ..Default::default()
-        };
-        let left = mouse("receiver:1");
-        let right = mouse("receiver:2");
+        }
+    }
+
+    #[test]
+    fn only_devices_visible_on_the_map_share_the_desk_colours() {
+        let left = gadget(Kind::Mouse, "receiver:1");
+        let right = gadget(Kind::Mouse, "receiver:2");
         let mut layout = Layout::default();
         for gadget in [&left, &right] {
             layout.assign(Element::Mouse, &gadget.instance, &gadget.name);
@@ -676,36 +723,41 @@ mod tests {
             ..Default::default()
         };
         let mut frame = SyncFrame::new(profile, layout, vec![], 0);
-        let local = GadgetSettings {
-            managed: true,
-            background: Rgb(64, 24, 8),
-            light: Some(Light {
-                effect: Effect::Breathe,
-                ..Default::default()
-            }),
-            ..Default::default()
+        let shown = |frame: &SyncFrame, gadget: &Gadget| {
+            let (element, shape) = lights::shape(gadget).unwrap();
+            shared_frame(frame, element, &shape, gadget)
         };
-        let off = GadgetSettings::default();
-        let visible = lighting(&left, &off, Some(&frame), Duration::ZERO);
-        assert_eq!(visible.color, Some(profile.color));
-        assert!(visible.shared && !visible.animated);
-        let hidden = lighting(&right, &local, Some(&frame), Duration::ZERO);
-        assert_eq!(hidden.color, Some(local.background));
-        assert!(!hidden.shared && hidden.animated);
-        assert_eq!(
-            lighting(&mouse("new"), &off, Some(&frame), Duration::ZERO).color,
-            None
-        );
-
+        let colour = vec![profile.color; 2];
+        assert_eq!(shown(&frame, &left).unwrap().zones, colour);
+        assert_eq!(shown(&frame, &right), None);
+        assert_eq!(shown(&frame, &gadget(Kind::Mouse, "new")), None);
         frame.layout.set_visible(slots[0], false);
         frame.layout.set_visible(slots[1], true);
-        assert_eq!(
-            lighting(&left, &off, Some(&frame), Duration::ZERO).color,
-            None
-        );
-        assert!(lighting(&right, &local, Some(&frame), Duration::ZERO).shared);
-        let restored = lighting(&right, &local, None, Duration::ZERO);
-        assert!(!restored.shared);
-        assert_eq!(restored.color, Some(local.background));
+        assert_eq!(shown(&frame, &left), None);
+        assert_eq!(shown(&frame, &right).unwrap().zones, colour);
+    }
+
+    #[test]
+    fn a_keyboard_shares_the_desk_colours_key_by_key() {
+        let mut board = gadget(Kind::Keyboard, "usb");
+        board.lamps = vec![4, 5];
+        let mut layout = Layout::default();
+        layout.assign(Element::Keyboard, &board.instance, &board.name);
+        let slot = layout.slots(Element::Keyboard).next().unwrap();
+        layout.set_visible(slot, true);
+        let profile = SyncProfile {
+            enabled: true,
+            mode: SyncMode::Solid,
+            brightness: 1.0,
+            color: Rgb(1, 2, 3),
+            ..Default::default()
+        };
+        let frame = SyncFrame::new(profile, layout, vec![], 0);
+        let (element, shape) = lights::shape(&board).unwrap();
+        let frame = shared_frame(&frame, element, &shape, &board).unwrap();
+        let expected = KEYS.iter().filter(|key| !key.is_numpad()).count();
+        assert_eq!(frame.keys.len(), expected);
+        assert_eq!(frame.key(4), Some(profile.color));
+        assert!(frame.zones.is_empty());
     }
 }

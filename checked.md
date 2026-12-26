@@ -17,10 +17,11 @@ Masz coś z tej listy? [Napisz, czy działa](https://github.com/matiserv/NGineHu
 | Logitech | 1 | 75 | 25 |
 | Razer | 0 | 271 | 55 |
 | Genesis | 0 | 11 | 17 |
-| Dark Project | 0 | 38 | 6 |
+| Dark Project | 0 | 39 | 5 |
 | Nubi | 0 | 13 | 0 |
+| Corsair | 0 | 105 | 15 |
 | ASUS | 0 | 117 | 9 |
-| GIGABYTE | 0 | 6 | 0 |
+| GIGABYTE | 0 | 9 | 0 |
 
 ## SteelSeries
 
@@ -112,12 +113,12 @@ Masz coś z tej listy? [Napisz, czy działa](https://github.com/matiserv/NGineHu
 
 ### Powinno działać
 
-- Klawiatury: ALU104, ALU104 (2.4 GHz), ALU104 Fuji V2 ISO, ALU104 Fuji V2 Wireless ISO, ALU104 ISO (2.4 GHz), ALU104 V2, ALU104 Wireless, ALU68A Relic, ALU68A Relic ISO, ALU68A Zenith, ALU68A Zenith (2.4 GHz), ALU68A Zenith ISO, ALU68A Zenith ISO (2.4 GHz), ALU68A Zenith Wireless, ALU68A Zenith Wireless ISO, ALU85A, ALU85A (2.4 GHz), ALU87 HE, ALU87 HE ISO, ALU87A, ALU87A Onionite V2 (2.4 GHz), ALU87A Onionite V2 Wireless, ALU87A Onionite Wireless, DP One 87, DP One 87 ISO, KD68B / KD83A / KD87A / KD104A, KD83A BFG Edition, KD87A BFG Edition, KD98A, KD98A Sunset, Terra Nostra V2, Terra Nova / Nostra, Terra Praesentis
+- Klawiatury: ALU104, ALU104 (2.4 GHz), ALU104 Fuji V2 ISO, ALU104 Fuji V2 Wireless ISO, ALU104 ISO (2.4 GHz), ALU104 V2, ALU104 Wireless, ALU68A Relic, ALU68A Relic ISO, ALU68A Zenith, ALU68A Zenith (2.4 GHz), ALU68A Zenith ISO, ALU68A Zenith ISO (2.4 GHz), ALU68A Zenith Wireless, ALU68A Zenith Wireless ISO, ALU85A, ALU85A (2.4 GHz), ALU87 HE, ALU87 HE ISO, ALU87A, ALU87A Onionite V2 (2.4 GHz), ALU87A Onionite V2 Wireless, ALU87A Onionite Wireless, DP One 87, DP One 87 ISO, KD3B, KD68B / KD83A / KD87A / KD104A, KD83A BFG Edition, KD87A BFG Edition, KD98A, KD98A Sunset, Terra Nostra V2, Terra Nova / Nostra, Terra Praesentis
 - Myszy: ME4 Wireless, Nexus, Nexus Ultra, Novus, Novus Onionite
 
 ### Tylko rozpoznawane
 
-- Klawiatury: ALU87A Onionite Wireless (2.4 GHz), ALU87B Gamma, KD3B, Terra Nostra, Terra Nova
+- Klawiatury: ALU87A Onionite Wireless (2.4 GHz), ALU87B Gamma, Terra Nostra, Terra Nova
 - Myszy: ME4 One Wired
 
 ## Nubi
@@ -125,6 +126,23 @@ Masz coś z tej listy? [Napisz, czy działa](https://github.com/matiserv/NGineHu
 ### Powinno działać
 
 - Klawiatury: NK68 CNC, NK68 HE, NK68 HE ISO, NK68 Pro, NK68 Pro (2.4 GHz), NK68 Pro ISO, NK68 Pro ISO (2.4 GHz), NK84, NK84 HE, NK84 HE ISO, NK84 ISO, NK87, NK87 HE
+
+## Corsair
+
+### Powinno działać
+
+- Klawiatury: K100 AIR Wireless, K100 RGB, K55 CORE RGB, K55 CORE RGB TKL, K55 RGB, K55 RGB PRO, K55 RGB PRO XT, K57 RGB Wireless, K60 PRO TKL RGB, K60 RGB PRO, K60 RGB PRO Low Profile, K60 RGB PRO SE, K63, K63 Wireless, K65 LUX RGB, K65 PLUS Wireless, K65 PRO MINI, K65 RGB, K65 RGB MINI, K65 RGB RAPIDFIRE, K68, K68 RGB, K70 CORE RGB, K70 CORE RGB TKL, K70 CORE RGB TKL Wireless, K70 LUX, K70 LUX RGB, K70 MAX, K70 PRO MINI Wireless, K70 PRO TKL, K70 RAPIDFIRE, K70 RGB, K70 RGB MK.2, K70 RGB MK.2 Low Profile, K70 RGB MK.2 SE, K70 RGB PRO, K70 RGB RAPIDFIRE, K70 RGB TKL, K70 RGB TKL CHAMPION SERIES, K95 RGB, K95 RGB PLATINUM, K95 RGB PLATINUM SE, K95 RGB PLATINUM XT, MAKR 75, STRAFE, STRAFE RGB, STRAFE RGB MK.2, VANGUARD 96, VANGUARD 96 Wireless, VANGUARD 99 AIR, VANGUARD PRO 96
+- Myszy: DARK CORE RGB PRO SE, DARKSTAR Wireless, GLAIVE RGB, GLAIVE RGB PRO, HARPOON RGB, HARPOON RGB PRO, HARPOON RGB Wireless, IRONCLAW RGB, IRONCLAW RGB Wireless, IRONCLAW SE Wireless, KATAR, KATAR PRO, KATAR PRO XT, M55, M55 RGB PRO, M65 PRO RGB, M65 RGB, M65 RGB ELITE, M65 RGB ULTRA, M65 RGB ULTRA Wireless, M75, M75 AIR, M75 Wireless, NIGHTSABRE Wireless, NIGHTSWORD RGB, SABRE PRO CHAMPION SERIES, SABRE RGB, SABRE RGB PRO, SABRE RGB PRO Wireless, SCIMITAR ELITE RGB, SCIMITAR ELITE Wireless, SCIMITAR ELITE Wireless SE, SCIMITAR PRO RGB, SCIMITAR RGB, SCIMITAR RGB ELITE, SLIPSTREAM
+- Podkładki: MM700 RGB, MM700 RGB 3XL, MM800 RGB POLARIS
+- Słuchawki: HS55 Wireless, HS70 PRO Wireless, HS70 Wireless, HS80 MAX Wireless, HS80 RGB Wireless, VIRTUOSO MAX Wireless, VIRTUOSO RGB Wireless, VIRTUOSO RGB Wireless SE, VIRTUOSO RGB Wireless XT, VOID, VOID ELITE RGB Wireless, VOID PRO RGB USB, VOID PRO RGB Wireless, VOID Wireless V2
+- Paski i akcesoria świetlne: ST100 RGB
+
+### Tylko rozpoznawane
+
+- Klawiatury: K70 RGB PRO Optical
+- Myszy: DARK CORE RGB PRO, DARK CORE RGB SE, HARPOON V2 Wireless, KATAR PRO V2, KATAR PRO Wireless, SLIPSTREAM V2
+- Słuchawki: HS80 RGB USB
+- Paski i akcesoria świetlne: Commander PRO, LS100, LT100, Lighting Node CORE, Lighting Node PRO, Obsidian 1000D, SPEC OMEGA RGB
 
 ## ASUS
 
@@ -148,6 +166,7 @@ Do tego karty graficzne, płyty główne z Aurą na USB, chłodzenia, stojaki i 
 
 - Klawiatury: AORUS 15BKF, AORUS 15BKF Backlight, AORUS 17X, AORUS 17X Backlight, AORUS K9 Optical
 - Myszy: AORUS M2
+- Paski i akcesoria świetlne: AORUS ATC800, AORUS C300 GLASS, AORUS WATERFORCE X II 360
 
 Do tego płyty główne i karty graficzne GIGABYTE oraz AORUS, których podświetlenie zna OpenRGB 1.1.
 

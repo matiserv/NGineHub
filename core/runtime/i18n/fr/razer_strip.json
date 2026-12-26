@@ -1,5 +1,5 @@
 {
-  "razer.strip.help": "Réglez le nombre de LED par port. Laissez les ports inutilisés à 0. Après l’enregistrement, ouvrez Éclairage pour vérifier les couleurs.",
+  "razer.strip.help": "Indiquez le nombre de LED reliées à chaque connecteur. Laissez 0 pour les connecteurs vides.",
   "razer.strip.channel": "Port {}",
   "razer.strip.less": "Retirer une LED",
   "razer.strip.more": "Ajouter une LED",
@@ -9,5 +9,6 @@
   "razer.strip.reset": "Tout remettre à zéro",
   "razer.strip.saved": "Réglages enregistrés pour ce contrôleur. Le hub les appliquera à l’actualisation de la session OpenRGB.",
   "razer.strip.read_failed": "Impossible de lire les réglages. Saisissez à nouveau le nombre de LED pour remplacer les valeurs enregistrées.",
-  "razer.strip.save_failed": "Impossible d’enregistrer les réglages. Vérifiez l’accès au dossier des données de l’application et réessayez."
+  "razer.strip.save_failed": "Impossible d’enregistrer les réglages. Vérifiez l’accès au dossier des données de l’application et réessayez.",
+  "razer.strip.tab": "Connecteurs"
 }

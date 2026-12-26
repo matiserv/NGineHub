@@ -1,13 +1,18 @@
 //! Klawiatury z firmware'em QMK: podświetlenie z trwałym zapisem przez Vial
-//! albo starsze VIA. Opis bajtów: docs/protocols/qmk.md.
+//! albo starsze VIA. Kolory na żywo są w `live`. Opis bajtów:
+//! docs/protocols/qmk.md.
 
-use std::sync::{Arc, Mutex};
+mod live;
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use hidapi::HidDevice;
 
 use crate::config::Rgb;
 use crate::device::{Choice, Connection, Error, Input, Origin, Setting, Settings, Storage, Unit};
 use crate::hid::{self, Collection};
+use crate::lights::Output;
 use crate::t;
 
 /// Każda klawiatura Vial ma ten znacznik w numerze seryjnym USB.
@@ -24,6 +29,8 @@ const SAVE_LIGHTING: u8 = 0x09;
 
 /// Podpolecenia podświetlenia VialRGB.
 mod vial_rgb {
+    pub const DIRECT: u16 = 1;
+    pub const SOLID: u16 = 2;
     pub const INFO: u8 = 0x40;
     pub const MODE: u8 = 0x41;
     pub const SUPPORTED: u8 = 0x42;
@@ -50,6 +57,31 @@ pub enum Firmware {
 
 type Report = [u8; REPORT];
 
+/// Klawiatury, którym program właśnie wysyła kolory, i ich własne
+/// podświetlenie. Panel pokazuje i zmienia właśnie je, a nie klatkę animacji.
+type Taken = BTreeMap<String, Light>;
+
+/// Windows oddaje odpowiedź każdemu otwartemu uchwytowi, więc panel i animacja
+/// rozmawiają na zmianę.
+fn turn() -> MutexGuard<'static, Taken> {
+    static BUS: Mutex<Taken> = Mutex::new(BTreeMap::new());
+    BUS.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Klawiatura po ponownym podłączeniu albo zmianie efektu klawiszami pokazuje
+/// już własne podświetlenie, więc dawny zapis nic nie znaczy.
+fn forget_stale(
+    taken: &mut Taken,
+    instance: &str,
+    firmware: Firmware,
+    port: &mut dyn Port,
+) -> Result<(), Error> {
+    if taken.contains_key(instance) && firmware.light(port)?.effect != firmware.live_effect() {
+        taken.remove(instance);
+    }
+    Ok(())
+}
+
 pub struct QmkKeyboard {
     firmware: Firmware,
     collection: Collection,
@@ -71,21 +103,33 @@ impl QmkKeyboard {
         }
     }
 
-    fn talk<T>(&self, action: impl FnOnce(&mut dyn Port) -> Result<T, Error>) -> Result<T, Error> {
-        static BUS: Mutex<()> = Mutex::new(());
-        let _turn = BUS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let device = self.collection.open(&self.instance)?;
-        action(&mut HidPort(device))
+    fn talk<T>(
+        &self,
+        action: impl FnOnce(&mut dyn Port, Option<&mut Light>) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        let mut taken = turn();
+        let mut port = HidPort(self.collection.open(&self.instance)?);
+        forget_stale(&mut taken, &self.instance, self.firmware, &mut port)?;
+        action(&mut port, taken.get_mut(&self.instance))
+    }
+
+    /// Otwiera klawiaturę do wysyłania kolorów na żywo. Sam odczyt układu diod
+    /// niczego jeszcze nie zmienia.
+    pub fn live(&self) -> Result<Box<dyn Output>, Error> {
+        let _turn = turn();
+        let port = HidPort(self.collection.open(&self.instance)?);
+        let lights = live::Live::new(self.firmware, port, self.instance.clone())?;
+        Ok(Box::new(lights))
     }
 }
 
 impl Connection for QmkKeyboard {
     fn read(&self) -> Result<Settings, Error> {
-        self.talk(|port| read(self.firmware, port))
+        self.talk(|port, taken| read(self.firmware, port, taken.copied()))
     }
 
     fn write(&self, before: &Settings, after: &Settings) -> Result<Settings, Error> {
-        self.talk(|port| write(self.firmware, port, before, after))
+        self.talk(|port, taken| write(self.firmware, port, taken, before, after))
     }
 }
 
@@ -99,8 +143,10 @@ struct HidPort(HidDevice);
 impl Port for HidPort {
     fn exchange(&mut self, request: Report) -> Result<Report, Error> {
         let packet = [&[0][..], &request].concat();
-        hid::send(&self.0, &packet, false).map_err(|_| Error::Unavailable)?;
         let mut reply = [0; REPORT];
+        // Zaległe odpowiedzi należą do drugiego uchwytu.
+        while matches!(self.0.read_timeout(&mut reply, 0), Ok(1..)) {}
+        hid::send(&self.0, &packet, false).map_err(|_| Error::Unavailable)?;
         match self.0.read_timeout(&mut reply, REPLY_TIME_MS) {
             Ok(REPORT) if reply[0] == request[0] => Ok(reply),
             Ok(0) | Err(_) => Err(Error::Unavailable),
@@ -167,8 +213,8 @@ impl Firmware {
         }
     }
 
-    /// Bez końcowego polecenia zmiana znika po odłączeniu zasilania.
-    fn save(self, port: &mut dyn Port, light: Light) -> Result<(), Error> {
+    /// Zmienia tylko pamięć roboczą, więc odłączenie zasilania cofa zmianę.
+    fn set(self, port: &mut dyn Port, light: Light) -> Result<(), Error> {
         match self {
             Self::Vial => {
                 let [low, high] = light.effect.to_le_bytes();
@@ -182,7 +228,6 @@ impl Firmware {
                     light.saturation,
                     light.value,
                 ]))?;
-                port.exchange(request(&[SAVE_LIGHTING])).map(drop)
             }
             Self::Via => {
                 for (id, value) in [
@@ -195,10 +240,26 @@ impl Firmware {
                     let packet = [SET_LIGHTING, via_rgb::CHANNEL, id, first, second];
                     port.exchange(request(&packet))?;
                 }
-                port.exchange(request(&[SAVE_LIGHTING, via_rgb::CHANNEL]))
-                    .map(drop)
             }
         }
+        Ok(())
+    }
+
+    /// Efekt, na którym widać kolory wysyłane przez program.
+    fn live_effect(self) -> u16 {
+        match self {
+            Self::Vial => vial_rgb::DIRECT,
+            Self::Via => vial_rgb::SOLID,
+        }
+    }
+
+    /// Zapisuje na stałe to, co jest w pamięci roboczej.
+    fn save(self, port: &mut dyn Port) -> Result<(), Error> {
+        let packet = match self {
+            Self::Vial => request(&[SAVE_LIGHTING]),
+            Self::Via => request(&[SAVE_LIGHTING, via_rgb::CHANNEL]),
+        };
+        port.exchange(packet).map(drop)
     }
 
     /// Najjaśniejsza wartość dozwolona przez firmware.
@@ -244,8 +305,8 @@ fn vial_effects(port: &mut dyn Port) -> Result<Vec<u16>, Error> {
         let [low, high] = last.to_le_bytes();
         let packet = [GET_LIGHTING, vial_rgb::SUPPORTED, low, high];
         let reply = port.exchange(request(&packet))?;
-        for pair in reply[2..].chunks_exact(2) {
-            let effect = u16::from_le_bytes([pair[0], pair[1]]);
+        for pair in reply[2..].as_chunks().0 {
+            let effect = u16::from_le_bytes(*pair);
             if effect == vial_rgb::END_OF_LIST {
                 return Ok(effects);
             }
@@ -257,7 +318,7 @@ fn vial_effects(port: &mut dyn Port) -> Result<Vec<u16>, Error> {
     }
 }
 
-fn read(firmware: Firmware, port: &mut dyn Port) -> Result<Settings, Error> {
+fn read(firmware: Firmware, port: &mut dyn Port, taken: Option<Light>) -> Result<Settings, Error> {
     let brightest = firmware.brightest(port)?;
     let options: Arc<[Choice]> = firmware
         .effects(port)?
@@ -269,7 +330,10 @@ fn read(firmware: Firmware, port: &mut dyn Port) -> Result<Settings, Error> {
             })
         })
         .collect();
-    let light = firmware.light(port)?;
+    let light = match taken {
+        Some(light) => light,
+        None => firmware.light(port)?,
+    };
     let percent = u32::from(light.value) * 100 / u32::from(brightest);
     Ok(Settings::new(Storage::Device, Origin::Device)
         .with(
@@ -298,11 +362,13 @@ fn read(firmware: Firmware, port: &mut dyn Port) -> Result<Settings, Error> {
 fn write(
     firmware: Firmware,
     port: &mut dyn Port,
+    taken: Option<&mut Light>,
     before: &Settings,
     after: &Settings,
 ) -> Result<Settings, Error> {
     let brightest = firmware.brightest(port)?;
-    let mut light = firmware.light(port)?;
+    let shown = firmware.light(port)?;
+    let mut light = taken.as_deref().copied().unwrap_or(shown);
     for setting in after.changed_from(before) {
         let number = after.number(setting).unwrap_or_default();
         match setting {
@@ -316,13 +382,20 @@ fn write(
             _ => {}
         }
     }
-    firmware.save(port, light)?;
+    firmware.set(port, light)?;
+    firmware.save(port)?;
     // Barwa i procenty mają w firmware mniejszą dokładność niż w panelu,
     // dlatego porównujemy wartości wysłane, a nie wyświetlane.
     if !firmware.light(port)?.matches(light) {
         return Err(Error::NotConfirmed);
     }
-    read(firmware, port)
+    let Some(taken) = taken else {
+        return read(firmware, port, None);
+    };
+    // Zapis bierze całą pamięć roboczą, więc animacja musiała na chwilę ustąpić.
+    *taken = light;
+    firmware.set(port, shown)?;
+    read(firmware, port, Some(light))
 }
 
 /// Zaokrągla w górę, żeby odczyt dał ten sam procent.
@@ -458,13 +531,13 @@ mod tests {
     #[test]
     fn a_saved_change_reaches_permanent_memory() {
         let mut keyboard = FakeKeyboard::new();
-        let before = read(Firmware::Vial, &mut keyboard).unwrap();
+        let before = read(Firmware::Vial, &mut keyboard, None).unwrap();
         assert_eq!(before.number(Setting::Brightness), Some(50));
         assert_eq!(before.colour(Setting::Colour(1)), Some(Rgb(255, 0, 0)));
         let mut after = before.clone();
         assert!(after.set(Setting::Effect, Value::Number(30)));
         assert!(after.set(Setting::Colour(1), Value::Colour(Rgb(0, 0, 255))));
-        write(Firmware::Vial, &mut keyboard, &before, &after).unwrap();
+        write(Firmware::Vial, &mut keyboard, None, &before, &after).unwrap();
         assert_eq!(keyboard.stored, [30, 0, 128, 171, 255, 100]);
         assert!(!after.set(Setting::Effect, Value::Number(1)));
     }
@@ -500,13 +573,13 @@ mod tests {
             values: [[0; 2], [255, 0], [1, 0], [128, 0], [0, 255]],
             saved: false,
         };
-        let before = read(Firmware::Via, &mut keyboard).unwrap();
+        let before = read(Firmware::Via, &mut keyboard, None).unwrap();
         // Stały kolor ma w Vial numer 2.
         assert_eq!(before.number(Setting::Effect), Some(2));
         let mut after = before.clone();
         assert!(after.set(Setting::Effect, Value::Number(0)));
         assert!(after.set(Setting::Brightness, Value::Number(60)));
-        write(Firmware::Via, &mut keyboard, &before, &after).unwrap();
+        write(Firmware::Via, &mut keyboard, None, &before, &after).unwrap();
         assert_eq!(keyboard.values[usize::from(via_rgb::EFFECT)][0], 0);
         assert!(keyboard.saved);
     }

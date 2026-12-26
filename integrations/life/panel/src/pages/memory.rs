@@ -8,6 +8,7 @@ use lifengine_core::config::Shortcut;
 use lifengine_core::gadget::Gadget;
 use lifengine_core::keys::{hid, hid_name};
 use lifengine_core::onboard::{Onboard, Press, Stored};
+use ngine_core::device::Setting;
 
 use super::buttons::named;
 use super::gadgets::layers;
@@ -100,7 +101,7 @@ const MEDIA: [(Press, &str); 6] = [
     (Press::Media(0xe2), "Wycisz dźwięk"),
 ];
 
-pub fn section(panel: &Panel, gadget: &Gadget, cx: &mut Cx) -> Option<AnyElement> {
+pub fn page(panel: &Panel, gadget: &Gadget, cx: &mut Cx) -> Option<gpui::Div> {
     let onboard = gadget
         .onboard
         .as_ref()
@@ -143,10 +144,7 @@ pub fn section(panel: &Panel, gadget: &Gadget, cx: &mut Cx) -> Option<AnyElement
             )
         })
         .collect();
-    let body = column()
-        .gap_4()
-        .child(divider())
-        .child(card_title(ngine_core::t!("life.memory.title")))
+    let body = card(ngine_core::t!("life.memory.title"))
         .child(hint(ngine_core::t!("life.memory.help")))
         .child(div().flex().flex_wrap().gap_2().children(names));
     let body = match draft {
@@ -172,7 +170,7 @@ pub fn section(panel: &Panel, gadget: &Gadget, cx: &mut Cx) -> Option<AnyElement
                 },
             ))
     });
-    Some(body.children(restore).into_any_element())
+    Some(body.children(restore))
 }
 
 /// Zmienia otwarty szkic.
@@ -241,19 +239,17 @@ fn editor(
     };
     let rows: Vec<_> = presses
         .iter()
+        .zip(onboard.names())
         .enumerate()
-        .map(|(n, press)| {
+        .map(|(n, (press, name))| {
             row()
                 .gap_3()
                 .min_w_0()
                 .child(
                     div()
                         .flex_none()
-                        .w(px(90.0))
-                        .child(SharedString::from(ngine_core::t!(
-                            "life.memory.button",
-                            n + 1
-                        ))),
+                        .w(px(120.0))
+                        .child(SharedString::from(Setting::Button(name).label())),
                 )
                 .child(
                     div()

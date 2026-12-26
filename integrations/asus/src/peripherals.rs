@@ -70,6 +70,8 @@ impl Peripheral {
             return None;
         }
         Some(Device {
+            lights: None,
+            note: String::new(),
             kind: self.kind,
             name: self.name.into(),
             instance: self.usb.id.clone(),

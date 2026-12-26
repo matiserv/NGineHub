@@ -1,3 +1,5 @@
 {
-  "dark.summary": "Dark-Project-Tastaturen und -Mäuse: Beleuchtung, Tastenbelegung, Profile, DPI und magnetische Schalter, im Gerät gespeichert."
+  "dark.summary": "Dark-Project-Tastaturen und -Mäuse: Beleuchtung, Tastenbelegung, Profile, DPI und magnetische Schalter, im Gerät gespeichert.",
+  "dark.note.kd98": "Gibt das Programm die Beleuchtung frei, behält die Tastatur die letzten Farben, bis du einen anderen Effekt darauf speicherst oder sie abziehst.",
+  "dark.note.kd3b": "Gibt das Programm die Beleuchtung frei, behält die Tastatur die letzten Farben, bis du sie abziehst."
 }

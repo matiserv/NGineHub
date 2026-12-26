@@ -98,6 +98,16 @@ pub fn selected_device(cx: &gpui::App) -> Option<&str> {
     cx.try_global::<Selection>()?.0.as_deref()
 }
 
+/// Model, który przy sterowaniu traci przyciski, świeci tylko własnym efektem.
+pub(crate) fn joins_desk(instance: &str, cx: &gpui::App) -> bool {
+    let Some(inventory) = cx.try_global::<Inventory>() else {
+        return true;
+    };
+    let mut reports = inventory.reports.iter();
+    let known = reports.find(|report| report.device.instance.as_deref() == Some(instance));
+    known.is_none_or(|report| report.device.shared_rgb)
+}
+
 struct Monitor {
     request: async_channel::Sender<bool>,
     _subscription: Option<ngine_core::hid::Watch>,

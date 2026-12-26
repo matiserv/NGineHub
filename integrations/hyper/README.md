@@ -70,15 +70,13 @@ Karty z ustawieniami są wspólne dla wszystkich marek. Przycisk **Zapisz** zapi
 - **Cloud Alpha 2 Wireless**: dźwięk i kolory klawiszy stacji.
 
 W pozostałych modelach zmiany działają do odłączenia. Panel mówi o tym wprost. Myszom bez
-opisanej pamięci program wysyła wybrane DPI po każdym podłączeniu. Efekty na żywo nigdy
-nie trafiają do pamięci. Szczegóły i źródła są w [przeglądzie](../../docs/review-hyper.md).
+opisanej pamięci program wysyła wybrane DPI po każdym podłączeniu. **Przywróć fabryczne**
+to wyłącza. Efekty na żywo nigdy nie trafiają do pamięci. Szczegóły i źródła są w [przeglądzie](../../docs/review-hyper.md).
 
 ### Kilka urządzeń tego samego modelu
 
 W hubie wybierz konkretną mysz, klawiaturę lub podkładkę na liście rozpoznanych urządzeń.
-W samodzielnym HyperNgine przy identycznych modelach pojawia się lista z numerami.
-Numer na liście może się zmienić po odłączeniu. Ustawienia DPI i RGB są przypisane
-do identyfikatora USB, a w pliku `hyperngine.ini` zapisujemy jego skrót.
+Ustawienia DPI i RGB są przypisane do identyfikatora USB.
 Starsze ustawienia wspólne dla modelu stanowią punkt wyjścia dla każdej sztuki.
 
 Bez numeru seryjnego Windows może wiązać profil z portem. Kabel i odbiornik radiowy
@@ -86,28 +84,17 @@ mają osobne identyfikatory i mogą pojawić się jako dwa wpisy. Jednoczesna ob
 kilku identycznych mikrofonów lub słuchawek pozostaje ograniczona do jednej sztuki
 ze względu na niezależne identyfikatory urządzeń audio w Windows.
 
-### Wspólne RGB i lokalne tło
+### Podświetlenie
 
-Wspólne RGB obejmuje tylko sprzęt widoczny na zapisanej mapie 2D. Ukrycie urządzenia
-przywraca jego lokalny tryb. Przy ustawieniu fabrycznym HyperNgine przestaje wysyłać
-kolory. Pokazanie urządzenia ponownie dołącza je do synchronizacji.
+Efekty, ich opcje, zapis i podgląd na żywo są wspólne dla wszystkich marek. HyperNgine podaje
+tylko rozmieszczenie diod i wysyła gotowe kolory. Wygląd każdej sztuki jest
+w `%LOCALAPPDATA%\NGineHub\lights.json`. Światła ze starszych wersji przechodzą tam
+z `hyperngine.ini` przy pierwszym podłączeniu urządzenia.
 
-W trybach oddychania, fali i Biurka możesz ustawić osobno kolor efektu i tła.
-Pasek pod nimi pokazuje jeden cykl lokalnej animacji. Kolory zapisują się w profilu
-urządzenia, także gdy jest ono chwilowo sterowane przez Wspólne RGB. Czarne tło
-zachowuje wygaszanie ze starszych profili. Jednobarwne diody nie mają wyboru barw.
-
-### Dwie strefy
-
-W panelu urządzenia wybierz stałe światło albo animację i włącz **Dwie strefy**.
-Na QuadCast 2 osobno przyciemnisz górę i dół czerwonego oświetlenia.
-W mikrofonach RGB ustawisz też dwa kolory. Na klawiaturze strefy odpowiadają
-lewej i prawej części. W pozostałych modelach podział wynika z mapy diod.
-Opcja jest dostępna na urządzeniach z diodami w obu częściach mapy.
-
-Główna jasność działa na obie strefy. Przy 50% jasności urządzenia oraz 50%
-jasności strefy ta część świeci na 25%. Wyciszenie mikrofonu wygasza obie.
-Ustawienia stref wracają po wyłączeniu wspólnego RGB.
+O kolorze decyduje kolejno: wyciszenie mikrofonu (gaśnie), Wspólne RGB, własny wygląd,
+a przy efekcie fabrycznym samo urządzenie. Uśpionym urządzeniom program niczego nie wysyła.
+Wspólne RGB obejmuje tylko sprzęt widoczny na zapisanej mapie 2D. QuadCast 2 ma czerwone
+diody, więc pokazuje natężenie efektu bez jego barwy.
 
 ## Czego brakuje
 
@@ -130,7 +117,8 @@ cargo test -p hyperngine
 Samodzielny program to `target/release/hyperngine.exe` w katalogu roboczym NGineHub.
 [Wspólny instalator](../../installer/setup.nsi) instaluje aplikacje dla bieżącego
 użytkownika. Przy aktualizacji zamyka panel poleceniem `hyperngine.exe --quit`.
-Autostart włącza się w panelu. Obie wersje korzystają z pliku `hyperngine.ini`
+Autostart włącza się na karcie marki w hubie albo w ustawieniach programu.
+Obie wersje korzystają z pliku `hyperngine.ini`
 obok programów.
 
 Jeśli linker zgłasza `LNK1104`, ścieżka projektu jest za długa dla Windows (limit 260 znaków).
@@ -149,9 +137,9 @@ Przenieś projekt płycej albo ustaw `CARGO_TARGET_DIR` na krótki katalog.
 | `src/hid.rs` | podłączanie i rozmowa z urządzeniami |
 | `src/lighting.rs` | wysyłka klatek z efektami rdzenia |
 | `src/audio.rs` | czułość i głośność przez Windows Core Audio |
-| `src/config.rs` | plik ustawień obok programu, autostart |
+| `src/config.rs`, `src/migration.rs` | plik ustawień obok programu i światła ze starszych wersji |
 | `src/hub.rs` | wspólny stan wszystkich urządzeń |
-| `src/ui.rs`, `src/tray.rs` | edytor świateł na żywo i zasobnik |
+| `src/tray.rs` | zasobnik |
 | `../../core/ui/` | wspólny panel, kontrolki i ikony |
 | `../../installer/` | wspólny instalator NSIS |
 

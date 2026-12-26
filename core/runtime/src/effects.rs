@@ -7,6 +7,7 @@ use crate::config::{Axis, Effect, Lighting, Palette, Rgb, Tint};
 use crate::desk;
 use crate::keys::{KEYS, width};
 use crate::layout::Element;
+use crate::lights::{Board, Spot, spots_of};
 use crate::moment::{Moment, Spark};
 use crate::noise::rnd;
 
@@ -519,6 +520,45 @@ pub fn keys(
             ))
         })
         .collect()
+}
+
+/// Diody w dowolnych miejscach klawiatury. Wzór układa się tak samo jak na
+/// klawiszach. Klawiatura z kilkoma strefami reaguje na każdy klawisz, bo
+/// odpowiada wtedy najbliższa dioda.
+pub fn points(lighting: &Lighting, now: &Moment, board: Board, spots: &[Spot]) -> Option<Vec<Rgb>> {
+    let sample = Sample::local(now, lighting.effect);
+    let mut heat = vec![0f32; spots.len()];
+    let mut favourite = vec![0; spots.len()];
+    for (n, key) in KEYS.iter().enumerate() {
+        if now.heat[n] == 0. && now.usage[n] == 0. {
+            continue;
+        }
+        for at in spots_of(board, spots, key) {
+            heat[at] = heat[at].max(now.heat[n]);
+            if now.usage[n] >= now.usage[favourite[at]] {
+                favourite[at] = n;
+            }
+        }
+    }
+    let lit = |(n, spot): (usize, &Spot)| {
+        let (u, v) = board.grid((spot.x, spot.y));
+        let seed = if lighting.effect == Effect::Usage {
+            u32::from(KEYS[favourite[n]].hid)
+        } else {
+            2000 + n as u32
+        };
+        let at = Place {
+            x: spot.x,
+            y: 1.0 - spot.y,
+            u,
+            v,
+            middle: board.grid((0.5, 0.5)),
+            seed,
+            flat: false,
+        };
+        color(lighting, &at, heat[n], &now.presses, sample)
+    };
+    spots.iter().enumerate().map(lit).collect()
 }
 
 /// Strefy leżące w podanych miejscach, od 0.0 z przodu do 1.0 z tyłu.

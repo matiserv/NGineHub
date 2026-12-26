@@ -11,11 +11,14 @@ NubiNgine odczytuje ustawienia klawiatur Nubi i zapisuje je w ich pamięci. Po z
 | NK87 | `0C45:8016` | jak NK68 Pro, ale światło jest tylko białe |
 | NK68 CNC | dowolny numer ze znacznikiem Vial | podświetlenie |
 
+NK68 CNC przyjmuje też wspólne efekty z programu. Kolory idą do pamięci roboczej, a po wyłączeniu wraca poprzedni efekt. Pozostałe modele zostają przy efektach zapisanych w klawiaturze, bo nikt nie sprawdził, czy kolory na żywo omijają w nich pamięć.
+
 Listę nazw USB zawiera [katalog](../integrations/nubi/src/catalog.rs). Protokoły opisują [SONiX](protocols/sonix.md) i [QMK](protocols/qmk.md).
 
 ## Ograniczenia
 
 - Działanie sprawdziliśmy na klawiaturach udawanych w testach. Nie mieliśmy fizycznego egzemplarza.
+- Kolory na żywo w NK68 CNC powstały według kodu Vial i czekają na próbę. Działają tylko wtedy, gdy oprogramowanie klawiatury ma tryb bezpośredni.
 - Punkt zadziałania i Rapid Trigger ustawiasz dla wszystkich klawiszy naraz. Zapis zastępuje wartości nadane wcześniej pojedynczym klawiszom.
 - Makra, kolory pojedynczych klawiszy, DKS i Mod Tap pozostają w pamięci bez zmian. Zmienisz je w konfiguratorze producenta.
 - Klawisza Fn nie można przypisać na nowo, żeby nie stracić dostępu do jego warstwy.

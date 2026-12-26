@@ -18,6 +18,7 @@ members = [
     "integrations/life/panel",
     "integrations/life/probe",
     "integrations/asus",
+    "integrations/corsair",
     "integrations/dark",
     "integrations/genesis",
     "integrations/hyper",

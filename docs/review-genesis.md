@@ -26,6 +26,12 @@ Gdy urządzenie nie oddaje ustawień, program pamięta ostatni własny zapis w `
 
 Panel ostrzega o tym przy trzech ostatnich.
 
+## Dlaczego nie ma kolorów z programu
+
+Wspólne efekty wysyłamy tylko wtedy, gdy nie zapisują pamięci urządzenia. Żaden model Genesis nie spełnia dziś tego warunku albo nikt tego nie sprawdził.
+
+Thor 230 ma wprawdzie ulotne klatki kolorów (raport `08`), ale widać je tylko w trybie statycznym. Jego włączenie zostaje w pamięci i zastępuje zapisany efekt oraz ustawienia pozostałych. Poprzednich nie da się odczytać ani przywrócić, a wspólne RGB robiłoby to bez pytania. Nie dodawaj tej obsługi, dopóki ktoś nie znajdzie sposobu bez zapisu. Kolory klawiszy z raportu `06 09` też trafiają do pamięci trwałej.
+
 ## Skutki uboczne zapisu
 
 - Thor 303 TKL przyjmuje efekt tylko z całą tabelą klawiszy. Zapis najpewniej przywraca fabryczne działanie klawiszy zmienionych w programie Genesis.
@@ -52,7 +58,7 @@ Thor 300 RGB nie ma pewniejszego znaku. Pod numerem `258A:0090` widziano też kl
 
 | Model | Powód |
 | --- | --- |
-| Thor 230 | zapis wymaga bloków, których znaczenia nikt nie opisał |
+| Thor 230 | kolory z programu nadpisałyby zapisany efekt, a zapis ustawień wymaga bloków, których w całości nikt nie opisał |
 | Thor 210 RGB | źródło wysyła przypadkowe bajty i nie wie, czy zapis jest trwały |
 | Thor 303 `331A:5018`, `331A:500D`, `331A:5019` | nikt nie sprawdził, czy mają protokół Thora 303 TKL |
 | Thor 230 Lite, 300 bez RGB, 404 `331A:5035`, 660 | brak opisu protokołu |
@@ -71,6 +77,7 @@ Modeli `331A:5001`, `5002`, `5008`, `550B` i `5519` nie znamy, więc panel podaj
 - [mjolnir](https://github.com/baierjan/mjolnir) (MIT), Thor 300 RGB.
 - [Genesis-Thor-303-TKL-Linux](https://github.com/DanFormerly/Genesis-Thor-303-TKL-Linux) (MIT), sprawdzony po odłączeniu klawiatury. Z niego pochodzi tabela klawiszy.
 - [thor-404-controller](https://github.com/rrivvi/thor-404-controller) (Unlicense), sprawdzony na `331A:501C`, oraz [404tkl-rust](https://github.com/Zenypher/404tkl-rust), który opisuje te same pakiety na `331A:501B`.
+- [thor230-rgb](https://github.com/tparzonka/thor230-rgb), opis protokołu Thora 230 sprawdzony przez autora na klawiaturze. Na nim opiera się decyzja, żeby jej światłami nie sterować.
 - [Wireless-Device-Battery-Monitor](https://github.com/ferloom/Wireless-Device-Battery-Monitor) i [battery-hub](https://github.com/battery-hub/battery-hub), bateria. Zircon 500 G2 i 660 Pro nie były sprawdzone.
 
 ## Ograniczenia

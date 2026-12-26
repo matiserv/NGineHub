@@ -6,17 +6,15 @@ mod protocol;
 
 use std::sync::Arc;
 
-use gpui::{AnyView, App};
 use ngine_core::{adapters::UsbInstance, device::Connection, hid};
-use ngine_ui::device_panel::{self, Device};
+use ngine_ui::device_panel::Device;
 
 use crate::detect;
 use connection::RazerDevice;
 
-pub(crate) fn mount(category: Option<&str>, cx: &mut App) -> Option<AnyView> {
+pub(crate) fn connected() -> Vec<Device> {
     // Sama lista węzłów PnP nie otwiera uchwytów urządzeń.
-    let devices = hid::usb_instances().iter().filter_map(device).collect();
-    device_panel::embed(devices, category, cx)
+    hid::usb_instances().iter().filter_map(device).collect()
 }
 
 /// Model ma opisany protokół ustawień.
@@ -33,6 +31,8 @@ fn device(usb: &UsbInstance) -> Option<Device> {
         return None;
     }
     Some(Device {
+        lights: None,
+        note: String::new(),
         kind: model.kind,
         name: format!("Razer {}", model.name),
         instance: usb.id.clone(),

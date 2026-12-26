@@ -1,0 +1,266 @@
+//! Światła jednego urządzenia: zapisany wygląd i kolory widoczne na rysunku.
+
+use std::time::{Duration, Instant};
+
+use ngine_core::{
+    config::Rgb,
+    desk::ProfileCache,
+    device::LightZone,
+    keys::Key,
+    layout::{Element, LayoutCache},
+    lights::{self, Board, Look, LooksCache, Renderer, Shape, Spot},
+    live::{self, Frame},
+};
+
+use super::{Device, Lights};
+use crate::{artwork::Artwork, lighting::Samples};
+
+/// Przeciąganie suwaka zmienia wygląd co klatkę, a plik zapisujemy rzadziej.
+const BETWEEN_SAVES: Duration = Duration::from_millis(150);
+
+/// Skąd pochodzą kolory na rysunku.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Source {
+    /// Dokładnie te kolory dostaje teraz urządzenie.
+    Live,
+    /// Sterownik jeszcze nic nie wysłał, więc strona liczy efekt sama.
+    Simulated,
+    /// Urządzenie pokazuje efekt ze swojej pamięci.
+    Alone,
+}
+
+pub(super) struct Light {
+    /// Wspólny klucz zapisu i klatek na żywo.
+    pub key: String,
+    pub element: Element,
+    pub lights: Option<Lights>,
+    pub look: Look,
+    pub source: Source,
+    pub frame: Frame,
+    pub samples: Samples,
+    pub brush: Rgb,
+    pub erasing: bool,
+    pub save_failed: bool,
+    /// Kolory nadaje wspólne RGB, więc własny efekt czeka.
+    pub is_shared: bool,
+    /// Czy wspólne RGB w ogóle wysyła kolory temu urządzeniu.
+    pub joins_desk: bool,
+    /// Zapis, o którym strona jeszcze nie powiadomiła sterowników.
+    pub just_saved: bool,
+    instance: String,
+    profile: ProfileCache,
+    layout: LayoutCache,
+    renderer: Renderer,
+    dirty: bool,
+    saved: Instant,
+    file: LooksCache,
+    /// Ostatni wygląd odczytany z pliku.
+    seen: Look,
+}
+
+pub(super) fn key(device: &Device) -> String {
+    lights::key(device.kind.art(), &device.instance)
+}
+
+/// Strefa bez nazwy ma numer od 1.
+pub(super) fn zone_name(index: usize, spot: &Spot) -> LightZone {
+    spot.name
+        .unwrap_or(LightZone::Extra((index + 1).min(255) as u8))
+}
+
+impl Light {
+    pub fn new(device: &Device) -> Self {
+        let key = key(device);
+        let look = lights::load(&key).unwrap_or_default();
+        Self {
+            seen: look.clone(),
+            look,
+            file: LooksCache::default(),
+            key,
+            element: device.kind.art(),
+            lights: device.lights.clone(),
+            source: Source::Alone,
+            frame: Frame::default(),
+            samples: Samples::default(),
+            brush: Rgb(255, 60, 0),
+            erasing: false,
+            save_failed: false,
+            is_shared: false,
+            joins_desk: true,
+            just_saved: false,
+            instance: device.instance.clone(),
+            profile: ProfileCache::default(),
+            layout: LayoutCache::default(),
+            renderer: Renderer::default(),
+            dirty: false,
+            saved: Instant::now(),
+        }
+    }
+
+    /// Czy efektami tego urządzenia steruje program.
+    pub fn has_editor(&self) -> bool {
+        self.lights.is_some()
+    }
+
+    pub fn change(&mut self, change: impl FnOnce(&mut Look)) {
+        let before = self.look.clone();
+        change(&mut self.look);
+        self.dirty |= self.look != before;
+    }
+
+    pub fn save(&mut self) {
+        if !self.dirty {
+            return;
+        }
+        self.saved = Instant::now();
+        self.save_failed = lights::save(&self.key, &self.look).is_err();
+        self.just_saved = !self.save_failed;
+        // Nieudany zapis ponawia następna klatka.
+        self.dirty = self.save_failed;
+    }
+
+    /// Nowe kolory rysunku i próbek. Zwraca, czy jest co rysować.
+    pub fn step(&mut self, gallery: bool) -> bool {
+        if self.dirty && self.saved.elapsed() >= BETWEEN_SAVES {
+            self.save();
+        }
+        if gallery {
+            self.samples.step();
+        }
+        // Sterownik przenosi wygląd ze starszej wersji dopiero po wykryciu
+        // sprzętu, czasem już po otwarciu strony.
+        let written = self.file.current().get(&self.key);
+        if let Some(written) = written.filter(|written| **written != self.seen) {
+            self.seen = written.clone();
+            if !self.dirty {
+                self.look = written.clone();
+            }
+        }
+        let is_shared = self.lights.is_some() && self.joins_desk && self.follows_desk();
+        let (source, frame) = self.colours();
+        let changed = source != self.source || frame != self.frame || is_shared != self.is_shared;
+        self.is_shared = is_shared;
+        self.source = source;
+        self.frame = frame;
+        changed || gallery
+    }
+
+    fn follows_desk(&mut self) -> bool {
+        let profile = self.profile.current();
+        let takes_part = profile.pc || !crate::sync::is_built_in(self.element);
+        profile.enabled
+            && takes_part
+            && self
+                .layout
+                .current()
+                .includes(self.element, Some(&self.instance))
+    }
+
+    fn colours(&mut self) -> (Source, Frame) {
+        if let Some(frame) = live::latest(&self.key).filter(|frame| !frame.is_empty()) {
+            return (Source::Live, frame);
+        }
+        let painted = self
+            .lights
+            .as_ref()
+            .filter(|_| self.look.is_ours())
+            .and_then(|lights| {
+                self.renderer.step(std::iter::once(&self.look.lighting));
+                self.renderer.paint(self.element, &lights.shape, &self.look)
+            });
+        painted.map_or((Source::Alone, Frame::default()), |frame| {
+            (Source::Simulated, frame)
+        })
+    }
+
+    /// Światła do narysowania na urządzeniu innym niż klawiatura z diodą pod
+    /// każdym klawiszem.
+    pub fn spots(&self, artwork: Option<&Artwork>) -> Vec<((f32, f32), Rgb)> {
+        let Some(lights) = &self.lights else {
+            return Vec::new();
+        };
+        lights
+            .shape
+            .spots()
+            .iter()
+            .enumerate()
+            .zip(&self.frame.zones)
+            .map(|((n, spot), colour)| {
+                let own = artwork.and_then(|artwork| artwork.zone(zone_name(n, spot)));
+                let place = own.map_or((spot.x, spot.y), |place| (place.x, place.y));
+                (place, *colour)
+            })
+            .collect()
+    }
+
+    pub fn board(&self) -> Board {
+        self.lights
+            .as_ref()
+            .map_or(Board::FULL, |lights| lights.shape.board_size())
+    }
+
+    /// Kolor klawisza: własna dioda albo najbliższa strefa klawiatury.
+    pub fn on_key(&self, key: &Key) -> Option<Rgb> {
+        self.frame.key(key.hid).or_else(|| {
+            let zone = *self.lights.as_ref()?.shape.spots_of(key).first()?;
+            self.frame.zones.get(zone).copied()
+        })
+    }
+
+    /// Klawiatura bez diody pod każdym klawiszem maluje całą jego strefę.
+    pub fn paint_key(&mut self, key: &Key) {
+        let zones = match self.lights.as_ref().map(|lights| &lights.shape) {
+            None => return,
+            Some(Shape::Keys { .. }) => None,
+            Some(shape) => Some(shape.spots_of(key)),
+        };
+        let colour = (!self.erasing).then_some(self.brush);
+        match zones {
+            Some(zones) => {
+                for zone in zones {
+                    self.paint_zone(zone as u16);
+                }
+            }
+            None => self.change(|look| {
+                match colour {
+                    Some(colour) => look.keys.insert(key.hid, colour),
+                    None => look.keys.remove(&key.hid),
+                };
+            }),
+        }
+    }
+
+    pub fn is_painted(&self, key: &Key) -> bool {
+        self.look.keys.contains_key(&key.hid)
+            || self.lights.as_ref().is_some_and(|lights| {
+                let zones = lights.shape.spots_of(key);
+                zones
+                    .iter()
+                    .any(|zone| self.look.zones.contains_key(&(*zone as u16)))
+            })
+    }
+
+    /// Diody bez klawisza, np. pasek pod klawiaturą, gdy pozostałe go mają.
+    pub fn loose_zones(&self) -> Vec<usize> {
+        let spots = self
+            .lights
+            .as_ref()
+            .map_or(&[][..], |lights| lights.shape.spots());
+        if spots.iter().all(|spot| spot.key.is_none()) {
+            return Vec::new();
+        }
+        (0..spots.len())
+            .filter(|n| spots[*n].key.is_none())
+            .collect()
+    }
+
+    pub fn paint_zone(&mut self, zone: u16) {
+        let colour = (!self.erasing).then_some(self.brush);
+        self.change(|look| {
+            match colour {
+                Some(colour) => look.zones.insert(zone, colour),
+                None => look.zones.remove(&zone),
+            };
+        });
+    }
+}

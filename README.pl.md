@@ -37,7 +37,7 @@
 
 ## Sprzęt
 
-Wybierz urządzenie w bocznym menu. Jeśli podłączysz kilka urządzeń tej samej marki, możesz przełączać się między nimi. Każdą z dziesięciu integracji możesz też uruchomić osobno. W tabeli znajdziesz opisy obsługiwanych modeli i ograniczeń.
+Wybierz urządzenie w bocznym menu. Jeśli podłączysz kilka urządzeń tej samej marki, możesz przełączać się między nimi. Każdą z jedenastu integracji możesz też uruchomić osobno. W tabeli znajdziesz opisy obsługiwanych modeli i ograniczeń.
 
 | Marka | Integracja | Osobny program | Zakres obsługi |
 | --- | --- | --- | --- |
@@ -48,6 +48,7 @@ Wybierz urządzenie w bocznym menu. Jeśli podłączysz kilka urządzeń tej sam
 | GIGABYTE / AORUS | GigaNgine | `gigabyte.exe` | [Płyty główne, karty graficzne i kontrolery RGB](docs/review-gigabyte.md) |
 | Gainward / Palit | GainNgnie | `gainward.exe` | [Pomiary GPU, oznaczenie modelu i podświetlenie](docs/review-gainward.md) |
 | ASUS / ROG / TUF Gaming | AsuNgine | `asus.exe` | [Myszy, klawiatury, słuchawki i podzespoły](docs/review-asus.md) |
+| Corsair | CorsNgine | `corsair.exe` | [Myszy, klawiatury, słuchawki i podkładki](docs/review-corsair.md) |
 | Genesis | GeneNgine | `genesis.exe` | [Myszy, klawiatury i zestawy audio](docs/review-genesis.md) |
 | Dark Project | DarkNgine | `dark.exe` | [Klawiatury z własną pamięcią](docs/review-dark.md) |
 | Nubi | NubiNgine | `nubi.exe` | [Klawiatury z własną pamięcią](docs/review-nubi.md) |
@@ -145,11 +146,9 @@ Pasek na mapie wskazuje zdrowie gracza (`HEALTH`, `HP`, `PLAYER_HEALTH`, `PLAYER
 <details>
 <summary><strong>Podświetlenie Razer, GIGABYTE i Gainward</strong></summary>
 
-[RazeNGine](docs/review-razer.md) uruchamia prywatną sesję OpenRGB tylko gdy synchronizacja obejmuje obsługiwane peryferia Razer lub użytkownik wybierze sterowanie ręczne. Przełącznik **Wspólne RGB → Urządzenia → Dołącz podzespoły PC** dotyczy płyty, GPU i RAM. Dla klawiatur z matrycą kontrolera hub wykorzystuje położenie każdej diody. Przy braku geometrii rozkłada diody wzdłuż dłuższej osi urządzenia.
+Światła łączą się same, razem ze startem programu. Jeśli działa już Twój OpenRGB z włączonym serwerem SDK, NGineHub dołącza do niego i niczego w nim nie zapisuje. W innym przypadku uruchamia własną kopię w tle, z detektorami tylko dla marek, które znalazł skan. Własna kopia rusza też obok Twojego programu, gdy ten nie widzi któregoś urządzenia. Klikasz tylko raz, żeby pobrać pakiet (około 22 MB).
 
-1. Otwórz panel. Identyfikacja płyty i pomiary GPU działają niezależnie od RGB. Przy niestandardowym VBIOS możesz oznaczyć kartę zgłaszaną jako Palit jako Gainward. Oryginalny odczyt pozostaje widoczny, a etykieta nie ma wpływu na komendy.
-2. Jeśli sesja tej integracji już działa, panel urządzenia wyświetli jej kontrolery. W innym przypadku wybierz **Podświetlenie** lub **Steruj podświetleniem** przy pierwszym użyciu. Hub sprawdza wspólną kopię OpenRGB w tle. Każda rodzina kontrolerów uruchamia odpowiednie detektory na wolnym porcie lokalnym. Zamykanie innych programów sterujących tym samym kontrolerem ogranicza konflikty. Pierwsze użycie może pobrać około 22 MB. Wykrywanie może zresetować światła.
-3. Wybierz kolor, potem **Wyślij kolor** obok właściwego kontrolera. Komunikat potwierdza wysłanie polecenia. Sprawdź diody na urządzeniu. Żeby po zakończeniu synchronizacji wrócić do wybranego koloru bazowego, wybierz **Ustaw tło**.
+Każdy kontroler ma tę samą stronę co klawiatura SteelSeries: rysunek, wspólny katalog efektów, malowanie i podgląd na żywo. Przełącznik **Wspólne RGB → Urządzenia → Dołącz podzespoły PC** decyduje, czy płyta, GPU i RAM biorą udział we wspólnym efekcie.
 
 [Opis działania, sterowniki i ograniczenia](docs/rgb.md) zawiera też informacje o opcjonalnym PawnIO. Sam odczyt nazwy modelu nie potwierdza obsługi jego diod.
 
@@ -212,6 +211,8 @@ Tryb `stream` utrzymuje połączenie JSON Lines. [Przykład w Pythonie](examples
 - [Rejestr](hub/src/main.rs) jest statyczny dla wbudowanych integracji. Integracje zewnętrzne działają w osobnych procesach.
 
 **Dodanie integracji do repozytorium**
+
+[Wspólna strona urządzenia, światła i własne grafiki modeli](docs/integrations.md) opisuje, co daje NGineHub, a co podaje marka.
 
 Utwórz bibliotekę Rust i mały plik `src/main.rs` w `integrations/<id>`. Dodaj pakiet do workspace oraz do `hub/Cargo.toml`. Biblioteka eksportuje `pub const INTEGRATION: ngine_ui::Integration`. Podaj unikalny identyfikator, metadane, ikonę i kolor.
 

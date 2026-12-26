@@ -2,15 +2,15 @@
 
 ## Zakres integracji
 
-GigaNgine wyświetla model płyty głównej i nazwy adapterów graficznych z podsystemem GIGABYTE. Odczyty pochodzą z Windows i działają bez serwera RGB. GigaNgine i GainNgnie korzystają ze wspólnego [klienta SDK](../core/runtime/src/openrgb.rs) oraz niezależnych procesów OpenRGB.
+GigaNgine wyświetla model płyty głównej i nazwy adapterów graficznych z podsystemem GIGABYTE. Odczyty pochodzą z Windows i działają bez serwera RGB. GigaNgine i GainNgnie korzystają ze wspólnego [klienta SDK](../core/runtime/src/openrgb.rs) oraz osobnych sesji OpenRGB.
 
-Włączenie sterowania podświetleniem uruchamia [zweryfikowaną kopię OpenRGB 1.1](rgb.md) na wolnym porcie lokalnym. NGineHub sprawdza właściciela połączenia i pomija domyślny port 6742. Po wybraniu koloru wskaż kontroler, do którego trafi zmiana. Aplikacja sprawdza tryb i odpowiedź serwera. Nie odczytuje fizycznego stanu diod. Kolory ręczne i wspólne RGB nie trafiają do pamięci urządzenia, zapisuje się w niej tylko wbudowany efekt.
+Światła [łączą się same](rgb.md) po wykryciu sprzętu. Gdy działa OpenRGB użytkownika i widzi płytę lub kartę GIGABYTE, hub dołącza do jego serwera na porcie `6742`. W innym przypadku uruchamia zweryfikowaną kopię OpenRGB 1.1 na wolnym porcie lokalnym. W obu sytuacjach sprawdza właściciela połączenia. Aplikacja sprawdza też tryb i odpowiedź serwera, ale nie odczytuje fizycznego stanu diod. Klatki efektów nie trafiają do pamięci urządzenia. We własnej sesji można w niej zapisać tylko wbudowany efekt.
 
 Wpis z nazwą karty graficznej lub płyty nie oznacza dostępności podświetlenia. Instalacja opcjonalnego PawnIO wymaga zgody użytkownika i UAC. GigaNgine bezpośrednio nie steruje SMBus, nie zmienia BIOS-u, napięć, zegarów ani wentylatorów.
 
 ## Wbudowane efekty i zapis w urządzeniu
 
-Pod kolorami każdego kontrolera jest ten sam panel ustawień co w pozostałych integracjach: efekt, jasność, tempo, kierunek i kolory. Listę i zakresy podaje sterownik OpenRGB danego urządzenia. Hub zmienia efekt dopiero po kliknięciu, odczytuje go z serwera i porównuje. Szczegóły są w [opisie podświetlenia](rgb.md).
+Każdy kontroler ma ten sam panel ustawień co w pozostałych integracjach: efekt, jasność, tempo, kierunek i kolory. Listę i zakresy podaje sterownik OpenRGB danego urządzenia. Hub zmienia efekt dopiero po kliknięciu, odczytuje go z serwera i porównuje. Szczegóły są w [opisie podświetlenia](rgb.md).
 
 | Urządzenie | Co zostaje w pamięci |
 |---|---|
@@ -23,10 +23,10 @@ Zapis widać w panelu jako **Zapisz w urządzeniu**. Przy aktywnym efekcie, któ
 
 ## Dodatkowe modele
 
-- Przez OpenRGB: chłodzenia [ATC800](https://codeberg.org/OpenRGB/OpenRGB/src/tag/release_1.1/Controllers/GigabyteAorusCPUCoolerController) i [WATERFORCE X II 360](https://codeberg.org/OpenRGB/OpenRGB/src/tag/release_1.1/Controllers/GigabyteCastor3Controller), obudowa C300 GLASS, mysz M2 oraz klawiatury i paski świetlne [laptopów AORUS 15BKF i 17X](https://codeberg.org/OpenRGB/OpenRGB/src/tag/release_1.1/Controllers/GigabyteAorusLaptopController). Chłodzenia i obudowa nie mają kategorii w menu, więc są dostępne tylko na stronie GigaNgine.
+- Przez OpenRGB: chłodzenia [ATC800](https://codeberg.org/OpenRGB/OpenRGB/src/tag/release_1.1/Controllers/GigabyteAorusCPUCoolerController) i [WATERFORCE X II 360](https://codeberg.org/OpenRGB/OpenRGB/src/tag/release_1.1/Controllers/GigabyteCastor3Controller), obudowa C300 GLASS, mysz M2 oraz klawiatury i paski świetlne [laptopów AORUS 15BKF i 17X](https://codeberg.org/OpenRGB/OpenRGB/src/tag/release_1.1/Controllers/GigabyteAorusLaptopController). Chłodzenia i obudowa są w menu wśród pasków i akcesoriów świetlnych. Skan rozpoznaje je po numerach USB `1044:7A42`, `0414:7A5E` i `1044:7A30`, więc ich światła łączą się same także bez płyty i karty GIGABYTE.
 - Bez OpenRGB: klawiatura **AORUS K9 Optical** (`1044:7A35`). [Opis protokołu](https://github.com/Igoryok95/signalrgb-aorus-k9/blob/main/docs/protocol.md) powstał z nagrań USB. Hub wysyła tylko nagrane polecenia: stały kolor, oddychanie, tęczową falę, kręgi i rozbłysk po naciśnięciu. Drugie tempo jest znane tylko dla fali. Klawiatura potwierdza numer polecenia, ale nie podaje bieżącego efektu.
 - Mysz M2 podaje w OpenRGB 1.1 kolor i jednocześnie limit zera kolorów. Serwer odrzuca takie efekty, dlatego nie ma ich na liście.
-- Detektor SuperIO `Gigabyte RGB` obsługuje tylko płyty **X570 UD** i **Z390 DESIGNARE-CF**, ale [wysyła polecenia do układu](https://codeberg.org/OpenRGB/OpenRGB/src/tag/release_1.1/Controllers/GigabyteSuperIORGBController), zanim sprawdzi model. Hub włącza go wyłącznie na tych dwóch płytach i tylko bez kontrolera USB.
+- Detektor SuperIO `Gigabyte RGB` obsługuje tylko płyty **X570 UD** i **Z390 DESIGNARE-CF**, ale [wysyła polecenia do układu](https://codeberg.org/OpenRGB/OpenRGB/src/tag/release_1.1/Controllers/GigabyteSuperIORGBController), zanim sprawdzi model. Hub włącza go wyłącznie na tych dwóch płytach i tylko bez kontrolera USB. Obok OpenRGB użytkownika ten detektor jest wyłączony.
 - Pominięto pierwszą generację WATERFORCE X (`1044:7A4D`). Publiczne opisy są niepełne i różnią się kolejnością kolorów.
 
 ## B550 GAMING X V2

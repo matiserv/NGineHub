@@ -13,7 +13,12 @@ pub enum Kind {
     DpOne {
         iso: bool,
     },
-    Kd98,
+    /// `live`: znamy numery diod, więc klawiatura przyjmuje kolory z programu.
+    Kd98 {
+        live: bool,
+    },
+    /// Tylko kolory z programu, bo ustawień klawiatura nie pozwala odczytać.
+    Kd3b,
     Witmod,
     Via,
     /// Znamy model, ale nie sprawdzony sposób zmiany jego ustawień.
@@ -86,19 +91,29 @@ pub static OLDER: &[Older] = &[
         Some("USB Keyboard"),
         Kind::DpOne { iso: false },
     ),
-    older((0x05ac, 0x024f), "KD98A", Some("KD98"), Kind::Kd98),
-    older((0x05ac, 0x0250), "KD98A", Some("KD98"), Kind::Kd98),
+    older(
+        (0x05ac, 0x024f),
+        "KD98A",
+        Some("KD98"),
+        Kind::Kd98 { live: true },
+    ),
+    older(
+        (0x05ac, 0x0250),
+        "KD98A",
+        Some("KD98"),
+        Kind::Kd98 { live: true },
+    ),
     older(
         (0x05ac, 0x024f),
         "KD98A Sunset",
         Some("SUNS_ANSI_EN"),
-        Kind::Kd98,
+        Kind::Kd98 { live: false },
     ),
     older(
         (0x05ac, 0x0250),
         "KD98A Sunset",
         Some("SUNS_ANSI_EN"),
-        Kind::Kd98,
+        Kind::Kd98 { live: false },
     ),
     older(
         (0x0416, 0xc345),
@@ -120,7 +135,7 @@ pub static OLDER: &[Older] = &[
         (0x195d, 0x2061),
         "KD3B",
         Some("Turing Gaming Keyboard"),
-        Kind::RecognisedOnly,
+        Kind::Kd3b,
     ),
 ];
 

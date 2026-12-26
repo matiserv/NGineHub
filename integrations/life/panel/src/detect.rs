@@ -1,5 +1,6 @@
 //! Pasywne wykrywanie. Pytamy Windows o identyfikatory USB, a działający
-//! silnik jedynie o ostatnią listę urządzeń. Bez otwierania HID i startu usług.
+//! silnik jedynie o ostatnią listę urządzeń. Bez otwierania HID. Silnik startuje
+//! tylko dla własnego wyglądu urządzenia, którego bez niego nie widać.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, mpsc};
@@ -7,12 +8,13 @@ use std::time::Duration;
 
 use lifengine_core::catalog::{Product, Protocol};
 use lifengine_core::gadget::{Gadget, Kind};
-use lifengine_core::{Command, Model, Update, VENDOR, ipc};
+use lifengine_core::{Command, Model, Update, VENDOR, ipc, lights};
 use lifengine_device::centurion::{self, Headset};
 use lifengine_device::report_mouse::{self, ReportMouse};
 use ngine_core::adapters::{HardwareSnapshot, UsbInstance};
 use ngine_core::device::Connection;
-use ngine_ui::device_panel::Device;
+use ngine_core::lights::LooksCache;
+use ngine_ui::device_panel::{Device, Lights};
 use ngine_ui::{DetectedDevice, DeviceKind};
 
 use crate::connection::EngineConnection;
@@ -22,6 +24,7 @@ pub fn connected(scan: &HardwareSnapshot) -> Vec<DetectedDevice> {
     if !usb.iter().any(|device| device.vid == VENDOR) {
         return Vec::new();
     }
+    light_receivers(usb);
     find(usb, snapshot())
         .into_iter()
         .map(|device| DetectedDevice {
@@ -31,6 +34,31 @@ pub fn connected(scan: &HardwareSnapshot) -> Vec<DetectedDevice> {
             shared_rgb: device.shared_rgb,
         })
         .collect()
+}
+
+/// Hub włącza światła wykrytym urządzeniom, a tych za odbiornikiem nie wykryje,
+/// dopóki nie działa silnik. Raz, żeby nie wskrzeszać go po zamknięciu.
+fn light_receivers(usb: &[UsbInstance]) {
+    static STARTED: AtomicBool = AtomicBool::new(false);
+    if ipc::is_apart()
+        || STARTED.load(Ordering::Acquire)
+        || lights::behind_receivers(LooksCache::default().current(), usb).is_empty()
+        || STARTED.swap(true, Ordering::AcqRel)
+    {
+        return;
+    }
+    // Start trwa do kilku sekund, a na ten skan czeka lista urządzeń.
+    let starter = std::thread::Builder::new()
+        .name("LifeNgine lights".into())
+        .spawn(|| {
+            // Następny skan spróbuje jeszcze raz.
+            if !crate::link::ensure_lights() {
+                STARTED.store(false, Ordering::Release);
+            }
+        });
+    if starter.is_err() {
+        STARTED.store(false, Ordering::Release);
+    }
 }
 
 fn snapshot() -> Vec<Gadget> {
@@ -87,6 +115,8 @@ struct Found {
     instance: String,
     protocol: Protocol,
     shared_rgb: bool,
+    lights: Option<Lights>,
+    note: String,
 }
 
 impl Found {
@@ -96,6 +126,8 @@ impl Found {
             return None;
         }
         Some(Device {
+            lights: self.lights,
+            note: self.note,
             kind: self.kind,
             connection: connection(self.protocol, self.pid, &self.instance),
             name: self.name,
@@ -119,11 +151,21 @@ fn connection(protocol: Protocol, pid: u16, instance: &str) -> Option<Arc<dyn Co
 /// silnik, bierze jego ostatnią odpowiedź.
 pub fn shared_devices() -> Vec<Device> {
     let scan = HardwareSnapshot::default();
-    let gadgets = last_gadgets().clone();
-    find(scan.usb(), gadgets)
+    find(scan.usb(), known_gadgets())
         .into_iter()
         .filter_map(Found::into_shared)
         .collect()
+}
+
+/// Czy jest podłączona kierownica z własną stroną.
+pub fn has_wheel() -> bool {
+    let scan = HardwareSnapshot::default();
+    let mut usb = scan.usb().iter();
+    usb.any(|device| device.vid == VENDOR && Model::of(device.pid).is_some())
+}
+
+pub fn known_gadgets() -> Vec<Gadget> {
+    last_gadgets().clone()
 }
 
 /// Ostatnia lista silnika. Tylko z niej znamy urządzenia za odbiornikiem.
@@ -139,14 +181,23 @@ pub fn remember(gadgets: &[Gadget]) {
 fn find(usb: &[UsbInstance], gadgets: Vec<Gadget>) -> Vec<Found> {
     let mut found: Vec<Found> = Vec::new();
     let mut reported = Vec::new();
+    let cabled = cabled_units(&gadgets);
     for gadget in gadgets {
+        if gadget.instance.contains(':')
+            && unit(&gadget).is_some_and(|unit| cabled.contains(&(gadget.kind, unit)))
+        {
+            // Mysz na kablu, którą odbiornik jeszcze pamięta.
+            reported.push(gadget.usb_id().to_owned());
+            continue;
+        }
         let port = usb
             .iter()
             .find(|device| device.vid == VENDOR && device.id == gadget.usb_id());
         let (Some(port), Some(kind)) = (port, device_kind(gadget.kind)) else {
             continue;
         };
-        let name = gadget.name.trim();
+        // Ta sama nazwa, zanim silnik wystartuje i po jego starcie.
+        let name = Product::find(port.pid).map_or(gadget.name.trim(), |known| known.name);
         if reported_pid(&gadget) != Some(port.pid)
             || name.is_empty()
             || name.chars().any(char::is_control)
@@ -154,7 +205,13 @@ fn find(usb: &[UsbInstance], gadgets: Vec<Gadget>) -> Vec<Found> {
             continue;
         }
         reported.push(port.id.clone());
+        let same = |other: &Found| other.kind == kind && other.instance == gadget.instance;
+        if found.iter().any(same) {
+            continue;
+        }
         found.push(Found {
+            lights: lights::shape(&gadget).map(|(_, shape)| shape.into()),
+            note: gadget.firmware.clone(),
             kind,
             pid: port.pid,
             name: name.into(),
@@ -166,8 +223,26 @@ fn find(usb: &[UsbInstance], gadgets: Vec<Gadget>) -> Vec<Found> {
     let silent = usb
         .iter()
         .filter(|device| device.vid == VENDOR && !reported.contains(&device.id));
-    found.extend(silent.filter_map(known));
+    for device in silent.filter_map(known) {
+        // Lista Windows może powtórzyć to samo urządzenie.
+        if !found.iter().any(|other| other.instance == device.instance) {
+            found.push(device);
+        }
+    }
     found
+}
+
+/// Numery sztuk podłączonych kablem.
+fn cabled_units(gadgets: &[Gadget]) -> Vec<(Kind, String)> {
+    let cabled = gadgets.iter().filter(|g| !g.instance.contains(':'));
+    cabled
+        .filter_map(|gadget| Some((gadget.kind, unit(gadget)?)))
+        .collect()
+}
+
+fn unit(gadget: &Gadget) -> Option<String> {
+    let (_, unit) = gadget.legacy_id()?.split_once('-')?;
+    Some(unit.to_owned())
 }
 
 /// Silnik zaczyna identyfikator urządzenia od numeru produktu USB.
@@ -191,6 +266,8 @@ fn known(device: &UsbInstance) -> Option<Found> {
         protocol,
         // Światłami do wspólnych efektów steruje tylko silnik.
         shared_rgb: protocol == Protocol::HidPlusPlus && kind != DeviceKind::Wheel,
+        lights: None,
+        note: String::new(),
     })
 }
 
@@ -243,7 +320,8 @@ mod tests {
             ],
         );
         assert_eq!(found.len(), 3);
-        assert_eq!(found[0].name, "G502");
+        assert_eq!(found[0].name, "Logitech G502 HERO");
+        assert_eq!(found[1].name, "G915");
         assert_eq!(found[1].kind, DeviceKind::Keyboard);
         assert_eq!(found[2].kind, DeviceKind::Headset);
         assert_eq!(found[2].instance, "b:2");
@@ -264,6 +342,77 @@ mod tests {
         assert_eq!(found[0].instance, "a");
         assert_eq!(found[1].instance, "b");
         assert!(found[1].shared_rgb);
+    }
+
+    /// Mysz kolegi: raz z listy USB, raz z silnika, i zawsze jedna.
+    #[test]
+    fn one_mouse_is_one_entry_with_one_name_whatever_the_engine_says() {
+        let mouse = |id: &str, instance: &str| Gadget {
+            id: id.into(),
+            instance: instance.into(),
+            kind: Kind::Mouse,
+            name: "G502 HERO Gaming Mouse".into(),
+            ..Default::default()
+        };
+        let one = [usb(0xc08b, "a")];
+        let known = mouse("C08B-01020304~a-ff", "a");
+        for gadgets in [
+            vec![],
+            vec![known.clone()],
+            // Silnik podał ją dwa razy.
+            vec![known.clone(), known.clone()],
+            // Starszy silnik nie znał jej numeru USB i wymyślał własny.
+            vec![mouse("C08B-01020304", "hid0123456789abcdef")],
+            // Wirtualna mysz z G HUB.
+            vec![known.clone(), mouse("C231", "hidfedcba9876543210")],
+        ] {
+            let found = find(&one, gadgets);
+            assert_eq!(found.len(), 1);
+            assert_eq!(found[0].name, "Logitech G502 HERO");
+            assert_eq!(found[0].instance, "a");
+        }
+        assert_eq!(find(&[usb(0xc08b, "a"), usb(0xc08b, "a")], vec![]).len(), 1);
+        // Dwie prawdziwe myszy to dalej dwie pozycje.
+        let two = [usb(0xc08b, "a"), usb(0xc08b, "b")];
+        let found = find(&two, vec![known, mouse("C08B-01020304~b-ff", "b")]);
+        assert_eq!(found.len(), 2);
+    }
+
+    #[test]
+    fn a_charging_mouse_is_not_listed_again_behind_its_receiver() {
+        let mouse = |id: &str, instance: &str| Gadget {
+            id: id.into(),
+            instance: instance.into(),
+            kind: Kind::Mouse,
+            name: "G502 LIGHTSPEED".into(),
+            ..Default::default()
+        };
+        let usb = [usb(0xc08d, "cable"), usb(0xc539, "receiver")];
+        let wired = mouse("C08D-01020304~cable-ff", "cable");
+        let same = mouse("C539-01020304~receiver-01", "receiver:1");
+        let other = mouse("C539-01020305~receiver-02", "receiver:2");
+        let found = find(&usb, vec![same.clone(), wired, other]);
+        let instances: Vec<_> = found.iter().map(|found| &*found.instance).collect();
+        assert_eq!(instances, ["cable", "receiver:2"]);
+        assert_eq!(find(&usb[1..], vec![same]).len(), 1);
+    }
+
+    #[test]
+    fn the_shared_panel_learns_where_the_lights_are() {
+        let mouse = Gadget {
+            id: "C08B".into(),
+            instance: "a".into(),
+            kind: Kind::Mouse,
+            name: "G502".into(),
+            effects: vec![lifengine_core::gadget::Effect::Solid],
+            zones: vec![1, 2],
+            volatile_rgb: true,
+            ..Default::default()
+        };
+        let mut found = find(&[usb(0xc08b, "a")], vec![mouse]);
+        let device = found.remove(0).into_shared().unwrap();
+        assert!(device.lights.is_some());
+        assert!(known(&usb(0xc08b, "a")).unwrap().lights.is_none());
     }
 
     #[test]

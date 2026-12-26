@@ -21,7 +21,8 @@ pub mod ico;
 pub mod ipc;
 pub mod keys;
 pub mod layout;
-pub mod lighting;
+pub mod lights;
+pub mod live;
 pub mod moment;
 pub mod noise;
 pub mod oled;
@@ -31,5 +32,6 @@ pub mod openrgb;
 pub mod protocols;
 #[cfg(windows)]
 mod sdk_pipe;
+pub mod spectrum;
 #[cfg(windows)]
 pub mod startup;

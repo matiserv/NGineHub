@@ -132,8 +132,6 @@ pub const KEYS: [Key; 106] = [
     key(50, 0, "ISO #", 22.0, 5, 1.0),
 ];
 
-pub const WIDTH: f32 = 22.5;
-
 /// F13–F24 nie istnieją na klawiaturze, więc dobrze łączą przycisk myszy
 /// z makrem.
 pub const EXTRA: std::ops::RangeInclusive<u16> = 13..=24;
@@ -189,6 +187,7 @@ mod tests {
 
     #[test]
     fn keys_are_unique_and_do_not_overlap() {
+        const WIDTH: f32 = 22.5;
         for (i, a) in KEYS.iter().enumerate() {
             for b in &KEYS[i + 1..] {
                 assert_ne!(a.hid, b.hid, "{} {}", a.name, b.name);

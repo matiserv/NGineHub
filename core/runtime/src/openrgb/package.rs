@@ -1,5 +1,5 @@
 //! Oficjalna paczka portable z https://openrgb.org/releases.html.
-//! Pobieramy ją wyłącznie przy pierwszym użyciu lub po wykryciu uszkodzenia.
+//! Pobieramy ją wyłącznie na prośbę użytkownika.
 use sha2::{Digest, Sha256};
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
@@ -34,9 +34,30 @@ pub fn package_ready() -> bool {
     root().is_ok_and(|root| verified(&root.join(INSTALL_DIR)))
 }
 
+/// Program z gotowego pakietu. Nigdy go nie pobiera, bo sesje uruchamiają się
+/// same, a na pobranie użytkownik ma się zgodzić.
 pub(super) fn executable() -> Result<PathBuf, String> {
+    let directory = root()?.join(INSTALL_DIR);
+    if verified(&directory) {
+        Ok(directory.join("OpenRGB.exe"))
+    } else {
+        Err("OpenRGB 1.1: SHA-256".into())
+    }
+}
+
+pub(super) fn install() -> Result<(), String> {
     prepare(&root()?, |path| download(URL, path, ZIP_SIZE))
+        .map(drop)
         .map_err(|error| format!("OpenRGB 1.1: {error}"))
+}
+
+/// Czy ten plik pochodzi z naszego pakietu, a nie z instalacji użytkownika.
+pub(super) fn contains(file: &Path) -> bool {
+    let normal = |path: &Path| path.to_string_lossy().to_lowercase().replace('/', "\\");
+    root().is_ok_and(|root| {
+        let ours = normal(&root.join(INSTALL_DIR)) + "\\";
+        normal(file).starts_with(&ours)
+    })
 }
 
 fn prepare(root: &Path, fetch: impl FnOnce(&Path) -> io::Result<()>) -> io::Result<PathBuf> {

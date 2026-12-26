@@ -812,6 +812,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "corsair"
+version = "0.1.1"
+dependencies = [
+ "embed-resource",
+ "gpui",
+ "hidapi",
+ "ngine-core",
+ "ngine-ui",
+ "windows 0.62.2",
+]
+
+[[package]]
 name = "cosmic-text"
 version = "0.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1603,6 +1615,7 @@ name = "gainward"
 version = "0.1.1"
 dependencies = [
  "embed-resource",
+ "gpui",
  "ngine-core",
  "ngine-ui",
 ]
@@ -2871,6 +2884,7 @@ dependencies = [
  "lifengine-device",
  "ngine-core",
  "ngine-ui",
+ "serde_json",
  "windows 0.62.2",
 ]
 
@@ -3333,6 +3347,7 @@ dependencies = [
  "hidapi",
  "interprocess",
  "ngine-i18n",
+ "rustfft",
  "serde",
  "serde_json",
  "sha2",
@@ -3383,6 +3398,7 @@ name = "nginehub"
 version = "0.1.1"
 dependencies = [
  "asus",
+ "corsair",
  "dark",
  "embed-resource",
  "gainward",
@@ -5225,7 +5241,6 @@ dependencies = [
  "ngine-oled",
  "rtrb",
  "rusqlite",
- "rustfft",
  "serde",
  "serde_json",
  "steelngine-core",

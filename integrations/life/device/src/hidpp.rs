@@ -5,8 +5,9 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Result, bail};
-use lifengine_core::Model;
 use lifengine_core::hidpp::{Answer, Call, WIRED};
+use lifengine_core::{Model, VENDOR};
+use ngine_core::adapters::UsbInstance;
 use ngine_core::hid::HidDevice;
 
 use crate::gadget::{Refused, Talk};
@@ -60,25 +61,53 @@ pub fn ports() -> Vec<Port> {
     group(
         interface::paths(&HID),
         ngine_core::adapters::usb_instance_for_hid,
+        &ngine_core::adapters::usb_instances(),
     )
 }
 
-fn group(paths: Vec<String>, parent: impl Fn(&str) -> Option<String>) -> Vec<Port> {
-    let mut ports: Vec<Port> = Vec::new();
+/// Jedno urządzenie USB to jedno gniazdo, z tym samym identyfikatorem, który
+/// ma na liście huba. Kanał bez urządzenia USB, na przykład wirtualna mysz
+/// z G HUB, nie jest osobnym sprzętem.
+fn group(
+    paths: Vec<String>,
+    parent: impl Fn(&str) -> Option<String>,
+    usb: &[UsbInstance],
+) -> Vec<Port> {
+    let usb: Vec<&UsbInstance> = usb
+        .iter()
+        .filter(|node| node.vid == VENDOR && Model::of(node.pid).is_none())
+        .collect();
+    let mut found = Vec::new();
     for path in paths {
         let Some(product) = ps4::product(&path).filter(|p| Model::of(*p).is_none()) else {
             continue;
         };
-        let key = parent(&path).unwrap_or_else(|| fallback_key(&path));
-        match ports
-            .iter_mut()
-            .find(|port| port.product == product && port.key == key)
-        {
-            Some(port) => port.paths.push(path),
+        let id = parent(&path);
+        let node = usb.iter().find(|node| Some(&node.id) == id.as_ref());
+        found.push((path, product, node.copied()));
+    }
+    let mut ports: Vec<Port> = Vec::new();
+    for (path, product, node) in &found {
+        // Windows nie zawsze poda nadrzędny wpis USB. Pomaga wtedy sąsiedni
+        // kanał tego samego interfejsu albo jedyne urządzenie o tym numerze.
+        let sibling = || {
+            let same = |other: &str| interface_of(other) == interface_of(path);
+            let resolved = found.iter().filter(|(other, ..)| same(other));
+            resolved.filter_map(|(.., node)| *node).next()
+        };
+        let only = || {
+            let mut twins = usb.iter().filter(|node| node.pid == *product);
+            twins.next().filter(|_| twins.next().is_none()).copied()
+        };
+        let Some(node) = node.or_else(sibling).or_else(only) else {
+            continue;
+        };
+        match ports.iter_mut().find(|port| port.key == node.id) {
+            Some(port) => port.paths.push(path.clone()),
             None => ports.push(Port {
-                key,
-                product,
-                paths: vec![path],
+                key: node.id.clone(),
+                product: node.pid,
+                paths: vec![path.clone()],
             }),
         }
     }
@@ -90,10 +119,8 @@ fn group(paths: Vec<String>, parent: impl Fn(&str) -> Option<String>) -> Vec<Por
     ports
 }
 
-/// W razie braku nadrzędnego wpisu USB rozróżniamy kanały po ścieżce
-/// konkretnego HID. Nie wolno przechodzić na dopasowanie według modelu.
-fn fallback_key(path: &str) -> String {
-    use std::hash::{DefaultHasher, Hash, Hasher};
+/// Interfejs USB, z którego pochodzi ścieżka HID, wspólny dla jego kanałów.
+fn interface_of(path: &str) -> (String, String) {
     let lower = path.to_lowercase();
     let mut parts = lower.split('#').skip(1);
     let device = parts.next().unwrap_or_default();
@@ -103,9 +130,7 @@ fn fallback_key(path: &str) -> String {
         .rsplit_once('&')
         .filter(|(_, suffix)| suffix.len() == 4 && suffix.bytes().all(|c| c.is_ascii_hexdigit()))
         .map_or(instance, |(start, _)| start);
-    let mut hash = DefaultHasher::new();
-    (device, instance).hash(&mut hash);
-    format!("hid{:016x}", hash.finish())
+    (device.into(), instance.into())
 }
 
 /// Otwarte kanały HID++. Krótkie i długie pakiety mają w Windows osobne
@@ -257,11 +282,28 @@ mod tests {
         assert_eq!(slots(0xc08b), [WIRED]);
     }
 
+    fn path(device: &str, instance: &str) -> String {
+        format!(r"\\?\HID#VID_046D&PID_{device}#{instance}#{{4d1e55b2}}")
+    }
+
+    fn usb(pid: u16, id: &str) -> UsbInstance {
+        UsbInstance {
+            vid: VENDOR,
+            pid,
+            id: id.into(),
+        }
+    }
+
+    /// Numer urządzenia, jego identyfikator i liczba kanałów.
+    fn shape(ports: &[Port]) -> Vec<(u16, &str, usize)> {
+        let ports = ports.iter();
+        ports
+            .map(|port| (port.product, port.instance(), port.paths.len()))
+            .collect()
+    }
+
     #[test]
     fn channels_of_one_device_belong_together() {
-        let path = |device: &str, instance: &str| {
-            format!(r"\\?\HID#VID_046D&PID_{device}#{instance}#{{4d1e55b2}}")
-        };
         let ports = group(
             vec![
                 path("C08B&MI_01&Col01", "8&aaaa&0&0000"),
@@ -270,11 +312,47 @@ mod tests {
                 path("C24F&MI_01&Col01", "8&cccc&0&0000"),
                 r"\\?\HID#VID_1038&PID_C08B&MI_01#8&dddd&0&0000#{4d1e55b2}".into(),
             ],
-            |_| None,
+            |path| Some(if path.contains("aaaa") { "a" } else { "b" }.into()),
+            &[usb(0xc08b, "a"), usb(0xc08b, "b"), usb(0xc24f, "wheel")],
         );
-        let mut shape: Vec<_> = ports.iter().map(|p| (p.product, p.paths.len())).collect();
-        shape.sort_unstable();
-        assert_eq!(shape, [(0xc08b, 1), (0xc08b, 2)]);
-        assert_ne!(ports[0].instance(), ports[1].instance());
+        // Dwie prawdziwe myszy tego samego modelu to dwa gniazda.
+        assert_eq!(shape(&ports), [(0xc08b, "a", 2), (0xc08b, "b", 1)]);
+    }
+
+    #[test]
+    fn a_channel_without_a_known_parent_joins_its_device() {
+        let paths = vec![
+            path("C08B&MI_01&Col01", "8&aaaa&0&0000"),
+            path("C08B&MI_01&Col02", "8&aaaa&0&0001"),
+        ];
+        let mouse = [usb(0xc08b, "a")];
+        // Nie udało się dla wszystkich kanałów, a potem tylko dla drugiego.
+        let ports = group(paths.clone(), |_| None, &mouse);
+        assert_eq!(shape(&ports), [(0xc08b, "a", 2)]);
+        let second = |path: &str| path.contains("Col01").then(|| "a".to_owned());
+        let two = [usb(0xc08b, "a"), usb(0xc08b, "b")];
+        assert_eq!(
+            shape(&group(paths.clone(), second, &two)),
+            [(0xc08b, "a", 2)]
+        );
+        // Przy dwóch myszach nie zgadujemy, która to. Następny skan spyta znowu.
+        assert!(group(paths, |_| None, &two).is_empty());
+    }
+
+    #[test]
+    fn virtual_and_renumbered_channels_are_not_separate_devices() {
+        let paths = vec![
+            path("C08B&MI_01&Col01", "8&aaaa&0&0000"),
+            path("C231&Col01", "1&2d595ca7&0&0000"),
+            path("C232", "1&3a5c1fc2&0&0000"),
+            path("4099&MI_02&Col01", "9&bbbb&0&0000"),
+        ];
+        let parent = |path: &str| {
+            let known = [("aaaa", "a"), ("bbbb", "a")];
+            let found = known.iter().find(|(part, _)| path.contains(part));
+            found.map(|(_, id)| (*id).to_owned())
+        };
+        let ports = group(paths, parent, &[usb(0xc08b, "a")]);
+        assert_eq!(shape(&ports), [(0xc08b, "a", 2)]);
     }
 }

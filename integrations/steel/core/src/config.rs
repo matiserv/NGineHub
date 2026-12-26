@@ -1,18 +1,21 @@
 //! Ustawienia programu: to, czego chce użytkownik. Panel edytuje całość
 //! i odsyła silnikowi, a silnik sam ustala, co się zmieniło.
 
-use std::collections::BTreeMap;
-use std::fs;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::{fs, io};
 
 use serde::{Deserialize, Serialize};
 
 use crate::keyboards::{self, APEX_7_TKL};
 use crate::mice::{self, RIVAL_5};
 use crate::oled::Screens;
-use crate::settings::Values;
+use crate::settings::{self, Values};
 use crate::{ConnectedMouse, headsets};
+use ngine_core::config::Tint;
 use ngine_core::device::Setting;
+use ngine_core::layout::Element;
+use ngine_core::lights::Look;
 
 pub const BANDS: usize = 10;
 
@@ -26,16 +29,23 @@ pub struct Config {
     pub mouse: Mouse,
     /// Egzemplarz aktualnie edytowany w panelu. Brak w starszych plikach.
     pub mouse_instance: Option<String>,
-    pub keyboard: Keyboard,
-    /// Pole z dawnych profili. Teraz zarezerwowane dla podkładki.
-    pub lamp: Lamp,
-    pub headset_lamp: Lamp,
+    /// Światła klawiatury, podkładki i słuchawek ze starszych plików. Znikają stąd, gdy
+    /// `hand_over_lights` przeniesie je do wspólnego zapisu.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub keyboard: Option<Keyboard>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lamp: Option<Lamp>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub headset_lamp: Option<Lamp>,
     /// Tylko do odczytu starszych plików. Nowe zapisy trafiają do `saved`.
     pub headset: Headset,
     pub others: Others,
     /// Co zapisaliśmy w urządzeniach, które nie podają swoich ustawień.
     /// Kluczem jest identyfikator USB egzemplarza.
     pub saved: BTreeMap<String, Values>,
+    /// To samo dla klawiatur, które mają w pamięci kilka profili. Każdy numer
+    /// profilu ma swoje wartości, bo profil można zmienić na samej klawiaturze.
+    pub saved_profiles: BTreeMap<String, BTreeMap<u8, Values>>,
     /// Po ilu minutach bez ruchu gasną światła. 0: nigdy.
     pub lights_sleep: u16,
     pub screens: Screens,
@@ -59,12 +69,13 @@ impl Default for Config {
             mic: Mic::default(),
             mouse: Mouse::default(),
             mouse_instance: None,
-            keyboard: Keyboard::default(),
-            lamp: Lamp::default(),
-            headset_lamp: Lamp::default(),
+            keyboard: None,
+            lamp: None,
+            headset_lamp: None,
             headset: Headset::default(),
             others: Others::default(),
             saved: BTreeMap::new(),
+            saved_profiles: BTreeMap::new(),
             lights_sleep: 0,
             screens: Screens::default(),
             macros: Vec::new(),
@@ -293,6 +304,8 @@ pub struct Mouse {
     /// Czułość z tego pliku jest też w pamięci myszy, więc po grze wiemy,
     /// do czego wrócić.
     pub dpi_saved: bool,
+    /// Ustawienia, które program sam zapisał w tej myszy.
+    pub stored: BTreeSet<Setting>,
     pub dpi: Vec<u16>,
     pub hz: u16,
     pub buttons: Vec<MouseButton>,
@@ -300,7 +313,9 @@ pub struct Mouse {
     pub sleep: Option<u16>,
     /// Po ilu sekundach przygasza światła.
     pub dim: Option<u16>,
-    pub lighting: Lighting,
+    /// Światła ze starszego pliku, jak w `Config::keyboard`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lighting: Option<Lighting>,
 }
 
 impl Default for Mouse {
@@ -311,6 +326,7 @@ impl Default for Mouse {
             managed: false,
             untouched: false,
             dpi_saved: false,
+            stored: BTreeSet::new(),
             dpi: vec![800, 1600],
             hz: 1000,
             sleep: None,
@@ -326,7 +342,7 @@ impl Default for Mouse {
                 Disabled,
                 Dpi,
             ],
-            lighting: Lighting::default(),
+            lighting: None,
         }
     }
 }
@@ -357,6 +373,7 @@ pub enum MouseButton {
     Media(u8),
 }
 
+/// Światła klawiatury z plików sprzed wspólnego zapisu.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Keyboard {
@@ -377,7 +394,7 @@ impl Default for Keyboard {
     }
 }
 
-/// Podkładka albo światła słuchawek.
+/// Światła podkładki albo słuchawek z plików sprzed wspólnego zapisu.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Lamp {
@@ -401,27 +418,19 @@ pub struct Headset {
 pub struct Others {
     pub mice: BTreeMap<u16, Mouse>,
     pub mouse_instances: BTreeMap<String, Mouse>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub keyboards: BTreeMap<u16, Keyboard>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub lamps: BTreeMap<u16, Lamp>,
     pub headsets: BTreeMap<u16, Headset>,
 }
 
-/// Odkłada ustawienia poprzedniego modelu i wyjmuje ustawienia nowego.
-fn swap<T>(
-    current: &mut T,
-    stored: &mut BTreeMap<u16, T>,
-    (from, to): (u16, u16),
-    fresh: impl FnOnce() -> T,
-) -> bool {
-    if from == to {
-        return false;
-    }
-    let next = stored.remove(&to).unwrap_or_else(fresh);
-    let previous = std::mem::replace(current, next);
-    if from != 0 {
-        stored.insert(from, previous);
-    }
-    true
+/// Wartości, których urządzenie samo nie poda.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Memory {
+    pub values: Values,
+    /// Te z nich, które program na pewno zapisał w urządzeniu.
+    pub stored: Vec<Setting>,
 }
 
 /// Klawisz albo kombinacja, która działa w każdym programie.
@@ -586,13 +595,14 @@ impl Config {
     /// udany zapis, więc spóźniona wiadomość nie może tego cofnąć.
     pub fn replace(&mut self, new: Config) {
         let before = std::mem::replace(self, new);
-        self.mouse = Mouse {
-            lighting: std::mem::take(&mut self.mouse.lighting),
-            ..before.mouse
-        };
-        self.saved = before.saved;
+        self.mouse = before.mouse;
+        self.keyboard = before.keyboard;
+        self.lamp = before.lamp;
+        self.headset_lamp = before.headset_lamp;
         self.headset = before.headset;
-        self.others.headsets = before.others.headsets;
+        self.others = before.others;
+        self.saved = before.saved;
+        self.saved_profiles = before.saved_profiles;
     }
 
     fn mouse_for_mut(&mut self, id: &str) -> Option<&mut Mouse> {
@@ -603,77 +613,135 @@ impl Config {
         }
     }
 
-    /// Co wiemy o ustawieniach, których urządzenie samo nie poda.
-    pub fn remembered(&self, instance: &str, pid: u16) -> Values {
-        if let (Some(profile), Some(mouse)) = (mice::find(pid), self.mouse_for(instance)) {
-            return profile.values(mouse);
+    /// Co wiemy o ustawieniach, których urządzenie samo nie poda. `profile` to
+    /// numer profilu, który klawiatura ma teraz włączony.
+    pub fn remembered(&self, instance: &str, pid: u16, profile: Option<u8>) -> Memory {
+        if let (Some(model), Some(mouse)) = (mice::find(pid), self.mouse_for(instance)) {
+            return Memory {
+                values: model.values(mouse),
+                stored: model.stored(mouse),
+            };
         }
-        if let Some(values) = self.saved.get(instance) {
-            return values.clone();
-        }
-        let stored = self.others.headsets.get(&pid);
-        let old = stored.or(Some(&self.headset).filter(|headset| headset.model == pid));
-        old.map_or_else(Values::default, |old| {
+        let saved = if has_profiles(pid) {
+            // Wartości bez numeru mogły należeć do innego profilu.
+            let numbered = self.saved_profiles.get(instance);
+            numbered.zip(profile).and_then(|(all, n)| all.get(&n))
+        } else {
+            self.saved.get(instance)
+        };
+        let other = self.others.headsets.get(&pid);
+        let old = other.or(Some(&self.headset).filter(|headset| headset.model == pid));
+        let mut values = old.map_or_else(Values::default, |old| {
             headsets::old_values(pid, &old.values)
-        })
+        });
+        let Some(saved) = saved else {
+            return Memory {
+                values,
+                ..Default::default()
+            };
+        };
+        values.merge(saved);
+        Memory {
+            values,
+            stored: saved.iter().map(|(setting, _)| setting).collect(),
+        }
     }
 
     /// Zapamiętuje to, co urządzenie właśnie przyjęło.
-    pub fn remember(&mut self, instance: &str, pid: u16, wanted: &Values, changed: &[Setting]) {
-        let accepted = wanted.only(changed);
-        if let (Some(profile), Some(mouse)) = (mice::find(pid), self.mouse_for_mut(instance)) {
-            profile.store(&accepted, mouse);
+    pub fn remember(
+        &mut self,
+        instance: &str,
+        pid: u16,
+        profile: Option<u8>,
+        wanted: &Values,
+        changed: &[Setting],
+    ) {
+        let Some((_, model)) = settings::find(pid) else {
+            return;
+        };
+        let accepted = wanted.only(&model.written(wanted, changed));
+        if let (Some(model), Some(mouse)) = (mice::find(pid), self.mouse_for_mut(instance)) {
+            model.store(&accepted, mouse);
+            // Mysz przypominana po każdym podłączeniu dostała teraz komplet.
             mouse.managed = false;
-            let is_dpi = |s: &Setting| matches!(s, Setting::DpiStage(_) | Setting::DpiStageCount);
-            mouse.dpi_saved |= changed.iter().any(is_dpi);
+            mouse.stored.extend(accepted.iter().map(|(own, _)| own));
+            mouse.dpi_saved |= changed.iter().any(mice::is_dpi);
             return;
         }
-        let mut values = self.remembered(instance, pid);
-        values.merge(&accepted);
-        self.saved.insert(instance.to_owned(), values);
+        let saved = if model.has_profiles() {
+            // Bez numeru nie wiadomo, który profil pokazać z tymi wartościami.
+            let Some(number) = profile else { return };
+            self.saved.remove(instance);
+            let numbered = self.saved_profiles.entry(instance.to_owned());
+            numbered.or_default().entry(number).or_default()
+        } else {
+            self.saved.entry(instance.to_owned()).or_default()
+        };
+        saved.merge(&accepted);
     }
 
-    /// Inny profil w pamięci urządzenia ma inne ustawienia, których nie znamy.
-    pub fn forget(&mut self, instance: &str) {
-        self.saved.remove(instance);
-    }
-
-    pub fn adopt_keyboard(&mut self, pid: u16) -> bool {
-        let to = keyboards::family(pid);
-        let models = (self.keyboard.model, to);
-        swap(
-            &mut self.keyboard,
-            &mut self.others.keyboards,
-            models,
-            || Keyboard {
-                model: to,
-                ..Default::default()
-            },
-        )
-    }
-
-    pub fn adopt_lamp(&mut self, pid: u16) -> bool {
-        let Some(model) = crate::lamps::find(pid) else {
+    /// Przenosi światła podłączonego urządzenia ze starszego pliku. Gdy
+    /// `save` się nie uda, zostają tu i czekają na następne podłączenie. Wynik mówi, czy ten plik się zmienił.
+    pub fn hand_over_lights(
+        &mut self,
+        element: Element,
+        pid: u16,
+        instance: &str,
+        save: impl FnOnce(&Look) -> io::Result<()>,
+    ) -> bool {
+        let family = keyboards::family(pid);
+        let old = match element {
+            Element::Keyboard => {
+                let current = self.keyboard.as_ref().filter(|old| old.model == family);
+                let old = current.or_else(|| self.others.keyboards.get(&family));
+                old.map(|old| (old.lighting.clone(), old.keys.clone()))
+            }
+            Element::Mouse => {
+                let mouse = self.mouse_for(instance);
+                mouse.and_then(|mouse| Some((mouse.lighting.clone()?, BTreeMap::new())))
+            }
+            Element::Mousepad | Element::Headset => {
+                // Najstarsze pliki miały jedno pole dla obu rodzajów.
+                let mut current = self.headset_lamp.iter().chain(&self.lamp);
+                let old = current.find(|old| old.model == pid);
+                let old = old.or_else(|| self.others.lamps.get(&pid));
+                old.map(|old| (old.lighting.clone(), BTreeMap::new()))
+            }
+            _ => None,
+        };
+        let Some((mut lighting, keys)) = old else {
             return false;
         };
-        // Dawne profile używały jednego aktywnego pola dla obu rodzajów.
-        // Przenieś słuchawki przed wyborem urządzenia, niezależnie od
-        // kolejności, w której zgłoszą się oba wątki HID.
-        let migrate = self.headset_lamp.model == 0
-            && crate::lamps::find(self.lamp.model).is_some_and(|m| m.is_headset());
-        if migrate {
-            self.headset_lamp = std::mem::take(&mut self.lamp);
+        if element == Element::Headset {
+            // Panel nieruchomych świateł nie ma tej opcji, więc nie dałoby
+            // się jej już wyłączyć.
+            lighting.tint = Tint::Original;
         }
-        let current = if model.is_headset() {
-            &mut self.headset_lamp
-        } else {
-            &mut self.lamp
-        };
-        let models = (current.model, pid);
-        swap(current, &mut self.others.lamps, models, || Lamp {
-            model: pid,
+        let look = Look {
+            lighting,
+            keys,
             ..Default::default()
-        }) || migrate
+        };
+        if look != Look::default() && save(&look).is_err() {
+            return false;
+        }
+        match element {
+            Element::Keyboard => {
+                self.keyboard.take_if(|old| old.model == family);
+                self.others.keyboards.remove(&family);
+            }
+            Element::Mouse => {
+                if let Some(mouse) = self.mouse_for_mut(instance) {
+                    mouse.lighting = None;
+                }
+            }
+            _ => {
+                self.lamp.take_if(|old| old.model == pid);
+                self.headset_lamp.take_if(|old| old.model == pid);
+                self.others.lamps.remove(&pid);
+            }
+        }
+        true
     }
 
     /// Ustawienia leżą obok programu.
@@ -711,20 +779,23 @@ impl Config {
         shortcuts.any(|s| s.action == Action::PushToTalk && s.key != 0)
     }
 
+    fn profile_for(&self, exe: Option<&str>) -> Option<&GameProfile> {
+        let exe = exe?;
+        let mut profiles = self.profiles.iter();
+        profiles.find(|p| p.on && p.exe.eq_ignore_ascii_case(exe))
+    }
+
+    /// Efekt klawiatury na czas gry, zamiast wybranego we wspólnym panelu.
+    pub fn game_lighting(&self, exe: Option<&str>) -> Option<&Lighting> {
+        self.profile_for(exe)?.lighting.as_ref()
+    }
+
     /// Ustawienia po nałożeniu profilu gry.
     pub fn for_game(&self, exe: Option<&str>) -> Self {
         let mut config = self.clone();
-        let profile = exe.and_then(|exe| {
-            self.profiles
-                .iter()
-                .find(|p| p.on && p.exe.eq_ignore_ascii_case(exe))
-        });
-        if let Some(profile) = profile {
+        if let Some(profile) = self.profile_for(exe) {
             if let Some(eq) = &profile.game_eq {
                 config.channels.game.eq = eq.clone();
-            }
-            if let Some(lighting) = &profile.lighting {
-                config.keyboard.lighting = lighting.clone();
             }
             if let Some(dpi) = &profile.dpi
                 && config.mouse.has_known_dpi()
@@ -743,6 +814,10 @@ impl Config {
         }
         config
     }
+}
+
+fn has_profiles(pid: u16) -> bool {
+    settings::find(pid).is_some_and(|(_, model)| model.has_profiles())
 }
 
 /// Położenie suwaka na wzmocnienie. Krzywa zbliżona do suwaka Windows:
@@ -771,29 +846,79 @@ mod tests {
     use ngine_core::device::Value;
 
     #[test]
-    fn old_lamp_profiles_split_in_either_connection_order() {
-        for order in [[0x150a, 0x1250], [0x1250, 0x150a]] {
-            let mut config: Config = serde_json::from_str(r#"{"lamp":{"model":4688}}"#).unwrap();
-            config.lamp.lighting.color = Rgb(1, 2, 3);
-            let mut pad = Lamp {
-                model: 0x150a,
+    fn old_lamps_go_to_the_headset_or_pad_they_belonged_to() {
+        let lamp = |model, red| {
+            let mut lamp = Lamp {
+                model,
                 ..Default::default()
             };
-            pad.lighting.color = Rgb(4, 5, 6);
-            config.others.lamps.insert(pad.model, pad.clone());
-            assert!(config.adopt_lamp(order[0]));
-            // Gdy pierwsza była podkładka, migracja przeniosła już słuchawki.
-            // Drugi meldunek tego samego modelu nie wymaga zapisu konfiguracji.
-            assert_eq!(config.adopt_lamp(order[1]), order[1] == pad.model);
-            assert_eq!(config.lamp, pad);
-            assert_eq!(config.headset_lamp.model, 0x1250);
-            assert_eq!(config.headset_lamp.lighting.color, Rgb(1, 2, 3));
-            assert!(!config.adopt_lamp(0x1250));
-            assert!(config.adopt_lamp(0x12ec));
-            assert!(config.adopt_lamp(0x1250));
-            assert_eq!(config.headset_lamp.lighting.color, Rgb(1, 2, 3));
-            assert_eq!(config.lamp, pad);
+            lamp.lighting.color = Rgb(red, 0, 0);
+            lamp.lighting.tint = Tint::Gradient;
+            lamp
+        };
+        // Pole `lamp` z najstarszych plików mogło należeć do słuchawek.
+        let mut config = Config {
+            lamp: Some(lamp(0x1250, 1)),
+            headset_lamp: Some(lamp(0x12ec, 2)),
+            ..Default::default()
+        };
+        config.others.lamps.insert(0x150a, lamp(0x150a, 3));
+        let mut moved = Vec::new();
+        for (element, pid) in [
+            (Element::Headset, 0x1250),
+            (Element::Headset, 0x12ec),
+            (Element::Mousepad, 0x150a),
+            (Element::Headset, 0x1250),
+        ] {
+            config.hand_over_lights(element, pid, "a", |look| {
+                moved.push((look.lighting.color.0, look.lighting.tint));
+                Ok(())
+            });
         }
+        let still = Tint::Original;
+        assert_eq!(moved, [(1, still), (2, still), (3, Tint::Gradient)]);
+        assert!(config.lamp.is_none() && config.headset_lamp.is_none());
+        assert!(config.others.lamps.is_empty());
+    }
+
+    #[test]
+    fn old_lights_are_handed_over_once_and_only_after_a_successful_save() {
+        let old = r#"{"mouse":{"lighting":{"effect":"wave"}},"mouse_instance":"a",
+            "keyboard":{"lighting":{"effect":"solid"},"keys":{"4":[1,2,3]}},
+            "lamp":{"model":5386,"lighting":{"effect":"device"}},
+            "others":{"keyboards":{"5658":{"model":5658,"lighting":{"effect":"fire"}}}}}"#;
+        let mut config: Config = serde_json::from_str(old).unwrap();
+        let mut hand_over = |element, pid, works| {
+            let mut moved = None;
+            let changed = config.hand_over_lights(element, pid, "a", |look| {
+                moved = Some(look.clone());
+                let busy = io::ErrorKind::PermissionDenied;
+                if works { Ok(()) } else { Err(busy.into()) }
+            });
+            (changed, moved)
+        };
+        let (changed, look) = hand_over(Element::Keyboard, APEX_7_TKL, false);
+        assert!(!changed, "nieudany zapis nie może zgubić świateł");
+        let look = look.unwrap();
+        assert_eq!(look.lighting.effect, Effect::Solid);
+        assert_eq!(look.keys[&4], Rgb(1, 2, 3));
+        let again = hand_over(Element::Keyboard, APEX_7_TKL, true);
+        assert_eq!(again, (true, Some(look)));
+        assert_eq!(
+            hand_over(Element::Keyboard, APEX_7_TKL, true),
+            (false, None)
+        );
+        let (_, other) = hand_over(Element::Keyboard, 0x161a, true);
+        assert_eq!(other.unwrap().lighting.effect, Effect::Fire);
+        let (_, mouse) = hand_over(Element::Mouse, RIVAL_5, true);
+        assert_eq!(mouse.unwrap().lighting.effect, Effect::Wave);
+        // Nietkniętych świateł nie ma po co zapisywać.
+        assert_eq!(hand_over(Element::Mousepad, 0x150a, true), (true, None));
+        let saved = serde_json::to_value(&config).unwrap();
+        let others = &saved["others"];
+        assert!(saved.get("keyboard").is_none() && saved.get("lamp").is_none());
+        assert!(others.get("keyboards").is_none());
+        assert!(config.mouse.lighting.is_none());
     }
 
     #[test]
@@ -850,7 +975,7 @@ mod tests {
     #[test]
     fn config_survives_a_round_trip() {
         let mut config = Config::default();
-        config.keyboard.keys.insert(26, Rgb(1, 2, 3));
+        config.mouse.stored.insert(Setting::PollingRate);
         config.macros.push(Macro {
             name: "test".into(),
             on: true,
@@ -968,29 +1093,19 @@ mod tests {
     }
 
     #[test]
-    fn every_keyboard_keeps_its_own_colours() {
-        let mut config = Config::default();
-        config.keyboard.keys.insert(4, Rgb(1, 2, 3));
-        assert!(config.adopt_keyboard(0x161a) && config.keyboard.keys.is_empty());
-        assert!(config.adopt_keyboard(0x1618) && config.keyboard.keys.len() == 1);
-    }
-
-    #[test]
     fn a_late_window_message_cannot_undo_a_save() {
         let mut config = Config {
             mouse_instance: Some("a".into()),
             ..Default::default()
         };
         let mut window = config.clone();
-        window.mouse.lighting.effect = Effect::Wave;
         window.lights_sleep = 5;
         let wanted: Values = vec![(Setting::PollingRate, Value::Number(500))].into();
-        config.remember("a", RIVAL_5, &wanted, &[Setting::PollingRate]);
-        config.remember("pad", 0x150a, &wanted, &[]);
+        config.remember("a", RIVAL_5, None, &wanted, &[Setting::PollingRate]);
+        config.remember("pad", 0x150a, None, &wanted, &[]);
         config.replace(window);
         // Zapis częstotliwości nie mówi, jaką czułość ma mysz.
         assert_eq!((config.mouse.hz, config.mouse.dpi_saved), (500, false));
-        assert_eq!(config.mouse.lighting.effect, Effect::Wave);
         assert_eq!(config.lights_sleep, 5);
         assert!(config.saved.contains_key("pad"));
     }
@@ -1003,28 +1118,95 @@ mod tests {
             (Setting::VolumeLimiter, Value::Toggle(true)),
         ]
         .into();
-        config.remember("a", 0x2202, &wanted, &[Setting::Sidetone]);
-        let first = config.remembered("a", 0x2202);
-        assert_eq!(first.number(Setting::Sidetone), Some(2));
-        assert_eq!(first.is_on(Setting::VolumeLimiter), None);
-        assert!(config.remembered("b", 0x2202).is_empty());
+        config.remember("a", 0x2202, None, &wanted, &[Setting::Sidetone]);
+        let first = config.remembered("a", 0x2202, None);
+        assert_eq!(first.values.number(Setting::Sidetone), Some(2));
+        assert_eq!(first.values.is_on(Setting::VolumeLimiter), None);
+        assert_eq!(first.stored, [Setting::Sidetone]);
+        assert_eq!(config.remembered("b", 0x2202, None), Memory::default());
         let text = serde_json::to_string(&config).unwrap();
         assert_eq!(serde_json::from_str::<Config>(&text).unwrap(), config);
-        config.forget("a");
-        assert!(config.remembered("a", 0x2202).is_empty());
     }
 
     #[test]
-    fn headset_values_from_old_files_are_shown_until_the_first_save() {
+    fn each_profile_of_a_keyboard_has_its_own_memory() {
+        let mut config = Config::default();
+        let idle = |seconds| -> Values {
+            vec![
+                (Setting::LightingTimeout, Value::Number(seconds)),
+                (Setting::IdleBrightness, Value::Number(10)),
+            ]
+            .into()
+        };
+        // Starszy plik nie mówi, do którego profilu należą wartości.
+        config.saved.insert("a".into(), idle(5));
+        let at = |config: &Config, profile| config.remembered("a", APEX_7_TKL, profile);
+        assert_eq!(at(&config, Some(1)), Memory::default());
+        let changed = [Setting::LightingTimeout];
+        config.remember("a", APEX_7_TKL, Some(1), &idle(60), &changed);
+        config.remember("a", APEX_7_TKL, Some(2), &idle(300), &changed);
+        let first = at(&config, Some(1));
+        assert_eq!(first.values.number(Setting::LightingTimeout), Some(60));
+        assert_eq!(first.stored, changed);
+        let second = at(&config, Some(2)).values;
+        assert_eq!(second.number(Setting::LightingTimeout), Some(300));
+        // Profil przełączony na klawiaturze albo bez odpowiedzi: nic nie wiemy.
+        for unknown in [Some(3), None] {
+            assert_eq!(at(&config, unknown), Memory::default());
+        }
+        config.remember("a", APEX_7_TKL, None, &idle(900), &changed);
+        assert_eq!(at(&config, Some(1)), first);
+        let text = serde_json::to_string(&config).unwrap();
+        assert_eq!(serde_json::from_str::<Config>(&text).unwrap(), config);
+    }
+
+    #[test]
+    fn a_mouse_is_remembered_only_after_a_save_or_when_it_is_reminded() {
+        let mut config = Config {
+            mouse_instance: Some("a".into()),
+            ..Default::default()
+        };
+        let stored = |config: &Config| config.remembered("a", RIVAL_5, None).stored;
+        assert!(
+            stored(&config).is_empty(),
+            "fabryczne wartości to nie zapis"
+        );
+        config.mouse.managed = true;
+        let everything = stored(&config);
+        assert!(everything.contains(&Setting::PollingRate));
+        config.mouse.managed = false;
+        config.mouse.dpi_saved = true;
+        assert!(stored(&config).iter().all(mice::is_dpi));
+        config.mouse.dpi_saved = false;
+
+        let wanted = config.remembered("a", RIVAL_5, None).values;
+        config.remember("a", RIVAL_5, None, &wanted, &[Setting::DpiStage(1)]);
+        let levels = stored(&config);
+        assert!(levels.contains(&Setting::DpiStage(2)), "to jeden pakiet");
+        assert!(levels.iter().all(mice::is_dpi));
+        let all: Vec<_> = wanted.iter().map(|(setting, _)| setting).collect();
+        config.remember("a", RIVAL_5, None, &wanted, &all);
+        assert_eq!(stored(&config), everything);
+    }
+
+    #[test]
+    fn headset_values_from_old_files_are_only_a_suggestion() {
         let old = r#"{"headset":{"model":8706,"managed":true,
             "values":{"sidetone":3,"limiter":1,"off":30,"gone":1}}}"#;
-        let config: Config = serde_json::from_str(old).unwrap();
-        let values = config.remembered("a", 0x2202);
-        assert_eq!(values.number(Setting::Sidetone), Some(3));
-        assert_eq!(values.is_on(Setting::VolumeLimiter), Some(true));
-        assert_eq!(values.number(Setting::SleepTime), Some(30));
-        assert_eq!(values.iter().count(), 3);
-        assert!(config.remembered("a", 0x2206).is_empty());
+        let mut config: Config = serde_json::from_str(old).unwrap();
+        let memory = config.remembered("a", 0x2202, None);
+        assert_eq!(memory.values.number(Setting::Sidetone), Some(3));
+        assert_eq!(memory.values.is_on(Setting::VolumeLimiter), Some(true));
+        assert_eq!(memory.values.number(Setting::SleepTime), Some(30));
+        assert_eq!(memory.values.iter().count(), 3);
+        assert!(memory.stored.is_empty());
+        assert_eq!(config.remembered("a", 0x2206, None), Memory::default());
+        let wanted: Values = vec![(Setting::Sidetone, Value::Number(1))].into();
+        config.remember("a", 0x2202, None, &wanted, &[Setting::Sidetone]);
+        let memory = config.remembered("a", 0x2202, None);
+        assert_eq!(memory.values.number(Setting::Sidetone), Some(1));
+        assert_eq!(memory.values.number(Setting::SleepTime), Some(30));
+        assert_eq!(memory.stored, [Setting::Sidetone]);
     }
 
     #[test]
@@ -1032,7 +1214,8 @@ mod tests {
         let old = r#"{"mouse":{"managed":true},"mouse_instance":"a"}"#;
         let mut config: Config = serde_json::from_str(old).unwrap();
         assert!(config.mouse.needs_reminding());
-        config.remember("a", RIVAL_5, &Values::default(), &[Setting::DpiStageCount]);
+        let changed = [Setting::DpiStageCount];
+        config.remember("a", RIVAL_5, None, &Values::default(), &changed);
         assert!(!config.mouse.needs_reminding() && config.mouse.has_known_dpi());
     }
 
@@ -1043,7 +1226,7 @@ mod tests {
             "disabled","dpi"]},"keyboard":{"keys":{"4":[1,2,3]}}}"#;
         let config: Config = serde_json::from_str(old).unwrap();
         assert_eq!(
-            (config.mouse.model, config.keyboard.model),
+            (config.mouse.model, config.keyboard.unwrap().model),
             (0x183c, 0x1618)
         );
         assert_eq!(config.mouse.buttons[5], MouseButton::Key(104));

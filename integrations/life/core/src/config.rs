@@ -4,10 +4,12 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use ngine_core::lights::Look;
 use serde::{Deserialize, Serialize};
 
 use crate::command::{MAX_RANGE, MIN_RANGE};
 use crate::gadget::{Dpi, Gadget, GadgetSettings};
+use crate::lights;
 use crate::report::{BUTTONS, Report};
 
 /// Dłuższej przerwy w makrze nie wykonujemy.
@@ -475,6 +477,28 @@ impl Config {
         changed
     }
 
+    /// Raz przenosi światła podłączonych urządzeń do wspólnego zapisu. Gdy
+    /// `save` się nie uda, zostają na następną próbę.
+    pub fn hand_over_lights(
+        &mut self,
+        connected: &[Gadget],
+        mut save: impl FnMut(&str, &Look) -> bool,
+    ) -> bool {
+        let mut changed = false;
+        for gadget in connected {
+            let old = self.gadgets.get_mut(&gadget.id);
+            let old = old.filter(|settings| settings.has_old_lights(gadget));
+            let (Some(settings), Some(key)) = (old, lights::key(gadget)) else {
+                continue;
+            };
+            if settings.old_look().is_none_or(|look| save(&key, &look)) {
+                settings.forget_old_lights();
+                changed = true;
+            }
+        }
+        changed
+    }
+
     /// Stare okno nie może zmienić ustawień innej myszy ani nowej sesji
     /// po odłączeniu. Nie przyjmujemy też zduplikowanego identyfikatora.
     pub fn edit_gadget(
@@ -553,7 +577,7 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gadget::{Kind, Light};
+    use crate::gadget::{Effect, Kind, Light};
     use crate::hidpp::WIRED;
 
     fn mouse(unit: &str, port: &str, connection: u64) -> Gadget {
@@ -593,6 +617,31 @@ mod tests {
         assert!(!saved.edit_gadget(&reconnected[1..], left.id.clone(), 3, blue.clone()));
         assert_eq!(saved.gadgets[&left.id], red);
         assert_eq!(saved.gadgets[&right.id], blue);
+    }
+
+    #[test]
+    fn old_lights_are_handed_over_once_and_only_after_a_successful_save() {
+        let mut gadget = mouse("00000001", "a", 1);
+        gadget.volatile_rgb = true;
+        gadget.effects = vec![Effect::Solid];
+        let mut config = Config::default();
+        let settings = GadgetSettings {
+            managed: true,
+            dpi: Some(800),
+            light: Some(Light::default()),
+            ..Default::default()
+        };
+        config.gadgets.insert(gadget.id.clone(), settings);
+        let gadgets = [gadget];
+        assert!(!config.hand_over_lights(&gadgets, |_, _| false));
+        let mut saved = Vec::new();
+        assert!(config.hand_over_lights(&gadgets, |key, look| {
+            saved.push((key.to_owned(), look.is_ours()));
+            true
+        }));
+        assert_eq!(saved, [("mouse/a".to_owned(), true)]);
+        assert_eq!(config.gadgets[&gadgets[0].id].dpi, Some(800));
+        assert!(!config.hand_over_lights(&gadgets, |_, _| panic!("drugi raz")));
     }
 
     #[test]

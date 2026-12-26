@@ -63,7 +63,7 @@ impl<F: Family> Connection for Device<F> {
         let settings = self.talk(|port| self.family.read(port))?;
         Ok(match settings.origin {
             Origin::Device => settings,
-            Origin::Assumed => recall(&self.family, settings, &saved::load(&self.usb.id)),
+            _ => recall(&self.family, settings, &saved::load(&self.usb.id)),
         })
     }
 
@@ -89,6 +89,9 @@ impl<F: Family> Connection for Device<F> {
 
 /// Uzupełnia opis wartościami, które ostatnio zapisał program.
 fn recall<F: Family>(family: &F, mut settings: Settings, values: &[(Setting, Value)]) -> Settings {
+    if !values.is_empty() {
+        settings.origin = Origin::Remembered;
+    }
     for &(setting, value) in values {
         if !family.reports(setting) && settings.set(setting, value) {
             settings = family.reshape(setting, settings);
@@ -114,7 +117,7 @@ fn save<F: Family>(
     let settings = family.read(port)?;
     let settings = match settings.origin {
         Origin::Device => settings,
-        Origin::Assumed => recall(family, settings, &saved::values(&after)),
+        _ => recall(family, settings, &saved::values(&after)),
     };
     settings.confirm(&before, &after)
 }

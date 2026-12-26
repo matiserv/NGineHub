@@ -1,6 +1,6 @@
 //! Ustawienia złączy są dostępne przed uruchomieniem OpenRGB. W pierwszej
 //! sesji kontroler zwraca pusty bufor i nie trafiłby do listy źródeł światła.
-use gpui::{AnyView, App, Context, IntoElement, Render, Window, prelude::*};
+use gpui::{App, Context, IntoElement, Render, Window, prelude::*};
 use ngine_core::{
     openrgb::{
         Family,
@@ -8,51 +8,42 @@ use ngine_core::{
     },
     t,
 };
-use ngine_ui::{DeviceKind, Inventory, hardware, widgets::*};
+use ngine_ui::{DeviceKind, Inventory, device_panel::Editor, hardware, widgets::*};
 
-pub(crate) fn mount(
-    cx: &mut App,
+/// Zakładka tylko dla kontrolera ze złączami. W OpenRGB użytkownika długości
+/// taśm ustawia się w nim samym.
+pub(crate) fn editor(
     kind: Option<DeviceKind>,
     instance: Option<&str>,
-) -> Option<AnyView> {
-    if !matches!(kind, None | Some(DeviceKind::Strip)) {
+    cx: &mut App,
+) -> Option<Editor> {
+    let inventory = cx.try_global::<Inventory>()?;
+    if !matches!(kind, None | Some(DeviceKind::Strip))
+        || target(inventory, instance) == Target::Missing
+        || hardware::uses_own_openrgb(Family::Razer, cx)
+    {
         return None;
     }
-    Some(
-        cx.new(|cx| {
-            let mut panel = Panel {
-                controls: Controls::new(cx),
-                selected: instance.map(str::to_owned),
-                target: Target::Missing,
-                draft: Lengths::default(),
-                saved: None,
-                status: Status::Editing,
-            };
-            cx.observe_global::<Inventory>(Panel::refresh).detach();
-            panel.refresh(cx);
-            panel
-        })
-        .into(),
-    )
-}
-
-pub(crate) fn combine(
-    cx: &mut App,
-    strip: Option<AnyView>,
-    other: Option<AnyView>,
-) -> Option<AnyView> {
-    match (strip, other) {
-        (Some(a), Some(b)) => Some(cx.new(|_| Group(a, b)).into()),
-        (a, b) => a.or(b),
-    }
-}
-
-struct Group(AnyView, AnyView);
-
-impl Render for Group {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        column().gap_4().child(self.0.clone()).child(self.1.clone())
-    }
+    let view = cx.new(|cx| {
+        let mut panel = Panel {
+            controls: Controls::new(cx),
+            selected: instance.map(str::to_owned),
+            target: Target::Missing,
+            draft: Lengths::default(),
+            saved: None,
+            status: Status::Editing,
+        };
+        cx.observe_global::<Inventory>(Panel::refresh).detach();
+        panel.refresh(cx);
+        panel
+    });
+    Some(Editor {
+        id: "strip",
+        title: t!("razer.strip.tab"),
+        icon: Icon::Lamp,
+        kinds: &[DeviceKind::Strip],
+        view: view.into(),
+    })
 }
 
 #[derive(Debug, PartialEq, Eq)]

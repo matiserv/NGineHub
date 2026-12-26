@@ -54,6 +54,7 @@ pub const INTEGRATION: Integration = Integration {
     input_profiles: false,
     game_events: false,
     features: &[],
+    artwork: &[],
     background: None,
     isolated: || false,
 };
@@ -163,6 +164,8 @@ fn connected() -> Vec<Device> {
     recognise(HardwareSnapshot::default().usb_descriptions())
         .iter()
         .map(|found| Device {
+            lights: None,
+            note: String::new(),
             kind: found.model.kind,
             name: found.name(),
             instance: found.device.usb.id.clone(),

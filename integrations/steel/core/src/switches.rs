@@ -487,7 +487,7 @@ impl Adjustable for ApexPro {
         Ok(Reading {
             values: values.into(),
             profile: boards::active_profile(wire)?,
-            battery: None,
+            ..Default::default()
         })
     }
 
@@ -503,6 +503,10 @@ impl Adjustable for ApexPro {
         let slot = boards::active_profile(wire)?.ok_or(Error::UnexpectedReply)?;
         self.write_keys(wire, wanted, changed)?;
         boards::save_profile(wire, slot)
+    }
+
+    fn has_profiles(&self) -> bool {
+        true
     }
 
     fn select_profile(&self, wire: &mut dyn Wire, number: u8) -> Result<(), Error> {

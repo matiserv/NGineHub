@@ -1,4 +1,5 @@
 //! SteelNgine – ten sam widok dla programu samodzielnego i NGineHub.
+mod art;
 mod capture;
 mod device;
 mod link;
@@ -7,7 +8,7 @@ mod panel;
 mod widgets;
 
 #[cfg(debug_assertions)]
-pub use panel::preview;
+pub use panel::{preview, preview_editors};
 
 use icons::Icon;
 use ngine_ui::catalogue::{Listed, Support};
@@ -43,6 +44,7 @@ pub const INTEGRATION: Integration = Integration {
         title: || "Audio",
         icon: Icon::Dial,
     }],
+    artwork: art::ALL,
     background: None,
     isolated: steelngine_core::ipc::is_apart,
 };

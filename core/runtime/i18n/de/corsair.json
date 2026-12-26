@@ -1,0 +1,8 @@
+{
+  "corsair.summary": "Corsair-Mäuse, -Tastaturen, -Headsets und -Mauspads ohne iCUE: Empfindlichkeit, Ruhezustand, Akku und die gemeinsamen Lichteffekte. Solange iCUE läuft, sendet das Programm nichts.",
+  "corsair.lights.mouse": "Solange das Programm die Beleuchtung steuert, funktionieren die DPI-, Sniper- und Profiltasten nicht. Sie funktionieren wieder, wenn du die Beleuchtung an die Maus zurückgibst.",
+  "corsair.lights.keyboard": "Solange das Programm die Beleuchtung steuert, funktionieren die Medien-, Helligkeits- und Profiltasten möglicherweise nicht. Sie funktionieren wieder, wenn du die Beleuchtung an die Tastatur zurückgibst.",
+  "corsair.notice.mouse": "Du änderst nur die aktuelle Empfindlichkeit. Die DPI-Taste schaltet weiterhin zwischen den im Mausprofil gespeicherten Stufen um.",
+  "corsair.notice.mouse_lights": "Du änderst nur die aktuelle Empfindlichkeit. Die DPI-Taste schaltet weiterhin zwischen den im Mausprofil gespeicherten Stufen um, funktioniert aber wie die Sniper- und Profiltasten nicht, solange das Programm die Beleuchtung steuert.",
+  "corsair.notice.headset": "Beim Speichern wechselt das Headset kurz den Modus, was als Knacken zu hören sein kann."
+}

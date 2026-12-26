@@ -157,7 +157,9 @@ pub(crate) fn sync_error(support: RgbSupport, error: Status) {
         Status::Failed => match support {
             RgbSupport::Controller(_) => Event::ControllerFailed,
             RgbSupport::External => Event::ExtensionFailed,
-            RgbSupport::Engine(_) | RgbSupport::Embedded => Event::EngineFailed,
+            RgbSupport::Engine(_) | RgbSupport::Embedded | RgbSupport::Direct(_) => {
+                Event::EngineFailed
+            }
         },
         // Błąd pakietu zgłosiła już sesja OpenRGB.
         Status::Starting | Status::Active | Status::Package => return,

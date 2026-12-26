@@ -38,10 +38,10 @@ pub fn position(controller: &Controller) -> Element {
     match controller.kind {
         RAM => Element::Ram,
         GPU => Element::Gpu,
-        COOLER => Element::Fan,
+        // Hub nie ma dla nich kategorii, więc są wśród akcesoriów świetlnych.
+        COOLER | CASE => Element::Strip,
         KEYBOARD | LAPTOP => Element::Keyboard,
         MOUSE => Element::Mouse,
-        CASE => Element::Case,
         _ => Element::Motherboard,
     }
 }
@@ -56,9 +56,7 @@ pub fn instance(controller: &Controller) -> Option<String> {
     usb_instance_for_hid(path)
 }
 
-/// Peryferia, które hub pokazuje w menu. OpenRGB obsługuje też chłodzenia
-/// ATC800 i WATERFORCE X II oraz obudowę C300 GLASS, ale hub nie ma dla nich
-/// kategorii, więc widać je tylko w podświetleniu GigaNgine.
+/// Urządzenia USB poza płytą główną.
 struct Peripheral {
     /// Producent używa dwóch VID, a ich numery PID się powtarzają: 1044:7A42
     /// to chłodzenie ATC800, 0414:7A42 to pasek świetlny laptopa.
@@ -72,7 +70,10 @@ pub const K9_NAME: &str = "AORUS K9 Optical";
 
 /// https://codeberg.org/OpenRGB/OpenRGB/src/tag/release_1.1/Controllers/GigabyteAorusLaptopController
 /// https://codeberg.org/OpenRGB/OpenRGB/src/tag/release_1.1/Controllers/GigabyteAorusMouseController
-const PERIPHERALS: [Peripheral; 6] = [
+/// https://codeberg.org/OpenRGB/OpenRGB/src/tag/release_1.1/Controllers/GigabyteAorusCPUCoolerController
+/// https://codeberg.org/OpenRGB/OpenRGB/src/tag/release_1.1/Controllers/GigabyteAorusPCCaseController
+/// https://codeberg.org/OpenRGB/OpenRGB/src/tag/release_1.1/Controllers/GigabyteCastor3Controller
+const PERIPHERALS: [Peripheral; 9] = [
     keyboard((0x0414, 0x7a3f), "AORUS 17X", true),
     keyboard((0x0414, 0x7a42), "AORUS 17X Backlight", true),
     keyboard((0x0414, 0x7a43), "AORUS 15BKF", true),
@@ -84,7 +85,19 @@ const PERIPHERALS: [Peripheral; 6] = [
         name: "AORUS M2",
         openrgb: true,
     },
+    accessory((0x1044, 0x7a42), "AORUS ATC800"),
+    accessory((0x1044, 0x7a30), "AORUS C300 GLASS"),
+    accessory((0x0414, 0x7a5e), "AORUS WATERFORCE X II 360"),
 ];
+
+const fn accessory(usb: (u16, u16), name: &'static str) -> Peripheral {
+    Peripheral {
+        usb,
+        kind: DeviceKind::Strip,
+        name,
+        openrgb: true,
+    }
+}
 
 const fn keyboard(usb: (u16, u16), name: &'static str, openrgb: bool) -> Peripheral {
     Peripheral {
@@ -196,10 +209,10 @@ mod tests {
         assert_eq!(place(0), Element::Motherboard);
         assert_eq!(place(RAM), Element::Ram);
         assert_eq!(place(GPU), Element::Gpu);
-        assert_eq!(place(COOLER), Element::Fan);
+        assert_eq!(place(COOLER), Element::Strip);
         assert_eq!(place(LAPTOP), Element::Keyboard);
         assert_eq!(place(MOUSE), Element::Mouse);
-        assert_eq!(place(CASE), Element::Case);
+        assert_eq!(place(CASE), Element::Strip);
     }
 
     #[test]
@@ -228,7 +241,14 @@ mod tests {
         assert_eq!(backlight.name, "AORUS 17X Backlight");
         assert_eq!(backlight.instance.as_deref(), Some("one"));
         // Ten sam PID ma chłodzenie ATC800.
-        assert!(peripheral(&usb(0x1044, 0x7a42, "one")).is_none());
+        let cooler = peripheral(&usb(0x1044, 0x7a42, "one")).unwrap();
+        assert_eq!(cooler.name, "AORUS ATC800");
+        // Skan i lista OpenRGB muszą wskazywać tę samą kategorię.
+        let controller = Controller {
+            kind: COOLER,
+            ..Controller::default()
+        };
+        assert!(cooler.openrgb && cooler.kind.art() == position(&controller));
         assert!(peripheral(&usb(0x1044, 0x7a40, "")).is_none());
         let two = [usb(k9::VID, k9::PID, "a"), usb(k9::VID, k9::PID, "b")];
         assert!(!peripheral(&two[0]).unwrap().openrgb);

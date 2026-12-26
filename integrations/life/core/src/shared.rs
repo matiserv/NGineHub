@@ -4,23 +4,19 @@
 mod plan;
 
 use ngine_core::device::{
-    Choice, Input, Origin, Profiles, Setting, Settings, Storage, Topic, Unit,
+    Choice, Input, MouseButton, Origin, Profiles, Setting, Settings, Storage, Topic, Unit, key_name,
 };
 use ngine_core::{i18n, t};
 
 use crate::Reading;
-use crate::config::Rgb;
-use crate::controls::{
-    Control, button_controls, dpi_input, level_controls, rate_input, sleep_times,
-};
+use crate::controls::{Control, button_controls, level_controls, rate_input, sleep_times};
 use crate::gadget::{Dial, Effect, Equalizer, Gadget, GadgetSettings, Light};
-use crate::onboard::{Onboard, Press, Stored, as_stored};
+use crate::onboard::{LEVELS, Onboard, Press, Stored, as_stored};
 pub use plan::{Plan, plan};
 
 /// Pozycje listy efektów, które nie są numerami efektów HID++.
 const FROM_DEVICE: u32 = 0x1_0000;
-const PER_KEY: u32 = 0x1_0001;
-const UNKNOWN: u32 = 0x1_0002;
+const UNKNOWN: u32 = 0x1_0001;
 
 /// Najkrótszy cykl efektu i krok między kolejnymi tempami, w milisekundach.
 const PERIOD_STEP: u16 = 1000;
@@ -34,10 +30,12 @@ const PROFILE_RATES: [u16; 4] = [125, 250, 500, 1000];
 pub fn describe(reading: &Reading) -> Settings {
     let gadget = &reading.gadget;
     let imposed = imposed(&reading.settings);
-    let (mut controls, unsaved) = match gadget.onboard.as_ref().and_then(Onboard::current) {
-        Some(stored) => {
+    let onboard = gadget.onboard.as_ref();
+    let (mut controls, unsaved) = match onboard.and_then(|o| Some((o, o.current()?))) {
+        Some((onboard, stored)) => {
             let shown = with_program(stored, &imposed);
-            (profile_controls(gadget, &shown), shown != *stored)
+            let names = onboard.names();
+            (profile_controls(gadget, &shown, &names), shown != *stored)
         }
         None => program_controls(gadget, &imposed),
     };
@@ -105,18 +103,34 @@ fn imposed(settings: &GadgetSettings) -> GadgetSettings {
     } else {
         GadgetSettings {
             stored_light: settings.stored_light,
+            levels: settings.levels,
             ..Default::default()
         }
     }
 }
 
-/// Efekt z programu, który da się wiernie zapisać w urządzeniu. Palet, tła
-/// i kolorów klawiszy pamięć urządzenia nie obejmuje.
-fn plain_light(settings: &GadgetSettings) -> Option<Light> {
-    let plain = settings.colors.is_none()
-        && settings.background == Rgb::default()
-        && settings.tint == ngine_core::config::Tint::Original;
-    settings.light.filter(|_| plain).map(as_stored)
+/// Poziomy czułości, których pilnuje program, i miejsce działającego. Gdy
+/// czułość ustawiono inaczej, zastępuje ona najbliższy poziom.
+fn program_levels(dial: &Dial, wanted: &GadgetSettings) -> ([u16; LEVELS], u8) {
+    let near = |dpi: u16| {
+        let mut options = dial.options.iter().copied();
+        let first = options.next().unwrap_or(dpi);
+        options.fold(first, |best, option| {
+            if option.abs_diff(dpi) < best.abs_diff(dpi) {
+                option
+            } else {
+                best
+            }
+        })
+    };
+    let now = wanted.dpi.unwrap_or(dial.value);
+    let mut levels = wanted
+        .levels
+        .map(|dpi| if dpi == 0 { 0 } else { near(dpi) });
+    let used = (0..LEVELS).filter(|n| levels[*n] != 0);
+    let active = used.min_by_key(|n| levels[*n].abs_diff(now)).unwrap_or(0);
+    levels[active] = now;
+    (levels, active as u8)
 }
 
 /// Profil z wartościami, które narzuca program. Panel proponuje ich zapis,
@@ -129,11 +143,11 @@ fn with_program(stored: &Stored, settings: &GadgetSettings) -> Stored {
     if let Some(rate) = settings.rate.filter(|rate| PROFILE_RATES.contains(rate)) {
         shown.rate = rate;
     }
-    shown.light = plain_light(settings).or(shown.light);
+    shown.light = settings.light.map(as_stored).or(shown.light);
     shown
 }
 
-fn profile_controls(gadget: &Gadget, profile: &Stored) -> Vec<Control> {
+fn profile_controls(gadget: &Gadget, profile: &Stored, names: &[MouseButton]) -> Vec<Control> {
     let mut list = Vec::new();
     if let Some(dial) = &gadget.dpi {
         list.extend(level_controls(dial, &profile.dpi, profile.usual));
@@ -155,6 +169,7 @@ fn profile_controls(gadget: &Gadget, profile: &Stored) -> Vec<Control> {
     }
     let presses: Vec<u32> = profile.buttons.iter().map(|press| press.code()).collect();
     list.extend(button_controls(
+        names,
         &presses,
         Press::Mouse(1).code(),
         &actions(),
@@ -236,9 +251,17 @@ fn actions() -> std::sync::Arc<[Choice]> {
     let special = Press::SPECIAL
         .into_iter()
         .map(|(code, name)| (Press::Special(code), i18n::label(name)));
+    let keys = (4..=0xe7).map(|usage| {
+        let press = Press::Key {
+            modifiers: 0,
+            usage,
+        };
+        (press, key_name(usage))
+    });
     named
         .into_iter()
         .chain(special)
+        .chain(keys.filter(|(_, name)| *name != "?"))
         .map(|(press, label)| Choice {
             value: press.code(),
             label,
@@ -251,8 +274,8 @@ fn actions() -> std::sync::Arc<[Choice]> {
 fn program_controls(gadget: &Gadget, wanted: &GadgetSettings) -> (Vec<Control>, bool) {
     let mut list = Vec::new();
     if let Some(dial) = &gadget.dpi {
-        let input = dpi_input(dial, wanted.dpi.unwrap_or(dial.value));
-        list.extend(input.map(|input| (Setting::DpiStage(1), input)));
+        let (levels, active) = program_levels(dial, wanted);
+        list.extend(level_controls(dial, &levels, active));
     }
     if let Some(dial) = &gadget.rate {
         let input = rate_input(&dial.options, wanted.rate.unwrap_or(dial.value));
@@ -263,7 +286,7 @@ fn program_controls(gadget: &Gadget, wanted: &GadgetSettings) -> (Vec<Control>, 
         let input = Input::range(value, span.low.into()..=span.high.into(), 1, Unit::Level);
         list.push((Setting::Brightness, input));
     }
-    if gadget.effects.is_empty() {
+    if !keeps_program_light(gadget) && !gadget.stores_light {
         return (list, false);
     }
     let light = shown_light(gadget, wanted);
@@ -279,6 +302,12 @@ fn program_controls(gadget: &Gadget, wanted: &GadgetSettings) -> (Vec<Control>, 
     (list, light.unsaved)
 }
 
+/// Czy efekt producenta ustawia program i tylko do odłączenia. Gdy urządzenie
+/// przyjmuje kolory, zastępują go wspólne efekty.
+fn keeps_program_light(gadget: &Gadget) -> bool {
+    !gadget.effects.is_empty() && !gadget.stores_light && !gadget.software_rgb()
+}
+
 struct ShownLight {
     selected: u32,
     light: Light,
@@ -290,7 +319,7 @@ struct ShownLight {
 fn shown_light(gadget: &Gadget, wanted: &GadgetSettings) -> ShownLight {
     if gadget.stores_light {
         let stored = gadget.stored_light.or(wanted.stored_light);
-        let shown = plain_light(wanted).or(stored);
+        let shown = wanted.light.map(as_stored).or(stored);
         return ShownLight {
             selected: shown.map_or(UNKNOWN, |light| code(light.effect)),
             light: shown.unwrap_or_default(),
@@ -298,21 +327,10 @@ fn shown_light(gadget: &Gadget, wanted: &GadgetSettings) -> ShownLight {
             unsaved: shown != stored,
         };
     }
-    let mut others = vec![(FROM_DEVICE, t!("life.gadgets.device_default"))];
-    let mut light = wanted.light.unwrap_or_default();
-    let selected = match (&wanted.colors, wanted.light) {
-        (Some(keys), _) => {
-            others.push((PER_KEY, t!("device.light.per_key")));
-            light.color = keys.base;
-            PER_KEY
-        }
-        (None, Some(light)) => code(light.effect),
-        (None, None) => FROM_DEVICE,
-    };
     ShownLight {
-        selected,
-        light,
-        others,
+        selected: wanted.light.map_or(FROM_DEVICE, |light| code(light.effect)),
+        light: wanted.light.unwrap_or_default(),
+        others: vec![(FROM_DEVICE, t!("life.gadgets.device_default"))],
         unsaved: false,
     }
 }
@@ -367,10 +385,9 @@ fn shown_gains(equalizer: &Equalizer, wanted: Option<&[i8]>) -> Vec<i8> {
 mod tests {
     use super::*;
     use crate::OnboardOrder;
-    use crate::config::{Action, Binding};
+    use crate::config::{Action, Binding, Rgb};
     use crate::gadget::{Battery, Kind, Span};
-    use ngine_core::config::Tint;
-    use ngine_core::device::{Error, MouseButton, Value};
+    use ngine_core::device::{Error, Value};
 
     fn dial(options: impl IntoIterator<Item = u16>, value: u16) -> Option<Dial> {
         Some(Dial {
@@ -413,6 +430,13 @@ mod tests {
                 onboard: Some(Onboard {
                     profiles: vec![profile.clone(), off, profile],
                     active: 2,
+                    // Ostatni przycisk fabrycznie robi coś, co go nie wskazuje.
+                    factory: vec![
+                        Press::Mouse(1),
+                        Press::Mouse(2),
+                        Press::Special(7),
+                        Press::Special(3),
+                    ],
                     ..Default::default()
                 }),
                 ..Default::default()
@@ -456,16 +480,18 @@ mod tests {
         assert_eq!(settings.number(Setting::ActiveDpiStage), Some(2));
         assert_eq!(settings.number(Setting::DpiStageCount), Some(3));
         assert_eq!(settings.is_on(Setting::AngleSnapping), Some(false));
-        let button = |number| Setting::Button(MouseButton::Extra(number));
-        assert_eq!(settings.number(button(1)), None);
-        assert_eq!(settings.number(button(3)), Some(0x9005_ff00));
+        assert_eq!(settings.number(Setting::Button(MouseButton::Left)), None);
+        let sniper = Setting::Button(MouseButton::Sniper);
+        assert_eq!(settings.number(sniper), Some(0x9005_ff00));
+        let extra = Setting::Button(MouseButton::Extra(4));
+        assert!(settings.number(extra).is_some());
     }
 
     #[test]
     fn only_edited_fields_reach_the_profile() {
         let reading = mouse();
         assert_eq!(change(&reading, &[]).device, None);
-        let button = Setting::Button(MouseButton::Extra(2));
+        let button = Setting::Button(MouseButton::Right);
         let plan = change(
             &reading,
             &[
@@ -528,10 +554,6 @@ mod tests {
         assert_eq!(saved(&plan).dpi[1], 1200);
         assert_eq!(saved(&plan).light.unwrap().color, Rgb(9, 8, 7));
         assert_eq!((plan.program.dpi, plan.program.light), (None, None));
-        // Palety z programu pamięć myszy nie zna, więc zostaje w programie.
-        reading.settings.dpi = None;
-        reading.settings.tint = Tint::Gradient;
-        assert!(!describe(&reading).unsaved);
     }
 
     #[test]
@@ -622,6 +644,28 @@ mod tests {
             ..Default::default()
         };
         assert_eq!((&plan.device, &plan.program), (&None, &expected));
+    }
+
+    #[test]
+    fn a_mouse_without_profiles_gets_the_same_levels_from_the_program() {
+        let mut reading = mouse();
+        reading.gadget.onboard = None;
+        reading.gadget.dpi.as_mut().unwrap().value = 1200;
+        let settings = describe(&reading);
+        // Mysz działa na 1200, więc ta czułość zajmuje najbliższy poziom.
+        assert_eq!(settings.number(Setting::ActiveDpiStage), Some(2));
+        assert_eq!(settings.number(Setting::DpiStage(2)), Some(1200));
+        assert_eq!(settings.number(Setting::DpiStageCount), Some(4));
+        let plan = change(
+            &reading,
+            &[
+                (Setting::DpiStage(3), Value::Number(2000)),
+                (Setting::ActiveDpiStage, Value::Number(3)),
+            ],
+        );
+        assert_eq!(plan.device, None);
+        assert_eq!(plan.program.levels, [400, 1200, 2000, 3200, 0]);
+        assert_eq!(plan.program.dpi, Some(2000));
     }
 
     #[test]

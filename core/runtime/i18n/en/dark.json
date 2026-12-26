@@ -1,3 +1,5 @@
 {
-  "dark.summary": "Dark Project keyboards and mice: lighting, keys, profiles, DPI and magnetic switches, stored on the device."
+  "dark.summary": "Dark Project keyboards and mice: lighting, keys, profiles, DPI and magnetic switches, stored on the device.",
+  "dark.note.kd98": "After the app hands back the lights, the keyboard keeps the last colors until you save a different effect on it or unplug it.",
+  "dark.note.kd3b": "After the app hands back the lights, the keyboard keeps the last colors until you unplug it."
 }

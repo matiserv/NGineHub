@@ -1,11 +1,13 @@
 //! Urządzenia SteelSeries po USB.
 
 pub mod headset;
+pub mod headset_lamp;
 pub mod keyboard;
 pub mod lamp;
 pub mod mouse;
 pub mod station;
 
+use std::collections::BTreeMap;
 use std::ffi::CString;
 use std::sync::Mutex;
 use std::thread;
@@ -15,6 +17,9 @@ use ngine_core::adapters::usb_instance_for_hid;
 use ngine_core::device::Error;
 use ngine_core::hid;
 use ngine_core::hid::{HidDevice, HidResult};
+use ngine_core::layout::Element;
+use ngine_core::lights;
+use ngine_core::live::{Frame, Publisher};
 use steelngine_core::catalog;
 use steelngine_core::config::Rgb;
 use steelngine_core::packet::Packet;
@@ -38,8 +43,13 @@ pub struct Found {
     pub name: String,
 }
 
+/// Podłączony model i identyfikator USB egzemplarza, jeśli Windows go podał.
+pub type Present = Option<(u16, Option<String>)>;
+
 struct Seen {
     names: Vec<String>,
+    /// Od kiedy każdy egzemplarz jest podłączony bez przerwy.
+    since: BTreeMap<String, Instant>,
     changed: Instant,
     read: Instant,
     found: Vec<Found>,
@@ -93,14 +103,37 @@ pub fn found() -> Vec<Found> {
         } else {
             enumerate()
         };
+        let before = seen.take().map(|last| last.since).unwrap_or_default();
+        let since = connected(&before, found.iter().filter_map(Found::instance), now);
         *seen = Some(Seen {
             names,
+            since,
             changed,
             read: now,
             found,
         });
     }
     seen.as_ref().map(|s| s.found.clone()).unwrap_or_default()
+}
+
+/// Jeden egzemplarz ma kilka kolekcji, więc powtarza się na liście.
+fn connected(
+    before: &BTreeMap<String, Instant>,
+    now_present: impl Iterator<Item = String>,
+    now: Instant,
+) -> BTreeMap<String, Instant> {
+    let start = |id: String| {
+        let since = before.get(&id).copied().unwrap_or(now);
+        (id, since)
+    };
+    now_present.map(start).collect()
+}
+
+/// Od kiedy egzemplarz jest podłączony bez przerwy.
+pub fn connected_since(instance: &str) -> Option<Instant> {
+    found();
+    let seen = SEEN.lock().unwrap();
+    seen.as_ref()?.since.get(instance).copied()
 }
 
 /// Która kolekcja najlepiej pasuje do opisu. Mniej znaczy lepiej.
@@ -143,6 +176,33 @@ fn open_with_instance(found: &Found) -> Option<Opened> {
         device: open_one(found)?,
         instance: found.instance(),
     })
+}
+
+/// Klatka, którą urządzenie przyjęło jako ostatnią, i jej podgląd w oknie.
+struct Shown {
+    frame: Option<Frame>,
+    preview: Publisher,
+}
+
+impl Shown {
+    fn new(element: Element, instance: Option<&str>) -> Self {
+        let key = lights::key(element, instance.unwrap_or_default());
+        Self {
+            frame: None,
+            preview: Publisher::new(&key),
+        }
+    }
+
+    fn set(&mut self, frame: Frame) {
+        self.preview.publish(&frame);
+        self.frame = Some(frame);
+    }
+
+    /// Urządzenie świeci samo. `true`, jeśli dotąd świeciło naszymi kolorami.
+    fn clear(&mut self) -> bool {
+        self.preview.publish(&Frame::default());
+        self.frame.take().is_some()
+    }
 }
 
 /// Kolekcja, przez którą urządzenie przyjmuje polecenia.
@@ -250,7 +310,8 @@ pub struct Question {
     pub pid: u16,
     pub request: Request,
     /// Stały kolor, który może trafić do pamięci razem z ustawieniami, zamiast
-    /// przypadkowej klatki animacji.
+    /// przypadkowej klatki animacji. `None`, gdy nie wiadomo, co wybrano:
+    /// wtedy zostaje ostatnia klatka, bo czerń zgasiłaby diody na stałe.
     pub still: Option<Rgb>,
     pub reply: Box<dyn FnOnce(Request, Result<Reading, Error>) + Send>,
 }
@@ -330,6 +391,41 @@ mod tests {
     fn system_mouse_and_keyboard_are_never_opened() {
         assert_eq!(fit(&at(0, 1, 2), 0, 0xffc0), None);
         assert_eq!(fit(&at(0, 1, 6), 0, 0xffc0), None);
+    }
+
+    #[test]
+    fn a_device_with_many_collections_keeps_its_first_connection_time() {
+        let start = Instant::now();
+        let later = start + Duration::from_secs(5);
+        let ids = |list: &[&str]| list.iter().map(|id| id.to_string()).collect::<Vec<_>>();
+        let first = connected(&BTreeMap::new(), ids(&["a", "a"]).into_iter(), start);
+        let second = connected(&first, ids(&["a", "b", "a"]).into_iter(), later);
+        assert_eq!((second["a"], second["b"]), (start, later));
+        let gone = connected(&second, ids(&["b"]).into_iter(), later);
+        let back = connected(&gone, ids(&["a"]).into_iter(), later);
+        assert_eq!(back["a"], later);
+    }
+
+    #[test]
+    fn the_preview_shows_only_what_the_device_accepted() {
+        let instance = format!("test-{}", std::process::id());
+        let mouse = lights::key(Element::Mouse, &instance);
+        let frame = Frame {
+            zones: vec![Rgb(1, 2, 3), Rgb::default()],
+            ..Default::default()
+        };
+        let mut shown = Shown::new(Element::Mouse, Some(&instance));
+        assert!(!shown.clear());
+        shown.set(frame.clone());
+        assert_eq!(ngine_core::live::latest(&mouse), Some(frame.clone()));
+        let keyboard = lights::key(Element::Keyboard, &instance);
+        assert_eq!(ngine_core::live::latest(&keyboard), None);
+        assert!(shown.clear());
+        assert_eq!(ngine_core::live::latest(&mouse), None);
+        // Odłączenie zamyka połączenie razem z podglądem.
+        shown.set(frame);
+        drop(shown);
+        assert_eq!(ngine_core::live::latest(&mouse), None);
     }
 
     #[test]

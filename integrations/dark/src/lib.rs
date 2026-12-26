@@ -12,8 +12,10 @@ use mice::{Link, Mouse};
 use ngine_core::{
     adapters::{HardwareSnapshot, UsbDescription, UsbInstance},
     badge::Badge,
-    device::Connection,
+    device::{Connection, Error},
     hid::Collection,
+    layout::Element,
+    lights::{Output, Shape},
     protocols::{
         compx::CompxMouse,
         qmk::{self, Firmware, QmkKeyboard},
@@ -22,12 +24,19 @@ use ngine_core::{
     t,
 };
 use ngine_ui::{
-    DetectedDevice, DeviceKind, Integration,
+    DetectedDevice, DeviceKind, DirectLights, Integration, RgbSupport,
     catalogue::Listed,
     device_panel::{self, Device},
     icons::Icon,
 };
-use protocols::{dp_one::DpOne, gsky::Gsky, kd98::Kd98, witmod::Witmod};
+use protocols::{
+    HidPort,
+    dp_one::DpOne,
+    gsky::Gsky,
+    kd3b::Kd3b,
+    kd98::{self, Kd98},
+    witmod::Witmod,
+};
 
 pub const INTEGRATION: Integration = Integration {
     id: "dark",
@@ -44,16 +53,17 @@ pub const INTEGRATION: Integration = Integration {
                 kind: found.kind(),
                 name: found.name(),
                 instance: Some(found.instance()),
-                shared_rgb: false,
+                shared_rgb: found.lights().is_some(),
             })
             .collect()
     },
     mount: |tab, _, cx| device_panel::mount(&INTEGRATION, connected, tab, cx),
     startup: None,
-    rgb: None,
+    rgb: Some(RgbSupport::Direct(open_lights)),
     input_profiles: false,
     game_events: false,
     features: &[],
+    artwork: &[],
     background: None,
     isolated: || false,
 };
@@ -117,41 +127,111 @@ impl Keyboard {
     }
 }
 
-fn connect_older(kind: Kind, device: &UsbDescription) -> Option<Arc<dyn Connection>> {
-    let UsbInstance { vid, pid, id } = device.usb.clone();
-    let collection = |interface, usage_page, usage| Collection {
-        vid,
-        pid,
+impl Keyboard {
+    /// Diody, którym program wysyła kolory. Pozostałe modele zapisują każdy
+    /// kolor w pamięci albo nikt nie sprawdził, czy tego nie robią.
+    fn lights(&self) -> Option<Shape> {
+        let kind = match self {
+            Self::Sonix(_) => return None,
+            Self::Vial => return Some(Shape::Keys { full: false }),
+            Self::Older(model) => model.kind,
+        };
+        match kind {
+            Kind::Kd98 { live: true } => Some(Shape::Keys { full: true }),
+            Kind::Kd3b => Some(Shape::Keys { full: false }),
+            Kind::Via => Some(Shape::line(Element::Keyboard, 1)),
+            _ => None,
+        }
+    }
+
+    /// Te klawiatury nie znają polecenia, które bez zapisu przywraca ich efekt.
+    fn note(&self) -> &'static str {
+        match self {
+            Self::Older(model) if model.kind == (Kind::Kd98 { live: true }) => {
+                t!("dark.note.kd98")
+            }
+            Self::Older(model) if model.kind == Kind::Kd3b => t!("dark.note.kd3b"),
+            _ => "",
+        }
+    }
+
+    fn output(&self, device: &UsbDescription) -> Result<Box<dyn Output>, Error> {
+        let usb = &device.usb;
+        let qmk = |firmware| QmkKeyboard::new(firmware, usb.vid, usb.pid, usb.id.clone()).live();
+        let kind = match self {
+            Self::Sonix(_) => return Err(Error::Unavailable),
+            Self::Vial => return qmk(Firmware::Vial),
+            Self::Older(model) => model.kind,
+        };
+        Ok(match kind {
+            Kind::Kd98 { live: true } => {
+                Box::new(kd98::live::Live(HidPort(kd98_place(usb).open(&usb.id)?)))
+            }
+            Kind::Kd3b => {
+                let place = collection(usb, 2, 0xffc2, 0x04);
+                Box::new(Kd3b(HidPort(place.open(&usb.id)?)))
+            }
+            Kind::Via => return qmk(Firmware::Via),
+            _ => return Err(Error::Unavailable),
+        })
+    }
+}
+
+fn collection(usb: &UsbInstance, interface: i32, usage_page: u16, usage: u16) -> Collection {
+    Collection {
+        vid: usb.vid,
+        pid: usb.pid,
         interface: Some(interface),
         usage_page,
         usage,
-    };
+    }
+}
+
+fn kd98_place(usb: &UsbInstance) -> Collection {
+    collection(usb, 2, 0xff13, 0x01)
+}
+
+fn open_lights(instance: &str) -> Option<DirectLights> {
+    let scan = HardwareSnapshot::default();
+    let mut devices = scan.usb_descriptions().iter();
+    let device = devices.find(|device| device.usb.id == instance)?;
+    let keyboard = Keyboard::recognise(device)?;
+    Some(DirectLights {
+        element: Element::Keyboard,
+        shape: keyboard.lights()?,
+        output: keyboard.output(device).ok()?,
+    })
+}
+
+fn connect_older(kind: Kind, device: &UsbDescription) -> Option<Arc<dyn Connection>> {
+    let usb = &device.usb;
+    let UsbInstance { vid, pid, id } = usb.clone();
     Some(match kind {
         Kind::Gsky { wireless } => Arc::new(protocols::Keyboard {
             family: Gsky {
                 iso: device.product.contains("ISO"),
                 wireless,
             },
-            collection: collection(2, 0xff01, 0x01),
+            collection: collection(usb, 2, 0xff01, 0x01),
             instance: id,
         }),
         Kind::DpOne { iso } => Arc::new(protocols::Keyboard {
             family: DpOne { iso },
-            collection: collection(3, 0xff00, 0x02),
+            collection: collection(usb, 3, 0xff00, 0x02),
             instance: id,
         }),
-        Kind::Kd98 => Arc::new(protocols::Keyboard {
+        Kind::Kd98 { .. } => Arc::new(protocols::Keyboard {
             family: Kd98,
-            collection: collection(2, 0xff13, 0x01),
+            collection: kd98_place(usb),
             instance: id,
         }),
         Kind::Witmod => Arc::new(protocols::Keyboard {
             family: Witmod,
-            collection: collection(2, 0xff1b, 0x91),
+            collection: collection(usb, 2, 0xff1b, 0x91),
             instance: id,
         }),
         Kind::Via => Arc::new(QmkKeyboard::new(Firmware::Via, vid, pid, id)),
-        Kind::RecognisedOnly => return None,
+        Kind::Kd3b | Kind::RecognisedOnly => return None,
     })
 }
 
@@ -186,6 +266,20 @@ impl<'a> Found<'a> {
     fn instance(&self) -> String {
         let (Self::Keyboard(_, device) | Self::Mouse(_, device)) = self;
         device.usb.id.clone()
+    }
+
+    fn lights(&self) -> Option<Shape> {
+        match self {
+            Self::Keyboard(keyboard, _) => keyboard.lights(),
+            Self::Mouse(..) => None,
+        }
+    }
+
+    fn note(&self) -> &'static str {
+        match self {
+            Self::Keyboard(keyboard, _) => keyboard.note(),
+            Self::Mouse(..) => "",
+        }
     }
 
     fn connect(&self) -> Option<Arc<dyn Connection>> {
@@ -231,6 +325,8 @@ fn connected() -> Vec<Device> {
     recognise(HardwareSnapshot::default().usb_descriptions())
         .iter()
         .map(|found| Device {
+            lights: found.lights().map(Into::into),
+            note: found.note().into(),
             kind: found.kind(),
             name: found.name(),
             instance: found.instance(),
@@ -283,6 +379,41 @@ mod tests {
         // Panel numeryczny innej klawiatury ma ten sam numer USB.
         assert_eq!(name(&usb(0x0c45, 0x8007, "NumPad", "")), None);
         assert_eq!(name(&usb(0x342d, 0xe40b, "Terra", "")), None);
+    }
+
+    #[test]
+    fn only_boards_with_a_volatile_mode_take_live_colours() {
+        let lights = |vid, pid, name: &str| {
+            let device = usb(vid, pid, name, qmk::SERIAL_MARK);
+            Keyboard::recognise(&device).unwrap().lights()
+        };
+        let full = Some(Shape::Keys { full: true });
+        let short = Some(Shape::Keys { full: false });
+        assert_eq!(lights(0x05ac, 0x024f, "KD98"), full);
+        // Ta sama elektronika, ale inna, niesprawdzona numeracja diod.
+        assert_eq!(lights(0x05ac, 0x024f, "SUNS_ANSI_EN"), None);
+        assert_eq!(lights(0x195d, 0x2061, "Turing Gaming Keyboard"), short);
+        assert_eq!(lights(0x342d, 0xe40b, "Terra"), short);
+        let whole_board = lights(0x342d, 0xe392, "").unwrap();
+        assert!(matches!(whole_board, Shape::Zones(spots) if spots.len() == 1));
+        // Te zapisują kolory w pamięci albo nie wiemy, czy tego nie robią.
+        assert_eq!(lights(0x342d, 0xe40f, "DPKB_FUJI_87_ANSI"), None);
+        assert_eq!(lights(0x1a2c, 0x1514, "USB Keyboard"), None);
+        assert_eq!(lights(0x0416, 0xc345, ""), None);
+        assert_eq!(lights(0x0c45, 0x80ac, "ALU87A PGA"), None);
+    }
+
+    #[test]
+    fn boards_that_keep_the_last_colours_say_so() {
+        let note = |vid, pid, name: &str| {
+            let device = usb(vid, pid, name, qmk::SERIAL_MARK);
+            Keyboard::recognise(&device).unwrap().note()
+        };
+        assert_eq!(note(0x05ac, 0x024f, "KD98"), t!("dark.note.kd98"));
+        let kd3b = note(0x195d, 0x2061, "Turing Gaming Keyboard");
+        assert_eq!(kd3b, t!("dark.note.kd3b"));
+        assert_eq!(note(0x05ac, 0x024f, "SUNS_ANSI_EN"), "");
+        assert_eq!(note(0x342d, 0xe40b, "Terra"), "");
     }
 
     #[test]

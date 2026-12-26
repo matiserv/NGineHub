@@ -1,20 +1,25 @@
-//! Obsługa zgłoszeń RGB poza wątkiem okna. Żywotność sesji kontrolera
-//! zależy od aktywnego profilu, a nie od otwartej strony ustawień.
+//! Kolory wysyłane poza wątkiem okna. Kontrolery i urządzenia z własnym
+//! protokołem świecą także bez wspólnego RGB, według zapisanego wyglądu.
+mod controllers;
+mod direct;
 mod external;
+mod lamp;
 
-use crate::{Integration, hardware::Hardware, openrgb::Sessions};
+use crate::{Integration, Inventory, hardware::Hardware, openrgb::Sessions};
+use gpui::App;
 use ngine_core::{
     config::Rgb,
-    desk::{SyncClock, SyncFrame, SyncProfile},
+    desk::{SyncFrame, SyncProfile},
     layout::{Element, Layout},
-    openrgb::{ColorStream, Controller, Family, LedZone, Session, StartError},
+    lights::{Output, Shape, Spot},
+    openrgb::Family,
 };
 use std::{
-    cell::{Cell, RefCell},
-    collections::HashMap,
+    cell::RefCell,
+    collections::{HashMap, HashSet},
     sync::{Arc, Mutex, Weak},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 #[derive(Clone, Copy)]
@@ -27,14 +32,24 @@ pub enum RgbSupport {
     External,
     /// Integracja ogranicza listę kontrolerów do własnych urządzeń.
     Controller(Hardware),
+    /// Urządzenia, z którymi program rozmawia sam. Funkcja otwiera jeden
+    /// egzemplarz USB, a kolory liczy i wysyła wspólny wątek huba.
+    Direct(OpenLights),
+}
+
+pub type OpenLights = fn(&str) -> Option<DirectLights>;
+
+pub struct DirectLights {
+    pub element: Element,
+    pub shape: Shape,
+    pub output: Box<dyn Output>,
 }
 
 impl RgbSupport {
     fn uses_inventory(self) -> bool {
         match self {
-            Self::External => true,
-            Self::Controller(h) => h.family.has_usb(),
-            _ => false,
+            Self::External | Self::Direct(_) | Self::Controller(_) => true,
+            Self::Engine(_) | Self::Embedded => false,
         }
     }
 }
@@ -94,20 +109,13 @@ impl Parts {
 
 /// Części komputera są pojedyncze. Urządzeń USB tej samej kategorii może być
 /// na mapie kilka, więc każde ma własny identyfikator.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 struct Targets {
     parts: Parts,
     usb: Arc<[(Element, String)]>,
 }
 
 impl Targets {
-    fn only_parts(parts: Parts) -> Self {
-        Self {
-            parts,
-            usb: Arc::default(),
-        }
-    }
-
     fn usb(id: &str, inventory: &crate::Inventory, layout: &Layout, pc: bool) -> Self {
         let devices = inventory
             .reports
@@ -157,108 +165,232 @@ struct Job {
 
 type State = Arc<Mutex<Job>>;
 
-/// Zapis ręczny i klatka animacji nie mogą minąć się na dwóch połączeniach
-/// SDK. Blokadę bierze tylko wątek roboczy, po otwarciu połączenia.
-static WRITES: [Mutex<()>; Family::COUNT] = [const { Mutex::new(()) }; Family::COUNT];
-
-pub(crate) struct Manual {
-    family: Family,
-    current: Weak<()>,
+/// Praca jednego wątku kończy się, gdy zniknie jego zgłoszenie. Wyłączone
+/// wspólne RGB nie ma stanu, który warto pokazać.
+fn synced(state: &State) -> Option<Status> {
+    let job = state.lock().unwrap();
+    job.targets.any().then_some(job.status)
 }
 
-impl Manual {
-    pub fn send(
-        self,
-        session: &Session,
-        device: &Controller,
-        zone: Option<&LedZone>,
-        from: Rgb,
-        to: Rgb,
-    ) -> bool {
-        let Ok(mut output) = session.stream(device) else {
-            return false;
-        };
-        let _writer = WRITES[self.family as usize].lock().unwrap();
-        self.current.strong_count() > 0 && output.paint(zone, from, to).is_ok()
+fn report(handle: &Weak<Mutex<Job>>, seen: &Job, status: Status) {
+    if let Some(state) = handle.upgrade() {
+        let mut job = state.lock().unwrap();
+        // Wynik sprzed zmiany mapy nie opisuje nowego zgłoszenia.
+        if job.revision == seen.revision {
+            job.status = status;
+        }
     }
+}
+
+struct Direct {
+    integration: &'static str,
+    state: State,
 }
 
 #[derive(Default)]
 pub(crate) struct Services {
     pub sessions: Sessions,
+    /// Marki, których sprzęt obsługuje ten proces, a nie osobny program.
+    owned: RefCell<HashSet<&'static str>>,
     workers: RefCell<HashMap<&'static str, State>>,
+    controllers: RefCell<HashMap<&'static str, State>>,
+    direct: RefCell<HashMap<String, Direct>>,
+    // Szybkie odłączenie i podłączenie nie może otworzyć urządzenia, którego
+    // poprzedni wątek jeszcze nie oddał.
+    turns: RefCell<HashMap<String, Arc<Mutex<()>>>>,
+    running: RefCell<Vec<thread::JoinHandle<()>>>,
+    /// Silniki uruchomione dla własnych efektów, bez wspólnego RGB.
+    kept: Arc<Mutex<HashSet<&'static str>>>,
     // Po wyłączeniu usuwamy Job natychmiast. Starszy wątek musi skończyć
     // oddawanie urządzeń przed pierwszą klatką następnej sesji.
     external: RefCell<HashMap<&'static str, external::Session>>,
-    pc: Cell<Option<Parts>>,
-    layout: RefCell<Option<Layout>>,
-    manual: RefCell<[Arc<()>; Family::COUNT]>,
 }
 
 impl gpui::Global for Services {}
 
-impl Services {
-    pub fn stop(&self, id: &str) -> bool {
-        self.workers.borrow_mut().remove(id).is_some()
-    }
+/// Czy ostatni skan znalazł sprzęt, któremu program może wysyłać kolory.
+fn present(id: &str, inventory: &Inventory) -> bool {
+    let mut reports = inventory.reports.iter();
+    reports.any(|report| {
+        // Własny efekt może mieć też urządzenie, które nie bierze udziału we
+        // wspólnym RGB. Wątek otwiera je dopiero, gdy taki efekt istnieje.
+        let is_direct = matches!(report.entry.rgb, Some(RgbSupport::Direct(_)));
+        report.entry.id == id && (report.device.shared_rgb || is_direct)
+    })
+}
 
-    pub fn status(&self, id: &str) -> Option<Status> {
-        self.workers
-            .borrow()
-            .get(id)
-            .map(|state| state.lock().unwrap().status)
+/// Marki do uruchomienia po skanie. Podgląd bez urządzeń i sprzęt, którego nie
+/// ma, niczego nie włączają.
+fn waiting(
+    entries: &'static [Integration],
+    inventory: &Inventory,
+    owned: &HashSet<&'static str>,
+) -> Vec<&'static Integration> {
+    if !inventory.scanned || inventory.scanning {
+        return Vec::new();
     }
-
-    /// Stan konkretnego kontrolera. Pozostałe kontrolery tej samej marki
-    /// mogą w tym czasie pracować w zupełnie innym trybie.
-    pub fn controls(&self, id: &str, part: Element, instance: Option<&str>) -> bool {
-        self.workers.borrow().get(id).is_some_and(|state| {
-            let job = state.lock().unwrap();
-            job.targets.includes(part, instance)
-                && matches!(job.status, Status::Starting | Status::Active)
+    entries
+        .iter()
+        .filter(|entry| {
+            let lit = matches!(
+                entry.rgb,
+                Some(RgbSupport::Controller(_) | RgbSupport::Direct(_))
+            );
+            lit && !(entry.isolated)() && !owned.contains(entry.id) && present(entry.id, inventory)
         })
-    }
+        .collect()
+}
 
-    pub fn excluded(&self, part: Element, instance: Option<&str>) -> bool {
-        if instance.is_some() {
-            return self
-                .layout
-                .borrow()
-                .as_ref()
-                .is_some_and(|layout| !layout.includes(part, instance));
-        }
-        self.pc.get().is_some_and(|parts| !parts.includes(part))
-    }
+fn readable(entries: &'static [Integration], inventory: &Inventory) -> Vec<Hardware> {
+    entries
+        .iter()
+        .filter(|entry| !(entry.isolated)())
+        .filter(|entry| inventory.reports.iter().any(|r| r.entry.id == entry.id))
+        .filter_map(|entry| match entry.rgb {
+            Some(RgbSupport::Controller(hardware)) => Some(hardware),
+            _ => None,
+        })
+        .collect()
+}
 
-    pub fn manual(
-        &self,
-        id: &str,
-        family: Family,
-        part: Element,
-        instance: Option<&str>,
-    ) -> Option<Manual> {
-        if self.controls(id, part, instance) {
-            return None;
+/// Własny efekt marki z osobnym silnikiem też ma świecić od startu programu,
+/// a nie dopiero po otwarciu jej strony.
+pub(crate) fn keep_engines(cx: &App) {
+    let (Some(services), Some(inventory)) =
+        (cx.try_global::<Services>(), cx.try_global::<Inventory>())
+    else {
+        return;
+    };
+    for (id, start) in lit_engines(inventory, has_own_look) {
+        if services.kept.lock().unwrap().insert(id) {
+            let kept = services.kept.clone();
+            thread::spawn(move || {
+                // Następny skan albo zapis spróbuje jeszcze raz.
+                if !start() {
+                    kept.lock().unwrap().remove(id);
+                }
+            });
         }
-        let token = Arc::new(());
-        let current = Arc::downgrade(&token);
-        self.manual.borrow_mut()[family as usize] = token;
-        Some(Manual { family, current })
+    }
+    // Marki działające w tym procesie uruchamia pętla okna.
+    let mut embedded = inventory.reports.iter().map(|report| report.entry);
+    let waits = embedded.any(|entry| {
+        is_lit_here(entry, inventory) && services.kept.lock().unwrap().insert(entry.id)
+    });
+    if waits && let Some(nav) = cx.try_global::<crate::Navigation>() {
+        nav.start_lights();
+    }
+}
+
+fn has_own_look(key: &str) -> bool {
+    ngine_core::lights::load(key).is_ok_and(|look| look.is_ours())
+}
+
+/// Czy marka bez osobnego programu ma podłączone urządzenie z własnym efektem.
+pub(crate) fn is_lit_here(entry: &Integration, inventory: &Inventory) -> bool {
+    matches!(entry.rgb, Some(RgbSupport::Embedded))
+        && !(entry.isolated)()
+        && inventory.reports.iter().any(|report| {
+            let device = &report.device;
+            let look = device.instance.as_deref().map(|instance| {
+                has_own_look(&ngine_core::lights::key(device.kind.art(), instance))
+            });
+            report.entry.id == entry.id && look == Some(true)
+        })
+}
+
+type Start = fn() -> bool;
+
+fn lit_engines(
+    inventory: &Inventory,
+    is_ours: impl Fn(&str) -> bool,
+) -> Vec<(&'static str, Start)> {
+    let mut engines: Vec<(&'static str, Start)> = Vec::new();
+    for report in &inventory.reports {
+        let entry = report.entry;
+        let Some(RgbSupport::Engine(start)) = entry.rgb else {
+            continue;
+        };
+        let known = engines.iter().any(|(id, _)| *id == entry.id);
+        let Some(instance) = report.device.instance.as_deref() else {
+            continue;
+        };
+        let key = ngine_core::lights::key(report.device.kind.art(), instance);
+        if !known && !(entry.isolated)() && is_ours(&key) {
+            engines.push((entry.id, start));
+        }
+    }
+    engines
+}
+
+/// Uruchamia światła razem z programem, bez klikania. Hub przejmuje markę
+/// tylko wtedy, gdy nie działa jej osobny program.
+pub(crate) fn monitor(entries: &'static [Integration], cx: &mut App) {
+    let mut read = 0;
+    cx.observe_global::<Inventory>(move |cx| {
+        let inventory = cx.global::<Inventory>();
+        // Opisy na otwartej stronie pochodzą z tego samego skanu co lista.
+        if !inventory.scanning && read != inventory.generation {
+            read = inventory.generation;
+            for hardware in readable(entries, inventory) {
+                crate::hardware::refresh(hardware, cx);
+            }
+        }
+        let inventory = cx.global::<Inventory>();
+        if inventory.scanned && !inventory.scanning {
+            keep_engines(cx);
+        }
+        let new = waiting(entries, inventory, &cx.global::<Services>().owned.borrow());
+        if new.is_empty() {
+            return;
+        }
+        let inventory = inventory.clone();
+        let hub = crate::in_hub(cx);
+        for entry in new {
+            if !hub || crate::host::claim_integration(entry.id, false, cx) {
+                cx.global::<Services>().owned.borrow_mut().insert(entry.id);
+            }
+        }
+        cx.global::<Services>().refresh_usb(entries, &inventory);
+    })
+    .detach();
+    cx.on_app_quit(|cx| {
+        cx.global::<Services>().shut_down();
+        std::future::ready(())
+    })
+    .detach();
+}
+
+impl Services {
+    pub fn status(&self, id: &str) -> Option<Status> {
+        if let Some(state) = self.workers.borrow().get(id) {
+            return Some(state.lock().unwrap().status);
+        }
+        if let Some(state) = self.controllers.borrow().get(id) {
+            return synced(state);
+        }
+        let direct = self.direct.borrow();
+        let all = direct.values().filter(|device| device.integration == id);
+        let all: Vec<_> = all.filter_map(|device| synced(&device.state)).collect();
+        // Jedna działająca sztuka wystarcza, a awaria jest ważniejsza od startu.
+        [Status::Active, Status::Failed]
+            .into_iter()
+            .find(|status| all.contains(status))
+            .or(all.first().copied())
     }
 
     pub fn apply(
         &self,
         integrations: &'static [Integration],
         profile: SyncProfile,
-        inventory: &crate::Inventory,
+        inventory: &Inventory,
     ) {
         crate::preferences::diagnostics::sync_changed(profile.enabled, profile.pc);
-        self.manual.take();
         self.update(integrations, profile, inventory, false);
     }
 
     /// Skan USB nie powinien włączać ani restartować silników innych producentów.
-    pub fn refresh_usb(&self, entries: &'static [Integration], inventory: &crate::Inventory) {
+    pub fn refresh_usb(&self, entries: &'static [Integration], inventory: &Inventory) {
         if !entries
             .iter()
             .any(|e| e.rgb.is_some_and(RgbSupport::uses_inventory) && !(e.isolated)())
@@ -277,257 +409,247 @@ impl Services {
         &self,
         integrations: &'static [Integration],
         profile: SyncProfile,
-        inventory: &crate::Inventory,
+        inventory: &Inventory,
         usb_only: bool,
     ) {
         let layout = profile.enabled.then(Layout::load).and_then(Result::ok);
-        self.pc
-            .set(layout.as_ref().filter(|_| profile.pc).map(Parts::visible));
-        self.layout.replace(layout.clone());
-        let mut workers = self.workers.borrow_mut();
+        let parts = layout.as_ref().filter(|_| profile.pc).map(Parts::visible);
         for entry in integrations {
             let Some(support) = entry.rgb else { continue };
-            let usb = support.uses_inventory();
-            if usb_only && !usb {
+            if usb_only && !support.uses_inventory() {
                 continue;
             }
-            if matches!(support, RgbSupport::External) && (entry.isolated)() {
-                workers.remove(entry.id);
-                continue;
-            }
-            let targets = match support {
-                RgbSupport::Controller(_) | RgbSupport::External => {
-                    let Some(layout) = layout.as_ref() else {
-                        workers.remove(entry.id);
-                        continue;
-                    };
-                    let mut targets = if usb {
-                        Targets::usb(entry.id, inventory, layout, profile.pc)
-                    } else {
-                        Targets::only_parts(Parts::default())
-                    };
-                    if let RgbSupport::Controller(h) = support {
-                        targets.parts = self.pc.get().unwrap_or_default().for_family(h.family);
-                    }
-                    targets
+            let mut targets = match &layout {
+                Some(layout) if support.uses_inventory() => {
+                    Targets::usb(entry.id, inventory, layout, profile.pc)
                 }
-                _ => Targets::only_parts(Parts::default()),
+                _ => Targets::default(),
             };
-            if !profile.enabled
-                || (matches!(support, RgbSupport::Controller(_) | RgbSupport::External)
-                    && !targets.any())
+            match support {
+                RgbSupport::External => {
+                    if (entry.isolated)() || !targets.any() {
+                        self.workers.borrow_mut().remove(entry.id);
+                    } else {
+                        self.external(entry.id, targets, usb_only);
+                    }
+                }
+                RgbSupport::Engine(start) => {
+                    self.workers.borrow_mut().remove(entry.id);
+                    if profile.enabled {
+                        self.engine(entry.id, support, start);
+                    }
+                }
+                RgbSupport::Embedded => {
+                    let mut workers = self.workers.borrow_mut();
+                    if !profile.enabled {
+                        workers.remove(entry.id);
+                    } else {
+                        workers.insert(entry.id, job(Status::Active, targets));
+                    }
+                }
+                RgbSupport::Controller(hardware) => {
+                    if !self.owned.borrow().contains(entry.id) {
+                        continue;
+                    }
+                    targets.parts = parts.unwrap_or_default().for_family(hardware.family);
+                    let mut present = present(entry.id, inventory);
+                    if !inventory.scanned {
+                        // Pierwszy skan jeszcze trwa, więc nic nie wiadomo.
+                        present = self.controllers.borrow().contains_key(entry.id);
+                    }
+                    self.controllers(entry.id, hardware, targets, inventory, present, usb_only);
+                }
+                RgbSupport::Direct(open) => {
+                    if self.owned.borrow().contains(entry.id) && inventory.scanned {
+                        self.direct(entry.id, open, targets, inventory, usb_only);
+                    }
+                }
+            }
+        }
+    }
+
+    fn external(&self, id: &'static str, targets: Targets, usb_only: bool) {
+        let mut sessions = self.external.borrow_mut();
+        let session = sessions.entry(id).or_default();
+        let rescan = session.refresh(&targets);
+        let session = session.clone();
+        let mut workers = self.workers.borrow_mut();
+        if let Some(state) = workers.get(id) {
+            let mut job = state.lock().unwrap();
+            // Po zmianie zestawu USB odczytujemy ponownie listę urządzeń.
+            if matches!(job.status, Status::Starting | Status::Active)
+                && !rescan
+                && job.targets == targets
             {
-                workers.remove(entry.id);
+                if !usb_only {
+                    job.revision = job.revision.wrapping_add(1);
+                }
+                return;
+            }
+        }
+        let state = job(Status::Starting, targets);
+        let handle = Arc::downgrade(&state);
+        workers.insert(id, state);
+        thread::spawn(move || finish(&handle, RgbSupport::External, session.stream(&handle)));
+    }
+
+    fn engine(&self, id: &'static str, support: RgbSupport, start: fn() -> bool) {
+        let state = job(Status::Starting, Targets::default());
+        let handle = Arc::downgrade(&state);
+        self.workers.borrow_mut().insert(id, state);
+        thread::spawn(move || {
+            let result = if start() { Ok(()) } else { Err(Status::Failed) };
+            finish(&handle, support, result);
+        });
+    }
+
+    fn controllers(
+        &self,
+        id: &'static str,
+        hardware: Hardware,
+        targets: Targets,
+        inventory: &Inventory,
+        present: bool,
+        usb_only: bool,
+    ) {
+        let mut controllers = self.controllers.borrow_mut();
+        if !present {
+            if controllers.remove(id).is_some() {
+                self.sessions.forget(hardware.family);
+            }
+            return;
+        }
+        let mine = inventory.reports.iter().filter(|r| r.entry.id == id);
+        let expected = mine
+            .filter(|report| report.device.shared_rgb)
+            .filter_map(|report| report.device.instance.clone())
+            .collect();
+        self.sessions.want(hardware, expected);
+        if let Some(state) = controllers.get(id) {
+            retarget(state, targets, usb_only);
+            return;
+        }
+        let state = job(Status::Starting, targets);
+        let handle = Arc::downgrade(&state);
+        controllers.insert(id, state);
+        let sessions = self.sessions.clone();
+        self.spawn(move || controllers::run(hardware, &handle, &sessions));
+    }
+
+    fn direct(
+        &self,
+        id: &'static str,
+        open: OpenLights,
+        targets: Targets,
+        inventory: &Inventory,
+        usb_only: bool,
+    ) {
+        let mut devices = self.direct.borrow_mut();
+        let mine = inventory
+            .reports
+            .iter()
+            .filter(|report| report.entry.id == id)
+            .filter_map(|report| {
+                let instance = report.device.instance.clone()?;
+                Some((report.device.kind.art(), instance))
+            });
+        let found: HashMap<_, _> = mine
+            .map(|(part, instance)| (direct::Port::key(part, &instance), (part, instance)))
+            .collect();
+        devices.retain(|key, device| device.integration != id || found.contains_key(key));
+        for (key, (part, instance)) in found {
+            if let Some(device) = devices.get(&key) {
+                retarget(&device.state, targets.clone(), usb_only);
                 continue;
             }
-            let mut rescan = false;
-            let session = matches!(support, RgbSupport::External).then(|| {
-                let mut sessions = self.external.borrow_mut();
-                let session = sessions.entry(entry.id).or_default();
-                rescan = session.refresh(&targets);
-                session.clone()
-            });
-            if !matches!(support, RgbSupport::Engine(_))
-                && let Some(state) = workers.get(entry.id)
-            {
-                let mut job = state.lock().unwrap();
-                // Podłączenie myszy innej marki nie ponawia nieudanego
-                // wykrywania płyty i karty.
-                if usb_only && targets.usb.is_empty() && job.targets == targets {
-                    continue;
-                }
-                // Po zmianie zestawu USB odczytujemy ponownie kontrolery i ich matryce.
-                if matches!(job.status, Status::Starting | Status::Active)
-                    && !rescan
-                    && (!usb || job.targets == targets)
-                {
-                    if !usb_only {
-                        job.targets = targets;
-                        job.revision = job.revision.wrapping_add(1);
-                    }
-                    continue;
-                }
-            }
-
-            let state = Arc::new(Mutex::new(Job {
-                status: Status::Starting,
-                targets,
-                revision: 0,
-            }));
+            let state = job(Status::Starting, targets.clone());
             let handle = Arc::downgrade(&state);
-            workers.insert(entry.id, state);
-            let sessions = self.sessions.clone();
-            thread::spawn(move || {
-                let status = match support {
-                    RgbSupport::External => session.unwrap().stream(&handle),
-                    RgbSupport::Controller(hardware) => stream(hardware, &handle, &sessions),
-                    RgbSupport::Engine(start) if !start() => Err(Status::Failed),
-                    _ => Ok(()),
-                };
-                if let Some(state) = handle.upgrade() {
-                    if let Err(error) = status {
-                        crate::preferences::diagnostics::sync_error(support, error);
-                    }
-                    state.lock().unwrap().status = status.err().unwrap_or(Status::Active);
-                }
-            });
+            let turn = self
+                .turns
+                .borrow_mut()
+                .entry(key.clone())
+                .or_default()
+                .clone();
+            devices.insert(
+                key,
+                Direct {
+                    integration: id,
+                    state,
+                },
+            );
+            let port = direct::Port {
+                open,
+                part,
+                instance,
+                turn,
+            };
+            self.spawn(move || direct::run(&port, &handle, lamp::Painter::default()));
         }
+    }
+
+    fn spawn(&self, work: impl FnOnce() + Send + 'static) {
+        let mut running = self.running.borrow_mut();
+        running.retain(|worker| !worker.is_finished());
+        running.push(thread::spawn(work));
+    }
+
+    /// Oddaje światła przed zamknięciem programu. Zawieszone urządzenie nie
+    /// zatrzyma go dłużej niż na chwilę.
+    fn shut_down(&self) {
+        self.controllers.borrow_mut().clear();
+        self.direct.borrow_mut().clear();
+        let deadline = Instant::now() + Duration::from_millis(1500);
+        let running = self.running.take();
+        while running.iter().any(|worker| !worker.is_finished()) && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(10));
+        }
+        self.sessions.shut_down();
     }
 }
 
-struct Target {
-    family: Family,
-    part: Element,
-    instance: Option<String>,
-    device: Controller,
-    output: Option<ColorStream>,
-    previous: Vec<Rgb>,
-    pixels: Vec<Rgb>,
+fn job(status: Status, targets: Targets) -> State {
+    Arc::new(Mutex::new(Job {
+        status,
+        targets,
+        revision: 0,
+    }))
 }
 
-impl Target {
-    fn selected(&self, targets: &Targets, layout: &Layout) -> bool {
-        let id = self.instance.as_deref();
-        targets.includes(self.part, id) && layout.includes(self.part, id)
+fn retarget(state: &State, targets: Targets, usb_only: bool) {
+    let mut job = state.lock().unwrap();
+    if usb_only && job.targets == targets {
+        return;
     }
+    job.targets = targets;
+    job.status = Status::Starting;
+    job.revision = job.revision.wrapping_add(1);
+}
 
-    fn update(
-        &mut self,
-        owner: &Session,
-        frame: Option<&SyncFrame>,
-        current: impl FnOnce() -> bool,
-    ) -> Result<(), Status> {
-        let Some(frame) = frame else {
-            self.output = None;
-            self.previous.clear();
-            return Ok(());
-        };
-        let stream = match &mut self.output {
-            Some(output) => output,
-            slot @ None => slot.insert(owner.stream(&self.device).map_err(|_| Status::Failed)?),
-        };
-        self.pixels.clear();
-        sample_pixels(
-            frame,
-            self.part,
-            self.instance.as_deref(),
-            self.device.leds,
-            stream.positions(),
-            &mut self.pixels,
-        );
-        if self.pixels == self.previous {
-            return Ok(());
+fn finish(handle: &Weak<Mutex<Job>>, support: RgbSupport, result: Result<(), Status>) {
+    if let Some(state) = handle.upgrade() {
+        if let Err(error) = result {
+            crate::preferences::diagnostics::sync_error(support, error);
         }
-        let _writer = WRITES[self.family as usize].lock().unwrap();
-        if current() {
-            stream
-                .set_colors(&self.pixels)
-                .map_err(|_| Status::Failed)?;
-            std::mem::swap(&mut self.pixels, &mut self.previous);
-        }
-        Ok(())
+        state.lock().unwrap().status = result.err().unwrap_or(Status::Active);
     }
 }
 
-/// Macierz podaje pozycje diod klawiatury. Pojedyncza dioda trafia na
-/// środek, a strefy bez geometrii liniowo na dłuższą oś urządzenia.
-fn sample_pixels(
+/// Diody w jednej linii prowadzimy wzdłuż dłuższej osi urządzenia na mapie,
+/// bo użytkownik mógł je obrócić. Pozostałe mają na mapie swoje miejsca.
+fn sample_spots(
     frame: &SyncFrame,
     part: Element,
     instance: Option<&str>,
-    count: usize,
-    positions: &[Option<(f32, f32)>],
-    pixels: &mut Vec<Rgb>,
-) {
-    for index in 0..count {
-        let color = match positions.get(index) {
-            Some(Some((x, y))) => frame.instance_point(part, instance, *x, *y),
-            Some(None) => frame.instance_point(part, instance, 0.5, 0.5),
-            None => {
-                let t = if count > 1 {
-                    index as f32 / (count - 1) as f32
-                } else {
-                    0.5
-                };
-                frame.instance_color(part, instance, t)
-            }
-        };
-        pixels.push(color);
-    }
-}
-
-fn stream(
-    hardware: Hardware,
-    handle: &Weak<Mutex<Job>>,
-    sessions: &Sessions,
-) -> Result<(), Status> {
-    let owner = sessions
-        .acquire(hardware.family, || handle.strong_count() > 0)
-        .map_err(|why| match why {
-            StartError::Package => Status::Package,
-            StartError::Server => Status::Failed,
-        })?;
-    let devices = owner.discover().map_err(|_| Status::Failed)?;
-    let mut targets: Vec<_> = devices
-        .into_iter()
-        .filter_map(|d| hardware.target(d))
-        .map(|identified| Target {
-            family: hardware.family,
-            part: (hardware.position)(&identified.device),
-            instance: identified.instance,
-            device: identified.device,
-            output: None,
-            previous: Vec::new(),
-            pixels: Vec::new(),
-        })
-        .collect();
-    if targets.is_empty() {
-        return Err(Status::Missing);
-    }
-    let mut clock = SyncClock::default();
-    let mut previous = 0;
-    let request = || handle.upgrade().map(|state| state.lock().unwrap().clone());
-    'frames: while let Some(Job {
-        targets: selected,
-        revision,
-        ..
-    }) = request()
-    {
-        let current = || request().is_some_and(|job| job.revision == revision);
-        if previous != revision {
-            // Po zapisie mapy nie czekamy na wygaśnięcie starej kopii układu.
-            clock = SyncClock::default();
-            previous = revision;
-            for target in &mut targets {
-                target.previous.clear();
-            }
-        }
-        let frame = clock.frame_if(|layout| {
-            targets
-                .iter()
-                .any(|target| target.selected(&selected, layout))
-        });
-        let Some(frame) = frame.filter(|frame| frame.profile.pc || !selected.usb.is_empty()) else {
-            if !current() {
-                continue;
-            }
-            return Err(Status::Missing);
-        };
-        for target in &mut targets {
-            if !current() {
-                continue 'frames;
-            }
-            let active = target.selected(&selected, &frame.layout);
-            target.update(&owner, active.then_some(&frame), current)?;
-        }
-        let Some(status) = handle.upgrade() else {
-            break;
-        };
-        status.lock().unwrap().status = Status::Active;
-        drop(status);
-        thread::sleep(frame_delay(&frame));
-    }
-    Ok(())
+    spots: &[Spot],
+) -> Vec<Rgb> {
+    let same = |axis: fn(&Spot) -> f32| spots.iter().all(|spot| axis(spot) == axis(&spots[0]));
+    let (upright, level) = (same(|spot| spot.x), same(|spot| spot.y));
+    let color = |spot: &Spot| match (upright, level) {
+        (_, true) => frame.instance_color(part, instance, spot.x),
+        (true, false) => frame.instance_color(part, instance, spot.y),
+        (false, false) => frame.instance_point(part, instance, spot.x, spot.y),
+    };
+    spots.iter().map(color).collect()
 }
 
 fn frame_delay(frame: &SyncFrame) -> Duration {
@@ -538,6 +660,7 @@ fn frame_delay(frame: &SyncFrame) -> Duration {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{DetectedDevice, DeviceKind, Report};
 
     #[test]
     fn pc_uses_only_the_components_on_the_map_and_supported_by_its_driver() {
@@ -574,8 +697,10 @@ mod tests {
             gpu: true,
             ram: true,
         };
-        let mut asus = Targets::only_parts(all.for_family(Family::Asus));
-        asus.usb = vec![(Element::Mouse, "a".to_owned())].into();
+        let mut asus = Targets {
+            parts: all.for_family(Family::Asus),
+            usb: vec![(Element::Mouse, "a".to_owned())].into(),
+        };
         assert!(asus.includes(Element::Gpu, None));
         assert!(!asus.includes(Element::Ram, None));
         assert!(asus.includes(Element::Mouse, Some("a")));
@@ -585,40 +710,141 @@ mod tests {
         assert!(asus.any() && !asus.includes(Element::Motherboard, None));
     }
 
+    fn integration(id: &'static str, rgb: RgbSupport, isolated: fn() -> bool) -> Integration {
+        Integration {
+            id,
+            devices: &[DeviceKind::Mouse],
+            detect: |_| Vec::new(),
+            name: id,
+            vendor: id,
+            description: || "",
+            icon: crate::icons::Icon::Mouse,
+            accent: 0,
+            mount: |_, _, _| unreachable!(),
+            background: None,
+            isolated,
+            startup: None,
+            rgb: Some(rgb),
+            game_events: false,
+            input_profiles: false,
+            features: &[],
+            artwork: &[],
+        }
+    }
+
+    const RAZER: Hardware = Hardware {
+        family: Family::Razer,
+        read: || Ok(Vec::new()),
+        matches: |_| true,
+        position: |_| Element::Mouse,
+        instance: |_| None,
+    };
+
     #[test]
-    fn active_board_leaves_hidden_gpu_available_for_manual_updates() {
+    fn an_engine_starts_with_the_program_only_for_its_own_effect() {
+        let entries: &'static [Integration] = Box::leak(Box::new([
+            integration("lit", RgbSupport::Engine(|| true), || false),
+            integration("preview", RgbSupport::Engine(|| true), || true),
+            integration("alone", RgbSupport::Engine(|| true), || false),
+            integration("direct", RgbSupport::Direct(|_| None), || false),
+        ]));
+        let mut inventory = Inventory::default();
+        for entry in entries {
+            for instance in ["a", "b"] {
+                inventory.reports.push(Report {
+                    entry,
+                    device: DetectedDevice {
+                        kind: DeviceKind::Mouse,
+                        name: "Mouse".into(),
+                        instance: Some(format!("{}-{instance}", entry.id)),
+                        shared_rgb: true,
+                    },
+                });
+            }
+        }
+        let started = lit_engines(&inventory, |key| !key.contains("alone"));
+        let started: Vec<_> = started.into_iter().map(|(id, _)| id).collect();
+        assert_eq!(started, ["lit"]);
+    }
+
+    #[test]
+    fn lights_start_with_the_program_only_for_connected_hardware() {
+        let entries: &'static [Integration] = Box::leak(Box::new([
+            integration("ours", RgbSupport::Controller(RAZER), || false),
+            integration("direct", RgbSupport::Direct(|_| None), || false),
+            integration("preview", RgbSupport::Controller(RAZER), || true),
+            integration("absent", RgbSupport::Controller(RAZER), || false),
+            integration("dark", RgbSupport::Controller(RAZER), || false),
+            integration("engine", RgbSupport::Engine(|| true), || false),
+        ]));
+        let mut inventory = Inventory::default();
+        for entry in entries.iter().filter(|entry| entry.id != "absent") {
+            inventory.reports.push(Report {
+                entry,
+                device: DetectedDevice {
+                    kind: DeviceKind::Mouse,
+                    name: "Mouse".into(),
+                    instance: Some("a".into()),
+                    shared_rgb: entry.id != "dark",
+                },
+            });
+        }
+        let ids = |inventory: &Inventory, owned: &HashSet<_>| {
+            let new = waiting(entries, inventory, owned);
+            new.iter().map(|entry| entry.id).collect::<Vec<_>>()
+        };
+        let mut owned = HashSet::new();
+        assert!(ids(&inventory, &owned).is_empty());
+        inventory.scanned = true;
+        assert_eq!(ids(&inventory, &owned), ["ours", "direct"]);
+        owned.insert("ours");
+        assert_eq!(ids(&inventory, &owned), ["direct"]);
+        inventory.scanning = true;
+        assert!(ids(&inventory, &owned).is_empty());
+    }
+
+    #[test]
+    fn status_describes_shared_rgb_and_not_the_own_look() {
         let services = Services::default();
-        let parts = Parts {
-            board: true,
+        let part = |targets| job(Status::Active, targets);
+        let mouse = Targets {
+            usb: vec![(Element::Mouse, "a".to_owned())].into(),
             ..Default::default()
         };
-        services.pc.set(Some(parts));
-        let job = Arc::new(Mutex::new(Job {
-            status: Status::Active,
-            targets: Targets::only_parts(parts),
-            revision: 1,
-        }));
-        services
-            .workers
-            .borrow_mut()
-            .insert("gigabyte", job.clone());
-        assert!(services.controls("gigabyte", Element::Motherboard, None));
-        assert!(
-            services
-                .manual("gigabyte", Family::Gigabyte, Element::Motherboard, None)
-                .is_none()
-        );
-        assert!(!services.excluded(Element::Motherboard, None));
-        assert!(!services.controls("gigabyte", Element::Gpu, None));
-        assert!(services.excluded(Element::Gpu, None));
-        let manual = services
-            .manual("gigabyte", Family::Gigabyte, Element::Gpu, None)
-            .unwrap();
-        assert!(manual.current.strong_count() > 0);
-        services.apply(&[], SyncProfile::default(), &crate::Inventory::default());
-        assert_eq!(manual.current.strong_count(), 0);
-        job.lock().unwrap().status = Status::Failed;
-        assert!(!services.controls("gigabyte", Element::Motherboard, None));
+        let mut controllers = services.controllers.borrow_mut();
+        controllers.insert("own", part(Targets::default()));
+        controllers.insert("shared", part(mouse.clone()));
+        drop(controllers);
+        assert!(services.status("own").is_none());
+        assert!(matches!(services.status("shared"), Some(Status::Active)));
+        for (key, status) in [("a", Status::Starting), ("b", Status::Failed)] {
+            let device = Direct {
+                integration: "direct",
+                state: job(status, mouse.clone()),
+            };
+            services.direct.borrow_mut().insert(key.into(), device);
+        }
+        assert!(matches!(services.status("direct"), Some(Status::Failed)));
+    }
+
+    #[test]
+    fn a_scan_without_changes_keeps_the_running_animation() {
+        let mouse = Targets {
+            usb: vec![(Element::Mouse, "a".to_owned())].into(),
+            ..Default::default()
+        };
+        let state = job(Status::Active, mouse.clone());
+        retarget(&state, mouse.clone(), true);
+        assert_eq!(state.lock().unwrap().revision, 0);
+        retarget(&state, mouse, false);
+        assert_eq!(state.lock().unwrap().revision, 1);
+        // Spóźniony wynik poprzedniej mapy nie zmienia nowego stanu.
+        let seen = Job {
+            revision: 0,
+            ..state.lock().unwrap().clone()
+        };
+        report(&Arc::downgrade(&state), &seen, Status::Failed);
+        assert!(matches!(state.lock().unwrap().status, Status::Starting));
     }
 
     #[test]
@@ -628,8 +854,10 @@ mod tests {
         layout.assign(Element::Mouse, "b", "Basilisk #2");
         let second = layout.slots(Element::Mouse).nth(1).unwrap();
         layout.set_visible(second, false);
-        let mut selected = Targets::only_parts(Parts::default());
-        selected.usb = vec![(Element::Mouse, "a".to_owned())].into();
+        let selected = Targets {
+            usb: vec![(Element::Mouse, "a".to_owned())].into(),
+            ..Default::default()
+        };
         assert!(selected.includes(Element::Mouse, Some("a")));
         assert!(!selected.includes(Element::Mouse, Some("b")));
         assert!(!selected.includes(Element::Mouse, None));
@@ -640,15 +868,8 @@ mod tests {
         };
         assert!(!profile.pc && !Family::Razer.has_parts());
         let frame = SyncFrame::new(profile, layout, vec![], 250);
-        let mut pixels = Vec::new();
-        sample_pixels(
-            &frame,
-            Element::Keyboard,
-            None,
-            3,
-            &[Some((1., 0.)), None, Some((0., 0.))],
-            &mut pixels,
-        );
+        let spots = [(1., 0.), (0.5, 0.5), (0., 0.)].map(|(x, y)| Spot::new(x, y));
+        let pixels = sample_spots(&frame, Element::Keyboard, None, &spots);
         assert_eq!(
             pixels[0],
             frame.instance_point(Element::Keyboard, None, 1., 0.)
@@ -658,5 +879,10 @@ mod tests {
             frame.instance_point(Element::Keyboard, None, 0.5, 0.5)
         );
         assert_ne!(pixels[0], pixels[2]);
+        let line = [0.25, 0.75].map(|y| Spot::new(0.5, y));
+        assert_eq!(
+            sample_spots(&frame, Element::Strip, None, &line),
+            [0.25, 0.75].map(|t| frame.instance_color(Element::Strip, None, t))
+        );
     }
 }

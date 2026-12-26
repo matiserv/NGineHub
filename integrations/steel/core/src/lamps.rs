@@ -2,14 +2,15 @@
 //!
 //! Układ pakietów według dokumentacji społeczności (OpenRGB, steelmc).
 
-use crate::config::{Lighting, Rgb};
-use crate::controls::{Shape, percent};
+use crate::config::Rgb;
+use crate::controls::{self, percent};
 use crate::family::{COMMON, Family};
 use crate::moment::Moment;
 use crate::packet::Packet;
 use crate::settings::{Adjustable, Port};
 use ngine_core::device::Setting;
 use ngine_core::layout::Element;
+use ngine_core::lights::{self, Look, Shape};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
@@ -99,7 +100,7 @@ static PAD: Family = Family {
         interface: 0,
         page: 0xffc0,
     },
-    controls: &[percent(Setting::Brightness, &[0x0c, 0]).shaped(Shape::WholeByte)],
+    controls: &[percent(Setting::Brightness, &[0x0c, 0]).shaped(controls::Shape::WholeByte)],
     save: None,
     ..COMMON
 };
@@ -133,20 +134,27 @@ impl Model {
         !matches!(self.kind, Kind::Pad | Kind::HardPad)
     }
 
-    /// Podgląd musi mieć te same strefy i ograniczenia co fizyczne urządzenie.
-    pub fn sample(&self, light: &Lighting, now: &Moment) -> Option<Vec<Rgb>> {
-        let element = if self.is_headset() {
-            if crate::effects::animated(light) {
-                return None;
-            }
+    pub fn element(&self) -> Element {
+        if self.is_headset() {
             Element::Headset
         } else {
             Element::Mousepad
-        };
-        let spots: Vec<_> = (0..self.zones)
-            .map(|i| (i as f32 + 0.5) / self.zones as f32)
-            .collect();
-        crate::effects::zones_for(element, light, now, &spots)
+        }
+    }
+
+    pub fn shape(&self) -> Shape {
+        Shape::line(self.element(), self.zones)
+    }
+
+    /// Kolory, które nie zmieniają się w czasie. `None` oznacza efekt
+    /// urządzenia albo ruch, którego słuchawkom nie wolno wysyłać.
+    pub fn still(&self, look: &Look) -> Option<Vec<Rgb>> {
+        if crate::effects::animated(&look.lighting) {
+            return None;
+        }
+        let moment = Moment::default();
+        let frame = lights::paint(&moment, self.element(), &self.shape(), look)?;
+        Some(frame.zones)
     }
 
     pub fn colors(&self, colors: &[Rgb]) -> Vec<Packet> {
@@ -247,6 +255,7 @@ impl Model {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::Effect;
 
     const TWO: [Rgb; 2] = [Rgb(1, 2, 3), Rgb(4, 5, 6)];
 
@@ -300,6 +309,22 @@ mod tests {
         let codes: Vec<_> = packets.iter().map(|p| p.raw()[4..6].to_vec()).collect();
         assert_eq!(codes, [[0x89, 1], [0x8a, 2], [0x8b, 3], [0x54, 0x93]]);
         assert!(packets.iter().all(|p| p.id == 4 && p.raw().len() == 37));
+    }
+
+    #[test]
+    fn headsets_get_only_colours_that_stand_still() {
+        let color = Rgb(100, 50, 25);
+        for model in MODELS.iter().filter(|model| model.is_headset()) {
+            let mut look = Look::default();
+            look.lighting.color = color;
+            look.lighting.brightness = 1.0;
+            look.lighting.effect = Effect::Solid;
+            assert_eq!(model.still(&look), Some(vec![color; model.zones]));
+            for effect in [Effect::Device, Effect::Wave, Effect::Desk] {
+                look.lighting.effect = effect;
+                assert_eq!(model.still(&look), None);
+            }
+        }
     }
 
     #[test]

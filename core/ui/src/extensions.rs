@@ -43,6 +43,7 @@ pub const INTEGRATION: Integration = Integration {
     input_profiles: false,
     game_events: false,
     features: &[],
+    artwork: &[],
 };
 
 struct Panel {

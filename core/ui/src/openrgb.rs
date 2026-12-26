@@ -1,7 +1,16 @@
-//! Jeden pakiet dla wszystkich integracji, oddzielne sesje dla różnych detektorów.
+//! Pakiet OpenRGB i sesje marek. Sesje uruchamiają się same, gdy skan znajdzie
+//! pasujący sprzęt. Pobranie pakietu wymaga kliknięcia.
+mod supervisor;
+
 use gpui::{App, AppContext};
-use ngine_core::openrgb::{self, Family, Session, StartError};
-use std::sync::{Arc, Mutex, Weak};
+use ngine_core::openrgb::{self, Family, Running, Session};
+use std::{
+    sync::{Arc, Condvar, Mutex, MutexGuard},
+    time::{Duration, Instant},
+};
+
+use crate::hardware::{Hardware, Identified};
+use supervisor::State;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OpenRgbPackage {
@@ -28,11 +37,13 @@ impl OpenRgbPackage {
         }
         cx.set_global(Self::Checking);
         cx.spawn(async move |cx| {
+            // Gdy działa OpenRGB użytkownika, własny pakiet jest zbędny.
             let ready = cx
-                .background_spawn(async { openrgb::package_ready() })
+                .background_spawn(async {
+                    openrgb::running() != Running::Nobody || openrgb::package_ready()
+                })
                 .await;
             cx.update(|cx| {
-                // W trakcie odczytu synchronizacja mogła już przygotować pliki.
                 if Self::current(cx) == Self::Checking {
                     cx.set_global(if ready { Self::Ready } else { Self::Missing });
                 }
@@ -65,25 +76,99 @@ impl OpenRgbPackage {
     }
 }
 
+/// Połączenie jednej marki, tak jak widzi je jej strona.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Link {
+    /// Brak sprzętu tej marki.
+    #[default]
+    Idle,
+    /// Pakiet czeka na zgodę na pobranie.
+    Package,
+    Connecting,
+    Ready,
+    /// Światłami zarządza OpenRGB użytkownika, a my wysyłamy do niego kolory.
+    Attached,
+    /// OpenRGB użytkownika działa bez serwera SDK.
+    Unreachable,
+    Retrying,
+    /// Próby się skończyły. Następną uruchamia użytkownik.
+    Failed,
+}
+
+impl Link {
+    pub fn connected(self) -> bool {
+        matches!(self, Self::Ready | Self::Attached)
+    }
+}
+
+/// Kontrolery jednej marki z ostatniego skanu.
+#[derive(Clone)]
+pub(crate) struct Roster {
+    pub session: Arc<Session>,
+    pub devices: Arc<[Identified]>,
+    /// Rośnie po każdym nowym połączeniu i zmianie listy.
+    pub revision: u64,
+}
+
+/// Zmiana, po której otwarta strona musi się odświeżyć.
+pub(crate) struct Changed;
+impl gpui::Global for Changed {}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Event {
+    Package(OpenRgbPackage),
+    Link,
+    /// Zmieniła się lista kontrolerów, a z nią urządzenia na stronie.
+    Devices,
+}
+
 #[derive(Clone, Default)]
-pub(crate) struct Sessions {
-    active: Arc<Mutex<[Weak<Session>; Family::COUNT]>>,
-    changes: Option<async_channel::Sender<OpenRgbPackage>>,
+pub(crate) struct Sessions(Arc<Shared>);
+
+#[derive(Default)]
+struct Shared {
+    state: Mutex<State>,
+    wake: Condvar,
+}
+
+impl Shared {
+    /// Panika innego wątku nie może zatrzymać okna.
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
 }
 
 impl Sessions {
-    pub fn monitor(&mut self, cx: &mut App) {
+    pub fn monitor(&self, cx: &mut App) {
         let (sender, inbox) = async_channel::unbounded();
-        self.changes = Some(sender);
+        supervisor::spawn(self.0.clone(), move |event| {
+            let _ = sender.try_send(event);
+        });
+        cx.set_global(Changed);
         OpenRgbPackage::check(cx);
+        let sessions = self.clone();
+        cx.observe_global::<OpenRgbPackage>(move |cx| {
+            if OpenRgbPackage::current(cx) == OpenRgbPackage::Ready {
+                sessions.change(State::package_ready);
+            }
+        })
+        .detach();
         cx.spawn(async move |cx| {
-            while let Ok(state) = inbox.recv().await {
-                cx.update(|cx| {
-                    // Nowa sesja budzi otwarty panel także wtedy, gdy pliki były już gotowe.
-                    if state != OpenRgbPackage::Preparing
-                        || OpenRgbPackage::current(cx) != OpenRgbPackage::Ready
-                    {
-                        cx.set_global(state);
+            while let Ok(event) = inbox.recv().await {
+                cx.update(|cx| match event {
+                    // Trwające pobieranie samo ogłosi swój wynik.
+                    Event::Package(state) => {
+                        let now = OpenRgbPackage::current(cx);
+                        if now != OpenRgbPackage::Preparing && now != state {
+                            cx.set_global(state);
+                        }
+                    }
+                    Event::Link => cx.set_global(Changed),
+                    Event::Devices => {
+                        cx.set_global(Changed);
+                        crate::device_panel::reload(cx);
                     }
                 });
             }
@@ -91,42 +176,52 @@ impl Sessions {
         .detach();
     }
 
-    pub fn active(&self, family: Family) -> Option<Arc<Session>> {
-        self.active.lock().unwrap()[family as usize].upgrade()
+    fn change(&self, change: impl FnOnce(&mut State)) {
+        let mut state = self.0.lock();
+        change(&mut state);
+        state.changed = true;
+        self.0.wake.notify_all();
     }
 
-    /// Tylko w tle. Zachowujemy kolejność uruchamiania detektorów, ale odczyt
-    /// dostępnych sesji na wątku okna nie czeka na pobieranie ani skan.
-    pub fn acquire(
-        &self,
-        family: Family,
-        needed: impl FnOnce() -> bool,
-    ) -> Result<Arc<Session>, StartError> {
-        static START: Mutex<()> = Mutex::new(());
-        let _start = START.lock().unwrap();
-        if !needed() {
-            return Err(StartError::Server);
+    /// Marka ma sprzęt w ostatnim skanie. `expected` wylicza egzemplarze USB,
+    /// które OpenRGB powinien znaleźć.
+    pub fn want(&self, hardware: Hardware, expected: Vec<String>) {
+        if self.0.lock().is_wanted(hardware.family, &expected) {
+            return;
         }
-        if let Some(session) = self.active(family) {
-            return Ok(session);
-        }
-        self.notify(OpenRgbPackage::Preparing);
-        let result = Session::open(family).map(Arc::new);
-        crate::preferences::diagnostics::openrgb_session(result.as_ref().err());
-        if let Ok(session) = &result {
-            self.active.lock().unwrap()[family as usize] = Arc::downgrade(session);
-        }
-        // Błąd startu serwera następuje dopiero po weryfikacji pakietu.
-        self.notify(match result {
-            Err(StartError::Package) => OpenRgbPackage::Failed,
-            _ => OpenRgbPackage::Ready,
-        });
-        result
+        self.change(|state| state.want(hardware, expected));
     }
 
-    fn notify(&self, state: OpenRgbPackage) {
-        if let Some(sender) = &self.changes {
-            let _ = sender.try_send(state);
+    pub fn forget(&self, family: Family) {
+        if self.0.lock().has(family) {
+            self.change(|state| state.forget(family));
+        }
+    }
+
+    /// Odczytaj ponownie strefy i listę kontrolerów z działającej sesji.
+    pub fn survey(&self, family: Family) {
+        self.change(|state| state.survey(family));
+    }
+
+    pub fn retry(&self, family: Family) {
+        self.change(|state| state.retry(family));
+    }
+
+    pub fn link(&self, family: Family) -> Link {
+        self.0.lock().link(family)
+    }
+
+    pub fn roster(&self, family: Family) -> Option<Roster> {
+        self.0.lock().roster(family)
+    }
+
+    /// Kończy własne serwery razem z programem. Zawieszony proces zamknie
+    /// system, gdy zniknie nasz.
+    pub fn shut_down(&self) {
+        self.change(State::shut_down);
+        let deadline = Instant::now() + Duration::from_secs(1);
+        while self.0.lock().is_leaving() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
         }
     }
 }

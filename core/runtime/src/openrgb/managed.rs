@@ -19,12 +19,18 @@ use windows::Win32::{
     System::{JobObjects::*, Threading::CREATE_NO_WINDOW},
 };
 
-use super::{COUNT, Client, DEFAULT_PORT, Endpoint, Family, MAX_CONTROLLERS, razer_strip};
+use super::{COUNT, Client, DEFAULT_PORT, Endpoint, Family, MAX_CONTROLLERS, foreign, razer_strip};
 
 pub(super) struct Server {
     process: Child,
     _job: OwnedHandle,
     _profile: TempDir,
+}
+
+impl Server {
+    pub fn running(&mut self) -> bool {
+        matches!(self.process.try_wait(), Ok(None))
+    }
 }
 
 impl Drop for Server {
@@ -57,50 +63,23 @@ fn job() -> windows::core::Result<OwnedHandle> {
 // inny proces mógłby przejąć port, więc sprawdzamy PID konkretnego połączenia
 // po zestawieniu TCP, jeszcze przed wysłaniem pierwszego bajtu protokołu.
 pub(super) fn verify_peer(socket: &TcpStream, expected_pid: u32) -> io::Result<()> {
-    use windows::Win32::{
-        Foundation::ERROR_INSUFFICIENT_BUFFER,
-        NetworkManagement::IpHelper::{
-            GetExtendedTcpTable, MIB_TCP_STATE_ESTAB, TCP_TABLE_OWNER_PID_CONNECTIONS,
-        },
-        Networking::WinSock::AF_INET,
+    use windows::Win32::NetworkManagement::IpHelper::{
+        MIB_TCP_STATE_ESTAB, TCP_TABLE_OWNER_PID_CONNECTIONS,
     };
 
     let server = socket.peer_addr()?;
     let client = socket.local_addr()?;
     let localhost = u32::from_ne_bytes(Ipv4Addr::LOCALHOST.octets());
-    // MIB_TCPTABLE_OWNER_PID zawiera licznik i wiersze po sześć pól DWORD.
-    // https://learn.microsoft.com/windows/win32/api/tcpmib/ns-tcpmib-mib_tcprow_owner_pid
-    let mut buffer = vec![0u32; 4096];
     for attempt in 0..4 {
-        let mut bytes = size_of_val(&buffer[..]) as u32;
-        let result = unsafe {
-            GetExtendedTcpTable(
-                Some(buffer.as_mut_ptr().cast()),
-                &mut bytes,
-                false,
-                AF_INET.0 as u32,
-                TCP_TABLE_OWNER_PID_CONNECTIONS,
-                0,
-            )
-        };
-        if result == ERROR_INSUFFICIENT_BUFFER.0 && bytes <= 4 * 1024 * 1024 {
-            buffer.resize(bytes.div_ceil(4) as usize, 0);
-            continue;
-        }
-        if result != 0 {
-            return Err(io::Error::from_raw_os_error(result as i32));
-        }
-        for row in buffer[1..].chunks_exact(6).take(buffer[0] as usize) {
-            let [state, local_ip, local_port, remote_ip, remote_port, pid] = row else {
-                unreachable!()
-            };
-            if *state == MIB_TCP_STATE_ESTAB.0 as u32
-                && *local_ip == localhost
-                && *remote_ip == localhost
-                && u16::from_be(*local_port as u16) == server.port()
-                && u16::from_be(*remote_port as u16) == client.port()
+        let rows = foreign::sockets(TCP_TABLE_OWNER_PID_CONNECTIONS)?;
+        for [state, local_ip, local_port, remote_ip, remote_port, pid] in rows {
+            if state == MIB_TCP_STATE_ESTAB.0 as u32
+                && local_ip == localhost
+                && remote_ip == localhost
+                && u16::from_be(local_port as u16) == server.port()
+                && u16::from_be(remote_port as u16) == client.port()
             {
-                return if *pid == expected_pid {
+                return if pid == expected_pid {
                     Ok(())
                 } else {
                     Err(io::ErrorKind::PermissionDenied.into())
@@ -127,6 +106,15 @@ fn reserve_port() -> io::Result<TcpListener> {
 /// sprawdzi model, wysyła polecenia do układu na każdej płycie GIGABYTE.
 const SUPER_IO: &str = "Gigabyte RGB";
 const SUPER_IO_BOARDS: [&str; 2] = ["X570 UD", "Z390 DESIGNARE-CF"];
+
+/// Detektory na magistrali systemowej. Gdy działa też OpenRGB użytkownika,
+/// należy ona do niego. Włączenie choć jednego detektora pamięci odpytuje
+/// gniazda wszystkich modułów, także tych, którymi on steruje.
+const SYSTEM_BUS: [&str; 3] = [
+    "Gigabyte RGB Fusion",
+    "Gigabyte RGB Fusion 2 SMBus",
+    "Gigabyte RGB Fusion 2 DRAM",
+];
 
 /// Urządzenia AORUS spoza kart i płyt, wszystkie z interfejsem USB.
 const GIGABYTE_PERIPHERALS: [&str; 8] = [
@@ -233,10 +221,12 @@ fn enabled(family: Family, name: &str) -> bool {
 struct Conditions {
     unique_argb: bool,
     super_io_board: bool,
+    /// Obok działa OpenRGB użytkownika.
+    beside: bool,
 }
 
 impl Conditions {
-    fn check(family: Option<Family>) -> Self {
+    fn check(family: Option<Family>, beside: bool) -> Self {
         let hardware = crate::adapters::HardwareSnapshot::default();
         Self {
             // Ogranicz dobieranie dwóch interfejsów 0F1F już podczas startu OpenRGB.
@@ -245,14 +235,15 @@ impl Conditions {
             super_io_board: family == Some(Family::Gigabyte)
                 && !super::has_usb_rgb_board(hardware.usb())
                 && hardware.base_board().is_some_and(super_io_board),
+            beside,
         }
     }
 
     fn allow(self, detector: &str) -> bool {
         match detector {
             razer_strip::DETECTOR => self.unique_argb,
-            SUPER_IO => self.super_io_board,
-            _ => true,
+            SUPER_IO => self.super_io_board && !self.beside,
+            _ => !(self.beside && SYSTEM_BUS.contains(&detector)),
         }
     }
 }
@@ -309,7 +300,11 @@ impl Scan {
 }
 
 /// Brak rodziny służy wyłącznie do testów protokołu bez skanowania sprzętu.
-pub(super) fn start(exe: &Path, family: Option<Family>) -> io::Result<(Endpoint, Server)> {
+pub(super) fn start(
+    exe: &Path,
+    family: Option<Family>,
+    beside: bool,
+) -> io::Result<(Endpoint, Server)> {
     let root = tempfile::Builder::new().prefix("nginehub-rgb-").tempdir()?;
     let profile = root.path().join("OpenRGB");
     fs::create_dir(&profile)?;
@@ -317,7 +312,7 @@ pub(super) fn start(exe: &Path, family: Option<Family>) -> io::Result<(Endpoint,
     let endpoint = socket.local_addr()?;
     fs::write(
         profile.join("OpenRGB.json"),
-        settings(family, endpoint, Conditions::check(family)).to_string(),
+        settings(family, endpoint, Conditions::check(family, beside)).to_string(),
     )?;
     let mut command = Command::new(exe);
     command
@@ -359,6 +354,7 @@ pub(super) fn start(exe: &Path, family: Option<Family>) -> io::Result<(Endpoint,
     let endpoint = Endpoint {
         address: endpoint,
         pid: server.process.id(),
+        foreign: false,
     };
     let deadline = Instant::now() + Duration::from_secs(25);
     let mut scan = Scan::default();
@@ -424,6 +420,7 @@ mod tests {
         let endpoint = Endpoint {
             address,
             pid: std::process::id() + 1,
+            foreign: false,
         };
         assert_eq!(
             Client::connect(endpoint).err().unwrap().kind(),
@@ -547,6 +544,51 @@ mod tests {
     }
 
     #[test]
+    fn a_session_beside_the_users_server_detects_one_family_without_the_system_bus() {
+        let address = SocketAddr::from((Ipv4Addr::LOCALHOST, 16424));
+        let active = |family, beside| -> Vec<String> {
+            let conditions = Conditions {
+                super_io_board: true,
+                beside,
+                ..Conditions::default()
+            };
+            let config = settings(Some(family), address, conditions);
+            let detectors = config["Detectors"]["detectors"].as_object().unwrap();
+            let names = detectors.iter().filter(|(_, on)| **on == true);
+            names.map(|(name, _)| name.clone()).collect()
+        };
+        let families = [
+            Family::Gigabyte,
+            Family::Gainward,
+            Family::Razer,
+            Family::Asus,
+        ];
+        let mut seen = std::collections::HashSet::new();
+        for family in families {
+            for name in active(family, true) {
+                let lower = name.to_ascii_lowercase();
+                assert!(
+                    !lower.contains("dram") && !lower.contains("smbus"),
+                    "{name}"
+                );
+                // Dwie rodziny mogą należeć do dwóch różnych serwerów.
+                assert!(seen.insert(name.clone()), "{name}");
+            }
+        }
+        let alone = active(Family::Gigabyte, false);
+        let beside = active(Family::Gigabyte, true);
+        for name in SYSTEM_BUS.into_iter().chain([SUPER_IO]) {
+            assert!(alone.iter().any(|on| on == name), "{name}");
+            assert!(!beside.iter().any(|on| on == name), "{name}");
+        }
+        assert!(beside.iter().any(|on| on == "Gigabyte RGB Fusion 2 USB"));
+        assert_eq!(
+            active(Family::Gainward, false),
+            active(Family::Gainward, true)
+        );
+    }
+
+    #[test]
     fn listening_socket_does_not_finish_a_delayed_scan() {
         let mut scan = Scan::default();
         let t = Instant::now();
@@ -569,7 +611,7 @@ mod tests {
             .canonicalize()
             .unwrap();
         assert!(super::super::package::verified(exe.parent().unwrap()));
-        let (endpoint, server) = start(&exe, None).unwrap();
+        let (endpoint, server) = start(&exe, None, false).unwrap();
         assert_eq!(endpoint.pid, server.process.id());
         assert_ne!(endpoint.address.port(), DEFAULT_PORT);
         assert!(

@@ -3,17 +3,25 @@
 
 pub mod dp_one;
 pub mod gsky;
+pub mod kd3b;
 pub mod kd98;
 mod port;
 pub mod witmod;
 
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 
 use ngine_core::{
     device::{Connection, Error, Settings},
     hid::Collection,
 };
-use port::{HidPort, Port};
+pub use port::HidPort;
+use port::Port;
+
+/// Pytanie i odpowiedź tworzą parę, także gdy obok panelu trwa animacja.
+fn turn() -> MutexGuard<'static, ()> {
+    static BUS: Mutex<()> = Mutex::new(());
+    BUS.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 /// Rozmowa z jedną rodziną klawiatur. Testy podstawiają port w pamięci.
 pub trait Family: Send + Sync + 'static {
@@ -33,9 +41,7 @@ pub struct Keyboard<F> {
 
 impl<F: Family> Keyboard<F> {
     fn talk<T>(&self, action: impl FnOnce(&mut dyn Port) -> Result<T, Error>) -> Result<T, Error> {
-        // Pytanie i odpowiedź tworzą parę, także przy dwóch otwartych panelach.
-        static BUS: Mutex<()> = Mutex::new(());
-        let _turn = BUS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _turn = turn();
         let device = self.collection.open(&self.instance)?;
         action(&mut HidPort(device))
     }

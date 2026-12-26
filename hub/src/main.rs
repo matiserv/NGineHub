@@ -5,7 +5,7 @@ mod update;
 
 use ngine_ui::Integration;
 
-static INTEGRATIONS: [Integration; 11] = [
+static INTEGRATIONS: [Integration; 12] = [
     steelngine::INTEGRATION,
     hyperngine::INTEGRATION,
     lifengine::INTEGRATION,
@@ -16,6 +16,7 @@ static INTEGRATIONS: [Integration; 11] = [
     dark::INTEGRATION,
     genesis::INTEGRATION,
     asus::INTEGRATION,
+    corsair::INTEGRATION,
     ngine_ui::extensions::INTEGRATION,
 ];
 

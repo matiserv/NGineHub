@@ -1,0 +1,8 @@
+{
+  "corsair.summary": "Myszy, klawiatury, słuchawki i podkładki Corsair bez iCUE: czułość, uśpienie, bateria i wspólne efekty świetlne. Gdy iCUE działa, program niczego nie wysyła.",
+  "corsair.lights.mouse": "Gdy program steruje światłami, nie działają przyciski DPI, snajpera i profilu. Wracają, gdy oddasz światła myszy.",
+  "corsair.lights.keyboard": "Gdy program steruje światłami, mogą nie działać klawisze multimediów, jasności i profilu. Wracają, gdy oddasz światła klawiaturze.",
+  "corsair.notice.mouse": "Zmieniasz tylko bieżącą czułość. Przycisk DPI nadal przełącza poziomy zapisane w profilu myszy.",
+  "corsair.notice.mouse_lights": "Zmieniasz tylko bieżącą czułość. Przycisk DPI nadal przełącza poziomy zapisane w profilu myszy, a razem z przyciskami snajpera i profilu nie działa, gdy program steruje światłami.",
+  "corsair.notice.headset": "Zapis przełącza na chwilę tryb słuchawek, co może być słychać jako trzask."
+}

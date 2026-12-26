@@ -8,12 +8,14 @@ use std::time::{Duration, Instant};
 
 use ngine_core::adapters::usb_instance_for_hid;
 use ngine_core::hid::{HidDevice, HidResult};
+use ngine_core::layout::Element;
+use ngine_core::live::Frame;
 use steelngine_core::ConnectedMouse;
 use steelngine_core::config::Rgb;
 use steelngine_core::mice::{self, Profile};
 use steelngine_core::packet::Packet;
 
-use super::{Found, GAP, Line, Question, RETRY, fit, found, open_one};
+use super::{Found, GAP, Line, Question, RETRY, Shown, fit, found, open_one};
 
 const BATTERY: Duration = Duration::from_secs(60);
 /// Rival 5 potrafi sama zapisać kolory, więc dostaje najwyżej 10 klatek
@@ -94,7 +96,7 @@ struct Connection {
     profile: &'static Profile,
     next_packet: Instant,
     battery_at: Option<Instant>,
-    shown: Option<Vec<Rgb>>,
+    shown: Shown,
     /// W pamięci ulotnej mogła zostać ostatnia klatka animacji.
     repainted: bool,
     /// Najwcześniejsza chwila następnej zmiany kolorów.
@@ -122,7 +124,7 @@ impl Connection {
             profile,
             next_packet: Instant::now(),
             battery_at: profile.battery_query().map(|_| Instant::now()),
-            shown: None,
+            shown: Shown::new(Element::Mouse, Some(instance)),
             repainted: false,
             frame_at: Instant::now(),
             pending: Pending::default(),
@@ -135,13 +137,12 @@ impl Connection {
         let mut line = line_to(&self.device, &self.mouse, self.next_packet);
         let repaint = self.repainted && question.writes();
         if repaint {
-            let still = vec![question.still.unwrap_or_default(); self.profile.zones.len()];
             // Zerwane połączenie wykryje samo pytanie i odpowie panelowi.
-            let _ = line.send_all(&self.profile.colors(&still, None));
+            let _ = line.send_all(&resting(self.profile, question.still));
         }
         question.answer(&mut line);
-        if let Some(colors) = self.shown.as_ref().filter(|_| repaint) {
-            line.send_all(&self.profile.colors(colors, None))?;
+        if let Some(frame) = self.shown.frame.as_ref().filter(|_| repaint) {
+            line.send_all(&self.profile.colors(&frame.zones, None))?;
         }
         self.next_packet = line.ready;
         Ok(())
@@ -156,16 +157,20 @@ impl Connection {
         let mut line = line_to(&self.device, &self.mouse, self.next_packet);
         line.send_all(&pending.setup)?;
         if pending.release {
-            self.shown = None;
+            self.shown.clear();
         }
         if let Some(colors) = pending.colors
             && colors.len() == self.profile.zones.len()
         {
-            if self.shown.is_none() {
+            let before = self.shown.frame.as_ref().map(|frame| &frame.zones[..]);
+            if before.is_none() {
                 line.send_all(&self.profile.steady())?;
             }
-            line.send_all(&self.profile.colors(&colors, self.shown.as_deref()))?;
-            self.shown = Some(colors);
+            line.send_all(&self.profile.colors(&colors, before))?;
+            self.shown.set(Frame {
+                zones: colors,
+                ..Default::default()
+            });
             self.repainted = true;
             if matches!(self.mouse.pid, mice::RIVAL_5 | RIVAL_5_DESTINY) {
                 self.frame_at = Instant::now() + GENTLE_FRAME;
@@ -175,7 +180,7 @@ impl Connection {
             let battery = read_battery(&mut line, self.profile)?;
             if battery != self.mouse.battery {
                 if self.mouse.battery.is_none() {
-                    self.shown = None;
+                    self.shown.clear();
                     emit(Event::Awake(self.mouse.session));
                 }
                 self.mouse.battery = battery;
@@ -191,6 +196,13 @@ impl Connection {
         self.next_packet = line.ready;
         Ok(())
     }
+}
+
+/// Światła, które mogą trafić do pamięci razem z ustawieniami.
+fn resting(profile: &Profile, still: Option<Rgb>) -> Vec<Packet> {
+    still.map_or_else(Vec::new, |color| {
+        profile.colors(&vec![color; profile.zones.len()], None)
+    })
 }
 
 fn line_to<'a>(device: &'a HidDevice, mouse: &ConnectedMouse, ready: Instant) -> Line<'a> {
@@ -336,6 +348,16 @@ mod tests {
         assert_eq!(chosen.len(), 2);
         assert_eq!(chosen["first"].path.to_str().unwrap(), "a");
         assert_eq!(chosen["second"].path.to_str().unwrap(), "b");
+    }
+
+    #[test]
+    fn a_save_without_a_known_colour_sends_no_lights() {
+        for profile in mice::profiles() {
+            assert!(resting(profile, None).is_empty());
+        }
+        let rival = mice::find(mice::RIVAL_5).unwrap();
+        let packets = resting(rival, Some(Rgb(1, 2, 3)));
+        assert_eq!(packets[0].bytes[..6], [0x21, 0xff, 0x03, 1, 2, 3]);
     }
 
     #[test]

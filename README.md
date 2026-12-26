@@ -37,7 +37,7 @@
 
 ## Hardware
 
-Pick a device in the sidebar, even if you have several from the same brand. You can also launch any of the ten integrations on its own. The linked device notes are in Polish and cover model-specific support and limitations.
+Pick a device in the sidebar, even if you have several from the same brand. You can also launch any of the eleven integrations on its own. The linked device notes are in Polish and cover model-specific support and limitations.
 
 | Brand | Integration | Standalone app | Device notes |
 | --- | --- | --- | --- |
@@ -48,6 +48,7 @@ Pick a device in the sidebar, even if you have several from the same brand. You 
 | GIGABYTE / AORUS | GigaNgine | `gigabyte.exe` | [Motherboards, graphics cards and RGB controllers](docs/review-gigabyte.md) |
 | Gainward / Palit | GainNgnie | `gainward.exe` | [GPU readings, model labels and lighting](docs/review-gainward.md) |
 | ASUS / ROG / TUF Gaming | AsuNgine | `asus.exe` | [Mice, keyboards, headsets and PC parts](docs/review-asus.md) |
+| Corsair | CorsNgine | `corsair.exe` | [Mice, keyboards, headsets and mouse pads](docs/review-corsair.md) |
 | Genesis | GeneNgine | `genesis.exe` | [Mice, keyboards and audio devices](docs/review-genesis.md) |
 | Dark Project | DarkNgine | `dark.exe` | [Keyboards with onboard memory](docs/review-dark.md) |
 | Nubi | NubiNgine | `nubi.exe` | [Keyboards with onboard memory](docs/review-nubi.md) |
@@ -143,9 +144,9 @@ The bar follows `HEALTH`, `HP`, `PLAYER_HEALTH`, `PLAYER-HEALTH` or the latest n
 <details>
 <summary><strong>Razer, GIGABYTE and Gainward lighting</strong></summary>
 
-Device controls reuse an active session of the same integration. Otherwise choose **Lighting**, or **Control lighting** on first use. All integrations share the same verified OpenRGB files. Each family uses its own detectors on a free local port. The first run may download about 22 MB. Scanning can reset lights. Select a controller, choose **Send color** and check the physical LEDs. **Set background** sets a base color.
+Lighting connects by itself when the program starts. If your own OpenRGB is already running with its SDK server on, NGineHub attaches to it and never saves anything there. Otherwise it starts its own background copy, limited to the brands the scan found. That copy also runs next to yours when yours does not see a device. The only click is the first download of the package (about 22 MB).
 
-For sync, turn on **Shared RGB → Devices → Include PC components** for the motherboard, GPU or RAM. Compatible Razer peripherals can sync independently. [RazeNGine](docs/review-razer.md) maps LEDs by controller geometry when available and along the longer axis otherwise.
+Every controller has the same page as a SteelSeries keyboard: a drawing, the shared effect catalogue, painting and a live preview. **Shared RGB → Devices → Include PC components** decides whether the motherboard, GPU and RAM join the shared effect.
 
 Motherboard identification and GPU readings also work independently of RGB. With a custom VBIOS, a Gainward card reported as Palit can have a display label. The original reading and hardware commands stay unchanged. See [OpenRGB and optional PawnIO](docs/rgb.md).
 
@@ -210,7 +211,7 @@ The [core](core/runtime/src/lib.rs) provides color, geometry, effects, timing, I
 4. Return a `gpui::AnyView` from `mount`. Read `ngine_ui::selected_device(cx)` and use the shared [widgets](core/ui/src/widgets.rs), [hardware panel](core/ui/src/hardware.rs) and [engine connection](core/ui/src/link.rs). Use `features`, `startup` and `background` for extra pages, sign-in and background work. Keep hardware I/O off the UI thread.
 5. Declare an engine, embedded handler or OpenRGB controller in `rgb`. Check `SyncClock::frame_if` and `Layout::includes` for every target. Sample `SyncFrame::instance_color` or `SyncFrame::instance_point` with the same instance key as `detect`. Use `Layout::point` for coordinates and `Layout::strip` for strips.
 6. Keep `game_events: false` unless you provide game data. SteelNgine publishes a short-lived 0–1 value or a missing-data signal with `ngine_core::game::publish`. Other integrations use `SyncFrame`.
-7. Call `ngine_ui::standalone(&my_integration::INTEGRATION)` in the standalone app. Add the integration to the static [hub registry](hub/src/main.rs), Windows package script and NSIS installer. See [GigaNgine](integrations/gigabyte/src/lib.rs) for a small example and [SteelNgine](integrations/steel/panel/src/lib.rs) for a custom view.
+7. Call `ngine_ui::standalone(&my_integration::INTEGRATION)` in the standalone app. Add the integration to the static [hub registry](hub/src/main.rs), Windows package script and NSIS installer. See [GigaNgine](integrations/gigabyte/src/lib.rs) for a small example and [SteelNgine](integrations/steel/panel/src/lib.rs) for a custom view. [Shared device page, lights and custom model artwork](docs/integrations.md) (in Polish) lists what NGineHub provides and what the brand supplies.
 
 The [translation catalogs](core/runtime/i18n) share JSON keys across PL, EN, DE and FR. Use `ngine_core::t!("hub.title")` or `ngine_core::t!("hub.update.available", version)` for checked messages. Keep protocol IDs, model names and user data unchanged. The language is stored in `%LOCALAPPDATA%\NGineHub\language.txt`. Background processes may need a restart.
 

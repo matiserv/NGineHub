@@ -138,6 +138,7 @@ fn main() -> std::process::ExitCode {
         dark::INTEGRATION,
         genesis::INTEGRATION,
         asus::INTEGRATION,
+        corsair::INTEGRATION,
         ngine_ui::extensions::INTEGRATION,
     ]
     .map(sample);
@@ -185,8 +186,15 @@ fn main() -> std::process::ExitCode {
         for entry in &mut entries {
             entry.detect = |_| Vec::new();
         }
-        entries[6].detect = |_| device_demo::detected();
-        entries[6].mount = |tab, _, cx| device_demo::mount(tab, cx);
+        entries[6].detect = |_| device_demo::detected(device_demo::KEYBOARD);
+        entries[6].mount = |tab, _, cx| device_demo::mount(&nubi::INTEGRATION, tab, cx);
+        // Rysunki modeli należą do marki, więc G502 pokazuje się pod Logitech.
+        if std::env::args().any(|arg| arg == "--logitech") {
+            entries[2].detect = entries[6].detect;
+            entries[2].mount = |tab, _, cx| device_demo::mount(&lifengine::INTEGRATION, tab, cx);
+            entries[2].isolated = || true;
+            entries[6].detect = |_| Vec::new();
+        }
     }
     #[cfg(debug_assertions)]
     if std::env::args().nth(1).as_deref() == Some("--sdk") {
@@ -213,29 +221,21 @@ fn main() -> std::process::ExitCode {
             entry.detect = |_| Vec::new();
             entry.rgb = None;
         }
-        // Jak w programie: wspólne karty, a pod nimi edytory marki.
+        // Jak w programie: wspólna strona, a na niej zakładki marki.
         entries[0].mount = |tab, nav, cx| {
-            let editors = vec![steelngine::preview(tab, nav, cx)];
             if tab == Some("audio") {
-                return editors.into_iter().next().unwrap();
+                return steelngine::preview(tab, nav, cx);
             }
+            let editors = steelngine::preview_editors(cx);
             ngine_ui::device_panel::mount_with(
                 &steelngine::INTEGRATION,
-                || device_demo::connected("Apex 7 TKL"),
+                || device_demo::connected(device_demo::KEYBOARD),
                 tab,
                 editors,
                 cx,
             )
         };
-        entries[0].devices = &[DeviceKind::Keyboard];
-        entries[0].detect = |_| {
-            vec![DetectedDevice {
-                kind: DeviceKind::Keyboard,
-                name: "Apex 7 TKL".into(),
-                shared_rgb: true,
-                instance: Some(device_demo::INSTANCE.into()),
-            }]
-        };
+        entries[0].detect = |_| device_demo::detected(device_demo::KEYBOARD);
     }
     ngine_ui::run(Box::leak(Box::new(entries)), Some(landing))
 }

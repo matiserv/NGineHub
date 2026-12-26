@@ -557,6 +557,8 @@ pub enum Storage {
 pub enum Origin {
     /// Wartości odczytane z urządzenia.
     Device,
+    /// Protokół nie ma odczytu, ale program sam wcześniej zapisał te wartości.
+    Remembered,
     /// Protokół nie ma odczytu, więc panel pokazuje wartości początkowe.
     Assumed,
 }

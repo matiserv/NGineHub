@@ -1,0 +1,8 @@
+{
+  "corsair.summary": "Souris, claviers, casques et tapis Corsair sans iCUE : sensibilité, veille, batterie et effets lumineux communs. Tant qu’iCUE est ouvert, le programme n’envoie rien.",
+  "corsair.lights.mouse": "Tant que le programme contrôle l’éclairage, les boutons DPI, sniper et profil ne fonctionnent pas. Ils reviennent quand vous rendez l’éclairage à la souris.",
+  "corsair.lights.keyboard": "Tant que le programme contrôle l’éclairage, les touches multimédia, luminosité et profil peuvent ne pas fonctionner. Elles reviennent quand vous rendez l’éclairage au clavier.",
+  "corsair.notice.mouse": "Vous ne modifiez que la sensibilité actuelle. Le bouton DPI passe toujours d’un niveau à l’autre parmi ceux enregistrés dans le profil de la souris.",
+  "corsair.notice.mouse_lights": "Vous ne modifiez que la sensibilité actuelle. Le bouton DPI passe toujours d’un niveau à l’autre parmi ceux enregistrés dans le profil de la souris, mais, comme les boutons sniper et profil, il ne fonctionne pas tant que le programme contrôle l’éclairage.",
+  "corsair.notice.headset": "L’enregistrement change brièvement le mode du casque, ce qui peut s’entendre comme un claquement."
+}

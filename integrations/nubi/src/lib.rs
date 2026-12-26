@@ -8,6 +8,8 @@ use ngine_core::{
     adapters::{HardwareSnapshot, UsbDescription},
     badge::Badge,
     device::Connection,
+    layout::Element,
+    lights::Shape,
     protocols::{
         qmk::{self, Firmware, QmkKeyboard},
         sonix::{Model, SonixKeyboard},
@@ -15,7 +17,7 @@ use ngine_core::{
     t,
 };
 use ngine_ui::{
-    DetectedDevice, DeviceKind, Integration,
+    DetectedDevice, DeviceKind, DirectLights, Integration, RgbSupport,
     catalogue::Listed,
     device_panel::{self, Device},
     icons::Icon,
@@ -37,10 +39,11 @@ pub const INTEGRATION: Integration = Integration {
     },
     mount: |tab, _, cx| device_panel::mount(&INTEGRATION, connected, tab, cx),
     startup: None,
-    rgb: None,
+    rgb: Some(RgbSupport::Direct(open_lights)),
     input_profiles: false,
     game_events: false,
     features: &[],
+    artwork: &[],
     background: None,
     isolated: || false,
 };
@@ -79,23 +82,42 @@ impl Keyboard {
     }
 
     fn connect(&self, device: &UsbDescription) -> Arc<dyn Connection> {
-        let usb = &device.usb;
         match self {
-            Self::Sonix(model) => Arc::new(SonixKeyboard::new(model, usb.id.clone())),
-            Self::Vial => {
-                let id = usb.id.clone();
-                Arc::new(QmkKeyboard::new(Firmware::Vial, usb.vid, usb.pid, id))
-            }
+            Self::Sonix(model) => Arc::new(SonixKeyboard::new(model, device.usb.id.clone())),
+            Self::Vial => Arc::new(vial(device)),
         }
+    }
+
+    /// Diody, którym program wysyła kolory. Dla SONiX nikt nie sprawdził, czy
+    /// takie klatki omijają pamięć.
+    fn lights(&self) -> Option<Shape> {
+        matches!(self, Self::Vial).then_some(Shape::Keys { full: false })
     }
 }
 
+fn vial(device: &UsbDescription) -> QmkKeyboard {
+    let usb = &device.usb;
+    QmkKeyboard::new(Firmware::Vial, usb.vid, usb.pid, usb.id.clone())
+}
+
+fn open_lights(instance: &str) -> Option<DirectLights> {
+    let scan = HardwareSnapshot::default();
+    let mut devices = scan.usb_descriptions().iter();
+    let device = devices.find(|device| device.usb.id == instance)?;
+    Some(DirectLights {
+        element: Element::Keyboard,
+        shape: Keyboard::recognise(device)?.lights()?,
+        output: vial(device).live().ok()?,
+    })
+}
+
 fn detected(device: &UsbDescription) -> Option<DetectedDevice> {
+    let keyboard = Keyboard::recognise(device)?;
     Some(DetectedDevice {
         kind: DeviceKind::Keyboard,
-        name: Keyboard::recognise(device)?.name(),
+        name: keyboard.name(),
         instance: Some(device.usb.id.clone()),
-        shared_rgb: false,
+        shared_rgb: keyboard.lights().is_some(),
     })
 }
 
@@ -106,6 +128,8 @@ fn connected() -> Vec<Device> {
         .filter_map(|device| {
             let keyboard = Keyboard::recognise(device)?;
             Some(Device {
+                lights: keyboard.lights().map(Into::into),
+                note: String::new(),
                 kind: DeviceKind::Keyboard,
                 name: keyboard.name(),
                 instance: device.usb.id.clone(),
@@ -135,6 +159,9 @@ mod tests {
     #[test]
     fn keyboards_are_recognised_by_name_and_vial_also_by_its_mark() {
         let name = |device| detected(&device).map(|device| device.name);
+        let live = |device| detected(&device).unwrap().shared_rgb;
+        assert!(live(usb(0x1234, 1, "NK68 CNC", "vial:f64c2b3c")));
+        assert!(!live(usb(0x0c45, 0x80c9, "NK68-HE-WH", "")));
         let he = usb(0x0c45, 0x80c9, "NK68-HE-WH", "");
         assert_eq!(name(he).as_deref(), Some("Nubi NK68 HE"));
         let cnc = usb(0x1234, 1, "NK68 CNC", "vial:f64c2b3c");

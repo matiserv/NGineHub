@@ -39,9 +39,9 @@ tylko kierownica G29. Reszta to wiedza z tych źródeł.
 
 | Urządzenie | Zostaje | Działa tylko z programem |
 |---|---|---|
-| Mysz z pamięcią 8100 w formacie 1–5 | DPI, częstotliwość do 1000 Hz, przyciski, światło, prostowanie ruchu, jeśli profil je ma | palety, tło animacji, makra i skróty LifeNgine |
+| Mysz z pamięcią 8100 w formacie 1–5 | DPI, częstotliwość do 1000 Hz, przyciski, światło, prostowanie ruchu, jeśli profil je ma | wspólne efekty, makra i skróty LifeNgine |
 | Mysz z formatem 6 lub 7 | nic, bo źródła podają sprzeczny układ DPI | DPI, częstotliwość |
-| Światła 8070 od wersji 2 i 8071, gdy strefy zgłaszają zapis | jeden efekt producenta z kolorem, tempem i jasnością | palety, tło, kolory klawiszy |
+| Światła 8070 od wersji 2 i 8071, gdy strefy zgłaszają zapis | jeden efekt producenta z kolorem, tempem i jasnością | wspólne efekty i kolory klawiszy |
 | Jasność 8040 | gdy urządzenie zgłasza bit zapisu | w pozostałych |
 | G300, G600 | cały profil | – |
 | Podsłuch, korektor i czas uśpienia słuchawek | nie wiadomo, więc panel mówi „do odłączenia” | program ustawia je ponownie po podłączeniu (HID++) |
@@ -89,7 +89,7 @@ odbiornik, a 1 i dalej to urządzenia za odbiornikiem.
 | 8010 | fn0 → `[liczba]`; fn2 `[1]` przejmuje, `[0]` oddaje; zdarzenie 0: maska u32 **od młodszego bajtu** |
 | 8020 | fn0 → `[liczba]`; fn1 `[maska świateł]`; zdarzenie 0: maska M1–M3 |
 | 8080 | fn0 → `[rodzaje u16]`; fn1 `[rodzaj u16]` → `[liczba u16]`; fn3 w raporcie `12`: `[rodzaj u16, liczba u16, (klawisz, R, G, B)×n]`, n do 14; fn5 pokazuje |
-| 8081 | fn0 `[0, strona]` → mapa stref od bajtu 2; fn6 `[R, G, B, strefa×13]`; fn7 `[**0**, 0, 0, 0, 0]` pokazuje. Strefa to kod HID minus 3, a dla Ctrl, Shift, Alt i Win minus 78 (szesnastkowo) |
+| 8081 | fn0 `[0, strona]` → mapa stref od bajtu 2; fn1 `[strefa, R, G, B]×4`; fn6 `[R, G, B, strefa×13]`; fn7 `[**0**, 0, 0, 0, 0]` pokazuje. Strefa to kod HID minus 3, a dla Ctrl, Shift, Alt i Win minus 78 (szesnastkowo) |
 | 8110 | fn0 → `[liczba]`; fn1 start, fn2 stop; fn3 → `[przycisk na miejsce…]`; fn4 zmienia, 0 wycisza; zdarzenie 0: maska u16 |
 | 1B04 | fn0 → `[liczba]`; fn1 `[i]` → `[numer u16, zadanie u16, znaczniki]`, bit 5: da się przejąć; fn3 `[numer u16, 3 przejmij / 2 oddaj, 0, 0]`; zdarzenie 0: do czterech numerów u16 |
 | 8100 | fn0 → opis pamięci; fn1 `[1 pamięć, 2 komputer]`; fn2 → `[tryb]`; fn3 `[sektor u16]` wybiera profil; fn4 → `[sektor u16]`; fn5 `[sektor u16, miejsce u16]` → 16 bajtów; fn6 `[sektor u16, 0, 0, rozmiar u16]`, fn7 `[16 bajtów]`, fn8 koniec zapisu |
@@ -102,21 +102,22 @@ P3–P4, jasność P6). Pogrubiony bajt oznacza zmianę bez zapisu w pamięci.
 ### Wspólne RGB
 
 Hub może uruchomić `lifengine-engine.exe --rgb-only` bez włączania zarządzania
-urządzeniami. Ten tryb odczytuje identyfikację i efekty strefowe HID++.
+urządzeniami. Ten tryb odczytuje identyfikację, efekty strefowe HID++ i listę
+świateł klawiszy.
 Nie uruchamia obsługi kierownicy, kalibracji, makr ani profili gier. Nie zmienia
-trybu pamięci ani przypisań przycisków. Po wyłączeniu synchronizacji oddaje
-światła urządzeniom i kończy pracę. Otwarcie panelu LifeNgine przełącza ten sam
+trybu pamięci ani przypisań przycisków. Gdy synchronizacja jest wyłączona i żadne
+z podłączonych urządzeń nie ma wyglądu z programu, oddaje światła i kończy pracę. Otwarcie panelu LifeNgine przełącza ten sam
 proces na pełną obsługę po zwolnieniu dotychczasowych uchwytów USB.
 
 Synchronizacja działa na myszach, klawiaturach, słuchawkach i głośnikach,
 również przez obsługiwane odbiorniki. Urządzenie musi zgłosić stały kolor we
 wszystkich strefach i zaakceptować sterowanie światłami z komputera. Sprzęt
 wymagający przełączenia profilu w pamięci może odmówić takiego polecenia.
-Strefy dostają kolor ze środka urządzenia na biurku. Silnik pomija powtórki
-i uwzględnia tylko egzemplarze widoczne na mapie 2D. Każda mysz ma osobny
+Każda strefa i każdy klawisz dostają kolor ze swojego miejsca na biurku. Silnik
+wysyła tylko to, co zmieniło się od poprzedniej klatki, i uwzględnia tylko egzemplarze widoczne na mapie 2D. Każda mysz ma osobny
 identyfikator, także za odbiornikiem. Po ukryciu urządzenia na mapie lub
-wyłączeniu synchronizacji silnik przywraca lokalny efekt albo oddaje sterowanie
-urządzeniu. Testy z symulacją HID++
+wyłączeniu synchronizacji wraca własny wygląd urządzenia, a bez niego światła
+oddajemy urządzeniu. Testy z symulacją HID++
 sprawdzają, że zmiana trafia wyłącznie do RAM. Dla
 [8070](https://github.com/mevdschee/logirgb/blob/main/research/8070-color-led-effects.md)
 w wersjach 1–5 bajt 12 funkcji 3 ma wartość 0. Dla
@@ -124,14 +125,19 @@ w wersjach 1–5 bajt 12 funkcji 3 ma wartość 0. Dla
 w wersjach 1–4 bajt 12 funkcji 1 ma wartość 1. Działanie na konkretnej rewizji
 sprzętu wymaga potwierdzenia.
 
-### Lokalne tło świateł
+### Własny wygląd urządzenia
 
-W trybach „Oddech” i „Zmiana kolorów” LifeNgine zapisuje kolor tła w profilu
-aplikacji dla konkretnego urządzenia. Czerń korzysta ze sprzętowego efektu.
-Przy innym tle silnik wylicza kolejne kolory i wysyła je wyłącznie do RAM,
-o ile urządzenie obsługuje opisane wyżej polecenia. Podgląd pokazuje jeden
-cykl od lewej do prawej. Na klawiaturze w trybie „Każdy klawisz osobno”
-zmiana tła dotyczy tylko klawiszy bez własnego koloru.
+Efekty, palety i kolory klawiszy pochodzą ze wspólnego katalogu NGineHub, a ich
+zapis leży w `%LOCALAPPDATA%\NGineHub\lights.json`. Silnik liczy klatki i wysyła
+je wyłącznie do RAM, tymi samymi poleceniami co wspólne RGB. Każdą wysłaną klatkę
+publikuje też dla podglądu w panelu. Miejsca stref podaje samo urządzenie: 1
+główna, 2 logo, 3 lewa, 4 prawa. Klawisz G, logo albo znaczek bierze kolor
+z najbliższego zwykłego klawisza. Po trzech odmowach z rzędu silnik przestaje
+wysyłać klatki do następnej zmiany ustawień.
+
+Światła zapisane przez starsze wydania w `lifengine.json` silnik przenosi raz,
+przy pierwszym podłączeniu urządzenia. Efekt producenta w pamięci urządzenia
+dalej ustawia się w kartach wspólnego panelu.
 
 ### Rozpoznawanie urządzeń w hubie
 
@@ -147,6 +153,9 @@ C09A, C09B, C0A0, C0A4, C0A7 i C0A8 znamy tylko ze zgłoszeń do libratbag
 i zrzutów, a nie z wydanego kodu. Numeru C232 nie ma w tabeli, bo źródła
 przypisują go różnym urządzeniom. Numery odbiorników są z
 [Solaar](https://github.com/pwr-Solaar/Solaar/blob/master/lib/logitech_receiver/base_usb.py).
+Urządzenie z katalogu nazywa się zawsze tak jak w katalogu, więc nazwa nie
+zmienia się po starcie silnika. Jedno urządzenie USB to jedna pozycja. Kanał HID,
+którego nie da się z nim powiązać (na przykład wirtualna mysz G HUB), pomijamy.
 Działający silnik przekazuje także nazwy urządzeń znane z ostatniego skanu
 HID++. Samo podłączenie odbiornika nie potwierdza obecności przypisanej myszy
 ani klawiatury. Odczyt listy nie uruchamia silnika ani nie wysyła poleceń USB.

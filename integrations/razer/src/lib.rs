@@ -12,6 +12,7 @@ use ngine_core::{
 use ngine_ui::{
     DetectedDevice, DeviceKind, Integration, RgbSupport,
     catalogue::Listed,
+    device_panel::Editor,
     hardware::{self, Hardware, Reading},
     icons::Icon,
 };
@@ -34,17 +35,17 @@ pub const INTEGRATION: Integration = Integration {
     mount: |tab, _, cx| {
         let kind = tab.and_then(DeviceKind::from_id);
         let instance = ngine_ui::selected_device(cx).map(str::to_owned);
-        let strip = strip::mount(cx, kind, instance.as_deref());
-        let settings = settings::mount(tab, cx);
-        let settings = strip::combine(cx, strip, settings);
-        let profiles = ngine_ui::bindings::mount(
-            &INTEGRATION,
-            kind,
-            ngine_ui::selected_device(cx).map(str::to_owned),
-            cx,
-        );
-        let settings = strip::combine(cx, profiles, settings);
-        hardware::mount_with_settings(&INTEGRATION, DEVICES, tab, settings, cx)
+        let mut editors = Vec::new();
+        editors.extend(strip::editor(kind, instance.as_deref(), cx));
+        let profiles = ngine_ui::bindings::mount(&INTEGRATION, kind, instance, cx);
+        editors.extend(profiles.map(|view| Editor {
+            id: "profiles",
+            title: t!("profiles.title"),
+            icon: Icon::Buttons,
+            kinds: &[DeviceKind::Keyboard, DeviceKind::Mouse],
+            view,
+        }));
+        hardware::mount(&INTEGRATION, DEVICES, settings::connected, tab, editors, cx)
     },
     startup: Some(ngine_core::startup::Startup::new(
         "RazeNGine",
@@ -55,6 +56,7 @@ pub const INTEGRATION: Integration = Integration {
     input_profiles: true,
     game_events: false,
     features: &[],
+    artwork: &[],
     devices: &[
         DeviceKind::Keyboard,
         DeviceKind::Mouse,
@@ -110,11 +112,9 @@ fn read() -> Result<Vec<Reading>, &'static str> {
             };
             Some(Reading {
                 kind: found.kind,
-                shared_rgb: found.shared_rgb,
                 name: found.name,
                 detail: format!("USB {:04X}:{:04X} · {support}", usb.vid, usb.pid),
                 instance: found.instance,
-                alias: None,
             })
         })
         .collect())

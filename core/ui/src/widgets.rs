@@ -194,6 +194,10 @@ impl Render for Tip {
     }
 }
 
+pub(crate) fn tooltip(text: SharedString, cx: &mut gpui::App) -> gpui::AnyView {
+    cx.new(|_| Tip(text)).into()
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Weight {
     Plain,
@@ -478,6 +482,26 @@ pub fn tile<P: 'static>(
     pick: impl Fn(&mut P, &mut Context<P>) + 'static,
 ) -> AnyElement {
     tile_content(id, name.into(), selected, cx, pick)
+}
+
+/// Ramka kafelka bez ustalonej wysokości, np. dla próbki efektu.
+pub(crate) fn tile_box<P: 'static>(
+    id: impl Into<SharedString>,
+    selected: bool,
+    cx: &mut Context<P>,
+) -> gpui::Stateful<gpui::Div> {
+    div()
+        .spatial_id(id.into(), cx)
+        .p_2()
+        .rounded_md()
+        .border_1()
+        .cursor_pointer()
+        .border_color(rgb(if selected { ACCENT } else { LINE }))
+        .when(selected, |this| this.bg(faded(ACCENT, 0.14)))
+        .when(!selected, |this| {
+            this.text_color(rgb(TEXT_DIM))
+                .hover(|style| style.bg(rgb(RAISED)).text_color(rgb(TEXT)))
+        })
 }
 
 /// Ten sam kafelek z własną zawartością, np. próbką efektu.
@@ -806,12 +830,17 @@ pub fn slider<P: WidgetHost>(
     column()
         .min_w_0()
         .child(
-            row().justify_between().gap_2().child(label.into()).child(
-                div()
-                    .font_family(DISPLAY)
-                    .text_color(rgb(TEXT_DIM))
-                    .child(text.into()),
-            ),
+            row()
+                .justify_between()
+                .gap_2()
+                .child(div().min_w_0().child(label.into()))
+                .child(
+                    div()
+                        .flex_none()
+                        .font_family(DISPLAY)
+                        .text_color(rgb(TEXT_DIM))
+                        .child(text.into()),
+                ),
         )
         .child(track(id, value, color, panel, cx, change))
         .into_any_element()
@@ -1248,6 +1277,34 @@ pub fn sidebar<T: Copy + PartialEq + 'static, P: 'static>(
     go: fn(&mut P, T, &mut Context<P>),
 ) -> PanelNavigation {
     let horizontal = cx.has_global::<crate::host::HubMode>();
+    PanelNavigation {
+        bar: sections(tabs, current, cx, go, horizontal),
+        horizontal,
+    }
+}
+
+/// Zakładki strony urządzenia. Wyglądają tak samo w hubie i w oknie marki.
+pub(crate) fn tab_bar<T: Copy + PartialEq + 'static, P: 'static>(
+    tabs: &[(T, &'static str, Icon, &'static str)],
+    current: T,
+    cx: &mut Context<P>,
+    go: fn(&mut P, T, &mut Context<P>),
+) -> gpui::Div {
+    sections(tabs, current, cx, go, true)
+        .p_1()
+        .rounded_lg()
+        .border_1()
+        .border_color(rgb(LINE))
+}
+
+/// Zakładki, do których prowadzą przyciski wstecz i dalej.
+fn sections<T: Copy + PartialEq + 'static, P: 'static>(
+    tabs: &[(T, &'static str, Icon, &'static str)],
+    current: T,
+    cx: &mut Context<P>,
+    go: fn(&mut P, T, &mut Context<P>),
+    horizontal: bool,
+) -> gpui::Div {
     let previous = tabs
         .iter()
         .find(|item| item.0 == current)
@@ -1266,13 +1323,43 @@ pub fn sidebar<T: Copy + PartialEq + 'static, P: 'static>(
             });
         });
     }
-    PanelNavigation {
-        bar: navigation(tabs, current, cx, go, horizontal, previous),
-        horizontal,
-    }
+    navigation(tabs, current, cx, go, horizontal, previous)
 }
 
 pub const SIDEBAR_WIDTH: f32 = 220.;
+
+/// Pozycja menu: sekcja, zakładka albo urządzenie.
+pub(crate) fn navigation_item<P: 'static>(
+    id: impl Into<gpui::ElementId>,
+    name: impl Into<SharedString>,
+    symbol: Icon,
+    selected: bool,
+    cx: &mut Context<P>,
+    pick: impl Fn(&mut P, &mut Context<P>) + 'static,
+) -> gpui::Stateful<gpui::Div> {
+    row()
+        .spatial_id(id, cx)
+        .gap_2()
+        .h(px(32.))
+        .flex_none()
+        .text_size(px(13.))
+        .px_2()
+        .rounded_md()
+        .cursor_pointer()
+        .when(selected, |this| {
+            this.bg(rgb(RAISED)).font_weight(FontWeight::SEMIBOLD)
+        })
+        .when(!selected, |this| {
+            this.text_color(rgb(TEXT_DIM))
+                .hover(|style| style.text_color(rgb(TEXT)).bg(rgb(CARD)))
+        })
+        .on_click(cx.listener(move |panel, _, _, cx| {
+            pick(panel, cx);
+            cx.notify();
+        }))
+        .child(icon(symbol, 18.0, if selected { ACCENT } else { TEXT_DIM }))
+        .child(div().min_w_0().truncate().child(name.into()))
+}
 
 fn navigation<T: Copy + PartialEq + 'static, P: 'static>(
     tabs: &[(T, &'static str, Icon, &'static str)],
@@ -1301,34 +1388,23 @@ fn navigation<T: Copy + PartialEq + 'static, P: 'static>(
             });
         }
         let selected = tab == current;
+        let item = navigation_item(
+            ("section", index),
+            localize(name),
+            symbol,
+            selected,
+            cx,
+            move |panel, cx| {
+                if let Some(previous) = previous
+                    && !selected
+                {
+                    crate::host::record_section(previous, name, cx);
+                }
+                go(panel, tab, cx);
+            },
+        );
         items.push(
-            row()
-                .spatial_id(("section", index), cx)
-                .gap_2()
-                .h(px(if horizontal { 32. } else { 27. }))
-                .flex_none()
-                .text_size(px(13.))
-                .px_2()
-                .rounded_md()
-                .cursor_pointer()
-                .when(selected, |this| {
-                    this.bg(rgb(RAISED)).font_weight(FontWeight::SEMIBOLD)
-                })
-                .when(!selected, |this| {
-                    this.text_color(rgb(TEXT_DIM))
-                        .hover(|style| style.text_color(rgb(TEXT)).bg(rgb(CARD)))
-                })
-                .on_click(cx.listener(move |panel, _, _, cx| {
-                    if let Some(previous) = previous
-                        && !selected
-                    {
-                        crate::host::record_section(previous, name, cx);
-                    }
-                    go(panel, tab, cx);
-                    cx.notify();
-                }))
-                .child(icon(symbol, 18.0, if selected { ACCENT } else { TEXT_DIM }))
-                .child(div().min_w_0().truncate().child(localize(name)))
+            item.h(px(if horizontal { 32. } else { 27. }))
                 .into_any_element(),
         );
     }

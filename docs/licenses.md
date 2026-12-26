@@ -2,7 +2,7 @@
 
 ## Kod projektu
 
-[Mozilla Public License 2.0](../LICENSE) obejmuje kod NGineHub w tym repozytorium, w tym rdzeń, interfejs, narzędzia wydania i oficjalne integracje SteelNgine, HyperNgine, LifeNgine, GigaNgine, GainNgnie, RazeNGine, AsuNgine, GeneNgine, DarkNgine oraz NubiNgine. Wyjątki dla SDK opisano poniżej. Zewnętrzne biblioteki i zasoby zachowują własne licencje.
+[Mozilla Public License 2.0](../LICENSE) obejmuje kod NGineHub w tym repozytorium, w tym rdzeń, interfejs, narzędzia wydania i oficjalne integracje SteelNgine, HyperNgine, LifeNgine, GigaNgine, GainNgnie, RazeNGine, AsuNgine, CorsNgine, GeneNgine, DarkNgine oraz NubiNgine. Wyjątki dla SDK opisano poniżej. Zewnętrzne biblioteki i zasoby zachowują własne licencje.
 
 [Licencja MIT](../sdk/LICENSE) obejmuje następujące części projektu.
 
@@ -44,4 +44,4 @@ Dołącz wygenerowany plik do wydania. Skrypt odczytuje `cargo metadata --locked
 - Archiwa AccessKit, `embedded-graphics-core`, `lyon_geom`, `lyon_path`, `profiling`, `profiling-procmacros` i `svg_fmt` nie zawierają tekstów licencji. Z dwóch dostępnych wariantów wybieramy Apache-2.0. Standardowe teksty Apache-2.0 i MIT pochodzą z zablokowanej wersji `anyhow`.
 - Dla `taffy 0.16.1` uzupełniamy nagłówek MIT z [repozytorium Taffy](https://github.com/DioxusLabs/taffy/blob/main/LICENSE). [seahash 4.1.0](https://docs.rs/crate/seahash/4.1.0/source/Cargo.toml) podaje MIT i autorów w manifeście. Paczka nie zawiera odrębnej noty copyright, więc przy tekście MIT podajemy autorów z manifestu.
 - Weryfikacja obejmuje deklaracje Cargo i opisane zasoby. Nowe pliki zewnętrzne oraz zmiany licencji w kodzie natywnym wymagają przeglądu przed wydaniem. Wyłączenie funkcji w GUI nie usuwa jej zależności z binariów.
-- VB-CABLE, NVIDIA Audio Effects SDK z modelami, OpenRGB i narzędzia producentów pozostają poza paczką. OpenRGB jest pobierany przy włączaniu sterowania, a PawnIO dopiero po odrębnej zgodzie. Oba programy pochodzą z serwerów ich wydawców. [Szczegóły](rgb.md).
+- VB-CABLE, NVIDIA Audio Effects SDK z modelami, OpenRGB i narzędzia producentów pozostają poza paczką. OpenRGB jest pobierany dopiero po kliknięciu **Zainstaluj OpenRGB**, a PawnIO po odrębnej zgodzie. Jeśli działa już OpenRGB użytkownika, hub korzysta z niego. Oba programy pochodzą z serwerów ich wydawców. [Szczegóły](rgb.md).

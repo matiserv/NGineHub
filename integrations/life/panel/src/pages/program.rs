@@ -8,6 +8,7 @@ use crate::widgets::*;
 
 pub fn page(panel: &Panel, cx: &mut Cx) -> AnyElement {
     let autostart = panel.state.autostart;
+    let wheel = panel.wheels.any();
     column()
         .gap_4()
         .child(heading(
@@ -25,6 +26,7 @@ pub fn page(panel: &Panel, cx: &mut Cx) -> AnyElement {
                     cx,
                     move |panel, _| panel.send(Command::Autostart(!autostart)),
                 ))
+                .children(wheel.then(|| hint(ngine_core::t!("life.wheel.autostart_hint"))))
                 .child(div().flex().child(button(
                     "quit",
                     ngine_core::t!("life.program.stop"),
@@ -51,6 +53,12 @@ fn hub(panel: &Panel, cx: &mut Cx) -> Option<gpui::Div> {
                 cx,
                 move |panel, _| panel.send(Command::HubAutostart(!on)),
             ))
-            .child(hint(ngine_core::t!("life.program.hub_keep"))),
+            .child(hint(ngine_core::t!("life.program.hub_keep")))
+            .children(
+                panel
+                    .wheels
+                    .any()
+                    .then(|| hint(ngine_core::t!("life.wheel.hub_keep"))),
+            ),
     )
 }

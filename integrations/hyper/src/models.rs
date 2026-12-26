@@ -5,9 +5,12 @@
 //! sprawdzony jest tylko QuadCast 2.
 
 use crate::devices::{BLANK, Format, Kind, Lights, Model, Polar};
-use crate::layouts;
+use crate::layouts::{
+    self, BOTTOM, LOGO, SEVENTY_FIVE, SIXTY, SIXTY_FIVE, TOP, WHEEL, across, along,
+};
 use crate::memory;
 use crate::protocol::Protocol;
+use ngine_core::lights::{Board, Spot};
 
 /// Numeracja z QuadCast S i QuadCast 2 S. QuadCast 2 ma inną.
 const SELECTOR: &[(u8, Polar)] = &[
@@ -36,18 +39,33 @@ const KEYBOARD: Model = Model {
 };
 
 /// Podświetlenie, którym steruje główny interfejs urządzenia.
-const fn lights(format: Format, leds: &'static [u8]) -> Option<Lights> {
+const fn lights(format: Format, leds: &'static [Option<Spot>]) -> Option<Lights> {
     Some(Lights {
         paths: &[],
         format,
         leds,
-        wave: 1.0,
+        board: None,
+        color: true,
+    })
+}
+
+const fn keys(format: Format, board: Board, leds: &'static [Option<Spot>]) -> Option<Lights> {
+    Some(Lights {
+        paths: &[],
+        format,
+        leds,
+        board: Some(board),
         color: true,
     })
 }
 
 const UNIVERSAL: Format = Format::Universal { announced: true };
-const ONE_LED: &[u8] = &[0];
+const ONE_LOGO: &[Option<Spot>] = &[Some(LOGO)];
+const WHEEL_AND_LOGO: &[Option<Spot>] = &[Some(WHEEL), Some(LOGO)];
+/// Jedna dioda, której miejsca źródła nie podają.
+const ONE_LED: &[Option<Spot>] = &[Some(Spot::new(0.5, 0.5))];
+/// Dwie strefy, od przodu do tyłu.
+const TWO_ZONES: &[Option<Spot>] = &along([64, 191]);
 
 pub static MODELS: &[Model] = &[
     // ---------------------------------------------------------- Mikrofony
@@ -76,8 +94,8 @@ pub static MODELS: &[Model] = &[
             paths: &["VID_03F0&PID_09AF&MI_00"],
             format: Format::Pages(1),
             // Tylko tu pierwsza jest strefa dolna.
-            leds: &[255, 0],
-            wave: 0.35,
+            leds: &[Some(BOTTOM), Some(TOP)],
+            board: None,
             color: false,
         }),
         ..MICROPHONE
@@ -98,7 +116,7 @@ pub static MODELS: &[Model] = &[
             paths: &["VID_03F0&PID_02B5&MI_01&COL02"],
             format: UNIVERSAL,
             leds: &layouts::QUADCAST_2_S,
-            wave: 0.35,
+            board: None,
             color: true,
         }),
         memory: Some(memory::QUADCAST_2_S),
@@ -125,8 +143,8 @@ pub static MODELS: &[Model] = &[
                 "VID_03F0&PID_048C&MI_00",
             ],
             format: Format::Pages(1),
-            leds: &[0, 255],
-            wave: 0.35,
+            leds: &[Some(TOP), Some(BOTTOM)],
+            board: None,
             color: true,
         }),
         memory: Some(memory::QUADCAST_S),
@@ -149,8 +167,8 @@ pub static MODELS: &[Model] = &[
         lights: Some(Lights {
             paths: &["VID_03F0&PID_028C&MI_00", "VID_03F0&PID_068C&MI_00"],
             format: Format::Pages(1),
-            leds: &[0, 255],
-            wave: 0.35,
+            leds: &[Some(TOP), Some(BOTTOM)],
+            board: None,
             color: true,
         }),
         memory: Some(memory::QUADCAST_S),
@@ -172,8 +190,8 @@ pub static MODELS: &[Model] = &[
         lights: Some(Lights {
             paths: &["VID_03F0&PID_098C&MI_00"],
             format: Format::Pages(1),
-            leds: &[0, 255],
-            wave: 0.35,
+            leds: &[Some(TOP), Some(BOTTOM)],
+            board: None,
             color: true,
         }),
         keeps_settings: true,
@@ -346,7 +364,7 @@ pub static MODELS: &[Model] = &[
         dongle: &["VID_03F0&PID_0AC1&MI_03&COL04"],
         protocol: Protocol::Universal,
         audio: &["VID_03F0&PID_0AC1"],
-        lights: lights(UNIVERSAL, &[0, 85, 170, 255]),
+        lights: lights(UNIVERSAL, &along([32, 96, 159, 223])),
         ..HEADSET
     },
     Model {
@@ -433,7 +451,7 @@ pub static MODELS: &[Model] = &[
             "VID_0951&PID_16E4&MI_01&COL05",
             "VID_03F0&PID_0290&MI_01&COL05",
         ],
-        lights: lights(Format::Zones, &[0, 128]),
+        lights: lights(Format::Zones, WHEEL_AND_LOGO),
         ..MOUSE
     },
     Model {
@@ -442,7 +460,7 @@ pub static MODELS: &[Model] = &[
             "VID_0951&PID_16D7&MI_01&COL05",
             "VID_03F0&PID_0E8F&MI_01&COL05",
         ],
-        lights: lights(Format::Zones, ONE_LED),
+        lights: lights(Format::Zones, ONE_LOGO),
         ..MOUSE
     },
     // Druga wersja tej samej myszy, z innym układem w środku.
@@ -450,7 +468,7 @@ pub static MODELS: &[Model] = &[
         name: "Pulsefire FPS Pro",
         control: &["VID_0951&PID_1729&MI_02", "VID_03F0&PID_0693&MI_02"],
         protocol: Protocol::Radio,
-        lights: lights(Format::WheelAndLogo, &[0, 128]),
+        lights: lights(Format::WheelAndLogo, WHEEL_AND_LOGO),
         max_dpi: Some(16000),
         ..MOUSE
     },
@@ -460,7 +478,7 @@ pub static MODELS: &[Model] = &[
             "VID_0951&PID_16DE&MI_01&COL05",
             "VID_03F0&PID_0D8F&MI_01&COL05",
         ],
-        lights: lights(Format::Zones, ONE_LED),
+        lights: lights(Format::Zones, ONE_LOGO),
         ..MOUSE
     },
     Model {
@@ -481,7 +499,7 @@ pub static MODELS: &[Model] = &[
     Model {
         name: "Pulsefire Haste",
         control: &["VID_0951&PID_1727&MI_03", "VID_03F0&PID_0F8F&MI_03"],
-        lights: lights(Format::Pages(2), ONE_LED),
+        lights: lights(Format::Pages(2), ONE_LOGO),
         ..MOUSE
     },
     Model {
@@ -559,7 +577,7 @@ pub static MODELS: &[Model] = &[
         name: "Pulsefire Fuse Wireless",
         dongle: &["VID_03F0&PID_0FBD&MI_02"],
         protocol: Protocol::Universal,
-        lights: lights(UNIVERSAL, &[0, 128]),
+        lights: lights(UNIVERSAL, TWO_ZONES),
         max_dpi: Some(12000),
         ..MOUSE
     },
@@ -567,7 +585,7 @@ pub static MODELS: &[Model] = &[
         name: "Pulsefire Saga",
         control: &["VID_03F0&PID_0EBE&MI_02"],
         protocol: Protocol::Universal,
-        lights: lights(UNIVERSAL, &[128, 0, 85, 170, 255]),
+        lights: lights(UNIVERSAL, &along([128, 0, 85, 170, 255])),
         max_dpi: Some(26000),
         ..MOUSE
     },
@@ -589,17 +607,18 @@ pub static MODELS: &[Model] = &[
     Model {
         name: "Pulsefire Mat RGB",
         control: &["VID_0951&PID_1741&MI_01", "VID_03F0&PID_0F8D&MI_01"],
-        lights: lights(Format::Pages(2), &[0, 128]),
+        lights: lights(Format::Pages(2), &across::<2>()),
         ..MOUSEPAD
     },
     // --------------------------------------------------------- Klawiatury
     Model {
         name: "Alloy Elite RGB",
         control: &["VID_0951&PID_16BE&MI_02&COL05"],
-        lights: lights(
+        lights: keys(
             Format::Planes {
                 bar: &layouts::ELITE_BAR,
             },
+            Board::FULL,
             &layouts::ELITE,
         ),
         ..KEYBOARD
@@ -607,39 +626,43 @@ pub static MODELS: &[Model] = &[
     Model {
         name: "Alloy FPS RGB",
         control: &["VID_0951&PID_16DC&MI_02&COL05"],
-        lights: lights(Format::Planes { bar: &[] }, &layouts::FPS),
+        lights: keys(Format::Planes { bar: &[] }, Board::FULL, &layouts::FPS),
         memory: Some(memory::ALLOY_FPS),
         ..KEYBOARD
     },
     Model {
         name: "Alloy Elite 2",
         control: &["VID_0951&PID_1711&MI_03", "VID_03F0&PID_058F&MI_03"],
-        lights: lights(Format::Pages(9), &layouts::ELITE_2),
+        lights: keys(Format::Pages(9), Board::FULL, &layouts::ELITE_2),
         ..KEYBOARD
     },
     Model {
         name: "Alloy Origins",
         control: &["VID_0951&PID_16E5&MI_03", "VID_03F0&PID_0591&MI_03"],
-        lights: lights(Format::Pages(9), &layouts::ORIGINS),
+        lights: keys(Format::Pages(9), Board::FULL, &layouts::ORIGINS),
         memory: Some(memory::ALLOY_ORIGINS),
         ..KEYBOARD
     },
     Model {
         name: "Alloy Origins Core",
         control: &["VID_0951&PID_16E6&MI_02", "VID_03F0&PID_098F&MI_02"],
-        lights: lights(Format::Interleaved, &layouts::ORIGINS_CORE),
+        lights: keys(
+            Format::Interleaved,
+            Board::TENKEYLESS,
+            &layouts::ORIGINS_CORE,
+        ),
         ..KEYBOARD
     },
     Model {
         name: "Alloy Origins 60",
         control: &["VID_0951&PID_1734&MI_03", "VID_03F0&PID_0C8E&MI_03"],
-        lights: lights(Format::Pages(5), &layouts::ORIGINS_60),
+        lights: keys(Format::Pages(5), SIXTY, &layouts::ORIGINS_60),
         ..KEYBOARD
     },
     Model {
         name: "Alloy Origins 65",
         control: &["VID_03F0&PID_038F&MI_03"],
-        lights: lights(Format::Pages(5), &layouts::ORIGINS_65),
+        lights: keys(Format::Pages(5), SIXTY_FIVE, &layouts::ORIGINS_65),
         ..KEYBOARD
     },
     Model {
@@ -651,27 +674,35 @@ pub static MODELS: &[Model] = &[
     Model {
         name: "Eve 1800",
         control: &["VID_03F0&PID_08C2&MI_02"],
-        lights: lights(Format::Origins2 { pages: 1 }, &layouts::EVE_1800),
+        lights: keys(
+            Format::Origins2 { pages: 1 },
+            Board::FULL,
+            &layouts::EVE_1800,
+        ),
         ..KEYBOARD
     },
     Model {
         name: "Origins 2 65",
         control: &["VID_03F0&PID_0CC2&MI_03"],
-        lights: lights(Format::Origins2 { pages: 4 }, &layouts::ORIGINS_2_65),
+        lights: keys(
+            Format::Origins2 { pages: 4 },
+            SIXTY_FIVE,
+            &layouts::ORIGINS_2_65,
+        ),
         ..KEYBOARD
     },
     Model {
         name: "Alloy Rise",
         control: &["VID_03F0&PID_0FA0&MI_02"],
         protocol: Protocol::Universal,
-        lights: lights(UNIVERSAL, &layouts::RISE),
+        lights: keys(UNIVERSAL, Board::FULL, &layouts::RISE),
         ..KEYBOARD
     },
     Model {
         name: "Alloy Rise 75",
         control: &["VID_03F0&PID_02A1&MI_02"],
         protocol: Protocol::Universal,
-        lights: lights(UNIVERSAL, &layouts::RISE_75),
+        lights: keys(UNIVERSAL, SEVENTY_FIVE, &layouts::RISE_75),
         ..KEYBOARD
     },
     Model {
@@ -679,19 +710,18 @@ pub static MODELS: &[Model] = &[
         control: &["VID_03F0&PID_0EB8&MI_02"],
         dongle: &["VID_03F0&PID_01B9&MI_02"],
         protocol: Protocol::Universal,
-        lights: lights(UNIVERSAL, &layouts::RISE_75),
+        lights: keys(UNIVERSAL, SEVENTY_FIVE, &layouts::RISE_75),
         ..KEYBOARD
     },
 ];
 
 const DART: Model = Model {
     protocol: Protocol::Radio,
-    // Logo i kółko.
     lights: lights(
         Format::Radio {
             zones: &[0x00, 0x10],
         },
-        &[128, 0],
+        &[Some(LOGO), Some(WHEEL)],
     ),
     ..MOUSE
 };
@@ -825,7 +855,7 @@ mod tests {
                 Format::Universal { .. } => 0xFF * 20,
                 Format::Origins2 { pages } => pages as usize * 20,
                 Format::Dock => 2 * 20,
-                Format::Planes { .. } => 144,
+                Format::Planes { bar } => 144 + bar.len(),
                 Format::Interleaved => 128,
                 Format::Zones | Format::WheelAndLogo => 2,
                 Format::Ring => 33,

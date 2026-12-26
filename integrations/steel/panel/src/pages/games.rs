@@ -1,15 +1,16 @@
 //! Efekty z gier (GameSense) i profile gier.
 
 use gpui::{AnyElement, IntoElement, ParentElement, SharedString, Styled, div};
+use ngine_core::layout::Element;
+use ngine_ui::lighting;
 use steelngine_core::config::{Effect, GameProfile, Lighting};
 
-use super::lighting;
 use crate::panel::Panel;
 use crate::widgets::*;
 
 pub fn page(panel: &Panel, cx: &mut Cx) -> AnyElement {
     if super::mouse::waiting(panel) {
-        return super::mouse::page(panel, cx);
+        return super::mouse::missing(panel, cx);
     }
     let profiles: Vec<_> = (0..panel.config.profiles.len())
         .map(|n| profile(panel, n, cx).into_any_element())
@@ -116,19 +117,21 @@ fn profile(panel: &Panel, n: usize, cx: &mut Cx) -> impl IntoElement + use<> {
         )
     });
     let light = profile.lighting.as_ref().map(|lighting| {
-        const IDS: [&str; 4] = [
-            "game-light-0",
-            "game-light-1",
-            "game-light-2",
-            "game-light-3",
-        ];
         lighting::editor(
-            IDS[n % 4],
-            lighting::Target::Keyboard,
+            &id("effect"),
+            lighting::Target::new(Element::Keyboard),
             lighting,
+            &panel.samples,
             panel,
             cx,
-            move |c| c.profiles.get_mut(n)?.lighting.as_mut(),
+            move |panel, cx, change| {
+                panel.edit(cx, |c| {
+                    let profile = c.profiles.get_mut(n);
+                    if let Some(lighting) = profile.and_then(|p| p.lighting.as_mut()) {
+                        change(lighting);
+                    }
+                });
+            },
         )
     });
     let title = if active {

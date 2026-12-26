@@ -81,6 +81,14 @@ fn button(action: u32) -> Option<MouseButton> {
     })
 }
 
+pub(crate) fn is_dpi(setting: &Setting) -> bool {
+    matches!(setting, Setting::DpiStage(_) | Setting::DpiStageCount)
+}
+
+fn is_button(setting: &Setting) -> bool {
+    matches!(setting, Setting::Button(_))
+}
+
 const TILT_LEFT: u8 = 51;
 const TILT_RIGHT: u8 = 52;
 
@@ -183,6 +191,18 @@ impl Profile {
         values
     }
 
+    /// Które z `values` na pewno są w myszy: zapisane przez program albo
+    /// wysyłane jej po każdym podłączeniu.
+    pub fn stored(&self, mouse: &Mouse) -> Vec<Setting> {
+        let known = |own: &Setting| {
+            mouse.needs_reminding()
+                || mouse.stored.contains(own)
+                || (mouse.dpi_saved && is_dpi(own))
+        };
+        let all = self.values(mouse);
+        all.iter().map(|(own, _)| own).filter(known).collect()
+    }
+
     /// Przenosi wartości do profilu. Brakujące zostają bez zmian.
     pub fn store(&self, values: &Values, mouse: &mut Mouse) {
         let number = |setting| values.number(setting);
@@ -236,13 +256,13 @@ impl Profile {
     fn changes(&self, mouse: &Mouse, changed: &[Setting]) -> Vec<Packet> {
         let has = |part: fn(&Setting) -> bool| changed.iter().any(part);
         let mut packets = Vec::new();
-        if has(|s| matches!(s, Setting::DpiStage(_) | Setting::DpiStageCount)) {
+        if has(is_dpi) {
             packets.extend(self.dpi_packets(&mouse.dpi));
         }
         if has(|s| *s == Setting::PollingRate) {
             packets.push(self.rate_packet(mouse.hz));
         }
-        if has(|s| matches!(s, Setting::Button(_))) {
+        if has(is_button) {
             packets.extend(self.buttons.as_ref().map(|b| b.packet(&mouse.buttons)));
         }
         let timer = |setting, span: &Option<Span>, value: Option<u16>| {
@@ -308,6 +328,18 @@ impl Adjustable for Profile {
             }
         }
         draft
+    }
+
+    /// Wszystkie poziomy czułości idą jednym poleceniem, a wszystkie przyciski
+    /// drugim.
+    fn written(&self, wanted: &Values, changed: &[Setting]) -> Vec<Setting> {
+        let groups = [is_dpi as fn(&Setting) -> bool, is_button];
+        let sent = |own: &Setting| {
+            let mut together = groups.iter().filter(|part| part(own));
+            changed.contains(own) || together.any(|part| changed.iter().any(part))
+        };
+        let all = wanted.iter().map(|(setting, _)| setting);
+        all.filter(sent).collect()
     }
 
     fn read(&self, wire: &mut dyn Wire) -> Result<Reading, Error> {

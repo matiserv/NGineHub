@@ -91,7 +91,7 @@ pub(crate) fn illuminated(
 }
 
 // Wymiary rysunków w lokalnych współrzędnych przed dopasowaniem do stanowiska.
-fn dimensions(element: Element) -> (f32, f32) {
+pub(crate) fn dimensions(element: Element) -> (f32, f32) {
     match element {
         Element::Keyboard => (220.0, 50.0),
         Element::Mouse => (30.0, 50.0),

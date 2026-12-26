@@ -1,7 +1,6 @@
-//! Pojedyncze światła klawiatur: nasze numery, nazwy i numery w obu wersjach
-//! HID++.
+//! Pojedyncze światła klawiatur: nasze numery i numery w obu wersjach HID++.
 
-use crate::keys::hid_name;
+use crate::keys::KEYS;
 
 /// Zwykły klawisz ma numer z HID. Reszta zaczyna się od kolejnych setek
 /// szesnastkowych.
@@ -12,44 +11,70 @@ const LOGO: Lamp = 0x200;
 const MEDIA: Lamp = 0x300;
 const SIGNS: Lamp = 0x400;
 
-/// Lampy spoza zwykłych klawiszy.
-const EXTRA: [(Lamp, &str); 21] = [
-    (G_KEYS + 1, "G1"),
-    (G_KEYS + 2, "G2"),
-    (G_KEYS + 3, "G3"),
-    (G_KEYS + 4, "G4"),
-    (G_KEYS + 5, "G5"),
-    (G_KEYS + 6, "G6"),
-    (G_KEYS + 7, "G7"),
-    (G_KEYS + 8, "G8"),
-    (G_KEYS + 9, "G9"),
-    (LOGO + 1, "Logo"),
-    (LOGO + 2, "Drugie logo"),
-    (MEDIA + 0xb6, "Poprzedni"),
-    (MEDIA + 0xcd, "Odtwarzaj"),
-    (MEDIA + 0xb5, "Następny"),
-    (MEDIA + 0xb7, "Stop"),
-    (MEDIA + 0xe2, "Wycisz"),
-    (SIGNS + 1, "Jasność"),
-    (SIGNS + 2, "Tryb gry"),
-    (SIGNS + 3, "Caps Lock"),
-    (SIGNS + 4, "Scroll Lock"),
-    (SIGNS + 5, "Num Lock"),
+/// Lampa, której nie umiemy nazwać. Świeci jak znaczki.
+pub const UNKNOWN: Lamp = SIGNS;
+
+/// Lampy spoza zwykłych klawiszy: klawisze G, loga, multimedia i znaczki.
+const EXTRA: [Lamp; 21] = [
+    G_KEYS + 1,
+    G_KEYS + 2,
+    G_KEYS + 3,
+    G_KEYS + 4,
+    G_KEYS + 5,
+    G_KEYS + 6,
+    G_KEYS + 7,
+    G_KEYS + 8,
+    G_KEYS + 9,
+    LOGO + 1,
+    LOGO + 2,
+    MEDIA + 0xb6,
+    MEDIA + 0xcd,
+    MEDIA + 0xb5,
+    MEDIA + 0xb7,
+    MEDIA + 0xe2,
+    SIGNS + 1,
+    SIGNS + 2,
+    SIGNS + 3,
+    SIGNS + 4,
+    SIGNS + 5,
 ];
 
 /// Wszystkie lampy, jakie znamy.
 pub fn all() -> impl Iterator<Item = Lamp> {
-    (0x04..=0x65)
-        .chain(0xe0..=0xe7)
-        .chain(EXTRA.map(|(lamp, _)| lamp))
+    (0x04..=0x65).chain(0xe0..=0xe7).chain(EXTRA)
 }
 
-pub fn name(lamp: Lamp) -> String {
-    let extra = EXTRA.iter().find(|(known, _)| *known == lamp);
-    extra.map_or_else(
-        || hid_name(lamp as u8),
-        |(_, name)| ngine_core::i18n::label(name).to_string(),
-    )
+/// Klawisz ze wspólnej klawiatury, z którego lampa bierze kolor. Poza nim
+/// samym to klawisz leżący najbliżej, żeby efekt nie miał ciemnych dziur.
+pub fn source(lamp: Lamp) -> u8 {
+    const LEFT_EDGE: [u8; 5] = [53, 43, 57, 225, 224];
+    const ENTER: u8 = 40;
+    const ESCAPE: u8 = 41;
+    const F1: u8 = 58;
+    const F12: u8 = 69;
+    match lamp {
+        0x101..=0x105 => LEFT_EDGE[usize::from(lamp - G_KEYS - 1)],
+        0x106..=0x109 => F1 + (lamp - G_KEYS - 6) as u8,
+        // W układzie europejskim leży obok Enter.
+        0x32 => ENTER,
+        _ if lamp & 0xff00 == LOGO => ESCAPE,
+        _ if lamp > 0xff => F12,
+        _ => nearest(lamp as u8).unwrap_or(ESCAPE),
+    }
+}
+
+fn nearest(hid: u8) -> Option<u8> {
+    let shared = &ngine_core::keys::KEYS;
+    if shared.iter().any(|key| key.hid == hid) {
+        return Some(hid);
+    }
+    let from = KEYS.iter().find(|key| key.hid == hid)?;
+    let distance =
+        |key: &ngine_core::keys::Key| (key.x - from.x).hypot(f32::from(key.row.abs_diff(from.row)));
+    let closest = shared
+        .iter()
+        .min_by(|a, b| distance(a).total_cmp(&distance(b)));
+    closest.map(|key| key.hid)
 }
 
 /// Numer strefy w funkcji `0x8081`.
@@ -112,6 +137,20 @@ mod tests {
             [4, 0x109, 0x201, 0x3cd, 0x403].map(group),
             [(1, 4), (4, 9), (0x10, 1), (2, 0xcd), (0x40, 3)]
         );
-        assert_eq!((name(4), name(0x103)), ("A".into(), "G3".into()));
+    }
+
+    #[test]
+    fn every_lamp_takes_its_colour_from_a_key_that_every_keyboard_has() {
+        for lamp in all().filter(|lamp| !is_keypad(*lamp)) {
+            let key = source(lamp);
+            let mut shared = ngine_core::keys::KEYS.iter();
+            assert!(
+                shared.any(|shared| shared.hid == key && !shared.is_numpad()),
+                "{lamp:x}"
+            );
+        }
+        // A, menu na miejscu klawisza SteelSeries, Print Screen, G1 i logo.
+        let known = [4, 101, 70, 0x101, 0x201].map(source);
+        assert_eq!(known, [4, 240, 73, 53, 41]);
     }
 }

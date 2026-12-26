@@ -1,4 +1,5 @@
 //! LifeNgine – ten sam widok dla programu samodzielnego i NGineHub.
+mod art;
 mod capture;
 mod connection;
 mod detect;
@@ -36,6 +37,7 @@ pub const INTEGRATION: Integration = Integration {
     input_profiles: false,
     game_events: false,
     features: &[],
+    artwork: art::ALL,
     background: None,
     isolated: lifengine_core::ipc::is_apart,
 };

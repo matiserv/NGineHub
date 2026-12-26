@@ -168,7 +168,13 @@ magnetycznych pochodzą z projektu [steelmc](https://github.com/milescoviello/st
 
 ## Światła
 
-Klawiatura i mysz mają 33 efekty w czterech grupach, podkładki te same:
+Efekty, malowanie stref i klawiszy, podgląd i zapis są takie same jak w każdym urządzeniu
+w NGineHub, a silnik wysyła gotowe kolory do klawiatury, myszy i podkładki. Podgląd pokazuje
+klatkę, którą urządzenie właśnie przyjęło. Pierwszeństwo mają kolejno: gra, wspólne RGB huba,
+własny wygląd urządzenia i jego efekt fabryczny. Profil gry może mieć osobny efekt klawiatury.
+Słuchawki dostają tylko nieruchome kolory, bo każda zmiana może trafiać do ich pamięci.
+
+Do wyboru są 33 efekty w czterech grupach:
 
 - **Spokojne:** stałe, przejście, oddech, zmiana kolorów, bicie serca, zorza, lawa, morze, plazma.
 - **W ruchu:** tęcza, fala, pasy, kometa, skaner, wir, radar, ogień, gwiazdy, deszcz, burza.

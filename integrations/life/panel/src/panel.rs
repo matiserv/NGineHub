@@ -6,11 +6,12 @@ use std::time::Duration;
 
 use gpui::{
     AnyElement, AnyView, App, Context, InteractiveElement, IntoElement, KeyDownEvent,
-    ParentElement, PathPromptOptions, Render, Styled, Window, div, prelude::*, px, rgb,
+    ParentElement, PathPromptOptions, Render, Styled, WeakEntity, Window, div, prelude::*, px, rgb,
 };
-use lifengine_core::config::{Action, Config, Profile, Rgb, Shortcut};
-use lifengine_core::gadget::{Gadget, GadgetSettings};
-use lifengine_core::{Command, Connection, Live, OnboardOrder, State, Update};
+use lifengine_core::config::{Action, Config, Profile, Shortcut};
+use lifengine_core::gadget::{Gadget, GadgetSettings, Kind};
+use lifengine_core::{Command, Connection, Live, OnboardOrder, State, Update, lights};
+use ngine_core::lights::Shape;
 
 use crate::capture::{self, Capture, Goal, Key};
 use crate::detect;
@@ -27,8 +28,10 @@ pub enum Tab {
     Wheel,
     Force,
     Leds,
+    /// Kierownica z HID++, bez własnego podglądu na żywo.
+    Rotation,
+    /// Wspólna strona wszystkich pozostałych urządzeń.
     Gadgets,
-    Lighting,
     Assignments,
     Memory,
     Buttons,
@@ -39,43 +42,39 @@ pub enum Tab {
 
 /// Zakładka, jej nazwa, ikona i grupa w pasku bocznym.
 type Section = (Tab, &'static str, Icon, &'static str);
-const MACROS: Section = (Tab::Macros, "Makra", Icon::Bolt, "Granie");
+const ROTATION: Section = (
+    Tab::Rotation,
+    "Ustawienia urządzenia",
+    Icon::Wheel,
+    "Urządzenia",
+);
+const GADGETS: Section = (Tab::Gadgets, "Inne urządzenia", Icon::Mouse, "Urządzenia");
+const PROGRAM: Section = (Tab::Program, "Program", Icon::Gear, "");
 const TABS: [Section; 8] = [
     (Tab::Wheel, "Kierownica", Icon::Wheel, "Urządzenia"),
     (Tab::Force, "Siła", Icon::Force, "Urządzenia"),
     (Tab::Leds, "Diody", Icon::Lamp, "Urządzenia"),
-    (Tab::Gadgets, "Inne urządzenia", Icon::Mouse, "Urządzenia"),
+    GADGETS,
     (Tab::Buttons, "Przyciski", Icon::Buttons, "Granie"),
-    MACROS,
+    (Tab::Macros, "Makra", Icon::Bolt, "Granie"),
     (Tab::Games, "Gry", Icon::Gamepad, "Granie"),
-    (Tab::Program, "Program", Icon::Gear, ""),
+    PROGRAM,
 ];
 
-/// Edytory pod kartami wspólnego panelu.
-const EDITORS: [Section; 4] = [
-    (Tab::Lighting, "Światła z programu", Icon::Lamp, ""),
-    (Tab::Assignments, "Przypisania", Icon::Buttons, ""),
-    MACROS,
-    (Tab::Memory, "Pamięć myszy", Icon::Save, ""),
-];
+/// Zakładki, które dokładamy do wspólnej strony urządzenia.
+const EDITORS: [Tab; 4] = [Tab::Assignments, Tab::Macros, Tab::Memory, Tab::Program];
 
-/// Ten sam filtr decyduje o kartach na pasku i zawartości każdej z nich.
-pub(crate) fn selected(
-    gadget: &Gadget,
-    device: Option<DeviceKind>,
-    instance: Option<&str>,
-) -> bool {
+/// Ten sam filtr decyduje o zakładkach i zawartości każdej z nich.
+fn selected(gadget: &Gadget, device: Option<DeviceKind>, instance: Option<&str>) -> bool {
     instance.is_none_or(|id| gadget.instance == id)
         && device.is_none_or(|kind| crate::detect::device_kind(gadget.kind) == Some(kind))
 }
 
 impl Tab {
-    pub(crate) fn supports(self, gadget: &Gadget) -> bool {
+    pub fn supports(self, gadget: &Gadget) -> bool {
         match self {
-            Self::Gadgets => true,
-            // Zwykły efekt ustawia wspólny panel. Tu są palety, tło i kolory
-            // klawiszy, które liczy program.
-            Self::Lighting => gadget.software_rgb() || !gadget.lamps.is_empty(),
+            Self::Rotation => gadget.kind == Kind::Wheel,
+            Self::Gadgets => gadget.kind != Kind::Wheel,
             Self::Assignments | Self::Macros => !gadget.buttons.is_empty(),
             Self::Memory => gadget
                 .onboard
@@ -84,47 +83,166 @@ impl Tab {
             _ => false,
         }
     }
+
+    /// Strony, na których widać błędy kierownicy i gier.
+    fn is_about_wheel(self) -> bool {
+        matches!(
+            self,
+            Self::Wheel | Self::Force | Self::Leds | Self::Buttons | Self::Games
+        )
+    }
+
+    fn editor(self, view: AnyView) -> device_panel::Editor {
+        // Klawisze G mają też niektóre słuchawki.
+        const WITH_BUTTONS: &[DeviceKind] =
+            &[DeviceKind::Mouse, DeviceKind::Keyboard, DeviceKind::Headset];
+        let (id, title, icon, kinds) = match self {
+            Self::Assignments => (
+                "assignments",
+                ngine_core::t!("life.buttons.bindings"),
+                Icon::Buttons,
+                WITH_BUTTONS,
+            ),
+            Self::Macros => (
+                "macros",
+                ngine_core::t!("life.macros.title"),
+                Icon::Bolt,
+                WITH_BUTTONS,
+            ),
+            Self::Memory => (
+                "memory",
+                ngine_core::t!("life.gadgets.memory_tab"),
+                Icon::Save,
+                &[DeviceKind::Mouse][..],
+            ),
+            _ => (
+                "program",
+                ngine_core::t!("life.program.title"),
+                Icon::Gear,
+                &[][..],
+            ),
+        };
+        device_panel::Editor {
+            id,
+            title,
+            icon,
+            kinds,
+            view,
+        }
+    }
+}
+
+/// Kierownice, które widać było od otwarcia okna. Po odłączeniu ich strony
+/// zostają, żeby użytkownik nie stracił miejsca.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Wheels {
+    /// Kierownica z listy `WHEELS`.
+    classic: bool,
+    /// G920 i G923 Xbox, które zgłaszają zakres przez HID++.
+    hidpp: bool,
+}
+
+impl Wheels {
+    pub fn any(self) -> bool {
+        self.classic || self.hidpp
+    }
+
+    fn notice(&mut self, state: &State) {
+        self.classic |= state.wheel != Connection::Absent;
+        self.hidpp |= state.gadgets.iter().any(|g| Tab::Rotation.supports(g));
+    }
 }
 
 fn sections(
     device: Option<DeviceKind>,
     instance: Option<&str>,
     state: &State,
+    wheels: Wheels,
     was_hidpp: bool,
 ) -> Vec<Section> {
-    let Some(kind) = device else {
-        return TABS.to_vec();
-    };
-    let gadgets = state
-        .gadgets
-        .iter()
-        .filter(|g| selected(g, device, instance));
-    if kind != DeviceKind::Wheel {
-        return EDITORS
-            .into_iter()
-            .filter(|(tab, ..)| gadgets.clone().any(|gadget| tab.supports(gadget)))
-            .collect();
-    }
-    // G920 i G923 Xbox zgłaszają zakres przez HID++. Po odłączeniu nie
-    // przełączamy ich panelu na sterowanie inną, klasyczną kierownicą.
-    if !was_hidpp && gadgets.clone().next().is_none() {
-        let model = match &state.wheel {
-            Connection::Ready { name, .. } => lifengine_core::WHEELS
-                .iter()
-                .find(|m| m.name == name.as_str()),
-            _ => None,
+    if device.is_none() {
+        // Bez kierownicy zostaje sama wspólna strona, taka jak w hubie.
+        let shown = |tab| match tab {
+            Tab::Gadgets => true,
+            Tab::Program => wheels.any(),
+            _ => wheels.classic,
         };
-        return TABS
-            .into_iter()
-            .filter(|(tab, ..)| match tab {
-                Tab::Wheel | Tab::Force | Tab::Games => true,
-                Tab::Leds => model.is_none_or(|m| m.leds),
-                Tab::Buttons | Tab::Macros => state.wheel.is_live(),
-                _ => false,
-            })
-            .collect();
+        let rotation = wheels.hidpp.then_some(ROTATION);
+        let tabs = TABS.into_iter().filter(|(tab, ..)| shown(*tab));
+        return rotation.into_iter().chain(tabs).collect();
     }
-    vec![(Tab::Gadgets, "Ustawienia urządzenia", Icon::Gear, "")]
+    if device != Some(DeviceKind::Wheel) {
+        return vec![GADGETS];
+    }
+    // Po odłączeniu kierownicy z HID++ nie przełączamy jej panelu na
+    // sterowanie inną, klasyczną kierownicą.
+    let mut gadgets = state.gadgets.iter();
+    if was_hidpp || gadgets.any(|gadget| selected(gadget, device, instance)) {
+        return vec![ROTATION];
+    }
+    let model = match &state.wheel {
+        Connection::Ready { name, .. } => lifengine_core::WHEELS
+            .iter()
+            .find(|m| m.name == name.as_str()),
+        _ => None,
+    };
+    TABS.into_iter()
+        .filter(|(tab, ..)| match tab {
+            Tab::Wheel | Tab::Force | Tab::Games => true,
+            Tab::Leds => model.is_none_or(|m| m.leds),
+            Tab::Buttons | Tab::Macros => state.wheel.is_live(),
+            _ => false,
+        })
+        .collect()
+}
+
+/// Zakładki wspólnej strony. Raz poznane zostają, gdy urządzenie zaśnie.
+///
+/// Strona kilku urządzeń (`several`) od razu ma wszystkie edytory, a rodzaj
+/// urządzenia odsiewa hub. Zamontowana ponownie zostałaby z jednym urządzeniem,
+/// bo hub filtruje wtedy według wybranego.
+fn editors(before: &[Tab], gadgets: &[&Gadget], several: bool, own_program_tab: bool) -> Vec<Tab> {
+    let shown = |tab: &Tab| match tab {
+        _ if before.contains(tab) => true,
+        Tab::Program => own_program_tab,
+        _ => several || gadgets.iter().any(|gadget| tab.supports(gadget)),
+    };
+    EDITORS.into_iter().filter(shown).collect()
+}
+
+/// Jedna zakładka wspólnej strony. Stan i połączenie ma `Panel`, który sam
+/// trzyma tę stronę, więc trzymanie go tutaj nie pozwoliłoby jej zamknąć.
+struct EditorView {
+    panel: WeakEntity<Panel>,
+    tab: Tab,
+}
+
+impl EditorView {
+    fn new(panel: WeakEntity<Panel>, tab: Tab, cx: &mut Context<Self>) -> Self {
+        if let Some(panel) = panel.upgrade() {
+            cx.observe(&panel, |_, _, cx| cx.notify()).detach();
+        }
+        Self { panel, tab }
+    }
+}
+
+impl Render for EditorView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let tab = self.tab;
+        let page = self.panel.update(cx, |panel, cx| panel.editor(tab, cx));
+        div().children(page.ok())
+    }
+}
+
+/// Urządzenie i jego diody, tak jak zna je teraz wspólna strona.
+type Described = Vec<(String, Option<Shape>)>;
+
+fn describe(gadgets: &[&Gadget]) -> Described {
+    let shape = |gadget: &Gadget| lights::shape(gadget).map(|(_, shape)| shape);
+    let gadgets = gadgets.iter();
+    gadgets
+        .map(|gadget| (gadget.instance.clone(), shape(gadget)))
+        .collect()
 }
 
 pub struct Panel {
@@ -145,14 +263,17 @@ pub struct Panel {
     pub shifted: bool,
     /// Zestaw klawiszy G, który pokazuje zakładka Inne urządzenia.
     pub bank: u8,
-    /// Kolor, którym maluje się klawisze.
-    pub brush: Rgb,
+    /// Urządzenie, którego strona jest otwarta. `None` przy jedynym.
+    pub shown: Option<String>,
     /// Profil z pamięci myszy w trakcie zmian.
     pub draft: Option<Draft>,
     /// Czekamy na wynik zapisu, bo zmienia on też karty wspólnego panelu.
     saving_memory: bool,
-    /// Karty wspólnego panelu w zakładce Inne urządzenia osobnego programu.
-    pub shared: Option<AnyView>,
+    /// Wspólna strona urządzeń z naszymi zakładkami.
+    shared: Option<AnyView>,
+    editors: Vec<Tab>,
+    described: Described,
+    pub wheels: Wheels,
     /// Moc próby siły w procentach.
     pub power: u8,
     sending: bool,
@@ -183,23 +304,11 @@ pub fn mount(name: Option<&str>, cx: &mut App) -> AnyView {
             name.is_some_and(|name| label.to_lowercase().starts_with(&name.to_lowercase()))
         })
         .map_or(Tab::Wheel, |(tab, ..)| *tab);
-    let page = cx.new(|cx| Panel::new(tab, device, instance, cx)).into();
-    if has_own_page(device) {
-        return page;
+    let panel = cx.new(|cx| Panel::new(tab, device, instance, cx));
+    if device != Some(DeviceKind::Wheel) {
+        panel.update(cx, |panel, cx| panel.mount_shared(cx));
     }
-    device_panel::mount_with(
-        &crate::INTEGRATION,
-        detect::shared_devices,
-        name,
-        vec![page],
-        cx,
-    )
-}
-
-/// Kierownica i osobny program mają własną stronę. Pozostałe urządzenia
-/// ustawia wspólny panel, a pod jego kartami stoją nasze edytory.
-fn has_own_page(device: Option<DeviceKind>) -> bool {
-    matches!(device, None | Some(DeviceKind::Wheel))
+    panel.into()
 }
 
 impl Drop for Panel {
@@ -214,7 +323,7 @@ impl Drop for Panel {
 
 impl Panel {
     fn new(
-        tab: Tab,
+        mut tab: Tab,
         device: Option<DeviceKind>,
         instance: Option<String>,
         cx: &mut Context<Self>,
@@ -232,6 +341,18 @@ impl Panel {
             }
         })
         .detach();
+        let wheels = Wheels {
+            classic: device.is_none() && detect::has_wheel(),
+            hidpp: false,
+        };
+        let mut tabs = Vec::new();
+        // Strona kierownicy czeka na silnik, bo zależy od jej modelu.
+        if device != Some(DeviceKind::Wheel) {
+            tabs = sections(device, None, &State::default(), wheels, false);
+        }
+        if !tabs.is_empty() && !tabs.iter().any(|item| item.0 == tab) {
+            tab = tabs[0].0;
+        }
         Self {
             link,
             online: false,
@@ -239,11 +360,7 @@ impl Panel {
             state: State::default(),
             live: Live::default(),
             tab,
-            tabs: if device.is_some() {
-                Vec::new()
-            } else {
-                TABS.to_vec()
-            },
+            tabs,
             device,
             instance,
             controls: Controls::new(cx),
@@ -251,10 +368,13 @@ impl Panel {
             game: None,
             shifted: false,
             bank: 0,
-            brush: PALETTE[2],
+            shown: None,
             draft: None,
             saving_memory: false,
             shared: None,
+            editors: Vec::new(),
+            described: Vec::new(),
+            wheels,
             power: 30,
             sending: false,
             pending_gadgets: BTreeMap::new(),
@@ -298,20 +418,20 @@ impl Panel {
                     self.game = state.game;
                 }
                 let old = std::mem::replace(&mut self.state, *state);
+                self.wheels.notice(&self.state);
                 self.update_shared(&old, cx);
-                if self.device.is_some() {
-                    let was_hidpp = self.instance.is_some() && self.has_tab(Tab::Gadgets);
-                    self.tabs = sections(
-                        self.device,
-                        self.instance.as_deref(),
-                        &self.state,
-                        was_hidpp,
-                    );
-                    if !self.has_tab(self.tab)
-                        && let Some((first, ..)) = self.tabs.first()
-                    {
-                        self.go(*first);
-                    }
+                let was_hidpp = self.instance.is_some() && self.has_tab(Tab::Rotation);
+                self.tabs = sections(
+                    self.device,
+                    self.instance.as_deref(),
+                    &self.state,
+                    self.wheels,
+                    was_hidpp,
+                );
+                if !self.has_tab(self.tab)
+                    && let Some((first, ..)) = self.tabs.first()
+                {
+                    self.go(*first);
                 }
             }
             Message::Update(Update::Live(live)) => self.live = live,
@@ -320,26 +440,90 @@ impl Panel {
         }
     }
 
-    /// Karty wspólnego panelu same nie widzą nowych urządzeń ani zapisów
-    /// z edytora pamięci.
+    /// Urządzenia tej strony, które mają daną zakładkę.
+    pub fn gadgets(&self, tab: Tab) -> Vec<&Gadget> {
+        let ours = |g: &&Gadget| selected(g, self.device, self.instance.as_deref());
+        let gadgets = self.state.gadgets.iter().filter(ours);
+        gadgets.filter(|gadget| tab.supports(gadget)).collect()
+    }
+
+    /// Po przejściu do innego urządzenia klawisz nie może trafić do przycisku,
+    /// którego już nie widać. Powrót do okna marki czyści wybór w hubie, ale
+    /// wspólna strona pokazuje wtedy dalej to samo urządzenie.
+    fn follow_device(&mut self, cx: &mut Context<Self>) {
+        let now = ngine_ui::selected_device(cx);
+        if now.is_some() && now != self.shown.as_deref() {
+            self.shown = now.map(str::to_owned);
+            self.menu = None;
+            self.capture = None;
+            self.field = None;
+        }
+    }
+
+    fn mount_shared(&mut self, cx: &mut Context<Self>) {
+        let known = if self.online {
+            self.state.gadgets.clone()
+        } else {
+            detect::known_gadgets()
+        };
+        let known: Vec<_> = known
+            .iter()
+            .filter(|g| selected(g, self.device, self.instance.as_deref()))
+            .filter(|gadget| Tab::Gadgets.supports(gadget))
+            .collect();
+        self.described = describe(&known);
+        self.editors = self.wanted_editors(&known);
+        let panel = cx.weak_entity();
+        let views = self
+            .editors
+            .iter()
+            .map(|tab| {
+                let view = cx.new(|cx| EditorView::new(panel.clone(), *tab, cx));
+                tab.editor(view.into())
+            })
+            .collect();
+        self.shared = Some(device_panel::mount_with(
+            &crate::INTEGRATION,
+            detect::shared_devices,
+            self.device.map(DeviceKind::id),
+            views,
+            cx,
+        ));
+    }
+
+    fn wanted_editors(&self, gadgets: &[&Gadget]) -> Vec<Tab> {
+        // Przy kierownicy ustawienia programu mają miejsce na pasku obok niej.
+        let own_program_tab = self.device.is_none() && !self.wheels.any();
+        let several = self.instance.is_none();
+        editors(&self.editors, gadgets, several, own_program_tab)
+    }
+
+    /// Wspólna strona sama nie widzi, że silnik poznał diody i możliwości
+    /// urządzenia ani że edytor zapisał coś w jego pamięci.
     fn update_shared(&mut self, old: &State, cx: &mut Context<Self>) {
-        let (old, new) = (&old.gadgets, &self.state.gadgets);
-        let new_devices = !old
-            .iter()
-            .map(|g| &g.instance)
-            .eq(new.iter().map(|g| &g.instance));
-        let new_memory = !old
-            .iter()
-            .map(|g| &g.onboard)
-            .eq(new.iter().map(|g| &g.onboard));
-        let saved = self.saving_memory && new_memory;
-        detect::remember(new);
+        detect::remember(&self.state.gadgets);
+        let memory = |state: &State| -> Vec<_> {
+            let gadgets = state.gadgets.iter();
+            gadgets.map(|gadget| gadget.onboard.clone()).collect()
+        };
+        let saved = self.saving_memory && memory(old) != memory(&self.state);
         self.saving_memory &= !saved;
-        if self.device.is_none() {
-            if new_devices || saved || self.shared.is_none() {
-                self.shared = device_panel::embed(detect::shared_devices(), None, cx);
-            }
-        } else if saved {
+        // Inna strona huba mogła zmienić wybrane urządzenie, a wspólna strona
+        // czyta je przy montowaniu.
+        let selected = ngine_ui::selected_device(cx);
+        let ours = self.instance.is_none() || selected == self.instance.as_deref();
+        if self.shared.is_none() || !ours {
+            return;
+        }
+        let gadgets = self.gadgets(Tab::Gadgets);
+        let described = describe(&gadgets);
+        let wanted = self.wanted_editors(&gadgets);
+        // Uśpione urządzenie nie zamyka swojej strony.
+        let asleep = self.device.is_some() && described.is_empty();
+        if wanted != self.editors {
+            self.mount_shared(cx);
+        } else if saved || (described != self.described && !asleep) {
+            self.described = described;
             device_panel::reload(cx);
         }
     }
@@ -355,7 +539,7 @@ impl Panel {
         self.send(Command::Viewing(lively));
     }
 
-    pub(crate) fn has_tab(&self, tab: Tab) -> bool {
+    pub fn has_tab(&self, tab: Tab) -> bool {
         self.tabs.iter().any(|item| item.0 == tab)
     }
 
@@ -533,14 +717,14 @@ impl Panel {
         }
     }
 
-    fn page(&self, cx: &mut Context<Self>) -> AnyElement {
-        match self.tab {
+    fn page(&self, tab: Tab, cx: &mut Context<Self>) -> AnyElement {
+        match tab {
             Tab::Wheel => pages::wheel::page(self, cx),
             Tab::Force => pages::force::page(self, cx),
             Tab::Leds => pages::leds::page(self, cx),
-            Tab::Gadgets | Tab::Lighting | Tab::Assignments | Tab::Memory => {
-                pages::gadgets::page(self, cx)
-            }
+            Tab::Rotation => pages::gadgets::wheels(self, cx),
+            Tab::Assignments | Tab::Memory => pages::gadgets::editor(self, tab, cx),
+            Tab::Gadgets => div().children(self.shared.clone()).into_any_element(),
             Tab::Buttons => pages::buttons::page(self, cx),
             Tab::Macros => pages::macros::page(self, cx),
             Tab::Games => pages::games::page(self, cx),
@@ -566,6 +750,11 @@ impl Panel {
                     .text_color(rgb(TEXT_DIM))
                     .child(ngine_core::t!("life.panel.offline_hint")),
             )
+            .children(self.wheels.any().then(|| {
+                div()
+                    .text_color(rgb(TEXT_DIM))
+                    .child(ngine_core::t!("life.wheel.offline_hint"))
+            }))
             .child(primary(
                 "start",
                 Icon::Play,
@@ -580,51 +769,61 @@ impl Panel {
 }
 
 impl Panel {
-    /// Ostrzeżenia silnika nad każdą stroną.
-    fn banners(&self) -> impl Iterator<Item = gpui::Div> + use<> {
-        let conflict = self
-            .state
-            .hub_running
-            .then(|| banner(ngine_core::t!("life.panel.conflict")));
-        conflict
-            .into_iter()
-            .chain(self.state.error.clone().map(banner))
+    /// Ostrzeżenia silnika nad stroną. Błędy kierownicy widać tylko przy niej.
+    fn banners(&self) -> Vec<gpui::Div> {
+        let conflict = ngine_core::t!("life.panel.conflict").to_owned();
+        let mut texts: Vec<String> = Vec::new();
+        texts.extend(self.state.hub_running.then_some(conflict));
+        texts.extend(self.state.error.clone());
+        if self.tab.is_about_wheel() {
+            texts.extend(self.state.wheel_error.clone());
+        }
+        if self.tab == Tab::Gadgets {
+            for gadget in self.gadgets(Tab::Gadgets) {
+                let dark = ngine_core::t!("life.error.lights").to_owned();
+                let dark = gadget.refuses_colors.then_some(dark);
+                let errors = gadget.error.clone().into_iter().chain(dark);
+                texts.extend(errors.map(|error| format!("{}: {error}", gadget.name)));
+            }
+        }
+        texts.into_iter().map(banner).collect()
     }
 
-    /// Edytory bez własnej ramki, bo stoją na stronie wspólnego panelu. Gdy
-    /// silnik nie działa, mówią o tym karty nad nimi.
-    fn editors(&self, cx: &mut Context<Self>) -> gpui::Div {
-        let sections = column().gap_4();
-        if !self.online {
-            return sections;
+    /// Zawartość naszej zakładki na wspólnej stronie urządzenia.
+    fn editor(&self, tab: Tab, cx: &mut Context<Self>) -> AnyElement {
+        if self.online {
+            self.page(tab, cx)
+        } else {
+            self.offline(cx)
         }
-        let names: Vec<_> = self
-            .tabs
-            .iter()
-            .map(|(tab, name, ..)| (*tab, ngine_core::i18n::label(name)))
-            .collect();
-        let pick = (names.len() > 1).then(|| {
-            choices("editors", self.tab, &names, cx, |panel, tab, _| {
-                panel.go(tab)
-            })
-        });
-        sections
-            .children(self.banners())
-            .children(pick)
-            .children(self.has_tab(self.tab).then(|| self.page(cx)))
     }
 
     fn whole_page(&self, cx: &mut Context<Self>) -> gpui::Div {
-        let content = if self.online {
+        // Wspólna strona sama uruchamia silnik i sama się przewija.
+        let shared = self.shared.clone().filter(|_| self.tab == Tab::Gadgets);
+        let has_side = self.tabs.len() > 1;
+        let page = format!("{:?}", self.tab);
+        let content = if let Some(shared) = shared {
+            let banners = self.banners();
+            let banners = (!banners.is_empty())
+                .then(|| column().flex_none().gap_2().px_6().pt_4().children(banners));
+            let whole = column()
+                .size_full()
+                .children(banners)
+                .child(div().flex_1().min_h_0().child(shared));
+            if !has_side {
+                return whole;
+            }
+            whole.into_any_element()
+        } else if self.online {
             panel_page()
                 .children(self.banners())
-                .child(self.page(cx))
+                .child(self.page(self.tab, cx))
                 .into_any_element()
         } else {
             self.offline(cx)
         };
-        let page = format!("{:?}", self.tab);
-        if self.tabs.len() < 2 {
+        if !has_side {
             return device_page(page, content);
         }
         let side = sidebar(&self.tabs, self.tab, cx, |panel, tab, _| panel.go(tab));
@@ -634,12 +833,9 @@ impl Panel {
 
 impl Render for Panel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let layout = if has_own_page(self.device) {
-            self.whole_page(cx)
-        } else {
-            self.editors(cx)
-        };
-        layout.track_focus(&self.focus).on_key_down(cx.listener(
+        self.follow_device(cx);
+        let page = self.whole_page(cx);
+        page.track_focus(&self.focus).on_key_down(cx.listener(
             |panel, event: &KeyDownEvent, _, cx| {
                 if panel.field_key(event, cx) {
                     cx.stop_propagation();
@@ -652,66 +848,84 @@ impl Render for Panel {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lifengine_core::gadget::{Button, Effect, Kind};
+    use lifengine_core::gadget::Button;
     use lifengine_core::onboard::{Onboard, Stored};
 
-    fn tabs(kind: DeviceKind, id: &str, state: &State) -> Vec<Tab> {
-        sections(Some(kind), Some(id), state, false)
+    fn tabs(kind: Option<DeviceKind>, id: Option<&str>, state: &State) -> Vec<Tab> {
+        let mut wheels = Wheels::default();
+        wheels.notice(state);
+        sections(kind, id, state, wheels, false)
             .into_iter()
             .map(|section| section.0)
             .collect()
     }
 
-    #[test]
-    fn capabilities_are_scoped_to_the_selected_mouse_and_receiver_slot() {
-        let mouse = Gadget {
-            kind: Kind::Mouse,
-            name: "G502".into(),
-            instance: "receiver/1".into(),
-            effects: vec![Effect::Solid],
-            volatile_rgb: true,
-            ..Default::default()
+    fn mouse(buttons: usize, profiles: usize) -> Gadget {
+        let button = |number| Button {
+            number,
+            name: "G4".into(),
         };
-        let second = Gadget {
-            instance: "receiver/2".into(),
-            buttons: vec![Button {
-                number: 4,
-                name: "G4".into(),
-            }],
+        Gadget {
+            kind: Kind::Mouse,
+            instance: "receiver:1".into(),
+            buttons: (0..buttons as u8).map(button).collect(),
             onboard: Some(Onboard {
-                profiles: vec![Stored::default()],
+                profiles: vec![Stored::default(); profiles],
                 ..Default::default()
             }),
-            ..mouse.clone()
-        };
-        let state = State {
-            gadgets: vec![mouse, second],
             ..Default::default()
-        };
-        assert_eq!(
-            tabs(DeviceKind::Mouse, "receiver/1", &state),
-            [Tab::Lighting]
-        );
-        assert_eq!(
-            tabs(DeviceKind::Mouse, "receiver/2", &state),
-            [Tab::Lighting, Tab::Assignments, Tab::Macros, Tab::Memory]
-        );
-        assert!(tabs(DeviceKind::Keyboard, "receiver/2", &state).is_empty());
-        assert!(tabs(DeviceKind::Mouse, "removed", &state).is_empty());
+        }
     }
 
     #[test]
-    fn empty_memory_does_not_offer_a_write_page() {
-        let state = State {
-            gadgets: vec![Gadget {
-                kind: Kind::Mouse,
-                instance: "a".into(),
-                onboard: Some(Onboard::default()),
-                ..Default::default()
-            }],
+    fn a_page_has_only_the_editors_its_devices_support() {
+        // Puste przyciski i pamięć nie dają strony, na której nie ma co zapisać.
+        assert_eq!(editors(&[], &[&mouse(0, 0)], false, false), []);
+        let all = [Tab::Assignments, Tab::Macros, Tab::Memory];
+        assert_eq!(editors(&[], &[&mouse(1, 1)], false, false), all);
+        assert_eq!(editors(&[], &[&mouse(0, 1)], false, false), [Tab::Memory]);
+        // Uśpiona mysz zachowuje zakładki.
+        assert_eq!(editors(&all, &[], false, false), all);
+    }
+
+    #[test]
+    fn a_page_of_several_devices_never_has_to_be_mounted_again() {
+        let first = editors(&[], &[], true, true);
+        assert_eq!(first, EDITORS);
+        // Silnik poznał mysz, a potem podłączono kierownicę.
+        assert_eq!(editors(&first, &[&mouse(1, 0)], true, true), first);
+        assert_eq!(editors(&first, &[&mouse(1, 0)], true, false), first);
+    }
+
+    #[test]
+    fn devices_are_told_apart_by_kind_and_receiver_slot() {
+        let gadget = mouse(1, 1);
+        let kind = Some(DeviceKind::Mouse);
+        assert!(selected(&gadget, kind, Some("receiver:1")));
+        assert!(selected(&gadget, None, None));
+        assert!(!selected(&gadget, kind, Some("receiver:2")));
+        assert!(!selected(&gadget, Some(DeviceKind::Keyboard), None));
+    }
+
+    #[test]
+    fn without_a_wheel_the_window_is_the_shared_page() {
+        let mut state = State {
+            gadgets: vec![mouse(1, 1)],
             ..Default::default()
         };
-        assert!(tabs(DeviceKind::Mouse, "a", &state).is_empty());
+        assert_eq!(tabs(None, None, &state), [Tab::Gadgets]);
+        assert_eq!(
+            tabs(Some(DeviceKind::Mouse), Some("receiver:1"), &state),
+            [Tab::Gadgets]
+        );
+        state.wheel = Connection::Switching;
+        assert_eq!(tabs(None, None, &state), TABS.map(|section| section.0));
+        state.wheel = Connection::Absent;
+        state.gadgets[0].kind = Kind::Wheel;
+        assert_eq!(
+            tabs(None, None, &state),
+            [Tab::Rotation, Tab::Gadgets, Tab::Program]
+        );
     }
 
     #[test]
@@ -724,13 +938,12 @@ mod tests {
                 },
                 ..Default::default()
             };
-            let pages = tabs(DeviceKind::Wheel, "classic", &state);
+            let pages = tabs(Some(DeviceKind::Wheel), Some("classic"), &state);
             assert!(pages.contains(&Tab::Games));
             assert_eq!(pages.contains(&Tab::Leds), model.leds);
             assert_eq!(pages.contains(&Tab::Buttons), model.report);
             assert_eq!(pages.contains(&Tab::Macros), model.report);
             assert!(!pages.contains(&Tab::Program));
-            assert_eq!(sections(None, None, &state, false), TABS);
         }
     }
 
@@ -748,11 +961,51 @@ mod tests {
             }],
             ..Default::default()
         };
-        assert_eq!(tabs(DeviceKind::Wheel, "hidpp", &state), [Tab::Gadgets]);
-        assert!(tabs(DeviceKind::Wheel, "classic", &state).contains(&Tab::Force));
+        let wheel = Some(DeviceKind::Wheel);
+        assert_eq!(tabs(wheel, Some("hidpp"), &state), [Tab::Rotation]);
+        assert!(tabs(wheel, Some("classic"), &state).contains(&Tab::Force));
         state.gadgets.clear();
-        let pages = sections(Some(DeviceKind::Wheel), Some("hidpp"), &state, true);
-        assert_eq!(pages.len(), 1);
-        assert_eq!(pages[0].0, Tab::Gadgets);
+        let pages = sections(wheel, Some("hidpp"), &state, Wheels::default(), true);
+        assert_eq!(pages, [ROTATION]);
+    }
+
+    /// Tych tekstów nie zobaczy nikt, kto nie ma kierownicy.
+    fn is_about_wheel(key: &str) -> bool {
+        const PAGES: [&str; 4] = ["life.wheel.", "life.force.", "life.games.", "life.leds."];
+        const STATES: [&str; 6] = [
+            "life.buttons.help",
+            "life.panel.ready",
+            "life.panel.disconnected",
+            "life.panel.error",
+            "life.error.no_wheel",
+            "life.error.multiple",
+        ];
+        // Sterownik osi, DirectInput i tryb PS4 mówią tylko o kierownicy.
+        const ERRORS: [&str; 6] = ["wheel_", "force_", "direct_", "filter_", "axes_", "ps4"];
+        let error = key.strip_prefix("life.error.").unwrap_or_default();
+        PAGES.iter().any(|page| key.starts_with(page))
+            || STATES.contains(&key)
+            || ERRORS.iter().any(|start| error.starts_with(start))
+            // Rolka myszy to po angielsku też „wheel”.
+            || key == "life.button.mode"
+    }
+
+    #[test]
+    fn texts_for_other_devices_do_not_mention_a_wheel() {
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../core/runtime/i18n");
+        for (language, word) in [
+            ("pl", "kierownic"),
+            ("en", "wheel"),
+            ("de", "lenkrad"),
+            ("fr", "volant"),
+        ] {
+            let path = format!("{folder}/{language}/life.json");
+            let text = std::fs::read_to_string(path).unwrap();
+            let texts: BTreeMap<String, String> = serde_json::from_str(&text).unwrap();
+            for (key, text) in &texts {
+                let mentions = text.to_lowercase().contains(word);
+                assert!(!mentions || is_about_wheel(key), "{language} {key}: {text}");
+            }
+        }
     }
 }

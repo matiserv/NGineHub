@@ -1,7 +1,7 @@
 //! Animacje dostawców SDK korzystają z zegara i mapy wspólnego RGB.
 //! Kanał każdego procesu jest sekwencyjny. Powolny proces nie może
 //! blokować pozostałych ani gromadzić zaległych klatek.
-use super::{Job, Status, Targets, allowed, frame_delay, sample_pixels};
+use super::{Job, Status, Targets, allowed, frame_delay};
 use ngine_core::{
     config::Rgb,
     desk::{SyncClock, SyncFrame},
@@ -73,14 +73,15 @@ impl<'a> Device<'a> {
             return Ok(false);
         }
         self.pixels.clear();
-        sample_pixels(
-            frame,
-            self.strip.part,
-            Some(&self.strip.instance),
-            self.strip.leds,
-            &[],
-            &mut self.pixels,
-        );
+        let leds = self.strip.leds;
+        self.pixels.extend((0..leds).map(|index| {
+            let t = if leds > 1 {
+                index as f32 / (leds - 1) as f32
+            } else {
+                0.5
+            };
+            frame.instance_color(self.strip.part, Some(&self.strip.instance), t)
+        }));
         if self.previous != self.pixels {
             send(&self.strip.instance, &self.pixels)?;
             std::mem::swap(&mut self.previous, &mut self.pixels);

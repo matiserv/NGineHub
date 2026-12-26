@@ -4,10 +4,12 @@
 //! steelmc, ggez i OpenMouse).
 
 use crate::config::Rgb;
-use crate::keys::{KEYS, Key};
+use crate::keys::{KEYS, Key, width};
 use crate::packet::Packet;
 use crate::settings::{Adjustable, Port};
 use crate::{boards, switches};
+use ngine_core::lights::{Board, Shape, Spot};
+use ngine_core::live::Frame;
 
 pub const APEX_7_TKL: u16 = 0x1618;
 
@@ -238,7 +240,7 @@ const MATRIX: [u8; 132] = [
 /// litery, blok numeryczny, rząd F, klawisze makr i logo.
 const PARTS: [u8; 5] = [10, 93, 63, 41, 44];
 
-/// Klawisz, od którego klawiatura z jednym kolorem bierze barwę.
+/// Klawisz, od którego klawiatura z jednym kolorem bierze barwę w grach.
 const MIDDLE: u8 = 10;
 
 impl Model {
@@ -270,8 +272,61 @@ impl Model {
         }
     }
 
-    pub fn has_key(&self, key: &Key) -> bool {
+    fn has_key(&self, key: &Key) -> bool {
         self.full || !key.is_numpad()
+    }
+
+    /// Rozmieszczenie diod w kolejności, w której przyjmuje je `colors`.
+    pub fn shape(&self) -> Option<Shape> {
+        let over = |hid: u8| {
+            let key = KEYS.iter().find(|key| key.hid == hid);
+            key.map(|key| Spot::new(key.x / width(self.full), key.row as f32 / 5.0))
+        };
+        let size = if self.full {
+            Board::FULL
+        } else {
+            Board::TENKEYLESS
+        };
+        let zones = |spots: Vec<Spot>| Shape::board(size, spots);
+        Some(match self.lights {
+            Lights::Keys | Lights::Matrix => Shape::Keys { full: self.full },
+            Lights::Zones(count) => {
+                let across = |n| Spot::new((n as f32 + 0.5) / count as f32, 0.6);
+                zones((0..count).map(across).collect())
+            }
+            Lights::Parts => zones(PARTS.into_iter().filter_map(over).collect()),
+            Lights::Whole(_) => zones(vec![Spot::new(0.5, 0.5)]),
+            Lights::None => return None,
+        })
+    }
+
+    /// Klawisze, których kolory z gry przejmują kolejne strefy.
+    pub fn zone_keys(&self) -> Vec<u8> {
+        match self.lights {
+            Lights::Zones(count) => {
+                let nearest = |n| {
+                    let at = (n as f32 + 0.5) / count as f32 * width(self.full);
+                    KEYS.iter()
+                        .filter(|key| key.row == 3 && self.has_key(key))
+                        .min_by(|a, b| (a.x - at).abs().total_cmp(&(b.x - at).abs()))
+                        .map_or(0, |key| key.hid)
+                };
+                (0..count).map(nearest).collect()
+            }
+            Lights::Parts => PARTS.to_vec(),
+            Lights::Whole(_) => vec![MIDDLE],
+            Lights::Keys | Lights::Matrix | Lights::None => Vec::new(),
+        }
+    }
+
+    /// Cała klawiatura w jednym kolorze.
+    pub fn solid(&self, color: Rgb) -> Frame {
+        let own = KEYS.iter().filter(|key| self.has_key(key));
+        let by_key = matches!(self.lights, Lights::Keys | Lights::Matrix);
+        Frame {
+            keys: own.filter(|_| by_key).map(|key| (key.hid, color)).collect(),
+            zones: vec![color; self.zone_keys().len()],
+        }
     }
 
     /// Pakiety, po których klawiatura przyjmuje kolory z komputera.
@@ -297,12 +352,8 @@ impl Model {
         documented.then(|| Packet::write(0, [code]).padded(64))
     }
 
-    /// Pary: kod HID i kolor.
-    pub fn colors(&self, colors: &[(u8, Rgb)], codes: Codes) -> Vec<Packet> {
-        let of = |hid: u8| {
-            let known = colors.iter().find(|(key, _)| *key == hid);
-            known.map_or(Rgb::default(), |(_, color)| *color)
-        };
+    pub fn colors(&self, frame: &Frame, codes: Codes) -> Vec<Packet> {
+        let zone = |n: usize| frame.zones.get(n).copied().unwrap_or_default();
         match self.lights {
             Lights::Keys => {
                 let code = match codes {
@@ -315,7 +366,7 @@ impl Model {
                 let own =
                     |hid: &u8| self.full || !KEYS.iter().any(|k| k.hid == *hid && k.is_numpad());
                 let mut bytes = vec![code, 0];
-                for (key, Rgb(r, g, b)) in colors.iter().filter(|(hid, _)| own(hid)) {
+                for (key, Rgb(r, g, b)) in frame.keys.iter().filter(|(hid, _)| own(hid)) {
                     if bytes.len() + 4 <= length {
                         bytes.extend([*key, *r, *g, *b]);
                         bytes[1] += 1;
@@ -326,7 +377,7 @@ impl Model {
             Lights::Matrix => {
                 let mut bytes = vec![0, 0, 1, 0x8e, 1, 3, 6, 0x16];
                 for hid in MATRIX {
-                    let Rgb(r, g, b) = of(hid);
+                    let Rgb(r, g, b) = frame.key(hid).unwrap_or_default();
                     bytes.extend(if hid == 0 { [0xff, 0x32, 0] } else { [r, g, b] });
                 }
                 vec![Packet::feature(0, bytes).padded(512)]
@@ -338,25 +389,20 @@ impl Model {
                     vec![0x21, 0xff]
                 };
                 for n in 0..count {
-                    let at = (n as f32 + 0.5) / count as f32 * crate::keys::width(self.full);
-                    let near = KEYS
-                        .iter()
-                        .filter(|key| key.row == 3 && self.has_key(key))
-                        .min_by(|a, b| (a.x - at).abs().total_cmp(&(b.x - at).abs()));
-                    let Rgb(r, g, b) = near.map_or(Rgb::default(), |key| of(key.hid));
+                    let Rgb(r, g, b) = zone(n);
                     bytes.extend([r, g, b]);
                 }
                 vec![Packet::write(0, bytes).padded(if count == 10 { 32 } else { 64 })]
             }
             Lights::Parts => {
                 let mut bytes = vec![7, 0];
-                for hid in PARTS {
-                    let Rgb(r, g, b) = of(hid);
+                for n in 0..PARTS.len() {
+                    let Rgb(r, g, b) = zone(n);
                     bytes.extend([r, g, b, FULL_LIGHT]);
                 }
                 vec![Packet::write(0, bytes).padded(32)]
             }
-            Lights::Whole(kind) => kind.packets(of(MIDDLE)),
+            Lights::Whole(kind) => kind.packets(zone(0)),
             Lights::None => Vec::new(),
         }
     }
@@ -431,13 +477,20 @@ impl Whole {
 mod tests {
     use super::*;
 
+    fn keys(list: &[(u8, Rgb)]) -> Frame {
+        Frame {
+            keys: list.to_vec(),
+            zones: Vec::new(),
+        }
+    }
+
     #[test]
     fn apex_7_tkl_keeps_the_reports_checked_on_hardware() {
         let apex = find(APEX_7_TKL).unwrap();
         let codes = apex.codes(None);
         let colors = apex
             .colors(
-                &[(4, Rgb(1, 2, 3)), (93, Rgb(5, 5, 5)), (41, Rgb(9, 8, 7))],
+                &keys(&[(4, Rgb(1, 2, 3)), (93, Rgb(5, 5, 5)), (41, Rgb(9, 8, 7))]),
                 codes,
             )
             .remove(0);
@@ -454,7 +507,7 @@ mod tests {
 
     #[test]
     fn too_many_colors_do_not_overflow() {
-        let many = vec![(4, Rgb(1, 1, 1)); 500];
+        let many = keys(&[(4, Rgb(1, 1, 1)); 500]);
         let count = |pid| {
             let model = find(pid).unwrap();
             let packet = model.colors(&many, model.codes(None)).remove(0);
@@ -467,45 +520,68 @@ mod tests {
     #[test]
     fn newer_firmware_switches_to_the_third_generation() {
         let pro = find(0x1614).unwrap();
+        let radio = find(0x1644).unwrap().colors(&Frame::default(), Third);
         assert!(pro.asks_firmware());
         assert_eq!(pro.codes(Some(b"\x901.19.6\0")), First);
         assert_eq!(pro.codes(Some(b"\x901.19.7\0\0")), Third);
         assert_eq!(pro.codes(Some(b"\x902.0.0")), Third);
         assert_eq!(pro.codes(Some(b"\x40xyz")), First);
         assert_eq!(find(0x1634).unwrap().codes(None), Second);
-        assert_eq!(pro.colors(&[], Third)[0].bytes[0], 0x40);
+        assert_eq!(pro.colors(&Frame::default(), Third)[0].bytes[0], 0x40);
         assert_eq!(pro.begin(Third)[0].bytes[0], 0x4b);
         assert_eq!(pro.release(Third).unwrap().bytes[0], 0x41);
-        assert_eq!(find(0x1644).unwrap().colors(&[], Third)[0].bytes[0], 0x61);
+        assert_eq!(radio[0].bytes[0], 0x61);
     }
 
     #[test]
-    fn zones_take_the_color_of_the_keys_above_them() {
-        let all: Vec<_> = KEYS
-            .iter()
-            .map(|k| (k.hid, Rgb((k.x * 10.0) as u8, 0, 0)))
-            .collect();
+    fn each_zone_is_sent_in_the_order_of_the_drawing() {
         for (pid, count) in [(0x161a, 10), (0x1622, 8)] {
             let model = find(pid).unwrap();
-            let packet = model.colors(&all, First).remove(0);
-            let reds: Vec<u8> = packet.bytes[2..2 + count * 3]
-                .iter()
-                .step_by(3)
-                .copied()
-                .collect();
-            assert!(reds.is_sorted() && reds[0] < reds[count - 1], "{reds:?}");
+            let shape = model.shape().unwrap();
+            let spots = shape.spots();
+            assert_eq!(shape.board_size() == Board::FULL, model.full);
+            assert!(spots.is_sorted_by(|a, b| a.x < b.x));
+            let zones = (1..=count).map(|n| Rgb(n, 0, 0)).collect();
+            let frame = Frame {
+                zones,
+                ..Default::default()
+            };
+            let packet = model.colors(&frame, First).remove(0);
+            let bytes = packet.bytes[2..].iter().step_by(3).copied();
+            let reds: Vec<u8> = bytes.take(count as usize).collect();
+            assert_eq!(reds, (1..=count).collect::<Vec<_>>());
+        }
+    }
+
+    #[test]
+    fn the_drawing_has_exactly_the_lights_of_every_model() {
+        for model in &MODELS {
+            let frame = model.solid(Rgb(1, 1, 1));
+            match model.shape() {
+                Some(Shape::Keys { full }) => {
+                    assert_eq!(full, model.full);
+                    assert!(!frame.keys.is_empty() && frame.zones.is_empty());
+                }
+                Some(Shape::Zones(spots) | Shape::Board { spots, .. }) => {
+                    assert_eq!(frame.zones.len(), spots.len(), "{}", model.name);
+                    assert!(frame.keys.is_empty() && !model.zone_keys().contains(&0));
+                }
+                None => assert!(frame.is_empty() && !model.has_lights()),
+            }
         }
     }
 
     #[test]
     fn matrix_and_parts_have_the_documented_length() {
-        let red = Rgb(200, 0, 0);
-        let all: Vec<_> = KEYS.iter().map(|k| (k.hid, red)).collect();
-        let m750 = find(0x0616).unwrap().colors(&all, First).remove(0);
+        let red = |pid| {
+            let model = find(pid).unwrap();
+            model.colors(&model.solid(Rgb(200, 0, 0)), First).remove(0)
+        };
+        let m750 = red(0x0616);
         assert_eq!(m750.raw().len(), 513);
         assert_eq!(m750.raw()[3..12], [1, 0x8e, 1, 3, 6, 0x16, 200, 0, 0]);
         assert_eq!(m750.raw()[9 + 3 * 3..12 + 3 * 3], [0xff, 0x32, 0]);
-        let old = find(0x1202).unwrap().colors(&all, First).remove(0);
+        let old = red(0x1202);
         assert_eq!(old.raw().len(), 33);
         assert_eq!(old.raw()[1..8], [7, 0, 200, 0, 0, 8, 200]);
     }
@@ -539,8 +615,11 @@ mod tests {
     }
 
     #[test]
-    fn one_colour_keyboards_take_it_from_the_middle_key() {
-        let colors = [(MIDDLE, Rgb(1, 2, 3))];
+    fn one_colour_keyboards_have_a_single_zone() {
+        let colors = Frame {
+            zones: vec![Rgb(1, 2, 3)],
+            ..Default::default()
+        };
         let m800 = find(0x1600).unwrap().colors(&colors, First);
         assert_eq!(m800[0].bytes[..5], [0x30, 0, 1, 2, 3]);
         let m650 = find(0x0615).unwrap().colors(&colors, First);

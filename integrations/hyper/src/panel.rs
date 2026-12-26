@@ -8,13 +8,16 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use async_channel::Sender;
+use gpui::App;
 use ngine_core::adapters::HardwareSnapshot;
 use ngine_core::device::{Connection, Error, Setting, Settings};
-use ngine_ui::device_panel::Device;
+use ngine_core::t;
+use ngine_ui::device_panel::{Device, Lights};
 
 use crate::Event;
 use crate::controls;
-use crate::hub::{Order, View};
+use crate::devices::{Charge, Kind};
+use crate::hub::{self, Order, View};
 use crate::memory::Memory;
 use crate::protocol::{Change, Command};
 use crate::wire::{Port, Wire};
@@ -34,21 +37,72 @@ pub fn attach(events: Sender<Event>) {
     let _ = EVENTS.set(events);
 }
 
-pub fn connected() -> Vec<Device> {
-    crate::connected(&HardwareSnapshot::default())
+/// Podłączony sprzęt. Stan w opisie pochodzi od huba, który już go zna.
+pub fn connected(cx: &App) -> Vec<Device> {
+    let session = cx.try_global::<crate::Session>();
+    let hub = session.map(|session| session.0.read(cx));
+    let usb = HardwareSnapshot::default().usb().to_vec();
+    crate::identify(usb)
         .into_iter()
-        .filter_map(|device| {
-            let instance = device.instance?;
-            Some(Device {
-                kind: device.kind,
-                name: device.name,
+        .map(|(model, instance)| {
+            let owned = hub.and_then(|hub| hub.instance(&instance));
+            let live = model.has_microphone() || !model.dongle.is_empty();
+            Device {
+                kind: model.kind.into(),
+                name: model.name.to_owned(),
+                lights: model.lights.as_ref().map(lights),
+                note: if live { note(owned) } else { String::new() },
                 connection: EVENTS
                     .get()
                     .map(|events| OwnedDevice::shared(&instance, events.clone())),
                 instance,
-            })
+            }
         })
         .collect()
+}
+
+fn lights(lights: &crate::devices::Lights) -> Lights {
+    Lights {
+        shape: lights.shape(),
+        single_colour: !lights.color,
+        still: false,
+    }
+}
+
+/// To, czego nie pokażą wspólne karty: zasięg, ładowanie, wyciszenie
+/// i pokrętło. Panel odświeża tylko niepusty opis, a hub poznaje urządzenie
+/// chwilę po starcie, więc zawsze coś tu jest.
+fn note(device: Option<&hub::Device>) -> String {
+    let Some(device) = device else {
+        return t!("hyper.connected").into();
+    };
+    if !device.awake {
+        return match device.model.kind {
+            Kind::Headset => t!("hyper.range"),
+            Kind::Keyboard => t!("hyper.sleep_key"),
+            _ => t!("hyper.sleep_mouse"),
+        }
+        .into();
+    }
+    let state = &device.state;
+    let charge = match (state.battery, state.charge) {
+        (_, Charge::Full) => Some(t!("hyper.full").to_owned()),
+        (Some(percent), Charge::Charging) => Some(t!("hyper.charging")),
+        _ => None,
+    };
+    let mute = if device.muted_by_hand() {
+        Some(t!("hyper.hardware_mute").to_owned())
+    } else {
+        let muted = device.model.has_microphone() && device.muted();
+        muted.then(|| t!("hyper.muted_note").to_owned())
+    };
+    let dial = state.polar.filter(|_| device.model.polar_by_hand());
+    let dial = dial.map(|polar| t!("hyper.dial", polar.label()));
+    let parts: Vec<_> = [charge, mute, dial].into_iter().flatten().collect();
+    if parts.is_empty() {
+        return t!("hyper.connected").into();
+    }
+    parts.join(" ")
 }
 
 /// Jedna sztuka, której uchwyty trzyma hub.
@@ -217,6 +271,14 @@ impl Connection for OwnedDevice {
         shown.confirm(before, after)
     }
 
+    /// Program przestaje wysyłać rozdzielczość, a mysz po ponownym
+    /// podłączeniu wraca do własnych ustawień.
+    fn restore_factory(&self) -> Result<Settings, Error> {
+        let view = self.arrived()?;
+        self.order(&view, Order::Motion(None))?;
+        self.settings(&self.arrived()?)
+    }
+
     fn select_profile(&self, number: u8) -> Result<Settings, Error> {
         let view = self.arrived()?;
         let memory = view.target.model.memory.ok_or(Error::Unavailable)?;
@@ -275,6 +337,7 @@ mod tests {
                 }
                 Order::Run(_, job) => job(&mut self.wire),
                 Order::Note(notes) => self.view.notes.merge(notes),
+                Order::Motion(motion) => self.view.motion = motion,
                 _ => panic!("nieoczekiwany rozkaz"),
             }
         }
@@ -355,5 +418,60 @@ mod tests {
         let (device, owner) = asleep.run();
         assert_eq!(device.read(), Err(Error::Asleep));
         assert!(owner.lock().unwrap().wire.sent.is_empty());
+    }
+
+    #[test]
+    fn a_mouse_driven_by_the_app_can_be_released_from_the_shared_panel() {
+        let mut mouse = Owner::new("Pulsefire Haste 2", FakeWire::new(|_| vec![]));
+        mouse.view.motion = Some(crate::protocol::Motion {
+            dpi: 1600,
+            rate: 500,
+        });
+        let (device, owner) = mouse.run();
+        let shown = device.read().unwrap();
+        assert!(shown.can_restore_factory && shown.notice.is_some());
+        let released = device.restore_factory().unwrap();
+        assert!(!released.can_restore_factory && released.notice.is_none());
+        assert!(released.not_reported.contains(&Setting::DpiStage(1)));
+        assert_eq!(owner.lock().unwrap().view.motion, None);
+    }
+
+    #[test]
+    fn lights_describe_named_zones_and_red_only_microphones() {
+        use ngine_core::device::LightZone;
+        use ngine_core::lights::Shape;
+        let described = |name| {
+            let lights = super::lights(named(name).lights.as_ref().unwrap());
+            let Shape::Zones(spots) = lights.shape else {
+                panic!()
+            };
+            let zones: Vec<_> = spots.iter().map(|spot| spot.name).collect();
+            (zones, lights.single_colour)
+        };
+        let (top, bottom) = (Some(LightZone::Top), Some(LightZone::Bottom));
+        assert_eq!(described("QuadCast 2"), (vec![bottom, top], true));
+        assert_eq!(described("DuoCast"), (vec![top, bottom], false));
+        let dart = [LightZone::Logo, LightZone::Wheel].map(Some);
+        assert_eq!(described("Pulsefire Dart"), (dart.to_vec(), false));
+    }
+
+    #[test]
+    fn the_note_follows_live_state_and_is_never_empty() {
+        use crate::devices::Polar;
+        let target = Target::new(named("QuadCast S"), "a", "");
+        let mut mic = hub::Device::new(target, false, Default::default());
+        assert_eq!(note(None), t!("hyper.connected"));
+        assert_eq!(note(Some(&mic)), t!("hyper.connected"));
+        mic.state.muted = Some(true);
+        mic.state.polar = Some(Polar::Omni);
+        let text = note(Some(&mic));
+        assert!(text.starts_with(t!("hyper.hardware_mute")));
+        assert!(text.contains(Polar::Omni.label()));
+        let target = Target::new(named("Cloud III Wireless"), "b", "");
+        let mut headset = hub::Device::new(target, true, Default::default());
+        headset.state.charge = Charge::Full;
+        assert_eq!(note(Some(&headset)), t!("hyper.range"));
+        headset.awake = true;
+        assert_eq!(note(Some(&headset)), t!("hyper.full"));
     }
 }

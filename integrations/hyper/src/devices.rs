@@ -4,6 +4,7 @@ use std::ops::RangeInclusive;
 
 use crate::memory::Memory;
 use crate::protocol::Protocol;
+use ngine_core::lights::{Board, Spot};
 
 /// Fragmenty ścieżki urządzenia HID, od najlepszego. Wielkie litery.
 pub type Paths = &'static [&'static str];
@@ -91,10 +92,10 @@ pub struct Lights {
     /// Osobny kontroler diod. Pusto, jeśli steruje nimi główny interfejs.
     pub paths: Paths,
     pub format: Format,
-    /// Położenie każdej diody na drodze fali, od 0 do 255.
-    pub leds: &'static [u8],
-    /// Jaka część fali mieści się na urządzeniu.
-    pub wave: f32,
+    /// Diody w kolejności raportu. `None` to miejsce bez znanej diody.
+    pub leds: &'static [Option<Spot>],
+    /// Rozmiar klawiatury, a w pozostałych urządzeniach nic.
+    pub board: Option<Board>,
     /// Bez tego diody świecą tylko na czerwono.
     pub color: bool,
 }
@@ -112,8 +113,9 @@ pub enum Format {
     Origins2 { pages: u8 },
     /// Stacja Cloud Alpha 2: strony, a dopiero po nich `44 01`.
     Dock,
-    /// Osobny raport na każdą składową, na końcu pasek.
-    Planes { bar: &'static [[u8; 4]] },
+    /// Osobny raport na każdą składową, na końcu pasek: miejsca składowych
+    /// diod, które na liście stoją po klawiszach.
+    Planes { bar: &'static [[u8; 3]] },
     /// Alloy Origins Core: składowe na przemian po 16.
     Interleaved,
     /// `07 0A` i kolory kolejnych stref.

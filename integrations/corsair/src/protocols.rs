@@ -1,0 +1,155 @@
+//! Trzy protokoły Corsaira: Bragi w nowszych urządzeniach, NXP w starszych
+//! i osobny protokół słuchawek Void. Opisy i źródła: docs/review-corsair.md.
+
+pub mod bragi;
+pub mod nxp;
+pub mod port;
+pub mod void;
+
+use std::{
+    collections::HashSet,
+    sync::{LazyLock, Mutex, MutexGuard},
+    thread::sleep,
+    time::Duration,
+};
+
+use ngine_core::{
+    adapters::UsbInstance,
+    device::{Connection, Error, Setting, Settings},
+};
+use port::{HidPort, Port, Usage};
+
+use crate::icue;
+
+/// Odpowiedź nie mówi, którego pytania dotyczy, więc pytanie i odpowiedź muszą
+/// tworzyć parę, także gdy obok panelu trwa animacja.
+fn turn() -> MutexGuard<'static, ()> {
+    static BUS: Mutex<()> = Mutex::new(());
+    BUS.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Urządzenie, któremu trzeba jeszcze oddać światła. Dług przeżywa zamknięcie
+/// uchwytu, więc po nieudanym oddaniu spłaci go następny.
+struct Debt(String);
+
+impl Debt {
+    fn all() -> MutexGuard<'static, HashSet<String>> {
+        static OWED: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Mutex::default);
+        OWED.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn owe(&self) {
+        Self::all().insert(self.0.clone());
+    }
+
+    fn settle(&self) {
+        Self::all().remove(&self.0);
+    }
+
+    fn is_owed(&self) -> bool {
+        Self::all().contains(&self.0)
+    }
+
+    #[cfg(test)]
+    fn fresh() -> Self {
+        use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        Self(format!("test-{}", NEXT.fetch_add(1, Relaxed)))
+    }
+}
+
+/// Co dzieje się z urządzeniem po zapisie.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum After {
+    Ready,
+    /// Zmiana odpytywania odłącza urządzenie i podłącza je na nowo.
+    Reconnects,
+}
+
+/// Rozmowa z jedną rodziną urządzeń. Testy podstawiają port w pamięci.
+pub trait Family: Send + Sync + 'static {
+    const PLACE: Usage;
+    /// Osobna kolekcja z raportami Feature.
+    const FEATURES: Option<Usage> = None;
+
+    fn read(&self, port: &mut dyn Port) -> Result<Settings, Error>;
+    fn write(
+        &self,
+        port: &mut dyn Port,
+        before: &Settings,
+        after: &Settings,
+    ) -> Result<After, Error>;
+
+    fn reshape(&self, _changed: Setting, draft: Settings) -> Settings {
+        draft
+    }
+}
+
+/// Otwiera urządzenie tylko wtedy, gdy nie zajmuje się nim iCUE.
+pub fn open(usb: &UsbInstance, place: Usage, features: Option<Usage>) -> Result<HidPort, Error> {
+    if icue::is_running() {
+        return Err(Error::Unavailable);
+    }
+    HidPort::open(usb, place, features)
+}
+
+/// Egzemplarz urządzenia razem z protokołem jego rodziny.
+pub struct Device<F> {
+    pub family: F,
+    pub usb: UsbInstance,
+}
+
+impl<F: Family> Device<F> {
+    fn talk<T>(&self, action: impl FnOnce(&mut dyn Port) -> Result<T, Error>) -> Result<T, Error> {
+        let _turn = turn();
+        action(&mut open(&self.usb, F::PLACE, F::FEATURES)?)
+    }
+
+    fn read_after_reconnecting(&self) -> Result<Settings, Error> {
+        const ATTEMPTS: usize = 10;
+        const PAUSE: Duration = Duration::from_millis(500);
+        for _ in 1..ATTEMPTS {
+            sleep(PAUSE);
+            if let Ok(settings) = self.read() {
+                return Ok(settings);
+            }
+        }
+        self.read()
+    }
+}
+
+impl<F: Family> Connection for Device<F> {
+    fn read(&self) -> Result<Settings, Error> {
+        self.talk(|port| self.family.read(port))
+    }
+
+    fn write(&self, before: &Settings, after: &Settings) -> Result<Settings, Error> {
+        let state = self.talk(|port| self.family.write(port, before, after))?;
+        let settings = match state {
+            After::Ready => self.read(),
+            After::Reconnects => self.read_after_reconnecting(),
+        };
+        settings?.confirm(before, after)
+    }
+
+    fn reshape(&self, changed: Setting, draft: Settings) -> Settings {
+        self.family.reshape(changed, draft)
+    }
+}
+
+/// Zapis i odczyt tak, jak robi to `Device`, ale bez prawdziwego USB.
+#[cfg(test)]
+fn save<F: Family>(
+    family: &F,
+    port: &mut dyn Port,
+    changes: &[(Setting, ngine_core::device::Value)],
+) -> Result<Settings, Error> {
+    let before = family.read(port)?;
+    let mut after = before.clone();
+    for &(setting, value) in changes {
+        assert!(after.set(setting, value), "{setting:?}");
+        after = family.reshape(setting, after);
+    }
+    family.write(port, &before, &after)?;
+    family.read(port)?.confirm(&before, &after)
+}

@@ -4,9 +4,9 @@ use gpui::{
     AnyElement, AnyView, App, Context, FontWeight, IntoElement, Render, Window, div, prelude::*,
     px, rgb,
 };
-use ngine_core::{layout::Layout, t};
+use ngine_core::t;
 use ngine_ui::{
-    DeviceKind, Inventory, Navigation, OpenRgbPackage, Report, RgbSupport, device_art::device,
+    DeviceKind, Inventory, Navigation, OpenRgbPackage, Report, RgbSupport, artwork::thumbnail,
     widgets::*,
 };
 
@@ -148,19 +148,17 @@ impl Home {
             let mut shortcuts = row().gap_2().flex_wrap();
             if matches!(entry.rgb, Some(RgbSupport::Controller(_))) {
                 match OpenRgbPackage::current(cx) {
-                    OpenRgbPackage::Checking => info = info.child(hint(t!("hub.rgb.checking"))),
+                    // Światła łączą się same, więc nie ma o czym pisać.
+                    OpenRgbPackage::Checking | OpenRgbPackage::Ready => {}
                     OpenRgbPackage::Preparing => {
                         info = info.child(hint(t!("hub.devices.preparing")))
                     }
-                    OpenRgbPackage::Ready => {
-                        info = info.child(hint(t!("hub.devices.ready")).text_color(rgb(GOOD)))
-                    }
                     state => {
-                        if state == OpenRgbPackage::Failed {
-                            info = info.child(warning(t!("hub.rgb.package")));
+                        info = info.child(if state == OpenRgbPackage::Failed {
+                            warning(t!("hub.rgb.package"))
                         } else {
-                            info = info.child(hint(t!("hub.rgb.download")));
-                        }
+                            hint(t!("hub.rgb.download"))
+                        });
                         shortcuts = shortcuts.child(button_with(
                             "prepare-rgb",
                             Icon::Download,
@@ -203,19 +201,12 @@ impl Home {
     fn item(&self, index: usize, report: &Report, cx: &mut Context<Self>) -> AnyElement {
         let entry = report.entry;
         let kind = report.device.kind;
-        let placement = Layout::default().get(kind.art());
-        let scale = (86. / placement.width).min(62. / placement.height);
         let art = row()
             .w(px(94.))
             .h(px(70.))
             .flex_none()
             .justify_center()
-            .child(device(
-                kind.art(),
-                placement.width * scale,
-                placement.height * scale,
-                entry.accent,
-            ));
+            .child(thumbnail(entry, &report.device, 86., 62.));
         let details = column()
             .gap_1()
             .min_w_0()

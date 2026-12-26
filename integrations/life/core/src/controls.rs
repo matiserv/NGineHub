@@ -119,17 +119,20 @@ pub fn rate_input(options: &[u16], value: u16) -> Input {
     Input::choice(value.into(), &Choice::list(&known))
 }
 
-/// Mysz numeruje przyciski po swojemu i nie mówi, który jest który. Jedynego
-/// lewego przycisku nie ma na liście, żeby nie dało się stracić klikania.
-pub fn button_controls(presses: &[u32], left: u32, actions: &Arc<[Choice]>) -> Vec<Control> {
+/// `names` mówi, który przycisk leży w którym miejscu pamięci. Jedynego lewego
+/// przycisku nie ma na liście, żeby nie dało się stracić klikania.
+pub fn button_controls(
+    names: &[MouseButton],
+    presses: &[u32],
+    left: u32,
+    actions: &Arc<[Choice]>,
+) -> Vec<Control> {
     let only_left = presses.iter().filter(|press| **press == left).count() == 1;
-    (1..)
+    names
+        .iter()
         .zip(presses)
         .filter(|(_, press)| !(only_left && **press == left))
-        .map(|(number, press)| {
-            let button = Setting::Button(MouseButton::Extra(number));
-            (button, Input::choice(*press, actions))
-        })
+        .map(|(button, press)| (Setting::Button(*button), Input::choice(*press, actions)))
         .collect()
 }
 
@@ -176,11 +179,13 @@ mod tests {
     fn the_only_left_click_cannot_be_reassigned() {
         let actions = Choice::list(&[(1, "left"), (2, "right")]);
         let names = |presses: &[u32]| -> Vec<Setting> {
-            let list = button_controls(presses, 1, &actions);
+            let buttons = [MouseButton::Left, MouseButton::Extra(2)];
+            let list = button_controls(&buttons, presses, 1, &actions);
             list.into_iter().map(|(setting, _)| setting).collect()
         };
-        let button = |number| Setting::Button(MouseButton::Extra(number));
-        assert_eq!(names(&[1, 2]), [button(2)]);
-        assert_eq!(names(&[1, 1]), [button(1), button(2)]);
+        let left = Setting::Button(MouseButton::Left);
+        let second = Setting::Button(MouseButton::Extra(2));
+        assert_eq!(names(&[1, 2]), [second]);
+        assert_eq!(names(&[1, 1]), [left, second]);
     }
 }

@@ -258,6 +258,15 @@ impl Adjustable for Family {
         }
     }
 
+    /// Korektor idzie jednym pakietem, ze wszystkimi pasmami.
+    fn written(&self, wanted: &Values, changed: &[Setting]) -> Vec<Setting> {
+        let equaliser = changed.iter().copied().any(onboard_eq::is_part);
+        let sent =
+            |own: &Setting| changed.contains(own) || (equaliser && onboard_eq::is_part(*own));
+        let all = wanted.iter().map(|(setting, _)| setting);
+        all.filter(sent).collect()
+    }
+
     fn read(&self, wire: &mut dyn Wire) -> Result<Reading, Error> {
         let state = self.state(wire)?;
         if !state.connected {
@@ -266,7 +275,7 @@ impl Adjustable for Family {
         Ok(Reading {
             battery: state.battery,
             values: state.values,
-            profile: None,
+            ..Default::default()
         })
     }
 

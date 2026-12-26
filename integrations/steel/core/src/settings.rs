@@ -103,6 +103,10 @@ pub struct Reading {
     pub values: Values,
     pub battery: Option<u8>,
     pub profile: Option<u8>,
+    /// Ustawienia, które program sam zapisał i które nadal tam są. Pozostałe
+    /// wartości spoza odczytu są tylko podpowiedzią.
+    #[serde(default)]
+    pub stored: Vec<Setting>,
 }
 
 /// Otwarte urządzenie. W testach zastępuje je nagranie.
@@ -158,6 +162,17 @@ pub trait Adjustable: Sync {
     /// Dopasowuje kopię roboczą panelu, gdy jedno ustawienie wynika z innego.
     fn reshape(&self, _changed: Setting, draft: Settings) -> Settings {
         draft
+    }
+
+    /// Wszystko, co trafiło do urządzenia razem ze zmianami, bo jedno polecenie
+    /// ustawia czasem kilka wartości.
+    fn written(&self, _wanted: &Values, changed: &[Setting]) -> Vec<Setting> {
+        changed.to_vec()
+    }
+
+    /// Każdy profil w pamięci urządzenia ma własne wartości.
+    fn has_profiles(&self) -> bool {
+        false
     }
 
     fn select_profile(&self, _wire: &mut dyn Wire, _number: u8) -> Result<(), Error> {
@@ -223,6 +238,31 @@ fn confirmed(
         wire.pause(Duration::from_millis(150));
     }
     Err(Error::NotConfirmed)
+}
+
+/// Co wysłać po kliknięciu zapisu. Wartości początkowe mogą różnić się od tych
+/// w urządzeniu, więc pierwszy zapis obejmuje wszystko, co widać.
+pub fn to_write(before: &Settings, after: &Settings) -> Vec<Setting> {
+    let changed = after.changed_from(before);
+    if changed.is_empty() || before.origin != Origin::Assumed {
+        return changed;
+    }
+    Values::of(after).0.into_keys().collect()
+}
+
+/// Rozróżnia wartości zapisane kiedyś przez program od początkowych.
+pub fn mark_stored(settings: &mut Settings, stored: &[Setting]) {
+    if settings.origin == Origin::Device {
+        settings.not_reported.retain(|own| !stored.contains(own));
+        return;
+    }
+    let all = Values::of(settings);
+    let (known, unknown): (Vec<_>, Vec<_>) =
+        all.0.into_keys().partition(|own| stored.contains(own));
+    if !known.is_empty() {
+        settings.origin = Origin::Remembered;
+        settings.not_reported = unknown;
+    }
 }
 
 /// Oddziela wartości odczytane od tych, które tylko pamiętamy.
@@ -348,6 +388,50 @@ mod tests {
         // Tego ustawienia urządzenie nie podaje, więc nie ma czego porównać.
         let sidetone = write(Setting::Sidetone, Value::Number(3));
         assert!(perform(&Stubborn, &mut wire, &sidetone).is_ok());
+    }
+
+    fn described(origin: Origin) -> Settings {
+        use ngine_core::device::{Input, Storage};
+        Settings::new(Storage::Device, origin)
+            .with(Setting::Surround, Input::Toggle(false))
+            .with(Setting::RapidTrigger, Input::Toggle(false))
+    }
+
+    #[test]
+    fn only_settings_saved_by_the_program_count_as_remembered() {
+        let mut never = described(Origin::Assumed);
+        mark_stored(&mut never, &[Setting::Sidetone]);
+        assert_eq!(never, described(Origin::Assumed));
+
+        let mut partly = described(Origin::Assumed);
+        mark_stored(&mut partly, &[Setting::Surround]);
+        assert_eq!(partly.origin, Origin::Remembered);
+        assert_eq!(partly.not_reported, [Setting::RapidTrigger]);
+
+        let mut readable = described(Origin::Device);
+        readable.not_reported = vec![Setting::Surround, Setting::RapidTrigger];
+        mark_stored(&mut readable, &[Setting::Surround]);
+        assert_eq!(readable.origin, Origin::Device);
+        assert_eq!(readable.not_reported, [Setting::RapidTrigger]);
+    }
+
+    #[test]
+    fn the_first_save_writes_everything_that_is_shown() {
+        let write = |origin| {
+            let before = described(origin);
+            let mut after = before.clone();
+            assert!(to_write(&before, &after).is_empty());
+            after.set(Setting::Surround, Value::Toggle(true));
+            to_write(&before, &after)
+        };
+        assert_eq!(write(Origin::Remembered), [Setting::Surround]);
+        assert_eq!(write(Origin::Device), [Setting::Surround]);
+        let first = write(Origin::Assumed);
+        assert_eq!(first.len(), 2);
+        let mut settings = described(Origin::Assumed);
+        mark_stored(&mut settings, &first);
+        assert_eq!(settings.origin, Origin::Remembered);
+        assert!(settings.not_reported.is_empty());
     }
 
     #[test]

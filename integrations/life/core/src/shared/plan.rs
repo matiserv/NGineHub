@@ -1,10 +1,10 @@
 //! Rozdziela zmiany ze wspólnego panelu między pamięć urządzenia i program.
 
-use ngine_core::device::{Error, MouseButton, Setting, Settings, Topic};
+use ngine_core::device::{Error, Setting, Settings, Topic};
 
 use super::{
-    FROM_DEVICE, PER_KEY, imposed, period, plain_light, profiles, shown_gains, shown_light,
-    with_program,
+    FROM_DEVICE, imposed, keeps_program_light, period, profiles, program_levels, shown_gains,
+    shown_light, with_program,
 };
 use crate::controls::{edit_levels, last_level, number};
 use crate::gadget::{Dial, Effect, Gadget, GadgetSettings, Light};
@@ -37,12 +37,10 @@ pub fn plan(reading: &Reading, before: &Settings, after: &Settings) -> Result<Pl
     match &device {
         Some(OnboardOrder::Save(..)) => {
             (program.dpi, program.rate) = (None, None);
-            if plain_light(settings).is_some() || changed.iter().any(|s| is_light(gadget, *s)) {
-                (program.light, program.colors) = (None, None);
-            }
+            program.light = None;
         }
         Some(OnboardOrder::Light(light)) => {
-            (program.light, program.colors) = (None, None);
+            program.light = None;
             program.stored_light = Some(*light);
         }
         _ => {}
@@ -62,13 +60,14 @@ fn profile_order(
     let mut profile = with_program(stored, imposed);
     edit_levels(&mut profile.dpi, &mut profile.usual, changed, after);
     profile.shift = profile.shift.min(last_level(&profile.dpi));
-    let light = profile.light;
+    let (light, names) = (profile.light, onboard.names());
     for setting in changed {
         match *setting {
             Setting::PollingRate => profile.rate = number(after, *setting) as u16,
             Setting::AngleSnapping => profile.snapping = after.is_on(*setting),
-            Setting::Button(MouseButton::Extra(place)) => {
-                if let Some(press) = profile.buttons.get_mut(usize::from(place) - 1) {
+            Setting::Button(button) => {
+                let place = names.iter().position(|name| *name == button);
+                if let Some(press) = place.and_then(|place| profile.buttons.get_mut(place)) {
                     *press = Press::from_code(number(after, *setting));
                 }
             }
@@ -138,10 +137,16 @@ fn edit_program(
         forget_values(program);
         program.managed = true;
     }
+    let sensitivity = |setting: &Setting| setting.topic() == Topic::Sensitivity;
+    if let Some(dial) = gadget.dpi.as_ref().filter(|_| ours.iter().any(sensitivity)) {
+        let (mut levels, mut active) = program_levels(dial, program);
+        edit_levels(&mut levels, &mut active, &ours, after);
+        program.dpi = Some(levels[usize::from(active)]);
+        program.levels = levels;
+    }
     for setting in &ours {
         let value = number(after, *setting);
         match *setting {
-            Setting::DpiStage(_) => program.dpi = Some(value as u16),
             Setting::PollingRate => program.rate = Some(value as u16),
             Setting::Brightness if !is_light(gadget, *setting) => {
                 program.brightness = Some(value as u16);
@@ -152,7 +157,8 @@ fn edit_program(
             _ => {}
         }
     }
-    if ours.iter().any(|setting| is_light(gadget, *setting)) {
+    let lit = ours.iter().any(|setting| is_light(gadget, *setting));
+    if lit && keeps_program_light(gadget) {
         edit_program_light(program, &ours, after);
     }
 }
@@ -173,9 +179,9 @@ fn forget_values(program: &mut GadgetSettings) {
         keys: std::mem::take(&mut program.keys),
         more_keys: std::mem::take(&mut program.more_keys),
         levels: program.levels,
-        aim: program.aim,
         stored_light: program.stored_light,
         rotation: program.rotation,
+        old_lights: std::mem::take(&mut program.old_lights),
         ..Default::default()
     };
 }
@@ -192,17 +198,9 @@ fn edit_band(program: &mut GadgetSettings, gadget: &Gadget, band: u16, value: u3
 }
 
 fn edit_program_light(program: &mut GadgetSettings, changed: &[Setting], after: &Settings) {
-    match (number(after, Setting::Effect), &mut program.colors) {
-        (FROM_DEVICE, _) => (program.light, program.colors) = (None, None),
-        (PER_KEY, Some(keys)) => {
-            keys.base = after.colour(Setting::Colour(1)).unwrap_or(keys.base);
-        }
-        _ => {
-            let now = program.light.unwrap_or_default();
-            program.light = Some(edited_light(now, changed, after));
-            program.colors = None;
-        }
-    }
+    let now = program.light.unwrap_or_default();
+    let chosen = number(after, Setting::Effect) != FROM_DEVICE;
+    program.light = chosen.then(|| edited_light(now, changed, after));
 }
 
 impl Plan {

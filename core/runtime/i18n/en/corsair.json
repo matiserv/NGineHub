@@ -1,0 +1,8 @@
+{
+  "corsair.summary": "Corsair mice, keyboards, headsets and mousepads without iCUE: sensitivity, sleep, battery and the shared lighting effects. While iCUE is running, the app sends nothing.",
+  "corsair.lights.mouse": "While the app controls the lights, the DPI, sniper and profile buttons do not work. They return when you hand the lights back to the mouse.",
+  "corsair.lights.keyboard": "While the app controls the lights, the media, brightness and profile keys may not work. They return when you hand the lights back to the keyboard.",
+  "corsair.notice.mouse": "This changes only the current sensitivity. The DPI button still switches between the levels stored in the mouse profile.",
+  "corsair.notice.mouse_lights": "This changes only the current sensitivity. The DPI button still switches between the levels stored in the mouse profile, but like the sniper and profile buttons it does not work while the app controls the lights.",
+  "corsair.notice.headset": "Saving briefly switches the headset mode, which you may hear as a pop."
+}

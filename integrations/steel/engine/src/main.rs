@@ -21,7 +21,6 @@ mod media;
 mod nap;
 mod sessions;
 mod sonar;
-mod spectrum;
 mod streams;
 mod system;
 mod tray;

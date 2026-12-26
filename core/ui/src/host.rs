@@ -44,6 +44,8 @@ pub struct Integration {
     /// Programowe profile klawiatury i myszy powiązane z fizycznym egzemplarzem.
     pub input_profiles: bool,
     pub features: &'static [Feature],
+    /// Własne rysunki modeli. Pozostałe mają wspólny rysunek rodzaju urządzenia.
+    pub artwork: &'static [crate::artwork::Artwork],
 }
 
 enum Request {
@@ -108,6 +110,11 @@ pub(crate) fn restored_section(cx: &mut App) -> Option<&'static str> {
 }
 
 impl Navigation {
+    /// Uruchamia marki z własnym efektem, gdy wspólne RGB jest wyłączone.
+    pub(crate) fn start_lights(&self) {
+        let _ = self.0.try_send(Request::Sync);
+    }
+
     fn travel(&self, direction: NavigationDirection) {
         let _ = self.0.try_send(Request::Travel(direction));
     }
@@ -249,14 +256,14 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
             if !isolated && integrations.iter().any(|entry| entry.input_profiles) {
                 crate::bindings::monitor(cx);
             }
-            let mut services = sync::Services::default();
-            if integrations
-                .iter()
-                .any(|entry| matches!(entry.rgb, Some(sync::RgbSupport::Controller(_))))
-            {
+            let services = sync::Services::default();
+            if integrations.iter().any(|entry| {
+                matches!(entry.rgb, Some(sync::RgbSupport::Controller(_))) && !(entry.isolated)()
+            }) {
                 services.sessions.monitor(cx);
             }
             cx.set_global(services);
+            sync::monitor(integrations, cx);
             if home.is_none()
                 && let Some(start) = first.background
             {
@@ -304,10 +311,13 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
                         Request::Sync => {
                             cx.update(|cx| {
                                 let profile = SyncProfile::load().unwrap_or_default();
-                                if profile.enabled && home.is_some() {
+                                let inventory = cx.global::<Inventory>().clone();
+                                if home.is_some() {
                                     for entry in integrations {
                                         if let Some(sync::RgbSupport::Embedded) = entry.rgb
                                             && !active.contains(&entry.id)
+                                            && (profile.enabled
+                                                || sync::is_lit_here(entry, &inventory))
                                             && (isolated || claim_integration(entry.id, false, cx))
                                             && let Some(start) = entry.background
                                         {
@@ -316,7 +326,6 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
                                         }
                                     }
                                 }
-                                let inventory = cx.global::<Inventory>().clone();
                                 cx.global_mut::<sync::Services>().apply(
                                     integrations,
                                     profile,
