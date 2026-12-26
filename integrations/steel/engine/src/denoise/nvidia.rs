@@ -4,6 +4,7 @@
 
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::fs;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail, ensure};
@@ -94,10 +95,7 @@ impl Nvidia {
     pub fn new(channels: usize, folder: Option<PathBuf>) -> Result<Self> {
         let folder = folder.context("nie wskazano folderu z NVIDIA Audio Effects SDK")?;
         let files = files_below(&folder);
-        let core = files
-            .iter()
-            .find(|f| file_name(f).eq_ignore_ascii_case("nvaudioeffects.dll"))
-            .context("w folderze nie ma NVAudioEffects.dll")?;
+        let core = pick_library(&files)?;
         let (selector, model) = pick_model(&files)
             .context("w folderze nie ma modelu 48 kHz (dereverb_denoiser albo denoiser)")?;
 
@@ -229,6 +227,37 @@ fn files_below(folder: &Path) -> Vec<PathBuf> {
     out
 }
 
+/// Na jednej stronie NVIDIA daje też wersję dla komputerów z procesorem ARM,
+/// a Windows mówi o niej tylko „nie jest prawidłową aplikacją”.
+fn pick_library(files: &[PathBuf]) -> Result<&Path> {
+    const X64: u16 = 0x8664;
+    const ARM64: u16 = 0xaa64;
+    let mut found = files
+        .iter()
+        .filter(|f| file_name(f).eq_ignore_ascii_case("nvaudioeffects.dll"))
+        .map(|f| (f.as_path(), machine(f)))
+        .collect::<Vec<_>>();
+    found.sort_by_key(|(_, machine)| *machine != Some(X64));
+    match found.first() {
+        None => bail!("w folderze nie ma NVAudioEffects.dll"),
+        Some((_, Some(ARM64))) => bail!("{}", ngine_core::t!("steel.mic.sdk_arm")),
+        Some((path, _)) => Ok(path),
+    }
+}
+
+/// Procesor, dla którego zbudowano bibliotekę, z nagłówka PE.
+fn machine(path: &Path) -> Option<u16> {
+    let mut file = fs::File::open(path).ok()?;
+    let mut start = [0; 64];
+    file.read_exact(&mut start).ok()?;
+    let header = u32::from_le_bytes(start[60..].try_into().ok()?);
+    file.seek(SeekFrom::Start(header.into())).ok()?;
+    let mut header = [0; 6];
+    file.read_exact(&mut header).ok()?;
+    let valid = start.starts_with(b"MZ") && header.starts_with(b"PE\0\0");
+    valid.then(|| u16::from_le_bytes([header[4], header[5]]))
+}
+
 /// Model usuwający też pogłos ma pierwszeństwo przed samym odszumianiem,
 /// a wersja dla kart RTX 50 przed pozostałymi.
 fn pick_model(files: &[PathBuf]) -> Option<(&'static CStr, &Path)> {
@@ -276,6 +305,30 @@ mod tests {
         );
         assert_eq!(pick_model(&files[..1]).unwrap().0, c"denoiser");
         assert!(pick_model(&files[3..]).is_none());
+    }
+
+    #[test]
+    fn a_library_for_arm_is_named_and_never_loaded() {
+        let folder = std::env::temp_dir().join(format!("steelngine-afx-{}", std::process::id()));
+        let library = |place: &str, machine: u16| {
+            let mut bytes = vec![0; 80];
+            bytes[..2].copy_from_slice(b"MZ");
+            bytes[60] = 64;
+            bytes[64..68].copy_from_slice(b"PE\0\0");
+            bytes[68..70].copy_from_slice(&machine.to_le_bytes());
+            let path = folder.join(place).join("NVAudioEffects.dll");
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, bytes).unwrap();
+            path
+        };
+        let arm = library("arm", 0xaa64);
+        let error = pick_library(std::slice::from_ref(&arm)).unwrap_err();
+        assert_eq!(error.to_string(), ngine_core::t!("steel.mic.sdk_arm"));
+        // Gdy obok leży właściwa, wybieramy ją.
+        let x64 = library("x64", 0x8664);
+        assert_eq!(pick_library(&[arm, x64.clone()]).unwrap(), x64);
+        assert!(pick_library(&[]).is_err());
+        fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

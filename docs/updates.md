@@ -14,7 +14,17 @@ Hub pobiera [opis najnowszego wydania](https://docs.github.com/en/rest/releases/
 
 Hub uruchamia systemowy `curl.exe` przez [GetSystemDirectoryW](https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-getsystemdirectoryw). Pomija `PATH` oraz konfigurację `.curlrc`. Wymaga [obsługi HTTPS i przekazywania kodu HTTP przez `%{stderr}`](https://curl.se/docs/manpage.html#-w). Brak zgodnego narzędzia przerywa sprawdzenie. API ma limit 2 MiB i 20 s bez przekierowań. Pobieranie instalatora trwa najwyżej 300 s i dopuszcza do trzech przekierowań HTTPS do dystrybucji pliku przez GitHub. Limit zestawienia połączenia wynosi 10 s.
 
-**Granica zaufania** obejmuje GitHub i konta z prawem publikowania wydań. Suma pobrana z tego samego wydania pozwala wykryć uszkodzenie pliku lub podmianę po sprawdzeniu. Nie potwierdza niezależnie tożsamości wydawcy. Hub nie sprawdza podpisu Authenticode. W repozytorium warto włączyć [ochronę przed modyfikacją opublikowanych wydań](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases).
+**Granica zaufania** obejmuje GitHub i konta z prawem publikowania wydań. Suma pobrana z tego samego wydania pozwala wykryć uszkodzenie pliku lub podmianę po sprawdzeniu. Nie potwierdza niezależnie tożsamości wydawcy. Pliki wydania nie mają podpisu Authenticode, więc SmartScreen może ostrzegać o nieznanym wydawcy. W repozytorium warto włączyć [ochronę przed modyfikacją opublikowanych wydań](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases).
+
+## Podpis pochodzenia
+
+Od wersji 0.2.0 GitHub Actions podpisuje pliki wydania przez [Artifact Attestations](https://docs.github.com/en/actions/security-for-github-actions/using-artifact-attestations/using-artifact-attestations-to-establish-provenance-for-builds). Podpis potwierdza, z którego commita i workflow tego repozytorium powstał plik. Sprawdzisz go w [GitHub CLI](https://cli.github.com/):
+
+```powershell
+gh attestation verify NGineHub-Setup-x64.exe --repo matiserv/NGineHub
+```
+
+Windows ani hub nie sprawdzają tego podpisu same.
 
 ## Weryfikacja
 

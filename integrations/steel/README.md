@@ -215,8 +215,10 @@ Model AI pracuje tylko wtedy, gdy jakiś program słucha mikrofonu i coś w nim 
 wyciszony własnym przyciskiem oddaje same zera, więc po sekundzie model odpoczywa.
 
 - **DeepFilterNet3** jest wbudowany i liczy na procesorze. Dodaje około 10 ms.
-- **NVIDIA** wymaga osobnej instalacji NVIDIA Audio Effects SDK z modelami 48 kHz. Folder wskazuje się w
-  zakładce Mikrofon. Ta część powstała według dokumentacji i **nie była jeszcze uruchomiona**
+- **NVIDIA** wymaga osobnej instalacji NVIDIA Audio Effects SDK z modelami 48 kHz. Pobierz go ze
+  [strony NVIDIA](https://www.nvidia.com/en-us/geforce/broadcasting/broadcast-sdk/resources/) w wersji dla
+  swojej serii GeForce RTX. Plik z „ARM64” w nazwie jest dla NVIDIA RTX Spark i tu nie zadziała. Folder
+  wskazuje się w zakładce Mikrofon. Ta część powstała według dokumentacji i **nie była jeszcze uruchomiona**
   z prawdziwą biblioteką. Gdy zawiedzie, silnik sam wraca do DeepFilterNet3.
 
 Silnik włącza mikrofon tylko wtedy, gdy wybrano kabel, włączono odsłuch albo otwarte jest okno
