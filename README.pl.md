@@ -27,7 +27,7 @@
 
 <p align="center"><em>Dwie myszy Rival 5 w podglądzie. Po włączeniu efektu „Fala od kliknięcia” każda z nich może wysłać falę ze swojego miejsca na mapie.</em></p>
 
-| System | [Pobierz NGineHub 0.3.3](https://github.com/matiserv/NGineHub/releases) |
+| System | [Pobierz NGineHub 0.3.4](https://github.com/matiserv/NGineHub/releases) |
 | --- | --- |
 | Windows x64 | `NGineHub-Setup-x64.exe` lub `NGineHub-portable-x64.zip` · [Lista urządzeń i zakres testów](checked.md) |
 | Debian 13 x86_64 | `NGineHub-linux-debian13-x64.tar.gz` · [Wersja eksperymentalna](#linux) |
@@ -71,7 +71,7 @@ Pobierz archiwum dla swojej dystrybucji oraz `SHA256SUMS.txt`. Sprawdź [wymagan
 
 ```sh
 tar -xzf NGineHub-linux-debian13-x64.tar.gz
-cd NGineHub-0.3.3-linux-debian13-x64
+cd NGineHub-0.3.4-linux-debian13-x64
 ./nginehub
 ```
 
@@ -81,7 +81,7 @@ Wersja eksperymentalna zawiera [12 paneli integracji](docs/linux.md#devices-and-
 
 Dalsza część poradnika dotyczy Windows. Wybierz urządzenie w bocznym menu. Jeśli podłączysz kilka urządzeń tej samej marki, możesz przełączać się między nimi. Każdą z 19 integracji możesz też uruchomić osobno. W tabeli znajdziesz opisy obsługiwanych modeli i ograniczeń.
 
-**Aktualizacja do 0.3.3 w Windows**
+**Aktualizacja do 0.3.4 w Windows**
 
 Na pasku zadań Windows hub ma teraz ikonę NG. Osobne programy mają nazwy integracji, np. `razengine.exe`, `asungine.exe` i `lumingine.exe`. Instalator aktualizuje skróty w menu Start i zachowuje autostart RazeNGine dla tej instalacji. Zmień ścieżki we własnych skrótach i skryptach. Wersję przenośną rozpakuj do nowego folderu i w razie potrzeby ponownie włącz autostart. Profile i polecenia takie jak `nginehub.exe --only razer` zachowują dotychczasowe identyfikatory.
 
@@ -337,6 +337,8 @@ Buduj cały workspace, żeby aplikacja znalazła silniki i biblioteki obok swoje
 
 <details>
 <summary><strong>Jak odtworzyć podgląd ze zrzutów i przygotować wydanie</strong></summary>
+
+Polecenie `cargo run --locked -p nginehub --example preview -- --device --mouse` otwiera wspólny panel z symulowanymi myszami. Wybierz **Mysz** i model, żeby sprawdzić wykres DPI, częstotliwość odpytywania i mapę przycisków. Ten tryb nie uruchamia silnika LifeNgine ani nie zapisuje ustawień w sprzęcie.
 
 Uruchom `cargo run --locked -p nginehub --example preview -- --twins`. Program otworzy osobny profil z dwiema symulowanymi myszami. Wybierz **Układ 2D** i umieść je po obu stronach klawiatury. Ukryj jedną mysz i zapisz układ. Po **F5** we **Wspólnym RGB** tylko druga powinna być na liście uczestników. Wariant `--panels` w kompilacji debug udostępnia przykładową klawiaturę i mikser bez połączenia z silnikiem.
 

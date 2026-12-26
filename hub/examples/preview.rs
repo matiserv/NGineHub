@@ -259,6 +259,13 @@ fn main() -> std::process::ExitCode {
         }
         entries[nubi].detect = |_| device_demo::detected(device_demo::KEYBOARD);
         entries[nubi].mount = |tab, _, cx| device_demo::mount(&nubi::INTEGRATION, tab, cx);
+        // The default preview integration only advertises keyboards. Allow
+        // mouse panel testing on hosts without the Windows LifeNgine engine.
+        if std::env::args().any(|arg| arg == "--mouse") {
+            entries[nubi].devices = &[DeviceKind::Mouse];
+            entries[nubi].name = "Mouse demo";
+            entries[nubi].rgb = None;
+        }
         // Rysunki modeli należą do marki, więc G502 pokazuje się pod Logitech.
         #[cfg(windows)]
         if std::env::args().any(|arg| arg == "--logitech") {

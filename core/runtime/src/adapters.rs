@@ -298,14 +298,19 @@ pub fn usb_model_id(model: &str) -> Option<(u16, u16)> {
     ))
 }
 
-/// Interfejsy MI_00, MI_01 itd. mają wspólnego rodzica USB. Tylko on
+/// Interfejsy MI_00, MI_01 i LAMPARRAY mają wspólnego rodzica USB. Tylko on
 /// stanowi osobny egzemplarz, również gdy kilka urządzeń ma taki sam PID.
 #[cfg(windows)]
 fn physical_usb(id: &str) -> Option<UsbInstance> {
     use sha2::{Digest, Sha256};
     let normalized = id.to_ascii_lowercase();
     let (model, instance) = normalized.strip_prefix("usb\\")?.split_once('\\')?;
-    if instance.is_empty() || model.contains("&mi_") {
+    if instance.is_empty()
+        || model
+            .split('&')
+            .skip(2)
+            .any(|field| field.starts_with("mi_") || field == "lamparray")
+    {
         return None;
     }
     let (vid, pid) = usb_model_id(model)?;
@@ -423,6 +428,32 @@ mod tests {
         assert_ne!(devices[1].id, devices[2].id);
         assert!(devices.iter().all(|d| d.id.len() == 32));
         assert!(usb_instance_for_hid("").is_none());
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn g502_lighting_and_hid_collections_are_not_separate_mice() {
+        let nodes = concat!(
+            "USB\\VID_046D&PID_C08B\\mouse-a\0",
+            "USB\\VID_046D&PID_C08B&MI_00\\interface-a\0",
+            "USB\\VID_046D&PID_C08B&MI_01\\interface-b\0",
+            "HID\\VID_046D&PID_C08B&MI_00\\mouse\0",
+            "HID\\VID_046D&PID_C08B&MI_01&COL01\\keyboard\0",
+            "HID\\VID_046D&PID_C08B&MI_01&COL02\\hid2\0",
+            "HID\\VID_046D&PID_C08B&MI_01&COL03\\hid3\0",
+            "HID\\VID_046D&PID_C08B&MI_01&COL04\\hid4\0",
+            "HID\\VID_046D&PID_C08B&MI_01&COL05\\hid5\0",
+            "USB\\VID_046D&PID_C08B&LAMPARRAY\\lighting-a\0",
+        );
+        let scan = |ids: &str| parse_usb_list(&ids.encode_utf16().chain([0]).collect::<Vec<_>>());
+        let mouse = physical_usb(r"USB\VID_046D&PID_C08B\mouse-a").unwrap();
+        assert_eq!(scan(nodes), [mouse.clone()]);
+        let second =
+            "USB\\VID_046D&PID_C08B\\mouse-b\0usb\\vid_046d&pid_c08b&lamparray\\lighting-b\0";
+        let pair = scan(&format!("{nodes}{second}"));
+        assert_eq!(pair.len(), 2);
+        assert!(pair.contains(&mouse));
+        assert!(scan("USB\\VID_046D&PID_C08B&LAMPARRAY\\lighting-a\0").is_empty());
     }
 
     #[test]

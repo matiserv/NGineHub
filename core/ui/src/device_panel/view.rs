@@ -367,13 +367,24 @@ impl Panel {
         } else {
             topic
         };
+        let response = (topic == Topic::Sensitivity
+            && self.range.tab_topic(self.device.kind, Topic::Response) == topic)
+            .then(|| topics.iter().find(|(t, _)| *t == Topic::Response))
+            .flatten()
+            .map(|(_, inputs)| {
+                card(Topic::Response.title()).children(
+                    inputs
+                        .iter()
+                        .map(|(setting, input)| self.control(*setting, input, cx)),
+                )
+            });
         let controls: Controls = topics
             .into_iter()
             .find(|(other, _)| *other == wanted)
             .map(|(_, controls)| controls)
             .unwrap_or_default();
         // Edytor marki pokazuje to samo miejsce dokładniej niż rysunek.
-        if !self.joined(topic).is_empty() {
+        if !matches!(topic, Topic::Sensitivity | Topic::Buttons) && !self.joined(topic).is_empty() {
             let controls = controls.into_iter();
             return card(topic.title())
                 .children(controls.map(|(setting, input)| self.control(setting, input, cx)));
@@ -431,7 +442,8 @@ impl Panel {
                 .gap_4()
                 .child(stage)
                 .children(effects)
-                .children(inspector);
+                .children(inspector)
+                .children(response);
         }
         div()
             .flex()
@@ -443,7 +455,8 @@ impl Panel {
                     .flex_none()
                     .w(px(INSPECTOR))
                     .gap_4()
-                    .children(inspector),
+                    .children(inspector)
+                    .children(response),
             )
     }
 
@@ -1112,7 +1125,9 @@ impl Panel {
             .not_reported
             .iter()
             .copied()
-            .filter(|setting| Some(setting.topic()) == topic)
+            .filter(|setting| {
+                Some(self.range.tab_topic(self.device.kind, setting.topic())) == topic
+            })
             .collect();
         if !silent.is_empty() {
             notes = notes.child(hint(t!("device.not_reported", labels(&silent))));

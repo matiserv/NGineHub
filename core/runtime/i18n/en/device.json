@@ -1,5 +1,6 @@
 {
   "device.topic.sensitivity": "Sensitivity",
+  "device.topic.mouse_settings": "Mouse settings",
   "device.topic.response": "Response",
   "device.topic.lighting": "Lighting",
   "device.topic.buttons": "Buttons and wheel",

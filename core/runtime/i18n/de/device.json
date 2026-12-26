@@ -1,5 +1,6 @@
 {
   "device.topic.sensitivity": "Empfindlichkeit",
+  "device.topic.mouse_settings": "Mauseinstellungen",
   "device.topic.response": "Reaktion",
   "device.topic.lighting": "Beleuchtung",
   "device.topic.buttons": "Tasten und Mausrad",

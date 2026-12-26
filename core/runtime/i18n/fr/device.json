@@ -1,5 +1,6 @@
 {
   "device.topic.sensitivity": "Sensibilité",
+  "device.topic.mouse_settings": "Paramètres de la souris",
   "device.topic.response": "Réactivité",
   "device.topic.lighting": "Éclairage",
   "device.topic.buttons": "Boutons et molette",

@@ -235,6 +235,8 @@ jobs:
 
           Windows launchers now use integration names, for example `razengine.exe`, `asungine.exe` and `lumingine.exe`. The installer updates Start menu shortcuts and migrates an existing RazeNGine startup entry for this installation. Update custom shortcuts and scripts. Extract portable builds to a fresh directory. Integration IDs and profiles are unchanged.
 
+          **Mice** · Windows ignores the extra LampArray lighting interface that could produce a second G502 HERO entry. Mouse settings group sensitivity and response. LifeNgine adds onboard profiles to the same tab and places assignments under Buttons and wheel.
+
           Both platforms include the corrected GainNgine name and an independence notice in Settings → About. The Linux preview includes twelve integrations.
 
           Check downloads against `SHA256SUMS.txt`. GitHub build attestations cover the release files.

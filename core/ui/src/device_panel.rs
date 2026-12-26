@@ -120,6 +120,15 @@ impl Range {
             Self::Only(only) => topic == only,
         }
     }
+
+    // Keep the protocol topics distinct. Only the mouse panel groups them.
+    fn tab_topic(self, kind: DeviceKind, topic: Topic) -> Topic {
+        if kind == DeviceKind::Mouse && topic == Topic::Response && !matches!(self, Self::Only(_)) {
+            Topic::Sensitivity
+        } else {
+            topic
+        }
+    }
 }
 
 impl Device {
@@ -700,7 +709,11 @@ impl Panel {
         if self.light.has_editor() && !topics.contains(&Topic::Lighting) {
             topics.push(Topic::Lighting);
         }
+        for topic in &mut topics {
+            *topic = self.range.tab_topic(self.device.kind, *topic);
+        }
         topics.sort();
+        topics.dedup();
         topics
     }
 
@@ -713,7 +726,12 @@ impl Panel {
     /// Edytory, które stoją na zakładce tego tematu.
     fn joined(&self, topic: Topic) -> Vec<AnyView> {
         self.own_editors()
-            .filter(|(_, editor)| editor.joins == Some(topic))
+            .filter(|(_, editor)| {
+                editor
+                    .joins
+                    .map(|t| self.range.tab_topic(self.device.kind, t))
+                    == Some(topic)
+            })
             .map(|(_, editor)| editor.view.clone())
             .collect()
     }
@@ -723,11 +741,23 @@ impl Panel {
         topics.retain(|topic| self.range.shows(*topic));
         let editors = self
             .own_editors()
-            .filter(|(_, editor)| editor.joins.is_none_or(|topic| !topics.contains(&topic)))
+            .filter(|(_, editor)| {
+                editor
+                    .joins
+                    .is_none_or(|t| !topics.contains(&self.range.tab_topic(self.device.kind, t)))
+            })
             .map(|(n, editor)| (Tab::Editor(n), editor.title, editor.icon, ""));
         topics
             .iter()
-            .map(|topic| (Tab::Topic(*topic), topic.title(), view::icon(*topic), ""))
+            .map(|topic| {
+                let title = if self.device.kind == DeviceKind::Mouse && *topic == Topic::Sensitivity
+                {
+                    t!("device.topic.mouse_settings")
+                } else {
+                    topic.title()
+                };
+                (Tab::Topic(*topic), title, view::icon(*topic), "")
+            })
             .chain(editors)
             .collect()
     }

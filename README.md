@@ -27,7 +27,7 @@
 
 <p align="center"><em>Two Rival 5 mice in the preview. With Click ripple enabled, each mouse can start a wave from its own position.</em></p>
 
-| Platform | [NGineHub 0.3.3 downloads](https://github.com/matiserv/NGineHub/releases) |
+| Platform | [NGineHub 0.3.4 downloads](https://github.com/matiserv/NGineHub/releases) |
 | --- | --- |
 | Windows x64 | `NGineHub-Setup-x64.exe` or `NGineHub-portable-x64.zip` · [Device support and hardware tests](checked.md) |
 | Debian 13 x86_64 | `NGineHub-linux-debian13-x64.tar.gz` · [Experimental](#linux) |
@@ -71,7 +71,7 @@ Download the archive for your distribution and `SHA256SUMS.txt`. Check the [syst
 
 ```sh
 tar -xzf NGineHub-linux-debian13-x64.tar.gz
-cd NGineHub-0.3.3-linux-debian13-x64
+cd NGineHub-0.3.4-linux-debian13-x64
 ./nginehub
 ```
 
@@ -81,7 +81,7 @@ The experimental build includes [12 integration panels](docs/linux.md#devices-an
 
 The following walkthrough covers Windows. Pick a device in the sidebar, even if you have several from the same brand. You can also launch any of the 19 integrations on its own. The device notes cover model-specific support and limitations.
 
-**Upgrading to 0.3.3 on Windows**
+**Upgrading to 0.3.4 on Windows**
 
 The Windows taskbar now shows the NG icon for the hub. The standalone apps use integration names, such as `razengine.exe`, `asungine.exe` and `lumingine.exe`. The installer updates Start menu shortcuts and preserves RazeNGine startup for this installation. Update your own shortcuts and scripts. For portable use, extract to a fresh folder and enable startup again if needed. Profiles and commands such as `nginehub.exe --only razer` keep their existing IDs.
 
@@ -320,6 +320,8 @@ Build the whole workspace so the engines and libraries sit beside the executable
 
 <details>
 <summary><strong>Reproduce the screenshots and build a release</strong></summary>
+
+Use `cargo run --locked -p nginehub --example preview -- --device --mouse` to test the shared mouse panel with simulated devices. Select **Mouse** and a model to check the DPI graph, polling rate and button map. This mode does not start the LifeNgine engine or write to hardware.
 
 Run `cargo run --locked -p nginehub --example preview -- --twins` for an isolated profile with two simulated mice. Open **2D layout**, place one on each side of the keyboard, hide one and save. Press **F5** and check that only the visible mouse participates in **Shared RGB**. The debug `--panels` mode lets you try a simulated keyboard and mixer without an engine.
 

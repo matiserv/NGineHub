@@ -11,6 +11,7 @@ use gpui::{
 use lifengine_core::config::{Action, Config, Profile, Shortcut};
 use lifengine_core::gadget::{Gadget, GadgetSettings, Kind};
 use lifengine_core::{Command, Connection, Live, OnboardOrder, State, Update, lights};
+use ngine_core::device::Topic;
 use ngine_core::lights::Shape;
 
 use crate::capture::{self, Capture, Goal, Key};
@@ -119,8 +120,16 @@ impl Tab {
             title,
             icon,
             kinds,
-            joins: None,
+            joins: self.joins(),
             view,
+        }
+    }
+
+    fn joins(self) -> Option<Topic> {
+        match self {
+            Self::Assignments => Some(Topic::Buttons),
+            Self::Memory => Some(Topic::Sensitivity),
+            _ => None,
         }
     }
 }
@@ -889,6 +898,13 @@ mod tests {
             }),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn mouse_editors_share_the_corresponding_device_tabs() {
+        assert_eq!(Tab::Assignments.joins(), Some(Topic::Buttons));
+        assert_eq!(Tab::Memory.joins(), Some(Topic::Sensitivity));
+        assert_eq!(Tab::Macros.joins(), None);
     }
 
     #[test]
