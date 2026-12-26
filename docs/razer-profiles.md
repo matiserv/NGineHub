@@ -40,13 +40,13 @@ Windows must assign the mouse keyboard interface to the same USB device. The hub
 
 - In **Profile details**, select **Link a game or app** and specify the EXE file. The hub compares the name of the active process file. Applications with the same name in different directories trigger the same profile. When you switch to a different program, the assigned profile or the default profile returns.
 - Selecting from the list opens the profile for editing. To change the active profile without opening the window, assign **Next profile** or **Previous profile**. Upon the next active window change, links to applications take precedence.
-- To use **Hypershift**, assign this function on the **Standard** layer to a holdable button. Switch the view to **Hypershift** and assign the second action to other buttons. As long as you hold the layer button on this device, the new assignments are active. Other buttons retain their basic functions.
+- To use **Second layer**, assign this function on the **Standard** layer to a holdable button. Switch the view to **Second layer** and assign the second action to other buttons. As long as you hold the layer button on this device, the new assignments are active. Other buttons retain their basic functions.
 
 ## Macros
 
-In **Assignments**, select **Create and assign macro**. You can also start in **Macros → New macro** and select it later for several buttons.
+Open **Macros** from the hub sidebar and choose the device and profile. From a device page you can also select **Create and assign macro** in **Assignments**. You can also start in **Macros → New macro** and select it later for several buttons.
 
-- **Record keys and clicks** adds shortcuts, clicks, and time intervals. Click inside the highlighted field. Recording ends when using **Stop**, Esc, exiting the field, or changing the window. The editor does not record activity in other applications.
+- **Record keys and clicks** adds shortcuts, mouse clicks, wheel steps and time intervals. The hub suspends its navigation shortcuts in the recording field. Windows and other applications may reserve combinations. Enter those steps manually. Click inside the highlighted field. Recording ends when using **Stop**, Esc, exiting the field, or changing the window. The editor does not record activity in other applications.
 - You can manually add a press, hold, release, or pause. You can move, duplicate, modify, or delete a step. Every hold must have a corresponding release. **Preview** shows the timeline without sending events to Windows.
 - Options include single run, 1–100 repetitions, playback while holding, and enabling/disabling with a subsequent press. The scroll wheel sends discrete steps, so it does not support holding. To interrupt playback, you can also assign **Stop macros**.
 - Changing the active window interrupts the current macro. The engine rejects its remaining steps and releases any held keys. During macro operation, hold **F12** to pause assignments. You can pause and resume them anytime in the system tray.

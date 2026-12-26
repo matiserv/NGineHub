@@ -21,9 +21,28 @@ pub fn connect() -> io::Result<(Sender, Receiver)> {
     ipc::connect_to(&name())
 }
 
+fn audio_name() -> String {
+    override_name()
+        .map(|n| format!("{n}-audio"))
+        .unwrap_or_else(|| "audiongine-silnik".to_owned())
+}
+
+pub fn connect_audio() -> io::Result<(Sender, Receiver)> {
+    ipc::connect_to(&audio_name())
+}
+
+#[test]
+fn audio_and_steel_use_separate_endpoints() {
+    assert_ne!(name(), audio_name());
+}
+
 pub struct Server(ipc::Server);
 
 impl Server {
+    pub fn bind_audio() -> io::Result<Self> {
+        ipc::Server::bind_to(&audio_name()).map(Self)
+    }
+
     pub fn bind() -> io::Result<Self> {
         ipc::Server::bind_to(&name()).map(Self)
     }

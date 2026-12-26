@@ -1,56 +1,141 @@
-//! Skróty działające wszędzie oraz makra klawiatury i myszy.
-
-use gpui::{
-    AnyElement, InteractiveElement, IntoElement, ParentElement, SharedString,
-    StatefulInteractiveElement, Styled, div, px, rgb,
-};
-use steelngine_core::config::{Action, Macro, Shortcut, Step};
-use steelngine_core::keys::{EXTRA, extra_vk, vk_name};
-
 use crate::capture::Goal;
-use crate::field::text_field;
 use crate::panel::Panel;
 use crate::widgets::*;
+use gpui::{AnyElement, AnyView, IntoElement, ParentElement, Styled};
+use gpui::{InteractiveElement, SharedString, StatefulInteractiveElement, div, px, rgb};
+use ngine_core::bindings::{self, Macro as Item, Playback, Step as Event};
+use steelngine_core::config::{Action, Config, Macro, Shortcut, Step};
+use steelngine_core::keys::vk_name;
+
+fn read(m: &Macro) -> Item {
+    Item {
+        id: m.id,
+        name: m.name.clone(),
+        playback: Playback::Once,
+        steps: bindings::compact_steps(m.steps.iter().map(|s| match *s {
+            Step::Down(k) => Event::Down(k),
+            Step::Up(k) => Event::Up(k),
+            Step::WaitMs(ms) => Event::Delay(ms),
+        })),
+    }
+}
+
+fn save(config: &mut Config, items: Vec<Item>) {
+    let old = std::mem::take(&mut config.macros);
+    config.macros = items
+        .into_iter()
+        .map(|item| {
+            let steps = bindings::expand_steps(&item.steps, Step::Down, Step::Up, Step::WaitMs);
+            let base = old
+                .iter()
+                .find(|m| m.id == item.id)
+                .cloned()
+                .unwrap_or_else(|| Macro {
+                    on: true,
+                    ..Default::default()
+                });
+            Macro {
+                id: item.id,
+                name: item.name,
+                steps,
+                ..base
+            }
+        })
+        .collect();
+}
+
+fn library(panel: &Panel, cx: &mut Cx) -> AnyView {
+    panel
+        .library
+        .get_or_init(|| {
+            let weak = cx.weak_entity();
+            let items = panel.config.macros.iter().map(read).collect();
+            ngine_ui::bindings::macro_library(
+                ngine_ui::bindings::Library::Once,
+                items,
+                move |items, cx| {
+                    let _ = weak.update(cx, |p, cx| p.edit(cx, |config| save(config, items)));
+                },
+                cx,
+            )
+        })
+        .clone()
+}
+
+pub(crate) fn normalize(config: &mut Config) {
+    let mut ids = std::collections::BTreeSet::new();
+    let mut next = 1;
+    for m in &mut config.macros {
+        if m.id == 0 || !ids.insert(m.id) {
+            while !ids.insert(next) {
+                next += 1;
+            }
+            m.id = next;
+        }
+    }
+}
 
 pub fn page(panel: &Panel, cx: &mut Cx) -> AnyElement {
-    let entries: Vec<_> = (0..panel.config.macros.len())
-        .map(|n| entry(panel, n, cx).into_any_element())
-        .collect();
-    let add = primary(
-        "macro-add",
-        Icon::Plus,
-        ngine_core::t!("steel.macro.new"),
-        cx,
-        |panel, cx| {
-            panel.edit(cx, |c| {
-                let taken = |n: &usize| {
-                    let name = ngine_core::t!("steel.macro.index");
-                    c.macros.iter().any(|m| m.name == name)
-                };
-                let number = (1..).find(|n| !taken(n)).unwrap_or(1);
-                c.macros.push(Macro {
-                    name: ngine_core::t!("steel.macro.number"),
-                    on: true,
-                    trigger: 0,
-                    steps: Vec::new(),
-                });
-            });
-        },
-    );
-    column()
-        .gap_4()
-        .child(heading(
-            ngine_core::t!("steel.panel.shortcuts"),
-            ngine_core::t!("steel.macro.info"),
-        ))
-        .child(shortcuts(panel, cx))
-        .child(
-            card_with(ngine_core::t!("steel.macro.title"), add)
-                .child(hint(ngine_core::t!("steel.macro.warning")))
-                .child(hint(ngine_core::t!("steel.mouse.macro_hint"))),
-        )
-        .children(entries)
-        .into_any_element()
+    if panel.is_audio() {
+        return shortcuts(panel, cx).into_any_element();
+    }
+    let mut page = column().gap_3().child(library(panel, cx));
+    if !panel.config.macros.is_empty() {
+        let mut triggers = card(ngine_core::t!("steel.macro.trigger"));
+        for (n, item) in panel.config.macros.iter().enumerate() {
+            let mut line = row()
+                .gap_2()
+                .flex_wrap()
+                .child(div().min_w_0().flex_1().child(item.name.clone()));
+            for (i, key) in ["Ctrl", "Alt", "Shift"].into_iter().enumerate() {
+                line = line.child(tile(
+                    format!("modifier-{n}-{i}"),
+                    key,
+                    item.modifiers[i],
+                    cx,
+                    move |p, cx| {
+                        p.edit(cx, |c| {
+                            if let Some(m) = c.macros.get_mut(n) {
+                                m.modifiers[i] = !m.modifiers[i];
+                            }
+                        })
+                    },
+                ));
+            }
+            line = line.child(toggle(
+                format!("macro-on-{n}"),
+                item.on,
+                cx,
+                move |p, cx| {
+                    p.edit(cx, |c| {
+                        if let Some(m) = c.macros.get_mut(n) {
+                            m.on = !m.on;
+                        }
+                    })
+                },
+            ));
+            triggers = triggers
+                .child(line)
+                .child(ngine_ui::bindings::trigger_picker(
+                    &format!("trigger-{n}"),
+                    item.trigger,
+                    panel,
+                    cx,
+                    move |p, vk, cx| {
+                        p.edit(cx, |c| {
+                            if let Some(m) = c.macros.get_mut(n) {
+                                m.trigger = vk;
+                            }
+                        });
+                    },
+                ));
+            if panel.state.macro_errors.contains(&item.name) {
+                triggers = triggers.child(warning(ngine_core::t!("steel.macro.occupied")));
+            }
+        }
+        page = page.child(triggers);
+    }
+    page.child(shortcuts(panel, cx)).into_any_element()
 }
 
 fn shortcut_name(shortcut: &Shortcut) -> String {
@@ -74,6 +159,7 @@ fn shortcut_name(shortcut: &Shortcut) -> String {
 fn shortcuts(panel: &Panel, cx: &mut Cx) -> impl IntoElement + use<> {
     let rows: Vec<_> = Action::ALL
         .iter()
+        .filter(|(action, _)| (*action == Action::NextPage) != panel.is_audio())
         .enumerate()
         .map(|(n, (action, name))| {
             let action = *action;
@@ -143,153 +229,20 @@ fn shortcuts(panel: &Panel, cx: &mut Cx) -> impl IntoElement + use<> {
         .children(rows)
 }
 
-fn entry(panel: &Panel, n: usize, cx: &mut Cx) -> impl IntoElement + use<> {
-    let entry = &panel.config.macros[n];
-    let goal = panel.capture.as_ref().map(|c| c.goal);
-    let recording = goal == Some(Goal::Steps(n));
-    let trigger: SharedString = if goal == Some(Goal::Trigger(n)) {
-        ngine_core::t!("steel.macro.press").into()
-    } else if entry.trigger == 0 {
-        ngine_core::t!("steel.macro.unselected").into()
-    } else {
-        vk_name(entry.trigger).into()
-    };
-    let mut names: Vec<SharedString> = vec![ngine_core::t!("steel.macro.key").into()];
-    names.extend(EXTRA.map(|n| format!("F{n}").into()));
-    let steps = match &panel.capture {
-        Some(capture) if recording => describe(&capture.steps),
-        _ => describe(&entry.steps),
-    };
-    let taken = panel.state.macro_errors.contains(&entry.name);
-    let record = if recording {
-        button(
-            "macro-stop",
-            ngine_core::t!("steel.macro.stop"),
-            true,
-            cx,
-            |panel, cx| {
-                panel.finish_recording(cx);
-            },
-        )
-    } else {
-        button(
-            format!("macro-record-{n}"),
-            ngine_core::t!("steel.macro.record"),
-            true,
-            cx,
-            move |panel, cx| panel.capture(Goal::Steps(n), cx),
-        )
-    };
-    panel_box()
-        .child(
-            row()
-                .justify_between()
-                .gap_3()
-                .child(div().w(px(280.0)).child(text_field(
-                    format!("macro-name-{n}"),
-                    &entry.name,
-                    ngine_core::t!("steel.macro.name"),
-                    panel,
-                    cx,
-                    move |panel, name, cx| {
-                        panel.edit(cx, |c| {
-                            if let Some(entry) = c.macros.get_mut(n) {
-                                entry.name = name;
-                            }
-                        });
-                    },
-                )))
-                .child(toggle(
-                    format!("macro-on-{n}"),
-                    entry.on,
-                    cx,
-                    move |panel, cx| {
-                        panel.edit(cx, |c| c.macros[n].on = !c.macros[n].on);
-                    },
-                )),
-        )
-        .child(select(
-            format!("macro-trigger-{n}"),
-            ngine_core::t!("steel.macro.trigger"),
+#[test]
+fn legacy_triggers_survive_a_deletion_and_a_rename() {
+    let mut config = Config::default();
+    config.macros = [0x71, 0x72]
+        .map(|trigger| Macro {
             trigger,
-            names,
-            panel,
-            cx,
-            move |panel, pick, cx| match pick {
-                0 => panel.capture(Goal::Trigger(n), cx),
-                pick => panel.edit(cx, |c| {
-                    c.macros[n].trigger = extra_vk(EXTRA.start() + pick as u16 - 1);
-                }),
-            },
-        ))
-        .children(taken.then(|| warning(ngine_core::t!("steel.macro.occupied"))))
-        .child(hint(match (steps.is_empty(), recording) {
-            (true, true) => ngine_core::t!("steel.macro.recording").into(),
-            (true, false) => ngine_core::t!("steel.macro.empty").into(),
-            _ => steps,
-        }))
-        .child(div().flex().gap_2().child(record).child(button(
-            format!("macro-delete-{n}"),
-            ngine_core::t!("steel.macro.delete"),
-            !recording,
-            cx,
-            move |panel, cx| {
-                panel.capture = None;
-                panel.edit(cx, |c| drop(c.macros.remove(n)));
-            },
-        )))
-}
-
-/// Naciśnięcie i puszczenie bez niczego pomiędzy pokazujemy jako jeden klawisz.
-fn describe(steps: &[Step]) -> String {
-    const SHOWN: usize = 24;
-    let mut parts = Vec::new();
-    let mut n = 0;
-    while n < steps.len() {
-        match steps[n..] {
-            [Step::Down(a), Step::WaitMs(_), Step::Up(b), ..] if a == b => {
-                parts.push(vk_name(a));
-                n += 3;
-                continue;
-            }
-            [Step::Down(a), ..] => parts.push(ngine_core::t!("steel.macro.down", vk_name(a))),
-            [Step::Up(a), ..] => parts.push(ngine_core::t!("steel.macro.up", vk_name(a))),
-            [Step::WaitMs(ms), ..] => parts.push(format!("{ms} ms")),
-            [] => {}
-        }
-        n += 1;
-    }
-    let more = parts.len().saturating_sub(SHOWN);
-    parts.truncate(SHOWN);
-    let mut text = parts.join(", ");
-    if more > 0 {
-        text += &ngine_core::t!("steel.macro.more");
-    }
-    text
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn steps_read_like_a_sentence() {
-        let steps = [
-            Step::Down(0xa2),
-            Step::WaitMs(30),
-            Step::Down(0x43),
-            Step::WaitMs(40),
-            Step::Up(0x43),
-            Step::Up(0xa2),
-        ];
-        let (expected, more) = [
-            ("Ctrl w dół, 30 ms, C, Ctrl w górę", "i jeszcze 6"),
-            ("Ctrl down, 30 ms, C, Ctrl up", "and 6 more"),
-            ("Ctrl drücken, 30 ms, C, Ctrl loslassen", "und 6 weitere"),
-            ("Appuyer sur Ctrl, 30 ms, C, Relâcher Ctrl", "et 6 autres"),
-        ][ngine_core::i18n::language() as usize];
-        assert_eq!(describe(&steps), expected);
-        assert!(describe(&[Step::WaitMs(1); 30]).ends_with(more));
-        assert_eq!(describe(&[]), "");
-    }
+            on: true,
+            ..Default::default()
+        })
+        .to_vec();
+    normalize(&mut config);
+    let mut second = read(&config.macros[1]);
+    second.name = "renamed".into();
+    save(&mut config, vec![second]);
+    assert_eq!(config.macros[0].trigger, 0x72);
+    assert!(config.macros[0].on);
 }

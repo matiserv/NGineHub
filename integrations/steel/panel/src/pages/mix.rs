@@ -34,10 +34,7 @@ pub fn audio_toggle(panel: &Panel, cx: &mut Cx) -> gpui::Div {
         ngine_core::t!("steel.audio.hint"),
         panel.config.audio_enabled,
         cx,
-        |panel, cx| {
-            panel.edit(cx, |c| c.audio_enabled = !c.audio_enabled);
-            panel.watch();
-        },
+        Panel::toggle_audio,
     ))
 }
 
@@ -67,6 +64,17 @@ pub fn page(panel: &Panel, cx: &mut Cx) -> AnyElement {
         .child(programs(panel, cx))
         .child(behaviour(panel, cx))
         .child(wires(panel, cx))
+        .child(
+            card("SteelSeries Sonar")
+                .child(hint(ngine_core::t!("steel.program.sonar_info")))
+                .child(div().flex().child(button(
+                    "import",
+                    ngine_core::t!("steel.program.import"),
+                    true,
+                    cx,
+                    |panel, _| panel.send(steelngine_core::Command::ImportSonar),
+                ))),
+        )
         .into_any_element()
 }
 

@@ -47,7 +47,11 @@ impl Status {
             None if self.connected => ngine_core::t!("steel.tray.connected").into(),
             None => ngine_core::t!("steel.tray.offline").into(),
         };
-        let mut text = ngine_core::t!("steel.tray.headset");
+        let mut text = if crate::audio() {
+            String::from("AudioNgine")
+        } else {
+            ngine_core::t!("steel.tray.headset")
+        };
         if let Some(mouse) = self.mouse {
             text.push_str(&ngine_core::t!("steel.tray.mouse", level(mouse)));
         }
@@ -178,7 +182,11 @@ impl Tray {
         let mute = MenuItem::with_id("mute", ngine_core::t!("steel.tray.mute"), true, None);
         let quit = MenuItem::with_id("quit", ngine_core::t!("steel.tray.quit"), true, None);
         let menu = Menu::new();
-        menu.append_items(&[&open, &mute, &PredefinedMenuItem::separator(), &quit])?;
+        menu.append(&open)?;
+        if crate::audio() {
+            menu.append(&mute)?;
+        }
+        menu.append_items(&[&PredefinedMenuItem::separator(), &quit])?;
 
         TrayIconEvent::set_event_handler(Some(|event| {
             if let TrayIconEvent::Click {
@@ -204,7 +212,11 @@ impl Tray {
             .with_menu(Box::new(menu))
             .with_menu_on_left_click(false)
             .with_icon(image(Status::default())?)
-            .with_tooltip("SteelNgine")
+            .with_tooltip(if crate::audio() {
+                "AudioNgine"
+            } else {
+                "SteelNgine"
+            })
             .build()?;
         Ok(Self {
             icon,
@@ -231,9 +243,14 @@ impl Tray {
 }
 
 fn image(status: Status) -> Result<Icon> {
-    let pixels = ngine_core::badge::Badge::Steel.rgba(
+    let badge = if crate::audio() {
+        ngine_core::badge::Badge::Microphone
+    } else {
+        ngine_core::badge::Badge::Steel
+    };
+    let pixels = badge.rgba(
         32,
-        status.connected || status.mouse.is_some(),
+        status.audio_enabled || status.connected || status.mouse.is_some(),
         status.show_mute_badge(),
     );
     Ok(Icon::from_rgba(pixels, 32, 32)?)
@@ -242,7 +259,12 @@ fn image(status: Status) -> Result<Icon> {
 /// Panel leży obok silnika. Drugi raz uruchomiony tylko pokazuje okno.
 fn open_panel() {
     if let Ok(exe) = std::env::current_exe() {
-        let _ = Command::new(exe.with_file_name("steelngine.exe")).spawn();
+        let _ = Command::new(exe.with_file_name(if crate::audio() {
+            "audiongine.exe"
+        } else {
+            "steelngine.exe"
+        }))
+        .spawn();
     }
 }
 
@@ -256,7 +278,11 @@ mod tests {
             connected: true,
             ..Default::default()
         };
-        assert!(status.tooltip().contains("— połączone"));
+        assert!(
+            status
+                .tooltip()
+                .contains(ngine_core::t!("steel.tray.connected"))
+        );
         assert!(!status.show_mute_badge());
     }
 
@@ -269,12 +295,28 @@ mod tests {
             ..Default::default()
         };
         let text = status.tooltip();
-        assert!(text.contains("61% (ładowanie)") && text.contains("Mysz — 35%"));
+        assert!(
+            text.contains(&format!("61%{}", ngine_core::t!("steel.tray.charging")))
+                && text.contains(&ngine_core::t!("steel.tray.mouse", "35%"))
+        );
         status.push_to_talk = true;
-        assert!(status.show_mute_badge() && status.tooltip().contains("klawisz"));
+        assert!(
+            status.show_mute_badge()
+                && status.tooltip().contains(ngine_core::t!("steel.tray.talk"))
+        );
         status.hardware_muted = true;
-        assert!(status.show_mute_badge() && status.tooltip().contains("słuchawek"));
+        assert!(
+            status.show_mute_badge()
+                && status
+                    .tooltip()
+                    .contains(ngine_core::t!("steel.tray.hard_mute"))
+        );
         status.muted = true;
-        assert!(status.show_mute_badge() && status.tooltip().contains("w programie"));
+        assert!(
+            status.show_mute_badge()
+                && status
+                    .tooltip()
+                    .contains(ngine_core::t!("steel.tray.muted"))
+        );
     }
 }

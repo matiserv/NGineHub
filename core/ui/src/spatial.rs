@@ -13,8 +13,27 @@ use std::rc::{Rc, Weak};
 struct Registry {
     items: RefCell<HashMap<(EntityId, ElementId), Target>>,
     scrolls: RefCell<Vec<Weak<ScrollHandle>>>,
+    positions: RefCell<PagePositions>,
 }
 impl gpui::Global for Registry {}
+
+// Retain only the vertical position. Views and device handles can close normally.
+#[derive(Default)]
+struct PagePositions(std::collections::VecDeque<(SharedString, Rc<Cell<Pixels>>)>);
+impl PagePositions {
+    fn slot(&mut self, id: SharedString) -> Rc<Cell<Pixels>> {
+        let saved = self
+            .0
+            .iter()
+            .position(|(key, _)| *key == id)
+            .and_then(|i| self.0.remove(i))
+            .map(|(_, value)| value)
+            .unwrap_or_default();
+        self.0.push_front((id, saved.clone()));
+        self.0.truncate(64);
+        saved
+    }
+}
 
 #[derive(Clone)]
 struct Target {
@@ -109,12 +128,21 @@ impl Spatial for Div {
 pub(crate) struct ScrollArea {
     id: SharedString,
     view: Stateful<Div>,
+    remember: bool,
 }
 
 pub(crate) fn scroll(id: impl Into<SharedString>, view: Stateful<Div>) -> ScrollArea {
     ScrollArea {
         id: id.into(),
         view,
+        remember: false,
+    }
+}
+pub(crate) fn page_scroll(id: SharedString, view: Stateful<Div>) -> ScrollArea {
+    ScrollArea {
+        id,
+        view,
+        remember: true,
     }
 }
 
@@ -124,14 +152,23 @@ const SHORTEST: Pixels = px(32.);
 
 struct Scroll {
     handle: Rc<ScrollHandle>,
+    saved: Option<Rc<Cell<Pixels>>>,
     /// Odległość kursora od góry uchwytu, dopóki użytkownik go trzyma.
     held: Rc<Cell<Option<Pixels>>>,
 }
 
 impl RenderOnce for ScrollArea {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let id = self.id.clone();
         let state = window.use_keyed_state(self.id, cx, |_, cx| {
             let handle = Rc::new(ScrollHandle::new());
+            let saved = cx
+                .try_global::<Registry>()
+                .filter(|_| self.remember)
+                .map(|r| r.positions.borrow_mut().slot(id));
+            if let Some(position) = &saved {
+                handle.set_offset(gpui::point(px(0.), position.get()));
+            }
             if let Some(registry) = cx.try_global::<Registry>() {
                 let mut scrolls = registry.scrolls.borrow_mut();
                 scrolls.retain(|v| v.strong_count() > 0);
@@ -139,11 +176,16 @@ impl RenderOnce for ScrollArea {
             }
             Scroll {
                 handle,
+                saved,
                 held: Rc::default(),
             }
         });
         let state = state.read(cx);
-        let bar = scrollbar(state.handle.clone(), state.held.clone());
+        let bar = scrollbar(
+            state.handle.clone(),
+            state.held.clone(),
+            state.saved.clone(),
+        );
         let handle = state.handle.clone();
         self.view
             .track_scroll(&state.handle)
@@ -181,12 +223,21 @@ fn thumb(visible: Pixels, hidden: Pixels, offset: Pixels) -> Option<(Pixels, Pix
 
 /// Pasek jest dzieckiem przewijanej strony, ale rysuje się w miejscu jej okna,
 /// więc nie zmienia układu żadnej ze stron.
-fn scrollbar(handle: Rc<ScrollHandle>, held: Rc<Cell<Option<Pixels>>>) -> impl IntoElement {
+fn scrollbar(
+    handle: Rc<ScrollHandle>,
+    held: Rc<Cell<Option<Pixels>>>,
+    saved: Option<Rc<Cell<Pixels>>>,
+) -> impl IntoElement {
     let measured = handle.clone();
     canvas(
         move |_, window, _| {
             let area = measured.bounds();
             let hidden = measured.max_offset().y;
+            if hidden > px(0.)
+                && let Some(saved) = &saved
+            {
+                saved.set(measured.offset().y.clamp(-hidden, px(0.)));
+            }
             let (top, height) = thumb(area.size.height, hidden, measured.offset().y)?;
             let track = Bounds::new(
                 gpui::point(area.right() - BAR, area.top()),
@@ -366,6 +417,19 @@ mod tests {
     fn rect(x: f32, y: f32, w: f32) -> Bounds<Pixels> {
         Bounds::new(point(px(x), px(y)), size(px(w), px(32.)))
     }
+    #[test]
+    fn page_positions_are_independent_bounded_and_reusable() {
+        let mut positions = PagePositions::default();
+        positions.slot("gpu".into()).set(px(-145.));
+        assert_eq!(positions.slot("settings".into()).get(), px(0.));
+        assert_eq!(positions.slot("gpu".into()).get(), px(-145.));
+        for n in 0..64 {
+            positions.slot(format!("mouse-{n}").into());
+        }
+        assert_eq!(positions.0.len(), 64);
+        assert_eq!(positions.slot("gpu".into()).get(), px(0.));
+    }
+
     #[test]
     fn only_a_wheel_event_at_the_boundary_moves_the_parent() {
         let step = |at, dy| wheel_offset(px(at), px(100.), px(dy));

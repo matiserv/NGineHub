@@ -166,6 +166,17 @@ pub(crate) fn target(entry: &Integration, device: &Device, cx: &App) -> Option<I
 }
 
 impl Identified {
+    pub(crate) fn variable_zones(&self) -> bool {
+        self.digital.is_some()
+            || (self.family == Family::Razer
+                && self.part == Element::Strip
+                && self
+                    .device
+                    .name
+                    .strip_prefix("Razer ")
+                    .unwrap_or(&self.device.name)
+                    == ngine_core::openrgb::razer_strip::NAME)
+    }
     /// Ten sam identyfikator dostaje strona urządzenia, zapis wyglądu i klatki
     /// na żywo. Części komputera nie mają numeru USB, więc wskazuje je nazwa
     /// i miejsce na magistrali.
@@ -259,7 +270,7 @@ pub fn refresh(hardware: Hardware, cx: &mut App) {
             let changed = slot.as_ref() != Some(&next);
             *slot = Some(next);
             if changed {
-                device_panel::reload(cx);
+                device_panel::refresh_family(hardware.family, false, cx);
             }
         });
     })

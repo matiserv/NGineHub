@@ -115,6 +115,9 @@ pub struct Device {
     pub name: String,
     /// Kabel, czyli urządzenie bez głośnika na końcu.
     pub is_virtual: bool,
+    /// Sterownik zajął miejsce na systemowy efekt dla tego kierunku audio.
+    #[serde(default)]
+    pub driver_effects: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -206,6 +209,8 @@ pub enum Panel {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Command {
     Config(Box<Config>),
+    /// AudioNgine requests the physical ChatMix dial only while it is selected.
+    MonitorDial,
     SelectMouse(String),
     /// Odczyt albo zapis ustawień jednego egzemplarza.
     Device(Request),
@@ -236,6 +241,9 @@ pub enum Update {
     /// Odpowiedź tylko dla tego, kto pytał.
     Device(Result<Reading, ngine_core::device::Error>),
 }
+
+pub const AUDIO_STARTUP: ngine_core::startup::Startup =
+    ngine_core::startup::Startup::new("AudioNgine", "audiongine-engine.exe", " --startup");
 
 pub const STARTUP: ngine_core::startup::Startup =
     ngine_core::startup::Startup::new("SteelNgine", "steelngine-engine.exe", "");

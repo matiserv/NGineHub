@@ -14,9 +14,25 @@ use crate::{
 
 pub(crate) const PAGE: &str = "audio";
 
-/// Marka, której silnik jest potrzebny na tej stronie.
+struct SystemAudio {
+    entry: &'static Integration,
+    resume: fn(),
+}
+static AUDIO: std::sync::OnceLock<SystemAudio> = std::sync::OnceLock::new();
+pub fn register_audio(entry: &'static Integration, resume: fn()) {
+    let _ = AUDIO.set(SystemAudio { entry, resume });
+}
+pub(crate) fn resume() {
+    if let Some(audio) = AUDIO.get() {
+        (audio.resume)();
+    }
+}
+/// The optional system mixer is independent of every hardware integration.
 pub(crate) fn owner(entries: &'static [Integration]) -> Option<&'static Integration> {
-    entries.iter().find(|entry| entry.sound.is_some())
+    entries
+        .iter()
+        .find(|entry| entry.sound.is_some())
+        .or_else(|| AUDIO.get().map(|a| a.entry))
 }
 
 /// Program ma stronę Audio, więc strona urządzenia nie powtarza korektora.
@@ -49,8 +65,8 @@ struct Sound {
     device: Option<(String, AnyView)>,
 }
 
-pub(crate) fn mount(entries: &'static [Integration], nav: Navigation, cx: &mut App) -> AnyView {
-    let sources = entries.iter().filter_map(|entry| entry.sound);
+pub fn mount(entries: &'static [Integration], nav: Navigation, cx: &mut App) -> AnyView {
+    let sources = owner(entries).into_iter().filter_map(|entry| entry.sound);
     let editors: Vec<Editor> = sources.flat_map(|sound| sound(cx)).collect();
     let wanted = cx
         .try_global::<Wanted>()

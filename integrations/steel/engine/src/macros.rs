@@ -17,7 +17,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     UnregisterHotKey, VIRTUAL_KEY,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetMessageW, MSG, PM_NOREMOVE, PeekMessageW, PostThreadMessageW, WM_APP, WM_HOTKEY, WM_QUIT,
+    GetMessageW, KillTimer, MSG, PM_NOREMOVE, PeekMessageW, PostThreadMessageW, SetTimer, WM_APP,
+    WM_HOTKEY, WM_QUIT, WM_TIMER,
 };
 
 /// Dłuższa przerwa to raczej pomyłka niż makro.
@@ -147,15 +148,29 @@ fn watch_talk_key(talk: &AtomicU32, emit: impl Fn(Signal)) {
     }
 }
 
+fn flags([ctrl, alt, shift]: [bool; 3]) -> HOT_KEY_MODIFIERS {
+    let mut modifiers = MOD_NOREPEAT;
+    for (on, flag) in [(ctrl, MOD_CONTROL), (alt, MOD_ALT), (shift, MOD_SHIFT)] {
+        if on {
+            modifiers |= flag;
+        }
+    }
+    modifiers
+}
+
 fn hotkeys(keys: Keys) -> Vec<Hotkey> {
     let macros = keys
         .macros
         .into_iter()
-        .filter(|m| m.on && m.trigger != 0 && !m.steps.is_empty())
+        .filter(|m| {
+            m.on && ngine_core::bindings::valid_source(m.trigger)
+                && m.trigger < 256
+                && !m.steps.is_empty()
+        })
         .map(|m| Hotkey {
             name: m.name,
             key: m.trigger,
-            modifiers: MOD_NOREPEAT,
+            modifiers: flags(m.modifiers),
             job: Job::Play(m.steps),
         });
     let shortcuts = keys
@@ -163,16 +178,7 @@ fn hotkeys(keys: Keys) -> Vec<Hotkey> {
         .into_iter()
         .filter(|s| s.key != 0 && s.action != Action::PushToTalk)
         .map(|s| {
-            let mut modifiers = MOD_NOREPEAT;
-            for (on, flag) in [
-                (s.ctrl, MOD_CONTROL),
-                (s.alt, MOD_ALT),
-                (s.shift, MOD_SHIFT),
-            ] {
-                if on {
-                    modifiers |= flag;
-                }
-            }
+            let modifiers = flags([s.ctrl, s.alt, s.shift]);
             Hotkey {
                 name: s.action.name().into(),
                 key: s.key,
@@ -183,14 +189,73 @@ fn hotkeys(keys: Keys) -> Vec<Hotkey> {
     macros.chain(shortcuts).collect()
 }
 
+fn down(key: u16) -> bool {
+    unsafe { GetAsyncKeyState(i32::from(key)) < 0 }
+}
+
+fn edge(held: &mut bool, pressed: bool) -> bool {
+    !std::mem::replace(held, pressed) && pressed
+}
+
+// Only configured mouse buttons are sampled. Their normal Windows action
+// stays intact. A held button never fires when resuming or editing a binding.
+#[derive(Default)]
+struct Registrations {
+    keyboard: Vec<usize>,
+    mouse: Vec<(usize, bool)>,
+}
+impl Registrations {
+    fn install(active: &[Hotkey], emit: &impl Fn(Signal)) -> Self {
+        let mut reg = Self::default();
+        let mut taken = Vec::new();
+        for (id, h) in active.iter().enumerate() {
+            if ngine_core::bindings::mouse_key(h.key) {
+                if reg
+                    .mouse
+                    .iter()
+                    .any(|(i, _)| active[*i].key == h.key && active[*i].modifiers == h.modifiers)
+                {
+                    taken.push(h.name.clone());
+                } else {
+                    reg.mouse.push((id, down(h.key)));
+                }
+            } else if unsafe { RegisterHotKey(None, id as i32, h.modifiers, h.key as u32) }.is_ok()
+            {
+                reg.keyboard.push(id);
+            } else {
+                taken.push(h.name.clone());
+            }
+        }
+        emit(Signal::Taken(taken));
+        reg
+    }
+
+    fn mouse_event(&mut self, active: &[Hotkey]) -> Option<usize> {
+        let mut first = None;
+        for (id, held) in &mut self.mouse {
+            let hotkey = &active[*id];
+            if edge(held, down(hotkey.key))
+                && flags([down(0x11), down(0x12), down(0x10)]) == hotkey.modifiers
+            {
+                first.get_or_insert(*id);
+            }
+        }
+        first
+    }
+}
+impl Drop for Registrations {
+    fn drop(&mut self) {
+        for &id in &self.keyboard {
+            let _ = unsafe { UnregisterHotKey(None, id as i32) };
+        }
+    }
+}
+
 fn listen(commands: Receiver<Keys>, emit: impl Fn(Signal)) {
     let mut active: Vec<Hotkey> = Vec::new();
     let busy = Arc::new(AtomicBool::new(false));
-    let unregister = |count: usize| {
-        for id in 0..count {
-            let _ = unsafe { UnregisterHotKey(None, id as i32) };
-        }
-    };
+    let mut registrations: Option<Registrations> = None;
+    let mut timer = 0;
     let mut message = MSG::default();
     while unsafe { GetMessageW(&mut message, None, 0, 0) }.0 > 0 {
         match message.message {
@@ -198,42 +263,81 @@ fn listen(commands: Receiver<Keys>, emit: impl Fn(Signal)) {
                 let Some(keys) = commands.try_iter().last() else {
                     continue;
                 };
-                unregister(active.len());
+                registrations.take();
                 active = hotkeys(keys);
-                let taken = active
-                    .iter()
-                    .enumerate()
-                    .filter(|(id, h)| unsafe {
-                        RegisterHotKey(None, *id as i32, h.modifiers, h.key as u32).is_err()
-                    })
-                    .map(|(_, h)| h.name.clone())
-                    .collect();
-                emit(Signal::Taken(taken));
-            }
-            WM_HOTKEY => match active.get(message.wParam.0).map(|h| &h.job) {
-                Some(Job::Do(action)) => emit(Signal::Action(*action)),
-                // Jedno makro naraz: inaczej makro naciskające klawisz innego
-                // makra mogłoby zapętlić oba.
-                Some(Job::Play(steps)) if !busy.swap(true, SeqCst) => {
-                    let (steps, busy) = (steps.clone(), busy.clone());
-                    thread::spawn(move || {
-                        play(&steps, press);
-                        thread::sleep(Duration::from_millis(30));
-                        busy.store(false, SeqCst);
-                    });
+                if timer != 0 {
+                    let _ = unsafe { KillTimer(None, timer) };
+                    timer = 0;
                 }
-                _ => {}
-            },
-            _ => {}
+                if active.is_empty() {
+                    emit(Signal::Taken(Vec::new()));
+                    continue;
+                }
+                let ms = if active
+                    .iter()
+                    .any(|h| ngine_core::bindings::mouse_key(h.key))
+                {
+                    10
+                } else {
+                    40
+                };
+                timer = unsafe { SetTimer(None, 0, ms, None) };
+                if timer == 0 {
+                    emit(Signal::Taken(
+                        active.iter().map(|h| h.name.clone()).collect(),
+                    ));
+                    active.clear();
+                    continue;
+                }
+            }
+            WM_TIMER if timer != 0 && message.wParam.0 == timer => (),
+            WM_HOTKEY => (),
+            _ => continue,
+        }
+        // Release reservations before playback and throughout an explicit
+        // recording, even when the editor lives in another NGineHub process.
+        if busy.load(SeqCst) || ngine_core::bindings::recording() {
+            registrations.take();
+            continue;
+        }
+        let Some(reg) = &mut registrations else {
+            registrations = Some(Registrations::install(&active, &emit));
+            continue;
+        };
+        let trigger = if message.message == WM_HOTKEY {
+            reg.keyboard
+                .contains(&message.wParam.0)
+                .then_some(message.wParam.0)
+        } else {
+            reg.mouse_event(&active)
+        };
+        match trigger.and_then(|id| active.get(id)).map(|h| &h.job) {
+            Some(Job::Do(action)) => emit(Signal::Action(*action)),
+            Some(Job::Play(steps)) => {
+                registrations.take();
+                busy.store(true, SeqCst);
+                let (steps, busy) = (steps.clone(), busy.clone());
+                thread::spawn(move || {
+                    play(&steps, press);
+                    thread::sleep(Duration::from_millis(30));
+                    busy.store(false, SeqCst);
+                });
+            }
+            None => (),
         }
     }
-    unregister(active.len());
+    if timer != 0 {
+        let _ = unsafe { KillTimer(None, timer) };
+    }
 }
 
 /// Wykonuje kroki i na koniec puszcza wszystko, co makro zostawiło wciśnięte.
 fn play(steps: &[Step], mut press: impl FnMut(u16, bool)) {
     let mut held: Vec<u16> = Vec::new();
     for step in steps {
+        if ngine_core::bindings::recording() {
+            break;
+        }
         match *step {
             Step::Down(key) => {
                 press(key, true);
@@ -256,6 +360,10 @@ fn play(steps: &[Step], mut press: impl FnMut(u16, bool)) {
 /// Gry czytają kod klawisza na klawiaturze, a nie kod Windows, więc wysyłamy
 /// ten pierwszy.
 fn press(key: u16, down: bool) {
+    if ngine_core::bindings::mouse_key(key) {
+        ngine_core::bindings::send_mouse_step(key, down);
+        return;
+    }
     let input = keyboard_input(key, down);
     unsafe { SendInput(&[input], size_of::<INPUT>() as i32) };
 }
@@ -296,6 +404,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn mouse_trigger_is_one_edge_with_the_selected_modifiers() {
+        let mut keys = entry("Mouse", 5, vec![Step::Down(6)]);
+        keys.macros[0].modifiers = [true, false, true];
+        let h = hotkeys(keys).pop().unwrap();
+        assert_eq!(h.modifiers, MOD_NOREPEAT | MOD_CONTROL | MOD_SHIFT);
+        let mut held = true;
+        assert_eq!(
+            [true, false, true, true, false].map(|p| edge(&mut held, p)),
+            [false, false, true, false, false]
+        );
+        for key in [0, 1, 0x7b, 256, 257] {
+            assert!(hotkeys(entry("Reserved", key, vec![Step::Down(5)])).is_empty());
+        }
+    }
+
+    #[test]
     fn keys_left_down_are_released() {
         let mut log = Vec::new();
         let steps = [Step::Down(1), Step::Down(2), Step::Up(1), Step::WaitMs(1)];
@@ -325,6 +449,8 @@ mod tests {
             macros: vec![Macro {
                 name: name.into(),
                 on: true,
+                id: 1,
+                modifiers: [false; 3],
                 trigger,
                 steps,
             }],

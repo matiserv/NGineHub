@@ -6,6 +6,7 @@ use resources::badge::Badge;
 /// Stały identyfikator służy do wyboru ikony, a nazwa integracji określa plik EXE.
 const BRANDS: &[(&str, &str)] = &[
     ("steelngine", "SteelNgine"),
+    ("audiongine", "AudioNgine"),
     ("lifengine", "LifeNgine"),
     ("hyperngine", "HyperNgine"),
     ("gigabyte", "GigaNgine"),

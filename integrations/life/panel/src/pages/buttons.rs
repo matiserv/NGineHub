@@ -15,6 +15,20 @@ use crate::capture::Goal;
 use crate::panel::Panel;
 use crate::widgets::*;
 
+pub(super) fn macro_link(cx: &mut Cx) -> Option<AnyElement> {
+    ngine_ui::in_hub(cx).then(|| {
+        button(
+            "life-macros",
+            ngine_core::t!("binding_editor.macros"),
+            true,
+            cx,
+            |_, cx| {
+                ngine_ui::macro_page::open_brand(crate::INTEGRATION.id, cx);
+            },
+        )
+    })
+}
+
 pub fn page(panel: &Panel, cx: &mut Cx) -> AnyElement {
     let ready = panel.state.wheel.is_live();
     let held = panel
@@ -31,6 +45,7 @@ pub fn page(panel: &Panel, cx: &mut Cx) -> AnyElement {
     ];
     column()
         .gap_4()
+        .children(macro_link(cx))
         .child(heading(
             ngine_core::t!("life.buttons.title"),
             ngine_core::t!("life.buttons.help"),

@@ -12,7 +12,7 @@ use steelngine_effect::{Role, share};
 use windows::Win32::Foundation::ERROR_FILE_NOT_FOUND;
 use windows::Win32::System::Registry::{
     HKEY, HKEY_LOCAL_MACHINE, KEY_CREATE_SUB_KEY, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_DWORD,
-    REG_MULTI_SZ, REG_OPTION_NON_VOLATILE, REG_SZ, REG_VALUE_TYPE, RRF_RT_REG_DWORD,
+    REG_MULTI_SZ, REG_OPTION_NON_VOLATILE, REG_SZ, REG_VALUE_TYPE, RRF_RT_ANY, RRF_RT_REG_DWORD,
     RRF_RT_REG_MULTI_SZ, RRF_RT_REG_SZ, RegCloseKey, RegCreateKeyExW, RegDeleteTreeW,
     RegDeleteValueW, RegGetValueW, RegOpenKeyExW, RegSetValueExW,
 };
@@ -44,6 +44,46 @@ impl Registry {
 
     fn path(&self, key: &str) -> HSTRING {
         HSTRING::from(format!("{}{key}", self.base))
+    }
+
+    // Pytamy tylko o obecność wpisu. Lista sterownika może być dłuższa niż
+    // bufor list(), a błąd odczytu nie oznacza, że miejsce jest wolne.
+    fn driver_effects(&self, role: Role, device: &str) -> Result<bool> {
+        let key = self.path(&fx_key(role, device)?);
+        let name = HSTRING::from(place(role).composite);
+        let mut size = 0;
+        let result = unsafe {
+            RegGetValueW(
+                self.root,
+                &key,
+                &name,
+                RRF_RT_ANY,
+                None,
+                None,
+                Some(&mut size),
+            )
+        };
+        if result == ERROR_FILE_NOT_FOUND {
+            return Ok(false);
+        }
+        result
+            .ok()
+            .context("nie udało się sprawdzić efektów sterownika")?;
+        Ok(true)
+    }
+
+    fn check_effect_slot(&self, role: Role, device: &str) -> Result<()> {
+        if self.driver_effects(role, device)? {
+            match role {
+                Role::Channels => bail!(
+                    "sterownik wyjścia ma własny zestaw efektów. Wybierz inne wyjście w zakładce Miks. ChatMix działa bez osobnych korektorów"
+                ),
+                Role::Voice => bail!(
+                    "sterownik mikrofonu ma własny zestaw efektów. Wybierz inny mikrofon lub użyj wirtualnego kabla"
+                ),
+            }
+        }
+        Ok(())
     }
 
     fn text(&self, key: &str, name: &str) -> Option<String> {
@@ -243,13 +283,18 @@ pub fn is_on(role: Role, device: &str) -> bool {
     is_ours(role, current.as_ref())
 }
 
+/// Odczyt w tle podczas wykrywania urządzeń. Instalator z własnymi
+/// uprawnieniami sprawdza jeszcze raz przed zatrzymaniem dźwięku.
+pub fn has_driver_effects(role: Role, device: &str) -> bool {
+    Registry::system()
+        .driver_effects(role, device)
+        .unwrap_or(false)
+}
+
 /// Wpisy w rejestrze. Poprzedni efekt zapamiętujemy, zanim cokolwiek zmienimy.
 fn plug_in(registry: &Registry, role: Role, device: &str, library: &Path) -> Result<()> {
     let (fx, place, notes) = (fx_key(role, device)?, place(role), role.notes());
-    ensure!(
-        registry.list(&fx, place.composite).is_none(),
-        "sterownik tego urządzenia ma tu już własny zestaw efektów"
-    );
+    registry.check_effect_slot(role, device)?;
     if registry
         .text(notes, "Wyjscie")
         .is_some_and(|known| known != device)
@@ -441,27 +486,41 @@ fn remove_files() {
     }
 }
 
+// Zatrzymanie AudioEndpointBuilder przerywa także rozmowę na niezależnym
+// mikrofonie. Przy konflikcie nie wolno zatrzymać usług ani uruchomić
+// wycofywania instalacji, która jeszcze się nie rozpoczęła.
+fn install_if_compatible(
+    registry: &Registry,
+    role: Role,
+    device: &str,
+    install: impl FnOnce() -> Result<()>,
+) -> Result<()> {
+    registry.check_effect_slot(role, device)?;
+    install()
+}
+
 pub fn run(args: &[&str]) -> Result<()> {
     let registry = Registry::system();
     let install = |role, device: &str| {
-        fx_key(role, device)?;
-        ensure!(
-            env::current_exe()?.with_file_name(LIBRARY).is_file(),
-            "brakuje pliku {LIBRARY}"
-        );
-        let sid = account_sid()?;
-        with_audio_stopped(|| {
-            let done = put_files(&sid).and_then(|library| {
-                plug_in(&registry, role, device, &library)?;
-                registry.set_text(role.notes(), "SID", &sid)
-            });
-            // Efekt w innym, wcześniejszym urządzeniu zostaje.
-            let known = registry.text(role.notes(), "Wyjscie");
-            let ours = known.is_none_or(|known| known == device);
-            if done.is_err() && ours && unplug(&registry, role).is_ok_and(|last| last) {
-                remove_files();
-            }
-            done
+        install_if_compatible(&registry, role, device, || {
+            ensure!(
+                env::current_exe()?.with_file_name(LIBRARY).is_file(),
+                "brakuje pliku {LIBRARY}"
+            );
+            let sid = account_sid()?;
+            with_audio_stopped(|| {
+                let done = put_files(&sid).and_then(|library| {
+                    plug_in(&registry, role, device, &library)?;
+                    registry.set_text(role.notes(), "SID", &sid)
+                });
+                // Efekt w innym, wcześniejszym urządzeniu zostaje.
+                let known = registry.text(role.notes(), "Wyjscie");
+                let ours = known.is_none_or(|known| known == device);
+                if done.is_err() && ours && unplug(&registry, role).is_ok_and(|last| last) {
+                    remove_files();
+                }
+                done
+            })
         })
     };
     let remove = |role| {
@@ -481,7 +540,7 @@ pub fn run(args: &[&str]) -> Result<()> {
     };
     if let Err(error) = &result {
         let text = HSTRING::from(format!("Nie udało się: {error:#}."));
-        unsafe { MessageBoxW(None, &text, w!("SteelNgine"), MB_OK | MB_ICONERROR) };
+        unsafe { MessageBoxW(None, &text, w!("AudioNgine"), MB_OK | MB_ICONERROR) };
     }
     result
 }
@@ -579,6 +638,56 @@ mod tests {
         // Odinstalowanie bez instalacji niczego nie psuje.
         unplug(registry, OUT).unwrap();
         assert!(plug_in(registry, OUT, "bzdura", Path::new("x")).is_err());
+    }
+
+    #[test]
+    fn driver_conflict_never_enters_audio_shutdown_or_touches_the_other_effect() {
+        let copy = Copy::new("konflikt");
+        let registry = &copy.0;
+        for (blocked, id, active, other) in [
+            (OUT, DEVICE, Role::Voice, MIC),
+            (Role::Voice, MIC, OUT, DEVICE),
+        ] {
+            let library = Path::new(r"C:\test\effect.dll");
+            plug_in(registry, active, other, library).unwrap();
+            let active_key = fx_key(active, other).unwrap();
+            let blocked_key = fx_key(blocked, id).unwrap();
+            let list = place(blocked).composite;
+            registry.set_list(&blocked_key, list, MICROSOFT).unwrap();
+            let attempt = || {
+                install_if_compatible(registry, blocked, id, || {
+                    panic!("audio service must remain running")
+                })
+            };
+            assert!(attempt().is_err());
+            assert_eq!(
+                registry.list(&blocked_key, list).as_deref(),
+                Some(MICROSOFT)
+            );
+            assert_eq!(registry.text(blocked.notes(), "Wyjscie"), None);
+            assert_eq!(
+                registry.text(active.notes(), "Wyjscie").as_deref(),
+                Some(other)
+            );
+            assert!(is_ours(
+                active,
+                registry.text(&active_key, place(active).effect).as_ref()
+            ));
+            // A long driver chain must not look like a free slot.
+            registry
+                .set_list(&blocked_key, list, &vec![MICROSOFT; 50].join(";"))
+                .unwrap();
+            assert!(attempt().is_err());
+            registry.remove_value(&blocked_key, list).unwrap();
+            let mut ran = false;
+            install_if_compatible(registry, blocked, id, || {
+                ran = true;
+                Ok(())
+            })
+            .unwrap();
+            assert!(ran);
+            unplug(registry, active).unwrap();
+        }
     }
 
     #[test]

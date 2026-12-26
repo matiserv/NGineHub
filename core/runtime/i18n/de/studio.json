@@ -41,14 +41,14 @@
   "studio.confirm": "Bestätigen",
   "studio.channels": "RGB-Ausgänge",
   "studio.order": "Kanalreihenfolge",
-  "studio.desc": "Weichen die Farben von der Vorschau ab, ändere die Reihenfolge der an die Geräte gesendeten Kanäle.",
+  "studio.desc": "Wähle die Farbreihenfolge pro Gerät und Zone. Gib die LED-Anzahl je einstellbarem ARGB-Anschluss ein und übernimm die Längen.",
   "studio.global": "Standardreihenfolge",
-  "studio.inherit": "Standard",
+  "studio.inherit": "Wie Gerät",
   "studio.overrides": "Ausnahmen nach Gerätetyp",
   "studio.reset_overrides": "Ausnahmen löschen",
-  "studio.order_hint": "Änderungen gelten sofort. Ausnahmen haben Vorrang. Bei E1.31 folgt noch die DMX-Zuordnung.",
+  "studio.order_hint": "Änderungen gelten sofort. Öffne das Gerät für weitere Zonen. Feste Längen meldet der Treiber.",
   "studio.channels_error": "RGB-Ausgänge nicht lesbar. Prüfe rgb-channels.json und aktualisiere die Ansicht.",
   "studio.leds": "Einzelne LEDs",
   "studio.unknown": "Länge einstellen",
-  "studio.led_hint": "Klicke auf eine Beschriftung, um die ganze Zone zu färben. Unten kannst du einzelne LEDs wählen."
+  "studio.led_hint": "Klicke zum Färben einer Zone auf den Namen. Klicke unten auf LEDs oder ziehe über mehrere."
 }

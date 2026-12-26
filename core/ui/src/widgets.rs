@@ -1128,7 +1128,7 @@ fn parse_hex(text: &str) -> Option<Rgb> {
     (digits.len() == 6).then_some(Rgb((value >> 16) as u8, (value >> 8) as u8, value as u8))
 }
 
-fn swatches<P: 'static>(
+pub(crate) fn swatches<P: 'static>(
     id: &str,
     current: Rgb,
     cx: &mut Context<P>,
@@ -1205,7 +1205,7 @@ impl PanelNavigation {
 
 pub fn device_page(id: impl Into<SharedString>, content: impl IntoElement) -> gpui::Div {
     let id = id.into();
-    div().flex().size_full().child(scroll(
+    div().flex().size_full().child(crate::spatial::page_scroll(
         id.clone(),
         div().id(id).flex_1().min_w_0().min_h_0().child(content),
     ))
@@ -1226,7 +1226,7 @@ pub fn panel_layout(
         .font_family(BODY_FONT)
         .when(side.horizontal, |layout| layout.flex_col())
         .child(side.bar)
-        .child(scroll(
+        .child(crate::spatial::page_scroll(
             page.clone(),
             div().id(page).flex_1().min_w_0().min_h_0().child(content),
         ))
@@ -1331,7 +1331,15 @@ fn sections<T: Copy + PartialEq + 'static, P: 'static>(
     // Odtwarzamy tylko istniejącą zakładkę. Po zmianie listy urządzeń
     // zapamiętany indeks mógłby wskazać inny model. Panel aktualizujemy po renderze.
     if let Some(name) = crate::host::restored_section(cx)
-        && let Some(&(tab, ..)) = tabs.iter().find(|item| item.1 == name)
+        && let Some(&(tab, ..)) = tabs.iter().find(|item| item.1 == name).or_else(|| {
+            // Profile assignments share the native button tab when present.
+            if name == crate::bindings::SECTION {
+                tabs.iter()
+                    .find(|item| item.1 == ngine_core::device::Topic::Buttons.title())
+            } else {
+                None
+            }
+        })
         && tab != current
     {
         let panel = cx.weak_entity();

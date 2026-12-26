@@ -240,5 +240,7 @@
   "device.fans.running": "Wentylatorami steruje uruchomiony FanControl. NGineHub ich nie zmienia.",
   "device.fans.installed": "Masz FanControl, ale teraz nie działa. Uruchom go, żeby sterować wentylatorami.",
   "device.fans.missing": "NGineHub nie steruje wentylatorami. Ich obroty ustawisz w FanControl, osobnym darmowym programie.",
-  "device.fans.get": "Strona FanControl"
+  "device.fans.get": "Strona FanControl",
+  "device.preview": "Podgląd urządzenia",
+  "device.hide_preview": "Zamknij podgląd"
 }

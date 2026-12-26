@@ -93,10 +93,10 @@ VIAddVersionKey "LegalCopyright" ""
   "NGineHub und die Integrationen entfernen? Deine Profile und Einstellungen bleiben erhalten." \
   "Supprimer NGineHub et ses intégrations ? Vos profils et paramètres seront conservés."
 !insertmacro Text un.Audio \
-  "Systemowy efekt SteelNgine jest włączony. Jeśli chcesz go usunąć, anuluj i wyłącz efekt w panelu SteelNgine. Kontynuować bez usuwania efektu?" \
-  "A system-wide SteelNgine audio effect is active. To remove it, cancel and disable the effect in SteelNgine. Continue without removing it?" \
-  "Ein systemweiter SteelNgine-Audioeffekt ist aktiv. Zum Entfernen abbrechen und den Effekt in SteelNgine deaktivieren. Ohne Entfernen fortfahren?" \
-  "Un effet audio système de SteelNgine est actif. Pour le retirer, annulez et désactivez-le dans SteelNgine. Continuer sans le retirer ?"
+  "Systemowy efekt AudioNgine jest włączony. Jeśli chcesz go usunąć, anuluj i wyłącz efekt w panelu AudioNgine. Kontynuować bez usuwania efektu?" \
+  "A system-wide AudioNgine audio effect is active. To remove it, cancel and disable the effect in AudioNgine. Continue without removing it?" \
+  "Ein systemweiter AudioNgine-Audioeffekt ist aktiv. Zum Entfernen abbrechen und den Effekt in AudioNgine deaktivieren. Ohne Entfernen fortfahren?" \
+  "Un effet audio système de AudioNgine est actif. Pour le retirer, annulez et désactivez-le dans AudioNgine. Continuer sans le retirer ?"
 !insertmacro Text un.FileError \
   "Nie udało się usunąć wszystkich plików. Zamknij aplikacje korzystające z NGineHub i ponów odinstalowanie." \
   "Could not remove all files. Close applications using NGineHub and run the uninstaller again." \
@@ -107,6 +107,8 @@ VIAddVersionKey "LegalCopyright" ""
 ; użytkownika rekurencyjnie, bo są w nim też profile, kopie i dane urządzeń.
 !macro Payload Action
   !insertmacro ${Action} "nginehub.exe"
+  !insertmacro ${Action} "audiongine.exe"
+  !insertmacro ${Action} "audiongine-engine.exe"
   !insertmacro ${Action} "steelngine.exe"
   !insertmacro ${Action} "lifengine.exe"
   !insertmacro ${Action} "hyperngine.exe"
@@ -204,10 +206,12 @@ VIAddVersionKey "LegalCopyright" ""
 !macro StopApps LifeCommand
   ; Najpierw panele, żeby po zamknięciu silnika nie uruchomiły go ponownie.
   !insertmacro Stop "nginehub.exe" "--quit"
+  !insertmacro Stop "audiongine.exe" "--quit"
   !insertmacro Stop "steelngine.exe" "--quit"
   !insertmacro Stop "lifengine.exe" "--quit"
   !insertmacro Stop "hyperngine.exe" "--quit"
   !insertmacro RenamedLaunchers StopPanel
+  !insertmacro Stop "audiongine-engine.exe" "--quit"
   !insertmacro Stop "steelngine-engine.exe" "--quit"
   !insertmacro Stop "lifengine-engine.exe" "${LifeCommand}"
 !macroend
@@ -352,6 +356,7 @@ Section "NGineHub" SecApp
   CreateDirectory "$SMPROGRAMS\${APP}"
   CreateShortcut "$SMPROGRAMS\${APP}\${APP}.lnk" "$INSTDIR\nginehub.exe"
   CreateShortcut "$SMPROGRAMS\${APP}\SteelNgine.lnk" "$INSTDIR\steelngine.exe"
+  CreateShortcut "$SMPROGRAMS\${APP}\AudioNgine.lnk" "$INSTDIR\audiongine.exe"
   CreateShortcut "$SMPROGRAMS\${APP}\HyperNgine.lnk" "$INSTDIR\hyperngine.exe"
   CreateShortcut "$SMPROGRAMS\${APP}\LifeNgine.lnk" "$INSTDIR\lifengine.exe"
   CreateShortcut "$SMPROGRAMS\${APP}\GigaNgine.lnk" "$INSTDIR\gigangine.exe"
@@ -464,6 +469,7 @@ Section "Uninstall"
     Abort "$(un.FileError)"
   ${EndIf}
   !insertmacro RemoveAutostart "SteelNgine" '"$INSTDIR\steelngine-engine.exe"'
+  !insertmacro RemoveAutostart "AudioNgine" '"$INSTDIR\audiongine-engine.exe" --startup'
   !insertmacro RemoveAutostart "LifeNgine" '"$INSTDIR\lifengine-engine.exe"'
   !insertmacro RemoveAutostart "HyperNgine" '"$INSTDIR\hyperngine.exe" --tray'
   !insertmacro RemoveAutostart "${APP}" '"$INSTDIR\nginehub.exe" --tray'
@@ -485,6 +491,7 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\${APP}\AimNgine.lnk"
   Delete "$SMPROGRAMS\${APP}\${APP}.lnk"
   Delete "$SMPROGRAMS\${APP}\SteelNgine.lnk"
+  Delete "$SMPROGRAMS\${APP}\AudioNgine.lnk"
   Delete "$SMPROGRAMS\${APP}\LifeNgine.lnk"
   Delete "$SMPROGRAMS\${APP}\HyperNgine.lnk"
   Delete "$SMPROGRAMS\${APP}\GigaNgine.lnk"

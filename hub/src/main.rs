@@ -18,13 +18,25 @@ fn main() -> std::process::ExitCode {
     let mut arguments = std::env::args().skip(1);
     if arguments.next().as_deref() == Some("--only") {
         let id = arguments.next().unwrap_or_default();
+        #[cfg(windows)]
+        if id == "audiongine" {
+            return ngine_ui::standalone(&steelngine::AUDIO);
+        }
         return match INTEGRATIONS.iter().find(|entry| entry.id == id) {
             Some(entry) => ngine_ui::standalone(entry),
             None => std::process::ExitCode::FAILURE,
         };
     }
     #[cfg(windows)]
-    ngine_ui::game_profiles::register(&[steelngine::GAME_PROFILES, lifengine::GAME_PROFILES]);
+    ngine_ui::macro_page::register(&[lifengine::MACROS, steelngine::MACROS]);
+    #[cfg(windows)]
+    ngine_ui::register_audio(&steelngine::AUDIO, steelngine::start_saved_audio);
+    #[cfg(windows)]
+    ngine_ui::game_profiles::register(&[
+        steelngine::GAME_PROFILES,
+        steelngine::AUDIO_PROFILES,
+        lifengine::GAME_PROFILES,
+    ]);
     ngine_ui::run(INTEGRATIONS, Some(home::mount))
 }
 

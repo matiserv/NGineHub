@@ -144,6 +144,11 @@ impl Memory {
         // układ bitów jest poprawną wartością atomową.
         unsafe { &*self.view.Value.cast() }
     }
+
+    fn effect_alive(&self) -> bool {
+        let block = self.block();
+        block.session.load(Relaxed) != 0 && fresh(block.effect.load(Relaxed))
+    }
 }
 
 impl Drop for Memory {
@@ -277,17 +282,40 @@ pub struct Line {
 impl Line {
     /// Udaje się dopiero, gdy ktoś choć raz włączył mikrofon.
     pub fn open(name: &str) -> Option<Self> {
-        Some(Self {
-            memory: Memory::open(name).ok()?,
+        Some(Self::new(Memory::open(name).ok()?))
+    }
+
+    fn new(memory: Memory) -> Self {
+        Self {
+            memory,
             session: 0,
             read: 0,
-        })
+        }
     }
 
     /// Czy mikrofon właśnie pracuje.
     pub fn is_live(&self) -> bool {
-        let block = self.memory.block();
-        block.session.load(Relaxed) != 0 && fresh(block.effect.load(Relaxed))
+        self.memory.effect_alive()
+    }
+
+    /// Odczyt w trybie awaryjnym nie zgłasza gotowości do obróbki głosu.
+    pub fn available(name: &str) -> bool {
+        Memory::open(name).is_ok_and(|memory| memory.effect_alive())
+    }
+
+    /// Po restarcie Windows Audio stary uchwyt silnika może jako jedyny
+    /// utrzymywać nazwę zajętą. Nowy efekt musi sam utworzyć swoją pamięć.
+    pub fn refresh(slot: &mut Option<Self>, name: &str) {
+        if let Some(line) = slot {
+            if line.is_live() {
+                return;
+            }
+            *slot = None;
+        } else if let Ok(memory) = Memory::open(name)
+            && memory.effect_alive()
+        {
+            *slot = Some(Self::new(memory));
+        }
     }
 
     /// Ile razy silnik nie zdążył.
@@ -370,6 +398,34 @@ mod tests {
             served += 1;
         }
         served
+    }
+
+    #[test]
+    fn stale_voice_line_releases_its_name_and_reconnects_to_new_effect() {
+        let name = name("restart");
+        let owner = Memory::create(&name).unwrap();
+        owner.block().session.store(1, Release);
+        owner.block().effect.store(now(), Relaxed);
+        let mut line = None;
+        Line::refresh(&mut line, &name);
+        assert!(line.is_some());
+        owner
+            .block()
+            .effect
+            .store(now().wrapping_sub(2 * SILENCE), Relaxed);
+        drop(owner);
+        assert!(!Line::available(&name));
+        assert!(Memory::create(&name).is_err());
+        Line::refresh(&mut line, &name);
+        assert!(line.is_none());
+        // Nowy proces efektu może założyć swój kanał pod tą samą nazwą.
+        let mut effect = Exchange::join(&name).unwrap();
+        assert!(Line::available(&name));
+        Line::refresh(&mut line, &name);
+        let line = line.as_mut().unwrap();
+        serve(line);
+        effect.run(&mut ramp(0, 480), 2);
+        assert_eq!(serve(line), 1);
     }
 
     #[test]

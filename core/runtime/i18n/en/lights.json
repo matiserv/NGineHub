@@ -7,7 +7,7 @@
   "lights.outputs_fusion": "The driver reports five channels. Enable only the ones that control lights on your card.",
   "lights.outputs_off": "All zones are off. Enable them in Settings → RGB zones.",
   "lights.outputs_error": "Could not save RGB zone settings.",
-  "lights.outputs_logo": "The GIGABYTE logo uses channel 5 by default. You can enable other channels for a different card revision.",
+  "lights.outputs_logo": "The strip on channel 5 is active by default. Enable other channels if your board differs.",
   "lights.fire": "Flame tips",
   "lights.foam": "Foam",
   "lights.raindrop": "Drop tip",
@@ -49,7 +49,7 @@
   "lights.eraser": "Eraser",
   "lights.clear": "Clear",
   "lights.paint_keys": "Click a key or drag across several. Your colour covers the effect.",
-  "lights.paint_zones": "Click a glowing spot on the drawing. Your colour covers the effect.",
+  "lights.paint_zones": "Pick a colour and click a zone or its name. Erase to restore the effect.",
   "lights.saved": "Changes are saved right away. The effect works while NGineHub is running.",
   "lights.onboard": "In device memory",
   "lights.onboard_only": "This model does not accept live colours. It only has the effects stored in it.",
@@ -59,5 +59,10 @@
   "lights.all_keys": "All",
   "lights.not_saved": "The look could not be saved. The program will try again on the next change.",
   "lights.loose": "Other LEDs",
-  "lights.shared": "Shared RGB controls this device now. The effect chosen here returns when you turn it off."
+  "lights.shared": "Shared RGB controls this device now. The effect chosen here returns when you turn it off.",
+  "lights.strip": "Light strip",
+  "lights.start": "Start painting",
+  "lights.start_hint": "Start with a dark background or pick an effect below.",
+  "lights.fill": "Entire device",
+  "lights.undo": "Undo"
 }

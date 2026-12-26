@@ -138,7 +138,7 @@ impl Connection {
         let repaint = self.repainted && question.writes();
         if repaint {
             // Zerwane połączenie wykryje samo pytanie i odpowie panelowi.
-            let still = question.still.map(|rgb| self.shown.order().color(rgb));
+            let still = question.still.map(|rgb| self.shown.order().base.color(rgb));
             let _ = line.send_all(&resting(self.profile, still));
         }
         question.answer(&mut line);

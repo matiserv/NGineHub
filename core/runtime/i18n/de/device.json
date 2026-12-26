@@ -240,5 +240,7 @@
   "device.fans.running": "FanControl läuft und steuert die Lüfter. NGineHub ändert sie nicht.",
   "device.fans.installed": "FanControl ist installiert, läuft aber nicht. Starte es, um die Lüfter zu steuern.",
   "device.fans.missing": "NGineHub steuert keine Lüfter. Ihre Drehzahl stellst du in FanControl ein, einem separaten kostenlosen Programm.",
-  "device.fans.get": "FanControl-Website"
+  "device.fans.get": "FanControl-Website",
+  "device.preview": "Gerätevorschau",
+  "device.hide_preview": "Vorschau schließen"
 }

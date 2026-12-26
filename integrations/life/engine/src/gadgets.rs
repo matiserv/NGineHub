@@ -366,7 +366,9 @@ impl Worker {
             if let Some(f) = &mut frame {
                 ngine_core::lights::outputs::current().mask_native(&light.key, &mut f.zones);
             }
-            let wire = frame.as_ref().map(|f| channels.order(element).frame(f));
+            let wire = frame
+                .as_ref()
+                .map(|f| channels.mapping(element, &light.key).frame(f));
             let shown = session.show_frame(wire.as_deref());
             let frame = frame.filter(|_| shown).unwrap_or_default();
             light.preview.publish(&frame);

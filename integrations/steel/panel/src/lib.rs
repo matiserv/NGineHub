@@ -32,6 +32,31 @@ pub const GAME_PROFILES: Source = Source {
         Ok(config
             .profiles
             .into_iter()
+            .filter_map(|mut p| {
+                let sound_only = p.game_eq.take().is_some()
+                    && p.lighting.is_none()
+                    && p.dpi.is_none()
+                    && p.other_dpi.is_empty()
+                    && !p.macros_off;
+                (!sound_only).then(|| game_summary(p, false))
+            })
+            .collect())
+    },
+};
+
+pub const AUDIO_PROFILES: Source = Source {
+    id: AUDIO.id,
+    kind: DeviceKind::Speakers,
+    section: "Gry",
+    read: || {
+        use steelngine_core::config::Config;
+        let config = read_config::<Config>(&Config::audio_path())?.or_else(Config::previous_audio);
+        let Some(config) = config else {
+            return Ok(Vec::new());
+        };
+        Ok(config
+            .profiles
+            .into_iter()
             .map(|p| game_summary(p, config.audio_enabled))
             .collect())
     },
@@ -83,6 +108,43 @@ fn game_summary(p: steelngine_core::config::GameProfile, audio_enabled: bool) ->
     }
 }
 
+/// AudioNgine has its own launcher, IPC endpoint and configuration. It is
+/// registered as a system service rather than a USB hardware vendor.
+pub static AUDIO: Integration = Integration {
+    id: "audiongine",
+    name: "AudioNgine",
+    vendor: "NGineHub",
+    icon: Icon::Volume,
+    accent: ngine_core::badge::Badge::Microphone.accent(),
+    description: || ngine_core::t!("steel.audio.hint"),
+    mount: |_, nav, cx| ngine_ui::audio_page(std::slice::from_ref(&AUDIO), nav, cx),
+    startup: Some(steelngine_core::AUDIO_STARTUP),
+    devices: &[],
+    detect: |_| Vec::new(),
+    rgb: None,
+    input_profiles: false,
+    game_events: false,
+    sound: Some(panel::sound),
+    settings: None,
+    batteries: None,
+    artwork: &[],
+    background: None,
+    isolated: steelngine_core::ipc::is_apart,
+};
+
+pub fn start_saved_audio() {
+    if !steelngine_core::ipc::is_apart() {
+        std::thread::spawn(|| {
+            if steelngine_core::config::Config::audio_requested() {
+                ngine_ui::link::ensure_engine(
+                    steelngine_core::ipc::connect_audio,
+                    "audiongine-engine.exe",
+                );
+            }
+        });
+    }
+}
+
 pub const INTEGRATION: Integration = Integration {
     id: "steelngine",
     name: "SteelNgine",
@@ -104,9 +166,9 @@ pub const INTEGRATION: Integration = Integration {
     rgb: Some(ngine_ui::RgbSupport::Engine(|| {
         ngine_ui::link::ensure_engine(steelngine_core::ipc::connect, "steelngine-engine.exe")
     })),
-    input_profiles: false,
+    input_profiles: cfg!(windows),
     game_events: true,
-    sound: Some(panel::sound),
+    sound: None,
     settings: Some(panel::settings),
     batteries: Some(|_| Box::new(battery::read)),
     artwork: art::ALL,
@@ -241,3 +303,8 @@ mod tests {
         assert!(identify(0x1038, 0xffff, "a".into()).is_none());
     }
 }
+
+pub const MACROS: ngine_ui::macro_page::Source = ngine_ui::macro_page::Source {
+    id: INTEGRATION.id,
+    mount: panel::macro_page,
+};

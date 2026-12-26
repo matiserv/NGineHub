@@ -49,6 +49,13 @@ pub enum Event {
     HeadsetLamp(Present),
     /// Panel się połączył i czeka na wiadomości.
     Joined(SyncSender<Update>),
+    Left,
+    DialClient(bool),
+    DialValue(
+        (u8, u8),
+        Option<steelngine_core::nova::NovaState>,
+        Option<steelngine_core::family::HeadsetState>,
+    ),
     Panel(Command),
     /// Pytanie o ustawienia urządzenia i kolejka tego, kto je zadał.
     Ask(Request, SyncSender<Update>),
@@ -111,6 +118,8 @@ pub struct App {
     audio_epoch: u64,
     hardware_mix: (u8, u8),
     dial_enabled: bool,
+    clients: usize,
+    dial_clients: usize,
     mic_preview: bool,
     station: Sender<station::Command>,
     keyboard: Sender<keyboard::Command>,
@@ -122,7 +131,7 @@ pub struct App {
     scene: Scene,
     mouse_applied: BTreeMap<u64, Mouse>,
     mouse_at: Option<Instant>,
-    runner: Runner,
+    runner: Option<Runner>,
     keys: Keys,
     /// Wciśnięty klawisz rozmowy.
     talking: bool,
@@ -221,7 +230,7 @@ impl Defaults {
 pub fn run(server: Server, inbox: Receiver<Event>, events: Sender<Event>, tray: tray::Handle) {
     wasapi::init_thread();
     listen(server, events.clone());
-    if !steelngine_core::ipc::is_apart() {
+    if crate::audio() && !steelngine_core::ipc::is_apart() {
         crate::chatmix::listen(events.clone());
     }
     let mut app = App::new(events, tray);
@@ -259,8 +268,14 @@ fn listen(server: Server, events: Sender<Event>) {
             });
             let events = events.clone();
             thread::spawn(move || {
+                let mut dial = false;
                 while let Ok(Some(command)) = rx.recv::<Command>() {
                     let event = match command {
+                        Command::MonitorDial if !crate::audio() && !dial => {
+                            dial = true;
+                            Event::DialClient(true)
+                        }
+                        Command::MonitorDial => continue,
                         Command::Device(request) => Event::Ask(request, queue.clone()),
                         command => Event::Panel(command),
                     };
@@ -268,6 +283,10 @@ fn listen(server: Server, events: Sender<Event>) {
                         return;
                     }
                 }
+                if dial {
+                    let _ = events.send(Event::DialClient(false));
+                }
+                let _ = events.send(Event::Left);
             });
         }
     });
@@ -297,7 +316,11 @@ fn first_config() -> Config {
 
 impl App {
     fn new(events: Sender<Event>, tray: tray::Handle) -> Self {
-        let path = Config::path();
+        let path = if crate::audio() {
+            Config::audio_path()
+        } else {
+            Config::path()
+        };
         let known = Config::load(&path);
         let save_at = known.is_none().then(Instant::now);
         // Nieczytelnych ustawień nie nadpisujemy bez śladu.
@@ -305,12 +328,20 @@ impl App {
             let _ = std::fs::copy(&path, path.with_extension("json.uszkodzone"));
         }
         let config = known.unwrap_or_else(|| {
-            if !path.exists()
-                && let Some(old) = Config::legacy(&path)
-            {
-                return old;
+            if crate::audio() {
+                if !path.exists()
+                    && let Some(config) = Config::previous_audio()
+                {
+                    return config;
+                }
+                first_config()
+            } else {
+                Config::legacy(&path).unwrap_or_else(|| Config {
+                    audio_enabled: false,
+                    hardware_only: true,
+                    ..Default::default()
+                })
             }
-            first_config()
         });
 
         let send = |events: &Sender<Event>| {
@@ -319,22 +350,46 @@ impl App {
         };
         let state = State {
             chatmix: (100, 100),
-            gg_running: system::gg_running(),
+            gg_running: !crate::audio() && system::gg_running(),
             ..Default::default()
         };
+        // An audio-only process has no HID, lighting, OLED or GameSense workers.
+        fn hardware<T>(
+            workers: &mut Vec<JoinHandle<()>>,
+            start: impl FnOnce() -> (Sender<T>, JoinHandle<()>),
+        ) -> Sender<T> {
+            if crate::audio() {
+                return std::sync::mpsc::channel().0;
+            }
+            let (tx, worker) = start();
+            workers.push(worker);
+            tx
+        }
+        let mut threads = Vec::new();
         let emit = send(&events);
-        let (station, station_thread) = station::spawn(move |e| emit(Event::Station(e)));
+        let station = hardware(&mut threads, || {
+            station::spawn(move |e| emit(Event::Station(e)))
+        });
         let emit = send(&events);
-        let (keyboard, keyboard_thread) = keyboard::spawn(move |on| emit(Event::Keyboard(on)));
+        let keyboard = hardware(&mut threads, || {
+            keyboard::spawn(move |on| emit(Event::Keyboard(on)))
+        });
         let emit = send(&events);
-        let (mouse, mouse_thread) = mouse::spawn(move |e| emit(Event::Mouse(e)));
+        let mouse = hardware(&mut threads, || {
+            mouse::spawn(move |e| emit(Event::Mouse(e)))
+        });
         let emit = send(&events);
-        let (lamp, lamp_thread) = lamp::spawn(move |on| emit(Event::Lamp(on)));
+        let lamp = hardware(&mut threads, || {
+            lamp::spawn(move |on| emit(Event::Lamp(on)))
+        });
         let emit = send(&events);
-        let (headset_lamp, headset_lamp_thread) =
-            headset_lamp::spawn(move |on| emit(Event::HeadsetLamp(on)));
+        let headset_lamp = hardware(&mut threads, || {
+            headset_lamp::spawn(move |on| emit(Event::HeadsetLamp(on)))
+        });
         let emit = send(&events);
-        let (headset, headset_thread) = headset::spawn(move |e| emit(Event::Headset(e)));
+        let headset = hardware(&mut threads, || {
+            headset::spawn(move |e| emit(Event::Headset(e)))
+        });
         let games = Arc::new(Mutex::new(GameSense::default()));
         let typing = Arc::new(Typing::default());
         let scene = scene(&config, &state);
@@ -343,12 +398,15 @@ impl App {
             mouse: mouse.clone(),
             lamp: lamp.clone(),
         };
-        let (lights, lights_thread) =
-            lights::spawn(outputs, games.clone(), typing.clone(), scene.clone());
-        let emit = send(&events);
-        let runner = Runner::new(move |signal| emit(Event::Keys(signal)));
+        let (lights, lights_thread) = if crate::audio() {
+            (std::sync::mpsc::channel().0, None)
+        } else {
+            let (tx, worker) = lights::spawn(outputs, games.clone(), typing.clone(), scene.clone());
+            (tx, Some(worker))
+        };
+        let runner = None;
         let wanted = Arc::new(Wanted::default());
-        let watcher = watch::spawn(wanted.clone(), events.clone());
+        threads.push(watch::spawn(wanted.clone(), events.clone()));
 
         Self {
             config,
@@ -360,6 +418,8 @@ impl App {
             audio_epoch: 0,
             hardware_mix: (100, 100),
             dial_enabled: false,
+            clients: 0,
+            dial_clients: 0,
             mic_preview: false,
             station,
             keyboard,
@@ -398,16 +458,8 @@ impl App {
             events,
             tray,
             tray_status: None,
-            threads: vec![
-                station_thread,
-                keyboard_thread,
-                mouse_thread,
-                lamp_thread,
-                headset_lamp_thread,
-                headset_thread,
-                watcher,
-            ],
-            lights_thread: Some(lights_thread),
+            threads,
+            lights_thread,
         }
     }
 
@@ -503,7 +555,34 @@ impl App {
                     self.apply();
                 }
             }
+            Event::Left => {
+                self.clients = self.clients.saturating_sub(1);
+                if self.clients == 0 {
+                    self.panels.clear();
+                    self.viewing = false;
+                    self.preview_mic(false);
+                    self.want();
+                    if crate::audio() && !self.config.audio_enabled {
+                        let _ = self.events.send(Event::Quit);
+                    }
+                }
+            }
+            Event::DialClient(on) if !crate::audio() => {
+                self.dial_clients = if on {
+                    self.dial_clients + 1
+                } else {
+                    self.dial_clients.saturating_sub(1)
+                };
+                self.apply();
+            }
+            Event::DialValue(mix, nova, headset) if crate::audio() && self.dial_enabled => {
+                self.state.nova = nova;
+                self.state.headset = headset;
+                self.turn_dial(mix);
+            }
+            Event::DialClient(_) | Event::DialValue(..) => {}
             Event::Joined(panel) => {
+                self.clients += 1;
                 let _ = panel.try_send(Update::Config(Box::new(self.config.clone())));
                 let _ = panel.try_send(Update::State(Box::new(self.state.clone())));
                 self.panels.push(panel);
@@ -595,7 +674,11 @@ impl App {
             return;
         }
         self.hardware_mix = raw;
-        self.set_mix(self.config.chatmix(raw));
+        self.set_mix(if crate::audio() {
+            self.config.chatmix(raw)
+        } else {
+            raw
+        });
     }
 
     fn set_mix(&mut self, mix: (u8, u8)) {
@@ -705,7 +788,7 @@ impl App {
                 self.apply();
             }
             // Takie pytania oddziela już wątek połączenia.
-            Command::Device(_) => {}
+            Command::Device(_) | Command::MonitorDial => {}
             Command::ImportSonar => {
                 if sonar::import(&sonar::database(), &mut self.config).is_ok() {
                     self.config_changed_here();
@@ -859,12 +942,18 @@ impl App {
     }
 
     fn software_muted(&self) -> bool {
-        self.config.audio_enabled
+        crate::audio()
+            && self.config.audio_enabled
             && (self.config.mic.muted || (self.config.has_push_to_talk() && !self.talking))
     }
 
     /// Włącza tylko te odczyty, z których ktoś korzysta.
     fn want(&mut self) {
+        if crate::audio() {
+            self.hears = self.viewing;
+            spectrum::prefer(self.config.channels.output.clone());
+            return;
+        }
         let needs = display::needs(&self.config, &self.state);
         self.wanted
             .music
@@ -926,13 +1015,27 @@ impl App {
     }
 
     fn update_audio(&mut self, config: &Config) {
-        let dial = config.audio_enabled && config.channels.mix_source == ChatMixSource::Dial;
+        let dial = if crate::audio() {
+            config.audio_enabled && config.channels.mix_source == ChatMixSource::Dial
+        } else {
+            self.dial_clients > 0
+        };
         if self.dial_enabled != dial {
             self.dial_enabled = dial;
             self.hardware_mix = (100, 100);
             let _ = self.station.send(station::Command::Dial(dial));
             let _ = self.headset.send(headset::Command::Dial(dial));
         }
+        if !crate::audio() {
+            self.state.chatmix = self.hardware_mix;
+            return;
+        }
+        if !dial {
+            self.state.nova = None;
+            self.state.headset = None;
+            self.hardware_mix = (100, 100);
+        }
+        self.wanted.dial.store(dial, Relaxed);
         let mix = config.chatmix(self.hardware_mix);
         if mix != self.state.chatmix && config.audio_enabled {
             self.display.dial_moved();
@@ -974,25 +1077,47 @@ impl App {
             self.mouse_at = Some(Instant::now() + SETTLE);
         }
         let keys = Keys {
-            macros: config.macros.clone(),
+            macros: if crate::audio() {
+                Vec::new()
+            } else {
+                config.macros.clone()
+            },
             // Wyłączony moduł nie rezerwuje klawiszy w Windows ani nie
             // wymusza częstego sprawdzania stanu Push-to-Talk.
             shortcuts: config
                 .shortcuts
                 .iter()
-                .filter(|s| config.audio_enabled || s.action == Action::NextPage)
+                .filter(|s| {
+                    if crate::audio() {
+                        config.audio_enabled && s.action != Action::NextPage
+                    } else {
+                        s.action == Action::NextPage
+                    }
+                })
                 .cloned()
                 .collect(),
         };
         if keys != self.keys {
             self.keys = keys.clone();
-            self.runner.set(keys);
+            if keys == Keys::default() {
+                self.runner = None;
+            } else {
+                let events = self.events.clone();
+                self.runner
+                    .get_or_insert_with(|| {
+                        Runner::new(move |signal| drop(events.send(Event::Keys(signal))))
+                    })
+                    .set(keys);
+            }
         }
         self.want();
         self.serve_games();
     }
 
     fn serve_games(&mut self) {
+        if crate::audio() {
+            return;
+        }
         use ngine_core::desk::SyncMode;
         let profile = self.sync_profile.current();
         let shared = profile.enabled
@@ -1108,6 +1233,20 @@ impl App {
             self.meters_at = now + METERS;
             self.meters = graph.meters();
         }
+        if crate::audio() {
+            if metered && !self.panels.is_empty() {
+                self.broadcast(Update::Meters(self.meters.clone()));
+            }
+            if self.viewing && !self.panels.is_empty() {
+                self.broadcast(Update::Live(Box::new(self.live())));
+                return Duration::from_millis(40);
+            }
+            return if self.graph.is_some() && !self.panels.is_empty() {
+                METERS
+            } else {
+                SETTLE
+            };
+        }
         let active = display::Active::new(&self.config, &self.state);
         let live = self.live();
         let games = self.games.clone();
@@ -1218,9 +1357,10 @@ impl App {
             connected: worn.is_some(),
             battery: worn.and_then(|w| Some((w.battery?, w.charging))),
             mouse: self.state.mouse_battery,
-            audio_enabled: self.config.audio_enabled,
-            muted: self.config.audio_enabled && self.config.mic.muted,
-            push_to_talk: self.config.audio_enabled
+            audio_enabled: crate::audio() && self.config.audio_enabled,
+            muted: crate::audio() && self.config.audio_enabled && self.config.mic.muted,
+            push_to_talk: crate::audio()
+                && self.config.audio_enabled
                 && self.config.has_push_to_talk()
                 && !self.talking,
             hardware_muted: worn.is_some_and(|w| w.muted),
@@ -1281,6 +1421,8 @@ fn is_user_program(exe: &str) -> bool {
         "hyperngine",
         "steelngine",
         "steelngine-engine",
+        "audiongine",
+        "audiongine-engine",
         "explorer",
         "searchhost",
         "startmenuexperiencehost",

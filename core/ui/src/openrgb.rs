@@ -114,7 +114,7 @@ enum Event {
     Package(OpenRgbPackage),
     Link,
     /// Zmieniła się lista kontrolerów, a z nią urządzenia na stronie.
-    Devices,
+    Devices(Family),
 }
 
 #[derive(Clone, Default)]
@@ -161,9 +161,9 @@ impl Sessions {
                         }
                     }
                     Event::Link => cx.set_global(Changed),
-                    Event::Devices => {
+                    Event::Devices(family) => {
                         cx.set_global(Changed);
-                        crate::device_panel::reload(cx);
+                        crate::device_panel::refresh_family(family, true, cx);
                     }
                 });
             }

@@ -71,7 +71,7 @@ impl Panel {
             element: Element::Motherboard,
             artwork: self.artwork,
             lights_only: self.light.has_hidden_outputs(),
-            gpu_logo: None,
+            gpu_strip: None,
             accent: stage::UNLIT,
             lights: Vec::with_capacity(zones.len()),
             width,
@@ -108,6 +108,9 @@ impl Panel {
             cx,
             |panel, (index, start, count), _| {
                 if !panel.select_output_alias(index) {
+                    if count > 1 {
+                        panel.light.zone_detail = Some((index, 0));
+                    }
                     panel.light.paint_range(start, count);
                 }
             },
@@ -182,16 +185,39 @@ impl Panel {
                 .get(index)
                 .copied()
                 .unwrap_or(stage::UNLIT);
-            leds = leds.child(tile_content(
+            use gpui::StatefulInteractiveElement;
+            let led = tile_box(
                 self.id(format_args!("diode-{index}")),
+                self.light.look.zones.contains_key(&(index as u16)),
+                cx,
+            )
+            .child(
                 row()
                     .gap_2()
                     .child(div().size(px(14.)).rounded_full().bg(rgb(hex(color))))
                     .child((n + 1).to_string()),
-                self.light.look.zones.contains_key(&(index as u16)),
-                cx,
-                move |view, _| view.pick_zone(index),
-            ));
+            )
+            .on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(move |v, _, _, cx| {
+                    v.light.begin_stroke();
+                    v.pick_zone(index);
+                    cx.notify();
+                }),
+            )
+            .on_mouse_move(cx.listener(move |v, event: &gpui::MouseMoveEvent, _, cx| {
+                if v.light.painting() && event.pressed_button == Some(gpui::MouseButton::Left) {
+                    v.pick_zone(index);
+                    cx.notify();
+                }
+            }))
+            .on_click(cx.listener(move |v, event: &gpui::ClickEvent, _, cx| {
+                if matches!(event, gpui::ClickEvent::Keyboard(_)) {
+                    v.pick_zone(index);
+                    cx.notify();
+                }
+            }));
+            leds = leds.child(led);
         }
         Some(panel.child(leds))
     }

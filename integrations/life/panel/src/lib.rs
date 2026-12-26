@@ -86,7 +86,7 @@ pub const INTEGRATION: Integration = Integration {
     mount: |tab, _, cx| panel::mount(tab, cx),
     startup: Some(lifengine_core::STARTUP),
     rgb: Some(ngine_ui::RgbSupport::Engine(link::ensure_lights)),
-    input_profiles: false,
+    input_profiles: cfg!(windows),
     game_events: false,
     sound: None,
     settings: Some(panel::settings),
@@ -112,3 +112,8 @@ pub fn catalogue() -> Vec<Listed> {
     });
     wheels.chain(products).collect()
 }
+
+pub const MACROS: ngine_ui::macro_page::Source = ngine_ui::macro_page::Source {
+    id: INTEGRATION.id,
+    mount: panel::macro_page,
+};

@@ -156,6 +156,7 @@ fn nothing_outside_the_allow_list_can_be_written() {
         Command::Interval(1),
         Command::Zones(&[[1; 4]]),
         Command::Strip(&[[1; 3]]),
+        Command::ThreeZones([[1; 3]; 3]),
         Command::Part(1, &[1; 60]),
         Command::ShowPart(Channel::Blue),
     ];
@@ -175,6 +176,7 @@ fn nothing_outside_the_allow_list_can_be_written() {
             Command::LightsToProgram(_) => &[0x07, 0x05],
             Command::Interval(_) => &[0x07, 0x0a],
             Command::Zones(_) | Command::Strip(_) => &[0x07, 0x22],
+            Command::ThreeZones(_) => &[0x07, 0x25],
             Command::Part(..) => &[0x7f],
             Command::ShowPart(_) => &[0x07, 0x28],
         };

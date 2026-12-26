@@ -32,7 +32,7 @@ pub const INTEGRATION: Integration = Integration {
     mount: |tab, _, cx| hardware::mount(&INTEGRATION, DEVICES, keyboards, tab, Vec::new(), cx),
     startup: None,
     rgb: Some(ngine_ui::RgbSupport::Controller(DEVICES)),
-    input_profiles: false,
+    input_profiles: cfg!(windows),
     game_events: false,
     sound: None,
     settings: None,

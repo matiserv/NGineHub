@@ -1,24 +1,18 @@
 # SteelNgine
 
 The NGineHub integration for SteelSeries headsets, mice, keyboards, mouse pads, microphones, and speakers.
-The audio module also works with microphones from other manufacturers. Select **SteelNgine** in the hub.
+On Windows, open **Audio** in NGineHub or launch **AudioNgine** with `audiongine.exe` and turn on **Audio module**. The mixer, microphone processing, EQ, audio profiles and shortcuts run in `audiongine-engine.exe`. New installations start with audio off. The first launch imports audio settings from `steelngine.json` into `audiongine.json` beside the executable. The hub resumes audio only if you left it enabled. The physical ChatMix dial uses SteelNgine for compatible SteelSeries hardware. The software slider works independently.
 
-The same Windows release files are used to run the integration separately.
-
-- `steelngine.exe` starts `nginehub.exe --only steelngine` in a separate window and enables the engine.
-- `steelngine-engine.exe` runs in the background and has an icon in the tray. It handles the knob, microphone,
-  lighting, screens, and macros, even after closing the window.
-- `steelngine_effect.dll` contains two optional Windows effects for separate Game and Chat equalizers and microphone noise reduction.
-
-Settings for both modes are located next to the app in `steelngine.json`. The older file
-`ustawienia.json` is read during migration if it contains the `channels` and `mic` sections specific to SteelNgine.
+- `steelngine.exe` opens the SteelSeries hardware panel.
+- `steelngine-engine.exe` manages HID devices, lighting, OLED displays, hardware keys and macros.
+- `steelngine_effect.dll` retains its name so installed Windows effects keep working. AudioNgine manages separate Game and Chat equalizers and microphone noise reduction.
 
 ## First steps
 
 1. Close SteelSeries GG and disable its automatic startup. Both apps control the same devices.
 2. Select your headset as the output in Discord. Sonar outputs disappear when GG closes.
 3. Enable **Audio module** in the **Mixer** tab. Assign each app to Game or Chat, set its volume and try the headset dial.
-4. In the **App** tab, enable **Separate EQs without added latency** for separate Game and Chat curves.
+4. In **Audio → EQ**, enable **Separate EQs without added latency** on a compatible output for separate Game and Chat curves.
 5. On the **Microphone** tab, enable processing on the mic so other apps receive clean audio from your usual input. Disable Krisp in Discord. You can also use a virtual cable as described below.
 
 ## Audio Paths and Latency
@@ -211,7 +205,7 @@ Closing the engine restores per-app volumes, the base station screen and keyboar
   `steelngine-engine.awaria.txt` next to it.
 - The engine draws lighting effects live, so upon closing, the devices return to effects
   from their own memory. The mouse only does this after being reconnected.
-- Macros work only while the engine is running and will not trigger with Shift, Ctrl, or Alt pressed.
+- Open **Macros → SteelNgine** in the hub to edit software macros. The running SteelNgine engine handles the configured key or mouse button with the selected Ctrl, Alt and Shift modifiers. Mouse triggers keep their normal action. Use **Audio → Shortcuts** for mixer and microphone controls.
 - GameSense icons are not drawn; instead of the full GoLisp language, only references
   to event fields work.
 

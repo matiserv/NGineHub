@@ -33,6 +33,7 @@ pub struct Wanted {
     pub music: AtomicBool,
     pub stats: AtomicBool,
     pub stop: AtomicBool,
+    pub dial: AtomicBool,
     /// Odczytaj listę urządzeń od razu.
     pub devices: AtomicBool,
 }
@@ -41,15 +42,19 @@ pub fn spawn(wanted: Arc<Wanted>, events: Sender<Event>) -> JoinHandle<()> {
     thread::spawn(move || {
         wasapi::init_thread();
         let mut now = Snapshot::default();
+        let mut dial = Dial::default();
         let (mut player, mut monitor) = (None, None);
         for turn in 0u32.. {
             // Wracające słuchawki mają się pojawić od razu, a nie po chwili.
             let asked = wanted.devices.swap(false, Relaxed);
-            if asked || turn.is_multiple_of(2) {
+            if crate::audio() {
+                dial.update(wanted.dial.load(Relaxed), &events);
+            }
+            if crate::audio() && (asked || turn.is_multiple_of(2)) {
                 now.outputs = wasapi::outputs().unwrap_or_default();
                 now.inputs = wasapi::inputs().unwrap_or_default();
             }
-            if asked || turn.is_multiple_of(5) {
+            if !crate::audio() && (asked || turn.is_multiple_of(5)) {
                 now.gg_running = system::gg_running();
                 now.unknown = crate::devices::unknown();
             }
@@ -79,4 +84,79 @@ pub fn spawn(wanted: Arc<Wanted>, events: Sender<Event>) -> JoinHandle<()> {
             }
         }
     })
+}
+
+/// The optional dial stays with the single HID owner. A pipe disconnect
+/// releases the dial even if the AudioNgine process crashes.
+#[derive(Default)]
+struct Dial {
+    connection: Option<(steelngine_core::ipc::Sender, JoinHandle<()>)>,
+    tried: bool,
+    probe_at: Option<std::time::Instant>,
+}
+
+impl Dial {
+    fn update(&mut self, wanted: bool, events: &Sender<Event>) {
+        use steelngine_core::{Command, Update, ipc};
+        if !wanted {
+            self.close();
+            self.tried = false;
+            self.probe_at = None;
+            return;
+        }
+        if let Some((_, reader)) = &self.connection {
+            if !reader.is_finished() {
+                return;
+            }
+            self.close();
+        }
+        let Ok((mut tx, mut rx)) = ipc::connect() else {
+            let now = std::time::Instant::now();
+            if self.tried || ipc::is_apart() || self.probe_at.is_some_and(|t| t > now) {
+                return;
+            }
+            self.probe_at = Some(now + Duration::from_secs(5));
+            if ngine_core::adapters::present_usb_devices()
+                .iter()
+                .any(|&(vid, pid)| {
+                    vid == 0x1038
+                        && (steelngine_core::nova::find(pid).is_some()
+                            || steelngine_core::headsets::find(pid).is_some())
+                })
+                && let Ok(exe) = std::env::current_exe()
+            {
+                self.tried = true;
+                let _ =
+                    std::process::Command::new(exe.with_file_name("steelngine-engine.exe")).spawn();
+            }
+            return;
+        };
+        if tx.send(&Command::MonitorDial).is_err() {
+            return;
+        }
+        let events = events.clone();
+        let reader = thread::spawn(move || {
+            while let Ok(Some(update)) = rx.recv::<Update>() {
+                if let Update::State(state) = update
+                    && events
+                        .send(Event::DialValue(state.chatmix, state.nova, state.headset))
+                        .is_err()
+                {
+                    return;
+                }
+            }
+            let _ = events.send(Event::DialValue((100, 100), None, None));
+        });
+        self.connection = Some((tx, reader));
+    }
+    fn close(&mut self) {
+        if let Some((mut tx, _)) = self.connection.take() {
+            let _ = tx.finish();
+        }
+    }
+}
+impl Drop for Dial {
+    fn drop(&mut self) {
+        self.close();
+    }
 }

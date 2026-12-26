@@ -220,6 +220,9 @@ impl Worker {
     }
 
     fn start_macro(&mut self, id: u32) {
+        if ngine_core::bindings::recording() {
+            return;
+        }
         let Some(entry) = self
             .macros
             .iter()
@@ -243,7 +246,10 @@ impl Worker {
         let thread = thread::spawn(move || {
             loop {
                 play(&steps, &*emit, &stopping);
-                if repeat == Repeat::Once || !pause(BETWEEN_REPEATS, &stopping) {
+                if repeat == Repeat::Once
+                    || !pause(BETWEEN_REPEATS, &stopping)
+                    || ngine_core::bindings::recording()
+                {
                     return;
                 }
             }
@@ -285,6 +291,9 @@ fn keys(shortcut: Shortcut) -> Vec<u16> {
 fn play(steps: &[Step], emit: &dyn Fn(Out), stop: &AtomicBool) {
     let mut held: Vec<u16> = Vec::new();
     for step in steps {
+        if ngine_core::bindings::recording() {
+            break;
+        }
         match *step {
             Step::Down(key) => {
                 emit(Out::Key(key, true));
@@ -338,6 +347,10 @@ fn open(path: PathBuf) {
 
 fn send(out: Out) {
     let input = match out {
+        Out::Key(key, down) if ngine_core::bindings::mouse_key(key) => {
+            ngine_core::bindings::send_mouse_step(key, down);
+            return;
+        }
         Out::Key(key, down) => keyboard_input(key, down),
         Out::Mouse(button, down) => mouse_input(button, down),
     };

@@ -41,7 +41,7 @@ impl Port {
                 t!("lights.channel_number", self.start + 1)
             }
             Label::Named(name) => name.clone(),
-            _ => "GIGABYTE".into(),
+            _ => t!("lights.strip").into(),
         }
     }
 
@@ -175,6 +175,7 @@ pub(crate) fn apply_gpu_defaults(devices: &mut [Identified], read: impl FnOnce()
 #[derive(Clone)]
 pub(crate) struct Entry {
     pub name: String,
+    pub part: Element,
     pub map: Map,
 }
 
@@ -191,7 +192,10 @@ pub(crate) fn for_panel(integration: &Integration, device: &Device, cx: &mut App
     if let Some(target) = hardware::target(integration, device, cx) {
         return target.outputs;
     }
-    if device.instance.is_empty() || (integration.isolated)() {
+    if device.instance.is_empty()
+        || (integration.isolated)()
+        || matches!(integration.rgb, Some(RgbSupport::Controller(_)))
+    {
         return Map::default();
     }
     let map = Map::native(&lights.shape);
@@ -200,6 +204,7 @@ pub(crate) fn for_panel(integration: &Integration, device: &Device, cx: &mut App
         key,
         Entry {
             name: device.name.clone(),
+            part: device.kind.art(),
             map: map.clone(),
         },
     );
@@ -207,20 +212,59 @@ pub(crate) fn for_panel(integration: &Integration, device: &Device, cx: &mut App
 }
 
 pub(crate) fn available(entries: &[Integration], cx: &App) -> BTreeMap<String, Entry> {
+    let mut list = discovered(entries, cx);
+    list.retain(|_, entry| entry.map.ports.iter().any(|p| p.count > 0));
+    list
+}
+
+pub(crate) fn discovered(entries: &[Integration], cx: &App) -> BTreeMap<String, Entry> {
     let mut list = cx
         .try_global::<Visited>()
         .map(|known| known.0.clone())
         .unwrap_or_default();
+    if let Some(inventory) = cx.try_global::<crate::Inventory>()
+        && inventory.scanned
+    {
+        let mut present = std::collections::BTreeSet::new();
+        for report in &inventory.reports {
+            let device = &report.device;
+            let Some(id) = device.instance.as_deref().filter(|id| !id.is_empty()) else {
+                continue;
+            };
+            let part = device.kind.art();
+            let key = lights::key(part, id);
+            present.insert(key.clone());
+            if device.shared_rgb && report.entry.rgb.is_some() {
+                list.entry(key)
+                    .or_insert_with(|| Entry {
+                        name: device.name.clone(),
+                        part,
+                        map: Map::default(),
+                    })
+                    .name
+                    .clone_from(&device.name);
+            }
+        }
+        list.retain(|key, _| present.contains(key));
+    }
     if let Some(services) = cx.try_global::<Services>() {
         for entry in entries {
             if let Some(RgbSupport::Controller(h)) = entry.rgb
                 && let Some(roster) = services.sessions.roster(h.family)
             {
-                for target in roster.devices.iter().filter(|t| t.paintable) {
+                for target in roster
+                    .devices
+                    .iter()
+                    .filter(|t| t.paintable || t.digital.is_some())
+                {
                     list.insert(
                         target.key(),
                         Entry {
-                            name: target.device.name.clone(),
+                            name: list
+                                .get(&target.key())
+                                .map(|e| e.name.clone())
+                                .unwrap_or_else(|| target.device.name.clone()),
+                            part: target.part,
                             map: target.outputs.clone(),
                         },
                     );
@@ -228,7 +272,6 @@ pub(crate) fn available(entries: &[Integration], cx: &App) -> BTreeMap<String, E
             }
         }
     }
-    list.retain(|_, entry| entry.map.ports.iter().any(|p| p.count > 0));
     list
 }
 

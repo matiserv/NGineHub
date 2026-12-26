@@ -270,7 +270,7 @@ pub(crate) struct Scene {
     pub artwork: Option<&'static Artwork>,
     /// Avoid tinting the entire silhouette when only specific LEDs are lit.
     pub lights_only: bool,
-    pub gpu_logo: Option<Rgb>,
+    pub gpu_strip: Option<Rgb>,
     /// Kolor elementów rysunku, gdy urządzenie nie ma opisanych diod.
     pub accent: Rgb,
     pub lights: Vec<((f32, f32), Rgb)>,
@@ -445,16 +445,23 @@ pub(crate) fn scene<P: 'static, T: Copy + PartialEq + 'static>(
             });
             // Ten sam cel pod podpisem i na końcu linii. Klawiatura przechodzi
             // tylko po podpisach, dzięki czemu nie dubluje każdego złącza.
-            if spot.enabled && matches!(scene.element, Element::Motherboard | Element::Gpu) {
-                let (x, y) = on_scene(&spot.place);
+            if spot.enabled {
+                let strip = scene.gpu_strip.is_some() && (spot.place.y - 0.845).abs() < 0.001;
+                let left = if strip {
+                    x + w * 0.41 - 6.
+                } else {
+                    on_scene(&spot.place).0 - 13.
+                };
+                let (_, y) = on_scene(&spot.place);
                 let (target, hit) = (spot.target, pick.clone());
                 boxes.push(
                     div()
                         .id(format!("{id}-point-{n}"))
                         .absolute()
-                        .size(px(26.))
+                        .w(px(if strip { w * 0.24 + 12. } else { 26. }))
+                        .h(px(26.))
                         .rounded_full()
-                        .left(px(x - 13.))
+                        .left(px(left))
                         .top(px(y - 13.))
                         .cursor_pointer()
                         .hover(|v| v.border_1().border_color(rgb(TEXT)))
@@ -491,10 +498,12 @@ pub(crate) fn scene<P: 'static, T: Copy + PartialEq + 'static>(
                 .size(px(chip_size))
                 .left(px(center_x - chip_size / 2.))
                 .top(px(center_y - chip_size / 2.))
-                .on_click(cx.listener(move |panel, _, _, cx| {
-                    pick(panel, target, cx);
-                    cx.notify();
-                })),
+                .when(spot.enabled, |chip| {
+                    chip.on_click(cx.listener(move |panel, _, _, cx| {
+                        pick(panel, target, cx);
+                        cx.notify();
+                    }))
+                }),
         );
     }
     let side_plate = has_plate.then(|| {
@@ -515,22 +524,15 @@ pub(crate) fn scene<P: 'static, T: Copy + PartialEq + 'static>(
     )
     .absolute()
     .size_full();
-    let logo = scene.gpu_logo.filter(|_| w >= 325.0).map(|colour| {
+    let strip = scene.gpu_strip.map(|colour| {
         div()
             .absolute()
-            .left(px(x + w * 0.42))
-            .top(px(y + h * 0.845 - 9.0))
-            .w(px(w * 0.19))
-            .h(px(18.))
-            .rounded_sm()
-            .bg(rgb(BACKGROUND))
-            .flex()
-            .items_center()
-            .justify_center()
-            .text_size(px((w * 0.018).clamp(9., 12.)))
-            .font_weight(gpui::FontWeight::BOLD)
-            .text_color(rgb(hex(colour)))
-            .child("GIGABYTE")
+            .left(px(x + w * 0.41))
+            .top(px(y + h * 0.845 - 3.))
+            .w(px(w * 0.24))
+            .h(px(6.))
+            .rounded_full()
+            .bg(rgb(hex(colour)))
     });
     div()
         .relative()
@@ -538,7 +540,7 @@ pub(crate) fn scene<P: 'static, T: Copy + PartialEq + 'static>(
         .h(px(height))
         .child(div().absolute().left(px(x)).top(px(y)).child(picture))
         .child(glow)
-        .children(logo)
+        .children(strip)
         .child(lines)
         .children(side_plate)
         .children(boxes)
@@ -731,25 +733,78 @@ fn fit(keys: &[Placed], width: f32) -> (f32, f32, f32) {
     (first, wide, ((width - 4.) / (wide - first)).clamp(20., 52.))
 }
 
+/// Neutral case for any keyboard without a dedicated shell. Use the same
+/// measured layout as the clickable keys, including compact keyboards.
+pub(crate) fn framed(
+    available: f32,
+    keys: &[Placed],
+    board: impl FnOnce(f32) -> AnyElement,
+) -> AnyElement {
+    let inner = (available - 30.).max(1.);
+    let (left, right, unit) = fit(keys, inner);
+    let rim = (unit * 0.32).clamp(6., 13.);
+    let width = (right - left) * unit + 2. * rim + 2.;
+    let rail = div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .h(px(rim * 1.35))
+        .child(
+            div()
+                .rounded_full()
+                .w(px(1.7 * unit))
+                .h(px(3.))
+                .bg(rgb(0x51555c)),
+        )
+        .child(
+            row().gap_1().children(
+                [0x9ca6b1, 0x434954, 0x434954]
+                    .map(|colour| div().size(px(4.)).rounded_full().bg(rgb(colour))),
+            ),
+        );
+    div()
+        .flex_none()
+        .mx_auto()
+        .w(px(width))
+        .p(px(rim))
+        .rounded_lg()
+        .border_1()
+        .border_color(rgb(0x4d525a))
+        .bg(gpui::linear_gradient(
+            180.,
+            gpui::linear_color_stop(rgb(0x303338), 0.),
+            gpui::linear_color_stop(rgb(0x0b0c0e), 1.),
+        ))
+        .child(rail)
+        .child(board(inner))
+        .child(
+            div()
+                .mt(px(rim * 0.6))
+                .rounded_full()
+                .h(px(2.))
+                .bg(rgb(0x33373e)),
+        )
+        .into_any_element()
+}
+
 /// Klawisze na obrazie obudowy. Obraz dopasowuje się do klawiszy, bo to one
 /// mają najmniejszy i największy rozmiar.
 pub(crate) fn cased(
     artwork: &Artwork,
     block: artwork::Keys,
-    accent: Rgb,
-    available: f32,
+    scene: &Scene,
     keys: &[Placed],
     board: impl FnOnce(f32) -> AnyElement,
 ) -> AnyElement {
-    let inner = available * block.width;
+    let inner = scene.width * block.width;
     let (_, _, unit) = fit(keys, inner);
     let width = block.columns * unit / block.width;
     let height = width * artwork.size().1 / artwork.size().0;
     let picture = artwork.draw(&Preview {
         width,
         height,
-        accent,
-        lights: &[],
+        accent: scene.accent,
+        lights: &scene.lights,
     });
     div()
         .relative()
@@ -826,7 +881,7 @@ pub(crate) fn keyboard<P: WidgetHost>(
     cap: impl Fn(&Key) -> Cap,
     press: Press,
     cx: &mut Context<P>,
-    pick: impl Fn(&mut P, &'static Key, &mut Context<P>) + 'static,
+    pick: impl Fn(&mut P, &'static Key, bool, &mut Context<P>) + 'static,
 ) -> AnyElement {
     let (first, wide, unit) = fit(keys, width.unwrap_or(f32::INFINITY));
     let columns = wide - first;
@@ -858,7 +913,7 @@ pub(crate) fn keyboard<P: WidgetHost>(
                 .text_size(px((unit * 0.29).clamp(8., 12.)))
                 .when(press == Press::Pick, |this| {
                     this.on_click(cx.listener(move |panel, _, _, cx| {
-                        down(panel, key, cx);
+                        down(panel, key, true, cx);
                         cx.notify();
                     }))
                 })
@@ -867,7 +922,7 @@ pub(crate) fn keyboard<P: WidgetHost>(
                     this.on_mouse_down(
                         gpui::MouseButton::Left,
                         cx.listener(move |panel, _, _, cx| {
-                            down(panel, key, cx);
+                            down(panel, key, true, cx);
                             cx.notify();
                         }),
                     )
@@ -875,7 +930,7 @@ pub(crate) fn keyboard<P: WidgetHost>(
                         move |panel, event: &MouseMoveEvent, _, cx| {
                             let held = event.pressed_button == Some(gpui::MouseButton::Left);
                             if held && panel.menu.is_none() && panel.dragging.is_none() {
-                                moved(panel, key, cx);
+                                moved(panel, key, false, cx);
                                 cx.notify();
                             }
                         },

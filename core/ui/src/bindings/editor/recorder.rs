@@ -23,6 +23,8 @@ pub(crate) fn recording(window: &Window, cx: &App) -> bool {
 pub(super) struct Recording {
     focus: FocusHandle,
     last: Option<Instant>,
+    #[cfg(windows)]
+    _pause: Option<ngine_core::bindings::RecordingPause>,
     _blur: Subscription,
     _activation: Subscription,
 }
@@ -124,6 +126,8 @@ impl Editor {
         self.recording = Some(Recording {
             focus,
             last: None,
+            #[cfg(windows)]
+            _pause: ngine_core::bindings::begin_recording(),
             _blur: blur,
             _activation: activation,
         });
@@ -191,7 +195,7 @@ impl Editor {
     }
 
     pub(super) fn record_control(&self, count: usize, cx: &mut Cx) -> gpui::Div {
-        if count == MAX_STEPS {
+        if count >= MAX_STEPS {
             return div();
         }
         if let Some(capture) = &self.recording {
@@ -201,6 +205,16 @@ impl Editor {
                 .track_focus(&capture.focus)
                 .on_key_down(cx.listener(Self::record))
                 .capture_any_mouse_down(cx.listener(Self::record_mouse))
+                .on_scroll(cx.listener(|view, event: &gpui::ScrollEvent, window, cx| {
+                    let dy = f32::from(event.delta.pixel_delta(window.line_height()).y);
+                    if dy != 0. && view.accept_input(window, cx) {
+                        view.push_input(
+                            if dy > 0. { WHEEL_UP } else { WHEEL_DOWN },
+                            event.modifiers,
+                            cx,
+                        );
+                    }
+                }))
                 .flex_1()
                 .min_w_0()
                 .gap_2()
@@ -284,6 +298,23 @@ mod tests {
         let before = steps.clone();
         assert!(!append(&mut steps, 0x41, modifiers, Some(25)));
         assert_eq!(steps, before);
+    }
+
+    #[test]
+    fn wheel_and_hub_shortcuts_are_recorded_as_one_balanced_action() {
+        for vk in [WHEEL_UP, WHEEL_DOWN, 5, 6, 0x52, 0x74, 0x25] {
+            let mut steps = Vec::new();
+            assert!(append(
+                &mut steps,
+                vk,
+                Modifiers {
+                    control: true,
+                    ..Default::default()
+                },
+                None
+            ));
+            assert_eq!(steps, [Step::Down(0xa2), Step::Tap(vk), Step::Up(0xa2)]);
+        }
     }
 
     #[test]

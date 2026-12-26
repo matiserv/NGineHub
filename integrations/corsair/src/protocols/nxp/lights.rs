@@ -23,6 +23,7 @@ pub type Zone = (&'static [u8], Spot);
 pub enum Leds {
     /// Bez diody poziomu czułości, bo jej kolor należy do myszy.
     Mouse(&'static [Zone]),
+    K55,
     Keyboard {
         full: bool,
     },
@@ -66,18 +67,31 @@ impl Leds {
     pub fn shape(&self) -> Shape {
         match *self {
             Self::Mouse(zones) => Shape::zones(zones.iter().map(|(_, spot)| *spot)),
+            Self::K55 => {
+                use ngine_core::device::LightZone::{Left, Middle, Right};
+                Shape::board(
+                    ngine_core::lights::Board::FULL,
+                    [(1., Left), (3., Middle), (5., Right)]
+                        .map(|(x, name)| Spot::new(x / 6., 0.5).named(name)),
+                )
+            }
             Self::Keyboard { full } => Shape::Keys { full },
             Self::Mousepad(spots) | Self::Stand(spots) => Shape::zones(spots.iter().copied()),
         }
     }
 
-    /// Klawiatury nie dostają polecenia przejęcia klawiszy: bez tabeli ich
-    /// trybów mogłyby przestać pisać, a do samych kolorów nie jest potrzebne.
+    /// The original K55 needs software control for stable zone colours.
+    /// We never replace the keyboard report map. Other keyboards only need
+    /// the lighting command.
     fn take_over(&self) -> Vec<Command<'static>> {
         match self {
             Self::Mouse(_) => vec![
                 Command::ButtonsToProgram,
                 Command::LightsToProgram(Lamp::Mouse),
+            ],
+            Self::K55 => vec![
+                Command::ButtonsToProgram,
+                Command::LightsToProgram(Lamp::Keyboard),
             ],
             Self::Keyboard { .. } => vec![Command::LightsToProgram(Lamp::Keyboard)],
             Self::Mousepad(_) => vec![
@@ -94,6 +108,13 @@ impl Leds {
     fn paint(&self, port: &mut dyn Port, frame: &Frame) -> Result<(), Error> {
         let zone = |number: usize| frame.zones.get(number).copied().unwrap_or_default();
         match self {
+            Self::K55 => {
+                let rgb = [0, 1, 2].map(|i| {
+                    let Rgb(r, g, b) = zone(i);
+                    [r, g, b]
+                });
+                send(port, Command::ThreeZones(rgb))
+            }
             Self::Mouse(zones) => {
                 let places = zones.iter().enumerate().flat_map(|(index, (numbers, _))| {
                     let Rgb(r, g, b) = zone(index);
@@ -138,6 +159,7 @@ pub struct Live<P: Port> {
     debt: Debt,
     leds: &'static Leds,
     ours: bool,
+    previous_zones: Option<[Rgb; 3]>,
     rival: fn() -> bool,
 }
 
@@ -148,11 +170,20 @@ impl<P: Port> Live<P> {
             debt: Debt(instance.to_owned()),
             leds,
             ours: false,
+            previous_zones: None,
             rival: icue::is_running,
         }
     }
 
     fn paint(&mut self, frame: &Frame) -> Result<(), Error> {
+        let zones = if matches!(self.leds, Leds::K55) {
+            Some(<[Rgb; 3]>::try_from(frame.zones.as_slice()).map_err(|_| Error::UnexpectedReply)?)
+        } else {
+            None
+        };
+        if self.ours && zones.is_some() && self.previous_zones == zones {
+            return Ok(());
+        }
         if !self.ours {
             // Nawet przerwane przejęcie trzeba potem cofnąć.
             self.ours = true;
@@ -162,7 +193,9 @@ impl<P: Port> Live<P> {
                 self.port.pause(PAUSE);
             }
         }
-        self.leds.paint(&mut self.port, frame)
+        self.leds.paint(&mut self.port, frame)?;
+        self.previous_zones = zones;
+        Ok(())
     }
 
     /// Jednorazowe polecenie bywa gubione, gdy klawiatura jeszcze rysuje.
@@ -301,6 +334,27 @@ mod tests {
                 [count, 100 + count, 200 + count]
             );
         }
+    }
+
+    #[test]
+    fn k55_streams_only_changed_colours_and_releases_control() {
+        let mut lights = live(&Leds::K55);
+        lights.send(&zones(3)).unwrap();
+        lights.send(&zones(3)).unwrap();
+        lights.release().unwrap();
+        assert_eq!(
+            heads(&lights),
+            [
+                [7, 4, 2, 0, 0],
+                [7, 5, 2, 0, 3],
+                [7, 0x25, 0, 0, 1],
+                [7, 4, 1, 0, 0],
+                [7, 4, 1, 0, 0]
+            ]
+        );
+        let frame = &lights.port.sent[2];
+        assert_eq!(&frame[4..13], &[1, 101, 201, 2, 102, 202, 3, 103, 203]);
+        assert!(frame[13..].iter().all(|&b| b == 0));
     }
 
     #[test]

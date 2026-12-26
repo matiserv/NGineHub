@@ -189,7 +189,7 @@ fn run(target: hid::Target, mut scene: Scene, rx: Receiver<Scene>) {
                 return Some(HIDDEN);
             };
             ngine_core::lights::outputs::current().mask_native(&output_key, &mut colors);
-            stream.order = channels::current().order(painter.element);
+            stream.order = channels::current().mapping(painter.element, &output_key);
             // Liczenie kolorów nie zajmuje urządzenia, blokuje je dopiero zapis.
             let _exclusive = target.exclusive();
             stream.show(&scene, start.elapsed(), &colors, |packet| {
@@ -298,7 +298,7 @@ fn red(Rgb(r, g, b): Rgb) -> Rgb {
 struct Stream {
     packets: Vec<Packet>,
     sent: Frame,
-    order: channels::Order,
+    order: channels::Mapping,
     /// Najwcześniejsza pora na zmienioną klatkę.
     next: Duration,
     refresh: Duration,
@@ -316,12 +316,12 @@ impl Stream {
         let refresh = scene.lights.refresh();
         let pace = refresh.min(PACE);
         // Mikrofony z pojedynczym czerwonym kanałem nie mają kolejności RGB.
-        let order = if scene.lights.color {
-            self.order
+        let wire = if scene.lights.color {
+            self.order.zones(colors)
         } else {
-            channels::Order::Rgb
+            std::borrow::Cow::Borrowed(colors)
         };
-        let packets = scene.lights.packets(&order.zones(colors));
+        let packets = scene.lights.packets(&wire);
         let due = now >= self.refresh;
         let mut waiting = packets != self.packets;
         if due || (waiting && now >= self.next) {
@@ -594,7 +594,7 @@ mod tests {
     fn output_order_only_changes_the_usb_report() {
         let light = scene("Pulsefire Haste 2", Effect::Solid);
         let mut stream = Stream {
-            order: channels::Order::Gbr,
+            order: channels::Order::Gbr.into(),
             ..Default::default()
         };
         let mut sent = Vec::new();

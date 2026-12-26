@@ -175,9 +175,38 @@ pub fn mount_from(
 ) -> AnyView {
     let kind = category.and_then(DeviceKind::from_id);
     let instance = selected_device(cx).map(str::to_owned);
+    let mut editors = editors;
+    if integration.input_profiles
+        && matches!(kind, None | Some(DeviceKind::Keyboard | DeviceKind::Mouse))
+        && !editors.iter().any(|editor| editor.id == "profiles")
+        && let Some(view) = crate::bindings::mount(integration, kind, instance.clone(), cx)
+    {
+        editors.push(Editor {
+            id: "profiles",
+            title: crate::bindings::SECTION,
+            icon: Icon::Buttons,
+            kinds: &[DeviceKind::Keyboard, DeviceKind::Mouse],
+            joins: Some(Topic::Buttons),
+            view,
+        });
+    }
     cx.new(|cx| {
         cx.observe_global::<crate::host::Refresh>(Page::reload)
             .detach();
+        if let Some(crate::RgbSupport::Controller(hardware)) = integration.rgb {
+            cx.observe_global::<FamilyRefresh>(move |page: &mut Page, cx| {
+                let changed = cx.global::<FamilyRefresh>();
+                if changed.family != hardware.family {
+                    return;
+                }
+                if changed.controllers {
+                    page.reconcile(cx, true);
+                } else {
+                    page.update_notes(cx);
+                }
+            })
+            .detach();
+        }
         cx.observe_global::<crate::Inventory>(Page::scanned)
             .detach();
         let mut page = Page {
@@ -203,6 +232,20 @@ pub fn mount_from(
 /// Edytor marki zapisał coś w urządzeniu, więc strona musi odczytać je od nowa.
 pub fn reload(cx: &mut App) {
     cx.set_global(crate::host::Refresh);
+}
+
+/// A telemetry sample is not a request to reconstruct editors, reread HID
+/// settings or reset scroll positions. Roster changes only affect their owner.
+struct FamilyRefresh {
+    family: ngine_core::openrgb::Family,
+    controllers: bool,
+}
+impl gpui::Global for FamilyRefresh {}
+pub(crate) fn refresh_family(family: ngine_core::openrgb::Family, controllers: bool, cx: &mut App) {
+    cx.set_global(FamilyRefresh {
+        family,
+        controllers,
+    });
 }
 
 type List = Box<dyn Fn(&App) -> Vec<Device>>;
@@ -255,6 +298,10 @@ impl Page {
     }
 
     fn reload(&mut self, cx: &mut Context<Self>) {
+        self.reconcile(cx, false)
+    }
+
+    fn reconcile(&mut self, cx: &mut Context<Self>, passive: bool) {
         let devices = (self.devices)(cx);
         // Odświeżenie listy nie może zamknąć zakładki ani zmienić urządzenia.
         let places: Vec<_> = self
@@ -274,7 +321,10 @@ impl Page {
                 if let Some(index) = old {
                     let entity = &self.panels[index];
                     let panel = entity.read(cx);
-                    if (panel.busy
+                    if ((passive
+                        && panel.device.lights == device.lights
+                        && panel.failure.is_none())
+                        || panel.busy
                         || panel.aliases.editing()
                         || panel.is_changed()
                         || panel
@@ -326,6 +376,11 @@ impl Page {
                         cx,
                     ));
                     panel.update_zone_map();
+                    // Render the correct shared/local state in the very first frame.
+                    panel.light.joins_desk = crate::devices::joins_desk(&panel.device.instance, cx);
+                    panel
+                        .light
+                        .step(panel.current_tab() == Some(Tab::Topic(Topic::Lighting)));
                     panel
                 })
             })
@@ -356,18 +411,7 @@ impl Page {
                     if !page.panels.iter().any(has_note) {
                         return;
                     }
-                    for device in (page.devices)(cx) {
-                        let key = light::key(&device);
-                        let panel = page.panels.iter().find(|p| p.read(cx).light.key == key);
-                        if let Some(panel) = panel
-                            && panel.read(cx).device.note != device.note
-                        {
-                            panel.update(cx, |panel, cx| {
-                                panel.device.note = device.note;
-                                cx.notify();
-                            });
-                        }
-                    }
+                    page.update_notes(cx);
                 });
                 if updated.is_err() {
                     return;
@@ -375,6 +419,22 @@ impl Page {
             }
         })
         .detach();
+    }
+
+    fn update_notes(&self, cx: &mut Context<Self>) {
+        for device in (self.devices)(cx) {
+            let key = light::key(&device);
+            if let Some(panel) = self.panels.iter().find(|p| p.read(cx).light.key == key) {
+                let old = &panel.read(cx).device;
+                if old.note != device.note || old.name != device.name {
+                    panel.update(cx, |p, cx| {
+                        p.device.note = device.note;
+                        p.device.name = device.name;
+                        cx.notify();
+                    });
+                }
+            }
+        }
     }
 
     fn choose(&mut self, index: usize, cx: &mut Context<Self>) {
@@ -473,7 +533,20 @@ impl Render for Page {
         let id = format!("{}-{}", self.integration.id, panel.read(cx).light.key);
         let page = device_page(id, panel_page().child(panel));
         if cx.has_global::<HubMode>() {
-            if self.panels.len() < 2 {
+            // The hub's device route already owns its horizontal selector.
+            // Keep the internal one for brand pages and unreported instances.
+            if self.panels.len() < 2
+                || self.kind.is_some_and(|kind| {
+                    let scan = cx.global::<crate::Inventory>();
+                    self.panels.iter().all(|panel| {
+                        scan.devices(kind).any(|r| {
+                            r.entry.id == self.integration.id
+                                && r.device.instance.as_deref()
+                                    == Some(panel.read(cx).device.instance.as_str())
+                        })
+                    })
+                })
+            {
                 return page;
             }
             let list = self.list(false, cx);
@@ -538,6 +611,7 @@ struct Panel {
     shown: bool,
     width: f32,
     confirming_reset: bool,
+    show_preview: bool,
     /// Znane tylko na stronie płyty i karty graficznej, po sprawdzeniu w tle.
     fan_control: Option<FanControl>,
     controls: Controls<Self>,
@@ -567,6 +641,15 @@ impl Panel {
         cx: &mut Context<Self>,
     ) -> Self {
         let fans = matches!(device.kind, DeviceKind::Motherboard | DeviceKind::Gpu);
+        let last =
+            cache.section.get().filter(|(r, _)| *r == range).and_then(
+                |(_, section)| match section {
+                    cache::Section::Topic(topic) => Some(Tab::Topic(topic)),
+                    cache::Section::Editor(id) => {
+                        editors.iter().position(|e| e.id == id).map(Tab::Editor)
+                    }
+                },
+            );
         let mut panel = Self {
             light: Light::new(&device),
             aliases: aliases::Aliases::default(),
@@ -576,7 +659,7 @@ impl Panel {
             draft: None,
             failure: None,
             busy: false,
-            tab: place.as_ref().and_then(|place| place.tab),
+            tab: place.as_ref().and_then(|place| place.tab).or(last),
             editors,
             range,
             picked: place.and_then(|place| place.picked),
@@ -587,6 +670,7 @@ impl Panel {
             preview: cache.preview(),
             cache,
             confirming_reset: false,
+            show_preview: false,
             fan_control: if fans {
                 cx.global::<cache::Session>().fan_control
             } else {
@@ -854,7 +938,16 @@ impl Panel {
     }
 
     fn open_tab(&mut self, tab: Tab, _: &mut Context<Self>) {
+        self.show_preview = false;
         self.tab = Some(tab);
+        let section = match tab {
+            Tab::Topic(topic) => Some(cache::Section::Topic(topic)),
+            Tab::Editor(i) => self
+                .editors
+                .get(i)
+                .map(|editor| cache::Section::Editor(editor.id)),
+        };
+        self.cache.section.set(section.map(|s| (self.range, s)));
         self.menu = None;
     }
 
@@ -891,13 +984,41 @@ impl Render for Panel {
             self.grabbed = None;
         }
         let page = self.page(cx);
-        page.track_focus(&self.focus).on_key_down(cx.listener(
-            |panel, event: &gpui::KeyDownEvent, _, cx| {
+        page.track_focus(&self.focus)
+            .on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(|panel, _, window, cx| {
+                    if panel.current_tab() == Some(Tab::Topic(Topic::Lighting))
+                        && panel.field.is_none()
+                        && !panel.aliases.editing()
+                    {
+                        window.focus(&panel.focus, cx);
+                    }
+                }),
+            )
+            .on_mouse_up(
+                gpui::MouseButton::Left,
+                cx.listener(|panel, _, _, _| panel.light.end_stroke()),
+            )
+            .on_mouse_up_out(
+                gpui::MouseButton::Left,
+                cx.listener(|panel, _, _, _| panel.light.end_stroke()),
+            )
+            .on_key_down(cx.listener(|panel, event: &gpui::KeyDownEvent, _, cx| {
                 if panel.alias_key(event, cx) || panel.field_key(event, cx) {
                     cx.stop_propagation();
+                } else if event.keystroke.modifiers.control
+                    && event.keystroke.key == "z"
+                    && panel.field.is_none()
+                    && panel.current_tab() == Some(Tab::Topic(Topic::Lighting))
+                    && !panel.aliases.editing()
+                    && panel.light.look.is_ours()
+                {
+                    panel.light.undo();
+                    cx.notify();
+                    cx.stop_propagation();
                 }
-            },
-        ))
+            }))
     }
 }
 

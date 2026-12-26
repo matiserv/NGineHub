@@ -1,101 +1,568 @@
-//! Zmiana kolejności jest korekcją wyjścia, wspólną dla wszystkich profili.
+//! Order and strip lengths are keyed by physical device and connector, never by position in the UI.
 use super::*;
-use ngine_core::lights::channels::{Order, Settings as ChannelSettings};
+use crate::{
+    field::text_field,
+    rgb_outputs::{self, Entry, Map, Port},
+};
+use ngine_core::{
+    lights::{
+        self, aliases,
+        channels::{Order, Settings as ChannelSettings},
+    },
+    openrgb::{
+        Family, LedZone,
+        digital::Digital,
+        razer_strip::{self, Lengths},
+    },
+};
+use std::collections::BTreeMap;
 
-fn order_label(order: Order) -> gpui::Div {
-    row()
-        .gap_1()
-        .children(order.label().chars().map(|channel| {
-            let color = match channel {
-                'R' => 0xff6767,
-                'G' => 0x5ce8a4,
-                _ => 0x73adff,
+const PAGE: usize = 12;
+
+#[derive(Default)]
+pub(super) struct Panel {
+    orders: Option<ChannelSettings>,
+    entries: BTreeMap<String, Entry>,
+    names: BTreeMap<String, aliases::Names>,
+    lengths: BTreeMap<String, LengthsEditor>,
+    pages: BTreeMap<String, usize>,
+    duplicate: bool,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+enum Target {
+    Digital(Family, u64, Digital),
+    Razer(String, Option<Lengths>),
+}
+
+struct Count {
+    id: String,
+    saved: u32,
+    min: u32,
+    max: u32,
+    draft: String,
+}
+
+impl Count {
+    fn new(name: &str, saved: u32, min: u32, max: u32) -> Self {
+        Self {
+            id: format!("output/{name}"),
+            saved,
+            min,
+            max,
+            draft: saved.to_string(),
+        }
+    }
+
+    fn value(&self) -> Option<u32> {
+        self.draft
+            .parse()
+            .ok()
+            .filter(|v| (self.min..=self.max).contains(v))
+    }
+}
+
+struct LengthsEditor {
+    target: Target,
+    fields: Vec<Count>,
+    pending: bool,
+    failed: bool,
+}
+
+impl LengthsEditor {
+    fn new(target: Target, previous: Option<Self>) -> Self {
+        if let Some(editor) = previous
+            && editor.target == target
+        {
+            return editor;
+        }
+        let fields = match &target {
+            Target::Digital(_, _, map) => map
+                .ports()
+                .iter()
+                .map(|p| Count::new(p.name, p.count, p.min, p.max))
+                .collect(),
+            Target::Razer(_, saved) => razer_strip::CHANNELS
+                .into_iter()
+                .zip(saved.unwrap_or_default().channels)
+                .map(|(name, n)| Count::new(name, n.into(), 0, razer_strip::MAX_CHANNEL.into()))
+                .collect(),
+        };
+        Self {
+            target,
+            fields,
+            pending: false,
+            failed: false,
+        }
+    }
+
+    fn values(&self) -> Option<Vec<u32>> {
+        let counts: Vec<u32> = self
+            .fields
+            .iter()
+            .map(Count::value)
+            .collect::<Option<_>>()?;
+        if matches!(self.target, Target::Razer(..))
+            && counts.iter().sum::<u32>() > razer_strip::MAX_TOTAL.into()
+        {
+            return None;
+        }
+        Some(counts)
+    }
+
+    fn changed(&self) -> bool {
+        self.fields.iter().any(|f| f.value() != Some(f.saved))
+    }
+}
+
+fn razer(inventory: &crate::Inventory) -> Vec<(&str, &str)> {
+    inventory
+        .devices(crate::DeviceKind::Strip)
+        .filter(|r| {
+            r.entry.id == "razer"
+                && r.device
+                    .name
+                    .split(" #")
+                    .next()
+                    .and_then(|s| s.strip_prefix("Razer "))
+                    == Some(razer_strip::NAME)
+        })
+        .filter_map(|r| Some((r.device.instance.as_deref()?, r.device.name.as_str())))
+        .collect()
+}
+
+fn razer_ports(counts: Lengths) -> Map {
+    let mut start = 0;
+    let zones = razer_strip::CHANNELS
+        .into_iter()
+        .zip(counts.channels)
+        .map(|(name, n)| {
+            let zone = LedZone {
+                name: name.to_owned(),
+                start,
+                count: usize::from(n),
             };
-            div().size(px(8.)).rounded_full().bg(rgb(color))
-        }))
-        .child(div().ml_1().child(order.label()))
+            start += zone.count;
+            zone
+        })
+        .collect::<Vec<_>>();
+    Map::controller(
+        Family::Razer,
+        Part::Strip,
+        &lights::Shape::line(Part::Strip, start),
+        &zones,
+    )
 }
 
 impl Settings {
-    pub(super) fn read_channels(&mut self) {
-        self.channels = ChannelSettings::load().ok();
-        self.notice = self.channels.is_none().then(|| t!("studio.channels_error"));
+    pub(super) fn refresh_outputs(&mut self, cx: &mut Context<Self>) {
+        match self.tab {
+            Tab::Channels => self.read_channels(cx),
+            Tab::Outputs => self.read_outputs(cx),
+            _ => {}
+        }
     }
 
-    fn set_channels(&mut self, update: impl FnOnce(&mut ChannelSettings)) {
-        // Wczytaj też wyjątki zmienione w niezależnie otwartym panelu marki.
-        let Ok(mut next) = ChannelSettings::load() else {
-            self.notice = Some(t!("studio.channels_error"));
+    pub(super) fn read_channels(&mut self, cx: &mut Context<Self>) {
+        let mut next = Panel {
+            orders: ChannelSettings::load().ok(),
+            entries: rgb_outputs::discovered(self.entries, cx),
+            pages: std::mem::take(&mut self.channels.pages),
+            ..Default::default()
+        };
+        self.notice = next.orders.is_none().then(|| t!("studio.channels_error"));
+        if let Some(services) = cx.try_global::<Services>() {
+            for integration in self.entries {
+                let Some(RgbSupport::Controller(h)) = integration.rgb else {
+                    continue;
+                };
+                let Some(roster) = services.sessions.roster(h.family) else {
+                    continue;
+                };
+                if roster.session.attached() {
+                    continue;
+                }
+                for device in roster.devices.iter() {
+                    let Some(map) = device.digital.as_ref() else {
+                        continue;
+                    };
+                    let key = device.key();
+                    let target = Target::Digital(h.family, roster.revision, map.clone());
+                    let editor = LengthsEditor::new(target, self.channels.lengths.remove(&key));
+                    next.lengths.insert(key, editor);
+                }
+            }
+        }
+        if let Some(inventory) = cx.try_global::<crate::Inventory>() {
+            let controllers = razer(inventory);
+            next.duplicate = controllers.len() > 1;
+            if let [(id, name)] = controllers.as_slice() {
+                let key = lights::key(Part::Strip, id);
+                match Lengths::load(id) {
+                    Ok(saved) => {
+                        let target = Target::Razer(id.to_string(), saved);
+                        let editor = LengthsEditor::new(target, self.channels.lengths.remove(&key));
+                        next.entries.insert(
+                            key.clone(),
+                            Entry {
+                                name: name.to_string(),
+                                part: Part::Strip,
+                                map: razer_ports(saved.unwrap_or_default()),
+                            },
+                        );
+                        next.lengths.insert(key, editor);
+                    }
+                    Err(_) => self.notice = Some(t!("razer.strip.read_failed")),
+                }
+            }
+        }
+        next.names = next
+            .entries
+            .keys()
+            .filter_map(|k| aliases::load(k).ok().map(|n| (k.clone(), n)))
+            .collect();
+        self.channels = next;
+        cx.notify();
+    }
+
+    fn save_counts(&mut self, key: &str, cx: &mut Context<Self>) {
+        let Some(editor) = self.channels.lengths.get_mut(key) else {
             return;
         };
-        update(&mut next);
-        if next.save().is_err() {
-            self.notice = Some(t!("hub.save_error"));
-        } else {
-            self.channels = Some(next);
-            self.notice = None;
+        if editor.pending || !editor.changed() {
+            return;
         }
+        let Some(counts) = editor.values() else {
+            return;
+        };
+        let target = editor.target.clone();
+        let Target::Digital(family, revision, ref map) = target else {
+            if let Target::Razer(id, saved) = target {
+                let inventory = cx.global::<crate::Inventory>();
+                if inventory.scanning
+                    || !matches!(razer(inventory).as_slice(),[(current,_)] if *current==id)
+                    || Lengths::load(&id).ok() != Some(saved)
+                {
+                    editor.failed = true;
+                    return;
+                }
+                let mut next = Lengths::default();
+                for (n, count) in next.channels.iter_mut().zip(counts) {
+                    *n = count as u8;
+                }
+                if !next.valid() || next.save(&id).is_err() {
+                    editor.failed = true;
+                    return;
+                }
+                crate::hardware::rescan(Family::Razer, cx);
+                self.read_channels(cx);
+            }
+            return;
+        };
+        let Some(roster) = cx
+            .try_global::<Services>()
+            .and_then(|s| s.sessions.roster(family))
+            .filter(|r| {
+                !r.session.attached()
+                    && r.revision == revision
+                    && r.devices
+                        .iter()
+                        .any(|d| d.key() == key && d.digital.as_ref() == Some(map))
+            })
+        else {
+            editor.failed = true;
+            return;
+        };
+        editor.pending = true;
+        let map = map.clone();
+        let key = key.to_owned();
+        self.field = None;
+        cx.spawn(async move |this, cx| {
+            let ok = cx
+                .background_spawn(
+                    async move { roster.session.resize_digital(&map, &counts).is_ok() },
+                )
+                .await;
+            let _ = this.update(cx, |view, cx| {
+                if let Some(editor) = view.channels.lengths.get_mut(&key)
+                    && editor.target == target
+                {
+                    editor.failed = !ok;
+                    editor.pending = ok;
+                    cx.notify();
+                }
+            });
+            cx.update(|cx| crate::hardware::rescan(family, cx));
+        })
+        .detach();
+    }
+
+    fn order_picker(
+        &self,
+        key: &str,
+        port: Option<&str>,
+        part: Part,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let Some(settings) = &self.channels.orders else {
+            return div();
+        };
+        let mapping = settings.mapping(part, key);
+        let mut options = Vec::new();
+        let current = if let Some(id) = port {
+            let label = format!("{} · {}", t!("studio.inherit"), mapping.base.label());
+            options.push(label.clone().into());
+            mapping
+                .zone(id)
+                .map(|o| o.label().to_owned())
+                .unwrap_or(label)
+        } else {
+            mapping.base.label().to_owned()
+        };
+        options.extend(Order::ALL.map(|o| gpui::SharedString::from(o.label())));
+        let key = key.to_owned();
+        let port = port.map(str::to_owned);
+        let id = format!(
+            "channel-order/{key}/{}",
+            port.as_deref().unwrap_or("device")
+        );
+        let pick = select(id, "", current, options, self, cx, move |view, i, _| {
+            let order = i
+                .checked_sub(usize::from(port.is_some()))
+                .and_then(|n| Order::ALL.get(n).copied());
+            match ChannelSettings::update(&key, port.as_deref(), order) {
+                Ok(updated) => {
+                    view.channels.orders = Some(updated);
+                    view.notice = None;
+                }
+                Err(_) => view.notice = Some(t!("hub.save_error")),
+            }
+        });
+        div().flex_none().w(px(226.)).child(pick)
+    }
+
+    fn count_control(&self, key: &str, port: &Port, cx: &mut Context<Self>) -> gpui::Div {
+        let field = self.channels.lengths.get(key).and_then(|editor| {
+            editor
+                .fields
+                .iter()
+                .find(|f| f.id == port.id)
+                .map(|f| (editor, f))
+        });
+        let Some((editor, f)) = field else {
+            return hint(format!("{} LED", port.count));
+        };
+        if f.min == f.max {
+            return hint(t!("device.argb.detected", f.saved)).text_color(rgb(GOOD));
+        }
+        if editor.pending {
+            return hint(format!("{} LED", f.draft));
+        }
+        let base = format!("channel-count/{key}/{}", port.id);
+        let (key, id) = (key.to_owned(), port.id.clone());
+        let change = move |view: &mut Settings, value: String| {
+            if let Some(editor) = view.channels.lengths.get_mut(&key)
+                && !editor.pending
+                && let Some(field) = editor.fields.iter_mut().find(|f| f.id == id)
+            {
+                field.draft = value;
+                editor.failed = false;
+            }
+        };
+        let input = change.clone();
+        let value = text_field(
+            base.clone(),
+            &f.draft,
+            "LED",
+            self,
+            cx,
+            move |view, v, _| input(view, v),
+        );
+        let n = f.value().unwrap_or(f.saved);
+        let down = change.clone();
+        let less = icon_button(
+            format!("{base}-minus"),
+            Icon::Minus,
+            t!("razer.strip.less"),
+            n > f.min,
+            cx,
+            move |view, _| down(view, n.saturating_sub(1).to_string()),
+        );
+        let more = icon_button(
+            format!("{base}-plus"),
+            Icon::Plus,
+            t!("razer.strip.more"),
+            n < f.max,
+            cx,
+            move |view, _| change(view, (n + 1).to_string()),
+        );
+        column()
+            .gap_1()
+            .child(
+                row()
+                    .gap_1()
+                    .child(less)
+                    .child(div().w(px(65.)).child(value))
+                    .child(more)
+                    .child(hint("LED")),
+            )
+            .child(hint(format!("{}–{} LED", f.min, f.max)).text_color(rgb(
+                if f.value().is_some() {
+                    TEXT_DIM
+                } else {
+                    WARNING
+                },
+            )))
     }
 
     pub(super) fn channel_panel(&self, cx: &mut Context<Self>) -> gpui::Div {
-        let page = panel_page()
-            .child(heading(t!("studio.order"), t!("studio.desc")))
-            .when_some(self.notice, |page, text| page.child(warning(text)));
-        let Some(settings) = self.channels else {
-            return page;
-        };
-        let mut global = row().gap_2().flex_wrap();
-        for order in Order::ALL {
-            global = global.child(tile_content(
-                format!("out-{}", order.label()),
-                order_label(order),
-                order == settings.global,
-                cx,
-                move |view, _| view.set_channels(|s| s.global = order),
-            ));
+        let data = &self.channels;
+        let mut page = panel_page()
+            .child(heading(t!("studio.channels"), t!("studio.desc")))
+            .when_some(self.notice, |page, msg| page.child(warning(msg)));
+        if data.duplicate {
+            page = page.child(warning(t!("razer.strip.duplicate")));
         }
-        let clear = button(
-            "out-clear",
-            t!("studio.reset_overrides"),
-            Part::ALL
-                .into_iter()
-                .any(|part| settings.override_for(part).is_some()),
-            cx,
-            |view, _| view.set_channels(ChannelSettings::clear_overrides),
-        );
-        let mut rows = card_with(t!("studio.overrides"), clear);
-        for part in Part::ALL {
-            let custom = settings.override_for(part);
-            let default = format!("{} · {}", t!("studio.inherit"), settings.global.label());
-            let mut options = vec![default.clone().into()];
-            options.extend(Order::ALL.map(|order| gpui::SharedString::from(order.label())));
-            let pick = select(
-                format!("out-{part:?}"),
-                "",
-                custom
-                    .map(|order| order.label().to_owned())
-                    .unwrap_or(default),
-                options,
-                self,
-                cx,
-                move |view, i, _| {
-                    let order = i.checked_sub(1).and_then(|i| Order::ALL.get(i).copied());
-                    view.set_channels(|s| s.set_override(part, order));
-                },
-            );
-            rows = rows.child(
-                row()
-                    .gap_3()
-                    .child(div().flex_1().min_w_0().child(part.label()))
-                    .child(order_label(settings.order(part)))
-                    .child(div().w(px(215.)).child(pick)),
-            );
+        if data.entries.is_empty() {
+            return page.child(hint(t!("lights.outputs_hint")));
         }
-        page.child(
-            card(t!("studio.global"))
-                .child(global)
-                .child(hint(t!("studio.order_hint"))),
-        )
-        .child(rows)
+        for (i, (key, entry)) in data.entries.iter().enumerate() {
+            let twins = data
+                .entries
+                .values()
+                .filter(|e| e.name == entry.name)
+                .count();
+            let title = if twins > 1 {
+                format!(
+                    "{} #{}",
+                    entry.name,
+                    1 + data
+                        .entries
+                        .values()
+                        .take(i)
+                        .filter(|e| e.name == entry.name)
+                        .count()
+                )
+            } else {
+                entry.name.clone()
+            };
+            let mut group = card_with(title, self.order_picker(key, None, entry.part, cx));
+            let ports = &entry.map.ports;
+            if !ports.is_empty() {
+                group = group.child(divider());
+            }
+            let pages = ports.len().div_ceil(PAGE).max(1);
+            let current = data
+                .pages
+                .get(key)
+                .copied()
+                .unwrap_or_default()
+                .min(pages - 1);
+            if pages > 1 {
+                let (prev, next) = (key.clone(), key.clone());
+                group = group.child(
+                    row()
+                        .gap_2()
+                        .child(button(
+                            format!("channels-prev-{i}"),
+                            "‹",
+                            current > 0,
+                            cx,
+                            move |view, _| {
+                                view.channels
+                                    .pages
+                                    .insert(prev.clone(), current.saturating_sub(1));
+                            },
+                        ))
+                        .child(hint(format!("{} / {}", current + 1, pages)))
+                        .child(button(
+                            format!("channels-next-{i}"),
+                            "›",
+                            current + 1 < pages,
+                            cx,
+                            move |view, _| {
+                                view.channels.pages.insert(next.clone(), current + 1);
+                            },
+                        )),
+                );
+            }
+            for port in ports.iter().skip(current * PAGE).take(PAGE) {
+                let name = port.title(entry.map.logo == Some(port.start));
+                let alias = data
+                    .names
+                    .get(key)
+                    .and_then(|names| names.get(&port.alias_id()));
+                let label = column()
+                    .flex_1()
+                    .min_w_0()
+                    .child(alias.cloned().unwrap_or_else(|| name.clone()))
+                    .children(alias.map(|_| hint(name)));
+                group = group.child(
+                    row()
+                        .gap_3()
+                        .flex_wrap()
+                        .child(label)
+                        .child(self.count_control(key, port, cx))
+                        .child(self.order_picker(key, Some(&port.id), entry.part, cx)),
+                );
+            }
+            if let Some(editor) = data.lengths.get(key)
+                && editor.fields.iter().any(|f| f.min < f.max)
+            {
+                let valid = editor.values().is_some();
+                let key = key.clone();
+                let save = button_with(
+                    format!("channels-save-{i}"),
+                    Icon::Save,
+                    t!("device.argb.apply"),
+                    !editor.pending && valid && editor.changed(),
+                    cx,
+                    move |view, cx| view.save_counts(&key, cx),
+                );
+                let info = if editor.failed {
+                    warning(t!("device.argb.failed"))
+                } else if editor.pending {
+                    hint(t!("device.busy"))
+                } else if !valid && editor.fields.iter().all(|f| f.value().is_some()) {
+                    warning(t!("razer.strip.limit", razer_strip::MAX_TOTAL))
+                } else {
+                    hint(t!("device.argb.help"))
+                };
+                group = group.child(
+                    row()
+                        .gap_3()
+                        .child(div().min_w_0().flex_1().child(info))
+                        .child(save),
+                );
+            }
+            page = page.child(group);
+        }
+        page.child(hint(t!("studio.order_hint")))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn empty_razer_connectors_have_distinct_ids_and_validate_both_limits() {
+        let ports = razer_ports(Lengths {
+            channels: [0, 12, 0, 0, 5, 32],
+        });
+        assert_eq!(ports.ports.len(), 6);
+        assert_eq!(ports.ports[4].start, 12);
+        assert_eq!(ports.ports[4].id, "output/Channel 5");
+        let mut edit = LengthsEditor::new(Target::Razer("unit".into(), None), None);
+        assert!(!edit.changed());
+        for v in ["", "-2", "81", "abc"] {
+            edit.fields[1].draft = v.into();
+            assert!(edit.values().is_none());
+        }
+        for f in &mut edit.fields[..3] {
+            f.draft = "80".into();
+        }
+        assert_eq!(edit.values().unwrap(), [80, 80, 80, 0, 0, 0]);
+        edit.fields[4].draft = "1".into();
+        assert!(edit.values().is_none());
     }
 }

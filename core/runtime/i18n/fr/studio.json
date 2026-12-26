@@ -41,14 +41,14 @@
   "studio.confirm": "Confirmer",
   "studio.channels": "Sorties RGB",
   "studio.order": "Ordre des canaux",
-  "studio.desc": "Si les couleurs diffèrent de l’aperçu, changez l’ordre des canaux envoyés au matériel.",
+  "studio.desc": "Choisissez l’ordre des couleurs par appareil et par zone. Saisissez le nombre de LED par connecteur ARGB réglable et appliquez les longueurs.",
   "studio.global": "Ordre par défaut",
-  "studio.inherit": "Par défaut",
+  "studio.inherit": "Appareil",
   "studio.overrides": "Exceptions par type d’appareil",
   "studio.reset_overrides": "Effacer les exceptions",
-  "studio.order_hint": "Le réglage s’applique immédiatement. Les exceptions sont prioritaires. Le mappage DMX E1.31 intervient en dernier.",
+  "studio.order_hint": "Les changements sont immédiats. Ouvrez l’appareil pour charger d’autres zones. Le pilote indique les longueurs fixes.",
   "studio.channels_error": "Lecture des sorties RGB impossible. Vérifiez rgb-channels.json et actualisez la page.",
   "studio.leds": "LED individuelles",
   "studio.unknown": "Définir la longueur",
-  "studio.led_hint": "Cliquez sur une étiquette pour colorer toute la zone. Sélectionnez les LED individuelles ci-dessous."
+  "studio.led_hint": "Cliquez sur le nom pour peindre la zone. Cliquez ou faites glisser le pointeur sur les LED ci-dessous."
 }

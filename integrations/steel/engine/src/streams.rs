@@ -460,7 +460,12 @@ impl VoiceSource {
         while !stop.load(Relaxed) {
             if checked.elapsed() > CHECK {
                 checked = Instant::now();
-                if install::is_on(Role::Voice, device) != plugged {
+                // Jeśli Windows przywrócił efekt w trakcie zwykłego
+                // przechwytywania, wróć do niego bez restartu silnika.
+                if install::is_on(Role::Voice, device) != plugged
+                    || (plugged && Line::available(voice::NAME))
+                {
+                    self.pending.clear();
                     break;
                 }
             }
@@ -519,9 +524,7 @@ impl VoiceSource {
             }
             // Model wczytuje się z góry, żeby pierwsze słowo było już czyste.
             self.refresh();
-            if line.is_none() {
-                line = Line::open(voice::NAME);
-            }
+            Line::refresh(&mut line, voice::NAME);
             let looked = Instant::now();
             let (mut live, mut got) = (false, false);
             if let Some(line) = &mut line {
@@ -552,9 +555,15 @@ impl VoiceSource {
                     state = EffectState::Working;
                     (self.report)(Report::Voice(state));
                 }
-            } else if deaf > 2 * RATE as usize {
-                self.refused = true;
-                break;
+            } else {
+                if state == EffectState::Working {
+                    state = EffectState::Waiting;
+                    (self.report)(Report::Voice(state));
+                }
+                if deaf > 2 * RATE as usize {
+                    self.refused = true;
+                    break;
+                }
             }
             // Porcja przychodzi co 10 ms i ma wrócić przed następną. Czekamy
             // na nią od chwili, w której przyszła, a nie policzyliśmy jej.

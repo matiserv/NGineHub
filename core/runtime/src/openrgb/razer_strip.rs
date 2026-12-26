@@ -13,7 +13,7 @@ pub(super) const DETECTOR: &str = "Razer Chroma Addressable RGB Controller";
 pub const MAX_CHANNEL: u8 = 80;
 pub const MAX_TOTAL: u16 = 240;
 const USB: (u16, u16) = (0x1532, 0x0f1f);
-const CHANNELS: [&str; 6] = [
+pub const CHANNELS: [&str; 6] = [
     "Channel 1",
     "Channel 2",
     "Channel 3",

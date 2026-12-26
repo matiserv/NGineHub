@@ -8,10 +8,14 @@ pub fn start_engine() {
     ngine_ui::link::start_engine("steelngine-engine.exe");
 }
 
+pub fn start_audio() {
+    ngine_ui::link::start_engine("audiongine-engine.exe");
+}
+
 /// Uruchamia silnik z prawami administratora na jedną czynność.
 pub fn as_administrator(arguments: &str) {
     if let Ok(exe) = std::env::current_exe() {
-        let engine = exe.with_file_name("steelngine-engine.exe");
+        let engine = exe.with_file_name("audiongine-engine.exe");
         launch(w!("runas"), engine.as_path().into(), arguments, SW_HIDE);
     }
 }

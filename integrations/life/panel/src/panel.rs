@@ -247,13 +247,11 @@ impl Render for EditorView {
 }
 
 /// Strona marki we wspólnych Ustawieniach.
-struct SettingsView(Entity<Panel>);
+struct SettingsView(Entity<Panel>, Tab);
 
 impl Render for SettingsView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let page = self
-            .0
-            .update(cx, |panel, cx| panel.editor(Tab::Program, cx));
+        let page = self.0.update(cx, |panel, cx| panel.editor(self.1, cx));
         div().child(page)
     }
 }
@@ -266,7 +264,7 @@ pub fn settings(cx: &mut App) -> AnyView {
     });
     cx.new(|cx| {
         cx.observe(&panel, |_, _, cx| cx.notify()).detach();
-        SettingsView(panel)
+        SettingsView(panel, Tab::Program)
     })
     .into()
 }
@@ -294,6 +292,7 @@ pub struct Panel {
     pub instance: Option<String>,
     controls: Controls<Self>,
     pub capture: Option<Capture>,
+    pub library: std::cell::OnceCell<AnyView>,
     /// Gra, której profil jest edytowany, albo profil podstawowy.
     pub game: Option<usize>,
     /// Czy zakładka Przyciski pokazuje warstwę z G-Shift.
@@ -387,6 +386,9 @@ impl Panel {
         if device != Some(DeviceKind::Wheel) {
             tabs = sections(device, None, &State::default(), wheels, false);
         }
+        if ngine_ui::in_hub(cx) {
+            tabs.retain(|item| item.0 != Tab::Macros);
+        }
         if !tabs.is_empty() && !tabs.iter().any(|item| item.0 == tab) {
             tab = tabs[0].0;
         }
@@ -402,6 +404,7 @@ impl Panel {
             instance,
             controls: Controls::new(cx),
             capture: None,
+            library: Default::default(),
             game: None,
             shifted: false,
             bank: 0,
@@ -435,6 +438,9 @@ impl Panel {
                         config.gadgets.insert(id.clone(), settings.clone());
                     }
                 }
+                if self.config.macros != config.macros {
+                    self.library.take();
+                }
                 self.config = *config;
             }
             Message::Update(Update::State(state)) => {
@@ -465,6 +471,9 @@ impl Panel {
                     self.wheels,
                     was_hidpp,
                 );
+                if ngine_ui::in_hub(cx) {
+                    self.tabs.retain(|item| item.0 != Tab::Macros);
+                }
                 if !self.has_tab(self.tab)
                     && let Some((first, ..)) = self.tabs.first()
                 {
@@ -511,6 +520,9 @@ impl Panel {
         self.described = describe(&known);
         self.editors = self.wanted_editors(&known);
         let panel = cx.weak_entity();
+        if ngine_ui::in_hub(cx) {
+            self.editors.retain(|tab| *tab != Tab::Macros);
+        }
         let views = self
             .editors
             .iter()
@@ -555,7 +567,11 @@ impl Panel {
         let wanted = self.wanted_editors(&gadgets);
         // Uśpione urządzenie nie zamyka swojej strony.
         let asleep = self.device.is_some() && described.is_empty();
-        if wanted != self.editors {
+        if wanted
+            .into_iter()
+            .filter(|tab| !ngine_ui::in_hub(cx) || *tab != Tab::Macros)
+            .ne(self.editors.iter().copied())
+        {
             self.mount_shared(cx);
         } else if saved || (described != self.described && !asleep) {
             self.described = described;
@@ -691,12 +707,11 @@ impl Panel {
     }
 
     fn key(&mut self, goal: &Goal, key: Key, cx: &mut Context<Self>) {
-        let Some(capture) = self.capture.as_mut().filter(|c| c.goal == *goal) else {
+        let Some(_) = self.capture.as_mut().filter(|c| c.goal == *goal) else {
             return;
         };
         cx.notify();
         match goal {
-            Goal::Steps(_) => capture.note(&key),
             Goal::Button(..) | Goal::Key(..) | Goal::Press(..) if key.down => {
                 // Sam Ctrl czy Shift to dopiero początek kombinacji.
                 if (0xa0..=0xa5).contains(&key.vk) {
@@ -734,21 +749,6 @@ impl Panel {
                     draft.press_key(*button, *shifted, shortcut);
                 }
             }
-            Goal::Steps(_) => {}
-        }
-    }
-
-    pub fn finish_recording(&mut self, cx: &mut Context<Self>) {
-        if let Some(capture) = self.capture.take()
-            && let Goal::Steps(id) = capture.goal
-            && !capture.steps.is_empty()
-        {
-            let steps = capture.steps.clone();
-            self.edit(cx, |config| {
-                if let Some(entry) = config.macros.iter_mut().find(|m| m.id == id) {
-                    entry.steps = steps;
-                }
-            });
         }
     }
 
@@ -1048,4 +1048,13 @@ mod tests {
             }
         }
     }
+}
+
+pub fn macro_page(cx: &mut App) -> AnyView {
+    let panel = cx.new(|cx| Panel::new(Tab::Wheel, None, None, cx));
+    cx.new(|cx| {
+        cx.observe(&panel, |_, _, cx| cx.notify()).detach();
+        SettingsView(panel, Tab::Macros)
+    })
+    .into()
 }

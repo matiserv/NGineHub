@@ -65,7 +65,10 @@ impl Editor {
 
 impl Panel {
     pub(super) fn update_zone_map(&mut self) {
-        if self.digital.is_some() {
+        if self.digital.is_some()
+            || (self.light.element == ngine_core::layout::Element::Strip
+                && !self.physical_zones().is_empty())
+        {
             self.light.zone_map = zone_map::layout(self.physical_zones());
             self.light.look.align_zones(&self.light.zone_map);
         } else {
@@ -147,8 +150,6 @@ impl Panel {
             } else {
                 t!("device.argb.configured", port.count)
             };
-            let can_paint = self.light.look.is_ours() && port.count > 0 && !editor.pending;
-            let (start, length) = (port.start, port.count as usize);
             let mut line = row().gap_3();
             if !external && !port.detected {
                 let (min, max) = (port.min, port.max);
@@ -179,19 +180,6 @@ impl Panel {
                 line = line.child(div().flex_1().min_w_0().child(title)).child(
                     hint(value).text_color(rgb(if port.detected { GOOD } else { TEXT_DIM })),
                 );
-            }
-            if self.light.look.is_ours() {
-                line = line.child(button(
-                    self.id(format!("argb-paint-{n}")),
-                    if self.light.erasing {
-                        t!("lights.eraser")
-                    } else {
-                        t!("lights.brush")
-                    },
-                    can_paint,
-                    cx,
-                    move |panel, _| panel.light.paint_range(start, length),
-                ));
             }
             controls = controls.child(line);
         }

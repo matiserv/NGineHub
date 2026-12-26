@@ -89,7 +89,9 @@ fn assignments(panel: &Panel, gadget: &Gadget, cx: &mut Cx) -> gpui::Div {
     } else {
         ngine_core::t!("life.gadgets.gkeys")
     };
-    let body = card(title).child(managed(gadget, &settings, cx));
+    let body = card(title)
+        .child(managed(gadget, &settings, cx))
+        .children(super::buttons::macro_link(cx));
     if settings.managed {
         body.child(keys(gadget, &settings, panel, cx))
     } else {

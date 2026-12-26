@@ -35,6 +35,7 @@ impl Badge {
     pub fn of_brand(id: &str) -> Self {
         match id {
             "steelngine" => Self::Steel,
+            "audiongine" => Self::Microphone,
             "lifengine" => Self::Life,
             "hyperngine" => Self::Hyper,
             "gigabyte" => Self::Giga,

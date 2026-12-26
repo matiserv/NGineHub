@@ -24,6 +24,9 @@ pub const BANDS: usize = 10;
 pub struct Config {
     /// Niezależne od analizy widma na potrzeby podświetlenia i ekranów.
     pub audio_enabled: bool,
+    /// Set only on fresh hardware-only installations. Their placeholder audio
+    /// defaults must not suppress endpoint selection on first AudioNgine use.
+    pub hardware_only: bool,
     pub channels: Channels,
     pub mic: Mic,
     pub mouse: Mouse,
@@ -65,6 +68,7 @@ impl Default for Config {
             // Starsze pliki nie zawierają przełącznika. Nowa instalacja
             // rozpoczyna z wyłączonymi efektami w first_config().
             audio_enabled: true,
+            hardware_only: false,
             channels: Channels::default(),
             mic: Mic::default(),
             mouse: Mouse::default(),
@@ -475,8 +479,12 @@ impl Action {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Macro {
+    #[serde(default)]
+    pub id: u32,
+    #[serde(default)]
+    pub modifiers: [bool; 3],
     pub name: String,
     pub on: bool,
     /// Kod wirtualny Windows klawisza, który uruchamia makro.
@@ -751,6 +759,55 @@ impl Config {
             .with_file_name("steelngine.json")
     }
 
+    pub fn audio_path() -> PathBuf {
+        Self::path().with_file_name("audiongine.json")
+    }
+
+    /// First audio launch imports these fields once. Keep hardware bindings,
+    /// macros and per-device settings in the original file.
+    pub fn audio_only(self) -> Self {
+        let profiles = self
+            .profiles
+            .into_iter()
+            .filter(|p| p.game_eq.is_some())
+            .map(|p| GameProfile {
+                exe: p.exe,
+                on: p.on,
+                game_eq: p.game_eq,
+                ..Default::default()
+            })
+            .collect();
+        Self {
+            audio_enabled: self.audio_enabled,
+            channels: self.channels,
+            mic: self.mic,
+            presets: self.presets,
+            profiles,
+            shortcuts: self
+                .shortcuts
+                .into_iter()
+                .filter(|s| s.action != Action::NextPage)
+                .collect(),
+            ..Default::default()
+        }
+    }
+
+    pub fn previous_audio() -> Option<Self> {
+        let path = Self::path();
+        Self::load(&path)
+            .or_else(|| Self::legacy(&path))
+            .filter(|c| !c.hardware_only)
+            .map(Self::audio_only)
+    }
+
+    pub fn audio_requested() -> bool {
+        let path = Self::audio_path();
+        if path.exists() {
+            return Self::load(&path).is_some_and(|c| c.audio_enabled);
+        }
+        Self::previous_audio().is_some_and(|c| c.audio_enabled)
+    }
+
     pub fn load(path: &Path) -> Option<Self> {
         serde_json::from_str(&fs::read_to_string(path).ok()?).ok()
     }
@@ -940,6 +997,53 @@ mod tests {
     }
 
     #[test]
+    fn audio_migration_keeps_only_mixer_controls_and_audio_profiles() {
+        let mut old = Config::default();
+        old.audio_enabled = false;
+        old.channels.output = Some("Headphones".into());
+        old.mic.input = Some("Mic".into());
+        old.mic.muted = true;
+        old.mouse_instance = Some("hardware".into());
+        old.profiles = vec![
+            GameProfile {
+                exe: "game.exe".into(),
+                on: true,
+                game_eq: Some(Equalizer::default()),
+                dpi: Some(vec![800]),
+                macros_off: true,
+                ..Default::default()
+            },
+            GameProfile {
+                exe: "keys.exe".into(),
+                on: true,
+                ..Default::default()
+            },
+        ];
+        old.shortcuts = [Action::MuteMic, Action::NextPage]
+            .into_iter()
+            .map(|action| Shortcut {
+                action,
+                key: 42,
+                ctrl: true,
+                shift: false,
+                alt: false,
+            })
+            .collect();
+        let data = serde_json::to_string(&old).unwrap();
+        let restored: Config = serde_json::from_str(&data).unwrap();
+        let audio = restored.audio_only();
+        assert_eq!(audio.channels, old.channels);
+        assert_eq!(audio.mic, old.mic);
+        assert_eq!(audio.shortcuts, &old.shortcuts[..1]);
+        assert!(!audio.audio_enabled && audio.mouse_instance.is_none());
+        assert_eq!(audio.profiles.len(), 1);
+        assert_eq!(audio.profiles[0].game_eq, old.profiles[0].game_eq);
+        assert!(audio.profiles[0].dpi.is_none() && !audio.profiles[0].macros_off);
+        assert_eq!(Config::audio_path().file_name().unwrap(), "audiongine.json");
+        assert_ne!(Config::audio_path(), Config::path());
+    }
+
+    #[test]
     fn disabling_audio_preserves_the_mix_across_restarts() {
         let mut config = Config::default();
         config.channels.mix_source = ChatMixSource::Slider;
@@ -979,6 +1083,8 @@ mod tests {
         config.macros.push(Macro {
             name: "test".into(),
             on: true,
+            modifiers: [true, false, true],
+            id: 7,
             trigger: 0x70,
             steps: vec![Step::Down(65), Step::WaitMs(20), Step::Up(65)],
         });

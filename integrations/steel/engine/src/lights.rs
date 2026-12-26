@@ -429,15 +429,17 @@ fn run(
         let channels = channels::current();
         let outputs = ngine_core::lights::outputs::current();
         for light in &scene.lights {
+            let key = lights_key(light.element, &light.instance);
             if let Some(f) = next.0.get_mut(&light.id())
                 && !f.zones.is_empty()
             {
-                outputs.mask_native(&lights_key(light.element, &light.instance), &mut f.zones);
+                outputs.mask_native(&key, &mut f.zones);
             }
             let frame = next.0.get(&light.id());
             if frame != shown.0.get(&light.id())
                 || (frame.is_some()
-                    && channels.order(light.element) != previous_channels.order(light.element))
+                    && channels.mapping(light.element, &key)
+                        != previous_channels.mapping(light.element, &key))
             {
                 light.command(frame.cloned(), &out);
             }

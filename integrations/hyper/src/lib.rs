@@ -72,7 +72,7 @@ pub const INTEGRATION: Integration = Integration {
     },
     startup: Some(config::STARTUP),
     rgb: Some(ngine_ui::RgbSupport::Embedded),
-    input_profiles: false,
+    input_profiles: cfg!(windows),
     game_events: false,
     sound: None,
     settings: None,

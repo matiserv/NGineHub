@@ -18,7 +18,7 @@ The [MIT license](../sdk/LICENSE) covers the following parts of the project.
 | ChatMix and OLED | [Shared Windows named pipe transport](../core/runtime/src/sdk_pipe.rs) |
 | Game RGB | [Python client, example, tests and documentation](../sdk/game-rgb/) |
 
-The `MPL-2.0 AND MIT` expression in the Cargo manifests for `ngine-core` and `steelngine-engine` reflects the different licenses of individual files. [SteelNgine mixer handling](../integrations/steel/engine/src/chatmix.rs) and [external process handling in the hub](../core/runtime/src/extensions.rs) remain under MPL-2.0. Independent integration authors choose their own licenses. Keep the copyright notice and MIT license text when distributing copies or substantial portions of the SDK code.
+The `MPL-2.0 AND MIT` expression in the Cargo manifests for `ngine-core` and `steelngine-engine` reflects the different licenses of individual files. [AudioNgine mixer handling](../integrations/steel/engine/src/chatmix.rs) and [external process handling in the hub](../core/runtime/src/extensions.rs) remain under MPL-2.0. Independent integration authors choose their own licenses. Keep the copyright notice and MIT license text when distributing copies or substantial portions of the SDK code.
 
 ## Windows releases
 

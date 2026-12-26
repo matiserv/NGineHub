@@ -1,6 +1,7 @@
 //! CorsNgine: peryferia Corsaira. Rozmawia z nimi bez iCUE, a gdy iCUE
 //! działa, niczego nie wysyła.
 
+mod art;
 mod catalog;
 mod icue;
 mod protocols;
@@ -60,12 +61,12 @@ pub const INTEGRATION: Integration = Integration {
     mount: |tab, _, cx| device_panel::mount(&INTEGRATION, connected, tab, cx),
     startup: None,
     rgb: Some(RgbSupport::Direct(open_lights)),
-    input_profiles: false,
+    input_profiles: cfg!(windows),
     game_events: false,
     sound: None,
     settings: None,
     batteries: Some(|_| Box::new(|| ngine_ui::ask_batteries(connected()))),
-    artwork: &[],
+    artwork: art::ALL,
     background: None,
     isolated: || false,
 };
@@ -113,7 +114,9 @@ impl Model {
             Driver::BragiMouse(_, Some(_)) | Driver::NxpMouse(_, Some(_)) => {
                 Some(|| t!("corsair.lights.mouse"))
             }
-            Driver::BragiKeyboard(Some(_)) => Some(|| t!("corsair.lights.keyboard")),
+            Driver::BragiKeyboard(Some(_)) | Driver::NxpLights(_, nxp::lights::Leds::K55) => {
+                Some(|| t!("corsair.lights.keyboard"))
+            }
             _ => None,
         }
     }
@@ -249,6 +252,43 @@ mod tests {
 
     fn model(pid: u16) -> &'static Model {
         Model::find(catalog::CORSAIR, pid).unwrap()
+    }
+
+    #[test]
+    fn original_k55_uses_three_rgb_zones_without_a_polling_rate_query() {
+        let board = model(0x1b3d).device(&usb(0x1b3d));
+        assert!(board.connection.is_none());
+        let shape = board.lights.unwrap().shape;
+        assert_eq!(shape.spots().len(), 3);
+        for (hid, zone) in [(4, 0), (15, 1), (98, 2)] {
+            let key = ngine_core::keys::KEYS
+                .iter()
+                .find(|k| k.hid == hid)
+                .unwrap();
+            assert_eq!(shape.spots_of(key), [zone]);
+        }
+    }
+
+    #[test]
+    #[ignore = "temporary RGB hardware test on one original K55, restores device control"]
+    fn k55_hardware_three_colours() {
+        use ngine_core::{config::Rgb, live::Frame};
+        let devices = ngine_core::adapters::usb_instances();
+        let k55 = devices
+            .iter()
+            .filter(|d| d.vid == catalog::CORSAIR && d.pid == 0x1b3d)
+            .collect::<Vec<_>>();
+        let [usb] = k55.as_slice() else {
+            panic!("connect a single K55 RGB")
+        };
+        let mut output = model(0x1b3d).output(usb).unwrap();
+        let frame = Frame {
+            keys: vec![],
+            zones: vec![Rgb(255, 0, 0), Rgb(0, 255, 0), Rgb(0, 0, 255)],
+        };
+        output.send(&frame).unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(5));
+        output.release().unwrap();
     }
 
     #[test]

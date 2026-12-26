@@ -188,6 +188,7 @@ fn open_with_instance(found: &Found) -> Option<Opened> {
 
 /// Klatka, którą urządzenie przyjęło jako ostatnią, i jej podgląd w oknie.
 struct Shown {
+    key: String,
     element: Element,
     frame: Option<Frame>,
     preview: Publisher,
@@ -200,11 +201,12 @@ impl Shown {
             element,
             frame: None,
             preview: Publisher::new(&key),
+            key,
         }
     }
 
-    fn order(&self) -> lights::channels::Order {
-        lights::channels::current().order(self.element)
+    fn order(&self) -> lights::channels::Mapping {
+        lights::channels::current().mapping(self.element, &self.key)
     }
 
     /// Do porównania raportów i ponownego wysłania po pytaniu sprzętowym

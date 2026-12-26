@@ -19,11 +19,11 @@ fn label(step: Step) -> String {
 
 /// Podgląd osi czasu jednego przebiegu, bez uruchamiania silnika ani zdarzeń Windows.
 fn timeline(steps: &[Step]) -> (u32, Vec<String>) {
-    let mut time = 0;
+    let mut time = 0u32;
     let mut actions = Vec::new();
     for &step in steps {
         if let Step::Delay(ms) = step {
-            time += ms;
+            time = time.saturating_add(ms);
         } else {
             actions.push(format!("{time} ms  ·  {}", label(step)));
         }
@@ -150,6 +150,12 @@ impl Editor {
         if !on_wheel {
             playback.push((Playback::WhileHeld, t!("binding_editor.held")));
         }
+        if let Some(mode) = self.library {
+            playback.retain(|(p, _)| {
+                *p == Playback::Once
+                    || (mode == super::super::Library::Repeat && !matches!(p, Playback::Repeat(_)))
+            });
+        }
         let current = match item.playback {
             Playback::Repeat(_) => Playback::Repeat(2),
             other => other,
@@ -168,17 +174,19 @@ impl Editor {
                     },
                 ),
             ))
-            .child(tiles(
-                "macro-play",
-                current,
-                &playback,
-                cx,
-                move |view, play, cx| {
-                    if play != current {
-                        view.update_macro(cx, |m| m.playback = play);
-                    }
-                },
-            ));
+            .when(playback.len() > 1, |v| {
+                v.child(tiles(
+                    "macro-play",
+                    current,
+                    &playback,
+                    cx,
+                    move |view, play, cx| {
+                        if play != current {
+                            view.update_macro(cx, |m| m.playback = play);
+                        }
+                    },
+                ))
+            });
         if let Playback::Repeat(n) = item.playback {
             settings = settings.child(stepper(
                 "macro-repeat",

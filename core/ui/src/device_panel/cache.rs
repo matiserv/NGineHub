@@ -98,11 +98,20 @@ pub(super) fn open(cx: &mut App, integration: &'static str, device: &Device) -> 
     entry
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum Section {
+    Topic(ngine_core::device::Topic),
+    Editor(&'static str),
+}
+
 #[derive(Default)]
 pub(super) struct Entry {
     last: RefCell<Option<Rc<Settings>>>,
     request: Cell<u64>,
     width: Cell<Option<(Range, f32)>>,
+    // The slot belongs to a physical device. Store the editor ID rather than
+    // its position, which may change after a firmware or capability refresh.
+    pub(super) section: Cell<Option<(Range, Section)>>,
 }
 
 impl Entry {

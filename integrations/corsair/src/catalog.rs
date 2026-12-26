@@ -375,7 +375,7 @@ pub static MODELS: &[Model] = &[
     model(0x1b39, "K65 RGB RAPIDFIRE", Driver::NxpKeyboard(Some(&SHORT))),
     model(0x1b33, "K70 LUX RGB", Driver::NxpKeyboard(Some(&FULL))),
     model(0x1b20, "STRAFE RGB", Driver::NxpKeyboard(Some(&FULL))),
-    model(0x1b3d, "K55 RGB", OLD_BOARD),
+    model(0x1b3d, "K55 RGB", Driver::NxpLights(DeviceKind::Keyboard, &NxpLeds::K55)),
     model(0x1b40, "K63", OLD_BOARD),
     model(0x1b45, "K63 Wireless", OLD_BOARD),
     model(0x1b17, "K65 RGB", OLD_BOARD),

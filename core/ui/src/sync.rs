@@ -203,6 +203,10 @@ pub(crate) struct Services {
 impl gpui::Global for Services {}
 
 /// Czy ostatni skan znalazł sprzęt, któremu program może wysyłać kolory.
+pub(crate) fn on_desk(id: &str, inventory: &Inventory, layout: Option<&Layout>) -> bool {
+    layout.is_some_and(|layout| Targets::usb(id, inventory, layout, true).any())
+}
+
 fn present(id: &str, inventory: &Inventory) -> bool {
     let mut reports = inventory.reports.iter();
     reports.any(|report| {
@@ -333,6 +337,14 @@ pub(crate) fn monitor(entries: &'static [Integration], cx: &mut App) {
         let inventory = cx.global::<Inventory>();
         if inventory.scanned && !inventory.scanning {
             keep_engines(cx);
+            // The first scan can finish after the startup Sync event. Repeat
+            // selection on hotplug, including when a previously absent brand arrives.
+            if crate::in_hub(cx)
+                && SyncProfile::load().is_ok_and(|p| p.enabled)
+                && let Some(nav) = cx.try_global::<crate::Navigation>()
+            {
+                nav.start_lights();
+            }
         }
         let new = waiting(entries, inventory, &cx.global::<Services>().owned.borrow());
         if new.is_empty() {
@@ -421,14 +433,18 @@ impl Services {
             };
             match support {
                 RgbSupport::Engine(start) => {
-                    self.workers.borrow_mut().remove(entry.id);
-                    if profile.enabled {
+                    if (entry.isolated)() || !on_desk(entry.id, inventory, layout.as_ref()) {
+                        self.workers.borrow_mut().remove(entry.id);
+                    } else if self
+                        .status(entry.id)
+                        .is_none_or(|s| matches!(s, Status::Failed))
+                    {
                         self.engine(entry.id, support, start);
                     }
                 }
                 RgbSupport::Embedded => {
                     let mut workers = self.workers.borrow_mut();
-                    if !profile.enabled {
+                    if !on_desk(entry.id, inventory, layout.as_ref()) {
                         workers.remove(entry.id);
                     } else {
                         workers.insert(entry.id, job(Status::Active, targets));
@@ -702,6 +718,35 @@ mod tests {
         position: |_| Element::Mouse,
         instance: |_| None,
     };
+
+    #[test]
+    fn shared_rgb_only_starts_brands_with_included_rgb_devices() {
+        let entry = Box::leak(Box::new(integration(
+            "hyperngine",
+            RgbSupport::Embedded,
+            || false,
+        )));
+        let mut inventory = Inventory::default();
+        let mut layout = Layout::default();
+        layout.set_visible(Element::Mouse, true);
+        assert!(!on_desk(entry.id, &inventory, Some(&layout)));
+        inventory.reports.push(Report {
+            entry,
+            device: DetectedDevice {
+                kind: DeviceKind::Mouse,
+                name: "Mouse".into(),
+                instance: Some("usb".into()),
+                shared_rgb: false,
+            },
+        });
+        assert!(!on_desk(entry.id, &inventory, Some(&layout)));
+        inventory.reports[0].device.shared_rgb = true;
+        assert!(!on_desk("steelngine", &inventory, Some(&layout)));
+        assert!(!on_desk(entry.id, &inventory, None));
+        assert!(on_desk(entry.id, &inventory, Some(&layout)));
+        layout.set_visible(Element::Mouse, false);
+        assert!(!on_desk(entry.id, &inventory, Some(&layout)));
+    }
 
     #[test]
     fn an_engine_starts_with_the_program_only_for_its_own_effect() {

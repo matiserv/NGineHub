@@ -2,5 +2,14 @@
 mod resources;
 
 fn main() {
-    resources::application("SteelNgine", resources::badge::Badge::Steel);
+    resources::launcher(
+        "steelngine-engine",
+        "SteelNgine",
+        resources::badge::Badge::Steel,
+    );
+    resources::launcher(
+        "audiongine-engine",
+        "AudioNgine",
+        resources::badge::Badge::Microphone,
+    );
 }

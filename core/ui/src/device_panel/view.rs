@@ -2,10 +2,10 @@
 
 use gpui::{
     AnyElement, Context, InteractiveElement, IntoElement, ParentElement, SharedString, Styled,
-    canvas, div, px, rgb,
+    canvas, div, prelude::*, px, rgb,
 };
 use ngine_core::{
-    config::Rgb,
+    config::{Effect, Rgb},
     device::{
         Input, LightZone, MouseButton, Origin, Setting, Settings, SnapPair, Storage, Topic, Value,
     },
@@ -161,7 +161,7 @@ impl Panel {
     pub(super) fn page(&mut self, cx: &mut Context<Self>) -> gpui::Div {
         // Bez pierwszego odczytu nie wiemy jeszcze, czy domyślną zakładką
         // będzie podświetlenie, ustawienia myszy czy np. korektor.
-        let waiting = self.busy && self.stored().is_none();
+        let waiting = self.busy && self.stored().is_none() && !self.light.has_editor();
         let current = if waiting { None } else { self.current_tab() };
         let tabs = self.tabs();
         let bar = (tabs.len() > 1)
@@ -170,6 +170,20 @@ impl Panel {
             .map(|tab| tab_bar(&tabs, tab, cx, Self::open_tab));
         let body = match current {
             _ if self.width == 0. => div().into_any_element(),
+            _ if self.show_preview => panel_box()
+                .gap_3()
+                .child(self.drawing(self.width - BOX, cx))
+                .child(row().justify_center().child(button(
+                    "hide-device",
+                    t!("device.hide_preview"),
+                    true,
+                    cx,
+                    |panel, cx| {
+                        panel.show_preview = false;
+                        cx.notify();
+                    },
+                )))
+                .into_any_element(),
             Some(Tab::Editor(n)) => div()
                 .children(self.editors.get(n).map(|editor| editor.view.clone()))
                 .into_any_element(),
@@ -219,7 +233,10 @@ impl Panel {
             Some(Tab::Topic(topic)) => Some(topic),
             _ => None,
         };
-        let joined = topic.map(|topic| self.joined(topic)).unwrap_or_default();
+        let joined = topic
+            .filter(|_| !self.show_preview)
+            .map(|topic| self.joined(topic))
+            .unwrap_or_default();
         column()
             .relative()
             .gap_4()
@@ -327,10 +344,27 @@ impl Panel {
                         row()
                             .flex_none()
                             .justify_center()
-                            .size(px(44.))
+                            .id("device-preview")
+                            .w(px(90.))
+                            .h(px(52.))
                             .rounded_lg()
+                            .border_1()
+                            .border_color(rgb(if self.show_preview { ACCENT } else { TRACK }))
                             .bg(rgb(RAISED))
-                            .child(crate::icons::icon(self.device.kind.icon(), 24., ACCENT)),
+                            .cursor_pointer()
+                            .hover(|s| s.border_color(rgb(ACCENT)))
+                            .tooltip(|_, cx| tooltip(t!("device.preview").into(), cx))
+                            .on_click(cx.listener(|panel, _, _, cx| {
+                                panel.show_preview = !panel.show_preview;
+                                cx.notify();
+                            }))
+                            .child(crate::artwork::thumbnail_for(
+                                self.device.kind.art(),
+                                self.artwork,
+                                ACCENT,
+                                78.,
+                                44.,
+                            )),
                     )
                     .child(
                         column()
@@ -349,7 +383,7 @@ impl Panel {
                                     )
                                     .children(status.map(|text| hint(text).truncate())),
                             )
-                            .child(hint(about.join(" · "))),
+                            .child(hint(about.join(" · ")).truncate()),
                     ),
             )
             .child(
@@ -652,7 +686,7 @@ impl Panel {
             element: self.light.element,
             artwork: self.artwork,
             lights_only: self.light.outputs.fusion || self.light.has_hidden_outputs(),
-            gpu_logo: self
+            gpu_strip: self
                 .light
                 .outputs
                 .logo
@@ -747,12 +781,12 @@ impl Panel {
             light: self.light.on_key(key).or(own).unwrap_or(stage::UNLIT),
             selected: selected(key.hid),
             marked: if press == Press::Drag {
-                self.light.is_painted(key)
+                self.light.is_painted(key) && self.light.board_groups().is_none()
             } else {
                 changed.contains(&key.hid)
             },
         };
-        let mut board = |width| {
+        let board = |width| {
             stage::keyboard(
                 &self.id("key"),
                 Some(width),
@@ -760,9 +794,14 @@ impl Panel {
                 cap,
                 press,
                 cx,
-                move |panel, key, _| {
+                move |panel, key, first, _| {
                     if press == Press::Drag {
-                        panel.light.paint_key(key);
+                        if first {
+                            panel.light.begin_stroke();
+                        }
+                        if panel.light.painting() {
+                            panel.light.paint_key(key);
+                        }
                     } else {
                         panel.picked = Some(Target::Key(key.hid));
                     }
@@ -772,10 +811,10 @@ impl Panel {
         let case = self.artwork.and_then(|art| Some((art, art.key_block()?)));
         match case {
             Some((artwork, block)) => {
-                let accent = self.scene(available).accent;
-                stage::cased(artwork, block, accent, available, &keys, board)
+                let scene = self.scene(available);
+                stage::cased(artwork, block, &scene, &keys, board)
             }
-            None => board(available),
+            None => stage::framed(available, &keys, board),
         }
     }
 
@@ -833,10 +872,17 @@ impl Panel {
         };
         let status = row()
             .gap_2()
-            .child(div().size(px(9.)).rounded_full().bg(rgb(colour)))
-            .child(div().text_color(rgb(colour)).child(name))
-            .child(hint(note));
+            .child(
+                div()
+                    .flex_none()
+                    .size(px(9.))
+                    .rounded_full()
+                    .bg(rgb(colour)),
+            )
+            .child(div().flex_none().text_color(rgb(colour)).child(name))
+            .child(hint(note).min_w_0().truncate());
         let lights = self.light.lights.as_ref();
+        let groups = self.light.board_groups();
         let paintable =
             self.light.look.is_ours() && lights.is_some_and(|lights| !lights.single_colour);
         let shared = self.light.is_shared.then(|| {
@@ -852,7 +898,45 @@ impl Panel {
                 },
             ))
         });
-        let stage = stage.child(status).children(shared);
+        let editing = self.aliases.editing();
+        let tools = paintable && !editing;
+        let stage = stage
+            .child(status)
+            .children(shared)
+            .children(
+                (!editing
+                    && !self.light.look.is_ours()
+                    && lights.is_some_and(|l| !l.single_colour)
+                    && (self.light.element == Element::Keyboard
+                        || lights.is_some_and(|l| {
+                            (0..l.shape.spots().len()).any(|n| self.light.visible(n))
+                        })))
+                .then(|| {
+                    row()
+                        .gap_3()
+                        .flex_wrap()
+                        .child(button_with(
+                            self.id("paint-start"),
+                            Icon::Lamp,
+                            t!("lights.start"),
+                            true,
+                            cx,
+                            |panel, _| {
+                                panel.light.erasing = false;
+                                panel
+                                    .light
+                                    .change(|look| look.lighting.effect = Effect::Off);
+                            },
+                        ))
+                        .child(hint(t!("lights.start_hint")))
+                }),
+            )
+            .children(tools.then(|| {
+                self.paint_tools(
+                    self.light.element == Element::Keyboard && groups.is_none(),
+                    cx,
+                )
+            }));
         if self.light.element == Element::Keyboard {
             let press = if paintable && !self.aliases.editing() {
                 Press::Drag
@@ -860,13 +944,17 @@ impl Panel {
                 Press::Nothing
             };
             let board = self.board(width, press, |_| false, cx);
-            let loose = self.light.loose_zones();
-            let loose = ((paintable || self.aliases.editing()) && !loose.is_empty())
-                .then(|| self.zone_buttons(loose, cx));
+            let zones = groups.map_or_else(
+                || self.light.loose_zones(),
+                |s| (0..s.len()).filter(|&n| self.light.visible(n)).collect(),
+            );
+            let all_hidden = groups.is_some() && zones.is_empty();
+            let controls = ((paintable || self.aliases.editing()) && !zones.is_empty())
+                .then(|| self.zone_buttons(zones, groups, cx));
             return stage
                 .child(board)
-                .children(loose)
-                .children(paintable.then(|| self.paint_tools(true, cx)));
+                .children(controls)
+                .children(all_hidden.then(|| hint(t!("lights.outputs_off"))));
         }
         let spots = lights.map_or(&[][..], |lights| lights.shape.spots());
         if !spots.is_empty() && (0..spots.len()).all(|n| !self.light.visible(n)) {
@@ -878,13 +966,7 @@ impl Panel {
             && let Some(map) = self.board_zones(spots.len(), width, paintable, cx)
         {
             let stage = stage.child(map);
-            return if paintable {
-                stage
-                    .child(self.paint_tools(false, cx))
-                    .children(self.led_detail(cx))
-            } else {
-                stage
-            };
+            return stage.children(tools.then(|| self.led_detail(cx)).flatten());
         }
         if !paintable
             && !self.aliases.editing()
@@ -920,7 +1002,15 @@ impl Panel {
                         side,
                     },
                     label: self.zone_label(n, spot).into(),
-                    value: "".into(),
+                    value: self
+                        .light
+                        .look
+                        .zones
+                        .get(&(n as u16))
+                        .filter(|_| paintable)
+                        .map(|c| format!("#{:06X}", hex(*c)))
+                        .unwrap_or_default()
+                        .into(),
                     colour: self.light.frame.zones.get(n).copied(),
                 }
             })
@@ -935,11 +1025,16 @@ impl Panel {
         );
         stage
             .child(scene)
-            .children(paintable.then(|| self.paint_tools(false, cx)))
+            .children(tools.then(|| self.led_detail(cx)).flatten())
     }
 
     /// Diody klawiatury, które nie leżą pod żadnym klawiszem.
-    fn zone_buttons(&self, zones: Vec<usize>, cx: &mut Context<Self>) -> gpui::Div {
+    fn zone_buttons(
+        &self,
+        zones: Vec<usize>,
+        groups: Option<&[ngine_core::lights::Spot]>,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
         let zones: Vec<_> = zones
             .into_iter()
             .map(|n| {
@@ -950,7 +1045,11 @@ impl Panel {
                     row()
                         .gap_2()
                         .child(div().size(px(14.)).rounded_full().bg(rgb(hex(colour))))
-                        .children(self.loose_alias(n)),
+                        .children(
+                            groups
+                                .map(|s| self.zone_label(n, &s[n]))
+                                .or_else(|| self.loose_alias(n)),
+                        ),
                     self.light.look.zones.contains_key(&(n as u16)),
                     cx,
                     move |panel, _| panel.pick_zone(n),
@@ -958,7 +1057,14 @@ impl Panel {
             })
             .collect();
         let line = row().flex_wrap().gap_2().children(zones);
-        labeled(t!("lights.loose"), line)
+        labeled(
+            if groups.is_some() {
+                t!("lights.outputs")
+            } else {
+                t!("lights.loose")
+            },
+            line,
+        )
     }
 
     fn paint_tools(&self, keys: bool, cx: &mut Context<Self>) -> gpui::Div {
@@ -990,11 +1096,13 @@ impl Panel {
                     true,
                     cx,
                     move |panel, _| {
+                        panel.light.begin_stroke();
                         for placed in panel.board_keys() {
                             if belongs(placed.key) {
                                 panel.light.paint_key(placed.key);
                             }
                         }
+                        panel.light.end_stroke();
                     },
                 )
             })
@@ -1006,10 +1114,7 @@ impl Panel {
             !look.keys.is_empty() || !look.zones.is_empty(),
             cx,
             |panel, _| {
-                panel.light.change(|look| {
-                    look.keys.clear();
-                    look.zones.clear();
-                });
+                panel.light.clear();
             },
         );
         column()
@@ -1020,7 +1125,34 @@ impl Panel {
                     .gap_2()
                     .child(mode)
                     .child(brush)
+                    .child(swatches(
+                        &self.id("paint-palette"),
+                        self.light.brush,
+                        cx,
+                        |panel, colour, _| {
+                            panel.light.erasing = false;
+                            panel.light.brush = colour;
+                        },
+                    )),
+            )
+            .child(
+                row()
+                    .flex_wrap()
+                    .gap_2()
                     .children(sets)
+                    .children((!keys).then(|| {
+                        button(self.id("fill"), t!("lights.fill"), true, cx, |panel, _| {
+                            panel.light.fill_visible()
+                        })
+                    }))
+                    .child(button_with(
+                        self.id("undo-paint"),
+                        Icon::Undo,
+                        t!("lights.undo"),
+                        self.light.can_undo(),
+                        cx,
+                        |panel, _| panel.light.undo(),
+                    ))
                     .child(clear),
             )
             .child(hint(if keys {

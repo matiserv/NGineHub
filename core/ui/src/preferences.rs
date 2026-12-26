@@ -65,7 +65,7 @@ pub(crate) struct Settings {
     rgb: bool,
     tab: Tab,
     outputs: outputs::Panel,
-    channels: Option<ngine_core::lights::channels::Settings>,
+    channels: channels::Panel,
     brand: Option<AnyView>,
     /// Rozwinięta reguła powiadomień.
     rule: Option<u32>,
@@ -136,7 +136,7 @@ pub(crate) fn mount(
             rgb,
             tab: Tab::General,
             outputs: Default::default(),
-            channels: None,
+            channels: Default::default(),
             brand: None,
             rule: None,
             program: Default::default(),
@@ -162,10 +162,14 @@ pub(crate) fn mount(
             audio_error: false,
             tick: false,
         };
-        cx.observe_global::<crate::openrgb::Changed>(|view, cx| {
-            if view.tab == Tab::Outputs {
-                view.read_outputs(cx);
+        cx.observe_global::<crate::Inventory>(|view, cx| {
+            if !cx.global::<crate::Inventory>().scanning {
+                view.refresh_outputs(cx);
             }
+        })
+        .detach();
+        cx.observe_global::<crate::openrgb::Changed>(|view, cx| {
+            view.refresh_outputs(cx);
         })
         .detach();
         cx.observe_global::<OpenRgbPackage>(|_, cx| cx.notify())
@@ -178,7 +182,7 @@ pub(crate) fn mount(
                 view.refresh_profile(true, cx);
             }
             if view.tab == Tab::Channels {
-                view.read_channels();
+                view.read_channels(cx);
             }
             if !view.rgb || view.draft.mode.audio() {
                 view.source = audio::selected();
@@ -296,11 +300,12 @@ impl Settings {
             view.menu = None;
             view.dragging = None;
             view.license = None;
+            view.field = None;
             if tab == Tab::Outputs {
                 view.read_outputs(cx);
             }
             if tab == Tab::Channels {
-                view.read_channels();
+                view.read_channels(cx);
             }
         });
         match self.tab {
@@ -371,7 +376,9 @@ impl Settings {
         }
         let mut startup = card(t!("hub.startup"));
         let mut any = false;
-        for entry in self.entries {
+        let audio = crate::sound::owner(self.entries)
+            .filter(|a| !self.entries.iter().any(|e| e.id == a.id));
+        for entry in self.entries.iter().chain(audio) {
             if let Some(start) = entry.startup {
                 let on = start.enabled();
                 any = true;

@@ -240,5 +240,7 @@
   "device.fans.running": "FanControl is running and controls the fans. NGineHub does not change them.",
   "device.fans.installed": "FanControl is installed but not running. Start it to control the fans.",
   "device.fans.missing": "NGineHub does not control fans. You can set their speed in FanControl, a separate free app.",
-  "device.fans.get": "FanControl website"
+  "device.fans.get": "FanControl website",
+  "device.preview": "Device preview",
+  "device.hide_preview": "Close preview"
 }

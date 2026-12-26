@@ -61,6 +61,12 @@ fn id_of(device: &IMMDevice) -> Result<String> {
 }
 
 fn list(flow: EDataFlow) -> Result<Vec<Device>> {
+    use steelngine_effect::Role;
+    let role = if flow == eCapture {
+        Role::Voice
+    } else {
+        Role::Channels
+    };
     let devices = unsafe { enumerator()?.EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE)? };
     let count = unsafe { devices.GetCount()? };
     let mut out = Vec::with_capacity(count as usize);
@@ -72,8 +78,10 @@ fn list(flow: EDataFlow) -> Result<Vec<Device>> {
                 .GetValue(&PKEY_Device_FriendlyName)?
                 .to_string()
         };
+        let id = id_of(&device)?;
         out.push(Device {
-            id: id_of(&device)?,
+            driver_effects: crate::install::has_driver_effects(role, &id),
+            id,
             is_virtual: is_virtual(&name),
             name,
         });

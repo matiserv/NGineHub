@@ -57,7 +57,7 @@ pub const INTEGRATION: Integration = Integration {
     mount: |tab, _, cx| hardware::mount(&INTEGRATION, DEVICES, peripherals, tab, Vec::new(), cx),
     startup: None,
     rgb: Some(RgbSupport::Controller(DEVICES)),
-    input_profiles: false,
+    input_profiles: cfg!(windows),
     game_events: false,
     sound: None,
     settings: None,

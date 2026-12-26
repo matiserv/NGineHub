@@ -240,5 +240,7 @@
   "device.fans.running": "FanControl est actif et gère les ventilateurs. NGineHub ne les modifie pas.",
   "device.fans.installed": "FanControl est installé mais inactif. Lancez-le pour gérer les ventilateurs.",
   "device.fans.missing": "NGineHub ne gère pas les ventilateurs. Réglez leur vitesse avec FanControl, un programme gratuit distinct.",
-  "device.fans.get": "Site de FanControl"
+  "device.fans.get": "Site de FanControl",
+  "device.preview": "Aperçu du périphérique",
+  "device.hide_preview": "Fermer l’aperçu"
 }

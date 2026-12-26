@@ -27,7 +27,7 @@
 
 <p align="center"><em>Two Rival 5 mice in the preview. With Click ripple enabled, each mouse can start a wave from its own position.</em></p>
 
-| Platform | [NGineHub 0.3.5 downloads](https://github.com/matiserv/NGineHub/releases) |
+| Platform | [NGineHub 0.3.7 downloads](https://github.com/matiserv/NGineHub/releases) |
 | --- | --- |
 | Windows x64 | `NGineHub-Setup-x64.exe` or `NGineHub-portable-x64.zip` · [Device support and hardware tests](checked.md) |
 | Debian 13 x86_64 | `NGineHub-linux-debian13-x64.tar.gz` · [Experimental](#linux) |
@@ -71,7 +71,7 @@ Download the archive for your distribution and `SHA256SUMS.txt`. Check the [syst
 
 ```sh
 tar -xzf NGineHub-linux-debian13-x64.tar.gz
-cd NGineHub-0.3.5-linux-debian13-x64
+cd NGineHub-0.3.7-linux-debian13-x64
 ./nginehub
 ```
 
@@ -81,7 +81,7 @@ The experimental build includes [12 integration panels](docs/linux.md#devices-an
 
 The following walkthrough covers Windows. Pick a device in the sidebar, even if you have several from the same brand. You can also launch any of the 19 integrations on its own. The device notes cover model-specific support and limitations.
 
-**Upgrading to 0.3.5 on Windows**
+**Upgrading to 0.3.7 on Windows**
 
 The Windows taskbar now shows the NG icon for the hub. The standalone apps use integration names, such as `razengine.exe`, `asungine.exe` and `lumingine.exe`. The installer updates Start menu shortcuts and preserves RazeNGine startup for this installation. Update your own shortcuts and scripts. For portable use, extract to a fresh folder and enable startup again if needed. Profiles and commands such as `nginehub.exe --only razer` keep their existing IDs.
 
@@ -127,6 +127,7 @@ Each integration has its own icon. HyperNgine shows a microphone when mute contr
 
 - **Rival 5 #1** and **Rival 5 #2** are positions in the current list. Profiles follow a device key. Moving a device without a serial number to another USB port may change its key. Its place on the 2D map then moves over by itself. A mouse connected by both cable and receiver is one entry. With two identical mice, every connection stays visible so that none gets lost. HyperNgine handles one microphone or headset of a given model at a time.
 - The list follows HID connections. **Refresh** also checks devices behind receivers. You can configure startup and prepare OpenRGB files without starting a controller scan.
+- Shared RGB starts background integrations only for connected devices included in the layout. An empty HyperX inventory no longer starts HyperNgine.
 - With sync off, the hub starts hardware support when you open a panel. SteelNgine and LifeNgine can keep their engines running after you close a panel. HyperNgine keeps its tray icon in the same process as its window.
 - Close other apps controlling the same hardware before testing. Keep your wheel's force feedback driver installed.
 
@@ -144,11 +145,21 @@ Each integration has its own icon. HyperNgine shows a microphone when mute contr
 
 </details>
 
+## Macros
+
+Open **Macros** in the sidebar and choose the mouse or keyboard and profile. Pick **New macro**, start recording, then use keys, mouse buttons or the wheel inside the highlighted area. **Esc** or switching windows ends recording. **Preview** shows the steps without sending input. You can also add holds, releases and delays manually.
+
+On Windows, choose the macro in the device’s button settings, enable bindings and select **Apply**. The common profile runs on this computer while NGineHub or the integration is running. It does not write macros into onboard memory. For existing LifeNgine assignments (including steering wheels) and SteelNgine triggers, select the integration name under **Macros**. Both use the same editor and retain their original settings files. The Linux preview supports editing and JSON export only.
+
 ## RGB zones
+
+Click the thumbnail beside the device name to enlarge the preview. The hub uses a neutral illustration for models without custom artwork. On Windows, the [original K55 RGB](docs/review-corsair.md#live-colors) has three paintable zones. Selecting a key changes its whole zone.
 
 In **Settings → RGB zones**, switch off unused lighting outputs. Each switch applies to one device. The diagram hides that output and NGineHub sends black to it in both local effects and Shared RGB. Turning it back on keeps the channel number and any painted colors. **Restore defaults** resets the switches for that device. The device controls its onboard effects.
 
-OpenRGB controllers appear after the connection is ready. For other integrations, open the device panel once to load its zones. **RGB outputs** adjusts the red, green and blue byte order for hardware that displays the wrong colors.
+In **Settings → RGB outputs**, find the device by name. Choose RGB, RBG, GRB, GBR, BRG or BGR for that device. Each zone can inherit the device order or use its own. Two identical devices keep separate settings. OpenRGB outputs appear when the controller connects. For other integrations, open the device panel once to load its zones.
+
+For adjustable ARGB outputs, enter the number of LEDs beside each port and choose **Apply lengths**. Use zero for an unused port where supported. Fixed lengths and automatic measurements are read-only. The Razer Chroma Addressable RGB Controller supports up to 80 LEDs per channel and 240 in total.
 
 <a id="shared-rgb"></a>
 
@@ -160,7 +171,7 @@ In **RGB Studio → Profiles & groups**, create a group such as “Desk” and a
 
 When a device belongs to multiple selected groups, the first one in the list with a custom effect wins. The device row identifies that group. **Move group to top** changes the order across profiles. Close standalone engines before updating and replace the entire package. Old engines may not understand layouts with group effects.
 
-Choose **Rename zone** on a device panel, select a zone on the diagram and enter a name such as “Fans”. On a motherboard, click a label to paint a whole zone or expand a strip to edit individual LEDs. Set the length of each header under **Digital LED · ARGB** when the controller cannot measure it. **Settings → RGB outputs** lets you choose RGB, RBG, GRB, GBR, BRG or BGR globally and override it by device type.
+Open **Lighting → Start painting** on a device or choose an effect. Pick a colour and click a lit area or its label. Drag across keyboard keys or individual strip LEDs. **Entire device** fills the visible zones. Use the eraser to reveal the effect underneath. **Undo** or **Ctrl+Z** reverses the last stroke. Choose **Rename zone** to label a connector. On the matching RTX 3060 Ti, **Light strip** represents channel 5.
 
 **Game profiles** lists app assignments and the last known onboard profile of supported devices. Group by game or device. Open a linked panel to refresh readings or edit the corresponding settings.
 
@@ -233,11 +244,13 @@ Motherboard identification and GPU readings also work independently of RGB. With
 
 ## Audio and ChatMix
 
-Turn on **Audio → Audio module** for microphone processing, EQ and the mixer. SteelNgine provides this optional module. It is disabled on fresh installs. Existing profiles keep their settings.
+On Windows, open **Audio** in NGineHub or launch **AudioNgine** with `audiongine.exe` and turn on **Audio module**. The mixer, microphone processing, EQ, audio profiles and shortcuts run in `audiongine-engine.exe`. New installations start with audio off. The first launch imports audio settings from `steelngine.json` into `audiongine.json` beside the executable. The hub resumes audio only if you left it enabled. The physical ChatMix dial uses SteelNgine for compatible SteelSeries hardware. The software slider works independently.
 
 1. In **Audio → Mixer**, choose the Windows output used by your game and voice chat. Start both apps and assign the voice app to **Chat**.
 2. Select **Slider** to adjust the balance with any headset. **Center** removes the extra attenuation. Apps sharing one [Windows audio session](https://learn.microsoft.com/en-us/windows/win32/coreaudio/audio-sessions) share one volume.
 3. Choose **Dial** if your SteelSeries headset or base station reports its position.
+
+If your output driver already manages its own effects, **Separate EQs without added latency** may be unavailable. ChatMix still works. For separate EQs, choose another output in **Mixer** or use two virtual cables with some added latency. See [Audio and ChatMix](https://github.com/matiserv/NGineHub/wiki/Audio-and-ChatMix) for microphone recovery after a Windows Audio restart.
 
 Turning the module off stops processing and releases the shortcuts. It keeps your configuration and restores the Windows settings the mixer changed, unless you changed them yourself.
 
@@ -286,7 +299,7 @@ An integration is a separate process. The provider detects devices and handles h
 <details>
 <summary><strong>Control ChatMix from a script</strong></summary>
 
-With the SteelNgine engine running, open PowerShell in the folder containing `ngine-chatmix.exe`. Positive values favor chat and negative ones favor the game.
+With AudioNgine running, open PowerShell in the folder containing `ngine-chatmix.exe`. Positive values favor chat and negative ones favor the game.
 
 ```powershell
 .\ngine-chatmix.exe get

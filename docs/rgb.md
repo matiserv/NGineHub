@@ -33,6 +33,14 @@ OpenRGB controllers have the same effects, preview, and options as keyboards and
 
 The SDK matrix defines LED positions if the controller provides it. Without a matrix, each zone occupies a separate row, so the effect runs through all board connectors simultaneously. LEDs from one zone are arranged in SDK order along the device's longer axis. The actual order on ARGB cables may differ.
 
+## Colour order and painting
+
+In **Settings → RGB outputs**, find the device by name. Choose RGB, RBG, GRB, GBR, BRG or BGR for that device. Each zone can inherit the device order or use its own. Two identical devices keep separate settings. OpenRGB outputs appear when the controller connects. For other integrations, open the device panel once to load its zones.
+
+For adjustable ARGB outputs, enter the number of LEDs beside each port and choose **Apply lengths**. Use zero for an unused port where supported. Fixed lengths and automatic measurements are read-only. The Razer Chroma Addressable RGB Controller supports up to 80 LEDs per channel and 240 in total.
+
+Open **Lighting → Start painting** on a device or choose an effect. Pick a colour and click a lit area or its label. Drag across keyboard keys or individual strip LEDs. **Entire device** fills the visible zones. Use the eraser to reveal the effect underneath. **Undo** or **Ctrl+Z** reverses the last stroke. Choose **Rename zone** to label a connector. On the matching RTX 3060 Ti, **Light strip** represents channel 5.
+
 ## Digital LED lengths
 
 Open the device's **Lighting** tab and find **Digital LED · ARGB**. The hub shows recognized Gigabyte, MSI and Cooler Master USB headers even when their length is zero. A successful [Gigabyte Gen2 scan](review-gigabyte.md#digital-led-on-b550-aorus-elite-v2-and-other-boards) supplies the count automatically. On Windows, saved OpenRGB lengths for a matching controller can populate the controls as configured values.

@@ -336,7 +336,7 @@ fn visit(shared: &Shared, index: usize, tell: &impl Fn(Event)) {
             brand.drop_session();
             brand.failed(Instant::now());
             drop(state);
-            tell(Event::Devices);
+            tell(Event::Devices(hardware.family));
         }
         Step::HandOver | Step::Restart => {
             let mut state = shared.lock();
@@ -347,7 +347,7 @@ fn visit(shared: &Shared, index: usize, tell: &impl Fn(Event)) {
             // Następny krok bez czekania na kolejne sprawdzenie.
             state.changed = true;
             drop(state);
-            tell(Event::Devices);
+            tell(Event::Devices(hardware.family));
         }
         Step::Start => connect(shared, hardware, tell),
         Step::AskForPackage => settle(shared, hardware.family, before, Link::Package, tell),
@@ -422,7 +422,7 @@ fn connect(shared: &Shared, hardware: Hardware, tell: &impl Fn(Event)) {
         }
         Err(StartError::Server) => state.brand(hardware.family).failed(Instant::now()),
     }
-    tell(Event::Devices);
+    tell(Event::Devices(hardware.family));
 }
 
 fn survey(
@@ -437,7 +437,7 @@ fn survey(
         .collect();
     crate::rgb_outputs::apply_gpu_defaults(&mut devices, ngine_core::adapters::adapters);
     for target in &devices {
-        if target.digital.is_some()
+        if target.variable_zones()
             && !previous.contains(target)
             && let Err(error) =
                 ngine_core::lights::zone_map::reconcile(&target.key(), &target.zones)
@@ -482,7 +482,7 @@ fn refresh(shared: &Shared, hardware: Hardware, session: &Arc<Session>, tell: &i
     roster.revision = revision;
     state.revision = revision;
     drop(state);
-    tell(Event::Devices);
+    tell(Event::Devices(hardware.family));
 }
 
 #[cfg(test)]

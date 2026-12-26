@@ -5,7 +5,7 @@ use steelngine_core::cable::{self, Use};
 use steelngine_core::config::Denoiser;
 use steelngine_core::{Command, EffectState, Health, Sample, SampleKind};
 
-use crate::pages::program::Plug;
+use crate::pages::program::{Plug, effect_command};
 use crate::panel::Panel;
 use crate::widgets::*;
 
@@ -151,13 +151,18 @@ pub fn page(panel: &Panel, cx: &mut Cx) -> AnyElement {
 
 /// Efekt w mikrofonie: Discord słyszy czysty głos bez żadnego kabla.
 fn direct_voice(panel: &Panel, cx: &mut Cx) -> impl IntoElement + use<> {
-    let input = panel.config.mic.input.as_ref();
+    let input = panel.config.mic.input.as_deref();
     let plug = Plug {
         id: "voice",
         title: ngine_core::t!("steel.mic.clean_mic"),
         about: ngine_core::t!("steel.mic.clean_mic_info"),
-        enable: input.map(|id| format!("--glos-wlacz {id}")),
-        missing: ngine_core::t!("steel.mic.choose"),
+        enable: effect_command(
+            &panel.state.inputs,
+            input,
+            "--glos-wlacz",
+            ngine_core::t!("steel.mic.choose"),
+            ngine_core::t!("steel.mic.driver_effects"),
+        ),
         price: ngine_core::t!("steel.mic.warning"),
         disable: "--glos-usun",
         waiting: ngine_core::t!("steel.mic.waiting"),

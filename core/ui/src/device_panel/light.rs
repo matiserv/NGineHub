@@ -46,6 +46,10 @@ pub(super) struct Light {
     pub zone_detail: Option<(usize, usize)>,
     pub zone_map: lights::zone_map::Map,
     pub erasing: bool,
+    history: std::collections::VecDeque<Look>,
+    stroke: bool,
+    recorded: bool,
+    preview_until: Option<Instant>,
     pub save_failed: bool,
     /// Kolory nadaje wspólne RGB, więc własny efekt czeka.
     pub is_shared: bool,
@@ -95,6 +99,10 @@ impl Light {
             zone_detail: None,
             zone_map: Vec::new(),
             erasing: false,
+            history: Default::default(),
+            stroke: false,
+            recorded: false,
+            preview_until: None,
             save_failed: false,
             is_shared: false,
             joins_desk: true,
@@ -110,6 +118,10 @@ impl Light {
 
     /// Keep the full controller layout even when some outputs are hidden.
     pub fn set_outputs(&mut self, map: crate::rgb_outputs::Map) {
+        if self.outputs != map {
+            self.history.clear();
+            self.zone_detail = None;
+        }
         self.outputs = map;
         self.update_outputs(lights::outputs::current());
     }
@@ -146,6 +158,74 @@ impl Light {
         self.dirty |= self.look != before;
     }
 
+    pub fn begin_stroke(&mut self) {
+        self.stroke = true;
+        self.recorded = false;
+    }
+
+    pub fn end_stroke(&mut self) {
+        self.stroke = false;
+    }
+    pub fn painting(&self) -> bool {
+        self.stroke
+    }
+    pub fn can_undo(&self) -> bool {
+        !self.history.is_empty()
+    }
+
+    pub fn undo(&mut self) {
+        self.end_stroke();
+        if let Some(previous) = self.history.pop_back() {
+            self.look.keys = previous.keys;
+            self.look.zones = previous.zones;
+            self.dirty = true;
+            self.preview_until = Some(Instant::now() + Duration::from_millis(650));
+        }
+    }
+
+    fn paint(&mut self, edit: impl FnOnce(&mut Look)) {
+        let before = self.look.clone();
+        edit(&mut self.look);
+        if self.look == before {
+            return;
+        }
+        if !self.stroke || !self.recorded {
+            if self.history.len() == 24 {
+                self.history.pop_front();
+            }
+            self.history.push_back(before);
+            self.recorded = true;
+        }
+        self.dirty = true;
+        self.preview_until = Some(Instant::now() + Duration::from_millis(650));
+    }
+
+    pub fn clear(&mut self) {
+        let disabled = self.disabled.clone();
+        self.paint(|look| {
+            look.keys.clear();
+            look.zones
+                .retain(|n, _| disabled.get(*n as usize) == Some(&true));
+        });
+    }
+
+    pub fn fill_visible(&mut self) {
+        let count = self.lights.as_ref().map_or(0, |l| l.shape.spots().len());
+        let disabled = self.disabled.clone();
+        let colour = (!self.erasing).then_some(self.brush);
+        self.paint(|look| {
+            for i in 0..count.min(u16::MAX as usize + 1) {
+                if disabled.get(i) == Some(&true) {
+                    continue;
+                }
+                match colour {
+                    Some(rgb) => look.zones.insert(i as u16, rgb),
+                    None => look.zones.remove(&(i as u16)),
+                };
+            }
+        });
+    }
+
     pub fn save(&mut self) {
         if !self.dirty {
             return;
@@ -172,7 +252,12 @@ impl Light {
         if let Some(written) = written.filter(|written| **written != self.seen) {
             self.seen = written.clone();
             if !self.dirty {
-                self.look = written.clone();
+                let mut next = written.clone();
+                next.align_zones(&self.zone_map);
+                if self.look.keys != next.keys || self.look.zones != next.zones {
+                    self.history.clear();
+                }
+                self.look = next;
             }
         }
         let is_shared = self.lights.is_some() && self.joins_desk && self.follows_desk();
@@ -181,7 +266,10 @@ impl Light {
         if reload {
             self.update_outputs(settings);
         }
-        let (source, mut frame) = self.colours();
+        let preview = gallery
+            && self.look.is_ours()
+            && (is_shared || self.preview_until.is_some_and(|t| t > Instant::now()));
+        let (source, mut frame) = self.colours(preview);
         for (off, color) in self.disabled.iter().zip(&mut frame.zones) {
             if *off {
                 *color = Rgb(0, 0, 0);
@@ -205,8 +293,8 @@ impl Light {
                 .includes(self.element, Some(&self.instance))
     }
 
-    fn colours(&mut self) -> (Source, Frame) {
-        if let Some(frame) = live::latest(&self.key).filter(|frame| !frame.is_empty()) {
+    fn colours(&mut self, preview: bool) -> (Source, Frame) {
+        if !preview && let Some(frame) = live::latest(&self.key).filter(|frame| !frame.is_empty()) {
             return (Source::Live, frame);
         }
         let painted = self
@@ -234,13 +322,25 @@ impl Light {
             .iter()
             .enumerate()
             .zip(&self.frame.zones)
-            .filter(|((n, _), _)| self.visible(*n))
+            .filter(|((n, _), _)| self.visible(*n) && self.outputs.logo != Some(*n))
             .map(|((n, spot), colour)| {
                 let own = artwork.and_then(|artwork| artwork.zone(zone_name(n, spot)));
                 let place = own.map_or(self.position(n, spot), |place| (place.x, place.y));
                 (place, *colour)
             })
             .collect()
+    }
+
+    // A zoned keyboard changes an entire section on a single click.
+    pub fn board_groups(&self) -> Option<&[Spot]> {
+        self.lights.as_ref().and_then(|l| match &l.shape {
+            Shape::Board { spots, .. }
+                if (1..=12).contains(&spots.len()) && spots.iter().all(|s| s.key.is_none()) =>
+            {
+                Some(spots.as_ref())
+            }
+            _ => None,
+        })
     }
 
     pub fn board(&self) -> Board {
@@ -271,7 +371,7 @@ impl Light {
                     self.paint_zone(zone as u16);
                 }
             }
-            None => self.change(|look| {
+            None => self.paint(|look| {
                 match colour {
                     Some(colour) => look.keys.insert(key.hid, colour),
                     None => look.keys.remove(&key.hid),
@@ -324,7 +424,7 @@ impl Light {
             return;
         }
         let colour = (!self.erasing).then_some(self.brush);
-        self.change(|look| {
+        self.paint(|look| {
             for index in start..end {
                 match colour {
                     Some(colour) => look.zones.insert(index as u16, colour),
@@ -332,5 +432,46 @@ impl Light {
                 };
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn strip_painting_and_undo_preserve_hidden_channels() {
+        let device = Device {
+            kind: crate::DeviceKind::Gpu,
+            name: "Test".into(),
+            instance: "preview-test-strip".into(),
+            connection: None,
+            note: String::new(),
+            lights: Some(Shape::line(Element::Gpu, 5).into()),
+        };
+        let mut light = Light::new(&device);
+        light.disabled = vec![true, true, true, true, false];
+        light.outputs.logo = Some(4);
+        light.look = Look::default();
+        light.look.zones.insert(0, Rgb(1, 2, 3));
+        light.paint_zone(0);
+        assert!(!light.can_undo());
+        light.fill_visible();
+        assert_eq!(light.look.zones.len(), 2);
+        assert_eq!(light.look.zones[&4], light.brush);
+        light.clear();
+        assert_eq!(light.look.zones[&0], Rgb(1, 2, 3));
+        assert_eq!(light.look.zones.len(), 1);
+        light.undo();
+        light.undo();
+        assert!(!light.look.zones.contains_key(&4));
+        light.disabled.fill(false);
+        light.begin_stroke();
+        light.paint_zone(1);
+        light.paint_zone(4);
+        light.end_stroke();
+        assert_eq!(light.look.zones.len(), 3);
+        light.undo();
+        assert_eq!(light.look.zones.len(), 1);
+        assert!(!light.can_undo());
     }
 }

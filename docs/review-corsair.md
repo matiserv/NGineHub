@@ -2,7 +2,7 @@
 
 CorsNgine communicates with Corsair peripherals without iCUE. It supports three protocols: Bragi for newer devices, NXP for older ones, and a separate protocol for Void headsets. The HID usage page determines which collection to open. Windows provides report lengths.
 
-**These models still need hardware testing.** Tests check the documented protocol bytes on simulated devices.
+Tests check the documented protocol bytes on simulated devices. The original K55 RGB also passed a five-second hardware test with static red, green and blue zones and restoration of the previous effect.
 
 ## Available settings
 
@@ -21,7 +21,8 @@ CorsNgine communicates with Corsair peripherals without iCUE. It supports three 
 | SCIMITAR RGB, PRO and ELITE | NXP | as above | no |
 | HARPOON RGB, M65 RGB, SABRE RGB, KATAR | NXP | polling rate, as the sensor range is not provided | no |
 | K65 LUX, K65 RAPIDFIRE, K70 LUX RGB, STRAFE RGB | NXP | polling rate | yes |
-| Other NXP keyboards: K55, K63, K65, K68, K70, K70 MK.2, K95, K95 PLATINUM, STRAFE | NXP | polling rate | no |
+| K55 RGB (1B1C:1B3D) | NXP | software key assignments | three RGB zones on the device page |
+| Other NXP keyboards: K63, K65, K68, K70, K70 MK.2, K95, K95 PLATINUM, STRAFE | NXP | polling rate | no |
 | MM800 RGB POLARIS, ST100 RGB | NXP | none | yes |
 
 The full list with USB IDs is in the [catalog](../integrations/corsair/src/catalog.rs), and the protocols are in [protocols/](../integrations/corsair/src/protocols/). The panel hides properties that the Bragi device does not support.
@@ -34,6 +35,8 @@ The full list with USB IDs is in the [catalog](../integrations/corsair/src/catal
 - The app does not have a command to save files in memory, start an update mode, reset the device, or change pairing. Tests monitor this list of allowed commands.
 
 ## Live colors
+
+The original [K55 RGB](https://www.corsair.com/uk/en/p/keyboards/ch-9206015-uk/k55-rgb-gaming-keyboard-uk-ch-9206015-uk) has three zones. Its dedicated driver uses software control and sends a frame only when the colors change. Releasing control restores the keyboard effect. While the hub controls its lighting, extra keys such as G keys or brightness controls may be unavailable. Shared RGB skips this model to avoid automatically taking over those keys. The settings panel omits the polling-rate control. On the tested keyboard the identification query timed out despite a working lighting interface. The PRO, PRO XT and CORE variants have different IDs.
 
 Bragi accepts colors only in software mode. In that mode the app must handle DPI and profile buttons, G keys and some media keys. NGineHub does not yet handle these inputs.
 

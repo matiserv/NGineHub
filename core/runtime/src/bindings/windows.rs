@@ -32,6 +32,33 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::PWSTR;
 
+// Session-local presence marker. A crash or the last recorder going out of
+// focus closes the handle, so shortcuts cannot remain disabled permanently.
+const RECORDING: windows::core::PCWSTR = windows::core::w!(r"Local\NGineHub-Macro-Editing");
+pub struct RecordingPause(windows::Win32::Foundation::HANDLE);
+
+impl Drop for RecordingPause {
+    fn drop(&mut self) {
+        let _ = unsafe { CloseHandle(self.0) };
+    }
+}
+
+pub fn begin_recording() -> Option<RecordingPause> {
+    use windows::Win32::System::Threading::CreateEventW;
+    unsafe { CreateEventW(None, true, false, RECORDING) }
+        .ok()
+        .map(RecordingPause)
+}
+
+pub fn recording() -> bool {
+    use windows::Win32::System::Threading::{EVENT_MODIFY_STATE, OpenEventW};
+    if let Ok(handle) = unsafe { OpenEventW(EVENT_MODIFY_STATE, false, RECORDING) } {
+        let _ = unsafe { CloseHandle(handle) };
+        return true;
+    }
+    false
+}
+
 // Dodatkowe zabezpieczenie oprócz LL*_INJECTED. Raw Input ma 32-bitowe pole.
 const OUR_INPUT: u32 = 0x4e47_494e;
 

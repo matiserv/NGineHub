@@ -71,6 +71,21 @@ pub(super) fn run(router: &Router, inbox: Receiver<Event>, keyboard_hook: bool) 
     let mut pending = None;
     let mut next_pause_check = 0;
     while !router.stopped.load(Ordering::Acquire) {
+        // A standalone integration can be running in another process.
+        // Leave the recorder alone and cancel pending playback on entry.
+        if windows::recording() {
+            pending = None;
+            if previous.take().is_some() || router.stale.load(Ordering::Acquire) {
+                player = Player::default();
+                if !sent.release(windows::send) {
+                    router.fail();
+                    break;
+                }
+                router.focus(None, "", &inbox);
+            }
+            let _ = inbox.recv_timeout(Duration::from_millis(25));
+            continue;
+        }
         let focus = windows::foreground();
         if previous != focus || router.stale.load(Ordering::Acquire) {
             pending = None;

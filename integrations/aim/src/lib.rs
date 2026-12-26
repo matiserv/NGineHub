@@ -43,7 +43,7 @@ pub const INTEGRATION: Integration = Integration {
     mount: |tab, _, cx| device_panel::mount(&INTEGRATION, connected, tab, cx),
     startup: None,
     rgb: None,
-    input_profiles: false,
+    input_profiles: cfg!(windows),
     game_events: false,
     sound: None,
     settings: None,

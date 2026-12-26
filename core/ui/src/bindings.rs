@@ -2,6 +2,23 @@
 //! identyfikatory USB. Ta sama usługa działa bez otwartej karty urządzenia.
 mod editor;
 pub(crate) use editor::recording;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Library {
+    Once,
+    Repeat,
+}
+
+pub fn macro_library(
+    mode: Library,
+    macros: Vec<ngine_core::bindings::Macro>,
+    on_change: impl Fn(Vec<ngine_core::bindings::Macro>, &mut App) + 'static,
+    cx: &mut App,
+) -> AnyView {
+    editor::library(mode, macros, on_change, cx)
+}
+pub use editor::trigger_picker;
+
 #[cfg(windows)]
 mod background;
 #[cfg(windows)]
@@ -17,6 +34,12 @@ use ngine_core::{
 /// Tekst przed tłumaczeniem. Historia i skróty używają tej samej etykiety.
 pub const SECTION: &str = "Profile i przyciski";
 
+// Windows Raw Input identifies the physical USB node. A receiver slot
+// (port:slot) cannot be individually addressed through that shared node.
+fn physical_input(id: &str) -> bool {
+    id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 pub(crate) fn device(report: &Report) -> Option<Device> {
     let mouse = match report.device.kind {
         DeviceKind::Mouse => true,
@@ -28,7 +51,11 @@ pub(crate) fn device(report: &Report) -> Option<Device> {
     }
     Some(Device {
         provider: report.entry.id.into(),
-        instance: report.device.instance.clone().filter(|s| !s.is_empty())?,
+        instance: report
+            .device
+            .instance
+            .clone()
+            .filter(|s| physical_input(s))?,
         mouse,
     })
 }
@@ -76,7 +103,7 @@ fn refresh(cx: &mut App, resume: bool) {
             .global::<Inventory>()
             .reports
             .iter()
-            .filter(|r| r.entry.input_profiles)
+            .filter(|r| device(r).is_some())
             .map(|r| r.entry.id)
             .collect();
         devices.retain(|(device, _)| {
@@ -131,7 +158,7 @@ fn status(device: &Device, cx: &App) -> Option<Status> {
 struct Drafts(std::collections::VecDeque<(Device, AnyView)>);
 impl gpui::Global for Drafts {}
 
-fn draft(device: &Device, cx: &mut App) -> AnyView {
+pub(crate) fn draft(device: &Device, cx: &mut App) -> AnyView {
     if !cx.has_global::<Drafts>() {
         cx.set_global(Drafts::default());
     }
@@ -154,7 +181,9 @@ pub fn mount(
     selected: Option<String>,
     cx: &mut App,
 ) -> Option<AnyView> {
-    if !entry.input_profiles
+    if selected.as_ref().is_some_and(|id| !physical_input(id))
+        || !entry.input_profiles
+        || (entry.isolated)()
         || !matches!(kind, None | Some(DeviceKind::Mouse | DeviceKind::Keyboard))
     {
         return None;
@@ -204,7 +233,8 @@ impl Group {
         if self.selected.is_none() {
             for kind in [DeviceKind::Mouse, DeviceKind::Keyboard] {
                 let mouse = kind == DeviceKind::Mouse;
-                if self.kind.is_none_or(|k| kind == k)
+                if self.entry.devices.contains(&kind)
+                    && self.kind.is_none_or(|k| kind == k)
                     && !devices.iter().any(|(d, _)| d.mouse == mouse)
                 {
                     devices.push((
@@ -279,6 +309,14 @@ impl Render for Group {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn input_profiles_only_use_physical_usb_nodes() {
+        let port = "0123abcd0123abcd0123abcd0123abcd";
+        assert!(physical_input(port));
+        assert!(!physical_input(&format!("{port}:2")));
+        assert!(!physical_input("virtual:keyboard"));
+    }
 
     #[test]
     fn resume_survives_a_usb_scan_but_is_consumed_only_once() {

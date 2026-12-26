@@ -27,7 +27,7 @@
 
 <p align="center"><em>Dwie myszy Rival 5 w podglądzie. Po włączeniu efektu „Fala od kliknięcia” każda z nich może wysłać falę ze swojego miejsca na mapie.</em></p>
 
-| System | [Pobierz NGineHub 0.3.5](https://github.com/matiserv/NGineHub/releases) |
+| System | [Pobierz NGineHub 0.3.7](https://github.com/matiserv/NGineHub/releases) |
 | --- | --- |
 | Windows x64 | `NGineHub-Setup-x64.exe` lub `NGineHub-portable-x64.zip` · [Lista urządzeń i zakres testów](checked.md) |
 | Debian 13 x86_64 | `NGineHub-linux-debian13-x64.tar.gz` · [Wersja eksperymentalna](#linux) |
@@ -71,7 +71,7 @@ Pobierz archiwum dla swojej dystrybucji oraz `SHA256SUMS.txt`. Sprawdź [wymagan
 
 ```sh
 tar -xzf NGineHub-linux-debian13-x64.tar.gz
-cd NGineHub-0.3.5-linux-debian13-x64
+cd NGineHub-0.3.7-linux-debian13-x64
 ./nginehub
 ```
 
@@ -81,7 +81,7 @@ Wersja eksperymentalna zawiera [12 paneli integracji](docs/linux.md#devices-and-
 
 Dalsza część poradnika dotyczy Windows. Wybierz urządzenie w bocznym menu. Jeśli podłączysz kilka urządzeń tej samej marki, możesz przełączać się między nimi. Każdą z 19 integracji możesz też uruchomić osobno. W tabeli znajdziesz opisy obsługiwanych modeli i ograniczeń.
 
-**Aktualizacja do 0.3.5 w Windows**
+**Aktualizacja do 0.3.7 w Windows**
 
 Na pasku zadań Windows hub ma teraz ikonę NG. Osobne programy mają nazwy integracji, np. `razengine.exe`, `asungine.exe` i `lumingine.exe`. Instalator aktualizuje skróty w menu Start i zachowuje autostart RazeNGine dla tej instalacji. Zmień ścieżki we własnych skrótach i skryptach. Wersję przenośną rozpakuj do nowego folderu i w razie potrzeby ponownie włącz autostart. Profile i polecenia takie jak `nginehub.exe --only razer` zachowują dotychczasowe identyfikatory.
 
@@ -127,6 +127,7 @@ Każda integracja ma własną ikonę. HyperNgine pokazuje mikrofon, gdy możesz 
 
 - **Rival 5 #1** i **Rival 5 #2** to pozycje na bieżącej liście. O wyborze profilu decyduje klucz egzemplarza. Gdy urządzenie nie ma numeru seryjnego, zmiana portu USB może zmienić ten klucz. Miejsce na mapie 2D przechodzi wtedy samo. Mysz podłączona naraz kablem i odbiornikiem to jedna pozycja. Dwie takie same myszy pokazują wszystkie połączenia, żeby żadne nie zniknęło. HyperNgine obsługuje jednocześnie jeden mikrofon lub zestaw słuchawkowy danego modelu.
 - Lista reaguje na zmiany HID w Windows. **Odśwież** sprawdza też urządzenia za odbiornikiem. Możesz skonfigurować autostart integracji i przygotować pliki OpenRGB bez skanowania kontrolerów.
+- Wspólne RGB uruchamia silniki w tle tylko dla podłączonych urządzeń uwzględnionych w układzie. Bez sprzętu HyperX hub pomija HyperNgine.
 - Przy wyłączonej synchronizacji hub uruchamia obsługę sprzętu po wejściu do jego panelu. Silniki SteelNgine i LifeNgine mogą działać w tle po zamknięciu panelu. HyperNgine utrzymuje ikonę w zasobniku w tym samym procesie co okno.
 - Przed testami zamknij inne aplikacje sterujące tym samym sprzętem. Zachowaj sterownik sprzężenia zwrotnego kierownicy.
 
@@ -144,11 +145,21 @@ Każda integracja ma własną ikonę. HyperNgine pokazuje mikrofon, gdy możesz 
 
 </details>
 
+## Makra
+
+W menu po lewej wybierz **Makra**, mysz lub klawiaturę i profil. Kliknij **Nowe makro**, rozpocznij nagrywanie i w zaznaczonym polu użyj klawiszy, przycisków myszy lub rolki. **Esc** albo zmiana okna kończy nagranie. **Podgląd** pokazuje kroki bez ich wykonywania. Przytrzymania, zwolnienia i przerwy możesz też dodać ręcznie.
+
+W Windows wybierz makro w ustawieniach przycisków urządzenia, włącz przypisania i kliknij **Zastosuj**. Wspólny profil działa na komputerze, gdy jest uruchomiony NGineHub lub integracja. Makra nie trafiają do pamięci urządzenia. Aby edytować dotychczasowe przypisania LifeNgine (także dla kierownic) lub skróty SteelNgine, w dziale **Makra** wybierz nazwę integracji. Obie korzystają z tego samego edytora i zachowują własne pliki ustawień. Wersja testowa na Linuksa pozwala edytować i eksportować profile do JSON.
+
 ## Strefy RGB
+
+Kliknij miniaturę obok nazwy urządzenia, żeby powiększyć podgląd. Modele bez własnego rysunku korzystają z grafiki danego typu sprzętu. W Windows [pierwsza K55 RGB](docs/review-corsair.md#live-colors) ma trzy strefy. Kliknięcie klawisza zmienia kolor całej jego strefy.
 
 W **Ustawieniach → Strefy RGB** wyłącz nieużywane wyjścia podświetlenia. Każdy przełącznik dotyczy jednego urządzenia. Wyłączona strefa znika z rysunku i gaśnie w efektach lokalnych oraz we Wspólnym RGB. Po ponownym włączeniu zachowuje numer kanału i pomalowane kolory. **Przywróć domyślne** resetuje przełączniki dla wybranego urządzenia. Efektami w pamięci urządzenia steruje samo urządzenie.
 
-Kontrolery OpenRGB pojawiają się po połączeniu. W pozostałych integracjach otwórz raz panel urządzenia, żeby wczytać strefy. W zakładce **Wyjścia RGB** możesz zmienić kolejność składowych czerwonej, zielonej i niebieskiej, jeśli urządzenie wyświetla błędne kolory.
+W **Ustawienia → Wyjścia RGB** znajdź urządzenie po nazwie. Wybierz dla niego RGB, RBG, GRB, GBR, BRG lub BGR. Każda strefa może dziedziczyć kolejność z urządzenia lub mieć własną. Dwa egzemplarze tego samego modelu mają osobne ustawienia. Wyjścia OpenRGB pojawiają się po połączeniu z kontrolerem. W pozostałych integracjach otwórz raz panel urządzenia, żeby wczytać strefy.
+
+Przy regulowanych wyjściach ARGB wpisz liczbę diod obok każdego złącza i kliknij **Zastosuj długości**. Dla pustego złącza wpisz zero, jeśli kontroler na to pozwala. Stałe długości i automatyczne pomiary są tylko do odczytu. Razer Chroma Addressable RGB Controller obsługuje do 80 diod na kanał i 240 łącznie.
 
 <a id="wspólne-rgb"></a>
 
@@ -160,7 +171,7 @@ W **Studio RGB → Profile i grupy** utwórz grupę, np. „Biurko”, i dodaj d
 
 Jeśli urządzenie jest w kilku wybranych grupach, pierwszeństwo ma pierwsza na liście grupa z własnym efektem. Przy urządzeniu zobaczysz jej nazwę. **Przenieś grupę na początek** zmienia kolejność we wszystkich profilach. Przy aktualizacji zamknij też osobne silniki i wymień cały pakiet. Starsze silniki mogą nie odczytać układu z efektami grup.
 
-W panelu urządzenia wybierz **Zmień nazwę strefy**, zaznacz strefę na rysunku i wpisz np. „Wentylatory”. Na płycie głównej kliknięcie podpisu maluje całą strefę. Dłuższy pasek rozwiniesz w sekcji **Pojedyncze diody**. W **Digital LED · ARGB** podaj osobno długość każdego złącza, dla którego sterownik nie zwrócił pomiaru. Domyślną kolejność RGB, RBG, GRB, GBR, BRG lub BGR oraz wyjątki dla rodzajów sprzętu ustawisz w **Ustawienia → Wyjścia RGB**.
+W zakładce **Podświetlenie** urządzenia wybierz **Włącz malowanie** albo włącz efekt. Wybierz kolor i kliknij świecące miejsce lub jego podpis. Przeciągaj pędzlem po klawiszach lub pojedynczych diodach taśmy. **Całe urządzenie** wypełnia widoczne strefy. Gumka przywraca efekt pod kolorem. **Cofnij** lub **Ctrl+Z** cofa ostatnie pociągnięcie. Wybierz **Zmień nazwę strefy**, żeby podpisać złącze. Na rozpoznanej wersji RTX 3060 Ti **Pasek** odpowiada kanałowi 5.
 
 **Profile gier** to osobna zakładka. Pokazuje przypisania w programie oraz ostatni odczyt pamięci obsługiwanych urządzeń. Grupuj wpisy według gry lub urządzenia. Żeby odświeżyć odczyt albo zmienić ustawienia, otwórz odpowiedni panel z listy.
 
@@ -235,11 +246,13 @@ Każdy kontroler ma tę samą stronę co klawiatura SteelSeries: rysunek, wspól
 
 ## Audio i ChatMix
 
-Włącz **Audio → Moduł audio**, żeby skorzystać z przetwarzania mikrofonu, korektora i miksera. Ten opcjonalny moduł udostępnia SteelNgine. Przy nowej instalacji jest wyłączony. Wcześniejsze profile zachowują swoje ustawienia.
+W Windows otwórz **Audio** w NGineHub lub uruchom **AudioNgine** przez `audiongine.exe` i włącz **Moduł audio**. Mikser, obróbka mikrofonu, korektor, profile i skróty audio działają w procesie `audiongine-engine.exe`. Po nowej instalacji moduł jest wyłączony. Przy pierwszym uruchomieniu przenosi ustawienia audio z `steelngine.json` do `audiongine.json` obok programu. Hub wznawia pracę modułu tylko wtedy, gdy pozostał włączony. Fizyczne pokrętło ChatMix korzysta ze SteelNgine przy zgodnym sprzęcie SteelSeries. Suwak programowy działa niezależnie.
 
 1. W **Audio → Miks** wybierz wyjście Windows, na którym słychać grę i rozmowę. Uruchom obie aplikacje i przypisz komunikator do kanału **Czat**.
 2. Wybierz **Suwak** i przesuń balans w stronę gry lub czatu. **Wyśrodkuj** znosi dodatkowe tłumienie. Regulacja działa niezależnie od marki słuchawek. Aplikacje korzystające z jednej [sesji audio Windows](https://learn.microsoft.com/en-us/windows/win32/coreaudio/audio-sessions) mają wspólną głośność.
 3. Wybierz **Pokrętło**, jeśli Twoje słuchawki lub stacja SteelSeries zgłaszają jego położenie.
+
+Jeśli sterownik wyjścia ma własny zestaw efektów, opcja **Osobne korektory bez opóźnienia** może być niedostępna. ChatMix nadal działa. Aby korzystać z osobnych korektorów, wybierz inne wyjście w zakładce **Miks** lub użyj dwóch wirtualnych kabli, które wprowadzają niewielkie opóźnienie. W [wiki](https://github.com/matiserv/NGineHub/wiki/Audio-i-ChatMix) znajdziesz też instrukcję przywracania mikrofonu po restarcie usług dźwięku Windows.
 
 Wyłączenie modułu zatrzymuje przetwarzanie i zwalnia skróty audio. Program zachowuje konfigurację i przywraca ustawienia Windows zmienione przez mikser, o ile nie zmieniłeś ich w międzyczasie.
 
@@ -290,7 +303,7 @@ Integracja działa jako osobny proces. Wykrywa sprzęt i obsługuje polecenia. H
 <details>
 <summary><strong>Sterowanie ChatMix ze skryptu</strong></summary>
 
-Przy działającym silniku SteelNgine otwórz PowerShell w katalogu z `ngine-chatmix.exe`. Dodatnie wartości przesuwają balans w stronę czatu, a ujemne w stronę gry.
+Przy działającym silniku AudioNgine otwórz PowerShell w katalogu z `ngine-chatmix.exe`. Dodatnie wartości przesuwają balans w stronę czatu, a ujemne w stronę gry.
 
 ```powershell
 .\ngine-chatmix.exe get

@@ -1,6 +1,6 @@
 # NGineHub on Linux
 
-NGineHub 0.3.5 has experimental x86_64 builds for Debian 13, Fedora and Arch Linux. Download the archive for your distribution or [build from source](#build-and-run). The main window, device panels, desk editor and RGB effects use the same Rust and GPUI code as the Windows app. Device support on Linux still needs tests with physical hardware. The compatibility ratings in [checked.md](../checked.md) do not establish Linux support.
+NGineHub 0.3.7 has experimental x86_64 builds for Debian 13, Fedora and Arch Linux. Download the archive for your distribution or [build from source](#build-and-run). The main window, device panels, desk editor and RGB effects use the same Rust and GPUI code as the Windows app. Device support on Linux still needs tests with physical hardware. The compatibility ratings in [checked.md](../checked.md) do not establish Linux support.
 
 ![Shared RGB editor with a simulated desk on Debian 13 under X11](images/linux-rgb.png)
 
@@ -39,11 +39,11 @@ Compare the printed digest with the line for this exact archive in `SHA256SUMS.t
 
 ### Launch the app
 
-In the same terminal, extract the archive and start the app as your regular desktop user. The example uses version 0.3.5.
+In the same terminal, extract the archive and start the app as your regular desktop user. The example uses version 0.3.7.
 
 ```sh
 tar -xzf "$archive"
-cd "NGineHub-0.3.5-linux-$distro-x64"
+cd "NGineHub-0.3.7-linux-$distro-x64"
 ./nginehub
 ```
 
@@ -140,6 +140,8 @@ The release includes [OpenRGB 1.1 build 8e16de2](rgb.md#hub-managed-server) in t
 The shared editor supports time-based patterns, colors, file-backed images, animated GIFs and custom scripts. Effects requiring system audio, global keystrokes, GameSense events or live screen capture are unavailable. The editor warns when a script or an imported profile needs one of these sources. The local HTTP API and battery rules share the same app process. Desktop notifications use the session’s freedesktop notification service over D-Bus.
 
 ## Remaining platform work
+
+**Macros** lets you prepare a profile offline and export it as JSON. Playback and device bindings require Windows.
 
 SteelSeries, HyperX, Logitech, Corsair, Wooting, ROCCAT, network lighting and the external device SDK are excluded from this build. Audio processing, ChatMix, wheel support, global profiles and macros, automatic installer updates and the Windows background engines remain outside the Linux build.
 

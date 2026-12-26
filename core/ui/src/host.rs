@@ -222,6 +222,9 @@ struct Host {
 
 impl Host {
     fn mount(&self, page: &Page, cx: &mut App) -> AnyView {
+        cx.set_global(crate::macro_page::Active(
+            page.id == crate::macro_page::PAGE,
+        ));
         cx.set_global(crate::devices::Selection(page.instance.clone()));
         cx.set_global(RestoreSection(page.section));
         cx.set_global(Only(None));
@@ -253,6 +256,8 @@ impl Host {
         }
         if matches!(id, RGB | SETTINGS) {
             preferences::mount(self.integrations, self.nav.clone(), id == RGB, cx)
+        } else if id == crate::macro_page::PAGE {
+            crate::macro_page::mount(self.integrations, cx)
         } else if id == crate::game_profiles::PAGE {
             crate::game_profiles::mount(self.integrations, self.nav.clone(), cx)
         } else if id == MORE {
@@ -294,6 +299,13 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
         };
     }
     // Autostart huba ma sens tylko z włączonym działaniem w tle.
+    if home.is_none()
+        && argument.as_deref() == Some("--tray")
+        && matches!(first.rgb, Some(sync::RgbSupport::Embedded))
+        && (first.detect)(&Default::default()).is_empty()
+    {
+        return ExitCode::SUCCESS;
+    }
     let quiet = argument.as_deref() == Some("--tray") && home.is_some();
     if quiet && !ngine_core::alerts::Preferences::load().is_ok_and(|saved| saved.background) {
         return ExitCode::SUCCESS;
@@ -356,6 +368,9 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
             crate::status::monitor(integrations, nav.clone(), isolated, cx);
             if home.is_some() {
                 crate::remote::monitor(isolated, cx);
+                if !quiet && !isolated {
+                    sound::resume();
+                }
             }
             if home.is_none()
                 && let Some(start) = first.background
@@ -410,10 +425,12 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
                             device = Some(kind);
                             let mut provider = explicit;
                             instance = key;
-                            if explicit.is_none() {
+                            if instance.is_none() {
                                 cx.update(|cx| {
-                                    if let Some(report) =
-                                        cx.global::<Inventory>().devices(kind).next()
+                                    if let Some(report) = cx
+                                        .global::<Inventory>()
+                                        .devices(kind)
+                                        .find(|r| explicit.is_none_or(|id| r.entry.id == id))
                                     {
                                         provider = Some(report.entry.id);
                                         instance = report.device.instance.clone();
@@ -433,11 +450,18 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
                                 let profile = SyncProfile::load().unwrap_or_default();
                                 let inventory = cx.global::<Inventory>().clone();
                                 if home.is_some() {
+                                    let layout = profile
+                                        .enabled
+                                        .then(ngine_core::layout::Layout::load)
+                                        .and_then(Result::ok);
                                     for entry in integrations {
                                         if let Some(sync::RgbSupport::Embedded) = entry.rgb
                                             && !active.contains(&entry.id)
-                                            && (profile.enabled
-                                                || sync::is_lit_here(entry, &inventory))
+                                            && (sync::on_desk(
+                                                entry.id,
+                                                &inventory,
+                                                layout.as_ref(),
+                                            ) || sync::is_lit_here(entry, &inventory))
                                             && (isolated || claim_integration(entry.id, false, cx))
                                             && let Some(start) = entry.background
                                         {
@@ -489,6 +513,7 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
                                 let _ = window.update(cx, |shell, _, cx| {
                                     if shell.view.entity_id() == source {
                                         shell.history.section(previous, next);
+                                        shell.transition = Some(std::time::Instant::now());
                                         cx.notify();
                                     }
                                 });
@@ -522,6 +547,7 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
                         }
                     };
                     if home.is_some()
+                        && target != sound::PAGE
                         && let Some(entry) = host.find(target)
                         && !active.contains(&entry.id)
                     {
@@ -592,6 +618,7 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
                                 let shell = cx.new(|cx| Shell {
                                     host,
                                     view,
+                                    transition: None,
                                     confirming_layout: false,
                                     history: History::new(page),
                                     focus: cx.focus_handle(),
@@ -655,6 +682,7 @@ enum Destination {
 struct Shell {
     host: Host,
     view: AnyView,
+    transition: Option<std::time::Instant>,
     confirming_layout: bool,
     history: History,
     focus: FocusHandle,
@@ -886,6 +914,7 @@ impl Shell {
     }
 
     fn display(&mut self, previous: &Page, window: &mut Window, cx: &mut Context<Self>) {
+        self.transition = Some(std::time::Instant::now());
         crate::spatial::prune(cx);
         let page = self.history.current();
         window.focus(&self.focus, cx);
@@ -910,6 +939,7 @@ impl Shell {
             };
             self.view = match retained {
                 Some(view) => {
+                    cx.set_global(crate::macro_page::Active(false));
                     cx.set_global(crate::devices::Selection(page.instance.clone()));
                     cx.set_global(RestoreSection(page.section));
                     cx.set_global(Only(None));
@@ -1119,6 +1149,12 @@ impl Shell {
             Icon::Gamepad,
             "NGineHub",
         ));
+        tabs.push((
+            crate::macro_page::PAGE,
+            t!("binding_editor.macros"),
+            Icon::Record,
+            "NGineHub",
+        ));
         if sound::owner(self.host.integrations).is_some() {
             tabs.push((sound::PAGE, "Audio", Icon::Volume, "NGineHub"));
         }
@@ -1272,7 +1308,7 @@ impl Render for Shell {
                         )
                     }),
             )
-            .when(!hub, |bar| {
+            .when(!hub && !first.devices.is_empty(), |bar| {
                 bar.child(button_with(
                     "rgb",
                     Icon::Lamp,
@@ -1291,7 +1327,9 @@ impl Render for Shell {
                         |view, _| view.host.nav.audio(),
                     )
                 }))
-                .child(icon_button(
+            })
+            .when(!hub, |bar| {
+                bar.child(icon_button(
                     "settings",
                     Icon::Gear,
                     t!("hub.settings"),
@@ -1313,6 +1351,19 @@ impl Render for Shell {
                         true,
                     ))
             });
+        // One short transition for deliberate navigation. No movement or
+        // animation on telemetry, RGB frames or background scans.
+        let opacity = if let Some(start) = self.transition {
+            let t = (start.elapsed().as_secs_f32() / 0.115).min(1.);
+            if t < 1. {
+                window.request_animation_frame();
+            } else {
+                self.transition = None;
+            }
+            1. - 0.16 * (1. - t).powi(2)
+        } else {
+            1.
+        };
         let body = &self.view;
         column()
             .size_full()
@@ -1340,7 +1391,13 @@ impl Render for Shell {
                             .flex_1()
                             .h_full()
                             .children(self.device_switcher(cx))
-                            .child(div().min_h_0().flex_1().child(body.clone())),
+                            .child(
+                                div()
+                                    .min_h_0()
+                                    .flex_1()
+                                    .opacity(opacity)
+                                    .child(body.clone()),
+                            ),
                     ),
             )
     }

@@ -104,6 +104,7 @@ mod tests {
             id: name.into(),
             name: name.into(),
             is_virtual: !name.contains("Arctis"),
+            driver_effects: false,
         }
     }
 

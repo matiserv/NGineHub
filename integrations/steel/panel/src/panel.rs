@@ -47,7 +47,13 @@ impl Tab {
     /// Zakładki strony urządzenia.
     const DEVICE: [Self; 4] = [Self::Headset, Self::Screens, Self::Macros, Self::Games];
     /// Zakładki wspólnej strony Audio.
-    const SOUND: [Self; 4] = [Self::Mix, Self::Equalizer, Self::Mic, Self::Games];
+    const SOUND: [Self; 5] = [
+        Self::Mix,
+        Self::Equalizer,
+        Self::Mic,
+        Self::Games,
+        Self::Macros,
+    ];
 
     fn id(self) -> &'static str {
         match self {
@@ -119,6 +125,8 @@ pub struct Panel {
     connection: Connection,
     pub online: bool,
     config_ready: bool,
+    dormant: bool,
+    enable_on_connect: bool,
     pub config: Config,
     pub state: State,
     pub meters: Meters,
@@ -141,6 +149,7 @@ pub struct Panel {
     pub target: Target,
     pub band: usize,
     pub capture: Option<Capture>,
+    pub library: std::cell::OnceCell<AnyView>,
     /// Otwierając konkretny egzemplarz w hubie, nie pokazujemy po drodze
     /// suwaków innej myszy, nawet jeśli ma ten sam numer produktu.
     pub mouse_target: Option<String>,
@@ -250,7 +259,7 @@ pub fn settings(cx: &mut App) -> AnyView {
 
 fn open(scope: Scope, tab: Tab, model: Option<u16>, cx: &mut App) -> Entity<Panel> {
     cx.new(|cx| {
-        let link = Panel::connect(cx);
+        let link = Panel::connect(scope == Scope::Audio, cx);
         Panel::new(tab, scope, model, Connection::Engine(link), cx)
     })
 }
@@ -258,7 +267,10 @@ fn open(scope: Scope, tab: Tab, model: Option<u16>, cx: &mut App) -> Entity<Pane
 /// Wszystkie zakładki mają jeden stan i jedno połączenie, więc starsza kopia
 /// ustawień z jednej nie nadpisze zmian z drugiej.
 fn editors(scope: Scope, models: &[u16], cx: &mut App) -> Vec<device_panel::Editor> {
-    let tabs = scope.tabs(models);
+    let mut tabs = scope.tabs(models);
+    if ngine_ui::in_hub(cx) && scope != Scope::Audio {
+        tabs.retain(|t| *t != Tab::Macros);
+    }
     let Some(first) = tabs.first() else {
         return Vec::new();
     };
@@ -273,7 +285,11 @@ fn editors(scope: Scope, models: &[u16], cx: &mut App) -> Vec<device_panel::Edit
 fn views(panel: &Entity<Panel>, tabs: Vec<Tab>, cx: &mut App) -> Vec<device_panel::Editor> {
     let editor = |tab: Tab| device_panel::Editor {
         id: tab.id(),
-        title: tab.title(),
+        title: if tab == Tab::Macros && panel.read(cx).is_audio() {
+            t!("steel.macro.shortcuts")
+        } else {
+            tab.title()
+        },
         icon: tab.icon(),
         kinds: tab.kinds(),
         joins: tab.joins(),
@@ -317,6 +333,7 @@ fn example(scope: Scope, cx: &mut App) -> Entity<Panel> {
             id: name.into(),
             name: name.into(),
             is_virtual: false,
+            driver_effects: false,
         };
         panel.online = true;
         panel.config_ready = true;
@@ -396,8 +413,16 @@ fn display_meters(previous: &Meters, new: Meters) -> Meters {
 }
 
 impl Panel {
-    fn connect(cx: &mut Context<Self>) -> Link<Command> {
-        let (link, inbox) = Link::start(steelngine_core::ipc::connect, link::start_engine);
+    fn connect(audio: bool, cx: &mut Context<Self>) -> Link<Command> {
+        let (link, inbox) = if audio {
+            Link::start(steelngine_core::ipc::connect_audio, || {
+                if Config::audio_requested() {
+                    link::start_audio()
+                }
+            })
+        } else {
+            Link::start(steelngine_core::ipc::connect, link::start_engine)
+        };
         cx.spawn(async move |panel, cx| {
             while let Ok(message) = inbox.recv().await {
                 let result = panel.update(cx, |panel, cx| {
@@ -425,12 +450,17 @@ impl Panel {
         } else {
             None
         };
+        let dormant = scope == Scope::Audio
+            && matches!(&connection, Connection::Engine(_))
+            && !Config::audio_requested();
         Self::animate(cx);
         let now = Instant::now();
         Self {
             connection,
             online: false,
             config_ready: false,
+            dormant,
+            enable_on_connect: false,
             config: Config {
                 audio_enabled: false,
                 ..Config::default()
@@ -452,6 +482,7 @@ impl Panel {
             target: Target::Game,
             band: 0,
             capture: None,
+            library: Default::default(),
             mouse_target,
             mouse_requested: false,
             sending: false,
@@ -503,6 +534,7 @@ impl Panel {
         match message {
             Message::Online => {
                 self.online = true;
+                self.dormant = false;
                 self.watch();
             }
             Message::Offline => {
@@ -511,7 +543,7 @@ impl Panel {
                 self.meters = Meters::default();
                 self.mouse_requested = false;
             }
-            Message::Update(Update::Config(config)) => {
+            Message::Update(Update::Config(mut config)) => {
                 self.config_ready = true;
                 if self.config.mouse_instance != config.mouse_instance {
                     self.capture = None;
@@ -521,7 +553,16 @@ impl Panel {
                     self.sending = false;
                 }
                 let audio_changed = self.config.audio_enabled != config.audio_enabled;
+                pages::macros::normalize(&mut config);
+                if self.config.macros != config.macros {
+                    self.library.take();
+                }
                 self.config = *config;
+                if std::mem::take(&mut self.enable_on_connect) && !self.config.audio_enabled {
+                    self.config.audio_enabled = true;
+                    self.send(Command::Config(Box::new(self.config.clone())));
+                    self.watch();
+                }
                 if audio_changed {
                     self.meters = Meters::default();
                     self.watch();
@@ -718,20 +759,11 @@ impl Panel {
     }
 
     fn key(&mut self, goal: Goal, key: Key, cx: &mut Context<Self>) {
-        let Some(capture) = self.capture.as_mut().filter(|c| c.goal == goal) else {
+        let Some(_) = self.capture.as_mut().filter(|c| c.goal == goal) else {
             return;
         };
         cx.notify();
         match goal {
-            Goal::Steps(_) => capture.note(&key),
-            Goal::Trigger(n) if key.down => {
-                self.capture = None;
-                self.edit(cx, |config| {
-                    if let Some(entry) = config.macros.get_mut(n) {
-                        entry.trigger = key.vk;
-                    }
-                });
-            }
             Goal::Shortcut(action) if key.down => {
                 // Sam Ctrl czy Shift to dopiero początek kombinacji. Tylko
                 // klawisz rozmowy może być nim samym.
@@ -765,23 +797,22 @@ impl Panel {
         }
     }
 
-    pub fn finish_recording(&mut self, cx: &mut Context<Self>) {
-        if let Some(capture) = self.capture.take()
-            && let Goal::Steps(n) = capture.goal
-            && !capture.steps.is_empty()
-        {
-            let steps = capture.steps.clone();
-            self.edit(cx, |config| {
-                if let Some(entry) = config.macros.get_mut(n) {
-                    entry.steps = steps;
-                }
-            });
-        }
-    }
-
     fn press(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) -> bool {
         self.field_key(event, cx)
             || (self.tab == Tab::Screens && pages::screens::key(self, event, cx))
+    }
+
+    pub fn toggle_audio(&mut self, cx: &mut Context<Self>) {
+        if self.dormant {
+            self.enable_on_connect = true;
+            self.started = Instant::now();
+            self.dormant = false;
+            link::start_audio();
+            cx.notify();
+            return;
+        }
+        self.edit(cx, |c| c.audio_enabled = !c.audio_enabled);
+        self.watch();
     }
 
     fn page(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
@@ -792,7 +823,7 @@ impl Panel {
         if off {
             return column()
                 .gap_4()
-                .child(heading("Audio", t!("steel.audio.off")))
+                .child(heading("AudioNgine", t!("steel.audio.off")))
                 .children(toggle)
                 .into_any_element();
         }
@@ -840,7 +871,15 @@ impl Panel {
                 Icon::Play,
                 t!("steel.panel.start"),
                 cx,
-                |panel, _| panel.with_engine(|_| link::start_engine()),
+                |panel, _| {
+                    panel.with_engine(|_| {
+                        if panel.is_audio() {
+                            link::start_audio()
+                        } else {
+                            link::start_engine()
+                        }
+                    })
+                },
             ))
             .into_any_element()
     }
@@ -850,7 +889,9 @@ impl Render for Panel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.show();
         self.width = window.viewport_size().width / px(1.0);
-        let content = if self.is_audio()
+        let content = if self.dormant {
+            self.page(cx)
+        } else if self.is_audio()
             && !self.config_ready
             && (self.online || self.started.elapsed() < std::time::Duration::from_millis(500))
         {
@@ -965,4 +1006,8 @@ mod tests {
             assert_eq!(editor.shown(), Some((place, 0)));
         }
     }
+}
+
+pub fn macro_page(cx: &mut App) -> AnyView {
+    open(Scope::Devices, Tab::Macros, None, cx).into()
 }

@@ -103,6 +103,9 @@ impl Editor {
     fn open(&self, nav: &Navigation) {
         match self {
             Self::Device(r) => nav.manage_section(r, bindings::SECTION),
+            Self::Brand(entry, source) if entry.sound.is_some() => {
+                nav.show_section(crate::sound::PAGE, source.section)
+            }
             Self::Brand(entry, source) => nav.device_section(source.kind, entry.id, source.section),
         }
     }
@@ -222,6 +225,7 @@ impl Overview {
             if let Some(entry) = self
                 .entries
                 .iter()
+                .chain(crate::sound::owner(self.entries))
                 .find(|entry| entry.id == source.id && !(entry.isolated)())
             {
                 editors.push(Editor::Brand(entry, source));
@@ -322,7 +326,7 @@ impl Overview {
         } else {
             hint(t!("game_profiles.off"))
         };
-        let mut line = row()
+        let line = row()
             .gap_3()
             .child(icon(editor.symbol(), 22., TEXT_DIM))
             .child(
@@ -333,20 +337,6 @@ impl Overview {
                     .child(hint(game.summary.clone())),
             )
             .child(status);
-        if game.audio
-            && let Editor::Brand(entry, source) = editor
-            && entry.sound.is_some()
-        {
-            let section = source.section;
-            line = line.child(button_with(
-                format!("game-audio-{i}"),
-                Icon::Volume,
-                "Audio",
-                true,
-                cx,
-                move |view, _| view.nav.show_section(crate::sound::PAGE, section),
-            ));
-        }
         let editor = editor.clone();
         line.child(button_with(
             format!("game-open-{i}"),
@@ -375,19 +365,6 @@ impl Render for Overview {
         let groups = groups(rows.iter().map(|(e, g)| (g.exe.as_str(), *e)), self.sort);
         let mut tools = row().flex_wrap().gap_2();
         for (i, editor) in self.editors.iter().cloned().enumerate() {
-            if let Editor::Brand(entry, source) = &editor
-                && entry.sound.is_some()
-            {
-                let section = source.section;
-                tools = tools.child(button_with(
-                    format!("game-eq-{i}"),
-                    Icon::Volume,
-                    "Audio",
-                    true,
-                    cx,
-                    move |view, _| view.nav.show_section(crate::sound::PAGE, section),
-                ));
-            }
             tools = tools.child(button_with(
                 format!("open-editor-{i}"),
                 editor.symbol(),

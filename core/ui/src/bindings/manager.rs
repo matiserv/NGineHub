@@ -90,7 +90,7 @@ impl Manager {
         let profile = self.draft.profiles[n].clone();
         self.editor = Some(editor::edit(
             profile,
-            self.device.mouse,
+            self.device.clone(),
             move |p, cx| {
                 let _ = weak.update(cx, |panel, cx| {
                     let draft = &mut panel.draft.profiles[panel.selected];
@@ -447,6 +447,27 @@ impl Manager {
                 Self::save,
             ));
         }
+        let editing = crate::macro_page::editing(cx);
+        if editing && !self.offline() {
+            top = top.child(button_with(
+                "profile-assign",
+                Icon::Buttons,
+                t!("binding_editor.assignments"),
+                true,
+                cx,
+                |manager, cx| {
+                    let report = cx
+                        .global::<Inventory>()
+                        .reports
+                        .iter()
+                        .find(|r| device(r).as_ref() == Some(&manager.device));
+                    if let Some(report) = report {
+                        cx.global::<crate::Navigation>()
+                            .manage_section(report, SECTION);
+                    }
+                },
+            ));
+        }
         let mut body = panel_box().gap_3().child(top);
         if self.details {
             body = body.child(self.details(cx));
@@ -491,30 +512,32 @@ impl Manager {
                 },
             ));
         }
-        let policy = tiles(
-            "profile-policy",
-            self.draft.replace,
-            &[(false, t!("profiles.add")), (true, t!("profiles.replace"))],
-            cx,
-            |v, replace, _| {
-                v.draft.replace = replace;
-                v.notice = None;
-            },
-        );
-        let note = if !self.draft.replace {
-            hint(t!("profiles.local"))
-        } else if self.device.mouse {
-            warning(t!("profiles.wide_mouse"))
-        } else {
-            warning(t!("profiles.wide_key"))
-        };
-        body = body.child(
-            row()
-                .flex_wrap()
-                .gap_2()
-                .child(policy)
-                .child(div().flex_1().min_w_48().child(note)),
-        );
+        if !editing {
+            let policy = tiles(
+                "profile-policy",
+                self.draft.replace,
+                &[(false, t!("profiles.add")), (true, t!("profiles.replace"))],
+                cx,
+                |v, replace, _| {
+                    v.draft.replace = replace;
+                    v.notice = None;
+                },
+            );
+            let note = if !self.draft.replace {
+                hint(t!("profiles.local"))
+            } else if self.device.mouse {
+                warning(t!("profiles.wide_mouse"))
+            } else {
+                warning(t!("profiles.wide_key"))
+            };
+            body = body.child(
+                row()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(policy)
+                    .child(div().flex_1().min_w_48().child(note)),
+            );
+        }
         if self.original.enabled && !self.offline() {
             let conflict = cx
                 .try_global::<Runtime>()
@@ -541,7 +564,11 @@ impl Manager {
             body = body.child(
                 row()
                     .gap_3()
-                    .child(hint(t!("profiles.edited")))
+                    .child(hint(if self.offline() {
+                        t!("binding_editor.offline")
+                    } else {
+                        t!("profiles.edited")
+                    }))
                     .child(button_with(
                         "profile-undo",
                         Icon::Undo,

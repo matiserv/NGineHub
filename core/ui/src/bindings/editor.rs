@@ -24,6 +24,8 @@ type Changed = Box<dyn Fn(Profile, &mut App)>;
 
 struct Editor {
     profile: Profile,
+    device: ngine_core::bindings::Device,
+    library: Option<super::Library>,
     on_change: Changed,
     controls: Controls<Self>,
     mouse: bool,
@@ -53,15 +55,18 @@ impl std::ops::DerefMut for Editor {
 
 pub(super) fn edit(
     profile: Profile,
-    mouse: bool,
+    device: ngine_core::bindings::Device,
     on_change: impl Fn(Profile, &mut App) + 'static,
     cx: &mut App,
 ) -> AnyView {
+    let mouse = device.mouse;
     let first = profile.bindings.first();
     let source = first.map_or(if mouse { 5 } else { 0x70 }, |b| b.source);
     let shifted = first.is_some_and(|b| b.shifted);
     cx.new(|cx| Editor {
         profile,
+        device,
+        library: None,
         mouse,
         source,
         show_layout: true,
@@ -77,6 +82,48 @@ pub(super) fn edit(
         recording: None,
     })
     .into()
+}
+
+pub(super) fn library(
+    mode: super::Library,
+    macros: Vec<Macro>,
+    on_change: impl Fn(Vec<Macro>, &mut App) + 'static,
+    cx: &mut App,
+) -> AnyView {
+    let view = edit(
+        Profile {
+            macros,
+            ..Default::default()
+        },
+        ngine_core::bindings::Device {
+            provider: String::new(),
+            mouse: true,
+            instance: String::new(),
+        },
+        move |p, cx| on_change(p.macros, cx),
+        cx,
+    );
+    if let Ok(e) = view.clone().downcast::<Editor>() {
+        e.update(cx, |v, _| v.library = Some(mode));
+    }
+    view
+}
+
+pub fn trigger_picker<P: WidgetHost>(
+    id: &str,
+    current: u16,
+    panel: &P,
+    cx: &mut Context<P>,
+    choose: impl Fn(&mut P, u16, &mut Context<P>) + Copy + 'static,
+) -> gpui::Div {
+    keys::picker(
+        id,
+        current,
+        |k| k == 0 || valid_source(k) && !keys::wheel(k) && !matches!(k, 0xa0..=0xa5 | 0x5b | 0x5c),
+        panel,
+        cx,
+        choose,
+    )
 }
 
 fn assign(profile: &mut Profile, source: u16, shifted: bool, action: Option<Action>) {
@@ -109,7 +156,7 @@ fn macro_title(item: &Macro) -> String {
 fn action_name(action: Action, profile: &Profile) -> String {
     match action {
         Action::Key(chord) => return keys::shortcut(chord),
-        Action::Layer => "Hypershift",
+        Action::Layer => t!("binding_editor.layer"),
         Action::Macro(id) => {
             return profile
                 .macros
@@ -141,7 +188,10 @@ impl Editor {
         let layers = choices(
             "bind-layer",
             self.shifted,
-            &[(false, t!("binding_editor.base")), (true, "Hypershift")],
+            &[
+                (false, t!("binding_editor.base")),
+                (true, t!("binding_editor.layer")),
+            ],
             cx,
             |view, shifted, _| {
                 view.menu = None;
@@ -287,7 +337,7 @@ impl Editor {
             options.push((preferred, t!("binding_editor.macro")));
         }
         if !self.shifted && !wheel {
-            options.push((Some(Action::Layer), "Hypershift"));
+            options.push((Some(Action::Layer), t!("binding_editor.layer")));
         }
         options.extend([
             (Some(Action::NextProfile), t!("binding_editor.next")),
@@ -379,10 +429,13 @@ impl Editor {
                             t!("binding_editor.edit"),
                             true,
                             cx,
-                            move |view, _| {
+                            move |view, cx| {
                                 if let Some(i) = view.profile.macros.iter().position(|m| m.id == id)
                                 {
                                     view.open_macro(i);
+                                    if crate::in_hub(cx) {
+                                        crate::macro_page::open_device(view.device.clone(), cx);
+                                    }
                                 }
                             },
                         )),
@@ -399,7 +452,22 @@ impl Editor {
                 t!("binding_editor.create_bind"),
                 self.profile.macros.len() < MAX_MACROS,
                 cx,
-                |view, cx| view.new_macro(true, cx),
+                |view, cx| {
+                    view.new_macro(true, cx);
+                    if crate::in_hub(cx) {
+                        crate::macro_page::open_device(view.device.clone(), cx);
+                    }
+                },
+            ));
+        }
+        if crate::in_hub(cx) {
+            card = card.child(button_with(
+                "bind-library",
+                Icon::Record,
+                t!("binding_editor.macros"),
+                true,
+                cx,
+                |view, cx| crate::macro_page::open_device(view.device.clone(), cx),
             ));
         }
         card
@@ -443,6 +511,13 @@ impl Editor {
 
 impl Render for Editor {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let hub = crate::in_hub(cx);
+        if hub {
+            self.show_macros = crate::macro_page::editing(cx);
+        }
+        if self.library.is_some() {
+            self.show_macros = true;
+        }
         let tabs = local_tabs(
             "bind-page",
             self.show_macros,
@@ -467,7 +542,7 @@ impl Render for Editor {
                     cx.stop_propagation();
                 }
             }))
-            .child(tabs)
+            .when(!hub && self.library.is_none(), |v| v.child(tabs))
             .child(if self.show_macros {
                 self.macros(cx)
             } else {

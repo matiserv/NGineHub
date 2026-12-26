@@ -85,6 +85,8 @@ pub enum Command<'a> {
     Zones(&'a [[u8; 4]]),
     /// Diody podkładki lub stojaka po kolei.
     Strip(&'a [[u8; 3]]),
+    /// Original K55, three fixed colours from left to right.
+    ThreeZones([[u8; 3]; 3]),
     /// Część jednej barwy klawiszy, liczona od 1.
     Part(u8, &'a [u8]),
     ShowPart(Channel),
@@ -108,6 +110,7 @@ impl Command<'_> {
             Self::Zones(zones) => {
                 [&[SET, 0x22, zones.len() as u8, 1], zones.as_flattened()].concat()
             }
+            Self::ThreeZones(zones) => [&[SET, 0x25, 0, 0], zones.as_flattened()].concat(),
             Self::Strip(leds) => [&[SET, 0x22, leds.len() as u8, 0], leds.as_flattened()].concat(),
             Self::Part(number, colours) => {
                 [&[0x7f, number, colours.len() as u8, 0], colours].concat()

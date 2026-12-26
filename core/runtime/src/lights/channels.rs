@@ -8,12 +8,12 @@ use std::{
     fs::File,
     io::{self, ErrorKind, Read, Write},
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
 const FILE: &str = "rgb-channels.json";
-const MAX_BYTES: u64 = 4096;
+const MAX_BYTES: u64 = 4 * 1024 * 1024;
 const REFRESH: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -88,17 +88,115 @@ impl Order {
     }
 }
 
-/// Na dysku zapisujemy nazwy, w pętli animacji używamy tablicy bez alokacji.
+/// Dawne ustawienia są wartością początkową dla użytkowników 0.3.5.
+/// Nowe zapisy dotyczą jednego egzemplarza i jego fizycznych wyjść.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+struct Device {
+    order: Option<Order>,
+    zones: HashMap<String, Order>,
+}
+
+/// Jeden odczyt na klatkę. Porównanie obejmuje też wyjątki dla stref,
+/// więc zmiana samego złącza odświeża również nieruchomy efekt.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Mapping {
+    pub base: Order,
+    device: Option<Arc<Device>>,
+}
+
+impl From<Order> for Mapping {
+    fn from(base: Order) -> Self {
+        Self { base, device: None }
+    }
+}
+
+impl Mapping {
+    pub fn zone(&self, id: &str) -> Option<Order> {
+        self.device.as_ref()?.zones.get(id).copied()
+    }
+
+    fn exceptions(&self) -> Option<&HashMap<String, Order>> {
+        self.device
+            .as_ref()
+            .map(|d| &d.zones)
+            .filter(|z| !z.is_empty())
+    }
+
+    // Każdy wyjątek liczymy z oryginalnego RGB, nigdy z już przestawionych kanałów.
+    pub fn zones<'a>(&self, colors: &'a [Rgb]) -> Cow<'a, [Rgb]> {
+        let mut wire = self.base.zones(colors);
+        if let Some(exceptions) = self.exceptions() {
+            for (id, order) in exceptions {
+                if let Some(i) = id
+                    .strip_prefix("led/")
+                    .and_then(|n| n.parse::<usize>().ok())
+                    && let Some(&rgb) = colors.get(i)
+                {
+                    wire.to_mut()[i] = order.color(rgb);
+                }
+            }
+        }
+        wire
+    }
+
+    pub fn frame<'a>(&self, frame: &'a Frame) -> Cow<'a, Frame> {
+        if self.exceptions().is_none() {
+            return self.base.frame(frame);
+        }
+        let zones = self.zones(&frame.zones);
+        if self.base == Order::Rgb && matches!(zones, Cow::Borrowed(_)) {
+            return Cow::Borrowed(frame);
+        }
+        Cow::Owned(Frame {
+            keys: frame
+                .keys
+                .iter()
+                .map(|&(key, c)| (key, self.base.color(c)))
+                .collect(),
+            zones: zones.into_owned(),
+        })
+    }
+
+    /// Nazwy złączy OpenRGB są stałe, ich zakresy zależą od bieżącego skanu.
+    pub fn for_ports<'a, 'p>(
+        &self,
+        frame: &'a Frame,
+        ports: impl Iterator<Item = (&'p str, usize, usize)>,
+    ) -> Cow<'a, Frame> {
+        let mut wire = self.frame(frame);
+        if let Some(exceptions) = self.exceptions() {
+            for (id, start, count) in ports {
+                if let Some(order) = exceptions.get(id)
+                    && id.starts_with("output/")
+                    && let Some(end) = start.checked_add(count)
+                    && let Some(colors) = frame.zones.get(start..end)
+                    && !colors.is_empty()
+                {
+                    let target = &mut wire.to_mut().zones[start..end];
+                    for (dst, src) in target.iter_mut().zip(colors) {
+                        *dst = order.color(*src);
+                    }
+                }
+            }
+        }
+        wire
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct FileSettings {
     global: Order,
     #[serde(default)]
     overrides: HashMap<Element, Order>,
+    #[serde(default)]
+    devices: HashMap<String, Device>,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Settings {
+    devices: Arc<HashMap<String, Arc<Device>>>,
     pub global: Order,
     overrides: [Option<Order>; Element::ALL.len()],
 }
@@ -118,6 +216,44 @@ impl Settings {
 
     pub fn order(&self, part: Element) -> Order {
         self.override_for(part).unwrap_or(self.global)
+    }
+
+    pub fn mapping(&self, part: Element, key: &str) -> Mapping {
+        let device = self.devices.get(key).cloned();
+        Mapping {
+            base: device
+                .as_ref()
+                .and_then(|d| d.order)
+                .unwrap_or_else(|| self.order(part)),
+            device,
+        }
+    }
+
+    pub fn set(&mut self, key: &str, port: Option<&str>, order: Option<Order>) {
+        let devices = Arc::make_mut(&mut self.devices);
+        let device = Arc::make_mut(devices.entry(key.to_owned()).or_default());
+        match (port, order) {
+            (None, order) => device.order = order,
+            (Some(port), Some(order)) => {
+                device.zones.insert(port.to_owned(), order);
+            }
+            (Some(port), None) => {
+                device.zones.remove(port);
+            }
+        }
+        if device.order.is_none() && device.zones.is_empty() {
+            devices.remove(key);
+        }
+    }
+
+    pub fn update(key: &str, port: Option<&str>, order: Option<Order>) -> io::Result<Self> {
+        let path = Self::path()?;
+        std::fs::create_dir_all(path.parent().ok_or(ErrorKind::InvalidInput)?)?;
+        let _guard = super::lock(&path)?;
+        let mut settings = Self::read(&path)?;
+        settings.set(key, port, order);
+        settings.save()?;
+        Ok(settings)
     }
 
     fn path() -> io::Result<PathBuf> {
@@ -143,6 +279,12 @@ impl Settings {
             .map_err(|error| io::Error::new(ErrorKind::InvalidData, error))?;
         let mut out = Self {
             global: data.global,
+            devices: Arc::new(
+                data.devices
+                    .into_iter()
+                    .map(|(key, device)| (key, Arc::new(device)))
+                    .collect(),
+            ),
             ..Self::default()
         };
         for (part, order) in data.overrides {
@@ -156,7 +298,7 @@ impl Settings {
         // Lokalny sterownik widzi zmianę od następnej klatki, oddzielne
         // procesy odświeżają tę samą konfigurację co sekundę.
         let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
-        cache.value = *self;
+        cache.value = self.clone();
         cache.checked = Some(Instant::now());
         Ok(())
     }
@@ -166,13 +308,22 @@ impl Settings {
         std::fs::create_dir_all(dir)?;
         let data = FileSettings {
             global: self.global,
+            devices: self
+                .devices
+                .iter()
+                .map(|(key, device)| (key.clone(), (**device).clone()))
+                .collect(),
             overrides: Element::ALL
                 .into_iter()
                 .filter_map(|part| self.override_for(part).map(|order| (part, order)))
                 .collect(),
         };
         let mut file = tempfile::NamedTempFile::new_in(dir)?;
-        file.write_all(&serde_json::to_vec_pretty(&data)?)?;
+        let bytes = serde_json::to_vec_pretty(&data)?;
+        if bytes.len() as u64 > MAX_BYTES {
+            return Err(ErrorKind::InvalidData.into());
+        }
+        file.write_all(&bytes)?;
         file.as_file().sync_all()?;
         file.persist(path).map_err(|error| error.error)?;
         Ok(())
@@ -196,7 +347,7 @@ impl Cache {
                 self.value = value;
             }
         }
-        self.value
+        self.value.clone()
     }
 }
 
@@ -273,6 +424,58 @@ mod tests {
     }
 
     #[test]
+    fn two_identical_devices_and_named_ports_follow_their_own_order_after_resize() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join(FILE);
+        std::fs::write(&file, br#"{"global":"GRB","overrides":{"strip":"BRG"}}"#).unwrap();
+        let mut settings = Settings::read(&file).unwrap();
+        let fallback = settings.mapping(Strip, "strip/two");
+        settings.set("strip/one", None, Some(Order::Bgr));
+        settings.set("strip/one", Some("output/Strip 2"), Some(Order::Rgb));
+        settings.save_to(&file).unwrap();
+        let mut saved = Settings::read(&file).unwrap();
+        let first = saved.mapping(Strip, "strip/one");
+        assert_eq!(fallback.base, Order::Brg);
+        assert_eq!(saved.mapping(Strip, "strip/two"), fallback);
+        for n in [0, 1, 65] {
+            let frame = Frame {
+                keys: vec![],
+                zones: vec![Rgb(1, 2, 3); n + 2],
+            };
+            let wire = first.for_ports(
+                &frame,
+                [("output/Strip 1", 0, n), ("output/Strip 2", n, 2)].into_iter(),
+            );
+            assert!(wire.zones[..n].iter().all(|c| *c == Rgb(3, 2, 1)));
+            assert_eq!(wire.zones[n..], [Rgb(1, 2, 3); 2]);
+            assert_eq!(frame.zones[0], Rgb(1, 2, 3));
+        }
+        saved.set("strip/one", Some("output/Strip 2"), None);
+        assert_ne!(saved.mapping(Strip, "strip/one"), first);
+        assert_eq!(saved.mapping(Strip, "strip/one").base, Order::Bgr);
+        saved.set("strip/one", None, None);
+        assert_eq!(saved.mapping(Strip, "strip/one"), fallback);
+    }
+
+    #[test]
+    fn native_zone_overrides_apply_once_and_leave_keyboard_keys_on_device_order() {
+        let mut settings = Settings::default();
+        settings.set("kbd", None, Some(Order::Brg));
+        settings.set("kbd", Some("led/1"), Some(Order::Grb));
+        let input = Frame {
+            keys: vec![(3, Rgb(1, 2, 3))],
+            zones: vec![Rgb(4, 5, 6); 2],
+        };
+        let wire = settings.mapping(Keyboard, "kbd").frame(&input);
+        assert_eq!(wire.keys, [(3, Rgb(3, 1, 2))]);
+        assert_eq!(wire.zones, [Rgb(6, 4, 5), Rgb(5, 4, 6)]);
+        assert!(matches!(
+            settings.mapping(Keyboard, "other").frame(&input),
+            Cow::Borrowed(_)
+        ));
+    }
+
+    #[test]
     fn cache_bounds_io_and_keeps_good_data_after_a_read_error() {
         let mut cache = Cache::default();
         let now = Instant::now();
@@ -280,7 +483,7 @@ mod tests {
             global: Order::Bgr,
             ..Settings::default()
         };
-        assert_eq!(cache.at(now, || Ok(value)), value);
+        assert_eq!(cache.at(now, || Ok(value.clone())), value);
         for n in 1..1000 {
             assert_eq!(cache.at(now + Duration::from_millis(n), || panic!()), value);
         }

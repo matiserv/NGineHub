@@ -132,7 +132,7 @@ fn serve(opened: &Opened, model: &Model, commands: &Receiver<Command>) -> HidRes
             let repaint = repainted && question.writes();
             if repaint {
                 // Zerwane połączenie wykryje samo pytanie i odpowie panelowi.
-                let still = question.still.map(|rgb| shown.order().color(rgb));
+                let still = question.still.map(|rgb| shown.order().base.color(rgb));
                 let _ = line.send_all(&resting(model, codes, still));
             }
             question.answer(&mut line);

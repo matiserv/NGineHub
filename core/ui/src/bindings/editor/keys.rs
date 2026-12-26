@@ -65,7 +65,7 @@ impl Diagram {
             |key| self.state(key.vk),
             Press::Pick,
             cx,
-            |view, key, _| view.pick_source(key.vk),
+            |view, key, _, _| view.pick_source(key.vk),
         )
     }
 
@@ -165,6 +165,7 @@ pub(super) fn diagram(panel: &Editor, cx: &mut Cx) -> gpui::Div {
 
 pub(super) fn name(key: u16) -> String {
     match key {
+        0 => t!("steel.macro.unselected"),
         1 => t!("life.mouse.left"),
         2 => t!("life.mouse.right"),
         4 => t!("life.mouse.middle"),
@@ -232,19 +233,19 @@ fn group(key: u16) -> &'static str {
     }
 }
 
-pub(super) fn picker(
+pub(super) fn picker<P: WidgetHost>(
     id: &str,
     current: u16,
     allow: impl Fn(u16) -> bool,
-    panel: &Editor,
-    cx: &mut Cx,
-    pick: impl Fn(&mut Editor, u16, &mut Cx) + Copy + 'static,
+    panel: &P,
+    cx: &mut Context<P>,
+    pick: impl Fn(&mut P, u16, &mut Context<P>) + Copy + 'static,
 ) -> gpui::Div {
     // Grupy powstają z tej samej walidowanej listy co klawisze. Zmiana
     // grupy wybiera pierwszy dostępny klawisz, również dla źródła myszy.
     let mut groups = Vec::new();
     let mut keys = Vec::new();
-    for key in (1..=WHEEL_DOWN).filter(|k| allow(*k)) {
+    for key in (0..=WHEEL_DOWN).filter(|k| (*k != 0 || current == 0) && allow(*k)) {
         let label = group(key);
         if !groups.iter().any(|&(title, _)| title == label) {
             groups.push((label, key));

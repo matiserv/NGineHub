@@ -80,11 +80,11 @@ try {
     if ($env:CARGO_BUILD_TARGET) { $target = Join-Path $target $env:CARGO_BUILD_TARGET }
     $bin = Join-Path $target 'release'
     $payload = @(
-        'nginehub.exe', 'steelngine.exe', 'hyperngine.exe', 'lifengine.exe',
+        'nginehub.exe', 'audiongine.exe', 'steelngine.exe', 'hyperngine.exe', 'lifengine.exe',
         'gigangine.exe', 'gainngine.exe', 'razengine.exe', 'nubingine.exe', 'darkngine.exe', 'genengine.exe', 'asungine.exe', 'corsngine.exe',
         'lumingine.exe', 'wootngine.exe', 'qmkngine.exe', 'rocngine.exe', 'endongine.exe', 'coolngine.exe', 'mystngine.exe', 'aimngine.exe',
         'ngine-chatmix.exe',
-        'steelngine-engine.exe', 'lifengine-engine.exe',
+        'audiongine-engine.exe', 'steelngine-engine.exe', 'lifengine-engine.exe',
         'steelngine_effect.dll', 'lifengine_ets2.dll'
     )
     foreach ($name in $payload) {

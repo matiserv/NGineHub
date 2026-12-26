@@ -12,6 +12,68 @@ mod service;
 #[cfg(windows)]
 pub(crate) mod windows;
 #[cfg(windows)]
+pub use windows::{RecordingPause, begin_recording, recording};
+
+/// Existing integration engines store press and release events instead of
+/// Tap. Translate a single click without changing the saved wire format.
+pub fn expand_steps<T>(
+    steps: &[Step],
+    down: fn(u16) -> T,
+    up: fn(u16) -> T,
+    wait: fn(u32) -> T,
+) -> Vec<T> {
+    let mut expanded = Vec::with_capacity(steps.len());
+    for &step in steps {
+        match step {
+            Step::Tap(k) => {
+                expanded.push(down(k));
+                expanded.push(up(k));
+            }
+            Step::Down(k) => expanded.push(down(k)),
+            Step::Up(k) => expanded.push(up(k)),
+            Step::Delay(ms) => expanded.push(wait(ms)),
+        }
+    }
+    expanded
+}
+
+pub fn compact_steps(steps: impl IntoIterator<Item = Step>) -> Vec<Step> {
+    let mut out = Vec::new();
+    for step in steps {
+        if let Step::Up(k) = step
+            && out.last() == Some(&Step::Down(k))
+        {
+            out.pop();
+            out.push(Step::Tap(k));
+        } else {
+            out.push(step);
+        }
+    }
+    out
+}
+
+#[cfg(windows)]
+pub fn send_mouse_step(key: u16, down: bool) -> bool {
+    mouse_key(key) && windows::send(key, down)
+}
+
+#[test]
+fn legacy_mouse_click_and_wheel_steps_preserve_delays() {
+    let steps = [
+        Step::Down(0xa2),
+        Step::Tap(5),
+        Step::Delay(25),
+        Step::Tap(WHEEL_UP),
+        Step::Up(0xa2),
+        Step::Down(1),
+        Step::Delay(4),
+        Step::Up(1),
+    ];
+    let events = expand_steps(&steps, Step::Down, Step::Up, Step::Delay);
+    assert_eq!(events[1..3], [Step::Down(5), Step::Up(5)]);
+    assert_eq!(compact_steps(events), steps);
+}
+#[cfg(windows)]
 pub use service::Service;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

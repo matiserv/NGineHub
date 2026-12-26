@@ -8,6 +8,7 @@ mod devices;
 #[cfg(windows)]
 pub mod extensions;
 pub mod game_profiles;
+pub mod macro_page;
 #[cfg(target_os = "linux")]
 pub mod extensions {
     pub const ID: &str = "external-sdk";
@@ -20,6 +21,7 @@ mod preferences;
 mod remote;
 mod rgb_outputs;
 mod sound;
+pub use sound::{mount as audio_page, register_audio};
 mod spatial;
 mod sync;
 pub use host::{Integration, Navigation, in_hub, run, standalone};

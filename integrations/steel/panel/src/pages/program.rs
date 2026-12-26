@@ -1,7 +1,7 @@
 //! Ustawienia samego programu.
 
 use gpui::{AnyElement, IntoElement, ParentElement, Styled, div, rgb};
-use steelngine_core::{Command, EffectState, State, catalog};
+use steelngine_core::{Command, Device, EffectState, State, catalog};
 
 use crate::icons::Icon;
 use crate::link::as_administrator;
@@ -25,17 +25,6 @@ pub fn page(panel: &Panel, cx: &mut Cx) -> AnyElement {
                 .child(hint(ngine_core::t!("steel.program.restore"))),
         )
         .child(super::power::page(panel, cx))
-        .child(
-            card("SteelSeries Sonar")
-                .child(hint(ngine_core::t!("steel.program.sonar_info")))
-                .child(div().flex().child(button(
-                    "import",
-                    ngine_core::t!("steel.program.import"),
-                    true,
-                    cx,
-                    |panel, _| panel.send(Command::ImportSonar),
-                ))),
-        )
         .child(devices(panel, cx))
         .into_any_element()
 }
@@ -116,15 +105,39 @@ fn devices(panel: &Panel, cx: &mut Cx) -> impl IntoElement + use<> {
         .child(hint(ngine_core::t!("steel.program.known")))
 }
 
+/// Identyfikator z konfiguracji musi nadal należeć do dostępnego urządzenia.
+/// Przy blokadzie sterownika nie pokazujemy przycisku uruchamiającego UAC.
+pub(super) fn effect_command(
+    devices: &[Device],
+    selected: Option<&str>,
+    action: &str,
+    missing: &'static str,
+    conflict: &'static str,
+) -> Result<String, &'static str> {
+    let device = devices
+        .iter()
+        .find(|d| Some(d.id.as_str()) == selected)
+        .ok_or(missing)?;
+    if device.driver_effects {
+        return Err(conflict);
+    }
+    Ok(format!("{action} {}", device.id))
+}
+
 /// Korektor wewnątrz silnika dźwięku Windows.
 pub(super) fn effect(panel: &Panel, cx: &mut Cx) -> impl IntoElement + use<> {
-    let output = panel.config.channels.output.as_ref();
+    let output = panel.config.channels.output.as_deref();
     let plug = Plug {
         id: "effect",
         title: ngine_core::t!("steel.program.separate"),
         about: ngine_core::t!("steel.program.separate_info"),
-        enable: output.map(|id| format!("--efekt-wlacz {id}")),
-        missing: ngine_core::t!("steel.program.choose"),
+        enable: effect_command(
+            &panel.state.outputs,
+            output,
+            "--efekt-wlacz",
+            ngine_core::t!("steel.program.choose"),
+            ngine_core::t!("steel.program.driver_effects"),
+        ),
         price: ngine_core::t!("steel.program.warning"),
         disable: "--efekt-usun",
         waiting: ngine_core::t!("steel.program.waiting"),
@@ -138,9 +151,8 @@ pub struct Plug {
     pub id: &'static str,
     pub title: &'static str,
     pub about: &'static str,
-    /// Polecenie włączenia albo `None`, gdy nie wybrano urządzenia.
-    pub enable: Option<String>,
-    pub missing: &'static str,
+    /// Polecenie włączenia albo wyjaśnienie, dlaczego opcja jest niedostępna.
+    pub enable: Result<String, &'static str>,
     pub price: &'static str,
     pub disable: &'static str,
     pub waiting: &'static str,
@@ -160,11 +172,11 @@ impl Plug {
         );
         let body = card(self.title).child(hint(self.about));
         match (state, self.enable) {
-            (EffectState::Absent, None) => body.child(warning(self.missing)),
-            (EffectState::Absent, Some(_)) if !effect_available() => {
+            (EffectState::Absent, Err(reason)) => body.child(warning(reason)),
+            (EffectState::Absent, Ok(_)) if !effect_available() => {
                 body.child(warning(ngine_core::t!("steel.program.missing_dll")))
             }
-            (EffectState::Absent, Some(command)) => body
+            (EffectState::Absent, Ok(command)) => body
                 .child(hint(self.price))
                 .child(hint(ngine_core::t!("steel.program.account")))
                 .child(div().flex().child(primary(
@@ -199,6 +211,24 @@ fn effect_available() -> bool {
 mod tests {
     use super::*;
     use steelngine_core::{ConnectedMouse, family::HeadsetState, mice::RIVAL_5, nova};
+
+    #[test]
+    fn only_a_present_compatible_endpoint_can_start_effect_setup() {
+        let endpoint = |id: &str, driver_effects| Device {
+            id: id.into(),
+            name: "USB Audio".into(),
+            is_virtual: false,
+            driver_effects,
+        };
+        let devices = [endpoint("one", true), endpoint("two", false)];
+        for action in ["--efekt-wlacz", "--glos-wlacz"] {
+            let command = |id| effect_command(&devices, id, action, "missing", "driver");
+            assert_eq!(command(None), Err("missing"));
+            assert_eq!(command(Some("gone")), Err("missing"));
+            assert_eq!(command(Some("one")), Err("driver"));
+            assert_eq!(command(Some("two")), Ok(format!("{action} two")));
+        }
+    }
 
     #[test]
     fn support_list_keeps_instances_and_combines_only_the_same_headset() {

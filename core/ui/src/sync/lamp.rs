@@ -74,7 +74,7 @@ pub(super) struct Lamp {
     /// Brak, gdy podgląd należy do innego kontrolera tej samej sztuki.
     publisher: Option<Publisher>,
     shown: Option<Frame>,
-    order: channels::Order,
+    order: channels::Mapping,
     /// Urządzenie mogło dostać naszą klatkę, więc trzeba je będzie oddać.
     touched: bool,
     retry: Retry,
@@ -101,7 +101,7 @@ impl Lamp {
             shape,
             output,
             shown: None,
-            order: channels::Order::Rgb,
+            order: channels::Mapping::default(),
             touched: false,
             retry: Retry::default(),
             yielded: None,
@@ -145,7 +145,7 @@ impl Lamp {
         &mut self,
         frame: Option<Frame>,
         now: Instant,
-        order: channels::Order,
+        order: channels::Mapping,
     ) -> Result<(), Error> {
         let unchanged = match &frame {
             Some(frame) => order == self.order && self.shown.as_ref() == Some(frame),
@@ -159,7 +159,15 @@ impl Lamp {
                 // Błąd może przyjść już po przejęciu świateł.
                 self.touched = true;
                 // Jedno miejsce dla urządzeń Direct, OpenRGB i sieci.
-                self.output.send(&order.frame(frame))
+                self.output.send(
+                    &order.for_ports(
+                        frame,
+                        self.outputs
+                            .ports
+                            .iter()
+                            .map(|p| (p.id.as_str(), p.start, p.count)),
+                    ),
+                )
             }
             None => self.output.release(),
         };
@@ -337,7 +345,7 @@ impl Painter {
                 continue;
             }
             lamp.yielded = None;
-            match lamp.show(frame, now, self.channels.order(lamp.part)) {
+            match lamp.show(frame, now, self.channels.mapping(lamp.part, &lamp.key)) {
                 Err(Error::ChangedMeanwhile) => lamp.yielded = Some((job.revision, look.clone())),
                 Err(why) => {
                     error.get_or_insert(why);
@@ -516,7 +524,7 @@ pub(super) mod tests {
             channels::Order::Brg,
             channels::Order::Brg,
         ] {
-            lamp.show(Some(frame.clone()), Instant::now(), order)
+            lamp.show(Some(frame.clone()), Instant::now(), order.into())
                 .unwrap();
         }
         assert_eq!(ngine_core::live::latest(&lamp.key), Some(frame.clone()));

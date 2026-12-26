@@ -41,14 +41,14 @@
   "studio.confirm": "Potwierdź",
   "studio.channels": "Wyjścia RGB",
   "studio.order": "Kolejność kanałów",
-  "studio.desc": "Jeśli kolory świecą inaczej niż na podglądzie, zmień kolejność kanałów wysyłanych do sprzętu.",
+  "studio.desc": "Wybierz kolejność kolorów dla urządzenia i jego stref. Na złączach ARGB wpisz liczbę diod i zastosuj długości.",
   "studio.global": "Domyślna kolejność",
-  "studio.inherit": "Domyślna",
+  "studio.inherit": "Jak urządzenie",
   "studio.overrides": "Wyjątki według rodzaju urządzenia",
   "studio.reset_overrides": "Usuń wyjątki",
-  "studio.order_hint": "Wybór obowiązuje od razu. Wyjątki poniżej mają pierwszeństwo. W E1.31 na końcu działa jeszcze mapowanie DMX.",
+  "studio.order_hint": "Kolejność zmienia się od razu. Otwórz panel urządzenia, aby wczytać dodatkowe strefy. Stałe długości podaje sterownik.",
   "studio.channels_error": "Nie można odczytać ustawień wyjść RGB. Sprawdź plik rgb-channels.json i odśwież.",
   "studio.leds": "Pojedyncze diody",
   "studio.unknown": "Ustaw długość",
-  "studio.led_hint": "Kliknij podpis, aby pomalować całą strefę. Poniżej możesz wybrać pojedyncze diody."
+  "studio.led_hint": "Kliknij nazwę, aby pomalować całą strefę. Poniżej klikaj pojedyncze diody lub przeciągnij po kilku."
 }

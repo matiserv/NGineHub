@@ -332,6 +332,16 @@ pub fn thumbnail(
     let element = device.kind.art();
     let instance = device.instance.as_deref();
     let artwork = choose(entry.artwork, device.kind, &device.name, instance);
+    thumbnail_for(element, artwork, entry.accent, width, height)
+}
+
+pub(crate) fn thumbnail_for(
+    element: ngine_core::layout::Element,
+    artwork: Option<&Artwork>,
+    tint: u32,
+    width: f32,
+    height: f32,
+) -> AnyElement {
     let (across, down) = match artwork {
         Some(artwork) => artwork.size,
         None => {
@@ -342,9 +352,9 @@ pub fn thumbnail(
     let scale = (width / across).min(height / down);
     let (w, h) = (across * scale, down * scale);
     let Some(artwork) = artwork else {
-        return device_art::device(element, w, h, entry.accent);
+        return device_art::device(element, w, h, tint);
     };
-    let [_, r, g, b] = entry.accent.to_be_bytes();
+    let [_, r, g, b] = tint.to_be_bytes();
     let accent = Rgb(r, g, b);
     let picture = artwork.draw(&Preview {
         width: w,
