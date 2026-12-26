@@ -1,0 +1,18 @@
+{
+  "coolermaster.summary": "Claviers, souris, tapis et contrôleurs d’éclairage Cooler Master.",
+  "coolermaster.effect.reload": "Rechargement",
+  "coolermaster.effect.recoil": "Recul",
+  "coolermaster.effect.refill": "Remplissage",
+  "coolermaster.effect.fill_flow": "Remplissage et écoulement",
+  "coolermaster.effect.heartbeat": "Battement de cœur",
+  "coolermaster.effect.fireball": "Boule de feu",
+  "coolermaster.effect.reactive_fade": "Fondu à l’appui",
+  "coolermaster.effect.reactive_punch": "Impact à l’appui",
+  "coolermaster.effect.reactive_tornado": "Tornade à l’appui",
+  "coolermaster.effect.water_ripple": "Ondes sur l’eau",
+  "coolermaster.effect.circle_spectrum": "Couleurs en cercle",
+  "coolermaster.effect.breath_cycle": "Respiration multicolore",
+  "coolermaster.effect.mirage": "Mirage",
+  "coolermaster.effect.bounce": "Rebond",
+  "coolermaster.effect.demo": "Démonstration des effets"
+}

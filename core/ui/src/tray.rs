@@ -49,12 +49,13 @@ pub fn listen(id: &'static str, handle: impl Fn(&str) + Send + Sync + 'static) -
 }
 
 pub fn icon(badge: ngine_core::badge::Badge, connected: bool, muted: bool) -> anyhow::Result<Icon> {
+    picture(|size| badge.rgba(size, connected, muted))
+}
+
+/// Ikona w rozmiarze, którego używa teraz pasek zadań.
+pub(crate) fn picture(draw: impl Fn(u32) -> Vec<u8>) -> anyhow::Result<Icon> {
     let size = unsafe { GetSystemMetrics(SM_CXSMICON) }.max(16) as u32;
-    Ok(Icon::from_rgba(
-        badge.rgba(size, connected, muted),
-        size,
-        size,
-    )?)
+    Ok(Icon::from_rgba(draw(size), size, size)?)
 }
 
 #[cfg(test)]

@@ -454,13 +454,41 @@ impl Layout {
     }
 }
 
+/// Jak model jest teraz podłączony, o ile mówi to jego nazwa.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Link {
+    Cable,
+    Radio,
+}
+
+/// Nazwa bez dopisku o połączeniu. Kabel i odbiornik mają osobne numery USB,
+/// choć to jedno urządzenie.
+pub fn split_link(name: &str) -> (&str, Option<Link>) {
+    let Some((model, link)) = name.rsplit_once(" (") else {
+        return (name, None);
+    };
+    let link = match link {
+        "Wired)" | "na kablu)" => Link::Cable,
+        "Wireless)" | "2.4 GHz)" | "bezprzewodowo)" => Link::Radio,
+        _ => return (name, None),
+    };
+    (model, Some(link))
+}
+
 /// Model bez producenta i ogólnych słów: "Logitech G502 HERO" z katalogu USB
 /// i "G502 HERO Gaming Mouse" z HID++ to ta sama mysz. Numer "#2" pozostaje
 /// częścią klucza, bo oznacza osobną sztukę.
 fn model_key(name: &str) -> Vec<String> {
-    name.split_whitespace()
+    let (model, number) = match name.rsplit_once(" #") {
+        Some((model, number)) => (model, Some(format!("#{number}"))),
+        None => (name, None),
+    };
+    split_link(model)
+        .0
+        .split_whitespace()
         .map(str::to_lowercase)
         .filter(|word| !matches!(word.as_str(), "logitech" | "g" | "gaming" | "mouse"))
+        .chain(number)
         .collect()
 }
 
@@ -690,6 +718,27 @@ mod tests {
         assert_eq!(layout.slots(mouse).count(), 1);
         assert_eq!(layout.instance_point(mouse, Some("port"), 0.5, 0.5).x, 50.);
         assert!(!layout.includes(mouse, Some("port")));
+    }
+
+    #[test]
+    fn unplugging_the_cable_keeps_the_place_on_the_desk() {
+        let mouse = Element::Mouse;
+        let mut layout = Layout::default();
+        layout.assign(mouse, "cable", "Razer Viper Ultimate (Wired)");
+        layout.assign(mouse, "other", "Rival 5");
+        let slot = layout.slots(mouse).next().unwrap();
+        layout.move_to(slot, 50., 30.);
+        let radio = [("radio", "Razer Viper Ultimate (Wireless)")];
+        layout.reconcile(mouse, &radio);
+        assert_eq!(layout.slots(mouse).count(), 2);
+        assert!(layout.includes(mouse, Some("radio")));
+        assert_eq!(layout.instance_point(mouse, Some("radio"), 0.5, 0.5).x, 50.);
+        assert_eq!(
+            split_link("NK68 Pro (2.4 GHz)"),
+            ("NK68 Pro", Some(Link::Radio))
+        );
+        assert_eq!(split_link("Viper (2019)"), ("Viper (2019)", None));
+        assert_ne!(model_key("Viper (Wired) #1"), model_key("Viper (Wired) #2"));
     }
 
     #[test]

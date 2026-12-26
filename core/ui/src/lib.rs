@@ -1,6 +1,7 @@
 //! GPUI jest jedyną warstwą widoku dla huba i programów samodzielnych.
 pub mod artwork;
 pub mod bindings;
+mod brand;
 pub mod catalogue;
 mod devices;
 pub mod extensions;
@@ -9,9 +10,12 @@ mod instance;
 mod openrgb;
 pub use openrgb::OpenRgbPackage;
 mod preferences;
+mod remote;
+mod sound;
 mod spatial;
 mod sync;
-pub use host::{Feature, Integration, Navigation, in_hub, run, standalone};
+pub use host::{Integration, Navigation, in_hub, run, standalone};
+pub use status::{Collect, Reading, ask as ask_batteries};
 pub use sync::{DirectLights, RgbSupport};
 pub mod device_art;
 pub mod device_panel;
@@ -21,7 +25,9 @@ pub mod icons;
 pub mod lighting;
 pub mod link;
 mod stage;
+mod status;
 pub mod studio;
+mod toast;
 pub mod tray;
 pub mod widgets;
 

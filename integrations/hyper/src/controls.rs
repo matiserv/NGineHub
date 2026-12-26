@@ -8,7 +8,7 @@ use ngine_core::t;
 
 use crate::audio::Side;
 use crate::config::RATES;
-use crate::devices::{Model, Noise, Polar};
+use crate::devices::{Charge, Model, Noise, Polar};
 use crate::hub::{Order, View};
 use crate::memory::Memory;
 use crate::protocol::{AUTO_OFF, Command, Motion, Protocol};
@@ -33,6 +33,10 @@ pub fn describe(view: &View) -> Settings {
     };
     let mut settings = Settings::new(storage, Origin::Device);
     settings.battery_percent = view.state.battery;
+    settings.charging = view
+        .state
+        .battery
+        .map(|_| view.state.charge == Charge::Charging);
     let sheet = Sheet {
         settings,
         keeps: model.keeps_settings,

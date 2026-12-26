@@ -223,5 +223,12 @@
   "device.layer.fn": "Avec Fn",
   "device.general": "Autres",
   "device.other_keys": "Touches hors du dessin",
-  "device.graph_hint": "Faites glisser un point du graphique."
+  "device.graph_hint": "Faites glisser un point du graphique.",
+  "device.equaliser_elsewhere": "L’égaliseur enregistré dans cet appareil se trouve sur la page Audio.",
+  "device.open_audio": "Ouvrir Audio",
+  "device.no_equaliser": "Cet appareil n’a pas d’égaliseur intégré. Utilisez l’onglet Égaliseur.",
+  "device.fans.running": "FanControl est actif et gère les ventilateurs. NGineHub ne les modifie pas.",
+  "device.fans.installed": "FanControl est installé mais inactif. Lancez-le pour gérer les ventilateurs.",
+  "device.fans.missing": "NGineHub ne gère pas les ventilateurs. Réglez leur vitesse avec FanControl, un programme gratuit distinct.",
+  "device.fans.get": "Site de FanControl"
 }

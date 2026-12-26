@@ -1,0 +1,26 @@
+{
+  "api": 2,
+  "id": "sample-mouse",
+  "name": "Sample Mouse",
+  "vendor": "Example",
+  "artwork": [
+    {
+      "kind": "mouse",
+      "models": ["Example Mouse"],
+      "file": "mouse.svg",
+      "width": 260,
+      "height": 460,
+      "buttons": {
+        "left": { "x": 0.27, "y": 0.2, "side": "left" },
+        "right": { "x": 0.73, "y": 0.2, "side": "right" },
+        "middle": { "x": 0.5, "y": 0.22, "side": "right" },
+        "forward": { "x": 0.06, "y": 0.42, "side": "left" },
+        "back": { "x": 0.06, "y": 0.55, "side": "left" }
+      },
+      "zones": {
+        "wheel": { "x": 0.5, "y": 0.22, "side": "right" },
+        "logo": { "x": 0.5, "y": 0.76, "side": "right" }
+      }
+    }
+  ]
+}

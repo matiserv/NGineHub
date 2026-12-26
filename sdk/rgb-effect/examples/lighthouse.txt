@@ -1,0 +1,17 @@
+// Snop światła obraca się wokół środka biurka.
+name "Latarnia|Lighthouse|Leuchtturm|Phare"
+slider beams "Snopy|Beams|Strahlen|Faisceaux" = 2 from 1 to 5
+
+dx = (x - 0.5) * aspect
+dy = y - 0.5
+turn = angle(dx, dy)
+
+// 1 w osi snopa, 0 po przeciwnej stronie. Przełącznik kierunku zmienia znak czasu.
+beam = triangle((turn - time * 0.08 * direction) * floor(beams) + 0.5)
+
+// Rozmiar ustala szerokość, a mgła nadaje snopom fakturę.
+light = pow(beam, 14 - 12 * size)
+fog = 0.6 + 0.4 * noise(x * 8 + time * 0.3, y * 5, time * 0.2)
+lamp = clamp(1 - length(dx, dy) * 9)
+
+color = color2 * 0.12 + color1 * light * fog + white * lamp * 0.8

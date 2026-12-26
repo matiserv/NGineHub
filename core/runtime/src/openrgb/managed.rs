@@ -19,7 +19,9 @@ use windows::Win32::{
     System::{JobObjects::*, Threading::CREATE_NO_WINDOW},
 };
 
-use super::{COUNT, Client, DEFAULT_PORT, Endpoint, Family, MAX_CONTROLLERS, foreign, razer_strip};
+use super::{
+    COUNT, Client, DEFAULT_PORT, Endpoint, Family, MAX_CONTROLLERS, foreign, msi, razer_strip,
+};
 
 pub(super) struct Server {
     process: Child,
@@ -213,6 +215,8 @@ fn enabled(family: Family, name: &str) -> bool {
                 || NVIDIA_NAMED_CARDS.contains(&name.as_str())
         }
         Family::Asus => name.starts_with("asus ") && !RISKY_ASUS.contains(&name.as_str()),
+        Family::Msi => msi::enabled(&name),
+        Family::CoolerMaster => name.starts_with("cooler master "),
     }
 }
 
@@ -221,6 +225,7 @@ fn enabled(family: Family, name: &str) -> bool {
 struct Conditions {
     unique_argb: bool,
     super_io_board: bool,
+    msi_board: msi::Board,
     /// Obok działa OpenRGB użytkownika.
     beside: bool,
 }
@@ -235,6 +240,11 @@ impl Conditions {
             super_io_board: family == Some(Family::Gigabyte)
                 && !super::has_usb_rgb_board(hardware.usb())
                 && hardware.base_board().is_some_and(super_io_board),
+            msi_board: hardware
+                .base_board()
+                .filter(|_| family == Some(Family::Msi))
+                .map(msi::Board::new)
+                .unwrap_or_default(),
             beside,
         }
     }
@@ -243,7 +253,9 @@ impl Conditions {
         match detector {
             razer_strip::DETECTOR => self.unique_argb,
             SUPER_IO => self.super_io_board && !self.beside,
-            _ => !(self.beside && SYSTEM_BUS.contains(&detector)),
+            _ => {
+                self.msi_board.allows(detector) && !(self.beside && SYSTEM_BUS.contains(&detector))
+            }
         }
     }
 }
@@ -532,6 +544,43 @@ mod tests {
     }
 
     #[test]
+    fn msi_board_detectors_start_only_on_an_msi_board() {
+        let address = SocketAddr::from((Ipv4Addr::LOCALHOST, 16424));
+        let session = |board| {
+            let conditions = Conditions {
+                msi_board: msi::Board::new(board),
+                ..Conditions::default()
+            };
+            settings(Some(Family::Msi), address, conditions)["Detectors"]["detectors"].take()
+        };
+        let card = "MSI GeForce RTX 3080 12GB Gaming Z Trio LHR";
+        let old = session((
+            "Micro-Star International Co., Ltd.",
+            "B450 TOMAHAWK MAX (MS-7C02)",
+        ));
+        assert_eq!(old["MSI Mystic Light MS_7C02"], true);
+        assert_eq!(old["MSI Mystic Light Common"], false);
+        assert_eq!(old[card], true);
+        // Karta MSI na płycie innej marki nie uruchamia detektorów płyt.
+        let other = session(("Gigabyte Technology Co., Ltd.", "X570 UD"));
+        assert_eq!(other[card], true);
+        for (name, on) in other.as_object().unwrap() {
+            assert!(!name.contains("Mystic Light") || on == false, "{name}");
+        }
+        assert_eq!(old["MSI-RGB"], false);
+        assert_eq!(old["ENE SMBus DRAM"], false);
+    }
+
+    #[test]
+    fn cooler_master_detectors_are_all_on() {
+        let address = SocketAddr::from((Ipv4Addr::LOCALHOST, 16424));
+        let config = settings(Some(Family::CoolerMaster), address, Conditions::default());
+        for (name, on) in config["Detectors"]["detectors"].as_object().unwrap() {
+            assert_eq!(*on, name.starts_with("Cooler Master "), "{name}");
+        }
+    }
+
+    #[test]
     fn super_io_detector_needs_one_of_its_two_boards() {
         let gigabyte = "Gigabyte Technology Co., Ltd.";
         assert!(super_io_board((gigabyte, "X570 UD")));
@@ -549,6 +598,7 @@ mod tests {
         let active = |family, beside| -> Vec<String> {
             let conditions = Conditions {
                 super_io_board: true,
+                msi_board: msi::Board::new(("MSI", "B850MPOWER (MS-7E83)")),
                 beside,
                 ..Conditions::default()
             };
@@ -562,6 +612,8 @@ mod tests {
             Family::Gainward,
             Family::Razer,
             Family::Asus,
+            Family::Msi,
+            Family::CoolerMaster,
         ];
         let mut seen = std::collections::HashSet::new();
         for family in families {

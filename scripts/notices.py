@@ -22,14 +22,15 @@ NOTICE_PREFIXES = (
 # Explicit review on new license identifiers. Cargo also accepts legacy MIT/Apache-2.0.
 REVIEWED = {
     "0BSD", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-2-Clause",
-    "BSD-3-Clause", "BSL-1.0", "CC0-1.0", "MIT", "MIT-0", "Unicode-3.0",
+    "BSD-3-Clause", "BSL-1.0", "CC0-1.0", "ISC", "MIT", "MIT-0", "Unicode-3.0",
     "Unlicense", "Zlib",
 }
 
 # These archives omit license files. Use the Apache option of their dual licenses.
 APACHE_FALLBACK = {
-    "accesskit", "accesskit_consumer", "accesskit_windows", "embedded-graphics-core",
-    "lyon_geom", "lyon_path", "profiling", "profiling-procmacros", "svg_fmt",
+    "accesskit", "accesskit_consumer", "accesskit_windows", "asn1-rs-impl",
+    "embedded-graphics-core", "lyon_geom", "lyon_path", "profiling",
+    "profiling-procmacros", "rtc-crypto", "rtc-dtls", "rtc-shared", "svg_fmt",
 }
 
 

@@ -81,7 +81,9 @@ try {
     $bin = Join-Path $target 'release'
     $payload = @(
         'nginehub.exe', 'steelngine.exe', 'hyperngine.exe', 'lifengine.exe',
-        'gigabyte.exe', 'gainward.exe', 'razer.exe', 'nubi.exe', 'dark.exe', 'genesis.exe', 'asus.exe', 'corsair.exe', 'ngine-chatmix.exe',
+        'gigabyte.exe', 'gainward.exe', 'razer.exe', 'nubi.exe', 'dark.exe', 'genesis.exe', 'asus.exe', 'corsair.exe',
+        'network.exe', 'wooting.exe', 'via.exe', 'roccat.exe', 'endorfy.exe', 'coolermaster.exe', 'msi.exe', 'aim.exe',
+        'ngine-chatmix.exe',
         'steelngine-engine.exe', 'lifengine-engine.exe',
         'steelngine_effect.dll', 'lifengine_ets2.dll'
     )
@@ -118,7 +120,10 @@ try {
     $integrationSdk = Join-Path $dist 'NGineHub-Integration-SDK.zip'
     New-SdkArchive -Path $integrationSdk -Entries @(
         'sdk/LICENSE', 'sdk/README.md', 'sdk/build.ps1', 'sdk/test.ps1',
-        'sdk/sample-light/Provider.cs', 'sdk/sample-light/integration.json'
+        'sdk/sample-light/Provider.cs', 'sdk/sample-light/integration.json',
+        'sdk/sample-mouse/Provider.cs', 'sdk/sample-mouse/integration.json',
+        'sdk/sample-mouse/mouse.svg',
+        'sdk/sample-device/integration.json', 'sdk/sample-device/keyboard.svg'
     )
     $oledSdk = Join-Path $dist 'NGineHub-OLED-SDK.zip'
     New-SdkArchive -Path $oledSdk -Flat -Entries @(
@@ -130,7 +135,21 @@ try {
         'sdk/game-rgb/LICENSE', 'sdk/game-rgb/README.md', 'sdk/game-rgb/game_rgb.py',
         'sdk/game-rgb/demo.py', 'sdk/game-rgb/test_game_rgb.py'
     )
-    $archives = @($portable, $chatMixSdk, $integrationSdk, $oledSdk, $gameRgbSdk)
+    $apiSdk = Join-Path $dist 'NGineHub-API-SDK.zip'
+    New-SdkArchive -Path $apiSdk -Flat -Entries @(
+        'sdk/LICENSE', 'docs/api.md', 'sdk/hub-api/hub.py', 'sdk/hub-api/demo.py',
+        'sdk/hub-api/test_hub.py'
+    )
+    $effectSdk = Join-Path $dist 'NGineHub-RGB-Effect-SDK.zip'
+    New-SdkArchive -Path $effectSdk -Entries @(
+        'sdk/rgb-effect/LICENSE', 'sdk/rgb-effect/README.md',
+        'sdk/rgb-effect/examples/aurora.txt', 'sdk/rgb-effect/examples/embers.txt',
+        'sdk/rgb-effect/examples/equalizer.txt', 'sdk/rgb-effect/examples/fireworks.txt',
+        'sdk/rgb-effect/examples/lighthouse.txt', 'sdk/rgb-effect/examples/rain.txt'
+    )
+    $archives = @(
+        $portable, $chatMixSdk, $integrationSdk, $oledSdk, $gameRgbSdk, $apiSdk, $effectSdk
+    )
     $lines = foreach ($path in (@($installer) + $archives)) {
         $digest = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
         "$digest  $([IO.Path]::GetFileName($path))"

@@ -1,0 +1,10 @@
+{
+  "via.summary": "Keyboards with QMK, VIA and Vial: lighting saved on the keyboard and shared light effects. Vial keyboards can also have their keys changed.",
+  "via.key.transparent": "Same as the layer below",
+  "via.key.hold_1": "Layer 1 while held",
+  "via.key.hold_2": "Layer 2 while held",
+  "via.key.hold_3": "Layer 3 while held",
+  "via.key.toggle_1": "Turn layer 1 on or off",
+  "via.key.toggle_2": "Turn layer 2 on or off",
+  "via.key.toggle_3": "Turn layer 3 on or off"
+}

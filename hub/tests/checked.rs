@@ -32,6 +32,18 @@ fn brands() -> Vec<Brand> {
         brand("Dark Project", dark::catalogue()),
         brand("Nubi", nubi::catalogue()),
         brand("Corsair", corsair::catalogue()),
+        brand("Wooting", wooting::catalogue()),
+        brand("QMK, VIA i Vial", via::catalogue()),
+        brand("ROCCAT i Turtle Beach", roccat::catalogue()),
+        brand("Endorfy i SPC Gear", endorfy::catalogue()),
+        brand("Cooler Master", coolermaster::catalogue()),
+        Brand {
+            note: "Do tego płyty główne z Mystic Light na USB i karty graficzne MSI, których \
+                podświetlenie zna OpenRGB 1.1.",
+            ..brand("MSI", msi::catalogue())
+        },
+        brand("Lamzu, Pulsar i Endgame Gear", aim::catalogue()),
+        brand("Światła w sieci", network::catalogue()),
         Brand {
             note: "Do tego karty graficzne, płyty główne z Aurą na USB, chłodzenia, stojaki i \
                 monitory ASUS, których podświetlenie zna OpenRGB 1.1.",

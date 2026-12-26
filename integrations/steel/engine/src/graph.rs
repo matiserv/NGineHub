@@ -360,6 +360,11 @@ impl Graph {
         *self.samples.playing.lock().unwrap() = frames.map(|frames| Clip { frames, at: 0 });
     }
 
+    /// Otwiera wszystkie urządzenia od nowa, bez zmiany ustawień.
+    pub fn reopen(&mut self) {
+        self.rewire(self.wiring.clone());
+    }
+
     fn rewire(&mut self, wiring: Wiring) {
         self.stop();
         self.wiring = wiring.clone();

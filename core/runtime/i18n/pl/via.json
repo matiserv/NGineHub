@@ -1,0 +1,10 @@
+{
+  "via.summary": "Klawiatury z QMK, VIA i Vial: podświetlenie z zapisem w klawiaturze i wspólne efekty świetlne. W klawiaturach Vial także zmiana klawiszy.",
+  "via.key.transparent": "Jak na niższej warstwie",
+  "via.key.hold_1": "Warstwa 1 podczas trzymania",
+  "via.key.hold_2": "Warstwa 2 podczas trzymania",
+  "via.key.hold_3": "Warstwa 3 podczas trzymania",
+  "via.key.toggle_1": "Włącz lub wyłącz warstwę 1",
+  "via.key.toggle_2": "Włącz lub wyłącz warstwę 2",
+  "via.key.toggle_3": "Włącz lub wyłącz warstwę 3"
+}

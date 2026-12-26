@@ -37,7 +37,7 @@
 
 ## Hardware
 
-Pick a device in the sidebar, even if you have several from the same brand. You can also launch any of the eleven integrations on its own. The linked device notes are in Polish and cover model-specific support and limitations.
+Pick a device in the sidebar, even if you have several from the same brand. You can also launch any of the 19 integrations on its own. The linked device notes are in Polish and cover model-specific support and limitations.
 
 | Brand | Integration | Standalone app | Device notes |
 | --- | --- | --- | --- |
@@ -52,6 +52,14 @@ Pick a device in the sidebar, even if you have several from the same brand. You 
 | Genesis | GeneNgine | `genesis.exe` | [Mice, keyboards and audio devices](docs/review-genesis.md) |
 | Dark Project | DarkNgine | `dark.exe` | [Keyboards with onboard memory](docs/review-dark.md) |
 | Nubi | NubiNgine | `nubi.exe` | [Keyboards with onboard memory](docs/review-nubi.md) |
+| MSI | MystNgine | `msi.exe` | [Motherboards, graphics cards, monitors and RGB](docs/review-msi.md) |
+| Cooler Master | CoolNgine | `coolermaster.exe` | [Keyboards, mice and ARGB controllers](docs/review-coolermaster.md) |
+| ROCCAT / Turtle Beach | RocNgine | `roccat.exe` | [Mice, keyboards, mouse pads and headsets](docs/review-roccat.md) |
+| Wooting | WootNgine | `wooting.exe` | [Per-key lighting and profiles](docs/review-wooting.md) |
+| QMK / VIA / Vial | QmkNgine | `via.exe` | [Lighting and key mapping on open keyboards](docs/review-via.md) |
+| Endorfy / SPC Gear | EndoNgine | `endorfy.exe` | [Keyboards and mice](docs/review-endorfy.md) |
+| Lamzu / Pulsar / Endgame Gear | AimNgine | `aim.exe` | [Mice with onboard memory](docs/review-aim.md) |
+| Philips Hue / Govee / Nanoleaf / WLED / E1.31 | LumiNgine | `network.exe` | [Smart lights in your home network](docs/review-network.md) |
 
 Every brand uses the same settings page. **Save to device** writes your settings to the device, so they work on another computer and without NGineHub. If a device cannot store a setting, the button says **Apply** instead. See [which devices work and which still need testing](checked.md).
 
@@ -69,7 +77,7 @@ Each integration has its own initial. HyperNgine shows a microphone in the tray 
 <details>
 <summary><strong>Identical devices, receivers and background processes</strong></summary>
 
-- **Rival 5 #1** and **Rival 5 #2** are positions in the current list. Profiles follow a device key. Moving a device without a serial number to another USB port may change its key. A cable and a receiver can appear separately. HyperNgine handles one microphone or headset of a given model at a time.
+- **Rival 5 #1** and **Rival 5 #2** are positions in the current list. Profiles follow a device key. Moving a device without a serial number to another USB port may change its key. Its place on the 2D map then moves over by itself. A mouse connected by both cable and receiver is one entry. With two identical mice, every connection stays visible so that none gets lost. HyperNgine handles one microphone or headset of a given model at a time.
 - The list follows HID connections. **Refresh** also checks devices behind receivers. You can configure startup and prepare OpenRGB files without starting a controller scan.
 - With sync off, the hub starts hardware support when you open a panel. SteelNgine and LifeNgine can keep their engines running after you close a panel. HyperNgine keeps its tray icon in the same process as its window.
 - Close other apps controlling the same hardware before testing. Keep your wheel's force feedback driver installed.
@@ -104,6 +112,10 @@ Explore **49 effects** in **Calm**, **Motion**, **On keypress**, **Music**, **Im
 **Shared RGB → Effects → Image** maps the source across the desk. Choose **Image or GIF** to preview a PNG, JPEG, BMP or animated GIF. Applying the profile saves a local 64 × 36 copy. Transparency reveals the **Background** layer. **Two colors** maps luminance to your palette and **Gradient** distributes it across the map.
 
 **Main display** samples the desktop after you apply the effect. Device colors may reflect what is visible on the screen. The active profile resumes at startup. Change the source or stop sync to end sampling. [Preview an image on two mice, a keyboard and an LED strip](docs/images/image-en.png) · [Limits and file formats](docs/rgb.md#obraz)
+
+Write **your own effect** in a plain text file. Saving it in Notepad refreshes the preview at once. [Guide and six examples](sdk/rgb-effect/README.md) (in Polish).
+
+Keep a look under a name in the **Saved looks** card. Bring it back with one click, from an alert rule or from another program.
 
 <details>
 <summary><strong>Edit the map, resize devices and restore a layout</strong></summary>
@@ -162,12 +174,25 @@ Turn on **Audio → Audio module** for microphone processing, EQ and the mixer. 
 
 Turning the module off stops processing and releases the shortcuts. It keeps your configuration and restores the Windows settings the mixer changed, unless you changed them yourself.
 
+## Batteries and alerts
+
+Battery levels appear in the window title bar. In **Settings › Batteries** you can also:
+
+- show icons next to the clock, one per device, as a battery drawing or a number,
+- keep NGineHub in the background after closing the window and start it with Windows,
+- build your own alert rules: low or charged battery, charging started or stopped, device connected or disconnected, or an event from another program. A rule can also turn Shared RGB off or switch to a saved look. Ready-made rules take one click.
+
+Alerts and icons work while NGineHub is running. The app does not control fans. The motherboard and graphics card pages only show whether you have [FanControl](https://getfancontrol.com/).
+
 ## SDK
 
 | What you want to build | Start here | Windows package |
 | --- | --- | --- |
-| A device integration in any language | [Integration SDK v1](sdk/README.md) · [Sample Light in C#](sdk/sample-light/Provider.cs) | `NGineHub-Integration-SDK.zip` |
+| A device integration in any language | [Integration SDK](sdk/README.md) · [Sample Mouse](sdk/sample-mouse/Provider.cs) and [Sample Light](sdk/sample-light/Provider.cs) in C# | `NGineHub-Integration-SDK.zip` |
+| A keyboard or mouse on a protocol the hub already knows, or just a new drawing, without writing code | [Device package](sdk/README.md#paczka-bez-programu) (in Polish) · [Sample Device](sdk/sample-device/integration.json) | `NGineHub-Integration-SDK.zip` |
+| Your own lighting effect in a plain text file | [RGB Effect SDK](sdk/rgb-effect/README.md) (in Polish) · [six examples](sdk/rgb-effect/examples) | `NGineHub-RGB-Effect-SDK.zip` |
 | A ChatMix dial, shortcut or USB controller | [ChatMix API v1](docs/chatmix.md) · [Python client](examples/chatmix.py) | `NGineHub-ChatMix-SDK.zip` |
+| Read devices and batteries, change Shared RGB and trigger rules from a Stream Deck, Home Assistant or a script | [Local API v1](docs/api.md) (in Polish) · [Python client](sdk/hub-api/hub.py) | `NGineHub-API-SDK.zip` |
 | Text, progress bars or drawings on a SteelSeries OLED | [OLED SDK v1](sdk/oled/README.md) · [Python demo](sdk/oled/demo.py) | `NGineHub-OLED-SDK.zip` |
 | A game meter for Shared RGB or custom keyboard and mouse frames for SteelNgine | [Game RGB SDK](sdk/game-rgb/README.md) · [Python demo](sdk/game-rgb/demo.py) | `NGineHub-Game-RGB-SDK.zip` |
 
@@ -205,13 +230,13 @@ Use `stream` for a persistent JSON Lines connection. The [Python example](exampl
 
 The [core](core/runtime/src/lib.rs) provides color, geometry, effects, timing, IPC, OpenRGB and an optional [OLED renderer](core/oled/src/lib.rs). The [host](core/ui/src/host.rs) owns the window, navigation, language selection and single-instance handling. Device catalogs, protocols and vendor features belong in the integration.
 
-1. Create a library and `src/main.rs` under `integrations/<id>`. Register the crate in the workspace and `hub/Cargo.toml`. Export `pub const INTEGRATION: ngine_ui::Integration` with a unique ID, metadata, icon and color.
+1. Create a library under `integrations/<id>`. Register the crate in the workspace and `hub/Cargo.toml`. Export `pub const INTEGRATION: ngine_ui::Integration` with a unique ID, metadata, icon and color.
 2. Declare categories in `devices`. All detectors share a [HardwareSnapshot](core/runtime/src/adapters.rs) of USB devices, DXGI adapters and the board. In `detect`, return one `DetectedDevice` per instance with a connection key in `instance` and a capability flag in `shared_rgb`.
 3. Use the [HID API](core/runtime/src/hid.rs) for paths, collections, hotplug and reports. `usb_instance_for_hid` follows the [Windows device tree](https://learn.microsoft.com/en-us/windows/win32/api/cfgmgr32/nf-cfgmgr32-cm_get_parent) to a USB parent. Profiles use a hash of the [instance ID](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/device-instance-ids). Decode replies in the integration and invalidate pending commands on disconnect.
 4. Return a `gpui::AnyView` from `mount`. Read `ngine_ui::selected_device(cx)` and use the shared [widgets](core/ui/src/widgets.rs), [hardware panel](core/ui/src/hardware.rs) and [engine connection](core/ui/src/link.rs). Use `features`, `startup` and `background` for extra pages, sign-in and background work. Keep hardware I/O off the UI thread.
 5. Declare an engine, embedded handler or OpenRGB controller in `rgb`. Check `SyncClock::frame_if` and `Layout::includes` for every target. Sample `SyncFrame::instance_color` or `SyncFrame::instance_point` with the same instance key as `detect`. Use `Layout::point` for coordinates and `Layout::strip` for strips.
 6. Keep `game_events: false` unless you provide game data. SteelNgine publishes a short-lived 0–1 value or a missing-data signal with `ngine_core::game::publish`. Other integrations use `SyncFrame`.
-7. Call `ngine_ui::standalone(&my_integration::INTEGRATION)` in the standalone app. Add the integration to the static [hub registry](hub/src/main.rs), Windows package script and NSIS installer. See [GigaNgine](integrations/gigabyte/src/lib.rs) for a small example and [SteelNgine](integrations/steel/panel/src/lib.rs) for a custom view. [Shared device page, lights and custom model artwork](docs/integrations.md) (in Polish) lists what NGineHub provides and what the brand supplies.
+7. Add the integration to the static [hub registry](hub/src/main.rs), Windows package script and NSIS installer. For its own window, add `src/bin/<id>.rs` and a name in [launchers](launchers/build.rs). This small program of about 0.5 MB starts `nginehub.exe --only <id>`, so the interface is installed only once. See [GigaNgine](integrations/gigabyte/src/lib.rs) for a small example and [SteelNgine](integrations/steel/panel/src/lib.rs) for a custom view. [Shared device page, lights and custom model artwork](docs/integrations.md) (in Polish) lists what NGineHub provides and what the brand supplies.
 
 The [translation catalogs](core/runtime/i18n) share JSON keys across PL, EN, DE and FR. Use `ngine_core::t!("hub.title")` or `ngine_core::t!("hub.update.available", version)` for checked messages. Keep protocol IDs, model names and user data unchanged. The language is stored in `%LOCALAPPDATA%\NGineHub\language.txt`. Background processes may need a restart.
 
@@ -226,6 +251,7 @@ cargo fmt --all -- --check
 cargo test --workspace --locked
 python -B -m unittest discover -s sdk/oled
 python -B -m unittest discover -s sdk/game-rgb
+python -B -m unittest discover -s sdk/hub-api
 cargo test --workspace --locked --lib python_demo_server -- --ignored
 .\scripts\test-languages.ps1
 cargo build --workspace --release --locked
@@ -239,7 +265,7 @@ Build the whole workspace so the engines and libraries sit beside the executable
 
 Run `cargo run --locked -p nginehub --example preview -- --twins` for an isolated profile with two simulated mice. Open **2D layout**, place one on each side of the keyboard, hide one and save. Press **F5** and check that only the visible mouse participates in **Shared RGB**. The debug `--panels` mode lets you try a simulated keyboard and mixer without an engine.
 
-The [Windows workflow](.github/workflows/windows.yml) tests and packages each build. A new `vX.Y.Z` tag matching the workspace version in `matiserv/NGineHub` publishes the installer, portable ZIP, four SDK archives and SHA-256 checksums. Branch builds upload artifacts only.
+The [Windows workflow](.github/workflows/windows.yml) tests and packages each build. A new `vX.Y.Z` tag matching the workspace version in `matiserv/NGineHub` publishes the installer, portable ZIP, the SDK archives and SHA-256 checksums. Branch builds upload artifacts only.
 
 </details>
 
@@ -249,7 +275,7 @@ After reproducing the issue, go to **Settings → About → Diagnostic report**.
 
 ## Licenses
 
-[**MPL-2.0**](LICENSE) covers NGineHub, its core and official integrations with the following exceptions. [**MIT**](sdk/LICENSE) covers the Integration, ChatMix, OLED and Game RGB SDKs, their examples, the [OLED protocol](core/runtime/src/oled_sdk.rs) and the [shared pipe transport](core/runtime/src/sdk_pipe.rs). Third-party components retain their own licenses. See [license scope and distribution notes](docs/licenses.md).
+[**MPL-2.0**](LICENSE) covers NGineHub, its core and official integrations with the following exceptions. [**MIT**](sdk/LICENSE) covers the Integration, RGB Effect, API, ChatMix, OLED and Game RGB SDKs, their examples, the [OLED protocol](core/runtime/src/oled_sdk.rs) and the [shared pipe transport](core/runtime/src/sdk_pipe.rs). Third-party components retain their own licenses. See [license scope and distribution notes](docs/licenses.md).
 
 Open **Settings → About** to see the running version, read both licenses offline and open the third-party notices that ship with Windows packages.
 

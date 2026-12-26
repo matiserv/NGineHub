@@ -19,6 +19,12 @@ const MODEL: Model = Model {
 };
 
 static MODELS: &[Model] = &[MODEL];
+const FAMILY: Family = usual(MODELS);
+
+const fn usual(models: &'static [Model]) -> Family {
+    let layout = Layout::USUAL;
+    Family { models, layout }
+}
 
 /// Dwie myszy za jednym odbiornikiem, z krótszą listą poziomów w drugiej.
 static SHARED_RECEIVER: &[Model] = &[
@@ -42,6 +48,12 @@ struct FakeMouse {
     /// Udaje pamięć, która gubi zapis.
     forgets: bool,
     program_active: bool,
+    /// Czy zapis wymaga wcześniejszego `ProgramActive`.
+    greeting: bool,
+    /// Rodzaj połączenia z odpowiedzi na pytanie o model.
+    connection: u8,
+    /// Najdłuższy fragment pamięci, o jaki ktoś zapytał.
+    longest_read: usize,
     commands: Vec<u8>,
     writes: Vec<usize>,
     replies: Vec<Vec<u8>>,
@@ -64,7 +76,7 @@ impl FakeMouse {
             .into_iter()
             .enumerate()
         {
-            memory.set_record(stage_address(stage), record_from_dpi(dpi));
+            memory.set_record(stage_address(stage), DpiCode::Fifty.write(dpi));
             memory.set_record(stage_colour_address(stage), [stage as u8, 2, 3]);
         }
         memory.set_record(button_address(0), [1, 1, 0]);
@@ -90,6 +102,9 @@ impl FakeMouse {
             asleep: false,
             forgets: false,
             program_active: false,
+            greeting: true,
+            connection: 0,
+            longest_read: 0,
             commands: Vec::new(),
             writes: Vec::new(),
             replies: Vec::new(),
@@ -101,6 +116,7 @@ impl FakeMouse {
     fn link(&mut self) -> Link<'_> {
         Link {
             transport: self.transport,
+            chunk: DATA,
             port: self,
         }
     }
@@ -114,19 +130,26 @@ impl FakeMouse {
         let at = usize::from(u16::from_be_bytes([report[3], report[4]]));
         let length = usize::from(report[5]);
         match report[1] {
-            0x01 => reply[10..12].copy_from_slice(&self.id),
+            0x01 => {
+                reply[10..12].copy_from_slice(&self.id);
+                reply[12] = self.connection;
+            }
             0x02 => self.program_active = report[6] == 1,
             0x03 => reply[6] = 1,
-            0x04 => reply[6] = 87,
+            // Prawdziwa odpowiedź: poziom, zasilanie i napięcie.
+            0x04 => reply[6..10].copy_from_slice(&[87, 1, 0x10, 0x82]),
             0x07 | 0x08 if self.asleep => return Ok(()),
             0x07 => {
-                assert!(self.program_active);
+                assert!(self.program_active || !self.greeting);
                 self.writes.push(at);
                 if !self.forgets {
                     self.memory[at..at + length].copy_from_slice(&report[6..6 + length]);
                 }
             }
-            0x08 => reply[6..6 + length].copy_from_slice(&self.memory[at..at + length]),
+            0x08 => {
+                self.longest_read = self.longest_read.max(length);
+                reply[6..6 + length].copy_from_slice(&self.memory[at..at + length]);
+            }
             other => panic!("niedozwolone polecenie {other:02x}"),
         }
         reply[16] = checksum(&reply[..16]);
@@ -161,15 +184,24 @@ impl Port for FakeMouse {
 }
 
 fn save(mouse: &mut FakeMouse, changes: &[(Setting, Value)]) -> Result<Settings, Error> {
-    let before = read(MODELS, &mut mouse.link()).unwrap();
-    let connection = CompxMouse::new(MODELS, 0x25a7, 0xfa7b, "one".into());
+    save_as(FAMILY, mouse, changes)
+}
+
+fn save_as(
+    family: Family,
+    mouse: &mut FakeMouse,
+    changes: &[(Setting, Value)],
+) -> Result<Settings, Error> {
+    let before = read(family, &mut mouse.link()).unwrap();
+    let connection =
+        CompxMouse::new(family.models, 0x25a7, 0xfa7b, "one".into()).with_layout(family.layout);
     let mut after = before.clone();
     for &(setting, value) in changes {
         assert!(after.set(setting, value), "{setting:?}");
         after = connection.reshape(setting, after);
     }
     mouse.writes.clear();
-    write(MODELS, &mut mouse.link(), &before, &after)
+    write(family, &mut mouse.link(), &before, &after)
 }
 
 #[test]
@@ -189,9 +221,11 @@ fn frames_match_the_captured_conversation() {
 
 #[test]
 fn a_mouse_is_described_from_its_memory() {
-    let settings = read(MODELS, &mut FakeMouse::new().link()).unwrap();
+    let settings = read(FAMILY, &mut FakeMouse::new().link()).unwrap();
     let number = |setting| settings.number(setting);
     assert_eq!(settings.battery_percent, Some(87));
+    assert_eq!(settings.charging, Some(true));
+    assert_eq!(settings.own_name, None);
     assert_eq!(number(Setting::PollingRate), Some(1000));
     assert_eq!(number(Setting::DpiStageCount), Some(6));
     assert_eq!(number(Setting::ActiveDpiStage), Some(2));
@@ -256,7 +290,7 @@ fn a_shared_receiver_is_described_by_the_mouse_behind_it() {
     let mut mouse = FakeMouse::new();
     mouse.transport = Transport::Output;
     let stages = |mouse: &mut FakeMouse| {
-        let settings = read(SHARED_RECEIVER, &mut mouse.link())?;
+        let settings = read(usual(SHARED_RECEIVER), &mut mouse.link())?;
         let known = (1..=8).filter(|stage| settings.number(Setting::DpiStage(*stage)).is_some());
         Ok(known.count())
     };
@@ -282,7 +316,7 @@ fn another_brand_is_refused_before_its_memory_is_touched() {
         let mut mouse = FakeMouse::new();
         mouse.id = id;
         assert_eq!(
-            read(MODELS, &mut mouse.link()).unwrap_err(),
+            read(FAMILY, &mut mouse.link()).unwrap_err(),
             Error::OtherModel
         );
         assert_eq!(mouse.commands, [0x03, 0x01]);
@@ -293,7 +327,7 @@ fn another_brand_is_refused_before_its_memory_is_touched() {
 fn the_mouse_is_released_even_after_an_error() {
     let mut mouse = FakeMouse::new();
     mouse.asleep = true;
-    assert_eq!(read(MODELS, &mut mouse.link()).unwrap_err(), Error::Asleep);
+    assert_eq!(read(FAMILY, &mut mouse.link()).unwrap_err(), Error::Asleep);
     assert!(!mouse.program_active);
 
     let mut mouse = FakeMouse::new();
@@ -319,7 +353,7 @@ fn a_damaged_field_is_hidden_instead_of_guessed() {
     let mut mouse = FakeMouse::new();
     mouse.memory[address::DEBOUNCE + 1] ^= 1;
     mouse.memory[address::LIGHTING + 6] ^= 1;
-    let settings = read(MODELS, &mut mouse.link()).unwrap();
+    let settings = read(FAMILY, &mut mouse.link()).unwrap();
     assert_eq!(settings.number(Setting::Debounce), None);
     assert_eq!(settings.number(Setting::Effect), None);
 }
@@ -327,9 +361,21 @@ fn a_damaged_field_is_hidden_instead_of_guessed() {
 #[test]
 fn sensitivity_survives_encoding() {
     for dpi in (50..=26_000).step_by(50) {
-        assert_eq!(dpi_from_record(record_from_dpi(dpi)), dpi);
+        assert_eq!(DpiCode::Fifty.read(DpiCode::Fifty.write(dpi)), dpi);
     }
-    assert_eq!(record_from_dpi(400), [7, 7, 0]);
+    let ten = DpiCode::Ten;
+    for dpi in (10..=10_000)
+        .step_by(10)
+        .chain((10_050..=30_000).step_by(50))
+    {
+        assert_eq!(ten.read(ten.write(dpi)), dpi);
+    }
+    assert_eq!(DpiCode::Fifty.write(400), [7, 7, 0]);
+    // 800 DPI z przechwyconej rozmowy i najniższa wartość z długim krokiem.
+    assert_eq!(ten.write(800), [79, 79, 0]);
+    assert_eq!(ten.write(10_050), [0, 0, 0x22]);
+    // Tak mysz zapisuje 32 000 DPI, których panel nie proponuje.
+    assert_eq!(ten.read([0x77, 0x77, 0x33]), 32_000);
 }
 
 /// Parowanie, kasowanie pamięci, aktualizacja i zerwanie parowania.
@@ -344,4 +390,77 @@ fn forbidden_commands_do_not_exist() {
         }
         assert!(![0x05, 0x09, 0x0d, 0x13].contains(&(command as u8)));
     }
+}
+
+/// Pary i rekord z prawdziwego odbiornika 3299:00a7, który nie zna powitania.
+#[test]
+fn a_mouse_without_a_greeting_gets_only_the_commands_from_its_description() {
+    const LAYOUT: Layout = Layout {
+        greeting: false,
+        longest_debounce: 20,
+        chunk: 8,
+        hides: |setting| matches!(setting, Setting::LiftOff | Setting::DpiStageCount),
+        ..Layout::USUAL
+    };
+    let family = Family {
+        models: MODELS,
+        layout: LAYOUT,
+    };
+    let mut mouse = FakeMouse::new();
+    mouse.greeting = false;
+    mouse.memory[..4].copy_from_slice(&[1, 84, 1, 84]);
+    mouse.memory[12..16].copy_from_slice(&[8, 8, 0, 69]);
+    let change = (Setting::Debounce, Value::Number(20));
+    let settings = save_as(family, &mut mouse, &[change]).unwrap();
+    assert_eq!(settings.number(Setting::DpiStage(1)), Some(450));
+    assert_eq!(settings.number(Setting::LiftOff), None);
+    assert_eq!(settings.number(Setting::DpiStageCount), None);
+    assert!(mouse.commands.iter().all(|sent| [4, 7, 8].contains(sent)));
+    assert_eq!(mouse.longest_read, 8);
+    assert_eq!(mouse.memory[address::DEBOUNCE..][..2], [20, 65]);
+}
+
+#[test]
+fn one_sleep_time_can_live_in_two_places_past_the_usual_end() {
+    const LAYOUT: Layout = Layout {
+        names_model: true,
+        rate_from_link: true,
+        sleep: &[address::SLEEP, address::OTHER_SLEEP],
+        longest_sleep: 180,
+        ..Layout::USUAL
+    };
+    let family = Family {
+        models: MODELS,
+        layout: LAYOUT,
+    };
+    let mut mouse = FakeMouse::new();
+    mouse.connection = 1;
+    let changes = [
+        (Setting::SleepTime, Value::Number(60)),
+        (Setting::PollingRate, Value::Number(4000)),
+    ];
+    let saved = save_as(family, &mut mouse, &changes).unwrap();
+    assert_eq!(saved.own_name, Some("Test"));
+    assert_eq!(mouse.memory[..2], [0x20, 0x35]);
+    for at in LAYOUT.sleep {
+        assert_eq!(mouse.memory[*at..][..2], [6, 0x4f]);
+    }
+}
+
+#[test]
+fn a_faster_rate_than_the_link_allows_is_shown_but_not_offered() {
+    let mut mouse = FakeMouse::new();
+    mouse.memory[..2].copy_from_slice(&[0x40, 0x15]);
+    let mut settings = read(FAMILY, &mut mouse.link()).unwrap();
+    assert_eq!(settings.number(Setting::PollingRate), Some(8000));
+    assert!(!settings.set(Setting::PollingRate, Value::Number(2000)));
+}
+
+#[test]
+fn a_mouse_known_only_by_its_battery_is_asked_for_nothing_else() {
+    let mut mouse = FakeMouse::new();
+    let settings = only_battery(&mut mouse.link()).unwrap();
+    assert!(settings.is_empty());
+    assert_eq!(settings.battery_percent, Some(87));
+    assert_eq!(mouse.commands, [4]);
 }

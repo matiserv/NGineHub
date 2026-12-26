@@ -8,6 +8,7 @@ use ngine_core::{
     device::{
         Input, LightZone, MouseButton, Origin, Setting, Settings, SnapPair, Storage, Topic, Value,
     },
+    fans::{self, FanControl},
     keys::Key,
     layout::Element,
     lights::Shape,
@@ -152,6 +153,13 @@ impl Panel {
                 .children(self.editors.get(n).map(|editor| editor.view.clone()))
                 .into_any_element(),
             Some(Tab::Topic(topic)) => self.topic(topic, cx).into_any_element(),
+            None if matches!(self.range, super::Range::Only(_)) => panel_box()
+                .child(hint(if self.busy {
+                    t!("device.busy")
+                } else {
+                    t!("device.no_equaliser")
+                }))
+                .into_any_element(),
             None => panel_box()
                 .child(self.drawing(self.width - BOX, cx))
                 .into_any_element(),
@@ -178,15 +186,64 @@ impl Panel {
             Some(Tab::Topic(topic)) => Some(topic),
             _ => None,
         };
+        let joined = topic.map(|topic| self.joined(topic)).unwrap_or_default();
         column()
             .relative()
             .gap_4()
             .child(ruler)
             .child(self.header(cx))
             .children(self.trouble(cx))
+            .children(self.fan_control(cx))
             .children(bar)
             .child(body)
             .children(self.save_bar(topic, cx))
+            .children(joined)
+            .children(self.equaliser_link(topic, cx))
+    }
+
+    /// Korektor zapisany w urządzeniu jest na stronie Audio.
+    fn equaliser_link(&self, topic: Option<Topic>, cx: &mut Context<Self>) -> Option<gpui::Div> {
+        let hidden = self.range == super::Range::WithoutEqualiser
+            && matches!(topic, None | Some(Topic::Sound))
+            && self.topics().contains(&Topic::Equaliser);
+        let nav = cx.try_global::<crate::Navigation>()?.clone();
+        hidden.then(|| {
+            panel_box().child(
+                row()
+                    .justify_between()
+                    .gap_4()
+                    .child(hint(t!("device.equaliser_elsewhere")))
+                    .child(button(
+                        "open-audio",
+                        t!("device.open_audio"),
+                        true,
+                        cx,
+                        move |panel, cx| {
+                            crate::sound::open_equaliser(&panel.device.instance, &nav, cx);
+                        },
+                    )),
+            )
+        })
+    }
+
+    /// Wentylatory obsługuje osobny program, więc tu jest tylko informacja.
+    fn fan_control(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
+        let line = row().justify_between().gap_4();
+        let line = match self.fan_control? {
+            FanControl::Running => line.child(hint(t!("device.fans.running"))),
+            FanControl::Installed => line.child(hint(t!("device.fans.installed"))),
+            FanControl::Missing => line
+                .child(div().min_w_0().child(hint(t!("device.fans.missing"))))
+                .child(button_with(
+                    "fan-control-site",
+                    Icon::External,
+                    t!("device.fans.get"),
+                    true,
+                    cx,
+                    |_, cx| cx.open_url(fans::SITE),
+                )),
+        };
+        Some(panel_box().child(line))
     }
 
     fn header(&self, cx: &mut Context<Self>) -> gpui::Div {
@@ -315,6 +372,12 @@ impl Panel {
             .find(|(other, _)| *other == wanted)
             .map(|(_, controls)| controls)
             .unwrap_or_default();
+        // Edytor marki pokazuje to samo miejsce dokładniej niż rysunek.
+        if !self.joined(topic).is_empty() {
+            let controls = controls.into_iter();
+            return card(topic.title())
+                .children(controls.map(|(setting, input)| self.control(setting, input, cx)));
+        }
         let element = self.light.element;
         let mut targets = Vec::new();
         for (setting, _) in &controls {

@@ -1,0 +1,22 @@
+// Krople spadają kolumnami i zostawiają gasnące smugi.
+name "Neonowy deszcz|Neon rain|Neonregen|Pluie de néons"
+slider density "Gęstość|Density|Dichte|Densité" = 0.6 from 0.1 to 1
+
+color = color2 * 0.05
+repeat i 2 {
+  // Druga warstwa ma węższe kolumny i spada szybciej.
+  column = floor(x * (26 + 14 * i))
+  speed = 0.25 + 0.35 * random(column, i) + 0.15 * i
+  fall = time * speed + random(column, i + 20)
+
+  // Numer kropli zmienia się, gdy poprzednia dotrze na dół.
+  drop = floor(fall)
+  falls = random(column, drop + 40 * i) < density
+  behind = fract(fall) * 1.6 - y
+
+  trail = if(behind > 0, exp(-behind * 5), 0)
+  head = clamp(1 - abs(behind) * 16)
+
+  tint = mix(color1, color2, random(column, drop + 3))
+  color = max(color, (tint * trail + white * head * 0.6) * falls)
+}

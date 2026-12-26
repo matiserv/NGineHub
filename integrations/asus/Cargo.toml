@@ -9,6 +9,3 @@ gpui.workspace = true
 hidapi.workspace = true
 ngine-core.workspace = true
 ngine-ui.workspace = true
-
-[build-dependencies]
-embed-resource = "3"

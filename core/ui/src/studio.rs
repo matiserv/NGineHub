@@ -33,10 +33,7 @@ pub fn preview_seconds(elapsed: std::time::Duration) -> f32 {
 
 /// Punkty na mapie są wiązane z kluczem USB, nigdy z numerem na etykiecie.
 /// Przy jednej myszy zachowujemy pozycję z istniejącego układu.
-fn assign_instances(layout: &mut Layout, cx: &App) {
-    let Some(inventory) = cx.try_global::<crate::Inventory>() else {
-        return;
-    };
+pub(crate) fn assign_instances(layout: &mut Layout, inventory: &crate::Inventory) {
     for kind in [crate::DeviceKind::Mouse, crate::DeviceKind::Strip] {
         let part = kind.art();
         let devices: Vec<_> = inventory
@@ -59,7 +56,9 @@ pub(crate) fn mount(nav: Navigation, window: &mut Window, cx: &mut App) -> Entit
     };
     let saved = layout.clone();
     let mut layout = layout;
-    assign_instances(&mut layout, cx);
+    if let Some(inventory) = cx.try_global::<crate::Inventory>() {
+        assign_instances(&mut layout, inventory);
+    }
     cx.new(|cx| {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
@@ -359,7 +358,9 @@ impl Studio {
                 |view, cx| {
                     view.change(|layout| {
                         *layout = Layout::default();
-                        assign_instances(layout, cx);
+                        if let Some(inventory) = cx.try_global::<crate::Inventory>() {
+                            assign_instances(layout, inventory);
+                        }
                     });
                     view.selection = Part::Keyboard.into();
                 },
@@ -381,19 +382,15 @@ impl Studio {
             ))
     }
 
-    fn list(&self, height: f32, cx: &mut Context<Self>) -> gpui::Div {
+    fn list(&self, width: f32, height: f32, cx: &mut Context<Self>) -> gpui::Div {
         let parts: Vec<_> = Part::ALL
             .into_iter()
             .flat_map(|part| self.layout.slots(part))
             .collect();
         let total = parts.len();
-        let item_height = ((height - 56.) / total as f32).clamp(28., 34.).floor();
+        let item_height = ((height - 56.) / total as f32).clamp(28., 44.).floor();
         let mut shown = 0;
-        let mut entries = column()
-            .id("layout-elements")
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll();
+        let mut entries = column().id("layout-elements").flex_1().min_h_0();
         for part in parts {
             let visible = self.layout.get(part).visible;
             shown += usize::from(visible);
@@ -455,7 +452,7 @@ impl Studio {
             );
         }
         panel_box()
-            .w(px(224.))
+            .w(px(width))
             .h(px(height))
             .flex_none()
             .rounded_xl()
@@ -471,7 +468,7 @@ impl Studio {
                     .child(hint(format!("{shown} / {total}"))),
             )
             .child(divider())
-            .child(entries)
+            .child(crate::spatial::scroll("layout-list", entries))
     }
 
     fn controls(&self, cx: &mut Context<Self>) -> gpui::Div {
@@ -628,6 +625,20 @@ impl Studio {
         };
         hint(text)
     }
+}
+
+const GAP: f32 = 16.;
+/// Szerokość listy elementów, gdy w oknie jest ciasno i gdy zostaje miejsce.
+const LIST: (f32, f32) = (224., 340.);
+
+/// Skala mapy i szerokość listy dla podanego okna. Mapa rośnie razem z oknem,
+/// a dolna granica zostawia ją czytelną, gdy trzeba przewijać.
+fn fit(width: f32, height: f32) -> (f32, f32) {
+    let room = width - 48. - GAP;
+    let scale = ((room - LIST.0) / WIDTH)
+        .min((height - 280.) / HEIGHT)
+        .max(10.5);
+    (scale, (room - WIDTH * scale).clamp(LIST.0, LIST.1))
 }
 
 fn base(scale: f32) -> gpui::Div {
@@ -853,7 +864,13 @@ impl Render for Studio {
             && inv.generation != self.scanned
         {
             self.scanned = inv.generation;
-            assign_instances(&mut self.layout, cx);
+            assign_instances(&mut self.layout, inv);
+            // Skan mógł dopisać to samo do pliku. To nie jest cudza zmiana.
+            let mut followed = self.saved.clone();
+            assign_instances(&mut followed, inv);
+            if Layout::load().is_ok_and(|file| file == followed) {
+                self.saved = followed;
+            }
             // Po scaleniu wpisów zaznaczenie mogło wskazywać usunięty.
             let part = self.selection.element;
             if !self.layout.slots(part).any(|slot| slot == self.selection)
@@ -872,10 +889,8 @@ impl Render for Studio {
             self.preview = None;
         }
         let viewport = window.viewport_size();
-        let scale = ((viewport.width / px(1.) - 288.) / WIDTH)
-            .min((viewport.height / px(1.) - 280.) / HEIGHT)
-            .clamp(10.5, 26.);
-        let width = WIDTH * scale + 240.;
+        let (scale, side) = fit(viewport.width / px(1.), viewport.height / px(1.));
+        let width = WIDTH * scale + side + GAP;
         let view = column()
             .w(px(width))
             .flex_none()
@@ -884,7 +899,7 @@ impl Render for Studio {
             .child(
                 row()
                     .gap_4()
-                    .child(self.list(HEIGHT * scale, cx))
+                    .child(self.list(side, HEIGHT * scale, cx))
                     .child(self.board(scale, age, cx)),
             )
             .child(
@@ -895,10 +910,9 @@ impl Render for Studio {
                     .child(self.status()),
             )
             .child(hint(t!("layout.info")));
-        div()
+        let page = div()
             .id("studio")
             .size_full()
-            .overflow_y_scroll()
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key))
             .on_mouse_move(
@@ -913,13 +927,30 @@ impl Render for Studio {
                     }
                 }),
             )
-            .child(div().flex().justify_center().py_5().child(view))
+            .child(div().flex().justify_center().py_5().child(view));
+        crate::spatial::scroll("studio-page", page)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn map_fills_the_window_at_any_size() {
+        for (width, height) in [
+            (1200., 780.),
+            (1920., 1040.),
+            (2560., 1400.),
+            (3840., 2100.),
+        ] {
+            let (scale, list) = fit(width, height);
+            let used = (WIDTH * scale + list + GAP + 48., HEIGHT * scale + 280.);
+            assert!(used.0 <= width + 0.1 && used.1 <= height + 0.1);
+            assert!((used.0 - width).abs() < 0.1 || (used.1 - height).abs() < 0.1);
+        }
+        assert_eq!(fit(900., 500.).0, 10.5);
+    }
+
     #[test]
     fn drag_and_resize_use_the_same_coordinates_as_the_preview() {
         let mut layout = Layout::default();

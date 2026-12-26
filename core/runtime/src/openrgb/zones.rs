@@ -1,7 +1,7 @@
 //! Rozmiarów łańcuchów ARGB nie da się odczytać z przewodu danych.
 //! https://openrgb.org/resize.html
 //! W prywatnym serwerze odtwarzamy wyłącznie liczby LED przypisane przez
-//! użytkownika do tego samego modelu płyty, portu USB i wyjścia D_LED.
+//! użytkownika do tego samego modelu, portu USB i złącza.
 use super::{
     Client, Controller, Data, Endpoint, MAX_CONTROLLERS, MAX_LEDS, MAX_PACKET, discover_at,
     invalid, parse_controller,
@@ -22,7 +22,82 @@ const IDS: [(u16, u16); 5] = [
     (0x0414, 0xa100),
 ];
 
-const HEADERS: [&str; 11] = [
+/// Kontroler ze złączami ARGB, których długość zna tylko użytkownik.
+struct Model {
+    kind: u32,
+    vendor: &'static str,
+    usb: &'static [(u16, u16)],
+    headers: &'static [&'static str],
+}
+
+const MOTHERBOARD: u32 = 0;
+const LED_STRIP: u32 = 4;
+/// Płyty MSI mają numer produktu równy numerowi modelu, jest ich ponad sto.
+const ANY_PRODUCT: u16 = 0;
+
+const MODELS: [Model; 4] = [
+    Model {
+        kind: MOTHERBOARD,
+        vendor: "Gigabyte",
+        usb: &IDS,
+        headers: &FUSION_HEADERS,
+    },
+    Model {
+        kind: MOTHERBOARD,
+        vendor: "MSI",
+        usb: &[(0x1462, ANY_PRODUCT), (0x0db0, 0x0076)],
+        headers: &[
+            "JRAINBOW1",
+            "JRAINBOW2",
+            "JRAINBOW3",
+            "JCORSAIR",
+            "JAF",
+            "JARGB 1",
+            "JARGB 2",
+            "JARGB 3",
+        ],
+    },
+    Model {
+        kind: LED_STRIP,
+        vendor: "Cooler Master",
+        usb: &[(0x2516, 0x1011)],
+        headers: &[
+            "Addressable RGB Header 1",
+            "Addressable RGB Header 2",
+            "Addressable RGB Header 3",
+            "Addressable RGB Header 4",
+        ],
+    },
+    Model {
+        kind: LED_STRIP,
+        vendor: "Cooler Master",
+        usb: &[(0x2516, 0x1000)],
+        headers: &["Addressable RGB Header"],
+    },
+];
+
+impl Model {
+    fn has_usb(&self, (vid, pid): (u16, u16)) -> bool {
+        self.usb
+            .iter()
+            .any(|id| *id == (vid, pid) || *id == (vid, ANY_PRODUCT))
+    }
+
+    // W 1.0rc2 złącza na B550 GAMING X V2 nazywały się np. "D_LED2 Top".
+    // W 1.1 mają inne indeksy, a nazwy ograniczono do "D_LED2". Złącza ARGB
+    // drugiej generacji i wyjścia wspólne mają w 1.1 własne nazwy.
+    fn header(&self, zone: &Zone) -> Option<&'static str> {
+        let named = |header: &&&str| {
+            zone.name
+                .strip_prefix(**header)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
+        };
+        let header = self.headers.iter().find(named)?;
+        (zone.kind == 1 && zone.min == 0 && zone.max > 0).then_some(*header)
+    }
+}
+
+const FUSION_HEADERS: [&str; 11] = [
     "D_LED",
     "D_LED1",
     "D_LED2",
@@ -45,10 +120,9 @@ pub fn has_usb_rgb_board(usb: &[crate::adapters::UsbInstance]) -> bool {
     usb.iter().any(|u| IDS.contains(&(u.vid, u.pid)))
 }
 
-fn fusion_id(path: &str) -> Option<(u16, u16)> {
+fn usb_id(path: &str) -> Option<(u16, u16)> {
     path.split(['\\', '#'])
-        .filter_map(crate::adapters::usb_model_id)
-        .find(|id| IDS.contains(id))
+        .find_map(crate::adapters::usb_model_id)
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -70,14 +144,6 @@ impl Zone {
         let size = self.count.min(1);
         (self.min, self.max, self.count) = (size, size, size);
     }
-
-    // W 1.0rc2 złącza na B550 GAMING X V2 nazywały się np. "D_LED2 Top".
-    // W 1.1 mają inne indeksy, a nazwy ograniczono do "D_LED2". Złącza ARGB
-    // drugiej generacji i wyjścia wspólne mają w 1.1 własne nazwy.
-    fn header(&self) -> Option<&str> {
-        let port = self.name.split_ascii_whitespace().next()?;
-        (self.kind == 1 && self.min == 0 && self.max > 0 && HEADERS.contains(&port)).then_some(port)
-    }
 }
 
 #[derive(Deserialize)]
@@ -91,23 +157,34 @@ struct Board {
 }
 
 impl Board {
+    fn model(&self) -> Option<&'static Model> {
+        let id = usb_id(&self.location)?;
+        MODELS.iter().find(|model| {
+            model.kind == self.kind
+                && model.vendor.eq_ignore_ascii_case(&self.vendor)
+                && model.has_usb(id)
+        })
+    }
+
     fn matches(&self, device: &Controller) -> bool {
-        self.kind == 0
-            && device.kind == 0
-            && self.vendor.eq_ignore_ascii_case("Gigabyte")
+        self.kind == device.kind
             && self.vendor.eq_ignore_ascii_case(&device.vendor)
             && !self.name.is_empty()
             && self.name.eq_ignore_ascii_case(&device.name)
-            && fusion_id(&self.location).is_some()
             && self.location.eq_ignore_ascii_case(&device.location)
+            && self.model().is_some()
     }
 
     fn size_for(&self, target: &Zone) -> Option<u32> {
         if target.count > 0 {
             return None;
         }
-        let port = target.header()?;
-        let mut candidates = self.zones.iter().filter(|zone| zone.header() == Some(port));
+        let model = self.model()?;
+        let port = model.header(target)?;
+        let mut candidates = self
+            .zones
+            .iter()
+            .filter(|zone| model.header(zone) == Some(port));
         let zone = candidates.next()?;
         let max = target.max.min(zone.max).min(1024);
         (candidates.next().is_none() && (1..=max).contains(&zone.count)).then_some(zone.count)
@@ -310,8 +387,10 @@ mod tests {
         assert_eq!(board.size_for(&connector("D_LED2", 6)), None);
         assert_eq!(board.size_for(&connector("D_LED1", 0)), None);
         assert_eq!(board.size_for(&connector("LED_C1", 0)), None);
-        assert_eq!(connector("D_LED2 + Aux", 0).header(), Some("D_LED2"));
-        assert_eq!(connector("ARGB_V2_3", 0).header(), Some("ARGB_V2_3"));
+        let header = |name| MODELS[0].header(&connector(name, 0));
+        assert_eq!(header("D_LED2 + Aux"), Some("D_LED2"));
+        assert_eq!(header("ARGB_V2_3"), Some("ARGB_V2_3"));
+        assert_eq!(header("D_LED1/D_LED2"), Some("D_LED1/D_LED2"));
         for n in 0..data.len() {
             assert!(legacy(&data[..n]).map_or(true, |v| v.is_empty()));
         }
@@ -339,9 +418,45 @@ mod tests {
 
     #[test]
     fn matches_only_complete_usb_identifiers() {
-        assert!(fusion_id(r"USB\VID_048D&PID_5702\device").is_some());
-        assert!(fusion_id("HID#vid_048d&pid_8297&col02").is_some());
-        assert!(fusion_id("HID#vid_048d&pid_57021").is_none());
-        assert!(fusion_id("HID#vid_048d&pid_1234").is_none());
+        let model = |vendor: &str, kind, location: &str| {
+            let board = Board {
+                name: "x".into(),
+                vendor: vendor.into(),
+                location: location.into(),
+                kind,
+                zones: Vec::new(),
+            };
+            board.model().map(|model| model.headers.len())
+        };
+        let fusion = |location| model("Gigabyte", MOTHERBOARD, location);
+        assert!(fusion(r"USB\VID_048D&PID_5702\device").is_some());
+        assert!(fusion("HID#vid_048d&pid_8297&col02").is_some());
+        assert!(fusion("HID#vid_048d&pid_57021").is_none());
+        assert!(fusion("HID#vid_048d&pid_1234").is_none());
+        let msi = |location| model("MSI", MOTHERBOARD, location);
+        assert!(msi("HID: HID#vid_1462&pid_7d75#a").is_some());
+        assert!(msi("HID: HID#vid_0db0&pid_0076#a").is_some());
+        assert!(msi("HID: HID#vid_0db0&pid_0b30#a").is_none());
+        assert!(msi("HID: HID#vid_2516&pid_1011#a").is_none());
+        // Dwa kontrolery Cooler Master nazywają złącza inaczej.
+        let cooler = |location| model("Cooler Master", LED_STRIP, location);
+        assert_eq!(cooler("HID: HID#vid_2516&pid_1011&mi_00#a"), Some(4));
+        assert_eq!(cooler("HID: HID#vid_2516&pid_1000&mi_00#a"), Some(1));
+        assert_eq!(cooler("HID: HID#vid_2516&pid_0173&mi_01#a"), None);
+    }
+
+    #[test]
+    fn numbered_headers_are_never_confused() {
+        let msi = &MODELS[1];
+        assert_eq!(msi.header(&connector("JARGB 2", 0)), Some("JARGB 2"));
+        assert_eq!(msi.header(&connector("JARGB 20", 0)), None);
+        assert_eq!(msi.header(&connector("JARGB", 0)), None);
+        assert_eq!(msi.header(&connector("JRGB1", 0)), None);
+        let argb = &MODELS[2];
+        let third = "Addressable RGB Header 3";
+        assert_eq!(argb.header(&connector(third, 0)), Some(third));
+        let mut fixed = connector("JRAINBOW1", 1);
+        fixed.min = 1;
+        assert_eq!(msi.header(&fixed), None);
     }
 }

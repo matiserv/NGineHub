@@ -101,7 +101,6 @@ pub fn run(
     );
     let state = State {
         force_library: system::force_library().is_some_and(|path| path.exists()),
-        autostart: autostart::is_on(),
         hub_autostart: autostart::hub(),
         ..State::default()
     };
@@ -256,12 +255,6 @@ impl App {
                 self.state.game = game;
                 self.send_config_to_others(id);
                 self.apply();
-            }
-            Command::Autostart(on) => {
-                self.state.error = autostart::set(on)
-                    .err()
-                    .map(|error| ngine_core::t!("life.error.autostart"));
-                self.state.autostart = autostart::is_on();
             }
             Command::HubAutostart(on) => {
                 match autostart::set_hub(on) {

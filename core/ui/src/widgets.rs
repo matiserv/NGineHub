@@ -33,6 +33,7 @@ pub const CHAT: u32 = 0x3fb8f0;
 /// Kolor mikrofonu.
 pub const VOICE: u32 = 0x5ad8a6;
 pub const WARNING: u32 = 0xf2b84b;
+pub const DANGER: u32 = 0xf04e46;
 /// Świecący piksel ekranu OLED.
 pub const OLED: u32 = 0xe9f2ff;
 /// Krój tablic przyrządów: tytuły i liczby.
@@ -616,8 +617,8 @@ pub fn select<P: WidgetHost>(
             .min_w(px(260.0))
             .max_w(px(460.0))
             .max_h(px(300.0))
-            .overflow_y_scroll()
             .children(items);
+        let list = crate::spatial::scroll(format!("{id}-przewijanie"), list);
         popover(&id, list, cx)
     });
     let toggled = id.clone();
@@ -1253,6 +1254,16 @@ pub fn panel_layout(
             page.clone(),
             div().id(page).flex_1().min_w_0().min_h_0().child(content),
         ))
+}
+
+/// Jak `panel_layout`, dla treści, która sama się przewija.
+pub(crate) fn panel_frame(side: PanelNavigation, content: impl IntoElement) -> gpui::Div {
+    div()
+        .flex()
+        .size_full()
+        .when(side.horizontal, |layout| layout.flex_col())
+        .child(side.bar)
+        .child(div().flex_1().min_w_0().min_h_0().child(content))
 }
 
 /// Nagłówek i karty w każdej integracji mają ten sam odstęp od nawigacji.

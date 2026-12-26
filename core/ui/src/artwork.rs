@@ -1,7 +1,10 @@
 //! Własny rysunek modelu. Integracja podaje obraz i miejsca na nim, a podpisy,
 //! światła, klikanie i malowanie zostają wspólne.
 
-use std::sync::Arc;
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex, PoisonError},
+};
 
 use gpui::{
     AnyElement, Bounds, Image, ImageFormat, IntoElement, ParentElement, Styled, canvas, div, fill,
@@ -10,6 +13,7 @@ use gpui::{
 use ngine_core::{
     config::Rgb,
     device::{LightZone, MouseButton},
+    extensions::{self, Catalog, Drawing, Mark},
     keys::KEYS,
 };
 
@@ -148,7 +152,7 @@ fn placed<T: PartialEq>(places: &[(T, Place)], wanted: T) -> Option<Place> {
 /// GPUI rozbija SVG na piksele w rozmiarze z jego nagłówka. Duży obraz mocno
 /// zmniejszony ma poszarpane krawędzie, więc nagłówek dopasowujemy do miejsca.
 /// Kilka stałych rozmiarów wystarcza i nie zapełnia pamięci przy zmianie okna.
-fn vector(source: &'static str, width: f32, height: f32) -> Arc<Image> {
+pub(crate) fn vector(source: &'static str, width: f32, height: f32) -> Arc<Image> {
     let step = (width.max(16.).log2() * 2.).ceil();
     let wide = (step / 2.).exp2();
     let tall = wide * height / width.max(1.);
@@ -178,7 +182,7 @@ fn resized(source: &str, width: f32, height: f32) -> String {
 
 /// Obraz ma numer z całej treści, więc nie liczymy go od nowa w każdej klatce.
 fn image(source: *const u8, step: u32, load: impl FnOnce() -> Image) -> Arc<Image> {
-    use std::{cell::RefCell, collections::HashMap};
+    use std::cell::RefCell;
     thread_local! {
         static IMAGES: RefCell<HashMap<(*const u8, u32), Arc<Image>>> = RefCell::default();
     }
@@ -217,6 +221,102 @@ pub(crate) fn find(
         .map(|(_, artwork)| artwork)
 }
 
+/// Rysunki z paczek. Każda ma własne, tylko dla swoich urządzeń.
+struct Added {
+    /// Początek klucza egzemplarza.
+    scope: Option<String>,
+    drawings: &'static [Artwork],
+}
+
+static ADDED: Mutex<Vec<Added>> = Mutex::new(Vec::new());
+
+/// Rysunek z paczki ma pierwszeństwo przed rysunkiem marki.
+pub(crate) fn choose(
+    brand: &'static [Artwork],
+    kind: DeviceKind,
+    name: &str,
+    instance: Option<&str>,
+) -> Option<&'static Artwork> {
+    let added = ADDED.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut own = added.iter().filter(|added| match &added.scope {
+        Some(scope) => instance.is_some_and(|instance| instance.starts_with(scope)),
+        None => true,
+    });
+    own.find_map(|added| find(added.drawings, kind, name))
+        .or_else(|| find(brand, kind, name))
+}
+
+/// Zastępuje rysunki tymi z ostatniego skanu.
+pub(crate) fn use_packages(catalog: &Catalog) {
+    let packages = catalog.packages.iter().filter(|package| package.enabled);
+    let added = packages
+        .filter(|package| !package.manifest.artwork.is_empty())
+        .map(|package| Added {
+            // Paczka z samymi rysunkami może zmienić wygląd każdego modelu.
+            scope: (!package.file_only).then(|| format!("sdk:{}:", package.manifest.id)),
+            drawings: permanent(&package.digest, &package.manifest.artwork),
+        });
+    *ADDED.lock().unwrap_or_else(PoisonError::into_inner) = added.collect();
+}
+
+/// Rysunki marek są w pliku programu. Te z paczek też zostają do końca jego
+/// pracy, a nową wersję paczki użytkownik musi najpierw zatwierdzić.
+fn permanent(digest: &str, drawings: &[Drawing]) -> &'static [Artwork] {
+    static KEPT: Mutex<Option<HashMap<String, &'static [Artwork]>>> = Mutex::new(None);
+    let mut kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
+    let kept = kept.get_or_insert_default();
+    if let Some(known) = kept.get(digest) {
+        return known;
+    }
+    let drawings: Vec<_> = drawings.iter().filter_map(from_drawing).collect();
+    let drawings: &'static [Artwork] = drawings.leak();
+    kept.insert(digest.to_owned(), drawings);
+    drawings
+}
+
+fn from_drawing(drawing: &Drawing) -> Option<Artwork> {
+    let text = |text: &str| -> &'static str { text.to_owned().leak() };
+    let place = |mark: Mark| Place {
+        x: mark.x,
+        y: mark.y,
+        side: match mark.side {
+            extensions::Side::Left => Side::Left,
+            extensions::Side::Right => Side::Right,
+            extensions::Side::Inside => Side::Inside,
+        },
+    };
+    let models: Vec<_> = drawing.models.iter().map(|model| text(model)).collect();
+    let picture = match &drawing.picture {
+        extensions::Picture::Svg(source) => Picture::Svg(text(source)),
+        extensions::Picture::Png(bytes) => Picture::Png(bytes.to_vec().leak()),
+    };
+    let buttons: Vec<_> = drawing
+        .buttons()
+        .map(|(b, mark)| (b, place(mark)))
+        .collect();
+    let zones: Vec<_> = drawing.zones().map(|(z, mark)| (z, place(mark))).collect();
+    let parts: Vec<_> = drawing
+        .parts
+        .iter()
+        .filter_map(|(name, mark)| Some((Part::from_name(name)?, place(*mark))))
+        .collect();
+    let kind = DeviceKind::from_id(&drawing.kind)?;
+    let size = (drawing.width, drawing.height);
+    let artwork = Artwork::new(kind, models.leak(), size, picture)
+        .buttons(buttons.leak())
+        .zones(zones.leak())
+        .parts(parts.leak());
+    Some(match drawing.keys {
+        Some(block) => artwork.keys(Keys {
+            x: block.x,
+            y: block.y,
+            width: block.width,
+            columns: block.columns,
+        }),
+        None => artwork,
+    })
+}
+
 /// Miniatura urządzenia na liście, dopasowana do podanego pola.
 pub fn thumbnail(
     entry: &Integration,
@@ -225,7 +325,8 @@ pub fn thumbnail(
     height: f32,
 ) -> AnyElement {
     let element = device.kind.art();
-    let artwork = find(entry.artwork, device.kind, &device.name);
+    let instance = device.instance.as_deref();
+    let artwork = choose(entry.artwork, device.kind, &device.name, instance);
     let (across, down) = match artwork {
         Some(artwork) => artwork.size,
         None => {
@@ -260,7 +361,7 @@ pub fn thumbnail(
 /// Same kapturki, bez liter i klikania.
 fn small_keys(keys: Keys, width: f32, height: f32, accent: Rgb) -> impl IntoElement {
     let unit = width * keys.width / keys.columns;
-    let colour = rgb(hex(Rgb(65, 76, 91).mix(accent, 0.1)));
+    let colour = rgb(hex(Rgb(74, 75, 80).mix(accent, 0.03)));
     canvas(
         |_, _, _| (),
         move |bounds, _, window, _| {

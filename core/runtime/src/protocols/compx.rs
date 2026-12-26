@@ -19,7 +19,8 @@ use crate::{
     adapters::UsbInstance,
     config::Rgb,
     device::{
-        Choice, Connection, Error, Input, MouseButton, Origin, Setting, Settings, Storage, Unit,
+        Battery, Choice, Connection, Error, Input, MouseButton, Origin, Setting, Settings, Storage,
+        Unit,
     },
     t,
 };
@@ -78,9 +79,76 @@ pub struct Model {
     pub buttons: &'static [(MouseButton, u8)],
 }
 
+/// Zapis czułości w rekordzie poziomu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DpiCode {
+    /// Kroki po 50 DPI.
+    Fifty,
+    /// Kroki po 10 DPI do 10 000, a powyżej po 50 z osobnym znacznikiem.
+    Ten,
+}
+
+/// Czym układ pamięci różni się między rodzinami myszy. Podaje go marka,
+/// a zwykły opisuje `Layout::USUAL`.
+#[derive(Clone, Copy)]
+pub struct Layout {
+    /// Czy przed rozmową mysz ma podać CID i MID. Pominąć wolno to tylko przy
+    /// numerze USB, którego producent nie dzieli z innymi markami. Taka mysz
+    /// nie dostaje też poleceń, których jej opis nie wymienia.
+    pub greeting: bool,
+    /// Czy nazwę myszy za wspólnym odbiornikiem pokazać w panelu.
+    pub names_model: bool,
+    /// Czy najwyższe odpytywanie podaje odpowiedź myszy, a nie `Model`.
+    pub rate_from_link: bool,
+    pub dpi: DpiCode,
+    /// Wartości odcięcia i ich nazwy.
+    pub lift_offs: &'static [(u32, &'static str)],
+    /// Adresy, pod które trafia ten sam czas uśpienia. Czytamy pierwszy.
+    pub sleep: &'static [usize],
+    pub longest_sleep: u8,
+    pub longest_debounce: u8,
+    /// Ile bajtów pamięci przenosi jedna ramka, najwyżej 10.
+    pub chunk: usize,
+    /// Których ustawień tej rodziny nikt nie potwierdził albo mysz je pomija.
+    pub hides: fn(Setting) -> bool,
+}
+
+impl Layout {
+    pub const USUAL: Self = Self {
+        greeting: true,
+        names_model: false,
+        rate_from_link: false,
+        dpi: DpiCode::Fifty,
+        lift_offs: &[(1, "1 mm"), (2, "2 mm")],
+        sleep: &[address::SLEEP],
+        longest_sleep: u8::MAX,
+        longest_debounce: 30,
+        chunk: DATA,
+        hides: |_| false,
+    };
+
+    /// Tyle pamięci trzeba odczytać, żeby mieć wszystkie opisane pola.
+    fn end(&self) -> usize {
+        let sleep = self.sleep.iter().map(|at| at + PAIR);
+        sleep.fold(address::END, usize::max)
+    }
+}
+
 /// Jeden egzemplarz myszy, podłączony kablem albo przez odbiornik.
 pub struct CompxMouse {
+    family: Family,
+    usb: UsbInstance,
+}
+
+#[derive(Clone, Copy)]
+struct Family {
     models: &'static [Model],
+    layout: Layout,
+}
+
+/// Mysz, o której wiadomo tylko, jak zapytać ją o baterię.
+pub struct CompxBattery {
+    transport: Transport,
     usb: UsbInstance,
 }
 
@@ -94,28 +162,62 @@ impl CompxMouse {
             pid,
             id: instance,
         };
-        Self { models, usb }
+        let layout = Layout::USUAL;
+        let family = Family { models, layout };
+        Self { family, usb }
+    }
+
+    pub fn with_layout(mut self, layout: Layout) -> Self {
+        self.family.layout = layout;
+        self
     }
 
     fn talk<T>(&self, action: impl FnOnce(&mut Link) -> Result<T, Error>) -> Result<T, Error> {
-        // Pytanie i odpowiedź tworzą parę, także przy dwóch otwartych panelach.
-        static BUS: Mutex<()> = Mutex::new(());
-        let _turn = BUS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let transport = self.models.first().ok_or(Error::Unavailable)?.transport;
-        action(&mut Link {
-            port: &mut transport.place().open(&self.usb)?,
-            transport,
-        })
+        let model = self.family.models.first().ok_or(Error::Unavailable)?;
+        let place = model.transport.place();
+        talk(model.transport, place, &self.usb, action)
     }
+}
+
+impl CompxBattery {
+    pub fn new(transport: Transport, usb: UsbInstance) -> Self {
+        Self { transport, usb }
+    }
+}
+
+fn talk<T>(
+    transport: Transport,
+    place: Place,
+    usb: &UsbInstance,
+    action: impl FnOnce(&mut Link) -> Result<T, Error>,
+) -> Result<T, Error> {
+    // Pytanie i odpowiedź tworzą parę, także przy dwóch otwartych panelach.
+    static BUS: Mutex<()> = Mutex::new(());
+    let _turn = BUS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    action(&mut Link {
+        port: &mut place.open(usb)?,
+        transport,
+        chunk: DATA,
+    })
 }
 
 impl Connection for CompxMouse {
     fn read(&self) -> Result<Settings, Error> {
-        self.talk(|link| read(self.models, link))
+        self.talk(|link| read(self.family, link))
+    }
+
+    fn battery(&self) -> Result<Option<Battery>, Error> {
+        self.talk(|link| {
+            if self.family.layout.greeting {
+                link.wait_for_mouse()?;
+                link.find_model(self.family.models)?;
+            }
+            link.battery()
+        })
     }
 
     fn write(&self, before: &Settings, after: &Settings) -> Result<Settings, Error> {
-        self.talk(|link| write(self.models, link, before, after))
+        self.talk(|link| write(self.family, link, before, after))
     }
 
     fn reshape(&self, changed: Setting, draft: Settings) -> Settings {
@@ -123,29 +225,59 @@ impl Connection for CompxMouse {
     }
 }
 
-fn read(models: &[Model], link: &mut Link) -> Result<Settings, Error> {
-    session(models, link, |model, link| {
-        let memory = Memory::read(model, link)?;
-        Ok(memory.describe(model, link.battery()?))
+impl Connection for CompxBattery {
+    fn read(&self) -> Result<Settings, Error> {
+        // Numer interfejsu znamy tylko w myszach z opisaną pamięcią. Kolekcję
+        // i tak wskazuje raport, a dwie pasujące przerywają rozmowę.
+        let place = Place {
+            interface: None,
+            ..self.transport.place()
+        };
+        talk(self.transport, place, &self.usb, only_battery)
+    }
+
+    fn write(&self, _: &Settings, _: &Settings) -> Result<Settings, Error> {
+        Err(Error::Unavailable)
+    }
+}
+
+fn only_battery(link: &mut Link) -> Result<Settings, Error> {
+    // Odbiornik uśpionej myszy milczy albo podaje zero.
+    let battery = match link.battery() {
+        Err(Error::Unavailable) | Ok(None) => return Err(Error::Asleep),
+        other => other?,
+    };
+    let settings = Settings::new(Storage::Device, Origin::Device);
+    Ok(with_battery(settings, battery))
+}
+
+fn with_battery(mut settings: Settings, battery: Option<Battery>) -> Settings {
+    settings.battery_percent = battery.map(|battery| battery.percent);
+    settings.charging = battery.and_then(|battery| battery.charging);
+    settings
+}
+
+fn read(family: Family, link: &mut Link) -> Result<Settings, Error> {
+    session(family, link, |found, link| {
+        let memory = Memory::read(found, link)?;
+        Ok(with_battery(memory.describe(found), link.battery()?))
     })
 }
 
 fn write(
-    models: &[Model],
+    family: Family,
     link: &mut Link,
     before: &Settings,
     after: &Settings,
 ) -> Result<Settings, Error> {
-    session(models, link, |model, link| {
+    session(family, link, |found, link| {
         // Zmieniamy świeżo odczytaną pamięć, więc nieznane bajty zostają.
-        let old = Memory::read(model, link)?;
+        let old = Memory::read(found, link)?;
         let mut new = old.clone();
-        new.apply(model, before, after)?;
-        new.store_changes(&old, link)?;
-        let saved = Memory::read(model, link)?;
-        saved
-            .describe(model, link.battery()?)
-            .confirm(before, after)
+        new.apply(found, before, after)?;
+        new.store_changes(found.layout, &old, link)?;
+        let saved = Memory::read(found, link)?.describe(found);
+        with_battery(saved, link.battery()?).confirm(before, after)
     })
 }
 
@@ -191,6 +323,15 @@ fn checksum(bytes: &[u8]) -> u8 {
 struct Link<'a> {
     port: &'a mut dyn Port,
     transport: Transport,
+    chunk: usize,
+}
+
+/// Mysz, która się przedstawiła.
+#[derive(Clone, Copy)]
+struct Found<'m> {
+    model: &'m Model,
+    layout: &'m Layout,
+    highest_rate: u32,
 }
 
 impl Link<'_> {
@@ -246,7 +387,7 @@ impl Link<'_> {
     fn read(&mut self, address: u16, length: usize) -> Result<Vec<u8>, Error> {
         let mut bytes = Vec::with_capacity(length);
         while bytes.len() < length {
-            let part = (length - bytes.len()).min(DATA);
+            let part = (length - bytes.len()).min(self.chunk);
             let next = address + bytes.len() as u16;
             let data = self.ask(Command::Read, next, part as u8, &[])?;
             bytes.extend_from_slice(&data[..part]);
@@ -256,7 +397,12 @@ impl Link<'_> {
 
     /// Zapisuje jedno pole i od razu sprawdza je odczytem.
     fn write(&mut self, address: u16, field: &[u8]) -> Result<(), Error> {
-        self.ask(Command::Write, address, field.len() as u8, field)?;
+        for (part, at) in field
+            .chunks(self.chunk)
+            .zip((address..).step_by(self.chunk))
+        {
+            self.ask(Command::Write, at, part.len() as u8, part)?;
+        }
         if self.read(address, field.len())? == field {
             Ok(())
         } else {
@@ -264,9 +410,12 @@ impl Link<'_> {
         }
     }
 
-    fn battery(&mut self) -> Result<Option<u8>, Error> {
-        let level = self.ask(Command::Battery, 0, 0, &[])?[0];
-        Ok((1..=100).contains(&level).then_some(level))
+    fn battery(&mut self) -> Result<Option<Battery>, Error> {
+        let [percent, power, ..] = self.ask(Command::Battery, 0, 0, &[])?;
+        let charging = Some(power != 0);
+        Ok((1..=100)
+            .contains(&percent)
+            .then_some(Battery { percent, charging }))
     }
 
     fn wait_for_mouse(&mut self) -> Result<(), Error> {
@@ -279,15 +428,23 @@ impl Link<'_> {
         Err(Error::Asleep)
     }
 
-    fn find_model<'m>(&mut self, models: &'m [Model]) -> Result<&'m Model, Error> {
+    /// Podaje też najwyższe odpytywanie, na jakie pozwala to połączenie.
+    fn find_model<'m>(&mut self, models: &'m [Model]) -> Result<(&'m Model, u32), Error> {
         /// Program producenta wysyła tu losowe liczby. Mysz ich nie sprawdza,
         /// więc powtarzamy te z przechwyconej rozmowy.
         const CHALLENGE: [u8; 8] = [0x16, 0x4d, 0x0b, 0x39, 0, 0, 0, 0];
         let reply = self.ask(Command::Identify, 0, CHALLENGE.len() as u8, &CHALLENGE)?;
-        let [cid, mid] = [reply[4], reply[5]];
+        let [cid, mid, connection] = [reply[4], reply[5], reply[6]];
+        let highest_rate = match connection {
+            1 => 4000,
+            3 | 5 => 8000,
+            4 => 2000,
+            _ => 1000,
+        };
         models
             .iter()
             .find(|model| model.cid == cid && model.mids.contains(&mid))
+            .map(|model| (model, highest_rate))
             .ok_or(Error::OtherModel)
     }
 
@@ -303,15 +460,31 @@ fn is_accepted(reply: &[u8]) -> bool {
 
 /// Najpierw sprawdza model, a po rozmowie zawsze zwalnia mysz, także po błędzie.
 fn session<T>(
-    models: &[Model],
+    family: Family,
     link: &mut Link,
-    action: impl FnOnce(&Model, &mut Link) -> Result<T, Error>,
+    action: impl FnOnce(Found, &mut Link) -> Result<T, Error>,
 ) -> Result<T, Error> {
+    let Family { models, layout } = family;
+    link.chunk = layout.chunk;
+    let found = |model, highest_rate| Found {
+        model,
+        layout: &layout,
+        highest_rate,
+    };
+    if !layout.greeting {
+        let model = models.first().ok_or(Error::Unavailable)?;
+        return action(found(model, model.highest_rate), link);
+    }
     link.wait_for_mouse()?;
-    let model = link.find_model(models)?;
+    let (model, link_rate) = link.find_model(models)?;
+    let highest_rate = if layout.rate_from_link {
+        link_rate
+    } else {
+        model.highest_rate
+    };
     let result = link
         .set_program_active(true)
-        .and_then(|()| action(model, link));
+        .and_then(|()| action(found(model, highest_rate), link));
     let closed = link.set_program_active(false);
     let value = result?;
     closed.map(|()| value)
@@ -319,7 +492,7 @@ fn session<T>(
 
 /// Adresy pól. Para to wartość i jej dopełnienie do 0x55, a rekord to trzy
 /// bajty i suma kontrolna.
-mod address {
+pub mod address {
     pub const RATE: usize = 0x00;
     pub const STAGE_COUNT: usize = 0x02;
     pub const ACTIVE_STAGE: usize = 0x04;
@@ -332,6 +505,7 @@ mod address {
     pub const SLEEP: usize = 0xad;
     pub const ANGLE_SNAPPING: usize = 0xaf;
     pub const END: usize = 0xb1;
+    pub const OTHER_SLEEP: usize = 0xb7;
     /// Klawisze wciskane przez przyciski, po 32 bajty na miejsce.
     pub const COMBINATIONS: u16 = 0x100;
     pub const COMBINATION_STEP: u16 = 0x20;
@@ -342,9 +516,16 @@ const RECORD: usize = 4;
 const LIGHTING: usize = 7;
 const STAGES: usize = 8;
 const BUTTONS: usize = 16;
-const RATE_CODES: [(u32, u8); 4] = [(1000, 1), (500, 2), (250, 4), (125, 8)];
+const RATE_CODES: [(u32, u8); 7] = [
+    (1000, 0x01),
+    (500, 0x02),
+    (250, 0x04),
+    (125, 0x08),
+    (2000, 0x10),
+    (4000, 0x20),
+    (8000, 0x40),
+];
 const DPI_STEP: u32 = 50;
-const LONGEST_DEBOUNCE: u32 = 30;
 /// Czas uśpienia mysz liczy w dziesiątkach sekund.
 const SLEEP_STEP: u32 = 10;
 
@@ -380,9 +561,9 @@ struct Memory {
 }
 
 impl Memory {
-    fn read(model: &Model, link: &mut Link) -> Result<Self, Error> {
+    fn read(Found { model, layout, .. }: Found, link: &mut Link) -> Result<Self, Error> {
         let mut memory = Self {
-            main: link.read(0, address::END)?,
+            main: link.read(0, layout.end())?,
             combinations: BTreeMap::new(),
         };
         for &(_, slot) in model.buttons {
@@ -415,7 +596,16 @@ impl Memory {
         self.main[at + 3] = checksum(&bytes);
     }
 
-    fn describe(&self, model: &Model, battery: Option<u8>) -> Settings {
+    fn describe(&self, found: Found) -> Settings {
+        let Found { model, layout, .. } = found;
+        let mut settings = self.describe_all(found);
+        settings.own_name = layout.names_model.then_some(model.name);
+        settings.retain(|setting| !(layout.hides)(setting));
+        settings
+    }
+
+    fn describe_all(&self, found: Found) -> Settings {
+        let Found { model, layout, .. } = found;
         let level = |value: u8| {
             let count = model.dpi_stages.into();
             Input::range(value.into(), 1..=count, 1, Unit::Level)
@@ -429,15 +619,18 @@ impl Memory {
             (Setting::ActiveDpiStage, address::ACTIVE_STAGE, &|stage| {
                 level(stage.saturating_add(1))
             }),
-            (Setting::LiftOff, address::LIFT_OFF, &mouse::lift_off),
+            (Setting::LiftOff, address::LIFT_OFF, &|height| {
+                Input::choice(height.into(), &Choice::list(layout.lift_offs))
+            }),
             (Setting::AngleSnapping, address::ANGLE_SNAPPING, &|on| {
                 Input::Toggle(on != 0)
             }),
             (Setting::Debounce, address::DEBOUNCE, &|time| {
-                Input::range(time.into(), 0..=LONGEST_DEBOUNCE, 1, Unit::Milliseconds)
+                let longest = layout.longest_debounce.into();
+                Input::range(time.into(), 0..=longest, 1, Unit::Milliseconds)
             }),
-            (Setting::SleepTime, address::SLEEP, &|time| {
-                let longest = u32::from(u8::MAX) * SLEEP_STEP;
+            (Setting::SleepTime, layout.sleep[0], &|time| {
+                let longest = u32::from(layout.longest_sleep) * SLEEP_STEP;
                 let seconds = u32::from(time) * SLEEP_STEP;
                 Input::range(
                     seconds,
@@ -448,7 +641,6 @@ impl Memory {
             }),
         ];
         let mut settings = Settings::new(Storage::Device, Origin::Device);
-        settings.battery_percent = battery;
         for (setting, at, describe) in pairs {
             if let Some(value) = self.pair(at) {
                 settings = settings.with(setting, describe(value));
@@ -456,10 +648,10 @@ impl Memory {
         }
         let rate = self.pair(address::RATE);
         if let Some(hertz) = rate.and_then(|code| mouse::rate_from_code(&RATE_CODES, code)) {
-            let rate = mouse::polling_rate(hertz, model.highest_rate);
+            let rate = mouse::polling_rate(hertz, found.highest_rate);
             settings = settings.with(Setting::PollingRate, rate);
         }
-        settings = self.describe_stages(settings, model);
+        settings = self.describe_stages(settings, found);
         settings = self.describe_buttons(settings, model);
         match self.look().filter(|_| model.main_lighting) {
             Some(look) => EFFECTS.describe(settings, &look),
@@ -467,11 +659,12 @@ impl Memory {
         }
     }
 
-    fn describe_stages(&self, mut settings: Settings, model: &Model) -> Settings {
+    fn describe_stages(&self, mut settings: Settings, found: Found) -> Settings {
+        let Found { model, layout, .. } = found;
         for (stage, number) in (0..STAGES).zip(1..=model.dpi_stages) {
             if let Some(record) = self.record(stage_address(stage)) {
                 let limits = DPI_STEP..=model.highest_dpi;
-                let input = mouse::dpi(dpi_from_record(record), limits, DPI_STEP);
+                let input = mouse::dpi(layout.dpi.read(record), limits, DPI_STEP);
                 settings = settings.with(Setting::DpiStage(number), input);
             }
             if let Some([red, green, blue]) = self.record(stage_colour_address(stage)) {
@@ -499,7 +692,8 @@ impl Memory {
         settings
     }
 
-    fn apply(&mut self, model: &Model, before: &Settings, after: &Settings) -> Result<(), Error> {
+    fn apply(&mut self, found: Found, before: &Settings, after: &Settings) -> Result<(), Error> {
+        let Found { model, layout, .. } = found;
         let changes = after.changed_from(before);
         for &setting in &changes {
             let number = after.number(setting).unwrap_or_default();
@@ -508,7 +702,11 @@ impl Memory {
                 Setting::ActiveDpiStage => self.set_pair(address::ACTIVE_STAGE, number - 1),
                 Setting::LiftOff => self.set_pair(address::LIFT_OFF, number),
                 Setting::Debounce => self.set_pair(address::DEBOUNCE, number),
-                Setting::SleepTime => self.set_pair(address::SLEEP, number / SLEEP_STEP),
+                Setting::SleepTime => {
+                    for &at in layout.sleep {
+                        self.set_pair(at, number / SLEEP_STEP);
+                    }
+                }
                 Setting::AngleSnapping => {
                     let on = after.is_on(setting) == Some(true);
                     self.set_pair(address::ANGLE_SNAPPING, on.into());
@@ -519,7 +717,7 @@ impl Memory {
                 }
                 Setting::DpiStage(stage) => {
                     let at = stage_address(usize::from(stage) - 1);
-                    self.set_record(at, record_from_dpi(number));
+                    self.set_record(at, layout.dpi.write(number));
                 }
                 Setting::DpiStageColour(stage) => {
                     let Rgb(red, green, blue) = after.colour(setting).unwrap_or_default();
@@ -592,14 +790,14 @@ impl Memory {
         Ok(())
     }
 
-    fn store_changes(&self, old: &Self, link: &mut Link) -> Result<(), Error> {
+    fn store_changes(&self, layout: &Layout, old: &Self, link: &mut Link) -> Result<(), Error> {
         // Najpierw klawisz, potem przycisk, żeby nie wskazał starej treści.
         for (slot, bytes) in &self.combinations {
             if old.combinations.get(slot) != Some(bytes) {
                 link.write(combination_address(*slot), bytes)?;
             }
         }
-        for (at, length) in fields() {
+        for (at, length) in fields(layout) {
             let field = at..at + length;
             if self.main[field.clone()] != old.main[field.clone()] {
                 link.write(at as u16, &self.main[field])?;
@@ -610,14 +808,13 @@ impl Memory {
 }
 
 /// Pola, które umiemy zmienić. Reszty pamięci zapis nigdy nie dotyka.
-fn fields() -> impl Iterator<Item = (usize, usize)> {
+fn fields(layout: &Layout) -> impl Iterator<Item = (usize, usize)> {
     let pairs = [
         address::RATE,
         address::STAGE_COUNT,
         address::ACTIVE_STAGE,
         address::LIFT_OFF,
         address::DEBOUNCE,
-        address::SLEEP,
         address::ANGLE_SNAPPING,
     ];
     let records = (0..STAGES)
@@ -625,6 +822,7 @@ fn fields() -> impl Iterator<Item = (usize, usize)> {
         .chain((0..BUTTONS as u8).map(button_address));
     pairs
         .into_iter()
+        .chain(layout.sleep.iter().copied())
         .map(|at| (at, PAIR))
         .chain(records.map(|at| (at, RECORD)))
         .chain([(address::LIGHTING, LIGHTING)])
@@ -635,17 +833,36 @@ fn combination_address(slot: u8) -> u16 {
 }
 
 /// Obie osie zapisujemy tak samo, a do opisu wystarcza pozioma.
-fn dpi_from_record([horizontal, _, high]: [u8; 3]) -> u32 {
-    const HIGH_BITS: u8 = 0x0c;
-    const DOUBLED: u8 = 0x01;
-    let steps = u32::from(horizontal) | u32::from(high & HIGH_BITS) << 6;
-    let factor = if high & DOUBLED != 0 { 2 } else { 1 };
-    (steps + 1) * DPI_STEP * factor
-}
+impl DpiCode {
+    /// Od tej wartości `Ten` liczy kroki po 50 DPI.
+    const LONG_STEPS: u32 = 10_050;
 
-fn record_from_dpi(dpi: u32) -> [u8; 3] {
-    let [.., high, low] = (dpi / DPI_STEP - 1).to_be_bytes();
-    [low, low, high << 2 | high << 6]
+    fn read(self, [horizontal, _, flags]: [u8; 3]) -> u32 {
+        const HIGH_BITS: u8 = 0x0c;
+        const LONG: u8 = 0x02;
+        const DOUBLED: u8 = 0x01;
+        let steps = u32::from(horizontal) | u32::from(flags & HIGH_BITS) << 6;
+        let dpi = match self {
+            Self::Fifty => (steps + 1) * DPI_STEP,
+            Self::Ten if flags & LONG != 0 => Self::LONG_STEPS + steps * DPI_STEP,
+            Self::Ten => (steps + 1) * 10,
+        };
+        if flags & DOUBLED != 0 { dpi * 2 } else { dpi }
+    }
+
+    fn write(self, dpi: u32) -> [u8; 3] {
+        /// Znacznik długich kroków dla obu osi.
+        const BOTH_LONG: u8 = 0x22;
+        let (steps, flags) = match self {
+            Self::Fifty => (dpi / DPI_STEP - 1, 0),
+            Self::Ten if dpi >= Self::LONG_STEPS => {
+                ((dpi - Self::LONG_STEPS) / DPI_STEP, BOTH_LONG)
+            }
+            Self::Ten => (dpi / 10 - 1, 0),
+        };
+        let [.., high, low] = steps.to_be_bytes();
+        [low, low, high << 2 | high << 6 | flags]
+    }
 }
 
 /// Działanie przycisku jako rodzaj, kod i klawisz w kolejnych bajtach liczby.

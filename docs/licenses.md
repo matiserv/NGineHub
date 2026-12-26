@@ -2,13 +2,15 @@
 
 ## Kod projektu
 
-[Mozilla Public License 2.0](../LICENSE) obejmuje kod NGineHub w tym repozytorium, w tym rdzeń, interfejs, narzędzia wydania i oficjalne integracje SteelNgine, HyperNgine, LifeNgine, GigaNgine, GainNgnie, RazeNGine, AsuNgine, CorsNgine, GeneNgine, DarkNgine oraz NubiNgine. Wyjątki dla SDK opisano poniżej. Zewnętrzne biblioteki i zasoby zachowują własne licencje.
+[Mozilla Public License 2.0](../LICENSE) obejmuje kod NGineHub w tym repozytorium, w tym rdzeń, interfejs, narzędzia wydania i oficjalne integracje SteelNgine, HyperNgine, LifeNgine, GigaNgine, GainNgnie, RazeNGine, AsuNgine, CorsNgine, GeneNgine, DarkNgine, NubiNgine, MystNgine, CoolNgine, RocNgine, WootNgine, QmkNgine, EndoNgine, AimNgine oraz LumiNgine. Wyjątki dla SDK opisano poniżej. Zewnętrzne biblioteki i zasoby zachowują własne licencje.
 
 [Licencja MIT](../sdk/LICENSE) obejmuje następujące części projektu.
 
 | SDK | Pliki |
 | --- | --- |
-| Integracje zewnętrzne | [Dokumentacja](../sdk/README.md), skrypty w [sdk/](../sdk/) oraz przykładowa integracja [Sample Light](../sdk/sample-light/) |
+| Integracje zewnętrzne | [Dokumentacja](../sdk/README.md), skrypty w [sdk/](../sdk/) oraz przykłady [Sample Light](../sdk/sample-light/), [Sample Mouse](../sdk/sample-mouse/) i [Sample Device](../sdk/sample-device/) |
+| Efekty RGB | [Opis i przykłady](../sdk/rgb-effect/) |
+| Lokalne API | [Klient Pythona, przykład i testy](../sdk/hub-api/) oraz [dokumentacja](api.md) |
 | ChatMix | [Dokumentacja](chatmix.md), [klient Pythona](../examples/chatmix.py), [jego testy](../examples/test_chatmix.py), [protokół](../core/runtime/src/chatmix.rs) oraz [klient wiersza poleceń](../integrations/steel/engine/src/chatmix_cli.rs) |
 | OLED | [Protokół i serwer](../core/runtime/src/oled_sdk.rs) oraz [klient Pythona, przykład, testy i dokumentacja](../sdk/oled/) |
 | ChatMix i OLED | [Wspólny transport przez potoki nazwane Windows](../core/runtime/src/sdk_pipe.rs) |

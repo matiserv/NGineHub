@@ -6,14 +6,14 @@ use gpui::{AnyView, App};
 use ngine_core::{
     config::Rgb,
     device::{
-        Choice, Connection, Error, Input, LightZone, MouseButton, Origin, Profiles, Setting,
-        Settings, SnapPair, Storage, Unit,
+        Battery, Choice, Connection, Error, Input, LightZone, MouseButton, Origin, Profiles,
+        Setting, Settings, SnapPair, Storage, Unit,
     },
     layout::Element,
     lights::{Shape, Spot},
 };
 use ngine_ui::{
-    DetectedDevice, DeviceKind, Integration,
+    DetectedDevice, DeviceKind, Integration, Reading,
     device_panel::{self, Device, Lights},
 };
 
@@ -227,6 +227,11 @@ fn headset() -> Settings {
             Setting::EqualiserPreset,
             Input::choice(0, &choices(&["Płaskie", "Więcej basu", "Własne"])),
         )
+        .with(Setting::ScreenBrightness, percent(60))
+        .with(
+            Setting::ScreenTimeout,
+            Input::range(5, 0..=60, 5, Unit::MinutesOrOff),
+        )
         .with(
             Setting::SleepTime,
             Input::range(30, 0..=90, 5, Unit::MinutesOrOff),
@@ -315,6 +320,18 @@ pub fn connected(keyboard_name: &str) -> Vec<Device> {
             ])),
         ),
         device(
+            DeviceKind::Headset,
+            "Arctis Nova Pro Wireless",
+            headset(),
+            None,
+        ),
+        device(
+            DeviceKind::Wheel,
+            "Logitech G29",
+            Settings::new(Storage::Device, Origin::Device),
+            None,
+        ),
+        device(
             DeviceKind::Microphone,
             "QuadCast 2",
             microphone(),
@@ -345,4 +362,29 @@ pub const KEYBOARD: &str = "Apex 7 TKL";
 
 pub fn mount(integration: &'static Integration, category: Option<&str>, cx: &mut App) -> AnyView {
     device_panel::mount(integration, || connected(KEYBOARD), category, cx)
+}
+
+/// Trzy poziomy, żeby na pasku było widać każdy kolor.
+pub fn batteries() -> Vec<Reading> {
+    let reading = |kind, name: &str, percent, charging| Reading {
+        kind,
+        name: name.into(),
+        instance: name.into(),
+        battery: Battery { percent, charging },
+    };
+    vec![
+        reading(
+            DeviceKind::Headset,
+            "Arctis Nova Pro Wireless",
+            74,
+            Some(false),
+        ),
+        reading(DeviceKind::Mouse, "Aerox 5 Wireless", 9, Some(false)),
+        reading(
+            DeviceKind::Keyboard,
+            "Apex Pro Mini Wireless",
+            42,
+            Some(true),
+        ),
+    ]
 }

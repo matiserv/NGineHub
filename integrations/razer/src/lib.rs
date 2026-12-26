@@ -43,6 +43,7 @@ pub const INTEGRATION: Integration = Integration {
             title: t!("profiles.title"),
             icon: Icon::Buttons,
             kinds: &[DeviceKind::Keyboard, DeviceKind::Mouse],
+            joins: None,
             view,
         }));
         hardware::mount(&INTEGRATION, DEVICES, settings::connected, tab, editors, cx)
@@ -55,7 +56,9 @@ pub const INTEGRATION: Integration = Integration {
     rgb: Some(RgbSupport::Controller(DEVICES)),
     input_profiles: true,
     game_events: false,
-    features: &[],
+    sound: None,
+    settings: None,
+    batteries: Some(|_| Box::new(|| ngine_ui::ask_batteries(settings::connected()))),
     artwork: &[],
     devices: &[
         DeviceKind::Keyboard,

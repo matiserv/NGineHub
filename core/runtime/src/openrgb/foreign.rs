@@ -7,20 +7,14 @@ use std::net::Ipv4Addr;
 use std::path::PathBuf;
 
 use windows::Win32::{
-    Foundation::{ERROR_INSUFFICIENT_BUFFER, HANDLE},
+    Foundation::ERROR_INSUFFICIENT_BUFFER,
     NetworkManagement::IpHelper::{
         GetExtendedTcpTable, TCP_TABLE_CLASS, TCP_TABLE_OWNER_PID_LISTENER,
     },
     Networking::WinSock::AF_INET,
-    System::{
-        Diagnostics::ToolHelp::{
-            CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
-            TH32CS_SNAPPROCESS,
-        },
-        Threading::{
-            OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-            QueryFullProcessImageNameW,
-        },
+    System::Threading::{
+        OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+        QueryFullProcessImageNameW,
     },
 };
 use windows::core::PWSTR;
@@ -97,31 +91,12 @@ fn path(pid: u32) -> Option<PathBuf> {
 
 /// Numery procesów OpenRGB, których nie uruchomił żaden program NGineHub.
 fn processes() -> io::Result<Vec<u32>> {
-    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
-    // SAFETY: migawka należy do OwnedHandle, a struktura ma ustawiony rozmiar.
-    unsafe {
-        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)?;
-        let owner = OwnedHandle::from_raw_handle(snapshot.0);
-        let snapshot = HANDLE(owner.as_raw_handle());
-        let mut entry = PROCESSENTRY32W {
-            dwSize: size_of::<PROCESSENTRY32W>() as u32,
-            ..Default::default()
-        };
-        let mut found = Vec::new();
-        let mut next = Process32FirstW(snapshot, &mut entry);
-        while next.is_ok() {
-            let name = entry.szExeFile.split(|&unit| unit == 0).next();
-            let name = String::from_utf16_lossy(name.unwrap_or_default());
-            let pid = entry.th32ProcessID;
-            if name.eq_ignore_ascii_case(PROGRAM)
-                && !path(pid).is_some_and(|path| package::contains(&path))
-            {
-                found.push(pid);
-            }
-            next = Process32NextW(snapshot, &mut entry);
-        }
-        Ok(found)
-    }
+    let ours = |pid| path(pid).is_some_and(|path| package::contains(&path));
+    let all = crate::process::list()?.into_iter();
+    Ok(all
+        .filter(|(pid, name)| name.eq_ignore_ascii_case(PROGRAM) && !ours(*pid))
+        .map(|(pid, _)| pid)
+        .collect())
 }
 
 fn choose(programs: &[u32], listeners: &[u32]) -> Running {

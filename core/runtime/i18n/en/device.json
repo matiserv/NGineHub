@@ -223,5 +223,12 @@
   "device.layer.fn": "With Fn",
   "device.general": "Other",
   "device.other_keys": "Keys not on the drawing",
-  "device.graph_hint": "Drag a point on the graph."
+  "device.graph_hint": "Drag a point on the graph.",
+  "device.equaliser_elsewhere": "The equalizer stored in this device is on the Audio page.",
+  "device.open_audio": "Open Audio",
+  "device.no_equaliser": "This device has no built-in equalizer. Use the Equalizer tab.",
+  "device.fans.running": "FanControl is running and controls the fans. NGineHub does not change them.",
+  "device.fans.installed": "FanControl is installed but not running. Start it to control the fans.",
+  "device.fans.missing": "NGineHub does not control fans. You can set their speed in FanControl, a separate free app.",
+  "device.fans.get": "FanControl website"
 }

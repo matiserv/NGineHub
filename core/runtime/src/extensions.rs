@@ -1,10 +1,16 @@
-//! Zewnętrzne integracje v1. Wątek UI odczytuje wyłącznie migawki.
+//! Zewnętrzne integracje v1 i v2. Wątek UI odczytuje wyłącznie migawki.
 //! Rozpoznanie plików samo w sobie nie uruchamia żadnego programu.
 mod contract;
+mod drawing;
+mod hardware;
 mod process;
+mod settings;
 use crate::config::Rgb;
+use crate::device::{self, Battery, Connection, Settings, Storage};
 pub use contract::{Control, Device, Manifest, Widget};
-use process::Process;
+pub use drawing::{Drawing, KeyBlock, Mark, Picture, Side};
+pub use hardware::Known;
+use process::{Process, TIMEOUT};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -13,9 +19,15 @@ use std::io::{self, ErrorKind, Read, Write};
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 const MAX_PACKAGES: usize = 32;
 const MAX_BINARY: u64 = 128 * 1024 * 1024;
+/// Opis rysunków może być dłuższy niż cztery pola pierwszej wersji.
+const MAX_MANIFEST: u64 = 64 * 1024;
+const MAX_CONSENT: u64 = 8192;
+/// Odczyt i zapis ustawień to nieraz kilkadziesiąt raportów HID.
+const PATIENCE: Duration = Duration::from_secs(10);
 
 #[derive(Clone)]
 pub struct Package {
@@ -24,11 +36,21 @@ pub struct Package {
     pub enabled: bool,
     pub failed: bool,
     pub devices: Vec<Device>,
+    /// Paczka bez programu: tylko opis urządzeń i rysunki.
+    pub file_only: bool,
 }
 
 impl Package {
     pub fn instance(&self, device: &Device) -> String {
         format!("sdk:{}:{}", self.manifest.id, device.id)
+    }
+
+    /// Urządzenia opisane samym plikiem, tylko po zgodzie użytkownika.
+    pub fn hardware(&self) -> &'static [Known] {
+        if !self.enabled {
+            return &[];
+        }
+        hardware::permanent(&self.digest, &self.manifest.hardware)
     }
 }
 
@@ -76,11 +98,11 @@ fn ordinary(path: &Path, folder: bool) -> io::Result<()> {
     Ok(())
 }
 
-fn read_small(path: &Path) -> io::Result<Vec<u8>> {
+fn read_small(path: &Path, limit: u64) -> io::Result<Vec<u8>> {
     ordinary(path, false)?;
     let mut bytes = Vec::new();
-    File::open(path)?.take(8193).read_to_end(&mut bytes)?;
-    if bytes.len() > 8192 {
+    File::open(path)?.take(limit + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > limit {
         return Err(ErrorKind::InvalidData.into());
     }
     Ok(bytes)
@@ -88,8 +110,13 @@ fn read_small(path: &Path) -> io::Result<Vec<u8>> {
 
 struct Candidate {
     manifest: Manifest,
-    path: PathBuf,
     digest: String,
+    /// `None` w paczce z samym opisem.
+    program: Option<Program>,
+}
+
+struct Program {
+    path: PathBuf,
     // Na czas porównania i startu nie pozwalamy podmienić EXE.
     _lock: File,
 }
@@ -102,17 +129,31 @@ impl Candidate {
         let folder = root.join(id);
         ordinary(root, true)?;
         ordinary(&folder, true)?;
-        let bytes = read_small(&folder.join("integration.json"))?;
-        let manifest = Manifest::parse(&bytes, id)?;
+        let bytes = read_small(&folder.join("integration.json"), MAX_MANIFEST)?;
+        let mut manifest = Manifest::parse(&bytes, id)?;
         let path = folder.join("provider.exe");
+        let mut hash = Sha256::new();
+        hash.update((bytes.len() as u64).to_le_bytes());
+        hash.update(&bytes);
+        let described = !manifest.hardware.is_empty();
+        let absent = fs::symlink_metadata(&path).is_err_and(|e| e.kind() == ErrorKind::NotFound);
+        if absent && (described || !manifest.artwork.is_empty()) {
+            drawing::load(&folder, &mut manifest.artwork, |part| hash.update(part))?;
+            return Ok(Self {
+                manifest,
+                digest: text(hash),
+                program: None,
+            });
+        }
+        // Opis sprzętu obok programu mógłby ukryć, że program też działa.
+        if described {
+            return Err(ErrorKind::InvalidData.into());
+        }
         ordinary(&path, false)?;
         let mut file = File::options().read(true).share_mode(1).open(&path)?;
         if !(1..=MAX_BINARY).contains(&file.metadata()?.len()) {
             return Err(ErrorKind::InvalidData.into());
         }
-        let mut hash = Sha256::new();
-        hash.update((bytes.len() as u64).to_le_bytes());
-        hash.update(&bytes);
         let mut buffer = [0; 32768];
         loop {
             let count = file.read(&mut buffer)?;
@@ -121,14 +162,17 @@ impl Candidate {
             }
             hash.update(&buffer[..count]);
         }
-        let digest = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+        drawing::load(&folder, &mut manifest.artwork, |part| hash.update(part))?;
         Ok(Self {
             manifest,
-            path,
-            digest,
-            _lock: file,
+            digest: text(hash),
+            program: Some(Program { path, _lock: file }),
         })
     }
+}
+
+fn text(hash: Sha256) -> String {
+    hash.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
 fn approvals(root: &Path) -> PathBuf {
@@ -136,7 +180,7 @@ fn approvals(root: &Path) -> PathBuf {
 }
 
 fn load_consent(root: &Path) -> io::Result<BTreeMap<String, String>> {
-    match read_small(&approvals(root)) {
+    match read_small(&approvals(root), MAX_CONSENT) {
         Err(err) if err.kind() == ErrorKind::NotFound => Ok(BTreeMap::new()),
         bytes => Ok(serde_json::from_slice(&bytes?)?),
     }
@@ -163,7 +207,7 @@ fn change_consent(root: &Path, package: &Package, enabled: bool) -> io::Result<(
     let path = approvals(root);
     let mut file = tempfile::NamedTempFile::new_in(path.parent().ok_or(ErrorKind::InvalidInput)?)?;
     let data = serde_json::to_vec_pretty(&approved)?;
-    if data.len() > 8192 {
+    if data.len() as u64 > MAX_CONSENT {
         return Err(ErrorKind::InvalidData.into());
     }
     file.write_all(&data)?;
@@ -176,7 +220,7 @@ fn ask(client: &Client, request: Value) -> io::Result<Value> {
     let result = process
         .as_mut()
         .ok_or(ErrorKind::NotConnected)?
-        .call(&request);
+        .call(&request, TIMEOUT);
     match result {
         Ok(reply) if reply.get("ok").and_then(Value::as_bool) == Some(true) => Ok(reply),
         Ok(_) => Err(ErrorKind::InvalidData.into()),
@@ -217,7 +261,7 @@ impl Registry {
             let enabled = approved.get(&id) == Some(&file.digest);
             let mut devices = Vec::new();
             let mut failed = false;
-            if enabled {
+            if let Some(program) = file.program.as_ref().filter(|_| enabled) {
                 let existing = self
                     .catalog
                     .packages
@@ -227,7 +271,7 @@ impl Registry {
                     .filter(|c| c.lock().unwrap().is_some())
                     .cloned();
                 let client = existing.or_else(|| {
-                    Process::start(&file.path)
+                    Process::start(&program.path)
                         .ok()
                         .map(|child| Arc::new(Mutex::new(Some(child))))
                 });
@@ -236,7 +280,7 @@ impl Registry {
                     .and_then(|client| {
                         let response = ask(
                             &client,
-                            json!({"op":"scan","api":1,"language":crate::i18n::language().code()}),
+                            json!({"op":"scan","api":file.manifest.api,"language":crate::i18n::language().code()}),
                         )?;
                         let list = contract::devices(response)?;
                         clients.insert(id, client);
@@ -253,6 +297,7 @@ impl Registry {
                 enabled,
                 failed,
                 devices,
+                file_only: file.program.is_none(),
             });
         }
         catalog
@@ -318,29 +363,109 @@ pub fn set(package: &Package, device: &str, control: &str, value: Value) -> io::
     .map(|_| ())
 }
 
+/// Paczka i urządzenie, do którego należy klucz egzemplarza.
+fn find<'a>(state: &'a Registry, instance: &str) -> Option<(&'a Package, &'a Device)> {
+    let (id, device) = instance.strip_prefix("sdk:")?.split_once(':')?;
+    let package = state
+        .catalog
+        .packages
+        .iter()
+        .find(|p| p.manifest.id == id)?;
+    let device = package.devices.iter().find(|d| d.id == device)?;
+    Some((package, device))
+}
+
+/// Ustawienia urządzenia z paczki v2 za tym samym interfejsem, co w markach
+/// wbudowanych. Urządzenie v1 ma tylko światła i własne kontrolki.
+pub struct Link {
+    instance: String,
+}
+
+impl Link {
+    pub fn new(instance: String) -> Self {
+        Self { instance }
+    }
+
+    /// `None`, gdy urządzenie nie zgłosiło tej możliwości.
+    fn ask(
+        &self,
+        op: &str,
+        extra: Value,
+        offers: impl FnOnce(&Device) -> bool,
+    ) -> Result<Option<Value>, device::Error> {
+        let (client, mut request) = {
+            let state = REGISTRY.lock().unwrap();
+            let (package, device) =
+                find(&state, &self.instance).ok_or(device::Error::Unavailable)?;
+            if !offers(device) {
+                return Ok(None);
+            }
+            let client = state.clients.get(&package.manifest.id).cloned();
+            (
+                client.ok_or(device::Error::Unavailable)?,
+                json!({"op": op, "device": device.id}),
+            )
+        };
+        if let (Some(request), Value::Object(extra)) = (request.as_object_mut(), extra) {
+            request.extend(extra);
+        }
+        let mut process = client.lock().unwrap();
+        let running = process.as_mut().ok_or(device::Error::Unavailable)?;
+        match running.call(&request, PATIENCE) {
+            Ok(reply) if reply["ok"] == true => Ok(Some(reply)),
+            Ok(reply) => Err(settings::error(&reply)),
+            Err(_) => {
+                process.take();
+                Err(device::Error::Unavailable)
+            }
+        }
+    }
+
+    fn settings(&self, op: &str, extra: Value) -> Result<Settings, device::Error> {
+        match self.ask(op, extra, |device| device.settings)? {
+            Some(reply) => settings::parse(reply),
+            None => Ok(Settings::new(Storage::Device, device::Origin::Device)),
+        }
+    }
+}
+
+impl Connection for Link {
+    fn read(&self) -> Result<Settings, device::Error> {
+        self.settings("read", Value::Null)
+    }
+
+    fn battery(&self) -> Result<Option<Battery>, device::Error> {
+        match self.ask("battery", Value::Null, |device| device.battery)? {
+            Some(reply) => settings::battery(reply),
+            None => Ok(None),
+        }
+    }
+
+    fn write(&self, before: &Settings, after: &Settings) -> Result<Settings, device::Error> {
+        let changes = settings::changes(before, after);
+        let stored = self.settings("write", json!({"changes": changes}))?;
+        stored.confirm(before, after)
+    }
+
+    fn select_profile(&self, number: u8) -> Result<Settings, device::Error> {
+        self.settings("profile", json!({"number": number}))
+    }
+
+    fn restore_factory(&self) -> Result<Settings, device::Error> {
+        self.settings("factory", Value::Null)
+    }
+}
+
 /// Brak diod w poleceniu kończy wspólne sterowanie danym egzemplarzem.
 pub fn rgb(instance: &str, colors: &[Rgb]) -> io::Result<()> {
-    let (id, device) = instance
-        .strip_prefix("sdk:")
-        .and_then(|id| id.split_once(':'))
-        .ok_or(ErrorKind::InvalidInput)?;
-    let client = {
+    let (client, device) = {
         let state = REGISTRY.lock().unwrap();
-        let d = state
-            .catalog
-            .packages
-            .iter()
-            .find(|p| p.manifest.id == id)
-            .and_then(|p| p.devices.iter().find(|d| d.id == device))
-            .ok_or(ErrorKind::NotFound)?;
-        if d.leds == 0 || (!colors.is_empty() && d.leds != colors.len()) {
+        let (package, device) = find(&state, instance).ok_or(ErrorKind::NotFound)?;
+        if device.leds == 0 || (!colors.is_empty() && device.leds != colors.len()) {
             return Err(ErrorKind::InvalidInput.into());
         }
-        state
-            .clients
-            .get(id)
-            .cloned()
-            .ok_or(ErrorKind::NotConnected)?
+        let client = state.clients.get(&package.manifest.id).cloned();
+        (client.ok_or(ErrorKind::NotConnected)?, device.id.clone())
     };
     ask(
         &client,
@@ -379,6 +504,32 @@ mod tests {
         assert!(!next.catalog.packages[0].enabled && next.clients.is_empty());
         change_consent(&root, card, false).unwrap();
         assert!(load_consent(&root).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_package_without_a_program_needs_consent_and_starts_nothing() {
+        let (_dir, root) = fixture();
+        let slot = root.join("sample-device");
+        fs::create_dir(&slot).unwrap();
+        let demo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sdk/sample-device");
+        for name in ["integration.json", "keyboard.svg"] {
+            fs::copy(demo.join(name), slot.join(name)).unwrap();
+        }
+        let find = |state: &Registry| -> Option<Package> {
+            let mut packages = state.catalog.packages.iter();
+            packages.find(|p| p.manifest.id == "sample-device").cloned()
+        };
+        let state = Registry::default().discover(&root).unwrap();
+        let package = find(&state).unwrap();
+        assert!(package.file_only && !package.enabled && package.hardware().is_empty());
+        change_consent(&root, &package, true).unwrap();
+        let state = state.discover(&root).unwrap();
+        let package = find(&state).unwrap();
+        assert_eq!(package.hardware().len(), 3);
+        assert!(!package.failed && state.clients.is_empty());
+        // Dołożony później program unieważnia całą paczkę.
+        fs::write(slot.join("provider.exe"), b"program").unwrap();
+        assert!(find(&state.discover(&root).unwrap()).is_none());
     }
 
     /// Wymaga kompilacji dołączonego przykładu przez sdk/build.ps1.
@@ -426,5 +577,51 @@ mod tests {
         assert!(matches!(&scan()[0].controls[3].widget, Widget::Text {value} if value=="Online"));
         change_consent(&root, package, false).unwrap();
         assert!(active.discover(&root).unwrap().clients.is_empty());
+    }
+
+    /// Wymaga kompilacji dołączonego przykładu przez sdk/build.ps1.
+    #[test]
+    #[ignore = "uruchamia lokalnie skompilowany przykład SDK w katalogu tymczasowym"]
+    fn the_second_version_has_settings_battery_and_its_own_drawing() {
+        let (_dir, root) = fixture();
+        let demo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/sdk/sample-mouse");
+        let slot = root.join("sample-mouse");
+        fs::create_dir(&slot).unwrap();
+        for name in ["integration.json", "provider.exe", "mouse.svg"] {
+            fs::copy(demo.join(name), slot.join(name)).unwrap();
+        }
+        let find = |state: &Registry| -> Package {
+            let mut packages = state.catalog.packages.iter();
+            packages
+                .find(|package| package.manifest.id == "sample-mouse")
+                .unwrap()
+                .clone()
+        };
+        let initial = Registry::default().discover(&root).unwrap();
+        let package = find(&initial);
+        assert!(package.manifest.artwork[0].buttons().count() == 5);
+        change_consent(&root, &package, true).unwrap();
+        let active = initial.discover(&root).unwrap();
+        let mouse = &find(&active).devices[0];
+        assert!(mouse.settings && mouse.battery);
+        let shape = mouse.shape(crate::layout::Element::Mouse).unwrap();
+        assert_eq!(shape.spots().len(), 2);
+
+        let client = &active.clients["sample-mouse"];
+        let talk = |request| ask(client, request).unwrap();
+        let before = settings::parse(talk(json!({"op":"read","device":"mouse1"}))).unwrap();
+        let mut wanted = before.clone();
+        let dpi = device::Setting::DpiStage(1);
+        assert!(wanted.set(dpi, device::Value::Number(3200)));
+        let changes = settings::changes(&before, &wanted);
+        let reply = talk(json!({"op":"write","device":"mouse1","changes":changes}));
+        let stored = settings::parse(reply).unwrap().confirm(&before, &wanted);
+        assert_eq!(stored.unwrap().number(dpi), Some(3200));
+        let battery = settings::battery(talk(json!({"op":"battery","device":"mouse1"})));
+        assert_eq!(battery.unwrap().unwrap().percent, 72);
+
+        // Zmieniony rysunek to już inna paczka.
+        fs::write(slot.join("mouse.svg"), "<svg viewBox='0 0 1 1'/>").unwrap();
+        assert!(!find(&active.discover(&root).unwrap()).enabled);
     }
 }

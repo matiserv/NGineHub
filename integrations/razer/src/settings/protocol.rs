@@ -13,7 +13,7 @@ mod switches;
 use ngine_core::device::Error;
 
 pub(super) use describe::reshape;
-pub(super) use memory::{read, select_profile, write};
+pub(super) use memory::{battery, read, select_profile, write};
 pub(super) use models::Model;
 
 /// Raport bez numeru HID. Dopisuje go warstwa transportu.

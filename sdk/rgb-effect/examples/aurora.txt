@@ -1,0 +1,22 @@
+// Dwie zasłony światła powoli falują nad biurkiem.
+name "Zorza|Aurora|Polarlicht|Aurore"
+slider folds "Fałdy|Folds|Falten|Plis" = 3 from 1 to 8
+
+color = black
+repeat i 2 {
+  // Dolna krawędź zasłony faluje i wędruje w bok.
+  drift = time * (0.05 + 0.04 * i)
+  edge = 0.75 + 0.35 * i - 0.5 * noise(x * folds + drift * 4, drift + i * 10)
+  above = edge - y
+
+  // Ostro od dołu, miękko ku górze.
+  light = smoothstep(-0.08, 0.02, above) * exp(-2.2 * max(above, 0))
+
+  // Pionowe smugi, które przepływają przez zasłonę.
+  rays = 0.45 + 0.55 * noise(x * folds * 6 - time * 0.3, time * 0.4, i)
+
+  color = max(color, mix(color1, color2, above * 2 + 0.3 * i) * light * rays * 1.4)
+}
+
+// Delikatna poświata, żeby żadne urządzenie nie zgasło zupełnie.
+color = color + color2 * 0.06

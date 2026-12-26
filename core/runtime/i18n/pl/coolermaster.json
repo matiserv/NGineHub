@@ -1,0 +1,18 @@
+{
+  "coolermaster.summary": "Klawiatury, myszy, podkładki i kontrolery świateł Cooler Master.",
+  "coolermaster.effect.reload": "Przeładowanie",
+  "coolermaster.effect.recoil": "Odrzut",
+  "coolermaster.effect.refill": "Napełnianie",
+  "coolermaster.effect.fill_flow": "Napełnianie i odpływ",
+  "coolermaster.effect.heartbeat": "Bicie serca",
+  "coolermaster.effect.fireball": "Kula ognia",
+  "coolermaster.effect.reactive_fade": "Zanikanie po naciśnięciu",
+  "coolermaster.effect.reactive_punch": "Uderzenie po naciśnięciu",
+  "coolermaster.effect.reactive_tornado": "Tornado po naciśnięciu",
+  "coolermaster.effect.water_ripple": "Fale na wodzie",
+  "coolermaster.effect.circle_spectrum": "Barwy w kole",
+  "coolermaster.effect.breath_cycle": "Oddychanie zmieniające barwy",
+  "coolermaster.effect.mirage": "Miraż",
+  "coolermaster.effect.bounce": "Odbijanie",
+  "coolermaster.effect.demo": "Pokaz efektów"
+}

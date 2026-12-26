@@ -7,25 +7,13 @@ use crate::panel::Panel;
 use crate::widgets::*;
 
 pub fn page(panel: &Panel, cx: &mut Cx) -> AnyElement {
-    let autostart = panel.state.autostart;
     let wheel = panel.wheels.any();
     column()
         .gap_4()
-        .child(heading(
-            ngine_core::t!("life.program.title"),
-            ngine_core::t!("life.program.help"),
-        ))
+        .child(heading("LifeNgine", ngine_core::t!("life.program.help")))
         .child(
             card(ngine_core::t!("life.program.engine"))
                 .child(hint(ngine_core::t!("life.program.engine_hint")))
-                .child(switch(
-                    "autostart",
-                    ngine_core::t!("life.program.autostart"),
-                    ngine_core::t!("life.program.autostart_hint"),
-                    autostart,
-                    cx,
-                    move |panel, _| panel.send(Command::Autostart(!autostart)),
-                ))
                 .children(wheel.then(|| hint(ngine_core::t!("life.wheel.autostart_hint"))))
                 .child(div().flex().child(button(
                     "quit",

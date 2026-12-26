@@ -8,6 +8,7 @@ use ngine_core::hid::{HidDevice, HidResult};
 use ngine_oled::Bitmap;
 use steelngine_core::nova::{self, NovaState};
 
+use super::handover::Handover;
 use super::{Line, Opened, Question, RETRY, open_exact, open_sibling, plugged};
 
 const REFRESH: Duration = Duration::from_secs(60);
@@ -15,6 +16,8 @@ const REFRESH: Duration = Duration::from_secs(60);
 pub enum Command {
     Ask(Question),
     Dial(bool),
+    /// Użytkownik prosi, żeby sprawdzić wszystko od nowa.
+    Refresh,
     /// `None` oddaje ekran stacji.
     Screen(Option<Bitmap>),
     Quit,
@@ -46,6 +49,7 @@ pub fn spawn(emit: impl Fn(Event) + Send + 'static) -> (Sender<Command>, JoinHan
             while Instant::now() < until {
                 match rx.recv_timeout(Duration::from_millis(200)) {
                     Ok(Command::Dial(on)) => dial = on,
+                    Ok(Command::Refresh) => break,
                     Ok(Command::Ask(question)) => question.answer_alone(),
                     Ok(Command::Quit) => return,
                     Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
@@ -78,7 +82,7 @@ fn serve(
     };
     let mut refresh_at = Instant::now();
     let mut drawing = false;
-    let mut dialed = false;
+    let mut handover = Handover::new(Instant::now());
     emit(Event::State(Some(Box::new(state.clone()))));
 
     loop {
@@ -90,6 +94,10 @@ fn serve(
         loop {
             match commands.try_recv() {
                 Ok(Command::Dial(on)) => *dial = on,
+                Ok(Command::Refresh) => {
+                    handover.again(Instant::now());
+                    refresh_at = Instant::now();
+                }
                 Ok(Command::Ask(question)) if question.is_for(instance.as_deref()) => {
                     question.answer(&mut Line::new(control, Duration::ZERO));
                     refresh_at = Instant::now();
@@ -101,7 +109,7 @@ fn serve(
                     if drawing {
                         send(&[nova::release_screen()])?;
                     }
-                    if dialed {
+                    if handover.is_given() {
                         send(&nova::chatmix(false))?;
                     }
                     return Ok(());
@@ -109,9 +117,8 @@ fn serve(
                 Err(TryRecvError::Empty) => break,
             }
         }
-        if dialed != *dial {
-            send(&nova::chatmix(*dial))?;
-            dialed = *dial;
+        if let Some(on) = handover.turn(*dial, Instant::now()) {
+            send(&nova::chatmix(on))?;
             refresh_at = Instant::now();
         }
         match screen {
@@ -136,9 +143,10 @@ fn serve(
                     break;
                 }
                 let parsed = state.apply(&buffer[..count]);
-                if let Some((game, chat)) = parsed.chatmix.filter(|_| dialed) {
+                if let Some((game, chat)) = parsed.chatmix.filter(|_| handover.is_given()) {
                     emit(Event::Dial(game, chat));
                 }
+                handover.seen(state.connected, Instant::now());
                 if parsed.requery {
                     refresh_at = Instant::now() + Duration::from_millis(300);
                 }

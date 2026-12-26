@@ -61,6 +61,7 @@ pub fn describe(reading: &Reading) -> Settings {
     }
     settings.unsaved = unsaved;
     settings.battery_percent = gadget.battery.and_then(|battery| battery.percent);
+    settings.charging = gadget.battery.map(|battery| battery.charging);
     settings.profiles = gadget.onboard.as_ref().and_then(profiles);
     settings
 }

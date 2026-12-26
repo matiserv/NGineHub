@@ -2,6 +2,7 @@
 use super::{
     Ambient, Backdrop, DeskInput, Impact, Impulse, Point, RIPPLE_LIFETIME, Route, ripple,
     route::Lane,
+    script::{self, MAX_KNOBS, Script},
 };
 use crate::config::{Axis, Effect, Lighting, Palette, Rgb, Tint};
 use crate::game;
@@ -30,30 +31,39 @@ pub enum SyncMode {
     Image,
     Ambient(Ambient),
     Impact(Impact),
+    /// Własny skrypt użytkownika, wskazany skrótem treści.
+    Script(Script),
     /// Wzór współdzielony z edytorem klawiatury.
     Effect(Effect),
 }
 
 impl SyncMode {
     pub fn animated(self) -> bool {
-        !matches!(self, Self::Solid | Self::Effect(Effect::Gradient))
+        match self {
+            Self::Script(script) => script.animated(),
+            _ => !matches!(self, Self::Solid | Self::Effect(Effect::Gradient)),
+        }
     }
 
     pub fn audio(self) -> bool {
-        if let Self::Ambient(pattern) = self {
-            return pattern.audio();
+        match self {
+            Self::Ambient(pattern) => pattern.audio(),
+            Self::Script(script) => script.audio,
+            _ => matches!(
+                self,
+                Self::Audio | Self::Effect(Effect::Volume | Effect::Sparks)
+            ),
         }
-        matches!(
-            self,
-            Self::Audio | Self::Effect(Effect::Volume | Effect::Sparks)
-        )
     }
 
     pub fn reactive(self) -> bool {
-        matches!(
-            self,
-            Self::Desk | Self::Impact(_) | Self::Effect(Effect::Cross | Effect::Reactive)
-        )
+        match self {
+            Self::Script(script) => script.presses,
+            _ => matches!(
+                self,
+                Self::Desk | Self::Impact(_) | Self::Effect(Effect::Cross | Effect::Reactive)
+            ),
+        }
     }
 
     /// Jeden katalog dla galerii i walidacji. Widmo i bas wymagają pasm,
@@ -89,6 +99,8 @@ pub struct SyncProfile {
     /// Mały plik klatek wybrany w edytorze. Oryginalna ścieżka pozostaje prywatna.
     pub image_id: u64,
     pub screen: bool,
+    /// Suwaki i przełączniki zadeklarowane przez skrypt, każdy od 0 do 1.
+    pub knobs: [f32; MAX_KNOBS],
     pub color: Rgb,
     pub accent: Rgb,
     pub background: Rgb,
@@ -116,6 +128,7 @@ impl Default for SyncProfile {
             mode: SyncMode::Desk,
             image_id: 0,
             screen: false,
+            knobs: [0.; MAX_KNOBS],
             color: Rgb(255, 80, 40),
             accent: Rgb(60, 135, 255),
             background: Rgb::default(),
@@ -158,7 +171,7 @@ impl SyncProfile {
         Self::read(&path("desk.json")?)
     }
 
-    pub(super) fn read(path: &Path) -> io::Result<Self> {
+    pub(crate) fn read(path: &Path) -> io::Result<Self> {
         let file = match File::open(path) {
             Ok(file) => file,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Self::default()),
@@ -188,6 +201,7 @@ impl SyncProfile {
             return Err(io::ErrorKind::InvalidData.into());
         }
         if !self.route.valid()
+            || matches!(self.mode, SyncMode::Script(script) if script.id == 0)
             || [
                 self.intensity,
                 self.brightness,
@@ -197,6 +211,7 @@ impl SyncProfile {
                 self.background_brightness,
             ]
             .iter()
+            .chain(&self.knobs)
             .any(|v| !(0.0..=1.0).contains(v))
         {
             return Err(io::ErrorKind::InvalidData.into());
@@ -204,7 +219,11 @@ impl SyncProfile {
         Ok(())
     }
 
+    /// Zapis bez edytora, na przykład zapamiętanego wyglądu.
     pub fn save(&self) -> io::Result<()> {
+        if let SyncMode::Script(script) = self.mode {
+            script.restore(&path("")?);
+        }
         self.save_to(&path("desk.json")?)
     }
 
@@ -382,6 +401,19 @@ impl SyncFrame {
         self
     }
 
+    pub(super) fn image(&self) -> Option<super::media::ImageFrame> {
+        self.image.clone()
+    }
+
+    /// Czas skryptu biegnie we wspólnym tempie, tak jak wiek naciśnięć.
+    pub(super) fn scaled_seconds(&self) -> f32 {
+        self.seconds * speed_factor(self.profile.speed)
+    }
+
+    pub(super) fn audio_level(&self) -> f32 {
+        self.audio
+    }
+
     pub fn with_game_level(mut self, level: Option<f32>) -> Self {
         self.game = level.map(|v| v.clamp(0., 1.));
         self
@@ -461,6 +493,13 @@ impl SyncFrame {
                 .sample(&profile, at, background)
                 .scale(profile.brightness);
         }
+        if let Some(image) = &self.image
+            && matches!(profile.mode, SyncMode::Script(_))
+        {
+            return image
+                .blend(&profile, at, background)
+                .scale(profile.brightness);
+        }
         if let Some(light) = &self.pattern {
             let light = Lighting {
                 background,
@@ -508,7 +547,8 @@ impl SyncFrame {
         };
         let along = || crate::effects::desktop_axis(at, profile.axis);
         match profile.mode {
-            SyncMode::Solid => color,
+            // Skrypt bez obrazu nie dał się wczytać.
+            SyncMode::Solid | SyncMode::Script(_) => color,
             SyncMode::Image => background,
             SyncMode::Breathe => pulse(0.0),
             SyncMode::Wave => pulse(along()),
@@ -562,6 +602,7 @@ pub struct SyncClock {
     input: Option<DeskInput>,
     audio: AudioEnvelope,
     media: super::media::Input,
+    script: script::Input,
 }
 
 #[derive(Default)]
@@ -591,6 +632,7 @@ impl SyncClock {
         if !profile.enabled || !accepts(self.layout.current()) {
             self.input = None;
             self.media = Default::default();
+            self.script = Default::default();
             self.audio = AudioEnvelope::default();
             return None;
         }
@@ -599,7 +641,7 @@ impl SyncClock {
 
     /// Dla integracji, która już zna profil i steruje kilkoma urządzeniami.
     pub fn frame_for(&mut self, profile: SyncProfile) -> SyncFrame {
-        let now = uptime();
+        let now = script::Input::moment(&profile, uptime());
         let events = if profile.mode.reactive()
             && profile.brightness > 0.0
             && DeskInput::available(self.layout.current())
@@ -623,7 +665,7 @@ impl SyncClock {
         if profile.mode == SyncMode::Game {
             frame.game = game::current().level();
         }
-        frame
+        self.script.frame(frame, now)
     }
 }
 

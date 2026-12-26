@@ -12,6 +12,7 @@ mod mouse;
 mod patterns;
 mod route;
 pub use route::Route;
+pub mod script;
 mod sync;
 pub use ambient::Ambient;
 pub use input::{DeskInput, test_mouse};

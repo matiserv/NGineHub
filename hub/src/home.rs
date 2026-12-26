@@ -124,8 +124,8 @@ impl Home {
         let entry = report.entry;
         let mut info = column().gap_2().child(divider());
         let note = match entry.rgb {
+            _ if entry.id == ngine_ui::extensions::ID => Some(t!("hub.sdk.intro")),
             Some(RgbSupport::Controller(_)) => None,
-            Some(RgbSupport::External) => Some(t!("hub.sdk.intro")),
             Some(RgbSupport::Engine(_)) => Some(t!("hub.devices.engine")),
             _ => Some(t!("hub.devices.embedded")),
         };
@@ -135,9 +135,7 @@ impl Home {
         if report.device.kind == DeviceKind::Wheel {
             info = info.child(warning(t!("hub.devices.wheel")));
         }
-        if report.device.kind == DeviceKind::Motherboard
-            && !matches!(entry.rgb, Some(RgbSupport::External))
-        {
+        if report.device.kind == DeviceKind::Motherboard && entry.id != ngine_ui::extensions::ID {
             info = info.child(hint(if cx.global::<Inventory>().usb_rgb_board {
                 t!("hub.devices.usb")
             } else {

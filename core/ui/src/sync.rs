@@ -2,7 +2,6 @@
 //! protokołem świecą także bez wspólnego RGB, według zapisanego wyglądu.
 mod controllers;
 mod direct;
-mod external;
 mod lamp;
 
 use crate::{Integration, Inventory, hardware::Hardware, openrgb::Sessions};
@@ -28,8 +27,6 @@ pub enum RgbSupport {
     Engine(fn() -> bool),
     /// Sterownik zostaje w procesie huba.
     Embedded,
-    /// Zatwierdzeni dostawcy SDK. Każdy zgłasza własne egzemplarze i liczbę LED.
-    External,
     /// Integracja ogranicza listę kontrolerów do własnych urządzeń.
     Controller(Hardware),
     /// Urządzenia, z którymi program rozmawia sam. Funkcja otwiera jeden
@@ -48,7 +45,7 @@ pub struct DirectLights {
 impl RgbSupport {
     fn uses_inventory(self) -> bool {
         match self {
-            Self::External | Self::Direct(_) | Self::Controller(_) => true,
+            Self::Direct(_) | Self::Controller(_) => true,
             Self::Engine(_) | Self::Embedded => false,
         }
     }
@@ -84,12 +81,12 @@ impl Parts {
         match family {
             Family::Razer => Self::default(),
             Family::Gigabyte => self,
-            Family::Gainward => Self {
+            Family::Gainward | Family::CoolerMaster => Self {
                 gpu: self.gpu,
                 ..Self::default()
             },
-            // Pamięci ASUS nie robi, a sterownik cudzych modułów jest wyłączony.
-            Family::Asus => Self { ram: false, ..self },
+            // Pamięci te marki nie robią, a sterownik cudzych modułów jest wyłączony.
+            Family::Asus | Family::Msi => Self { ram: false, ..self },
         }
     }
 
@@ -201,9 +198,6 @@ pub(crate) struct Services {
     running: RefCell<Vec<thread::JoinHandle<()>>>,
     /// Silniki uruchomione dla własnych efektów, bez wspólnego RGB.
     kept: Arc<Mutex<HashSet<&'static str>>>,
-    // Po wyłączeniu usuwamy Job natychmiast. Starszy wątek musi skończyć
-    // oddawanie urządzeń przed pierwszą klatką następnej sesji.
-    external: RefCell<HashMap<&'static str, external::Session>>,
 }
 
 impl gpui::Global for Services {}
@@ -426,13 +420,6 @@ impl Services {
                 _ => Targets::default(),
             };
             match support {
-                RgbSupport::External => {
-                    if (entry.isolated)() || !targets.any() {
-                        self.workers.borrow_mut().remove(entry.id);
-                    } else {
-                        self.external(entry.id, targets, usb_only);
-                    }
-                }
                 RgbSupport::Engine(start) => {
                     self.workers.borrow_mut().remove(entry.id);
                     if profile.enabled {
@@ -466,31 +453,6 @@ impl Services {
                 }
             }
         }
-    }
-
-    fn external(&self, id: &'static str, targets: Targets, usb_only: bool) {
-        let mut sessions = self.external.borrow_mut();
-        let session = sessions.entry(id).or_default();
-        let rescan = session.refresh(&targets);
-        let session = session.clone();
-        let mut workers = self.workers.borrow_mut();
-        if let Some(state) = workers.get(id) {
-            let mut job = state.lock().unwrap();
-            // Po zmianie zestawu USB odczytujemy ponownie listę urządzeń.
-            if matches!(job.status, Status::Starting | Status::Active)
-                && !rescan
-                && job.targets == targets
-            {
-                if !usb_only {
-                    job.revision = job.revision.wrapping_add(1);
-                }
-                return;
-            }
-        }
-        let state = job(Status::Starting, targets);
-        let handle = Arc::downgrade(&state);
-        workers.insert(id, state);
-        thread::spawn(move || finish(&handle, RgbSupport::External, session.stream(&handle)));
     }
 
     fn engine(&self, id: &'static str, support: RgbSupport, start: fn() -> bool) {
@@ -727,7 +689,9 @@ mod tests {
             rgb: Some(rgb),
             game_events: false,
             input_profiles: false,
-            features: &[],
+            sound: None,
+            settings: None,
+            batteries: None,
             artwork: &[],
         }
     }

@@ -8,6 +8,7 @@ use ngine_core::hid::HidResult;
 use steelngine_core::family::HeadsetState;
 use steelngine_core::headsets::{self, Model};
 
+use super::handover::Handover;
 use super::{Line, Opened, Question, RETRY, open, open_sibling, plugged};
 
 const GAP: Duration = Duration::from_millis(30);
@@ -18,6 +19,8 @@ const FOLLOW: Duration = Duration::from_millis(500);
 pub enum Command {
     Ask(Question),
     Dial(bool),
+    /// Użytkownik prosi, żeby sprawdzić wszystko od nowa.
+    Refresh,
     Quit,
 }
 
@@ -43,6 +46,7 @@ pub fn spawn(emit: impl Fn(Event) + Send + 'static) -> (Sender<Command>, JoinHan
                 Ok(Command::Quit) => return,
                 Ok(Command::Ask(question)) => question.answer_alone(),
                 Ok(Command::Dial(on)) => dial = on,
+                Ok(Command::Refresh) => {}
                 Err(_) => {}
             }
         }
@@ -66,7 +70,7 @@ fn serve(
     let mut line = Line::new(control, GAP);
     let mut state = family.initial_state(model.pid);
     let mut shown: Option<HeadsetState> = None;
-    let mut dialed = false;
+    let mut handover = Handover::new(Instant::now());
     let mut ask_at = Instant::now();
     loop {
         loop {
@@ -77,8 +81,12 @@ fn serve(
                 }
                 Ok(Command::Ask(question)) => question.answer_alone(),
                 Ok(Command::Dial(on)) => *dial = on,
+                Ok(Command::Refresh) => {
+                    handover.again(Instant::now());
+                    ask_at = Instant::now();
+                }
                 Ok(Command::Quit) | Err(TryRecvError::Disconnected) => {
-                    if let Some(packet) = family.dial(false).filter(|_| dialed) {
+                    if let Some(packet) = family.dial(false).filter(|_| handover.is_given()) {
                         line.send(&packet)?;
                     }
                     return Ok(());
@@ -87,16 +95,15 @@ fn serve(
             }
         }
         let use_dial = *dial && family.has_dial;
-        if use_dial != dialed {
-            if let Some(packet) = family.dial(use_dial) {
+        if let Some(on) = handover.turn(use_dial, Instant::now()) {
+            if let Some(packet) = family.dial(on) {
                 line.send(&packet)?;
             }
-            dialed = use_dial;
             ask_at = Instant::now();
         }
         if Instant::now() >= ask_at {
             ask(&mut line, model, &mut state)?;
-            let follow = dialed && events.is_none();
+            let follow = handover.is_given() && events.is_none();
             ask_at = Instant::now() + if follow { FOLLOW } else { REFRESH };
         }
 
@@ -118,7 +125,8 @@ fn serve(
         if events.is_none() {
             thread::sleep(Duration::from_millis(40));
         }
-        if !dialed {
+        handover.seen(state.connected, Instant::now());
+        if !handover.is_given() {
             state.dial = None;
         }
         if shown.as_ref() != Some(&state) {

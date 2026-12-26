@@ -91,7 +91,7 @@ impl Hardware {
         match self.family {
             Family::Razer => true,
             Family::Asus => matches!(part, Element::Mouse | Element::Keyboard | Element::Headset),
-            Family::Gigabyte | Family::Gainward => false,
+            Family::Gigabyte | Family::Gainward | Family::Msi | Family::CoolerMaster => false,
         }
     }
 }
@@ -121,6 +121,8 @@ fn brand(family: Family) -> &'static str {
         Family::Gainward => "gainward",
         Family::Razer => "razer",
         Family::Asus => "asus",
+        Family::Msi => "msi",
+        Family::CoolerMaster => "coolermaster",
     }
 }
 

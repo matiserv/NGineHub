@@ -15,7 +15,9 @@ tempfile = "3"
 image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png"] }
 async-channel.workspace = true
 tray-icon.workspace = true
+raw-window-handle = "0.6"
 windows = { workspace = true, features = [
     "Win32_Foundation", "Win32_Security", "Win32_System_Threading",
-    "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_Registry",
+    "Data_Xml_Dom", "Foundation", "UI_Notifications",
 ] }

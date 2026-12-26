@@ -31,7 +31,9 @@ pub const INTEGRATION: Integration = Integration {
     rgb: Some(ngine_ui::RgbSupport::Controller(DEVICES)),
     input_profiles: false,
     game_events: false,
-    features: &[],
+    sound: None,
+    settings: None,
+    batteries: None,
     artwork: &[],
     devices: &[
         DeviceKind::Motherboard,

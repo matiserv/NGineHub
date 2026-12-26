@@ -1,5 +1,6 @@
 //! Urządzenia SteelSeries po USB.
 
+mod handover;
 pub mod headset;
 pub mod headset_lamp;
 pub mod keyboard;
@@ -114,6 +115,13 @@ pub fn found() -> Vec<Found> {
         });
     }
     seen.as_ref().map(|s| s.found.clone()).unwrap_or_default()
+}
+
+/// Następne pytanie przeczyta kolekcje od nowa, nawet jeśli nazwy są te same.
+pub fn look_again() {
+    if let Some(seen) = &mut *SEEN.lock().unwrap() {
+        seen.names.clear();
+    }
 }
 
 /// Jeden egzemplarz ma kilka kolekcji, więc powtarza się na liście.

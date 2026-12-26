@@ -128,13 +128,52 @@ struct Session {
     volume: ISimpleAudioVolume,
     meter: Option<IAudioMeterInformation>,
     peak: f32,
-    /// Jak często miernik pokazywał zwykły miks, 0.0–1.0.
-    echo: f32,
+    echo: Echo,
+    /// Głośność w mikserze Windows. Miernik programu pokazuje poziom sprzed niej.
+    volume_now: f32,
     exe: String,
     /// Dźwięk samego silnika: nie ruszamy go, tylko rozpoznajemy.
     own: bool,
     /// Ostatnia wartość, którą sami ustawiliśmy.
     applied: Option<f32>,
+}
+
+/// Discord nasłuchuje tego, co gra w słuchawkach, żeby usuwać echo. Windows
+/// pokazuje wtedy na jego mierniku cały miks, choć Discord milczy.
+#[derive(Default)]
+struct Echo {
+    /// Jak często miernik pokazywał zwykły miks, 0.0–1.0.
+    same: f32,
+    /// Jak często miks był głośniejszy, niż tłumaczą to inne programy.
+    extra: f32,
+    /// Poziom innych programów z ostatnich odczytów.
+    others: [f32; 4],
+}
+
+impl Echo {
+    fn listens(&self) -> bool {
+        self.same > 0.5
+    }
+
+    /// Własny poziom programu. Miks i mierniki czytamy po kolei, więc mogą
+    /// pochodzić z różnych porcji dźwięku. Pojedyncza różnica nic nie znaczy.
+    fn own(&mut self, peak: f32, mix: f32, others: f32) -> f32 {
+        self.others.rotate_left(1);
+        self.others[3] = others;
+        let known = self.others.iter().copied().fold(0.0, f32::max);
+        let same = (peak - mix).abs() <= mix * 0.001;
+        // Gdy nikt inny nie gra, miks to właśnie on.
+        if mix > 1e-4 && known >= mix * 0.98 {
+            self.same += (f32::from(same) - self.same) * 0.05;
+        }
+        let extra = mix > known * 1.03 + 1e-4;
+        self.extra += (f32::from(extra) - self.extra) * 0.25;
+        if known > 1e-4 && (same || self.listens()) && self.extra < 0.6 {
+            0.0
+        } else {
+            peak
+        }
+    }
 }
 
 pub fn run(
@@ -156,6 +195,7 @@ pub fn run(
     let mut known = Vec::new();
     let mut ducker = Ducker::default();
     let mut link = Link::new(device);
+    let mut metered = false;
     let mut shown = None;
     let nap = Nap::new();
     alive();
@@ -188,7 +228,17 @@ pub fn run(
             }
         }
         // Mierniki Windows odświeża co okres urządzenia, czyli co 10 ms.
-        let mix = unsafe { whole.GetPeakValue() }.unwrap_or(0.0);
+        let mix = match unsafe { whole.GetPeakValue() } {
+            Ok(mix) => {
+                metered = true;
+                mix
+            }
+            // Lista programów odłączonego wyjścia wygląda jak zwykła cisza.
+            // Miernik mówi prawdę, więc po nim poznajemy, że trzeba je otworzyć
+            // od nowa.
+            Err(error) if metered => break Err(error).context("słuchawki są odłączone"),
+            Err(_) => 0.0,
+        };
         measure(&mut sessions, &current, mix, &link, gauges);
         let effect_before = link.works();
         let playing = sessions.iter().map(|(id, session)| effect::Level {
@@ -208,6 +258,9 @@ pub fn run(
         if scan || turned || duck != before || link.works() != effect_before {
             for session in sessions.values_mut() {
                 session.apply(&current, duck, link.works(), &mut ledger);
+                if let Ok(volume) = unsafe { session.volume.GetMasterVolume() } {
+                    session.volume_now = volume;
+                }
             }
         }
         ticks = ticks.wrapping_add(1);
@@ -230,23 +283,15 @@ fn measure(
     gauges: &Gauges,
 ) {
     let mut programs = gauges.programs.lock().unwrap();
-    // Dwa najgłośniejsze programy, żeby każdy mógł porównać się z innym.
-    let mut loudest = [(0f32, ""); 2];
-    for (id, session) in sessions.iter_mut() {
+    // Tyle najwyżej dają razem programy, których mierniki mówią prawdę.
+    let mut sum = 0.0;
+    for session in sessions.values_mut() {
         let peak = session.meter.as_ref();
         session.peak = peak
             .and_then(|m| unsafe { m.GetPeakValue() }.ok())
             .unwrap_or(0.0);
-        if session.own {
-            continue;
-        }
-        if session.peak > loudest[0].0 {
-            loudest = [(session.peak, id.as_str()), loudest[0]];
-        } else if session.peak > loudest[1].0 {
-            loudest[1] = (session.peak, id);
-        }
+        sum += session.honest();
     }
-    let loudest = loudest.map(|(peak, id)| (peak, id.to_string()));
     for (id, session) in sessions.iter_mut() {
         let peak = session.peak;
         if session.own {
@@ -254,14 +299,10 @@ fn measure(
         }
         // To poziom sprzed głośności programu.
         let chat = is_chat(&session.exe, &levels.chat_apps);
-        let other = if loudest[0].1 == *id {
-            loudest[1].0
-        } else {
-            loudest[0].0
-        };
+        let others = (sum - session.honest()).max(0.0);
         let peak = match link.heard(id) {
             Some(peak) => peak,
-            None if chat => session.without_echo(peak, mix, other),
+            None if chat => session.echo.own(peak, mix, others),
             None => peak,
         };
         let slot = programs.entry(session.exe.clone()).or_default();
@@ -362,18 +403,12 @@ fn manager(device: &str) -> Result<IAudioSessionManager2> {
 }
 
 impl Session {
-    /// Discord nasłuchuje tego, co gra w słuchawkach, żeby usuwać echo. Windows
-    /// pokazuje wtedy na jego mierniku cały miks, choć Discord milczy.
-    fn without_echo(&mut self, peak: f32, mix: f32, other: f32) -> f32 {
-        // Gdy nikt inny nie gra, miks to właśnie on.
-        if mix > 1e-4 && other >= mix * 0.999 {
-            let same = (peak - mix).abs() <= mix * 0.001;
-            self.echo += (same as u8 as f32 - self.echo) * 0.05;
-        }
-        if self.echo > 0.5 && peak <= mix * 1.05 {
+    /// Ile program dokłada do miksu. Podsłuch niczego nie dokłada.
+    fn honest(&self) -> f32 {
+        if self.echo.listens() {
             0.0
         } else {
-            peak
+            self.peak * self.volume_now
         }
     }
 
@@ -472,7 +507,8 @@ fn refresh(
                     volume: control.cast()?,
                     meter: control.cast().ok(),
                     peak: 0.0,
-                    echo: 0.0,
+                    echo: Echo::default(),
+                    volume_now: 1.0,
                     exe,
                     own: process == own,
                     applied: None,
@@ -513,6 +549,28 @@ mod tests {
         let chat = |exe| is_chat(exe, &apps);
         assert!(chat("Discord.exe") && chat("ts3client_win64.exe"));
         assert!(!chat("cs2.exe") && !chat("system"));
+    }
+
+    #[test]
+    fn game_heard_through_discord_is_not_a_conversation() {
+        // Szczyty gry w kolejnych porcjach. Discord widzi czasem inną porcję.
+        let game = |n: usize| 0.3 + (n * 37 % 100) as f32 / 400.0;
+        let mut echo = Echo::default();
+        let shown = |echo: &mut Echo, n: usize, voice: f32| {
+            let late = usize::from(n % 7 == 0);
+            let mix = game(n) + voice;
+            echo.own(game(n - late) + voice, mix, game(n))
+        };
+        let quiet: Vec<f32> = (1..400).map(|n| shown(&mut echo, n, 0.0)).collect();
+        assert!(quiet.iter().skip(20).all(|level| *level == 0.0));
+        let heard = (400..450).filter(|n| shown(&mut echo, *n, 0.2) > 0.0);
+        assert!(heard.count() > 40);
+        // Po rozmowie miernik wraca do zera.
+        let after: Vec<f32> = (450..500).map(|n| shown(&mut echo, n, 0.0)).collect();
+        assert!(after.iter().skip(10).all(|level| *level == 0.0));
+        // Bez gry w tle Discord jest słyszany od razu.
+        let mut alone = Echo::default();
+        assert_eq!(alone.own(0.4, 0.4, 0.0), 0.4);
     }
 
     #[test]

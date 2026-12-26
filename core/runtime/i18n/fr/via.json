@@ -1,0 +1,10 @@
+{
+  "via.summary": "Claviers avec QMK, VIA et Vial : éclairage enregistré dans le clavier et effets lumineux communs. Sur les claviers Vial, les touches se modifient aussi.",
+  "via.key.transparent": "Comme sur la couche inférieure",
+  "via.key.hold_1": "Couche 1 tant que maintenue",
+  "via.key.hold_2": "Couche 2 tant que maintenue",
+  "via.key.hold_3": "Couche 3 tant que maintenue",
+  "via.key.toggle_1": "Activer ou désactiver la couche 1",
+  "via.key.toggle_2": "Activer ou désactiver la couche 2",
+  "via.key.toggle_3": "Activer ou désactiver la couche 3"
+}

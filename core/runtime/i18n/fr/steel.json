@@ -7,9 +7,10 @@
   "steel.mix.hardware": "Molette",
   "steel.mix.hardware_hint": "Utilisez la molette ChatMix de la station ou d’un casque SteelSeries compatible.",
   "steel.mix.balance": "Jeu  ↔  Chat",
+  "steel.mix.refresh": "Actualiser les appareils",
+  "steel.mix.refresh_hint": "Les casques reviennent d’eux-mêmes. En cas de blocage, relancez la recherche ici.",
   "steel.mix.reset_balance": "Centrer",
   "steel.panel.mixer": "Mixeur",
-  "steel.panel.sound": "Audio",
   "steel.panel.equalizer": "Égaliseur",
   "steel.panel.mic": "Micro",
   "steel.panel.headphones": "Casque",
@@ -247,8 +248,6 @@
   "steel.program.intro": "Fonctionnement en arrière-plan et import des réglages.",
   "steel.program.engine": "Moteur",
   "steel.program.background": "La molette, le micro et l’éclairage restent actifs après la fermeture de cette fenêtre. L’icône du moteur figure dans la zone de notification.",
-  "steel.program.startup": "Démarrer avec Windows",
-  "steel.program.hidden": "Seul le moteur démarre, sans fenêtre.",
   "steel.program.stop": "Arrêter le moteur",
   "steel.program.restore": "L’arrêt rétablit les volumes des applications ainsi que l’éclairage et les écrans d’origine.",
   "steel.program.sonar_info": "Importe les profils d’égaliseur sélectionnés pour le jeu, le chat et le micro, ainsi que les volumes. Remplace les réglages actuels de l’application.",
@@ -360,5 +359,6 @@
   "steel.effect.ice": "Glace",
   "steel.effect.candy": "Bonbons",
   "steel.effect.embers": "Braises",
-  "steel.effect.toxic": "Toxique"
+  "steel.effect.toxic": "Toxique",
+  "steel.game.sound_introduction": "Un égaliseur propre au jeu choisi. Il s’active quand le jeu est au premier plan."
 }

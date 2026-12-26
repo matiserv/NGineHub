@@ -1,6 +1,8 @@
 //! Wspólny opis ustawień urządzenia. Integracja podaje wartości i zakresy,
 //! a nazwy, kolejność i podział na karty są takie same dla każdej marki.
 
+mod names;
+
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -570,6 +572,13 @@ pub struct Profiles {
     pub count: u8,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Battery {
+    pub percent: u8,
+    /// `None`, gdy urządzenie nie mówi, czy się ładuje.
+    pub charging: Option<bool>,
+}
+
 /// Komplet ustawień jednego egzemplarza. Kopia robocza panelu ma ten sam typ.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settings {
@@ -578,6 +587,7 @@ pub struct Settings {
     /// Model, który znamy dopiero po odczycie, np. mysz za wspólnym odbiornikiem.
     pub own_name: Option<&'static str>,
     pub battery_percent: Option<u8>,
+    pub charging: Option<bool>,
     pub profiles: Option<Profiles>,
     pub can_restore_factory: bool,
     /// Wyjątki od `Storage::Device`: urządzenie może ich nie zapamiętać.
@@ -599,6 +609,7 @@ impl Settings {
             origin,
             own_name: None,
             battery_percent: None,
+            charging: None,
             profiles: None,
             can_restore_factory: false,
             maybe_forgotten: Vec::new(),
@@ -752,6 +763,15 @@ impl Error {
 pub trait Connection: Send + Sync + 'static {
     /// Odczyt nie zmienia stanu urządzenia.
     fn read(&self) -> Result<Settings, Error>;
+
+    /// Sama bateria, odpytywana w tle co minutę. Podaj własną wersję, jeśli
+    /// zwykły odczyt jest długi.
+    fn battery(&self) -> Result<Option<Battery>, Error> {
+        let settings = self.read()?;
+        let charging = settings.charging;
+        let percent = settings.battery_percent;
+        Ok(percent.map(|percent| Battery { percent, charging }))
+    }
 
     /// Zapisuje różnice i zwraca stan po zapisie.
     fn write(&self, before: &Settings, after: &Settings) -> Result<Settings, Error>;

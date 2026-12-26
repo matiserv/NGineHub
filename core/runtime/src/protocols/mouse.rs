@@ -28,11 +28,14 @@ pub fn dpi(value: u32, limits: RangeInclusive<u32>, step: u32) -> Input {
 }
 
 /// Częstotliwości, dla których znamy kody w protokołach.
-pub const RATES: [(u32, &str); 4] = [
+pub const RATES: [(u32, &str); 7] = [
     (125, "125 Hz"),
     (250, "250 Hz"),
     (500, "500 Hz"),
     (1000, "1000 Hz"),
+    (2000, "2000 Hz"),
+    (4000, "4000 Hz"),
+    (8000, "8000 Hz"),
 ];
 
 pub fn polling_rate(hertz: u32, highest: u32) -> Input {

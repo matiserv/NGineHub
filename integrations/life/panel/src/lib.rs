@@ -1,5 +1,6 @@
 //! LifeNgine – ten sam widok dla programu samodzielnego i NGineHub.
 mod art;
+mod battery;
 mod capture;
 mod connection;
 mod detect;
@@ -36,7 +37,9 @@ pub const INTEGRATION: Integration = Integration {
     rgb: Some(ngine_ui::RgbSupport::Engine(link::ensure_lights)),
     input_profiles: false,
     game_events: false,
-    features: &[],
+    sound: None,
+    settings: Some(panel::settings),
+    batteries: Some(|_| Box::new(battery::read)),
     artwork: art::ALL,
     background: None,
     isolated: lifengine_core::ipc::is_apart,

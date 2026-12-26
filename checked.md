@@ -20,6 +20,14 @@ Masz coś z tej listy? [Napisz, czy działa](https://github.com/matiserv/NGineHu
 | Dark Project | 0 | 39 | 5 |
 | Nubi | 0 | 13 | 0 |
 | Corsair | 0 | 105 | 15 |
+| Wooting | 0 | 13 | 2 |
+| QMK, VIA i Vial | 0 | 2 | 0 |
+| ROCCAT i Turtle Beach | 0 | 34 | 26 |
+| Endorfy i SPC Gear | 0 | 16 | 6 |
+| Cooler Master | 0 | 34 | 15 |
+| MSI | 0 | 2 | 0 |
+| Lamzu, Pulsar i Endgame Gear | 0 | 48 | 9 |
+| Światła w sieci | 0 | 5 | 0 |
 | ASUS | 0 | 117 | 9 |
 | GIGABYTE | 0 | 9 | 0 |
 
@@ -143,6 +151,90 @@ Masz coś z tej listy? [Napisz, czy działa](https://github.com/matiserv/NGineHu
 - Myszy: DARK CORE RGB PRO, DARK CORE RGB SE, HARPOON V2 Wireless, KATAR PRO V2, KATAR PRO Wireless, SLIPSTREAM V2
 - Słuchawki: HS80 RGB USB
 - Paski i akcesoria świetlne: Commander PRO, LS100, LT100, Lighting Node CORE, Lighting Node PRO, Obsidian 1000D, SPEC OMEGA RGB
+
+## Wooting
+
+### Powinno działać
+
+- Klawiatury: 60HE, 60HE (ARM), 60HE v2, 60HE+, 80HE, 80HE+, One, Two, Two HE, Two HE (ARM), Two Lekker Edition, UwU, UwU RGB
+
+### Tylko rozpoznawane
+
+- Klawiatury: One (firmware 1.x), Two (firmware 1.x)
+
+## QMK, VIA i Vial
+
+### Powinno działać
+
+- Klawiatury: VIA, Vial
+
+## ROCCAT i Turtle Beach
+
+### Powinno działać
+
+- Klawiatury: ROCCAT Horde AIMO, ROCCAT Magma, ROCCAT Magma Mini, ROCCAT Pyro, ROCCAT Ryos MK FX, ROCCAT Vulcan 100 AIMO, ROCCAT Vulcan 120 AIMO, ROCCAT Vulcan II, ROCCAT Vulcan II Max, ROCCAT Vulcan II Mini, ROCCAT Vulcan Pro, ROCCAT Vulcan TKL, ROCCAT Vulcan TKL Pro, Turtle Beach Vulcan II, Turtle Beach Vulcan II TKL, Turtle Beach Vulcan II TKL Pro
+- Myszy: ROCCAT Burst Core, ROCCAT Burst Pro, ROCCAT Kain 100 AIMO, ROCCAT Kain 120 AIMO, ROCCAT Kain 200 AIMO, ROCCAT Kone AIMO, ROCCAT Kone AIMO Remastered, ROCCAT Kone EMP, ROCCAT Kone Pro, ROCCAT Kone Pro Air, ROCCAT Kone XP, ROCCAT Kova, ROCCAT Kova AIMO, ROCCAT Nyth, ROCCAT Tyon
+- Podkładki: ROCCAT Sense AIMO, ROCCAT Sense AIMO XXL
+- Słuchawki: Turtle Beach Stealth 600 Gen 3
+
+### Tylko rozpoznawane
+
+- Klawiatury: ROCCAT Horde, ROCCAT Ryos MK, ROCCAT Ryos MK Glow, ROCCAT Ryos MK Pro, ROCCAT Ryos TKL, ROCCAT Ryos TKL Pro, ROCCAT Vulcan 80, ROCCAT Vulcan II Mini Air, Turtle Beach Command Series KP7
+- Myszy: ROCCAT Burst Pro Air, ROCCAT Kiro, ROCCAT Kone Air, ROCCAT Kone Pure Owl-Eye, ROCCAT Kone Pure SE, ROCCAT Kone Pure SEL, ROCCAT Kone Pure Ultra, ROCCAT Kone XP Air, ROCCAT Leadr, ROCCAT Pure Air, ROCCAT Pure SEL, ROCCAT Savu
+- Słuchawki: ROCCAT Elo 7.1 Air, ROCCAT Elo 7.1 USB, ROCCAT Khan AIMO, ROCCAT Syn Max Air, ROCCAT Syn Pro Air
+
+## Endorfy i SPC Gear
+
+### Powinno działać
+
+- Klawiatury: Endorfy Celeris 1800, Endorfy Omnis, Endorfy TKL, Endorfy Thock V2 75%, Endorfy Thock V2 75% Wireless, Endorfy Thock V2 Compact, Endorfy Thock V2 Compact Wireless, Endorfy Thock V2 TKL Wireless, Endorfy Thock V2 Wireless, SPC Gear GK630K, SPC Gear GK650K
+- Myszy: Endorfy LIV Plus Wireless, Endorfy LIV Wireless, Endorfy LIX Plus Wireless, Endorfy Wireless, SPC Gear LIX Plus Wireless
+
+### Tylko rozpoznawane
+
+- Klawiatury: Endorfy Thock TKL, Endorfy Thock V2, SPC Gear GK650K Omnis
+- Myszy: Endorfy LIV
+- Słuchawki: Endorfy VIRO Infra, Endorfy VIRO Wireless
+
+## Cooler Master
+
+### Powinno działać
+
+- Klawiatury: CK530, CK530 V2, CK550 / CK552, CK550 V2, MK730, MK750, MasterKeys Pro L, MasterKeys Pro L White, MasterKeys Pro S, SK622 Black, SK622 White, SK630, SK650, SK652, SK653
+- Myszy: MM530, MM711, MM712, MM720, MM730
+- Podkładki: MP750 Large, MP750 Medium, MP750 XL
+- Karty graficzne: AMD Radeon RX 6000, AMD Radeon RX 6900
+- Paski i akcesoria świetlne: ARGB Gen 2 A1, ARGB Gen 2 A1 Mini, ARGB Gen 2 A1 V2, ARGB LED Controller, GD160 ARGB, GM27-FQS ARGB, GM34-CWQ ARGB, RGB LED Controller, Small ARGB LED Controller
+
+### Tylko rozpoznawane
+
+- Klawiatury: CK351, CK570 V2, CK720, CK721, CK721 Line, MK721, MK770, MK850, SK620 Black, SK620 White, SK631 Black, SK631 White, SK651 Black, SK651 White
+- Myszy: MM531
+
+## MSI
+
+### Powinno działać
+
+- Klawiatury: Vigor GK30
+- Paski i akcesoria świetlne: Gaming Monitor
+
+Do tego płyty główne z Mystic Light na USB i karty graficzne MSI, których podświetlenie zna OpenRGB 1.1.
+
+## Lamzu, Pulsar i Endgame Gear
+
+### Powinno działać
+
+- Myszy: Endgame Gear OP1 8K, Endgame Gear OP1 8K Purple Frost, Endgame Gear OP1 8K v2, Endgame Gear OP1w 4K, XM2w 4K, Endgame Gear OP1we, Endgame Gear XM2 8K, Endgame Gear XM2 8K v2, Endgame Gear XM2we, Lamzu Atlantis, Lamzu Atlantis Mini, Lamzu Atlantis OG Champion, Lamzu Atlantis, Maya, Thorn, Paro, Lamzu Aurora 1K, Lamzu Aurora 8K, Lamzu Inca 8K, Lamzu Inca V2, Lamzu LX11, Lamzu Maya, Lamzu Maya M, Lamzu Maya M, Thorn V2, Lamzu Maya X, Lamzu Maya X V2, Lamzu Mini, Lamzu Orcus, Lamzu Orcus V2, Lamzu Paro Aurora, Lamzu Tachi, Lamzu Tachi Lite, Lamzu Thorn, Lamzu Thorn V2, Pulsar, Pulsar 8K, Pulsar Feinmann F01, Pulsar LED 8K, Pulsar Link 2, Pulsar Link 8K, Pulsar Pro, Pulsar TenZ, Pulsar V3 1K, Pulsar V3 8K, Pulsar X2 CrazyLight, Pulsar X2 CrazyLight Mini, Pulsar X2 V3, Pulsar X2 V3 eS, Pulsar X2, X2V2, X2H, X2A, Xlite, Pulsar X2A V3, Pulsar X2N CrazyLight, Pulsar ZywOo The Chosen X
+
+### Tylko rozpoznawane
+
+- Myszy: Endgame Gear EL1, Endgame Gear OP1, Endgame Gear OP1 RGB, Endgame Gear OP1w 4K, Endgame Gear OP1w 4K v2, Endgame Gear XM1r, Endgame Gear XM2w 4K, Endgame Gear XM2w 4K v2, Pulsar X2 Wireless
+
+## Światła w sieci
+
+### Powinno działać
+
+- Paski i akcesoria świetlne: E1.31 (sACN), Govee LAN, Nanoleaf Light Panels, Canvas, Shapes, Elements, Lines, Philips Hue Entertainment, WLED
 
 ## ASUS
 

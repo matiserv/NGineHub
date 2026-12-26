@@ -100,7 +100,6 @@ pub struct State {
     pub gamesense_games: Vec<String>,
     pub gamesense_error: Option<String>,
     pub gg_running: bool,
-    pub autostart: bool,
     /// Korektory Gry i Czatu wewnątrz Windows.
     pub effect: EffectState,
     /// Czysty głos prosto w mikrofonie.
@@ -193,7 +192,6 @@ pub enum Command {
     SelectMouse(String),
     /// Odczyt albo zapis ustawień jednego egzemplarza.
     Device(Request),
-    Autostart(bool),
     ImportSonar,
     RecordSample,
     PlaySample(SampleKind),
@@ -203,6 +201,8 @@ pub enum Command {
     Viewing(bool),
     /// Przytrzymuje stronę ekranu na czas edycji: ekran i numer strony.
     ShowPage(Option<(Panel, usize)>),
+    /// Szuka urządzeń od nowa, na przykład po powrocie słuchawek.
+    Refresh,
     Quit,
 }
 

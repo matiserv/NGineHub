@@ -118,7 +118,7 @@ impl gpui::Global for Monitor {}
 impl Inventory {
     /// Jeden skan w toku. Powiadomienia z wielu interfejsów tego samego
     /// urządzenia łączymy w jedno. Brak cyklicznego odpytywania w spoczynku.
-    pub(crate) fn monitor(entries: &'static [Integration], cx: &mut gpui::App) {
+    pub(crate) fn monitor(entries: &'static [Integration], isolated: bool, cx: &mut gpui::App) {
         use gpui::AppContext;
         let (request, inbox) = async_channel::bounded(1);
         let changes = request.clone();
@@ -144,7 +144,18 @@ impl Inventory {
                     cx.refresh_windows();
                 });
                 let mut next = cx
-                    .background_spawn(async move { Self::scan(entries) })
+                    .background_spawn(async move {
+                        let next = Self::scan(entries);
+                        if isolated {
+                            return next;
+                        }
+                        if let Err(error) = follow_in_layout(&next)
+                            && error.kind() != std::io::ErrorKind::NotFound
+                        {
+                            eprintln!("układ urządzeń: {error}");
+                        }
+                        next
+                    })
                     .await;
                 generation += 1;
                 next.generation = generation;
@@ -203,6 +214,8 @@ impl Inventory {
                 && a.device.instance.is_some()
                 && a.device.instance == b.device.instance
         });
+        keep_surest_owner(reports);
+        hide_idle_receivers(reports);
         let mut totals = std::collections::HashMap::new();
         for r in reports.iter() {
             *totals
@@ -225,9 +238,139 @@ impl Inventory {
     }
 }
 
+/// Jeden numer USB miewa kilka marek, a czyjaś paczka może opisywać sprzęt,
+/// który już znamy. Zostaje ten, kto jest pewny modelu. Gdy nikt nie jest,
+/// zostają wszyscy, bo wybrać może tylko użytkownik.
+fn keep_surest_owner(reports: &mut Vec<Report>) {
+    let doubt = |report: &Report| match report.entry.id {
+        crate::extensions::ID => 2,
+        // Tak marki oznaczają wspólny numer: „2.4G Receiver (Genesis Zircon XIII?)”.
+        _ => u8::from(report.device.name.contains('?')),
+    };
+    let mut least = std::collections::HashMap::new();
+    for report in reports.iter() {
+        if let Some(instance) = &report.device.instance {
+            let known = least.entry(instance.clone()).or_insert(u8::MAX);
+            *known = doubt(report).min(*known);
+        }
+    }
+    reports.retain(|report| {
+        let instance = report.device.instance.as_ref();
+        instance.is_none_or(|instance| doubt(report) == least[instance])
+    });
+}
+
+/// Mysz ładowana kablem i jej odbiornik to jedno urządzenie. Zostaje kabel, bo
+/// odbiornik świeci w Windows także wtedy, gdy nic się przez niego nie łączy.
+/// Przy kilku takich samych sztukach nie zgadujemy, co jest czym.
+fn hide_idle_receivers(reports: &mut Vec<Report>) {
+    use ngine_core::layout::{Link, split_link};
+    let known: Vec<_> = reports
+        .iter()
+        .map(|report| {
+            let (model, link) = split_link(&report.device.name);
+            let radio = link == Some(Link::Radio);
+            (report.entry.id, report.device.kind, model.to_owned(), radio)
+        })
+        .collect();
+    let mut at = 0;
+    reports.retain(|_| {
+        let (entry, kind, model, radio) = &known[at];
+        at += 1;
+        let same = |wanted: bool| {
+            let twins = known.iter().filter(|other| {
+                other.0 == *entry && other.1 == *kind && other.2 == *model && other.3 == wanted
+            });
+            twins.count()
+        };
+        !(*radio && same(true) == 1 && same(false) == 1)
+    });
+}
+
+/// Urządzenie w innym porcie albo po odłączeniu kabla ma nowy klucz USB.
+/// Zapisany układ dostaje go od razu, inaczej wspólne RGB pomijałoby je do
+/// następnego otwarcia układu.
+fn follow_in_layout(inventory: &Inventory) -> std::io::Result<()> {
+    use ngine_core::layout::{Element, Layout};
+    let saved = Layout::load()?;
+    let named = |part: Element| saved.slots(part).any(|slot| slot != part.into());
+    if !Element::ALL.into_iter().any(named) {
+        return Ok(());
+    }
+    let mut layout = saved.clone();
+    crate::studio::assign_instances(&mut layout, inventory);
+    if layout != saved {
+        layout.save()?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shared_usb_number_belongs_to_the_brand_that_is_sure() {
+        const SURE: Integration = Integration {
+            id: "sure",
+            ..crate::extensions::INTEGRATION
+        };
+        const GUESS: Integration = Integration {
+            id: "guess",
+            ..crate::extensions::INTEGRATION
+        };
+        let ids = |reports: &[(&'static Integration, &str)]| {
+            let report = |(entry, name): &(&'static Integration, &str)| Report {
+                entry,
+                device: DetectedDevice {
+                    kind: DeviceKind::Mouse,
+                    name: (*name).into(),
+                    instance: Some("usb".into()),
+                    shared_rgb: false,
+                },
+            };
+            let mut reports: Vec<_> = reports.iter().map(report).collect();
+            Inventory::organize(&mut reports);
+            let ids = reports.into_iter().map(|report| report.entry.id);
+            ids.collect::<Vec<_>>()
+        };
+        let sure = (&SURE, "Lamzu Atlantis");
+        let guess = (&GUESS, "Lamzu Atlantis (Genesis Zircon XIII?)");
+        let package = (&crate::extensions::INTEGRATION, "Moja mysz");
+        assert_eq!(ids(&[guess, sure, package]), ["sure"]);
+        assert_eq!(ids(&[guess, package]), ["guess"]);
+        assert_eq!(ids(&[package]), [crate::extensions::ID]);
+        assert_eq!(ids(&[guess, (&SURE, "Receiver (ME4?)")]).len(), 2);
+    }
+
+    #[test]
+    fn a_charging_mouse_and_its_receiver_are_shown_once() {
+        let names = |devices: &[(&str, &str)]| {
+            let mut reports: Vec<_> = devices
+                .iter()
+                .map(|(id, name)| Report {
+                    entry: &crate::extensions::INTEGRATION,
+                    device: DetectedDevice {
+                        kind: DeviceKind::Mouse,
+                        name: (*name).into(),
+                        instance: Some((*id).into()),
+                        shared_rgb: true,
+                    },
+                })
+                .collect();
+            Inventory::organize(&mut reports);
+            let names = reports.into_iter().map(|report| report.device.name);
+            names.collect::<Vec<_>>()
+        };
+        let cable = ("a", "Viper Ultimate (Wired)");
+        let radio = ("b", "Viper Ultimate (Wireless)");
+        assert_eq!(names(&[cable, radio]), ["Viper Ultimate (Wired)"]);
+        assert_eq!(names(&[radio]), ["Viper Ultimate (Wireless)"]);
+        assert_eq!(names(&[("a", "NK68"), ("b", "NK68 (2.4 GHz)")]), ["NK68"]);
+        // Dwie takie same myszy: nie wiadomo, do której należy odbiornik.
+        assert_eq!(names(&[cable, ("c", cable.1), radio]).len(), 3);
+        assert_eq!(names(&[cable, ("b", "Cobra Pro (Wireless)")]).len(), 2);
+    }
     #[test]
     fn device_routes_are_unique_and_have_geometry() {
         for kind in DeviceKind::ALL {

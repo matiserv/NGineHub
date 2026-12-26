@@ -11,7 +11,8 @@ use std::time::Duration;
 use serde_json::Value;
 
 const MAX_JSON: usize = 64 * 1024;
-const TIMEOUT: Duration = Duration::from_secs(2);
+/// Skan i klatki RGB. Odczyt i zapis ustawień mogą trwać dłużej.
+pub(super) const TIMEOUT: Duration = Duration::from_secs(2);
 
 pub(super) struct Process {
     session: Option<Session>,
@@ -70,9 +71,9 @@ impl Process {
         })
     }
 
-    pub(super) fn call(&mut self, request: &Value) -> io::Result<Value> {
+    pub(super) fn call(&mut self, request: &Value, timeout: Duration) -> io::Result<Value> {
         let session = self.session.as_mut().ok_or(ErrorKind::BrokenPipe)?;
-        let result = session.worker.call(request, TIMEOUT);
+        let result = session.worker.call(request, timeout);
         if result.is_err() {
             // Spóźniona odpowiedź nie może trafić do następnego żądania.
             self.session = None;

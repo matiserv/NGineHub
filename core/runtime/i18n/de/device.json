@@ -223,5 +223,12 @@
   "device.layer.fn": "Mit Fn",
   "device.general": "Weitere",
   "device.other_keys": "Tasten außerhalb der Zeichnung",
-  "device.graph_hint": "Ziehe einen Punkt im Diagramm."
+  "device.graph_hint": "Ziehe einen Punkt im Diagramm.",
+  "device.equaliser_elsewhere": "Der im Gerät gespeicherte Equalizer ist auf der Seite „Audio“.",
+  "device.open_audio": "Audio öffnen",
+  "device.no_equaliser": "Dieses Gerät hat keinen eigenen Equalizer. Nutze den Tab „Equalizer“.",
+  "device.fans.running": "FanControl läuft und steuert die Lüfter. NGineHub ändert sie nicht.",
+  "device.fans.installed": "FanControl ist installiert, läuft aber nicht. Starte es, um die Lüfter zu steuern.",
+  "device.fans.missing": "NGineHub steuert keine Lüfter. Ihre Drehzahl stellst du in FanControl ein, einem separaten kostenlosen Programm.",
+  "device.fans.get": "FanControl-Website"
 }

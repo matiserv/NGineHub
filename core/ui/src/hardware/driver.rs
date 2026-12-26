@@ -65,6 +65,7 @@ pub(super) fn editor(cx: &mut App) -> Editor {
         title: "PawnIO",
         icon: Icon::Bolt,
         kinds: &[],
+        joins: None,
         view: cx
             .new(|cx| Panel {
                 driver: Driver::new(),

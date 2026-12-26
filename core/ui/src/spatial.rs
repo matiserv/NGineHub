@@ -1,10 +1,11 @@
 //! Nawigacja klawiaturą według rzeczywistych prostokątów GPUI.
 //! Słabe referencje pozwalają usunąć kontrolki zamkniętego panelu.
 use gpui::{
-    App, Bounds, Context, Div, ElementId, EntityId, FocusHandle, KeyDownEvent, Pixels,
-    ScrollHandle, SharedString, Stateful, WeakFocusHandle, Window, canvas, prelude::*, px, rgb,
+    App, Bounds, Context, Div, ElementId, EntityId, FocusHandle, KeyDownEvent, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, ScrollHandle, SharedString, Stateful,
+    WeakFocusHandle, Window, canvas, prelude::*, px, rgb,
 };
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 
@@ -117,19 +118,130 @@ pub(crate) fn scroll(id: impl Into<SharedString>, view: Stateful<Div>) -> Scroll
     }
 }
 
+/// Miejsce na pasek przy prawej krawędzi i najkrótszy uchwyt, który da się złapać.
+const BAR: Pixels = px(12.);
+const SHORTEST: Pixels = px(32.);
+
+struct Scroll {
+    handle: Rc<ScrollHandle>,
+    /// Odległość kursora od góry uchwytu, dopóki użytkownik go trzyma.
+    held: Rc<Cell<Option<Pixels>>>,
+}
+
 impl RenderOnce for ScrollArea {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let handle = window.use_keyed_state(self.id, cx, |_, cx| {
-            let scroll = Rc::new(ScrollHandle::new());
+        let state = window.use_keyed_state(self.id, cx, |_, cx| {
+            let handle = Rc::new(ScrollHandle::new());
             if let Some(registry) = cx.try_global::<Registry>() {
                 let mut scrolls = registry.scrolls.borrow_mut();
                 scrolls.retain(|v| v.strong_count() > 0);
-                scrolls.push(Rc::downgrade(&scroll));
+                scrolls.push(Rc::downgrade(&handle));
             }
-            scroll
+            Scroll {
+                handle,
+                held: Rc::default(),
+            }
         });
-        self.view.track_scroll(handle.read(cx)).overflow_y_scroll()
+        let state = state.read(cx);
+        let bar = scrollbar(state.handle.clone(), state.held.clone());
+        self.view
+            .track_scroll(&state.handle)
+            .overflow_y_scroll()
+            .child(bar)
     }
+}
+
+/// Uchwyt paska: góra i wysokość względem widocznego obszaru.
+fn thumb(visible: Pixels, hidden: Pixels, offset: Pixels) -> Option<(Pixels, Pixels)> {
+    if hidden < px(1.) || visible <= SHORTEST {
+        return None;
+    }
+    let height = (visible * (visible / (visible + hidden))).max(SHORTEST);
+    let done = (-offset / hidden).clamp(0., 1.);
+    Some(((visible - height) * done, height))
+}
+
+/// Pasek jest dzieckiem przewijanej strony, ale rysuje się w miejscu jej okna,
+/// więc nie zmienia układu żadnej ze stron.
+fn scrollbar(handle: Rc<ScrollHandle>, held: Rc<Cell<Option<Pixels>>>) -> impl IntoElement {
+    let measured = handle.clone();
+    canvas(
+        move |_, window, _| {
+            let area = measured.bounds();
+            let hidden = measured.max_offset().y;
+            let (top, height) = thumb(area.size.height, hidden, measured.offset().y)?;
+            let track = Bounds::new(
+                gpui::point(area.right() - BAR, area.top()),
+                gpui::size(BAR, area.size.height),
+            );
+            let hitbox = window.insert_hitbox(track, gpui::HitboxBehavior::BlockMouseExceptScroll);
+            Some((hitbox, track, top, height))
+        },
+        move |_, bar, window, _| {
+            let Some((hitbox, track, top, height)) = bar else {
+                held.set(None);
+                return;
+            };
+            let active = held.get().is_some() || hitbox.is_hovered(window);
+            let width = px(if active { 8. } else { 5. });
+            let place = gpui::point(track.right() - width - px(2.), track.top() + top);
+            let shape = Bounds::new(place, gpui::size(width, height));
+            let color = rgb(if active { 0x6b7280 } else { 0x3f4550 });
+            window.paint_quad(gpui::fill(shape, color).corner_radii(width / 2.));
+
+            let hidden = handle.max_offset().y;
+            let travel = track.size.height - height;
+            let go = move |handle: &ScrollHandle, top: Pixels| {
+                let done = (top / travel).clamp(0., 1.);
+                handle.set_offset(gpui::point(handle.offset().x, -hidden * done));
+            };
+            window.on_mouse_event({
+                let (handle, held, hitbox) = (handle.clone(), held.clone(), hitbox.clone());
+                move |event: &MouseDownEvent, phase, window, cx| {
+                    let ours = phase.bubble() && event.button == MouseButton::Left;
+                    if !ours || !hitbox.is_hovered(window) {
+                        return;
+                    }
+                    let y = event.position.y - track.top();
+                    // Kliknięcie obok uchwytu przenosi go pod kursor.
+                    let inside = y >= top && y <= top + height;
+                    let grip = if inside { y - top } else { height / 2. };
+                    held.set(Some(grip));
+                    go(&handle, y - grip);
+                    cx.stop_propagation();
+                    window.refresh();
+                }
+            });
+            let mut hovered = hitbox.is_hovered(window);
+            window.on_mouse_event({
+                let held = held.clone();
+                move |event: &MouseMoveEvent, phase, window, cx| {
+                    if !phase.bubble() {
+                        return;
+                    }
+                    if let Some(grip) = held.get() {
+                        if event.pressed_button != Some(MouseButton::Left) {
+                            held.set(None);
+                        } else {
+                            go(&handle, event.position.y - track.top() - grip);
+                            cx.stop_propagation();
+                        }
+                        window.refresh();
+                    } else if hitbox.is_hovered(window) != hovered {
+                        hovered = !hovered;
+                        window.refresh();
+                    }
+                }
+            });
+            window.on_mouse_event(move |_: &MouseUpEvent, _, window, _| {
+                if held.take().is_some() {
+                    window.refresh();
+                }
+            });
+        },
+    )
+    .absolute()
+    .size_0()
 }
 
 // Priorytet ma sąsiad z tego samego rzędu lub kolumny. Używamy krawędzi
@@ -236,6 +348,16 @@ mod tests {
     fn rect(x: f32, y: f32, w: f32) -> Bounds<Pixels> {
         Bounds::new(point(px(x), px(y)), size(px(w), px(32.)))
     }
+    #[test]
+    fn thumb_shows_how_much_is_visible_and_reaches_both_ends() {
+        let at = |offset: f32| thumb(px(400.), px(400.), px(offset)).unwrap();
+        assert_eq!(at(0.), (px(0.), px(200.)));
+        assert_eq!(at(-400.), (px(200.), px(200.)));
+        assert_eq!(at(-900.).0, px(200.));
+        assert_eq!(thumb(px(400.), px(90000.), px(0.)).unwrap().1, SHORTEST);
+        assert!(thumb(px(400.), px(0.), px(0.)).is_none());
+    }
+
     #[test]
     fn keeps_rows_and_finds_wide_controls() {
         let at = rect(100., 100., 80.);

@@ -54,6 +54,11 @@ fn sample(entry: Integration) -> Integration {
         isolated: || true,
         background: None,
         startup: None,
+        // Prawdziwe zakładki połączyłyby się z silnikiem użytkownika.
+        sound: None,
+        settings: None,
+        // Baterie też czyta się z prawdziwych urządzeń.
+        batteries: None,
         mount: page,
         ..entry
     }
@@ -139,6 +144,14 @@ fn main() -> std::process::ExitCode {
         genesis::INTEGRATION,
         asus::INTEGRATION,
         corsair::INTEGRATION,
+        network::INTEGRATION,
+        wooting::INTEGRATION,
+        via::INTEGRATION,
+        roccat::INTEGRATION,
+        endorfy::INTEGRATION,
+        coolermaster::INTEGRATION,
+        msi::INTEGRATION,
+        aim::INTEGRATION,
         ngine_ui::extensions::INTEGRATION,
     ]
     .map(sample);
@@ -195,6 +208,18 @@ fn main() -> std::process::ExitCode {
             entries[2].isolated = || true;
             entries[6].detect = |_| Vec::new();
         }
+        if std::env::args().any(|arg| arg == "--gainward") {
+            entries[4].detect = entries[6].detect;
+            entries[4].mount = |tab, _, cx| device_demo::mount(&gainward::INTEGRATION, tab, cx);
+            entries[4].isolated = || true;
+            entries[6].detect = |_| Vec::new();
+        }
+        if std::env::args().any(|arg| arg == "--hyperx") {
+            entries[1].detect = entries[6].detect;
+            entries[1].mount = |tab, _, cx| device_demo::mount(&hyperngine::INTEGRATION, tab, cx);
+            entries[1].isolated = || true;
+            entries[6].detect = |_| Vec::new();
+        }
     }
     #[cfg(debug_assertions)]
     if std::env::args().nth(1).as_deref() == Some("--sdk") {
@@ -204,11 +229,20 @@ fn main() -> std::process::ExitCode {
         let sdk = entries.last_mut().unwrap();
         sdk.detect = ngine_ui::extensions::INTEGRATION.detect;
         sdk.mount = ngine_ui::extensions::INTEGRATION.mount;
-        let sample = std::path::Path::new("target/sdk/sample-light");
-        let slot = folder.path().join("NGineHub/integrations/sample-light");
-        std::fs::create_dir_all(&slot).unwrap();
-        for name in ["integration.json", "provider.exe"] {
-            std::fs::copy(sample.join(name), slot.join(name)).unwrap();
+        sdk.batteries = ngine_ui::extensions::INTEGRATION.batteries;
+        let samples = [
+            ("target/sdk", "sample-light"),
+            ("target/sdk", "sample-mouse"),
+            // Paczka bez programu niczego nie kompiluje.
+            ("sdk", "sample-device"),
+        ];
+        for (from, sample) in samples {
+            let source = std::path::Path::new(from).join(sample);
+            let slot = folder.path().join("NGineHub/integrations").join(sample);
+            std::fs::create_dir_all(&slot).unwrap();
+            for file in std::fs::read_dir(source).unwrap().flatten() {
+                std::fs::copy(file.path(), slot.join(file.file_name())).unwrap();
+            }
         }
     }
     #[cfg(debug_assertions)]
@@ -222,10 +256,10 @@ fn main() -> std::process::ExitCode {
             entry.rgb = None;
         }
         // Jak w programie: wspólna strona, a na niej zakładki marki.
-        entries[0].mount = |tab, nav, cx| {
-            if tab == Some("audio") {
-                return steelngine::preview(tab, nav, cx);
-            }
+        entries[0].sound = Some(steelngine::preview_sound);
+        entries[0].settings = Some(steelngine::preview_settings);
+        entries[0].batteries = Some(|_| Box::new(device_demo::batteries));
+        entries[0].mount = |tab, _, cx| {
             let editors = steelngine::preview_editors(cx);
             ngine_ui::device_panel::mount_with(
                 &steelngine::INTEGRATION,

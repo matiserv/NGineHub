@@ -33,6 +33,8 @@ pub struct Wanted {
     pub music: AtomicBool,
     pub stats: AtomicBool,
     pub stop: AtomicBool,
+    /// Odczytaj listę urządzeń od razu.
+    pub devices: AtomicBool,
 }
 
 pub fn spawn(wanted: Arc<Wanted>, events: Sender<Event>) -> JoinHandle<()> {
@@ -41,9 +43,13 @@ pub fn spawn(wanted: Arc<Wanted>, events: Sender<Event>) -> JoinHandle<()> {
         let mut now = Snapshot::default();
         let (mut player, mut monitor) = (None, None);
         for turn in 0u32.. {
-            if turn.is_multiple_of(5) {
+            // Wracające słuchawki mają się pojawić od razu, a nie po chwili.
+            let asked = wanted.devices.swap(false, Relaxed);
+            if asked || turn.is_multiple_of(2) {
                 now.outputs = wasapi::outputs().unwrap_or_default();
                 now.inputs = wasapi::inputs().unwrap_or_default();
+            }
+            if asked || turn.is_multiple_of(5) {
                 now.gg_running = system::gg_running();
                 now.unknown = crate::devices::unknown();
             }
@@ -65,6 +71,9 @@ pub fn spawn(wanted: Arc<Wanted>, events: Sender<Event>) -> JoinHandle<()> {
             for _ in 0..10 {
                 if wanted.stop.load(Relaxed) {
                     return;
+                }
+                if wanted.devices.load(Relaxed) {
+                    break;
                 }
                 thread::sleep(Duration::from_millis(100));
             }

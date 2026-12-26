@@ -1,0 +1,259 @@
+//! AimNgine: myszy Lamzu, Pulsar i Endgame Gear. Ustawienia trafiają do
+//! pamięci urządzenia.
+
+mod catalog;
+mod protocols;
+
+use std::sync::Arc;
+
+use catalog::{Link, Model, Protocol};
+use ngine_core::{
+    adapters::{HardwareSnapshot, UsbDescription, UsbInstance},
+    device::Connection,
+    protocols::compx::CompxMouse,
+    t,
+};
+use ngine_ui::{
+    DetectedDevice, DeviceKind, Integration,
+    catalogue::Listed,
+    device_panel::{self, Device},
+    icons::Icon,
+};
+use protocols::{
+    Family,
+    battery::{Endgame4k, Pro, Sonix},
+    endgame::Endgame,
+    lamzu::Lamzu,
+};
+
+pub const INTEGRATION: Integration = Integration {
+    id: "aim",
+    name: "AimNgine",
+    vendor: "Lamzu, Pulsar, Endgame Gear",
+    icon: Icon::Mouse,
+    accent: 0xb6e35a,
+    description: || t!("aim.summary"),
+    devices: &[DeviceKind::Mouse],
+    detect: |scan| {
+        recognise(scan.usb_descriptions())
+            .iter()
+            .map(Recognised::detected)
+            .collect()
+    },
+    mount: |tab, _, cx| device_panel::mount(&INTEGRATION, connected, tab, cx),
+    startup: None,
+    rgb: None,
+    input_profiles: false,
+    game_events: false,
+    sound: None,
+    settings: None,
+    batteries: Some(|_| Box::new(|| ngine_ui::ask_batteries(connected()))),
+    artwork: &[],
+    background: None,
+    isolated: || false,
+};
+
+/// Modele do listy w `checked.md`. Kabel i odbiornik to jeden wpis.
+pub fn catalogue() -> Vec<Listed> {
+    let mut names = Vec::new();
+    catalog::MODELS
+        .iter()
+        .filter(|model| {
+            let new = !names.contains(&model.name);
+            names.push(model.name);
+            new
+        })
+        .map(|model| {
+            let mut same = catalog::MODELS.iter().filter(|m| m.name == model.name);
+            let supported = same.any(|m| !matches!(m.protocol, Protocol::RecognisedOnly));
+            Listed::unchecked(DeviceKind::Mouse, model.name, supported)
+        })
+        .collect()
+}
+
+struct Recognised<'a> {
+    model: &'static Model,
+    device: &'a UsbDescription,
+}
+
+/// Mysz podłączona kablem i jej odbiornik to jedno urządzenie. Zostaje kabel.
+fn recognise(devices: &[UsbDescription]) -> Vec<Recognised<'_>> {
+    let mut found: Vec<_> = devices.iter().filter_map(Recognised::new).collect();
+    let cables: Vec<_> = found
+        .iter()
+        .filter(|device| device.model.link == Link::Cable)
+        .map(|device| device.model.name)
+        .collect();
+    for name in cables {
+        let receiver = found
+            .iter()
+            .position(|device| device.model.link == Link::Receiver && device.model.name == name);
+        if let Some(index) = receiver {
+            found.remove(index);
+        }
+    }
+    found
+}
+
+impl<'a> Recognised<'a> {
+    fn new(device: &'a UsbDescription) -> Option<Self> {
+        let UsbInstance { vid, pid, .. } = device.usb;
+        let model = Model::find(vid, pid, &device.product)?;
+        Some(Self { model, device })
+    }
+
+    fn connect(&self) -> Option<Arc<dyn Connection>> {
+        let usb = self.device.usb.clone();
+        let cable = self.model.link == Link::Cable;
+        Some(match self.model.protocol {
+            Protocol::Compx(models, layout) => {
+                let UsbInstance { vid, pid, id } = usb;
+                Arc::new(CompxMouse::new(models, vid, pid, id).with_layout(*layout))
+            }
+            Protocol::Lamzu(lowest, highest, highest_dpi) => {
+                let rates = (lowest, highest);
+                connection(Lamzu { rates, highest_dpi }, usb)
+            }
+            Protocol::Endgame(sensor) => connection(Endgame(sensor), usb),
+            Protocol::SonixBattery => connection(Sonix { cable }, usb),
+            Protocol::ProBattery => connection(Pro, usb),
+            Protocol::Endgame4kBattery => connection(Endgame4k, usb),
+            Protocol::RecognisedOnly => return None,
+        })
+    }
+
+    fn detected(&self) -> DetectedDevice {
+        DetectedDevice {
+            kind: DeviceKind::Mouse,
+            name: self.model.name.into(),
+            instance: Some(self.device.usb.id.clone()),
+            shared_rgb: false,
+        }
+    }
+
+    fn device(&self) -> Device {
+        Device {
+            lights: None,
+            note: String::new(),
+            kind: DeviceKind::Mouse,
+            name: self.model.name.into(),
+            instance: self.device.usb.id.clone(),
+            connection: self.connect(),
+        }
+    }
+}
+
+fn connection<F: Family>(family: F, usb: UsbInstance) -> Arc<dyn Connection> {
+    Arc::new(protocols::Device { family, usb })
+}
+
+fn connected() -> Vec<Device> {
+    recognise(HardwareSnapshot::default().usb_descriptions())
+        .iter()
+        .map(Recognised::device)
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    fn usb(vid: u16, pid: u16, product: &str, id: &str) -> UsbDescription {
+        UsbDescription {
+            usb: UsbInstance {
+                vid,
+                pid,
+                id: id.into(),
+            },
+            product: product.into(),
+            serial: String::new(),
+        }
+    }
+
+    fn names(devices: &[UsbDescription]) -> Vec<&str> {
+        let found = recognise(devices);
+        found.iter().map(|device| device.model.name).collect()
+    }
+
+    #[test]
+    fn a_number_shared_with_other_brands_needs_the_product_name() {
+        for pid in [0xfa7b, 0xfa7c] {
+            assert!(names(&[usb(0x25a7, pid, "2.4G Receiver", "a")]).is_empty());
+            let lamzu = [usb(0x25a7, pid, "LAMZU ATLANTIS", "a")];
+            assert_eq!(names(&lamzu), ["Lamzu Atlantis"]);
+            assert!(recognise(&lamzu)[0].connect().is_some());
+            // Tego samego układu z Pulsara nikt nie opisał numerem modelu.
+            let pulsar = [usb(0x25a7, pid, "Pulsar X2 Wireless", "a")];
+            assert_eq!(names(&pulsar), ["Pulsar X2 Wireless"]);
+            assert!(recognise(&pulsar)[0].connect().is_none());
+        }
+    }
+
+    #[test]
+    fn mice_of_other_brands_and_update_modes_are_left_alone() {
+        let strangers = [
+            // CRDRAKO, Attack Shark i Vancer pod wspólnym numerem producenta.
+            (0x373e, 0x006a),
+            (0x373e, 0x0046),
+            (0x373e, 0x0066),
+            // Tryby aktualizacji Lamzu.
+            (0x37b0, 0x0002),
+            (0x37b0, 0x0004),
+            (0x37b0, 0x0008),
+            (0x37b0, 0x000a),
+            // Scyrox i Dark Project.
+            (0x3554, 0xf517),
+            (0x3554, 0xf53d),
+        ];
+        for (vid, pid) in strangers {
+            assert!(names(&[usb(vid, pid, "Mouse", "a")]).is_empty(), "{pid:x}");
+        }
+    }
+
+    #[test]
+    fn a_charging_mouse_and_its_receiver_are_one_device() {
+        let devices = [
+            usb(0x37b0, 0x0010, "LAMZU INCA 8K Receiver", "receiver"),
+            usb(0x37b0, 0x0009, "LAMZU INCA 8K", "cable"),
+        ];
+        let found = recognise(&devices);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].device.usb.id, "cable");
+        assert_eq!(names(&devices[..1]), ["Lamzu Inca 8K"]);
+    }
+
+    #[test]
+    fn only_mice_without_a_known_protocol_have_no_connection() {
+        for model in catalog::MODELS {
+            let product = model.only_if_named.unwrap_or_default();
+            let devices = [usb(model.vid, model.pid, product, "a")];
+            let found = recognise(&devices);
+            assert_eq!(found[0].model.name, model.name);
+            let recognised = matches!(model.protocol, Protocol::RecognisedOnly);
+            assert_eq!(found[0].connect().is_none(), recognised, "{}", model.name);
+        }
+    }
+
+    #[test]
+    fn every_number_appears_once() {
+        let mut seen = HashSet::new();
+        for model in catalog::MODELS {
+            let key = (model.vid, model.pid, model.only_if_named);
+            assert!(seen.insert(key), "{:04x}:{:04x}", model.vid, model.pid);
+        }
+    }
+
+    #[test]
+    fn one_answer_points_to_one_model() {
+        for model in catalog::MODELS {
+            let Protocol::Compx(models, _) = model.protocol else {
+                continue;
+            };
+            let mut seen = HashSet::new();
+            for mid in models.iter().flat_map(|model| model.mids) {
+                assert!(seen.insert(mid), "{} {mid:02x}", model.name);
+            }
+        }
+    }
+}

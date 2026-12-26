@@ -9,24 +9,12 @@ use crate::panel::Panel;
 use crate::widgets::*;
 
 pub fn page(panel: &Panel, cx: &mut Cx) -> AnyElement {
-    let autostart = panel.state.autostart;
     column()
         .gap_4()
-        .child(heading(
-            ngine_core::t!("steel.panel.app"),
-            ngine_core::t!("steel.program.intro"),
-        ))
+        .child(heading("SteelNgine", ngine_core::t!("steel.program.intro")))
         .child(
             card(ngine_core::t!("steel.program.engine"))
                 .child(hint(ngine_core::t!("steel.program.background")))
-                .child(switch(
-                    "autostart",
-                    ngine_core::t!("steel.program.startup"),
-                    ngine_core::t!("steel.program.hidden"),
-                    autostart,
-                    cx,
-                    move |panel, _| panel.send(Command::Autostart(!autostart)),
-                ))
                 .child(div().flex().child(button(
                     "quit",
                     ngine_core::t!("steel.program.stop"),
@@ -36,8 +24,19 @@ pub fn page(panel: &Panel, cx: &mut Cx) -> AnyElement {
                 )))
                 .child(hint(ngine_core::t!("steel.program.restore"))),
         )
+        .child(super::power::page(panel, cx))
+        .child(
+            card("SteelSeries Sonar")
+                .child(hint(ngine_core::t!("steel.program.sonar_info")))
+                .child(div().flex().child(button(
+                    "import",
+                    ngine_core::t!("steel.program.import"),
+                    true,
+                    cx,
+                    |panel, _| panel.send(Command::ImportSonar),
+                ))),
+        )
         .child(devices(panel, cx))
-        .child(effect(panel, cx))
         .into_any_element()
 }
 

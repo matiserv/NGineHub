@@ -74,6 +74,7 @@ Apex Pro TKL 2023 (`1628`) i Gen 3 (`1642`) przyjmują obraz tym samym polecenie
 - **Mikrofon i wyciszenie.** Przy zmianie wejścia lub zamykaniu silnika program mógł odciszyć urządzenie wcześniej wyciszone przez użytkownika. Odciszenie wymaga teraz potwierdzenia, że przed zmianą mikrofon był otwarty. Błąd odczytu stanu zachowuje wyciszenie. Ikona rozróżnia blokadę sprzętową, wyciszenie w aplikacji i oczekiwanie na przycisk rozmowy.
 - **Odczyty HID.** Ucięty raport mógł połączyć nowe bajty z końcówką poprzedniej odpowiedzi. Dekodery sprawdzają faktyczną długość i wymagane pola. Stacje przewodowe pomijają bezprzewodowy stan połączenia. Ikona pokazuje poziomy baterii słuchawek i myszy z raportów oraz ładowanie. Brak baterii w słuchawkach przewodowych nie oznacza rozłączenia.
 - **Wybór urządzenia.** Zgodny numer interfejsu nie wystarcza już do wysłania komendy producenta na standardową kolekcję klawiszy multimedialnych. Pętle odczytu zaległych raportów kończą się po najwyżej 32 próbach, żeby ciągły ruch urządzenia nie blokował poleceń.
+- **Powrót słuchawek.** Silnik prosił stację lub odbiornik o oddanie pokrętła ChatMix tylko raz, przy starcie. Teraz prosi też po powrocie słuchawek do zasięgu i po uśpieniu komputera, pół sekundy po ostatnim połączeniu, więc seria krótkich rozłączeń daje jedno polecenie. Odłączone wyjście silnik poznaje po błędzie miernika i otwiera je od nowa, zamiast czytać błąd jako ciszę. Słuchawki lub mikrofon w innym porcie USB dostają w Windows nowy identyfikator. Wybór przechodzi na niego sam, gdy stary wpis zniknął i pasuje dokładnie jedno urządzenie. **Odśwież urządzenia** w mikserze robi to samo na żądanie. Ponowną prośbę o pokrętło sprawdzają testy bez sprzętu. Zachowania stacji po wyłączeniu słuchawek nie opisuje żadne znane źródło.
 - **Praca w tle.** Odłączone urządzenia przestały podtrzymywać animacje RGB i odczyty klawiatury na ich potrzeby. Renderowanie OLED uwzględnia obecność i możliwości modelu. Analiza widma czeka, gdy nikt jej nie potrzebuje. Zmiany ograniczają zbędną pracę bez ustalania z góry oszczędności CPU.
 - **Zamykanie i ustawienia.** `steelngine-engine.exe --quit` wysyła żądanie przez IPC i czeka do 10 sekund na zamknięcie połączenia. Brak aktywnego silnika jest poprawnym wynikiem. Błąd zasobnika i awaria wątku silnika kończą działanie drugiej strony. Plik `steelngine.json` usuwa konflikt z LifeNgine. Starsza konfiguracja musi zawierać obiekty `channels` i `mic`.
 
@@ -112,7 +113,7 @@ Na sprzęcie warto sprawdzić zmianę USB na odbiornik radiowy, odłączenie pod
 
 ## Karty urządzeń w hubie
 
-- Klawiatura i mysz prowadzą do makr i profili gier. Na karcie słuchawek są też miks, korektor i mikrofon. Przełącznik Audio nadal decyduje, czy moduł ma działać. Instalację osobnych korektorów można wywołać z edytowanego kanału.
+- Klawiatura i mysz prowadzą do makr i profili gier. Miks, korektor i mikrofon są na wspólnej stronie Audio. Przełącznik Audio nadal decyduje, czy moduł ma działać. Instalację osobnych korektorów można wywołać z edytowanego kanału.
 - W obsługiwanych modelach karta OLED otwiera ekran wybranej klawiatury lub stacji. W samodzielnym panelu nadal można zmienić ekran w edytorze.
 - Lista wsparcia numeruje identyczne myszy według klucza egzemplarza i pokazuje obie rodziny słuchawek. Dane sterownika i światła tych samych słuchawek są jednym wpisem.
 

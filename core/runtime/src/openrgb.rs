@@ -74,7 +74,9 @@ mod foreign;
 #[cfg(windows)]
 mod managed;
 mod modes;
+mod msi;
 use modes::Mode;
+pub use msi::has_msi_rgb_board;
 #[cfg(windows)]
 mod package;
 #[cfg(windows)]
@@ -119,10 +121,12 @@ pub enum Family {
     Gainward,
     Razer,
     Asus,
+    Msi,
+    CoolerMaster,
 }
 
 impl Family {
-    pub const COUNT: usize = 4;
+    pub const COUNT: usize = 6;
 
     /// Płyty główne, karty graficzne i pamięć.
     pub fn has_parts(self) -> bool {
@@ -197,7 +201,10 @@ impl Session {
                     eprintln!("OpenRGB: {why}");
                     StartError::Server
                 })?;
-            if family == Family::Gigabyte {
+            if matches!(
+                family,
+                Family::Gigabyte | Family::Msi | Family::CoolerMaster
+            ) {
                 zones::restore_private_sizes(endpoint).map_err(|why| {
                     eprintln!("OpenRGB ARGB: {why}");
                     StartError::Server
@@ -375,11 +382,11 @@ fn permitted(family: Family, device: &Controller) -> bool {
                 .iter()
                 .any(|vid| location.contains(&format!("vid_{vid:04x}")))
     });
-    // Aura na SMBus lub w ACPI i obudowy dysków ROG są poza własną sesją
-    // z tego samego powodu: pomyłka może tam uszkodzić sprzęt.
+    // Aura na SMBus lub w ACPI, układ SuperIO płyt MSI i obudowy dysków ROG są
+    // poza własną sesją z tego samego powodu: pomyłka może tam uszkodzić sprzęt.
     const GPU: u32 = 2;
     const STORAGE: u32 = 10;
-    let risky = family == Family::Asus
+    let risky = matches!(family, Family::Asus | Family::Msi)
         && device.kind != GPU
         && (device.kind == STORAGE || !location.starts_with("hid"));
     !native && !risky
@@ -558,7 +565,7 @@ impl Details {
         Found {
             zones: self.led_zones(),
             positions: self.positions,
-            paintable: modes::paintable(&self.modes),
+            paintable: modes::streams_colors(&self.device.vendor, &self.modes),
             has_effects: self.modes.len() > 1 || self.modes.iter().any(Mode::has_brightness),
             device: self.device,
         }
@@ -1367,6 +1374,11 @@ mod tests {
         assert!(asus(&device("ASUS", "TUF RTX", "I2C: 1", 2)));
         assert!(!asus(&device("ASUS", "PRIME", "I2C: 1", 0)));
         assert!(!asus(&device("ASUS", "ROG Arion", "HID: x", 10)));
+        let msi = |d: &Controller| permitted(Family::Msi, d);
+        assert!(msi(&device("MSI", "B550 TOMAHAWK", "HID: x", 0)));
+        assert!(msi(&device("MSI", "RTX 3080 Suprim X", "I2C: 1", 2)));
+        assert!(!msi(&device("MSI", "MSI-RGB", "0x4E", 0)));
+        assert!(!msi(&device("SteelSeries", "MSI Laptop", "HID: x", 5)));
     }
 
     #[test]

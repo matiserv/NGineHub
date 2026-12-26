@@ -95,7 +95,7 @@ podaje. Dla takich wartości program pokazuje to, co sam ostatnio zapisał w tym
 
 - Bez kliknięcia zapisu program nie zmienia ustawień. Światła i ekrany modeli niesprawdzonych
   włączasz osobno albo raz dla wszystkich: zakładka **Program**, „Steruj nowymi modelami od razu”.
-- Pokrętło ChatMix program przejmuje tylko przy włączonym module Audio.
+- Pokrętło ChatMix program przejmuje tylko przy włączonym module Audio. Po powrocie słuchawek przejmuje je ponownie.
 - Urządzeniom, których nie zna, nie wysyła niczego. Widać je w zakładce **Program**.
 
 - **Słuchawki (56):** Arctis 1 Wireless, Arctis 1 Wireless Cyberpunk 2077, Arctis 1 Wireless

@@ -1,19 +1,39 @@
-//! Ilustracje stanowiska. Jeden canvas na urządzenie, bez tekstur i osobnych
-//! elementów interfejsu dla klawiszy, diod czy łopatek wentylatora.
+//! Ilustracje stanowiska. Obudowa większości urządzeń to gotowy obraz z `art`,
+//! a na płótnie nad nim powstaje tylko to, co świeci. Klawiatura, podkładka,
+//! pasek i pamięć są w całości na płótnie, bo obracają się albo mają wiele diod.
 use gpui::{
-    AnyElement, Bounds, IntoElement, PathBuilder, Pixels, Point, Styled, Window, canvas, fill,
-    linear_color_stop, linear_gradient, point, px, rgb, size,
+    AnyElement, Bounds, IntoElement, ObjectFit, ParentElement, PathBuilder, Pixels, Point, Styled,
+    StyledImage, Window, canvas, div, fill, img, linear_color_stop, linear_gradient, point, px,
+    rgb, size,
 };
 use ngine_core::layout::Element;
 use std::f32::consts::TAU;
 
-const BLACK: u32 = 0x090c10;
-const GLASS: u32 = 0x151a21;
-const BODY: u32 = 0x242b34;
-const STEEL: u32 = 0x414c5b;
-const EDGE: u32 = 0x606d7e;
-const SILVER: u32 = 0xa2afbf;
-const GOLD: u32 = 0xc4985a;
+use crate::artwork::vector;
+
+const BLACK: u32 = 0x0b0b0c;
+const GLASS: u32 = 0x141517;
+const BODY: u32 = 0x2b2c2f;
+const STEEL: u32 = 0x4b4c50;
+const EDGE: u32 = 0x6e7075;
+const GOLD: u32 = 0xb08a48;
+
+/// Obudowa bez świateł. Proporcje jak w `dimensions`.
+fn base(element: Element) -> Option<&'static str> {
+    Some(match element {
+        Element::Mouse => include_str!("../art/mouse.svg"),
+        Element::Headset => include_str!("../art/headset.svg"),
+        Element::Microphone => include_str!("../art/microphone.svg"),
+        Element::Monitor => include_str!("../art/monitor.svg"),
+        Element::Case => include_str!("../art/case.svg"),
+        Element::Motherboard => include_str!("../art/motherboard.svg"),
+        Element::Gpu => include_str!("../art/gpu.svg"),
+        Element::Fan => include_str!("../art/fan.svg"),
+        Element::Speakers => include_str!("../art/speakers.svg"),
+        Element::Wheel => include_str!("../art/wheel.svg"),
+        Element::Keyboard | Element::Mousepad | Element::Ram | Element::Strip => return None,
+    })
+}
 
 /// Ilustracja bez podpisu i bez własnego obszaru interakcji. Kolor w formacie RRGGBB.
 pub fn device(element: Element, width: f32, height: f32, accent: u32) -> AnyElement {
@@ -30,7 +50,23 @@ pub(crate) fn illuminated(
     keys: Option<Box<KeyGrid>>,
     strip: Option<[u32; 24]>,
 ) -> AnyElement {
-    canvas(
+    let (width, height) = (width.max(0.0), height.max(0.0));
+    // Koło ma zostać kołem także w niekwadratowym polu.
+    let fit = if element == Element::Wheel {
+        ObjectFit::Contain
+    } else {
+        ObjectFit::Fill
+    };
+    let picture = base(element).map(|source| {
+        let (w, h) = dimensions(element);
+        // Obraz powstaje w swoich proporcjach, więc rozciąganie go nie mnoży.
+        let wide = width.max(height * w / h);
+        img(vector(source, wide, wide * h / w))
+            .object_fit(fit)
+            .absolute()
+            .size_full()
+    });
+    let lights = canvas(
         |_, _, _| (),
         move |bounds: Bounds<Pixels>, _, window, _| {
             let (w, h) = dimensions(element);
@@ -84,10 +120,16 @@ pub(crate) fn illuminated(
             }
         },
     )
-    .w(px(width.max(0.0)))
-    .h(px(height.max(0.0)))
-    .flex_none()
-    .into_any_element()
+    .absolute()
+    .size_full();
+    div()
+        .relative()
+        .w(px(width))
+        .h(px(height))
+        .flex_none()
+        .children(picture)
+        .child(lights)
+        .into_any_element()
 }
 
 // Wymiary rysunków w lokalnych współrzędnych przed dopasowaniem do stanowiska.
@@ -124,6 +166,11 @@ struct Art<'a> {
 
 type Rect = [f32; 4]; // x, y, szerokość, wysokość
 
+fn darker(color: u32) -> u32 {
+    let channel = |shift: u32| (((color >> shift) & 255) * 68 / 100) << shift;
+    channel(16) | channel(8) | channel(0)
+}
+
 impl Art<'_> {
     fn project(&self, x: f32, y: f32) -> (Pixels, Pixels) {
         let (x, y) = (px(x * self.sx), px(y * self.sy));
@@ -158,13 +205,15 @@ impl Art<'_> {
         self.window.paint_quad(shape);
     }
 
-    fn disc(&mut self, x: f32, y: f32, r: f32, color: u32) {
-        let center = self.at(x, y);
-        let radius = px(r * self.scale);
-        let origin = point(center.x - radius, center.y - radius);
-        let bounds = Bounds::new(origin, size(radius * 2.0, radius * 2.0));
-        self.window
-            .paint_quad(fill(bounds, rgb(color)).corner_radii(radius));
+    /// Świecący pierścień. Idzie za obrazem także wtedy, gdy ten jest rozciągnięty.
+    fn ring(&mut self, x: f32, y: f32, r: f32, width: f32, color: u32) {
+        let points: Vec<_> = (0..=48)
+            .map(|step| {
+                let (s, c) = (TAU * step as f32 / 48.0).sin_cos();
+                (x + r * c, y + r * s)
+            })
+            .collect();
+        self.line(&points, width, color);
     }
 
     fn path(&mut self, path: PathBuilder, color: u32) {
@@ -203,9 +252,9 @@ impl Art<'_> {
     }
 
     fn keyboard(&mut self) {
-        self.panel([0.0, 0.0, 220.0, 50.0], 5.0, STEEL, GLASS, EDGE);
-        self.rect([2.0, 2.0, 216.0, 45.0], 3.0, BLACK);
-        self.rect([9.0, 47.0, 202.0, 1.5], 0.75, self.led);
+        self.panel([0.0, 0.0, 220.0, 50.0], 3.2, STEEL, BODY, EDGE);
+        self.rect([2.4, 2.6, 215.2, 44.0], 1.8, GLASS);
+        self.rect([9.0, 47.8, 202.0, 0.9], 0.45, self.led);
         if self.scale < 0.4 {
             for row in 0..3 {
                 for col in 0..12 {
@@ -281,231 +330,111 @@ impl Art<'_> {
         } else {
             STEEL
         };
-        self.rect([x, y, w, 5.6], 1.25, color);
         if self.scale > 0.73 {
-            self.rect(
-                [x + 1.7, y + 1.2, (w - 3.4).min(3.0), 1.4],
-                0.5,
-                if lit { self.led } else { self.tint(45) },
-            );
+            // Światło wychodzi spod kapturka, a jego wierzch zostaje ciemniejszy.
+            self.rect([x, y, w, 5.8], 1.0, color);
+            self.rect([x + 0.5, y + 0.3, w - 1.0, 4.7], 0.8, darker(color));
+        } else {
+            self.rect([x, y, w, 5.6], 1.0, color);
         }
     }
 
     fn mouse(&mut self) {
-        self.panel([1.0, 0.5, 28.0, 49.0], 13.5, STEEL, BLACK, EDGE);
-        self.rect([3.0, 20.0, 24.0, 27.0], 12.0, self.led);
-        self.panel([2.5, 16.0, 25.0, 29.0], 11.0, STEEL, BODY, BODY);
-        self.rect([14.2, 1.0, 1.6, 15.0], 0.8, BLACK);
-        self.rect([11.5, 6.0, 7.0, 13.0], 3.5, BLACK);
-        self.rect([13.0, 7.5, 4.0, 9.5], 2.0, self.led);
-        self.rect([13.0, 21.0, 4.0, 3.0], 1.5, EDGE);
-        self.line(&[(11.0, 34.0), (15.0, 37.5), (19.0, 34.0)], 2.0, self.led);
-        self.rect([0.5, 17.0, 1.8, 6.0], 0.8, SILVER);
+        for x in [13.4, 15.8] {
+            self.rect([x, 7.6, 0.8, 8.4], 0.4, self.led);
+        }
+        self.ring(15.0, 36.0, 1.9, 0.75, self.led);
     }
 
     fn mousepad(&mut self) {
-        self.rect([0.0, 0.0, 340.0, 100.0], 12.0, self.led);
-        self.panel([2.0, 2.0, 336.0, 96.0], 10.0, BODY, GLASS, self.tint(40));
-        for x in [9.0, 17.0, 25.0] {
-            self.line(&[(x, 87.0), (x + 17.0, 70.0)], 2.0, STEEL);
-        }
-        self.rect([11.0, 2.0, 23.0, 9.0], 3.0, BLACK);
-        self.rect([16.0, 5.0, 6.0, 2.0], 1.0, self.led);
+        self.rect([0.0, 0.0, 340.0, 100.0], 9.0, self.led);
+        self.rect([1.6, 1.6, 336.8, 96.8], 7.6, BLACK);
+        self.panel([3.0, 3.0, 334.0, 94.0], 6.4, 0x38393c, 0x202123, BODY);
+        self.rect([22.0, 0.0, 30.0, 6.0], 2.0, BLACK);
+        self.rect([24.0, 1.2, 26.0, 3.6], 1.4, STEEL);
+        self.rect([33.0, 2.4, 8.0, 1.2], 0.6, self.led);
     }
 
     fn headset(&mut self) {
-        for (inset, width, color) in [(0.0, 8.0, EDGE), (0.0, 5.0, BODY), (7.0, 3.0, STEEL)] {
-            let mut band = PathBuilder::stroke(px(width * self.scale));
-            band.move_to(self.at(6.0 + inset, 39.0));
-            band.cubic_bezier_to(
-                self.at(54.0 - inset, 39.0),
-                self.at(1.0 + inset, -6.0 + inset),
-                self.at(59.0 - inset, -6.0 + inset),
-            );
-            self.path(band, color);
+        for x in [5.0, 54.2] {
+            self.rect([x, 38.0, 0.8, 14.8], 0.4, self.led);
         }
-        for (cup, pad, rail) in [(1.0, 13.0, 4.0), (45.0, 39.0, 53.0)] {
-            self.panel([pad, 33.0, 8.0, 26.0], 4.0, BODY, BLACK, STEEL);
-            self.panel([cup, 31.0, 14.0, 29.0], 6.5, STEEL, GLASS, EDGE);
-            self.rect([rail, 36.0, 3.0, 18.0], 1.5, self.led);
-        }
-        self.line(
-            &[(8.0, 54.0), (11.0, 61.0), (19.0, 66.0), (27.0, 66.0)],
-            2.5,
-            SILVER,
-        );
-        self.rect([23.0, 63.0, 12.0, 6.0], 3.0, STEEL);
-        self.disc(31.5, 66.0, 1.4, self.led);
+        self.rect([24.2, 65.4, 1.4, 1.4], 0.7, self.led);
     }
 
     fn microphone(&mut self) {
-        self.rect([12.0, 40.0, 6.0, 17.0], 2.0, STEEL);
-        self.panel([1.0, 54.0, 28.0, 5.0], 2.5, EDGE, BODY, EDGE);
-        let mut arm = PathBuilder::stroke(px(3.0 * self.scale));
-        arm.move_to(self.at(2.0, 24.0));
-        arm.line_to(self.at(2.0, 34.0));
-        arm.cubic_bezier_to(self.at(28.0, 34.0), self.at(2.0, 49.0), self.at(28.0, 49.0));
-        arm.line_to(self.at(28.0, 24.0));
-        self.path(arm, EDGE);
-        self.panel([5.0, 0.5, 20.0, 40.0], 10.0, STEEL, GLASS, EDGE);
-        self.rect([7.0, 2.5, 16.0, 22.0], 8.0, self.led);
-        for i in 0..5 {
-            self.rect([7.0, 8.0 + 3.0 * i as f32, 16.0, 1.5], 0.75, self.tint(22));
-        }
-        self.rect([5.5, 24.0, 19.0, 2.0], 1.0, BLACK);
-        self.disc(15.0, 32.0, 4.0, EDGE);
-        self.disc(15.0, 32.0, 2.8, BODY);
-        self.disc(15.0, 30.0, 0.8, self.led);
+        self.rect([6.0, 24.8, 18.0, 0.9], 0.45, self.led);
+        self.ring(15.0, 32.0, 3.25, 0.5, self.led);
     }
 
     fn monitor(&mut self) {
-        self.panel([89.0, 76.0, 22.0, 22.0], 2.0, BLACK, EDGE, STEEL);
-        self.panel([62.0, 94.0, 76.0, 5.0], 2.5, EDGE, BODY, EDGE);
-        self.panel([0.0, 0.0, 200.0, 85.0], 5.0, BODY, BLACK, EDGE);
-        self.panel([3.0, 3.0, 194.0, 76.0], 2.0, GLASS, self.tint(52), BLACK);
-        // Warstwy gór i zachodzące słońce zastępują zewnętrzną tapetę.
-        self.disc(140.0, 40.0, 23.0, self.tint(45));
-        self.disc(140.0, 40.0, 18.0, self.led);
+        // Tapeta w kolorze światła: dwie skośne smugi na ciemnym tle.
+        let area = self.bounds([1.6, 1.6, 196.8, 77.6]);
+        let gradient = linear_gradient(
+            115.0,
+            linear_color_stop(rgb(self.tint(48)), 0.0),
+            linear_color_stop(rgb(self.tint(6)), 0.85),
+        );
+        self.window
+            .paint_quad(fill(area, gradient).corner_radii(px(1.2 * self.scale)));
         self.polygon(
-            &[
-                (4.0, 59.0),
-                (48.0, 23.0),
-                (83.0, 48.0),
-                (102.0, 38.0),
-                (148.0, 62.0),
-                (196.0, 33.0),
-                (196.0, 78.0),
-                (4.0, 78.0),
-            ],
-            self.tint(26),
+            &[(98.0, 1.6), (142.0, 1.6), (96.0, 79.2), (52.0, 79.2)],
+            self.tint(30),
         );
         self.polygon(
-            &[
-                (4.0, 52.0),
-                (38.0, 67.0),
-                (66.0, 48.0),
-                (121.0, 70.0),
-                (169.0, 48.0),
-                (196.0, 60.0),
-                (196.0, 78.0),
-                (4.0, 78.0),
-            ],
-            GLASS,
+            &[(150.0, 1.6), (164.0, 1.6), (118.0, 79.2), (104.0, 79.2)],
+            self.tint(58),
         );
-        self.rect([84.0, 81.0, 32.0, 1.8], 0.9, self.led);
-        self.disc(191.0, 82.0, 1.0, SILVER);
+        self.rect([82.0, 83.4, 36.0, 1.0], 0.5, self.led);
     }
 
     fn case(&mut self) {
-        for x in [8.0, 92.0] {
-            self.rect([x, 211.0, 20.0, 8.0], 2.0, STEEL);
-        }
-        self.panel([0.0, 0.0, 120.0, 215.0], 6.0, STEEL, BODY, EDGE);
-        // Szyba pozostawia miejsce na oddzielne elementy płyty, GPU i chłodzenia.
-        self.panel([5.0, 16.0, 107.0, 193.0], 4.0, GLASS, BLACK, EDGE);
-        self.rect([114.0, 12.0, 3.0, 190.0], 1.5, self.led);
-        self.rect([10.0, 6.0, 34.0, 4.0], 2.0, GLASS);
-        for x in [66.0, 80.0] {
-            self.rect([x, 6.0, 10.0, 4.0], 1.0, BLACK);
-        }
-        self.disc(103.0, 8.0, 5.0, self.led);
-        self.disc(103.0, 8.0, 3.0, BODY);
-        for y in [22.0, 203.0] {
-            for x in [11.0, 106.0] {
-                self.disc(x, y, 1.8, EDGE);
-            }
-        }
-        for y in [43.0, 50.0, 57.0, 64.0, 71.0, 78.0] {
-            self.rect([88.0, y, 16.0, 2.5], 1.0, BODY);
-        }
-        self.rect([10.0, 184.0, 96.0, 2.0], 1.0, self.tint(60));
-        self.rect([13.0, 191.0, 21.0, 7.0], 2.0, BODY);
+        self.rect([114.0, 12.6, 2.0, 190.0], 1.0, self.led);
+        self.rect([6.0, 183.6, 105.0, 1.0], 0.5, self.tint(70));
+        self.ring(103.0, 8.0, 3.6, 0.9, self.led);
     }
 
     fn motherboard(&mut self) {
-        self.panel([0.0, 0.0, 80.0, 80.0], 3.0, BODY, GLASS, EDGE);
-        self.panel([3.0, 5.0, 15.0, 35.0], 2.0, STEEL, BODY, EDGE);
-        self.rect([20.0, 4.0, 31.0, 7.0], 1.5, STEEL);
-        self.line(&[(6.0, 29.0), (14.0, 21.0), (14.0, 10.0)], 2.5, self.led);
-        self.panel([22.0, 16.0, 28.0, 23.0], 2.0, EDGE, BODY, SILVER);
-        self.rect([25.0, 18.5, 22.0, 18.0], 2.0, BLACK);
-        self.panel([28.0, 21.0, 16.0, 13.0], 1.5, SILVER, EDGE, SILVER);
-        for x in [55.0, 60.0, 65.0, 70.0] {
-            self.rect([x, 6.0, 3.5, 38.0], 1.0, STEEL);
-            self.rect([x, 9.0, 1.7, 32.0], 0.8, BLACK);
-        }
-        for y in [51.0, 61.0, 71.0] {
-            self.rect([6.0, y, 39.0, 4.0], 0.7, EDGE);
-            self.rect([9.0, y + 1.0, 33.0, 2.0], 0.5, BLACK);
-        }
-        self.panel([52.0, 51.0, 22.0, 23.0], 2.0, STEEL, BODY, EDGE);
-        for y in [55.0, 60.0, 65.0] {
-            self.line(&[(56.0, y + 5.0), (69.0, y)], 2.0, self.led);
-        }
+        self.line(
+            &[(6.6, 33.0), (6.6, 24.0), (15.4, 15.2), (15.4, 7.0)],
+            0.9,
+            self.led,
+        );
+        self.line(&[(53.6, 71.4), (72.8, 53.0)], 1.0, self.led);
+        self.line(&[(58.0, 72.6), (73.6, 57.6)], 0.6, self.led);
     }
 
     fn gpu(&mut self) {
-        self.rect([12.0, 23.0, 37.0, 6.0], 0.5, GOLD);
-        self.rect([2.0, 0.0, 3.0, 30.0], 1.0, SILVER);
-        self.panel([4.0, 1.0, 85.0, 25.0], 4.0, STEEL, GLASS, EDGE);
         for x in [18.0, 46.0, 74.0] {
-            self.rotor(x, 13.5, 11.5);
+            self.ring(x, 13.5, 11.5, 0.5, self.led);
         }
+        self.rect([32.0, 25.0, 28.0, 0.7], 0.35, self.led);
     }
 
     fn ram(&mut self) {
-        self.rect([0.5, 4.0, 6.0, 52.0], 0.5, GOLD);
-        self.rect([0.0, 32.0, 4.0, 2.0], 0.0, BLACK);
-        self.panel([3.0, 1.0, 11.5, 58.0], 2.0, STEEL, GLASS, EDGE);
-        self.rect([10.5, 3.0, 3.5, 54.0], 1.75, self.led);
-        for i in 0..6 {
-            self.rect([5.0, 6.0 + i as f32 * 8.0, 4.0, 6.0], 0.5, BLACK);
+        self.rect([0.8, 4.0, 5.0, 52.0], 0.3, GOLD);
+        self.rect([0.0, 31.0, 3.4, 1.8], 0.0, GLASS);
+        self.panel([2.6, 1.0, 11.8, 58.0], 1.0, STEEL, BODY, EDGE);
+        for y in [7.0, 39.0] {
+            self.rect([4.6, y, 4.2, 14.0], 0.6, 0x232426);
         }
+        self.rect([10.2, 1.8, 3.6, 56.4], 1.2, BLACK);
+        self.rect([10.9, 2.6, 2.2, 54.8], 1.1, self.led);
     }
 
     fn fan(&mut self) {
-        self.panel([0.0, 0.0, 30.0, 30.0], 4.0, STEEL, BODY, EDGE);
-        for x in [3.0, 27.0] {
-            for y in [3.0, 27.0] {
-                self.disc(x, y, 1.2, BLACK);
-            }
-        }
-        self.rotor(15.0, 15.0, 13.0);
-    }
-
-    fn rotor(&mut self, x: f32, y: f32, r: f32) {
-        self.disc(x, y, r, self.led);
-        self.disc(x, y, r * 0.83, BLACK);
-        if r * self.scale >= 6.0 {
-            let mut blades = PathBuilder::fill();
-            let center = self.at(x, y);
-            for i in 0..7 {
-                let angle = TAU * i as f32 / 7.0;
-                let polar = |offset: f32, length: f32| {
-                    let (s, c) = (angle + offset).sin_cos();
-                    let radius = px(r * length * self.scale);
-                    point(center.x + radius * c, center.y + radius * s)
-                };
-                blades.move_to(polar(0.0, 0.21));
-                blades.curve_to(polar(0.43, 0.76), polar(0.7, 0.45));
-                blades.curve_to(polar(-0.15, 0.71), polar(0.14, 0.83));
-                blades.line_to(polar(-0.33, 0.21));
-                blades.close();
-            }
-            self.path(blades, self.tint(37));
-        }
-        self.disc(x, y, r * 0.27, EDGE);
-        self.disc(x, y, r * 0.18, BODY);
+        self.ring(15.0, 15.0, 13.2, 0.8, self.led);
     }
 
     fn strip(&mut self) {
-        self.panel([0.0, 0.0, 240.0, 10.0], 4.0, BODY, BLACK, EDGE);
+        self.panel([0.0, 0.0, 240.0, 10.0], 2.4, STEEL, GLASS, STEEL);
+        self.rect([2.4, 2.0, 235.2, 6.0], 1.6, BLACK);
         let count = (24.0 * self.sx).clamp(6.0, 24.0).round() as usize;
         let step = 232.0 / count as f32;
         for i in 0..count {
             self.rect(
-                [4.0 + i as f32 * step, 2.0, step * 0.76, 6.0],
-                1.5,
+                [4.0 + i as f32 * step, 2.8, step * 0.86, 4.4],
+                1.2,
                 self.strip
                     .map_or(self.led, |colors| colors[i * 23 / (count - 1)]),
             );
@@ -514,45 +443,36 @@ impl Art<'_> {
 
     fn speakers(&mut self) {
         for x in [9.5, 30.5] {
-            self.panel([x - 9.0, 2.0, 18.0, 56.0], 4.0, STEEL, GLASS, EDGE);
-            self.disc(x, 14.0, 5.0, BLACK);
-            self.disc(x, 14.0, 2.7, EDGE);
             for y in [28.0, 44.0] {
-                self.disc(x, y, 7.0, self.led);
-                self.disc(x, y, 5.7, BLACK);
-                self.disc(x, y, 3.0, STEEL);
+                self.ring(x, y, 6.8, 0.55, self.led);
             }
+            self.rect([x - 1.8, 53.4, 3.6, 0.7], 0.35, self.led);
         }
     }
 
     fn wheel(&mut self) {
-        for (r, color) in [(39.0, EDGE), (37.5, BODY), (29.0, STEEL), (27.5, BLACK)] {
-            self.disc(40.0, 40.0, r, color);
-        }
-        self.rect([36.5, 1.5, 7.0, 10.5], 1.0, self.led);
-        self.polygon(
-            &[
-                (8.0, 31.0),
-                (72.0, 31.0),
-                (68.0, 45.0),
-                (50.0, 51.0),
-                (46.0, 71.0),
-                (34.0, 71.0),
-                (30.0, 51.0),
-                (12.0, 45.0),
-            ],
-            STEEL,
-        );
-        self.disc(40.0, 40.0, 15.0, EDGE);
-        self.disc(40.0, 40.0, 13.0, BODY);
-        self.disc(40.0, 40.0, 9.0, BLACK);
-        for x in [18.0, 62.0] {
-            self.disc(x, 36.0, 2.6, self.led);
-            self.disc(x, 43.0, 2.6, BLACK);
-        }
+        self.rect([39.0, 1.6, 2.0, 6.6], 0.4, self.led);
         for i in 0..5 {
-            self.disc(31.0 + i as f32 * 4.5, 21.0, 1.4, self.led);
+            self.rect([30.8 + i as f32 * 3.9, 23.7, 2.8, 1.2], 0.4, self.led);
         }
-        self.rect([38.0, 56.0, 4.0, 9.0], 2.0, BLACK);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_picture_has_the_proportions_of_its_drawing() {
+        for element in Element::ALL {
+            let Some(source) = base(element) else {
+                continue;
+            };
+            let (_, rest) = source.split_once("viewBox=\"0 0 ").unwrap();
+            let (size, _) = rest.split_once('"').unwrap();
+            let (w, h) = size.split_once(' ').unwrap();
+            let (w, h): (f32, f32) = (w.parse().unwrap(), h.parse().unwrap());
+            assert_eq!((w / 10., h / 10.), dimensions(element), "{element:?}");
+        }
     }
 }

@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use async_channel::Sender;
 use gpui::App;
 use ngine_core::adapters::HardwareSnapshot;
-use ngine_core::device::{Connection, Error, Setting, Settings};
+use ngine_core::device::{Battery, Connection, Error, Setting, Settings};
 use ngine_core::t;
 use ngine_ui::device_panel::{Device, Lights};
 
@@ -59,6 +59,28 @@ pub fn connected(cx: &App) -> Vec<Device> {
             }
         })
         .collect()
+}
+
+/// Hub zna stan na bieżąco, więc nie trzeba o niego pytać sprzętu.
+pub fn batteries(cx: &App) -> ngine_ui::Collect {
+    let hub = cx.try_global::<crate::Session>();
+    let devices = hub.map_or(&[][..], |session| &session.0.read(cx).devices);
+    let readings: Vec<_> = devices
+        .iter()
+        .filter(|device| device.ready())
+        .filter_map(|device| {
+            Some(ngine_ui::Reading {
+                kind: device.model.kind.into(),
+                name: device.model.name.to_owned(),
+                instance: device.target.instance.to_string(),
+                battery: Battery {
+                    percent: device.state.battery?,
+                    charging: Some(device.state.charge == Charge::Charging),
+                },
+            })
+        })
+        .collect();
+    Box::new(move || readings)
 }
 
 fn lights(lights: &crate::devices::Lights) -> Lights {

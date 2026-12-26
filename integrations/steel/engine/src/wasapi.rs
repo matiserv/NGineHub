@@ -5,16 +5,19 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
 use steelngine_core::Device;
-use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
-use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
+use windows::Win32::Devices::FunctionDiscovery::{
+    PKEY_Device_DeviceDesc, PKEY_Device_FriendlyName,
+};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, PROPERTYKEY, WAIT_OBJECT_0};
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::{
     AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
     AUDCLNT_STREAMFLAGS_EVENTCALLBACK, AUDCLNT_STREAMFLAGS_LOOPBACK,
-    AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, DEVICE_STATE_ACTIVE, EDataFlow, ERole,
-    IAudioCaptureClient, IAudioClient, IAudioClient3, IAudioRenderClient, IMMDevice,
-    IMMDeviceEnumerator, MMDeviceEnumerator, WAVEFORMATEX, WAVEFORMATEXTENSIBLE,
-    WAVEFORMATEXTENSIBLE_0, eCapture, eCommunications, eConsole, eMultimedia, eRender,
+    AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, DEVICE_STATE_ACTIVE, DEVICE_STATE_NOTPRESENT,
+    EDataFlow, ERole, IAudioCaptureClient, IAudioClient, IAudioClient3, IAudioRenderClient,
+    IMMDevice, IMMDeviceEnumerator, IMMEndpoint, MMDeviceEnumerator, WAVEFORMATEX,
+    WAVEFORMATEXTENSIBLE, WAVEFORMATEXTENSIBLE_0, eCapture, eCommunications, eConsole, eMultimedia,
+    eRender,
 };
 use windows::Win32::Media::KernelStreaming::WAVE_FORMAT_EXTENSIBLE;
 use windows::Win32::Media::Multimedia::KSDATAFORMAT_SUBTYPE_IEEE_FLOAT;
@@ -84,6 +87,53 @@ pub fn outputs() -> Result<Vec<Device>> {
 
 pub fn inputs() -> Result<Vec<Device>> {
     list(eCapture)
+}
+
+/// Ten sam sprzęt w innym porcie USB dostaje w Windows nowy identyfikator.
+/// Zwraca go, o ile stary zniknął, a pasujące urządzenie jest dokładnie jedno.
+pub fn successor(id: &str) -> Option<String> {
+    unsafe {
+        let devices = enumerator().ok()?;
+        let old = devices.GetDevice(&HSTRING::from(id)).ok()?;
+        if old.GetState().ok()? != DEVICE_STATE_NOTPRESENT {
+            return None;
+        }
+        let flow = old.cast::<IMMEndpoint>().ok()?.GetDataFlow().ok()?;
+        let hardware = hardware(&old).ok()?;
+        let active = devices.EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE).ok()?;
+        let mut same = (0..active.GetCount().ok()?)
+            .filter_map(|index| active.Item(index).ok())
+            .filter(|device| self::hardware(device).is_ok_and(|name| name == hardware));
+        let found = same.next()?;
+        same.next().is_none().then(|| id_of(&found).ok()).flatten()
+    }
+}
+
+/// Nazwa sprzętu zapisana przy samym wyjściu. Zwykła nazwa interfejsu znika
+/// z Windows razem z odłączonym urządzeniem.
+const HARDWARE_NAME: PROPERTYKEY = PROPERTYKEY {
+    fmtid: GUID::from_u128(0xb3f8fa53_0004_438e_9003_51a46e139bfc),
+    pid: 6,
+};
+
+/// Rodzaj złącza i nazwa sprzętu, bez numeru dopisanego przez Windows.
+fn hardware(device: &IMMDevice) -> Result<(String, String)> {
+    unsafe {
+        let store = device.OpenPropertyStore(STGM_READ)?;
+        let kind = store.GetValue(&PKEY_Device_DeviceDesc)?.to_string();
+        let name = store.GetValue(&HARDWARE_NAME)?.to_string();
+        ensure!(!name.is_empty(), "urządzenie nie ma nazwy");
+        Ok((kind, without_number(&name).to_owned()))
+    }
+}
+
+/// Drugi egzemplarz sterownika nazywa się na przykład „2- Arctis Nova”.
+fn without_number(name: &str) -> &str {
+    let rest = name.trim_start_matches(|c: char| c.is_ascii_digit());
+    match rest.strip_prefix('-') {
+        Some(plain) if rest.len() < name.len() => plain.trim_start(),
+        _ => name,
+    }
 }
 
 fn is_virtual(name: &str) -> bool {
@@ -352,6 +402,29 @@ pub fn set_default(id: &str, role: Role) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_same_hardware_is_recognised_in_another_port() {
+        let plain = "Arctis Nova Pro Wireless";
+        assert_eq!(without_number("2- Arctis Nova Pro Wireless"), plain);
+        assert_eq!(without_number("12-Arctis Nova Pro Wireless"), plain);
+        assert_eq!(without_number(plain), plain);
+        assert_eq!(without_number("7.1 Headset"), "7.1 Headset");
+        assert_eq!(without_number("- Dziwna nazwa"), "- Dziwna nazwa");
+    }
+
+    #[test]
+    #[ignore = "Odczyt listy urządzeń dźwiękowych tego komputera"]
+    fn a_present_output_keeps_its_identifier() {
+        init_thread();
+        for device in outputs().unwrap() {
+            assert_eq!(successor(&device.id), None, "{}", device.name);
+        }
+        // Na przykład: STEELNGINE_ID="{0.0.0.00000000}.{…}" stary wpis słuchawek.
+        if let Ok(id) = std::env::var("STEELNGINE_ID") {
+            eprintln!("{id} → {:?}", successor(&id));
+        }
+    }
 
     #[test]
     fn cables_are_told_from_real_outputs() {

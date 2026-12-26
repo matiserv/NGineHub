@@ -8,6 +8,7 @@ use std::time::Duration;
 use gpui::{AnyElement, AnyView, App, Context, Entity, IntoElement, Render, Window, prelude::*};
 use ngine_core::{
     device::{Connection, Error, Origin, Setting, Settings, Topic, Value},
+    fans::{self, FanControl},
     lights::Shape,
     t,
 };
@@ -77,12 +78,47 @@ pub struct Editor {
     pub icon: Icon,
     /// Rodzaje urządzeń, przy których pokazać zakładkę. Pusta lista: wszystkie.
     pub kinds: &'static [DeviceKind],
+    /// Temat, do którego edytor należy. Jeśli urządzenie ma takie ustawienia,
+    /// obie rzeczy stoją na jednej zakładce zamiast na dwóch podobnych.
+    pub joins: Option<Topic>,
     pub view: AnyView,
 }
 
 impl Editor {
     fn suits(&self, kind: Option<DeviceKind>) -> bool {
         self.kinds.is_empty() || kind.is_none_or(|kind| self.kinds.contains(&kind))
+    }
+}
+
+/// Ustawione na czas montowania strony zostawia na niej jeden temat.
+pub(crate) struct Only(pub Option<Topic>);
+impl gpui::Global for Only {}
+
+/// Które ustawienia pokazuje strona.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum Range {
+    #[default]
+    All,
+    /// Korektor ma wspólna strona Audio.
+    WithoutEqualiser,
+    Only(Topic),
+}
+
+impl Range {
+    fn now(cx: &App) -> Self {
+        match cx.try_global::<Only>().and_then(|only| only.0) {
+            Some(topic) => Self::Only(topic),
+            None if cx.has_global::<crate::sound::Present>() => Self::WithoutEqualiser,
+            None => Self::All,
+        }
+    }
+
+    fn shows(self, topic: Topic) -> bool {
+        match self {
+            Self::All => true,
+            Self::WithoutEqualiser => topic != Topic::Equaliser,
+            Self::Only(only) => topic == only,
+        }
     }
 }
 
@@ -138,6 +174,7 @@ pub fn mount_from(
             current: 0,
             editors: editors.into(),
             editor: 0,
+            range: Range::now(cx),
         };
         page.reload(cx);
         page.watch_notes(cx);
@@ -163,6 +200,7 @@ struct Page {
     editors: Rc<[Editor]>,
     /// Zakładka edytora, gdy żadne urządzenie nie jest podłączone.
     editor: usize,
+    range: Range,
 }
 
 impl Page {
@@ -181,8 +219,14 @@ impl Page {
             .map(|device| {
                 let key = light::key(&device);
                 let place = places.iter().find(|place| place.key == key).cloned();
-                let artwork = artwork::find(self.integration.artwork, device.kind, &device.name);
-                cx.new(|cx| Panel::new(device, artwork, self.editors.clone(), place, cx))
+                let artwork = artwork::choose(
+                    self.integration.artwork,
+                    device.kind,
+                    &device.name,
+                    Some(&device.instance),
+                );
+                let (editors, range) = (self.editors.clone(), self.range);
+                cx.new(|cx| Panel::new(device, artwork, editors, range, place, cx))
             })
             .collect();
         self.current = self
@@ -367,6 +411,7 @@ struct Panel {
     busy: bool,
     tab: Option<Tab>,
     editors: Rc<[Editor]>,
+    range: Range,
     /// Miejsce wskazane na rysunku.
     picked: Option<Target>,
     fn_layer: bool,
@@ -377,6 +422,8 @@ struct Panel {
     shown: bool,
     width: f32,
     confirming_reset: bool,
+    /// Znane tylko na stronie płyty i karty graficznej, po sprawdzeniu w tle.
+    fan_control: Option<FanControl>,
     controls: Controls<Self>,
 }
 
@@ -398,6 +445,7 @@ impl Panel {
         device: Device,
         artwork: Option<&'static Artwork>,
         editors: Rc<[Editor]>,
+        range: Range,
         place: Option<Place>,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -410,16 +458,21 @@ impl Panel {
             busy: false,
             tab: place.as_ref().and_then(|place| place.tab),
             editors,
+            range,
             picked: place.and_then(|place| place.picked),
             fn_layer: false,
             grabbed: None,
             shown: true,
             width: 0.,
             confirming_reset: false,
+            fan_control: None,
             controls: Controls::new(cx),
         };
         panel.read(cx);
         panel.animate(cx);
+        if matches!(panel.device.kind, DeviceKind::Motherboard | DeviceKind::Gpu) {
+            panel.watch_fan_control(cx);
+        }
         panel
     }
 
@@ -457,6 +510,27 @@ impl Panel {
                     return;
                 };
                 pause = if moving { FRAME } else { STILL };
+            }
+        })
+        .detach();
+    }
+
+    /// Program można zainstalować albo włączyć przy otwartej stronie.
+    fn watch_fan_control(&self, cx: &mut Context<Self>) {
+        cx.spawn(async move |panel, cx| {
+            loop {
+                let Ok(shown) = panel.read_with(cx, |panel, _| panel.shown) else {
+                    return;
+                };
+                if shown {
+                    let found = cx.background_spawn(async { fans::detect() }).await;
+                    let _ = panel.update(cx, |panel, cx| {
+                        if panel.fan_control.replace(found) != Some(found) {
+                            cx.notify();
+                        }
+                    });
+                }
+                cx.background_executor().timer(NOTES).await;
             }
         })
         .detach();
@@ -555,7 +629,7 @@ impl Panel {
         format!("{}-{part}", self.light.key)
     }
 
-    fn tabs(&self) -> Vec<(Tab, &'static str, Icon, &'static str)> {
+    fn topics(&self) -> Vec<Topic> {
         let mut topics: Vec<Topic> = self.draft.iter().fold(Vec::new(), |mut all, draft| {
             all.extend(draft.edited.topics().into_iter().map(|(topic, _)| topic));
             all
@@ -569,16 +643,35 @@ impl Panel {
             topics.push(Topic::Lighting);
         }
         topics.sort();
-        let topics = topics
-            .into_iter()
-            .map(|topic| (Tab::Topic(topic), topic.title(), view::icon(topic), ""));
+        topics
+    }
+
+    fn own_editors(&self) -> impl Iterator<Item = (usize, &Editor)> {
+        let whole = !matches!(self.range, Range::Only(_));
+        let editors = self.editors.iter().enumerate();
+        editors.filter(move |(_, editor)| whole && editor.suits(Some(self.device.kind)))
+    }
+
+    /// Edytory, które stoją na zakładce tego tematu.
+    fn joined(&self, topic: Topic) -> Vec<AnyView> {
+        self.own_editors()
+            .filter(|(_, editor)| editor.joins == Some(topic))
+            .map(|(_, editor)| editor.view.clone())
+            .collect()
+    }
+
+    fn tabs(&self) -> Vec<(Tab, &'static str, Icon, &'static str)> {
+        let mut topics = self.topics();
+        topics.retain(|topic| self.range.shows(*topic));
         let editors = self
-            .editors
-            .iter()
-            .enumerate()
-            .filter(|(_, editor)| editor.suits(Some(self.device.kind)))
+            .own_editors()
+            .filter(|(_, editor)| editor.joins.is_none_or(|topic| !topics.contains(&topic)))
             .map(|(n, editor)| (Tab::Editor(n), editor.title, editor.icon, ""));
-        topics.chain(editors).collect()
+        topics
+            .iter()
+            .map(|topic| (Tab::Topic(*topic), topic.title(), view::icon(*topic), ""))
+            .chain(editors)
+            .collect()
     }
 
     fn current_tab(&self) -> Option<Tab> {

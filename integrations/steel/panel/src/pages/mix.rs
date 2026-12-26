@@ -4,9 +4,9 @@ use gpui::{
     AnyElement, Bounds, IntoElement, ParentElement, PathBuilder, Pixels, SharedString, Styled,
     canvas, div, point, prelude::FluentBuilder, px, rgb,
 };
+use steelngine_core::Health;
 use steelngine_core::cable::{self, Use};
 use steelngine_core::config::{Channel, ChatMixSource, Config, program_key};
-use steelngine_core::{Command, Health};
 
 use crate::link;
 use crate::panel::Panel;
@@ -67,17 +67,6 @@ pub fn page(panel: &Panel, cx: &mut Cx) -> AnyElement {
         .child(programs(panel, cx))
         .child(behaviour(panel, cx))
         .child(wires(panel, cx))
-        .child(
-            card("SteelSeries Sonar")
-                .child(hint(ngine_core::t!("steel.program.sonar_info")))
-                .child(div().flex().child(button(
-                    "import",
-                    ngine_core::t!("steel.program.import"),
-                    true,
-                    cx,
-                    |panel, _| panel.send(Command::ImportSonar),
-                ))),
-        )
         .into_any_element()
 }
 
@@ -643,6 +632,26 @@ fn output(panel: &Panel, cx: &mut Cx) -> gpui::Div {
             cx,
             |panel, id, cx| panel.edit(cx, |c| c.channels.output = id),
         ))
+        .child(
+            row()
+                .justify_between()
+                .gap_3()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(hint(ngine_core::t!("steel.mix.refresh_hint"))),
+                )
+                .child(button(
+                    "refresh-devices",
+                    ngine_core::t!("steel.mix.refresh"),
+                    true,
+                    cx,
+                    |panel, _| {
+                        panel.with_engine(|link| link.send(steelngine_core::Command::Refresh))
+                    },
+                )),
+        )
         .children(match &panel.state.channels {
             Health::Failed(error) => Some(warning(error.clone())),
             _ => None,

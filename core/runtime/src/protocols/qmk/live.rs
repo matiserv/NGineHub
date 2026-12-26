@@ -2,31 +2,52 @@
 //! polecenia trwałego zapisu tu nie ma. Vial przyjmuje kolor każdej diody,
 //! a VIA tylko jeden kolor całej klawiatury.
 
-use super::{Firmware, GET_LIGHTING, Light, Port, SET_LIGHTING, Taken, turn, via_rgb, vial_rgb};
-use super::{hue_and_saturation, request, to_via_effect, vial_effects};
+use super::keymap::{self, Lamp};
+use super::port::{Port, SET_LIGHTING, request};
+use super::wire::{Field, Wire};
+use super::{Firmware, Light, Taken, hue_and_saturation, turn, vial_effects, vial_rgb};
 use crate::config::Rgb;
 use crate::device::Error;
 use crate::keys::KEYS;
 use crate::lights::Output;
 use crate::live::Frame;
 
-const GET_KEYCODE: u8 = 0x04;
-const LED_COUNT: u8 = 0x43;
-const LED_INFO: u8 = 0x44;
 const SET_LEDS: u8 = 0x42;
 /// Tyle diod mieści jeden raport.
 const LEDS_IN_REPORT: usize = 9;
-/// Dioda poza klawiszami, na przykład pod obudową.
-const NO_KEY: u8 = 0xff;
 
 type Hsv = [u8; 3];
+
+/// Skąd wziąć kolor każdej diody.
+pub(super) enum Leds {
+    /// Kod HID klawisza przy każdej diodzie.
+    ByKey(Vec<u8>),
+    /// Strefa klatki o tym samym numerze. Tyle jest diod.
+    InOrder(usize),
+}
+
+impl Leds {
+    pub(super) fn by_key(firmware: Firmware, port: &mut dyn Port) -> Result<Self, Error> {
+        match firmware {
+            Firmware::Vial => keys_by_led(port).map(Self::ByKey),
+            _ => Self::in_order(firmware, port),
+        }
+    }
+
+    /// Przez VIA cała klawiatura świeci jednym kolorem.
+    pub(super) fn in_order(firmware: Firmware, port: &mut dyn Port) -> Result<Self, Error> {
+        match firmware {
+            Firmware::Vial => Ok(Self::InOrder(keymap::lamp_count(port)?.into())),
+            _ => Ok(Self::InOrder(1)),
+        }
+    }
+}
 
 pub(super) struct Live<P: Port> {
     firmware: Firmware,
     port: P,
     instance: String,
-    /// Kod HID klawisza przy każdej diodzie. Pusta lista w VIA.
-    leds: Vec<u8>,
+    leds: Leds,
     brightest: u8,
     /// Kolory, które klawiatura już ma. Wysyłamy tylko zmiany.
     shown: Vec<Hsv>,
@@ -35,15 +56,21 @@ pub(super) struct Live<P: Port> {
 }
 
 impl<P: Port> Live<P> {
-    pub(super) fn new(firmware: Firmware, mut port: P, instance: String) -> Result<Self, Error> {
+    pub(super) fn new(
+        firmware: Firmware,
+        mut port: P,
+        instance: String,
+        leds: fn(Firmware, &mut dyn Port) -> Result<Leds, Error>,
+    ) -> Result<Self, Error> {
         let brightest = firmware.brightest(&mut port)?;
-        let leds = match firmware {
-            Firmware::Vial if !vial_effects(&mut port)?.contains(&vial_rgb::DIRECT) => {
-                return Err(Error::Unavailable);
-            }
-            Firmware::Vial => keys_by_led(&mut port)?,
-            Firmware::Via => Vec::new(),
+        let takes_colours = match firmware.wire() {
+            Some(wire) => wire.has_colour(),
+            None => vial_effects(&mut port)?.contains(&vial_rgb::DIRECT),
         };
+        if !takes_colours {
+            return Err(Error::Unavailable);
+        }
+        let leds = leds(firmware, &mut port)?;
         Ok(Self {
             firmware,
             port,
@@ -72,44 +99,45 @@ impl<P: Port> Live<P> {
             taken.insert(self.instance.clone(), own);
         }
         // Zapis jest wcześniej, bo błąd może przyjść już po zmianie trybu.
-        match self.firmware {
-            Firmware::Vial => {
+        match self.firmware.wire() {
+            Some(wire) => {
+                let effect = [wire.sent_effect(live), 0];
+                wire.set(&mut self.port, Field::Effect, effect)
+            }
+            None => {
                 let light = Light {
                     effect: live,
                     ..shown
                 };
                 self.firmware.set(&mut self.port, light)
             }
-            Firmware::Via => self.set_via(via_rgb::EFFECT, &[to_via_effect(live)]),
         }
-    }
-
-    fn set_via(&mut self, id: u8, value: &[u8]) -> Result<(), Error> {
-        let packet = [&[SET_LIGHTING, via_rgb::CHANNEL, id], value].concat();
-        self.port.exchange(request(&packet)).map(drop)
     }
 
     fn colours(&self, frame: &Frame) -> Vec<Hsv> {
         let colour = |rgb: Option<Rgb>| hsv(rgb.unwrap_or_default(), self.brightest);
-        match self.firmware {
-            Firmware::Vial => self
-                .leds
-                .iter()
-                .map(|key| colour(frame.key(*key)))
+        match &self.leds {
+            Leds::ByKey(keys) => keys.iter().map(|key| colour(frame.key(*key))).collect(),
+            Leds::InOrder(count) => (0..*count)
+                .map(|n| colour(frame.zones.get(n).copied()))
                 .collect(),
-            Firmware::Via => vec![colour(frame.zones.first().copied())],
         }
     }
 
     fn show(&mut self, colours: &[Hsv]) -> Result<(), Error> {
-        if self.firmware == Firmware::Via {
-            if self.shown != colours {
-                let [hue, saturation, value] = colours[0];
-                self.set_via(via_rgb::COLOUR, &[hue, saturation])?;
-                self.set_via(via_rgb::BRIGHTNESS, &[value])?;
-            }
-            return Ok(());
+        match self.firmware.wire() {
+            Some(_) if self.shown == colours => Ok(()),
+            Some(wire) => self.show_whole(wire, colours[0]),
+            None => self.show_leds(colours),
         }
+    }
+
+    fn show_whole(&mut self, wire: Wire, [hue, saturation, value]: Hsv) -> Result<(), Error> {
+        wire.set(&mut self.port, Field::Colour, [hue, saturation])?;
+        wire.set(&mut self.port, Field::Brightness, [value, 0])
+    }
+
+    fn show_leds(&mut self, colours: &[Hsv]) -> Result<(), Error> {
         for (number, leds) in colours.chunks(LEDS_IN_REPORT).enumerate() {
             let first = number * LEDS_IN_REPORT;
             if self.shown.get(first..first + leds.len()) == Some(leds) {
@@ -169,22 +197,12 @@ fn hsv(colour: Rgb, brightest: u8) -> Hsv {
 /// Diodę opisuje klawisz z pierwszej warstwy. Diody bez znanego klawisza, czyli
 /// Fn, multimedia i podświetlenie obudowy, biorą kolor od najbliższego.
 fn keys_by_led(port: &mut dyn Port) -> Result<Vec<u8>, Error> {
-    let reply = port.exchange(request(&[GET_LIGHTING, LED_COUNT]))?;
-    let count = u16::from_le_bytes([reply[2], reply[3]]);
-    // Opis diody firmware wybiera tylko młodszym bajtem numeru.
-    if !(1..=256).contains(&count) {
-        return Err(Error::UnexpectedReply);
-    }
+    const LAYER: u8 = 0;
     let mut leds = Vec::new();
-    for led in 0..count {
-        let reply = port.exchange(request(&[GET_LIGHTING, LED_INFO, led as u8, 0]))?;
-        let [x, y, _, row, column] = [2, 3, 4, 5, 6].map(|offset| reply[offset]);
-        let key = if row == NO_KEY {
-            None
-        } else {
-            const LAYER: u8 = 0;
-            let reply = port.exchange(request(&[GET_KEYCODE, LAYER, row, column]))?;
-            key(u16::from_be_bytes([reply[4], reply[5]]))
+    for Lamp { x, y, key: place } in keymap::lamps(port)? {
+        let key = match place {
+            Some((row, column)) => key(keymap::read_key(port, LAYER, row, column)?),
+            None => None,
         };
         leds.push(((x, y), key));
     }
@@ -220,7 +238,8 @@ fn distance((x, y): (u8, u8), (other_x, other_y): (u8, u8)) -> u32 {
 mod tests {
     use super::*;
     use crate::device::{Setting, Value};
-    use crate::protocols::qmk::{REPORT, Report, SAVE_LIGHTING, forget_stale, read, write};
+    use crate::protocols::qmk::port::{GET_KEYCODE, GET_LIGHTING, REPORT, Report, SAVE_LIGHTING};
+    use crate::protocols::qmk::{forget_stale, read, write};
     use std::cell::RefCell;
     use std::rc::Rc;
 
@@ -275,11 +294,11 @@ mod tests {
                         reply[2..4].copy_from_slice(&[first, 0]);
                     }
                 }
-                (Firmware::Vial, GET_LIGHTING, LED_COUNT) => reply[2] = 11,
-                (Firmware::Vial, GET_LIGHTING, LED_INFO) => {
+                (Firmware::Vial, GET_LIGHTING, 0x43) => reply[2] = 11,
+                (Firmware::Vial, GET_LIGHTING, 0x44) => {
                     let led = request[2];
                     let info = match led {
-                        10 => [22, 60, 2, NO_KEY, NO_KEY],
+                        10 => [22, 60, 2, 0xff, 0xff],
                         _ => [led * 20, 0, 4, 0, led],
                     };
                     reply[2..7].copy_from_slice(&info);
@@ -305,12 +324,12 @@ mod tests {
                         value: request[7],
                     };
                 }
-                (Firmware::Via, GET_LIGHTING, via_rgb::CHANNEL) => {
+                (Firmware::Via, GET_LIGHTING, 3) => {
                     let light = board.light;
                     let value = match request[2] {
-                        via_rgb::BRIGHTNESS => [light.value, 0],
-                        via_rgb::EFFECT => [super::super::to_via_effect(light.effect), 0],
-                        via_rgb::SPEED => [light.speed, 0],
+                        1 => [light.value, 0],
+                        2 => [Wire::MATRIX.sent_effect(light.effect), 0],
+                        3 => [light.speed, 0],
                         _ => [light.hue, light.saturation],
                     };
                     reply[3..5].copy_from_slice(&value);
@@ -324,7 +343,7 @@ mod tests {
 
     fn live(board: &Shared, instance: &str) -> Live<Shared> {
         let firmware = board.0.borrow().firmware;
-        Live::new(firmware, board.clone(), instance.into()).unwrap()
+        Live::new(firmware, board.clone(), instance.into(), Leds::by_key).unwrap()
     }
 
     fn sent(board: &Shared) -> Vec<Report> {
@@ -459,7 +478,12 @@ mod tests {
     fn firmware_without_the_live_mode_is_left_alone() {
         let board = board(Firmware::Vial);
         board.0.borrow_mut().direct = false;
-        let lights = Live::new(Firmware::Vial, board.clone(), "vial old".into());
+        let lights = Live::new(
+            Firmware::Vial,
+            board.clone(),
+            "vial old".into(),
+            Leds::by_key,
+        );
         assert_eq!(lights.err(), Some(Error::Unavailable));
         assert!(sent(&board).is_empty());
     }
@@ -481,6 +505,23 @@ mod tests {
         assert_eq!(starts(&packets), [[0x07, 0x41], [0x09, 0], [0x07, 0x41]]);
         assert_eq!((packets[0][2], packets[2][2]), (6, 1));
         assert_eq!((own.effect, own.hue), (6, 171));
+    }
+
+    #[test]
+    fn unknown_boards_take_one_colour_for_every_led_in_order() {
+        let board = board(Firmware::Vial);
+        let mut lights =
+            Live::new(Firmware::Vial, board.clone(), "led".into(), Leds::in_order).unwrap();
+        let frame = Frame {
+            keys: vec![(4, Rgb(9, 9, 9))],
+            zones: vec![Rgb(255, 0, 0), Rgb(0, 128, 0)],
+        };
+        lights.send(&frame).unwrap();
+        let packets = sent(&board);
+        let first = [0x07, 0x42, 0, 0, 9, 0, 255, 200, 85, 255, 100, 0, 0, 0];
+        assert_eq!(packets[1][..14], first);
+        // Brakująca strefa jest zgaszona, a ostatnia dioda też ma swoją.
+        assert_eq!(packets[2][..11], [0x07, 0x42, 9, 0, 2, 0, 0, 0, 0, 0, 0]);
     }
 
     #[test]

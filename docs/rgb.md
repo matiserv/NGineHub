@@ -2,7 +2,7 @@
 
 ## Kiedy świecą diody
 
-Dotyczy to GigaNgine, GainNgnie, RazeNGine i AsuNgine. Odczyt modelu i telemetrii działa bez OpenRGB. Światła łączą się same po pierwszym skanie, jeśli wykrył on sprzęt danej marki. Każda marka to osobna rodzina detektorów i osobna sesja. Nic nie trzeba klikać, a strona urządzenia wygląda tak samo jak w pozostałych integracjach.
+Dotyczy to GigaNgine, GainNgnie, RazeNGine, AsuNgine, MystNgine i CoolNgine. Odczyt modelu i telemetrii działa bez OpenRGB. Światła łączą się same po pierwszym skanie, jeśli wykrył on sprzęt danej marki. Każda marka to osobna rodzina detektorów i osobna sesja. Nic nie trzeba klikać, a strona urządzenia wygląda tak samo jak w pozostałych integracjach.
 
 | Co jest w systemie | Co robi hub |
 |---|---|
@@ -39,7 +39,7 @@ Jeśli serwer nie wystartuje albo przestanie odpowiadać, hub próbuje ponownie 
 
 ## Zakres detekcji
 
-[Listę nazw](../core/runtime/src/openrgb/detectors.txt) przygotowano na podstawie rejestracji detektorów [OpenRGB 1.1](https://codeberg.org/OpenRGB/OpenRGB/src/tag/release_1.1/Controllers). Dosłowny zapis `\x20` oznacza końcową spację w jednym z kluczy. Serwer uruchamiany przez hub ma włączone detektory jednej rodziny: RGB Fusion i kart GIGABYTE, kart Palit i Gainward, Razer albo ASUS. Obejmuje to także starsze karty Palit GTX 10xx i peryferia AORUS. Detektor SuperIO działa tylko na dwóch [obsługiwanych płytach](review-gigabyte.md#dodatkowe-modele).
+[Listę nazw](../core/runtime/src/openrgb/detectors.txt) przygotowano na podstawie rejestracji detektorów [OpenRGB 1.1](https://codeberg.org/OpenRGB/OpenRGB/src/tag/release_1.1/Controllers). Dosłowny zapis `\x20` oznacza końcową spację w jednym z kluczy. Serwer uruchamiany przez hub ma włączone detektory jednej rodziny: RGB Fusion i kart GIGABYTE, kart Palit i Gainward, Razer, ASUS, MSI albo Cooler Master. Obejmuje to także starsze karty Palit GTX 10xx i peryferia AORUS. Detektor SuperIO działa tylko na dwóch [obsługiwanych płytach](review-gigabyte.md#dodatkowe-modele). Detektory płyt MSI wymagają płyty MSI, a część z nich także [znanego modelu](review-msi.md#bezpieczeństwo-płyt-głównych).
 
 Filtr nazw ogranicza skanowanie. Nie izoluje sprzętu przed samą enumeracją magistrali i procedurami inicjalizacji OpenRGB. [Detekcja](https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/release_1.1/DetectionManager.cpp) może aktywować brakujące w konfiguracji detektory. [Sterownik GIGABYTE USB](https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/release_1.1/Controllers/GigabyteRGBFusion2USBController/GigabyteRGBFusion2USBController.cpp#L79-94) przy wykryciu może zresetować stan kontrolera. Jeśli diody należą do innej aplikacji, najpierw zakończ w niej sterowanie.
 
@@ -51,7 +51,7 @@ Macierz SDK wyznacza pozycje diod, jeśli kontroler ją udostępnia. Bez macierz
 
 ## Wbudowane efekty
 
-GigaNgine i GainNgnie pokazują też efekty działające w samym kontrolerze. Klient używa [SDK w wersji 5](https://codeberg.org/OpenRGB/OpenRGB/src/tag/release_1.1/Documentation/OpenRGBSDK.md). Jasność i zapis trybu istnieją od wersji 3. Wersja 6 zmienia numerację urządzeń, więc hub jej nie negocjuje.
+GigaNgine, GainNgnie, MystNgine i CoolNgine pokazują też efekty działające w samym kontrolerze. Klient używa [SDK w wersji 5](https://codeberg.org/OpenRGB/OpenRGB/src/tag/release_1.1/Documentation/OpenRGBSDK.md). Jasność i zapis trybu istnieją od wersji 3. Wersja 6 zmienia numerację urządzeń, więc hub jej nie negocjuje.
 
 1. Hub szuka kontrolera o tym samym producencie, nazwie, położeniu, typie i liczbie diod. Dwa identyczne opisy blokują zapis.
 2. Jeśli efekt się różni, wysyła `UPDATEMODE`. Wartości przycina do zakresu z opisu, bo serwer odrzuca inne bez komunikatu. Efekty korzystające z bufora diod dostają też `UPDATELEDS`.
@@ -62,7 +62,7 @@ W sesji z OpenRGB użytkownika efekt można zmienić, ale hub go nie zapisuje. K
 
 ## Rozmiary złączy ARGB
 
-[Jednokierunkowa magistrala ARGB](https://openrgb.org/resize.html) nie raportuje długości łańcucha. Dla płyt GIGABYTE USB [zones.rs](../core/runtime/src/openrgb/zones.rs) odczytuje liczby LED z `%APPDATA%\OpenRGB\Configuration.json` lub, gdy go nie ma, ze starszego `sizes.ors`. Rozpoznaje złącza `D_LED` i `ARGB_V2`, także ze wspólną nazwą. Wymaga zgodności producenta, typu, modelu, ścieżki HID i numeru złącza. Pomija zdublowane wpisy, pliki większe niż 1 MiB i liczby wykraczające poza zakres kontrolera. Odtwarza wyłącznie rozmiar pustego złącza w prywatnej sesji, bez zapisu do oryginalnego profilu. Bez danych o długości nie zgaduje liczby diod. Nieskonfigurowane wyjście może pozostać ciemne.
+[Jednokierunkowa magistrala ARGB](https://openrgb.org/resize.html) nie raportuje długości łańcucha. Dla płyt GIGABYTE i MSI na USB oraz dwóch kontrolerów ARGB Cooler Master [zones.rs](../core/runtime/src/openrgb/zones.rs) odczytuje liczby LED z `%APPDATA%\OpenRGB\Configuration.json` lub, gdy go nie ma, ze starszego `sizes.ors`. Rozpoznaje złącza `D_LED` i `ARGB_V2`, także ze wspólną nazwą, w MSI `JRAINBOW`, `JCORSAIR`, `JAF` i `JARGB`, a w Cooler Master `Addressable RGB Header`. Wymaga zgodności producenta, typu, modelu, ścieżki HID i numeru złącza. Pomija zdublowane wpisy, pliki większe niż 1 MiB i liczby wykraczające poza zakres kontrolera. Odtwarza wyłącznie rozmiar pustego złącza w prywatnej sesji, bez zapisu do oryginalnego profilu. Bez danych o długości nie zgaduje liczby diod. Nieskonfigurowane wyjście może pozostać ciemne.
 
 ## Sterownik tylko po zgodzie
 

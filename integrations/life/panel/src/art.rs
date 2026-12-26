@@ -6,30 +6,38 @@ use ngine_ui::{
     artwork::{Artwork, Picture, Place},
 };
 
-pub const ALL: &[Artwork] = &[Artwork::new(
-    DeviceKind::Mouse,
-    &["G502 HERO", "G502 LIGHTSPEED", "G502 Proteus Spectrum"],
-    (370., 640.),
-    Picture::Svg(include_str!("../art/g502-hero.svg")),
-)
-.buttons(&[
-    (MouseButton::Left, Place::left(0.37, 0.2)),
-    (MouseButton::Right, Place::right(0.73, 0.2)),
-    (MouseButton::WheelUp, Place::right(0.55, 0.115)),
-    (MouseButton::Middle, Place::left(0.55, 0.17)),
-    (MouseButton::WheelDown, Place::right(0.55, 0.22)),
-    (MouseButton::TiltLeft, Place::left(0.515, 0.145)),
-    (MouseButton::TiltRight, Place::right(0.585, 0.17)),
-    (MouseButton::Sniper, Place::left(0.21, 0.378)),
-    (MouseButton::Forward, Place::left(0.224, 0.484)),
-    (MouseButton::Back, Place::left(0.21, 0.598)),
-    // G8, G7 i G9. Kolejność z rysunku `logitech-g502.svg` programu Piper.
-    (MouseButton::Extra(8), Place::left(0.227, 0.17)),
-    (MouseButton::Extra(7), Place::left(0.208, 0.261)),
-    (MouseButton::Extra(9), Place::right(0.549, 0.348)),
-])
-.zones(&[
-    (LightZone::Logo, Place::right(0.549, 0.8)),
-    // Trzy kreski przy lewym przycisku, które pokazują też poziom DPI.
-    (LightZone::Extra(1), Place::left(0.322, 0.465)),
-])];
+pub const ALL: &[Artwork] = &[
+    Artwork::new(
+        DeviceKind::Mouse,
+        &["G502 HERO", "G502 LIGHTSPEED", "G502 Proteus Spectrum"],
+        (845., 1450.),
+        Picture::Svg(include_str!("../art/g502-hero.svg")),
+    )
+    .buttons(&[
+        (MouseButton::Left, Place::left(0.379, 0.2)),
+        (MouseButton::Right, Place::right(0.775, 0.2)),
+        (MouseButton::WheelUp, Place::right(0.576, 0.207)),
+        (MouseButton::Middle, Place::left(0.576, 0.253)),
+        (MouseButton::WheelDown, Place::right(0.576, 0.303)),
+        (MouseButton::TiltLeft, Place::left(0.447, 0.257)),
+        (MouseButton::TiltRight, Place::right(0.7, 0.257)),
+        (MouseButton::Sniper, Place::left(0.149, 0.348)),
+        (MouseButton::Forward, Place::left(0.154, 0.441)),
+        (MouseButton::Back, Place::left(0.201, 0.621)),
+        // G8, G7 i G9. Kolejność z rysunku `logitech-g502.svg` programu Piper.
+        (MouseButton::Extra(8), Place::left(0.207, 0.207)),
+        (MouseButton::Extra(7), Place::left(0.213, 0.331)),
+        (MouseButton::Extra(9), Place::right(0.586, 0.471)),
+    ])
+    .zones(&[
+        (LightZone::Logo, Place::right(0.414, 0.666)),
+        // Trzy kreski przy lewym przycisku, które pokazują też poziom DPI.
+        (LightZone::Extra(1), Place::left(0.214, 0.503)),
+    ]),
+    Artwork::new(
+        DeviceKind::Wheel,
+        &["G29"],
+        (716., 680.),
+        Picture::Svg(include_str!("../art/g29.svg")),
+    ),
+];

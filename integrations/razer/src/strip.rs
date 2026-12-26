@@ -42,6 +42,7 @@ pub(crate) fn editor(
         title: t!("razer.strip.tab"),
         icon: Icon::Lamp,
         kinds: &[DeviceKind::Strip],
+        joins: None,
         view: view.into(),
     })
 }

@@ -1,20 +1,11 @@
-//! Wspólna obsługa autostartu w hubie i samodzielnym silniku.
+//! Autostart G HUB. O własnym decydują Ustawienia NGineHuba.
 use anyhow::Result;
-use lifengine_core::STARTUP as LIFE;
 use windows::Win32::System::Registry::{
     HKEY_CURRENT_USER, REG_BINARY, RRF_RT_REG_BINARY, RRF_RT_REG_SZ, RegGetValueW, RegSetKeyValueW,
 };
 use windows::core::{PCWSTR, w};
 
 const RUN: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Run");
-
-pub fn is_on() -> bool {
-    LIFE.enabled()
-}
-
-pub fn set(on: bool) -> Result<()> {
-    Ok(LIFE.set(on)?)
-}
 
 /// Tu Windows zapisuje wpisy autostartu wyłączone w Menedżerze zadań.
 const APPROVED: PCWSTR =

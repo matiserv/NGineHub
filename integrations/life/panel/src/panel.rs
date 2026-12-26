@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use gpui::{
-    AnyElement, AnyView, App, Context, InteractiveElement, IntoElement, KeyDownEvent,
+    AnyElement, AnyView, App, Context, Entity, InteractiveElement, IntoElement, KeyDownEvent,
     ParentElement, PathPromptOptions, Render, Styled, WeakEntity, Window, div, prelude::*, px, rgb,
 };
 use lifengine_core::config::{Action, Config, Profile, Shortcut};
@@ -49,8 +49,7 @@ const ROTATION: Section = (
     "Urządzenia",
 );
 const GADGETS: Section = (Tab::Gadgets, "Inne urządzenia", Icon::Mouse, "Urządzenia");
-const PROGRAM: Section = (Tab::Program, "Program", Icon::Gear, "");
-const TABS: [Section; 8] = [
+const TABS: [Section; 7] = [
     (Tab::Wheel, "Kierownica", Icon::Wheel, "Urządzenia"),
     (Tab::Force, "Siła", Icon::Force, "Urządzenia"),
     (Tab::Leds, "Diody", Icon::Lamp, "Urządzenia"),
@@ -58,11 +57,10 @@ const TABS: [Section; 8] = [
     (Tab::Buttons, "Przyciski", Icon::Buttons, "Granie"),
     (Tab::Macros, "Makra", Icon::Bolt, "Granie"),
     (Tab::Games, "Gry", Icon::Gamepad, "Granie"),
-    PROGRAM,
 ];
 
 /// Zakładki, które dokładamy do wspólnej strony urządzenia.
-const EDITORS: [Tab; 4] = [Tab::Assignments, Tab::Macros, Tab::Memory, Tab::Program];
+const EDITORS: [Tab; 3] = [Tab::Assignments, Tab::Macros, Tab::Memory];
 
 /// Ten sam filtr decyduje o zakładkach i zawartości każdej z nich.
 fn selected(gadget: &Gadget, device: Option<DeviceKind>, instance: Option<&str>) -> bool {
@@ -109,17 +107,11 @@ impl Tab {
                 Icon::Bolt,
                 WITH_BUTTONS,
             ),
-            Self::Memory => (
+            _ => (
                 "memory",
                 ngine_core::t!("life.gadgets.memory_tab"),
                 Icon::Save,
                 &[DeviceKind::Mouse][..],
-            ),
-            _ => (
-                "program",
-                ngine_core::t!("life.program.title"),
-                Icon::Gear,
-                &[][..],
             ),
         };
         device_panel::Editor {
@@ -127,6 +119,7 @@ impl Tab {
             title,
             icon,
             kinds,
+            joins: None,
             view,
         }
     }
@@ -164,7 +157,6 @@ fn sections(
         // Bez kierownicy zostaje sama wspólna strona, taka jak w hubie.
         let shown = |tab| match tab {
             Tab::Gadgets => true,
-            Tab::Program => wheels.any(),
             _ => wheels.classic,
         };
         let rotation = wheels.hidpp.then_some(ROTATION);
@@ -201,10 +193,9 @@ fn sections(
 /// Strona kilku urządzeń (`several`) od razu ma wszystkie edytory, a rodzaj
 /// urządzenia odsiewa hub. Zamontowana ponownie zostałaby z jednym urządzeniem,
 /// bo hub filtruje wtedy według wybranego.
-fn editors(before: &[Tab], gadgets: &[&Gadget], several: bool, own_program_tab: bool) -> Vec<Tab> {
+fn editors(before: &[Tab], gadgets: &[&Gadget], several: bool) -> Vec<Tab> {
     let shown = |tab: &Tab| match tab {
         _ if before.contains(tab) => true,
-        Tab::Program => own_program_tab,
         _ => several || gadgets.iter().any(|gadget| tab.supports(gadget)),
     };
     EDITORS.into_iter().filter(shown).collect()
@@ -232,6 +223,31 @@ impl Render for EditorView {
         let page = self.panel.update(cx, |panel, cx| panel.editor(tab, cx));
         div().children(page.ok())
     }
+}
+
+/// Strona marki we wspólnych Ustawieniach.
+struct SettingsView(Entity<Panel>);
+
+impl Render for SettingsView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let page = self
+            .0
+            .update(cx, |panel, cx| panel.editor(Tab::Program, cx));
+        div().child(page)
+    }
+}
+
+pub fn settings(cx: &mut App) -> AnyView {
+    let panel = cx.new(|cx| {
+        let mut panel = Panel::new(Tab::Wheel, None, None, cx);
+        panel.go(Tab::Program);
+        panel
+    });
+    cx.new(|cx| {
+        cx.observe(&panel, |_, _, cx| cx.notify()).detach();
+        SettingsView(panel)
+    })
+    .into()
 }
 
 /// Urządzenie i jego diody, tak jak zna je teraz wspólna strona.
@@ -492,10 +508,8 @@ impl Panel {
     }
 
     fn wanted_editors(&self, gadgets: &[&Gadget]) -> Vec<Tab> {
-        // Przy kierownicy ustawienia programu mają miejsce na pasku obok niej.
-        let own_program_tab = self.device.is_none() && !self.wheels.any();
         let several = self.instance.is_none();
-        editors(&self.editors, gadgets, several, own_program_tab)
+        editors(&self.editors, gadgets, several)
     }
 
     /// Wspólna strona sama nie widzi, że silnik poznał diody i możliwości
@@ -880,21 +894,21 @@ mod tests {
     #[test]
     fn a_page_has_only_the_editors_its_devices_support() {
         // Puste przyciski i pamięć nie dają strony, na której nie ma co zapisać.
-        assert_eq!(editors(&[], &[&mouse(0, 0)], false, false), []);
+        assert_eq!(editors(&[], &[&mouse(0, 0)], false), []);
         let all = [Tab::Assignments, Tab::Macros, Tab::Memory];
-        assert_eq!(editors(&[], &[&mouse(1, 1)], false, false), all);
-        assert_eq!(editors(&[], &[&mouse(0, 1)], false, false), [Tab::Memory]);
+        assert_eq!(editors(&[], &[&mouse(1, 1)], false), all);
+        assert_eq!(editors(&[], &[&mouse(0, 1)], false), [Tab::Memory]);
         // Uśpiona mysz zachowuje zakładki.
-        assert_eq!(editors(&all, &[], false, false), all);
+        assert_eq!(editors(&all, &[], false), all);
     }
 
     #[test]
     fn a_page_of_several_devices_never_has_to_be_mounted_again() {
-        let first = editors(&[], &[], true, true);
+        let first = editors(&[], &[], true);
         assert_eq!(first, EDITORS);
         // Silnik poznał mysz, a potem podłączono kierownicę.
-        assert_eq!(editors(&first, &[&mouse(1, 0)], true, true), first);
-        assert_eq!(editors(&first, &[&mouse(1, 0)], true, false), first);
+        assert_eq!(editors(&first, &[&mouse(1, 0)], true), first);
+        assert_eq!(editors(&first, &[&mouse(1, 0)], true), first);
     }
 
     #[test]
@@ -922,10 +936,7 @@ mod tests {
         assert_eq!(tabs(None, None, &state), TABS.map(|section| section.0));
         state.wheel = Connection::Absent;
         state.gadgets[0].kind = Kind::Wheel;
-        assert_eq!(
-            tabs(None, None, &state),
-            [Tab::Rotation, Tab::Gadgets, Tab::Program]
-        );
+        assert_eq!(tabs(None, None, &state), [Tab::Rotation, Tab::Gadgets]);
     }
 
     #[test]

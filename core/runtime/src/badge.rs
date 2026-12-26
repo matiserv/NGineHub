@@ -3,7 +3,7 @@
 
 type Color = [u8; 3];
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Badge {
     Hub,
     Steel,
@@ -18,9 +18,43 @@ pub enum Badge {
     Nubi,
     Asus,
     Cors,
+    Lumi,
+    Woot,
+    Qmk,
+    Roc,
+    Endo,
+    Cool,
+    Myst,
+    Aim,
 }
 
 impl Badge {
+    /// Ikona marki o danym identyfikatorze integracji.
+    pub fn of_brand(id: &str) -> Self {
+        match id {
+            "steelngine" => Self::Steel,
+            "lifengine" => Self::Life,
+            "hyperngine" => Self::Hyper,
+            "gigabyte" => Self::Giga,
+            "gainward" => Self::Gain,
+            "razer" => Self::Raze,
+            "nubi" => Self::Nubi,
+            "dark" => Self::Dark,
+            "genesis" => Self::Gene,
+            "asus" => Self::Asus,
+            "corsair" => Self::Cors,
+            "network" => Self::Lumi,
+            "wooting" => Self::Woot,
+            "via" => Self::Qmk,
+            "roccat" => Self::Roc,
+            "endorfy" => Self::Endo,
+            "coolermaster" => Self::Cool,
+            "msi" => Self::Myst,
+            "aim" => Self::Aim,
+            _ => Self::Hub,
+        }
+    }
+
     pub const fn accent(self) -> u32 {
         match self {
             Self::Hub => 0xff6b2c,
@@ -35,6 +69,14 @@ impl Badge {
             Self::Nubi => 0x3fd0c2,
             Self::Asus => 0xe05adf,
             Self::Cors => 0xf2e14c,
+            Self::Lumi => 0xffc857,
+            Self::Woot => 0xffd23f,
+            Self::Qmk => 0x5fb3ff,
+            Self::Roc => 0x4fc3dc,
+            Self::Endo => 0xe9e4d8,
+            Self::Cool => 0xa678f0,
+            Self::Myst => 0xff4b4b,
+            Self::Aim => 0xb6e35a,
         }
     }
 
@@ -274,6 +316,92 @@ impl Badge {
                 (2, 11),
                 (10, 3),
             ],
+            // Żarówka z gwintem.
+            Self::Lumi => {
+                let d = (x - 16.).abs();
+                return d.hypot(y - 12.) < 10.
+                    || (d < 5. && (20.0..24.0).contains(&y))
+                    || (d < 5. && (25.5..29.5).contains(&y));
+            }
+            Self::Woot => &[
+                (1, 4),
+                (8, 4),
+                (11, 18),
+                (14, 8),
+                (18, 8),
+                (21, 18),
+                (24, 4),
+                (31, 4),
+                (25, 29),
+                (19, 29),
+                (16, 18),
+                (13, 29),
+                (7, 29),
+            ],
+            // Klawisz z literą Q: ramka, kropka i ogonek.
+            Self::Qmk => {
+                let radius = (x - 15.).hypot(y - 15.);
+                let tail = (x - y).abs() < 4.4 && x > 18. && x + y < 57.;
+                return (6.6..13.).contains(&radius) || tail;
+            }
+            Self::Roc => &[
+                (4, 3),
+                (29, 3),
+                (29, 16),
+                (21, 20),
+                (30, 29),
+                (21, 29),
+                (12, 19),
+                (12, 14),
+                (22, 14),
+                (22, 9),
+                (11, 9),
+                (11, 29),
+                (4, 29),
+            ],
+            Self::Endo => &[
+                (4, 3),
+                (28, 3),
+                (25, 9),
+                (11, 9),
+                (11, 13),
+                (24, 13),
+                (22, 19),
+                (11, 19),
+                (11, 23),
+                (28, 23),
+                (25, 29),
+                (4, 29),
+            ],
+            // Wentylator: trzy łopatki wokół piasty.
+            Self::Cool => {
+                let (dx, dy) = (x - 16., y - 16.);
+                let radius = dx.hypot(dy);
+                let turn = (dy.atan2(dx) + radius * 0.09) / std::f32::consts::TAU * 3.;
+                return radius < 3.6 || (radius < 13.6 && turn.rem_euclid(1.) < 0.56);
+            }
+            Self::Myst => &[
+                (2, 29),
+                (6, 3),
+                (13, 3),
+                (16, 14),
+                (19, 3),
+                (26, 3),
+                (30, 29),
+                (23, 29),
+                (21, 13),
+                (18, 25),
+                (14, 25),
+                (11, 13),
+                (9, 29),
+            ],
+            // Celownik.
+            Self::Aim => {
+                let (dx, dy) = ((x - 16.).abs(), (y - 16.).abs());
+                let radius = dx.hypot(dy);
+                let cross = dx.min(dy) < 1.9 && (6.5..14.8).contains(&radius);
+                return (8.6..12.2).contains(&radius) || cross || radius < 2.6;
+            }
         };
         // Przecięcia poziomej półprostej z obrysem znaku.
         let (mut a, mut b) = path[path.len() - 1];
@@ -294,6 +422,98 @@ impl Badge {
 fn rounded(x: f32, y: f32, w: f32, h: f32, radius: f32) -> bool {
     let edge = |d: f32, half: f32| (d.abs() - half + radius).max(0.0);
     edge(x, w).hypot(edge(y, h)) <= radius
+}
+
+/// Bateria urządzenia obok zegara: poziom w obudowie albo same cyfry.
+pub fn battery(size: u32, percent: u8, charging: bool, digits: bool) -> Vec<u8> {
+    let percent = percent.min(100);
+    let color = match percent {
+        _ if charging => [98, 214, 138],
+        0..=10 => [240, 78, 70],
+        11..=20 => [242, 184, 75],
+        _ => [238, 241, 247],
+    };
+    let surface = [23, 25, 30];
+    if digits {
+        return number(size, percent, color, surface);
+    }
+    render(size, |x, y| {
+        // Błyskawica zasłania środek, więc ładowanie widać także bez koloru.
+        if charging {
+            let near = |grow: f32| bolt(x / (1. + grow), y / (1. + grow));
+            if near(0.) {
+                return Some([255; 3]);
+            }
+            if near(0.45) {
+                return Some(surface);
+            }
+        }
+        if rounded(x, y + 0.42, 0.12, 0.06, 0.03) {
+            return Some(color);
+        }
+        let body = |shrink: f32| rounded(x, y - 0.04, 0.27 - shrink, 0.42 - shrink, 0.08);
+        if !body(0.) {
+            return None;
+        }
+        if !body(0.075) {
+            return Some(color);
+        }
+        let top = 0.345 - 0.61 * f32::from(percent) / 100.;
+        Some(if body(0.115) && y >= top {
+            color
+        } else {
+            surface
+        })
+    })
+}
+
+fn bolt(x: f32, y: f32) -> bool {
+    let upper =
+        (-0.26..=0.04).contains(&y) && x <= 0.1 - 0.2 * (y + 0.26) && x >= -0.02 - 0.5 * (y + 0.26);
+    let lower =
+        (-0.04..=0.26).contains(&y) && x >= -0.1 + 0.2 * (0.26 - y) && x <= 0.02 + 0.5 * (0.26 - y);
+    upper || lower
+}
+
+/// Cyfry z siatki 3 × 5, rozciągnięte na całą ikonę.
+fn number(size: u32, percent: u8, color: Color, surface: Color) -> Vec<u8> {
+    const DIGITS: [[u8; 5]; 10] = [
+        [7, 5, 5, 5, 7],
+        [2, 6, 2, 2, 7],
+        [7, 1, 7, 4, 7],
+        [7, 1, 7, 1, 7],
+        [5, 5, 7, 1, 1],
+        [7, 4, 7, 1, 7],
+        [7, 4, 7, 5, 7],
+        [7, 1, 2, 2, 2],
+        [7, 5, 7, 5, 7],
+        [7, 5, 7, 1, 7],
+    ];
+    let text = percent.to_string();
+    let columns = text.len() as f32 * 4. - 1.;
+    // Trzy cyfry są węższe, jedna nie rozciąga się na całą szerokość.
+    let cell = (0.94 / columns.max(7.), 0.86 / 5.);
+    render(size, |x, y| {
+        let hit = |x: f32, y: f32| {
+            let column = x / cell.0 + columns / 2.;
+            let row = y / cell.1 + 2.5;
+            if column < 0. || column >= columns || !(0. ..5.).contains(&row) {
+                return false;
+            }
+            let (column, row) = (column as usize, row as usize);
+            let digit = usize::from(text.as_bytes()[column / 4] - b'0');
+            column % 4 < 3 && DIGITS[digit][row] >> (2 - column % 4) & 1 == 1
+        };
+        if hit(x, y) {
+            return Some(color);
+        }
+        // Ciemna obwódka utrzymuje cyfry na jasnym pasku zadań.
+        let edge = 1. / size as f32;
+        [(edge, 0.), (-edge, 0.), (0., edge), (0., -edge)]
+            .iter()
+            .any(|(dx, dy)| hit(x + dx, y + dy))
+            .then_some(surface)
+    })
 }
 
 fn render(size: u32, paint: impl Fn(f32, f32) -> Option<Color>) -> Vec<u8> {
@@ -320,6 +540,23 @@ fn render(size: u32, paint: impl Fn(f32, f32) -> Option<Color>) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::Badge::*;
+
+    #[test]
+    fn battery_icons_differ_by_level_and_charging() {
+        for digits in [false, true] {
+            let icon = |percent, charging| super::battery(16, percent, charging, digits);
+            let all = [
+                icon(5, false),
+                icon(50, false),
+                icon(100, false),
+                icon(50, true),
+            ];
+            for (n, one) in all.iter().enumerate() {
+                assert_eq!(one.len(), 16 * 16 * 4);
+                assert!(all[n + 1..].iter().all(|other| other != one));
+            }
+        }
+    }
 
     #[test]
     fn small_icons_remain_distinct_without_color_and_show_mute() {

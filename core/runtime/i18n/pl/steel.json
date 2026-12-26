@@ -7,9 +7,10 @@
   "steel.mix.hardware": "Pokrętło",
   "steel.mix.hardware_hint": "Użyj pokrętła ChatMix stacji lub obsługiwanych słuchawek SteelSeries.",
   "steel.mix.balance": "Gra  ↔  Czat",
+  "steel.mix.refresh": "Odśwież urządzenia",
+  "steel.mix.refresh_hint": "Słuchawki wracają same. Gdyby coś się zacięło, tu sprawdzisz je od nowa.",
   "steel.mix.reset_balance": "Wyśrodkuj",
   "steel.panel.mixer": "Miks",
-  "steel.panel.sound": "Dźwięk",
   "steel.panel.equalizer": "Korektor",
   "steel.panel.mic": "Mikrofon",
   "steel.panel.headphones": "Słuchawki",
@@ -247,8 +248,6 @@
   "steel.program.intro": "Działanie w tle i przenoszenie ustawień.",
   "steel.program.engine": "Silnik",
   "steel.program.background": "Pokrętło, mikrofon i światła działają w tle, także po zamknięciu tego okna. Ikona silnika jest w zasobniku.",
-  "steel.program.startup": "Uruchamiaj z Windows",
-  "steel.program.hidden": "Startuje sam silnik, bez okna.",
   "steel.program.stop": "Zakończ silnik",
   "steel.program.restore": "Po zakończeniu programy odzyskują swoją głośność, a urządzenia własne światła i ekrany.",
   "steel.program.sonar_info": "Przenosi wybrane profile korektora Gry, Czatu i mikrofonu oraz głośność. Zastępuje obecne korektory w tym programie.",
@@ -360,5 +359,6 @@
   "steel.effect.ice": "Lód",
   "steel.effect.candy": "Cukierki",
   "steel.effect.embers": "Żar",
-  "steel.effect.toxic": "Toksyczne"
+  "steel.effect.toxic": "Toksyczne",
+  "steel.game.sound_introduction": "Własny korektor dla wybranej gry. Włącza się, gdy gra jest na pierwszym planie."
 }

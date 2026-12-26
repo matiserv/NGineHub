@@ -9,7 +9,7 @@ use gpui::{
     PathPromptOptions, Render, Styled, Window, div, prelude::*, px, rgb,
 };
 use ngine_core::adapters::HardwareSnapshot;
-use ngine_core::device::Error;
+use ngine_core::device::{Error, Topic};
 use ngine_core::t;
 use ngine_ui::lighting::Samples;
 use ngine_ui::{DeviceKind, device_panel};
@@ -40,26 +40,14 @@ pub enum Tab {
     Mic,
     Macros,
     Games,
-    Power,
     Program,
 }
 
-/// Zakładka, jej nazwa, ikona i grupa w pasku bocznym.
-type TabEntry = (Tab, &'static str, Icon, &'static str);
-
 impl Tab {
-    /// Najpierw sprzęt, potem dźwięk i granie. Kolejność jest wszędzie ta sama.
-    const ALL: [Self; 9] = [
-        Self::Headset,
-        Self::Screens,
-        Self::Mix,
-        Self::Equalizer,
-        Self::Mic,
-        Self::Macros,
-        Self::Games,
-        Self::Power,
-        Self::Program,
-    ];
+    /// Zakładki strony urządzenia.
+    const DEVICE: [Self; 4] = [Self::Headset, Self::Screens, Self::Macros, Self::Games];
+    /// Zakładki wspólnej strony Audio.
+    const SOUND: [Self; 4] = [Self::Mix, Self::Equalizer, Self::Mic, Self::Games];
 
     fn id(self) -> &'static str {
         match self {
@@ -70,7 +58,6 @@ impl Tab {
             Self::Mic => "steel-microphone",
             Self::Macros => "steel-macros",
             Self::Games => "steel-games",
-            Self::Power => "steel-power",
             Self::Program => "steel-program",
         }
     }
@@ -84,7 +71,6 @@ impl Tab {
             Self::Mic => t!("steel.panel.mic"),
             Self::Macros => t!("steel.panel.shortcuts"),
             Self::Games => t!("steel.panel.games"),
-            Self::Power => t!("steel.keyboard.power"),
             Self::Program => t!("steel.panel.app"),
         }
     }
@@ -98,26 +84,28 @@ impl Tab {
             Self::Mic => Icon::Mic,
             Self::Macros => Icon::Bolt,
             Self::Games => Icon::Gamepad,
-            Self::Power => Icon::Power,
             Self::Program => Icon::Gear,
         }
     }
 
     /// Przy jakich urządzeniach zakładka ma sens. Pusta lista: przy każdym.
     fn kinds(self) -> &'static [DeviceKind] {
-        use DeviceKind::{Headset, Keyboard, Mouse, Mousepad};
+        use DeviceKind::{Headset, Keyboard, Mouse};
         match self {
-            Self::Headset | Self::Mix | Self::Equalizer | Self::Mic => &[Headset],
+            Self::Headset => &[Headset],
             Self::Screens => &[Keyboard, Headset],
-            Self::Macros => &[Keyboard, Mouse],
-            Self::Games => &[Keyboard, Mouse, Headset],
-            Self::Power => &[Keyboard, Mouse, Mousepad],
-            Self::Program => &[],
+            Self::Macros | Self::Games => &[Keyboard, Mouse],
+            Self::Mix | Self::Equalizer | Self::Mic | Self::Program => &[],
         }
     }
 
-    fn is_audio(self) -> bool {
-        matches!(self, Self::Mix | Self::Equalizer | Self::Mic)
+    /// Ustawienia sprzętu, obok których zakładka ma stać.
+    fn joins(self) -> Option<Topic> {
+        match self {
+            Self::Headset => Some(Topic::Power),
+            Self::Screens => Some(Topic::Screen),
+            _ => None,
+        }
     }
 }
 
@@ -174,11 +162,11 @@ impl std::ops::DerefMut for Panel {
 
 #[derive(Clone, Copy, PartialEq)]
 enum Scope {
-    /// Program samodzielny.
-    All,
-    /// Strona dźwięku w hubie.
+    /// Wspólna strona Audio.
     Audio,
-    /// Strona marki w hubie, który dźwięk ma osobno.
+    /// Ustawienia marki we wspólnych Ustawieniach.
+    Settings,
+    /// Wszystkie urządzenia marki.
     Devices,
     Device(DeviceKind),
 }
@@ -199,10 +187,6 @@ fn has_screen(pid: u16) -> bool {
         || nova::find(pid).is_some()
 }
 
-fn has_lights(pid: u16) -> bool {
-    catalog::lights(pid).is_some()
-}
-
 /// Czy słuchawki mówią o sobie coś poza ustawieniami.
 fn has_state(pid: u16) -> bool {
     nova::find(pid).is_some_and(|_| !is_wired(pid))
@@ -217,16 +201,17 @@ impl Scope {
         let fits = |tab: Tab| match tab {
             Headset => any(has_state),
             Screens => any(has_screen),
-            Power => any(has_lights),
             _ => true,
         };
-        let visible = |tab: &Tab| match self {
-            Self::All => true,
-            Self::Audio => tab.is_audio(),
-            Self::Devices => !tab.is_audio(),
-            Self::Device(kind) => tab.kinds().contains(&kind) && fits(*tab),
-        };
-        Tab::ALL.into_iter().filter(visible).collect()
+        match self {
+            Self::Audio => Tab::SOUND.into(),
+            Self::Settings => vec![Program],
+            Self::Devices => Tab::DEVICE.into(),
+            Self::Device(kind) => {
+                let suits = |tab: &Tab| tab.kinds().contains(&kind) && fits(*tab);
+                Tab::DEVICE.into_iter().filter(suits).collect()
+            }
+        }
     }
 
     fn screen(self) -> steelngine_core::Panel {
@@ -237,19 +222,10 @@ impl Scope {
     }
 }
 
-/// Program samodzielny i hub montują tę samą stronę urządzenia. Różni je
-/// tylko to, że hub ma dźwięk na osobnej stronie.
+/// Program samodzielny i hub montują tę samą stronę urządzenia.
 pub fn mount(section: Option<&str>, cx: &mut App) -> AnyView {
     let kind = section.and_then(DeviceKind::from_id);
-    let scope = match (kind, section) {
-        (Some(kind), _) => Scope::Device(kind),
-        (None, Some("audio")) => Scope::Audio,
-        _ if ngine_ui::in_hub(cx) => Scope::Devices,
-        _ => Scope::All,
-    };
-    if scope == Scope::Audio {
-        return open(scope, Tab::Mix, None, cx).into();
-    }
+    let scope = kind.map_or(Scope::Devices, Scope::Device);
     let models = kind.map_or_else(Vec::new, |kind| models(kind, cx));
     let editors = editors(scope, &models, cx);
     device_panel::mount_with(
@@ -259,6 +235,16 @@ pub fn mount(section: Option<&str>, cx: &mut App) -> AnyView {
         editors,
         cx,
     )
+}
+
+/// Zakładki strony Audio.
+pub fn sound(cx: &mut App) -> Vec<device_panel::Editor> {
+    editors(Scope::Audio, &[], cx)
+}
+
+/// Ustawienia silnika i całej marki.
+pub fn settings(cx: &mut App) -> AnyView {
+    open(Scope::Settings, Tab::Program, None, cx).into()
 }
 
 fn open(scope: Scope, tab: Tab, model: Option<u16>, cx: &mut App) -> Entity<Panel> {
@@ -280,28 +266,16 @@ fn editors(scope: Scope, models: &[u16], cx: &mut App) -> Vec<device_panel::Edit
         _ => None,
     };
     let panel = open(scope, *first, model, cx);
-    let has_headset = scope == Scope::Device(DeviceKind::Headset)
-        || !self::models(DeviceKind::Headset, cx).is_empty();
-    views(&panel, tabs, has_headset, cx)
+    views(&panel, tabs, cx)
 }
 
-fn views(
-    panel: &Entity<Panel>,
-    tabs: Vec<Tab>,
-    has_headset: bool,
-    cx: &mut App,
-) -> Vec<device_panel::Editor> {
+fn views(panel: &Entity<Panel>, tabs: Vec<Tab>, cx: &mut App) -> Vec<device_panel::Editor> {
     let editor = |tab: Tab| device_panel::Editor {
         id: tab.id(),
         title: tab.title(),
         icon: tab.icon(),
-        // Dźwięk działa na każdym wyjściu Windows, więc bez słuchawek
-        // SteelSeries program samodzielny pokazuje go przy tym, co jest.
-        kinds: if tab.is_audio() && !has_headset {
-            &[]
-        } else {
-            tab.kinds()
-        },
+        kinds: tab.kinds(),
+        joins: tab.joins(),
         view: cx
             .new(|_| TabView {
                 panel: panel.clone(),
@@ -337,13 +311,14 @@ fn example(scope: Scope, cx: &mut App) -> Entity<Panel> {
     use steelngine_core::{Device, Health};
     let tab = scope.tabs(&[EXAMPLE])[0];
     cx.new(|cx| {
-        let mut panel = Panel::new(tab, scope, Some(EXAMPLE), Connection::Preview, cx);
+        let mut panel = Panel::new(tab, scope, None, Connection::Preview, cx);
         let device = |name: &str| Device {
             id: name.into(),
             name: name.into(),
             is_virtual: false,
         };
         panel.online = true;
+        panel.config.audio_enabled = true;
         panel.config.channels.mix_source = ChatMixSource::Slider;
         panel.config.channels.output = Some("USB Audio".into());
         panel.config.mic.input = Some("USB Microphone".into());
@@ -351,6 +326,11 @@ fn example(scope: Scope, cx: &mut App) -> Entity<Panel> {
             outputs: vec![device("USB Audio"), device("HDMI")],
             inputs: vec![device("USB Microphone")],
             keyboard: Some(EXAMPLE),
+            nova: Some(nova::NovaState {
+                model: nova::WIRELESS,
+                connected: true,
+                ..Default::default()
+            }),
             chatmix: (100, 100),
             channels: Health::Running,
             mic: Health::Running,
@@ -372,22 +352,22 @@ fn example(scope: Scope, cx: &mut App) -> Entity<Panel> {
 #[cfg(debug_assertions)]
 const EXAMPLE: u16 = keyboards::APEX_7_TKL;
 
-/// Zakładki klawiatury z przykładowymi danymi.
+/// Zakładki klawiatury i słuchawek z przykładowymi danymi.
 #[cfg(debug_assertions)]
 pub fn preview_editors(cx: &mut App) -> Vec<device_panel::Editor> {
-    let scope = Scope::Device(DeviceKind::Keyboard);
-    let panel = example(scope, cx);
-    views(&panel, scope.tabs(&[EXAMPLE]), true, cx)
+    let panel = example(Scope::Devices, cx);
+    views(&panel, Scope::Devices.tabs(&[]), cx)
 }
 
-/// Strona dźwięku albo pierwsza zakładka klawiatury.
 #[cfg(debug_assertions)]
-pub fn preview(section: Option<&str>, _: ngine_ui::Navigation, cx: &mut App) -> AnyView {
-    let scope = match section {
-        Some("audio") => Scope::Audio,
-        _ => Scope::Device(DeviceKind::Keyboard),
-    };
-    example(scope, cx).into()
+pub fn preview_sound(cx: &mut App) -> Vec<device_panel::Editor> {
+    let panel = example(Scope::Audio, cx);
+    views(&panel, Scope::Audio.tabs(&[]), cx)
+}
+
+#[cfg(debug_assertions)]
+pub fn preview_settings(cx: &mut App) -> AnyView {
+    example(Scope::Settings, cx).into()
 }
 
 impl Drop for Panel {
@@ -618,6 +598,11 @@ impl Panel {
         }
     }
 
+    /// Ta sama zakładka gier na stronie Audio ma tylko korektor.
+    pub fn is_audio(&self) -> bool {
+        self.scope == Scope::Audio
+    }
+
     pub fn shows_headset(&self, pid: u16) -> bool {
         let model = self.device_model;
         self.device() != Some(DeviceKind::Headset)
@@ -789,9 +774,11 @@ impl Panel {
     }
 
     fn page(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let audio = matches!(self.tab, Tab::Mix | Tab::Equalizer | Tab::Mic);
-        let toggle = audio.then(|| pages::mix::audio_toggle(self, cx));
-        if audio && !self.config.audio_enabled {
+        let audio = self.is_audio();
+        let off = audio && !self.config.audio_enabled;
+        // Włączony moduł ma przełącznik tylko na pierwszej zakładce.
+        let toggle = (off || self.tab == Tab::Mix).then(|| pages::mix::audio_toggle(self, cx));
+        if off {
             return column()
                 .gap_4()
                 .child(heading("Audio", t!("steel.audio.off")))
@@ -806,7 +793,6 @@ impl Panel {
             Tab::Screens => pages::screens::page(self, cx),
             Tab::Macros => pages::macros::page(self, cx),
             Tab::Games => pages::games::page(self, cx),
-            Tab::Power => pages::power::page(self, cx),
             Tab::Program => pages::program::page(self, cx),
         };
         if let Some(toggle) = toggle {
@@ -866,15 +852,8 @@ impl Render for Panel {
         } else {
             self.offline(cx)
         };
-        let layout = if self.scope == Scope::Audio {
-            let entry = |tab: Tab| (tab, tab.title(), tab.icon(), t!("steel.panel.sound"));
-            let tabs: Vec<TabEntry> = self.scope.tabs(&[]).into_iter().map(entry).collect();
-            let side = sidebar(&tabs, self.tab, cx, Self::go);
-            panel_layout(side, self.tab.id(), panel_page().child(content))
-        } else {
-            // Strona, w której stoi zakładka, ma już odstępy i przewijanie.
-            column().child(content)
-        };
+        // Strona, w której stoi zakładka, ma już odstępy i przewijanie.
+        let layout = column().child(content);
         layout.track_focus(&self.focus).on_key_down(cx.listener(
             |panel, event: &KeyDownEvent, _, cx| {
                 if panel.press(event, cx) {
@@ -902,41 +881,38 @@ mod tests {
         };
         let (keyboard, mouse) = (DeviceKind::Keyboard, DeviceKind::Mouse);
         let apex_7 = tabs(keyboard, keyboards::APEX_7_TKL);
-        assert_eq!(apex_7, [Screens, Macros, Games, Power]);
-        assert_eq!(tabs(keyboard, 0x161a), [Macros, Games, Power]);
-        assert_eq!(tabs(keyboard, 0x160e), [Macros, Games]);
-        assert_eq!(tabs(mouse, mice::RIVAL_5), [Macros, Games, Power]);
-        assert_eq!(tabs(mouse, 0x1890), [Macros, Games]);
-        assert_eq!(tabs(DeviceKind::Mousepad, 0x150a), [Power]);
+        assert_eq!(apex_7, [Screens, Macros, Games]);
+        assert_eq!(tabs(keyboard, 0x161a), [Macros, Games]);
+        assert_eq!(tabs(mouse, mice::RIVAL_5), [Macros, Games]);
+        assert!(tabs(DeviceKind::Mousepad, 0x150a).is_empty());
         let headset = |pid| tabs(DeviceKind::Headset, pid);
-        assert_eq!(
-            headset(nova::WIRELESS),
-            [Headset, Screens, Mix, Equalizer, Mic, Games]
-        );
-        assert_eq!(headset(0x1250), [Mix, Equalizer, Mic, Games]);
+        assert_eq!(headset(nova::WIRELESS), [Headset, Screens]);
+        assert!(headset(0x1250).is_empty());
         assert!(tabs(DeviceKind::Microphone, 0x1b04).is_empty());
         assert!(tabs(DeviceKind::Speakers, 0x1a00).is_empty());
     }
 
     #[test]
-    fn the_program_has_every_tool_and_the_hub_keeps_sound_apart() {
-        assert_eq!(Scope::All.tabs(&[]), Tab::ALL);
-        let (audio, rest): (Vec<Tab>, Vec<Tab>) =
-            Tab::ALL.into_iter().partition(|tab| tab.is_audio());
-        assert_eq!(Scope::Audio.tabs(&[]), audio);
-        assert_eq!(Scope::Devices.tabs(&[]), rest);
+    fn sound_and_brand_settings_never_repeat_on_a_device() {
+        for kind in DeviceKind::ALL {
+            let shown = Scope::Device(kind).tabs(&[keyboards::APEX_7_TKL, nova::WIRELESS]);
+            for tab in [Tab::Mix, Tab::Equalizer, Tab::Mic, Tab::Program] {
+                assert!(!shown.contains(&tab) && !Tab::DEVICE.contains(&tab));
+            }
+        }
+        assert_eq!(Scope::Audio.tabs(&[]), Tab::SOUND);
+        assert_eq!(Scope::Settings.tabs(&[]), [Tab::Program]);
     }
 
     #[test]
-    fn a_tool_opened_from_the_hub_fits_the_same_devices_in_the_program() {
-        for tab in Tab::ALL {
+    fn a_tool_fits_the_same_devices_on_the_brand_page() {
+        for tab in Tab::DEVICE {
             let models = [keyboards::APEX_7_TKL, nova::WIRELESS];
             for kind in DeviceKind::ALL {
                 let shown = Scope::Device(kind).tabs(&models).contains(&tab);
                 assert_eq!(shown, tab.kinds().contains(&kind), "{tab:?} {kind:?}");
             }
         }
-        assert!(Tab::Program.kinds().is_empty());
     }
 
     #[test]

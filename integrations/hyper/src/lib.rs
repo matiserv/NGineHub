@@ -1,3 +1,4 @@
+mod art;
 mod audio;
 mod config;
 mod controls;
@@ -73,8 +74,10 @@ pub const INTEGRATION: Integration = Integration {
     rgb: Some(ngine_ui::RgbSupport::Embedded),
     input_profiles: false,
     game_events: false,
-    features: &[],
-    artwork: &[],
+    sound: None,
+    settings: None,
+    batteries: Some(panel::batteries),
+    artwork: art::ALL,
     background: Some(start),
     isolated: || false,
 };

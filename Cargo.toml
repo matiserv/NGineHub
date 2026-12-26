@@ -3,6 +3,7 @@ resolver = "3"
 default-members = ["hub"]
 members = [
     "hub",
+    "launchers",
     "integrations/gigabyte",
     "integrations/gainward",
     "integrations/razer",
@@ -19,6 +20,14 @@ members = [
     "integrations/life/probe",
     "integrations/asus",
     "integrations/corsair",
+    "integrations/network",
+    "integrations/wooting",
+    "integrations/via",
+    "integrations/roccat",
+    "integrations/endorfy",
+    "integrations/coolermaster",
+    "integrations/msi",
+    "integrations/aim",
     "integrations/dark",
     "integrations/genesis",
     "integrations/hyper",
@@ -46,10 +55,42 @@ windows = "0.62"
 windows-core = "0.62"
 tray-icon = { version = "0.29", default-features = false }
 
+# Okno jest małe, a dźwięk i model szumów szybkie: patrz wyjątki niżej.
 [profile.release]
-lto = false
-codegen-units = 8
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
 strip = true
+
+[profile.release.package.steelngine-engine]
+opt-level = 3
+
+[profile.release.package.steelngine-effect]
+opt-level = 3
+
+[profile.release.package.deep_filter]
+opt-level = 3
+
+[profile.release.package.tract-core]
+opt-level = 3
+
+[profile.release.package.tract-linalg]
+opt-level = 3
+
+[profile.release.package.tract-data]
+opt-level = 3
+
+[profile.release.package.ndarray]
+opt-level = 3
+
+[profile.release.package.matrixmultiply]
+opt-level = 3
+
+[profile.release.package.realfft]
+opt-level = 3
+
+[profile.release.package.rustfft]
+opt-level = 3
 
 [profile.dev]
 debug = "line-tables-only"

@@ -7,9 +7,10 @@
   "steel.mix.hardware": "Drehregler",
   "steel.mix.hardware_hint": "Nutze den ChatMix-Drehregler der Basisstation oder eines unterstützten SteelSeries-Headsets.",
   "steel.mix.balance": "Spiel  ↔  Chat",
+  "steel.mix.refresh": "Geräte aktualisieren",
+  "steel.mix.refresh_hint": "Headsets kehren von selbst zurück. Falls etwas hängt, hier erneut prüfen.",
   "steel.mix.reset_balance": "Mitte",
   "steel.panel.mixer": "Mixer",
-  "steel.panel.sound": "Audio",
   "steel.panel.equalizer": "Equalizer",
   "steel.panel.mic": "Mikrofon",
   "steel.panel.headphones": "Headset",
@@ -247,8 +248,6 @@
   "steel.program.intro": "Hintergrundbetrieb und Import von Einstellungen.",
   "steel.program.engine": "Dienst",
   "steel.program.background": "Regler, Mikrofon und Beleuchtung bleiben nach dem Schließen des Fensters aktiv. Das Dienstsymbol ist im Infobereich.",
-  "steel.program.startup": "Mit Windows starten",
-  "steel.program.hidden": "Nur der Dienst startet, ohne Fenster.",
   "steel.program.stop": "Dienst beenden",
   "steel.program.restore": "Beim Beenden werden Programmlautstärken, Beleuchtung und Displays wiederhergestellt.",
   "steel.program.sonar_info": "Importiert die gewählten EQ-Profile für Spiel, Chat und Mikrofon sowie die Lautstärken. Ersetzt die bisherigen Equalizer in diesem Programm.",
@@ -360,5 +359,6 @@
   "steel.effect.ice": "Eis",
   "steel.effect.candy": "Bonbons",
   "steel.effect.embers": "Glut",
-  "steel.effect.toxic": "Giftig"
+  "steel.effect.toxic": "Giftig",
+  "steel.game.sound_introduction": "Ein eigener Equalizer für ein Spiel. Er ist aktiv, solange das Spiel im Vordergrund ist."
 }

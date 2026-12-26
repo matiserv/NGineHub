@@ -99,9 +99,9 @@ pub(crate) fn button_place(button: MouseButton, extras: &[u8]) -> Place {
         MouseButton::TiltLeft => left(0.39, 0.245),
         MouseButton::TiltRight => right(0.61, 0.245),
         MouseButton::Dpi => right(0.5, 0.45),
-        MouseButton::Sniper => left(0.03, 0.28),
-        MouseButton::Forward => left(0.04, 0.39),
-        MouseButton::Back => left(0.05, 0.52),
+        MouseButton::Sniper => left(0.085, 0.27),
+        MouseButton::Forward => left(0.085, 0.393),
+        MouseButton::Back => left(0.085, 0.53),
         MouseButton::Side { panel, number } => plate(panel, number),
         MouseButton::Extra(number) => {
             let index = extras.iter().position(|other| *other == number);
@@ -151,12 +151,12 @@ pub(crate) fn zone_place(element: Element, zone: LightZone, count: usize) -> Pla
         (Element::Mouse, LightZone::Top) => left(0.5, 0.08),
         (Element::Mouse, LightZone::Middle) => left(0.5, 0.58),
         (Element::Mouse, LightZone::Bottom) => left(0.5, 0.95),
-        (Element::Mouse, LightZone::Left) => left(0.06, 0.65),
-        (Element::Mouse, LightZone::Right) => right(0.94, 0.65),
+        (Element::Mouse, LightZone::Left) => left(0.1, 0.65),
+        (Element::Mouse, LightZone::Right) => right(0.9, 0.65),
         (Element::Microphone, LightZone::Logo) => right(0.5, 0.8),
         (Element::Microphone, LightZone::Top) => left(0.5, 0.15),
         (Element::Microphone, LightZone::Middle) => right(0.5, 0.225),
-        (Element::Microphone, LightZone::Bottom) => left(0.5, 0.33),
+        (Element::Microphone, LightZone::Bottom) => left(0.5, 0.35),
         (Element::Headset, LightZone::Left) => left(0.09, 0.64),
         (Element::Headset, LightZone::Right) => right(0.91, 0.64),
         (_, LightZone::Logo) => right(0.5, 0.5),
@@ -182,6 +182,19 @@ pub enum Part {
 }
 
 impl Part {
+    pub(crate) fn from_name(name: &str) -> Option<Self> {
+        Some(match name {
+            "headband" => Self::Headband,
+            "left_cup" => Self::LeftCup,
+            "right_cup" => Self::RightCup,
+            "microphone" => Self::Microphone,
+            "mute" => Self::Mute,
+            "gain" => Self::Gain,
+            "pattern" => Self::Pattern,
+            _ => return None,
+        })
+    }
+
     pub fn of(element: Element, setting: Setting) -> Option<Self> {
         Some(match (element, setting) {
             (Element::Microphone, Setting::MicrophoneMute) => Self::Mute,
@@ -227,9 +240,9 @@ impl Part {
 
     pub fn place(self, element: Element) -> Place {
         match self {
-            Self::Headband => right(0.5, 0.075),
-            Self::LeftCup => left(0.13, 0.65),
-            Self::RightCup => right(0.87, 0.65),
+            Self::Headband => right(0.5, 0.04),
+            Self::LeftCup => left(0.15, 0.65),
+            Self::RightCup => right(0.85, 0.65),
             Self::Microphone if element == Element::Microphone => right(0.5, 0.225),
             Self::Microphone => right(0.48, 0.94),
             Self::Mute => left(0.5, 0.03),

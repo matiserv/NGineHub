@@ -1,0 +1,6 @@
+{
+  "wooting.summary": "Claviers Wooting : une couleur par touche, effets lumineux communs et changement de profil. Le point d’activation et Rapid Trigger se règlent dans Wootility.",
+  "wooting.note.wootility": "Fermez Wootility pour que le programme puisse gérer l’éclairage et les profils du clavier.",
+  "wooting.note.settings": "Le point d’activation, Rapid Trigger et les touches se règlent dans Wootility. Le profil choisi ici reste actif jusqu’au débranchement du clavier.",
+  "wooting.note.old_firmware": "Le micrologiciel du clavier est ancien. Mettez-le à jour dans Wootility pour gérer l’éclairage et les profils."
+}

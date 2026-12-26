@@ -1,0 +1,14 @@
+{
+  "msi.summary": "Płyty główne, karty graficzne i akcesoria MSI z Mystic Light.",
+  "msi.effect.meteor": "Meteor",
+  "msi.effect.double_meteor": "Podwójny meteor",
+  "msi.effect.stack": "Układanie",
+  "msi.effect.energy": "Energia",
+  "msi.effect.planetary": "Orbita",
+  "msi.effect.color_wave": "Kolorowa fala",
+  "msi.effect.color_pulse": "Kolorowy puls",
+  "msi.effect.rainbow_flash": "Tęczowe miganie",
+  "msi.effect.rainbow_double_flash": "Tęczowe podwójne miganie",
+  "msi.effect.fire": "Ogień",
+  "msi.effect.lava": "Lawa"
+}

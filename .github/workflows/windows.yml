@@ -39,10 +39,13 @@ jobs:
       - name: Test hub protocol with a local SDK provider
         run: |
           .\sdk\build.ps1
-          cargo test --workspace --locked --lib sdk_provider_roundtrip -- --ignored
+          cargo test --workspace --locked --lib -- --ignored sdk_provider_roundtrip the_second_version
 
-      - name: Test ChatMix controller client
-        run: python -B -m unittest discover -s examples
+      - name: Test ChatMix and local API clients
+        run: |
+          python -B -m unittest discover -s examples
+          if ($LASTEXITCODE -ne 0) { throw 'ChatMix client tests failed.' }
+          python -B -m unittest discover -s sdk/hub-api
 
       - name: Test OLED SDK against the Rust named pipe server
         run: cargo test --workspace --locked --lib python_demo_server -- --ignored
@@ -76,7 +79,7 @@ jobs:
               try {
                   if ($Name -eq 'Integration') {
                       .\sdk\test.ps1
-                  } else {
+                  } elseif (Test-Path -Path 'test_*.py') {
                       python -B -m unittest discover
                       if ($LASTEXITCODE -ne 0) { throw "$Name SDK tests failed." }
                   }
@@ -86,13 +89,25 @@ jobs:
           }
           Test-SdkArchive 'Integration' @(
               'sdk/LICENSE', 'sdk/README.md', 'sdk/build.ps1', 'sdk/test.ps1',
-              'sdk/sample-light/Provider.cs', 'sdk/sample-light/integration.json'
+              'sdk/sample-light/Provider.cs', 'sdk/sample-light/integration.json',
+              'sdk/sample-mouse/Provider.cs', 'sdk/sample-mouse/integration.json',
+              'sdk/sample-mouse/mouse.svg',
+              'sdk/sample-device/integration.json', 'sdk/sample-device/keyboard.svg'
           )
           Test-SdkArchive 'OLED' @(
               'LICENSE', 'README.md', 'oled.py', 'demo.py', 'test_oled.py', 'test_pipe.py'
           )
           Test-SdkArchive 'Game-RGB' @(
               'LICENSE', 'README.md', 'game_rgb.py', 'demo.py', 'test_game_rgb.py'
+          )
+          Test-SdkArchive 'API' @(
+              'LICENSE', 'api.md', 'hub.py', 'demo.py', 'test_hub.py'
+          )
+          Test-SdkArchive 'RGB-Effect' @(
+              'sdk/rgb-effect/LICENSE', 'sdk/rgb-effect/README.md',
+              'sdk/rgb-effect/examples/aurora.txt', 'sdk/rgb-effect/examples/embers.txt',
+              'sdk/rgb-effect/examples/equalizer.txt', 'sdk/rgb-effect/examples/fireworks.txt',
+              'sdk/rgb-effect/examples/lighthouse.txt', 'sdk/rgb-effect/examples/rain.txt'
           )
 
       - name: Upload Windows packages
@@ -106,6 +121,8 @@ jobs:
             dist/NGineHub-Integration-SDK.zip
             dist/NGineHub-OLED-SDK.zip
             dist/NGineHub-Game-RGB-SDK.zip
+            dist/NGineHub-API-SDK.zip
+            dist/NGineHub-RGB-Effect-SDK.zip
             dist/SHA256SUMS.txt
           if-no-files-found: error
           compression-level: 0

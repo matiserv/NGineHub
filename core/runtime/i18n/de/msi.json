@@ -1,0 +1,14 @@
+{
+  "msi.summary": "MSI-Mainboards, Grafikkarten und Zubehör mit Mystic Light.",
+  "msi.effect.meteor": "Meteor",
+  "msi.effect.double_meteor": "Doppelter Meteor",
+  "msi.effect.stack": "Stapeln",
+  "msi.effect.energy": "Energie",
+  "msi.effect.planetary": "Umlaufbahn",
+  "msi.effect.color_wave": "Farbwelle",
+  "msi.effect.color_pulse": "Farbpuls",
+  "msi.effect.rainbow_flash": "Regenbogenblinken",
+  "msi.effect.rainbow_double_flash": "Doppeltes Regenbogenblinken",
+  "msi.effect.fire": "Feuer",
+  "msi.effect.lava": "Lava"
+}

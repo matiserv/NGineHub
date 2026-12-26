@@ -1,0 +1,140 @@
+//! WootNgine: klawiatury Wooting. Program daje im kolory i przełącza profile,
+//! a czułość klawiszy zostaje w Wootility.
+
+mod keyboard;
+mod models;
+mod port;
+mod protocol;
+mod wootility;
+
+use std::sync::Arc;
+
+use ngine_core::{
+    adapters::{HardwareSnapshot, UsbInstance},
+    device::Connection,
+    layout::Element,
+    t,
+};
+use ngine_ui::{
+    DetectedDevice, DeviceKind, DirectLights, Integration, RgbSupport,
+    catalogue::Listed,
+    device_panel::{self, Device},
+    icons::Icon,
+};
+
+use keyboard::Keyboard;
+use models::{Lights, MODELS, Model};
+
+pub const INTEGRATION: Integration = Integration {
+    id: "wooting",
+    name: "WootNgine",
+    vendor: "Wooting",
+    icon: Icon::Keyboard,
+    accent: 0xffd23f,
+    description: || t!("wooting.summary"),
+    devices: &[DeviceKind::Keyboard],
+    detect: |scan| {
+        present(scan.usb())
+            .map(|(model, usb)| DetectedDevice {
+                kind: DeviceKind::Keyboard,
+                name: model.title(),
+                instance: Some(usb.id.clone()),
+                shared_rgb: model.shape().is_some(),
+            })
+            .collect()
+    },
+    mount: |tab, _, cx| device_panel::mount(&INTEGRATION, connected, tab, cx),
+    startup: None,
+    rgb: Some(RgbSupport::Direct(open_lights)),
+    input_profiles: false,
+    game_events: false,
+    sound: None,
+    settings: None,
+    batteries: None,
+    artwork: &[],
+    background: None,
+    isolated: || false,
+};
+
+/// Modele do listy w `checked.md`.
+pub fn catalogue() -> Vec<Listed> {
+    MODELS
+        .iter()
+        .map(|model| Listed::unchecked(DeviceKind::Keyboard, model.title(), model.is_supported()))
+        .collect()
+}
+
+impl Model {
+    fn is_supported(&self) -> bool {
+        self.lights != Lights::OldFirmware
+    }
+
+    fn note(&self) -> &'static str {
+        match self.is_supported() {
+            false => t!("wooting.note.old_firmware"),
+            true if wootility::is_running() => t!("wooting.note.wootility"),
+            true => t!("wooting.note.settings"),
+        }
+    }
+
+    fn device(&self, usb: &UsbInstance) -> Device {
+        let connection = self
+            .is_supported()
+            .then(|| Arc::new(Keyboard(usb.clone())) as Arc<dyn Connection>);
+        Device {
+            lights: self.shape().map(Into::into),
+            note: self.note().into(),
+            kind: DeviceKind::Keyboard,
+            name: self.title(),
+            instance: usb.id.clone(),
+            connection,
+        }
+    }
+}
+
+fn present(devices: &[UsbInstance]) -> impl Iterator<Item = (&'static Model, &UsbInstance)> {
+    devices
+        .iter()
+        .filter_map(|usb| Some((Model::find(usb.vid, usb.pid)?, usb)))
+}
+
+fn connected() -> Vec<Device> {
+    present(HardwareSnapshot::default().usb())
+        .map(|(model, usb)| model.device(usb))
+        .collect()
+}
+
+fn open_lights(instance: &str) -> Option<DirectLights> {
+    let scan = HardwareSnapshot::default();
+    let (model, usb) = present(scan.usb()).find(|(_, usb)| usb.id == instance)?;
+    let Lights::Board(plan) = model.lights else {
+        return None;
+    };
+    Some(DirectLights {
+        element: Element::Keyboard,
+        shape: model.shape()?,
+        output: Keyboard(usb.clone()).live(plan.lamps()).ok()?,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_first_firmware_is_shown_without_any_talk() {
+        for model in &MODELS {
+            let usb = UsbInstance {
+                vid: 0,
+                pid: 0,
+                id: model.title(),
+            };
+            let device = model.device(&usb);
+            assert_eq!(device.connection.is_some(), model.is_supported());
+            assert_eq!(device.lights.is_some(), model.shape().is_some());
+            assert!(!device.note.is_empty());
+        }
+        let without_lights = MODELS.iter().filter(|model| model.shape().is_none());
+        assert_eq!(without_lights.count(), 3);
+    }
+}

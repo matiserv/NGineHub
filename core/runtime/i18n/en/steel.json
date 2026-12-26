@@ -7,9 +7,10 @@
   "steel.mix.hardware": "Dial",
   "steel.mix.hardware_hint": "Use the ChatMix dial on the base station or a supported SteelSeries headset.",
   "steel.mix.balance": "Game  ↔  Chat",
+  "steel.mix.refresh": "Refresh devices",
+  "steel.mix.refresh_hint": "Headsets come back on their own. If something gets stuck, check them again here.",
   "steel.mix.reset_balance": "Center",
   "steel.panel.mixer": "Mixer",
-  "steel.panel.sound": "Audio",
   "steel.panel.equalizer": "Equalizer",
   "steel.panel.mic": "Microphone",
   "steel.panel.headphones": "Headset",
@@ -247,8 +248,6 @@
   "steel.program.intro": "Background activity and importing settings.",
   "steel.program.engine": "Engine",
   "steel.program.background": "The dial, mic and lighting keep working after you close this window. Find the engine icon in the system tray.",
-  "steel.program.startup": "Start with Windows",
-  "steel.program.hidden": "Only the engine starts, without a window.",
   "steel.program.stop": "Stop engine",
   "steel.program.restore": "Stopping restores app volumes and each device’s own lights and screens.",
   "steel.program.sonar_info": "Imports the selected Game, Chat and mic EQ profiles and volume levels. Replaces current EQs in this app.",
@@ -360,5 +359,6 @@
   "steel.effect.ice": "Ice",
   "steel.effect.candy": "Candy",
   "steel.effect.embers": "Embers",
-  "steel.effect.toxic": "Toxic"
+  "steel.effect.toxic": "Toxic",
+  "steel.game.sound_introduction": "A separate equalizer for a chosen game. It turns on while the game is in the foreground."
 }

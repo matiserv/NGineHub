@@ -2,6 +2,7 @@
 //! Dekodowanie obrazu z dysku należy do edytora, poza pętlą sprzętową.
 use super::{Point, SyncProfile, speed_factor, sync};
 use crate::config::{Rgb, Tint};
+use crate::scenes::{self, Scenes};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -47,6 +48,43 @@ impl ImageFrame {
             }
         };
         base.mix(color, alpha as f32 / 255.)
+    }
+
+    /// Obraz skryptu jest gładki, więc diody między punktami dostają kolor
+    /// pośredni. Kierunek uwzględnił już sam skrypt.
+    pub(super) fn blend(&self, p: &SyncProfile, at: Point, base: Rgb) -> Rgb {
+        let place = |v: f32, size: f32, count: usize| {
+            let v = (v / size * count as f32 - 0.5).clamp(0., (count - 1) as f32);
+            (v as usize, v.fract())
+        };
+        let (x, u) = place(at.x, crate::layout::WIDTH, WIDTH);
+        let (y, v) = place(at.y, crate::layout::HEIGHT, HEIGHT);
+        let mut sum = [0.; 4];
+        for (dx, dy, share) in [
+            (0, 0, (1. - u) * (1. - v)),
+            (1, 0, u * (1. - v)),
+            (0, 1, (1. - u) * v),
+            (1, 1, u * v),
+        ] {
+            let (Rgb(r, g, b), a) = self.pixel(x + dx, y + dy);
+            for (sum, value) in sum.iter_mut().zip([r, g, b, a]) {
+                *sum += share * f32::from(value);
+            }
+        }
+        let [r, g, b, alpha] = sum;
+        let color = match p.tint {
+            Tint::Original => Rgb(r.round() as u8, g.round() as u8, b.round() as u8),
+            // Ciemne miejsca wzoru zostają ciemne, zmienia się tylko barwa.
+            tint => {
+                let t = if tint == Tint::Dual {
+                    (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255.
+                } else {
+                    crate::effects::desktop_axis(at, p.axis)
+                };
+                p.color.mix(p.accent, t).scale(r.max(g).max(b) / 255.)
+            }
+        };
+        base.mix(color, alpha / 255.)
     }
 }
 
@@ -129,11 +167,16 @@ impl Clip {
 impl SyncProfile {
     /// Zmiana profilu i sprzątanie klatek są wspólne dla huba i paneli.
     /// Blokada obejmuje tylko zapis. Silniki czytają poprzedni albo nowy plik.
-    pub fn apply(&mut self, clip: Option<&Clip>) -> io::Result<()> {
-        self.apply_in(&sync::path("")?, clip)
+    pub fn apply(&mut self, clip: Option<&Clip>, script: Option<&str>) -> io::Result<()> {
+        self.apply_in(&sync::path("")?, clip, script)
     }
 
-    fn apply_in(&mut self, dir: &Path, clip: Option<&Clip>) -> io::Result<()> {
+    pub(super) fn apply_in(
+        &mut self,
+        dir: &Path,
+        clip: Option<&Clip>,
+        script: Option<&str>,
+    ) -> io::Result<()> {
         std::fs::create_dir_all(dir)?;
         let lock = std::fs::File::options()
             .create(true)
@@ -156,20 +199,42 @@ impl SyncProfile {
                 .save(dir, self.image_id)?;
         } else {
             self.image_id = saved.image_id;
+            if let super::SyncMode::Script(wanted) = self.mode {
+                wanted.save(dir, script.ok_or(io::ErrorKind::InvalidInput)?)?;
+            }
         }
 
         let result = self.save_to(&path);
-        if self.image_id != saved.image_id {
-            let obsolete = if result.is_ok() {
-                saved.image_id
-            } else {
-                self.image_id
-            };
-            if obsolete != 0 {
-                let _ = std::fs::remove_file(Clip::path(dir, obsolete));
-            }
+        let (kept, obsolete) = if result.is_ok() {
+            (&*self, &saved)
+        } else {
+            (&saved, &*self)
+        };
+        // Bez listy wyglądów nie wiadomo, co jest jeszcze potrzebne.
+        if let Ok(scenes) = Scenes::read(&dir.join(scenes::FILE)) {
+            let mut kept = kept.files(dir);
+            kept.extend(scenes.files(dir));
+            remove_unused(obsolete.files(dir), &kept);
         }
         result
+    }
+
+    /// Pliki w folderze danych, z których korzysta profil.
+    pub(crate) fn files(&self, dir: &Path) -> Vec<PathBuf> {
+        let clip = (self.image_id != 0).then(|| Clip::path(dir, self.image_id));
+        let script = match self.mode {
+            super::SyncMode::Script(script) => Some(script.path(dir)),
+            _ => None,
+        };
+        clip.into_iter().chain(script).collect()
+    }
+}
+
+pub(crate) fn remove_unused(files: Vec<PathBuf>, kept: &[PathBuf]) {
+    for file in files {
+        if !kept.contains(&file) {
+            let _ = std::fs::remove_file(file);
+        }
     }
 }
 
@@ -291,14 +356,14 @@ mod tests {
         };
         let mut b = SyncProfile { image_id: 2, ..a };
         let clip = single_frame();
-        a.apply_in(dir, Some(&clip)).unwrap();
-        b.apply_in(dir, Some(&clip)).unwrap();
+        a.apply_in(dir, Some(&clip), None).unwrap();
+        b.apply_in(dir, Some(&clip), None).unwrap();
         assert!(!Clip::path(dir, 1).exists());
-        a.apply_in(dir, Some(&clip)).unwrap();
+        a.apply_in(dir, Some(&clip), None).unwrap();
         assert!(Clip::path(dir, 1).is_file());
         assert!(!Clip::path(dir, 2).exists());
         b.enabled = false;
-        b.apply_in(dir, None).unwrap();
+        b.apply_in(dir, None, None).unwrap();
         assert_eq!(
             b,
             SyncProfile {
@@ -308,6 +373,37 @@ mod tests {
         );
         assert_eq!(SyncProfile::read(&dir.join("desk.json")).unwrap(), b);
         assert!(Clip::path(dir, 1).is_file());
+    }
+
+    #[test]
+    fn a_saved_look_keeps_its_image_until_it_is_removed() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        let path = dir.join(scenes::FILE);
+        let mut first = SyncProfile {
+            enabled: true,
+            mode: SyncMode::Image,
+            image_id: 1,
+            ..Default::default()
+        };
+        let mut second = SyncProfile {
+            image_id: 2,
+            ..first
+        };
+        let clip = single_frame();
+        first.apply_in(dir, Some(&clip), None).unwrap();
+        let mut scenes = Scenes::default();
+        scenes.keep("Zdjęcie", first).unwrap();
+        scenes.write(&path).unwrap();
+        second.apply_in(dir, Some(&clip), None).unwrap();
+        assert!(Clip::path(dir, 1).is_file());
+        // Obraz na urządzeniach zostaje, choć żaden wygląd go nie używa.
+        scenes.keep("Zdjęcie", second).unwrap();
+        scenes.write(&path).unwrap();
+        assert!(!Clip::path(dir, 1).exists());
+        scenes.list.clear();
+        scenes.write(&path).unwrap();
+        assert!(Clip::path(dir, 2).is_file());
     }
 
     #[test]

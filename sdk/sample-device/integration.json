@@ -1,0 +1,31 @@
+{
+  "api": 2,
+  "id": "sample-device",
+  "name": "Sample Device",
+  "vendor": "Example",
+  "hardware": [
+    {
+      "name": "Example Board 65",
+      "usb": [
+        { "vid": "0c45", "pid": "ffa1", "names": ["Example Board 65 ANSI"] },
+        { "vid": "0c45", "pid": "ffa2", "names": ["Example Board 2.4G"], "receiver": true }
+      ],
+      "protocol": { "type": "sonix", "layout": "65", "magnetic": 3.2 }
+    },
+    {
+      "name": "Example Board Pad",
+      "usb": [{ "vid": "ffff", "pid": "ffa3" }],
+      "protocol": { "type": "recognised", "kind": "mousepad" }
+    }
+  ],
+  "artwork": [
+    {
+      "kind": "keyboard",
+      "models": ["Example Board 65"],
+      "file": "keyboard.svg",
+      "width": 1660,
+      "height": 590,
+      "keys": { "x": 0.021, "y": 0.06, "width": 0.958, "columns": 16 }
+    }
+  ]
+}

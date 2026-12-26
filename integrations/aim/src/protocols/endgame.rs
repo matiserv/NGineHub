@@ -1,0 +1,512 @@
+//! Przewodowe myszy Endgame Gear 8K. Cała konfiguracja to jeden raport, więc
+//! zapis odczytuje ją, zmienia wybrane bajty i odsyła w całości.
+
+use std::{ops::RangeInclusive, sync::Arc, time::Duration};
+
+use ngine_core::{
+    device::{Choice, Error, Input, MouseButton, Setting, Settings, Unit},
+    protocols::{
+        mouse,
+        reports::{Place, Port},
+    },
+    t,
+};
+
+use super::{Family, sheet};
+
+pub const USAGES: &[(u16, Option<u16>)] = &[(0xff01, None)];
+
+/// Jedyne polecenia, jakie wysyła program. Mysz zna też przywracanie ustawień
+/// i aktualizację. Celowo ich tu nie ma.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Command {
+    Store = 0x11,
+    Load = 0x12,
+}
+
+const COMMAND: u8 = 0xa1;
+const CONFIG: u8 = 0xa0;
+const COMMAND_SIZE: usize = 64;
+const SIZE: usize = 1041;
+/// Krótsza odpowiedź nie ma wszystkich pól, których używamy.
+const SHORTEST: usize = 131;
+
+const DONE: u8 = 0x01;
+const BUSY: u8 = 0x03;
+const ROUNDS: usize = 3;
+const ATTEMPTS: usize = 6;
+const LOAD_TIME: Duration = Duration::from_millis(80);
+const STORE_TIME: Duration = Duration::from_millis(300);
+const RETRY_DELAY: Duration = Duration::from_millis(100);
+
+mod offset {
+    pub const STATUS: usize = 1;
+    pub const RATE: usize = 21;
+    pub const LIFT_OFF: usize = 25;
+    pub const SNAPPING: usize = 26;
+    pub const MOTION_SYNC: usize = 28;
+    pub const STAGE_COUNT: usize = 30;
+    pub const STAGES: usize = 51;
+    pub const BUTTONS: usize = 71;
+    pub const GLASS: usize = 127;
+}
+
+const STAGES: usize = 4;
+const STAGE: usize = 5;
+const BUTTON: usize = 7;
+/// Bajt debounce na końcu zapisu przycisku.
+const FILTER: usize = 6;
+/// Przyciski z własnym czasem debounce: główne, rolka i boczne.
+const FILTERED: usize = 5;
+const LONGEST_DEBOUNCE: u8 = 25;
+/// Mysz dzieli tę częstotliwość przez liczbę z pamięci.
+const FASTEST: u32 = 8000;
+const DPI_STEP: u32 = 50;
+
+/// Zapisy przycisków w pamięci. Źródła zamieniają miejscami dwa boczne, więc
+/// panel numeruje je zamiast nazywać.
+const BUTTONS: [(MouseButton, usize); 7] = [
+    (MouseButton::Right, 1),
+    (MouseButton::Middle, 2),
+    (MouseButton::Extra(4), 3),
+    (MouseButton::Extra(5), 4),
+    (MouseButton::Dpi, 5),
+    (MouseButton::WheelUp, 6),
+    (MouseButton::WheelDown, 7),
+];
+
+type Heights = &'static [(u32, &'static str)];
+
+/// Czujnik i to, co z niego wynika.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sensor {
+    /// Pierwsza seria, 3395. Przy 8000 Hz nie działa w niej Motion Sync.
+    First,
+    /// Purple Frost: pamięć pierwszej serii i nowszy czujnik.
+    PurpleFrost,
+    /// Druga seria, 3950.
+    Second,
+}
+
+impl Sensor {
+    const fn dpi(self) -> RangeInclusive<u32> {
+        match self {
+            Self::First => DPI_STEP..=26_000,
+            Self::PurpleFrost | Self::Second => DPI_STEP..=30_000,
+        }
+    }
+
+    const fn heights(self, glass: bool) -> Heights {
+        match self {
+            _ if glass => &[(0, "1 mm"), (1, "2 mm")],
+            Self::First | Self::PurpleFrost => &[(0, "0.7 mm"), (1, "1 mm"), (2, "2 mm")],
+            Self::Second => &[
+                (0, "0.7 mm"),
+                (1, "0.8 mm"),
+                (2, "0.9 mm"),
+                (3, "1 mm"),
+                (4, "1.1 mm"),
+                (5, "1.2 mm"),
+                (6, "1.3 mm"),
+                (7, "1.4 mm"),
+                (8, "1.5 mm"),
+                (9, "1.6 mm"),
+                (10, "1.7 mm"),
+            ],
+        }
+    }
+}
+
+type Report = [u8; SIZE];
+
+fn is_whole(report: &[u8]) -> bool {
+    report.len() >= SHORTEST
+        && report[offset::STATUS] == DONE
+        && (1..=STAGES as u8).contains(&report[offset::STAGE_COUNT])
+        && report[offset::RATE] > 0
+        && stage(report, 0) > 0
+}
+
+fn stage(report: &[u8], index: usize) -> u16 {
+    let at = offset::STAGES + STAGE * index + 1;
+    u16::from_le_bytes([report[at], report[at + 1]])
+}
+
+fn load(port: &mut dyn Port) -> Result<Report, Error> {
+    for _ in 0..ROUNDS {
+        let mut request = [0; COMMAND_SIZE];
+        request[..2].copy_from_slice(&[COMMAND, Command::Load as u8]);
+        port.send_feature(&request)?;
+        port.pause(LOAD_TIME);
+        for _ in 0..ATTEMPTS {
+            let received = port.feature(CONFIG, SIZE)?;
+            if is_whole(&received) {
+                let mut report = [0; SIZE];
+                let length = received.len().min(SIZE);
+                report[..length].copy_from_slice(&received[..length]);
+                return Ok(report);
+            }
+            port.pause(RETRY_DELAY);
+        }
+    }
+    Err(Error::UnexpectedReply)
+}
+
+fn store(port: &mut dyn Port, report: &Report) -> Result<(), Error> {
+    let mut request = *report;
+    request[..2].copy_from_slice(&[CONFIG, Command::Store as u8]);
+    port.send_feature(&request)?;
+    port.pause(STORE_TIME);
+    for _ in 0..ATTEMPTS {
+        match port.feature(COMMAND, SIZE)?.get(offset::STATUS) {
+            Some(&DONE) => return Ok(()),
+            Some(&BUSY) => port.pause(RETRY_DELAY),
+            _ => return Err(Error::NotConfirmed),
+        }
+    }
+    Err(Error::NotConfirmed)
+}
+
+/// Działanie przycisku: rodzaj i dwa pierwsze parametry.
+mod action {
+    use super::*;
+
+    const MOUSE: u8 = 0x00;
+    const WHEEL: u8 = 0x01;
+    const KEYBOARD: u8 = 0x02;
+    const DPI: u8 = 0x09;
+    const MEDIA: u8 = 0x20;
+    const DISABLED: u8 = 0xff;
+
+    const fn pack(kind: u8, first: u8, second: u8) -> u32 {
+        u32::from_be_bytes([kind, first, second, 0])
+    }
+
+    /// Dalsze parametry mają tylko działania spoza listy. Trzeci odróżnia je
+    /// od znanych.
+    pub fn read(record: &[u8]) -> u32 {
+        u32::from_be_bytes([record[0], record[1], record[2], record[3]])
+    }
+
+    pub fn write(action: u32, record: &mut [u8]) {
+        record[..FILTER].fill(0);
+        record[..4].copy_from_slice(&action.to_be_bytes());
+    }
+
+    pub fn list() -> Arc<[Choice]> {
+        let special = [
+            (pack(DISABLED, 0, 0), t!("device.key.disabled")),
+            (pack(MOUSE, 0x01, 0), t!("device.key.left_click")),
+            (pack(MOUSE, 0x02, 0), t!("device.key.right_click")),
+            (pack(MOUSE, 0x04, 0), t!("device.key.middle_click")),
+            (pack(MOUSE, 0x08, 0), t!("device.mouse.back")),
+            (pack(MOUSE, 0x10, 0), t!("device.mouse.forward")),
+            (pack(WHEEL, 0x01, 0), t!("device.mouse.wheel_up")),
+            (pack(WHEEL, 0xff, 0), t!("device.mouse.wheel_down")),
+            (pack(DPI, 0xf1, 0), t!("device.mouse.next_dpi")),
+            (pack(MEDIA, 0xcd, 0), t!("device.key.play")),
+            (pack(MEDIA, 0xb5, 0), t!("device.key.next")),
+            (pack(MEDIA, 0xb6, 0), t!("device.key.previous")),
+            (pack(MEDIA, 0xe2, 0), t!("device.key.mute")),
+            (pack(MEDIA, 0xe9, 0), t!("device.key.volume_up")),
+            (pack(MEDIA, 0xea, 0), t!("device.key.volume_down")),
+        ];
+        let keys = mouse::keys().map(|(code, name)| (pack(KEYBOARD, 0, code), name));
+        let all: Vec<_> = special.into_iter().chain(keys).collect();
+        Choice::list(&all)
+    }
+}
+
+const fn button(record: usize) -> usize {
+    offset::BUTTONS + BUTTON * record
+}
+
+pub struct Endgame(pub Sensor);
+
+impl Endgame {
+    fn describe(&self, report: &Report) -> Settings {
+        let sensor = self.0;
+        let glass = sensor != Sensor::First && report[offset::GLASS] != 0;
+        let count = report[offset::STAGE_COUNT];
+        let height = report[offset::LIFT_OFF].into();
+        let mut settings = sheet(None)
+            .with(
+                Setting::DpiStageCount,
+                Input::range(count.into(), 1..=STAGES as u32, 1, Unit::Level),
+            )
+            .with(
+                Setting::LiftOff,
+                Input::choice(height, &Choice::list(sensor.heights(glass))),
+            )
+            .with(
+                Setting::AngleSnapping,
+                Input::Toggle(report[offset::SNAPPING] != 0),
+            );
+        for (index, number) in (0..STAGES).zip(1..) {
+            let dpi = mouse::dpi(stage(report, index).into(), sensor.dpi(), DPI_STEP);
+            settings = settings.with(Setting::DpiStage(number), dpi);
+        }
+        // W trybie do szklanych podkładek częstotliwość wybiera sama mysz.
+        if !glass {
+            let hertz = FASTEST / u32::from(report[offset::RATE]);
+            settings = settings.with(Setting::PollingRate, mouse::polling_rate(hertz, FASTEST));
+        }
+        // Większe liczby oznaczają szybki tryb przełącznika zamiast czasu.
+        let filters: [u8; FILTERED] = std::array::from_fn(|index| report[button(index) + FILTER]);
+        if filters[0] <= LONGEST_DEBOUNCE && filters.iter().all(|time| *time == filters[0]) {
+            let longest = LONGEST_DEBOUNCE.into();
+            let time = Input::range(filters[0].into(), 0..=longest, 1, Unit::Milliseconds);
+            settings = settings.with(Setting::Debounce, time);
+        }
+        let actions = action::list();
+        for (name, record) in BUTTONS {
+            let current = action::read(&report[button(record)..]);
+            settings = settings.with(Setting::Button(name), Input::choice(current, &actions));
+        }
+        if sensor == Sensor::First {
+            settings.notice = Some(t!("aim.notice.motion_sync"));
+        }
+        settings
+    }
+
+    fn apply(&self, report: &mut Report, before: &Settings, after: &Settings) -> Result<(), Error> {
+        for setting in after.changed_from(before) {
+            let number = after.number(setting).unwrap_or_default();
+            match setting {
+                Setting::DpiStageCount => report[offset::STAGE_COUNT] = number as u8,
+                Setting::DpiStage(stage) => {
+                    let at = offset::STAGES + STAGE * (usize::from(stage) - 1);
+                    let [low, high] = (number as u16).to_le_bytes();
+                    // Zero na początku oznacza tę samą czułość w obu osiach.
+                    report[at..at + STAGE].copy_from_slice(&[0, low, high, low, high]);
+                }
+                Setting::LiftOff => report[offset::LIFT_OFF] = number as u8,
+                Setting::AngleSnapping => {
+                    report[offset::SNAPPING] = (after.is_on(setting) == Some(true)).into();
+                }
+                Setting::PollingRate => {
+                    let divider = FASTEST.checked_div(number).ok_or(Error::UnexpectedReply)?;
+                    report[offset::RATE] = divider as u8;
+                    if number == FASTEST && self.0 == Sensor::First {
+                        report[offset::MOTION_SYNC] = 0;
+                    }
+                }
+                Setting::Debounce => {
+                    for record in 0..FILTERED {
+                        report[button(record) + FILTER] = number as u8;
+                    }
+                }
+                Setting::Button(name) => {
+                    let mut places = BUTTONS.iter();
+                    let place = places.find(|(other, _)| *other == name);
+                    let &(_, record) = place.ok_or(Error::UnexpectedReply)?;
+                    action::write(number, &mut report[button(record)..]);
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Family for Endgame {
+    fn place(&self) -> Place {
+        Place {
+            interface: None,
+            usages: USAGES,
+        }
+    }
+
+    fn read(&self, port: &mut dyn Port) -> Result<Settings, Error> {
+        load(port).map(|report| self.describe(&report))
+    }
+
+    fn write(&self, port: &mut dyn Port, before: &Settings, after: &Settings) -> Result<(), Error> {
+        let old = load(port)?;
+        let mut new = old;
+        self.apply(&mut new, before, after)?;
+        if new == old {
+            return Ok(());
+        }
+        store(port, &new)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::change;
+    use super::*;
+    use ngine_core::device::Value;
+
+    struct FakeMouse {
+        config: Report,
+        busy: usize,
+        stores: usize,
+        rejects: bool,
+    }
+
+    impl FakeMouse {
+        fn new() -> Self {
+            let mut config = [0xaa; SIZE];
+            config[..2].copy_from_slice(&[CONFIG, DONE]);
+            config[offset::RATE] = 8;
+            config[offset::LIFT_OFF] = 1;
+            config[offset::SNAPPING] = 0;
+            config[offset::MOTION_SYNC] = 1;
+            config[offset::STAGE_COUNT] = 4;
+            for (index, dpi) in [400u16, 800, 1600, 3200].into_iter().enumerate() {
+                let [low, high] = dpi.to_le_bytes();
+                let at = offset::STAGES + STAGE * index;
+                config[at..at + STAGE].copy_from_slice(&[0, low, high, low, high]);
+            }
+            // Fabryczne przypisania w kolejności z pamięci.
+            let factory = [
+                (0, 0x01),
+                (0, 0x02),
+                (0, 0x04),
+                (0, 0x08),
+                (0, 0x10),
+                (9, 0xf1),
+                (1, 0x01),
+                (1, 0xff),
+            ];
+            for (record, (kind, parameter)) in factory.into_iter().enumerate() {
+                let at = button(record);
+                config[at..at + BUTTON].copy_from_slice(&[kind, parameter, 0, 0, 0, 0, 8]);
+            }
+            config[offset::GLASS] = 0;
+            Self {
+                config,
+                busy: 0,
+                stores: 0,
+                rejects: false,
+            }
+        }
+    }
+
+    impl Port for FakeMouse {
+        fn send_feature(&mut self, report: &[u8]) -> Result<(), Error> {
+            self.busy = 1;
+            match (report[0], report[1], report.len()) {
+                (COMMAND, 0x12, COMMAND_SIZE) => {}
+                (CONFIG, 0x11, SIZE) => {
+                    self.stores += 1;
+                    self.config[2..].copy_from_slice(&report[2..]);
+                }
+                other => panic!("niedozwolony raport {other:x?}"),
+            }
+            Ok(())
+        }
+
+        fn feature(&mut self, id: u8, length: usize) -> Result<Vec<u8>, Error> {
+            assert_eq!(length, SIZE);
+            let mut reply = self.config.to_vec();
+            reply[0] = id;
+            if self.busy > 0 {
+                self.busy -= 1;
+                reply[1] = BUSY;
+            } else if self.rejects && id == COMMAND {
+                reply[1] = 0x07;
+            }
+            Ok(reply)
+        }
+
+        fn send_output(&mut self, _: &[u8]) -> Result<(), Error> {
+            unreachable!()
+        }
+
+        fn input(&mut self, _: u8, _: Duration) -> Result<Option<Vec<u8>>, Error> {
+            unreachable!()
+        }
+
+        fn pause(&mut self, _: Duration) {}
+    }
+
+    #[test]
+    fn the_whole_report_is_described() {
+        let settings = Endgame(Sensor::Second).read(&mut FakeMouse::new()).unwrap();
+        let number = |setting| settings.number(setting);
+        assert_eq!(number(Setting::PollingRate), Some(1000));
+        assert_eq!(number(Setting::DpiStage(4)), Some(3200));
+        assert_eq!(number(Setting::Debounce), Some(8));
+        assert_eq!(number(Setting::Button(MouseButton::Left)), None);
+        assert_eq!(
+            number(Setting::Button(MouseButton::WheelDown)),
+            Some(0x01ff_0000)
+        );
+        assert_eq!(settings.notice, None);
+    }
+
+    #[test]
+    fn one_store_changes_only_the_chosen_bytes() {
+        let mut mouse = FakeMouse::new();
+        let old = mouse.config;
+        let changes = [
+            (Setting::DpiStage(2), Value::Number(26_000)),
+            (Setting::PollingRate, Value::Number(8000)),
+            (
+                Setting::Button(MouseButton::Dpi),
+                // Caps Lock.
+                Value::Number(0x0200_3900),
+            ),
+        ];
+        change(&Endgame(Sensor::First), &mut mouse, &changes).unwrap();
+        assert_eq!(mouse.stores, 1);
+        assert_eq!(mouse.config[56..61], [0, 0x90, 0x65, 0x90, 0x65]);
+        assert_eq!(
+            mouse.config[button(5)..][..BUTTON],
+            [2, 0, 0x39, 0, 0, 0, 8]
+        );
+        assert_eq!(mouse.config[offset::RATE], 1);
+        // Pierwsza seria nie łączy 8000 Hz z Motion Sync.
+        assert_eq!(mouse.config[offset::MOTION_SYNC], 0);
+        let changed = (0..SIZE).filter(|at| old[*at] != mouse.config[*at]);
+        for at in changed {
+            let allowed = [21..22, 28..29, 56..61, 106..112];
+            assert!(allowed.iter().any(|range| range.contains(&at)), "{at}");
+        }
+    }
+
+    #[test]
+    fn nothing_is_stored_without_a_change_and_a_refusal_is_reported() {
+        let mut mouse = FakeMouse::new();
+        change(&Endgame(Sensor::Second), &mut mouse, &[]).unwrap();
+        assert_eq!(mouse.stores, 0);
+        mouse.rejects = true;
+        let snapping = [(Setting::AngleSnapping, Value::Toggle(true))];
+        let refused = change(&Endgame(Sensor::Second), &mut mouse, &snapping);
+        assert_eq!(refused.unwrap_err(), Error::NotConfirmed);
+    }
+
+    #[test]
+    fn glass_mode_has_its_own_heights_and_no_rate() {
+        let mut mouse = FakeMouse::new();
+        mouse.config[offset::GLASS] = 1;
+        let settings = Endgame(Sensor::Second).read(&mut mouse).unwrap();
+        assert_eq!(settings.number(Setting::PollingRate), None);
+        let mut draft = settings.clone();
+        assert!(!draft.set(Setting::LiftOff, Value::Number(5)));
+    }
+
+    #[test]
+    fn fast_switches_and_a_broken_report_are_not_disguised() {
+        let mut mouse = FakeMouse::new();
+        mouse.config[button(0) + FILTER] = 0xf0;
+        let settings = Endgame(Sensor::Second).read(&mut mouse).unwrap();
+        assert_eq!(settings.number(Setting::Debounce), None);
+        mouse.config[offset::STAGE_COUNT] = 9;
+        let broken = Endgame(Sensor::Second).read(&mut mouse);
+        assert_eq!(broken.unwrap_err(), Error::UnexpectedReply);
+    }
+
+    /// Przywracanie ustawień, odczyt wersji i aktualizacja.
+    #[test]
+    fn forbidden_commands_do_not_exist() {
+        for command in [Command::Store, Command::Load] {
+            match command {
+                Command::Store | Command::Load => {}
+            }
+            assert!(![0x02, 0x13].contains(&(command as u8)));
+        }
+    }
+}

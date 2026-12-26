@@ -330,6 +330,14 @@ pub(super) fn paintable(modes: &[Mode]) -> bool {
         .is_some_and(|mode| mode.uses_led_colors() && !mode.saves_itself())
 }
 
+/// Kontroler RGB i podkładki Cooler Master przyjmują kolory tylko poleceniem
+/// zwykłego efektu. Dokumentacja OpenRGB opisuje je jako same zapisujące
+/// ustawienia, choć tryby nie mają tej flagi, więc wymagamy trybu „Direct”.
+pub(super) fn streams_colors(vendor: &str, modes: &[Mode]) -> bool {
+    let cooler_master = ["Cooler Master", "CoolerMaster"].contains(&vendor.trim());
+    paintable(modes) && (!cooler_master || modes.iter().any(|mode| mode.name == "Direct"))
+}
+
 /// Lista efektów z numerami trybów. Pomija te, których nie da się włączyć.
 pub(super) fn effects(modes: &[Mode]) -> Arc<[Choice]> {
     (0..)
@@ -342,22 +350,25 @@ pub(super) fn effects(modes: &[Mode]) -> Arc<[Choice]> {
         .collect()
 }
 
-/// Nazwy trybów ze sterowników GIGABYTE, Palit i NvAPI w OpenRGB 1.1.
+/// Nazwy trybów ze sterowników GIGABYTE, Palit, NvAPI, MSI i Cooler Master
+/// w OpenRGB 1.1. Nieznanych nie pokazujemy, bo mogą robić coś innego niż
+/// świecić, np. oddawać złącze płycie głównej.
 fn effect_label(name: &str) -> Option<&'static str> {
     Some(match name {
-        "Off" => t!("device.light.off"),
+        "Off" | "Turn Off" => t!("device.light.off"),
         "Direct" => t!("hub.effect.direct"),
         "Custom" => t!("hub.effect.custom"),
         "Static" => t!("device.light.static"),
         "Breathing" | "Pulse" => t!("device.light.breathing"),
-        "Flashing" | "Flash" => t!("hub.effect.flash"),
-        "Double Flash" | "Double Flashing" | "Dual Flashing" => t!("hub.effect.double_flash"),
+        "Flashing" | "Flash" | "Blink" => t!("hub.effect.flash"),
+        "Double Flash" | "Double Flashing" | "Double flashing" | "Doubleflashing"
+        | "Dual Flashing" => t!("hub.effect.double_flash"),
         "Strobe" => t!("hub.effect.strobe"),
         "Color Cycle" => t!("hub.effect.color_cycle"),
-        "Spectrum Cycle" => t!("device.light.spectrum"),
+        "Spectrum Cycle" | "Spectrum cycle" | "Spectrum" => t!("device.light.spectrum"),
         "Random" => t!("device.light.random"),
         "Gradient" => t!("hub.effect.gradient"),
-        "Color Shift" => t!("hub.effect.color_shift"),
+        "Color Shift" | "Color shift" => t!("hub.effect.color_shift"),
         "Tricolor" | "Tri-Color" => t!("hub.effect.tricolor"),
         "Wave" => t!("hub.effect.wave"),
         "Wave 1" => t!("hub.effect.wave_1"),
@@ -365,15 +376,15 @@ fn effect_label(name: &str) -> Option<&'static str> {
         "Wave 3" => t!("hub.effect.wave_3"),
         "Wave 4" => t!("hub.effect.wave_4"),
         "Rainbow" => t!("hub.effect.rainbow"),
-        "Rainbow Wave" => t!("hub.effect.rainbow_wave"),
+        "Rainbow Wave" | "Rainbow wave" => t!("hub.effect.rainbow_wave"),
         "Rainbow Loop" => t!("hub.effect.rainbow_loop"),
         "Rainbow Marquee" => t!("hub.effect.rainbow_marquee"),
-        "Marquee" => t!("hub.effect.marquee"),
+        "Marquee" | "MSI Marquee" => t!("hub.effect.marquee"),
         "Circle Marquee" => t!("hub.effect.circle_marquee"),
         "Radiate" => t!("hub.effect.radiate"),
         "Spin" => t!("hub.effect.spin"),
         "Switch" => t!("hub.effect.switch"),
-        "Droplet" => t!("hub.effect.droplet"),
+        "Droplet" | "Water Drop" | "Water drop" => t!("hub.effect.droplet"),
         "Spiral" => t!("device.light.spiral"),
         "Curtain" => t!("hub.effect.curtain"),
         "Comet" => t!("hub.effect.comet"),
@@ -381,6 +392,43 @@ fn effect_label(name: &str) -> Option<&'static str> {
         "Reactive" => t!("device.light.press_on"),
         "Ripple" => t!("device.light.ripples"),
         "Hedge" => t!("hub.effect.hedge"),
+        "Meteor" => t!("msi.effect.meteor"),
+        "Double Meteor" | "Double meteor" => t!("msi.effect.double_meteor"),
+        "Stack" => t!("msi.effect.stack"),
+        "Energy" => t!("msi.effect.energy"),
+        "Planetary" => t!("msi.effect.planetary"),
+        "Color Ring" | "Color ring" => t!("device.light.ring"),
+        "Color Wave" | "Color wave" => t!("msi.effect.color_wave"),
+        "Color Pulse" | "Color pulse" => t!("msi.effect.color_pulse"),
+        "Rainbow Flashing" | "Rainbow flashing" => t!("msi.effect.rainbow_flash"),
+        "Rainbow Double Flashing" | "Rainbow double flashing" => {
+            t!("msi.effect.rainbow_double_flash")
+        }
+        "Lightning" => t!("device.light.discharge"),
+        "Scanner" => t!("device.light.sweep"),
+        "Fire" => t!("msi.effect.fire"),
+        "Lava" => t!("msi.effect.lava"),
+        "Reload" => t!("coolermaster.effect.reload"),
+        "Recoil" => t!("coolermaster.effect.recoil"),
+        "Refill" => t!("coolermaster.effect.refill"),
+        "Fill Flow" => t!("coolermaster.effect.fill_flow"),
+        "Heartbeat" => t!("coolermaster.effect.heartbeat"),
+        "Fireball" => t!("coolermaster.effect.fireball"),
+        "Reactive Fade" => t!("coolermaster.effect.reactive_fade"),
+        "Reactive Punch" => t!("coolermaster.effect.reactive_punch"),
+        "Reactive Tornado" => t!("coolermaster.effect.reactive_tornado"),
+        "Water Ripple" => t!("coolermaster.effect.water_ripple"),
+        "Circle Spectrum" => t!("coolermaster.effect.circle_spectrum"),
+        "Breath Cycle" => t!("coolermaster.effect.breath_cycle"),
+        "Mirage" => t!("coolermaster.effect.mirage"),
+        "Bounce" => t!("coolermaster.effect.bounce"),
+        "Demo" => t!("coolermaster.effect.demo"),
+        "Crosshair" | "Cross" => t!("device.light.press_cross"),
+        "Star" | "Stars" => t!("device.light.stars"),
+        "Raindrop" | "Raindrops" => t!("device.light.rain"),
+        "Snowing" => t!("device.light.snow"),
+        "Snake" => t!("device.light.snake"),
+        "Swirl" => t!("hub.effect.spin"),
         "Dazzle" => t!("hub.effect.dazzle"),
         "Claws" => t!("hub.effect.claws"),
         "Digital Wave" => t!("hub.effect.digital_wave"),
@@ -505,6 +553,13 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn modes_that_are_not_lighting_effects_are_not_offered() {
+        for name in ["Fan control", "Passthrough", "Pass Thru", "Multilayer"] {
+            assert_eq!(effect_label(name), None, "{name}");
+        }
+    }
+
+    #[test]
     fn a_mode_the_server_always_rejects_is_not_offered() {
         // AORUS M2: jeden kolor przy limicie 0.
         let broken = [0, HAS_OWN_COLORS, 0, 0, 0, 0, 0, 0, 0, 0, 0, OWN_COLORS];
@@ -529,5 +584,9 @@ pub(super) mod tests {
         // C300 GLASS: „Custom” ma jeden kolor całego trybu.
         assert!(!paintable(&[mode("Custom", 2), mode("Static", 1)]));
         assert!(!paintable(&[mode("Breathing", 1)]));
+        for (name, live) in [("Direct", true), ("Custom", false), ("Static", false)] {
+            assert_eq!(streams_colors("Cooler Master", &[mode(name, 1)]), live);
+            assert!(streams_colors("MSI", &[mode(name, 1)]), "{name}");
+        }
     }
 }

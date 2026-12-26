@@ -52,6 +52,7 @@ pub(crate) fn editor(cx: &mut App) -> Option<Editor> {
         title: t!("hub.gpu.alias_tab"),
         icon: Icon::Bars,
         kinds: &[ngine_ui::DeviceKind::Gpu],
+        joins: None,
         view: cx
             .new(|_| Labels {
                 cards,

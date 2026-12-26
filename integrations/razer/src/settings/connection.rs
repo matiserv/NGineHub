@@ -3,7 +3,7 @@
 use std::sync::Mutex;
 use std::time::Duration;
 
-use ngine_core::device::{Connection, Error, Setting, Settings};
+use ngine_core::device::{Battery, Connection, Error, Setting, Settings};
 use ngine_core::hid::{self, HidDevice};
 
 use super::protocol::{self, Model, Report, Transport};
@@ -56,6 +56,15 @@ impl RazerDevice {
 impl Connection for RazerDevice {
     fn read(&self) -> Result<Settings, Error> {
         self.talk(|link| protocol::read(link, self.model))
+    }
+
+    /// Pełny odczyt to dziesiątki pytań, a tu wystarcza jedno.
+    fn battery(&self) -> Result<Option<Battery>, Error> {
+        let percent = self.talk(|link| protocol::battery(link, self.model))?;
+        Ok(percent.map(|percent| Battery {
+            percent,
+            charging: None,
+        }))
     }
 
     fn write(&self, before: &Settings, after: &Settings) -> Result<Settings, Error> {

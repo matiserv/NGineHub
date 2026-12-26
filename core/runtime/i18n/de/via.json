@@ -1,0 +1,10 @@
+{
+  "via.summary": "Tastaturen mit QMK, VIA und Vial: Beleuchtung mit Speicherung in der Tastatur und gemeinsame Lichteffekte. Bei Vial lassen sich auch die Tasten ändern.",
+  "via.key.transparent": "Wie auf der Ebene darunter",
+  "via.key.hold_1": "Ebene 1 beim Halten",
+  "via.key.hold_2": "Ebene 2 beim Halten",
+  "via.key.hold_3": "Ebene 3 beim Halten",
+  "via.key.toggle_1": "Ebene 1 ein- oder ausschalten",
+  "via.key.toggle_2": "Ebene 2 ein- oder ausschalten",
+  "via.key.toggle_3": "Ebene 3 ein- oder ausschalten"
+}

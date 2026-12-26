@@ -35,6 +35,14 @@ pub fn read(device: &mut dyn Transport, model: Model) -> Result<Settings, Error>
     Ok(memory.describe())
 }
 
+/// Sama bateria: jedno pytanie zamiast całej pamięci.
+pub fn battery(device: &mut dyn Transport, model: Model) -> Result<Option<u8>, Error> {
+    let Some(transaction) = model.battery else {
+        return Ok(None);
+    };
+    Ok(optional(battery_percent(transaction, &mut Session { device }))?.flatten())
+}
+
 pub fn write(
     device: &mut dyn Transport,
     model: Model,

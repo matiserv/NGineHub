@@ -21,14 +21,24 @@ use ngine_core::{
 use std::time::{Duration, Instant};
 
 mod about;
+mod alerts;
 pub(crate) mod diagnostics;
 mod gallery;
 mod media;
+mod programs;
 mod route;
+mod scenes;
+mod scripts;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tab {
     General,
+    /// Tylko w hubie: zasobnik i powiadomienia dotyczą całego programu.
+    Alerts,
+    /// Tylko w hubie: dostęp innych programów.
+    Programs,
+    /// Ustawienia marki, numer z listy integracji.
+    Brand(usize),
     About,
 }
 
@@ -42,11 +52,18 @@ enum Editor {
 struct Settings {
     editor: Editor,
     media: media::Media,
+    scripts: scripts::Scripts,
     nav: Navigation,
     entries: &'static [Integration],
     controls: Controls<Self>,
     rgb: bool,
     tab: Tab,
+    brand: Option<AnyView>,
+    /// Rozwinięta reguła powiadomień.
+    rule: Option<u32>,
+    program: programs::NewProgram,
+    /// Nazwa wpisana dla zapisywanego wyglądu.
+    scene: String,
     license: Option<about::License>,
     diagnostics: diagnostics::Preview,
     draft: SyncProfile,
@@ -77,6 +94,11 @@ impl std::ops::DerefMut for Settings {
     }
 }
 
+/// Wszystkie efekty wspólnego RGB z nazwami, także dla innych programów.
+pub(crate) fn effects() -> Vec<(SyncMode, &'static str)> {
+    gallery::catalogue()
+}
+
 pub(crate) fn mount(
     entries: &'static [Integration],
     nav: Navigation,
@@ -93,8 +115,13 @@ pub(crate) fn mount(
             controls: Controls::new(cx),
             rgb,
             tab: Tab::General,
+            brand: None,
+            rule: None,
+            program: Default::default(),
+            scene: String::new(),
             editor: Editor::Effects,
             media: Default::default(),
+            scripts: Default::default(),
             license: None,
             diagnostics: Default::default(),
             draft: current,
@@ -210,26 +237,51 @@ impl Settings {
 
     fn settings(&self, cx: &mut Context<Self>) -> gpui::Div {
         // Pasek zapamiętuje stałe etykiety, tłumaczy je dopiero przy rysowaniu.
-        let tabs = sidebar(
-            &[
-                (Tab::General, "Ogólne", Icon::Gear, ""),
-                (Tab::About, "O programie", Icon::Info, ""),
-            ],
-            self.tab,
-            cx,
-            |view, tab, _| {
-                view.tab = tab;
-                view.menu = None;
-                view.dragging = None;
-                view.license = None;
-            },
-        );
+        let mut tabs = vec![(Tab::General, "Ogólne", Icon::Gear, "")];
+        if crate::in_hub(cx) {
+            tabs.push((Tab::Alerts, "Baterie", Icon::Battery, ""));
+            tabs.push((Tab::Programs, "Programy", Icon::External, ""));
+        }
+        for (n, entry) in self.entries.iter().enumerate() {
+            if entry.settings.is_some() {
+                tabs.push((Tab::Brand(n), entry.name, entry.icon, ""));
+            }
+        }
+        tabs.push((Tab::About, "O programie", Icon::Info, ""));
+        let tabs = sidebar(&tabs, self.tab, cx, |view, tab, cx| {
+            view.brand = match tab {
+                Tab::Brand(n) => view.entries[n].settings.map(|mount| mount(cx)),
+                _ => None,
+            };
+            view.tab = tab;
+            view.program = Default::default();
+            view.notice = None;
+            view.menu = None;
+            view.dragging = None;
+            view.license = None;
+        });
         match self.tab {
             Tab::General => {
                 let content = self
                     .general(cx)
                     .when_some(self.notice, |page, text| page.child(warning(text)));
                 panel_layout(tabs, "settings-general", content)
+            }
+            Tab::Alerts => {
+                let content = self
+                    .alerts(cx)
+                    .when_some(self.notice, |page, text| page.child(warning(text)));
+                panel_layout(tabs, "settings-alerts", content)
+            }
+            Tab::Programs => {
+                let content = self
+                    .programs(cx)
+                    .when_some(self.notice, |page, text| page.child(warning(text)));
+                panel_layout(tabs, "settings-programs", content)
+            }
+            Tab::Brand(n) => {
+                let content = panel_page().children(self.brand.clone());
+                panel_layout(tabs, self.entries[n].id, content)
             }
             Tab::About => panel_layout(tabs, "settings-about", self.about(cx)),
         }
@@ -256,7 +308,7 @@ impl Settings {
         if let Some(entry) = self
             .entries
             .iter()
-            .find(|e| matches!(e.rgb, Some(RgbSupport::External)))
+            .find(|entry| entry.id == crate::extensions::ID)
         {
             page = page.child(
                 card(t!("hub.sdk.title"))
@@ -314,7 +366,8 @@ impl Settings {
     fn apply(&mut self, enabled: bool) {
         let mut profile = if enabled { self.draft } else { self.current };
         profile.enabled = enabled;
-        if let Err(message) = self.media.save(&mut profile) {
+        let script = self.scripts.source(profile.mode);
+        if let Err(message) = self.media.save(&mut profile, script) {
             self.notice = Some(message);
             return;
         }
@@ -356,7 +409,7 @@ impl Settings {
                 .filter(|r| r.entry.id == entry.id && r.device.shared_rgb)
                 .map(|r| &r.device)
                 .filter(|device| {
-                    if matches!(support, RgbSupport::External)
+                    if entry.id == crate::extensions::ID
                         && !self.draft.pc
                         && matches!(device.kind.art(), Part::Motherboard | Part::Gpu)
                     {
@@ -417,7 +470,7 @@ impl Settings {
         );
         if !openrgb
             && !self.entries.iter().any(|entry| {
-                matches!(entry.rgb, Some(RgbSupport::External))
+                entry.id == crate::extensions::ID
                     && cx.global::<crate::Inventory>().reports.iter().any(|r| {
                         r.entry.id == entry.id
                             && r.device.shared_rgb
@@ -502,6 +555,7 @@ impl Settings {
     fn lighting(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui::Div {
         self.refresh_profile();
         self.restore_image(cx);
+        self.refresh_scripts();
         let enabled = self.current.enabled;
         let dirty = self.current != self.draft;
         let label = if enabled {
@@ -581,6 +635,8 @@ impl Settings {
         };
         let frame = if self.draft.mode == SyncMode::Image && !self.draft.screen {
             frame.with_image(self.media.frame(seconds, self.draft))
+        } else if matches!(self.draft.mode, SyncMode::Script(_)) && !live_input {
+            frame.with_script(self.scripts.program(self.draft.mode))
         } else if self.draft.mode == SyncMode::Game {
             let live = self.current.enabled && !dirty;
             let value = if live {
@@ -717,7 +773,8 @@ impl Settings {
                     })
                     .when_some(self.notice, |v, message| v.child(hint(message))),
             )
-            .child(self.route_controls(cx));
+            .child(self.route_controls(cx))
+            .children(self.scenes(cx));
         panel_page()
             .child(head)
             .child(div().flex().gap_4().items_start().child(left).child(right))
@@ -729,7 +786,9 @@ impl Render for Settings {
         // Animacja tylko na widocznej stronie. Kolor stały odświeża jedynie stan usług.
         if self.rgb && !self.tick {
             self.tick = true;
-            let wait = if !self.preview_animated() { 1000 } else { 40 };
+            let gallery = self.group == gallery::SCRIPT && self.editor == Editor::Effects;
+            let moving = self.preview_animated() || gallery;
+            let wait = if moving { 40 } else { 1000 };
             cx.spawn(async move |view, cx| {
                 cx.background_executor()
                     .timer(Duration::from_millis(wait))

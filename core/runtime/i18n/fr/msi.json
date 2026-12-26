@@ -1,0 +1,14 @@
+{
+  "msi.summary": "Cartes mères, cartes graphiques et accessoires MSI avec Mystic Light.",
+  "msi.effect.meteor": "Météore",
+  "msi.effect.double_meteor": "Double météore",
+  "msi.effect.stack": "Empilement",
+  "msi.effect.energy": "Énergie",
+  "msi.effect.planetary": "Orbite",
+  "msi.effect.color_wave": "Vague de couleurs",
+  "msi.effect.color_pulse": "Pulsation de couleurs",
+  "msi.effect.rainbow_flash": "Clignotement arc-en-ciel",
+  "msi.effect.rainbow_double_flash": "Double clignotement arc-en-ciel",
+  "msi.effect.fire": "Feu",
+  "msi.effect.lava": "Lave"
+}

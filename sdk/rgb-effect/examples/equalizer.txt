@@ -1,0 +1,18 @@
+// Słupki tańczą w rytm głośności. Bez dźwięku zostają krótkie słupki na dole.
+name "Korektor|Equalizer|Equalizer|Égaliseur"
+slider bars "Słupki|Bars|Balken|Barres" = 16 from 4 to 32
+toggle mirror "Od środka|From the middle|Aus der Mitte|Depuis le centre" = off
+
+bar = floor(x * floor(bars))
+// Miękka krawędź oddziela sąsiednie słupki.
+inside = fract(x * floor(bars))
+gap = smoothstep(0, 0.35, inside) * smoothstep(1, 0.65, inside)
+
+// Głośność jest jedna, więc każdy słupek dostaje własny, zmienny udział.
+part = 0.35 + 0.65 * noise(bar * 3.7, time * 2.5)
+level = 0.06 + 0.94 * audio * part
+
+height = if(mirror, abs(y - 0.5) * 2, 1 - y)
+light = clamp((level - height) * 12 + 0.5) * gap
+
+color = mix(color1, color2, height) * light

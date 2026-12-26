@@ -36,7 +36,7 @@ use crate::macros::{Keys, Runner, Signal};
 use crate::tray;
 use crate::wasapi::{self, Role};
 use crate::watch::{self, Snapshot, Wanted};
-use crate::{autostart, sonar, system};
+use crate::{sonar, system};
 
 pub enum Event {
     Audio(u64, Report),
@@ -329,7 +329,6 @@ impl App {
         let state = State {
             chatmix: (100, 100),
             gg_running: system::gg_running(),
-            autostart: autostart::is_on(),
             ..Default::default()
         };
         let emit = send(&events);
@@ -542,6 +541,9 @@ impl App {
                 self.state.unknown = snapshot.unknown;
                 self.track = snapshot.track;
                 self.stats = snapshot.stats;
+                if replugged && self.follow_ports() {
+                    self.config_changed_here();
+                }
                 self.state.gamesense_games = self.games.lock().unwrap().titles(Instant::now());
                 if let Some(game) = game.as_ref().filter(|g| is_user_program(g)) {
                     let recent = &mut self.state.recent;
@@ -625,6 +627,38 @@ impl App {
         self.turn_dial(worn.and_then(|h| h.dial).unwrap_or((100, 100)));
     }
 
+    /// Słuchawki albo mikrofon przełożone do innego portu USB to dla Windows
+    /// nowe urządzenie. Przepisujemy wybór użytkownika na nie.
+    fn follow_ports(&mut self) -> bool {
+        let slots = [
+            (&mut self.config.channels.output, &self.state.outputs),
+            (&mut self.config.mic.input, &self.state.inputs),
+        ];
+        let mut moved = false;
+        for (chosen, present) in slots {
+            let Some(id) = chosen.as_ref() else { continue };
+            if present.iter().any(|device| device.id == *id) {
+                continue;
+            }
+            if let Some(new) = wasapi::successor(id) {
+                *chosen = Some(new);
+                moved = true;
+            }
+        }
+        moved
+    }
+
+    /// Szuka urządzeń od nowa i jeszcze raz oddaje pokrętło programowi.
+    fn refresh_devices(&mut self) {
+        devices::look_again();
+        self.wanted.devices.store(true, Relaxed);
+        drop(self.station.send(station::Command::Refresh));
+        drop(self.headset.send(headset::Command::Refresh));
+        if let Some(graph) = &mut self.graph {
+            graph.reopen();
+        }
+    }
+
     fn act(&mut self, action: Action) {
         if !self.config.audio_enabled && action != Action::NextPage {
             return;
@@ -680,10 +714,6 @@ impl App {
             }
             // Takie pytania oddziela już wątek połączenia.
             Command::Device(_) => {}
-            Command::Autostart(on) => {
-                let _ = autostart::set(on);
-                self.state.autostart = autostart::is_on();
-            }
             Command::ImportSonar => {
                 if sonar::import(&sonar::database(), &mut self.config).is_ok() {
                     self.config_changed_here();
@@ -705,6 +735,7 @@ impl App {
                 self.want();
             }
             Command::ShowPage(page) => self.display.hold(page),
+            Command::Refresh => self.refresh_devices(),
             Command::Quit => drop(self.events.send(Event::Quit)),
         }
     }

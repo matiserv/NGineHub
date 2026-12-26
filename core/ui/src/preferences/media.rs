@@ -75,7 +75,11 @@ impl Media {
             .flatten()
     }
 
-    pub fn save(&self, next: &mut SyncProfile) -> Result<(), &'static str> {
+    /// `script` to treść wybranego własnego efektu.
+    pub fn save(&self, next: &mut SyncProfile, script: Option<&str>) -> Result<(), &'static str> {
+        if next.enabled && matches!(next.mode, SyncMode::Script(_)) && script.is_none() {
+            return Err(t!("scripts.missing"));
+        }
         let clip = if next.enabled && next.mode == SyncMode::Image && !next.screen {
             if self.loading || self.failed || self.clip.is_empty() || self.id != next.image_id {
                 return Err(t!("hub.image.choose"));
@@ -84,7 +88,7 @@ impl Media {
         } else {
             None
         };
-        next.apply(clip).map_err(|_| t!("hub.save_error"))
+        next.apply(clip, script).map_err(|_| t!("hub.save_error"))
     }
 }
 

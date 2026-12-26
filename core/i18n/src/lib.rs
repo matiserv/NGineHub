@@ -37,7 +37,8 @@ fn catalogs() -> &'static [Catalog; 4] {
             [$(read!(
                 $lang, "hub", "steel", "life", "hyper", "oled", "layout", "ambient",
                 "razer", "razer_strip", "diagnostics", "binding_editor", "profiles",
-                "device", "nubi", "dark", "genesis", "asus", "corsair", "lights"
+                "device", "nubi", "dark", "genesis", "asus", "corsair", "lights",
+                "alerts", "remote", "scripts", "network", "wooting", "via", "roccat", "endorfy", "coolermaster", "msi", "aim"
             )),+]
         };
     }

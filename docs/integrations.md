@@ -12,8 +12,30 @@ NGineHub ma całe okno: rysunki urządzeń, zakładki, efekty, animacje, podglą
 | Wysyłanie kolorów | `lights::Output` | własny efekt i wspólne RGB |
 | Wygląd konkretnego modelu | `artwork::Artwork` | własna grafika na stronie i na liście urządzeń |
 | Coś, czego nie ma żadna inna marka | `device_panel::Editor` | kolejna zakładka tej samej strony |
+| Obróbka dźwięku w komputerze | `Integration::sound` | zakładki wspólnej strony Audio |
+| Opcje całej marki | `Integration::settings` | zakładka we wspólnych Ustawieniach |
 
-Stronę otwiera `device_panel::mount`, `mount_with` albo `mount_from`. Okno marki uruchamia `ngine_ui::standalone` z tą samą stałą `Integration`, którą dostaje hub.
+Stronę otwiera `device_panel::mount`, `mount_with` albo `mount_from`. Własne okno marki to mały program z `launchers/src/bin`. Uruchamia on `nginehub.exe --only <id>`, czyli tę samą stałą `Integration` bez reszty huba. Interfejs jest więc na dysku raz, a nowa marka zajmuje tyle, co jej protokoły i rysunki.
+
+## Co gdzie należy
+
+- **Strona urządzenia** ma tylko to, co dotyczy tego egzemplarza: ustawienia w jego pamięci, światła i ekran.
+- **Audio** ma miks, korektory i mikrofon. Pasma korektora zapisane w słuchawkach podaj jak zwykłe ustawienia (`Setting::EqualiserBand`). Program sam przeniesie je z karty urządzenia na stronę Audio.
+- **Ustawienia** mają silnik, zgody i przenoszenie danych. Autostart podaj w `Integration::startup`, a przełącznik powstanie sam.
+- Gdy edytor marki uzupełnia zwykłe ustawienia, wskaż ich temat w `Editor::joins`. Układ ekranu OLED i jego jasność są dzięki temu na jednej zakładce.
+
+## Baterie
+
+Podaj poziom w `Settings::battery_percent`, a w `Settings::charging` to, czy urządzenie się ładuje (`None`, gdy tego nie mówi). W polu `batteries` stałej `Integration` wystarczy wtedy lista urządzeń:
+
+```rust
+batteries: Some(|_| Box::new(|| ngine_ui::ask_batteries(connected()))),
+```
+
+- Pasek okna, ikony obok zegara i powiadomienia powstają z tego same.
+- Hub pyta co minutę. Gdy zwykły odczyt jest długi, dodaj krótszy w `Connection::battery`.
+- Marka z własnym silnikiem zwraca gotowe `Reading` z jego stanu i nie uruchamia go tylko po to.
+- `instance` ma być taki sam jak w `detect`. Dzięki temu kliknięcie baterii otwiera właściwą stronę.
 
 ## Miejsca na rysunku
 
@@ -32,11 +54,11 @@ Każdy rodzaj urządzenia ma wspólny rysunek. Marka może go podmienić dla wyb
 Artwork::new(
     DeviceKind::Mouse,
     &["Rival 5"],
-    (340., 640.),
+    (516., 1010.),
     Picture::Svg(include_str!("../art/rival-5.svg")),
 )
-.buttons(&[(MouseButton::Back, Place::left(0.125, 0.487))])
-.zones(&[(LightZone::Logo, Place::right(0.5, 0.875))])
+.buttons(&[(MouseButton::Back, Place::left(0.095, 0.564))])
+.zones(&[(LightZone::Logo, Place::right(0.5, 0.903))])
 ```
 
 - `models` porównuje całe słowa nazwy, więc „Rival 5” nie pasuje do „Rival 500”. Przy kilku trafieniach wygrywa dłuższa nazwa.
@@ -44,9 +66,11 @@ Artwork::new(
 - `Place::left` i `Place::right` prowadzą linię do podpisu z tej strony, `Place::inside` kładzie mały kafelek na rysunku. Położenie to część szerokości i wysokości obrazu.
 - `buttons`, `zones` i `parts` podaj tylko tam, gdzie zwykłe miejsce nie pasuje. Strefa bez nazwy to `LightZone::Extra` z numerem od 1. Przycisku, którego położenia nie znasz, nie zgaduj: dostanie numer pod rysunkiem.
 - Na klawiaturze obraz jest obudową. `keys` mówi, gdzie zaczyna się blok klawiszy i ile ma kolumn, a klawisze rysuje program.
+- Rysuj urządzenie bez świecących diod: kanał światła ma wyglądać jak zgaszony klosz, bo kolory nakłada program. Światło pada z lewej u góry, a tworzywa są grafitowe, bez niebieskiego odcienia. Bez tekstu, czcionek i znaków producenta. Obejrzyj wynik przy wysokości 300 i 64 pikseli na tle `#16181d`.
+- Wspólne rysunki leżą w `core/ui/art`, a ich diody dorysowuje `device_art.rs`. Proporcje pliku muszą się zgadzać z `dimensions`.
 - Dodawaj wyłącznie rysunki, które wolno rozpowszechniać. Zdjęcia i grafiki producenta zwykle tego nie dopuszczają.
 
-Przykłady: [SteelSeries](../integrations/steel/panel/src/art.rs), [Logitech](../integrations/life/panel/src/art.rs).
+Przykłady: [SteelSeries](../integrations/steel/panel/src/art.rs), [Logitech](../integrations/life/panel/src/art.rs), [HyperX](../integrations/hyper/src/art.rs).
 
 ## Światła na żywo
 

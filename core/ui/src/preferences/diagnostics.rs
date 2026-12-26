@@ -43,7 +43,6 @@ enum Event {
     Sync { enabled: bool, pc: bool },
     EngineFailed,
     ControllerFailed,
-    ExtensionFailed,
     NoTarget,
 }
 
@@ -60,7 +59,6 @@ impl Event {
             Self::Sync { enabled, pc } => format!("shared_rgb enabled={enabled} pc={pc}"),
             Self::EngineFailed => "rgb engine start failed".into(),
             Self::ControllerFailed => "rgb controller error".into(),
-            Self::ExtensionFailed => "rgb extension error".into(),
             Self::NoTarget => "rgb target missing".into(),
         }
     }
@@ -156,7 +154,6 @@ pub(crate) fn sync_error(support: RgbSupport, error: Status) {
         Status::Missing => Event::NoTarget,
         Status::Failed => match support {
             RgbSupport::Controller(_) => Event::ControllerFailed,
-            RgbSupport::External => Event::ExtensionFailed,
             RgbSupport::Engine(_) | RgbSupport::Embedded | RgbSupport::Direct(_) => {
                 Event::EngineFailed
             }

@@ -1,0 +1,18 @@
+{
+  "coolermaster.summary": "Tastaturen, Mäuse, Mauspads und Lichtcontroller von Cooler Master.",
+  "coolermaster.effect.reload": "Nachladen",
+  "coolermaster.effect.recoil": "Rückstoß",
+  "coolermaster.effect.refill": "Auffüllen",
+  "coolermaster.effect.fill_flow": "Füllen und Fließen",
+  "coolermaster.effect.heartbeat": "Herzschlag",
+  "coolermaster.effect.fireball": "Feuerball",
+  "coolermaster.effect.reactive_fade": "Ausblenden bei Tastendruck",
+  "coolermaster.effect.reactive_punch": "Stoß bei Tastendruck",
+  "coolermaster.effect.reactive_tornado": "Tornado bei Tastendruck",
+  "coolermaster.effect.water_ripple": "Wasserwellen",
+  "coolermaster.effect.circle_spectrum": "Farben im Kreis",
+  "coolermaster.effect.breath_cycle": "Atmen mit Farbwechsel",
+  "coolermaster.effect.mirage": "Mirage",
+  "coolermaster.effect.bounce": "Abprallen",
+  "coolermaster.effect.demo": "Effektvorführung"
+}

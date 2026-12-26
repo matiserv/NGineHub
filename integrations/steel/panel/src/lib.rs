@@ -1,5 +1,6 @@
 //! SteelNgine – ten sam widok dla programu samodzielnego i NGineHub.
 mod art;
+mod battery;
 mod capture;
 mod device;
 mod link;
@@ -8,7 +9,7 @@ mod panel;
 mod widgets;
 
 #[cfg(debug_assertions)]
-pub use panel::{preview, preview_editors};
+pub use panel::{preview_editors, preview_settings, preview_sound};
 
 use icons::Icon;
 use ngine_ui::catalogue::{Listed, Support};
@@ -39,11 +40,9 @@ pub const INTEGRATION: Integration = Integration {
     })),
     input_profiles: false,
     game_events: true,
-    features: &[ngine_ui::Feature {
-        id: "audio",
-        title: || "Audio",
-        icon: Icon::Dial,
-    }],
+    sound: Some(panel::sound),
+    settings: Some(panel::settings),
+    batteries: Some(|_| Box::new(battery::read)),
     artwork: art::ALL,
     background: None,
     isolated: steelngine_core::ipc::is_apart,

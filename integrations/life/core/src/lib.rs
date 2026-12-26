@@ -127,7 +127,6 @@ pub struct State {
     /// Czy gry mają bibliotekę siły zwrotnej Logitech.
     pub force_library: bool,
     pub hub_running: bool,
-    pub autostart: bool,
     /// Czy G HUB startuje z Windows. `None`, gdy nie ma go w autostarcie.
     pub hub_autostart: Option<bool>,
     /// Zainstalowane symulatory ciężarówek.
@@ -192,7 +191,6 @@ pub enum Command {
     Config(Box<Config>),
     /// Zmiana tylko jednego urządzenia z aktualnej sesji.
     Gadget(String, u64, Box<GadgetSettings>),
-    Autostart(bool),
     HubAutostart(bool),
     /// Dodaje dodatek do symulatorów ciężarówek albo go usuwa.
     TruckPlugin(bool),

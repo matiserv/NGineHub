@@ -223,5 +223,12 @@
   "device.layer.fn": "Z Fn",
   "device.general": "Pozostałe",
   "device.other_keys": "Klawisze spoza rysunku",
-  "device.graph_hint": "Przeciągnij punkt na wykresie."
+  "device.graph_hint": "Przeciągnij punkt na wykresie.",
+  "device.equaliser_elsewhere": "Korektor zapisany w tym urządzeniu jest na stronie Audio.",
+  "device.open_audio": "Otwórz Audio",
+  "device.no_equaliser": "To urządzenie nie ma korektora w swojej pamięci. Użyj zakładki Korektor.",
+  "device.fans.running": "Wentylatorami steruje uruchomiony FanControl. NGineHub ich nie zmienia.",
+  "device.fans.installed": "Masz FanControl, ale teraz nie działa. Uruchom go, żeby sterować wentylatorami.",
+  "device.fans.missing": "NGineHub nie steruje wentylatorami. Ich obroty ustawisz w FanControl, osobnym darmowym programie.",
+  "device.fans.get": "Strona FanControl"
 }

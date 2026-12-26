@@ -1,0 +1,27 @@
+// Każde naciśnięcie klawisza lub przycisku myszy wybucha iskrami.
+name "Fajerwerki|Fireworks|Feuerwerk|Feux d'artifice"
+slider rays "Promienie|Rays|Strahlen|Rayons" = 9 from 3 to 16
+
+// Ciemne niebo, które lekko oddycha.
+color = color2 * (0.05 + 0.04 * wave(time * 0.2 + x))
+
+each press {
+  dx = (x - press.x) * aspect
+  dy = y - press.y
+  far = length(dx, dy)
+
+  // Iskry szybko ruszają i zwalniają.
+  front = (0.35 + size) * (1 - exp(-2.5 * press.age))
+  ring = clamp(1 - abs(far - front) * 9)
+  trail = clamp(1 - far / max(front, 0.01)) * 0.35
+
+  // Promienie zależą tylko od miejsca naciśnięcia, więc każdy wybuch jest inny.
+  seed = random(press.x * 64, press.y * 36)
+  spokes = pow(wave(angle(dx, dy) * floor(rays) + seed), 2)
+
+  flash = clamp(1 - press.age * 6) * clamp(1 - far * 4)
+  fade = clamp(1 - press.age / 1.8)
+
+  color = color + palette(seed + far * 0.4) * (ring * 2 + trail) * spokes * fade * 1.5
+  color = color + white * flash
+}

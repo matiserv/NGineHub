@@ -10,7 +10,7 @@ pub fn encode(render: impl Fn(u32) -> Vec<u8>) -> Vec<u8> {
     for &size in SIZES {
         let pixels = render(size);
         assert_eq!(pixels.len(), (size * size * 4) as usize);
-        let image = encode_dib(size, &pixels);
+        let image = image(size, &pixels);
         // 256 zapisuje się w pliku .ico jako 0.
         header.extend([size as u8, size as u8, 0, 0, 1, 0, 32, 0]);
         header.extend((image.len() as u32).to_le_bytes());
@@ -22,7 +22,8 @@ pub fn encode(render: impl Fn(u32) -> Vec<u8>) -> Vec<u8> {
     header
 }
 
-fn encode_dib(size: u32, pixels: &[u8]) -> Vec<u8> {
+/// Obraz w postaci, jaką ma w pliku `.ico` i w zasobach programu.
+pub fn image(size: u32, pixels: &[u8]) -> Vec<u8> {
     let mut dib = Vec::new();
     dib.extend(40u32.to_le_bytes());
     dib.extend(size.to_le_bytes());
