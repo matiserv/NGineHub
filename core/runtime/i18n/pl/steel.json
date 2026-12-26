@@ -1,4 +1,5 @@
 {
+  "steel.audio.loading": "Wczytywanie ustawień dźwięku…",
   "steel.audio.enabled": "Moduł audio",
   "steel.audio.off": "Włącz moduł, aby korzystać z ChatMix, korektora i mikrofonu. Wystarczy dowolne wyjście dźwięku Windows.",
   "steel.audio.hint": "Po wyłączeniu wracają poprzednie urządzenia domyślne i głośności aplikacji. Ustawienia i podświetlenie RGB pozostają bez zmian.",

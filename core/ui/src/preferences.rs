@@ -3,7 +3,6 @@
 use crate::{
     Integration, Navigation, OpenRgbPackage, RgbSupport,
     field::FieldEditor,
-    spatial::Spatial,
     studio,
     sync::{Services, Status},
     widgets::*,
@@ -254,7 +253,7 @@ impl Settings {
         }
         for (n, entry) in self.entries.iter().enumerate() {
             if entry.settings.is_some() {
-                tabs.push((Tab::Brand(n), entry.name, entry.icon, ""));
+                tabs.push((Tab::Brand(n), entry.name, entry.symbol(), ""));
             }
         }
         tabs.push((Tab::About, "O programie", Icon::Info, ""));
@@ -454,7 +453,9 @@ impl Settings {
                 }
                 label = label.child(hint(entry.name));
             }
-            let symbol = devices.first().map_or(entry.icon, |d| d.kind.icon());
+            let symbol = devices
+                .first()
+                .map_or_else(|| entry.symbol(), |d| d.kind.icon());
             view = view.child(
                 row()
                     .gap_3()
@@ -538,36 +539,20 @@ impl Settings {
             (Editor::Background, t!("hub.rgb.background"), Icon::Lamp),
             (Editor::Devices, t!("hub.devices.group"), Icon::Grid),
         ];
-        let mut bar = row().rounded_lg().bg(rgb(CARD)).p_1().gap_1();
-        for (i, (tab, label, symbol)) in tabs.into_iter().enumerate() {
-            if tab == Editor::Background && self.draft.mode == SyncMode::Solid {
-                continue;
-            }
-            let active = self.editor == tab;
-            bar = bar.child(
-                row()
-                    .spatial_id(("editor-tab", i), cx)
-                    .flex_1()
-                    .h(px(34.))
-                    .gap_2()
-                    .justify_center()
-                    .rounded_md()
-                    .cursor_pointer()
-                    .text_color(rgb(if active { TEXT } else { TEXT_DIM }))
-                    .when(active, |v| v.bg(rgb(RAISED)))
-                    .hover(|v| v.bg(rgb(RAISED)).text_color(rgb(TEXT)))
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        view.menu = None;
-                        view.field = None;
-                        view.dragging = None;
-                        view.editor = tab;
-                        cx.notify();
-                    }))
-                    .child(icon(symbol, 16., if active { ACCENT } else { TEXT_DIM }))
-                    .child(label),
-            );
-        }
-        bar
+        local_tabs(
+            "editor-tab",
+            self.editor,
+            tabs.into_iter().filter(|(tab, ..)| {
+                *tab != Editor::Background || self.draft.mode != SyncMode::Solid
+            }),
+            cx,
+            |view, tab, _| {
+                view.menu = None;
+                view.field = None;
+                view.dragging = None;
+                view.editor = tab;
+            },
+        )
     }
 
     fn lighting(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui::Div {

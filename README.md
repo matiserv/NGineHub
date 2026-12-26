@@ -1,6 +1,11 @@
 <p align="center"><strong>English</strong> · <a href="README.pl.md" lang="pl">Polski</a></p>
 
-<h1 align="center"><img src="docs/images/nginehub.svg" width="32" height="32" alt=""> NGineHub</h1>
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/nginehub-logo.svg">
+    <img src="docs/images/nginehub-logo.png" width="353" alt="NGineHub">
+  </picture>
+</h1>
 
 <p align="center">
   <strong>One app for your keyboard, mouse, headset and PC lighting.</strong><br>
@@ -8,8 +13,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/matiserv/NGineHub/releases"><strong>Windows x64 releases</strong></a> ·
-  <a href="docs/linux.md">Linux preview</a> ·
+  <a href="https://github.com/matiserv/NGineHub/releases"><strong>Windows and Linux downloads</strong></a> ·
+  <a href="docs/linux.md">Linux guide</a> ·
   <a href="#hardware">Hardware</a> ·
   <a href="#shared-rgb">Shared RGB</a> ·
   <a href="#audio-and-chatmix">Audio</a> ·
@@ -22,10 +27,12 @@
 
 <p align="center"><em>Two Rival 5 mice in the preview. With Click ripple enabled, each mouse can start a wave from its own position.</em></p>
 
-| Platform | Where to start |
+| Platform | [NGineHub 0.3.1 downloads](https://github.com/matiserv/NGineHub/releases) |
 | --- | --- |
-| Windows x64 | [Installer and portable ZIP](https://github.com/matiserv/NGineHub/releases) · [Device support and hardware tests](checked.md) |
-| Debian, Fedora, Arch Linux | [Experimental source build](docs/linux.md) and [optional USB access rules](docs/linux.md#hid-permissions). The walkthrough below covers the Windows release. |
+| Windows x64 | `NGineHub-Setup-x64.exe` or `NGineHub-portable-x64.zip` · [Device support and hardware tests](checked.md) |
+| Debian 13 x86_64 | `NGineHub-linux-debian13-x64.tar.gz` · [Experimental](#linux) |
+| Fedora x86_64 | `NGineHub-linux-fedora-x64.tar.gz` · [Experimental](#linux) |
+| Arch Linux x86_64 | `NGineHub-linux-arch-x64.tar.gz` · [Experimental](#linux) |
 
 ## Get started
 
@@ -34,7 +41,9 @@
 >
 > Use NGineHub and its integrations at your own risk. To the extent permitted by law, the authors and contributors are not liable for damage to or destruction of hardware caused by the software.
 
-1. Choose a package from [Releases](https://github.com/matiserv/NGineHub/releases). Run `NGineHub-Setup-x64.exe` for a per-user install, or extract **all** of `NGineHub-portable-x64.zip` to a writable folder and run `nginehub.exe`. Development builds are available as artifacts of successful [Windows builds](https://github.com/matiserv/NGineHub/actions/workflows/windows.yml).
+### Windows
+
+1. Choose a package from [Releases](https://github.com/matiserv/NGineHub/releases). To verify it before installing, open **Verify a Windows download** below. Run `NGineHub-Setup-x64.exe` for a per-user install, or extract **all** of `NGineHub-portable-x64.zip` to a writable folder and run `nginehub.exe`. Development builds are available as artifacts of successful [Windows builds](https://github.com/matiserv/NGineHub/actions/workflows/windows.yml).
 2. Select **EN** in the title bar on first launch. The app defaults to Polish and also supports German and French.
 3. Open **Detected devices**. Choose **Manage** to open a device, or **Requirements** to check its connection, driver or RGB controller. Press **F5** after waking a wireless device.
 4. To try the lighting without sending commands to hardware, open **2D layout** and press **Space**. Watch a wave travel from **W** across the desk.
@@ -42,21 +51,35 @@
 [Updates](docs/updates.md) · [Build from source](#build-and-test) · [Licenses](#licenses)
 
 <details>
-<summary><strong>Verify the downloaded release</strong></summary>
+<summary><strong>Verify a Windows download</strong></summary>
 
-Starting with 0.2.0, the release workflow produces GitHub build attestations. In the download folder, run this command with the [GitHub CLI](https://cli.github.com/).
+Download `SHA256SUMS.txt` and your package from the same release. The Windows files have no Authenticode signature, so Windows may show an unknown publisher warning. Open PowerShell in your download folder. For the portable build, set `$file` to `'NGineHub-portable-x64.zip'`.
 
 ```powershell
-gh attestation verify NGineHub-Setup-x64.exe --repo matiserv/NGineHub
+$file = 'NGineHub-Setup-x64.exe'
+(Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
+gh attestation verify $file --repo matiserv/NGineHub
 ```
 
-For the portable build, substitute `NGineHub-portable-x64.zip`. An attestation links a file to its repository and build workflow. The installer has no Authenticode signature. See [how updates are checked](docs/updates.md).
+Compare the first result with the SHA-256 value beside your filename in `SHA256SUMS.txt`. The last command uses the [GitHub CLI](https://cli.github.com/) to verify the build attestation and identify the repository, workflow and commit. Stop if the checksum differs or verification fails. The [Windows updater](docs/updates.md) checks the installer size and digest automatically. Attestation verification is manual.
 
 </details>
 
+### Linux
+
+Download the archive for your distribution and `SHA256SUMS.txt`. Check the [system libraries and Vulkan driver](docs/linux.md#runtime-requirements), then [verify the checksum and GitHub attestation](docs/linux.md#verify-the-archive). On X11 or Wayland, run the app as your regular user. This example uses Debian 13. For Fedora or Arch, replace `debian13` with `fedora` or `arch` in both commands.
+
+```sh
+tar -xzf NGineHub-linux-debian13-x64.tar.gz
+cd NGineHub-0.3.1-linux-debian13-x64
+./nginehub
+```
+
+The experimental build includes [12 integration panels](docs/linux.md#devices-and-lighting), the desk editor and local API. Audio, global macros and live screen capture remain Windows features. See [per-user installation](docs/linux.md#optional-desktop-launcher), [optional udev rules](docs/linux.md#hid-permissions) and [Linux limitations](docs/linux.md#remaining-platform-work).
+
 ## Hardware
 
-Pick a device in the sidebar, even if you have several from the same brand. You can also launch any of the 19 integrations on its own. The device notes cover model-specific support and limitations.
+The following walkthrough covers Windows. Pick a device in the sidebar, even if you have several from the same brand. You can also launch any of the 19 integrations on its own. The device notes cover model-specific support and limitations.
 
 | Brand | Integration | Standalone app | Device notes |
 | --- | --- | --- | --- |
@@ -71,7 +94,7 @@ Pick a device in the sidebar, even if you have several from the same brand. You 
 | Genesis | GeneNgine | `genesis.exe` | [Mice, keyboards and audio devices](docs/review-genesis.md) |
 | Dark Project | DarkNgine | `dark.exe` | [Keyboards with onboard memory](docs/review-dark.md) |
 | Nubi | NubiNgine | `nubi.exe` | [Keyboards with onboard memory](docs/review-nubi.md) |
-| MSI | MystNgine | `msi.exe` | [Motherboards, graphics cards, monitors and RGB](docs/review-msi.md) |
+| MSI | MystNgine | `msi.exe` | [Motherboards, graphics cards, monitors and Vigor GK30 lighting](docs/review-msi.md) · [Look up an MS- code](checked.md#msi) |
 | Cooler Master | CoolNgine | `coolermaster.exe` | [Keyboards, mice and ARGB controllers](docs/review-coolermaster.md) |
 | ROCCAT / Turtle Beach | RocNgine | `roccat.exe` | [Mice, keyboards, mouse pads and headsets](docs/review-roccat.md) |
 | Wooting | WootNgine | `wooting.exe` | [Per-key lighting and profiles](docs/review-wooting.md) |
@@ -87,7 +110,7 @@ Every brand uses the same settings page. **Save to device** writes your settings
 
 ![From left to right, SteelNgine, HyperNgine, microphone, LifeNgine, GigaNgine, GainNgnie, RazeNGine, GeneNgine, DarkNgine, NubiNgine and AsuNgine](docs/images/tray.png)
 
-Each integration has its own initial. HyperNgine shows a microphone in the tray when mute controls are available. A red minus means muted and a grey icon means disconnected. Hover over the icon to check the battery level if the device reports it.
+Each integration has its own icon. HyperNgine shows a microphone when mute controls are available. A white minus on red means muted. Grey means disconnected. During charging, the lightning bolt turns dark below the battery level and stays white above it. Hover over the icon for the exact percentage if the device reports it.
 
 </details>
 
@@ -144,6 +167,7 @@ Open **2D layout** from the hub, a standalone title bar or `nginehub.exe --layou
 - Position each mouse or LED strip separately. Coordinates and dimensions are shown in centimeters. Other device categories can share one position. Hide an item with **−** and save to exclude it from sync while keeping its panel available.
 - Drag the orange handle to preserve proportions. Hold **Shift** to change width and height independently. Moving the case also moves visible parts whose centers are inside it.
 - **Space** previews a wave. **Ctrl+Z** undoes up to 32 changes, including **Reset layout**. **Ctrl+S** saves. If another window saved a newer version, reopen the editor first.
+- Use the sidebar to switch views or press **Esc** to go back. If you have unsaved changes, choose **Save layout**, **Discard changes** or **Cancel**. Press **Esc** in the dialog to keep editing.
 - Each [map](core/runtime/src/layout.rs) uses a 64 × 36 grid. One unit represents a key pitch of about 19 mm. The default monitor measures roughly 57 × 41 cm and the keyboard 42 × 14 cm. The PC uses an [ATX board](https://www.gigabyte.com/Motherboard/B550-GAMING-X-V2-rev-10-11-12/sp) and a [three-fan card](https://www.gainward.com/main/vgapro.php?id=1233&lang=en) as references. Updates preserve saved dimensions.
 
 The [editor](core/ui/src/studio.rs) and [device illustrations](core/ui/src/device_art.rs) use the center of each item for its position. The editor saves `%LOCALAPPDATA%\NGineHub\layout.json` atomically. The [lighting profile](core/runtime/src/desk/sync.rs) in `desk.json` is shared across running integrations and restored at startup.
@@ -270,6 +294,8 @@ The [translation catalogs](core/runtime/i18n) share JSON keys across PL, EN, DE 
 
 ## Build and test
 
+For Linux, [install the native dependencies and build the hub package](docs/linux.md#build-and-run). The full workspace includes Windows-only components.
+
 On Windows x64, install stable Rust for MSVC, Visual Studio Build Tools with C++ and the Windows SDK. Packaging also needs Python 3.11+, PowerShell and NSIS 3 with `makensis.exe`. Run these commands from the repository root.
 
 ```powershell
@@ -291,7 +317,7 @@ Build the whole workspace so the engines and libraries sit beside the executable
 
 Run `cargo run --locked -p nginehub --example preview -- --twins` for an isolated profile with two simulated mice. Open **2D layout**, place one on each side of the keyboard, hide one and save. Press **F5** and check that only the visible mouse participates in **Shared RGB**. The debug `--panels` mode lets you try a simulated keyboard and mixer without an engine.
 
-The [Windows workflow](.github/workflows/windows.yml) tests and packages each build. A new `vX.Y.Z` tag matching the workspace version in `matiserv/NGineHub` publishes the installer, portable ZIP, the SDK archives and SHA-256 checksums. Branch builds upload artifacts only.
+The [release workflow](.github/workflows/windows.yml) tests the Windows build and calls the [Linux workflow](.github/workflows/linux.yml) for release tags. A new `vX.Y.Z` tag matching the workspace version in `matiserv/NGineHub` publishes the Windows installer and portable ZIP, Linux archives, SDK packages and `SHA256SUMS.txt` with GitHub build attestations. Branch builds upload artifacts only.
 
 </details>
 
@@ -303,6 +329,6 @@ After reproducing the issue, go to **Settings → About → Diagnostic report**.
 
 [**MPL-2.0**](LICENSE) covers NGineHub, its core and official integrations with the following exceptions. [**MIT**](sdk/LICENSE) covers the Integration, RGB Effect, API, ChatMix, OLED and Game RGB SDKs, their examples, the [OLED protocol](core/runtime/src/oled_sdk.rs) and the [shared pipe transport](core/runtime/src/sdk_pipe.rs). Third-party components retain their own licenses. See [license scope and distribution notes](docs/licenses.md).
 
-Open **Settings → About** to see the running version, read both licenses offline and open the third-party notices that ship with Windows packages.
+Open **Settings → About** to see the running version, read both licenses offline and open the third-party notices that ship with Windows packages. Each Linux archive includes `LICENSE` and `THIRD-PARTY-NOTICES.txt`.
 
 [GitHub](https://github.com/matiserv/NGineHub) · [Issues](https://github.com/matiserv/NGineHub/issues) · [Polski](README.pl.md)

@@ -310,6 +310,21 @@ mod tests {
         }
     }
 
+    fn wait_for_failure(live: &Live, expected: Error) {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            if let Some(error) = *live.failure.lock().unwrap() {
+                assert_eq!(error, expected);
+                return;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "worker did not report {expected:?}"
+            );
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+
     #[test]
     fn a_still_picture_is_repeated_until_the_release() {
         let log = Log::default();
@@ -342,7 +357,7 @@ mod tests {
         *log.broken.lock().unwrap() = Some(Error::Unavailable);
         let mut live = log.live();
         live.send(&frame(1)).unwrap();
-        thread::sleep(Duration::from_millis(60));
+        wait_for_failure(&live, Error::Unavailable);
         assert_eq!(live.send(&frame(2)), Err(Error::Unavailable));
         assert_eq!(live.release(), Err(Error::Unavailable));
         *log.broken.lock().unwrap() = None;
@@ -356,7 +371,7 @@ mod tests {
         live.send(&frame(1)).unwrap();
         log.until(|calls| calls.len() > 2);
         *log.broken.lock().unwrap() = Some(Error::ChangedMeanwhile);
-        thread::sleep(Duration::from_millis(60));
+        wait_for_failure(&live, Error::ChangedMeanwhile);
         *log.broken.lock().unwrap() = None;
         let count = log.calls().len();
         thread::sleep(Duration::from_millis(60));
@@ -373,6 +388,7 @@ mod tests {
         log.stale.store(true, SeqCst);
         let connected = |calls: &[Call]| calls.iter().filter(|c| **c == Call::Connected).count();
         log.until(|calls| connected(calls) == 2);
+        wait_for_failure(&live, Error::Unavailable);
         assert_eq!(live.send(&frame(2)), Err(Error::Unavailable));
     }
 

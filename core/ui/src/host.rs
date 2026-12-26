@@ -1,6 +1,7 @@
 //! Wszystkie programy tworzą ten sam typ okna. Integracje dostarczają
 //! wyłącznie zawartość, bez własnej pętli zdarzeń i przycisków systemowych.
 mod history;
+mod prompt;
 use crate::device_panel::{Editor, Only};
 use crate::spatial::Spatial;
 use crate::{DeviceKind, Inventory};
@@ -46,6 +47,16 @@ pub struct Integration {
     pub batteries: Option<fn(&App) -> crate::Collect>,
     /// Własne rysunki modeli. Pozostałe mają wspólny rysunek rodzaju urządzenia.
     pub artwork: &'static [crate::artwork::Artwork],
+}
+
+impl Integration {
+    pub(crate) fn symbol(&self) -> Icon {
+        use ngine_core::badge::Badge;
+        match Badge::of_brand(self.id) {
+            Badge::Hub => self.icon,
+            badge => Icon::Brand(badge),
+        }
+    }
 }
 
 enum Request {
@@ -290,6 +301,7 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx| {
             let mut active = Vec::new();
+            cx.set_prompt_builder(prompt::build);
             crate::spatial::init(cx);
             cx.set_global(nav.clone());
             cx.set_global(Claimed::default());
@@ -436,12 +448,23 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
                             }
                             continue;
                         }
-                        Request::Quit => return cx.update(|cx| cx.quit()),
+                        Request::Quit => {
+                            if let Some(window) = window
+                                && window
+                                    .update(cx, |shell, window, cx| {
+                                        shell.navigate(Destination::Quit, window, cx);
+                                    })
+                                    .is_ok()
+                            {
+                                continue;
+                            }
+                            return cx.update(|cx| cx.quit());
+                        }
                         Request::Show(target) => target,
                         Request::Section(source, previous, next) => {
                             if let Some(window) = window {
                                 let _ = window.update(cx, |shell, _, cx| {
-                                    if shell.view.entity_id() == source {
+                                    if shell.editor.is_none() && shell.view.entity_id() == source {
                                         shell.history.section(previous, next);
                                         cx.notify();
                                     }
@@ -452,7 +475,7 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
                         Request::Travel(direction) => {
                             if let Some(window) = window {
                                 let _ = window.update(cx, |shell, window, cx| {
-                                    shell.travel(direction, false, window, cx);
+                                    shell.navigate(Destination::Travel(direction), window, cx);
                                 });
                             }
                             continue;
@@ -463,9 +486,13 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
                                     if open && shell.editor.is_none() {
                                         let mut page = shell.history.current().clone();
                                         page.editor = true;
-                                        shell.visit(page, window, cx);
+                                        shell.navigate(Destination::Visit(page), window, cx);
                                     } else if !open && shell.editor.is_some() {
-                                        shell.travel(NavigationDirection::Back, true, window, cx);
+                                        shell.navigate(
+                                            Destination::Travel(NavigationDirection::Back),
+                                            window,
+                                            cx,
+                                        );
                                     }
                                 });
                             }
@@ -485,7 +512,7 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
                     if let Some(handle) = window
                         && handle
                             .update(cx, |shell, window, cx| {
-                                shell.visit(page.clone(), window, cx);
+                                shell.navigate(Destination::Visit(page.clone()), window, cx);
                                 window.activate_window();
                             })
                             .is_ok()
@@ -512,6 +539,8 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
                             };
                             let options = WindowOptions {
                                 focus: !isolated,
+                                #[cfg(target_os = "linux")]
+                                app_id: Some("nginehub".into()),
                                 #[cfg(target_os = "linux")]
                                 window_decorations: Some(gpui::WindowDecorations::Server),
                                 window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -540,6 +569,7 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
                                     host,
                                     view,
                                     editor: None,
+                                    confirming_layout: false,
                                     history: History::new(page),
                                     focus: cx.focus_handle(),
                                     standalone: None,
@@ -547,9 +577,11 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
                                     error: false,
                                 });
                                 let weak = shell.downgrade();
-                                window.on_window_should_close(cx, move |_, cx| {
-                                    weak.update(cx, |shell, cx| shell.can_leave(false, cx))
-                                        .unwrap_or(true)
+                                window.on_window_should_close(cx, move |window, cx| {
+                                    weak.update(cx, |shell, cx| {
+                                        shell.can_leave(&Destination::Close, window, cx)
+                                    })
+                                    .unwrap_or(true)
                                 });
                                 shell
                             })
@@ -589,10 +621,19 @@ fn activate(
     true
 }
 
+#[derive(Clone)]
+enum Destination {
+    Visit(Page),
+    Travel(NavigationDirection),
+    Close,
+    Quit,
+}
+
 struct Shell {
     host: Host,
     view: AnyView,
     editor: Option<Entity<crate::studio::Studio>>,
+    confirming_layout: bool,
     history: History,
     focus: FocusHandle,
     // Dwa widoki z lokalnymi szkicami. Historia nie zatrzymuje innych paneli.
@@ -642,10 +683,13 @@ impl Render for MoreIntegrations {
                 move |view: &mut Self, _| view.nav.show(entry.id),
             );
             let name = row()
+                .flex_1()
+                .min_w_0()
                 .gap_3()
-                .child(icon(entry.icon, 20., entry.accent))
+                .child(icon(entry.symbol(), 32., entry.accent))
                 .child(
                     column()
+                        .flex_1()
                         .min_w_0()
                         .child(card_title(title(entry)))
                         .child(hint((entry.description)())),
@@ -720,36 +764,84 @@ impl Render for ChooseDevice {
 }
 
 impl Shell {
-    fn can_leave(&self, confirm: bool, cx: &mut App) -> bool {
-        self.editor
-            .as_ref()
-            .is_none_or(|editor| editor.update(cx, |studio, cx| studio.can_leave(confirm, cx)))
-    }
-
-    fn visit(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
-        let current = self.history.current();
-        if (current.same_panel(&page) && current.editor == page.editor)
-            || !self.can_leave(false, cx)
-        {
-            return;
-        }
-        let previous = current.clone();
-        self.history.visit(page);
-        self.display(&previous, window, cx);
-    }
-
-    fn travel(
+    fn can_leave(
         &mut self,
-        direction: NavigationDirection,
-        confirm: bool,
+        destination: &Destination,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
-        if !self.history.can_step(direction) || !self.can_leave(confirm, cx) {
-            return;
+    ) -> bool {
+        use gpui::{PromptButton, PromptLevel};
+        if self.confirming_layout {
+            return false;
         }
+        let Some(editor) = &self.editor else {
+            return true;
+        };
+        if !editor.update(cx, |studio, _| studio.dirty()) {
+            return true;
+        }
+        // Zachowaj pierwsze żądanie. Kolejne kliknięcie, Esc lub komunikat
+        // z zasobnika nie może wybrać za użytkownika odrzucenia zmian.
+        self.confirming_layout = true;
+        let destination = destination.clone();
+        let choice = window.prompt(
+            PromptLevel::Warning,
+            t!("layout.dirty"),
+            Some(t!("layout.leave")),
+            &[
+                PromptButton::ok(t!("layout.save")),
+                PromptButton::new(t!("layout.discard")),
+                PromptButton::cancel(t!("layout.cancel")),
+            ],
+            cx,
+        );
+        cx.spawn_in(window, async move |shell, cx| {
+            let answer = choice.await.ok();
+            let _ = shell.update_in(cx, |shell, window, cx| {
+                shell.confirming_layout = false;
+                let Some(editor) = &shell.editor else { return };
+                let leave = match answer {
+                    Some(0) => editor.update(cx, |studio, cx| {
+                        studio.save();
+                        cx.notify();
+                        !studio.dirty()
+                    }),
+                    Some(1) => true,
+                    _ => false,
+                };
+                if leave {
+                    shell.proceed(destination, window, cx);
+                }
+            });
+        })
+        .detach();
+        false
+    }
+
+    fn navigate(&mut self, destination: Destination, window: &mut Window, cx: &mut Context<Self>) {
+        let current = self.history.current();
+        match &destination {
+            Destination::Visit(page)
+                if current.same_panel(page) && current.editor == page.editor =>
+            {
+                return;
+            }
+            Destination::Travel(direction) if !self.history.can_step(*direction) => return,
+            _ => {}
+        }
+        if self.can_leave(&destination, window, cx) {
+            self.proceed(destination, window, cx);
+        }
+    }
+
+    fn proceed(&mut self, destination: Destination, window: &mut Window, cx: &mut Context<Self>) {
         let previous = self.history.current().clone();
-        self.history.step(direction);
+        match destination {
+            Destination::Visit(page) => self.history.visit(page),
+            Destination::Travel(direction) => self.history.step(direction),
+            Destination::Close => return window.remove_window(),
+            Destination::Quit => return cx.quit(),
+        }
         self.display(&previous, window, cx);
     }
 
@@ -993,11 +1085,12 @@ impl Shell {
         tabs.push((SETTINGS, t!("hub.settings"), Icon::Gear, "NGineHub"));
         let (found, rest) = by_presence(self.host.integrations, cx);
         for entry in found {
-            tabs.push((entry.id, entry.name, entry.icon, t!("hub.title")));
+            tabs.push((entry.id, entry.name, entry.symbol(), t!("hub.title")));
         }
         tabs.push((MORE, t!("hub.more.title"), Icon::Plus, t!("hub.title")));
         let page = self.history.current();
         let current = match page.device {
+            _ if page.editor => LAYOUT,
             Some(kind) => kind.id(),
             None if rest.iter().any(|entry| entry.id == page.id) => MORE,
             None => page.id,
@@ -1057,12 +1150,9 @@ impl Render for Shell {
                         WindowControlArea::Min => window.minimize_window(),
                         WindowControlArea::Max => window.zoom_window(),
                         WindowControlArea::Close => {
-                            if shell
-                                .update(cx, |shell, cx| shell.can_leave(false, cx))
-                                .unwrap_or(true)
-                            {
-                                window.remove_window();
-                            }
+                            let _ = shell.update(cx, |shell, cx| {
+                                shell.navigate(Destination::Close, window, cx)
+                            });
                         }
                         WindowControlArea::Drag => (),
                     })
@@ -1084,16 +1174,9 @@ impl Render for Shell {
         let id = self.history.current().id;
         let languages = Language::ALL.map(|lang| {
             let selected = lang == language();
-            row()
-                .spatial_id(lang.code(), cx)
-                .px_2()
-                .py_1()
-                .rounded_md()
-                .cursor_pointer()
+            navigation_style(row().spatial_id(lang.code(), cx), selected)
+                .h(px(27.))
                 .text_xs()
-                .text_color(rgb(if selected { TEXT } else { TEXT_DIM }))
-                .when(selected, |v| v.bg(rgb(RAISED)))
-                .hover(|v| v.bg(rgb(TRACK)))
                 .on_click(cx.listener(move |shell, _, _, cx| {
                     shell.error = set_language(lang).is_err();
                     Inventory::refresh(cx);
@@ -1107,11 +1190,6 @@ impl Render for Shell {
                 })
         });
         let first = &self.host.integrations[0];
-        let (name, symbol, color) = if hub {
-            ("NGineHub", Icon::Grid, ACCENT)
-        } else {
-            (first.name, first.icon, first.accent)
-        };
         let title = row()
             .flex_none()
             .h(px(42.))
@@ -1139,13 +1217,23 @@ impl Render for Shell {
                     .h_full()
                     .gap_2()
                     .px_4()
-                    .child(icon(symbol, 18., color))
-                    .child(
-                        div()
-                            .font_family(DISPLAY)
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(name),
-                    ),
+                    .when(hub, |bar| {
+                        const LOGO: &str = include_str!("../../../docs/images/nginehub-logo.svg");
+                        bar.child(
+                            gpui::img(crate::artwork::vector(LOGO, 353., 88.))
+                                .w(px(128.36))
+                                .h(px(32.))
+                                .flex_none(),
+                        )
+                    })
+                    .when(!hub, |bar| {
+                        bar.child(icon(first.symbol(), 26., first.accent)).child(
+                            div()
+                                .font_family(DISPLAY)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(first.name),
+                        )
+                    }),
             )
             .when(!hub && self.editor.is_none(), |bar| {
                 bar.child(button_with(
@@ -1175,20 +1263,15 @@ impl Render for Shell {
                     |view, _| view.host.nav.settings(),
                 ))
                 .child(
-                    row()
-                        .spatial_id("open-layout", cx)
-                        .gap_2()
-                        .px_3()
-                        .py_1()
-                        .mr_2()
-                        .rounded_md()
-                        .text_xs()
-                        .text_color(rgb(TEXT))
-                        .cursor_pointer()
-                        .hover(|style| style.bg(rgb(RAISED)))
-                        .on_click(cx.listener(|shell, _, _, _| shell.host.nav.edit_layout()))
-                        .child(icon(Icon::Frame, 15., ACCENT))
-                        .child(ngine_core::t!("layout.open")),
+                    navigation_item(
+                        "open-layout",
+                        ngine_core::t!("layout.open"),
+                        Icon::Frame,
+                        id == LAYOUT,
+                        cx,
+                        |shell, _| shell.host.nav.edit_layout(),
+                    )
+                    .mr_2(),
                 )
             })
             .children(self.batteries(cx))
@@ -1227,9 +1310,7 @@ impl Render for Shell {
                     .flex()
                     .flex_1()
                     .min_h_0()
-                    .when(hub && self.editor.is_none(), |body| {
-                        body.child(self.navigation(cx))
-                    })
+                    .when(hub, |body| body.child(self.navigation(cx)))
                     .child(
                         column()
                             .min_w_0()

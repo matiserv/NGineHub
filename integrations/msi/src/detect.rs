@@ -4,7 +4,7 @@
 use ngine_core::{
     adapters::{HardwareSnapshot, UsbInstance, usb_instance_for_hid},
     layout::Element,
-    openrgb::{Controller, has_msi_rgb_board},
+    openrgb::{Controller, has_msi_rgb_board, msi_graphics_cards, msi_motherboards},
 };
 use ngine_ui::{DetectedDevice, DeviceKind, catalogue::Listed};
 
@@ -62,6 +62,12 @@ pub fn catalogue() -> impl Iterator<Item = Listed> {
     PERIPHERALS
         .iter()
         .map(|(_, kind, name)| Listed::unchecked(*kind, format!("MSI {name}"), true))
+        .chain(
+            msi_motherboards().map(|name| {
+                Listed::unchecked(DeviceKind::Motherboard, format!("MSI {name}"), true)
+            }),
+        )
+        .chain(msi_graphics_cards().map(|name| Listed::unchecked(DeviceKind::Gpu, name, true)))
 }
 
 pub fn connected(scan: &HardwareSnapshot) -> Vec<DetectedDevice> {
@@ -130,6 +136,35 @@ mod tests {
             pid,
             id: id.into(),
         }
+    }
+
+    #[test]
+    fn catalogue_includes_pc_parts_without_claiming_hardware_tests() {
+        use ngine_ui::catalogue::Support;
+        let entries: Vec<_> = catalogue().collect();
+        assert!(
+            entries
+                .iter()
+                .all(|model| model.support == Support::Expected)
+        );
+        for (kind, name) in [
+            (
+                DeviceKind::Gpu,
+                "MSI GeForce RTX 3080 12GB Gaming Z Trio LHR",
+            ),
+            (
+                DeviceKind::Motherboard,
+                "MSI MAG X870 TOMAHAWK WIFI (MS-7E51)",
+            ),
+            (DeviceKind::Keyboard, "MSI Vigor GK30"),
+        ] {
+            assert!(
+                entries
+                    .iter()
+                    .any(|entry| entry.kind == kind && entry.name == name)
+            );
+        }
+        assert_eq!(usb_models().count(), PERIPHERALS.len());
     }
 
     #[test]

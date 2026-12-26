@@ -1,7 +1,8 @@
 //! Wspólny wybór źródła, wyniku skrótu i pojedynczego kroku.
 use super::*;
-use gpui::{AnyElement, SharedString, px, relative};
-use ngine_core::keys::{KEYS, Key, WIDTH, vk_name};
+use crate::stage::{self, Cap, Placed, Press};
+use gpui::{AnyElement, SharedString, px};
+use ngine_core::keys::{KEYS, Key, vk_name};
 
 pub(super) fn wheel(key: u16) -> bool {
     matches!(key, WHEEL_UP | WHEEL_DOWN)
@@ -25,89 +26,47 @@ impl Diagram {
         Self { selected, assigned }
     }
 
-    fn cap(&self, key: u16, text: SharedString, on_image: bool, cx: &mut Cx) -> AnyElement {
-        let enabled = valid_source(key);
+    fn state(&self, key: u16) -> Cap {
         let selected = self.selected == key;
-        let assigned = self.assigned[key as usize];
-        let (border, ink, background) = if selected {
-            (ACCENT, TEXT, 0x59331e)
-        } else if assigned {
-            (GOOD, GOOD, 0x16332c)
-        } else {
-            (TRACK, TEXT_DIM, RAISED)
-        };
+        let marked = self.assigned[key as usize];
+        Cap {
+            enabled: valid_source(key),
+            selected,
+            marked,
+            light: if marked { GOOD_RGB } else { stage::UNLIT },
+        }
+    }
+
+    fn cap(&self, key: u16, text: SharedString, on_image: bool, cx: &mut Cx) -> AnyElement {
+        let state = self.state(key);
         // Mysz ma już podpisane przyciski po bokach rysunku. Klikalne pola
         // na nim nie tworzą drugiego punktu nawigacji dla tego samego VK.
         let id = SharedString::from(format!("bind-cap-{on_image}-{key}"));
-        row()
-            .enabled_id(id, enabled && !on_image, cx)
-            .relative()
+        let element = row().enabled_id(id, state.enabled && !on_image, cx);
+        state
+            .render(element, div().min_w_0().truncate().child(text), true)
             .size_full()
-            .justify_center()
-            .rounded(px(5.))
-            .bg(rgb(background))
-            .border_1()
-            .border_color(rgb(border))
-            .text_color(rgb(ink))
-            .text_size(px(if on_image { 10. } else { 11. }))
-            .when(!enabled, |v| v.opacity(0.38))
-            .when(enabled, |v| {
-                v.cursor_pointer()
-                    .hover(|s| s.border_color(rgb(TEXT)).text_color(rgb(TEXT)))
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        view.pick_source(key);
-                        cx.notify();
-                    }))
-            })
-            .child(div().min_w_0().truncate().child(text))
-            .when(assigned, |v| {
-                v.child(
-                    div()
-                        .absolute()
-                        .bottom(px(1.))
-                        .w(px(10.))
-                        .h(px(2.))
-                        .rounded_full()
-                        .bg(rgb(GOOD)),
-                )
+            .text_size(px(if on_image { 10. } else { 12. }))
+            .when(state.enabled, |v| {
+                v.on_click(cx.listener(move |view, _, _, cx| {
+                    view.pick_source(key);
+                    cx.notify();
+                }))
             })
             .into_any_element()
     }
 
-    fn keyboard(&self, cx: &mut Cx) -> gpui::Div {
-        // Współrzędne rdzenia są podane w szerokościach klawisza. Ułamki
-        // zachowują układ TKL przy zmianie rozmiaru okna i szerokości panelu.
-        const HEIGHT: f32 = 26.;
-        let caps: Vec<_> = keyboard_keys()
-            .map(|key| {
-                let label = match key.vk {
-                    0x08 => "⌫".into(),
-                    0x0d => "↵".into(),
-                    0x20 => name(key.vk).into(),
-                    0xa1 => "Shift".into(),
-                    0xa3 => "Ctrl".into(),
-                    0xa5 => "Alt".into(),
-                    0x5c => "Win".into(),
-                    _ => key.name.into(),
-                };
-                div()
-                    .absolute()
-                    .left(relative((key.x - key.width / 2.) / WIDTH))
-                    .top(px(
-                        key.row as f32 * HEIGHT + if key.row > 0 { 4. } else { 0. }
-                    ))
-                    .w(relative(key.width / WIDTH))
-                    .h(px(HEIGHT))
-                    .p(px(1.5))
-                    .child(self.cap(key.vk, label, false, cx))
-            })
-            .collect();
-        div()
-            .relative()
-            .flex_none()
-            .w_full()
-            .h(px(6. * HEIGHT + 4.))
-            .children(caps)
+    fn keyboard(&self, cx: &mut Cx) -> AnyElement {
+        let keys: Vec<_> = keyboard_keys().map(Placed::usual).collect();
+        stage::keyboard(
+            "bind-cap",
+            None,
+            &keys,
+            |key| self.state(key.vk),
+            Press::Pick,
+            cx,
+            |view, key, _| view.pick_source(key.vk),
+        )
     }
 
     fn mouse(&self, cx: &mut Cx) -> gpui::Div {
@@ -196,9 +155,9 @@ pub(super) fn diagram(panel: &Editor, cx: &mut Cx) -> gpui::Div {
         .rounded_lg()
         .p_1()
         .child(if panel.mouse && !mouse_key(panel.source) {
-            map.keypad(cx)
+            map.keypad(cx).into_any_element()
         } else if panel.mouse {
-            map.mouse(cx)
+            map.mouse(cx).into_any_element()
         } else {
             map.keyboard(cx)
         })
@@ -320,6 +279,7 @@ pub(super) fn picker(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ngine_core::keys::WIDTH;
     use std::collections::HashSet;
 
     #[test]
@@ -351,15 +311,24 @@ mod tests {
         let shifted = Diagram::new(6, true, &bindings);
         assert_eq!(base.selected, shifted.selected);
         assert!(base.assigned[5] && !base.assigned[6]);
+        assert_eq!(base.state(6).light, stage::UNLIT);
+        assert!(shifted.state(6).selected && shifted.state(6).marked);
+        assert_eq!(shifted.state(6).light, GOOD_RGB);
         assert!(shifted.assigned[6] && !shifted.assigned[5]);
     }
 
     #[test]
     fn keyboard_caps_fit_the_shared_tkl_grid_without_duplicate_ids() {
+        let map = Diagram::new(0x57, false, &[]);
+        let mut hids = HashSet::new();
         let mut positions = [0.; 6];
         let mut seen = HashSet::new();
         for key in keyboard_keys() {
             assert!(seen.insert(key.vk), "{}", key.name);
+            assert!(hids.insert(key.hid), "{}", key.name);
+            let state = map.state(key.vk);
+            assert_eq!(state.enabled, valid_source(key.vk));
+            assert_eq!(state.selected, key.vk == 0x57);
             assert!(!mouse_key(key.vk));
             let end = &mut positions[key.row as usize];
             assert!(key.x - key.width / 2. >= *end, "{}", key.name);

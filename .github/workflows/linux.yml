@@ -2,8 +2,11 @@ name: Linux x64
 
 on:
   push:
+    branches: ['**']
   pull_request:
   workflow_dispatch:
+  # For release tags the publishing workflow calls this matrix in its own run.
+  workflow_call:
 
 permissions:
   contents: read
@@ -17,6 +20,13 @@ jobs:
       fail-fast: false
       matrix:
         image: ['debian:13', 'fedora:latest', 'archlinux:base-devel']
+        include:
+          - image: debian:13
+            distro: debian13
+          - image: fedora:latest
+            distro: fedora
+          - image: archlinux:base-devel
+            distro: arch
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -25,8 +35,12 @@ jobs:
       - name: Build and test in ${{ matrix.image }}
         env:
           IMAGE: ${{ matrix.image }}
+          RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          PACKAGE: ${{ github.ref_type == 'tag' || github.event_name == 'workflow_dispatch' }}
         run: |
+          mkdir -p "$RUNNER_TEMP/packages"
           docker run --rm -v "$GITHUB_WORKSPACE:/src:ro" -w /src \
+            -v "$RUNNER_TEMP/packages:/out" -e PACKAGE -e RELEASE_TAG -e GITHUB_SHA \
             -e CARGO_INCREMENTAL=0 -e CARGO_PROFILE_DEV_DEBUG=0 \
             -e CARGO_PROFILE_TEST_DEBUG=0 -e CARGO_TARGET_DIR=/tmp/target \
             "$IMAGE" bash -euc '
@@ -35,4 +49,17 @@ jobs:
               sh /tmp/rustup-init.sh -y --profile minimal --default-toolchain 1.100.0
               source "$HOME/.cargo/env"
               bash scripts/test-linux.sh
+              if [[ "$PACKAGE" == true ]]; then bash scripts/build-linux.sh /out; fi
             '
+
+      - name: Upload the tested Linux archive and checksum
+        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: NGineHub-linux-${{ matrix.distro }}-x64
+          path: |
+            ${{ runner.temp }}/packages/NGineHub-linux-${{ matrix.distro }}-x64.tar.gz
+            ${{ runner.temp }}/packages/NGineHub-linux-${{ matrix.distro }}-x64.tar.gz.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14

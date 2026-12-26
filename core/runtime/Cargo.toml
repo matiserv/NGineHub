@@ -8,6 +8,7 @@ license = "MPL-2.0 AND MIT"
 [dependencies]
 ngine-i18n = { path = "../i18n" }
 ngine-platform.workspace = true
+resvg.workspace = true
 interprocess.workspace = true
 serde.workspace = true
 serde_json.workspace = true

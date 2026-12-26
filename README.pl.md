@@ -1,6 +1,11 @@
 <p align="center"><a href="README.md" lang="en">English</a> · <strong>Polski</strong></p>
 
-<h1 align="center"><img src="docs/images/nginehub.svg" width="32" height="32" alt=""> NGineHub</h1>
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/nginehub-logo.svg">
+    <img src="docs/images/nginehub-logo.png" width="353" alt="NGineHub">
+  </picture>
+</h1>
 
 <p align="center">
   <strong>Jedna aplikacja do obsługi klawiatury, myszy, słuchawek i podświetlenia komputera.</strong><br>
@@ -8,8 +13,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/matiserv/NGineHub/releases"><strong>Wydania na Windows x64</strong></a> ·
-  <a href="docs/linux.md">Wersja testowa na Linuksa</a> ·
+  <a href="https://github.com/matiserv/NGineHub/releases"><strong>Pobierz na Windows i Linuksa</strong></a> ·
+  <a href="docs/linux.md">Instrukcja dla Linuksa</a> ·
   <a href="#sprzęt">Sprzęt</a> ·
   <a href="#wspólne-rgb">Wspólne RGB</a> ·
   <a href="#audio-i-chatmix">Audio</a> ·
@@ -22,10 +27,12 @@
 
 <p align="center"><em>Dwie myszy Rival 5 w podglądzie. Po włączeniu efektu „Fala od kliknięcia” każda z nich może wysłać falę ze swojego miejsca na mapie.</em></p>
 
-| System | Jak zacząć |
+| System | [Pobierz NGineHub 0.3.1](https://github.com/matiserv/NGineHub/releases) |
 | --- | --- |
-| Windows x64 | [Instalator i wersja przenośna](https://github.com/matiserv/NGineHub/releases) · [Lista urządzeń i zakres testów](checked.md) |
-| Debian, Fedora, Arch Linux | [Eksperymentalny port ze źródeł](docs/linux.md) i [opcjonalne reguły dostępu do USB](docs/linux.md#hid-permissions). Poniższe instrukcje dotyczą wydania Windows. |
+| Windows x64 | `NGineHub-Setup-x64.exe` lub `NGineHub-portable-x64.zip` · [Lista urządzeń i zakres testów](checked.md) |
+| Debian 13 x86_64 | `NGineHub-linux-debian13-x64.tar.gz` · [Wersja eksperymentalna](#linux) |
+| Fedora x86_64 | `NGineHub-linux-fedora-x64.tar.gz` · [Wersja eksperymentalna](#linux) |
+| Arch Linux x86_64 | `NGineHub-linux-arch-x64.tar.gz` · [Wersja eksperymentalna](#linux) |
 
 ## Pierwsze uruchomienie
 
@@ -34,7 +41,9 @@
 >
 > Korzystasz z NGineHub i jego integracji na własne ryzyko. W zakresie dozwolonym przez prawo twórcy projektu nie odpowiadają za uszkodzenie ani zniszczenie sprzętu spowodowane działaniem oprogramowania.
 
-1. Wybierz paczkę na [stronie wydań](https://github.com/matiserv/NGineHub/releases). Uruchom `NGineHub-Setup-x64.exe` dla bieżącego użytkownika albo rozpakuj **całe** archiwum `NGineHub-portable-x64.zip` w zapisywalnym katalogu i otwórz `nginehub.exe`. Wersje rozwojowe znajdziesz w artefaktach udanych [kompilacji Windows](https://github.com/matiserv/NGineHub/actions/workflows/windows.yml).
+### Windows
+
+1. Wybierz paczkę na [stronie wydań](https://github.com/matiserv/NGineHub/releases). Przed instalacją możesz ją zweryfikować zgodnie z instrukcją **Sprawdź pobraną paczkę dla Windows** poniżej. Uruchom `NGineHub-Setup-x64.exe` dla bieżącego użytkownika albo rozpakuj **całe** archiwum `NGineHub-portable-x64.zip` w zapisywalnym katalogu i otwórz `nginehub.exe`. Wersje rozwojowe znajdziesz w artefaktach udanych [kompilacji Windows](https://github.com/matiserv/NGineHub/actions/workflows/windows.yml).
 2. Domyślnie program działa po polsku. Na pasku tytułu możesz też wybrać angielski, niemiecki lub francuski.
 3. Otwórz **Rozpoznane urządzenia**. Wybierz **Zarządzaj**, aby przejść do ustawień sprzętu, lub **Wymagania**, aby sprawdzić połączenie, sterownik i kontroler RGB. Po wybudzeniu urządzenia bezprzewodowego naciśnij **F5**.
 4. Chcesz najpierw zobaczyć efekt na ekranie? Otwórz **Układ 2D** i naciśnij **spację**. Zobaczysz falę biegnącą od klawisza **W**. Podgląd w edytorze nie zmienia podświetlenia urządzeń.
@@ -42,21 +51,35 @@
 [Aktualizacje](docs/updates.md) · [Budowanie ze źródeł](#budowanie-i-testy) · [Licencje](#licencje)
 
 <details>
-<summary><strong>Sprawdź pochodzenie pobranego pliku</strong></summary>
+<summary><strong>Sprawdź pobraną paczkę dla Windows</strong></summary>
 
-Od wersji 0.2.0 przepływ wydawniczy GitHub Actions dołącza poświadczenie pochodzenia do plików wydania. W katalogu z pobranym plikiem użyj [GitHub CLI](https://cli.github.com/).
+Pobierz paczkę oraz `SHA256SUMS.txt` z tego samego wydania. Pliki Windows nie mają podpisu Authenticode, więc system może ostrzec o nieznanym wydawcy. Otwórz PowerShell w folderze z pobranymi plikami. Dla wersji przenośnej ustaw `$file` na `'NGineHub-portable-x64.zip'`.
 
 ```powershell
-gh attestation verify NGineHub-Setup-x64.exe --repo matiserv/NGineHub
+$file = 'NGineHub-Setup-x64.exe'
+(Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
+gh attestation verify $file --repo matiserv/NGineHub
 ```
 
-Dla paczki przenośnej podaj `NGineHub-portable-x64.zip`. Poświadczenie wiąże plik z repozytorium i procesem budowania. Instalator nie ma podpisu Authenticode. [Jak działa aktualizator](docs/updates.md).
+Porównaj wyświetloną sumę SHA-256 z wartością przy nazwie pobranego pliku w `SHA256SUMS.txt`. Ostatnie polecenie używa [GitHub CLI](https://cli.github.com/) do sprawdzenia poświadczenia kompilacji GitHub i ustalenia repozytorium, procesu budowania oraz rewizji kodu. Jeśli suma się różni lub weryfikacja się nie powiedzie, nie uruchamiaj pliku. [Aktualizator Windows](docs/updates.md) automatycznie sprawdza rozmiar i sumę instalatora. Poświadczenie sprawdzasz samodzielnie.
 
 </details>
 
+### Linux
+
+Pobierz archiwum dla swojej dystrybucji oraz `SHA256SUMS.txt`. Sprawdź [wymagane biblioteki i sterownik Vulkan](docs/linux.md#runtime-requirements), a następnie [sumę archiwum i poświadczenie GitHub](docs/linux.md#verify-the-archive). Uruchom program w sesji X11 lub Wayland jako zwykły użytkownik. Przykład dotyczy Debiana 13. W przypadku Fedory lub Arch Linuksa zamień `debian13` na `fedora` lub `arch` w obu poleceniach.
+
+```sh
+tar -xzf NGineHub-linux-debian13-x64.tar.gz
+cd NGineHub-0.3.1-linux-debian13-x64
+./nginehub
+```
+
+Wersja eksperymentalna zawiera [12 paneli integracji](docs/linux.md#devices-and-lighting), edytor biurka i lokalne API. Moduł audio, globalne makra i przechwytywanie ekranu działają tylko w Windows. Zobacz [instalację dla bieżącego użytkownika](docs/linux.md#optional-desktop-launcher), [opcjonalne reguły udev](docs/linux.md#hid-permissions) i [ograniczenia wersji linuksowej](docs/linux.md#remaining-platform-work).
+
 ## Sprzęt
 
-Wybierz urządzenie w bocznym menu. Jeśli podłączysz kilka urządzeń tej samej marki, możesz przełączać się między nimi. Każdą z 19 integracji możesz też uruchomić osobno. W tabeli znajdziesz opisy obsługiwanych modeli i ograniczeń.
+Dalsza część poradnika dotyczy Windows. Wybierz urządzenie w bocznym menu. Jeśli podłączysz kilka urządzeń tej samej marki, możesz przełączać się między nimi. Każdą z 19 integracji możesz też uruchomić osobno. W tabeli znajdziesz opisy obsługiwanych modeli i ograniczeń.
 
 | Marka | Integracja | Osobny program | Zakres obsługi |
 | --- | --- | --- | --- |
@@ -71,7 +94,7 @@ Wybierz urządzenie w bocznym menu. Jeśli podłączysz kilka urządzeń tej sam
 | Genesis | GeneNgine | `genesis.exe` | [Myszy, klawiatury i zestawy audio](docs/review-genesis.md) |
 | Dark Project | DarkNgine | `dark.exe` | [Klawiatury z własną pamięcią](docs/review-dark.md) |
 | Nubi | NubiNgine | `nubi.exe` | [Klawiatury z własną pamięcią](docs/review-nubi.md) |
-| MSI | MystNgine | `msi.exe` | [Płyty główne, karty graficzne, monitory i RGB](docs/review-msi.md) |
+| MSI | MystNgine | `msi.exe` | [Podświetlenie płyt głównych, kart graficznych, monitorów i Vigor GK30](docs/review-msi.md) · [Wyszukaj kod MS-](checked.md#msi) |
 | Cooler Master | CoolNgine | `coolermaster.exe` | [Klawiatury, myszy i kontrolery ARGB](docs/review-coolermaster.md) |
 | ROCCAT / Turtle Beach | RocNgine | `roccat.exe` | [Myszy, klawiatury, podkładki i słuchawki](docs/review-roccat.md) |
 | Wooting | WootNgine | `wooting.exe` | [Światła pod każdym klawiszem i profile](docs/review-wooting.md) |
@@ -87,7 +110,7 @@ Każda marka ma taką samą stronę ustawień. **Zapisz w urządzeniu** zapisuje
 
 ![Od lewej SteelNgine, HyperNgine, mikrofon, LifeNgine, GigaNgine, GainNgnie, RazeNGine, GeneNgine, DarkNgine, NubiNgine i AsuNgine](docs/images/tray.png)
 
-Każda integracja ma własny inicjał. W zasobniku HyperNgine pokazuje mikrofon, gdy możesz nim sterować. Czerwony minus oznacza wyciszenie, a szara ikona brak połączenia. Najedź na ikonę, aby sprawdzić poziom baterii, jeśli urządzenie go udostępnia.
+Każda integracja ma własną ikonę. HyperNgine pokazuje mikrofon, gdy możesz nim sterować. Biały minus na czerwonym tle oznacza wyciszenie, a szara ikona brak połączenia. Podczas ładowania piorun jest ciemny poniżej poziomu baterii i biały powyżej. Najedź na ikonę, aby odczytać dokładny procent, jeśli urządzenie go udostępnia.
 
 </details>
 
@@ -144,6 +167,7 @@ Wybierz **Układ 2D** w menu huba albo na pasku tytułu samodzielnego panelu. Mo
 - Na liście z lewej strony możesz włączyć klawiaturę, mysz, podkładkę, słuchawki, mikrofon, monitor, obudowę, płytę główną, kartę graficzną, RAM, wentylator, listwę LED, głośniki i kierownicę. Po wykryciu kilku myszy lub pasków LED otwórz edytor, przesuń każdy egzemplarz na osobne miejsce i zapisz układ. Fala uwzględni pozycję każdej z nich. Pozostałe typy mają po jednej pozycji. Do czasu przypisania konkretnych egzemplarzy urządzenia tego samego typu współdzielą pozycję. Ukrycie przyciskiem − i zapisanie układu wyłącza dany element ze wspólnego RGB. Nadal możesz otworzyć jego panel.
 - Przeciągnij element lub przesuń go strzałkami. Shift zwiększa krok. Pomarańczowy uchwyt w prawym dolnym rogu zachowuje proporcje. Przytrzymaj Shift podczas przeciągania uchwytu lub użyj przycisków pod mapą, żeby zmienić szerokość i wysokość osobno. Przesunięcie obudowy przesuwa także te widoczne podzespoły, których środki znajdują się w jej obrębie.
 - Użyj spacji lub **Podgląd fali**, aby zobaczyć przebieg od W przy bieżących pozycjach bez sterowania sprzętem. Edytor pozwala cofnąć ostatnie 32 zmiany przez Ctrl+Z. **Domyślny układ** można również cofnąć.
+- Wybierz inny widok w menu bocznym lub naciśnij **Esc**, aby wrócić. Jeśli masz niezapisane zmiany, wybierz **Zapisz układ**, **Odrzuć zmiany** lub **Anuluj**. Naciśnięcie **Esc** w tym oknie pozwala kontynuować edycję.
 - Użyj **Zapisz układ** lub Ctrl+S. Wspólny plik `%LOCALAPPDATA%\NGineHub\layout.json` ma wersjonowany format. Aplikacja zapisuje go przez atomową podmianę. Jeśli drugie okno zmieniło układ, przed zapisem otwórz edytor ponownie.
 
 Edytor pokazuje współrzędne środka i wymiary w centymetrach. Przelicznik wynosi 1,905 cm na jednostkę siatki. Monitor z podstawą ma około 57 × 41 cm, a pełna klawiatura 42 × 14 cm. Obudowę widać z boku. Jako punkt odniesienia dla podzespołów posłużyły [płyta ATX Gigabyte](https://www.gigabyte.com/Motherboard/B550-GAMING-X-V2-rev-10-11-12/sp) i [karta Gainward z trzema wentylatorami](https://www.gainward.com/main/vgapro.php?id=1233&lang=en). Wymiary są przykładowe. Aktualizacja zachowuje zapisane pozycje i rozmiary. Nowe proporcje możesz sprawdzić przez **Domyślny układ** i zatwierdzić przez **Zapisz układ**.
@@ -287,7 +311,9 @@ Domyślnie program używa polskiego. Wybór języka jest zapisywany w `%LOCALAPP
 
 ## Budowanie i testy
 
-Wymagane są Rust stable MSVC x64, Visual Studio Build Tools z C++ i Windows SDK. Do wydania potrzebne są też Python 3.11+, PowerShell oraz NSIS 3 z `makensis.exe`. Uruchom poniższe polecenia z katalogu głównego repozytorium.
+Na Linuksie [zainstaluj biblioteki systemowe i zbuduj pakiet huba](docs/linux.md#build-and-run). Pełny workspace zawiera także komponenty dostępne tylko w Windows.
+
+W Windows wymagane są Rust stable MSVC x64, Visual Studio Build Tools z C++ i Windows SDK. Do wydania potrzebne są też Python 3.11+, PowerShell oraz NSIS 3 z `makensis.exe`. Uruchom poniższe polecenia z katalogu głównego repozytorium.
 
 ```powershell
 cargo fmt --all -- --check
@@ -308,7 +334,7 @@ Buduj cały workspace, żeby aplikacja znalazła silniki i biblioteki obok swoje
 
 Uruchom `cargo run --locked -p nginehub --example preview -- --twins`. Program otworzy osobny profil z dwiema symulowanymi myszami. Wybierz **Układ 2D** i umieść je po obu stronach klawiatury. Ukryj jedną mysz i zapisz układ. Po **F5** we **Wspólnym RGB** tylko druga powinna być na liście uczestników. Wariant `--panels` w kompilacji debug udostępnia przykładową klawiaturę i mikser bez połączenia z silnikiem.
 
-[GitHub Actions](.github/workflows/windows.yml) testuje i buduje paczki Windows. Nowy tag `vX.Y.Z` w `matiserv/NGineHub` zgodny z wersją workspace uruchamia publikację instalatora, archiwum portable, paczek SDK i sum SHA-256. Kompilacje gałęzi trafiają tylko do artefaktów zadania.
+[Proces wydawniczy](.github/workflows/windows.yml) testuje wersję dla Windows, a dla tagów wydania uruchamia również [budowanie dla Linuksa](.github/workflows/linux.yml). Nowy tag `vX.Y.Z` w `matiserv/NGineHub` zgodny z wersją workspace uruchamia publikację instalatora i wersji przenośnej dla Windows, archiwów linuksowych, paczek SDK i `SHA256SUMS.txt` wraz z poświadczeniami GitHub. Kompilacje gałęzi trafiają tylko do artefaktów zadania.
 
 </details>
 
@@ -320,6 +346,6 @@ Po odtworzeniu problemu otwórz **Ustawienia → O programie → Raport diagnost
 
 [**MPL-2.0**](LICENSE) obejmuje NGineHub, wspólny rdzeń i oficjalne integracje z poniższymi wyjątkami. [**MIT**](sdk/LICENSE) obejmuje SDK integracji, efektów RGB, API, ChatMix, OLED i Game RGB, ich przykłady, [protokół OLED](core/runtime/src/oled_sdk.rs) oraz [wspólny transport przez potoki](core/runtime/src/sdk_pipe.rs). Zewnętrzne składniki zachowują własne licencje. Zobacz [zakres licencji i zasady dystrybucji](docs/licenses.md).
 
-Otwórz **Ustawienia → O programie**, aby sprawdzić numer wersji, przeczytać obie licencje offline lub otworzyć wykaz zależności dołączony do paczek Windows.
+Otwórz **Ustawienia → O programie**, aby sprawdzić numer wersji, przeczytać obie licencje offline lub otworzyć wykaz zależności dołączony do paczek Windows. Archiwa linuksowe zawierają pliki `LICENSE` oraz `THIRD-PARTY-NOTICES.txt`.
 
 [GitHub](https://github.com/matiserv/NGineHub) · [Zgłoszenia](https://github.com/matiserv/NGineHub/issues) · [English](README.md)

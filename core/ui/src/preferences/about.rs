@@ -36,7 +36,11 @@ impl Settings {
                 .child(
                     row()
                         .gap_4()
-                        .child(icon(Icon::Grid, 42., ACCENT))
+                        .child(icon(
+                            Icon::Brand(ngine_core::badge::Badge::Hub),
+                            48.,
+                            ACCENT,
+                        ))
                         .child(heading("NGineHub", t!("hub.about.version", VERSION))),
                 )
                 .child(primary(

@@ -1,8 +1,55 @@
 # NGineHub on Linux
 
-This experimental source build targets Debian, Fedora and Arch Linux. The main window, device panels, desk editor and RGB effects use the same Rust and GPUI code as the Windows app. Device support on Linux still needs tests with physical hardware. The compatibility ratings in [checked.md](../checked.md) do not establish Linux support.
+NGineHub 0.3.1 has experimental x86_64 builds for Debian 13, Fedora and Arch Linux. Download the archive for your distribution or [build from source](#build-and-run). The main window, device panels, desk editor and RGB effects use the same Rust and GPUI code as the Windows app. Device support on Linux still needs tests with physical hardware. The compatibility ratings in [checked.md](../checked.md) do not establish Linux support.
 
-![Shared RGB editor with a simulated desk on Debian 13 under WSLg and X11](images/linux-rgb.png)
+![Shared RGB editor with a simulated desk on Debian 13 under X11](images/linux-rgb.png)
+
+## Download and run
+
+Choose one archive and `SHA256SUMS.txt` from the same [GitHub release](https://github.com/matiserv/NGineHub/releases). Each archive contains a compiled executable. Rust and Cargo are only needed for a source build.
+
+| Distribution | Archive | Value of `distro` below |
+| --- | --- | --- |
+| Debian 13 | `NGineHub-linux-debian13-x64.tar.gz` | `debian13` |
+| Fedora | `NGineHub-linux-fedora-x64.tar.gz` | `fedora` |
+| Arch Linux | `NGineHub-linux-arch-x64.tar.gz` | `arch` |
+
+### Runtime requirements
+
+Use an up-to-date x86_64 desktop with Wayland or X11 and a working Vulkan driver for your GPU. The Vulkan loader alone is insufficient. The application uses Fontconfig, FreeType, libxkbcommon with X11 support, Wayland, X11/XCB, DejaVu fonts and XKB keyboard data. Install missing libraries with your distribution’s package manager. The [dependency script](../scripts/linux-deps.sh) also lists the development packages for these libraries.
+
+| Distribution | Vulkan loader | Fonts and keyboard data |
+| --- | --- | --- |
+| Debian 13 | `libvulkan1` | `fonts-dejavu-core`, `xkb-data` |
+| Fedora | `vulkan-loader` | `dejavu-sans-fonts`, `xkeyboard-config` |
+| Arch Linux | `vulkan-icd-loader` | `ttf-dejavu`, `xkeyboard-config` |
+
+### Verify the archive
+
+Open a terminal in the download directory. Set `distro` to the value from the table. The last command uses the [GitHub CLI](https://cli.github.com/) to verify the build attestation.
+
+```sh
+distro=debian13
+archive="NGineHub-linux-$distro-x64.tar.gz"
+sha256sum "$archive"
+gh attestation verify "$archive" --repo matiserv/NGineHub
+```
+
+Compare the printed digest with the line for this exact archive in `SHA256SUMS.txt`. The attestation identifies the source repository, commit and workflow. Stop if the checksum differs or verification fails.
+
+### Launch the app
+
+In the same terminal, extract the archive and start the app as your regular desktop user. The example uses version 0.3.1.
+
+```sh
+tar -xzf "$archive"
+cd "NGineHub-0.3.1-linux-$distro-x64"
+./nginehub
+```
+
+The archive extracts to one directory named `NGineHub-<version>-linux-<distro>-x64`. It contains `nginehub`, `nginehub.desktop`, `nginehub.svg`, `70-nginehub.rules`, `README.txt`, `LICENSE` and `THIRD-PARTY-NOTICES.txt`. Extraction leaves desktop entries and device permissions unchanged.
+
+If a device appears but its settings are inaccessible, see [HID permissions](#hid-permissions). For PC lighting, see [OpenRGB and effects](#openrgb-and-effects). To update, close NGineHub, verify and extract the newer archive, then start the new copy or repeat the optional installation below. User data lives outside the release directory.
 
 ## Build and run
 
@@ -23,7 +70,30 @@ cargo +1.100.0 build --locked -p nginehub
 ./target/debug/nginehub
 ```
 
-Build the `nginehub` package explicitly. The workspace also contains Windows-only engines, installers and launchers. To open just one panel, run `./target/debug/nginehub --only razer`. Pass `--quit` to close an existing instance. The optional XDG autostart entry opens the hub window at login. Closing the window stops the app. There is no Linux tray service in this build.
+Build the `nginehub` package explicitly. The workspace also contains Windows-only engines, installers and launchers. To open one panel, run `./target/debug/nginehub --only razer` from the repository root or `./nginehub --only razer` from a release directory. Pass `--quit` to close an existing instance. The optional XDG autostart entry opens the hub window at login. Closing the window stops the app. There is no Linux tray service in this build.
+
+### Package a local release
+
+Run [`scripts/build-linux.sh`](../scripts/build-linux.sh) on the x86_64 distribution that will run the package. In addition to the native build dependencies, you need Python 3.11 or later, `udevadm`, `tar` and `gzip`. The script reads the version from `Cargo.toml`, builds the optimized binary, verifies the rules, collects third-party notices and tests the extracted program with a bundled lighting script.
+
+```sh
+RUSTUP_TOOLCHAIN=1.100.0 bash scripts/build-linux.sh
+```
+
+By default the archive and its individual `.sha256` file go to `dist/`. For a tagged release, the [publishing workflow](../.github/workflows/windows.yml) checks these digests and creates a single `SHA256SUMS.txt` covering all three Linux builds, the Windows packages and the SDKs.
+
+## Optional desktop launcher
+
+To add NGineHub to the current user’s application menu, run the following commands in the extracted directory. The [launcher](../packaging/linux/nginehub.desktop) runs `nginehub` by name, so your desktop session must include `$HOME/.local/bin` in its `PATH`. This step replaces any previous copy in those locations.
+
+```sh
+data="${XDG_DATA_HOME:-$HOME/.local/share}"
+install -Dm755 nginehub "$HOME/.local/bin/nginehub"
+install -Dm644 nginehub.svg "$data/icons/hicolor/scalable/apps/nginehub.svg"
+install -Dm644 nginehub.desktop "$data/applications/nginehub.desktop"
+```
+
+For a source build, run these commands from the repository root, replacing the three source paths with `target/debug/nginehub`, [`docs/images/nginehub.svg`](images/nginehub.svg) and [`packaging/linux/nginehub.desktop`](../packaging/linux/nginehub.desktop). Repeat after rebuilding. The menu installation copies only the executable, icon and launcher. Keep the original archive for the license and third-party notices.
 
 ## Devices and lighting
 
@@ -43,11 +113,11 @@ If you see the device but cannot read or save its settings, check its permission
 
 On a desktop using systemd-logind, the `uaccess` tag grants the active local user access to the matching interfaces. Other apps running as that user also gain access. Several brands share USB IDs. Review the list before installing or use the single-model option below. Keep the `70-` prefix so the tag exists when [systemd's 73-seat-late.rules](https://github.com/systemd/systemd/blob/main/rules.d/73-seat-late.rules.in) runs.
 
-From the repository root, check the file and install it with mode `0644`. Back up any existing local rules with the same filename first.
+Run the commands below from the extracted release directory. For a source checkout, first change into `packaging/linux/`. Inspect the file and back up any existing local rules with the same filename before installing it with mode `0644`.
 
 ```sh
-udevadm verify packaging/linux/70-nginehub.rules
-sudo install -Dm0644 packaging/linux/70-nginehub.rules /etc/udev/rules.d/70-nginehub.rules
+udevadm verify 70-nginehub.rules
+sudo install -Dm0644 70-nginehub.rules /etc/udev/rules.d/70-nginehub.rules
 sudo udevadm control --reload-rules
 ```
 
@@ -81,7 +151,7 @@ SteelSeries, HyperX, Logitech, Corsair, Wooting, ROCCAT, network lighting and th
 
 ## Verification
 
-The [Linux workflow](../.github/workflows/linux.yml) runs [the same checks](../scripts/test-linux.sh) inside Debian, Fedora and Arch containers. The checks verify the rules with `udevadm verify`, build the hub and preview, run the Linux tests and validate the bundled scripts. If your system lacks `udevadm`, check the [Debian udev](https://packages.debian.org/trixie/amd64/udev/filelist), [Fedora systemd-udev](https://packages.fedoraproject.org/pkgs/systemd/systemd-udev/) or [Arch systemd](https://archlinux.org/packages/core/x86_64/systemd/files/) package.
+The [Linux workflow](../.github/workflows/linux.yml) runs [the same checks](../scripts/test-linux.sh) inside Debian, Fedora and Arch containers. Tagged releases and manual runs also package each distribution separately. The checks verify the rules with `udevadm verify`, build the hub and preview, run the Linux tests and validate the bundled scripts. If your system lacks `udevadm`, check the [Debian udev](https://packages.debian.org/trixie/amd64/udev/filelist), [Fedora systemd-udev](https://packages.fedoraproject.org/pkgs/systemd/systemd-udev/) or [Arch systemd](https://archlinux.org/packages/core/x86_64/systemd/files/) package.
 
 After changing a USB catalogue, regenerate the file with `UPDATE_UDEV=1 cargo test --locked -p nginehub --test udev` and review the permission changes. To run the checks locally and open the optional preview, use the following commands.
 

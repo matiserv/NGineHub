@@ -5,7 +5,7 @@
   "binding_editor.source": "Przycisk wejściowy",
   "binding_editor.show": "Pokaż układ",
   "binding_editor.hide": "Ukryj układ",
-  "binding_editor.marked": "━  Przypisano na tej warstwie",
+  "binding_editor.marked": "●  Przypisano na tej warstwie",
   "binding_editor.no_layer": "Najpierw przypisz Hypershift do przycisku na warstwie podstawowej.",
   "binding_editor.hold": "Przytrzymaj {} i naciśnij drugi przycisk.",
   "binding_editor.safe_mouse": "Lewy przycisk jest chroniony. Przytrzymaj F12 podczas makra, aby wstrzymać przypisania.",

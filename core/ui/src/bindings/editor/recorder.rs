@@ -231,17 +231,14 @@ impl Editor {
                 .child(input)
                 .child(stop);
         }
-        let button = row()
-            .spatial_id("macro-record", cx)
-            .gap_2()
-            .p_2()
-            .rounded_md()
-            .cursor_pointer()
-            .bg(rgb(RAISED))
-            .hover(|style| style.bg(rgb(TRACK)))
-            .on_click(cx.listener(|view, _, window, cx| view.start(window, cx)))
-            .child(icon(Icon::Record, 16., ACCENT))
-            .child(t!("binding_editor.record"));
+        let button = action_style(
+            row().spatial_id("macro-record", cx),
+            Some(Icon::Record),
+            Weight::Plain,
+            true,
+        )
+        .on_click(cx.listener(|view, _, window, cx| view.start(window, cx)))
+        .child(t!("binding_editor.record"));
         column()
             .gap_2()
             .child(button)

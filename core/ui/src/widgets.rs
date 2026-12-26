@@ -31,7 +31,8 @@ pub const ACCENT: u32 = 0xff6b2c;
 /// Kolor Czatu.
 pub const CHAT: u32 = 0x3fb8f0;
 /// Kolor mikrofonu.
-pub const VOICE: u32 = 0x5ad8a6;
+pub(crate) const GOOD_RGB: Rgb = Rgb(90, 216, 166);
+pub const VOICE: u32 = hex(GOOD_RGB);
 pub const WARNING: u32 = 0xf2b84b;
 pub const DANGER: u32 = 0xf04e46;
 /// Świecący piksel ekranu OLED.
@@ -209,26 +210,23 @@ pub(crate) fn tooltip(text: SharedString, cx: &mut gpui::App) -> gpui::AnyView {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Weight {
+pub enum Weight {
     Plain,
     Primary,
 }
 
-fn any_button<P: 'static>(
-    id: SharedString,
+/// Przycisk akcji także dla okien dialogowych i akcji wymagających dostępu do Window.
+pub fn action_style(
+    element: gpui::Stateful<gpui::Div>,
     symbol: Option<Icon>,
-    label: SharedString,
     weight: Weight,
     enabled: bool,
-    cx: &mut Context<P>,
-    click: impl Fn(&mut P, &mut Context<P>) + 'static,
-) -> AnyElement {
+) -> gpui::Stateful<gpui::Div> {
     let (back, over, ink) = match weight {
         Weight::Plain => (RAISED, TRACK, TEXT),
         Weight::Primary => (ACCENT, 0xff8450, 0x1b0b03),
     };
-    row()
-        .enabled_id(id, enabled, cx)
+    let button = element
         .flex_none()
         .justify_center()
         .gap_2()
@@ -245,12 +243,26 @@ fn any_button<P: 'static>(
         .when(enabled, |this| {
             this.cursor_pointer()
                 .hover(move |style| style.bg(rgb(over)))
-                .on_click(cx.listener(move |panel, _, _, cx| {
-                    click(panel, cx);
-                    cx.notify();
-                }))
+        });
+    button.children(symbol.map(|symbol| icon(symbol, 16., ink)))
+}
+
+fn any_button<P: 'static>(
+    id: SharedString,
+    symbol: Option<Icon>,
+    label: SharedString,
+    weight: Weight,
+    enabled: bool,
+    cx: &mut Context<P>,
+    click: impl Fn(&mut P, &mut Context<P>) + 'static,
+) -> AnyElement {
+    action_style(row().enabled_id(id, enabled, cx), symbol, weight, enabled)
+        .when(enabled, |this| {
+            this.on_click(cx.listener(move |panel, _, _, cx| {
+                click(panel, cx);
+                cx.notify();
+            }))
         })
-        .children(symbol.map(|symbol| icon(symbol, 16.0, ink)))
         .child(label)
         .into_any_element()
 }
@@ -405,53 +417,9 @@ pub fn toggle<P: 'static>(
         .into_any_element()
 }
 
-/// Kilka możliwości obok siebie, z których działa dokładnie jedna.
-pub fn choices<P: 'static, T: Copy + PartialEq + 'static>(
-    id: &str,
-    current: T,
-    options: &[(T, &'static str)],
-    cx: &mut Context<P>,
-    pick: impl Fn(&mut P, T, &mut Context<P>) + 'static,
-) -> AnyElement {
-    let pick = Rc::new(pick);
-    let tiles: Vec<_> = options
-        .iter()
-        .enumerate()
-        .map(|(n, (value, name))| {
-            let (value, pick) = (*value, pick.clone());
-            let selected = value == current;
-            row()
-                .spatial_id(SharedString::from(format!("{id}-{n}")), cx)
-                .flex_1()
-                .justify_center()
-                .h(px(28.0))
-                .px_3()
-                .rounded(px(5.0))
-                .whitespace_nowrap()
-                .cursor_pointer()
-                .when(selected, |this| this.bg(rgb(TRACK)))
-                .when(!selected, |this| {
-                    this.text_color(rgb(TEXT_DIM))
-                        .hover(|style| style.text_color(rgb(TEXT)))
-                })
-                .on_click(cx.listener(move |panel, _, _, cx| {
-                    pick(panel, value, cx);
-                    cx.notify();
-                }))
-                .child(localize(name))
-        })
-        .collect();
-    div()
-        .flex()
-        .gap(px(2.0))
-        .p(px(3.0))
-        .rounded_lg()
-        .bg(rgb(BACKGROUND))
-        .children(tiles)
-        .into_any_element()
-}
+/// Wybór pojedynczej wartości. Wąskie panele zawijają kolejne opcje.
+pub use tiles as choices;
 
-/// Kafelki w wielu rzędach, gdy możliwości jest za dużo na jeden pasek.
 pub fn tiles<P: 'static, T: Copy + PartialEq + 'static>(
     id: &str,
     current: T,
@@ -495,19 +463,27 @@ pub fn tile<P: 'static>(
 }
 
 /// Ramka kafelka bez ustalonej wysokości, np. dla próbki efektu.
-pub(crate) fn tile_box<P: 'static>(
+pub fn tile_box<P: 'static>(
     id: impl Into<SharedString>,
     selected: bool,
     cx: &mut Context<P>,
 ) -> gpui::Stateful<gpui::Div> {
-    div()
-        .spatial_id(id.into(), cx)
-        .p_2()
+    choice_style(div().spatial_id(id.into(), cx), selected).p_2()
+}
+
+/// Wspólna ramka wyboru dla tekstu, miniaturek, klawiszy i próbek efektów.
+pub fn choice_style(
+    element: gpui::Stateful<gpui::Div>,
+    selected: bool,
+) -> gpui::Stateful<gpui::Div> {
+    element
         .rounded_md()
         .border_1()
         .cursor_pointer()
         .border_color(rgb(if selected { ACCENT } else { LINE }))
-        .when(selected, |this| this.bg(faded(ACCENT, 0.14)))
+        .when(selected, |this| {
+            this.bg(faded(ACCENT, 0.14)).text_color(rgb(TEXT))
+        })
         .when(!selected, |this| {
             this.text_color(rgb(TEXT_DIM))
                 .hover(|style| style.bg(rgb(RAISED)).text_color(rgb(TEXT)))
@@ -522,20 +498,11 @@ pub fn tile_content<P: 'static>(
     cx: &mut Context<P>,
     pick: impl Fn(&mut P, &mut Context<P>) + 'static,
 ) -> AnyElement {
-    row()
-        .spatial_id(id.into(), cx)
+    choice_style(row().spatial_id(id.into(), cx), selected)
         .h(px(32.0))
         .px_3()
-        .rounded_md()
-        .border_1()
+        .justify_center()
         .whitespace_nowrap()
-        .cursor_pointer()
-        .border_color(rgb(if selected { ACCENT } else { LINE }))
-        .when(selected, |this| this.bg(faded(ACCENT, 0.14)))
-        .when(!selected, |this| {
-            this.text_color(rgb(TEXT_DIM))
-                .hover(|style| style.bg(rgb(RAISED)).text_color(rgb(TEXT)))
-        })
         .on_click(cx.listener(move |panel, _, _, cx| {
             pick(panel, cx);
             cx.notify();
@@ -930,7 +897,7 @@ pub fn meter(db: f32, color: u32) -> gpui::Div {
         )
 }
 
-pub fn hex(color: Rgb) -> u32 {
+pub const fn hex(color: Rgb) -> u32 {
     (color.0 as u32) << 16 | (color.1 as u32) << 8 | color.2 as u32
 }
 
@@ -1311,10 +1278,42 @@ pub(crate) fn tab_bar<T: Copy + PartialEq + 'static, P: 'static>(
     go: fn(&mut P, T, &mut Context<P>),
 ) -> gpui::Div {
     sections(tabs, current, cx, go, true)
+}
+
+fn tab_strip() -> gpui::Div {
+    row()
+        .flex_none()
+        .flex_wrap()
+        .gap_1()
         .p_1()
         .rounded_lg()
         .border_1()
         .border_color(rgb(LINE))
+        .bg(rgb(SIDEBAR))
+}
+
+/// Lokalne zakładki edytora nie dopisują pozycji do historii całego urządzenia.
+pub(crate) fn local_tabs<T: Copy + PartialEq + 'static, P: 'static>(
+    id: &'static str,
+    current: T,
+    tabs: impl IntoIterator<Item = (T, &'static str, Icon)>,
+    cx: &mut Context<P>,
+    pick: fn(&mut P, T, &mut Context<P>),
+) -> gpui::Div {
+    tab_strip().children(
+        tabs.into_iter()
+            .enumerate()
+            .map(|(i, (tab, name, symbol))| {
+                navigation_item(
+                    (id, i),
+                    localize(name),
+                    symbol,
+                    tab == current,
+                    cx,
+                    move |panel, cx| pick(panel, tab, cx),
+                )
+            }),
+    )
 }
 
 /// Zakładki, do których prowadzą przyciski wstecz i dalej.
@@ -1348,6 +1347,30 @@ fn sections<T: Copy + PartialEq + 'static, P: 'static>(
 
 pub const SIDEBAR_WIDTH: f32 = 220.;
 
+/// Wspólny stan aktywny w nawigacji, także na listach edytorów.
+pub fn navigation_style(
+    element: gpui::Stateful<gpui::Div>,
+    selected: bool,
+) -> gpui::Stateful<gpui::Div> {
+    element
+        .gap_2()
+        .h(px(32.))
+        .flex_none()
+        .text_size(px(13.))
+        .px_2()
+        .rounded_md()
+        .cursor_pointer()
+        .when(selected, |this| {
+            this.bg(rgb(RAISED))
+                .text_color(rgb(TEXT))
+                .font_weight(FontWeight::SEMIBOLD)
+        })
+        .when(!selected, |this| {
+            this.text_color(rgb(TEXT_DIM))
+                .hover(|style| style.text_color(rgb(TEXT)).bg(rgb(CARD)))
+        })
+}
+
 /// Pozycja menu: sekcja, zakładka albo urządzenie.
 pub(crate) fn navigation_item<P: 'static>(
     id: impl Into<gpui::ElementId>,
@@ -1357,22 +1380,7 @@ pub(crate) fn navigation_item<P: 'static>(
     cx: &mut Context<P>,
     pick: impl Fn(&mut P, &mut Context<P>) + 'static,
 ) -> gpui::Stateful<gpui::Div> {
-    row()
-        .spatial_id(id, cx)
-        .gap_2()
-        .h(px(32.))
-        .flex_none()
-        .text_size(px(13.))
-        .px_2()
-        .rounded_md()
-        .cursor_pointer()
-        .when(selected, |this| {
-            this.bg(rgb(RAISED)).font_weight(FontWeight::SEMIBOLD)
-        })
-        .when(!selected, |this| {
-            this.text_color(rgb(TEXT_DIM))
-                .hover(|style| style.text_color(rgb(TEXT)).bg(rgb(CARD)))
-        })
+    navigation_style(row().spatial_id(id, cx), selected)
         .on_click(cx.listener(move |panel, _, _, cx| {
             pick(panel, cx);
             cx.notify();
@@ -1429,14 +1437,7 @@ fn navigation<T: Copy + PartialEq + 'static, P: 'static>(
         );
     }
     if horizontal {
-        return row()
-            .flex_none()
-            .flex_wrap()
-            .gap_1()
-            .px_4()
-            .py_2()
-            .bg(rgb(SIDEBAR))
-            .children(items);
+        return tab_strip().children(items);
     }
     column()
         .flex_none()

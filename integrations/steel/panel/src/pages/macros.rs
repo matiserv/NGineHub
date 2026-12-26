@@ -112,19 +112,13 @@ fn shortcuts(panel: &Panel, cx: &mut Cx) -> impl IntoElement + use<> {
                         .flex_none()
                         .gap_1()
                         .child(
-                            row()
-                                .id(("shortcut", n))
+                            choice_style(row().id(("shortcut", n)), waiting)
                                 .justify_center()
                                 .min_w(px(190.0))
-                                .h(px(34.0))
+                                .h(px(32.0))
                                 .px_3()
-                                .rounded_md()
-                                .border_1()
-                                .border_color(rgb(if waiting { ACCENT } else { LINE }))
-                                .bg(rgb(BACKGROUND))
                                 .font_family(DISPLAY)
                                 .text_color(rgb(ink))
-                                .cursor_pointer()
                                 .on_click(cx.listener(move |panel, _, _, cx| {
                                     panel.capture(goal, cx);
                                 }))

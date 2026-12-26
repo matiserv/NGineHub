@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
+  <title>GeneNgine</title>
+  <path d="M15 19h130l37 37v112a5 5 0 0 1-5 5H47l-37-37V24a5 5 0 0 1 5-5Z" fill="#201311" stroke="#a64e2b" stroke-width="3" stroke-linejoin="round"/>
+  <g transform="translate(37 37) scale(3.6875)"><g fill="#ff6b2c"><path d="M27.48869 9.5A13.2 13.2 0 1 0 29.16207 15H22.9282A7 7 0 1 1 18.59808 9.5Z"/><rect x="16" y="15" width="13" height="5.5"/></g></g>
+</svg>

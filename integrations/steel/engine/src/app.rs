@@ -100,16 +100,6 @@ impl MutedDevice {
 const SETTLE: Duration = Duration::from_millis(400);
 const METERS: Duration = Duration::from_millis(50);
 
-fn silence() -> Meters {
-    Meters {
-        game: -120.0,
-        chat: -120.0,
-        mic_in: -120.0,
-        mic_out: -120.0,
-        ..Default::default()
-    }
-}
-
 pub struct App {
     config: Config,
     path: PathBuf,
@@ -398,7 +388,7 @@ impl App {
             typing,
             viewing: false,
             meters_at: Instant::now(),
-            meters: silence(),
+            meters: Meters::default(),
             track: None,
             stats: Stats::default(),
             wanted,
@@ -930,7 +920,7 @@ impl App {
         self.state.voice = Default::default();
         self.state.sample = Default::default();
         self.state.programs.clear();
-        self.meters = silence();
+        self.meters = Meters::default();
     }
 
     fn update_audio(&mut self, config: &Config) {

@@ -5,7 +5,8 @@ use std::rc::Rc;
 
 use gpui::{
     AnyElement, Bounds, Context, IntoElement, MouseMoveEvent, ParentElement, PathBuilder, Pixels,
-    Point, SharedString, Styled, Window, canvas, div, fill, point, prelude::*, px, rgb, size,
+    Point, SharedString, Styled, Window, canvas, div, fill, point, prelude::*, px, relative, rgb,
+    size,
 };
 use ngine_core::{
     config::Rgb,
@@ -516,22 +517,12 @@ fn caption<P: 'static, T>(
     cx: &mut Context<P>,
 ) -> gpui::Stateful<gpui::Div> {
     let has_value = !spot.value.is_empty();
-    row()
-        .spatial_id(id, cx)
+    choice_style(row().spatial_id(id, cx), selected)
         .w(px(LABEL_WIDTH))
         .h(px(LABEL_HEIGHT))
         .gap_2()
         .px_2()
-        .rounded_md()
-        .border_1()
-        .border_color(rgb(if selected { ACCENT } else { LINE }))
-        .bg(if selected {
-            faded(ACCENT, 0.14)
-        } else {
-            rgb(BACKGROUND)
-        })
-        .cursor_pointer()
-        .hover(|style| style.border_color(rgb(TEXT_DIM)))
+        .when(!selected, |v| v.bg(rgb(BACKGROUND)))
         .children(spot.colour.map(|colour| {
             div()
                 .flex_none()
@@ -611,6 +602,7 @@ fn mean(colours: impl ExactSizeIterator<Item = Rgb>) -> Rgb {
 #[derive(Clone, Copy)]
 pub(crate) struct Cap {
     pub light: Rgb,
+    pub enabled: bool,
     pub selected: bool,
     /// Mała kropka: własny kolor albo zmiana czekająca na zapis.
     pub marked: bool,
@@ -727,66 +719,95 @@ pub(crate) fn cased(
         .into_any_element()
 }
 
+impl Cap {
+    pub fn render(
+        self,
+        element: gpui::Stateful<gpui::Div>,
+        label: impl IntoElement,
+        clickable: bool,
+    ) -> gpui::Stateful<gpui::Div> {
+        let Self {
+            light,
+            selected,
+            marked,
+            enabled,
+        } = self;
+        // Kapturek jest czarny, a świeci spod niego i przez literę.
+        let letter = hex(light.mix(Rgb(255, 255, 255), 0.53));
+        let edge = if selected {
+            TEXT
+        } else {
+            hex(Rgb(40, 43, 50).mix(light, 0.7))
+        };
+        element
+            .relative()
+            .justify_center()
+            .overflow_hidden()
+            .rounded_md()
+            .border_1()
+            .when(selected, |this| this.border_2())
+            .border_color(rgb(edge))
+            .whitespace_nowrap()
+            .bg(rgb(hex(Rgb(18, 19, 22).mix(light, 0.32))))
+            .text_color(rgb(letter))
+            .when(!enabled, |this| this.opacity(0.38))
+            .when(enabled && clickable, |this| {
+                this.cursor_pointer()
+                    .hover(|style| style.border_color(rgb(TEXT)))
+            })
+            .child(label)
+            .when(marked, |this| {
+                this.child(
+                    div()
+                        .absolute()
+                        .bottom(px(3.))
+                        .size(px(4.))
+                        .rounded_full()
+                        .bg(rgb(letter)),
+                )
+            })
+    }
+}
+
+/// Obudowa określa dokładną szerokość klawiatury. W edytorze bez obudowy
+/// szerokość wynika z karty, również w zagnieżdżonych panelach.
 pub(crate) fn keyboard<P: WidgetHost>(
     id: &str,
-    width: f32,
+    width: Option<f32>,
     keys: &[Placed],
     cap: impl Fn(&Key) -> Cap,
     press: Press,
     cx: &mut Context<P>,
     pick: impl Fn(&mut P, &'static Key, &mut Context<P>) + 'static,
 ) -> AnyElement {
-    let (first, wide, unit) = fit(keys, width);
+    let (first, wide, unit) = fit(keys, width.unwrap_or(f32::INFINITY));
+    let columns = wide - first;
     let gap = (unit * 0.09).clamp(2., 5.);
     let pick = Rc::new(pick);
     let caps: Vec<_> = keys
         .iter()
         .map(|placed| {
             let key = placed.key;
-            let Cap {
-                light,
-                selected,
-                marked,
-            } = cap(key);
-            // Kapturek jest czarny, a świeci spod niego i przez literę.
-            let letter = hex(light.mix(Rgb(255, 255, 255), 0.53));
-            let edge = if selected {
-                TEXT
-            } else {
-                hex(Rgb(40, 43, 50).mix(light, 0.7))
-            };
-            let code = key.hid;
-            let element = row();
-            let element = if press == Press::Pick {
-                element.spatial_id((SharedString::from(id.to_owned()), usize::from(code)), cx)
-            } else {
-                element.id((SharedString::from(id.to_owned()), usize::from(code)))
-            };
+            let cap = cap(key);
+            let press = if cap.enabled { press } else { Press::Nothing };
+            let element = row().enabled_id(
+                (SharedString::from(id.to_owned()), usize::from(key.hid)),
+                press == Press::Pick,
+                cx,
+            );
             let name = match key.name {
                 "SteelSeries" => "Fn",
                 name => name.strip_prefix("Num ").unwrap_or(name),
             };
             let (down, moved) = (pick.clone(), pick.clone());
-            element
-                .absolute()
-                .left(px((placed.left - first) * unit))
-                .top(px(placed.row * unit))
-                .w(px(placed.width * unit - gap))
-                .h(px(unit - gap))
-                .justify_center()
-                .overflow_hidden()
-                .rounded_md()
-                .border_1()
-                .when(selected, |this| this.border_2())
-                .border_color(rgb(edge))
+            let keycap = cap
+                .render(
+                    element,
+                    ngine_core::i18n::label(name),
+                    press != Press::Nothing,
+                )
+                .size_full()
                 .text_size(px((unit * 0.29).clamp(8., 12.)))
-                .whitespace_nowrap()
-                .bg(rgb(hex(Rgb(18, 19, 22).mix(light, 0.32))))
-                .text_color(rgb(letter))
-                .when(press != Press::Nothing, |this| {
-                    this.cursor_pointer()
-                        .hover(|style| style.border_color(rgb(TEXT)))
-                })
                 .when(press == Press::Pick, |this| {
                     this.on_click(cx.listener(move |panel, _, _, cx| {
                         down(panel, key, cx);
@@ -811,25 +832,31 @@ pub(crate) fn keyboard<P: WidgetHost>(
                             }
                         },
                     ))
-                })
-                .child(ngine_core::i18n::label(name))
-                .when(marked, |this| {
-                    this.child(
-                        div()
-                            .absolute()
-                            .bottom(px(3.))
-                            .size(px(4.))
-                            .rounded_full()
-                            .bg(rgb(letter)),
-                    )
-                })
+                });
+            div()
+                .absolute()
+                .left(relative((placed.left - first) / columns))
+                .top(relative(placed.row / 6.))
+                .w(relative(placed.width / columns))
+                .h(relative(1. / 6.))
+                .pr(px(gap))
+                .pb(px(gap))
+                .child(keycap)
         })
         .collect();
     div()
         .relative()
+        .flex_none()
         .mx_auto()
-        .w(px((wide - first) * unit))
-        .h(px(6. * unit))
+        .when(width.is_some(), |board| {
+            board.w(px(columns * unit)).h(px(6. * unit))
+        })
+        .when(width.is_none(), |board| {
+            board
+                .w_full()
+                .max_w(px(columns * unit))
+                .aspect_ratio(columns / 6.)
+        })
         .children(caps)
         .into_any_element()
 }

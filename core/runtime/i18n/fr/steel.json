@@ -1,4 +1,5 @@
 {
+  "steel.audio.loading": "Chargement des paramètres audio…",
   "steel.audio.enabled": "Module audio",
   "steel.audio.off": "Activez le module pour utiliser ChatMix, l’égaliseur et le microphone avec la sortie audio Windows de votre choix.",
   "steel.audio.hint": "La désactivation rétablit les périphériques par défaut et le volume des applications. Les réglages et l’éclairage RVB sont conservés.",

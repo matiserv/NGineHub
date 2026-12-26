@@ -1,9 +1,11 @@
-//! Autorskie piktogramy okna i zasobnika. Współrzędne liczymy od środka ikony.
+//! Autorskie piktogramy okna i zasobnika. Każda integracja ma jeden wzorzec SVG.
 //! Ten sam renderer działa w build.rs bez zależności od bibliotek systemowych.
 
 type Color = [u8; 3];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub const HUB_ICON: &str = include_str!("../../../docs/images/nginehub.svg");
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Badge {
     Hub,
     Steel,
@@ -80,342 +82,87 @@ impl Badge {
         }
     }
 
-    pub fn rgba(self, size: u32, connected: bool, muted: bool) -> Vec<u8> {
-        let [_, r, g, b] = self.accent().to_be_bytes();
-        let accent = if connected {
-            [r, g, b]
-        } else {
-            [112, 121, 135]
-        };
-        let highlight = accent.map(|c| c + (255 - c) / 2);
-        let shade = accent.map(|c| (c as u16 * 3 / 4) as u8);
-        let surface = [23, 25, 30];
-        render(size, |x, y| {
-            if muted {
-                let badge = (x - 0.275).hypot(y - 0.275);
-                if badge <= 0.215 {
-                    return Some(if (x - 0.275).abs() <= 0.13 && (y - 0.275).abs() <= 0.045 {
-                        [255; 3]
-                    } else {
-                        [218, 26, 53]
-                    });
-                }
-                if badge < 0.255 {
-                    return Some(surface);
-                }
-            }
-            if self == Self::Hub {
-                if !rounded(x, y, 0.48, 0.48, 0.16) {
-                    return None;
-                }
-                return Some(
-                    if !rounded(x.abs() - 0.16, y.abs() - 0.16, 0.125, 0.125, 0.04) {
-                        surface
-                    } else if x > 0.0 && y < 0.0 {
-                        accent
-                    } else {
-                        [238, 241, 247]
-                    },
-                );
-            }
-
-            // Wszystkie monogramy powstały na siatce 32 × 32. Cienki obrys
-            // oddziela jasne fragmenty od białego paska zadań.
-            let (u, v) = ((x + 0.5) * 32., (y + 0.5) * 32.);
-            if self.contains(u, v) {
-                return Some(if self == Self::Microphone && v > 18. {
-                    [224, 229, 239]
-                } else if v + 0.38 * u < 13. {
-                    highlight
-                } else if v + 0.55 * u > 32. {
-                    shade
-                } else {
-                    accent
-                });
-            }
-            let d = if size < 32 { 1.15 } else { 0.8 };
-            (self.contains(u - d, v)
-                || self.contains(u + d, v)
-                || self.contains(u, v - d)
-                || self.contains(u, v + d))
-            .then_some(surface)
-        })
+    /// Wspólne źródło dla paneli, skrótów i zasobnika.
+    pub fn svg(self) -> &'static str {
+        match self {
+            Self::Hub => HUB_ICON,
+            Self::Steel => include_str!("../badges/steelngine.svg"),
+            Self::Life => include_str!("../badges/lifengine.svg"),
+            Self::Hyper => include_str!("../badges/hyperngine.svg"),
+            Self::Giga => include_str!("../badges/gigabyte.svg"),
+            Self::Gain => include_str!("../badges/gainward.svg"),
+            Self::Raze => include_str!("../badges/razer.svg"),
+            Self::Nubi => include_str!("../badges/nubi.svg"),
+            Self::Dark => include_str!("../badges/dark.svg"),
+            Self::Gene => include_str!("../badges/genesis.svg"),
+            Self::Asus => include_str!("../badges/asus.svg"),
+            Self::Cors => include_str!("../badges/corsair.svg"),
+            Self::Lumi => include_str!("../badges/network.svg"),
+            Self::Woot => include_str!("../badges/wooting.svg"),
+            Self::Qmk => include_str!("../badges/via.svg"),
+            Self::Roc => include_str!("../badges/roccat.svg"),
+            Self::Endo => include_str!("../badges/endorfy.svg"),
+            Self::Cool => include_str!("../badges/coolermaster.svg"),
+            Self::Myst => include_str!("../badges/msi.svg"),
+            Self::Aim => include_str!("../badges/aim.svg"),
+            Self::Microphone => include_str!("../badges/microphone.svg"),
+        }
     }
 
-    fn contains(self, x: f32, y: f32) -> bool {
-        let path: &[(u8, u8)] = match self {
-            Self::Hub => return false,
-            Self::Steel => &[
-                (30, 3),
-                (24, 9),
-                (10, 9),
-                (10, 13),
-                (23, 13),
-                (28, 18),
-                (28, 23),
-                (22, 29),
-                (2, 29),
-                (8, 23),
-                (21, 23),
-                (21, 19),
-                (9, 19),
-                (3, 13),
-                (3, 9),
-                (9, 3),
-            ],
-            Self::Hyper => &[
-                (8, 3),
-                (15, 3),
-                (13, 13),
-                (21, 13),
-                (23, 3),
-                (30, 3),
-                (24, 29),
-                (17, 29),
-                (19, 19),
-                (11, 19),
-                (9, 29),
-                (2, 29),
-            ],
-            Self::Microphone => {
-                let x = (x - 16.).abs();
-                let arc = x.hypot((y - 13.).max(0.));
-                return rounded(x, y - 10., 4.7, 8.1, 4.7)
-                    || (y >= 11. && (7.4..10.9).contains(&arc))
-                    || (x < 1.9 && (22.0..28.0).contains(&y))
-                    || (x < 6.5 && (26.5..30.0).contains(&y));
-            }
-            Self::Life => {
-                if (x - 21.).hypot(y - 15.) < 3.9 {
-                    return true;
-                }
-                &[
-                    (5, 3),
-                    (12, 3),
-                    (12, 19),
-                    (15, 22),
-                    (29, 22),
-                    (29, 29),
-                    (12, 29),
-                    (5, 22),
-                ]
-            }
-            Self::Giga => &[
-                (29, 3),
-                (29, 9),
-                (12, 9),
-                (9, 12),
-                (9, 21),
-                (11, 23),
-                (22, 23),
-                (22, 19),
-                (15, 19),
-                (15, 13),
-                (29, 13),
-                (29, 29),
-                (8, 29),
-                (2, 23),
-                (2, 10),
-                (9, 3),
-            ],
-            Self::Gain => &[
-                (30, 4),
-                (25, 10),
-                (14, 10),
-                (9, 16),
-                (12, 23),
-                (19, 23),
-                (21, 19),
-                (14, 19),
-                (18, 14),
-                (30, 14),
-                (23, 29),
-                (8, 29),
-                (2, 16),
-                (11, 4),
-            ],
-            Self::Raze => &[
-                (4, 3),
-                (24, 3),
-                (29, 8),
-                (29, 14),
-                (22, 20),
-                (30, 29),
-                (21, 29),
-                (13, 18),
-                (13, 15),
-                (21, 15),
-                (22, 14),
-                (22, 10),
-                (21, 9),
-                (11, 9),
-                (11, 25),
-                (4, 30),
-            ],
-            Self::Gene => {
-                // Okrągłe G odróżnia znak od kanciastych GigaNgine i GainNgnie.
-                let radius = (x - 16.).hypot(y - 16.);
-                let opening = x > 16. && (9.5..15.).contains(&y);
-                let bar = (16.0..29.0).contains(&x) && (15.0..20.5).contains(&y);
-                return ((7.0..13.2).contains(&radius) && !opening) || bar;
-            }
-            // Powrót do pierwszego punktu łączy obrys z otworem litery D.
-            Self::Dark => &[
-                (4, 3),
-                (18, 3),
-                (29, 12),
-                (29, 20),
-                (18, 29),
-                (4, 29),
-                (4, 3),
-                (11, 10),
-                (11, 22),
-                (16, 22),
-                (22, 18),
-                (22, 14),
-                (16, 10),
-                (11, 10),
-            ],
-            Self::Nubi => &[
-                (3, 29),
-                (3, 3),
-                (10, 3),
-                (22, 18),
-                (22, 3),
-                (29, 3),
-                (29, 29),
-                (22, 29),
-                (10, 14),
-                (10, 29),
-            ],
-            Self::Asus => &[
-                (2, 29),
-                (12, 3),
-                (20, 3),
-                (30, 29),
-                (22, 29),
-                (20, 23),
-                (12, 23),
-                (14, 17),
-                (18, 17),
-                (16, 11),
-                (10, 29),
-            ],
-            // Ścięte końce odróżniają literę C od G z GainNgnie.
-            Self::Cors => &[
-                (29, 3),
-                (24, 10),
-                (13, 10),
-                (9, 14),
-                (9, 18),
-                (13, 22),
-                (24, 22),
-                (29, 29),
-                (10, 29),
-                (2, 21),
-                (2, 11),
-                (10, 3),
-            ],
-            // Żarówka z gwintem.
-            Self::Lumi => {
-                let d = (x - 16.).abs();
-                return d.hypot(y - 12.) < 10.
-                    || (d < 5. && (20.0..24.0).contains(&y))
-                    || (d < 5. && (25.5..29.5).contains(&y));
-            }
-            Self::Woot => &[
-                (1, 4),
-                (8, 4),
-                (11, 18),
-                (14, 8),
-                (18, 8),
-                (21, 18),
-                (24, 4),
-                (31, 4),
-                (25, 29),
-                (19, 29),
-                (16, 18),
-                (13, 29),
-                (7, 29),
-            ],
-            // Klawisz z literą Q: ramka, kropka i ogonek.
-            Self::Qmk => {
-                let radius = (x - 15.).hypot(y - 15.);
-                let tail = (x - y).abs() < 4.4 && x > 18. && x + y < 57.;
-                return (6.6..13.).contains(&radius) || tail;
-            }
-            Self::Roc => &[
-                (4, 3),
-                (29, 3),
-                (29, 16),
-                (21, 20),
-                (30, 29),
-                (21, 29),
-                (12, 19),
-                (12, 14),
-                (22, 14),
-                (22, 9),
-                (11, 9),
-                (11, 29),
-                (4, 29),
-            ],
-            Self::Endo => &[
-                (4, 3),
-                (28, 3),
-                (25, 9),
-                (11, 9),
-                (11, 13),
-                (24, 13),
-                (22, 19),
-                (11, 19),
-                (11, 23),
-                (28, 23),
-                (25, 29),
-                (4, 29),
-            ],
-            // Wentylator: trzy łopatki wokół piasty.
-            Self::Cool => {
-                let (dx, dy) = (x - 16., y - 16.);
-                let radius = dx.hypot(dy);
-                let turn = (dy.atan2(dx) + radius * 0.09) / std::f32::consts::TAU * 3.;
-                return radius < 3.6 || (radius < 13.6 && turn.rem_euclid(1.) < 0.56);
-            }
-            Self::Myst => &[
-                (2, 29),
-                (6, 3),
-                (13, 3),
-                (16, 14),
-                (19, 3),
-                (26, 3),
-                (30, 29),
-                (23, 29),
-                (21, 13),
-                (18, 25),
-                (14, 25),
-                (11, 13),
-                (9, 29),
-            ],
-            // Celownik.
-            Self::Aim => {
-                let (dx, dy) = ((x - 16.).abs(), (y - 16.).abs());
-                let radius = dx.hypot(dy);
-                let cross = dx.min(dy) < 1.9 && (6.5..14.8).contains(&radius);
-                return (8.6..12.2).contains(&radius) || cross || radius < 2.6;
-            }
-        };
-        // Przecięcia poziomej półprostej z obrysem znaku.
-        let (mut a, mut b) = path[path.len() - 1];
-        let mut inside = false;
-        for &(c, d) in path {
-            if (b as f32 > y) != (d as f32 > y) {
-                let t = (y - b as f32) / (d as f32 - b as f32);
-                if x < a as f32 + t * (c as f32 - a as f32) {
-                    inside = !inside;
-                }
-            }
-            (a, b) = (c, d);
+    fn state_svg(self, size: u32, connected: bool, muted: bool) -> std::borrow::Cow<'static, str> {
+        let mut svg = std::borrow::Cow::Borrowed(self.svg());
+        // Krawędź ma w oryginale 3 jednostki na 192. Na małych ikonach
+        // zachowaj przynajmniej 1,25 piksela bez zmiany rozmiaru litery.
+        if size < 80 {
+            let width = (240. / size as f32).min(16.);
+            svg = std::borrow::Cow::Owned(svg.replacen(
+                "stroke-width=\"3\"",
+                &format!("stroke-width=\"{width}\""),
+                1,
+            ));
         }
-        inside
+        if !connected {
+            svg = std::borrow::Cow::Owned(
+                svg.replace("#201311", "#191617")
+                    .replace("#a64e2b", "#847775")
+                    .replace("#A64E2B", "#847775")
+                    .replace("#ff6b2c", "#bdb5b1")
+                    .replace("#FF6B2C", "#bdb5b1"),
+            );
+        }
+        if muted {
+            // Przy 16 px minus musi pozostać szerszy niż jeden piksel.
+            const MUTE: &str = r##"<path d="M132 113h36l17 17v36l-17 17h-36l-17-17v-36Z" fill="#d8243c" stroke="#181213" stroke-width="7"/><path d="M129 148h42" stroke="#fff" stroke-width="15"/>"##;
+            let source = svg.to_mut();
+            let at = source.rfind("</svg>").expect("badge SVG");
+            source.insert_str(at, MUTE);
+        }
+        svg
+    }
+
+    pub fn rgba(self, size: u32, connected: bool, muted: bool) -> Vec<u8> {
+        use resvg::{tiny_skia, usvg};
+        if size == 0 {
+            return Vec::new();
+        }
+        let svg = self.state_svg(size, connected, muted);
+        let tree = usvg::Tree::from_str(&svg, &usvg::Options::default()).expect("badge SVG");
+        let scale = size as f32 / tree.size().width();
+        let mut pixels = tiny_skia::Pixmap::new(size, size).expect("badge size");
+        resvg::render(
+            &tree,
+            tiny_skia::Transform::from_scale(scale, scale),
+            &mut pixels.as_mut(),
+        );
+        // Ikony Windows i zasobnik oczekują kanałów RGB bez premultiplikacji.
+        pixels
+            .pixels()
+            .iter()
+            .flat_map(|p| {
+                let c = p.demultiply();
+                [c.red(), c.green(), c.blue(), c.alpha()]
+            })
+            .collect()
     }
 }
 
@@ -428,42 +175,35 @@ fn rounded(x: f32, y: f32, w: f32, h: f32, radius: f32) -> bool {
 pub fn battery(size: u32, percent: u8, charging: bool, digits: bool) -> Vec<u8> {
     let percent = percent.min(100);
     let color = match percent {
-        _ if charging => [98, 214, 138],
-        0..=10 => [240, 78, 70],
-        11..=20 => [242, 184, 75],
-        _ => [238, 241, 247],
+        _ if charging => [255, 107, 44],
+        0..=10 => [255, 98, 89],
+        11..=20 => [255, 171, 97],
+        _ => [245, 245, 247],
     };
-    let surface = [23, 25, 30];
+    let surface = [32, 19, 17];
     if digits {
         return number(size, percent, color, surface);
     }
+    let top = 0.345 - 0.61 * f32::from(percent) / 100.;
+    // Po bokach błyskawicy zostają paski poziomu także przy 16 × 16 px.
+    let half_width = if charging { 0.32 } else { 0.27 };
     render(size, |x, y| {
-        // Błyskawica zasłania środek, więc ładowanie widać także bez koloru.
-        if charging {
-            let near = |grow: f32| bolt(x / (1. + grow), y / (1. + grow));
-            if near(0.) {
-                return Some([255; 3]);
-            }
-            if near(0.45) {
-                return Some(surface);
-            }
-        }
         if rounded(x, y + 0.42, 0.12, 0.06, 0.03) {
             return Some(color);
         }
-        let body = |shrink: f32| rounded(x, y - 0.04, 0.27 - shrink, 0.42 - shrink, 0.08);
+        let body = |shrink: f32| rounded(x, y - 0.04, half_width - shrink, 0.42 - shrink, 0.08);
         if !body(0.) {
             return None;
         }
         if !body(0.075) {
             return Some(color);
         }
-        let top = 0.345 - 0.61 * f32::from(percent) / 100.;
-        Some(if body(0.115) && y >= top {
-            color
-        } else {
-            surface
-        })
+        let filled = body(0.115) && y >= top;
+        // Ta sama granica wypełnienia przechodzi przez błyskawicę.
+        if charging && bolt(x / 0.8, (y - 0.04) / 0.86) {
+            return Some(if filled { surface } else { [255; 3] });
+        }
+        Some(if filled { color } else { surface })
     })
 }
 
@@ -542,6 +282,37 @@ mod tests {
     use super::Badge::*;
 
     #[test]
+    fn badge_rim_survives_small_sizes_on_both_horizontal_edges() {
+        for app in [Hub, Life, Giga, Gain, Raze, Roc] {
+            for size in [16, 18, 20, 24, 26, 32, 40, 48, 64] {
+                let rgba = app.rgba(size, true, false);
+                let rim = |y: u32| {
+                    let at = ((y * size + size / 2) * 4) as usize;
+                    rgba[at] >= 100 && rgba[at + 3] >= 140
+                };
+                let edge = size / 5;
+                assert!((0..edge).any(rim), "{app:?} top at {size}");
+                assert!((size - edge..size).any(rim), "{app:?} bottom at {size}");
+            }
+        }
+    }
+
+    #[test]
+    fn charge_level_crosses_the_bolt_at_tray_sizes() {
+        for size in [16, 20, 24, 32, 48, 64] {
+            let sample = |percent: u8, x: f32, y: f32| {
+                let rgba = super::battery(size, percent, true, false);
+                let at = |v: f32| (v * size as f32) as usize;
+                rgba[(at(y) * size as usize + at(x)) * 4]
+            };
+            // Jasna i ciemna część pioruna zamieniają się wraz z poziomem.
+            assert!(sample(25, 0.5, 0.5) > sample(75, 0.5, 0.5));
+            assert!(sample(50, 0.5, 0.42) > sample(50, 0.5, 0.62));
+            assert!(sample(25, 0.66, 0.5) < sample(75, 0.66, 0.5));
+        }
+    }
+
+    #[test]
     fn battery_icons_differ_by_level_and_charging() {
         for digits in [false, true] {
             let icon = |percent, charging| super::battery(16, percent, charging, digits);
@@ -562,14 +333,21 @@ mod tests {
     fn small_icons_remain_distinct_without_color_and_show_mute() {
         let mut seen = std::collections::HashSet::new();
         for app in [
-            Steel, Hyper, Microphone, Life, Giga, Gain, Raze, Gene, Dark, Nubi, Asus, Cors,
+            Hub, Steel, Hyper, Microphone, Life, Giga, Gain, Raze, Gene, Dark, Nubi, Asus, Cors,
+            Lumi, Woot, Qmk, Roc, Endo, Cool, Myst, Aim,
         ] {
             let offline = app.rgba(16, false, false);
             let active = app.rgba(16, true, false);
             assert_eq!(active.len(), 16 * 16 * 4);
             assert_ne!(active, offline);
             assert!(seen.insert(offline));
-            assert_ne!(active, app.rgba(16, true, true));
+            for connected in [true, false] {
+                let muted = app.rgba(16, connected, true);
+                let pixel = |x: usize, y: usize| &muted[(y * 16 + x) * 4..][..4];
+                // Biały minus i czerwone tło są widoczne też po rozłączeniu.
+                assert!(pixel(12, 12)[1] > 220, "{app:?}");
+                assert!(pixel(12, 11)[0] > 180 && pixel(12, 11)[1] < 100, "{app:?}");
+            }
         }
     }
 }

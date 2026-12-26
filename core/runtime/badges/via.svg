@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
+  <title>QmkNgine</title>
+  <path d="M15 19h130l37 37v112a5 5 0 0 1-5 5H47l-37-37V24a5 5 0 0 1 5-5Z" fill="#201311" stroke="#a64e2b" stroke-width="3" stroke-linejoin="round"/>
+  <g transform="translate(37 37) scale(3.6875)"><g fill="#ff6b2c"><path fill-rule="evenodd" d="M2 15a13 13 0 1 0 26 0a13 13 0 1 0 -26 0ZM8.4 15a6.6 6.6 0 1 0 13.2 0a6.6 6.6 0 1 0 -13.2 0Z"/><path d="M18 13.6L30.7 26.3L26.3 30.7L18 22.4Z"/></g></g>
+</svg>

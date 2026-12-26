@@ -443,12 +443,12 @@ impl Editor {
 
 impl Render for Editor {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let tabs = choices(
+        let tabs = local_tabs(
             "bind-page",
             self.show_macros,
-            &[
-                (false, t!("binding_editor.assignments")),
-                (true, t!("binding_editor.macros")),
+            [
+                (false, t!("binding_editor.assignments"), Icon::Buttons),
+                (true, t!("binding_editor.macros"), Icon::Record),
             ],
             cx,
             |view, macros, cx| {

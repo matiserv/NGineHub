@@ -1,22 +1,22 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="260" height="460" viewBox="0 0 260 460">
   <defs>
     <linearGradient id="shell" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#4a4e58"/>
-      <stop offset="0.5" stop-color="#2f323a"/>
-      <stop offset="1" stop-color="#1d1f25"/>
+      <stop offset="0" stop-color="#524e4a"/>
+      <stop offset="0.5" stop-color="#35322f"/>
+      <stop offset="1" stop-color="#211f1d"/>
     </linearGradient>
     <linearGradient id="button" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#565b66"/>
-      <stop offset="1" stop-color="#343841"/>
+      <stop offset="0" stop-color="#605b56"/>
+      <stop offset="1" stop-color="#3b3835"/>
     </linearGradient>
   </defs>
-  <path d="M130 6C62 6 20 52 16 128C13 184 20 232 14 292C8 384 58 454 130 454C202 454 252 384 246 292C240 232 247 184 244 128C240 52 198 6 130 6Z" fill="url(#shell)" stroke="#111318" stroke-width="3"/>
+  <path d="M130 6C62 6 20 52 16 128C13 184 20 232 14 292C8 384 58 454 130 454C202 454 252 384 246 292C240 232 247 184 244 128C240 52 198 6 130 6Z" fill="url(#shell)" stroke="#141312" stroke-width="3"/>
   <path d="M124 12C68 14 28 56 24 128C22 156 23 176 24 196C56 186 92 182 124 182Z" fill="url(#button)"/>
   <path d="M136 12C192 14 232 56 236 128C238 156 237 176 236 196C204 186 168 182 136 182Z" fill="url(#button)"/>
-  <rect x="112" y="62" width="36" height="86" rx="18" fill="#14161b"/>
-  <rect x="119" y="72" width="22" height="66" rx="11" fill="#5c616d"/>
-  <path d="M119 86H141M119 98H141M119 110H141M119 122H141" stroke="#2a2d35" stroke-width="3"/>
-  <path d="M15 168C20 160 28 162 28 172L27 216C27 224 17 224 16 216Z" fill="#6a707d"/>
-  <path d="M17 232C20 226 28 228 28 236L26 276C25 284 15 284 15 276Z" fill="#6a707d"/>
-  <path d="M130 322L152 344L130 378L108 344Z" fill="none" stroke="#7b8290" stroke-width="6" stroke-linejoin="round"/>
+  <rect x="112" y="62" width="36" height="86" rx="18" fill="#171615"/>
+  <rect x="119" y="72" width="22" height="66" rx="11" fill="#66615c"/>
+  <path d="M119 86H141M119 98H141M119 110H141M119 122H141" stroke="#2f2d2b" stroke-width="3"/>
+  <path d="M15 168C20 160 28 162 28 172L27 216C27 224 17 224 16 216Z" fill="#76706a"/>
+  <path d="M17 232C20 226 28 228 28 236L26 276C25 284 15 284 15 276Z" fill="#76706a"/>
+  <path d="M130 322L152 344L130 378L108 344Z" fill="none" stroke="#89827b" stroke-width="6" stroke-linejoin="round"/>
 </svg>

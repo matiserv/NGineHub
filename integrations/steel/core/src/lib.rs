@@ -159,7 +159,7 @@ pub enum SampleKind {
 }
 
 /// Poziomy w dBFS i liczniki, wysyłane często.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Meters {
     pub game: f32,
     pub chat: f32,
@@ -175,6 +175,23 @@ pub struct Meters {
     pub programs: Vec<(String, f32)>,
     /// Czy Gra jest teraz ściszona, bo ktoś mówi.
     pub ducked: bool,
+}
+
+impl Default for Meters {
+    fn default() -> Self {
+        // 0 dBFS to pełna skala. Przed pierwszym pomiarem pokazujemy ciszę.
+        Self {
+            game: -120.0,
+            chat: -120.0,
+            mic_in: -120.0,
+            mic_out: -120.0,
+            denoise_ms: 0.0,
+            buffered_ms: 0.0,
+            dropouts: 0,
+            programs: Vec::new(),
+            ducked: false,
+        }
+    }
 }
 
 /// Który ekran OLED.

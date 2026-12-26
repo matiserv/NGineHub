@@ -5,7 +5,7 @@
   "binding_editor.source": "Eingabetaste",
   "binding_editor.show": "Layout anzeigen",
   "binding_editor.hide": "Layout ausblenden",
-  "binding_editor.marked": "━  Auf dieser Ebene belegt",
+  "binding_editor.marked": "●  Auf dieser Ebene belegt",
   "binding_editor.no_layer": "Weise Hypershift zuerst einer Taste auf der Standardebene zu.",
   "binding_editor.hold": "Halte {} gedrückt und drücke eine zweite Taste.",
   "binding_editor.safe_mouse": "Der Linksklick ist geschützt. Halte während eines Makros F12 gedrückt, um Belegungen zu pausieren.",

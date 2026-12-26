@@ -38,11 +38,7 @@ fn brands() -> Vec<Brand> {
         brand("ROCCAT and Turtle Beach", roccat::catalogue()),
         brand("Endorfy and SPC Gear", endorfy::catalogue()),
         brand("Cooler Master", coolermaster::catalogue()),
-        Brand {
-            note: "Also covers motherboards with USB Mystic Light and MSI graphics cards supported \
-                by OpenRGB 1.1.",
-            ..brand("MSI", msi::catalogue())
-        },
+        brand("MSI", msi::catalogue()),
         brand("Lamzu, Pulsar and Endgame Gear", aim::catalogue()),
         brand("Network lighting", network::catalogue()),
         Brand {
@@ -104,6 +100,15 @@ fn document() -> String {
             (Support::Recognised, "Detection only"),
         ] {
             text += &section(title, brand.name, &models, support);
+        }
+        if brand.name == "MSI" {
+            let ids = ngine_core::openrgb::msi_board_ids()
+                .collect::<Vec<_>>()
+                .join(", ");
+            writeln!(text, "- Mystic Light board IDs: {ids}").unwrap();
+            text += "\nSearch for the MS- code on your board or its USB ID. Several boards can \
+                share a controller. Board IDs are excluded from the model totals. Lighting requires \
+                a matching controller in [OpenRGB 1.1](docs/review-msi.md).\n";
         }
         if !brand.note.is_empty() {
             write!(text, "\n{}\n", brand.note).unwrap();

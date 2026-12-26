@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Build the portable Linux archive in the distribution that will run it.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+out=${1:-dist}
+mkdir -p "$out"
+out=$(realpath "$out")
+. /etc/os-release
+case "$ID" in
+    debian) [[ $VERSION_ID == 13 ]] || { echo "Expected Debian 13" >&2; exit 1; }; distro=debian13 ;;
+    fedora|arch) distro=$ID ;;
+    *) echo "Unsupported build distribution: $ID" >&2; exit 1 ;;
+esac
+[[ $(uname -m) == x86_64 ]] || { echo "Expected Linux x86_64" >&2; exit 1; }
+version=$(python3 -I -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+if [[ -n ${RELEASE_TAG:-} && $RELEASE_TAG != "v$version" ]]; then
+    echo "Expected tag v$version, got $RELEASE_TAG" >&2
+    exit 1
+fi
+
+# Keep the release build within the memory budget of a hosted Linux runner.
+export CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
+cargo build --release --locked -p nginehub --bin nginehub
+bin=${CARGO_TARGET_DIR:-target}/release/nginehub
+udevadm verify packaging/linux/70-nginehub.rules
+
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+name="NGineHub-$version-linux-$distro-x64"
+dir="$work/$name"
+mkdir -p "$dir"
+install -m755 "$bin" "$dir/nginehub"
+install -m644 LICENSE docs/images/nginehub.svg packaging/linux/{70-nginehub.rules,nginehub.desktop,README.txt} "$dir/"
+python3 -IB scripts/notices.py --linux --out "$dir/THIRD-PARTY-NOTICES.txt"
+test -s "$dir/THIRD-PARTY-NOTICES.txt"
+archive="NGineHub-linux-$distro-x64.tar.gz"
+tar --owner=0 --group=0 --numeric-owner -czf "$out/$archive" -C "$work" "$name"
+
+# Exercise the extracted executable without a display or real devices.
+mkdir "$work/test"
+tar -xzf "$out/$archive" -C "$work/test"
+"$work/test/$name/nginehub" --check-effect sdk/rgb-effect/examples/fireworks.txt
+(cd "$out" && sha256sum "$archive" > "$archive.sha256" && sha256sum -c "$archive.sha256")

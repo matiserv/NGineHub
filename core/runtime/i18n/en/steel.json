@@ -1,4 +1,5 @@
 {
+  "steel.audio.loading": "Loading audio settings…",
   "steel.audio.enabled": "Audio module",
   "steel.audio.off": "Enable audio to use ChatMix, the equalizer and the microphone with any Windows audio output.",
   "steel.audio.hint": "Switching off restores previous default devices and app volumes. Your settings and RGB lighting are preserved.",

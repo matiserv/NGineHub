@@ -1,4 +1,5 @@
 {
+  "steel.audio.loading": "Audioeinstellungen werden geladen…",
   "steel.audio.enabled": "Audiomodul",
   "steel.audio.off": "Aktiviere das Modul für ChatMix, Equalizer und Mikrofon mit einem beliebigen Windows-Audioausgang.",
   "steel.audio.hint": "Beim Ausschalten werden Standardgeräte und App-Lautstärken wiederhergestellt. Einstellungen und RGB-Beleuchtung bleiben erhalten.",

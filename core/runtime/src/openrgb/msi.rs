@@ -92,6 +92,32 @@ pub(super) fn enabled(name: &str) -> bool {
         || PERIPHERALS.contains(&name)
 }
 
+/// Dane do katalogu pochodzą z tych samych list co rozpoznawanie.
+pub fn msi_graphics_cards() -> impl Iterator<Item = &'static str> {
+    include_str!("detectors.txt").lines().filter(|name| {
+        (name.starts_with("MSI GeForce ") || name.starts_with("MSI Radeon "))
+            && enabled(&name.to_ascii_lowercase())
+    })
+}
+
+pub fn msi_motherboards() -> impl Iterator<Item = &'static str> {
+    SHARED_BOARDS.into_iter()
+}
+
+/// Numer kontrolera może występować w kilku modelach. Trzymamy go poza
+/// liczbą nazw handlowych, zachowując obie metody identyfikacji płyt.
+pub fn msi_board_ids() -> impl Iterator<Item = String> {
+    let dedicated = include_str!("detectors.txt").lines().filter_map(|name| {
+        let code = name.strip_prefix("MSI Mystic Light MS_")?;
+        enabled(&name.to_ascii_lowercase()).then(|| format!("MS-{code} ({VID:04X}:{code})"))
+    });
+    let (vid, pid) = SHARED;
+    dedicated.chain(SHARED_NUMBERS.into_iter().map(move |number| {
+        let code = number.trim_matches(['(', ')']);
+        format!("{code} ({vid:04X}:{pid:04X})")
+    }))
+}
+
 /// Płyta z tego komputera, o ile zrobiło ją MSI.
 #[derive(Clone, Copy, Default)]
 pub(super) struct Board {
@@ -182,6 +208,27 @@ mod tests {
             );
         }
         assert_eq!(blocked.len(), other.len() + UNTESTED.len() + LAPTOPS.len());
+    }
+
+    #[test]
+    fn published_msi_ids_match_enabled_boards() {
+        let ids: Vec<_> = msi_board_ids().collect();
+        assert_eq!(ids.len(), 109 + SHARED_NUMBERS.len());
+        for entry in ids {
+            let (code, usb) = entry.split_once(' ').unwrap();
+            let (vid, pid) = usb.trim_matches(['(', ')']).split_once(':').unwrap();
+            let device = UsbInstance {
+                vid: u16::from_str_radix(vid, 16).unwrap(),
+                pid: u16::from_str_radix(pid, 16).unwrap(),
+                id: "catalogue".into(),
+            };
+            assert!(
+                has_msi_rgb_board((MAKER, &format!("({code})")), &[device]),
+                "{entry}"
+            );
+        }
+        assert!(msi_motherboards().all(|model| Board::new((MAKER, model)).shared));
+        assert_eq!(msi_graphics_cards().count(), 123);
     }
 
     #[test]

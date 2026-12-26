@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=NGineHub
+Comment=Manage devices and lighting
+Comment[pl]=Zarządzaj urządzeniami i oświetleniem
+Exec=nginehub
+Icon=nginehub
+StartupWMClass=nginehub
+Terminal=false
+Categories=Settings;HardwareSettings;

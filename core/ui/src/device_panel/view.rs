@@ -638,6 +638,7 @@ impl Panel {
             })
             .collect();
         let cap = |key: &Key| Cap {
+            enabled: true,
             light: self.light.on_key(key).or(own).unwrap_or(stage::UNLIT),
             selected: selected(key.hid),
             marked: if press == Press::Drag {
@@ -649,7 +650,7 @@ impl Panel {
         let mut board = |width| {
             stage::keyboard(
                 &self.id("key"),
-                width,
+                Some(width),
                 &keys,
                 cap,
                 press,

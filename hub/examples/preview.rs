@@ -69,7 +69,8 @@ fn sample(entry: Integration) -> Integration {
     }
 }
 
-// --layout --desk-demo lub --rgb --desk-demo [--en]. Dane i zmiany w katalogu testowym.
+// --layout --desk-demo lub --rgb --desk-demo [--image-demo] [--en].
+// Dane i zmiany w katalogu testowym.
 fn demo_desk() {
     use ngine_core::{
         desk::{SyncMode, SyncProfile},
@@ -91,13 +92,33 @@ fn demo_desk() {
     layout.set_visible(Element::Strip, true);
     layout.set_visible(Element::Ram, true);
     layout.save().unwrap();
-    SyncProfile {
+    let mut profile = SyncProfile {
         mode: SyncMode::Rainbow,
         pc: true,
         ..Default::default()
+    };
+    if std::env::args().any(|arg| arg == "--image-demo") {
+        use ngine_core::desk::media::{Clip, HEIGHT, ImageFrame, WIDTH};
+        // Przykładowa klatka bez czytania pulpitu i zdjęć użytkownika.
+        let mut pixels = Vec::with_capacity(WIDTH * HEIGHT * 4);
+        for y in 0..HEIGHT {
+            for x in 0..WIDTH {
+                let t = (x + y) as f32 / (WIDTH + HEIGHT - 2) as f32;
+                pixels.extend([255, (180. - 150. * t) as u8, (255. * t.powi(2)) as u8, 255]);
+            }
+        }
+        let mut clip = Clip::default();
+        clip.push(1000, ImageFrame::from_rgba(pixels).unwrap())
+            .unwrap();
+        profile.mode = SyncMode::Image;
+        profile.image_id = 1;
+        // apply zapisuje klatki tylko dla włączonego profilu. Wyłącz go
+        // przed utworzeniem okna, tak jak w zwykłym podglądzie tęczy.
+        profile.enabled = true;
+        profile.apply(Some(&clip), None).unwrap();
+        profile.enabled = false;
     }
-    .save()
-    .unwrap();
+    profile.save().unwrap();
 }
 
 fn landing(nav: Navigation, cx: &mut App) -> AnyView {
@@ -169,7 +190,13 @@ fn main() -> std::process::ExitCode {
                 }
             }
             let kind = tab.and_then(DeviceKind::from_id);
-            let view = ngine_ui::bindings::mount(&razer::INTEGRATION, kind, None, cx).unwrap();
+            // Sam edytor z fikcyjnym urządzeniem działa również w podglądzie
+            // linuksowym. Nie uruchamiamy obsługi przypisań klawiszy.
+            const DEMO: Integration = Integration {
+                input_profiles: true,
+                ..razer::INTEGRATION
+            };
+            let view = ngine_ui::bindings::mount(&DEMO, kind, None, cx).unwrap();
             cx.new(|_| Demo(view)).into()
         };
     }

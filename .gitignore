@@ -1,6 +1,7 @@
 /target/
 /*.log
 /dist/
+/WEB/
 *.pdb
 /.vs/
 /.idea/

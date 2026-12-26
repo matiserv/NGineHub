@@ -39,11 +39,11 @@ fi
 
 options=()
 if [[ $mode == --ci ]]; then
-    packages+=(ca-certificates git)
+    packages+=(ca-certificates git tar gzip)
     case "$distro" in
-        debian) packages+=(udev) ;;
-        fedora) packages+=(systemd-udev) ;;
-        arch) packages+=(systemd) ;;
+        debian) packages+=(udev python3) ;;
+        fedora) packages+=(systemd-udev python3) ;;
+        arch) packages+=(systemd python) ;;
     esac
     if ! command -v curl >/dev/null; then packages+=(curl); fi
     if [[ $distro == arch ]]; then options+=(--noconfirm); else options+=(-y); fi

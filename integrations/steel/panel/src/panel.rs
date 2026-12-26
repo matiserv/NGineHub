@@ -118,6 +118,7 @@ enum Connection {
 pub struct Panel {
     connection: Connection,
     pub online: bool,
+    config_ready: bool,
     pub config: Config,
     pub state: State,
     pub meters: Meters,
@@ -318,6 +319,7 @@ fn example(scope: Scope, cx: &mut App) -> Entity<Panel> {
             is_virtual: false,
         };
         panel.online = true;
+        panel.config_ready = true;
         panel.config.audio_enabled = true;
         panel.config.channels.mix_source = ChatMixSource::Slider;
         panel.config.channels.output = Some("USB Audio".into());
@@ -381,6 +383,18 @@ impl Drop for Panel {
     }
 }
 
+fn display_meters(previous: &Meters, new: Meters) -> Meters {
+    // Pierwszy pomiar i wzrost pokazujemy od razu. Wygładzamy tylko opadanie.
+    let fall = |old: f32, new: f32| new.max(old - 2.5);
+    Meters {
+        game: fall(previous.game, new.game),
+        chat: fall(previous.chat, new.chat),
+        mic_in: fall(previous.mic_in, new.mic_in),
+        mic_out: fall(previous.mic_out, new.mic_out),
+        ..new
+    }
+}
+
 impl Panel {
     fn connect(cx: &mut Context<Self>) -> Link<Command> {
         let (link, inbox) = Link::start(steelngine_core::ipc::connect, link::start_engine);
@@ -416,6 +430,7 @@ impl Panel {
         Self {
             connection,
             online: false,
+            config_ready: false,
             config: Config {
                 audio_enabled: false,
                 ..Config::default()
@@ -492,9 +507,12 @@ impl Panel {
             }
             Message::Offline => {
                 self.online = false;
+                self.config_ready = false;
+                self.meters = Meters::default();
                 self.mouse_requested = false;
             }
             Message::Update(Update::Config(config)) => {
+                self.config_ready = true;
                 if self.config.mouse_instance != config.mouse_instance {
                     self.capture = None;
                     self.menu = None;
@@ -505,6 +523,7 @@ impl Panel {
                 let audio_changed = self.config.audio_enabled != config.audio_enabled;
                 self.config = *config;
                 if audio_changed {
+                    self.meters = Meters::default();
                     self.watch();
                 }
                 self.update_mouse();
@@ -523,15 +542,7 @@ impl Panel {
                 self.editor.remember(&self.live, self.started.elapsed());
             }
             Message::Update(Update::Meters(new)) => {
-                // Wskaźniki opadają płynnie, a nie skokami.
-                let fall = |old: f32, new: f32| new.max(old - 2.5);
-                self.meters = Meters {
-                    game: fall(self.meters.game, new.game),
-                    chat: fall(self.meters.chat, new.chat),
-                    mic_in: fall(self.meters.mic_in, new.mic_in),
-                    mic_out: fall(self.meters.mic_out, new.mic_out),
-                    ..new
-                };
+                self.meters = display_meters(&self.meters, new);
             }
         }
     }
@@ -839,7 +850,12 @@ impl Render for Panel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.show();
         self.width = window.viewport_size().width / px(1.0);
-        let content = if self.online {
+        let content = if self.is_audio()
+            && !self.config_ready
+            && (self.online || self.started.elapsed() < std::time::Duration::from_millis(500))
+        {
+            heading("Audio", t!("steel.audio.loading")).into_any_element()
+        } else if self.online {
             let warning_bar = self
                 .state
                 .gg_running
@@ -868,6 +884,30 @@ impl Render for Panel {
 mod tests {
     use super::*;
     use steelngine_core::{Panel as Place, mice};
+
+    #[test]
+    fn meters_start_silent_and_only_smooth_falling_readings() {
+        let initial = Meters::default();
+        assert_eq!(
+            [initial.game, initial.chat, initial.mic_in, initial.mic_out],
+            [-120.0; 4]
+        );
+        let sample = Meters {
+            game: -27.0,
+            chat: -38.0,
+            mic_in: -8.0,
+            mic_out: -55.0,
+            ..Meters::default()
+        };
+        assert_eq!(display_meters(&initial, sample.clone()), sample);
+        let mut next = Meters::default();
+        next.chat = -9.0;
+        let shown = display_meters(&sample, next);
+        assert_eq!(
+            [shown.game, shown.chat, shown.mic_in, shown.mic_out],
+            [-29.5, -9.0, -10.5, -57.5]
+        );
+    }
 
     #[test]
     fn each_device_gets_only_the_tools_it_can_use() {

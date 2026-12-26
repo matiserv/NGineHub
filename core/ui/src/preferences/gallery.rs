@@ -215,24 +215,14 @@ pub(super) fn mode_tile(
     cx: &mut Context<Settings>,
     click: impl Fn(&mut Settings, &mut Context<Settings>) + 'static,
 ) -> impl IntoElement {
-    column()
-        .spatial_id(id, cx)
+    tile_box(id, selected, cx)
+        .flex()
+        .flex_col()
         .flex_1()
         .min_w_0()
         .justify_center()
         .gap_2()
         .px_3()
-        .py_2()
-        .rounded_md()
-        .border_1()
-        .cursor_pointer()
-        .border_color(rgb(if selected { ACCENT } else { LINE }))
-        .bg(if selected {
-            faded(ACCENT, 0.12)
-        } else {
-            faded(BACKGROUND, 0.68)
-        })
-        .hover(|style| style.border_color(rgb(ACCENT)))
         .on_click(cx.listener(move |view, _, _, cx| {
             click(view, cx);
             cx.notify();
@@ -335,33 +325,14 @@ impl Settings {
                 .map(|(_, title)| title.to_owned())
                 .unwrap_or_default()
         };
-        let category = row()
-            .gap_1()
-            .flex_wrap()
-            .children(groups.iter().map(|&(n, name)| {
-                let selected = self.group == n;
-                row()
-                    .spatial_id(format!("rgb-group-{n}"), cx)
-                    .h(px(30.))
-                    .px_2()
-                    .rounded_md()
-                    .cursor_pointer()
-                    .text_size(px(13.))
-                    .whitespace_nowrap()
-                    .text_color(rgb(if selected { ACCENT } else { TEXT_DIM }))
-                    .when(selected, |v| v.bg(faded(ACCENT, 0.13)))
-                    .hover(|style| style.bg(rgb(RAISED)).text_color(rgb(TEXT)))
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        view.group = n;
-                        if n == IMAGE {
-                            view.choose(SyncMode::Image, cx);
-                        } else if n == GAME {
-                            view.choose(SyncMode::Game, cx);
-                        }
-                        cx.notify();
-                    }))
-                    .child(name)
-            }));
+        let category = choices("rgb-group", self.group, &groups, cx, |view, n, cx| {
+            view.group = n;
+            if n == IMAGE {
+                view.choose(SyncMode::Image, cx);
+            } else if n == GAME {
+                view.choose(SyncMode::Game, cx);
+            }
+        });
         let mut card = card_with(
             t!("hub.sync.gallery", effect_count(game)),
             row()

@@ -627,25 +627,25 @@ fn thumbnail(bitmap: Bitmap) -> impl IntoElement {
     .h(px(extent.1))
 }
 
-fn frame(bitmap: Bitmap, name: SharedString, selected: bool) -> gpui::Div {
-    column()
+fn frame(
+    id: String,
+    bitmap: Bitmap,
+    name: SharedString,
+    selected: bool,
+    cx: &mut Cx,
+) -> gpui::Stateful<gpui::Div> {
+    tile_box(id, selected, cx)
+        .flex()
+        .flex_col()
+        .p(px(5.))
         .gap_1p5()
+        .child(div().bg(rgb(0x000000)).child(thumbnail(bitmap)))
         .child(
             div()
-                .p(px(5.0))
-                .rounded_md()
-                .border_1()
-                .border_color(rgb(if selected { ACCENT } else { LINE }))
-                .bg(rgb(0x000000))
-                .child(thumbnail(bitmap)),
-        )
-        .child(
-            div()
-                .w(px(138.0))
+                .w(px(128.))
                 .text_xs()
                 .text_center()
                 .truncate()
-                .text_color(rgb(if selected { TEXT } else { TEXT_DIM }))
                 .child(name),
         )
 }
@@ -664,12 +664,12 @@ fn strip(panel: &Panel, cx: &mut Cx) -> impl IntoElement + use<> {
             let painter = &mut editor.painters.borrow_mut()[editor.place as usize];
             let bitmap = painter.page(area, page, &panel.live, editor.now);
             frame(
+                format!("oled-page-{n}"),
                 bitmap,
                 page.name.clone().into(),
                 n == now && !editor.gallery,
+                cx,
             )
-            .id(("page", n))
-            .cursor_pointer()
             .on_click(cx.listener(move |panel, _, _, cx| {
                 panel.open_page(n);
                 cx.notify();
@@ -773,21 +773,23 @@ fn gallery(panel: &Panel, area: Area, cx: &mut Cx) -> impl IntoElement + use<> {
             } else {
                 painter.page(area, &page, &live, Duration::from_secs(65))
             };
-            frame(bitmap, page.name.clone().into(), false)
-                .id(("template", n))
-                .cursor_pointer()
-                .rounded_md()
-                .hover(|style| style.bg(rgb(RAISED)))
-                .on_click(cx.listener(move |panel, _, _, cx| {
-                    let page = page.clone();
-                    panel.layout(cx, |display| {
-                        display.pages.push(page);
-                        display.on = true;
-                    });
-                    let last = of(&panel.config, panel.editor.place).pages.len() - 1;
-                    panel.open_page(last);
-                    cx.notify();
-                }))
+            frame(
+                format!("oled-template-{n}"),
+                bitmap,
+                page.name.clone().into(),
+                false,
+                cx,
+            )
+            .on_click(cx.listener(move |panel, _, _, cx| {
+                let page = page.clone();
+                panel.layout(cx, |display| {
+                    display.pages.push(page);
+                    display.on = true;
+                });
+                let last = of(&panel.config, panel.editor.place).pages.len() - 1;
+                panel.open_page(last);
+                cx.notify();
+            }))
         })
         .collect();
     column()
@@ -892,20 +894,11 @@ fn palette(panel: &Panel, cx: &mut Cx) -> impl IntoElement + use<> {
         .enumerate()
         .map(|(n, item)| {
             let (name, symbol) = describe(&item.kind);
-            row()
-                .id(("element", n))
-                .gap_2()
-                .h(px(34.0))
-                .px_3()
-                .rounded_md()
-                .bg(rgb(RAISED))
-                .cursor_pointer()
-                .hover(|style| style.bg(rgb(TRACK)))
+            action_style(row().id(("element", n)), Some(symbol), Weight::Plain, true)
                 .on_click(cx.listener(move |panel, _, window, cx| {
                     window.focus(&panel.focus, cx);
                     panel.add_item(item.clone(), cx);
                 }))
-                .child(icon(symbol, 16.0, ACCENT))
                 .child(name)
         })
         .collect();
@@ -1051,20 +1044,14 @@ fn page_card(page: &Page, panel: &Panel, cx: &mut Cx) -> impl IntoElement + use<
         .rev()
         .map(|(n, item)| {
             let (name, symbol) = describe(&item.kind);
-            row()
-                .id(("layer", n))
-                .gap_2()
-                .h(px(28.0))
-                .px_2()
-                .rounded_md()
-                .cursor_pointer()
-                .hover(|style| style.bg(rgb(RAISED)))
+            let active = panel.editor.item == Some(n);
+            navigation_style(row().id(("layer", n)), active)
                 .on_click(cx.listener(move |panel, _, window, cx| {
                     window.focus(&panel.focus, cx);
                     panel.editor.item = Some(n);
                     cx.notify();
                 }))
-                .child(icon(symbol, 15.0, TEXT_DIM))
+                .child(icon(symbol, 18., if active { ACCENT } else { TEXT_DIM }))
                 .child(name)
         })
         .collect();

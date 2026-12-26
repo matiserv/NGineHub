@@ -54,7 +54,7 @@ pub(crate) fn mount(nav: Navigation, window: &mut Window, cx: &mut App) -> Entit
         }
         Err(_) => (Layout::default(), Notice::LoadError),
     };
-    let saved = layout.clone();
+    let on_disk = layout.clone();
     let mut layout = layout;
     if let Some(inventory) = cx.try_global::<crate::Inventory>() {
         assign_instances(&mut layout, inventory);
@@ -65,7 +65,8 @@ pub(crate) fn mount(nav: Navigation, window: &mut Window, cx: &mut App) -> Entit
         Studio {
             nav,
             focus,
-            saved,
+            on_disk,
+            saved: layout.clone(),
             layout,
             message,
             drag: None,
@@ -87,7 +88,6 @@ enum Notice {
     LoadError,
     SaveError,
     Conflict,
-    Discard,
 }
 
 struct Drag {
@@ -100,6 +100,9 @@ pub(crate) struct Studio {
     nav: Navigation,
     focus: FocusHandle,
     layout: Layout,
+    /// Stan pliku służy wykrywaniu konfliktu, a stan po dopasowaniu urządzeń
+    /// rozróżnia własną edycję od automatycznej zmiany przy podłączeniu.
+    on_disk: Layout,
     saved: Layout,
     unreadable: bool,
     scanned: u64,
@@ -202,7 +205,8 @@ impl Studio {
         self.change(|layout| layout.set_visible(part, !layout.get(part).visible));
     }
 
-    fn save(&mut self) {
+    pub(crate) fn save(&mut self) {
+        self.finish_drag();
         if !self.unreadable {
             let current = match Layout::load() {
                 Ok(layout) => layout,
@@ -212,7 +216,7 @@ impl Studio {
                     return;
                 }
             };
-            if current != self.saved && current != self.layout {
+            if current != self.on_disk && current != self.layout {
                 self.message = Notice::Conflict;
                 return;
             }
@@ -220,6 +224,7 @@ impl Studio {
         match self.layout.save() {
             Ok(()) => {
                 self.unreadable = false;
+                self.on_disk = self.layout.clone();
                 self.saved = self.layout.clone();
                 self.message = Notice::Saved;
                 if desk::SyncProfile::load().is_ok_and(|p| p.enabled) {
@@ -230,16 +235,9 @@ impl Studio {
         }
     }
 
-    /// Powiadomienie z zasobnika i kolejne kliknięcie bocznego przycisku
-    /// myszy nie mogą potwierdzić usunięcia zmian za użytkownika.
-    pub(crate) fn can_leave(&mut self, confirm: bool, cx: &mut Context<Self>) -> bool {
+    pub(crate) fn dirty(&mut self) -> bool {
         self.finish_drag();
-        if self.saved == self.layout || (confirm && self.message == Notice::Discard) {
-            return true;
-        }
-        self.message = Notice::Discard;
-        cx.notify();
-        false
+        self.layout != self.saved
     }
 
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -319,25 +317,14 @@ impl Studio {
     }
 
     fn toolbar(&self, cx: &mut Context<Self>) -> gpui::Div {
-        let back = if self.message == Notice::Discard {
-            t!("layout.discard")
-        } else {
-            t!("layout.back")
-        };
         row()
             .gap_3()
             .flex_none()
-            .child(button_with(
-                "return",
-                Icon::Left,
-                back,
-                true,
-                cx,
-                |view, _| view.nav.close_layout(),
-            ))
+            .flex_wrap()
             .child(
                 div()
                     .flex_1()
+                    .min_w(px(174.))
                     .font_family(DISPLAY)
                     .text_size(px(24.))
                     .child(t!("layout.title")),
@@ -428,18 +415,11 @@ impl Studio {
                 ))
                 .child(div().truncate().child(self.layout.label(part).to_owned()));
             entries = entries.child(
-                row()
-                    .id(format!("item-{part:?}"))
+                navigation_style(row().id(format!("item-{part:?}")), selected)
                     .h(px(item_height))
-                    .flex_none()
-                    .pl_2()
-                    .rounded_md()
-                    .text_size(px(13.))
-                    .text_color(rgb(if visible { TEXT } else { TEXT_DIM }))
-                    .when(selected, |v| {
-                        v.bg(faded(ACCENT, 0.13)).text_color(rgb(ACCENT))
-                    })
-                    .hover(|style| style.bg(rgb(RAISED)))
+                    .pr_0()
+                    .gap_1()
+                    .when(visible && !selected, |v| v.text_color(rgb(TEXT)))
                     .child(pick)
                     .child(icon_button(
                         format!("display-{part:?}"),
@@ -634,11 +614,12 @@ const LIST: (f32, f32) = (224., 340.);
 /// Skala mapy i szerokość listy dla podanego okna. Mapa rośnie razem z oknem,
 /// a dolna granica zostawia ją czytelną, gdy trzeba przewijać.
 fn fit(width: f32, height: f32) -> (f32, f32) {
-    let room = width - 48. - GAP;
-    let scale = ((room - LIST.0) / WIDTH)
-        .min((height - 280.) / HEIGHT)
-        .max(10.5);
-    (scale, (room - WIDTH * scale).clamp(LIST.0, LIST.1))
+    let room = (width - 48. - GAP).max(1.);
+    let list_min = LIST.0.min(room * 0.36);
+    // Przewijanie dotyczy tylko wysokości. Nawet przy otwartym menu nie
+    // można obciąć prawej krawędzi mapy ani uchwytów urządzeń.
+    let scale = ((room - list_min) / WIDTH).min(((height - 280.) / HEIGHT).max(10.5));
+    (scale, (room - WIDTH * scale).clamp(list_min, LIST.1))
 }
 
 fn base(scale: f32) -> gpui::Div {
@@ -866,10 +847,11 @@ impl Render for Studio {
             self.scanned = inv.generation;
             assign_instances(&mut self.layout, inv);
             // Skan mógł dopisać to samo do pliku. To nie jest cudza zmiana.
-            let mut followed = self.saved.clone();
+            assign_instances(&mut self.saved, inv);
+            let mut followed = self.on_disk.clone();
             assign_instances(&mut followed, inv);
             if Layout::load().is_ok_and(|file| file == followed) {
-                self.saved = followed;
+                self.on_disk = followed;
             }
             // Po scaleniu wpisów zaznaczenie mogło wskazywać usunięty.
             let part = self.selection.element;
@@ -889,7 +871,8 @@ impl Render for Studio {
             self.preview = None;
         }
         let viewport = window.viewport_size();
-        let (scale, side) = fit(viewport.width / px(1.), viewport.height / px(1.));
+        let sidebar = if crate::in_hub(cx) { SIDEBAR_WIDTH } else { 0. };
+        let (scale, side) = fit(viewport.width / px(1.) - sidebar, viewport.height / px(1.));
         let width = WIDTH * scale + side + GAP;
         let view = column()
             .w(px(width))
@@ -948,7 +931,16 @@ mod tests {
             assert!(used.0 <= width + 0.1 && used.1 <= height + 0.1);
             assert!((used.0 - width).abs() < 0.1 || (used.1 - height).abs() < 0.1);
         }
-        assert_eq!(fit(900., 500.).0, 10.5);
+        assert_eq!(fit(980., 500.).0, 10.5);
+    }
+
+    #[test]
+    fn sidebar_never_pushes_the_map_out_of_the_window() {
+        for width in [800., 980., 1024., 1200., 1366., 1920.] {
+            let (scale, list) = fit(width - SIDEBAR_WIDTH, 780.);
+            assert!(scale > 0. && list > 0.);
+            assert!(WIDTH * scale + list + GAP + 48. + SIDEBAR_WIDTH <= width + 0.1);
+        }
     }
 
     #[test]

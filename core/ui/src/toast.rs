@@ -50,7 +50,8 @@ fn document(title: &str, text: &str, sound: bool) -> String {
 
 fn picture() -> Option<PathBuf> {
     let folder = PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join(APP);
-    let path = folder.join("nginehub.png");
+    // Osobna ścieżka odświeża też pamięć podręczną ikon powiadomień Windows.
+    let path = folder.join("nginehub-ng.png");
     if !path.is_file() {
         let pixels = image::RgbaImage::from_raw(64, 64, Badge::Hub.rgba(64, true, false))?;
         std::fs::create_dir_all(folder).ok()?;

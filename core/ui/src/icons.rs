@@ -1,21 +1,25 @@
 //! Ikony rysowane kreską na siatce 24×24.
 
-use gpui::{Styled, Svg, px, rgb, svg};
+use gpui::{AnyElement, App, IntoElement, RenderImage, Styled, Window, img, px, rgb, svg};
+use ngine_core::badge::Badge;
+use std::{cell::RefCell, collections::HashMap, sync::Arc};
 
 macro_rules! icons {
     ($($name:ident: $body:literal,)*) => {
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         pub enum Icon {
+            Brand(Badge),
             $($name,)*
         }
 
         impl Icon {
             fn source(self) -> &'static str {
                 match self {
+                    Icon::Brand(badge) => badge.svg(),
                     $(Icon::$name => concat!(
                         "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" ",
-                        "fill=\"none\" stroke=\"black\" stroke-width=\"1.8\" ",
-                        "stroke-linecap=\"round\" stroke-linejoin=\"round\">",
+                        "fill=\"none\" stroke=\"#ff6b2c\" stroke-width=\"1.9\" ",
+                        "stroke-linecap=\"round\" stroke-linejoin=\"bevel\">",
                         $body,
                         "</svg>"
                     ),)*
@@ -30,7 +34,7 @@ icons! {
     External: "<path d='M10 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5M14 3h7v7M21 3 10 14'/>",
     Wheel: "<circle cx='12' cy='12' r='9'/><circle cx='12' cy='12' r='2.2'/><path d='M3.2 11h6.7M14.1 11h6.7M12 14.2V21'/>",
     Force: "<path d='M4 12h16M8 7l-5 5 5 5M16 7l5 5-5 5'/>",
-    Lamp: "<circle cx='5' cy='12' r='2'/><circle cx='12' cy='12' r='2' fill='black'/><circle cx='19' cy='12' r='2'/><path d='M12 5v2M12 17v2'/>",
+    Lamp: "<circle cx='5' cy='12' r='2'/><circle cx='12' cy='12' r='2' fill='#ff6b2c'/><circle cx='19' cy='12' r='2'/><path d='M12 5v2M12 17v2'/>",
     Buttons: "<circle cx='12' cy='6' r='2.6'/><circle cx='18' cy='12' r='2.6'/><circle cx='12' cy='18' r='2.6'/><circle cx='6' cy='12' r='2.6'/>",
     Mousepad: "<rect x='3' y='5' width='18' height='14' rx='2.5'/><path d='M7 15h10'/>",
     Grid: "<rect x='3' y='3' width='7' height='7' rx='1.3'/><rect x='14' y='3' width='7' height='7' rx='1.3'/><rect x='3' y='14' width='7' height='7' rx='1.3'/><rect x='14' y='14' width='7' height='7' rx='1.3'/>",
@@ -61,7 +65,7 @@ icons! {
     Folder: "<path d='M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'/>",
     Save: "<path d='M5 4h11l4 4v10a2 2 0 0 1-2 2H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM8 4v5h7V4M8 20v-6h8v6'/>",
     Play: "<path d='M8 5l11 7-11 7z'/>",
-    Record: "<circle cx='12' cy='12' r='8'/><circle cx='12' cy='12' r='3' fill='black'/>",
+    Record: "<circle cx='12' cy='12' r='8'/><circle cx='12' cy='12' r='3' fill='#ff6b2c'/>",
     Volume: "<path d='M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11'/>",
     VolumeOff: "<path d='M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM16 10l5 5M21 10l-5 5'/>",
     Chat: "<path d='M5 4h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-4.5 4v-4H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z'/>",
@@ -82,17 +86,50 @@ icons! {
     Heart: "<path d='M12 20S4 15 4 9.5A4.3 4.3 0 0 1 12 7.5a4.3 4.3 0 0 1 8 2C20 15 12 20 12 20z'/>",
     Frame: "<rect x='4' y='6' width='16' height='12'/>",
     Line: "<path d='M4 12h16'/>",
-    Front: "<rect x='4' y='4' width='11' height='11' rx='1.5' fill='black'/><path d='M18 9h1a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-1'/>",
+    Front: "<rect x='4' y='4' width='11' height='11' rx='1.5' fill='#ff6b2c'/><path d='M18 9h1a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-1'/>",
     Timer: "<circle cx='12' cy='13.5' r='7'/><path d='M12 10v3.5l2 1.5M9.5 3h5'/>",
     Motion: "<path d='M11 4l1.9 5.1L18 11l-5.1 1.9L11 18l-1.9-5.1L4 11l5.1-1.9zM18.5 15v5M16 17.5h5'/>",
     Binary: "<path d='M6 7h.01M12 7h.01M6 12h.01M18 12h.01M12 17h.01M18 17h.01' stroke-width='4.5'/><path d='M18 7h.01M12 12h.01M6 17h.01'/>",
     Clip: "<rect x='6' y='5' width='12' height='16' rx='2'/><path d='M9 5V3.5h6V5M9.5 11h5M9.5 15h5'/>",
 }
 
-pub fn icon(icon: Icon, size: f32, color: u32) -> Svg {
+// Skalowanie dużej tekstury w dół gubi cienkie poziome krawędzie. Używamy
+// tego samego renderera co zasobnik i rozmiaru fizycznego bieżącego ekranu.
+fn badge_image(badge: Badge, side: u32) -> Arc<RenderImage> {
+    thread_local! {
+        static IMAGES: RefCell<HashMap<(Badge, u32), Arc<RenderImage>>> = RefCell::default();
+    }
+    IMAGES.with_borrow_mut(|cache| {
+        cache
+            .entry((badge, side))
+            .or_insert_with(|| {
+                let mut bgra = badge.rgba(side, true, false);
+                for pixel in bgra.chunks_exact_mut(4) {
+                    pixel.swap(0, 2);
+                }
+                let buffer = image::RgbaImage::from_raw(side, side, bgra).unwrap();
+                Arc::new(RenderImage::new(vec![image::Frame::new(buffer)]))
+            })
+            .clone()
+    })
+}
+
+pub fn icon(icon: Icon, size: f32, color: u32) -> AnyElement {
+    // Znaki integracji zachowują własne kolory. Piktogramy kontrolek są
+    // maskami, więc nadal pokazują stan aktywny, ostrzeżenia i brak dostępu.
+    if let Icon::Brand(badge) = icon {
+        return img(move |window: &mut Window, _: &mut App| {
+            let side = (size * window.scale_factor()).round().max(1.) as u32;
+            Some(Ok(badge_image(badge, side)))
+        })
+        .flex_none()
+        .size(px(size))
+        .into_any_element();
+    }
     svg()
         .data(icon.source().as_bytes())
         .flex_none()
         .size(px(size))
         .text_color(rgb(color))
+        .into_any_element()
 }

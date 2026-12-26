@@ -79,7 +79,7 @@ mod managed;
 mod modes;
 mod msi;
 use modes::Mode;
-pub use msi::has_msi_rgb_board;
+pub use msi::{has_msi_rgb_board, msi_board_ids, msi_graphics_cards, msi_motherboards};
 #[cfg(windows)]
 mod package;
 #[cfg(windows)]

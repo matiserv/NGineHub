@@ -4,6 +4,12 @@ MystNgine recognizes MSI hardware and lights it up via a [private OpenRGB sessio
 
 **These models still need hardware testing.** The scope is based on OpenRGB 1.1 code, and tests check the detector list and recognition without connected devices.
 
+## Finding a device
+
+Search the [MSI catalogue](../checked.md#msi) for a graphics card name, a motherboard model or its MS- code. The list includes 123 graphics card entries, 35 named motherboards, the Vigor GK30 and one entry shared by monitors. Each entry still needs hardware testing.
+
+The additional list pairs board codes with USB identifiers. It covers 109 dedicated product IDs and seven board codes that use `0DB0:0076`. Several boards may share a code. For boards sharing a USB identifier, the model check described below still applies. These identifiers do not increase the model count.
+
 ## Lighting support
 
 | Hardware | Live colors | Built-in effects |

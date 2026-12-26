@@ -5,7 +5,7 @@
   "binding_editor.source": "Bouton source",
   "binding_editor.show": "Afficher le plan",
   "binding_editor.hide": "Masquer le plan",
-  "binding_editor.marked": "━  Affecté à ce niveau",
+  "binding_editor.marked": "●  Affecté à ce niveau",
   "binding_editor.no_layer": "Affectez d’abord Hypershift à un bouton du niveau standard.",
   "binding_editor.hold": "Maintenez {} et appuyez sur un deuxième bouton.",
   "binding_editor.safe_mouse": "Le clic gauche est protégé. Maintenez F12 pendant une macro pour suspendre les affectations.",

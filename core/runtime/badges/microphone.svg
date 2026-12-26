@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
+  <title>HyperNgine Mic</title>
+  <path d="M15 19h130l37 37v112a5 5 0 0 1-5 5H47l-37-37V24a5 5 0 0 1 5-5Z" fill="#201311" stroke="#a64e2b" stroke-width="3" stroke-linejoin="round"/>
+  <g transform="translate(37 37) scale(3.6875)"><g fill="#ff6b2c"><rect x="11.3" y="1.9" width="9.4" height="16.2" rx="4.7"/><path d="M5.1 11V13A10.9 10.9 0 0 0 26.9 13V11H23.4V13A7.4 7.4 0 0 1 8.6 13V11Z"/><rect x="14.1" y="22" width="3.8" height="6"/><rect x="9.5" y="26.5" width="13" height="3.5"/></g></g>
+</svg>

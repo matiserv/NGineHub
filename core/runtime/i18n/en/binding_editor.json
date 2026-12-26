@@ -5,7 +5,7 @@
   "binding_editor.source": "Input button",
   "binding_editor.show": "Show layout",
   "binding_editor.hide": "Hide layout",
-  "binding_editor.marked": "━  Assigned on this layer",
+  "binding_editor.marked": "●  Assigned on this layer",
   "binding_editor.no_layer": "First assign Hypershift to a button on the standard layer.",
   "binding_editor.hold": "Hold {} and press a second button.",
   "binding_editor.safe_mouse": "Left click is protected. Hold F12 while a macro is running to pause assignments.",

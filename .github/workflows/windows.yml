@@ -128,6 +128,10 @@ jobs:
           compression-level: 0
           retention-days: 14
 
+  linux:
+    if: github.event_name == 'push' && !github.event.deleted && startsWith(github.ref, 'refs/tags/v')
+    uses: ./.github/workflows/linux.yml
+
   publish:
     # Only a new v<workspace.package.version> tag in the upstream repository
     # authorizes a release. Manual runs and tag updates only build artifacts.
@@ -136,7 +140,7 @@ jobs:
       github.event.created && !github.event.forced &&
       startsWith(github.ref, 'refs/tags/v') &&
       github.repository == 'matiserv/NGineHub'
-    needs: build
+    needs: [build, linux]
     runs-on: windows-2025
     timeout-minutes: 10
     permissions:
@@ -153,6 +157,13 @@ jobs:
           path: dist
           digest-mismatch: error
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: NGineHub-linux-*-x64
+          path: linux
+          merge-multiple: true
+          digest-mismatch: error
+
       - name: Verify the tag and checksums
         shell: pwsh
         working-directory: dist
@@ -162,8 +173,16 @@ jobs:
           $tag = $env:GITHUB_REF_NAME
           if ($tag -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Invalid release tag.' }
           $repo = $env:GITHUB_REPOSITORY
-          $commit = gh api "repos/$repo/commits/tags/$tag" --jq .sha
-          if ($LASTEXITCODE -ne 0 -or $commit -ne $env:GITHUB_SHA) {
+          # An annotated tag refers to a tag object, a lightweight tag to the commit.
+          $ref = gh api "repos/$repo/git/ref/tags/$tag" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $ref.ref -cne "refs/tags/$tag") { throw 'Cannot resolve release tag.' }
+          $target = $ref.object
+          if ($target.type -eq 'tag') {
+              $annotated = gh api "repos/$repo/git/tags/$($target.sha)" | ConvertFrom-Json
+              if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve annotated tag.' }
+              $target = $annotated.object
+          }
+          if ($target.type -ne 'commit' -or $target.sha -cne $env:GITHUB_SHA) {
               throw 'The tag moved after the build started.'
           }
           $files = @(
@@ -175,11 +194,24 @@ jobs:
           if (Compare-Object ($files + 'SHA256SUMS.txt') (Get-ChildItem -File).Name) {
               throw 'Unexpected set of release files.'
           }
-          $expected = Get-Content -LiteralPath 'SHA256SUMS.txt'
+          $expected = @(Get-Content -LiteralPath 'SHA256SUMS.txt')
+          if ($expected.Count -ne $files.Count) { throw 'Unexpected checksum count.' }
           foreach ($file in $files) {
               $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
               if ($expected -cnotcontains "$hash  $file") { throw "Checksum mismatch for $file" }
           }
+          foreach ($distro in 'debian13','fedora','arch') {
+              $file = "NGineHub-linux-$distro-x64.tar.gz"
+              $source = Join-Path ../linux $file
+              $hash = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash.ToLowerInvariant()
+              $line = "$hash  $file"
+              if ((Get-Content -LiteralPath "$source.sha256" -Raw).TrimEnd() -cne $line) {
+                  throw "Checksum mismatch for $file"
+              }
+              Copy-Item -LiteralPath $source -Destination .
+              $expected += $line
+          }
+          [IO.File]::WriteAllText((Resolve-Path 'SHA256SUMS.txt').Path, ($expected -join "`n") + "`n", [Text.Encoding]::ASCII)
 
       - name: Sign the build provenance
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
@@ -194,5 +226,14 @@ jobs:
         run: |
           $tag = $env:GITHUB_REF_NAME
           $files = (Get-ChildItem -File).Name
-          gh release create $tag --repo $env:GITHUB_REPOSITORY --verify-tag --title "NGineHub $tag" --generate-notes @files
+          $notes = @'
+          **Windows x64** · Choose the installer or the portable ZIP. Windows binaries have no Authenticode signature.
+
+          **Linux x86-64 preview** · Choose the archive for Debian 13, Fedora or Arch Linux. Extract it and run `./nginehub` as a regular user. Each archive includes a desktop launcher, icon, optional udev rules and setup notes. Hardware support is experimental.
+
+          This release updates the icons and shared controls, device refresh, audio levels, the desk editor and the searchable MSI catalogue. The Linux preview includes twelve integrations.
+
+          Check downloads against `SHA256SUMS.txt`. GitHub build attestations cover the release files.
+          '@
+          gh release create $tag --repo $env:GITHUB_REPOSITORY --verify-tag --latest --title "NGineHub $tag" --notes $notes @files
           if ($LASTEXITCODE -ne 0) { throw 'Release creation failed.' }
