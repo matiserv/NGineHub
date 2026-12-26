@@ -53,7 +53,7 @@
   "alerts.says.connected": "Connected.",
   "alerts.says.disconnected": "Disconnected.",
   "alerts.broken": "The saved rules cannot be read, so the app leaves them alone. Check alerts.json in the NGineHub data folder.",
-  "alerts.failed": "Windows did not show the alert.",
+  "alerts.failed": "Could not display the notification.",
   "alerts.title.program": "Event from another program",
   "alerts.says.program": "Event: {}",
   "alerts.event": "Event name, e.g. render_done",

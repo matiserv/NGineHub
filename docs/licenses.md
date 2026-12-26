@@ -1,49 +1,49 @@
-# Licencje NGineHub
+# NGineHub licenses
 
-## Kod projektu
+## Project code
 
-[Mozilla Public License 2.0](../LICENSE) obejmuje kod NGineHub w tym repozytorium, w tym rdzeń, interfejs, narzędzia wydania i oficjalne integracje SteelNgine, HyperNgine, LifeNgine, GigaNgine, GainNgnie, RazeNGine, AsuNgine, CorsNgine, GeneNgine, DarkNgine, NubiNgine, MystNgine, CoolNgine, RocNgine, WootNgine, QmkNgine, EndoNgine, AimNgine oraz LumiNgine. Wyjątki dla SDK opisano poniżej. Zewnętrzne biblioteki i zasoby zachowują własne licencje.
+The [Mozilla Public License 2.0](../LICENSE) covers the NGineHub source code in this repository, including the core, UI, release tools and official integrations SteelNgine, HyperNgine, LifeNgine, GigaNgine, GainNgnie, RazeNGine, AsuNgine, CorsNgine, GeneNgine, DarkNgine, NubiNgine, MystNgine, CoolNgine, RocNgine, WootNgine, QmkNgine, EndoNgine, AimNgine and LumiNgine. The SDK exceptions are listed below. Third-party libraries and assets retain their own licenses.
 
-[Licencja MIT](../sdk/LICENSE) obejmuje następujące części projektu.
+The [MIT license](../sdk/LICENSE) covers the following parts of the project.
 
-| SDK | Pliki |
+| SDK | Files |
 | --- | --- |
-| Integracje zewnętrzne | [Dokumentacja](../sdk/README.md), skrypty w [sdk/](../sdk/) oraz przykłady [Sample Light](../sdk/sample-light/), [Sample Mouse](../sdk/sample-mouse/) i [Sample Device](../sdk/sample-device/) |
-| Efekty RGB | [Opis i przykłady](../sdk/rgb-effect/) |
-| Lokalne API | [Klient Pythona, przykład i testy](../sdk/hub-api/) oraz [dokumentacja](api.md) |
-| ChatMix | [Dokumentacja](chatmix.md), [klient Pythona](../examples/chatmix.py), [jego testy](../examples/test_chatmix.py), [protokół](../core/runtime/src/chatmix.rs) oraz [klient wiersza poleceń](../integrations/steel/engine/src/chatmix_cli.rs) |
-| OLED | [Protokół i serwer](../core/runtime/src/oled_sdk.rs) oraz [klient Pythona, przykład, testy i dokumentacja](../sdk/oled/) |
-| ChatMix i OLED | [Wspólny transport przez potoki nazwane Windows](../core/runtime/src/sdk_pipe.rs) |
-| Game RGB | [Klient Pythona, przykład, testy i dokumentacja](../sdk/game-rgb/) |
+| External integrations | [Documentation](../sdk/README.md), scripts in [sdk/](../sdk/), [Sample Light](../sdk/sample-light/), [Sample Mouse](../sdk/sample-mouse/) and [Sample Device](../sdk/sample-device/) |
+| RGB effects | [Documentation and examples](../sdk/rgb-effect/) |
+| Local API | [Python client, example and tests](../sdk/hub-api/) and [documentation](api.md) |
+| ChatMix | [Documentation](chatmix.md), [Python client](../examples/chatmix.py), [client tests](../examples/test_chatmix.py), [protocol](../core/runtime/src/chatmix.rs) and [command-line client](../integrations/steel/engine/src/chatmix_cli.rs) |
+| OLED | [Protocol and server](../core/runtime/src/oled_sdk.rs) and [Python client, example, tests and documentation](../sdk/oled/) |
+| ChatMix and OLED | [Shared Windows named pipe transport](../core/runtime/src/sdk_pipe.rs) |
+| Game RGB | [Python client, example, tests and documentation](../sdk/game-rgb/) |
 
-W manifestach Cargo pakietów `ngine-core` i `steelngine-engine` zapis `MPL-2.0 AND MIT` odzwierciedla różne licencje poszczególnych plików. [Obsługa miksera w SteelNgine](../integrations/steel/engine/src/chatmix.rs) i [obsługa zewnętrznych procesów w hubie](../core/runtime/src/extensions.rs) pozostają na MPL-2.0. Autorzy niezależnych integracji wybierają własne licencje. Przy rozpowszechnianiu kopii kodu SDK lub jego istotnej części zachowaj notę praw autorskich i treść MIT.
+The `MPL-2.0 AND MIT` expression in the Cargo manifests for `ngine-core` and `steelngine-engine` reflects the different licenses of individual files. [SteelNgine mixer handling](../integrations/steel/engine/src/chatmix.rs) and [external process handling in the hub](../core/runtime/src/extensions.rs) remain under MPL-2.0. Independent integration authors choose their own licenses. Keep the copyright notice and MIT license text when distributing copies or substantial portions of the SDK code.
 
-## Wydania Windows
+## Windows releases
 
-W zakładce **Ustawienia → O programie** znajdziesz numer wersji, odnośnik do repozytorium i pełne teksty obu licencji. Przycisk **Otwórz wykaz** otwiera plik z licencjami zależności. Jeśli brakuje go obok programu, w tym miejscu pojawia się odnośnik do dokumentacji na GitHubie.
+**Settings → About** shows the version number, a repository link and the full text of both licenses. **Open notices** opens the dependency notices file. If the file is missing next to the executable, the app links to the documentation on GitHub.
 
-W instalatorze i wersji przenośnej plik `THIRD-PARTY-NOTICES.txt` zawiera także licencje projektu i adres źródeł. Dla oficjalnego wydania źródła są dostępne w [repozytorium NGineHub](https://github.com/matiserv/NGineHub) pod tagiem `vX.Y.Z` odpowiadającym wersji programu. Jeśli rozpowszechniasz zmieniony program, udostępnij odbiorcom źródła plików objętych MPL-2.0 z wprowadzonymi zmianami i wskaż im, gdzie je pobrać.
+The installer and portable package include `THIRD-PARTY-NOTICES.txt`, which also contains the project licenses and source location. The [NGineHub repository](https://github.com/matiserv/NGineHub) provides the sources for each official release under the corresponding `vX.Y.Z` tag. If you distribute a modified build, make the source of the MPL-2.0 files available to recipients, including your changes, and tell them where to get it.
 
-Z katalogu repozytorium uruchom w PowerShell z Cargo i Pythonem 3.11 lub nowszym na `PATH`.
+Run this command from the repository root in PowerShell with Cargo and Python 3.11 or newer on `PATH`.
 
 ```powershell
 .\scripts\notices.ps1 -Out (Join-Path $PWD 'target\THIRD-PARTY-NOTICES.txt')
 ```
 
-Dołącz wygenerowany plik do wydania. Skrypt odczytuje `cargo metadata --locked --filter-platform x86_64-pc-windows-msvc` i kopie źródeł wskazane przez Cargo. Uwzględnia cały obszar roboczy wraz z zależnościami narzędzi i testów. Liczba wpisów może więc przekraczać liczbę bibliotek w pliku EXE. Identyczne teksty mają wspólny numer. Nieznana licencja, brak tekstu bez opisanego wyjątku albo zmiana modelu zatrzymuje generowanie.
+Include the generated file in the release. The script reads `cargo metadata --locked --filter-platform x86_64-pc-windows-msvc` and the source files identified by Cargo. It covers the whole workspace, including tool and test dependencies, so the list can be longer than the set of libraries in the executable. Identical texts share a number. An unknown license, missing text without a documented exception, or a model change stops generation.
 
-## Co zawiera wydanie
+## Release contents
 
-| Składnik | Źródło i warunki |
+| Component | Source and terms |
 |---|---|
-| Rust i biblioteki | [Biblioteka standardowa](https://rustc-dev-guide.rust-lang.org/licenses.html) korzysta zasadniczo z MIT lub Apache-2.0. Informacje o poszczególnych pakietach pochodzą z manifestów i plików licencji. Dla `regex-syntax` dołączamy też licencję tabel Unicode. |
-| Filtr głosu | [DeepFilterNet](https://github.com/Rikorose/DeepFilterNet/blob/7b14b895fe7fc42cab72b4a4c1e49c982bd6404b/README.md#license) udostępnia kod i wagi na MIT lub Apache-2.0. Skrypt sprawdza rewizję, aktywny wariant `default-model-ll` i SHA-256 archiwum `DeepFilterNet3_ll_onnx.tar.gz`. |
-| Ekrany OLED | Dziewięć odmian bitmapowych pochodzi z [X.Org przez embedded-graphics](https://github.com/embedded-graphics/embedded-graphics/tree/master/fonts/src). Skrypt odczytuje deklaracje domeny publicznej z nagłówków BDF. Segoe UI, Bahnschrift, Consolas i Impact są odczytywane na komputerze użytkownika zgodnie z [zasadami Microsoftu](https://learn.microsoft.com/en-us/typography/fonts/font-faq). Plików czcionek systemowych nie dołączamy. |
-| Dane urządzeń i import | Opisy myszy SteelSeries pochodzą z [rivalcfg na WTFPL v2](https://github.com/flozz/rivalcfg/blob/master/LICENSE). Tabela klawiszy Genesis Thor 303 pochodzi z [Genesis-Thor-303-TKL-Linux na MIT](../integrations/genesis/data/thor303-LICENSE.txt), a tabele przełączników magnetycznych SteelSeries z [steelmc na MIT](../integrations/steel/core/data/switches-LICENSE.txt). [SQLite](https://sqlite.org/copyright.html) wbudowane w `libsqlite3-sys` jest w domenie publicznej. |
+| Rust and libraries | The [standard library](https://rustc-dev-guide.rust-lang.org/licenses.html) generally uses MIT or Apache-2.0. Package information comes from manifests and license files. For `regex-syntax`, the notices also include the Unicode table license. |
+| Voice filter | [DeepFilterNet](https://github.com/Rikorose/DeepFilterNet/blob/7b14b895fe7fc42cab72b4a4c1e49c982bd6404b/README.md#license) provides code and weights under MIT or Apache-2.0. The script checks the revision, the active `default-model-ll` variant and the SHA-256 digest of `DeepFilterNet3_ll_onnx.tar.gz`. |
+| OLED displays | Nine bitmap font variants come from [X.Org via embedded-graphics](https://github.com/embedded-graphics/embedded-graphics/tree/master/fonts/src). The script reads the public domain declarations in the BDF headers. NGineHub reads Segoe UI, Bahnschrift, Consolas and Impact from the user's computer under [Microsoft's font guidelines](https://learn.microsoft.com/en-us/typography/fonts/font-faq). Packages omit system font files. |
+| Device data and imports | SteelSeries mouse descriptions come from [rivalcfg under WTFPL v2](https://github.com/flozz/rivalcfg/blob/master/LICENSE). The Genesis Thor 303 key table comes from [Genesis-Thor-303-TKL-Linux under MIT](../integrations/genesis/data/thor303-LICENSE.txt). The SteelSeries magnetic switch tables come from [steelmc under MIT](../integrations/steel/core/data/switches-LICENSE.txt). The [SQLite](https://sqlite.org/copyright.html) code bundled with `libsqlite3-sys` is in the public domain. |
 
-## Wyjątki i ograniczenia
+## Exceptions and limitations
 
-- Archiwa AccessKit, `embedded-graphics-core`, `lyon_geom`, `lyon_path`, `profiling`, `profiling-procmacros` i `svg_fmt` nie zawierają tekstów licencji. Z dwóch dostępnych wariantów wybieramy Apache-2.0. Standardowe teksty Apache-2.0 i MIT pochodzą z zablokowanej wersji `anyhow`.
-- Dla `taffy 0.16.1` uzupełniamy nagłówek MIT z [repozytorium Taffy](https://github.com/DioxusLabs/taffy/blob/main/LICENSE). [seahash 4.1.0](https://docs.rs/crate/seahash/4.1.0/source/Cargo.toml) podaje MIT i autorów w manifeście. Paczka nie zawiera odrębnej noty copyright, więc przy tekście MIT podajemy autorów z manifestu.
-- Weryfikacja obejmuje deklaracje Cargo i opisane zasoby. Nowe pliki zewnętrzne oraz zmiany licencji w kodzie natywnym wymagają przeglądu przed wydaniem. Wyłączenie funkcji w GUI nie usuwa jej zależności z binariów.
-- VB-CABLE, NVIDIA Audio Effects SDK z modelami, OpenRGB i narzędzia producentów pozostają poza paczką. OpenRGB jest pobierany dopiero po kliknięciu **Zainstaluj OpenRGB**, a PawnIO po odrębnej zgodzie. Jeśli działa już OpenRGB użytkownika, hub korzysta z niego. Oba programy pochodzą z serwerów ich wydawców. [Szczegóły](rgb.md).
+- The AccessKit, `embedded-graphics-core`, `lyon_geom`, `lyon_path`, `profiling`, `profiling-procmacros` and `svg_fmt` archives omit license texts. We choose Apache-2.0 from the two available options. Standard Apache-2.0 and MIT texts come from the locked version of `anyhow`.
+- For `taffy 0.16.1`, we supply the MIT header from the [Taffy repository](https://github.com/DioxusLabs/taffy/blob/main/LICENSE). [seahash 4.1.0](https://docs.rs/crate/seahash/4.1.0/source/Cargo.toml) lists MIT and the authors in its manifest. The package has no separate copyright notice, so we list the authors from the manifest alongside the MIT text.
+- Verification covers Cargo declarations and the assets described above. Review new third-party files and changes to native code licenses before release. Hiding a GUI feature leaves its binary dependencies in place.
+- VB-CABLE, NVIDIA Audio Effects SDK and its models, OpenRGB and vendor utilities ship separately. On Windows, NGineHub downloads OpenRGB when you click **Install OpenRGB** and requests separate permission for PawnIO. If your own OpenRGB instance is running, the hub uses it. Both downloads come from their publishers' servers. See [RGB documentation](rgb.md).

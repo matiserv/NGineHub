@@ -1,66 +1,66 @@
-# Profile, przyciski i makra RazeNGine
+# RazeNGine profiles, buttons and macros
 
-Wybierz **Rozpoznane urządzenia → Mysz** lub **Klawiatura**, a następnie konkretny egzemplarz Razer. Ten sam edytor znajdziesz w **Integracje → RazeNGine** i w samodzielnym `razer.exe`. Jeśli nie masz podłączonego sprzętu, możesz przygotować profil w karcie integracji i wyeksportować go do pliku.
+Select **Detected devices → Mouse** or **Keyboard**, then the specific Razer instance. You can find this same editor in **Integrations → RazeNGine** and in the standalone `razer.exe`. If you do not have hardware connected, you can prepare a profile in the integration tab and export it to a file.
 
-## Pierwsze przypisanie
+## Your first assignment
 
-1. W **Profilach i przyciskach** wybierz **Nowy**. Nadaj profilowi nazwę, np. „Montaż”. Wybierz **Ustaw jako domyślny**, jeśli ma działać poza konkretną aplikacją.
-2. Przejdź do **Przypisań**. Kliknij boczny przycisk X1 na rysunku myszy lub klawisz na klawiaturze. Pozostałe klawisze, w tym blok numeryczny i multimedia, znajdziesz na liście.
-3. W **Działaniu** wybierz **Klawisz lub skrót**, np. Ctrl+Z. Pomarańczowy kolor oznacza bieżący wybór, zielony pasek wskazuje przypisania na wyświetlanej warstwie. **Domyślne** usuwa przypisanie.
-4. Wybierz sposób obsługi z tabeli. Dla X1 w trybie dodawania akcji przeglądarka może również cofnąć stronę.
-5. Zaznacz **Włącz przypisania** i kliknij **Zastosuj**. Sprawdź efekt w docelowej aplikacji. We własnym oknie hub pomija przypisania, żeby można było je zmienić.
+1. In **Profiles and buttons**, select **New**. Name the profile, e.g., "Assembly". Select **Make default** if it should work outside a specific application.
+2. Go to **Assignments**. Click the side button X1 on the mouse drawing or the key on the keyboard. Other keys, including the numeric keypad and multimedia, are available in the list.
+3. In **Action**, select **Key or shortcut**, e.g., Ctrl+Z. The orange color indicates the current selection, and the green bar indicates assignments on the displayed layer. **Default** removes the assignment.
+4. Select the handling method from the table. With X1 in Add action mode, the browser may also navigate back a page.
+5. Check **Enable bindings** and click **Apply**. Test the effect in the target application. The hub window ignores assignments so they can be modified.
 
-| Tryb | Co dzieje się po naciśnięciu | Dwie identyczne myszy |
+| Mode | What happens on press | Two identical mice |
 | --- | --- | --- |
-| Dodaj akcję | Oryginalna funkcja pozostaje, hub wykonuje też wybraną akcję. | Osobne przypisania dla każdego egzemplarza rozróżnianego przez Windows. |
-| Zastąp przycisk | Hub przechwytuje przypisane wejście i wykonuje wybraną akcję. Można też wybrać **Zablokuj**. | Tryb obejmuje wszystkie myszy w Windows. Można włączyć tylko jeden zestaw przypisań dla tej klasy urządzeń. |
+| Add action | The original function remains. The hub also executes the selected action. | Separate assignments for each instance recognized by Windows. |
+| Replace input | The hub intercepts the assigned input and executes the selected action. You can also select **Block**. | The mode covers all mice in Windows. You can enable only one set of assignments for this device class. |
 
-Te same zasady dotyczą klawiatur. Jeśli po ponownym podłączeniu sprzętu wystąpi konflikt dwóch myszy, wybierz **Dodaj akcję** dla obu albo wyłącz przypisania jednej z nich. Klawiatura może działać dalej. Lewy przycisk myszy jest chroniony, a F12 jest zarezerwowany do wstrzymywania przypisań.
+The same rules apply to keyboards. If a two-mouse conflict occurs after reconnecting the hardware, select **Add action** for both or disable assignments for one of them. The keyboard can continue to function. The left mouse button is protected, and F12 is reserved for pausing assignments.
 
-[Widok myszy](images/razer-mouse-pl.png) · [Panel boczny](images/razer-keypad-pl.png) · [Widok klawiatury](images/razer-keyboard-pl.png) · [Edycja makra](images/razer-macro-pl.png)
+[Mouse view](images/razer-mouse-pl.png) · [Side keypad](images/razer-keypad-pl.png) · [Keyboard view](images/razer-keyboard-pl.png) · [Macro editor](images/razer-macro-pl.png)
 
-## Przykłady do zaimportowania
+## Import examples
 
-Wybierz **Szczegóły profilu → Importuj** i otwórz plik odpowiedni dla urządzenia. Oba przykłady służą do zaznaczania tekstu w edytorze. Makro naciska Home, czeka 40 ms i naciska Shift+End. Druga warstwa używa Ctrl+A.
+Select **Profile details → Import** and open the file appropriate for the device. Both examples are for selecting text in the editor. The macro presses Home, waits 40 ms, and presses Shift+End. The second layer uses Ctrl+A.
 
-| Plik | Zaznacz wiersz | Zaznacz wszystko |
+| File | Select line | Select all |
 | --- | --- | --- |
-| [Mysz](../examples/profiles/mouse.json) | X2 lub F13 z panelu myszy | Przytrzymaj X1 i naciśnij X2 |
-| [Klawiatura](../examples/profiles/keyboard.json) | F8 | Przytrzymaj F9 i naciśnij F8 |
+| [Mouse](../examples/profiles/mouse.json) | X2 or F13 from mouse panel | Hold X1 and press X2 |
+| [Keyboard](../examples/profiles/keyboard.json) | F8 | Hold F9 and press F8 |
 
-Przed włączeniem możesz obejrzeć kroki w **Makra → Podgląd**. Do próby powiąż profil z wybranym edytorem tekstu i zastosuj zmiany. W trybie **Dodaj akcję** program otrzymuje także pierwotny przycisk.
+Before enabling, you can preview the steps in **Macros → Preview**. For testing, link the profile to a selected text editor and apply the changes. In **Add action** mode, the app also receives the original button.
 
-## Mysz z panelem bocznym
+## Mouse with a side keypad
 
-Jeśli mysz zgłasza dodatkowe przyciski jako klawisze, wybierz **Przypisania → Panel boczny**, wskaż klawisz wysyłany przez mysz i przypisz do niego makro. Na przykład na [obsługiwanym panelu Naga](razer-settings.md#dodatkowe-przyciski-myszy) można zapisać w pamięci myszy klawisz **F13** i wybrać F13 w profilu programowym. Przyciski z cyframi i F13–F24 są widoczne na siatce. Inne klawisze, w tym numeryczne, można wybrać z listy.
+If the mouse reports additional buttons as keys, select **Assignments → Side keypad**, specify the key sent by the mouse, and assign a macro to it. For example, on the [Naga panel](razer-settings.md#additional-mouse-buttons), you can save the **F13** key to the mouse memory and select F13 in the software profile. Numbered and F13–F24 buttons are visible on the grid. Other keys, including numeric ones, can be selected from the list.
 
-Windows musi przypisać interfejs klawiatury myszy do tego samego urządzenia USB. Hub dodaje działanie dla tego egzemplarza i zachowuje sygnał klawisza, również w trybie zastępowania zwykłych przycisków myszy. Globalne przypisanie tego samego klawisza na klawiaturze ma pierwszeństwo. Wybierz wtedy inny klawisz na panelu myszy.
+Windows must assign the mouse keyboard interface to the same USB device. The hub adds an action for this instance and preserves the key signal, even in the regular mouse button replacement mode. A global assignment of the same key on the keyboard takes precedence. Select a different key on the mouse panel instead.
 
-## Profile gier i druga warstwa
+## Game profiles and a second layer
 
-- W **Szczegółach profilu** wybierz **Powiąż z grą lub aplikacją** i wskaż plik EXE. Hub porównuje nazwę pliku aktywnego procesu. Aplikacje o tej samej nazwie w różnych katalogach wywołują ten sam profil. Kiedy przechodzisz do innego programu, wraca przypisany mu profil lub profil domyślny.
-- Wybór na liście otwiera profil do edycji. Aby zmieniać aktywny profil bez otwierania okna, przypisz **Następny profil** lub **Poprzedni profil**. Przy kolejnej zmianie aktywnego okna powiązania z aplikacjami mają pierwszeństwo.
-- Aby użyć **Hypershift**, przypisz tę funkcję na warstwie **Podstawowe** do przycisku, który można przytrzymać. Przełącz widok na **Hypershift** i nadaj innym przyciskom drugie działanie. Dopóki trzymasz przycisk warstwy na tym urządzeniu, działają nowe przypisania. Pozostałe przyciski zachowują funkcje podstawowe.
+- In **Profile details**, select **Link a game or app** and specify the EXE file. The hub compares the name of the active process file. Applications with the same name in different directories trigger the same profile. When you switch to a different program, the assigned profile or the default profile returns.
+- Selecting from the list opens the profile for editing. To change the active profile without opening the window, assign **Next profile** or **Previous profile**. Upon the next active window change, links to applications take precedence.
+- To use **Hypershift**, assign this function on the **Standard** layer to a holdable button. Switch the view to **Hypershift** and assign the second action to other buttons. As long as you hold the layer button on this device, the new assignments are active. Other buttons retain their basic functions.
 
-## Makra
+## Macros
 
-W **Przypisaniach** wybierz **Utwórz i przypisz makro**. Możesz też zacząć w **Makra → Nowe makro** i wybrać je później dla kilku przycisków.
+In **Assignments**, select **Create and assign macro**. You can also start in **Macros → New macro** and select it later for several buttons.
 
-- **Nagrywaj klawisze i kliknięcia** dopisuje skróty, kliknięcia i odstępy czasu. Klikaj wewnątrz podświetlonego pola. Nagrywanie kończy się po użyciu **Zatrzymaj**, Esc, wyjściu z pola lub zmianie okna. Edytor nie nagrywa pracy w innych aplikacjach.
-- Ręcznie dodasz naciśnięcie, przytrzymanie, zwolnienie lub przerwę. Możesz przesunąć, powielić, zmienić albo usunąć krok. Każde przytrzymanie musi mieć odpowiadające zwolnienie. **Podgląd** pokazuje oś czasu bez wysyłania zdarzeń do Windows.
-- Do wyboru są jeden przebieg, 1–100 powtórzeń, odtwarzanie podczas trzymania oraz włączanie i wyłączanie kolejnym naciśnięciem. Rolka działa impulsowo, więc nie obsługuje trzymania. Do przerwania odtwarzania możesz też przypisać **Zatrzymaj makra**.
-- Zmiana aktywnego okna przerywa bieżące makro. Silnik odrzuca jego pozostałe kroki i zwalnia przytrzymane przez siebie klawisze. W czasie działania makra przytrzymaj **F12**, aby wstrzymać przypisania. W zasobniku możesz je wstrzymać i wznowić w dowolnej chwili.
+- **Record keys and clicks** adds shortcuts, clicks, and time intervals. Click inside the highlighted field. Recording ends when using **Stop**, Esc, exiting the field, or changing the window. The editor does not record activity in other applications.
+- You can manually add a press, hold, release, or pause. You can move, duplicate, modify, or delete a step. Every hold must have a corresponding release. **Preview** shows the timeline without sending events to Windows.
+- Options include single run, 1–100 repetitions, playback while holding, and enabling/disabling with a subsequent press. The scroll wheel sends discrete steps, so it does not support holding. To interrupt playback, you can also assign **Stop macros**.
+- Changing the active window interrupts the current macro. The engine rejects its remaining steps and releases any held keys. During macro operation, hold **F12** to pause assignments. You can pause and resume them anytime in the system tray.
 
-## Zapis, przenoszenie i praca w tle
+## Saving, transferring, and background operation
 
-**Zastosuj** zapisuje konfigurację egzemplarza w `%LOCALAPPDATA%\NGineHub\bindings`. Po włączeniu przypisań zamknięcie okna pozostawia aplikację w zasobniku. Polecenie **Zakończ** zatrzymuje obsługę. Autostart panelu można włączyć w ustawieniach. Po przepięciu urządzenia bez numeru seryjnego Windows może nadać mu inny identyfikator.
+**Apply** saves the device configuration to `%LOCALAPPDATA%\NGineHub\bindings`. When assignments are enabled, closing the window leaves the app in the system tray. The **Quit** command stops the service. You can enable panel startup in Settings. After unplugging a device without a serial number, Windows may assign it a different identifier.
 
-W **Szczegółach profilu** znajdziesz duplikowanie, usuwanie, import i eksport. Format JSON NGineHub przenosi jeden profil z makrami między urządzeniami tego samego typu. Eksport pomija identyfikator USB, nazwę pliku EXE i stan włączenia. Import tworzy kopię bez powiązania z aplikacją. Sprawdź kroki przed zastosowaniem. Pliki Synapse wymagają osobnej konwersji. Na urządzenie przypadają 32 profile, na profil 256 przypisań i 32 makra, na makro 128 kroków. Pojedyncza przerwa może trwać od 1 ms do minuty.
+In **Profile details**, you will find duplication, deletion, import, and export. The NGineHub JSON format transfers one profile with macros between devices of the same type. Export omits the USB identifier, EXE file name, and enabled status. Import creates a copy without application association. Check the steps before applying. Synapse files require separate conversion. Each device can have 32 profiles. Each profile allows 256 assignments and 32 macros, with up to 128 steps per macro. A single pause can last from 1 ms to one minute.
 
-## Zakres obsługi
+## Scope of support
 
-Edytor jest dostępny dla wszystkich myszy i klawiatur z [katalogu RazeNGine](review-razer.md#zakres-rozpoznawania). Przyciski programowe wymagają zdarzeń, które Windows udostępnia jako klawisz, przycisk myszy lub rolkę. Przyciski obsługiwane wyłącznie w firmware, takie jak zmiana DPI w części myszy, mogą wymagać osobnego ustawienia w [pamięci myszy](razer-settings.md#dodatkowe-przyciski-myszy). Funkcje sprzętowe mają osobne przyciski odczytu i zapisu. Profil programowy nie nadpisuje DPI, oświetlenia ani pamięci urządzenia.
+The editor is available for all mice and keyboards from the [RazeNGine catalog](review-razer.md#detection-scope). Programmable buttons require events that Windows provides as a key, mouse button, or scroll wheel. Buttons supported only in firmware, such as changing DPI on the mouse, may require separate setup in [mouse memory](razer-settings.md#additional-mouse-buttons). Hardware functions have separate read and write buttons. The profile software does not overwrite DPI, lighting, or onboard memory.
 
-Edytor i odtwarzacz są częścią [wspólnego rdzenia](../core/runtime/src/bindings.rs). Tryb pojedynczego egzemplarza korzysta z [Raw Input](https://learn.microsoft.com/en-us/windows/win32/inputdev/about-raw-input). W trybie zastępowania [procedura systemowa](https://learn.microsoft.com/en-us/windows/win32/winmsg/lowlevelkeyboardproc) może zatrzymać zdarzenie, ale nie identyfikuje fizycznej klawiatury. Windows [ogranicza SendInput](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput) przy próbie sterowania oknem z wyższymi uprawnieniami. Gry mogą też obsługiwać wejście bezpośrednio i pomijać zdarzenia programowe.
+The editor and player are part of the [shared core](../core/runtime/src/bindings.rs). Per-device mode uses [Raw Input](https://learn.microsoft.com/en-us/windows/win32/inputdev/about-raw-input). In the [Windows hook](https://learn.microsoft.com/en-us/windows/win32/winmsg/lowlevelkeyboardproc) replacement mode, an event can be stopped, but the physical keyboard is not identified. Windows [limits SendInput](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput) when trying to control a window with higher privileges. Games may also handle input directly, bypassing software events.
 
-Punktem odniesienia dla sposobu pracy były instrukcje Razer dotyczące [makr](https://mysupport.razer.com/app/answers/detail/a_id/2003/kw/macro%20command) i [profili](https://mysupport.razer.com/app/answers/detail/a_id/1909/). Weryfikacja obejmuje [testy profili i makr](../core/runtime/src/bindings/tests.rs), [przełączanie okien i urządzeń](../core/runtime/src/bindings/service/tests.rs) oraz izolowany widok edytora. Pełne potwierdzenie działania dodatkowych przycisków i zapisu HID wymaga prób na konkretnym modelu i wersji firmware.
+The reference point for operation was the Razer instructions for [macros](https://mysupport.razer.com/app/answers/detail/a_id/2003/kw/macro%20command) and [profiles](https://mysupport.razer.com/app/answers/detail/a_id/1909/). Verification includes [profile and macro tests](../core/runtime/src/bindings/tests.rs), [window and device switching](../core/runtime/src/bindings/service/tests.rs), and an isolated editor view. Full confirmation of additional button functionality and HID saving requires testing on a specific model and firmware version.

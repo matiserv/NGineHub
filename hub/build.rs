@@ -2,5 +2,7 @@
 mod resources;
 
 fn main() {
-    resources::application("NGineHub", resources::badge::Badge::Hub);
+    if std::env::var_os("CARGO_CFG_WINDOWS").is_some() {
+        resources::application("NGineHub", resources::badge::Badge::Hub);
+    }
 }

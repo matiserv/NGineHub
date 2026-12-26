@@ -203,10 +203,13 @@ impl Snapshot {
                 data.workers[index] += 1;
             }
         }
-        let catalog = ngine_core::extensions::catalog();
-        data.extensions = catalog.packages.iter().filter(|p| p.enabled).count();
-        data.failed = catalog.packages.iter().filter(|p| p.failed).count();
-        data.invalid = catalog.invalid;
+        #[cfg(windows)]
+        {
+            let catalog = ngine_core::extensions::catalog();
+            data.extensions = catalog.packages.iter().filter(|p| p.enabled).count();
+            data.failed = catalog.packages.iter().filter(|p| p.failed).count();
+            data.invalid = catalog.invalid;
+        }
         data
     }
 

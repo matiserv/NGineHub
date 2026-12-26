@@ -301,6 +301,18 @@ enum Step {
     GiveUp,
 }
 
+impl View {
+    fn for_platform(mut self, bundled: bool) -> Self {
+        if !bundled {
+            // Bez własnego serwera zostajemy na połączeniu użytkownika
+            // również wtedy, gdy nie zgłosił jeszcze żadnego kontrolera.
+            self.yielded = true;
+            self.no_package = true;
+        }
+        self
+    }
+}
+
 fn decide(view: View) -> Step {
     if let Some(held) = view.held {
         let newcomer = held == Held::Alone && view.running != Running::Nobody;
@@ -450,7 +462,7 @@ fn visit(shared: &Shared, index: usize, tell: &impl Fn(Event)) {
             brand.judge(seen, Instant::now())
         };
         let yielded = brand.yields >= YIELDS;
-        let step = decide(View {
+        let view = View {
             running,
             held: kind,
             taken,
@@ -461,8 +473,9 @@ fn visit(shared: &Shared, index: usize, tell: &impl Fn(Event)) {
             due: brand.next.is_none_or(|at| at <= Instant::now()),
             needs_detection: brand.waited > PATIENCE,
             leaving: brand.is_leaving(),
-        });
-        (step, attached_link(taken, yielded))
+        }
+        .for_platform(ngine_platform::CAPABILITIES.bundled_openrgb);
+        (decide(view), attached_link(taken, view.yielded))
     };
     match step {
         Step::Keep => {
@@ -499,7 +512,12 @@ fn visit(shared: &Shared, index: usize, tell: &impl Fn(Event)) {
         Step::Attach => connect(shared, hardware, true, None, tell),
         // Sesja z OpenRGB użytkownika zostaje, żeby pilnować jego listy.
         Step::Start => connect(shared, hardware, false, held, tell),
-        Step::AskForPackage => settle(shared, hardware.family, before, Link::Package, tell),
+        Step::AskForPackage => {
+            settle(shared, hardware.family, before, Link::Package, tell);
+            if !ngine_platform::CAPABILITIES.bundled_openrgb && before != Link::Package {
+                tell(Event::Package(OpenRgbPackage::Missing));
+            }
+        }
         Step::StandAside => settle(shared, hardware.family, before, Link::Unreachable, tell),
         Step::GiveUp => settle(shared, hardware.family, before, Link::Failed, tell),
         Step::Wait => {}
@@ -685,6 +703,24 @@ mod tests {
     }
 
     const USER: Running = Running::Server(7);
+
+    #[test]
+    fn external_only_mode_never_launches_a_server_or_drops_a_missing_family() {
+        let offline = FREE.for_platform(false);
+        assert_eq!(decide(offline), Step::AskForPackage);
+        let online = View {
+            running: USER,
+            ..offline
+        };
+        assert_eq!(decide(online), Step::Attach);
+        let empty = View {
+            held: Some(Held::Attached),
+            taken: Some(false),
+            ..online
+        };
+        assert_eq!(decide(empty), Step::Keep);
+        assert_eq!(attached_link(empty.taken, empty.yielded), Link::Attached);
+    }
 
     fn device(vendor: &str, name: &str, kind: u32, location: &str) -> Controller {
         Controller {

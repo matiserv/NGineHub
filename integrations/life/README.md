@@ -1,41 +1,40 @@
 # LifeNgine
 
-Zamiennik Logitech G HUB dla kierownicy G29 i innych urządzeń Logitech G, napisany w Rust i GPUI.
-Ma dwie części: **silnik**, który działa w tle z ikoną obok zegara, i **okno**, które można zamknąć.
+A replacement for Logitech G HUB for G29 steering wheels and other Logitech G devices, written in Rust and GPUI.
+It has two parts: an **engine** that runs in the background with an icon next to the clock, and a **window** that can be closed.
 
-## Instalacja
+## Installation
 
-Uruchom `NGineHub-Setup-x64.exe`. Instaluje się dla bieżącego użytkownika, bez praw administratora.
-Potem w zakładce Program wyłącz autostart G HUB.
+Run `NGineHub-Setup-x64.exe`. It installs for the current user, without administrator rights.
+Then, in the Program tab, disable G HUB autostart.
 
-**Nie odinstalowuj G HUB.** Jego sterownik i biblioteka dają grom siłę zwrotną, także gdy sam G HUB
-nie działa.
+**Do not uninstall G HUB.** Its driver and library provide force feedback, even if G HUB itself
+is not running.
 
-## Co jest sprawdzone
+## Test coverage
 
-| Sprawdzone na G29 | Czeka na sprawdzenie |
+| Tested on G29 | Awaiting testing |
 | --- | --- |
-| zakres, sprężyna, tłumienie, próby siły, podgląd położenia | pedały i przyciski na żywo |
-| czułość osi kierownicy | czułość pedałów |
-| siła przez DirectInput bez G HUB | siła i diody w prawdziwej grze |
-| wyjście z trybu PS4 (narzędziem testowym) | to samo przez silnik, po przepięciu kabla |
-| profil gry, diody i ukrywanie przycisku z udawaną grą | dodatek w prawdziwym ETS2 |
-| | wszystkie inne urządzenia: kierownice, myszy, klawiatury, słuchawki |
+| range, spring, damping, force tests, position preview | pedals and buttons live |
+| steering wheel axis sensitivity | pedal sensitivity |
+| force via DirectInput without G HUB | force and lights in the actual game |
+| exiting PS4 mode (test tool) | the same via the engine after reconnecting the cable |
+| game profile, lights, and button hiding with simulated game | plug-in in a real ETS2 session |
+| | all other devices: steering wheels, mice, keyboards, headsets |
 
-Czego jeszcze nie ma: zakresu osobno dla każdego auta, trybu gry i klawisza MR w klawiaturach oraz
-edycji profili zapisanych w klawiaturze.
+Outstanding features include per-car steering range, keyboard game mode and the MR key, and editing onboard keyboard profiles.
 
-## Budowa
+## Structure
 
-| Folder | Zawartość |
+| Folder | Content |
 | --- | --- |
-| `core` | protokół, ustawienia, rozmowa okna z silnikiem; bez dostępu do sprzętu |
-| `device` | dostęp do urządzeń w Windows |
-| `engine` | silnik |
-| `panel` | okno |
-| `ets2` | dodatek do Euro Truck Simulator 2 i American Truck Simulator |
-| `probe` | narzędzie testowe w konsoli |
+| `core` | protocol, settings, window communication with engine, without hardware access |
+| `device` | device access in Windows |
+| `engine` | engine |
+| `panel` | window |
+| `ets2` | plug-in for Euro Truck Simulator 2 and American Truck Simulator |
+| `probe` | test tool in the console |
 
-Testy: `cargo test --workspace`. Ustawienia leżą obok programu w `lifengine.json`, a kopie pamięci
-myszy w folderze `kopie`. Kopie zostają na dysku także po odinstalowaniu.
-Plan i wyniki badań: [PLAN.md](PLAN.md), [URZADZENIA.md](URZADZENIA.md).
+Tests: `cargo test --workspace`. Settings are located next to the app in `lifengine.json`, and mouse memory copies
+are in the `kopie` folder. Copies remain on the disk even after uninstallation.
+For the plan and research results see [PLAN.md](PLAN.md), [URZADZENIA.md](URZADZENIA.md).

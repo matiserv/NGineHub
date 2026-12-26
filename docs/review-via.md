@@ -1,57 +1,57 @@
-# QmkNgine na Windows
+# QmkNgine on Windows
 
-QmkNgine obsługuje klawiatury z firmware'em QMK, które rozmawiają przez Vial albo VIA. Nie ma listy modeli. Klawiatura sama mówi, co potrafi.
+QmkNgine supports QMK firmware keyboards that communicate via Vial or VIA. There is no model list. The keyboard reports its capabilities itself.
 
-**Nic z tej listy nie było jeszcze sprawdzone na sprzęcie.** Bajty pochodzą z opisów poniżej, a testy sprawdzają je na klawiaturach udawanych w pamięci. Protokół opisuje [qmk.md](protocols/qmk.md).
+**These models still need hardware testing.** We check the documented protocol bytes on simulated keyboards. The protocol is described at [qmk.md](protocols/qmk.md).
 
-## Co można ustawić
+## Available settings
 
 | | Vial | VIA |
 | --- | --- | --- |
-| Efekt, jasność, kolor | tak | tak, w matrycy RGB i podświetleniu obudowy |
-| Tempo | tak | tylko w matrycy |
-| Podświetlenie jednokolorowe | efekt i jasność | efekt i jasność |
-| Kolory z programu | osobny kolor każdej diody, gdy firmware ma VialRGB | jeden kolor całej klawiatury |
-| Klawisze | pierwsza warstwa i warstwa Fn | nie |
+| Effect, brightness, color | yes | yes, in RGB matrix and case lighting |
+| Speed | yes | matrix only |
+| Single-color lighting | effect and brightness | effect and brightness |
+| Live colors | individual color per LED, if firmware has VialRGB | one color for the entire keyboard |
+| Keys | first layer and Fn layer | no |
 
-Ustawienia zostają w pamięci klawiatury. Kolory z programu trafiają tylko do pamięci roboczej, a po oddaniu świateł wraca poprzedni efekt.
+Settings are stored in the keyboard's onboard memory. Live colors only go to the RAM, and when the app releases control, the previous effect returns.
 
-## Rozpoznawanie
+## Detection
 
-- Klawiatura musi mieć kolekcję HID `FF60`, `61`. Program sprawdza to w opisach Windows, bez otwierania urządzeń.
-- Taką kolekcję mają też inne urządzenia. Po otwarciu strony klawiatura dostaje same pytania, a urządzenie bez poprawnej odpowiedzi znika z listy.
-- Klawiatury, które ma już NubiNgine, DarkNgine albo GeneNgine, zostają u nich. Pomijane są też numery USB marek z własną integracją.
-- Vial ma znacznik w numerze seryjnym, więc od razu trafia do wspólnego RGB. Klawiatura VIA trafia tam dopiero po pierwszym otwarciu jej strony, bo wcześniej nie wiadomo, czy ma diody.
+- The keyboard must have the HID collection `FF60`, `61`. The app checks this in Windows descriptions without opening devices.
+- Other devices also have such a collection. When the page is opened, the keyboard receives only read requests, and the device disappears from the list if it does not answer correctly.
+- Keyboards already managed by NubiNgine, DarkNgine, or GeneNgine remain with them. The detector also skips USB vendor IDs that already have dedicated integrations.
+- A marker in the serial number lets Vial devices join Shared RGB immediately. VIA keyboards join after opening their device page for the first time, when the hub can check for LEDs.
 
-## Klawisze
+## Keys
 
-- Panel pokazuje pierwszą warstwę i warstwę, do której prowadzi pierwszy klawisz Fn. Klawiszowi można dać zwykły klawisz, multimedia, przycisk myszy albo warstwę od 1 do 3. Inne działanie, na przykład makro, zostaje jako „Inny” i zmienia się dopiero wtedy, gdy wybierzesz coś innego.
-- Klawisze głównego bloku mają nazwy z położenia, pozostałe z działania. Klawisz bez znanego działania, na przykład Fn, dostaje nazwę najbliższego wolnego klawisza. Po ponownym uruchomieniu programu taki klawisz spoza głównego bloku może mieć inną nazwę.
-- Przed zapisem program sprawdza, czy klawisza nie zmienił w tym czasie Vial.
-- Pokrętła i makra zostają w aplikacji Vial.
-- Zmiana klawiszy działa także na zablokowanej klawiaturze Vial. Program nigdy jej nie odblokowuje, a kodów bootloadera, restartu i kasowania ustawień nie da się wybrać.
+- The panel shows the first layer and the layer reached by the first Fn key. A key can be set as a regular key, multimedia, mouse button, or a layer from 1 to 3. Other actions, such as macros, are treated as "Other" and only change when something else is selected.
+- Main block keys take their names from their positions, and the rest by action. A key without a known action, such as Fn, is named after the nearest available key. After restarting the app, such a key outside the main block may have a different name.
+- Before writing, the app checks if the key has been changed by Vial in the meantime.
+- Dials and macros remain in the Vial application.
+- Changing keys also works on a locked Vial keyboard. The app never unlocks it, and bootloader codes, restart, and setting clearing cannot be selected.
 
-## Dlaczego VIA nie ma zmiany klawiszy
+## Why VIA remapping is unavailable
 
-Klawiatura Vial nosi w sobie opis układu, a VIA nie podaje nawet liczby wierszy i kolumn. Opisy leżą w osobnym repozytorium [the-via/keyboards](https://github.com/the-via/keyboards). Nie dołączamy ich, bo mają licencję GPL-3.0, a program MPL-2.0, i jest ich ponad dwa tysiące, więc trzeba by je stale aktualizować. Program nie pobiera ich też z sieci. Klawisze takiej klawiatury zmienisz w aplikacji VIA.
+The Vial keyboard contains the layout description, while VIA does not even provide the number of rows and columns. Descriptions are located in a separate repository at [the-via/keyboards](https://github.com/the-via/keyboards). The hub neither bundles nor downloads them. The descriptions use GPL-3.0 while NGineHub uses MPL-2.0. Maintaining over two thousand layouts would also require regular updates. You can change keys for such a keyboard in the VIA application.
 
-## Czego nie wiadomo
+## Open questions
 
-- Które efekty zna firmware VIA. Panel pokazuje ich numery, a gdy klawiatura efektu nie ma, wraca poprzedni i panel zgłasza, że zmiany nie potwierdzono.
-- Gdy klawiatura ma i matrycę, i podświetlenie obudowy, panel pokazuje tylko pierwsze.
-- Jak zachowa się firmware z własnym, zmienionym protokołem. Nieznana wersja VIA lub Vial zostaje bez obsługi.
+- Which effects the VIA firmware supports. The panel shows their numbers, and if the keyboard does not have the effect, the previous one returns, and the panel reports that the changes were not confirmed.
+- If the keyboard has both a matrix and case lighting, the panel shows only the first one.
+- How the firmware with its own modified protocol will behave. Unknown VIA or Vial versions are unsupported.
 
-## Dane z klawiatury
+## Keyboard layout data
 
-Opis układu jest spakowany w XZ. Rozpakowuje go [lzma-rust2](https://crates.io/crates/lzma-rust2), biblioteka w czystym Ruście na licencji Apache-2.0. Program przyjmuje najwyżej 32 KiB archiwum, 1 MiB po rozpakowaniu, matrycę 64 na 64 i 512 klawiszy. Uszkodzony opis odbiera tylko zmianę klawiszy. Podświetlenie działa dalej.
+The layout description is packed in XZ. It is unpacked by [lzma-rust2](https://crates.io/crates/lzma-rust2), a pure Rust library under the Apache-2.0 license. The app limits the archive to 32 KiB, 1 MiB after unpacking, a 64x64 matrix, and 512 keys. A corrupted description only affects key changes. Lighting continues to work.
 
-## Źródła
+## Sources
 
-Z tych projektów pochodzą fakty o protokole. Kodu nie kopiowaliśmy.
+We used these projects to document the protocol. We wrote the implementation independently.
 
-- [QMK](https://github.com/qmk/qmk_firmware), `quantum/via.c` i kody klawiszy.
-- [vial-qmk](https://github.com/vial-kb/vial-qmk), `quantum/vial.c`, `via.c` i `vialrgb.c`.
-- [vial-gui](https://github.com/vial-kb/vial-gui): opis układu, warianty i kody klawiszy w obu wersjach.
-- [Aplikacja VIA](https://github.com/the-via/app): wersje protokołu, kanały podświetlenia i menu efektów.
+- [QMK](https://github.com/qmk/qmk_firmware), `quantum/via.c` and key codes.
+- [vial-qmk](https://github.com/vial-kb/vial-qmk), `quantum/vial.c`, `via.c` and `vialrgb.c`.
+- [vial-gui](https://github.com/vial-kb/vial-gui): layout description, variants, and key codes in both versions.
+- [VIA Application](https://github.com/the-via/app): protocol versions, lighting channels, and effect menus.
 
-Testy uruchomisz poleceniem `cargo test --locked -p via --lib`.
+Run `cargo test --locked -p via --lib`.

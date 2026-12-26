@@ -1,9 +1,9 @@
 //! Jedna kolejka wyjściowa dla wszystkich podłączonych urządzeń.
 //! Callback Windows wybiera tylko jawnie skonfigurowane źródła. Nie wykonuje
 //! odtwarzania, odczytów dysku ani operacji na uchwytach procesu.
+use super::Status;
 use super::playback::{Player, Source};
 use super::{Action, Deck, Device, PAUSE_KEY, mouse_key, store, windows};
-use std::collections::HashSet;
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
@@ -13,13 +13,6 @@ use std::thread::{self, JoinHandle};
 #[cfg(test)]
 mod tests;
 mod worker;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Status {
-    Active(usize),
-    Paused,
-    Unavailable,
-}
 
 #[derive(Clone, Copy)]
 enum Event {
@@ -303,23 +296,6 @@ pub struct Service {
 }
 
 impl Service {
-    /// Każda aktywna mysz lub klawiatura wymaga unikalnego rodzica USB
-    /// w swojej klasie. Tryb globalny zastępuje przyciski całej klasy.
-    pub fn conflicts(targets: &[(Device, Deck)], mouse: bool) -> bool {
-        let mut ids = HashSet::new();
-        let mut replace = false;
-        for (device, deck) in targets {
-            if device.mouse != mouse || !deck.enabled {
-                continue;
-            }
-            replace |= deck.replace;
-            if !ids.insert(device.instance.as_str()) || (replace && ids.len() > 1) {
-                return true;
-            }
-        }
-        false
-    }
-
     pub fn start(targets: Vec<(Device, Deck)>) -> io::Result<Self> {
         validate(&targets)?;
         // Hub oraz samodzielny panel nie mogą równocześnie wysłać tego samego makra.

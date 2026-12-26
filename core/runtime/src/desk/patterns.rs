@@ -209,6 +209,7 @@ mod tests {
     fn background_has_its_own_brightness_and_does_not_change_foreground() {
         for (backdrop, _) in Backdrop::ALL {
             let p = SyncProfile {
+                mode: SyncMode::Desk,
                 background: Rgb(140, 90, 20),
                 backdrop,
                 background_brightness: 0.25,

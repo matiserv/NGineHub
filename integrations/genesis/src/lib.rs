@@ -61,6 +61,21 @@ pub const INTEGRATION: Integration = Integration {
     isolated: || false,
 };
 
+pub fn usb_models() -> impl Iterator<Item = ngine_ui::catalogue::UsbModel> {
+    use ngine_ui::catalogue::{Qualifier, UsbModel};
+
+    catalog::MODELS
+        .iter()
+        .filter(|m| m.protocol != Protocol::RecognisedOnly)
+        .map(|m| {
+            let usb = UsbModel::new(m.vid, m.pid);
+            match m.owner {
+                Owner::SharedByName(word) => usb.matching(Qualifier::ProductContains(word)),
+                _ => usb,
+            }
+        })
+}
+
 /// Modele do listy w `checked.md`.
 pub fn catalogue() -> Vec<Listed> {
     let named = |model: &Model| {

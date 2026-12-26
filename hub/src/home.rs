@@ -1,4 +1,5 @@
 //! Ekran główny pokazuje zgłoszenia urządzeń bez uruchamiania ich obsługi.
+#[cfg(windows)]
 use crate::update::{self, Release, Status};
 use gpui::{
     AnyElement, AnyView, App, Context, FontWeight, IntoElement, Render, Window, div, prelude::*,
@@ -10,6 +11,7 @@ use ngine_ui::{
     widgets::*,
 };
 
+#[cfg(windows)]
 enum Updates {
     Idle,
     Checking,
@@ -19,6 +21,7 @@ enum Updates {
 
 struct Home {
     nav: Navigation,
+    #[cfg(windows)]
     update: Updates,
     expanded: Option<(u64, usize)>,
     save_failed: bool,
@@ -30,6 +33,7 @@ pub fn mount(nav: Navigation, cx: &mut App) -> AnyView {
             .detach();
         Home {
             nav,
+            #[cfg(windows)]
             update: Updates::Idle,
             expanded: None,
             save_failed: false,
@@ -39,6 +43,7 @@ pub fn mount(nav: Navigation, cx: &mut App) -> AnyView {
 }
 
 impl Home {
+    #[cfg(windows)]
     fn check(&mut self, cx: &mut Context<Self>) {
         self.update = Updates::Checking;
         cx.spawn(async move |home, cx| {
@@ -51,6 +56,7 @@ impl Home {
         .detach();
     }
 
+    #[cfg(windows)]
     fn install(&mut self, release: Release, cx: &mut Context<Self>) {
         if !matches!(self.update, Updates::Result(Ok(Status::Available(_)))) {
             return;
@@ -73,6 +79,7 @@ impl Home {
         .detach();
     }
 
+    #[cfg(windows)]
     fn footer(&self, cx: &mut Context<Self>) -> AnyElement {
         let version = concat!("NGineHub   /   v", env!("CARGO_PKG_VERSION"));
         let mut footer = row()
@@ -120,6 +127,27 @@ impl Home {
             .into_any_element()
     }
 
+    #[cfg(target_os = "linux")]
+    fn footer(&self, _: &mut Context<Self>) -> AnyElement {
+        row()
+            .pt_4()
+            .border_t_1()
+            .border_color(rgb(LINE))
+            .child(hint(concat!("NGineHub   /   v", env!("CARGO_PKG_VERSION"))))
+            .into_any_element()
+    }
+
+    fn downloading(&self) -> bool {
+        #[cfg(windows)]
+        {
+            matches!(self.update, Updates::Downloading)
+        }
+        #[cfg(target_os = "linux")]
+        {
+            false
+        }
+    }
+
     fn requirements(&self, report: &Report, cx: &mut Context<Self>) -> gpui::Div {
         let entry = report.entry;
         let mut info = column().gap_2().child(divider());
@@ -135,6 +163,7 @@ impl Home {
         if report.device.kind == DeviceKind::Wheel {
             info = info.child(warning(t!("hub.devices.wheel")));
         }
+        #[cfg(windows)]
         if report.device.kind == DeviceKind::Motherboard && entry.id != ngine_ui::extensions::ID {
             info = info.child(hint(if cx.global::<Inventory>().usb_rgb_board {
                 t!("hub.devices.usb")
@@ -143,7 +172,9 @@ impl Home {
             }));
         }
         if report.device.shared_rgb {
-            let mut shortcuts = row().gap_2().flex_wrap();
+            let shortcuts = row().gap_2().flex_wrap();
+            #[cfg(windows)]
+            let mut shortcuts = shortcuts;
             if matches!(entry.rgb, Some(RgbSupport::Controller(_))) {
                 match OpenRgbPackage::current(cx) {
                     // Światła łączą się same, więc nie ma o czym pisać.
@@ -151,6 +182,9 @@ impl Home {
                     OpenRgbPackage::Preparing => {
                         info = info.child(hint(t!("hub.devices.preparing")))
                     }
+                    #[cfg(target_os = "linux")]
+                    _ => info = info.child(hint(t!("hub.linux.openrgb"))),
+                    #[cfg(windows)]
                     state => {
                         info = info.child(if state == OpenRgbPackage::Failed {
                             warning(t!("hub.rgb.package"))
@@ -246,7 +280,7 @@ impl Home {
                 format!("manage-{index}"),
                 Icon::Right,
                 t!("hub.devices.open"),
-                !matches!(self.update, Updates::Downloading),
+                !self.downloading(),
                 cx,
                 move |home, _| home.nav.manage(&selected),
             ));

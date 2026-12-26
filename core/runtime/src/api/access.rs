@@ -71,11 +71,7 @@ fn clean(name: &str) -> Option<String> {
 
 impl Programs {
     fn path() -> io::Result<PathBuf> {
-        let folder = std::env::var_os("LOCALAPPDATA")
-            .map(PathBuf::from)
-            .filter(|folder| folder.is_absolute())
-            .ok_or(io::ErrorKind::NotFound)?;
-        Ok(folder.join("NGineHub").join("api.json"))
+        Ok(ngine_platform::data_dir()?.join("api.json"))
     }
 
     pub fn load() -> io::Result<Self> {

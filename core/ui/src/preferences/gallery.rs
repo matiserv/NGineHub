@@ -11,12 +11,24 @@ const IMAGE: usize = Effect::GROUPS.len();
 const GAME: usize = IMAGE + 1;
 pub(super) const SCRIPT: usize = GAME + 1;
 
+fn available(index: usize) -> bool {
+    match index {
+        2 => ngine_platform::CAPABILITIES.key_events,
+        3 => ngine_platform::CAPABILITIES.sound_capture,
+        GAME => ngine_platform::CAPABILITIES.game_events,
+        _ => true,
+    }
+}
+
 fn effect_count(game: bool) -> usize {
     static COUNT: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     COUNT.get_or_init(|| (0..GAME).map(|i| group(i).len()).sum()) + usize::from(game)
 }
 
 fn group(index: usize) -> Vec<(SyncMode, &'static str)> {
+    if !available(index) {
+        return Vec::new();
+    }
     if index == IMAGE {
         return vec![(SyncMode::Image, t!("hub.image.title"))];
     }
@@ -60,7 +72,7 @@ pub(super) fn catalogue() -> Vec<(SyncMode, &'static str)> {
 }
 
 pub(super) fn group_of(mode: SyncMode) -> usize {
-    match mode {
+    let group = match mode {
         SyncMode::Solid | SyncMode::Breathe => 0,
         SyncMode::Wave | SyncMode::Sweep | SyncMode::Rainbow => 1,
         SyncMode::Desk | SyncMode::Impact(_) => 2,
@@ -81,7 +93,8 @@ pub(super) fn group_of(mode: SyncMode) -> usize {
             .iter()
             .position(|(_, list)| list.iter().any(|(effect, _)| *effect == e))
             .unwrap_or(0),
-    }
+    };
+    if available(group) { group } else { 0 }
 }
 
 fn pixels<const N: usize>(colors: [u32; N], gap: f32) -> impl IntoElement {
@@ -285,6 +298,9 @@ fn modes(
 impl Settings {
     pub(super) fn choose(&mut self, mode: SyncMode, cx: &mut Context<Self>) {
         self.draft.mode = mode;
+        if !ngine_platform::CAPABILITIES.screen_capture {
+            self.draft.screen = false;
+        }
         self.started = Instant::now();
         self.notice = None;
         if mode.audio() && self.sources.is_empty() {
@@ -299,11 +315,13 @@ impl Settings {
         let mut groups: Vec<_> = Effect::GROUPS
             .iter()
             .enumerate()
+            .filter(|(i, _)| available(*i))
             .map(|(i, (name, _))| (i, label(name)))
             .collect();
         groups.push((IMAGE, t!("hub.image.title")));
         groups.push((SCRIPT, t!("scripts.title")));
-        let game = self.entries.iter().any(|entry| entry.game_events) || mode == Game;
+        let game =
+            available(GAME) && (self.entries.iter().any(|entry| entry.game_events) || mode == Game);
         if game {
             groups.push((GAME, t!("hub.sync.game")));
         }
@@ -700,18 +718,49 @@ mod tests {
     }
 
     #[test]
+    fn initial_profile_and_imported_sources_match_platform_support() {
+        let capabilities = ngine_platform::CAPABILITIES;
+        let mut profile = SyncProfile::default();
+        assert!(supported(&profile));
+        assert!(catalogue().iter().any(|(mode, _)| *mode == profile.mode));
+        profile.mode = SyncMode::Desk;
+        assert_eq!(supported(&profile), capabilities.key_events);
+        profile.mode = SyncMode::Audio;
+        assert_eq!(supported(&profile), capabilities.sound_capture);
+        profile.mode = SyncMode::Game;
+        assert_eq!(supported(&profile), capabilities.game_events);
+        profile.mode = SyncMode::Image;
+        assert!(supported(&profile));
+        profile.screen = true;
+        assert_eq!(supported(&profile), capabilities.screen_capture);
+        profile.mode = SyncMode::Script(desk::script::Script {
+            id: 1,
+            time: false,
+            audio: true,
+            presses: true,
+        });
+        assert_eq!(
+            supported(&profile),
+            capabilities.key_events && capabilities.sound_capture
+        );
+    }
+
+    #[test]
     fn every_tile_selects_one_distinct_mode_in_its_own_group() {
         let mut seen = Vec::new();
         for index in 0..=GAME {
             let list = group(index);
-            assert!(!list.is_empty());
+            assert_eq!(!list.is_empty(), available(index));
             for (mode, title) in list {
                 assert!(!title.is_empty() && !seen.contains(&mode));
                 assert_eq!(group_of(mode), index);
                 seen.push(mode);
             }
         }
-        assert_eq!(seen.len(), effect_count(true));
+        assert_eq!(seen.len(), effect_count(available(GAME)));
+        #[cfg(windows)]
         assert_eq!(seen.len(), 49);
+        #[cfg(target_os = "linux")]
+        assert!(!seen.iter().any(|mode| mode.audio() || mode.reactive()));
     }
 }

@@ -17,7 +17,7 @@ impl Settings {
                 let apply = button(
                     format!("scene-{id}"),
                     scene.name.clone(),
-                    true,
+                    supported(&scene.profile),
                     cx,
                     move |view: &mut Self, cx| {
                         let done = remote::use_scene(id, 0, cx);
@@ -33,6 +33,7 @@ impl Settings {
                     move |view: &mut Self, cx| {
                         let saved = remote::edit_scenes(cx, |scenes| {
                             scenes.list.retain(|scene| scene.id != id);
+                            scenes.save()
                         });
                         view.notice = (!saved).then(|| t!("hub.save_error"));
                     },
@@ -40,7 +41,7 @@ impl Settings {
                 row().gap_1().child(apply).child(remove)
             })
             .collect();
-        let ready = !self.scene.trim().is_empty();
+        let ready = !self.scene.trim().is_empty() && supported(&self.draft);
         let save = row()
             .gap_2()
             .child(div().flex_1().child(text_field(
@@ -57,12 +58,23 @@ impl Settings {
                 ready,
                 cx,
                 |view: &mut Self, cx| {
-                    let (name, profile) = (std::mem::take(&mut view.scene), view.draft);
-                    let mut kept = false;
+                    let mut profile = view.draft;
+                    profile.enabled = true;
+                    let script = view.scripts.source(profile.mode);
+                    let clip = match view.media.source_clip(&profile, script) {
+                        Ok(clip) => clip,
+                        Err(message) => {
+                            view.notice = Some(message);
+                            return;
+                        }
+                    };
                     let saved = remote::edit_scenes(cx, |scenes| {
-                        kept = scenes.keep(&name, profile).is_some();
+                        scenes.save_look(&view.scene, profile, clip, script)
                     });
-                    view.notice = (!saved || !kept).then(|| t!("hub.save_error"));
+                    if saved {
+                        view.scene.clear();
+                    }
+                    view.notice = (!saved).then(|| t!("hub.save_error"));
                 },
             ));
         Some(

@@ -50,6 +50,14 @@ const PERIPHERALS: [((u16, u16), DeviceKind, &str); 2] = [
     ((0x1462, 0x3fa4), DeviceKind::Strip, "Gaming Monitor"),
 ];
 
+pub fn usb_models() -> impl Iterator<Item = ngine_ui::catalogue::UsbModel> {
+    use ngine_ui::catalogue::UsbModel;
+
+    PERIPHERALS
+        .iter()
+        .map(|&((vid, pid), _, _)| UsbModel::new(vid, pid))
+}
+
 pub fn catalogue() -> impl Iterator<Item = Listed> {
     PERIPHERALS
         .iter()

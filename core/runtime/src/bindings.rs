@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
+#[cfg(any(test, windows))]
 mod playback;
 mod store;
 pub use store::Device;
@@ -11,7 +12,53 @@ mod service;
 #[cfg(windows)]
 pub(crate) mod windows;
 #[cfg(windows)]
-pub use service::{Service, Status};
+pub use service::Service;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Status {
+    Active(usize),
+    Paused,
+    Unavailable,
+}
+
+/// Edycja plików profilu nie wymaga globalnego nasłuchu klawiszy.
+/// Bez systemowego zaplecza usługi nie można jej uruchomić.
+#[cfg(not(windows))]
+pub enum Service {}
+
+#[cfg(not(windows))]
+impl Service {
+    pub fn start(_: Vec<(Device, Deck)>) -> std::io::Result<Self> {
+        Err(std::io::ErrorKind::Unsupported.into())
+    }
+
+    pub fn status(&self, _: &Device) -> Option<Status> {
+        match *self {}
+    }
+
+    pub fn matches(&self, _: &[(Device, Deck)]) -> bool {
+        match *self {}
+    }
+}
+
+impl Service {
+    /// Każda aktywna mysz lub klawiatura wymaga unikalnego rodzica USB
+    /// w swojej klasie. Tryb globalny zastępuje przyciski całej klasy.
+    pub fn conflicts(targets: &[(Device, Deck)], mouse: bool) -> bool {
+        let mut ids = HashSet::new();
+        let mut replace = false;
+        for (device, deck) in targets {
+            if device.mouse != mouse || !deck.enabled {
+                continue;
+            }
+            replace |= deck.replace;
+            if !ids.insert(device.instance.as_str()) || (replace && ids.len() > 1) {
+                return true;
+            }
+        }
+        false
+    }
+}
 
 pub const WHEEL_UP: u16 = 256;
 pub const WHEEL_DOWN: u16 = 257;
@@ -55,6 +102,7 @@ pub struct Chord {
     pub win: bool,
 }
 
+#[cfg(any(windows, test))]
 impl Chord {
     fn keys(self) -> impl Iterator<Item = u16> {
         [
@@ -276,6 +324,7 @@ impl Deck {
         Ok(())
     }
 
+    #[cfg(any(windows, test))]
     fn automatic(&self, exe: &str) -> usize {
         self.profiles
             .iter()

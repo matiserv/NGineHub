@@ -15,10 +15,10 @@ pub mod device;
 pub mod effects;
 #[cfg(windows)]
 pub mod extensions;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 pub mod fans;
 pub mod game;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 pub mod hid;
 pub mod i18n;
 pub mod ico;
@@ -34,11 +34,11 @@ pub mod oled_sdk;
 pub mod openrgb;
 #[cfg(windows)]
 mod process;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 pub mod protocols;
 pub mod scenes;
 #[cfg(windows)]
 mod sdk_pipe;
 pub mod spectrum;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 pub mod startup;

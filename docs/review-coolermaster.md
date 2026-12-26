@@ -1,57 +1,57 @@
-# CoolNgine na Windows
+# CoolNgine on Windows
 
-CoolNgine rozpoznaje sprzęt Cooler Master po numerze USB i świeci nim przez [prywatną sesję OpenRGB](rgb.md). Sam nie wysyła żadnych poleceń do urządzeń.
+CoolNgine recognizes Cooler Master hardware by USB ID and illuminates it through a [private OpenRGB session](rgb.md). CoolNgine issues no direct device commands.
 
-**Nic z tej listy nie było jeszcze sprawdzone na sprzęcie.** Zakres wynika z kodu OpenRGB 1.1, a testy nie wymagają podłączonych urządzeń.
+**These models still need hardware testing.** Support is based on the OpenRGB 1.1 source, and testing does not require connected devices.
 
-## Co świeci
+## Lighting support
 
-| Sprzęt | Kolory z programu | Wbudowane efekty |
-| --- | --- | --- |
-| Klawiatury MasterKeys Pro L, Pro L White i Pro S, CK530, CK530 V2, CK550, CK550 V2, CK552, MK730, MK750, SK622, SK630, SK650, SK652, SK653 | tak | tak |
-| Myszy MM530, MM711, MM712, MM720, MM730 | tak | tak |
-| Podkładki MP750 Medium, Large i XL | nie | tak |
-| ARGB LED Controller `1011` i Small ARGB `1000` | tak, zależnie od oprogramowania | tak |
-| RGB LED Controller `004F` | nie | tak |
-| ARGB Gen 2 A1, A1 V2 i A1 Mini | tak | tak |
-| Karty AMD Radeon RX 6000 i RX 6900 z kontrolerem Cooler Master | tak | tak |
-| Monitory GM27-FQS i GM34-CWQ, biurko GD160 | nie | tak |
+| Hardware | Live colors | Built-in effects |
+| --- | --- | :--- |
+| MasterKeys Pro L, Pro L White and Pro S, CK530, CK530 V2, CK550, CK550 V2, CK552, MK730, MK750, SK622, SK630, SK650, SK652, SK653 Keyboards | yes | yes |
+| MM530, MM711, MM712, MM720, MM730 Mice | yes | yes |
+| MP750 Medium, Large and XL mouse pads | no | yes |
+| ARGB LED Controller `1011` and Small ARGB `1000` | yes, depending on firmware | yes |
+| RGB LED Controller `004F` | no | yes |
+| ARGB Gen 2 A1, A1 V2 and A1 Mini | yes | yes |
+| AMD Radeon RX 6000 and RX 6900 Cards with Cooler Master Controller | yes | yes |
+| GM27-FQS and GM34-CWQ Monitors, GD160 Desk | no | yes |
 
-- Kolory z programu wymagają trybu „Direct”, czyli przesyłania klatek bez zapisu. Podkładki, kontroler RGB i starsze oprogramowanie kontrolerów ARGB go nie mają. Zwykłe polecenie efektu może zapisywać się w pamięci, więc nie używamy go do animacji.
-- Monitory i biurko same zapisują każdą zmianę, więc mają tylko efekty.
-- Tryby oddające złącze płycie głównej nie trafiają na listę efektów.
-- Monitory, biurko i kontrolery są wśród akcesoriów świetlnych, bo hub nie ma dla nich osobnych kategorii.
-- Pomp i wentylatorów program nie rusza. Zmienia tylko światło podłączone do kontrolera.
+- Live colors require "Direct" mode, meaning frame transmission without writing. Mouse pads, RGB controllers, and older ARGB controller firmware do not have this. A standard effect command might write to memory, so we do not use it for animations.
+- Monitors and desks save every change themselves, so they only have effects.
+- Modes that hand control back to the motherboard do not appear in the effects list.
+- Monitors, desks, and controllers are listed among lighting accessories because the hub does not have separate categories for them.
+- The app does not control pumps and fans. It only changes the light connected to the controller.
 
-## Długość taśm
+## Strip length
 
-Złącza kontrolerów `1011` i `1000` startują z zerem diod. Hub przenosi długości z ustawień OpenRGB użytkownika, jeśli zgadza się model, port USB i nazwa złącza. Robi to tylko w prywatnej sesji i tylko dla pustych złączy. Kontroler Small ARGB bez zapisanej długości nie ma żadnej diody, więc nie pojawi się w podświetleniu. W kontrolerze `1011` świeci wtedy samo złącze 12 V.
+Headers on controllers `1011` and `1000` initially report zero LEDs. The hub transfers lengths from the user's OpenRGB settings if the model, USB port, and connector name match. This only happens in a private session and only for empty connectors. The Small ARGB controller without a saved length has no LEDs, so it will not appear in the lighting. In that case, only the 12 V header works on controller `1011`.
 
-Kontrolery A1 same podają długość, więc hub ich nie zmienia. W dołączonym OpenRGB użytkownika nie zmienia żadnych długości.
+A1 controllers provide their own length, so the hub does not change it. The hub never changes lengths when connected to your own OpenRGB server.
 
-## Tylko rozpoznawane
+## Detection only
 
-| Model | Powód |
+| Model | Reason |
 | --- | --- |
-| MK850, SK620 Black i White | OpenRGB 1.1 ma dla nich detektor, ale nie tworzy z niego kontrolera |
-| CK351, CK570 V2, CK720, CK721, CK721 Line, MK721, MK770, SK631, SK651 | OpenRGB zna tylko numer USB |
-| MM531 | detektor jest w OpenRGB wyłączony |
+| MK850, SK620 Black and White | OpenRGB 1.1 has a detector for them, but it creates no controller |
+| CK351, CK570 V2, CK720, CK721, CK721 Line, MK721, MK770, SK631, SK651 | OpenRGB only knows the USB ID |
+| MM531 | the detector is disabled in OpenRGB |
 
-## Czego nie ma
+## Unsupported features
 
-- DPI, odpytywania, baterii i przypisań przycisków. Opis protokołu MM712 w OpenRGB obejmuje światło, zmianę profilu i zapis, a dla pozostałych myszy nie znaleźliśmy żadnego opisu.
-- Chłodzenia AMD Wraith Prism. Ma numer producenta Cooler Master, ale jest osobnym urządzeniem i jego detektor pozostaje wyłączony.
-- Słuchawek i chłodzeń wodnych. Nie mamy dla nich potwierdzonych numerów USB.
+- DPI, polling rates, batteries, and button assignments. The MM712 protocol description in OpenRGB covers lighting, profile change, and write, but for other mice, we did not find any description.
+- The AMD Wraith Prism cooler. It has a Cooler Master vendor ID, but it is a separate device, and its detector remains disabled.
+- Headsets and water coolers. We do not have confirmed USB IDs for them.
 
-## Czego nie wiadomo
+## Open questions
 
-- Czy złącze 12 V kontrolera `1011` zapamiętuje kolor. OpenRGB steruje nim w trybie „Direct” poleceniem zwykłego efektu, a nie oznacza tego trybu jako zapisującego. Pozostałe cztery złącza dostają kolory osobnym poleceniem.
+- Whether the 12 V connector on controller `1011` remembers the color. OpenRGB controls it in "Direct" mode using a standard effect command, not marking this mode as writing. The other four connectors receive colors via a separate command.
 
-## Źródła
+## Sources
 
-Z tych projektów pochodzą fakty. Kodu nie kopiowaliśmy.
+We used these projects to document device behavior. We wrote the implementation independently.
 
-- [OpenRGB 1.1](https://codeberg.org/OpenRGB/OpenRGB/src/tag/release_1.1/Controllers/CoolerMasterController), GPL-2.0. Numery USB, tryby, nazwy złączy i opis protokołu MM712.
-- `CMKeyboardDevices.h` z tego samego katalogu podaje pochodzenie numerów klawiatur: [libcmmk](https://github.com/chmod222/libcmmk), [ck550-macos](https://github.com/vookimedlo/ck550-macos) i [wtyczki SignalRGB](https://gitlab.com/signalrgb/signal-plugins).
+- [OpenRGB 1.1](https://codeberg.org/OpenRGB/OpenRGB/src/tag/release_1.1/Controllers/CoolerMasterController), GPL-2.0. USB IDs, modes, connector names, and MM712 protocol description.
+- `CMKeyboardDevices.h` from the same directory provides the origin of keyboard numbers: [libcmmk](https://github.com/chmod222/libcmmk), [ck550-macos](https://github.com/vookimedlo/ck550-macos) and [SignalRGB plugins](https://gitlab.com/signalrgb/signal-plugins).
 
-Testy uruchomisz poleceniem `cargo test --locked -p coolermaster --lib`.
+Run `cargo test --locked -p coolermaster --lib`.

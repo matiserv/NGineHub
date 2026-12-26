@@ -70,6 +70,29 @@ pub const INTEGRATION: Integration = Integration {
     isolated: || false,
 };
 
+pub fn usb_models() -> impl Iterator<Item = ngine_ui::catalogue::UsbModel> {
+    use ngine_ui::catalogue::{Qualifier, UsbModel};
+
+    let keyboards = catalog::SONIX.iter().flat_map(UsbModel::sonix);
+    let older = catalog::OLDER
+        .iter()
+        .filter(|m| m.kind != Kind::RecognisedOnly)
+        .map(|m| {
+            let usb = UsbModel::new(m.vid, m.pid);
+            match m.usb_name {
+                Some(name) => usb.matching(Qualifier::Product(name)),
+                None => usb,
+            }
+        });
+    let mice = mice::MICE
+        .iter()
+        .filter(|m| !m.models.is_empty())
+        .map(|m| UsbModel::new(m.vid, m.pid));
+    let vial = UsbModel::new(TERRA_WITH_VIAL.0, TERRA_WITH_VIAL.1)
+        .matching(Qualifier::SerialContains(qmk::SERIAL_MARK));
+    keyboards.chain(older).chain(mice).chain([vial])
+}
+
 /// Modele do listy w `checked.md`.
 pub fn catalogue() -> Vec<Listed> {
     let keyboards = (catalog::SONIX.iter().map(Keyboard::Sonix))
@@ -89,6 +112,8 @@ pub fn catalogue() -> Vec<Listed> {
     keyboards.chain(mice).collect()
 }
 
+const TERRA_WITH_VIAL: (u16, u16) = (0x342d, 0xe40b);
+
 enum Keyboard {
     Sonix(&'static Model),
     Older(&'static Older),
@@ -98,7 +123,6 @@ enum Keyboard {
 
 impl Keyboard {
     fn recognise(device: &UsbDescription) -> Option<Self> {
-        const TERRA_WITH_VIAL: (u16, u16) = (0x342d, 0xe40b);
         let usb = &device.usb;
         if let Some(model) = Model::find(catalog::SONIX, usb.vid, usb.pid, &device.product) {
             return Some(Self::Sonix(model));

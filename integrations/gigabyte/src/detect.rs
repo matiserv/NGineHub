@@ -108,6 +108,12 @@ const fn keyboard(usb: (u16, u16), name: &'static str, openrgb: bool) -> Periphe
     }
 }
 
+pub fn usb_models() -> impl Iterator<Item = ngine_ui::catalogue::UsbModel> {
+    use ngine_ui::catalogue::UsbModel;
+
+    PERIPHERALS.iter().map(|p| UsbModel::new(p.usb.0, p.usb.1))
+}
+
 pub fn peripherals() -> impl Iterator<Item = (DeviceKind, &'static str)> {
     PERIPHERALS.iter().map(|item| (item.kind, item.name))
 }

@@ -49,7 +49,7 @@ impl RazerDevice {
         if paths.next().is_some() {
             return Err(Error::Ambiguous);
         }
-        hid::open_path(path).map_err(|_| Error::Unavailable)
+        hid::open_instance_path(path, &self.instance).map_err(|_| Error::Unavailable)
     }
 }
 

@@ -6,7 +6,7 @@
   "remote.on": "Pozwól programom łączyć się z NGineHub",
   "remote.on_hint": "Każdy program potrzebuje osobnej zgody. Bez niej nie zobaczy niczego.",
   "remote.lan": "Także z innych urządzeń w sieci domowej",
-  "remote.lan_hint": "Np. Home Assistant na osobnym komputerze. Ruch nie jest szyfrowany, więc włączaj tylko w zaufanej sieci. Windows może zapytać o zgodę zapory.",
+  "remote.lan_hint": "Np. Home Assistant na osobnym komputerze. Ruch nie jest szyfrowany, więc włączaj tylko w zaufanej sieci. Zapora systemowa może wymagać zezwolenia na połączenia.",
   "remote.address": "Adres: {}",
   "remote.port_busy": "Nie udało się otworzyć portu. Zajmuje go inny program albo blokuje go zapora.",
   "remote.broken": "Nie można odczytać zapisanych zgód lub wyglądów, więc program ich nie zmienia. Sprawdź pliki api.json i scenes.json w folderze danych NGineHub.",

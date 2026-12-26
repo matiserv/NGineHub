@@ -235,7 +235,10 @@ pub(crate) fn gallery<P: 'static>(
     for (group, effects) in Effect::GROUPS {
         let mut line = div().flex().flex_wrap().gap_2();
         let shown = effects.iter().copied();
+        let capabilities = ngine_platform::CAPABILITIES;
         let shown: Vec<_> = shown
+            .filter(|(effect, _)| capabilities.key_events || !effect.needs_keys())
+            .filter(|(effect, _)| capabilities.sound_capture || !effect.needs_sound())
             .filter(|(effect, _)| !target.still || is_still(*effect))
             .collect();
         if shown.is_empty() {

@@ -2,7 +2,9 @@
 //! identyfikatory USB. Ta sama usługa działa bez otwartej karty urządzenia.
 mod editor;
 pub(crate) use editor::recording;
+#[cfg(windows)]
 mod background;
+#[cfg(windows)]
 pub use background::background;
 mod manager;
 use crate::{DeviceKind, Integration, Inventory, Report, widgets::*};
@@ -94,6 +96,7 @@ fn refresh(cx: &mut App, resume: bool) {
     *active = None;
     if !devices.is_empty() {
         *active = Service::start(devices).ok();
+        #[cfg(windows)]
         if active.is_some() {
             background::hub(cx);
         }

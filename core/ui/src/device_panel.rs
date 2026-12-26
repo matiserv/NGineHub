@@ -165,17 +165,21 @@ pub fn mount_from(
     cx.new(|cx| {
         cx.observe_global::<crate::host::Refresh>(Page::reload)
             .detach();
+        cx.observe_global::<crate::Inventory>(Page::scanned)
+            .detach();
         let mut page = Page {
             integration,
             devices: Box::new(devices),
             kind,
             instance,
+            detected: Vec::new(),
             panels: Vec::new(),
             current: 0,
             editors: editors.into(),
             editor: 0,
             range: Range::now(cx),
         };
+        page.detected = page.reports(cx);
         page.reload(cx);
         page.watch_notes(cx);
         page
@@ -195,6 +199,7 @@ struct Page {
     devices: List,
     kind: Option<DeviceKind>,
     instance: Option<String>,
+    detected: Vec<crate::DetectedDevice>,
     panels: Vec<Entity<Panel>>,
     current: usize,
     editors: Rc<[Editor]>,
@@ -204,6 +209,38 @@ struct Page {
 }
 
 impl Page {
+    fn reports(&self, cx: &App) -> Vec<crate::DetectedDevice> {
+        cx.global::<crate::Inventory>()
+            .reports
+            .iter()
+            .filter(|r| r.entry.id == self.integration.id)
+            .map(|r| &r.device)
+            .filter(|d| self.kind.is_none_or(|kind| kind == d.kind))
+            .filter(|d| self.instance.is_none() || self.instance == d.instance)
+            .cloned()
+            .collect()
+    }
+
+    fn scanned(&mut self, cx: &mut Context<Self>) {
+        let inventory = cx.global::<crate::Inventory>();
+        if !inventory.scanned || inventory.scanning {
+            return;
+        }
+        let detected = self.reports(cx);
+        // Po szybkiej wymianie w tym samym porcie albo przyznaniu praw do
+        // hidraw identyfikator bywa ten sam, ale poprzedni odczyt zawiódł.
+        let retry = !detected.is_empty()
+            && (self.panels.is_empty()
+                || self
+                    .panels
+                    .iter()
+                    .any(|panel| panel.read(cx).failure.is_some()));
+        if detected != self.detected || retry {
+            self.detected = detected;
+            self.reload(cx);
+        }
+    }
+
     fn reload(&mut self, cx: &mut Context<Self>) {
         let devices = (self.devices)(cx);
         // Odświeżenie listy nie może zamknąć zakładki ani zmienić urządzenia.
@@ -218,7 +255,25 @@ impl Page {
             .filter(|device| device.matches(self.kind, self.instance.as_deref()))
             .map(|device| {
                 let key = light::key(&device);
-                let place = places.iter().find(|place| place.key == key).cloned();
+                let old = places.iter().position(|place| place.key == key);
+                // Odczyt w tle (np. po podłączeniu drugiej myszy) nie może
+                // wyrzucić niezapisanych zmian ani przerwać trwającego zapisu.
+                if let Some(index) = old {
+                    let entity = &self.panels[index];
+                    let panel = entity.read(cx);
+                    if (panel.busy || panel.is_changed())
+                        && panel.device.connection.is_some() == device.connection.is_some()
+                        && panel.device.name == device.name
+                    {
+                        entity.update(cx, |panel, cx| {
+                            panel.light.lights = device.lights.clone();
+                            panel.device = device;
+                            cx.notify();
+                        });
+                        return entity.clone();
+                    }
+                }
+                let place = old.map(|index| places[index].clone());
                 let artwork = artwork::choose(
                     self.integration.artwork,
                     device.kind,
@@ -327,7 +382,10 @@ impl Page {
             t!("hub.rgb.refresh"),
             true,
             cx,
-            Self::reload,
+            |page, cx| {
+                crate::Inventory::refresh(cx);
+                page.reload(cx);
+            },
         );
         let page = panel_page()
             .child(heading(title, (self.integration.description)()).child(refresh))

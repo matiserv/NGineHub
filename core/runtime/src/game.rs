@@ -21,6 +21,7 @@ impl Signal {
         }
     }
 
+    #[cfg(any(windows, test))]
     fn encode(self, until: u64) -> u64 {
         let value = match self {
             Self::Offline => 0,
@@ -31,6 +32,7 @@ impl Signal {
         (until << 16) | value
     }
 
+    #[cfg(any(windows, test))]
     fn decode(word: u64, now: u64) -> Self {
         if word >> 16 <= now {
             return Self::Offline;

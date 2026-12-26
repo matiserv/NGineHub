@@ -1,7 +1,10 @@
 //! Wentylatorami NGineHub nie steruje. Sprawdza tylko, czy robi to FanControl,
 //! osobny darmowy program (<https://getfancontrol.com>).
 
-use std::path::{Path, PathBuf};
+#[cfg(any(test, windows))]
+use std::path::Path;
+#[cfg(windows)]
+use std::path::PathBuf;
 
 pub const SITE: &str = "https://getfancontrol.com/";
 
@@ -14,6 +17,7 @@ pub enum FanControl {
 
 /// Wersja z archiwum nie ma wpisu na liście programów, więc szukamy procesu
 /// i skrótu w menu Start.
+#[cfg(windows)]
 pub fn detect() -> FanControl {
     let running = crate::process::list().is_ok_and(|all| {
         all.iter()
@@ -26,6 +30,12 @@ pub fn detect() -> FanControl {
     state(running, menus.iter().flatten().map(PathBuf::as_path))
 }
 
+#[cfg(target_os = "linux")]
+pub fn detect() -> FanControl {
+    FanControl::Missing
+}
+
+#[cfg(any(test, windows))]
 fn state<'a>(running: bool, mut menus: impl Iterator<Item = &'a Path>) -> FanControl {
     let shortcut = |menu: &Path| {
         ["FanControl.lnk", "Fan Control.lnk"].iter().any(|name| {

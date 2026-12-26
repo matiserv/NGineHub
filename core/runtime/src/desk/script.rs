@@ -14,13 +14,11 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
 
-#[cfg(windows)]
 mod check;
 mod compile;
 mod library;
 mod run;
 
-#[cfg(windows)]
 pub use check::check;
 pub use library::{EXAMPLES, Entry, Library};
 

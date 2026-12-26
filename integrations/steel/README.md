@@ -1,283 +1,256 @@
 # SteelNgine
 
-Integracja NGineHub dla słuchawek, myszy, klawiatur, podkładek, mikrofonów i głośników SteelSeries.
-Mikrofon może być dowolny. W hubie wybierz **SteelNgine**.
+The NGineHub integration for SteelSeries headsets, mice, keyboards, mouse pads, microphones, and speakers.
+The audio module also works with microphones from other manufacturers. Select **SteelNgine** in the hub.
 
-Do uruchomienia integracji osobno służą te same pliki wydania Windows.
+The same Windows release files are used to run the integration separately.
 
-- `steelngine.exe` otwiera okno z ustawieniami i włącza silnik.
-- `steelngine-engine.exe` pracuje w tle i ma ikonę w zasobniku. Obsługuje pokrętło, mikrofon,
-  światła, ekrany i makra, także po zamknięciu okna.
-- `steelngine_effect.dll` zawiera dwa nieobowiązkowe efekty Windows — osobne
-  korektory Gry i Czatu oraz czysty głos w mikrofonie.
+- `steelngine.exe` starts `nginehub.exe --only steelngine` in a separate window and enables the engine.
+- `steelngine-engine.exe` runs in the background and has an icon in the tray. It handles the knob, microphone,
+  lighting, screens, and macros, even after closing the window.
+- `steelngine_effect.dll` contains two optional Windows effects for separate Game and Chat equalizers and microphone noise reduction.
 
-Ustawienia obu trybów leżą obok programu w `steelngine.json`. Starszy plik
-`ustawienia.json` jest odczytywany przy migracji, jeśli zawiera sekcje
-`channels` i `mic` właściwe dla SteelNgine.
+Settings for both modes are located next to the app in `steelngine.json`. The older file
+`ustawienia.json` is read during migration if it contains the `channels` and `mic` sections specific to SteelNgine.
 
-## Pierwsze kroki
+## First steps
 
-1. Zamknij SteelSeries GG i wyłącz jego autostart. Oba programy sterują tymi samymi
-   urządzeniami.
-2. W Discordzie wybierz słuchawki jako wyjście. Urządzenia Sonara zniknęły razem z GG.
-3. Zakładka **Miks**: kręć pokrętłem na słuchawkach. Przy każdym programie wybierasz Grę albo
-   Czat i jego własną głośność.
-4. Zakładka **Program**: „Osobne korektory bez opóźnienia” włącza osobny kształt dla Gry i Czatu.
-5. Zakładka **Mikrofon**: „Czysty głos prosto w mikrofonie” sprawia, że Discord i każdy inny
-   program słyszy oczyszczony głos z Twojego zwykłego mikrofonu. W Discordzie wyłącz Krisp.
-   Możesz też użyć wirtualnego kabla, o czym niżej.
+1. Close SteelSeries GG and disable its automatic startup. Both apps control the same devices.
+2. Select your headset as the output in Discord. Sonar outputs disappear when GG closes.
+3. Enable **Audio module** in the **Mixer** tab. Assign each app to Game or Chat, set its volume and try the headset dial.
+4. In the **App** tab, enable **Separate EQs without added latency** for separate Game and Chat curves.
+5. On the **Microphone** tab, enable processing on the mic so other apps receive clean audio from your usual input. Disable Krisp in Discord. You can also use a virtual cable as described below.
 
-## Drogi dźwięku i opóźnienie
+## Audio Paths and Latency
 
-| | Prosto w słuchawki | Prosto, z efektem w Windows | Przez wirtualny kabel |
+| | Directly to Headset | Directly, with Windows effect | Via virtual cable |
 |---|---|---|---|
-| Dodane opóźnienie | 0 ms | 0 ms | około 29 ms (zmierzone) |
-| ChatMix | tak | tak | tak |
-| Korektor | w słuchawkach, wspólny | osobny dla Gry i Czatu | osobny dla Gry i Czatu |
-| Oczyszczanie głosu rozmówców | nie | nie | tak |
-| Wymaga | niczego | zgody administratora | sterownika kabla |
+| Added latency | 0 ms | 0 ms | approx 29 ms (measured) |
+| ChatMix | yes | yes | yes |
+| Equalizer | on headset, shared | separate for Game and Chat | separate for Game and Chat |
+| Clean up incoming voices | no | no | yes |
+| Requires | nothing | administrator consent | cable driver |
 
-Domyślna jest pierwsza. Gra i Czat wybierają drogę niezależnie od siebie. Bufory samego kabla nie
-wydłużają drogi Gry i Czatu, bo silnik zbiera dźwięk już na jego wejściu.
+Direct output is the default. You can choose different paths for Game and Chat. The cable's own buffers do not
+extend the Game and Chat path because the engine collects the audio at its input.
 
-### Efekt w Windows
+### Windows Effect
 
-Windows wczytuje `steelngine_effect.dll` do własnego silnika dźwięku i woła go osobno dla
-każdego strumienia, zanim je zmiesza. Efekt nie ma żadnego bufora, więc nie dodaje opóźnienia.
+Windows loads `steelngine_effect.dll` into its own audio engine and calls it separately for
+each stream before mixing them. The effect has no buffer, so it does not add latency.
 
-- Efekt nie wie, z którego programu jest strumień. Silnik rozpoznaje to po poziomach: miernik
-  programu w Windows pokazuje dokładnie, co do bitu, szczyt jednej z ostatnich porcji jego
-  strumienia. Wystarczą trzy trafienia, a do tego czasu strumień gra bez korektora.
-- Efekty Microsoftu, które już są w słuchawkach, działają dalej wewnątrz naszego.
-- Gdy silnik nie działa, dźwięk przechodzi bez zmian.
-- Włączenie kopiuje bibliotekę do `Program Files\SteelNgine`, zakłada plik wymiany w
-  `ProgramData\SteelNgine`, zmienia jeden wpis efektów słuchawek i na kilka sekund zatrzymuje
-  usługę dźwięku. Wyłączenie cofa to wszystko.
-- Windows może odmówić wczytania biblioteki. Program pozostawia ochronę AudioDG włączoną.
-  Możesz wtedy korzystać z bezpośredniego wyjścia albo osobno zainstalowanego kabla.
-- Instalacja wymaga zgody administratora i przypisuje dostęp do wymiany danych kontu,
-  które uruchomiło instalator efektu. Po przejściu ze starszej wersji wyłącz i ponownie
-  włącz efekty, aby zaktualizować systemową kopię biblioteki i uprawnienia.
+- The effect does not know which program the stream is from. The engine recognizes this by levels: the
+program's meter in Windows shows exactly, down to the bit, the peak of one of the last portions of its
+stream. Three hits are enough, and until then, the stream plays without a equalizer.
+- Microsoft effects already in the headset continue to work inside ours.
+- When the engine is not running, the audio passes unchanged.
+- Enabling copies the library to `Program Files\SteelNgine`, creates a shared file in
+`ProgramData\SteelNgine`, changes one headset effect entry, and temporarily stops
+the audio service. Disabling reverses all of this.
+- Windows may refuse to load the library. The app keeps AudioDG protection enabled.
+You can then use direct output or a separately installed cable.
+- Installation requires administrator consent and grants access to the shared data to the account
+that ran the effect installer. After upgrading from an older version, disable and re-enable the effects to update the system copy of the library and permissions.
 
-### Czysty głos w mikrofonie
+### Microphone noise reduction
 
-Ten sam plik wpięty w mikrofon oddaje głos silnikowi i odbiera go oczyszczony o jedną porcję
-później, czyli po 10 ms. Czas samego modelu dochodzi tak samo jak przy kablu.
+The same DLL can send microphone audio to the engine and receive the processed audio one block later (10 ms). The model adds the same processing time as in cable mode.
 
-- Dzieje się to raz, zanim Windows rozda dźwięk programom, więc czysty głos słyszą wszystkie.
-- Gdy silnik nie działa, mikrofon działa zwyczajnie, bez oczyszczania i bez wyciszenia w programie.
-- Głos idzie przez pamięć wspólną i nie jest nigdzie zapisywany.
-- Efekt przeszedł testy we własnym procesie. **W prawdziwym mikrofonie nie był jeszcze włączany.**
+- This happens once before Windows distributes the audio to programs, so everyone hears the clean voice.
+- When the engine is not running, the microphone works normally, without cleaning or muting in the app.
+- The voice goes through shared memory and is not saved anywhere.
+- The effect has passed tests in its own process. **It still needs testing with a physical microphone.**
 
-### Wirtualne kable
+### Virtual Cables
 
-Zakładka **Miks**, ramka „Wirtualne kable”, pokazuje kable w systemie. Każdemu nadajesz rolę (Gra,
-Czat albo Mikrofon), a program podaje nazwę, którą trzeba wybrać w Discordzie lub w grze.
-Rozpoznawane są [VB-CABLE](https://vb-audio.com/Cable/), jego pary A+B i C+D oraz AudioRelay.
+The **Mixer** tab, "Virtual cables" section, shows cables in the system. You assign a role (Game,
+Chat, or Microphone) to each, and the app provides a name that must be selected in Discord or the game.
+[VB-CABLE](https://vb-audio.com/Cable/), its pairs A+B and C+D, and AudioRelay are recognized.
 
-Kabel jest potrzebny tylko do oczyszczania głosów rozmówców i do nagrywania osobnych ścieżek. Do
-czystego głosu wystarczy efekt w mikrofonie.
+Use the cable to clean up incoming voices or record separate tracks. For your own voice, the microphone effect is sufficient.
 
-Sterowniki kabli instaluje się osobno. Przycisk w zakładce **Miks** otwiera stronę
-VB-Audio, gdzie znajdziesz pakiet i [warunki jego używania](https://vb-audio.com/Services/licensing.htm).
+Cable drivers are installed separately. The **Mixer** tab button opens the VB-Audio page, where you will find the package and [its terms of use](https://vb-audio.com/Services/licensing.htm).
 
-## Urządzenia
+## Devices
 
-Pierwotna wersja SteelNgine oznaczała jako sprawdzone na sprzęcie **Arctis Nova Pro
-Wireless** (`1038:12E0`), **Rival 5** (`1038:183C`) i **Apex 7 TKL** (`1038:1618`).
-Polecenia pozostałych modeli pochodzą z dokumentacji społeczności. Zobacz
-[zakres przeglądu integracji](../../docs/review-steel.md).
+The original version of SteelNgine listed **Arctis Nova Pro
+Wireless** (`1038:12E0`), **Rival 5** (`1038:183C`), and **Apex 7 TKL** (`1038:1618`) as hardware-tested.
+Commands for other models come from community documentation. See
+[integration review scope](../../docs/review-steel.md).
 
-Ustawienia są na wspólnych kartach, takich samych jak w innych integracjach. Program najpierw
-odczytuje urządzenie, a zmiany wysyła dopiero po kliknięciu przycisku zapisu. Karta mówi, czy
-ustawienia zostaną w urządzeniu, czy tylko do odłączenia, oraz których wartości urządzenie nie
-podaje. Dla takich wartości program pokazuje to, co sam ostatnio zapisał w tym egzemplarzu.
+SteelNgine uses the same settings tabs as other integrations. It reads the device before making changes and writes only when you click Save. The tab explains which settings persist after disconnection. For values the device cannot report, it shows the last value written to this particular unit.
 
-- Bez kliknięcia zapisu program nie zmienia ustawień. Światła i ekrany modeli niesprawdzonych
-  włączasz osobno albo raz dla wszystkich: zakładka **Program**, „Steruj nowymi modelami od razu”.
-- Pokrętło ChatMix program przejmuje tylko przy włączonym module Audio. Po powrocie słuchawek przejmuje je ponownie.
-- Urządzeniom, których nie zna, nie wysyła niczego. Widać je w zakładce **Program**.
+- Enable lighting and screens individually for unverified models or use **App → Control new models automatically**.
+- SteelNgine takes control of the ChatMix dial only when the Audio module is on. It takes control again when the headset reconnects.
+- Unknown devices appear on the **App** tab. SteelNgine sends no commands to them.
 
-- **Słuchawki (56):** Arctis 1 Wireless, Arctis 1 Wireless Cyberpunk 2077, Arctis 1 Wireless
-  Xbox, Arctis 1 Wireless Xbox Cyberpunk 2077, Arctis 5, Arctis 5 (2018), Arctis 5 Dota 2,
-  Arctis 5 PUBG, Arctis 7, Arctis 7 (2019), Arctis 7+, Arctis 7+ Destiny 2, Arctis 7P, Arctis
-  7P+, Arctis 7X, Arctis 7X+, Arctis 9, Arctis 9 (nowsza), Arctis GameBuds, Arctis GameBuds X,
-  Arctis Nova 3, Arctis Nova 3P Wireless, Arctis Nova 3X Wireless, Arctis Nova 4, Arctis Nova
-  4X, Arctis Nova 5, Arctis Nova 5X, Arctis Nova 5X White, Arctis Nova 7, Arctis Nova 7 Diablo
-  IV, Arctis Nova 7 Gen 2, Arctis Nova 7 WoW, Arctis Nova 7P, Arctis Nova 7P Gen 2, Arctis Nova
-  7X, Arctis Nova 7X Gen 2, Arctis Nova 7X White, Arctis Nova Elite, Arctis Nova Elite SNG,
-  Arctis Nova Pro, Arctis Nova Pro Omni, Arctis Nova Pro Wireless, Arctis Nova Pro Wireless X,
-  Arctis Nova Pro Wireless X White, Arctis Nova Pro Xbox, Arctis Pro, Arctis Pro + GameDAC,
-  Arctis Pro Wireless, Dell Performance AE2, Diablo III, Siberia 150, Siberia 350, Siberia
-  [RAW] Prism, Siberia v2 Frost Blue, Siberia v3 Prism, The Sims 4.
-- **Myszy (71):** Aerox 3, Aerox 3 Wireless, Aerox 3 Wireless CS2 Dragon Lore Edition, Aerox 3
-  Wireless Gen 2, Aerox 5, Aerox 5 Wireless, Aerox 5 Wireless Destiny 2 Edition, Aerox 5
-  Wireless Diablo IV Edition, Aerox 9 Wireless, Aerox 9 Wireless WOW Edition, Kana v2, Kinzu
-  v2, Prime, Prime CS:GO Neo Noir Edition, Prime Mini, Prime Mini Wireless, Prime Rainbow 6
-  Siege Black Ice Edition, Prime Wireless, Prime+, Rival, Rival 100, Rival 100 (Dell China),
-  Rival 100 Dota 2 Edition (Lenovo), Rival 100 Dota 2 Edition (retail), Rival 100 PC Bang,
-  Rival 105, Rival 106, Rival 110, Rival 3, Rival 3 (firmware v0.37.0.0), Rival 3 Gen 2, Rival
-  3 Wireless, Rival 3 Wireless Gen 2, Rival 300, Rival 300 Acer Predator Edition, Rival 300
-  CS:GO Fade Edition, Rival 300 CS:GO Fade Edition (stm32), Rival 300 CS:GO Hyper Beast
-  Edition, Rival 300 Evil Geniuses Edition, Rival 300 Fallout 4 Edition, Rival 300 HP OMEN
-  Edition, Rival 300S, Rival 310, Rival 310 CS:GO Howl Edition, Rival 310 PUBG Edition, Rival
-  5, Rival 5 Destiny Edition, Rival 50 MSI, Rival 500, Rival 600, Rival 600 Dota 2 Edition,
-  Rival 650 Wireless, Rival 700, Rival 710, Rival 95, Rival 95 MSI Edition, Rival 95 PC Bang,
-  Rival Dota 2 Edition, Sensei 310, Sensei TEN, Sensei TEN CS:GO Neon Rider Edition, Sensei
-  Wireless, Sensei [RAW], Sensei [RAW] CoD Black Ops II Edition, Sensei [RAW] Diablo III
-  Edition, Sensei [RAW] Guild Wars 2 Edition, Sensei [RAW] Heroes of the Storm Edition, Sensei
-  [RAW] Optical RGB, Sensei [RAW] Optical v2, Sensei [RAW] World of Tanks Edition, The Sims 4.
-- **Klawiatury (37):** Apex (2014), Apex 100, Apex 150, Apex 3, Apex 3 TKL, Apex 300, Apex 350,
-  Apex 5, Apex 5 (2024), Apex 7, Apex 7 (2024), Apex 7 TKL, Apex 9 Mini, Apex 9 TKL, Apex M400,
-  Apex M500, Apex M500 Evil Geniuses, Apex M650, Apex M750, Apex M750 TKL, Apex M750 TKL PUBG,
-  Apex M800, Apex M800 Dota 2, Apex M800 Dota 2 2015, Apex Pro, Apex Pro Gen 3, Apex Pro Mini,
-  Apex Pro Mini Gen 3, Apex Pro Mini Wireless, Apex Pro TKL, Apex Pro TKL 2023, Apex Pro TKL
-  Gen 3, Apex Pro TKL Wireless 2023, Apex Pro TKL Wireless Gen 3, Apex [RAW], Guild Wars 2,
-  OMEN Keyboard.
-- **Podkładki (11):** QcK Prism, QcK Prism Cloth 3XL, QcK Prism Cloth 4XL, QcK Prism Cloth 5XL,
-  QcK Prism Cloth Dota 2, QcK Prism Cloth M, QcK Prism Cloth XL, QcK Prism Cloth XL Destiny,
-  QcK Prism Cloth XL Destiny 2 Lightfall, QcK Prism Cloth XL Neo Noir, QcK Prism Cloth XL Neon
-  Rider.
-- **Mikrofony i głośniki (4):** Alias, Alias Pro, Arena 7, Arena 9.
+### Device list
 
-Co potrafi dany model, zależy od niego. Okno pokazuje tylko to, co jest dostępne:
+- **Headsets (56):** Arctis 1 Wireless, Arctis 1 Wireless Cyberpunk 2077, Arctis 1 Wireless Xbox, Arctis 1
+  Wireless Xbox Cyberpunk 2077, Arctis 5, Arctis 5 (2018), Arctis 5 Dota 2, Arctis 5 PUBG, Arctis 7, Arctis 7
+  (2019), Arctis 7+, Arctis 7+ Destiny 2, Arctis 7P, Arctis 7P+, Arctis 7X, Arctis 7X+, Arctis 9, Arctis 9
+  (newer), Arctis GameBuds, Arctis GameBuds X, Arctis Nova 3, Arctis Nova 3P Wireless, Arctis Nova 3X
+  Wireless, Arctis Nova 4, Arctis Nova 4X, Arctis Nova 5, Arctis Nova 5X, Arctis Nova 5X White, Arctis Nova 7,
+  Arctis Nova 7 Diablo IV, Arctis Nova 7 Gen 2, Arctis Nova 7 WoW, Arctis Nova 7P, Arctis Nova 7P Gen 2,
+  Arctis Nova 7X, Arctis Nova 7X Gen 2, Arctis Nova 7X White, Arctis Nova Elite, Arctis Nova Elite SNG, Arctis
+  Nova Pro, Arctis Nova Pro Omni, Arctis Nova Pro Wireless, Arctis Nova Pro Wireless X, Arctis Nova Pro
+  Wireless X White, Arctis Nova Pro Xbox, Arctis Pro, Arctis Pro + GameDAC, Arctis Pro Wireless, Dell
+  Performance AE2, Diablo III, Siberia 150, Siberia 350, Siberia [RAW] Prism, Siberia v2 Frost Blue, Siberia
+  v3 Prism, The Sims 4.
+- **Mice (71):** Aerox 3, Aerox 3 Wireless, Aerox 3 Wireless CS2 Dragon Lore Edition, Aerox 3 Wireless Gen 2,
+  Aerox 5, Aerox 5 Wireless, Aerox 5 Wireless Destiny 2 Edition, Aerox 5 Wireless Diablo IV Edition, Aerox 9
+  Wireless, Aerox 9 Wireless WOW Edition, Kana v2, Kinzu v2, Prime, Prime CS:GO Neo Noir Edition, Prime Mini,
+  Prime Mini Wireless, Prime Rainbow 6 Siege Black Ice Edition, Prime Wireless, Prime+, Rival, Rival 100,
+  Rival 100 (Dell China), Rival 100 Dota 2 Edition (Lenovo), Rival 100 Dota 2 Edition (retail), Rival 100 PC
+  Bang, Rival 105, Rival 106, Rival 110, Rival 3, Rival 3 (firmware v0.37.0.0), Rival 3 Gen 2, Rival 3
+  Wireless, Rival 3 Wireless Gen 2, Rival 300, Rival 300 Acer Predator Edition, Rival 300 CS:GO Fade Edition,
+  Rival 300 CS:GO Fade Edition (stm32), Rival 300 CS:GO Hyper Beast Edition, Rival 300 Evil Geniuses Edition,
+  Rival 300 Fallout 4 Edition, Rival 300 HP OMEN Edition, Rival 300S, Rival 310, Rival 310 CS:GO Howl Edition,
+  Rival 310 PUBG Edition, Rival 5, Rival 5 Destiny Edition, Rival 50 MSI, Rival 500, Rival 600, Rival 600 Dota
+  2 Edition, Rival 650 Wireless, Rival 700, Rival 710, Rival 95, Rival 95 MSI Edition, Rival 95 PC Bang, Rival
+  Dota 2 Edition, Sensei 310, Sensei TEN, Sensei TEN CS:GO Neon Rider Edition, Sensei Wireless, Sensei [RAW],
+  Sensei [RAW] CoD Black Ops II Edition, Sensei [RAW] Diablo III Edition, Sensei [RAW] Guild Wars 2 Edition,
+  Sensei [RAW] Heroes of the Storm Edition, Sensei [RAW] Optical RGB, Sensei [RAW] Optical v2, Sensei [RAW]
+  World of Tanks Edition, The Sims 4.
+- **Keyboards (37):** Apex (2014), Apex 100, Apex 150, Apex 3, Apex 3 TKL, Apex 300, Apex 350, Apex 5, Apex 5
+  (2024), Apex 7, Apex 7 (2024), Apex 7 TKL, Apex 9 Mini, Apex 9 TKL, Apex M400, Apex M500, Apex M500 Evil
+  Geniuses, Apex M650, Apex M750, Apex M750 TKL, Apex M750 TKL PUBG, Apex M800, Apex M800 Dota 2, Apex M800
+  Dota 2 2015, Apex Pro, Apex Pro Gen 3, Apex Pro Mini, Apex Pro Mini Gen 3, Apex Pro Mini Wireless, Apex Pro
+  TKL, Apex Pro TKL 2023, Apex Pro TKL Gen 3, Apex Pro TKL Wireless 2023, Apex Pro TKL Wireless Gen 3, Apex
+  [RAW], Guild Wars 2, OMEN Keyboard.
+- **mouse pads (11):** QcK Prism, QcK Prism Cloth 3XL, QcK Prism Cloth 4XL, QcK Prism Cloth 5XL, QcK Prism
+  Cloth Dota 2, QcK Prism Cloth M, QcK Prism Cloth XL, QcK Prism Cloth XL Destiny, QcK Prism Cloth XL Destiny
+  2 Lightfall, QcK Prism Cloth XL Neo Noir, QcK Prism Cloth XL Neon Rider.
+- **Microphones and Speakers (4):** Alias, Alias Pro, Arena 7, Arena 9.
 
-| Rodzaj | Ustawienia | Gdzie zostają |
+### Settings by device family
+
+The window only shows the settings available on the selected model.
+
+| Type | Settings | Location |
 |---|---|---|
-| Myszy | czułość, odświeżanie, przyciski, usypianie i przygaszanie, bateria | w myszy (76 wariantów); Sensei Wireless i obie Sensei [RAW] Optical do odłączenia; Aerox 3 Wireless Gen 2 w myszy tylko przez kabel |
-| Apex 5 i 7 | przygaszanie, pięć profili, w Apex 7 także Rapid Tap | w czynnym profilu klawiatury |
-| Apex Pro, Pro TKL i Pro Gen 3 | punkt zadziałania, Rapid Trigger, Rapid Tap, przygaszanie, profile | w czynnym profilu, tylko oprogramowanie 4.16 |
-| Nowsze Apex Pro TKL i Mini | punkt zadziałania, Rapid Trigger, Rapid Tap, bateria | do odłączenia |
-| Starsze Apex | jasność, odświeżanie | w klawiaturze, z wyjątkiem Apex 3 TKL, 9, M650 i M750 |
-| Słuchawki | własny głos, mikrofon, wyłączanie, dioda, ogranicznik, Bluetooth, redukcja hałasu, korektor, bateria – zależnie od modelu | w słuchawkach albo w stacji, jeśli model zna polecenie zapisu |
-| Podkładki | jasność | tylko QcK Prism (twarda) zapisuje ją w sobie |
-| Alias, Arena | mikrofon i odsłuch albo głośniki i korektor | zależnie od modelu, opisuje to karta |
+| Mice | sensitivity, polling rate, buttons, sleep and dim, battery | in the mouse (76 variants); Sensei Wireless and both Sensei [RAW] Optical variants until disconnected; Aerox 3 Wireless Gen 2 in the mouse only over a wired connection |
+| Apex 5 and 7 | dimming, five profiles, also Rapid Tap in Apex 7 | in the active keyboard profile |
+| Apex Pro, Pro TKL and Pro Gen 3 | actuation point, Rapid Trigger, Rapid Tap, dimming, profiles | in the active profile, only with firmware 4.16 |
+| Newer Apex Pro TKL and Mini | actuation point, Rapid Trigger, Rapid Tap, battery | until disconnected |
+| Older Apex | brightness, polling rate | in the keyboard, except for Apex 3 TKL, 9, M650 and M750 |
+| Headsets | sidetone, microphone, auto-off, indicator LED, limiter, Bluetooth, noise reduction, equalizer, battery – depending on the model | in the headset or base station, if the model supports saving |
+| Mouse pads | brightness | only QcK Prism (hard) saves it internally |
+| Alias, Arena | microphone and monitoring or speakers and equalizer | depending on the model, described on the card |
 
-Pokrętło ChatMix działa w Nova Pro, Pro Omni, Elite, Nova 3 Wireless, 4, 5, 7 oraz Arctis 7+.
-W Arctis 7 i 9 miesza dźwięk samo, w nadajniku, więc program go nie używa. Czego nie ma i dlaczego,
-opisuje [przegląd integracji](../../docs/review-steel.md#czego-nie-dodano).
+The ChatMix knob works on Nova Pro, Pro Omni, Elite, Nova 3 Wireless, 4, 5, 7 and Arctis 7+.
+The Arctis 7 and 9 mix audio in the transmitter and handle the dial themselves. See [unsupported features](../../docs/review-steel.md#unsupported-features).
 
-Dane myszy pochodzą z projektu [rivalcfg](https://github.com/flozz/rivalcfg) (WTFPL), a test
-porównuje pakiety z jego pakietami. Wiedza o reszcie pochodzi z projektów
+Mouse data comes from the [rivalcfg](https://github.com/flozz/rivalcfg) project (WTFPL), and the test
+compares packets with its packets. Knowledge of the rest comes from the projects
 [HeadsetControl](https://github.com/Sapd/HeadsetControl),
 [Linux-Arctis-Manager](https://github.com/elegos/Linux-Arctis-Manager),
-[OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB) i
-[apex-tux](https://github.com/not-jan/apex-tux); kod jest napisany od nowa. Tabele przełączników
-magnetycznych pochodzą z projektu [steelmc](https://github.com/milescoviello/steelmc) na
-[licencji MIT](core/data/switches-LICENSE.txt).
+[OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB) and
+[apex-tux](https://github.com/not-jan/apex-tux); we wrote the implementation independently. The magnetic switch tables come from the [steelmc](https://github.com/milescoviello/steelmc) project on the
+[MIT license](core/data/switches-LICENSE.txt).
 
-## Światła
+## Lighting
 
-Efekty, malowanie stref i klawiszy, podgląd i zapis są takie same jak w każdym urządzeniu
-w NGineHub, a silnik wysyła gotowe kolory do klawiatury, myszy i podkładki. Podgląd pokazuje
-klatkę, którą urządzenie właśnie przyjęło. Pierwszeństwo mają kolejno: gra, wspólne RGB huba,
-własny wygląd urządzenia i jego efekt fabryczny. Profil gry może mieć osobny efekt klawiatury.
-Słuchawki dostają tylko nieruchome kolory, bo każda zmiana może trafiać do ich pamięci.
+Effects, zone and key painting, preview, and save are the same as in any device
+in NGineHub, and the engine sends ready colors to the keyboard, mouse, and mouse pad. The preview shows
+the frame the device just received. Priority is given in order: game, shared RGB hub,
+device's own appearance and its factory effect. The game profile can have a separate keyboard effect.
+Headsets only receive static colors because every change might reach their memory.
 
-Do wyboru są 33 efekty w czterech grupach:
+The [device effect catalog](../../core/runtime/src/config.rs) has four groups. The choices depend on the device.
 
-- **Spokojne:** stałe, przejście, oddech, zmiana kolorów, bicie serca, zorza, lawa, morze, plazma.
-- **W ruchu:** tęcza, fala, pasy, kometa, skaner, wir, radar, ogień, gwiazdy, deszcz, burza.
-- **Po naciśnięciu:** reakcja, kręgi, krzyż, tempo pisania, mapa używania. Mysz reaguje też na
-  własne przyciski.
-- **Do muzyki:** widmo, pasma, głośność, rytm basu, uderzenia basu, iskry.
+- **Calm** includes the factory setting, off, solid, gradient, breathing, color cycle, heartbeat, aurora, lava, sea, plasma.
+- **Motion** includes rainbow, wave, stripes, comet, scanner, vortex, radar, fire, stars, rain, storm.
+- **On keypress** includes reactive lighting, desk effects, ripples, cross, typing speed and a heat map. The mouse also reacts to
+  its own buttons.
+- **Music** includes spectrum, bands, volume, bass rhythm, bass hits, sparks.
 
-Do tego wybierasz własne dwa kolory albo jeden z dziewięciu zestawów, kierunek i wielkość
-wzoru, tempo i jasność. Efekty reagujące na klawisze pytają Windows tylko o to, czy klawisz jest
-teraz wciśnięty. Mapa używania żyje w pamięci programu i znika po jego zamknięciu.
+Additionally, you can choose two custom colors or one of nine sets, pattern direction and size,
+speed, and brightness. Effects reacting to keys only ask Windows if the key is currently pressed. The heat map lives in the app's memory and disappears after closing.
 
-Błyski całej klawiatury w efektach bez muzyki mieszczą się w trzech na sekundę. Efekty do muzyki
-idą za dźwiękiem, więc tego nie obiecują.
+All keyboard flashes in music-free effects are limited to three per second. Music effects follow the audio, so this is not guaranteed.
 
-## Ekrany OLED
+## OLED Screens
 
-Na każdym ekranie układasz własne strony z 20 rodzajów elementów: godzina, data, zegar ze
-wskazówkami, zegar binarny, napis, tytuł, wykonawca, postęp i czas utworu, liczba, pasek,
-pierścień, wykres, bateria, widmo dźwięku, animacja, obraz lub GIF, ikona, ramka i linia. Możesz
-zacząć od jednego z 26 szablonów. Zmiany od razu widać na urządzeniu.
+On every screen, we arrange our own pages with 20 types of elements: time, date, analog clock,
+digital clock, text, title, artist, progress and track time, number, bar,
+ring, chart, battery, audio spectrum, animation, image or GIF, icon, frame, and line. You can start with one of 26 templates. Changes are immediately visible on the device.
 
-Strzałki przesuwają element o piksel, z Shift o osiem. Delete usuwa, Ctrl+D powiela, Ctrl+Z cofa.
+Arrows move the element by one pixel, and Shift moves it by eight. Delete removes, Ctrl+D duplicates, Ctrl+Z undoes.
 
-Ruch na ekranach:
+You can animate individual elements and whole pages.
 
-- **Animacja** to element jak każdy inny: kot stukający razem z Tobą w klawisze, oczy, Matrix,
-  gwiazdy, śnieg, deszcz, ogień, plazma, fale, tunel, kostka, gra w życie, fajerwerki, akwarium,
-  pong, kardiogram i skaczący zegar.
-- **Ruch** można dodać do dowolnego elementu: miganie, kołysanie, unoszenie, falowanie,
-  odsłanianie, zakłócenia albo skok na basie.
-- **Przejście między stronami:** przesunięcie, wjazd z dołu, zasłona, żaluzje, rozsypanie, koło.
-- **Wygaszacz:** gdy nikogo nie ma, ekran gaśnie albo pokazuje wybraną animację. Zgaszony ekran
-  zużywa się najwolniej.
+- **Animation** is an element like any other: a cat tapping along with you on the keys, eyes, Matrix,
+  stars, snow, rain, fire, plasma, waves, tunnel, cube, Game of Life, fireworks, aquarium,
+  pong, cardiogram, and jumping clock.
+- **Movement** can be added to any element: blinking, swaying, lifting, waving,
+  revealing, glitches, or bass jumping.
+- **Page Transition:** slide, bottom entry, curtain, blinds, scatter, circle.
+- **Dimmer:** when no one is present, the screen dims or shows a selected animation. A dimmed screen
+  consumes the least power.
 
-## Oczyszczanie głosu
+## Voice Cleaning
 
-Model AI pracuje tylko wtedy, gdy jakiś program słucha mikrofonu i coś w nim słychać. Mikrofon
-wyciszony własnym przyciskiem oddaje same zera, więc po sekundzie model odpoczywa.
+The AI model only runs when some program is listening to the microphone and detecting sound. The microphone, when muted by its own button, outputs only zeros, so the model rests after one second.
 
-- **DeepFilterNet3** jest wbudowany i liczy na procesorze. Dodaje około 10 ms.
-- **NVIDIA** wymaga osobnej instalacji NVIDIA Audio Effects SDK z modelami 48 kHz. Pobierz go ze
-  [strony NVIDIA](https://www.nvidia.com/en-us/geforce/broadcasting/broadcast-sdk/resources/) w wersji dla
-  swojej serii GeForce RTX. Plik z „ARM64” w nazwie jest dla NVIDIA RTX Spark i tu nie zadziała. Folder
-  wskazuje się w zakładce Mikrofon. Ta część powstała według dokumentacji i **nie była jeszcze uruchomiona**
-  z prawdziwą biblioteką. Gdy zawiedzie, silnik sam wraca do DeepFilterNet3.
+- **DeepFilterNet3** is built-in and runs on the processor. It adds about 10 ms.
+- **NVIDIA** requires a separate installation of the NVIDIA Audio Effects SDK with 48 kHz models. Download it from the
+  [NVIDIA website](https://www.nvidia.com/en-us/geforce/broadcasting/broadcast-sdk/resources/) for your GeForce RTX series. The file named "ARM64" is for NVIDIA RTX Spark and will not work here. Choose the SDK folder on the Microphone tab. This part was created according to the documentation and **has not yet been run**
+  with the actual library. If it fails, the engine automatically reverts to DeepFilterNet3.
 
-Silnik włącza mikrofon tylko wtedy, gdy wybrano kabel, włączono odsłuch albo otwarte jest okno
-programu. Bez kabla wyciszenie w programie wycisza prawdziwy mikrofon w Windows.
+The engine enables the microphone only when a cable is selected, monitoring is enabled, or the app window is open. Without a cable, the mute in the app mutes the actual microphone in Windows.
 
-## Czego program nie zmienia bez pytania
+## What the app does not change without asking
 
-Mysz, światła, ekrany i domyślne urządzenia Windows są nietknięte, dopóki ich nie włączysz.
-Po zamknięciu silnika głośności programów, ekran stacji i światła klawiatury wracają do
-poprzedniego stanu. Głośności są też zapisane w `glosnosci.json` na wypadek awarii.
+The mouse, lighting, screens, and default Windows devices remain untouched until you enable them.
+Closing the engine restores per-app volumes, the base station screen and keyboard lighting. Volumes are also saved in `glosnosci.json` in case of failure.
 
-## Znane ograniczenia
+## Known limitations
 
-- Gdy program nagle się zamknie, przyczyna trafia do pliku `steelngine.awaria.txt` albo
-  `steelngine-engine.awaria.txt` obok niego.
-- Efekty świetlne rysuje silnik na żywo, więc po jego zamknięciu urządzenia wracają do efektów
-  z własnej pamięci. Mysz robi to dopiero po ponownym podłączeniu.
-- Makro działa, gdy silnik działa, i nie uruchomi się z wciśniętym Shift, Ctrl lub Alt.
-- Ikony GameSense nie są rysowane, a zamiast pełnego języka GoLisp działają tylko odwołania
-  do pól zdarzenia.
+- If the app closes suddenly, the cause is written to `steelngine.awaria.txt` or
+  `steelngine-engine.awaria.txt` next to it.
+- The engine draws lighting effects live, so upon closing, the devices return to effects
+  from their own memory. The mouse only does this after being reconnected.
+- Macros work only while the engine is running and will not trigger with Shift, Ctrl, or Alt pressed.
+- GameSense icons are not drawn; instead of the full GoLisp language, only references
+  to event fields work.
 
-## Budowanie
+## Building
 
-Uruchamiaj polecenia z głównego katalogu repozytorium NGineHub.
+Run commands from the main directory of the NGineHub repository.
 
 ```powershell
-cargo build --locked --release -p steelngine -p steelngine-engine -p steelngine-effect
+cargo build --locked --release -p nginehub -p launchers -p steelngine-engine -p steelngine-effect
 cargo test --locked -p steelngine-core -p steelngine-engine -p steelngine-effect -p steelngine
 cargo run --locked -p ngine-oled --example podglad -- podglad.png
 ```
 
-Ostatnie polecenie zapisuje podgląd szablonów ekranów w pliku PNG. Potrzebne są Rust
-i Visual Studio Build Tools. Gdy ścieżka do projektu jest bardzo długa,
-ustaw krótki `CARGO_TARGET_DIR`, bo linker zgłosi błąd LNK1104.
+The last command saves a PNG preview of the screen templates. Install Rust and Visual Studio Build Tools first. If the project path is very long, use a short `CARGO_TARGET_DIR` to avoid linker error LNK1104.
 
-| Folder | Zawartość |
+| Folder | Contents |
 |---|---|
-| `integrations/steel/core` | opisy modeli i komendy, ustawienia urządzeń, korektor i protokół komunikacji z silnikiem |
-| `integrations/steel/engine` | silnik działający w tle |
-| `integrations/steel/panel` | interfejs integracji w hubie i oddzielnym oknie |
-| `integrations/steel/effect` | korektor i czysty głos wewnątrz Windows |
-| `core/runtime` | współdzielone efekty, czas, klawisze, szum i opis ekranów w modułach `effects`, `moment`, `keys`, `noise` i `oled` |
-| `core/oled` | rysowanie stron ekranów dla okna i silnika |
-| `core/ui` | wspólne elementy interfejsu |
+| `integrations/steel/core` | model descriptions and commands, device settings, equalizer and engine protocol |
+| `integrations/steel/engine` | background running engine |
+| `integrations/steel/panel` | hub and separate window integration interface |
+| `integrations/steel/effect` | equalizer and microphone processing inside Windows |
+| `core/runtime` | shared effects, time, keys, noise, and screen descriptions in `effects`, `moment`, `keys`, `noise`, and `oled` modules |
+| `core/oled` | drawing screen pages for window and engine |
+| `core/ui` | shared interface elements |
 
-## Diagnostyka
+## Diagnostics
 
-Polecenia działają w wersji deweloperskiej (`cargo run -p steelngine-engine -- …`):
+Commands work in the development version (`cargo run -p steelngine-engine -- …`):
 
-| Polecenie | Działanie |
+| Command | Action |
 |---|---|
-| `--urzadzenia` | lista urządzeń dźwiękowych |
-| `--programy <wyjście>` | co gra na wyjściu i jak głośno |
-| `--sprzet` | podłączone urządzenia SteelSeries i ich kolekcje HID |
-| `--kable` | wirtualne kable i poziomy na obu końcach |
-| `--efekt <wyjście> <sekundy>` | poziomy programów i strumieni efektu |
-| `--opoznienie <kabel> <słuchawki>` | mierzy opóźnienie drogi przez kabel |
-| `--ton <wyjście> <sekundy> [poziom]` | gra cichy ton |
-| `--nagraj <mikrofon> <sekundy> <plik.wav>` | nagrywa próbkę |
-| `--glos <plik.wav> [folder SDK]` | czyści próbkę każdym silnikiem i mierzy czas |
-| `--odczyty` | muzyka, obciążenie komputera i czas bez ruchu |
-| `--quit` lub `--zakoncz` | zamyka działający silnik i czeka na zamknięcie połączenia do 10 sekund |
+| `--urzadzenia` | list of audio devices |
+| `--programy <output>` | what plays on the output and how loud |
+| `--sprzet` | connected SteelSeries devices and their HID collections |
+| `--kable` | virtual cables and levels on both ends |
+| `--efekt <output> <seconds>` | levels of programs and effect streams |
+| `--opoznienie <cable> <headset>` | measures delay through the cable |
+| `--ton <output> <seconds> [level]` | plays a quiet tone |
+| `--nagraj <microphone> <seconds> <file.wav>` | records a sample |
+| `--glos <file.wav> [SDK directory]` | cleans the sample with every engine and measures time |
+| `--odczyty` | music, computer load, and time without movement |
+| `--quit` or `--zakoncz` | closes the running engine and waits for connection closure for up to 10 seconds |

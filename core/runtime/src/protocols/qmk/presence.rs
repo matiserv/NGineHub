@@ -1,4 +1,4 @@
-//! Klawiatury z interfejsem QMK według Windows, bez otwierania ich.
+//! Klawiatury z interfejsem QMK według systemu, bez otwierania ich.
 
 /// Egzemplarze USB z kolekcją FF60, 61. Mają ją także urządzenia bez QMK, więc
 /// o tym, co to jest, rozstrzyga dopiero `keymap::identify`.
@@ -15,9 +15,19 @@ pub fn raw_hid_instances() -> Vec<String> {
     instances
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 pub fn raw_hid_instances() -> Vec<String> {
-    Vec::new()
+    crate::hid::with_api(true, |api| {
+        let mut ids: Vec<_> = api
+            .device_list()
+            .filter(|d| d.usage_page() == super::USAGE_PAGE && d.usage() == super::USAGE)
+            .filter_map(|d| crate::hid::usb_instance_for_hid(d.path().to_str().ok()?))
+            .collect();
+        ids.sort_unstable();
+        ids.dedup();
+        Ok(ids)
+    })
+    .unwrap_or_default()
 }
 
 /// Lista tekstów zakończonych zerami, dokładnie taka, jaką podaje Windows.

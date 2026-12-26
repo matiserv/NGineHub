@@ -127,6 +127,7 @@ impl Player {
         });
     }
 
+    #[cfg(windows)]
     pub fn stop_macros(&mut self) {
         self.cancel(|_| true);
     }

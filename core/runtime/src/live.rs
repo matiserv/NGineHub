@@ -36,11 +36,14 @@ fn unpack(word: u32) -> (u8, Rgb) {
     (hid, Rgb(r, g, b))
 }
 
+#[cfg(target_os = "linux")]
+mod linux;
+
 #[cfg(windows)]
-mod memory {
+mod win {
     use super::*;
     use sha2::{Digest, Sha256};
-    use std::sync::atomic::{AtomicU32, Ordering::SeqCst};
+    use std::sync::atomic::AtomicU32;
     use windows::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
     use windows::Win32::System::Memory::{
         CreateFileMappingW, FILE_MAP_ALL_ACCESS, FILE_MAP_READ, MEMORY_MAPPED_VIEW_ADDRESS,
@@ -48,7 +51,7 @@ mod memory {
     };
     use windows::core::HSTRING;
 
-    struct Section {
+    pub(super) struct Section {
         handle: HANDLE,
         view: MEMORY_MAPPED_VIEW_ADDRESS,
     }
@@ -89,7 +92,7 @@ mod memory {
             Some(Self { handle, view })
         }
 
-        fn create(key: &str) -> Option<Self> {
+        pub(super) fn create(key: &str) -> Option<Self> {
             let name = Self::name(key);
             // SAFETY: nazwa żyje do końca wywołania.
             let handle = unsafe {
@@ -105,19 +108,29 @@ mod memory {
             Self::map(handle.ok()?, true)
         }
 
-        fn open(key: &str) -> Option<Self> {
+        pub(super) fn open(key: &str) -> Option<Self> {
             let name = Self::name(key);
             // SAFETY: jak wyżej.
             let handle = unsafe { OpenFileMappingW(FILE_MAP_READ.0, false, &name) };
             Self::map(handle.ok()?, false)
         }
 
-        fn words(&self) -> &[AtomicU32] {
+        pub(super) fn words(&self) -> &[AtomicU32] {
             // SAFETY: widok jest wyrównany do strony i ma WORDS słów, a obie
             // strony korzystają z nich tylko atomowo.
             unsafe { std::slice::from_raw_parts(self.view.Value.cast(), WORDS) }
         }
     }
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+mod memory {
+    #[cfg(target_os = "linux")]
+    use super::linux::Section;
+    #[cfg(windows)]
+    use super::win::Section;
+    use super::*;
+    use std::sync::atomic::Ordering::SeqCst;
 
     /// Miejsce na klatki jednego urządzenia. Znika razem ze sterownikiem.
     pub struct Publisher {
@@ -193,13 +206,13 @@ mod memory {
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 pub use memory::{Publisher, latest};
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub struct Publisher;
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 impl Publisher {
     pub fn new(_: &str) -> Self {
         Self
@@ -208,12 +221,12 @@ impl Publisher {
     pub fn publish(&mut self, _: &Frame) {}
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn latest(_: &str) -> Option<Frame> {
     None
 }
 
-#[cfg(all(test, windows))]
+#[cfg(all(test, any(windows, target_os = "linux")))]
 mod tests {
     use super::*;
 

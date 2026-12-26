@@ -2,6 +2,45 @@
 
 use crate::DeviceKind;
 
+/// USB identifiers for models with a protocol or an OpenRGB controller.
+/// The Linux rules also have to respect shared IDs in the device catalogues.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct UsbModel {
+    pub vid: u16,
+    pub pid: u16,
+    pub qualifier: Qualifier,
+}
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum Qualifier {
+    IdsOnly,
+    Product(&'static str),
+    ProductContains(&'static str),
+    SerialContains(&'static str),
+}
+
+impl UsbModel {
+    pub fn new(vid: u16, pid: u16) -> Self {
+        Self {
+            vid,
+            pid,
+            qualifier: Qualifier::IdsOnly,
+        }
+    }
+
+    pub fn matching(mut self, qualifier: Qualifier) -> Self {
+        self.qualifier = qualifier;
+        self
+    }
+
+    pub fn sonix(model: &ngine_core::protocols::sonix::Model) -> impl Iterator<Item = Self> {
+        model
+            .usb_names
+            .iter()
+            .map(move |name| Self::new(model.vid, model.pid).matching(Qualifier::Product(name)))
+    }
+}
+
 /// Od najpewniejszego. Przy powtórzonej nazwie wygrywa pierwszy.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Support {

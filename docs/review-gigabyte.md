@@ -1,51 +1,51 @@
-# GigaNgine — GIGABYTE i AORUS
+# GigaNgine for GIGABYTE and AORUS
 
-## Zakres integracji
+## Integration scope
 
-GigaNgine wyświetla model płyty głównej i nazwy adapterów graficznych z podsystemem GIGABYTE. Odczyty pochodzą z Windows i działają bez serwera RGB. GigaNgine i GainNgnie korzystają ze wspólnego [klienta SDK](../core/runtime/src/openrgb.rs) oraz osobnych sesji OpenRGB.
+GigaNgine displays the motherboard model and graphics adapter names from the GIGABYTE subsystem. Readings come from Windows and operate without an RGB server. GigaNgine and GainNgnie use the shared [SDK client](../core/runtime/src/openrgb.rs) and separate OpenRGB sessions.
 
-Światła [łączą się same](rgb.md) po wykryciu sprzętu. Gdy działa OpenRGB użytkownika i widzi płytę lub kartę GIGABYTE, hub dołącza do jego serwera na porcie `6742`. W innym przypadku uruchamia zweryfikowaną kopię OpenRGB 1.1 na wolnym porcie lokalnym. W obu sytuacjach sprawdza właściciela połączenia. Aplikacja sprawdza też tryb i odpowiedź serwera, ale nie odczytuje fizycznego stanu diod. Klatki efektów nie trafiają do pamięci urządzenia. We własnej sesji można w niej zapisać tylko wbudowany efekt.
+Lights [connect automatically](rgb.md) upon hardware detection. When the user's OpenRGB is running and detects a GIGABYTE board or card, the hub connects to its server on port `6742`. Otherwise, it runs a verified copy of OpenRGB 1.1 on a local free port. In both situations, we check the connection owner. The app also checks the server's mode and response, but it does not read the physical state of the LEDs. Effect frames are not written to the device's onboard memory. In our own session, we can only save the built-in effect.
 
-Wpis z nazwą karty graficznej lub płyty nie oznacza dostępności podświetlenia. Instalacja opcjonalnego PawnIO wymaga zgody użytkownika i UAC. GigaNgine bezpośrednio nie steruje SMBus, nie zmienia BIOS-u, napięć, zegarów ani wentylatorów.
+Listing a card or board name does not mean the lighting is available. Installing the optional PawnIO requires user consent and UAC. GigaNgine does not directly control SMBus, change BIOS, voltages, clocks, or fans.
 
-## Wbudowane efekty i zapis w urządzeniu
+## Built-in effects and onboard storage
 
-Każdy kontroler ma ten sam panel ustawień co w pozostałych integracjach: efekt, jasność, tempo, kierunek i kolory. Listę i zakresy podaje sterownik OpenRGB danego urządzenia. Hub zmienia efekt dopiero po kliknięciu, odczytuje go z serwera i porównuje. Szczegóły są w [opisie podświetlenia](rgb.md).
+Every controller has the same settings panel as other integrations: effect, brightness, speed, direction, and colors. The OpenRGB driver for the specific device provides the list and ranges. When you apply a change, the hub updates the effect, reads it back from the server and compares the values. Details are in the [lighting description](rgb.md).
 
-| Urządzenie | Co zostaje w pamięci |
+| Device | What is saved in memory |
 |---|---|
-| Płyty RGB Fusion 2 USB | Każdy efekt poza kolorami diod. Pamięć muszą mieć sam układ i firmware |
-| Karty RGB Fusion i RGB Fusion 2 | Każdy efekt, dla którego sterownik OpenRGB podaje ręczny zapis. W RGB Fusion 2 wyjątkiem jest cykl kolorów |
-| Chłodzenie ATC800, obudowa C300 GLASS, laptopy 15BKF i 17X | OpenRGB podaje zapis automatyczny. Hub nie może go potwierdzić, więc opisuje zmianę jako tymczasową |
-| Płyty przez SMBus i SuperIO, pamięć RAM, WATERFORCE X II, mysz M2, klawiatura K9 Optical | Nic. Nie ma znanego polecenia zapisu |
+| RGB Fusion 2 USB Boards | Every effect except LED colors. Both hardware and firmware must support persistent storage |
+| RGB Fusion and RGB Fusion 2 Cards | Every effect for which the OpenRGB driver provides a manual save. The color cycle is an exception for RGB Fusion 2 |
+| ATC800 cooler, C300 GLASS Case, 15BKF and 17X Laptops | OpenRGB provides an automatic save. The hub cannot confirm it, so it describes the change as temporary |
+| SMBus and SuperIO Boards, RAM, WATERFORCE X II, M2 Mouse, K9 Optical Keyboard | Nothing. There is no known save command |
 
-Zapis widać w panelu jako **Zapisz w urządzeniu**. Przy aktywnym efekcie, którego hub nie zapisał w bieżącej sesji, panel uprzedza, że nie wiadomo, czy urządzenie go pamięta. Potwierdzenie pochodzi z serwera OpenRGB, bo kontrolery nie odsyłają zapisanego efektu.
+Saves are visible in the panel as **Save to device**. With an active effect that the hub has not saved in the current session, the panel warns that it does not know if the device remembers it. Confirmation comes from the OpenRGB server, because the controllers do not return the saved effect.
 
-## Dodatkowe modele
+## Additional models
 
-- Przez OpenRGB: chłodzenia [ATC800](https://codeberg.org/OpenRGB/OpenRGB/src/tag/release_1.1/Controllers/GigabyteAorusCPUCoolerController) i [WATERFORCE X II 360](https://codeberg.org/OpenRGB/OpenRGB/src/tag/release_1.1/Controllers/GigabyteCastor3Controller), obudowa C300 GLASS, mysz M2 oraz klawiatury i paski świetlne [laptopów AORUS 15BKF i 17X](https://codeberg.org/OpenRGB/OpenRGB/src/tag/release_1.1/Controllers/GigabyteAorusLaptopController). Chłodzenia i obudowa są w menu wśród pasków i akcesoriów świetlnych. Skan rozpoznaje je po numerach USB `1044:7A42`, `0414:7A5E` i `1044:7A30`, więc ich światła łączą się same także bez płyty i karty GIGABYTE.
-- Bez OpenRGB: klawiatura **AORUS K9 Optical** (`1044:7A35`). [Opis protokołu](https://github.com/Igoryok95/signalrgb-aorus-k9/blob/main/docs/protocol.md) powstał z nagrań USB. Hub wysyła tylko nagrane polecenia: stały kolor, oddychanie, tęczową falę, kręgi i rozbłysk po naciśnięciu. Drugie tempo jest znane tylko dla fali. Klawiatura potwierdza numer polecenia, ale nie podaje bieżącego efektu.
-- Mysz M2 podaje w OpenRGB 1.1 kolor i jednocześnie limit zera kolorów. Serwer odrzuca takie efekty, dlatego nie ma ich na liście.
-- Detektor SuperIO `Gigabyte RGB` obsługuje tylko płyty **X570 UD** i **Z390 DESIGNARE-CF**, ale [wysyła polecenia do układu](https://codeberg.org/OpenRGB/OpenRGB/src/tag/release_1.1/Controllers/GigabyteSuperIORGBController), zanim sprawdzi model. Hub włącza go wyłącznie na tych dwóch płytach i tylko bez kontrolera USB. Obok OpenRGB użytkownika ten detektor jest wyłączony.
-- Pominięto pierwszą generację WATERFORCE X (`1044:7A4D`). Publiczne opisy są niepełne i różnią się kolejnością kolorów.
+- Via OpenRGB: [ATC800](https://codeberg.org/OpenRGB/OpenRGB/src/tag/release_1.1/Controllers/GigabyteAorusCPUCoolerController) and [WATERFORCE X II 360](https://codeberg.org/OpenRGB/OpenRGB/src/tag/release_1.1/Controllers/GigabyteCastor3Controller) cooling, C300 GLASS case, M2 mouse, and keyboards and light strips on [AORUS 15BKF and 17X laptops](https://codeberg.org/OpenRGB/OpenRGB/src/tag/release_1.1/Controllers/GigabyteAorusLaptopController). Coolers and the case are in the menu among light strips and accessories. The scanner recognizes them by USB IDs `1044:7A42`, `0414:7A5E`, and `1044:7A30`, so their lights connect automatically even without a GIGABYTE board and card.
+- Without OpenRGB: **AORUS K9 Optical** keyboard (`1044:7A35`). The [protocol description](https://github.com/Igoryok95/signalrgb-aorus-k9/blob/main/docs/protocol.md) was created from USB recordings. The hub only sends recorded commands: solid color, breathing, rainbow wave, circles, and flash upon pressing. The second speed is known only for the wave. The keyboard confirms the command number but does not provide the current effect.
+- M2 mouse provides color and a zero color limit in OpenRGB 1.1. The server rejects such effects, so they are not on the list.
+- The `Gigabyte RGB` SuperIO detector only supports **X570 UD** and **Z390 DESIGNARE-CF** boards, but [sends commands to the chip](https://codeberg.org/OpenRGB/OpenRGB/src/tag/release_1.1/Controllers/GigabyteSuperIORGBController) before checking the model. The hub enables it only on these two boards and only without the user's OpenRGB controller. Next to the user's OpenRGB, this detector is disabled.
+- The first generation WATERFORCE X (`1044:7A4D`) is omitted. Public descriptions are incomplete and vary in color order.
 
 ## B550 GAMING X V2
 
-Na sprawdzonym komputerze kontroler RGB Fusion 2 pracuje przez HID USB `048D:5702`. Ma stronę użycia `FF89` i użycie `00CC`, zgodnie z [detektorem OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/release_1.1/Controllers/GigabyteRGBFusion2USBController/GigabyteRGBFusion2USBControllerDetect.cpp#L18-49). Do tej ścieżki nie potrzeba PawnIO. Oznaczenie USB HID w panelu pochodzi z bieżącej listy PnP.
+On a tested computer, the RGB Fusion 2 controller operates via HID USB `048D:5702`. It has the usage page `FF89` and usage `00CC`, according to the [OpenRGB detector](https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/release_1.1/Controllers/GigabyteRGBFusion2USBController/GigabyteRGBFusion2USBControllerDetect.cpp#L18-49). PawnIO is not needed for this path. The USB HID label in the panel comes from the current PnP list.
 
-Wcześniejszy profil OpenRGB 1.0rc2 zawierał 14 diod na wyjściu `D_LED2 Top`. [Układ stref OpenRGB 1.1](https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/release_1.1/Controllers/GigabyteRGBFusion2USBController/GigabyteFusion2USB_Devices.cpp) przypisuje tej płycie układ 24, z krótszymi nazwami i zmienioną kolejnością. [Sterownik RGB Fusion 2 USB](https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/release_1.1/Controllers/GigabyteRGBFusion2USBController/RGBController_GigabyteRGBFusion2USB.cpp#L1298-1313) pomija wyjścia o zerowej długości. Wcześniej prywatna sesja zaczynała z pustymi wyjściami.
+The previous OpenRGB 1.0rc2 profile contained 14 LEDs on the `D_LED2 Top` output. The [OpenRGB 1.1 layout](https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/release_1.1/Controllers/GigabyteRGBFusion2USBController/GigabyteFusion2USB_Devices.cpp) assigns this board layout 24, with shorter names and a changed order. The [RGB Fusion 2 USB driver](https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/release_1.1/Controllers/GigabyteRGBFusion2USBController/RGBController_GigabyteRGBFusion2USB.cpp#L1298-1313) skips zero-length outputs. Previously, the private session started with empty outputs.
 
-[Moduł stref](../core/runtime/src/openrgb/zones.rs) przenosi rozmiar `D_LED2 Top` do `D_LED2` po sprawdzeniu zgodności modelu i ścieżki HID. Liczba 14 pochodzi z konkretnej konfiguracji użytkownika i nie jest ustawieniem domyślnym dla tej płyty. [Magistrala ARGB](https://openrgb.org/resize.html) nie raportuje liczby podłączonych diod. Bez danych o rozmiarze złącza sterowanie tym wyjściem może pozostać niedostępne.
+[The zones module](../core/runtime/src/openrgb/zones.rs) moves the size of `D_LED2 Top` to `D_LED2` after checking model compatibility and the HID path. The number 14 comes from a specific user configuration and is not the default setting for this board. [The ARGB bus](https://openrgb.org/resize.html) does not report the number of connected LEDs. Without the size data, controlling this output may remain unavailable.
 
-## Sprawdzone źródła i ograniczenia
+## Sources and limitations
 
-- Producent opisuje [RGB Fusion 2.0](https://www.gigabyte.com/microsite/512/rgb2.html), [listę urządzeń](https://www.gigabyte.com/microsite/512/support.html) i [Control Center](https://www.gigabyte.com/us/Consumer/Software/GIGABYTE-Control-Center). Wymienia m.in. płyty X670, B650 i Z790 oraz karty RTX 30, RTX 40 i RX 6000. Zgodność z programem producenta nie przesądza o zgodności z OpenRGB.
-- [RGB Fusion SDK](https://www.gigabyte.com/us/mb/rgb/sdk) opisuje sterowanie podświetleniem płyt głównych. Na publicznej stronie nie potwierdzono zasad redystrybucji bibliotek ani obsługi całego sprzętu GCC. Pakiet NGineHub nie zawiera tych bibliotek ani kopii OpenRGB. Własny klient korzysta z [protokołu sieciowego wydania 1.1](https://gitlab.com/CalcProgrammer1/OpenRGB/-/raw/release_1.1/Documentation/OpenRGBSDK.md).
-- Odczyt płyty korzysta z pól `BaseBoardManufacturer` i `BaseBoardProduct` w rejestrze Windows. Dla kart graficznych sprawdzamy [DXGI_ADAPTER_DESC1](https://learn.microsoft.com/en-us/windows/win32/api/dxgi/ns-dxgi-dxgi_adapter_desc1) i [identyfikator producenta podsystemu PCI](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/identifiers-for-pci-devices) [1458](https://devicehunt.com/view/type/pci/vendor/1458). Opis DXGI może zawierać tylko model układu graficznego.
-- Wybór urządzenia RGB wymaga marki GIGABYTE lub AORUS w polu producenta. Przy pustym polu albo oznaczeniu ITE marka musi występować w nazwie kontrolera. Sam układ ITE, nazwa magistrali lub dopisek o kompatybilności z RGB Fusion nie wystarcza.
+- The manufacturer describes [RGB Fusion 2.0](https://www.gigabyte.com/microsite/512/rgb2.html), [device list](https://www.gigabyte.com/microsite/512/support.html), and [Control Center](https://www.gigabyte.com/us/Consumer/Software/GIGABYTE-Control-Center). It mentions boards X670, B650, and Z790, and RTX 30, RTX 40, and RX 6000. Compatibility with the manufacturer's software does not guarantee compatibility with OpenRGB.
+- [RGB Fusion SDK](https://www.gigabyte.com/us/mb/rgb/sdk) describes controlling motherboard lighting. The public page does not clarify library redistribution terms or confirm support for every device in GIGABYTE Control Center. The NGineHub package does not include these libraries or OpenRGB copies. Our client uses the [OpenRGB 1.1 network protocol](https://gitlab.com/CalcProgrammer1/OpenRGB/-/raw/release_1.1/Documentation/OpenRGBSDK.md).
+- Device reading uses the `BaseBoardManufacturer` and `BaseBoardProduct` fields in the Windows registry. For graphics cards, we check [DXGI_ADAPTER_DESC1](https://learn.microsoft.com/en-us/windows/win32/api/dxgi/ns-dxgi-dxgi_adapter_desc1) and the [PCI subsystem manufacturer identifier](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/identifiers-for-pci-devices) [1458](https://devicehunt.com/view/type/pci/vendor/1458). The DXGI description may only contain the graphics chip model.
+- Selecting an RGB device requires the brand GIGABYTE or AORUS in the manufacturer field. If the field is empty or marked ITE, the brand must appear in the controller name. The ITE chipset itself, bus name, or an addendum about RGB Fusion compatibility is not sufficient.
 
-## Weryfikacja bez sprzętu
+## Verification without hardware
 
-Testy korzystają z atrap serwera na wolnych portach pętli zwrotnej. Sprawdzają negocjację wersji, wybór urządzenia, zmianę listy, duplikaty, wybór trybu, porównanie kolorów z buforem serwera, kilka klatek na jednym połączeniu, ucięte raporty, błędne nagłówki i przekroczenie limitów. Dodatkowe przypadki obejmują opóźnioną detekcję, złą tożsamość procesu oraz migrację liczby LED ze starszego formatu. Klient ogranicza pojedynczą operację do 2 sekund, odpowiedź do 1 MiB, sumę odpowiedzi w operacji do 4 MiB, liczbę kontrolerów do 64 i liczbę LED na kontroler do 8192.
+Tests use a mock server on free loopback ports. They check version negotiation, device selection, list changes, duplicates, mode selection, color comparison with the server buffer, several frames on one connection, truncated reports, invalid headers, and limit overruns. Additional cases include delayed detection, process identity mismatch, and LED count migration from older formats. The client limits a single operation to 2 seconds, response to 1 MiB, total response in an operation to 4 MiB, controller count to 64, and LED count per controller to 8192.
 
-Przed wysyłką klient ponownie pobiera opis urządzenia i porównuje nazwę, producenta, położenie, typ oraz liczbę LED. Dwa identyczne opisy blokują zapis. Indeks w SDK może zmienić się tuż po ostatnim odczycie, dlatego podczas zmiany koloru nie należy przeprowadzać ponownego wykrywania urządzeń. Test odczytu starszego profilu potwierdził liczbę diod. Reakcja fizycznej płyty i karty pozostaje niezweryfikowana.
+Before sending, the client re-fetches the device description and compares the name, manufacturer, location, type, and LED count. Two identical descriptions block the write. The index in the SDK may change right after the last read, so do not perform device rediscovery when changing colors. The read test of the older profile confirmed the LED count. The reaction of the physical board and card remains unverified.

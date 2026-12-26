@@ -14,11 +14,7 @@ pub struct Source {
 const MAX_ID_BYTES: usize = 4096;
 
 fn path() -> io::Result<PathBuf> {
-    let dir = std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .filter(|dir| dir.is_absolute())
-        .ok_or(io::ErrorKind::NotFound)?;
-    Ok(dir.join("NGineHub").join("audio-source.txt"))
+    Ok(ngine_platform::data_dir()?.join("audio-source.txt"))
 }
 
 // Windows traktuje identyfikator punktu końcowego jako nieprzezroczysty

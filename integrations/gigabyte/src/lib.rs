@@ -1,5 +1,8 @@
 mod detect;
 mod k9;
+
+pub use detect::usb_models;
+
 use std::sync::Arc;
 
 use ngine_core::{adapters::HardwareSnapshot, t};

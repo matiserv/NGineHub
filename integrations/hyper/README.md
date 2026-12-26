@@ -1,172 +1,169 @@
 # HyperNgine
 
-Lekki zamiennik NGENUITY dla urządzeń HyperX. Rust + [GPUI](https://gpui.rs).
+A lightweight NGENUITY replacement for HyperX devices. Rust + [GPUI](https://gpui.rs).
 
-Pierwotny projekt miał potwierdzenie sprzętowe tylko dla QuadCast 2. Resztę odtworzono z komend NGENUITY 2.35.
-Opisy modeli są w `src/models.rs`. Zobacz [przegląd kodu i weryfikację modeli](../../docs/review-hyper.md).
+The initial project only had hardware confirmation for QuadCast 2. The rest were recreated using NGENUITY 2.35 commands.
+Model descriptions are in `src/models.rs`. See [code overview and model verification](../../docs/review-hyper.md).
 
-Program nie zna komend aktualizacji oprogramowania ani przywracania ustawień fabrycznych. Pilnuje tego
-test, który przepuszcza każde polecenie przez każdy model.
+The app does not know firmware update commands or factory reset. This is guarded by
+a test that passes every command through every model.
 
-## Mikrofony
+## Microphones
 
-| Model | Wyciszanie | Charakterystyka | Filtr | Podświetlenie |
+| Model | Mute | Polar pattern | Filter | Lighting |
 |---|---|---|---|---|
-| QuadCast 2 | tak | 4, z programu | tak | czerwone |
-| QuadCast 2 S | tak | 4, z programu | tak | kolorowe, 108 diod |
-| QuadCast S | przez Windows | 4, tylko pokrętłem | nie | kolorowe |
-| DuoCast (z odsłuchem) | tak | 2, z programu | tak | kolorowe |
-| SoloCast | tak | nie | nie | nie |
+| QuadCast 2 | yes | 4, via app | yes | red |
+| QuadCast 2 S | yes | 4, via app | yes | colored, 108 LEDs |
+| QuadCast S | via Windows | 4, knob only | no | colored |
+| DuoCast (with monitoring) | yes | 2, via app | yes | colored |
+| SoloCast | yes | no | no | no |
 
-## Słuchawki
+## Headsets
 
-Głośność i czułość mikrofonu wszędzie reguluje Windows. „Windows” w kolumnie wyciszania oznacza, że
-słuchawki nie mają na to polecenia.
+Windows controls volume and microphone sensitivity on all models. "Windows" in the mute column means that
+the headsets do not have a command for it.
 
-| Model | Bateria | Wyciszanie | Odsłuch głosu | Wyłączanie po bezczynności |
+| Model | Battery | Mute | Sidetone | Sleep Mode |
 |---|---|---|---|---|
-| Cloud II Wireless | tak | Windows | tak | tak |
-| Cloud II Wireless DTS | tak | tak | tak | tak |
-| Cloud II Core Wireless, Cloud III Wireless, Cloud III S Wireless | tak | tak | tak | tak |
-| Cloud Alpha Wireless | tak | tak | tak | tak |
-| Cloud Stinger 2 Wireless | tak | Windows | tak | tak |
-| Cloud Flight S | tak | Windows | tak | nie |
-| Cloud Flight 2 (z podświetleniem) | tak | Windows | nie | tak |
-| Cloud Flight Wireless, Cloud MIX Buds | tak | Windows | nie | nie |
-| Cloud Mix 2 (z tłumieniem otoczenia) | tak | tak | tak | nie |
-| Cloud Mix Buds 2 (z tłumieniem otoczenia) | tak | tak | nie | nie |
-| Odbiornik wbudowany w laptop | tak | tak | tak | tak |
-| Cloud Alpha 2 Wireless, przez stację (z podświetleniem) | tak | Windows | tak | nie |
-| Cloud III na kablu, także z 2026 roku, Cloud Alpha S (Kingston) | nie | Windows | tak | nie |
-| Cloud Alpha S (HP), Stinger S, Stinger Core 7.1, Stinger Core Wireless | nie | Windows | nie | nie |
+| Cloud II Wireless | yes | Windows | yes | yes |
+| Cloud II Wireless DTS | yes | yes | yes | yes |
+| Cloud II Core Wireless, Cloud III Wireless, Cloud III S Wireless | yes | yes | yes | yes |
+| Cloud Alpha Wireless | yes | yes | yes | yes |
+| Cloud Stinger 2 Wireless | yes | Windows | yes | yes |
+| Cloud Flight S | yes | Windows | yes | no |
+| Cloud Flight 2 (with lighting) | yes | Windows | no | yes |
+| Cloud Flight Wireless, Cloud MIX Buds | yes | Windows | no | no |
+| Cloud Mix 2 (with ambient noise cancellation) | yes | yes | yes | no |
+| Cloud Mix Buds 2 (with ambient noise cancellation) | yes | yes | no | no |
+| Laptop built-in receiver | yes | yes | yes | yes |
+| Cloud Alpha 2 Wireless, via station (with lighting) | yes | Windows | yes | no |
+| Cloud III wired, including 2026, Cloud Alpha S (Kingston) | no | Windows | yes | no |
+| Cloud Alpha S (HP), Stinger S, Stinger Core 7.1, Stinger Core Wireless | no | Windows | no | no |
 
-Cloud III S ma też korektor i komunikaty głosowe, Cloud Alpha Wireless komunikaty głosowe,
-a Cloud II Core Wireless bramkę szumów mikrofonu.
+Cloud III S also has an equalizer and voice messages, Cloud Alpha Wireless has voice messages,
+and Cloud II Core Wireless has a microphone noise gate.
 
-## Myszy, podkładki, klawiatury
+## Mice, mouse pads, keyboards
 
-| Model | Podświetlenie | Rozdzielczość | Bateria |
+| Model | Lighting | Resolution | Battery |
 |---|---|---|---|
-| Pulsefire Haste 2, Saga | tak | tak | nie |
-| Pulsefire Haste 2 Wireless, Mini, Pro, S, Core Wireless | tak | tak | tak |
-| Pulsefire Saga Pro, Fuse Wireless | tak | tak | tak |
-| Pulsefire Dart, Haste Wireless | tak | tak | tak |
-| Pulsefire FPS Pro (nowsza wersja) | tak | tak | nie |
-| Pulsefire Surge, Raid, Core, Haste, FPS Pro (starsza) | tak | nie | nie |
-| Pulsefire Mat RGB, FURY Ultra | tak | | |
-| Alloy Origins, Origins Core, 60, 65, Elite RGB, Elite 2, FPS RGB, Rise, Rise 75, Origins 2 65, Eve 1800 | tak | | nie |
-| Alloy MKW100 | tylko zapisane w klawiaturze | | nie |
-| Alloy Rise 75 Wireless | tak | | tak |
+| Pulsefire Haste 2, Saga | yes | yes | no |
+| Pulsefire Haste 2 Wireless, Mini, Pro, S, Core Wireless | yes | yes | yes |
+| Pulsefire Saga Pro, Fuse Wireless | yes | yes | yes |
+| Pulsefire Dart, Haste Wireless | yes | yes | yes |
+| Pulsefire FPS Pro (newer version) | yes | yes | no |
+| Pulsefire Surge, Raid, Core, Haste, FPS Pro (older) | yes | no | no |
+| Pulsefire Mat RGB, FURY Ultra | yes | | |
+| Alloy Origins, Origins Core, 60, 65, Elite RGB, Elite 2, FPS RGB, Rise, Rise 75, Origins 2 65, Eve 1800 | yes | | no |
+| Alloy MKW100 | onboard effects only | | no |
+| Alloy Rise 75 Wireless | yes | | yes |
 
-Makr i zmiany przypisania klawiszy nie ma.
+Macros and key assignment changes are not available.
 
-## Pamięć urządzeń
+## Device Memory
 
-Karty z ustawieniami są wspólne dla wszystkich marek. Przycisk **Zapisz** zapisuje w urządzeniu:
+Settings cards are shared across all brands. Choose **Save to device** to store supported settings.
 
-- **Pulsefire Haste Wireless, Dart (Kingston), Haste 2 Wireless, Saga Pro**: poziomy DPI z kolorami, częstotliwość i światło;
-- **DuoCast, QuadCast S, QuadCast 2 S**: światło, które działa bez programu;
-- **Alloy FPS RGB, Alloy Origins**: trzy profile, a **Alloy MKW100** jeden zestaw efektów;
-- **Cloud Alpha 2 Wireless**: dźwięk i kolory klawiszy stacji.
+- **Pulsefire Haste Wireless, Dart (Kingston), Haste 2 Wireless, Saga Pro**: DPI levels with colors, polling rate and lighting.
+- **DuoCast, QuadCast S, QuadCast 2 S**: lighting that works without the app.
+- **Alloy FPS RGB, Alloy Origins**: three profiles, and **Alloy MKW100** one effect set.
+- **Cloud Alpha 2 Wireless**: base station audio settings and key colors.
 
-W pozostałych modelach zmiany działają do odłączenia. Panel mówi o tym wprost. Myszom bez
-opisanej pamięci program wysyła wybrane DPI po każdym podłączeniu. **Przywróć fabryczne**
-to wyłącza. Efekty na żywo nigdy nie trafiają do pamięci. Szczegóły i źródła są w [przeglądzie](../../docs/review-hyper.md).
+In other models, changes only work until disconnected. The panel states this explicitly. Mice without
+described memory receive selected DPI after every connection. **Restore factory settings** disables this. Live effects never reach the memory. Details and sources are in [overview](../../docs/review-hyper.md).
 
-### Kilka urządzeń tego samego modelu
+### Several devices of the same model
 
-W hubie wybierz konkretną mysz, klawiaturę lub podkładkę na liście rozpoznanych urządzeń.
-Ustawienia DPI i RGB są przypisane do identyfikatora USB.
-Starsze ustawienia wspólne dla modelu stanowią punkt wyjścia dla każdej sztuki.
+Select a specific mouse, keyboard, or mouse pad from the list of recognized devices in the hub.
+DPI and RGB settings are assigned to the USB identifier.
+Older model-shared settings serve as a starting point for every unit.
 
-Bez numeru seryjnego Windows może wiązać profil z portem. Kabel i odbiornik radiowy
-mają osobne identyfikatory i mogą pojawić się jako dwa wpisy. Jednoczesna obsługa
-kilku identycznych mikrofonów lub słuchawek pozostaje ograniczona do jednej sztuki
-ze względu na niezależne identyfikatory urządzeń audio w Windows.
+Without a serial number, Windows may link a profile to a port. The cable and radio receiver
+have separate identifiers and may appear as two entries. Simultaneous support for
+multiple identical microphones or headsets remains limited to one unit due to independent audio device identifiers in Windows.
 
-### Podświetlenie
+### Lighting
 
-Efekty, ich opcje, zapis i podgląd na żywo są wspólne dla wszystkich marek. HyperNgine podaje
-tylko rozmieszczenie diod i wysyła gotowe kolory. Wygląd każdej sztuki jest
-w `%LOCALAPPDATA%\NGineHub\lights.json`. Światła ze starszych wersji przechodzą tam
-z `hyperngine.ini` przy pierwszym podłączeniu urządzenia.
+Effects, their options, saving, and live preview are shared across all brands. HyperNgine only provides
+the LED layout and sends computed colors. The appearance of each unit is in `%LOCALAPPDATA%\NGineHub\lights.json`. Lights from older versions are transferred there
+from `hyperngine.ini` upon the first device connection.
 
-O kolorze decyduje kolejno: wyciszenie mikrofonu (gaśnie), Wspólne RGB, własny wygląd,
-a przy efekcie fabrycznym samo urządzenie. Uśpionym urządzeniom program niczego nie wysyła.
-Wspólne RGB obejmuje tylko sprzęt widoczny na zapisanej mapie 2D. QuadCast 2 ma czerwone
-diody, więc pokazuje natężenie efektu bez jego barwy.
+The color is determined in the order: microphone mute (off), Shared RGB, the local effect,
+and finally the factory effect itself. The app sends nothing to sleeping devices.
+Shared RGB only covers hardware visible on the saved 2D map. QuadCast 2 has red
+LEDs, so it displays the effect intensity without its color.
 
-## Czego brakuje
+## Unsupported features
 
-- **Efekty na żywo w Alloy MKW100**: każda zmiana nagrywałaby pamięć klawiatury.
-- **Haste 2 Core na kablu**: NGENUITY też jej nie obsługuje.
-- **Odbiornik 3 w 1 (TIO)**: kilka urządzeń za jednym odbiornikiem wymaga osobnego adresowania.
-- **Rozdzielczość starszych myszy**: nie znamy opisu ich pamięci.
+- **Live effects in Alloy MKW100**: every change would be saved to the keyboard's onboard memory.
+- **Haste 2 Core wired**: NGENUITY does not support it either.
+- **3-in-1 receiver (TIO)**: connecting several devices to one receiver requires separate addressing.
+- **Older mouse resolution**: we do not know the description of their memory.
 
-Zamknięcie okna chowa program do zasobnika. Kończy go dopiero „Zakończ” z menu ikony.
+Closing the window hides the app in the tray. Only "Exit" from the icon menu closes it.
 
-## Kompilacja
+## Compilation
 
-Wymaga Rusta i Visual Studio Build Tools (C++).
+Requires Rust and Visual Studio Build Tools (C++).
 
 ```powershell
-cargo build --release -p hyperngine
+cargo build --release --locked -p nginehub -p launchers
 cargo test -p hyperngine
 ```
 
-Samodzielny program to `target/release/hyperngine.exe` w katalogu roboczym NGineHub.
-[Wspólny instalator](../../installer/setup.nsi) instaluje aplikacje dla bieżącego
-użytkownika. Przy aktualizacji zamyka panel poleceniem `hyperngine.exe --quit`.
-Autostart włącza się na karcie marki w hubie albo w ustawieniach programu.
-Obie wersje korzystają z pliku `hyperngine.ini`
-obok programów.
+The launcher `target/release/hyperngine.exe` opens the HyperX panel in `nginehub.exe`. Keep the two executables together.
+[Shared Installer](../../installer/setup.nsi) installs the app for the current
+user. Upon update, it closes the panel with the command `hyperngine.exe --quit`.
+Autostart is enabled on the brand card in the hub or in the app settings.
+Both versions use the `hyperngine.ini` file
+next to the apps.
 
-Jeśli linker zgłasza `LNK1104`, ścieżka projektu jest za długa dla Windows (limit 260 znaków).
-Przenieś projekt płycej albo ustaw `CARGO_TARGET_DIR` na krótki katalog.
+If the linker reports `LNK1104`, check whether the project path is too long for Windows (260 character limit).
+Move the project closer to the drive root or set `CARGO_TARGET_DIR` to a short directory.
 
-## Co gdzie jest
+## What is where
 
-| Plik | Rola |
+| File | Role |
 | --- | --- |
-| `src/models.rs`, `src/layouts.rs` | obsługiwane modele i położenie ich diod |
-| `src/devices.rs` | z czego składa się opis modelu |
-| `src/protocol.rs`, `src/protocol/` | polecenia na bajty, bajty na stan |
-| `src/state.rs`, `src/controls.rs` | stan urządzenia i jego opis dla wspólnego panelu |
-| `src/memory.rs`, `src/memory/` | zapis do pamięci, jeden plik na rodzinę urządzeń |
-| `src/wire.rs`, `src/panel.rs` | rozmowa krok po kroku i jej droga z panelu do huba |
-| `src/hid.rs` | podłączanie i rozmowa z urządzeniami |
-| `src/lighting.rs` | wysyłka klatek z efektami rdzenia |
-| `src/audio.rs` | czułość i głośność przez Windows Core Audio |
-| `src/config.rs`, `src/migration.rs` | plik ustawień obok programu i światła ze starszych wersji |
-| `src/hub.rs` | wspólny stan wszystkich urządzeń |
-| `src/tray.rs` | zasobnik |
-| `../../core/ui/` | wspólny panel, kontrolki i ikony |
-| `../../installer/` | wspólny instalator NSIS |
+| `src/models.rs`, `src/layouts.rs` | supported models and their LED placement |
+| `src/devices.rs` | what the model description consists of |
+| `src/protocol.rs`, `src/protocol/` | byte commands, bytes to state |
+| `src/state.rs`, `src/controls.rs` | device state and its description for the shared panel |
+| `src/memory.rs`, `src/memory/` | memory write, one file per device family |
+| `src/wire.rs`, `src/panel.rs` | step-by-step communication and its path from the panel to the hub |
+| `src/hid.rs` | connecting and communicating with devices |
+| `src/lighting.rs` | sending frames with core effects |
+| `src/audio.rs` | sensitivity and volume via Windows Core Audio |
+| `src/config.rs`, `src/migration.rs` | configuration file next to the app and lighting from older versions |
+| `src/hub.rs` | shared state of all devices |
+| `src/tray.rs` | tray |
+| `../../core/ui/` | shared panel, controls, and icons |
+| `../../installer/` | shared NSIS installer |
 
-## Protokół
+## Protocol
 
-Bajty wszystkich rodzin urządzeń są w `src/protocol/` i `src/lighting.rs`, a ich znaczenie sprawdzają
-testy w tych samych plikach. Poniżej mikrofony.
+Bytes for all device families are in `src/protocol/` and `src/lighting.rs`, and their meaning is verified
+by tests in the same files. Below are microphones.
 
-**QuadCast 2, QuadCast 2 S, DuoCast, SoloCast.** Zapis to `raport polecenie wartość`, a polecenie
-z bitem `80` odczytuje stan. Raport ma numer `77` (QuadCast) albo `66` (DuoCast, SoloCast).
+**QuadCast 2, QuadCast 2 S, DuoCast, SoloCast.** Write is `report command value`, and the command
+reads the state with bit `80`. The report has number `77` (QuadCast) or `66` (DuoCast, SoloCast).
 
-| Polecenie | Znaczenie |
+| Command | Meaning |
 | --- | --- |
-| `05` | charakterystyka |
-| `06` (SoloCast `01`) | wyciszenie: 0 lub 1 |
-| `07` | filtr górnoprzepustowy: 0 lub 1 |
+| `05` | polar pattern |
+| `06` (SoloCast `01`) | mute: 0 or 1 |
+| `07` | high-pass filter: 0 or 1 |
 
-Nowsza wersja SoloCast: zapis `30 81 n`, odczyt `30 01`, odpowiedź `03 00 n`.
+Newer SoloCast version: write `30 81 n`, read `30 01`, response `03 00 n`.
 
-**QuadCast S** tylko zgłasza stan: `05 10 n` (0 to wyciszony) i `05 11 n` (charakterystyka).
+**QuadCast S** only reports state: `05 10 n` (0 is muted) and `05 11 n` (polar pattern).
 
-**Podświetlenie, dwie strefy.** Każda klatka to dwa raporty funkcji:
+**Lighting, two zones.** Each frame is two feature reports:
 
 ```
 04 F2 00 00 00 00 00 00 01
 81 R G B 81 R G B
 ```
 
-**Podświetlenie, QuadCast 2 S.** Raporty wyjściowe: `44 01 06`, a potem sześć pakietów
-`44 02 <numer> 00` z kolorami kolejnych 20 diod.
+**Lighting, QuadCast 2 S.** Output reports: `44 01 06`, followed by six packets
+`44 02 <number> 00` with colors for the next 20 LEDs.

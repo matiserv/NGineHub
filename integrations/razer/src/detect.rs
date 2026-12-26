@@ -122,6 +122,20 @@ fn identify(
 
     // Gdy kontroler podaje ścieżkę, wymagana jest właśnie ta sztuka.
     // Odpięcie myszy w trakcie skanowania nie przekierowuje zapisu na sąsiednią.
+    if path
+        .strip_prefix("/dev/hidraw")
+        .is_some_and(|number| !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
+    {
+        let id = resolve_hid(path)?;
+        return devices
+            .iter()
+            .any(|usb| {
+                !id.is_empty()
+                    && usb.id == id
+                    && model(usb).is_some_and(|m| accepts(m, category, name))
+            })
+            .then_some(id);
+    }
     if let Some(hid) =
         without_prefix(path, r"\\?\HID#").or_else(|| without_prefix(path, r"\\.\HID#"))
     {
@@ -236,6 +250,26 @@ mod tests {
             assert!(identify(&ctrl, &devices[..1], |_| Some("second".into())).is_none());
             assert!(identify(&ctrl, &devices[..1], |_| None).is_none());
         }
+    }
+
+    #[test]
+    fn hidraw_path_requires_the_exact_instance_and_model() {
+        let devices = [
+            usb(0x0099, "first"),
+            usb(0x0099, "second"),
+            usb(0x00aa, "pro"),
+        ];
+        let ctrl = mouse("Razer Basilisk V3", "HIDRAW: /dev/hidraw15");
+        assert_eq!(
+            identify(&ctrl, &devices, |path| {
+                assert_eq!(path, "/dev/hidraw15");
+                Some("second".into())
+            })
+            .as_deref(),
+            Some("second")
+        );
+        assert!(identify(&ctrl, &devices, |_| Some("pro".into())).is_none());
+        assert!(identify(&ctrl, &devices, |_| None).is_none());
     }
 
     #[test]

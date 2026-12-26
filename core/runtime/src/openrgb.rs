@@ -71,6 +71,9 @@ mod effects;
 pub use effects::Effects;
 #[cfg(windows)]
 mod foreign;
+#[cfg(target_os = "linux")]
+#[path = "openrgb/linux.rs"]
+mod foreign;
 #[cfg(windows)]
 mod managed;
 mod modes;
@@ -81,6 +84,16 @@ pub use msi::has_msi_rgb_board;
 mod package;
 #[cfg(windows)]
 pub use package::package_ready;
+
+#[cfg(target_os = "linux")]
+pub fn package_ready() -> bool {
+    false
+}
+
+#[cfg(target_os = "linux")]
+pub fn prepare_package() -> Result<(), String> {
+    Err(io::Error::from(ErrorKind::Unsupported).to_string())
+}
 #[cfg(windows)]
 pub mod pawnio;
 pub mod razer_strip;
@@ -99,12 +112,12 @@ pub enum Running {
 
 /// Tylko odczyt listy procesów i portów. Wywoływać poza wątkiem okna.
 pub fn running() -> Running {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     {
         // Gdy systemu nie da się zapytać, nie wolno ryzykować drugiego serwera.
         foreign::find().unwrap_or(Running::Unreachable)
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "linux")))]
     Running::Nobody
 }
 
@@ -222,13 +235,13 @@ impl Session {
         #[cfg(not(windows))]
         {
             let _ = (family, beside);
-            Err(StartError::Server)
+            Err(StartError::Package)
         }
     }
 
     /// Dołącza do serwera SDK z OpenRGB użytkownika.
     pub fn attach(family: Family) -> Result<Self, StartError> {
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         {
             let Running::Server(pid) = running() else {
                 return Err(StartError::Server);
@@ -249,10 +262,11 @@ impl Session {
                 originals: Arc::default(),
                 lock: Arc::default(),
                 saved: Mutex::default(),
+                #[cfg(windows)]
                 server: Mutex::default(),
             })
         }
-        #[cfg(not(windows))]
+        #[cfg(not(any(windows, target_os = "linux")))]
         {
             let _ = family;
             Err(StartError::Server)
@@ -392,6 +406,7 @@ fn permitted(family: Family, device: &Controller) -> bool {
     !native && !risky
 }
 
+#[cfg(any(windows, test))]
 fn discover_at(endpoint: Endpoint) -> io::Result<Vec<Controller>> {
     query_at(endpoint, Client::discover)
 }
@@ -616,6 +631,10 @@ impl Client {
         let socket = TcpStream::connect_timeout(&address, Duration::from_millis(500))?;
         #[cfg(windows)]
         managed::verify_peer(&socket, endpoint.pid)?;
+        #[cfg(target_os = "linux")]
+        if endpoint.foreign {
+            foreign::verify_peer(&socket, endpoint.pid)?;
+        }
         socket.set_nodelay(true)?;
         let mut client = Self {
             socket,
@@ -638,6 +657,7 @@ impl Client {
         Ok(0..count)
     }
 
+    #[cfg(any(windows, test))]
     fn discover(&mut self) -> io::Result<Vec<Controller>> {
         self.indices()?
             .map(|id| Ok(self.details(id)?.device))

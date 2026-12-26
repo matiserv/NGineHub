@@ -3,12 +3,13 @@
 <h1 align="center"><img src="docs/images/nginehub.svg" width="32" height="32" alt=""> NGineHub</h1>
 
 <p align="center">
-  <strong>One Windows app for your keyboard, mouse, headset and PC lighting.</strong><br>
+  <strong>One app for your keyboard, mouse, headset and PC lighting.</strong><br>
   Arrange your devices on a map, sync lighting across brands and balance game audio with voice chat.
 </p>
 
 <p align="center">
   <a href="https://github.com/matiserv/NGineHub/releases"><strong>Windows x64 releases</strong></a> ·
+  <a href="docs/linux.md">Linux preview</a> ·
   <a href="#hardware">Hardware</a> ·
   <a href="#shared-rgb">Shared RGB</a> ·
   <a href="#audio-and-chatmix">Audio</a> ·
@@ -20,6 +21,11 @@
 ![NGineHub 2D layout showing two identical mice on opposite sides of the keyboard, a headset and a PC](docs/images/layout-en.png)
 
 <p align="center"><em>Two Rival 5 mice in the preview. With Click ripple enabled, each mouse can start a wave from its own position.</em></p>
+
+| Platform | Where to start |
+| --- | --- |
+| Windows x64 | [Installer and portable ZIP](https://github.com/matiserv/NGineHub/releases) · [Device support and hardware tests](checked.md) |
+| Debian, Fedora, Arch Linux | [Experimental source build](docs/linux.md) and [optional USB access rules](docs/linux.md#hid-permissions). The walkthrough below covers the Windows release. |
 
 ## Get started
 
@@ -35,9 +41,22 @@
 
 [Updates](docs/updates.md) · [Build from source](#build-and-test) · [Licenses](#licenses)
 
+<details>
+<summary><strong>Verify the downloaded release</strong></summary>
+
+Starting with 0.2.0, the release workflow produces GitHub build attestations. In the download folder, run this command with the [GitHub CLI](https://cli.github.com/).
+
+```powershell
+gh attestation verify NGineHub-Setup-x64.exe --repo matiserv/NGineHub
+```
+
+For the portable build, substitute `NGineHub-portable-x64.zip`. An attestation links a file to its repository and build workflow. The installer has no Authenticode signature. See [how updates are checked](docs/updates.md).
+
+</details>
+
 ## Hardware
 
-Pick a device in the sidebar, even if you have several from the same brand. You can also launch any of the 19 integrations on its own. The linked device notes are in Polish and cover model-specific support and limitations.
+Pick a device in the sidebar, even if you have several from the same brand. You can also launch any of the 19 integrations on its own. The device notes cover model-specific support and limitations.
 
 | Brand | Integration | Standalone app | Device notes |
 | --- | --- | --- | --- |
@@ -111,9 +130,9 @@ Explore **49 effects** in **Calm**, **Motion**, **On keypress**, **Music**, **Im
 
 **Shared RGB → Effects → Image** maps the source across the desk. Choose **Image or GIF** to preview a PNG, JPEG, BMP or animated GIF. Applying the profile saves a local 64 × 36 copy. Transparency reveals the **Background** layer. **Two colors** maps luminance to your palette and **Gradient** distributes it across the map.
 
-**Main display** samples the desktop after you apply the effect. Device colors may reflect what is visible on the screen. The active profile resumes at startup. Change the source or stop sync to end sampling. [Preview an image on two mice, a keyboard and an LED strip](docs/images/image-en.png) · [Limits and file formats](docs/rgb.md#obraz)
+**Main display** samples the desktop after you apply the effect. Device colors may reflect what is visible on the screen. The active profile resumes at startup. Change the source or stop sync to end sampling. [Preview an image on two mice, a keyboard and an LED strip](docs/images/image-en.png) · [Limits and file formats](docs/rgb.md#image)
 
-Write **your own effect** in a plain text file. Saving it in Notepad refreshes the preview at once. [Guide and six examples](sdk/rgb-effect/README.md) (in Polish).
+Write **your own effect** in a plain text file. Saving it in Notepad refreshes the preview at once. [Guide and six examples](sdk/rgb-effect/README.md).
 
 Keep a look under a name in the **Saved looks** card. Bring it back with one click, from an alert rule or from another program.
 
@@ -184,19 +203,26 @@ Battery levels appear in the window title bar. In **Settings › Batteries** you
 
 Alerts and icons work while NGineHub is running. The app does not control fans. The motherboard and graphics card pages only show whether you have [FanControl](https://getfancontrol.com/).
 
+### Switch colors when a render finishes
+
+1. Set up a lighting effect in **Shared RGB** and save it under `Done` in **Saved looks**.
+2. In **Settings → Batteries → Alerts**, add an **Event from another program** rule. Enter `render_done`, choose `Done` and set its duration.
+3. Enable the local API under **Settings → Programs**. Give the rendering app **Read and control** access. Leave home network access off for an app on the same PC.
+4. Send `render_done` with the [Python client](sdk/hub-api/hub.py) or [`POST /v1/events`](docs/api.md). The hub must be running and the event name must match the rule.
+
 ## SDK
 
 | What you want to build | Start here | Windows package |
 | --- | --- | --- |
 | A device integration in any language | [Integration SDK](sdk/README.md) · [Sample Mouse](sdk/sample-mouse/Provider.cs) and [Sample Light](sdk/sample-light/Provider.cs) in C# | `NGineHub-Integration-SDK.zip` |
-| A keyboard or mouse on a protocol the hub already knows, or just a new drawing, without writing code | [Device package](sdk/README.md#paczka-bez-programu) (in Polish) · [Sample Device](sdk/sample-device/integration.json) | `NGineHub-Integration-SDK.zip` |
-| Your own lighting effect in a plain text file | [RGB Effect SDK](sdk/rgb-effect/README.md) (in Polish) · [six examples](sdk/rgb-effect/examples) | `NGineHub-RGB-Effect-SDK.zip` |
+| A keyboard or mouse on a protocol the hub already knows, or just a new drawing, without writing code | [Device package](sdk/README.md#device-package) · [Sample Device](sdk/sample-device/integration.json) | `NGineHub-Integration-SDK.zip` |
+| Your own lighting effect in a plain text file | [RGB Effect SDK](sdk/rgb-effect/README.md) · [six examples](sdk/rgb-effect/examples) | `NGineHub-RGB-Effect-SDK.zip` |
 | A ChatMix dial, shortcut or USB controller | [ChatMix API v1](docs/chatmix.md) · [Python client](examples/chatmix.py) | `NGineHub-ChatMix-SDK.zip` |
-| Read devices and batteries, change Shared RGB and trigger rules from a Stream Deck, Home Assistant or a script | [Local API v1](docs/api.md) (in Polish) · [Python client](sdk/hub-api/hub.py) | `NGineHub-API-SDK.zip` |
+| Read devices and batteries, change Shared RGB and trigger rules from a Stream Deck, Home Assistant or a script | [Local API v1](docs/api.md) · [Python client](sdk/hub-api/hub.py) | `NGineHub-API-SDK.zip` |
 | Text, progress bars or drawings on a SteelSeries OLED | [OLED SDK v1](sdk/oled/README.md) · [Python demo](sdk/oled/demo.py) | `NGineHub-OLED-SDK.zip` |
 | A game meter for Shared RGB or custom keyboard and mouse frames for SteelNgine | [Game RGB SDK](sdk/game-rgb/README.md) · [Python demo](sdk/game-rgb/demo.py) | `NGineHub-Game-RGB-SDK.zip` |
 
-Try the OLED and Game RGB demos offline with Python 3.11+ and no extra packages. Extract each ZIP into its own folder and run `python demo.py`. For live output, enable app content on the target OLED or select **Game** in **Shared RGB**. The Game RGB SDK sends game events over local HTTP. The other SDKs use JSON Lines.
+Try the OLED and Game RGB demos offline with Python 3.11+ and no extra packages. Extract each ZIP into its own folder and run `python demo.py`. For live output, enable app content on the target OLED or select **Game** in **Shared RGB**. The Game RGB SDK sends game events over local HTTP. The local API uses HTTP and server-sent events. The ChatMix, OLED and executable integration protocols use JSON Lines.
 
 <details>
 <summary><strong>Run a community integration</strong></summary>
@@ -233,10 +259,10 @@ The [core](core/runtime/src/lib.rs) provides color, geometry, effects, timing, I
 1. Create a library under `integrations/<id>`. Register the crate in the workspace and `hub/Cargo.toml`. Export `pub const INTEGRATION: ngine_ui::Integration` with a unique ID, metadata, icon and color.
 2. Declare categories in `devices`. All detectors share a [HardwareSnapshot](core/runtime/src/adapters.rs) of USB devices, DXGI adapters and the board. In `detect`, return one `DetectedDevice` per instance with a connection key in `instance` and a capability flag in `shared_rgb`.
 3. Use the [HID API](core/runtime/src/hid.rs) for paths, collections, hotplug and reports. `usb_instance_for_hid` follows the [Windows device tree](https://learn.microsoft.com/en-us/windows/win32/api/cfgmgr32/nf-cfgmgr32-cm_get_parent) to a USB parent. Profiles use a hash of the [instance ID](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/device-instance-ids). Decode replies in the integration and invalidate pending commands on disconnect.
-4. Return a `gpui::AnyView` from `mount`. Read `ngine_ui::selected_device(cx)` and use the shared [widgets](core/ui/src/widgets.rs), [hardware panel](core/ui/src/hardware.rs) and [engine connection](core/ui/src/link.rs). Use `features`, `startup` and `background` for extra pages, sign-in and background work. Keep hardware I/O off the UI thread.
+4. Return a `gpui::AnyView` from `mount`. Read `ngine_ui::selected_device(cx)` and use the shared [widgets](core/ui/src/widgets.rs), [hardware panel](core/ui/src/hardware.rs) and [engine connection](core/ui/src/link.rs). Use `settings` for brand-wide settings, `startup` for sign-in and `background` for resident tasks. Keep hardware I/O off the UI thread.
 5. Declare an engine, embedded handler or OpenRGB controller in `rgb`. Check `SyncClock::frame_if` and `Layout::includes` for every target. Sample `SyncFrame::instance_color` or `SyncFrame::instance_point` with the same instance key as `detect`. Use `Layout::point` for coordinates and `Layout::strip` for strips.
 6. Keep `game_events: false` unless you provide game data. SteelNgine publishes a short-lived 0–1 value or a missing-data signal with `ngine_core::game::publish`. Other integrations use `SyncFrame`.
-7. Add the integration to the static [hub registry](hub/src/main.rs), Windows package script and NSIS installer. For its own window, add `src/bin/<id>.rs` and a name in [launchers](launchers/build.rs). This small program of about 0.5 MB starts `nginehub.exe --only <id>`, so the interface is installed only once. See [GigaNgine](integrations/gigabyte/src/lib.rs) for a small example and [SteelNgine](integrations/steel/panel/src/lib.rs) for a custom view. [Shared device page, lights and custom model artwork](docs/integrations.md) (in Polish) lists what NGineHub provides and what the brand supplies.
+7. Add the integration to the static [hub registry](hub/src/registry.rs), Windows package script and NSIS installer. For its own window, add `src/bin/<id>.rs` and a name in [launchers](launchers/build.rs). This small program of about 0.5 MB starts `nginehub.exe --only <id>`, so the interface is installed only once. See [GigaNgine](integrations/gigabyte/src/lib.rs) for a small example and [SteelNgine](integrations/steel/panel/src/lib.rs) for a custom view. [Shared device page, lights and custom model artwork](docs/integrations.md) lists what NGineHub provides and what the brand supplies.
 
 The [translation catalogs](core/runtime/i18n) share JSON keys across PL, EN, DE and FR. Use `ngine_core::t!("hub.title")` or `ngine_core::t!("hub.update.available", version)` for checked messages. Keep protocol IDs, model names and user data unchanged. The language is stored in `%LOCALAPPDATA%\NGineHub\language.txt`. Background processes may need a restart.
 

@@ -1,47 +1,47 @@
-# Klawiatury na platformie SONiX
+# Keyboards on the SONiX platform
 
-Z tego protokołu korzystają [NubiNgine](../review-nubi.md) i część klawiatur w [DarkNgine](../review-dark.md). Kod jest w [sonix.rs](../../core/runtime/src/protocols/sonix.rs).
+[NubiNgine](../review-nubi.md) and some keyboards in [DarkNgine](../review-dark.md) use this protocol. The code is in [sonix.rs](../../core/runtime/src/protocols/sonix.rs).
 
-Opis powstał z publicznych skryptów konfiguratorów [web.nubi.gg](https://web.nubi.gg) i [app.darkproject.eu](https://app.darkproject.eu). Nie sprawdziliśmy go na fizycznej klawiaturze.
+The description was created from the public configurator scripts at [web.nubi.gg](https://web.nubi.gg) and [app.darkproject.eu](https://app.darkproject.eu). We did not test it on a physical keyboard.
 
-## Rozpoznanie
+## Detection
 
-Jeden numer USB nosi nawet kilkadziesiąt marek. Integracja porównuje więc VID, PID i dokładną nazwę produktu USB. Potem otwiera kolekcje ze stron `FF68`, `FF80`, `FF60`, `FF00`, `FF01` i `FF1B`. Używa pierwszej, która poprawnie odpowie na pytanie o urządzenie.
+One USB ID can cover dozens of brands. The integration compares VID, PID, and the exact USB product name. Then, it opens collections from HID usage pages `FF68`, `FF80`, `FF60`, `FF00`, `FF01`, and `FF1B`. It uses the first one that correctly answers the device query.
 
-## Pakiety
+## Packets
 
-Raport nie ma numeru. Długość 32 lub 64 bajty wynika z pierwszej odpowiedzi.
+Reports are unnumbered. The first reply determines the length of 32 or 64 bytes.
 
-| Bajt | Pytanie | Odpowiedź |
+| Byte | Query | Response |
 | --- | --- | --- |
 | 0 | `AA` | `55` |
-| 1 | polecenie | to samo polecenie |
-| 2 | liczba bajtów danych | liczba bajtów danych |
-| 3–4 | położenie w bloku, od młodszego bajtu | to samo położenie |
-| 6 | `1` w ostatnim pakiecie bloku | |
-| od 8 | dane | dane |
+| 1 | command | the same command |
+| 2 | data byte count | data byte count |
+| 3–4 | block offset, low byte first | the same position |
+| 6 | `1` in the last block packet | |
+| from 8 | data | data |
 
-Każdy pakiet czeka na odpowiedź. Między pytaniem a odpowiedzią mogą przyjść powiadomienia klawiatury, dlatego sprawdzamy oba pierwsze bajty.
+Every packet waits for a response. Keyboard notifications may arrive between the query and the response, so we check the first two bytes.
 
-## Bloki pamięci
+## Memory blocks
 
-| Blok | Odczyt | Zapis | Rozmiar |
+| Block | Read | Write | Size |
 | --- | --- | --- | ---: |
-| Informacje | `10` | | 48 |
-| Ustawienia | `11` | `21` | 56 |
-| Klawisze | `12` | `22` | 512 |
-| Podświetlenie | `13` | `23` | 16 |
-| Klawisze z Fn | `16` | `26` | 512 |
-| Punkt zadziałania i Rapid Trigger | `17` | `27` | 1024 |
+| Info | `10` | | 48 |
+| Settings | `11` | `21` | 56 |
+| Keys | `12` | `22` | 512 |
+| Lighting | `13` | `23` | 16 |
+| Fn Keys | `16` | `26` | 512 |
+| Actuation Point and Rapid Trigger | `17` | `27` | 1024 |
 
-`90` wybiera profil, a `0F` z argumentem `FF` przywraca ustawienia fabryczne.
+`90` selects a profile, and `0F` with argument `FF` restores factory settings.
 
-Przy zapisie integracja czyta blok, zmienia wybrane bajty i odsyła całość. Nieznane bajty zostają bez zmian. Na końcu czyta blok ponownie i porównuje wartości. Niezmienionych bloków nie zapisuje.
+When writing, the integration reads the block, changes the selected bytes, and sends the whole thing. Unknown bytes remain unchanged. At the end, it reads the block again and compares the values. Unchanged blocks are not written.
 
-## Czego integracja nie wysyła
+## What the integration does not send
 
-Kody `80`–`88` i `4F` służą do aktualizacji oprogramowania i zmiany numeru seryjnego. W kodzie nie ma sposobu, żeby je wysłać.
+Codes `80`–`88` and `4F` are used for firmware updates and changing the serial number. The code does not have a way to send them.
 
-## Trwałość
+## Persistence
 
-Protokół nie ma osobnego polecenia zapisu. Konfigurator producenta po połączeniu odczytuje wszystkie bloki z klawiatury, z czego wnioskujemy, że zapis jest trwały. Trzeba to jeszcze potwierdzić, odłączając klawiaturę po zapisie.
+The protocol has no separate commit command. The manufacturer's configurator reads all blocks from the keyboard after connection, from which we infer that the write is persistent. This needs further confirmation by disconnecting the keyboard after writing.

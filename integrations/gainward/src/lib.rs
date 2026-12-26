@@ -73,7 +73,10 @@ fn reading(card: detect::Gpu) -> Reading {
     if let Some(bus) = &card.pci_bus_id {
         details.push(bus.clone());
     } else {
+        #[cfg(windows)]
         details.push(t!("hub.gpu.dxgi").to_owned());
+        #[cfg(target_os = "linux")]
+        details.push("sysfs".to_owned());
     }
     if let Some(temp) = card.temperature_c {
         details.push(format!("{temp} °C"));
@@ -178,6 +181,9 @@ mod tests {
         assert!(label::id(&other).is_none());
         let result = reading(other);
         assert_eq!(result.name, "Palit · RTX 5080");
+        #[cfg(windows)]
         assert!(result.detail.contains("DXGI"));
+        #[cfg(target_os = "linux")]
+        assert!(result.detail.contains("sysfs"));
     }
 }

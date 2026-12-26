@@ -1,90 +1,90 @@
-# Klawiatury QMK
+# QMK keyboards
 
-[qmk.rs](../../core/runtime/src/protocols/qmk.rs) obsługuje Nubi NK68 CNC, Terra Nova i Terra Nostra z oprogramowaniem Vial, KD83A i KD87A BFG Edition z oprogramowaniem VIA oraz każdą inną klawiaturę QMK z Vial lub VIA. Tych ostatnich używa integracja [QmkNgine](../review-via.md).
+[qmk.rs](../../core/runtime/src/protocols/qmk.rs) supports Nubi NK68 CNC, Terra Nova, and Terra Nostra with Vial firmware, KD83A and KD87A BFG Edition with VIA firmware, and any other QMK keyboard with Vial or VIA. For the latter, we use the [QmkNgine](../review-via.md) integration.
 
-Źródła to [quantum/vialrgb.c](https://github.com/vial-kb/vial-qmk/blob/vial/quantum/vialrgb.c), [quantum/via.c](https://github.com/qmk/qmk_firmware/blob/master/quantum/via.c) i [definicje VIA](https://github.com/the-via/keyboards/tree/master/v3/darkproject). Nie sprawdziliśmy działania na fizycznej klawiaturze.
+Sources are [quantum/vialrgb.c](https://github.com/vial-kb/vial-qmk/blob/vial/quantum/vialrgb.c), [quantum/via.c](https://github.com/qmk/qmk_firmware/blob/master/quantum/via.c), and [VIA definitions](https://github.com/the-via/keyboards/tree/master/v3/darkproject). We have not tested operation on physical keyboards.
 
-Komunikacja używa strony `FF60`, użycia `61` i raportów po 32 bajty.
+Communication uses HID usage page `FF60`, usage `61`, and 32-byte reports.
 
-| Działanie | Vial | VIA |
+| Action | Vial | VIA |
 | --- | --- | --- |
-| Odczyt | `08 41` | `08 03` i numer wartości |
-| Zmiana | `07 41`, efekt, tempo, barwa, nasycenie, jasność | `07 03`, numer wartości, dane |
-| Trwały zapis | `09` | `09 03` |
+| Read | `08 41` | `08 03` and value number |
+| Change | `07 41`, effect, speed, hue, saturation, brightness | `07 03`, value number, data |
+| Persistent write | `09` | `09 03` |
 
-W VIA wartość 1 to jasność, 2 efekt, 3 tempo, a 4 barwa i nasycenie. Vial ma dodatkowy tryb sterowania na żywo o numerze 1, więc dalsze efekty mają w VIA numer o jeden mniejszy.
+In VIA, value 1 is brightness, 2 is effect, 3 is speed, and 4 is hue and saturation. Vial has an additional live control mode with number 1, so subsequent effects in VIA have a number one less.
 
-Zapis `09` idzie dopiero wtedy, gdy odczyt pokaże wysłane wartości. Gdy firmware ich nie przyjął, wracają poprzednie.
+Write `09` only occurs when the read shows the sent values. If the firmware does not accept them, the previous values are returned.
 
-Bez polecenia `09` zmiana znika po odłączeniu zasilania. Integracja nie wysyła `0B`, które uruchamia bootloader, ani poleceń kasujących pamięć. [port.rs](../../core/runtime/src/protocols/qmk/port.rs) ma listę dozwolonych poleceń i kodów klawiszy. Reszty nie wyśle nawet przez pomyłkę.
+Without the `09` command, the change disappears after power disconnection. The integration does not send `0B`, which starts the bootloader, nor memory clearing commands. [port.rs](../../core/runtime/src/protocols/qmk/port.rs) has a list of allowed commands and key codes. It will not send anything else, even by mistake.
 
-## Kolory na żywo
+## Live colors
 
-Klatki idą do pamięci roboczej, więc [live.rs](../../core/runtime/src/protocols/qmk/live.rs) nigdy nie wysyła `09`.
+Frames go to RAM, so [live.rs](../../core/runtime/src/protocols/qmk/live.rs) never sends `09`.
 
-| Krok | Vial | VIA |
+| Step | Vial | VIA |
 | --- | --- | --- |
-| Sprawdzenie | `08 40` najwyższa jasność, `08 42` lista efektów, która musi zawierać 1 | brak |
-| Układ diod | `08 43` liczba diod, `08 44` i numer: x, y, flagi, wiersz, kolumna | cała klawiatura to jedna strefa |
-| Klawisz diody | `04 00`, wiersz, kolumna: kod z pierwszej warstwy | brak |
-| Przejęcie | `08 41`, potem `07 41 01 00` z tempem, barwą, nasyceniem i jasnością klawiatury | odczyt wartości 1–4, potem `07 03 02 01` |
-| Klatka | `07 42`, numer pierwszej diody (2 bajty), liczba do 9, dalej barwa, nasycenie i jasność każdej diody | `07 03 04`, barwa, nasycenie, potem `07 03 01`, jasność |
-| Oddanie | `07 41` z poprzednim efektem | poprzednie wartości 2, 3, 4 i 1 |
+| Check | `08 40` highest brightness, `08 42` effect list, which must contain 1 | none |
+| LED layout | `08 43` number of LEDs, `08 44` and number: x, y, flags, row, column | the entire keyboard is one zone |
+| LED key | `04 00`, row, column: code from the first layer | none |
+| Capture | `08 41`, then `07 41 01 00` with speed, hue, saturation, and brightness of the keyboard | read values 1–4, then `07 03 02 01` |
+| Frame | `07 42`, number of the first LED (2 bytes), number up to 9, then hue, saturation, and brightness of each LED | `07 03 04`, hue, saturation, then `07 03 01`, brightness |
+| Release | `07 41` with the previous effect | previous values 2, 3, 4, and 1 |
 
-- Wysyłamy tylko diody, które zmieniły kolor. Po błędzie następna klatka idzie w całości.
-- Dioda bez znanego klawisza, na przykład Fn albo pod obudową, bierze kolor od najbliższej.
-- Klawiatura spoza listy modeli dostaje kolor każdej diody osobno, w kolejności firmware'u.
-- `08 44` w źródle używa tylko młodszego bajtu numeru, więc obsługujemy najwyżej 256 diod.
-- Zapis z panelu w trakcie animacji na chwilę przywraca efekt klawiatury. Inaczej `09` utrwaliłoby tryb animacji.
-- Gdy klawiatura została w trybie 1 po przerwanej pracy programu, oddajemy ją w stałym kolorze. Jej własny efekt wróci po odłączeniu.
+- We only send LEDs that have changed color. After an error, the app transmits the next frame in full.
+- An LED without a known key, for example Fn or under the case, takes the color from the nearest one.
+- The keyboard outside the model list receives the color of each LED separately, in the firmware order.
+- `08 44` in the source uses only the lower byte of the number, so we support at most 256 LEDs.
+- Writing from the panel during animation temporarily restores the keyboard effect. Otherwise, `09` would persist animation mode.
+- When the keyboard was in mode 1 during a program interruption, we release it in a constant color. Its own effect will return after disconnection.
 
-Klawiatura Vial ma w numerze seryjnym USB znacznik `vial:f64c2b3c`. Windows podaje go bez otwierania urządzenia.
+The Vial keyboard has the marker `vial:f64c2b3c` in the USB serial number. Windows provides this without opening the device.
 
-## Nieznany model
+## Open questions models
 
-Kolekcję `FF60`, `61` mają także urządzenia bez QMK. [presence.rs](../../core/runtime/src/protocols/qmk/presence.rs) szuka jej w opisach Windows, bez otwierania urządzeń. Potem [keymap.rs](../../core/runtime/src/protocols/qmk/keymap.rs) pyta w tej kolejności i do końca niczego nie zmienia:
+Other devices can expose the same `FF60`, `61` collection. [presence.rs](../../core/runtime/src/protocols/qmk/presence.rs) searches for it in Windows descriptions without opening devices. Then [keymap.rs](../../core/runtime/src/protocols/qmk/keymap.rs) asks in this order and does not change anything else:
 
-| Pytanie | Poprawna odpowiedź |
+| Question | Correct Answer |
 | --- | --- |
-| `FE 00`, tylko ze znacznikiem Vial | protokół Vial 0–6 (4 bajty) i niezerowy numer układu (8 bajtów) |
-| `FE 05`, tylko ze znacznikiem Vial | drugi bajt inny niż 1. Podczas odblokowywania klawiatura odsyła pytania bez odpowiedzi |
-| `FE 01`, tylko ze znacznikiem Vial | rozmiar opisu układu, od 1 bajta do 32 KiB |
-| `01` | `01`, wersja VIA od 9 do 13 (2 bajty), dalej same zera |
+| `FE 00`, only with Vial marker | Vial protocol 0–6 (4 bytes) and non-zero layout number (8 bytes) |
+| `FE 05`, only with Vial marker | second byte different from 1. While unlocking, the keyboard echoes the request without answering |
+| `FE 01`, only with Vial marker | layout description size, from 1 byte to 32 KiB |
+| `01` | `01`, VIA version from 9 to 13 (2 bytes), then zeros |
 
-### Podświetlenie
+### Lighting
 
-Vial najpierw dostaje pytanie `08 40`. Gdy nie ma VialRGB, a także w każdej klawiaturze VIA, program szuka jasności:
+Vial first receives query `08 40`. If there is no VialRGB, and also in every VIA keyboard, the app probes for a brightness setting in the order shown below.
 
-| Wersja VIA | Zapytanie | Części w kolejności szukania |
+| VIA Version | Question | Order of features to probe |
 | --- | --- | --- |
-| od 11 | `08`, kanał, numer | matryca RGB `3`, obudowa `2`, jednokolorowa matryca `5`, zwykłe podświetlenie `1` |
-| do 10 | `08`, numer | obudowa od `80`, zwykłe podświetlenie od `09` |
+| from 11 | `08`, channel, number | RGB matrix `3`, case `2`, single-color matrix `5`, normal lighting `1` |
+| to 10 | `08`, number | case from `80`, normal lighting from `09` |
 
-Firmware bez danej części odsyła pytanie bez zmian albo `FF`. Dlatego program pyta dwa razy z innym wypełnieniem. Jeśli za każdym razem przychodzi co innego, to było tylko echo.
+Firmware without the requested feature echoes the request or returns `FF`. Therefore, the app asks twice with different padding. If different things arrive every time, it was only an echo.
 
-- Numery efektów zależą od opcji kompilacji. Pewne są tylko 0 (zgaszone) i 1 (stały kolor), więc pozostałe mają na liście same numery.
-- Do wersji 10 klawiatura nie mówi, że podświetlenie jest zgaszone. Gasi je jasność 0%.
-- Tempo jest tylko w matrycach. W podświetleniu obudowy większość efektów ma je w numerze.
+- Effect numbers depend on compilation options. Only 0 (off) and 1 (solid color) are certain, so the rest have only numbers in the list.
+- Up to version 10, the keyboard does not report that the lighting is off. It turns it off with 0% brightness.
+- Speed is only in the matrices. In the case lighting, most effects have it in the number.
 
-### Klawisze
+### Keys
 
-| Działanie | Bajty |
+| Action | Bytes |
 | --- | --- |
-| Opis układu | `FE 02`, strona (2 bajty, młodszy pierwszy): 32 bajty archiwum XZ |
-| Wariant układu | `02 02`: 4 bajty, starszy pierwszy |
-| Liczba warstw | `11` |
-| Odczyt warstwy | `12`, adres (2 bajty), długość do 28 |
-| Odczyt klawisza | `04`, warstwa, wiersz, kolumna |
-| Zmiana klawisza | `05`, warstwa, wiersz, kolumna, kod (2 bajty) |
+| Layout description | `FE 02`, page (2 bytes, lower first): 32 bytes of the XZ archive |
+| Layout variant | `02 02`: 4 bytes, higher first |
+| Number of layers | `11` |
+| Read layer | `12`, address (2 bytes), length up to 28 |
+| Read key | `04`, layer, row, column |
+| Change key | `05`, layer, row, column, code (2 bytes) |
 
-`05` zapisuje klawisz od razu na stałe. Program wysyła tylko klawisze, które użytkownik zmienił, i zaraz je odczytuje. Kody warstw zależą od protokołu Vial:
+`05` writes the key permanently. The app sends only the keys the user changed and immediately reads them. Layer codes depend on the Vial protocol:
 
-| | Vial do 5 | Vial 6 |
+| | Vial to 5 | Vial 6 |
 | --- | --- | --- |
-| Warstwa podczas trzymania | `5100` | `5220` |
-| Włącz lub wyłącz warstwę | `5300` | `5260` |
-| Przyciski myszy | `F4` | `D1` |
+| Layer while holding | `5100` | `5220` |
+| Enable or disable layer | `5300` | `5260` |
+| Mouse buttons | `F4` | `D1` |
 
-Kodów bootloadera, restartu i kasowania ustawień nie ma na liście i transport ich nie przepuści.
+The bootloader, restart, and setting clearing codes are not on the list and the transport will not pass them.
 
-Źródła tej części to [via.c w QMK](https://github.com/qmk/qmk_firmware/blob/master/quantum/via.c), [vial.c i via.c w Vial](https://github.com/vial-kb/vial-qmk/tree/vial/quantum), [vial-gui](https://github.com/vial-kb/vial-gui) i [aplikacja VIA](https://github.com/the-via/app).
+Sources for this part are [via.c in QMK](https://github.com/qmk/qmk_firmware/blob/master/quantum/via.c), [vial.c and via.c in Vial](https://github.com/vial-kb/vial-qmk/tree/vial/quantum), [vial-gui](https://github.com/vial-kb/vial-gui) and [VIA application](https://github.com/the-via/app).

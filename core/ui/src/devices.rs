@@ -64,7 +64,7 @@ impl DeviceKind {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct DetectedDevice {
     pub kind: DeviceKind,
     pub name: String,
@@ -125,6 +125,23 @@ impl Inventory {
         let subscription = ngine_core::hid::watch(move |_| {
             let _ = changes.try_send(true);
         });
+        if subscription.is_none() && !isolated {
+            // Gdy system nie przyjął subskrypcji, okno nadal wykrywa
+            // podłączenia. Z działającym nasłuchem nie uruchamiamy zegara.
+            let fallback = request.downgrade();
+            cx.spawn(async move |cx| {
+                loop {
+                    cx.background_executor()
+                        .timer(std::time::Duration::from_secs(5))
+                        .await;
+                    let Some(request) = fallback.upgrade() else {
+                        break;
+                    };
+                    let _ = request.try_send(false);
+                }
+            })
+            .detach();
+        }
         cx.set_global(Self::default());
         cx.set_global(Monitor {
             request,
@@ -236,6 +253,15 @@ impl Inventory {
     pub fn devices(&self, kind: DeviceKind) -> impl Iterator<Item = &Report> {
         self.reports.iter().filter(move |r| r.device.kind == kind)
     }
+
+    pub(crate) fn only_device(&self, kind: DeviceKind) -> Option<&Report> {
+        if !self.scanned || self.scanning {
+            return None;
+        }
+        let mut devices = self.devices(kind);
+        let first = devices.next()?;
+        devices.next().is_none().then_some(first)
+    }
 }
 
 /// Jeden numer USB miewa kilka marek, a czyjaś paczka może opisywać sprzęt,
@@ -310,14 +336,68 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_completed_scan_can_resolve_a_unique_device_but_never_guess_between_twins() {
+        let mut inventory = Inventory::default();
+        let mouse = DeviceKind::Mouse;
+        let report = |key: &str| Report {
+            entry: &FIXTURE,
+            device: DetectedDevice {
+                kind: mouse,
+                name: "Rival 5".into(),
+                shared_rgb: true,
+                instance: Some(key.to_owned()),
+            },
+        };
+        inventory.reports.push(report("left"));
+        assert!(inventory.only_device(mouse).is_none());
+        inventory.scanned = true;
+        assert_eq!(
+            inventory
+                .only_device(mouse)
+                .unwrap()
+                .device
+                .instance
+                .as_deref(),
+            Some("left")
+        );
+        inventory.scanning = true;
+        assert!(inventory.only_device(mouse).is_none());
+        inventory.scanning = false;
+        inventory.reports.push(report("right"));
+        assert!(inventory.only_device(mouse).is_none());
+    }
+
+    const FIXTURE: Integration = Integration {
+        id: crate::extensions::ID,
+        name: "Test",
+        vendor: "Test",
+        description: || "",
+        icon: crate::icons::Icon::Grid,
+        accent: 0,
+        mount: |_, _, _| unreachable!(),
+        detect: |_| Vec::new(),
+        devices: &DeviceKind::ALL,
+        isolated: || true,
+        background: None,
+        startup: None,
+        rgb: None,
+        game_events: false,
+        input_profiles: false,
+        sound: None,
+        settings: None,
+        batteries: None,
+        artwork: &[],
+    };
+
+    #[test]
     fn a_shared_usb_number_belongs_to_the_brand_that_is_sure() {
         const SURE: Integration = Integration {
             id: "sure",
-            ..crate::extensions::INTEGRATION
+            ..FIXTURE
         };
         const GUESS: Integration = Integration {
             id: "guess",
-            ..crate::extensions::INTEGRATION
+            ..FIXTURE
         };
         let ids = |reports: &[(&'static Integration, &str)]| {
             let report = |(entry, name): &(&'static Integration, &str)| Report {
@@ -336,7 +416,7 @@ mod tests {
         };
         let sure = (&SURE, "Lamzu Atlantis");
         let guess = (&GUESS, "Lamzu Atlantis (Genesis Zircon XIII?)");
-        let package = (&crate::extensions::INTEGRATION, "Moja mysz");
+        let package = (&FIXTURE, "Moja mysz");
         assert_eq!(ids(&[guess, sure, package]), ["sure"]);
         assert_eq!(ids(&[guess, package]), ["guess"]);
         assert_eq!(ids(&[package]), [crate::extensions::ID]);
@@ -349,7 +429,7 @@ mod tests {
             let mut reports: Vec<_> = devices
                 .iter()
                 .map(|(id, name)| Report {
-                    entry: &crate::extensions::INTEGRATION,
+                    entry: &FIXTURE,
                     device: DetectedDevice {
                         kind: DeviceKind::Mouse,
                         name: (*name).into(),

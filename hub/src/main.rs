@@ -1,32 +1,11 @@
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod home;
+mod registry;
+#[cfg(windows)]
 mod update;
 
-use ngine_ui::Integration;
-
-static INTEGRATIONS: [Integration; 20] = [
-    steelngine::INTEGRATION,
-    hyperngine::INTEGRATION,
-    lifengine::INTEGRATION,
-    gigabyte::INTEGRATION,
-    gainward::INTEGRATION,
-    razer::INTEGRATION,
-    nubi::INTEGRATION,
-    dark::INTEGRATION,
-    genesis::INTEGRATION,
-    asus::INTEGRATION,
-    corsair::INTEGRATION,
-    network::INTEGRATION,
-    wooting::INTEGRATION,
-    via::INTEGRATION,
-    roccat::INTEGRATION,
-    endorfy::INTEGRATION,
-    coolermaster::INTEGRATION,
-    msi::INTEGRATION,
-    aim::INTEGRATION,
-    ngine_ui::extensions::INTEGRATION,
-];
+use registry::INTEGRATIONS;
 
 fn main() -> std::process::ExitCode {
     // `--check-effect plik.txt` sprawdza własny efekt RGB bez otwierania okna.
@@ -44,7 +23,7 @@ fn main() -> std::process::ExitCode {
             None => std::process::ExitCode::FAILURE,
         };
     }
-    ngine_ui::run(&INTEGRATIONS, Some(home::mount))
+    ngine_ui::run(INTEGRATIONS, Some(home::mount))
 }
 
 #[cfg(test)]
@@ -85,9 +64,10 @@ mod tests {
         ]);
         for kind in ngine_ui::DeviceKind::ALL {
             assert!(ids.insert(kind.id()));
+            #[cfg(windows)]
             assert!(INTEGRATIONS.iter().any(|e| e.devices.contains(&kind)));
         }
-        for entry in &INTEGRATIONS {
+        for entry in INTEGRATIONS {
             assert!(!entry.devices.is_empty());
             assert!(ids.insert(entry.id));
             if matches!(entry.rgb, Some(ngine_ui::RgbSupport::Embedded)) {
@@ -99,6 +79,19 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_registry_only_offers_available_services() {
+        assert!(INTEGRATIONS.iter().any(|entry| entry.rgb.is_some()));
+        for entry in INTEGRATIONS {
+            assert!(entry.sound.is_none(), "{}", entry.id);
+            assert!(!entry.input_profiles, "{}", entry.id);
+            assert!(entry.startup.is_none(), "{}", entry.id);
+            assert_ne!(entry.id, ngine_ui::extensions::ID);
+        }
+    }
+
+    #[cfg(windows)]
     #[test]
     fn every_brand_has_its_own_small_program_in_the_installer() {
         use ngine_core::badge::Badge;

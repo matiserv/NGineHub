@@ -31,6 +31,13 @@ impl Page {
     pub fn same_panel(&self, other: &Self) -> bool {
         self.id == other.id && self.device == other.device && self.instance == other.instance
     }
+
+    /// Tylko pusty wybór kategorii czeka na pierwsze urządzenie. Odpięcie
+    /// wybranego egzemplarza nie może przenieść jego ustawień na drugi.
+    pub fn waiting_for(&self) -> Option<DeviceKind> {
+        self.device
+            .filter(|_| self.id == super::HUB && !self.editor)
+    }
 }
 
 pub(super) struct History {
@@ -48,6 +55,23 @@ impl History {
 
     pub fn current(&self) -> &Page {
         &self.pages[self.index]
+    }
+
+    pub fn resolve_device(&mut self, provider: &'static str, instance: Option<String>) {
+        if self.current().waiting_for().is_none() {
+            return;
+        }
+        let previous = self.current().clone();
+        let page = &mut self.pages[self.index];
+        page.id = provider;
+        page.instance = instance.clone();
+        if let Some(editor) = self.pages.get_mut(self.index + 1)
+            && editor.editor
+            && editor.same_panel(&previous)
+        {
+            editor.id = provider;
+            editor.instance = instance;
+        }
     }
 
     pub fn visit(&mut self, page: Page) {
@@ -101,6 +125,33 @@ mod tests {
 
     fn mouse(id: &str) -> Page {
         Page::new("hyperngine", Some(DeviceKind::Mouse), Some(id.to_owned()))
+    }
+
+    #[test]
+    fn hotplug_only_resolves_the_open_category_without_adding_a_history_step() {
+        let home = Page::new(super::super::HUB, None, None);
+        let mut history = History::new(home.clone());
+        history.resolve_device("hyperngine", Some("one".into()));
+        assert_eq!(history.current(), &home);
+        let waiting = Page::new(super::super::HUB, Some(DeviceKind::Mouse), None);
+        history.visit(waiting.clone());
+        history.visit(Page {
+            editor: true,
+            ..waiting.clone()
+        });
+        assert_eq!(history.current().waiting_for(), None);
+        history.step(Back);
+        assert_eq!(history.current().waiting_for(), Some(DeviceKind::Mouse));
+        history.resolve_device("hyperngine", Some("one".into()));
+        history.resolve_device("hyperngine", Some("two".into()));
+        assert_eq!(history.current(), &mouse("one"));
+        history.step(Back);
+        assert_eq!(history.current(), &home);
+        history.step(Forward);
+        assert_eq!(history.current(), &mouse("one"));
+        history.step(Forward);
+        assert!(history.current().editor);
+        assert!(history.current().same_panel(&mouse("one")));
     }
 
     #[test]

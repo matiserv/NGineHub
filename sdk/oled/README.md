@@ -1,54 +1,54 @@
 # NGineHub OLED SDK
 
-Wyświetl na chwilę wynik meczu, postęp kompilacji albo własny rysunek. Aplikacja przekazuje treść lokalnemu silnikowi SteelNgine. Silnik obsługuje urządzenie i wraca do zwykłego widoku po upływie ustawionego czasu.
+Display a match result, compilation progress, or your own drawing temporarily. The app passes the content to the local SteelNgine engine. The engine handles the device and returns to the normal view after the set time.
 
-Wystarczy CPython 3.11 lub nowszy. Klient korzysta z wbudowanego modułu Windows `_winapi`. Rysowanie i testy offline działają też poza Windows. Nie trzeba instalować pakietów przez pip.
+CPython 3.11 or newer is sufficient. The client uses the built-in Windows `_winapi` module. Drawing and offline testing also work outside of Windows. No packages need to be installed via pip.
 
-## Podgląd bez sprzętu
+## Offline preview
 
-Rozpakuj archiwum i otwórz terminal w katalogu z plikiem `demo.py`. W repozytorium jest to `sdk/oled`.
+Unzip the archive and open a terminal in the directory with the `demo.py` file. In the repository, this is `sdk/oled`.
 
 ```powershell
 python demo.py --progress 75
-python demo.py --text "Kompilacja gotowa"
+python demo.py --text "Build complete"
 ```
 
-Bez `--screen` przykład pokazuje pasek albo tekst w terminalu. Na urządzeniu czcionkę i przewijanie dobiera SteelNgine.
+Without `--screen` the example shows a bar or text in the terminal. SteelNgine handles the font and scrolling on the device.
 
-## Pierwszy napis na urządzeniu
+## First text on the device
 
-1. W panelu OLED wybierz urządzenie i włącz **Steruj ekranem**.
-2. W sekcji **Pokaż na chwilę** włącz **Treści aplikacji (OLED SDK)**. Udostępnij osobno każdy ekran, z którego mają korzystać aplikacje lokalne.
-3. Uruchom `python demo.py --list`. Polecenie podaje identyfikatory, rozmiary i nazwy udostępnionych ekranów.
-4. Użyj identyfikatora z listy. Przykładowo `keyboard` oznacza ekran klawiatury, a `station` ekran stacji.
+1. In the OLED panel, select the device and enable **Control screen**.
+2. In the **Show briefly** section, enable **App content (OLED SDK)**. Share each screen separately that local applications need to use.
+3. Run `python demo.py --list`. The command provides identifiers, sizes, and names of the shared screens.
+4. Use the identifier from the list. For example, `keyboard` means the keyboard screen, and `station` means the station screen.
 
 ```powershell
-python demo.py --screen keyboard --text "Zostały 3 okrążenia" --ttl-ms 5000
+python demo.py --screen keyboard --text "3 laps left" --ttl-ms 5000
 python demo.py --screen station --progress 75 --ttl-ms 3000
 python demo.py --screen station --clear
 ```
 
-Każdy ekran przechowuje tylko ostatnią treść SDK. Kolejne żądanie innej aplikacji może ją zastąpić. Polecenie `clear` usuwa bieżącą treść SDK wybranego ekranu. GameSense, aktywne powiadomienia i wygaszacz mają pierwszeństwo. Negatyw i ochrona OLED działają również na obrazach SDK.
+Each screen stores only the last SDK content. A subsequent request from another application may replace it. The `clear` command removes the current SDK content of the selected screen. GameSense, active notifications, and the dimmer take precedence. Color inversion and OLED protection also apply to SDK images.
 
-## Własny skrypt
+## Custom script
 
-Skopiuj [oled.py](oled.py) obok swojego pliku. `screens()` zwraca listę obiektów `Screen` z polami `id`, `name`, `width` i `height`. Do metod `text`, `frame` i `clear` możesz przekazać obiekt ekranu albo jego identyfikator.
+Copy [oled.py](oled.py) next to your file. `screens()` returns a list of `Screen` objects with `id`, `name`, `width`, and `height` fields. You can pass a screen object or its identifier to the `text`, `frame`, and `clear` methods.
 
 ```python
 from oled import OLED, OLEDError
 
 client = OLED()
 try:
-    client.text("keyboard", "Pobieranie\n75%", ttl_ms=3000)
+    client.text("keyboard", "Download\n75%", ttl_ms=3000)
 except OLEDError as error:
-    print("Błąd OLED", error.code)
+    print("OLED error", error.code)
 ```
 
-Przekaż od jednego do czterech wierszy rozdzielonych znakiem LF (`\n`). Tekst może mieć łącznie do 256 znaków Unicode. Same białe znaki, tabulatory i CR są niedozwolone. Czas widoczności wynosi domyślnie 2000 ms. Możesz go ustawić od 100 do 30 000 ms.
+Send one to four lines separated by LF (`\n`). The text must contain no more than 256 Unicode characters in total. Whitespace-only strings, tabs and CR are invalid. The default duration is 2000 ms. Choose a value from 100 to 30 000 ms.
 
-### Obraz jednego bitu na piksel
+### One bit per pixel
 
-Poniższy skrypt rysuje ramkę, przekątną i kwadrat. Wymiary pobiera z wybranego ekranu.
+The following script draws a frame, diagonal, and square. Dimensions are taken from the selected screen.
 
 ```python
 from oled import OLED
@@ -56,7 +56,7 @@ from oled import OLED
 client = OLED()
 screen = next((s for s in client.screens() if s.id == "station"), None)
 if screen is None:
-    raise SystemExit("Udostępnij ekran stacji w panelu OLED.")
+    raise SystemExit("Enable app content on the base station screen in the OLED panel.")
 
 image = screen.canvas()
 image.rect(0, 0, image.width, image.height)
@@ -66,45 +66,45 @@ image.pixel(8, 8, on=False)
 client.frame(screen, image, ttl_ms=4000)
 ```
 
-Punkt `(0, 0)` leży w lewym górnym rogu. X rośnie w prawo, Y w dół. `line` przyjmuje współrzędne obu końców. `rect` przyjmuje początek, szerokość i wysokość. Parametr `on=False` gasi piksele. Aby testować bez urządzenia, utwórz `Canvas(128, 40)` i wywołaj `print(image.preview())`.
+The point `(0, 0)` is in the top-left corner. X increases to the right, and Y increases downwards. `line` accepts the coordinates of both endpoints. `rect` accepts the starting point, width, and height. Setting the parameter `on=False` disables pixels. To test without a device, create `Canvas(128, 40)` and call `print(image.preview())`.
 
-## Obsługa błędów
+## Error handling
 
-Wywołania są synchroniczne. W aplikacji z interfejsem użyj wątku roboczego i wysyłaj tylko najnowszą klatkę. Klient wyznacza wspólny limit dwóch sekund na wymianę i anuluje oczekującą operację po przekroczeniu czasu. Błędne argumenty wykryte lokalnie powodują `ValueError` lub `TypeError`.
+Calls are synchronous. In an application with a user interface, use a worker thread and send only the latest frame. The client sets a shared two-second limit for exchange and cancels any pending operation after the time limit is exceeded. Invalid arguments detected locally raise `ValueError` or `TypeError`.
 
-| `OLEDError.code` | Co sprawdzić |
+| `OLEDError.code` | What to check |
 |---|---|
-| `unavailable` | Czy działa SteelNgine i czy co najmniej jeden ekran ma włączoną obsługę SDK. |
-| `unknown_screen` | Ponownie pobierz listę ekranów po zmianie urządzenia lub uprawnień. |
-| `timeout` | Spróbuj ponownie po krótkiej przerwie. |
-| `invalid_frame`, `invalid_text`, `invalid_ttl` | Sprawdź wymiary, znaki tekstu i czas widoczności. |
-| `invalid_request`, `line_too_long`, `invalid_reply` | Sprawdź format JSON, limit długości i wersję protokołu. |
+| `unavailable` | Check if SteelNgine is running and if at least one screen has SDK support enabled. |
+| `unknown_screen` | Re-fetch the screen list after changing the device or permissions. |
+| `timeout` | Try again after a short break. |
+| `invalid_frame`, `invalid_text`, `invalid_ttl` | Check dimensions, text characters, and visibility time. |
+| `invalid_request`, `line_too_long`, `invalid_reply` | Check JSON format, length limit, and protocol version. |
 
-## Protokół v1 dla innych języków
+## Protocol v1 for other languages
 
-Każde żądanie otwiera nowy lokalny potok nazwany Windows `\\.\pipe\nginehub-oled-v1-steelngine`. Wyślij jeden obiekt JSON w UTF-8 zakończony LF. Limit wynosi 16 384 bajty bez LF. Odczytaj jedną odpowiedź zakończoną LF, odeślij pustą linię (jeden bajt `0A`) również po odpowiedzi z błędem i zamknij uchwyt.
+Each request opens a new local pipe named `\\.\pipe\nginehub-oled-v1-steelngine` on Windows. Send a single JSON object in UTF-8 terminated by LF. The limit is 16 384 bytes without LF. Read a single response terminated by LF, send an empty line (one byte `0A`) even after an error response, and close the handle.
 
 ```json
 {"op":"list"}
 ```
 
-Przykładowa odpowiedź na listę ekranów wygląda następująco.
+A screen list response can look like this.
 
 ```json
 {"version":1,"ok":true,"screens":[{"id":"keyboard","name":"SteelSeries Apex","width":128,"height":40}],"error":null}
 ```
 
-Pozostałe operacje zwracają pustą tablicę `screens`. Przy błędzie `ok` ma wartość `false`, a `error` zawiera kod. Każdy z poniższych wierszy wymaga własnego połączenia.
+Other operations return an empty `screens` array. On error, `ok` has the value `false`, and `error` contains a code. Each of the following lines requires its own connection.
 
 ```json
-{"op":"text","screen":"keyboard","text":"Etap 1\nGotowe","ttl_ms":2000}
+{"op":"text","screen":"keyboard","text":"Stage 1\nDone","ttl_ms":2000}
 {"op":"clear","screen":"keyboard"}
 ```
 
-Żądanie `frame` zamiast pola `text` zawiera pole `hex` z obrazem zapisanym szesnastkowo. Wiersze biegną od góry, najbardziej znaczący bit oznacza lewy piksel. Każdy wiersz zajmuje `(width + 7) // 8` bajtów. Niewykorzystane bity na końcu wiersza muszą być zerami. Biały piksel w pierwszej i dziewiątej kolumnie wiersza o szerokości 9 pikseli daje `8080`.
+The `frame` request replaces `text` with `hex`, which contains the image encoded in hexadecimal. Rows run from top to bottom, the most significant bit represents the leftmost pixel. Each row occupies `(width + 7) // 8` bytes. Unused bits at the end of the row must be zeros. A white pixel in the first and ninth column of a 9-pixel wide row yields `8080`.
 
-## Testy i licencja
+## Tests and license
 
-`python -B -m unittest -v test_oled` uruchamia testy bez huba i sprzętu. Osobny skrypt `python -B test_pipe.py demo` wymaga uruchomionego serwera testowego z projektu NGineHub i akceptuje tylko dostawcę `demo`.
+`python -B -m unittest -v test_oled` runs tests without a hub or hardware. A separate script `python -B test_pipe.py demo` requires a running test server from the NGineHub project and accepts only the `demo` provider.
 
-Kod SDK i przykładów jest dostępny na licencji MIT. Dołącz treść licencji z informacją o prawach autorskich przy rozpowszechnianiu kopii. W repozytorium licencję znajdziesz w `sdk/LICENSE`, a w archiwum obok skryptów.
+The SDK code and examples are available under the MIT license. Include the license content with the copyright notice when distributing copies. In the repository, you can find the license in `sdk/LICENSE`, and in the archive next to the scripts.

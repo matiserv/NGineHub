@@ -1,93 +1,93 @@
-# GeneNgine na Windows
+# GeneNgine on Windows
 
-GeneNgine zapisuje ustawienia w pamięci myszy i klawiatur Genesis. Zestawy słuchawkowe, mikrofony i część modeli tylko rozpoznaje.
+GeneNgine saves settings to Genesis mouse and keyboard memory. Support for headsets, microphones and some other models is limited to detection.
 
-| Urządzenie | USB | Co można ustawić | Odczyt z urządzenia |
+| Device | USB | Settings | Readback |
 | --- | --- | --- | --- |
-| Zircon XIII | `25A7:FA7B`, `25A7:FA7C` | 8 poziomów DPI z kolorami, odpytywanie, wysokość odrywania, debounce, prostowanie ruchu, uśpienie, podświetlenie, przyciski | tak |
-| Xenon 770 | `258A:0027` | 6 poziomów DPI z kolorami, odpytywanie, podświetlenie, przyciski | tak |
-| Zircon 500 | `248A:5B2E`, `248A:5B2F`, `331A:5024` | 8 poziomów DPI z kolorami, odpytywanie, wysokość odrywania, debounce, uśpienie, podświetlenie, przyciski | tylko aktywny poziom, liczba poziomów i bateria |
-| Xenon 200 | `258A:1007` | podświetlenie | tak |
-| Thor 300 RGB | `258A:0090` | podświetlenie | nie |
-| Thor 303 TKL | `331A:500E` | podświetlenie | nie |
-| Thor 404 TKL | `331A:501C`, `331A:501B` | podświetlenie, tryb gry i blokady klawiszy | nie |
-| Zircon 500 G2, 660, 660 Pro | `331A:503C`, `331A:502D`, `331A:502E` | nic, panel pokazuje baterię | tylko bateria |
-| Zircon 880 Pro 8K | `331A:5032`, `331A:503F` | nic, panel pokazuje baterię | tylko bateria |
+| Zircon XIII | `25A7:FA7B`, `25A7:FA7C` | 8 DPI levels with colors, polling rate, lift-off distance, debounce, angle snapping, sleep, lighting, buttons | yes |
+| Xenon 770 | `258A:0027` | 6 DPI levels with colors, polling rate, lighting, buttons | yes |
+| Zircon 500 | `248A:5B2E`, `248A:5B2F`, `331A:5024` | 8 DPI levels with colors, polling rate, lift-off distance, debounce, sleep, lighting, buttons | active level, number of levels, and battery only |
+| Xenon 200 | `258A:1007` | lighting | yes |
+| Thor 300 RGB | `258A:0090` | lighting | no |
+| Thor 303 TKL | `331A:500E` | lighting | no |
+| Thor 404 TKL | `331A:501C`, `331A:501B` | lighting, game mode, and key locks | no |
+| Zircon 500 G2, 660, 660 Pro | `331A:503C`, `331A:502D`, `331A:502E` | nothing, panel shows battery | battery only |
+| Zircon 880 Pro 8K | `331A:5032`, `331A:503F` | nothing, panel shows battery | battery only |
 
-Pełna lista jest w [katalogu](../integrations/genesis/src/catalog.rs). Protokół Zircona XIII opisuje [Compx](protocols/compx.md), a pozostałe są w modułach [protocols/](../integrations/genesis/src/protocols/).
+The full list is in the [catalog](../integrations/genesis/src/catalog.rs). The Zircon XIII protocol is documented under [Compx](protocols/compx.md), and the rest are in [protocols/](../integrations/genesis/src/protocols/) modules.
 
-Gdy urządzenie nie oddaje ustawień, program pamięta ostatni własny zapis w `%LOCALAPPDATA%\NGineHub\genesis`. Panel uprzedza, że nie są to wartości z urządzenia.
+If the device does not report settings, the app remembers the last local write in `%LOCALAPPDATA%\NGineHub\genesis`. The panel warns that these are not values from the device.
 
-## Trwałość
+## Persistence
 
-- Zircon XIII, Xenon 770, Thor 303 TKL i Thor 404 TKL zapamiętują ustawienia według autorów źródeł.
-- Xenon 200 i Thor 300 RGB: OpenRGB oznacza zapis jako automatyczny, ale nikt nie opisał próby z odłączeniem.
-- Zircon 500: instrukcja wymienia wbudowaną pamięć, ale próby z odłączeniem też nie ma.
+- Zircon XIII, Xenon 770, Thor 303 TKL, and Thor 404 TKL remember settings according to source authors.
+- Xenon 200 and Thor 300 RGB: OpenRGB marks writes as automatic. Persistence after disconnection has not been tested.
+- Zircon 500: the manual lists onboard memory, but persistence after disconnection is also unverified.
 
-Panel ostrzega o tym przy trzech ostatnich.
+The panel warns about this for the last three.
 
-## Dlaczego nie ma kolorów z programu
+## Why live colors are unavailable
 
-Wspólne efekty wysyłamy tylko wtedy, gdy nie zapisują pamięci urządzenia. Żaden model Genesis nie spełnia dziś tego warunku albo nikt tego nie sprawdził.
+Shared effects require a command that leaves persistent device memory untouched. We have no verified method for these Genesis models yet.
 
-Thor 230 ma wprawdzie ulotne klatki kolorów (raport `08`), ale widać je tylko w trybie statycznym. Jego włączenie zostaje w pamięci i zastępuje zapisany efekt oraz ustawienia pozostałych. Poprzednich nie da się odczytać ani przywrócić, a wspólne RGB robiłoby to bez pytania. Nie dodawaj tej obsługi, dopóki ktoś nie znajdzie sposobu bez zapisu. Kolory klawiszy z raportu `06 09` też trafiają do pamięci trwałej.
+The Thor 230 has temporary color frames (report `08`), but they are only visible in static mode. Its activation is stored in memory and replaces the saved effect and settings of other components. Previous settings cannot be read or restored, and shared RGB would do so without asking. Do not add this feature until someone finds a way without saving. Key colors from report `06 09` also go to permanent memory.
 
-## Skutki uboczne zapisu
+## Side effects of saving
 
-- Thor 303 TKL przyjmuje efekt tylko z całą tabelą klawiszy. Zapis najpewniej przywraca fabryczne działanie klawiszy zmienionych w programie Genesis.
-- Thor 404 TKL przy zapisie podświetlenia traci kolory pojedynczych klawiszy i ustawienia pozostałych efektów.
-- Zircon 500 przyjmuje wszystkie poziomy DPI naraz, a czas uśpienia razem z wyłączeniem gaszenia światła podczas ruchu.
+- Thor 303 TKL accepts the effect only with the entire key table. Saving likely resets custom Genesis key assignments to factory defaults.
+- Thor 404 TKL loses individual key colors and settings of other effects when saving lighting.
+- Zircon 500 accepts all DPI levels at once, and combines the sleep timer and lights-off-while-moving setting.
 
-O każdym z nich panel uprzedza przy przycisku zapisu.
+The panel warns about each of these at the save button.
 
-## Wspólne numery USB
+## Shared USB IDs
 
-Numery `25A7`, `248A`, `258A`, `30FA`, `0BDA`, `28F8` i `35DE` nie należą do Genesis. Panel pokazuje wtedy nazwę z USB i model ze znakiem zapytania. Przed odczytem i zapisem ustawień program sprawdza:
+The IDs `25A7`, `248A`, `258A`, `30FA`, `0BDA`, `28F8`, and `35DE` do not belong to Genesis. The panel then shows the name from USB and the model with a question mark. Before reading and saving settings, the app checks:
 
-| Mysz lub klawiatura | Warunek |
+| Mouse or Keyboard | Condition |
 | --- | --- |
-| Zircon XIII | CID `0E` i MID `02` |
-| Zircon 500 | oznaczenie `M147` lub `M137` i czujnik `25` |
-| Xenon 770 | oprogramowanie `3110` |
-| Xenon 200 | raport `04` ma 154 bajty, a `08` ma 9 |
-| Thor 300 RGB | nazwa USB zawiera „Thor 300” |
+| Zircon XIII | CID `0E` and MID `02` |
+| Zircon 500 | designation `M147` or `M137` and sensor `25` |
+| Xenon 770 | firmware `3110` |
+| Xenon 200 | report `04` has 154 bytes, and `08` has 9 |
+| Thor 300 RGB | USB product name contains "Thor 300" |
 
-Thor 300 RGB nie ma pewniejszego znaku. Pod numerem `258A:0090` widziano też klawiaturę innej marki z ogólną nazwą „Mechanical Keyboard”. Jeśli prawdziwy Thor 300 przedstawia się tak samo, program go rozpozna, ale nie połączy się z nim. Potrzebujemy nazwy USB od właściciela.
+Thor 300 RGB does not have a more reliable identifier. Under `258A:0090`, we also saw a keyboard from another brand with the general name "Mechanical Keyboard". If the real Thor 300 presents itself this way, the app will recognize it, but it will not connect to it. We need the USB product name from the owner.
 
-## Tylko rozpoznawane
+## Detection only
 
-| Model | Powód |
+| Model | Reason |
 | --- | --- |
-| Thor 230 | kolory z programu nadpisałyby zapisany efekt, a zapis ustawień wymaga bloków, których w całości nikt nie opisał |
-| Thor 210 RGB | źródło wysyła przypadkowe bajty i nie wie, czy zapis jest trwały |
-| Thor 303 `331A:5018`, `331A:500D`, `331A:5019` | nikt nie sprawdził, czy mają protokół Thora 303 TKL |
-| Thor 230 Lite, 300 bez RGB, 404 `331A:5035`, 660 | brak opisu protokołu |
-| Krypton 510, Xenon 220 G2, kabel Zircona 660 Pro | brak opisu protokołu |
-| Neon 764, Neon XV, Toron 706, HX88 | brak opisu protokołu |
-| Radium 250, 350D i 600 G2 | brak opisu protokołu |
+| Thor 230 | live colors would overwrite the saved effect, and saving settings requires blocks that no one has fully described |
+| Thor 210 RGB | source sends random bytes and does not know if the save is permanent |
+| Thor 303 `331A:5018`, `331A:500D`, `331A:5019` | no one has checked if they have the Thor 303 TKL protocol |
+| Thor 230 Lite, 300 without RGB, 404 `331A:5035`, 660 | no protocol description |
+| Krypton 510, Xenon 220 G2, Zircon 660 Pro cable | no protocol description |
+| Neon 764, Neon XV, Toron 706, HX88 | no protocol description |
+| Radium 250, 350D, and 600 G2 | no protocol description |
 
-Modeli `331A:5001`, `5002`, `5008`, `550B` i `5519` nie znamy, więc panel podaje ich nazwę z USB. Połączeń Bluetooth i gamepada Mangan 300 program nie wykrywa.
+We do not know models `331A:5001`, `5002`, `5008`, `550B`, and `5519`, so the panel displays their USB product name. The app does not detect Bluetooth or Mangan 300 gamepad connections.
 
-## Źródła
+## Sources
 
 - [zircon](https://github.com/Made47/zircon) (MIT), Zircon XIII.
-- [zircon500-linux-cli](https://github.com/cukierbezsoli/zircon500-linux-cli), sprawdzony przez autora kablem, i opis pokrewnej myszy [inphic-in9](https://github.com/fallenyang/inphic-in9) (MIT).
-- [Genesis-Xenon770-linux](https://github.com/henick408/Genesis-Xenon770-linux) (MIT) i [libratbag](https://github.com/libratbag/libratbag) (MIT).
-- [OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB), Xenon 200 i Thor 300 RGB. Wzięliśmy tylko opis bajtów.
+- [zircon500-linux-cli](https://github.com/cukierbezsoli/zircon500-linux-cli), tested by author with cable, and describes the related mouse [inphic-in9](https://github.com/fallenyang/inphic-in9) (MIT).
+- [Genesis-Xenon770-linux](https://github.com/henick408/Genesis-Xenon770-linux) (MIT) and [libratbag](https://github.com/libratbag/libratbag) (MIT).
+- [OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB), Xenon 200 and Thor 300 RGB. We only took the byte description.
 - [mjolnir](https://github.com/baierjan/mjolnir) (MIT), Thor 300 RGB.
-- [Genesis-Thor-303-TKL-Linux](https://github.com/DanFormerly/Genesis-Thor-303-TKL-Linux) (MIT), sprawdzony po odłączeniu klawiatury. Z niego pochodzi tabela klawiszy.
-- [thor-404-controller](https://github.com/rrivvi/thor-404-controller) (Unlicense), sprawdzony na `331A:501C`, oraz [404tkl-rust](https://github.com/Zenypher/404tkl-rust), który opisuje te same pakiety na `331A:501B`.
-- [thor230-rgb](https://github.com/tparzonka/thor230-rgb), opis protokołu Thora 230 sprawdzony przez autora na klawiaturze. Na nim opiera się decyzja, żeby jej światłami nie sterować.
-- [Wireless-Device-Battery-Monitor](https://github.com/ferloom/Wireless-Device-Battery-Monitor) i [battery-hub](https://github.com/battery-hub/battery-hub), bateria. Zircon 500 G2 i 660 Pro nie były sprawdzone.
+- [Genesis-Thor-303-TKL-Linux](https://github.com/DanFormerly/Genesis-Thor-303-TKL-Linux) (MIT), tested after disconnecting the keyboard. The table of keys originates from it.
+- [thor-404-controller](https://github.com/rrivvi/thor-404-controller) (Unlicense), tested on `331A:501C`, and [404tkl-rust](https://github.com/Zenypher/404tkl-rust), which describes the same packets on `331A:501B`.
+- [thor230-rgb](https://github.com/tparzonka/thor230-rgb), description of the Thor 230 protocol tested by author on the keyboard. The decision not to control its lighting is based on this.
+- [Wireless-Device-Battery-Monitor](https://github.com/ferloom/Wireless-Device-Battery-Monitor) and [battery-hub](https://github.com/battery-hub/battery-hub), battery. Zircon 500 G2 and 660 Pro were not tested.
 
-## Ograniczenia
+## Limitations
 
-- Działanie sprawdziliśmy na urządzeniach udawanych w testach. Nie mieliśmy fizycznego egzemplarza.
-- Xenon 770 ma potwierdzony wzór czułości do 6200 DPI. Wyższe wartości z myszy widać jako „Inne” i zostają bez zmian, dopóki nie wybierzesz innej.
-- Aktywnego poziomu Xenona 770 nie zmieniamy, bo program producenta też go nie zapisuje.
-- Makra, serie kliknięć i skróty z kilkoma klawiszami zostają bez zmian tam, gdzie da się je odczytać. Nowych nie tworzymy.
-- Klawiszy Thora 404 nie zmieniamy. Zapis zastępuje całą tabelę, a poprzedniej nie da się odczytać.
-- Kodów parowania, kasowania pamięci, przywracania ustawień fabrycznych i aktualizacji oprogramowania nie ma w kodzie. Pilnują tego testy.
-- Gdy mysz jest podłączona kablem, program ukrywa jeden odbiornik tego samego modelu.
+- Tests use simulated devices. We have no results from physical units.
+- The Xenon 770 has a confirmed sensitivity pattern up to 6200 DPI. Higher values from the mouse appear as "Other" and remain unchanged until another is selected.
+- We do not change the active level of the Xenon 770 because the manufacturer's software does not save it either.
+- Macros, click sequences, and key shortcuts remain unchanged where they can be read. We do not create new ones.
+- We do not change the keys of the Thor 404. Writing replaces the entire table, and the previous one cannot be read.
+- Tests check that the command list excludes pairing, memory clearing, factory resets and firmware updates.
+- When the mouse is connected by cable, the app hides one receiver of the same model.
 
-Testy uruchomisz poleceniem `cargo test --locked -p genesis --lib`.
+Run `cargo test --locked -p genesis --lib`.

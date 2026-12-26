@@ -208,19 +208,22 @@ fn inventory(
     if cards.is_empty() { report } else { Ok(cards) }
 }
 
-#[cfg(windows)]
 fn run(query: &Query) -> Result<Vec<u8>, DetectError> {
     use std::io::Read;
+    #[cfg(windows)]
     use std::os::windows::process::CommandExt;
     use std::process::{Command, Stdio};
     use std::thread;
     use std::time::{Duration, Instant};
 
+    #[cfg(windows)]
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let path = nvidia_smi().ok_or(DetectError::Unavailable)?;
-    let mut child = Command::new(path)
+    let mut command = Command::new(path);
+    #[cfg(windows)]
+    command.creation_flags(CREATE_NO_WINDOW);
+    let mut child = command
         .args([query.argument, "--format=csv,noheader,nounits"])
-        .creation_flags(CREATE_NO_WINDOW)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -288,9 +291,10 @@ fn nvidia_smi() -> Option<std::path::PathBuf> {
     program.is_file().then_some(program)
 }
 
-#[cfg(not(windows))]
-fn run(_: &Query) -> Result<Vec<u8>, DetectError> {
-    Err(DetectError::Unavailable)
+#[cfg(target_os = "linux")]
+fn nvidia_smi() -> Option<std::path::PathBuf> {
+    let path = std::path::PathBuf::from("/usr/bin/nvidia-smi");
+    path.is_file().then_some(path)
 }
 
 fn pci_id(field: &str) -> Option<u32> {

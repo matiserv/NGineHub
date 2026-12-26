@@ -1,84 +1,84 @@
-# DarkNgine na Windows
+# DarkNgine on Windows
 
-DarkNgine odczytuje ustawienia klawiatur i myszy Dark Project i zapisuje je w ich pamięci. Pod tą marką kryje się kilka platform, każda z własnym protokołem.
+DarkNgine reads the settings of Dark Project keyboards and mice and saves them to their onboard memory. This brand uses several hardware platforms, each with its own protocol.
 
-## Klawiatury
+## Keyboards
 
-| Klawiatury | USB | Co można ustawić |
+| Keyboards | USB | Available settings |
 | --- | --- | --- |
-| ALU104, ALU68A Zenith, ALU85A, Terra Nostra V2 | `05AC` i `0C45`, według nazwy USB | podświetlenie, klawisze, warstwa Fn, Snap Tap, blokady w trybie gry |
-| ALU87 HE, ALU68A Relic, Terra Praesentis | `0C45:80AC`, `0C45:05AC`, `0C45:80F1` | to samo oraz odpytywanie, punkt zadziałania, Rapid Trigger i martwe strefy |
-| ALU87A Violet, Midnight, Daylight, Bushido, Celestial, Delta, Fuji, Onionite | `342D:E40F`, `342D:E410` | trzy profile, podświetlenie, klawisze i warstwa Fn |
-| DP One 87, ANSI i ISO | `1A2C:1514`, `1A2C:1513` | podświetlenie i klawisze |
-| KD98A Sunset | `05AC:024F`, `05AC:0250` | podświetlenie |
-| KD68B, KD83A, KD87A, KD104A | `0416:C345` | podświetlenie |
-| KD83A i KD87A BFG Edition | `342D:E392`, `342D:E393` | podświetlenie |
-| Terra Nova i Terra Nostra z oprogramowaniem Vial | `342D:E40B` | podświetlenie |
+| ALU104, ALU68A Zenith, ALU85A, Terra Nostra V2 | `05AC` and `0C45`, by USB product name | lighting, keys, Fn layer, Snap Tap, game mode locks |
+| ALU87 HE, ALU68A Relic, Terra Praesentis | `0C45:80AC`, `0C45:05AC`, `0C45:80F1` | the same, polling rate, actuation point, Rapid Trigger, and dead zones |
+| ALU87A Violet, Midnight, Daylight, Bushido, Celestial, Delta, Fuji, Onionite | `342D:E40F`, `342D:E410` | three profiles, lighting, keys, and Fn layer |
+| DP One 87, ANSI and ISO | `1A2C:1514`, `1A2C:1513` | lighting and keys |
+| KD98A Sunset | `05AC:024F`, `05AC:0250` | lighting |
+| KD68B, KD83A, KD87A, KD104A | `0416:C345` | lighting |
+| KD83A and KD87A BFG Edition | `342D:E392`, `342D:E393` | lighting |
+| Terra Nova and Terra Nostra with Vial firmware | `342D:E40B` | lighting |
 
-Pełna lista jest w [katalogu](../integrations/dark/src/catalog.rs). Protokoły opisują [SONiX](protocols/sonix.md), [QMK](protocols/qmk.md) i moduły w [protocols/](../integrations/dark/src/protocols/).
+The full list is in the [catalog](../integrations/dark/src/catalog.rs). For protocol details, see [SONiX](protocols/sonix.md), [QMK](protocols/qmk.md), and modules in [protocols/](../integrations/dark/src/protocols/).
 
-## Kolory z programu
+## Live colors
 
-Wspólne efekty wysyłamy tylko tam, gdzie znamy polecenia, które niczego nie zapisują. Wszystkie czekają na próbę na sprzęcie.
+We send shared effects only through known commands that avoid persistent writes. Hardware testing is still pending.
 
-| Klawiatura | Diody | Po oddaniu świateł |
+| Keyboard | LEDs | After releasing control |
 | --- | --- | --- |
-| KD98A z nazwą USB `KD98` | każdy klawisz | zostaje ostatnia klatka |
-| KD3B rev.2 `195D:2061` | każdy klawisz | zostaje ostatnia klatka |
-| Terra Nova i Terra Nostra z Vial | każdy klawisz | wraca poprzedni efekt |
-| KD83A i KD87A BFG Edition | jeden kolor całej klawiatury | wraca poprzedni efekt |
+| KD98A with USB product name `KD98` | every key | the last frame remains |
+| KD3B rev.2 `195D:2061` | every key | the last frame remains |
+| Terra Nova and Terra Nostra with Vial | every key | the previous effect returns |
+| KD83A and KD87A BFG Edition | one color for the entire keyboard | the previous effect returns |
 
-- KD98A i KD3B odzyskują własny efekt po odłączeniu. KD98A można też przełączyć, zapisując w panelu inny efekt. Panel uprzedza o tym pod nazwą klawiatury. Samo oddanie świateł niczego nie zapisuje, żeby nie zużywać pamięci.
-- KD98A o nazwie `SUNS_ANSI_EN` ma inną numerację diod, której nikt nie sprawdził, więc zostaje przy efektach klawiatury.
-- ALU87A i DP One zapisują każdy kolor w pamięci. W platformach SONiX i Witmod nikt nie potwierdził, że kolory na żywo ją omijają.
+- KD98A and KD3B restore their own effect after disconnection. KD98A can also be switched by saving a different effect in the panel. The panel warns about this under the keyboard name. Releasing control leaves persistent memory untouched to avoid wear.
+- KD98A named `SUNS_ANSI_EN` has a different LED numbering that no one has checked, so it remains with onboard effects.
+- ALU87A and DP One save every color to memory. For SONiX and Witmod, we have no confirmation that live colors bypass persistent memory.
 
-## Myszy
+## Mice
 
-| Mysz | Kabel | Odbiornik | Najwyższe DPI |
+| Mouse | Wired | Receiver | Maximum DPI |
 | --- | --- | --- | ---: |
 | Novus, Novus SE, Novus Pro | `3554:FB09`, `3554:FB06` | `3554:FB08`, `3554:FB0A`, `3554:FB07` | 26 000 |
-| Novus Onionite | jak wyżej oraz `3554:F511` | jak wyżej oraz `3554:F5D5` | 26 000 albo 10 000, zależnie od wersji |
+| Novus Onionite | as above plus `3554:F511` | as above plus `3554:F5D5` | 26 000 or 10 000, depending on version |
 | Nexus | `3554:F53D` | `3554:F53E` | 26 000 |
 | Nexus Ultra | `3554:FB05` | `3554:FB07` | 26 000 |
 | ME4 Wireless | `25A7:FA7B` | `25A7:FA7C` | 26 000 |
 
-Panel pokazuje poziomy DPI i ich kolory, częstotliwość odpytywania, wysokość podniesienia, debounce, prostowanie linii, uśpienie i baterię. Lista jest w [katalogu myszy](../integrations/dark/src/mice.rs), a rozmowę z myszą opisuje [compx.rs](../core/runtime/src/protocols/compx.rs).
+The panel shows DPI stages and colors, polling rate, lift-off distance, debounce, angle snapping, sleep and battery level. See the [mouse catalog](../integrations/dark/src/mice.rs) and [Compx implementation](../core/runtime/src/protocols/compx.rs).
 
-Te same numery USB mają też myszy innych marek. Dlatego nazwa ma znak zapytania, a przed odczytem ustawień mysz musi podać numer producenta i modelu. Gdy się nie zgadza, program nic nie zapisuje.
+Other brands use the same USB IDs. The hub marks an uncertain name with a question mark and asks for the vendor and model IDs before reading settings. A mismatch prevents writes.
 
-- Mysz może pokazać się także w GeneNgine, bo Genesis Zircon XIII ma ten sam numer USB co ME4. Połączy się tylko z właściwą integracją.
-- Częstotliwości powyżej 1000 Hz ani DPI powyżej limitu z tabeli nie zmieniamy. Mają inny zapis, którego nikt nie sprawdził.
-- Światła i przycisków myszy jeszcze nie ustawisz. Programy producenta nie opisują znaczenia efektów, a kolejności przycisków w pamięci nie potwierdza żadne źródło.
-- Programy producenta nie mówią, który numer to Novus SE, a który Pro.
+- A mouse can also appear in GeneNgine because the Genesis Zircon XIII shares its USB ID with the ME4. Only the matching integration connects.
+- We leave polling rates above 1000 Hz and DPI settings above the table limits untouched. Their encoding has not been verified.
+- Mouse lighting and button assignments are unavailable. The manufacturer's apps do not describe the effects, and no source confirms the order of buttons in memory.
+- The manufacturer's software does not identify which ID belongs to Novus SE and which to Pro.
 
-## Tylko rozpoznawane
+## Detection only
 
-| Model | Powód |
+| Model | Reason |
 | --- | --- |
-| ALU87A Onionite przez odbiornik `342D:E411` | nikt nie sprawdził protokołu odbiornika |
-| Terra Nova `0C45:8006` i Terra Nostra `FEFE:003D` z fabrycznym oprogramowaniem | starsza, inna odmiana protokołu |
-| ALU87B Gamma | nie wiadomo, czy ustawienia są trwałe |
-| Mysz ME4 One Wired `2EA8:2203` | zapis podmienia wszystkie ustawienia razem z przyciskami, a układu odczytu nikt nie potwierdził |
+| ALU87A Onionite via receiver `342D:E411` | no one has checked the receiver protocol |
+| Terra Nova `0C45:8006` and Terra Nostra `FEFE:003D` with factory firmware | older, different protocol variant |
+| ALU87B Gamma | it is unknown if the settings are permanent |
+| Mouse ME4 One Wired `2EA8:2203` | saving overwrites all settings along with buttons, and the reading layout has not been confirmed |
 
-KD3B przyjmuje kolory z programu, ale ustawień nie zmienimy. Klawiatura nie pozwala ich odczytać, więc zapis skasowałby je bez ostrzeżenia.
+KD3B accepts live colors. Settings are read-protected, so the hub leaves them alone. A blind write would erase existing settings.
 
-Słuchawek i mikrofonów program nie wykrywa. Producent nie publikuje ich numerów USB. Pomijamy też konfigurator hub.darkproject.ru, bo jego twórcy zabraniają analizowania kodu.
+The app does not detect headsets and microphones. The manufacturer does not publish their USB IDs. We also skip the configurator hub.darkproject.ru because its creators forbid code analysis.
 
-## Źródła
+## Sources
 
-- [Eclipse](https://github.com/patryksztuczka/eclipse), sprawdzony przez autora na ALU87A Onionite. Zapis zwykłej warstwy klawiszy znika, jeśli zaraz po nim klawiatura nie dostanie warstwy Fn. Integracja zawsze wysyła obie.
-- [Fuji](https://github.com/CyberIce2077/fuji), sprawdzony przez autora na DP One 87 ISO. Potwierdza trwały zapis efektów i klawiszy.
-- [KD98 w OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB/-/merge_requests/3951). Potwierdza trwały zapis podświetlenia i ulotne kolory na żywo.
-- [darkproject-kd3b-control](https://github.com/Akseleron/darkproject-kd3b-control), sprawdzony przez autora na KD3B rev.2, i [sterownik w OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB/-/tree/master/Controllers/DarkProject). Opisują tylko kolory na żywo.
-- [KD104A w OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB/-/merge_requests/3411) i konfigurator [software.darkproject.eu](https://software.darkproject.eu/).
-- Programy do myszy ze strony [darkproject.eu/drivers](https://darkproject.eu/drivers). Pliki rozpakowaliśmy i przeczytaliśmy bez uruchamiania. Pochodzą z nich numery USB, numery modeli i zakresy DPI, a biblioteka programu Novus potwierdza położenie ustawień w pamięci.
+- [Eclipse](https://github.com/patryksztuczka/eclipse), tested by author on ALU87A Onionite. Writing a normal key layer is lost if the keyboard does not receive an Fn layer immediately after. Integration always sends both.
+- [Fuji](https://github.com/CyberIce2077/fuji), tested by author on DP One 87 ISO. Confirms persistent saving of effects and keys.
+- [KD98 in OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB/-/merge_requests/3951). Confirms persistent saving of lighting and transient live colors.
+- [darkproject-kd3b-control](https://github.com/Akseleron/darkproject-kd3b-control), tested by author on KD3B rev.2, and [OpenRGB driver](https://gitlab.com/CalcProgrammer1/OpenRGB/-/tree/master/Controllers/DarkProject). Only describe live colors.
+- [KD104A in OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB/-/merge_requests/3411) and configurator [software.darkproject.eu](https://software.darkproject.eu/).
+- Mouse programs from [darkproject.eu/drivers](https://darkproject.eu/drivers). We unpacked and read the files without running them. They contain USB IDs, model numbers, and DPI ranges, and the Novus program library confirms the setting location in memory.
 
-## Ograniczenia
+## Limitations
 
-- Działanie sprawdziliśmy na urządzeniach udawanych w testach. Nie mieliśmy fizycznego egzemplarza.
-- Numer `0416:C345` mają też klawiatury Red Square. Program pyta klawiaturę o model i do obcej niczego nie zapisuje.
-- Dwie wersje Terra używają numerów, które mają też panele numeryczne. Decyduje dokładna nazwa USB.
-- Makra i kolory pojedynczych klawiszy zostają w pamięci bez zmian.
-- Zapis klawiszy ALU87A zużywa pamięć klawiatury, więc odbywa się tylko po kliknięciu **Zapisz w urządzeniu**.
+- Tests use simulated devices. We have no results from physical units.
+- The number `0416:C345` is also used by Red Square keyboards. The app asks the keyboard for the model and does not save anything to unrelated devices.
+- Two versions of Terra use numbers also found on numeric keypads. The exact USB product name determines this.
+- Macros and single-key color settings remain in memory unchanged.
+- Writing ALU87A key assignments wears out flash memory, so it only occurs after clicking **Save to device**.
 
-Testy uruchomisz poleceniem `cargo test --locked -p dark --lib`.
+Run `cargo test --locked -p dark --lib`.

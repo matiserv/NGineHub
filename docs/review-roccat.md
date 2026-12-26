@@ -1,95 +1,95 @@
-# RocNgine na Windows
+# RocNgine on Windows
 
-RocNgine rozmawia z urządzeniami ROCCAT i Turtle Beach bez Swarma i Swarma II. Większość modeli używa raportów funkcji HID, których pierwszy bajt jest numerem polecenia. Kone Pro Air, Kain 200 i Stealth 600 mają osobne protokoły.
+RocNgine communicates with ROCCAT and Turtle Beach devices without Swarm and Swarm II. Most models use HID feature reports, where the first byte is the command number. Kone Pro Air, Kain 200, and Stealth 600 have separate protocols.
 
-**Nic z tej listy nie było jeszcze sprawdzone na sprzęcie.** Bajty pochodzą z opisów poniżej, a testy sprawdzają je na urządzeniach udawanych w pamięci. Dla Kovy, Tyona, Kone EMP, Kaina 120 i Kone AIMO Remastered testy używają profili nagranych z prawdziwych myszy.
+**These models still need hardware testing.** Tests check the documented protocol bytes on simulated devices. For Kova, Tyon, Kone EMP, Kain 120, and Kone AIMO Remastered, tests use profiles recorded from actual mice.
 
-## Co można ustawić
+## Available settings
 
-| Urządzenia | Ustawienia | Kolory z programu |
+| Devices | Settings | Live colors |
 | --- | --- | --- |
-| Kone AIMO, Kone AIMO Remastered | profil, poziomy DPI, odpytywanie, prostowanie linii, czas reakcji przycisków, jasność | 11 stref |
-| Kone XP | profil, poziomy DPI, odpytywanie, prostowanie linii, jasność, gaszenie diod | 20 stref |
-| Kone Pro | profil, poziomy DPI, odpytywanie, czas reakcji przycisków, jasność | lewa i prawa strona |
-| Kain 120, Burst Pro | profil, poziomy DPI, odpytywanie, jasność | rolka i logo |
-| Kain 100, Burst Core | profil, odpytywanie, jasność | rolka |
-| Kone EMP | profil, poziomy DPI, odpytywanie | lewa i prawa strona |
-| Kova, Kova AIMO, Nyth, Tyon | profil, poziomy DPI, odpytywanie | jeden kolor całej myszy |
-| Kone Pro Air | poziomy DPI, odpytywanie, prostowanie linii, czas reakcji przycisków, gaszenie diod, bateria | nie |
-| Kain 200 | tylko bateria | nie |
-| Vulcan 100, 120, TKL, Pro, TKL Pro, II, II Mini, II Max, Pyro, Turtle Beach Vulcan II, II TKL i II TKL Pro | brak | każdy klawisz osobno |
-| Ryos MK FX | brak | każdy klawisz, ale tylko 7 poziomów każdej barwy |
-| Magma, Magma Mini | brak | 5 stref |
-| Horde AIMO | brak | 6 stref |
-| Sense AIMO, Sense AIMO XXL | brak | lewa i prawa strona |
-| Turtle Beach Stealth 600 Gen 3 | odsłuch i czułość mikrofonu, głośność komunikatów, uśpienie, bateria | nie dotyczy |
+| Kone AIMO, Kone AIMO Remastered | profile, DPI levels, polling rate, angle snapping, button reaction time, brightness | 11 zones |
+| Kone XP | profile, DPI levels, polling rate, angle snapping, brightness, LED shutoff | 20 zones |
+| Kone Pro | profile, DPI levels, polling rate, button reaction time, brightness | left and right side |
+| Kain 120, Burst Pro | profile, DPI levels, polling rate, brightness | scroll wheel and logo |
+| Kain 100, Burst Core | profile, polling rate, brightness | scroll wheel |
+| Kone EMP | profile, DPI levels, polling rate | left and right side |
+| Kova, Kova AIMO, Nyth, Tyon | profile, DPI levels, polling rate | one color for the entire mouse |
+| Kone Pro Air | DPI levels, polling rate, angle snapping, button reaction time, LED shutoff, battery | no |
+| Kain 200 | battery only | no |
+| Vulcan 100, 120, TKL, Pro, TKL Pro, II, II Mini, II Max, Pyro, Turtle Beach Vulcan II, II TKL, and II TKL Pro | none | each key separately |
+| Ryos MK FX | none | each key, but only 7 levels per color |
+| Magma, Magma Mini | none | 5 zones |
+| Horde AIMO | none | 6 zones |
+| Sense AIMO, Sense AIMO XXL | none | left and right side |
+| Turtle Beach Stealth 600 Gen 3 | microphone monitoring and sensitivity, notification volume, sleep, battery | not applicable |
 
-Pełna lista z numerami USB jest w [katalogu](../integrations/roccat/src/catalog.rs), a protokoły w [protocols/](../integrations/roccat/src/protocols/).
+The full list with USB IDs is in the [catalog](../integrations/roccat/src/catalog.rs), and protocols are in [protocols/](../integrations/roccat/src/protocols/).
 
-Listy poziomów DPI nie da się skrócić, gdy mysz ma włączone na przykład tylko poziomy drugi i czwarty. Panel pokazuje wtedy same wartości. Osobną czułość w pionie widać tylko wtedy, gdy różni się od poziomej.
+DPI level lists cannot be shortened if the mouse has, for example, only the second and fourth levels enabled. The panel then shows only the values. Vertical sensitivity can only be seen if it differs from the horizontal one.
 
-## Pamięć urządzenia
+## Onboard memory
 
-- Myszy zapisują ustawienia w wybranym profilu w swojej pamięci. Program odczytuje cały profil, zmienia bajty wybranych ustawień, liczy sumę kontrolną i po zapisie sprawdza wynik. Przyciski, makra i zapisane efekty zostają bez zmian.
-- Czas reakcji przycisków w Kone Pro jest wspólny dla wszystkich profili.
-- Zła suma kontrolna, inny numer profilu albo wartość spoza zakresu przerywają odczyt. Bez poprawnego odczytu program niczego nie zapisuje.
-- Kone Pro Air nie ma sumy kontrolnej, więc program sprawdza zakres każdego pola, a nieznane bajty odsyła bez zmian.
-- Program nie ma poleceń aktualizacji, trybu rozruchowego, resetu, parowania, kalibracji, makr ani zapisu przycisków. Testy sprawdzają listę raportów używanych do kolorów i do Kone Pro Air. W Stealth 600 można zapisać tylko cztery ustawienia z listy.
+- Mice save settings in a selected profile in their onboard memory. The app reads the entire profile, modifies the bytes of selected settings, calculates a checksum, and verifies the result upon writing. Buttons, macros, and saved effects remain unchanged.
+- Button reaction time in Kone Pro is common for all profiles.
+- An incorrect checksum, different profile number, or out-of-range value interrupts the read. The app does not write anything without a correct read.
+- Kone Pro Air does not have a checksum, so the app checks the range of each field, and unknown bytes are returned unchanged.
+- The app lacks update, boot mode, reset, pairing, calibration, macro, or button saving commands. Tests check the list of reports used for colors and for Kone Pro Air. In Stealth 600, only four settings can be saved.
 
-## Kolory z programu
+## Live colors
 
-Kolory na żywo nie trafiają do pamięci urządzenia. Program przejmuje diody osobnym poleceniem, a po zakończeniu, po błędzie i przy zamknięciu oddaje je i urządzenie wraca do własnego efektu. Jeśli program zostanie przerwany siłą, wystarczy odłączyć urządzenie. Modele, dla których nikt nie opisał oddania diod, nie dostają kolorów.
+Live colors are not saved to the device's onboard memory. The app controls the LEDs with a separate command, and upon completion, error, or closing, it returns control to the device's native effect. If the app is forcibly interrupted, simply disconnect the device. Models without a documented way to release LED control receive no live colors.
 
-- Kova, Nyth i Tyon przyjmują przez Talk FX jeden kolor dla wszystkich diod.
-- Klawisze spoza wspólnego rysunku, czyli klawisz obok lewego Shift, Print Screen, menu i multimedia, biorą kolor sąsiednich klawiszy.
-- Vulcan II Max ma pod częścią klawiszy drugą diodę. Dostaje ona kolor swojego klawisza, a podpórka pod nadgarstki kolory dolnego rzędu.
-- Vulcany od wersji Pro inaczej zapisują długość ramki od oprogramowania 1.16, więc program najpierw odczytuje wersję. Jeśli się nie uda, nie wysyła kolorów.
-- Sense AIMO wraca zawsze do pierwszego profilu, bo aktywnego nie da się odczytać.
+- Kova, Nyth, and Tyon accept one color for all LEDs via Talk FX.
+- Keys outside the shared layout, such as the key next to the left Shift, Print Screen, menu, and multimedia, take the color of adjacent keys.
+- Vulcan II Max has a second LED under some keys. This LED takes the color of its key, and the wrist rest takes the color of the bottom row.
+- Starting with firmware 1.16, Vulcan Pro and newer models encode the frame length differently, so the app first reads the version. If this fails, colors are not sent.
+- Sense AIMO always reverts to the first profile because the active one cannot be read.
 
-## Swarm i OpenRGB
+## Swarm and OpenRGB
 
-Zamknij Swarm albo Swarm II, zanim zmienisz ustawienia. Oba programy najpierw wybierają profil, a potem go czytają, więc razem mogą sobie przeszkadzać. Program tego nie wykrywa, ale odrzuca profil z innym numerem.
+Close Swarm or Swarm II before changing settings. Both programs first select a profile and then read it, so they may interfere with each other. The app does not detect this but rejects the profile with a different number.
 
-OpenRGB uruchamiany przez NGineHub nie szuka urządzeń ROCCAT i Turtle Beach. Osobno uruchomiony OpenRGB może nimi sterować, więc nie włączaj w nim tych samych urządzeń.
+OpenRGB launched by NGineHub does not search for ROCCAT and Turtle Beach devices. OpenRGB launched separately can control them, so do not enable the same devices within it.
 
-## Tylko rozpoznawane
+## Detection only
 
-| Model | Powód |
+| Model | Reason |
 | --- | --- |
-| Burst Pro Air, Kone XP Air | źródła podają różne polecenia, a oddania diod nikt nie opisał |
-| Kone Pure Ultra | tylko jedno źródło |
-| Kone Air, Pure Air, Pure SEL, Kone Pure SE i SEL, Owl-Eye, Kiro, Savu | brak opisu albo opis, którego nikt nie potwierdził |
-| Leadr | opis powstał bez sprawdzenia na myszy |
-| Vulcan 80, Vulcan II Mini Air, Horde | brak opisu kolorów na żywo |
-| Ryos MK, Glow, MK Pro, TKL, TKL Pro | brak diod albo tylko jedna barwa, której wspólne efekty nie obsługują |
-| Turtle Beach KP7 | nie wiadomo, jak oddać diody |
-| Elo 7.1 USB | znane są kolory, ale nie ich oddanie |
-| Elo 7.1 Air | znany jest zapis uśpienia bez odczytu, a źródła różnie tłumaczą poziom baterii |
-| Syn Pro Air, Syn Max Air, Khan AIMO | brak potwierdzonego opisu ustawień |
+| Burst Pro Air, Kone XP Air | sources provide different commands, and releasing LED control is undocumented |
+| Kone Pure Ultra | only one source |
+| Kone Air, Pure Air, Pure SEL, Kone Pure SE and SEL, Owl-Eye, Kiro, Savu | no description or a description that no one has confirmed |
+| Leadr | the description was created without checking on the mouse |
+| Vulcan 80, Vulcan II Mini Air, Horde | no live color description |
+| Ryos MK, Glow, MK Pro, TKL, TKL Pro | no LEDs or only one color, which does not support shared effects |
+| Turtle Beach KP7 | we do not know how to release LED control |
+| Elo 7.1 USB | color commands are known but the command to release control is unknown |
+| Elo 7.1 Air | the sleep write is known without read, and sources translate the battery level differently |
+| Syn Pro Air, Syn Max Air, Khan AIMO | no confirmed setting description |
 
-Mikrofonu Torch program nie wykrywa. Dla Turtle Beach Kone II, Burst II Air, słuchawek Stealth 700, Stealth Pro i Atlas nie znaleźliśmy ani numerów USB, ani opisu protokołu, więc nie ma ich na liście. Starszych myszy Kone, Pyra i Lua oraz klawiatur Isku, Suora, Sova i Skeltr też jeszcze nie obsługujemy.
+The app does not detect the Torch microphone. For Turtle Beach Kone II, Burst II Air, Stealth 700, Stealth Pro, and Atlas headsets, we did not find either USB IDs or a protocol description, so they are not on the list. We also do not yet support older Kone, Pyra, and Lua mice, or Isku, Suora, Sova, and Skeltr keyboards.
 
-## Czego nie wiadomo
+## Open questions
 
-- Czy numery stron HID się zgadzają. Dla Kaina 100 i 120, Nytha, Kone EMP i Ryos MK FX źródła ich nie podają, więc program wybiera kolekcję po numerze raportu. Zły wybór kończy się brakiem odpowiedzi, a nie zapisem.
-- Jaka jest tabela czułości Kaina 100 i Burst Core. Panel nie pokazuje w nich poziomów DPI.
-- Jak ustawić czas reakcji przycisków w Kone XP. Źródła podają co innego, więc panel go nie pokazuje.
-- Gdzie leżą klawisze U i P w Vulcanie II Max. OpenRGB i SignalRGB zamieniają je miejscami, a program używa kolejności z OpenRGB.
-- Czy Stealth 600 dla konsol działa tak samo. Obsługujemy wersję na PC, znaną z jednego projektu, który sprawdzono na sprzęcie.
+- Whether the HID page numbers match. For Kain 100 and 120, Nyth, Kone EMP, and Ryos MK FX, sources do not provide them, so the app selects a collection by report ID. Incorrect selection results in no response, not a write.
+- How sensitivity is encoded for Kain 100 and Burst Core. The panel does not show DPI levels in them.
+- How to set the button reaction time in Kone XP. Sources provide different information, so the panel does not show it.
+- The positions of the U and P keys on Vulcan II Max. OpenRGB and SignalRGB swap them, and the app uses the OpenRGB order.
+- Whether the Stealth 600 for consoles works the same way. We support the PC version, known from one project that was tested on hardware.
 
-## Źródła
+## Sources
 
-Z tych projektów pochodzą fakty o protokołach. Kodu nie kopiowaliśmy.
+We used these projects to document the protocols. We wrote the implementation independently.
 
-- [OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB), sterowniki Roccat i TurtleBeach.
-- [Wtyczki SignalRGB](https://gitlab.com/signalrgb/signal-plugins), kolejność diod i układ ustawień nowszych myszy.
-- [Eruption](https://github.com/eruption-project/eruption), numery USB, Kain 200 i Kone Pro Air.
-- [rockcat-swarm](https://github.com/crt0512/rockcat-swarm), nagrania i układ ustawień myszy, Talk FX, Ryos MK FX i Horde AIMO.
+- [OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB), Roccat and TurtleBeach drivers.
+- [SignalRGB Plugins](https://gitlab.com/signalrgb/signal-plugins), LED order and setting layout for newer mice.
+- [Eruption](https://github.com/eruption-project/eruption), USB IDs, Kain 200 and Kone Pro Air.
+- [rockcat-swarm](https://github.com/crt0512/rockcat-swarm), recordings and mouse setting layout, Talk FX, Ryos MK FX and Horde AIMO.
 - [rossat-swarm](https://github.com/TheElevatedOne/rossat-swarm), Kone AIMO Remastered.
-- [roccat-tools](https://github.com/ngg/roccat-tools), Kova, Nyth, Tyon, Kone EMP i Ryos.
+- [roccat-tools](https://github.com/ngg/roccat-tools), Kova, Nyth, Tyon, Kone EMP and Ryos.
 - [roccat-konepro-linux](https://github.com/Tobbesson/roccat-konepro-linux), Kone Pro.
 - [rka-control](https://github.com/Squ1dd13/rka-control), Kone AIMO.
 - [tb-stealth600](https://github.com/Jcbeleno/tb-stealth600), Stealth 600 Gen 3.
-- [HeadsetControl](https://github.com/Sapd/HeadsetControl), słuchawki Elo 7.1.
+- [HeadsetControl](https://github.com/Sapd/HeadsetControl), Elo 7.1 headsets.
 
-Testy uruchomisz poleceniem `cargo test --locked -p roccat --lib`.
+Run `cargo test --locked -p roccat --lib`.

@@ -94,6 +94,16 @@ impl std::ops::DerefMut for Settings {
     }
 }
 
+/// Własne skrypty i profile przeniesione z innego systemu także mogą
+/// potrzebować źródła, którego na tym komputerze nie ma.
+pub(crate) fn supported(profile: &SyncProfile) -> bool {
+    let capabilities = ngine_platform::CAPABILITIES;
+    (!profile.mode.audio() || capabilities.sound_capture)
+        && (!profile.mode.reactive() || capabilities.key_events)
+        && (profile.mode != SyncMode::Game || capabilities.game_events)
+        && (profile.mode != SyncMode::Image || !profile.screen || capabilities.screen_capture)
+}
+
 /// Wszystkie efekty wspólnego RGB z nazwami, także dla innych programów.
 pub(crate) fn effects() -> Vec<(SyncMode, &'static str)> {
     gallery::catalogue()
@@ -162,7 +172,7 @@ pub(crate) fn mount(
 
 impl Settings {
     fn read_sources(&mut self, cx: &mut Context<Self>) {
-        if self.reading {
+        if !ngine_platform::CAPABILITIES.sound_capture || self.reading {
             return;
         }
         self.reading = true;
@@ -304,7 +314,9 @@ impl Settings {
                     cx.refresh_windows();
                 },
             )))
-            .child(self.audio(cx));
+            .when(ngine_platform::CAPABILITIES.sound_capture, |page| {
+                page.child(self.audio(cx))
+            });
         if let Some(entry) = self
             .entries
             .iter()
@@ -400,6 +412,9 @@ impl Settings {
                 Some(Status::Active) => (t!("hub.sync.active"), GOOD),
                 Some(Status::Failed) => (t!("hub.sync.error"), WARNING),
                 Some(Status::Missing) => (t!("hub.rgb.none"), WARNING),
+                Some(Status::Package) if !ngine_platform::CAPABILITIES.bundled_openrgb => {
+                    (t!("hub.linux.openrgb"), WARNING)
+                }
                 Some(Status::Package) => (t!("hub.rgb.package"), WARNING),
             };
             let before = outside.len();
@@ -493,6 +508,9 @@ impl Settings {
                     |view, _| view.draft.pc = !view.draft.pc,
                 ))
                 .when(openrgb, |v| match OpenRgbPackage::current(cx) {
+                    OpenRgbPackage::Missing if !ngine_platform::CAPABILITIES.bundled_openrgb => {
+                        v.child(hint(t!("hub.linux.openrgb")))
+                    }
                     OpenRgbPackage::Missing => v.child(hint(t!("hub.rgb.download"))),
                     OpenRgbPackage::Failed => v.child(warning(t!("hub.rgb.package"))),
                     OpenRgbPackage::Preparing => v.child(hint(t!("hub.devices.preparing"))),
@@ -589,9 +607,11 @@ impl Settings {
                     |view, _| view.apply(false),
                 ))
             })
-            .child(primary("apply", Icon::Power, label, cx, |view, _| {
-                view.apply(true)
-            }));
+            .when(supported(&self.draft), |bar| {
+                bar.child(primary("apply", Icon::Power, label, cx, |view, _| {
+                    view.apply(true)
+                }))
+            });
         let note = if dirty {
             t!("layout.dirty")
         } else {
@@ -718,8 +738,10 @@ impl Settings {
         let left = match self.editor {
             Editor::Effects => {
                 let columns = ((width - right_width - 48.) / 155.).clamp(2., 4.) as usize;
-                left.child(self.effect(columns, cx))
-                    .when(self.draft.mode.audio(), |v| v.child(self.audio(cx)))
+                left.child(self.effect(columns, cx)).when(
+                    ngine_platform::CAPABILITIES.sound_capture && self.draft.mode.audio(),
+                    |v| v.child(self.audio(cx)),
+                )
             }
             Editor::Background => left.child(self.background(cx)),
             Editor::Devices => left
@@ -777,6 +799,9 @@ impl Settings {
             .children(self.scenes(cx));
         panel_page()
             .child(head)
+            .when(!supported(&self.draft), |page| {
+                page.child(warning(t!("hub.linux.unsupported")))
+            })
             .child(div().flex().gap_4().items_start().child(left).child(right))
     }
 }

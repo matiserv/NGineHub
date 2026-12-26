@@ -3,12 +3,13 @@
 <h1 align="center"><img src="docs/images/nginehub.svg" width="32" height="32" alt=""> NGineHub</h1>
 
 <p align="center">
-  <strong>Jedna aplikacja na Windows do obsługi klawiatury, myszy, słuchawek i podświetlenia komputera.</strong><br>
+  <strong>Jedna aplikacja do obsługi klawiatury, myszy, słuchawek i podświetlenia komputera.</strong><br>
   Rozmieść sprzęt na mapie, połącz podświetlenie urządzeń różnych marek i ustaw balans między grą a rozmową.
 </p>
 
 <p align="center">
   <a href="https://github.com/matiserv/NGineHub/releases"><strong>Wydania na Windows x64</strong></a> ·
+  <a href="docs/linux.md">Wersja testowa na Linuksa</a> ·
   <a href="#sprzęt">Sprzęt</a> ·
   <a href="#wspólne-rgb">Wspólne RGB</a> ·
   <a href="#audio-i-chatmix">Audio</a> ·
@@ -20,6 +21,11 @@
 ![Układ 2D w NGineHub z dwiema identycznymi myszami po obu stronach klawiatury, słuchawkami i komputerem](docs/images/layout-pl.png)
 
 <p align="center"><em>Dwie myszy Rival 5 w podglądzie. Po włączeniu efektu „Fala od kliknięcia” każda z nich może wysłać falę ze swojego miejsca na mapie.</em></p>
+
+| System | Jak zacząć |
+| --- | --- |
+| Windows x64 | [Instalator i wersja przenośna](https://github.com/matiserv/NGineHub/releases) · [Lista urządzeń i zakres testów](checked.md) |
+| Debian, Fedora, Arch Linux | [Eksperymentalny port ze źródeł](docs/linux.md) i [opcjonalne reguły dostępu do USB](docs/linux.md#hid-permissions). Poniższe instrukcje dotyczą wydania Windows. |
 
 ## Pierwsze uruchomienie
 
@@ -34,6 +40,19 @@
 4. Chcesz najpierw zobaczyć efekt na ekranie? Otwórz **Układ 2D** i naciśnij **spację**. Zobaczysz falę biegnącą od klawisza **W**. Podgląd w edytorze nie zmienia podświetlenia urządzeń.
 
 [Aktualizacje](docs/updates.md) · [Budowanie ze źródeł](#budowanie-i-testy) · [Licencje](#licencje)
+
+<details>
+<summary><strong>Sprawdź pochodzenie pobranego pliku</strong></summary>
+
+Od wersji 0.2.0 przepływ wydawniczy GitHub Actions dołącza poświadczenie pochodzenia do plików wydania. W katalogu z pobranym plikiem użyj [GitHub CLI](https://cli.github.com/).
+
+```powershell
+gh attestation verify NGineHub-Setup-x64.exe --repo matiserv/NGineHub
+```
+
+Dla paczki przenośnej podaj `NGineHub-portable-x64.zip`. Poświadczenie wiąże plik z repozytorium i procesem budowania. Instalator nie ma podpisu Authenticode. [Jak działa aktualizator](docs/updates.md).
+
+</details>
 
 ## Sprzęt
 
@@ -111,7 +130,7 @@ W galerii znajdziesz **49 efektów** w grupach **Spokojne**, **W ruchu**, **Po n
 
 **Wspólne RGB → Efekty → Obraz** odwzorowuje obraz na całej mapie. Wybierz **Obraz lub GIF**, otwórz plik PNG, JPEG, BMP lub GIF i zobacz efekt na podglądzie. Po zastosowaniu hub zapisze lokalnie pomniejszone klatki 64 × 36. Przezroczyste miejsca odsłaniają warstwę **Tło**. Tryb **Dwa kolory** przypisuje barwy według jasności pikseli, a **Gradient** rozciąga je przestrzennie.
 
-Źródło **Ekran główny** zaczyna działać po zastosowaniu efektu. Kolory pulpitu mogą być widoczne na urządzeniach. Aktywny profil wraca przy następnym starcie. Zmień źródło lub zatrzymaj synchronizację, żeby zakończyć odczyt. [Podgląd źródła obrazu na dwóch myszach, klawiaturze i listwie LED](docs/images/image-pl.png) · [Format plików i ograniczenia](docs/rgb.md#obraz)
+Źródło **Ekran główny** zaczyna działać po zastosowaniu efektu. Kolory pulpitu mogą być widoczne na urządzeniach. Aktywny profil wraca przy następnym starcie. Zmień źródło lub zatrzymaj synchronizację, żeby zakończyć odczyt. [Podgląd źródła obrazu na dwóch myszach, klawiaturze i listwie LED](docs/images/image-pl.png) · [Format plików i ograniczenia](docs/rgb.md#image)
 
 **Własny efekt** napiszesz w zwykłym pliku tekstowym. Zapis w Notatniku od razu odświeża podgląd. [Opis i sześć przykładów](sdk/rgb-effect/README.md).
 
@@ -186,19 +205,28 @@ Poziom baterii urządzeń widać na górnym pasku okna. W **Ustawienia › Bater
 
 Powiadomienia i ikony działają, dopóki NGineHub jest uruchomiony. Wentylatorami program nie steruje. Na stronie płyty głównej i karty graficznej pokazuje tylko, czy masz [FanControl](https://getfancontrol.com/).
 
+### Przykład reguły dla programu
+
+Po zakończeniu renderowania możesz na chwilę zmienić kolor biurka.
+
+1. We **Wspólnym RGB** przygotuj efekt i w karcie **Zapisane wyglądy** zapisz go pod nazwą `Gotowe`.
+2. W **Ustawienia → Baterie → Powiadomienia** dodaj regułę **Zdarzenie z innego programu**. Wpisz `render_done`, wybierz wygląd `Gotowe` i czas działania.
+3. W **Ustawienia → Programy** włącz lokalne API. Daj wybranemu programowi dostęp **Odczyt i sterowanie**. Jeśli działa na tym samym komputerze, pozostaw dostęp z sieci domowej wyłączony.
+4. Wyślij `render_done` przez [klienta w Pythonie](sdk/hub-api/hub.py) lub [`POST /v1/events`](docs/api.md). Reguła zareaguje tylko wtedy, gdy hub działa, a nazwy zdarzeń się zgadzają.
+
 ## SDK
 
 | Co chcesz zbudować? | Od czego zacząć? | Paczka Windows |
 | --- | --- | --- |
 | Integracja urządzenia w dowolnym języku | [SDK integracji](sdk/README.md) · [Sample Mouse](sdk/sample-mouse/Provider.cs) i [Sample Light](sdk/sample-light/Provider.cs) w C# | `NGineHub-Integration-SDK.zip` |
-| Klawiatura lub mysz na protokole, który hub już zna, albo sam nowy rysunek, bez programowania | [Paczka bez programu](sdk/README.md#paczka-bez-programu) · [Sample Device](sdk/sample-device/integration.json) | `NGineHub-Integration-SDK.zip` |
+| Klawiatura lub mysz na protokole, który hub już zna, albo sam nowy rysunek, bez programowania | [Paczka bez programu](sdk/README.md#device-package) · [Sample Device](sdk/sample-device/integration.json) | `NGineHub-Integration-SDK.zip` |
 | Własny efekt świetlny w zwykłym pliku tekstowym | [SDK efektów RGB](sdk/rgb-effect/README.md) · [sześć przykładów](sdk/rgb-effect/examples) | `NGineHub-RGB-Effect-SDK.zip` |
 | Pokrętło, skrót lub kontroler USB do ChatMix | [API ChatMix v1](docs/chatmix.md) · [Klient w Pythonie](examples/chatmix.py) | `NGineHub-ChatMix-SDK.zip` |
 | Odczyt urządzeń i baterii, zmiana wspólnego RGB i zdarzenia dla reguł ze Stream Decka, Home Assistanta lub skryptu | [Lokalne API v1](docs/api.md) · [Klient w Pythonie](sdk/hub-api/hub.py) | `NGineHub-API-SDK.zip` |
 | Tekst, pasek postępu lub rysunek na ekranie OLED SteelSeries | [SDK OLED v1](sdk/oled/README.md) · [Przykład w Pythonie](sdk/oled/demo.py) | `NGineHub-OLED-SDK.zip` |
 | Wskaźnik z gry we Wspólnym RGB lub własne klatki na klawiaturze i myszy w SteelNgine | [SDK Game RGB](sdk/game-rgb/README.md) · [Przykład w Pythonie](sdk/game-rgb/demo.py) | `NGineHub-Game-RGB-SDK.zip` |
 
-Przykłady OLED i Game RGB możesz sprawdzić bez sprzętu w Pythonie 3.11 lub nowszym, bez dodatkowych pakietów. Rozpakuj każde archiwum do osobnego folderu i uruchom w nim `python demo.py`. Aby zobaczyć efekt na urządzeniu, włącz **Treści aplikacji (OLED SDK)** dla wybranego ekranu lub wybierz **Gra** we **Wspólnym RGB**. Game RGB wysyła zdarzenia przez lokalne HTTP. Pozostałe SDK korzystają z JSON Lines.
+Przykłady OLED i Game RGB możesz sprawdzić bez sprzętu w Pythonie 3.11 lub nowszym, bez dodatkowych pakietów. Rozpakuj każde archiwum do osobnego folderu i uruchom w nim `python demo.py`. Aby zobaczyć efekt na urządzeniu, włącz **Treści aplikacji (OLED SDK)** dla wybranego ekranu lub wybierz **Gra** we **Wspólnym RGB**. Game RGB wysyła zdarzenia przez lokalne HTTP. Lokalne API korzysta z HTTP i zdarzeń serwera (SSE). ChatMix, OLED i integracje zewnętrzne z programem wymieniają dane w formacie JSON Lines.
 
 <details>
 <summary><strong>Uruchomienie integracji zewnętrznej</strong></summary>
@@ -232,8 +260,8 @@ Tryb `stream` utrzymuje połączenie JSON Lines. [Przykład w Pythonie](examples
 
 - [Rdzeń](core/runtime/src/lib.rs) zawiera m.in. kolory, geometrię urządzeń, efekty, czas, IPC, obsługę OpenRGB i model OLED. [Renderer OLED](core/oled/src/lib.rs) jest oddzielną biblioteką, dzięki czemu integracje bez wyświetlacza mogą go pominąć.
 - [Wspólny interfejs](core/ui/src/host.rs) tworzy okno, obsługuje nawigację, wybór języka i pojedynczą instancję. [Kontrolki](core/ui/src/widgets.rs), ikony, edytor pól, połączenie z silnikiem oraz [panel sprzętu](core/ui/src/hardware.rs) są współdzielone.
-- Integracje zawierają katalogi urządzeń, protokoły i funkcje producenta. Windows obsługuje m.in. sterowniki, HID, klawiaturę, zasobnik i audio. Port linuksowy będzie wymagał zastąpienia tych części.
-- [Rejestr](hub/src/main.rs) jest statyczny dla wbudowanych integracji. Integracje zewnętrzne działają w osobnych procesach.
+- Integracje zawierają katalogi urządzeń, protokoły i funkcje producenta. Windows obsługuje m.in. sterowniki, HID, klawiaturę, zasobnik i audio. Stan portu i ograniczenia znajdziesz w [opisie wersji na Linuksa](docs/linux.md).
+- [Rejestr](hub/src/registry.rs) jest statyczny dla wbudowanych integracji. Integracje zewnętrzne działają w osobnych procesach.
 
 **Dodanie integracji do repozytorium**
 
@@ -243,7 +271,7 @@ Utwórz bibliotekę Rust w `integrations/<id>`. Dodaj pakiet do workspace oraz d
 
 1. W `devices` wymień obsługiwane kategorie. Funkcja `detect` otrzymuje [HardwareSnapshot](core/runtime/src/adapters.rs) z listą USB, kartami DXGI i identyfikacją płyty. Jedną migawkę współdzielą wszystkie integracje podczas skanowania. Zwróć `DetectedDevice` dla każdego rozpoznanego egzemplarza. Do `instance` wpisz klucz połączenia, do `shared_rgb` informację, czy sprzęt może uczestniczyć w synchronizacji.
 2. [API HID](core/runtime/src/hid.rs) udostępnia ścieżki, kolekcje, zdarzenia podłączania i odłączania, otwieranie połączenia oraz wysyłanie raportów. `usb_instance_for_hid` przechodzi od interfejsu do fizycznego rodzica USB przez [drzewo urządzeń Windows](https://learn.microsoft.com/en-us/windows/win32/api/cfgmgr32/nf-cfgmgr32-cm_get_parent). Identyfikator wywodzi się z [identyfikatora instancji](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/device-instance-ids). Do profilu trafia skrót. Integracja dobiera kolekcję, implementuje protokół i dekoduje odpowiedzi. Przy rozłączeniu unieważnij kolejkę poleceń powiązaną z danym połączeniem.
-3. Funkcja `mount` zwraca `gpui::AnyView`. Odczytaj `ngine_ui::selected_device(cx)` przy otwieraniu widoku kategorii. Korzystaj z `device_page` albo `panel_layout`, `sidebar` i `panel_page` z [biblioteki GUI](core/ui/src/widgets.rs). Pole `features` zgłasza dodatkowe strony w menu. Pole `startup` opisuje wpis autostartu, a `background` uruchamia obsługę w procesie huba. Operacje sprzętowe wykonuj poza wątkiem GPUI. Przy osobnym silniku użyj [wspólnego połączenia](core/ui/src/link.rs).
+3. Funkcja `mount` zwraca `gpui::AnyView`. Odczytaj `ngine_ui::selected_device(cx)` przy otwieraniu widoku kategorii. Korzystaj z `device_page` albo `panel_layout`, `sidebar` i `panel_page` z [biblioteki GUI](core/ui/src/widgets.rs). Pole `settings` dodaje ustawienia wspólne dla marki. Pole `startup` opisuje wpis autostartu, a `background` uruchamia obsługę w procesie huba. Operacje sprzętowe wykonuj poza wątkiem GPUI. Przy osobnym silniku użyj [wspólnego połączenia](core/ui/src/link.rs).
 4. W `rgb` wybierz silnik, obsługę osadzoną albo kontroler OpenRGB. Przed pobraniem klatki sprawdź udział urządzenia przez `SyncClock::frame_if` i `Layout::includes`. Jeśli jedna klatka obsługuje więcej urządzeń, sprawdzaj widoczność każdego przed wysłaniem. Korzystaj z `SyncFrame::instance_color` lub `SyncFrame::instance_point` z tym samym kluczem co w `detect`, aby zachować pozycję urządzenia na mapie.
 5. Domyślnie ustaw `game_events: false`. Dostawca zdarzeń gry udostępnia przez `ngine_core::game::publish` poziom 0–1 z krótkim czasem ważności lub sygnał braku danych. Obecnym dostawcą jest SteelNgine. Odbiorcy korzystają z `SyncFrame` tak jak przy innych efektach. Obsługa protokołu gry pozostaje w integracji.
 

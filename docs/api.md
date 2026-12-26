@@ -1,101 +1,101 @@
-# Lokalne API NGineHub v1
+# NGineHub local API v1
 
-Stream Deck, Home Assistant i własne skrypty mogą odczytywać urządzenia i baterie, zmieniać wspólne RGB, włączać zapisane wyglądy i zgłaszać zdarzenia do reguł powiadomień.
+Stream Deck, Home Assistant and custom scripts can read device and battery information, change shared RGB, activate saved looks and send events to notification rules.
 
-API jest domyślnie wyłączone. Włączysz je w **Ustawienia → Programy**. Hub musi działać, choćby w zasobniku.
+The API is off by default. Enable it under **Settings → Programs**. Keep the hub running, either in a window or in the Windows system tray.
 
-- Adres: `http://127.0.0.1:47325`. Strony WWW są odrzucane, także przez własną nazwę domeny.
-- Inne urządzenia w sieci domowej łączą się dopiero po osobnej zgodzie. Ruch nie jest szyfrowany, więc włączaj ją tylko w zaufanej sieci. Adresy spoza sieci prywatnej są zawsze odrzucane.
-- Każdy program ma własny klucz: **tylko odczyt** albo **odczyt i sterowanie**. Hub zapisuje wyłącznie skrót klucza. Dostęp cofniesz jednym przyciskiem.
+- Connect to `http://127.0.0.1:47325`. The hub rejects web page requests, including requests through a custom domain.
+- Access from other devices on your home network requires separate permission. Traffic is unencrypted. Enable this option only on a trusted network. The hub rejects remote addresses outside private networks.
+- Each program gets its own **read-only** or **read and control** key. The hub stores only a hash of the key. You can revoke access at any time.
 
-## Dostęp
+## Pairing
 
-Program sam prosi o zgodę i pokazuje kod. Ten sam kod widzisz w hubie.
+The program requests permission and displays a code. Check that the same code appears in the hub.
 
 ```http
 POST /v1/pair
-{"name": "Mój skrypt", "access": "control"}
+{"name": "My script", "access": "control"}
 
 {"id": "5f…", "code": "123 456"}
 ```
 
-Potem co sekundę pyta `GET /v1/pair/5f…`. Odpowiedź to `{"state": "waiting"}`, `{"state": "denied"}` albo `{"state": "allowed", "key": "ngine_…"}`. Klucz można odebrać raz, a prośba wygasa po trzech minutach. Naraz mogą czekać trzy prośby.
+Poll `GET /v1/pair/5f…` once a second. The response is `{"state": "waiting"}`, `{"state": "denied"}` or `{"state": "allowed", "key": "ngine_…"}`. You can collect the key only once. A request expires after three minutes and up to three requests can be pending at once.
 
-Jeśli program nie umie poprosić o dostęp, utwórz klucz w ustawieniach i wklej go ręcznie. Wszystkie dalsze żądania wymagają nagłówka `Authorization: Bearer ngine_…`.
+For programs that cannot initiate pairing, create a key in Settings and paste it into the program. Send `Authorization: Bearer ngine_…` with every authenticated request.
 
-## Polecenia
+## Endpoints
 
-| Żądanie | Klucz | Działanie |
+| Request | Access | Result |
 |---|---|---|
-| `GET /v1` | bez klucza | wersja huba i API |
-| `GET /v1/devices` | odczyt | urządzenia, marka, rodzaj i bateria |
-| `GET /v1/effects` | odczyt | nazwy efektów, np. `wave` |
-| `GET /v1/rgb` | odczyt | obecne wspólne RGB |
-| `POST /v1/rgb` | sterowanie | zmienia tylko podane pola |
-| `GET /v1/scenes` | odczyt | zapisane wyglądy |
-| `POST /v1/scenes/{id}` | sterowanie | włącza wygląd |
-| `POST /v1/events` | sterowanie | zgłasza zdarzenie do reguł |
-| `GET /v1/stream` | odczyt | zdarzenia na żywo |
+| `GET /v1` | None | Hub and API versions |
+| `GET /v1/devices` | Read | Devices, brands, types and batteries |
+| `GET /v1/effects` | Read | Effect names such as `wave` |
+| `GET /v1/rgb` | Read | Current shared RGB settings |
+| `POST /v1/rgb` | Control | Updates only the fields you send |
+| `GET /v1/scenes` | Read | Saved looks |
+| `POST /v1/scenes/{id}` | Control | Activates a saved look |
+| `POST /v1/events` | Control | Sends an event to notification rules |
+| `GET /v1/stream` | Read | Live events |
 
-Pola wspólnego RGB: `enabled`, `effect`, `colour`, `accent`, `background` (kolory jako `[r, g, b]`, 0–255), `brightness`, `speed` i `intensity` (0,0–1,0). Nieznane pole to błąd 400.
+Shared RGB accepts `enabled`, `effect`, `colour`, `accent`, `background`, `brightness`, `speed` and `intensity`. Send colours as `[r, g, b]` with integer values from 0 to 255. Brightness, speed and intensity range from 0.0 to 1.0. An unknown field returns HTTP 400.
 
-`seconds` w `/v1/rgb` i `/v1/scenes/{id}` włącza wygląd na podany czas. Potem wraca poprzedni, chyba że w tym czasie ktoś go zmienił. Tak samo jest po ponownym uruchomieniu huba.
+Set `seconds` on `/v1/rgb` or `/v1/scenes/{id}` for a temporary change. The previous look returns when the time expires or the hub restarts, unless someone has changed it in the meantime.
 
 ```powershell
-$klucz = @{ Authorization = 'Bearer ngine_…' }
+$headers = @{ Authorization = 'Bearer ngine_…' }
 $hub = 'http://127.0.0.1:47325/v1'
-(Invoke-RestMethod "$hub/devices" -Headers $klucz).devices | Format-Table name, kind, battery
-$zmiana = '{"enabled": true, "effect": "solid", "colour": [0, 200, 120], "seconds": 5}'
-Invoke-RestMethod "$hub/rgb" -Method Post -Headers $klucz -ContentType application/json -Body $zmiana
+(Invoke-RestMethod "$hub/devices" -Headers $headers).devices | Format-Table name, kind, battery
+$change = '{"enabled": true, "effect": "solid", "colour": [0, 200, 120], "seconds": 5}'
+Invoke-RestMethod "$hub/rgb" -Method Post -Headers $headers -ContentType application/json -Body $change
 ```
 
 ```sh
 curl -H "Authorization: Bearer ngine_…" http://127.0.0.1:47325/v1/devices
 ```
 
-## Zdarzenia i reguły
+## Events and rules
 
-Program zgłasza zdarzenie, a użytkownik decyduje, co ma się stać. W **Ustawienia → Baterie → Powiadomienia** dodaj regułę z wyzwalaczem programu i wpisz nazwę zdarzenia. Reguła może pokazać powiadomienie, zgasić wspólne RGB albo włączyć zapisany wygląd, także na chwilę.
+The program sends an event and the user chooses the action. Under **Settings → Batteries → Notifications**, add a program event rule and enter the event name. A rule can show a notification, turn off shared RGB or activate a saved look. Lighting changes can be temporary.
 
 ```json
-{"event": "render_done", "title": "Blender", "text": "Scena gotowa"}
+{"event": "render_done", "title": "Blender", "text": "Scene ready"}
 ```
 
-Odpowiedź `{"rules": 1}` mówi, ile reguł zareagowało. Limity: nazwa 60 znaków, tytuł 80, treść 300.
+The response `{"rules": 1}` gives the number of matching rules. The event name can contain up to 60 characters, the title 80 and the message 300.
 
-## Na żywo
+## Live stream
 
-`GET /v1/stream` to `text/event-stream`. Zdarzenie `devices` ma tę samą treść co `/v1/devices`, a `rgb` co `/v1/rgb`. Hub wysyła je po każdej zmianie. Co 20 sekund ciszy przychodzi pusty komentarz, więc dłuższa cisza oznacza zerwane połączenie. Po połączeniu odczytaj stan zwykłym żądaniem.
+`GET /v1/stream` returns `text/event-stream`. A `devices` event carries the same data as `/v1/devices`, and an `rgb` event carries the same data as `/v1/rgb`. The hub sends an event after each change and an empty comment after 20 seconds of silence. Longer gaps indicate a lost connection. After connecting, request the initial state through the regular endpoints.
 
 ## Python
 
-`NGineHub-API-SDK.zip` zawiera klienta [hub.py](../sdk/hub-api/hub.py) bez dodatkowych bibliotek, na licencji MIT.
+`NGineHub-API-SDK.zip` contains [hub.py](../sdk/hub-api/hub.py), an MIT-licensed client that uses the Python standard library.
 
 ```python
 from hub import saved
 
-hub = saved("Mój skrypt", control=True)  # przy pierwszym uruchomieniu prosi o zgodę
-hub.event("render_done", text="Scena gotowa")
+hub = saved("My script", control=True)  # Requests permission on first use
+hub.event("render_done", text="Scene ready")
 hub.rgb(effect="wave", seconds=5)
 ```
 
 ## Home Assistant
 
-Włącz dostęp z sieci domowej, utwórz klucz do sterowania i podaj adres komputera:
+Enable access from your home network, create a control key and replace the example address with the address of the computer running NGineHub.
 
 ```yaml
 rest_command:
-  nginehub_zdarzenie:
+  nginehub_event:
     url: "http://192.168.1.20:47325/v1/events"
     method: post
     headers:
-      Authorization: !secret nginehub_klucz
+      Authorization: !secret nginehub_key
     content_type: application/json
-    payload: '{"event": "{{ event }}", "text": "{{ text }}"}'
+    payload: '{{ {"event": event, "text": text} | to_json }}'
 ```
 
-W `secrets.yaml` wpisz `nginehub_klucz: "Bearer ngine_…"`.
+Add `nginehub_key: "Bearer ngine_…"` to `secrets.yaml`.
 
-## Błędy i limity
+## Errors and limits
 
-Błąd to `{"error": "…"}` z kodem 400 (treść), 401 (klucz), 403 (za mały dostęp albo strona WWW), 404, 413 (ponad 16 KiB), 429 lub 503 (hub zajęty, spróbuj ponownie). Limit to 30 żądań na sekundę na program i 32 połączenia naraz. Treść musi mieć `Content-Length`.
+Errors have the form `{"error": "…"}`. Status codes include 400 (invalid body), 401 (key required or invalid), 403 (insufficient permission or web page request), 404, 413 (body over 16 KiB), 429 and 503 (hub busy, retry later). The limits are 30 requests per second per program and 32 simultaneous connections. Include `Content-Length` for requests with a body.

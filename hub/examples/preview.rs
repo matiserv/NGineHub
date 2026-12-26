@@ -1,19 +1,24 @@
-//! Izolowany widok okna do testów układu GUI na Windows, bez obsługi urządzeń.
-#![windows_subsystem = "windows"]
+//! Izolowany widok okna do testów układu GUI, bez obsługi urządzeń.
+#![cfg_attr(windows, windows_subsystem = "windows")]
 #[path = "support/device_demo.rs"]
 mod device_demo;
 #[path = "../src/home.rs"]
 mod home;
+#[cfg(windows)]
 #[path = "../src/update.rs"]
 mod live_update;
+#[path = "../src/registry.rs"]
+mod registry;
 use gpui::{AnyView, App, Context, IntoElement, Render, Window, div, prelude::*};
 use ngine_ui::{DetectedDevice, DeviceKind, Integration, Navigation};
 
+#[cfg(windows)]
 fn panels() -> bool {
     cfg!(debug_assertions) && std::env::args().any(|arg| arg == "--panels")
 }
 
 // W tej sesji również przyciski na ekranie głównym działają offline.
+#[cfg(windows)]
 mod update {
     pub use super::live_update::{Error, Release, Status};
 
@@ -115,7 +120,12 @@ fn landing(nav: Navigation, cx: &mut App) -> AnyView {
         cx.set_global(Opened);
         nav.device(DeviceKind::Keyboard, Some("nubi"));
     }
+    if std::env::args().nth(1).as_deref() == Some("--hotplug") && !cx.has_global::<Opened>() {
+        cx.set_global(Opened);
+        nav.device(DeviceKind::Keyboard, None);
+    }
     // --panels --open: od razu panel SteelNgine z danymi w pamięci.
+    #[cfg(windows)]
     if panels() && std::env::args().any(|arg| arg == "--open") && !cx.has_global::<Opened>() {
         cx.set_global(Opened);
         nav.device(DeviceKind::Keyboard, Some("steelngine"));
@@ -131,36 +141,23 @@ fn main() -> std::process::ExitCode {
         .unwrap();
     unsafe {
         std::env::set_var("LOCALAPPDATA", folder.path());
+        std::env::set_var("XDG_CONFIG_HOME", folder.path());
+        std::env::set_var("XDG_DATA_HOME", folder.path());
     }
-    let mut entries = [
-        steelngine::INTEGRATION,
-        hyperngine::INTEGRATION,
-        lifengine::INTEGRATION,
-        gigabyte::INTEGRATION,
-        gainward::INTEGRATION,
-        razer::INTEGRATION,
-        nubi::INTEGRATION,
-        dark::INTEGRATION,
-        genesis::INTEGRATION,
-        asus::INTEGRATION,
-        corsair::INTEGRATION,
-        network::INTEGRATION,
-        wooting::INTEGRATION,
-        via::INTEGRATION,
-        roccat::INTEGRATION,
-        endorfy::INTEGRATION,
-        coolermaster::INTEGRATION,
-        msi::INTEGRATION,
-        aim::INTEGRATION,
-        ngine_ui::extensions::INTEGRATION,
-    ]
-    .map(sample);
+    let mut entries: Vec<_> = registry::INTEGRATIONS.iter().copied().map(sample).collect();
+    let index = |id| {
+        registry::INTEGRATIONS
+            .iter()
+            .position(|e| e.id == id)
+            .unwrap()
+    };
+    let nubi = index("nubi");
     let desk = std::env::args().any(|arg| arg == "--desk-demo");
     if desk {
         demo_desk();
     }
     if std::env::args().nth(1).as_deref() == Some("--profiles") {
-        entries[5].mount = |tab, _, cx| {
+        entries[index("razer")].mount = |tab, _, cx| {
             use ngine_ui::widgets::{device_page, heading, panel_page};
             struct Demo(AnyView);
             impl Render for Demo {
@@ -181,7 +178,14 @@ fn main() -> std::process::ExitCode {
             entry.detect = |_| Vec::new();
         }
     } else if desk || std::env::args().any(|arg| arg == "--twins") {
-        entries[0].detect = |_| {
+        for entry in &mut entries {
+            entry.detect = |_| Vec::new();
+        }
+        let mice = entries
+            .iter_mut()
+            .find(|e| e.devices.contains(&DeviceKind::Mouse))
+            .unwrap();
+        mice.detect = |_| {
             ["left", "right"]
                 .map(|id| DetectedDevice {
                     kind: DeviceKind::Mouse,
@@ -191,37 +195,66 @@ fn main() -> std::process::ExitCode {
                 })
                 .into()
         };
-        for entry in &mut entries[1..] {
+    }
+    // Pierwszy skan bez urządzenia. Każde F5 symuluje podłączenie lub
+    // odłączenie tej samej klawiatury, przez zwykły mechanizm Inventory.
+    if std::env::args().nth(1).as_deref() == Some("--hotplug") {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        static CONNECTED: AtomicBool = AtomicBool::new(true);
+        for entry in &mut entries {
             entry.detect = |_| Vec::new();
         }
+        entries[nubi].detect = |_| {
+            if CONNECTED.fetch_xor(true, Ordering::SeqCst) {
+                Vec::new()
+            } else {
+                device_demo::detected(device_demo::KEYBOARD)
+            }
+        };
+        entries[nubi].mount = |tab, _, cx| {
+            ngine_ui::device_panel::mount(
+                &nubi::INTEGRATION,
+                || {
+                    if CONNECTED.load(Ordering::SeqCst) {
+                        device_demo::connected(device_demo::KEYBOARD)
+                    } else {
+                        Vec::new()
+                    }
+                },
+                tab,
+                cx,
+            )
+        };
     }
     if std::env::args().nth(1).as_deref() == Some("--device") {
         for entry in &mut entries {
             entry.detect = |_| Vec::new();
         }
-        entries[6].detect = |_| device_demo::detected(device_demo::KEYBOARD);
-        entries[6].mount = |tab, _, cx| device_demo::mount(&nubi::INTEGRATION, tab, cx);
+        entries[nubi].detect = |_| device_demo::detected(device_demo::KEYBOARD);
+        entries[nubi].mount = |tab, _, cx| device_demo::mount(&nubi::INTEGRATION, tab, cx);
         // Rysunki modeli należą do marki, więc G502 pokazuje się pod Logitech.
+        #[cfg(windows)]
         if std::env::args().any(|arg| arg == "--logitech") {
-            entries[2].detect = entries[6].detect;
-            entries[2].mount = |tab, _, cx| device_demo::mount(&lifengine::INTEGRATION, tab, cx);
-            entries[2].isolated = || true;
-            entries[6].detect = |_| Vec::new();
+            let i = index(lifengine::INTEGRATION.id);
+            entries[i].detect = entries[nubi].detect;
+            entries[i].mount = |tab, _, cx| device_demo::mount(&lifengine::INTEGRATION, tab, cx);
+            entries[nubi].detect = |_| Vec::new();
         }
         if std::env::args().any(|arg| arg == "--gainward") {
-            entries[4].detect = entries[6].detect;
-            entries[4].mount = |tab, _, cx| device_demo::mount(&gainward::INTEGRATION, tab, cx);
-            entries[4].isolated = || true;
-            entries[6].detect = |_| Vec::new();
+            let i = index(gainward::INTEGRATION.id);
+            entries[i].detect = entries[nubi].detect;
+            entries[i].mount = |tab, _, cx| device_demo::mount(&gainward::INTEGRATION, tab, cx);
+            entries[nubi].detect = |_| Vec::new();
         }
+        #[cfg(windows)]
         if std::env::args().any(|arg| arg == "--hyperx") {
-            entries[1].detect = entries[6].detect;
-            entries[1].mount = |tab, _, cx| device_demo::mount(&hyperngine::INTEGRATION, tab, cx);
-            entries[1].isolated = || true;
-            entries[6].detect = |_| Vec::new();
+            let i = index(hyperngine::INTEGRATION.id);
+            entries[i].detect = entries[nubi].detect;
+            entries[i].mount = |tab, _, cx| device_demo::mount(&hyperngine::INTEGRATION, tab, cx);
+            entries[nubi].detect = |_| Vec::new();
         }
     }
-    #[cfg(debug_assertions)]
+    #[cfg(all(windows, debug_assertions))]
     if std::env::args().nth(1).as_deref() == Some("--sdk") {
         for entry in &mut entries {
             entry.detect = |_| Vec::new();
@@ -245,7 +278,7 @@ fn main() -> std::process::ExitCode {
             }
         }
     }
-    #[cfg(debug_assertions)]
+    #[cfg(all(windows, debug_assertions))]
     if panels() {
         // Nie przekazuj poleceń sterujących zwykłym hubem, np. --quit.
         if std::env::args().nth(1).as_deref() != Some("--panels") {
@@ -271,5 +304,5 @@ fn main() -> std::process::ExitCode {
         };
         entries[0].detect = |_| device_demo::detected(device_demo::KEYBOARD);
     }
-    ngine_ui::run(Box::leak(Box::new(entries)), Some(landing))
+    ngine_ui::run(entries.leak(), Some(landing))
 }

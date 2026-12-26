@@ -1,181 +1,174 @@
-# Plan: własny panel SteelSeries w Rust + GPUI
+# A SteelSeries panel in Rust and GPUI
 
-Plan z 25.12.2026, zrealizowany tego samego dnia. Jak program działa teraz, opisuje [README.md](README.md).
-Najważniejsze odstępstwa:
+This historical plan dates from 12/25/2026. The first implementation followed that day. See [README.md](README.md) for current behavior.
 
-- domyślnie dźwięk nie przechodzi przez program (0 ms), a kable są opcją;
-- okno jest napisane na samym GPUI, bez `gpui-component`;
-- osobne korektory Gry i Czatu bez opóźnienia liczy efekt wewnątrz Windows (`effect`), nie kabel;
-- czysty głos trafia do Discorda przez efekt w mikrofonie, a kabel jest tylko drugą możliwością;
-- program nazywa się SteelNgine;
-- mikrofon używa szybszego modelu DeepFilterNet3 (około 10 zamiast 30 ms).
+## Changes from the original plan
 
-## 1. Decyzje
+- audio does not pass through the app by default (0 ms), and cables are optional;
+- the window uses GPUI directly, without `gpui-component`;
+- a Windows audio effect (`effect`) handles separate low-latency Game and Chat equalizers.
+- clean voice goes to Discord through the microphone effect, and the cable is optional.
+- the app is called SteelNgine.
+- the microphone uses the faster DeepFilterNet3 model (about 10 instead of 30 ms).
 
-| Temat | Wybór |
+## 1. Decisions
+
+| Topic | Choice |
 | --- | --- |
-| SteelSeries GG / Sonar | pełne zastąpienie; GG działa obok, dopóki nie przejdziemy listy z punktu 7 |
-| ChatMix | osobne kanały Gra i Czat, każdy z własnym korektorem |
-| Czyszczenie głosu | NVIDIA AFX i DeepFilterNet3, przełączane na żywo |
-| Dodatki | RGB, makra i przypisania, ekrany OLED, efekty z gier |
+| SteelSeries GG / Sonar | full replacement; GG runs alongside until we pass point 7 |
+| ChatMix | separate Game and Chat channels, each with its own equalizer |
+| Voice Cleaning | NVIDIA AFX and DeepFilterNet3, switched live |
+| Add-ons | Shared RGB, macros, assignments, OLED screens, in-game effects |
 
-## 2. Co masz dziś i co musi zostać
+## 2. Settings to preserve
 
-| Element | Obecne ustawienie |
+| Element | Current setting |
 | --- | --- |
-| Arctis Nova Pro Wireless (`1038:12E0`) | wysokie wzmocnienie, mikrofon 10/10, sidetone 0, wyłączenie po 30 min, tryb „speed”, OLED 10/10 |
-| Apex 7 TKL (`1038:1618`) | 5 konfiguracji, własna grafika OLED w pierwszej, 0 makr i 0 powiązań w bazie GG |
-| Rival 5 (`1038:183C`) | 5000 DPI, 1000 Hz, trzy przyciski jako F1, F2, F3 |
-| Kanał Gra | profil „słuchawki”: korektor parametryczny, wzmocnienie +12 dB, głośność 36% |
-| Kanał Czat | korektor płaski |
-| Mikrofon | HyperX QuadCast 2 (nie Arctis), profil „Less Nasal”: AI 100%, redukcja szumu 100%, uderzenia 100%, bramka -45 dB, stabilizator 50%, korektor 10 pasm |
-| Wyłączone u Ciebie | Media, Aux, dźwięk przestrzenny, Smart Volume, usuwanie echa, tryb streamera, PrismSync, Moments |
+| Arctis Nova Pro Wireless (`1038:12E0`) | high boost, microphone 10/10, sidetone 0, disable after 30 min, "speed" mode, OLED 10/10 |
+| Apex 7 TKL (`1038:1618`) | 5 configurations, custom OLED graphics in the first, 0 macros and 0 bindings in the GG database |
+| Rival 5 (`1038:183C`) | 5000 DPI, 1000 Hz, three buttons as F1, F2, F3 |
+| Game Channel | "headset" profile: parametric equalizer, +12 dB boost, 36% volume |
+| Chat Channel | flat equalizer |
+| Microphone | HyperX QuadCast 2 (not Arctis), "Less Nasal" profile: AI 100%, noise reduction 100%, impact 100%, gate -45 dB, stabilizer 50%, 10-band equalizer |
+| Disabled on the reference system | Media, Aux, spatial audio, Smart Volume, echo removal, streamer mode, PrismSync, Moments |
 
-Kanały Media i Aux są wyłączone, więc wystarczą trzy wirtualne kable: Gra, Czat, Mikrofon.
+The Media and Aux channels are disabled, so three virtual cables are enough: Game, Chat, Microphone.
 
-## 3. Budowa
+## 3. Original architecture
 
 ```
-Gry, system ──► kabel „Gra”  ──► korektor ─┐
-                                           ├─ ChatMix ─► limiter ─► słuchawki Nova Pro
-Discord     ──► kabel „Czat” ──► korektor ─┘      ▲
-                                                  │ pokrętło stacji (USB)
+Games, system ──► Game cable ──► EQ ─┐
+                                      ├─ ChatMix ─► limiter ─► Nova Pro headset
+Discord       ──► Chat cable ──► EQ ─┘      ▲
+                                             │ base station dial (USB)
 
-QuadCast 2 ─► filtr dolny ─► AI (NVIDIA | DeepFilterNet3) ─► bramka ─► stabilizator
-           ─► korektor ─► limiter ─► kabel „Mikrofon” ─► Discord, gry
+QuadCast 2 ─► low-cut filter ─► AI (NVIDIA | DeepFilterNet3) ─► gate ─► stabilizer
+           ─► EQ ─► limiter ─► Microphone cable ─► Discord, games
 ```
 
-Dwa procesy:
+- **engine**: audio, USB devices, OLED, system tray. Runs constantly, without a window.
+- **panel**: GPUI window. Can be closed or may crash, but audio continues playing.
 
-- **silnik**: audio, urządzenia USB, OLED, zasobnik. Działa stale, bez okna.
-- **panel**: okno GPUI. Można je zamknąć albo może się wysypać, a dźwięk gra dalej.
-
-| Warstwa | Czym |
+| Layer | With |
 | --- | --- |
-| Okno | `gpui` 0.3 + `gpui-component` 1.1 (przypięty dokładnie do 0.3.0) |
-| Urządzenia | `hidapi` 2.6 |
-| Dźwięk | `wasapi` 0.28, korektory `biquad`, dopasowanie zegarów `rubato` |
-| Czyszczenie głosu | `deep_filter` z repozytorium (wersja na crates.io jest z 2022 r.), NVIDIA AFX przez C API |
-| Kable | VB-CABLE + pakiet A+B |
+| Window | `gpui` 0.3 + `gpui-component` 1.1 (pinned exactly to 0.3.0) |
+| Devices | `hidapi` 2.6 |
+| Audio | `wasapi` 0.28, `biquad` equalizers, `rubato` clock matching |
+| Voice cleaning | `deep_filter` from repository (version on crates.io is from 2022), NVIDIA AFX via C API |
+| Cables | VB-CABLE + A+B packet |
 
-GPUI 0.3 na tym komputerze już działa: na nim powstał dzisiejszy QuadCast Control. Wezmę stamtąd sprawdzone
-rozwiązania (ponowne łączenie USB, zasobnik, jedna instancja, obejście błędu `LNK1104`). Sam QuadCast Control
-zostaje na razie osobnym programem.
+GPUI 0.3 already works on this computer: today's QuadCast Control was built on it. We will take proven solutions from there (USB reconnection, system tray, single instance, `LNK1104` error bypass). QuadCast Control remains a separate program for now.
 
-### Dlaczego kable, a nie własny sterownik albo urządzenia Sonara
+### Reasons for choosing virtual cables
 
-- Własny sterownik wymaga podpisu Microsoftu. Tryb testowy wymaga wyłączenia Secure Boot i bywa blokowany przez anti-cheaty.
-- Według pomocy SteelSeries urządzenia Sonara znikają po jego wyłączeniu, więc nie można na nich polegać.
+- A custom driver requires Microsoft signature. Test mode requires disabling Secure Boot and can be blocked by anti-cheats.
+- According to SteelSeries help, Sonar devices disappear when turned off, so we cannot rely on them.
 
-## 4. Co wiadomo o sprzęcie
+## 4. Hardware Status
 
-| Urządzenie | Znane | Nieznane |
+| Device | Known | Unknown |
 | --- | --- | --- |
-| Nova Pro Wireless | pokrętło ChatMix, bateria słuchawek i zapasowa, sidetone, wzmocnienie, mikrofon, korektor 10 pasm, Bluetooth, tryb radia, wyjście liniowe, usypianie, OLED 128×64 | przełączanie ANC z komputera (znam tylko odczyt; przycisk na słuchawkach działa niezależnie) |
-| Rival 5 | DPI, częstotliwość, 10 stref LED, kolor reakcji, przypisania przycisków, zapis w myszy | nic, co by blokowało |
-| Apex 7 TKL | kolor każdego klawisza na żywo, jasność, zmiana profilu, OLED 128×40 | zapis efektów i makr do pamięci klawiatury, Rapid Tap |
+| Nova Pro Wireless | ChatMix knob, headset and spare battery, sidetone, boost, microphone, 10-band equalizer, Bluetooth, radio mode, line output, sleep, OLED 128×64 | switching ANC from computer (we only know the read; the button on the headset works independently) |
+| Rival 5 | DPI, frequency, 10 LED zones, color reaction, button assignments, mouse save | nothing that would block |
+| Apex 7 TKL | live color of every key, brightness, profile change, OLED 128×40 | saving effects and macros to keyboard memory, Rapid Tap |
 
-Skutek dla klawiatury: efekty rysuje na żywo silnik, a makra działają programowo. Gdy silnik nie działa, klawiatura
-pokazuje profil zapisany w niej przez GG. Jeśli zechcesz zapisu do pamięci, trzeba podejrzeć ruch USB z GG.
+Implication for keyboard: the engine draws effects live, and macros run programmatically. When the engine fails, the keyboard displays the profile saved by GG. If we want to save to memory, we need to examine the USB traffic from GG.
 
-Protokoły biorę z otwartych projektów jako wiedzę, a kod piszę od zera. HeadsetControl, ggoled, Linux-Arctis-Manager
-i OpenRGB są na licencji GPL, więc skopiowanie ich kodu narzuciłoby ją temu programowi.
+We take protocols from open projects as knowledge, and we write the code from scratch. HeadsetControl, ggoled, Linux-Arctis-Manager, and OpenRGB are under the GPL license, so copying their code would impose it on this program.
 
-## 5. Etapy
+## 5. Stages
 
-Każdy etap kończy się czymś, czego można używać. Najpierw Twoje priorytety.
+Each stage ends with something usable. First, your priorities.
 
-### Etap 0: trzy próby, które mogą zmienić plan
+### Stage 0: three attempts that may change the plan
 
-1. **Pokrętło**: odczyt ChatMix ze stacji przy zamkniętym GG.
-2. **Opóźnienie**: pomiar drogi kabel → silnik → słuchawki i ten sam pomiar dla Sonara jako punkt odniesienia.
-3. **Głos**: jedno surowe nagranie z QuadCasta przepuszczone przez Sonara, NVIDIA i DeepFilterNet3, odsłuch bez podpisów.
+1. **Knob**: ChatMix read from the station with GG closed.
+2. **Delay**: measuring the path cable → engine → headset and the same measurement for Sonar as a reference point.
+3. **Voice**: one raw recording from QuadCast passed through Sonar, NVIDIA, and DeepFilterNet3, a blind listening comparison.
 
-Warunek przejścia: pokrętło działa, dźwięk gry ma najwyżej 20 ms dodatkowego opóźnienia i nie więcej niż Sonar, a co
-najmniej jeden silnik głosu brzmi dla Ciebie nie gorzej niż Sonar.
+Passing condition: knob works, game audio has at most 20 ms additional delay, and no more than Sonar, and at least one voice engine sounds no worse than Sonar to you.
 
-### Etap 1: ChatMix
+### Stage 1: ChatMix
 
-- Kanały Gra i Czat, korektory, limiter, płynna zmiana głośności bez trzasków.
-- Import profilu „słuchawki” i głośności kanałów z Sonara.
-- Gra jako wyjście domyślne, Czat jako domyślne urządzenie komunikacyjne, tak jak dziś.
-- Proste okno: suwaki, balans, mierniki, korektor.
-- Po zamknięciu lub awarii silnika domyślne wyjście wraca na słuchawki.
+- Game and Chat channels, equalizers, limiter, smooth volume change without clicks.
+- Import "headset" profile and channel volume from Sonar.
+- Game as default output, Chat as default communication device, as it is today.
+- Simple window: sliders, balance, meters, equalizer.
+- Upon closing or engine failure, the default output returns to the headset.
 
-### Etap 2: mikrofon
+### Stage 2: microphone
 
-- Cały tor z punktu 3, import „Less Nasal”, przełącznik silnika i odsłuch siebie.
-- Gdy NVIDIA zawiedzie, silnik sam przechodzi na DeepFilterNet3 bez przerwania rozmowy.
-- To samo czyszczenie dla głosu rozmówców na kanale Czat, domyślnie wyłączone.
+- The entire track from point 3, import "Less Nasal", engine switch, and sidetone.
+- When NVIDIA fails, the engine automatically switches to DeepFilterNet3 without interrupting conversation.
+- The same cleaning for speakers' voices on the Chat channel, by default disabled.
 
-### Etap 3: Nova Pro i ekrany OLED
+### Stage 3: Nova Pro and OLED screens
 
-- Wszystkie znane ustawienia stacji, baterie, powiadomienie o niskim stanie.
-- Treści na obu ekranach: zegar, bateria, ChatMix, muzyka, statystyki komputera, własna grafika lub GIF, Discord.
+- All known station settings, batteries, low-battery notification.
+- Content on both screens: clock, battery, ChatMix, music, computer statistics, custom graphics or GIF, Discord.
 
-### Etap 4: mysz, klawiatura, profile
+### Stage 4: mouse, keyboard, profiles
 
-- Rival 5 w całości. Apex 7 TKL: kolory, efekty, reakcja na klawisze, zmiana profili.
-- Edytor makr i przypisań oraz profile przełączane po uruchomionej grze.
+- Rival 5 entirely. Apex 7 TKL: colors, effects, key reaction, profile change.
+- Macro and assignment editor and profiles switched after game launch.
 
-### Etap 5: efekty z gier
+### Stage 5: game effects
 
-- Lokalny serwer zgodny z GameSense, z którym łączą się gry. Najpierw mod do Minecrafta, bo Minecrafta masz w bibliotece, potem CS2.
-- Startuje dopiero po wyłączeniu GG, bo oba programy używają tego samego pliku z adresem.
+- Local server compatible with GameSense, which games connect to. First, the Minecraft mod, because Minecraft is in the library, then CS2.
+- Starts only after closing GG, because both programs use the same file with the address.
 
-### Etap 6: wyłączenie GG
+### Stage 6: disabling GG
 
-- Lista z punktu 7, instalator, autostart. GG odinstalowujesz dopiero, gdy wszystko się zgadza.
+- List from point 7, installer, autostart. You uninstall GG only when everything is correct.
 
-## 6. Ryzyka
+## 6. Risks
 
-| Ryzyko | Co z tym robię |
+| Risk | What we do about it |
 | --- | --- |
-| Żaden silnik nie dorówna AI z Sonara | rozstrzyga ślepy odsłuch w etapie 0; jeśli przegrają, wracamy do wariantu hybrydowego |
-| Silnik padnie w trakcie gry i zapadnie cisza | osobny proces, automatyczny restart, powrót domyślnego wyjścia na słuchawki; Discord ustawiony na sztywno na kabel milczy do restartu silnika |
-| Zegary kabla, mikrofonu i słuchawek się rozjadą | ciągłe dopasowanie próbkowania, test kilkugodzinny |
-| Opóźnienie NVIDIA | dokumentacja go nie podaje, więc mierzę; dla DeepFilterNet3 źródła wtórne podają ok. 40 ms, jest też wariant szybszy |
-| Licencja modeli NVIDIA | nie znalazłem warunków rozpowszechniania, więc modele pobierasz u siebie i nie trafią do instalatora |
-| Makra programowe w grach z anti-cheatem | część gier może je ignorować lub karać; makra są wyłączane per gra |
-| Discord na OLED | dostęp do stanu rozmowy może wymagać własnej aplikacji Discord; sprawdzę w etapie 3 |
-| GPUI przed wersją 1.0 | wersje przypięte, aktualizacja świadoma |
+| No engine matches Sonar's AI | resolve blind listening at stage 0; if they lose, we revert to the hybrid variant |
+| Engine fails during the game and silence sets in | separate process, automatic restart, return default output to headsets; Discord is hardcoded to the cable until engine restart |
+| Clock drift on cable, microphone, and headsets | continuous sampling rate adjustment, multi-hour testing |
+| NVIDIA latency | documentation does not provide it, so we measure; for DeepFilterNet3, secondary sources indicate approx. 40 ms, and there is a faster variant |
+| NVIDIA model license | we did not find distribution terms, so you download the models yourself and they will not go into the installer |
+| Software macros in games with anti-cheat | some games may ignore or penalize them; macros are disabled per game |
+| Discord on OLED | access to conversation status may require a dedicated Discord application; we will check at stage 3 |
+| GPUI before version 1.0 | versions are pinned, update is intentional |
 
-## 7. Lista przed odinstalowaniem GG
+## 7. Before uninstalling GG
 
-- [ ] ChatMix działa przez tydzień bez zacięć
-- [ ] korektor Gry brzmi jak „słuchawki” w Sonarze
-- [ ] rozmówcy nie słyszą pogorszenia mikrofonu
-- [ ] ustawienia Nova Pro, Rival 5 i Apex 7 TKL z punktu 2 są odtworzone
-- [ ] grafika OLED i konfiguracje klawiatury przeniesione
-- [ ] efekty działają w grach, w które grasz
-- [ ] profile Sonara, które chcesz zachować, są wyeksportowane
+- [ ] ChatMix works for a week without glitches
+- [ ] Game equalizer sounds like "headsets" in Sonar
+- [ ] conversation partners do not hear microphone degradation
+- [ ] Nova Pro, Rival 5, and Apex 7 TKL settings from point 2 are restored
+- [ ] OLED graphics and keyboard configurations are migrated
+- [ ] effects work in the games you play
+- [ ] Sonar profiles you want to keep are exported
 
-Bez GG przepadają: aktualizacje firmware'u (trzeba je na chwilę zainstalować), AI ClearCast, gotowe presety gier
-z chmury, Moments i 3D Aim Trainer. Dźwięku przestrzennego i trybu streamera nie planuję, bo masz je wyłączone.
+Without GG, we lose: firmware updates (you need to install them temporarily), AI ClearCast, ready game presets from the cloud, Moments, and 3D Aim Trainer. We are not planning for spatial audio or streamer mode because you have them disabled.
 
-## 8. Czego potrzebuję od Ciebie w etapie 0
+## 8. Prerequisites for stage 0
 
-1. Zamknięcia GG na czas testu pokrętła i pomiarów.
-2. Instalacji [VB-CABLE](https://vb-audio.com/Cable/); na próbę wystarczy jeden darmowy kabel, pakiet A+B dopiero w etapie 1.
-3. Klucza [NVIDIA NGC](https://catalog.ngc.nvidia.com/), wpisanego przez Ciebie u siebie, nie na czacie.
-4. Około minuty nagrania głosu z typowym hałasem: klawiatura, wentylator.
+1. Close GG during the knob testing and measurements.
+2. Install [VB-CABLE](https://vb-audio.com/Cable/); one free cable is enough for testing, package A+B is only at stage 1.
+3. [NVIDIA NGC](https://catalog.ngc.nvidia.com/) key, entered by you, not on the chat.
+4. A one-minute voice recording with typical noise: keyboard, fan.
 
-## Źródła
+## Sources
 
 - Nova Pro: [Linux-Arctis-Manager](https://github.com/elegos/Linux-Arctis-Manager), [HeadsetControl](https://github.com/Sapd/HeadsetControl), [nova-chatmix-linux](https://github.com/Dymstro/nova-chatmix-linux), [ggoled](https://github.com/JerwuQu/ggoled)
 - Rival 5: [rivalcfg](https://github.com/flozz/rivalcfg). Apex 7 TKL: [apex-tux](https://github.com/not-jan/apex-tux), [OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB)
-- Głos: [DeepFilterNet](https://github.com/Rikorose/DeepFilterNet), [NVIDIA AFX](https://docs.nvidia.com/maxine/afx/latest/WindowsAFXSDK/GetStartedOnWindows.html)
-- Kable: [licencja VB-Audio](https://vb-audio.com/Services/licensing.htm). Urządzenia Sonara: [pomoc SteelSeries](https://support.steelseries.com/hc/en-us/articles/29437606008973-Sonar-Virtual-Devices-Not-Appearing)
-- Gry: [GameSense SDK](https://github.com/SteelSeries/gamesense-sdk). Okno: [GPUI](https://github.com/zed-industries/gpui), [GPUI Kit](https://github.com/longbridge/gpui-kit)
+- Voice: [DeepFilterNet](https://github.com/Rikorose/DeepFilterNet), [NVIDIA AFX](https://docs.nvidia.com/maxine/afx/latest/WindowsAFXSDK/GetStartedOnWindows.html)
+- Cables: [VB-Audio license](https://vb-audio.com/Services/licensing.htm). Sonar devices: [SteelSeries support](https://support.steelseries.com/hc/en-us/articles/29437606008973-Sonar-Virtual-Devices-Not-Appearing)
+- Games: [GameSense SDK](https://github.com/SteelSeries/gamesense-sdk). Window: [GPUI](https://github.com/zed-industries/gpui), [GPUI Kit](https://github.com/longbridge/gpui-kit)
 
-## Pozostałe urządzenia SteelSeries
+## Other SteelSeries devices
 
-- [x] opisy modeli w tabelach (`core/src/{mice,keyboards,lamps,headsets,nova}.rs`)
-- [x] pakiety 76 wariantów myszy zgodne bajt w bajt z rivalcfg (602 wzorce)
-- [x] osobne ustawienia dla każdego modelu, bez zapisu przed zgodą
-- [ ] próby na sprzęcie innym niż Nova Pro Wireless, Rival 5 i Apex 7 TKL
+- [x] model descriptions in tables (`core/src/{mice,keyboards,lamps,headsets,nova}.rs`)
+- [x] 76 mouse packet variants byte-for-byte with rivalcfg (602 patterns)
+- [x] separate settings for each model, without saving before consent
+- [ ] testing on hardware other than Nova Pro Wireless, Rival 5, and Apex 7 TKL
 
-## Efekty
+## Effects
 
-- [x] 33 efekty świateł, 10 zestawów kolorów, kierunek i wielkość wzoru
-- [x] 17 animacji OLED, 8 rodzajów ruchu elementów, 7 przejść, wygaszacz
+- [x] 33 lighting effects, 10 color sets, pattern direction and size
+- [x] 17 OLED animations, 8 element movement types, 7 transitions, dimmer

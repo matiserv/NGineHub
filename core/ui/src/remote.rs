@@ -25,14 +25,14 @@ pub(crate) struct Remote {
     scenes: Scenes,
     programs: Programs,
     /// Pliku nie dało się odczytać, więc go nie nadpisujemy.
-    broken: bool,
+    programs_broken: bool,
+    scenes_broken: bool,
     server: Option<Server>,
     /// Port zajęty albo brak zgody systemu.
     failed: bool,
     questions: async_channel::Sender<Asked>,
     arrivals: async_channel::Sender<()>,
-    /// Wygląd ustawiony na chwilę i numer tej zmiany.
-    brief: Option<(u64, SyncProfile)>,
+    /// Tylko ostatnia udana zmiana może uruchomić powrót.
     turn: u64,
     told: Value,
     isolated: bool,
@@ -44,22 +44,21 @@ pub(crate) fn monitor(isolated: bool, cx: &mut App) {
     let (arrivals, arrived) = async_channel::unbounded();
     let (scenes, programs) = (Scenes::load(), Programs::load());
     cx.set_global(Remote {
-        broken: scenes.is_err() || programs.is_err(),
+        programs_broken: programs.is_err(),
+        scenes_broken: scenes.is_err(),
         scenes: scenes.unwrap_or_default(),
         programs: programs.unwrap_or_default(),
         server: None,
         failed: false,
         questions,
         arrivals,
-        brief: None,
         turn: 0,
         told: Value::Null,
         isolated,
     });
     // Poprzednie uruchomienie skończyło się w czasie zmiany na chwilę.
-    if let Some(before) = cx.global_mut::<Remote>().scenes.waiting.take() {
-        let _ = before.save();
-        cx.global::<Remote>().store();
+    if let Err(error) = cx.global_mut::<Remote>().scenes.restore() {
+        eprintln!("RGB: {error}");
     }
     restart(cx);
     cx.observe_global::<Inventory>(tell).detach();
@@ -77,12 +76,6 @@ pub(crate) fn monitor(isolated: bool, cx: &mut App) {
         }
     })
     .detach();
-}
-
-impl Remote {
-    fn store(&self) -> bool {
-        !self.broken && self.scenes.save().is_ok()
-    }
 }
 
 /// Włącza albo wyłącza serwer według ustawień.
@@ -134,14 +127,19 @@ pub(crate) fn shown(cx: &App) -> Shown {
         waiting: server.map(Server::waiting).unwrap_or_default(),
         port: server.map(Server::port),
         failed: remote.failed,
-        broken: remote.broken,
+        broken: remote.programs_broken,
     }
 }
 
 fn keep(programs: Programs, cx: &mut App) -> bool {
     let remote = cx.global_mut::<Remote>();
-    remote.programs = programs;
-    let saved = !remote.broken && remote.programs.save().is_ok();
+    let saved = !remote.programs_broken && programs.save().is_ok();
+    if saved {
+        remote.programs = programs;
+    } else if remote.server.is_some() {
+        // Serwer mógł już przyjąć decyzję. Odtwórz zapisane uprawnienia.
+        restart(cx);
+    }
     cx.refresh_windows();
     saved
 }
@@ -361,12 +359,21 @@ pub(crate) fn scenes(cx: &App) -> Scenes {
 }
 
 /// Zmienia listę zapisanych wyglądów. `false`, gdy nie dało się zapisać.
-pub(crate) fn edit_scenes(cx: &mut App, change: impl FnOnce(&mut Scenes)) -> bool {
+pub(crate) fn edit_scenes(
+    cx: &mut App,
+    change: impl FnOnce(&mut Scenes) -> std::io::Result<()>,
+) -> bool {
     let remote = cx.global_mut::<Remote>();
-    change(&mut remote.scenes);
-    let saved = remote.store();
+    if remote.scenes_broken {
+        return false;
+    }
+    let mut next = remote.scenes.clone();
+    if change(&mut next).is_err() {
+        return false;
+    }
+    remote.scenes = next;
     cx.refresh_windows();
-    saved
+    true
 }
 
 pub(crate) fn use_scene(id: u32, seconds: u16, cx: &mut App) -> Result<SyncProfile, Refusal> {
@@ -393,23 +400,19 @@ pub(crate) fn change_rgb(
     let before = SyncProfile::load().map_err(|_| Refusal::Busy)?;
     let mut profile = before;
     change(&mut profile);
-    let remote = cx.global_mut::<Remote>();
-    let was_brief = remote.brief.as_ref().is_some_and(|(_, set)| *set == before);
-    if seconds == 0 {
-        remote.scenes.waiting = None;
-    } else if !was_brief {
-        // Druga zmiana na chwilę wraca do wyglądu sprzed pierwszej.
-        remote.scenes.waiting = Some(before);
+    if profile.enabled && !crate::preferences::supported(&profile) {
+        return Err(Refusal::Invalid("effect unavailable on this system"));
     }
+    let remote = cx.global_mut::<Remote>();
+    if seconds > 0 && remote.scenes_broken {
+        return Err(Refusal::Busy);
+    }
+    remote
+        .scenes
+        .change(before, profile, seconds > 0)
+        .map_err(|_| Refusal::Invalid("this look cannot be saved"))?;
     remote.turn += 1;
     let turn = remote.turn;
-    remote.brief = (seconds > 0).then_some((turn, profile));
-    if seconds > 0 || was_brief {
-        remote.store();
-    }
-    profile
-        .save()
-        .map_err(|_| Refusal::Invalid("this look cannot be saved"))?;
     apply(cx);
     if seconds > 0 {
         cx.spawn(async move |cx| {
@@ -424,19 +427,13 @@ pub(crate) fn change_rgb(
 
 fn go_back(turn: u64, cx: &mut App) {
     let remote = cx.global_mut::<Remote>();
-    if !remote.brief.as_ref().is_some_and(|(set, _)| *set == turn) {
+    if remote.turn != turn {
         return;
     }
-    let brief = remote.brief.take().map(|(_, profile)| profile);
-    let waiting = remote.scenes.waiting.take();
-    let untouched = SyncProfile::load().ok() == brief;
-    let restored = waiting
-        .filter(|_| untouched)
-        .is_some_and(|before| before.save().is_ok());
-    // Dopiero teraz, bo ten zapis kasuje obrazy, których nikt już nie używa.
-    cx.global::<Remote>().store();
-    if restored {
-        apply(cx);
+    match remote.scenes.restore() {
+        Ok(true) => apply(cx),
+        Ok(false) => (),
+        Err(error) => eprintln!("RGB: {error}"),
     }
 }
 

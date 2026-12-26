@@ -37,7 +37,16 @@ pub const DANGER: u32 = 0xf04e46;
 /// Świecący piksel ekranu OLED.
 pub const OLED: u32 = 0xe9f2ff;
 /// Krój tablic przyrządów: tytuły i liczby.
-pub const DISPLAY: &str = "Bahnschrift";
+pub const DISPLAY: &str = if cfg!(windows) {
+    "Bahnschrift"
+} else {
+    ".SystemUIFont"
+};
+pub const BODY_FONT: &str = if cfg!(windows) {
+    "Segoe UI"
+} else {
+    ".SystemUIFont"
+};
 
 const KNOB: f32 = 14.0;
 
@@ -190,7 +199,7 @@ impl Render for Tip {
             .bg(rgb(RAISED))
             .text_color(rgb(TEXT))
             .text_xs()
-            .font_family("Segoe UI")
+            .font_family(BODY_FONT)
             .child(self.0.clone())
     }
 }
@@ -1247,7 +1256,7 @@ pub fn panel_layout(
         .bg(rgb(BACKGROUND))
         .text_color(rgb(TEXT))
         .text_sm()
-        .font_family("Segoe UI")
+        .font_family(BODY_FONT)
         .when(side.horizontal, |layout| layout.flex_col())
         .child(side.bar)
         .child(scroll(

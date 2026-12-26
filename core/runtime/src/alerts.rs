@@ -196,11 +196,7 @@ impl Preferences {
     }
 
     pub fn path() -> io::Result<PathBuf> {
-        let folder = std::env::var_os("LOCALAPPDATA")
-            .map(PathBuf::from)
-            .filter(|folder| folder.is_absolute())
-            .ok_or(io::ErrorKind::NotFound)?;
-        Ok(folder.join("NGineHub").join("alerts.json"))
+        Ok(ngine_platform::data_dir()?.join("alerts.json"))
     }
 
     pub fn load() -> io::Result<Self> {

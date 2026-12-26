@@ -144,11 +144,29 @@ impl RenderOnce for ScrollArea {
         });
         let state = state.read(cx);
         let bar = scrollbar(state.handle.clone(), state.held.clone());
+        let handle = state.handle.clone();
         self.view
             .track_scroll(&state.handle)
-            .overflow_y_scroll()
+            // GPUI domyślnie dodaje tę samą deltę do każdego przewijanego
+            // przodka. Zachowujemy jego pomiar i przycinanie, a kółko
+            // obsługuje pierwszy panel, który może się jeszcze przesunąć.
+            .overflow_y_hidden()
+            .on_scroll(move |event, window, cx| {
+                let delta = event.delta.pixel_delta(window.line_height());
+                let offset = handle.offset();
+                if let Some(y) = wheel_offset(offset.y, handle.max_offset().y, delta.y) {
+                    handle.set_offset(gpui::point(offset.x, y));
+                    cx.stop_propagation();
+                    window.refresh();
+                }
+            })
             .child(bar)
     }
+}
+
+fn wheel_offset(offset: Pixels, hidden: Pixels, delta: Pixels) -> Option<Pixels> {
+    let next = (offset + delta).clamp(-hidden, px(0.));
+    (next != offset).then_some(next)
 }
 
 /// Uchwyt paska: góra i wysokość względem widocznego obszaru.
@@ -348,6 +366,19 @@ mod tests {
     fn rect(x: f32, y: f32, w: f32) -> Bounds<Pixels> {
         Bounds::new(point(px(x), px(y)), size(px(w), px(32.)))
     }
+    #[test]
+    fn only_a_wheel_event_at_the_boundary_moves_the_parent() {
+        let step = |at, dy| wheel_offset(px(at), px(100.), px(dy));
+        assert_eq!(step(0., -0.5), Some(px(-0.5)));
+        assert_eq!(step(-85., -50.), Some(px(-100.)));
+        assert_eq!(step(-100., -50.), None);
+        assert_eq!(step(-100., 50.), Some(px(-50.)));
+        assert_eq!(step(-5., 50.), Some(px(0.)));
+        assert_eq!(step(0., 50.), None);
+        assert_eq!(step(-50., 0.), None);
+        assert_eq!(wheel_offset(px(0.), px(0.), px(-50.)), None);
+    }
+
     #[test]
     fn thumb_shows_how_much_is_visible_and_reaches_both_ends() {
         let at = |offset: f32| thumb(px(400.), px(400.), px(offset)).unwrap();

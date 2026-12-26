@@ -53,7 +53,7 @@
   "alerts.says.connected": "Verbunden.",
   "alerts.says.disconnected": "Getrennt.",
   "alerts.broken": "Die gespeicherten Regeln sind nicht lesbar und bleiben deshalb unverändert. Prüfe alerts.json im Datenordner von NGineHub.",
-  "alerts.failed": "Windows hat die Meldung nicht angezeigt.",
+  "alerts.failed": "Die Benachrichtigung konnte nicht angezeigt werden.",
   "alerts.title.program": "Ereignis aus einem anderen Programm",
   "alerts.says.program": "Ereignis: {}",
   "alerts.event": "Name des Ereignisses, z. B. render_done",

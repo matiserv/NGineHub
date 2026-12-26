@@ -13,9 +13,11 @@ use gpui::{
 use ngine_core::{
     config::Rgb,
     device::{LightZone, MouseButton},
-    extensions::{self, Catalog, Drawing, Mark},
     keys::KEYS,
 };
+
+#[cfg(windows)]
+use ngine_core::extensions::{self, Catalog, Drawing, Mark};
 
 pub use crate::stage::{Part, Place, Side};
 use crate::{DetectedDevice, DeviceKind, Integration, device_art, widgets::hex};
@@ -247,6 +249,7 @@ pub(crate) fn choose(
 }
 
 /// Zastępuje rysunki tymi z ostatniego skanu.
+#[cfg(windows)]
 pub(crate) fn use_packages(catalog: &Catalog) {
     let packages = catalog.packages.iter().filter(|package| package.enabled);
     let added = packages
@@ -261,6 +264,7 @@ pub(crate) fn use_packages(catalog: &Catalog) {
 
 /// Rysunki marek są w pliku programu. Te z paczek też zostają do końca jego
 /// pracy, a nową wersję paczki użytkownik musi najpierw zatwierdzić.
+#[cfg(windows)]
 fn permanent(digest: &str, drawings: &[Drawing]) -> &'static [Artwork] {
     static KEPT: Mutex<Option<HashMap<String, &'static [Artwork]>>> = Mutex::new(None);
     let mut kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
@@ -274,6 +278,7 @@ fn permanent(digest: &str, drawings: &[Drawing]) -> &'static [Artwork] {
     drawings
 }
 
+#[cfg(windows)]
 fn from_drawing(drawing: &Drawing) -> Option<Artwork> {
     let text = |text: &str| -> &'static str { text.to_owned().leak() };
     let place = |mark: Mark| Place {

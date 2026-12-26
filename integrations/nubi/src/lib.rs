@@ -50,6 +50,12 @@ pub const INTEGRATION: Integration = Integration {
     isolated: || false,
 };
 
+pub fn usb_models() -> impl Iterator<Item = ngine_ui::catalogue::UsbModel> {
+    use ngine_ui::catalogue::UsbModel;
+
+    catalog::MODELS.iter().flat_map(UsbModel::sonix)
+}
+
 /// Modele do listy w `checked.md`.
 pub fn catalogue() -> Vec<Listed> {
     let keyboards = catalog::MODELS.iter().map(Keyboard::Sonix);

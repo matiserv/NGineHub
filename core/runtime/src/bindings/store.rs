@@ -30,11 +30,7 @@ struct Saved {
 }
 
 pub(super) fn folder() -> io::Result<PathBuf> {
-    let path = std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .ok_or(io::ErrorKind::NotFound)?;
-    Ok(path.join("NGineHub").join("bindings"))
+    Ok(ngine_platform::data_dir()?.join("bindings"))
 }
 
 fn read<T: serde::de::DeserializeOwned>(path: &Path, max: usize) -> io::Result<T> {
@@ -63,7 +59,6 @@ fn write(path: &Path, data: impl Serialize, max: usize) -> io::Result<()> {
 }
 
 impl Device {
-    #[cfg(windows)]
     fn path(&self) -> io::Result<PathBuf> {
         use sha2::{Digest, Sha256};
         // Identyfikator USB może zawierać ukośniki i numer seryjny.
@@ -75,7 +70,6 @@ impl Device {
         Ok(folder()?.join(format!("{id}.json")))
     }
 
-    #[cfg(windows)]
     pub fn load(&self) -> io::Result<Deck> {
         self.load_from(&self.path()?)
     }
@@ -92,7 +86,6 @@ impl Device {
         Ok(saved.deck)
     }
 
-    #[cfg(windows)]
     pub fn save(&self, original: &Deck, deck: &Deck) -> io::Result<()> {
         self.save_to(&self.path()?, original, deck)
     }

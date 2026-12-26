@@ -102,6 +102,16 @@ fn model(vid: u16, pid: u16) -> Option<&'static Model> {
     all.find(|model| vid == VID && model.pid == pid)
 }
 
+pub fn usb_models() -> impl Iterator<Item = ngine_ui::catalogue::UsbModel> {
+    use ngine_ui::catalogue::UsbModel;
+
+    MODELS
+        .iter()
+        .chain(&CARDS)
+        .filter(|m| m.lit)
+        .map(|m| UsbModel::new(VID, m.pid))
+}
+
 pub fn catalogue() -> impl Iterator<Item = Listed> {
     MODELS
         .iter()

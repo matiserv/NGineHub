@@ -1,5 +1,5 @@
 //! Ostatnio zapisane wartości urządzeń, które nie pozwalają ich odczytać.
-//! Każdy egzemplarz ma własny plik w `%LOCALAPPDATA%\NGineHub\genesis`.
+//! Każdy egzemplarz ma własny plik w podkatalogu genesis.
 
 use std::{
     fs,
@@ -46,12 +46,7 @@ fn path(instance: &str) -> io::Result<PathBuf> {
     if instance.len() != 32 || !instance.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err(ErrorKind::InvalidInput.into());
     }
-    let local = std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .filter(|folder| folder.is_absolute())
-        .ok_or(ErrorKind::NotFound)?;
-    Ok(local
-        .join("NGineHub")
+    Ok(ngine_platform::data_dir()?
         .join("genesis")
         .join(format!("{instance}.json")))
 }

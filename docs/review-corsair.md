@@ -1,85 +1,85 @@
-# CorsNgine na Windows
+# CorsNgine on Windows
 
-CorsNgine rozmawia z peryferiami Corsaira bez iCUE. Obsługuje trzy protokoły: Bragi w nowszych urządzeniach, NXP w starszych i osobny protokół słuchawek Void. O wyborze kolekcji HID decyduje strona użycia, a długości raportów podaje Windows.
+CorsNgine communicates with Corsair peripherals without iCUE. It supports three protocols: Bragi for newer devices, NXP for older ones, and a separate protocol for Void headsets. The HID usage page determines which collection to open. Windows provides report lengths.
 
-**Nic z tej listy nie było jeszcze sprawdzone na sprzęcie.** Bajty pochodzą z opisów poniżej, a testy sprawdzają je na urządzeniach udawanych w pamięci.
+**These models still need hardware testing.** Tests check the documented protocol bytes on simulated devices.
 
-## Co można ustawić
+## Available settings
 
-| Urządzenia | Protokół | Ustawienia | Kolory z programu |
+| Devices | Protocol | Settings | Live colors |
 | --- | --- | --- | --- |
-| SABRE RGB PRO, HARPOON RGB Wireless, IRONCLAW RGB Wireless i SE, DARK CORE RGB PRO SE | Bragi, kablem | bieżąca czułość, prostowanie linii, odpytywanie, uśpienie, bateria | tak, ale bez przycisków DPI i profilu |
-| Pozostałe myszy Bragi: M55, M65 ULTRA, M75, KATAR PRO, NIGHTSABRE, DARKSTAR, SCIMITAR ELITE | Bragi, kablem | jak wyżej | nie |
-| Myszy za odbiornikiem SLIPSTREAM | Bragi | jak wyżej, bez odpytywania | nie |
-| MM700 RGB i 3XL | Bragi | jasność | tak |
-| K60 RGB PRO, K60 PRO SE, K60 PRO Low Profile, K70 RGB PRO | Bragi | jasność, odpytywanie, blokada klawisza Windows | tak, ale klawisze multimediów, jasności i profilu mogą nie działać |
-| Pozostałe klawiatury Bragi: K55, K57, K65, K70, K95 XT, K100, MAKR 75, VANGUARD | Bragi | jak wyżej oraz uśpienie i bateria w modelach bezprzewodowych | nie |
-| VIRTUOSO, VIRTUOSO SE i XT, HS80, HS55 Wireless | Bragi | bateria, jasność, uśpienie | nie |
-| HS80 MAX, VOID Wireless V2, VIRTUOSO MAX | Bragi | jak wyżej i odsłuch mikrofonu, a w MAX także wyciszanie | nie |
-| VOID, VOID PRO, VOID ELITE, HS70 | Void | odsłuch mikrofonu, bateria | nie |
-| IRONCLAW RGB, GLAIVE, HARPOON RGB PRO, M65 PRO, M65 ELITE, NIGHTSWORD | NXP | poziomy DPI i ich kolory, wysokość podniesienia, prostowanie linii, odpytywanie | tak, ale bez przycisków DPI, snajpera i profilu |
-| SCIMITAR RGB, PRO i ELITE | NXP | jak wyżej | nie |
-| HARPOON RGB, M65 RGB, SABRE RGB, KATAR | NXP | odpytywanie, bo źródła nie podają zakresu czujnika | nie |
-| K65 LUX, K65 RAPIDFIRE, K70 LUX RGB, STRAFE RGB | NXP | odpytywanie | tak |
-| Pozostałe klawiatury NXP: K55, K63, K65, K68, K70, K70 MK.2, K95, K95 PLATINUM, STRAFE | NXP | odpytywanie | nie |
-| MM800 RGB POLARIS, ST100 RGB | NXP | brak | tak |
+| SABRE RGB PRO, HARPOON RGB Wireless, IRONCLAW RGB Wireless and SE, DARK CORE RGB PRO SE | Bragi, wired | current sensitivity, angle snapping, polling rate, sleep, battery | yes, but without DPI and profile buttons |
+| Other Bragi mice: M55, M65 ULTRA, M75, KATAR PRO, NIGHTSABRE, DARKSTAR, SCIMITAR ELITE | Bragi, wired | as above | no |
+| SLIPSTREAM receiver mice | Bragi | as above, without polling rate | no |
+| MM700 RGB and 3XL | Bragi | brightness | yes |
+| K60 RGB PRO, K60 PRO SE, K60 PRO Low Profile, K70 RGB PRO | Bragi | brightness, polling rate, Windows key lock | yes, but media, brightness, and profile keys may not work |
+| Other Bragi keyboards: K55, K57, K65, K70, K95 XT, K100, MAKR 75, VANGUARD | Bragi | as above and sleep and battery in wireless models | no |
+| VIRTUOSO, VIRTUOSO SE and XT, HS80, HS55 Wireless | Bragi | battery, brightness, sleep | no |
+| HS80 MAX, VOID Wireless V2, VIRTUOSO MAX | Bragi | as above and microphone monitoring, and muting in MAX | no |
+| VOID, VOID PRO, VOID ELITE, HS70 | Void | microphone monitoring, battery | no |
+| IRONCLAW RGB, GLAIVE, HARPOON RGB PRO, M65 PRO, M65 ELITE, NIGHTSWORD | NXP | DPI levels and their colors, lift-off distance, angle snapping, polling rate | yes, but without DPI, sniper, and profile buttons |
+| SCIMITAR RGB, PRO and ELITE | NXP | as above | no |
+| HARPOON RGB, M65 RGB, SABRE RGB, KATAR | NXP | polling rate, as the sensor range is not provided | no |
+| K65 LUX, K65 RAPIDFIRE, K70 LUX RGB, STRAFE RGB | NXP | polling rate | yes |
+| Other NXP keyboards: K55, K63, K65, K68, K70, K70 MK.2, K95, K95 PLATINUM, STRAFE | NXP | polling rate | no |
+| MM800 RGB POLARIS, ST100 RGB | NXP | none | yes |
 
-Pełna lista z numerami USB jest w [katalogu](../integrations/corsair/src/catalog.rs), a protokoły w [protocols/](../integrations/corsair/src/protocols/). Właściwości, której urządzenie Bragi nie zna, panel nie pokazuje.
+The full list with USB IDs is in the [catalog](../integrations/corsair/src/catalog.rs), and the protocols are in [protocols/](../integrations/corsair/src/protocols/). The panel hides properties that the Bragi device does not support.
 
-## Pamięć urządzenia
+## Onboard memory
 
-- Myszy NXP zapisują poziomy DPI, kolory, wysokość podniesienia i prostowanie linii w swojej pamięci. Panel odczytuje je i sprawdza po zapisie.
-- Myszy Bragi trzymają poziomy DPI w pliku profilu, którego formatu nikt nie opisał. Program zmienia tylko **bieżącą** czułość i uprzedza, że mysz może jej nie zapamiętać.
-- Odsłuchu Void i HS70 nie da się odczytać. Program pamięta ostatnią wartość do zamknięcia.
-- Program nie ma polecenia, którym mógłby zapisać pliki w pamięci, uruchomić tryb aktualizacji, zresetować urządzenie albo zmienić parowanie. Pilnują tego testy listy dozwolonych poleceń.
+- NXP mice save DPI levels, colors, lift-off distance, and angle snapping in their memory. The panel reads them and checks after saving.
+- Bragi mice keep DPI levels in a profile file whose format no one has described. The app only changes the **current** sensitivity and warns that the mouse may not remember it.
+- Void and HS70 monitoring cannot be read. The app remembers the last value until closing.
+- The app does not have a command to save files in memory, start an update mode, reset the device, or change pairing. Tests monitor this list of allowed commands.
 
-## Kolory z programu
+## Live colors
 
-Bragi przyjmuje kolory tylko w trybie programu. Mysz lub klawiatura oddaje wtedy programowi przyciski DPI, profilu, klawisze G i część klawiszy multimedialnych, a NGineHub ich nie obsługuje. Dlatego:
+Bragi accepts colors only in software mode. In that mode the app must handle DPI and profile buttons, G keys and some media keys. NGineHub does not yet handle these inputs.
 
-- modele z bocznym panelem, klawiszami G, pokrętłem, warstwą Fn w małej obudowie i drugą parą przycisków nie dostają kolorów z programu,
-- pozostałe modele świecą z programu tylko po wybraniu efektu na stronie urządzenia, a panel mówi, co przestanie działać,
-- wspólne RGB obejmuje tylko urządzenia, które niczego nie tracą: podkładki, stojak i cztery klawiatury NXP.
+- models with side panels, G keys, dials, Fn layer in a small enclosure, and a second pair of buttons do not receive live colors,
+- other models only light up with live colors after selecting an effect on the device page, and the panel indicates what will stop working,
+- Shared RGB includes only devices that retain every function, namely mouse pads, stand, and four NXP keyboards.
 
-Zwykłe klawisze oraz przyciski lewy, prawy, środkowy i boczne działają przez cały czas. Do trybu sprzętowego urządzenie wraca po oddaniu świateł, po błędzie i po zamknięciu programu. Jeśli program zostanie przerwany siłą, wystarczy odłączyć urządzenie.
+Standard keys and left, right, middle, and side buttons work at all times. The device returns to hardware mode after releasing control, after an error, and after closing the app. If the app is forcibly interrupted, simply disconnect the device.
 
-Zmiana trybu przywraca czułość z profilu myszy, więc program odczytuje ją przed zmianą i ustawia ponownie. Co 10 sekund podtrzymuje też połączenie, bo bez tego urządzenie wraca do własnych efektów.
+Changing the mode restores sensitivity from the mouse profile, so the app reads it before changing and sets it again. It also maintains the connection every 10 seconds because without this, the device returns to its own effects.
 
-## iCUE i OpenRGB
+## iCUE and OpenRGB
 
-Gdy działa `iCUE.exe` albo `Corsair.Service.exe`, program niczego nie wysyła i prosi o zamknięcie iCUE. Sam go nie zamyka. Jeśli iCUE uruchomi się podczas animacji, CorsNgine przerywa ją bez zmiany trybu, bo urządzenie należy już do iCUE.
+When `iCUE.exe` or `Corsair.Service.exe` is running, the app sends nothing and asks to close iCUE. It does not close it itself. If iCUE starts during an animation, CorsNgine interrupts it without changing the mode, because the device belongs to iCUE.
 
-OpenRGB uruchamiany przez NGineHub nie szuka urządzeń Corsaira. Osobno uruchomiony OpenRGB może nimi sterować, więc nie włączaj w nim tych samych urządzeń.
+OpenRGB launched by NGineHub does not search for Corsair devices. OpenRGB launched separately can control them, so do not enable the same devices in it.
 
-## Tylko rozpoznawane
+## Detection only
 
-| Model | Powód |
+| Model | Reason |
 | --- | --- |
-| DARK CORE RGB PRO `1B80`, `1B81` | źródła zamieniają miejscami kabel i odbiornik |
-| DARK CORE RGB SE `1B4B`, K70 RGB PRO Optical `1BC6` | źródła nie zgadzają się co do protokołu |
-| KATAR PRO V2, KATAR PRO Wireless, HARPOON V2, SLIPSTREAM V2 | tylko jedno źródło |
-| Odbiorniki K57, K63 i K65 PLUS | nikt nie potwierdził ustawień klawiatur przez odbiornik |
-| HS80 RGB USB | znany jest tylko opis diod |
-| Lighting Node, Commander PRO, LS100, LT100, Obsidian 1000D, SPEC OMEGA | liczby podłączonych diod nie da się odczytać |
+| DARK CORE RGB PRO `1B80`, `1B81` | sources swap the cable and receiver |
+| DARK CORE RGB SE `1B4B`, K70 RGB PRO Optical `1BC6` | sources disagree on the protocol |
+| KATAR PRO V2, KATAR PRO Wireless, HARPOON V2, SLIPSTREAM V2 | only one source |
+| K57, K63 and K65 PLUS receivers | no one has confirmed keyboard settings via receiver |
+| HS80 RGB USB | only the LED layout is known |
+| Lighting Node, Commander PRO, LS100, LT100, Obsidian 1000D, SPEC OMEGA | the number of connected LEDs cannot be read |
 
-Chłodzeń, zasilaczy i Commander CORE program nie wykrywa, bo sterują pompami i wentylatorami. Pierwsza generacja klawiatur K70 i K95 nie rozmawia przez HID.
+The hub skips coolers, power supplies and Commander CORE because they control pumps and fans. First-generation K70 and K95 keyboards do not communicate via HID.
 
-## Czego nie wiadomo
+## Open questions
 
-- Czy bieżąca czułość, odpytywanie, blokada klawisza Windows i uśpienie przetrwają odłączenie urządzenia Bragi.
-- Jakie znaczenie ma włącznik odsłuchu w VIRTUOSO XT. Źródła podają odwrotne, więc panel go nie pokazuje.
-- Która strefa HARPOON RGB PRO świeci. Źródła podają drugą i trzecią, więc obie dostają ten sam kolor.
-- Czy myszy Bragi przyjmują czułość w trybie sprzętowym. Jeśli nie, panel zgłosi, że mysz nie potwierdziła zmiany.
+- Whether the current sensitivity, polling rate, Windows key lock, and sleep will survive the disconnection of the Bragi device.
+- What the audio monitoring switch on the VIRTUOSO XT means. Sources provide conflicting information, so the panel does not display it.
+- Which zone of the HARPOON RGB PRO lights up. Sources provide information on the second and third, so both receive the same color.
+- Whether Bragi mice accept sensitivity in hardware mode. If not, the panel will report that the mouse did not confirm the change.
 
-## Źródła
+## Sources
 
-Z tych projektów pochodzą fakty o protokołach. Kodu nie kopiowaliśmy.
+We obtained facts about protocols from these projects. We did not copy code.
 
-- [OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB), sterowniki CorsairPeripheral, CorsairPeripheralV2 i CorsairVoid.
-- [ckb-next](https://github.com/ckb-next/ckb-next) i jego [opis protokołu NXP](https://github.com/ckb-next/corsair-protocol).
+- [OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB), CorsairPeripheral, CorsairPeripheralV2, and CorsairVoid drivers.
+- [ckb-next](https://github.com/ckb-next/ckb-next) and its [NXP protocol description](https://github.com/ckb-next/corsair-protocol).
 - [OpenLinkHub](https://github.com/jurkovic-nikola/OpenLinkHub).
-- [HeadsetControl](https://github.com/Sapd/HeadsetControl), słuchawki Void, Virtuoso i Void V2.
-- [Wtyczki SignalRGB](https://gitlab.com/signalrgb/signal-plugins), kolejność diod i właściwości Bragi.
-- [m75tool](https://github.com/XPookachu/m75tool), długości raportów i zachowanie trybów na M75.
+- [HeadsetControl](https://github.com/Sapd/HeadsetControl), Void, Virtuoso, and Void V2 headsets.
+- [SignalRGB Plugins](https://gitlab.com/signalrgb/signal-plugins), Bragi LED order and properties.
+- [m75tool](https://github.com/XPookachu/m75tool), report lengths and mode behavior on M75.
 
-Testy uruchomisz poleceniem `cargo test --locked -p corsair --lib`.
+Run `cargo test --locked -p corsair --lib`.

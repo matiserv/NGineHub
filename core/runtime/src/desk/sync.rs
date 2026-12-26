@@ -16,10 +16,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Profil jest nakładką na czas synchronizacji. Ustawienia poszczególnych
 /// urządzeń zostają w ich własnych profilach, także po restarcie.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SyncMode {
-    #[default]
     Desk,
     Wave,
     Breathe,
@@ -35,6 +34,16 @@ pub enum SyncMode {
     Script(Script),
     /// Wzór współdzielony z edytorem klawiatury.
     Effect(Effect),
+}
+
+impl Default for SyncMode {
+    fn default() -> Self {
+        if ngine_platform::CAPABILITIES.key_events {
+            Self::Desk
+        } else {
+            Self::Rainbow
+        }
+    }
 }
 
 impl SyncMode {
@@ -125,7 +134,7 @@ impl Default for SyncProfile {
         Self {
             enabled: false,
             pc: false,
-            mode: SyncMode::Desk,
+            mode: SyncMode::default(),
             image_id: 0,
             screen: false,
             knobs: [0.; MAX_KNOBS],
@@ -150,11 +159,7 @@ impl Default for SyncProfile {
 }
 
 pub(super) fn path(name: &str) -> io::Result<PathBuf> {
-    let local = std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .filter(|root| root.is_absolute())
-        .ok_or(io::ErrorKind::NotFound)?;
-    Ok(local.join("NGineHub").join(name))
+    Ok(ngine_platform::data_dir()?.join(name))
 }
 
 pub(super) fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
@@ -221,10 +226,14 @@ impl SyncProfile {
 
     /// Zapis bez edytora, na przykład zapamiętanego wyglądu.
     pub fn save(&self) -> io::Result<()> {
+        self.save_in(&path("")?)
+    }
+
+    pub(crate) fn save_in(&self, dir: &Path) -> io::Result<()> {
         if let SyncMode::Script(script) = self.mode {
-            script.restore(&path("")?);
+            script.restore(dir);
         }
-        self.save_to(&path("desk.json")?)
+        self.save_to(&dir.join("desk.json"))
     }
 
     pub(super) fn save_to(&self, path: &Path) -> io::Result<()> {
@@ -256,14 +265,7 @@ pub(super) fn unix_millis() -> u64 {
         .as_millis() as u64
 }
 
-pub(super) fn uptime() -> u64 {
-    #[cfg(windows)]
-    unsafe {
-        windows::Win32::System::SystemInformation::GetTickCount64()
-    }
-    #[cfg(not(windows))]
-    unix_millis()
-}
+pub(super) use ngine_platform::uptime;
 
 /// Sprawdzenie profilu odbywa się poza pętlą liczącą kolory diod.
 #[derive(Default)]

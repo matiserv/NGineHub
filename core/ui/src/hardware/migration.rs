@@ -83,11 +83,8 @@ fn convert(hardware: Hardware, bytes: &[u8]) -> io::Result<Vec<(String, Look)>> 
 }
 
 fn path(hardware: Hardware) -> Option<PathBuf> {
-    let local = PathBuf::from(std::env::var_os("LOCALAPPDATA")?);
     let file = format!("{}-rgb.json", brand(hardware.family));
-    local
-        .is_absolute()
-        .then(|| local.join("NGineHub").join(file))
+    Some(ngine_platform::data_dir().ok()?.join(file))
 }
 
 /// Tylko w tle. `known` to klucze, które mają już nowy zapis.

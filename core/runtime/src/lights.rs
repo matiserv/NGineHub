@@ -208,11 +208,7 @@ pub type Looks = BTreeMap<String, Look>;
 const MAX_FILE_SIZE: u64 = 4 * 1024 * 1024;
 
 fn file() -> io::Result<PathBuf> {
-    let local = std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .filter(|root| root.is_absolute())
-        .ok_or(io::ErrorKind::NotFound)?;
-    Ok(local.join("NGineHub").join("lights.json"))
+    Ok(ngine_platform::data_dir()?.join("lights.json"))
 }
 
 type Entries = BTreeMap<String, serde_json::Value>;

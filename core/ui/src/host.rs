@@ -17,6 +17,7 @@ use std::process::ExitCode;
 
 type Home = fn(Navigation, &mut App) -> AnyView;
 
+#[derive(Clone, Copy)]
 pub struct Integration {
     pub id: &'static str,
     pub devices: &'static [DeviceKind],
@@ -49,6 +50,7 @@ pub struct Integration {
 
 enum Request {
     Device(DeviceKind, Option<&'static str>, Option<String>),
+    Scanned,
     Section(gpui::EntityId, &'static str, &'static str),
     Travel(NavigationDirection),
     Sync,
@@ -174,6 +176,7 @@ pub fn in_hub(cx: &App) -> bool {
     cx.has_global::<HubMode>()
 }
 /// Czy marka z własnym zasobnikiem trzyma program po zamknięciu okna.
+#[cfg(windows)]
 pub(crate) fn has_resident(cx: &App) -> bool {
     cx.try_global::<Resident>().is_some()
 }
@@ -248,9 +251,12 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
     let mut arguments = std::env::args().skip(1).peekable();
     if arguments.next_if(|first| first == "--only").is_some() {
         arguments.next();
+        #[cfg(windows)]
         crate::brand::separate(id);
     }
-    let argument = arguments.next();
+    let argument = arguments
+        .next()
+        .filter(|arg| ngine_platform::CAPABILITIES.tray || arg != "--tray");
     if matches!(argument.as_deref(), Some("--quit" | "--zakoncz")) {
         return if instance::quit(id) {
             ExitCode::SUCCESS
@@ -296,6 +302,16 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
             }
             preferences::diagnostics::monitor(cx);
             Inventory::monitor(integrations, isolated, cx);
+            if home.is_some() {
+                let scanner = nav.clone();
+                cx.observe_global::<Inventory>(move |cx| {
+                    let inventory = cx.global::<Inventory>();
+                    if inventory.scanned && !inventory.scanning {
+                        let _ = scanner.0.try_send(Request::Scanned);
+                    }
+                })
+                .detach();
+            }
             if !isolated && integrations.iter().any(|entry| entry.input_profiles) {
                 crate::bindings::monitor(cx);
             }
@@ -333,6 +349,31 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
                     let mut device = None;
                     let mut instance = None;
                     let target = match request {
+                        Request::Scanned => {
+                            if let Some(window) = window {
+                                let _ = window.update(cx, |shell, window, cx| {
+                                    let previous = shell.history.current().clone();
+                                    let Some(kind) = previous.waiting_for() else {
+                                        return;
+                                    };
+                                    let Some(report) = cx.global::<Inventory>().only_device(kind)
+                                    else {
+                                        return;
+                                    };
+                                    let entry = report.entry;
+                                    let instance = report.device.instance.clone();
+                                    if !active.contains(&entry.id) {
+                                        if !activate(entry, &nav, isolated, false, cx) {
+                                            return;
+                                        }
+                                        active.push(entry.id);
+                                    }
+                                    shell.history.resolve_device(entry.id, instance);
+                                    shell.display(&previous, window, cx);
+                                });
+                            }
+                            continue;
+                        }
                         Request::Device(kind, explicit, key) => {
                             device = Some(kind);
                             let mut provider = explicit;
@@ -471,6 +512,8 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
                             };
                             let options = WindowOptions {
                                 focus: !isolated,
+                                #[cfg(target_os = "linux")]
+                                window_decorations: Some(gpui::WindowDecorations::Server),
                                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                                 window_min_size: Some(size(
                                     px(980.).min(initial.width),
@@ -487,6 +530,7 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
                                 if !isolated {
                                     window.activate_window();
                                 }
+                                #[cfg(windows)]
                                 if home.is_none() {
                                     let badge = ngine_core::badge::Badge::of_brand(first.id);
                                     crate::brand::set_icon(window, badge);
@@ -622,10 +666,31 @@ struct ChooseDevice {
 
 impl Render for ChooseDevice {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let inventory = cx.global::<Inventory>();
-        if inventory.devices(self.kind).next().is_some() {
-            let page = panel_page().child(heading(self.kind.label(), t!("hub.devices.intro")));
-            return crate::spatial::scroll("choose", div().id("choose").child(page));
+        let devices: Vec<_> = cx
+            .global::<Inventory>()
+            .devices(self.kind)
+            .cloned()
+            .collect();
+        if !devices.is_empty() {
+            let mut page = panel_page().child(heading(self.kind.label(), t!("hub.devices.intro")));
+            for (index, report) in devices.into_iter().enumerate() {
+                let name = report.entry.name;
+                page = page.child(
+                    card_with(
+                        report.device.name.clone(),
+                        button_with(
+                            format!("choose-{index}"),
+                            Icon::Right,
+                            t!("hub.devices.open"),
+                            true,
+                            cx,
+                            move |view, _| view.nav.manage(&report),
+                        ),
+                    )
+                    .child(hint(name)),
+                );
+            }
+            return crate::spatial::scroll("choose", div().id("choose").size_full().child(page));
         }
         let mut content = panel_page().child(heading(self.kind.label(), t!("hub.devices.missing")));
         for entry in self
@@ -775,6 +840,20 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        #[cfg(target_os = "linux")]
+        if event.button == MouseButton::Left
+            && !window.is_maximized()
+            && matches!(
+                window.window_decorations(),
+                gpui::Decorations::Client { .. }
+            )
+            && let Some(edge) = resize_edge(event.position, window.viewport_size())
+        {
+            window.start_window_resize(edge);
+            cx.stop_propagation();
+            window.prevent_default();
+            return;
+        }
         if let MouseButton::Navigate(direction) = event.button
             && !crate::bindings::recording(window, cx)
         {
@@ -823,6 +902,7 @@ impl Shell {
         // Po odpięciu aktywnej sztuki nie zmieniaj celu poleceń samoczynnie.
         // Pokaż przycisk wyboru nawet wtedy, gdy pozostała już tylko jedna.
         if self.editor.is_some()
+            || page.waiting_for().is_some()
             || devices.is_empty()
             || (devices.len() == 1
                 && page.id == devices[0].entry.id
@@ -934,15 +1014,59 @@ impl Shell {
     }
 }
 
+// Nie każdy kompozytor Wayland rysuje obramowanie i uchwyty zmiany rozmiaru.
+#[cfg(target_os = "linux")]
+fn resize_edge(
+    at: gpui::Point<gpui::Pixels>,
+    size: gpui::Size<gpui::Pixels>,
+) -> Option<gpui::ResizeEdge> {
+    use gpui::ResizeEdge::*;
+    let border = px(4.);
+    let (left, right) = (at.x < border, at.x >= size.width - border);
+    let (top, bottom) = (at.y < border, at.y >= size.height - border);
+    Some(match (left, right, top, bottom) {
+        (true, _, true, _) => TopLeft,
+        (_, true, true, _) => TopRight,
+        (true, _, _, true) => BottomLeft,
+        (_, true, _, true) => BottomRight,
+        (true, _, _, _) => Left,
+        (_, true, _, _) => Right,
+        (_, _, true, _) => Top,
+        (_, _, _, true) => Bottom,
+        _ => return None,
+    })
+}
+
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if window.focused(cx).is_none() {
             window.focus(&self.focus, cx);
         }
+        let client = matches!(
+            window.window_decorations(),
+            gpui::Decorations::Client { .. }
+        );
+        let shell = cx.weak_entity();
         let control = |area, symbol, id, danger: bool| {
+            let shell = shell.clone();
             row()
                 .id(id)
                 .window_control_area(area)
+                .when(cfg!(target_os = "linux"), |button| {
+                    button.on_click(move |_, window, cx| match area {
+                        WindowControlArea::Min => window.minimize_window(),
+                        WindowControlArea::Max => window.zoom_window(),
+                        WindowControlArea::Close => {
+                            if shell
+                                .update(cx, |shell, cx| shell.can_leave(false, cx))
+                                .unwrap_or(true)
+                            {
+                                window.remove_window();
+                            }
+                        }
+                        WindowControlArea::Drag => (),
+                    })
+                })
                 .occlude()
                 .w(px(46.))
                 .h_full()
@@ -996,6 +1120,21 @@ impl Render for Shell {
             .child(
                 row()
                     .window_control_area(WindowControlArea::Drag)
+                    .when(cfg!(target_os = "linux") && client, |bar| {
+                        bar.on_mouse_down(MouseButton::Left, |event, window, _| {
+                            if event.click_count == 2 {
+                                window.zoom_window();
+                            } else {
+                                window.start_window_move();
+                            }
+                        })
+                        .on_mouse_down(
+                            MouseButton::Right,
+                            |event, window, _| {
+                                window.show_window_menu(event.position);
+                            },
+                        )
+                    })
                     .flex_1()
                     .h_full()
                     .gap_2()
@@ -1055,14 +1194,16 @@ impl Render for Shell {
             .children(self.batteries(cx))
             .children(languages)
             .child(div().w_3())
-            .child(control(WindowControlArea::Min, Icon::Minus, "min", false))
-            .child(control(WindowControlArea::Max, middle, "max", false))
-            .child(control(
-                WindowControlArea::Close,
-                Icon::Close,
-                "close",
-                true,
-            ));
+            .when(cfg!(windows) || client, |bar| {
+                bar.child(control(WindowControlArea::Min, Icon::Minus, "min", false))
+                    .child(control(WindowControlArea::Max, middle, "max", false))
+                    .child(control(
+                        WindowControlArea::Close,
+                        Icon::Close,
+                        "close",
+                        true,
+                    ))
+            });
         let body = self
             .editor
             .as_ref()
@@ -1075,7 +1216,7 @@ impl Render for Shell {
             .on_key_down(crate::spatial::key)
             .bg(rgb(BACKGROUND))
             .text_color(rgb(TEXT))
-            .font_family("Segoe UI")
+            .font_family(BODY_FONT)
             .text_sm()
             .child(title)
             .when(self.error, |v| {

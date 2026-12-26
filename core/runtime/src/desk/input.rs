@@ -2,6 +2,7 @@
 //! Do plików trafiają tylko znaczniki czasu ręcznych testów z panelu RGB.
 use super::sync::{path, replace, unix_millis, uptime};
 use super::{Impulse, Point, RIPPLE_LIFETIME, speed_factor};
+#[cfg(windows)]
 use crate::keys::KEYS;
 use crate::layout::{Element, Layout, Slot};
 use std::io;
@@ -17,7 +18,11 @@ pub fn test_mouse() -> io::Result<()> {
 
 enum Source {
     Key(f32, f32),
-    Mouse { device: Option<String>, button: u8 },
+    #[cfg(any(windows, test))]
+    Mouse {
+        device: Option<String>,
+        button: u8,
+    },
 }
 
 struct Press {
@@ -31,6 +36,7 @@ impl Source {
             Self::Key(x, y) => layout
                 .includes(Element::Keyboard, None)
                 .then(|| layout.keyboard(*x, *y)),
+            #[cfg(any(windows, test))]
             Self::Mouse { device, button } => {
                 let slot = layout.mouse_slot(device.as_deref())?;
                 Some(button_point(layout, slot, *button))
@@ -89,30 +95,38 @@ impl DeskInput {
 }
 
 struct Presses {
+    #[cfg(windows)]
     down: [bool; KEYS.len()],
+    #[cfg(any(windows, test))]
     buttons: [bool; 5],
     recent: Vec<Press>,
     last_scan: Option<u64>,
+    #[cfg(windows)]
     activity: Option<u32>,
     preview_check: Option<u64>,
     tests: [Option<u64>; 2],
     #[cfg(windows)]
     mouse: Option<super::mouse::Listener>,
+    #[cfg(windows)]
     fallback: bool,
 }
 
 impl Presses {
     fn new() -> Self {
         Self {
+            #[cfg(windows)]
             down: [false; KEYS.len()],
+            #[cfg(any(windows, test))]
             buttons: [false; 5],
             recent: Vec::new(),
             last_scan: None,
+            #[cfg(windows)]
             activity: None,
             preview_check: None,
             tests: [None; 2],
             #[cfg(windows)]
             mouse: None,
+            #[cfg(windows)]
             fallback: false,
         }
     }
@@ -176,6 +190,7 @@ impl Presses {
 
     // Gdy inna część programu już obsługuje Raw Input, pozostawiamy jej
     // rejestrację. GetAsyncKeyState działa tylko dla wspólnej pozycji myszy.
+    #[cfg(any(windows, test))]
     fn poll_buttons(&mut self, millis: u64, down: impl Fn(i32) -> bool) {
         for (i, vk) in [1, 2, 4, 5, 6].into_iter().enumerate() {
             let held = down(vk);

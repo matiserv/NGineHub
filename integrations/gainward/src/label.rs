@@ -32,7 +32,11 @@ pub(crate) fn remember(cards: &[Gpu]) {
 }
 
 fn path() -> io::Result<PathBuf> {
-    Ok(std::env::current_exe()?.with_file_name("device-labels.txt"))
+    #[cfg(windows)]
+    let path = std::env::current_exe()?.with_file_name("device-labels.txt");
+    #[cfg(target_os = "linux")]
+    let path = ngine_platform::data_dir()?.join("device-labels.txt");
+    Ok(path)
 }
 
 pub(crate) fn load() -> BTreeSet<String> {
@@ -42,7 +46,11 @@ pub(crate) fn load() -> BTreeSet<String> {
 
 fn save(labels: &BTreeSet<String>) -> io::Result<()> {
     let lines: Vec<_> = labels.iter().map(String::as_str).collect();
-    std::fs::write(path()?, lines.join("\n"))
+    let path = path()?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(path, lines.join("\n"))
 }
 
 pub(crate) fn editor(cx: &mut App) -> Option<Editor> {

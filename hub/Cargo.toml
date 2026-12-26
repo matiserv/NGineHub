@@ -7,31 +7,33 @@ license.workspace = true
 [dependencies]
 ngine-core.workspace = true
 ngine-ui.workspace = true
-steelngine = { path = "../integrations/steel/panel" }
-lifengine = { path = "../integrations/life/panel" }
-hyperngine = { path = "../integrations/hyper" }
-gigabyte = { path = "../integrations/gigabyte" }
 gainward = { path = "../integrations/gainward" }
+gigabyte = { path = "../integrations/gigabyte" }
 razer = { path = "../integrations/razer" }
 nubi = { path = "../integrations/nubi" }
 dark = { path = "../integrations/dark" }
 genesis = { path = "../integrations/genesis" }
 asus = { path = "../integrations/asus" }
-corsair = { path = "../integrations/corsair" }
-network = { path = "../integrations/network" }
-wooting = { path = "../integrations/wooting" }
 via = { path = "../integrations/via" }
-roccat = { path = "../integrations/roccat" }
 endorfy = { path = "../integrations/endorfy" }
 coolermaster = { path = "../integrations/coolermaster" }
 msi = { path = "../integrations/msi" }
 aim = { path = "../integrations/aim" }
 gpui.workspace = true
+tempfile = "3"
+
+[target.'cfg(windows)'.dependencies]
+steelngine = { path = "../integrations/steel/panel" }
+lifengine = { path = "../integrations/life/panel" }
+hyperngine = { path = "../integrations/hyper" }
+corsair = { path = "../integrations/corsair" }
+network = { path = "../integrations/network" }
+wooting = { path = "../integrations/wooting" }
+roccat = { path = "../integrations/roccat" }
 semver = "1"
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.11"
-tempfile = "3"
 windows = { workspace = true, features = ["Win32_System_SystemInformation"] }
 
 [build-dependencies]

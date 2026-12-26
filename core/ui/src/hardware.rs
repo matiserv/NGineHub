@@ -1,6 +1,7 @@
 //! Strona integracji, których światłami steruje OpenRGB. Wygląd, efekty i zapis
 //! należą do wspólnego panelu. Tu powstaje tylko lista urządzeń: ze skanu
 //! systemu, z telemetrii i z listy kontrolerów.
+#[cfg(windows)]
 mod driver;
 mod effects;
 pub(crate) mod migration;
@@ -230,9 +231,12 @@ pub fn mount(
     hardware: Hardware,
     own: fn() -> Vec<Device>,
     category: Option<&str>,
-    mut editors: Vec<Editor>,
+    editors: Vec<Editor>,
     cx: &mut App,
 ) -> AnyView {
+    #[cfg(windows)]
+    let mut editors = editors;
+    #[cfg(windows)]
     if driver::needed(integration, hardware, category, cx) {
         editors.push(driver::editor(cx));
     }

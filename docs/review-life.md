@@ -1,52 +1,52 @@
-# LifeNgine • przegląd i weryfikacja
+# LifeNgine overview and verification
 
-## Sprzęt
+## Hardware
 
-Weryfikacja obejmuje identyfikatory, opisy protokołów i symulowane odpowiedzi. Nie uruchamiano napędu kierownicy, zapisu pamięci myszy ani gier na rzeczywistym sprzęcie. Historyczne wyniki dla G29 są w [opisie źródłowej integracji](../integrations/life/README.md).
+Verification includes identifiers, protocol descriptions, and simulated responses. This review did not exercise the wheel motor, mouse memory writes or games on physical hardware. Historical results for G29 are in [the original integration guide](../integrations/life/README.md).
 
-| Rodzina | Co sprawdzono | Ograniczenia |
+| Family | What was checked | Limitations |
 |---|---|---|
-| G25, Driving Force GT, G27, G29 | Identyfikatory C299, C29A, C29B i C24F oraz wspólny sposób ustawiania zakresu 40–900° w [hid-ids.h](https://github.com/torvalds/linux/blob/master/drivers/hid/hid-ids.h) i [hid-lg4ff.c](https://github.com/torvalds/linux/blob/master/drivers/hid/hid-lg4ff.c). | Pełny odczyt pozycji i przycisków jest zaimplementowany dla G29. |
-| G923 PS | [Opis trybów](https://github.com/aderumier/logitech-trueforce-linux-driver/blob/master/docs/SYSFS_API.md) potwierdza C267 przed i C266 po przełączeniu. | Przełączenie przez WinUSB wymaga testu tej wersji sprzętu. G920 i G923 Xbox pozostają na osobnej ścieżce HID++. |
-| LIGHTSPEED | Porównanie z [Solaar](https://github.com/pwr-Solaar/Solaar/blob/master/lib/logitech_receiver/base_usb.py) i [identyfikatorami jądra Linux](https://github.com/torvalds/linux/blob/master/drivers/hid/hid-ids.h) wykazało brak odbiornika C543. Dodano go do obsługi urządzeń za odbiornikiem. | Dziewięć znanych identyfikatorów odbiorników nie gwarantuje funkcji każdego sparowanego urządzenia. |
-| Pozostałe odbiorniki | Unifying C52B i C532, Bolt C548, rodzina nano (m.in. C531 i C537 od G602) oraz C534 z [Solaar](https://github.com/pwr-Solaar/Solaar/blob/master/lib/logitech_receiver/base_usb.py). Liczba gniazd zależy od rodziny. | Bez sprawdzenia na sprzęcie. |
-| G300, G600 | Układ raportów z kodu [libratbag](https://github.com/libratbag/libratbag/tree/master/src) (MIT). | Bez sprawdzenia na sprzęcie. |
-| PRO X 2, PRO X 3, G522, G325 | Fakty o protokole Centurion z [HeadsetControl](https://github.com/Sapd/HeadsetControl/tree/master/lib/devices). | Bez korektora. Trwałość ustawień nieznana. Bez sprawdzenia na sprzęcie. |
-| Myszy, klawiatury, słuchawki | Funkcje są wykrywane w urządzeniu. [Implementacja HID++](https://github.com/torvalds/linux/blob/master/drivers/hid/hid-logitech-hidpp.c) potwierdza sprawdzanie odpowiedzi ping i różne znaczenie statusu baterii 4 w funkcjach 1000 i 1004. | Szczegóły protokołów i wyłączeń w [katalogu](../integrations/life/URZADZENIA.md). |
+| G25, Driving Force GT, G27, G29 | Identifiers C299, C29A, C29B and C24F and shared range setting 40–900° in [hid-ids.h](https://github.com/torvalds/linux/blob/master/drivers/hid/hid-ids.h) and [hid-lg4ff.c](https://github.com/torvalds/linux/blob/master/drivers/hid/hid-lg4ff.c). | Full position and button reading is implemented for G29. |
+| G923 PS | [Mode description](https://github.com/aderumier/logitech-trueforce-linux-driver/blob/master/docs/SYSFS_API.md) confirms C267 before and C266 after switching. | Switching via WinUSB requires testing this hardware version. G920 and G923 Xbox remain on a separate HID++ track. |
+| LIGHTSPEED | Comparison with [Solaar](https://github.com/pwr-Solaar/Solaar/blob/master/lib/logitech_receiver/base_usb.py) and [Linux kernel identifiers](https://github.com/torvalds/linux/blob/master/drivers/hid/hid-ids.h) showed no C543 receiver. It was added for receiver device handling. | Nine known receiver identifiers do not guarantee functionality for every paired device. |
+| Other receivers | Unifying C52B and C532, Bolt C548, nano family (e.g., C531 and C537 from G602) and C534 from [Solaar](https://github.com/pwr-Solaar/Solaar/blob/master/lib/logitech_receiver/base_usb.py). Number of slots depends on the family. | Not tested on hardware. |
+| G300, G600 | Report layout from [libratbag](https://github.com/libratbag/libratbag/tree/master/src) (MIT). | Not tested on hardware. |
+| PRO X 2, PRO X 3, G522, G325 | Facts about the Centurion protocol from [HeadsetControl](https://github.com/Sapd/HeadsetControl/tree/master/lib/devices). | No EQ. Persistence is unknown. Not tested on hardware. |
+| Mice, keyboards, headsets | Functions are detected in the device. [HID++ implementation](https://github.com/torvalds/linux/blob/master/drivers/hid/hid-logitech-hidpp.c) confirms ping response checking and different meanings for battery status 4 in functions 1000 and 1004. | Protocol details and exclusions are in the [device protocol notes](../integrations/life/URZADZENIA.md). |
 
-## Wspólny panel i pamięć urządzenia
+## Shared panel and onboard memory
 
-Mysz, klawiatura, słuchawki i głośniki mają ten sam panel ustawień co inne marki. Rozmawia on z urządzeniem HID++ przez silnik, więc nie otwiera drugiego uchwytu. G300, G600 i słuchawki Centurion, których silnik nie obsługuje, panel otwiera sam na czas jednej operacji. Pod wspólnymi kartami stoją edytory: światła liczone przez program, przypisania, makra i pamięć myszy. Kierownica zachowuje własną stronę, a jej stan i działający profil gry są teraz widoczne na tej stronie.
+The mouse, keyboard, headset, and speaker have the same settings panel as other brands. It communicates with the HID++ device via an engine, so it does not open a second handle. For G300 and G600 mice and Centurion headsets, the panel opens the device directly for one operation because the engine does not handle these models. Below the shared tabs are editors: lighting controlled by the app, assignments, macros, and mouse memory. The steering wheel retains its own page, and its status and active game profile are now visible on that page.
 
-| Ustawienie | Gdzie trafia |
+| Setting | Where it goes |
 |---|---|
-| DPI, częstotliwość, światło i przyciski myszy z pamięcią 8100 w formacie 1–5 | do działającego profilu, z kopią na dysku, odczytem kontrolnym i cofnięciem po błędzie |
-| To samo w G300 i G600 | do działającego z trzech profili, z odczytem kontrolnym |
-| Efekt świateł przez 8070 od wersji 2 albo 8071, gdy strefy zgłaszają zapis | do EEPROM urządzenia, jeśli nie ma ono pamięci 8100. Odczyt kontrolny jest tylko w 8070 od wersji 3 |
-| Jasność 8040 | w urządzeniu, jeśli zgłasza bit zapisu |
-| Podsłuch, korektor, czas uśpienia, DPI i częstotliwość bez pamięci 8100 | program ustawia je ponownie po każdym podłączeniu |
-| Centurion | do odłączenia, bo żadne źródło nie mówi, co zostaje |
+| DPI, polling rate, lighting, and mouse buttons with 8100 memory in formats 1–5 | to the active profile, with a backup on disk, readback verification and rollback on error |
+| Same in G300 and G600 | to the active profile (one of three), with readback verification |
+| Lighting effect via 8070 from version 2 or 8071, when zones report write support | to the device's EEPROM, if it does not have 8100 memory. Readback is available only in 8070 version 3 or later |
+| 8040 brightness | in the device, if it reports a write bit |
+| Sidetone, equalizer, sleep time, DPI, and polling rate without 8100 memory | the app reapplies them on each connection |
+| Centurion | assume settings last until disconnection, as no source confirms persistence |
 
-- Mysz z pamięcią 8100 ładuje światło z profilu przy starcie i zmianie profilu, więc zasłoniłaby efekt zapisany w EEPROM. Dlatego jej światło zapisujemy tylko w profilu.
-- Bajt 12 w 8070 (1 = zapis) i w 8071 (3 = zapis) ma różne znaczenie, więc każda funkcja ma własne stałe.
-- Ustawienia, które dotąd narzucał program, panel pokazuje jako niezapisane. Po zapisie zostają w urządzeniu i program przestaje ich pilnować.
-- 8071 i starsze 8070 nie oddają zapisanego efektu, więc tam potwierdzeniem jest tylko przyjęcie polecenia.
-- Formaty 6 i 7 pamięci 8100 pozostają nieobsługiwane. [Zgłoszenie 1896 w libratbag](https://github.com/libratbag/libratbag/pull/1896) i [opis linux-superstrike](https://github.com/oddvalue/linux-superstrike) podają różne położenie DPI.
-- Nie ma obsługi pamięci 8101 (G515, G915 X), myszy na podkładce Powerplay ani korektora Centurion.
-- `core/src/catalog.rs` zna z nazwy 50 myszy, 29 klawiatur, 29 słuchawek i głośniki G560. Modele bez znanego protokołu są tylko rozpoznawane.
+- A mouse with 8100 memory loads lighting from its active profile at startup and after a profile change. This overrides effects stored in EEPROM, so LifeNgine saves lighting only in the profile.
+- Byte 12 in 8070 (1 = write) and in 8071 (3 = write) has different meanings, so every function has its own constant.
+- Settings previously enforced by the app are shown as unsaved by the panel. After saving, they remain in the device, and the app stops monitoring them.
+- 8071 and older 8070 do not report the saved effect, so only accepting the command is confirmation there.
+- 8100 memory formats 6 and 7 remain unsupported. [Issue 1896 in libratbag](https://github.com/libratbag/libratbag/pull/1896) and [linux-superstrike description](https://github.com/oddvalue/linux-superstrike) provide different DPI locations.
+- There is no support for 8101 memory (G515, G915 X), mice connected through a Powerplay pad, or Centurion equalizer.
+- `core/src/catalog.rs` knows 50 mice, 29 keyboards, 29 headsets, and G560 speakers by name. Support for models without a known protocol is limited to detection.
 
-## Poprawki
+## Fixes
 
-- **Palety RGB.** W trybach lokalnych HID++ 0x8080 i 0x8081 sprzęt otrzymuje kolory policzone według położenia klawiszy, z zachowaniem ręcznych wyjątków. Na zgodnych rewizjach 0x8070 i 0x8071 kolejność stref określa urządzenie. Stały podział i gradient są wysyłane po zmianie ustawień. Dwa kolory i gradient w efektach oddechu i cyklu korzystają z ulotnych klatek w trakcie pracy LifeNgine. Pamięć myszy nadal przechowuje tylko parametry efektów producenta. Testy korzystają z symulowanych odpowiedzi HID++.
+- **Shared RGB.** In local HID++ modes 0x8080 and 0x8081, the hardware receives colors calculated based on key positions, while preserving manual exceptions. On compatible revisions 0x8070 and 0x8071, the device determines the zone order. A fixed division and gradient are sent upon setting changes. Two colors and a gradient in breath and cycle effects use transient frames during LifeNgine operation. The mouse memory still stores only the manufacturer's effect parameters. Tests use simulated HID++ responses.
 
-- **Karty w hubie.** Wybór urządzenia HID++ zawęża widok do jego rodzaju i identyfikatora, także za odbiornikiem. Światła z programu pojawiają się tam, gdzie program może liczyć kolory. Programowalne przyciski otwierają przypisania i wspólną bibliotekę makr LifeNgine. Pamięć myszy jest osobną kartą po odczytaniu profili. Wejście na kartę nie zapisuje zmian w pamięci. Zakres kierownic HID++ jest dostępny w ustawieniach urządzenia.
-- **Kierownice klasyczne.** Profile gier są dostępne z panelu kierownicy. Przyciski, G-Shift i makra wymagają obsługi raportów przycisków. G25 i Driving Force GT nie pokazują karty diod. Widok samodzielny zachowuje pełny zestaw zakładek.
+- **Hub Cards.** Selecting the HID++ device narrows the view to its type and identifier, including the receiver. Program lighting appears where the app can calculate colors. Programmable buttons open assignments and the LifeNgine shared macro library. The mouse memory is a separate card after profile reading. Entering the card does not save changes to memory. The HID++ steering range is available in the device settings.
+- **Classic Wheel.** Game profiles are available from the wheel panel. Buttons, G-Shift, and macros require button report handling. G25 and Driving Force GT do not show LED cards. The standalone view retains the full set of tabs.
 
-- **Siła zwrotna.** W próbie sprężyny i tłumienia 35% dawało żądanie 7000/10000. Parametry teraz osiągają najwyżej 3500/10000. Ograniczone są także współczynniki, bo sterownik może ignorować nasycenie zgodnie z [DICONDITION w DirectInput](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/ee416601%28v%3Dvs.85%29). Próba w panelu wymaga odczytu położenia. Brak zgodności z DirectInput, kilka kierownic lub rozłączenie właściciela próby przerywa operację. To limit żądania wysyłanego przez oprogramowanie. Nie mierzono rzeczywistego momentu na wale ani drogi zatrzymania.
-- **Pamięć myszy.** Błąd odczytu lub zła suma kontrolna nie oznaczają pustego sektora. Przed zapisem wykonywane są kopie wszystkich zmienianych sektorów. Po błędzie podejmowana jest próba cofnięcia również wcześniejszych zapisów. Zablokowano wyłączenie ostatniego zapisanego profilu, niepasujące tabele przycisków, błędne numery profili i uszkodzone kopie. Odłączenie lub utrata zasilania w trakcie zapisu nadal mogą uniemożliwić odzyskanie danych.
-- **Konfiguracja i stan.** Osobny plik `lifengine.json` obok programu zapobiega kolizji ze SteelNgine. W tym samym katalogu można odczytać stare `ustawienia.json`, jeśli zawiera rozpoznawalne ustawienia kierownicy. Panel i zasobnik rozróżniają rzeczywisty procent, przybliżony poziom i napięcie baterii. Zmiana kolejności profili zachowuje wybór po nazwie pliku gry.
-- **Praca w tle.** Uśpiono wątek telemetrii poza grą. Usunięto wątek pośredniczący dla każdego źródła przycisków oraz kopiowanie całej listy urządzeń przy każdej klatce podglądu. Klient bez podglądu nie odbiera klatek. Test telemetrii używa prywatnych nazw pamięci współdzielonej, żeby nie zmieniać danych uruchomionej gry.
+- **Force Feedback.** In the 35% spring and damping test, the request was 7000/10000. Parameters now reach a maximum of 3500/10000. Coefficients are also limited because the controller may ignore saturation according to [DICONDITION in DirectInput](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/ee416601%28v%3Dvs.85%29). The panel test requires reading the position. Lack of DirectInput compliance, several wheels, or owner disconnection interrupts the operation. This is the limit of the request sent by the software. Actual torque on the shaft or stopping distance was not measured.
+- **Mouse Memory.** A read error or incorrect checksum does not indicate an empty sector. Copies of all modified sectors are made before writing. After an error, an attempt is made to revert previous writes. Disabling the last saved profile, mismatched button tables, incorrect profile numbers, and corrupted copies have been blocked. Disconnection or loss of power during writing can still prevent data recovery.
+- **Configuration and State.** A separate `lifengine.json` file next to the app prevents collision with SteelNgine. In the same directory, old `ustawienia.json` can be read if it contains recognizable wheel settings. The panel and system tray distinguish actual percentage, approximate level, and battery voltage. Changing the profile order preserves the selection by game file name.
+- **Background Operation.** The telemetry thread is suspended when not in game. The intermediary thread for every button source and copying the entire device list every preview frame have been removed. A client with preview disabled does not receive frames. The telemetry test uses private shared memory names to avoid changing the running game's data.
 
-## Weryfikacja po zmianach
+## Verification after changes
 
-Na Windows uruchom `cargo test -p lifengine-core -p lifengine-device -p lifengine-engine -p lifengine-ets2 -p lifengine`. Testy obejmują m.in. odmowę drugiego zapisu, cofnięcie zmian, niepełne raporty, wybór kierownicy, poziomy baterii i niezależność klientów IPC. Fizyczne potwierdzenie wymaga osobnego sprawdzenia każdej rewizji, odłączenia i ponownego podłączenia oraz porównania raportowanych stanów z urządzeniem.
+On Windows, run `cargo test -p lifengine-core -p lifengine-device -p lifengine-engine -p lifengine-ets2 -p lifengine`. Tests include, among others, refusal of second write, change rollback, incomplete reports, wheel selection, battery levels, and IPC client independence. Physical confirmation requires checking every revision, disconnecting and reconnecting, and comparing reported states with the device.

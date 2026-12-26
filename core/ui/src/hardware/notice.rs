@@ -97,6 +97,9 @@ impl Page {
             Notice::Retrying => line.child(text(hint(t!("hub.rgb.retrying")))),
             Notice::Attached => line.child(text(hint(t!("hub.rgb.own")))),
             Notice::Unreachable => line.child(text(warning(t!("hub.rgb.own_silent")))),
+            Notice::Install { .. } if !ngine_platform::CAPABILITIES.bundled_openrgb => {
+                line.child(text(hint(t!("hub.linux.openrgb"))))
+            }
             Notice::Install { failed } => line
                 .child(text(if failed {
                     warning(t!("hub.rgb.package"))

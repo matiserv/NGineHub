@@ -3,6 +3,15 @@
 
 use std::sync::OnceLock;
 
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+use linux::base_board;
+#[cfg(target_os = "linux")]
+pub(crate) use linux::usb_interface_for_hid;
+#[cfg(target_os = "linux")]
+pub use linux::{adapters, usb_descriptions, usb_instance_for_hid, usb_instances};
+
 /// Jedna migawka na przebieg wykrywania we wszystkich integracjach.
 /// Każde źródło odczytujemy dopiero na pierwsze żądanie.
 #[derive(Default)]
@@ -45,7 +54,7 @@ fn base_board() -> Option<(String, String)> {
     ))
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 fn base_board() -> Option<(String, String)> {
     None
 }
@@ -118,7 +127,7 @@ pub fn adapters() -> Vec<Adapter> {
     result
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn adapters() -> Vec<Adapter> {
     Vec::new()
 }
@@ -183,7 +192,7 @@ pub fn usb_descriptions() -> Vec<UsbDescription> {
         .collect()
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn usb_descriptions() -> Vec<UsbDescription> {
     Vec::new()
 }
@@ -258,12 +267,12 @@ fn present_usb_ids() -> Vec<u16> {
     Vec::new()
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn usb_instances() -> Vec<UsbInstance> {
     Vec::new()
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn usb_instance_for_hid(_: &str) -> Option<String> {
     None
 }

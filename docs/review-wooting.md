@@ -1,82 +1,82 @@
-# WootNgine na Windows
+# WootNgine on Windows
 
-WootNgine daje kolory każdemu klawiszowi klawiatur Wooting i przełącza ich profile. Czułość klawiszy zostaje w Wootility.
+WootNgine controls per-key lighting and switches Wooting profiles. Adjust key sensitivity in Wootility.
 
-**Nic z tej listy nie było jeszcze sprawdzone na sprzęcie.** Bajty pochodzą z opisów poniżej, a testy sprawdzają je na klawiaturze udawanej w pamięci.
+**These models still need hardware testing.** Tests check the documented protocol bytes on a simulated keyboard.
 
-## Co można ustawić
+## Available settings
 
-| Modele | Numery USB `31E3` | Kolory z programu | Profile |
+| Models | USB IDs `31E3` | Live colors | Profiles |
 | --- | --- | --- | --- |
-| One, Two | `1100`, `1200` | tak | tak |
-| Two Lekker Edition, Two HE, Two HE (ARM) | `1210`, `1220`, `1230` | tak | tak |
-| 60HE, 60HE (ARM), 60HE+, 60HE v2 | `1300`, `1310`, `1320`, `1340` | tak | tak |
-| 80HE, 80HE+ | `1400`, `1410` | tak | tak |
-| UwU RGB | `1510` | tak, trzy klawisze i 14 diod listwy | tak |
-| UwU | `1500` | nie ma diod RGB | tak |
+| One, Two | `1100`, `1200` | yes | yes |
+| Two Lekker Edition, Two HE, Two HE (ARM) | `1210`, `1220`, `1230` | yes | yes |
+| 60HE, 60HE (ARM), 60HE+, 60HE v2 | `1300`, `1310`, `1320`, `1340` | yes | yes |
+| 80HE, 80HE+ | `1400`, `1410` | yes | yes |
+| UwU RGB | `1510` | yes, three keys and 14 strip LEDs | yes |
+| UwU | `1500` | no RGB LEDs | yes |
 
-Tryb kontrolera do gier zmienia ostatnią cyfrę numeru na 1 albo 2. Program traktuje te numery jak tę samą klawiaturę. Cyfra F to tryb aktualizacji i takiego urządzenia program nie rusza.
+The game controller mode changes the last digit of the number to 1 or 2. The app treats these numbers as the same keyboard. A final F indicates firmware update mode, and the app does not touch such a device.
 
-Punkt zadziałania i Rapid Trigger mają polecenia odczytu `49` i `54`, ale układ ich danych zależy od wersji firmware'u i nikt go nie opisał. Zapis zmieniłby pamięć klawiatury, więc panel odsyła po te ustawienia do Wootility.
+Actuation point and Rapid Trigger have read commands `49` and `54`, but their data layout depends on the firmware version, and no one has described it. Writing would change the keyboard's memory, so the panel directs you to Wootility for these settings.
 
-## Tylko rozpoznawane
+## Detection only
 
-| Model | Powód |
+| Model | Reason |
 | --- | --- |
-| One `03EB:FF01` i Two `03EB:FF02` | Firmware 1.x ma inny protokół kolorów. Po aktualizacji w Wootility klawiatura dostaje numer `1100` albo `1200` i pełną obsługę |
+| One `03EB:FF01` and Two `03EB:FF02` | Firmware 1.x has a different color protocol. After updating in Wootility, the keyboard gets number `1100` or `1200` and full support |
 
-## Protokół
+## Protocol
 
-O protokole decyduje strona HID, a nie model. Długości raportów podaje Windows.
+The HID usage page determines the protocol. Windows provides report lengths.
 
-| | Strona `1337` | Strona `FF55` |
+| | Usage page `1337` | Usage page `FF55` |
 | --- | --- | --- |
-| Polecenie, raport Feature | `00 D0 DA`, numer, profil, `00 00 00` | `01 D1 DA`, numer, profil, `00 00 00` |
-| Odpowiedź, raport wejściowy | `D0 DA`, numer, stan, długość, dane | `01 D1 DA`, numer, stan, długość (2 bajty), dane |
-| Kolory, raport wyjściowy | `D0 DA 0B` i 126 kolorów, jeden raport 256 B albo cztery po 64 B | raport 5: `D1 DA 0B` i 126 kolorów |
+| Command, Feature report | `00 D0 DA`, number, profile, `00 00 00` | `01 D1 DA`, number, profile, `00 00 00` |
+| Response, Input report | `D0 DA`, number, state, length, data | `01 D1 DA`, number, state, length (2 bytes), data |
+| Colors, Output report | `D0 DA 0B` and 126 colors, one 256 B report or four 64 B reports | report 5: `D1 DA 0B` and 126 colors |
 
-Kolor ma 16 bitów: pięć czerwieni, sześć zieleni i pięć niebieskiego, młodszy bajt pierwszy. Siatka ma 6 wierszy i 21 kolumn. Stan `66` oznacza odmowę.
+The color has 16 bits: five red, six green, and five blue, least significant byte first. The grid has 6 rows and 21 columns. State `66` means rejection.
 
-Program zna tylko te polecenia. Żadne nie zapisuje pamięci klawiatury, czego pilnuje test.
+The app only knows these commands. None write to the keyboard's memory, which the test ensures.
 
-| Numer | Znaczenie |
+| Number | Meaning |
 | --- | --- |
-| 9 | liczba profili na stronie `1337` |
-| 11 | aktywny profil |
-| 23, 38 | włączenie profilu i wczytanie go do pamięci roboczej |
-| 29 | wczytanie kolorów profilu |
-| 32 | powrót do własnych kolorów klawiatury |
-| 33 | początek pracy z kolorami |
-| 55 | nazwa profilu. Na stronie `FF55` puste miejsce kończy liczenie profili |
+| 9 | number of profiles on usage page `1337` |
+| 11 | active profile |
+| 23, 38 | enable profile and load it to RAM |
+| 29 | load profile colors |
+| 32 | return to native keyboard colors |
+| 33 | start working with colors |
+| 55 | profile name. On usage page `FF55`, an empty slot marks the end of the profile list |
 
-## Kolory z programu
+## Live colors
 
-- Przed pierwszą klatką idzie `33`, a po oddaniu świateł `32`. Klawiatura wraca wtedy do efektu z profilu.
-- Dioda leży tam, gdzie jej klawisz na rysunku. Dodatkowe klawisze ISO świecą jak lewy Shift i Enter, a wszystkie diody pod spacją mają jeden kolor.
-- PrtSc, Pause i klawisze trybu nie mają miejsca na wspólnym rysunku, więc są osobnymi strefami.
-- Położenie prawej strony 80HE jest przybliżone. Źródła podają tylko pola siatki.
-- Listwa 80HE świeci dalej sama. Producent nie daje do niej dostępu.
+- `33` goes before the first frame, and `32` after releasing the lights. The keyboard then returns to the profile effect.
+- The LED is where its key is on the drawing. Additional ISO keys light like left Shift and Enter, and all LEDs under the spacebar share one color.
+- PrtSc, Pause, and mode keys do not have space on the shared drawing, so they are separate zones.
+- The position of the right side of the 80HE is approximate. Sources only provide grid fields.
+- The 80HE strip lights independently. The manufacturer does not provide access to it.
 
 ## Wootility
 
-Gdy działa Wootility, program niczego nie wysyła i prosi o jego zamknięcie. Sam go nie zamyka. Oba programy czytają odpowiedzi z tej samej kolekcji, więc mogłyby wziąć cudzą. Jeśli Wootility uruchomi się podczas animacji, program oddaje światła. Wersji w przeglądarce nie da się wykryć.
+When Wootility runs, the app sends nothing and asks to close it. It does not close it itself. Both programs read responses from the same collection, so they could take each other's. If Wootility starts during an animation, the app releases the lights. Browser versions cannot be detected.
 
-## Czego nie wiadomo
+## Open questions
 
-- Czy klawiatura sama wróci do swoich kolorów, gdy program zostanie przerwany siłą. Pomoże odłączenie.
-- Gdzie na stronie `1337` leży numer profilu. Dwa programy wysyłają go w piątym bajcie, a opis wootswitch podaje ósmy. Program używa piątego i po zmianie sprawdza, czy profil się przełączył.
-- Czy starsze One i Two podają w poleceniu 9 także profile analogowe. Gdy liczba nie pasuje do aktywnego profilu, panel nie pokazuje przełącznika.
+- Whether the keyboard will return to its own colors when the app is forcibly interrupted. Disconnecting will help.
+- Where the profile number is located on usage page `1337`. Both programs send it in the fifth byte, but the wootswitch description provides the eighth. The app uses the fifth and verifies the active profile afterwards.
+- Whether older One and Two provide analog profiles in command 9. If the number does not match the active profile, the panel does not show a switch.
 
-## Źródła
+## Sources
 
-Z tych projektów pochodzą fakty o protokole. Kodu nie kopiowaliśmy.
+We used these projects to document the protocol. We wrote the implementation independently.
 
-- [wooting-rgb-sdk](https://github.com/WootingKb/wooting-rgb-sdk), licencja MPL-2.0: numery USB, siatka, kolory, polecenia 19 i 30–33.
-- [wooting-analog-sdk](https://github.com/WootingKb/wooting-analog-sdk): tryby kontrolera do gier.
-- [Spis poleceń](https://gist.github.com/BigBrainAFK/0ba454a1efb43f7cb6301cda8838f432).
-- [wootswitch](https://github.com/clemenscodes/wootswitch), dokument hid-protocol.md: strona `FF55` i profile.
-- [Wooting-Profile-Switcher](https://github.com/ShayBox/Wooting-Profile-Switcher) i [woot](https://github.com/Atte/woot): przełączanie profili.
-- [OpenRGB](https://github.com/CalcProgrammer1/OpenRGB), WootingKeyboardController: pola siatki 60HE, 80HE i UwU.
-- [Zmiany w Wootility 5.0.0-beta.7](https://wooting.io/wootility/changelogs/5.0.0-beta.7): listwa 80HE i praca obok innych programów.
+- [wooting-rgb-sdk](https://github.com/WootingKb/wooting-rgb-sdk), MPL-2.0 license: USB IDs, grid, colors, commands 19 and 30–33.
+- [wooting-analog-sdk](https://github.com/WootingKb/wooting-analog-sdk): game controller modes.
+- [Command list](https://gist.github.com/BigBrainAFK/0ba454a1efb43f7cb6301cda8838f432).
+- [wootswitch](https://github.com/clemenscodes/wootswitch), document hid-protocol.md: usage page `FF55` and profiles.
+- [Wooting-Profile-Switcher](https://github.com/ShayBox/Wooting-Profile-Switcher) and [woot](https://github.com/Atte/woot): profile switching.
+- [OpenRGB](https://github.com/CalcProgrammer1/OpenRGB), WootingKeyboardController: 60HE, 80HE, and UwU grid fields.
+- [Changes in Wootility 5.0.0-beta.7](https://wooting.io/wootility/changelogs/5.0.0-beta.7): 80HE strip and working alongside other programs.
 
-Testy uruchomisz poleceniem `cargo test --locked -p wooting --lib`.
+Run `cargo test --locked -p wooting --lib`.

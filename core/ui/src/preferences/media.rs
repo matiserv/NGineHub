@@ -75,8 +75,11 @@ impl Media {
             .flatten()
     }
 
-    /// `script` to treść wybranego własnego efektu.
-    pub fn save(&self, next: &mut SyncProfile, script: Option<&str>) -> Result<(), &'static str> {
+    pub fn source_clip(
+        &self,
+        next: &SyncProfile,
+        script: Option<&str>,
+    ) -> Result<Option<&Clip>, &'static str> {
         if next.enabled && matches!(next.mode, SyncMode::Script(_)) && script.is_none() {
             return Err(t!("scripts.missing"));
         }
@@ -88,6 +91,12 @@ impl Media {
         } else {
             None
         };
+        Ok(clip)
+    }
+
+    /// `script` to treść wybranego własnego efektu.
+    pub fn save(&self, next: &mut SyncProfile, script: Option<&str>) -> Result<(), &'static str> {
+        let clip = self.source_clip(next, script)?;
         next.apply(clip, script).map_err(|_| t!("hub.save_error"))
     }
 }
@@ -125,6 +134,9 @@ impl Settings {
     fn import_image(&mut self, cx: &mut Context<Self>) {
         if self.media.loading {
             return;
+        }
+        if !ngine_platform::CAPABILITIES.screen_capture {
+            self.draft.screen = false;
         }
         self.media.loading = true;
         let answer = cx.prompt_for_paths(PathPromptOptions {
@@ -177,23 +189,27 @@ impl Settings {
     }
 
     pub(super) fn image_controls(&self, cx: &mut Context<Self>) -> gpui::Div {
-        let mut view = column().gap_2().child(labeled(
-            t!("hub.image.source"),
-            tiles(
-                "image-source",
-                self.draft.screen,
-                &[
-                    (false, t!("hub.image.file")),
-                    (true, t!("hub.image.screen")),
-                ],
-                cx,
-                |view, screen, _| {
-                    view.draft.screen = screen;
-                    view.notice = None;
-                },
-            ),
-        ));
-        if self.draft.screen {
+        let mut view = column()
+            .gap_2()
+            .when(ngine_platform::CAPABILITIES.screen_capture, |v| {
+                v.child(labeled(
+                    t!("hub.image.source"),
+                    tiles(
+                        "image-source",
+                        self.draft.screen,
+                        &[
+                            (false, t!("hub.image.file")),
+                            (true, t!("hub.image.screen")),
+                        ],
+                        cx,
+                        |view, screen, _| {
+                            view.draft.screen = screen;
+                            view.notice = None;
+                        },
+                    ),
+                ))
+            });
+        if self.draft.screen && ngine_platform::CAPABILITIES.screen_capture {
             return view.child(hint(t!("hub.image.privacy")));
         }
         view = view.child(

@@ -1,3 +1,4 @@
+#![cfg(windows)]
 //! `checked.md` powstaje z list modeli w kodzie integracji. Po zmianie listy:
 //!
 //! ```powershell
@@ -33,53 +34,51 @@ fn brands() -> Vec<Brand> {
         brand("Nubi", nubi::catalogue()),
         brand("Corsair", corsair::catalogue()),
         brand("Wooting", wooting::catalogue()),
-        brand("QMK, VIA i Vial", via::catalogue()),
-        brand("ROCCAT i Turtle Beach", roccat::catalogue()),
-        brand("Endorfy i SPC Gear", endorfy::catalogue()),
+        brand("QMK, VIA and Vial", via::catalogue()),
+        brand("ROCCAT and Turtle Beach", roccat::catalogue()),
+        brand("Endorfy and SPC Gear", endorfy::catalogue()),
         brand("Cooler Master", coolermaster::catalogue()),
         Brand {
-            note: "Do tego płyty główne z Mystic Light na USB i karty graficzne MSI, których \
-                podświetlenie zna OpenRGB 1.1.",
+            note: "Also covers motherboards with USB Mystic Light and MSI graphics cards supported \
+                by OpenRGB 1.1.",
             ..brand("MSI", msi::catalogue())
         },
-        brand("Lamzu, Pulsar i Endgame Gear", aim::catalogue()),
-        brand("Światła w sieci", network::catalogue()),
+        brand("Lamzu, Pulsar and Endgame Gear", aim::catalogue()),
+        brand("Network lighting", network::catalogue()),
         Brand {
-            note: "Do tego karty graficzne, płyty główne z Aurą na USB, chłodzenia, stojaki i \
-                monitory ASUS, których podświetlenie zna OpenRGB 1.1.",
+            note: "Also covers ASUS graphics cards, USB Aura motherboards, coolers, stands and \
+                monitors supported by OpenRGB 1.1.",
             ..brand("ASUS", asus::catalogue())
         },
         Brand {
-            note: "Do tego płyty główne i karty graficzne GIGABYTE oraz AORUS, których \
-                podświetlenie zna OpenRGB 1.1.",
+            note: "Also covers GIGABYTE and AORUS motherboards and graphics cards supported by \
+                OpenRGB 1.1.",
             ..brand("GIGABYTE", gigabyte::catalogue())
         },
         Brand {
-            note: "Karty graficzne NVIDIA tych marek. Odczyty temperatury i mocy pochodzą ze \
-                sterownika, a podświetlenie działa na kartach, które zna OpenRGB 1.1.",
-            ..brand("Gainward i Palit", vec![])
+            note: "The driver reports temperature and power for these brands’ NVIDIA graphics cards. \
+                Lighting requires a model supported by OpenRGB 1.1.",
+            ..brand("Gainward and Palit", vec![])
         },
     ]
 }
 
 const INTRO: &str = "\
-# Lista urządzeń
+# Device support on Windows
 
-NGineHub działa na Windows. Tu sprawdzisz, czego możesz się spodziewać po swoim sprzęcie.
+Find your device under its brand to see how far testing has gone.
 
-- **Sprawdzone**: ktoś uruchomił program na prawdziwym urządzeniu. Nie znaczy to, że sprawdził każde ustawienie.
-- **Powinno działać**: obsługa powstała według opisu protokołu, ale nikt jej jeszcze nie sprawdził na sprzęcie. Zakres zależy od modelu. Czasem to samo podświetlenie albo sama bateria.
-- **Tylko rozpoznawane**: program pokaże nazwę i nic nie wyśle do urządzenia.
+- **Tested on hardware** means someone ran NGineHub on a physical device. Some settings may still need testing.
+- **Expected to work** means the integration follows a documented protocol and still needs a hardware test. Support may cover only lighting or battery readings.
+- **Detection only** means NGineHub shows the model name without sending commands.
 
-Masz coś z tej listy? [Napisz, czy działa](https://github.com/matiserv/NGineHub/issues/new/choose). Szczegóły każdej marki są w [docs](docs/).
-
-*English: \"Sprawdzone\" means tried on real hardware, \"Powinno działać\" means supported but not yet tried, and \"Tylko rozpoznawane\" means the app only shows the name.*
+Own a device on this list? [Tell us what works](https://github.com/matiserv/NGineHub/issues/new/choose). See the [integration notes](docs/) for model-specific limits.
 ";
 
 fn document() -> String {
     let brands = brands();
     let mut text = String::from(INTRO);
-    text += "\n| Marka | Sprawdzone | Powinno działać | Tylko rozpoznawane |\n| --- | ---: | ---: | ---: |\n";
+    text += "\n| Brand | Tested on hardware | Expected to work | Detection only |\n| --- | ---: | ---: | ---: |\n";
     for brand in &brands {
         if brand.models.is_empty() {
             continue;
@@ -100,9 +99,9 @@ fn document() -> String {
         write!(text, "\n## {}\n", brand.name).unwrap();
         let models = without_repeats(&brand.models);
         for (support, title) in [
-            (Support::Checked, "Sprawdzone"),
-            (Support::Expected, "Powinno działać"),
-            (Support::Recognised, "Tylko rozpoznawane"),
+            (Support::Checked, "Tested on hardware"),
+            (Support::Expected, "Expected to work"),
+            (Support::Recognised, "Detection only"),
         ] {
             text += &section(title, brand.name, &models, support);
         }
@@ -130,8 +129,12 @@ fn without_repeats(models: &[Listed]) -> Models<'_> {
 fn section(title: &str, brand: &str, models: &Models, support: Support) -> String {
     // Marka jest już w nagłówku.
     let short = |name: &str| {
+        if name == "HyperX Słuchawki HyperX" {
+            return "HyperX headset".into();
+        }
         let rest = name.strip_prefix(brand).unwrap_or(name);
-        rest.trim_start().to_owned()
+        rest.trim_start()
+            .replace("Arctis 9 (nowsza)", "Arctis 9 (newer)")
     };
     let mut text = String::new();
     for kind in DeviceKind::ALL {
@@ -152,16 +155,16 @@ fn section(title: &str, brand: &str, models: &Models, support: Support) -> Strin
 
 fn plural(kind: DeviceKind) -> &'static str {
     match kind {
-        DeviceKind::Keyboard => "Klawiatury",
-        DeviceKind::Mouse => "Myszy",
-        DeviceKind::Mousepad => "Podkładki",
-        DeviceKind::Headset => "Słuchawki",
-        DeviceKind::Microphone => "Mikrofony",
-        DeviceKind::Motherboard => "Płyty główne",
-        DeviceKind::Gpu => "Karty graficzne",
-        DeviceKind::Wheel => "Kierownice",
-        DeviceKind::Speakers => "Głośniki",
-        DeviceKind::Strip => "Paski i akcesoria świetlne",
+        DeviceKind::Keyboard => "Keyboards",
+        DeviceKind::Mouse => "Mice",
+        DeviceKind::Mousepad => "Mouse pads",
+        DeviceKind::Headset => "Headsets",
+        DeviceKind::Microphone => "Microphones",
+        DeviceKind::Motherboard => "Motherboards",
+        DeviceKind::Gpu => "Graphics cards",
+        DeviceKind::Wheel => "Wheels",
+        DeviceKind::Speakers => "Speakers",
+        DeviceKind::Strip => "Light strips and accessories",
     }
 }
 

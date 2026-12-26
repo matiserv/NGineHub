@@ -1,10 +1,16 @@
 //! GPUI jest jedyną warstwą widoku dla huba i programów samodzielnych.
 pub mod artwork;
 pub mod bindings;
+#[cfg(windows)]
 mod brand;
 pub mod catalogue;
 mod devices;
+#[cfg(windows)]
 pub mod extensions;
+#[cfg(target_os = "linux")]
+pub mod extensions {
+    pub const ID: &str = "external-sdk";
+}
 mod host;
 mod instance;
 mod openrgb;
@@ -27,7 +33,11 @@ pub mod link;
 mod stage;
 mod status;
 pub mod studio;
+#[cfg(windows)]
 mod toast;
+#[cfg(target_os = "linux")]
+use ngine_platform::toast;
+#[cfg(windows)]
 pub mod tray;
 pub mod widgets;
 

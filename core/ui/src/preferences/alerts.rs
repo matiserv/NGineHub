@@ -77,8 +77,10 @@ impl Settings {
             (TrayStyle::Percent, t!("alerts.tray.number")),
         ];
         let title_bar = saved.title_bar;
-        let background = saved.background;
-        let startup = background && STARTUP.enabled();
+        let tray = ngine_platform::CAPABILITIES.tray;
+        let background = tray && saved.background;
+        let outside = cx.global::<status::Status>().outside;
+        let startup = outside && (!tray || background) && STARTUP.enabled();
         card(t!("alerts.where"))
             .when(status::shown(cx).is_empty(), |card| {
                 card.child(hint(t!("alerts.none")))
@@ -91,41 +93,53 @@ impl Settings {
                 cx,
                 move |view, cx| view.change_alerts(cx, |saved| saved.title_bar = !title_bar),
             ))
-            .child(divider())
-            .child(
-                column()
-                    .gap_2()
-                    .child(t!("alerts.tray"))
-                    .child(choices(
-                        "alerts-tray",
-                        saved.tray,
-                        &styles,
+            .when(tray, |card| {
+                card.child(divider())
+                    .child(
+                        column()
+                            .gap_2()
+                            .child(t!("alerts.tray"))
+                            .child(choices(
+                                "alerts-tray",
+                                saved.tray,
+                                &styles,
+                                cx,
+                                |view, style, cx| {
+                                    view.change_alerts(cx, |saved| saved.tray = style)
+                                },
+                            ))
+                            .child(hint(t!("alerts.tray_hint"))),
+                    )
+                    .child(divider())
+                    .child(switch(
+                        "alerts-background",
+                        t!("alerts.background"),
+                        t!("alerts.background_hint"),
+                        background,
                         cx,
-                        |view, style, cx| view.change_alerts(cx, |saved| saved.tray = style),
+                        move |view, cx| {
+                            view.change_alerts(cx, |saved| saved.background = !background)
+                        },
                     ))
-                    .child(hint(t!("alerts.tray_hint"))),
-            )
-            .child(divider())
-            .child(switch(
-                "alerts-background",
-                t!("alerts.background"),
-                t!("alerts.background_hint"),
-                background,
-                cx,
-                move |view, cx| view.change_alerts(cx, |saved| saved.background = !background),
-            ))
-            .child(switch_enabled(
-                "alerts-startup",
-                t!("alerts.startup"),
-                t!("alerts.startup_hint"),
-                startup,
-                background && STARTUP.available(),
-                cx,
-                move |view, _| {
-                    let done = STARTUP.set(!startup);
-                    view.notice = done.is_err().then(|| t!("hub.save_error"));
-                },
-            ))
+            })
+            .when(outside, |card| {
+                card.child(switch_enabled(
+                    "alerts-startup",
+                    if tray {
+                        t!("alerts.startup")
+                    } else {
+                        t!("hub.linux.startup")
+                    },
+                    if tray { t!("alerts.startup_hint") } else { "" },
+                    startup,
+                    (!tray || background) && STARTUP.available(),
+                    cx,
+                    move |view, _| {
+                        let done = STARTUP.set(!startup);
+                        view.notice = done.is_err().then(|| t!("hub.save_error"));
+                    },
+                ))
+            })
     }
 
     fn rules(&self, saved: &Preferences, cx: &mut Context<Self>) -> gpui::Div {
@@ -138,7 +152,7 @@ impl Settings {
             |view, cx| view.add_rule(Rule::new(Trigger::BatteryBelow(20)), true, cx),
         );
         let mut list = card_with(t!("alerts.rules"), add).child(hint(t!("alerts.rules_hint")));
-        if !saved.background {
+        if !ngine_platform::CAPABILITIES.tray || !saved.background {
             list = list.child(warning(t!("alerts.only_open")));
         }
         if saved.rules.is_empty() {

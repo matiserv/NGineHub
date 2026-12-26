@@ -47,6 +47,15 @@ pub fn instance(
     let id = unique_id(usb)?;
     let (source, path) = device.location.trim().split_once(':')?;
     let path = path.trim();
+    #[cfg(target_os = "linux")]
+    if path.starts_with("/dev/hidraw") {
+        if !(source.eq_ignore_ascii_case("HID") || source.eq_ignore_ascii_case("HIDRAW"))
+            || crate::adapters::usb_interface_for_hid(path)? != 0
+        {
+            return None;
+        }
+        return resolve(path).filter(|actual| actual == id);
+    }
     let (bus, hid) = path.split_once('#')?;
     let (model, _) = hid.split_once('#')?;
     if !source.eq_ignore_ascii_case("HID")
@@ -138,12 +147,7 @@ fn path(instance: &str) -> io::Result<PathBuf> {
     if instance.len() != 32 || !instance.bytes().all(|ch| ch.is_ascii_hexdigit()) {
         return Err(ErrorKind::InvalidInput.into());
     }
-    let local = std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .filter(|dir| dir.is_absolute())
-        .ok_or(ErrorKind::NotFound)?;
-    Ok(local
-        .join("NGineHub")
+    Ok(ngine_platform::data_dir()?
         .join("razer-strips")
         .join(format!("{instance}.json")))
 }

@@ -102,7 +102,7 @@ impl SonixKeyboard {
                     .path()
                     .to_str()
                     .ok()
-                    .and_then(|p| hid::open_path(p).ok())
+                    .and_then(|p| hid::open_instance_path(p, &self.instance).ok())
                 else {
                     continue;
                 };

@@ -1,54 +1,54 @@
-# Jak podłączyć markę do NGineHub
+# Add a brand to NGineHub
 
-NGineHub ma całe okno: rysunki urządzeń, zakładki, efekty, animacje, podgląd na żywo, zapis i komunikaty. Integracja opisuje sprzęt i z nim rozmawia. Dzięki temu każda marka wygląda i działa tak samo, w hubie i we własnym oknie.
+The hub owns the window, illustrations, tabs, effects, animation, live preview, saving and feedback. An integration describes the hardware and handles its protocol. Users get the same controls in the hub and in the standalone app.
 
-## Co podaje integracja
+## What to provide
 
-| Potrzeba | Typ | Co z tego powstaje |
+| Need | Type | What the hub supplies |
 | --- | --- | --- |
-| Lista urządzeń | `device_panel::Device` | strona z nagłówkiem, zakładkami i rysunkiem |
-| Ustawienia w pamięci sprzętu | `device::Connection`, `device::Settings` | edycja na rysunku, wykresy, zapis i cofanie |
-| Rozmieszczenie diod | `lights::Shape` | katalog efektów, malowanie i podgląd |
-| Wysyłanie kolorów | `lights::Output` | własny efekt i wspólne RGB |
-| Wygląd konkretnego modelu | `artwork::Artwork` | własna grafika na stronie i na liście urządzeń |
-| Coś, czego nie ma żadna inna marka | `device_panel::Editor` | kolejna zakładka tej samej strony |
-| Obróbka dźwięku w komputerze | `Integration::sound` | zakładki wspólnej strony Audio |
-| Opcje całej marki | `Integration::settings` | zakładka we wspólnych Ustawieniach |
+| Device list | `device_panel::Device` | Header, tabs and illustration |
+| Onboard settings | `device::Connection`, `device::Settings` | Direct editing on the illustration, charts, save and undo |
+| LED placement | `lights::Shape` | Effect gallery, painting and preview |
+| Color output | `lights::Output` | Local effects and Shared RGB |
+| Model-specific artwork | `artwork::Artwork` | Custom device page and list illustrations |
+| Brand-specific controls | `device_panel::Editor` | Extra tab on the same page |
+| PC audio processing | `Integration::sound` | Tabs on the common Audio page |
+| Brand-wide options | `Integration::settings` | A tab in Settings |
 
-Stronę otwiera `device_panel::mount`, `mount_with` albo `mount_from`. Własne okno marki to mały program z `launchers/src/bin`. Uruchamia on `nginehub.exe --only <id>`, czyli tę samą stałą `Integration` bez reszty huba. Interfejs jest więc na dysku raz, a nowa marka zajmuje tyle, co jej protokoły i rysunki.
+Open the page with `device_panel::mount`, `mount_with` or `mount_from`. A standalone brand app is a small program under `launchers/src/bin`. It runs `nginehub.exe --only <id>`, loading the same `Integration` without the rest of the hub. The UI is installed once. Each brand adds its own protocols and artwork.
 
-## Co gdzie należy
+## Organize the controls
 
-- **Strona urządzenia** ma tylko to, co dotyczy tego egzemplarza: ustawienia w jego pamięci, światła i ekran.
-- **Audio** ma miks, korektory i mikrofon. Pasma korektora zapisane w słuchawkach podaj jak zwykłe ustawienia (`Setting::EqualiserBand`). Program sam przeniesie je z karty urządzenia na stronę Audio.
-- **Ustawienia** mają silnik, zgody i przenoszenie danych. Autostart podaj w `Integration::startup`, a przełącznik powstanie sam.
-- Gdy edytor marki uzupełnia zwykłe ustawienia, wskaż ich temat w `Editor::joins`. Układ ekranu OLED i jego jasność są dzięki temu na jednej zakładce.
+- The **device page** contains settings specific to that unit, its lights and its screen.
+- **Audio** contains the mixer, equalizers and microphone controls. Pass onboard headset EQ as regular settings (`Setting::EqualiserBand`). The hub automatically moves those controls to Audio.
+- **Settings** covers the engine, permissions and data transfer. Set `Integration::startup` to get a startup switch.
+- When a brand editor complements existing settings, use `Editor::joins` to specify the topic. This keeps the OLED layout and brightness together, for example.
 
-## Baterie
+## Batteries
 
-Podaj poziom w `Settings::battery_percent`, a w `Settings::charging` to, czy urządzenie się ładuje (`None`, gdy tego nie mówi). W polu `batteries` stałej `Integration` wystarczy wtedy lista urządzeń:
+Set `Settings::battery_percent` and `Settings::charging`. Use `None` for unknown charging status. Then supply a device list through `Integration`'s `batteries` field.
 
 ```rust
 batteries: Some(|_| Box::new(|| ngine_ui::ask_batteries(connected()))),
 ```
 
-- Pasek okna, ikony obok zegara i powiadomienia powstają z tego same.
-- Hub pyta co minutę. Gdy zwykły odczyt jest długi, dodaj krótszy w `Connection::battery`.
-- Marka z własnym silnikiem zwraca gotowe `Reading` z jego stanu i nie uruchamia go tylko po to.
-- `instance` ma być taki sam jak w `detect`. Dzięki temu kliknięcie baterii otwiera właściwą stronę.
+- The hub builds the title bar indicators, tray icons and alerts from these readings.
+- It polls every minute. For devices with slow full reads, implement a faster `Connection::battery`.
+- If the brand runs an engine, return a `Reading` from its current state. Avoid starting it just for a battery reading.
+- Match `instance` to the key returned by `detect` so clicking an indicator opens the correct page.
 
-## Miejsca na rysunku
+## Positions on the illustration
 
-Położenie wynika z nazwy, więc integracja nie podaje współrzędnych przycisków.
+The hub derives positions from names. Integrations can omit button coordinates.
 
-- Przyciski myszy nazywaj wariantami `MouseButton`. `Extra(n)` dostaje tylko numer pod rysunkiem.
-- Strefy świateł nazywaj wariantami `LightZone`.
-- Klawiatura z diodą pod każdym klawiszem to `Shape::Keys`. Inny układ to `Shape::board` z rozmiarem w klawiszach. Gdy wiesz, nad którą diodą leży klawisz, dodaj `Spot::under(kod HID)`.
-- Punkt zadziałania, poziomy DPI i pasma korektora stają się wykresem, jeśli mają wartość `Input::Range`.
+- Use `MouseButton` variants for mouse buttons. `Extra(n)` appears as a number below the picture.
+- Use `LightZone` variants for lighting zones.
+- Use `Shape::Keys` for per-key lighting. For other layouts, use `Shape::board` with dimensions in key units. Add `Spot::under(HID_code)` if you know which key covers an LED.
+- Use `Input::Range` for actuation points, DPI stages and EQ bands to display them as graphs.
 
-## Własna grafika modelu
+## Model-specific artwork
 
-Każdy rodzaj urządzenia ma wspólny rysunek. Marka może go podmienić dla wybranych modeli w polu `artwork` stałej `Integration`. Zmienia się tylko obraz i miejsca na nim. Podpisy, kolory na żywo, klikanie i malowanie zostają wspólne.
+Each device kind has a default illustration. Set `Integration`'s `artwork` field to override the picture and positions for selected models. The hub continues to handle labels, live colors, clicks and painting.
 
 ```rust
 Artwork::new(
@@ -61,28 +61,28 @@ Artwork::new(
 .zones(&[(LightZone::Logo, Place::right(0.5, 0.903))])
 ```
 
-- `models` porównuje całe słowa nazwy, więc „Rival 5” nie pasuje do „Rival 500”. Przy kilku trafieniach wygrywa dłuższa nazwa.
-- Obraz to `Picture::Svg`, `Picture::Png` albo `Picture::Drawn`, czyli funkcja, która sama rysuje urządzenie i dostaje aktualne kolory diod. SVG musi mieć w nagłówku `width`, `height` i `viewBox`.
-- `Place::left` i `Place::right` prowadzą linię do podpisu z tej strony, `Place::inside` kładzie mały kafelek na rysunku. Położenie to część szerokości i wysokości obrazu.
-- `buttons`, `zones` i `parts` podaj tylko tam, gdzie zwykłe miejsce nie pasuje. Strefa bez nazwy to `LightZone::Extra` z numerem od 1. Przycisku, którego położenia nie znasz, nie zgaduj: dostanie numer pod rysunkiem.
-- Na klawiaturze obraz jest obudową. `keys` mówi, gdzie zaczyna się blok klawiszy i ile ma kolumn, a klawisze rysuje program.
-- Rysuj urządzenie bez świecących diod: kanał światła ma wyglądać jak zgaszony klosz, bo kolory nakłada program. Światło pada z lewej u góry, a tworzywa są grafitowe, bez niebieskiego odcienia. Bez tekstu, czcionek i znaków producenta. Obejrzyj wynik przy wysokości 300 i 64 pikseli na tle `#16181d`.
-- Wspólne rysunki leżą w `core/ui/art`, a ich diody dorysowuje `device_art.rs`. Proporcje pliku muszą się zgadzać z `dimensions`.
-- Dodawaj wyłącznie rysunki, które wolno rozpowszechniać. Zdjęcia i grafiki producenta zwykle tego nie dopuszczają.
+- `models` matches whole words. “Rival 5” cannot match “Rival 500”. The longest matching name wins.
+- Choose `Picture::Svg`, `Picture::Png` or `Picture::Drawn`, a drawing function that receives current LED colors. An SVG needs `width`, `height` and `viewBox` in its header.
+- `Place::left` and `Place::right` draw a line to the label on that side. `Place::inside` puts a small tile on the image. Coordinates are fractions of image width and height.
+- Set `buttons`, `zones` and `parts` only to override defaults. Use `LightZone::Extra` numbered from 1 for unnamed zones. Leave unknown button locations unspecified to show numbers below the image.
+- For keyboards, draw the enclosure. `keys` identifies the start and column count of the key block. The hub draws the keys.
+- Show LEDs unlit so the hub can overlay colors. Use light from the upper left and graphite plastics without a blue tint. Omit text, fonts and logos. Review the result at heights of 300 and 64 pixels against `#16181d`.
+- Shared artwork lives in `core/ui/art`. `device_art.rs` overlays LEDs. Match the image aspect ratio to `dimensions`.
+- Only contribute artwork you can redistribute. Manufacturer photos and images usually carry restrictions.
 
-Przykłady: [SteelSeries](../integrations/steel/panel/src/art.rs), [Logitech](../integrations/life/panel/src/art.rs), [HyperX](../integrations/hyper/src/art.rs).
+See [SteelSeries](../integrations/steel/panel/src/art.rs), [Logitech](../integrations/life/panel/src/art.rs) and [HyperX](../integrations/hyper/src/art.rs) for examples.
 
-## Światła na żywo
+## Live lighting
 
-- Efekty liczy `lights::Renderer`, a wybrany wygląd trzyma `lights.json`. Integracja niczego tu nie zapisuje.
-- Kolory nadają kolejno: gra, wspólne RGB, własny efekt, a na końcu samo urządzenie.
-- Każdą wysłaną klatkę publikuje `live::Publisher`. Stąd podgląd pokazuje dokładnie to, co dostaje sprzęt.
-- Do kolorów na żywo wolno użyć tylko poleceń, które nie zapisują pamięci. Jeśli model takich nie ma, zostaw `lights: None`. Panel pokaże wtedy efekty zapisane w urządzeniu. Gdy model przyjmuje kolor tylko z zapisem w pamięci, ustaw `Lights.still`: strona zaproponuje wyłącznie efekty bez ruchu.
-- `shared_rgb: false` przy modelu z diodami oznacza, że świeci tylko własnym efektem. Użyj tego, gdy sterowanie odbiera urządzeniu część przycisków.
-- Wygląd ze starszej wersji przenosi `lights::adopt`. Nie zastąpi nowszego wyboru użytkownika.
+- `lights::Renderer` computes effects. `lights.json` stores the selected look. The integration does not write that file.
+- Color sources in descending priority are game, Shared RGB, local effect and device firmware.
+- `live::Publisher` publishes each frame sent to the hardware so the preview matches the output.
+- Live output must use commands that leave persistent memory untouched. Without such commands, use `lights: None` to show onboard effects. For models that require a persistent write to change color, `Lights.still` limits the panel to static effects.
+- `shared_rgb: false` restricts a model with LEDs to local effects. Use this when external control disables some of its buttons.
+- `lights::adopt` imports a previous version's look while preserving newer choices.
 
-## Uczciwy stan
+## Report state accurately
 
-- `Origin::Device` oznacza odczyt z urządzenia, `Remembered` ostatni zapis programu, a `Assumed` wartości początkowe.
-- `Storage` mówi, czy zapis przetrwa odłączenie.
-- Model bez potwierdzonego protokołu zgłoś bez `connection`. Program go rozpozna i niczego do niego nie wyśle.
+- `Origin::Device` indicates a hardware read, `Remembered` the app's last write and `Assumed` initial values.
+- `Storage` indicates whether settings survive disconnection.
+- Report models with unconfirmed protocols without `connection`. The hub shows them without issuing commands.

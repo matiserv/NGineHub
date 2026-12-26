@@ -9,6 +9,7 @@ const PREFIX: &str = "msi mystic light ";
 /// Jeden numer USB wielu nowych płyt. Zanim OpenRGB sprawdzi nazwę płyty,
 /// wysyła jej pusty raport, więc nieznanej nie wolno mu nawet pokazać.
 const SHARED: (u16, u16) = (0x0db0, 0x0076);
+#[cfg(any(windows, test))]
 const SHARED_DETECTORS: [&str; 2] = ["common", "x870"];
 
 /// W OpenRGB za przełącznikiem ENABLE_UNTESTED_MYSTIC_LIGHT, domyślnie
@@ -113,6 +114,7 @@ impl Board {
     }
 
     /// Pozostałych detektorów ten warunek nie dotyczy.
+    #[cfg(any(windows, test))]
     pub fn allows(self, detector: &str) -> bool {
         match detector.to_ascii_lowercase().strip_prefix(PREFIX) {
             Some(board) if SHARED_DETECTORS.contains(&board) => self.shared,

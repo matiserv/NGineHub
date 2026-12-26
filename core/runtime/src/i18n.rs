@@ -44,10 +44,7 @@ impl Language {
 }
 
 fn file() -> io::Result<PathBuf> {
-    let dir = std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .ok_or(io::ErrorKind::NotFound)?;
-    Ok(dir.join("NGineHub").join("language.txt"))
+    Ok(ngine_platform::data_dir()?.join("language.txt"))
 }
 
 fn selected() -> &'static AtomicU8 {

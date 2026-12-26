@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+ngine-platform.workspace = true
 ngine-core.workspace = true
 anyhow.workspace = true
 gpui.workspace = true
@@ -14,6 +15,11 @@ serde_json.workspace = true
 tempfile = "3"
 image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png"] }
 async-channel.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gpui_platform = { workspace = true, features = ["wayland", "x11"] }
+
+[target.'cfg(windows)'.dependencies]
 tray-icon.workspace = true
 raw-window-handle = "0.6"
 windows = { workspace = true, features = [

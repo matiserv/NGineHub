@@ -3,6 +3,8 @@
 
 mod detect;
 
+pub use detect::usb_models;
+
 use ngine_core::{adapters::HardwareSnapshot, openrgb::Family, t};
 use ngine_ui::{
     DetectedDevice, DeviceKind, Integration, RgbSupport,

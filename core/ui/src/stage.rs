@@ -182,6 +182,7 @@ pub enum Part {
 }
 
 impl Part {
+    #[cfg(windows)]
     pub(crate) fn from_name(name: &str) -> Option<Self> {
         Some(match name {
             "headband" => Self::Headband,

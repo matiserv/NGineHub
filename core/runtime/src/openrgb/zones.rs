@@ -2,11 +2,12 @@
 //! https://openrgb.org/resize.html
 //! W prywatnym serwerze odtwarzamy wyłącznie liczby LED przypisane przez
 //! użytkownika do tego samego modelu, portu USB i złącza.
-use super::{
-    Client, Controller, Data, Endpoint, MAX_CONTROLLERS, MAX_LEDS, MAX_PACKET, discover_at,
-    invalid, parse_controller,
-};
+#[cfg(windows)]
+use super::{Client, Endpoint, MAX_LEDS, discover_at};
+#[cfg(any(windows, test))]
+use super::{Controller, Data, MAX_CONTROLLERS, MAX_PACKET, invalid, parse_controller};
 use serde::Deserialize;
+#[cfg(any(windows, test))]
 use std::{
     fs::File,
     io::{self, Read},
@@ -23,6 +24,7 @@ const IDS: [(u16, u16); 5] = [
 ];
 
 /// Kontroler ze złączami ARGB, których długość zna tylko użytkownik.
+#[cfg(any(windows, test))]
 struct Model {
     kind: u32,
     vendor: &'static str,
@@ -30,11 +32,15 @@ struct Model {
     headers: &'static [&'static str],
 }
 
+#[cfg(any(windows, test))]
 const MOTHERBOARD: u32 = 0;
+#[cfg(any(windows, test))]
 const LED_STRIP: u32 = 4;
 /// Płyty MSI mają numer produktu równy numerowi modelu, jest ich ponad sto.
+#[cfg(any(windows, test))]
 const ANY_PRODUCT: u16 = 0;
 
+#[cfg(any(windows, test))]
 const MODELS: [Model; 4] = [
     Model {
         kind: MOTHERBOARD,
@@ -76,6 +82,7 @@ const MODELS: [Model; 4] = [
     },
 ];
 
+#[cfg(any(windows, test))]
 impl Model {
     fn has_usb(&self, (vid, pid): (u16, u16)) -> bool {
         self.usb
@@ -97,6 +104,7 @@ impl Model {
     }
 }
 
+#[cfg(any(windows, test))]
 const FUSION_HEADERS: [&str; 11] = [
     "D_LED",
     "D_LED1",
@@ -120,6 +128,7 @@ pub fn has_usb_rgb_board(usb: &[crate::adapters::UsbInstance]) -> bool {
     usb.iter().any(|u| IDS.contains(&(u.vid, u.pid)))
 }
 
+#[cfg(any(windows, test))]
 fn usb_id(path: &str) -> Option<(u16, u16)> {
     path.split(['\\', '#'])
         .find_map(crate::adapters::usb_model_id)
@@ -146,6 +155,7 @@ impl Zone {
     }
 }
 
+#[cfg(any(windows, test))]
 #[derive(Deserialize)]
 struct Board {
     name: String,
@@ -156,6 +166,7 @@ struct Board {
     zones: Vec<Zone>,
 }
 
+#[cfg(any(windows, test))]
 impl Board {
     fn model(&self) -> Option<&'static Model> {
         let id = usb_id(&self.location)?;
@@ -191,6 +202,7 @@ impl Board {
     }
 }
 
+#[cfg(any(windows, test))]
 fn read_limited(path: &Path) -> io::Result<Vec<u8>> {
     let mut bytes = vec![];
     File::open(path)?
@@ -202,6 +214,7 @@ fn read_limited(path: &Path) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
+#[cfg(any(windows, test))]
 fn legacy(bytes: &[u8]) -> io::Result<Vec<Board>> {
     let mut data = Data(bytes);
     if data.take(16)? != b"OPENRGB_PROFILE\0" {
@@ -234,6 +247,7 @@ fn legacy(bytes: &[u8]) -> io::Result<Vec<Board>> {
     Ok(boards)
 }
 
+#[cfg(any(windows, test))]
 fn saved(root: &Path) -> io::Result<Vec<Board>> {
     match read_limited(&root.join("Configuration.json")) {
         Ok(bytes) => {
@@ -258,6 +272,7 @@ fn saved(root: &Path) -> io::Result<Vec<Board>> {
 
 /// Tylko dla procesu zarządzanego przez NGineHub. ResizeZone zapisuje zmiany
 /// w katalogu konfiguracji serwera, więc nigdy nie wywołujemy go na porcie 6742.
+#[cfg(windows)]
 pub(super) fn restore_private_sizes(endpoint: Endpoint) -> io::Result<()> {
     let Some(app_data) = std::env::var_os("APPDATA") else {
         return Ok(());

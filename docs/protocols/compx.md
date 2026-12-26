@@ -1,72 +1,72 @@
-# Myszy na elektronice Compx
+# Mice with Compx controllers
 
-Z tego protokołu korzysta Zircon XIII w [GeneNgine](../review-genesis.md), a tę samą mapę pamięci mają też myszy Dark Project, Lamzu, Pulsar, Endgame Gear WE ([AimNgine](../review-aim.md)) i Endorfy LIV Plus ([EndoNgine](../review-endorfy.md)). Kod jest w [compx.rs](../../core/runtime/src/protocols/compx.rs).
+Zircon XIII uses this protocol in [GeneNgine](../review-genesis.md), and the same memory map is used by Dark Project, Lamzu, Pulsar, Endgame Gear WE ([AimNgine](../review-aim.md)), and Endorfy LIV Plus ([EndoNgine](../review-endorfy.md)) mice. The code is in [compx.rs](../../core/runtime/src/protocols/compx.rs).
 
-Opis powstał na podstawie projektu [zircon](https://github.com/Made47/zircon) (MIT), którego autor sprawdził go na Zirconie XIII. Nazwy poleceń uzupełnia [compx-mouse-tool](https://github.com/commitblyat/compx-mouse-tool). My nie sprawdziliśmy go na fizycznej myszy.
+The description was created based on the [zircon](https://github.com/Made47/zircon) (MIT) project, which its author tested on Zircon XIII. Command names are supplemented by [compx-mouse-tool](https://github.com/commitblyat/compx-mouse-tool). We did not test it on a physical mouse.
 
-## Rozpoznanie
+## Recognition
 
-Te same numery USB mają myszy wielu marek, m.in. Pulsar, Lamzu, Redragon i AJAZZ. Dlatego mysz musi najpierw podać parę CID i MID zgodną z katalogiem. Do obcej wysyłamy tylko pytania o połączenie i o te numery, a jej pamięci nie czytamy.
+Mice from many brands, including Pulsar, Lamzu, Redragon, and AJAZZ, use the same USB IDs. Therefore, the mouse must first provide a CID and MID pair matching the catalog. For unrelated devices, the integration checks only the connection and IDs without reading memory.
 
-Wyjątkiem są myszy z własnym numerem USB, których CID i MID nikt nie opisał: Endgame Gear WE i Endorfy LIV Plus. Dostają tylko polecenia z ich opisu, czyli `04`, `07` i `08`.
+The exception is mice with their own USB IDs whose CID and MID have not been described: Endgame Gear WE and Endorfy LIV Plus. They only receive commands from their description, namely `04`, `07`, and `08`.
 
-## Ramka
+## Frame
 
-Ramka ma 17 bajtów: `08 polecenie 00 adres(2) długość dane(10) suma`. Suma to `55` minus wszystkie poprzednie bajty. W odpowiedzi trzeci bajt podaje stan, a zero oznacza powodzenie.
+The frame has 17 bytes: `08 command 00 address(2) length data(10) checksum`. The checksum is `55` minus all preceding bytes. In the response, the third byte provides the status, and zero indicates success.
 
-| Odmiana | Pytanie | Odpowiedź |
+| Variant | Query | Response |
 | --- | --- | --- |
-| `Transport::Feature` | raport Feature `08`, strona `FF02` | raport Input `09`, strona `FF01` |
-| `Transport::Output` | raport Output `08`, strona `FF02` | raport Input `08`, ta sama kolekcja |
+| `Transport::Feature` | Feature report `08`, page `FF02` | Input report `09`, page `FF01` |
+| `Transport::Output` | Output report `08`, page `FF02` | Input report `08`, same collection |
 
-Obie używają interfejsu 1. Gdy pytamy samą baterię, interfejs może być dowolny, a kolekcję wskazuje numer raportu.
+Both use interface 1. When querying the battery itself, the interface can be arbitrary, and the report number identifies the collection.
 
-| Polecenie | Znaczenie |
+| Command | Meaning |
 | --- | --- |
-| `01` | przedstaw się: CID, MID i rodzaj połączenia |
-| `02` | początek i koniec pracy z programem |
-| `03` | czy mysz jest połączona |
-| `04` | bateria: poziom w procentach i znak ładowania |
-| `07`, `08` | zapis i odczyt pamięci, do 10 bajtów |
+| `01` | introduce: CID, MID, and connection type |
+| `02` | start and end work with the app |
+| `03` | is the mouse connected |
+| `04` | battery: level in percent and charging status |
+| `07`, `08` | memory write and read, up to 10 bytes |
 
-## Pamięć
+## Memory
 
-Para to wartość i jej dopełnienie do `55`. Rekord to trzy bajty i suma.
+The pair is a value and its complement to `55`. The record is three bytes plus the checksum.
 
-| Adres | Zawartość |
+| Address | Content |
 | --- | --- |
-| `00` | odpytywanie, para: `1` = 1000 Hz, `2` = 500, `4` = 250, `8` = 125, `10` = 2000, `20` = 4000, `40` = 8000 |
-| `02`, `04` | liczba poziomów DPI i aktywny poziom liczony od zera, pary |
-| `0A` | wysokość odrywania w milimetrach, para |
-| `0C`–`2B` | 8 rekordów DPI |
-| `2C`–`4B` | 8 rekordów z kolorem poziomu |
-| `60`–`9F` | 16 rekordów przycisków |
-| `A0`–`A6` | podświetlenie: efekt, RGB, tempo, jasność, suma |
-| `A9`, `AD`, `AF` | debounce w ms, uśpienie w dziesiątkach sekund, prostowanie ruchu, pary |
-| od `100` | klawisze przypisane przyciskom, po 32 bajty |
+| `00` | polling rate, pair: `1` = 1000 Hz, `2` = 500, `4` = 250, `8` = 125, `10` = 2000, `20` = 4000, `40` = 8000 |
+| `02`, `04` | number of DPI levels and active level counted from zero, pair |
+| `0A` | lift-off distance in millimeters, pair |
+| `0C`–`2B` | 8 DPI records |
+| `2C`–`4B` | 8 color level records |
+| `60`–`9F` | 16 button records |
+| `A0`–`A6` | lighting: effect, RGB, speed, brightness, checksum |
+| `A9`, `AD`, `AF` | debounce in ms, sleep in tens of seconds, angle snapping, pairs |
+| from `100` | keys assigned to buttons, every 32 bytes |
 
-Zapis czyta pamięć, zmienia tylko wybrane pola i każde od razu sprawdza odczytem. Na końcu porównuje cały opis. Pole z błędną sumą nie pojawia się w panelu i zostaje bez zmian.
+A write starts by reading memory. The app changes only selected fields and checks each by reading it back immediately. At the end, the entire description is compared. A field with an incorrect checksum does not appear in the panel and remains unchanged.
 
-## Różnice między rodzinami
+## Family differences
 
-Opisuje je `Layout`, a zwykły układ to `Layout::USUAL`.
+The `Layout` describes them, and the usual layout is `Layout::USUAL`.
 
-| Rodzina | Różnica |
+| Family | Difference |
 | --- | --- |
-| Lamzu `25A7` | mysz pomija czas uśpienia, więc go nie pokazujemy |
-| Pulsar `3554` | uśpienie pod adresem `B7`, najwyżej 180 × 10 s; mysz pomija liczbę poziomów DPI i aktywny poziom |
-| Pulsar CrazyLight `3710` | uśpienie pod `AD` i `B7`; DPI co 10 do 10 000, a wyżej co 50 ze znacznikiem `22`; odcięcie `3` = 0,7 mm |
-| Endgame Gear WE | pamięć po 8 bajtów, bez powitania |
-| Endorfy LIV Plus | bez powitania, potwierdzone tylko poziomy DPI, odpytywanie i debounce |
+| Lamzu `25A7` | the mouse skips the sleep time, so we do not show it |
+| Pulsar `3554` | sleep at address `B7`, max 180 × 10 s; the mouse skips the number of DPI levels and the active level |
+| Pulsar CrazyLight `3710` | sleep at `AD` and `B7`; DPI every 10 to 10 000, and higher every 50 with marker `22`; lift-off `3` = 0.7 mm |
+| Endgame Gear WE | memory access in groups of 8 bytes, no handshake |
+| Endorfy LIV Plus | no handshake, confirmed only DPI levels, polling rate, and debounce |
 
-Najwyższe odpytywanie Pulsara podaje rodzaj połączenia z odpowiedzi `01`: `1` = 4000 Hz, `3` i `5` = 8000 Hz, `4` = 2000 Hz, inne = 1000 Hz.
+The connection type in response `01` determines the maximum Pulsar polling rate. `1` = 4000 Hz, `3` and `5` = 8000 Hz, `4` = 2000 Hz, others = 1000 Hz.
 
-`CompxBattery` pyta mysz tylko o baterię i niczego nie zapisuje. Używamy go tam, gdzie układu pamięci nikt nie sprawdził.
+`CompxBattery` queries the mouse only for the battery and does not write anything. We use it where the memory layout has not been tested.
 
-## Czego integracja nie wysyła
+## Excluded commands
 
-Kody `05`, `09`, `0D` i `13` służą do parowania, kasowania pamięci i aktualizacji oprogramowania. W kodzie nie ma sposobu, żeby je wysłać. Nie zapisujemy też makr ani serii kliknięć.
+Codes `05`, `09`, `0D`, and `13` are for pairing, memory clearing, and firmware updates. The code does not have a way to send them. We also do not write macros or click sequences.
 
-## Trwałość
+## Persistence
 
-Ustawienia leżą w pamięci EEPROM pod adresami, które można odczytać ponownie.
+Settings are in the EEPROM memory at addresses that can be read again.

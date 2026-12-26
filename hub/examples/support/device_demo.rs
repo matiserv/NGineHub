@@ -6,14 +6,14 @@ use gpui::{AnyView, App};
 use ngine_core::{
     config::Rgb,
     device::{
-        Battery, Choice, Connection, Error, Input, LightZone, MouseButton, Origin, Profiles,
-        Setting, Settings, SnapPair, Storage, Unit,
+        Choice, Connection, Error, Input, LightZone, MouseButton, Origin, Profiles, Setting,
+        Settings, SnapPair, Storage, Unit,
     },
     layout::Element,
     lights::{Shape, Spot},
 };
 use ngine_ui::{
-    DetectedDevice, DeviceKind, Integration, Reading,
+    DetectedDevice, DeviceKind, Integration,
     device_panel::{self, Device, Lights},
 };
 
@@ -365,7 +365,10 @@ pub fn mount(integration: &'static Integration, category: Option<&str>, cx: &mut
 }
 
 /// Trzy poziomy, żeby na pasku było widać każdy kolor.
-pub fn batteries() -> Vec<Reading> {
+#[cfg(windows)]
+pub fn batteries() -> Vec<ngine_ui::Reading> {
+    use ngine_core::device::Battery;
+    use ngine_ui::Reading;
     let reading = |kind, name: &str, percent, charging| Reading {
         kind,
         name: name.into(),

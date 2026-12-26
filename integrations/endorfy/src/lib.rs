@@ -54,6 +54,15 @@ pub const INTEGRATION: Integration = Integration {
     isolated: || false,
 };
 
+pub fn usb_models() -> impl Iterator<Item = ngine_ui::catalogue::UsbModel> {
+    use ngine_ui::catalogue::UsbModel;
+
+    catalog::MODELS
+        .iter()
+        .filter(|m| !matches!(m.driver, Driver::RecognisedOnly(_)))
+        .map(|m| UsbModel::new(m.vid, m.pid))
+}
+
 /// Modele do listy w `checked.md`. Kabel i odbiornik to jeden wpis.
 pub fn catalogue() -> Vec<Listed> {
     let mut names = Vec::new();

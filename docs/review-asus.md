@@ -1,104 +1,104 @@
-# AsuNgine na Windows
+# AsuNgine on Windows
 
-AsuNgine odczytuje i zmienia ustawienia myszy, klawiatur i słuchawek ASUS, ROG i TUF Gaming. Podzespoły i akcesoria podświetla przez prywatną sesję OpenRGB.
+AsuNgine reads and changes settings for ASUS, ROG, and TUF Gaming mice, keyboards, and headsets. It controls lighting for components and accessories via a private OpenRGB session.
 
-Działanie peryferiów sprawdziliśmy tylko na urządzeniach udawanych w testach. Nie mieliśmy żadnego fizycznego egzemplarza.
+Tests used simulated devices. We have no results from physical peripherals.
 
-## Peryferia
+## Peripherals
 
-| Rodzaj | Z ustawieniami | Tylko rozpoznawane | Gdzie zostają zmiany |
+| Type | With settings | Detection only | Where or how long changes persist |
 | --- | ---: | ---: | --- |
-| Myszy | 54 | 5 | w pamięci myszy, w aktywnym profilu |
-| Klawiatury | 43 | 8 | w pamięci klawiatury, w aktywnym profilu |
-| Słuchawki | 8 | 7 | do odłączenia zasilania |
-| Soundbar Gjallar | 1 | 0 | do odłączenia zasilania |
+| Mice | 54 | 5 | in mouse memory, in active profile |
+| Keyboards | 43 | 8 | in keyboard memory, in active profile |
+| Headsets | 8 | 7 | until power is disconnected |
+| Gjallar Soundbar | 1 | 0 | until power is disconnected |
 
-Nazwy i numery USB są w katalogu [myszy](../integrations/asus/src/catalog/mice.rs), [klawiatur](../integrations/asus/src/catalog/keyboards.rs) i [słuchawek](../integrations/asus/src/catalog/headsets.rs). Wszystkie rozmawiają podobnie, co opisuje [link.rs](../integrations/asus/src/protocols/link.rs).
+See the model names and USB IDs in the catalogs for [mice](../integrations/asus/src/catalog/mice.rs), [keyboards](../integrations/asus/src/catalog/keyboards.rs), and [headsets](../integrations/asus/src/catalog/headsets.rs). All communicate similarly, as described in [link.rs](../integrations/asus/src/protocols/link.rs).
 
-### Myszy
+### Mice
 
-Zależnie od modelu ustawisz poziomy DPI i ich kolory, osobną oś pionową, liczbę poziomów, odpytywanie, wysokość podniesienia, debounce, prostowanie linii, światło, przyciski, uśpienie i ostrzeżenie o baterii. Panel przełącza też profile.
+Depending on the model, you can set DPI levels and their colors, a separate vertical axis, number of levels, polling rate, lift-off distance, debounce, angle snapping, lighting, buttons, sleep, and battery warning. The panel also switches profiles.
 
-### Klawiatury
+### Keyboards
 
-- Modele opisane na stronie ASUS podają cały efekt. Drugi kolor i tło zostają bez zmian.
-- Modele znane tylko z G-Helpera podają sam numer efektu. Kolor, jasność i tempo mają w panelu oznaczenie, że klawiatura ich nie zgłasza.
-- Klawisze zmienisz tylko w modelach mechanicznych ze strony ASUS.
-- Punkt zadziałania, Rapid Trigger i martwe strefy mają Falchion Ace 75 HE, Falcata i TX75 Analog. Dla innych magnetycznych klawiatur nie znamy bezpiecznych zakresów.
-- Odpytywanie ma tylko Azoth Extreme, a jasność ekranu rodzina Azoth z ekranem OLED.
+- Models described on the ASUS page provide the entire effect. The second color and background remain unchanged.
+- Models known only from G-Helper provide only the effect number. The color, brightness, and speed have an indicator in the panel that the keyboard does not report them.
+- You can only change keys in mechanical models from the ASUS page.
+- Actuation point, Rapid Trigger, and dead zones are available for Falchion Ace 75 HE, Falcata, and TX75 Analog. For other magnetic keyboards, we do not know safe ranges.
+- Polling rate is only available for Azoth Extreme, and screen brightness for the Azoth family with OLED screens.
 
-### Odbiornik ROG Omni
+### ROG Omni Receiver
 
-Odbiornik `0B05:1ACE` obsługuje naraz mysz i klawiaturę, więc program pokazuje dwa panele. Nazwę modelu bierze z listy sparowanych urządzeń przy pierwszym odczycie.
+The receiver `0B05:1ACE` handles both a mouse and a keyboard simultaneously, so the app displays two panels. The model name is taken from the list of paired devices upon the first read.
 
-- Gdy sparowane jest jedno urządzenie, drugi panel mówi, że nic z nim nie jest sparowane. Bez rozmowy z odbiornikiem nie da się tego wiedzieć wcześniej.
-- Dwóch myszy na jednym odbiorniku nie da się rozróżnić po modelu, więc program żadnej nie zmienia.
-- Odbiornik 8K `0B05:1AD0` używa tej samej listy. Strona ASUS obsługuje go tym samym kodem, ale żaden zapis rozmowy tego nie potwierdza.
-- OpenRGB 1.1 nie zna odbiornika Omni. Światło ustawisz tylko w panelu urządzenia.
+- If one device is paired, the second panel indicates nothing is paired with it. This cannot be known without communicating with the receiver.
+- Two mice on one receiver cannot be distinguished by model, so the app does not change any.
+- The 8K receiver `0B05:1AD0` uses the same list. The ASUS page supports it with the same code, but no captured traffic confirms this.
+- OpenRGB 1.1 does not know the Omni receiver. Lighting can only be set in the device panel.
 
-### Słuchawki
+### Headsets
 
-Delta II i Pelta to pierwsza generacja, a Delta II X, Pelta Core, Cetra i Gjallar druga. To samo polecenie ustawia w jednej opóźnienie, a w drugiej kasuje ustawienia. Dlatego generację wybiera dokładny numer USB, nigdy próba.
+Delta II and Pelta are the first generation, and Delta II X, Pelta Core, Cetra, and Gjallar are the second. The same command sets a delay in one and clears settings in the other. The hub identifies the generation by exact USB ID without probing.
 
-Żadne źródło nie podaje polecenia trwałego zapisu, więc panel obiecuje ustawienia tylko do odłączenia zasilania.
+No source provides a persistent write command, so the panel assumes settings last only until power is disconnected.
 
-## Zapis
+## Saving settings
 
-Program czyta ustawienia, wysyła różnice, czyta je ponownie i dopiero po zgodnym odczycie wysyła jedno polecenie zapisu. Jeśli w międzyczasie coś się zmieniło albo za odbiornikiem jest inny model, niczego nie wysyła.
+The app reads settings, sends differences, reads them again, and commits once after verifying the readback. If something changes in the meantime or a different model is behind the receiver, nothing is sent.
 
-Lista możliwych poleceń jest zamknięta w [command.rs](../integrations/asus/src/protocols/command.rs). Nie ma w niej kasowania ustawień, kalibracji, parowania, restartu ani aktualizacji oprogramowania, a testy sprawdzają to dla wszystkich wartości. Numerów, które ASUS oznacza jako niezdefiniowane, w tym bootloaderów, program nie otwiera i nie pokazuje.
+The list of possible commands is contained in [command.rs](../integrations/asus/src/protocols/command.rs). It does not include setting clearing, calibration, pairing, restart, or firmware updates. Tests check these for all values. The app does not open or display numbers marked as undefined by ASUS, including bootloaders.
 
-## Gdzie źródła się różnią
+## Where sources differ
 
-| Sprawa | Co robimy |
+| Issue | What we do |
 | --- | --- |
-| Przelicznik DPI w Gladius II, Strix Impact II, Strix Impact II Wireless, Chakram X i TUF M4 Air | nie pokazujemy DPI |
-| Odpytywanie w ROG Pugio | nie pokazujemy, bo zapis mógłby trafić w prostowanie linii |
-| Wysokość podniesienia „wysoka” ma numer 1 albo 2 | wysyłamy 1, a 2 pokazujemy jako „Inne” |
-| Wysokość podniesienia po wybraniu podkładki | nie pokazujemy, bo zapis skasowałby dopasowanie |
-| Wysokość podniesienia w myszach 60 000 i 65 000 DPI | nie pokazujemy, bo to samo polecenie zaczyna w innych kalibrację |
-| Ostrzeżenie o baterii w klawiaturach z G-Helpera | nie pokazujemy, bo ASUS używa innego polecenia |
-| Numer ostatniego profilu klawiatury | zero tylko w modelach z G-Helpera, a wynik sprawdza odczyt |
-| Boczne przyciski Spatha X | nie pokazujemy |
+| DPI converter in Gladius II, Strix Impact II, Strix Impact II Wireless, Chakram X, and TUF M4 Air | we do not show DPI |
+| Polling rate in ROG Pugio | hidden because the write could affect angle snapping |
+| "High" lift-off distance has number 1 or 2 | we send 1, and show 2 as "Other" |
+| Lift-off distance after selecting a mouse pad | hidden because the write would cancel the match |
+| Lift-off distance in 60 000 and 65 000 DPI mice | hidden because the same command starts a different calibration |
+| Battery warning in G-Helper keyboards | hidden because ASUS uses a different command |
+| Last keyboard profile number | use zero only for G-Helper models and verify by reading back |
+| Spatha X side buttons | we do not show |
 
-## Czego nie ma
+## Unsupported features
 
-- 8000 Hz w myszach. ASUS wyłącza wtedy Motion Sync, a panel go nie pokazuje. Wartość ustawiona wcześniej zostaje na liście.
-- Motion Sync, obrotu sensora, trybu stref, kalibracji podkładki, makr i kolorów pojedynczych klawiszy.
-- Ustawień przełączników w Azoth II, Azoth 96 HE, Falchion Ace HFX i nowszych Falchion Ace HE.
-- Korektora i tłumienia hałasu w drugiej generacji słuchawek. Nie wiadomo, które gotowe profile wolno nadpisać.
-- Kierunku efektów klawiatur, obrazów na ekranach OLED i osobnych kolorów stref myszy. Światło myszy ustawia się jednakowo we wszystkich strefach.
-- Ustawień przez Bluetooth. Urządzenie nie pokazuje wtedy potrzebnej kolekcji HID.
+- 8000 Hz in mice. ASUS then disables Motion Sync, and the panel does not show it. The previously set value remains on the list.
+- Motion Sync, sensor rotation, zone mode, mouse pad calibration, macros, and single-key color settings.
+- Switch settings in Azoth II, Azoth 96 HE, Falchion Ace HFX, and newer Falchion Ace HE.
+- Equalizer and noise suppression in the second generation of headsets. We do not know which preset profiles can be overwritten.
+- Keyboard effect direction, OLED screen images, and individual mouse zone colors. Mouse lighting is set the same way in all zones.
+- Bluetooth settings. The device does not show the required HID collection.
 
-## Tylko rozpoznawane
+## Detection only
 
-| Model | Powód |
+| Model | Reason |
 | --- | --- |
-| ROG Spatha, Strix Evolve, GX860 Buzzard, ASUS MD200 | inny albo sprzecznie opisany protokół |
-| Gladius II Wireless na kablu i Strix Impact II GUNDAM | dwa różne modele mają numer `189E` |
-| Strix Scope, Scope TKL, Scope TKL PNK, Scope NX Wireless Deluxe, Claymore, TUF K5 i K7, Sagaris GK1100 | znane jest tylko światło, które obsługuje OpenRGB |
-| Kithara, Clavis, Delta S, Cetra RGB, Cetra SpeedNova, Strix Go 2.4, etui Cetra II | nikt nie opisał ustawień |
+| ROG Spatha, Strix Evolve, GX860 Buzzard, ASUS MD200 | different or conflicting protocol |
+| Gladius II Wireless over cable and Strix Impact II GUNDAM | two different models have the number `189E` |
+| Strix Scope, Scope TKL, Scope TKL PNK, Scope NX Wireless Deluxe, Claymore, TUF K5 and K7, Sagaris GK1100 | only the light supported by OpenRGB is known |
+| Kithara, Clavis, Delta S, Cetra RGB, Cetra SpeedNova, Strix Go 2.4, Cetra II case | no one described the settings |
 
-TUF K1 ma tylko profile, bo jego pięć stref światła używa innego układu danych. ROG Strix Claw nie należy do katalogu peryferiów, bo ma numer innego producenta, `195D`.
+TUF K1 only has profiles because its five lighting zones use a different data layout. ROG Strix Claw is not in the peripheral catalog because it has a different vendor ID, `195D`.
 
-## Podzespoły
+## Components
 
-Płyty główne, karty graficzne, chłodzenia, podkładki Balteus, stojaki Throne i monitory podświetla [prywatna sesja OpenRGB](rgb.md). Efekt zapiszesz w pamięci sprzętu, jeśli jego sterownik to obsługuje. Filtr włącza 297 z 305 detektorów ASUS.
+Motherboards, graphics cards, coolers, Balteus mouse pads, Throne stands, and illuminated monitors are lit in the [OpenRGB private session](rgb.md). You save the effect to onboard memory if its driver supports it. The filter includes 297 of 305 ASUS detectors.
 
-| Pozostaje wyłączone | Powód |
+| Remains Disabled | Reason |
 | --- | --- |
-| Płyty z podświetleniem tylko na magistrali SMBus | na tej samej magistrali są czujniki i pamięci RAM, a detektor działa także na płytach innych marek |
-| Klawiatury laptopów, TUF Laptop, Strix SCAR, ROG Ally | wbudowanego urządzenia nie da się odłączyć, gdy przestanie odpowiadać |
-| Obudowa dysku ROG Arion | światło ustawia się tą samą drogą, którą płyną dane |
+| Boards with lighting only on the SMBus | sensors and RAM are on the same bus, and the detector also works on boards from other brands |
+| Laptop keyboards, TUF Laptop, Strix SCAR, ROG Ally | the built-in device cannot be disconnected when it stops responding |
+| ROG Arion drive enclosure | lighting commands share the storage data path |
 
-Monitory i chłodzenia widać tylko w podświetleniu AsuNgine, bo hub nie ma dla nich osobnej kategorii.
+Monitors and coolers are visible only in AsuNgine lighting because the hub does not have a separate category for them.
 
-## Źródła
+## Sources
 
-- [Gear Link](https://gearlink.asus.com/en), publiczny konfigurator ASUS. Pochodzą z niego nazwy, numery, zakresy i polecenia najnowszych modeli. Kodu nie kopiowaliśmy.
-- [G-Helper](https://github.com/seerge/g-helper), GPL-3.0. Fakty o starszych myszach i klawiaturach, bez kopiowania kodu.
-- [OpenRGB 1.1](https://codeberg.org/OpenRGB/OpenRGB), GPL-2.0. Lista podświetlanych numerów i układ danych światła, bez kopiowania kodu.
-- [libratbag](https://github.com/libratbag/libratbag) i [ratbag-python](https://github.com/kyokenn/ratbag-python), MIT. Układ pól myszy.
-- [squire-gear](https://github.com/phifogg/squire-gear), MIT, oraz [omni-control](https://github.com/wxtry/omni-control), MIT i Apache-2.0. Zapisy rozmów z odbiornikiem Omni, Azoth Extreme i Keris II Origin.
+- [Gear Link](https://gearlink.asus.com/en), public ASUS configurator. Names, numbers, ranges, and commands for the latest models originate from it. We did not copy the code.
+- [G-Helper](https://github.com/seerge/g-helper), GPL-3.0. Facts about older mice and keyboards, without copying the code.
+- [OpenRGB 1.1](https://codeberg.org/OpenRGB/OpenRGB), GPL-2.0. Supported IDs and lighting data layouts, without copying the code.
+- [libratbag](https://github.com/libratbag/libratbag) and [ratbag-python](https://github.com/kyokenn/ratbag-python), MIT. Mouse field layout.
+- [squire-gear](https://github.com/phifogg/squire-gear), MIT, and [omni-control](https://github.com/wxtry/omni-control), MIT and Apache-2.0. Protocol captures from the Omni receiver, Azoth Extreme, and Keris II Origin.
 
-Testy uruchomisz poleceniem `cargo test --locked -p asus --lib`.
+Run `cargo test --locked -p asus --lib`.

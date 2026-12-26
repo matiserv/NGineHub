@@ -499,11 +499,7 @@ fn valid_instance(id: &str, name: &str) -> bool {
 }
 
 fn layout_path() -> io::Result<PathBuf> {
-    let dir = std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
-        .ok_or(io::ErrorKind::NotFound)?;
-    Ok(dir.join("NGineHub").join("layout.json"))
+    Ok(ngine_platform::data_dir()?.join("layout.json"))
 }
 
 // Na dysku zapisujemy nazwy, by zmiana kolejności elementów w UI nie

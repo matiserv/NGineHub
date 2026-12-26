@@ -16,6 +16,18 @@ use ngine_ui::{
     icons::Icon,
 };
 
+pub fn usb_models() -> impl Iterator<Item = ngine_ui::catalogue::UsbModel> {
+    use ngine_ui::catalogue::UsbModel;
+
+    catalog::all().flat_map(|m| {
+        m.cable
+            .iter()
+            .chain(m.radio)
+            .filter(|pid| m.family.is_some() || m.openrgb.contains(pid))
+            .map(|&pid| UsbModel::new(parts::VID, pid))
+    })
+}
+
 const DEVICES: Hardware = Hardware {
     family: Family::Asus,
     read,

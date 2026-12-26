@@ -53,7 +53,7 @@
   "alerts.says.connected": "Podłączono.",
   "alerts.says.disconnected": "Odłączono.",
   "alerts.broken": "Nie można odczytać zapisanych reguł, więc program ich nie zmienia. Sprawdź plik alerts.json w folderze danych NGineHub.",
-  "alerts.failed": "Windows nie pokazał powiadomienia.",
+  "alerts.failed": "Nie udało się wyświetlić powiadomienia.",
   "alerts.title.program": "Zdarzenie z innego programu",
   "alerts.says.program": "Zdarzenie: {}",
   "alerts.event": "Nazwa zdarzenia, np. render_done",

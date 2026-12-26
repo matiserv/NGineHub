@@ -1,219 +1,179 @@
-# Urządzenia Logitech G: co mają i co z tego obejmie LifeNgine
+# Logitech G device capabilities and LifeNgine support
 
-Stan na 25 grudnia 2026. Źródła: pliki G HUB 2026.8 na tym komputerze oraz kod
-OpenLogi, Solaar, libratbag, jądra Linuksa i OpenRGB. Na sprzęcie sprawdzona jest
-tylko kierownica G29. Reszta to wiedza z tych źródeł.
+This inventory dates from December 25, 2026. We checked the G29 on physical hardware. Information on other models comes from local G HUB 2026.8 files and the source code of OpenLogi, Solaar, libratbag, the Linux kernel and OpenRGB.
 
-## Co jaka rodzina oferuje
+## Device families
 
-| Rodzina | Funkcje | Obsługa |
+| Family | Features | Support |
 |---|---|---|
-| Myszy (G203–G903, G502, PRO, PRO X SUPERLIGHT i inne) | DPI, częstotliwość raportów, światła, bateria, przyciski, profile w pamięci | wspólna warstwa HID++, razem z akcjami przycisków i edycją profili w formatach 1–5 |
-| Klawiatury (G213–G915, PRO, PRO X TKL) | światła całe i na klawisz, klawisze G, M i MR, jasność, częstotliwość, tryb gry | wspólna warstwa HID++, razem ze światłami na klawisz i zestawami M1–M3; bez MR, trybu gry i profili w pamięci |
-| Słuchawki G533, G535, G633/635, G733, G933/935, PRO X | podsłuch mikrofonu, korektor, bateria, światła | wspólna warstwa HID++ |
-| Słuchawki PRO X 2, PRO X 3, G522, G325 | bateria, podsłuch, uśpienie, korektor | osobny protokół „Centurion”: bateria, podsłuch i uśpienie, a w G325 także redukcja szumów i ogranicznik głośności; bez korektora |
-| Głośniki G560 | światła | wspólna warstwa HID++ |
-| Kierownice G25, G27, DFGT, G29, G923 PS | zakres 40–900°, diody (G27, G29) | te same komendy co G29 |
-| Kierownice G920, G923 Xbox | zakres, siła przez funkcję 8123 | nazwa i dane z HID++, siła zostaje w sterowniku Logitech |
-| Kierownice PRO, RS50 | zakres do 2700°, moc, tłumienie, filtr | zakres przez funkcję 8138 |
-| G602 | DPI i częstotliwość | wspólna warstwa HID++; numery czujników i listę czułości podaje inaczej niż reszta myszy |
-| G300, G600 | trzy profile w pamięci: DPI, częstotliwość, kolor, przyciski | własne raporty HID, bez HID++ |
-| G5, G9, G9x, G100s, G400, G500, G700, G13, G15, G19, G105, G110, G510, G710+, G35, G330, G430, G930, ASTRO A20 X, A50 | różne | tylko nazwa: protokołu nie znamy albo nie obsługujemy |
-| G435, joysticki, kamery | własne protokoły | nieobjęte |
+| Mice (G203–G903, G502, PRO, PRO X SUPERLIGHT, and others) | DPI, polling rate, lighting, battery, buttons, onboard memory profiles | Shared HID++, along with button actions and profile editing in formats 1–5 |
+| Keyboards (G213–G915, PRO, PRO X TKL) | global and per-key lighting, G, M, and MR keys, brightness, polling rate, game mode | Shared HID++, along with per-key lighting and M1–M3 sets; without MR, game mode, or onboard memory profiles |
+| Headsets G533, G535, G633/635, G733, G933/935, PRO X | sidetone, equalizer, battery, lighting | Shared HID++ |
+| Headsets PRO X 2, PRO X 3, G522, G325 | battery, sidetone, sleep, equalizer | Separate "Centurion" protocol: battery, sidetone, and sleep; G325 also includes noise reduction and volume limiter; without equalizer |
+| Speakers G560 | lighting | Shared HID++ |
+| Steering Wheels G25, G27, DFGT, G29, G923 PS | 40–900° range, LEDs (G27, G29) | same commands as G29 |
+| Steering Wheels G920, G923 Xbox | range, force via function 8123 | name and data from HID++, force remains in the Logitech driver |
+| Steering Wheels PRO, RS50 | up to 2700° range, power, damping, filter | range via function 8138 |
+| G602 | DPI and polling rate | Shared HID++; sensor numbers and sensitivity list are reported differently than other mice |
+| G300, G600 | three onboard memory profiles: DPI, polling rate, color, buttons | proprietary HID reports, without HID++ |
+| G5, G9, G9x, G100s, G400, G500, G700, G13, G15, G19, G105, G110, G510, G710+, G35, G330, G430, G930, ASTRO A20 X, A50 | various | name only, we do not know or do not support the protocol |
+| G435, joysticks, cameras | proprietary protocols | not included |
 
-## Czego program celowo nie robi
+## Intentional limits
 
-- Nie zapisuje pamięci urządzenia sam z siebie, tylko po naciśnięciu przycisku
-  zapisu. Przy profilu myszy robi kopię na dysku, zapisuje tylko zmienione
-  sektory, odczytuje je z powrotem i cofa zapis, gdy coś się nie zgadza.
-- Nie zapisuje makr w pamięci myszy. Te, które już tam są, zostawia bez zmian.
-- Nie pozwala zabrać myszy lewego przycisku.
-- Nie aktualizuje oprogramowania urządzeń. Nieudana aktualizacja może je trwale
-  uszkodzić.
-- Nie używa funkcji oznaczonych jako wewnętrzne lub ukryte.
-- Nie paruje i nie przełącza urządzeń bezprzewodowych.
-- Nie obiecuje trwałości, której nie da się potwierdzić. Co zostaje
-  w urządzeniu, opisuje rozdział „Co zostaje w urządzeniu”.
+- LifeNgine only writes to onboard memory when you press the save button. For mouse profiles, it backs up the profile to disk, writes only changed sectors, reads them back and rolls back the write if the data differs.
+- It does not save macros to the mouse memory. Existing macros remain unchanged.
+- You cannot remove the left-click action.
+- It does not update device firmware. Failed updates can permanently damage the device.
+- It does not use functions marked as internal or hidden.
+- It does not pair or switch wireless devices.
+- The panel only marks settings as persistent when the evidence supports this. See [Onboard storage](#onboard-storage).
 
-## Co zostaje w urządzeniu
+## Onboard storage
 
-| Urządzenie | Zostaje | Działa tylko z programem |
+| Device | Saved on the device | Requires LifeNgine |
 |---|---|---|
-| Mysz z pamięcią 8100 w formacie 1–5 | DPI, częstotliwość do 1000 Hz, przyciski, światło, prostowanie ruchu, jeśli profil je ma | wspólne efekty, makra i skróty LifeNgine |
-| Mysz z formatem 6 lub 7 | nic, bo źródła podają sprzeczny układ DPI | DPI, częstotliwość |
-| Światła 8070 od wersji 2 i 8071, gdy strefy zgłaszają zapis | jeden efekt producenta z kolorem, tempem i jasnością | wspólne efekty i kolory klawiszy |
-| Jasność 8040 | gdy urządzenie zgłasza bit zapisu | w pozostałych |
-| G300, G600 | cały profil | – |
-| Podsłuch, korektor i czas uśpienia słuchawek | nie wiadomo, więc panel mówi „do odłączenia” | program ustawia je ponownie po podłączeniu (HID++) |
+| Mouse with 8100 memory in format 1–5 | DPI, polling rate up to 1000 Hz, buttons, lighting, angle snapping, if the profile has it | shared LifeNgine effects, macros, and shortcuts |
+| Mouse with format 6 or 7 | nothing, because sources provide conflicting DPI layouts | DPI, polling rate |
+| Lighting 8070 from version 2 and 8071, when zones report write support | one manufacturer effect with color, tempo, and brightness | shared key effects and colors |
+| Brightness 8040 | if the device sets the write bit | otherwise |
+| G300, G600 | entire profile | – |
+| Headset sidetone, equalizer, and sleep time | unknown, so the panel indicates “until disconnected” | LifeNgine reapplies them on connection (HID++) |
 
-Efekt zapisany przez 8070 lub 8071 nie ma sensu w myszy z pamięcią 8100. Przy
-starcie i przy zmianie profilu mysz ładuje światło z profilu i zasłania tamten
-efekt. Dlatego w takiej myszy zapisujemy światło wyłącznie w profilu.
+On startup or a profile change, a mouse with 8100 memory overwrites effects set via 8070 or 8071 with lighting from the active profile. LifeNgine therefore saves lighting only in the profile for these mice.
 
-Bajt zapisu w obu funkcjach znaczy co innego, więc nie mają wspólnej stałej:
+Each function interprets the write byte differently and needs its own constant.
 
-| Funkcja | Bajt 12 | Znaczenie |
+| Function | Byte 12 | Meaning |
 |---|---|---|
-| 8070 fn3 | 0 | tylko RAM |
-| 8070 fn3 | 1 | RAM i EEPROM |
-| 8071 fn1 | 1 | tylko RAM |
-| 8071 fn1 | 3 | RAM i EEPROM |
+| 8070 fn3 | 0 | RAM only |
+| 8070 fn3 | 1 | RAM and EEPROM |
+| 8071 fn1 | 1 | RAM only |
+| 8071 fn1 | 3 | RAM and EEPROM |
 
-W 8310 pierwszy bajt 02 polecenia zapisu korektora prawdopodobnie oznacza
-pamięć, ale żadne źródło tego nie potwierdza. Wysyłamy 00.
+In 8310, the first byte 02 of the equalizer write command probably means memory, but no source confirms this. We send 00.
 
-## Zapis HID++ 2.0
+## HID++ 2.0 commands
 
-Pakiet: `[raport, urządzenie, miejsce funkcji, numer<<4 | znak, parametry…]`.
-Raport `10` ma 7 bajtów, `11` 20 bajtów, `12` 64 bajty. Liczby są zapisane od
-starszego bajtu, chyba że napisano inaczej. Urządzenie `FF` to kabel albo sam
-odbiornik, a 1 i dalej to urządzenia za odbiornikiem.
+The packet format is `[report, device, feature index, function<<4 | software ID, parameters…]`. Report `10` has 7 bytes, `11` has 20 bytes, `12` has 64 bytes. Multi-byte numbers are big-endian unless otherwise stated. Device `FF` refers to a wired device or the receiver itself. Devices behind the receiver use indices starting at 1.
 
-| Funkcja | Wywołania |
+| Function | Calls |
 |---|---|
-| 0000 | fn0 `[id]` → `[miejsce, znaczniki, wersja]`; fn1 `[0,0,x]` → `[wersja, podwersja, x]` |
-| 0001 | fn0 → `[liczba]`; fn1 `[i]` → `[id, znaczniki, wersja]`; znaczniki 20 wewnętrzna, 40 ukryta |
-| 0003 | fn0 → `[moduły, numer×4, –, –, model 3×u16]`; fn1 `[i]` → `[typ, 3 litery, numer, wydanie, kompilacja u16]` |
-| 0005 | fn0 → `[długość]`; fn1 `[od]` → znaki; fn2 → `[typ]`: 0 klawiatura, 3 mysz, 8 słuchawki, 10 kierownica, 14 głośniki |
-| 1000 | fn0 → `[%, następny %, stan]` |
-| 1001 | fn0 → `[mV u16, znaczniki]`, bit 7 zasilanie z zewnątrz |
-| 1004 | fn0 → `[poziomy, bit 1: zna %]`; fn1 → `[%, poziom, stan]` |
-| 1F20 | fn0 → `[mV u16, znaczniki]`: 01 rozładowuje, 03 ładuje, 07 pełna; od wersji 2 fn1 → `[minuty do uśpienia]`, fn2 `[minuty]`, 0 to nigdy |
-| 2201 | fn0 → `[czujniki]`; fn1 `[s]` → `[s, lista u16 do zera]`, wartość od E000 to krok; fn2 `[s]` → `[s, dpi, domyślne]`; fn3 `[s, dpi]` |
-| 2202 | fn1 `[s]` → `[s, poziomy, bit 0: oś Y, bit 1: wysokość]`; fn2 `[s, oś, strona]`; fn5 `[s]` → `[s, X, domX, Y, domY, wysokość]`; fn6 `[s, X, Y, wysokość]` |
-| 8060 | fn0 → `[maska]`, bit n to n+1 ms; fn1 → `[ms]`; fn2 `[ms]` |
-| 8061 | fn1 → `[–, maska]`; fn2 `[połączenie]` → `[n]`; fn3 `[n]`; n 0–6: 125–8000 Hz |
-| 8040 | fn0 → `[max u16, …]`, min u16 na 4; fn1 → `[u16]`; fn2 `[u16]` |
-| 8070 | fn0 → `[strefy]`; fn1 `[z]` → `[z, miejsce u16, efekty]`; fn2 `[z, e]` → `[z, e, efekt u16, …]`; fn3 `[z, e, P0…P9, **0**]`; fn8 `[1, 1]` przejmuje światła; fn14 `[z, 1]` → zapisany efekt |
-| 8071 | fn0 `[FF,FF,0]` → `[–, –, strefy]`; fn0 `[z,FF,0]` → `[–, –, miejsce u16, efekty]`; fn0 `[z,e,0]` → `[–, –, efekt u16]`; fn1 `[z, e, P0…P9, **1**]`; fn5 `[1, 1, 0]` przejmuje światła |
-| 8010 | fn0 → `[liczba]`; fn2 `[1]` przejmuje, `[0]` oddaje; zdarzenie 0: maska u32 **od młodszego bajtu** |
-| 8020 | fn0 → `[liczba]`; fn1 `[maska świateł]`; zdarzenie 0: maska M1–M3 |
-| 8080 | fn0 → `[rodzaje u16]`; fn1 `[rodzaj u16]` → `[liczba u16]`; fn3 w raporcie `12`: `[rodzaj u16, liczba u16, (klawisz, R, G, B)×n]`, n do 14; fn5 pokazuje |
-| 8081 | fn0 `[0, strona]` → mapa stref od bajtu 2; fn1 `[strefa, R, G, B]×4`; fn6 `[R, G, B, strefa×13]`; fn7 `[**0**, 0, 0, 0, 0]` pokazuje. Strefa to kod HID minus 3, a dla Ctrl, Shift, Alt i Win minus 78 (szesnastkowo) |
-| 8110 | fn0 → `[liczba]`; fn1 start, fn2 stop; fn3 → `[przycisk na miejsce…]`; fn4 zmienia, 0 wycisza; zdarzenie 0: maska u16 |
-| 1B04 | fn0 → `[liczba]`; fn1 `[i]` → `[numer u16, zadanie u16, znaczniki]`, bit 5: da się przejąć; fn3 `[numer u16, 3 przejmij / 2 oddaj, 0, 0]`; zdarzenie 0: do czterech numerów u16 |
-| 8100 | fn0 → opis pamięci; fn1 `[1 pamięć, 2 komputer]`; fn2 → `[tryb]`; fn3 `[sektor u16]` wybiera profil; fn4 → `[sektor u16]`; fn5 `[sektor u16, miejsce u16]` → 16 bajtów; fn6 `[sektor u16, 0, 0, rozmiar u16]`, fn7 `[16 bajtów]`, fn8 koniec zapisu |
-| 8300 | fn0 → `[0–100]`; fn1 `[poziom]` |
-| 8310 | fn0 → `[pasma, ±dB, –, min i8, max i8]`; fn1 `[i]` → `[i, Hz u16×7]`; fn2 `[1]` → wzmocnienia i8; fn3 `[**0**, i8…]` |
+| 0000 | fn0 `[id]` → `[location, flags, version]`; fn1 `[0,0,x]` → `[version, minor version, x]` |
+| 0001 | fn0 → `[number]`; fn1 `[i]` → `[id, flags, version]`; flags 20 internal, 40 hidden |
+| 0003 | fn0 → `[modules, number×4, –, –, model 3×u16]`; fn1 `[i]` → `[type, 3 letters, number, revision, build u16]` |
+| 0005 | fn0 → `[length]`; fn1 `[from]` → characters; fn2 → `[type]`: 0 keyboard, 3 mouse, 8 headsets, 10 steering wheel, 14 speakers |
+| 1000 | fn0 → `[%, next %, status]` |
+| 1001 | fn0 → `[mV u16, flags]`, bit 7 external power |
+| 1004 | fn0 → `[levels, bit 1: percentage available]`; fn1 → `[%, level, status]` |
+| 1F20 | fn0 → `[mV u16, flags]`: 01 discharges, 03 charges, 07 full; from version 2 fn1 → `[minutes to sleep]`, fn2 `[minutes]`, 0 never |
+| 2201 | fn0 → `[sensors]`; fn1 `[s]` → `[s, list u16 to zero]`, value from E000 is step; fn2 `[s]` → `[s, dpi, default]`; fn3 `[s, dpi]` |
+| 2202 | fn1 `[s]` → `[s, levels, bit 0: Y axis, bit 1: height]`; fn2 `[s, axis, page]`; fn5 `[s]` → `[s, X, defaultX, Y, defaultY, height]`; fn6 `[s, X, Y, height]` |
+| 8060 | fn0 → `[mask]`, bit n represents n+1 ms; fn1 → `[ms]`; fn2 `[ms]` |
+| 8061 | fn1 → `[–, mask]`; fn2 `[connection]` → `[n]`; fn3 `[n]`; n 0–6: 125–8000 Hz |
+| 8040 | fn0 → `[max u16, …]`, min u16 at offset 4; fn1 → `[u16]`; fn2 `[u16]` |
+| 8070 | fn0 → `[zones]`; fn1 `[z]` → `[z, location u16, effects]`; fn2 `[z, e]` → `[z, e, effect u16, …]`; fn3 `[z, e, P0…P9, **0**]`; fn8 `[1, 1]` takes over lights; fn14 `[z, 1]` → saved effect |
+| 8071 | fn0 `[FF,FF,0]` → `[–, –, zones]`; fn0 `[z,FF,0]` → `[–, –, location u16, effects]`; fn0 `[z,e,0]` → `[–, –, effect u16]`; fn1 `[z, e, P0…P9, **1**]`; fn5 `[1, 1, 0]` takes over lights |
+| 8010 | fn0 → `[number]`; fn2 `[1]` takes over, `[0]` releases; event 0: u32 mask **little-endian** |
+| 8020 | fn0 → `[number]`; fn1 `[light mask]`; event 0: M1–M3 mask |
+| 8080 | fn0 → `[types u16]`; fn1 `[type u16]` → `[number u16]`; fn3 in report `12`: `[type u16, number u16, (key, R, G, B)×n]`, n up to 14; fn5 shows |
+| 8081 | fn0 `[0, page]` → zone map from byte 2; fn1 `[zone, R, G, B]×4`; fn6 `[R, G, B, zone×13]`; fn7 `[**0**, 0, 0, 0, 0]` shows. Zone is HID code minus 3, and for Ctrl, Shift, Alt, and Win minus 78 (hex) |
+| 8110 | fn0 → `[number]`; fn1 start, fn2 stop; fn3 → `[button on location…]`; fn4 changes, 0 silences; event 0: u16 mask |
+| 1B04 | fn0 → `[number]`; fn1 `[i]` → `[number u16, task u16, flags]`, bit 5: can take over; fn3 `[number u16, 3 take / 2 release, 0, 0]`; event 0: up to four u16 numbers |
+| 8100 | fn0 → memory description; fn1 `[1 memory, 2 computer]`; fn2 → `[mode]`; fn3 `[sector u16]` selects profile; fn4 → `[sector u16]`; fn5 `[sector u16, location u16]` → 16 bytes; fn6 `[sector u16, 0, 0, size u16]`, fn7 `[16 bytes]`, fn8 end write |
+| 8300 | fn0 → `[0–100]`; fn1 `[level]` |
+| 8310 | fn0 → `[bands, ±dB, –, min i8, max i8]`; fn1 `[i]` → `[i, Hz u16×7]`; fn2 `[1]` → i8 gains; fn3 `[**0**, i8…]` |
 
-Efekty: 01 stały (RGB), 03 cykl (okres P5–P6, jasność P7), 0A oddech (RGB, okres
-P3–P4, jasność P6). Pogrubiony bajt oznacza zmianę bez zapisu w pamięci.
+Effects: 01 solid (RGB), 03 cycle (period P5–P6, brightness P7), 0A breath (RGB, period P3–P4, brightness P6). Bold byte indicates change without saving to memory.
 
-### Wspólne RGB
+### Shared RGB
 
-Hub może uruchomić `lifengine-engine.exe --rgb-only` bez włączania zarządzania
-urządzeniami. Ten tryb odczytuje identyfikację, efekty strefowe HID++ i listę
-świateł klawiszy.
-Nie uruchamia obsługi kierownicy, kalibracji, makr ani profili gier. Nie zmienia
-trybu pamięci ani przypisań przycisków. Gdy synchronizacja jest wyłączona i żadne
-z podłączonych urządzeń nie ma wyglądu z programu, oddaje światła i kończy pracę. Otwarcie panelu LifeNgine przełącza ten sam
-proces na pełną obsługę po zwolnieniu dotychczasowych uchwytów USB.
+The hub can run `lifengine-engine.exe --rgb-only` without enabling device management. This mode reads device identifiers, HID++ zone effects and the keyboard LED list.
+It does not run steering wheel support, calibration, macro, or game profile support. It does not change memory mode or button assignments. When synchronization is disabled and no connected device uses app-managed lighting, it releases lights and stops. Opening the LifeNgine panel switches the same process to full support after releasing existing USB handles.
 
-Synchronizacja działa na myszach, klawiaturach, słuchawkach i głośnikach,
-również przez obsługiwane odbiorniki. Urządzenie musi zgłosić stały kolor we
-wszystkich strefach i zaakceptować sterowanie światłami z komputera. Sprzęt
-wymagający przełączenia profilu w pamięci może odmówić takiego polecenia.
-Każda strefa i każdy klawisz dostają kolor ze swojego miejsca na biurku. Silnik
-wysyła tylko to, co zmieniło się od poprzedniej klatki, i uwzględnia tylko egzemplarze widoczne na mapie 2D. Każda mysz ma osobny
-identyfikator, także za odbiornikiem. Po ukryciu urządzenia na mapie lub
-wyłączeniu synchronizacji wraca własny wygląd urządzenia, a bez niego światła
-oddajemy urządzeniu. Testy z symulacją HID++
-sprawdzają, że zmiana trafia wyłącznie do RAM. Dla
-[8070](https://github.com/mevdschee/logirgb/blob/main/research/8070-color-led-effects.md)
-w wersjach 1–5 bajt 12 funkcji 3 ma wartość 0. Dla
-[8071](https://github.com/mevdschee/logirgb/blob/main/research/8071-rgb-effects.md)
-w wersjach 1–4 bajt 12 funkcji 1 ma wartość 1. Działanie na konkretnej rewizji
-sprzętu wymaga potwierdzenia.
+Synchronization works on mice, keyboards, headsets, and speakers, also through supported receivers. The device must report a solid color in all zones and accept light control from the computer. Hardware requiring profile switching in memory may refuse such a command.
+Each zone and each key receives color from its location on the desk. The engine sends only what has changed since the previous frame, and considers only instances visible on the 2D map. Each mouse has a separate identifier, also through the receiver. Hiding the device on the map or disabling synchronization restores the per-device lighting. If no lighting is configured, LifeNgine returns control to the device. HID++ simulation tests verify that the change goes only to RAM. For [8070](https://github.com/mevdschee/logirgb/blob/main/research/8070-color-led-effects.md) in versions 1–5, byte 12 function 3 has value 0. For [8071](https://github.com/mevdschee/logirgb/blob/main/research/8071-rgb-effects.md) in versions 1–4, byte 12 function 1 has value 1. Individual hardware revisions still need testing.
 
-### Własny wygląd urządzenia
+### Device appearance
 
-Efekty, palety i kolory klawiszy pochodzą ze wspólnego katalogu NGineHub, a ich
-zapis leży w `%LOCALAPPDATA%\NGineHub\lights.json`. Silnik liczy klatki i wysyła
-je wyłącznie do RAM, tymi samymi poleceniami co wspólne RGB. Każdą wysłaną klatkę
-publikuje też dla podglądu w panelu. Miejsca stref podaje samo urządzenie: 1
-główna, 2 logo, 3 lewa, 4 prawa. Klawisz G, logo albo znaczek bierze kolor
-z najbliższego zwykłego klawisza. Po trzech odmowach z rzędu silnik przestaje
-wysyłać klatki do następnej zmiany ustawień.
+The effects, palettes, and key colors come from the shared NGineHub catalog, and their
+write location is `%LOCALAPPDATA%\NGineHub\lights.json`. The engine renders frames and sends
+them only to RAM, using the same commands as Shared RGB. Every sent frame is also published
+for preview in the panel. The device itself provides the zone locations: 1
+main, 2 logo, 3 left, 4 right. The G key, logo, or icon takes color from the nearest
+regular key. After three consecutive rejections, the engine stops sending frames until the next
+settings change.
 
-Światła zapisane przez starsze wydania w `lifengine.json` silnik przenosi raz,
-przy pierwszym podłączeniu urządzenia. Efekt producenta w pamięci urządzenia
-dalej ustawia się w kartach wspólnego panelu.
+Effects saved by older versions in `lifengine.json` are transferred once by the engine,
+upon the first connection of the device. The manufacturer's effect in onboard memory
+is set in the shared panel tabs.
 
-### Rozpoznawanie urządzeń w hubie
+### Device detection in the hub
 
-Skan pyta Windows o obecne identyfikatory USB. Korzysta z tabeli kierownic
-i z `core/src/catalog.rs`. Numery pochodzą z
+The scan asks Windows for current USB identifiers. It uses the driver table
+and `core/src/catalog.rs`. Numbers come from
 [libratbag](https://github.com/libratbag/libratbag/tree/master/data/devices),
 [OpenRGB](https://github.com/CalcProgrammer1/OpenRGB/blob/master/Controllers/LogitechController/LogitechControllerDetect.cpp),
 [g810-led](https://github.com/MatMoul/g810-led/blob/master/src/classes/Keyboard.h),
 [HeadsetControl](https://github.com/Sapd/HeadsetControl/tree/master/lib/devices),
 [usb.ids](https://github.com/usbids/usbids/blob/master/usb.ids)
-i [G560 oraz G635](https://manuals.plus/devices/usb/046d/device/0a78). Numery
-C09A, C09B, C0A0, C0A4, C0A7 i C0A8 znamy tylko ze zgłoszeń do libratbag
-i zrzutów, a nie z wydanego kodu. Numeru C232 nie ma w tabeli, bo źródła
-przypisują go różnym urządzeniom. Numery odbiorników są z
+and [G560 and G635](https://manuals.plus/devices/usb/046d/device/0a78). We only know numbers C09A, C09B, C0A0, C0A4, C0A7, and C0A8 from
+issues reported to libratbag and dumps, not from released code. Number C232 is not in the table because sources assign it to different devices. Receiver numbers are from
 [Solaar](https://github.com/pwr-Solaar/Solaar/blob/master/lib/logitech_receiver/base_usb.py).
-Urządzenie z katalogu nazywa się zawsze tak jak w katalogu, więc nazwa nie
-zmienia się po starcie silnika. Jedno urządzenie USB to jedna pozycja. Kanał HID,
-którego nie da się z nim powiązać (na przykład wirtualna mysz G HUB), pomijamy.
-Działający silnik przekazuje także nazwy urządzeń znane z ostatniego skanu
-HID++. Samo podłączenie odbiornika nie potwierdza obecności przypisanej myszy
-ani klawiatury. Odczyt listy nie uruchamia silnika ani nie wysyła poleceń USB.
+A device from the catalog is always named as in the catalog, so the name does not
+change after the engine starts. One USB device equals one entry. We ignore the HID channel,
+which cannot be associated with it (for example, the virtual mouse G HUB). The running engine also passes the names of devices known from the last HID++ scan. Simply connecting a receiver does not confirm the presence of the assigned mouse or keyboard. Reading the list does not start the engine or send USB commands.
 
-## Profil w pamięci myszy
+## Onboard mouse profile
 
-Sektor 0 to spis: `[sektor u16, włączony, 0]` na profil, koniec `FFFF 0000`. Sektory
-fabryczne zaczynają się od 0101 i nikt ich nie zapisuje. Ostatnie dwa bajty każdego
-sektora to suma CRC-16 (wielomian 1021, początek FFFF).
+Sector 0 is the index: `[sector u16, enabled, 0]` for a profile, end `FFFF 0000`. Factory sectors start at 0101 and remain untouched. The last two bytes of each sector are a CRC-16 sum (polynomial 1021, start FFFF).
 
-| Bajty | Zawartość |
+| Bytes | Content |
 |---|---|
-| 0 | milisekundy między raportami |
-| 1–2 | numer poziomu DPI na start i na czas trzymania |
-| 3–12 | pięć poziomów DPI, u16 **od młodszego bajtu**, 0 to wyłączony |
-| 32–95, 96–159 | po 16 przycisków: zwykłe i z G-Shift, po 4 bajty |
-| 160–207 | nazwa, UTF-16 od młodszego bajtu |
-| 208–251 | cztery opisy świateł po 11 bajtów |
+| 0 | milliseconds between reports |
+| 1–2 | DPI level number at start and while holding |
+| 3–12 | five DPI levels, u16 **little-endian**, 0 is off |
+| 32–95, 96–159 | 16 buttons: regular and G-Shift, 4 bytes each |
+| 160–207 | name, UTF-16LE |
+| 208–251 | four lighting descriptions, 11 bytes each |
 
-Przycisk: `80 01 maska u16` mysz, `80 02 dodatki klawisz` klawiatura, `80 03 u16`
-multimedia, `90 kod` działanie samej myszy, `80 00` nic, `00 …` makro.
+Button: `80 01 mask u16` mouse, `80 02 modifiers key` keyboard, `80 03 u16`
+media, `90 code` mouse action, `80 00` nothing, `00 …` macro.
 
-## G300 i G600
+## G300 and G600
 
-Układ z libratbag (MIT):
+Layout from libratbag (MIT):
 [G300](https://github.com/libratbag/libratbag/blob/master/src/driver-logitech-g300.c),
 [G600](https://github.com/libratbag/libratbag/blob/master/src/driver-logitech-g600.c).
-Raporty F3, F4 i F5 to trzy profile, a F0 wybiera profil (`80 | nr<<4`) i poziom
-czułości (`40 | nr<<1`). Zapisujemy cały raport, ale zmieniamy tylko bajty
-opisane niżej. Resztę odsyłamy taką, jaką podała mysz.
+Reports F3, F4, and F5 are three profiles, and F0 selects a profile (`80 | nr<<4`) and a
+sensitivity level (`40 | nr<<1`). We write the entire report, but only change the bytes
+described below. We send the rest as provided by the mouse.
 
-| Pole | G300, 35 bajtów | G600, 154 bajty |
+| Field | G300, 35 bytes | G600, 154 bytes |
 |---|---|---|
-| Kolor | 1, bity 0–2 | 1–3 RGB |
-| Efekt i czas cyklu w sekundach | brak | 4: 0 stały, 1 oddech, 2 cykl; 5: 1–15 |
-| Częstotliwość | 2: 0–3 to 1000, 125, 250, 500 Hz | 11: 1000 / (n + 1) Hz |
-| Zwykły poziom | najstarszy bit poziomu | 13, od 1 |
-| Cztery poziomy DPI | 3–6, krok 250, do 2500 | 14–17, krok 50, 200–8200, 0 wyłącza |
-| Przyciski po 3 bajty | 8, dziewięć sztuk | 31, dwadzieścia sztuk |
+| Color | 1, bits 0–2 | 1–3 RGB |
+| Effect and cycle time in seconds | none | 4: 0 static, 1 breath, 2 cycle; 5: 1–15 |
+| Frequency | 2: 0–3 to 1000, 125, 250, 500 Hz | 11: 1000 / (n + 1) Hz |
+| Regular level | most significant bit of the level | 13, from 1 |
+| Four DPI levels | 3–6, step 250, up to 2500 | 14–17, step 50, 200–8200, 0 off |
+| Buttons, 3 bytes each | offset 8, nine buttons | offset 31, twenty buttons |
 
-Drugiej warstwy przycisków G600 i jej koloru program nie zmienia.
+The app does not change the second layer buttons of G600 or its color.
 
 ## Centurion
 
-Fakty z [HeadsetControl](https://github.com/Sapd/HeadsetControl/tree/master/lib/devices),
-bez kopiowania kodu (GPL-3). Ramka ma 64 bajty na interfejsie 3, strona FFA0:
-`[51]` w PRO X 2 albo `[50 23]` w pozostałych, potem długość + 1, 0 i treść.
-Funkcja 0003 odbiornika to most. Pytanie do słuchawek ma postać
-`[most, 11, 0, długość, 0, funkcja, nr<<4 | 1, parametry…]`, a odpowiedź
-przychodzi jako zdarzenie mostu.
+Facts from [HeadsetControl](https://github.com/Sapd/HeadsetControl/tree/master/lib/devices),
+without copying code (GPL-3). The frame has 64 bytes on interface 3, usage page FFA0:
+`[51]` in PRO X 2 or `[50 23]` in others, then length + 1, 0, and content.
+Function 0003 of the receiver is a bridge. The query to the headset has the form
+`[bridge, 11, 0, length, 0, function, nr<<4 | 1, parameters…]`, and the response
+comes as a bridge event.
 
-| Funkcja | Wywołania |
+| Function | Calls |
 |---|---|
-| 0104 | fn0 → `[%, –, ładowanie]` |
-| 0108 | fn0 → `[minuty, przygaszenie, zgaszenie]`; fn1 to samo w G522 i PRO X 3, a w PRO X 2 i G325 same minuty |
-| 0604 | fn0 → `[mikrofon, –, –, poziom]`; fn1 `[mikrofon, FF, poziom]`, 0–9, a w PRO X 2 0–100 |
-| 0602, 060D | tylko G325: redukcja szumów i ogranicznik; fn0 odczyt, fn1 `[0 lub 1]` |
+| 0104 | fn0 → `[%, –, charging]` |
+| 0108 | fn0 → `[minutes, dimming, off]`; fn1 is the same in G522 and PRO X 3, and only minutes in PRO X 2 and G325 |
+| 0604 | fn0 → `[microphone, –, –, level]`; fn1 `[microphone, FF, level]`, 0–9, and 0–100 in PRO X 2 |
+| 0602, 060D | only G325: noise reduction and limiter; fn0 read, fn1 `[0 or 1]` |
 
-Korektora (020D, 0636), komunikatów głosowych (060B) i diody wyciszenia (0601)
-nie da się odczytać z powrotem albo nie znamy ich pełnego opisu, więc ich nie ma.
-ASTRO A20 X ma inny interfejs i nie był sprawdzony, dlatego zostaje sama nazwa.
+We cannot read the equalizer (020D, 0636), voice messages (060B), or mute indicator (0601) back, or we do not know their full description, so they are omitted. ASTRO A20 X has a different interface and was not tested, so only the name remains.

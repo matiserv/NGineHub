@@ -9,6 +9,7 @@ use std::io::{self, Write};
 use std::path::Path;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
+#[cfg(windows)]
 use windows::Win32::System::Console::{
     ATTACH_PARENT_PROCESS, AttachConsole, CONSOLE_MODE, ENABLE_VIRTUAL_TERMINAL_PROCESSING,
     GetConsoleMode, GetStdHandle, STD_OUTPUT_HANDLE, SetConsoleMode,
@@ -36,6 +37,7 @@ pub fn check(path: &Path) -> ExitCode {
 /// Program okienkowy nie ma własnej konsoli, korzysta z okna, w którym go
 /// wywołano. Przekierowane wyjście pozostaje bez zmian. Zwraca `true`, gdy
 /// można rysować kolorami.
+#[cfg(windows)]
 fn terminal() -> bool {
     unsafe {
         let valid = |handle: &windows::Win32::Foundation::HANDLE| !handle.is_invalid();
@@ -49,6 +51,12 @@ fn terminal() -> bool {
         GetConsoleMode(handle, &mut mode).is_ok()
             && SetConsoleMode(handle, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING).is_ok()
     }
+}
+
+#[cfg(not(windows))]
+fn terminal() -> bool {
+    use std::io::IsTerminal;
+    io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none()
 }
 
 fn report(out: &mut impl Write, program: &Program, terminal: bool) -> io::Result<()> {

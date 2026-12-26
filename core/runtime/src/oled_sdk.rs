@@ -5,7 +5,9 @@
 //! ekranu tekstem lub obrazem 1-bitowym. Strony, ustawienia i sterowanie
 //! sprzętem pozostają w silniku. Każdy ekran przechowuje tylko ostatni obraz.
 use serde::{Deserialize, Serialize};
+#[cfg(any(windows, test))]
 use std::sync::Arc;
+#[cfg(any(windows, test))]
 use std::time::{Duration, Instant};
 
 pub const VERSION: u8 = 1;
@@ -15,7 +17,9 @@ pub const MIN_TTL_MS: i64 = 100;
 pub const MAX_TTL_MS: i64 = 30_000;
 pub const MAX_TEXT_CHARS: usize = 256;
 pub const MAX_TEXT_LINES: usize = 4;
+#[cfg(any(windows, test))]
 const MAX_SCREENS: usize = 16;
+#[cfg(any(windows, test))]
 const MAX_BYTES: usize = 4096;
 
 fn default_ttl() -> i64 {
@@ -60,6 +64,7 @@ pub struct Screen {
     pub height: usize,
 }
 
+#[cfg(any(windows, test))]
 fn identifier(id: &str) -> bool {
     (1..=48).contains(&id.len())
         && id
@@ -67,6 +72,7 @@ fn identifier(id: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_'))
 }
 
+#[cfg(any(windows, test))]
 impl Screen {
     fn valid(&self) -> bool {
         identifier(&self.id)
@@ -100,6 +106,7 @@ pub struct Reply {
     pub error: Option<Error>,
 }
 
+#[cfg(windows)]
 impl Reply {
     fn success(screens: Vec<Screen>) -> Self {
         Self {
@@ -141,6 +148,7 @@ impl Content {
             .is_some_and(|byte| byte & (0x80 >> (x % 8)) != 0)
     }
 
+    #[cfg(any(windows, test))]
     fn text(text: String) -> Result<Self, Error> {
         if text.trim().is_empty()
             || text.chars().count() > MAX_TEXT_CHARS
@@ -152,6 +160,7 @@ impl Content {
         Ok(Self::Text(text))
     }
 
+    #[cfg(any(windows, test))]
     fn frame(hex: &str, screen: &Screen) -> Result<Self, Error> {
         let stride = screen.width.div_ceil(8);
         let length = stride * screen.height;
@@ -173,14 +182,17 @@ impl Content {
     }
 }
 
+#[cfg(any(windows, test))]
 struct Slot {
     screen: Screen,
     active: Option<(Instant, Arc<Content>)>,
 }
 
+#[cfg(any(windows, test))]
 #[derive(Default)]
 struct Registry(Vec<Slot>);
 
+#[cfg(any(windows, test))]
 impl Registry {
     fn set_screens(&mut self, screens: Vec<Screen>) {
         // Niejednoznaczny identyfikator mógłby kierować obraz na inny ekran.

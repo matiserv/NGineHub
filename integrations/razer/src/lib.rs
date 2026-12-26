@@ -48,13 +48,16 @@ pub const INTEGRATION: Integration = Integration {
         }));
         hardware::mount(&INTEGRATION, DEVICES, settings::connected, tab, editors, cx)
     },
+    #[cfg(not(windows))]
+    startup: None,
+    #[cfg(windows)]
     startup: Some(ngine_core::startup::Startup::new(
         "RazeNGine",
         "razer.exe",
         " --tray",
     )),
     rgb: Some(RgbSupport::Controller(DEVICES)),
-    input_profiles: true,
+    input_profiles: cfg!(windows),
     game_events: false,
     sound: None,
     settings: None,
@@ -70,6 +73,9 @@ pub const INTEGRATION: Integration = Integration {
         DeviceKind::Strip,
     ],
     detect: |scan| connected(scan.usb()),
+    #[cfg(not(windows))]
+    background: None,
+    #[cfg(windows)]
     background: Some(|nav, cx| {
         if !ngine_ui::in_hub(cx) {
             ngine_ui::bindings::background(&INTEGRATION, ngine_core::badge::Badge::Raze, nav, cx);
@@ -77,6 +83,15 @@ pub const INTEGRATION: Integration = Integration {
     }),
     isolated: || false,
 };
+
+pub fn usb_models() -> impl Iterator<Item = ngine_ui::catalogue::UsbModel> {
+    use ngine_ui::catalogue::UsbModel;
+
+    catalog::MODELS
+        .iter()
+        .filter(|m| m.shared_rgb || settings::exist_for(m.pid))
+        .map(|m| UsbModel::new(catalog::VID, m.pid))
+}
 
 /// Modele do listy w `checked.md`.
 pub fn catalogue() -> Vec<Listed> {

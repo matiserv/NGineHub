@@ -164,6 +164,64 @@ impl Clip {
     }
 }
 
+pub(crate) fn desk_lock(dir: &Path) -> io::Result<std::fs::File> {
+    std::fs::create_dir_all(dir)?;
+    let lock = std::fs::File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join("desk.lock"))?;
+    lock.try_lock()?;
+    Ok(lock)
+}
+
+impl Scenes {
+    /// Nowy obraz lub skrypt może jeszcze nie być zastosowany na biurku.
+    /// Zapisujemy kopię razem z wyglądem, bez zmieniania desk.json.
+    pub fn save_look(
+        &mut self,
+        name: &str,
+        profile: SyncProfile,
+        clip: Option<&Clip>,
+        script: Option<&str>,
+    ) -> io::Result<()> {
+        self.save_look_in(&sync::path("")?, name, profile, clip, script)
+    }
+
+    fn save_look_in(
+        &mut self,
+        dir: &Path,
+        name: &str,
+        mut profile: SyncProfile,
+        clip: Option<&Clip>,
+        script: Option<&str>,
+    ) -> io::Result<()> {
+        let _lock = desk_lock(dir)?;
+        let mut next = self.clone();
+        if profile.mode != super::SyncMode::Image || profile.screen {
+            profile.image_id = 0;
+        }
+        next.keep(name, profile)
+            .ok_or(io::ErrorKind::InvalidInput)?;
+        if profile.mode == super::SyncMode::Image && !profile.screen {
+            clip.ok_or(io::ErrorKind::InvalidInput)?
+                .save(dir, profile.image_id)?;
+        } else if let super::SyncMode::Script(wanted) = profile.mode {
+            wanted.save(dir, script.ok_or(io::ErrorKind::InvalidInput)?)?;
+        }
+        if let Err(error) = next.write(&dir.join(scenes::FILE)) {
+            if let Ok(current) = SyncProfile::read(&dir.join("desk.json")) {
+                let mut kept = self.files(dir);
+                kept.extend(current.files(dir));
+                remove_unused(profile.files(dir), &kept);
+            }
+            return Err(error);
+        }
+        *self = next;
+        Ok(())
+    }
+}
+
 impl SyncProfile {
     /// Zmiana profilu i sprzątanie klatek są wspólne dla huba i paneli.
     /// Blokada obejmuje tylko zapis. Silniki czytają poprzedni albo nowy plik.
@@ -177,13 +235,7 @@ impl SyncProfile {
         clip: Option<&Clip>,
         script: Option<&str>,
     ) -> io::Result<()> {
-        std::fs::create_dir_all(dir)?;
-        let lock = std::fs::File::options()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(dir.join("desk.lock"))?;
-        lock.try_lock()?;
+        let _lock = desk_lock(dir)?;
         let path = dir.join("desk.json");
         let saved = Self::read(&path)?;
         if !self.enabled {
@@ -373,6 +425,46 @@ mod tests {
         );
         assert_eq!(SyncProfile::read(&dir.join("desk.json")).unwrap(), b);
         assert!(Clip::path(dir, 1).is_file());
+    }
+
+    #[test]
+    fn a_new_look_stores_its_own_image_or_script_without_activating_it() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        let mut scenes = Scenes::default();
+        let image = SyncProfile {
+            mode: SyncMode::Image,
+            image_id: 55,
+            ..Default::default()
+        };
+        assert!(scenes.save_look_in(dir, "Look", image, None, None).is_err());
+        assert!(scenes.list.is_empty());
+        scenes
+            .save_look_in(dir, "Look", image, Some(&single_frame()), None)
+            .unwrap();
+        let picture = Clip::path(dir, 55);
+        assert!(picture.is_file());
+        let source = "color = white";
+        let script = crate::desk::script::Program::parse(source)
+            .unwrap()
+            .script();
+        let custom = SyncProfile {
+            mode: SyncMode::Script(script),
+            ..image
+        };
+        assert!(
+            scenes
+                .save_look_in(dir, "Look", custom, None, Some("bad"))
+                .is_err()
+        );
+        assert_eq!(scenes.list[0].profile, image);
+        scenes
+            .save_look_in(dir, "Look", custom, None, Some(source))
+            .unwrap();
+        assert!(!picture.exists());
+        assert_eq!(std::fs::read_to_string(script.path(dir)).unwrap(), source);
+        assert!(!dir.join("desk.json").exists());
+        assert_eq!(Scenes::read(&dir.join(scenes::FILE)).unwrap(), scenes);
     }
 
     #[test]

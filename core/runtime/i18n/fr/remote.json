@@ -6,7 +6,7 @@
   "remote.on": "Autoriser les programmes à se connecter à NGineHub",
   "remote.on_hint": "Chaque programme a besoin de sa propre autorisation. Sans elle, il ne voit rien.",
   "remote.lan": "Aussi depuis d’autres appareils du réseau domestique",
-  "remote.lan_hint": "Par exemple Home Assistant sur un autre ordinateur. Les échanges ne sont pas chiffrés : à n’activer que sur un réseau de confiance. Windows peut interroger le pare-feu.",
+  "remote.lan_hint": "Par exemple Home Assistant sur un autre ordinateur. Les échanges ne sont pas chiffrés : à n’activer que sur un réseau de confiance. Le pare-feu peut demander une autorisation.",
   "remote.address": "Adresse : {}",
   "remote.port_busy": "Impossible d’ouvrir le port. Un autre programme l’utilise ou le pare-feu le bloque.",
   "remote.broken": "Les autorisations ou apparences enregistrées sont illisibles, le programme ne les modifie donc pas. Vérifiez api.json et scenes.json dans le dossier de données de NGineHub.",

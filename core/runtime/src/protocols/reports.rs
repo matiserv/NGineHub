@@ -48,7 +48,17 @@ impl Place {
         if collections.is_empty() {
             return Err(Error::Unavailable);
         }
-        let opened: Option<Vec<_>> = collections.iter().map(Collection::open).collect();
+        // Na Linuksie kilka kolekcji z jednego deskryptora wskazuje ten
+        // sam hidraw. Dwa uchwyty zdublowałyby wszystkie numery raportów.
+        #[cfg(target_os = "linux")]
+        {
+            let mut paths = std::collections::HashSet::new();
+            collections.retain(|info| paths.insert(info.path().to_owned()));
+        }
+        let opened: Option<Vec<_>> = collections
+            .iter()
+            .map(|info| Collection::open(info, &usb.id))
+            .collect();
         opened.map(HidPort).ok_or(Error::Unavailable)
     }
 }
@@ -66,8 +76,8 @@ struct Collection {
 }
 
 impl Collection {
-    fn open(info: &DeviceInfo) -> Option<Self> {
-        let device = hid::open_path(info.path().to_str().ok()?).ok()?;
+    fn open(info: &DeviceInfo, instance: &str) -> Option<Self> {
+        let device = hid::open_instance_path(info.path().to_str().ok()?, instance).ok()?;
         let mut descriptor = [0; hidapi::MAX_REPORT_DESCRIPTOR_SIZE];
         let length = device.get_report_descriptor(&mut descriptor).ok()?;
         Some(Self {
