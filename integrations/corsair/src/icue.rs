@@ -76,6 +76,7 @@ mod tests {
             "iCUEUpdateService.exe",
             "CorsairCpuIdService.exe",
             "corsair.exe",
+            "corsngine.exe",
         ] {
             assert!(!talks_to_devices(other), "{other}");
         }

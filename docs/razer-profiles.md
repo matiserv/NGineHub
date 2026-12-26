@@ -1,6 +1,6 @@
 # RazeNGine profiles, buttons and macros
 
-Select **Detected devices → Mouse** or **Keyboard**, then the specific Razer instance. You can find this same editor in **Integrations → RazeNGine** and in the standalone `razer.exe`. If you do not have hardware connected, you can prepare a profile in the integration tab and export it to a file.
+Select **Detected devices → Mouse** or **Keyboard**, then the specific Razer instance. You can find this same editor in **Integrations → RazeNGine** and in the standalone `razengine.exe`. If you do not have hardware connected, you can prepare a profile in the integration tab and export it to a file.
 
 ## Your first assignment
 

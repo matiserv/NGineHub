@@ -8,6 +8,7 @@ SetCompressor /SOLID lzma
 !include Sections.nsh
 !include x64.nsh
 !include FileFunc.nsh
+!include WordFunc.nsh
 
 Var Stage
 Var PreviousVersion
@@ -109,22 +110,22 @@ VIAddVersionKey "LegalCopyright" ""
   !insertmacro ${Action} "steelngine.exe"
   !insertmacro ${Action} "lifengine.exe"
   !insertmacro ${Action} "hyperngine.exe"
-  !insertmacro ${Action} "gigabyte.exe"
-  !insertmacro ${Action} "gainward.exe"
-  !insertmacro ${Action} "razer.exe"
-  !insertmacro ${Action} "nubi.exe"
-  !insertmacro ${Action} "dark.exe"
-  !insertmacro ${Action} "genesis.exe"
-  !insertmacro ${Action} "asus.exe"
-  !insertmacro ${Action} "corsair.exe"
-  !insertmacro ${Action} "network.exe"
-  !insertmacro ${Action} "wooting.exe"
-  !insertmacro ${Action} "via.exe"
-  !insertmacro ${Action} "roccat.exe"
-  !insertmacro ${Action} "endorfy.exe"
-  !insertmacro ${Action} "coolermaster.exe"
-  !insertmacro ${Action} "msi.exe"
-  !insertmacro ${Action} "aim.exe"
+  !insertmacro ${Action} "gigangine.exe"
+  !insertmacro ${Action} "gainngine.exe"
+  !insertmacro ${Action} "razengine.exe"
+  !insertmacro ${Action} "nubingine.exe"
+  !insertmacro ${Action} "darkngine.exe"
+  !insertmacro ${Action} "genengine.exe"
+  !insertmacro ${Action} "asungine.exe"
+  !insertmacro ${Action} "corsngine.exe"
+  !insertmacro ${Action} "lumingine.exe"
+  !insertmacro ${Action} "wootngine.exe"
+  !insertmacro ${Action} "qmkngine.exe"
+  !insertmacro ${Action} "rocngine.exe"
+  !insertmacro ${Action} "endongine.exe"
+  !insertmacro ${Action} "coolngine.exe"
+  !insertmacro ${Action} "mystngine.exe"
+  !insertmacro ${Action} "aimngine.exe"
   !insertmacro ${Action} "ngine-chatmix.exe"
   !insertmacro ${Action} "steelngine-engine.exe"
   !insertmacro ${Action} "lifengine-engine.exe"
@@ -169,28 +170,41 @@ VIAddVersionKey "LegalCopyright" ""
   ${EndIf}
 !macroend
 
+; Stabilne identyfikatory paneli są też nazwami plików z wersji do 0.3.1.
+!macro RenamedLaunchers Action
+  !insertmacro ${Action} "gigabyte" "gigangine.exe"
+  !insertmacro ${Action} "gainward" "gainngine.exe"
+  !insertmacro ${Action} "razer" "razengine.exe"
+  !insertmacro ${Action} "nubi" "nubingine.exe"
+  !insertmacro ${Action} "dark" "darkngine.exe"
+  !insertmacro ${Action} "genesis" "genengine.exe"
+  !insertmacro ${Action} "asus" "asungine.exe"
+  !insertmacro ${Action} "corsair" "corsngine.exe"
+  !insertmacro ${Action} "network" "lumingine.exe"
+  !insertmacro ${Action} "wooting" "wootngine.exe"
+  !insertmacro ${Action} "via" "qmkngine.exe"
+  !insertmacro ${Action} "roccat" "rocngine.exe"
+  !insertmacro ${Action} "endorfy" "endongine.exe"
+  !insertmacro ${Action} "coolermaster" "coolngine.exe"
+  !insertmacro ${Action} "msi" "mystngine.exe"
+  !insertmacro ${Action} "aim" "aimngine.exe"
+!macroend
+
+!macro StopPanel Id File
+  ; Zamykamy panel przez właściwy hub także przy aktualizacji starej instalacji.
+  ${If} ${FileExists} "$INSTDIR\${File}"
+  ${OrIf} ${FileExists} "$INSTDIR\${Id}.exe"
+    !insertmacro Stop "nginehub.exe" "--only ${Id} --quit"
+  ${EndIf}
+!macroend
+
 !macro StopApps LifeCommand
   ; Najpierw panele, żeby po zamknięciu silnika nie uruchomiły go ponownie.
   !insertmacro Stop "nginehub.exe" "--quit"
   !insertmacro Stop "steelngine.exe" "--quit"
   !insertmacro Stop "lifengine.exe" "--quit"
   !insertmacro Stop "hyperngine.exe" "--quit"
-  !insertmacro Stop "gigabyte.exe" "--quit"
-  !insertmacro Stop "gainward.exe" "--quit"
-  !insertmacro Stop "razer.exe" "--quit"
-  !insertmacro Stop "nubi.exe" "--quit"
-  !insertmacro Stop "dark.exe" "--quit"
-  !insertmacro Stop "genesis.exe" "--quit"
-  !insertmacro Stop "asus.exe" "--quit"
-  !insertmacro Stop "corsair.exe" "--quit"
-  !insertmacro Stop "network.exe" "--quit"
-  !insertmacro Stop "wooting.exe" "--quit"
-  !insertmacro Stop "via.exe" "--quit"
-  !insertmacro Stop "roccat.exe" "--quit"
-  !insertmacro Stop "endorfy.exe" "--quit"
-  !insertmacro Stop "coolermaster.exe" "--quit"
-  !insertmacro Stop "msi.exe" "--quit"
-  !insertmacro Stop "aim.exe" "--quit"
+  !insertmacro RenamedLaunchers StopPanel
   !insertmacro Stop "steelngine-engine.exe" "--quit"
   !insertmacro Stop "lifengine-engine.exe" "${LifeCommand}"
 !macroend
@@ -223,6 +237,32 @@ VIAddVersionKey "LegalCopyright" ""
   ${EndIf}
 !macroend
 
+; Przenoś wyłącznie stare programy z wersją zgodną z poprzednim hubem.
+; Inne pliki użytkownika o podobnych nazwach zostają na miejscu.
+!macro StageLegacy Id File
+  ${If} ${FileExists} "$INSTDIR\${Id}.exe"
+    ClearErrors
+    GetDLLVersion "$INSTDIR\${Id}.exe" $4 $5
+    ${IfNot} ${Errors}
+    ${AndIf} $4 == $2
+    ${AndIf} $5 == $3
+      Rename "$INSTDIR\${Id}.exe" "$Stage\old\${Id}.exe"
+      IfErrors rollback
+    ${EndIf}
+    ClearErrors
+  ${EndIf}
+!macroend
+
+!macro RestoreLegacy Id File
+  ${If} ${FileExists} "$Stage\old\${Id}.exe"
+    Rename "$Stage\old\${Id}.exe" "$INSTDIR\${Id}.exe"
+  ${EndIf}
+!macroend
+
+!macro CleanLegacy Id File
+  Delete "$Stage\old\${Id}.exe"
+!macroend
+
 !macro CleanFile FileName
   Delete "$Stage\new\${FileName}"
   Delete "$Stage\old\${FileName}"
@@ -231,6 +271,7 @@ VIAddVersionKey "LegalCopyright" ""
 Function CleanStage
   SetOutPath "$INSTDIR"
   !insertmacro AllFiles CleanFile
+  !insertmacro RenamedLaunchers CleanLegacy
   RMDir "$Stage\new"
   RMDir "$Stage\old"
   RMDir "$Stage"
@@ -264,6 +305,20 @@ Section "NGineHub" SecApp
   IfErrors failed
   SetOutPath "$INSTDIR"
   IfErrors failed
+  ${If} $PreviousVersion != ""
+    ReadRegStr $0 HKCU "${UNINSTALL}" "InstallLocation"
+    ${If} $0 == "$INSTDIR"
+      ${VersionCompare} "$PreviousVersion" "0.3.2" $0
+      ${If} $0 == 2
+        ClearErrors
+        GetDLLVersion "$INSTDIR\nginehub.exe" $2 $3
+        ${IfNot} ${Errors}
+          !insertmacro RenamedLaunchers StageLegacy
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+  ClearErrors
   !insertmacro AllFiles Replace
 
   ClearErrors
@@ -276,6 +331,16 @@ Section "NGineHub" SecApp
   WriteRegDWORD HKCU "${UNINSTALL}" "NoRepair" 1
   WriteRegStr HKCU "${UNINSTALL}" "DisplayVersion" "${VERSION}"
   IfErrors registryFailed
+  ; Ostatni zapis rejestru. Nie włączaj autostartu, jeśli nie był włączony,
+  ; i nie zmieniaj wpisu innej instalacji ani wersji przenośnej.
+  ${If} $PreviousVersion != ""
+    ReadRegStr $0 HKCU "${RUN}" "RazeNGine"
+    ${If} $0 == '"$INSTDIR\razer.exe" --tray'
+      ClearErrors
+      WriteRegStr HKCU "${RUN}" "RazeNGine" '"$INSTDIR\razengine.exe" --tray'
+      IfErrors registryFailed
+    ${EndIf}
+  ${EndIf}
   Call CleanStage
   ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
   WriteRegDWORD HKCU "${UNINSTALL}" "EstimatedSize" $0
@@ -286,24 +351,27 @@ Section "NGineHub" SecApp
   CreateShortcut "$SMPROGRAMS\${APP}\SteelNgine.lnk" "$INSTDIR\steelngine.exe"
   CreateShortcut "$SMPROGRAMS\${APP}\HyperNgine.lnk" "$INSTDIR\hyperngine.exe"
   CreateShortcut "$SMPROGRAMS\${APP}\LifeNgine.lnk" "$INSTDIR\lifengine.exe"
-  CreateShortcut "$SMPROGRAMS\${APP}\GigaNgine.lnk" "$INSTDIR\gigabyte.exe"
-  CreateShortcut "$SMPROGRAMS\${APP}\GainNgnie.lnk" "$INSTDIR\gainward.exe"
-  CreateShortcut "$SMPROGRAMS\${APP}\RazeNGine.lnk" "$INSTDIR\razer.exe"
-  CreateShortcut "$SMPROGRAMS\${APP}\NubiNgine.lnk" "$INSTDIR\nubi.exe"
-  CreateShortcut "$SMPROGRAMS\${APP}\DarkNgine.lnk" "$INSTDIR\dark.exe"
-  CreateShortcut "$SMPROGRAMS\${APP}\GeneNgine.lnk" "$INSTDIR\genesis.exe"
-  CreateShortcut "$SMPROGRAMS\${APP}\AsuNgine.lnk" "$INSTDIR\asus.exe"
-  CreateShortcut "$SMPROGRAMS\${APP}\CorsNgine.lnk" "$INSTDIR\corsair.exe"
-  CreateShortcut "$SMPROGRAMS\${APP}\LumiNgine.lnk" "$INSTDIR\network.exe"
-  CreateShortcut "$SMPROGRAMS\${APP}\WootNgine.lnk" "$INSTDIR\wooting.exe"
-  CreateShortcut "$SMPROGRAMS\${APP}\QmkNgine.lnk" "$INSTDIR\via.exe"
-  CreateShortcut "$SMPROGRAMS\${APP}\RocNgine.lnk" "$INSTDIR\roccat.exe"
-  CreateShortcut "$SMPROGRAMS\${APP}\EndoNgine.lnk" "$INSTDIR\endorfy.exe"
-  CreateShortcut "$SMPROGRAMS\${APP}\CoolNgine.lnk" "$INSTDIR\coolermaster.exe"
-  CreateShortcut "$SMPROGRAMS\${APP}\MystNgine.lnk" "$INSTDIR\msi.exe"
-  CreateShortcut "$SMPROGRAMS\${APP}\AimNgine.lnk" "$INSTDIR\aim.exe"
+  CreateShortcut "$SMPROGRAMS\${APP}\GigaNgine.lnk" "$INSTDIR\gigangine.exe"
+  CreateShortcut "$SMPROGRAMS\${APP}\GainNgine.lnk" "$INSTDIR\gainngine.exe"
+  CreateShortcut "$SMPROGRAMS\${APP}\RazeNGine.lnk" "$INSTDIR\razengine.exe"
+  CreateShortcut "$SMPROGRAMS\${APP}\NubiNgine.lnk" "$INSTDIR\nubingine.exe"
+  CreateShortcut "$SMPROGRAMS\${APP}\DarkNgine.lnk" "$INSTDIR\darkngine.exe"
+  CreateShortcut "$SMPROGRAMS\${APP}\GeneNgine.lnk" "$INSTDIR\genengine.exe"
+  CreateShortcut "$SMPROGRAMS\${APP}\AsuNgine.lnk" "$INSTDIR\asungine.exe"
+  CreateShortcut "$SMPROGRAMS\${APP}\CorsNgine.lnk" "$INSTDIR\corsngine.exe"
+  CreateShortcut "$SMPROGRAMS\${APP}\LumiNgine.lnk" "$INSTDIR\lumingine.exe"
+  CreateShortcut "$SMPROGRAMS\${APP}\WootNgine.lnk" "$INSTDIR\wootngine.exe"
+  CreateShortcut "$SMPROGRAMS\${APP}\QmkNgine.lnk" "$INSTDIR\qmkngine.exe"
+  CreateShortcut "$SMPROGRAMS\${APP}\RocNgine.lnk" "$INSTDIR\rocngine.exe"
+  CreateShortcut "$SMPROGRAMS\${APP}\EndoNgine.lnk" "$INSTDIR\endongine.exe"
+  CreateShortcut "$SMPROGRAMS\${APP}\CoolNgine.lnk" "$INSTDIR\coolngine.exe"
+  CreateShortcut "$SMPROGRAMS\${APP}\MystNgine.lnk" "$INSTDIR\mystngine.exe"
+  CreateShortcut "$SMPROGRAMS\${APP}\AimNgine.lnk" "$INSTDIR\aimngine.exe"
   ${If} ${Errors}
     MessageBox MB_ICONEXCLAMATION "$(LinkError)" /SD IDOK
+  ${Else}
+    ; Remove the old display name only after the new shortcuts were created.
+    Delete "$SMPROGRAMS\${APP}\GainNgnie.lnk"
   ${EndIf}
   Goto done
 
@@ -316,6 +384,7 @@ Section "NGineHub" SecApp
   rollback:
     ClearErrors
     !insertmacro AllFiles Restore
+    !insertmacro RenamedLaunchers RestoreLegacy
     ${If} ${Errors}
       SetErrorLevel 3
       Abort "$(RestoreError)"
@@ -396,7 +465,7 @@ Section "Uninstall"
   !insertmacro RemoveAutostart "HyperNgine" '"$INSTDIR\hyperngine.exe" --tray'
   !insertmacro RemoveAutostart "${APP}" '"$INSTDIR\nginehub.exe" --tray'
   DeleteRegKey HKCU "Software\Classes\AppUserModelId\${APP}"
-  !insertmacro RemoveAutostart "RazeNGine" '"$INSTDIR\razer.exe" --tray'
+  !insertmacro RemoveAutostart "RazeNGine" '"$INSTDIR\razengine.exe" --tray'
   Delete "$SMPROGRAMS\${APP}\RazeNGine.lnk"
   Delete "$SMPROGRAMS\${APP}\NubiNgine.lnk"
   Delete "$SMPROGRAMS\${APP}\DarkNgine.lnk"
@@ -416,6 +485,7 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\${APP}\LifeNgine.lnk"
   Delete "$SMPROGRAMS\${APP}\HyperNgine.lnk"
   Delete "$SMPROGRAMS\${APP}\GigaNgine.lnk"
+  Delete "$SMPROGRAMS\${APP}\GainNgine.lnk"
   Delete "$SMPROGRAMS\${APP}\GainNgnie.lnk"
   RMDir "$SMPROGRAMS\${APP}"
   Delete "$DESKTOP\${APP}.lnk"

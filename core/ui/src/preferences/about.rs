@@ -1,5 +1,5 @@
 //! Teksty licencji projektu są częścią programu. Pełny wykaz zależności
-//! powstaje przy pakowaniu wersji Windows i leży obok pliku wykonywalnego.
+//! powstaje przy pakowaniu programu i leży obok pliku wykonywalnego.
 use super::*;
 use std::path::{Path, PathBuf};
 
@@ -113,7 +113,7 @@ impl Settings {
             )
         };
         panel_page()
-            .child(project)
+            .child(project.child(hint(t!("hub.about.independent"))))
             .child(banner(t!("hub.about.hardware_risk")))
             .child(self.diagnostics_card(cx))
             .child(licenses.child(license_row(

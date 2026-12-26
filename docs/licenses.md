@@ -1,8 +1,10 @@
 # NGineHub licenses
 
+[Project notice](../NOTICE.md#english) · [Device artwork guidelines](../CONTRIBUTING.md#device-artwork)
+
 ## Project code
 
-The [Mozilla Public License 2.0](../LICENSE) covers the NGineHub source code in this repository, including the core, UI, release tools and official integrations SteelNgine, HyperNgine, LifeNgine, GigaNgine, GainNgnie, RazeNGine, AsuNgine, CorsNgine, GeneNgine, DarkNgine, NubiNgine, MystNgine, CoolNgine, RocNgine, WootNgine, QmkNgine, EndoNgine, AimNgine and LumiNgine. The SDK exceptions are listed below. Third-party libraries and assets retain their own licenses.
+The [Mozilla Public License 2.0](../LICENSE) covers the NGineHub source code in this repository, including the core, UI, release tools and built-in integrations SteelNgine, HyperNgine, LifeNgine, GigaNgine, GainNgine, RazeNGine, AsuNgine, CorsNgine, GeneNgine, DarkNgine, NubiNgine, MystNgine, CoolNgine, RocNgine, WootNgine, QmkNgine, EndoNgine, AimNgine and LumiNgine. The SDK exceptions are listed below. Third-party libraries and assets retain their own licenses.
 
 The [MIT license](../sdk/LICENSE) covers the following parts of the project.
 

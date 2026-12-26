@@ -204,6 +204,8 @@ On error, return `{"ok":false,"error":"asleep"}`. The hub knows the codes `aslee
 
 ### Custom artwork
 
+For both integrations and device packages, draw your own schematic views of the hardware. Keep manufacturer logos, official product photos and marketing renders out of the package. Put brand and model names in the manifest to identify compatible devices.
+
 Add an SVG or PNG file to the package directory and describe it in the [manifest](sample-mouse/integration.json) in the `artwork` field. `models` are model names, `width` and `height` are image proportions, and `buttons`, `zones`, and `parts` are locations on it. The `side` field indicates where to place the label: `left`, `right`, or `inside` (directly on the drawing). Headset and microphone parts are `headband`, `left_cup`, `right_cup`, `microphone`, `mute`, `gain`, and `pattern`. The keyboard provides `keys` with `x`, `y`, `width`, and `columns` fields, and the hub draws the keycaps.
 
 The limit is 16 drawings of 512 KiB, PNG up to 4096 × 4096. The file name must follow the same pattern as the identifier. SVG must have a `viewBox` and cannot reference other files or the network.

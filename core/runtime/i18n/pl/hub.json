@@ -52,6 +52,7 @@
   "hub.about.title": "O programie",
   "hub.about.version": "Wersja {}",
   "hub.about.github": "Otwórz na GitHubie",
+  "hub.about.independent": "NGineHub to niezależny projekt open source. Nie jest powiązany z producentami sprzętu. Nazwy marek i modeli należą do ich właścicieli i służą do wskazania zgodności urządzeń.",
   "hub.about.hardware_risk": "Korzystasz z NGineHub i jego integracji na własne ryzyko. W zakresie dozwolonym przez prawo twórcy projektu nie odpowiadają za uszkodzenie ani zniszczenie sprzętu spowodowane działaniem oprogramowania.",
   "hub.about.licenses": "Licencje",
   "hub.about.app": "Hub, wspólny rdzeń i oficjalne integracje",

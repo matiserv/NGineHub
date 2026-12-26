@@ -213,10 +213,12 @@ def generate(linux: bool = False) -> str:
              if linux else f"Cargo workspace for {target}, including build and development dependencies.")
     sections = [
         f"NGineHub {version} | Project licenses and source code\n"
-        f"Hub, shared core and official integrations | MPL-2.0 {reference(mpl)}\n"
+        f"Hub, shared core and built-in integrations | MPL-2.0 {reference(mpl)}\n"
         f"{sdk} | MIT {reference(sdk_mit)}\n"
         f"Official source code: https://github.com/matiserv/NGineHub/tree/{revision}\n"
-        "See docs/licenses.md in the source for file-level license details.",
+        "NGineHub is independent of the hardware manufacturers. Brand and product names "
+        "belong to their owners and identify hardware compatibility.\n"
+        "See NOTICE.md and docs/licenses.md in the source for project and licensing details.",
         "NGineHub | Third-party notices\n"
         f"{scope}\n"
         "Bracketed numbers refer to the full texts below. Alternative licenses remain alternatives.",

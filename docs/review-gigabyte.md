@@ -2,7 +2,7 @@
 
 ## Integration scope
 
-GigaNgine displays the motherboard model and graphics adapter names from the GIGABYTE subsystem. Readings come from Windows and operate without an RGB server. GigaNgine and GainNgnie use the shared [SDK client](../core/runtime/src/openrgb.rs) and separate OpenRGB sessions.
+GigaNgine displays the motherboard model and graphics adapter names from the GIGABYTE subsystem. Readings come from Windows and operate without an RGB server. GigaNgine and GainNgine use the shared [SDK client](../core/runtime/src/openrgb.rs) and separate OpenRGB sessions.
 
 Lights [connect automatically](rgb.md) upon hardware detection. When the user's OpenRGB is running and detects a GIGABYTE board or card, the hub connects to its server on port `6742`. Otherwise, it runs a verified copy of OpenRGB 1.1 on a local free port. In both situations, we check the connection owner. The app also checks the server's mode and response, but it does not read the physical state of the LEDs. Effect frames are not written to the device's onboard memory. In our own session, we can only save the built-in effect.
 

@@ -17,6 +17,8 @@ The hub owns the window, illustrations, tabs, effects, animation, live preview, 
 
 Open the page with `device_panel::mount`, `mount_with` or `mount_from`. A standalone brand app is a small program under `launchers/src/bin`. It runs `nginehub.exe --only <id>`, loading the same `Integration` without the rest of the hub. The UI is installed once. Each brand adds its own protocols and artwork.
 
+Use the lowercase integration name for the Windows executable. For example, `launchers/src/bin/nubingine.rs` builds `nubingine.exe` and passes the stable ID `nubi` to the hub. Add the ID and display name to `launchers/build.rs` and use the same executable name in the installer, portable package and any startup entry.
+
 ## Organize the controls
 
 - The **device page** contains settings specific to that unit, its lights and its screen.

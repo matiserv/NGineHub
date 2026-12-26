@@ -27,7 +27,7 @@
 
 <p align="center"><em>Two Rival 5 mice in the preview. With Click ripple enabled, each mouse can start a wave from its own position.</em></p>
 
-| Platform | [NGineHub 0.3.1 downloads](https://github.com/matiserv/NGineHub/releases) |
+| Platform | [NGineHub 0.3.2 downloads](https://github.com/matiserv/NGineHub/releases) |
 | --- | --- |
 | Windows x64 | `NGineHub-Setup-x64.exe` or `NGineHub-portable-x64.zip` · [Device support and hardware tests](checked.md) |
 | Debian 13 x86_64 | `NGineHub-linux-debian13-x64.tar.gz` · [Experimental](#linux) |
@@ -71,7 +71,7 @@ Download the archive for your distribution and `SHA256SUMS.txt`. Check the [syst
 
 ```sh
 tar -xzf NGineHub-linux-debian13-x64.tar.gz
-cd NGineHub-0.3.1-linux-debian13-x64
+cd NGineHub-0.3.2-linux-debian13-x64
 ./nginehub
 ```
 
@@ -81,36 +81,42 @@ The experimental build includes [12 integration panels](docs/linux.md#devices-an
 
 The following walkthrough covers Windows. Pick a device in the sidebar, even if you have several from the same brand. You can also launch any of the 19 integrations on its own. The device notes cover model-specific support and limitations.
 
+**Upgrading to 0.3.2 on Windows**
+
+The standalone apps now use integration names, such as `razengine.exe`, `asungine.exe` and `lumingine.exe`. The installer updates Start menu shortcuts and preserves RazeNGine startup for this installation. Update your own shortcuts and scripts. For portable use, extract to a fresh folder and enable startup again if needed. Profiles and commands such as `nginehub.exe --only razer` keep their existing IDs.
+
 | Brand | Integration | Standalone app | Device notes |
 | --- | --- | --- | --- |
 | SteelSeries | SteelNgine | `steelngine.exe` | [Headsets, keyboards, mice, batteries, RGB and OLED](docs/review-steel.md) |
 | HyperX | HyperNgine | `hyperngine.exe` | [Microphones, headsets, mice, keyboards and mouse pads](docs/review-hyper.md) |
 | Logitech G | LifeNgine | `lifengine.exe` | [Racing wheels, HID++ devices and profiles](docs/review-life.md) |
-| Razer | RazeNGine | `razer.exe` | [Profiles, bindings and macros](docs/razer-profiles.md) · [DPI, polling rate, game mode and onboard memory](docs/razer-settings.md) · [USB, RGB and LED strips](docs/review-razer.md) |
-| GIGABYTE / AORUS | GigaNgine | `gigabyte.exe` | [Motherboards, graphics cards and RGB controllers](docs/review-gigabyte.md) |
-| Gainward / Palit | GainNgnie | `gainward.exe` | [GPU readings, model labels and lighting](docs/review-gainward.md) |
-| ASUS / ROG / TUF Gaming | AsuNgine | `asus.exe` | [Mice, keyboards, headsets and PC parts](docs/review-asus.md) |
-| Corsair | CorsNgine | `corsair.exe` | [Mice, keyboards, headsets and mouse pads](docs/review-corsair.md) |
-| Genesis | GeneNgine | `genesis.exe` | [Mice, keyboards and audio devices](docs/review-genesis.md) |
-| Dark Project | DarkNgine | `dark.exe` | [Keyboards with onboard memory](docs/review-dark.md) |
-| Nubi | NubiNgine | `nubi.exe` | [Keyboards with onboard memory](docs/review-nubi.md) |
-| MSI | MystNgine | `msi.exe` | [Motherboards, graphics cards, monitors and Vigor GK30 lighting](docs/review-msi.md) · [Look up an MS- code](checked.md#msi) |
-| Cooler Master | CoolNgine | `coolermaster.exe` | [Keyboards, mice and ARGB controllers](docs/review-coolermaster.md) |
-| ROCCAT / Turtle Beach | RocNgine | `roccat.exe` | [Mice, keyboards, mouse pads and headsets](docs/review-roccat.md) |
-| Wooting | WootNgine | `wooting.exe` | [Per-key lighting and profiles](docs/review-wooting.md) |
-| QMK / VIA / Vial | QmkNgine | `via.exe` | [Lighting and key mapping on open keyboards](docs/review-via.md) |
-| Endorfy / SPC Gear | EndoNgine | `endorfy.exe` | [Keyboards and mice](docs/review-endorfy.md) |
-| Lamzu / Pulsar / Endgame Gear | AimNgine | `aim.exe` | [Mice with onboard memory](docs/review-aim.md) |
-| Philips Hue / Govee / Nanoleaf / WLED / E1.31 | LumiNgine | `network.exe` | [Smart lights in your home network](docs/review-network.md) |
+| Razer | RazeNGine | `razengine.exe` | [Profiles, bindings and macros](docs/razer-profiles.md) · [DPI, polling rate, game mode and onboard memory](docs/razer-settings.md) · [USB, RGB and LED strips](docs/review-razer.md) |
+| GIGABYTE / AORUS | GigaNgine | `gigangine.exe` | [Motherboards, graphics cards and RGB controllers](docs/review-gigabyte.md) |
+| Gainward / Palit | GainNgine | `gainngine.exe` | [GPU readings, model labels and lighting](docs/review-gainward.md) |
+| ASUS / ROG / TUF Gaming | AsuNgine | `asungine.exe` | [Mice, keyboards, headsets and PC parts](docs/review-asus.md) |
+| Corsair | CorsNgine | `corsngine.exe` | [Mice, keyboards, headsets and mouse pads](docs/review-corsair.md) |
+| Genesis | GeneNgine | `genengine.exe` | [Mice, keyboards and audio devices](docs/review-genesis.md) |
+| Dark Project | DarkNgine | `darkngine.exe` | [Keyboards with onboard memory](docs/review-dark.md) |
+| Nubi | NubiNgine | `nubingine.exe` | [Keyboards with onboard memory](docs/review-nubi.md) |
+| MSI | MystNgine | `mystngine.exe` | [Motherboards, graphics cards, monitors and Vigor GK30 lighting](docs/review-msi.md) · [Look up an MS- code](checked.md#msi) |
+| Cooler Master | CoolNgine | `coolngine.exe` | [Keyboards, mice and ARGB controllers](docs/review-coolermaster.md) |
+| ROCCAT / Turtle Beach | RocNgine | `rocngine.exe` | [Mice, keyboards, mouse pads and headsets](docs/review-roccat.md) |
+| Wooting | WootNgine | `wootngine.exe` | [Per-key lighting and profiles](docs/review-wooting.md) |
+| QMK / VIA / Vial | QmkNgine | `qmkngine.exe` | [Lighting and key mapping on open keyboards](docs/review-via.md) |
+| Endorfy / SPC Gear | EndoNgine | `endongine.exe` | [Keyboards and mice](docs/review-endorfy.md) |
+| Lamzu / Pulsar / Endgame Gear | AimNgine | `aimngine.exe` | [Mice with onboard memory](docs/review-aim.md) |
+| Philips Hue / Govee / Nanoleaf / WLED / E1.31 | LumiNgine | `lumingine.exe` | [Smart lights in your home network](docs/review-network.md) |
 
 Every brand uses the same settings page. **Save to device** writes your settings to the device, so they work on another computer and without NGineHub. If a device cannot store a setting, the button says **Apply** instead. See [which devices work and which still need testing](checked.md).
 
 <details>
 <summary><strong>App icons and microphone status in the system tray</strong></summary>
 
-![From left to right, SteelNgine, HyperNgine, microphone, LifeNgine, GigaNgine, GainNgnie, RazeNGine, GeneNgine, DarkNgine, NubiNgine and AsuNgine](docs/images/tray.png)
+![From left to right, SteelNgine, HyperNgine, microphone, LifeNgine, GigaNgine, GainNgine, RazeNGine, GeneNgine, DarkNgine, NubiNgine and AsuNgine](docs/images/tray.png)
 
 Each integration has its own icon. HyperNgine shows a microphone when mute controls are available. A white minus on red means muted. Grey means disconnected. During charging, the lightning bolt turns dark below the battery level and stays white above it. Hover over the icon for the exact percentage if the device reports it.
+
+![LifeNgine and the charging icon at 0–100% in six sizes. At 50% the lightning bolt is white above the fill line and dark below it.](docs/images/tray-charging.png)
 
 </details>
 
@@ -327,8 +333,10 @@ After reproducing the issue, go to **Settings → About → Diagnostic report**.
 
 ## Licenses
 
-[**MPL-2.0**](LICENSE) covers NGineHub, its core and official integrations with the following exceptions. [**MIT**](sdk/LICENSE) covers the Integration, RGB Effect, API, ChatMix, OLED and Game RGB SDKs, their examples, the [OLED protocol](core/runtime/src/oled_sdk.rs) and the [shared pipe transport](core/runtime/src/sdk_pipe.rs). Third-party components retain their own licenses. See [license scope and distribution notes](docs/licenses.md).
+[**MPL-2.0**](LICENSE) covers NGineHub, its core and built-in integrations with the following exceptions. [**MIT**](sdk/LICENSE) covers the Integration, RGB Effect, API, ChatMix, OLED and Game RGB SDKs, their examples, the [OLED protocol](core/runtime/src/oled_sdk.rs) and the [shared pipe transport](core/runtime/src/sdk_pipe.rs). Third-party components retain their own licenses. See [license scope and distribution notes](docs/licenses.md).
 
 Open **Settings → About** to see the running version, read both licenses offline and open the third-party notices that ship with Windows packages. Each Linux archive includes `LICENSE` and `THIRD-PARTY-NOTICES.txt`.
+
+NGineHub is an independent open-source project. The hardware manufacturers listed here do not sponsor or endorse it. Brand and product names belong to their respective owners and identify compatible hardware and its limits. See the [project notice](NOTICE.md#english) and [artwork guidelines](CONTRIBUTING.md#device-artwork).
 
 [GitHub](https://github.com/matiserv/NGineHub) · [Issues](https://github.com/matiserv/NGineHub/issues) · [Polski](README.pl.md)

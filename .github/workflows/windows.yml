@@ -231,7 +231,9 @@ jobs:
 
           **Linux x86-64 preview** · Choose the archive for Debian 13, Fedora or Arch Linux. Extract it and run `./nginehub` as a regular user. Each archive includes a desktop launcher, icon, optional udev rules and setup notes. Hardware support is experimental.
 
-          This release updates the icons and shared controls, device refresh, audio levels, the desk editor and the searchable MSI catalogue. The Linux preview includes twelve integrations.
+          **Upgrading from 0.3.1** · Windows launchers now use integration names, for example `razengine.exe`, `asungine.exe` and `lumingine.exe`. The installer updates Start menu shortcuts and migrates an existing RazeNGine startup entry for this installation. Update custom shortcuts and scripts. Extract portable builds to a fresh directory. Integration IDs and profiles are unchanged.
+
+          Both platforms include the corrected GainNgine name and an independence notice in Settings → About. The Linux preview includes twelve integrations.
 
           Check downloads against `SHA256SUMS.txt`. GitHub build attestations cover the release files.
           '@

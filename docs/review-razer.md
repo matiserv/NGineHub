@@ -1,6 +1,6 @@
 # RazeNGine on Windows
 
-In NGineHub, select hardware in **Detected devices** or run the standalone panel `razer.exe`. The list uses a shared USB scan. Device recognition does not require running OpenRGB or Synapse. For wireless hardware, the system may detect only the receiver even after the device is powered off.
+In NGineHub, select hardware in **Detected devices** or run the standalone panel `razengine.exe`. The list uses a shared USB scan. Device recognition does not require running OpenRGB or Synapse. For wireless hardware, the system may detect only the receiver even after the device is powered off.
 
 Before enabling lighting, close Synapse. We use a [private OpenRGB 1.1 session](rgb.md) for control. The client rejects controllers without LEDs and checks the color control mode for individual LEDs. To add hardware to a shared effect, display it on the 2D map and save the layout. With two identical mice, set the position of each instance separately.
 

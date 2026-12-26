@@ -3,13 +3,13 @@ mod resources;
 
 use resources::badge::Badge;
 
-/// Plik i nazwa. Plik nazywa się tak, jak identyfikator integracji.
+/// Stały identyfikator służy do wyboru ikony, a nazwa integracji określa plik EXE.
 const BRANDS: &[(&str, &str)] = &[
     ("steelngine", "SteelNgine"),
     ("lifengine", "LifeNgine"),
     ("hyperngine", "HyperNgine"),
     ("gigabyte", "GigaNgine"),
-    ("gainward", "GainNgnie"),
+    ("gainward", "GainNgine"),
     ("razer", "RazeNGine"),
     ("nubi", "NubiNgine"),
     ("dark", "DarkNgine"),
@@ -27,7 +27,7 @@ const BRANDS: &[(&str, &str)] = &[
 ];
 
 fn main() {
-    for (file, name) in BRANDS {
-        resources::launcher(file, name, Badge::of_brand(file));
+    for (id, name) in BRANDS {
+        resources::launcher(&name.to_ascii_lowercase(), name, Badge::of_brand(id));
     }
 }

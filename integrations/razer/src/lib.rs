@@ -53,7 +53,7 @@ pub const INTEGRATION: Integration = Integration {
     #[cfg(windows)]
     startup: Some(ngine_core::startup::Startup::new(
         "RazeNGine",
-        "razer.exe",
+        "razengine.exe",
         " --tray",
     )),
     rgb: Some(RgbSupport::Controller(DEVICES)),

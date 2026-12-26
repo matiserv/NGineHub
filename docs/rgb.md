@@ -2,7 +2,7 @@
 
 ## When lighting starts
 
-This applies to GigaNgine, GainNgnie, RazeNGine, AsuNgine, MystNgine, and CoolNgine. Model and telemetry reading works without OpenRGB. Lights connect automatically after the first scan if the brand's hardware is detected. Each brand is a separate detector family and a separate session. No clicking is needed, and the device page looks the same as in other integrations.
+This applies to GigaNgine, GainNgine, RazeNGine, AsuNgine, MystNgine, and CoolNgine. Model and telemetry reading works without OpenRGB. Lights connect automatically after the first scan if the brand's hardware is detected. Each brand is a separate detector family and a separate session. No clicking is needed, and the device page looks the same as in other integrations.
 
 | What is in the system | What the hub does |
 |---|---|
@@ -51,7 +51,7 @@ The SDK matrix defines LED positions if the controller provides it. Without a ma
 
 ## Built-in effects
 
-GigaNgine, GainNgnie, MystNgine, and CoolNgine also show effects running within the controller itself. The client uses [SDK version 5](https://codeberg.org/OpenRGB/OpenRGB/src/tag/release_1.1/Documentation/OpenRGBSDK.md). Brightness and mode saving have existed since version 3. Version 6 changes device numbering, so the hub does not negotiate it.
+GigaNgine, GainNgine, MystNgine, and CoolNgine also show effects running within the controller itself. The client uses [SDK version 5](https://codeberg.org/OpenRGB/OpenRGB/src/tag/release_1.1/Documentation/OpenRGBSDK.md). Brightness and mode saving have existed since version 3. Version 6 changes device numbering, so the hub does not negotiate it.
 
 1. The hub searches for a controller with the same manufacturer, name, location, type, and number of LEDs. Two identical descriptions block the save.
 2. If the effect differs, it sends `UPDATEMODE`. Values are clipped to the range from the description because the server rejects others without a message. Effects using the LED buffer also receive `UPDATELEDS`.

@@ -81,8 +81,8 @@ try {
     $bin = Join-Path $target 'release'
     $payload = @(
         'nginehub.exe', 'steelngine.exe', 'hyperngine.exe', 'lifengine.exe',
-        'gigabyte.exe', 'gainward.exe', 'razer.exe', 'nubi.exe', 'dark.exe', 'genesis.exe', 'asus.exe', 'corsair.exe',
-        'network.exe', 'wooting.exe', 'via.exe', 'roccat.exe', 'endorfy.exe', 'coolermaster.exe', 'msi.exe', 'aim.exe',
+        'gigangine.exe', 'gainngine.exe', 'razengine.exe', 'nubingine.exe', 'darkngine.exe', 'genengine.exe', 'asungine.exe', 'corsngine.exe',
+        'lumingine.exe', 'wootngine.exe', 'qmkngine.exe', 'rocngine.exe', 'endongine.exe', 'coolngine.exe', 'mystngine.exe', 'aimngine.exe',
         'ngine-chatmix.exe',
         'steelngine-engine.exe', 'lifengine-engine.exe',
         'steelngine_effect.dll', 'lifengine_ets2.dll'

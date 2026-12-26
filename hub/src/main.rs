@@ -96,17 +96,34 @@ mod tests {
     fn every_brand_has_its_own_small_program_in_the_installer() {
         use ngine_core::badge::Badge;
         let table = include_str!("../../launchers/build.rs");
-        let packages = [
-            include_str!("../../installer/setup.nsi"),
-            include_str!("../../scripts/build-windows.ps1"),
-        ];
+        let installer = include_str!("../../installer/setup.nsi");
+        let portable = include_str!("../../scripts/build-windows.ps1");
+        let mut files = std::collections::HashSet::new();
         let brands = INTEGRATIONS.iter().filter(|e| e.id != "external-sdk");
         for entry in brands {
             let row = format!("(\"{}\", \"{}\")", entry.id, entry.name);
             assert!(table.contains(&row), "{row}");
             assert_ne!(Badge::of_brand(entry.id), Badge::Hub, "{}", entry.id);
-            for package in packages {
-                assert!(package.contains(&format!("{}.exe", entry.id)));
+            let stem = entry.name.to_ascii_lowercase();
+            let file = format!("{stem}.exe");
+            assert!(files.insert(file.clone()), "{file}");
+            let launcher = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../launchers/src/bin")
+                .join(format!("{stem}.rs"));
+            let source = std::fs::read_to_string(&launcher).unwrap();
+            assert!(
+                source.contains(&format!("launchers::open(\"{}\")", entry.id)),
+                "{file}"
+            );
+            assert!(portable.contains(&format!("'{file}'")), "{file}");
+            let payload = format!(r#"!insertmacro ${{Action}} "{file}""#);
+            let shortcut = format!(r#"\{}.lnk" "$INSTDIR\{file}""#, entry.name);
+            assert!(installer.contains(&payload), "{file}");
+            assert!(installer.contains(&shortcut), "{file}");
+            if stem != entry.id {
+                let migration = format!(r#"!insertmacro ${{Action}} "{}" "{file}""#, entry.id);
+                assert!(installer.contains(&migration), "{file}");
+                assert!(!portable.contains(&format!("'{}.exe'", entry.id)));
             }
         }
     }

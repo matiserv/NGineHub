@@ -52,6 +52,7 @@
   "hub.about.title": "About",
   "hub.about.version": "Version {}",
   "hub.about.github": "View on GitHub",
+  "hub.about.independent": "NGineHub is an independent open-source project with no affiliation to hardware manufacturers. Brand and model names belong to their owners and identify compatible devices.",
   "hub.about.hardware_risk": "Use NGineHub and its integrations at your own risk. To the extent permitted by law, the authors and contributors are not liable for damage to or destruction of hardware caused by the software.",
   "hub.about.licenses": "Licenses",
   "hub.about.app": "Hub, shared core and official integrations",
