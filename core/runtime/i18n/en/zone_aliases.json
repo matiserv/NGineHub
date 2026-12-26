@@ -1,0 +1,15 @@
+{
+  "zone_aliases.close": "Close",
+  "zone_aliases.title": "Zone names",
+  "zone_aliases.edit": "Rename zone",
+  "zone_aliases.hint": "NGineHub saves these names locally for this device.",
+  "zone_aliases.zone": "Zone",
+  "zone_aliases.name": "Custom name",
+  "zone_aliases.example": "Fans",
+  "zone_aliases.reset": "Reset name",
+  "zone_aliases.save": "Save name",
+  "zone_aliases.invalid": "Enter a name between 1 and {} characters.",
+  "zone_aliases.failed": "Could not read or save zone names. Check rgb-zone-names.json.",
+  "zone_aliases.saved": "Zone name saved.",
+  "zone_aliases.restored": "Original name restored."
+}

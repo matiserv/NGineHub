@@ -255,6 +255,7 @@ impl Part {
 }
 
 pub(crate) struct Hotspot<T> {
+    pub enabled: bool,
     pub target: T,
     pub place: Place,
     pub label: SharedString,
@@ -267,6 +268,9 @@ pub(crate) struct Hotspot<T> {
 pub(crate) struct Scene {
     pub element: Element,
     pub artwork: Option<&'static Artwork>,
+    /// Avoid tinting the entire silhouette when only specific LEDs are lit.
+    pub lights_only: bool,
+    pub gpu_logo: Option<Rgb>,
     /// Kolor elementów rysunku, gdy urządzenie nie ma opisanych diod.
     pub accent: Rgb,
     pub lights: Vec<((f32, f32), Rgb)>,
@@ -368,7 +372,9 @@ pub(crate) fn scene<P: 'static, T: Copy + PartialEq + 'static>(
             .collect(),
     );
 
-    let accent = if scene.lights.is_empty() {
+    let accent = if scene.lights_only {
+        UNLIT
+    } else if scene.lights.is_empty() {
         scene.accent
     } else {
         mean(scene.lights.iter().map(|(_, colour)| *colour))
@@ -437,16 +443,39 @@ pub(crate) fn scene<P: 'static, T: Copy + PartialEq + 'static>(
                 to: on_scene(&spot.place),
                 selected: is_selected,
             });
+            // Ten sam cel pod podpisem i na końcu linii. Klawiatura przechodzi
+            // tylko po podpisach, dzięki czemu nie dubluje każdego złącza.
+            if spot.enabled && matches!(scene.element, Element::Motherboard | Element::Gpu) {
+                let (x, y) = on_scene(&spot.place);
+                let (target, hit) = (spot.target, pick.clone());
+                boxes.push(
+                    div()
+                        .id(format!("{id}-point-{n}"))
+                        .absolute()
+                        .size(px(26.))
+                        .rounded_full()
+                        .left(px(x - 13.))
+                        .top(px(y - 13.))
+                        .cursor_pointer()
+                        .hover(|v| v.border_1().border_color(rgb(TEXT)))
+                        .on_click(cx.listener(move |panel, _, _, cx| {
+                            hit(panel, target, cx);
+                            cx.notify();
+                        })),
+                );
+            }
             let (target, pick) = (spot.target, pick.clone());
             boxes.push(
                 caption(format!("{id}-{n}"), spot, is_selected, cx)
                     .absolute()
                     .left(px(start))
                     .top(px(middle - LABEL_HEIGHT / 2.))
-                    .on_click(cx.listener(move |panel, _, _, cx| {
-                        pick(panel, target, cx);
-                        cx.notify();
-                    })),
+                    .when(spot.enabled, |v| {
+                        v.on_click(cx.listener(move |panel, _, _, cx| {
+                            pick(panel, target, cx);
+                            cx.notify();
+                        }))
+                    }),
             );
         }
     }
@@ -486,12 +515,30 @@ pub(crate) fn scene<P: 'static, T: Copy + PartialEq + 'static>(
     )
     .absolute()
     .size_full();
+    let logo = scene.gpu_logo.filter(|_| w >= 325.0).map(|colour| {
+        div()
+            .absolute()
+            .left(px(x + w * 0.42))
+            .top(px(y + h * 0.845 - 9.0))
+            .w(px(w * 0.19))
+            .h(px(18.))
+            .rounded_sm()
+            .bg(rgb(BACKGROUND))
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_size(px((w * 0.018).clamp(9., 12.)))
+            .font_weight(gpui::FontWeight::BOLD)
+            .text_color(rgb(hex(colour)))
+            .child("GIGABYTE")
+    });
     div()
         .relative()
         .w_full()
         .h(px(height))
         .child(div().absolute().left(px(x)).top(px(y)).child(picture))
         .child(glow)
+        .children(logo)
         .child(lines)
         .children(side_plate)
         .children(boxes)
@@ -517,7 +564,8 @@ fn caption<P: 'static, T>(
     cx: &mut Context<P>,
 ) -> gpui::Stateful<gpui::Div> {
     let has_value = !spot.value.is_empty();
-    choice_style(row().spatial_id(id, cx), selected)
+    choice_style(row().enabled_id(id, spot.enabled, cx), selected)
+        .when(!spot.enabled, |v| v.cursor_default().opacity(0.75))
         .w(px(LABEL_WIDTH))
         .h(px(LABEL_HEIGHT))
         .gap_2()

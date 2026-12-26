@@ -2,29 +2,32 @@
 //! zwrotnej. Nie wczytuje profili użytkownika z jego instalacji OpenRGB.
 use std::{
     fs, io,
-    net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream},
-    os::windows::{
-        io::{AsRawHandle, FromRawHandle, OwnedHandle},
-        process::CommandExt,
-    },
+    net::{Ipv4Addr, SocketAddr, TcpListener},
     path::Path,
     process::{Child, Command, Stdio},
     thread,
     time::{Duration, Instant},
 };
 
+#[cfg(windows)]
+use std::os::windows::{
+    io::{AsRawHandle, FromRawHandle, OwnedHandle},
+    process::CommandExt,
+};
 use tempfile::TempDir;
+#[cfg(windows)]
 use windows::Win32::{
     Foundation::HANDLE,
     System::{JobObjects::*, Threading::CREATE_NO_WINDOW},
 };
 
-use super::{
-    COUNT, Client, DEFAULT_PORT, Endpoint, Family, MAX_CONTROLLERS, foreign, msi, razer_strip,
-};
+#[cfg(windows)]
+use super::foreign;
+use super::{COUNT, Client, DEFAULT_PORT, Endpoint, Family, MAX_CONTROLLERS, msi, razer_strip};
 
 pub(super) struct Server {
     process: Child,
+    #[cfg(windows)]
     _job: OwnedHandle,
     _profile: TempDir,
 }
@@ -44,6 +47,7 @@ impl Drop for Server {
     }
 }
 
+#[cfg(windows)]
 fn job() -> windows::core::Result<OwnedHandle> {
     let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
     limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
@@ -64,7 +68,8 @@ fn job() -> windows::core::Result<OwnedHandle> {
 // Zwalniamy rezerwację tuż przed uruchomieniem OpenRGB. W tym krótkim oknie
 // inny proces mógłby przejąć port, więc sprawdzamy PID konkretnego połączenia
 // po zestawieniu TCP, jeszcze przed wysłaniem pierwszego bajtu protokołu.
-pub(super) fn verify_peer(socket: &TcpStream, expected_pid: u32) -> io::Result<()> {
+#[cfg(windows)]
+pub(super) fn verify_peer(socket: &std::net::TcpStream, expected_pid: u32) -> io::Result<()> {
     use windows::Win32::NetworkManagement::IpHelper::{
         MIB_TCP_STATE_ESTAB, TCP_TABLE_OWNER_PID_CONNECTIONS,
     };
@@ -343,20 +348,53 @@ pub(super) fn start(
             "--server-port",
         ])
         .arg(endpoint.port().to_string())
-        .creation_flags(CREATE_NO_WINDOW.0)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
     if family.is_none() {
         command.arg("--nodetect");
     }
-    let job = job()?;
+    #[cfg(windows)]
+    let job = {
+        command.creation_flags(CREATE_NO_WINDOW.0);
+        job()?
+    };
+    #[cfg(target_os = "linux")]
+    {
+        use rustix::process::{self, Signal};
+        use std::os::unix::process::CommandExt;
+        let lib = exe
+            .parent()
+            .and_then(Path::parent)
+            .ok_or(io::ErrorKind::InvalidInput)?
+            .join("lib");
+        command
+            .env("HOME", root.path())
+            .env("XDG_CONFIG_HOME", root.path())
+            .env("XDG_DATA_HOME", root.path())
+            .env("XDG_CACHE_HOME", root.path())
+            .env("QT_QPA_PLATFORM", "offscreen")
+            .env("LD_LIBRARY_PATH", lib);
+        let parent = process::getpid();
+        // SAFETY: only prctl and getppid run between fork and exec.
+        unsafe {
+            command.pre_exec(move || {
+                process::set_parent_process_death_signal(Some(Signal::KILL))?;
+                if process::getppid() != Some(parent) {
+                    return Err(io::Error::from_raw_os_error(3));
+                }
+                Ok(())
+            });
+        }
+    }
     drop(socket);
     let mut server = Server {
         process: command.spawn()?,
+        #[cfg(windows)]
         _job: job,
         _profile: root,
     };
+    #[cfg(windows)]
     unsafe {
         AssignProcessToJobObject(
             HANDLE(server._job.as_raw_handle()),
@@ -656,13 +694,35 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "Wymaga wypakowanej oficjalnej wersji OpenRGB 1.1, bez detekcji sprzętu"]
+    #[ignore = "Wymaga paczki przygotowanej przez scripts/openrgb.py. Bez detekcji sprzętu."]
     fn real_server_without_hardware() {
-        let exe = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../target/openrgb-package/OpenRGB Windows 64-bit/OpenRGB.exe")
-            .canonicalize()
-            .unwrap();
-        assert!(super::super::package::verified(exe.parent().unwrap()));
+        use super::super::package;
+        // Only the test can point at a staging directory. No environment
+        // variable can override the runtime choice or the pinned hashes.
+        let bundle = std::env::var_os("NGINE_TEST_OPENRGB_DIR").map(std::path::PathBuf::from);
+        #[cfg(windows)]
+        let private = tempfile::tempdir().unwrap();
+        #[cfg(windows)]
+        let exe = match bundle {
+            Some(dir) => {
+                package::stage_test_copy(private.path(), &dir.join("OpenRGB.zip")).unwrap()
+            }
+            None => Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../target/openrgb-package/OpenRGB Windows 64-bit/OpenRGB.exe")
+                .canonicalize()
+                .unwrap(),
+        };
+        #[cfg(windows)]
+        assert!(package::verified(exe.parent().unwrap()));
+        #[cfg(target_os = "linux")]
+        let exe = match bundle {
+            Some(dir) => {
+                let root = dir.join("OpenRGB");
+                assert!(package::verified(&root));
+                root.join("bin/OpenRGB")
+            }
+            None => package::executable().unwrap(),
+        };
         let (endpoint, server) = start(&exe, None, false).unwrap();
         assert_eq!(endpoint.pid, server.process.id());
         assert_ne!(endpoint.address.port(), DEFAULT_PORT);

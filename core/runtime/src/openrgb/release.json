@@ -1,0 +1,21 @@
+{
+  "version": "1.1",
+  "commit": "8e16de2",
+  "source": {
+    "file": "openrgb-source.tar.gz",
+    "size": 15311823,
+    "sha256": "8b919ad446de7f0415e2271a1881f94cd4f14e384a3c59acfcb3f540125f0107"
+  },
+  "windows": {
+    "file": "OpenRGB_1.1_Windows_64_8e16de2.zip",
+    "size": 22019605,
+    "sha256": "63291726c6fc84eb479ef2ee752e97e1187f6ce9c49fd27eee40ded588a8172a",
+    "tree": "eaf339e559e2b33c153787f8c719ba70bb5560d5477be61793d97519ccb127a7"
+  },
+  "linux": {
+    "file": "OpenRGB_1.1_x86_64_8e16de2.AppImage",
+    "size": 37528768,
+    "sha256": "d556c2273b0ef863dbee7ffdb438304b382add5d685c93c60758b42de3b0268d",
+    "tree": "246d5f491fe22bcdc5de339a53c0a1cd5ea2ed45ffc33e0bbcf258ee9c95fc66"
+  }
+}

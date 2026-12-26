@@ -199,7 +199,11 @@ impl SyncProfile {
                 && self.background_brightness > 0.)
     }
 
-    fn validate(&self) -> io::Result<()> {
+    pub(crate) fn valid_group_effect(&self) -> bool {
+        !matches!(self.mode, SyncMode::Image | SyncMode::Script(_)) && self.validate().is_ok()
+    }
+
+    pub(super) fn validate(&self) -> io::Result<()> {
         if let SyncMode::Effect(effect) = self.mode
             && SyncMode::from_effect(effect) != Some(self.mode)
         {
@@ -226,7 +230,9 @@ impl SyncProfile {
 
     /// Zapis bez edytora, na przykład zapamiętanego wyglądu.
     pub fn save(&self) -> io::Result<()> {
-        self.save_in(&path("")?)
+        let dir = path("")?;
+        let _lock = super::media::desk_lock(&dir)?;
+        self.save_in(&dir)
     }
 
     pub(crate) fn save_in(&self, dir: &Path) -> io::Result<()> {
@@ -320,6 +326,7 @@ pub struct SyncFrame {
     lane: Option<Lane>,
     paths: Vec<Lane>,
     seconds: f32,
+    layers: Vec<SyncFrame>,
 }
 
 impl SyncFrame {
@@ -331,9 +338,33 @@ impl SyncFrame {
     pub fn from_impulses(
         profile: SyncProfile,
         layout: Layout,
-        mut events: Vec<Impulse>,
+        events: Vec<Impulse>,
         millis: u64,
     ) -> Self {
+        // Każda grupa ma własną fazę i tempo starzenia impulsów. Wspólne
+        // są pomiar czasu, pozycje i zgody na sterowanie urządzeniami.
+        let layers = layout
+            .effects()
+            .map(|effect| {
+                let group = SyncProfile {
+                    enabled: profile.enabled,
+                    pc: profile.pc,
+                    ..*effect
+                };
+                let presses = if group.mode.reactive() {
+                    events.clone()
+                } else {
+                    Vec::new()
+                };
+                Self::single(group, layout.clone(), presses, millis)
+            })
+            .collect();
+        let mut frame = Self::single(profile, layout, events, millis);
+        frame.layers = layers;
+        frame
+    }
+
+    fn single(profile: SyncProfile, layout: Layout, mut events: Vec<Impulse>, millis: u64) -> Self {
         let factor = speed_factor(profile.speed);
         for event in &mut events {
             event.age *= factor;
@@ -395,7 +426,44 @@ impl SyncFrame {
             game: None,
             image: None,
             pattern,
+            layers: Vec::new(),
         }
+    }
+
+    pub fn for_device(&self, element: Element, id: Option<&str>) -> &Self {
+        if self.layers.is_empty() {
+            return self;
+        }
+        self.layout
+            .effect_index(element, id)
+            .and_then(|i| self.layers.get(i))
+            .unwrap_or(self)
+    }
+
+    pub fn for_group(&self, id: u32) -> Option<&Self> {
+        self.layers.get(self.layout.group_index(id)?)
+    }
+
+    fn uses(&self, supported: impl Fn(&SyncProfile) -> bool) -> bool {
+        std::iter::once(self)
+            .chain(&self.layers)
+            .any(|frame| frame.profile.brightness > 0. && supported(&frame.profile))
+    }
+
+    pub fn animated(&self) -> bool {
+        self.uses(SyncProfile::animated)
+    }
+
+    pub fn reactive(&self) -> bool {
+        self.uses(|profile| profile.mode.reactive())
+    }
+
+    pub fn audio(&self) -> bool {
+        self.uses(|profile| profile.mode.audio())
+    }
+
+    pub fn game(&self) -> bool {
+        self.uses(|profile| profile.mode == SyncMode::Game)
     }
 
     pub fn with_image(mut self, image: Option<super::media::ImageFrame>) -> Self {
@@ -418,19 +486,25 @@ impl SyncFrame {
 
     pub fn with_game_level(mut self, level: Option<f32>) -> Self {
         self.game = level.map(|v| v.clamp(0., 1.));
+        for layer in &mut self.layers {
+            layer.game = self.game;
+        }
         self
     }
 
     pub fn color(&self, element: Element, position: f32) -> Rgb {
-        self.at(self.layout.strip(element, position))
+        self.for_device(element, None)
+            .at(self.layout.strip(element, position))
     }
 
     pub fn instance_color(&self, element: Element, id: Option<&str>, position: f32) -> Rgb {
-        self.at(self.layout.instance_strip(element, id, position))
+        self.for_device(element, id)
+            .at(self.layout.instance_strip(element, id, position))
     }
 
     pub fn instance_point(&self, element: Element, id: Option<&str>, u: f32, v: f32) -> Rgb {
-        self.at(self.layout.instance_point(element, id, u, v))
+        self.for_device(element, id)
+            .at(self.layout.instance_point(element, id, u, v))
     }
 
     pub fn at(&self, at: Point) -> Rgb {
@@ -603,6 +677,7 @@ pub struct SyncClock {
     layout: LayoutCache,
     input: Option<DeskInput>,
     audio: AudioEnvelope,
+    layer_audio: Vec<AudioEnvelope>,
     media: super::media::Input,
     script: script::Input,
 }
@@ -636,6 +711,7 @@ impl SyncClock {
             self.media = Default::default();
             self.script = Default::default();
             self.audio = AudioEnvelope::default();
+            self.layer_audio.clear();
             return None;
         }
         Some(self.frame_for(profile))
@@ -644,30 +720,46 @@ impl SyncClock {
     /// Dla integracji, która już zna profil i steruje kilkoma urządzeniami.
     pub fn frame_for(&mut self, profile: SyncProfile) -> SyncFrame {
         let now = script::Input::moment(&profile, uptime());
-        let events = if profile.mode.reactive()
-            && profile.brightness > 0.0
-            && DeskInput::available(self.layout.current())
-        {
-            self.input
-                .get_or_insert_default()
-                .at(self.layout.current(), now)
+        let layout = self.layout.current().clone();
+        let reactive = std::iter::once(&profile)
+            .chain(layout.effects())
+            .any(|p| p.mode.reactive() && p.brightness > 0.);
+        let events = if reactive && DeskInput::available(&layout) {
+            self.input.get_or_insert_default().at(&layout, now)
         } else {
             self.input = None;
             Vec::new()
         };
-        let mut frame =
-            SyncFrame::from_impulses(profile, self.layout.current().clone(), events, now);
-        if profile.mode.audio() && profile.brightness > 0.0 {
-            let peak = crate::audio::peak().unwrap_or_default();
-            frame.audio = self.audio.update(now, peak, profile.speed);
-        } else {
-            self.audio = AudioEnvelope::default();
-        }
+        let mut frame = SyncFrame::from_impulses(profile, layout, events, now);
+        let peak = frame
+            .audio()
+            .then(|| crate::audio::peak().unwrap_or_default());
+        self.apply_audio(&mut frame, now, peak);
         frame.image = self.media.frame(&profile, now);
-        if profile.mode == SyncMode::Game {
-            frame.game = game::current().level();
+        if frame.game() {
+            frame = frame.with_game_level(game::current().level());
         }
         self.script.frame(frame, now)
+    }
+
+    fn apply_audio(&mut self, frame: &mut SyncFrame, now: u64, peak: Option<f32>) {
+        self.layer_audio
+            .resize_with(frame.layers.len(), AudioEnvelope::default);
+        let apply = |target: &mut SyncFrame, envelope: &mut AudioEnvelope| {
+            if let Some(peak) = peak
+                && target.profile.mode.audio()
+                && target.profile.brightness > 0.
+            {
+                target.audio = envelope.update(now, peak, target.profile.speed);
+            } else {
+                target.audio = 0.;
+                *envelope = AudioEnvelope::default();
+            }
+        };
+        apply(frame, &mut self.audio);
+        for (layer, envelope) in frame.layers.iter_mut().zip(&mut self.layer_audio) {
+            apply(layer, envelope);
+        }
     }
 }
 
@@ -684,6 +776,50 @@ mod tests {
             brightness: 1.0,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn groups_share_one_input_sample_but_keep_their_own_speed_audio_decay_and_game_level() {
+        let mut layout = Layout::default();
+        let base = SyncProfile {
+            brightness: 0.,
+            ..profile(SyncMode::Solid)
+        };
+        for (id, part, mode, speed) in [
+            (1, Element::Keyboard, SyncMode::Audio, 1.),
+            (2, Element::Mouse, SyncMode::Audio, 0.),
+            (3, Element::Gpu, SyncMode::Game, 0.4),
+            (4, Element::Headset, SyncMode::Desk, 0.1),
+        ] {
+            layout.assign_effect(
+                part.into(),
+                id,
+                SyncProfile {
+                    speed,
+                    brightness: 1.,
+                    ..profile(mode)
+                },
+            );
+        }
+        let impulse = Impulse {
+            origin: layout.keyboard(4., 1.),
+            age: 0.5,
+        };
+        let mut frame = SyncFrame::from_impulses(base, layout, vec![impulse], 100);
+        assert!(frame.audio() && frame.game() && frame.reactive() && frame.animated());
+        assert_eq!(
+            frame.for_group(4).unwrap().events[0].age,
+            0.5 * speed_factor(0.1)
+        );
+        frame = frame.with_game_level(Some(0.7));
+        assert_eq!(frame.for_device(Element::Gpu, None).game, Some(0.7));
+        let mut clock = SyncClock::default();
+        clock.apply_audio(&mut frame, 100, Some(1.));
+        assert_eq!(frame.for_group(1).unwrap().audio, 1.);
+        assert_eq!(frame.for_group(2).unwrap().audio, 1.);
+        assert_eq!(frame.audio, 0.);
+        clock.apply_audio(&mut frame, 300, Some(0.));
+        assert!(frame.for_group(1).unwrap().audio < frame.for_group(2).unwrap().audio);
     }
 
     #[test]

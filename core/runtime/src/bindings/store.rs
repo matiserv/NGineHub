@@ -74,16 +74,25 @@ impl Device {
         self.load_from(&self.path()?)
     }
 
+    /// Podsumowanie profili pomija początkowy szkic, dopóki użytkownik go nie zapisze.
+    pub fn load_saved(&self) -> io::Result<Option<Deck>> {
+        self.saved_from(&self.path()?)
+    }
+
     fn load_from(&self, path: &Path) -> io::Result<Deck> {
+        Ok(self.saved_from(path)?.unwrap_or_default())
+    }
+
+    fn saved_from(&self, path: &Path) -> io::Result<Option<Deck>> {
         let saved: Saved = match read(path, MAX_DECK_BYTES) {
             Ok(saved) => saved,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Deck::default()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(e) => return Err(e),
         };
         if saved.version != 1 || saved.deck.validate(self.mouse).is_err() {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        Ok(saved.deck)
+        Ok(Some(saved.deck))
     }
 
     pub fn save(&self, original: &Deck, deck: &Deck) -> io::Result<()> {
@@ -170,6 +179,19 @@ mod tests {
             provider: "test-vendor".into(),
             mouse: true,
         }
+    }
+
+    #[test]
+    fn overview_only_includes_written_decks() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("profiles.json");
+        let initial = Deck::default();
+        assert_eq!(mouse().saved_from(&path).unwrap(), None);
+        assert_eq!(mouse().load_from(&path).unwrap(), initial);
+        mouse().save_to(&path, &initial, &initial).unwrap();
+        assert_eq!(mouse().saved_from(&path).unwrap(), Some(initial));
+        fs::write(&path, "broken").unwrap();
+        assert!(mouse().saved_from(&path).is_err());
     }
 
     #[test]

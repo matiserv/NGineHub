@@ -4,9 +4,17 @@
 
 GigaNgine displays the motherboard model and graphics adapter names from the GIGABYTE subsystem. Readings come from Windows and operate without an RGB server. GigaNgine and GainNgine use the shared [SDK client](../core/runtime/src/openrgb.rs) and separate OpenRGB sessions.
 
-Lights [connect automatically](rgb.md) upon hardware detection. When the user's OpenRGB is running and detects a GIGABYTE board or card, the hub connects to its server on port `6742`. Otherwise, it runs a verified copy of OpenRGB 1.1 on a local free port. In both situations, we check the connection owner. The app also checks the server's mode and response, but it does not read the physical state of the LEDs. Effect frames are not written to the device's onboard memory. In our own session, we can only save the built-in effect.
+Lights [connect automatically](rgb.md) upon hardware detection. The hub verifies the bundled OpenRGB 1.1 files and checks the owner of the private connection. Close any other OpenRGB instance first. The app also checks the server's mode and response, but it does not read the physical state of the LEDs. Effect frames are not written to the device's onboard memory. In our own session, we can only save the built-in effect.
 
 Listing a card or board name does not mean the lighting is available. Installing the optional PawnIO requires user consent and UAC. GigaNgine does not directly control SMBus, change BIOS, voltages, clocks, or fans.
+
+## RGB Fusion 2 graphics cards
+
+OpenRGB 1.1 uses [five fixed slots](https://raw.githubusercontent.com/CalcProgrammer1/OpenRGB/release_1.1/Controllers/GigabyteRGBFusion2GPUController/RGBController_GigabyteRGBFusion2GPU.h) and [numbers the zones](https://raw.githubusercontent.com/CalcProgrammer1/OpenRGB/release_1.1/Controllers/GigabyteRGBFusion2GPUController/RGBController_GigabyteRGBFusion2GPU.cpp) for the GPU driver. A board can have fewer physical lights.
+
+A user reported that only channel 5 lights the GIGABYTE logo on an RTX 3060 Ti with PCI ID `10DE:2489` and subsystem `405E1458`. NGineHub uses that preset only with the matching PCI IDs, one matching GPU controller, an unambiguous adapter and five generic single-LED slots. Other models keep their outputs enabled. This mapping was tested with simulated controller data and needs confirmation on hardware.
+
+Use **Settings → RGB zones** to override the preset or restore the defaults. Hidden outputs keep their original positions in the frame and receive black during NGineHub effects, including Shared RGB. These switches do not alter firmware, stored colors or hardware effects.
 
 ## Built-in effects and onboard storage
 
@@ -26,7 +34,7 @@ Saves are visible in the panel as **Save to device**. With an active effect that
 - Via OpenRGB: [ATC800](https://codeberg.org/OpenRGB/OpenRGB/src/tag/release_1.1/Controllers/GigabyteAorusCPUCoolerController) and [WATERFORCE X II 360](https://codeberg.org/OpenRGB/OpenRGB/src/tag/release_1.1/Controllers/GigabyteCastor3Controller) cooling, C300 GLASS case, M2 mouse, and keyboards and light strips on [AORUS 15BKF and 17X laptops](https://codeberg.org/OpenRGB/OpenRGB/src/tag/release_1.1/Controllers/GigabyteAorusLaptopController). Coolers and the case are in the menu among light strips and accessories. The scanner recognizes them by USB IDs `1044:7A42`, `0414:7A5E`, and `1044:7A30`, so their lights connect automatically even without a GIGABYTE board and card.
 - Without OpenRGB: **AORUS K9 Optical** keyboard (`1044:7A35`). The [protocol description](https://github.com/Igoryok95/signalrgb-aorus-k9/blob/main/docs/protocol.md) was created from USB recordings. The hub only sends recorded commands: solid color, breathing, rainbow wave, circles, and flash upon pressing. The second speed is known only for the wave. The keyboard confirms the command number but does not provide the current effect.
 - M2 mouse provides color and a zero color limit in OpenRGB 1.1. The server rejects such effects, so they are not on the list.
-- The `Gigabyte RGB` SuperIO detector only supports **X570 UD** and **Z390 DESIGNARE-CF** boards, but [sends commands to the chip](https://codeberg.org/OpenRGB/OpenRGB/src/tag/release_1.1/Controllers/GigabyteSuperIORGBController) before checking the model. The hub enables it only on these two boards and only without the user's OpenRGB controller. Next to the user's OpenRGB, this detector is disabled.
+- The `Gigabyte RGB` SuperIO detector only supports **X570 UD** and **Z390 DESIGNARE-CF** boards, but [sends commands to the chip](https://codeberg.org/OpenRGB/OpenRGB/src/tag/release_1.1/Controllers/GigabyteSuperIORGBController) before checking the model. The hub enables it only on these two boards.
 - The first generation WATERFORCE X (`1044:7A4D`) is omitted. Public descriptions are incomplete and vary in color order.
 
 ## B550 GAMING X V2
@@ -35,7 +43,15 @@ On a tested computer, the RGB Fusion 2 controller operates via HID USB `048D:570
 
 The previous OpenRGB 1.0rc2 profile contained 14 LEDs on the `D_LED2 Top` output. The [OpenRGB 1.1 layout](https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/release_1.1/Controllers/GigabyteRGBFusion2USBController/GigabyteFusion2USB_Devices.cpp) assigns this board layout 24, with shorter names and a changed order. The [RGB Fusion 2 USB driver](https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/release_1.1/Controllers/GigabyteRGBFusion2USBController/RGBController_GigabyteRGBFusion2USB.cpp#L1298-1313) skips zero-length outputs. Previously, the private session started with empty outputs.
 
-[The zones module](../core/runtime/src/openrgb/zones.rs) moves the size of `D_LED2 Top` to `D_LED2` after checking model compatibility and the HID path. The number 14 comes from a specific user configuration and is not the default setting for this board. [The ARGB bus](https://openrgb.org/resize.html) does not report the number of connected LEDs. Without the size data, controlling this output may remain unavailable.
+[The zones module](../core/runtime/src/openrgb/zones.rs) moves the size of `D_LED2 Top` to `D_LED2` after checking the model and HID path. The number 14 belongs to this particular setup. Other systems may have a different LED count or an unused header.
+
+## Digital LED on B550 AORUS ELITE V2 and other boards
+
+[OpenRGB 1.1](https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/release_1.1/Controllers/GigabyteRGBFusion2USBController/GigabyteFusion2USB_Devices.cpp) gives the B550 AORUS ELITE V2 two variable outputs, `D_LED1` and `D_LED2`, alongside five fixed zones. Both outputs appear on the board page even when their lengths are unknown. An empty output contributes zero pixels to the SDK frame.
+
+When the hub starts a private Gigabyte session, it requests a Gen2 scan on eligible USB controllers. [The driver](https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/release_1.1/Controllers/GigabyteRGBFusion2USBController/GigabyteRGBFusion2USBController.cpp) checks the controller and firmware capabilities and reads the strip report. A successful [Gen2 scan](https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/release_1.1/Controllers/GigabyteRGBFusion2USBController/RGBController_GigabyteRGBFusion2USB.cpp) produces a segmented zone with a fixed LED count. Support depends on both the controller and the connected lights. This path was tested with simulated SDK responses.
+
+If the driver cannot obtain a count, follow the [Digital LED instructions](rgb.md#digital-led-lengths). The hub keeps each configured count separately by physical connector, even if the SDK changes the order of the connectors. It never uses the maximum LED count as the installed length.
 
 ## Sources and limitations
 

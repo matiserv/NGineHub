@@ -132,6 +132,7 @@ pub struct App {
     games: Arc<Mutex<GameSense>>,
     server: Option<gamesense::Running>,
     sync_profile: ngine_core::desk::ProfileCache,
+    sync_layout: ngine_core::layout::LayoutCache,
     share_game: bool,
     defaults: Option<Defaults>,
     default_mic: Option<Defaults>,
@@ -378,6 +379,7 @@ impl App {
             games,
             server: None,
             sync_profile: Default::default(),
+            sync_layout: Default::default(),
             share_game: false,
             defaults: None,
             default_mic: None,
@@ -991,8 +993,15 @@ impl App {
     }
 
     fn serve_games(&mut self) {
+        use ngine_core::desk::SyncMode;
         let profile = self.sync_profile.current();
-        let shared = profile.enabled && profile.mode == ngine_core::desk::SyncMode::Game;
+        let shared = profile.enabled
+            && (profile.mode == SyncMode::Game
+                || self
+                    .sync_layout
+                    .current()
+                    .effects()
+                    .any(|p| p.mode == SyncMode::Game));
         if self.share_game && !shared {
             ngine_core::game::publish(ngine_core::game::Signal::Offline, Duration::ZERO);
         }

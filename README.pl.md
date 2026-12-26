@@ -16,7 +16,7 @@
   <a href="https://github.com/matiserv/NGineHub/releases"><strong>Pobierz na Windows i Linuksa</strong></a> ·
   <a href="docs/linux.md">Instrukcja dla Linuksa</a> ·
   <a href="#sprzęt">Sprzęt</a> ·
-  <a href="#wspólne-rgb">Wspólne RGB</a> ·
+  <a href="#studio-rgb">Studio RGB</a> ·
   <a href="#audio-i-chatmix">Audio</a> ·
   <a href="#sdk">SDK</a> ·
   <a href="https://github.com/matiserv/NGineHub/wiki">Wiki</a> ·
@@ -27,7 +27,7 @@
 
 <p align="center"><em>Dwie myszy Rival 5 w podglądzie. Po włączeniu efektu „Fala od kliknięcia” każda z nich może wysłać falę ze swojego miejsca na mapie.</em></p>
 
-| System | [Pobierz NGineHub 0.3.4](https://github.com/matiserv/NGineHub/releases) |
+| System | [Pobierz NGineHub 0.3.5](https://github.com/matiserv/NGineHub/releases) |
 | --- | --- |
 | Windows x64 | `NGineHub-Setup-x64.exe` lub `NGineHub-portable-x64.zip` · [Lista urządzeń i zakres testów](checked.md) |
 | Debian 13 x86_64 | `NGineHub-linux-debian13-x64.tar.gz` · [Wersja eksperymentalna](#linux) |
@@ -46,7 +46,7 @@
 1. Wybierz paczkę na [stronie wydań](https://github.com/matiserv/NGineHub/releases). Przed instalacją możesz ją zweryfikować zgodnie z instrukcją **Sprawdź pobraną paczkę dla Windows** poniżej. Uruchom `NGineHub-Setup-x64.exe` dla bieżącego użytkownika albo rozpakuj **całe** archiwum `NGineHub-portable-x64.zip` w zapisywalnym katalogu i otwórz `nginehub.exe`. Wersje rozwojowe znajdziesz w artefaktach udanych [kompilacji Windows](https://github.com/matiserv/NGineHub/actions/workflows/windows.yml).
 2. Domyślnie program działa po polsku. Na pasku tytułu możesz też wybrać angielski, niemiecki lub francuski.
 3. Otwórz **Rozpoznane urządzenia**. Wybierz **Zarządzaj**, aby przejść do ustawień sprzętu, lub **Wymagania**, aby sprawdzić połączenie, sterownik i kontroler RGB. Po wybudzeniu urządzenia bezprzewodowego naciśnij **F5**.
-4. Chcesz najpierw zobaczyć efekt na ekranie? Otwórz **Układ 2D** i naciśnij **spację**. Zobaczysz falę biegnącą od klawisza **W**. Podgląd w edytorze nie zmienia podświetlenia urządzeń.
+4. Chcesz najpierw zobaczyć efekt na ekranie? Otwórz **Studio RGB → Układ 2D** i naciśnij **spację**. Zobaczysz falę biegnącą od klawisza **W**. Podgląd w edytorze nie zmienia podświetlenia urządzeń.
 
 [Aktualizacje](docs/updates.md) · [Budowanie ze źródeł](#budowanie-i-testy) · [Licencje](#licencje)
 
@@ -71,7 +71,7 @@ Pobierz archiwum dla swojej dystrybucji oraz `SHA256SUMS.txt`. Sprawdź [wymagan
 
 ```sh
 tar -xzf NGineHub-linux-debian13-x64.tar.gz
-cd NGineHub-0.3.4-linux-debian13-x64
+cd NGineHub-0.3.5-linux-debian13-x64
 ./nginehub
 ```
 
@@ -81,7 +81,7 @@ Wersja eksperymentalna zawiera [12 paneli integracji](docs/linux.md#devices-and-
 
 Dalsza część poradnika dotyczy Windows. Wybierz urządzenie w bocznym menu. Jeśli podłączysz kilka urządzeń tej samej marki, możesz przełączać się między nimi. Każdą z 19 integracji możesz też uruchomić osobno. W tabeli znajdziesz opisy obsługiwanych modeli i ograniczeń.
 
-**Aktualizacja do 0.3.4 w Windows**
+**Aktualizacja do 0.3.5 w Windows**
 
 Na pasku zadań Windows hub ma teraz ikonę NG. Osobne programy mają nazwy integracji, np. `razengine.exe`, `asungine.exe` i `lumingine.exe`. Instalator aktualizuje skróty w menu Start i zachowuje autostart RazeNGine dla tej instalacji. Zmień ścieżki we własnych skrótach i skryptach. Wersję przenośną rozpakuj do nowego folderu i w razie potrzeby ponownie włącz autostart. Profile i polecenia takie jak `nginehub.exe --only razer` zachowują dotychczasowe identyfikatory.
 
@@ -144,12 +144,30 @@ Każda integracja ma własną ikonę. HyperNgine pokazuje mikrofon, gdy możesz 
 
 </details>
 
-## Wspólne RGB
+## Strefy RGB
+
+W **Ustawieniach → Strefy RGB** wyłącz nieużywane wyjścia podświetlenia. Każdy przełącznik dotyczy jednego urządzenia. Wyłączona strefa znika z rysunku i gaśnie w efektach lokalnych oraz we Wspólnym RGB. Po ponownym włączeniu zachowuje numer kanału i pomalowane kolory. **Przywróć domyślne** resetuje przełączniki dla wybranego urządzenia. Efektami w pamięci urządzenia steruje samo urządzenie.
+
+Kontrolery OpenRGB pojawiają się po połączeniu. W pozostałych integracjach otwórz raz panel urządzenia, żeby wczytać strefy. W zakładce **Wyjścia RGB** możesz zmienić kolejność składowych czerwonej, zielonej i niebieskiej, jeśli urządzenie wyświetla błędne kolory.
+
+<a id="wspólne-rgb"></a>
+
+## Studio RGB
+
+W **Studio RGB → Profile i grupy** utwórz grupę, np. „Biurko”, i dodaj do niej urządzenia. Przyciski **A**, **B**, **C** pod nagłówkiem **W profilach** przypisują grupę do kilku profili. Nazwy profili i grup możesz zmienić. Profil przechowuje efekt, tło, trasę i układ 2D. Bez wybranej grupy w synchronizacji uczestniczy cały widoczny układ.
+
+**Dwa efekty jednocześnie.** W profilu A zaznacz „Biurko” i „Komputer”. Na liście **Edytujesz** wybierz „Biurko” i ustaw falę. Następnie wybierz „Komputer” i ustaw stały kolor. Zastosuj profil. Skład grup jest wspólny dla profili, a ich efekty zapisują się osobno w każdym profilu. **Użyj efektu profilu** przywraca dziedziczenie. Obraz, przechwytywanie ekranu i skrypty są dostępne dla efektu profilu.
+
+Jeśli urządzenie jest w kilku wybranych grupach, pierwszeństwo ma pierwsza na liście grupa z własnym efektem. Przy urządzeniu zobaczysz jej nazwę. **Przenieś grupę na początek** zmienia kolejność we wszystkich profilach. Przy aktualizacji zamknij też osobne silniki i wymień cały pakiet. Starsze silniki mogą nie odczytać układu z efektami grup.
+
+W panelu urządzenia wybierz **Zmień nazwę strefy**, zaznacz strefę na rysunku i wpisz np. „Wentylatory”. Na płycie głównej kliknięcie podpisu maluje całą strefę. Dłuższy pasek rozwiniesz w sekcji **Pojedyncze diody**. W **Digital LED · ARGB** podaj osobno długość każdego złącza, dla którego sterownik nie zwrócił pomiaru. Domyślną kolejność RGB, RBG, GRB, GBR, BRG lub BGR oraz wyjątki dla rodzajów sprzętu ustawisz w **Ustawienia → Wyjścia RGB**.
+
+**Profile gier** to osobna zakładka. Pokazuje przypisania w programie oraz ostatni odczyt pamięci obsługiwanych urządzeń. Grupuj wpisy według gry lub urządzenia. Żeby odświeżyć odczyt albo zmienić ustawienia, otwórz odpowiedni panel z listy.
 
 **Wyślij falę od klawiatury do myszy innej marki.** Potrzebujesz dwóch zgodnych urządzeń ze sterowanym podświetleniem.
 
-1. W **Układzie 2D** dodaj urządzenia przyciskiem **+**, przeciągnij je na właściwe miejsca i wybierz **Zapisz układ**. W synchronizacji uczestniczy tylko widoczny, obsługiwany sprzęt. Do pierwszego zapisu obowiązuje mapa domyślna.
-2. Przejdź do **Wspólne RGB → Po naciśnięciu → Fala od kliknięcia**. Użyj **Test W** lub **Test myszy**, żeby zobaczyć impuls. Podczas edycji przyciski zmieniają wyłącznie podgląd.
+1. W **Studio RGB → Układ 2D** dodaj urządzenia przyciskiem **+**, przeciągnij je na właściwe miejsca i wybierz **Zapisz**. W synchronizacji uczestniczy tylko widoczny, obsługiwany sprzęt. Do pierwszego zapisu obowiązuje mapa domyślna.
+2. Przejdź do **Studio RGB → Po naciśnięciu → Fala od kliknięcia**. Użyj **Test W** lub **Test myszy**, żeby zobaczyć impuls. Podczas edycji przyciski zmieniają wyłącznie podgląd.
 3. W karcie **Efekt na mapie 2D** włącz **Wyznacz trasę** i przesuń **Cel** na mysz. Dopasuj szerokość trasy i siłę efektu. Przy efekcie ciągłym możesz też wybrać **Początek**.
 4. Wybierz **Włącz wspólne RGB** i naciśnij **W**. Kolejne zmiany zatwierdzaj przez **Zastosuj**. **Wyłącz synchronizację** przywraca lokalne profile programowe. Kontroler PC może zachować ostatnią klatkę.
 
@@ -157,7 +175,7 @@ Każda integracja ma własną ikonę. HyperNgine pokazuje mikrofon, gdy możesz 
 
 W galerii znajdziesz **49 efektów** w grupach **Spokojne**, **W ruchu**, **Po naciśnięciu**, **Do muzyki**, **Obraz** i **Gra**. Możesz zachować barwy wzoru, wybrać dwa kolory lub rozciągnąć gradient wzdłuż trasy. Jako tło ustaw na przykład jednolity kolor, przypływ albo zorzę polarną. **Siła efektu** określa, jak mocno efekt odcina się od tła. **Jasność** zmienia obie warstwy.
 
-**Wspólne RGB → Efekty → Obraz** odwzorowuje obraz na całej mapie. Wybierz **Obraz lub GIF**, otwórz plik PNG, JPEG, BMP lub GIF i zobacz efekt na podglądzie. Po zastosowaniu hub zapisze lokalnie pomniejszone klatki 64 × 36. Przezroczyste miejsca odsłaniają warstwę **Tło**. Tryb **Dwa kolory** przypisuje barwy według jasności pikseli, a **Gradient** rozciąga je przestrzennie.
+**Studio RGB → Efekty → Obraz** odwzorowuje obraz na całej mapie. Wybierz **Obraz lub GIF**, otwórz plik PNG, JPEG, BMP lub GIF i zobacz efekt na podglądzie. Po zastosowaniu hub zapisze lokalnie pomniejszone klatki 64 × 36. Przezroczyste miejsca odsłaniają warstwę **Tło**. Tryb **Dwa kolory** przypisuje barwy według jasności pikseli, a **Gradient** rozciąga je przestrzennie.
 
 Źródło **Ekran główny** zaczyna działać po zastosowaniu efektu. Kolory pulpitu mogą być widoczne na urządzeniach. Aktywny profil wraca przy następnym starcie. Zmień źródło lub zatrzymaj synchronizację, żeby zakończyć odczyt. [Podgląd źródła obrazu na dwóch myszach, klawiaturze i listwie LED](docs/images/image-pl.png) · [Format plików i ograniczenia](docs/rgb.md#image)
 
@@ -168,15 +186,15 @@ Ustawiony wygląd zachowasz pod nazwą w karcie **Zapisane wyglądy**. Włączys
 <details>
 <summary><strong>Edytor stanowiska 2D, proporcje i przywracanie układu</strong></summary>
 
-Wybierz **Układ 2D** w menu huba albo na pasku tytułu samodzielnego panelu. Możesz też uruchomić `nginehub.exe --layout`. Miniatura zapisanego układu znajduje się w zakładce **Wspólne RGB**.
+Wybierz **Układ 2D** w studiu RGB. Skrót na pasku tytułu samodzielnego panelu i polecenie `nginehub.exe --layout` prowadzą do tego samego edytora. Ctrl+Z cofa zmiany, a Ctrl+Y je ponawia.
 
 - Na liście z lewej strony możesz włączyć klawiaturę, mysz, podkładkę, słuchawki, mikrofon, monitor, obudowę, płytę główną, kartę graficzną, RAM, wentylator, listwę LED, głośniki i kierownicę. Po wykryciu kilku myszy lub pasków LED otwórz edytor, przesuń każdy egzemplarz na osobne miejsce i zapisz układ. Fala uwzględni pozycję każdej z nich. Pozostałe typy mają po jednej pozycji. Do czasu przypisania konkretnych egzemplarzy urządzenia tego samego typu współdzielą pozycję. Ukrycie przyciskiem − i zapisanie układu wyłącza dany element ze wspólnego RGB. Nadal możesz otworzyć jego panel.
 - Przeciągnij element lub przesuń go strzałkami. Shift zwiększa krok. Pomarańczowy uchwyt w prawym dolnym rogu zachowuje proporcje. Przytrzymaj Shift podczas przeciągania uchwytu lub użyj przycisków pod mapą, żeby zmienić szerokość i wysokość osobno. Przesunięcie obudowy przesuwa także te widoczne podzespoły, których środki znajdują się w jej obrębie.
 - Użyj spacji lub **Podgląd fali**, aby zobaczyć przebieg od W przy bieżących pozycjach bez sterowania sprzętem. Edytor pozwala cofnąć ostatnie 32 zmiany przez Ctrl+Z. **Domyślny układ** można również cofnąć.
-- Wybierz inny widok w menu bocznym lub naciśnij **Esc**, aby wrócić. Jeśli masz niezapisane zmiany, wybierz **Zapisz układ**, **Odrzuć zmiany** lub **Anuluj**. Naciśnięcie **Esc** w tym oknie pozwala kontynuować edycję.
-- Użyj **Zapisz układ** lub Ctrl+S. Wspólny plik `%LOCALAPPDATA%\NGineHub\layout.json` ma wersjonowany format. Aplikacja zapisuje go przez atomową podmianę. Jeśli drugie okno zmieniło układ, przed zapisem otwórz edytor ponownie.
+- Wybierz inny widok w menu bocznym lub naciśnij **Esc**, aby wrócić. Jeśli masz niezapisane zmiany, wybierz **Zapisz**, **Odrzuć zmiany** lub **Anuluj**. Naciśnięcie **Esc** w tym oknie pozwala kontynuować edycję.
+- Użyj **Zapisz** lub Ctrl+S. Wspólny plik `%LOCALAPPDATA%\NGineHub\layout.json` ma wersjonowany format. Aplikacja zapisuje go przez atomową podmianę. Jeśli drugie okno zmieniło układ, przed zapisem otwórz edytor ponownie.
 
-Edytor pokazuje współrzędne środka i wymiary w centymetrach. Przelicznik wynosi 1,905 cm na jednostkę siatki. Monitor z podstawą ma około 57 × 41 cm, a pełna klawiatura 42 × 14 cm. Obudowę widać z boku. Jako punkt odniesienia dla podzespołów posłużyły [płyta ATX Gigabyte](https://www.gigabyte.com/Motherboard/B550-GAMING-X-V2-rev-10-11-12/sp) i [karta Gainward z trzema wentylatorami](https://www.gainward.com/main/vgapro.php?id=1233&lang=en). Wymiary są przykładowe. Aktualizacja zachowuje zapisane pozycje i rozmiary. Nowe proporcje możesz sprawdzić przez **Domyślny układ** i zatwierdzić przez **Zapisz układ**.
+Edytor pokazuje współrzędne środka i wymiary w centymetrach. Przelicznik wynosi 1,905 cm na jednostkę siatki. Monitor z podstawą ma około 57 × 41 cm, a pełna klawiatura 42 × 14 cm. Obudowę widać z boku. Jako punkt odniesienia dla podzespołów posłużyły [płyta ATX Gigabyte](https://www.gigabyte.com/Motherboard/B550-GAMING-X-V2-rev-10-11-12/sp) i [karta Gainward z trzema wentylatorami](https://www.gainward.com/main/vgapro.php?id=1233&lang=en). Wymiary są przykładowe. Aktualizacja zachowuje zapisane pozycje i rozmiary. Nowe proporcje możesz sprawdzić przez **Domyślny układ** i zatwierdzić przez **Zapisz**.
 
 [Model](core/runtime/src/layout.rs) operuje na powierzchni 64 × 36 w jednostkach szerokości klawisza. Współrzędne X i Y określają środek elementu. [Edytor](core/ui/src/studio.rs) i [ilustracje](core/ui/src/device_art.rs) są w bibliotece GUI. Integracje używają `Layout::point` dla współrzędnych względnych oraz `Layout::strip` dla jednowymiarowej strefy. Silniki wczytują zmiany podczas synchronizacji i sprawdzają plik najwyżej raz na sekundę. Widoczność ilustracji na mapie sama w sobie nie oznacza obsługi sterownika.
 
@@ -207,9 +225,9 @@ Pasek na mapie wskazuje zdrowie gracza (`HEALTH`, `HP`, `PLAYER_HEALTH`, `PLAYER
 <details>
 <summary><strong>Podświetlenie Razer, GIGABYTE i Gainward</strong></summary>
 
-Światła łączą się same, razem ze startem programu. Jeśli działa już Twój OpenRGB z włączonym serwerem SDK, NGineHub dołącza do niego i niczego w nim nie zapisuje. W innym przypadku uruchamia własną kopię w tle, z detektorami tylko dla marek, które znalazł skan. Własna kopia rusza też obok Twojego programu, gdy ten nie widzi któregoś urządzenia. Klikasz tylko raz, żeby pobrać pakiet (około 22 MB).
+Wersje na Windows i Linuksa zawierają **OpenRGB 1.1 (8e16de2)**. Wypakuj całą paczkę. NGineHub sprawdza pliki przed uruchomieniem prywatnego serwera. Jeśli inny OpenRGB już działa, zamknij go i zwolnij port 6742. Sterowanie wróci automatycznie. [Instrukcja i procedura zmiany wersji](docs/rgb.md)
 
-Każdy kontroler ma tę samą stronę co klawiatura SteelSeries: rysunek, wspólny katalog efektów, malowanie i podgląd na żywo. Przełącznik **Wspólne RGB → Urządzenia → Dołącz podzespoły PC** decyduje, czy płyta, GPU i RAM biorą udział we wspólnym efekcie.
+Każdy kontroler ma tę samą stronę co klawiatura SteelSeries: rysunek, wspólny katalog efektów, malowanie i podgląd na żywo. Przełącznik **Studio RGB → Urządzenia → Dołącz podzespoły PC** decyduje, czy płyta, GPU i RAM biorą udział we wspólnym efekcie.
 
 [Opis działania, sterowniki i ograniczenia](docs/rgb.md) zawiera też informacje o opcjonalnym PawnIO. Sam odczyt nazwy modelu nie potwierdza obsługi jego diod.
 
@@ -256,7 +274,7 @@ Po zakończeniu renderowania możesz na chwilę zmienić kolor biurka.
 | Tekst, pasek postępu lub rysunek na ekranie OLED SteelSeries | [SDK OLED v1](sdk/oled/README.md) · [Przykład w Pythonie](sdk/oled/demo.py) | `NGineHub-OLED-SDK.zip` |
 | Wskaźnik z gry we Wspólnym RGB lub własne klatki na klawiaturze i myszy w SteelNgine | [SDK Game RGB](sdk/game-rgb/README.md) · [Przykład w Pythonie](sdk/game-rgb/demo.py) | `NGineHub-Game-RGB-SDK.zip` |
 
-Przykłady OLED i Game RGB możesz sprawdzić bez sprzętu w Pythonie 3.11 lub nowszym, bez dodatkowych pakietów. Rozpakuj każde archiwum do osobnego folderu i uruchom w nim `python demo.py`. Aby zobaczyć efekt na urządzeniu, włącz **Treści aplikacji (OLED SDK)** dla wybranego ekranu lub wybierz **Gra** we **Wspólnym RGB**. Game RGB wysyła zdarzenia przez lokalne HTTP. Lokalne API korzysta z HTTP i zdarzeń serwera (SSE). ChatMix, OLED i integracje zewnętrzne z programem wymieniają dane w formacie JSON Lines.
+Przykłady OLED i Game RGB możesz sprawdzić bez sprzętu w Pythonie 3.11 lub nowszym, bez dodatkowych pakietów. Rozpakuj każde archiwum do osobnego folderu i uruchom w nim `python demo.py`. Aby zobaczyć efekt na urządzeniu, włącz **Treści aplikacji (OLED SDK)** dla wybranego ekranu lub wybierz **Gra** w **Studio RGB**. Game RGB wysyła zdarzenia przez lokalne HTTP. Lokalne API korzysta z HTTP i zdarzeń serwera (SSE). ChatMix, OLED i integracje zewnętrzne z programem wymieniają dane w formacie JSON Lines.
 
 <details>
 <summary><strong>Uruchomienie integracji zewnętrznej</strong></summary>
@@ -340,7 +358,7 @@ Buduj cały workspace, żeby aplikacja znalazła silniki i biblioteki obok swoje
 
 Polecenie `cargo run --locked -p nginehub --example preview -- --device --mouse` otwiera wspólny panel z symulowanymi myszami. Wybierz **Mysz** i model, żeby sprawdzić wykres DPI, częstotliwość odpytywania i mapę przycisków. Ten tryb nie uruchamia silnika LifeNgine ani nie zapisuje ustawień w sprzęcie.
 
-Uruchom `cargo run --locked -p nginehub --example preview -- --twins`. Program otworzy osobny profil z dwiema symulowanymi myszami. Wybierz **Układ 2D** i umieść je po obu stronach klawiatury. Ukryj jedną mysz i zapisz układ. Po **F5** we **Wspólnym RGB** tylko druga powinna być na liście uczestników. Wariant `--panels` w kompilacji debug udostępnia przykładową klawiaturę i mikser bez połączenia z silnikiem.
+Uruchom `cargo run --locked -p nginehub --example preview -- --twins`. Program otworzy osobny profil z dwiema symulowanymi myszami. Wybierz **Studio RGB → Układ 2D** i umieść je po obu stronach klawiatury. Ukryj jedną mysz i zapisz układ. Po **F5** w **Studio RGB** tylko druga powinna być na liście uczestników. Wariant `--panels` w kompilacji debug udostępnia przykładową klawiaturę i mikser bez połączenia z silnikiem.
 
 [Proces wydawniczy](.github/workflows/windows.yml) testuje wersję dla Windows, a dla tagów wydania uruchamia również [budowanie dla Linuksa](.github/workflows/linux.yml). Nowy tag `vX.Y.Z` w `matiserv/NGineHub` zgodny z wersją workspace uruchamia publikację instalatora i wersji przenośnej dla Windows, archiwów linuksowych, paczek SDK i `SHA256SUMS.txt` wraz z poświadczeniami GitHub. Kompilacje gałęzi trafiają tylko do artefaktów zadania.
 

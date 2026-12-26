@@ -1,4 +1,13 @@
 {
+  "lights.outputs": "Strefy RGB",
+  "lights.outputs_info": "Wybierz strefy widoczne na rysunku. Wyłączone strefy gasną w efektach NGineHub i we Wspólnym RGB. Efektami w pamięci urządzenia steruje jego elektronika.",
+  "lights.channel_number": "Kanał {}",
+  "lights.outputs_default": "Przywróć domyślne",
+  "lights.outputs_hint": "Otwórz panel urządzenia, aby wczytać dodatkowe strefy. Kontrolery OpenRGB pojawią się po połączeniu.",
+  "lights.outputs_fusion": "Sterownik zgłasza pięć kanałów. Włącz tylko te, które sterują oświetleniem Twojej karty.",
+  "lights.outputs_off": "Wszystkie strefy są wyłączone. Włącz je w Ustawieniach → Strefy RGB.",
+  "lights.outputs_error": "Nie udało się zapisać ustawień stref RGB.",
+  "lights.outputs_logo": "Domyślnie świeci napis GIGABYTE na kanale 5. Możesz włączyć pozostałe kanały dla innej wersji karty.",
   "lights.fire": "Czubki płomieni",
   "lights.foam": "Piana",
   "lights.raindrop": "Czoło kropli",

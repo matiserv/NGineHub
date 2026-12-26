@@ -11,7 +11,7 @@ use ngine_core::desk::{SyncClock, SyncFrame, SyncProfile};
 use ngine_core::effects;
 use ngine_core::hid::HidDevice;
 use ngine_core::layout::Element;
-use ngine_core::lights::{Look, Renderer, Shape, Spot, key};
+use ngine_core::lights::{Look, Renderer, Shape, Spot, channels, key};
 use ngine_core::live::{Frame, Publisher};
 
 use crate::devices::{Format, Kind, Lights};
@@ -124,6 +124,9 @@ pub struct Scene {
     pub look: Look,
     /// Wspólne RGB z huba zasłania własny wygląd urządzenia.
     pub shared: Option<SyncProfile>,
+    /// Tempo tej sztuki wynika z efektu grupy. Zegar dostaje profil bazowy,
+    /// aby móc niezależnie obliczyć wszystkie warstwy układu.
+    pub group: Option<SyncProfile>,
     pub lights: &'static Lights,
     /// Uśpione urządzenie zostawiamy w spokoju.
     pub awake: bool,
@@ -140,7 +143,7 @@ impl Scene {
         if self.dark {
             return false;
         }
-        if let Some(profile) = self.shared {
+        if let Some(profile) = self.group.as_ref().or(self.shared.as_ref()) {
             return profile.animated() && profile.brightness > 0.0;
         }
         let light = &self.look.lighting;
@@ -148,7 +151,7 @@ impl Scene {
     }
 
     fn reactive(&self) -> bool {
-        let reactive = match self.shared {
+        let reactive = match self.group.as_ref().or(self.shared.as_ref()) {
             Some(profile) => profile.mode.reactive(),
             None => self.look.lighting.effect.needs_keys(),
         };
@@ -166,7 +169,8 @@ pub fn spawn(target: hid::Target, initial: Scene) -> Sender<Scene> {
 
 fn run(target: hid::Target, mut scene: Scene, rx: Receiver<Scene>) {
     let start = Instant::now();
-    let mut live = Publisher::new(&look_key(scene.kind, &target.instance));
+    let output_key = look_key(scene.kind, &target.instance);
+    let mut live = Publisher::new(&output_key);
     let mut painter = Painter::new(&scene, target.instance.clone());
     let mut stream = Stream::default();
     let mut device: Option<HidDevice> = None;
@@ -181,9 +185,11 @@ fn run(target: hid::Target, mut scene: Scene, rx: Receiver<Scene>) {
         }
         let opened = device.as_ref().filter(|_| wanted);
         let shown = opened.and_then(|device| {
-            let Some(colors) = painter.colors(&scene) else {
+            let Some(mut colors) = painter.colors(&scene) else {
                 return Some(HIDDEN);
             };
+            ngine_core::lights::outputs::current().mask_native(&output_key, &mut colors);
+            stream.order = channels::current().order(painter.element);
             // Liczenie kolorów nie zajmuje urządzenia, blokuje je dopiero zapis.
             let _exclusive = target.exclusive();
             stream.show(&scene, start.elapsed(), &colors, |packet| {
@@ -197,7 +203,7 @@ fn run(target: hid::Target, mut scene: Scene, rx: Receiver<Scene>) {
         }
         live.publish(&stream.sent);
         let next = if wanted {
-            rx.recv_timeout(shown.unwrap_or(RETRY))
+            rx.recv_timeout(shown.map_or(RETRY, |wait| wait.min(Duration::from_secs(1))))
         } else {
             rx.recv().map_err(|_| RecvTimeoutError::Disconnected)
         };
@@ -292,6 +298,7 @@ fn red(Rgb(r, g, b): Rgb) -> Rgb {
 struct Stream {
     packets: Vec<Packet>,
     sent: Frame,
+    order: channels::Order,
     /// Najwcześniejsza pora na zmienioną klatkę.
     next: Duration,
     refresh: Duration,
@@ -308,7 +315,13 @@ impl Stream {
     ) -> Option<Duration> {
         let refresh = scene.lights.refresh();
         let pace = refresh.min(PACE);
-        let packets = scene.lights.packets(colors);
+        // Mikrofony z pojedynczym czerwonym kanałem nie mają kolejności RGB.
+        let order = if scene.lights.color {
+            self.order
+        } else {
+            channels::Order::Rgb
+        };
+        let packets = scene.lights.packets(&order.zones(colors));
         let due = now >= self.refresh;
         let mut waiting = packets != self.packets;
         if due || (waiting && now >= self.next) {
@@ -472,6 +485,7 @@ mod tests {
                 ..Default::default()
             },
             shared: None,
+            group: None,
             lights: model.lights.as_ref().unwrap(),
             awake: true,
             dark: false,
@@ -577,6 +591,25 @@ mod tests {
     }
 
     #[test]
+    fn output_order_only_changes_the_usb_report() {
+        let light = scene("Pulsefire Haste 2", Effect::Solid);
+        let mut stream = Stream {
+            order: channels::Order::Gbr,
+            ..Default::default()
+        };
+        let mut sent = Vec::new();
+        let original = [Rgb(1, 2, 3)];
+        stream
+            .show(&light, Duration::ZERO, &original, |packet| {
+                sent.push(packet.clone());
+                true
+            })
+            .unwrap();
+        assert_eq!(sent, light.lights.packets(&[Rgb(2, 3, 1)]));
+        assert_eq!(stream.sent.zones, original);
+    }
+
+    #[test]
     fn the_preview_gets_only_frames_that_were_sent() {
         let light = scene("Pulsefire Haste 2", Effect::Solid);
         let refresh = light.lights.refresh();
@@ -629,6 +662,32 @@ mod tests {
         let wait = stream.show(&light, SAMPLE, &shown, |_| panic!("early refresh"));
         assert_eq!(wait, Some(refresh - SAMPLE));
         assert_eq!(stream.show(&light, refresh, &shown, |_| false), None);
+    }
+
+    #[test]
+    fn group_effect_sets_the_wake_interval_even_with_a_dark_base() {
+        let mut light = scene("Pulsefire Dart", Effect::Device);
+        light.shared = Some(SyncProfile {
+            brightness: 0.,
+            ..solid_blue()
+        });
+        let effect = SyncProfile {
+            mode: SyncMode::Desk,
+            ..solid_blue()
+        };
+        light.group = Some(effect);
+        let mut stream = Stream::default();
+        let colors = [Rgb(1, 2, 3); 2];
+        assert_eq!(
+            stream.show(&light, Duration::ZERO, &colors, |_| true),
+            Some(SAMPLE)
+        );
+        light.shared = Some(effect);
+        light.group = Some(solid_blue());
+        assert_eq!(
+            stream.show(&light, SAMPLE, &colors, |_| true),
+            Some(light.lights.refresh() - SAMPLE)
+        );
     }
 
     #[test]

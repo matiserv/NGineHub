@@ -1,4 +1,13 @@
 {
+  "lights.outputs": "RGB zones",
+  "lights.outputs_info": "Choose the zones shown on the diagram. Disabled zones stay dark in NGineHub effects and Shared RGB. The device controls its own onboard effects.",
+  "lights.channel_number": "Channel {}",
+  "lights.outputs_default": "Restore defaults",
+  "lights.outputs_hint": "Open a device panel to load additional zones. OpenRGB controllers appear when connected.",
+  "lights.outputs_fusion": "The driver reports five channels. Enable only the ones that control lights on your card.",
+  "lights.outputs_off": "All zones are off. Enable them in Settings → RGB zones.",
+  "lights.outputs_error": "Could not save RGB zone settings.",
+  "lights.outputs_logo": "The GIGABYTE logo uses channel 5 by default. You can enable other channels for a different card revision.",
   "lights.fire": "Flame tips",
   "lights.foam": "Foam",
   "lights.raindrop": "Drop tip",

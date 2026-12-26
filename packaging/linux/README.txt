@@ -8,7 +8,8 @@ The executable, menu launcher and icon can also be installed for your user.
 Make sure $HOME/.local/bin is on the desktop session's PATH.
 
     data="${XDG_DATA_HOME:-$HOME/.local/share}"
-    install -Dm755 nginehub "$HOME/.local/bin/nginehub"
+    mkdir -p "$HOME/.local/bin"
+    ln -sfn "$PWD/nginehub" "$HOME/.local/bin/nginehub"
     install -Dm644 nginehub.svg "$data/icons/hicolor/scalable/apps/nginehub.svg"
     install -Dm644 nginehub.desktop "$data/applications/nginehub.desktop"
 
@@ -22,7 +23,9 @@ rule with the same name before installing this one.
     sudo udevadm control --reload-rules
 
 Reconnect the device. Never run the graphical application as root.
-Some integrations, including OpenRGB, need additional setup.
+Keep this directory in place. NGineHub verifies OpenRGB 1.1 in the adjacent
+OpenRGB/ directory. Close other OpenRGB processes and leave port 6742 free.
+The private server uses libusb 1.0, EGL, GLX and OpenGL. See the Linux guide.
 See https://github.com/matiserv/NGineHub/blob/main/docs/linux.md for
 dependencies, the list of panels, limitations and a single-device rule.
 

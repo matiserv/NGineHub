@@ -95,6 +95,19 @@ try {
     & "$PSScriptRoot\notices.ps1" -Out $notices
     if ((Get-Item -LiteralPath $notices).Length -eq 0) { throw 'Empty third-party notices.' }
     $payload += 'THIRD-PARTY-NOTICES.txt'
+    $bundleArgs = @('windows', $bin)
+    if ($Offline) { $bundleArgs += '--offline' }
+    & python -IB "$PSScriptRoot\openrgb.py" @bundleArgs
+    if ($LASTEXITCODE -ne 0) { throw 'OpenRGB verification failed.' }
+    $previousTestDir = $env:NGINE_TEST_OPENRGB_DIR
+    try {
+        $env:NGINE_TEST_OPENRGB_DIR = $bin
+        & cargo test --locked -p ngine-core --lib openrgb::managed::tests::real_server_without_hardware -- --ignored --exact
+        if ($LASTEXITCODE -ne 0) { throw 'OpenRGB private server test failed.' }
+    } finally {
+        $env:NGINE_TEST_OPENRGB_DIR = $previousTestDir
+    }
+    $payload += 'OpenRGB.zip', 'OpenRGB-LICENSE.txt', 'OpenRGB-source.tar.gz'
 
     $dist = Join-Path $root 'dist'
     [void][IO.Directory]::CreateDirectory($dist)

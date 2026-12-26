@@ -31,6 +31,7 @@ name="NGineHub-$version-linux-$distro-x64"
 dir="$work/$name"
 mkdir -p "$dir"
 install -m755 "$bin" "$dir/nginehub"
+python3 -IB scripts/openrgb.py linux "$dir"
 install -m644 LICENSE docs/images/nginehub.svg packaging/linux/{70-nginehub.rules,nginehub.desktop,README.txt} "$dir/"
 python3 -IB scripts/notices.py --linux --out "$dir/THIRD-PARTY-NOTICES.txt"
 test -s "$dir/THIRD-PARTY-NOTICES.txt"
@@ -40,5 +41,7 @@ tar --owner=0 --group=0 --numeric-owner -czf "$out/$archive" -C "$work" "$name"
 # Exercise the extracted executable without a display or real devices.
 mkdir "$work/test"
 tar -xzf "$out/$archive" -C "$work/test"
+NGINE_TEST_OPENRGB_DIR="$work/test/$name" cargo test --locked -p ngine-core --lib \
+    openrgb::managed::tests::real_server_without_hardware -- --ignored --exact
 "$work/test/$name/nginehub" --check-effect sdk/rgb-effect/examples/fireworks.txt
 (cd "$out" && sha256sum "$archive" > "$archive.sha256" && sha256sum -c "$archive.sha256")

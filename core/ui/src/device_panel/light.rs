@@ -30,6 +30,9 @@ pub(super) enum Source {
 }
 
 pub(super) struct Light {
+    pub outputs: crate::rgb_outputs::Map,
+    disabled: Vec<bool>,
+    output_settings: std::sync::Arc<lights::outputs::Settings>,
     /// Wspólny klucz zapisu i klatek na żywo.
     pub key: String,
     pub element: Element,
@@ -39,6 +42,9 @@ pub(super) struct Light {
     pub frame: Frame,
     pub samples: Samples,
     pub brush: Rgb,
+    /// Otwarta strefa płyty i strona w siatce diod.
+    pub zone_detail: Option<(usize, usize)>,
+    pub zone_map: lights::zone_map::Map,
     pub erasing: bool,
     pub save_failed: bool,
     /// Kolory nadaje wspólne RGB, więc własny efekt czeka.
@@ -73,6 +79,9 @@ impl Light {
         let key = key(device);
         let look = lights::load(&key).unwrap_or_default();
         Self {
+            outputs: Default::default(),
+            disabled: Vec::new(),
+            output_settings: Default::default(),
             seen: look.clone(),
             look,
             file: LooksCache::default(),
@@ -83,6 +92,8 @@ impl Light {
             frame: Frame::default(),
             samples: Samples::default(),
             brush: Rgb(255, 60, 0),
+            zone_detail: None,
+            zone_map: Vec::new(),
             erasing: false,
             save_failed: false,
             is_shared: false,
@@ -97,7 +108,34 @@ impl Light {
         }
     }
 
-    /// Czy efektami tego urządzenia steruje program.
+    /// Keep the full controller layout even when some outputs are hidden.
+    pub fn set_outputs(&mut self, map: crate::rgb_outputs::Map) {
+        self.outputs = map;
+        self.update_outputs(lights::outputs::current());
+    }
+
+    fn update_outputs(&mut self, settings: std::sync::Arc<lights::outputs::Settings>) {
+        let count = self.lights.as_ref().map_or(0, |l| l.shape.spots().len());
+        self.disabled = self.outputs.hidden(&settings, &self.key, count);
+        self.output_settings = settings;
+    }
+
+    pub fn visible(&self, n: usize) -> bool {
+        !self.disabled.get(n).copied().unwrap_or(false)
+    }
+
+    pub fn has_hidden_outputs(&self) -> bool {
+        self.disabled.contains(&true)
+    }
+
+    pub fn position(&self, n: usize, spot: &Spot) -> (f32, f32) {
+        if self.outputs.logo == Some(n) {
+            (0.39, 0.845)
+        } else {
+            (spot.x, spot.y)
+        }
+    }
+
     pub fn has_editor(&self) -> bool {
         self.lights.is_some()
     }
@@ -113,6 +151,7 @@ impl Light {
             return;
         }
         self.saved = Instant::now();
+        self.look.align_zones(&self.zone_map);
         self.save_failed = lights::save(&self.key, &self.look).is_err();
         self.just_saved = !self.save_failed;
         // Nieudany zapis ponawia następna klatka.
@@ -137,12 +176,22 @@ impl Light {
             }
         }
         let is_shared = self.lights.is_some() && self.joins_desk && self.follows_desk();
-        let (source, frame) = self.colours();
+        let settings = lights::outputs::current();
+        let reload = !std::sync::Arc::ptr_eq(&self.output_settings, &settings);
+        if reload {
+            self.update_outputs(settings);
+        }
+        let (source, mut frame) = self.colours();
+        for (off, color) in self.disabled.iter().zip(&mut frame.zones) {
+            if *off {
+                *color = Rgb(0, 0, 0);
+            }
+        }
         let changed = source != self.source || frame != self.frame || is_shared != self.is_shared;
         self.is_shared = is_shared;
         self.source = source;
         self.frame = frame;
-        changed || gallery
+        changed || gallery || reload
     }
 
     fn follows_desk(&mut self) -> bool {
@@ -185,9 +234,10 @@ impl Light {
             .iter()
             .enumerate()
             .zip(&self.frame.zones)
+            .filter(|((n, _), _)| self.visible(*n))
             .map(|((n, spot), colour)| {
                 let own = artwork.and_then(|artwork| artwork.zone(zone_name(n, spot)));
-                let place = own.map_or((spot.x, spot.y), |place| (place.x, place.y));
+                let place = own.map_or(self.position(n, spot), |place| (place.x, place.y));
                 (place, *colour)
             })
             .collect()
@@ -250,17 +300,37 @@ impl Light {
             return Vec::new();
         }
         (0..spots.len())
-            .filter(|n| spots[*n].key.is_none())
+            .filter(|n| spots[*n].key.is_none() && self.visible(*n))
             .collect()
     }
 
     pub fn paint_zone(&mut self, zone: u16) {
+        self.paint_range(zone as usize, 1);
+    }
+
+    /// Jedna zmiana i jeden zapis także dla całego złącza ARGB.
+    pub(super) fn paint_range(&mut self, start: usize, count: usize) {
+        let Some(end) = start.checked_add(count) else {
+            return;
+        };
+        if count == 0
+            || end > u16::MAX as usize + 1
+            || (start..end).any(|n| !self.visible(n))
+            || !self
+                .lights
+                .as_ref()
+                .is_some_and(|lights| end <= lights.shape.spots().len())
+        {
+            return;
+        }
         let colour = (!self.erasing).then_some(self.brush);
         self.change(|look| {
-            match colour {
-                Some(colour) => look.zones.insert(zone, colour),
-                None => look.zones.remove(&zone),
-            };
+            for index in start..end {
+                match colour {
+                    Some(colour) => look.zones.insert(index as u16, colour),
+                    None => look.zones.remove(&(index as u16)),
+                };
+            }
         });
     }
 }

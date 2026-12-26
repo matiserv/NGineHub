@@ -1,39 +1,23 @@
-# Lighting via OpenRGB on Windows
+# Lighting via OpenRGB on Windows and Linux
 
 ## When lighting starts
 
 This applies to GigaNgine, GainNgine, RazeNGine, AsuNgine, MystNgine, and CoolNgine. Model and telemetry reading works without OpenRGB. Lights connect automatically after the first scan if the brand's hardware is detected. Each brand is a separate detector family and a separate session. No clicking is needed, and the device page looks the same as in other integrations.
 
-| What is in the system | What the hub does |
-|---|---|
-| OpenRGB is stopped, package available | Starts its own server with detectors from this family |
-| Package missing | Does not download anything. The page shows **Install OpenRGB**, and it connects automatically after installation |
-| Your OpenRGB is running and sees this family | Connects to its SDK server on port `6742` |
-| Your OpenRGB is running, but does not see this family | Starts a second server on another port for the missing family only |
-| Your OpenRGB is running without an SDK server | Waits and asks to enable the server, as it is unknown what that program controls |
+NGineHub ships with **OpenRGB 1.1, build `8e16de2`**. Keep the entire release directory together. The app launches only its verified copy. It never uses the system search path, an external SDK server or a newer release downloaded at startup.
+
+- If another OpenRGB process is running or port 6742 is occupied, NGineHub waits. Close the other app to resume lighting automatically. NGineHub leaves that process alone.
+- If verification fails, restore the original files from the same NGineHub release and choose **Check files again**.
 
 The color of each device comes from the first available source: game or SDK, Shared RGB, or saved appearance for that device. The hub sends nothing without any of these. The board, card, and memory participate in Shared RGB after selecting **Include PC Components**, if visible on the 2D map.
-
-## Your OpenRGB server
-
-The hub checks if the process `OpenRGB.exe` is listening on port `6742`, and rejects other programs. When attached to your server, it does not run detection, change zone sizes, save anything to devices, or close the server. When it stops lighting up, it restores the effect from before the first frame. It skips SteelSeries, Logitech, and HyperX controllers because we control these brands directly.
-
-Two servers cannot control one device. The hub follows these rules to avoid conflicts.
-
-- The family is considered absent only when the server list does not change for 10 seconds.
-- Our own server enables detectors for one family. Family lists are mutually exclusive.
-- Detectors for the system bus are disabled next to running OpenRGB: board via SMBus, SuperIO, and RAM. In [OpenRGB 1.1](https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/release_1.1/DetectionManager.cpp), one enabled memory detector is enough for the app to poll all slots. USB devices and separate graphics card buses remain.
-- After starting and every few seconds, the hub compares the position of controllers and USB instances with the user's list. A controller with an unclear description or a card without an address belongs to the user.
-- When your OpenRGB later detects that family, the hub closes its own server and connects to yours. After three such changes, it does not return to its own.
-- When your OpenRGB starts after the hub, our own server closes immediately. The division is then re-established.
 
 If the server does not start or stops responding, the hub tries again after 5, 30, and 120 seconds. Then it waits for **Retry**, because every start might reset the lights.
 
 ## Hub-managed server
 
-1. [package.rs](../core/runtime/src/openrgb/package.rs) checks the copy in `%LOCALAPPDATA%\NGineHub\OpenRGB-1.1-x64`. Clicking **Install OpenRGB** downloads the [official portable release](https://openrgb.org/releases.html) from Codeberg. The ZIP is 22,019,605 bytes. The code contains SHA-256 digests of the ZIP and of its extracted files. The sums were calculated during integration preparation. The release must be verified with a new package and detector list before changing it. The server is not part of the NGineHub installer.
-2. [managed.rs](../core/runtime/src/openrgb/managed.rs) reserves a free port on `127.0.0.1` and releases it just before starting the server. Before sending the first packet on any connection, we check the TCP connection owner in [Windows](https://learn.microsoft.com/en-us/windows/win32/api/iphlpapi/nf-iphlpapi-getextendedtcptable). If the PID on the server side differs from the PID of the running process, the connection is rejected. The SDK does not authenticate other local programs that might connect to the same server.
-3. The hub launches the process without a window, with standard privileges and a separate temporary profile. It does not copy plug-ins or user setting files. The process ends with the app or upon disconnecting this family of hardware. [Windows Job Object](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects) limits the risk of leaving the process running after a failure.
+1. The [release lock](../core/runtime/src/openrgb/release.json) pins both official [OpenRGB archives](https://openrgb.org/releases.html) and their SHA-256 digests. [Windows](../core/runtime/src/openrgb/package.rs) verifies a cached copy or extracts the bundled `OpenRGB.zip` to `%LOCALAPPDATA%\NGineHub\OpenRGB-1.1-x64`. [Linux](../core/runtime/src/openrgb/linux_package.rs) checks the extracted AppImage tree under `OpenRGB/` next to the executable. Both check files and libraries before starting a session.
+2. [The supervisor](../core/ui/src/openrgb/supervisor.rs) runs a private server for each detected family on a random loopback port. Before sending the first packet, the client checks the owner of the accepted connection with the Windows TCP table or Linux procfs. The SDK itself does not authenticate other local clients.
+3. [The launcher](../core/runtime/src/openrgb/managed.rs) isolates the temporary profile. It closes the server on disconnect and uses a Windows job object or a Linux parent death signal for cleanup.
 4. [OpenRGB opens the port before scanning](https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/release_1.1/ResourceManager.cpp#L1239-1254). The client waits for a stable controller list. It allows eight seconds for an empty list and up to 25 seconds for a full startup. In SDK version 5, the scan completion event is unavailable, so very slow hardware may require refreshing.
 5. [SDK client](../core/runtime/src/openrgb.rs) checks the identity of the selected device and the color handling mode of individual LEDs. The first sent frame is compared with the server buffer. For animations, it maintains one connection and checks the controller before every frame. Changing the list interrupts the stream. If another program selects its own effect on the controller, the hub keeps it until the device appearance or Shared RGB changes. Buffer confirmation does not guarantee physical LED reaction.
 
@@ -49,6 +33,14 @@ OpenRGB controllers have the same effects, preview, and options as keyboards and
 
 The SDK matrix defines LED positions if the controller provides it. Without a matrix, each zone occupies a separate row, so the effect runs through all board connectors simultaneously. LEDs from one zone are arranged in SDK order along the device's longer axis. The actual order on ARGB cables may differ.
 
+## Digital LED lengths
+
+Open the device's **Lighting** tab and find **Digital LED · ARGB**. The hub shows recognized Gigabyte, MSI and Cooler Master USB headers even when their length is zero. A successful [Gigabyte Gen2 scan](review-gigabyte.md#digital-led-on-b550-aorus-elite-v2-and-other-boards) supplies the count automatically. On Windows, saved OpenRGB lengths for a matching controller can populate the controls as configured values.
+
+For [one-way ARGB chains](https://openrgb.org/resize.html), enter the actual number of LEDs on each output. Add the lengths of strips connected end to end. A splitter that duplicates a signal sends the same sequence down each branch. Leave an unused output at zero where the controller permits it. The displayed limit only describes the controller's addressable range.
+
+Choose **Apply lengths** to update the private server. The hub checks the controller and each returned zone after resizing and saves the lengths locally. The open device panel checks for updated sizes every three seconds.
+
 ## Built-in effects
 
 GigaNgine, GainNgine, MystNgine, and CoolNgine also show effects running within the controller itself. The client uses [SDK version 5](https://codeberg.org/OpenRGB/OpenRGB/src/tag/release_1.1/Documentation/OpenRGBSDK.md). Brightness and mode saving have existed since version 3. Version 6 changes device numbering, so the hub does not negotiate it.
@@ -58,7 +50,7 @@ GigaNgine, GainNgine, MystNgine, and CoolNgine also show effects running within 
 3. It waits 300 ms, reads the description, and compares the mode and colors. A difference ends the operation with an error, without saving.
 4. `SAVEMODE` is sent only upon clicking and only for the mode with the manual save flag `0x100`. An effect already saved in this session is not saved again.
 
-In a session attached to your own OpenRGB, the hub can change an effect but never saves it to the controller. Animations and effect changes share a lock so a save cannot persist a stray frame. Controllers without per-LED colors show only an effect list. The panel reads the server buffer, which may contain defaults after a new scan even when a device has saved settings.
+Animations and effect changes share a lock so a save cannot persist a stray frame. Controllers without per-LED colors show only an effect list. The panel reads the server buffer, which may contain defaults after a new scan even when a device has saved settings.
 
 ## ARGB header sizes
 
@@ -76,7 +68,13 @@ In a session attached to your own OpenRGB, the hub can change an effect but neve
 
 Standard tests use local protocol stubs. Additional tests can be run if the appropriate files described in the code are available. The `real_server_without_hardware` test runs a server with `--nodetect`. The `official_archive_roundtrip` test verifies the real ZIP and local copy. The `verify_local_release_without_installation` test uses the file specified by `NGINE_PAWNIO_SETUP` and does not run the installer. None of these results confirm RGB operation on a specific hardware revision.
 
-On Windows, we tested the startup of verified OpenRGB 1.1 without hardware detection, independent port, PID compatibility, reading an empty list, and terminating the process itself. To repeat this attempt after unpacking the official ZIP to `target/openrgb-package`, we use the command `cargo test -p ngine-core --locked --lib openrgb::managed::tests -- --include-ignored`. If the environment blocks `GetExtendedTcpTable`, the PID check will fail, and the app will terminate the connection before sending data.
+The [packaging script](../scripts/openrgb.py) stages the official files, license and source code. For development, run `python -IB scripts/openrgb.py windows target/debug` or `python3 -IB scripts/openrgb.py linux target/debug`. Use `--offline` to require existing, verified files in `target/openrgb-package`. Set `NGINE_TEST_OPENRGB_DIR` to the absolute staging directory and run `cargo test -p ngine-core --locked --lib openrgb::managed::tests::real_server_without_hardware -- --ignored --exact`. Only the test reads that variable.
+
+### Changing the bundled release
+
+1. Evaluate the new upstream tag in a test branch. Verify the commit, the two archives, matching sources and the extracted files independently. Update the [lock](../core/runtime/src/openrgb/release.json), Windows tree size and directory, detector names and version-specific UI messages together.
+2. Review the detector allowlist, SDK packet formats, connection ownership, Gen2 command 1130 and zone mappings. Record the approved version and commit in [the qualification test](../core/runtime/src/openrgb/release.rs).
+3. Run the protocol tests and package both platforms. Packaging checks the real private server with detection disabled. Test the supported boards, unplug and recovery, effects and a conflicting OpenRGB process on physical systems before distributing a new version.
 
 ## Image
 

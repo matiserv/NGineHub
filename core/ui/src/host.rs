@@ -1,5 +1,6 @@
 //! Wszystkie programy tworzą ten sam typ okna. Integracje dostarczają
 //! wyłącznie zawartość, bez własnej pętli zdarzeń i przycisków systemowych.
+mod activation;
 mod history;
 mod prompt;
 use crate::device_panel::{Editor, Only};
@@ -60,15 +61,20 @@ impl Integration {
 }
 
 enum Request {
-    Device(DeviceKind, Option<&'static str>, Option<String>),
+    Device(
+        DeviceKind,
+        Option<&'static str>,
+        Option<String>,
+        Option<&'static str>,
+    ),
     Scanned,
     Section(gpui::EntityId, &'static str, &'static str),
     Travel(NavigationDirection),
     Sync,
     /// Uruchamia markę bez zmiany strony.
     Start(&'static str),
-    Layout(bool),
-    Show(&'static str),
+    Layout,
+    Show(&'static str, Option<&'static str>),
     Quit,
 }
 
@@ -133,25 +139,36 @@ impl Navigation {
         let _ = self.0.try_send(Request::Travel(direction));
     }
     pub fn device(&self, kind: DeviceKind, provider: Option<&'static str>) {
-        let _ = self.0.try_send(Request::Device(kind, provider, None));
+        let _ = self.0.try_send(Request::Device(kind, provider, None, None));
+    }
+    pub(crate) fn device_section(&self, kind: DeviceKind, id: &'static str, section: &'static str) {
+        let _ = self
+            .0
+            .try_send(Request::Device(kind, Some(id), None, Some(section)));
     }
     pub fn manage(&self, report: &crate::Report) {
+        self.open_device(report, None);
+    }
+    pub fn manage_section(&self, report: &crate::Report, section: &'static str) {
+        self.open_device(report, Some(section));
+    }
+    fn open_device(&self, report: &crate::Report, section: Option<&'static str>) {
         let _ = self.0.try_send(Request::Device(
             report.device.kind,
             Some(report.entry.id),
             report.device.instance.clone(),
+            section,
         ));
     }
     pub fn show(&self, id: &'static str) {
-        let _ = self.0.try_send(Request::Show(id));
+        let _ = self.0.try_send(Request::Show(id, None));
     }
-    /// Edytor jest częścią wspólnego okna. Pozostawiamy otwarty panel
-    /// w pamięci, aby zachować jego stan i połączenie z urządzeniem.
+    pub fn show_section(&self, id: &'static str, section: &'static str) {
+        let _ = self.0.try_send(Request::Show(id, Some(section)));
+    }
+    /// Skrót --layout otwiera tę samą sesję studia co przejście z menu.
     pub fn edit_layout(&self) {
-        let _ = self.0.try_send(Request::Layout(true));
-    }
-    pub(crate) fn close_layout(&self) {
-        let _ = self.0.try_send(Request::Layout(false));
+        let _ = self.0.try_send(Request::Layout);
     }
     pub fn shared_rgb(&self) {
         self.show(RGB);
@@ -180,7 +197,6 @@ impl Navigation {
 const HUB: &str = "nginehub";
 const RGB: &str = "hub-rgb";
 const SETTINGS: &str = "hub-settings";
-const LAYOUT: &str = "hub-layout";
 const MORE: &str = "hub-more";
 
 pub fn in_hub(cx: &App) -> bool {
@@ -237,6 +253,8 @@ impl Host {
         }
         if matches!(id, RGB | SETTINGS) {
             preferences::mount(self.integrations, self.nav.clone(), id == RGB, cx)
+        } else if id == crate::game_profiles::PAGE {
+            crate::game_profiles::mount(self.integrations, self.nav.clone(), cx)
         } else if id == MORE {
             let (entries, nav) = (self.integrations, self.nav.clone());
             cx.new(|_| MoreIntegrations { entries, nav }).into()
@@ -360,6 +378,7 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
                 while let Ok(request) = rx.recv().await {
                     let mut device = None;
                     let mut instance = None;
+                    let section;
                     let target = match request {
                         Request::Scanned => {
                             if let Some(window) = window {
@@ -386,7 +405,8 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
                             }
                             continue;
                         }
-                        Request::Device(kind, explicit, key) => {
+                        Request::Device(kind, explicit, key, tab) => {
+                            section = tab;
                             device = Some(kind);
                             let mut provider = explicit;
                             instance = key;
@@ -460,11 +480,14 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
                             }
                             return cx.update(|cx| cx.quit());
                         }
-                        Request::Show(target) => target,
+                        Request::Show(target, tab) => {
+                            section = tab;
+                            target
+                        }
                         Request::Section(source, previous, next) => {
                             if let Some(window) = window {
                                 let _ = window.update(cx, |shell, _, cx| {
-                                    if shell.editor.is_none() && shell.view.entity_id() == source {
+                                    if shell.view.entity_id() == source {
                                         shell.history.section(previous, next);
                                         cx.notify();
                                     }
@@ -480,19 +503,18 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
                             }
                             continue;
                         }
-                        Request::Layout(open) => {
+                        Request::Layout => {
                             if let Some(window) = window {
                                 let _ = window.update(cx, |shell, window, cx| {
-                                    if open && shell.editor.is_none() {
-                                        let mut page = shell.history.current().clone();
-                                        page.editor = true;
-                                        shell.navigate(Destination::Visit(page), window, cx);
-                                    } else if !open && shell.editor.is_some() {
-                                        shell.navigate(
-                                            Destination::Travel(NavigationDirection::Back),
-                                            window,
-                                            cx,
-                                        );
+                                    shell.navigate(
+                                        Destination::Visit(Page::new(RGB, None, None)),
+                                        window,
+                                        cx,
+                                    );
+                                    if let Ok(editor) =
+                                        shell.view.clone().downcast::<preferences::Settings>()
+                                    {
+                                        editor.update(cx, |view, cx| view.open_map(cx));
                                     }
                                 });
                             }
@@ -509,11 +531,12 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
                         active.push(entry.id);
                     }
                     let mut page = Page::new(target, device, instance);
+                    page.section = section;
                     if let Some(handle) = window
                         && handle
                             .update(cx, |shell, window, cx| {
                                 shell.navigate(Destination::Visit(page.clone()), window, cx);
-                                window.activate_window();
+                                activation::reveal(window, cx);
                             })
                             .is_ok()
                     {
@@ -563,13 +586,12 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
                                         .then(|| ngine_core::badge::Badge::of_brand(first.id)),
                                 );
                                 if !isolated {
-                                    window.activate_window();
+                                    activation::reveal(window, cx);
                                 }
                                 let view = host.mount(&page, cx);
                                 let shell = cx.new(|cx| Shell {
                                     host,
                                     view,
-                                    editor: None,
                                     confirming_layout: false,
                                     history: History::new(page),
                                     focus: cx.focus_handle(),
@@ -633,7 +655,6 @@ enum Destination {
 struct Shell {
     host: Host,
     view: AnyView,
-    editor: Option<Entity<crate::studio::Studio>>,
     confirming_layout: bool,
     history: History,
     focus: FocusHandle,
@@ -765,6 +786,15 @@ impl Render for ChooseDevice {
 }
 
 impl Shell {
+    fn rgb_editor(&self) -> Option<Entity<preferences::Settings>> {
+        let view = if self.history.current().id == RGB {
+            &self.view
+        } else {
+            self.rgb.as_ref()?
+        };
+        view.clone().downcast().ok()
+    }
+
     fn can_leave(
         &mut self,
         destination: &Destination,
@@ -775,10 +805,14 @@ impl Shell {
         if self.confirming_layout {
             return false;
         }
-        let Some(editor) = &self.editor else {
+        // Zmiana panelu zachowuje szkic. Dopiero zamknięcie okna kończy sesję.
+        if !matches!(destination, Destination::Quit | Destination::Close) {
+            return true;
+        }
+        let Some(editor) = self.rgb_editor() else {
             return true;
         };
-        if !editor.update(cx, |studio, _| studio.dirty()) {
+        if !editor.read(cx).dirty() {
             return true;
         }
         // Zachowaj pierwsze żądanie. Kolejne kliknięcie, Esc lub komunikat
@@ -788,9 +822,9 @@ impl Shell {
         let choice = window.prompt(
             PromptLevel::Warning,
             t!("layout.dirty"),
-            Some(t!("layout.leave")),
+            Some(t!("studio.leave")),
             &[
-                PromptButton::ok(t!("layout.save")),
+                PromptButton::ok(t!("studio.save")),
                 PromptButton::new(t!("layout.discard")),
                 PromptButton::cancel(t!("layout.cancel")),
             ],
@@ -800,18 +834,22 @@ impl Shell {
             let answer = choice.await.ok();
             let _ = shell.update_in(cx, |shell, window, cx| {
                 shell.confirming_layout = false;
-                let Some(editor) = &shell.editor else { return };
+                let Some(editor) = shell.rgb_editor() else {
+                    return;
+                };
                 let leave = match answer {
                     Some(0) => editor.update(cx, |studio, cx| {
-                        studio.save();
+                        let result = studio.save_rgb();
                         cx.notify();
-                        !studio.dirty()
+                        result
                     }),
                     Some(1) => true,
                     _ => false,
                 };
                 if leave {
                     shell.proceed(destination, window, cx);
+                } else if answer == Some(0) {
+                    shell.navigate(Destination::Visit(Page::new(RGB, None, None)), window, cx);
                 }
             });
         })
@@ -823,7 +861,8 @@ impl Shell {
         let current = self.history.current();
         match &destination {
             Destination::Visit(page)
-                if current.same_panel(page) && current.editor == page.editor =>
+                if current.same_panel(page)
+                    && (page.section.is_none() || current.section == page.section) =>
             {
                 return;
             }
@@ -849,7 +888,6 @@ impl Shell {
     fn display(&mut self, previous: &Page, window: &mut Window, cx: &mut Context<Self>) {
         crate::spatial::prune(cx);
         let page = self.history.current();
-        self.editor = None;
         window.focus(&self.focus, cx);
         if !previous.same_panel(page) {
             // Strony ustawień i RGB nie kończą sesji programu samodzielnego.
@@ -881,9 +919,6 @@ impl Shell {
             };
         } else if page.section != previous.section {
             cx.set_global(RestoreSection(page.section));
-        }
-        if page.editor {
-            self.editor = Some(crate::studio::mount(self.host.nav.clone(), window, cx));
         }
         cx.notify();
     }
@@ -994,8 +1029,7 @@ impl Shell {
         let devices: Vec<_> = cx.global::<Inventory>().devices(kind).cloned().collect();
         // Po odpięciu aktywnej sztuki nie zmieniaj celu poleceń samoczynnie.
         // Pokaż przycisk wyboru nawet wtedy, gdy pozostała już tylko jedna.
-        if self.editor.is_some()
-            || page.waiting_for().is_some()
+        if page.waiting_for().is_some()
             || devices.is_empty()
             || (devices.len() == 1
                 && page.id == devices[0].entry.id
@@ -1078,8 +1112,13 @@ impl Shell {
                 ));
             }
         }
-        tabs.push((RGB, t!("hub.desk.title"), Icon::Lamp, "NGineHub"));
-        tabs.push((LAYOUT, t!("layout.open"), Icon::Frame, "NGineHub"));
+        tabs.push((RGB, t!("studio.title"), Icon::Lamp, "NGineHub"));
+        tabs.push((
+            crate::game_profiles::PAGE,
+            t!("game_profiles.title"),
+            Icon::Gamepad,
+            "NGineHub",
+        ));
         if sound::owner(self.host.integrations).is_some() {
             tabs.push((sound::PAGE, "Audio", Icon::Volume, "NGineHub"));
         }
@@ -1091,15 +1130,12 @@ impl Shell {
         tabs.push((MORE, t!("hub.more.title"), Icon::Plus, t!("hub.title")));
         let page = self.history.current();
         let current = match page.device {
-            _ if page.editor => LAYOUT,
             Some(kind) => kind.id(),
             None if rest.iter().any(|entry| entry.id == page.id) => MORE,
             None => page.id,
         };
         main_sidebar(&tabs, current, cx, |view, id, _| {
-            if id == LAYOUT {
-                view.host.nav.edit_layout();
-            } else if let Some(kind) = DeviceKind::from_id(id) {
+            if let Some(kind) = DeviceKind::from_id(id) {
                 view.host.nav.device(kind, None);
             } else {
                 view.host.nav.show(id);
@@ -1236,11 +1272,11 @@ impl Render for Shell {
                         )
                     }),
             )
-            .when(!hub && self.editor.is_none(), |bar| {
+            .when(!hub, |bar| {
                 bar.child(button_with(
                     "rgb",
                     Icon::Lamp,
-                    t!("hub.desk.title"),
+                    t!("studio.title"),
                     id != RGB,
                     cx,
                     |view, _| view.host.nav.shared_rgb(),
@@ -1263,17 +1299,6 @@ impl Render for Shell {
                     cx,
                     |view, _| view.host.nav.settings(),
                 ))
-                .child(
-                    navigation_item(
-                        "open-layout",
-                        ngine_core::t!("layout.open"),
-                        Icon::Frame,
-                        id == LAYOUT,
-                        cx,
-                        |shell, _| shell.host.nav.edit_layout(),
-                    )
-                    .mr_2(),
-                )
             })
             .children(self.batteries(cx))
             .children(languages)
@@ -1288,10 +1313,7 @@ impl Render for Shell {
                         true,
                     ))
             });
-        let body = self
-            .editor
-            .as_ref()
-            .map_or_else(|| self.view.clone(), |editor| AnyView::from(editor.clone()));
+        let body = &self.view;
         column()
             .size_full()
             .track_focus(&self.focus)

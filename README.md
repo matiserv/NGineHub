@@ -16,7 +16,7 @@
   <a href="https://github.com/matiserv/NGineHub/releases"><strong>Windows and Linux downloads</strong></a> ·
   <a href="docs/linux.md">Linux guide</a> ·
   <a href="#hardware">Hardware</a> ·
-  <a href="#shared-rgb">Shared RGB</a> ·
+  <a href="#rgb-studio">RGB Studio</a> ·
   <a href="#audio-and-chatmix">Audio</a> ·
   <a href="#sdk">SDK</a> ·
   <a href="https://github.com/matiserv/NGineHub/wiki">Wiki</a> ·
@@ -27,7 +27,7 @@
 
 <p align="center"><em>Two Rival 5 mice in the preview. With Click ripple enabled, each mouse can start a wave from its own position.</em></p>
 
-| Platform | [NGineHub 0.3.4 downloads](https://github.com/matiserv/NGineHub/releases) |
+| Platform | [NGineHub 0.3.5 downloads](https://github.com/matiserv/NGineHub/releases) |
 | --- | --- |
 | Windows x64 | `NGineHub-Setup-x64.exe` or `NGineHub-portable-x64.zip` · [Device support and hardware tests](checked.md) |
 | Debian 13 x86_64 | `NGineHub-linux-debian13-x64.tar.gz` · [Experimental](#linux) |
@@ -46,7 +46,7 @@
 1. Choose a package from [Releases](https://github.com/matiserv/NGineHub/releases). To verify it before installing, open **Verify a Windows download** below. Run `NGineHub-Setup-x64.exe` for a per-user install, or extract **all** of `NGineHub-portable-x64.zip` to a writable folder and run `nginehub.exe`. Development builds are available as artifacts of successful [Windows builds](https://github.com/matiserv/NGineHub/actions/workflows/windows.yml).
 2. Select **EN** in the title bar on first launch. The app defaults to Polish and also supports German and French.
 3. Open **Detected devices**. Choose **Manage** to open a device, or **Requirements** to check its connection, driver or RGB controller. Press **F5** after waking a wireless device.
-4. To try the lighting without sending commands to hardware, open **2D layout** and press **Space**. Watch a wave travel from **W** across the desk.
+4. To try the lighting without sending commands to hardware, open **RGB Studio → 2D layout** and press **Space**. Watch a wave travel from **W** across the desk.
 
 [Updates](docs/updates.md) · [Build from source](#build-and-test) · [Licenses](#licenses)
 
@@ -71,7 +71,7 @@ Download the archive for your distribution and `SHA256SUMS.txt`. Check the [syst
 
 ```sh
 tar -xzf NGineHub-linux-debian13-x64.tar.gz
-cd NGineHub-0.3.4-linux-debian13-x64
+cd NGineHub-0.3.5-linux-debian13-x64
 ./nginehub
 ```
 
@@ -81,7 +81,7 @@ The experimental build includes [12 integration panels](docs/linux.md#devices-an
 
 The following walkthrough covers Windows. Pick a device in the sidebar, even if you have several from the same brand. You can also launch any of the 19 integrations on its own. The device notes cover model-specific support and limitations.
 
-**Upgrading to 0.3.4 on Windows**
+**Upgrading to 0.3.5 on Windows**
 
 The Windows taskbar now shows the NG icon for the hub. The standalone apps use integration names, such as `razengine.exe`, `asungine.exe` and `lumingine.exe`. The installer updates Start menu shortcuts and preserves RazeNGine startup for this installation. Update your own shortcuts and scripts. For portable use, extract to a fresh folder and enable startup again if needed. Profiles and commands such as `nginehub.exe --only razer` keep their existing IDs.
 
@@ -144,12 +144,30 @@ Each integration has its own icon. HyperNgine shows a microphone when mute contr
 
 </details>
 
-## Shared RGB
+## RGB zones
+
+In **Settings → RGB zones**, switch off unused lighting outputs. Each switch applies to one device. The diagram hides that output and NGineHub sends black to it in both local effects and Shared RGB. Turning it back on keeps the channel number and any painted colors. **Restore defaults** resets the switches for that device. The device controls its onboard effects.
+
+OpenRGB controllers appear after the connection is ready. For other integrations, open the device panel once to load its zones. **RGB outputs** adjusts the red, green and blue byte order for hardware that displays the wrong colors.
+
+<a id="shared-rgb"></a>
+
+## RGB Studio
+
+In **RGB Studio → Profiles & groups**, create a group such as “Desk” and add your devices. Use the **A**, **B** and **C** buttons in the group editor to reuse it across profiles. You can rename groups and profiles. Each profile saves an effect, background, path and 2D layout. With no groups selected, the entire visible layout participates.
+
+**Run two effects at once.** Select “Desk” and “PC” in profile A. Under **Editing**, choose “Desk” and set a wave. Choose “PC” and set a solid color, then apply the profile. Membership is shared, but each profile stores its own group effects. **Use profile effect** restores inheritance. Images, screen capture and scripts remain available for the profile effect.
+
+When a device belongs to multiple selected groups, the first one in the list with a custom effect wins. The device row identifies that group. **Move group to top** changes the order across profiles. Close standalone engines before updating and replace the entire package. Old engines may not understand layouts with group effects.
+
+Choose **Rename zone** on a device panel, select a zone on the diagram and enter a name such as “Fans”. On a motherboard, click a label to paint a whole zone or expand a strip to edit individual LEDs. Set the length of each header under **Digital LED · ARGB** when the controller cannot measure it. **Settings → RGB outputs** lets you choose RGB, RBG, GRB, GBR, BRG or BGR globally and override it by device type.
+
+**Game profiles** lists app assignments and the last known onboard profile of supported devices. Group by game or device. Open a linked panel to refresh readings or edit the corresponding settings.
 
 **Try a ripple from your keyboard to a mouse of another brand.** You need two compatible devices with controllable lighting.
 
-1. In **2D layout**, add the devices with **+**, drag them to their real positions and select **Save layout**. Only visible, supported devices participate. The default map applies until you save your first layout.
-2. Open **Shared RGB → On keypress → Click ripple**. Use **Test W** or **Test mouse** to preview a pulse. While editing, these buttons affect the preview only.
+1. In **RGB Studio → 2D layout**, add the devices with **+**, drag them to their real positions and select **Save**. Only visible, supported devices participate. The default map applies until you save your first layout.
+2. Open **RGB Studio → On keypress → Click ripple**. Use **Test W** or **Test mouse** to preview a pulse. While editing, these buttons affect the preview only.
 3. To aim the wave, turn on **Set a path** under **Effect on the 2D map** and drag **Target** to the mouse. Adjust the width and intensity. For a continuous effect, set **Start** as well.
 4. Select **Enable shared RGB** and press **W**. Use **Apply** for later changes. **Stop sync** brings back local software profiles. PC controllers may retain the last frame.
 
@@ -157,7 +175,7 @@ Each integration has its own icon. HyperNgine shows a microphone when mute contr
 
 Explore **49 effects** in **Calm**, **Motion**, **On keypress**, **Music**, **Image** and **Game**. Keep the original colors, choose two colors or place a gradient along the path. Set a separate background such as a solid color, a tide or northern lights. **Effect intensity** blends the effect with the background. **Brightness** changes both layers.
 
-**Shared RGB → Effects → Image** maps the source across the desk. Choose **Image or GIF** to preview a PNG, JPEG, BMP or animated GIF. Applying the profile saves a local 64 × 36 copy. Transparency reveals the **Background** layer. **Two colors** maps luminance to your palette and **Gradient** distributes it across the map.
+**RGB Studio → Effects → Image** maps the source across the desk. Choose **Image or GIF** to preview a PNG, JPEG, BMP or animated GIF. Applying the profile saves a local 64 × 36 copy. Transparency reveals the **Background** layer. **Two colors** maps luminance to your palette and **Gradient** distributes it across the map.
 
 **Main display** samples the desktop after you apply the effect. Device colors may reflect what is visible on the screen. The active profile resumes at startup. Change the source or stop sync to end sampling. [Preview an image on two mice, a keyboard and an LED strip](docs/images/image-en.png) · [Limits and file formats](docs/rgb.md#image)
 
@@ -168,12 +186,12 @@ Keep a look under a name in the **Saved looks** card. Bring it back with one cli
 <details>
 <summary><strong>Edit the map, resize devices and restore a layout</strong></summary>
 
-Open **2D layout** from the hub, a standalone title bar or `nginehub.exe --layout`. The editor includes peripherals, monitor, speakers, wheel, case, motherboard, GPU, RAM, fans and LED strips. The map can include objects without a hardware driver.
+Open **RGB Studio → 2D layout** from the hub, a standalone title bar or `nginehub.exe --layout`. The editor includes peripherals, monitor, speakers, wheel, case, motherboard, GPU, RAM, fans and LED strips. The map can include objects without a hardware driver.
 
 - Position each mouse or LED strip separately. Coordinates and dimensions are shown in centimeters. Other device categories can share one position. Hide an item with **−** and save to exclude it from sync while keeping its panel available.
 - Drag the orange handle to preserve proportions. Hold **Shift** to change width and height independently. Moving the case also moves visible parts whose centers are inside it.
 - **Space** previews a wave. **Ctrl+Z** undoes up to 32 changes, including **Reset layout**. **Ctrl+S** saves. If another window saved a newer version, reopen the editor first.
-- Use the sidebar to switch views or press **Esc** to go back. If you have unsaved changes, choose **Save layout**, **Discard changes** or **Cancel**. Press **Esc** in the dialog to keep editing.
+- Use the sidebar to switch views or press **Esc** to go back. If you have unsaved changes, choose **Save**, **Discard changes** or **Cancel**. Press **Esc** in the dialog to keep editing.
 - Each [map](core/runtime/src/layout.rs) uses a 64 × 36 grid. One unit represents a key pitch of about 19 mm. The default monitor measures roughly 57 × 41 cm and the keyboard 42 × 14 cm. The PC uses an [ATX board](https://www.gigabyte.com/Motherboard/B550-GAMING-X-V2-rev-10-11-12/sp) and a [three-fan card](https://www.gainward.com/main/vgapro.php?id=1233&lang=en) as references. Updates preserve saved dimensions.
 
 The [editor](core/ui/src/studio.rs) and [device illustrations](core/ui/src/device_art.rs) use the center of each item for its position. The editor saves `%LOCALAPPDATA%\NGineHub\layout.json` atomically. The [lighting profile](core/runtime/src/desk/sync.rs) in `desk.json` is shared across running integrations and restored at startup.
@@ -205,9 +223,9 @@ The bar follows `HEALTH`, `HP`, `PLAYER_HEALTH`, `PLAYER-HEALTH` or the latest n
 <details>
 <summary><strong>Razer, GIGABYTE and Gainward lighting</strong></summary>
 
-Lighting connects by itself when the program starts. If your own OpenRGB is already running with its SDK server on, NGineHub attaches to it and never saves anything there. Otherwise it starts its own background copy, limited to the brands the scan found. That copy also runs next to yours when yours does not see a device. The only click is the first download of the package (about 22 MB).
+Windows and Linux packages include **OpenRGB 1.1 (8e16de2)**. Extract the complete package. NGineHub checks the files before starting its private server. If another OpenRGB is running, close it and free port 6742. Lighting resumes automatically. [Setup and upgrade procedure](docs/rgb.md)
 
-Every controller has the same page as a SteelSeries keyboard: a drawing, the shared effect catalogue, painting and a live preview. **Shared RGB → Devices → Include PC components** decides whether the motherboard, GPU and RAM join the shared effect.
+Every controller has the same page as a SteelSeries keyboard: a drawing, the shared effect catalogue, painting and a live preview. **RGB Studio → Devices → Include PC components** decides whether the motherboard, GPU and RAM join the shared effect.
 
 Motherboard identification and GPU readings also work independently of RGB. With a custom VBIOS, a Gainward card reported as Palit can have a display label. The original reading and hardware commands stay unchanged. See [OpenRGB and optional PawnIO](docs/rgb.md).
 
@@ -235,7 +253,7 @@ Alerts and icons work while NGineHub is running. The app does not control fans. 
 
 ### Switch colors when a render finishes
 
-1. Set up a lighting effect in **Shared RGB** and save it under `Done` in **Saved looks**.
+1. Set up a lighting effect in **RGB Studio** and save it under `Done` in **Saved looks**.
 2. In **Settings → Batteries → Alerts**, add an **Event from another program** rule. Enter `render_done`, choose `Done` and set its duration.
 3. Enable the local API under **Settings → Programs**. Give the rendering app **Read and control** access. Leave home network access off for an app on the same PC.
 4. Send `render_done` with the [Python client](sdk/hub-api/hub.py) or [`POST /v1/events`](docs/api.md). The hub must be running and the event name must match the rule.
@@ -252,7 +270,7 @@ Alerts and icons work while NGineHub is running. The app does not control fans. 
 | Text, progress bars or drawings on a SteelSeries OLED | [OLED SDK v1](sdk/oled/README.md) · [Python demo](sdk/oled/demo.py) | `NGineHub-OLED-SDK.zip` |
 | A game meter for Shared RGB or custom keyboard and mouse frames for SteelNgine | [Game RGB SDK](sdk/game-rgb/README.md) · [Python demo](sdk/game-rgb/demo.py) | `NGineHub-Game-RGB-SDK.zip` |
 
-Try the OLED and Game RGB demos offline with Python 3.11+ and no extra packages. Extract each ZIP into its own folder and run `python demo.py`. For live output, enable app content on the target OLED or select **Game** in **Shared RGB**. The Game RGB SDK sends game events over local HTTP. The local API uses HTTP and server-sent events. The ChatMix, OLED and executable integration protocols use JSON Lines.
+Try the OLED and Game RGB demos offline with Python 3.11+ and no extra packages. Extract each ZIP into its own folder and run `python demo.py`. For live output, enable app content on the target OLED or select **Game** in **RGB Studio**. The Game RGB SDK sends game events over local HTTP. The local API uses HTTP and server-sent events. The ChatMix, OLED and executable integration protocols use JSON Lines.
 
 <details>
 <summary><strong>Run a community integration</strong></summary>
@@ -323,7 +341,7 @@ Build the whole workspace so the engines and libraries sit beside the executable
 
 Use `cargo run --locked -p nginehub --example preview -- --device --mouse` to test the shared mouse panel with simulated devices. Select **Mouse** and a model to check the DPI graph, polling rate and button map. This mode does not start the LifeNgine engine or write to hardware.
 
-Run `cargo run --locked -p nginehub --example preview -- --twins` for an isolated profile with two simulated mice. Open **2D layout**, place one on each side of the keyboard, hide one and save. Press **F5** and check that only the visible mouse participates in **Shared RGB**. The debug `--panels` mode lets you try a simulated keyboard and mixer without an engine.
+Run `cargo run --locked -p nginehub --example preview -- --twins` for an isolated profile with two simulated mice. Open **RGB Studio → 2D layout**, place one on each side of the keyboard, hide one and save. Press **F5** and check that only the visible mouse participates in **RGB Studio**. The debug `--panels` mode lets you try a simulated keyboard and mixer without an engine.
 
 The [release workflow](.github/workflows/windows.yml) tests the Windows build and calls the [Linux workflow](.github/workflows/linux.yml) for release tags. A new `vX.Y.Z` tag matching the workspace version in `matiserv/NGineHub` publishes the Windows installer and portable ZIP, Linux archives, SDK packages and `SHA256SUMS.txt` with GitHub build attestations. Branch builds upload artifacts only.
 

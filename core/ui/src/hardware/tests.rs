@@ -20,6 +20,7 @@ const BOARDS: Hardware = Hardware {
 
 fn found(name: &str, kind: u32, location: &str, leds: usize) -> Found {
     Found {
+        digital: None,
         device: Controller {
             vendor: "Gigabyte".into(),
             name: name.into(),
@@ -66,6 +67,47 @@ fn sources<'a>(reports: &'a [&'a DetectedDevice], devices: &'a [Identified]) -> 
         link: Link::Ready,
         devices,
     }
+}
+
+#[test]
+fn fusion_profile_keeps_the_fifth_slot_after_controller_discovery() {
+    let card = |bus| {
+        let mut gpu = found("Gigabyte GeForce RTX 3060 Ti Gaming OC PRO LHR", 2, bus, 5);
+        gpu.zones = (0..5)
+            .map(|start| LedZone {
+                name: format!("GPU zone {}", start + 1),
+                start,
+                count: 1,
+            })
+            .collect();
+        BOARDS.identify(gpu).unwrap()
+    };
+    let pci = || {
+        vec![ngine_core::adapters::Adapter {
+            vendor: 0x10de,
+            device: 0x2489,
+            subsystem: 0x405e1458,
+            name: "NVIDIA GeForce RTX 3060 Ti".into(),
+        }]
+    };
+    let mut devices = [
+        BOARDS.identify(found("B550", 0, "HID: 1", 5)).unwrap(),
+        card("I2C: 1"),
+    ];
+    crate::rgb_outputs::apply_gpu_defaults(&mut devices, pci);
+    assert_eq!(devices[0].outputs.logo, None);
+    let gpu = &devices[1];
+    assert_eq!(gpu.outputs.logo, Some(4));
+    assert_eq!(gpu.outputs.ports[4].id, "output/GPU zone 5");
+    let mut frame = [Rgb(1, 2, 3); 5];
+    gpu.outputs
+        .mask(&Default::default(), &gpu.key(), &mut frame);
+    assert_eq!(frame[..4], [Rgb(0, 0, 0); 4]);
+    assert_eq!(frame[4], Rgb(1, 2, 3));
+
+    let mut two_cards = [card("I2C: 1"), card("I2C: 2")];
+    crate::rgb_outputs::apply_gpu_defaults(&mut two_cards, pci);
+    assert!(two_cards.iter().all(|d| d.outputs.logo.is_none()));
 }
 
 #[test]
@@ -232,4 +274,31 @@ fn a_look_paints_every_led_of_a_controller() {
     let moment = Default::default();
     let frame = lights::paint(&moment, board.part, &board.shape, &look).unwrap();
     assert_eq!(frame.zones.len(), board.device.leds);
+}
+#[test]
+fn aliases_identify_duplicate_and_unnamed_outputs_without_changing_ranges() {
+    let zones = vec![
+        LedZone {
+            name: "RGB".into(),
+            start: 0,
+            count: 3,
+        },
+        LedZone {
+            name: "RGB".into(),
+            start: 3,
+            count: 7,
+        },
+        LedZone {
+            name: String::new(),
+            start: 10,
+            count: 1,
+        },
+    ];
+    let names = zone_list(zones.clone(), None);
+    assert_eq!(names[0].name, "RGB");
+    assert_eq!(names[1].name, "RGB #2");
+    assert_eq!(names[2].name, "LED 3");
+    for (before, after) in zones.iter().zip(names.iter()) {
+        assert_eq!((before.start, before.count), (after.start, after.count));
+    }
 }

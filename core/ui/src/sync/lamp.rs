@@ -6,7 +6,7 @@ use ngine_core::{
     device::Error,
     keys::KEYS,
     layout::{Element, Layout},
-    lights::{Look, LooksCache, Output, Renderer, Shape},
+    lights::{Look, LooksCache, Output, Renderer, Shape, channels},
     live::{Frame, Publisher},
 };
 use std::time::{Duration, Instant};
@@ -69,10 +69,12 @@ pub(super) struct Lamp {
     pub part: Element,
     pub instance: Option<String>,
     pub shape: Shape,
+    pub outputs: crate::rgb_outputs::Map,
     pub output: Box<dyn Output>,
     /// Brak, gdy podgląd należy do innego kontrolera tej samej sztuki.
     publisher: Option<Publisher>,
     shown: Option<Frame>,
+    order: channels::Order,
     /// Urządzenie mogło dostać naszą klatkę, więc trzeba je będzie oddać.
     touched: bool,
     retry: Retry,
@@ -92,12 +94,14 @@ impl Lamp {
     ) -> Self {
         Self {
             publisher: published.then(|| Publisher::new(&key)),
+            outputs: Default::default(),
             key,
             part,
             instance,
             shape,
             output,
             shown: None,
+            order: channels::Order::Rgb,
             touched: false,
             retry: Retry::default(),
             yielded: None,
@@ -137,15 +141,25 @@ impl Lamp {
     }
 
     /// Wysyła klatkę albo oddaje światła. Ta sama klatka idzie tylko raz.
-    pub fn show(&mut self, frame: Option<Frame>, now: Instant) -> Result<(), Error> {
-        if self.shown == frame && (frame.is_some() || !self.touched) || !self.retry.due(now) {
+    fn show(
+        &mut self,
+        frame: Option<Frame>,
+        now: Instant,
+        order: channels::Order,
+    ) -> Result<(), Error> {
+        let unchanged = match &frame {
+            Some(frame) => order == self.order && self.shown.as_ref() == Some(frame),
+            None => !self.touched && self.shown.is_none(),
+        };
+        if unchanged || !self.retry.due(now) {
             return Ok(());
         }
         let result = match &frame {
             Some(frame) => {
                 // Błąd może przyjść już po przejęciu świateł.
                 self.touched = true;
-                self.output.send(frame)
+                // Jedno miejsce dla urządzeń Direct, OpenRGB i sieci.
+                self.output.send(&order.frame(frame))
             }
             None => self.output.release(),
         };
@@ -155,6 +169,7 @@ impl Lamp {
                 self.touched = frame.is_some();
                 self.publish(frame.as_ref().unwrap_or(&Frame::default()));
                 self.shown = frame;
+                self.order = order;
                 Ok(())
             }
             Err(error) => {
@@ -189,8 +204,9 @@ impl Lamp {
 /// Klatka mapy biurka dla jednego urządzenia.
 fn from_desk(frame: &SyncFrame, lamp: &Lamp) -> Frame {
     match &lamp.shape {
-        Shape::Keys { full } => Frame {
-            keys: KEYS
+        Shape::Keys { full } => {
+            let frame = frame.for_device(lamp.part, lamp.instance.as_deref());
+            let keys = KEYS
                 .iter()
                 .filter(|key| *full || !key.is_numpad())
                 .map(|key| {
@@ -199,9 +215,12 @@ fn from_desk(frame: &SyncFrame, lamp: &Lamp) -> Frame {
                         frame.at(frame.layout.keyboard(key.x, key.row as f32)),
                     )
                 })
-                .collect(),
-            zones: Vec::new(),
-        },
+                .collect();
+            Frame {
+                keys,
+                zones: Vec::new(),
+            }
+        }
         Shape::Zones(spots) | Shape::Board { spots, .. } => Frame {
             keys: Vec::new(),
             zones: sample_spots(frame, lamp.part, lamp.instance.as_deref(), spots),
@@ -221,6 +240,7 @@ pub(super) struct Painted {
 pub(super) struct Painter {
     clock: SyncClock,
     renderer: Renderer,
+    channels: channels::Settings,
     look: Box<dyn FnMut(&str) -> Look>,
     revision: u64,
     last: Instant,
@@ -238,6 +258,7 @@ impl Painter {
         Self {
             clock: SyncClock::default(),
             renderer: Renderer::default(),
+            channels: channels::Settings::default(),
             look: Box::new(look),
             revision: 0,
             last: Instant::now(),
@@ -249,6 +270,7 @@ impl Painter {
     }
 
     pub fn paint(&mut self, lamps: &mut [Lamp], job: &Job) -> Painted {
+        self.channels = channels::current();
         let looks: Vec<_> = lamps.iter().map(|lamp| self.look(&lamp.key)).collect();
         let now = Instant::now();
         if now - self.last > Duration::from_secs(20) {
@@ -299,13 +321,15 @@ impl Painter {
             pause = pause.min(frame_delay(frame));
         }
         let mut error = None;
+        let outputs = ngine_core::lights::outputs::current();
         for ((lamp, look), source) in lamps.iter_mut().zip(looks).zip(sources) {
-            let frame = match (source, desk) {
+            let mut frame = match (source, desk) {
                 (Source::Desk, Some(frame)) => Some(from_desk(frame, lamp)),
                 (Source::Own, _) => self.renderer.paint(lamp.part, &lamp.shape, look),
                 _ => None,
             };
-            if frame.is_some() {
+            if let Some(frame) = &mut frame {
+                lamp.outputs.mask(&outputs, &lamp.key, &mut frame.zones);
                 pause = pause.max(lamp.output.pause());
             }
             let same = |(revision, seen): &(u64, Look)| *revision == job.revision && seen == look;
@@ -313,7 +337,7 @@ impl Painter {
                 continue;
             }
             lamp.yielded = None;
-            match lamp.show(frame, now) {
+            match lamp.show(frame, now, self.channels.order(lamp.part)) {
                 Err(Error::ChangedMeanwhile) => lamp.yielded = Some((job.revision, look.clone())),
                 Err(why) => {
                     error.get_or_insert(why);
@@ -434,6 +458,138 @@ pub(super) mod tests {
             ..Default::default()
         };
         SyncFrame::new(profile, layout, vec![], 0)
+    }
+
+    #[test]
+    fn group_effect_drives_raw_keys_and_refreshes_when_the_base_is_dark() {
+        let base = SyncProfile {
+            enabled: true,
+            mode: SyncMode::Solid,
+            brightness: 0.,
+            ..Default::default()
+        };
+        let mut library = ngine_core::desk::studio::Library::new(base, Layout::default());
+        let keys = library.add_group("Keys").unwrap();
+        let mouse = library.add_group("Mouse").unwrap();
+        assert!(library.toggle_group(keys) && library.toggle_group(mouse));
+        assert!(library.toggle_member(keys, Element::Keyboard.into()));
+        assert!(library.toggle_member(mouse, Element::Mouse.into()));
+        let effect = SyncProfile {
+            color: Rgb(7, 42, 233),
+            brightness: 1.,
+            ..base
+        };
+        library.active_mut().effects.insert(keys, effect);
+        let board = Lamp::new(
+            "test/keys".into(),
+            Element::Keyboard,
+            Some("keyboard".into()),
+            Shape::Keys { full: false },
+            Box::new(Fake::default()),
+            false,
+        );
+        let frame = SyncFrame::new(base, library.effective_layout(), vec![], 0);
+        assert_eq!(from_desk(&frame, &board).key(4), Some(effect.color));
+        assert_eq!(frame_delay(&frame), Duration::from_millis(500));
+        library.active_mut().effects.insert(
+            mouse,
+            SyncProfile {
+                mode: SyncMode::Wave,
+                ..effect
+            },
+        );
+        let frame = SyncFrame::new(base, library.effective_layout(), vec![], 0);
+        assert_eq!(from_desk(&frame, &board).key(4), Some(effect.color));
+        assert_eq!(frame_delay(&frame), Duration::from_millis(60));
+    }
+
+    #[test]
+    fn channel_change_resends_static_color_once_and_keeps_logical_preview() {
+        let output = Fake::default();
+        let mut lamp = lamp("order", &output);
+        let frame = Frame {
+            keys: vec![],
+            zones: vec![Rgb(1, 2, 3); 2],
+        };
+        for order in [
+            channels::Order::Rgb,
+            channels::Order::Brg,
+            channels::Order::Brg,
+        ] {
+            lamp.show(Some(frame.clone()), Instant::now(), order)
+                .unwrap();
+        }
+        assert_eq!(ngine_core::live::latest(&lamp.key), Some(frame.clone()));
+        assert_eq!(
+            *output.calls.lock().unwrap(),
+            [
+                Call::Sent(frame),
+                Call::Sent(Frame {
+                    keys: vec![],
+                    zones: vec![Rgb(3, 1, 2); 2]
+                }),
+            ]
+        );
+    }
+
+    #[test]
+    fn disabled_channels_stay_black_in_local_and_shared_frames_without_renumbering() {
+        let output = Fake::default();
+        let mut item = lamp("a", &output);
+        item.shape = Shape::line(Element::Mouse, 5);
+        item.outputs = crate::rgb_outputs::Map::native(&item.shape);
+        item.outputs.logo = Some(4);
+        let mut lamps = [item];
+        let mut painter = Painter::default();
+        let mut own = look(Effect::Solid, Rgb(233, 5, 7));
+        own.zones.insert(0, Rgb(20, 30, 40));
+        let looks = [own];
+        let frame = desk(Rgb(0, 200, 0));
+        painter.paint_from(&mut lamps, &looks, &job(&[]), None, Instant::now());
+        painter.paint_from(
+            &mut lamps,
+            &looks,
+            &job(&["a"]),
+            Some(&frame),
+            Instant::now(),
+        );
+        let mut library = ngine_core::desk::studio::Library::new(frame.profile, frame.layout);
+        let group = library.add_group("Desk").unwrap();
+        let first = library
+            .active()
+            .layout
+            .slots(Element::Mouse)
+            .next()
+            .unwrap();
+        assert!(library.toggle_member(group, first));
+        assert!(library.toggle_group(group));
+        let blue = Rgb(0, 0, 230);
+        library.active_mut().effects.insert(
+            group,
+            SyncProfile {
+                color: blue,
+                ..frame.profile
+            },
+        );
+        let grouped = SyncFrame::new(frame.profile, library.effective_layout(), vec![], 0);
+        painter.paint_from(
+            &mut lamps,
+            &looks,
+            &job(&["a"]),
+            Some(&grouped),
+            Instant::now(),
+        );
+        let sent = |c| {
+            Call::Sent(Frame {
+                keys: vec![],
+                zones: vec![Rgb(0, 0, 0), Rgb(0, 0, 0), Rgb(0, 0, 0), Rgb(0, 0, 0), c],
+            })
+        };
+        assert_eq!(
+            *output.calls.lock().unwrap(),
+            [sent(Rgb(233, 5, 7)), sent(Rgb(0, 200, 0)), sent(blue)]
+        );
+        assert_eq!(looks[0].zones[&0], Rgb(20, 30, 40));
     }
 
     #[test]

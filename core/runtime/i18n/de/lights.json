@@ -1,4 +1,13 @@
 {
+  "lights.outputs": "RGB-Zonen",
+  "lights.outputs_info": "Wähle die sichtbaren Zonen. Deaktivierte Zonen bleiben bei NGineHub-Effekten und gemeinsamem RGB dunkel. Die integrierten Effekte steuert das Gerät selbst.",
+  "lights.channel_number": "Kanal {}",
+  "lights.outputs_default": "Zurücksetzen",
+  "lights.outputs_hint": "Öffne eine Geräteseite, um weitere Zonen zu laden. OpenRGB-Controller erscheinen nach dem Verbinden.",
+  "lights.outputs_fusion": "Der Treiber meldet fünf Kanäle. Aktiviere nur die Kanäle für die Beleuchtung deiner Karte.",
+  "lights.outputs_off": "Alle Zonen sind aus. Aktiviere sie unter Einstellungen → RGB-Zonen.",
+  "lights.outputs_error": "RGB-Zoneneinstellungen konnten nicht gespeichert werden.",
+  "lights.outputs_logo": "Das GIGABYTE-Logo nutzt standardmäßig Kanal 5. Für andere Kartenrevisionen kannst du weitere Kanäle aktivieren.",
   "lights.fire": "Flammenspitzen",
   "lights.foam": "Schaum",
   "lights.raindrop": "Tropfenspitze",

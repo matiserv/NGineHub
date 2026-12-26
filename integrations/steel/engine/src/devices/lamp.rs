@@ -53,11 +53,13 @@ fn serve(opened: &Opened, model: &Model, commands: &Receiver<Command>) -> HidRes
     loop {
         match commands.recv_timeout(RETRY) {
             Ok(Command::Colors(pid, zones)) if pid == model.pid => {
-                line.send_all(&model.colors(&zones))?;
-                shown.set(Frame {
-                    zones,
-                    ..Default::default()
-                });
+                shown.send(
+                    Frame {
+                        zones,
+                        ..Default::default()
+                    },
+                    |frame, _| line.send_all(&model.colors(&frame.zones)),
+                )?;
                 repainted = true;
             }
             Ok(Command::Colors(..)) => {}
@@ -66,7 +68,8 @@ fn serve(opened: &Opened, model: &Model, commands: &Receiver<Command>) -> HidRes
                 let repaint = repainted && question.writes();
                 if repaint {
                     // Zerwane połączenie wykryje samo pytanie i odpowie panelowi.
-                    let _ = line.send_all(&resting(model, question.still));
+                    let still = question.still.map(|rgb| shown.order().color(rgb));
+                    let _ = line.send_all(&resting(model, still));
                 }
                 question.answer(&mut line);
                 if let Some(frame) = shown.frame.as_ref().filter(|_| repaint) {

@@ -880,7 +880,7 @@ impl Manager {
         let order = choices(
             "network-order",
             form.order,
-            &e131::Order::ALL,
+            &e131::Order::ALL.map(|order| (order, order.label())),
             cx,
             |view, order, _| view.form.order = order,
         );

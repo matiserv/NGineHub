@@ -242,6 +242,7 @@ mod tests {
                     min: 0,
                     max: 80,
                     count: u32::from(count),
+                    segmented: false,
                 })
                 .collect(),
             ..Details::default()

@@ -1,13 +1,9 @@
 //! Jeden wątek pilnuje sesji wszystkich marek. Własny serwer wykrywa sprzęt od
-//! nowa i może przy tym zresetować światła, więc startuje rzadko. Obok OpenRGB
-//! użytkownika działa tylko dla rodziny, której on nie widzi, i ustępuje, gdy
-//! tylko ją zobaczy.
+//! nowa i może przy tym zresetować światła, więc startuje rzadko. Wykrycie innego OpenRGB
+//! wstrzymuje sterowanie do jego zamknięcia, również gdy udostępnia SDK.
 use super::{Event, Link, OpenRgbPackage, Roster, Shared};
 use crate::hardware::{Hardware, Identified};
-use ngine_core::{
-    adapters::usb_instance_for_hid,
-    openrgb::{self, Controller, Family, Running, Session, StartError},
-};
+use ngine_core::openrgb::{self, Family, Running, Session, StartError};
 use std::{
     sync::Arc,
     thread::{self, JoinHandle},
@@ -28,12 +24,6 @@ const SILENCE: u8 = 2;
 /// OpenRGB sam zauważa część podłączonych urządzeń. Tyle sprawdzeń czekamy,
 /// zanim uruchomimy wykrywanie od nowa.
 const PATIENCE: u8 = 2;
-/// Lista OpenRGB użytkownika musi tyle czasu stać w miejscu, żeby brak rodziny
-/// nie oznaczał trwającego wykrywania. Protokół nie zgłasza jego końca.
-const QUIET: Duration = Duration::from_secs(10);
-/// Tyle razy ustępujemy tej samej rodzinie, zanim zostawimy ją na stałe.
-const YIELDS: u8 = 3;
-
 #[derive(Default)]
 struct Brand {
     hardware: Option<Hardware>,
@@ -49,49 +39,8 @@ struct Brand {
     /// Egzemplarze obecne podczas ostatniego wykrywania.
     detected_with: Vec<String>,
     waited: u8,
-    /// Połączenie z OpenRGB użytkownika, obok którego działa własny serwer.
-    witness: Option<Arc<Session>>,
-    /// Od kiedy jego lista się nie zmienia, choć brakuje na niej tej rodziny.
-    absent: Option<(Instant, Neighbours)>,
-    yields: u8,
     /// Własne serwery, które jeszcze się zamykają.
     leaving: Vec<JoinHandle<()>>,
-}
-
-/// Lista z OpenRGB użytkownika. `None` to kontroler o niezrozumiałym opisie.
-type Neighbours = Vec<Option<Controller>>;
-
-fn locate(device: &Controller) -> Option<String> {
-    usb_instance_for_hid(device.location.strip_prefix("HID:")?.trim())
-}
-
-/// Czy OpenRGB użytkownika steruje tą rodziną albo którymś z naszych urządzeń.
-/// Każda wątpliwość rozstrzygana jest na jego korzyść.
-fn taken(
-    hardware: Hardware,
-    expected: &[String],
-    ours: &[Identified],
-    theirs: &[Option<Controller>],
-    locate: impl Fn(&Controller) -> Option<String>,
-) -> bool {
-    const GPU: u32 = 2;
-    theirs.iter().any(|device| {
-        let Some(device) = device else { return true };
-        // Interfejs NVIDIA nie podaje, której karty dotyczy.
-        let vague = device.kind == GPU && !device.location.to_ascii_lowercase().starts_with("i2c");
-        (hardware.matches)(device)
-            || (vague && hardware.family.has_parts())
-            || same_place(ours, device)
-            || locate(device).is_some_and(|id| {
-                expected.contains(&id) || ours.iter().any(|own| own.instance.as_ref() == Some(&id))
-            })
-    })
-}
-
-fn same_place(ours: &[Identified], device: &Controller) -> bool {
-    let place = device.location.trim();
-    let same = |own: &Identified| own.device.location.trim().eq_ignore_ascii_case(place);
-    !place.is_empty() && ours.iter().any(same)
 }
 
 impl Brand {
@@ -112,8 +61,6 @@ impl Brand {
         if let Some(roster) = self.roster.take() {
             self.retire(move || roster.session.close());
         }
-        self.witness = None;
-        self.absent = None;
         self.silent = 0;
         self.waited = 0;
     }
@@ -129,34 +76,17 @@ impl Brand {
         self.leaving.iter().any(|closing| !closing.is_finished())
     }
 
-    /// Czy rodzina należy do OpenRGB użytkownika. `None`, dopóki nie wiadomo.
-    fn judge(&mut self, seen: Option<(Neighbours, bool)>, now: Instant) -> Option<bool> {
-        let Some((list, false)) = seen else {
-            self.absent = None;
-            return seen.map(|_| true);
-        };
-        match &self.absent {
-            Some((since, before)) if *before == list => (now - *since >= QUIET).then_some(false),
-            _ => {
-                self.absent = Some((now, list));
-                None
-            }
-        }
-    }
-
-    /// Podłączone już po wykrywaniu, a na liście serwera ich nie ma.
     fn needs_detection(&self) -> bool {
         let Some(roster) = &self.roster else {
             return false;
         };
-        !roster.session.attached()
-            && self.expected.iter().any(|id| {
-                !self.detected_with.contains(id)
-                    && !roster
-                        .devices
-                        .iter()
-                        .any(|device| device.instance.as_ref() == Some(id))
-            })
+        self.expected.iter().any(|id| {
+            !self.detected_with.contains(id)
+                && !roster
+                    .devices
+                    .iter()
+                    .any(|device| device.instance.as_ref() == Some(id))
+        })
     }
 }
 
@@ -188,7 +118,6 @@ impl State {
         // Nowy sprzęt usprawiedliwia kolejne próby.
         if expected.iter().any(|id| !brand.expected.contains(id)) {
             brand.fresh();
-            brand.yields = 0;
         }
         if brand.hardware.is_none() {
             brand.link = Link::Connecting;
@@ -215,7 +144,6 @@ impl State {
     pub fn retry(&mut self, family: Family) {
         let brand = self.brand(family);
         brand.fresh();
-        brand.yields = 0;
         if brand.hardware.is_some() && !brand.link.connected() {
             brand.link = Link::Connecting;
         }
@@ -245,35 +173,10 @@ impl State {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Held {
-    /// Połączenie z OpenRGB użytkownika.
-    Attached,
-    /// Własny serwer. Podczas jego startu nie działał żaden inny.
-    Alone,
-    /// Własny serwer obok tego samego OpenRGB użytkownika co podczas startu.
-    Beside,
-}
-
-impl Held {
-    fn new(session: &Session, witness: Option<&Session>, running: Running) -> Self {
-        match (witness, running) {
-            _ if session.attached() => Self::Attached,
-            (Some(user), Running::Server(pid)) if user.process() == pid => Self::Beside,
-            _ => Self::Alone,
-        }
-    }
-}
-
-/// Wszystko, od czego zależy następny krok jednej marki.
 #[derive(Clone, Copy)]
 struct View {
     running: Running,
-    held: Option<Held>,
-    /// Czy OpenRGB użytkownika ma tę rodzinę. `None`, dopóki nie wiadomo.
-    taken: Option<bool>,
-    /// Ustąpiliśmy już tyle razy, że więcej nie próbujemy.
-    yielded: bool,
+    held: bool,
     alive: bool,
     no_package: bool,
     failures: usize,
@@ -293,7 +196,6 @@ enum Step {
     HandOver,
     /// Zamknij własny serwer i wykryj sprzęt od nowa.
     Restart,
-    Attach,
     Start,
     AskForPackage,
     StandAside,
@@ -301,40 +203,24 @@ enum Step {
     GiveUp,
 }
 
-impl View {
-    fn for_platform(mut self, bundled: bool) -> Self {
-        if !bundled {
-            // Bez własnego serwera zostajemy na połączeniu użytkownika
-            // również wtedy, gdy nie zgłosił jeszcze żadnego kontrolera.
-            self.yielded = true;
-            self.no_package = true;
-        }
-        self
-    }
-}
-
 fn decide(view: View) -> Step {
-    if let Some(held) = view.held {
-        let newcomer = held == Held::Alone && view.running != Running::Nobody;
-        return if newcomer || (held == Held::Beside && view.taken == Some(true)) {
+    if view.held {
+        return if view.running != Running::Nobody {
             Step::HandOver
         } else if !view.alive {
             Step::Lost
         } else if view.needs_detection {
             Step::Restart
-        } else if held != Held::Attached || view.taken != Some(false) || view.yielded {
-            Step::Keep
         } else {
-            start(view).unwrap_or(Step::Keep)
+            Step::Keep
         };
     }
-    match view.running {
-        _ if view.leaving => Step::Wait,
-        Running::Unreachable => Step::StandAside,
-        // Dołączenie niczego nie resetuje, więc próbujemy bez końca.
-        Running::Server(_) if view.due => Step::Attach,
-        Running::Server(_) => Step::Wait,
-        Running::Nobody => start(view).unwrap_or(Step::Wait),
+    if view.leaving {
+        Step::Wait
+    } else if view.running != Running::Nobody {
+        Step::StandAside
+    } else {
+        start(view).unwrap_or(Step::Wait)
     }
 }
 
@@ -346,15 +232,6 @@ fn start(view: View) -> Option<Step> {
         Some(Step::GiveUp)
     } else {
         view.due.then_some(Step::Start)
-    }
-}
-
-/// Co widzi strona, gdy łączymy się tylko z OpenRGB użytkownika.
-fn attached_link(taken: Option<bool>, yielded: bool) -> Link {
-    match taken {
-        None => Link::Connecting,
-        Some(false) if !yielded => Link::Retrying,
-        Some(_) => Link::Attached,
     }
 }
 
@@ -401,41 +278,20 @@ fn rest(shared: &Shared) {
 
 /// Jeden krok jednej marki. Rozmowa z serwerem odbywa się bez blokady stanu.
 fn visit(shared: &Shared, index: usize, tell: &impl Fn(Event)) {
-    let (hardware, held, witness, ours, expected, before) = {
+    let (hardware, held, before) = {
         let state = shared.lock();
         let brand = &state.brands[index];
         let Some(hardware) = brand.hardware.filter(|_| !state.closing) else {
             return;
         };
         let session = brand.roster.as_ref().map(|r| r.session.clone());
-        let ours = brand.roster.as_ref().map(|r| r.devices.clone());
-        (
-            hardware,
-            session,
-            brand.witness.clone(),
-            ours.unwrap_or_default(),
-            brand.expected.clone(),
-            brand.link,
-        )
+        (hardware, session, brand.link)
     };
     let probe = held.as_ref().map(|session| session.probe());
     // Sprawdzamy przed każdym startem, bo użytkownik mógł włączyć OpenRGB
     // chwilę temu.
     let running = openrgb::running();
-    let kind = held
-        .as_ref()
-        .map(|session| Held::new(session, witness.as_deref(), running));
-    let user = match kind {
-        // Lista z naszymi urządzeniami wystarcza za odpowiedź.
-        Some(Held::Attached) if ours.is_empty() => held.as_ref(),
-        Some(Held::Beside) => witness.as_ref(),
-        _ => None,
-    };
-    let seen = user.and_then(|user| user.everything().ok()).map(|list| {
-        let taken = taken(hardware, &expected, &ours, &list, locate);
-        (list, taken)
-    });
-    let (step, link) = {
+    let step = {
         let mut state = shared.lock();
         let no_package = state.no_package;
         let brand = &mut state.brands[index];
@@ -456,32 +312,19 @@ fn visit(shared: &Shared, index: usize, tell: &impl Fn(Event)) {
         } else {
             0
         };
-        let taken = if kind == Some(Held::Attached) && !ours.is_empty() {
-            Some(true)
-        } else {
-            brand.judge(seen, Instant::now())
-        };
-        let yielded = brand.yields >= YIELDS;
-        let view = View {
+        decide(View {
             running,
-            held: kind,
-            taken,
-            yielded,
+            held: held.is_some(),
             alive: brand.silent < SILENCE,
             no_package,
             failures: brand.failures,
             due: brand.next.is_none_or(|at| at <= Instant::now()),
             needs_detection: brand.waited > PATIENCE,
             leaving: brand.is_leaving(),
-        }
-        .for_platform(ngine_platform::CAPABILITIES.bundled_openrgb);
-        (decide(view), attached_link(taken, view.yielded))
+        })
     };
     match step {
         Step::Keep => {
-            if kind == Some(Held::Attached) {
-                settle(shared, hardware.family, before, link, tell);
-            }
             let answered = matches!(probe, Some(Ok(_)));
             if let Some(session) = held.filter(|_| answered) {
                 refresh(shared, hardware, &session, tell);
@@ -500,24 +343,14 @@ fn visit(shared: &Shared, index: usize, tell: &impl Fn(Event)) {
             let brand = state.brand(hardware.family);
             brand.drop_session();
             brand.fresh();
-            if kind == Some(Held::Beside) && step == Step::HandOver {
-                brand.yields += 1;
-            }
             brand.link = Link::Connecting;
             // Następny krok bez czekania na kolejne sprawdzenie.
             state.changed = true;
             drop(state);
             tell(Event::Devices);
         }
-        Step::Attach => connect(shared, hardware, true, None, tell),
-        // Sesja z OpenRGB użytkownika zostaje, żeby pilnować jego listy.
-        Step::Start => connect(shared, hardware, false, held, tell),
-        Step::AskForPackage => {
-            settle(shared, hardware.family, before, Link::Package, tell);
-            if !ngine_platform::CAPABILITIES.bundled_openrgb && before != Link::Package {
-                tell(Event::Package(OpenRgbPackage::Missing));
-            }
-        }
+        Step::Start => connect(shared, hardware, tell),
+        Step::AskForPackage => settle(shared, hardware.family, before, Link::Package, tell),
         Step::StandAside => settle(shared, hardware.family, before, Link::Unreachable, tell),
         Step::GiveUp => settle(shared, hardware.family, before, Link::Failed, tell),
         Step::Wait => {}
@@ -531,13 +364,7 @@ fn settle(shared: &Shared, family: Family, before: Link, link: Link, tell: &impl
     }
 }
 
-fn connect(
-    shared: &Shared,
-    hardware: Hardware,
-    attach: bool,
-    witness: Option<Arc<Session>>,
-    tell: &impl Fn(Event),
-) {
+fn connect(shared: &Shared, hardware: Hardware, tell: &impl Fn(Event)) {
     let expected = {
         let mut state = shared.lock();
         let brand = state.brand(hardware.family);
@@ -545,29 +372,16 @@ fn connect(
         brand.expected.clone()
     };
     tell(Event::Link);
-    let session = if attach {
-        Session::attach(hardware.family)
-    } else {
-        Session::open(hardware.family, witness.is_some())
-    };
-    let result = session.and_then(|session| {
+    let result = Session::open(hardware.family).and_then(|session| {
         let count = session.probe().map_err(|_| StartError::Server)?;
-        let devices = survey(hardware, &session).ok_or(StartError::Server)?;
+        let devices = survey(hardware, &session, &[]).ok_or(StartError::Server)?;
         Ok((Arc::new(session), count, devices))
     });
     crate::preferences::diagnostics::openrgb_session(result.as_ref().err());
-    // Podczas naszego startu OpenRGB użytkownika mógł znaleźć to samo.
-    let conflict = match (&witness, &result) {
-        (Some(user), Ok((_, _, devices))) => user
-            .everything()
-            .is_ok_and(|list| taken(hardware, &expected, devices, &list, locate)),
-        _ => false,
-    };
+    let conflict = result.is_ok() && openrgb::running() != Running::Nobody;
     let mut state = shared.lock();
-    // Program się kończy albo sprzęt odłączono w trakcie wykrywania.
-    let session = |brand: &Brand| brand.roster.as_ref().map(|r| Arc::as_ptr(&r.session));
-    let replaced =
-        session(&state.brands[hardware.family as usize]) != witness.as_ref().map(Arc::as_ptr);
+    let brand = &state.brands[hardware.family as usize];
+    let replaced = brand.roster.is_some() || brand.expected != expected;
     if state.closing || !state.has(hardware.family) || replaced {
         if let Ok((session, ..)) = result {
             let brand = state.brand(hardware.family);
@@ -580,24 +394,13 @@ fn connect(
             let brand = state.brand(hardware.family);
             brand.retire(move || session.close());
             // Drugi start skończyłby się tak samo i znów zresetował światła.
-            brand.yields = YIELDS;
-            brand.link = Link::Attached;
-            brand.survey = true;
+            brand.link = Link::Unreachable;
         }
         Ok((session, count, devices)) => {
             state.revision += 1;
             let revision = state.revision;
-            let attached = session.attached();
-            let useful = !attached || !devices.is_empty();
             let brand = state.brand(hardware.family);
-            brand.link = match (attached, useful) {
-                (false, _) => Link::Ready,
-                (true, true) => Link::Attached,
-                // Najpierw trzeba sprawdzić, czy ta rodzina nie jest nasza.
-                (true, false) => Link::Connecting,
-            };
-            brand.witness = witness;
-            brand.absent = None;
+            brand.link = Link::Ready;
             brand.since = Some(Instant::now());
             brand.next = None;
             brand.counted = count;
@@ -609,9 +412,7 @@ fn connect(
                 revision,
             });
             drop(state);
-            if useful {
-                tell(Event::Package(OpenRgbPackage::Ready));
-            }
+            tell(Event::Package(OpenRgbPackage::Ready));
         }
         Err(StartError::Package) => {
             state.no_package = true;
@@ -624,14 +425,27 @@ fn connect(
     tell(Event::Devices);
 }
 
-fn survey(hardware: Hardware, session: &Session) -> Option<Vec<Identified>> {
+fn survey(
+    hardware: Hardware,
+    session: &Session,
+    previous: &[Identified],
+) -> Option<Vec<Identified>> {
     let found = session.survey().ok()?;
-    Some(
-        found
-            .into_iter()
-            .filter_map(|found| hardware.identify(found))
-            .collect(),
-    )
+    let mut devices: Vec<_> = found
+        .into_iter()
+        .filter_map(|found| hardware.identify(found))
+        .collect();
+    crate::rgb_outputs::apply_gpu_defaults(&mut devices, ngine_core::adapters::adapters);
+    for target in &devices {
+        if target.digital.is_some()
+            && !previous.contains(target)
+            && let Err(error) =
+                ngine_core::lights::zone_map::reconcile(&target.key(), &target.zones)
+        {
+            eprintln!("OpenRGB ARGB: {error}");
+        }
+    }
+    Some(devices)
 }
 
 fn refresh(shared: &Shared, hardware: Hardware, session: &Arc<Session>, tell: &impl Fn(Event)) {
@@ -639,7 +453,12 @@ fn refresh(shared: &Shared, hardware: Hardware, session: &Arc<Session>, tell: &i
         return;
     }
     let count = session.probe();
-    let devices = survey(hardware, session);
+    let previous = shared.lock().roster(hardware.family);
+    let devices = survey(
+        hardware,
+        session,
+        previous.as_ref().map_or(&[], |roster| &roster.devices[..]),
+    );
     let mut state = shared.lock();
     let revision = state.revision + 1;
     let brand = state.brand(hardware.family);
@@ -673,9 +492,7 @@ mod tests {
 
     const FREE: View = View {
         running: Running::Nobody,
-        held: None,
-        taken: None,
-        yielded: false,
+        held: false,
         alive: true,
         no_package: false,
         failures: 0,
@@ -705,124 +522,26 @@ mod tests {
     const USER: Running = Running::Server(7);
 
     #[test]
-    fn external_only_mode_never_launches_a_server_or_drops_a_missing_family() {
-        let offline = FREE.for_platform(false);
-        assert_eq!(decide(offline), Step::AskForPackage);
-        let online = View {
-            running: USER,
-            ..offline
-        };
-        assert_eq!(decide(online), Step::Attach);
-        let empty = View {
-            held: Some(Held::Attached),
-            taken: Some(false),
-            ..online
-        };
-        assert_eq!(decide(empty), Step::Keep);
-        assert_eq!(attached_link(empty.taken, empty.yielded), Link::Attached);
-    }
-
-    fn device(vendor: &str, name: &str, kind: u32, location: &str) -> Controller {
-        Controller {
-            vendor: vendor.into(),
-            name: name.into(),
-            location: location.into(),
-            kind,
-            leds: 1,
+    fn never_use_external_openrgb_even_when_its_sdk_is_available() {
+        for running in [USER, Running::Unreachable] {
+            let conflict = View { running, ..FREE };
+            assert_eq!(decide(conflict), Step::StandAside);
+            assert_eq!(
+                decide(View {
+                    held: true,
+                    ..conflict
+                }),
+                Step::HandOver
+            );
+            assert_eq!(
+                decide(View {
+                    no_package: true,
+                    ..conflict
+                }),
+                Step::StandAside
+            );
         }
-    }
-
-    fn family(family: Family) -> Hardware {
-        let matches: fn(&Controller) -> bool = match family {
-            Family::Gigabyte => |device| device.vendor == "Gigabyte",
-            Family::Gainward => |device| device.vendor == "Palit",
-            _ => |device| device.vendor == "Razer",
-        };
-        Hardware {
-            family,
-            matches,
-            position: |device| match device.kind {
-                2 => Element::Gpu,
-                _ => Element::Motherboard,
-            },
-            ..HARDWARE
-        }
-    }
-
-    fn identified(hardware: Hardware, device: Controller) -> Identified {
-        let found = ngine_core::openrgb::Found {
-            device,
-            zones: Vec::new(),
-            positions: Vec::new(),
-            paintable: true,
-            has_effects: false,
-        };
-        hardware.identify(found).unwrap()
-    }
-
-    /// Kolejne kroki jednej rodziny przy zadanej liście OpenRGB użytkownika.
-    fn follow(
-        hardware: Hardware,
-        theirs: &[Option<Controller>],
-        mut held: Option<Held>,
-    ) -> (Vec<Step>, Option<Held>) {
-        let mut brand = Brand::default();
-        let mut now = Instant::now();
-        let mut steps = Vec::new();
-        for _ in 0..8 {
-            let list = theirs.to_vec();
-            let owned = taken(hardware, &[], &[], &list, |_| None);
-            let judged = match held {
-                Some(Held::Attached | Held::Beside) => brand.judge(Some((list, owned)), now),
-                _ => None,
-            };
-            let step = decide(View {
-                running: USER,
-                held,
-                taken: judged,
-                ..FREE
-            });
-            match step {
-                Step::Attach => held = Some(Held::Attached),
-                Step::Start => held = Some(Held::Beside),
-                Step::HandOver => held = None,
-                _ => {}
-            }
-            steps.push(step);
-            now += CHECK;
-        }
-        steps.dedup();
-        (steps, held)
-    }
-
-    #[test]
-    fn two_families_are_split_between_both_servers() {
-        let board = device("Gigabyte", "B550", 0, "HID: board");
-        let keyboard = device("SteelSeries", "Apex 7", 5, "HID: keyboard");
-        let theirs = [Some(board), Some(keyboard)];
-        // Płytę ma OpenRGB użytkownika.
-        let (steps, held) = follow(family(Family::Gigabyte), &theirs, None);
-        assert_eq!(steps, [Step::Attach, Step::Keep]);
-        assert_eq!(held, Some(Held::Attached));
-        // Karty nie widzi, więc dostaje własny serwer tylko dla siebie.
-        let (steps, held) = follow(family(Family::Gainward), &theirs, None);
-        assert_eq!(steps, [Step::Attach, Step::Keep, Step::Start, Step::Keep]);
-        assert_eq!(held, Some(Held::Beside));
-    }
-
-    #[test]
-    fn an_openrgb_started_later_goes_first_and_then_gets_only_what_it_sees() {
-        let gainward = family(Family::Gainward);
-        let (steps, held) = follow(gainward, &[], Some(Held::Alone));
-        let again = [Step::Attach, Step::Keep, Step::Start, Step::Keep];
-        assert_eq!(steps[0], Step::HandOver);
-        assert_eq!(steps[1..], again);
-        assert_eq!(held, Some(Held::Beside));
-        // Później sam znalazł kartę, więc nasz serwer się zamyka.
-        let card = [Some(device("Palit", "RTX", 2, "I2C: 1"))];
-        let (steps, held) = follow(gainward, &card, Some(Held::Beside));
-        assert_eq!(steps, [Step::HandOver, Step::Attach, Step::Keep]);
-        assert_eq!(held, Some(Held::Attached));
+        assert_eq!(decide(FREE), Step::Start);
     }
 
     #[test]
@@ -855,109 +574,6 @@ mod tests {
     }
 
     #[test]
-    fn a_silent_openrgb_keeps_our_server_off() {
-        let silent = View {
-            running: Running::Unreachable,
-            ..FREE
-        };
-        assert_eq!(decide(silent), Step::StandAside);
-        let ours = View {
-            held: Some(Held::Alone),
-            ..silent
-        };
-        assert_eq!(decide(ours), Step::HandOver);
-    }
-
-    #[test]
-    fn a_missing_family_still_needs_the_package_and_ends_after_failures() {
-        let absent = View {
-            running: USER,
-            held: Some(Held::Attached),
-            taken: Some(false),
-            ..FREE
-        };
-        assert_eq!(decide(absent), Step::Start);
-        let step = |view| decide(view);
-        assert_eq!(
-            step(View {
-                no_package: true,
-                ..absent
-            }),
-            Step::AskForPackage
-        );
-        assert_eq!(
-            step(View {
-                due: false,
-                ..absent
-            }),
-            Step::Keep
-        );
-        assert_eq!(
-            step(View {
-                failures: PAUSES.len() + 1,
-                ..absent
-            }),
-            Step::GiveUp
-        );
-        // Rodzina krąży między serwerami, więc zostaje u użytkownika.
-        assert_eq!(
-            step(View {
-                yielded: true,
-                ..absent
-            }),
-            Step::Keep
-        );
-        assert_eq!(attached_link(Some(false), true), Link::Attached);
-        assert_eq!(attached_link(None, false), Link::Connecting);
-    }
-
-    #[test]
-    fn the_list_has_to_settle_before_a_family_counts_as_missing() {
-        let mut brand = Brand::default();
-        let now = Instant::now();
-        let list = |name: &str| vec![Some(device("Other", name, 0, "HID: x"))];
-        let mut judge = |name, after: u64| {
-            let seen = Some((list(name), false));
-            brand.judge(seen, now + Duration::from_secs(after))
-        };
-        assert_eq!(judge("a", 0), None);
-        assert_eq!(judge("a", 8), None);
-        // Wykrywanie wciąż trwa.
-        assert_eq!(judge("b", 12), None);
-        assert_eq!(judge("b", 20), None);
-        assert_eq!(judge("b", 22), Some(false));
-        assert_eq!(brand.judge(None, now + QUIET * 9), None);
-        assert_eq!(brand.judge(Some((list("a"), true)), now), Some(true));
-    }
-
-    #[test]
-    fn both_servers_never_drive_the_same_device() {
-        let gainward = family(Family::Gainward);
-        let place = "I2C: NVIDIA GPU 0, address 0x49";
-        let ours = [identified(gainward, device("Palit", "RTX", 2, place))];
-        let check = |theirs: Controller| taken(gainward, &[], &ours, &[Some(theirs)], |_| None);
-        // Ta sama karta pod nazwą innej marki.
-        let twin = device("PNY", "RTX", 2, &place.to_lowercase());
-        assert!(check(twin));
-        assert!(!check(device(
-            "PNY",
-            "RTX",
-            2,
-            "I2C: NVIDIA GPU 1, address 0x49"
-        )));
-        // Karta bez adresu może być każdą z zamontowanych.
-        assert!(check(device("NVIDIA", "RTX", 2, "")));
-        assert!(taken(gainward, &[], &ours, &[None], |_| None));
-
-        // Egzemplarz USB znany ze skanu, choć OpenRGB nazywa go inaczej.
-        let razer = family(Family::Razer);
-        let theirs = [Some(device("Other", "Mouse", 6, "HID: path"))];
-        let usb = |_: &Controller| Some("one".to_owned());
-        assert!(taken(razer, &["one".into()], &[], &theirs, usb));
-        assert!(!taken(razer, &["two".into()], &[], &theirs, usb));
-    }
-
-    #[test]
     fn failures_slow_down_and_end_with_a_button() {
         let mut brand = Brand::default();
         let now = Instant::now();
@@ -984,12 +600,11 @@ mod tests {
             ..FREE
         };
         assert_eq!(decide(last), Step::GiveUp);
-        // Dołączanie do cudzego serwera niczego nie resetuje.
         let server = View {
             running: USER,
             ..last
         };
-        assert_eq!(decide(server), Step::Attach);
+        assert_eq!(decide(server), Step::StandAside);
     }
 
     #[test]
@@ -1009,10 +624,7 @@ mod tests {
 
     #[test]
     fn a_dead_or_outdated_session_is_replaced() {
-        let held = View {
-            held: Some(Held::Alone),
-            ..FREE
-        };
+        let held = View { held: true, ..FREE };
         assert_eq!(decide(held), Step::Keep);
         let dead = View {
             alive: false,

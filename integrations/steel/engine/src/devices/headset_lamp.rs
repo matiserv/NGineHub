@@ -60,10 +60,14 @@ fn serve(opened: &Opened, model: &Model, commands: &Receiver<Quit>) -> HidResult
     let mut checked = Instant::now();
     loop {
         let wanted = model.still(&looks.get(&key));
+        let order = shown.order();
+        let wire = wanted
+            .as_ref()
+            .map(|colors| order.zones(colors).into_owned());
         let send = |colors: &[Rgb]| line.send_all(&model.colors(colors));
-        match resting.follow(wanted, Instant::now(), send)? {
-            Some(zones) => shown.set(Frame {
-                zones,
+        match resting.follow(wire, Instant::now(), send)? {
+            Some(_) => shown.set(Frame {
+                zones: wanted.unwrap_or_default(),
                 ..Default::default()
             }),
             None if resting.wanted.is_none() => drop(shown.clear()),

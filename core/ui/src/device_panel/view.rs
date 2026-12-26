@@ -1,7 +1,8 @@
 //! Układ strony urządzenia: nagłówek, zakładki, rysunek, inspektor i zapis.
 
 use gpui::{
-    AnyElement, Context, IntoElement, ParentElement, SharedString, Styled, canvas, div, px, rgb,
+    AnyElement, Context, InteractiveElement, IntoElement, ParentElement, SharedString, Styled,
+    canvas, div, px, rgb,
 };
 use ngine_core::{
     config::Rgb,
@@ -19,6 +20,7 @@ use super::{
     Panel, Tab,
     light::{Source, zone_name},
 };
+mod board_zones;
 use crate::{
     lighting::{self, Target as EffectTarget},
     stage::{self, Cap, Hotspot, Part, Place, Placed, Press, Scene, Side},
@@ -66,11 +68,11 @@ impl Target {
         })
     }
 
-    fn label(self) -> String {
+    fn label(self, panel: &Panel) -> String {
         match self {
             Self::Button(button) => Setting::Button(button).label(),
             Self::Key(code) => Setting::Key(code).label(),
-            Self::Zone(zone) => Setting::ZoneColour(zone).label(),
+            Self::Zone(zone) => panel.setting_label(Setting::ZoneColour(zone)),
             Self::Part(part) => part.label().into(),
             Self::Stage(number) => Setting::DpiStage(number).label(),
             Self::Band(hertz) => Setting::EqualiserBand(hertz).label(),
@@ -134,14 +136,33 @@ fn groups() -> [KeyGroup; 5] {
     ]
 }
 
-fn labels(settings: &[Setting]) -> String {
-    let names: Vec<_> = settings.iter().map(|setting| setting.label()).collect();
+fn labels(panel: &Panel, settings: &[Setting]) -> String {
+    let names: Vec<_> = settings
+        .iter()
+        .map(|setting| panel.setting_label(*setting))
+        .collect();
     names.join(", ")
+}
+
+/// Przy odczycie można przewijać stronę, ale przeciągnięcie starej wartości
+/// nie może stać się edycją w połowie ruchu, gdy przyjdą nowe dane.
+fn preview_only(view: gpui::Div) -> gpui::Div {
+    view.relative().opacity(0.8).child(
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .block_mouse_except_scroll(),
+    )
 }
 
 impl Panel {
     pub(super) fn page(&mut self, cx: &mut Context<Self>) -> gpui::Div {
-        let current = self.current_tab();
+        // Bez pierwszego odczytu nie wiemy jeszcze, czy domyślną zakładką
+        // będzie podświetlenie, ustawienia myszy czy np. korektor.
+        let waiting = self.busy && self.stored().is_none();
+        let current = if waiting { None } else { self.current_tab() };
         let tabs = self.tabs();
         let bar = (tabs.len() > 1)
             .then_some(current)
@@ -152,13 +173,24 @@ impl Panel {
             Some(Tab::Editor(n)) => div()
                 .children(self.editors.get(n).map(|editor| editor.view.clone()))
                 .into_any_element(),
-            Some(Tab::Topic(topic)) => self.topic(topic, cx).into_any_element(),
-            None if matches!(self.range, super::Range::Only(_)) => panel_box()
-                .child(hint(if self.busy {
-                    t!("device.busy")
+            Some(Tab::Topic(topic)) => {
+                let content = self.topic(topic, cx);
+                if self.preview.is_some()
+                    || self.digital.as_ref().is_some_and(|editor| editor.pending)
+                {
+                    preview_only(content).into_any_element()
                 } else {
-                    t!("device.no_equaliser")
-                }))
+                    content.into_any_element()
+                }
+            }
+            None if waiting => panel_box()
+                .min_h(px(300.))
+                .items_center()
+                .justify_center()
+                .child(hint(t!("device.busy")))
+                .into_any_element(),
+            None if matches!(self.range, super::Range::Only(_)) => panel_box()
+                .child(hint(t!("device.no_equaliser")))
                 .into_any_element(),
             None => panel_box()
                 .child(self.drawing(self.width - BOX, cx))
@@ -173,6 +205,7 @@ impl Panel {
                     cx.defer(move |cx| {
                         entity.update(cx, |panel, cx| {
                             panel.width = measured;
+                            panel.cache.measure(panel.range, measured);
                             cx.notify();
                         });
                     });
@@ -228,8 +261,14 @@ impl Panel {
 
     /// Wentylatory obsługuje osobny program, więc tu jest tylko informacja.
     fn fan_control(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
-        let line = row().justify_between().gap_4();
-        let line = match self.fan_control? {
+        if !matches!(self.light.element, Element::Motherboard | Element::Gpu) {
+            return None;
+        }
+        let line = row().min_h(px(34.)).justify_between().gap_4();
+        let Some(fan_control) = self.fan_control else {
+            return Some(panel_box().child(line.child(hint(t!("device.busy")))));
+        };
+        let line = match fan_control {
             FanControl::Running => line.child(hint(t!("device.fans.running"))),
             FanControl::Installed => line.child(hint(t!("device.fans.installed"))),
             FanControl::Missing => line
@@ -247,7 +286,7 @@ impl Panel {
     }
 
     fn header(&self, cx: &mut Context<Self>) -> gpui::Div {
-        let stored = self.draft.as_ref().map(|draft| &draft.stored);
+        let stored = self.stored();
         let name = stored
             .and_then(|stored| stored.own_name)
             .map_or_else(|| self.device.name.clone(), str::to_owned);
@@ -256,11 +295,17 @@ impl Panel {
             Some(self.device.kind.label().to_owned()),
             (!self.device.note.is_empty()).then(|| self.device.note.clone()),
             battery.map(|percent| t!("device.battery", percent)),
-            self.busy.then(|| t!("device.busy").to_owned()),
         ]
         .into_iter()
         .flatten()
         .collect();
+        let status = if self.preview.is_some() {
+            Some(t!("device.refreshing"))
+        } else if self.busy && stored.is_some() {
+            Some(t!("device.busy"))
+        } else {
+            None
+        };
         let refresh = self.device.connection.is_some().then(|| {
             icon_button(
                 "refresh-device",
@@ -291,12 +336,18 @@ impl Panel {
                         column()
                             .min_w_0()
                             .child(
-                                div()
-                                    .font_family(DISPLAY)
-                                    .text_size(px(24.))
-                                    .line_height(px(29.))
-                                    .truncate()
-                                    .child(name),
+                                row()
+                                    .gap_2()
+                                    .child(
+                                        div()
+                                            .font_family(DISPLAY)
+                                            .text_size(px(24.))
+                                            .line_height(px(29.))
+                                            .min_w_0()
+                                            .truncate()
+                                            .child(name),
+                                    )
+                                    .children(status.map(|text| hint(text).truncate())),
                             )
                             .child(hint(about.join(" · "))),
                     ),
@@ -312,8 +363,8 @@ impl Panel {
 
     /// Zmiana profilu wczytuje inne ustawienia, więc czeka na zapis bieżących.
     fn profiles(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
-        let profiles = self.draft.as_ref()?.stored.profiles?;
-        if self.is_changed() || self.busy {
+        let profiles = self.stored()?.profiles?;
+        if self.is_changed() {
             return None;
         }
         let numbers: Vec<_> = (1..=profiles.count).zip(PROFILE_NAMES).collect();
@@ -328,7 +379,12 @@ impl Panel {
                 });
             },
         );
-        Some(row().gap_2().child(hint(t!("device.profile"))).child(pick))
+        let selector = row().gap_2().child(hint(t!("device.profile"))).child(pick);
+        Some(if self.busy {
+            preview_only(selector)
+        } else {
+            selector
+        })
     }
 
     /// Dlaczego nie ma ustawień. Efekty z programu działają niezależnie od tego.
@@ -338,7 +394,9 @@ impl Panel {
             return Some(banner(error.message()).child(retry).into_any_element());
         }
         // Opis pod nazwą mówi dokładniej, np. że światła dopiero się łączą.
-        let silent = self.device.connection.is_none() && self.device.lights.is_none();
+        let silent = self.device.connection.is_none()
+            && self.device.lights.is_none()
+            && self.digital.is_none();
         if silent && self.device.note.is_empty() {
             return Some(
                 panel_box()
@@ -346,7 +404,7 @@ impl Panel {
                     .into_any_element(),
             );
         }
-        let stored = &self.draft.as_ref()?.stored;
+        let stored = self.stored()?;
         let only_battery = stored.is_empty() && stored.battery_percent.is_some();
         (only_battery && !self.light.has_editor()).then(|| {
             panel_box()
@@ -357,7 +415,7 @@ impl Panel {
 
     fn topic(&self, topic: Topic, cx: &mut Context<Self>) -> gpui::Div {
         let empty = Settings::new(Storage::Device, Origin::Device);
-        let draft = self.draft.as_ref().map_or(&empty, |draft| &draft.edited);
+        let draft = self.edited().unwrap_or(&empty);
         let topics = draft.topics();
         // Warstwa z Fn ma własny temat, ale tę samą zakładkę.
         let has_plain = topics.iter().any(|(other, _)| *other == Topic::Keys);
@@ -429,7 +487,9 @@ impl Panel {
         });
         let stage = panel_box().overflow_hidden().children(layers);
         let stage = match topic {
-            Topic::Lighting if self.light.has_editor() => self.light_stage(stage, stage_width, cx),
+            Topic::Lighting if self.light.has_editor() || self.digital.is_some() => {
+                self.light_stage(stage, stage_width, cx)
+            }
             _ => {
                 stage.child(self.stage(topic, draft, &controls, &targets, picked, stage_width, cx))
             }
@@ -441,6 +501,16 @@ impl Panel {
             return column()
                 .gap_4()
                 .child(stage)
+                .children(
+                    (topic == Topic::Lighting)
+                        .then(|| self.zone_controls(&targets, cx))
+                        .flatten(),
+                )
+                .children(
+                    (topic == Topic::Lighting)
+                        .then(|| self.digital_controls(cx))
+                        .flatten(),
+                )
                 .children(effects)
                 .children(inspector)
                 .children(response);
@@ -538,9 +608,10 @@ impl Panel {
                     Target::Key(_) | Target::Stage(_) | Target::Band(_) => return None,
                 };
                 Some(Hotspot {
+                    enabled: true,
                     target: *target,
                     place,
-                    label: target.label().into(),
+                    label: target.label(self).into(),
                     value,
                     colour,
                 })
@@ -556,7 +627,7 @@ impl Panel {
             spots,
             picked,
             cx,
-            |panel, target, _| panel.picked = Some(target),
+            |panel, target, _| panel.pick_target(target),
         );
         column()
             .gap_3()
@@ -568,13 +639,32 @@ impl Panel {
     fn scene(&self, width: f32) -> Scene {
         // Bez klatek z programu rysunek ma kolor, który podaje samo urządzenie.
         let own = self
-            .draft
-            .as_ref()
-            .and_then(|draft| draft.edited.colour(Setting::Colour(1)));
-        let mean = self.light.frame.zones.first().copied();
+            .edited()
+            .and_then(|draft| draft.colour(Setting::Colour(1)));
+        let mean = self
+            .light
+            .frame
+            .zones
+            .iter()
+            .enumerate()
+            .find_map(|(n, color)| self.light.visible(n).then_some(*color));
         Scene {
             element: self.light.element,
             artwork: self.artwork,
+            lights_only: self.light.outputs.fusion || self.light.has_hidden_outputs(),
+            gpu_logo: self
+                .light
+                .outputs
+                .logo
+                .filter(|&n| self.light.visible(n))
+                .map(|n| {
+                    self.light
+                        .frame
+                        .zones
+                        .get(n)
+                        .copied()
+                        .unwrap_or(Rgb(156, 162, 172))
+                }),
             accent: mean.or(own).unwrap_or(Rgb(96, 109, 126)),
             lights: self.light.spots(self.artwork),
             width,
@@ -615,15 +705,18 @@ impl Panel {
             }
             _ => {}
         }
-        let listed: Vec<u8> = self.draft.iter().fold(Vec::new(), |mut all, draft| {
-            for (_, controls) in draft.edited.topics() {
-                all.extend(controls.iter().filter_map(|(setting, _)| match setting {
-                    Setting::Key(code) => Some(*code),
-                    _ => None,
-                }));
-            }
-            all
-        });
+        let listed: Vec<u8> = self
+            .edited()
+            .into_iter()
+            .fold(Vec::new(), |mut all, draft| {
+                for (_, controls) in draft.topics() {
+                    all.extend(controls.iter().filter_map(|(setting, _)| match setting {
+                        Setting::Key(code) => Some(*code),
+                        _ => None,
+                    }));
+                }
+                all
+            });
         let is_whole = listed.len() >= WHOLE_BOARD;
         stage::drawn(|key| !is_whole || listed.contains(&key.hid))
     }
@@ -637,9 +730,8 @@ impl Panel {
     ) -> AnyElement {
         let keys = self.board_keys();
         let own = self
-            .draft
-            .as_ref()
-            .and_then(|draft| draft.edited.colour(Setting::Colour(1)));
+            .edited()
+            .and_then(|draft| draft.colour(Setting::Colour(1)));
         let changed: Vec<u8> = self
             .draft
             .iter()
@@ -750,7 +842,7 @@ impl Panel {
         let shared = self.light.is_shared.then(|| {
             banner(t!("lights.shared")).child(button(
                 self.id("shared"),
-                t!("hub.desk.title"),
+                t!("studio.title"),
                 true,
                 cx,
                 |_, cx| {
@@ -762,29 +854,53 @@ impl Panel {
         });
         let stage = stage.child(status).children(shared);
         if self.light.element == Element::Keyboard {
-            let press = if paintable {
+            let press = if paintable && !self.aliases.editing() {
                 Press::Drag
             } else {
                 Press::Nothing
             };
             let board = self.board(width, press, |_| false, cx);
             let loose = self.light.loose_zones();
-            let loose = (paintable && !loose.is_empty()).then(|| self.zone_buttons(loose, cx));
+            let loose = ((paintable || self.aliases.editing()) && !loose.is_empty())
+                .then(|| self.zone_buttons(loose, cx));
             return stage
                 .child(board)
                 .children(loose)
                 .children(paintable.then(|| self.paint_tools(true, cx)));
         }
         let spots = lights.map_or(&[][..], |lights| lights.shape.spots());
-        if !paintable {
+        if !spots.is_empty() && (0..spots.len()).all(|n| !self.light.visible(n)) {
+            return stage
+                .child(self.drawing(width, cx))
+                .child(hint(t!("lights.outputs_off")));
+        }
+        if self.light.element == Element::Motherboard
+            && let Some(map) = self.board_zones(spots.len(), width, paintable, cx)
+        {
+            let stage = stage.child(map);
+            return if paintable {
+                stage
+                    .child(self.paint_tools(false, cx))
+                    .children(self.led_detail(cx))
+            } else {
+                stage
+            };
+        }
+        if !paintable
+            && !self.aliases.editing()
+            && !self.aliases.has_custom()
+            && !self.light.outputs.fusion
+        {
             return stage.child(self.drawing(width, cx));
         }
-        let many = spots.len() > MOST_CAPTIONS;
+        let many = (0..spots.len()).filter(|&n| self.light.visible(n)).count() > MOST_CAPTIONS;
         let hotspots = spots
             .iter()
             .enumerate()
+            .filter(|(n, _)| self.light.visible(*n))
             .map(|(n, spot)| {
                 let zone = zone_name(n, spot);
+                let (x, y) = self.light.position(n, spot);
                 let own = self.artwork.and_then(|artwork| artwork.zone(zone));
                 let side = if let Some(own) = own.filter(|_| !many) {
                     own.side
@@ -796,13 +912,14 @@ impl Panel {
                     Side::Right
                 };
                 Hotspot {
-                    target: n as u16,
+                    enabled: paintable || self.aliases.editing(),
+                    target: n,
                     place: Place {
-                        x: own.map_or(spot.x, |own| own.x),
-                        y: own.map_or(spot.y, |own| own.y),
+                        x: own.map_or(x, |own| own.x),
+                        y: own.map_or(y, |own| own.y),
                         side,
                     },
-                    label: Setting::ZoneColour(zone).label().into(),
+                    label: self.zone_label(n, spot).into(),
                     value: "".into(),
                     colour: self.light.frame.zones.get(n).copied(),
                 }
@@ -814,9 +931,11 @@ impl Panel {
             hotspots,
             None,
             cx,
-            |panel, zone, _| panel.light.paint_zone(zone),
+            |panel, zone, _| panel.pick_zone(zone),
         );
-        stage.child(scene).child(self.paint_tools(false, cx))
+        stage
+            .child(scene)
+            .children(paintable.then(|| self.paint_tools(false, cx)))
     }
 
     /// Diody klawiatury, które nie leżą pod żadnym klawiszem.
@@ -828,10 +947,13 @@ impl Panel {
                 let colour = lit.unwrap_or(stage::UNLIT);
                 tile_content(
                     self.id(format_args!("zone-{n}")),
-                    div().size(px(14.)).rounded_full().bg(rgb(hex(colour))),
+                    row()
+                        .gap_2()
+                        .child(div().size(px(14.)).rounded_full().bg(rgb(hex(colour))))
+                        .children(self.loose_alias(n)),
                     self.light.look.zones.contains_key(&(n as u16)),
                     cx,
-                    move |panel, _| panel.light.paint_zone(n as u16),
+                    move |panel, _| panel.pick_zone(n),
                 )
             })
             .collect();
@@ -1003,7 +1125,7 @@ impl Panel {
         };
         let own = picked
             .filter(|_| !own.is_empty())
-            .map(|target| card(target.label()).children(own));
+            .map(|target| card(target.label(self)).children(own));
         let only_onboard = onboard && !self.light.has_editor();
         let rest = (!rest.is_empty() || only_onboard).then(|| {
             card(title)
@@ -1030,7 +1152,7 @@ impl Panel {
             Setting::Button(_) if self.light.element == Element::Mouse => {
                 t!("device.key_action").to_owned()
             }
-            _ => setting.label(),
+            _ => self.setting_label(setting),
         };
         match input {
             Input::Toggle(on) => {
@@ -1096,12 +1218,12 @@ impl Panel {
     /// Pasek zapisu wygląda tak samo dla każdej marki. Różni się tylko opisem
     /// trwałości, bo ten zależy od urządzenia.
     fn save_bar(&self, topic: Option<Topic>, cx: &mut Context<Self>) -> Option<gpui::Div> {
-        let draft = self.draft.as_ref()?;
+        let stored = self.stored()?;
         let changed = self.is_changed();
-        if draft.stored.is_empty() || (topic.is_none() && !changed) {
+        if stored.is_empty() || (topic.is_none() && !changed) {
             return None;
         }
-        let (save, storage, done) = match draft.edited.storage {
+        let (save, storage, done) = match self.edited()?.storage {
             Storage::Device => (t!("device.save"), t!("device.stored"), t!("device.saved")),
             Storage::UntilReconnected => (
                 t!("device.apply"),
@@ -1110,9 +1232,9 @@ impl Panel {
             ),
         };
         let mut notes = column().gap_2().min_w_0().child(hint(storage));
-        let uncertain = &draft.stored.maybe_forgotten;
+        let uncertain = &stored.maybe_forgotten;
         if !uncertain.is_empty() {
-            notes = notes.child(hint(t!("device.maybe_forgotten", labels(uncertain))));
+            notes = notes.child(hint(t!("device.maybe_forgotten", labels(self, uncertain))));
         }
         // Brak odczytu to cecha modelu, a nie kłopot, więc nie jest ostrzeżeniem.
         match self.origin() {
@@ -1120,8 +1242,7 @@ impl Panel {
             Some(Origin::Remembered) => notes = notes.child(hint(t!("device.remembered"))),
             _ => {}
         }
-        let silent: Vec<_> = draft
-            .stored
+        let silent: Vec<_> = stored
             .not_reported
             .iter()
             .copied()
@@ -1130,19 +1251,19 @@ impl Panel {
             })
             .collect();
         if !silent.is_empty() {
-            notes = notes.child(hint(t!("device.not_reported", labels(&silent))));
+            notes = notes.child(hint(t!("device.not_reported", labels(self, &silent))));
         }
-        if let Some(notice) = draft.stored.notice {
+        if let Some(notice) = stored.notice {
             notes = notes.child(warning(notice));
         }
-        if draft.just_saved {
+        if self.draft.as_ref().is_some_and(|draft| draft.just_saved) {
             notes = notes.child(hint(done).text_color(rgb(GOOD)));
         }
-        if !changed && draft.stored.unsaved {
+        if !changed && stored.unsaved {
             notes = notes.child(warning(t!("device.unsaved")));
         }
         let mut actions = row().flex_none().gap_2().flex_wrap();
-        if draft.stored.can_restore_factory {
+        if stored.can_restore_factory {
             let label = if self.confirming_reset {
                 t!("device.factory_confirm")
             } else {
@@ -1166,7 +1287,7 @@ impl Panel {
                 |panel, _| panel.undo(),
             ));
         }
-        if (changed || draft.stored.unsaved) && !self.busy {
+        if (changed || stored.unsaved) && !self.busy {
             actions = actions.child(primary("save-device", Icon::Save, save, cx, Self::save));
         }
         Some(

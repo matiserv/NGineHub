@@ -615,8 +615,7 @@ fn sample_spots(
 }
 
 fn frame_delay(frame: &SyncFrame) -> Duration {
-    let active = frame.profile.animated() && frame.profile.brightness > 0.0;
-    Duration::from_millis(if active { 60 } else { 500 })
+    Duration::from_millis(if frame.animated() { 60 } else { 500 })
 }
 
 #[cfg(test)]

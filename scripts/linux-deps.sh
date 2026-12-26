@@ -14,16 +14,17 @@ case "$distro" in
     debian)
         packages=(build-essential pkg-config libfontconfig-dev libfreetype-dev libxkbcommon-dev
             libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libxcb1-dev libvulkan1
-            fonts-dejavu-core xkb-data)
+            fonts-dejavu-core xkb-data libusb-1.0-0 libegl1 libglx0 libopengl0 libharfbuzz0b)
         ;;
     fedora)
         packages=(gcc gcc-c++ make pkgconf-pkg-config fontconfig-devel freetype-devel
             libxkbcommon-devel libxkbcommon-x11-devel wayland-devel libX11-devel
-            libxcb-devel vulkan-loader dejavu-sans-fonts xkeyboard-config)
+            libxcb-devel vulkan-loader dejavu-sans-fonts xkeyboard-config libusb1
+            libglvnd-egl libglvnd-glx libglvnd-opengl harfbuzz)
         ;;
     arch)
         packages=(base-devel pkgconf fontconfig freetype2 libxkbcommon libxkbcommon-x11
-            wayland libx11 libxcb vulkan-icd-loader ttf-dejavu xkeyboard-config)
+            wayland libx11 libxcb vulkan-icd-loader ttf-dejavu xkeyboard-config libusb libglvnd harfbuzz)
         ;;
     *) echo "Unknown distribution: $distro. See docs/linux.md." >&2; exit 2 ;;
 esac

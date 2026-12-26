@@ -1,4 +1,13 @@
 {
+  "lights.outputs": "Zones RVB",
+  "lights.outputs_info": "Choisissez les zones à afficher. Les zones désactivées restent éteintes dans les effets NGineHub et le RVB partagé. L’appareil gère ses effets intégrés.",
+  "lights.channel_number": "Canal {}",
+  "lights.outputs_default": "Réinitialiser",
+  "lights.outputs_hint": "Ouvrez la page d’un appareil pour charger les autres zones. Les contrôleurs OpenRGB apparaissent dès la connexion.",
+  "lights.outputs_fusion": "Le pilote indique cinq canaux. Activez uniquement ceux qui commandent les lumières de votre carte.",
+  "lights.outputs_off": "Toutes les zones sont éteintes. Activez-les dans Paramètres → Zones RVB.",
+  "lights.outputs_error": "Impossible d’enregistrer les paramètres des zones RVB.",
+  "lights.outputs_logo": "Le logo GIGABYTE utilise le canal 5 par défaut. Vous pouvez activer d’autres canaux pour une autre révision de la carte.",
   "lights.fire": "Pointes des flammes",
   "lights.foam": "Écume",
   "lights.raindrop": "Pointe des gouttes",

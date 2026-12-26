@@ -23,10 +23,14 @@ use crate::{
     widgets::*,
 };
 
+mod aliases;
+mod cache;
+mod digital;
 mod graphs;
 mod light;
 mod view;
 
+pub(crate) use cache::cached_profiles;
 use light::Light;
 use view::Target;
 
@@ -270,12 +274,32 @@ impl Page {
                 if let Some(index) = old {
                     let entity = &self.panels[index];
                     let panel = entity.read(cx);
-                    if (panel.busy || panel.is_changed())
+                    if (panel.busy
+                        || panel.aliases.editing()
+                        || panel.is_changed()
+                        || panel
+                            .digital
+                            .as_ref()
+                            .is_some_and(|editor| editor.pending || editor.changed()))
                         && panel.device.connection.is_some() == device.connection.is_some()
                         && panel.device.name == device.name
                     {
                         entity.update(cx, |panel, cx| {
+                            panel.digital = digital::Editor::updated(
+                                panel.digital.take(),
+                                self.integration,
+                                &device,
+                                cx,
+                            );
                             panel.light.lights = device.lights.clone();
+                            panel.light.set_outputs(crate::rgb_outputs::for_panel(
+                                self.integration,
+                                &device,
+                                cx,
+                            ));
+                            panel.aliases.zones =
+                                crate::hardware::zones(self.integration, &device, cx);
+                            panel.update_zone_map();
                             panel.device = device;
                             cx.notify();
                         });
@@ -290,7 +314,20 @@ impl Page {
                     Some(&device.instance),
                 );
                 let (editors, range) = (self.editors.clone(), self.range);
-                cx.new(|cx| Panel::new(device, artwork, editors, range, place, cx))
+                let entry = cache::open(cx, self.integration.id, &device);
+                cx.new(|cx| {
+                    let mut panel = Panel::new(device, artwork, editors, range, place, entry, cx);
+                    panel.digital =
+                        digital::Editor::updated(None, self.integration, &panel.device, cx);
+                    panel.aliases = aliases::Aliases::open(self.integration, &panel.device, cx);
+                    panel.light.set_outputs(crate::rgb_outputs::for_panel(
+                        self.integration,
+                        &panel.device,
+                        cx,
+                    ));
+                    panel.update_zone_map();
+                    panel
+                })
             })
             .collect();
         self.current = self
@@ -308,6 +345,13 @@ impl Page {
             loop {
                 cx.background_executor().timer(NOTES).await;
                 let updated = page.update(cx, |page, cx| {
+                    if let Some(editor) = page
+                        .panels
+                        .get(page.current)
+                        .and_then(|p| p.read(cx).digital.as_ref())
+                    {
+                        editor.poll(cx);
+                    }
                     let has_note = |panel: &Entity<Panel>| !panel.read(cx).device.note.is_empty();
                     if !page.panels.iter().any(has_note) {
                         return;
@@ -448,7 +492,7 @@ impl Render for Page {
 }
 
 struct Draft {
-    stored: Settings,
+    stored: Rc<Settings>,
     edited: Settings,
     just_saved: bool,
 }
@@ -472,6 +516,10 @@ struct Panel {
     device: Device,
     /// Rysunek tego modelu, jeśli marka go podała.
     artwork: Option<&'static Artwork>,
+    cache: Rc<cache::Entry>,
+    digital: Option<digital::Editor>,
+    /// Tylko do wyświetlenia podczas odczytu. Nie służy do zapisu.
+    preview: Option<Rc<Settings>>,
     /// Kopia robocza istnieje tylko po udanym odczycie.
     draft: Option<Draft>,
     failure: Option<Error>,
@@ -485,6 +533,7 @@ struct Panel {
     /// Punkt wykresu trzymany myszą.
     grabbed: Option<Setting>,
     light: Light,
+    aliases: aliases::Aliases,
     /// Tylko widoczne urządzenie liczy klatki podglądu.
     shown: bool,
     width: f32,
@@ -514,10 +563,14 @@ impl Panel {
         editors: Rc<[Editor]>,
         range: Range,
         place: Option<Place>,
+        cache: Rc<cache::Entry>,
         cx: &mut Context<Self>,
     ) -> Self {
+        let fans = matches!(device.kind, DeviceKind::Motherboard | DeviceKind::Gpu);
         let mut panel = Self {
             light: Light::new(&device),
+            aliases: aliases::Aliases::default(),
+            digital: None,
             artwork,
             device,
             draft: None,
@@ -530,14 +583,20 @@ impl Panel {
             fn_layer: false,
             grabbed: None,
             shown: true,
-            width: 0.,
+            width: cache.width(range),
+            preview: cache.preview(),
+            cache,
             confirming_reset: false,
-            fan_control: None,
+            fan_control: if fans {
+                cx.global::<cache::Session>().fan_control
+            } else {
+                None
+            },
             controls: Controls::new(cx),
         };
         panel.read(cx);
         panel.animate(cx);
-        if matches!(panel.device.kind, DeviceKind::Motherboard | DeviceKind::Gpu) {
+        if fans {
             panel.watch_fan_control(cx);
         }
         panel
@@ -593,6 +652,7 @@ impl Panel {
                     let found = cx.background_spawn(async { fans::detect() }).await;
                     let _ = panel.update(cx, |panel, cx| {
                         if panel.fan_control.replace(found) != Some(found) {
+                            cx.global_mut::<cache::Session>().fan_control = Some(found);
                             cx.notify();
                         }
                     });
@@ -611,7 +671,7 @@ impl Panel {
         let Some(draft) = &self.draft else {
             return;
         };
-        let (before, after) = (draft.stored.clone(), draft.edited.clone());
+        let (before, after) = ((*draft.stored).clone(), draft.edited.clone());
         self.talk(true, cx, move |connection| {
             connection.write(&before, &after)
         });
@@ -635,16 +695,21 @@ impl Panel {
         self.confirming_reset = false;
         self.controls.menu = None;
         self.controls.dragging = None;
+        let cache = self.cache.clone();
+        let request_id = cache.begin();
         cx.spawn(async move |panel, cx| {
             let result = cx
                 .background_spawn(async move { request(connection.as_ref()) })
-                .await;
+                .await
+                .map(Rc::new);
+            cache.finish(request_id, result.as_ref().ok().cloned());
             let _ = panel.update(cx, |panel, cx| {
                 panel.busy = false;
+                panel.preview = None;
                 match result {
                     Ok(stored) => {
                         panel.draft = Some(Draft {
-                            edited: stored.clone(),
+                            edited: (*stored).clone(),
                             stored,
                             just_saved: saving,
                         });
@@ -678,6 +743,9 @@ impl Panel {
 
     /// Pierwsze kliknięcie tylko pyta, bo utraconych ustawień nie da się cofnąć.
     fn restore_factory(&mut self, cx: &mut Context<Self>) {
+        if self.busy || self.draft.is_none() {
+            return;
+        }
         if self.confirming_reset {
             self.talk(true, cx, |connection| connection.restore_factory());
         } else {
@@ -687,8 +755,22 @@ impl Panel {
 
     fn undo(&mut self) {
         if let Some(draft) = &mut self.draft {
-            draft.edited = draft.stored.clone();
+            draft.edited = (*draft.stored).clone();
         }
+    }
+
+    fn stored(&self) -> Option<&Settings> {
+        self.draft
+            .as_ref()
+            .map(|d| d.stored.as_ref())
+            .or(self.preview.as_deref())
+    }
+
+    fn edited(&self) -> Option<&Settings> {
+        self.draft
+            .as_ref()
+            .map(|d| &d.edited)
+            .or(self.preview.as_deref())
     }
 
     /// Mysz i klawiatura za jednym odbiornikiem mają ten sam egzemplarz USB.
@@ -697,16 +779,19 @@ impl Panel {
     }
 
     fn topics(&self) -> Vec<Topic> {
-        let mut topics: Vec<Topic> = self.draft.iter().fold(Vec::new(), |mut all, draft| {
-            all.extend(draft.edited.topics().into_iter().map(|(topic, _)| topic));
-            all
-        });
+        let mut topics: Vec<Topic> = self
+            .edited()
+            .into_iter()
+            .flat_map(Settings::topics)
+            .map(|(topic, _)| topic)
+            .collect();
         // Obie warstwy klawiszy są na jednej zakładce.
         if topics.contains(&Topic::FnKeys) && !topics.contains(&Topic::Keys) {
             topics.push(Topic::Keys);
         }
         topics.retain(|topic| *topic != Topic::FnKeys);
-        if self.light.has_editor() && !topics.contains(&Topic::Lighting) {
+        if (self.light.has_editor() || self.digital.is_some()) && !topics.contains(&Topic::Lighting)
+        {
             topics.push(Topic::Lighting);
         }
         for topic in &mut topics {
@@ -786,11 +871,11 @@ impl Panel {
     fn is_changed(&self) -> bool {
         self.draft
             .as_ref()
-            .is_some_and(|draft| draft.edited != draft.stored)
+            .is_some_and(|draft| draft.edited != *draft.stored)
     }
 
     fn origin(&self) -> Option<Origin> {
-        self.draft.as_ref().map(|draft| draft.stored.origin)
+        self.stored().map(|stored| stored.origin)
     }
 }
 
@@ -808,7 +893,7 @@ impl Render for Panel {
         let page = self.page(cx);
         page.track_focus(&self.focus).on_key_down(cx.listener(
             |panel, event: &gpui::KeyDownEvent, _, cx| {
-                if panel.field_key(event, cx) {
+                if panel.alias_key(event, cx) || panel.field_key(event, cx) {
                     cx.stop_propagation();
                 }
             },

@@ -24,7 +24,6 @@ const IDS: [(u16, u16); 5] = [
 ];
 
 /// Kontroler ze złączami ARGB, których długość zna tylko użytkownik.
-#[cfg(any(windows, test))]
 struct Model {
     kind: u32,
     vendor: &'static str,
@@ -32,15 +31,11 @@ struct Model {
     headers: &'static [&'static str],
 }
 
-#[cfg(any(windows, test))]
 const MOTHERBOARD: u32 = 0;
-#[cfg(any(windows, test))]
 const LED_STRIP: u32 = 4;
 /// Płyty MSI mają numer produktu równy numerowi modelu, jest ich ponad sto.
-#[cfg(any(windows, test))]
 const ANY_PRODUCT: u16 = 0;
 
-#[cfg(any(windows, test))]
 const MODELS: [Model; 4] = [
     Model {
         kind: MOTHERBOARD,
@@ -82,7 +77,6 @@ const MODELS: [Model; 4] = [
     },
 ];
 
-#[cfg(any(windows, test))]
 impl Model {
     fn has_usb(&self, (vid, pid): (u16, u16)) -> bool {
         self.usb
@@ -93,18 +87,22 @@ impl Model {
     // W 1.0rc2 złącza na B550 GAMING X V2 nazywały się np. "D_LED2 Top".
     // W 1.1 mają inne indeksy, a nazwy ograniczono do "D_LED2". Złącza ARGB
     // drugiej generacji i wyjścia wspólne mają w 1.1 własne nazwy.
-    fn header(&self, zone: &Zone) -> Option<&'static str> {
+    fn connector(&self, zone: &Zone) -> Option<&'static str> {
         let named = |header: &&&str| {
             zone.name
                 .strip_prefix(**header)
                 .is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
         };
-        let header = self.headers.iter().find(named)?;
-        (zone.kind == 1 && zone.min == 0 && zone.max > 0).then_some(*header)
+        self.headers.iter().find(named).copied()
+    }
+
+    #[cfg(any(windows, test))]
+    fn header(&self, zone: &Zone) -> Option<&'static str> {
+        self.connector(zone)
+            .filter(|_| zone.kind == 1 && zone.min == 0 && zone.max > 0)
     }
 }
 
-#[cfg(any(windows, test))]
 const FUSION_HEADERS: [&str; 11] = [
     "D_LED",
     "D_LED1",
@@ -128,13 +126,33 @@ pub fn has_usb_rgb_board(usb: &[crate::adapters::UsbInstance]) -> bool {
     usb.iter().any(|u| IDS.contains(&(u.vid, u.pid)))
 }
 
-#[cfg(any(windows, test))]
-fn usb_id(path: &str) -> Option<(u16, u16)> {
+pub(super) fn usb_id(path: &str) -> Option<(u16, u16)> {
+    #[cfg(target_os = "linux")]
+    if let Some((kind, node)) = path.split_once(':')
+        && (kind.eq_ignore_ascii_case("HID") || kind.eq_ignore_ascii_case("HIDRAW"))
+        && node.trim().starts_with("/dev/hidraw")
+    {
+        return crate::adapters::usb_model_for_hid(node.trim());
+    }
     path.split(['\\', '#'])
         .find_map(crate::adapters::usb_model_id)
 }
 
-#[derive(Clone, Debug, Deserialize)]
+/// Używamy tej samej listy modeli co przy imporcie rozmiarów. Brak przypisania
+/// USB nie pozwala udostępnić zmiany liczby diod.
+pub(super) fn connector(device: &super::Controller, zone: &Zone) -> Option<&'static str> {
+    let usb = usb_id(&device.location)?;
+    MODELS
+        .iter()
+        .find(|model| {
+            model.kind == device.kind
+                && model.vendor.eq_ignore_ascii_case(&device.vendor)
+                && model.has_usb(usb)
+        })?
+        .connector(zone)
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 pub(super) struct Zone {
     pub name: String,
     #[serde(rename = "type")]
@@ -145,11 +163,14 @@ pub(super) struct Zone {
     pub max: u32,
     #[serde(rename = "leds_count")]
     pub count: u32,
+    #[serde(skip)]
+    pub segmented: bool,
 }
 
 impl Zone {
     /// Serwer robi to samo dla klientów SDK starszych niż wersja 5.
     pub fn shrink_to_one_led(&mut self) {
+        self.segmented = false;
         let size = self.count.min(1);
         (self.min, self.max, self.count) = (size, size, size);
     }
@@ -333,6 +354,7 @@ mod tests {
             min: 0,
             max: 1024,
             count,
+            segmented: false,
         }
     }
 

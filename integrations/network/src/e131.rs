@@ -26,40 +26,8 @@ pub const MOST_LEDS: u32 = 4096;
 /// Tyle razy norma każe powiedzieć, że nadawca kończy.
 const GOODBYES: usize = 3;
 
-/// Kolejność kolorów w kanałach.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "UPPERCASE")]
-pub enum Order {
-    #[default]
-    Rgb,
-    Rbg,
-    Grb,
-    Gbr,
-    Brg,
-    Bgr,
-}
-
-impl Order {
-    pub const ALL: [(Self, &'static str); 6] = [
-        (Self::Rgb, "RGB"),
-        (Self::Rbg, "RBG"),
-        (Self::Grb, "GRB"),
-        (Self::Gbr, "GBR"),
-        (Self::Brg, "BRG"),
-        (Self::Bgr, "BGR"),
-    ];
-
-    fn arrange(self, Rgb(r, g, b): Rgb) -> [u8; 3] {
-        match self {
-            Self::Rgb => [r, g, b],
-            Self::Rbg => [r, b, g],
-            Self::Grb => [g, r, b],
-            Self::Gbr => [g, b, r],
-            Self::Brg => [b, r, g],
-            Self::Bgr => [b, g, r],
-        }
-    }
-}
+/// Kolejność fizycznego paska DMX po ewentualnej korekcji wyjścia w hubie.
+pub use ngine_core::lights::channels::Order;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Setup {
@@ -367,15 +335,20 @@ pub mod tests {
 
     #[test]
     fn colours_follow_the_order_of_the_strip() {
-        let all = Order::ALL.map(|(order, name)| {
+        let all = Order::ALL.map(|order| {
             let text: String = order
                 .arrange(Rgb(b'R', b'G', b'B'))
                 .map(char::from)
                 .iter()
                 .collect();
-            (text, name)
+            (text, order.label())
         });
         assert!(all.iter().all(|(text, name)| text == name));
+        // Domyślne RGB zachowuje dotychczasowe ustawienia E1.31, a inna
+        // korekcja zmienia kolory przed upakowaniem kanałów DMX.
+        let original = Rgb(1, 2, 3);
+        assert_eq!(Order::Grb.arrange(Order::Rgb.color(original)), [2, 1, 3]);
+        assert_eq!(Order::Grb.arrange(Order::Brg.color(original)), [1, 3, 2]);
     }
 
     #[test]

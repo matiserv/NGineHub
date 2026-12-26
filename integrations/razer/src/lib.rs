@@ -40,7 +40,7 @@ pub const INTEGRATION: Integration = Integration {
         let profiles = ngine_ui::bindings::mount(&INTEGRATION, kind, instance, cx);
         editors.extend(profiles.map(|view| Editor {
             id: "profiles",
-            title: t!("profiles.title"),
+            title: ngine_ui::bindings::SECTION,
             icon: Icon::Buttons,
             kinds: &[DeviceKind::Keyboard, DeviceKind::Mouse],
             joins: None,

@@ -166,7 +166,7 @@ impl Settings {
                 self.follow_file();
             }
         }
-        let mode = self.draft.mode;
+        let mode = self.master().mode;
         let scripts = &mut self.scripts;
         let SyncMode::Script(script) = mode else {
             return;

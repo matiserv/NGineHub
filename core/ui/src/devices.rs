@@ -317,18 +317,9 @@ fn hide_idle_receivers(reports: &mut Vec<Report>) {
 /// Zapisany układ dostaje go od razu, inaczej wspólne RGB pomijałoby je do
 /// następnego otwarcia układu.
 fn follow_in_layout(inventory: &Inventory) -> std::io::Result<()> {
-    use ngine_core::layout::{Element, Layout};
-    let saved = Layout::load()?;
-    let named = |part: Element| saved.slots(part).any(|slot| slot != part.into());
-    if !Element::ALL.into_iter().any(named) {
-        return Ok(());
-    }
-    let mut layout = saved.clone();
-    crate::studio::assign_instances(&mut layout, inventory);
-    if layout != saved {
-        layout.save()?;
-    }
-    Ok(())
+    ngine_core::desk::studio::Library::follow_devices(|layout| {
+        crate::studio::assign_instances(layout, inventory)
+    })
 }
 
 #[cfg(test)]

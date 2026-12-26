@@ -1,4 +1,4 @@
-//! Dołączamy wyłącznie do lokalnego serwera użytkownika. Sam nasłuch
+//! Sprawdzamy konflikty i PID prywatnego serwera. Sam nasłuch
 //! na porcie 6742 nie potwierdza jeszcze, że to OpenRGB.
 use super::{DEFAULT_PORT, Running};
 use std::fs;
@@ -100,7 +100,9 @@ pub(super) fn find() -> io::Result<Running> {
             continue;
         };
         let dir = entry.path();
-        if openrgb(&dir) {
+        if openrgb(&dir)
+            && !fs::read_link(dir.join("exe")).is_ok_and(|path| super::package::contains(&path))
+        {
             if owns(&dir, &inodes) {
                 return Ok(Running::Server(pid));
             }
@@ -117,16 +119,14 @@ pub(super) fn find() -> io::Result<Running> {
 pub(super) fn verify_peer(socket: &TcpStream, pid: u32) -> io::Result<()> {
     let dir = Path::new("/proc").join(pid.to_string());
     let client = socket.local_addr()?.port();
+    let server = socket.peer_addr()?.port();
     // Po zakończeniu connect() druga strona może jeszcze czekać na accept().
     for attempt in 0..5 {
         if attempt != 0 {
             std::thread::sleep(Duration::from_millis(20));
         }
-        let inodes = sockets(Socket::Connected {
-            server: DEFAULT_PORT,
-            client,
-        })?;
-        if owns(&dir, &inodes) && openrgb(&dir) {
+        let inodes = sockets(Socket::Connected { server, client })?;
+        if owns(&dir, &inodes) {
             return Ok(());
         }
     }

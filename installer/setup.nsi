@@ -132,6 +132,9 @@ VIAddVersionKey "LegalCopyright" ""
   !insertmacro ${Action} "steelngine_effect.dll"
   !insertmacro ${Action} "lifengine_ets2.dll"
   !insertmacro ${Action} "THIRD-PARTY-NOTICES.txt"
+  !insertmacro ${Action} "OpenRGB.zip"
+  !insertmacro ${Action} "OpenRGB-LICENSE.txt"
+  !insertmacro ${Action} "OpenRGB-source.tar.gz"
 !macroend
 
 !macro AllFiles Action

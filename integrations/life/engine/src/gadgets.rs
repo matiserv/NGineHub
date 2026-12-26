@@ -19,7 +19,7 @@ use lifengine_device::hidpp::{Channel, Line, Port, ports};
 use ngine_core::desk::{SyncClock, SyncFrame};
 use ngine_core::keys::{KEYS, width};
 use ngine_core::layout::{Element, Layout};
-use ngine_core::lights::{Look, LooksCache, Renderer, Shape};
+use ngine_core::lights::{Look, LooksCache, Renderer, Shape, channels};
 use ngine_core::live::{Frame, Publisher};
 
 use crate::app::Event;
@@ -356,14 +356,18 @@ impl Worker {
         let own = own.map(|((.., look), _)| &look.lighting);
         self.renderer.step(own.clone());
         let mut delay = Renderer::delay(own);
-        let moving = |sync: &SyncFrame| sync.profile.animated() && sync.profile.brightness > 0.0;
-        if shared.iter().any(Option::is_some) && sync.as_ref().is_some_and(moving) {
+        if shared.iter().any(Option::is_some) && sync.as_ref().is_some_and(SyncFrame::animated) {
             delay = FRAME;
         }
+        let channels = channels::current();
         for ((session, light, look), shared) in lit.into_iter().zip(shared) {
             let (element, shape) = (light.element, &light.shape);
-            let frame = shared.or_else(|| self.renderer.paint(element, shape, &look));
-            let shown = session.show_frame(frame.as_ref());
+            let mut frame = shared.or_else(|| self.renderer.paint(element, shape, &look));
+            if let Some(f) = &mut frame {
+                ngine_core::lights::outputs::current().mask_native(&light.key, &mut f.zones);
+            }
+            let wire = frame.as_ref().map(|f| channels.order(element).frame(f));
+            let shown = session.show_frame(wire.as_deref());
             let frame = frame.filter(|_| shown).unwrap_or_default();
             light.preview.publish(&frame);
         }
@@ -735,6 +739,40 @@ mod tests {
         frame.layout.set_visible(slots[1], true);
         assert_eq!(shown(&frame, &left), None);
         assert_eq!(shown(&frame, &right).unwrap().zones, colour);
+    }
+
+    #[test]
+    fn group_effect_is_bound_to_the_receiver_slot_even_for_identical_mice() {
+        let a = gadget(Kind::Mouse, "receiver:1");
+        let b = gadget(Kind::Mouse, "receiver:2");
+        let mut layout = Layout::default();
+        for gadget in [&a, &b] {
+            layout.assign(Element::Mouse, &gadget.instance, &gadget.name);
+        }
+        let slots: Vec<_> = layout.slots(Element::Mouse).collect();
+        let base = SyncProfile {
+            enabled: true,
+            mode: SyncMode::Solid,
+            brightness: 1.,
+            ..Default::default()
+        };
+        let mut library = ngine_core::desk::studio::Library::new(base, layout);
+        let colors = [Rgb(1, 2, 3), Rgb(4, 5, 6)];
+        for (i, &color) in colors.iter().enumerate() {
+            let id = library.add_group(&format!("Mouse {i}")).unwrap();
+            assert!(library.toggle_group(id));
+            assert!(library.toggle_member(id, slots[i]));
+            library
+                .active_mut()
+                .effects
+                .insert(id, SyncProfile { color, ..base });
+        }
+        let frame = SyncFrame::new(base, library.effective_layout(), vec![], 0);
+        for (gadget, color) in [(&a, colors[0]), (&b, colors[1])] {
+            let (element, shape) = lights::shape(gadget).unwrap();
+            let shown = shared_frame(&frame, element, &shape, gadget).unwrap();
+            assert_eq!(shown.zones, [color; 2]);
+        }
     }
 
     #[test]

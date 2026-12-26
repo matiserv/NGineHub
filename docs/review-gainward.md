@@ -25,9 +25,9 @@ For the NVIDIA board `10DE:2C05` and subsystem `1569:F320`, the panel displays t
 
 [OpenRGB Palit Driver v2](https://github.com/CalcProgrammer1/OpenRGB/blob/master/Controllers/PalitGPUController/RGBController_PalitGPUv2.cpp) reports the shared manufacturer field also for Gainward and PNY variants. Therefore, the filter requires GPU type, at least one LED, and a name starting with the brand Gainward or Palit. The driver reports two Palit cards exactly as `NVIDIA GeForce RTX 2060 SUPER` and `NVIDIA GeForce RTX 2080 SUPER`. The filter accepts exactly these names and only from the manufacturer Palit. PNY and controllers with ambiguous names are ignored. Telemetry and controller lists are generated independently. The app does not send raw commands to SMBus, does not modify VBIOS, and does not set clocks.
 
-## When your own OpenRGB server is running
+## Other OpenRGB processes
 
-On a tested computer, OpenRGB runs as a Windows service and reports the B550 board and SteelSeries keyboard, but not the Palit card. In this setup, the existing server controls the board, and the card gets [a dedicated server](rgb.md#your-openrgb-server) with only Palit and Gainward detectors. The list comes from reading without changing settings. This division has not yet been tested on hardware.
+Close any other OpenRGB instance before using GainNgine. NGineHub starts its [bundled server](rgb.md#hub-managed-server) with Palit and Gainward detectors. Even a server that only reports a motherboard or keyboard will keep the hub waiting.
 
 ## Built-in effects
 

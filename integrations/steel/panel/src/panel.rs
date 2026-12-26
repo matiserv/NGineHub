@@ -70,7 +70,7 @@ impl Tab {
             Self::Equalizer => t!("steel.panel.equalizer"),
             Self::Mic => t!("steel.panel.mic"),
             Self::Macros => t!("steel.panel.shortcuts"),
-            Self::Games => t!("steel.panel.games"),
+            Self::Games => crate::GAME_PROFILES.section,
             Self::Program => t!("steel.panel.app"),
         }
     }

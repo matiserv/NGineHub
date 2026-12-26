@@ -94,20 +94,23 @@ impl Media {
         Ok(clip)
     }
 
-    /// `script` to treść wybranego własnego efektu.
-    pub fn save(&self, next: &mut SyncProfile, script: Option<&str>) -> Result<(), &'static str> {
-        let clip = self.source_clip(next, script)?;
-        next.apply(clip, script).map_err(|_| t!("hub.save_error"))
+    pub(super) fn ready_clip(&self, next: &SyncProfile) -> Option<&Clip> {
+        (next.mode == SyncMode::Image
+            && !next.screen
+            && next.image_id == self.id
+            && !self.clip.is_empty())
+        .then_some(&self.clip)
     }
 }
 
 impl Settings {
     pub(super) fn restore_image(&mut self, cx: &mut Context<Self>) {
-        let id = self.draft.image_id;
+        let master = self.master();
+        let id = master.image_id;
         if id == self.media.id
             || self.media.loading
-            || self.draft.screen
-            || self.draft.mode != SyncMode::Image
+            || master.screen
+            || master.mode != SyncMode::Image
         {
             return;
         }
@@ -122,6 +125,9 @@ impl Settings {
         cx.spawn(async move |view, cx| {
             let loaded = cx.background_spawn(async move { Clip::load(id) }).await;
             let _ = view.update(cx, |view, cx| {
+                if view.media.id != id {
+                    return;
+                }
                 view.media.loading = false;
                 view.media.failed = loaded.is_err();
                 view.media.clip = loaded.unwrap_or_default();
@@ -146,6 +152,7 @@ impl Settings {
             prompt: None,
         });
         let previous = self.draft.image_id;
+        let session = self.library.session;
         cx.spawn(async move |view, cx| {
             let result = if let Ok(Ok(Some(paths))) = answer.await
                 && let Some(path) = paths.into_iter().next()
@@ -155,6 +162,9 @@ impl Settings {
                 None
             };
             let _ = view.update(cx, |view, cx| {
+                if session != view.library.session {
+                    return;
+                }
                 view.media.loading = false;
                 if view.draft.mode == SyncMode::Image
                     && !view.draft.screen

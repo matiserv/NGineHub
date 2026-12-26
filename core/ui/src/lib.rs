@@ -7,6 +7,7 @@ pub mod catalogue;
 mod devices;
 #[cfg(windows)]
 pub mod extensions;
+pub mod game_profiles;
 #[cfg(target_os = "linux")]
 pub mod extensions {
     pub const ID: &str = "external-sdk";
@@ -17,6 +18,7 @@ mod openrgb;
 pub use openrgb::OpenRgbPackage;
 mod preferences;
 mod remote;
+mod rgb_outputs;
 mod sound;
 mod spatial;
 mod sync;

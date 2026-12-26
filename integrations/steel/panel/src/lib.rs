@@ -13,9 +13,75 @@ pub use panel::{preview_editors, preview_settings, preview_sound};
 
 use icons::Icon;
 use ngine_ui::catalogue::{Listed, Support};
+use ngine_ui::game_profiles::{Game, Source, read_config};
 use ngine_ui::{DetectedDevice, DeviceKind, Integration, field, icons};
 use steelngine_core::keyboards::Model;
 use steelngine_core::{catalog, gadgets, headsets, keyboards, lamps, mice, nova};
+
+pub const GAME_PROFILES: Source = Source {
+    id: INTEGRATION.id,
+    kind: DeviceKind::Mouse,
+    section: "Gry",
+    read: || {
+        use steelngine_core::config::Config;
+        let path = Config::path();
+        let config = read_config::<Config>(&path)?.or_else(|| Config::legacy(&path));
+        let Some(config) = config else {
+            return Ok(Vec::new());
+        };
+        Ok(config
+            .profiles
+            .into_iter()
+            .map(|p| game_summary(p, config.audio_enabled))
+            .collect())
+    },
+};
+
+fn game_summary(p: steelngine_core::config::GameProfile, audio_enabled: bool) -> Game {
+    use ngine_core::{config::Effect, i18n::label, t};
+    let mut details = Vec::new();
+    if let Some(eq) = &p.game_eq {
+        details.push(t!("game_profiles.eq", eq.name));
+        if !audio_enabled {
+            details.push(t!("game_profiles.eq_off").to_owned());
+        }
+    }
+    if let Some(light) = &p.lighting {
+        let name = Effect::GROUPS
+            .iter()
+            .flat_map(|(_, modes)| modes.iter())
+            .find(|(effect, _)| *effect == light.effect)
+            .map_or("", |(_, name)| label(name));
+        details.push(format!("RGB {name}"));
+    }
+    for levels in p
+        .dpi
+        .iter()
+        .chain(p.other_dpi.values())
+        .filter(|v| !v.is_empty())
+    {
+        let values = levels
+            .iter()
+            .map(u16::to_string)
+            .collect::<Vec<_>>()
+            .join("/");
+        details.push(format!("{values} DPI"));
+    }
+    if p.macros_off {
+        details.push(t!("game_profiles.macros_off").to_string());
+    }
+    Game {
+        exe: p.exe,
+        name: String::new(),
+        enabled: p.on,
+        summary: if details.is_empty() {
+            t!("game_profiles.no_overrides").to_owned()
+        } else {
+            details.join(" · ")
+        },
+        audio: p.game_eq.is_some(),
+    }
+}
 
 pub const INTEGRATION: Integration = Integration {
     id: "steelngine",
@@ -114,6 +180,38 @@ fn identify(vid: u16, pid: u16, id: String) -> Option<DetectedDevice> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn game_profiles_include_actual_overrides_and_audio() {
+        use steelngine_core::config::{Equalizer, GameProfile, Lighting};
+        let profile = GameProfile {
+            exe: "racer.exe".into(),
+            on: true,
+            game_eq: Some(Equalizer {
+                name: "Race EQ".into(),
+                ..Equalizer::default()
+            }),
+            lighting: Some(Lighting::default()),
+            dpi: Some(vec![800, 1600]),
+            macros_off: true,
+            ..GameProfile::default()
+        };
+        let game = game_summary(profile, false);
+        assert!(game.enabled && game.audio);
+        assert_eq!(game.exe, "racer.exe");
+        for expected in [
+            "800/1600 DPI",
+            "Race EQ",
+            "RGB",
+            ngine_core::t!("game_profiles.eq_off"),
+            ngine_core::t!("game_profiles.macros_off"),
+        ] {
+            assert!(game.summary.contains(expected));
+        }
+        let empty = game_summary(GameProfile::default(), true);
+        assert!(!empty.audio && !empty.enabled);
+        assert_eq!(empty.summary, ngine_core::t!("game_profiles.no_overrides"));
+    }
 
     #[test]
     fn identifies_all_steel_catalogues_including_headsets_with_lighting() {

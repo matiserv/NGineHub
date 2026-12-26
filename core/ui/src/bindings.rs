@@ -14,7 +14,10 @@ use ngine_core::{
     t,
 };
 
-fn device(report: &Report) -> Option<Device> {
+/// Tekst przed tłumaczeniem. Historia i skróty używają tej samej etykiety.
+pub const SECTION: &str = "Profile i przyciski";
+
+pub(crate) fn device(report: &Report) -> Option<Device> {
     let mouse = match report.device.kind {
         DeviceKind::Mouse => true,
         DeviceKind::Keyboard => false,

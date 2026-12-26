@@ -20,6 +20,11 @@ use crate::layout::{Element, LayoutCache};
 use crate::live::Frame;
 use crate::moment::{Input, Moment};
 
+pub mod aliases;
+pub mod channels;
+pub mod outputs;
+pub mod zone_map;
+
 /// Efekt i miejsca pomalowane ręcznie, które go zasłaniają.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -30,6 +35,10 @@ pub struct Look {
     /// Numer strefy z `Shape::Zones`.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub zones: BTreeMap<u16, Rgb>,
+    /// Przy zmiennej długości ARGB indeks jest względny wobec układu
+    /// wyjść znanego w chwili malowania.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub zone_map: zone_map::Map,
 }
 
 impl Look {

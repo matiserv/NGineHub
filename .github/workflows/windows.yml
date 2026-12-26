@@ -231,6 +231,14 @@ jobs:
 
           **Linux x86-64 preview** · Choose the archive for Debian 13, Fedora or Arch Linux. Extract it and run `./nginehub` as a regular user. Each archive includes a desktop launcher, icon, optional udev rules and setup notes. Hardware support is experimental.
 
+          **RGB zones** · Open Settings → RGB zones to hide unused outputs and turn them off in both local and shared effects. A matching GIGABYTE RTX 3060 Ti (10DE:2489, subsystem 405E1458) defaults to the logo on channel 5 based on a user report. All five channels remain available in Settings if the board revision differs. Hardware effects stored on the device are unchanged.
+
+          **Profiles and lighting** · Browse game profiles by application or device. RGB Studio brings profiles, groups and the 2D layout together. Set different effects for each group in a profile. If groups overlap, the first group with its own effect takes priority. Rename zones, adjust color order and configure strip lengths on supported ARGB controllers.
+
+          **Bundled OpenRGB** · Windows and Linux packages include verified OpenRGB 1.1 (8e16de2). Extract the complete archive. Close other OpenRGB instances to let NGineHub start its private server. The hub no longer connects to a system OpenRGB server.
+
+          **Navigation** · Reopening a device panel shows cached settings while the hub refreshes them. Bringing the Windows app to the foreground no longer sends an Alt keystroke.
+
           **Upgrading from 0.3.1** · The Windows taskbar now uses the NG logo for the hub window and its taskbar group. If an old pinned shortcut still shows four squares, unpin it and pin the running NGineHub window again.
 
           Windows launchers now use integration names, for example `razengine.exe`, `asungine.exe` and `lumingine.exe`. The installer updates Start menu shortcuts and migrates an existing RazeNGine startup entry for this installation. Update custom shortcuts and scripts. Extract portable builds to a fresh directory. Integration IDs and profiles are unchanged.

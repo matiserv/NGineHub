@@ -404,7 +404,7 @@ impl Config {
 
     /// Starsze wydania LifeNgine i SteelNgine używały tej samej nazwy.
     /// Odczytujemy wyłącznie swój format i pozostawiamy oryginał na dysku.
-    fn legacy(path: &Path) -> Option<Self> {
+    pub fn legacy(path: &Path) -> Option<Self> {
         let bytes = fs::read(path.with_file_name("ustawienia.json")).ok()?;
         let json: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
         if !json["profile"]["range"].is_number() || !json["profile"]["spring"].is_number() {

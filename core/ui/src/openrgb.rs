@@ -1,9 +1,9 @@
 //! Pakiet OpenRGB i sesje marek. Sesje uruchamiają się same, gdy skan znajdzie
-//! pasujący sprzęt. Pobranie pakietu wymaga kliknięcia.
+//! pasujący sprzęt. Używamy tylko dołączonej wersji.
 mod supervisor;
 
 use gpui::{App, AppContext};
-use ngine_core::openrgb::{self, Family, Running, Session};
+use ngine_core::openrgb::{self, Family, Session};
 use std::{
     sync::{Arc, Condvar, Mutex, MutexGuard},
     time::{Duration, Instant},
@@ -37,11 +37,8 @@ impl OpenRgbPackage {
         }
         cx.set_global(Self::Checking);
         cx.spawn(async move |cx| {
-            // Gdy działa OpenRGB użytkownika, własny pakiet jest zbędny.
             let ready = cx
-                .background_spawn(async {
-                    openrgb::running() != Running::Nobody || openrgb::package_ready()
-                })
+                .background_spawn(async { openrgb::package_ready() })
                 .await;
             cx.update(|cx| {
                 if Self::current(cx) == Self::Checking {
@@ -82,13 +79,11 @@ pub(crate) enum Link {
     /// Brak sprzętu tej marki.
     #[default]
     Idle,
-    /// Pakiet czeka na zgodę na pobranie.
+    /// Wymagana jest ponowna weryfikacja pakietu.
     Package,
     Connecting,
     Ready,
-    /// Światłami zarządza OpenRGB użytkownika, a my wysyłamy do niego kolory.
-    Attached,
-    /// OpenRGB użytkownika działa bez serwera SDK.
+    /// Inny proces może już sterować tym sprzętem.
     Unreachable,
     Retrying,
     /// Próby się skończyły. Następną uruchamia użytkownik.
@@ -97,7 +92,7 @@ pub(crate) enum Link {
 
 impl Link {
     pub fn connected(self) -> bool {
-        matches!(self, Self::Ready | Self::Attached)
+        matches!(self, Self::Ready)
     }
 }
 

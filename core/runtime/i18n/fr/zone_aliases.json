@@ -1,0 +1,15 @@
+{
+  "zone_aliases.close": "Fermer",
+  "zone_aliases.title": "Noms des zones",
+  "zone_aliases.edit": "Renommer la zone",
+  "zone_aliases.hint": "NGineHub enregistre ces noms localement pour cet appareil.",
+  "zone_aliases.zone": "Zone",
+  "zone_aliases.name": "Nom personnalisé",
+  "zone_aliases.example": "Ventilateurs",
+  "zone_aliases.reset": "Rétablir le nom",
+  "zone_aliases.save": "Enregistrer le nom",
+  "zone_aliases.invalid": "Saisissez un nom de 1 à {} caractères.",
+  "zone_aliases.failed": "Impossible de lire ou d’enregistrer les noms de zones. Vérifiez le fichier rgb-zone-names.json.",
+  "zone_aliases.saved": "Nom de zone enregistré.",
+  "zone_aliases.restored": "Nom d’origine rétabli."
+}

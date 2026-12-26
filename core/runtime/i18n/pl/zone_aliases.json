@@ -1,0 +1,15 @@
+{
+  "zone_aliases.close": "Zamknij",
+  "zone_aliases.title": "Nazwy stref",
+  "zone_aliases.edit": "Zmień nazwę strefy",
+  "zone_aliases.hint": "Nazwy zapisują się w NGineHub tylko dla tego urządzenia.",
+  "zone_aliases.zone": "Strefa",
+  "zone_aliases.name": "Własna nazwa",
+  "zone_aliases.example": "Wentylatory",
+  "zone_aliases.reset": "Przywróć nazwę",
+  "zone_aliases.save": "Zapisz nazwę",
+  "zone_aliases.invalid": "Wpisz nazwę o długości od 1 do {} znaków.",
+  "zone_aliases.failed": "Nie udało się odczytać lub zapisać nazw stref. Sprawdź plik rgb-zone-names.json.",
+  "zone_aliases.saved": "Zapisano nazwę strefy.",
+  "zone_aliases.restored": "Przywrócono oryginalną nazwę."
+}

@@ -1,7 +1,7 @@
 //! Geometria wspólna dla edytora i silników integracji. Jednostką jest
 //! szerokość klawisza. Początek układu leży w lewym górnym rogu biurka.
 
-use crate::desk::Point;
+use crate::desk::{Point, SyncProfile};
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
@@ -14,7 +14,7 @@ pub const HEIGHT: f32 = 36.0;
 const KEY_GRID_WIDTH: f32 = 22.0;
 const KEY_GRID_HEIGHT: f32 = 5.0;
 const VERSION: u8 = 1;
-const MAX_FILE_SIZE: u64 = 64 * 1024;
+const MAX_FILE_SIZE: u64 = 256 * 1024;
 const REFRESH_INTERVAL: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -152,12 +152,19 @@ struct Instance {
     id: String,
     name: String,
     placement: Placement,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    effect: Option<u8>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "LayoutFile", into = "LayoutFile")]
 pub struct Layout {
     slots: [Placement; Element::ALL.len()],
     instances: Arc<Vec<Instance>>,
+    // Tylko w mapie wynikowej. Jedna kopia efektu na grupę, przypisania
+    // w miejscach urządzeń, bez przeszukiwania grup dla każdej diody.
+    effects: Arc<Vec<(u32, SyncProfile)>>,
+    by_element: [Option<u8>; Element::ALL.len()],
 }
 
 impl Default for Layout {
@@ -165,11 +172,61 @@ impl Default for Layout {
         Self {
             slots: Element::ALL.map(Element::initial),
             instances: Arc::default(),
+            effects: Arc::default(),
+            by_element: [None; Element::ALL.len()],
         }
     }
 }
 
 impl Layout {
+    pub fn effects(&self) -> impl Iterator<Item = &SyncProfile> {
+        self.effects.iter().map(|(_, profile)| profile)
+    }
+
+    pub fn effect_for(&self, element: Element, id: Option<&str>) -> Option<&SyncProfile> {
+        self.effects
+            .get(self.effect_index(element, id)?)
+            .map(|(_, profile)| profile)
+    }
+
+    pub(crate) fn group_index(&self, id: u32) -> Option<usize> {
+        self.effects.iter().position(|&(group, _)| group == id)
+    }
+
+    pub(crate) fn effect_index(&self, element: Element, id: Option<&str>) -> Option<usize> {
+        if self.effects.is_empty() {
+            return None;
+        }
+        let index = match self.instance(self.instance_slot(element, id)) {
+            Some(instance) => instance.effect,
+            None => self.by_element[element as usize],
+        };
+        index.map(usize::from)
+    }
+
+    pub(crate) fn assign_effect(&mut self, slot: Slot, group: u32, profile: SyncProfile) {
+        let index = self.group_index(group).unwrap_or_else(|| {
+            Arc::make_mut(&mut self.effects).push((group, profile));
+            self.effects.len() - 1
+        });
+        let id = Some(index as u8);
+        if let Some(i) = slot.index {
+            Arc::make_mut(&mut self.instances)[i].effect = id;
+        } else {
+            self.by_element[slot.element as usize] = id;
+        }
+    }
+
+    pub(crate) fn clear_effects(&mut self) {
+        if !self.effects.is_empty() {
+            self.effects = Arc::default();
+            self.by_element.fill(None);
+            for item in Arc::make_mut(&mut self.instances) {
+                item.effect = None;
+            }
+        }
+    }
+
     pub fn get(&self, slot: impl Into<Slot>) -> Placement {
         let slot = slot.into();
         self.instance(slot)
@@ -194,6 +251,41 @@ impl Layout {
     pub fn label(&self, slot: Slot) -> &str {
         self.instance(slot)
             .map_or_else(|| slot.element.label(), |v| v.name.as_str())
+    }
+
+    /// Identyfikator sprzętu pozostaje taki sam po zmianie kolejności slotów.
+    pub fn instance_id(&self, slot: Slot) -> Option<&str> {
+        self.instance(slot).map(|instance| instance.id.as_str())
+    }
+
+    /// Po reconcile zmieniamy klucz członka grupy tylko wtedy, gdy stary
+    /// zniknął z mapy i odpowiada mu dokładnie jeden egzemplarz.
+    pub(crate) fn moved_instance(
+        &self,
+        old: &Self,
+        element: Element,
+        id: Option<&str>,
+    ) -> Option<&str> {
+        if self.instance_slot(element, id).index.is_some() {
+            return None;
+        }
+        let model = if id.is_some() {
+            Some(model_key(
+                &old.instance(old.instance_slot(element, id))?.name,
+            ))
+        } else if old.instances.iter().any(|item| item.element == element) {
+            return None;
+        } else {
+            None
+        };
+        let mut matches = self.instances.iter().filter(|item| {
+            item.element == element
+                && model
+                    .as_ref()
+                    .is_none_or(|key| model_key(&item.name) == *key)
+        });
+        let found = matches.next()?;
+        matches.next().is_none().then_some(found.id.as_str())
     }
 
     pub fn slots(&self, element: Element) -> impl Iterator<Item = Slot> + '_ {
@@ -246,6 +338,7 @@ impl Layout {
             id: id.into(),
             name: name.into(),
             placement,
+            effect: None,
         });
     }
 
@@ -381,7 +474,11 @@ impl Layout {
     }
 
     pub fn load() -> io::Result<Self> {
-        match File::open(layout_path()?) {
+        Self::load_from(&layout_path()?)
+    }
+
+    pub(crate) fn load_from(path: &Path) -> io::Result<Self> {
+        match File::open(path) {
             Ok(file) => Self::read(file),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Self::default()),
             Err(error) => Err(error),
@@ -389,7 +486,9 @@ impl Layout {
     }
 
     pub fn save(&self) -> io::Result<()> {
-        self.save_to(&layout_path()?)
+        let dir = ngine_platform::data_dir()?;
+        let _lock = crate::desk::media::desk_lock(&dir)?;
+        self.save_to(&dir.join("layout.json"))
     }
 
     fn read(file: File) -> io::Result<Self> {
@@ -398,49 +497,20 @@ impl Layout {
         if bytes.len() as u64 > MAX_FILE_SIZE {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        let data: LayoutFile = serde_json::from_slice(&bytes)
-            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-        if data.version != VERSION {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
-
-        // Tablica ma stałą długość. Sprawdzając powtórzenia wykrywamy też braki.
-        let mut seen = [false; Element::ALL.len()];
-        let mut layout = Self::default();
-        for entry in data.elements {
-            let index = entry.element as usize;
-            if seen[index] || !entry.placement.valid() {
-                return Err(io::ErrorKind::InvalidData.into());
-            }
-            seen[index] = true;
-            layout.slots[index] = entry.placement;
-        }
-        let mut ids = std::collections::HashSet::new();
-        for item in &data.instances {
-            if !item.placement.valid()
-                || !valid_instance(&item.id, &item.name)
-                || !ids.insert((item.element, &item.id))
-            {
-                return Err(io::ErrorKind::InvalidData.into());
-            }
-        }
-        layout.instances = Arc::new(data.instances);
-        Ok(layout)
+        serde_json::from_slice(&bytes)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
     }
 
-    fn save_to(&self, path: &Path) -> io::Result<()> {
-        let data = LayoutFile {
-            version: VERSION,
-            instances: self.instances.as_ref().clone(),
-            elements: Element::ALL.map(|element| Entry {
-                element,
-                placement: self.get(element),
-            }),
-        };
-        let bytes = serde_json::to_vec_pretty(&data)?;
+    pub(crate) fn encoded(&self) -> io::Result<Vec<u8>> {
+        let bytes = serde_json::to_vec_pretty(self)?;
         if bytes.len() as u64 > MAX_FILE_SIZE {
             return Err(io::ErrorKind::InvalidData.into());
         }
+        Ok(bytes)
+    }
+
+    fn save_to(&self, path: &Path) -> io::Result<()> {
+        let bytes = self.encoded()?;
         let directory = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
         fs::create_dir_all(directory)?;
 
@@ -510,7 +580,68 @@ struct LayoutFile {
     version: u8,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     instances: Vec<Instance>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    effects: Vec<(u32, SyncProfile)>,
     elements: [Entry; Element::ALL.len()],
+}
+
+impl From<Layout> for LayoutFile {
+    fn from(layout: Layout) -> Self {
+        Self {
+            version: VERSION,
+            elements: Element::ALL.map(|element| Entry {
+                element,
+                placement: layout.get(element),
+                effect: layout.by_element[element as usize],
+            }),
+            instances: Arc::unwrap_or_clone(layout.instances),
+            effects: Arc::unwrap_or_clone(layout.effects),
+        }
+    }
+}
+
+// Tak samo sprawdzamy geometrię layout.json i map osadzonych w profilach RGB.
+impl TryFrom<LayoutFile> for Layout {
+    type Error = io::ErrorKind;
+
+    fn try_from(data: LayoutFile) -> Result<Self, Self::Error> {
+        let mut group_ids = std::collections::HashSet::new();
+        if data.version != VERSION
+            || data.effects.len() > crate::desk::studio::MAX_GROUPS
+            || data.effects.iter().any(|(id, effect)| {
+                *id == 0 || !group_ids.insert(*id) || !effect.valid_group_effect()
+            })
+        {
+            return Err(io::ErrorKind::InvalidData);
+        }
+        let invalid =
+            |index: Option<u8>| index.is_some_and(|i| usize::from(i) >= data.effects.len());
+        // Tablica ma stałą długość. Sprawdzając powtórzenia wykrywamy też braki.
+        let mut seen = [false; Element::ALL.len()];
+        let mut layout = Self::default();
+        for entry in data.elements {
+            let index = entry.element as usize;
+            if seen[index] || !entry.placement.valid() || invalid(entry.effect) {
+                return Err(io::ErrorKind::InvalidData);
+            }
+            seen[index] = true;
+            layout.slots[index] = entry.placement;
+            layout.by_element[index] = entry.effect;
+        }
+        let mut ids = std::collections::HashSet::new();
+        for item in &data.instances {
+            if !item.placement.valid()
+                || invalid(item.effect)
+                || !valid_instance(&item.id, &item.name)
+                || !ids.insert((item.element, &item.id))
+            {
+                return Err(io::ErrorKind::InvalidData);
+            }
+        }
+        layout.instances = Arc::new(data.instances);
+        layout.effects = Arc::new(data.effects);
+        Ok(layout)
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -518,6 +649,8 @@ struct LayoutFile {
 struct Entry {
     element: Element,
     placement: Placement,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    effect: Option<u8>,
 }
 
 /// Jedna kopia na silnik. Pobierz current() na początku klatki i użyj
@@ -874,6 +1007,34 @@ mod tests {
         large.push_str(&" ".repeat(MAX_FILE_SIZE as usize));
         fs::write(&path, large).unwrap();
         assert_eq!(read(&path).unwrap_err().kind(), io::ErrorKind::InvalidData);
+    }
+
+    #[test]
+    fn cached_geometry_refreshes_group_effects_when_the_main_profile_stays_the_same() {
+        use crate::config::Rgb;
+        use crate::desk::{SyncFrame, SyncMode};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("layout.json");
+        let mut cache = LayoutCache {
+            path: Some(path.clone()),
+            ..Default::default()
+        };
+        let main = SyncProfile {
+            mode: SyncMode::Solid,
+            enabled: true,
+            brightness: 1.,
+            ..Default::default()
+        };
+        let start = Instant::now();
+        for (i, color) in [Rgb(1, 2, 3), Rgb(100, 200, 150)].into_iter().enumerate() {
+            let mut projected = Layout::default();
+            projected.assign_effect(Element::Mouse.into(), 7, SyncProfile { color, ..main });
+            projected.save_to(&path).unwrap();
+            let layout = cache.at(start + REFRESH_INTERVAL * i as u32).clone();
+            let frame = SyncFrame::new(main, layout, vec![], 0);
+            assert_eq!(frame.color(Element::Mouse, 0.3), color);
+            assert_eq!(frame.color(Element::Keyboard, 0.3), main.color);
+        }
     }
 
     #[test]

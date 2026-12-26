@@ -1,6 +1,6 @@
 # NGineHub on Linux
 
-NGineHub 0.3.4 has experimental x86_64 builds for Debian 13, Fedora and Arch Linux. Download the archive for your distribution or [build from source](#build-and-run). The main window, device panels, desk editor and RGB effects use the same Rust and GPUI code as the Windows app. Device support on Linux still needs tests with physical hardware. The compatibility ratings in [checked.md](../checked.md) do not establish Linux support.
+NGineHub 0.3.5 has experimental x86_64 builds for Debian 13, Fedora and Arch Linux. Download the archive for your distribution or [build from source](#build-and-run). The main window, device panels, desk editor and RGB effects use the same Rust and GPUI code as the Windows app. Device support on Linux still needs tests with physical hardware. The compatibility ratings in [checked.md](../checked.md) do not establish Linux support.
 
 ![Shared RGB editor with a simulated desk on Debian 13 under X11](images/linux-rgb.png)
 
@@ -18,11 +18,11 @@ Choose one archive and `SHA256SUMS.txt` from the same [GitHub release](https://g
 
 Use an up-to-date x86_64 desktop with Wayland or X11 and a working Vulkan driver for your GPU. The Vulkan loader alone is insufficient. The application uses Fontconfig, FreeType, libxkbcommon with X11 support, Wayland, X11/XCB, DejaVu fonts and XKB keyboard data. Install missing libraries with your distribution’s package manager. The [dependency script](../scripts/linux-deps.sh) also lists the development packages for these libraries.
 
-| Distribution | Vulkan loader | Fonts and keyboard data |
-| --- | --- | --- |
-| Debian 13 | `libvulkan1` | `fonts-dejavu-core`, `xkb-data` |
-| Fedora | `vulkan-loader` | `dejavu-sans-fonts`, `xkeyboard-config` |
-| Arch Linux | `vulkan-icd-loader` | `ttf-dejavu`, `xkeyboard-config` |
+| Distribution | Vulkan loader | Fonts and keyboard data | Bundled OpenRGB dependencies |
+| --- | --- | --- | --- |
+| Debian 13 | `libvulkan1` | `fonts-dejavu-core`, `xkb-data` | `libusb-1.0-0`, `libegl1`, `libglx0`, `libopengl0`, `libharfbuzz0b` |
+| Fedora | `vulkan-loader` | `dejavu-sans-fonts`, `xkeyboard-config` | `libusb1`, `libglvnd-egl`, `libglvnd-glx`, `libglvnd-opengl`, `harfbuzz` |
+| Arch Linux | `vulkan-icd-loader` | `ttf-dejavu`, `xkeyboard-config` | `libusb`, `libglvnd`, `harfbuzz` |
 
 ### Verify the archive
 
@@ -39,15 +39,15 @@ Compare the printed digest with the line for this exact archive in `SHA256SUMS.t
 
 ### Launch the app
 
-In the same terminal, extract the archive and start the app as your regular desktop user. The example uses version 0.3.4.
+In the same terminal, extract the archive and start the app as your regular desktop user. The example uses version 0.3.5.
 
 ```sh
 tar -xzf "$archive"
-cd "NGineHub-0.3.4-linux-$distro-x64"
+cd "NGineHub-0.3.5-linux-$distro-x64"
 ./nginehub
 ```
 
-The archive extracts to one directory named `NGineHub-<version>-linux-<distro>-x64`. It contains `nginehub`, `nginehub.desktop`, `nginehub.svg`, `70-nginehub.rules`, `README.txt`, `LICENSE` and `THIRD-PARTY-NOTICES.txt`. Extraction leaves desktop entries and device permissions unchanged.
+The archive extracts to one directory named `NGineHub-<version>-linux-<distro>-x64`. It contains `nginehub`, `nginehub.desktop`, `nginehub.svg`, `70-nginehub.rules`, `README.txt`, `LICENSE` and `THIRD-PARTY-NOTICES.txt`. Keep `OpenRGB/`, `OpenRGB-LICENSE.txt` and `OpenRGB-source.tar.gz` with these files. Extraction leaves desktop entries and device permissions unchanged.
 
 If a device appears but its settings are inaccessible, see [HID permissions](#hid-permissions). For PC lighting, see [OpenRGB and effects](#openrgb-and-effects). To update, close NGineHub, verify and extract the newer archive, then start the new copy or repeat the optional installation below. User data lives outside the release directory.
 
@@ -67,6 +67,7 @@ Use an up-to-date system. On Arch, complete a normal full system upgrade before 
 sudo bash scripts/linux-deps.sh --install
 rustup toolchain install 1.100.0 --profile minimal
 cargo +1.100.0 build --locked -p nginehub
+python3 -IB scripts/openrgb.py linux target/debug
 ./target/debug/nginehub
 ```
 
@@ -88,12 +89,13 @@ To add NGineHub to the current user’s application menu, run the following comm
 
 ```sh
 data="${XDG_DATA_HOME:-$HOME/.local/share}"
-install -Dm755 nginehub "$HOME/.local/bin/nginehub"
+mkdir -p "$HOME/.local/bin"
+ln -sfn "$PWD/nginehub" "$HOME/.local/bin/nginehub"
 install -Dm644 nginehub.svg "$data/icons/hicolor/scalable/apps/nginehub.svg"
 install -Dm644 nginehub.desktop "$data/applications/nginehub.desktop"
 ```
 
-For a source build, run these commands from the repository root, replacing the three source paths with `target/debug/nginehub`, [`docs/images/nginehub.svg`](images/nginehub.svg) and [`packaging/linux/nginehub.desktop`](../packaging/linux/nginehub.desktop). Repeat after rebuilding. The menu installation copies only the executable, icon and launcher. Keep the original archive for the license and third-party notices.
+Keep the extracted directory in place. The symlink keeps the verified OpenRGB files next to the real executable. To upgrade, repeat the commands from the new extracted directory. For a source build, use `$PWD/target/debug/nginehub` for the symlink and the [icon](images/nginehub.svg) and [launcher](../packaging/linux/nginehub.desktop) from the repository.
 
 ## Devices and lighting
 
@@ -133,7 +135,7 @@ Reload the rules and reconnect as above. The build and dependency scripts leave 
 
 ### OpenRGB and effects
 
-For panels that use OpenRGB, launch OpenRGB under the same user account, enable its local SDK server on port 6742 and refresh the device list. The hub checks the process and socket owner via procfs. A container or sandbox that hides process information may prevent detection. The hub uses the existing OpenRGB instance and does not install PawnIO or download a bundled server.
+The release includes [OpenRGB 1.1 build 8e16de2](rgb.md#hub-managed-server) in the `OpenRGB/` directory beside `nginehub`. The hub verifies this copy and starts its own local server with a separate profile. Close any other OpenRGB instance and leave port 6742 free. The server requires libusb 1.0, EGL, GLX and OpenGL, included in the dependency list in [linux-deps.sh](../scripts/linux-deps.sh). FUSE and a system OpenRGB installation are unnecessary. Restricted access to procfs can prevent verification of the private connection.
 
 The shared editor supports time-based patterns, colors, file-backed images, animated GIFs and custom scripts. Effects requiring system audio, global keystrokes, GameSense events or live screen capture are unavailable. The editor warns when a script or an imported profile needs one of these sources. The local HTTP API and battery rules share the same app process. Desktop notifications use the session’s freedesktop notification service over D-Bus.
 

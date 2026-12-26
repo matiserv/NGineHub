@@ -8,9 +8,9 @@ mod linux;
 #[cfg(target_os = "linux")]
 use linux::base_board;
 #[cfg(target_os = "linux")]
-pub(crate) use linux::usb_interface_for_hid;
-#[cfg(target_os = "linux")]
 pub use linux::{adapters, usb_descriptions, usb_instance_for_hid, usb_instances};
+#[cfg(target_os = "linux")]
+pub(crate) use linux::{usb_interface_for_hid, usb_model_for_hid};
 
 /// Jedna migawka na przebieg wykrywania we wszystkich integracjach.
 /// Każde źródło odczytujemy dopiero na pierwsze żądanie.

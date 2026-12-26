@@ -15,7 +15,58 @@ use lifengine_core::{
     catalog::{self, Protocol},
 };
 use ngine_ui::catalogue::{Listed, Support};
+use ngine_ui::game_profiles::{Game, Source, read_config};
 use ngine_ui::{DeviceKind, Integration, field, icons};
+
+pub const GAME_PROFILES: Source = Source {
+    id: INTEGRATION.id,
+    kind: DeviceKind::Wheel,
+    section: "Gry",
+    read: || {
+        use lifengine_core::config::Config;
+        let path = Config::path();
+        let config = read_config::<Config>(&path)?.or_else(|| Config::legacy(&path));
+        Ok(config
+            .unwrap_or_default()
+            .checked()
+            .games
+            .into_iter()
+            .map(game_summary)
+            .collect())
+    },
+};
+
+fn game_summary(game: lifengine_core::config::Game) -> Game {
+    Game {
+        exe: game.exe,
+        name: game.name,
+        enabled: game.on,
+        summary: ngine_core::t!(
+            "game_profiles.wheel",
+            game.profile.range,
+            game.profile.bindings.len()
+        ),
+        audio: false,
+    }
+}
+
+#[test]
+fn game_profiles_keep_wheel_title_angle_and_disabled_state() {
+    use lifengine_core::config::{Game, Profile};
+    let game = game_summary(Game {
+        name: "Racer".into(),
+        exe: "racer.exe".into(),
+        on: false,
+        profile: Profile {
+            range: 720,
+            ..Profile::default()
+        },
+    });
+    assert_eq!(game.exe, "racer.exe");
+    assert_eq!(game.name, "Racer");
+    assert!(game.summary.contains("720°"));
+    assert!(!game.enabled && !game.audio);
+}
 
 pub const INTEGRATION: Integration = Integration {
     id: "lifengine",

@@ -13,7 +13,6 @@ pub(super) struct Page {
     pub launch_tab: Option<String>,
     /// Wewnętrzna zakładka panelu. Etykieta sprzed tłumaczenia, nie indeks.
     pub section: Option<&'static str>,
-    pub editor: bool,
 }
 
 impl Page {
@@ -24,7 +23,6 @@ impl Page {
             instance,
             launch_tab: None,
             section: None,
-            editor: false,
         }
     }
 
@@ -35,8 +33,7 @@ impl Page {
     /// Tylko pusty wybór kategorii czeka na pierwsze urządzenie. Odpięcie
     /// wybranego egzemplarza nie może przenieść jego ustawień na drugi.
     pub fn waiting_for(&self) -> Option<DeviceKind> {
-        self.device
-            .filter(|_| self.id == super::HUB && !self.editor)
+        self.device.filter(|_| self.id == super::HUB)
     }
 }
 
@@ -61,17 +58,9 @@ impl History {
         if self.current().waiting_for().is_none() {
             return;
         }
-        let previous = self.current().clone();
         let page = &mut self.pages[self.index];
         page.id = provider;
-        page.instance = instance.clone();
-        if let Some(editor) = self.pages.get_mut(self.index + 1)
-            && editor.editor
-            && editor.same_panel(&previous)
-        {
-            editor.id = provider;
-            editor.instance = instance;
-        }
+        page.instance = instance;
     }
 
     pub fn visit(&mut self, page: Page) {
@@ -82,16 +71,12 @@ impl History {
         self.pages.push(page);
         if self.pages.len() > LIMIT {
             self.pages.remove(0);
-            // Edytor musi mieć stronę, na którą może bezpiecznie wrócić.
-            if self.pages[0].editor {
-                self.pages.remove(0);
-            }
         }
         self.index = self.pages.len() - 1;
     }
 
     pub fn section(&mut self, previous: &'static str, next: &'static str) {
-        if previous == next || self.current().editor {
+        if previous == next {
             return;
         }
         self.pages[self.index].section = Some(previous);
@@ -135,10 +120,7 @@ mod tests {
         assert_eq!(history.current(), &home);
         let waiting = Page::new(super::super::HUB, Some(DeviceKind::Mouse), None);
         history.visit(waiting.clone());
-        history.visit(Page {
-            editor: true,
-            ..waiting.clone()
-        });
+        history.visit(Page::new(super::super::RGB, None, None));
         assert_eq!(history.current().waiting_for(), None);
         history.step(Back);
         assert_eq!(history.current().waiting_for(), Some(DeviceKind::Mouse));
@@ -150,8 +132,8 @@ mod tests {
         history.step(Forward);
         assert_eq!(history.current(), &mouse("one"));
         history.step(Forward);
-        assert!(history.current().editor);
-        assert!(history.current().same_panel(&mouse("one")));
+        assert_eq!(history.current().id, super::super::RGB);
+        assert_eq!(history.current().instance, None);
     }
 
     #[test]
@@ -176,35 +158,30 @@ mod tests {
         let mut history = History::new(mouse("one"));
         history.section("Mysz", "Program");
         let base = history.current().clone();
-        history.visit(Page {
-            editor: true,
-            ..base.clone()
-        });
+        history.visit(Page::new(super::super::RGB, None, None));
         history.step(Back);
         assert_eq!(history.current(), &base);
         history.step(Back);
         assert_eq!(history.current().section, Some("Mysz"));
         history.step(Forward);
         history.step(Forward);
-        assert!(history.current().editor);
+        assert_eq!(history.current().id, super::super::RGB);
+        history.step(Back);
         assert_eq!(history.current().section, Some("Program"));
         assert_eq!(history.current().instance.as_deref(), Some("one"));
     }
 
     #[test]
-    fn long_sessions_keep_a_bounded_history_with_an_exit_from_the_editor() {
+    fn long_sessions_keep_a_bounded_history_across_rgb_visits() {
         let mut history = History::new(mouse("one"));
         for id in 0..LIMIT {
-            history.visit(Page {
-                editor: true,
-                ..history.current().clone()
-            });
+            history.visit(Page::new(super::super::RGB, None, None));
             history.visit(mouse(&id.to_string()));
         }
         assert!(history.pages.len() <= LIMIT);
         while history.can_step(Back) {
             history.step(Back);
         }
-        assert!(!history.current().editor);
+        assert!(history.can_step(Forward));
     }
 }

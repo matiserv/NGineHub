@@ -23,6 +23,8 @@ fn main() -> std::process::ExitCode {
             None => std::process::ExitCode::FAILURE,
         };
     }
+    #[cfg(windows)]
+    ngine_ui::game_profiles::register(&[steelngine::GAME_PROFILES, lifengine::GAME_PROFILES]);
     ngine_ui::run(INTEGRATIONS, Some(home::mount))
 }
 
@@ -58,6 +60,7 @@ mod tests {
             "nginehub",
             "audio",
             "hub-rgb",
+            "hub-game-profiles",
             "hub-settings",
             "hub-layout",
             "hub-more",

@@ -26,7 +26,7 @@ The additional list pairs board codes with USB identifiers. It covers 109 dedica
 - Monitors are among lighting accessories because the hub does not have a category for them.
 - The app does not affect pumps and fans. The "Fan control" mode is not included in the effects list.
 
-The hub imports strip lengths for the `JRAINBOW`, `JCORSAIR`, `JAF`, and `JARGB` headers from your OpenRGB settings, just like on GIGABYTE boards. Without them, the connector has zero LEDs and remains dark.
+On Windows the hub imports strip lengths for the `JRAINBOW`, `JCORSAIR`, `JAF`, and `JARGB` headers from your OpenRGB settings. For supported variable-length outputs, use [Digital LED](rgb.md#digital-led-lengths) on the motherboard page to enter or change the length in a hub-managed session.
 
 ## Motherboard safety
 

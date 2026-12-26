@@ -71,6 +71,13 @@ pub(super) fn catalogue() -> Vec<(SyncMode, &'static str)> {
     (0..IMAGE).flat_map(group).collect()
 }
 
+pub(super) fn effect_name(mode: SyncMode) -> &'static str {
+    group(group_of(mode))
+        .into_iter()
+        .find(|(m, _)| *m == mode)
+        .map_or_else(|| t!("studio.override"), |(_, name)| name)
+}
+
 pub(super) fn group_of(mode: SyncMode) -> usize {
     let group = match mode {
         SyncMode::Solid | SyncMode::Breathe => 0,
@@ -308,8 +315,11 @@ impl Settings {
             .filter(|(i, _)| available(*i))
             .map(|(i, (name, _))| (i, label(name)))
             .collect();
-        groups.push((IMAGE, t!("hub.image.title")));
-        groups.push((SCRIPT, t!("scripts.title")));
+        let custom = self.library.target.is_some();
+        if !custom {
+            groups.push((IMAGE, t!("hub.image.title")));
+            groups.push((SCRIPT, t!("scripts.title")));
+        }
         let game =
             available(GAME) && (self.entries.iter().any(|entry| entry.game_events) || mode == Game);
         if game {
@@ -319,11 +329,7 @@ impl Settings {
         let current = if matches!(mode, SyncMode::Script(_)) {
             self.scripts.title(mode)
         } else {
-            group(group_of(mode))
-                .into_iter()
-                .find(|(m, _)| *m == mode)
-                .map(|(_, title)| title.to_owned())
-                .unwrap_or_default()
+            effect_name(mode).to_owned()
         };
         let category = choices("rgb-group", self.group, &groups, cx, |view, n, cx| {
             view.group = n;
@@ -334,7 +340,7 @@ impl Settings {
             }
         });
         let mut card = card_with(
-            t!("hub.sync.gallery", effect_count(game)),
+            t!("hub.sync.gallery", effect_count(game) - usize::from(custom)),
             row()
                 .gap_2()
                 .child(icon(
@@ -364,7 +370,7 @@ impl Settings {
         }
         if mode == Game {
             card = card.child(hint(t!("hub.sync.game_help")));
-            if self.current.enabled && self.draft == self.current {
+            if self.current.enabled && !self.dirty() {
                 card = card.child(match game::current() {
                     game::Signal::Level(v) => {
                         hint(format!("GameSense · {}", percent(v))).text_color(rgb(GOOD))

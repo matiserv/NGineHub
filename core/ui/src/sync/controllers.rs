@@ -93,7 +93,7 @@ fn lamps(hardware: Hardware, roster: &Roster, yielded: &mut Yielded) -> Vec<Lamp
                 target: target.clone(),
                 stream: None,
             };
-            Lamp::new(
+            let mut lamp = Lamp::new(
                 key,
                 target.part,
                 target.instance.clone(),
@@ -102,7 +102,9 @@ fn lamps(hardware: Hardware, roster: &Roster, yielded: &mut Yielded) -> Vec<Lamp
                 first,
             )
             .owing(owed)
-            .yielding(elsewhere)
+            .yielding(elsewhere);
+            lamp.outputs = target.outputs.clone();
+            lamp
         })
         .collect()
 }
@@ -150,9 +152,5 @@ pub(super) fn run(hardware: Hardware, handle: &Weak<Mutex<Job>>, sessions: &Sess
         };
         super::report(handle, &job, status);
         thread::sleep(pause);
-    }
-    // OpenRGB użytkownika działa dalej, więc wraca w nim poprzedni efekt.
-    if sessions.link(hardware.family) == Link::Attached {
-        painted.iter_mut().for_each(Lamp::release);
     }
 }

@@ -50,6 +50,12 @@ const ROTATION: Section = (
     "Urządzenia",
 );
 const GADGETS: Section = (Tab::Gadgets, "Inne urządzenia", Icon::Mouse, "Urządzenia");
+const GAMES: Section = (
+    Tab::Games,
+    crate::GAME_PROFILES.section,
+    Icon::Gamepad,
+    "Granie",
+);
 const TABS: [Section; 7] = [
     (Tab::Wheel, "Kierownica", Icon::Wheel, "Urządzenia"),
     (Tab::Force, "Siła", Icon::Force, "Urządzenia"),
@@ -57,7 +63,7 @@ const TABS: [Section; 7] = [
     GADGETS,
     (Tab::Buttons, "Przyciski", Icon::Buttons, "Granie"),
     (Tab::Macros, "Makra", Icon::Bolt, "Granie"),
-    (Tab::Games, "Gry", Icon::Gamepad, "Granie"),
+    GAMES,
 ];
 
 /// Zakładki, które dokładamy do wspólnej strony urządzenia.
@@ -179,7 +185,13 @@ fn sections(
     // sterowanie inną, klasyczną kierownicą.
     let mut gadgets = state.gadgets.iter();
     if was_hidpp || gadgets.any(|gadget| selected(gadget, device, instance)) {
-        return vec![ROTATION];
+        // Skrót z „Profili gier” nie wybiera konkretnej kierownicy. Pozostaw
+        // dostęp do zapisanych gier, również gdy w tle pojawi się HID++.
+        return if instance.is_none() {
+            vec![ROTATION, GAMES]
+        } else {
+            vec![ROTATION]
+        };
     }
     let model = match &state.wheel {
         Connection::Ready { name, .. } => lifengine_core::WHEELS
@@ -989,6 +1001,7 @@ mod tests {
             ..Default::default()
         };
         let wheel = Some(DeviceKind::Wheel);
+        assert_eq!(tabs(wheel, None, &state), [Tab::Rotation, Tab::Games]);
         assert_eq!(tabs(wheel, Some("hidpp"), &state), [Tab::Rotation]);
         assert!(tabs(wheel, Some("classic"), &state).contains(&Tab::Force));
         state.gadgets.clear();

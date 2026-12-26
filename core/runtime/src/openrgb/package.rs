@@ -1,5 +1,6 @@
 //! Oficjalna paczka portable z https://openrgb.org/releases.html.
-//! Pobieramy ją wyłącznie na prośbę użytkownika.
+//! Paczka jest dołączona do instalatora i portable. NGineHub nie pobiera jej w tle.
+use super::release::PIN;
 use sha2::{Digest, Sha256};
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
@@ -12,13 +13,9 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 use windows::Win32::System::SystemInformation::GetSystemDirectoryW;
 
-const URL: &str = "https://codeberg.org/OpenRGB/OpenRGB/releases/download/release_1.1/OpenRGB_1.1_Windows_64_8e16de2.zip";
 const INSTALL_DIR: &str = "OpenRGB-1.1-x64";
 const ZIP_DIR: &str = "OpenRGB Windows 64-bit";
-const ZIP_SIZE: u64 = 22_019_605;
-const ZIP_SHA256: &str = "63291726c6fc84eb479ef2ee752e97e1187f6ce9c49fd27eee40ded588a8172a";
 const TREE_SIZE: u64 = 50_790_712;
-const TREE_SHA256: &str = "eaf339e559e2b33c153787f8c719ba70bb5560d5477be61793d97519ccb127a7";
 const SUBDIRS: [&str; 3] = ["imageformats", "platforms", "styles"];
 
 fn root() -> Result<PathBuf, String> {
@@ -29,26 +26,39 @@ fn root() -> Result<PathBuf, String> {
         .ok_or_else(|| "OpenRGB: LOCALAPPDATA".into())
 }
 
-/// Odczyt w tle. Nie tworzy katalogu, nie pobiera plików i nie uruchamia detektorów.
-pub fn package_ready() -> bool {
-    root().is_ok_and(|root| verified(&root.join(INSTALL_DIR)))
+fn archive() -> io::Result<PathBuf> {
+    Ok(std::env::current_exe()?.with_file_name("OpenRGB.zip"))
 }
 
-/// Program z gotowego pakietu. Nigdy go nie pobiera, bo sesje uruchamiają się
-/// same, a na pobranie użytkownik ma się zgodzić.
+pub fn package_ready() -> bool {
+    root().is_ok_and(|root| verified(&root.join(INSTALL_DIR)))
+        || archive().is_ok_and(|file| verify(&file, PIN.platform.size, PIN.platform.sha256).is_ok())
+}
+
+/// Rozpakuj wyłącznie archiwum dołączone do aplikacji. Gotowa kopia również
+/// musi odpowiadać przypiętej wersji, łącznie z bibliotekami Qt.
 pub(super) fn executable() -> Result<PathBuf, String> {
-    let directory = root()?.join(INSTALL_DIR);
-    if verified(&directory) {
-        Ok(directory.join("OpenRGB.exe"))
-    } else {
-        Err("OpenRGB 1.1: SHA-256".into())
+    let root = root()?;
+    let installed = root.join(INSTALL_DIR);
+    if verified(&installed) {
+        return Ok(installed.join("OpenRGB.exe"));
     }
+    prepare(&root, |zip| {
+        let mut source = File::open(archive()?)?;
+        if source.metadata()?.len() != PIN.platform.size {
+            return Err(io::Error::other("OpenRGB.zip size"));
+        }
+        io::copy(
+            &mut source.by_ref().take(PIN.platform.size),
+            &mut File::create_new(zip)?,
+        )?;
+        Ok(())
+    })
+    .map_err(|error| format!("OpenRGB {}: {error}", PIN.version))
 }
 
 pub(super) fn install() -> Result<(), String> {
-    prepare(&root()?, |path| download(URL, path, ZIP_SIZE))
-        .map(drop)
-        .map_err(|error| format!("OpenRGB 1.1: {error}"))
+    executable().map(drop)
 }
 
 /// Czy ten plik pochodzi z naszego pakietu, a nie z instalacji użytkownika.
@@ -58,6 +68,11 @@ pub(super) fn contains(file: &Path) -> bool {
         let ours = normal(&root.join(INSTALL_DIR)) + "\\";
         normal(file).starts_with(&ours)
     })
+}
+
+#[cfg(test)]
+pub(super) fn stage_test_copy(root: &Path, archive: &Path) -> io::Result<PathBuf> {
+    prepare(root, |zip| fs::copy(archive, zip).map(drop))
 }
 
 fn prepare(root: &Path, fetch: impl FnOnce(&Path) -> io::Result<()>) -> io::Result<PathBuf> {
@@ -76,7 +91,7 @@ fn prepare(root: &Path, fetch: impl FnOnce(&Path) -> io::Result<()>) -> io::Resu
     let archive = stage.path().join("openrgb.zip");
     fetch(&archive)?;
     // Nie pozwalamy zmienić archiwum między weryfikacją i odczytem przez tar.
-    let zip = verify(&archive, ZIP_SIZE, ZIP_SHA256)?;
+    let zip = verify(&archive, PIN.platform.size, PIN.platform.sha256)?;
     let mut tar = system_tool("tar.exe")?;
     tar.current_dir(stage.path()).args(["-xf", "openrgb.zip"]);
     run(tar, "tar", 30)?;
@@ -212,7 +227,7 @@ fn run(mut command: Command, name: &str, seconds: u64) -> io::Result<()> {
 }
 
 pub(super) fn verified(directory: &Path) -> bool {
-    tree_hash(directory).is_ok_and(|hash| hash == TREE_SHA256)
+    tree_hash(directory).is_ok_and(|hash| hash == PIN.platform.tree)
 }
 
 // Sprawdzamy także ścieżki i biblioteki ładowane przez Qt. Odrzucamy nieznane
@@ -332,7 +347,8 @@ mod tests {
     fn official_archive_roundtrip() {
         let root = tempfile::tempdir().unwrap();
         let source = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../target/openrgb-package/OpenRGB_1.1_Windows_64_8e16de2.zip");
+            .join("../../target/openrgb-package")
+            .join(PIN.platform.file);
         let fetch = |zip: &Path| fs::copy(&source, zip).map(|_| ());
         let exe = prepare(root.path(), fetch).unwrap();
         assert!(exe.is_file());

@@ -10,8 +10,7 @@ use ngine_core::{
 };
 use ngine_ui::{DeviceKind, Inventory, device_panel::Editor, hardware, widgets::*};
 
-/// Zakładka tylko dla kontrolera ze złączami. W OpenRGB użytkownika długości
-/// taśm ustawia się w nim samym.
+/// Zakładka tylko dla kontrolera ze złączami.
 pub(crate) fn editor(
     kind: Option<DeviceKind>,
     instance: Option<&str>,
@@ -20,7 +19,6 @@ pub(crate) fn editor(
     let inventory = cx.try_global::<Inventory>()?;
     if !matches!(kind, None | Some(DeviceKind::Strip))
         || target(inventory, instance) == Target::Missing
-        || hardware::uses_own_openrgb(Family::Razer, cx)
     {
         return None;
     }

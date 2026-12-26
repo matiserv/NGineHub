@@ -12,7 +12,7 @@ use std::time::Duration;
 
 pub const CAPABILITIES: Capabilities = Capabilities {
     tray: false,
-    bundled_openrgb: false,
+    bundled_openrgb: true,
     key_events: false,
     game_events: false,
     sound_capture: false,

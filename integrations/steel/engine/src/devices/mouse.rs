@@ -138,7 +138,8 @@ impl Connection {
         let repaint = self.repainted && question.writes();
         if repaint {
             // Zerwane połączenie wykryje samo pytanie i odpowie panelowi.
-            let _ = line.send_all(&resting(self.profile, question.still));
+            let still = question.still.map(|rgb| self.shown.order().color(rgb));
+            let _ = line.send_all(&resting(self.profile, still));
         }
         question.answer(&mut line);
         if let Some(frame) = self.shown.frame.as_ref().filter(|_| repaint) {
@@ -162,15 +163,19 @@ impl Connection {
         if let Some(colors) = pending.colors
             && colors.len() == self.profile.zones.len()
         {
-            let before = self.shown.frame.as_ref().map(|frame| &frame.zones[..]);
-            if before.is_none() {
+            if self.shown.frame.is_none() {
                 line.send_all(&self.profile.steady())?;
             }
-            line.send_all(&self.profile.colors(&colors, before))?;
-            self.shown.set(Frame {
-                zones: colors,
-                ..Default::default()
-            });
+            self.shown.send(
+                Frame {
+                    zones: colors,
+                    ..Default::default()
+                },
+                |frame, before| {
+                    let before = before.map(|previous| previous.zones.as_slice());
+                    line.send_all(&self.profile.colors(&frame.zones, before))
+                },
+            )?;
             self.repainted = true;
             if matches!(self.mouse.pid, mice::RIVAL_5 | RIVAL_5_DESTINY) {
                 self.frame_at = Instant::now() + GENTLE_FRAME;

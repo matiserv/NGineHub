@@ -188,6 +188,7 @@ fn open_with_instance(found: &Found) -> Option<Opened> {
 
 /// Klatka, którą urządzenie przyjęło jako ostatnią, i jej podgląd w oknie.
 struct Shown {
+    element: Element,
     frame: Option<Frame>,
     preview: Publisher,
 }
@@ -196,9 +197,31 @@ impl Shown {
     fn new(element: Element, instance: Option<&str>) -> Self {
         let key = lights::key(element, instance.unwrap_or_default());
         Self {
+            element,
             frame: None,
             preview: Publisher::new(&key),
         }
+    }
+
+    fn order(&self) -> lights::channels::Order {
+        lights::channels::current().order(self.element)
+    }
+
+    /// Do porównania raportów i ponownego wysłania po pytaniu sprzętowym
+    /// zachowujemy faktyczne bajty. Podgląd dostaje kolory sprzed korekcji.
+    fn send(
+        &mut self,
+        frame: Frame,
+        send: impl FnOnce(&Frame, Option<&Frame>) -> HidResult<()>,
+    ) -> HidResult<()> {
+        let physical = self.order().frame(&frame);
+        send(&physical, self.frame.as_ref())?;
+        self.preview.publish(&frame);
+        self.frame = Some(match physical {
+            std::borrow::Cow::Owned(wire) => wire,
+            std::borrow::Cow::Borrowed(_) => frame,
+        });
+        Ok(())
     }
 
     fn set(&mut self, frame: Frame) {

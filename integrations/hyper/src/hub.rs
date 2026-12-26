@@ -118,12 +118,23 @@ impl Device {
         .then_some(profile)
     }
 
+    fn group(&self, layout: &Layout) -> Option<SyncProfile> {
+        layout
+            .effect_for(
+                lighting::element(self.model.kind),
+                Some(&self.target.instance),
+            )
+            .copied()
+    }
+
     fn scene(&self, profile: SyncProfile, layout: &Layout) -> Option<Scene> {
         let lights = self.model.lights.as_ref()?;
+        let shared = self.shared_profile(profile, layout);
         Some(Scene {
             kind: self.model.kind,
             look: self.look.clone(),
-            shared: self.shared_profile(profile, layout),
+            shared,
+            group: shared.and_then(|_| self.group(layout)),
             lights,
             awake: self.awake,
             dark: self.model.kind == Kind::Microphone && self.muted(),
@@ -211,14 +222,20 @@ impl Hub {
     fn observe(&mut self, event: Event) -> bool {
         match event {
             Event::Sync(profile, layout) => {
-                let moved_gradient = profile.mode
-                    == ngine_core::desk::SyncMode::Effect(ngine_core::config::Effect::Gradient)
-                    && self.layout != layout;
+                let moved = self.layout != layout;
                 for device in &mut self.devices {
                     let next = device.shared_profile(profile, &layout);
-                    if next != device.shared_profile(self.sync, &self.layout)
-                        || (moved_gradient && next.is_some())
-                    {
+                    // Zmiana efektu grupy nie zmienia głównego profilu. Budzimy
+                    // również wątek, który czekał na podtrzymanie stałego koloru.
+                    let repaint = moved && next.is_some() && {
+                        let group = device.group(&layout);
+                        group != device.group(&self.layout)
+                            || group.unwrap_or(profile).mode
+                                == ngine_core::desk::SyncMode::Effect(
+                                    ngine_core::config::Effect::Gradient,
+                                )
+                    };
+                    if next != device.shared_profile(self.sync, &self.layout) || repaint {
                         device.update_leds(profile, &layout);
                     }
                 }
@@ -485,6 +502,38 @@ mod tests {
             pending_save: None,
         };
         (hub, commands, levels)
+    }
+
+    #[test]
+    fn changing_just_the_group_effect_wakes_the_worker_with_the_base_profile() {
+        use ngine_core::desk::{SyncMode, studio::Library};
+        let mut device = wired("Pulsefire Dart", "a");
+        let (tx, rx) = channel();
+        device.leds = Some(tx);
+        let (mut hub, _commands, _levels) = hub(vec![device]);
+        let base = SyncProfile {
+            enabled: true,
+            mode: SyncMode::Solid,
+            ..Default::default()
+        };
+        let mut library = Library::new(base, Layout::default());
+        let id = library.add_group("Mouse").unwrap();
+        assert!(library.toggle_group(id));
+        assert!(library.toggle_member(id, Element::Mouse.into()));
+        hub.observe(Event::Sync(base, Arc::new(library.effective_layout())));
+        assert_eq!(rx.try_recv().unwrap().group, None);
+        let group = SyncProfile {
+            mode: SyncMode::Desk,
+            ..base
+        };
+        library.active_mut().effects.insert(id, group);
+        hub.observe(Event::Sync(base, Arc::new(library.effective_layout())));
+        let scene = rx.try_recv().unwrap();
+        assert_eq!(scene.shared, Some(base));
+        assert_eq!(scene.group, Some(group));
+        library.active_mut().effects.clear();
+        hub.observe(Event::Sync(base, Arc::new(library.effective_layout())));
+        assert_eq!(rx.try_recv().unwrap().group, None);
     }
 
     #[test]

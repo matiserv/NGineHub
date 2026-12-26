@@ -205,7 +205,7 @@ impl Home {
             info = info.child(shortcuts.child(button_with(
                 "shared-rgb",
                 Icon::Lamp,
-                t!("hub.desk.title"),
+                t!("studio.title"),
                 true,
                 cx,
                 |home, _| home.nav.shared_rgb(),

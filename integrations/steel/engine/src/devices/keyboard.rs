@@ -107,8 +107,9 @@ fn serve(opened: &Opened, model: &Model, commands: &Receiver<Command>) -> HidRes
             if shown.frame.is_none() {
                 line.send_all(&model.begin(codes))?;
             }
-            line.send_all(&model.colors(&colors, codes))?;
-            shown.set(colors);
+            shown.send(colors, |frame, _| {
+                line.send_all(&model.colors(frame, codes))
+            })?;
             repainted = true;
         }
         let next = if quit { Some(None) } else { screen };
@@ -131,7 +132,8 @@ fn serve(opened: &Opened, model: &Model, commands: &Receiver<Command>) -> HidRes
             let repaint = repainted && question.writes();
             if repaint {
                 // Zerwane połączenie wykryje samo pytanie i odpowie panelowi.
-                let _ = line.send_all(&resting(model, codes, question.still));
+                let still = question.still.map(|rgb| shown.order().color(rgb));
+                let _ = line.send_all(&resting(model, codes, still));
             }
             question.answer(&mut line);
             if let Some(colors) = shown.frame.as_ref().filter(|_| repaint) {

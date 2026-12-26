@@ -59,6 +59,8 @@ pub type Positions = Vec<Option<(f32, f32)>>;
 pub struct Found {
     pub device: Controller,
     pub zones: Vec<LedZone>,
+    /// Obejmuje także wyjścia ARGB o długości zero, których nie ma w buforze LED.
+    pub digital: Option<digital::Digital>,
     /// Miejsca diod w strefach z mapą, w kolejności pakietu SDK. Pusta lista
     /// oznacza brak mapy. Pojedyncze None to np. dioda logo.
     pub positions: Positions,
@@ -67,6 +69,7 @@ pub struct Found {
     pub has_effects: bool,
 }
 
+pub mod digital;
 mod effects;
 pub use effects::Effects;
 #[cfg(windows)]
@@ -74,26 +77,18 @@ mod foreign;
 #[cfg(target_os = "linux")]
 #[path = "openrgb/linux.rs"]
 mod foreign;
-#[cfg(windows)]
 mod managed;
 mod modes;
 mod msi;
+mod release;
 use modes::Mode;
 pub use msi::{has_msi_rgb_board, msi_board_ids, msi_graphics_cards, msi_motherboards};
 #[cfg(windows)]
 mod package;
-#[cfg(windows)]
+#[cfg(target_os = "linux")]
+#[path = "openrgb/linux_package.rs"]
+mod package;
 pub use package::package_ready;
-
-#[cfg(target_os = "linux")]
-pub fn package_ready() -> bool {
-    false
-}
-
-#[cfg(target_os = "linux")]
-pub fn prepare_package() -> Result<(), String> {
-    Err(io::Error::from(ErrorKind::Unsupported).to_string())
-}
 #[cfg(windows)]
 pub mod pawnio;
 pub mod razer_strip;
@@ -121,9 +116,8 @@ pub fn running() -> Running {
     Running::Nobody
 }
 
-/// Pobierz i sprawdź pakiet bez otwierania kontrolerów. Każde uruchomienie serwera
+/// Przygotuj i sprawdź pakiet bez otwierania kontrolerów. Każde uruchomienie serwera
 /// niezależnie weryfikuje pliki, również po udanym sprawdzeniu z poziomu UI.
-#[cfg(windows)]
 pub fn prepare_package() -> Result<(), String> {
     package::install()
 }
@@ -176,9 +170,7 @@ fn find_original(originals: &Originals, device: &Controller) -> Option<Original>
     Some(entry.1.clone())
 }
 
-/// Własny proces z pakietu zweryfikowanego przez NGineHub albo połączenie
-/// z OpenRGB, który użytkownik uruchomił sam. W tym drugim nie zmieniamy
-/// rozmiarów stref, niczego nie zapisujemy w urządzeniach i go nie zamykamy.
+/// Prywatny proces ze zweryfikowanej paczki NGineHub, osobny dla każdej rodziny.
 pub struct Session {
     endpoint: Endpoint,
     family: Family,
@@ -188,7 +180,6 @@ pub struct Session {
     lock: Arc<Mutex<()>>,
     /// Efekty zapisane w urządzeniach w trakcie tej sesji.
     saved: Mutex<Vec<(Controller, effects::Look)>>,
-    #[cfg(windows)]
     server: Mutex<Option<managed::Server>>,
 }
 
@@ -199,29 +190,37 @@ pub enum StartError {
 }
 
 impl Session {
-    /// Uruchamia własny serwer z detektorami jednej rodziny. Wywoływać poza
-    /// wątkiem interfejsu. Wykrywanie może zresetować światła. `beside` oznacza,
-    /// że działa też OpenRGB użytkownika, który tej rodziny nie widzi.
-    pub fn open(family: Family, beside: bool) -> Result<Self, StartError> {
-        #[cfg(windows)]
+    /// Uruchamia jedynie prywatną, zweryfikowaną kopię.
+    pub fn open(family: Family) -> Result<Self, StartError> {
+        if running() != Running::Nobody {
+            return Err(StartError::Server);
+        }
         {
             let path = package::executable().map_err(|why| {
                 eprintln!("OpenRGB: {why}");
                 StartError::Package
             })?;
-            let (endpoint, server) =
-                managed::start(&path, Some(family), beside).map_err(|why| {
-                    eprintln!("OpenRGB: {why}");
-                    StartError::Server
-                })?;
+            let (endpoint, server) = managed::start(&path, Some(family), false).map_err(|why| {
+                eprintln!("OpenRGB: {why}");
+                StartError::Server
+            })?;
             if matches!(
                 family,
                 Family::Gigabyte | Family::Msi | Family::CoolerMaster
             ) {
+                if family == Family::Gigabyte
+                    && let Err(why) = digital::scan_gen2(endpoint)
+                {
+                    eprintln!("OpenRGB Gen2: {why}");
+                }
+                #[cfg(windows)]
                 zones::restore_private_sizes(endpoint).map_err(|why| {
                     eprintln!("OpenRGB ARGB: {why}");
                     StartError::Server
                 })?;
+                if let Err(why) = digital::restore(endpoint) {
+                    eprintln!("OpenRGB Digital LED: {why}");
+                }
             }
             Ok(Self {
                 endpoint,
@@ -232,69 +231,15 @@ impl Session {
                 server: Mutex::new(Some(server)),
             })
         }
-        #[cfg(not(windows))]
-        {
-            let _ = (family, beside);
-            Err(StartError::Package)
-        }
-    }
-
-    /// Dołącza do serwera SDK z OpenRGB użytkownika.
-    pub fn attach(family: Family) -> Result<Self, StartError> {
-        #[cfg(any(windows, target_os = "linux"))]
-        {
-            let Running::Server(pid) = running() else {
-                return Err(StartError::Server);
-            };
-            let endpoint = Endpoint {
-                address: (Ipv4Addr::LOCALHOST, DEFAULT_PORT).into(),
-                pid,
-                foreign: true,
-            };
-            // Sprawdza właściciela portu i wersję protokołu.
-            Client::connect(endpoint).map_err(|why| {
-                eprintln!("OpenRGB SDK: {why}");
-                StartError::Server
-            })?;
-            Ok(Self {
-                endpoint,
-                family,
-                originals: Arc::default(),
-                lock: Arc::default(),
-                saved: Mutex::default(),
-                #[cfg(windows)]
-                server: Mutex::default(),
-            })
-        }
-        #[cfg(not(any(windows, target_os = "linux")))]
-        {
-            let _ = family;
-            Err(StartError::Server)
-        }
     }
 
     pub fn attached(&self) -> bool {
         self.endpoint.foreign
     }
 
-    /// Proces serwera. Po ponownym uruchomieniu OpenRGB ma inny numer.
-    pub fn process(&self) -> u32 {
-        self.endpoint.pid
-    }
-
-    /// Wszystko, co widzi serwer, bez filtra marek. `None` to kontroler, którego
-    /// opisu nie rozumiemy, więc nie wiadomo, czyj jest.
-    pub fn everything(&self) -> io::Result<Vec<Option<Controller>>> {
-        query_at(self.endpoint, |client| {
-            let list = client.lenient()?;
-            Ok(list.into_iter().map(|d| Some(d?.device)).collect())
-        })
-    }
-
     /// Liczba kontrolerów na serwerze. Błąd oznacza, że serwer nie odpowiada.
     pub fn probe(&self) -> io::Result<u32> {
-        #[cfg(windows)]
-        if !self.attached() {
+        {
             let mut server = self.server.lock().unwrap();
             if !server.as_mut().is_some_and(managed::Server::running) {
                 return Err(ErrorKind::NotConnected.into());
@@ -306,7 +251,6 @@ impl Session {
     /// Kończy własny serwer, nawet gdy otwarty panel trzyma jeszcze sesję.
     /// OpenRGB użytkownika działa dalej.
     pub fn close(&self) {
-        #[cfg(windows)]
         {
             let server = self.server.lock().unwrap().take();
             // Czekanie na koniec procesu nie może trzymać blokady.
@@ -406,7 +350,6 @@ fn permitted(family: Family, device: &Controller) -> bool {
     !native && !risky
 }
 
-#[cfg(any(windows, test))]
 fn discover_at(endpoint: Endpoint) -> io::Result<Vec<Controller>> {
     query_at(endpoint, Client::discover)
 }
@@ -431,6 +374,7 @@ pub struct ColorStream {
     device: Controller,
     lock: Option<Arc<Mutex<()>>>,
     strip_lengths: Option<razer_strip::Lengths>,
+    digital: Option<digital::Digital>,
     originals: Originals,
     packet: Vec<u8>,
     first: bool,
@@ -474,7 +418,12 @@ impl ColorStream {
         let _guard = self.lock.as_ref().map(|lock| lock.lock().unwrap());
         self.client.renew();
         let current = self.client.details(self.id)?;
-        if current.device != self.device {
+        if current.device != self.device
+            || self
+                .digital
+                .as_ref()
+                .is_some_and(|known| !known.matches(&current))
+        {
             return Err(io::Error::from(ErrorKind::NotFound));
         }
         // Gdy ktoś zdążył wybrać efekt, światła już nie należą do nas.
@@ -510,6 +459,13 @@ impl ColorStream {
         // Po przeniesieniu taśmy na inne złącze suma diod może pozostać taka sama.
         if let Some(expected) = self.strip_lengths
             && expected != razer_strip::Lengths::from_details(&before)?
+        {
+            return Err(io::Error::from(ErrorKind::Interrupted));
+        }
+        if self
+            .digital
+            .as_ref()
+            .is_some_and(|known| !known.matches(&before))
         {
             return Err(io::Error::from(ErrorKind::Interrupted));
         }
@@ -578,6 +534,7 @@ struct Details {
 impl Details {
     fn found(self) -> Found {
         Found {
+            digital: digital::Digital::read(&self),
             zones: self.led_zones(),
             positions: self.positions,
             paintable: modes::streams_colors(&self.device.vendor, &self.modes),
@@ -622,7 +579,8 @@ impl Client {
         let address = endpoint.address;
         if address.ip() != Ipv4Addr::LOCALHOST
             || address.port() == 0
-            || endpoint.foreign != (address.port() == DEFAULT_PORT)
+            || endpoint.foreign
+            || address.port() == DEFAULT_PORT
             || endpoint.pid == 0
         {
             return Err(io::Error::from(ErrorKind::InvalidInput));
@@ -632,9 +590,7 @@ impl Client {
         #[cfg(windows)]
         managed::verify_peer(&socket, endpoint.pid)?;
         #[cfg(target_os = "linux")]
-        if endpoint.foreign {
-            foreign::verify_peer(&socket, endpoint.pid)?;
-        }
+        foreign::verify_peer(&socket, endpoint.pid)?;
         socket.set_nodelay(true)?;
         let mut client = Self {
             socket,
@@ -657,7 +613,6 @@ impl Client {
         Ok(0..count)
     }
 
-    #[cfg(any(windows, test))]
     fn discover(&mut self) -> io::Result<Vec<Controller>> {
         self.indices()?
             .map(|id| Ok(self.details(id)?.device))
@@ -735,6 +690,7 @@ impl Client {
             device: device.clone(),
             lock: None,
             strip_lengths,
+            digital: digital::Digital::read(&details),
             originals: Arc::default(),
             packet: led_packet(&vec![Rgb::default(); device.leds]),
             first: true,
@@ -909,11 +865,14 @@ fn parse_controller(payload: &[u8], version: u32) -> io::Result<Details> {
             min: data.u32()?,
             max: data.u32()?,
             count: data.u32()?,
+            segmented: false,
         };
         let matrix_bytes = data.count()?;
         let matrix = data.take(matrix_bytes)?;
         if version >= 4 {
-            for _ in 0..data.count()? {
+            let segments = data.count()?;
+            zone.segmented = segments > 0;
+            for _ in 0..segments {
                 data.string()?;
                 data.take(3 * 4)?;
             }
@@ -1067,6 +1026,8 @@ mod tests {
             text(&mut data, name);
             let (min, max) = if razer_strip::is_argb(device) {
                 (0, 80)
+            } else if name.starts_with("D_LED") && count == 0 {
+                (0, 1024)
             } else {
                 (count, count)
             };
@@ -1204,6 +1165,7 @@ mod tests {
     fn disallows_default_port_and_non_local_addresses() {
         for (address, foreign) in [
             (SocketAddr::from((Ipv4Addr::LOCALHOST, DEFAULT_PORT)), false),
+            (SocketAddr::from((Ipv4Addr::LOCALHOST, DEFAULT_PORT)), true),
             (SocketAddr::from((Ipv4Addr::LOCALHOST, 15300)), true),
             (SocketAddr::from((Ipv4Addr::UNSPECIFIED, 15300)), false),
         ] {
@@ -1358,20 +1320,6 @@ mod tests {
         assert_eq!(remembered(), 2);
         drop(stream);
         job.join().unwrap();
-    }
-
-    #[test]
-    #[ignore = "Wymaga działającego OpenRGB użytkownika. Tylko odczytuje listę"]
-    fn lists_controllers_of_the_users_server_without_changing_anything() {
-        assert!(matches!(running(), Running::Server(_)));
-        for family in [Family::Gigabyte, Family::Gainward, Family::Razer] {
-            let session = Session::attach(family).unwrap();
-            assert!(session.attached());
-            let everything = discover_at(session.endpoint).unwrap();
-            assert_eq!(session.probe().unwrap() as usize, everything.len());
-            assert_eq!(session.everything().unwrap().len(), everything.len());
-            println!("{everything:#?} / {:#?}", session.survey().unwrap());
-        }
     }
 
     #[test]

@@ -130,7 +130,7 @@ impl Clip {
         dir.join(format!("rgb-image-{id:016x}.bin"))
     }
 
-    fn save(&self, dir: &Path, id: u64) -> io::Result<()> {
+    pub(super) fn save(&self, dir: &Path, id: u64) -> io::Result<()> {
         if self.is_empty() || id == 0 {
             return Err(io::ErrorKind::InvalidData.into());
         }
@@ -283,8 +283,16 @@ impl SyncProfile {
 }
 
 pub(crate) fn remove_unused(files: Vec<PathBuf>, kept: &[PathBuf]) {
+    let Some(dir) = files.first().and_then(|path| path.parent()) else {
+        return;
+    };
+    // Również nieaktywny profil może wciąż używać tych samych klatek lub
+    // skryptu. Przy nieczytelnej bibliotece nie wolno zgadywać, co usunąć.
+    let Ok(profiles) = super::studio::Library::retained_files(dir) else {
+        return;
+    };
     for file in files {
-        if !kept.contains(&file) {
+        if !kept.contains(&file) && !profiles.contains(&file) {
             let _ = std::fs::remove_file(file);
         }
     }

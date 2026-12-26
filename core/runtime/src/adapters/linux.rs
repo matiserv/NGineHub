@@ -90,6 +90,12 @@ pub fn usb_instance_for_hid(path: &str) -> Option<String> {
     instance_at(Path::new("/sys/class/hidraw"), path)
 }
 
+pub(crate) fn usb_model_for_hid(path: &str) -> Option<(u16, u16)> {
+    let interface = interface_at(Path::new("/sys/class/hidraw"), path)?;
+    let device = usb_device(interface.parent()?)?.usb;
+    Some((device.vid, device.pid))
+}
+
 fn interface_at(class: &Path, path: &str) -> Option<std::path::PathBuf> {
     let name = path.strip_prefix("/dev/")?;
     let index = name.strip_prefix("hidraw")?;

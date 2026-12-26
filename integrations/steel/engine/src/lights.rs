@@ -9,7 +9,9 @@ use std::time::{Duration, Instant};
 
 use ngine_core::desk::{DeskInput, RIPPLE_LIFETIME, SyncClock, SyncFrame};
 use ngine_core::layout::{Element, Layout, LayoutCache};
-use ngine_core::lights::{Look, Looks, LooksCache, Shape, Spot, key as lights_key, paint};
+use ngine_core::lights::{
+    Look, Looks, LooksCache, Shape, Spot, channels, key as lights_key, paint,
+};
 use ngine_core::live::Frame;
 use ngine_core::spectrum;
 use steelngine_core::config::{Effect, Lighting, Rgb};
@@ -110,10 +112,7 @@ impl Light {
     }
 
     fn on_map(&self, layout: &Layout) -> bool {
-        // Mapa rozróżnia egzemplarze myszy. Klawiatura i podkładka mają
-        // po jednym miejscu.
-        let id = (self.element == Element::Mouse).then_some(self.instance.as_str());
-        self.sync() && layout.includes(self.element, id)
+        self.sync() && layout.includes(self.element, Some(&self.instance))
     }
 
     fn shared(&self, frame: Option<&SyncFrame>) -> bool {
@@ -157,14 +156,15 @@ impl Light {
     }
 
     fn desk_colors(&self, frame: &SyncFrame) -> Frame {
-        let key = |key: &Key| frame.at(frame.layout.keyboard(key.x, key.row as f32));
         let id = Some(self.instance.as_str());
+        let board = frame.for_device(self.element, id);
+        let key = |key: &Key| board.at(board.layout.keyboard(key.x, key.row as f32));
         let zone = |spot: &Spot| match self.element {
             Element::Mouse if on_side(spot) => {
                 frame.instance_point(self.element, id, spot.x, spot.y)
             }
             Element::Mouse => frame.instance_color(self.element, id, spot.y),
-            _ => frame.color(self.element, spot.x),
+            _ => frame.instance_color(self.element, id, spot.x),
         };
         let under = |hid: &u8| KEYS.iter().find(|key| key.hid == *hid);
         let zones = if self.element == Element::Keyboard {
@@ -357,6 +357,7 @@ fn run(
     let mut clock: Option<SyncClock> = None;
     let mut desk_input: Option<DeskInput> = None;
     let mut shown = Shown::default();
+    let mut previous_channels = channels::Settings::default();
     let mut last = Instant::now();
     loop {
         let now = Instant::now();
@@ -425,18 +426,29 @@ fn run(
         if asleep {
             next.sleep(&scene);
         }
+        let channels = channels::current();
+        let outputs = ngine_core::lights::outputs::current();
         for light in &scene.lights {
+            if let Some(f) = next.0.get_mut(&light.id())
+                && !f.zones.is_empty()
+            {
+                outputs.mask_native(&lights_key(light.element, &light.instance), &mut f.zones);
+            }
             let frame = next.0.get(&light.id());
-            if frame != shown.0.get(&light.id()) {
+            if frame != shown.0.get(&light.id())
+                || (frame.is_some()
+                    && channels.order(light.element) != previous_channels.order(light.element))
+            {
                 light.command(frame.cloned(), &out);
             }
         }
+        previous_channels = channels;
         shown = next;
 
         let moving = scene.count_keys
             || game.is_some()
             || scene.local(shared).any(animated)
-            || shared.is_some_and(|f| f.profile.animated() && f.profile.brightness > 0.0);
+            || shared.is_some_and(SyncFrame::animated);
         // Uśpione światła dalej liczą klawisze, bo one właśnie je budzą.
         let command = if moving && (!asleep || scene.count_keys) {
             commands.recv_timeout(FRAME)
@@ -526,6 +538,33 @@ mod tests {
 
     fn solid(layout: Layout) -> SyncFrame {
         shared(SyncMode::Solid, Rgb(1, 200, 3), layout)
+    }
+
+    #[test]
+    fn group_effect_on_keys_and_keyboard_zones_is_independent_of_the_mouse() {
+        let base = solid(Layout::default()).profile;
+        let mut library = ngine_core::desk::studio::Library::new(base, Layout::default());
+        let keys = library.add_group("Keys").unwrap();
+        let mouse_group = library.add_group("Mouse").unwrap();
+        assert!(library.toggle_group(keys) && library.toggle_group(mouse_group));
+        assert!(library.toggle_member(keys, Element::Keyboard.into()));
+        assert!(library.toggle_member(mouse_group, Element::Mouse.into()));
+        let effect = SyncProfile {
+            color: Rgb(211, 3, 5),
+            ..base
+        };
+        library.active_mut().effects.insert(keys, effect);
+        let frame = SyncFrame::new(base, library.effective_layout(), vec![], 0);
+        let shown = Shown::sample(&desk(), &Moment::default(), Some(&frame));
+        assert_eq!(shown.0[&BOARD].key(26), Some(effect.color));
+        assert_eq!(shown.0[&mouse(1)].zones, [base.color; ZONES]);
+        let mut zoned = equipped(&State {
+            keyboard: Some(0x161a),
+            ..Default::default()
+        });
+        light(&mut zoned, BOARD).known = true;
+        let shown = Shown::sample(&zoned, &Moment::default(), Some(&frame));
+        assert_eq!(shown.0[&BOARD].zones, [effect.color; 10]);
     }
 
     #[test]

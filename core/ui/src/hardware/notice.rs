@@ -28,7 +28,6 @@ enum Notice {
     Retrying,
     Failed,
     Unreachable,
-    Attached,
 }
 
 fn notice(link: Link, package: OpenRgbPackage) -> Notice {
@@ -45,7 +44,6 @@ fn notice(link: Link, package: OpenRgbPackage) -> Notice {
         Link::Retrying => Notice::Retrying,
         Link::Failed => Notice::Failed,
         Link::Unreachable => Notice::Unreachable,
-        Link::Attached => Notice::Attached,
     }
 }
 
@@ -95,7 +93,6 @@ impl Page {
             Notice::Installing => line.child(text(hint(t!("hub.devices.preparing")))),
             Notice::Connecting => line.child(text(hint(t!("hub.rgb.connecting")))),
             Notice::Retrying => line.child(text(hint(t!("hub.rgb.retrying")))),
-            Notice::Attached => line.child(text(hint(t!("hub.rgb.own")))),
             Notice::Unreachable => line.child(text(warning(t!("hub.rgb.own_silent")))),
             Notice::Install { .. } if !ngine_platform::CAPABILITIES.bundled_openrgb => {
                 line.child(text(hint(t!("hub.linux.openrgb"))))
@@ -108,7 +105,7 @@ impl Page {
                 }))
                 .child(primary(
                     "install-openrgb",
-                    Icon::Download,
+                    Icon::Refresh,
                     t!("hub.devices.prepare"),
                     cx,
                     |_, cx| OpenRgbPackage::prepare(cx),
@@ -155,7 +152,6 @@ mod tests {
         let ready = OpenRgbPackage::Ready;
         assert_eq!(notice(Link::Ready, ready), Notice::Nothing);
         assert_eq!(notice(Link::Idle, OpenRgbPackage::Missing), Notice::Nothing);
-        assert_eq!(notice(Link::Attached, ready), Notice::Attached);
         assert_eq!(notice(Link::Unreachable, ready), Notice::Unreachable);
         assert_eq!(notice(Link::Failed, ready), Notice::Failed);
     }

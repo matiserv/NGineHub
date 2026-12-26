@@ -48,6 +48,10 @@ pub struct Hardware {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Identified {
     pub device: Controller,
+    pub outputs: crate::rgb_outputs::Map,
+    /// Nazwy fizycznych wyjść i zakresy z tego samego skanu co kształt.
+    pub zones: Arc<[LedZone]>,
+    pub digital: Option<ngine_core::openrgb::digital::Digital>,
     pub instance: Option<String>,
     pub part: Element,
     pub shape: Shape,
@@ -63,12 +67,13 @@ impl Hardware {
     pub(crate) fn identify(self, found: Found) -> Option<Identified> {
         let Found {
             device,
+            digital,
             zones,
             positions,
             paintable,
             has_effects,
         } = found;
-        if device.leds == 0 || !(self.matches)(&device) {
+        if (device.leds == 0 && digital.is_none()) || !(self.matches)(&device) {
             return None;
         }
         let instance = (self.instance)(&device).filter(|id| !id.trim().is_empty());
@@ -76,13 +81,18 @@ impl Hardware {
         if instance.is_none() && self.family.has_usb() && !is_built_in(part) {
             return None;
         }
+        let shape = shape(part, device.leds, &zones, &positions);
+        let zones = zone_list(zones, digital.as_ref());
         Some(Identified {
-            shape: shape(part, device.leds, &zones, &positions),
+            outputs: crate::rgb_outputs::Map::controller(self.family, part, &shape, &zones),
+            shape,
+            zones,
+            digital,
+            paintable: paintable && device.leds > 0,
             has_effects: has_effects && !self.has_own_settings(part),
             device,
             instance,
             part,
-            paintable,
             family: self.family,
         })
     }
@@ -95,6 +105,64 @@ impl Hardware {
             Family::Gigabyte | Family::Gainward | Family::Msi | Family::CoolerMaster => false,
         }
     }
+}
+
+fn zone_list(
+    mut zones: Vec<LedZone>,
+    digital: Option<&ngine_core::openrgb::digital::Digital>,
+) -> Arc<[LedZone]> {
+    if let Some(digital) = digital {
+        zones = digital
+            .zones()
+            .map(|(name, start, count)| LedZone {
+                name: name.to_owned(),
+                start,
+                count,
+            })
+            .collect();
+    }
+    // Niektóre kontrolery nadają kilku wyjściom tę samą lub pustą nazwę.
+    // Numerujemy wyłącznie powtórzenia, nigdy diody przed danym wyjściem.
+    let mut used = std::collections::BTreeSet::new();
+    for (i, zone) in zones.iter_mut().enumerate() {
+        let name = zone.name.trim();
+        let base = if name.is_empty() {
+            format!("LED {}", i + 1)
+        } else {
+            name.to_owned()
+        };
+        zone.name = base.clone();
+        let mut number = 1;
+        while !used.insert(zone.name.clone()) {
+            number += 1;
+            zone.name = format!("{base} #{number}");
+        }
+    }
+    zones.into()
+}
+
+pub(crate) fn zones(entry: &Integration, device: &Device, cx: &App) -> Arc<[LedZone]> {
+    target(entry, device, cx)
+        .map(|t| t.zones)
+        .unwrap_or_default()
+}
+
+pub(crate) fn target(entry: &Integration, device: &Device, cx: &App) -> Option<Identified> {
+    if let Some(crate::RgbSupport::Controller(hardware)) = entry.rgb
+        && let Some(services) = cx.try_global::<Services>()
+        && let Some(roster) = services.sessions.roster(hardware.family)
+    {
+        let mut matched = roster
+            .devices
+            .iter()
+            .filter(|target| kind(target.part) == device.kind && target.id() == device.instance);
+        if let Some(target) = matched.next()
+            && matched.next().is_none()
+        {
+            return Some(target.clone());
+        }
+    }
+    None
 }
 
 impl Identified {
@@ -214,9 +282,29 @@ pub fn rescan(family: Family, cx: &App) {
     }
 }
 
-/// Kolory idą przez OpenRGB użytkownika, który sam zna rozmiary stref.
-pub fn uses_own_openrgb(family: Family, cx: &App) -> bool {
-    link(family, cx) == Link::Attached
+/// Geometria i sesja są pobierane z tego samego skanu. Kontroler z zerową
+/// liczbą diod również można skonfigurować przed pierwszą klatką.
+pub(crate) fn digital(
+    family: Family,
+    device: &Device,
+    cx: &App,
+) -> Option<(
+    Arc<ngine_core::openrgb::Session>,
+    ngine_core::openrgb::digital::Digital,
+)> {
+    if !matches!(device.kind, DeviceKind::Motherboard | DeviceKind::Strip) {
+        return None;
+    }
+    let roster = cx.try_global::<Services>()?.sessions.roster(family)?;
+    let mut matching = roster
+        .devices
+        .iter()
+        .filter(|target| kind(target.part) == device.kind && target.id() == device.instance);
+    let target = matching.next()?;
+    if matching.next().is_some() {
+        return None;
+    }
+    Some((roster.session, target.digital.clone()?))
 }
 
 fn link(family: Family, cx: &App) -> Link {
@@ -306,7 +394,7 @@ impl Sources<'_> {
     fn missing_lights(&self, report: &DetectedDevice) -> &'static str {
         match self.link {
             _ if !report.shared_rgb => "",
-            Link::Ready | Link::Attached => t!("hub.rgb.no_controller"),
+            Link::Ready => t!("hub.rgb.no_controller"),
             Link::Connecting | Link::Retrying => t!("hub.rgb.connecting"),
             _ => "",
         }
