@@ -556,13 +556,14 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
                                 ..Default::default()
                             };
                             cx.open_window(options, move |window, cx| {
+                                #[cfg(windows)]
+                                crate::brand::set_icon(
+                                    window,
+                                    home.is_none()
+                                        .then(|| ngine_core::badge::Badge::of_brand(first.id)),
+                                );
                                 if !isolated {
                                     window.activate_window();
-                                }
-                                #[cfg(windows)]
-                                if home.is_none() {
-                                    let badge = ngine_core::badge::Badge::of_brand(first.id);
-                                    crate::brand::set_icon(window, badge);
                                 }
                                 let view = host.mount(&page, cx);
                                 let shell = cx.new(|cx| Shell {

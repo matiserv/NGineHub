@@ -1,5 +1,6 @@
-//! Tożsamość okna jednej marki. Wszystkie marki działają w `nginehub.exe`, więc
-//! bez tego pasek zadań łączyłby je w jeden przycisk z ikoną huba.
+//! Tożsamość okien na pasku zadań. Hub i osobne panele działają w nginehub.exe.
+
+mod taskbar;
 
 use gpui::Window;
 use ngine_core::{badge::Badge, ico};
@@ -25,7 +26,7 @@ pub(crate) fn separate(id: &str) {
     let _ = unsafe { SetCurrentProcessExplicitAppUserModelID(&name) };
 }
 
-pub(crate) fn set_icon(window: &Window, badge: Badge) {
+pub(crate) fn set_icon(window: &Window, standalone: Option<Badge>) {
     let Ok(handle) = HasWindowHandle::window_handle(window) else {
         return;
     };
@@ -33,6 +34,12 @@ pub(crate) fn set_icon(window: &Window, badge: Badge) {
         return;
     };
     let window = HWND(handle.hwnd.get() as *mut _);
+    let Some(badge) = standalone else {
+        if let Err(error) = taskbar::configure(window) {
+            eprintln!("NGineHub taskbar: {error}");
+        }
+        return;
+    };
     for (kind, metric) in [(ICON_BIG, SM_CXICON), (ICON_SMALL, SM_CXSMICON)] {
         // SAFETY: okno należy do tego wątku, a `image` ma kształt zasobu ikony.
         // Ikona zostaje do końca procesu, tak jak okno.
