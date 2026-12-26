@@ -25,7 +25,7 @@ pub struct Config {
     /// Niezależne od analizy widma na potrzeby podświetlenia i ekranów.
     pub audio_enabled: bool,
     /// Set only on fresh hardware-only installations. Their placeholder audio
-    /// defaults must not suppress endpoint selection on first AudioNgine use.
+    /// defaults must not suppress endpoint selection on first AudioNGine use.
     pub hardware_only: bool,
     pub channels: Channels,
     pub mic: Mic,
@@ -812,7 +812,7 @@ impl Config {
         serde_json::from_str(&fs::read_to_string(path).ok()?).ok()
     }
 
-    /// Starsze wydania SteelNgine i LogiNGine używały tej samej nazwy.
+    /// Starsze wydania SteelNGine i LogiNGine używały tej samej nazwy.
     /// Serde uzupełnia brakujące pola, więc wymagamy rozpoznawalnej sekcji.
     pub fn legacy(path: &Path) -> Option<Self> {
         let bytes = fs::read(path.with_file_name("ustawienia.json")).ok()?;

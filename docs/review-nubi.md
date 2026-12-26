@@ -1,6 +1,6 @@
-# NubiNgine on Windows
+# NubiNGine on Windows
 
-NubiNgine reads Nubi keyboard settings and saves them to onboard memory. Saved settings continue to work on another computer without NubiNgine.
+NubiNGine reads Nubi keyboard settings and saves them to onboard memory. Saved settings continue to work on another computer without NubiNGine.
 
 | Model | USB | Available settings |
 | --- | --- | --- |

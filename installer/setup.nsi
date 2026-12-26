@@ -93,10 +93,10 @@ VIAddVersionKey "LegalCopyright" ""
   "NGineHub und die Integrationen entfernen? Deine Profile und Einstellungen bleiben erhalten." \
   "Supprimer NGineHub et ses intégrations ? Vos profils et paramètres seront conservés."
 !insertmacro Text un.Audio \
-  "Systemowy efekt AudioNgine jest włączony. Jeśli chcesz go usunąć, anuluj i wyłącz efekt w panelu AudioNgine. Kontynuować bez usuwania efektu?" \
-  "A system-wide AudioNgine audio effect is active. To remove it, cancel and disable the effect in AudioNgine. Continue without removing it?" \
-  "Ein systemweiter AudioNgine-Audioeffekt ist aktiv. Zum Entfernen abbrechen und den Effekt in AudioNgine deaktivieren. Ohne Entfernen fortfahren?" \
-  "Un effet audio système de AudioNgine est actif. Pour le retirer, annulez et désactivez-le dans AudioNgine. Continuer sans le retirer ?"
+  "Systemowy efekt AudioNGine jest włączony. Jeśli chcesz go usunąć, anuluj i wyłącz efekt w panelu AudioNGine. Kontynuować bez usuwania efektu?" \
+  "A system-wide AudioNGine audio effect is active. To remove it, cancel and disable the effect in AudioNGine. Continue without removing it?" \
+  "Ein systemweiter AudioNGine-Audioeffekt ist aktiv. Zum Entfernen abbrechen und den Effekt in AudioNGine deaktivieren. Ohne Entfernen fortfahren?" \
+  "Un effet audio système de AudioNGine est actif. Pour le retirer, annulez et désactivez-le dans AudioNGine. Continuer sans le retirer ?"
 !insertmacro Text un.FileError \
   "Nie udało się usunąć wszystkich plików. Zamknij aplikacje korzystające z NGineHub i ponów odinstalowanie." \
   "Could not remove all files. Close applications using NGineHub and run the uninstaller again." \
@@ -295,6 +295,32 @@ Function CleanStage
   RMDir "$Stage"
 FunctionEnd
 
+; Windows przy zapisie istniejącego skrótu zachowuje jego dawną pisownię.
+; Podmieniamy plik dopiero po utworzeniu nowego w tym samym katalogu.
+!macro AppShortcut Link Program
+  ClearErrors
+  GetTempFileName $7 "$SMPROGRAMS\${APP}"
+  IfErrors shortcutError
+  CreateShortcut "$7.lnk" "${Program}"
+  Delete "$7"
+  IfErrors shortcutCleanup
+  System::Call 'kernel32::MoveFileExW(w "$7.lnk", w "${Link}", i 1)i.r0'
+  StrCmp $0 0 shortcutCleanup
+!macroend
+
+; Klucze autostartu w Windows nie rozróżniają wielkości liter.
+; Zmień pisownię tylko wpisu należącego do tej instalacji.
+!macro StartupSpelling Name Command
+  ReadRegStr $0 HKCU "${RUN}" "${Name}"
+  ${If} $0 == '${Command}'
+    ClearErrors
+    DeleteRegValue HKCU "${RUN}" "${Name}"
+    IfErrors registryFailed
+    WriteRegStr HKCU "${RUN}" "${Name}" "$0"
+    IfErrors registryFailed
+  ${EndIf}
+!macroend
+
 Section "NGineHub" SecApp
   SectionIn RO
   ReadRegStr $PreviousVersion HKCU "${UNINSTALL}" "DisplayVersion"
@@ -356,6 +382,12 @@ Section "NGineHub" SecApp
   ; Ostatni zapis rejestru. Nie włączaj autostartu, jeśli nie był włączony,
   ; i nie zmieniaj wpisu innej instalacji ani wersji przenośnej.
   ${If} $PreviousVersion != ""
+    ${VersionCompare} "$PreviousVersion" "0.3.9" $0
+    ${If} $0 == 2
+      !insertmacro StartupSpelling "SteelNGine" '"$INSTDIR\steelngine-engine.exe"'
+      !insertmacro StartupSpelling "AudioNGine" '"$INSTDIR\audiongine-engine.exe" --startup'
+      !insertmacro StartupSpelling "HyperNGine" '"$INSTDIR\hyperngine.exe" --tray'
+    ${EndIf}
     ReadRegStr $0 HKCU "${RUN}" "RazeNGine"
     ${If} $0 == '"$INSTDIR\razer.exe" --tray'
       ClearErrors
@@ -379,35 +411,37 @@ Section "NGineHub" SecApp
 
   ClearErrors
   CreateDirectory "$SMPROGRAMS\${APP}"
-  CreateShortcut "$SMPROGRAMS\${APP}\${APP}.lnk" "$INSTDIR\nginehub.exe"
-  CreateShortcut "$SMPROGRAMS\${APP}\SteelNgine.lnk" "$INSTDIR\steelngine.exe"
-  CreateShortcut "$SMPROGRAMS\${APP}\AudioNgine.lnk" "$INSTDIR\audiongine.exe"
-  CreateShortcut "$SMPROGRAMS\${APP}\HyperNgine.lnk" "$INSTDIR\hyperngine.exe"
-  CreateShortcut "$SMPROGRAMS\${APP}\LogiNGine.lnk" "$INSTDIR\logingine.exe"
-  CreateShortcut "$SMPROGRAMS\${APP}\GigaNgine.lnk" "$INSTDIR\gigangine.exe"
-  CreateShortcut "$SMPROGRAMS\${APP}\GainNgine.lnk" "$INSTDIR\gainngine.exe"
-  CreateShortcut "$SMPROGRAMS\${APP}\RazeNGine.lnk" "$INSTDIR\razengine.exe"
-  CreateShortcut "$SMPROGRAMS\${APP}\NubiNgine.lnk" "$INSTDIR\nubingine.exe"
-  CreateShortcut "$SMPROGRAMS\${APP}\DarkNgine.lnk" "$INSTDIR\darkngine.exe"
-  CreateShortcut "$SMPROGRAMS\${APP}\GeneNgine.lnk" "$INSTDIR\genengine.exe"
-  CreateShortcut "$SMPROGRAMS\${APP}\AsuNgine.lnk" "$INSTDIR\asungine.exe"
-  CreateShortcut "$SMPROGRAMS\${APP}\CorsNgine.lnk" "$INSTDIR\corsngine.exe"
-  CreateShortcut "$SMPROGRAMS\${APP}\LumiNgine.lnk" "$INSTDIR\lumingine.exe"
-  CreateShortcut "$SMPROGRAMS\${APP}\WootNgine.lnk" "$INSTDIR\wootngine.exe"
-  CreateShortcut "$SMPROGRAMS\${APP}\QmkNgine.lnk" "$INSTDIR\qmkngine.exe"
-  CreateShortcut "$SMPROGRAMS\${APP}\RocNgine.lnk" "$INSTDIR\rocngine.exe"
-  CreateShortcut "$SMPROGRAMS\${APP}\EndoNgine.lnk" "$INSTDIR\endongine.exe"
-  CreateShortcut "$SMPROGRAMS\${APP}\CoolNgine.lnk" "$INSTDIR\coolngine.exe"
-  CreateShortcut "$SMPROGRAMS\${APP}\MystNgine.lnk" "$INSTDIR\mystngine.exe"
-  CreateShortcut "$SMPROGRAMS\${APP}\AimNgine.lnk" "$INSTDIR\aimngine.exe"
-  ${If} ${Errors}
-    MessageBox MB_ICONEXCLAMATION "$(LinkError)" /SD IDOK
-  ${Else}
-    ; Remove the old display name only after the new shortcuts were created.
-    Delete "$SMPROGRAMS\${APP}\GainNgnie.lnk"
-    Delete "$SMPROGRAMS\${APP}\LifeNgine.lnk"
-  ${EndIf}
+  !insertmacro AppShortcut "$SMPROGRAMS\${APP}\${APP}.lnk" "$INSTDIR\nginehub.exe"
+  !insertmacro AppShortcut "$SMPROGRAMS\${APP}\SteelNGine.lnk" "$INSTDIR\steelngine.exe"
+  !insertmacro AppShortcut "$SMPROGRAMS\${APP}\AudioNGine.lnk" "$INSTDIR\audiongine.exe"
+  !insertmacro AppShortcut "$SMPROGRAMS\${APP}\HyperNGine.lnk" "$INSTDIR\hyperngine.exe"
+  !insertmacro AppShortcut "$SMPROGRAMS\${APP}\LogiNGine.lnk" "$INSTDIR\logingine.exe"
+  !insertmacro AppShortcut "$SMPROGRAMS\${APP}\GigaNGine.lnk" "$INSTDIR\gigangine.exe"
+  !insertmacro AppShortcut "$SMPROGRAMS\${APP}\GainNGine.lnk" "$INSTDIR\gainngine.exe"
+  !insertmacro AppShortcut "$SMPROGRAMS\${APP}\RazeNGine.lnk" "$INSTDIR\razengine.exe"
+  !insertmacro AppShortcut "$SMPROGRAMS\${APP}\NubiNGine.lnk" "$INSTDIR\nubingine.exe"
+  !insertmacro AppShortcut "$SMPROGRAMS\${APP}\DarkNGine.lnk" "$INSTDIR\darkngine.exe"
+  !insertmacro AppShortcut "$SMPROGRAMS\${APP}\GeneNGine.lnk" "$INSTDIR\genengine.exe"
+  !insertmacro AppShortcut "$SMPROGRAMS\${APP}\AsuNGine.lnk" "$INSTDIR\asungine.exe"
+  !insertmacro AppShortcut "$SMPROGRAMS\${APP}\CorsNGine.lnk" "$INSTDIR\corsngine.exe"
+  !insertmacro AppShortcut "$SMPROGRAMS\${APP}\LumiNGine.lnk" "$INSTDIR\lumingine.exe"
+  !insertmacro AppShortcut "$SMPROGRAMS\${APP}\WootNGine.lnk" "$INSTDIR\wootngine.exe"
+  !insertmacro AppShortcut "$SMPROGRAMS\${APP}\QmkNGine.lnk" "$INSTDIR\qmkngine.exe"
+  !insertmacro AppShortcut "$SMPROGRAMS\${APP}\RocNGine.lnk" "$INSTDIR\rocngine.exe"
+  !insertmacro AppShortcut "$SMPROGRAMS\${APP}\EndoNGine.lnk" "$INSTDIR\endongine.exe"
+  !insertmacro AppShortcut "$SMPROGRAMS\${APP}\CoolNGine.lnk" "$INSTDIR\coolngine.exe"
+  !insertmacro AppShortcut "$SMPROGRAMS\${APP}\MystNGine.lnk" "$INSTDIR\mystngine.exe"
+  !insertmacro AppShortcut "$SMPROGRAMS\${APP}\AimNGine.lnk" "$INSTDIR\aimngine.exe"
+  ; Usuń dawne skróty dopiero po utworzeniu nowych.
+  Delete "$SMPROGRAMS\${APP}\GainNgnie.lnk"
+  Delete "$SMPROGRAMS\${APP}\LifeNgine.lnk"
   Goto done
+
+  shortcutCleanup:
+    Delete "$7.lnk"
+  shortcutError:
+    MessageBox MB_ICONEXCLAMATION "$(LinkError)" /SD IDOK
+    Goto done
 
   registryFailed:
     ${If} $PreviousVersion == ""
@@ -465,8 +499,8 @@ Function un.onInit
   !insertmacro MUI_UNGETLANGUAGE
   !insertmacro Init
   ; Efekty systemowe instaluje użytkownik oddzielnie. Nie modyfikujemy HKLM.
-  ReadRegStr $0 HKLM "SOFTWARE\SteelNgine\Efekt" "Wyjscie"
-  ReadRegStr $1 HKLM "SOFTWARE\SteelNgine\Glos" "Wyjscie"
+  ReadRegStr $0 HKLM "SOFTWARE\SteelNGine\Efekt" "Wyjscie"
+  ReadRegStr $1 HKLM "SOFTWARE\SteelNGine\Glos" "Wyjscie"
   ${If} $0 != ""
   ${OrIf} $1 != ""
     MessageBox MB_YESNO|MB_ICONEXCLAMATION|MB_DEFBUTTON2 "$(un.Audio)" /SD IDNO IDYES +3
@@ -495,36 +529,36 @@ Section "Uninstall"
     SetErrorLevel 2
     Abort "$(un.FileError)"
   ${EndIf}
-  !insertmacro RemoveAutostart "SteelNgine" '"$INSTDIR\steelngine-engine.exe"'
-  !insertmacro RemoveAutostart "AudioNgine" '"$INSTDIR\audiongine-engine.exe" --startup'
+  !insertmacro RemoveAutostart "SteelNGine" '"$INSTDIR\steelngine-engine.exe"'
+  !insertmacro RemoveAutostart "AudioNGine" '"$INSTDIR\audiongine-engine.exe" --startup'
   !insertmacro RemoveAutostart "LogiNGine" '"$INSTDIR\logingine-engine.exe"'
   !insertmacro RemoveAutostart "LifeNgine" '"$INSTDIR\lifengine-engine.exe"'
-  !insertmacro RemoveAutostart "HyperNgine" '"$INSTDIR\hyperngine.exe" --tray'
+  !insertmacro RemoveAutostart "HyperNGine" '"$INSTDIR\hyperngine.exe" --tray'
   !insertmacro RemoveAutostart "${APP}" '"$INSTDIR\nginehub.exe" --tray'
   DeleteRegKey HKCU "Software\Classes\AppUserModelId\${APP}"
   !insertmacro RemoveAutostart "RazeNGine" '"$INSTDIR\razengine.exe" --tray'
   Delete "$SMPROGRAMS\${APP}\RazeNGine.lnk"
-  Delete "$SMPROGRAMS\${APP}\NubiNgine.lnk"
-  Delete "$SMPROGRAMS\${APP}\DarkNgine.lnk"
-  Delete "$SMPROGRAMS\${APP}\GeneNgine.lnk"
-  Delete "$SMPROGRAMS\${APP}\AsuNgine.lnk"
-  Delete "$SMPROGRAMS\${APP}\CorsNgine.lnk"
-  Delete "$SMPROGRAMS\${APP}\LumiNgine.lnk"
-  Delete "$SMPROGRAMS\${APP}\WootNgine.lnk"
-  Delete "$SMPROGRAMS\${APP}\QmkNgine.lnk"
-  Delete "$SMPROGRAMS\${APP}\RocNgine.lnk"
-  Delete "$SMPROGRAMS\${APP}\EndoNgine.lnk"
-  Delete "$SMPROGRAMS\${APP}\CoolNgine.lnk"
-  Delete "$SMPROGRAMS\${APP}\MystNgine.lnk"
-  Delete "$SMPROGRAMS\${APP}\AimNgine.lnk"
+  Delete "$SMPROGRAMS\${APP}\NubiNGine.lnk"
+  Delete "$SMPROGRAMS\${APP}\DarkNGine.lnk"
+  Delete "$SMPROGRAMS\${APP}\GeneNGine.lnk"
+  Delete "$SMPROGRAMS\${APP}\AsuNGine.lnk"
+  Delete "$SMPROGRAMS\${APP}\CorsNGine.lnk"
+  Delete "$SMPROGRAMS\${APP}\LumiNGine.lnk"
+  Delete "$SMPROGRAMS\${APP}\WootNGine.lnk"
+  Delete "$SMPROGRAMS\${APP}\QmkNGine.lnk"
+  Delete "$SMPROGRAMS\${APP}\RocNGine.lnk"
+  Delete "$SMPROGRAMS\${APP}\EndoNGine.lnk"
+  Delete "$SMPROGRAMS\${APP}\CoolNGine.lnk"
+  Delete "$SMPROGRAMS\${APP}\MystNGine.lnk"
+  Delete "$SMPROGRAMS\${APP}\AimNGine.lnk"
   Delete "$SMPROGRAMS\${APP}\${APP}.lnk"
-  Delete "$SMPROGRAMS\${APP}\SteelNgine.lnk"
-  Delete "$SMPROGRAMS\${APP}\AudioNgine.lnk"
+  Delete "$SMPROGRAMS\${APP}\SteelNGine.lnk"
+  Delete "$SMPROGRAMS\${APP}\AudioNGine.lnk"
   Delete "$SMPROGRAMS\${APP}\LogiNGine.lnk"
   Delete "$SMPROGRAMS\${APP}\LifeNgine.lnk"
-  Delete "$SMPROGRAMS\${APP}\HyperNgine.lnk"
-  Delete "$SMPROGRAMS\${APP}\GigaNgine.lnk"
-  Delete "$SMPROGRAMS\${APP}\GainNgine.lnk"
+  Delete "$SMPROGRAMS\${APP}\HyperNGine.lnk"
+  Delete "$SMPROGRAMS\${APP}\GigaNGine.lnk"
+  Delete "$SMPROGRAMS\${APP}\GainNGine.lnk"
   Delete "$SMPROGRAMS\${APP}\GainNgnie.lnk"
   RMDir "$SMPROGRAMS\${APP}"
   Delete "$DESKTOP\${APP}.lnk"

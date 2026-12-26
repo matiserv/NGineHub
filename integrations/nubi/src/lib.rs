@@ -1,4 +1,4 @@
-//! NubiNgine: klawiatury Nubi. Ustawienia trafiają do pamięci klawiatury.
+//! NubiNGine: klawiatury Nubi. Ustawienia trafiają do pamięci klawiatury.
 
 mod catalog;
 
@@ -25,7 +25,7 @@ use ngine_ui::{
 
 pub const INTEGRATION: Integration = Integration {
     id: "nubi",
-    name: "NubiNgine",
+    name: "NubiNGine",
     vendor: "Nubi",
     icon: Icon::Keyboard,
     accent: Badge::Nubi.accent(),

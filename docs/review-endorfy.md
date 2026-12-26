@@ -1,6 +1,6 @@
-# EndoNgine on Windows
+# EndoNGine on Windows
 
-EndoNgine communicates with Endorfy keyboards and mice, formerly SPC Gear, without manufacturer software. Settings are written to the device's onboard memory. The full list with USB IDs is in the [catalog](../integrations/endorfy/src/catalog.rs), the keyboard protocol is in [evision.rs](../integrations/endorfy/src/evision.rs), and the mouse protocol is in [compx.rs](../core/runtime/src/protocols/compx.rs).
+EndoNGine communicates with Endorfy keyboards and mice, formerly SPC Gear, without manufacturer software. Settings are written to the device's onboard memory. The full list with USB IDs is in the [catalog](../integrations/endorfy/src/catalog.rs), the keyboard protocol is in [evision.rs](../integrations/endorfy/src/evision.rs), and the mouse protocol is in [compx.rs](../core/runtime/src/protocols/compx.rs).
 
 **We have no hardware test results for these models.** Tests check the documented protocol bytes on simulated devices.
 

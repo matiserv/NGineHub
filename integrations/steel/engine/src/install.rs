@@ -23,7 +23,7 @@ const LIBRARY: &str = "steelngine_effect.dll";
 const DEVICES: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio";
 const AUDIO: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Audio";
 const CLASSES: &str = r"SOFTWARE\Classes";
-const OWN: &str = r"SOFTWARE\SteelNgine";
+const OWN: &str = r"SOFTWARE\SteelNGine";
 /// Zwykłe przetwarzanie dźwięku, w odróżnieniu od „surowego”.
 const DEFAULT_MODE: &str = "{C18E2F7E-933D-4965-B7D1-1EEF228D2AF3}";
 const UNSIGNED: &str = "DisableProtectedAudioDG";
@@ -316,7 +316,7 @@ fn plug_in(registry: &Registry, role: Role, device: &str, library: &Path) -> Res
 
     let effect = effect_key(role);
     registry.set_text(&effect, "FriendlyName", role.name())?;
-    registry.set_text(&effect, "Copyright", "SteelNgine")?;
+    registry.set_text(&effect, "Copyright", "SteelNGine")?;
     let numbers = [
         ("MajorVersion", 1),
         ("MinorVersion", 0),
@@ -389,7 +389,7 @@ fn unplug(registry: &Registry, role: Role) -> Result<bool> {
 
 fn program_folder() -> PathBuf {
     let root = env::var_os("ProgramFiles").unwrap_or_else(|| r"C:\Program Files".into());
-    PathBuf::from(root).join("SteelNgine")
+    PathBuf::from(root).join("SteelNGine")
 }
 
 fn system_tool(program: &str) -> Result<PathBuf> {
@@ -540,7 +540,7 @@ pub fn run(args: &[&str]) -> Result<()> {
     };
     if let Err(error) = &result {
         let text = HSTRING::from(format!("Nie udało się: {error:#}."));
-        unsafe { MessageBoxW(None, &text, w!("AudioNgine"), MB_OK | MB_ICONERROR) };
+        unsafe { MessageBoxW(None, &text, w!("AudioNGine"), MB_OK | MB_ICONERROR) };
     }
     result
 }
@@ -560,7 +560,7 @@ mod tests {
 
     impl Copy {
         fn new(name: &str) -> Self {
-            let base = format!(r"Software\SteelNgine-test-{name}-{}\", std::process::id());
+            let base = format!(r"Software\SteelNGine-test-{name}-{}\", std::process::id());
             Self(Registry {
                 root: HKEY_CURRENT_USER,
                 base,

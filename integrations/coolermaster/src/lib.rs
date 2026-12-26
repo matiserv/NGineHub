@@ -1,4 +1,4 @@
-//! CoolNgine: klawiatury, myszy, podkładki i kontrolery świateł Cooler Master.
+//! CoolNGine: klawiatury, myszy, podkładki i kontrolery świateł Cooler Master.
 //! Wszystko świeci przez OpenRGB. Własnych poleceń ta integracja nie wysyła.
 
 mod detect;
@@ -23,7 +23,7 @@ const DEVICES: Hardware = Hardware {
 
 pub const INTEGRATION: Integration = Integration {
     id: "coolermaster",
-    name: "CoolNgine",
+    name: "CoolNGine",
     vendor: "Cooler Master",
     icon: Icon::Dial,
     accent: 0xa678f0,

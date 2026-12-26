@@ -1,6 +1,6 @@
 # Keyboards on the SONiX platform
 
-[NubiNgine](../review-nubi.md) and some keyboards in [DarkNgine](../review-dark.md) use this protocol. The code is in [sonix.rs](../../core/runtime/src/protocols/sonix.rs).
+[NubiNGine](../review-nubi.md) and some keyboards in [DarkNGine](../review-dark.md) use this protocol. The code is in [sonix.rs](../../core/runtime/src/protocols/sonix.rs).
 
 The description was created from the public configurator scripts at [web.nubi.gg](https://web.nubi.gg) and [app.darkproject.eu](https://app.darkproject.eu). We did not test it on a physical keyboard.
 

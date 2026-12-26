@@ -1,6 +1,6 @@
-# QmkNgine on Windows
+# QmkNGine on Windows
 
-QmkNgine supports QMK firmware keyboards that communicate via Vial or VIA. There is no model list. The keyboard reports its capabilities itself.
+QmkNGine supports QMK firmware keyboards that communicate via Vial or VIA. There is no model list. The keyboard reports its capabilities itself.
 
 **These models still need hardware testing.** We check the documented protocol bytes on simulated keyboards. The protocol is described at [qmk.md](protocols/qmk.md).
 
@@ -20,7 +20,7 @@ Settings are stored in the keyboard's onboard memory. Live colors only go to the
 
 - The keyboard must have the HID collection `FF60`, `61`. The app checks this in Windows descriptions without opening devices.
 - Other devices also have such a collection. When the page is opened, the keyboard receives only read requests, and the device disappears from the list if it does not answer correctly.
-- Keyboards already managed by NubiNgine, DarkNgine, or GeneNgine remain with them. The detector also skips USB vendor IDs that already have dedicated integrations.
+- Keyboards already managed by NubiNGine, DarkNGine, or GeneNGine remain with them. The detector also skips USB vendor IDs that already have dedicated integrations.
 - A marker in the serial number lets Vial devices join Shared RGB immediately. VIA keyboards join after opening their device page for the first time, when the hub can check for LEDs.
 
 ## Keys

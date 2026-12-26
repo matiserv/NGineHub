@@ -1,6 +1,6 @@
-# CoolNgine on Windows
+# CoolNGine on Windows
 
-CoolNgine recognizes Cooler Master hardware by USB ID and illuminates it through a [private OpenRGB session](rgb.md). CoolNgine issues no direct device commands.
+CoolNGine recognizes Cooler Master hardware by USB ID and illuminates it through a [private OpenRGB session](rgb.md). CoolNGine issues no direct device commands.
 
 **These models still need hardware testing.** Support is based on the OpenRGB 1.1 source, and testing does not require connected devices.
 

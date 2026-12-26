@@ -1,4 +1,4 @@
-//! GeneNgine: sprzęt Genesis. Ustawienia trafiają do pamięci urządzenia.
+//! GeneNGine: sprzęt Genesis. Ustawienia trafiają do pamięci urządzenia.
 
 mod catalog;
 mod protocols;
@@ -31,7 +31,7 @@ use protocols::{
 
 pub const INTEGRATION: Integration = Integration {
     id: "genesis",
-    name: "GeneNgine",
+    name: "GeneNGine",
     vendor: "Genesis",
     icon: Icon::Mouse,
     accent: Badge::Gene.accent(),

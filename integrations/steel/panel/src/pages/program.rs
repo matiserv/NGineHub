@@ -11,7 +11,7 @@ use crate::widgets::*;
 pub fn page(panel: &Panel, cx: &mut Cx) -> AnyElement {
     column()
         .gap_4()
-        .child(heading("SteelNgine", ngine_core::t!("steel.program.intro")))
+        .child(heading("SteelNGine", ngine_core::t!("steel.program.intro")))
         .child(
             card(ngine_core::t!("steel.program.engine"))
                 .child(hint(ngine_core::t!("steel.program.background")))

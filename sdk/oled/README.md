@@ -1,6 +1,6 @@
 # NGineHub OLED SDK
 
-Display a match result, compilation progress, or your own drawing temporarily. The app passes the content to the local SteelNgine engine. The engine handles the device and returns to the normal view after the set time.
+Display a match result, compilation progress, or your own drawing temporarily. The app passes the content to the local SteelNGine engine. The engine handles the device and returns to the normal view after the set time.
 
 CPython 3.11 or newer is sufficient. The client uses the built-in Windows `_winapi` module. Drawing and offline testing also work outside of Windows. No packages need to be installed via pip.
 
@@ -13,7 +13,7 @@ python demo.py --progress 75
 python demo.py --text "Build complete"
 ```
 
-Without `--screen` the example shows a bar or text in the terminal. SteelNgine handles the font and scrolling on the device.
+Without `--screen` the example shows a bar or text in the terminal. SteelNGine handles the font and scrolling on the device.
 
 ## First text on the device
 
@@ -74,7 +74,7 @@ Calls are synchronous. In an application with a user interface, use a worker thr
 
 | `OLEDError.code` | What to check |
 |---|---|
-| `unavailable` | Check if SteelNgine is running and if at least one screen has SDK support enabled. |
+| `unavailable` | Check if SteelNGine is running and if at least one screen has SDK support enabled. |
 | `unknown_screen` | Re-fetch the screen list after changing the device or permissions. |
 | `timeout` | Try again after a short break. |
 | `invalid_frame`, `invalid_text`, `invalid_ttl` | Check dimensions, text characters, and visibility time. |

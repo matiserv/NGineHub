@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
-  <title>LumiNgine</title>
+  <title>LumiNGine</title>
   <path d="M15 19h130l37 37v112a5 5 0 0 1-5 5H47l-37-37V24a5 5 0 0 1 5-5Z" fill="#201311" stroke="#a64e2b" stroke-width="3" stroke-linejoin="round"/>
   <g transform="translate(37 37) scale(3.6875)"><g fill="#ff6b2c"><circle cx="16" cy="12" r="10"/><rect x="11" y="20" width="10" height="4"/><rect x="11" y="25.5" width="10" height="4"/></g></g>
 </svg>

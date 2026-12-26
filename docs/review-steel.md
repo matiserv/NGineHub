@@ -1,4 +1,4 @@
-# SteelNgine — overview and verification
+# SteelNGine — overview and verification
 
 The [integration catalog](../integrations/steel/README.md#devices) includes 179 names: 56 headsets, 71 mice, 37 keyboards, 11 mouse pads, 2 microphones, and 2 speaker sets. Separate receivers, wired versions, and hardware revisions may have different USB identifiers. The original project reported hardware tests with Arctis Nova Pro Wireless, Rival 5 and Apex 7 TKL. No commands were sent to the devices during this review.
 

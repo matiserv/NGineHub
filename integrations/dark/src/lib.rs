@@ -1,4 +1,4 @@
-//! DarkNgine: klawiatury i myszy Dark Project. Ustawienia trafiają do pamięci
+//! DarkNGine: klawiatury i myszy Dark Project. Ustawienia trafiają do pamięci
 //! urządzenia. Numerów USB słuchawek producent nie publikuje.
 
 mod catalog;
@@ -40,7 +40,7 @@ use protocols::{
 
 pub const INTEGRATION: Integration = Integration {
     id: "dark",
-    name: "DarkNgine",
+    name: "DarkNGine",
     vendor: "Dark Project",
     icon: Icon::Keyboard,
     accent: Badge::Dark.accent(),

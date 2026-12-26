@@ -1,6 +1,6 @@
-# LumiNgine on Windows
+# LumiNGine on Windows
 
-LumiNgine controls lights and strips on your home network, including WLED, E1.31, Govee, Nanoleaf, and Philips Hue. It only communicates with devices the user has added, without using manufacturer clouds.
+LumiNGine controls lights and strips on your home network, including WLED, E1.31, Govee, Nanoleaf, and Philips Hue. It only communicates with devices the user has added, without using manufacturer clouds.
 
 **These models still need hardware testing.** Tests check documented packet formats using sockets on a single computer.
 
@@ -35,7 +35,7 @@ The page provides the reason from the last attempt and advises what to do. A suc
 | No response | prompt to check power or re-search |
 | Bridge or panels do not accept key | "Connect" button on the light, and the bridge remains in the list |
 | Hue zone removed | prompt to remove it from the app |
-| Another program controls Hue zone | prompt to stop sync in that app. LumiNgine retries at most once every two minutes |
+| Another program controls Hue zone | prompt to stop sync in that app. LumiNGine retries at most once every two minutes |
 
 E1.31 sends no acknowledgments. For WLED and single-color Govee lights, the hub can detect a lost connection only when reconnecting.
 

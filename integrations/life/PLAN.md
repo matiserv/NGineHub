@@ -1,6 +1,6 @@
 # LogiNGine implementation plan
 
-This is the approved plan from 12/25/2026 for a G HUB replacement in Rust and GPUI, with progress notes. LogiNGine is part of the SteelNgine and HyperNgine family. The [README](README.md) tracks hardware test coverage.
+This is the approved plan from 12/25/2026 for a G HUB replacement in Rust and GPUI, with progress notes. LogiNGine is part of the SteelNGine and HyperNGine family. The [README](README.md) tracks hardware test coverage.
 
 ## 1. Decisions
 
@@ -10,7 +10,7 @@ This is the approved plan from 12/25/2026 for a G HUB replacement in Rust and GP
 | G HUB | only the force feedback (FFB) driver remains; the rest of G HUB does not run in the background |
 | Add-ons | live preview and FFB tests, telemetry LEDs, automatic game profiles, macros |
 | Games | Assetto Corsa, Assetto Corsa EVO, Euro Truck Simulator 2, others via standard profile |
-| Appearance | SteelNgine colors, fonts, and controls |
+| Appearance | SteelNGine colors, fonts, and controls |
 
 ## 2. Research Findings
 
@@ -92,8 +92,8 @@ keys and macros                logingine (GPUI window) ◄──► engine
 - **Window** can be closed while the engine continues to run.
 - **ETS2 Plugin** is a small library that the game loads through the official telemetry SDK.
 
-From SteelNgine, we take controls, icons, text fields, window communication with the engine, auto-start,
-tray, and macro playback. The plan originally called for a separate project, leaving SteelNgine untouched.
+From SteelNGine, we take controls, icons, text fields, window communication with the engine, auto-start,
+tray, and macro playback. The plan originally called for a separate project, leaving SteelNGine untouched.
 
 Safety rule: when the game is running, the engine only changes the range and lights. It does not touch forces,
 to avoid overwriting what the game sends. We do not inject anything into game processes.

@@ -48,7 +48,7 @@ impl Status {
             None => ngine_core::t!("steel.tray.offline").into(),
         };
         let mut text = if crate::audio() {
-            String::from("AudioNgine")
+            String::from("AudioNGine")
         } else {
             ngine_core::t!("steel.tray.headset")
         };
@@ -119,14 +119,18 @@ pub fn run(inbox: Receiver<Status>, events: Sender<Event>, done: Receiver<()>) -
     unsafe {
         let class = WNDCLASSW {
             lpfnWndProc: Some(window),
-            lpszClassName: w!("SteelNgineSilnik"),
+            lpszClassName: w!("SteelNGineSilnik"),
             ..Default::default()
         };
         RegisterClassW(&class);
         CreateWindowExW(
             WINDOW_EX_STYLE(0),
-            w!("SteelNgineSilnik"),
-            w!("SteelNgine"),
+            w!("SteelNGineSilnik"),
+            if crate::audio() {
+                w!("AudioNGine")
+            } else {
+                w!("SteelNGine")
+            },
             WINDOW_STYLE(0),
             0,
             0,
@@ -213,9 +217,9 @@ impl Tray {
             .with_menu_on_left_click(false)
             .with_icon(image(Status::default())?)
             .with_tooltip(if crate::audio() {
-                "AudioNgine"
+                "AudioNGine"
             } else {
-                "SteelNgine"
+                "SteelNGine"
             })
             .build()?;
         Ok(Self {

@@ -1,6 +1,6 @@
-# GeneNgine on Windows
+# GeneNGine on Windows
 
-GeneNgine saves settings to Genesis mouse and keyboard memory. Support for headsets, microphones and some other models is limited to detection.
+GeneNGine saves settings to Genesis mouse and keyboard memory. Support for headsets, microphones and some other models is limited to detection.
 
 | Device | USB | Settings | Readback |
 | --- | --- | --- | --- |

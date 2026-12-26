@@ -1,4 +1,4 @@
-//! QmkNgine: klawiatury z QMK, które rozmawiają przez VIA albo Vial. Modelu nie
+//! QmkNGine: klawiatury z QMK, które rozmawiają przez VIA albo Vial. Modelu nie
 //! ma na żadnej liście, więc klawiatura sama mówi, co potrafi.
 
 mod actions;
@@ -28,7 +28,7 @@ use board::{Board, Knowledge};
 
 pub const INTEGRATION: Integration = Integration {
     id: "via",
-    name: "QmkNgine",
+    name: "QmkNGine",
     vendor: "QMK, VIA, Vial",
     icon: Icon::Keyboard,
     accent: 0x5fb3ff,

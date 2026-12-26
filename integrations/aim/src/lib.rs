@@ -1,4 +1,4 @@
-//! AimNgine: myszy Lamzu, Pulsar i Endgame Gear. Ustawienia trafiają do
+//! AimNGine: myszy Lamzu, Pulsar i Endgame Gear. Ustawienia trafiają do
 //! pamięci urządzenia.
 
 mod catalog;
@@ -28,7 +28,7 @@ use protocols::{
 
 pub const INTEGRATION: Integration = Integration {
     id: "aim",
-    name: "AimNgine",
+    name: "AimNGine",
     vendor: "Lamzu, Pulsar, Endgame Gear",
     icon: Icon::Mouse,
     accent: 0xb6e35a,

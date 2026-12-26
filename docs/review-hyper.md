@@ -1,4 +1,4 @@
-# HyperNgine — overview and verification
+# HyperNGine — overview and verification
 
 The catalog includes **65 variants and 57 names**. Several versions of the same model use different controllers or depend on firmware versions. The original project reported testing on a physical QuadCast 2. The following checks were performed without sending commands to the hardware.
 

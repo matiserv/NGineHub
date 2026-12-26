@@ -23,7 +23,7 @@ pub const RATES: [u16; 4] = [125, 250, 500, 1000];
 /// Przedrostek wartości z `Notes`, na przykład `kept.Colour(1)=16711680`.
 const KEPT: &str = "kept.";
 
-/// Panel w NGineHub i samodzielny HyperNgine używają tych samych ustawień.
+/// Panel w NGineHub i samodzielny HyperNGine używają tych samych ustawień.
 fn sibling(name: &str) -> Option<PathBuf> {
     Some(std::env::current_exe().ok()?.with_file_name(name))
 }
@@ -201,7 +201,7 @@ fn read(settings: &mut Settings, key: &str, value: &str) {
 }
 
 pub const STARTUP: ngine_core::startup::Startup =
-    ngine_core::startup::Startup::new("HyperNgine", "hyperngine.exe", " --tray");
+    ngine_core::startup::Startup::new("HyperNGine", "hyperngine.exe", " --tray");
 
 #[cfg(test)]
 mod tests {

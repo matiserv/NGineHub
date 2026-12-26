@@ -1,4 +1,4 @@
-//! EndoNgine: klawiatury i myszy Endorfy, dawniej SPC Gear. Ustawienia trafiają
+//! EndoNGine: klawiatury i myszy Endorfy, dawniej SPC Gear. Ustawienia trafiają
 //! do pamięci urządzenia.
 
 mod catalog;
@@ -24,7 +24,7 @@ use ngine_ui::{
 
 pub const INTEGRATION: Integration = Integration {
     id: "endorfy",
-    name: "EndoNgine",
+    name: "EndoNGine",
     vendor: "Endorfy, SPC Gear",
     icon: Icon::Mouse,
     accent: 0xe9e4d8,

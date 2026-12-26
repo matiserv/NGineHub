@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
-  <title>SteelNgine</title>
+  <title>SteelNGine</title>
   <path d="M15 19h130l37 37v112a5 5 0 0 1-5 5H47l-37-37V24a5 5 0 0 1 5-5Z" fill="#201311" stroke="#a64e2b" stroke-width="3" stroke-linejoin="round"/>
   <g transform="translate(37 37) scale(3.6875)"><g fill="#ff6b2c"><polygon fill-rule="evenodd" points="30,3 24,9 10,9 10,13 23,13 28,18 28,23 22,29 2,29 8,23 21,23 21,19 9,19 3,13 3,9 9,3"/></g></g>
 </svg>

@@ -179,7 +179,7 @@
   "oled.align.left": "Links",
   "oled.align.center": "Mitte",
   "oled.align.right": "Rechts",
-  "oled.item.mic_hint": "Der Pegel erscheint, wenn SteelNgine das Mikrofon ans virtuelle Kabel oder zum Mithören weiterleitet.",
+  "oled.item.mic_hint": "Der Pegel erscheint, wenn SteelNGine das Mikrofon ans virtuelle Kabel oder zum Mithören weiterleitet.",
   "oled.item.source": "Datenquelle",
   "oled.time.seconds": "Sekunden",
   "oled.time.twelve": "12-Stunden-Uhr",

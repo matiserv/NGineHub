@@ -2,7 +2,7 @@
 
 ## When lighting starts
 
-This applies to GigaNgine, GainNgine, RazeNGine, AsuNgine, MystNgine, and CoolNgine. Model and telemetry reading works without OpenRGB. Lights connect automatically after the first scan if the brand's hardware is detected. Each brand is a separate detector family and a separate session. No clicking is needed, and the device page looks the same as in other integrations.
+This applies to GigaNGine, GainNGine, RazeNGine, AsuNGine, MystNGine, and CoolNGine. Model and telemetry reading works without OpenRGB. Lights connect automatically after the first scan if the brand's hardware is detected. Each brand is a separate detector family and a separate session. No clicking is needed, and the device page looks the same as in other integrations.
 
 NGineHub ships with **OpenRGB 1.1, build `8e16de2`**. Keep the entire release directory together. The app launches only its verified copy. It never uses the system search path, an external SDK server or a newer release downloaded at startup.
 
@@ -51,7 +51,7 @@ Choose **Apply lengths** to update the private server. The hub checks the contro
 
 ## Built-in effects
 
-GigaNgine, GainNgine, MystNgine, and CoolNgine also show effects running within the controller itself. The client uses [SDK version 5](https://codeberg.org/OpenRGB/OpenRGB/src/tag/release_1.1/Documentation/OpenRGBSDK.md). Brightness and mode saving have existed since version 3. Version 6 changes device numbering, so the hub does not negotiate it.
+GigaNGine, GainNGine, MystNGine, and CoolNGine also show effects running within the controller itself. The client uses [SDK version 5](https://codeberg.org/OpenRGB/OpenRGB/src/tag/release_1.1/Documentation/OpenRGBSDK.md). Brightness and mode saving have existed since version 3. Version 6 changes device numbering, so the hub does not negotiate it.
 
 1. The hub searches for a controller with the same manufacturer, name, location, type, and number of LEDs. Two identical descriptions block the save.
 2. If the effect differs, it sends `UPDATEMODE`. Values are clipped to the range from the description because the server rejects others without a message. Effects using the LED buffer also receive `UPDATELEDS`.
@@ -66,7 +66,7 @@ Animations and effect changes share a lock so a save cannot persist a stray fram
 
 ## Optional PawnIO installation
 
-[PawnIO](https://pawnio.eu/) is an optional Windows kernel driver. It is not needed for reading NVIDIA telemetry or for controlling via HID USB. It may be needed for SMBus on older boards. GigaNgine skips this proposal upon recognizing the USB RGB Fusion controller. No result may also indicate an unsupported model.
+[PawnIO](https://pawnio.eu/) is an optional Windows kernel driver. It is not needed for reading NVIDIA telemetry or for controlling via HID USB. It may be needed for SMBus on older boards. GigaNGine skips this proposal upon recognizing the USB RGB Fusion controller. No result may also indicate an unsupported model.
 
 - Consent applies to one attempt. **Not now** and Escape close the window. Only **I agree, install** starts the download from [official release 2.2.0](https://github.com/namazso/PawnIO.Setup/releases/tag/2.2.0).
 - [Windows Module](../core/runtime/src/openrgb/pawnio.rs) checks size, SHA-256, and Authenticode signature. The UAC installer runs automatically after acceptance. The hub checks the exit code and driver registration. It does not remove the driver upon application uninstallation.

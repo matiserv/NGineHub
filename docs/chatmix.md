@@ -1,8 +1,8 @@
 # ChatMix v1 for shortcuts and dials
 
-The MIT license covers the Python and CLI clients, protocol, transport and this guide. Find the full license at the top of `chatmix.py`. The mixer implementation in the AudioNgine engine remains under MPL-2.0.
+The MIT license covers the Python and CLI clients, protocol, transport and this guide. Find the full license at the top of `chatmix.py`. The mixer implementation in the AudioNGine engine remains under MPL-2.0.
 
-In NGineHub, enable **Audio → Audio module**, then choose **Mixer → Slider** and assign apps to the Game and Chat channels. Run `ngine-chatmix.exe` from the hub folder on the same PC. The client connects to a running AudioNgine engine. It does not start the engine, enable audio or change the dial mode.
+In NGineHub, enable **Audio → Audio module**, then choose **Mixer → Slider** and assign apps to the Game and Chat channels. Run `ngine-chatmix.exe` from the hub folder on the same PC. The client connects to a running AudioNGine engine. It does not start the engine, enable audio or change the dial mode.
 
 ```powershell
 .\ngine-chatmix.exe get
@@ -77,6 +77,6 @@ An error reply may contain `null` in `state`. The client receives only current C
 
 ## Rust and Windows integrations
 
-In Rust, call `ngine_core::chatmix::call(ngine_core::chatmix::Request::Step { delta: 2 })` outside the GUI and audio threads. Client and provider share the [types and transport](../core/runtime/src/chatmix.rs). The [AudioNgine adapter](../integrations/steel/engine/src/chatmix.rs) changes only the balance on the engine’s main queue.
+In Rust, call `ngine_core::chatmix::call(ngine_core::chatmix::Request::Step { delta: 2 })` outside the GUI and audio threads. Client and provider share the [types and transport](../core/runtime/src/chatmix.rs). The [AudioNGine adapter](../integrations/steel/engine/src/chatmix.rs) changes only the balance on the engine’s main queue.
 
 The local pipe name `\\.\pipe\nginehub-chatmix-v1` determines the protocol version. Within a Windows session, the server handles one command per connection. Within 300 ms of connecting, send one JSON line terminated by LF. Read one reply line, acknowledge it with an empty LF line and close the pipe. Open a new connection for the next command. `stream` handles this cycle automatically.

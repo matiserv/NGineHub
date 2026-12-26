@@ -1,6 +1,6 @@
-# RocNgine on Windows
+# RocNGine on Windows
 
-RocNgine communicates with ROCCAT and Turtle Beach devices without Swarm and Swarm II. Most models use HID feature reports, where the first byte is the command number. Kone Pro Air, Kain 200, and Stealth 600 have separate protocols.
+RocNGine communicates with ROCCAT and Turtle Beach devices without Swarm and Swarm II. Most models use HID feature reports, where the first byte is the command number. Kone Pro Air, Kain 200, and Stealth 600 have separate protocols.
 
 **These models still need hardware testing.** Tests check the documented protocol bytes on simulated devices. For Kova, Tyon, Kone EMP, Kain 120, and Kone AIMO Remastered, tests use profiles recorded from actual mice.
 

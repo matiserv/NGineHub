@@ -1,4 +1,4 @@
-//! GigaNgine identyfikuje kontrolery po danych OpenRGB. Wykrycie płyty
+//! GigaNGine identyfikuje kontrolery po danych OpenRGB. Wykrycie płyty
 //! w Windows samo w sobie nie jest podstawą do wysyłania komend podświetlenia.
 
 use ngine_core::{

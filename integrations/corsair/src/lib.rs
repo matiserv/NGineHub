@@ -1,4 +1,4 @@
-//! CorsNgine: peryferia Corsaira. Rozmawia z nimi bez iCUE, a gdy iCUE
+//! CorsNGine: peryferia Corsaira. Rozmawia z nimi bez iCUE, a gdy iCUE
 //! działa, niczego nie wysyła.
 
 mod art;
@@ -34,7 +34,7 @@ use protocols::{
 
 pub const INTEGRATION: Integration = Integration {
     id: "corsair",
-    name: "CorsNgine",
+    name: "CorsNGine",
     vendor: "Corsair",
     icon: Icon::Mouse,
     accent: Badge::Cors.accent(),

@@ -278,7 +278,7 @@
   "steel.tray.charging": " (charging)",
   "steel.tray.connected": "connected",
   "steel.tray.offline": "disconnected",
-  "steel.tray.headset": "SteelNgine\nHeadset — {headset}",
+  "steel.tray.headset": "SteelNGine\nHeadset — {headset}",
   "steel.tray.mouse": "\nMouse — {}",
   "steel.tray.muted": "\nMic muted in app",
   "steel.tray.hard_mute": "\nHeadset mic muted",

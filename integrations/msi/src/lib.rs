@@ -1,4 +1,4 @@
-//! MystNgine: płyty główne, karty graficzne i akcesoria MSI z Mystic Light.
+//! MystNGine: płyty główne, karty graficzne i akcesoria MSI z Mystic Light.
 //! Wszystko świeci przez OpenRGB. Własnych poleceń ta integracja nie wysyła.
 
 mod detect;
@@ -23,7 +23,7 @@ const DEVICES: Hardware = Hardware {
 
 pub const INTEGRATION: Integration = Integration {
     id: "msi",
-    name: "MystNgine",
+    name: "MystNGine",
     vendor: "MSI",
     icon: Icon::Bars,
     accent: 0xff4b4b,

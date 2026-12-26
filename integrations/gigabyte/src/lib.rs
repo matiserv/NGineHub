@@ -24,7 +24,7 @@ const DEVICES: Hardware = Hardware {
 
 pub const INTEGRATION: Integration = Integration {
     id: "gigabyte",
-    name: "GigaNgine",
+    name: "GigaNGine",
     vendor: "GIGABYTE · AORUS",
     icon: Icon::Screen,
     accent: ngine_core::badge::Badge::Giga.accent(),

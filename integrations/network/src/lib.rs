@@ -1,4 +1,4 @@
-//! LumiNgine: lampy i paski w sieci domowej. Hue, Govee, Nanoleaf, WLED
+//! LumiNGine: lampy i paski w sieci domowej. Hue, Govee, Nanoleaf, WLED
 //! i E1.31. Program rozmawia tylko z lampami, które użytkownik dodał.
 
 mod config;
@@ -35,7 +35,7 @@ use trouble::Trouble;
 
 pub const INTEGRATION: Integration = Integration {
     id: "network",
-    name: "LumiNgine",
+    name: "LumiNGine",
     vendor: "Hue, Govee, Nanoleaf, WLED, E1.31",
     icon: Icon::Lamp,
     accent: 0xffc857,

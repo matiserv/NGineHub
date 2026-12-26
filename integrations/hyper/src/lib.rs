@@ -54,7 +54,7 @@ pub enum Event {
 
 pub const INTEGRATION: Integration = Integration {
     id: "hyperngine",
-    name: "HyperNgine",
+    name: "HyperNGine",
     vendor: "HyperX",
     description: || ngine_core::t!("hyper.summary"),
     icon: Icon::Mic,

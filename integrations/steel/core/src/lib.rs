@@ -209,7 +209,7 @@ pub enum Panel {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Command {
     Config(Box<Config>),
-    /// AudioNgine requests the physical ChatMix dial only while it is selected.
+    /// AudioNGine requests the physical ChatMix dial only while it is selected.
     MonitorDial,
     SelectMouse(String),
     /// Odczyt albo zapis ustawień jednego egzemplarza.
@@ -243,7 +243,7 @@ pub enum Update {
 }
 
 pub const AUDIO_STARTUP: ngine_core::startup::Startup =
-    ngine_core::startup::Startup::new("AudioNgine", "audiongine-engine.exe", " --startup");
+    ngine_core::startup::Startup::new("AudioNGine", "audiongine-engine.exe", " --startup");
 
 pub const STARTUP: ngine_core::startup::Startup =
-    ngine_core::startup::Startup::new("SteelNgine", "steelngine-engine.exe", "");
+    ngine_core::startup::Startup::new("SteelNGine", "steelngine-engine.exe", "");

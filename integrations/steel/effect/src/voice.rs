@@ -381,7 +381,7 @@ mod tests {
     use super::*;
 
     fn name(test: &str) -> String {
-        format!(r"Local\SteelNgine-test-{test}-{}", std::process::id())
+        format!(r"Local\SteelNGine-test-{test}-{}", std::process::id())
     }
 
     fn ramp(from: u32, count: usize) -> Vec<f32> {

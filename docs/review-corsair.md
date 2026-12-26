@@ -1,6 +1,6 @@
-# CorsNgine on Windows
+# CorsNGine on Windows
 
-CorsNgine communicates with Corsair peripherals without iCUE. It supports three protocols: Bragi for newer devices, NXP for older ones, and a separate protocol for Void headsets. The HID usage page determines which collection to open. Windows provides report lengths.
+CorsNGine communicates with Corsair peripherals without iCUE. It supports three protocols: Bragi for newer devices, NXP for older ones, and a separate protocol for Void headsets. The HID usage page determines which collection to open. Windows provides report lengths.
 
 Tests check the documented protocol bytes on simulated devices. The original K55 RGB also passed a five-second hardware test with static red, green and blue zones and restoration of the previous effect.
 
@@ -50,7 +50,7 @@ Changing the mode restores sensitivity from the mouse profile, so the app reads 
 
 ## iCUE and OpenRGB
 
-When `iCUE.exe` or `Corsair.Service.exe` is running, the app sends nothing and asks to close iCUE. It does not close it itself. If iCUE starts during an animation, CorsNgine interrupts it without changing the mode, because the device belongs to iCUE.
+When `iCUE.exe` or `Corsair.Service.exe` is running, the app sends nothing and asks to close iCUE. It does not close it itself. If iCUE starts during an animation, CorsNGine interrupts it without changing the mode, because the device belongs to iCUE.
 
 OpenRGB launched by NGineHub does not search for Corsair devices. OpenRGB launched separately can control them, so do not enable the same devices in it.
 

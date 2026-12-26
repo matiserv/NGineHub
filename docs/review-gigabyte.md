@@ -1,12 +1,12 @@
-# GigaNgine for GIGABYTE and AORUS
+# GigaNGine for GIGABYTE and AORUS
 
 ## Integration scope
 
-GigaNgine displays the motherboard model and graphics adapter names from the GIGABYTE subsystem. Readings come from Windows and operate without an RGB server. GigaNgine and GainNgine use the shared [SDK client](../core/runtime/src/openrgb.rs) and separate OpenRGB sessions.
+GigaNGine displays the motherboard model and graphics adapter names from the GIGABYTE subsystem. Readings come from Windows and operate without an RGB server. GigaNGine and GainNGine use the shared [SDK client](../core/runtime/src/openrgb.rs) and separate OpenRGB sessions.
 
 Lights [connect automatically](rgb.md) upon hardware detection. The hub verifies the bundled OpenRGB 1.1 files and checks the owner of the private connection. Close any other OpenRGB instance first. The app also checks the server's mode and response, but it does not read the physical state of the LEDs. Effect frames are not written to the device's onboard memory. In our own session, we can only save the built-in effect.
 
-Listing a card or board name does not mean the lighting is available. Installing the optional PawnIO requires user consent and UAC. GigaNgine does not directly control SMBus, change BIOS, voltages, clocks, or fans.
+Listing a card or board name does not mean the lighting is available. Installing the optional PawnIO requires user consent and UAC. GigaNGine does not directly control SMBus, change BIOS, voltages, clocks, or fans.
 
 ## RGB Fusion 2 graphics cards
 

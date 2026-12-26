@@ -1,4 +1,4 @@
-//! RocNgine: urządzenia ROCCAT i Turtle Beach. Rozmawia z nimi bez Swarma.
+//! RocNGine: urządzenia ROCCAT i Turtle Beach. Rozmawia z nimi bez Swarma.
 
 mod catalog;
 mod protocols;
@@ -21,7 +21,7 @@ use protocols::{Family, air::KoneProAir, kain_200::Kain200, stealth_600::Stealth
 
 pub const INTEGRATION: Integration = Integration {
     id: "roccat",
-    name: "RocNgine",
+    name: "RocNGine",
     vendor: "ROCCAT, Turtle Beach",
     icon: Icon::Mouse,
     accent: 0x4fc3dc,

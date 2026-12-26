@@ -1,4 +1,4 @@
-//! SteelNgine – ten sam widok dla programu samodzielnego i NGineHub.
+//! SteelNGine – ten sam widok dla programu samodzielnego i NGineHub.
 mod art;
 mod battery;
 mod capture;
@@ -108,11 +108,11 @@ fn game_summary(p: steelngine_core::config::GameProfile, audio_enabled: bool) ->
     }
 }
 
-/// AudioNgine has its own launcher, IPC endpoint and configuration. It is
+/// AudioNGine has its own launcher, IPC endpoint and configuration. It is
 /// registered as a system service rather than a USB hardware vendor.
 pub static AUDIO: Integration = Integration {
     id: "audiongine",
-    name: "AudioNgine",
+    name: "AudioNGine",
     vendor: "NGineHub",
     icon: Icon::Volume,
     accent: ngine_core::badge::Badge::Microphone.accent(),
@@ -147,7 +147,7 @@ pub fn start_saved_audio() {
 
 pub const INTEGRATION: Integration = Integration {
     id: "steelngine",
-    name: "SteelNgine",
+    name: "SteelNGine",
     vendor: "SteelSeries",
     icon: Icon::Headphones,
     accent: ngine_core::badge::Badge::Steel.accent(),

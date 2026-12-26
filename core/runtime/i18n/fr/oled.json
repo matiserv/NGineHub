@@ -179,7 +179,7 @@
   "oled.align.left": "Gauche",
   "oled.align.center": "Centre",
   "oled.align.right": "Droite",
-  "oled.item.mic_hint": "Le niveau s’affiche quand SteelNgine dirige le micro vers un câble virtuel ou le retour audio.",
+  "oled.item.mic_hint": "Le niveau s’affiche quand SteelNGine dirige le micro vers un câble virtuel ou le retour audio.",
   "oled.item.source": "Source",
   "oled.time.seconds": "Secondes",
   "oled.time.twelve": "Format 12 heures",

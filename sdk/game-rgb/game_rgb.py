@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Publish a shared game level and optional local SteelNgine lighting frames."""
+"""Publish a shared game level and optional local SteelNGine lighting frames."""
 
 import json
 import os
@@ -23,15 +23,15 @@ def _port():
         with path.open("rb") as file:
             content = file.read(4097)
             if len(content) > 4096:
-                raise GameRGBError("Unexpected SteelNgine configuration size.")
+                raise GameRGBError("Unexpected SteelNGine configuration size.")
             config = json.loads(content)
     except (OSError, ValueError, RecursionError) as error:
-        raise GameRGBError("Start Game in NGineHub or enable game events in SteelNgine.") from error
+        raise GameRGBError("Start Game in NGineHub or enable game events in SteelNGine.") from error
     if not isinstance(config, dict) or config.get("steelngine") is not True:
-        raise GameRGBError("Close SteelSeries GG and enable the SteelNgine receiver.")
+        raise GameRGBError("Close SteelSeries GG and enable the SteelNGine receiver.")
     match = re.fullmatch(r"127\.0\.0\.1:([0-9]{1,5})", str(config.get("address")))
     if not match or not 1 <= int(match[1]) <= 65535:
-        raise GameRGBError("Expected the local SteelNgine address.")
+        raise GameRGBError("Expected the local SteelNGine address.")
     return int(match[1])
 
 
@@ -124,7 +124,7 @@ class GameRGB:
                 if response.status != 200 or len(reply) > 4096 or json.loads(reply) != {}:
                     raise GameRGBError(f"Unexpected reply to {path} (HTTP {response.status})")
         except (HTTPException, OSError, ValueError, RecursionError) as error:
-            raise GameRGBError(f"Cannot complete {path}. Check the SteelNgine receiver.") from error
+            raise GameRGBError(f"Cannot complete {path}. Check the SteelNGine receiver.") from error
 
     def _disconnect(self):
         self._http.close()

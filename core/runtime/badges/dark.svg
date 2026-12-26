@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
-  <title>DarkNgine</title>
+  <title>DarkNGine</title>
   <path d="M15 19h130l37 37v112a5 5 0 0 1-5 5H47l-37-37V24a5 5 0 0 1 5-5Z" fill="#201311" stroke="#a64e2b" stroke-width="3" stroke-linejoin="round"/>
   <g transform="translate(37 37) scale(3.6875)"><g fill="#ff6b2c"><polygon fill-rule="evenodd" points="4,3 18,3 29,12 29,20 18,29 4,29 4,3 11,10 11,22 16,22 22,18 22,14 16,10 11,10"/></g></g>
 </svg>

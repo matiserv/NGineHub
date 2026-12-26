@@ -87,7 +87,7 @@ pub fn spawn(wanted: Arc<Wanted>, events: Sender<Event>) -> JoinHandle<()> {
 }
 
 /// The optional dial stays with the single HID owner. A pipe disconnect
-/// releases the dial even if the AudioNgine process crashes.
+/// releases the dial even if the AudioNGine process crashes.
 #[derive(Default)]
 struct Dial {
     connection: Option<(steelngine_core::ipc::Sender, JoinHandle<()>)>,

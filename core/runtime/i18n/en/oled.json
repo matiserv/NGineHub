@@ -179,7 +179,7 @@
   "oled.align.left": "Left",
   "oled.align.center": "Center",
   "oled.align.right": "Right",
-  "oled.item.mic_hint": "The meter works when SteelNgine routes the microphone to a virtual cable or to monitoring.",
+  "oled.item.mic_hint": "The meter works when SteelNGine routes the microphone to a virtual cable or to monitoring.",
   "oled.item.source": "Data source",
   "oled.time.seconds": "Seconds",
   "oled.time.twelve": "12-hour clock",

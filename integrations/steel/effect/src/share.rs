@@ -38,7 +38,7 @@ pub enum Route {
     Unknown,
     Game,
     Chat,
-    /// Własny dźwięk SteelNgine, który ma już korektor.
+    /// Własny dźwięk SteelNGine, który ma już korektor.
     Bypass,
 }
 
@@ -191,7 +191,7 @@ fn now() -> u32 {
 }
 
 pub fn folder() -> PathBuf {
-    PathBuf::from(r"C:\ProgramData\SteelNgine")
+    PathBuf::from(r"C:\ProgramData\SteelNGine")
 }
 
 pub fn path() -> PathBuf {

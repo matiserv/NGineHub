@@ -1,6 +1,6 @@
-# AimNgine on Windows
+# AimNGine on Windows
 
-AimNgine communicates with Lamzu, Pulsar, and Endgame Gear mice without manufacturer software. Settings are written to the mouse's onboard memory. The full list with USB IDs is in the [catalog](../integrations/aim/src/catalog.rs), protocols are in [protocols/](../integrations/aim/src/protocols/) and the shared [compx.rs](../core/runtime/src/protocols/compx.rs).
+AimNGine communicates with Lamzu, Pulsar, and Endgame Gear mice without manufacturer software. Settings are written to the mouse's onboard memory. The full list with USB IDs is in the [catalog](../integrations/aim/src/catalog.rs), protocols are in [protocols/](../integrations/aim/src/protocols/) and the shared [compx.rs](../core/runtime/src/protocols/compx.rs).
 
 **We have no hardware test results for these models.** Tests check the documented protocol bytes on simulated mice.
 
@@ -39,7 +39,7 @@ The KB65HE keyboard is not in the catalog because we could not find its USB ID o
 
 ## Shared USB IDs
 
-- Genesis, Dark Project, Redragon, and others also appear under `25A7:FA7B` and `FA7C`. AimNgine reports such a mouse only if the USB product name contains "Lamzu" or "Pulsar".
+- Genesis, Dark Project, Redragon, and others also appear under `25A7:FA7B` and `FA7C`. AimNGine reports such a mouse only if the USB product name contains "Lamzu" or "Pulsar".
 - `373E` also has mice from other brands, so the catalog only lists Lamzu numbers. We skip Lamzu update modes (`37B0:0002`, `0004`, `0008`, `000A`).
 - A Compx mouse must also report a CID and MID pair from the catalog. The exceptions are OP1we and XM2we, as they have their own vendor ID.
 

@@ -8,7 +8,7 @@ This historical plan dates from 12/25/2026. The first implementation followed th
 - the window uses GPUI directly, without `gpui-component`;
 - a Windows audio effect (`effect`) handles separate low-latency Game and Chat equalizers.
 - clean voice goes to Discord through the microphone effect, and the cable is optional.
-- the app is called SteelNgine.
+- the app is called SteelNGine.
 - the microphone uses the faster DeepFilterNet3 model (about 10 instead of 30 ms).
 
 ## 1. Decisions

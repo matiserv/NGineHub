@@ -1,6 +1,6 @@
-# AsuNgine on Windows
+# AsuNGine on Windows
 
-AsuNgine reads and changes settings for ASUS, ROG, and TUF Gaming mice, keyboards, and headsets. It controls lighting for components and accessories via a private OpenRGB session.
+AsuNGine reads and changes settings for ASUS, ROG, and TUF Gaming mice, keyboards, and headsets. It controls lighting for components and accessories via a private OpenRGB session.
 
 Tests used simulated devices. We have no results from physical peripherals.
 
@@ -91,7 +91,7 @@ Motherboards, graphics cards, coolers, Balteus mouse pads, Throne stands, and il
 | Laptop keyboards, TUF Laptop, Strix SCAR, ROG Ally | the built-in device cannot be disconnected when it stops responding |
 | ROG Arion drive enclosure | lighting commands share the storage data path |
 
-Monitors and coolers are visible only in AsuNgine lighting because the hub does not have a separate category for them.
+Monitors and coolers are visible only in AsuNGine lighting because the hub does not have a separate category for them.
 
 ## Sources
 

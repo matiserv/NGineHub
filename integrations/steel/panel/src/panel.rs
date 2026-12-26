@@ -823,7 +823,7 @@ impl Panel {
         if off {
             return column()
                 .gap_4()
-                .child(heading("AudioNgine", t!("steel.audio.off")))
+                .child(heading("AudioNGine", t!("steel.audio.off")))
                 .children(toggle)
                 .into_any_element();
         }

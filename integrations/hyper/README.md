@@ -1,4 +1,4 @@
-# HyperNgine
+# HyperNGine
 
 A lightweight NGENUITY replacement for HyperX devices. Rust + [GPUI](https://gpui.rs).
 
@@ -84,7 +84,7 @@ multiple identical microphones or headsets remains limited to one unit due to in
 
 ### Lighting
 
-Effects, their options, saving, and live preview are shared across all brands. HyperNgine only provides
+Effects, their options, saving, and live preview are shared across all brands. HyperNGine only provides
 the LED layout and sends computed colors. The appearance of each unit is in `%LOCALAPPDATA%\NGineHub\lights.json`. Lights from older versions are transferred there
 from `hyperngine.ini` upon the first device connection.
 

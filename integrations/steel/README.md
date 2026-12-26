@@ -1,11 +1,11 @@
-# SteelNgine
+# SteelNGine
 
 The NGineHub integration for SteelSeries headsets, mice, keyboards, mouse pads, microphones, and speakers.
-On Windows, open **Audio** in NGineHub or launch **AudioNgine** with `audiongine.exe` and turn on **Audio module**. The mixer, microphone processing, EQ, audio profiles and shortcuts run in `audiongine-engine.exe`. New installations start with audio off. The first launch imports audio settings from `steelngine.json` into `audiongine.json` beside the executable. The hub resumes audio only if you left it enabled. The physical ChatMix dial uses SteelNgine for compatible SteelSeries hardware. The software slider works independently.
+On Windows, open **Audio** in NGineHub or launch **AudioNGine** with `audiongine.exe` and turn on **Audio module**. The mixer, microphone processing, EQ, audio profiles and shortcuts run in `audiongine-engine.exe`. New installations start with audio off. The first launch imports audio settings from `steelngine.json` into `audiongine.json` beside the executable. The hub resumes audio only if you left it enabled. The physical ChatMix dial uses SteelNGine for compatible SteelSeries hardware. The software slider works independently.
 
 - `steelngine.exe` opens the SteelSeries hardware panel.
 - `steelngine-engine.exe` manages HID devices, lighting, OLED displays, hardware keys and macros.
-- `steelngine_effect.dll` retains its name so installed Windows effects keep working. AudioNgine manages separate Game and Chat equalizers and microphone noise reduction.
+- `steelngine_effect.dll` retains its name so installed Windows effects keep working. AudioNGine manages separate Game and Chat equalizers and microphone noise reduction.
 
 ## First steps
 
@@ -38,8 +38,8 @@ program's meter in Windows shows exactly, down to the bit, the peak of one of th
 stream. Three hits are enough, and until then, the stream plays without a equalizer.
 - Microsoft effects already in the headset continue to work inside ours.
 - When the engine is not running, the audio passes unchanged.
-- Enabling copies the library to `Program Files\SteelNgine`, creates a shared file in
-`ProgramData\SteelNgine`, changes one headset effect entry, and temporarily stops
+- Enabling copies the library to `Program Files\SteelNGine`, creates a shared file in
+`ProgramData\SteelNGine`, changes one headset effect entry, and temporarily stops
 the audio service. Disabling reverses all of this.
 - Windows may refuse to load the library. The app keeps AudioDG protection enabled.
 You can then use direct output or a separately installed cable.
@@ -67,16 +67,16 @@ Cable drivers are installed separately. The **Mixer** tab button opens the VB-Au
 
 ## Devices
 
-The original version of SteelNgine listed **Arctis Nova Pro
+The original version of SteelNGine listed **Arctis Nova Pro
 Wireless** (`1038:12E0`), **Rival 5** (`1038:183C`), and **Apex 7 TKL** (`1038:1618`) as hardware-tested.
 Commands for other models come from community documentation. See
 [integration review scope](../../docs/review-steel.md).
 
-SteelNgine uses the same settings tabs as other integrations. It reads the device before making changes and writes only when you click Save. The tab explains which settings persist after disconnection. For values the device cannot report, it shows the last value written to this particular unit.
+SteelNGine uses the same settings tabs as other integrations. It reads the device before making changes and writes only when you click Save. The tab explains which settings persist after disconnection. For values the device cannot report, it shows the last value written to this particular unit.
 
 - Enable lighting and screens individually for unverified models or use **App → Control new models automatically**.
-- SteelNgine takes control of the ChatMix dial only when the Audio module is on. It takes control again when the headset reconnects.
-- Unknown devices appear on the **App** tab. SteelNgine sends no commands to them.
+- SteelNGine takes control of the ChatMix dial only when the Audio module is on. It takes control again when the headset reconnects.
+- Unknown devices appear on the **App** tab. SteelNGine sends no commands to them.
 
 ### Device list
 
@@ -205,7 +205,7 @@ Closing the engine restores per-app volumes, the base station screen and keyboar
   `steelngine-engine.awaria.txt` next to it.
 - The engine draws lighting effects live, so upon closing, the devices return to effects
   from their own memory. The mouse only does this after being reconnected.
-- Open **Macros → SteelNgine** in the hub to edit software macros. The running SteelNgine engine handles the configured key or mouse button with the selected Ctrl, Alt and Shift modifiers. Mouse triggers keep their normal action. Use **Audio → Shortcuts** for mixer and microphone controls.
+- Open **Macros → SteelNGine** in the hub to edit software macros. The running SteelNGine engine handles the configured key or mouse button with the selected Ctrl, Alt and Shift modifiers. Mouse triggers keep their normal action. Use **Audio → Shortcuts** for mixer and microphone controls.
 - GameSense icons are not drawn; instead of the full GoLisp language, only references
   to event fields work.
 

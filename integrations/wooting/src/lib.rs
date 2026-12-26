@@ -1,4 +1,4 @@
-//! WootNgine: klawiatury Wooting. Program daje im kolory i przełącza profile,
+//! WootNGine: klawiatury Wooting. Program daje im kolory i przełącza profile,
 //! a czułość klawiszy zostaje w Wootility.
 
 mod keyboard;
@@ -27,7 +27,7 @@ use models::{Lights, MODELS, Model};
 
 pub const INTEGRATION: Integration = Integration {
     id: "wooting",
-    name: "WootNgine",
+    name: "WootNGine",
     vendor: "Wooting",
     icon: Icon::Keyboard,
     accent: 0xffd23f,

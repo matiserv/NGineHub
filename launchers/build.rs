@@ -5,30 +5,31 @@ use resources::badge::Badge;
 
 /// Stały identyfikator służy do wyboru ikony, a nazwa integracji określa plik EXE.
 const BRANDS: &[(&str, &str)] = &[
-    ("steelngine", "SteelNgine"),
-    ("audiongine", "AudioNgine"),
+    ("steelngine", "SteelNGine"),
+    ("audiongine", "AudioNGine"),
     ("lifengine", "LogiNGine"),
-    ("hyperngine", "HyperNgine"),
-    ("gigabyte", "GigaNgine"),
-    ("gainward", "GainNgine"),
+    ("hyperngine", "HyperNGine"),
+    ("gigabyte", "GigaNGine"),
+    ("gainward", "GainNGine"),
     ("razer", "RazeNGine"),
-    ("nubi", "NubiNgine"),
-    ("dark", "DarkNgine"),
-    ("genesis", "GeneNgine"),
-    ("asus", "AsuNgine"),
-    ("corsair", "CorsNgine"),
-    ("network", "LumiNgine"),
-    ("wooting", "WootNgine"),
-    ("via", "QmkNgine"),
-    ("roccat", "RocNgine"),
-    ("endorfy", "EndoNgine"),
-    ("coolermaster", "CoolNgine"),
-    ("msi", "MystNgine"),
-    ("aim", "AimNgine"),
+    ("nubi", "NubiNGine"),
+    ("dark", "DarkNGine"),
+    ("genesis", "GeneNGine"),
+    ("asus", "AsuNGine"),
+    ("corsair", "CorsNGine"),
+    ("network", "LumiNGine"),
+    ("wooting", "WootNGine"),
+    ("via", "QmkNGine"),
+    ("roccat", "RocNGine"),
+    ("endorfy", "EndoNGine"),
+    ("coolermaster", "CoolNGine"),
+    ("msi", "MystNGine"),
+    ("aim", "AimNGine"),
 ];
 
 fn main() {
     for (id, name) in BRANDS {
+        assert!(name.ends_with("NGine"), "Invalid integration name: {name}");
         resources::launcher(&name.to_ascii_lowercase(), name, Badge::of_brand(id));
     }
 }

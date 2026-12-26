@@ -1,6 +1,6 @@
-# DarkNgine on Windows
+# DarkNGine on Windows
 
-DarkNgine reads the settings of Dark Project keyboards and mice and saves them to their onboard memory. This brand uses several hardware platforms, each with its own protocol.
+DarkNGine reads the settings of Dark Project keyboards and mice and saves them to their onboard memory. This brand uses several hardware platforms, each with its own protocol.
 
 ## Keyboards
 
@@ -46,7 +46,7 @@ The panel shows DPI stages and colors, polling rate, lift-off distance, debounce
 
 Other brands use the same USB IDs. The hub marks an uncertain name with a question mark and asks for the vendor and model IDs before reading settings. A mismatch prevents writes.
 
-- A mouse can also appear in GeneNgine because the Genesis Zircon XIII shares its USB ID with the ME4. Only the matching integration connects.
+- A mouse can also appear in GeneNGine because the Genesis Zircon XIII shares its USB ID with the ME4. Only the matching integration connects.
 - We leave polling rates above 1000 Hz and DPI settings above the table limits untouched. Their encoding has not been verified.
 - Mouse lighting and button assignments are unavailable. The manufacturer's apps do not describe the effects, and no source confirms the order of buttons in memory.
 - The manufacturer's software does not identify which ID belongs to Novus SE and which to Pro.

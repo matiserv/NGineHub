@@ -1,6 +1,6 @@
 # Philips Hue
 
-LumiNgine uses this protocol. The code is in [hue.rs](../../integrations/network/src/hue.rs) and the [hue](../../integrations/network/src/hue/) directory.
+LumiNGine uses this protocol. The code is in [hue.rs](../../integrations/network/src/hue.rs) and the [hue](../../integrations/network/src/hue/) directory.
 
 The description was created from the public code of other programs. We did not read the official Entertainment API documentation because it requires an account. We did not test the connection with a real bridge.
 

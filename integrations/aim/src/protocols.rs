@@ -1,4 +1,4 @@
-//! Protokoły używane tylko przez marki AimNgine. Myszy Compx mają wspólny
+//! Protokoły używane tylko przez marki AimNGine. Myszy Compx mają wspólny
 //! moduł w ngine-core. Opisy i źródła: docs/review-aim.md.
 
 pub mod battery;

@@ -1,6 +1,6 @@
 # NGineHub Game RGB SDK
 
-Turn a game value into a light meter across brands, or draw your own frames on supported SteelSeries keyboards and mice. The Python client uses the local GameSense receiver built into SteelNgine. Python 3.11 or newer is sufficient. There are no packages to install.
+Turn a game value into a light meter across brands, or draw your own frames on supported SteelSeries keyboards and mice. The Python client uses the local GameSense receiver built into SteelNGine. Python 3.11 or newer is sufficient. There are no packages to install.
 
 Open a terminal in the folder containing `demo.py`. Try the offline preview first.
 
@@ -17,11 +17,11 @@ Close SteelSeries GG first. Choose the output you want before starting the demo.
 | Output | Setup | Command |
 |---|---|---|
 | Shared RGB | In NGineHub add your devices to the 2D layout, enable shared RGB, choose **Game** and click **Apply**. | `python demo.py --send shared` |
-| Local SteelNgine | In SteelNgine open **Games** and enable **Receive game events**. Disable shared RGB for the target devices or remove them from the 2D layout. | `python demo.py --send steel --primary FFA900 --secondary 29B9FF --background 080C15` |
+| Local SteelNGine | In SteelNGine open **Games** and enable **Receive game events**. Disable shared RGB for the target devices or remove them from the 2D layout. | `python demo.py --send steel --primary FFA900 --secondary 29B9FF --background 080C15` |
 
 **Shared RGB** receives a normalized level. Set the low and high colors, direction and background in NGineHub. The Python color options affect only local frames and the offline preview.
 
-**Local SteelNgine** receives the keyboard bitmap and mouse colors. These apply to all eligible local keyboards and mice, with no individual device selector. A device in active shared RGB uses the shared effect first. The same event also contains the level, so another device on the map can show the shared meter at the same time.
+**Local SteelNGine** receives the keyboard bitmap and mouse colors. These apply to all eligible local keyboards and mice, with no individual device selector. A device in active shared RGB uses the shared effect first. The same event also contains the level, so another device on the map can show the shared meter at the same time.
 
 ## Publish a value from your game
 
@@ -57,7 +57,7 @@ with GameRGB("MY_STRIPE", keyboard=True, mouse=True) as lights:
     sleep(3)
 ```
 
-Each RGB triple contains integers from 0 to 255. The keyboard uses 132 cells in row order, starting at the top left. SteelNgine samples the 22 × 6 bitmap at each key’s position. The mouse takes ten colors in GameSense order from `one` through `ten`. Models with fewer LEDs sample the supported positions.
+Each RGB triple contains integers from 0 to 255. The keyboard uses 132 cells in row order, starting at the top left. SteelNGine samples the 22 × 6 bitmap at each key’s position. The mouse takes ten colors in GameSense order from `one` through `ten`. Models with fewer LEDs sample the supported positions.
 
 ## Local protocol and tests
 

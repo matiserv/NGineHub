@@ -231,19 +231,21 @@ jobs:
 
           **Linux x86-64 preview** · Choose the archive for Debian 13, Fedora or Arch Linux. Extract it and run `./nginehub` as a regular user. Each archive includes a desktop launcher, icon, optional udev rules and setup notes. Hardware support is experimental.
 
+          **Integration names** · All 20 standalone apps use the same NGine spelling in the hub, Windows shortcuts and executable descriptions. Their file names remain lowercase.
+
           **LogiNGine for Windows** · The Logitech G panel and engine are now logingine.exe and logingine-engine.exe. Keep lifengine.json to retain your profiles and macros. The installer migrates startup for this installation. The wired G502 HERO (046D:C08B) joins the G29 on the hardware-tested list.
 
           **RGB outputs** · Choose a device in Settings → RGB outputs. Change the colour order for the device or a single zone and set LED counts on adjustable ARGB ports. Fixed and measured lengths are read-only.
 
           **Painting** · Choose a colour, click an area or its name, or drag across keys and LEDs. Undo the last stroke with Ctrl+Z. The reported RTX 3060 Ti variant (10DE:2489, subsystem 405E1458) shows a light strip on channel 5. GPU telemetry updates now leave the editor in place.
 
-          **AudioNgine for Windows** · Open Audio in the hub or launch audiongine.exe separately. AudioNgine imports existing audio settings from steelngine.json. It checks for driver effect conflicts before attempting to restart Windows Audio. The software ChatMix slider works without SteelSeries hardware.
+          **AudioNGine for Windows** · Open Audio in the hub or launch audiongine.exe separately. AudioNGine imports existing audio settings from steelngine.json. It checks for driver effect conflicts before attempting to restart Windows Audio. The software ChatMix slider works without SteelSeries hardware.
 
-          **Background engines** · Shared RGB checks connected devices and the active layout before starting brand engines. HyperNgine no longer starts for an empty HyperX inventory.
+          **Background engines** · Shared RGB checks connected devices and the active layout before starting brand engines. HyperNGine no longer starts for an empty HyperX inventory.
 
           **Device previews** · Click the thumbnail beside a device name to enlarge its unbranded illustration. On Windows the original Corsair K55 RGB (1B1C:1B3D) now has three paintable zones. Pick a local effect to control it. Extra keys may be unavailable while software lighting is active.
 
-          **Macros** · Edit mouse and keyboard profiles, LogiNGine assignments and SteelNgine triggers from one place. Record clicks, wheel steps and shortcuts in the highlighted area. Assign macros on the device page. Playback requires Windows. Linux supports offline editing and export.
+          **Macros** · Edit mouse and keyboard profiles, LogiNGine assignments and SteelNGine triggers from one place. Record clicks, wheel steps and shortcuts in the highlighted area. Assign macros on the device page. Playback requires Windows. Linux supports offline editing and export.
 
           **Upgrading** · Close the hub and separate engines before updating. Extract portable builds to a fresh directory and copy your JSON settings beside the executables. Use the bundled OpenRGB 1.1 (8e16de2) on both platforms.
 

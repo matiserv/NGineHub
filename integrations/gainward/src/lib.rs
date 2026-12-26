@@ -17,7 +17,7 @@ const DEVICES: Hardware = Hardware {
 
 pub const INTEGRATION: Integration = Integration {
     id: "gainward",
-    name: "GainNgine",
+    name: "GainNGine",
     vendor: "Gainward",
     icon: Icon::Bars,
     accent: ngine_core::badge::Badge::Gain.accent(),

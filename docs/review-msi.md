@@ -1,6 +1,6 @@
-# MystNgine on Windows
+# MystNGine on Windows
 
-MystNgine recognizes MSI hardware and lights it up via a [private OpenRGB session](rgb.md). It does not send any commands to the devices itself.
+MystNGine recognizes MSI hardware and lights it up via a [private OpenRGB session](rgb.md). It does not send any commands to the devices itself.
 
 **These models still need hardware testing.** The scope is based on OpenRGB 1.1 code, and tests check the detector list and recognition without connected devices.
 
@@ -32,7 +32,7 @@ On Windows the hub imports strip lengths for the `JRAINBOW`, `JCORSAIR`, `JAF`, 
 
 Older versions of OpenRGB could permanently damage the lighting controller on MSI boards. The authors state in the code that they fixed the bug, but they left untested models disabled. We adhere to this division and add our own limitations.
 
-- Only OpenRGB writes to the board controller. MystNgine does not have its own HID code.
+- Only OpenRGB writes to the board controller. MystNGine does not have its own HID code.
 - Motherboard detection runs only if Windows reports MSI as the board manufacturer. An MSI graphics card alone cannot activate it.
 - The number `0DB0:0076` covers many different boards. OpenRGB sends an empty report `0x51` to them before checking the name. Therefore, we enable these two detectors only for 35 names and 7 model numbers described by OpenRGB. Other board variants with the same number are only recognized.
 - Live colors leave flash memory untouched. Flash writes require an explicit click.

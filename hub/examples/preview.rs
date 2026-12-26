@@ -145,7 +145,7 @@ fn landing(nav: Navigation, cx: &mut App) -> AnyView {
         cx.set_global(Opened);
         nav.device(DeviceKind::Keyboard, None);
     }
-    // --panels --open: od razu panel SteelNgine z danymi w pamięci.
+    // --panels --open: od razu panel SteelNGine z danymi w pamięci.
     #[cfg(windows)]
     if panels() && std::env::args().any(|arg| arg == "--open") && !cx.has_global::<Opened>() {
         cx.set_global(Opened);

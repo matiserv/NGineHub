@@ -1,6 +1,6 @@
 # QMK keyboards
 
-[qmk.rs](../../core/runtime/src/protocols/qmk.rs) supports Nubi NK68 CNC, Terra Nova, and Terra Nostra with Vial firmware, KD83A and KD87A BFG Edition with VIA firmware, and any other QMK keyboard with Vial or VIA. For the latter, we use the [QmkNgine](../review-via.md) integration.
+[qmk.rs](../../core/runtime/src/protocols/qmk.rs) supports Nubi NK68 CNC, Terra Nova, and Terra Nostra with Vial firmware, KD83A and KD87A BFG Edition with VIA firmware, and any other QMK keyboard with Vial or VIA. For the latter, we use the [QmkNGine](../review-via.md) integration.
 
 Sources are [quantum/vialrgb.c](https://github.com/vial-kb/vial-qmk/blob/vial/quantum/vialrgb.c), [quantum/via.c](https://github.com/qmk/qmk_firmware/blob/master/quantum/via.c), and [VIA definitions](https://github.com/the-via/keyboards/tree/master/v3/darkproject). We have not tested operation on physical keyboards.
 

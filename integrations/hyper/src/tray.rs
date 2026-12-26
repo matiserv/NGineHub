@@ -45,7 +45,7 @@ impl Tray {
             .with_menu(Box::new(menu))
             .with_menu_on_left_click(false)
             .with_icon(image(Shown::default())?)
-            .with_tooltip("HyperNgine")
+            .with_tooltip("HyperNGine")
             .build()?;
         Ok(Self {
             _listener: listener,
@@ -61,7 +61,7 @@ impl Tray {
         }
         let tooltip = match (shown.connected, shown.muted) {
             (false, _) => ngine_core::t!("hyper.disconnected"),
-            (true, None) => "HyperNgine",
+            (true, None) => "HyperNGine",
             (true, Some(true)) => ngine_core::t!("hyper.tray_off"),
             (true, Some(false)) => ngine_core::t!("hyper.tray_on"),
         };

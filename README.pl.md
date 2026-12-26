@@ -27,7 +27,7 @@
 
 <p align="center"><em>Dwie myszy Rival 5 w podglądzie. Po włączeniu efektu „Fala od kliknięcia” każda z nich może wysłać falę ze swojego miejsca na mapie.</em></p>
 
-| System | [Pobierz NGineHub 0.3.8](https://github.com/matiserv/NGineHub/releases) |
+| System | [Pobierz NGineHub 0.3.9](https://github.com/matiserv/NGineHub/releases) |
 | --- | --- |
 | Windows x64 | `NGineHub-Setup-x64.exe` lub `NGineHub-portable-x64.zip` · [Lista urządzeń i zakres testów](checked.md) |
 | Debian 13 x86_64 | `NGineHub-linux-debian13-x64.tar.gz` · [Wersja eksperymentalna](#linux) |
@@ -71,7 +71,7 @@ Pobierz archiwum dla swojej dystrybucji oraz `SHA256SUMS.txt`. Sprawdź [wymagan
 
 ```sh
 tar -xzf NGineHub-linux-debian13-x64.tar.gz
-cd NGineHub-0.3.8-linux-debian13-x64
+cd NGineHub-0.3.9-linux-debian13-x64
 ./nginehub
 ```
 
@@ -81,7 +81,7 @@ Wersja eksperymentalna zawiera [12 paneli integracji](docs/linux.md#devices-and-
 
 Dalsza część poradnika dotyczy Windows. Wybierz urządzenie w bocznym menu. Jeśli podłączysz kilka urządzeń tej samej marki, możesz przełączać się między nimi. Każdą z 19 integracji możesz też uruchomić osobno. W tabeli znajdziesz opisy obsługiwanych modeli i ograniczeń.
 
-**Aktualizacja do 0.3.8 w Windows**
+**Aktualizacja do 0.3.9 w Windows**
 
 Integracja Logitech G nosi teraz nazwę **LogiNGine**. Panel uruchomisz przez `logingine.exe`, a silnik przez `logingine-engine.exe`. Instalator aktualizuje skrót w menu Start i przenosi włączony autostart tej instalacji. Własne skróty i skrypty wymagają zmiany ścieżek.
 
@@ -89,34 +89,34 @@ Wersję przenośną rozpakuj do nowego folderu. Po zamknięciu poprzedniej wersj
 
 | Marka | Integracja | Osobny program | Zakres obsługi |
 | --- | --- | --- | --- |
-| SteelSeries | SteelNgine | `steelngine.exe` | [Słuchawki, klawiatury, myszy, baterie, RGB i OLED](docs/review-steel.md) |
-| HyperX | HyperNgine | `hyperngine.exe` | [Mikrofony, słuchawki, myszy, klawiatury i podkładki](docs/review-hyper.md) |
+| SteelSeries | SteelNGine | `steelngine.exe` | [Słuchawki, klawiatury, myszy, baterie, RGB i OLED](docs/review-steel.md) |
+| HyperX | HyperNGine | `hyperngine.exe` | [Mikrofony, słuchawki, myszy, klawiatury i podkładki](docs/review-hyper.md) |
 | Logitech G | LogiNGine | `logingine.exe` | [G502 HERO i G29 sprawdzone w Windows](checked.md#logitech) · [Kierownice, urządzenia HID++ i profile](docs/review-life.md) |
 | Razer | RazeNGine | `razengine.exe` | [Profile, przyciski i makra](docs/razer-profiles.md) · [DPI, odpytywanie, tryb gry i pamięć myszy](docs/razer-settings.md) · [USB, RGB i paski LED](docs/review-razer.md) |
-| GIGABYTE / AORUS | GigaNgine | `gigangine.exe` | [Płyty główne, karty graficzne i kontrolery RGB](docs/review-gigabyte.md) |
-| Gainward / Palit | GainNgine | `gainngine.exe` | [Pomiary GPU, oznaczenie modelu i podświetlenie](docs/review-gainward.md) |
-| ASUS / ROG / TUF Gaming | AsuNgine | `asungine.exe` | [Myszy, klawiatury, słuchawki i podzespoły](docs/review-asus.md) |
-| Corsair | CorsNgine | `corsngine.exe` | [Myszy, klawiatury, słuchawki i podkładki](docs/review-corsair.md) |
-| Genesis | GeneNgine | `genengine.exe` | [Myszy, klawiatury i zestawy audio](docs/review-genesis.md) |
-| Dark Project | DarkNgine | `darkngine.exe` | [Klawiatury z własną pamięcią](docs/review-dark.md) |
-| Nubi | NubiNgine | `nubingine.exe` | [Klawiatury z własną pamięcią](docs/review-nubi.md) |
-| MSI | MystNgine | `mystngine.exe` | [Podświetlenie płyt głównych, kart graficznych, monitorów i Vigor GK30](docs/review-msi.md) · [Wyszukaj kod MS-](checked.md#msi) |
-| Cooler Master | CoolNgine | `coolngine.exe` | [Klawiatury, myszy i kontrolery ARGB](docs/review-coolermaster.md) |
-| ROCCAT / Turtle Beach | RocNgine | `rocngine.exe` | [Myszy, klawiatury, podkładki i słuchawki](docs/review-roccat.md) |
-| Wooting | WootNgine | `wootngine.exe` | [Światła pod każdym klawiszem i profile](docs/review-wooting.md) |
-| QMK / VIA / Vial | QmkNgine | `qmkngine.exe` | [Światła i klawisze otwartych klawiatur](docs/review-via.md) |
-| Endorfy / SPC Gear | EndoNgine | `endongine.exe` | [Klawiatury i myszy](docs/review-endorfy.md) |
-| Lamzu / Pulsar / Endgame Gear | AimNgine | `aimngine.exe` | [Myszy z własną pamięcią](docs/review-aim.md) |
-| Philips Hue / Govee / Nanoleaf / WLED / E1.31 | LumiNgine | `lumingine.exe` | [Światła w sieci domowej](docs/review-network.md) |
+| GIGABYTE / AORUS | GigaNGine | `gigangine.exe` | [Płyty główne, karty graficzne i kontrolery RGB](docs/review-gigabyte.md) |
+| Gainward / Palit | GainNGine | `gainngine.exe` | [Pomiary GPU, oznaczenie modelu i podświetlenie](docs/review-gainward.md) |
+| ASUS / ROG / TUF Gaming | AsuNGine | `asungine.exe` | [Myszy, klawiatury, słuchawki i podzespoły](docs/review-asus.md) |
+| Corsair | CorsNGine | `corsngine.exe` | [Myszy, klawiatury, słuchawki i podkładki](docs/review-corsair.md) |
+| Genesis | GeneNGine | `genengine.exe` | [Myszy, klawiatury i zestawy audio](docs/review-genesis.md) |
+| Dark Project | DarkNGine | `darkngine.exe` | [Klawiatury z własną pamięcią](docs/review-dark.md) |
+| Nubi | NubiNGine | `nubingine.exe` | [Klawiatury z własną pamięcią](docs/review-nubi.md) |
+| MSI | MystNGine | `mystngine.exe` | [Podświetlenie płyt głównych, kart graficznych, monitorów i Vigor GK30](docs/review-msi.md) · [Wyszukaj kod MS-](checked.md#msi) |
+| Cooler Master | CoolNGine | `coolngine.exe` | [Klawiatury, myszy i kontrolery ARGB](docs/review-coolermaster.md) |
+| ROCCAT / Turtle Beach | RocNGine | `rocngine.exe` | [Myszy, klawiatury, podkładki i słuchawki](docs/review-roccat.md) |
+| Wooting | WootNGine | `wootngine.exe` | [Światła pod każdym klawiszem i profile](docs/review-wooting.md) |
+| QMK / VIA / Vial | QmkNGine | `qmkngine.exe` | [Światła i klawisze otwartych klawiatur](docs/review-via.md) |
+| Endorfy / SPC Gear | EndoNGine | `endongine.exe` | [Klawiatury i myszy](docs/review-endorfy.md) |
+| Lamzu / Pulsar / Endgame Gear | AimNGine | `aimngine.exe` | [Myszy z własną pamięcią](docs/review-aim.md) |
+| Philips Hue / Govee / Nanoleaf / WLED / E1.31 | LumiNGine | `lumingine.exe` | [Światła w sieci domowej](docs/review-network.md) |
 
 Każda marka ma taką samą stronę ustawień. **Zapisz w urządzeniu** zapisuje je w pamięci sprzętu, więc działają na innym komputerze i bez NGineHub. Jeśli urządzenie nie potrafi czegoś zapamiętać, przycisk nazywa się **Zastosuj**. Zobacz, [co działa, a co trzeba jeszcze sprawdzić](checked.md).
 
 <details>
 <summary><strong>Ikony aplikacji i stan mikrofonu w zasobniku</strong></summary>
 
-![Od lewej SteelNgine, HyperNgine, mikrofon, LogiNGine, GigaNgine, GainNgine, RazeNGine, GeneNgine, DarkNgine, NubiNgine i AsuNgine](docs/images/tray.png)
+![Od lewej SteelNGine, HyperNGine, mikrofon, LogiNGine, GigaNGine, GainNGine, RazeNGine, GeneNGine, DarkNGine, NubiNGine i AsuNGine](docs/images/tray.png)
 
-Każda integracja ma własną ikonę. HyperNgine pokazuje mikrofon, gdy możesz nim sterować. Biały minus na czerwonym tle oznacza wyciszenie, a szara ikona brak połączenia. Podczas ładowania piorun jest ciemny poniżej poziomu baterii i biały powyżej. Najedź na ikonę, aby odczytać dokładny procent, jeśli urządzenie go udostępnia.
+Każda integracja ma własną ikonę. HyperNGine pokazuje mikrofon, gdy możesz nim sterować. Biały minus na czerwonym tle oznacza wyciszenie, a szara ikona brak połączenia. Podczas ładowania piorun jest ciemny poniżej poziomu baterii i biały powyżej. Najedź na ikonę, aby odczytać dokładny procent, jeśli urządzenie go udostępnia.
 
 ![LogiNGine i ładowanie od 0 do 100% w sześciu rozmiarach. Przy 50% piorun jest biały nad poziomem baterii i ciemny pod nim.](docs/images/tray-charging.png)
 
@@ -127,10 +127,10 @@ Każda integracja ma własną ikonę. HyperNgine pokazuje mikrofon, gdy możesz 
 <details>
 <summary><strong>Identyczne urządzenia, odbiorniki i praca w tle</strong></summary>
 
-- **Rival 5 #1** i **Rival 5 #2** to pozycje na bieżącej liście. O wyborze profilu decyduje klucz egzemplarza. Gdy urządzenie nie ma numeru seryjnego, zmiana portu USB może zmienić ten klucz. Miejsce na mapie 2D przechodzi wtedy samo. Mysz podłączona naraz kablem i odbiornikiem to jedna pozycja. Dwie takie same myszy pokazują wszystkie połączenia, żeby żadne nie zniknęło. HyperNgine obsługuje jednocześnie jeden mikrofon lub zestaw słuchawkowy danego modelu.
+- **Rival 5 #1** i **Rival 5 #2** to pozycje na bieżącej liście. O wyborze profilu decyduje klucz egzemplarza. Gdy urządzenie nie ma numeru seryjnego, zmiana portu USB może zmienić ten klucz. Miejsce na mapie 2D przechodzi wtedy samo. Mysz podłączona naraz kablem i odbiornikiem to jedna pozycja. Dwie takie same myszy pokazują wszystkie połączenia, żeby żadne nie zniknęło. HyperNGine obsługuje jednocześnie jeden mikrofon lub zestaw słuchawkowy danego modelu.
 - Lista reaguje na zmiany HID w Windows. **Odśwież** sprawdza też urządzenia za odbiornikiem. Możesz skonfigurować autostart integracji i przygotować pliki OpenRGB bez skanowania kontrolerów.
-- Wspólne RGB uruchamia silniki w tle tylko dla podłączonych urządzeń uwzględnionych w układzie. Bez sprzętu HyperX hub pomija HyperNgine.
-- Przy wyłączonej synchronizacji hub uruchamia obsługę sprzętu po wejściu do jego panelu. Silniki SteelNgine i LogiNGine mogą działać w tle po zamknięciu panelu. HyperNgine utrzymuje ikonę w zasobniku w tym samym procesie co okno.
+- Wspólne RGB uruchamia silniki w tle tylko dla podłączonych urządzeń uwzględnionych w układzie. Bez sprzętu HyperX hub pomija HyperNGine.
+- Przy wyłączonej synchronizacji hub uruchamia obsługę sprzętu po wejściu do jego panelu. Silniki SteelNGine i LogiNGine mogą działać w tle po zamknięciu panelu. HyperNGine utrzymuje ikonę w zasobniku w tym samym procesie co okno.
 - Przed testami zamknij inne aplikacje sterujące tym samym sprzętem. Zachowaj sterownik sprzężenia zwrotnego kierownicy.
 
 </details>
@@ -151,7 +151,7 @@ Każda integracja ma własną ikonę. HyperNgine pokazuje mikrofon, gdy możesz 
 
 W menu po lewej wybierz **Makra**, mysz lub klawiaturę i profil. Kliknij **Nowe makro**, rozpocznij nagrywanie i w zaznaczonym polu użyj klawiszy, przycisków myszy lub rolki. **Esc** albo zmiana okna kończy nagranie. **Podgląd** pokazuje kroki bez ich wykonywania. Przytrzymania, zwolnienia i przerwy możesz też dodać ręcznie.
 
-W Windows wybierz makro w ustawieniach przycisków urządzenia, włącz przypisania i kliknij **Zastosuj**. Wspólny profil działa na komputerze, gdy jest uruchomiony NGineHub lub integracja. Makra nie trafiają do pamięci urządzenia. Aby edytować dotychczasowe przypisania LogiNGine (także dla kierownic) lub skróty SteelNgine, w dziale **Makra** wybierz nazwę integracji. Obie korzystają z tego samego edytora i zachowują własne pliki ustawień. Wersja testowa na Linuksa pozwala edytować i eksportować profile do JSON.
+W Windows wybierz makro w ustawieniach przycisków urządzenia, włącz przypisania i kliknij **Zastosuj**. Wspólny profil działa na komputerze, gdy jest uruchomiony NGineHub lub integracja. Makra nie trafiają do pamięci urządzenia. Aby edytować dotychczasowe przypisania LogiNGine (także dla kierownic) lub skróty SteelNGine, w dziale **Makra** wybierz nazwę integracji. Obie korzystają z tego samego edytora i zachowują własne pliki ustawień. Wersja testowa na Linuksa pozwala edytować i eksportować profile do JSON.
 
 ## Strefy RGB
 
@@ -220,7 +220,7 @@ W **Po naciśnięciu** wybierz **Fala od kliknięcia**. Naciśnięcie klawisza w
 
 **Dwa kolory** zmieniają się w czasie, a przy świetle stałym dzielą obszar na połowy. **Gradient** układa kolory wzdłuż wybranej osi lub trasy. Tło ma własne tempo i jasność. Widać je też poza wyznaczonym pasem. Wybierz jednolitą czerń, aby efekt wygasał do czerni. W panelach urządzeń możesz ustawić osobne tła lokalne.
 
-[Profil](core/runtime/src/desk/sync.rs) w `%LOCALAPPDATA%\NGineHub\desk.json` jest wspólny dla uruchomionych integracji. Hub przywraca włączony profil przy starcie. SteelNgine i HyperNgine obsługują zgodne urządzenia, w tym strefy jednokolorowe z regulacją jasności. Mikrofon może pozostać ciemny przy wyciszeniu. LogiNGine uruchamia osobno obsługę oświetlenia strefowego zgodnych urządzeń HID++. Włączenie RGB nie uruchamia obsługi kierownicy. Dostępność integracji nie gwarantuje obecności sprzętu ani reakcji diod. Przy przywracaniu trybu fabrycznego część myszy i podkładek wymaga odłączenia i ponownego podłączenia.
+[Profil](core/runtime/src/desk/sync.rs) w `%LOCALAPPDATA%\NGineHub\desk.json` jest wspólny dla uruchomionych integracji. Hub przywraca włączony profil przy starcie. SteelNGine i HyperNGine obsługują zgodne urządzenia, w tym strefy jednokolorowe z regulacją jasności. Mikrofon może pozostać ciemny przy wyciszeniu. LogiNGine uruchamia osobno obsługę oświetlenia strefowego zgodnych urządzeń HID++. Włączenie RGB nie uruchamia obsługi kierownicy. Dostępność integracji nie gwarantuje obecności sprzętu ani reakcji diod. Przy przywracaniu trybu fabrycznego część myszy i podkładek wymaga odłączenia i ponownego podłączenia.
 
 </details>
 
@@ -229,7 +229,7 @@ W **Po naciśnięciu** wybierz **Fala od kliknięcia**. Naciśnięcie klawisza w
 
 Dla efektów **Do muzyki** wybierz wyjście lub wejście Windows w ustawieniach dowolnego panelu. Domyślne jest systemowe wyjście multimedialne. Wspólny [miernik](core/runtime/src/audio.rs) odczytuje poziom sygnału podczas działania efektu, bez nagrywania próbek i bez przełączania urządzeń Windows.
 
-Zamknij SteelSeries GG, wybierz **Gra** i zatwierdź efekt przed uruchomieniem gry zgodnej z [GameSense SDK](https://github.com/SteelSeries/gamesense-sdk/blob/master/doc/api/sending-game-events.md). SteelNgine uruchamia lokalny odbiornik HTTP, udostępnia jego adres w `coreProps.json` i przy zatrzymaniu przywraca poprzedni plik, jeśli nadal jest właścicielem wpisu. Przy konflikcie z GG panel pokazuje niedostępność odbiornika.
+Zamknij SteelSeries GG, wybierz **Gra** i zatwierdź efekt przed uruchomieniem gry zgodnej z [GameSense SDK](https://github.com/SteelSeries/gamesense-sdk/blob/master/doc/api/sending-game-events.md). SteelNGine uruchamia lokalny odbiornik HTTP, udostępnia jego adres w `coreProps.json` i przy zatrzymaniu przywraca poprzedni plik, jeśli nadal jest właścicielem wpisu. Przy konflikcie z GG panel pokazuje niedostępność odbiornika.
 
 Pasek na mapie wskazuje zdrowie gracza (`HEALTH`, `HP`, `PLAYER_HEALTH`, `PLAYER-HEALTH`) lub ostatnią wartość liczbową aktywnej gry. Skala pochodzi z rejestracji zdarzenia, domyślnie 0–100. Bez danych lub po wygaśnięciu sesji widoczne jest tło. Do pozostałych integracji trafia tylko [poziom lub stan i czas ważności](core/runtime/src/game.rs).
 
@@ -248,7 +248,7 @@ Każdy kontroler ma tę samą stronę co klawiatura SteelSeries: rysunek, wspól
 
 ## Audio i ChatMix
 
-W Windows otwórz **Audio** w NGineHub lub uruchom **AudioNgine** przez `audiongine.exe` i włącz **Moduł audio**. Mikser, obróbka mikrofonu, korektor, profile i skróty audio działają w procesie `audiongine-engine.exe`. Po nowej instalacji moduł jest wyłączony. Przy pierwszym uruchomieniu przenosi ustawienia audio z `steelngine.json` do `audiongine.json` obok programu. Hub wznawia pracę modułu tylko wtedy, gdy pozostał włączony. Fizyczne pokrętło ChatMix korzysta ze SteelNgine przy zgodnym sprzęcie SteelSeries. Suwak programowy działa niezależnie.
+W Windows otwórz **Audio** w NGineHub lub uruchom **AudioNGine** przez `audiongine.exe` i włącz **Moduł audio**. Mikser, obróbka mikrofonu, korektor, profile i skróty audio działają w procesie `audiongine-engine.exe`. Po nowej instalacji moduł jest wyłączony. Przy pierwszym uruchomieniu przenosi ustawienia audio z `steelngine.json` do `audiongine.json` obok programu. Hub wznawia pracę modułu tylko wtedy, gdy pozostał włączony. Fizyczne pokrętło ChatMix korzysta ze SteelNGine przy zgodnym sprzęcie SteelSeries. Suwak programowy działa niezależnie.
 
 1. W **Audio → Miks** wybierz wyjście Windows, na którym słychać grę i rozmowę. Uruchom obie aplikacje i przypisz komunikator do kanału **Czat**.
 2. Wybierz **Suwak** i przesuń balans w stronę gry lub czatu. **Wyśrodkuj** znosi dodatkowe tłumienie. Regulacja działa niezależnie od marki słuchawek. Aplikacje korzystające z jednej [sesji audio Windows](https://learn.microsoft.com/en-us/windows/win32/coreaudio/audio-sessions) mają wspólną głośność.
@@ -287,7 +287,7 @@ Po zakończeniu renderowania możesz na chwilę zmienić kolor biurka.
 | Pokrętło, skrót lub kontroler USB do ChatMix | [API ChatMix v1](docs/chatmix.md) · [Klient w Pythonie](examples/chatmix.py) | `NGineHub-ChatMix-SDK.zip` |
 | Odczyt urządzeń i baterii, zmiana wspólnego RGB i zdarzenia dla reguł ze Stream Decka, Home Assistanta lub skryptu | [Lokalne API v1](docs/api.md) · [Klient w Pythonie](sdk/hub-api/hub.py) | `NGineHub-API-SDK.zip` |
 | Tekst, pasek postępu lub rysunek na ekranie OLED SteelSeries | [SDK OLED v1](sdk/oled/README.md) · [Przykład w Pythonie](sdk/oled/demo.py) | `NGineHub-OLED-SDK.zip` |
-| Wskaźnik z gry we Wspólnym RGB lub własne klatki na klawiaturze i myszy w SteelNgine | [SDK Game RGB](sdk/game-rgb/README.md) · [Przykład w Pythonie](sdk/game-rgb/demo.py) | `NGineHub-Game-RGB-SDK.zip` |
+| Wskaźnik z gry we Wspólnym RGB lub własne klatki na klawiaturze i myszy w SteelNGine | [SDK Game RGB](sdk/game-rgb/README.md) · [Przykład w Pythonie](sdk/game-rgb/demo.py) | `NGineHub-Game-RGB-SDK.zip` |
 
 Przykłady OLED i Game RGB możesz sprawdzić bez sprzętu w Pythonie 3.11 lub nowszym, bez dodatkowych pakietów. Rozpakuj każde archiwum do osobnego folderu i uruchom w nim `python demo.py`. Aby zobaczyć efekt na urządzeniu, włącz **Treści aplikacji (OLED SDK)** dla wybranego ekranu lub wybierz **Gra** w **Studio RGB**. Game RGB wysyła zdarzenia przez lokalne HTTP. Lokalne API korzysta z HTTP i zdarzeń serwera (SSE). ChatMix, OLED i integracje zewnętrzne z programem wymieniają dane w formacie JSON Lines.
 
@@ -305,7 +305,7 @@ Integracja działa jako osobny proces. Wykrywa sprzęt i obsługuje polecenia. H
 <details>
 <summary><strong>Sterowanie ChatMix ze skryptu</strong></summary>
 
-Przy działającym silniku AudioNgine otwórz PowerShell w katalogu z `ngine-chatmix.exe`. Dodatnie wartości przesuwają balans w stronę czatu, a ujemne w stronę gry.
+Przy działającym silniku AudioNGine otwórz PowerShell w katalogu z `ngine-chatmix.exe`. Dodatnie wartości przesuwają balans w stronę czatu, a ujemne w stronę gry.
 
 ```powershell
 .\ngine-chatmix.exe get
@@ -336,9 +336,9 @@ Utwórz bibliotekę Rust w `integrations/<id>`. Dodaj pakiet do workspace oraz d
 2. [API HID](core/runtime/src/hid.rs) udostępnia ścieżki, kolekcje, zdarzenia podłączania i odłączania, otwieranie połączenia oraz wysyłanie raportów. `usb_instance_for_hid` przechodzi od interfejsu do fizycznego rodzica USB przez [drzewo urządzeń Windows](https://learn.microsoft.com/en-us/windows/win32/api/cfgmgr32/nf-cfgmgr32-cm_get_parent). Identyfikator wywodzi się z [identyfikatora instancji](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/device-instance-ids). Do profilu trafia skrót. Integracja dobiera kolekcję, implementuje protokół i dekoduje odpowiedzi. Przy rozłączeniu unieważnij kolejkę poleceń powiązaną z danym połączeniem.
 3. Funkcja `mount` zwraca `gpui::AnyView`. Odczytaj `ngine_ui::selected_device(cx)` przy otwieraniu widoku kategorii. Korzystaj z `device_page` albo `panel_layout`, `sidebar` i `panel_page` z [biblioteki GUI](core/ui/src/widgets.rs). Pole `settings` dodaje ustawienia wspólne dla marki. Pole `startup` opisuje wpis autostartu, a `background` uruchamia obsługę w procesie huba. Operacje sprzętowe wykonuj poza wątkiem GPUI. Przy osobnym silniku użyj [wspólnego połączenia](core/ui/src/link.rs).
 4. W `rgb` wybierz silnik, obsługę osadzoną albo kontroler OpenRGB. Przed pobraniem klatki sprawdź udział urządzenia przez `SyncClock::frame_if` i `Layout::includes`. Jeśli jedna klatka obsługuje więcej urządzeń, sprawdzaj widoczność każdego przed wysłaniem. Korzystaj z `SyncFrame::instance_color` lub `SyncFrame::instance_point` z tym samym kluczem co w `detect`, aby zachować pozycję urządzenia na mapie.
-5. Domyślnie ustaw `game_events: false`. Dostawca zdarzeń gry udostępnia przez `ngine_core::game::publish` poziom 0–1 z krótkim czasem ważności lub sygnał braku danych. Obecnym dostawcą jest SteelNgine. Odbiorcy korzystają z `SyncFrame` tak jak przy innych efektach. Obsługa protokołu gry pozostaje w integracji.
+5. Domyślnie ustaw `game_events: false`. Dostawca zdarzeń gry udostępnia przez `ngine_core::game::publish` poziom 0–1 z krótkim czasem ważności lub sygnał braku danych. Obecnym dostawcą jest SteelNGine. Odbiorcy korzystają z `SyncFrame` tak jak przy innych efektach. Obsługa protokołu gry pozostaje w integracji.
 
-Najmniejszym przykładem jest [GigaNgine](integrations/gigabyte/src/lib.rs). Wariant z własnym widokiem pokazuje [SteelNgine](integrations/steel/panel/src/lib.rs). Dodaj wpis do `INTEGRATIONS` w hubie oraz nazwę pliku do skryptu pakowania i NSIS. Własne okno marki to `src/bin/<id>.rs` i nazwa w [launchers](launchers/build.rs). Ten mały program, około 0,5 MB, uruchamia `nginehub.exe --only <id>`, więc interfejs jest zainstalowany tylko raz.
+Najmniejszym przykładem jest [GigaNGine](integrations/gigabyte/src/lib.rs). Wariant z własnym widokiem pokazuje [SteelNGine](integrations/steel/panel/src/lib.rs). Dodaj wpis do `INTEGRATIONS` w hubie oraz nazwę pliku do skryptu pakowania i NSIS. Własne okno marki to `src/bin/<id>.rs` i nazwa w [launchers](launchers/build.rs). Ten mały program, około 0,5 MB, uruchamia `nginehub.exe --only <id>`, więc interfejs jest zainstalowany tylko raz.
 
 **Tłumaczenia**
 

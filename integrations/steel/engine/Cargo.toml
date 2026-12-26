@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 # src/chatmix_cli.rs belongs to the MIT-licensed ChatMix SDK.
 license = "MPL-2.0 AND MIT"
-description = "SteelNgine: silnik dźwięku i urządzeń SteelSeries"
+description = "SteelNGine: silnik dźwięku i urządzeń SteelSeries"
 default-run = "steelngine-engine"
 
 [[bin]]

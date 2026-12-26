@@ -1,6 +1,6 @@
 # Mice with Compx controllers
 
-Zircon XIII uses this protocol in [GeneNgine](../review-genesis.md), and the same memory map is used by Dark Project, Lamzu, Pulsar, Endgame Gear WE ([AimNgine](../review-aim.md)), and Endorfy LIV Plus ([EndoNgine](../review-endorfy.md)) mice. The code is in [compx.rs](../../core/runtime/src/protocols/compx.rs).
+Zircon XIII uses this protocol in [GeneNGine](../review-genesis.md), and the same memory map is used by Dark Project, Lamzu, Pulsar, Endgame Gear WE ([AimNGine](../review-aim.md)), and Endorfy LIV Plus ([EndoNGine](../review-endorfy.md)) mice. The code is in [compx.rs](../../core/runtime/src/protocols/compx.rs).
 
 The description was created based on the [zircon](https://github.com/Made47/zircon) (MIT) project, which its author tested on Zircon XIII. Command names are supplemented by [compx-mouse-tool](https://github.com/commitblyat/compx-mouse-tool). We did not test it on a physical mouse.
 

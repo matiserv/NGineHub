@@ -4,12 +4,12 @@ mod resources;
 fn main() {
     resources::launcher(
         "steelngine-engine",
-        "SteelNgine",
+        "SteelNGine",
         resources::badge::Badge::Steel,
     );
     resources::launcher(
         "audiongine-engine",
-        "AudioNgine",
+        "AudioNGine",
         resources::badge::Badge::Microphone,
     );
 }

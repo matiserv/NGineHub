@@ -1,4 +1,4 @@
-//! Separate Windows processes for SteelSeries hardware and AudioNgine.
+//! Separate Windows processes for SteelSeries hardware and AudioNGine.
 
 mod app;
 mod bridge;

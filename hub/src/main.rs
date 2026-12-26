@@ -139,6 +139,7 @@ mod tests {
         let mut files = std::collections::HashSet::new();
         let brands = INTEGRATIONS.iter().filter(|e| e.id != "external-sdk");
         for entry in brands {
+            assert!(entry.name.ends_with("NGine"), "{}", entry.name);
             let row = format!("(\"{}\", \"{}\")", entry.id, entry.name);
             assert!(table.contains(&row), "{row}");
             assert_ne!(Badge::of_brand(entry.id), Badge::Hub, "{}", entry.id);

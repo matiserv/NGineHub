@@ -23,17 +23,17 @@ body:
         - Hub (device list, 2D layout, settings, updates)
         - Shared RGB
         - Audio and ChatMix
-        - SteelNgine (SteelSeries)
-        - HyperNgine (HyperX)
+        - SteelNGine (SteelSeries)
+        - HyperNGine (HyperX)
         - LogiNGine (Logitech G)
         - RazeNGine (Razer)
-        - GigaNgine (GIGABYTE / AORUS)
-        - GainNgine (Gainward / Palit)
-        - AsuNgine (ASUS)
-        - CorsNgine (Corsair)
-        - NubiNgine (Nubi)
-        - GeneNgine (Genesis)
-        - DarkNgine (Dark Project)
+        - GigaNGine (GIGABYTE / AORUS)
+        - GainNGine (Gainward / Palit)
+        - AsuNGine (ASUS)
+        - CorsNGine (Corsair)
+        - NubiNGine (Nubi)
+        - GeneNGine (Genesis)
+        - DarkNGine (Dark Project)
         - SDK or external integration
         - Installer
     validations:

@@ -49,16 +49,16 @@ impl Role {
 
     pub fn name(self) -> &'static str {
         match self {
-            Self::Channels => "SteelNgine: korektor Gry i Czatu",
-            Self::Voice => "SteelNgine: czysty głos",
+            Self::Channels => "AudioNGine: korektor Gry i Czatu",
+            Self::Voice => "AudioNGine: czysty głos",
         }
     }
 
     /// Klucz, w którym instalator zapisał, co było tu wcześniej.
     pub fn notes(self) -> &'static str {
         match self {
-            Self::Channels => r"SOFTWARE\SteelNgine\Efekt",
-            Self::Voice => r"SOFTWARE\SteelNgine\Glos",
+            Self::Channels => r"SOFTWARE\SteelNGine\Efekt",
+            Self::Voice => r"SOFTWARE\SteelNGine\Glos",
         }
     }
 }
@@ -1157,7 +1157,7 @@ mod tests {
 
     #[test]
     fn microphone_hands_the_voice_to_the_engine() {
-        let line = format!(r"Local\SteelNgine-test-apo-{}", std::process::id());
+        let line = format!(r"Local\SteelNGine-test-apo-{}", std::process::id());
         let mut mic = Running::start(Source {
             role: Role::Voice,
             file: PathBuf::new(),

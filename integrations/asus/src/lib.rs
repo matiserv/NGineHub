@@ -1,4 +1,4 @@
-//! AsuNgine: sprzęt ASUS, ROG i TUF Gaming. Płytę, kartę i akcesoria podświetla
+//! AsuNGine: sprzęt ASUS, ROG i TUF Gaming. Płytę, kartę i akcesoria podświetla
 //! prywatna sesja OpenRGB, a peryferia mają własne ustawienia.
 
 mod catalog;
@@ -38,7 +38,7 @@ const DEVICES: Hardware = Hardware {
 
 pub const INTEGRATION: Integration = Integration {
     id: "asus",
-    name: "AsuNgine",
+    name: "AsuNGine",
     vendor: "ASUS · ROG · TUF Gaming",
     icon: Icon::Mouse,
     accent: Badge::Asus.accent(),

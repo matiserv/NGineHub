@@ -3,7 +3,7 @@ name = "steelngine"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "SteelNgine: panel sterowania"
+description = "SteelNGine: panel sterowania"
 
 [dependencies]
 ngine-core.workspace = true

@@ -27,7 +27,7 @@ For the NVIDIA board `10DE:2C05` and subsystem `1569:F320`, the panel displays t
 
 ## Other OpenRGB processes
 
-Close any other OpenRGB instance before using GainNgine. NGineHub starts its [bundled server](rgb.md#hub-managed-server) with Palit and Gainward detectors. Even a server that only reports a motherboard or keyboard will keep the hub waiting.
+Close any other OpenRGB instance before using GainNGine. NGineHub starts its [bundled server](rgb.md#hub-managed-server) with Palit and Gainward detectors. Even a server that only reports a motherboard or keyboard will keep the hub waiting.
 
 ## Built-in effects
 

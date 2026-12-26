@@ -1,6 +1,6 @@
-# WootNgine on Windows
+# WootNGine on Windows
 
-WootNgine controls per-key lighting and switches Wooting profiles. Adjust key sensitivity in Wootility.
+WootNGine controls per-key lighting and switches Wooting profiles. Adjust key sensitivity in Wootility.
 
 **These models still need hardware testing.** Tests check the documented protocol bytes on a simulated keyboard.
 
