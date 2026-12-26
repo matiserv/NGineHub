@@ -225,6 +225,12 @@ pub mod toast {
 mod tests {
     use super::*;
     use std::os::unix::fs::symlink;
+    use std::sync::Mutex;
+
+    // Między fork i exec proces potomny może jeszcze trzymać kopię deskryptora
+    // blokady z sąsiedniego testu, nawet przy ustawionym CLOEXEC. Nie uruchamiaj
+    // procesów w trakcie sprawdzania natychmiastowego odzyskania gniazda.
+    static INSTANCE_TEST: Mutex<()> = Mutex::new(());
 
     #[test]
     fn rejects_symlinks_and_public_runtime_directories() {
@@ -269,6 +275,7 @@ mod tests {
             return;
         }
 
+        let _guard = INSTANCE_TEST.lock().unwrap();
         let dir = tempfile::tempdir().unwrap();
         let launch = |job| {
             let mut command = Command::new(std::env::current_exe().unwrap());
@@ -298,6 +305,7 @@ mod tests {
 
     #[test]
     fn single_owner_receives_requests_and_recovers_stale_socket() {
+        let _guard = INSTANCE_TEST.lock().unwrap();
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("test.sock");
         let (lock, socket) = bind(&path).unwrap().unwrap();
