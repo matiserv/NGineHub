@@ -1,5 +1,27 @@
 const get = (selector, root = document) => root.querySelector(selector);
 const all = (selector, root = document) => Array.from(root.querySelectorAll(selector));
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+
+// Animate once, just before a section enters view. All content is visible without JS.
+function entrances() {
+  if (reduced.matches || !('IntersectionObserver' in window) || !Element.prototype.animate) return;
+  const targets = all('.block > .eyebrow, .block > h2, .showcase, .lookup, .card, .faq > div, #pobierz .wrap, .guide img');
+  const observer = new IntersectionObserver(entries=>{
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      const el = entry.target;
+      observer.unobserve(el);
+      if (reduced.matches || entry.boundingClientRect.top < innerHeight*.65 || el.matches(':focus-within')) continue;
+      const delay = el.matches('.card') && innerWidth>760 ? all('.card').indexOf(el)*55 : 0;
+      const animation = el.animate([
+        {opacity:.25,transform:'translateY(16px)'}, {opacity:1,transform:'translateY(0)'}
+      ],{duration:420,delay,fill:'backwards',easing:'cubic-bezier(.2,.72,.23,1)'});
+      el.addEventListener('focusin',()=>animation.finish(),{once:true});
+    }
+  },{rootMargin:'0px 0px 36px'});
+  targets.forEach(el=>observer.observe(el));
+  reduced.addEventListener('change',()=>observer.disconnect(),{once:true});
+}
 
 function navigation() {
   const button = get('.toggle');
@@ -112,7 +134,6 @@ function lighting() {
     drawing.addEventListener('load', () => scene.classList.remove('loading'), {once:true});
   }
   const picker = get('.palette', panel);
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const button = get('.wave-button', panel);
   let timeout;
   let animations = [];
@@ -179,12 +200,35 @@ function lighting() {
   show();
 }
 
+// Retain the last decoded frame until the replacement PNG is ready.
+function changePhoto(frame, src, alt) {
+  const image = get('img',frame) || new Image();
+  image.alt = alt;
+  if (image.src===src) return;
+  const previous = image.currentSrc;
+  const fade = previous && image.complete && image.naturalWidth && image.decode && frame.animate &&
+    !reduced.matches && !frame.closest('dialog:not([open])');
+  get('.previous-shot',frame)?.remove();
+  image.src = src;
+  if (!image.parentNode) frame.append(image);
+  if (!fade) return;
+  const cover = document.createElement('div');
+  cover.className = 'previous-shot';
+  cover.setAttribute('aria-hidden','true');
+  cover.style.backgroundImage = 'url("'+previous+'")';
+  image.after(cover);
+  image.decode().then(()=>{
+    if (!cover.isConnected || reduced.matches) return;
+    return cover.animate([{opacity:1},{opacity:0}],{duration:240,easing:'ease-out'}).finished;
+  }).catch(()=>{}).finally(()=>cover.remove());
+}
+
 function tour() {
   const viewer = get('dialog');
   if (!viewer || !viewer.showModal) return;
   const slides = all('.features details');
   const shot = get('.shot');
-  const image = get('img',shot);
+  const frame = get('.viewer-frame',viewer);
   let active = 0;
   let index = 0;
   for (const [i, slide] of slides.entries()) {
@@ -193,18 +237,14 @@ function tour() {
       if (!slide.open) return;
       active = i;
       shot.href = get('.fallback',slide).href;
-      if (image.src !== shot.href) image.src = shot.href;
-      image.alt = slide.dataset.alt;
+      changePhoto(shot,shot.href,slide.dataset.alt);
     });
   }
   function display(n) {
     index = (n+slides.length) % slides.length;
     const slide = slides[index];
     get('h3',viewer).textContent = get('summary',slide).textContent.trim();
-    const zoom = get('img',viewer) || new Image();
-    zoom.alt = slide.dataset.alt;
-    zoom.src = get('.fallback',slide).href;
-    if (!zoom.parentNode) get('.viewer-bar',viewer).after(zoom);
+    changePhoto(frame,get('.fallback',slide).href,slide.dataset.alt);
     get('p',viewer).textContent = get('p',slide).firstChild.textContent;
   }
   for (const link of [get('.tour'),shot]) {
@@ -304,6 +344,7 @@ languageMenu();
 lighting();
 tour();
 catalogue();
+entrances();
 
 // Keep confirmed build-time links if the API is unreachable or rate limited.
 const releases = get('#pobierz[data-release]');
@@ -311,7 +352,7 @@ if (releases && location.protocol==='https:' && 'IntersectionObserver' in window
   const observer = new IntersectionObserver(entries=>{
     if (!entries.some(entry=>entry.isIntersecting)) return;
     observer.disconnect();
-    import('./release.mjs').then(mod=>mod.refreshDownloads(releases)).catch(()=>{});
+    import('./release.mjs?v=2').then(mod=>mod.refreshDownloads(releases)).catch(()=>{});
   },{rootMargin:'350px 0px'});
   observer.observe(releases);
 }

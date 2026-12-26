@@ -59,9 +59,7 @@ export async function refreshDownloads(section) {
       (document.documentElement.lang==='en' ? size : size.replace('.',','))+' MB';
   }
   section.querySelector('[data-sums]').href = remotePath(tag)+'/'+sums;
-  const note = section.querySelector('[data-difference]');
-  note.hidden = section.dataset.source===version;
-  note.querySelector('span').textContent = note.dataset.difference.replace('{package}',version);
+  section.querySelector('[data-difference]').hidden = section.dataset.source===version;
   section.dataset.release = tag;
   const metadata = document.querySelector('script[type="application/ld+json"]');
   const graph = JSON.parse(metadata.textContent);
