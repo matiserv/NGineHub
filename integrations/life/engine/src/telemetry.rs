@@ -204,7 +204,7 @@ struct Memory {
 // Test nie może zapisywać do pamięci prawdziwej gry uruchomionej obok.
 fn mapping_name(name: &str) -> HSTRING {
     if cfg!(test) {
-        HSTRING::from(format!("{name}.LifeNgine.test.{}", std::process::id()))
+        HSTRING::from(format!("{name}.LogiNGine.test.{}", std::process::id()))
     } else {
         HSTRING::from(name)
     }

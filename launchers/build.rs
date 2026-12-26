@@ -7,7 +7,7 @@ use resources::badge::Badge;
 const BRANDS: &[(&str, &str)] = &[
     ("steelngine", "SteelNgine"),
     ("audiongine", "AudioNgine"),
-    ("lifengine", "LifeNgine"),
+    ("lifengine", "LogiNGine"),
     ("hyperngine", "HyperNgine"),
     ("gigabyte", "GigaNgine"),
     ("gainward", "GainNgine"),

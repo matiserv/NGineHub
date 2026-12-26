@@ -15,7 +15,7 @@ use lifengine_device::wheel::{self, Wheel};
 use lifengine_device::{ps4, system};
 
 const HELP: &str = "\
-Użycie: lifengine-probe <polecenie>
+Użycie: logingine-probe <polecenie>
 
   stan               co widać w systemie; niczego nie zmienia
   podglad [sekundy]  osie i przyciski na żywo (domyślnie 20 s)

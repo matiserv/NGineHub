@@ -1,9 +1,9 @@
 [package]
-name = "lifengine-probe"
+name = "logingine-probe"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "LifeNgine: próba kierownicy G29 w konsoli"
+description = "LogiNGine: próba kierownicy G29 w konsoli"
 
 [dependencies]
 lifengine-core = { path = "../core" }

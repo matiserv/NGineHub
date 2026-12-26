@@ -110,7 +110,7 @@ VIAddVersionKey "LegalCopyright" ""
   !insertmacro ${Action} "audiongine.exe"
   !insertmacro ${Action} "audiongine-engine.exe"
   !insertmacro ${Action} "steelngine.exe"
-  !insertmacro ${Action} "lifengine.exe"
+  !insertmacro ${Action} "logingine.exe"
   !insertmacro ${Action} "hyperngine.exe"
   !insertmacro ${Action} "gigangine.exe"
   !insertmacro ${Action} "gainngine.exe"
@@ -130,7 +130,7 @@ VIAddVersionKey "LegalCopyright" ""
   !insertmacro ${Action} "aimngine.exe"
   !insertmacro ${Action} "ngine-chatmix.exe"
   !insertmacro ${Action} "steelngine-engine.exe"
-  !insertmacro ${Action} "lifengine-engine.exe"
+  !insertmacro ${Action} "logingine-engine.exe"
   !insertmacro ${Action} "steelngine_effect.dll"
   !insertmacro ${Action} "lifengine_ets2.dll"
   !insertmacro ${Action} "THIRD-PARTY-NOTICES.txt"
@@ -195,6 +195,12 @@ VIAddVersionKey "LegalCopyright" ""
   !insertmacro ${Action} "aim" "aimngine.exe"
 !macroend
 
+; LogiNGine zachowuje identyfikator integracji i pliki profili.
+!macro RenamedLogiApps Action
+  !insertmacro ${Action} "lifengine" "logingine.exe"
+  !insertmacro ${Action} "lifengine-engine" "logingine-engine.exe"
+!macroend
+
 !macro StopPanel Id File
   ; Zamykamy panel przez właściwy hub także przy aktualizacji starej instalacji.
   ${If} ${FileExists} "$INSTDIR\${File}"
@@ -208,12 +214,16 @@ VIAddVersionKey "LegalCopyright" ""
   !insertmacro Stop "nginehub.exe" "--quit"
   !insertmacro Stop "audiongine.exe" "--quit"
   !insertmacro Stop "steelngine.exe" "--quit"
-  !insertmacro Stop "lifengine.exe" "--quit"
+  !insertmacro StopPanel "lifengine" "logingine.exe"
   !insertmacro Stop "hyperngine.exe" "--quit"
   !insertmacro RenamedLaunchers StopPanel
   !insertmacro Stop "audiongine-engine.exe" "--quit"
   !insertmacro Stop "steelngine-engine.exe" "--quit"
-  !insertmacro Stop "lifengine-engine.exe" "${LifeCommand}"
+  ${If} ${FileExists} "$INSTDIR\logingine-engine.exe"
+    !insertmacro Stop "logingine-engine.exe" "${LifeCommand}"
+  ${Else}
+    !insertmacro Stop "lifengine-engine.exe" "${LifeCommand}"
+  ${EndIf}
 !macroend
 
 !macro Extract FileName
@@ -279,6 +289,7 @@ Function CleanStage
   SetOutPath "$INSTDIR"
   !insertmacro AllFiles CleanFile
   !insertmacro RenamedLaunchers CleanLegacy
+  !insertmacro RenamedLogiApps CleanLegacy
   RMDir "$Stage\new"
   RMDir "$Stage\old"
   RMDir "$Stage"
@@ -315,12 +326,16 @@ Section "NGineHub" SecApp
   ${If} $PreviousVersion != ""
     ReadRegStr $0 HKCU "${UNINSTALL}" "InstallLocation"
     ${If} $0 == "$INSTDIR"
-      ${VersionCompare} "$PreviousVersion" "0.3.2" $0
-      ${If} $0 == 2
-        ClearErrors
-        GetDLLVersion "$INSTDIR\nginehub.exe" $2 $3
-        ${IfNot} ${Errors}
+      ClearErrors
+      GetDLLVersion "$INSTDIR\nginehub.exe" $2 $3
+      ${IfNot} ${Errors}
+        ${VersionCompare} "$PreviousVersion" "0.3.2" $0
+        ${If} $0 == 2
           !insertmacro RenamedLaunchers StageLegacy
+        ${EndIf}
+        ${VersionCompare} "$PreviousVersion" "0.3.8" $0
+        ${If} $0 == 2
+          !insertmacro RenamedLogiApps StageLegacy
         ${EndIf}
       ${EndIf}
     ${EndIf}
@@ -347,6 +362,16 @@ Section "NGineHub" SecApp
       WriteRegStr HKCU "${RUN}" "RazeNGine" '"$INSTDIR\razengine.exe" --tray'
       IfErrors registryFailed
     ${EndIf}
+    ReadRegStr $0 HKCU "${RUN}" "LifeNgine"
+    ${If} $0 == '"$INSTDIR\lifengine-engine.exe"'
+      ReadRegStr $1 HKCU "${RUN}" "LogiNGine"
+      ${If} $1 == ""
+        ClearErrors
+        WriteRegStr HKCU "${RUN}" "LogiNGine" '"$INSTDIR\logingine-engine.exe"'
+        IfErrors registryFailed
+      ${EndIf}
+      DeleteRegValue HKCU "${RUN}" "LifeNgine"
+    ${EndIf}
   ${EndIf}
   Call CleanStage
   ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
@@ -358,7 +383,7 @@ Section "NGineHub" SecApp
   CreateShortcut "$SMPROGRAMS\${APP}\SteelNgine.lnk" "$INSTDIR\steelngine.exe"
   CreateShortcut "$SMPROGRAMS\${APP}\AudioNgine.lnk" "$INSTDIR\audiongine.exe"
   CreateShortcut "$SMPROGRAMS\${APP}\HyperNgine.lnk" "$INSTDIR\hyperngine.exe"
-  CreateShortcut "$SMPROGRAMS\${APP}\LifeNgine.lnk" "$INSTDIR\lifengine.exe"
+  CreateShortcut "$SMPROGRAMS\${APP}\LogiNGine.lnk" "$INSTDIR\logingine.exe"
   CreateShortcut "$SMPROGRAMS\${APP}\GigaNgine.lnk" "$INSTDIR\gigangine.exe"
   CreateShortcut "$SMPROGRAMS\${APP}\GainNgine.lnk" "$INSTDIR\gainngine.exe"
   CreateShortcut "$SMPROGRAMS\${APP}\RazeNGine.lnk" "$INSTDIR\razengine.exe"
@@ -380,6 +405,7 @@ Section "NGineHub" SecApp
   ${Else}
     ; Remove the old display name only after the new shortcuts were created.
     Delete "$SMPROGRAMS\${APP}\GainNgnie.lnk"
+    Delete "$SMPROGRAMS\${APP}\LifeNgine.lnk"
   ${EndIf}
   Goto done
 
@@ -393,6 +419,7 @@ Section "NGineHub" SecApp
     ClearErrors
     !insertmacro AllFiles Restore
     !insertmacro RenamedLaunchers RestoreLegacy
+    !insertmacro RenamedLogiApps RestoreLegacy
     ${If} ${Errors}
       SetErrorLevel 3
       Abort "$(RestoreError)"
@@ -470,6 +497,7 @@ Section "Uninstall"
   ${EndIf}
   !insertmacro RemoveAutostart "SteelNgine" '"$INSTDIR\steelngine-engine.exe"'
   !insertmacro RemoveAutostart "AudioNgine" '"$INSTDIR\audiongine-engine.exe" --startup'
+  !insertmacro RemoveAutostart "LogiNGine" '"$INSTDIR\logingine-engine.exe"'
   !insertmacro RemoveAutostart "LifeNgine" '"$INSTDIR\lifengine-engine.exe"'
   !insertmacro RemoveAutostart "HyperNgine" '"$INSTDIR\hyperngine.exe" --tray'
   !insertmacro RemoveAutostart "${APP}" '"$INSTDIR\nginehub.exe" --tray'
@@ -492,6 +520,7 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\${APP}\${APP}.lnk"
   Delete "$SMPROGRAMS\${APP}\SteelNgine.lnk"
   Delete "$SMPROGRAMS\${APP}\AudioNgine.lnk"
+  Delete "$SMPROGRAMS\${APP}\LogiNGine.lnk"
   Delete "$SMPROGRAMS\${APP}\LifeNgine.lnk"
   Delete "$SMPROGRAMS\${APP}\HyperNgine.lnk"
   Delete "$SMPROGRAMS\${APP}\GigaNgine.lnk"

@@ -1,4 +1,4 @@
-//! LifeNgine – ten sam widok dla programu samodzielnego i NGineHub.
+//! LogiNGine – ten sam widok dla programu samodzielnego i NGineHub.
 mod art;
 mod battery;
 mod capture;
@@ -78,7 +78,7 @@ pub const INTEGRATION: Integration = Integration {
         ngine_ui::DeviceKind::Speakers,
     ],
     detect: detect::connected,
-    name: "LifeNgine",
+    name: "LogiNGine",
     vendor: "Logitech G",
     icon: Icon::Wheel,
     accent: ngine_core::badge::Badge::Life.accent(),
@@ -108,9 +108,24 @@ pub fn catalogue() -> Vec<Listed> {
     let products = catalog::PRODUCTS.iter().filter_map(|product| {
         let has_settings = product.protocol != Protocol::Unknown;
         let kind = detect::device_kind(product.kind)?;
+        // Przewodowy G502 HERO sprawdzony w Windows (046D:C08B).
+        if product.pid == 0xc08b && has_settings {
+            return Some(Listed::new(kind, product.name, Support::Checked));
+        }
         Some(Listed::unchecked(kind, product.name, has_settings))
     });
     wheels.chain(products).collect()
+}
+
+#[test]
+fn hardware_report_covers_only_the_wired_g502_hero() {
+    let models = catalogue();
+    let checked: Vec<_> = models
+        .iter()
+        .filter(|item| item.name.contains("G502") && item.support == Support::Checked)
+        .map(|item| item.name.as_str())
+        .collect();
+    assert_eq!(checked, ["Logitech G502 HERO"]);
 }
 
 pub const MACROS: ngine_ui::macro_page::Source = ngine_ui::macro_page::Source {

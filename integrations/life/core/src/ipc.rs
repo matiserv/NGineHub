@@ -5,7 +5,11 @@ use std::io;
 
 fn override_name() -> Option<String> {
     cfg!(debug_assertions)
-        .then(|| std::env::var("LIFENGINE_POTOK").ok())
+        .then(|| {
+            std::env::var("LOGINGINE_POTOK")
+                .or_else(|_| std::env::var("LIFENGINE_POTOK"))
+                .ok()
+        })
         .flatten()
 }
 
@@ -21,7 +25,7 @@ pub fn connect() -> io::Result<(Sender, Receiver)> {
     ipc::connect_to(&name())
 }
 
-/// Tylko panel i zwykły start LifeNgine mogą przełączyć istniejący proces
+/// Tylko panel i zwykły start LogiNGine mogą przełączyć istniejący proces
 /// z obsługi samego RGB na pełną obsługę urządzeń.
 pub fn connect_full() -> io::Result<(Sender, Receiver)> {
     let (mut tx, rx) = connect()?;

@@ -27,7 +27,7 @@
 
 <p align="center"><em>Dwie myszy Rival 5 w podglądzie. Po włączeniu efektu „Fala od kliknięcia” każda z nich może wysłać falę ze swojego miejsca na mapie.</em></p>
 
-| System | [Pobierz NGineHub 0.3.7](https://github.com/matiserv/NGineHub/releases) |
+| System | [Pobierz NGineHub 0.3.8](https://github.com/matiserv/NGineHub/releases) |
 | --- | --- |
 | Windows x64 | `NGineHub-Setup-x64.exe` lub `NGineHub-portable-x64.zip` · [Lista urządzeń i zakres testów](checked.md) |
 | Debian 13 x86_64 | `NGineHub-linux-debian13-x64.tar.gz` · [Wersja eksperymentalna](#linux) |
@@ -71,7 +71,7 @@ Pobierz archiwum dla swojej dystrybucji oraz `SHA256SUMS.txt`. Sprawdź [wymagan
 
 ```sh
 tar -xzf NGineHub-linux-debian13-x64.tar.gz
-cd NGineHub-0.3.7-linux-debian13-x64
+cd NGineHub-0.3.8-linux-debian13-x64
 ./nginehub
 ```
 
@@ -81,15 +81,17 @@ Wersja eksperymentalna zawiera [12 paneli integracji](docs/linux.md#devices-and-
 
 Dalsza część poradnika dotyczy Windows. Wybierz urządzenie w bocznym menu. Jeśli podłączysz kilka urządzeń tej samej marki, możesz przełączać się między nimi. Każdą z 19 integracji możesz też uruchomić osobno. W tabeli znajdziesz opisy obsługiwanych modeli i ograniczeń.
 
-**Aktualizacja do 0.3.7 w Windows**
+**Aktualizacja do 0.3.8 w Windows**
 
-Na pasku zadań Windows hub ma teraz ikonę NG. Osobne programy mają nazwy integracji, np. `razengine.exe`, `asungine.exe` i `lumingine.exe`. Instalator aktualizuje skróty w menu Start i zachowuje autostart RazeNGine dla tej instalacji. Zmień ścieżki we własnych skrótach i skryptach. Wersję przenośną rozpakuj do nowego folderu i w razie potrzeby ponownie włącz autostart. Profile i polecenia takie jak `nginehub.exe --only razer` zachowują dotychczasowe identyfikatory.
+Integracja Logitech G nosi teraz nazwę **LogiNGine**. Panel uruchomisz przez `logingine.exe`, a silnik przez `logingine-engine.exe`. Instalator aktualizuje skrót w menu Start i przenosi włączony autostart tej instalacji. Własne skróty i skrypty wymagają zmiany ścieżek.
+
+Wersję przenośną rozpakuj do nowego folderu. Po zamknięciu poprzedniej wersji skopiuj pliki ustawień, w tym `lifengine.json`, obok nowych programów i w razie potrzeby ponownie włącz autostart. Dotychczasowe profile, makra i polecenie `nginehub.exe --only lifengine` nadal działają. Możesz też użyć `nginehub.exe --only logingine`.
 
 | Marka | Integracja | Osobny program | Zakres obsługi |
 | --- | --- | --- | --- |
 | SteelSeries | SteelNgine | `steelngine.exe` | [Słuchawki, klawiatury, myszy, baterie, RGB i OLED](docs/review-steel.md) |
 | HyperX | HyperNgine | `hyperngine.exe` | [Mikrofony, słuchawki, myszy, klawiatury i podkładki](docs/review-hyper.md) |
-| Logitech G | LifeNgine | `lifengine.exe` | [Kierownice, urządzenia HID++ i profile](docs/review-life.md) |
+| Logitech G | LogiNGine | `logingine.exe` | [G502 HERO i G29 sprawdzone w Windows](checked.md#logitech) · [Kierownice, urządzenia HID++ i profile](docs/review-life.md) |
 | Razer | RazeNGine | `razengine.exe` | [Profile, przyciski i makra](docs/razer-profiles.md) · [DPI, odpytywanie, tryb gry i pamięć myszy](docs/razer-settings.md) · [USB, RGB i paski LED](docs/review-razer.md) |
 | GIGABYTE / AORUS | GigaNgine | `gigangine.exe` | [Płyty główne, karty graficzne i kontrolery RGB](docs/review-gigabyte.md) |
 | Gainward / Palit | GainNgine | `gainngine.exe` | [Pomiary GPU, oznaczenie modelu i podświetlenie](docs/review-gainward.md) |
@@ -112,11 +114,11 @@ Każda marka ma taką samą stronę ustawień. **Zapisz w urządzeniu** zapisuje
 <details>
 <summary><strong>Ikony aplikacji i stan mikrofonu w zasobniku</strong></summary>
 
-![Od lewej SteelNgine, HyperNgine, mikrofon, LifeNgine, GigaNgine, GainNgine, RazeNGine, GeneNgine, DarkNgine, NubiNgine i AsuNgine](docs/images/tray.png)
+![Od lewej SteelNgine, HyperNgine, mikrofon, LogiNGine, GigaNgine, GainNgine, RazeNGine, GeneNgine, DarkNgine, NubiNgine i AsuNgine](docs/images/tray.png)
 
 Każda integracja ma własną ikonę. HyperNgine pokazuje mikrofon, gdy możesz nim sterować. Biały minus na czerwonym tle oznacza wyciszenie, a szara ikona brak połączenia. Podczas ładowania piorun jest ciemny poniżej poziomu baterii i biały powyżej. Najedź na ikonę, aby odczytać dokładny procent, jeśli urządzenie go udostępnia.
 
-![LifeNgine i ładowanie od 0 do 100% w sześciu rozmiarach. Przy 50% piorun jest biały nad poziomem baterii i ciemny pod nim.](docs/images/tray-charging.png)
+![LogiNGine i ładowanie od 0 do 100% w sześciu rozmiarach. Przy 50% piorun jest biały nad poziomem baterii i ciemny pod nim.](docs/images/tray-charging.png)
 
 </details>
 
@@ -128,7 +130,7 @@ Każda integracja ma własną ikonę. HyperNgine pokazuje mikrofon, gdy możesz 
 - **Rival 5 #1** i **Rival 5 #2** to pozycje na bieżącej liście. O wyborze profilu decyduje klucz egzemplarza. Gdy urządzenie nie ma numeru seryjnego, zmiana portu USB może zmienić ten klucz. Miejsce na mapie 2D przechodzi wtedy samo. Mysz podłączona naraz kablem i odbiornikiem to jedna pozycja. Dwie takie same myszy pokazują wszystkie połączenia, żeby żadne nie zniknęło. HyperNgine obsługuje jednocześnie jeden mikrofon lub zestaw słuchawkowy danego modelu.
 - Lista reaguje na zmiany HID w Windows. **Odśwież** sprawdza też urządzenia za odbiornikiem. Możesz skonfigurować autostart integracji i przygotować pliki OpenRGB bez skanowania kontrolerów.
 - Wspólne RGB uruchamia silniki w tle tylko dla podłączonych urządzeń uwzględnionych w układzie. Bez sprzętu HyperX hub pomija HyperNgine.
-- Przy wyłączonej synchronizacji hub uruchamia obsługę sprzętu po wejściu do jego panelu. Silniki SteelNgine i LifeNgine mogą działać w tle po zamknięciu panelu. HyperNgine utrzymuje ikonę w zasobniku w tym samym procesie co okno.
+- Przy wyłączonej synchronizacji hub uruchamia obsługę sprzętu po wejściu do jego panelu. Silniki SteelNgine i LogiNGine mogą działać w tle po zamknięciu panelu. HyperNgine utrzymuje ikonę w zasobniku w tym samym procesie co okno.
 - Przed testami zamknij inne aplikacje sterujące tym samym sprzętem. Zachowaj sterownik sprzężenia zwrotnego kierownicy.
 
 </details>
@@ -149,7 +151,7 @@ Każda integracja ma własną ikonę. HyperNgine pokazuje mikrofon, gdy możesz 
 
 W menu po lewej wybierz **Makra**, mysz lub klawiaturę i profil. Kliknij **Nowe makro**, rozpocznij nagrywanie i w zaznaczonym polu użyj klawiszy, przycisków myszy lub rolki. **Esc** albo zmiana okna kończy nagranie. **Podgląd** pokazuje kroki bez ich wykonywania. Przytrzymania, zwolnienia i przerwy możesz też dodać ręcznie.
 
-W Windows wybierz makro w ustawieniach przycisków urządzenia, włącz przypisania i kliknij **Zastosuj**. Wspólny profil działa na komputerze, gdy jest uruchomiony NGineHub lub integracja. Makra nie trafiają do pamięci urządzenia. Aby edytować dotychczasowe przypisania LifeNgine (także dla kierownic) lub skróty SteelNgine, w dziale **Makra** wybierz nazwę integracji. Obie korzystają z tego samego edytora i zachowują własne pliki ustawień. Wersja testowa na Linuksa pozwala edytować i eksportować profile do JSON.
+W Windows wybierz makro w ustawieniach przycisków urządzenia, włącz przypisania i kliknij **Zastosuj**. Wspólny profil działa na komputerze, gdy jest uruchomiony NGineHub lub integracja. Makra nie trafiają do pamięci urządzenia. Aby edytować dotychczasowe przypisania LogiNGine (także dla kierownic) lub skróty SteelNgine, w dziale **Makra** wybierz nazwę integracji. Obie korzystają z tego samego edytora i zachowują własne pliki ustawień. Wersja testowa na Linuksa pozwala edytować i eksportować profile do JSON.
 
 ## Strefy RGB
 
@@ -218,7 +220,7 @@ W **Po naciśnięciu** wybierz **Fala od kliknięcia**. Naciśnięcie klawisza w
 
 **Dwa kolory** zmieniają się w czasie, a przy świetle stałym dzielą obszar na połowy. **Gradient** układa kolory wzdłuż wybranej osi lub trasy. Tło ma własne tempo i jasność. Widać je też poza wyznaczonym pasem. Wybierz jednolitą czerń, aby efekt wygasał do czerni. W panelach urządzeń możesz ustawić osobne tła lokalne.
 
-[Profil](core/runtime/src/desk/sync.rs) w `%LOCALAPPDATA%\NGineHub\desk.json` jest wspólny dla uruchomionych integracji. Hub przywraca włączony profil przy starcie. SteelNgine i HyperNgine obsługują zgodne urządzenia, w tym strefy jednokolorowe z regulacją jasności. Mikrofon może pozostać ciemny przy wyciszeniu. LifeNgine uruchamia osobno obsługę oświetlenia strefowego zgodnych urządzeń HID++. Włączenie RGB nie uruchamia obsługi kierownicy. Dostępność integracji nie gwarantuje obecności sprzętu ani reakcji diod. Przy przywracaniu trybu fabrycznego część myszy i podkładek wymaga odłączenia i ponownego podłączenia.
+[Profil](core/runtime/src/desk/sync.rs) w `%LOCALAPPDATA%\NGineHub\desk.json` jest wspólny dla uruchomionych integracji. Hub przywraca włączony profil przy starcie. SteelNgine i HyperNgine obsługują zgodne urządzenia, w tym strefy jednokolorowe z regulacją jasności. Mikrofon może pozostać ciemny przy wyciszeniu. LogiNGine uruchamia osobno obsługę oświetlenia strefowego zgodnych urządzeń HID++. Włączenie RGB nie uruchamia obsługi kierownicy. Dostępność integracji nie gwarantuje obecności sprzętu ani reakcji diod. Przy przywracaniu trybu fabrycznego część myszy i podkładek wymaga odłączenia i ponownego podłączenia.
 
 </details>
 
@@ -369,7 +371,7 @@ Buduj cały workspace, żeby aplikacja znalazła silniki i biblioteki obok swoje
 <details>
 <summary><strong>Jak odtworzyć podgląd ze zrzutów i przygotować wydanie</strong></summary>
 
-Polecenie `cargo run --locked -p nginehub --example preview -- --device --mouse` otwiera wspólny panel z symulowanymi myszami. Wybierz **Mysz** i model, żeby sprawdzić wykres DPI, częstotliwość odpytywania i mapę przycisków. Ten tryb nie uruchamia silnika LifeNgine ani nie zapisuje ustawień w sprzęcie.
+Polecenie `cargo run --locked -p nginehub --example preview -- --device --mouse` otwiera wspólny panel z symulowanymi myszami. Wybierz **Mysz** i model, żeby sprawdzić wykres DPI, częstotliwość odpytywania i mapę przycisków. Ten tryb nie uruchamia silnika LogiNGine ani nie zapisuje ustawień w sprzęcie.
 
 Uruchom `cargo run --locked -p nginehub --example preview -- --twins`. Program otworzy osobny profil z dwiema symulowanymi myszami. Wybierz **Studio RGB → Układ 2D** i umieść je po obu stronach klawiatury. Ukryj jedną mysz i zapisz układ. Po **F5** w **Studio RGB** tylko druga powinna być na liście uczestników. Wariant `--panels` w kompilacji debug udostępnia przykładową klawiaturę i mikser bez połączenia z silnikiem.
 

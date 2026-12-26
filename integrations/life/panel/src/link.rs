@@ -1,4 +1,4 @@
-const ENGINE: &str = "lifengine-engine.exe";
+use lifengine_core::ENGINE;
 
 pub fn start_engine() {
     ngine_ui::link::start_engine(ENGINE);

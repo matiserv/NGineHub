@@ -10,7 +10,7 @@ pub fn page(panel: &Panel, cx: &mut Cx) -> AnyElement {
     let wheel = panel.wheels.any();
     column()
         .gap_4()
-        .child(heading("LifeNgine", ngine_core::t!("life.program.help")))
+        .child(heading("LogiNGine", ngine_core::t!("life.program.help")))
         .child(
             card(ngine_core::t!("life.program.engine"))
                 .child(hint(ngine_core::t!("life.program.engine_hint")))

@@ -1,6 +1,6 @@
-# LifeNgine implementation plan
+# LogiNGine implementation plan
 
-This is the approved plan from 12/25/2026 for a G HUB replacement in Rust and GPUI, with progress notes. LifeNgine is part of the SteelNgine and HyperNgine family. The [README](README.md) tracks hardware test coverage.
+This is the approved plan from 12/25/2026 for a G HUB replacement in Rust and GPUI, with progress notes. LogiNGine is part of the SteelNgine and HyperNgine family. The [README](README.md) tracks hardware test coverage.
 
 ## 1. Decisions
 
@@ -73,7 +73,7 @@ A different Logitech driver, `logi_joy_xlcore`, handles this, and it also works 
 
 ### Damping
 
-G HUB saves damping for G29 (10 on the test PC), but it never sends it to this steering wheel. LifeNgine
+G HUB saves damping for G29 (10 on the test PC), but it never sends it to this steering wheel. LogiNGine
 handles it itself, using the last of the wheel’s four force slots, and only outside the list of games.
 
 ## 3. Architecture
@@ -81,11 +81,11 @@ handles it itself, using the last of the wheel’s four force slots, and only ou
 ```
 Game ──► DirectInput ──► Logitech FFB library ──► G29    (unchanged)
                                                   ▲
-lifengine-engine ── range, LEDs, spring ───────────┘
+logingine-engine ── range, LEDs, spring ───────────┘
       │  ▲
       │  └── wheel state, game telemetry
       ▼
-keys and macros                lifengine (GPUI window) ◄──► engine
+keys and macros                logingine (GPUI window) ◄──► engine
 ```
 
 - **Engine** runs in the background with an icon in the tray: steering wheel, profiles, lights, macros.
@@ -109,11 +109,11 @@ to avoid overwriting what the game sends. We do not inject anything into game pr
 | Gaming | Buttons | button actions, second layer with G-Shift, hiding from game |
 | | Macros | recording and repetition method |
 | | Games | profile for each game, truck simulator plug-in |
-| | Program | auto-start LifeNgine and G HUB |
+| | Program | auto-start LogiNGine and G HUB |
 
 ## 5. Stages
 
-**0. Steering wheel test.** Tool in the console `lifengine-probe`, without window:
+**0. Steering wheel test.** Tool in the console `logingine-probe`, without window:
 
 - [x] range and lights: steering wheel accepts commands, even without G HUB (lights for visual confirmation)
 - [x] FFB via DirectInput with closed G HUB

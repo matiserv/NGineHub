@@ -1,4 +1,4 @@
-# Logitech G device capabilities and LifeNgine support
+# Logitech G device capabilities and LogiNGine support
 
 This inventory dates from December 25, 2026. We checked the G29 on physical hardware. Information on other models comes from local G HUB 2026.8 files and the source code of OpenLogi, Solaar, libratbag, the Linux kernel and OpenRGB.
 
@@ -21,7 +21,7 @@ This inventory dates from December 25, 2026. We checked the G29 on physical hard
 
 ## Intentional limits
 
-- LifeNgine only writes to onboard memory when you press the save button. For mouse profiles, it backs up the profile to disk, writes only changed sectors, reads them back and rolls back the write if the data differs.
+- LogiNGine only writes to onboard memory when you press the save button. For mouse profiles, it backs up the profile to disk, writes only changed sectors, reads them back and rolls back the write if the data differs.
 - It does not save macros to the mouse memory. Existing macros remain unchanged.
 - You cannot remove the left-click action.
 - It does not update device firmware. Failed updates can permanently damage the device.
@@ -31,16 +31,16 @@ This inventory dates from December 25, 2026. We checked the G29 on physical hard
 
 ## Onboard storage
 
-| Device | Saved on the device | Requires LifeNgine |
+| Device | Saved on the device | Requires LogiNGine |
 |---|---|---|
-| Mouse with 8100 memory in format 1–5 | DPI, polling rate up to 1000 Hz, buttons, lighting, angle snapping, if the profile has it | shared LifeNgine effects, macros, and shortcuts |
+| Mouse with 8100 memory in format 1–5 | DPI, polling rate up to 1000 Hz, buttons, lighting, angle snapping, if the profile has it | shared LogiNGine effects, macros, and shortcuts |
 | Mouse with format 6 or 7 | nothing, because sources provide conflicting DPI layouts | DPI, polling rate |
 | Lighting 8070 from version 2 and 8071, when zones report write support | one manufacturer effect with color, tempo, and brightness | shared key effects and colors |
 | Brightness 8040 | if the device sets the write bit | otherwise |
 | G300, G600 | entire profile | – |
-| Headset sidetone, equalizer, and sleep time | unknown, so the panel indicates “until disconnected” | LifeNgine reapplies them on connection (HID++) |
+| Headset sidetone, equalizer, and sleep time | unknown, so the panel indicates “until disconnected” | LogiNGine reapplies them on connection (HID++) |
 
-On startup or a profile change, a mouse with 8100 memory overwrites effects set via 8070 or 8071 with lighting from the active profile. LifeNgine therefore saves lighting only in the profile for these mice.
+On startup or a profile change, a mouse with 8100 memory overwrites effects set via 8070 or 8071 with lighting from the active profile. LogiNGine therefore saves lighting only in the profile for these mice.
 
 Each function interprets the write byte differently and needs its own constant.
 
@@ -88,11 +88,11 @@ Effects: 01 solid (RGB), 03 cycle (period P5–P6, brightness P7), 0A breath (RG
 
 ### Shared RGB
 
-The hub can run `lifengine-engine.exe --rgb-only` without enabling device management. This mode reads device identifiers, HID++ zone effects and the keyboard LED list.
-It does not run steering wheel support, calibration, macro, or game profile support. It does not change memory mode or button assignments. When synchronization is disabled and no connected device uses app-managed lighting, it releases lights and stops. Opening the LifeNgine panel switches the same process to full support after releasing existing USB handles.
+The hub can run `logingine-engine.exe --rgb-only` without enabling device management. This mode reads device identifiers, HID++ zone effects and the keyboard LED list.
+It does not run steering wheel support, calibration, macro, or game profile support. It does not change memory mode or button assignments. When synchronization is disabled and no connected device uses app-managed lighting, it releases lights and stops. Opening the LogiNGine panel switches the same process to full support after releasing existing USB handles.
 
 Synchronization works on mice, keyboards, headsets, and speakers, also through supported receivers. The device must report a solid color in all zones and accept light control from the computer. Hardware requiring profile switching in memory may refuse such a command.
-Each zone and each key receives color from its location on the desk. The engine sends only what has changed since the previous frame, and considers only instances visible on the 2D map. Each mouse has a separate identifier, also through the receiver. Hiding the device on the map or disabling synchronization restores the per-device lighting. If no lighting is configured, LifeNgine returns control to the device. HID++ simulation tests verify that the change goes only to RAM. For [8070](https://github.com/mevdschee/logirgb/blob/main/research/8070-color-led-effects.md) in versions 1–5, byte 12 function 3 has value 0. For [8071](https://github.com/mevdschee/logirgb/blob/main/research/8071-rgb-effects.md) in versions 1–4, byte 12 function 1 has value 1. Individual hardware revisions still need testing.
+Each zone and each key receives color from its location on the desk. The engine sends only what has changed since the previous frame, and considers only instances visible on the 2D map. Each mouse has a separate identifier, also through the receiver. Hiding the device on the map or disabling synchronization restores the per-device lighting. If no lighting is configured, LogiNGine returns control to the device. HID++ simulation tests verify that the change goes only to RAM. For [8070](https://github.com/mevdschee/logirgb/blob/main/research/8070-color-led-effects.md) in versions 1–5, byte 12 function 3 has value 0. For [8071](https://github.com/mevdschee/logirgb/blob/main/research/8071-rgb-effects.md) in versions 1–4, byte 12 function 1 has value 1. Individual hardware revisions still need testing.
 
 ### Device appearance
 

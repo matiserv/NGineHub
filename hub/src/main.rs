@@ -22,6 +22,11 @@ fn main() -> std::process::ExitCode {
         if id == "audiongine" {
             return ngine_ui::standalone(&steelngine::AUDIO);
         }
+        // Identyfikator profili i wcześniejszych skrótów zostaje bez zmian.
+        let id = match id.as_str() {
+            "logingine" => "lifengine",
+            other => other,
+        };
         return match INTEGRATIONS.iter().find(|entry| entry.id == id) {
             Some(entry) => ngine_ui::standalone(entry),
             None => std::process::ExitCode::FAILURE,
@@ -104,6 +109,24 @@ mod tests {
             assert!(entry.startup.is_none(), "{}", entry.id);
             assert_ne!(entry.id, ngine_ui::extensions::ID);
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn logingine_preserves_profiles_and_ships_the_renamed_engine() {
+        let entry = &lifengine::INTEGRATION;
+        assert_eq!(entry.id, "lifengine");
+        assert_eq!(entry.name, "LogiNGine");
+        assert_eq!(entry.startup.unwrap().name, entry.name);
+        let installer = include_str!("../../installer/setup.nsi");
+        let portable = include_str!("../../scripts/build-windows.ps1");
+        assert!(
+            installer
+                .contains(r#"!insertmacro ${Action} "lifengine-engine" "logingine-engine.exe""#)
+        );
+        assert!(installer.contains(r#"!insertmacro ${Action} "logingine-engine.exe""#));
+        assert!(portable.contains("'logingine-engine.exe'"));
+        assert!(!portable.contains("'lifengine-engine.exe'"));
     }
 
     #[cfg(windows)]

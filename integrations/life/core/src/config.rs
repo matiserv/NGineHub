@@ -402,7 +402,7 @@ impl Config {
         }
     }
 
-    /// Starsze wydania LifeNgine i SteelNgine używały tej samej nazwy.
+    /// Starsze wydania LogiNGine i SteelNgine używały tej samej nazwy.
     /// Odczytujemy wyłącznie swój format i pozostawiamy oryginał na dysku.
     pub fn legacy(path: &Path) -> Option<Self> {
         let bytes = fs::read(path.with_file_name("ustawienia.json")).ok()?;

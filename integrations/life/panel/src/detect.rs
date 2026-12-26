@@ -49,7 +49,7 @@ fn light_receivers(usb: &[UsbInstance]) {
     }
     // Start trwa do kilku sekund, a na ten skan czeka lista urządzeń.
     let starter = std::thread::Builder::new()
-        .name("LifeNgine lights".into())
+        .name("LogiNGine lights".into())
         .spawn(|| {
             // Następny skan spróbuje jeszcze raz.
             if !crate::link::ensure_lights() {
@@ -69,7 +69,7 @@ fn snapshot() -> Vec<Gadget> {
     }
     let (tx, rx) = mpsc::channel();
     let reader = std::thread::Builder::new()
-        .name("LifeNgine inventory".into())
+        .name("LogiNGine inventory".into())
         .spawn(move || {
             let _ = tx.send(read_state().unwrap_or_default());
             BUSY.store(false, Ordering::Release);

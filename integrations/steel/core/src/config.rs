@@ -812,7 +812,7 @@ impl Config {
         serde_json::from_str(&fs::read_to_string(path).ok()?).ok()
     }
 
-    /// Starsze wydania SteelNgine i LifeNgine używały tej samej nazwy.
+    /// Starsze wydania SteelNgine i LogiNGine używały tej samej nazwy.
     /// Serde uzupełnia brakujące pola, więc wymagamy rozpoznawalnej sekcji.
     pub fn legacy(path: &Path) -> Option<Self> {
         let bytes = fs::read(path.with_file_name("ustawienia.json")).ok()?;

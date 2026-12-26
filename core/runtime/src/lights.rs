@@ -612,24 +612,30 @@ mod tests {
     }
 
     #[test]
-    fn saving_waits_for_another_process_and_keeps_its_change() {
+    fn saving_waits_for_the_lock_and_preserves_a_change_on_retry() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("lights.json");
         // Blokada osobnego uchwytu działa tak samo jak innego procesu.
         let other = File::create(path.with_extension("lock")).unwrap();
         other.lock().unwrap();
-        let ours = {
-            let path = path.clone();
-            std::thread::spawn(move || save_in(&path, "mouse/a", &look(Effect::Wave), true))
-        };
-        std::thread::sleep(Duration::from_millis(60));
-        assert!(!ours.is_finished());
+        // Trzymamy blokadę do końca próby. Wynik nie zależy od tego, czy
+        // drugi wątek zdąży wykonać sync_all w limicie czasu zapisu.
+        let ours = look(Effect::Wave);
+        let start = Instant::now();
+        let error = save_in(&path, "mouse/a", &ours, true).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::WouldBlock);
+        assert!(start.elapsed() >= PATIENCE);
+        assert!(!path.try_exists().unwrap());
+
         let fire = serde_json::to_value(look(Effect::Fire)).unwrap();
         let theirs = Entries::from([("mouse/b".to_owned(), fire)]);
         write(&path, &theirs).unwrap();
         drop(other);
-        ours.join().unwrap().unwrap();
-        assert_eq!(read(&path).unwrap().len(), 2);
+        save_in(&path, "mouse/a", &ours, true).unwrap();
+        let saved = read(&path).unwrap();
+        assert_eq!(saved.len(), 2);
+        assert_eq!(saved["mouse/a"], ours);
+        assert_eq!(saved["mouse/b"], look(Effect::Fire));
     }
 
     #[test]

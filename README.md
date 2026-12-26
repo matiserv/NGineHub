@@ -27,7 +27,7 @@
 
 <p align="center"><em>Two Rival 5 mice in the preview. With Click ripple enabled, each mouse can start a wave from its own position.</em></p>
 
-| Platform | [NGineHub 0.3.7 downloads](https://github.com/matiserv/NGineHub/releases) |
+| Platform | [NGineHub 0.3.8 downloads](https://github.com/matiserv/NGineHub/releases) |
 | --- | --- |
 | Windows x64 | `NGineHub-Setup-x64.exe` or `NGineHub-portable-x64.zip` · [Device support and hardware tests](checked.md) |
 | Debian 13 x86_64 | `NGineHub-linux-debian13-x64.tar.gz` · [Experimental](#linux) |
@@ -71,7 +71,7 @@ Download the archive for your distribution and `SHA256SUMS.txt`. Check the [syst
 
 ```sh
 tar -xzf NGineHub-linux-debian13-x64.tar.gz
-cd NGineHub-0.3.7-linux-debian13-x64
+cd NGineHub-0.3.8-linux-debian13-x64
 ./nginehub
 ```
 
@@ -81,15 +81,17 @@ The experimental build includes [12 integration panels](docs/linux.md#devices-an
 
 The following walkthrough covers Windows. Pick a device in the sidebar, even if you have several from the same brand. You can also launch any of the 19 integrations on its own. The device notes cover model-specific support and limitations.
 
-**Upgrading to 0.3.7 on Windows**
+**Upgrading to 0.3.8 on Windows**
 
-The Windows taskbar now shows the NG icon for the hub. The standalone apps use integration names, such as `razengine.exe`, `asungine.exe` and `lumingine.exe`. The installer updates Start menu shortcuts and preserves RazeNGine startup for this installation. Update your own shortcuts and scripts. For portable use, extract to a fresh folder and enable startup again if needed. Profiles and commands such as `nginehub.exe --only razer` keep their existing IDs.
+The Logitech G integration is now **LogiNGine**. Use `logingine.exe` for the panel and `logingine-engine.exe` for the engine. The installer updates the Start menu shortcut and migrates an existing startup entry for this installation. Update your custom shortcuts and scripts.
+
+Extract the portable version into a fresh folder. Close the older version, copy your settings files including `lifengine.json` beside the new executables and enable startup again if needed. Profiles, macros and the `nginehub.exe --only lifengine` command still work. You can also use `nginehub.exe --only logingine`.
 
 | Brand | Integration | Standalone app | Device notes |
 | --- | --- | --- | --- |
 | SteelSeries | SteelNgine | `steelngine.exe` | [Headsets, keyboards, mice, batteries, RGB and OLED](docs/review-steel.md) |
 | HyperX | HyperNgine | `hyperngine.exe` | [Microphones, headsets, mice, keyboards and mouse pads](docs/review-hyper.md) |
-| Logitech G | LifeNgine | `lifengine.exe` | [Racing wheels, HID++ devices and profiles](docs/review-life.md) |
+| Logitech G | LogiNGine | `logingine.exe` | [G502 HERO and G29 tested on Windows](checked.md#logitech) · [Racing wheels, HID++ devices and profiles](docs/review-life.md) |
 | Razer | RazeNGine | `razengine.exe` | [Profiles, bindings and macros](docs/razer-profiles.md) · [DPI, polling rate, game mode and onboard memory](docs/razer-settings.md) · [USB, RGB and LED strips](docs/review-razer.md) |
 | GIGABYTE / AORUS | GigaNgine | `gigangine.exe` | [Motherboards, graphics cards and RGB controllers](docs/review-gigabyte.md) |
 | Gainward / Palit | GainNgine | `gainngine.exe` | [GPU readings, model labels and lighting](docs/review-gainward.md) |
@@ -112,11 +114,11 @@ Every brand uses the same settings page. **Save to device** writes your settings
 <details>
 <summary><strong>App icons and microphone status in the system tray</strong></summary>
 
-![From left to right, SteelNgine, HyperNgine, microphone, LifeNgine, GigaNgine, GainNgine, RazeNGine, GeneNgine, DarkNgine, NubiNgine and AsuNgine](docs/images/tray.png)
+![From left to right, SteelNgine, HyperNgine, microphone, LogiNGine, GigaNgine, GainNgine, RazeNGine, GeneNgine, DarkNgine, NubiNgine and AsuNgine](docs/images/tray.png)
 
 Each integration has its own icon. HyperNgine shows a microphone when mute controls are available. A white minus on red means muted. Grey means disconnected. During charging, the lightning bolt turns dark below the battery level and stays white above it. Hover over the icon for the exact percentage if the device reports it.
 
-![LifeNgine and the charging icon at 0–100% in six sizes. At 50% the lightning bolt is white above the fill line and dark below it.](docs/images/tray-charging.png)
+![LogiNGine and the charging icon at 0–100% in six sizes. At 50% the lightning bolt is white above the fill line and dark below it.](docs/images/tray-charging.png)
 
 </details>
 
@@ -128,7 +130,7 @@ Each integration has its own icon. HyperNgine shows a microphone when mute contr
 - **Rival 5 #1** and **Rival 5 #2** are positions in the current list. Profiles follow a device key. Moving a device without a serial number to another USB port may change its key. Its place on the 2D map then moves over by itself. A mouse connected by both cable and receiver is one entry. With two identical mice, every connection stays visible so that none gets lost. HyperNgine handles one microphone or headset of a given model at a time.
 - The list follows HID connections. **Refresh** also checks devices behind receivers. You can configure startup and prepare OpenRGB files without starting a controller scan.
 - Shared RGB starts background integrations only for connected devices included in the layout. An empty HyperX inventory no longer starts HyperNgine.
-- With sync off, the hub starts hardware support when you open a panel. SteelNgine and LifeNgine can keep their engines running after you close a panel. HyperNgine keeps its tray icon in the same process as its window.
+- With sync off, the hub starts hardware support when you open a panel. SteelNgine and LogiNGine can keep their engines running after you close a panel. HyperNgine keeps its tray icon in the same process as its window.
 - Close other apps controlling the same hardware before testing. Keep your wheel's force feedback driver installed.
 
 </details>
@@ -149,7 +151,7 @@ Each integration has its own icon. HyperNgine shows a microphone when mute contr
 
 Open **Macros** in the sidebar and choose the mouse or keyboard and profile. Pick **New macro**, start recording, then use keys, mouse buttons or the wheel inside the highlighted area. **Esc** or switching windows ends recording. **Preview** shows the steps without sending input. You can also add holds, releases and delays manually.
 
-On Windows, choose the macro in the device’s button settings, enable bindings and select **Apply**. The common profile runs on this computer while NGineHub or the integration is running. It does not write macros into onboard memory. For existing LifeNgine assignments (including steering wheels) and SteelNgine triggers, select the integration name under **Macros**. Both use the same editor and retain their original settings files. The Linux preview supports editing and JSON export only.
+On Windows, choose the macro in the device’s button settings, enable bindings and select **Apply**. The common profile runs on this computer while NGineHub or the integration is running. It does not write macros into onboard memory. For existing LogiNGine assignments (including steering wheels) and SteelNgine triggers, select the integration name under **Macros**. Both use the same editor and retain their original settings files. The Linux preview supports editing and JSON export only.
 
 ## RGB zones
 
@@ -216,7 +218,7 @@ Left, right, middle, X1 and X2 clicks can each start a ripple, even without a ke
 
 **Two colors** alternates the primary and secondary colors over time, or splits a static effect in half. **Gradient** follows the selected axis or path. The background has its own speed and brightness. It remains visible outside the path. Choose solid black for a fade to black. Individual panels can have their own backgrounds.
 
-Single-color zones can vary in brightness on compatible SteelNgine and HyperNgine devices. A muted microphone may stay dark. LifeNgine runs compatible HID++ lighting independently of wheel support. Some mice and pads need reconnecting to restore factory behavior.
+Single-color zones can vary in brightness on compatible SteelNgine and HyperNgine devices. A muted microphone may stay dark. LogiNGine runs compatible HID++ lighting independently of wheel support. Some mice and pads need reconnecting to restore factory behavior.
 
 </details>
 
@@ -352,7 +354,7 @@ Build the whole workspace so the engines and libraries sit beside the executable
 <details>
 <summary><strong>Reproduce the screenshots and build a release</strong></summary>
 
-Use `cargo run --locked -p nginehub --example preview -- --device --mouse` to test the shared mouse panel with simulated devices. Select **Mouse** and a model to check the DPI graph, polling rate and button map. This mode does not start the LifeNgine engine or write to hardware.
+Use `cargo run --locked -p nginehub --example preview -- --device --mouse` to test the shared mouse panel with simulated devices. Select **Mouse** and a model to check the DPI graph, polling rate and button map. This mode does not start the LogiNGine engine or write to hardware.
 
 Run `cargo run --locked -p nginehub --example preview -- --twins` for an isolated profile with two simulated mice. Open **RGB Studio → 2D layout**, place one on each side of the keyboard, hide one and save. Press **F5** and check that only the visible mouse participates in **RGB Studio**. The debug `--panels` mode lets you try a simulated keyboard and mixer without an engine.
 

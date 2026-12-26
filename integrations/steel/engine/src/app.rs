@@ -1418,6 +1418,8 @@ fn is_user_program(exe: &str) -> bool {
         "nginehub",
         "lifengine",
         "lifengine-engine",
+        "logingine",
+        "logingine-engine",
         "hyperngine",
         "steelngine",
         "steelngine-engine",

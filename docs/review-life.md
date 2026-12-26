@@ -1,6 +1,8 @@
-# LifeNgine overview and verification
+# LogiNGine overview and verification
 
 ## Hardware
+
+The wired **Logitech G502 HERO** (`046D:C08B`) is supported and tested on Windows. A user confirmed detection and opened the mouse settings on physical hardware. This report covers the wired HERO only. Onboard writes and individual settings still need separate testing.
 
 Verification includes identifiers, protocol descriptions, and simulated responses. This review did not exercise the wheel motor, mouse memory writes or games on physical hardware. Historical results for G29 are in [the original integration guide](../integrations/life/README.md).
 
@@ -27,7 +29,7 @@ The mouse, keyboard, headset, and speaker have the same settings panel as other 
 | Sidetone, equalizer, sleep time, DPI, and polling rate without 8100 memory | the app reapplies them on each connection |
 | Centurion | assume settings last until disconnection, as no source confirms persistence |
 
-- A mouse with 8100 memory loads lighting from its active profile at startup and after a profile change. This overrides effects stored in EEPROM, so LifeNgine saves lighting only in the profile.
+- A mouse with 8100 memory loads lighting from its active profile at startup and after a profile change. This overrides effects stored in EEPROM, so LogiNGine saves lighting only in the profile.
 - Byte 12 in 8070 (1 = write) and in 8071 (3 = write) has different meanings, so every function has its own constant.
 - Settings previously enforced by the app are shown as unsaved by the panel. After saving, they remain in the device, and the app stops monitoring them.
 - 8071 and older 8070 do not report the saved effect, so only accepting the command is confirmation there.
@@ -37,10 +39,10 @@ The mouse, keyboard, headset, and speaker have the same settings panel as other 
 
 ## Fixes
 
-- **Shared RGB.** In local HID++ modes 0x8080 and 0x8081, the hardware receives colors calculated based on key positions, while preserving manual exceptions. On compatible revisions 0x8070 and 0x8071, the device determines the zone order. A fixed division and gradient are sent upon setting changes. Two colors and a gradient in breath and cycle effects use transient frames during LifeNgine operation. The mouse memory still stores only the manufacturer's effect parameters. Tests use simulated HID++ responses.
+- **Shared RGB.** In local HID++ modes 0x8080 and 0x8081, the hardware receives colors calculated based on key positions, while preserving manual exceptions. On compatible revisions 0x8070 and 0x8071, the device determines the zone order. A fixed division and gradient are sent upon setting changes. Two colors and a gradient in breath and cycle effects use transient frames during LogiNGine operation. The mouse memory still stores only the manufacturer's effect parameters. Tests use simulated HID++ responses.
 
 - **G502 HERO detection.** Windows can list the lighting interface (`LAMPARRAY`) alongside the physical USB device, HID interfaces and collections. The shared USB scan ignores those child interfaces. A regression test covers a simulated G502 HERO list, two identical mice on different ports and the lighting interface left alone after disconnection.
-- **Mouse controls.** **Mouse settings** groups sensitivity, response and the onboard profile editor when available. **Buttons and wheel** keeps the mouse drawing and adds LifeNgine assignments below the device controls. Save onboard changes in their own section. Software assignments require LifeNgine to be running. **Lighting** and **Macros** retain their own tabs.
+- **Mouse controls.** **Mouse settings** groups sensitivity, response and the onboard profile editor when available. **Buttons and wheel** keeps the mouse drawing and adds LogiNGine assignments below the device controls. Save onboard changes in their own section. Software assignments require LogiNGine to be running. **Lighting** and **Macros** retain their own tabs.
 - **Other devices.** Selecting an HID++ device narrows the view to its type and identifier, including its receiver slot. The HID++ steering range is available in the device settings.
 - **Classic Wheel.** Game profiles are available from the wheel panel. Buttons, G-Shift, and macros require button report handling. G25 and Driving Force GT do not show LED cards. The standalone view retains the full set of tabs.
 
@@ -51,4 +53,4 @@ The mouse, keyboard, headset, and speaker have the same settings panel as other 
 
 ## Verification after changes
 
-On Windows, run `cargo test -p lifengine-core -p lifengine-device -p lifengine-engine -p lifengine-ets2 -p lifengine`. Tests include, among others, refusal of second write, change rollback, incomplete reports, wheel selection, battery levels, and IPC client independence. Physical confirmation requires checking every revision, disconnecting and reconnecting, and comparing reported states with the device.
+On Windows, run `cargo test -p lifengine-core -p lifengine-device -p logingine-engine -p lifengine-ets2 -p lifengine`. Tests include, among others, refusal of second write, change rollback, incomplete reports, wheel selection, battery levels, and IPC client independence. Physical confirmation requires checking every revision, disconnecting and reconnecting, and comparing reported states with the device.

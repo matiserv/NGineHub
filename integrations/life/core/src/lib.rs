@@ -250,8 +250,9 @@ impl Connection {
     }
 }
 
+pub const ENGINE: &str = "logingine-engine.exe";
 pub const STARTUP: ngine_core::startup::Startup =
-    ngine_core::startup::Startup::new("LifeNgine", "lifengine-engine.exe", "");
+    ngine_core::startup::Startup::new("LogiNGine", ENGINE, "");
 
 #[cfg(test)]
 mod tests {

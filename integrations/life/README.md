@@ -1,4 +1,4 @@
-# LifeNgine
+# LogiNGine
 
 A replacement for Logitech G HUB for G29 steering wheels and other Logitech G devices, written in Rust and GPUI.
 It has two parts: an **engine** that runs in the background with an icon next to the clock, and a **window** that can be closed.
@@ -13,6 +13,8 @@ is not running.
 
 ## Test coverage
 
+The wired **Logitech G502 HERO** (`046D:C08B`) is supported and tested on Windows. A user confirmed detection and opened the mouse settings on physical hardware. This report covers the wired HERO only. Onboard writes and individual settings still need separate testing.
+
 | Tested on G29 | Awaiting testing |
 | --- | --- |
 | range, spring, damping, force tests, position preview | pedals and buttons live |
@@ -20,7 +22,7 @@ is not running.
 | force via DirectInput without G HUB | force and lights in the actual game |
 | exiting PS4 mode (test tool) | the same via the engine after reconnecting the cable |
 | game profile, lights, and button hiding with simulated game | plug-in in a real ETS2 session |
-| | all other devices: steering wheels, mice, keyboards, headsets |
+| | other wheels, mice, keyboards and headsets |
 
 Outstanding features include per-car steering range, keyboard game mode and the MR key, and editing onboard keyboard profiles.
 

@@ -12,7 +12,7 @@ Own a device on this list? [Tell us what works](https://github.com/matiserv/NGin
 | --- | ---: | ---: | ---: |
 | SteelSeries | 3 | 175 | 0 |
 | HyperX | 1 | 56 | 0 |
-| Logitech | 1 | 75 | 25 |
+| Logitech | 2 | 74 | 25 |
 | Razer | 0 | 271 | 55 |
 | Genesis | 0 | 11 | 17 |
 | Dark Project | 0 | 39 | 5 |
@@ -64,12 +64,13 @@ Own a device on this list? [Tell us what works](https://github.com/matiserv/NGin
 
 ### Tested on hardware
 
+- Mice: G502 HERO
 - Wheels: G29
 
 ### Expected to work
 
 - Keyboards: G213 Prodigy, G410, G413, G512 SE, G512/G513, G515 LIGHTSPEED TKL, G515 Rapid TKL, G515 TKL, G610, G810, G815, G910 Orion Spark, G910 Orion Spectrum, G915, G915 TKL, G915 X, G915 X LIGHTSPEED
-- Mice: G PRO, G PRO HERO, G Pro Wireless, G102/G203 LIGHTSYNC, G203, G300, G302, G303, G303 Shroud Edition, G304 X LIGHTSPEED, G305 X SUPERLIGHT, G402, G403 HERO, G403 Prodigy, G403 Wireless, G502, G502 HERO, G502 LIGHTSPEED, G502 Proteus Spectrum, G502 X, G502 X LIGHTSPEED, G502 X PLUS, G600, G703, G703 HERO, G705, G900, G903, G903 HERO, M500s, MX518, PRO 2 LIGHTSPEED, PRO X 2 DEX, PRO X 2 SUPERSTRIKE, PRO X SUPERLIGHT, PRO X SUPERLIGHT 2
+- Mice: G PRO, G PRO HERO, G Pro Wireless, G102/G203 LIGHTSYNC, G203, G300, G302, G303, G303 Shroud Edition, G304 X LIGHTSPEED, G305 X SUPERLIGHT, G402, G403 HERO, G403 Prodigy, G403 Wireless, G502, G502 LIGHTSPEED, G502 Proteus Spectrum, G502 X, G502 X LIGHTSPEED, G502 X PLUS, G600, G703, G703 HERO, G705, G900, G903, G903 HERO, M500s, MX518, PRO 2 LIGHTSPEED, PRO X 2 DEX, PRO X 2 SUPERSTRIKE, PRO X SUPERLIGHT, PRO X SUPERLIGHT 2
 - Headsets: G PRO X, G PRO X 2, G PRO X 2 LIGHTSPEED, G PRO X 3 LIGHTSPEED, G PRO X Wireless, G325 LIGHTSPEED, G431, G432, G433, G522 LIGHTSPEED, G533, G535, G633, G635, G733, G933, G935
 - Wheels: Driving Force GT, G25, G27, G923
 - Speakers: G560

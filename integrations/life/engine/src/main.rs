@@ -1,4 +1,4 @@
-//! LifeNgine: silnik. Działa w tle, bez okna: ustawia kierownicę, wykonuje
+//! LogiNGine: silnik. Działa w tle, bez okna: ustawia kierownicę, wykonuje
 //! przypisania przycisków, pilnuje profili gier i zapala diody.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -82,7 +82,7 @@ fn quit() -> Result<()> {
     Ok(())
 }
 
-/// Cofa to, co LifeNgine zmienił poza swoim folderem.
+/// Cofa to, co LogiNGine zmienił poza swoim folderem.
 fn uninstall() -> Result<()> {
     quit()?;
     if Config::load(&Config::path()).hub_disabled {

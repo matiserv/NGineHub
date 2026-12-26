@@ -2,5 +2,5 @@
 mod resources;
 
 fn main() {
-    resources::application("LifeNgine", resources::badge::Badge::Life);
+    resources::application("LogiNGine", resources::badge::Badge::Life);
 }

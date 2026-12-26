@@ -1,6 +1,6 @@
 //! Dodatek do Euro Truck Simulator 2 i American Truck Simulator. Gra sama go
 //! wczytuje z folderu `bin/win_x64/plugins` i podaje mu obroty, a on wystawia
-//! je w pamięci współdzielonej dla silnika LifeNgine. Niczego w grze nie
+//! je w pamięci współdzielonej dla silnika LogiNGine. Niczego w grze nie
 //! zmienia.
 //!
 //! Układ struktur odpowiada SCS Telemetry SDK 1.0 i 1.1.

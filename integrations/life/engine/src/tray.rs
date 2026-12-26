@@ -30,7 +30,7 @@ pub struct Status {
 impl Status {
     pub fn from_state(state: &State, game: Option<&str>) -> Self {
         let connected = state.wheel.is_ready() || !state.gadgets.is_empty();
-        let mut lines = vec!["LifeNgine".to_owned()];
+        let mut lines = vec!["LogiNGine".to_owned()];
         if state.wheel.is_ready() {
             lines.push(
                 game.unwrap_or(ngine_core::t!("life.panel.ready"))
@@ -117,14 +117,14 @@ pub fn run(inbox: Receiver<Status>, events: Sender<Event>, done: Receiver<()>) -
     unsafe {
         let class = WNDCLASSW {
             lpfnWndProc: Some(window),
-            lpszClassName: w!("LifeNgineSilnik"),
+            lpszClassName: w!("LogiNGineSilnik"),
             ..Default::default()
         };
         RegisterClassW(&class);
         CreateWindowExW(
             WINDOW_EX_STYLE(0),
-            w!("LifeNgineSilnik"),
-            w!("LifeNgine"),
+            w!("LogiNGineSilnik"),
+            w!("LogiNGine"),
             WINDOW_STYLE(0),
             0,
             0,
@@ -203,7 +203,7 @@ impl Tray {
             .with_menu(Box::new(menu))
             .with_menu_on_left_click(false)
             .with_icon(image(false)?)
-            .with_tooltip("LifeNgine")
+            .with_tooltip("LogiNGine")
             .build()?;
         Ok(Self { icon, shown: None })
     }
@@ -235,7 +235,7 @@ fn image(active: bool) -> Result<Icon> {
 /// Panel leży obok silnika. Drugi raz uruchomiony tylko pokazuje okno.
 fn open_panel() {
     if let Ok(exe) = std::env::current_exe() {
-        let _ = Command::new(exe.with_file_name("lifengine.exe")).spawn();
+        let _ = Command::new(exe.with_file_name("logingine.exe")).spawn();
     }
 }
 

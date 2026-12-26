@@ -14,7 +14,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows_core::{BOOL, GUID, Interface, w};
 
-/// Najwyższa siła, jakiej używa LifeNgine, w procentach możliwości kierownicy.
+/// Najwyższa siła, jakiej używa LogiNGine, w procentach możliwości kierownicy.
 pub const MAX_FORCE: i32 = 35;
 const LONGEST: Duration = Duration::from_secs(5);
 
@@ -71,7 +71,7 @@ impl Force {
             let window = CreateWindowExW(
                 WINDOW_EX_STYLE::default(),
                 w!("STATIC"),
-                w!("LifeNgine"),
+                w!("LogiNGine"),
                 WS_OVERLAPPEDWINDOW,
                 0,
                 0,
