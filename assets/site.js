@@ -201,9 +201,10 @@ function tour() {
     index = (n+slides.length) % slides.length;
     const slide = slides[index];
     get('h3',viewer).textContent = get('summary',slide).textContent.trim();
-    const image = get('img',viewer);
-    image.src = get('.fallback',slide).href;
-    image.alt = slide.dataset.alt;
+    const zoom = get('img',viewer) || new Image();
+    zoom.alt = slide.dataset.alt;
+    zoom.src = get('.fallback',slide).href;
+    if (!zoom.parentNode) get('.viewer-bar',viewer).after(zoom);
     get('p',viewer).textContent = get('p',slide).firstChild.textContent;
   }
   for (const link of [get('.tour'),shot]) {
