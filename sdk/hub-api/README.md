@@ -1,6 +1,6 @@
 # NGineHub session SDK v1
 
-Use the session SDK for a temporary OLED or LCD view, a ChatMix controller or shared RGB. Separate read-only grants expose battery data and game profile summaries. The Python 3 examples use the standard library. The [older HTTP API](../../docs/api.md) remains available for existing clients. The [device SDK](../README.md) is for adding hardware integrations.
+Use the session SDK for a temporary OLED or LCD view, a ChatMix controller or shared RGB. Separate read-only grants expose battery data and game profile summaries. The Python 3 examples use the standard library. The [older HTTP API](https://github.com/matiserv/NGineHub/blob/main/docs/api.md) remains available for existing clients. The [device SDK](https://github.com/matiserv/NGineHub/blob/main/sdk/README.md) is for adding hardware integrations.
 
 ## Try it locally
 

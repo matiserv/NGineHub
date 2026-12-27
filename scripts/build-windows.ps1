@@ -151,7 +151,8 @@ try {
     $apiSdk = Join-Path $dist 'NGineHub-API-SDK.zip'
     New-SdkArchive -Path $apiSdk -Flat -Entries @(
         'sdk/LICENSE', 'docs/api.md', 'sdk/hub-api/hub.py', 'sdk/hub-api/demo.py',
-        'sdk/hub-api/test_hub.py'
+        'sdk/hub-api/test_hub.py', 'sdk/hub-api/README.md', 'sdk/hub-api/ngine_sdk.py',
+        'sdk/hub-api/chatmix.py', 'sdk/hub-api/oled_text.py', 'sdk/hub-api/test_session.py'
     )
     $effectSdk = Join-Path $dist 'NGineHub-RGB-Effect-SDK.zip'
     New-SdkArchive -Path $effectSdk -Entries @(

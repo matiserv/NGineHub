@@ -1,6 +1,6 @@
 # NGineHub External Integration SDK
 
-For apps that use hardware already managed by the hub, see the [session SDK and Python examples](hub-api/README.md). This guide covers packages that add hardware support.
+For apps that use hardware already managed by the hub, see the [session SDK and Python examples](https://github.com/matiserv/NGineHub/blob/main/sdk/hub-api/README.md). This guide covers packages that add hardware support.
 
 You can write an integration in **any language**. Provide a Windows program named `provider.exe` that reads JSON from standard input and responds to standard output. The hub draws controls, handles Shared RGB, and directs commands to the appropriate instance. Your program detects devices, reads their status, and executes changes.
 
@@ -240,7 +240,7 @@ A ready example is [Sample Device](sample-device/integration.json).
 | `type` | Fields | Source |
 |---|---|---|
 | `sonix` | `layout`: `65`, `65-iso`, `65-home`, `65-home-iso`, `75`, `75-iso`, `81`, `85`, `tkl`, `tkl-iso`, `full`, `full-iso`. Optionally `magnetic` (key travel in mm, 1–4), `white_only`, `light_levels` (1–10, usually 5) and `key_delay`. `names` is required | manufacturer's web configurator |
-| `compx` | `cid`, `mids`, `transport` (`feature` or `output`), `highest_dpi`, `dpi_stages` (1–8), `highest_rate` (1000, 2000, 4000, 8000). Optionally `main_lighting` and `buttons`, e.g., `{"left": 0, "right": 1}` | [protocol description](../docs/protocols/compx.md) |
+| `compx` | `cid`, `mids`, `transport` (`feature` or `output`), `highest_dpi`, `dpi_stages` (1–8), `highest_rate` (1000, 2000, 4000, 8000). Optionally `main_lighting` and `buttons`, e.g., `{"left": 0, "right": 1}` | [protocol description](https://github.com/matiserv/NGineHub/blob/main/docs/protocols/compx.md) |
 | `recognised` | `kind`, e.g., `keyboard` | device without a known protocol: name and drawing only |
 
 A `compx` mouse reports its own `cid` and `mids`. If the values differ, the hub refuses to write. A VIA or Vial keyboard does not need a description because the hub recognizes it automatically.

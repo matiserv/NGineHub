@@ -8,7 +8,7 @@ The API is off by default. Enable it under **Settings → Programs**. Keep the h
 - Access from other devices on your home network requires separate permission. Traffic is unencrypted. Enable this option only on a trusted network. The hub rejects remote addresses outside private networks.
 - Each program gets its own **read-only** or **read and control** key. The hub stores only a hash of the key. You can revoke access at any time.
 
-For temporary screen, ChatMix and lighting control or separate battery and game profile read permissions, use the [local session SDK](../sdk/hub-api/README.md). These grants require a separate key. Session operations are restricted to loopback even when HTTP network access is enabled.
+For temporary screen, ChatMix and lighting control or separate battery and game profile read permissions, use the [local session SDK](https://github.com/matiserv/NGineHub/blob/main/sdk/hub-api/README.md). These grants require a separate key. Session operations are restricted to loopback even when HTTP network access is enabled.
 
 ## Pairing
 
@@ -71,7 +71,7 @@ The response `{"rules": 1}` gives the number of matching rules. The event name c
 
 ## Python
 
-`NGineHub-API-SDK.zip` contains [hub.py](../sdk/hub-api/hub.py), an MIT-licensed client that uses the Python standard library.
+`NGineHub-API-SDK.zip` contains [hub.py](https://github.com/matiserv/NGineHub/blob/main/sdk/hub-api/hub.py), an MIT-licensed client that uses the Python standard library.
 
 ```python
 from hub import saved

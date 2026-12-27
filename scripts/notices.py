@@ -208,7 +208,7 @@ def generate(linux: bool = False) -> str:
     revision = commit if re.fullmatch(r"[a-fA-F0-9]{40}", commit) else f"v{version}"
     mpl = read(ROOT / "LICENSE")
     sdk_mit = read(ROOT / "sdk" / "LICENSE")
-    sdk = "SDK components" if linux else "Integration SDK and ChatMix SDK including ngine-chatmix.exe"
+    sdk = "SDK components" if linux else "Integration, API, OLED, Game RGB, RGB Effect and ChatMix SDKs including ngine-chatmix.exe"
     scope = (f"Cargo packages for nginehub on {target}, including normal and build dependencies."
              if linux else f"Cargo workspace for {target}, including build and development dependencies.")
     sections = [
@@ -246,6 +246,7 @@ def generate(linux: bool = False) -> str:
         f"{reference(read(ROOT / 'core/runtime/src/usb_record/perihub-LICENSE.txt'))}\n"
         "https://github.com/hex-dump/perihub"
     )
+    sections.append(font_notices(by_name["embedded-graphics"]))
     if linux:
         if "self_cell" in by_name:
             sections.append("self_cell is used under the Apache-2.0 option.")
@@ -258,7 +259,6 @@ def generate(linux: bool = False) -> str:
         sections.extend([
             "SteelSeries magnetic switch tables from steelmc | milescoviello | MIT "
             f"{reference(read(ROOT / 'integrations/steel/core/data/switches-LICENSE.txt'))}",
-            font_notices(by_name["embedded-graphics"]),
         ])
         deep_filter = by_name["deep_filter"]
         source = check_model(deep_filter, nodes[deep_filter["id"]]["features"])
