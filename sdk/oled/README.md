@@ -17,8 +17,8 @@ Without `--screen` the example shows a bar or text in the terminal. SteelNGine h
 
 ## First text on the device
 
-1. In the OLED panel, select the device and enable **Control screen**.
-2. In the **Show briefly** section, enable **App content (OLED SDK)**. Share each screen separately that local applications need to use.
+1. In NGineHub open **Tools → Screens** or use **Screens** in the standalone SteelNGine window. Choose a supported SteelSeries OLED and turn on **Use ScreenNGine**.
+2. Open **Display settings**, enable **App content (OLED SDK)** and select **Apply**. Approve each display separately, even if you previously shared a keyboard or station in the older editor. The permission is now tied to the physical display.
 3. Run `python demo.py --list`. The command provides identifiers, sizes, and names of the shared screens.
 4. Use the identifier from the list. For example, `keyboard` means the keyboard screen, and `station` means the station screen.
 
@@ -28,7 +28,7 @@ python demo.py --screen station --progress 75 --ttl-ms 3000
 python demo.py --screen station --clear
 ```
 
-Each screen stores only the last SDK content. A subsequent request from another application may replace it. The `clear` command removes the current SDK content of the selected screen. GameSense, active notifications, and the dimmer take precedence. Color inversion and OLED protection also apply to SDK images.
+Only the primary keyboard and station selected by the engine can receive this stream. Each screen stores the last SDK content until it expires, an application replaces it or a client sends `clear`. GameSense, active status overlays and idle blanking can take precedence. To revoke access, switch off **App content (OLED SDK)** and select **Apply**. Disabling **Use ScreenNGine** and applying also revokes access. This setting is independent of the session SDK permissions.
 
 ## Custom script
 
@@ -56,7 +56,7 @@ from oled import OLED
 client = OLED()
 screen = next((s for s in client.screens() if s.id == "station"), None)
 if screen is None:
-    raise SystemExit("Enable app content on the base station screen in the OLED panel.")
+    raise SystemExit("Enable app content for the base station in Tools → Screens → Display settings and apply.")
 
 image = screen.canvas()
 image.rect(0, 0, image.width, image.height)

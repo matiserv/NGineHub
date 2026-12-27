@@ -50,10 +50,10 @@ pub enum Event {
 
 /// Wybieramy najlepszą kolekcję oddzielnie dla każdego fizycznego USB.
 /// Brak powiązania oznacza brak sterowania, nigdy pierwszą mysz o tym PID.
-fn collections<'a>(
-    entries: &'a [Found],
+fn collections(
+    entries: &[Found],
     identify: impl Fn(&str) -> Option<String>,
-) -> BTreeMap<String, &'a Found> {
+) -> BTreeMap<String, &Found> {
     let mut best = BTreeMap::new();
     for entry in entries {
         let Some(profile) = mice::find(entry.pid) else {
@@ -261,10 +261,10 @@ fn run(rx: Receiver<Command>, emit: impl Fn(Event)) {
                 keep
             });
             for (id, entry) in candidates {
-                if !connected.contains_key(&id) {
+                if let std::collections::btree_map::Entry::Vacant(slot) = connected.entry(id) {
                     session += 1;
-                    if let Some(device) = Connection::open(&id, entry, session) {
-                        connected.insert(id, device);
+                    if let Some(device) = Connection::open(slot.key(), entry, session) {
+                        slot.insert(device);
                         changed = true;
                     }
                 }

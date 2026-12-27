@@ -18,6 +18,10 @@ pub(super) const GET_LIGHTING: u8 = 0x08;
 pub(super) const SAVE_LIGHTING: u8 = 0x09;
 pub(super) const LAYER_COUNT: u8 = 0x11;
 pub(super) const GET_KEYMAP: u8 = 0x12;
+pub(super) const GET_ENCODER: u8 = 0x14;
+pub(super) const SET_ENCODER: u8 = 0x15;
+pub(super) const MACRO_COUNT: u8 = 0x0c;
+pub(super) const MACRO_SIZE: u8 = 0x0d;
 
 /// Polecenia własne Vial. Tylko do odczytu.
 pub(super) const VIAL: u8 = 0xfe;
@@ -33,22 +37,67 @@ pub trait Port {
     fn exchange(&mut self, request: Report) -> Result<Report, Error>;
 }
 
-pub(super) struct HidPort(pub HidDevice);
+pub(super) struct HidPort(pub HidDevice, pub bool);
+
+/// Keychron's vendor channel is separate from the generic VIA allow-list.
+/// Only one selected switch may be modified. No reset or calibration.
+fn keychron(request: &Report) -> bool {
+    if request[0] != 0xa9 {
+        return false;
+    }
+    match request[1] {
+        1 | 0x10 | 0x50 => request[2..].iter().all(|&b| b == 0),
+        0x11 | 0x1f => request[2] < 16 && request[3..].iter().all(|&b| b == 0),
+        0x12 => request[2] < 16 && (1..=26).contains(&request[5]),
+        0x14 => {
+            request[2] < 16
+                && matches!(request[3], 1 | 2)
+                && request[7] == 0
+                && request[8..].iter().map(|b| b.count_ones()).sum::<u32>() == 1
+        }
+        0x30 => request[2] < 8 && request[3] < 24 && request[4..].iter().all(|&b| b == 0),
+        _ => false,
+    }
+}
 
 impl Port for HidPort {
     fn exchange(&mut self, request: Report) -> Result<Report, Error> {
-        if !is_allowed(&request) {
+        if !(is_allowed(&request) || self.1 && keychron(&request)) {
             return Err(Error::Unavailable);
         }
         let packet = [&[0][..], &request].concat();
         let mut reply = [0; REPORT];
         // Zaległe odpowiedzi należą do drugiego uchwytu.
-        while matches!(self.0.read_timeout(&mut reply, 0), Ok(1..)) {}
+        let preview = request[..2] == [0xa9, 0x30];
+        let read = |reply: &mut Report, timeout| {
+            if preview {
+                self.0.read_key_travel(reply, timeout)
+            } else {
+                self.0.read_timeout(reply, timeout)
+            }
+        };
+        for n in 0..32 {
+            if !matches!(read(&mut reply, 0), Ok(1..)) {
+                break;
+            }
+            if n == 31 {
+                return Err(Error::Unavailable);
+            }
+        }
         hid::send(&self.0, &packet, false).map_err(|_| Error::Unavailable)?;
         // Vial w odpowiedzi nie powtarza numeru polecenia.
         let repeats = request[0] != VIAL;
-        match self.0.read_timeout(&mut reply, REPLY_TIME_MS) {
-            Ok(REPORT) if !repeats || reply[0] == request[0] => Ok(reply),
+        match read(&mut reply, REPLY_TIME_MS) {
+            Ok(REPORT) if !repeats || reply[0] == request[0] => {
+                if matches!(
+                    request[0],
+                    GET_KEYCODE | SET_KEYCODE | GET_KEYMAP | GET_ENCODER | SET_ENCODER
+                ) && request[1..4] != reply[1..4]
+                {
+                    return Err(Error::UnexpectedReply);
+                }
+                Ok(reply)
+            }
             Ok(0) | Err(_) => Err(Error::Unavailable),
             Ok(_) => Err(Error::UnexpectedReply),
         }
@@ -61,11 +110,19 @@ pub(super) fn request(start: &[u8]) -> Report {
     report
 }
 
-/// Poza listą zostaje bootloader, kasowanie pamięci, makra i odblokowanie Vial.
+/// Poza listą zostaje bootloader, kasowanie pamięci, treść makr i odblokowanie Vial.
 fn is_allowed(request: &Report) -> bool {
     match request[0] {
         GET_KEYBOARD_VALUE => request[1] == LAYOUT_OPTIONS,
         SET_KEYCODE => is_harmless(u16::from_be_bytes([request[4], request[5]])),
+        GET_ENCODER | SET_ENCODER => {
+            request[1] < 32
+                && request[2] < 8
+                && request[3] <= 1
+                && (request[0] == GET_ENCODER
+                    || is_harmless(u16::from_be_bytes([request[4], request[5]])))
+        }
+        MACRO_SIZE | MACRO_COUNT => request[1..].iter().all(|&b| b == 0),
         VIAL => matches!(
             request[1],
             vial::IDENTITY | vial::DEFINITION_SIZE | vial::DEFINITION | vial::UNLOCK_STATUS
@@ -97,11 +154,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn he_travel_must_target_a_single_switch() {
+        let mut report = request(&[0xa9, 0x14, 0, 2, 15, 2, 3, 0]);
+        assert!(!keychron(&report));
+        report[10] = 4;
+        assert!(keychron(&report));
+        assert!(!is_allowed(&report));
+        report[20] = 1;
+        assert!(!keychron(&report));
+        for op in [0x1d, 0x1e, 0x40, 0x51] {
+            assert!(!keychron(&request(&[0xa9, op])));
+        }
+    }
+
+    #[test]
     fn commands_that_erase_unlock_or_enter_the_bootloader_are_refused() {
         // 06 i 10 kasują klawisze i makra, 0A i 0B ustawienia i firmware.
-        for command in [0x03, 0x06, 0x0a, 0x0b, 0x0f, 0x10, 0x13, 0x15, 0xff] {
+        for command in [0x03, 0x06, 0x0a, 0x0b, 0x0f, 0x10, 0x13, 0xff] {
             assert!(!is_allowed(&request(&[command])), "{command:02x}");
         }
+        assert!(!is_allowed(&request(&[SET_ENCODER, 0, 0, 0, 0x7c, 0x00])));
+        assert!(!is_allowed(&request(&[SET_ENCODER, 0, 8, 1, 0, 4])));
+        assert!(!is_allowed(&request(&[SET_ENCODER, 0, 1, 2, 0, 4])));
         for command in [0x03, 0x04, 0x06, 0x07, 0x08, 0x09, 0x0b, 0x0c, 0x0d] {
             assert!(!is_allowed(&request(&[VIAL, command])), "fe {command:02x}");
         }

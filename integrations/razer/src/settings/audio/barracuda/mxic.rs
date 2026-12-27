@@ -1,6 +1,10 @@
 //! MXIC, osobny protokół obsługiwany przez dwa typy mostka USB.
 use super::*;
 
+// Keep responsibility for forwarding until mode 0 has actually been read.
+static FORWARDING: std::sync::Mutex<std::collections::BTreeSet<String>> =
+    std::sync::Mutex::new(std::collections::BTreeSet::new());
+
 fn packet(bus: Bus, op: u8, value: Option<u8>) -> [u8; 64] {
     let mut bytes = [0; 64];
     let start = if bus == Bus::YsTech { 5 } else { 3 };
@@ -52,16 +56,78 @@ fn response(bytes: &[u8], bus: Bus, op: u8) -> Option<Result<u8, Error>> {
     found.map(Ok)
 }
 
+fn passive_power(
+    pid: u16,
+    mut query: impl FnMut(Command) -> Result<u16, Error>,
+    mut read: impl FnMut(u8) -> Result<u8, Error>,
+) -> Result<Option<Battery>, Error> {
+    match pid {
+        0x054e | 0x0550 | 0x0552 => {
+            let percent = match query(Command::Percent) {
+                Ok(n @ 0..=100) => n as u8,
+                Ok(_) => return Err(Error::UnexpectedReply),
+                Err(Error::Unavailable) if pid != 0x054e => percent(query(Command::Battery)?)?,
+                Err(e) => return Err(e),
+            };
+            Ok(Some(Battery {
+                percent,
+                charging: None,
+            }))
+        }
+        0x0539 | 0x053a | 0x0555 | 0x0583 => {
+            if read(32)? != 1 {
+                return Err(Error::Asleep);
+            }
+            let state = read(42)?;
+            let percent = read(33)?;
+            if state > 2 || percent > 100 || read(32)? != 1 {
+                return Err(Error::UnexpectedReply);
+            }
+            Ok(Some(Battery {
+                percent,
+                charging: Some(state == 1),
+            }))
+        }
+        _ => Ok(None),
+    }
+}
+
+#[test]
+fn polling_without_forwarding_even_when_the_bridge_is_silent() {
+    for pid in [0x054e, 0x0550, 0x0552, 0x0539, 0x053a, 0x0555, 0x0583] {
+        let power = passive_power(
+            pid,
+            |cmd| {
+                assert!(matches!(cmd, Command::Battery | Command::Percent));
+                Err(Error::Unavailable)
+            },
+            |op| {
+                assert!(matches!(op, 32 | 33 | 42));
+                Ok(u8::from(op == 32))
+            },
+        );
+        if matches!(pid, 0x054e | 0x0550 | 0x0552) {
+            assert_eq!(power, Err(Error::Unavailable));
+        } else {
+            assert_eq!(power.unwrap().unwrap().percent, 0);
+        }
+    }
+}
+
 impl Bridge {
     fn mxic(&self, op: u8, value: Option<u8>) -> Result<u8, Error> {
         let mut input = [0; 64];
-        if self
+        let mut drained = 0;
+        while self
             .device
             .read_timeout(&mut input, 0)
             .map_err(|_| Error::Unavailable)?
             != 0
         {
-            return Err(Error::ChangedMeanwhile);
+            drained += 1;
+            if drained >= 32 {
+                return Err(Error::ChangedMeanwhile);
+            }
         }
         self.transmit(&packet(self.bus, op, value))?;
         if op == 225 {
@@ -78,39 +144,39 @@ impl Bridge {
         if remote > 1 {
             return Err(Error::UnexpectedReply);
         }
-        if remote == 1 {
+        if remote == 1 && !FORWARDING.lock().unwrap().contains(&self.id) {
             return f();
         }
-        let result = self.mxic(225, Some(1)).and_then(|_| f());
-        self.mxic(225, Some(0)).map_err(|_| Error::NotConfirmed)?;
+        FORWARDING.lock().unwrap().insert(self.id.clone());
+        let result = if remote == 0 {
+            self.mxic(225, Some(1)).and_then(|_| f())
+        } else {
+            f()
+        };
+        self.mxic(225, Some(0))
+            .or_else(|_| self.mxic(225, Some(0)))
+            .map_err(|_| Error::NotConfirmed)?;
+        FORWARDING.lock().unwrap().remove(&self.id);
         result
     }
+    /// Background polls may ask only for a property. Never enter remote mode,
+    /// even as a fallback if the receiver declines an unforwarded request.
     pub fn battery(&self) -> Result<Option<Battery>, Error> {
+        passive_power(self.pid, |cmd| self.command(cmd), |op| self.mxic(op, None))
+    }
+    fn panel_power(&self) -> Result<Option<Battery>, Error> {
         match self.pid {
-            0x0550 | 0x0552 => self.voltage().map(Some),
-            0x0539 | 0x053a | 0x0555 | 0x0583 => self.forwarded(|| {
-                if self.mxic(32, None)? != 1 {
-                    return Err(Error::Asleep);
-                }
-                let state = self.mxic(42, None)?;
-                let percent = self.mxic(33, None)?;
-                if state > 2 || percent > 100 || self.mxic(32, None)? != 1 {
-                    return Err(Error::UnexpectedReply);
-                }
-                Ok(Some(Battery {
-                    percent,
-                    charging: Some(state == 1),
-                }))
-            }),
+            0x054e | 0x0550 | 0x0552 => self.charge().map(Some),
+            0x0539 | 0x053a | 0x0555 | 0x0583 => self.forwarded(|| self.battery()),
             _ => Ok(None),
         }
     }
     pub fn read(&self) -> Result<Settings, Error> {
         let mut s = settings();
-        if let Some(b) = self.battery()? {
+        if let Some(b) = self.panel_power()? {
             s = with_battery(s, b);
         }
-        if !matches!(self.pid, 0x0550 | 0x0552) {
+        if !matches!(self.pid, 0x054e | 0x0550 | 0x0552) {
             let n = self.forwarded(|| self.mxic(25, None))?;
             if n > 15 {
                 return Err(Error::UnexpectedReply);
@@ -123,7 +189,7 @@ impl Bridge {
         Ok(s)
     }
     pub fn change(&self, s: &Settings, key: Setting) -> Result<(), Error> {
-        if key != Setting::Sidetone || matches!(self.pid, 0x0550 | 0x0552) {
+        if key != Setting::Sidetone || matches!(self.pid, 0x054e | 0x0550 | 0x0552) {
             return Err(Error::OtherModel);
         }
         self.forwarded(|| self.mxic(153, Some(level(s, key, 15)?)).map(|_| ()))

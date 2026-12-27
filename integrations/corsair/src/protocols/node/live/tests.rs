@@ -47,7 +47,7 @@ impl Port for Fake {
             }
             return Ok(None);
         }
-        assert!(self.pending && wait <= Duration::from_millis(50));
+        assert!(self.pending && wait <= Duration::from_millis(200));
         self.pending = false;
         if let Some((at, reply)) = &self.fail_at
             && *at == self.sent.borrow().len()

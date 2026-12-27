@@ -3,17 +3,21 @@
 
 use super::{Debt, Error, Frame, Lease, Output, Port, REFRESH, Shape, UsbInstance, rival};
 use crate::protocols::HidPort;
-use image::{RgbImage, codecs::jpeg::JpegEncoder, imageops};
-use ngine_core::screen::{self, workers};
-use ngine_core::{config::Rgb, hid, lights::Spot};
+use image::{RgbImage, codecs::jpeg::JpegEncoder};
+use ngine_core::screen::{
+    self,
+    fallback::{Ring, minute},
+    workers,
+};
+use ngine_core::{hid, lights::Spot};
 use std::time::{Duration, Instant};
-use windows::Win32::System::SystemInformation::GetLocalTime;
 
 mod settings;
 pub(super) use settings::{Content, Settings};
 
 const SIZE: u32 = 480;
 const SAMPLES: usize = 24;
+pub(super) static RING: Ring = Ring::new(SIZE, SAMPLES, 214., 236.);
 const ROOM: usize = 1023;
 const PART: usize = ROOM - 7;
 const MAX_FRAME: usize = 256 * PART;
@@ -130,7 +134,7 @@ impl<P: Port> Screen<P> {
 // Jeśli RGB już trzyma uchwyt, samo renderuje widżety w pierwszej kolejności.
 impl<P: Port> workers::Output for Screen<P> {
     fn draw(&mut self, layout: &screen::Layout) -> Result<(), Error> {
-        if (self.rival)() {
+        if ngine_core::hid::lent::is_leaving(&self.debt.0) || (self.rival)() {
             return Err(Error::Unavailable);
         }
         if self.custom && self.sent.is_some_and(|at| at.elapsed() < TICK) {
@@ -165,12 +169,12 @@ impl<P: Port> Output for Screen<P> {
             self.last_pixels = None;
         }
         let settings = Settings::get(&self.debt.0);
-        let time = now();
-        let image = render(&settings, &frame.zones, time);
+        let time = (settings.content == Content::Clock).then(minute).flatten();
+        let image = RING.image(settings.background(), &frame.zones, time);
         if self.last_pixels.as_ref() == Some(&image)
             && self.sent.is_some_and(|at| at.elapsed() < REFRESH)
         {
-            self.minute = (settings.content == Content::Clock).then_some(time);
+            self.minute = time;
             self.revision = settings.revision;
             return Ok(());
         }
@@ -179,7 +183,7 @@ impl<P: Port> Output for Screen<P> {
             let _ = self.release();
             return Err(error);
         }
-        self.minute = (settings.content == Content::Clock).then_some(time);
+        self.minute = time;
         self.sent = Some(Instant::now());
         self.last_pixels = Some(image);
         self.revision = settings.revision;
@@ -222,7 +226,7 @@ impl<P: Port> Output for Screen<P> {
         self.sent.is_some_and(|at| {
             at.elapsed() >= REFRESH
                 || due && (self.custom || screen::load(&self.debt.0).enabled)
-                || self.minute.is_some_and(|minute| minute != now())
+                || self.minute.is_some_and(|at| Some(at) != minute())
                 || !self.custom && self.revision != Settings::get(&self.debt.0).revision
         })
     }
@@ -236,12 +240,6 @@ impl<P: Port> Drop for Screen<P> {
     fn drop(&mut self) {
         let _ = self.release();
     }
-}
-
-fn now() -> (u16, u16) {
-    // SAFETY: wywołanie bez argumentów zwraca SYSTEMTIME przez wartość.
-    let time = unsafe { GetLocalTime() };
-    (time.wHour, time.wMinute)
 }
 
 fn encode(pixels: &RgbImage) -> Result<Vec<u8>, Error> {
@@ -258,103 +256,11 @@ fn encode(pixels: &RgbImage) -> Result<Vec<u8>, Error> {
     Err(Error::LightingUnavailable)
 }
 
-// Indeks kątowy z ułamkiem do interpolacji pomiędzy próbkami RGB.
-fn ring() -> &'static [(u32, u32, usize, u16)] {
-    use std::sync::OnceLock;
-    type Pixel = (u32, u32, usize, u16);
-    static RING: OnceLock<Vec<Pixel>> = OnceLock::new();
-    RING.get_or_init(|| {
-        let mut pixels = Vec::new();
-        for y in 0..SIZE {
-            for x in 0..SIZE {
-                let (dx, dy) = (x as f32 - 239.5, 239.5 - y as f32);
-                if !(214.0..236.0).contains(&dx.hypot(dy)) {
-                    continue;
-                }
-                let angle = dx.atan2(dy) / std::f32::consts::TAU;
-                let index = angle.rem_euclid(1.) * SAMPLES as f32;
-                pixels.push((
-                    x,
-                    y,
-                    index as usize % SAMPLES,
-                    (256. * index.fract()) as u16,
-                ));
-            }
-        }
-        pixels
-    })
-}
-
-pub(super) fn render(settings: &Settings, colors: &[Rgb], time: (u16, u16)) -> RgbImage {
-    if colors.len() != SAMPLES || colors.iter().all(|rgb| *rgb == Rgb(0, 0, 0)) {
-        return RgbImage::new(SIZE, SIZE);
-    }
-    let blank = || RgbImage::new(SIZE, SIZE);
-    let mut image = match settings.content {
-        Content::Photo => settings.photo.as_deref().cloned().unwrap_or_else(blank),
-        Content::Clock => {
-            let mut image = blank();
-            clock(&mut image, time);
-            image
-        }
-        Content::Rgb => blank(),
-    };
-    for &(x, y, index, weight) in ring() {
-        let Rgb(r, g, b) = colors[index];
-        let Rgb(rr, gg, bb) = colors[(index + 1) % SAMPLES];
-        let mix =
-            |a: u8, b: u8| ((u16::from(a) * (256 - weight) + u16::from(b) * weight) / 256) as u8;
-        image.put_pixel(x, y, image::Rgb([mix(r, rr), mix(g, gg), mix(b, bb)]));
-    }
-    if settings.brightness < 100 {
-        for value in image.as_mut() {
-            *value = (u16::from(*value) * u16::from(settings.brightness) / 100) as u8;
-        }
-    }
-    match settings.rotation {
-        1 => imageops::rotate90(&image),
-        2 => imageops::rotate180(&image),
-        3 => imageops::rotate270(&image),
-        _ => image,
-    }
-}
-
-fn clock(image: &mut RgbImage, (hour, minute): (u16, u16)) {
-    const DIGITS: [u8; 10] = [0x3f, 6, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 7, 0x7f, 0x6f];
-    let mut rect = |x, y, w, h| {
-        for row in y..y + h {
-            for col in x..x + w {
-                image.put_pixel(col, row, image::Rgb([235, 244, 255]));
-            }
-        }
-    };
-    let values = [hour / 10, hour % 10, minute / 10, minute % 10];
-    for (x, digit) in [82, 158, 258, 334].into_iter().zip(values) {
-        for (n, (dx, dy, w, h)) in [
-            (5, 0, 54, 10),
-            (54, 6, 10, 52),
-            (54, 60, 10, 52),
-            (5, 108, 54, 10),
-            (0, 60, 10, 52),
-            (0, 6, 10, 52),
-            (5, 54, 54, 10),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            if DIGITS[usize::from(digit)] & (1 << n) != 0 {
-                rect(x + dx, 181 + dy, w, h);
-            }
-        }
-    }
-    rect(234, 212, 12, 12);
-    rect(234, 256, 12, 12);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::protocols::link::tests::Fake;
+    use ngine_core::config::Rgb;
 
     fn new(port: Fake, rival: fn() -> bool) -> Screen<Fake> {
         Screen::new(port, Lease::claim(&Debt::fresh().0).unwrap(), rival).unwrap()
@@ -461,9 +367,9 @@ mod tests {
             rotation: 1,
             ..Default::default()
         };
-        let clock = render(&settings, &frame.zones, (11, 55));
+        let clock = RING.image(settings.background(), &frame.zones, Some((11, 55)));
         assert_eq!(clock.get_pixel(479 - 214, 235).0, [117, 122, 127]);
-        let dark = render(&settings, &[Rgb(0, 0, 0); 24], (23, 59));
+        let dark = RING.image(settings.background(), &[Rgb(0, 0, 0); 24], Some((23, 59)));
         assert!(dark.as_raw().iter().all(|byte| *byte == 0));
     }
 }

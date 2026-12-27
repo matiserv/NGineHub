@@ -90,19 +90,7 @@ pub enum Mode {
     Ps4,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Connection {
-    #[default]
-    Absent,
-    /// Kierownica przechodzi z trybu PS4 na natywny.
-    Switching,
-    /// Nazwa podłączonej kierownicy i czy znamy jej raport.
-    Ready {
-        name: String,
-        live: bool,
-    },
-    Failed(String),
-}
+pub use ngine_core::driving::{Connection, Engine, ForceTest, Truck};
 
 /// To, co silnik widzi. Wysyłane, gdy coś się zmieni.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -130,13 +118,6 @@ pub struct State {
     pub wheel_error: Option<String>,
 }
 
-/// Gra, która potrzebuje dodatku, żeby podać obroty.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Truck {
-    pub name: String,
-    pub plugin: bool,
-}
-
 /// Kierownica na żywo, tylko gdy okno tego potrzebuje.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Live {
@@ -146,22 +127,6 @@ pub struct Live {
     /// Krzywa kierownicy czeka, aż ktoś skręci nią trochę w obie strony.
     pub turn_wheel: bool,
     pub engine: Option<Engine>,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub struct Engine {
-    pub rpm: f32,
-    pub limit: f32,
-}
-
-/// Próba siły na życzenie użytkownika.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ForceTest {
-    Left,
-    Right,
-    Spring,
-    Damper,
-    Vibration,
 }
 
 /// Okno → silnik.
@@ -221,17 +186,6 @@ pub enum Update {
     /// Odpowiedź na `Command::Read`, tylko dla tego, kto pytał. `None`, gdy
     /// urządzenia nie ma albo śpi.
     Reading(u64, Option<Box<Reading>>),
-}
-
-impl Connection {
-    pub fn is_ready(&self) -> bool {
-        matches!(self, Self::Ready { .. })
-    }
-
-    /// Czy widać położenie i przyciski.
-    pub fn is_live(&self) -> bool {
-        matches!(self, Self::Ready { live: true, .. })
-    }
 }
 
 pub const ENGINE: &str = "logingine-engine.exe";

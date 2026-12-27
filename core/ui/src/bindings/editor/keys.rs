@@ -1,8 +1,8 @@
 //! Wspólny wybór źródła, wyniku skrótu i pojedynczego kroku.
 use super::*;
-use crate::stage::{self, Cap, Placed, Press};
+use crate::stage::{self, Cap, Press};
 use gpui::{AnyElement, SharedString, px};
-use ngine_core::keys::{KEYS, Key, vk_name};
+use ngine_core::{device::MouseButton, keys::vk_name};
 
 pub(super) fn wheel(key: u16) -> bool {
     matches!(key, WHEEL_UP | WHEEL_DOWN)
@@ -27,8 +27,8 @@ impl Diagram {
     }
 
     fn state(&self, key: u16) -> Cap {
-        let selected = self.selected == key;
-        let marked = self.assigned[key as usize];
+        let selected = valid_source(key) && self.selected == key;
+        let marked = self.assigned.get(key as usize).copied().unwrap_or(false);
         Cap {
             enabled: valid_source(key),
             selected,
@@ -37,16 +37,16 @@ impl Diagram {
         }
     }
 
-    fn cap(&self, key: u16, text: SharedString, on_image: bool, cx: &mut Cx) -> AnyElement {
+    fn cap(&self, key: u16, text: SharedString, cx: &mut Cx) -> AnyElement {
         let state = self.state(key);
-        // Mysz ma już podpisane przyciski po bokach rysunku. Klikalne pola
-        // na nim nie tworzą drugiego punktu nawigacji dla tego samego VK.
-        let id = SharedString::from(format!("bind-cap-{on_image}-{key}"));
-        let element = row().enabled_id(id, state.enabled && !on_image, cx);
+        let id = SharedString::from(format!("bind-input-{key}"));
+        let element = row().enabled_id(id, state.enabled, cx);
         state
             .render(element, div().min_w_0().truncate().child(text), true)
-            .size_full()
-            .text_size(px(if on_image { 10. } else { 12. }))
+            .h(px(32.))
+            .min_w(px(44.))
+            .px_3()
+            .text_size(px(12.))
             .when(state.enabled, |v| {
                 v.on_click(cx.listener(move |view, _, _, cx| {
                     view.pick_source(key);
@@ -56,73 +56,100 @@ impl Diagram {
             .into_any_element()
     }
 
-    fn keyboard(&self, cx: &mut Cx) -> AnyElement {
-        let keys: Vec<_> = keyboard_keys().map(Placed::usual).collect();
-        stage::keyboard(
+    fn list(&self, keys: impl IntoIterator<Item = u16>, cx: &mut Cx) -> gpui::Div {
+        row().flex_wrap().gap_2().children(
+            keys.into_iter()
+                .map(|key| self.cap(key, name(key).into(), cx)),
+        )
+    }
+
+    // Dostępne sygnały Windows w wybranej kategorii, bez sugerowania
+    // fizycznego układu ani liczby klawiszy konkretnego urządzenia.
+    fn fallback(&self, cx: &mut Cx) -> AnyElement {
+        column()
+            .gap_2()
+            .child(hint(t!("device.layout_missing")))
+            .child(self.list(category_keys(self.selected), cx))
+            .into_any_element()
+    }
+
+    fn board(&self, scene: stage::Scene, keyboard: stage::Keyboard, cx: &mut Cx) -> AnyElement {
+        keyboard.render(
+            &scene,
             "bind-cap",
-            None,
-            &keys,
-            |key| self.state(key.vk),
+            |key| Cap {
+                light: keyboard.colours[key.hid as usize],
+                ..self.state(key.vk)
+            },
             Press::Pick,
             cx,
             |view, key, _, _| view.pick_source(key.vk),
         )
     }
 
-    fn mouse(&self, cx: &mut Cx) -> gpui::Div {
-        let mut body = div().relative().flex_none().w(px(120.)).h(px(154.)).child(
-            div()
-                .absolute()
-                .left(px(15.))
-                .top(px(2.))
-                .child(crate::device_art::device(
-                    crate::DeviceKind::Mouse.art(),
-                    90.,
-                    150.,
-                    TRACK,
-                )),
-        );
-        let mut left = column().gap_3().flex_1().min_w_0();
-        let mut right = column().gap_3().flex_1().min_w_0();
-        for (key, glyph, [x, y, w, h]) in MOUSE_SPOTS {
-            body = body.child(
-                div()
-                    .absolute()
-                    .left(px(x))
-                    .top(px(y))
-                    .w(px(w))
-                    .h(px(h))
-                    .child(self.cap(key, glyph.into(), true, cx)),
-            );
-            if !valid_source(key) {
-                continue;
-            }
-            let text = format!("{glyph}  ·  {}", name(key));
-            let label = div()
-                .h(px(32.))
-                .child(self.cap(key, text.into(), false, cx));
-            if matches!(key, WHEEL_UP | 5 | 6) {
-                left = left.child(label);
-            } else {
-                right = right.child(label);
-            }
+    fn pointing_device(&self, scene: stage::Scene, cx: &mut Cx) -> AnyElement {
+        let (spots, unplaced) = self.mouse_inputs(|button| scene.artwork?.button(button));
+        if spots.is_empty() {
+            return self.fallback(cx);
         }
-        row().gap_2().child(left).child(body).child(right)
+        let picture = stage::scene(
+            "bind-mouse",
+            scene,
+            spots,
+            Some(self.selected),
+            cx,
+            |view, key, _| view.pick_source(key),
+        );
+        column()
+            .gap_2()
+            .child(picture)
+            .children((!unplaced.is_empty()).then(|| self.list(unplaced, cx)))
+            .into_any_element()
     }
 
-    fn keypad(&self, cx: &mut Cx) -> gpui::Div {
-        let rows = SIDE_KEYS.chunks_exact(6).map(|keys| {
-            row().gap_1().children(keys.iter().map(|&key| {
-                div().flex_1().min_w_0().h(px(30.)).child(self.cap(
-                    key,
-                    name(key).into(),
-                    false,
-                    cx,
-                ))
-            }))
-        });
-        column().gap_1().children(rows)
+    fn mouse_inputs(
+        &self,
+        position: impl Fn(MouseButton) -> Option<stage::Place>,
+    ) -> (Vec<stage::Hotspot<u16>>, Vec<u16>) {
+        use MouseButton::*;
+        let mut spots = Vec::new();
+        let mut unplaced = Vec::new();
+        for (key, button) in [
+            (1, Left),
+            (2, Right),
+            (4, Middle),
+            (5, Back),
+            (6, Forward),
+            (WHEEL_UP, WheelUp),
+            (WHEEL_DOWN, WheelDown),
+        ] {
+            let Some(place) = position(button) else {
+                unplaced.push(key);
+                continue;
+            };
+            let state = self.state(key);
+            spots.push(stage::Hotspot {
+                target: key,
+                enabled: state.enabled,
+                place,
+                label: name(key).into(),
+                value: if state.marked {
+                    t!("binding_editor.marked")
+                } else {
+                    ""
+                }
+                .into(),
+                colour: state.marked.then_some(GOOD_RGB),
+            });
+        }
+        (spots, unplaced)
     }
+}
+
+fn category_keys(selected: u16) -> impl Iterator<Item = u16> {
+    (1..=WHEEL_DOWN).filter(move |&key| {
+        (valid_source(key) || key == 1 || key == 0x7b) && group(key) == group(selected)
+    })
 }
 
 // Skróty do popularnych sygnałów paneli MMO. Rzeczywisty klawisz zależy od
@@ -132,35 +159,21 @@ const SIDE_KEYS: [u16; 24] = [
     0x80, 0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87,
 ];
 
-fn keyboard_keys() -> impl Iterator<Item = &'static Key> {
-    KEYS.iter().filter(|key| !key.is_numpad() && key.vk != 0)
-}
-
-// Obszary na rysunku myszy 120 × 154. Środkowy przycisk i dwa
-// kierunki obrotu rolki są osobnymi wejściami. Lewy pozostaje zablokowany.
-const MOUSE_SPOTS: [(u16, &str, [f32; 4]); 7] = [
-    (1, "1", [20., 16., 25., 35.]),
-    (2, "2", [75., 16., 25., 35.]),
-    (WHEEL_UP, "↑", [48., 0., 24., 20.]),
-    (4, "3", [48., 22., 24., 26.]),
-    (WHEEL_DOWN, "↓", [48., 50., 24., 20.]),
-    (6, "X2", [4., 52., 27., 23.]),
-    (5, "X1", [4., 77., 27., 23.]),
-];
-
 pub(super) fn diagram(panel: &Editor, cx: &mut Cx) -> gpui::Div {
     let map = Diagram::new(panel.source, panel.shifted, &panel.profile.bindings);
-    div()
-        .bg(rgb(BACKGROUND))
-        .rounded_lg()
-        .p_1()
-        .child(if panel.mouse && !mouse_key(panel.source) {
-            map.keypad(cx).into_any_element()
-        } else if panel.mouse {
-            map.mouse(cx).into_any_element()
-        } else {
-            map.keyboard(cx)
-        })
+    // Two 18px insets and borders, plus the 12px stage insets. The inspector
+    // occupies 362px and a 12px gap only when the editor has room for both.
+    let width = (panel.width - 62. - if panel.split() { 374. } else { 0. }).max(480.);
+    let drawing = if panel.mouse && !mouse_key(panel.source) {
+        map.list(SIDE_KEYS, cx).into_any_element()
+    } else {
+        match crate::device_panel::binding_scene(&panel.device, width, cx) {
+            Some((scene, Some(keys))) if !keys.keys.is_empty() => map.board(scene, keys, cx),
+            Some((scene, None)) if panel.mouse => map.pointing_device(scene, cx),
+            _ => map.fallback(cx),
+        }
+    };
+    div().bg(rgb(BACKGROUND)).rounded_lg().p_3().child(drawing)
 }
 
 pub(super) fn name(key: u16) -> String {
@@ -263,7 +276,11 @@ pub(super) fn picker<P: WidgetHost>(
             groups.iter().map(|(title, _)| (*title).into()).collect(),
             panel,
             cx,
-            move |view, i, cx| pick(view, groups[i].1, cx),
+            move |view, i, cx| {
+                if let Some((_, key)) = groups.get(i) {
+                    pick(view, *key, cx)
+                }
+            },
         )));
     }
     fields.child(div().flex_1().min_w_0().child(select(
@@ -273,14 +290,18 @@ pub(super) fn picker<P: WidgetHost>(
         keys.iter().map(|&key| name(key).into()).collect(),
         panel,
         cx,
-        move |view, i, cx| pick(view, keys[i], cx),
+        move |view, i, cx| {
+            if let Some(key) = keys.get(i) {
+                pick(view, *key, cx)
+            }
+        },
     )))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ngine_core::keys::WIDTH;
+
     use std::collections::HashSet;
 
     #[test]
@@ -319,43 +340,54 @@ mod tests {
     }
 
     #[test]
-    fn keyboard_caps_fit_the_shared_tkl_grid_without_duplicate_ids() {
+    fn bindings_use_the_same_geometry_as_lights_and_keep_fn_unavailable() {
         let map = Diagram::new(0x57, false, &[]);
-        let mut hids = HashSet::new();
-        let mut positions = [0.; 6];
-        let mut seen = HashSet::new();
-        for key in keyboard_keys() {
-            assert!(seen.insert(key.vk), "{}", key.name);
-            assert!(hids.insert(key.hid), "{}", key.name);
-            let state = map.state(key.vk);
-            assert_eq!(state.enabled, valid_source(key.vk));
-            assert_eq!(state.selected, key.vk == 0x57);
-            assert!(!mouse_key(key.vk));
-            let end = &mut positions[key.row as usize];
-            assert!(key.x - key.width / 2. >= *end, "{}", key.name);
-            *end = key.x + key.width / 2.;
-            assert!(*end <= WIDTH);
+        for full in [false, true] {
+            let layout = stage::board_layout(Some(&ngine_core::lights::Shape::Keys { full }));
+            let mut hids = HashSet::new();
+            for key in layout.iter().map(|placed| placed.key) {
+                assert!(hids.insert(key.hid), "{}", key.name);
+                let state = map.state(key.vk);
+                assert_eq!(state.enabled, valid_source(key.vk));
+                assert_eq!(state.selected, key.vk == 0x57);
+            }
+            assert!(hids.contains(&240)); // Fn
+            assert!(hids.contains(&0x1a)); // W
+            assert_eq!(hids.contains(&89), full); // Num 1
+            assert!(!map.state(0).enabled);
+            assert!(!map.state(0x7b).enabled);
         }
-        assert!(seen.contains(&0x57)); // W
-        assert!(seen.contains(&0x7b) && !valid_source(0x7b)); // F12
-        assert!(!seen.contains(&0) && !seen.contains(&0x61)); // Fn i Num 1
     }
 
     #[test]
-    fn mouse_hotspots_are_disjoint_and_cover_all_assignable_buttons() {
-        let mut seen = HashSet::new();
-        for (i, (key, _, [x, y, w, h])) in MOUSE_SPOTS.into_iter().enumerate() {
-            assert!(seen.insert(key) && mouse_key(key));
-            assert!(x >= 0. && y >= 0. && x + w <= 120. && y + h <= 154.);
-            for (_, _, [a, b, c, d]) in MOUSE_SPOTS.into_iter().take(i) {
-                assert!(x + w <= a || a + c <= x || y + h <= b || b + d <= y);
-            }
+    fn no_layout_inferred_from_case_size_unmapped_or_invalid_leds() {
+        use ngine_core::lights::{Board, Shape, Spot};
+        assert!(stage::board_layout(None).is_empty());
+        let board = |spot| Shape::board(Board::TENKEYLESS, [spot]);
+        let point = Spot::new(0.35, 0.4);
+        assert!(stage::board_layout(Some(&board(point))).is_empty());
+        assert!(stage::board_layout(Some(&board(Spot::new(f32::NAN, 0.2).under(26)))).is_empty());
+        let keys = stage::board_layout(Some(&board(point.under(26))));
+        assert_eq!(keys.len(), 1);
+        assert_eq!(keys[0].key.vk, 0x57);
+    }
+
+    #[test]
+    fn buttons_without_coordinates_remain_in_the_list_only() {
+        let map = Diagram::new(5, false, &[]);
+        let (spots, all) = map.mouse_inputs(|_| None);
+        assert!(spots.is_empty());
+        assert_eq!(all, category_keys(5).collect::<Vec<_>>());
+        let (spots, remaining) =
+            map.mouse_inputs(|b| (b == MouseButton::Back).then_some(stage::Place::left(0.1, 0.5)));
+        assert_eq!(spots.len(), 1);
+        assert_eq!(spots[0].target, 5);
+        assert!(!remaining.contains(&5));
+        assert_eq!(remaining.len() + 1, all.len());
+        assert!(remaining.contains(&1) && !map.state(1).enabled);
+        assert!(category_keys(0x41).all(|key| (0x41..=0x5a).contains(&key)));
+        for key in (1..=WHEEL_DOWN).filter(|key| valid_source(*key)) {
+            assert!(category_keys(key).any(|code| code == key));
         }
-        assert!(seen.contains(&1) && !valid_source(1));
-        assert!(
-            (1..=WHEEL_DOWN)
-                .filter(|k| valid_source(*k) && mouse_key(*k))
-                .all(|k| seen.contains(&k))
-        );
     }
 }

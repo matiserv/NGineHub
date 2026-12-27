@@ -67,6 +67,46 @@ fn usb() -> UsbInstance {
 }
 
 #[test]
+fn failed_restore_keeps_the_original_across_handles_and_respects_new_owner() {
+    struct Sleeping;
+    impl Transport for Sleeping {
+        fn exchange(&mut self, _: &Report) -> Result<Report, Error> {
+            Err(Error::Asleep)
+        }
+    }
+    let id = "fixture-restore";
+    let saved = vec![0, 4, 0, 0, 0, 0];
+    let last = vec![0, 4, 1, 0, 0, 1, 25, 26, 27];
+    for conflict in [false, true] {
+        let mut regions = [Region {
+            saved: saved.clone(),
+            last: Some(last.clone()),
+        }];
+        assert_eq!(
+            restore_regions(id, 31, &mut Sleeping, &mut regions),
+            Err(Error::Asleep)
+        );
+        assert_eq!(regions[0].last.as_ref(), Some(&last));
+        let mut new = Fixture {
+            active: last.clone(),
+            ..Fixture::default()
+        };
+        if conflict {
+            new.active[6] = 100;
+        }
+        let result = retry_release(id, 31, &mut new);
+        if conflict {
+            assert_eq!(result, Err(Error::ChangedMeanwhile));
+            assert!(new.sent.is_empty());
+        } else {
+            assert_eq!(result, Ok(()));
+            assert_eq!(new.active, saved);
+        }
+        assert!(!OWED.lock().unwrap().contains_key(id));
+    }
+}
+
+#[test]
 fn no_pid_uses_two_rgb_drivers() {
     for model in crate::catalog::MODELS {
         assert!(
@@ -80,6 +120,24 @@ fn no_pid_uses_two_rgb_drivers() {
     assert!(!supports(0xffff));
 }
 
+#[test]
+fn direct_mode_left_by_closed_program_can_be_reclaimed() {
+    let mut device = Fixture {
+        active: vec![0, 4, 8, 0, 0, 0],
+        ..Fixture::default()
+    };
+    let mut output = Device::prepare(&usb(), &mut device, 31).unwrap();
+    output
+        .apply(
+            &mut device,
+            &Frame {
+                zones: vec![Rgb(1, 2, 3)],
+                keys: vec![],
+            },
+        )
+        .unwrap();
+    assert_eq!(device.sent.len(), 1);
+}
 #[test]
 fn another_controller_taking_over_before_or_during_a_stream_stops_writes() {
     let frame = Frame {
@@ -139,9 +197,9 @@ fn shared_color_is_volatile_and_restored_only_while_owned() {
 }
 
 #[test]
-fn custom_or_malformed_region_is_not_overwritten() {
+fn unsupported_or_malformed_region_is_not_overwritten() {
     for active in [
-        vec![0, 4, 8, 0, 0, 0],
+        vec![0, 4, 7, 0, 0, 0],
         vec![1, 4, 1, 0, 0, 0],
         vec![0, 4, 1, 0, 0, 2],
         vec![0, 5, 0, 0, 0, 0],

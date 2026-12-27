@@ -255,6 +255,9 @@ pub(crate) fn chatmix_sources() -> Vec<(String, String)> {
         .iter()
         .filter_map(|usb| {
             let model = crate::detect::model(usb)?;
+            if usb.pid == 0x053e {
+                return Some((usb.id.clone(), format!("Razer {} · 1 / 2", model.name)));
+            }
             Route::for_pid(usb.pid)?
                 .mixer()
                 .then(|| (usb.id.clone(), format!("Razer {}", model.name)))
@@ -262,30 +265,83 @@ pub(crate) fn chatmix_sources() -> Vec<(String, String)> {
         .collect()
 }
 pub(crate) fn chatmix(instance: &str) -> Option<i16> {
+    reader(instance)?()
+}
+
+pub(crate) fn reader(instance: &str) -> Option<ngine_core::device::balance::Reader> {
     let usb = ngine_core::hid::usb_instances()
         .into_iter()
         .find(|usb| usb.id == instance)?;
     crate::detect::model(&usb)?;
+    let _turn = bus(instance).ok()?;
+    let id = instance.to_owned();
+    #[cfg(windows)]
+    if usb.pid == 0x053e {
+        let path = crate::settings::connection::collection_path(0x053e, instance, |info| {
+            info.path()
+                .to_str()
+                .ok()
+                .and_then(hid::report_shape)
+                .is_some_and(|s| s.input == 16 && s.reports.contains(&('i', 9)))
+        })
+        .ok()?;
+        let input = hid::Requests::open_checked(&path, Some(instance)).ok()?;
+        return Some(Box::new(move || {
+            let _turn = bus(&id).ok()?;
+            let mut status = [0; 16];
+            status[0] = 9;
+            input.input(&mut status).ok()?;
+            faders(&status)
+        }));
+    }
     let route = Route::for_pid(usb.pid)?;
     if !route.mixer() {
         return None;
     }
-    let _turn = bus().ok()?;
-    let value = route.open(instance).ok()?.balance(None).ok()?;
-    Some((i16::from(value) - 10) * 10)
+    let mut device = route.open(instance).ok()?;
+    Some(Box::new(move || {
+        let _turn = bus(&id).ok()?;
+        Some((i16::from(device.balance(None).ok()?) - 10) * 10)
+    }))
+}
+
+#[cfg(any(test, windows))]
+fn faders(status: &[u8]) -> Option<i16> {
+    if status.len() != 16 || status[0] != 9 {
+        return None;
+    }
+    let level = |n: usize| {
+        if status[2] & (1 << n) != 0 {
+            0
+        } else {
+            i32::from(status[3 + n])
+        }
+    };
+    let (a, b) = (level(0), level(1));
+    // Relative levels avoid guessing whether the raw scale is 0–100 or
+    // 0–255. Two silent channels are not a command to recenter the mix.
+    ((b - a) * 100).checked_div(a.max(b)).map(|n| n as i16)
 }
 
 pub(crate) fn mabel(instance: &str) -> Option<Box<dyn Output>> {
-    let _turn = bus().ok()?;
+    let _turn = bus(instance).ok()?;
     let mut device = Route::for_pid(0x0574)?.open(instance).ok()?;
     device.online().ok()?;
+    if RINGS.lock().unwrap().contains(instance) {
+        device.request(0x43, Some(0)).ok()?;
+        RINGS.lock().unwrap().remove(instance);
+    }
     Some(Box::new(Ring {
+        id: instance.to_owned(),
         device,
         claimed: false,
     }))
 }
 
+static RINGS: std::sync::Mutex<std::collections::BTreeSet<String>> =
+    std::sync::Mutex::new(std::collections::BTreeSet::new());
 struct Ring {
+    id: String,
     device: Headset,
     claimed: bool,
 }
@@ -301,7 +357,7 @@ fn row(colors: &[Rgb]) -> Result<Packet, Error> {
     let mut p = [0; 64];
     p[..10].copy_from_slice(&[2, 0, 96, 0, 0, 0, 24, 15, 3, 128]);
     p[14] = 5;
-    for (out, Rgb(r, g, b)) in p[15..33].chunks_exact_mut(3).zip(colors) {
+    for (out, Rgb(r, g, b)) in p[15..33].as_chunks_mut::<3>().0.iter_mut().zip(colors) {
         out.copy_from_slice(&[*r, *g, *b]);
     }
     Ok(p)
@@ -309,7 +365,7 @@ fn row(colors: &[Rgb]) -> Result<Packet, Error> {
 impl Output for Ring {
     fn send(&mut self, frame: &Frame) -> Result<(), Error> {
         let p = row(&frame.zones)?;
-        let _turn = bus()?;
+        let _turn = bus(&self.id)?;
         if !self.claimed {
             self.device.online()?;
             self.claimed = true;
@@ -319,10 +375,12 @@ impl Output for Ring {
     }
     fn release(&mut self) -> Result<(), Error> {
         if self.claimed {
-            let _turn = bus()?;
-            self.claimed = false;
+            let _turn = bus(&self.id)?;
+            RINGS.lock().unwrap().insert(self.id.clone());
             self.device.online()?;
             self.device.request(0x43, Some(0))?;
+            RINGS.lock().unwrap().remove(&self.id);
+            self.claimed = false;
         }
         Ok(())
     }
@@ -331,6 +389,21 @@ impl Output for Ring {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn mixer_faders_respect_mutes_and_do_not_map_silence_to_center() {
+        let mut status = [0; 16];
+        status[0] = 9;
+        assert_eq!(faders(&status), None);
+        status[3..7].copy_from_slice(&[50, 50, 255, 90]);
+        assert_eq!(faders(&status), Some(0));
+        status[2] = 1;
+        assert_eq!(faders(&status), Some(100));
+        status[2] = 2;
+        assert_eq!(faders(&status), Some(-100));
+        status[2] = 3;
+        assert_eq!(faders(&status), None);
+        assert_eq!(faders(&status[..7]), None);
+    }
     #[test]
     fn balance_variants_reject_events_and_bad_checksums() {
         for pid in [0x0567, 0x0568, 0x056b, 0x056c, 0x0577, 0x0588, 0x101e] {

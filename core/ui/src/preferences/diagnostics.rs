@@ -89,7 +89,7 @@ pub(crate) fn sync_error(support: RgbSupport, error: Status) {
         Status::Missing => trace::error("rgb", format_args!("{what}: nothing to light")),
         Status::Failed => trace::error("rgb", format_args!("{what}: failed")),
         // Błąd pakietu zgłosiła już sesja OpenRGB.
-        Status::Starting | Status::Active | Status::Package => {}
+        Status::Starting | Status::Active | Status::Paused | Status::Package => {}
     }
 }
 
@@ -98,6 +98,7 @@ fn status_name(status: Option<Status>) -> &'static str {
         None => "idle",
         Some(Status::Starting) => "starting",
         Some(Status::Active) => "active",
+        Some(Status::Paused) => "paused by another lighting owner or recording",
         Some(Status::Missing) => "nothing to light",
         Some(Status::Package) => "no openrgb package",
         Some(Status::Failed) => "failed",

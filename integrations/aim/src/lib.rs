@@ -1,4 +1,4 @@
-//! AimNGine: myszy Lamzu, Pulsar, Endgame Gear, Glorious, VXE i Zaopin.
+//! AimNGine: wspólne sterowniki myszy wielu producentów.
 //! Ustawienia trafiają do pamięci urządzenia.
 
 mod catalog;
@@ -20,14 +20,14 @@ use ngine_ui::{
     icons::Icon,
 };
 use protocols::{
-    Family, battery::Pro, endgame::Endgame, glorious, lamzu::Lamzu, sonix::Sonix,
-    wireless::Wireless4k,
+    Family, endgame::Endgame, glorious, lamzu::Lamzu, sonix::Sonix, wireless::Wireless4k,
 };
 
 pub const INTEGRATION: Integration = Integration {
+    catalogue,
     id: "aim",
     name: "AimNGine",
-    vendor: "Lamzu, Pulsar, Endgame Gear, Glorious, VXE, Zaopin",
+    vendor: "Lamzu, Pulsar, Endgame Gear, Glorious, VXE, Zaopin, Scyrox, Attack Shark, Hator, LunaFury, CRDRAKO, Vancer, Unius, AJAZZ, Lingbao, Xinmeng, Redragon, 8BitDo, A4Tech, HECATE, Delux, MCHOSE, Hitscan, ATK, Rapoo, Darmoshark, Ninjutso, Incott, VAXEE, Angry Miao, VGN, Fantech, G-Wolves, Keychron, Finalmouse, WLMouse",
     icon: Icon::Mouse,
     accent: 0xb6e35a,
     description: || t!("aim.summary"),
@@ -66,20 +66,13 @@ pub fn usb_models() -> impl Iterator<Item = ngine_ui::catalogue::UsbModel> {
         })
 }
 
-/// Modele do listy w `checked.md`. Kabel i odbiornik to jeden wpis.
+/// Modele do listy w `checked.md`. Każda droga łączności ma osobną ocenę.
 pub fn catalogue() -> Vec<Listed> {
-    let mut names = Vec::new();
     catalog::MODELS
         .iter()
-        .filter(|model| {
-            let new = !names.contains(&model.name);
-            names.push(model.name);
-            new
-        })
         .map(|model| {
-            let mut same = catalog::MODELS.iter().filter(|m| m.name == model.name);
-            let supported = same.any(|m| !matches!(m.protocol, Protocol::RecognisedOnly));
-            Listed::unchecked(DeviceKind::Mouse, model.name, supported)
+            let supported = !matches!(model.protocol, Protocol::RecognisedOnly);
+            Listed::unchecked(DeviceKind::Mouse, model.name, supported).usb(model.vid, model.pid)
         })
         .collect()
 }
@@ -123,14 +116,54 @@ impl<'a> Recognised<'a> {
             }
             Protocol::Lamzu(lowest, highest, highest_dpi) => {
                 let rates = (lowest, highest);
-                self.connection(Lamzu { rates, highest_dpi })
+                self.connection(Lamzu {
+                    rates,
+                    highest_dpi,
+                    usb: (self.model.vid, self.model.pid),
+                })
             }
             Protocol::Endgame(sensor) => self.connection(Endgame(sensor)),
+            Protocol::Ot => self.connection(protocols::ot::Ot(self.model.pid)),
             Protocol::Sonix(link, highest_rate) => self.connection(Sonix { link, highest_rate }),
-            Protocol::ProBattery => self.connection(Pro),
+            Protocol::PulsarPro => self.connection(protocols::pro::Pulsar {
+                radio: self.model.link == Link::Receiver,
+            }),
             Protocol::Wireless4k => self.connection(Wireless4k(self.model.pid)),
             Protocol::Glorious(firmware) => self.connection(glorious::Wired { firmware }),
-            Protocol::GloriousBattery => self.connection(glorious::Wireless),
+            Protocol::R36 => self.connection(protocols::bloody::R36),
+            Protocol::Retro => self.connection(protocols::retro::Retro),
+            Protocol::Holtek => self.connection(protocols::holtek::Holtek(self.model.pid)),
+            Protocol::Hecate => {
+                self.connection(protocols::hecate::Hecate(self.model.link == Link::Receiver))
+            }
+            Protocol::Sora => self.connection(protocols::telemetry::Status::Sora),
+            Protocol::Incott => self.connection(protocols::telemetry::Status::Incott),
+            Protocol::Report8Battery => Arc::new(ngine_core::protocols::compx::CompxBattery::new(
+                ngine_core::protocols::compx::Transport::Output,
+                self.device.usb.clone(),
+            )),
+            Protocol::Infinity => self.connection(protocols::gearhub::Infinity(self.model.pid)),
+            Protocol::Finalmouse => self.connection(protocols::telemetry::Status::Finalmouse(
+                self.model.pid != 0x0100,
+            )),
+            Protocol::WlMouse => self.connection(protocols::telemetry::Status::WlMouse),
+            Protocol::Keychron => {
+                self.connection(protocols::telemetry::Status::Keychron(self.model.pid))
+            }
+            Protocol::Vaxee => self.connection(protocols::vaxee::E1),
+            Protocol::Rapoo => self.connection(protocols::telemetry::Status::Rapoo),
+            Protocol::M5 => self.connection(protocols::telemetry::Status::M5),
+            Protocol::Redragon => self.connection(protocols::telemetry::Status::Redragon),
+            Protocol::Delux => self.connection(protocols::telemetry::Status::Delux),
+            Protocol::Beken => self.connection(protocols::telemetry::Status::Beken),
+            Protocol::Mirage => self.connection(protocols::telemetry::Status::Mirage(
+                self.model.link == Link::Receiver,
+            )),
+            Protocol::Gear => self.connection(protocols::gearhub::Gear(self.model.pid)),
+            Protocol::ModelI => self.connection(protocols::model_i::ModelI),
+            Protocol::GloriousRadio => {
+                self.connection(protocols::radio::Glorious::new(self.model.pid))
+            }
             Protocol::RecognisedOnly => return None,
         })
     }
@@ -229,6 +262,17 @@ mod tests {
     }
 
     #[test]
+    fn compx_names_are_disjoint_on_shared_numbers() {
+        for pid in [0xf515, 0xf517] {
+            let devices = [
+                usb(0x3554, pid, "Scyrox V8S", "s"),
+                usb(0x3554, pid, "Attack Shark RS3 Ultra", "a"),
+            ];
+            assert_eq!(names(&devices), ["Scyrox V8S", "Attack Shark RS3 Ultra"]);
+        }
+    }
+
+    #[test]
     fn a_charging_mouse_and_its_receiver_are_one_device() {
         let devices = [
             usb(0x37b0, 0x0010, "LAMZU INCA 8K Receiver", "receiver"),
@@ -286,14 +330,15 @@ mod tests {
                 Protocol::Compx(_, layout) => assert!(layout.greeting, "{}", model.name),
                 Protocol::Sonix(protocols::sonix::Link::SharedReceiver(_), _) => {}
                 // Tożsamość z 0x0e jest wymagana ponownie przed zapisem.
-                Protocol::Wireless4k => {}
+                Protocol::Wireless4k | Protocol::Gear | Protocol::Beken | Protocol::Redragon => {}
+                Protocol::Lamzu(..) if model.vid == 0x3770 => {}
                 _ => silent.push(model.name),
             }
         }
         assert_eq!(silent, ["Lamzu Maya M, Thorn V2"]);
 
         let device = |is_shared| protocols::Device {
-            family: Pro,
+            family: protocols::battery::Pro,
             usb: usb(1, 1, "", "a").usb,
             is_shared,
         };

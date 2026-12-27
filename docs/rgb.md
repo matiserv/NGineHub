@@ -35,7 +35,7 @@ The SDK matrix defines LED positions if the controller provides it. Without a ma
 
 ## Colour order and painting
 
-In **Settings → RGB outputs**, find the device by name. Choose RGB, RBG, GRB, GBR, BRG or BGR for that device. Each zone can inherit the device order or use its own. Two identical devices keep separate settings. OpenRGB outputs appear when the controller connects. For other integrations, open the device panel once to load its zones.
+In **Settings → RGB zones and outputs**, find the device by name. Choose RGB, RBG, GRB, GBR, BRG or BGR for that device. Each zone can inherit the device order or use its own. Two identical devices keep separate settings. OpenRGB outputs appear when the controller connects. For other integrations, open the device panel once to load its zones.
 
 For adjustable ARGB outputs, enter the number of LEDs beside each port and choose **Apply lengths**. Use zero for an unused port where supported. Fixed lengths and automatic measurements are read-only. The Razer Chroma Addressable RGB Controller supports up to 80 LEDs per channel and 240 in total.
 
@@ -45,7 +45,7 @@ Open **Lighting → Start painting** on a device or choose an effect. Pick a col
 
 See [physical outputs and active ranges](argb-outputs.md) for per-instance setup, direction, masks, first and last LED tests and the limits of each transport.
 
-Open **Settings → RGB outputs** and find the device. LED counts and channel order share one row per connector. Use the device page to paint the configured LEDs. The hub shows recognized Gigabyte, MSI and Cooler Master USB headers even when their length is zero. A successful [Gigabyte Gen2 scan](review-gigabyte.md#digital-led-on-b550-aorus-elite-v2-and-other-boards) supplies the count automatically. On Windows, saved OpenRGB lengths for a matching controller can populate the controls as configured values.
+Open **Settings → RGB zones and outputs** and find the device. Each connector has one row with its LED count, zone switch and channel order. Empty ports keep the length editor and gain a switch when the configured length is positive. **Restore default zones** resets the switches for just this device and keeps lengths and channel order. Use the device page to paint the configured LEDs. The hub shows recognized Gigabyte, MSI and Cooler Master USB headers even when their length is zero. A successful [Gigabyte Gen2 scan](review-gigabyte.md#digital-led-on-b550-aorus-elite-v2-and-other-boards) supplies the count automatically. On Windows, saved OpenRGB lengths for a matching controller can populate the controls as configured values.
 
 For [one-way ARGB chains](https://openrgb.org/resize.html), enter the actual number of LEDs on each output. Add the lengths of strips connected end to end. A splitter that duplicates a signal sends the same sequence down each branch. Leave an unused output at zero where the controller permits it. The displayed limit only describes the controller's addressable range.
 

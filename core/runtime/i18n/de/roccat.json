@@ -1,4 +1,5 @@
 {
+  "roccat.syn_estimate": "Schätzung anhand der Akkuspannung. Beim Laden meldet die Station fünf Stufen.",
   "roccat.ryos_mono": "Fünf interne Profile. Die Einzeltastenbeleuchtung ist einfarbig. Beim Beenden wird der Beleuchtungsmodus der Tastatur wiederhergestellt.",
   "roccat.summary": "Mäuse, Tastaturen, Mauspads, Headsets und Mikrofone von ROCCAT und Turtle Beach.",
   "roccat.enabled": "Ein",

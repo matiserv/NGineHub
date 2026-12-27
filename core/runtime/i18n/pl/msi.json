@@ -1,5 +1,5 @@
 {
-  "msi.761": "W Kanałach RGB ustaw długości JARGB i JAF. Zero wyłącza wyjście. Po oddaniu sterowania kolory pozostaną do restartu lub zmiany efektu.",
+  "msi.761": "W Kanałach RGB ustaw liczbę LED na każdym złączu JARGB i JAF. Zero pozostawia złącze bez zmian. Przy oddaniu sterowania program próbuje przywrócić poprzedni efekt.",
   "msi.summary": "Płyty główne, karty graficzne i akcesoria MSI z Mystic Light.",
   "msi.effect.meteor": "Meteor",
   "msi.effect.double_meteor": "Podwójny meteor",

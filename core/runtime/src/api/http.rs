@@ -79,7 +79,7 @@ impl Request {
                 }
                 "upgrade" => request.upgrade = value.eq_ignore_ascii_case("ngine-sdk/1"),
                 "host" => request.host = Some(value.to_owned()),
-                "origin" => request.from_page |= value.starts_with("http"),
+                "origin" => request.from_page = true,
                 "sec-fetch-site" => request.from_page |= value != "none",
                 "content-length" => length = value.parse().map_err(|_| broken())?,
                 "transfer-encoding" => {

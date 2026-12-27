@@ -1,5 +1,7 @@
 //! NubiNGine: klawiatury Nubi. Ustawienia trafiają do pamięci klawiatury.
 
+mod ajazz;
+mod ak820;
 mod catalog;
 
 use std::sync::Arc;
@@ -24,9 +26,10 @@ use ngine_ui::{
 };
 
 pub const INTEGRATION: Integration = Integration {
+    catalogue,
     id: "nubi",
     name: "NubiNGine",
-    vendor: "Nubi",
+    vendor: "Nubi, AJAZZ",
     icon: Icon::Keyboard,
     accent: Badge::Nubi.accent(),
     description: || t!("nubi.summary"),
@@ -37,14 +40,14 @@ pub const INTEGRATION: Integration = Integration {
             .filter_map(detected)
             .collect()
     },
-    mount: |tab, _, cx| device_panel::mount(&INTEGRATION, connected, tab, cx),
+    mount: |tab, _, cx| device_panel::mount(&INTEGRATION, || connected(false), tab, cx),
     startup: None,
     rgb: Some(RgbSupport::Direct(open_lights)),
     input_profiles: cfg!(windows),
     game_events: false,
     sound: None,
     settings: None,
-    batteries: None,
+    batteries: Some(|_| Box::new(|| ngine_ui::ask_batteries(connected(true)))),
     artwork: &[],
     background: None,
     isolated: || false,
@@ -53,15 +56,30 @@ pub const INTEGRATION: Integration = Integration {
 pub fn usb_models() -> impl Iterator<Item = ngine_ui::catalogue::UsbModel> {
     use ngine_ui::catalogue::UsbModel;
 
-    catalog::MODELS.iter().flat_map(UsbModel::sonix)
+    catalog::MODELS
+        .iter()
+        .flat_map(UsbModel::sonix)
+        .chain(ajazz::models())
+        .chain(ak820::models())
 }
 
 /// Modele do listy w `checked.md`.
 pub fn catalogue() -> Vec<Listed> {
-    let keyboards = catalog::MODELS.iter().map(Keyboard::Sonix);
-    keyboards
-        .chain([Keyboard::Vial])
-        .map(|keyboard| Listed::unchecked(DeviceKind::Keyboard, keyboard.name(), true))
+    catalog::MODELS
+        .iter()
+        .map(|m| {
+            Listed::unchecked(DeviceKind::Keyboard, Keyboard::Sonix(m).name(), true)
+                .usb(m.vid, m.pid)
+        })
+        .chain([
+            Listed::unchecked(DeviceKind::Keyboard, Keyboard::Vial.name(), true),
+            Listed::unchecked(DeviceKind::Keyboard, ak820::NAME, true).usb(0x320f, 0x505b),
+        ])
+        .chain(
+            [0x8009, 0x800a, 0xfdfd].map(|pid| {
+                Listed::unchecked(DeviceKind::Keyboard, ajazz::NAME, true).usb(0x0c45, pid)
+            }),
+        )
         .collect()
 }
 
@@ -70,6 +88,8 @@ enum Keyboard {
     Sonix(&'static Model),
     /// NK68 CNC. Producent nie podaje jej identyfikatora USB.
     Vial,
+    Wired,
+    Ajazz(ajazz::Link),
 }
 
 impl Keyboard {
@@ -78,28 +98,43 @@ impl Keyboard {
         if let Some(model) = Model::find(catalog::MODELS, usb.vid, usb.pid, &device.product) {
             return Some(Self::Sonix(model));
         }
+        if ak820::matches(device) {
+            return Some(Self::Wired);
+        }
+        if let Some(link) = ajazz::matches(device) {
+            return Some(Self::Ajazz(link));
+        }
         let is_nk68 = device.product.to_ascii_lowercase().contains("nk68");
         (is_nk68 && device.serial.contains(qmk::SERIAL_MARK)).then_some(Self::Vial)
     }
 
     fn name(&self) -> String {
         match self {
+            Self::Wired => ak820::NAME.into(),
+            Self::Ajazz(_) => ajazz::NAME.into(),
             Self::Sonix(model) => format!("Nubi {}", model.name),
             Self::Vial => "Nubi NK68 CNC".into(),
         }
     }
 
-    fn connect(&self, device: &UsbDescription) -> Arc<dyn Connection> {
-        match self {
+    fn connect(&self, device: &UsbDescription) -> Option<Arc<dyn Connection>> {
+        Some(match self {
+            Self::Ajazz(ajazz::Link::Radio) => Arc::new(ajazz::Receiver(device.usb.id.clone())),
+            Self::Wired => Arc::new(ak820::Wired(device.usb.clone())),
+            Self::Ajazz(ajazz::Link::Cable) => Arc::new(ak820::Pro(device.usb.id.clone())),
             Self::Sonix(model) => Arc::new(SonixKeyboard::new(model, device.usb.id.clone())),
             Self::Vial => Arc::new(vial(device)),
-        }
+        })
     }
 
     /// Diody, którym program wysyła kolory. Dla SONiX nikt nie sprawdził, czy
     /// takie klatki omijają pamięć.
     fn lights(&self) -> Option<Shape> {
-        matches!(self, Self::Vial).then_some(Shape::Keys { full: false })
+        match self {
+            Self::Vial => Some(Shape::Keys { full: false }),
+            Self::Ajazz(ajazz::Link::Cable) => Some(ajazz::shape()),
+            _ => None,
+        }
     }
 }
 
@@ -112,15 +147,25 @@ fn open_lights(instance: &str) -> Option<DirectLights> {
     let scan = HardwareSnapshot::default();
     let mut devices = scan.usb_descriptions().iter();
     let device = devices.find(|device| device.usb.id == instance)?;
+    let keyboard = Keyboard::recognise(device)?;
+    if matches!(keyboard, Keyboard::Ajazz(ajazz::Link::Cable)) {
+        return ajazz::live(instance);
+    }
+    if !matches!(keyboard, Keyboard::Vial) {
+        return None;
+    }
     Some(DirectLights {
         element: Element::Keyboard,
-        shape: Keyboard::recognise(device)?.lights()?,
+        shape: keyboard.lights()?,
         output: vial(device).live().ok()?,
     })
 }
 
 fn detected(device: &UsbDescription) -> Option<DetectedDevice> {
     let keyboard = Keyboard::recognise(device)?;
+    if matches!(keyboard, Keyboard::Ajazz(ajazz::Link::Cable)) {
+        ajazz::register(&device.usb)
+    }
     Some(DetectedDevice {
         kind: DeviceKind::Keyboard,
         name: keyboard.name(),
@@ -129,19 +174,26 @@ fn detected(device: &UsbDescription) -> Option<DetectedDevice> {
     })
 }
 
-fn connected() -> Vec<Device> {
+fn connected(batteries_only: bool) -> Vec<Device> {
     HardwareSnapshot::default()
         .usb_descriptions()
         .iter()
         .filter_map(|device| {
             let keyboard = Keyboard::recognise(device)?;
+            if batteries_only && !matches!(keyboard, Keyboard::Ajazz(ajazz::Link::Radio)) {
+                return None;
+            }
             Some(Device {
                 lights: keyboard.lights().map(Into::into),
-                note: String::new(),
+                note: if matches!(keyboard, Keyboard::Ajazz(ajazz::Link::Cable)) {
+                    t!("device.replace_group").into()
+                } else {
+                    String::new()
+                },
                 kind: DeviceKind::Keyboard,
                 name: keyboard.name(),
                 instance: device.usb.id.clone(),
-                connection: Some(keyboard.connect(device)),
+                connection: keyboard.connect(device),
             })
         })
         .collect()

@@ -1,6 +1,6 @@
 use super::*;
 use crate::field::{FieldEditor, text_field};
-use gpui::{PathPromptOptions, rgb};
+use gpui::{PathPromptOptions, px, rgb};
 use ngine_core::bindings::{Invalid, MAX_PROFILES, Profile};
 
 pub(super) fn mount(device: Device, cx: &mut App) -> AnyView {
@@ -43,7 +43,7 @@ struct Manager {
     selected: usize,
     original: Deck,
     draft: Deck,
-    editor: Option<AnyView>,
+    editor: Option<gpui::Entity<editor::Editor>>,
     details: bool,
     confirm: bool,
     broken: bool,
@@ -75,6 +75,12 @@ fn explain(error: Invalid) -> &'static str {
     }
 }
 
+fn incompatible(device: &Device, replace: bool, other: &Device, other_replaces: bool) -> bool {
+    device.mouse == other.mouse
+        && device != other
+        && (replace || other_replaces || device.instance == other.instance)
+}
+
 impl Manager {
     fn offline(&self) -> bool {
         self.device.instance.is_empty()
@@ -91,6 +97,7 @@ impl Manager {
         self.editor = Some(editor::edit(
             profile,
             self.device.clone(),
+            self.draft.replace,
             move |p, cx| {
                 let _ = weak.update(cx, |panel, cx| {
                     let draft = &mut panel.draft.profiles[panel.selected];
@@ -168,11 +175,10 @@ impl Manager {
             if self.draft.profiles.iter().all(|p| p.bindings.is_empty()) {
                 return Err(t!("profiles.empty"));
             }
-            if configured(cx).iter().any(|(d, p)| {
-                d.mouse == self.device.mouse
-                    && *d != self.device
-                    && (p.replace || self.draft.replace)
-            }) {
+            if configured(cx)
+                .iter()
+                .any(|(d, p)| incompatible(&self.device, self.draft.replace, d, p.replace))
+            {
                 return Err(t!("profiles.conflict"));
             }
         }
@@ -382,6 +388,62 @@ impl Manager {
         group
     }
 
+    fn policy(&self, cx: &mut Context<Self>) -> gpui::Div {
+        let choices = [false, true].map(|replace| {
+            let selected = replace == self.draft.replace;
+            let (title, description) = if !replace {
+                (t!("profiles.add"), t!("profiles.local"))
+            } else if self.device.mouse {
+                (t!("profiles.replace"), t!("profiles.wide_mouse"))
+            } else {
+                (t!("profiles.replace_key"), t!("profiles.wide_key"))
+            };
+            let conflict = !self.offline()
+                && cx.try_global::<Runtime>().is_some_and(|runtime| {
+                    runtime
+                        .enabled
+                        .iter()
+                        .any(|(d, mode)| incompatible(&self.device, replace, d, *mode))
+                });
+            let choice = tile_box(format!("profile-policy-{}", replace as u8), selected, cx)
+                .flex_1()
+                .flex_basis(px(236.))
+                .min_w_0()
+                .p_3()
+                .child(
+                    column()
+                        .gap_1()
+                        .child(
+                            row()
+                                .gap_2()
+                                .child(card_title(title))
+                                .when(selected, |v| v.child(icon(Icon::Check, 16., ACCENT))),
+                        )
+                        .child(hint(description))
+                        .when(conflict, |v| {
+                            v.child(warning(t!("profiles.policy_conflict")))
+                        }),
+                );
+            choice.on_click(cx.listener(move |panel, _, _, cx| {
+                if panel.draft.replace == replace {
+                    return;
+                }
+                panel.draft.replace = replace;
+                if let Some(editor) = &panel.editor {
+                    editor.update(cx, |editor, cx| editor.set_policy(replace, cx));
+                }
+                panel.notice = None;
+                cx.notify();
+            }))
+        });
+        column()
+            .gap_2()
+            .child(row().items_stretch().gap_2().flex_wrap().children(choices))
+            .when(self.device.mouse, |v| {
+                v.child(hint(t!("profiles.side_panel")))
+            })
+    }
+
     fn header(&self, cx: &mut Context<Self>) -> gpui::Div {
         let profile = &self.draft.profiles[self.selected];
         let list = select(
@@ -513,30 +575,7 @@ impl Manager {
             ));
         }
         if !editing {
-            let policy = tiles(
-                "profile-policy",
-                self.draft.replace,
-                &[(false, t!("profiles.add")), (true, t!("profiles.replace"))],
-                cx,
-                |v, replace, _| {
-                    v.draft.replace = replace;
-                    v.notice = None;
-                },
-            );
-            let note = if !self.draft.replace {
-                hint(t!("profiles.local"))
-            } else if self.device.mouse {
-                warning(t!("profiles.wide_mouse"))
-            } else {
-                warning(t!("profiles.wide_key"))
-            };
-            body = body.child(
-                row()
-                    .flex_wrap()
-                    .gap_2()
-                    .child(policy)
-                    .child(div().flex_1().min_w_48().child(note)),
-            );
+            body = body.child(self.policy(cx));
         }
         if self.original.enabled && !self.offline() {
             let conflict = cx
@@ -621,5 +660,43 @@ impl Render for Manager {
             }))
             .child(self.header(cx))
             .children(self.editor.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn conflict_preview_matches_save_for_two_devices_and_a_shared_receiver() {
+        let mouse = Device {
+            mouse: true,
+            instance: "a".into(),
+            provider: "first".into(),
+        };
+        let second = Device {
+            instance: "b".into(),
+            provider: "second".into(),
+            ..mouse.clone()
+        };
+        let keyboard = Device {
+            mouse: false,
+            ..mouse.clone()
+        };
+        let duplicate = Device {
+            provider: "other".into(),
+            ..mouse.clone()
+        };
+        for selected in [true, false] {
+            for other in [true, false] {
+                assert_eq!(
+                    incompatible(&mouse, selected, &second, other),
+                    selected || other
+                );
+                assert!(!incompatible(&mouse, selected, &keyboard, other));
+                assert!(!incompatible(&mouse, selected, &mouse, other));
+                assert!(incompatible(&mouse, selected, &duplicate, other));
+            }
+        }
     }
 }

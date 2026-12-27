@@ -152,9 +152,22 @@ pub fn extra_hid(n: u16) -> u8 {
     (91 + n) as u8
 }
 
+/// Standardowe kody spoza układu powyżej, bez założeń o fizycznym miejscu.
+const STANDARD: [(u8, u16, &str); 6] = [
+    (70, 0x2c, "PrtSc"),
+    (71, 0x91, "Scroll"),
+    (72, 0x13, "Pause"),
+    (100, 0xe2, r"ISO \"),
+    (101, 0x5d, "Menu"),
+    (50, 0, "ISO #"),
+];
+
 pub fn vk_name(vk: u16) -> String {
     if let Some(n) = EXTRA.clone().find(|n| extra_vk(*n) == vk) {
         return format!("F{n}");
+    }
+    if let Some((_, _, name)) = STANDARD.iter().find(|(_, code, _)| *code == vk && vk != 0) {
+        return ngine_core::i18n::label(name).to_string();
     }
     KEYS.iter().find(|k| k.vk == vk && vk != 0).map_or_else(
         || ngine_core::t!("life.keys.vk"),
@@ -162,9 +175,25 @@ pub fn vk_name(vk: u16) -> String {
     )
 }
 
+/// Kod HID klawisza o tym kodzie Windows.
+pub fn hid(vk: u16) -> Option<u8> {
+    let extra = EXTRA.clone().find(|n| extra_vk(*n) == vk).map(extra_hid);
+    extra
+        .or_else(|| KEYS.iter().find(|k| k.vk == vk && vk != 0).map(|k| k.hid))
+        .or_else(|| {
+            STANDARD
+                .iter()
+                .find(|(_, code, _)| *code == vk && vk != 0)
+                .map(|(hid, _, _)| *hid)
+        })
+}
+
 pub fn hid_name(hid: u8) -> String {
     if let Some(n) = EXTRA.clone().find(|n| extra_hid(*n) == hid) {
         return format!("F{n}");
+    }
+    if let Some((_, _, name)) = STANDARD.iter().find(|(code, _, _)| *code == hid) {
+        return ngine_core::i18n::label(name).to_string();
     }
     KEYS.iter().find(|k| k.hid == hid).map_or_else(
         || ngine_core::t!("life.keys.hid"),

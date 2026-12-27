@@ -1,5 +1,7 @@
+mod effects;
 use super::{Display, Frame, Kind, Layout, Widget, luminance, media, telemetry};
 use crate::{config::Rgb, desk::SyncClock, layout::Element};
+use effects::{Effects, Graphic};
 use fontdue::{
     Font,
     layout::{CoordinateSystem, Layout as Glyphs, TextStyle},
@@ -9,13 +11,18 @@ use std::sync::{Arc, OnceLock};
 
 #[derive(Default)]
 pub struct Renderer {
-    files: media::Sources,
+    pub(super) files: media::Sources,
+    effects: Effects,
+    readings: telemetry::Snapshot,
+    #[cfg(any(windows, target_os = "linux"))]
+    batteries:
+        std::collections::HashMap<String, (std::time::Instant, Option<crate::device::Battery>)>,
     clock: Option<SyncClock>,
     previous: Option<Scene>,
     output: Frame,
     #[cfg(test)]
     pub(super) updates: u64,
-    labels: std::collections::BTreeMap<(u32, u32, String), GrayImage>,
+    labels: std::collections::BTreeMap<(u32, u32, bool, String), GrayImage>,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Rect {
@@ -55,6 +62,7 @@ enum Content {
     Text(String, [u8; 3], bool),
     Media(Option<Arc<RgbaImage>>),
     Strip(Vec<[u8; 3]>),
+    Graphic(Graphic, [u8; 3]),
 }
 impl PartialEq for Layer {
     fn eq(&self, other: &Self) -> bool {
@@ -62,6 +70,7 @@ impl PartialEq for Layer {
             && match (&self.content, &other.content) {
                 (Content::Text(a, b, c), Content::Text(x, y, z)) => a == x && b == y && c == z,
                 (Content::Strip(a), Content::Strip(b)) => a == b,
+                (Content::Graphic(a, c), Content::Graphic(b, d)) => a == b && c == d,
                 (Content::Media(Some(a)), Content::Media(Some(b))) => Arc::ptr_eq(a, b),
                 (Content::Media(None), Content::Media(None)) => true,
                 _ => false,
@@ -119,7 +128,37 @@ impl Renderer {
     /// The caller decides when to claim an enabled display. Rendering a
     /// disabled layout is useful in the editor and never writes to hardware.
     pub fn render(&mut self, layout: &Layout, display: Display) -> Frame {
-        if !display.valid() || !layout.valid() {
+        self.render_page(layout, display, layout.active_page)
+    }
+
+    /// Render a thumbnail or an alternate page without selecting it.
+    pub fn render_page(&mut self, layout: &Layout, display: Display, index: usize) -> Frame {
+        self.compose(layout, display, index, None)
+    }
+
+    /// Ten sam przebieg rysowania z istniejącą migawką od właściciela
+    /// urządzenia. Brak lub nieświeże dane nie uruchamiają dodatkowych odczytów.
+    pub fn render_live(
+        &mut self,
+        layout: &Layout,
+        display: Display,
+        live: &crate::oled::Live,
+        feeds: super::Feeds,
+    ) -> Frame {
+        self.compose(layout, display, layout.active_page, Some((live, feeds)))
+    }
+
+    fn compose(
+        &mut self,
+        layout: &Layout,
+        display: Display,
+        index: usize,
+        source: Option<(&crate::oled::Live, super::Feeds)>,
+    ) -> Frame {
+        let Some(page) = layout.page(index) else {
+            return Frame::default();
+        };
+        if !display.valid() || !layout.valid_display() || !page.valid() {
             return Frame::default();
         }
         let (w, h) = if matches!(layout.rotation, 90 | 270) {
@@ -145,18 +184,67 @@ impl Renderer {
         } else {
             (0, 0)
         };
-        let snapshot = telemetry::Snapshot::current(&layout.widgets);
-        let sync = if layout.widgets.iter().any(|a| a.kind == Kind::Rgb) {
+        self.readings = telemetry::Snapshot::current(page.widgets, source);
+        let snapshot = &self.readings;
+        if let Some((live, feeds)) = source {
+            self.effects.keys = if feeds.keys { live.keys } else { 0 };
+        }
+        if page
+            .widgets
+            .iter()
+            .any(|w| matches!(w.kind, Kind::Instrument(_)))
+        {
+            self.effects.prepare(source, snapshot);
+        }
+        let sync = if page.widgets.iter().any(|a| a.kind == Kind::Rgb) {
             self.clock.get_or_insert_with(Default::default).frame()
         } else {
             self.clock = None;
             None
         };
-        self.files.retain(&layout.widgets, w, h);
-        let mut layers = Vec::with_capacity(layout.widgets.len() + 1);
-        for widget in &layout.widgets {
+        self.files.retain(page.widgets, w, h);
+        let mut layers = Vec::with_capacity(page.widgets.len() + 1);
+        let instant = std::time::Instant::now();
+        #[cfg(any(windows, target_os = "linux"))]
+        self.batteries
+            .retain(|_, (at, _)| at.elapsed() < std::time::Duration::from_secs(1));
+        for widget in page.widgets {
             let area = rect(widget, w, h);
+            // Czarne napisy na odwróconej stronie pozostają czarne.
+            // Kolorowy tusz na panelu mono ma pełny kontrast.
+            let ink = if display.mono && widget.color != [0; 3] {
+                [255; 3]
+            } else {
+                widget.color
+            };
             let content = match widget.kind {
+                #[cfg(any(windows, target_os = "linux"))]
+                Kind::Instrument(super::Instrument::Battery) if !widget.text.is_empty() => {
+                    let (_, battery) = self
+                        .batteries
+                        .entry(widget.text.clone())
+                        .or_insert_with(|| (instant, telemetry::battery(&widget.text)));
+                    match *battery {
+                        Some(value) => Content::Graphic(Graphic::Battery(value), ink),
+                        None => Content::Text("—".into(), ink, false),
+                    }
+                }
+                Kind::Instrument(_)
+                | Kind::Gradient
+                | Kind::Aurora
+                | Kind::Motion(_)
+                | Kind::Analog
+                | Kind::Binary
+                | Kind::TrackBar
+                | Kind::CpuGraph => match self.effects.graphic(widget.kind, snapshot, instant) {
+                    Some(effect) => Content::Graphic(effect, ink),
+                    None => {
+                        let label = Effects::graph_metric(widget.kind)
+                            .map(|m| snapshot.value(&Widget::new(m.kind())))
+                            .unwrap_or_else(|| "—".into());
+                        Content::Text(label, ink, false)
+                    }
+                },
                 Kind::Media => Content::Media(self.files.frame(&widget.text, area.w, area.h)),
                 Kind::Rgb => {
                     let live = (!widget.text.is_empty())
@@ -188,7 +276,7 @@ impl Renderer {
                             .collect(),
                     )
                 }
-                _ => Content::Text(snapshot.value(widget), widget.color, false),
+                _ => Content::Text(snapshot.value(widget), ink, false),
             };
             layers.push(Layer { area, content });
         }
@@ -212,17 +300,25 @@ impl Renderer {
                 content: Content::Text(message, [255; 3], true),
             });
         }
+        // A one-bit panel cannot dim a text pixel. Apply image brightness
+        // before composing the foreground, so letters keep their strokes.
+        let exposure = if display.mono { layout.brightness } else { 100 };
+        let background = shade(page.background, exposure);
         let finish_key = (display, layout.rotation, layout.brightness, offset);
         let mut scene = self.previous.take().unwrap_or_else(|| Scene {
-            background: layout.background,
+            background,
             picture: RgbImage::new(0, 0),
             layers: vec![],
             finish: finish_key,
         });
         let mut dirty: Option<Rect> = None;
-        if scene.background != layout.background || scene.picture.dimensions() != (w, h) {
-            scene.picture = RgbImage::from_pixel(w, h, image::Rgb(layout.background));
-            scene.background = layout.background;
+        if scene.background != background
+            || scene.picture.dimensions() != (w, h)
+            || scene.finish.0.mono != display.mono
+            || (display.mono && scene.finish.2 != layout.brightness)
+        {
+            scene.picture = RgbImage::from_pixel(w, h, image::Rgb(background));
+            scene.background = background;
             dirty = Some(Rect { x: 0, y: 0, w, h });
         } else {
             for n in 0..scene.layers.len().max(layers.len()) {
@@ -235,7 +331,7 @@ impl Renderer {
                 }
             }
             if let Some(area) = dirty {
-                area.pixels(&mut scene.picture, |_, _, p| *p = layout.background);
+                area.pixels(&mut scene.picture, |_, _, p| *p = background);
             }
         }
         // Recompose only damaged pixels. Reapply intersecting layers in
@@ -243,7 +339,7 @@ impl Renderer {
         if let Some(area) = dirty {
             for layer in &layers {
                 if let Some(clip) = area.overlap(layer.area) {
-                    self.draw(&mut scene.picture, layer, clip);
+                    self.draw(&mut scene.picture, layer, clip, display.mono, exposure);
                 }
             }
             scene.layers = layers;
@@ -260,7 +356,7 @@ impl Renderer {
         self.output.clone()
     }
 
-    fn draw(&mut self, canvas: &mut RgbImage, layer: &Layer, clip: Rect) {
+    fn draw(&mut self, canvas: &mut RgbImage, layer: &Layer, clip: Rect, mono: bool, exposure: u8) {
         let area = layer.area;
         let centered = |w, h| Rect {
             x: area.x + area.w.saturating_sub(w) / 2,
@@ -269,24 +365,56 @@ impl Renderer {
             h,
         };
         match &layer.content {
+            Content::Graphic(effect @ Graphic::Graph(metric, _), ink)
+                if area.w >= 100 && area.h >= 22 =>
+            {
+                let label_area = Rect {
+                    w: area.w * 43 / 100,
+                    h: (area.h * 2 / 3).clamp(10, 32),
+                    ..area
+                };
+                let label_area = Rect {
+                    y: area.y + (area.h - label_area.h) / 2,
+                    ..label_area
+                };
+                let inset = (area.h / 6).min(12);
+                let graph = Rect {
+                    x: area.x + area.w / 2,
+                    y: area.y + inset,
+                    w: area.w - area.w / 2,
+                    h: area.h - 2 * inset,
+                };
+                if let Some(region) = clip.overlap(label_area) {
+                    let text = self.readings.value(&Widget::new(metric.kind()));
+                    let label = Layer {
+                        area: label_area,
+                        content: Content::Text(text, *ink, false),
+                    };
+                    self.draw(canvas, &label, region, mono, exposure);
+                }
+                if let Some(region) = clip.overlap(graph) {
+                    self.effects.draw(*effect, *ink, canvas, graph, region);
+                }
+            }
+            Content::Graphic(effect, ink) => self.effects.draw(*effect, *ink, canvas, area, clip),
             Content::Media(Some(picture)) => {
                 let bounds = centered(picture.width(), picture.height());
                 if let Some(region) = clip.overlap(bounds) {
                     region.pixels(canvas, |x, y, dst| {
                         let p = picture.get_pixel(x - bounds.x, y - bounds.y);
-                        blend(dst, [p[0], p[1], p[2]], p[3]);
+                        blend(dst, shade([p[0], p[1], p[2]], exposure), p[3]);
                     });
                 }
             }
             Content::Media(None) => {}
-            Content::Strip(colors) => {
-                clip.pixels(canvas, |x, _, p| *p = colors[(x - area.x) as usize])
-            }
+            Content::Strip(colors) => clip.pixels(canvas, |x, _, p| {
+                *p = shade(colors[(x - area.x) as usize], exposure)
+            }),
             Content::Text(text, color, opaque) => {
                 if *opaque {
                     clip.pixels(canvas, |_, _, p| *p = [0; 3]);
                 }
-                let key = (area.w, area.h, text.clone());
+                let key = (area.w, area.h, mono, text.clone());
                 if !self.labels.contains_key(&key) {
                     if self.labels.len() >= 64
                         || self
@@ -298,7 +426,7 @@ impl Renderer {
                     {
                         self.labels.clear();
                     }
-                    if let Some(mask) = mask(text, area.w, area.h) {
+                    if let Some(mask) = text_mask(text, area.w, area.h, mono) {
                         self.labels.insert(key.clone(), mask);
                     }
                 }
@@ -313,10 +441,45 @@ impl Renderer {
             }
         }
     }
+    /// Opcjonalny licznik aktywności z silnika. Renderer sam nie śledzi
+    /// klawiatury ani nie przechowuje kodów klawiszy.
+    pub fn set_key_activity(&mut self, count: u32) {
+        self.effects.keys = count;
+    }
+    /// Inspector values come from the composed frame, including missing sensors.
+    pub fn layer_reading(&self, index: usize, kind: Kind) -> Option<String> {
+        let layer = self.previous.as_ref()?.layers.get(index)?;
+        match &layer.content {
+            Content::Text(text, _, _) => Some(text.chars().take(64).collect()),
+            Content::Graphic(Graphic::Battery(b), _) => Some(format!("{}%", b.percent)),
+            Content::Graphic(Graphic::Progress(p, n), _) if *n > 0 => {
+                Some(format!("{:.0}%", 100. * f64::from(*p) / f64::from(*n)))
+            }
+            Content::Graphic(_, _) => {
+                let sensor = match kind {
+                    Kind::CpuGraph => Kind::CpuLoad,
+                    Kind::Instrument(item) => item.local()?,
+                    _ => return None,
+                };
+                self.readings
+                    .reading(telemetry::Metric::from_kind(sensor)?)
+                    .map(|r| r.text)
+            }
+            _ => None,
+        }
+    }
     pub fn media_failed(&self, path: &str) -> bool {
         self.files.failed(path)
     }
 }
+fn shade(color: [u8; 3], brightness: u8) -> [u8; 3] {
+    if brightness == 100 {
+        color
+    } else {
+        color.map(|c| ((u16::from(c) * u16::from(brightness) + 50) / 100) as u8)
+    }
+}
+
 fn blend(dst: &mut [u8; 3], src: [u8; 3], alpha: u8) {
     let a = alpha as u16;
     for (d, s) in dst.iter_mut().zip(src) {
@@ -345,8 +508,8 @@ fn finish(canvas: RgbImage, layout: &Layout, d: Display, offset: (i32, i32)) -> 
                 p.0 = [0; 3];
                 continue;
             }
-            for c in &mut p.0 {
-                *c = ((*c as u16 * layout.brightness as u16 + 50) / 100) as u8;
+            if !d.mono || layout.brightness == 0 {
+                p.0 = shade(p.0, layout.brightness);
             }
             if d.mono {
                 let threshold = BAYER[y as usize % 4][x as usize % 4] * 16 + 8;
@@ -384,6 +547,122 @@ fn system_font() -> Option<&'static Font> {
             .find_map(|path| Font::from_bytes(std::fs::read(path).ok()?, Default::default()).ok())
     })
     .as_ref()
+}
+
+/// The one-bit hardware frame is authoritative. Dithering anti-aliased
+/// glyph edges creates broken strokes. Use whole bitmap pixels before
+/// blending, while photographs keep their original luminance until finish().
+fn text_mask(text: &str, w: u32, h: u32, mono: bool) -> Option<GrayImage> {
+    if !mono {
+        return mask(text, w, h);
+    }
+    let text = text.trim();
+    if text.is_empty() || w == 0 || h == 0 {
+        return None;
+    }
+    if let Some(clock) = pixel_time(text, w, h) {
+        return Some(clock);
+    }
+    if !text.contains('\n') && h >= 8 && w >= 5 {
+        let mut fonts = crate::oled::render::Fonts::default();
+        let count = text.chars().count().min(240);
+        let visible = count.min(w as usize / 5);
+        let mut line = text.chars().take(visible).collect::<String>();
+        if visible < count && visible >= 4 {
+            line = line.chars().take(visible - 3).collect();
+            line.push_str("...");
+        }
+        let (size, multiplier) = [(20, 10), (15, 9), (13, 7), (10, 6), (8, 5)]
+            .into_iter()
+            .map(|(height, width)| {
+                (
+                    height,
+                    (w / (width * visible as u32)).min(h / height).min(8),
+                )
+            })
+            .max_by_key(|(size, scale)| size * scale)?;
+        let glyphs = fonts.render(&line, crate::oled::Font::Pixel, size as u8);
+        let width = glyphs.width() as u32;
+        let height = glyphs.height() as u32;
+        // Mixed scripts can be wider than Latin cells. Use the actual ink bounds.
+        let multiplier = multiplier.min(w / width.max(1)).min(h / height.max(1));
+        if multiplier >= 1 && width > 0 && height > 0 {
+            return Some(GrayImage::from_fn(
+                width * multiplier,
+                height * multiplier,
+                |x, y| {
+                    image::Luma([
+                        if glyphs.get((x / multiplier) as usize, (y / multiplier) as usize) {
+                            255
+                        } else {
+                            0
+                        },
+                    ])
+                },
+            ));
+        }
+    }
+    let mut image = mask(text, w, h)?;
+    for value in image.as_mut() {
+        *value = if *value >= 112 { 255 } else { 0 };
+    }
+    Some(image)
+}
+
+/// Tabular digits never change cell width as the seconds roll over.
+/// The colon uses a single column so HH:MM:SS fits 128 columns at 3×.
+fn pixel_time(text: &str, w: u32, h: u32) -> Option<GrayImage> {
+    const DIGITS: [[u8; 7]; 10] = [
+        [14, 17, 17, 17, 17, 17, 14],
+        [4, 12, 4, 4, 4, 4, 14],
+        [14, 17, 1, 2, 4, 8, 31],
+        [30, 1, 1, 14, 1, 1, 30],
+        [2, 6, 10, 18, 31, 2, 2],
+        [31, 16, 16, 30, 1, 1, 30],
+        [14, 16, 16, 30, 17, 17, 14],
+        [31, 1, 2, 4, 8, 8, 8],
+        [14, 17, 17, 14, 17, 17, 14],
+        [14, 17, 17, 15, 1, 1, 14],
+    ];
+    let bytes = text.as_bytes();
+    if !matches!(bytes.len(), 5 | 8)
+        || !bytes.iter().enumerate().all(|(i, b)| {
+            if i % 3 == 2 {
+                *b == b':'
+            } else {
+                b.is_ascii_digit()
+            }
+        })
+    {
+        return None;
+    }
+    let width = if bytes.len() == 8 { 39 } else { 25 };
+    let scale = (w / width).min(h / 7);
+    if scale == 0 {
+        return None;
+    }
+    let mut picture = GrayImage::new(width * scale, 7 * scale);
+    let mut start = 0;
+    for &byte in bytes {
+        let (rows, columns) = if byte == b':' {
+            ([0, 0, 1, 0, 1, 0, 0], 1)
+        } else {
+            (DIGITS[(byte - b'0') as usize], 5)
+        };
+        for (y, bits) in rows.into_iter().enumerate() {
+            for x in 0..columns {
+                if bits & (1 << (columns - 1 - x)) == 0 {
+                    continue;
+                }
+                for row in 0..scale {
+                    let i = (((y as u32 * scale + row) * width + start + x) * scale) as usize;
+                    picture.as_mut()[i..i + scale as usize].fill(255);
+                }
+            }
+        }
+        start += columns + 1;
+    }
+    Some(picture)
 }
 
 fn mask(text: &str, w: u32, h: u32) -> Option<GrayImage> {
@@ -491,4 +770,114 @@ pub(super) fn fallback(text: &str, w: u32, h: u32) -> GrayImage {
         output(height),
         image::imageops::FilterType::Nearest,
     )
+}
+
+#[cfg(test)]
+mod pixel_tests {
+    use super::*;
+    #[test]
+    fn native_clock_pixels_are_whole_stable_and_separated() {
+        for text in ["00:00:00", "11:11:11", "23:59:59"] {
+            let frame = text_mask(text, 128, 40, true).unwrap();
+            assert_eq!(frame.dimensions(), (117, 21));
+            assert!(frame.as_raw().iter().all(|v| matches!(*v, 0 | 255)));
+            for y in 0..7 {
+                for x in 0..39 {
+                    let value = frame.get_pixel(x * 3, y * 3);
+                    for i in 0..3 {
+                        for j in 0..3 {
+                            assert_eq!(frame.get_pixel(x * 3 + i, y * 3 + j), value);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn first_cpu_sample_is_a_readable_value_instead_of_a_stray_column() {
+        let d = Display {
+            width: 128,
+            height: 40,
+            mono: true,
+            round: false,
+        };
+        let layout = Layout {
+            widgets: vec![Widget::new(Kind::CpuGraph)],
+            ..Default::default()
+        };
+        let mut engine = Renderer::default();
+        let mut live = crate::oled::Live::default();
+        live.stats.cpu = 0.25;
+        let feeds = super::super::Feeds {
+            stats: Some(std::time::Instant::now()),
+            ..Default::default()
+        };
+        let first = engine.render_live(&layout, d, &live, feeds);
+        assert_eq!(
+            engine.layer_reading(0, Kind::CpuGraph).as_deref(),
+            Some("CPU 25%")
+        );
+        let expected = Layout {
+            widgets: vec![Widget {
+                kind: Kind::Text,
+                text: "CPU 25%".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        assert_eq!(first, Renderer::default().render(&expected, d));
+        assert_eq!(first, engine.render_live(&layout, d, &live, feeds));
+    }
+    #[test]
+    fn dimming_media_does_not_break_one_bit_glyphs() {
+        let d = Display {
+            width: 128,
+            height: 40,
+            mono: true,
+            round: false,
+        };
+        let mut layout = Layout {
+            widgets: vec![Widget {
+                kind: Kind::Text,
+                text: "21:30:45".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let mut renderer = Renderer::default();
+        let full = renderer.render(&layout, d).mono();
+        assert!(full.contains(&255));
+        layout.brightness = 35;
+        assert_eq!(renderer.render(&layout, d).mono(), full);
+        layout.brightness = 0;
+        assert!(renderer.render(&layout, d).mono().iter().all(|v| *v == 0));
+    }
+    #[test]
+    fn actual_mono_output_contains_the_exact_text_mask() {
+        let target = Display {
+            width: 128,
+            height: 40,
+            mono: true,
+            round: false,
+        };
+        for text in ["16:37:37", "Poniedziałek", "CPU 35%"] {
+            let widget = Widget {
+                kind: Kind::Text,
+                text: text.to_owned(),
+                ..Default::default()
+            };
+            let layout = Layout {
+                enabled: true,
+                widgets: vec![widget],
+                ..Default::default()
+            };
+            let expected = text_mask(text, 128, 40, true).unwrap();
+            let frame = Renderer::default().render(&layout, target).mono();
+            let (left, top) = ((128 - expected.width()) / 2, (40 - expected.height()) / 2);
+            for (x, y, p) in expected.enumerate_pixels() {
+                assert_eq!(frame[((top + y) * 128 + left + x) as usize], p[0]);
+            }
+        }
+    }
 }

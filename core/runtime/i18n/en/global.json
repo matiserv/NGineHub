@@ -1,8 +1,8 @@
 {
   "global.title": "General",
   "global.intro": "Create a sequence or command, assign a shortcut and click Apply.",
-  "global.startup": "Other integrations run in the Hub and need no separate startup entry.",
-  "global.disconnected": "No device connected. You can turn off the saved startup entry.",
+  "global.startup": "Selected integrations start at sign-in. Built-in integrations share a single background process even when the NGineHub window is disabled. Changes apply at the next sign-in.",
+  "global.disconnected": "No device connected. You can still set startup for later.",
   "global.games": "General macros",
   "global.everywhere": "All apps",
   "global.count": "Shortcuts — {}",

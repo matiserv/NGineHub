@@ -72,7 +72,7 @@ Download the archive for your distribution and `SHA256SUMS.txt`. Check the [syst
 
 ```sh
 tar -xzf NGineHub-linux-debian13-x64.tar.gz
-cd NGineHub-0.4.2-linux-debian13-x64
+cd NGineHub-0.4.3-linux-debian13-x64
 ./nginehub
 ```
 
@@ -80,7 +80,7 @@ The experimental build includes [12 integration panels](docs/linux.md#devices-an
 
 ## Hardware
 
-The Windows catalogue contains 1,568 entries in v0.4.2. The [comparison with v0.4.1](docs/v0.4.2.md) links to the capabilities for each model and connection. Eight entries have prior hardware confirmation. New drivers were checked with simulated reports.
+The Windows catalogue contains 1,693 names in v0.4.3. Seven have prior hardware confirmation. The [comparison with v0.4.2](docs/v0.4.3.md) separates new entries, additional controls and connection limits. New drivers were checked with simulated reports.
 
 The following walkthrough covers Windows. Pick a device in the sidebar, even if you have several from the same brand. You can also launch any of the 19 integrations on its own. The device notes cover model-specific support and limitations.
 
@@ -174,15 +174,15 @@ Open **Macros** in the sidebar and choose the mouse or keyboard and profile. Pic
 
 On Windows, choose the macro in the device’s button settings, enable bindings and select **Apply**. The common profile runs on this computer while NGineHub or the integration is running. It does not write macros into onboard memory. For existing LogiNGine assignments (including steering wheels) and SteelNGine triggers, select the integration name under **Macros**. Both use the same editor and retain their original settings files. The Linux preview supports editing and JSON export only.
 
-## RGB zones
+## RGB zones and outputs
 
-In **Settings → RGB outputs**, select the device and physical port. Set the chain length, active LEDs, direction and channel order. On fixed outputs the inactive tail stays black and subsequent channels keep their offsets. See [ARGB setup](docs/argb-outputs.md) and [driver selection](docs/rgb-ownership.md).
+In **Settings → RGB zones and outputs**, select the device and physical port. Set the chain length, active LEDs, direction and channel order. On fixed outputs the inactive tail stays black and subsequent channels keep their offsets. See [ARGB setup](docs/argb-outputs.md) and [driver selection](docs/rgb-ownership.md).
 
 Click the thumbnail beside the device name to enlarge the preview. The hub uses a neutral illustration for models without custom artwork. On Windows, the [original K55 RGB](docs/review-corsair.md#live-colors) has three paintable zones. Selecting a key changes its whole zone.
 
-In **Settings → RGB zones**, switch off unused lighting outputs. Each switch applies to one device. The diagram hides that output and NGineHub sends black to it in both local effects and Shared RGB. Turning it back on keeps the channel number and any painted colors. **Restore defaults** resets the switches for that device. The device controls its onboard effects.
+Use the switch beside each port to turn off unused zones. The diagram hides that output and NGineHub sends black to it in both local effects and Shared RGB. Turning it back on keeps the channel number and any painted colors. **Restore default zones** resets the switches for that device. The device controls its onboard effects.
 
-In **Settings → RGB outputs**, find the device by name. Choose RGB, RBG, GRB, GBR, BRG or BGR for that device. Each zone can inherit the device order or use its own. Two identical devices keep separate settings. OpenRGB outputs appear when the controller connects. For other integrations, open the device panel once to load its zones.
+Choose RGB, RBG, GRB, GBR, BRG or BGR for the device. Each zone can inherit the device order or use its own. Two identical devices keep separate settings. OpenRGB outputs appear when the controller connects. For other integrations, open the device panel once to load its zones.
 
 For adjustable ARGB outputs, enter the number of LEDs beside each port and choose **Apply lengths**. Use zero for an unused port where supported. Fixed lengths and automatic measurements are read-only. The Razer Chroma Addressable RGB Controller supports up to 80 LEDs per channel and 240 in total.
 
@@ -269,7 +269,9 @@ Motherboard identification and GPU readings also work independently of RGB. With
 
 ## ScreenNGine for LCD and OLED displays
 
-Select a display, add widgets and preview the result. Each screen keeps a separate layout. Combine clocks, track information, photos, GIFs, videos and RGB with CPU and GPU load, temperature, RAM and FPS readings. Check [data sources](docs/screen-renderer.md), [device limits](docs/screen-devices.md) and [SteelSeries OLED support](docs/screen-oled.md).
+Open **Tools → Screens** in the hub or **Screens** in a standalone brand window. Choose a display, add widgets under **Layout** and drag them in the preview. Switch on **Use ScreenNGine** and select **Apply** to send the selected page to that display. To stop, turn the switch off and apply again. Without a display you can preview sample sizes.
+
+Each screen keeps its own project. On supported SteelSeries models the editor can import earlier OLED pages without modifying the original. Check [device limits and setup](docs/screen-devices.md), [media and sensor sources](docs/screen-renderer.md) and [OLED migration and app permissions](docs/screen-oled.md). Physical display output currently requires Windows and a supported USB interface.
 
 On Windows, changing the Hub language updates built-in captions in the preview and on supported SteelSeries keyboards and base stations. This includes ChatMix, time meters, the empty media and image messages, and the low-battery alert. Edit a caption to replace it with your own fixed text. Track metadata, custom messages and images from the OLED SDK keep their original content.
 
@@ -320,7 +322,7 @@ The [public session SDK v1](sdk/hub-api/README.md) has separate permissions for 
 | Text, progress bars or drawings on a SteelSeries OLED | [OLED SDK v1](sdk/oled/README.md) · [Python demo](sdk/oled/demo.py) | `NGineHub-OLED-SDK.zip` |
 | A game meter for Shared RGB or custom keyboard and mouse frames for SteelNGine | [Game RGB SDK](sdk/game-rgb/README.md) · [Python demo](sdk/game-rgb/demo.py) | `NGineHub-Game-RGB-SDK.zip` |
 
-Try the OLED and Game RGB demos offline with Python 3.11+ and no extra packages. Extract each ZIP into its own folder and run `python demo.py`. For live output, enable app content on the target OLED or select **Game** in **RGB Studio**. The Game RGB SDK sends game events over local HTTP. The local API uses HTTP and server-sent events. The ChatMix, OLED and executable integration protocols use JSON Lines.
+Try the OLED and Game RGB demos offline with Python 3.11+ and no extra packages. Extract each ZIP into its own folder and run `python demo.py`. For the OLED demo, open **Tools → Screens**, choose the display, turn on **Use ScreenNGine**, then enable **Display settings → App content (OLED SDK)** and select **Apply**. Earlier permissions need renewed approval for each physical display. For Game RGB select **Game** in **RGB Studio**. The Game RGB SDK sends game events over local HTTP. The local API uses HTTP and server-sent events. The ChatMix, OLED and executable integration protocols use JSON Lines.
 
 <details>
 <summary><strong>Run a community integration</strong></summary>

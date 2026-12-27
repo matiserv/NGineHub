@@ -9,7 +9,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, ensure};
-use ngine_oled::{Bitmap, caption};
+use ngine_core::screen::playback::{Line, Overlay};
 use serde_json::{Value, json};
 use steelngine_core::config::Rgb;
 use steelngine_core::effects::ZONES;
@@ -216,7 +216,7 @@ impl GameSense {
     }
 
     /// Ekran najświeższego zdarzenia, które ma coś do pokazania.
-    pub fn screen(&self, area: Area, now: Instant) -> Option<Bitmap> {
+    pub fn screen(&self, area: Area, now: Instant) -> Option<Overlay> {
         if self.shared_only {
             return None;
         }
@@ -231,7 +231,7 @@ impl GameSense {
                 .handlers
                 .iter()
                 .filter(|handler| text(handler, "mode") == Some("screen"))
-                .find_map(|handler| event.draw(handler, area, now - *since))
+                .find_map(|handler| event.overlay(handler, area, now - *since))
         })
     }
 }
@@ -335,7 +335,7 @@ impl Event {
         }
     }
 
-    fn draw(&self, handler: &Value, area: Area, age: Duration) -> Option<Bitmap> {
+    fn overlay(&self, handler: &Value, area: Area, age: Duration) -> Option<Overlay> {
         let size = format!("{}x{}", area.0, area.1);
         let device = text(handler, "device-type")?;
         if device != "screened" && device != format!("screened-{size}") {
@@ -349,14 +349,14 @@ impl Event {
         };
         if let Some(bytes) = image.as_array().filter(|b| b.len() == area.0 * area.1 / 8) {
             let bytes = bytes.iter().map(|b| number(b).unwrap_or(0.0) as u8);
-            return Some(Bitmap::from_rows(area, bytes));
+            return Some(Overlay::Rows(bytes.collect()));
         }
         let lines = match frame["lines"].as_array() {
             Some(lines) => lines.iter().collect(),
             None => vec![frame],
         };
         let lines: Vec<Line> = lines.into_iter().filter_map(|l| self.line(l)).collect();
-        (!lines.is_empty()).then(|| draw_lines(area, &lines))
+        (!lines.is_empty()).then_some(Overlay::Lines(lines))
     }
 
     /// Lista klatek, wprost albo wybrana zakresem wartości.
@@ -411,51 +411,6 @@ impl Event {
             None => own(),
         }
     }
-}
-
-enum Line {
-    Text {
-        text: String,
-        bold: bool,
-        wrap: usize,
-    },
-    Bar(f32),
-}
-
-fn draw_lines((width, height): Area, lines: &[Line]) -> Bitmap {
-    let mut rows = Vec::new();
-    for line in lines {
-        match line {
-            Line::Bar(value) => rows.push((None, *value)),
-            Line::Text { text, bold, wrap } => {
-                let columns = width / if *bold { 7 } else { 6 };
-                let letters: Vec<char> = text.chars().collect();
-                let mut parts: Vec<String> = letters
-                    .chunks(columns)
-                    .take(wrap + 1)
-                    .map(|part| part.iter().collect())
-                    .collect();
-                if parts.is_empty() {
-                    parts.push(String::new());
-                }
-                rows.extend(parts.into_iter().map(|part| (Some((part, *bold)), 0.0)));
-            }
-        }
-    }
-    let step = (height / rows.len().max(1)).clamp(10, 18);
-    let top = height.saturating_sub(step * rows.len()) / 2;
-    let mut out = Bitmap::new(width, height);
-    for (n, (text, value)) in rows.into_iter().enumerate() {
-        let y = top + n * step;
-        match text {
-            Some((text, bold)) => out.stamp(&caption(&text, bold), 0, y as i32, false),
-            None => {
-                let tall = step.min(12) as i32 - 2;
-                out.bar(0, y as i32 + 1, width as i32, tall, value);
-            }
-        }
-    }
-    out
 }
 
 /// Klatka, która ma być widoczna po czasie `age`.
@@ -945,9 +900,17 @@ mod tests {
             json!({"value": 15, "frame": {"textvalue": "tekst"}}),
             0,
         );
-        let first = bench.games.screen(KEYBOARD, bench.at(100)).unwrap();
-        let second = bench.games.screen(KEYBOARD, bench.at(600)).unwrap();
-        assert!(first != second && first != Bitmap::new(128, 40));
+        let first = bench
+            .games
+            .screen(KEYBOARD, bench.at(100))
+            .unwrap()
+            .bitmap(KEYBOARD);
+        let second = bench
+            .games
+            .screen(KEYBOARD, bench.at(600))
+            .unwrap()
+            .bitmap(KEYBOARD);
+        assert!(first != second && first.lit() != 0);
         assert!(bench.games.screen(STATION, bench.at(600)).is_some());
         assert!(bench.games.screen(KEYBOARD, bench.at(1100)).is_none());
 
@@ -962,6 +925,7 @@ mod tests {
                 .games
                 .screen(KEYBOARD, bench.at(2001))
                 .unwrap()
+                .bitmap(KEYBOARD)
                 .get(127, 39)
         );
         assert!(bench.games.screen(STATION, bench.at(2001)).is_none());

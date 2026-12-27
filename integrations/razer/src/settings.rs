@@ -19,9 +19,23 @@ pub(crate) fn connected() -> Vec<Device> {
     hid::usb_instances().iter().filter_map(device).collect()
 }
 
+/// Build the same Linux hidraw permission list on every build host.
+/// Kraken CDC uses a Windows serial port. USB control-only mice never
+/// open hidraw, and their presence must not grant access to usbfs.
+pub(crate) fn hidraw_for(pid: u16) -> bool {
+    if protocol::historic::description(pid).is_some() {
+        return pid == 0x0017;
+    }
+    pid != 0x052c && exist_for(pid)
+}
+
 /// Model ma opisany protokół ustawień.
 pub(crate) fn exist_for(pid: u16) -> bool {
-    audio::supports(pid) || RazerDevice::new(pid, String::new()).is_some()
+    pid == protocol::turret::PID
+        || protocol::historic::description(pid).is_some()
+        || audio::supports(pid)
+        || RazerDevice::new(pid, String::new()).is_some()
+        || protocol::probes::supports(pid)
 }
 
 fn device(usb: &UsbInstance) -> Option<Device> {
@@ -31,14 +45,38 @@ fn device(usb: &UsbInstance) -> Option<Device> {
         .or_else(|| {
             audio::Audio::new(usb.pid, usb.id.clone())
                 .map(|device| Arc::new(device) as Arc<dyn Connection>)
+        })
+        .or_else(|| protocol::probes::connection(usb))
+        .or_else(|| protocol::historic::connection(usb))
+        .or_else(|| {
+            (usb.pid == protocol::turret::PID).then(|| {
+                Arc::new(protocol::turret::Receiver(usb.id.clone())) as Arc<dyn Connection>
+            })
         });
     // Bez ustawień ważne jest tylko to, czy działa wspólne podświetlenie.
     if connection.is_none() && model.shared_rgb {
         return None;
     }
+    let owner = if cfg!(test) || connection.is_none() {
+        None
+    } else if ngine_ui::synapse_active() {
+        Some(if cfg!(windows) {
+            "Razer Synapse"
+        } else {
+            "OpenRazer"
+        })
+    } else if ngine_core::openrgb::external_active() {
+        Some("OpenRGB / SDK")
+    } else {
+        None
+    };
     Some(Device {
         lights: live::shape(usb).map(Into::into),
-        note: if live::supports(usb.pid) {
+        note: if let Some(owner) = owner {
+            ngine_core::t!("razer.owner", owner)
+        } else if protocol::matrix::Layout::for_pid(usb.pid).is_some() {
+            ngine_core::t!("razer.grid").into()
+        } else if live::supports(usb.pid) {
             ngine_core::t!("razer.direct").into()
         } else if matches!(usb.pid, 0x0550 | 0x0552) {
             ngine_core::t!("razer.estimate").into()
@@ -86,7 +124,13 @@ mod tests {
     #[test]
     fn models_without_a_known_protocol_are_only_recognised() {
         let microphone = device(&usb(0x0531, "seiren-mini")).unwrap();
-        for pid in [0x0542, 0x0543, 0x051f] {
+        assert!(
+            device(&usb(0x051f, "wired-nari"))
+                .unwrap()
+                .connection
+                .is_none()
+        );
+        for pid in [0x0542, 0x0543, 0x051e] {
             assert!(device(&usb(pid, "audio")).unwrap().connection.is_some());
         }
         assert_eq!(microphone.kind, DeviceKind::Microphone);

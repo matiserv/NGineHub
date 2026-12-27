@@ -13,22 +13,24 @@ mod models;
 mod panel;
 mod protocol;
 mod state;
-mod tray;
 mod wire;
 
 use devices::{Charge, Kind, Model};
-use gpui::{App, AppContext, Entity, Global, QuitMode};
 use hub::Hub;
 use ngine_core::adapters::{UsbInstance, usb_model_id};
 use ngine_core::desk::SyncProfile;
-use ngine_core::layout::{Layout, LayoutCache};
-use ngine_core::lights::{Looks, LooksCache};
+use ngine_core::layout::Layout;
+use ngine_core::lights::Looks;
 use ngine_ui::catalogue::{Listed, Support};
-use ngine_ui::{DetectedDevice, DeviceKind, Integration, Navigation, device_panel, icons::Icon};
+use ngine_ui::{
+    DetectedDevice, DeviceKind, Integration,
+    device_panel::Device,
+    icons::Icon,
+    service::{self, DeviceService, TrayState, Update},
+};
 use protocol::Change;
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
-use tray::Tray;
 
 /// Wszystko, co dzieje się poza oknem: urządzenia, Windows, zasobnik
 /// i rozmowy wspólnego panelu ze sprzętem.
@@ -48,11 +50,10 @@ pub enum Event {
     /// Pytanie o jedną sztukę. Zamknięty kanał oznacza, że jej nie ma.
     Look(String, Sender<hub::View>),
     Order(hid::Target, hub::Order),
-    Show,
-    Quit,
 }
 
 pub const INTEGRATION: Integration = Integration {
+    catalogue,
     id: "hyperngine",
     name: "HyperNGine",
     vendor: "HyperX",
@@ -67,29 +68,24 @@ pub const INTEGRATION: Integration = Integration {
         DeviceKind::Headset,
     ],
     detect: connected,
-    mount: |tab, _, cx| {
-        device_panel::mount_from(&INTEGRATION, panel::connected, tab, Vec::new(), cx)
-    },
+    mount: |tab, _, cx| service::mount::<Hub>(&INTEGRATION, tab, cx),
     startup: Some(config::STARTUP),
     rgb: Some(ngine_ui::RgbSupport::Embedded),
     input_profiles: cfg!(windows),
     game_events: false,
     sound: None,
     settings: None,
-    batteries: Some(panel::batteries),
+    batteries: Some(service::batteries::<Hub>),
     artwork: art::ALL,
-    background: Some(start),
+    background: Some(service::start::<Hub>),
     isolated: || false,
 };
 
 /// Modele do listy w `checked.md`.
 pub fn catalogue() -> Vec<Listed> {
     let listed = |model: &Model| {
-        // Próbę na tym mikrofonie opisał projekt, z którego pochodzi protokół.
-        let support = match model.name {
-            "QuadCast 2" => Support::Checked,
-            _ => Support::Expected,
-        };
+        // A hardware report for another project does not verify NGineHub.
+        let support = Support::Expected;
         Listed::new(model.kind.into(), format!("HyperX {}", model.name), support)
     };
     models::MODELS.iter().map(listed).collect()
@@ -148,100 +144,83 @@ fn identify(mut usb: Vec<UsbInstance>) -> Vec<(&'static Model, String)> {
     devices
 }
 
-struct Session(Entity<Hub>);
-impl Global for Session {}
+impl DeviceService for Hub {
+    type Event = Event;
 
-fn start(nav: Navigation, cx: &mut App) {
-    let (events, inbox) = async_channel::unbounded();
-    panel::attach(events.clone());
-    let mut tray = Tray::new(events.clone())
-        .inspect_err(|error| ngine_core::trace::error("hyper tray", error))
-        .ok();
-    if tray.is_some() {
-        cx.set_quit_mode(QuitMode::Explicit);
-    } else {
-        nav.show(INTEGRATION.id);
+    fn integration() -> &'static Integration {
+        &INTEGRATION
     }
-    // Profil obserwujemy również w trybie fabrycznym, gdy nie ma jeszcze
-    // żadnego wątku LED. Odczyt pliku odbywa się poza wątkiem interfejsu.
-    let hub = cx.new(|_| Hub::new(events.clone()));
-    let executor = cx.background_executor().clone();
-    cx.background_executor()
-        .spawn(async move {
-            let mut last = SyncProfile::default();
-            let mut looks = Looks::new();
-            let mut saved = LooksCache::default();
-            let mut layout = Arc::new(Layout::default());
-            let mut layouts = LayoutCache::default();
-            let mut cache = ngine_core::desk::ProfileCache::default();
-            while !events.is_closed() {
-                if *saved.current() != looks {
-                    looks.clone_from(saved.current());
-                    if events.send(Event::Looks(looks.clone())).await.is_err() {
-                        break;
-                    }
-                }
-                let current = cache.current();
-                // Ukrycie pojedynczej myszy w edytorze nie zmienia desk.json.
-                // Gdy synchronizacja jest wyłączona, nie sprawdzamy pliku mapy.
-                let changed = current.enabled && layouts.current() != layout.as_ref();
-                if current != last || changed {
-                    if changed {
-                        layout = Arc::new(layouts.current().clone());
-                    }
-                    if events
-                        .send(Event::Sync(current, layout.clone()))
-                        .await
-                        .is_err()
-                    {
-                        break;
-                    }
-                    last = current;
-                }
-                executor.timer(std::time::Duration::from_millis(250)).await;
-            }
-        })
-        .detach();
-    cx.set_global(Session(hub.clone()));
-    cx.on_app_quit(|cx| {
-        let hub = cx.global::<Session>().0.clone();
-        hub.update(cx, |hub, _| hub.shutdown());
-        std::future::ready(())
-    })
-    .detach();
-    cx.spawn(async move |cx| {
-        while let Ok(event) = inbox.recv().await {
-            match event {
-                Event::Quit => {
-                    nav.quit();
-                    return;
-                }
-                Event::Show => nav.show(INTEGRATION.id),
-                event => hub.update(cx, |hub, cx| {
-                    if !hub.apply(event, cx) {
-                        return;
-                    }
-                    cx.notify();
-                    if let Some(tray) = &mut tray {
-                        let battery = hub
-                            .devices
-                            .iter()
-                            .filter(|d| d.ready())
-                            .filter_map(|d| {
-                                Some((d.state.battery?, d.state.charge == Charge::Charging))
-                            })
-                            .min_by_key(|(percent, _)| *percent);
-                        tray.update(tray::Shown {
-                            connected: !hub.devices.is_empty(),
-                            muted: hub.microphone().map(|device| device.muted()),
-                            battery,
-                        });
-                    }
-                }),
-            }
+
+    fn create(events: async_channel::Sender<Event>) -> Self {
+        panel::attach(events.clone());
+        Self::new(events)
+    }
+
+    fn devices(service: Option<&Self>) -> Vec<Device> {
+        panel::connected(service)
+    }
+
+    fn batteries(&self) -> Vec<ngine_ui::Reading> {
+        panel::batteries(self)
+    }
+
+    fn status(&self) -> TrayState {
+        let mic = self.microphone();
+        let battery = self
+            .devices
+            .iter()
+            .filter(|device| device.ready())
+            .filter_map(|device| {
+                Some((
+                    device.state.battery?,
+                    device.state.charge == Charge::Charging,
+                ))
+            })
+            .min_by_key(|(percent, _)| *percent);
+        TrayState {
+            connected: !self.devices.is_empty(),
+            muted: mic.map(|device| device.muted()),
+            can_toggle: mic.is_some_and(|device| !device.muted_by_hand()),
+            battery,
         }
-    })
-    .detach();
+    }
+
+    fn toggle_mute() -> Event {
+        Event::ToggleMute
+    }
+
+    fn sync(profile: SyncProfile, layout: Arc<Layout>) -> Event {
+        Event::Sync(profile, layout)
+    }
+
+    fn looks(looks: Looks) -> Event {
+        Event::Looks(looks)
+    }
+
+    fn handle(&mut self, event: Event) -> Update {
+        self.apply(event)
+    }
+
+    fn flush(&mut self) {
+        self.flush_pending();
+    }
+
+    fn shutdown(&mut self) {
+        Hub::shutdown(self);
+    }
+}
+
+pub fn chatmix_sources() -> Vec<(String, String)> {
+    connected(&Default::default())
+        .into_iter()
+        .filter(|device| device.name == "Cloud Alpha 2 Wireless")
+        .filter_map(|device| Some((device.instance?, device.name)))
+        .collect()
+}
+pub use panel::chatmix;
+pub fn chatmix_reader(instance: &str) -> Option<ngine_core::device::balance::Reader> {
+    let id = instance.to_owned();
+    Some(Box::new(move || chatmix(&id)))
 }
 
 #[cfg(test)]
@@ -310,12 +289,3 @@ mod tests {
         }
     }
 }
-
-pub fn chatmix_sources() -> Vec<(String, String)> {
-    connected(&Default::default())
-        .into_iter()
-        .filter(|device| device.name == "Cloud Alpha 2 Wireless")
-        .filter_map(|device| Some((device.instance?, device.name)))
-        .collect()
-}
-pub use panel::chatmix;

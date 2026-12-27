@@ -1,4 +1,8 @@
 {
+  "extras.local_saved": "Enregistré dans NGineHub.",
+  "extras.local_saving": "Enregistrement dans NGineHub…",
+  "extras.local_read": "Impossible de lire les réglages. Vérifiez les droits d’accès au fichier et réessayez.",
+  "extras.preview": "Aperçu simulé",
   "dark.summary": "Claviers et souris Dark Project : éclairage, touches, profils, DPI et switches magnétiques, enregistrés dans l’appareil.",
   "dark.note.kd98": "Quand le programme rend l’éclairage, le clavier garde les dernières couleurs jusqu’à ce que vous y enregistriez un autre effet ou que vous le débranchiez.",
   "dark.note.kd3b": "Quand le programme rend l’éclairage, le clavier garde les dernières couleurs jusqu’à ce que vous le débranchiez.",

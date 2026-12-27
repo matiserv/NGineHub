@@ -11,9 +11,10 @@ volume and session mute state alone.
 
 The session target is `V = Vbase × G`. The gain includes the channel balance,
 the application setting, Game ducking and, when needed, the gain from the
-equaliser. Each calculation starts from the same base. Moving the Windows
-slider to 80% sets a new base of 80%, including at zero gain. At 50% gain the
-resulting output is 40%. Disabling the mix returns it to 80%.
+equaliser. Each calculation starts from the same base. The Windows slider shows the effective volume. Increasing it from 40% to
+42% at 50% gain updates the base from 80% to 84%. The base is capped at
+100%. Below 0.1% gain the slider sets the base directly to avoid division by
+zero. Removing an assignment preserves the latest user adjustment.
 
 Every session write carries a dedicated [Core Audio event context](https://learn.microsoft.com/en-us/windows/win32/api/audiopolicy/nf-audiopolicy-iaudiosessionevents-onsimplevolumechanged).
 The listener ignores AudioNGine's own changes and mute-only events. It only
@@ -30,10 +31,16 @@ specific output, [session](https://learn.microsoft.com/en-us/windows/win32/api/a
 and [instance](https://learn.microsoft.com/en-us/windows/win32/api/audiopolicy/nf-audiopolicy-iaudiosessioncontrol2-getsessioninstanceidentifier).
 The two session identifiers are stored as deterministic fingerprints to avoid
 writing application paths to disk. A process ID is never a recovery key.
-A restarted program can inherit its record when exactly one matching instance
-and one record exist on that output.
+Concurrent or restarted sessions can inherit a saved base if the endpoint,
+session identifier and last applied level match and the matching bases agree.
+Each live instance keeps a separate record. Ambiguous bases are never swapped.
 
-All new attenuations in a mixer step share an atomic file replacement. A
+A new base or identity triggers one durable checkpoint. While only gains change,
+the worker appends proposed and confirmed values to `glosnosci.json.steps`.
+Recovery replays only the last complete record with the matching generation.
+A steady level or 512 records triggers compaction. These intermediate writes
+use the OS cache, so sudden power loss can lose recent steps. The durable
+checkpoint uses write-through replacement with bounded sharing retries. A
 failed journal write stops further attenuation. The journal stores the base
 and target before calling Windows. When replacing an existing target it also
 keeps the previous confirmed value until readback. A crash during that call
@@ -69,8 +76,19 @@ while the engine is down cannot be distinguished from an unchanged mute.
 Old journals contained only an executable name and a base volume. Those
 entries survive under `legacy` when the journal is next saved. They lack the
 output and last applied value needed to authorise automatic restoration.
-The old values remain available for manual recovery in the Windows mixer.
-A malformed journal is left untouched and blocks new attenuation.
+The Mix page shows the original levels. Select an output, run one instance
+of the application, then restore its level or explicitly keep the current
+setting. Mixing pauses for this operation. An unreadable session list, two
+matching names or a changed output cancels restoration. A truncated file
+blocks new attenuation until the user chooses to keep a .broken backup and
+start again. A readable, unsupported format stays untouched.
+
+Unmatched session records expire 30 days after the last observation. Older
+records without timestamps get this full interval on first use. While the
+mixer runs the Mix page groups missing sessions by output. If a device returns
+after expiry, check its Windows mixer manually. After an unexpected shutdown
+AudioNGine leaves the microphone muted and flags it for review. Unmute in
+Windows only when it is safe to do so.
 
 ## Removing NGineHub
 
@@ -79,7 +97,7 @@ After ordinary shutdown, the uninstaller runs
 two seconds for ownership, makes one final restoration attempt, and checks
 the remaining session and device records. Normal exit and updates do not
 require every endpoint to be present. Legacy name-only entries need manual
-recovery and are excluded from this check.
+recovery and keep the warning active until reviewed.
 
 If recovery is incomplete, the interactive uninstaller offers three choices.
 
@@ -87,8 +105,13 @@ If recovery is incomplete, the interactive uninstaller offers three choices.
 - **No** continues removal. Recovery files remain in the installation directory.
   Windows volume or routing may still need manual adjustment. Automatic recovery
   becomes available again if AudioNGine is installed in that directory.
-- **Cancel** retains the installation. Silent uninstall takes this option and
-  returns exit code 2 when the check fails.
+- **Cancel** retains the installation. Silent uninstall takes this option.
+  To observe the child process exit code 2 on failure, run the NSIS
+  uninstaller directly with `/S _?=C:\Users\example\AppData\Local\NGineHub`.
+  Use the actual install path as the final unquoted argument. Without `_?=`
+  the launcher can exit before the temporary copy finishes. With `_?=` the
+  uninstaller executable may need separate cleanup after a successful exit.
+  Removing the entire installation directory also removes the recovery files.
 
 ## Verification
 

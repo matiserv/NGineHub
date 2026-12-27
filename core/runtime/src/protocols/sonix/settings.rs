@@ -7,7 +7,7 @@ use super::link::{Block, Info, Keyboard, Port};
 use super::{Link, Model};
 use crate::config::Rgb;
 use crate::device::{
-    Choice, Error, Input, Origin, Profiles, Setting, Settings, SnapPair, Storage, Unit,
+    Choice, Error, Input, Magnetic, Origin, Profiles, Setting, Settings, SnapPair, Storage, Unit,
 };
 use crate::t;
 
@@ -194,16 +194,39 @@ impl Memory {
         let (Some(actuation), Some(deepest)) = (&self.actuation, model.magnetic) else {
             return settings;
         };
-        let first_key = model.layout.slot(0x04) * magnetic::RECORD;
-        let travel = |field: usize, scale: u32| {
-            let at = first_key + field;
+        let travel = |slot: usize, field: usize, scale: u32| {
+            let at = slot * magnetic::RECORD + field;
             u32::from(u16::from_le_bytes([actuation[at], actuation[at + 1]])) / scale
         };
-        let rapid = |field| match travel(field, rapid_scale(info)) {
+        let rapid = |slot, field| match travel(slot, field, rapid_scale(info)) {
             0 => RAPID_DEFAULT,
             distance => distance,
         };
-        let is_rapid = travel(magnetic::RAPID_PRESS, 1) + travel(magnetic::RAPID_RELEASE, 1) > 0;
+        let is_rapid = |slot| {
+            travel(slot, magnetic::RAPID_PRESS, 1) + travel(slot, magnetic::RAPID_RELEASE, 1) > 0
+        };
+        let first = model.layout.slot(0x04);
+        let point = |slot| {
+            Input::range(
+                travel(slot, magnetic::ACTUATION, actuation_scale(info)),
+                10..=deepest,
+                5,
+                Unit::Travel,
+            )
+        };
+        let span = |slot, field| Input::range(rapid(slot, field), RAPID_LIMITS, 5, Unit::Travel);
+        let mut settings = settings;
+        for (slot, key) in model.layout.keys() {
+            let field = |parameter| Setting::Magnetic(u16::from(key), parameter);
+            settings = settings
+                .with(field(Magnetic::Actuation), point(slot))
+                .with(field(Magnetic::Rapid), Input::Toggle(is_rapid(slot)))
+                .with(field(Magnetic::Press), span(slot, magnetic::RAPID_PRESS))
+                .with(
+                    field(Magnetic::Release),
+                    span(slot, magnetic::RAPID_RELEASE),
+                );
+        }
         let general = |offset: usize| self.settings[offset];
         let dead_zone = |offset| Input::range(u32::from(general(offset)), 0..=50, 1, Unit::Travel);
         settings
@@ -211,28 +234,15 @@ impl Memory {
                 Setting::PollingRate,
                 Input::choice(u32::from(general(general::POLLING_RATE)), &polling_rates()),
             )
-            .with(
-                Setting::ActuationPoint,
-                Input::range(
-                    travel(magnetic::ACTUATION, actuation_scale(info)),
-                    10..=deepest,
-                    5,
-                    Unit::Travel,
-                ),
-            )
-            .with(Setting::RapidTrigger, Input::Toggle(is_rapid))
+            .with(Setting::ActuationPoint, point(first))
+            .with(Setting::RapidTrigger, Input::Toggle(is_rapid(first)))
             .with(
                 Setting::RapidTriggerPress,
-                Input::range(rapid(magnetic::RAPID_PRESS), RAPID_LIMITS, 5, Unit::Travel),
+                span(first, magnetic::RAPID_PRESS),
             )
             .with(
                 Setting::RapidTriggerRelease,
-                Input::range(
-                    rapid(magnetic::RAPID_RELEASE),
-                    RAPID_LIMITS,
-                    5,
-                    Unit::Travel,
-                ),
+                span(first, magnetic::RAPID_RELEASE),
             )
             .with(Setting::TopDeadZone, dead_zone(general::TOP_DEAD_ZONE))
             .with(
@@ -252,12 +262,52 @@ impl Memory {
     /// Przenosi do pamięci tylko ustawienia zmienione w panelu.
     pub fn apply(&mut self, model: &Model, info: Info, before: &Settings, after: &Settings) {
         for setting in after.changed_from(before) {
-            if let Some(on) = after.is_on(setting) {
+            if let Setting::Magnetic(id, field) = setting {
+                self.apply_switch(model, info, after, id, field);
+            } else if let Some(on) = after.is_on(setting) {
                 self.apply_toggle(model, info, setting, on, after);
             } else if let Some(colour) = after.colour(setting) {
                 self.apply_colour(setting, colour);
             } else if let Some(number) = after.number(setting) {
                 self.apply_number(model, info, setting, number, after);
+            }
+        }
+    }
+
+    fn apply_switch(
+        &mut self,
+        model: &Model,
+        info: Info,
+        after: &Settings,
+        id: u16,
+        field: Magnetic,
+    ) {
+        let Some((slot, _)) = model.layout.keys().find(|(_, hid)| u16::from(*hid) == id) else {
+            return;
+        };
+        let Some(block) = &mut self.actuation else {
+            return;
+        };
+        let get = |parameter| Setting::Magnetic(id, parameter);
+        let mut set = |at: usize, value: u32| {
+            let index = slot * magnetic::RECORD + at;
+            block[index..index + 2].copy_from_slice(&(value as u16).to_le_bytes());
+        };
+        if field == Magnetic::Actuation {
+            if let Some(value) = after.number(get(field)) {
+                set(magnetic::ACTUATION, value * actuation_scale(info));
+            }
+        } else if matches!(field, Magnetic::Rapid | Magnetic::Press | Magnetic::Release) {
+            let on = after.is_on(get(Magnetic::Rapid)) == Some(true);
+            for (parameter, at) in [
+                (Magnetic::Press, magnetic::RAPID_PRESS),
+                (Magnetic::Release, magnetic::RAPID_RELEASE),
+            ] {
+                if (field == Magnetic::Rapid || field == parameter)
+                    && let Some(value) = after.number(get(parameter))
+                {
+                    set(at, if on { value * rapid_scale(info) } else { 0 });
+                }
             }
         }
     }
@@ -533,6 +583,25 @@ mod tests {
             .filter(|c| *c >= 0x20)
             .collect();
         assert_eq!(writes, [0x23]);
+    }
+
+    #[test]
+    fn one_switch_preserves_neighbouring_travel_and_switch_type() {
+        let mut fake = FakeKeyboard::new(64);
+        fake.blocks.get_mut(&0x10).unwrap()[29] = 2;
+        let block = fake.block(Block::Actuation);
+        let offset = Layout::PERCENT_65.slot(0x1a) * 8;
+        block[offset] = 7;
+        let mut expected = block.clone();
+        expected[offset + 2..offset + 4].copy_from_slice(&850u16.to_le_bytes());
+        change(&mut fake, &MAGNETIC, |draft| {
+            assert!(draft.set(
+                Setting::Magnetic(0x1a, Magnetic::Actuation),
+                Value::Number(85)
+            ));
+        })
+        .unwrap();
+        assert_eq!(fake.block(Block::Actuation), &expected);
     }
 
     #[test]

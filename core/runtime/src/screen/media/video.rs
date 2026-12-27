@@ -74,7 +74,7 @@ pub(super) fn play(path: &Path, target: &Target) -> Option<()> {
             .DetachPixelData()
             .ok()?;
         target.show(RgbaImage::from_raw(width, height, pixels.to_vec())?)?;
-        target.wait(now + Duration::from_millis(66))?;
+        target.wait(now + Duration::from_millis(66).max(target.period()))?;
     }
 }
 
@@ -139,6 +139,6 @@ pub(super) fn play(path: &Path, target: &Target) -> Option<()> {
         let mut pixels = vec![0u8; w as usize * h as usize * 4];
         out.read_exact(&mut pixels).ok()?;
         target.show(RgbaImage::from_raw(w, h, pixels)?)?;
-        target.wait(now + Duration::from_nanos(1_000_000_000 / 15))?;
+        target.wait(now + Duration::from_nanos(1_000_000_000 / 15).max(target.period()))?;
     }
 }

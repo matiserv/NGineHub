@@ -30,6 +30,9 @@ pub const MINUTES: [u8; 7] = [0, 1, 5, 10, 15, 30, 60];
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct NovaState {
+    /// Otrzymaliśmy położenie po przekazaniu pokrętła aplikacji.
+    #[serde(default)]
+    pub dial_report: bool,
     #[serde(default)]
     pub instance: Option<String>,
     #[serde(default)]

@@ -16,6 +16,7 @@ const DEVICES: Hardware = Hardware {
 };
 
 pub const INTEGRATION: Integration = Integration {
+    catalogue: Vec::new,
     id: "gainward",
     name: "GainNGine",
     vendor: "Gainward",
@@ -23,7 +24,9 @@ pub const INTEGRATION: Integration = Integration {
     accent: ngine_core::badge::Badge::Gain.accent(),
     description: || t!("hub.gain.summary"),
     mount: |tab, _, cx| {
-        let editors = label::editor(cx).into_iter().collect();
+        let editors = ngine_ui::extras::switches(label::switches(), cx)
+            .into_iter()
+            .collect();
         hardware::mount(&INTEGRATION, DEVICES, Vec::new, tab, editors, cx)
     },
     startup: None,
@@ -45,7 +48,7 @@ fn read() -> Result<Vec<Reading>, &'static str> {
         .map_err(|_| t!("hub.hardware.error"))
         .map(|cards| {
             label::remember(&cards);
-            let labels = label::load();
+            let labels = label::load().unwrap_or_default();
             cards
                 .into_iter()
                 .map(|card| {

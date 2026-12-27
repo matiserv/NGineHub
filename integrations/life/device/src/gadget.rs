@@ -23,6 +23,10 @@ pub use onboard::Sector;
 
 /// Rozmowa z jednym urządzeniem: miejsce funkcji, jej numer i parametry.
 pub trait Talk {
+    /// This concerns lighting only. Profile queries, audio and input stay usable.
+    fn lighting_paused(&self) -> bool {
+        false
+    }
     fn call(&self, index: u8, function: u8, parameters: &[u8]) -> Result<[u8; 16]>;
     /// To samo w krótkim pakiecie, najwyżej z trzema parametrami.
     fn call_short(&self, index: u8, function: u8, parameters: &[u8]) -> Result<[u8; 16]> {
@@ -325,6 +329,10 @@ impl<T: Talk> Session<T> {
         if let Some(known) = Product::find(product) {
             self.gadget.name = known.name.into();
             self.gadget.kind = known.kind;
+        } else if self.gadget.kind == Kind::Keyboard
+            && let Some(name) = lifengine_core::catalog::paired_keyboard(&self.gadget.model)
+        {
+            self.gadget.name = name.into();
         } else if self.gadget.name.is_empty() {
             self.gadget.name = format!("Logitech {product:04X}");
         }
@@ -333,6 +341,18 @@ impl<T: Talk> Session<T> {
 
     /// Bieżące wartości. Działa też jako sprawdzenie, czy urządzenie odpowiada.
     pub fn refresh(&mut self) {
+        if self.gadget.kind == Kind::Keyboard {
+            self.gadget.media_first = self.attempt("Fn", |s| Ok(s.fn_mode()?.map(|(_, _, on)| on)));
+            self.gadget.game_mode = self.attempt("game mode", |s| {
+                let (Some(disable), Some(controls)) = (s.find(0x4523)?, s.find(0x1b10)?) else {
+                    return Ok(None);
+                };
+                if s.call(controls, 0, &[])?[0] != 128 {
+                    return Ok(None);
+                }
+                Ok(Some(s.call(disable, 1, &[])?[0] & 1 != 0))
+            });
+        }
         self.gadget.battery = self.attempt("battery", |s| s.battery());
         self.gadget.dpi = self.attempt("DPI", |s| s.read_dpi());
         self.gadget.rate = self.attempt("rate", |s| s.read_rate());
@@ -754,6 +774,10 @@ impl<T: Talk> Session<T> {
     /// oddajemy mu światła, jeśli wcześniej je przejęliśmy.
     pub fn store_light(&mut self, light: Light) -> Result<()> {
         ensure!(
+            !self.talk().lighting_paused(),
+            ngine_core::t!("hub.rgb.paused")
+        );
+        ensure!(
             self.gadget.stores_light,
             ngine_core::t!("life.error.lights")
         );
@@ -855,6 +879,11 @@ impl<T: Talk> Session<T> {
     }
 
     pub fn show_frame_status(&mut self, frame: Option<&Frame>) -> FrameStatus {
+        if self.talk().lighting_paused() {
+            self.shown = None;
+            self.claimed = false;
+            return FrameStatus::NotShown;
+        }
         if self.paused {
             return FrameStatus::NotShown;
         }
@@ -887,6 +916,11 @@ impl<T: Talk> Session<T> {
 
     /// Efekt producenta, a bez niego światła wracają do urządzenia.
     fn show_base(&mut self) -> Result<()> {
+        if self.lights.is_some() && self.talk().lighting_paused() {
+            self.shown = None;
+            self.claimed = false;
+            return Ok(());
+        }
         let Some(light) = self.base else {
             if self.claimed {
                 self.claim_lights(false)?;
@@ -1100,7 +1134,40 @@ impl<T: Talk> Session<T> {
         self.gadget.error = result.err().map(|error| format!("{error:#}"));
     }
 
+    fn fn_mode(&self) -> Result<Option<(Feature, bool, bool)>> {
+        for id in [0x40a0, 0x40a2, 0x40a3] {
+            if let Some(feature) = self.find(id)? {
+                let host = id == 0x40a3;
+                let data = self.call(feature, 0, if host { &[0xff, 0, 0] } else { &[] })?;
+                let state = data[usize::from(host)];
+                anyhow::ensure!(!host || state <= 1, "invalid host Fn state");
+                return Ok(Some((feature, host, state & 1 != 0)));
+            }
+        }
+        Ok(None)
+    }
+
     fn set(&mut self, wanted: &GadgetSettings) -> Result<()> {
+        if self.gadget.kind == Kind::Keyboard
+            && let (Some(state), Some(current)) = (wanted.media_first, self.gadget.media_first)
+            && state != current
+        {
+            let (feature, host, active) = self.fn_mode()?.context("Fn unavailable")?;
+            if active != state {
+                let byte = u8::from(state);
+                if host {
+                    self.call(feature, 1, &[0xff, byte, 0])?;
+                } else {
+                    self.call(feature, 1, &[byte])?;
+                }
+            }
+            self.gadget.media_first = self.fn_mode()?.map(|(_, _, actual)| actual);
+            anyhow::ensure!(
+                self.gadget.media_first == Some(state),
+                "Fn change not confirmed"
+            );
+        }
+
         let buttons = self.wanted_buttons(wanted);
         let clicks = buttons != 0 && !matches!(self.buttons, Some(Buttons::Keys(_)));
         if clicks || wanted.light.is_some() || wanted.dpi.is_some() || wanted.rate.is_some() {
@@ -1510,6 +1577,7 @@ mod tests {
     /// Udawane urządzenie: odpowiedzi z góry i zapis tego, co do niego doszło.
     #[derive(Default)]
     struct Fake {
+        other_owner: std::cell::Cell<bool>,
         features: Vec<(u16, u8)>,
         answers: RefCell<Answers>,
         log: RefCell<Vec<(u16, u8, Vec<u8>)>>,
@@ -1540,6 +1608,9 @@ mod tests {
     }
 
     impl Talk for Fake {
+        fn lighting_paused(&self) -> bool {
+            self.other_owner.get()
+        }
         fn call(&self, index: u8, function: u8, parameters: &[u8]) -> Result<[u8; 16]> {
             let mut data = [0; 16];
             if index == 0 {
@@ -1868,6 +1939,23 @@ mod tests {
     }
 
     #[test]
+    fn openrgb_pauses_hidpp_frames_and_release_without_counting_a_refusal() {
+        let mut session = Session::open(mouse(), 0xc08b).unwrap();
+        let colours = zones(Rgb(5, 6, 7));
+        assert_eq!(session.show_frame_status(Some(&colours)), FrameStatus::Sent);
+        session.talk().log.borrow_mut().clear();
+        session.talk().other_owner.set(true);
+        assert_eq!(
+            session.show_frame_status(Some(&colours)),
+            FrameStatus::NotShown
+        );
+        session.show_base().unwrap();
+        assert!(session.talk().log.borrow().is_empty());
+        session.talk().other_owner.set(false);
+        assert_eq!(session.show_frame_status(Some(&colours)), FrameStatus::Sent);
+    }
+
+    #[test]
     fn resume_reclaims_volatile_colours_once_without_writing_a_profile() {
         let mut session = Session::open(mouse(), 0xc08b).unwrap();
         let colours = zones(Rgb(5, 6, 7));
@@ -2154,6 +2242,43 @@ mod tests {
             .answer(0x8071, &[0, 0xff, 0xff], &[0xff, 0xff, 1])
             .answer(0x8071, &[0, 0, 0xff], &[0, 0xff, 0, 1, 1])
             .answer(0x8071, &[0, 0, 0], &[0, 0, 0, 1])
+    }
+
+    #[test]
+    fn fn_state_is_scoped_to_the_current_host_and_requires_confirmation() {
+        for id in [0x40a0, 0x40a2, 0x40a3] {
+            let fake = keyboard()
+                .feature(id, 0)
+                .feature(0x4523, 0)
+                .feature(0x1b10, 0)
+                .answer(0x1b10, &[0], &[128])
+                .answer(0x4523, &[1], &[1]);
+            let mut session = Session::open(fake, 0xc352).unwrap();
+            assert_eq!(session.gadget.media_first, Some(false));
+            assert_eq!(session.gadget.game_mode, Some(true));
+            let wanted = GadgetSettings {
+                managed: true,
+                media_first: Some(true),
+                ..Default::default()
+            };
+            assert!(session.set(&wanted).is_err());
+            assert_eq!(
+                session.talk.sent(id, 1),
+                [if id == 0x40a3 {
+                    vec![0xff, 1, 0]
+                } else {
+                    vec![1]
+                }]
+            );
+            assert!(session.talk.sent(0x4523, 0).is_empty());
+            session
+                .talk
+                .answers
+                .borrow_mut()
+                .insert((id, vec![0]), vec![1, 1]);
+            assert!(session.set(&wanted).is_ok());
+            assert_eq!(session.gadget.media_first, Some(true));
+        }
     }
 
     /// Każdy klawisz ma jeden kolor, poza wymienionymi.

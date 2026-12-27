@@ -170,6 +170,9 @@ pub enum TrayStyle {
 pub struct Preferences {
     /// Zamknięcie okna zostawia program w zasobniku.
     pub background: bool,
+    /// Only explicit selections may start. A missing list on upgrade means none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub login_integrations: Option<std::collections::BTreeSet<String>>,
     pub bluetooth_battery: bool,
     pub title_bar: bool,
     pub tray: TrayStyle,
@@ -180,6 +183,7 @@ impl Default for Preferences {
     fn default() -> Self {
         let mut preferences = Self {
             background: false,
+            login_integrations: None,
             bluetooth_battery: false,
             title_bar: true,
             tray: TrayStyle::Off,

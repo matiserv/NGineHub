@@ -73,6 +73,11 @@ The response `{"rules": 1}` gives the number of matching rules. The event name c
 
 `NGineHub-API-SDK.zip` contains [hub.py](https://github.com/matiserv/NGineHub/blob/main/sdk/hub-api/hub.py), an MIT-licensed client that uses the Python standard library.
 
+`saved()` uses a separate private file for each program name and permission. The first
+use of this version asks for consent again if you have only an older, unscoped key.
+Revoke unused grants in Settings. After a 401 the client discards that key. The next
+call to `saved()` starts pairing again. Changing scopes always needs the corresponding grant.
+
 ```python
 from hub import saved
 
@@ -101,3 +106,8 @@ Add `nginehub_key: "Bearer ngine_…"` to `secrets.yaml`.
 ## Errors and limits
 
 Errors have the form `{"error": "…"}`. Status codes include 400 (invalid body), 401 (key required or invalid), 403 (insufficient permission or web page request), 404, 413 (body over 16 KiB), 429 and 503 (hub busy, retry later). The limits are 30 requests per second per program and 32 simultaneous connections. Include `Content-Length` for requests with a body.
+
+Send the full HTTP request within five seconds. Requests with any `Origin` header
+are refused. Event streams allow three listeners per program and 16 in total.
+SDK sessions allow three connections per program and 12 in total. Both share the
+overall limit of 32 connections. A timed-out pending command will be cancelled.

@@ -115,9 +115,33 @@ const EXAMPLES: &[Example] = &[
     example("ASUS Strix Go", (0x0b05,0x18d6), (0xff00,1), SET, (&[0xff,8,0,0xfd,4,0x12,0xf1,3,0x52,1],64), "FF 08 00 FD 04 12 F1 03 52 01 +54"),
     example("Endorfy VIRO", (0x3738,0x0072), (0xff13,1), OUT, (&[6,7,0x80,5,0x5a,3,0,0xd6,0x0c,0],62), "06 07 80 05 5A 03 00 D6 0C +53"),
     example("Logitech GamePanel", (0x046d,0xc222), (0xff00,1), OUT, (&[3,0,0,0xbb],992), "03 ?992 :screen-image"),
+    example("MSI Mystic Light 761", (0x0db0, 0x0076), (0xff00, 1), SET, (&[0x51, 0x09, 0x00, 0x01, 0x00, 0x00, 0xf0, 0xbb], 65), "51 ?65 :onboard-memory"),
+    example("Cooler Master keyboard", (0x2516, 0x0069), (0xff00, 1), OUT, (&[0x00, 0x56, 0x83, 0x01, 0x00, 0xbb], 65), "00 ?65 :onboard-memory"),
+    example("Roccat XP Air", (0x1e7d, 0x2cb2), (0xff03, 1), SET, (&[0x06, 0x00, 0x46, 0x06, 0x19, 0xbb], 65), "06 ?65 :onboard-memory"),
+    example("Roccat wireless and audio", (0x1e7d, 0x3a34), (0xff00, 1), OUT, (&[0x8a, 0x07, 0x06, 0xbb], 65), "8A ?65 :onboard-memory"),
+    example("Razer audio bridge", (0x1532, 0x0550), (0xff00, 1), OUT, (&[0x02, 0x80, 0x08, 0x00, 0x00, 0x50, 0x41, 0x08, 0xbb], 65), "02 ?65 :onboard-memory"),
+    example("Logitech headset", (0x046d, 0x0a1f), (0xff00, 1), OUT, (&[0x00, 0x80, 0xbb], 65), "00 ?65 :onboard-memory"),
+    example("Logitech Centurion", (0x046d, 0x0b2e), (0xffa0, 1), OUT, (&[0x01, 0x01, 0x01, 0x04, 0xbb], 65), "01 ?65 :onboard-memory"),
+    example("Pulsar Pro profiles", (0x3710, 0x5405), (0xff00, 1), OUT, (&[0x01, 0x01, 0xbb], 65), "01 ?65 :onboard-memory"),
+    example("AULA F99 receiver", (0x3554, 0xfa09), (0xff02, 2), OUT, (&[0x13, 0x11, 0xbb], 65), "13 ?65 :onboard-memory"),
+    example("Attack Shark keyboard", (0x3151, 0x502d), (0xffff, 2), SET, (&[0, 0x13, 0x00, 0xbb], 65), "00 ?65 :onboard-memory"),
+    example("Glorious keyboard profiles", (0x320f, 0x5045), (0xff01, 1), SET, (&[7, 0x05, 0xbb], 65), "07 ?65 :onboard-memory"),
+    example("GearHub profiles", (0x3151, 0x4026), (0xff00, 1), SET, (&[0x01, 0x8f, 0xbb], 65), "01 ?65 :onboard-memory"),
+    example("Glorious Model I", (0x22d4, 0x1503), (0xff00, 1), SET, (&[0xa0, 0x01, 0xbb], 65), "A0 ?65 :onboard-memory"),
+    example("Glorious radio", (0x258a, 0x2011), (0xff00, 1), SET, (&[0x00, 0x01, 0xbb], 65), "00 ?65 :onboard-memory"),
+    example("8BitDo Retro", (0x2dc8, 0x5206), (0xff00, 1), SET, (&[0x01, 0x01, 0xbb], 65), "01 ?65 :onboard-memory"),
+    example("A4Tech Bloody", (0x09da, 0xfa38), (0xff00, 1), SET, (&[0x01, 0x01, 0xbb], 65), "01 ?65 :onboard-memory"),
+    example("HECATE profile", (0x320f, 0x706b), (0xff1c, 1), SET, (&[0x01, 0x06, 0xbb], 65), "01 ?65 :onboard-memory"),
+    example("Holtek mouse profiles", (0x04d9, 0xfc7a), (0xff00, 1), SET, (&[0x01, 0x01, 0xbb], 65), "01 ?65 :onboard-memory"),
+    example("Endgame OT", (0x3367, 0x1903), (0xffa1, 1), SET, (&[0x00, 0x01, 0xbb], 65), "00 ?65 :onboard-memory"),
+    example("Endgame profile fallback", (0x3367, 0x9999), (0xff01, 1), SET, (&[0xa0, 1, 0xbb], 64), "A0 ?64 :key-assignment"),
+    example("Corsair channel protocol", (0x1b1c, 0x2b1b), (0xff42, 1), OUT, (&[0, 1, 1, 1, 7, 0, 0xa7, 0x5b, 0x93], 65), "00 ?65 :onboard-memory"),
     example("Corsair Bragi", (0x1b1c, 0x1b93), (0xff42, 1), OUT, (&[0, 8, 6, 0, 9, 0, 0, 0, 0xbb], 65), "00 08 06 00 09 00 00 00 ?65 :live-lights"),
     example("Corsair NXP", (0x1b1c, 0x1b34), (0xffc2, 4), OUT, (&[0, 7, 0x15, 0xbb], 65), "00 07 15 ?65 :name"),
     example("Compx", (0x3554, 0xf58a), (0xff02, 2), OUT, (&[8, 7, 0, 1, 0, 1, 0xbb, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x89], 17), "08 07 00 01 00 01 ?17 :macro"),
+    example("AJAZZ AK820 EVision", (0x320f, 0x505b), (0xff1c, 0x92), OUT, (&[4, 0xfe, 0, 6, 29], 64), "04 ?64 :onboard-memory"),
+    example("AJAZZ AK820 Pro TFT", (0x0c45, 0x8009), (0xff68, 1), OUT, (&[0, 0xaa, 0x22, 0x93], 4097), "00 ?4097 :screen-image"),
+    example("AJAZZ AK820 Pro", (0x0c45, 0x800a), (0xff13, 1), SET, (&[0, 4, 0x11, 0x22], 65), "00 ?65 :onboard-memory"),
     example("SONiX keyboard", (0x0c45, 0x7680), (0xff68, 0x61), OUT, (&[0, 0xaa, 0x22, 1, 2, 3, 4, 5, 6, 0xbb], 65), "00 AA 22 01 02 03 04 05 06 ?65 :key-assignment"),
     example("QMK VIA", (0x3434, 0x110), (0xff60, 0x61), OUT, (&[0, 5, 0, 2, 3, 0, 0xbb], 33), "00 05 00 02 03 ?33 :key-assignment"),
     example("Wooting", (0x31e3, 0x1322), (0xff55, 1), SET, (&[1, 0xd1, 0xda, 9, 1], 8), "01 D1 DA 09 01 +3"),
@@ -129,6 +153,7 @@ const EXAMPLES: &[Example] = &[
     example("SteelSeries Prime", (0x1038, 0x182e), (0xffc0, 1), OUT, (&[0, 0x5b, 0xbb], 65), "00 5B ?65 :key-assignment"),
     example("SteelSeries Rival 650 and Rival 3 Wireless", (0x1038, 0x1726), (0xffc0, 1), OUT, (&[0, 0x19, 0xbb], 65), "00 19 ?65 :key-assignment"),
     example("SteelSeries Arctis", (0x1038, 0x12e0), (0xffc0, 1), SET, (&[6, 0x93, 0xbb], 1024), "06 ?1024 :screen-image"),
+    example("Apex Pro profile", (0x1038, 0x1628), (0xffc0, 1), SET, (&[0, 0x83, 1, 0xbb], 65), "00 ?65 :onboard-memory"),
     example("SteelSeries Apex", (0x1038, 0x1612), (0xffc0, 1), OUT, (&[0, 0x3a, 0xbb], 643), "00 3A ?643 :live-lights"),
     example("HyperX mouse", (0x03f0, 0x098d), (0xff00, 1), OUT, (&[0xa0, 1, 0xbb], 64), "A0 ?64 :key-assignment"),
     example("Pulsar Sonix", (0x3710, 0x1403), (0xffff, 1), SET, (&[0, 0, 4, 1, 1, 2, 3, 4, 5, 0xbb], 65), "00 00 04 01 01 02 03 04 05 ?65 :key-assignment"),
@@ -147,6 +172,55 @@ const EXAMPLES: &[Example] = &[
     example("Witmod keyboard", (0x0416, 0xc345), (0xff1b, 0x91), OUT, (&[1, 15, 0, 0, 7, 18, 0xbb], 64), "01 0F 00 00 07 12 ?64 :live-lights"),
     example("Dark Project KD3B", (0x195d, 0x2061), (0xffc2, 4), OUT, (&[8, 7, 0, 0, 1, 0xbb], 64), "08 07 00 00 01 ?64 :live-lights"),
 ];
+
+#[test]
+fn profiles_have_a_privacy_rule_and_a_recording_scene() {
+    use super::corpus::{PEOPLE, scenes};
+    let samples = scenes(&PEOPLE[0]);
+    for p in TABLE.iter().filter(|p| {
+        p.usages.is_empty()
+            && p.rules.is_empty()
+            && p.ids.is_empty()
+            && matches!(p.otherwise, Treat::Drop(Reason::Memory))
+    }) {
+        let Models::Of(vid, pids) = p.models else {
+            continue;
+        };
+        assert!(samples.iter().any(|s| p.models.has(s.model)), "{}", p.name);
+        for &pid in pids {
+            let mut bench = Bench::new((vid, pid), (0xff00, 1));
+            for kind in [SET, OUT] {
+                assert_eq!(
+                    bench.put(kind, &padded(&[1, 2, 3, 4, 0xbb], 65)).0,
+                    Class::Forbidden,
+                    "{}",
+                    p.name
+                );
+            }
+        }
+    }
+    for pid in [0x1988, 0xabcd] {
+        let mut bench = Bench::new((0x3367, pid), (0xff01, 1));
+        let mut data = padded(&[0xa0], 128);
+        data[73] = 0xbb;
+        let text = bench.line(SET, &data);
+        assert!(
+            text.contains(":key-assignment") && !text.contains("BB"),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn corsair_channel_writes_never_expose_profile_fragments() {
+    for pid in [0x2b1b, 0x2b42, 0x2b43, 0x2b1c, 0x2b31] {
+        let mut bench = Bench::new((0x1b1c, pid), (0xff42, 1));
+        for opcode in [6, 7] {
+            let frame = padded(&[0, 1, 1, 1, opcode, 0, 0xa7, 0x5b, 0x93], 65);
+            assert_eq!(bench.put(OUT, &frame).0, Class::Forbidden);
+        }
+    }
+}
 
 #[test]
 fn link_inventory_and_jpeg_chunks_never_offer_private_data() {

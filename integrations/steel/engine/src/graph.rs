@@ -217,6 +217,7 @@ pub enum Report {
     Denoiser(&'static str, Option<String>),
     Sample(Sample),
     Programs(Vec<String>),
+    Pending(std::collections::BTreeMap<String, usize>),
     Effect(EffectState),
     Voice(EffectState),
 }
@@ -280,6 +281,7 @@ pub struct Graph {
     samples: Arc<SampleBank>,
     wiring: Wiring,
     workers: Vec<Worker>,
+    sessions: Option<Worker>,
     report: Reporter,
 }
 
@@ -295,6 +297,7 @@ impl Graph {
             samples: Arc::default(),
             wiring: Wiring::default(),
             workers: Vec::new(),
+            sessions: None,
             report,
         };
         graph.rewire(config.into());
@@ -367,7 +370,13 @@ impl Graph {
     }
 
     fn rewire(&mut self, wiring: Wiring) {
+        // The session ledger belongs to the playback endpoint only.
+        // Reopening capture/monitor bridges must not restore every app.
+        let keep = (self.wiring.output == wiring.output)
+            .then(|| self.sessions.take())
+            .flatten();
         self.stop();
+        self.sessions = keep;
         self.wiring = wiring.clone();
         let (monitor_tx, monitor_rx) = bridge(240);
 
@@ -385,9 +394,18 @@ impl Graph {
             }
             let (levels, headphones) = (self.direct.clone(), output.clone());
             let (report, gauges) = (self.report.clone(), self.gauges.clone());
-            self.spawn(Report::Channels, move |stop, alive| {
-                sessions::run(&headphones, &levels, &gauges, &*report, stop, alive)
-            });
+            if self.sessions.is_none() {
+                self.spawn(Report::Channels, move |stop, alive| {
+                    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        sessions::run(&headphones, &levels, &gauges, &*report, stop, alive)
+                    }));
+                    result.unwrap_or_else(|_| {
+                        sessions::recover();
+                        Err(anyhow::anyhow!("AudioNGine session worker panicked"))
+                    })
+                });
+                self.sessions = self.workers.pop();
+            }
             let mut mixer = Mixer::new(
                 [game_rx, chat_rx, monitor_rx],
                 self.mix.clone(),
@@ -455,6 +473,7 @@ impl Graph {
     }
 
     pub fn stop(&mut self) {
+        self.workers.extend(self.sessions.take());
         for worker in &self.workers {
             worker.stop.store(true, Relaxed);
         }

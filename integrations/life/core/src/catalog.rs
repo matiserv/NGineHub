@@ -138,10 +138,19 @@ pub static PRODUCTS: &[Product] = &[
     keyboard(0xc33f, "Logitech G815"),
     keyboard(0xc342, "Logitech G512 SE"),
     keyboard(0xc343, "Logitech G915 TKL"),
+    keyboard(0xc347, "Logitech G715"),
+    keyboard(0xc348, "Logitech G713"),
+    keyboard(0xc351, "Logitech PRO X 60"),
+    keyboard(0xc352, "Logitech PRO X TKL"),
     keyboard(0xc355, "Logitech G515 LIGHTSPEED TKL"),
     keyboard(0xc356, "Logitech G915 X LIGHTSPEED"),
+    keyboard(0xc357, "Logitech G915 X LIGHTSPEED TKL"),
     keyboard(0xc358, "Logitech G515 TKL"),
     keyboard(0xc359, "Logitech G915 X"),
+    keyboard(0xc35a, "Logitech G517 LIGHTSPEED TKL"),
+    keyboard(0xc35b, "Logitech PRO X TKL Rapid"),
+    keyboard(0xc361, "Logitech G316 X"),
+    keyboard(0xc366, "Logitech G316"),
     keyboard(0xc363, "Logitech G515 Rapid TKL"),
     // Klawiatury z innymi protokołami. Gdy model zgłasza kilka urządzeń USB,
     // na liście jest jedno z nich.
@@ -200,6 +209,45 @@ pub static PRODUCTS: &[Product] = &[
         Protocol::HidPlusPlus,
     ),
 ];
+
+// WPIDs identify paired keyboards. Never grant a USB transport based on them.
+pub const PAIRED_KEYBOARDS: &[(u16, &str)] = &[
+    (0x400e, "Logitech K400"),
+    (0x4024, "Logitech K400"),
+    (0x404d, "Logitech K400 Plus"),
+    (0x408a, "Logitech MX Keys"),
+];
+
+pub fn paired_keyboard(model: &str) -> Option<&'static str> {
+    if model.len() != 12 || !model.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let mut names = (0..12).step_by(4).filter_map(|start| {
+        let id = u16::from_str_radix(&model[start..start + 4], 16).ok()?;
+        PAIRED_KEYBOARDS
+            .iter()
+            .find(|(wpid, _)| *wpid == id)
+            .map(|p| p.1)
+            .or_else(|| {
+                Product::find(id)
+                    .filter(|p| p.kind == Kind::Keyboard && p.protocol == Protocol::HidPlusPlus)
+                    .map(|p| p.name)
+            })
+    });
+    let name = names.next()?;
+    names.all(|n| n == name).then_some(name)
+}
+
+#[test]
+fn transport_tuple_does_not_promote_a_shared_receiver() {
+    assert_eq!(paired_keyboard("B38240B0C352"), Some("Logitech PRO X TKL"));
+    assert_eq!(paired_keyboard("404D00000000"), Some("Logitech K400 Plus"));
+    assert_eq!(paired_keyboard("408A0000400E"), None);
+    assert_eq!(paired_keyboard("0000C5470000"), None);
+    for &(id, _) in PAIRED_KEYBOARDS {
+        assert!(Product::find(id).is_none());
+    }
+}
 
 impl Product {
     pub fn find(pid: u16) -> Option<&'static Self> {

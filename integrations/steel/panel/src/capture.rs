@@ -37,10 +37,10 @@ impl Capture {
             while !stopping.load(Relaxed) {
                 for vk in watched() {
                     let down = is_down(vk);
-                    if std::mem::replace(&mut held[vk as usize], down) != down {
-                        if keys.send_blocking(Key { vk, down }).is_err() {
-                            return;
-                        }
+                    if std::mem::replace(&mut held[vk as usize], down) != down
+                        && keys.send_blocking(Key { vk, down }).is_err()
+                    {
+                        return;
                     }
                 }
                 thread::sleep(Duration::from_millis(2));

@@ -72,6 +72,11 @@ VIAddVersionKey "LegalCopyright" ""
   "Could not stop $1. Close the app and any games using its plugins, then try again." \
   "$1 konnte nicht beendet werden. Schließe die App und Spiele, die ihre Plugins verwenden, und versuche es erneut." \
   "Impossible d’arrêter $1. Fermez l’application et les jeux qui utilisent ses extensions, puis réessayez."
+!insertmacro Text NameInUse \
+  "Plik $1 już istnieje. Zachowaj kopię i przenieś go przed pierwszą instalacją." \
+  "The file $1 already exists. Back it up and move it before installing." \
+  "Die Datei $1 ist bereits vorhanden. Sichere und verschiebe sie vor der Installation." \
+  "Le fichier $1 existe déjà. Sauvegardez-le et déplacez-le avant l’installation."
 !insertmacro Text FileError \
   "Nie udało się zainstalować plików. Sprawdź wolne miejsce i dostęp do $INSTDIR." \
   "Could not install files. Check free space and access to $INSTDIR." \
@@ -237,12 +242,24 @@ VIAddVersionKey "LegalCopyright" ""
 !macroend
 
 !macro RequireFreeName FileName
-  IfFileExists "$INSTDIR\${FileName}" abortInstall
+  ${If} ${FileExists} "$INSTDIR\${FileName}"
+    StrCpy $1 "$INSTDIR\${FileName}"
+    SetErrorLevel 2
+    Abort "$(NameInUse)"
+  ${EndIf}
+!macroend
+
+!macro RecordOriginal FileName
+  WriteINIStr "$Stage\pending.ini" "added" "${FileName}" "no"
+  IfErrors failed
 !macroend
 
 !macro Replace FileName
   ${If} ${FileExists} "$INSTDIR\${FileName}"
     Rename "$INSTDIR\${FileName}" "$Stage\old\${FileName}"
+    IfErrors rollback
+  ${Else}
+    WriteINIStr "$Stage\active.ini" "added" "${FileName}" "yes"
     IfErrors rollback
   ${EndIf}
   Rename "$Stage\new\${FileName}" "$INSTDIR\${FileName}"
@@ -250,12 +267,15 @@ VIAddVersionKey "LegalCopyright" ""
 !macroend
 
 !macro Restore FileName
-  ; Brak nowego pliku w katalogu roboczym oznacza udaną podmianę.
-  ${IfNot} ${FileExists} "$Stage\new\${FileName}"
-    Delete "$INSTDIR\${FileName}"
-  ${EndIf}
+  ; Idempotent even if the previous rollback was interrupted.
   ${If} ${FileExists} "$Stage\old\${FileName}"
+    Delete "$INSTDIR\${FileName}"
     Rename "$Stage\old\${FileName}" "$INSTDIR\${FileName}"
+  ${Else}
+    ReadINIStr $7 "$Stage\active.ini" "added" "${FileName}"
+    ${If} $7 == "yes"
+      Delete "$INSTDIR\${FileName}"
+    ${EndIf}
   ${EndIf}
 !macroend
 
@@ -292,12 +312,47 @@ VIAddVersionKey "LegalCopyright" ""
 
 Function CleanStage
   SetOutPath "$INSTDIR"
+  ; Retire the transaction before removing backup files.
+  Delete "$Stage\active.ini"
+  IfFileExists "$Stage\active.ini" 0 +2
+    Abort "$(RestoreError)"
+  Delete "$Stage\pending.ini"
   !insertmacro AllFiles CleanFile
   !insertmacro RenamedLaunchers CleanLegacy
   !insertmacro RenamedLogiApps CleanLegacy
   RMDir "$Stage\new"
   RMDir "$Stage\old"
+  Delete "$Stage\owned.ini"
   RMDir "$Stage"
+FunctionEnd
+
+Function RecoverStage
+  StrCpy $Stage "$INSTDIR\.nginehub-setup"
+  ${If} ${FileExists} "$Stage\owned.ini"
+    ReadINIStr $6 "$Stage\owned.ini" "setup" "version"
+    ${If} $6 != "${VERSION}"
+      Abort "$(RestoreError)"
+    ${EndIf}
+    ${If} ${FileExists} "$Stage\active.ini"
+      ClearErrors
+      ReadINIStr $6 "$Stage\active.ini" "setup" "previous"
+      IfErrors interrupted
+      !insertmacro AllFiles Restore
+      !insertmacro RenamedLaunchers RestoreLegacy
+      !insertmacro RenamedLogiApps RestoreLegacy
+      IfErrors interrupted
+      ${If} $6 != "none"
+        WriteRegStr HKCU "${UNINSTALL}" "DisplayVersion" "$6"
+      ${Else}
+        DeleteRegKey HKCU "${UNINSTALL}"
+      ${EndIf}
+    ${EndIf}
+    Call CleanStage
+  ${EndIf}
+  Return
+  interrupted:
+    SetErrorLevel 3
+    Abort "$(RestoreError)"
 FunctionEnd
 
 ; Only links previously created by this installer inside its Start menu folder.
@@ -341,6 +396,7 @@ FunctionEnd
 
 Section "NGineHub" SecApp
   SectionIn RO
+  Call RecoverStage
   ReadRegStr $PreviousVersion HKCU "${UNINSTALL}" "DisplayVersion"
   ${If} $PreviousVersion != ""
     !insertmacro StopApps "--zakoncz"
@@ -353,9 +409,10 @@ Section "NGineHub" SecApp
   ClearErrors
   SetOutPath "$INSTDIR"
   IfErrors abortInstall
-  GetTempFileName $Stage "$INSTDIR"
+  IfFileExists "$Stage\*.*" abortInstall
+  CreateDirectory "$Stage"
   IfErrors abortInstall
-  Delete "$Stage"
+  WriteINIStr "$Stage\owned.ini" "setup" "version" "${VERSION}"
   IfErrors abortInstall
   CreateDirectory "$Stage\old"
   IfErrors abortInstall
@@ -366,6 +423,15 @@ Section "NGineHub" SecApp
   WriteUninstaller "$Stage\new\uninstall.exe"
   IfErrors failed
   SetOutPath "$INSTDIR"
+  IfErrors failed
+  !insertmacro AllFiles RecordOriginal
+  StrCpy $6 "$PreviousVersion"
+  ${If} $6 == ""
+    StrCpy $6 "none"
+  ${EndIf}
+  WriteINIStr "$Stage\pending.ini" "setup" "previous" "$6"
+  IfErrors failed
+  Rename "$Stage\pending.ini" "$Stage\active.ini"
   IfErrors failed
   ${If} $PreviousVersion != ""
     ReadRegStr $0 HKCU "${UNINSTALL}" "InstallLocation"
@@ -541,8 +607,18 @@ FunctionEnd
 
 Section "Uninstall"
   ; --odinstaluj obejmuje zamknięcie oraz przywrócenie ustawień G HUB.
-  !insertmacro StopApps "--odinstaluj"
+  !insertmacro StopApps "--zakoncz"
   Call un.CheckAudioRecovery
+  ${If} ${FileExists} "$INSTDIR\logingine-engine.exe"
+    !insertmacro Stop "logingine-engine.exe" "--odinstaluj"
+  ${Else}
+    !insertmacro Stop "lifengine-engine.exe" "--odinstaluj"
+  ${EndIf}
+  ${If} ${FileExists} "$INSTDIR\nginehub.exe"
+    ExecWait '"$INSTDIR\nginehub.exe" --remove-bundled-lighting' $0
+  ${EndIf}
+  Delete "$INSTDIR\audiongine-owner.state"
+  Delete "$LOCALAPPDATA\NGineHub\.openrgb.lock"
   ClearErrors
   !insertmacro Payload RemoveFile
   ${If} ${Errors}
@@ -555,6 +631,7 @@ Section "Uninstall"
   !insertmacro RemoveAutostart "LifeNgine" '"$INSTDIR\lifengine-engine.exe"'
   !insertmacro RemoveAutostart "HyperNGine" '"$INSTDIR\hyperngine.exe" --tray'
   !insertmacro RemoveAutostart "${APP}" '"$INSTDIR\nginehub.exe" --tray'
+  !insertmacro RemoveAutostart "${APP}" '"$INSTDIR\nginehub.exe" --integrations'
   DeleteRegKey HKCU "Software\Classes\AppUserModelId\${APP}"
   !insertmacro RemoveAutostart "RazeNGine" '"$INSTDIR\razengine.exe" --tray'
   Delete "$SMPROGRAMS\${APP}\${APP}.lnk"

@@ -9,6 +9,7 @@ struct Fake {
     colour: Vec<u8>,
     timer: u16,
     stale: bool,
+    refused: bool,
 }
 impl Fake {
     fn link(&mut self, report: u8) -> Link<'_> {
@@ -60,6 +61,9 @@ impl Port for Fake {
             _ => panic!("unexpected command"),
         };
         reply[5..5 + body.len()].copy_from_slice(&body);
+        if self.refused {
+            reply[5..7].copy_from_slice(&[0xff, 0xaa]);
+        }
         self.answer = Some(reply);
         Ok(())
     }
@@ -69,6 +73,20 @@ impl Port for Fake {
     fn pause(&mut self, _: Duration) {}
 }
 
+#[test]
+fn below_quarter_remains_low_and_rejected_echo_is_not_a_setting() {
+    assert_eq!(voltage(3300, false, None), 10);
+    assert_eq!(voltage(3508, false, Some(10)), 10);
+    assert_eq!(voltage(3498, false, Some(25)), 25);
+    let mut fake = Fake {
+        refused: true,
+        ..Default::default()
+    };
+    assert_eq!(
+        Legacy::Clavis.read(&mut fake.link(0xcc), None),
+        Err(Error::NotConfirmed)
+    );
+}
 #[test]
 fn strix_uses_seconds_and_ignores_stale_status() {
     let mut fake = Fake {
@@ -114,7 +132,16 @@ fn speednova_and_clavis_use_different_offsets_and_confirm_colours() {
         let mut after = before.clone();
         after.set(Setting::Colour(1), Value::Colour(Rgb(1, 2, 3)));
         write(&model, &mut fake.link(0xcc), &before, &after).unwrap();
-        let paint = fake.sent.iter().find(|r| r[1..3] == [0x51, 0x28]).unwrap();
+        let mut paints = fake.sent.iter().filter(|r| r[1..3] == [0x51, 0x28]);
+        if model == Legacy::Clavis {
+            assert_eq!(paints.next().unwrap()[10..13], [0; 3]);
+            assert!(
+                fake.sent
+                    .iter()
+                    .all(|r| !matches!(r[1..3], [0x12, 0x13] | [0x51, 0x10]))
+            );
+        }
+        let paint = paints.next().unwrap();
         assert_eq!(paint[offset..offset + 3], [1, 2, 3]);
     }
 }

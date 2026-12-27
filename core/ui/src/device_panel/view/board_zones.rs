@@ -31,7 +31,7 @@ fn board_place(name: &str, index: usize, total: usize) -> Place {
         _ => {
             let y = (index / 2) as f32 + 0.5;
             let height = total.div_ceil(2).max(1) as f32;
-            if index % 2 == 0 {
+            if index.is_multiple_of(2) {
                 Place::left(0.22, y / height)
             } else {
                 Place::right(0.70, y / height)

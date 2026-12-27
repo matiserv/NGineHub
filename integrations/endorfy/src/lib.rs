@@ -24,6 +24,7 @@ use ngine_ui::{
 };
 
 pub const INTEGRATION: Integration = Integration {
+    catalogue,
     id: "endorfy",
     name: "EndoNGine",
     vendor: "Endorfy, SPC Gear",
@@ -64,20 +65,13 @@ pub fn usb_models() -> impl Iterator<Item = ngine_ui::catalogue::UsbModel> {
         .map(|m| UsbModel::new(m.vid, m.pid))
 }
 
-/// Modele do listy w `checked.md`. Kabel i odbiornik to jeden wpis.
+/// Modele do listy w `checked.md`. Każda droga łączności ma osobną ocenę.
 pub fn catalogue() -> Vec<Listed> {
-    let mut names = Vec::new();
     catalog::MODELS
         .iter()
-        .filter(|model| {
-            let new = !names.contains(&model.name);
-            names.push(model.name);
-            new
-        })
         .map(|model| {
-            let mut same = catalog::MODELS.iter().filter(|m| m.name == model.name);
-            let supported = same.any(|m| !matches!(m.driver, Driver::RecognisedOnly(_)));
-            Listed::unchecked(model.kind(), model.name, supported)
+            let supported = !matches!(model.driver, Driver::RecognisedOnly(_));
+            Listed::unchecked(model.kind(), model.name, supported).usb(model.vid, model.pid)
         })
         .collect()
 }

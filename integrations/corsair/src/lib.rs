@@ -34,6 +34,7 @@ use protocols::{
 };
 
 pub const INTEGRATION: Integration = Integration {
+    catalogue,
     id: "corsair",
     name: "CorsNGine",
     vendor: "Corsair",
@@ -48,6 +49,7 @@ pub const INTEGRATION: Integration = Integration {
         DeviceKind::Strip,
     ],
     detect: |scan| {
+        link::retain_connected(scan.usb());
         present(scan.usb())
             .map(|(model, usb)| {
                 if link::is_lcd(usb.pid) {
@@ -65,7 +67,13 @@ pub const INTEGRATION: Integration = Integration {
             .collect()
     },
     mount: |tab, _, cx| {
-        device_panel::mount_with(&INTEGRATION, connected, tab, link::editors(cx), cx)
+        device_panel::mount_with(
+            &INTEGRATION,
+            connected,
+            tab,
+            ngine_ui::extras::peripherals::editors("icue-link", "LINK", link::peripherals(), cx),
+            cx,
+        )
     },
     startup: None,
     rgb: Some(RgbSupport::Direct(open_lights)),
@@ -83,7 +91,18 @@ pub const INTEGRATION: Integration = Integration {
 pub fn catalogue() -> Vec<Listed> {
     catalog::MODELS
         .iter()
-        .map(|model| Listed::unchecked(model.kind(), model.title(), true))
+        .map(|model| {
+            // Connection constructors allocate the adapter only, never open HID.
+            let usb = UsbInstance {
+                vid: catalog::CORSAIR,
+                pid: model.pid,
+                id: String::new(),
+            };
+            let routed = matches!(model.driver, Driver::Node(_) | Driver::Link)
+                || model.shape().is_some()
+                || model.connect(&usb).is_some();
+            Listed::unchecked(model.kind(), model.title(), routed).usb(usb.vid, usb.pid)
+        })
         .collect()
 }
 
@@ -101,7 +120,7 @@ impl Model {
             return false;
         }
         ngine_ui::hardware::register_direct(&usb.id, open_lights);
-        self.side_effect().is_none() && !link::is_lcd(usb.pid)
+        self.side_effect().is_none() && !matches!(self.driver, Driver::Link)
     }
 
     fn title(&self) -> String {
@@ -220,7 +239,7 @@ impl Model {
             Driver::BragiMouse(_, Some((leds, only)))
             | Driver::BragiKeyboard(Some((leds, only)))
             | Driver::BragiMousepad((leds, only)) => {
-                let _turn = protocols::turn();
+                let _turn = protocols::turn(&usb.id);
                 let port = if self.pid == 0x1bc6 {
                     bragi::verified::optical_port(usb)?
                 } else {
@@ -392,7 +411,6 @@ mod tests {
                 "Corsair STRAFE RGB",
                 "Corsair MM800 RGB POLARIS",
                 "Corsair ST100 RGB",
-                "Corsair iCUE LINK System Hub",
                 "Corsair Lighting Node CORE",
                 "Corsair Lighting Node PRO",
                 "Corsair Commander PRO",
@@ -404,6 +422,7 @@ mod tests {
         );
         // Pozostałe światła mają opisany skutek uboczny.
         let harpoon = model(0x1b5e).device(&usb(0x1b5e));
+        assert!(!model(link::HUB).shared_rgb(&usb(link::HUB)));
         assert!(harpoon.lights.is_some());
         assert_eq!(harpoon.note, t!("corsair.lights.mouse"));
     }

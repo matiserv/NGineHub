@@ -1,5 +1,5 @@
 {
-  "msi.761": "Réglez JARGB et JAF dans les canaux RVB. Zéro désactive une sortie. Les couleurs restent après libération jusqu’au redémarrage ou au prochain effet.",
+  "msi.761": "Définissez la longueur des sorties JARGB et JAF dans les canaux RVB. Zéro laisse la sortie intacte. À la fin du contrôle, le pilote tente de rétablir l’effet précédent.",
   "msi.summary": "Cartes mères, cartes graphiques et accessoires MSI avec Mystic Light.",
   "msi.effect.meteor": "Météore",
   "msi.effect.double_meteor": "Double météore",

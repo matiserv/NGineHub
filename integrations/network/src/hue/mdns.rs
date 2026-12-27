@@ -48,13 +48,14 @@ impl Service {
 }
 
 /// `service` to pełna nazwa, np. `_hue._tcp.local`. Trwa około 2,5 sekundy.
-pub fn browse(service: &str) -> Vec<Service> {
+pub fn browse(service: &str) -> std::io::Result<Vec<Service>> {
     let question = question(service);
     let sockets: Vec<_> = own_addresses()
         .into_iter()
         .filter_map(|card| multicast(card, 0).ok())
         .filter(|socket| socket.set_nonblocking(true).is_ok())
         .collect();
+    let mut sent = false;
     let mut found: Vec<Service> = Vec::new();
     let started = Instant::now();
     let mut asked = 0;
@@ -64,7 +65,7 @@ pub fn browse(service: &str) -> Vec<Service> {
         if asked < 2 && started.elapsed() >= REPEAT * asked {
             asked += 1;
             for socket in &sockets {
-                let _ = socket.send_to(&question, GROUP);
+                sent |= socket.send_to(&question, GROUP).is_ok();
             }
         }
         for socket in &sockets {
@@ -82,7 +83,11 @@ pub fn browse(service: &str) -> Vec<Service> {
         }
         thread::sleep(Duration::from_millis(20));
     }
-    found
+    if sent {
+        Ok(found)
+    } else {
+        Err(std::io::ErrorKind::NetworkUnreachable.into())
+    }
 }
 
 fn question(service: &str) -> Vec<u8> {

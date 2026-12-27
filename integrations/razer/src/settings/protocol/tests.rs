@@ -120,6 +120,10 @@ impl Virtual {
         let arguments = &request[8..];
         let place = (arguments[0], arguments[1]);
         match (request[6], request[7], request[5]) {
+            // Simulate older firmware. The supported V3 response is exercised
+            // separately in analog's packet tests.
+            (2, 0x99 | 0x9a, _) => reply[0] = status::UNSUPPORTED,
+            (11, 0x85, 5) => reply[8..13].fill(0),
             (4, 0x85, 7) => {
                 reply[9..11].copy_from_slice(&self.dpi[0].to_be_bytes());
                 reply[11..13].copy_from_slice(&self.dpi[1].to_be_bytes());
@@ -188,6 +192,26 @@ impl Virtual {
             (2, 0x28, 1) | (0, 0x55, 1) => {
                 self.switches.insert((0, 0), arguments[0]);
             }
+            (3, 0x81, 5) => {
+                let colour = self
+                    .effects
+                    .get(&place)
+                    .map_or(&[0, 255, 0][..], Vec::as_slice);
+                reply[10..13].copy_from_slice(colour);
+            }
+            (3, 1, 5) => {
+                self.effects.insert(place, arguments[2..5].to_vec());
+            }
+            (3, 0x82, 3) => {
+                reply[10] = self
+                    .switches
+                    .get(&(2, arguments[1]))
+                    .copied()
+                    .unwrap_or_default()
+            }
+            (3, 2, 3) => {
+                self.switches.insert((2, arguments[1]), arguments[2]);
+            }
             (3, 0x80, 3) if arguments[1] != 8 => {
                 reply[10] = *self.switches.get(&place).unwrap_or(&0)
             }
@@ -235,8 +259,13 @@ impl Virtual {
             (7, 0x80, 2) => reply[9] = 108,
             (7, 0x83, 2) => reply[8..10].copy_from_slice(&self.sleep),
             (7, 3, 2) => self.sleep = [arguments[0], arguments[1]],
-            (7, 0x81, 1) => reply[8] = self.low_battery,
-            (7, 1, 1) => self.low_battery = arguments[0],
+            (7, 0x81, 1 | 2) => reply[8] = self.low_battery,
+            (7, 1, 1 | 2) => self.low_battery = arguments[0],
+            (3, 12, 50) => assert_eq!(&arguments[..2], &[0, 20]),
+            (3, 11, 70) => assert_eq!(arguments[0], 255),
+            (3, 10, 2) => assert_eq!(&arguments[..2], &[5, 0]),
+            (15, 3, 71) => assert_eq!(&arguments[..2], &[0, 0]),
+            (15, 2, 12) => assert_eq!(&arguments[..3], &[0, 0, 8]),
             (0x0f, 0x82, 12) => {
                 let effect = light(&self.effects, place).unwrap_or(vec![0; 10]);
                 if self.is_dock {
@@ -345,6 +374,23 @@ fn another(input: &Input) -> Option<Value> {
     })
 }
 
+#[test]
+fn two_colour_hardware_uses_an_exact_palette_and_keeps_other_zones() {
+    use ngine_core::device::LightZone;
+    let mut device = Virtual::for_model(0x004d);
+    let before = open(&mut device, 0x004d);
+    let key = Setting::ZoneColour(LightZone::Wheel);
+    let changed = save(&mut device, 0x004d, &before, &[(key, Value::Number(3))]).unwrap();
+    assert_eq!(changed.number(key), Some(3));
+    assert_eq!(
+        changed.number(Setting::ZoneColour(LightZone::Logo)),
+        Some(1)
+    );
+    assert_eq!(device.writes.len(), 1);
+    assert_eq!(&device.writes[0][5..13], &[5, 3, 1, 1, 1, 0, 255, 255]);
+    device.effects.insert((1, 1), vec![255, 0, 0]);
+    assert!(open(&mut device, 0x004d).value(key).is_none());
+}
 #[test]
 fn every_offered_setting_can_be_saved_and_restored_on_every_model() {
     for (pid, model) in all_models() {
@@ -521,6 +567,27 @@ fn sleeping_device_is_reported_as_asleep() {
 }
 
 #[test]
+fn one_empty_battery_reply_is_not_a_low_charge_alarm() {
+    struct Wake(u8);
+    impl Transport for Wake {
+        fn exchange(&mut self, query: &Report) -> Result<Report, Error> {
+            let mut answer = *query;
+            answer[0] = status::DONE;
+            answer[9] = self.0;
+            self.0 = 153;
+            answer[88] = checksum(&answer);
+            Ok(answer)
+        }
+    }
+    assert_eq!(
+        battery(&mut Wake(0), model(0x00c1))
+            .unwrap()
+            .unwrap()
+            .percent,
+        60
+    );
+}
+#[test]
 fn battery_zero_requires_a_complete_reply_and_charge_uses_the_right_selector() {
     struct Probe(u8, u8);
     impl Transport for Probe {
@@ -546,6 +613,34 @@ fn battery_zero_requires_a_complete_reply_and_charge_uses_the_right_selector() {
     }
 }
 
+#[test]
+fn viper_power_preserves_protocol_padding_and_high_polling_lock() {
+    let mut device = Virtual::default();
+    let before = open(&mut device, 0x00c1);
+    let change = (Setting::LowBatteryWarning, Value::Number(30));
+    save(&mut device, 0x00c1, &before, &[change]).unwrap();
+    assert_eq!(body(&device.writes[0]), [2, 7, 1, 77, 0]);
+    device.writes.clear();
+    let current = open(&mut device, 0x00c1);
+    assert!(
+        save(
+            &mut device,
+            0x00c1,
+            &current,
+            &[
+                (Setting::PollingRate, Value::Number(4000)),
+                (Setting::LowBatteryWarning, Value::Number(5))
+            ]
+        )
+        .is_err()
+    );
+    assert!(device.writes.is_empty());
+    device.rate = 2;
+    assert_eq!(
+        open(&mut device, 0x00c1).number(Setting::LowBatteryWarning),
+        None
+    );
+}
 #[test]
 fn battery_sleep_and_warning_use_the_transactions_of_the_model() {
     let mut device = Virtual::default();

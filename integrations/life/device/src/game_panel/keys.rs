@@ -51,6 +51,10 @@ fn red_blue(Rgb(r, _, b): Rgb) -> [u8; 5] {
 
 pub struct Keys {
     board: Board,
+    interfaces: Option<std::sync::Arc<[hid::Interface]>>,
+    pending: Option<std::path::PathBuf>,
+    first: bool,
+    _hold: Option<hid::lent::Busy>,
     reader: Option<HidDevice>,
     rgb: Option<(HidDevice, Vec<u8>)>,
     last: Option<Rgb>,
@@ -62,17 +66,92 @@ impl Keys {
     pub fn new(board: Board) -> Self {
         Self {
             board,
+            interfaces: None,
+            pending: None,
+            first: true,
+            _hold: None,
             reader: None,
             rgb: None,
             last: None,
             restore: None,
         }
     }
+    pub fn from_scan(board: Board, interfaces: std::sync::Arc<[hid::Interface]>) -> Self {
+        let mut keys = Self::new(board);
+        keys.interfaces = Some(interfaces);
+        keys
+    }
+    pub fn same_device(&self, board: &Board) -> bool {
+        self.board.pid == board.pid && self.board.id == board.id
+    }
+    fn open(&self, kind: char, id: u8) -> Result<HidDevice, Error> {
+        if let Some(scan) = &self.interfaces {
+            self.board.open_among(kind, id, scan)
+        } else {
+            self.board.open(kind, id)
+        }
+    }
+    fn map(&self) -> Option<(u8, usize)> {
+        match self.board.pid {
+            G105 => Some((8, 7)),
+            G710 => Some((9, 13)),
+            G510 | G510_AUDIO => Some((1, 19)),
+            _ => None,
+        }
+    }
+    fn map_path(&self) -> Result<std::path::PathBuf, Error> {
+        let id = ngine_core::adapters::interface_key(&self.board.id);
+        ngine_core::device::history::pending_reports_dir()
+            .map(|dir| dir.join(format!("gamepanel-{id}.bin")))
+            .map_err(|_| Error::Unavailable)
+    }
+    fn clear_map(&mut self) {
+        if let Some(path) = self.pending.take() {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+    fn recover_map(&mut self) -> Result<(), Error> {
+        let Some((id, n)) = self.map() else {
+            return Ok(());
+        };
+        let path = self.map_path()?;
+        if !path.try_exists().map_err(|_| Error::Unavailable)? {
+            return Ok(());
+        }
+        if std::fs::metadata(&path)
+            .map_err(|_| Error::Unavailable)?
+            .len()
+            != n as u64
+        {
+            return Err(Error::UnexpectedReply);
+        }
+        let original = std::fs::read(&path).map_err(|_| Error::Unavailable)?;
+        if original.len() != n || original[0] != id || !original[1..].iter().any(|b| *b != 0) {
+            return Err(Error::UnexpectedReply);
+        }
+        let device = self.open('f', id)?;
+        let current = report(&device, id, n)?;
+        // Restore only if our diversion (all zeros) is still programmed.
+        if current[1..].iter().all(|b| *b == 0) {
+            hid::send(&device, &original, true).map_err(|_| Error::Unavailable)?;
+        }
+        self.pending = Some(path);
+        self.clear_map();
+        Ok(())
+    }
+    pub fn resume_lights(&mut self) {
+        self.last = None;
+    }
     pub fn enabled(&self) -> bool {
         self.reader.is_some()
     }
 
     pub fn input(&mut self, active: bool) -> Result<(), Error> {
+        if self.first {
+            self._hold = hid::lent::enter(&self.board.id).map_err(|_| Error::Unavailable)?;
+            self.recover_map()?;
+            self.first = false;
+        }
         if self.enabled() == active && (active || self.restore.is_none()) {
             return Ok(());
         }
@@ -81,6 +160,7 @@ impl Keys {
             if let Some((device, original)) = self.restore.as_ref() {
                 hid::send(device, original, true).map_err(|_| Error::Unavailable)?;
                 self.restore = None;
+                self.clear_map();
             }
             return Ok(());
         }
@@ -89,19 +169,27 @@ impl Keys {
             G11 | G15 | V2 | G19 | G110 => 2,
             _ => 3,
         };
-        let reader = self.board.open('i', id)?;
-        // Nie wyłączamy emulacji F1–F12, gdy raport jest tylko do zapisu.
-        let mapping = match self.board.pid {
-            G105 => Some((8, 7)),
-            G710 => Some((9, 13)),
-            G510 | G510_AUDIO => Some((1, 19)),
-            _ => None,
-        };
-        if let Some((key, n)) = mapping
-            && let Ok(device) = self.board.open('f', key)
+        let reader = self.open('i', id)?;
+        if let Some((key, n)) = self.map()
+            && let Ok(device) = self.open('f', key)
             && let Ok(bytes) = report(&device, key, n)
             && bytes[1..].iter().any(|b| *b != 0)
         {
+            // Store the exact pre-existing map, including customized F keys.
+            // No diversion is sent unless the journal is durable.
+            let path = self.map_path()?;
+            let dir = path.parent().ok_or(Error::Unavailable)?;
+            std::fs::create_dir_all(dir).map_err(|_| Error::Unavailable)?;
+            let temp = path.with_extension(format!("{}.tmp", std::process::id()));
+            {
+                use std::io::Write;
+                let mut file = std::fs::File::create_new(&temp).map_err(|_| Error::Unavailable)?;
+                file.write_all(&bytes)
+                    .and_then(|_| file.sync_all())
+                    .map_err(|_| Error::Unavailable)?;
+            }
+            ngine_core::atomic_file::replace(temp, &path).map_err(|_| Error::Unavailable)?;
+            self.pending = Some(path);
             let mut zero = vec![0; n];
             zero[0] = key;
             self.restore = Some((device, bytes));
@@ -126,7 +214,10 @@ impl Keys {
     fn send(&mut self, colour: Rgb) -> Result<(), Error> {
         let (id, n) = self.board.rgb().ok_or(Error::Unavailable)?;
         if self.rgb.is_none() {
-            let device = self.board.open('f', id)?;
+            if self._hold.is_none() {
+                self._hold = hid::lent::enter(&self.board.id).map_err(|_| Error::Unavailable)?;
+            }
+            let device = self.open('f', id)?;
             let previous = report(&device, id, n)?;
             if self.board.pid == G110 && (previous[2..4] != [0, 0] || previous[4] > 15) {
                 return Err(Error::UnexpectedReply);
@@ -171,11 +262,12 @@ impl Keys {
 }
 impl Drop for Keys {
     fn drop(&mut self) {
-        if self.reader.is_some() || self.restore.is_some() || self.rgb.is_some() {
-            if !conflict() && !ngine_core::openrgb::external_active() {
-                let _ = self.input(false);
-                let _ = self.restore_lighting();
-            }
+        if (self.reader.is_some() || self.restore.is_some() || self.rgb.is_some())
+            && !conflict()
+            && !ngine_core::openrgb::external_active()
+        {
+            let _ = self.input(false);
+            let _ = self.restore_lighting();
         }
     }
 }
@@ -183,6 +275,17 @@ impl Drop for Keys {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn g510_keeps_the_same_settings_when_the_audio_pid_changes() {
+        let a = Board::new(G510, "same".into()).unwrap();
+        let b = Board::new(G510_AUDIO, "same".into()).unwrap();
+        assert_eq!(a.gadget().id, b.gadget().id);
+        let mut keys = Keys::new(a);
+        assert!(!keys.same_device(&b));
+        keys.last = Some(Rgb(4, 5, 6));
+        keys.resume_lights();
+        assert!(keys.last.is_none());
+    }
     #[test]
     fn g19_and_g110_use_twelve_keys_and_three_banks() {
         for pid in [G19, G110] {

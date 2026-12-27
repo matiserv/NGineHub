@@ -39,6 +39,9 @@ impl Memory {
             settings.physical_profile = Some(self.bank.into());
         }
         settings = self.describe_sensitivity(settings);
+        if let Some(tracking) = self.tracking {
+            settings = tracking.describe(settings);
+        }
         if let (Some(polling), Some(hertz)) = (self.model.polling, self.polling_hertz) {
             let options = polling_options(polling.rates());
             settings = settings.with(
@@ -72,13 +75,32 @@ impl Memory {
             );
         }
         if let Some(level) = self.low_battery {
-            settings = settings.with(
-                Setting::LowBatteryWarning,
-                Input::range(percent(level), 5..=25, 5, Unit::Percent),
-            );
+            let extended = self.model.low_battery.is_some_and(|warning| warning.padded);
+            if extended && self.polling_hertz.is_none_or(|hz| hz > 1000) {
+                settings.details.push((
+                    Setting::LowBatteryWarning.label(),
+                    format!("{}% (≤ 1000 Hz)", percent(level)),
+                ));
+            } else {
+                settings = settings.with(
+                    Setting::LowBatteryWarning,
+                    Input::range(
+                        percent(level),
+                        5..=if extended { 100 } else { 25 },
+                        5,
+                        Unit::Percent,
+                    ),
+                );
+            }
         }
         for value in &self.extra {
             settings = value.describe(settings);
+        }
+        for threshold in &self.analog {
+            settings = threshold.describe(settings);
+        }
+        if let Some(matrix) = &self.matrix {
+            settings = matrix.describe(settings);
         }
         summarise(settings)
     }
@@ -132,6 +154,15 @@ impl Memory {
 
     /// Przenosi do pamięci tylko to, co użytkownik zmienił w panelu.
     pub fn apply(&mut self, before: &Settings, after: &Settings) {
+        if let Some(matrix) = &mut self.matrix {
+            matrix.recall(after);
+        }
+        if let Some(tracking) = &mut self.tracking {
+            tracking.apply(after);
+        }
+        for threshold in &mut self.analog {
+            threshold.apply(after);
+        }
         for value in &mut self.extra {
             value.apply(before, after);
         }
@@ -172,10 +203,14 @@ impl Memory {
                 .map(|minutes| minutes as u16 * 60);
         }
         if changed(Setting::LowBatteryWarning) {
-            // Próg zaokrąglamy w dół, tak jak w opisanych zapisach Synapse.
-            self.low_battery = after
-                .number(Setting::LowBatteryWarning)
-                .map(|percent| (percent * 255 / 100) as u8);
+            let padded = self.model.low_battery.is_some_and(|warning| warning.padded);
+            self.low_battery = after.number(Setting::LowBatteryWarning).map(|percent| {
+                if padded {
+                    rounded_level(percent)
+                } else {
+                    (percent * 255 / 100) as u8
+                }
+            });
         }
     }
 
@@ -204,6 +239,9 @@ impl Memory {
 
     /// Urządzenie nie podaje tych wartości, więc zostają ostatnio zapisane.
     pub fn recall_unreported(&mut self, shown: &Settings) {
+        if let Some(matrix) = &mut self.matrix {
+            matrix.recall(shown);
+        }
         let Some(lighting) = self.model.lighting else {
             return;
         };

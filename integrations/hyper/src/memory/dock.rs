@@ -108,20 +108,22 @@ fn store_keys(wire: &mut dyn Wire, colours: [Rgb; 6]) -> Result<(), Error> {
 impl Memory for CloudAlpha2 {
     fn read(&self, wire: &mut dyn Wire, notes: &Notes, shown: Settings) -> Result<Settings, Error> {
         let sound = Sound::read(wire)?;
-        let balance = sound.0[Sound::BALANCE].clamp(ALL_GAME, ALL_CHAT) - ALL_GAME;
+        let balance = sound.0[Sound::BALANCE];
         let presets = Choice::list(&[(1, "1"), (2, "2"), (3, "3")]);
         let level =
             |value: u8, most: u8| Input::range(value.into(), 0..=most.into(), 1, Unit::Level);
         let mut shown = shown
             .with(Setting::Sidetone, level(sound.sidetone(), LOUDEST_SIDETONE))
             .with(
-                Setting::GameChatBalance,
-                level(balance, ALL_CHAT - ALL_GAME),
-            )
-            .with(
                 Setting::EqualiserPreset,
                 Input::choice(sound.0[Sound::PRESET].into(), &presets),
             );
+        if (ALL_GAME..=ALL_CHAT).contains(&balance) {
+            shown = shown.with(
+                Setting::GameChatBalance,
+                level(balance - ALL_GAME, ALL_CHAT - ALL_GAME),
+            );
+        }
         for (index, factory) in KEYS.into_iter().enumerate() {
             let colour = notes.colour(key(index)).unwrap_or(factory);
             shown = shown.with(key(index), Input::Colour(colour));
@@ -164,7 +166,13 @@ mod tests {
     use ngine_core::device::{Origin, Storage};
 
     fn dock() -> FakeWire {
+        dock_with(None)
+    }
+    fn dock_with(raw: Option<u8>) -> FakeWire {
         let mut block = [0, 12, 7, 8, 0, 9, 5, 6, 0x80, 1, 15, 1];
+        if let Some(v) = raw {
+            block[Sound::BALANCE] = v;
+        }
         FakeWire::new(move |packet| {
             let sent = packet.bytes();
             if sent == [0x60, 0x02] {
@@ -185,6 +193,16 @@ mod tests {
         CLOUD_ALPHA_2.read(wire, notes, empty).unwrap()
     }
 
+    #[test]
+    fn invalid_balance_never_becomes_a_dial_endpoint() {
+        for value in [0, 255] {
+            assert_eq!(
+                read(&mut dock_with(Some(value)), &Notes::default())
+                    .number(Setting::GameChatBalance),
+                None
+            );
+        }
+    }
     #[test]
     fn unknown_bytes_of_the_sound_block_are_returned_unchanged() {
         let mut wire = dock();

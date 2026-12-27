@@ -11,6 +11,48 @@ impl Transport for Fake {
 }
 
 #[test]
+fn catalogue_status_requires_a_routable_controller_or_native_frame() {
+    use ngine_ui::catalogue::Support;
+    for row in crate::catalogue() {
+        let (vid, pid) = row.usb.expect("missing Cooler Master USB variant");
+        let controller = openrgb::Controller {
+            name: row.name.clone(),
+            location: format!(r"HID: \\?\hid#vid_{vid:04x}&pid_{pid:04x}&mi_01#simulation"),
+            ..Default::default()
+        };
+        let sdk = crate::detect::matches(&controller);
+        if sdk {
+            assert_eq!(crate::detect::position(&controller), row.kind.art());
+        }
+        let native = Model::find(pid).is_some_and(|model| {
+            assert_eq!(model.collection(pid).vid, vid);
+            assert_eq!(row.kind, DeviceKind::Keyboard);
+            let mut board = Live {
+                model,
+                device: Fake::default(),
+                engaged: false,
+                busy: || false,
+            };
+            let n = model.shape().spots().len();
+            board
+                .send(&Frame {
+                    keys: Vec::new(),
+                    zones: vec![Rgb(1, 2, 3); n],
+                })
+                .unwrap();
+            n > 0 && !board.device.0.is_empty()
+        });
+        assert!(!(sdk && native), "two light routes for {}", row.name);
+        assert_eq!(
+            row.support != Support::Recognised,
+            sdk || native,
+            "{}",
+            row.name
+        );
+    }
+}
+
+#[test]
 fn wired_boards_have_distinct_maps_and_releases() {
     for (pid, count, reports) in [
         (0x0069, 111, 10),

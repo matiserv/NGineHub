@@ -270,6 +270,9 @@ impl Line {
 }
 
 impl Talk for Line {
+    fn lighting_paused(&self) -> bool {
+        ngine_core::openrgb::external_active()
+    }
     fn call(&self, index: u8, function: u8, parameters: &[u8]) -> Result<[u8; 16]> {
         self.channel.call(self.at(index, function), parameters)
     }

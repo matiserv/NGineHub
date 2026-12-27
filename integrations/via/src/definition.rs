@@ -86,7 +86,7 @@ impl Definition {
         Self::parse(&json, options)
     }
 
-    fn parse(json: &[u8], options: u32) -> Option<Self> {
+    pub(crate) fn parse(json: &[u8], options: u32) -> Option<Self> {
         const LARGEST_MATRIX: std::ops::RangeInclusive<u8> = 1..=64;
         let File { matrix, layouts } = serde_json::from_slice(json).ok()?;
         let size = (matrix.rows, matrix.cols);

@@ -9,18 +9,18 @@ use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::PathBuf;
 use std::sync::atomic::AtomicU32;
 
-pub(super) struct Section {
+pub(crate) struct Section {
     view: MmapRaw,
     // Tylko nadawca trzyma blokadę do końca życia sekcji.
     owner: Option<(File, PathBuf)>,
 }
 
 impl Section {
-    pub(super) fn create(key: &str) -> Option<Self> {
+    pub(crate) fn create(key: &str) -> Option<Self> {
         Self::map(key, true)
     }
 
-    pub(super) fn open(key: &str) -> Option<Self> {
+    pub(crate) fn open(key: &str) -> Option<Self> {
         Self::map(key, false)
     }
 
@@ -72,7 +72,7 @@ impl Section {
         Some(section)
     }
 
-    pub(super) fn words(&self) -> &[AtomicU32] {
+    pub(crate) fn words(&self) -> &[AtomicU32] {
         // SAFETY: mapujemy od początku strony dokładnie WORDS słów. Żaden
         // uczestnik nigdy nie skraca pliku i każdy używa wyłącznie atomików.
         unsafe { std::slice::from_raw_parts(self.view.as_ptr().cast(), WORDS) }

@@ -2,8 +2,9 @@
 //! poprawną wersją protokołu, dostaje wyłącznie pytania.
 
 use super::port::{
-    GET_KEYBOARD_VALUE, GET_KEYCODE, GET_KEYMAP, GET_LIGHTING, GET_VERSION, LAYER_COUNT,
-    LAYOUT_OPTIONS, Port, SET_KEYCODE, VIAL, is_harmless, request, vial,
+    GET_ENCODER, GET_KEYBOARD_VALUE, GET_KEYCODE, GET_KEYMAP, GET_LIGHTING, GET_VERSION,
+    LAYER_COUNT, LAYOUT_OPTIONS, MACRO_COUNT, MACRO_SIZE, Port, SET_ENCODER, SET_KEYCODE, VIAL,
+    is_harmless, request, vial,
 };
 use super::{Firmware, Wire, vial_effects, vial_rgb};
 use crate::device::Error;
@@ -16,7 +17,7 @@ const NO_KEY: u8 = 0xff;
 /// Wersja firmware'u. Po zmianie trzeba poznać klawiaturę od nowa.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Identity {
-    via: u16,
+    pub via: u16,
     pub vial: Option<Vial>,
 }
 
@@ -43,6 +44,81 @@ pub fn identify(port: &mut dyn Port, has_vial_mark: bool) -> Result<Identity, Er
         return Err(Error::OtherModel);
     }
     Ok(Identity { via: version, vial })
+}
+
+/// Keychron Link identifies the paired keyboard in the extended version
+/// reply. A generic VIA version from a shared receiver gives us no identity.
+pub fn identify_k3(port: &mut dyn Port, receiver: bool) -> Result<Identity, Error> {
+    let response = port.exchange(request(&[GET_VERSION]))?;
+    let known = response[..3] == [GET_VERSION, 0, 12]
+        && (response[3..7] == [0x34, 0x34, 0x0a, 0x30]
+            || (!receiver && response[3..].iter().all(|&b| b == 0)));
+    if !known {
+        return Err(Error::OtherModel);
+    }
+    Ok(Identity {
+        via: 12,
+        vial: None,
+    })
+}
+
+/// VIA definitions are user-supplied. Keep the same size bound as Vial.
+pub fn local_definition(vid: u16, pid: u16) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let file = ngine_platform::data_dir()
+        .ok()?
+        .join("via")
+        .join(format!("{vid:04x}-{pid:04x}.json"));
+    let mut buffer = vec![];
+    std::fs::File::open(file)
+        .ok()?
+        .take(1_048_577)
+        .read_to_end(&mut buffer)
+        .ok()?;
+    (buffer.len() <= 1_048_576).then_some(buffer)
+}
+
+pub fn macro_capacity(port: &mut dyn Port) -> Result<(u8, u16), Error> {
+    let count = port.exchange(request(&[MACRO_COUNT]))?[1];
+    if !(1..=32).contains(&count) {
+        return Err(Error::Unavailable);
+    }
+    let reply = port.exchange(request(&[MACRO_SIZE]))?;
+    let bytes = u16::from_be_bytes([reply[1], reply[2]]);
+    if bytes < u16::from(count) {
+        return Err(Error::UnexpectedReply);
+    }
+    Ok((count, bytes))
+}
+
+pub fn encoder(port: &mut dyn Port, layer: u8, number: u8, clockwise: bool) -> Result<u16, Error> {
+    let reply = port.exchange(request(&[GET_ENCODER, layer, number, u8::from(clockwise)]))?;
+    Ok(u16::from_be_bytes([reply[4], reply[5]]))
+}
+
+pub fn write_encoder(
+    port: &mut dyn Port,
+    layer: u8,
+    number: u8,
+    clockwise: bool,
+    code: u16,
+) -> Result<(), Error> {
+    if !is_harmless(code) {
+        return Err(Error::Unavailable);
+    }
+    let [hi, lo] = code.to_be_bytes();
+    port.exchange(request(&[
+        SET_ENCODER,
+        layer,
+        number,
+        u8::from(clockwise),
+        hi,
+        lo,
+    ]))?;
+    if encoder(port, layer, number, clockwise)? != code {
+        return Err(Error::NotConfirmed);
+    }
+    Ok(())
 }
 
 fn identify_vial(port: &mut dyn Port) -> Result<Vial, Error> {

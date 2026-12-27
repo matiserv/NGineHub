@@ -12,16 +12,16 @@ pub(super) struct NewProgram {
     pub(super) key: Option<String>,
 }
 
-fn access_name(access: Access) -> &'static str {
+pub(crate) fn access_name(access: Access) -> &'static str {
     match access {
         Access::Read => t!("remote.read"),
         Access::Control => t!("remote.control"),
-        Access::Lighting => "RGB Studio",
-        Access::Batteries => t!("scope.battery"),
-        Access::GameProfiles => t!("scope.games"),
-        Access::Screens => "ScreenNGine",
-        Access::Chatmix => "ChatMix",
-        Access::ScreensChatmix => "ScreenNGine + ChatMix",
+        Access::Lighting => t!("remote.scope.lighting"),
+        Access::Batteries => t!("remote.scope.batteries"),
+        Access::GameProfiles => t!("remote.scope.profiles"),
+        Access::Screens => t!("remote.scope.screens"),
+        Access::Chatmix => t!("remote.scope.mix"),
+        Access::ScreensChatmix => t!("remote.scope.screens_mix"),
     }
 }
 

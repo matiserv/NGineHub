@@ -1142,6 +1142,9 @@ fn addresses_and_names_of_network_lights_are_not_recorded() {
         instance: Some("hue:0017881234".into()),
     };
     assert_eq!(public_name("network", &device), "hue light");
+    for id in ["external-sdk", "windows-lighting"] {
+        assert_eq!(public_name(id, &device), "strip");
+    }
     assert_eq!(public_name("razer", &device), "Bedroom of Anna");
     assert_eq!(address("hue:0017881234", DeviceKind::Strip), "strip");
     let behind = format!("{RECEIVER}:2");

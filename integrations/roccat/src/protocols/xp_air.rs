@@ -92,7 +92,8 @@ fn profile(port: &mut dyn Port, target: u8) -> Result<Profiles, Error> {
     }
 }
 
-fn block(port: &mut dyn Port, target: u8, index: u8) -> Result<[u8; SIZE], Error> {
+mod recovery;
+fn raw_block(port: &mut dyn Port, target: u8, index: u8) -> Result<[u8; SIZE], Error> {
     let mut record = [0; SIZE];
     for (part, into) in record.chunks_mut(25).enumerate() {
         send(port, target, 0x46, &[part as u8, index], false)?;
@@ -100,6 +101,9 @@ fn block(port: &mut dyn Port, target: u8, index: u8) -> Result<[u8; SIZE], Error
         let source = bytes.get(..into.len()).ok_or(Error::UnexpectedReply)?;
         into.copy_from_slice(source);
     }
+    Ok(record)
+}
+fn checked(record: [u8; SIZE], index: u8) -> Result<[u8; SIZE], Error> {
     if !is_sealed(&record, 6, SIZE)
         || record[2] != index
         || record[5] > 31
@@ -111,6 +115,17 @@ fn block(port: &mut dyn Port, target: u8, index: u8) -> Result<[u8; SIZE], Error
         return Err(Error::UnexpectedReply);
     }
     Ok(record)
+}
+
+fn write_block(port: &mut dyn Port, index: u8, report: &[u8; SIZE]) -> Result<(), Error> {
+    for (part, bytes) in report.chunks(25).enumerate() {
+        send(port, 0, 0x46, &[part as u8, index], true)?;
+        send(port, 0, 0x46, bytes, true)?;
+    }
+    if raw_block(port, 0, index)? != *report {
+        return Err(Error::NotConfirmed);
+    }
+    Ok(())
 }
 
 fn power(data: &[u8]) -> Result<Battery, Error> {
@@ -155,7 +170,18 @@ impl Family for Air {
     fn read(&self, port: &mut dyn Port) -> Result<Settings, Error> {
         self.session(port, |port, target| {
             let profiles = profile(port, target)?;
-            let report = block(port, target, profiles.active - 1)?;
+            let index = profiles.active - 1;
+            let report = raw_block(port, target, index)?;
+            if checked(report, index).is_err() {
+                if self.receiver || recovery::previous(&self.instance, index, &report).is_none() {
+                    return Err(Error::UnexpectedReply);
+                }
+                let mut s = Settings::new(Storage::Device, Origin::Remembered)
+                    .with(Setting::RestoreProfile, Input::Toggle(false));
+                s.physical_profile = Some(profiles.active.into());
+                s.notice = Some(t!("device.recovery_pending"));
+                return Ok(s);
+            }
             let mut s = XP_AIR.describe(&report, Settings::new(Storage::Device, Origin::Device))?;
             s.physical_profile = Some(profiles.active.into());
             if self.receiver {
@@ -191,7 +217,11 @@ impl Family for Air {
     }
 
     fn battery(&self, port: &mut dyn Port) -> Result<Option<Battery>, Error> {
-        self.session(port, |port, target| power(&status(port, target)?).map(Some))
+        // Periodic telemetry must not enter the profile programming session.
+        if self.receiver {
+            check_link(port)?;
+        }
+        power(&status(port, u8::from(self.receiver))?).map(Some)
     }
 
     fn reshape(&self, changed: Setting, draft: Settings) -> Settings {
@@ -208,7 +238,23 @@ impl Family for Air {
                 return Err(Error::ChangedMeanwhile);
             }
             let index = profiles.active - 1;
-            let mut report = block(port, target, index)?;
+            let raw = raw_block(port, target, index)?;
+            if before.is_on(Setting::RestoreProfile) == Some(false) {
+                if after.is_on(Setting::RestoreProfile) != Some(true) || checked(raw, index).is_ok()
+                {
+                    return Err(Error::ChangedMeanwhile);
+                }
+                let previous = recovery::previous(&self.instance, index, &raw)
+                    .ok_or(Error::ChangedMeanwhile)?;
+                if profile(port, target)? != profiles {
+                    return Err(Error::ChangedMeanwhile);
+                }
+                write_block(port, index, &previous)?;
+                recovery::clear(&self.instance, index);
+                return Ok(());
+            }
+            let original = checked(raw, index)?;
+            let mut report = original;
             let now = XP_AIR.describe(&report, Settings::new(Storage::Device, Origin::Device))?;
             let changes = after.changed_from(before);
             if changes.is_empty() {
@@ -227,11 +273,17 @@ impl Family for Air {
             if profile(port, target)? != profiles {
                 return Err(Error::ChangedMeanwhile);
             }
-            for (part, bytes) in report.chunks(25).enumerate() {
-                send(port, target, 0x46, &[part as u8, index], true)?;
-                send(port, target, 0x46, bytes, true)?;
+            recovery::save(&self.instance, index, &original, &report)?;
+            let result = write_block(port, index, &report);
+            if result.is_ok()
+                || (profile(port, target) == Ok(profiles)
+                    && raw_block(port, target, index)
+                        .is_ok_and(|now| recovery::matches_update(&now, &original, &report))
+                    && write_block(port, index, &original).is_ok())
+            {
+                recovery::clear(&self.instance, index);
             }
-            Ok(())
+            result
         })
     }
 }
@@ -277,7 +329,7 @@ mod tests {
         let port = Fake::new(respond);
         let mut profile = vec![0; SIZE];
         profile[..7].copy_from_slice(&[6, 78, 2, 6, 6, 31, 0]);
-        for pair in profile[7..27].chunks_exact_mut(2) {
+        for pair in profile[7..27].as_chunks_mut::<2>().0 {
             pair.copy_from_slice(&400u16.to_le_bytes());
         }
         profile[32] = 255;
@@ -314,6 +366,66 @@ mod tests {
         assert!(sent.iter().all(|p| matches!(p[2], 0x44..=0x46 | 0x4e)));
         assert_eq!(sent.last().unwrap()[5..9], [0, 0, 0, 0xff]);
     }
+    #[test]
+    fn interruption_restores_the_original_or_offers_explicit_recovery() {
+        for again in [false, true] {
+            let mut port = fake();
+            let original = port.0.borrow().features[&2].clone();
+            let family = Air {
+                receiver: false,
+                instance: format!("xp-recovery-{again}"),
+            };
+            let before = family.read(&mut port).unwrap();
+            let mut after = before.clone();
+            assert!(after.set(Setting::DpiStage(1), Value::Number(1200)));
+            {
+                let mut state = port.0.borrow_mut();
+                state.features.insert(9, vec![u8::from(again)]);
+                state.react = Some(|state, p| {
+                    respond(state, p);
+                    if p[2] == 0x44 && state.features.remove(&11).is_some() {
+                        state.features.get_mut(&6).unwrap()[5] = 0;
+                    }
+                    if p[2] == 0x46 && p[3] == 6 && p[4] == 25 && !state.features.contains_key(&10)
+                    {
+                        state.features.insert(10, vec![]);
+                        state.features.insert(11, vec![]);
+                        if state.features[&9][0] == 1 {
+                            state.broken = true;
+                        }
+                    }
+                });
+            }
+            assert!(family.write(&mut port, &before, &after).is_err());
+            if again {
+                port.0.borrow_mut().broken = false;
+                port.0.borrow_mut().features.remove(&11);
+                assert_ne!(port.0.borrow().features[&2], original);
+                let read = family.read(&mut port).unwrap();
+                assert_eq!(read.is_on(Setting::RestoreProfile), Some(false));
+                let mut restore = read.clone();
+                assert!(restore.set(
+                    Setting::RestoreProfile,
+                    ngine_core::device::Value::Toggle(true)
+                ));
+                family.write(&mut port, &read, &restore).unwrap();
+            }
+            assert_eq!(port.0.borrow().features[&2], original);
+        }
+    }
+    #[test]
+    fn polling_never_enters_software_mode() {
+        for receiver in [false, true] {
+            let mut port = fake();
+            let mouse = Air {
+                receiver,
+                instance: "xp-power".into(),
+            };
+            assert_eq!(mouse.battery(&mut port).unwrap().unwrap().percent, 0);
+            assert!(port.sent().iter().all(|p| matches!(p[2], 0 | 0x44)));
+        }
+    }
+
     #[test]
     fn receiver_can_read_zero_percent_but_cannot_write_profile() {
         let mut port = fake();

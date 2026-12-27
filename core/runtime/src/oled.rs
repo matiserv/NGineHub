@@ -1,10 +1,20 @@
 //! Ekrany OLED: strony złożone z elementów oraz dane, które pokazują.
 
+pub mod render;
+
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
 pub type Area = (usize, usize);
+/// Który ekran OLED.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Panel {
+    #[default]
+    Station,
+    Keyboard,
+}
+
 pub const STATION: Area = (128, 64);
 pub const KEYBOARD: Area = (128, 40);
 /// Pasma widma dźwięku.
@@ -393,7 +403,7 @@ impl Source {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SpectrumStyle {
     Bars,
@@ -434,7 +444,7 @@ pub enum Tone {
     Edges,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Symbol {
     Headphones,
@@ -721,7 +731,7 @@ impl Page {
         if !chat && !time {
             return;
         }
-        for row in self.items.chunks_exact_mut(3) {
+        for row in self.items.as_chunks_mut::<3>().0 {
             let (
                 Kind::Text(text),
                 Kind::Bar(source),

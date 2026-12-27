@@ -299,7 +299,9 @@ const PATH_OFFSET: usize = std::mem::offset_of!(CM_NOTIFY_EVENT_DATA, u)
 fn removed_path(data: &[u8]) -> Option<String> {
     let path: Vec<u16> = data
         .get(PATH_OFFSET..)?
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
         .collect();
     let end = path.iter().position(|&n| n == 0)?;

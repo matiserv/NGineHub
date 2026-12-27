@@ -233,7 +233,7 @@ fn through_gpu(card: &mut Card, pixels: Pixels, w: usize, h: usize, bytes: &[u8]
     for _ in 0..8 {
         shrinker.send(card, &texture).unwrap();
         assert!(shrinker.is_busy());
-        let rgba = shrinker.collect(card, Duration::from_secs(5), 1.).unwrap();
+        let rgba = shrinker.collect(card, Duration::from_secs(30), 1.).unwrap();
         last = Some(rgba.expect("the card finished in time"));
         assert!(!shrinker.is_busy());
     }

@@ -42,6 +42,7 @@ mod offset {
     pub const RATE: usize = 21;
     pub const LIFT_OFF: usize = 25;
     pub const SNAPPING: usize = 26;
+    pub const SMOOTHING: usize = 27;
     pub const MOTION_SYNC: usize = 28;
     pub const STAGE_COUNT: usize = 30;
     pub const STAGES: usize = 51;
@@ -84,6 +85,8 @@ pub enum Sensor {
     PurpleFrost,
     /// Druga seria, 3950.
     Second,
+    /// EL1 (3955) uses sensor registers for lift-off and a packed filter.
+    El1,
 }
 
 impl Sensor {
@@ -91,11 +94,19 @@ impl Sensor {
         match self {
             Self::First => DPI_STEP..=26_000,
             Self::PurpleFrost | Self::Second => DPI_STEP..=30_000,
+            Self::El1 => 1..=40_000,
         }
     }
 
     pub(super) const fn heights(self, glass: bool) -> Heights {
         match self {
+            Self::El1 => &[
+                (0xc2, "0.7 mm"),
+                (0xc7, "1 mm"),
+                (0xce, "1.2 mm"),
+                (0xd2, "1.5 mm"),
+                (0xd9, "1.7 mm"),
+            ],
             _ if glass => &[(0, "1 mm"), (1, "2 mm")],
             Self::First | Self::PurpleFrost => &[(0, "0.7 mm"), (1, "1 mm"), (2, "2 mm")],
             Self::Second => &[
@@ -224,7 +235,8 @@ pub struct Endgame(pub Sensor);
 impl Endgame {
     fn describe(&self, report: &Report) -> Settings {
         let sensor = self.0;
-        let glass = sensor != Sensor::First && report[offset::GLASS] != 0;
+        let glass =
+            matches!(sensor, Sensor::Second | Sensor::PurpleFrost) && report[offset::GLASS] != 0;
         let count = report[offset::STAGE_COUNT];
         let height = report[offset::LIFT_OFF].into();
         let mut settings = sheet(None)
@@ -244,9 +256,67 @@ impl Endgame {
                 Setting::MotionSync,
                 Input::Toggle(report[offset::MOTION_SYNC] != 0),
             );
+        let smoothing = report[offset::SMOOTHING];
+        if matches!(sensor, Sensor::Second | Sensor::El1) {
+            let angle = report[128] as i8;
+            if angle != i8::MIN {
+                settings = settings.with(
+                    Setting::SensorAngle,
+                    Input::range(
+                        (i16::from(angle) + 127) as u32,
+                        0..=254,
+                        1,
+                        Unit::Degrees { zero: 127 },
+                    ),
+                );
+            }
+            if report[129] <= 1 {
+                settings = settings.with(Setting::MaxSensorFps, Input::Toggle(report[129] != 0));
+            }
+        }
+        if sensor == Sensor::El1 {
+            let timing = Choice::list(&[
+                (0, t!("aim.default")),
+                (1, t!("aim.medium_time")),
+                (2, t!("aim.force_off")),
+                (3, t!("aim.short_time")),
+            ]);
+            settings = settings.with(
+                Setting::CpiDownshift,
+                Input::choice(((smoothing >> 2) & 3).into(), &timing),
+            );
+            let modes = Choice::list(&[
+                (0, t!("aim.off")),
+                (1, t!("aim.on")),
+                (2, t!("aim.force_off")),
+            ]);
+            settings = settings.with(
+                Setting::RippleControl,
+                Input::choice((smoothing & 3).into(), &modes),
+            );
+        } else if smoothing <= 1 {
+            settings = settings.with(Setting::RippleControl, Input::Toggle(smoothing == 1));
+        }
+        let step = match sensor {
+            Sensor::El1 => 1,
+            Sensor::Second => 10,
+            _ => DPI_STEP,
+        };
         for (index, number) in (0..STAGES).zip(1..) {
-            let dpi = mouse::dpi(stage(report, index).into(), sensor.dpi(), DPI_STEP);
-            settings = settings.with(Setting::DpiStage(number), dpi);
+            let start = offset::STAGES + index * STAGE;
+            let dpi = |at: usize| {
+                mouse::dpi(
+                    u16::from_le_bytes([report[at], report[at + 1]]).into(),
+                    sensor.dpi(),
+                    step,
+                )
+            };
+            settings = settings
+                .with(Setting::DpiStage(number), dpi(start + 1))
+                .with(Setting::DpiStageVertical(number), dpi(start + 3));
+            if report[start] == 0 {
+                settings.linked_axes.push(number);
+            }
         }
         // W trybie do szklanych podkładek częstotliwość wybiera sama mysz.
         if !glass {
@@ -272,15 +342,32 @@ impl Endgame {
     }
 
     fn apply(&self, report: &mut Report, before: &Settings, after: &Settings) -> Result<(), Error> {
-        for setting in after.changed_from(before) {
+        for setting in super::verified_edits(&self.describe(report), before, after)? {
             let number = after.number(setting).unwrap_or_default();
             match setting {
                 Setting::DpiStageCount => report[offset::STAGE_COUNT] = number as u8,
-                Setting::DpiStage(stage) => {
+                Setting::DpiStage(stage) | Setting::DpiStageVertical(stage) => {
                     let at = offset::STAGES + STAGE * (usize::from(stage) - 1);
-                    let [low, high] = (number as u16).to_le_bytes();
-                    // Zero na początku oznacza tę samą czułość w obu osiach.
-                    report[at..at + STAGE].copy_from_slice(&[0, low, high, low, high]);
+                    let start = at
+                        + if matches!(setting, Setting::DpiStageVertical(_)) {
+                            3
+                        } else {
+                            1
+                        };
+                    report[start..start + 2].copy_from_slice(&(number as u16).to_le_bytes());
+                    report[at] = u8::from(report[at + 1..at + 3] != report[at + 3..at + 5]);
+                }
+                Setting::SensorAngle => report[128] = (number as i16 - 127) as i8 as u8,
+                Setting::MaxSensorFps => report[129] = u8::from(after.is_on(setting) == Some(true)),
+                Setting::CpiDownshift => {
+                    report[offset::SMOOTHING] =
+                        (report[offset::SMOOTHING] & !0x0c) | (number as u8) << 2
+                }
+                Setting::RippleControl if self.0 == Sensor::El1 => {
+                    report[offset::SMOOTHING] = (report[offset::SMOOTHING] & !3) | number as u8;
+                }
+                Setting::RippleControl => {
+                    report[offset::SMOOTHING] = u8::from(after.is_on(setting) == Some(true))
                 }
                 Setting::LiftOff => report[offset::LIFT_OFF] = number as u8,
                 Setting::AngleSnapping => {
@@ -458,6 +545,25 @@ mod tests {
             Some(0x01ff_0000)
         );
         assert_eq!(settings.notice, None);
+    }
+
+    #[test]
+    fn el1_uses_register_heights_and_preserves_filter_timers_and_split_axes() {
+        let mut mouse = FakeMouse::new();
+        mouse.config[offset::GLASS] = 1;
+        mouse.config[offset::LIFT_OFF] = 0xc2;
+        mouse.config[offset::SMOOTHING] = 0xbc;
+        mouse.config[offset::STAGES] = 1;
+        let edits = [
+            (Setting::LiftOff, Value::Number(0xd9)),
+            (Setting::DpiStage(1), Value::Number(39991)),
+            (Setting::RippleControl, Value::Number(2)),
+        ];
+        let now = change(&Endgame(Sensor::El1), &mut mouse, &edits).unwrap();
+        assert_eq!(mouse.config[offset::SMOOTHING], 0xbe);
+        assert_eq!(now.number(Setting::PollingRate), Some(1000));
+        assert_eq!(now.number(Setting::DpiStageVertical(1)), Some(400));
+        assert_eq!(now.number(Setting::LiftOff), Some(0xd9));
     }
 
     #[test]

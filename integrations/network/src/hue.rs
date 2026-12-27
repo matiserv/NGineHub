@@ -67,8 +67,8 @@ pub enum PairError {
 }
 
 /// Mostki w sieci lokalnej. Trwa około 2,5 sekundy.
-pub fn discover() -> Vec<Found> {
-    known(mdns::browse("_hue._tcp.local"))
+pub fn discover() -> io::Result<Vec<Found>> {
+    mdns::browse("_hue._tcp.local").map(known)
 }
 
 fn known(services: Vec<mdns::Service>) -> Vec<Found> {

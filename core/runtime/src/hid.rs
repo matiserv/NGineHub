@@ -46,6 +46,14 @@ use hidapi::HidApi;
 pub use hidapi::{DeviceInfo, HidError, HidResult, MAX_REPORT_DESCRIPTOR_SIZE};
 pub use survey::{Interface, Shape, describe, survey};
 
+/// Opis raportów jednej wybranej kolekcji bez skanowania pozostałych
+/// urządzeń. Nadawca nadal otwiera uchwyt dla konkretnego egzemplarza.
+pub fn report_shape(path: &str) -> Option<Shape> {
+    let instance = usb_instance_for_hid(path)?;
+    let _hold = lent::enter(&instance).ok()?;
+    shape(path)
+}
+
 /// Jeden kontekst na proces. Nie przełączamy globalnego trybu wykrywania
 /// hidapi po starcie innej integracji. Transmisja nie blokuje tej sekcji.
 pub(crate) fn with_api<T>(

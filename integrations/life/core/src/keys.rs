@@ -132,43 +132,7 @@ pub const KEYS: [Key; 106] = [
     key(50, 0, "ISO #", 22.0, 5, 1.0),
 ];
 
-/// F13–F24 nie istnieją na klawiaturze, więc dobrze łączą przycisk myszy
-/// z makrem.
-pub const EXTRA: std::ops::RangeInclusive<u16> = 13..=24;
-
-pub fn extra_vk(n: u16) -> u16 {
-    0x6f + n
-}
-
-pub fn extra_hid(n: u16) -> u8 {
-    (91 + n) as u8
-}
-
-pub fn vk_name(vk: u16) -> String {
-    if let Some(n) = EXTRA.clone().find(|n| extra_vk(*n) == vk) {
-        return format!("F{n}");
-    }
-    KEYS.iter().find(|k| k.vk == vk && vk != 0).map_or_else(
-        || ngine_core::t!("life.keys.vk"),
-        |k| ngine_core::i18n::label(k.name).to_string(),
-    )
-}
-
-/// Kod HID klawisza o tym kodzie Windows.
-pub fn hid(vk: u16) -> Option<u8> {
-    let extra = EXTRA.clone().find(|n| extra_vk(*n) == vk).map(extra_hid);
-    extra.or_else(|| KEYS.iter().find(|k| k.vk == vk && vk != 0).map(|k| k.hid))
-}
-
-pub fn hid_name(hid: u8) -> String {
-    if let Some(n) = EXTRA.clone().find(|n| extra_hid(*n) == hid) {
-        return format!("F{n}");
-    }
-    KEYS.iter().find(|k| k.hid == hid).map_or_else(
-        || ngine_core::t!("life.keys.hid"),
-        |k| ngine_core::i18n::label(k.name).to_string(),
-    )
-}
+pub use ngine_core::keys::{EXTRA, extra_hid, extra_vk, hid, hid_name, vk_name};
 
 #[cfg(test)]
 mod tests {

@@ -50,6 +50,7 @@ impl Link<'_> {
             return Err(Error::OtherModel);
         }
         match self.exchange(&data.to_vec(), 2, REPLY_TIME)? {
+            Answer::Accepted(reply) if reply[4..6] == REFUSED => Err(Error::NotConfirmed),
             Answer::Accepted(reply) => Ok(reply),
             Answer::Refused => Err(Error::NotConfirmed),
             Answer::Silence => Err(self.no_answer()),

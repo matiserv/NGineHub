@@ -69,6 +69,8 @@ pub(super) fn follow(area: Area, primary: Option<&str>) -> Option<Worker> {
         .name("SteelSeries secondary OLED".into())
         .spawn(move || {
             let mut active = BTreeMap::<String, Panel>::new();
+            let mut retry = BTreeMap::<String, Instant>::new();
+            let mut resumed = ngine_core::lights::watch::resume_revision();
             let mut devices = Vec::new();
             let mut scan = Instant::now();
             loop {
@@ -84,42 +86,69 @@ pub(super) fn follow(area: Area, primary: Option<&str>) -> Option<Worker> {
                     .map(|(id, d)| (id, d.clone()))
                     .collect();
                     active.retain(|id, p| devices.iter().any(|(i, f)| i == id && f.pid == p.pid));
+                    retry.retain(|id, _| devices.iter().any(|(i, _)| i == id));
                     scan = Instant::now() + Duration::from_secs(1);
                 }
+                let revision = ngine_core::lights::watch::resume_revision();
+                if resumed != revision {
+                    resumed = revision;
+                    retry.clear();
+                    for panel in active.values_mut() {
+                        panel.last = None;
+                    }
+                }
                 for (id, device) in &devices {
-                    let layout = screen::load(&screens::id(id));
-                    if !layout.enabled {
-                        active.remove(id);
+                    if retry.get(id).is_some_and(|at| Instant::now() < *at) {
                         continue;
                     }
-                    if !active.contains_key(id) {
-                        let Some(handle) = open_one(device, id) else {
-                            continue;
-                        };
-                        active.insert(
-                            id.clone(),
-                            Panel {
-                                device: handle,
-                                pid: device.pid,
-                                last: None,
-                                renderer: Renderer::default(),
-                            },
-                        );
-                    }
-                    let Some(panel) = active.get_mut(id) else {
-                        continue;
-                    };
-                    let image = panel.renderer.render(&layout, screens::display(area));
-                    let Some(frame) = crate::display::bitmap(area, image) else {
-                        continue;
-                    };
-                    if panel.last.as_ref() != Some(&frame) {
-                        if panel.write(Some(&frame)).is_err() {
-                            panel.last = None;
+                    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        let layout = screen::load(&screens::id(id));
+                        if !layout.enabled {
                             active.remove(id);
-                        } else {
-                            panel.last = Some(frame);
+                            return true;
                         }
+                        if !active.contains_key(id) {
+                            let Some(handle) = open_one(device, id) else {
+                                return false;
+                            };
+                            active.insert(
+                                id.clone(),
+                                Panel {
+                                    device: handle,
+                                    pid: device.pid,
+                                    last: None,
+                                    renderer: Renderer::default(),
+                                },
+                            );
+                        }
+                        let Some(panel) = active.get_mut(id) else {
+                            return false;
+                        };
+                        let image = panel.renderer.render(&layout, screens::display(area));
+                        let Some(frame) = crate::display::bitmap(area, image) else {
+                            return false;
+                        };
+                        if panel.last.as_ref() != Some(&frame) {
+                            if panel.write(Some(&frame)).is_err() {
+                                panel.last = None;
+                                return false;
+                            } else {
+                                panel.last = Some(frame);
+                            }
+                        }
+                        true
+                    }));
+                    if !matches!(result, Ok(true)) {
+                        if result.is_err() {
+                            ngine_core::trace::error(
+                                "SteelSeries OLED",
+                                "Recovered from a failed frame",
+                            );
+                        }
+                        active.remove(id);
+                        retry.insert(id.clone(), Instant::now() + Duration::from_secs(2));
+                    } else {
+                        retry.remove(id);
                     }
                 }
                 if !matches!(rx.recv_timeout(PERIOD), Err(RecvTimeoutError::Timeout)) {

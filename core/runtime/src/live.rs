@@ -57,7 +57,7 @@ mod win {
     };
     use windows::core::HSTRING;
 
-    pub(super) struct Section {
+    pub(crate) struct Section {
         handle: HANDLE,
         view: MEMORY_MAPPED_VIEW_ADDRESS,
         owner: Option<OwnedHandle>,
@@ -118,7 +118,7 @@ mod win {
             })
         }
 
-        pub(super) fn create(key: &str) -> Option<Self> {
+        pub(crate) fn create(key: &str) -> Option<Self> {
             let name = Self::name(key);
             // Czytelnik może nadal trzymać mapę poprzedniego nadawcy.
             // Tylko nadawca utrzymuje osobny, nazwany obiekt właściciela.
@@ -149,7 +149,7 @@ mod win {
             Some(section)
         }
 
-        pub(super) fn open(key: &str) -> Option<Self> {
+        pub(crate) fn open(key: &str) -> Option<Self> {
             let name = Self::name(key);
             // SAFETY: jak wyżej.
             let handle = unsafe { OpenFileMappingW(FILE_MAP_READ.0, false, &name) };
@@ -166,13 +166,20 @@ mod win {
             Some(section)
         }
 
-        pub(super) fn words(&self) -> &[AtomicU32] {
+        pub(crate) fn words(&self) -> &[AtomicU32] {
             // SAFETY: widok jest wyrównany do strony i ma WORDS słów, a obie
             // strony korzystają z nich tylko atomowo.
             unsafe { std::slice::from_raw_parts(self.view.Value.cast(), WORDS) }
         }
     }
 }
+
+// Shared memory transport. Telemetry uses a separate key namespace and
+// payload, with the same single-writer / live-owner contract as RGB.
+#[cfg(target_os = "linux")]
+pub(crate) use linux::Section as SharedSection;
+#[cfg(windows)]
+pub(crate) use win::Section as SharedSection;
 
 #[cfg(any(windows, target_os = "linux"))]
 mod memory {

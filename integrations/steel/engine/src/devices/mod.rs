@@ -459,6 +459,30 @@ impl Wire for Line<'_> {
         Ok((read > 0).then(|| buffer[..read].to_vec()))
     }
 
+    fn apex_channel(&self, pid: u16) -> bool {
+        let Ok(info) = self.device.get_device_info() else {
+            return false;
+        };
+        let Ok(path) = info.path().to_str() else {
+            return false;
+        };
+        matches!(pid, 0x1628 | 0x1642)
+            && info.vendor_id() == VENDOR
+            && info.product_id() == pid
+            && info.usage_page() == 0xffc0
+            && info.usage() == 1
+            && hid::feature_length(path) == Some(645)
+            && hid::output_length(path) == Some(65)
+    }
+    fn apex_reply(&mut self) -> Result<Vec<u8>, Error> {
+        let mut bytes = vec![0; 645];
+        let n = self
+            .device
+            .get_feature_report(&mut bytes)
+            .map_err(|_| Error::UnexpectedReply)?;
+        bytes.truncate(n);
+        Ok(bytes)
+    }
     fn release(&self) -> u16 {
         let info = self.device.get_device_info();
         info.map_or(0, |info| info.release_number())
@@ -488,7 +512,10 @@ impl Question {
 
     /// Czy odpowiedź może zmienić pamięć urządzenia.
     fn writes(&self) -> bool {
-        matches!(self.request.action, Action::Write { .. })
+        matches!(
+            self.request.action,
+            Action::Write { .. } | Action::ApexLive { .. }
+        )
     }
 
     fn answer(self, line: &mut Line) {

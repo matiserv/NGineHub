@@ -31,18 +31,15 @@ fn brands() -> Vec<Brand> {
         brand("Razer", razer::catalogue()),
         brand("Genesis", genesis::catalogue()),
         brand("Dark Project", dark::catalogue()),
-        brand("Nubi", nubi::catalogue()),
+        brand("Nubi and AJAZZ", nubi::catalogue()),
         brand("Corsair", corsair::catalogue()),
         brand("Wooting", wooting::catalogue()),
-        brand("QMK, VIA and Vial", via::catalogue()),
+        brand("QMK, VIA, Vial and other keyboards", via::catalogue()),
         brand("ROCCAT and Turtle Beach", roccat::catalogue()),
         brand("Endorfy and SPC Gear", endorfy::catalogue()),
         brand("Cooler Master", coolermaster::catalogue()),
         brand("MSI", msi::catalogue()),
-        brand(
-            "Lamzu, Pulsar, Endgame Gear, Glorious, VXE and Zaopin",
-            aim::catalogue(),
-        ),
+        brand("AimNGine (multi-brand mice)", aim::catalogue()),
         brand("Network lighting", network::catalogue()),
         Brand {
             note: "Also covers ASUS graphics cards, USB Aura motherboards, coolers, stands and \
@@ -71,7 +68,7 @@ Find your device under its brand to see how far testing has gone.
 - **Expected to work** means the integration follows a documented protocol and still needs a hardware test. Support may cover only lighting or battery readings.
 - **Detection only** means the integration knows the name and has no model-specific controls.
 
-Ratings group models by name. Check [connection and feature limits](docs/v0.4.2.md) for individual USB variants. Generic Windows audio controls, Dynamic Lighting and global macros alone do not raise a rating.
+The table counts distinct catalogue names under each brand and shows the strongest rating per name. A kit, a receiver and separate editions can each have an entry. Each bullet is one name, even when it contains commas. The USB appendix lists only variants with explicit IDs and rates them separately. An ID can be shared or require a firmware, interface or product check. Check [connection and feature limits](docs/v0.4.3.md) for individual USB variants. Generic Windows audio controls, Dynamic Lighting and global macros alone do not raise a rating.
 
 Own a device on this list? [Tell us what works](https://github.com/matiserv/NGineHub/issues/new/choose). See the [integration notes](docs/) for model-specific limits.
 ";
@@ -119,6 +116,37 @@ fn document() -> String {
             write!(text, "\n{}\n", brand.note).unwrap();
         }
     }
+    let mut variants = BTreeMap::new();
+    for brand in &brands {
+        for model in &brand.models {
+            if let Some((vid, pid)) = model.usb {
+                let key = (brand.name, &model.name, vid, pid);
+                variants
+                    .entry(key)
+                    .or_insert_with(std::collections::BTreeSet::new)
+                    .insert(model.support);
+            }
+        }
+    }
+    writeln!(text,"\n## USB variants\n\n{} distinct brand, name and VID/PID combinations. These overlap the model counts above. Integrations with dynamic routes or no exported USB IDs are omitted. Multiple ratings for one ID denote different variants.\n",variants.len()).unwrap();
+    text += "| Integration | Name | VID:PID | Rating |\n| --- | --- | --- | --- |\n";
+    for ((brand, name, vid, pid), states) in variants {
+        let labels = states
+            .into_iter()
+            .map(|state| match state {
+                Support::Checked => "Tested",
+                Support::Expected => "Expected",
+                Support::Recognised => "Detection only",
+            })
+            .collect::<Vec<_>>()
+            .join(" / ");
+        writeln!(
+            text,
+            "| {brand} | {} | {vid:04X}:{pid:04X} | {labels} |",
+            name.replace('|', "\\|")
+        )
+        .unwrap();
+    }
     text
 }
 
@@ -153,7 +181,12 @@ fn section(title: &str, brand: &str, models: &Models, support: Support) -> Strin
             .filter(|(_, model)| **model == (kind, support));
         let names: Vec<_> = of_kind.map(|(name, _)| short(name)).collect();
         if !names.is_empty() {
-            writeln!(text, "- {}: {}", plural(kind), names.join(", ")).unwrap();
+            writeln!(text, "**{}**\n", plural(kind)).unwrap();
+            for name in names {
+                assert!(!name.trim().is_empty() && !name.contains('\n'));
+                writeln!(text, "- {name}").unwrap();
+            }
+            text.push('\n');
         }
     }
     if text.is_empty() {
@@ -190,4 +223,38 @@ fn checked_md_matches_the_models_in_code() {
         actual.replace("\r\n", "\n") == expected,
         "checked.md nie zgadza się z kodem. Uruchom test z UPDATE_CHECKED=1."
     );
+}
+
+#[test]
+fn one_bullet_per_catalogue_name_matches_every_table_count() {
+    let doc = document();
+    for brand in brands() {
+        let section = doc
+            .split_once(&format!("\n## {}\n", brand.name))
+            .unwrap()
+            .1
+            .split("\n## ")
+            .next()
+            .unwrap();
+        let models = without_repeats(&brand.models);
+        for (rating, heading) in [
+            (Support::Expected, "Expected to work"),
+            (Support::Checked, "Tested on hardware"),
+            (Support::Recognised, "Detection only"),
+        ] {
+            let lines = section
+                .split_once(&format!("### {heading}\n"))
+                .map_or("", |(_, rest)| rest.split("\n### ").next().unwrap());
+            let actual = lines
+                .lines()
+                .filter(|l| l.starts_with("- ") && !l.starts_with("- Mystic Light board IDs:"))
+                .count();
+            assert_eq!(
+                actual,
+                models.values().filter(|(_, r)| *r == rating).count(),
+                "{} {heading}",
+                brand.name
+            );
+        }
+    }
 }

@@ -1,6 +1,7 @@
 {
-  "wooting.summary": "Klawiatury Wooting: kolory każdego klawisza, wspólne efekty świetlne i przełączanie profili. Punkt zadziałania i Rapid Trigger ustawisz w Wootility.",
+  "wooting.note.apply": "Zastosowanie zmian zapisuje ustawienia profilu w klawiaturze. Filtr drgań dotyczy wszystkich profili.",
+  "wooting.summary": "Podświetlenie poszczególnych klawiszy, profile i ustawienia przełączników Wooting na zgodnym firmware ARM.",
   "wooting.note.wootility": "Zamknij Wootility, żeby program mógł sterować światłami i profilami klawiatury.",
-  "wooting.note.settings": "Punkt zadziałania, Rapid Trigger i klawisze ustawisz w Wootility. Wybrany tu profil działa do odłączenia klawiatury.",
+  "wooting.note.settings": "Wybrany profil działa do odłączenia klawiatury. Ustawienia przełączników zależą od wersji firmware.",
   "wooting.note.old_firmware": "Oprogramowanie 1.x obsługuje podświetlenie klawiszy i wybór jednego z czterech profili. Próg aktywacji cyfrowej jest podany w skali 0–255. Profile edytujesz w Wootility."
 }

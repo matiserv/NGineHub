@@ -40,6 +40,7 @@ use protocols::{
 };
 
 pub const INTEGRATION: Integration = Integration {
+    catalogue,
     id: "dark",
     name: "DarkNGine",
     vendor: "Dark Project",
@@ -60,7 +61,7 @@ pub const INTEGRATION: Integration = Integration {
             .collect()
     },
     mount: |tab, _, cx| {
-        let editor = diagnostics::editor(cx);
+        let editor = ngine_ui::extras::rgb_check(diagnostics::CHECK, cx);
         device_panel::mount_with(&INTEGRATION, connected, tab, vec![editor], cx)
     },
     startup: None,
@@ -92,7 +93,17 @@ pub fn usb_models() -> impl Iterator<Item = ngine_ui::catalogue::UsbModel> {
     let mice = mice::MICE
         .iter()
         .filter(|m| !m.models.is_empty())
-        .map(|m| UsbModel::new(m.vid, m.pid));
+        .flat_map(|m| {
+            let usb = UsbModel::new(m.vid, m.pid);
+            if matches!((m.vid, m.pid), (0x25a7, 0xfa7b | 0xfa7c)) {
+                vec![
+                    usb.matching(Qualifier::ProductContains("dark project")),
+                    usb.matching(Qualifier::ProductContains("ME4")),
+                ]
+            } else {
+                vec![usb]
+            }
+        });
     let vial = UsbModel::new(TERRA_WITH_VIAL.0, TERRA_WITH_VIAL.1)
         .matching(Qualifier::SerialContains(qmk::SERIAL_MARK));
     keyboards.chain(older).chain(mice).chain([vial])
@@ -106,13 +117,19 @@ pub fn catalogue() -> Vec<Listed> {
         .map(|keyboard| {
             let has_settings =
                 !matches!(&keyboard, Keyboard::Older(model) if model.kind == Kind::RecognisedOnly);
-            Listed::unchecked(DeviceKind::Keyboard, keyboard.name(), has_settings)
+            let (vid, pid) = match &keyboard {
+                Keyboard::Older(m) => (m.vid, m.pid),
+                Keyboard::Sonix(m) => (m.vid, m.pid),
+                Keyboard::Vial => TERRA_WITH_VIAL,
+            };
+            Listed::unchecked(DeviceKind::Keyboard, keyboard.name(), has_settings).usb(vid, pid)
         });
     // Odbiornik może należeć do kilku modeli, a kabel tylko do jednego.
     let cables = mice::MICE.iter().filter(|mouse| mouse.link == Link::Cable);
     let mice = cables.map(|mouse| {
         let name = format!("Dark Project {}", mouse.name);
         Listed::unchecked(DeviceKind::Mouse, name, !mouse.models.is_empty())
+            .usb(mouse.vid, mouse.pid)
     });
     keyboards.chain(mice).collect()
 }
@@ -426,7 +443,11 @@ fn connected() -> Vec<Device> {
 }
 
 fn devices(batteries: bool) -> Vec<Device> {
-    recognise(HardwareSnapshot::default().usb_descriptions())
+    let scan = HardwareSnapshot::default();
+    if !batteries {
+        diagnostics::remember(scan.usb_descriptions());
+    }
+    recognise(scan.usb_descriptions())
         .iter()
         .filter(|device| {
             !batteries

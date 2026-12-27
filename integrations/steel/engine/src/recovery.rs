@@ -31,7 +31,10 @@ pub struct Guard {
 }
 impl Guard {
     pub fn begin() -> io::Result<Self> {
-        let lock = lock()?;
+        let lock = wait_for_owner(lock, || {
+            std::thread::sleep(std::time::Duration::from_millis(100))
+        })
+        .ok_or(io::ErrorKind::WouldBlock)?;
         let child = Command::new(std::env::current_exe()?)
             .arg("--audio-recovery-pipe")
             .creation_flags(0x08000000)

@@ -31,8 +31,8 @@ pub enum Lights {
 }
 
 pub struct Model {
-    vid: u16,
-    pid: u16,
+    pub(crate) vid: u16,
+    pub(crate) pid: u16,
     name: &'static str,
     pub lights: Lights,
 }

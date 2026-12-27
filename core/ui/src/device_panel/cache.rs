@@ -1,7 +1,8 @@
 //! Podgląd ostatniego udanego odczytu w tym uruchomieniu programu.
-//! Nie przechowujemy uchwytów HID, widoków ani edytowanych ustawień.
+//! Szkic ma osobny slot w pamięci. Nigdy nie służy jako odczyt ani podstawa
+//! zapisu. Nie przechowujemy uchwytów HID ani widoków.
 
-use super::{Device, DeviceKind, Range};
+use super::{Device, DeviceKind, Range, recovery::Proposal};
 use crate::{DetectedDevice, Inventory};
 use gpui::{App, BorrowAppContext};
 use ngine_core::{
@@ -65,11 +66,18 @@ impl Session {
 
     fn scanned(&mut self, inventory: &Inventory) {
         if inventory.scanned && !inventory.scanning {
-            self.entries.retain(|(key, _)| {
-                inventory
+            self.entries.retain(|(key, entry)| {
+                if inventory
                     .reports
                     .iter()
                     .any(|report| key.identifies(report.entry.id, &report.device))
+                {
+                    return true;
+                }
+                // Invalidate in-flight reads. A detached draft still needs
+                // a fresh connection, matching bank and explicit approval.
+                entry.finish(entry.begin(), None);
+                entry.proposal.borrow().is_some()
             });
         }
     }
@@ -107,6 +115,7 @@ pub(super) enum Section {
 #[derive(Default)]
 pub(super) struct Entry {
     last: RefCell<Option<Rc<Settings>>>,
+    proposal: RefCell<Option<Proposal>>,
     request: Cell<u64>,
     width: Cell<Option<(Range, f32)>>,
     // The slot belongs to a physical device. Store the editor ID rather than
@@ -115,6 +124,18 @@ pub(super) struct Entry {
 }
 
 impl Entry {
+    pub fn remember(&self, proposal: Option<Proposal>) {
+        self.proposal.replace(proposal);
+    }
+
+    pub fn proposal(&self) -> Option<Proposal> {
+        self.proposal.borrow().clone()
+    }
+
+    pub fn current(&self, request: u64) -> bool {
+        self.request.get() == request
+    }
+
     pub fn preview(&self) -> Option<Rc<Settings>> {
         self.last.borrow().clone()
     }
@@ -262,6 +283,43 @@ mod tests {
         entry.finish(entry.begin(), None);
         entry.finish(old, Some(reading(800)));
         assert!(entry.preview().is_none());
+    }
+
+    #[test]
+    fn detached_draft_is_not_a_preview_and_only_returns_to_its_original_device() {
+        let mut session = Session::default();
+        let entry = session.open(mouse());
+        entry.finish(entry.begin(), Some(reading(800)));
+        entry.remember(Some(Proposal {
+            before: reading(800),
+            edited: reading(1200),
+        }));
+        let old = entry.begin();
+        session.scanned(&Inventory {
+            scanned: true,
+            ..Inventory::default()
+        });
+        entry.finish(old, Some(reading(800)));
+        assert!(!entry.current(old));
+        let twin = session.open(Key {
+            instance: "usb-b".into(),
+            ..mouse()
+        });
+        assert!(twin.proposal().is_none());
+        let different = session.open(Key {
+            model: "different".into(),
+            ..mouse()
+        });
+        assert!(different.proposal().is_none());
+        let reopened = session.open(mouse());
+        assert!(reopened.preview().is_none());
+        assert_eq!(reopened.proposal().unwrap().edited, reading(1200));
+        let absent = || Key {
+            instance: String::new(),
+            ..mouse()
+        };
+        session.open(absent()).remember(reopened.proposal());
+        assert!(session.open(absent()).proposal().is_none());
     }
 
     #[test]

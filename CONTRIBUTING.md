@@ -2,6 +2,12 @@
 
 For a new device, identify the exact model and connection type. Document which features you tested on physical hardware and which still need verification. See the [device catalogue](checked.md) and the [integration SDK](sdk/README.md).
 
+## UI ownership
+
+> Wszystkie komponenty UI, zarówno podstawowe, jak i złożone, muszą należeć do wspólnej warstwy interfejsu. Integracje dostarczają dane, możliwości sprzętowe i składają widoki ze wspólnych komponentów. Jeśli brakuje komponentu, należy dodać go do core, zamiast implementować go wewnątrz integracji. Zasada obowiązuje wszystkie moduły NGineHub, bez wyjątków.
+
+All UI components live in core. Compose the same components in every integration, including standalone entry points. Add a reusable component to core when the existing set cannot represent a feature. See the [UI architecture](docs/ui-architecture.md) and [integration guide](docs/integrations.md). Run `python scripts/check_ui_architecture.py` and `python -m unittest discover -s scripts -p "test_ui_architecture.py"` before submitting.
+
 ## Work from a problem report
 
 A [problem report](docs/diagnostics.md) from the app should be enough to start without asking its author anything.

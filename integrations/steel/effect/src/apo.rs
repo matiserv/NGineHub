@@ -190,7 +190,7 @@ struct Work {
 }
 
 enum Job {
-    Channels(Equalizer),
+    Channels(Box<Equalizer>),
     /// `None`, gdy nie ma pamięci wspólnej albo mikrofon nie ma 48 kHz.
     Voice(Option<Exchange>),
 }
@@ -432,9 +432,8 @@ unsafe extern "system" fn inner_release(this: *mut c_void) -> u32 {
 
 fn leave(state: &mut State) {
     if let (Some(share), Some(work)) = (&state.share, state.work.take())
-        && let Job::Channels(Equalizer {
-            seat: Some(seat), ..
-        }) = work.job
+        && let Job::Channels(eq) = work.job
+        && let Some(seat) = eq.seat
     {
         share.release(seat);
     }
@@ -735,7 +734,9 @@ unsafe extern "system" fn lock(
             input,
             output,
             job: match effect.source.role {
-                Role::Channels => Job::Channels(Equalizer::new(state.share.as_ref(), output)),
+                Role::Channels => {
+                    Job::Channels(Box::new(Equalizer::new(state.share.as_ref(), output)))
+                }
                 Role::Voice => Job::Voice(
                     (output.rate == voice::RATE)
                         .then(|| Exchange::join(&effect.source.line))

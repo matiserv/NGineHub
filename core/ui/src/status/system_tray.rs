@@ -1,14 +1,8 @@
 use super::*;
 use crate::tray;
 use gpui::QuitMode;
-use ngine_core::{
-    alerts::TrayStyle,
-    badge::{self, Badge},
-};
-use tray_icon::{
-    TrayIcon, TrayIconBuilder,
-    menu::{Menu, MenuItem, PredefinedMenuItem},
-};
+use ngine_core::{alerts::TrayStyle, badge::Badge};
+use tray::{Action, Menu, Tray};
 
 /// Ikony i tryb zamykania według ustawień.
 pub(super) fn apply(cx: &mut App) {
@@ -19,7 +13,7 @@ pub(super) fn apply(cx: &mut App) {
     }
     // The macro tray already provides Open, Settings and Quit plus Pause/Resume.
     let macros = crate::bindings::has_hub_tray(cx);
-    let background = status.preferences.background && !macros;
+    let background = (status.preferences.background || status.module_host) && !macros;
     let style = status.preferences.tray;
     let nav = cx.global::<Navigation>().clone();
     let status = cx.global_mut::<Status>();
@@ -50,42 +44,23 @@ pub(super) fn apply(cx: &mut App) {
 struct Icon {
     key: String,
     look: (TrayStyle, u8, bool, String),
-    icon: TrayIcon,
+    icon: Tray,
 }
 
 pub(super) struct Icons {
     _listener: tray::Listener,
-    hub: Option<TrayIcon>,
+    hub: Option<Tray>,
     batteries: Vec<Icon>,
 }
 
 const ID: &str = "hub";
 
-fn build(tip: &str, picture: tray_icon::Icon) -> anyhow::Result<TrayIcon> {
-    let item =
-        |action: &str, text: &str| MenuItem::with_id(format!("{ID}/{action}"), text, true, None);
-    let menu = Menu::new();
-    menu.append_items(&[
-        &item("open", t!("alerts.tray.open")),
-        &item("settings", t!("hub.settings")),
-        &PredefinedMenuItem::separator(),
-        &item("quit", t!("alerts.tray.quit")),
-    ])?;
-    Ok(TrayIconBuilder::new()
-        .with_id(ID)
-        .with_menu(Box::new(menu))
-        .with_menu_on_left_click(false)
-        .with_icon(picture)
-        .with_tooltip(tip)
-        .build()?)
-}
-
 impl Icons {
     fn new(nav: Navigation) -> Self {
         let listener = tray::listen(ID, move |action| match action {
-            "open" => nav.home(),
-            "settings" => nav.settings(),
-            "quit" => nav.quit(),
+            Action::Open => nav.home(),
+            Action::Settings => nav.settings(),
+            Action::Quit => nav.quit(),
             _ => {}
         });
         Self {
@@ -99,8 +74,12 @@ impl Icons {
         if !hub {
             self.hub = None;
         } else if self.hub.is_none() {
-            let picture = tray::icon(Badge::Hub, true, false)?;
-            self.hub = Some(build("NGineHub", picture)?);
+            self.hub = Some(Tray::new(
+                ID,
+                Menu::Hub,
+                "NGineHub",
+                tray::Icon::active(Badge::Hub),
+            )?);
         }
         let all = if style == TrayStyle::Off { &[] } else { all };
         self.batteries
@@ -113,18 +92,19 @@ impl Icons {
                 continue;
             }
             let digits = style == TrayStyle::Percent;
-            let picture = tray::picture(|size| {
-                badge::battery(size, shown.battery.percent, charging, digits)
-            })?;
+            let picture = tray::Icon::Battery {
+                percent: shown.battery.percent,
+                charging,
+                digits,
+            };
             match old {
                 Some(icon) => {
-                    icon.icon.set_icon(Some(picture))?;
-                    icon.icon.set_tooltip(Some(&look.3))?;
+                    icon.icon.update(&look.3, picture)?;
                     icon.look = look;
                 }
                 None => self.batteries.push(Icon {
                     key: shown.key.clone(),
-                    icon: build(&look.3, picture)?,
+                    icon: Tray::new(ID, Menu::Hub, &look.3, picture)?,
                     look,
                 }),
             }

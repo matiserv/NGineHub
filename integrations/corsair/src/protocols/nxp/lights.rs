@@ -215,7 +215,7 @@ impl<P: Port> Output for Live<P> {
             self.debt.settle();
             return Err(Error::Unavailable);
         }
-        let _turn = turn();
+        let _turn = turn(&self.debt.0);
         let sent = self.paint(frame);
         if sent.is_err() {
             let _ = self.give_back();
@@ -227,7 +227,7 @@ impl<P: Port> Output for Live<P> {
         if !self.debt.is_owed() || (self.rival)() {
             return Ok(());
         }
-        let _turn = turn();
+        let _turn = turn(&self.debt.0);
         self.give_back()
     }
 }

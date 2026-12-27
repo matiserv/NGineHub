@@ -3,12 +3,11 @@
 
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
-use std::time::Duration;
 
-use gpui::{Context, Task};
 use ngine_core::desk::SyncProfile;
 use ngine_core::layout::Layout;
 use ngine_core::lights::{self, Look, Looks, LooksCache};
+use ngine_ui::service::Update;
 
 use crate::Event;
 use crate::audio::{self, Side};
@@ -164,7 +163,7 @@ pub struct Hub {
     saved: Saved,
     hid: Sender<hid::Message>,
     audio: Sender<audio::Command>,
-    pending_save: Option<Task<()>>,
+    pending_save: bool,
 }
 
 impl Hub {
@@ -177,7 +176,7 @@ impl Hub {
             saved: config::load(),
             hid: hid::spawn(events.clone()),
             audio: audio::spawn(events),
-            pending_save: None,
+            pending_save: false,
         }
     }
 
@@ -206,16 +205,23 @@ impl Hub {
         having(Kind::Microphone).or_else(|| having(Kind::Headset))
     }
 
-    /// Zwraca true tylko wtedy, gdy okno i ikony wymagają odświeżenia.
-    pub fn apply(&mut self, event: Event, cx: &mut Context<Self>) -> bool {
+    pub fn apply(&mut self, event: Event) -> Update {
         match event {
             Event::Order(target, order) => {
                 if self.obey(&target, order) {
-                    self.save_later(cx);
+                    self.pending_save = true;
+                    Update::Save
+                } else {
+                    Update::Changed
                 }
-                true
             }
-            event => self.observe(event),
+            event => {
+                if self.observe(event) {
+                    Update::Changed
+                } else {
+                    Update::Unchanged
+                }
+            }
         }
     }
 
@@ -280,7 +286,7 @@ impl Hub {
                 }
                 return false;
             }
-            Event::Order(..) | Event::Show | Event::Quit => return false,
+            Event::Order(..) => return false,
         }
         true
     }
@@ -427,19 +433,9 @@ impl Hub {
         }
     }
 
-    /// Przeciąganie suwaka zapisuje plik raz, po puszczeniu.
-    fn save_later(&mut self, cx: &mut Context<Self>) {
-        self.pending_save = Some(cx.spawn(async move |hub, cx| {
-            cx.background_executor()
-                .timer(Duration::from_millis(400))
-                .await;
-            let _ = hub.update(cx, |hub, _| hub.flush_pending());
-        }));
-    }
-
     /// Odpięcie urządzenia albo zamknięcie panelu może wyprzedzić timer.
-    fn flush_pending(&mut self) {
-        if self.pending_save.take().is_none() {
+    pub(crate) fn flush_pending(&mut self) {
+        if !std::mem::take(&mut self.pending_save) {
             return;
         }
         for device in &self.devices {
@@ -499,9 +495,29 @@ mod tests {
             saved: Saved::default(),
             hid,
             audio,
-            pending_save: None,
+            pending_save: false,
         };
         (hub, commands, levels)
+    }
+
+    #[test]
+    fn service_status_keeps_zero_battery_and_the_hardware_mute_lock() {
+        use ngine_ui::service::DeviceService;
+        let mut mic = wired("QuadCast S", "microphone");
+        mic.state.muted = Some(true);
+        let mut mouse = wired("Pulsefire Dart", "mouse");
+        mouse.state.battery = Some(0);
+        let (mut hub, commands, _) = hub(vec![mic, mouse]);
+        let status = hub.status();
+        assert_eq!(status.battery, Some((0, false)));
+        assert_eq!(status.muted, Some(true));
+        assert!(!status.can_toggle);
+        assert!(matches!(hub.handle(Hub::toggle_mute()), Update::Unchanged));
+        assert!(commands.try_recv().is_err());
+        let battery = hub.batteries();
+        assert_eq!(battery[0].instance, "mouse");
+        assert_eq!(battery[0].battery.percent, 0);
+        assert!(!hub.pending_save);
     }
 
     #[test]

@@ -8,7 +8,6 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use async_channel::Sender;
-use gpui::App;
 use ngine_core::adapters::HardwareSnapshot;
 use ngine_core::device::{Battery, Connection, Error, Setting, Settings};
 use ngine_core::t;
@@ -38,9 +37,7 @@ pub fn attach(events: Sender<Event>) {
 }
 
 /// Podłączony sprzęt. Stan w opisie pochodzi od huba, który już go zna.
-pub fn connected(cx: &App) -> Vec<Device> {
-    let session = cx.try_global::<crate::Session>();
-    let hub = session.map(|session| session.0.read(cx));
+pub fn connected(hub: Option<&hub::Hub>) -> Vec<Device> {
     let usb = HardwareSnapshot::default().usb().to_vec();
     crate::identify(usb)
         .into_iter()
@@ -62,10 +59,8 @@ pub fn connected(cx: &App) -> Vec<Device> {
 }
 
 /// Hub zna stan na bieżąco, więc nie trzeba o niego pytać sprzętu.
-pub fn batteries(cx: &App) -> ngine_ui::Collect {
-    let hub = cx.try_global::<crate::Session>();
-    let devices = hub.map_or(&[][..], |session| &session.0.read(cx).devices);
-    let readings: Vec<_> = devices
+pub fn batteries(hub: &hub::Hub) -> Vec<ngine_ui::Reading> {
+    hub.devices
         .iter()
         .filter(|device| device.ready())
         .filter_map(|device| {
@@ -79,8 +74,7 @@ pub fn batteries(cx: &App) -> ngine_ui::Collect {
                 },
             })
         })
-        .collect();
-    Box::new(move || readings)
+        .collect()
 }
 
 fn lights(lights: &crate::devices::Lights) -> Lights {
@@ -180,7 +174,9 @@ impl OwnedDevice {
     ) -> Result<T, Error> {
         let (reply, result) = mpsc::channel();
         let job = Box::new(move |wire: &mut dyn Wire| {
-            let _ = reply.send(talk(wire));
+            let value = talk(wire);
+            let accepted = value.is_ok();
+            reply.send(value).is_ok() && accepted
         });
         self.order(view, Order::Run(port, job))?;
         result.recv().unwrap_or(Err(Error::Unavailable))
@@ -269,6 +265,7 @@ impl Connection for OwnedDevice {
     }
 
     fn write(&self, before: &Settings, after: &Settings) -> Result<Settings, Error> {
+        let _local = ngine_core::device::balance::writing(&self.instance, before, after);
         let view = self.arrived()?;
         let model = view.target.model;
         if !view.awake && model.answers_only_awake() {
@@ -309,6 +306,31 @@ impl Connection for OwnedDevice {
         })?;
         self.settings(&view)
     }
+}
+
+/// Reuse the single owner of the station. A reported setting is not a knob event.
+pub fn chatmix(instance: &str) -> Option<i16> {
+    let owner = OwnedDevice {
+        instance: instance.into(),
+        events: EVENTS.get()?.clone(),
+    };
+    let view = owner.look()?;
+    if view.target.model.name != "Cloud Alpha 2 Wireless" || !view.awake {
+        return None;
+    }
+    let memory = view.target.model.memory?;
+    if memory.port() != Port::Control {
+        return None;
+    }
+    let shown = controls::describe(&view);
+    let notes = view.notes.clone();
+    let position = owner
+        .talk(&view, Port::Mix, move |wire| {
+            memory.read(wire, &notes, shown)
+        })
+        .ok()?
+        .number(Setting::GameChatBalance)?;
+    (position <= 10).then(|| (position as i16 - 5) * 20)
 }
 
 #[cfg(test)]
@@ -357,7 +379,9 @@ mod tests {
                         self.view.state.sidetone = Some(on);
                     }
                 }
-                Order::Run(_, job) => job(&mut self.wire),
+                Order::Run(_, job) => {
+                    job(&mut self.wire);
+                }
                 Order::Note(notes) => self.view.notes.merge(notes),
                 Order::Motion(motion) => self.view.motion = motion,
                 _ => panic!("nieoczekiwany rozkaz"),
@@ -496,21 +520,4 @@ mod tests {
         headset.awake = true;
         assert_eq!(note(Some(&headset)), t!("hyper.full"));
     }
-}
-
-/// Reuse the single owner of the station. A reported setting is not a knob event.
-pub fn chatmix(instance: &str) -> Option<i16> {
-    let owner = OwnedDevice {
-        instance: instance.into(),
-        events: EVENTS.get()?.clone(),
-    };
-    let view = owner.look()?;
-    if view.target.model.name != "Cloud Alpha 2 Wireless" || !view.awake {
-        return None;
-    }
-    let position = owner
-        .settings(&view)
-        .ok()?
-        .number(Setting::GameChatBalance)?;
-    (position <= 10).then(|| (position as i16 - 5) * 20)
 }

@@ -38,6 +38,7 @@ const DEVICES: Hardware = Hardware {
 };
 
 pub const INTEGRATION: Integration = Integration {
+    catalogue,
     id: "asus",
     name: "AsuNGine",
     vendor: "ASUS · ROG · TUF Gaming",
@@ -120,6 +121,12 @@ pub fn chatmix_sources() -> Vec<(String, String)> {
         .filter(|device| device.usb.pid == 0x1de5)
         .map(|device| (device.usb.id, device.name.into()))
         .collect()
+}
+pub fn chatmix_reader(instance: &str) -> Option<ngine_core::device::balance::Reader> {
+    peripherals::connected(HardwareSnapshot::default().usb())
+        .into_iter()
+        .find(|device| device.usb.pid == 0x1de5 && device.usb.id == instance)?
+        .chatmix_reader()
 }
 pub fn chatmix(instance: &str) -> Option<i16> {
     peripherals::connected(HardwareSnapshot::default().usb())

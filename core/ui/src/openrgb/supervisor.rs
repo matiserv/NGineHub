@@ -21,7 +21,7 @@ const PAUSES: [Duration; 3] = [
 ];
 /// Sesja, która działała tyle czasu, nie jest już częścią serii niepowodzeń.
 const STABLE: Duration = Duration::from_secs(600);
-const CHECK: Duration = Duration::from_secs(4);
+pub(crate) const CHECK: Duration = Duration::from_secs(4);
 /// Tyle kolejnych pytań bez odpowiedzi oznacza martwy serwer.
 const SILENCE: u8 = 2;
 /// OpenRGB sam zauważa część podłączonych urządzeń. Tyle sprawdzeń czekamy,
@@ -444,6 +444,7 @@ fn connect(shared: &Shared, hardware: Hardware, tell: &impl Fn(Event)) {
         brand.expected.clone()
     };
     tell(Event::Link);
+    let sampled = Instant::now();
     let result = Session::open(hardware.family).and_then(|session| {
         let count = session.probe().map_err(|_| StartError::Server)?;
         let devices = survey(hardware, &session, &[]).ok_or(StartError::Server)?;
@@ -500,6 +501,7 @@ fn connect(shared: &Shared, hardware: Hardware, tell: &impl Fn(Event)) {
             brand.roster = Some(Roster {
                 session,
                 devices: devices.into(),
+                sampled,
                 revision,
             });
             drop(state);
@@ -560,6 +562,7 @@ fn refresh(shared: &Shared, hardware: Hardware, session: &Arc<Session>, tell: &i
     };
     let count = session.probe();
     let previous = shared.lock().roster(hardware.family);
+    let sampled = Instant::now();
     let devices = survey(
         hardware,
         session,
@@ -593,6 +596,7 @@ fn refresh(shared: &Shared, hardware: Hardware, session: &Arc<Session>, tell: &i
     brand.busy = busy;
     brand.unknown_usb = unknown_usb;
     brand.counted = count;
+    roster.sampled = sampled;
     if roster.devices[..] == devices[..] {
         return;
     }

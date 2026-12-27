@@ -1,6 +1,6 @@
 //! Chroma 2.5. Sterowanie na żywo używa wyłącznie selektora 0. Zapis
 //! długości 0F2C jest osobną operacją przed pierwszą klatką.
-use super::{Fault, Session, Transport};
+use super::{Fault, Session, Transport, matrix::Layout};
 use crate::{
     detect,
     settings::connection::{Link, bus, endpoint},
@@ -24,8 +24,16 @@ const PER_PORT: usize = 120;
 #[cfg(test)]
 mod tests;
 
+pub(crate) fn matrix(pid: u16) -> Option<Layout> {
+    matches!(pid, 0x02b0 | 0x02b9 | 0x02ba | 0x02cf | 0x02ea)
+        .then(|| Layout::for_pid(pid))
+        .flatten()
+}
+
 fn route(pid: u16) -> Option<(i32, u8)> {
     Some(match pid {
+        0x02b0 | 0x02b9 | 0x02cf | 0x02ea => (3, 31),
+        0x02ba => (3, 159),
         0x0063 | 0x0074 | 0x0075 | 0x0a22 | 0x0f27 | WIRELESS | 0x0f43 | 0x0f59 | 0x0f5c => (0, 31),
         0x023e | 0x0a23 | 0x02b1 | 0x0f6a => (2, 31),
         0x02c2 | 0x02c9 | 0x02da => (2, 0x9f),
@@ -50,7 +58,7 @@ pub(crate) fn probe(usb: &UsbInstance) -> Option<[usize; 3]> {
     if usb.pid != WIRELESS {
         return None;
     }
-    let _turn = bus().ok()?;
+    let _turn = bus(&usb.id).ok()?;
     let handle = endpoint(WIRELESS, &usb.id, |i| i.interface_number() == 0).ok()?;
     let mut device = Link {
         handle,
@@ -69,6 +77,16 @@ pub(crate) fn shape(usb: &UsbInstance) -> Option<Shape> {
     let model = detect::model(usb)?;
     if model.pid == 0x0574 {
         return Some(Shape::line(model.kind.art(), 6));
+    }
+    if let Some(layout) = matrix(usb.pid) {
+        let w = usize::from(layout.width);
+        let h = usize::from(layout.height);
+        return Some(Shape::zones((0..w * h).map(|i| {
+            ngine_core::lights::Spot::new(
+                ((i % w) as f32 + 0.5) / w as f32,
+                ((i / w) as f32 + 0.5) / h as f32,
+            )
+        })));
     }
     if !supports(usb.pid) {
         return None;
@@ -92,11 +110,16 @@ fn open(instance: &str) -> Option<DirectLights> {
             output: crate::settings::audio::modern::mabel(instance)?,
         });
     }
-    let _turn = bus().ok()?;
+    let _turn = bus(instance).ok()?;
     let (mut link, tx): (Box<dyn Transport>, u8) = if let Some((interface, tx)) = route(usb.pid) {
         (
             Box::new(Link {
                 handle: endpoint(usb.pid, instance, |info| {
+                    if matrix(usb.pid).is_some() {
+                        return super::Model::from_pid(usb.pid).is_some_and(|model| {
+                            model.accepts(info.interface_number(), info.usage_page(), info.usage())
+                        });
+                    }
                     info.interface_number() == interface
                 })
                 .ok()?,
@@ -114,6 +137,9 @@ fn open(instance: &str) -> Option<DirectLights> {
             31,
         )
     };
+    // Release failures survive reopening the handle. Only restore after the
+    // device still reports the exact last command sent to each region.
+    retry_release(instance, tx, link.as_mut()).ok()?;
     let output = match Device::prepare(usb, link.as_mut(), tx) {
         Ok(d) => d,
         Err(e) => {
@@ -124,7 +150,11 @@ fn open(instance: &str) -> Option<DirectLights> {
     Some(DirectLights {
         element: model.kind.art(),
         shape: shape(usb)?,
-        output: Box::new(Live { link, output }),
+        output: Box::new(Live {
+            link,
+            output,
+            id: instance.to_owned(),
+        }),
     })
 }
 
@@ -173,6 +203,7 @@ impl Region {
                 return Err(Error::NotConfirmed);
             }
         } else if now != self.saved {
+            self.last = None;
             return Err(Error::ChangedMeanwhile);
         }
         self.last = None;
@@ -182,6 +213,7 @@ impl Region {
 
 struct Device {
     tx: u8,
+    matrix: Option<Layout>,
     regions: Vec<Region>,
     strip: Option<(HidDevice, [usize; 3])>,
     checked: Option<Instant>,
@@ -190,14 +222,15 @@ impl Device {
     fn prepare(usb: &UsbInstance, link: &mut dyn Transport, tx: u8) -> Result<Self, Error> {
         let s = &mut Session { device: link };
         let wireless = usb.pid == WIRELESS;
+        let matrix = matrix(usb.pid);
         let mut regions = Vec::new();
         let data = list(s, tx, 0x80, 0)?;
         if !data.len().is_multiple_of(5) {
             return Err(Error::UnexpectedReply);
         }
-        for record in data.chunks_exact(5) {
+        for record in data.as_chunks::<5>().0 {
             let id = record[0];
-            if record == [0; 5] {
+            if *record == [0; 5] {
                 continue;
             }
             let allowed = if wireless {
@@ -209,11 +242,15 @@ impl Device {
                 return Err(Error::UnexpectedReply);
             }
             let effects = list(s, tx, 0x81, id)?;
-            if effects[0] != id || !effects[1..].contains(&if wireless { 8 } else { 1 }) {
+            if effects[0] != id
+                || !effects[1..].contains(&if wireless || matrix.is_some() { 8 } else { 1 })
+            {
                 return Err(Error::LightingUnavailable);
             }
             let saved = Region::read(s, tx, id)?;
-            if saved[2] == 8 || !effects[1..].contains(&saved[2]) {
+            // Direct mode can outlive its process. The ownership gate checks
+            // for a competing program. Subsequent changes still abort sends.
+            if !effects[1..].contains(&saved[2]) {
                 return Err(Error::ChangedMeanwhile);
             }
             regions.push(Region { saved, last: None });
@@ -246,6 +283,7 @@ impl Device {
         };
         Ok(Self {
             tx,
+            matrix,
             regions,
             strip,
             checked: None,
@@ -268,7 +306,24 @@ impl Device {
             }
             self.checked = Some(Instant::now());
         }
-        if let Some((handle, lengths)) = &self.strip {
+        if let Some(matrix) = self.matrix {
+            let first = self.regions[0].last.is_none();
+            if first {
+                for r in &mut self.regions {
+                    r.last = Some(vec![0, r.saved[1], 8, 0, 0, 0]);
+                }
+            }
+            matrix.send(s, &frame.zones).map_err(error)?;
+            if first {
+                for r in &mut self.regions {
+                    let active = Region::read(s, tx, r.saved[1])?;
+                    if active[2] != 8 {
+                        return Err(Error::NotConfirmed);
+                    }
+                    r.last = Some(active);
+                }
+            }
+        } else if let Some((handle, lengths)) = &self.strip {
             let rows = rows(*lengths, &frame.zones)?;
             if self.regions[0].last.is_none() {
                 for r in &mut self.regions {
@@ -306,8 +361,40 @@ impl Device {
     }
 }
 struct Live {
+    id: String,
     link: Box<dyn Transport>,
     output: Device,
+}
+static OWED: std::sync::Mutex<std::collections::BTreeMap<String, Vec<Region>>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+fn restore_regions(
+    instance: &str,
+    tx: u8,
+    link: &mut dyn Transport,
+    regions: &mut [Region],
+) -> Result<(), Error> {
+    let mut result = Ok(());
+    let session = &mut Session { device: link };
+    for r in regions.iter_mut() {
+        if let Err(e) = r.restore(session, tx) {
+            result = Err(e);
+        }
+    }
+    let mut owed = OWED.lock().unwrap();
+    if regions.iter().any(|r| r.last.is_some()) {
+        owed.insert(instance.to_owned(), regions.to_vec());
+    } else {
+        owed.remove(instance);
+    }
+    result
+}
+fn retry_release(instance: &str, tx: u8, link: &mut dyn Transport) -> Result<(), Error> {
+    let pending = OWED.lock().unwrap().remove(instance);
+    if let Some(mut pending) = pending {
+        restore_regions(instance, tx, link, &mut pending)?;
+    }
+    Ok(())
 }
 impl Drop for Live {
     fn drop(&mut self) {
@@ -318,23 +405,23 @@ impl Drop for Live {
 }
 impl Output for Live {
     fn send(&mut self, frame: &Frame) -> Result<(), Error> {
-        let _turn = bus()?;
+        let _turn = bus(&self.id)?;
         self.output.apply(self.link.as_mut(), frame)
     }
     fn release(&mut self) -> Result<(), Error> {
-        let _turn = bus()?;
-        self.output.checked = None;
-        let s = &mut Session {
-            device: self.link.as_mut(),
-        };
-        let mut result = Ok(());
-        for r in &mut self.output.regions {
-            if let Err(e) = r.restore(s, self.output.tx) {
-                result = Err(e);
-            }
-            r.last = None; // W razie konfliktu nie ponawiamy zapisu przy Drop.
+        if self.output.regions.iter().any(|r| r.last.is_some()) {
+            OWED.lock()
+                .unwrap()
+                .insert(self.id.clone(), self.output.regions.clone());
         }
-        result
+        let _turn = bus(&self.id)?;
+        self.output.checked = None;
+        restore_regions(
+            &self.id,
+            self.output.tx,
+            self.link.as_mut(),
+            &mut self.output.regions,
+        )
     }
     fn pause(&self) -> Duration {
         Duration::from_millis(60)
@@ -363,7 +450,7 @@ impl Ports {
         let physical =
             std::array::from_fn(|i| usize::from(u16::from_be_bytes([d[2 + i * 2], d[3 + i * 2]])));
         let mut configured = [255; 3];
-        for pair in c[1..].chunks_exact(2) {
+        for pair in c[1..].as_chunks::<2>().0 {
             let slot = pair[0].wrapping_sub(26) as usize;
             if slot >= 3 || configured[slot] != 255 || usize::from(pair[1]) > PER_PORT {
                 return Err(Error::UnexpectedReply);
@@ -462,7 +549,12 @@ fn rows(lengths: [usize; 3], colors: &[Rgb]) -> Result<[[u8; 381]; 3], Error> {
     let mut stream = colors.iter();
     for (i, (row, len)) in result.iter_mut().zip(lengths).enumerate() {
         row[1..6].copy_from_slice(&[if i == 2 { 0x84 } else { 4 }, i as u8, i as u8, 0, 119]);
-        for (led, Rgb(r, g, b)) in row[6..].chunks_exact_mut(3).zip(stream.by_ref().take(len)) {
+        for (led, Rgb(r, g, b)) in row[6..]
+            .as_chunks_mut::<3>()
+            .0
+            .iter_mut()
+            .zip(stream.by_ref().take(len))
+        {
             led.copy_from_slice(&[*r, *g, *b]);
         }
     }

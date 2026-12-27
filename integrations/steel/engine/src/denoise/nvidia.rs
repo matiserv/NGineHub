@@ -49,8 +49,8 @@ impl Library {
             )
             .with_context(|| format!("nie wczytano {}", path.display()))?;
             macro_rules! symbol {
-                ($name:literal) => {
-                    std::mem::transmute(
+                ($name:literal,$ty:ty) => {
+                    std::mem::transmute::<unsafe extern "system" fn() -> isize, $ty>(
                         GetProcAddress(module, PCSTR($name.as_ptr().cast()))
                             .with_context(|| format!("biblioteka nie ma {:?}", $name))?,
                     )
@@ -58,15 +58,16 @@ impl Library {
             }
             Ok(Self {
                 module,
-                create: symbol!(c"NvAFX_CreateEffect"),
-                destroy: symbol!(c"NvAFX_DestroyEffect"),
-                set_u32: symbol!(c"NvAFX_SetU32"),
-                set_float: GetProcAddress(module, PCSTR(c"NvAFX_SetFloat".as_ptr().cast()))
-                    .map(|f| std::mem::transmute(f)),
-                set_string: symbol!(c"NvAFX_SetString"),
-                get_u32: symbol!(c"NvAFX_GetU32"),
-                load: symbol!(c"NvAFX_Load"),
-                run: symbol!(c"NvAFX_Run"),
+                create: symbol!(c"NvAFX_CreateEffect", Create),
+                destroy: symbol!(c"NvAFX_DestroyEffect", Destroy),
+                set_u32: symbol!(c"NvAFX_SetU32", SetU32),
+                set_float: GetProcAddress(module, PCSTR(c"NvAFX_SetFloat".as_ptr().cast())).map(
+                    |f| std::mem::transmute::<unsafe extern "system" fn() -> isize, SetFloat>(f),
+                ),
+                set_string: symbol!(c"NvAFX_SetString", SetString),
+                get_u32: symbol!(c"NvAFX_GetU32", GetU32),
+                load: symbol!(c"NvAFX_Load", Load),
+                run: symbol!(c"NvAFX_Run", Run),
             })
         }
     }

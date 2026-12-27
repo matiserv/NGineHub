@@ -119,6 +119,7 @@ pub fn catalogue() -> impl Iterator<Item = Listed> {
             model.name(),
             model.lit || crate::keyboard::native(model.pid),
         )
+        .usb(VID, model.pid)
     })
 }
 
@@ -174,7 +175,7 @@ fn device(usb: &UsbInstance) -> Option<DetectedDevice> {
         name: model.name(),
         // Hub wskazuje karty nazwą i miejscem, a nie numerem USB.
         instance: (!built_in).then(|| usb.id.clone()),
-        shared_rgb: model.lit || native,
+        shared_rgb: (model.lit || native) && !matches!(usb.pid, 0x016b | 0x016d),
     })
 }
 
@@ -234,7 +235,10 @@ mod tests {
         assert!(device(&usb(VID, 0x0101, "")).is_none());
         assert!(device(&usb(0x1234, 0x0101, "one")).is_none());
         for id in [0x0069, 0x0157, 0x0159, 0x016b, 0x016d] {
-            assert!(device(&usb(VID, id, "keyboard")).unwrap().shared_rgb);
+            assert_eq!(
+                device(&usb(VID, id, "keyboard")).unwrap().shared_rgb,
+                !matches!(id, 0x016b | 0x016d)
+            );
             assert!(!matches(&controller(&format!(
                 r"HID: \\?\hid#vid_2516&pid_{id:04x}&mi_01#a"
             ))));

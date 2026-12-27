@@ -152,9 +152,9 @@ impl Family for KoneProAir {
 
     fn battery(&self, port: &mut dyn Port) -> Result<Option<Battery>, Error> {
         let reply = ask(port, &ASK_BATTERY, |reply| {
-            matches!(reply, [0x90, 0x0a, ..]) && reply.len() > 10
+            matches!(reply, [0x90, 0x0a, 4, _, _, 0..=100, ..])
         })?;
-        let percent = Some(reply[10]).filter(|percent| (1..=100).contains(percent));
+        let percent = Some(reply[5]);
         Ok(percent.map(|percent| Battery {
             percent,
             charging: None,
@@ -189,7 +189,7 @@ mod tests {
             state.inputs.push_back(reply);
         } else if report.starts_with(&ASK_BATTERY) {
             let mut reply = vec![0; 64];
-            (reply[0], reply[1], reply[10]) = (0x90, 0x0a, 73);
+            (reply[0], reply[1], reply[2], reply[5], reply[10]) = (0x90, 0x0a, 4, 73, 2);
             state.inputs.push_back(reply);
         }
     }

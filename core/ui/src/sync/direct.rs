@@ -86,6 +86,7 @@ pub(super) fn run(port: &Port, handle: &Weak<Order>, alarm: &Alarm, mut painter:
             debt = Debt::default();
             painter.idle();
             retry = Retry::default();
+            super::report(handle, &job, Status::Paused);
             alarm.wait(now + Duration::from_secs(1));
             continue;
         }
@@ -112,6 +113,7 @@ pub(super) fn run(port: &Port, handle: &Weak<Order>, alarm: &Alarm, mut painter:
             }
             painter.idle();
             retry.stand_by(now);
+            super::report(handle, &job, Status::Paused);
             alarm.wait(retry.until(painter.rest()));
             continue;
         }
@@ -362,6 +364,26 @@ mod tests {
         assert!(port.lamp().is_ok());
     }
 
+    #[test]
+    fn a_conflicting_process_reports_paused_before_retrying() {
+        let (alarm, state) = job();
+        let handle = Arc::downgrade(&state);
+        let mut output = port(Element::Mouse, "paused", |_| {
+            panic!("opening a paused device")
+        });
+        output.conflicting_session = || true;
+        let worker = thread::spawn(move || {
+            run(
+                &output,
+                &handle,
+                &alarm,
+                Painter::with(|_| look(Effect::Solid, Rgb(2, 3, 4))),
+            );
+        });
+        until(|| state.lock().unwrap().status == Status::Paused);
+        drop(state);
+        worker.join().unwrap();
+    }
     #[test]
     fn a_shared_receiver_does_not_light_the_wrong_device() {
         assert!(port(Element::Mouse, "one", open).lamp().is_ok());

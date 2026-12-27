@@ -1,4 +1,8 @@
 {
+  "extras.local_saved": "Zapisano w NGineHub.",
+  "extras.local_saving": "Zapisuję w NGineHub…",
+  "extras.local_read": "Nie udało się odczytać ustawień. Sprawdź dostęp do pliku i spróbuj ponownie.",
+  "extras.preview": "Podgląd symulowany",
   "dark.summary": "Klawiatury i myszy Dark Project: podświetlenie, klawisze, profile, DPI i przełączniki magnetyczne z zapisem w urządzeniu.",
   "dark.note.kd98": "Gdy program odda światła, klawiatura zachowa ostatnie kolory, dopóki nie zapiszesz w niej innego efektu albo jej nie odłączysz.",
   "dark.note.kd3b": "Gdy program odda światła, klawiatura zachowa ostatnie kolory do czasu odłączenia.",

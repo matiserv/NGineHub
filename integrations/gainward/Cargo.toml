@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-gpui.workspace = true
+tempfile = "3"
 ngine-core.workspace = true
 ngine-platform.workspace = true
 ngine-ui.workspace = true

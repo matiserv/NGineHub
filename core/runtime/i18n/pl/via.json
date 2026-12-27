@@ -1,5 +1,10 @@
 {
-  "via.summary": "Klawiatury z QMK, VIA i Vial: podświetlenie z zapisem w klawiaturze i wspólne efekty świetlne. W klawiaturach Vial także zmiana klawiszy.",
+  "via.summary": "Ustawienia klawiatur QMK, VIA, Vial i wybranych modeli magnetycznych. Dostępne funkcje zależą od modelu, oprogramowania i definicji układu.",
+  "via.socd.first": "Pierwszy klawisz",
+  "via.socd.second": "Drugi klawisz",
+  "via.socd.last": "Ostatnio wciśnięty",
+  "via.socd.cancel": "Anuluj oba",
+  "via.aula.custom": "Wybierz efekt 20, żeby zobaczyć własne kolory klawiszy. Pozycje matrycy zachowują numer po zmianie przypisania.",
   "via.key.transparent": "Jak na niższej warstwie",
   "via.key.hold_1": "Warstwa 1 podczas trzymania",
   "via.key.hold_2": "Warstwa 2 podczas trzymania",

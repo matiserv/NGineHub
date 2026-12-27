@@ -243,6 +243,7 @@ pub fn run(
     let mut fade = Fade::default();
     let mut ticks = 0u32;
     let mut known = Vec::new();
+    let mut pending = None;
     let mut ducker = Ducker::default();
     let mut link = Link::new(device);
     let mut metered = false;
@@ -271,8 +272,10 @@ pub fn run(
         if scan {
             match refresh(&manager, device, &mut sessions, Mode::Mix) {
                 Ok(mut ended) => {
-                    if let Err(error) = apply(ended.iter_mut(), None, &mut ledger) {
-                        break Err(error);
+                    if !ended.is_empty()
+                        && let Err(error) = apply(ended.iter_mut(), None, &mut ledger)
+                    {
+                        ngine_core::trace::error("audio recovery", format_args!("{error:#}"));
                     }
                 }
                 Err(error) => break Err(error),
@@ -329,7 +332,20 @@ pub fn run(
                 &mut ledger,
             )
         {
-            break Err(error);
+            // Leave all current levels intact while the journal is busy.
+            // A later scan retries the durable checkpoint before any change.
+            ngine_core::trace::error("audio journal", format_args!("{error:#}"));
+        }
+        if ticks.is_multiple_of(500) {
+            let keys = sessions
+                .values()
+                .map(|session| &session.key)
+                .collect::<Vec<_>>();
+            let rows = ledger.disconnected(&keys);
+            if pending.as_ref() != Some(&rows) {
+                report(Report::Pending(rows.clone()));
+                pending = Some(rows);
+            }
         }
         ticks = ticks.wrapping_add(1);
         nap.rest(Duration::from_millis(10));
@@ -421,15 +437,71 @@ impl Ducker {
 
 /// Wywoływane przy starcie, po podłączeniu urządzenia i przez ścieżkę odzyskiwania.
 /// Wymaga zainicjalizowanego COM. Blokada uniemożliwia przejęcie działającego miksu.
+pub fn review() -> ngine_core::audio_tools::VolumeReview {
+    let mut state = Ledger::path()
+        .and_then(|path| Ledger::review(&path))
+        .unwrap_or_else(|_| ngine_core::audio_tools::VolumeReview {
+            failed: true,
+            ..Default::default()
+        });
+    state.check_mic = crate::recovery::pending("mic-review");
+    state
+}
+
+pub fn resolve(
+    choice: ngine_core::audio_tools::VolumeChoice,
+    selected: Option<&str>,
+) -> Result<()> {
+    use ngine_core::audio_tools::VolumeChoice;
+    let path = Ledger::path()?;
+    match choice {
+        VolumeChoice::AcknowledgeMic => Ok(()),
+        VolumeChoice::ArchiveBroken => Ledger::archive(&path),
+        VolumeChoice::Skip { name, base } => Ledger::open(path)?.resolve(&name, base, |_| Ok(())),
+        VolumeChoice::Restore { name, base, output } => {
+            anyhow::ensure!(
+                Some(output.as_str()) == selected && !name.is_empty(),
+                "output changed"
+            );
+            let mut ledger = Ledger::open(path)?;
+            let mut sessions = HashMap::new();
+            refresh(&manager(&output)?, &output, &mut sessions, Mode::Identify)?;
+            let mut matches = sessions
+                .values()
+                .filter(|s| !s.own && program_key(&s.exe) == program_key(&name));
+            let session = matches.next().context("session unavailable")?;
+            anyhow::ensure!(matches.next().is_none(), "ambiguous session");
+            anyhow::ensure!(
+                !ledger.tracks(&session.key),
+                "pending changes for this session"
+            );
+            ledger.resolve(&name, base, |requested| unsafe {
+                session.volume.SetMasterVolume(requested, &CONTEXT)?;
+                anyhow::ensure!(
+                    ledger::close(session.volume.GetMasterVolume()?, requested),
+                    "volume not confirmed"
+                );
+                Ok(())
+            })
+        }
+    }
+}
+
 pub fn recover() -> bool {
     fn attempt() -> Result<bool> {
         let path = Ledger::path()?;
         if path.try_exists()? {
             let mut ledger = Ledger::open(path)?;
             restore(&mut ledger, None);
+            ledger.retire_missing(
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_secs(),
+            );
             ledger.save()?;
             // Old name-only records can only be used for manual recovery.
-            return Ok(ledger.endpoints().is_empty());
+            return Ok(!ledger.pending());
         }
         Ok(true)
     }
@@ -496,29 +568,44 @@ fn apply<'a>(
     }
     // Bez poprzedzającego zapisu nie ściszamy nawet jednego programu.
     // Samo oddanie poziomów jest możliwe również po błędzie zapisu.
-    if mix.is_some() {
-        ledger.save()?;
+    let moving = mix.is_some() && !updates.is_empty();
+    if moving {
+        ledger.step()?;
     }
     for (session, change) in updates {
         unsafe {
             // Operacja dyskowa mogła potrwać. Decyzja użytkownika ma pierwszeństwo.
             let Ok(now) = session.volume.GetMasterVolume() else {
+                ledger.cancel_write(&session.key, change);
                 continue;
             };
-            if now != change.observed || session.watch.as_ref().is_some_and(|watch| watch.take(now))
-            {
-                let _ = ledger.plan(&session.key, false, now, true, None);
+            let manual = session.watch.as_ref().is_some_and(|watch| watch.take(now));
+            if now != change.observed || manual {
+                ledger.cancel_write(&session.key, change);
+                if mix
+                    .and_then(|(levels, duck, effect)| session.gain(levels, duck, effect))
+                    .is_none()
+                {
+                    let _ = ledger.plan(&session.key, false, now, true, None);
+                }
                 session.volume_now = now;
                 continue;
             }
-            let _ = session.volume.SetMasterVolume(change.target, &CONTEXT);
+            if session
+                .volume
+                .SetMasterVolume(change.target, &CONTEXT)
+                .is_err()
+            {
+                ledger.cancel_write(&session.key, change);
+                continue;
+            }
             if let Ok(actual) = session.volume.GetMasterVolume() {
                 session.volume_now = actual;
                 ledger.confirm(&session.key, actual);
             }
         }
     }
-    ledger.save()
+    if moving { ledger.step() } else { ledger.save() }
 }
 
 /// Mierniki programów, do diagnostyki.
@@ -538,14 +625,14 @@ pub fn list(device: &str) -> Result<Vec<(String, f32)>> {
     let manager = manager(device)?;
     let mut sessions = HashMap::new();
     refresh(&manager, device, &mut sessions, Mode::Read)?;
-    sessions
+    Ok(sessions
         .into_values()
         .filter(|s| !s.own)
-        .map(|s| {
-            let volume = unsafe { s.volume.GetMasterVolume()? };
-            Ok((s.exe, volume))
+        .filter_map(|s| {
+            let volume = unsafe { s.volume.GetMasterVolume() }.ok()?;
+            Some((s.exe, volume))
         })
-        .collect()
+        .collect())
 }
 
 fn manager(device: &str) -> Result<IAudioSessionManager2> {
@@ -580,6 +667,7 @@ impl Session {
 #[derive(Clone, Copy, PartialEq)]
 enum Mode {
     Read,
+    Identify,
     Mix,
     Restore,
 }
@@ -601,49 +689,65 @@ fn refresh(
 ) -> Result<Vec<Session>> {
     let own = std::process::id();
     let mut present = Vec::new();
+    let mut incomplete = false;
     unsafe {
         let list = manager.GetSessionEnumerator()?;
         for index in 0..list.GetCount()? {
-            let control: IAudioSessionControl2 = list.GetSession(index)?.cast()?;
-            if control.GetState()? == AudioSessionStateExpired {
-                continue;
-            }
-            let id = session_id(control.GetSessionInstanceIdentifier()?)?;
-            present.push(id.clone());
-            // Cache kluczowany instancją sesji. PID może zostać ponownie użyty.
-            if let std::collections::hash_map::Entry::Vacant(slot) = sessions.entry(id.clone()) {
-                let process = control.GetProcessId().unwrap_or(0);
-                let exe = if control.IsSystemSoundsSession().0 == 0 {
-                    "system".to_string()
-                } else if mode == Mode::Restore {
-                    String::new()
-                } else if let Some(name) = process_name(process) {
-                    name
-                } else {
-                    continue;
-                };
-                let stable = session_id(control.GetSessionIdentifier()?)?;
-                let key = Key::new(device, &stable, &id);
-                let volume: ISimpleAudioVolume = control.cast()?;
-                let meter = control.cast().ok();
-                let watch = if mode == Mode::Mix && process != own {
-                    Some(Watch::new(control, volume.GetMasterVolume()?)?)
-                } else {
-                    None
-                };
-                slot.insert(Session {
-                    key,
-                    watch,
-                    volume,
-                    meter,
-                    peak: 0.0,
-                    echo: Echo::default(),
-                    volume_now: 1.0,
-                    exe,
-                    own: process == own,
-                });
+            let inspect = (|| -> Result<()> {
+                let control: IAudioSessionControl2 = list.GetSession(index)?.cast()?;
+                if control.GetState()? == AudioSessionStateExpired {
+                    return Ok(());
+                }
+                let id = session_id(control.GetSessionInstanceIdentifier()?)?;
+                present.push(id.clone());
+                // Cache kluczowany instancją sesji. PID może zostać ponownie użyty.
+                if let std::collections::hash_map::Entry::Vacant(slot) = sessions.entry(id.clone())
+                {
+                    let process = control.GetProcessId().unwrap_or(0);
+                    let exe = if control.IsSystemSoundsSession().0 == 0 {
+                        "system".to_string()
+                    } else if mode == Mode::Restore {
+                        String::new()
+                    } else if let Some(name) = process_name(process) {
+                        name
+                    } else if mode == Mode::Identify {
+                        anyhow::bail!("session identity unavailable");
+                    } else {
+                        return Ok(());
+                    };
+                    let stable = session_id(control.GetSessionIdentifier()?)?;
+                    let key = Key::new(device, &stable, &id);
+                    let volume: ISimpleAudioVolume = control.cast()?;
+                    let meter = control.cast().ok();
+                    let watch = if mode == Mode::Mix && process != own {
+                        Some(Watch::new(control, volume.GetMasterVolume()?)?)
+                    } else {
+                        None
+                    };
+                    slot.insert(Session {
+                        key,
+                        watch,
+                        volume,
+                        meter,
+                        peak: 0.0,
+                        echo: Echo::default(),
+                        volume_now: 1.0,
+                        exe,
+                        own: process == own,
+                    });
+                }
+                Ok(())
+            })();
+            if inspect.is_err() {
+                // Retain already tracked instances through transient COM failures.
+                // They will be rechecked at the next enumeration.
+                incomplete = true;
             }
         }
+    }
+    if incomplete {
+        anyhow::ensure!(mode != Mode::Identify, "incomplete session enumeration");
+        return Ok(Vec::new());
     }
     let ended = sessions.extract_if(|id, _| !present.contains(id));
     Ok(ended.map(|(_, session)| session).collect())
@@ -737,7 +841,7 @@ mod tests {
                 result
             };
             assert_eq!(commit(&mut ledger, 1.0, false, &direct), 0.5);
-            assert_eq!(commit(&mut ledger, 0.8, true, &direct), 0.4);
+            assert_eq!(commit(&mut ledger, 0.4, true, &direct), 0.4);
             let previous = direct.clone();
             direct.chat_apps.clear();
             direct.game_apps.clear();
@@ -757,7 +861,7 @@ mod tests {
         let game = |n: usize| 0.3 + (n * 37 % 100) as f32 / 400.0;
         let mut echo = Echo::default();
         let shown = |echo: &mut Echo, n: usize, voice: f32| {
-            let late = usize::from(n % 7 == 0);
+            let late = usize::from(n.is_multiple_of(7));
             let mix = game(n) + voice;
             echo.own(game(n - late) + voice, mix, game(n))
         };

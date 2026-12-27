@@ -2,7 +2,10 @@
 //! prób wysyłania komend różnych rodzin do tej samej słuchawki.
 mod barracuda;
 mod camy;
+#[cfg(any(windows, test))]
+pub(crate) mod kraken;
 mod legacy;
+mod manowar;
 pub(crate) mod modern;
 mod v4;
 use super::connection::{bus, endpoint};
@@ -55,6 +58,8 @@ pub(crate) fn features(pid: u16) -> Vec<String> {
         return numbered::features(pid);
     }
     let names: &[&str] = match pid {
+        0x0a02 => &["RGB effects (acknowledgement only)"],
+        0x052c if cfg!(windows) => return kraken::features(),
         0x0542 | 0x0543 => &[
             "MicrophoneVolume",
             "MicrophoneMute",
@@ -64,10 +69,10 @@ pub(crate) fn features(pid: u16) -> Vec<String> {
         0x051a => &["battery", "Brightness", "Haptics", "SleepTime", "Sidetone"],
         0x051c => &["battery", "Brightness", "SleepTime", "Sidetone"],
         0x051e | 0x0528 => &["battery", "SleepTime", "Sidetone"],
-        0x051f => &["battery probe"],
         0x0520 | 0x053b | 0x053c | 0x0584 => &["Sidetone"],
         0x0533 => &["Brightness", "Haptics"],
-        0x0550 | 0x0552 => &["battery estimate"],
+        0x0536 | 0x054e => &["battery"],
+        0x0550 | 0x0552 => &["battery, voltage fallback"],
         0x0539 | 0x053a | 0x0555 | 0x0583 | 0x0592 | 0x0593 => &["battery", "Sidetone"],
         0x0a61 | 0x0a64 | 0x0a68 | 0x0a6c | 0x0a81 => &["earbud battery"],
         0x05b9 => &["Brightness", "Sidetone"],
@@ -79,10 +84,9 @@ pub(crate) fn features(pid: u16) -> Vec<String> {
 }
 
 pub(super) fn supports(pid: u16) -> bool {
-    if matches!(pid, 0x058e | 0x05a6) {
-        return false;
-    } // tylko Chroma, bez regulacji dźwięku
-    modern::Route::for_pid(pid).is_some()
+    pid == 0x0a02
+        || (cfg!(windows) && pid == 0x052c)
+        || modern::Route::for_pid(pid).is_some()
         || camy::supports(pid)
         || bridge(pid)
         || legacy::Mode::for_pid(pid).is_some()
@@ -92,7 +96,7 @@ pub(super) fn supports(pid: u16) -> bool {
 fn bridge(pid: u16) -> bool {
     matches!(
         pid,
-        0x0550 | 0x0552 | 0x0555 | 0x0583 | 0x0584 | 0x0539..=0x053c
+        0x054e | 0x0550 | 0x0552 | 0x0555 | 0x0583 | 0x0584 | 0x0539..=0x053c
     )
 }
 impl Audio {
@@ -100,6 +104,10 @@ impl Audio {
         supports(pid).then_some(Self { pid, id })
     }
     fn open(&self) -> Result<Session, Error> {
+        #[cfg(windows)]
+        if self.pid == 0x052c {
+            return kraken::Port::open(&self.id).map(Session::Kraken);
+        }
         if camy::supports(self.pid) {
             return camy::Device::open(self.pid, &self.id).map(Session::Camy);
         }
@@ -122,6 +130,8 @@ impl Audio {
     }
 }
 enum Session {
+    #[cfg(windows)]
+    Kraken(kraken::Port),
     Camy(camy::Device),
     V4(v4::Device),
     Legacy(legacy::Device),
@@ -132,6 +142,8 @@ enum Session {
 impl Session {
     fn read(&mut self) -> Result<Settings, Error> {
         match self {
+            #[cfg(windows)]
+            Self::Kraken(h) => h.read(),
             Self::V4(h) => h.read(),
             Self::Camy(h) => h.read(),
             Self::Legacy(h) => h.read(),
@@ -142,6 +154,8 @@ impl Session {
     }
     fn change(&mut self, after: &Settings, key: Setting) -> Result<(), Error> {
         match self {
+            #[cfg(windows)]
+            Self::Kraken(h) => h.change(after, key),
             Self::V4(h) => h.change(after, key),
             Self::Camy(h) => h.change(after, key),
             Self::Legacy(h) => h.change(after, key),
@@ -153,8 +167,13 @@ impl Session {
 }
 impl Connection for Audio {
     fn battery(&self) -> Result<Option<Battery>, Error> {
-        let _turn = bus()?;
+        if self.pid == 0x0a02 {
+            return Ok(None);
+        }
+        let _turn = bus(&self.id)?;
         match self.open()? {
+            #[cfg(windows)]
+            Session::Kraken(mut h) => h.battery().map(Some),
             Session::V4(mut h) => h.battery(),
             Session::Camy(_) => Ok(None),
             Session::Legacy(h) => h.battery(),
@@ -164,13 +183,24 @@ impl Connection for Audio {
         }
     }
     fn read(&self) -> Result<Settings, Error> {
-        let _turn = bus()?;
+        let _turn = bus(&self.id)?;
+        if self.pid == 0x0a02 {
+            return manowar::read(&self.id);
+        }
         self.open()?.read()
     }
     fn write(&self, before: &Settings, after: &Settings) -> Result<Settings, Error> {
-        let _turn = bus()?;
+        let _local = ngine_core::device::balance::writing(&self.id, before, after);
+        let _turn = bus(&self.id)?;
+        if self.pid == 0x0a02 {
+            return manowar::write(&self.id, before, after);
+        }
         let mut io = self.open()?;
         let mut fresh = io.read()?;
+        #[cfg(windows)]
+        if let Session::Kraken(port) = &mut io {
+            port.recall(before, &mut fresh);
+        }
         if !fresh.changed_from(before).is_empty() || !before.changed_from(&fresh).is_empty() {
             return Err(Error::ChangedMeanwhile);
         }

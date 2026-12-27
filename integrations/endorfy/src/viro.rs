@@ -60,59 +60,78 @@ impl Connection for Viro {
     }
 }
 
+// RACE packet header (type, response, size LE) inside the HID payload.
+// Match only a complete status-success reply. A short packet never borrows
+// padding bytes from the rest of the 62-byte HID report.
+fn battery_frame(stream: &[u8]) -> Option<u8> {
+    let mut remaining = stream;
+    while let [5, opcode, lo, hi, tail @ ..] = remaining {
+        let length = usize::from(u16::from_le_bytes([*lo, *hi]));
+        let payload = tail.get(..length)?;
+        if *opcode == 0x5d
+            && let [0xd6, 12, 0, _, level @ 0..=100, ..] = payload
+        {
+            return Some(*level);
+        }
+        remaining = &tail[length..];
+    }
+    None
+}
+
+fn battery_request() -> Report {
+    let mut packet = [0; 62];
+    let command = [0xd6, 12, 0];
+    packet[0] = 6;
+    packet[1] = (command.len() + 4) as u8;
+    packet[2] = 0x80;
+    packet[3..7].copy_from_slice(&[5, 0x5a, command.len() as u8, 0]);
+    packet[7..10].copy_from_slice(&command);
+    packet
+}
+
 fn query(
     mut receive: impl FnMut() -> Option<Report>,
-    send: impl FnOnce(Report) -> Result<(), Error>,
+    mut send: impl FnMut(Report) -> Result<(), Error>,
     delay: impl Fn(Duration),
 ) -> Result<u8, Error> {
-    // Odrzucamy zaległe i powtarzane dane wejściowe przed nową prośbą.
-    let mut previous = None;
-    for _ in 0..32 {
-        let next = receive();
-        let drained = next == previous || next.is_none_or(|r| r[1] == 0);
-        previous = next;
-        if drained {
-            break;
+    // GET_INPUT_REPORT can keep returning the same mailbox after a successful
+    // refresh. Give a changed packet priority. A stable reply must recur after
+    // two independent requests and be complete in a single report.
+    let mut previous = receive();
+    for attempt in 0..2 {
+        send(battery_request())?;
+        let mut frame = Vec::new();
+        let mut repeated = None;
+        for _ in 0..7 {
+            delay(Duration::from_millis(55));
+            let Some(packet) = receive() else {
+                repeated = None;
+                continue;
+            };
+            if packet[0] != 7 || packet[1] == 0 {
+                repeated = None;
+                continue;
+            }
+            let bytes = packet
+                .get(3..3 + usize::from(packet[1]))
+                .ok_or(Error::UnexpectedReply)?;
+            if previous.replace(packet) == Some(packet) {
+                repeated = battery_frame(bytes);
+                continue;
+            }
+            repeated = None;
+            frame.extend_from_slice(bytes);
+            if let Some(level) = battery_frame(&frame) {
+                return Ok(level);
+            }
         }
-    }
-    let mut out = [0; 62];
-    out[..10].copy_from_slice(&[6, 7, 0x80, 5, 0x5a, 3, 0, 0xd6, 0x0c, 0]);
-    send(out)?;
-
-    let mut frame = Vec::new();
-    for _ in 0..12 {
-        delay(Duration::from_millis(60));
-        let Some(report) = receive() else { continue };
-        if previous.replace(report) == Some(report) || report[0] != 7 {
-            continue;
-        }
-        let Some(chunk) = report.get(3..3 + usize::from(report[1])) else {
-            return Err(Error::UnexpectedReply);
-        };
-        frame.extend_from_slice(chunk);
-        if let Some(percent) = battery_frame(&mut frame) {
-            return Ok(percent);
+        if attempt == 1
+            && let Some(level) = repeated
+        {
+            return Ok(level);
         }
     }
     Err(Error::Asleep)
-}
-
-// Jedna odpowiedź może trafić w kilku raportach. Liczymy tylko bajty bieżącego
-// fragmentu. Po nim odbiornik często pozostawia dane poprzedniej odpowiedzi.
-fn battery_frame(stream: &mut Vec<u8>) -> Option<u8> {
-    while stream.len() >= 4 {
-        let size = usize::from(u16::from_le_bytes([stream[2], stream[3]]));
-        if stream[0] != 5 || size > 256 {
-            stream.remove(0);
-            continue;
-        }
-        let message = stream.get(4..4 + size)?;
-        if let (0x5d, &[0xd6, 0x0c, 0, _, percent @ 0..=100, ..]) = (stream[1], message) {
-            return Some(percent);
-        }
-        stream.drain(..4 + size);
-    }
-    None
 }
 
 #[cfg(test)]
@@ -151,10 +170,26 @@ mod tests {
             ),
             Ok(83)
         );
+        let mut sent = 0;
         assert_eq!(
-            query(|| Some(stale), |_| Ok(()), |_| {}),
+            query(
+                || Some(stale),
+                |_| {
+                    sent += 1;
+                    Ok(())
+                },
+                |_| {}
+            ),
+            Ok(56)
+        );
+        assert_eq!(sent, 2);
+        let empty = report(&[]);
+        assert_eq!(
+            query(|| Some(empty), |_| Ok(()), |_| {}),
             Err(Error::Asleep)
         );
+        let zero = report(&[5, 0x5d, 5, 0, 0xd6, 12, 0, 1, 0]);
+        assert_eq!(query(|| Some(zero), |_| Ok(()), |_| {}), Ok(0));
     }
     #[test]
     fn rejects_other_commands_invalid_percentages_and_status_errors() {
@@ -165,7 +200,7 @@ mod tests {
         ] {
             let mut packet = vec![5, 0x5d, 5, 0];
             packet.extend(data);
-            assert_eq!(battery_frame(&mut packet), None);
+            assert_eq!(battery_frame(&packet), None);
         }
     }
 }

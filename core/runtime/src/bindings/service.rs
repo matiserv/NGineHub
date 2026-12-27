@@ -238,9 +238,7 @@ impl Router {
             .targets
             .iter()
             .map(|(_, deck)| {
-                if focus.is_none() {
-                    return None;
-                }
+                focus?;
                 deck.profiles
                     .iter()
                     .any(|profile| !profile.app.is_empty())

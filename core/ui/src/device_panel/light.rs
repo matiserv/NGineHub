@@ -8,7 +8,7 @@ use ngine_core::{
     device::LightZone,
     keys::Key,
     layout::{Element, LayoutCache},
-    lights::{self, Board, Look, LooksCache, Renderer, Shape, Spot},
+    lights::{self, Look, LooksCache, Renderer, Shape, Spot},
     live::{self, Frame},
 };
 
@@ -341,12 +341,6 @@ impl Light {
             }
             _ => None,
         })
-    }
-
-    pub fn board(&self) -> Board {
-        self.lights
-            .as_ref()
-            .map_or(Board::FULL, |lights| lights.shape.board_size())
     }
 
     /// Kolor klawisza: własna dioda albo najbliższa strefa klawiatury.

@@ -1,4 +1,5 @@
 {
+  "roccat.syn_estimate": "Battery level estimated from voltage. During charging the dock reports five levels.",
   "roccat.ryos_mono": "Five onboard profiles. Per-key lighting is monochrome. Stopping an effect restores the keyboard’s lighting mode.",
   "roccat.summary": "ROCCAT and Turtle Beach mice, keyboards, mouse pads, headsets and microphones.",
   "roccat.enabled": "On",

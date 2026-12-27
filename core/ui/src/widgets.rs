@@ -17,6 +17,9 @@ use crate::field::text_field;
 pub use crate::icons::{Icon, icon};
 use crate::spatial::{Spatial, scroll};
 
+mod battery;
+pub(crate) use battery::{battery_indicator, large_battery};
+
 pub const BACKGROUND: u32 = 0x0e0f11;
 pub const SIDEBAR: u32 = 0x090a0b;
 pub const CARD: u32 = 0x16181b;
@@ -728,6 +731,19 @@ pub fn track<P: WidgetHost>(
     cx: &mut Context<P>,
     change: impl Fn(&mut P, f32, &mut Context<P>) + 'static,
 ) -> AnyElement {
+    track_step(id, value, 0.01, color, panel, cx, change)
+}
+
+/// A discrete slider advances one legal interval per arrow press.
+pub fn track_step<P: WidgetHost>(
+    id: impl Into<SharedString>,
+    value: f32,
+    step: f32,
+    color: u32,
+    panel: &P,
+    cx: &mut Context<P>,
+    change: impl Fn(&mut P, f32, &mut Context<P>) + 'static,
+) -> AnyElement {
     let id = id.into();
     let value = value.clamp(0.0, 1.0);
     let held = panel.dragging.as_ref() == Some(&id);
@@ -742,7 +758,11 @@ pub fn track<P: WidgetHost>(
                 if key.modifiers.alt || key.modifiers.control {
                     return;
                 }
-                let step = if key.modifiers.shift { 0.1 } else { 0.01 };
+                let step = if key.modifiers.shift {
+                    step * 10.
+                } else {
+                    step
+                };
                 let next = match key.key.as_str() {
                     "left" => value - step,
                     "right" => value + step,
@@ -1268,14 +1288,12 @@ pub fn panel_page() -> gpui::Div {
     column().gap_4().p_6()
 }
 
-/// Nawigacja po sekcjach obsługuje też dynamiczną listę urządzeń.
-pub(crate) fn main_sidebar<T: Copy + PartialEq + 'static, P: 'static>(
-    tabs: &[(T, &'static str, Icon, &'static str)],
-    current: T,
-    cx: &mut Context<P>,
-    go: fn(&mut P, T, &mut Context<P>),
-) -> gpui::Div {
-    navigation(tabs, current, cx, go, false, None)
+/// A group is presentation only. Its children keep their own history,
+/// restoration labels and keyboard targets. Missing capabilities stay hidden.
+pub struct TabGroup<'a, T> {
+    pub title: &'static str,
+    pub icon: Icon,
+    pub tabs: &'a [T],
 }
 
 pub fn sidebar<T: Copy + PartialEq + 'static, P: 'static>(
@@ -1284,9 +1302,19 @@ pub fn sidebar<T: Copy + PartialEq + 'static, P: 'static>(
     cx: &mut Context<P>,
     go: fn(&mut P, T, &mut Context<P>),
 ) -> PanelNavigation {
+    grouped_sidebar(tabs, &[], current, cx, go)
+}
+
+pub fn grouped_sidebar<T: Copy + PartialEq + 'static, P: 'static>(
+    tabs: &[(T, &'static str, Icon, &'static str)],
+    groups: &[TabGroup<'_, T>],
+    current: T,
+    cx: &mut Context<P>,
+    go: fn(&mut P, T, &mut Context<P>),
+) -> PanelNavigation {
     let horizontal = cx.has_global::<crate::host::HubMode>();
     PanelNavigation {
-        bar: sections(tabs, current, cx, go, horizontal),
+        bar: sections(tabs, current, cx, go, horizontal, groups),
         horizontal,
     }
 }
@@ -1298,7 +1326,17 @@ pub(crate) fn tab_bar<T: Copy + PartialEq + 'static, P: 'static>(
     cx: &mut Context<P>,
     go: fn(&mut P, T, &mut Context<P>),
 ) -> gpui::Div {
-    sections(tabs, current, cx, go, true)
+    grouped_tab_bar(tabs, &[], current, cx, go)
+}
+
+pub(crate) fn grouped_tab_bar<T: Copy + PartialEq + 'static, P: 'static>(
+    tabs: &[(T, &'static str, Icon, &'static str)],
+    groups: &[TabGroup<'_, T>],
+    current: T,
+    cx: &mut Context<P>,
+    go: fn(&mut P, T, &mut Context<P>),
+) -> gpui::Div {
+    sections(tabs, current, cx, go, true, groups)
 }
 
 fn tab_strip() -> gpui::Div {
@@ -1337,6 +1375,15 @@ pub(crate) fn local_tabs<T: Copy + PartialEq + 'static, P: 'static>(
     )
 }
 
+fn section_matches(title: &'static str, requested: &str) -> bool {
+    title == requested
+        || localize(title) == requested
+        || (title == crate::preferences::CHANNELS
+            && ["Strefy RGB", "Wyjścia RGB"]
+                .into_iter()
+                .any(|old| old == requested || localize(old) == requested))
+}
+
 /// Zakładki, do których prowadzą przyciski wstecz i dalej.
 fn sections<T: Copy + PartialEq + 'static, P: 'static>(
     tabs: &[(T, &'static str, Icon, &'static str)],
@@ -1344,6 +1391,7 @@ fn sections<T: Copy + PartialEq + 'static, P: 'static>(
     cx: &mut Context<P>,
     go: fn(&mut P, T, &mut Context<P>),
     horizontal: bool,
+    groups: &[TabGroup<'_, T>],
 ) -> gpui::Div {
     let previous = tabs
         .iter()
@@ -1352,15 +1400,18 @@ fn sections<T: Copy + PartialEq + 'static, P: 'static>(
     // Odtwarzamy tylko istniejącą zakładkę. Po zmianie listy urządzeń
     // zapamiętany indeks mógłby wskazać inny model. Panel aktualizujemy po renderze.
     if let Some(name) = crate::host::restored_section(cx)
-        && let Some(&(tab, ..)) = tabs.iter().find(|item| item.1 == name).or_else(|| {
-            // Profile assignments share the native button tab when present.
-            if name == crate::bindings::SECTION {
-                tabs.iter()
-                    .find(|item| item.1 == ngine_core::device::Topic::Buttons.title())
-            } else {
-                None
-            }
-        })
+        && let Some(&(tab, ..)) = tabs
+            .iter()
+            .find(|item| section_matches(item.1, name))
+            .or_else(|| {
+                // Profile assignments share the native button tab when present.
+                if name == crate::bindings::SECTION {
+                    tabs.iter()
+                        .find(|item| item.1 == ngine_core::device::Topic::Buttons.title())
+                } else {
+                    None
+                }
+            })
         && tab != current
     {
         let panel = cx.weak_entity();
@@ -1371,7 +1422,7 @@ fn sections<T: Copy + PartialEq + 'static, P: 'static>(
             });
         });
     }
-    navigation(tabs, current, cx, go, horizontal, previous)
+    navigation(tabs, current, cx, go, horizontal, previous, groups)
 }
 
 pub const SIDEBAR_WIDTH: f32 = 220.;
@@ -1418,6 +1469,50 @@ pub(crate) fn navigation_item<P: 'static>(
         .child(div().min_w_0().truncate().child(name.into()))
 }
 
+struct TabLink<T> {
+    tab: T,
+    section: &'static str,
+    title: &'static str,
+    icon: Icon,
+    children: Vec<(T, &'static str, Icon)>,
+}
+
+fn tab_link<T: Copy + PartialEq>(
+    tabs: &[(T, &'static str, Icon, &'static str)],
+    groups: &[TabGroup<'_, T>],
+    current: T,
+    index: usize,
+) -> Option<TabLink<T>> {
+    let (tab, section, icon, _) = tabs[index];
+    let mut link = TabLink {
+        tab,
+        section,
+        title: section,
+        icon,
+        children: Vec::new(),
+    };
+    if let Some(group) = groups.iter().find(|g| g.tabs.contains(&tab)) {
+        if tabs[..index].iter().any(|t| group.tabs.contains(&t.0)) {
+            return None;
+        }
+        let members = tabs[index..]
+            .iter()
+            .filter(|t| group.tabs.contains(&t.0))
+            .map(|t| (t.0, t.1, t.2))
+            .collect::<Vec<_>>();
+        if members.len() > 1 {
+            link.title = group.title;
+            link.icon = group.icon;
+            if let Some(&(active, name, _)) = members.iter().find(|t| t.0 == current) {
+                link.tab = active;
+                link.section = name;
+                link.children = members;
+            }
+        }
+    }
+    Some(link)
+}
+
 fn navigation<T: Copy + PartialEq + 'static, P: 'static>(
     tabs: &[(T, &'static str, Icon, &'static str)],
     current: T,
@@ -1425,10 +1520,17 @@ fn navigation<T: Copy + PartialEq + 'static, P: 'static>(
     go: fn(&mut P, T, &mut Context<P>),
     horizontal: bool,
     previous: Option<&'static str>,
+    groups: &[TabGroup<'_, T>],
 ) -> gpui::Div {
     let mut group = "";
     let mut items = Vec::new();
-    for (index, (tab, name, symbol, part)) in tabs.iter().copied().enumerate() {
+    let mut sub_bar = None;
+    for (index, &(_, _, _, part)) in tabs.iter().enumerate() {
+        let Some(link) = tab_link(tabs, groups, current, index) else {
+            continue;
+        };
+        let tab = link.tab;
+        let name = link.section;
         if !horizontal && part != group {
             group = part;
             items.push(if part.is_empty() {
@@ -1439,7 +1541,7 @@ fn navigation<T: Copy + PartialEq + 'static, P: 'static>(
                     .pt_2()
                     .pb_1()
                     .text_xs()
-                    .text_color(rgb(TEXT_FAINT))
+                    .text_color(rgb(TEXT_DIM))
                     .child(localize(part))
                     .into_any_element()
             });
@@ -1447,14 +1549,15 @@ fn navigation<T: Copy + PartialEq + 'static, P: 'static>(
         let selected = tab == current;
         let item = navigation_item(
             ("section", index),
-            localize(name),
-            symbol,
+            localize(link.title),
+            link.icon,
             selected,
             cx,
             move |panel, cx| {
-                if let Some(previous) = previous
-                    && !selected
-                {
+                if selected {
+                    return;
+                }
+                if let Some(previous) = previous {
                     crate::host::record_section(previous, name, cx);
                 }
                 go(panel, tab, cx);
@@ -1464,9 +1567,45 @@ fn navigation<T: Copy + PartialEq + 'static, P: 'static>(
             item.h(px(if horizontal { 32. } else { 27. }))
                 .into_any_element(),
         );
+        if !link.children.is_empty() {
+            let children =
+                link.children
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, (child, label, icon))| {
+                        navigation_item(
+                            ("subsection", i),
+                            localize(label),
+                            icon,
+                            child == current,
+                            cx,
+                            move |panel, cx| {
+                                if child != current {
+                                    crate::host::record_section(name, label, cx);
+                                    go(panel, child, cx);
+                                }
+                            },
+                        )
+                    });
+            if horizontal {
+                sub_bar = Some(row().gap_1().flex_wrap().children(children));
+            } else {
+                items.push(
+                    column()
+                        .pl_3()
+                        .gap_1()
+                        .children(children)
+                        .into_any_element(),
+                );
+            }
+        }
     }
     if horizontal {
-        return tab_strip().children(items);
+        let bar = tab_strip().children(items);
+        return match sub_bar {
+            Some(children) => column().gap_2().flex_none().child(bar).child(children),
+            None => bar,
+        };
     }
     column()
         .flex_none()
@@ -1484,6 +1623,54 @@ fn navigation<T: Copy + PartialEq + 'static, P: 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn both_rgb_settings_links_restore_the_shared_page() {
+        let title = crate::preferences::CHANNELS;
+        assert_eq!(localize(title), ngine_core::t!("lights.zones_outputs"));
+        for requested in [
+            title,
+            localize(title),
+            "Strefy RGB",
+            "Wyjścia RGB",
+            ngine_core::t!("lights.outputs"),
+            ngine_core::t!("studio.channels"),
+        ] {
+            assert!(section_matches(title, requested));
+            assert!(!section_matches("Ogólne", requested));
+        }
+    }
+
+    #[test]
+    fn grouped_tabs_keep_the_active_section_and_hide_missing_capabilities() {
+        let tabs = [
+            (0, "Ogólne", Icon::Gear, ""),
+            (1, "Strefy RGB", Icon::Grid, ""),
+            (2, "Wyjścia RGB", Icon::Lamp, ""),
+            (3, "O programie", Icon::Info, ""),
+        ];
+        let groups = [TabGroup {
+            title: "RGB",
+            icon: Icon::Lamp,
+            tabs: &[1, 2, 4],
+        }];
+        let closed = tab_link(&tabs, &groups, 0, 1).unwrap();
+        assert_eq!((closed.title, closed.section), ("RGB", "Strefy RGB"));
+        assert!(closed.children.is_empty());
+        assert!(tab_link(&tabs, &groups, 2, 2).is_none());
+        let selected = tab_link(&tabs, &groups, 2, 1).unwrap();
+        assert_eq!(
+            (selected.tab, selected.title, selected.section),
+            (2, "RGB", "Wyjścia RGB")
+        );
+        assert_eq!(selected.children.len(), 2);
+        assert_eq!(selected.children[1].1, selected.section);
+        let single = tab_link(&tabs[..2], &groups, 1, 1).unwrap();
+        assert_eq!(single.title, "Strefy RGB");
+        assert_eq!(single.icon, Icon::Grid);
+        assert!(single.children.is_empty());
+        assert_eq!(localize(tabs[2].1), ngine_core::t!("studio.channels"));
+    }
 
     #[test]
     fn numbers_follow_the_selected_language() {

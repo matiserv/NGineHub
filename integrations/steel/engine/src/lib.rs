@@ -25,7 +25,6 @@ mod sessions;
 mod sonar;
 mod streams;
 mod system;
-mod tray;
 mod wasapi;
 mod watch;
 
@@ -34,6 +33,7 @@ use std::thread;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
+use ngine_tray::engine as tray;
 use steelngine_core::ipc::{self, Server};
 
 static AUDIO: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -175,7 +175,30 @@ fn start() -> Result<()> {
             let _ = done.send(());
         })
     };
-    let result = tray::run(statuses, events.clone(), finished);
+    let panel = tray::Engine {
+        name: if audio() { "AudioNGine" } else { "SteelNGine" },
+        window_class: "SteelNGineSilnik",
+        panel: if audio() {
+            "audiongine.exe"
+        } else {
+            "steelngine.exe"
+        },
+        badge: if audio() {
+            ngine_core::badge::Badge::Microphone
+        } else {
+            ngine_core::badge::Badge::Steel
+        },
+        continue_without_icon: true,
+    };
+    let toggle = audio().then_some((|| app::Event::ToggleMic) as fn() -> app::Event);
+    let result = tray::run(
+        panel,
+        statuses,
+        finished,
+        events.clone(),
+        || app::Event::Quit,
+        toggle,
+    );
     // Również przy błędzie tworzenia okna lub zatrzymaniu kolejki Windows.
     let _ = events.send(app::Event::Quit);
     app.join()

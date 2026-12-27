@@ -122,6 +122,7 @@ fn websites_and_malformed_requests_are_refused() {
     assert_eq!(head("Host: localhost"), 200);
     assert_eq!(head("Host: evil.example"), 403);
     assert_eq!(head("Host: localhost\r\nOrigin: https://a.example"), 403);
+    assert_eq!(head("Host: localhost\r\nOrigin: null"), 403);
     assert_eq!(head("Host: localhost\r\nSec-Fetch-Site: cross-site"), 403);
     assert_eq!(head("Host: localhost\r\nContent-Length: 99999"), 413);
     assert_eq!(head("Host: localhost\r\nContent-Length: -1"), 400);
@@ -181,11 +182,54 @@ fn the_port_is_free_again_after_switching_off() {
     let port = first.port();
     drop(first);
     let handler = Box::new(|_: Call| Err(Refusal::Busy));
-    let again = (0..50).any(|_| {
-        thread::sleep(Duration::from_millis(20));
-        Server::start(Programs::default(), port, handler.clone(), Box::new(|| ())).is_ok()
-    });
-    assert!(again);
+    assert!(Server::start(Programs::default(), port, handler, Box::new(|| ())).is_ok());
+}
+
+#[test]
+fn event_streams_leave_room_for_other_programs() {
+    let hub = server(false);
+    let (a, _) = hub.add("Panel", Access::Read).unwrap();
+    let (b, _) = hub.add("Keyboard", Access::Read).unwrap();
+    let open = |key: &str, expected: &str| {
+        let mut socket = TcpStream::connect((Ipv4Addr::LOCALHOST, hub.port())).unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        write!(
+            socket,
+            "GET /v1/stream HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {key}\r\n\r\n"
+        )
+        .unwrap();
+        let mut reader = BufReader::new(socket);
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+        assert!(line.starts_with(expected), "{line:?}");
+        reader
+    };
+    let _full: Vec<_> = (0..3).map(|_| open(&a, "HTTP/1.1 200")).collect();
+    let _refused = open(&a, "HTTP/1.1 429");
+    let _other = open(&b, "HTTP/1.1 200");
+}
+
+#[test]
+fn scopes_and_program_names_survive_upgrade_without_broadening_permissions() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("api.json");
+    let future = json!({"name":"Future","access":"future","hash":"opaque","id":9});
+    std::fs::write(&path, json!({"list":[&future]}).to_string()).unwrap();
+    let mut programs = Programs::read(&path).unwrap();
+    assert!(programs.list.is_empty());
+    for bad in ["\u{3164}", "\u{feff}", " \u{200e}", "OK\u{202e}X"] {
+        assert!(programs.add(bad, Access::Read, "bad").is_none());
+    }
+    programs.add("Legacy", Access::Control, "legacy").unwrap();
+    programs.add("Display", Access::Screens, "display").unwrap();
+    programs.write(&path).unwrap();
+    let stored: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(stored["list"].as_array().unwrap().len(), 1);
+    assert_eq!(stored["list"][0]["access"], "control");
+    assert_eq!(stored["sdk"][0], future);
+    assert_eq!(Programs::read(&path).unwrap(), programs);
 }
 
 #[test]
@@ -251,7 +295,7 @@ fn scoped_handshake_cannot_use_another_feature_or_keep_a_revoked_session() {
         "incompatible_version"
     );
     let mut client = SdkClient::connect(&hub, &key);
-    let reply = client.turn(r#"{"versions":[2,1]}"#);
+    let reply = client.turn(r#"{"versions":[2,1],"future":true}"#);
     assert_eq!(reply["version"], 1);
     assert_eq!(reply["capabilities"], json!(["screens"]));
     assert_eq!(client.turn(r#"{"op":"center"}"#)["error"], "forbidden");
@@ -261,6 +305,15 @@ fn scoped_handshake_cannot_use_another_feature_or_keep_a_revoked_session() {
     assert_eq!(client.turn(r#"{"versions":[1]}"#)["version"], 1);
     hub.remove(list.list[0].id);
     assert_eq!(client.ping(), Value::Null);
+}
+#[test]
+fn malformed_handshake_is_not_a_version_mismatch() {
+    let hub = server(false);
+    let (key, _) = hub.add("SDK", Access::Screens).unwrap();
+    assert_eq!(
+        SdkClient::connect(&hub, &key).turn("{")["error"],
+        "invalid_hello"
+    );
 }
 #[test]
 fn oversized_input_closes_the_session_and_restart_requires_a_new_handshake() {
@@ -295,6 +348,41 @@ fn one_clients_rate_limit_never_consumes_another_clients_budget() {
     let mut fresh = SdkClient::connect(&hub, &light);
     assert_eq!(fresh.turn(r#"{"versions":[1]}"#)["version"], 1);
     assert_eq!(fresh.ping(), json!({"ok":{}}));
+}
+
+#[test]
+fn idle_session_releases_its_ticket_without_waiting_for_a_heartbeat() {
+    let hub = server(false);
+    let (key, list) = hub.add("Idle", Access::Screens).unwrap();
+    let mut client = SdkClient::connect(&hub, &key);
+    assert_eq!(client.turn(r#"{"versions":[1]}"#)["version"], 1);
+    hub.remove(list.list[0].id);
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while !lock(&hub.shared.sdk).is_empty() && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(lock(&hub.shared.sdk).is_empty());
+}
+
+#[test]
+fn stale_stream_registration_after_revocation_is_rejected() {
+    let hub = server(false);
+    let (_, list) = hub.add("Reader", Access::Read).unwrap();
+    let grant = list.list[0].clone();
+    hub.remove(grant.id);
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let _client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let (server, _) = listener.accept().unwrap();
+    follow(&server, &hub.shared, grant).unwrap();
+    assert!(lock(&hub.shared.streams).is_empty());
+}
+
+#[cfg(windows)]
+#[test]
+fn exclusive_listener_covers_loopback_too() {
+    let listener = bind_listener(Ipv4Addr::UNSPECIFIED, 0).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    assert!(TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_err());
 }
 
 #[test]

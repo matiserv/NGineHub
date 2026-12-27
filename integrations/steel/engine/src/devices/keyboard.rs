@@ -85,6 +85,7 @@ fn serve(opened: &Opened, model: &Model, commands: &Receiver<Command>) -> HidRes
     let _extra = super::extra_oled::follow(KEYBOARD, opened.instance.as_deref());
     // W pamięci ulotnej mogła zostać ostatnia klatka animacji.
     let mut repainted = false;
+    let mut tkl_frame = None;
     let mut drawing = false;
     loop {
         let first = match commands.recv_timeout(IDLE) {
@@ -111,8 +112,22 @@ fn serve(opened: &Opened, model: &Model, commands: &Receiver<Command>) -> HidRes
             Command::Colors(pid, colors) if pid == model.pid => {
                 if ngine_core::openrgb::external_active() {
                     shown.clear();
+                    tkl_frame = None;
                     continue;
                 }
+                let colors = if model.tkl_direct() {
+                    shown.resumed(ngine_core::lights::watch::resume_revision());
+                    if shown.frame.is_none() {
+                        tkl_frame = None;
+                    }
+                    let Some(full) = model.complete_tkl(&colors, tkl_frame.as_ref()) else {
+                        continue;
+                    };
+                    tkl_frame = Some(full.clone());
+                    full
+                } else {
+                    colors
+                };
                 shown.send(colors, |frame, before| {
                     if before.is_none() {
                         line.send_all(&model.begin(codes))?;
@@ -125,6 +140,7 @@ fn serve(opened: &Opened, model: &Model, commands: &Receiver<Command>) -> HidRes
             Command::Colors(..) => None,
             Command::Screen(screen) => Some(screen),
             Command::Release | Command::Quit => {
+                tkl_frame = None;
                 if shown.clear()
                     && !ngine_core::openrgb::external_active()
                     && let Some(packet) = model.release(codes)
@@ -135,7 +151,8 @@ fn serve(opened: &Opened, model: &Model, commands: &Receiver<Command>) -> HidRes
                 quit.then_some(None)
             }
             Command::Ask(question) if question.is_for(opened.instance.as_deref()) => {
-                let repaint = repainted && question.writes();
+                // Live overlays cannot burn an animation frame into flash.
+                let repaint = repainted && question.writes() && !model.tkl_direct();
                 let packets = repaint.then(|| {
                     if ngine_core::openrgb::external_active() {
                         return Vec::new();

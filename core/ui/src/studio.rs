@@ -37,7 +37,8 @@ pub(crate) fn assign_instances(layout: &mut Layout, inventory: &crate::Inventory
     for kind in [crate::DeviceKind::Mouse, crate::DeviceKind::Strip] {
         let part = kind.art();
         let devices: Vec<_> = inventory
-            .devices(kind)
+            .lighting()
+            .filter(|r| r.device.kind == kind)
             .filter_map(|r| Some((r.device.instance.as_deref()?, r.device.name.as_str())))
             .collect();
         if !devices.is_empty() {

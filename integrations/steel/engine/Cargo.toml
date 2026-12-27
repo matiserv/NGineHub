@@ -13,6 +13,7 @@ path = "src/chatmix_cli.rs"
 
 [dependencies]
 ngine-core.workspace = true
+ngine-platform.workspace = true
 steelngine-core = { path = "../core" }
 steelngine-effect = { path = "../effect" }
 ngine-oled.workspace = true
@@ -29,7 +30,7 @@ tract-hir = "=0.21.4"
 rtrb = "0.3"
 rusqlite = { version = "0.37", features = ["bundled"] }
 tiny_http = "0.12"
-tray-icon.workspace = true
+ngine-tray.workspace = true
 windows-core.workspace = true
 windows = { workspace = true, features = [
     "Win32_Devices_DeviceAndDriverInstallation",

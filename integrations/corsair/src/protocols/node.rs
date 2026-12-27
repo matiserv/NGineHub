@@ -5,7 +5,7 @@
 mod guard;
 mod live;
 
-pub(crate) use guard::guard;
+pub(crate) use guard::{guard, guard_for};
 use ngine_core::{
     adapters::UsbInstance,
     device::Error,

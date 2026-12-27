@@ -30,18 +30,44 @@ pub fn synapse_active() -> bool {
         time::{Duration, Instant},
     };
     static LAST: Mutex<Option<(Instant, bool)>> = Mutex::new(None);
-    let mut previous = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    let previous = LAST.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((at, running)) = *previous
         && at.elapsed() < Duration::from_secs(1)
     {
         return running;
     }
-    let running = programs::all().into_iter().any(|(_, file)| {
-        programs::Program::known(&file)
-            .is_some_and(|p| matches!(p.name, "Razer Synapse" | "OpenRazer"))
-    });
+    drop(previous);
+    let running = programs::all()
+        .into_iter()
+        .any(|(_, file)| owns_razer(&file));
+    let mut previous = LAST.lock().unwrap_or_else(|e| e.into_inner());
     *previous = Some((Instant::now(), running));
     running
+}
+// The diagnostics catalogue also lists installed background services. Their
+// presence alone does not establish an active owner of the HID session.
+fn owns_razer(file: &str) -> bool {
+    matches!(
+        file.to_ascii_lowercase().as_str(),
+        "razerappengine.exe" | "razer synapse 3.exe" | "razer synapse.exe"
+    ) || programs::Program::known(file).is_some_and(|p| p.name == "OpenRazer")
+}
+
+#[test]
+fn background_services_are_not_a_running_synapse() {
+    for name in [
+        "Razer Synapse Service.exe",
+        "RzSDKService.exe",
+        "Razer Synapse Service Process.exe",
+    ] {
+        assert!(!owns_razer(name));
+        #[cfg(windows)]
+        assert!(programs::Program::known(name).is_some());
+    }
+    #[cfg(not(windows))]
+    assert!(owns_razer("openrazer-daemo"));
+    assert!(owns_razer("Razer Synapse.exe"));
+    assert!(owns_razer("RazerAppEngine.exe"));
 }
 mod recording;
 #[cfg(test)]

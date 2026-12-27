@@ -269,8 +269,175 @@ const PLAIN: Protocol = Protocol {
     otherwise: Offer,
 };
 
+// These devices multiplex settings, serials, frame buffers or profile data
+// on a vendor collection. No payload is public unless a more precise rule
+// documents its complete meaning. Report number and byte count remain useful.
+const fn private_reports(name: &'static str, source: &'static str, models: Models) -> Protocol {
+    Protocol {
+        name,
+        source,
+        models,
+        asks: &[SetFeature, Write],
+        ids: &[],
+        is_direct: true,
+        otherwise: Drop(Memory),
+        ..PLAIN
+    }
+}
+
+static MSI_761: Protocol = private_reports(
+    "MSI Mystic Light 761",
+    "integrations/msi/src/native.rs",
+    Models::Of(0x0db0, &[0x0076]),
+);
+static CM_NATIVE: Protocol = private_reports(
+    "Cooler Master keyboard",
+    "integrations/coolermaster/src/keyboard.rs",
+    Models::Of(0x2516, &[0x0069, 0x0157, 0x0159, 0x016b, 0x016d]),
+);
+static ROCCAT_AIR: Protocol = private_reports(
+    "Roccat XP Air",
+    "integrations/roccat/src/protocols/xp_air.rs",
+    Models::Of(0x1e7d, &[0x2cb2, 0x2cb6]),
+);
+static ROCCAT_AUDIO: Protocol = private_reports(
+    "Roccat wireless and audio",
+    "integrations/roccat/src/protocols/extra.rs",
+    Models::Of(
+        0x1e7d,
+        &[
+            0x3a34, 0x3a37, 0x3a3b, 0x3a56, 0x3a3f, 0x2cb8, 0x2cab, 0x2ca6,
+        ],
+    ),
+);
+static RAZER_AUDIO: Protocol = private_reports(
+    "Razer audio bridge",
+    "integrations/razer/src/settings/audio.rs",
+    Models::Of(
+        0x1532,
+        &[
+            0x0550, 0x0552, 0x054e, 0x052c, 0x0542, 0x0543, 0x051a, 0x051c, 0x051e, 0x0528, 0x0520,
+            0x053b, 0x053c, 0x0584, 0x0533, 0x0536, 0x0539, 0x053a, 0x0555, 0x0583, 0x0592, 0x0593,
+            0x0a61, 0x0a64, 0x0a68, 0x0a6c, 0x0a81, 0x05b9, 0x05ab, 0x05ad, 0x059f, 0x0574, 0x0a02,
+        ],
+    ),
+);
+static LOGITECH_AUDIO: Protocol = private_reports(
+    "Logitech headset",
+    "integrations/life/device/src/audio.rs",
+    Models::Of(0x046d, &[0x0a1f, 0x0b1c]),
+);
+static CENTURION: Protocol = private_reports(
+    "Logitech Centurion",
+    "integrations/life/device/src/centurion.rs",
+    Models::Of(0x046d, &[0x0b2e, 0x0b35, 0x0af7, 0x0b18, 0x0b21, 0x0b45]),
+);
+static PULSAR_PRO: Protocol = private_reports(
+    "Pulsar Pro profiles",
+    "integrations/aim/src/protocols/pro.rs",
+    Models::Of(0x3710, &[0x5405, 0x7401]),
+);
+static AULA_RADIO: Protocol = private_reports(
+    "AULA F99 receiver",
+    "integrations/via/src/native.rs",
+    Models::Of(0x3554, &[0xfa09]),
+);
+static SHARK_KEYBOARD: Protocol = private_reports(
+    "Attack Shark keyboard",
+    "integrations/via/src/feature/shark.rs",
+    Models::Of(0x3151, &[0x502d, 0x4015]),
+);
+static GLORIOUS_BOARD: Protocol = Protocol {
+    usages: &[(0xffff, Some(2)), (0xff01, Some(1))],
+    ..private_reports(
+        "Glorious keyboard profiles",
+        "integrations/via/src/feature.rs",
+        Models::Vendors(&[0x320f, 0x342d, 0x3794]),
+    )
+};
+static GEARHUB: Protocol = private_reports(
+    "GearHub profiles",
+    "integrations/aim/src/protocols/gearhub.rs",
+    Models::Of(
+        0x3151,
+        &[0x4026, 0x402d, 0x5007, 0x402c, 0x5043, 0x5045, 0x503c],
+    ),
+);
+static GLORIOUS_I: Protocol = private_reports(
+    "Glorious Model I",
+    "integrations/aim/src/protocols/model_i.rs",
+    Models::Of(0x22d4, &[0x1503]),
+);
+static GLORIOUS_RADIO: Protocol = private_reports(
+    "Glorious radio",
+    "integrations/aim/src/protocols/radio.rs",
+    Models::Of(
+        0x258a,
+        &[
+            0x2011, 0x2022, 0x2013, 0x2024, 0x2012, 0x2023, 0x2014, 0x2025, 0x2015, 0x2027, 0x2018,
+            0x2031, 0x2019, 0x2033, 0x201a, 0x2034, 0x201d, 0x2039, 0x201b, 0x2035, 0x201c, 0x2036,
+        ],
+    ),
+);
+static RETRO: Protocol = private_reports(
+    "8BitDo Retro",
+    "integrations/aim/src/protocols/retro.rs",
+    Models::Of(0x2dc8, &[0x5206]),
+);
+static BLOODY: Protocol = private_reports(
+    "A4Tech Bloody",
+    "integrations/aim/src/protocols/bloody.rs",
+    Models::Of(0x09da, &[0xfa38]),
+);
+static HECATE: Protocol = private_reports(
+    "HECATE profile",
+    "integrations/aim/src/protocols/hecate.rs",
+    Models::Of(0x320f, &[0x706b, 0x706e]),
+);
+static HOLTEK: Protocol = private_reports(
+    "Holtek mouse profiles",
+    "integrations/aim/src/protocols/holtek.rs",
+    Models::Of(0x04d9, &[0xfc7a, 0xfc61, 0xfc4d, 0xfc5e, 0xfc5f]),
+);
+static ENDGAME_OT: Protocol = private_reports(
+    "Endgame OT",
+    "integrations/aim/src/protocols/ot.rs",
+    Models::Of(0x3367, &[0x1903, 0x1905, 0x1906]),
+);
+
+// Unknown Endgame revisions can still carry assignments on A0/A1. The
+// OP1we and XM2we CompX protocol uses report 08 and remains independent.
+static ENDGAME_OTHER: Protocol = Protocol {
+    name: "Endgame profile fallback",
+    source: "integrations/aim/src/protocols/endgame.rs",
+    models: Models::Vendors(&[0x3367]),
+    asks: &[SetFeature, Write],
+    ids: &[0xa0, 0xa1],
+    is_direct: true,
+    otherwise: Drop(Buttons),
+    ..PLAIN
+};
+
 /// Kolejność ma znaczenie tylko wtedy, gdy dwa wpisy przyjmują ten sam raport.
 pub(super) static TABLE: &[&Protocol] = &[
+    &MSI_761,
+    &CM_NATIVE,
+    &ROCCAT_AIR,
+    &ROCCAT_AUDIO,
+    &RAZER_AUDIO,
+    &LOGITECH_AUDIO,
+    &CENTURION,
+    &PULSAR_PRO,
+    &AULA_RADIO,
+    &SHARK_KEYBOARD,
+    &GEARHUB,
+    &GLORIOUS_I,
+    &GLORIOUS_RADIO,
+    &RETRO,
+    &BLOODY,
+    &HECATE,
+    &HOLTEK,
+    &ENDGAME_OT,
     &HIDPP,
     &G300,
     &G600,
@@ -278,9 +445,13 @@ pub(super) static TABLE: &[&Protocol] = &[
     &RAZER,
     &LINK_HUB,
     &LINK_LCD,
+    &CORSAIR_MODERN,
     &BRAGI,
     &NXP,
     &COMPX,
+    &AK820_TFT,
+    &AK820_CONTROL,
+    &AK820_EVISION,
     &SONIX,
     &VIA,
     &WOOTING,
@@ -296,6 +467,7 @@ pub(super) static TABLE: &[&Protocol] = &[
     &STEEL_PRIME,
     &STEEL_650,
     &STEEL_HEADSETS,
+    &APEX_PRO_SETTINGS,
     &STEEL_KEYBOARDS,
     &HYPERX,
     &PULSAR,
@@ -305,11 +477,14 @@ pub(super) static TABLE: &[&Protocol] = &[
     &ZIRCON_500,
     &ENDGAME_4K,
     &ENDGAME,
+    &ENDGAME_OTHER,
     &EVISION,
     &ROCCAT,
     &K9,
     &DP_ONE,
     &GSKY,
+    // Shared vendor collections. Retain the more precise Dark Project rules above.
+    &GLORIOUS_BOARD,
     &WITMOD,
     &KD3B,
 ];
@@ -591,6 +766,17 @@ const BRAGI_PROPERTIES: &[u8] = &[
     0xd1,
 ];
 
+// These controllers insert a channel before the opcode. Treating the
+// channel as a Bragi property can disclose bytes of a macro or profile.
+static CORSAIR_MODERN: Protocol = Protocol {
+    name: "Corsair channel protocol",
+    source: "integrations/corsair/src/protocols/special/modern.rs",
+    models: Models::Of(0x1b1c, &[0x2b1b, 0x2b42, 0x2b43, 0x2b1c, 0x2b31]),
+    usages: &[(0xff42, Some(1))],
+    otherwise: Drop(Memory),
+    ..PLAIN
+};
+
 static BRAGI: Protocol = Protocol {
     name: "Corsair Bragi",
     source: "integrations/corsair/src/protocols/bragi.rs",
@@ -738,6 +924,35 @@ static COMPX: Protocol = Protocol {
 };
 
 /// Klawiatury z konfiguratorem w przeglądarce. Opis: `docs/protocols/sonix.md`.
+// A screen block may start with any pixel, including a SONiX command prefix.
+// Hide the entire payload even if the driver truncates a trace.
+static AK820_TFT: Protocol = Protocol {
+    name: "AJAZZ AK820 Pro TFT",
+    source: "integrations/nubi/src/ajazz.rs",
+    models: Models::Of(0x0c45, &[0x8009, 0x800a]),
+    usages: &[(0xff68, None)],
+    otherwise: Drop(Picture),
+    ..PLAIN
+};
+
+static AK820_EVISION: Protocol = Protocol {
+    name: "AJAZZ AK820 EVision",
+    source: "integrations/nubi/src/ak820.rs",
+    models: Models::Of(0x320f, &[0x505b]),
+    usages: &[(0xff1c, None)],
+    otherwise: Drop(Memory),
+    ..PLAIN
+};
+
+static AK820_CONTROL: Protocol = Protocol {
+    name: "AJAZZ AK820 Pro",
+    source: "integrations/nubi/src/ajazz.rs",
+    models: Models::Of(0x0c45, &[0x8009, 0x800a]),
+    usages: &[(0xff13, None)],
+    otherwise: Drop(Memory),
+    ..PLAIN
+};
+
 static SONIX: Protocol = Protocol {
     name: "SONiX keyboard",
     source: "core/runtime/src/protocols/sonix/link.rs",
@@ -826,6 +1041,7 @@ static VIA: Protocol = Protocol {
         both("live lights", &[Is(1, 0x07), Is(2, 0x42)], Cut(6, Lights)),
         light("lighting", &[Range(1, 0x07, 0x09)], Keep(6)),
         both("macro", &[Range(1, 0x0c, 0x10)], Drop(Macro)),
+        both("magnetic profile", &[Is(1, 0xa9)], Drop(Memory)),
         keep("layer count", &[Is(1, 0x11)], 3),
         both("keymap", &[Any(1, &[0x12, 0x13])], Cut(5, Buttons)),
         both("encoder keys", &[Any(1, &[0x14, 0x15])], Cut(4, Buttons)),
@@ -1225,6 +1441,13 @@ static STEEL_HEADSETS: Protocol = Protocol {
 
 /// Kolory klawiszy i obraz idą w nich tymi samymi numerami, zależnie od modelu,
 /// a oba są prywatne. Zostaje samo polecenie.
+// Feature 83 and 38 contain full profiles and bindings. Their replies
+// may omit the report ID. Do not feed any of them to the older Apex rules.
+static APEX_PRO_SETTINGS: Protocol = private_reports(
+    "Apex Pro profile",
+    "integrations/steel/core/src/keyboards.rs",
+    Models::Of(0x1038, &[0x1628, 0x1642, 0x1630, 0x1632]),
+);
 static STEEL_KEYBOARDS: Protocol = Protocol {
     name: "SteelSeries Apex",
     source: "integrations/steel/core/src/keyboards.rs",
@@ -1505,7 +1728,7 @@ static ENDGAME_4K: Protocol = Protocol {
 static ENDGAME: Protocol = Protocol {
     name: "Endgame Gear 8K",
     source: "integrations/aim/src/protocols/endgame.rs",
-    models: Models::Of(0x3367, &[0x1964, 0x1966, 0x1976, 0x1978, 0x1980]),
+    models: Models::Of(0x3367, &[0x1964, 0x1966, 0x1976, 0x1978, 0x1980, 0x1988]),
     usages: &[(0xff01, None)],
     asks: &[SetFeature],
     ids: &[0xa0, 0xa1],

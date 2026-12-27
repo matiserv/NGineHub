@@ -33,6 +33,15 @@ jobs:
           choco install nsis --version=3.12.0 --yes --no-progress
           if ($LASTEXITCODE -ne 0) { throw 'NSIS installation failed.' }
 
+      - name: Check UI ownership across all workspace targets
+        run: |
+          python -B -m unittest discover -s scripts -p test_ui_architecture.py
+          if ($LASTEXITCODE -ne 0) { throw 'UI architecture guard tests failed.' }
+          python -B scripts/check_ui_architecture.py
+
+      - name: Lint all workspace targets
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
       - name: Test all workspace members
         run: cargo test --workspace --locked
 
@@ -229,26 +238,11 @@ jobs:
         run: |
           $tag = $env:GITHUB_REF_NAME
           $files = (Get-ChildItem -File).Name
-          $notes = @'
-          **Windows x64** · Choose the installer or the portable ZIP. Windows binaries have no Authenticode signature.
-
-          **Linux x86-64 preview** · Choose the archive for Debian 13, Fedora or Arch Linux. Extract it and run `./nginehub` as a regular user. Each archive includes a desktop launcher, icon, optional udev rules and setup notes. Hardware support is experimental.
-
-          **ScreenNGine** · Create layouts for compatible OLED and LCD displays. Add clocks, photos, GIFs, video, track details and performance widgets. Each display remembers its layout. Sensor and FPS widgets depend on available data sources.
-
-          **AudioNGine on Windows** · Assign apps to Game or Chat and control the mix from a slider, shortcuts or a compatible device. Unassigned apps keep their volume. Recovery checks the last applied level before restoring a session.
-
-          **RGB Studio** · Set the active LED range, colour order and direction for each output. Adjustable ports also support physical chain lengths. New drivers cover selected Dark Project keyboards, Corsair lighting controllers, iCUE LINK and MSI Mystic Light 761 boards.
-
-          **SDK v1** · Download `NGineHub-API-SDK.zip` for the session client and Python examples for OLED and ChatMix. Use separate permissions for displays, audio, lighting, battery data and game profile summaries. Run `nginehub.exe --sdk` after enabling the local API to keep the main window closed.
-
-          **Hardware coverage** · The Windows catalogue has 1,568 entries. Eight have previous hardware confirmation, 1,422 have expected support for at least one feature and 138 are detection only. New drivers were tested with simulated reports. See the [feature and connection limits](https://github.com/matiserv/NGineHub/blob/v0.4.2/docs/v0.4.2.md) and [device list](https://github.com/matiserv/NGineHub/blob/v0.4.2/checked.md).
-
-          **Also included since v0.3.9** · Global macros and game shortcuts, local diagnostic reports and opt-in USB recording. Review a report before sharing it.
-
-          **Upgrading** · Close the hub and separate engines before updating. Extract portable builds to a fresh directory and copy your JSON settings beside the executables. Use the bundled OpenRGB 1.1 (8e16de2) on both platforms.
-
-          Check downloads against `SHA256SUMS.txt`. GitHub build attestations cover the release files.
-          '@
-          gh release create $tag --repo $env:GITHUB_REPOSITORY --verify-tag --latest --title "NGineHub $tag" --notes $notes @files
+          $notes = gh api "repos/$env:GITHUB_REPOSITORY/contents/docs/releases/$tag.md?ref=$env:GITHUB_SHA" -H "Accept: application/vnd.github.raw+json"
+          if ($LASTEXITCODE -ne 0 -or @($notes)[0] -cne "# NGineHub $tag") {
+              throw "Release notes missing or not for $tag."
+          }
+          $file = Join-Path $env:RUNNER_TEMP "$tag.md"
+          Set-Content -LiteralPath $file -Value $notes -Encoding utf8NoBOM
+          gh release create $tag --repo $env:GITHUB_REPOSITORY --verify-tag --latest --title "NGineHub $tag" --notes-file $file @files
           if ($LASTEXITCODE -ne 0) { throw 'Release creation failed.' }

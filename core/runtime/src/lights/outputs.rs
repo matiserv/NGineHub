@@ -19,18 +19,24 @@ impl Settings {
 
     /// Native engines expose numbered positions instead of OpenRGB connectors.
     pub fn mask_native(&self, device: &str, colors: &mut [Rgb]) {
-        if let Some(row) = self.0.get(device) {
-            for (name, enabled) in row {
-                if !enabled
-                    && let Some(n) = name
-                        .strip_prefix("led/")
-                        .and_then(|s| s.parse::<usize>().ok())
-                    && let Some(color) = colors.get_mut(n)
-                {
-                    *color = Rgb(0, 0, 0);
-                }
+        for n in self.disabled_leds(device) {
+            if let Some(color) = colors.get_mut(n) {
+                *color = Rgb(0, 0, 0);
             }
         }
+    }
+
+    pub fn disabled_leds(&self, device: &str) -> impl Iterator<Item = usize> + '_ {
+        self.0
+            .get(device)
+            .into_iter()
+            .flatten()
+            .filter_map(|(name, enabled)| {
+                if *enabled {
+                    return None;
+                }
+                name.strip_prefix("led/")?.parse().ok()
+            })
     }
 
     fn read(path: &Path) -> io::Result<Self> {
@@ -130,6 +136,7 @@ mod tests {
         let data = Settings::read(&path).unwrap();
         let original = [Rgb(1, 2, 3), Rgb(9, 8, 7)];
         let mut colors = original;
+        assert_eq!(data.disabled_leds("a").collect::<Vec<_>>(), [0, 99]);
         data.mask_native("a", &mut colors);
         assert_eq!(colors, [Rgb(0, 0, 0), original[1]]);
         change(&path, "a", None).unwrap();

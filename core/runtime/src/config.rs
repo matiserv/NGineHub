@@ -1,5 +1,21 @@
-//! Kolory i ustawienia efektów RGB.
+//! Kolory, ustawienia efektów RGB i profile gier.
+use crate::equalizer::Equalizer;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+/// Zmiany, które obowiązują, gdy na wierzchu jest dana gra.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GameProfile {
+    /// Nazwa pliku, na przykład `cs2.exe`.
+    pub exe: String,
+    pub on: bool,
+    pub game_eq: Option<Equalizer>,
+    pub lighting: Option<Lighting>,
+    pub dpi: Option<Vec<u16>>,
+    pub other_dpi: BTreeMap<String, Vec<u16>>,
+    pub macros_off: bool,
+}
 
 #[derive(
     Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,

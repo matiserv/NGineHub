@@ -61,7 +61,7 @@ impl Board {
             _ => None,
         };
         let profile = self.talk(|port| {
-            let stamp = Stamp::read(port, self.has_vial_mark)?;
+            let stamp = self.stamp(port)?;
             match before.filter(|profile| profile.stamp == stamp) {
                 Some(profile) => Ok(profile),
                 None => Profile::read(port, stamp).map(Arc::new),
@@ -77,6 +77,9 @@ impl Board {
     }
 
     pub fn open_lights(&self) -> Option<(Shape, Box<dyn Output>)> {
+        if crate::native::title(&self.usb).is_some() {
+            return None;
+        }
         let profile = self.profile().ok()?;
         let firmware = profile.firmware?;
         let keyboard = self.keyboard(firmware);
@@ -92,59 +95,146 @@ impl Board {
         QmkKeyboard::new(firmware, *vid, *pid, id.clone())
     }
 
+    fn stamp(&self, port: &mut dyn Port) -> Result<Stamp, Error> {
+        Stamp::read(port, self.has_vial_mark, (self.usb.vid, self.usb.pid))
+    }
+
     fn talk<T>(&self, action: impl FnOnce(&mut dyn Port) -> Result<T, Error>) -> Result<T, Error> {
         qmk::talk(self.usb.vid, self.usb.pid, &self.usb.id, action)
     }
 }
 
 impl Connection for Board {
+    fn can_preview_travel(&self) -> bool {
+        crate::keychron::board(self).is_some_and(|m| m.travel)
+    }
+    fn preview_travel(&self, key: u16) -> Result<Box<dyn ngine_core::device::KeyTravel>, Error> {
+        let board = crate::keychron::board(self).ok_or(Error::Unavailable)?;
+        self.talk(|port| board.preview(port, &self.usb, key))
+    }
     fn read(&self) -> Result<Settings, Error> {
+        if crate::native::title(&self.usb).is_some() {
+            return crate::native::run(&self.usb, None);
+        }
         let profile = self.profile()?;
         let settings = match profile.firmware {
             Some(firmware) => self.keyboard(firmware).read()?,
             None => Settings::new(Storage::Device, Origin::Device),
         };
-        match &profile.keys {
-            Some(keys) => self.talk(|port| keys.read(port, settings)),
-            None => Ok(settings),
+        if let Some(keys) = &profile.keys {
+            return self.talk(|port| keys.read(port, settings));
         }
+        if let Some(via) = &profile.standard {
+            return self.talk(|port| {
+                if self.stamp(port)? != profile.stamp {
+                    return Err(Error::ChangedMeanwhile);
+                }
+                let settings = via.read(port, settings)?;
+                if let Some(board) = crate::keychron::board(self) {
+                    return board.extend(port, settings);
+                }
+                Ok(settings)
+            });
+        }
+        Ok(settings)
     }
 
     fn write(&self, before: &Settings, after: &Settings) -> Result<Settings, Error> {
+        if crate::native::title(&self.usb).is_some() {
+            return crate::native::run(&self.usb, Some((before, after)));
+        }
         let profile = self.profile()?;
         let changed = after.changed_from(before);
-        let is_key = |setting: &Setting| matches!(setting, Setting::Key(_) | Setting::FnKey(_));
-        if let Some(keys) = &profile.keys
-            && changed.iter().any(is_key)
-        {
-            self.talk(|port| keys.write(port, before, after))?;
+        let magnetic = |s: &Setting| matches!(s, Setting::Magnetic(..));
+        if changed.iter().any(magnetic) {
+            let board = crate::keychron::board(self).ok_or(Error::OtherModel)?;
+            self.talk(|port| {
+                if self.stamp(port)? != profile.stamp {
+                    return Err(Error::ChangedMeanwhile);
+                }
+                board.apply(port, before, after)
+            })?;
+        }
+        let is_key = |setting: &Setting| {
+            matches!(
+                setting,
+                Setting::Key(_)
+                    | Setting::FnKey(_)
+                    | Setting::LayerKey(..)
+                    | Setting::MatrixKey(..)
+                    | Setting::Encoder(..)
+            )
+        };
+        if changed.iter().any(is_key) {
+            self.talk(|port| {
+                if self.stamp(port)? != profile.stamp {
+                    return Err(Error::ChangedMeanwhile);
+                }
+                match (&profile.keys, &profile.standard) {
+                    (Some(keys), _) => keys.write(port, before, after),
+                    (_, Some(via)) => via.write(port, before, after),
+                    _ => Err(Error::Unavailable),
+                }
+            })?;
         }
         if let Some(firmware) = profile.firmware
-            && !changed.iter().all(is_key)
+            && changed.iter().any(|s| !is_key(s) && !magnetic(s))
         {
             self.keyboard(firmware).write(before, after)?;
         }
-        self.read()
+        self.read()?.confirm(before, after)
+    }
+
+    fn select_profile(&self, number: u8) -> Result<Settings, Error> {
+        if let Some(board) = crate::keychron::board(self) {
+            self.talk(|port| {
+                self.stamp(port)?;
+                board.select(port, number)
+            })?;
+            return self.read();
+        }
+        crate::native::profile(&self.usb, number)
     }
 }
 
 /// Po zmianie firmware'u albo wariantu układu poznajemy klawiaturę od nowa.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct Stamp {
     identity: Identity,
     layout_options: u32,
+    model: (u16, u16),
+    definition: Option<Vec<u8>>,
 }
 
 impl Stamp {
-    fn read(port: &mut dyn Port, has_vial_mark: bool) -> Result<Self, Error> {
-        let identity = keymap::identify(port, has_vial_mark)?;
-        let layout_options = match identity.vial {
-            Some(_) => keymap::layout_options(port)?,
-            None => 0,
+    fn read(port: &mut dyn Port, has_vial_mark: bool, model: (u16, u16)) -> Result<Self, Error> {
+        let identity = if !has_vial_mark && matches!(model, (0x3434, 0x0a30 | 0xd030)) {
+            keymap::identify_k3(port, model.1 == 0xd030)?
+        } else if !has_vial_mark && model.0 == 0x3434 && crate::keychron::model(model.1).is_some() {
+            crate::keychron::identity(port, model.1)?
+        } else {
+            keymap::identify(port, has_vial_mark)?
+        };
+        let (vid, pid) = if model == (0x3434, 0xd030) {
+            (0x3434, 0x0a30)
+        } else {
+            model
+        };
+        let definition = if identity.vial.is_none() {
+            keymap::local_definition(vid, pid)
+        } else {
+            None
+        };
+        let layout_options = if identity.vial.is_some() || definition.is_some() {
+            keymap::layout_options(port)?
+        } else {
+            0
         };
         Ok(Self {
             identity,
             layout_options,
+            model,
+            definition,
         })
     }
 }
@@ -155,15 +245,30 @@ pub struct Profile {
     firmware: Option<Firmware>,
     /// Diody, którym można wysyłać kolory na żywo.
     pub shape: Option<Shape>,
-    /// Bez opisu układu nie wiadomo, ile wierszy i kolumn ma matryca, więc
-    /// klawisze zmieniamy tylko w Vial.
     keys: Option<Keys>,
+    standard: Option<crate::standard::Via>,
 }
 
 impl Profile {
     fn read(port: &mut dyn Port, stamp: Stamp) -> Result<Self, Error> {
         let identity = stamp.identity;
-        let firmware = keymap::lighting(port, identity)?;
+        // A shared receiver can be paired to another board between RGB frames.
+        let firmware = if stamp.model == (0x3434, 0xd030) {
+            None
+        } else {
+            keymap::lighting(port, identity)?
+        };
+        let standard = if identity.vial.is_none() {
+            crate::standard::Via::probe(
+                port,
+                stamp.model,
+                identity.via,
+                stamp.definition.as_deref(),
+                stamp.layout_options,
+            )?
+        } else {
+            None
+        };
         let keys = match identity.vial {
             Some(vial) => Keys::find(port, vial, stamp.layout_options)?,
             None => None,
@@ -183,6 +288,7 @@ impl Profile {
             firmware,
             shape,
             keys,
+            standard,
         })
     }
 }
@@ -409,7 +515,7 @@ mod tests {
     }
 
     fn profile(port: &mut Fake) -> Profile {
-        let stamp = Stamp::read(port, true).unwrap();
+        let stamp = Stamp::read(port, true, (0, 0)).unwrap();
         Profile::read(port, stamp).unwrap()
     }
 

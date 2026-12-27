@@ -91,6 +91,14 @@ pub enum DpiCode {
     Ten,
     /// Kroki po 1 DPI w osobnej tabeli. Zwykłe rekordy poziomów czujnik pomija.
     One,
+    /// 3955 stores values above 42,000 CPI with one doubling per axis.
+    Scaled,
+    /// PAW3950 doubles the normal 50 CPI unit above 30,000.
+    Paw3950,
+    /// PAW3395SE has a sparse sensor register and a second 100 CPI band.
+    Se,
+    /// OM76 has three ranges, the upper two use one-based counts.
+    Om76,
 }
 
 /// Czym układ pamięci różni się między rodzinami myszy. Podaje go marka,
@@ -101,6 +109,15 @@ pub struct Layout {
     /// numerze USB, którego producent nie dzieli z innymi markami. Taka mysz
     /// nie dostaje też poleceń, których jej opis nie wymienia.
     pub greeting: bool,
+    /// Only send ProgramActive when the model uses that session command.
+    pub program_active: bool,
+    /// Read CID/MID directly using command 10 instead of the legacy greeting.
+    pub direct_id: bool,
+    /// Receiver identification without the extra wake query (command 3).
+    pub identify_only: bool,
+    /// Optional discrete limits for sensors whose firmware clamps the input.
+    pub debounce_choices: &'static [(u32, &'static str)],
+    pub sleep_choices: &'static [(u32, &'static str)],
     /// Czy nazwę myszy za wspólnym odbiornikiem pokazać w panelu.
     pub names_model: bool,
     /// Czy najwyższe odpytywanie podaje odpowiedź myszy, a nie `Model`.
@@ -133,6 +150,11 @@ pub const SENSOR_TOGGLES: &[(Setting, usize)] = &[
 impl Layout {
     pub const USUAL: Self = Self {
         greeting: true,
+        program_active: true,
+        direct_id: false,
+        identify_only: false,
+        debounce_choices: &[],
+        sleep_choices: &[],
         names_model: false,
         rate_from_link: false,
         dpi: DpiCode::Fifty,
@@ -230,8 +252,7 @@ impl Connection for CompxMouse {
     fn battery(&self) -> Result<Option<Battery>, Error> {
         self.talk(|link| {
             if self.family.layout.greeting {
-                link.wait_for_mouse()?;
-                link.find_model(self.family.models)?;
+                link.model(self.family.models, self.family.layout)?;
             }
             link.battery()
         })
@@ -242,6 +263,26 @@ impl Connection for CompxMouse {
     }
 
     fn reshape(&self, changed: Setting, draft: Settings) -> Settings {
+        let mut draft = draft;
+        if let Setting::DpiStage(_) = changed
+            && let Some(dpi) = draft.number(changed)
+        {
+            let layout = self.family.layout;
+            let encoding = self
+                .family
+                .models
+                .iter()
+                .find(|m| draft.own_name == Some(m.name))
+                .and_then(layout.other)
+                .map_or(layout.dpi, |l| l.dpi);
+            let step = encoding.step(dpi);
+            if !dpi.is_multiple_of(step) {
+                draft.set(
+                    changed,
+                    crate::device::Value::Number(dpi.div_ceil(step) * step),
+                );
+            }
+        }
         EFFECTS.reshape(changed, mouse::keep_active_stage(changed, draft))
     }
 }
@@ -311,6 +352,7 @@ fn write(
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Command {
     Identify = 0x01,
+    CidMid = 0x10,
     /// Mysz słucha programu od wartości 1 do wartości 0.
     ProgramActive = 0x02,
     IsConnected = 0x03,
@@ -398,6 +440,12 @@ impl Link<'_> {
             self.transport.send(self.port, &request)?;
             match self.reply(command, &request)? {
                 Some(reply) if is_accepted(&reply) => {
+                    if command == Command::CidMid && reply[5] < 2 {
+                        return Err(Error::UnexpectedReply);
+                    }
+                    if command == Command::Battery && reply[5] < 1 && reply[6] == 0 {
+                        return Err(Error::UnexpectedReply);
+                    }
                     return Ok(reply[DATA_START..DATA_START + DATA].try_into().unwrap());
                 }
                 Some(_) => failure = Error::UnexpectedReply,
@@ -453,7 +501,7 @@ impl Link<'_> {
     fn battery(&mut self) -> Result<Option<Battery>, Error> {
         let [percent, power, ..] = self.ask(Command::Battery, 0, 0, &[])?;
         let charging = Some(power != 0);
-        Ok((1..=100)
+        Ok((0..=100)
             .contains(&percent)
             .then_some(Battery { percent, charging }))
     }
@@ -466,6 +514,26 @@ impl Link<'_> {
             self.port.pause(REPLY_TIME);
         }
         Err(Error::Asleep)
+    }
+
+    fn model<'m>(
+        &mut self,
+        models: &'m [Model],
+        layout: Layout,
+    ) -> Result<(&'m Model, [u8; 2], u32), Error> {
+        if layout.identify_only {
+            return self.find_model(models);
+        }
+        if !layout.direct_id {
+            self.wait_for_mouse()?;
+            return self.find_model(models);
+        }
+        let [cid, mid, ..] = self.ask(Command::CidMid, 0, 0, &[])?;
+        let model = models
+            .iter()
+            .find(|m| m.cid == cid && m.mids.contains(&mid))
+            .ok_or(Error::OtherModel)?;
+        Ok((model, [cid, mid], model.highest_rate))
     }
 
     /// Podaje też CID i MID myszy oraz najwyższe odpytywanie, na jakie pozwala
@@ -517,8 +585,7 @@ fn session<T>(
         let model = models.first().ok_or(Error::Unavailable)?;
         return action(found(model, None, model.highest_rate), link);
     }
-    link.wait_for_mouse()?;
-    let (model, number, link_rate) = link.find_model(models)?;
+    let (model, number, link_rate) = link.model(models, layout)?;
     // Odczyty i zapisy X2 korzystają wprost z pamięci aktywnego profilu.
     // Nie wysyłamy niepotwierdzonego dla Areson polecenia ProgramActive.
     if link.transport == Transport::Areson {
@@ -529,6 +596,9 @@ fn session<T>(
     } else {
         model.highest_rate
     };
+    if !layout.program_active {
+        return action(found(model, Some(number), highest_rate), link);
+    }
     let result = link
         .set_program_active(true)
         .and_then(|()| action(found(model, Some(number), highest_rate), link));
@@ -622,7 +692,7 @@ impl Memory {
             fine_stages: Vec::new(),
             combinations: BTreeMap::new(),
         };
-        if layout.dpi == DpiCode::One {
+        if matches!(layout.dpi, DpiCode::One | DpiCode::Scaled) {
             let length = FINE_RECORD * usize::from(model.dpi_stages);
             let table = link.read(address::FINE_DPI, length)?;
             memory.fine_stages = table.as_chunks().0.to_vec();
@@ -659,26 +729,82 @@ impl Memory {
 
     /// Obie osie zapisujemy tak samo, a do opisu wystarcza pozioma.
     fn stage(&self, code: DpiCode, stage: usize) -> Option<u32> {
-        if code != DpiCode::One {
-            return self.record(stage_address(stage)).map(|it| code.read(it));
+        if !matches!(code, DpiCode::One | DpiCode::Scaled) {
+            let record = self.record(stage_address(stage))?;
+            if code == DpiCode::Om76 {
+                let dpi = code.read(record);
+                // Reject mixed axes, reserved flags and noncanonical bands.
+                return ((10..=45000).contains(&dpi) && code.write(dpi) == record).then_some(dpi);
+            }
+            if code == DpiCode::Se {
+                let [x, y, mode] = record;
+                if x != y || !matches!(mode, 0 | 0x22) {
+                    return None;
+                }
+                let units = DpiCode::se_codes().position(|v| v == x)? as u32 + 1;
+                return match mode {
+                    0 if units >= 4 => Some(units * 50),
+                    0x22 if (101..=180).contains(&units) => Some(units * 100),
+                    _ => None,
+                };
+            }
+            return Some(code.read(record));
         }
         let [low, high, _, _, flags, check] = *self.fine_stages.get(stage)?;
         let bytes = &self.fine_stages[stage][..FINE_RECORD - 1];
         let dpi = u32::from(u16::from_le_bytes([low, high])) + 1;
-        // Znacznik podwojenia. Takiej wartości nie umiemy poprawnie pokazać.
-        (checksum(bytes) == check && flags == 0).then_some(dpi)
+        if checksum(bytes) != check {
+            return None;
+        }
+        match (code, flags) {
+            (DpiCode::Scaled, 0x11) if dpi > 21_000 => Some(dpi * 2),
+            (_, 0) => Some(dpi),
+            _ => None,
+        }
     }
 
     fn set_stage(&mut self, code: DpiCode, stage: usize, dpi: u32) -> Result<(), Error> {
-        if code != DpiCode::One {
-            self.set_record(stage_address(stage), code.write(dpi));
+        if !matches!(code, DpiCode::One | DpiCode::Scaled) {
+            let record = if code == DpiCode::Se {
+                let (step, flags) = if dpi > 10000 { (100, 0x22) } else { (50, 0) };
+                if !(200..=18000).contains(&dpi) || !dpi.is_multiple_of(step) {
+                    return Err(Error::UnexpectedReply);
+                }
+                let n = DpiCode::se_codes()
+                    .nth((dpi / step - 1) as usize)
+                    .ok_or(Error::UnexpectedReply)?;
+                [n, n, flags]
+            } else {
+                if (code == DpiCode::Om76 && !(10..=45000).contains(&dpi))
+                    || !dpi.is_multiple_of(code.step(dpi))
+                {
+                    return Err(Error::UnexpectedReply);
+                }
+                code.write(dpi)
+            };
+            self.set_record(stage_address(stage), record);
             return Ok(());
         }
         let place = self.fine_stages.get_mut(stage);
         let place = place.ok_or(Error::UnexpectedReply)?;
+        let (dpi, marker) = if code == DpiCode::Scaled && dpi > 42_000 {
+            if !dpi.is_multiple_of(2) {
+                return Err(Error::UnexpectedReply);
+            }
+            (dpi / 2, 0x11)
+        } else {
+            (dpi, 0)
+        };
         let steps = dpi.checked_sub(1).and_then(|steps| steps.try_into().ok());
         let [low, high] = u16::to_le_bytes(steps.ok_or(Error::UnexpectedReply)?);
-        *place = [low, high, low, high, 0, checksum(&[low, high, low, high])];
+        *place = [
+            low,
+            high,
+            low,
+            high,
+            marker,
+            checksum(&[low, high, low, high, marker]),
+        ];
         Ok(())
     }
 
@@ -710,12 +836,18 @@ impl Memory {
                 Input::choice(height.into(), &Choice::list(layout.lift_offs))
             }),
             (Setting::Debounce, address::DEBOUNCE, &|time| {
+                if !layout.debounce_choices.is_empty() {
+                    return Input::choice(time.into(), &Choice::list(layout.debounce_choices));
+                }
                 let longest = layout.longest_debounce.into();
                 Input::range(time.into(), 0..=longest, 1, Unit::Milliseconds)
             }),
             (Setting::SleepTime, layout.sleep[0], &|time| {
                 let longest = u32::from(layout.longest_sleep) * SLEEP_STEP;
                 let seconds = u32::from(time) * SLEEP_STEP;
+                if !layout.sleep_choices.is_empty() {
+                    return Input::choice(seconds, &Choice::list(layout.sleep_choices));
+                }
                 Input::range(
                     seconds,
                     SLEEP_STEP..=longest,
@@ -752,8 +884,13 @@ impl Memory {
         let Found { model, layout, .. } = found;
         for (stage, number) in (0..STAGES).zip(1..=model.dpi_stages) {
             if let Some(dpi) = self.stage(layout.dpi, stage) {
-                let limits = DPI_STEP..=model.highest_dpi;
-                let input = mouse::dpi(dpi, limits, DPI_STEP);
+                let (first, step) = match layout.dpi {
+                    DpiCode::Se => (200, 50),
+                    DpiCode::Om76 => (10, 10),
+                    DpiCode::Paw3950 => (50, 50),
+                    _ => (DPI_STEP, DPI_STEP),
+                };
+                let input = mouse::dpi(dpi, first..=model.highest_dpi, step);
                 settings = settings.with(Setting::DpiStage(number), input);
             }
             if let Some([red, green, blue]) = self.record(stage_colour_address(stage)) {
@@ -934,13 +1071,30 @@ impl DpiCode {
     /// Od tej wartości `Ten` liczy kroki po 50 DPI.
     const LONG_STEPS: u32 = 10_050;
 
+    // The first gap is at 7. After it, three reserved codes repeat every 20.
+    fn se_codes() -> impl Iterator<Item = u8> {
+        (1u8..=235).filter(|&v| v <= 6 || v != 7 && !matches!(v % 20, 0 | 6 | 13))
+    }
+    fn step(self, dpi: u32) -> u32 {
+        match self {
+            Self::Om76 if dpi > 30000 => 200,
+            Self::Om76 | Self::Se if dpi > 10000 => 100,
+            Self::Om76 => 10,
+            Self::Paw3950 if dpi > 30000 => 100,
+            _ => 1,
+        }
+    }
+
     fn read(self, [horizontal, _, flags]: [u8; 3]) -> u32 {
         const HIGH_BITS: u8 = 0x0c;
         const LONG: u8 = 0x02;
         const DOUBLED: u8 = 0x01;
         let steps = u32::from(horizontal) | u32::from(flags & HIGH_BITS) << 6;
         let dpi = match self {
-            Self::Fifty | Self::One => (steps + 1) * DPI_STEP,
+            Self::Se => unreachable!(),
+            Self::Fifty | Self::One | Self::Scaled | Self::Paw3950 => (steps + 1) * DPI_STEP,
+            Self::Om76 if flags & LONG != 0 => steps * 100,
+            Self::Om76 => (steps + 1) * 10,
             Self::Ten if flags & LONG != 0 => Self::LONG_STEPS + steps * DPI_STEP,
             Self::Ten => (steps + 1) * 10,
         };
@@ -951,7 +1105,12 @@ impl DpiCode {
         /// Znacznik długich kroków dla obu osi.
         const BOTH_LONG: u8 = 0x22;
         let (steps, flags) = match self {
-            Self::Fifty | Self::One => (dpi / DPI_STEP - 1, 0),
+            Self::Se => unreachable!(),
+            Self::Paw3950 if dpi > 30000 => (dpi / 100 - 1, 0x11),
+            Self::Fifty | Self::One | Self::Scaled | Self::Paw3950 => (dpi / DPI_STEP - 1, 0),
+            Self::Om76 if dpi > 30000 => (dpi / 200, 0x33),
+            Self::Om76 if dpi > 10000 => (dpi / 100, 0x22),
+            Self::Om76 => (dpi / 10 - 1, 0),
             Self::Ten if dpi >= Self::LONG_STEPS => {
                 ((dpi - Self::LONG_STEPS) / DPI_STEP, BOTH_LONG)
             }

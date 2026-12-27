@@ -98,6 +98,14 @@ pub enum Action {
         shown_profile: Option<u8>,
     },
     SelectProfile(u8),
+    /// Temporary edits from a checksum-verified profile preview. This must
+    /// never go through the legacy keyboard profile save operation.
+    ApexLive {
+        bank: u8,
+        source: String,
+        wanted: Values,
+        changed: Vec<Setting>,
+    },
 }
 
 /// To, co urządzenie powiedziało o sobie. Silnik dokłada wartości, których
@@ -105,6 +113,8 @@ pub enum Action {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Reading {
     pub values: Values,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub apex: Option<ApexPreview>,
     pub battery: Option<u8>,
     pub profile: Option<u8>,
     /// Ustawienia, które program sam zapisał i które nadal tam są. Pozostałe
@@ -113,11 +123,26 @@ pub struct Reading {
     pub stored: Vec<Setting>,
 }
 
+/// No raw profile, key bindings, personal bitmaps or macros cross the IPC.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ApexPreview {
+    pub(crate) source: String,
+    pub(crate) schema: u8,
+    pub(crate) pairs: Vec<[u8; 3]>,
+    pub(crate) applied: Values,
+}
+
 /// Otwarte urządzenie. W testach zastępuje je nagranie.
 pub trait Wire {
     fn send(&mut self, packet: &Packet) -> Result<(), Error>;
     /// Jeden raport albo nic, gdy minął czas.
     fn receive(&mut self, timeout: Duration) -> Result<Option<Vec<u8>>, Error>;
+    fn apex_channel(&self, _pid: u16) -> bool {
+        false
+    }
+    fn apex_reply(&mut self) -> Result<Vec<u8>, Error> {
+        Err(Error::Unavailable)
+    }
     /// Wersja z deskryptora USB, np. 0x0416.
     fn release(&self) -> u16;
     fn pause(&mut self, time: Duration);
@@ -154,6 +179,9 @@ pub fn ask(
 
 /// Model, który umie zmienić ustawienia w sobie.
 pub trait Adjustable: Sync {
+    fn apex_pid(&self) -> Option<u16> {
+        None
+    }
     /// Opis dla panelu. Wartości spoza `reading` są początkowe.
     fn describe(&self, reading: &Reading) -> Settings;
 
@@ -215,7 +243,19 @@ pub fn perform(
 ) -> Result<Reading, Error> {
     match action {
         Action::Read => model.read(wire),
+        Action::ApexLive {
+            bank,
+            source,
+            wanted,
+            changed,
+        } => {
+            let pid = model.apex_pid().ok_or(Error::Unavailable)?;
+            crate::switches::preview::apply(wire, pid, *bank, source, wanted, changed)
+        }
         Action::SelectProfile(number) => {
+            if let Some(pid) = model.apex_pid() {
+                return crate::switches::preview::load(wire, pid, *number);
+            }
             model.select_profile(wire, *number)?;
             model.read(wire)
         }

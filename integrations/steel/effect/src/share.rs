@@ -337,7 +337,7 @@ impl Share {
     /// Szczyty porcji o danym numerze: przed korektorem i po nim.
     pub fn peaks(&self, slot: usize, number: u32) -> [f32; 2] {
         let cells = &self.block().slots[slot].peaks[number as usize % HISTORY];
-        [&cells[0], &cells[1]].map(|cell| number_or_zero(cell))
+        [&cells[0], &cells[1]].map(number_or_zero)
     }
 
     pub fn route(&self, stream: &Stream) -> Route {

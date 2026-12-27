@@ -148,18 +148,13 @@ pub struct Onboard {
     pub cable: bool,
 }
 
-/// Adres zapamiętany przy edycji. Sektor i aktywny profil mogą się
-/// zmienić między odczytem w panelu a odebraniem polecenia przez silnik.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ProfileTarget {
-    pub number: u8,
-    pub sector: u16,
-    pub active: u16,
-}
+pub use ngine_core::driving::ProfileTarget;
 
 impl Onboard {
     pub fn target(&self, number: u8) -> Option<ProfileTarget> {
-        self.profiles.get(usize::from(number))?;
+        if self.profiles.get(usize::from(number))?.unreadable {
+            return None;
+        }
         Some(ProfileTarget {
             number,
             sector: *self.sectors.get(usize::from(number))?,
@@ -173,7 +168,9 @@ impl Onboard {
     }
 
     pub fn current(&self) -> Option<&Stored> {
-        self.profiles.get(usize::from(self.active))
+        self.profiles
+            .get(usize::from(self.active))
+            .filter(|p| !p.unreadable)
     }
 
     /// Częstotliwość profilu na obecnym połączeniu.
@@ -213,6 +210,8 @@ impl Onboard {
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Stored {
+    #[serde(default)]
+    pub unreadable: bool,
     pub on: bool,
     pub name: String,
     /// Raporty na sekundę.
@@ -348,6 +347,7 @@ impl Stored {
         let letters: Vec<u16> = letters.take_while(|c| *c != 0 && *c != 0xffff).collect();
         Self {
             on,
+            unreadable: false,
             name: String::from_utf16_lossy(&letters),
             rate: if shape.newer() {
                 numbered(0)
@@ -484,15 +484,12 @@ impl Stored {
 
     /// Dlaczego takiego profilu nie wolno zapisać.
     pub fn trouble(&self) -> Option<&'static str> {
-        let level = |n: u8| self.dpi.get(usize::from(n)).is_some_and(|dpi| *dpi != 0);
-        if !level(self.usual) || !level(self.shift) {
-            return Some(ngine_core::t!("life.memory.need_dpi"));
-        }
-        let left = |press: &Press| *press == Press::Mouse(1);
-        if !self.buttons.iter().any(left) {
-            return Some(ngine_core::t!("life.memory.need_left"));
-        }
-        None
+        ngine_core::driving::profile_error(
+            &self.dpi,
+            self.usual,
+            self.shift,
+            self.buttons.contains(&Press::Mouse(1)),
+        )
     }
 
     /// Ocenia też liczbę przycisków. Lewy przycisk dopisany poza końcem

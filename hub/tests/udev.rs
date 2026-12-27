@@ -52,12 +52,10 @@ fn rules() -> String {
     append("Endorfy / SPC Gear", endorfy::usb_models().collect());
     append("Genesis", genesis::usb_models().collect());
     append("GIGABYTE / AORUS", gigabyte::usb_models().collect());
-    append(
-        "Lamzu / Pulsar / Endgame Gear / Glorious / VXE / Zaopin",
-        aim::usb_models().collect(),
-    );
+    append("AimNGine (multi-brand mice)", aim::usb_models().collect());
     append("MSI", msi::usb_models().collect());
-    append("Nubi", nubi::usb_models().collect());
+    append("Nubi / AJAZZ", nubi::usb_models().collect());
+    append("QmkNGine (known USB IDs only)", via::usb_models().collect());
     append("Razer", razer::usb_models().collect());
     text.push_str("\nLABEL=\"nginehub_end\"\n");
     text
@@ -103,8 +101,19 @@ fn shared_ids_keep_their_device_guards() {
     assert!(grants.iter().any(|line| line.contains("KD98")));
     for line in grants {
         assert!(line.starts_with("ATTRS{idVendor}==") && line.contains("ATTRS{idProduct}=="));
-        if line.contains("\"05ac\"") {
+        if line.contains("\"05ac\"") || line.contains("fa7b") || line.contains("fa7c") {
             assert!(line.contains("ATTRS{product}=="), "{line}");
         }
+    }
+}
+
+#[test]
+fn permissions_follow_hid_transport_instead_of_the_build_host() {
+    let ids = razer::usb_models()
+        .map(|model| model.pid)
+        .collect::<BTreeSet<_>>();
+    assert!(ids.contains(&0x0017));
+    for id in [0x052c, 0x0005, 0x0007, 0x000c, 0x0016, 0x0029, 0x0101] {
+        assert!(!ids.contains(&id), "{id:04X} has no Linux hidraw route");
     }
 }

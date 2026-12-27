@@ -82,7 +82,11 @@ pub struct Report {
 
 #[derive(Default, Clone)]
 pub struct Inventory {
+    /// USB snapshot for background readers from this same inventory generation.
+    pub usb: std::sync::Arc<[ngine_core::adapters::UsbInstance]>,
     pub reports: Vec<Report>,
+    /// Additional light routes are not independent hardware or SDK devices.
+    pub rgb_outputs: Vec<Report>,
     pub scanned: bool,
     pub scanning: bool,
     pub generation: u64,
@@ -116,6 +120,10 @@ struct Monitor {
 impl gpui::Global for Monitor {}
 
 impl Inventory {
+    pub(crate) fn lighting(&self) -> impl Iterator<Item = &Report> {
+        self.reports.iter().chain(&self.rgb_outputs)
+    }
+
     pub(crate) fn has_brand(&self, id: &str) -> bool {
         self.reports.iter().any(|r| r.entry.id == id)
     }
@@ -125,9 +133,22 @@ impl Inventory {
         use gpui::AppContext;
         let (request, inbox) = async_channel::bounded(1);
         let changes = request.clone();
-        let subscription = ngine_core::hid::watch(move |_| {
-            let _ = changes.try_send(true);
-        });
+        let preview = isolated && crate::in_hub(cx);
+        #[cfg(windows)]
+        if !isolated
+            && entries
+                .iter()
+                .any(|entry| entry.id == crate::windows_devices::ID)
+        {
+            crate::windows_devices::monitor(request.downgrade());
+        }
+        let subscription = if preview {
+            None
+        } else {
+            ngine_core::hid::watch(move |_| {
+                let _ = changes.try_send(true);
+            })
+        };
         if subscription.is_none() && !isolated {
             // Gdy system nie przyjął subskrypcji, okno nadal wykrywa
             // podłączenia. Z działającym nasłuchem nie uruchamiamy zegara.
@@ -146,6 +167,8 @@ impl Inventory {
             .detach();
         }
         cx.set_global(Self::default());
+        let mut directory = crate::directory::Directory::default();
+        cx.set_global(directory.clone());
         let again = request.downgrade();
         cx.set_global(Monitor {
             request,
@@ -164,26 +187,29 @@ impl Inventory {
                     cx.global_mut::<Self>().scanning = true;
                     cx.refresh_windows();
                 });
-                let mut next = cx
+                let (mut next, updated) = cx
                     .background_spawn(async move {
-                        let next = Self::scan(entries);
+                        let next = Self::scan_inventory(entries, preview);
+                        let updated = directory.refresh(&next);
                         if isolated {
-                            return next;
+                            return (next, updated);
                         }
                         if let Err(error) = follow_in_layout(&next)
                             && error.kind() != std::io::ErrorKind::NotFound
                         {
                             trace::error("layout", format_args!("devices not matched: {error}"));
                         }
-                        next
+                        (next, updated)
                     })
                     .await;
+                directory = updated;
                 generation += 1;
                 next.generation = generation;
                 cx.update(|cx| {
                     if let Some(services) = cx.try_global::<crate::sync::Services>() {
                         services.refresh_usb(entries, &next);
                     }
+                    cx.set_global(directory.clone());
                     cx.set_global(next);
                     cx.refresh_windows();
                 });
@@ -211,15 +237,41 @@ impl Inventory {
     }
 
     pub fn scan(entries: &'static [Integration]) -> Self {
+        Self::scan_inventory(entries, false)
+    }
+
+    fn scan_inventory(entries: &'static [Integration], preview: bool) -> Self {
         let hardware = ngine_core::adapters::HardwareSnapshot::default();
         let mut reports = Self::detect(entries, &hardware);
         Self::organize(&mut reports);
+        #[cfg(windows)]
+        let rgb_outputs = entries
+            .iter()
+            .find(|e| {
+                e.id == crate::windows_devices::ID && crate::login::allows(e.id) && !(e.isolated)()
+            })
+            .into_iter()
+            .flat_map(|entry| {
+                crate::windows_devices::outputs()
+                    .into_iter()
+                    .map(move |device| Report { entry, device })
+            })
+            .collect();
         Self {
+            usb: if preview {
+                Default::default()
+            } else {
+                hardware.usb().into()
+            },
             reports,
+            #[cfg(windows)]
+            rgb_outputs,
+            #[cfg(not(windows))]
+            rgb_outputs: Vec::new(),
             scanned: true,
             scanning: false,
             generation: 0,
-            usb_rgb_board: ngine_core::openrgb::has_usb_rgb_board(hardware.usb()),
+            usb_rgb_board: !preview && ngine_core::openrgb::has_usb_rgb_board(hardware.usb()),
         }
     }
 
@@ -233,10 +285,9 @@ impl Inventory {
         #[cfg(windows)]
         let mut reports = reports;
         #[cfg(windows)]
-        if let Some(entry) = entries
-            .iter()
-            .find(|e| e.id == crate::extensions::ID && !(e.isolated)())
-        {
+        if let Some(entry) = entries.iter().find(|e| {
+            e.id == crate::windows_devices::ID && crate::login::allows(e.id) && !(e.isolated)()
+        }) {
             crate::windows_devices::discover(&mut reports, entry, hardware);
         }
         reports
@@ -399,6 +450,7 @@ pub(crate) mod tests {
         accent: 0,
         mount: |_, _, _| unreachable!(),
         detect: |_| Vec::new(),
+        catalogue: Vec::new,
         devices: &DeviceKind::ALL,
         isolated: || true,
         background: None,

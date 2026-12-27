@@ -453,6 +453,22 @@ impl Memory for TwoStages {
 }
 
 #[test]
+fn buzzard_uses_two_slots_and_no_unconfirmed_light_or_button_fields() {
+    let mut fake = Fake::new(TwoStages {
+        performance: [15, 0, 163, 0, 3, 0, 2, 0, 1, 0, 0, 0],
+        lights: [0; 20],
+    });
+    let settings = read(0x1816, &mut fake).unwrap();
+    assert_eq!(settings.number(Setting::DpiStage(1)), Some(800));
+    assert_eq!(settings.number(Setting::DpiStage(2)), Some(8200));
+    assert_eq!(settings.number(Setting::DpiStage(3)), None);
+    assert_eq!(settings.number(Setting::PollingRate), Some(1000));
+    assert_eq!(settings.number(Setting::Debounce), None);
+    assert_eq!(settings.profiles.unwrap().count, 3);
+    assert!(fake.changes().is_empty());
+}
+
+#[test]
 fn two_stage_mice_use_their_own_places() {
     let mut fake = Fake::new(TwoStages {
         performance: [7, 0, 15, 0, 3, 0, 2, 0, 0, 0, 0, 0],

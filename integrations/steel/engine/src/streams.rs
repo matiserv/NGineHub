@@ -693,9 +693,9 @@ fn render_until_cancelled(
     }
     let mut chain = Chain::new(params);
     let mut out = Vec::with_capacity(raw.len());
-    for block in raw.chunks_exact(HOP) {
+    for block in raw.as_chunks::<HOP>().0 {
         anyhow::ensure!(!cancelled.load(Relaxed), "Anulowano próbkę");
-        let mut voice: [f32; HOP] = block.try_into()?;
+        let mut voice: [f32; HOP] = *block;
         chain.before(&mut voice);
         if let Some(engine) = &mut engine {
             engine.process(std::slice::from_mut(&mut voice))?;

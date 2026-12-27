@@ -481,6 +481,31 @@ impl Render for Overview {
     }
 }
 
+/// Explicit read-only grant. Never include full executable paths, commands or
+/// the user's macro contents.
+pub(crate) fn summary(reports: &[Report]) -> io::Result<serde_json::Value> {
+    let mut list = Vec::new();
+    let mut append = |provider: &str, games: Vec<Game>| {
+        for g in games.into_iter().take(128) {
+            let file = g.exe.rsplit(['/', '\\']).next().unwrap_or_default();
+            if !file.is_empty() && file.len() <= 255 && list.len() < 256 {
+                list.push(serde_json::json!({"provider":provider,"executable":file,"enabled":g.enabled,"audio":g.audio}));
+            }
+        }
+    };
+    append("general", Editor::General.read()?);
+    for r in reports.iter().filter(|r| bindings::device(r).is_some()) {
+        append(
+            &format!("device/{}", r.entry.id),
+            Editor::Device(r.clone()).read()?,
+        );
+    }
+    for src in SOURCES.get().copied().unwrap_or_default() {
+        append(src.id, (src.read)()?);
+    }
+    Ok(serde_json::json!({"profiles":list}))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -536,23 +561,4 @@ mod tests {
         std::fs::write(&path, serde_json::to_vec(&deck).unwrap()).unwrap();
         assert_eq!(read_config(&path).unwrap(), Some(deck));
     }
-}
-
-/// Explicit read-only grant. Never include full executable paths, commands or
-/// the user's macro contents.
-pub(crate) fn summary() -> serde_json::Value {
-    let mut list = Vec::new();
-    let mut append = |provider: &str, games: io::Result<Vec<Game>>| {
-        for g in games.unwrap_or_default().into_iter().take(128) {
-            let file = g.exe.rsplit(['/', '\\']).next().unwrap_or_default();
-            if !file.is_empty() && file.len() <= 255 && list.len() < 256 {
-                list.push(serde_json::json!({"provider":provider,"executable":file,"enabled":g.enabled,"audio":g.audio}));
-            }
-        }
-    };
-    append("general", Editor::General.read());
-    for src in SOURCES.get().copied().unwrap_or_default() {
-        append(src.id, (src.read)());
-    }
-    serde_json::json!({"profiles":list})
 }

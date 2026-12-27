@@ -18,10 +18,10 @@ use crate::autostart;
 use crate::gadgets::Gadgets;
 use crate::input::Input;
 use crate::telemetry::Telemetry;
-use crate::tray::{self, Status};
 use crate::trucks;
 use crate::watch::{self, Seen};
 use crate::wheel::{Order, Wheel};
+use ngine_tray::engine::{self as tray, Accessory, Status};
 
 /// Po takiej ciszy zmienione ustawienia trafiają na dysk.
 const SAVE_AFTER: Duration = Duration::from_millis(600);
@@ -396,10 +396,19 @@ impl App {
 
     fn show(&self) {
         let game = self.state.game.and_then(|n| self.config.games.get(n));
-        self.tray.show(Status::from_state(
-            &self.state,
-            game.map(|game| game.name.as_str()),
-        ));
+        self.tray.show(Status::Accessories {
+            wheel_ready: self.state.wheel.is_ready(),
+            game: game.map(|game| game.name.clone()),
+            devices: self
+                .state
+                .gadgets
+                .iter()
+                .map(|device| Accessory {
+                    name: device.name.clone(),
+                    battery: device.battery.map(|battery| battery.label()),
+                })
+                .collect(),
+        });
     }
 
     fn close(mut self) {

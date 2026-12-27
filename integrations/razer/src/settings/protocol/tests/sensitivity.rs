@@ -45,8 +45,15 @@ fn standard_polling_can_use_different_transactions_for_read_and_write() {
 }
 
 #[test]
+fn standard_receivers_cannot_advertise_hyperpolling_even_with_extended_encoding() {
+    for pid in [0x00a6, 0x00b7, 0x00c3, 0x00b8, 0x00b4, 0x00a7, 0x00a8] {
+        let polling = model(pid).polling.unwrap();
+        assert_eq!(polling.rates().last(), Some(&1000));
+    }
+}
+#[test]
 fn fast_polling_is_verified_before_it_is_stored() {
-    for (pid, transaction) in [(0x0091, 0xff), (0x00b2, 0x1f), (0x00c3, 0xff)] {
+    for (pid, transaction) in [(0x0091, 0xff), (0x00b2, 0x1f)] {
         let mut device = Virtual::default();
         let before = open(&mut device, pid);
         assert_eq!(before.number(Setting::PollingRate), Some(1000));

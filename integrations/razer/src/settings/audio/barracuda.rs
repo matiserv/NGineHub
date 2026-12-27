@@ -1,5 +1,5 @@
-//! Barracuda X 2022. Dwa mostki USB transportują ten sam odczyt RACE.
-//! Brak wskaźnika ładowania. Napięcie daje wyłącznie przybliżony procent.
+//! Barracuda X. Preferujemy odczyt procentowy. Starsze FW 2022 mogą
+//! raportować tylko napięcie. Stan kabla nie oznacza ładowania.
 use super::*;
 mod mxic;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -21,7 +21,12 @@ impl Bus {
         let mut frame = [0; 64];
         let offset = if self == Self::YsTech { 5 } else { 3 };
         let (group, body) = command.args();
-        frame[..3].copy_from_slice(&[self.number(), 128, 7]);
+        let length = if matches!(command, Command::Percent) {
+            8
+        } else {
+            7
+        };
+        frame[..3].copy_from_slice(&[self.number(), 128, length]);
         frame[offset..offset + 4].copy_from_slice(&[80, 65, group, seq]);
         frame[offset + 4..offset + 7].copy_from_slice(&body);
         if self == Self::YsTech {
@@ -41,7 +46,21 @@ impl Bus {
         while tail.len() >= 10 && tail[..2] == [80, 73] {
             let size = usize::from(u16::from_le_bytes([tail[8], tail[9]]));
             let payload = tail.get(10..10 + size)?;
+            let group = tail[2];
             tail = &tail[10 + size..];
+            // GET carries a property identifier, not the RACE sequence echo.
+            if matches!(command, Command::Percent) {
+                if group == 8
+                    && let [0x21, 1, 1, value, ..] = payload
+                {
+                    return Some(if *value <= 100 {
+                        Ok((*value).into())
+                    } else {
+                        Err(Error::UnexpectedReply)
+                    });
+                }
+                continue;
+            }
             if !payload.starts_with(&[command.args().0, 128 | seq]) {
                 continue;
             }
@@ -63,12 +82,14 @@ impl Bus {
 enum Command {
     Remote(bool),
     Battery,
+    Percent,
 }
 impl Command {
     fn args(self) -> (u8, [u8; 3]) {
         match self {
             Self::Remote(on) => (14, [2, 225, u8::from(on)]),
             Self::Battery => (6, [1, 0, 49]),
+            Self::Percent => (8, [3, 0x21, 0]),
         }
     }
 }
@@ -88,6 +109,7 @@ fn crc(data: &[u8]) -> u16 {
 }
 
 pub(super) struct Bridge {
+    id: String,
     pid: u16,
     bus: Bus,
     device: HidDevice,
@@ -96,9 +118,9 @@ pub(super) struct Bridge {
 }
 impl Bridge {
     pub fn open(pid: u16, id: &str) -> Result<Self, Error> {
-        let race = matches!(pid, 0x0550 | 0x0552);
+        let race = matches!(pid, 0x054e | 0x0550 | 0x0552);
         let bus = match pid {
-            0x0550 | 0x0555 | 0x0583 | 0x0584 => Bus::YsTech,
+            0x054e | 0x0550 | 0x0555 | 0x0583 | 0x0584 => Bus::YsTech,
             0x0552 | 0x0539..=0x053c => Bus::Macronix,
             _ => return Err(Error::OtherModel),
         };
@@ -123,6 +145,7 @@ impl Bridge {
         }
         let device = hid::open_instance_path(&path, id).map_err(|_| Error::Unavailable)?;
         Ok(Self {
+            id: id.to_owned(),
             pid,
             device,
             bus,
@@ -189,7 +212,7 @@ impl Bridge {
         }
         Ok(())
     }
-    fn voltage(&self) -> Result<Battery, Error> {
+    fn charge(&self) -> Result<Battery, Error> {
         if self.bus == Bus::Macronix {
             let mut mode = [0; 64];
             mode[..2].copy_from_slice(&[1, 64]);
@@ -203,14 +226,20 @@ impl Bridge {
                     })
             })?;
         }
-        let result = self
-            .command(Command::Remote(true))
-            .and_then(|_| self.command(Command::Battery));
+        let result = self.command(Command::Remote(true)).and_then(|_| {
+            match self.command(Command::Percent) {
+                Ok(value) => Ok(value as u8),
+                Err(Error::Unavailable) if self.pid != 0x054e => {
+                    percent(self.command(Command::Battery)?)
+                }
+                Err(e) => Err(e),
+            }
+        });
         // Nawet utrata odpowiedzi po wejściu w tryb zdalny wymaga powrotu.
         self.command(Command::Remote(false))
             .map_err(|_| Error::NotConfirmed)?;
         Ok(Battery {
-            percent: percent(result?)?,
+            percent: result?,
             charging: None,
         })
     }
@@ -234,6 +263,27 @@ fn percent(mv: u16) -> Result<u8, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn direct_charge_retains_zero_and_rejects_malformed_properties() {
+        let group = [80, 73, 8, 0, 0, 0, 0, 0, 4, 0, 0x21, 1, 1, 0];
+        for (bus, prefix) in [
+            (Bus::YsTech, &[2, 14][..]),
+            (Bus::Macronix, &[1, 128, 14][..]),
+        ] {
+            let mut answer = [prefix, &group].concat();
+            let query = bus.request(9, Command::Percent);
+            assert_eq!(query[2], 8);
+            assert!(query.windows(8).any(|p| p == [80, 65, 8, 9, 3, 33, 0, 0]));
+            assert_eq!(bus.answer(&answer, 9, Command::Percent), Some(Ok(0)));
+            *answer.last_mut().unwrap() = 101;
+            assert_eq!(
+                bus.answer(&answer, 9, Command::Percent),
+                Some(Err(Error::UnexpectedReply))
+            );
+            answer[prefix.len() + 10] = 0x2a;
+            assert_eq!(bus.answer(&answer, 9, Command::Percent), None);
+        }
+    }
     #[test]
     fn two_bridges_accept_only_their_own_voltage_reply() {
         let payload = [80, 73, 0, 0, 0, 0, 0, 0, 5, 0, 6, 129, 0, 120, 15];

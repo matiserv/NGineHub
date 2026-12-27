@@ -121,7 +121,19 @@ fn a_missing_battery_answer_does_not_repeat_the_old_value() {
     let mut state = family.initial_state(1);
     family.apply(0, &[0x1a, 3, 75], &mut state);
     assert_eq!(state.battery_level(), Some(75));
+    state.dial = Some((41, 100));
     family.begin_query(&mut state);
+    let mut misses = 0;
+    for _ in 0..2 {
+        family.finish_query(&mut state, &mut misses, false);
+        assert!(state.connected);
+        assert_eq!(state.dial, Some((41, 100)));
+    }
+    family.finish_query(&mut state, &mut misses, false);
+    assert!(!state.connected);
+    assert_eq!(state.dial, None);
+    family.finish_query(&mut state, &mut misses, true);
+    assert_eq!(misses, 0);
     assert_eq!(state.battery_level(), None);
     family.apply(0, &[0x1a, 3, 0], &mut state);
     assert_eq!(state.battery_level(), Some(0));
@@ -151,11 +163,22 @@ impl Family {
         fields.any(|(_, field)| matches!(field, Field::Online(_) | Field::Offline(_)))
     }
 
-    /// Każda nowa seria zapytań wymaga własnego potwierdzenia połączenia.
+    /// Brak świeżej baterii nie dowodzi odłączenia słuchawek.
     pub fn begin_query(&self, state: &mut HeadsetState) {
         state.battery = None;
         state.charging = false;
-        state.connected = !self.reports_connection();
+    }
+
+    pub fn finish_query(&self, state: &mut HeadsetState, misses: &mut u8, answered: bool) {
+        if answered || !self.reports_connection() {
+            *misses = 0;
+            return;
+        }
+        *misses = misses.saturating_add(1);
+        if *misses >= 3 {
+            state.connected = false;
+            state.dial = None;
+        }
     }
 
     /// Stan przed pierwszą odpowiedzią. Kto nie umie powiedzieć, czy jest

@@ -28,4 +28,30 @@ Neither Windows nor the hub performs this attestation check automatically.
 
 ## Testing
 
-Run `cargo test -p nginehub update::tests --locked` for offline tests that leave the installer untouched. After the first release, verify the full upgrade on a Windows x64 test machine, from detection of a newer tag through startup of the updated hub. The [GitHub Actions workflow](../.github/workflows/windows.yml) builds packages and publishes releases from new tags.
+Run `cargo test -p ngine-ui update::tests --locked` for offline tests that leave the installer untouched. After the first release, verify the full upgrade on a Windows x64 test machine, from detection of a newer tag through startup of the updated hub. The [GitHub Actions workflow](../.github/workflows/windows.yml) builds packages and publishes releases from new tags.
+
+## Installer behaviour in 0.4.3
+
+Quit other installed or portable copies in this Windows session before
+updating. Shutdown events use the application's identity throughout the
+session and can close a portable copy running in another directory.
+Keep the installer for the same version if an update is interrupted.
+On rerun it checks `.nginehub-setup`, restores the old files recorded by
+the active transaction, then retries the upgrade. A different version
+stops on the recovery directory so that its payload list cannot be used to
+remove another version's files. Back up files from `old` before manual repair.
+
+The Windows packaging script builds the effect, pins its SHA-256 digest in
+the audio helper, then pins the helper in the panel. The panel verifies and
+holds the helper file through the elevation request. The helper verifies the
+DLL before stopping audio and copies bytes from the verified handle. Use
+`scripts/build-windows.ps1` for a complete package. Unpinned development
+builds cannot install the effect. Hashes check build consistency. They do
+not authenticate a replaced installation or replace publisher signatures.
+
+The uninstaller checks [audio recovery](audio-restore.md) before returning
+Logitech settings. It removes unchanged extracted OpenRGB files and leaves
+modified directories, profiles and unresolved recovery records for inspection.
+It also removes recent cached installers from recognised download directories
+when Windows allows deletion. Other files and directory links are left alone.
+PawnIO has its own installer and remains installed.

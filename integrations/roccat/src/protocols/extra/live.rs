@@ -57,8 +57,12 @@ impl Live {
         let mut packet = vec![0; size];
         packet[offset..offset + raw.len()].copy_from_slice(raw);
         self.port.send_output(&packet)?;
-        if self.product == Product::EloAir {
-            self.port.pause(AIR_DELAY);
+        match self.product {
+            Product::EloAir => self.port.pause(AIR_DELAY),
+            Product::EloUsb => self.port.pause(Duration::from_millis(40)),
+            Product::Torch if raw.len() == 2 => self.port.pause(Duration::from_millis(100)),
+            Product::Torch if !raw.is_empty() => self.port.pause(Duration::from_millis(7)),
+            _ => {}
         }
         Ok(())
     }
@@ -202,7 +206,7 @@ impl Output for Live {
     }
 
     fn refresh_at(&self) -> Option<Instant> {
-        self.heartbeat.map(|t| t + Duration::from_secs(10))
+        self.heartbeat.map(|t| t + Duration::from_secs(8))
     }
 
     fn release(&mut self) -> Result<(), Error> {

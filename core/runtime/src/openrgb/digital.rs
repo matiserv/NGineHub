@@ -1,7 +1,7 @@
 //! Długości wyjść ARGB. W zwykłym łańcuchu dane biegną tylko do diod.
 //! Nie da się wywnioskować ich liczby z modelu płyty ani z limitu złącza.
 //! https://openrgb.org/resize.html
-use super::{Client, Controller, Details, Family, MAX_LEDS, Session, invalid, zones};
+use super::{Client, Controller, Details, MAX_LEDS, Session, invalid, zones};
 use super::{Endpoint, discover_at};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, fs, io, path::PathBuf};
@@ -22,6 +22,19 @@ pub struct Digital {
     device: Controller,
     zones: Vec<zones::Zone>,
     ports: Vec<Port>,
+}
+
+/// Opaque edit base. A reconnected HID node may now point to another board.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SavedLengths {
+    path: PathBuf,
+    values: BTreeMap<String, u32>,
+}
+
+impl SavedLengths {
+    pub fn same_device(&self, other: &Self) -> bool {
+        self.path == other.path
+    }
 }
 
 // OpenRGB 1.1: GigabyteRGBFusion2USBController.cpp::SupportsGen2.
@@ -140,28 +153,76 @@ impl Digital {
 
     /// Zmiana jednego złącza nie może zapamiętać rozmiaru innego jako wyniku
     /// pomiaru ani nadpisać ustawienia, gdy Gen2 akurat działa.
-    fn saved(&self) -> io::Result<BTreeMap<String, u32>> {
+    pub fn snapshot(&self) -> io::Result<SavedLengths> {
+        let path = self.path()?;
+        let values = Self::saved(&path)?;
+        Ok(SavedLengths { path, values })
+    }
+
+    fn saved(path: &std::path::Path) -> io::Result<BTreeMap<String, u32>> {
         use io::Read;
-        let file = match fs::File::open(self.path()?) {
+        let file = match fs::File::open(path) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
             other => other?,
         };
         let mut bytes = vec![];
         file.take(4097).read_to_end(&mut bytes)?;
+        // An invalid cache has no trustworthy sizes to replay. It is
+        // replaced only on the next explicit edit, never during discovery.
+        if bytes.len() > 4096 {
+            return Ok(BTreeMap::new());
+        }
+        Ok(serde_json::from_slice(&bytes).unwrap_or_default())
+    }
+
+    fn remember_defaults(&self, values: &mut BTreeMap<String, u32>) -> bool {
+        let mut changed = false;
+        for p in &self.ports {
+            if !p.detected && values.contains_key(p.name) {
+                values
+                    .entry(format!("initial/{}", p.name))
+                    .or_insert_with(|| {
+                        changed = true;
+                        p.count
+                    });
+            }
+        }
+        changed
+    }
+
+    fn remember_edits(&self, counts: &[u32], values: &mut BTreeMap<String, u32>) {
+        for (port, &count) in self.ports.iter().zip(counts) {
+            if !port.detected && port.count != count {
+                values
+                    .entry(format!("initial/{}", port.name))
+                    .or_insert(port.count);
+                values.insert(port.name.to_owned(), count);
+            }
+        }
+    }
+
+    fn stage(
+        path: &std::path::Path,
+        values: &BTreeMap<String, u32>,
+    ) -> io::Result<tempfile::NamedTempFile> {
+        let bytes = serde_json::to_vec(values).map_err(|_| invalid())?;
         if bytes.len() > 4096 {
             return Err(invalid());
         }
-        serde_json::from_slice(&bytes).map_err(|_| invalid())
+        let mut file = tempfile::NamedTempFile::new_in(path.parent().ok_or_else(invalid)?)?;
+        std::io::Write::write_all(&mut file, &bytes)?;
+        file.as_file().sync_all()?;
+        Ok(file)
     }
 
     /// The initial Gen1 size is the correct reset target, even on a
     /// device whose firmware remembers a previous manual resize.
-    pub fn defaults(&self) -> Vec<u32> {
-        let saved = self.saved().unwrap_or_default();
+    pub fn defaults(&self, saved: &SavedLengths) -> Vec<u32> {
         self.ports
             .iter()
             .map(|p| {
                 saved
+                    .values
                     .get(&format!("initial/{}", p.name))
                     .copied()
                     .filter(|n| !p.detected && (p.min..=p.max).contains(n))
@@ -232,36 +293,34 @@ impl Digital {
 impl Session {
     /// Only an explicit user edit or replay of that exact choice may resize
     /// a private controller. The A1 Gen1 driver can also change the device.
-    pub fn resize_digital(&self, before: &Digital, counts: &[u32]) -> io::Result<Digital> {
-        if self.attached()
-            || !matches!(
-                self.family,
-                Family::Gigabyte | Family::Msi | Family::CoolerMaster | Family::Asus
-            )
-        {
+    pub fn resize_digital(
+        &self,
+        before: &Digital,
+        expected: &SavedLengths,
+        counts: &[u32],
+    ) -> io::Result<Digital> {
+        if self.attached() || !self.family.has_digital_ports() {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         let _guard = self.lock.lock().unwrap();
-        let mut saved = before.saved()?;
         let path = before.path()?;
+        if expected.path != path {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
         let root = path.parent().ok_or_else(invalid)?;
         fs::create_dir_all(root)?;
-        let mut file = tempfile::NamedTempFile::new_in(root)?;
-        let after = before.update(&mut Client::connect(self.endpoint)?, counts)?;
-        for (port, &count) in before.ports.iter().zip(counts) {
-            if port.count != count {
-                let original = *saved
-                    .entry(format!("initial/{}", port.name))
-                    .or_insert(port.count);
-                if count == original {
-                    saved.remove(port.name);
-                } else {
-                    saved.insert(port.name.to_owned(), count);
-                }
-            }
+        let _file_lock = crate::lights::lock(&path)?;
+        let mut saved = Digital::saved(&path)?;
+        if expected.values != saved {
+            return Err(io::ErrorKind::AlreadyExists.into());
         }
-        serde_json::to_writer(&mut file, &saved).map_err(|_| invalid())?;
-        file.persist(path).map_err(|err| err.error)?;
+        before.remember_edits(counts, &mut saved);
+        if counts.len() != before.ports.len() {
+            return Err(invalid());
+        }
+        let staged = Digital::stage(&path, &saved)?;
+        let after = before.update(&mut Client::connect(self.endpoint)?, counts)?;
+        staged.persist(&path).map_err(|e| e.error)?;
         Ok(after)
     }
 }
@@ -322,8 +381,22 @@ pub(super) fn restore(endpoint: Endpoint) -> io::Result<()> {
         let Some(board) = Digital::read(&info) else {
             continue;
         };
-        let Ok(saved) = board.saved() else { continue };
-        let counts = board.wanted(&saved);
+        let Ok(saved) = board.snapshot() else {
+            continue;
+        };
+        if saved.values.is_empty() {
+            continue;
+        }
+        let _file_lock = crate::lights::lock(&saved.path)?;
+        let mut values = Digital::saved(&saved.path)?;
+        // 0.4.1 files have no initial/ entry. Capture the actual starting
+        // count before replaying the old manual choice, not after.
+        if board.remember_defaults(&mut values) {
+            Digital::stage(&saved.path, &values)?
+                .persist(&saved.path)
+                .map_err(|e| e.error)?;
+        }
+        let counts = board.wanted(&values);
         if counts != board.counts() {
             board.update(&mut client, &counts)?;
         }
@@ -333,7 +406,7 @@ pub(super) fn restore(endpoint: Endpoint) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::zones::Zone;
+    use super::super::{Family, zones::Zone};
     use super::*;
 
     fn board(counts: [u32; 2]) -> Details {
@@ -467,6 +540,47 @@ mod tests {
         assert!(!map.ports[0].detected);
         info.zones[1].name = "D_LED2".into();
         assert!(Digital::read(&info).is_none());
+    }
+
+    #[test]
+    fn old_manual_size_survives_roundtrip_and_reset_uses_the_pre_restore_count() {
+        for family in [
+            Family::Asus,
+            Family::Msi,
+            Family::Gigabyte,
+            Family::CoolerMaster,
+        ] {
+            assert!(family.has_digital_ports());
+        }
+        let startup = Digital::read(&board([0, 14])).unwrap();
+        let mut values = BTreeMap::from([("D_LED1".into(), 60)]);
+        assert!(startup.remember_defaults(&mut values));
+        for (from, to) in [(60, 80), (80, 60)] {
+            let map = Digital::read(&board([from, 14])).unwrap();
+            map.remember_edits(&[to, 14], &mut values);
+        }
+        assert_eq!(startup.wanted(&values), [60, 14]);
+        assert_eq!(values["initial/D_LED1"], 0);
+        assert!(!values.contains_key("initial/D_LED2"));
+    }
+
+    #[test]
+    fn explicit_edit_recovers_a_broken_cache() {
+        let home = tempfile::tempdir().unwrap();
+        let file = home.path().join("size.json");
+        for bad in [vec![b'{'], vec![0; 4097]] {
+            fs::write(&file, &bad).unwrap();
+            let mut values = Digital::saved(&file).unwrap();
+            assert!(values.is_empty());
+            assert_eq!(fs::read(&file).unwrap(), bad);
+            let d = Digital::read(&board([0, 14])).unwrap();
+            d.remember_edits(&[60, 14], &mut values);
+            Digital::stage(&file, &values)
+                .unwrap()
+                .persist(&file)
+                .unwrap();
+            assert_eq!(d.wanted(&Digital::saved(&file).unwrap()), [60, 14]);
+        }
     }
 
     #[test]

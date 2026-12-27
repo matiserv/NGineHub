@@ -1,5 +1,10 @@
 {
-  "via.summary": "Keyboards with QMK, VIA and Vial: lighting saved on the keyboard and shared light effects. Vial keyboards can also have their keys changed.",
+  "via.summary": "Settings for QMK, VIA, Vial and selected magnetic keyboards. Available controls depend on the model, firmware and layout definition.",
+  "via.socd.first": "First key",
+  "via.socd.second": "Second key",
+  "via.socd.last": "Last pressed",
+  "via.socd.cancel": "Cancel both",
+  "via.aula.custom": "Select effect 20 to display custom key colours. Matrix positions keep their numbers after reassignment.",
   "via.key.transparent": "Same as the layer below",
   "via.key.hold_1": "Layer 1 while held",
   "via.key.hold_2": "Layer 2 while held",

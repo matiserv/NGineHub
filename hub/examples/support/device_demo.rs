@@ -2,7 +2,6 @@
 
 use std::sync::{Arc, Mutex};
 
-use gpui::{AnyView, App};
 use ngine_core::{
     config::Rgb,
     device::{
@@ -12,6 +11,7 @@ use ngine_core::{
     layout::Element,
     lights::{Shape, Spot},
 };
+use ngine_ui::panel::{App, PanelView};
 use ngine_ui::{
     DetectedDevice, DeviceKind, Integration,
     device_panel::{self, Device, Lights},
@@ -360,7 +360,7 @@ pub fn detected(keyboard: &str) -> Vec<DetectedDevice> {
 
 pub const KEYBOARD: &str = "Apex 7 TKL";
 
-pub fn mount(integration: &'static Integration, category: Option<&str>, cx: &mut App) -> AnyView {
+pub fn mount(integration: &'static Integration, category: Option<&str>, cx: &mut App) -> PanelView {
     device_panel::mount(integration, || connected(KEYBOARD), category, cx)
 }
 
@@ -372,7 +372,7 @@ pub fn batteries() -> Vec<ngine_ui::Reading> {
     let reading = |kind, name: &str, percent, charging| Reading {
         kind,
         name: name.into(),
-        instance: name.into(),
+        instance: format!("preview-{name}"),
         battery: Battery { percent, charging },
     };
     vec![

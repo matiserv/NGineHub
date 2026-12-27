@@ -17,7 +17,7 @@ use ngine_core::device::Setting;
 use ngine_core::layout::Element;
 use ngine_core::lights::Look;
 
-pub const BANDS: usize = 10;
+pub use ngine_core::equalizer::{BANDS, Band, BandKind, Equalizer};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -92,212 +92,7 @@ impl Default for Config {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ChatMixSource {
-    #[default]
-    Dial,
-    Slider,
-}
-
-/// Dźwięk, który trafia na wybrane wyjście Windows.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Channels {
-    /// Identyfikator wyjścia, na którym słuchasz.
-    pub output: Option<String>,
-    pub follow_default: bool,
-    pub mix_source: ChatMixSource,
-    /// Od -100 (tylko Gra) do 100 (tylko Czat), przed zastosowaniem dial_floor.
-    pub balance: i16,
-    pub game: Channel,
-    pub chat: Channel,
-    /// Only explicitly assigned applications participate in direct mixing.
-    pub game_apps: Vec<String>,
-    /// Programy do rozmów, bez rozszerzenia.
-    pub chat_apps: Vec<String>,
-    /// Głośność poszczególnych programów, gdy grają prosto w słuchawki.
-    pub volumes: BTreeMap<String, f32>,
-    /// Poniżej tej części pokrętło nie ścisza kanału. 0.0: aż do ciszy.
-    pub dial_floor: f32,
-    /// Ściszaj Grę, gdy ktoś mówi na Czacie.
-    pub duck: bool,
-    /// Położenie głośności Gry na czas rozmowy, 0.0–1.0.
-    pub duck_level: f32,
-    /// Czy Gra i Czat mają być domyślnymi urządzeniami Windows.
-    pub take_defaults: bool,
-}
-
-impl Default for Channels {
-    fn default() -> Self {
-        Self {
-            output: None,
-            follow_default: false,
-            mix_source: ChatMixSource::default(),
-            balance: 0,
-            game: Channel::default(),
-            chat: Channel::default(),
-            game_apps: Vec::new(),
-            chat_apps: [
-                "discord",
-                "discordptb",
-                "discordcanary",
-                "vesktop",
-                "teamspeak",
-                "ts3client_win64",
-                "mumble",
-                "ms-teams",
-                "zoom",
-                "skype",
-                "slack",
-                "signal",
-            ]
-            .map(String::from)
-            .to_vec(),
-            volumes: BTreeMap::new(),
-            dial_floor: 0.0,
-            duck: false,
-            duck_level: 0.5,
-            take_defaults: false,
-        }
-    }
-}
-
-/// Nazwa programu bez rozszerzenia, małymi literami.
-pub fn program_key(exe: &str) -> String {
-    let exe = exe.to_lowercase();
-    exe.strip_suffix(".exe").unwrap_or(&exe).to_string()
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Channel {
-    /// Wirtualne wyjście, z którego silnik zbiera dźwięk.
-    pub device: Option<String>,
-    /// Położenie suwaka 0.0–1.0.
-    pub volume: f32,
-    pub muted: bool,
-    pub eq: Equalizer,
-    /// Czyszczenie głosu rozmówców.
-    pub clean: bool,
-}
-
-impl Default for Channel {
-    fn default() -> Self {
-        Self {
-            device: None,
-            volume: 1.0,
-            muted: false,
-            eq: Equalizer::default(),
-            clean: false,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum BandKind {
-    Peak,
-    LowShelf,
-    HighShelf,
-    LowPass,
-    HighPass,
-    Notch,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Band {
-    pub on: bool,
-    pub kind: BandKind,
-    pub freq: f32,
-    pub gain: f32,
-    pub q: f32,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Equalizer {
-    pub name: String,
-    pub on: bool,
-    /// Wzmocnienie całego kanału w dB.
-    pub gain: f32,
-    pub bands: [Band; BANDS],
-}
-
-impl Default for Equalizer {
-    fn default() -> Self {
-        const FREQS: [f32; BANDS] = [
-            31.0, 62.0, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0,
-        ];
-        Self {
-            name: ngine_core::t!("steel.eq.flat").into(),
-            on: true,
-            gain: 0.0,
-            bands: FREQS.map(|freq| Band {
-                on: true,
-                kind: BandKind::Peak,
-                freq,
-                gain: 0.0,
-                q: std::f32::consts::FRAC_1_SQRT_2,
-            }),
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Denoiser {
-    Off,
-    DeepFilter,
-    Nvidia,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Mic {
-    /// Prawdziwy mikrofon.
-    pub input: Option<String>,
-    /// Wirtualne wyjście, które Discord widzi jako mikrofon.
-    pub output: Option<String>,
-    /// Czy drugi koniec tego kabla ma być domyślnym mikrofonem Windows.
-    pub take_default: bool,
-    pub muted: bool,
-    pub denoiser: Denoiser,
-    /// 0.0–1.0: ile szumu wolno usunąć.
-    pub strength: f32,
-    pub high_pass: bool,
-    pub gate: bool,
-    pub gate_db: f32,
-    pub stabilizer: bool,
-    /// 0.0–1.0.
-    pub stabilizer_amount: f32,
-    pub eq: Equalizer,
-    /// Odsłuch siebie w słuchawkach, 0.0 wyłącza.
-    pub monitor: f32,
-    /// Folder z NVIDIA Audio Effects SDK.
-    pub nvidia_path: Option<String>,
-}
-
-impl Default for Mic {
-    fn default() -> Self {
-        Self {
-            input: None,
-            output: None,
-            take_default: false,
-            muted: false,
-            denoiser: Denoiser::DeepFilter,
-            strength: 1.0,
-            high_pass: true,
-            gate: true,
-            gate_db: -45.0,
-            stabilizer: true,
-            stabilizer_amount: 0.5,
-            eq: Equalizer::default(),
-            monitor: 0.0,
-            nvidia_path: None,
-        }
-    }
-}
+pub use ngine_core::audio_tools::{Channel, Channels, ChatMixSource, Denoiser, Mic, program_key};
 
 pub use ngine_core::config::{Axis, Effect, Lighting, Palette, Rgb};
 
@@ -505,19 +300,7 @@ pub enum Step {
     WaitMs(u32),
 }
 
-/// Zmiany, które obowiązują, gdy na wierzchu jest dana gra.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct GameProfile {
-    /// Nazwa pliku, na przykład `cs2.exe`.
-    pub exe: String,
-    pub on: bool,
-    pub game_eq: Option<Equalizer>,
-    pub lighting: Option<Lighting>,
-    pub dpi: Option<Vec<u16>>,
-    pub other_dpi: BTreeMap<String, Vec<u16>>,
-    pub macros_off: bool,
-}
+pub use ngine_core::config::GameProfile;
 
 impl Config {
     /// Położenie ChatMix wspólne dla sesji Windows, kabli i ekranów.
@@ -814,7 +597,19 @@ impl Config {
     }
 
     pub fn load(path: &Path) -> Option<Self> {
-        serde_json::from_str(&fs::read_to_string(path).ok()?).ok()
+        Self::from_saved(serde_json::from_slice(&fs::read(path).ok()?).ok()?)
+    }
+
+    fn from_saved(json: serde_json::Value) -> Option<Self> {
+        let legacy = json
+            .get("channels")
+            .and_then(|v| v.as_object())
+            .is_some_and(|c| !c.contains_key("game_apps"));
+        let mut config: Self = serde_json::from_value(json).ok()?;
+        if legacy && config.channels.game.device.is_none() {
+            config.channels.review_game_assignments = true;
+        }
+        Some(config)
     }
 
     /// Starsze wydania SteelNGine i LogiNGine używały tej samej nazwy.
@@ -825,7 +620,7 @@ impl Config {
         if !json["channels"].is_object() || !json["mic"].is_object() {
             return None;
         }
-        serde_json::from_value(json).ok()
+        Self::from_saved(json)
     }
 
     /// Zapis przez plik tymczasowy, żeby przerwany nie zostawił połowy ustawień.
@@ -909,6 +704,24 @@ pub fn dial_gain(dial: u8, floor: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn upgrading_direct_chatmix_prompts_for_games_without_enrolling_other_programs() {
+        let legacy =
+            serde_json::json!({"channels":{"game":{"device":null},"chat_apps":["discord"]}});
+        let c = Config::from_saved(legacy).unwrap();
+        assert!(c.channels.review_game_assignments);
+        assert!(c.channels.game_apps.is_empty());
+        assert_eq!(c.channels.chat_apps, ["discord"]);
+        let explicit = serde_json::json!({"channels":{"game_apps":[]}});
+        assert!(
+            !Config::from_saved(explicit)
+                .unwrap()
+                .channels
+                .review_game_assignments
+        );
+    }
+
     use ngine_core::device::Value;
 
     #[test]
@@ -1007,8 +820,10 @@ mod tests {
 
     #[test]
     fn audio_migration_keeps_only_mixer_controls_and_audio_profiles() {
-        let mut old = Config::default();
-        old.audio_enabled = false;
+        let mut old = Config {
+            audio_enabled: false,
+            ..Default::default()
+        };
         old.channels.output = Some("Headphones".into());
         old.mic.input = Some("Mic".into());
         old.mic.muted = true;

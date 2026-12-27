@@ -4,6 +4,7 @@ pub mod air;
 pub mod extra;
 pub mod kain_200;
 pub mod keyboards;
+pub mod legacy;
 pub mod lights;
 pub mod ryos;
 pub mod savu;
@@ -129,7 +130,17 @@ fn save<F: Family>(
     after: &Settings,
 ) -> Result<Settings, Error> {
     family.write(port, before, after)?;
-    family.read(port)?.confirm(before, after)
+    let actual = family.read(port)?;
+    if before.is_on(Setting::RestoreProfile) == Some(false)
+        && after.is_on(Setting::RestoreProfile) == Some(true)
+        && actual.value(Setting::RestoreProfile).is_none()
+        && actual.physical_profile == before.physical_profile
+    {
+        // The driver has compared every byte. Recovery is an action, so
+        // the toggle disappears once the profile is readable again.
+        return Ok(actual);
+    }
+    actual.confirm(before, after)
 }
 
 /// Zmienia ustawienia tak, jak robi to panel.

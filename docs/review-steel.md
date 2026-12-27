@@ -4,7 +4,7 @@ The [integration catalog](../integrations/steel/README.md#devices) includes 179 
 
 ## Device settings
 
-Mouse, keyboard, headset, mouse pad, microphone, and speaker settings are on shared tabs, similar to other integrations. Editors (lighting, OLED screens, macros, mix, software EQ, microphone) are located on the same page below them.
+Mouse, keyboard, headset, mouse pad, microphone and speaker controls use the shared device panel. Open **Tools → Screens** for [OLED projects](screen-oled.md), **Audio** for the mixer, software equalizer and microphone, or **Macros** for input sequences.
 
 - The HID handle belongs to the engine. The panel sends it a query for one instance, indicated by a USB identifier, and the engine returns it to the thread holding the device. A second unit of the same model gets its own short-lived connection.
 - Writing occurs only upon clicking. Timers that saved station and headset settings after two seconds have been removed. Nothing is sent without changes.
@@ -118,7 +118,7 @@ On hardware, we should test changing USB to radio receiver, disconnecting during
 ## Device cards in the hub
 
 - The keyboard and mouse lead to macros and game profiles. Mixer, Equalizer and Microphone are on the shared Audio page. The Audio switch still determines if the module should operate. Installation of separate equalizers can be triggered from an edited channel.
-- In supported models, the OLED card opens the screen of the selected keyboard or station. In the standalone panel, the screen can still be changed in the editor.
+- The **Screens** shortcut on a supported keyboard or station opens its display in the same editor as **Tools → Screens**. The standalone window has a **Screens** button. Importing old pages leaves the original settings intact. App sharing requires a fresh [per-display approval](screen-oled.md#allow-local-apps).
 - The support list numbers identical mice by instance key and shows both headset families. The driver and lighting data for these same headsets are one entry.
 
 ## QcK and headset lighting

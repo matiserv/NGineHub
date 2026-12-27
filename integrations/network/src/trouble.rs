@@ -42,16 +42,6 @@ impl Trouble {
             Self::Busy => t!("network.trouble.busy"),
         }
     }
-
-    /// Co zrobić.
-    pub fn advice(self) -> &'static str {
-        match self {
-            Self::Silent => t!("network.trouble.silent_advice"),
-            Self::Pair => t!("network.trouble.pair_advice"),
-            Self::Gone => t!("network.trouble.gone_advice"),
-            Self::Busy => t!("network.trouble.busy_advice"),
-        }
-    }
 }
 
 pub type Troubles = BTreeMap<String, Trouble>;

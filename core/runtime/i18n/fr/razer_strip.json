@@ -1,14 +1,6 @@
 {
-  "razer.strip.help": "Indiquez le nombre de LED reliées à chaque connecteur. Laissez 0 pour les connecteurs vides.",
   "razer.strip.channel": "Port {}",
-  "razer.strip.less": "Retirer une LED",
-  "razer.strip.more": "Ajouter une LED",
-  "razer.strip.limit": "Réduisez le nombre de LED. Un contrôleur prend en charge jusqu’à {} LED au total.",
   "razer.strip.duplicate": "Branchez un seul contrôleur Chroma Addressable et relancez la session OpenRGB. OpenRGB risque de confondre les ports de contrôleurs identiques.",
-  "razer.strip.save": "Enregistrer les quantités",
   "razer.strip.reset": "Tout remettre à zéro",
-  "razer.strip.saved": "Réglages enregistrés pour ce contrôleur. Le hub les appliquera à l’actualisation de la session OpenRGB.",
-  "razer.strip.read_failed": "Impossible de lire les réglages. Saisissez à nouveau le nombre de LED pour remplacer les valeurs enregistrées.",
-  "razer.strip.save_failed": "Impossible d’enregistrer les réglages. Vérifiez l’accès au dossier des données de l’application et réessayez.",
-  "razer.strip.tab": "Connecteurs"
+  "razer.strip.saved": "Réglages enregistrés pour ce contrôleur. Le hub les appliquera à l’actualisation de la session OpenRGB."
 }

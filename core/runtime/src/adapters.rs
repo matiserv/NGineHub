@@ -8,9 +8,9 @@ mod linux;
 #[cfg(target_os = "linux")]
 use linux::base_board;
 #[cfg(target_os = "linux")]
-pub use linux::{adapters, usb_descriptions, usb_instance_for_hid, usb_instances};
+pub use linux::{adapters, usb_descriptions, usb_instance_for_hid, usb_instances, usb_node};
 #[cfg(target_os = "linux")]
-pub(crate) use linux::{usb_interface_for_hid, usb_model_for_hid, usb_node};
+pub(crate) use linux::{usb_interface_for_hid, usb_model_for_hid};
 
 /// Jedna migawka na przebieg wykrywania we wszystkich integracjach.
 /// Każde źródło odczytujemy dopiero na pierwsze żądanie.
@@ -429,7 +429,13 @@ pub(crate) fn physical_usb(id: &str) -> Option<UsbInstance> {
         return None;
     }
     let (vid, pid) = usb_model_id(model)?;
-    let id = interface_key(&normalized);
+    // Logitech G510 changes PID when a headset is plugged in. Keep its
+    // original physical port/serial key while retaining the actual PID.
+    let id = if (vid, pid) == (0x046d, 0xc22e) {
+        interface_key(&normalized.replacen("pid_c22e", "pid_c22d", 1))
+    } else {
+        interface_key(&normalized)
+    };
     Some(UsbInstance { vid, pid, id })
 }
 
@@ -517,6 +523,16 @@ mod tests {
 
     #[test]
     #[cfg(windows)]
+    fn g510_audio_switch_preserves_only_the_same_port() {
+        let keyboard = physical_usb(r"USB\VID_046D&PID_C22D\6&123&0&3").unwrap();
+        let audio = physical_usb(r"USB\VID_046D&PID_C22E\6&123&0&3").unwrap();
+        let another = physical_usb(r"USB\VID_046D&PID_C22E\6&123&0&4").unwrap();
+        assert_eq!(keyboard.id, audio.id);
+        assert_ne!(audio.id, another.id);
+        assert_ne!(keyboard.pid, audio.pid);
+    }
+    #[cfg(windows)]
+    #[test]
     fn opaque_container_keys_resolve_only_the_exact_physical_instance() {
         let one = r"USB\VID_1038&PID_183C\one";
         let two = r"USB\VID_1038&PID_183C\two";
@@ -583,7 +599,7 @@ mod tests {
         );
         let scan = |ids: &str| parse_usb_list(&ids.encode_utf16().chain([0]).collect::<Vec<_>>());
         let mouse = physical_usb(r"USB\VID_046D&PID_C08B\mouse-a").unwrap();
-        assert_eq!(scan(nodes), [mouse.clone()]);
+        assert_eq!(scan(nodes).as_slice(), std::slice::from_ref(&mouse));
         let second =
             "USB\\VID_046D&PID_C08B\\mouse-b\0usb\\vid_046d&pid_c08b&lamparray\\lighting-b\0";
         let pair = scan(&format!("{nodes}{second}"));

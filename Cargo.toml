@@ -9,6 +9,7 @@ members = [
     "integrations/razer",
     "core/i18n",
     "core/platform",
+    "core/tray",
     "core/runtime",
     "core/ui",
     "core/oled",
@@ -37,12 +38,13 @@ members = [
 ]
 
 [workspace.package]
-version = "0.4.2"
+version = "0.4.3"
 edition = "2024"
 license = "MPL-2.0"
 
 [workspace.dependencies]
 ngine-platform = { path = "core/platform" }
+ngine-tray = { path = "core/tray" }
 ngine-core = { path = "core/runtime" }
 ngine-oled = { path = "core/oled" }
 ngine-ui = { path = "core/ui" }

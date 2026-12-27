@@ -2,6 +2,10 @@
 
 The hub owns the window, illustrations, tabs, effects, animation, live preview, saving and feedback. An integration describes the hardware and handles its protocol. Users get the same controls in the hub and in the standalone app.
 
+> Wszystkie komponenty UI, zarówno podstawowe, jak i złożone, muszą należeć do wspólnej warstwy interfejsu. Integracje dostarczają dane, możliwości sprzętowe i składają widoki ze wspólnych komponentów. Jeśli brakuje komponentu, należy dodać go do core, zamiast implementować go wewnątrz integracji. Zasada obowiązuje wszystkie moduły NGineHub, bez wyjątków.
+
+See the [shared UI contract](ui-architecture.md). A supplier provides a controller, device facts, protocol operations and artwork data. All layout, interaction and rendering live in core, including components currently used by only one device.
+
 ## What to provide
 
 | Need | Type | What the hub supplies |
@@ -11,9 +15,11 @@ The hub owns the window, illustrations, tabs, effects, animation, live preview, 
 | LED placement | `lights::Shape` | Effect gallery, painting and preview |
 | Color output | `lights::Output` | Local effects and Shared RGB |
 | Model-specific artwork | `artwork::Artwork` | Custom device page and list illustrations |
-| Brand-specific controls | `device_panel::Editor` | Extra tab on the same page |
+| Related controls | `device_panel::Editor`, `TaskGroup` | A core panel grouped with related settings |
+| Display capabilities | `screen::register_for` or `screen::workers` | The Screens editor, previews and ScreenNGine frames |
+| Live data | `telemetry::Metric`, `telemetry::Snapshot` | Shared demand-driven sampling for dashboard and displays |
 | PC audio processing | `Integration::sound` | Tabs on the common Audio page |
-| Brand-wide options | `Integration::settings` | A tab in Settings |
+| Brand-wide options | `device_panel::Editor` in the hub, `Integration::settings` in a standalone app | An Integration tab on the device page, or Settings in standalone mode |
 
 Open the page with `device_panel::mount`, `mount_with` or `mount_from`. A standalone brand app is a small program under `launchers/src/bin`. It runs `nginehub.exe --only <id>`, loading the same `Integration` without the rest of the hub. The UI is installed once. Each brand adds its own protocols and artwork.
 
@@ -21,10 +27,12 @@ Use the lowercase integration name for the Windows executable. For example, `lau
 
 ## Organize the controls
 
-- The **device page** contains settings specific to that unit, its lights and its screen.
+- The **device page** contains settings specific to that unit, its lights and a shortcut to its display.
 - **Audio** contains the mixer, equalizers and microphone controls. Pass onboard headset EQ as regular settings (`Setting::EqualiserBand`). The hub automatically moves those controls to Audio.
-- **Settings** covers the engine, permissions and data transfer. Set `Integration::startup` to get a startup switch.
-- When a brand editor complements existing settings, use `Editor::joins` to specify the topic. This keeps the OLED layout and brightness together, for example.
+- **Settings** covers startup, permissions and data transfer. For shared engine options, use the device's existing controller with a gear tab named `device.integration`. Tell users that changes apply to all devices of the integration. Standalone apps expose the same controls through `Integration::settings`.
+- Use `Editor::joins` for controls that complement an existing topic. Use `Editor::group` for the task family. The shared panel chooses the navigation layout. The controller provides `panel::Content`. Only core can construct a raw `PanelView`.
+- **Tools → Screens** owns layouts, media, monitor settings and effects. Register the exact display ID and parent instance. For a multi-display device, each surface has its own ID. Send the resulting frame through the driver at the supported cadence. The optional legacy source supplies data only.
+- **Dashboard** widgets and **Screens** share the same measurement descriptors. Expose data through core so the card and the pixel renderer can choose their own presentation. A missing measurement stays unavailable. Do not query hardware from a view.
 
 ## Batteries
 
@@ -64,7 +72,7 @@ Artwork::new(
 ```
 
 - `models` matches whole words. “Rival 5” cannot match “Rival 500”. The longest matching name wins.
-- Choose `Picture::Svg`, `Picture::Png` or `Picture::Drawn`, a drawing function that receives current LED colors. An SVG needs `width`, `height` and `viewBox` in its header.
+- Use `Picture::Svg` or `Picture::Png` for passive assets. For a keyboard with an auxiliary bank, use `Picture::Keyboard { shell, bank }`. Core owns the LED overlay. An SVG needs `width`, `height` and `viewBox` in its header.
 - `Place::left` and `Place::right` draw a line to the label on that side. `Place::inside` puts a small tile on the image. Coordinates are fractions of image width and height.
 - Set `buttons`, `zones` and `parts` only to override defaults. Use `LightZone::Extra` numbered from 1 for unnamed zones. Leave unknown button locations unspecified to show numbers below the image.
 - For keyboards, draw the enclosure. `keys` identifies the start and column count of the key block. The hub draws the keys.

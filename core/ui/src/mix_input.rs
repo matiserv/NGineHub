@@ -20,10 +20,23 @@ use std::{
 };
 use windows::Win32::UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*};
 
+/// A physical button stream is independent of the playback endpoint.
+/// None disconnects the reader. Some(None) means no new edge.
+pub type ButtonReader = Box<dyn FnMut() -> Option<Option<i16>>>;
+pub struct ButtonProvider {
+    pub id: &'static str,
+    pub sources: fn() -> Vec<(String, String)>,
+    pub open: fn(&str) -> Option<ButtonReader>,
+}
+static BUTTONS: OnceLock<&'static [ButtonProvider]> = OnceLock::new();
+pub fn buttons(list: &'static [ButtonProvider]) {
+    let _ = BUTTONS.set(list);
+}
+
 pub struct Provider {
     pub id: &'static str,
     pub sources: fn() -> Vec<(String, String)>,
-    pub read: fn(&str) -> Option<i16>,
+    pub open: fn(&str) -> Option<ngine_core::device::balance::Reader>,
 }
 static PROVIDERS: OnceLock<&'static [Provider]> = OnceLock::new();
 pub fn register(list: &'static [Provider]) {
@@ -41,6 +54,7 @@ enum Input {
     Media,
     Usb(String),
     Device(String, String),
+    Buttons(String, String),
 }
 #[derive(Default, Serialize, Deserialize, Clone, PartialEq, Eq, Debug)]
 #[serde(default)]
@@ -52,7 +66,8 @@ struct Config {
 }
 impl Input {
     fn present(&self, list: &[(Input, String)]) -> bool {
-        !matches!(self, Self::Device(..) | Self::Usb(_)) || list.iter().any(|(i, _)| i == self)
+        !matches!(self, Self::Device(..) | Self::Buttons(..) | Self::Usb(_))
+            || list.iter().any(|(i, _)| i == self)
     }
     fn independent(&self, other: &Self) -> bool {
         use Input::*;
@@ -60,7 +75,9 @@ impl Input {
             (_, Slider) => true,
             (Slider, _) => false,
             (Keys | Media, Keys | Media) => false,
-            (Usb(a) | Device(_, a), Usb(b) | Device(_, b)) => !a.eq_ignore_ascii_case(b),
+            (Usb(a) | Device(_, a) | Buttons(_, a), Usb(b) | Device(_, b) | Buttons(_, b)) => {
+                !a.eq_ignore_ascii_case(b)
+            }
             _ => true,
         }
     }
@@ -83,6 +100,7 @@ enum Status {
 struct Model {
     config: Config,
     devices: Vec<(Input, String)>,
+    seen: Option<Instant>,
     status: [Status; 2],
     failed: bool,
 }
@@ -115,7 +133,8 @@ fn edit(change: impl FnOnce(&mut Config)) {
 }
 pub fn picker<P: WidgetHost>(panel: &P, cx: &mut Context<P>) -> gpui::Div {
     let (config, status, failed, devices) = {
-        let ui = state();
+        let mut ui = state();
+        ui.seen = Some(Instant::now());
         (ui.config.clone(), ui.status, ui.failed, ui.devices.clone())
     };
     let mut choices = vec![
@@ -238,9 +257,22 @@ pub fn picker<P: WidgetHost>(panel: &P, cx: &mut Context<P>) -> gpui::Div {
 fn discover() -> Vec<(Input, String)> {
     let mut list = Vec::new();
     for p in providers() {
+        if !crate::login::allows(p.id) {
+            continue;
+        }
         for (id, name) in (p.sources)() {
             if !id.is_empty() {
-                list.push((Input::Device(p.id.into(), id), name));
+                let label = format!("{} · {}", name, t!("mixinput.experimental"));
+                list.push((Input::Device(p.id.into(), id), label));
+            }
+        }
+    }
+    for provider in BUTTONS.get().copied().unwrap_or_default() {
+        if crate::login::allows(provider.id) {
+            for (id, name) in (provider.sources)() {
+                if !id.is_empty() {
+                    list.push((Input::Buttons(provider.id.into(), id), name));
+                }
             }
         }
     }
@@ -251,7 +283,7 @@ fn discover() -> Vec<(Input, String)> {
     }
     // A short identifier stays stable when another identical controller is unplugged.
     for (input, label) in &mut list {
-        if let Input::Usb(id) | Input::Device(_, id) = input {
+        if let Input::Usb(id) | Input::Device(_, id) | Input::Buttons(_, id) = input {
             *label = format!(
                 "{} · {:06x}",
                 label,
@@ -389,12 +421,23 @@ fn independent_output<T: Eq>(
 #[derive(Default)]
 struct Worker {
     previous: Option<i16>,
+    reader: Option<ngine_core::device::balance::Reader>,
+    revision: Option<u64>,
     listener: Option<Listener>,
+    buttons: Option<ButtonReader>,
     route: Option<u64>,
     permission: Option<(Instant, Status)>,
     owner_started: bool,
+    missed: u8,
 }
 impl Worker {
+    fn timeout(&mut self) {
+        self.previous = None;
+        self.missed = self.missed.saturating_add(1);
+        if self.missed >= 3 {
+            *self = Self::default();
+        }
+    }
     fn tick(
         &mut self,
         nav: &Navigation,
@@ -406,10 +449,14 @@ impl Worker {
         if source == &Input::Slider {
             return Status::Idle;
         }
-        if !reply.ok
-            || !reply
-                .state
-                .is_some_and(|s| s.audio_enabled && s.source == Source::Slider)
+        if !reply.ok && present {
+            self.timeout();
+            return Status::Lost;
+        }
+        self.missed = 0;
+        if !reply
+            .state
+            .is_some_and(|s| s.audio_enabled && s.source == Source::Slider)
             || !present
         {
             *self = Self::default();
@@ -419,6 +466,22 @@ impl Worker {
             *self = Self {
                 route: reply.route,
                 ..Default::default()
+            };
+        }
+        if let Input::Buttons(brand, id) = source {
+            if self.buttons.is_none() {
+                self.buttons = BUTTONS
+                    .get()
+                    .copied()
+                    .unwrap_or_default()
+                    .iter()
+                    .find(|p| p.id == brand && crate::login::allows(p.id))
+                    .and_then(|p| (p.open)(id));
+            }
+            return if self.buttons.is_some() {
+                Status::Waiting
+            } else {
+                Status::Lost
             };
         }
         let Input::Device(brand, id) = source else {
@@ -456,6 +519,7 @@ impl Worker {
             self.permission = Some((Instant::now(), status));
         }
         if let Some((_, status @ (Status::Blocked | Status::Unknown))) = self.permission {
+            self.reader = None;
             self.previous = None;
             return status;
         }
@@ -463,7 +527,29 @@ impl Worker {
             nav.start(p.id);
             self.owner_started = true;
         }
-        let value = (p.read)(id);
+        use ngine_core::device::balance;
+        let version = balance::revision(id);
+        if version.is_none() || ngine_core::hid::lent::is_leaving(id) {
+            self.reader = None;
+            self.previous = None;
+            return Status::Waiting;
+        }
+        if self.reader.is_none() {
+            self.reader = (p.open)(id);
+        }
+        let value = self.reader.as_mut().and_then(|read| read());
+        if value.is_none() {
+            self.reader = None;
+        }
+        let after = balance::revision(id);
+        if after != version {
+            self.previous = None;
+            return Status::Waiting;
+        }
+        if self.revision != after {
+            self.revision = after;
+            self.previous = None;
+        }
         if let Some(command) = movement(&mut self.previous, value, config, route)
             && (state().config != *config || !call(command).ok)
         {
@@ -510,7 +596,10 @@ pub(crate) fn start(nav: Navigation) {
                     scan = now;
                     resume = revision;
                 }
-                if now >= scan {
+                let visible = state()
+                    .seen
+                    .is_some_and(|t| t.elapsed() < Duration::from_secs(6));
+                if now >= scan && (visible || config.source != Input::Slider) {
                     let list = discover();
                     let mut ui = state();
                     ui.devices = list;
@@ -552,21 +641,31 @@ pub(crate) fn start(nav: Navigation) {
                     }
                     next = Instant::now()
                         + Duration::from_millis(if config.source == Input::Slider {
-                            800
+                            if visible { 350 } else { 5000 }
                         } else {
                             350
                         });
                 }
                 let mut active = false;
                 for worker in &mut workers {
-                    if let Some(listener) = &worker.listener {
+                    let direction = if let Some(reader) = &mut worker.buttons {
                         active = true;
-                        if let Some(direction) = listener.next()
-                            && state().config == config
-                            && !call(step(direction, config.reverse)).ok
-                        {
+                        let Some(event) = reader() else {
                             *worker = Worker::default();
-                        }
+                            continue;
+                        };
+                        event.filter(|v| (-1..=1).contains(v))
+                    } else if let Some(listener) = &worker.listener {
+                        active = true;
+                        listener.next()
+                    } else {
+                        None
+                    };
+                    if let Some(direction) = direction
+                        && state().config == config
+                        && !call(step(direction, config.reverse)).ok
+                    {
+                        worker.timeout();
                     }
                 }
                 thread::sleep(Duration::from_millis(if active { 12 } else { 100 }));
@@ -577,6 +676,18 @@ pub(crate) fn start(nav: Navigation) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn keep_a_shortcut_across_transient_timeouts() {
+        let mut worker = Worker {
+            route: Some(9),
+            ..Default::default()
+        };
+        worker.timeout();
+        worker.timeout();
+        assert_eq!(worker.route, Some(9));
+        worker.timeout();
+        assert_eq!(worker.route, None);
+    }
     #[test]
     fn separate_dock_sound_card_never_receives_the_same_mix_twice() {
         for output in [1, 2, 3] {
@@ -612,6 +723,10 @@ mod tests {
     }
     #[test]
     fn two_independent_inputs_never_consume_the_same_event() {
+        let keys = Input::Buttons("brand".into(), "id".into());
+        assert!(!keys.absolute());
+        assert!(!keys.independent(&Input::Usb("ID".into())));
+        assert!(!keys.independent(&Input::Device("other".into(), "id".into())));
         assert!(!Input::Keys.independent(&Input::Media));
         assert!(!Input::Usb("id".into()).independent(&Input::Device("dock".into(), "ID".into())));
         assert!(Input::Media.independent(&Input::Device("dock".into(), "id".into())));

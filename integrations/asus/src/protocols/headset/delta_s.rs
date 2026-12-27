@@ -121,7 +121,7 @@ impl<P: Port> Delta<P> {
 fn frame(colours: &[Rgb]) -> [u8; 64] {
     let mut packet = [0; 64];
     packet[..3].copy_from_slice(&[0xcc, 0x60, 0x20]);
-    for (pos, &Rgb(r, g, b)) in packet[5..53].chunks_exact_mut(3).zip(colours) {
+    for (pos, &Rgb(r, g, b)) in packet[5..53].as_chunks_mut::<3>().0.iter_mut().zip(colours) {
         pos.copy_from_slice(&[r, b, g]);
     }
     packet

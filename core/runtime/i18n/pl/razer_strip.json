@@ -1,14 +1,6 @@
 {
-  "razer.strip.help": "Ustaw liczbę diod LED podłączonych do każdego złącza. Puste złącza zostaw na 0.",
   "razer.strip.channel": "Złącze {}",
-  "razer.strip.less": "Odejmij jedną diodę",
-  "razer.strip.more": "Dodaj jedną diodę",
-  "razer.strip.limit": "Zmniejsz liczbę diod. Jeden kontroler może obsłużyć łącznie do {} LED.",
   "razer.strip.duplicate": "Podłącz tylko jeden kontroler Chroma Addressable i uruchom ponownie sesję OpenRGB. Przy kilku takich samych kontrolerach OpenRGB może pomylić złącza.",
-  "razer.strip.save": "Zapisz liczbę diod",
   "razer.strip.reset": "Wyzeruj wszystkie",
-  "razer.strip.saved": "Zapisano ustawienia tego kontrolera. Hub zastosuje je podczas odświeżania sesji OpenRGB.",
-  "razer.strip.read_failed": "Nie udało się odczytać ustawień. Wprowadź ponownie liczbę diod, aby zastąpić poprzedni zapis.",
-  "razer.strip.save_failed": "Nie udało się zapisać ustawień. Sprawdź dostęp do katalogu danych aplikacji i ponów próbę.",
-  "razer.strip.tab": "Złącza"
+  "razer.strip.saved": "Zapisano ustawienia tego kontrolera. Hub zastosuje je podczas odświeżania sesji OpenRGB."
 }

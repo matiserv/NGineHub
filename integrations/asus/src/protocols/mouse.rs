@@ -27,6 +27,7 @@ use super::{
 #[derive(Clone, Copy)]
 pub struct Dpi {
     pub unit: u32,
+    pub step: u32,
     pub highest: u32,
     /// Osobna wartość dla osi pionowej.
     pub split: bool,
@@ -90,7 +91,6 @@ pub struct Mouse {
 }
 
 const LOWEST_DPI: u32 = 100;
-const DPI_STEP: u32 = 50;
 /// Pierwszy bajt danych w odpowiedzi.
 const DATA: usize = 4;
 const RATES: [(u32, &str); 7] = [
@@ -204,7 +204,7 @@ impl Mouse {
         let limits = LOWEST_DPI..=dpi.highest;
         let input = |raw: u16| {
             let value = (u32::from(raw) + 1) * dpi.unit;
-            mouse::dpi(value, limits.clone(), DPI_STEP.max(dpi.unit))
+            mouse::dpi(value, limits.clone(), dpi.step)
         };
         self.stage_numbers().fold(settings, |settings, stage| {
             let [horizontal, vertical] = stages.raw(dpi, stage);

@@ -22,6 +22,11 @@ impl Adjustment {
         }
     }
     fn value(&self, n: usize, limit: usize) -> Option<Setup> {
+        if !self.active.bytes().all(|c| c.is_ascii_digit())
+            || !self.devices.bytes().all(|c| c.is_ascii_digit())
+        {
+            return None;
+        }
         let active = if self.active.is_empty() {
             None
         } else {
@@ -43,13 +48,39 @@ impl Adjustment {
 }
 type Fields = BTreeMap<String, Adjustment>;
 pub(super) struct Draft {
-    profile: String,
+    pub(super) profile: String,
+    pub(super) base: std::sync::Arc<argb::Config>,
+    pub(super) conflict: bool,
     original: Fields,
     fields: Fields,
-    counts: Vec<(String, usize)>,
+}
+
+impl Draft {
+    pub(super) fn changed(&self) -> bool {
+        self.fields != self.original
+    }
 }
 
 impl Panel {
+    pub(super) fn clear_lengths(&mut self, key: &str) {
+        let Some(editor) = self.lengths.get_mut(key) else {
+            return;
+        };
+        for f in &mut editor.fields {
+            if f.min == 0 && f.max > 0 {
+                f.draft = "0".into();
+                if let Some(adjustment) = self
+                    .tuning
+                    .get_mut(key)
+                    .and_then(|d| d.fields.get_mut(&f.id))
+                {
+                    adjustment.active.clear();
+                }
+            }
+        }
+        self.stage.remove(key);
+    }
+
     pub(super) fn prepare_argb(&mut self, old: &mut Panel) {
         for (key, entry) in &self.entries {
             let profile = entry.map.profile_key(key);
@@ -69,7 +100,7 @@ impl Panel {
                 .ports
                 .iter()
                 .filter(|p| {
-                    p.id.starts_with("output/")
+                    argb::is_port(&p.id)
                         && (p.count > 1
                             || entry.part == Part::Strip
                             || self
@@ -92,10 +123,9 @@ impl Panel {
                     }
                     if let Some(p) = argb::ports(profile)
                         .and_then(|ports| ports.iter().find(|p| p.id == *id).cloned())
+                        && p.step > 1
                     {
-                        if p.step > 1 {
-                            s.devices = (*n / p.step).max(1);
-                        }
+                        s.devices = (*n / p.step).max(1);
                     }
                     (id.clone(), Adjustment::new(&s))
                 })
@@ -103,12 +133,19 @@ impl Panel {
             let draft = old
                 .tuning
                 .remove(key)
-                .filter(|d| d.counts == counts && d.original == original && d.profile == profile)
+                .filter(|d| {
+                    d.changed() && d.profile == profile && d.fields.keys().eq(original.keys())
+                })
+                .map(|mut draft| {
+                    draft.conflict = saved != draft.base;
+                    draft
+                })
                 .unwrap_or_else(|| Draft {
                     profile: profile.to_owned(),
+                    base: saved,
+                    conflict: false,
                     fields: original.clone(),
                     original,
-                    counts,
                 });
             self.tuning.insert(key.clone(), draft);
         }
@@ -138,9 +175,12 @@ impl Panel {
         };
         ports.iter().find(|p| p.id == id)
     }
-    fn config(&self, key: &str) -> Option<argb::Config> {
+    pub(super) fn config(&self, key: &str) -> Option<argb::Config> {
         let draft = self.tuning.get(key)?;
-        let mut settings = (*argb::current(&draft.profile)).clone();
+        if draft.conflict {
+            return None;
+        }
+        let mut settings = (*draft.base).clone();
         for (id, adjustment) in &draft.fields {
             let n = self.count(key, id)?;
             let spec = self.spec(key, id);
@@ -160,36 +200,54 @@ impl Panel {
     pub(super) fn valid_argb(&self, key: &str) -> bool {
         self.config(key).is_some() && self.lengths.get(key).is_none_or(|e| e.values().is_some())
     }
-    fn dirty(&self, key: &str) -> bool {
-        self.tuning.get(key).is_some_and(|d| d.original != d.fields)
+    pub(super) fn dirty(&self, key: &str) -> bool {
+        self.tuning.get(key).is_some_and(Draft::changed)
             || self.lengths.get(key).is_some_and(LengthsEditor::changed)
     }
 }
 
 impl Settings {
-    pub(super) fn save_argb(&mut self, key: &str, cx: &mut Context<Self>) {
-        let Some(config) = self.channels.config(key) else {
-            return;
+    pub(super) fn port_options(
+        &self,
+        key: &str,
+        port: &Port,
+        part: Part,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let data = &self.channels;
+        let Some(adjustment) = data.tuning.get(key).and_then(|d| d.fields.get(&port.id)) else {
+            return self.order_picker(key, Some(&port.id), part, cx);
         };
-        let draft = &self.channels.tuning[key];
-        if argb::save(&draft.profile, config).is_err() {
-            self.notice = Some(t!("hub.save_error"));
-            return;
-        }
-        self.field = None;
-        self.channels.tuning.remove(key);
-        if self
-            .channels
-            .lengths
-            .get(key)
-            .is_some_and(|e| matches!(e.target, Target::Native(..)))
-        {
-            crate::device_panel::reload(cx);
-        }
-        self.read_channels(cx);
+        let pair = (key.to_owned(), port.id.clone());
+        let opened = data.expanded.contains(&pair);
+        let invalid = data.count(key, &port.id).is_some_and(|n| {
+            adjustment
+                .value(n, data.spec(key, &port.id).map_or(64, |p| p.max_devices))
+                .is_none()
+        });
+        column()
+            .gap_1()
+            .child(button_with(
+                format!("argb/{key}/{}/details", port.id),
+                if opened { Icon::Down } else { Icon::Right },
+                t!("argb.options"),
+                !data.stage(key).busy(),
+                cx,
+                move |v, _| {
+                    v.field = None;
+                    if !v.channels.expanded.remove(&pair) {
+                        v.channels.expanded.insert(pair.clone());
+                    }
+                },
+            ))
+            .when(invalid && !opened, |v| v.child(warning(t!("argb.correct"))))
     }
 
     fn adjustment(&mut self, key: &str, id: &str) -> Option<&mut Adjustment> {
+        if self.channels.stage(key).blocked() {
+            return None;
+        }
+        self.channels.stage.remove(key);
         self.channels.tuning.get_mut(key)?.fields.get_mut(id)
     }
 
@@ -201,13 +259,17 @@ impl Settings {
     ) -> Option<gpui::Div> {
         let data = &self.channels;
         let s = data.tuning.get(key)?.fields.get(&port.id)?;
-        if data.lengths.get(key).is_some_and(|e| e.pending) {
+        let locked = data.stage(key).blocked();
+        if !data.expanded.contains(&(key.into(), port.id.clone())) {
             return None;
         }
         let spec = data.spec(key, &port.id);
         let limit = spec.map_or(64, |p| p.max_devices);
         let step = spec.map_or(1, |p| p.step);
-        let n = data.count(key, &port.id).unwrap_or(port.count);
+        let n = data.count(key, &port.id)?;
+        if locked {
+            return Some(hint(t!("argb.size", n)));
+        }
         let base = format!("argb/{key}/{}", port.id);
         let pair = || (key.to_owned(), port.id.clone());
         let (k, id) = pair();
@@ -288,7 +350,7 @@ impl Settings {
         let (k, id) = pair();
         let reset = button(
             format!("{base}/reset"),
-            t!("argb.reset"),
+            t!("argb.defaults"),
             true,
             cx,
             move |v, _| {
@@ -330,9 +392,13 @@ impl Settings {
             .child(div().w(px(146.)).child(kind))
             .child(hint(t!("argb.units", limit)))
             .child(units)
-            .child(div().w(px(164.)).child(link));
-        let devices = s.devices.parse::<usize>().unwrap_or(0);
-        if step == 1 && devices > 0 && devices <= limit && n > 0 {
+            .child(div().w(px(164.)).child(link))
+            .child(self.order_picker(key, Some(&port.id), data.entries.get(key)?.part, cx));
+        if step == 1
+            && n > 0
+            && let Some(setup) = s.value(n, limit)
+        {
+            let devices = setup.devices;
             let per = if s.parallel { n } else { n / devices };
             if s.parallel || n.is_multiple_of(devices) {
                 details = details.child(hint(t!("argb.each", per)));
@@ -341,6 +407,7 @@ impl Settings {
         Some(
             column()
                 .gap_1()
+                .child(hint(t!("argb.help")))
                 .child(details)
                 .child(
                     row()
@@ -355,49 +422,26 @@ impl Settings {
                 }),
         )
     }
+}
 
-    pub(super) fn argb_save(
-        &self,
-        i: usize,
-        key: &str,
-        cx: &mut Context<Self>,
-    ) -> Option<gpui::Div> {
-        let data = &self.channels;
-        data.tuning.get(key)?;
-        let editor = data.lengths.get(key);
-        let valid = data.valid_argb(key);
-        let pending = editor.is_some_and(|e| e.pending);
-        let changed = data.dirty(key);
-        let k = key.to_owned();
-        let save = button_with(
-            format!("channels-save-{i}"),
-            Icon::Save,
-            t!("device.argb.apply"),
-            !pending && valid && changed,
-            cx,
-            move |v, cx| v.save_counts(&k, cx),
-        );
-        let mut info = column().gap_1().child(hint(t!("argb.help")));
-        if let Some(e) = editor {
-            let budget = match &e.target {
-                Target::Razer(..) => razer_strip::MAX_TOTAL as usize,
-                Target::Native(_, ports, _) => {
-                    ports.iter().map(|p| p.budget).min().unwrap_or(usize::MAX)
-                }
-                Target::Digital(..) => usize::MAX,
-            };
-            if budget != usize::MAX {
-                info = info.child(hint(t!("argb.total", budget)));
-            }
-            if e.failed {
-                info = info.child(warning(t!("device.argb.failed")));
-            }
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn optional_active_range_and_required_device_count_use_decimal_digits_only() {
+        let mut adjustment = Adjustment::new(&Setup::default());
+        assert_eq!(adjustment.value(24, 4).unwrap().active, None);
+        for invalid in ["+1", "-1", " 1", "3.5", "25", "x"] {
+            adjustment.active = invalid.into();
+            assert!(adjustment.value(24, 4).is_none());
+            adjustment.active = "24".into();
+            adjustment.devices = invalid.into();
+            assert!(adjustment.value(24, 4).is_none());
+            adjustment.devices = "4".into();
         }
-        if pending {
-            info = info.child(hint(t!("device.busy")));
-        } else if !valid {
-            info = info.child(warning(t!("argb.invalid")));
-        }
-        Some(row().gap_3().child(info.min_w_0().flex_1()).child(save))
+        assert_eq!(adjustment.value(24, 4).unwrap().active, Some(24));
+        adjustment.devices.clear();
+        assert!(adjustment.value(24, 4).is_none());
     }
 }

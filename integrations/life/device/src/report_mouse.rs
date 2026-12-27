@@ -353,6 +353,7 @@ fn effect_controls(report: &[u8]) -> [Control; 2] {
 
 /// Raporty z ustawieniami jednej myszy.
 trait Port {
+    fn backup(&self, report: &[u8]) -> Result<(), Error>;
     fn get(&self, report: u8, size: usize) -> Result<Vec<u8>, Error>;
     fn set(&self, report: &[u8]) -> Result<(), Error>;
 }
@@ -392,6 +393,7 @@ impl<P: Port> Talk<P> {
         let mut new = old.clone();
         self.model.apply(&mut new, before, after);
         if new != old {
+            self.port.backup(&old)?;
             self.port.set(&new)?;
             if self.profile(active)? != new {
                 return Err(Error::NotConfirmed);
@@ -423,9 +425,40 @@ impl<P: Port> Talk<P> {
     }
 }
 
-struct HidPort(HidDevice);
+struct HidPort(HidDevice, String);
+
+fn backup_first(dir: &std::path::Path, instance: &str, report: &[u8]) -> std::io::Result<()> {
+    use std::{
+        fs,
+        io::{ErrorKind, Write},
+    };
+    let slot = *report.first().ok_or(ErrorKind::InvalidInput)?;
+    let id = ngine_core::adapters::interface_key(instance);
+    let path = dir.join(format!("logitech-{id}-{slot:02x}.bin"));
+    if path.try_exists()? {
+        let saved = fs::read(path)?;
+        if saved.len() != report.len() || saved.first() != Some(&slot) {
+            return Err(ErrorKind::InvalidData.into());
+        }
+        return Ok(());
+    }
+    fs::create_dir_all(dir)?;
+    let temp = path.with_extension(format!("{}.tmp", std::process::id()));
+    let mut file = fs::File::create_new(&temp)?;
+    file.write_all(report)?;
+    file.sync_all()?;
+    drop(file);
+    let result = fs::hard_link(&temp, &path);
+    let _ = fs::remove_file(temp);
+    result
+}
 
 impl Port for HidPort {
+    fn backup(&self, report: &[u8]) -> Result<(), Error> {
+        ngine_core::device::history::pending_reports_dir()
+            .and_then(|dir| backup_first(&dir, &self.1, report))
+            .map_err(|_| Error::Unavailable)
+    }
     fn get(&self, report: u8, size: usize) -> Result<Vec<u8>, Error> {
         // Windows wymaga bufora na najdłuższy raport kolekcji.
         let mut bytes = [0; 256];
@@ -466,12 +499,14 @@ impl ReportMouse {
             .filter(|info| info.usage_page() >= 0xff00)
         {
             let path = info.path().to_str().ok();
-            let Some(device) = path.and_then(|path| hid::open_path(path).ok()) else {
+            let Some(device) =
+                path.and_then(|path| hid::open_instance_path(path, &self.instance).ok())
+            else {
                 continue;
             };
             let talk = Talk {
                 model: self.model,
-                port: HidPort(device),
+                port: HidPort(device, self.instance.clone()),
             };
             match talk.active_profile() {
                 Ok(_) => return action(&talk),
@@ -510,7 +545,22 @@ mod tests {
         ignores_writes: bool,
     }
 
+    #[test]
+    fn backup_keeps_the_first_report_for_each_slot() {
+        let dir = std::env::temp_dir().join(format!("logitech-test-{}", std::process::id()));
+        backup_first(&dir, "a", &[1, 2, 3]).unwrap();
+        backup_first(&dir, "a", &[1, 4, 5]).unwrap();
+        let file = dir.join(format!(
+            "logitech-{}-01.bin",
+            ngine_core::adapters::interface_key("a")
+        ));
+        assert_eq!(std::fs::read(&file).unwrap(), [1, 2, 3]);
+        std::fs::remove_file(file).unwrap();
+    }
     impl Port for Memory {
+        fn backup(&self, _: &[u8]) -> Result<(), Error> {
+            Ok(())
+        }
         fn get(&self, report: u8, size: usize) -> Result<Vec<u8>, Error> {
             if report == ACTIVE {
                 let state = self.active.get() << 4 | self.level.get() << 1;

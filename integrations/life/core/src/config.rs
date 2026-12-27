@@ -8,7 +8,7 @@ use ngine_core::lights::Look;
 use serde::{Deserialize, Serialize};
 
 use crate::command::{MAX_RANGE, MIN_RANGE};
-use crate::gadget::{Dpi, Gadget, GadgetSettings};
+use crate::gadget::{Gadget, GadgetSettings};
 use crate::lights;
 use crate::report::{BUTTONS, Report};
 
@@ -30,119 +30,18 @@ pub struct Config {
 
 pub use ngine_core::config::Rgb;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Axis {
-    Wheel,
-    Gas,
-    Brake,
-    Clutch,
+pub use ngine_core::driving::{
+    Action, Axis, Binding, Curves, Game, LINEAR, Leds, Macro, Media, MouseButton, Profile, Repeat,
+    Shortcut, Step, curved,
+};
+
+/// Maska fizycznych par diod obsługiwanych przez sterownik.
+pub trait LedOutput {
+    fn mask(self, revs: Option<f32>, lit: bool) -> u8;
 }
-
-impl Axis {
-    pub const ALL: [(Self, &str); 4] = [
-        (Self::Wheel, "Kierownica"),
-        (Self::Gas, "Gaz"),
-        (Self::Brake, "Hamulec"),
-        (Self::Clutch, "Sprzęgło"),
-    ];
-}
-
-/// Czułość osi 0–100, tak jak w G HUB. 50 to linia prosta, więcej daje
-/// szybszą reakcję blisko środka osi.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Curves {
-    pub wheel: u8,
-    pub gas: u8,
-    pub brake: u8,
-    pub clutch: u8,
-}
-
-/// Czułość, przy której oś się nie zmienia.
-pub const LINEAR: u8 = 50;
-
-impl Default for Curves {
-    fn default() -> Self {
-        Self {
-            wheel: LINEAR,
-            gas: LINEAR,
-            brake: LINEAR,
-            clutch: LINEAR,
-        }
-    }
-}
-
-impl Curves {
-    pub fn of(&self, axis: Axis) -> u8 {
-        match axis {
-            Axis::Wheel => self.wheel,
-            Axis::Gas => self.gas,
-            Axis::Brake => self.brake,
-            Axis::Clutch => self.clutch,
-        }
-    }
-
-    pub fn of_mut(&mut self, axis: Axis) -> &mut u8 {
-        match axis {
-            Axis::Wheel => &mut self.wheel,
-            Axis::Gas => &mut self.gas,
-            Axis::Brake => &mut self.brake,
-            Axis::Clutch => &mut self.clutch,
-        }
-    }
-}
-
-/// Wartość osi po krzywej, tak jak liczy ją sterownik Logitech. Obie liczby od
-/// -1 do 1, zero to środek osi.
-pub fn curved(value: f32, sensitivity: u8) -> f32 {
-    let s = f32::from(sensitivity.min(100)) / 100.0;
-    let t = value.abs().min(1.0);
-    let result = (1.0 - s) * t * t + s * (1.0 - (1.0 - t) * (1.0 - t));
-    result.copysign(value)
-}
-
-/// Ustawienia kierownicy na pulpicie albo w jednej grze.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Profile {
-    /// Pełny obrót w stopniach.
-    pub range: u16,
-    /// Sprężyna centrująca w procentach. Gry z siłą zwrotną jej nie potrzebują.
-    pub spring: u8,
-    /// Opór przy szybkim obracaniu, w procentach. Działa tylko poza grami.
-    pub damping: u8,
-    pub curves: Curves,
-    /// Gaz i hamulec na jednej osi, dla starszych gier.
-    pub combined_pedals: bool,
-    pub leds: Leds,
-    pub bindings: Vec<Binding>,
-    /// Gra nie widzi przycisków, które mają tu przypisaną akcję.
-    pub hide: bool,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Leds {
-    #[default]
-    Off,
-    /// Obroty silnika z gry.
-    Rpm {
-        /// Procent obrotów maksymalnych, przy którym zapala się pierwsza para.
-        first: u8,
-        /// Procent, od którego wszystkie migają.
-        flash: u8,
-    },
-    /// Stale zapalone, bity jak w `command::leds`.
-    Fixed(u8),
-}
-
-impl Leds {
-    pub const RPM: Self = Self::Rpm {
-        first: 70,
-        flash: 96,
-    };
-
+impl LedOutput for Leds {
     /// Które diody zapalić przy tych obrotach. `lit` to faza migania.
-    pub fn mask(self, revs: Option<f32>, lit: bool) -> u8 {
+    fn mask(self, revs: Option<f32>, lit: bool) -> u8 {
         match (self, revs) {
             (Self::Fixed(mask), _) => mask & 0x1f,
             (Self::Rpm { first, flash }, Some(revs)) => {
@@ -160,15 +59,6 @@ impl Leds {
             _ => 0,
         }
     }
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Game {
-    pub name: String,
-    /// Nazwa pliku programu, na przykład `acs.exe`.
-    pub exe: String,
-    pub on: bool,
-    pub profile: Profile,
 }
 
 /// Krzyżak ma cztery kierunki, dopisane za zwykłymi przyciskami.
@@ -198,183 +88,6 @@ pub fn pressed(report: &Report) -> u32 {
         1 << main | 1 << second
     });
     report.buttons | cross << BUTTONS.len()
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Binding {
-    pub button: u8,
-    /// Działa razem z przytrzymanym G-Shift.
-    pub shifted: bool,
-    pub action: Action,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub enum Action {
-    Key(Shortcut),
-    Mouse(MouseButton),
-    Media(Media),
-    /// Numer makra, `Macro::id`.
-    Macro(u32),
-    /// Przytrzymany włącza drugą warstwę przycisków.
-    Shift,
-    /// Program albo plik.
-    Open(PathBuf),
-    /// Tylko dla myszy, w której jest ten przycisk.
-    Dpi(Dpi),
-}
-
-/// Klawisz, sam albo z Ctrl, Alt i Shift.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Shortcut {
-    pub key: u16,
-    pub ctrl: bool,
-    pub alt: bool,
-    pub shift: bool,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum MouseButton {
-    Left,
-    Right,
-    Middle,
-    Back,
-    Forward,
-}
-
-impl MouseButton {
-    pub const ALL: [(Self, &str); 5] = [
-        (Self::Left, "Mysz: lewy"),
-        (Self::Right, "Mysz: prawy"),
-        (Self::Middle, "Mysz: środkowy"),
-        (Self::Back, "Mysz: wstecz"),
-        (Self::Forward, "Mysz: dalej"),
-    ];
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Media {
-    PlayPause,
-    Next,
-    Previous,
-    VolumeUp,
-    VolumeDown,
-    Mute,
-}
-
-impl Media {
-    pub const ALL: [(Self, &str); 6] = [
-        (Self::PlayPause, "Odtwarzaj lub wstrzymaj"),
-        (Self::Next, "Następny utwór"),
-        (Self::Previous, "Poprzedni utwór"),
-        (Self::VolumeUp, "Głośniej"),
-        (Self::VolumeDown, "Ciszej"),
-        (Self::Mute, "Wycisz dźwięk"),
-    ];
-
-    pub fn key(self) -> u16 {
-        match self {
-            Self::PlayPause => 0xb3,
-            Self::Next => 0xb0,
-            Self::Previous => 0xb1,
-            Self::VolumeUp => 0xaf,
-            Self::VolumeDown => 0xae,
-            Self::Mute => 0xad,
-        }
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Macro {
-    /// Stały numer, żeby zmiana nazwy albo kolejności nie psuła przypisań.
-    pub id: u32,
-    pub name: String,
-    pub repeat: Repeat,
-    pub steps: Vec<Step>,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Repeat {
-    #[default]
-    Once,
-    /// Dopóki przycisk jest wciśnięty.
-    Held,
-    /// Od naciśnięcia do następnego naciśnięcia.
-    Toggle,
-}
-
-impl Repeat {
-    pub const ALL: [(Self, &str); 3] = [
-        (Self::Once, "Raz"),
-        (Self::Held, "Gdy trzymam"),
-        (Self::Toggle, "Włącz i wyłącz"),
-    ];
-}
-
-/// Klawisze zapisane kodem Windows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Step {
-    Down(u16),
-    Up(u16),
-    WaitMs(u32),
-}
-
-/// Tyle samo, ile ma domyślny profil G HUB.
-impl Default for Profile {
-    fn default() -> Self {
-        Self {
-            range: MAX_RANGE,
-            spring: 20,
-            damping: 0,
-            curves: Curves::default(),
-            combined_pedals: false,
-            leds: Leds::Off,
-            bindings: Vec::new(),
-            hide: true,
-        }
-    }
-}
-
-impl Profile {
-    /// Gra sama daje siłę zwrotną, więc sprężyna by przeszkadzała.
-    pub fn for_game() -> Self {
-        Self {
-            spring: 0,
-            leds: Leds::RPM,
-            ..Self::default()
-        }
-    }
-
-    /// Akcja przycisku. Bez wpisu w drugiej warstwie działa pierwsza.
-    pub fn action(&self, button: u8, shifted: bool) -> Option<&Action> {
-        let find = |shifted| {
-            self.bindings
-                .iter()
-                .find(|b| b.button == button && b.shifted == shifted)
-        };
-        let binding = shifted
-            .then(|| find(true))
-            .flatten()
-            .or_else(|| find(false));
-        binding.map(|b| &b.action)
-    }
-
-    /// Przyciski do ukrycia przed grami, bity w kolejności `BUTTONS`. Krzyżaka
-    /// filtr Logitech nie umie ukryć.
-    pub fn hidden(&self) -> u32 {
-        let buttons = self.bindings.iter().map(|b| u32::from(b.button));
-        let known = buttons.filter(|n| self.hide && *n < BUTTONS.len() as u32);
-        known.fold(0, |mask, n| mask | 1 << n)
-    }
-
-    pub fn bind(&mut self, button: u8, shifted: bool, action: Option<Action>) {
-        self.bindings
-            .retain(|b| (b.button, b.shifted) != (button, shifted));
-        self.bindings.extend(action.map(|action| Binding {
-            button,
-            shifted,
-            action,
-        }));
-    }
 }
 
 impl Config {
@@ -710,7 +423,7 @@ mod tests {
         assert_eq!(profile.action(3, true), Some(&Action::Media(Media::Next)));
         assert_eq!(profile.action(4, true), Some(&Action::Shift));
         profile.bind(26, false, Some(Action::Shift));
-        assert_eq!(profile.hidden(), 0b11000);
+        assert_eq!(profile.hidden(BUTTONS.len()), 0b11000);
         profile.bind(3, false, None);
         assert_eq!(profile.action(3, false), None);
     }

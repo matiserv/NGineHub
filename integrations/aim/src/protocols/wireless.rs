@@ -93,7 +93,7 @@ impl Model {
     fn describe(self, b: &Blob) -> Result<Settings, Error> {
         let second = self.second();
         if !(1..=4).contains(&b[14])
-            || b[13] >= 4
+            || b[13] >= b[14]
             || !matches!(b[5], 2 | 4 | 8 | 64 | 128)
             || b[8..=12].iter().enumerate().any(|(i, &n)| i != 1 && n > 1)
             || (second && b[111] > 1)
@@ -115,7 +115,14 @@ impl Model {
             )
             .with(
                 S::DpiStageCount,
-                Input::range(b[14].into(), 1..=4, 1, Unit::Level),
+                // V1 has no verified active-stage command. Keep the active
+                // slot in the cycle until the user moves it on the mouse.
+                Input::range(
+                    b[14].into(),
+                    if second { 1 } else { 1 + u32::from(b[13]) }..=4,
+                    1,
+                    Unit::Level,
+                ),
             )
             .with(S::AngleSnapping, Input::Toggle(b[10] != 0))
             .with(S::RippleControl, Input::Toggle(b[11] != 0))
@@ -132,7 +139,7 @@ impl Model {
         } else {
             s = s.with(S::MotionJitter, Input::Toggle(b[6] & 16 != 0));
         }
-        for (i, cpi) in b[35..55].chunks_exact(5).enumerate() {
+        for (i, cpi) in b[35..55].as_chunks::<5>().0.iter().enumerate() {
             let stage = i as u8 + 1;
             let dpi = |a, c| {
                 let n = u16::from_le_bytes([a, c]).into();
@@ -311,6 +318,9 @@ impl Wireless4k {
     }
 }
 impl Family for Wireless4k {
+    fn reshape(&self, changed: S, draft: Settings) -> Settings {
+        mouse::keep_active_stage(changed, draft)
+    }
     fn place(&self) -> Place {
         Place {
             interface: None,
@@ -374,12 +384,37 @@ mod tests {
     fn blob() -> Blob {
         let mut b = [0; 1024];
         b[3..15].copy_from_slice(&[15, 5, 4, 0x80, 0, 1, 2, 0, 0, 1, 0, 4]);
-        for row in b[35..55].chunks_exact_mut(5) {
+        for row in b[35..55].as_chunks_mut::<5>().0 {
             row.copy_from_slice(&[0, 0x90, 1, 0x90, 1]);
         }
         b[111] = 1;
         b[61] = 0xf1;
         b
+    }
+    #[test]
+    fn reducing_the_cycle_never_strands_an_active_stage() {
+        let mut b = blob();
+        b[13] = 3;
+        let v1 = Model {
+            pid: 0x1972,
+            radio: true,
+        };
+        assert!(
+            !v1.describe(&b)
+                .unwrap()
+                .set(S::DpiStageCount, Value::Number(2))
+        );
+        let v2 = Model {
+            pid: 0x1984,
+            radio: true,
+        };
+        let before = v2.describe(&b).unwrap();
+        let mut after = before.clone();
+        assert!(after.set(S::DpiStageCount, Value::Number(2)));
+        let after = Wireless4k(RADIO).reshape(S::DpiStageCount, after);
+        assert_eq!(after.number(S::ActiveDpiStage), Some(2));
+        v2.edit(&mut b, &before, &after).unwrap();
+        assert_eq!(&b[13..=14], &[1, 2]);
     }
     #[test]
     fn both_generations_preserve_reserved_bytes_and_filter_modes() {

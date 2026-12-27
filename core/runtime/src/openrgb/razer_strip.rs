@@ -87,8 +87,10 @@ impl Lengths {
         Self::read(&path(instance)?)
     }
 
-    pub fn save(self, instance: &str) -> io::Result<()> {
-        self.write(&path(instance)?)
+    /// Compare the snapshot and replace under one stable lock. An absent
+    /// file is distinct from an explicitly saved empty controller.
+    pub fn save_if_current(self, instance: &str, expected: Option<Self>) -> io::Result<bool> {
+        self.write_if_current(&path(instance)?, expected)
     }
 
     fn read(path: &Path) -> io::Result<Option<Self>> {
@@ -108,16 +110,21 @@ impl Lengths {
         Ok(Some(lengths))
     }
 
-    fn write(self, path: &Path) -> io::Result<()> {
+    fn write_if_current(self, path: &Path, expected: Option<Self>) -> io::Result<bool> {
         if !self.valid() {
             return Err(ErrorKind::InvalidInput.into());
         }
         let directory = path.parent().ok_or(ErrorKind::InvalidInput)?;
         fs::create_dir_all(directory)?;
+        let _guard = crate::lights::lock(path)?;
+        if Self::read(path)? != expected {
+            return Ok(false);
+        }
         let mut file = tempfile::NamedTempFile::new_in(directory)?;
         serde_json::to_writer(&mut file, &self)?;
+        file.as_file().sync_all()?;
         file.persist(path).map_err(|err| err.error)?;
-        Ok(())
+        Ok(true)
     }
 
     pub(super) fn from_details(info: &Details) -> io::Result<Self> {
@@ -281,12 +288,21 @@ mod tests {
         let full = Lengths {
             channels: [80, 80, 80, 0, 0, 0],
         };
-        full.write(&file).unwrap();
+        assert!(full.write_if_current(&file, None).unwrap());
         for channels in [[81, 0, 0, 0, 0, 0], [80, 80, 80, 0, 0, 1]] {
-            assert!(Lengths { channels }.write(&file).is_err());
+            assert!(
+                Lengths { channels }
+                    .write_if_current(&file, Some(full))
+                    .is_err()
+            );
         }
         assert_eq!(Lengths::read(&file).unwrap(), Some(full));
-        Lengths::default().write(&file).unwrap();
+        assert!(
+            Lengths::default()
+                .write_if_current(&file, Some(full))
+                .unwrap()
+        );
+        assert!(!full.write_if_current(&file, None).unwrap());
         assert_eq!(Lengths::read(&file).unwrap(), Some(Lengths::default()));
         for invalid in [
             r#"{"channels":[0,1]}"#,
@@ -296,10 +312,38 @@ mod tests {
         ] {
             fs::write(&file, invalid).unwrap();
             assert!(Lengths::read(&file).is_err());
+            assert!(full.write_if_current(&file, None).is_err());
+            assert_eq!(fs::read_to_string(&file).unwrap(), invalid);
         }
         fs::write(&file, [b' '; 1025]).unwrap();
         assert!(Lengths::read(&file).is_err());
         assert!(path("../board").is_err());
+    }
+
+    #[test]
+    fn two_strip_editors_never_overwrite_the_first_commit() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("unit.json");
+        let lengths = |n| Lengths {
+            channels: [n, 0, 0, 0, 0, 0],
+        };
+        let base = lengths(60);
+        assert!(base.write_if_current(&file, None).unwrap());
+        let start = std::sync::Barrier::new(2);
+        let results = std::thread::scope(|scope| {
+            let workers = [66, 72].map(|n| {
+                let (start, file) = (&start, &file);
+                scope.spawn(move || {
+                    start.wait();
+                    lengths(n).write_if_current(file, Some(base)).unwrap()
+                })
+            });
+            workers.map(|worker| worker.join().unwrap())
+        });
+        assert_ne!(results[0], results[1]);
+        let winner = lengths(if results[0] { 66 } else { 72 });
+        assert_eq!(Lengths::read(&file).unwrap(), Some(winner));
+        assert!(!base.write_if_current(&file, Some(base)).unwrap());
     }
 
     #[test]

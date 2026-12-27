@@ -111,6 +111,7 @@ struct Port {
     _file: File,
     path: String,
     failed: Cell<bool>,
+    _hold: hid::lent::Busy,
 }
 impl Drop for Port {
     fn drop(&mut self) {
@@ -120,6 +121,7 @@ impl Drop for Port {
 }
 impl Port {
     fn connect(pid: u16, id: &str) -> Option<Self> {
+        let hold = ready(id).ok()?;
         let path = path(pid, id)?;
         let file = OpenOptions::new()
             .read(true)
@@ -138,6 +140,7 @@ impl Port {
             _file: file,
             path,
             failed: Cell::new(false),
+            _hold: hold,
         };
         let mut descriptor = USB_INTERFACE_DESCRIPTOR::default();
         // SAFETY: query only the default alternate interface into a full descriptor.
@@ -188,7 +191,9 @@ impl Port {
         let mut count = 0;
         // SAFETY: synchronous transfer. Buffer and handle live until return.
         unsafe {
-            WinUsb_WritePipe(self.handle, pipe, bytes, Some(&mut count), None).ok()?;
+            if WinUsb_WritePipe(self.handle, pipe, bytes, Some(&mut count), None).is_err() {
+                return Some((count as usize).min(bytes.len().saturating_sub(1)));
+            }
         }
         Some(count as usize)
     }
@@ -196,7 +201,30 @@ impl Port {
 
 thread_local! {
     static PORTS:RefCell<BTreeMap<String,Weak<Port>>>=const{RefCell::new(BTreeMap::new())};
-    static FAILED:RefCell<BTreeSet<String>>=const{RefCell::new(BTreeSet::new())};
+}
+static FAILED: std::sync::Mutex<BTreeSet<String>> = std::sync::Mutex::new(BTreeSet::new());
+
+// Never resume a partial bulk frame on the same connection. A scan that
+// observed the physical unit disappear clears its quarantine.
+pub(crate) fn retain_connected(devices: &[UsbInstance]) {
+    FAILED.lock().unwrap().retain(|id| {
+        devices
+            .iter()
+            .any(|d| d.vid == 0x1532 && supports(d.pid) && d.id == *id)
+    });
+}
+#[test]
+fn disconnect_clears_failed_screen() {
+    let usb = UsbInstance {
+        vid: 0x1532,
+        pid: 0x0114,
+        id: "failed-screen-test".into(),
+    };
+    FAILED.lock().unwrap().insert(usb.id.clone());
+    retain_connected(std::slice::from_ref(&usb));
+    assert!(FAILED.lock().unwrap().contains(&usb.id));
+    retain_connected(&[]);
+    assert!(!FAILED.lock().unwrap().contains(&usb.id));
 }
 struct Panel {
     id: String,
@@ -228,7 +256,7 @@ pub(super) fn open(usb: &UsbInstance) -> Result<Box<dyn Output>, Error> {
         .and_then(Target::new)
         .ok_or(Error::Unavailable)?;
     let _hold = ready(id)?;
-    if FAILED.with(|f| f.borrow().contains(id)) {
+    if FAILED.lock().unwrap().contains(id) {
         return Err(Error::Unavailable);
     }
     let port = PORTS
@@ -259,6 +287,7 @@ impl Output for Panel {
         if self.port.failed.get() {
             return Err(Error::Unavailable);
         }
+        let _hold = ready(&self.id)?;
         let image = self.renderer.render(layout, self.target.display);
         let pixels = self
             .target
@@ -267,17 +296,20 @@ impl Output for Panel {
         if self.last == pixels {
             return Ok(());
         }
-        let _hold = ready(&self.id)?;
         if hid::usb_instance_for_hid(&self.port.path).as_deref() != Some(&self.id) {
             return Err(Error::Unavailable);
         }
-        if !self
-            .target
-            .send(&pixels, |ep, data| self.port.write(ep, data))
-        {
+        let mut partial = false;
+        if !self.target.send(&pixels, |ep, data| {
+            let count = self.port.write(ep, data);
+            partial |= count.is_some_and(|n| n > 0);
+            count
+        }) {
             // Po urwanym nagłówku urządzenie może nadal oczekiwać pikseli.
             self.port.failed.set(true);
-            FAILED.with(|f| f.borrow_mut().insert(self.id.clone()));
+            if partial {
+                FAILED.lock().unwrap().insert(self.id.clone());
+            }
             return Err(Error::NotConfirmed);
         }
         self.last = pixels;

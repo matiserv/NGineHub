@@ -1,0 +1,18 @@
+{
+  "service.disconnected": "{} · aucun appareil",
+  "service.tray_on": "{} · micro actif",
+  "service.tray_off": "{} · micro coupé",
+  "service.open": "Ouvrir le panneau",
+  "service.unmute": "Réactiver le micro",
+  "service.mute_mic": "Couper le micro",
+  "service.quit": "Quitter",
+  "service.charging": " (en charge)",
+  "service.connected": "connecté",
+  "service.offline": "déconnecté",
+  "service.headset": "{name}\nCasque — {headset}",
+  "service.mouse": "\nSouris — {}",
+  "service.muted": "\nMicro coupé dans l’application",
+  "service.hard_mute": "\nMicro du casque coupé",
+  "service.talk": "\nEn attente de la touche de parole",
+  "service.unmute_app": "Réactiver dans l’application"
+}

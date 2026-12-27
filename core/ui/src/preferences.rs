@@ -22,12 +22,14 @@ use std::time::{Duration, Instant};
 mod about;
 mod alerts;
 mod channels;
+pub(crate) const CHANNELS: &str = "Strefy i wyjścia RGB";
 pub(crate) mod diagnostics;
 mod gallery;
 mod library;
 mod media;
 mod outputs;
 mod programs;
+pub(crate) use programs::access_name;
 mod route;
 mod scenes;
 mod scripts;
@@ -35,7 +37,6 @@ mod scripts;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tab {
     General,
-    Outputs,
     Channels,
     /// Tylko w hubie: zasobnik i powiadomienia dotyczą całego programu.
     Alerts,
@@ -64,7 +65,7 @@ pub(crate) struct Settings {
     controls: Controls<Self>,
     rgb: bool,
     tab: Tab,
-    outputs: outputs::Panel,
+    saving_output: bool,
     channels: channels::Panel,
     brand: Option<AnyView>,
     /// Rozwinięta reguła powiadomień.
@@ -135,7 +136,7 @@ pub(crate) fn mount(
             controls: Controls::new(cx),
             rgb,
             tab: Tab::General,
-            outputs: Default::default(),
+            saving_output: false,
             channels: Default::default(),
             brand: None,
             rule: None,
@@ -182,15 +183,10 @@ pub(crate) fn mount(
         cx.observe_global::<OpenRgbPackage>(|_, cx| cx.notify())
             .detach();
         cx.observe_global::<crate::host::Refresh>(|view: &mut Settings, cx| {
-            if view.tab == Tab::Outputs {
-                view.read_outputs(cx);
-            }
             if view.rgb {
                 view.refresh_profile(true, cx);
             }
-            if view.tab == Tab::Channels {
-                view.read_channels(cx);
-            }
+            view.refresh_outputs(cx);
             if view.tab == Tab::About {
                 view.collect_report(cx);
             }
@@ -293,14 +289,13 @@ impl Settings {
     fn settings(&self, cx: &mut Context<Self>) -> gpui::Div {
         // Pasek zapamiętuje stałe etykiety, tłumaczy je dopiero przy rysowaniu.
         let mut tabs = vec![(Tab::General, "Ogólne", Icon::Gear, "")];
-        tabs.push((Tab::Outputs, t!("lights.outputs"), Icon::Lamp, ""));
-        tabs.push((Tab::Channels, t!("studio.channels"), Icon::Lamp, ""));
+        tabs.push((Tab::Channels, CHANNELS, Icon::Lamp, ""));
         if crate::in_hub(cx) {
             tabs.push((Tab::Alerts, "Baterie", Icon::Battery, ""));
             tabs.push((Tab::Programs, "Programy", Icon::External, ""));
         }
         for (n, entry) in self.entries.iter().enumerate() {
-            if entry.settings.is_some() && self.present(entry.id, cx) {
+            if entry.settings.is_some() && !crate::in_hub(cx) {
                 tabs.push((Tab::Brand(n), entry.name, entry.symbol(), ""));
             }
         }
@@ -311,7 +306,7 @@ impl Settings {
                 cx.set_global(view.diagnostics.draft());
             }
             view.brand = match tab {
-                Tab::Brand(n) => view.entries[n].settings.map(|mount| mount(cx)),
+                Tab::Brand(n) => view.entries[n].settings.map(|mount| mount(cx).0),
                 _ => None,
             };
             view.tab = tab;
@@ -321,12 +316,7 @@ impl Settings {
             view.dragging = None;
             view.license = None;
             view.field = None;
-            if tab == Tab::Outputs {
-                view.read_outputs(cx);
-            }
-            if tab == Tab::Channels {
-                view.read_channels(cx);
-            }
+            view.refresh_outputs(cx);
             if tab == Tab::About {
                 view.collect_report(cx);
             }
@@ -338,7 +328,6 @@ impl Settings {
                     .when_some(self.notice, |page, text| page.child(warning(text)));
                 panel_layout(tabs, "settings-general", content)
             }
-            Tab::Outputs => panel_layout(tabs, "settings-outputs", self.output_panel(cx)),
             Tab::Channels => panel_layout(tabs, "settings-channels", self.channel_panel(cx)),
             Tab::Alerts => {
                 let content = self
@@ -397,39 +386,96 @@ impl Settings {
                     ))),
             );
         }
-        let mut startup = card(t!("hub.startup"));
-        let mut any = false;
-        let audio = crate::sound::owner(self.entries)
-            .filter(|a| !self.entries.iter().any(|e| e.id == a.id));
-        for entry in self.entries.iter().chain(audio) {
-            if let Some(start) = entry.startup {
-                let on = start.enabled();
-                let present = entry.sound.is_some() || self.present(entry.id, cx);
-                // Keep a saved entry reachable so it can still be switched off.
-                if !present && !on {
-                    continue;
-                }
-                any = true;
-                startup = startup.child(switch(
-                    entry.id,
-                    entry.name,
-                    if present {
-                        t!("hub.background")
-                    } else {
-                        t!("global.disconnected")
-                    },
-                    on,
-                    cx,
-                    move |view, _| {
-                        view.notice = start.set(!on).is_err().then(|| t!("hub.save_error"));
-                    },
-                ));
+        page = page.child(self.startup(cx));
+        page
+    }
+
+    fn startup(&self, cx: &mut Context<Self>) -> gpui::Div {
+        use crate::{
+            login,
+            status::{self, STARTUP},
+        };
+        let tray = ngine_platform::CAPABILITIES.tray;
+        let mut panel = card(if tray {
+            t!("hub.startup")
+        } else {
+            t!("hub.linux.startup")
+        });
+        let hub = crate::in_hub(cx);
+        let state = cx.global::<status::Status>();
+        let outside = state.outside;
+        let background = state.preferences.background;
+        let writable = outside && !state.broken && STARTUP.available();
+        if hub {
+            let on = outside && STARTUP.enabled();
+            panel = panel.child(switch_enabled(
+                "hub-login",
+                "NGineHub",
+                if tray {
+                    t!("alerts.startup_hint")
+                } else {
+                    t!("hub.linux.startup")
+                },
+                on,
+                writable || on,
+                cx,
+                move |view: &mut Self, cx| {
+                    view.notice = (!login::set_hub(!on, cx)).then(|| t!("hub.save_error"));
+                },
+            ));
+            if tray {
+                panel = panel
+                    .child(switch_enabled(
+                        "hub-background",
+                        t!("alerts.background"),
+                        t!("alerts.background_hint"),
+                        background,
+                        outside,
+                        cx,
+                        move |view: &mut Self, cx| {
+                            view.notice = (!status::edit(cx, |p| p.background = !background))
+                                .then(|| t!("hub.save_error"));
+                        },
+                    ))
+                    .child(divider())
+                    .child(hint(t!("global.startup")));
             }
         }
-        if any {
-            page = page.child(startup.child(hint(t!("global.startup"))));
+        let audio = crate::sound::owner(self.entries)
+            .filter(|a| !self.entries.iter().any(|e| e.id == a.id));
+        let mut rows: Vec<_> = self.entries.iter().chain(audio).collect();
+        rows.sort_by_key(|e| (!self.present(e.id, cx) && e.sound.is_none(), e.name));
+        let mut count = 0;
+        for entry in rows {
+            if entry.startup.is_none() && !(hub && tray) {
+                continue;
+            }
+            count += 1;
+            let on = !(entry.isolated)() && login::enabled(entry, cx);
+            let available = entry.startup.map_or(writable, |start| start.available());
+            let note = if !available && entry.startup.is_some() {
+                t!("hub.devices.missing_engine")
+            } else if entry.startup.is_none() {
+                entry.vendor
+            } else if entry.sound.is_some() || self.present(entry.id, cx) {
+                t!("hub.background")
+            } else {
+                t!("global.disconnected")
+            };
+            panel = panel.child(switch_enabled(
+                entry.id,
+                entry.name,
+                note,
+                on,
+                !(entry.isolated)() && (on || available),
+                cx,
+                move |view: &mut Self, cx| {
+                    view.notice =
+                        (!login::set(entry, view.entries, !on, cx)).then(|| t!("hub.save_error"));
+                },
+            ));
         }
-        page
+        if !hub && count == 0 { div() } else { panel }
     }
 
     fn participants(&self, layout: &Layout, cx: &mut Context<Self>) -> gpui::Div {
@@ -450,6 +496,7 @@ impl Settings {
             let (text, color) = match status {
                 None => (t!("hub.sync.idle"), TEXT_DIM),
                 Some(Status::Starting) => (t!("hub.rgb.read"), TEXT_DIM),
+                Some(Status::Paused) => (t!("hub.rgb.paused"), WARNING),
                 Some(Status::Active) => (t!("hub.sync.active"), GOOD),
                 Some(Status::Failed) => (t!("hub.sync.error"), WARNING),
                 Some(Status::Missing) => (t!("hub.rgb.none"), WARNING),
@@ -461,7 +508,7 @@ impl Settings {
             let before = outside.len();
             let devices: Vec<_> = inventory
                 .into_iter()
-                .flat_map(|inv| &inv.reports)
+                .flat_map(|inv| inv.lighting())
                 .filter(|r| r.entry.id == entry.id && r.device.shared_rgb)
                 .map(|r| &r.device)
                 .filter(|device| {

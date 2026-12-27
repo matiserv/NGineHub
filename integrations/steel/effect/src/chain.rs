@@ -147,8 +147,10 @@ mod tests {
     use steelngine_core::eq::response;
 
     fn bass() -> (Shape, Equalizer) {
-        let mut eq = Equalizer::default();
-        eq.gain = -3.0;
+        let mut eq = Equalizer {
+            gain: -3.,
+            ..Default::default()
+        };
         eq.bands[1].gain = 9.0;
         eq.bands[7].gain = -6.0;
         let shape = Shape {

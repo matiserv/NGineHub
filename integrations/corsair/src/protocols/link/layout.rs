@@ -96,6 +96,7 @@ impl Module {
             (0x05, 1) => ("9000D RGB AIRFLOW", 22),
             (0x05, 2) => ("5000T RGB", 160),
             (0x09, 0 | 1) => ("XC7 ELITE", 24),
+            (0x0a, 0) => ("XG3 HYBRID", 0),
             (0x0c, 0) => ("XD5 ELITE", 22),
             (0x0d, 0) => ("XG7 RGB", 16),
             (0x0e, 0) => ("XD5 ELITE LCD", 0), // ten sam pierścień co w 0C
@@ -173,7 +174,8 @@ impl Layout {
             .chain(leds.map(|n| n.div_ceil(34)))
             .max()
             .unwrap_or(0);
-        let brightness = 100 - 10 * limit.saturating_sub(7).min(9) as u8;
+        let brightness =
+            (100 - 10 * limit.saturating_sub(7).min(9) as u8).min(led_limit(leds[0].max(leds[1])));
         Ok(Self {
             firmware,
             modules,
@@ -228,4 +230,19 @@ impl Layout {
         payload[..2].copy_from_slice(&length.to_le_bytes());
         Ok(payload)
     }
+}
+fn led_limit(count: usize) -> u8 {
+    match count {
+        0..=238 => 100,
+        239..=340 => 66,
+        341..=442 => 33,
+        _ => 10,
+    }
+}
+#[test]
+fn power_thresholds() {
+    assert_eq!(
+        [238, 272, 340, 374, 442, 443].map(led_limit),
+        [100, 66, 66, 33, 33, 10]
+    );
 }

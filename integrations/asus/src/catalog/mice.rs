@@ -19,6 +19,7 @@ const WHOLE: &[u8] = &[0, 1, 2];
 const fn dpi(unit: u32, highest: u32) -> Dpi {
     Dpi {
         unit,
+        step: if unit < 50 { 50 } else { unit },
         highest,
         split: false,
         colours: false,
@@ -123,6 +124,21 @@ const TWO_STAGES: Mouse = Mouse {
     buttons: Buttons::Unknown,
     profiles: 1,
     ..OLDER
+};
+
+// Wired GX860 uses the early two-slot packet. The encoder counts
+// 50 DPI per unit, but this sensor accepts steps of 100 DPI.
+static GX860: Mouse = Mouse {
+    profiles: 3,
+    dpi: Some(Dpi {
+        step: 100,
+        ..dpi(50, 8200)
+    }),
+    active_stage_from: None,
+    debounce: None,
+    lift_off: None,
+    light: None,
+    ..TWO_STAGES
 };
 
 static MD200: Mouse = Mouse {
@@ -563,5 +579,5 @@ pub static MODELS: &[Model] = &[
     .openrgb(&[0x189e]),
     model("ROG Spatha", &[0x181c], &[0x1824]).openrgb(&[0x181c, 0x1824]),
     model("ROG Strix Evolve", &[0x185b], &[]).openrgb(&[0x185b]),
-    model("ROG GX860 Buzzard", &[0x1816], &[]),
+    model("ROG GX860 Buzzard", &[0x1816], &[]).with(&GX860),
 ];

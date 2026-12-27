@@ -2,9 +2,12 @@
 //! nigdy wybór kontrolera.
 use std::{collections::BTreeSet, io, path::PathBuf, sync::Mutex};
 
-use gpui::{App, AppContext, Context, IntoElement, Render, Window, prelude::*};
 use ngine_core::t;
-use ngine_ui::{device_panel::Editor, hardware, widgets::*};
+use ngine_ui::{
+    DeviceKind,
+    extras::{Flag, LocalSwitches},
+};
+use std::io::Write;
 
 use crate::{DEVICES, detect::Gpu};
 
@@ -39,76 +42,69 @@ fn path() -> io::Result<PathBuf> {
     Ok(path)
 }
 
-pub(crate) fn load() -> BTreeSet<String> {
-    let text = path().and_then(std::fs::read_to_string);
-    text.unwrap_or_default().lines().map(String::from).collect()
+pub(crate) fn load() -> io::Result<BTreeSet<String>> {
+    match std::fs::read_to_string(path()?) {
+        Ok(text) => Ok(text.lines().map(String::from).collect()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(BTreeSet::new()),
+        Err(error) => Err(error),
+    }
 }
 
-fn save(labels: &BTreeSet<String>) -> io::Result<()> {
+fn save(id: &str, on: bool) -> io::Result<()> {
+    // Modyfikujemy tylko wskazany klucz i nie zapisujemy pustego zestawu
+    // po nieudanym odczycie. Karta mogła zniknąć od otwarcia strony.
+    let cards = CARDS.lock().unwrap_or_else(|e| e.into_inner());
+    if cards
+        .iter()
+        .filter(|(candidate, _)| candidate == id)
+        .count()
+        != 1
+    {
+        return Err(io::ErrorKind::NotFound.into());
+    }
+    let mut labels = load()?;
+    if on {
+        labels.insert(id.to_owned());
+    } else {
+        labels.remove(id);
+    }
     let lines: Vec<_> = labels.iter().map(String::as_str).collect();
     let path = path()?;
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    std::fs::write(path, lines.join("\n"))
+    let folder = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
+    std::fs::create_dir_all(folder)?;
+    let mut file = tempfile::NamedTempFile::new_in(folder)?;
+    file.write_all(lines.join("\n").as_bytes())?;
+    file.as_file().sync_all()?;
+    file.persist(path).map_err(|error| error.error)?;
+    Ok(())
 }
 
-pub(crate) fn editor(cx: &mut App) -> Option<Editor> {
-    let cards = CARDS.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    (!cards.is_empty()).then(|| Editor {
-        id: "label",
+pub(crate) fn switches() -> LocalSwitches {
+    LocalSwitches {
         title: t!("hub.gpu.alias_tab"),
-        icon: Icon::Bars,
-        kinds: &[ngine_ui::DeviceKind::Gpu],
-        joins: None,
-        view: cx
-            .new(|_| Labels {
-                cards,
-                chosen: load(),
-                failed: false,
-            })
-            .into(),
-    })
-}
-
-struct Labels {
-    cards: Vec<(String, String)>,
-    chosen: BTreeSet<String>,
-    failed: bool,
-}
-
-impl Labels {
-    fn toggle(&mut self, id: &str, cx: &mut Context<Self>) {
-        let mut chosen = self.chosen.clone();
-        if !chosen.remove(id) {
-            chosen.insert(id.to_owned());
-        }
-        self.failed = save(&chosen).is_err();
-        if !self.failed {
-            self.chosen = chosen;
-            hardware::refresh(DEVICES, cx);
-        }
-    }
-}
-
-impl Render for Labels {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let cards = self.cards.clone().into_iter().map(|(id, name)| {
-            let on = self.chosen.contains(&id);
-            let key = id.clone();
-            card(name).child(switch(
-                id,
-                t!("hub.gpu.alias"),
-                t!("hub.gpu.help"),
-                on,
-                cx,
-                move |view, cx| view.toggle(&key, cx),
-            ))
-        });
-        let cards: Vec<_> = cards.collect();
-        column()
-            .gap_4()
-            .children(cards)
-            .when(self.failed, |v| v.child(warning(t!("hub.save_error"))))
+        kind: &DeviceKind::Gpu,
+        label: t!("hub.gpu.alias"),
+        help: t!("hub.gpu.help"),
+        hardware: DEVICES,
+        load: || {
+            let cards = CARDS.lock().unwrap_or_else(|e| e.into_inner());
+            if cards.is_empty() {
+                return Ok(Vec::new());
+            }
+            let labels = load()?;
+            Ok(cards
+                .iter()
+                .map(|(id, name)| Flag {
+                    id: id.clone(),
+                    name: if cards.len() > 1 {
+                        format!("{name} · {}", id.split('-').next().unwrap_or_default())
+                    } else {
+                        name.clone()
+                    },
+                    on: labels.contains(id),
+                })
+                .collect())
+        },
+        save,
     }
 }

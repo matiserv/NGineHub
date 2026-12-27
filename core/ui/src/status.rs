@@ -2,7 +2,7 @@
 //! ikony obok zegara, powiadomienia i praca po zamknięciu okna.
 
 pub(crate) mod fresh;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
@@ -37,12 +37,12 @@ pub struct Reading {
 
 /// Odczyt baterii marki. Pierwsza część działa w wątku okna i nie czeka na
 /// sprzęt, a zwrócona funkcja rozmawia z nim w tle.
-pub type Collect = Box<dyn FnOnce() -> Vec<Reading> + Send>;
+pub type Collect = Box<dyn FnOnce() -> Box<dyn Iterator<Item = Reading>> + Send>;
 
 /// Pyta urządzenia przez wspólny `Connection`. Sprzęt na kablu nie ma baterii,
 /// więc po każdej takiej odpowiedzi pytamy go dwa razy rzadziej, najdalej co
 /// osiem minut. Tak samo milczy mysz, która śpi.
-pub fn ask(devices: Vec<Device>) -> Vec<Reading> {
+pub fn ask(devices: Vec<Device>) -> Box<dyn Iterator<Item = Reading>> {
     static SILENT: LazyLock<Mutex<HashMap<String, (u32, u32)>>> = LazyLock::new(Mutex::default);
     let turn = |instance: &str| {
         let mut silent = SILENT.lock().unwrap_or_else(|e| e.into_inner());
@@ -54,27 +54,28 @@ pub fn ask(devices: Vec<Device>) -> Vec<Reading> {
             _ => true,
         }
     };
-    devices
-        .into_iter()
-        .filter(|device| can_have_battery(device.kind) && turn(&device.instance))
-        .filter_map(|device| {
-            let battery = device.connection.as_ref()?.battery().ok().flatten();
-            let mut silent = SILENT.lock().unwrap_or_else(|e| e.into_inner());
-            let Some(battery) = battery else {
-                let (misses, wait) = silent.entry(device.instance).or_default();
-                *misses = (*misses + 1).min(3);
-                *wait = (1 << *misses) - 1;
-                return None;
-            };
-            silent.remove(&device.instance);
-            Some(Reading {
-                kind: device.kind,
-                name: device.name,
-                instance: device.instance,
-                battery,
-            })
-        })
-        .collect()
+    Box::new(
+        devices
+            .into_iter()
+            .filter(move |device| can_have_battery(device.kind) && turn(&device.instance))
+            .filter_map(|device| {
+                let battery = device.connection.as_ref()?.battery().ok().flatten();
+                let mut silent = SILENT.lock().unwrap_or_else(|e| e.into_inner());
+                let Some(battery) = battery else {
+                    let (misses, wait) = silent.entry(device.instance).or_default();
+                    *misses = (*misses + 1).min(3);
+                    *wait = (1 << *misses) - 1;
+                    return None;
+                };
+                silent.remove(&device.instance);
+                Some(Reading {
+                    kind: device.kind,
+                    name: device.name,
+                    instance: device.instance,
+                    battery,
+                })
+            }),
+    )
 }
 
 fn can_have_battery(kind: DeviceKind) -> bool {
@@ -84,6 +85,7 @@ fn can_have_battery(kind: DeviceKind) -> bool {
 
 #[derive(Default)]
 pub(crate) struct Status {
+    shared: ngine_core::telemetry::Batteries,
     readings: Vec<(&'static Integration, Reading)>,
     history: fresh::History,
     pub preferences: Preferences,
@@ -95,6 +97,8 @@ pub(crate) struct Status {
     /// Podgląd i samodzielne panele niczego nie pokazują poza swoim oknem
     /// i nie zapisują ustawień.
     pub(crate) outside: bool,
+    #[cfg(windows)]
+    pub(crate) module_host: bool,
 }
 impl gpui::Global for Status {}
 
@@ -126,6 +130,15 @@ pub(crate) fn battery_sources(cx: &App) -> Vec<String> {
     cx.global::<Status>().history.lines()
 }
 
+pub(crate) fn battery(provider: &str, instance: &str, cx: &App) -> Option<Battery> {
+    let (_, reading) = cx
+        .try_global::<Status>()?
+        .readings
+        .iter()
+        .find(|(entry, reading)| entry.id == provider && reading.instance == instance)?;
+    Some(reading.battery)
+}
+
 pub(crate) fn shown(cx: &App) -> Vec<Shown> {
     let Some(status) = cx.try_global::<Status>() else {
         return Vec::new();
@@ -151,9 +164,6 @@ pub(crate) fn report(key_wanted: &str, cx: &App) -> Option<Report> {
 
 /// Wszystko, dla czego można ustawić powiadomienie.
 pub(crate) fn seen(cx: &App) -> Vec<Seen> {
-    let readings = cx
-        .try_global::<Status>()
-        .map_or(&[][..], |status| &status.readings);
     let reports = cx
         .try_global::<Inventory>()
         .map_or(&[][..], |inventory| &inventory.reports);
@@ -165,25 +175,111 @@ pub(crate) fn seen(cx: &App) -> Vec<Seen> {
             battery: None,
         })
         .collect();
-    for (entry, reading) in readings {
-        let key = key(entry, Some(&reading.instance));
-        match all.iter_mut().find(|seen| seen.key == key) {
-            Some(seen) => seen.battery = Some(reading.battery),
-            // Mysz za odbiornikiem zna tylko silnik marki.
-            None => all.push(Seen {
-                key,
-                name: reading.name.clone(),
-                battery: Some(reading.battery),
-            }),
+    if let Some(status) = cx.try_global::<Status>() {
+        for observation in status.history.present() {
+            match all.iter_mut().find(|row| row.key == observation.key) {
+                Some(row) => row.battery = observation.battery,
+                None => all.push(observation),
+            }
         }
     }
     all
+}
+
+// Keep the mailbox across rounds. A deadline limits UI latency, not how long
+// a slow brand has to return data. Each owner has at most one running reader.
+type Mail = (&'static str, u64, Option<fresh::Observation>);
+struct Polls {
+    pending: HashSet<&'static str>,
+    send: std::sync::mpsc::Sender<Mail>,
+    recv: std::sync::mpsc::Receiver<Mail>,
+}
+impl Polls {
+    fn new() -> Self {
+        let (send, recv) = std::sync::mpsc::channel();
+        Self {
+            pending: HashSet::new(),
+            send,
+            recv,
+        }
+    }
+    fn submit(
+        &mut self,
+        id: &'static str,
+        generation: u64,
+        work: impl FnOnce(&mut dyn FnMut(fresh::Observation)) + Send + 'static,
+    ) {
+        if !self.pending.insert(id) {
+            return;
+        }
+        let tx = self.send.clone();
+        if std::thread::Builder::new()
+            .name(format!("Battery {id}"))
+            .spawn(move || {
+                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    work(&mut |item| {
+                        let _ = tx.send((id, generation, Some(item)));
+                    })
+                }));
+                let _ = tx.send((id, generation, None));
+            })
+            .is_err()
+        {
+            self.pending.remove(id);
+        }
+    }
+    fn drain(&mut self, generation: u64, items: &mut Vec<fresh::Observation>) {
+        while let Ok((id, at, item)) = self.recv.try_recv() {
+            match item {
+                None => {
+                    self.pending.remove(id);
+                }
+                Some(item) if at == generation => items.push(item),
+                Some(_) => {}
+            }
+        }
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn a_late_worker_survives_the_deadline_and_cannot_repopulate_a_removed_device() {
+    let mut polls = Polls::new();
+    polls.pending.insert("late");
+    let mut items = Vec::new();
+    polls.drain(10, &mut items);
+    assert!(items.is_empty());
+    let now = Instant::now();
+    for generation in [9, 10] {
+        let value = fresh::Observation::native(
+            &crate::extensions::INTEGRATION,
+            Reading {
+                kind: DeviceKind::Mouse,
+                name: "late".into(),
+                instance: "one".into(),
+                battery: Battery {
+                    percent: 0,
+                    charging: None,
+                },
+            },
+            now + Duration::from_secs(9),
+        );
+        polls.send.send(("late", generation, Some(value))).unwrap();
+    }
+    polls.send.send(("late", 10, None)).unwrap();
+    polls.drain(10, &mut items);
+    assert_eq!(items.len(), 1);
+    assert!(polls.pending.is_empty());
+    let mut history = fresh::History::default();
+    let data = history.choose(items, &[], now + Duration::from_secs(68));
+    assert_eq!(data[0].1.battery.percent, 0);
 }
 
 pub(crate) fn monitor(
     integrations: &'static [Integration],
     nav: Navigation,
     isolated: bool,
+    _module_host: bool,
     cx: &mut App,
 ) {
     let hub = crate::in_hub(cx);
@@ -196,11 +292,13 @@ pub(crate) fn monitor(
         broken: preferences.is_err(),
         preferences: preferences.unwrap_or_default(),
         outside: hub && !isolated,
+        #[cfg(windows)]
+        module_host: _module_host,
         ..Default::default()
     });
     #[cfg(windows)]
     system_tray::apply(cx);
-    let pending = std::sync::Arc::new(Mutex::new(std::collections::HashSet::new()));
+    let mut polls = Polls::new();
     cx.spawn(async move |cx| {
         loop {
             let (scanned, generation) = cx.update(|cx| {
@@ -212,14 +310,19 @@ pub(crate) fn monitor(
                 continue;
             }
             let questions = cx.update(|cx| {
-                let entries = integrations.iter().filter(|entry| {
-                    let inventory = cx.global::<Inventory>();
-                    inventory
-                        .reports
-                        .iter()
-                        .any(|report| report.entry.id == entry.id)
-                });
+                let entries = integrations
+                    .iter()
+                    .filter(|entry| crate::login::allows(entry.id))
+                    .filter(|entry| {
+                        let inventory = cx.global::<Inventory>();
+                        inventory
+                            .reports
+                            .iter()
+                            .any(|report| report.entry.id == entry.id)
+                    });
                 let resident = cx.global::<Status>().preferences.background;
+                #[cfg(windows)]
+                let resident = resident || cx.global::<Status>().module_host;
                 let mut questions = Vec::new();
                 for entry in entries {
                     let Some(batteries) = entry.batteries else {
@@ -234,92 +337,55 @@ pub(crate) fn monitor(
                 }
                 questions
             });
-            // One outstanding operation per owner. A sleeping peripheral can
-            // neither block the hub nor make an old sample look new.
-            let (send, recv) = std::sync::mpsc::channel::<Vec<fresh::Observation>>();
             let started = Instant::now();
-            let submit =
-                |id: &'static str, work: Box<dyn FnOnce() -> Vec<fresh::Observation> + Send>| {
-                    if !pending.lock().unwrap().insert(id) {
-                        return;
-                    }
-                    let busy = pending.clone();
-                    let tx = send.clone();
-                    if std::thread::Builder::new()
-                        .name(format!("Battery {id}"))
-                        .spawn(move || {
-                            let result =
-                                std::panic::catch_unwind(std::panic::AssertUnwindSafe(work));
-                            busy.lock().unwrap().remove(id);
-                            if let Ok(readings) = result {
-                                let _ = tx.send(readings);
-                            }
-                        })
-                        .is_err()
-                    {
-                        pending.lock().unwrap().remove(id);
-                    }
-                };
             for (entry, collect) in questions {
-                submit(
-                    entry.id,
-                    Box::new(move || {
-                        collect()
-                            .into_iter()
-                            .map(|r| fresh::Observation::native(entry, r, started))
-                            .collect()
-                    }),
-                );
+                polls.submit(entry.id, generation, move |emit| {
+                    for reading in collect() {
+                        emit(fresh::Observation::native(entry, reading, Instant::now()));
+                    }
+                });
             }
             #[cfg(windows)]
             if hub && !isolated && !cfg!(test) {
-                submit(
-                    "windows-usb",
-                    Box::new(|| crate::windows_devices::battery::collect(false)),
-                );
+                polls.submit("windows-usb", generation, |emit| {
+                    crate::windows_devices::battery::collect(false)
+                        .into_iter()
+                        .for_each(emit);
+                });
                 if cx.update(|cx| cx.global::<Status>().preferences.bluetooth_battery) {
-                    submit(
-                        "windows-ble",
-                        Box::new(|| crate::windows_devices::battery::collect(true)),
-                    );
+                    polls.submit("windows-ble", generation, |emit| {
+                        crate::windows_devices::battery::collect(true)
+                            .into_iter()
+                            .for_each(emit);
+                    });
                 }
             }
-            drop(send);
             let mut items = Vec::new();
-            while started.elapsed() < Duration::from_secs(8) {
-                match recv.try_recv() {
-                    Ok(batch) => items.extend(batch),
-                    Err(std::sync::mpsc::TryRecvError::Disconnected) => break,
-                    Err(std::sync::mpsc::TryRecvError::Empty) => {
-                        cx.background_executor()
-                            .timer(Duration::from_millis(50))
-                            .await
-                    }
+            loop {
+                polls.drain(generation, &mut items);
+                if polls.pending.is_empty() || started.elapsed() >= Duration::from_secs(8) {
+                    break;
                 }
+                cx.background_executor()
+                    .timer(Duration::from_millis(50))
+                    .await;
             }
-            cx.update(|cx| {
-                let inventory = cx.global::<Inventory>();
-                if generation != inventory.generation {
-                    return;
-                }
-                let reports = inventory.reports.clone();
-                let status = cx.global_mut::<Status>();
-                let before = status.history.lines();
-                let readings = status.history.choose(items, &reports, Instant::now());
-                let changed =
-                    !same(&status.readings, &readings) || before != status.history.lines();
-                status.readings = readings;
-                notify(&nav, cx);
-                if changed {
-                    #[cfg(windows)]
-                    system_tray::apply(cx);
-                    cx.refresh_windows();
-                }
-            });
+            cx.update(|cx| publish(generation, items.clone(), &polls.pending, &nav, cx));
             for _ in 0..ROUND {
                 cx.background_executor().timer(STEP).await;
                 if cx.update(|cx| cx.global::<Inventory>().generation) != generation {
                     break;
+                }
+                // A slow owner need not wait a full minute to contribute.
+                let pending = polls.pending.len();
+                if pending > 0 {
+                    let before = items.len();
+                    polls.drain(generation, &mut items);
+                    if before != items.len() || pending != polls.pending.len() {
+                        cx.update(|cx| {
+                            publish(generation, items.clone(), &polls.pending, &nav, cx)
+                        });
+                    }
                 }
             }
         }
@@ -327,6 +393,45 @@ pub(crate) fn monitor(
     .detach();
 }
 
+fn publish(
+    generation: u64,
+    items: Vec<fresh::Observation>,
+    waiting: &HashSet<&'static str>,
+    nav: &Navigation,
+    cx: &mut App,
+) {
+    #[cfg(windows)]
+    let items = {
+        let mut items = items;
+        if !cx.global::<Status>().preferences.bluetooth_battery {
+            items.retain(|r| !r.bluetooth());
+        }
+        items
+    };
+    let inventory = cx.global::<Inventory>();
+    if generation != inventory.generation {
+        return;
+    }
+    let reports = inventory.reports.clone();
+    let status = cx.global_mut::<Status>();
+    let before = status.history.state();
+    let readings = status
+        .history
+        .select(items, &reports, Instant::now(), waiting);
+    let changed = !same(&status.readings, &readings) || before != status.history.state();
+    status.shared.update(
+        readings
+            .iter()
+            .map(|(entry, reading)| (key(entry, Some(&reading.instance)), reading.battery)),
+    );
+    status.readings = readings;
+    notify(nav, cx);
+    if changed {
+        #[cfg(windows)]
+        system_tray::apply(cx);
+        cx.refresh_windows();
+    }
+}
 fn same(
     one: &[(&'static Integration, Reading)],
     other: &[(&'static Integration, Reading)],
@@ -358,14 +463,24 @@ fn perform(notice: &Notice, nav: &Navigation, cx: &mut App) {
         ngine_core::screen::notify(&describe(notice));
         show(notice, nav, cx);
     }
-    let seconds = notice.rule.light_seconds;
-    let changed = match notice.rule.light {
+    rule_lighting(
+        notice.rule.light,
+        notice.rule.light_seconds,
+        notice.rule.id,
+        cx,
+    );
+}
+
+pub(crate) fn rule_lighting(light: Light, seconds: u16, rule: u32, cx: &mut App) {
+    if light != Light::Keep && remote::defer_rule(light, seconds, rule, cx) {
+        return;
+    }
+    let changed = match light {
         Light::Keep => return,
         Light::Off => remote::change_rgb(seconds, cx, |profile| profile.enabled = false),
         Light::Scene(id) => remote::use_scene(id, seconds, cx),
     };
     if changed.is_err() {
-        let rule = notice.rule.id;
         ngine_core::trace::error("alerts", format_args!("rule {rule}: rgb not changed"));
     }
 }
@@ -438,11 +553,6 @@ pub(crate) fn edit(cx: &mut App, change: impl FnOnce(&mut Preferences)) -> bool 
     if status.outside && preferences.save().is_err() {
         return false;
     }
-    // Bez pracy w tle nie ma czego uruchamiać razem z Windows.
-    #[cfg(windows)]
-    if status.outside && !preferences.background && STARTUP.enabled() {
-        let _ = STARTUP.set(false);
-    }
     status.preferences = preferences;
     #[cfg(windows)]
     system_tray::apply(cx);
@@ -510,7 +620,7 @@ mod tests {
                 note: String::new(),
             }]);
             let shown = percent.filter(|_| can_have_battery(kind));
-            assert_eq!(found.first().map(|r| r.battery.percent), shown);
+            assert_eq!(found.into_iter().next().map(|r| r.battery.percent), shown);
         }
         fake.1.load(Relaxed)
     }

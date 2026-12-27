@@ -1,9 +1,6 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
-mod home;
 mod registry;
-#[cfg(windows)]
-mod update;
 
 use registry::INTEGRATIONS;
 
@@ -14,6 +11,15 @@ fn main() -> std::process::ExitCode {
     {
         return ngine_core::desk::script::check(file.as_ref());
     }
+    #[cfg(windows)]
+    if std::env::args().nth(1).as_deref() == Some("--remove-bundled-lighting") {
+        ngine_ui::clean_cached_installers();
+        return if ngine_core::openrgb::remove_bundled_lighting().is_ok() {
+            std::process::ExitCode::SUCCESS
+        } else {
+            std::process::ExitCode::FAILURE
+        };
+    }
     if let Some(commit) = option_env!("NGINE_COMMIT") {
         ngine_ui::set_commit(commit);
     }
@@ -23,29 +29,40 @@ fn main() -> std::process::ExitCode {
     }
     // `--only wooting` otwiera samą markę. Tak robią programy z `launchers`.
     #[cfg(windows)]
+    ngine_ui::mix_input::buttons(&[ngine_ui::mix_input::ButtonProvider {
+        id: "lifengine",
+        sources: lifengine::game_keys::sources,
+        open: |instance| {
+            let mut keys = lifengine::game_keys::Keys::open(instance)?;
+            Some(Box::new(move || keys.poll()))
+        },
+    }]);
+    #[cfg(windows)]
     ngine_ui::mix_input::register(&[
         ngine_ui::mix_input::Provider {
             id: "hyperngine",
             sources: hyperngine::chatmix_sources,
-            read: hyperngine::chatmix,
+            open: hyperngine::chatmix_reader,
         },
         ngine_ui::mix_input::Provider {
             id: "asus",
             sources: asus::chatmix_sources,
-            read: asus::chatmix,
+            open: asus::chatmix_reader,
         },
         ngine_ui::mix_input::Provider {
             id: "lifengine",
             sources: lifengine::chatmix_sources,
-            read: lifengine::chatmix,
+            open: lifengine::chatmix_reader,
         },
         ngine_ui::mix_input::Provider {
             id: "razer",
             sources: razer::chatmix_sources,
-            read: razer::chatmix,
+            open: razer::chatmix_reader,
         },
     ]);
     let mut arguments = std::env::args().skip(1);
+    #[cfg(windows)]
+    ngine_ui::screens::sources(&[steelngine::OLED]);
     if arguments.next().as_deref() == Some("--only") {
         let id = arguments.next().unwrap_or_default();
         #[cfg(windows)]
@@ -57,6 +74,30 @@ fn main() -> std::process::ExitCode {
             "logingine" => "lifengine",
             other => other,
         };
+        #[cfg(windows)]
+        match id {
+            "steelngine" => ngine_ui::screens::drivers(&[(
+                steelngine::INTEGRATION.id,
+                steelngine::screens_start,
+                steelngine::screens_stop,
+            )]),
+            "razer" => ngine_ui::screens::drivers(&[(
+                razer::INTEGRATION.id,
+                razer::screens_start,
+                razer::screens_stop,
+            )]),
+            "lifengine" => ngine_ui::screens::drivers(&[(
+                lifengine::INTEGRATION.id,
+                lifengine::screens_start,
+                lifengine::screens_stop,
+            )]),
+            "corsair" => ngine_ui::screens::drivers(&[(
+                corsair::INTEGRATION.id,
+                corsair::screens_start,
+                corsair::screens_stop,
+            )]),
+            _ => {}
+        }
         return match INTEGRATIONS.iter().find(|entry| entry.id == id) {
             Some(entry) => ngine_ui::standalone(entry),
             None => std::process::ExitCode::FAILURE,
@@ -64,10 +105,26 @@ fn main() -> std::process::ExitCode {
     }
     #[cfg(windows)]
     ngine_ui::screens::drivers(&[
-        (razer::screens_start, razer::screens_stop),
-        (steelngine::screens_start, steelngine::screens_stop),
-        (corsair::screens_start, corsair::screens_stop),
-        (lifengine::screens_start, lifengine::screens_stop),
+        (
+            razer::INTEGRATION.id,
+            razer::screens_start,
+            razer::screens_stop,
+        ),
+        (
+            steelngine::INTEGRATION.id,
+            steelngine::screens_start,
+            steelngine::screens_stop,
+        ),
+        (
+            corsair::INTEGRATION.id,
+            corsair::screens_start,
+            corsair::screens_stop,
+        ),
+        (
+            lifengine::INTEGRATION.id,
+            lifengine::screens_start,
+            lifengine::screens_stop,
+        ),
     ]);
     #[cfg(windows)]
     ngine_ui::macro_page::register(&[lifengine::MACROS, steelngine::MACROS]);
@@ -79,7 +136,7 @@ fn main() -> std::process::ExitCode {
         steelngine::AUDIO_PROFILES,
         lifengine::GAME_PROFILES,
     ]);
-    ngine_ui::run(INTEGRATIONS, Some(home::mount))
+    ngine_ui::run(INTEGRATIONS, Some(ngine_ui::home::mount))
 }
 
 #[cfg(test)]
@@ -185,7 +242,9 @@ mod tests {
                 .all(|l| l.ends_with(r#"\${APP}.lnk" "$INSTDIR\nginehub.exe""#))
         );
         let mut files = std::collections::HashSet::new();
-        let brands = INTEGRATIONS.iter().filter(|e| e.id != "external-sdk");
+        let brands = INTEGRATIONS
+            .iter()
+            .filter(|e| e.id != ngine_ui::extensions::ID && e.id != ngine_ui::WINDOWS_LIGHTING.id);
         for entry in brands {
             assert!(entry.name.ends_with("NGine"), "{}", entry.name);
             let row = format!("(\"{}\", \"{}\")", entry.id, entry.name);

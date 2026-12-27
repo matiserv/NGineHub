@@ -170,7 +170,7 @@ impl Content {
         let mut bytes = Vec::with_capacity(length);
         let padding = (8 - screen.width % 8) % 8;
         let mask = (1u8 << padding) - 1;
-        for pair in hex.as_bytes().chunks_exact(2) {
+        for pair in hex.as_bytes().as_chunks::<2>().0 {
             let digit = |b: u8| (b as char).to_digit(16).ok_or(Error::InvalidFrame);
             let byte = ((digit(pair[0])? << 4) | digit(pair[1])?) as u8;
             if (bytes.len() + 1) % stride == 0 && byte & mask != 0 {

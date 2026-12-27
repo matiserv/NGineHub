@@ -7,6 +7,7 @@ pub mod centurion;
 pub mod filter;
 pub mod force;
 pub mod gadget;
+pub mod game_keys;
 pub mod game_panel;
 pub mod hidpp;
 mod interface;

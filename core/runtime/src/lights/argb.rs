@@ -97,6 +97,11 @@ impl Setup {
 pub type Config = BTreeMap<String, Setup>;
 type Profiles = BTreeMap<String, Arc<Config>>;
 
+/// Native Wireless ARGB ports predate the common output/ namespace.
+pub fn is_port(id: &str) -> bool {
+    id.starts_with("output/") || matches!(id, "argb/1" | "argb/2" | "argb/3")
+}
+
 pub fn validate(ports: &[Port], config: &Config) -> Option<Vec<usize>> {
     let mut total = 0usize;
     let mut budget = usize::MAX;
@@ -125,6 +130,8 @@ struct State {
     native: BTreeMap<String, Arc<[Port]>>,
     profiles: Option<Profiles>,
     seen: u64,
+    loading: bool,
+    publication: u64,
     revisions: BTreeMap<String, u64>,
     probe: Option<(String, String, Instant)>,
 }
@@ -135,11 +142,30 @@ fn state() -> &'static Mutex<State> {
 fn path() -> io::Result<std::path::PathBuf> {
     Ok(ngine_platform::data_dir()?.join("argb-outputs.json"))
 }
-fn load() -> io::Result<Profiles> {
-    entries(&path()?)?
+fn split(
+    value: serde_json::Value,
+) -> io::Result<(Config, serde_json::Map<String, serde_json::Value>)> {
+    let serde_json::Value::Object(mut raw) = value else {
+        return Err(io::ErrorKind::InvalidData.into());
+    };
+    let mut valid = Config::new();
+    raw.retain(|id, value| {
+        if let Ok(setup) = serde_json::from_value::<Setup>(value.clone())
+            && (1..=1024).contains(&setup.devices)
+        {
+            valid.insert(id.clone(), setup);
+            return false;
+        }
+        true
+    });
+    Ok((valid, raw))
+}
+
+fn load_in(path: &std::path::Path) -> io::Result<Profiles> {
+    Ok(entries(path)?
         .into_iter()
-        .map(|(key, value)| Ok((key, Arc::new(serde_json::from_value(value)?))))
-        .collect()
+        .filter_map(|(key, value)| split(value).ok().map(|(valid, _)| (key, Arc::new(valid))))
+        .collect())
 }
 
 /// Inventory supplies descriptors without opening a device on the UI thread.
@@ -168,26 +194,33 @@ pub fn ports(instance: &str) -> Option<Arc<[Port]>> {
 
 pub fn current(key: &str) -> Arc<Config> {
     static EMPTY: OnceLock<Arc<Config>> = OnceLock::new();
-    let mut state = state().lock().unwrap();
+    let mut data = state().lock().unwrap();
     let revision = super::watch::revision();
-    if state.seen != revision {
-        state.seen = revision;
-        if let Ok(next) = load() {
-            let modified = state
-                .native
-                .keys()
-                .filter(|id| state.profiles.as_ref().and_then(|v| v.get(*id)) != next.get(*id))
-                .cloned()
-                .collect::<Vec<_>>();
-            for id in modified {
-                *state.revisions.entry(id).or_default() += 1;
+    if data.profiles.is_none() || data.seen != revision && !data.loading {
+        let publication = data.publication;
+        data.loading = true;
+        drop(data);
+        let next = path().and_then(|path| load_in(&path));
+        data = state().lock().unwrap();
+        data.loading = false;
+        if data.publication == publication {
+            data.seen = revision;
+            if let Ok(next) = next {
+                let modified = data
+                    .native
+                    .keys()
+                    .filter(|id| data.profiles.as_ref().and_then(|v| v.get(*id)) != next.get(*id))
+                    .cloned()
+                    .collect::<Vec<_>>();
+                for id in modified {
+                    *data.revisions.entry(id).or_default() += 1;
+                }
+                data.profiles = Some(next);
+                data.publication = data.publication.wrapping_add(1);
             }
-            state.profiles = Some(next);
         }
     }
-    let profiles = state
-        .profiles
-        .get_or_insert_with(|| load().unwrap_or_default());
+    let profiles = data.profiles.get_or_insert_with(Default::default);
     profiles
         .get(key)
         .unwrap_or_else(|| EMPTY.get_or_init(Default::default))
@@ -209,7 +242,20 @@ pub fn revision(instance: &str) -> u64 {
         .unwrap_or(0)
 }
 
-pub fn save(key: &str, mut config: Config) -> io::Result<()> {
+/// Returns false when another process has edited this output profile. Keep
+/// unrelated profiles from the latest file and never replace unreadable data.
+pub fn save_if_current(key: &str, expected: &Config, config: Config) -> io::Result<bool> {
+    let result = save_in(&path()?, key, expected, config)?;
+    super::watch::changed();
+    Ok(result)
+}
+
+fn save_in(
+    path: &std::path::Path,
+    key: &str,
+    expected: &Config,
+    mut config: Config,
+) -> io::Result<bool> {
     if key.trim().is_empty()
         || config
             .iter()
@@ -218,40 +264,50 @@ pub fn save(key: &str, mut config: Config) -> io::Result<()> {
         return Err(io::ErrorKind::InvalidInput.into());
     }
     config.retain(|_, s| *s != Setup::default());
-    let path = path()?;
     std::fs::create_dir_all(path.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
-    let _guard = lock(&path)?;
-    let mut all = entries(&path)?;
-    let mut state = state().lock().unwrap();
-    let mut changed = false;
-    if let Some(ports) = state.native.get(key) {
-        let before = all
-            .get(key)
-            .cloned()
-            .map(serde_json::from_value)
-            .transpose()?
-            .unwrap_or_default();
-        let lengths = validate(ports, &config).ok_or(io::ErrorKind::InvalidInput)?;
-        changed = validate(ports, &before).as_ref() != Some(&lengths);
+    let _guard = lock(path)?;
+    let mut all = entries(path)?;
+    let (before, mut unknown) = all
+        .get(key)
+        .cloned()
+        .map(split)
+        .transpose()?
+        .unwrap_or_default();
+    if config.keys().any(|id| unknown.contains_key(id)) {
+        return Err(io::ErrorKind::InvalidData.into());
     }
-    if config.is_empty() {
+    if &before != expected {
+        return Ok(false);
+    }
+    // Keep the file lock through publication, but do not block animation
+    // or the settings window on fsync or the Windows rename retry loop.
+    let changed = if let Some(ports) = ports(key) {
+        let lengths = validate(&ports, &config).ok_or(io::ErrorKind::InvalidInput)?;
+        validate(&ports, &before).as_ref() != Some(&lengths)
+    } else {
+        false
+    };
+    for (id, setup) in &config {
+        unknown.insert(id.clone(), serde_json::to_value(setup)?);
+    }
+    if unknown.is_empty() {
         all.remove(key);
     } else {
-        all.insert(key.to_owned(), serde_json::to_value(&config)?);
+        all.insert(key.to_owned(), serde_json::Value::Object(unknown));
     }
     if serde_json::to_vec_pretty(&all)?.len() as u64 > super::MAX_FILE_SIZE {
         return Err(io::ErrorKind::InvalidData.into());
     }
-    write(&path, &all)?;
+    write(path, &all)?;
+    let mut state = state().lock().unwrap();
+    state.publication = state.publication.wrapping_add(1);
     if let Some(profiles) = &mut state.profiles {
         profiles.insert(key.to_owned(), Arc::new(config));
     }
     if changed {
         *state.revisions.entry(key.to_owned()).or_default() += 1;
     }
-    drop(state);
-    super::watch::changed();
-    Ok(())
+    Ok(true)
 }
 
 /// One temporary overlay for the whole application. It expires on the normal
@@ -282,6 +338,50 @@ pub fn mark(colors: &mut [Rgb]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn profile_compare_and_swap_preserves_other_devices_and_bad_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("outputs.json");
+        let setup = |n| {
+            Config::from([(
+                "port".into(),
+                Setup {
+                    length: Some(n),
+                    ..Default::default()
+                },
+            )])
+        };
+        let unit = "test-led-unit";
+        assert!(save_in(&path, unit, &Config::new(), setup(60)).unwrap());
+        assert!(save_in(&path, "test-led-other", &Config::new(), setup(40)).unwrap());
+        assert!(save_in(&path, unit, &setup(60), setup(66)).unwrap());
+        assert!(!save_in(&path, unit, &setup(60), setup(72)).unwrap());
+        let all = entries(&path).unwrap();
+        assert_eq!(all[unit], serde_json::to_value(setup(66)).unwrap());
+        assert_eq!(
+            all["test-led-other"],
+            serde_json::to_value(setup(40)).unwrap()
+        );
+        std::fs::write(&path, "{").unwrap();
+        assert!(save_in(&path, unit, &setup(66), setup(72)).is_err());
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "{");
+    }
+    #[test]
+    fn a_future_type_affects_only_its_own_port_and_survives_sibling_edits() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ports.json");
+        let raw =
+            serde_json::json!({"bad":"future","ok":{"one":{"active":7},"two":{"kind":"Unknown"}}});
+        std::fs::write(&path, raw.to_string()).unwrap();
+        let saved = load_in(&path).unwrap();
+        assert_eq!(saved["ok"]["one"].active, Some(7));
+        assert_eq!(saved["ok"].len(), 1);
+        assert!(save_in(&path, "ok", &saved["ok"], Config::new()).unwrap());
+        let next = entries(&path).unwrap();
+        assert_eq!(next["bad"], raw["bad"]);
+        assert_eq!(next["ok"]["two"], raw["ok"]["two"]);
+    }
     #[test]
     fn budgets_steps_and_stale_topology() {
         let ports = [

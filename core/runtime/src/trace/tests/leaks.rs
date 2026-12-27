@@ -275,17 +275,27 @@ const PACED: [&str; 2] = [
     "strip/wled:a4cf12fe0001",
 ];
 
+// Keep the real recorder's 48-link cap. A Windows fixture may expose
+// several HID paths. Run every batch in a fresh crash process.
+const CRASH_BATCH: usize = 8;
+
 /// Uruchamiane tylko z testu poniżej, w osobnym procesie.
 #[test]
 fn a_crashing_program() {
     let Ok(which) = std::env::var(CHILD) else {
         return;
     };
-    let (person, system) = which.split_once(' ').unwrap();
+    let (who_system, batch) = which.rsplit_once(' ').unwrap();
+    let (person, system) = who_system.split_once(' ').unwrap();
     let who = &PEOPLE[person.parse::<usize>().unwrap()];
     let system = SYSTEMS[system.parse::<usize>().unwrap()];
     log_panics("leaktest");
-    for scene in &corpus::scenes(who) {
+    let scenes = corpus::scenes(who);
+    for scene in scenes
+        .chunks(CRASH_BATCH)
+        .nth(batch.parse().unwrap())
+        .unwrap()
+    {
         play(
             scene,
             system,
@@ -358,48 +368,54 @@ fn a_real_crash_file_has_no_protected_data() {
         "a_crashing_program",
     );
     for system in 0..SYSTEMS.len() {
-        let both = [0, 1].map(|person| {
-            let place = folder.path().join(format!("{person}-{system}"));
-            let child = Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", &child, "--nocapture"])
-                .env(CHILD, format!("{person} {system}"))
-                .env("LOCALAPPDATA", &place)
-                .env("XDG_DATA_HOME", &place)
-                .output()
-                .unwrap();
-            assert!(!child.status.success(), "{child:?}");
-            let files = files(&place);
-            let names: Vec<_> = files
-                .iter()
-                .map(|(path, _)| path.file_name().unwrap())
-                .collect();
-            assert_eq!(names, ["crash-leaktest.txt"]);
-            let data = &files[0].1;
-            let text = std::str::from_utf8(data).unwrap();
-            assert!(text.contains("the test is over") && text.contains("\ntraffic "));
-            assert!(text.contains("on an `Err` value: \"…\""), "{text}");
-            for data in [data, &child.stdout, &child.stderr] {
-                assert!(!corpus::contains(data, PEOPLE[person].text));
-            }
-            for key in PACED {
-                assert!(!text.contains(key.split(['/', ':']).next_back().unwrap()));
-            }
-            for scene in corpus::scenes(&PEOPLE[person]) {
+        for batch in 0..corpus::scenes(&PEOPLE[0]).len().div_ceil(CRASH_BATCH) {
+            let both = [0, 1].map(|person| {
+                let place = folder.path().join(format!("{person}-{system}-{batch}"));
+                let child = Command::new(std::env::current_exe().unwrap())
+                    .args(["--exact", &child, "--nocapture"])
+                    .env(CHILD, format!("{person} {system} {batch}"))
+                    .env("LOCALAPPDATA", &place)
+                    .env("XDG_DATA_HOME", &place)
+                    .output()
+                    .unwrap();
+                assert!(!child.status.success(), "{child:?}");
+                let files = files(&place);
+                let names: Vec<_> = files
+                    .iter()
+                    .map(|(path, _)| path.file_name().unwrap())
+                    .collect();
+                assert_eq!(names, ["crash-leaktest.txt"]);
+                let data = &files[0].1;
+                let text = std::str::from_utf8(data).unwrap();
+                assert!(text.contains("the test is over") && text.contains("\ntraffic "));
+                assert!(text.contains("on an `Err` value: \"…\""), "{text}");
                 for data in [data, &child.stdout, &child.stderr] {
-                    assert_absent(scene.name, data, &scene.forbidden);
-                    assert_absent(scene.name, data, &scene.conditional);
+                    assert!(!corpus::contains(data, PEOPLE[person].text));
                 }
-                for wanted in &scene.useful {
-                    assert!(
-                        corpus::contains(data, &spellings(wanted)[1]),
-                        "{}",
-                        scene.name
-                    );
+                for key in PACED {
+                    assert!(!text.contains(key.split(['/', ':']).next_back().unwrap()));
                 }
-            }
-            traffic(text)
-        });
-        assert_eq!(both[0], both[1]);
+                for scene in corpus::scenes(&PEOPLE[person])
+                    .chunks(CRASH_BATCH)
+                    .nth(batch)
+                    .unwrap()
+                {
+                    for data in [data, &child.stdout, &child.stderr] {
+                        assert_absent(scene.name, data, &scene.forbidden);
+                        assert_absent(scene.name, data, &scene.conditional);
+                    }
+                    for wanted in &scene.useful {
+                        assert!(
+                            corpus::contains(data, &spellings(wanted)[1]),
+                            "{}",
+                            scene.name
+                        );
+                    }
+                }
+                traffic(text)
+            });
+            assert_eq!(both[0], both[1]);
+        }
     }
 }
 

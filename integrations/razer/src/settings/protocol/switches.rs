@@ -80,6 +80,16 @@ const READ_BATTERY: Opcode = (7, 0x80);
 /// Poziom 0 jest poprawny po udanej odpowiedzi z właściwym selektorem.
 /// Status TIMED_OUT rozpoznaje urządzenie uśpione niezależnie od poziomu.
 pub fn battery_reading(transaction: u8, session: &mut Session) -> Reply<Battery> {
+    let first = sample(transaction, session)?;
+    // A receiver waking from sleep can return a successful but empty
+    // payload. Keep an actual zero only after a second complete exchange.
+    if first.percent == 0 {
+        return sample(transaction, session);
+    }
+    Ok(first)
+}
+
+fn sample(transaction: u8, session: &mut Session) -> Reply<Battery> {
     if matches!(transaction, 0 | 0x80) {
         let state = session.get(transaction, (7, 0x84), &[0, 0], 2)?;
         let value = session.get(transaction + 1, READ_BATTERY, &[0, 0], 2)?;
@@ -127,6 +137,7 @@ impl Sleep {
 pub struct LowBattery {
     pub read: u8,
     pub write: u8,
+    pub padded: bool,
 }
 
 impl LowBattery {
@@ -134,11 +145,22 @@ impl LowBattery {
     const WRITE: Opcode = (7, 0x01);
 
     pub fn read(self, session: &mut Session) -> Reply<u8> {
+        if self.padded {
+            let d = session.get(self.read, Self::READ, &[0; 2], 2)?;
+            if d[1] != 0 || d[0] < 12 {
+                return Err(Fault::Refused);
+            }
+            return Ok(d[0]);
+        }
         Ok(session.get(self.read, Self::READ, &[0], 1)?[0])
     }
 
     pub fn write(self, level: u8, session: &mut Session) -> Reply<()> {
-        session.set(self.write, Self::WRITE, &[level])?;
+        session.set(
+            self.write,
+            Self::WRITE,
+            &[level, 0][..if self.padded { 2 } else { 1 }],
+        )?;
         confirm(&level, || self.read(session))
     }
 }

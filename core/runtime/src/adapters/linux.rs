@@ -53,7 +53,13 @@ fn usb_device(dir: &Path) -> Option<UsbDescription> {
     // Nazwa węzła USB (np. 1-3.2) odróżnia gniazda, a w przeciwieństwie
     // do hidrawN nie zmienia się po ponownym podłączeniu do tego portu.
     let port = dir.file_name()?.to_str()?;
-    let digest = Sha256::digest(format!("usb:{vid:04x}:{pid:04x}:{port}:{serial}"));
+    // G510 enumerates in audio mode on the same physical port.
+    let model = if (vid, pid) == (0x046d, 0xc22e) {
+        0xc22d
+    } else {
+        pid
+    };
+    let digest = Sha256::digest(format!("usb:{vid:04x}:{model:04x}:{port}:{serial}"));
     let id = format!(
         "{:032x}",
         u128::from_be_bytes(digest[..16].try_into().ok()?)
@@ -87,7 +93,7 @@ pub fn usb_instances() -> Vec<UsbInstance> {
 }
 
 /// Katalog urządzenia w sysfs. Jego nazwa to gniazdo, np. `1-3.2`.
-pub(crate) fn usb_node(instance: &str) -> Option<std::path::PathBuf> {
+pub fn usb_node(instance: &str) -> Option<std::path::PathBuf> {
     fs::read_dir("/sys/bus/usb/devices")
         .ok()?
         .filter_map(|entry| Some(entry.ok()?.path()))

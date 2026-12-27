@@ -1,9 +1,9 @@
 {
-  "corsair.link.hub": "Włącz efekt lub odczytaj układ w zakładce LINK. Sterowanie RGB wymaga trybu programu. NGineHub nie wysyła ustawień pompy ani wentylatorów.",
+  "corsair.link.hub": "Najpierw odczytaj moduły na karcie LINK. Tryb programu może zmienić działanie chłodzenia. Zamknij inne regulatory obrotów.",
   "corsair.link.lcd": "Włączony układ ScreenNGine ma pierwszeństwo przed treścią LINK. W pozostałych przypadkach wybierz efekt RGB dla LCD i treść na karcie LINK. Efekt urządzenia przywraca ekran pompy.",
   "corsair.link.probe": "Odczytaj układ",
   "corsair.link.probing": "Odczytywanie…",
-  "corsair.link.probe_hint": "Odczyt na chwilę przełącza hub w tryb programu. Przy aktywnym RGB pokazujemy bieżący układ. Po przepięciu modułów wyłącz efekt i ponów odczyt.",
+  "corsair.link.probe_hint": "Odczyt włączy tryb programu i zezwoli na RGB tej sztuki do rozłączenia lub zamknięcia NGineHub. Może to wpłynąć na pracę pompy i wentylatorów. Zamknij inne regulatory obrotów.",
   "corsair.link.summary": "Firmware {} · {} LED · {}% jasności maks.",
   "corsair.link.unknown": "Nieznany moduł LINK {:02X}/{:02X} na pozycji {}. Wstrzymano RGB, aby kolory nie przesunęły się na kolejne urządzenia.",
   "corsair.link.empty": "Brak obsługiwanych modułów RGB.",

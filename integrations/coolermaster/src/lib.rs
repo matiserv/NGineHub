@@ -23,6 +23,7 @@ const DEVICES: Hardware = Hardware {
 };
 
 pub const INTEGRATION: Integration = Integration {
+    catalogue,
     id: "coolermaster",
     name: "CoolNGine",
     vendor: "Cooler Master",

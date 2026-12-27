@@ -1,5 +1,10 @@
 {
-  "via.summary": "Tastaturen mit QMK, VIA und Vial: Beleuchtung mit Speicherung in der Tastatur und gemeinsame Lichteffekte. Bei Vial lassen sich auch die Tasten ändern.",
+  "via.summary": "Einstellungen für QMK, VIA, Vial und ausgewählte magnetische Tastaturen. Die verfügbaren Funktionen hängen von Modell, Firmware und Layoutdefinition ab.",
+  "via.socd.first": "Erste Taste",
+  "via.socd.second": "Zweite Taste",
+  "via.socd.last": "Zuletzt gedrückt",
+  "via.socd.cancel": "Beide aufheben",
+  "via.aula.custom": "Wähle Effekt 20 für eigene Tastenfarben. Die Nummern der Matrixpositionen bleiben bei der Neubelegung erhalten.",
   "via.key.transparent": "Wie auf der Ebene darunter",
   "via.key.hold_1": "Ebene 1 beim Halten",
   "via.key.hold_2": "Ebene 2 beim Halten",

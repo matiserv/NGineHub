@@ -3,7 +3,7 @@
 use super::*;
 use ngine_core::{
     adapters::container_id,
-    audio::endpoints::{self, Change, Level, Target},
+    audio::endpoints::{self, Change, Control, Level, Target},
 };
 use std::time::Duration;
 
@@ -11,7 +11,9 @@ use std::time::Duration;
 pub(super) struct Panel {
     rows: Vec<(String, Level)>,
     pending: Option<(Target, Change)>,
+    inspect: Option<Target>,
     error: bool,
+    read_error: bool,
     polling: bool,
 }
 
@@ -31,7 +33,7 @@ impl Sound {
             let mut generation = None;
             let mut physical = vec![];
             loop {
-                let Ok(Some((change, inventory))) = view.update(cx, |v, cx| {
+                let Ok(Some((change, inventory, inspect))) = view.update(cx, |v, cx| {
                     if v.tab != Tab::Windows {
                         v.windows.polling = false;
                         v.windows.pending = None;
@@ -41,7 +43,11 @@ impl Sound {
                         .try_global::<Inventory>()
                         .filter(|i| generation != Some(i.generation))
                         .cloned();
-                    Some((v.windows.pending.take(), inventory))
+                    Some((
+                        v.windows.pending.take(),
+                        inventory,
+                        v.windows.inspect.clone(),
+                    ))
                 }) else {
                     break;
                 };
@@ -70,17 +76,20 @@ impl Sound {
                         })
                         .await;
                 }
+                let writing = change.is_some();
                 let levels = cx
-                    .background_spawn(async move { endpoints::query(change) })
+                    .background_spawn(async move { endpoints::query(change, inspect.as_ref()) })
                     .await;
                 if view
                     .update(cx, |v, cx| {
                         match levels {
                             Err(_) => {
-                                v.windows.error = true;
+                                v.windows.error = writing;
+                                v.windows.read_error = !writing;
                                 v.windows.rows.clear();
                             }
                             Ok(rows) => {
+                                v.windows.read_error = false;
                                 v.windows.rows = rows
                                     .into_iter()
                                     .map(|level| {
@@ -113,7 +122,7 @@ impl Sound {
 
     pub(super) fn endpoints(&self, cx: &mut Context<Self>) -> gpui::Div {
         let mut page = panel_page().child(heading(t!("ports.audio"), t!("ports.help")));
-        if self.windows.error {
+        if self.windows.error || self.windows.read_error {
             page = page.child(warning(t!("ports.error")));
         }
         if self.windows.rows.is_empty() {
@@ -195,6 +204,63 @@ impl Sound {
                 );
             if let Some(peak) = level.peak {
                 panel = panel.child(meter(20. * peak.max(0.001).log10(), GOOD));
+            }
+            if !level.endpoint.input && level.endpoint.container.is_some() {
+                let target = level.endpoint.clone();
+                let open = self.windows.inspect.as_ref() == Some(&target);
+                panel = panel.child(button(
+                    format!("monitor/{i}"),
+                    if open {
+                        t!("ports.hide_monitor")
+                    } else {
+                        t!("ports.monitor")
+                    },
+                    enabled,
+                    cx,
+                    move |v: &mut Self, cx| {
+                        v.windows.inspect = (!open).then(|| target.clone());
+                        cx.notify()
+                    },
+                ));
+                if open {
+                    if let Some(path) = level.monitor {
+                        let mut controls = row().gap_2().flex_wrap();
+                        if let Some(db) = path.level {
+                            controls = controls
+                                .child(button(
+                                    format!("mon-less/{i}"),
+                                    "−",
+                                    enabled,
+                                    cx,
+                                    action(Change::Monitor(path, Control::Level(false))),
+                                ))
+                                .child(format!("{db:.2} dB"))
+                                .child(button(
+                                    format!("mon-more/{i}"),
+                                    "+",
+                                    enabled,
+                                    cx,
+                                    action(Change::Monitor(path, Control::Level(true))),
+                                ));
+                        }
+                        if let Some(muted) = path.muted {
+                            controls = controls.child(button(
+                                format!("mon-mute/{i}"),
+                                if muted {
+                                    t!("ports.unmute")
+                                } else {
+                                    t!("ports.mute")
+                                },
+                                enabled,
+                                cx,
+                                action(Change::Monitor(path, Control::Mute(!muted))),
+                            ));
+                        }
+                        panel = panel.child(controls);
+                    } else {
+                        panel = panel.child(hint(t!("ports.no_monitor")));
+                    }
+                }
             }
             page = page.child(panel);
         }

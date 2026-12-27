@@ -94,6 +94,16 @@ impl Connection for EngineConnection {
         if changed.is_empty() {
             return Ok(after.clone());
         }
+        if let (Some(_), Some(profile), ngine_core::device::Identity::Own(source)) =
+            (self.model.apex_pid(), before.profiles, &before.identity)
+        {
+            return self.perform(Action::ApexLive {
+                bank: profile.active,
+                source: source.clone(),
+                wanted: Values::of(after),
+                changed,
+            });
+        }
         self.perform(Action::Write {
             wanted: Values::of(after),
             changed,

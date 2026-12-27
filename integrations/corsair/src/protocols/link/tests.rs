@@ -8,6 +8,7 @@ pub(super) struct Fake {
     pub sent: Rc<RefCell<Vec<Vec<u8>>>>,
     pub features: Rc<RefCell<Vec<Vec<u8>>>>,
     pub replies: VecDeque<Vec<u8>>,
+    pub stale: VecDeque<Vec<u8>>,
 }
 
 impl Port for Fake {
@@ -20,8 +21,17 @@ impl Port for Fake {
         Ok(())
     }
     fn receive(&mut self, wait: Duration) -> Result<Option<Vec<u8>>, Error> {
-        assert_eq!(wait, TIMEOUT);
-        Ok(self.replies.pop_front().filter(|data| !data.is_empty()))
+        if wait.is_zero() {
+            return Ok(self.stale.pop_front());
+        }
+        assert!(wait <= TIMEOUT);
+        let Some(mut data) = self.replies.pop_front().filter(|data| !data.is_empty()) else {
+            return Ok(None);
+        };
+        if data.len() == SIZE && data[..3] == [0, 0, 0] {
+            data[..3].copy_from_slice(&self.sent.borrow().last().unwrap()[1..4]);
+        }
+        Ok(Some(data))
     }
     fn send_feature(&mut self, number: u8, data: &[u8]) -> Result<(), Error> {
         self.features
@@ -65,7 +75,9 @@ fn list(kinds: &[(u8, u8)], serial: &[u8]) -> Vec<u8> {
 }
 
 fn script(mut inventory: Vec<u8>) -> Fake {
-    let mut replies = VecDeque::from([fw(4, 1), ack(), ack(), ack()]);
+    let mut mode = ack();
+    mode[4] = 1;
+    let mut replies = VecDeque::from([fw(4, 1), mode, ack(), ack(), ack()]);
     if inventory.len() > SIZE {
         let mut tail = vec![0, 1, 8, 0];
         tail.extend(inventory.split_off(SIZE));
@@ -86,6 +98,32 @@ fn script(mut inventory: Vec<u8>) -> Fake {
 
 fn parse(data: &[u8]) -> Scan {
     Layout::parse(Firmware::parse(&fw(4, 1))?, data)
+}
+#[test]
+fn shared_hub_is_never_taken_from_another_cooling_owner() {
+    let mut port = script(list(&[(1, 0)], b"F"));
+    port.replies[1][4] = 2;
+    let sent = port.sent.clone();
+    assert!(Hub::start(port, lease(), || false).is_err());
+    assert_eq!(sent.borrow().len(), 2);
+    assert!(sent.borrow().iter().all(|p| p[3] == 2));
+}
+#[test]
+fn delayed_foreign_ack_never_settles_our_release() {
+    let mut port = script(list(&[(10, 0), (1, 0)], b"F"));
+    port.stale.push_back(vec![99; SIZE]);
+    let mut hub = Hub::start(port, lease(), || false).unwrap();
+    assert_eq!(hub.layout.len(), 34);
+    assert!(hub.port.stale.is_empty());
+    let mut foreign = ack();
+    foreign[..3].copy_from_slice(&[0, 1, 6]);
+    let mut refused = ack();
+    refused[..4].copy_from_slice(&[0, 1, 1, 5]);
+    hub.port.replies.push_front(refused);
+    hub.port.replies.push_front(foreign);
+    assert_eq!(hub.release(), Err(Error::NotConfirmed));
+    assert!(hub.debt.is_owed());
+    hub.release().unwrap();
 }
 
 #[test]
@@ -156,7 +194,7 @@ fn match_firmware_slots_and_uniform_brightness_limit() {
         } else {
             let layout = layout.unwrap();
             assert_eq!(layout.modules[12].port, 2);
-            assert_eq!(layout.brightness, 50);
+            assert_eq!(layout.brightness, 33);
         }
     }
     let layout = parse(&list(&[(2, 0); 8], b"F")).unwrap();
@@ -185,6 +223,7 @@ fn multi_report_inventory_color_chunks_and_single_release() {
         headers,
         [
             [2, 0x13],
+            [2, 3],
             [1, 3],
             [5, 1],
             [0x0d, 1],
@@ -202,15 +241,15 @@ fn multi_report_inventory_color_chunks_and_single_release() {
             [1, 3],
         ]
     );
-    assert_eq!(&sent[1][3..7], &[1, 3, 0, 2]);
-    assert_eq!(&sent[3][3..6], &[13, 1, 0x36]);
-    assert_eq!(&sent[8][3..6], &[13, 0, 0x22]);
-    let payload: Vec<_> = sent[9..14]
+    assert_eq!(&sent[2][3..7], &[1, 3, 0, 2]);
+    assert_eq!(&sent[4][3..6], &[13, 1, 0x36]);
+    assert_eq!(&sent[9][3..6], &[13, 0, 0x22]);
+    let payload: Vec<_> = sent[10..15]
         .iter()
         .flat_map(|r| r[5..].iter().copied())
         .collect();
     assert_eq!(&payload[..6], &[0x92, 9, 0, 0, 0x12, 0]);
-    assert_eq!(&payload[6..2454], [25, 30, 35].repeat(816));
+    assert_eq!(&payload[6..2454], [16, 19, 23].repeat(816));
     assert!(payload[2454..].iter().all(|v| *v == 0));
     assert_eq!(&sent.last().unwrap()[3..7], &[1, 3, 0, 1]);
 }
@@ -240,9 +279,15 @@ fn malformed_inventory_and_unknown_variants_never_shift_following_fans() {
 
 #[test]
 fn error_including_lost_mode_ack_restores_hardware() {
-    for step in [1, 3, 4, 7, 8] {
+    for step in [2, 4, 5, 8, 9] {
         let mut port = script(list(&[(15, 0)], b"F"));
-        port.replies[step] = if step == 1 { vec![] } else { vec![5; SIZE] };
+        port.replies[step] = if step == 2 {
+            vec![]
+        } else {
+            let mut e = ack();
+            e[3] = 5;
+            e
+        };
         let copy = port.clone();
         let result = Hub::start(port, lease(), || false).and_then(|mut hub| {
             hub.send(&Frame {

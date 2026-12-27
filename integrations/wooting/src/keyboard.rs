@@ -64,13 +64,26 @@ fn blocked() -> bool {
 }
 
 impl Connection for Keyboard {
-    fn read(&self) -> Result<Settings, Error> {
-        self.talk(|port, _| read(port))
+    fn can_preview_travel(&self) -> bool {
+        self.0.vid == 0x31e3
     }
 
-    /// Reszta ustawień zostaje w Wootility, więc nie ma czego zapisywać.
-    fn write(&self, _: &Settings, _: &Settings) -> Result<Settings, Error> {
-        self.read()
+    fn preview_travel(&self, key: u16) -> Result<Box<dyn ngine_core::device::KeyTravel>, Error> {
+        if blocked() {
+            return Err(Error::Unavailable);
+        }
+        crate::analog::open(&self.0, key)
+    }
+
+    fn read(&self) -> Result<Settings, Error> {
+        self.talk(|port, _| self.settings(port))
+    }
+
+    fn write(&self, before: &Settings, after: &Settings) -> Result<Settings, Error> {
+        self.talk(|port, _| {
+            crate::analog::write(port, self.0.pid, before, after)?;
+            self.settings(port)?.confirm(before, after)
+        })
     }
 
     fn select_profile(&self, number: u8) -> Result<Settings, Error> {
@@ -80,9 +93,23 @@ impl Connection for Keyboard {
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
                     .insert(self.0.id.clone());
+                ngine_core::lights::watch::changed();
             }
             select(port, number, is_live)?;
-            read(port)
+            self.settings(port)
+        })
+    }
+}
+
+impl Keyboard {
+    fn settings(&self, port: &mut dyn Port) -> Result<Settings, Error> {
+        let current = read(port)?;
+        let Some(slot) = current.profiles.map(|p| p.active - 1) else {
+            return Ok(current);
+        };
+        Ok(match crate::analog::Profile::read(port, self.0.pid, slot) {
+            Ok(profile) => profile.describe(current),
+            Err(_) => current,
         })
     }
 }
@@ -126,6 +153,9 @@ struct Live<P: Port> {
 }
 
 impl<P: Port> Output for Live<P> {
+    fn refresh_at(&self) -> Option<std::time::Instant> {
+        self.refresh().then(std::time::Instant::now)
+    }
     fn refresh(&self) -> bool {
         REPAINT
             .lock()
@@ -265,6 +295,20 @@ mod tests {
         keyboard.sent();
         lights.release().unwrap();
         assert_eq!(keyboard.sent(), [32]);
+    }
+
+    #[test]
+    fn a_legacy_profile_change_wakes_and_requests_one_new_frame() {
+        let keyboard = fake(Wire::Legacy { full: false });
+        let mut lights = live(&keyboard, "v1-repaint", || false);
+        REPAINT.lock().unwrap().insert("v1-repaint".into());
+        assert!(
+            lights
+                .refresh_at()
+                .is_some_and(|t| t <= std::time::Instant::now())
+        );
+        lights.send(&frame()).unwrap();
+        assert!(lights.refresh_at().is_none());
     }
 
     #[test]

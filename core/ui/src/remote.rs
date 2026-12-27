@@ -2,13 +2,18 @@
 //! Tutaj też hub odpowiada innym programom.
 
 use std::{
-    sync::mpsc::{SyncSender, sync_channel},
-    time::Duration,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc::{SyncSender, sync_channel},
+    },
+    time::{Duration, Instant},
 };
 
 use gpui::App;
 use ngine_core::{
-    api::{Access, Call, PORT, Pairing, Programs, Refusal, RgbChange, Server},
+    alerts::Light,
+    api::{Access, Call, PORT, Pairing, Program, Programs, Refusal, RgbChange, Server},
     desk::{SyncMode, SyncProfile},
     scenes::Scenes,
     t,
@@ -19,7 +24,29 @@ use crate::{Inventory, Navigation, status, toast};
 
 const PATIENCE: Duration = Duration::from_secs(3);
 
-type Asked = (Call, SyncSender<Result<Value, Refusal>>);
+struct Asked {
+    call: Call,
+    reply: SyncSender<Result<Value, Refusal>>,
+    epoch: u64,
+    grant: Program,
+    deadline: Instant,
+    taken: Arc<AtomicBool>,
+}
+
+impl Asked {
+    /// Only the UI thread may commit. A timed-out caller can atomically
+    /// withdraw a pending request, never one already being applied.
+    fn begin(&self, epoch: u64, programs: &Programs) -> bool {
+        if matches!(self.call, Call::SessionLighting { change: None, .. }) {
+            return true; // Releasing an owner's own lease must survive shutdown.
+        }
+        epoch == self.epoch
+            && programs.enabled
+            && Instant::now() < self.deadline
+            && programs.list.contains(&self.grant)
+            && !self.taken.swap(true, Ordering::AcqRel)
+    }
+}
 
 pub(crate) struct Remote {
     scenes: Scenes,
@@ -34,7 +61,10 @@ pub(crate) struct Remote {
     arrivals: async_channel::Sender<()>,
     /// Tylko ostatnia udana zmiana może uruchomić powrót.
     turn: u64,
+    epoch: u64,
+    pending_rule: Option<(Light, u16, u32)>,
     lighting_lease: Option<(usize, u64)>,
+    lighting_program: Option<String>,
     told: Value,
     isolated: bool,
 }
@@ -54,7 +84,10 @@ pub(crate) fn monitor(isolated: bool, cx: &mut App) {
         questions,
         arrivals,
         turn: 0,
+        epoch: 0,
+        pending_rule: None,
         lighting_lease: None,
+        lighting_program: None,
         told: Value::Null,
         isolated,
     });
@@ -66,9 +99,24 @@ pub(crate) fn monitor(isolated: bool, cx: &mut App) {
     cx.observe_global::<Inventory>(tell).detach();
     cx.observe_global::<status::Status>(tell).detach();
     cx.spawn(async move |cx| {
-        while let Ok((call, reply)) = asked.recv().await {
-            let answer = cx.update(|cx| answer(call, cx));
-            let _ = reply.send(answer);
+        while let Ok(request) = asked.recv().await {
+            cx.update(|cx| {
+                let remote = cx.global::<Remote>();
+                if !request.begin(remote.epoch, &remote.programs) {
+                    let _ = request.reply.send(Err(Refusal::Busy));
+                } else if matches!(request.call, Call::GameProfiles) {
+                    let reports = cx.global::<Inventory>().reports.clone();
+                    cx.background_executor()
+                        .spawn(async move {
+                            let profiles =
+                                crate::game_profiles::summary(&reports).map_err(|_| Refusal::Busy);
+                            let _ = request.reply.send(profiles);
+                        })
+                        .detach();
+                } else {
+                    let _ = request.reply.send(answer(request.call, request.grant, cx));
+                }
+            });
         }
     })
     .detach();
@@ -84,17 +132,32 @@ pub(crate) fn monitor(isolated: bool, cx: &mut App) {
 fn restart(cx: &mut App) {
     let remote = cx.global_mut::<Remote>();
     remote.server = None;
+    remote.epoch = remote.epoch.wrapping_add(1);
     remote.failed = false;
     if !remote.programs.enabled {
         return;
     }
     let questions = remote.questions.clone();
-    let handler = move |call| {
+    let epoch = remote.epoch;
+    let handler = move |call: Call, grant: Program| {
         let (reply, answer) = sync_channel(1);
+        let taken = Arc::new(AtomicBool::new(false));
+        let read_only = matches!(call, Call::GameProfiles);
         questions
-            .try_send((call, reply))
+            .try_send(Asked {
+                call,
+                reply,
+                epoch,
+                grant,
+                deadline: Instant::now() + PATIENCE,
+                taken: taken.clone(),
+            })
             .map_err(|_| Refusal::Busy)?;
-        answer.recv_timeout(PATIENCE).map_err(|_| Refusal::Busy)?
+        match answer.recv_timeout(PATIENCE) {
+            Ok(result) => result,
+            Err(_) if !taken.swap(true, Ordering::AcqRel) || read_only => Err(Refusal::Busy),
+            Err(_) => answer.recv().map_err(|_| Refusal::Busy)?,
+        }
     };
     let arrivals = remote.arrivals.clone();
     let asked = move || {
@@ -102,7 +165,7 @@ fn restart(cx: &mut App) {
     };
     // Podgląd nie może zająć portu prawdziwego huba.
     let port = if remote.isolated { 0 } else { PORT };
-    let server = Server::start(
+    let server = Server::start_guarded(
         remote.programs.clone(),
         port,
         Box::new(handler),
@@ -184,6 +247,8 @@ pub(crate) fn remove(id: u32, cx: &mut App) -> bool {
             programs
         }
     };
+    // Keep the revocation in force in this process even when storage fails.
+    cx.global_mut::<Remote>().programs = programs.clone();
     keep(programs, cx)
 }
 
@@ -197,7 +262,11 @@ fn announce(cx: &mut App) {
     let waiting = remote.server.as_ref().map(Server::waiting);
     if let Some(pairing) = waiting.unwrap_or_default().last() {
         let nav = cx.global::<Navigation>().clone();
-        let text = t!("remote.asks", pairing.name, pairing.code);
+        let text = format!(
+            "{} · {}",
+            t!("remote.asks", pairing.name, pairing.code),
+            crate::preferences::access_name(pairing.access)
+        );
         if let Err(error) = toast::show("NGineHub", &text, true, move || nav.settings()) {
             ngine_core::trace::error("toast", error);
         }
@@ -294,7 +363,7 @@ pub(crate) fn rgb_applied(profile: &SyncProfile, cx: &App) {
     }
 }
 
-fn answer(call: Call, cx: &mut App) -> Result<Value, Refusal> {
+fn answer(call: Call, grant: Program, cx: &mut App) -> Result<Value, Refusal> {
     match call {
         Call::Devices => Ok(devices(cx)),
         Call::Batteries => {
@@ -309,7 +378,7 @@ fn answer(call: Call, cx: &mut App) -> Result<Value, Refusal> {
                 .collect::<Vec<_>>();
             Ok(json!({"batteries":list}))
         }
-        Call::GameProfiles => Ok(crate::game_profiles::summary()),
+        Call::GameProfiles => Err(Refusal::Busy), // Handled on the background executor.
         Call::SessionLighting { owner, change } => {
             if let Some(mut edit) = change {
                 if !ngine_core::api::owns_lighting(owner) {
@@ -321,6 +390,7 @@ fn answer(call: Call, cx: &mut App) -> Result<Value, Refusal> {
                 let result = change_lighting(edit, true, cx)?;
                 let remote = cx.global_mut::<Remote>();
                 remote.lighting_lease = Some((owner, remote.turn));
+                remote.lighting_program = Some(grant.name);
                 Ok(result)
             } else {
                 let remote = cx.global_mut::<Remote>();
@@ -328,7 +398,12 @@ fn answer(call: Call, cx: &mut App) -> Result<Value, Refusal> {
                     && id == owner
                 {
                     remote.lighting_lease = None;
+                    remote.lighting_program = None;
+                    let deferred = remote.pending_rule.take();
                     go_back(turn, cx);
+                    if let Some((light, seconds, rule)) = deferred {
+                        status::rule_lighting(light, seconds, rule, cx);
+                    }
                 }
                 Ok(json!({}))
             }
@@ -416,6 +491,30 @@ pub(crate) fn edit_scenes(
     true
 }
 
+pub(crate) fn lighting_program(cx: &App) -> Option<String> {
+    cx.try_global::<Remote>()?.lighting_program.clone()
+}
+
+pub(crate) fn defer_rule(light: Light, seconds: u16, rule: u32, cx: &mut App) -> bool {
+    let remote = cx.global_mut::<Remote>();
+    if remote.lighting_lease.is_none() {
+        return false;
+    }
+    remote.pending_rule = Some((light, seconds, rule));
+    true
+}
+
+pub(crate) fn user_scene(id: u32, cx: &mut App) -> Result<SyncProfile, Refusal> {
+    let remote = cx.global_mut::<Remote>();
+    if let Some((owner, turn)) = remote.lighting_lease.take() {
+        remote.lighting_program = None;
+        remote.pending_rule = None;
+        ngine_core::api::preempt_lighting(owner);
+        go_back(turn, cx);
+    }
+    use_scene(id, 0, cx)
+}
+
 pub(crate) fn use_scene(id: u32, seconds: u16, cx: &mut App) -> Result<SyncProfile, Refusal> {
     let scenes = scenes(cx);
     let wanted = scenes.find(id).ok_or(Refusal::NotFound)?.profile;
@@ -501,6 +600,42 @@ fn apply(cx: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pending_commands_need_an_unexpired_live_grant_in_the_same_server_generation() {
+        let programs:Programs=serde_json::from_value(json!({"enabled":true,"list":[{"id":7,"name":"Panel","access":"control","hash":"original"}]})).unwrap();
+        let revoked = Programs {
+            enabled: true,
+            ..Default::default()
+        };
+        let make = || Asked {
+            call: Call::ChangeRgb(RgbChange::default()),
+            reply: sync_channel(1).0,
+            grant: programs.list[0].clone(),
+            epoch: 4,
+            deadline: Instant::now() + PATIENCE,
+            taken: Arc::default(),
+        };
+        assert!(!make().begin(5, &programs));
+        assert!(!make().begin(4, &revoked));
+        let mut expired = make();
+        expired.deadline = Instant::now();
+        assert!(!expired.begin(4, &programs));
+        let timed_out = make();
+        timed_out.taken.store(true, Ordering::Release);
+        assert!(!timed_out.begin(4, &programs));
+        let pending = make();
+        assert!(pending.begin(4, &programs));
+        assert!(!pending.begin(4, &programs));
+        let release = Asked {
+            call: Call::SessionLighting {
+                owner: 7,
+                change: None,
+            },
+            ..expired
+        };
+        assert!(release.begin(5, &revoked));
+    }
 
     #[test]
     fn effect_names_for_programs_are_unique_and_plain() {

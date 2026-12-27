@@ -1,6 +1,7 @@
 //! Edytor i cykl życia wspólnej usługi przypisań. Integracja udostępnia
 //! identyfikatory USB. Ta sama usługa działa bez otwartej karty urządzenia.
 mod editor;
+pub(crate) use editor::recorder::{register_focus, virtual_key};
 pub(crate) use editor::recording;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -69,6 +70,9 @@ struct Runtime {
     paused: bool,
     pending_resume: bool,
     conflicts: [bool; 2],
+    // Informacja przy wyborze trybu korzysta z ostatniego skanu. Zapis
+    // ponownie sprawdza bieżące pliki, bez czytania ich przy renderowaniu.
+    enabled: Vec<(Device, bool)>,
 }
 
 impl Runtime {
@@ -90,6 +94,7 @@ fn configured(cx: &App) -> Vec<(Device, Deck)> {
     cx.global::<Inventory>()
         .reports
         .iter()
+        .filter(|r| crate::login::allows(r.entry.id))
         .filter_map(device)
         .filter_map(|d| d.load().ok().filter(|deck| deck.enabled).map(|p| (d, p)))
         .collect()
@@ -105,6 +110,10 @@ fn refresh(cx: &mut App, resume: bool) {
         load_general(cx);
     }
     let mut devices = configured(cx);
+    cx.global_mut::<Runtime>().enabled = devices
+        .iter()
+        .map(|(device, deck)| (device.clone(), deck.replace))
+        .collect();
     if crate::in_hub(cx) {
         let providers: Vec<_> = cx
             .global::<Inventory>()
@@ -211,7 +220,23 @@ pub(crate) fn draft(device: &Device, cx: &mut App) -> AnyView {
     view
 }
 
-pub fn mount(
+/// A synthetic source for the isolated preview binary. Empty identity keeps
+/// the editor offline, with no writes, input registration or background service.
+pub fn preview(
+    entry: &'static Integration,
+    kind: DeviceKind,
+    cx: &mut App,
+) -> crate::panel::PanelView {
+    assert!(cx.has_global::<crate::host::Preview>());
+    let state = Device {
+        provider: entry.id.to_owned(),
+        instance: String::new(),
+        mouse: kind == DeviceKind::Mouse,
+    };
+    crate::panel::PanelView::from_view(manager::mount(state, cx))
+}
+
+pub(crate) fn mount(
     entry: &'static Integration,
     kind: Option<DeviceKind>,
     selected: Option<String>,
@@ -232,7 +257,7 @@ pub fn mount(
                 selected,
                 expanded: true,
                 views: Vec::new(),
-                current: 0,
+                current: None,
             };
             cx.observe_global::<Inventory>(Group::update).detach();
             group.update(cx);
@@ -248,7 +273,16 @@ struct Group {
     selected: Option<String>,
     expanded: bool,
     views: Vec<(Device, String, AnyView)>,
-    current: usize,
+    current: Option<Device>,
+}
+
+// Widok wybiera egzemplarz, nigdy indeks z poprzedniego skanu.
+// Odłączenie nie może otworzyć sąsiedniego urządzenia w trakcie edycji.
+fn active<T>(views: &[(Device, String, T)], current: Option<&Device>) -> Option<usize> {
+    match current {
+        Some(wanted) => views.iter().position(|(id, _, _)| id == wanted),
+        None => (!views.is_empty()).then_some(0),
+    }
 }
 
 impl Group {
@@ -257,11 +291,30 @@ impl Group {
         if !inventory.scanned || inventory.scanning {
             return;
         }
+        let directory = crate::device_items(cx);
         let mut devices: Vec<_> = inventory
             .reports
             .iter()
             .filter(|r| r.entry.id == self.entry.id && self.kind.is_none_or(|k| r.device.kind == k))
-            .filter_map(|r| Some((device(r)?, r.device.name.clone())))
+            .filter_map(|r| {
+                let id = device(r)?;
+                let item = directory.iter().find(|item| {
+                    item.connected && item.matches(r.entry.id, Some(&id.instance), r.device.kind)
+                });
+                let title = match item {
+                    Some(entry)
+                        if entry
+                            .functions
+                            .iter()
+                            .any(|other| other.device.kind != r.device.kind) =>
+                    {
+                        format!("{} · {}", entry.name, r.device.kind.label())
+                    }
+                    Some(entry) => entry.name.clone(),
+                    None => r.device.name.clone(),
+                };
+                Some((id, title))
+            })
             .filter(|(d, _)| self.selected.as_ref().is_none_or(|id| id == &d.instance))
             .collect();
         // Tworzenie profilu do przeniesienia na inny komputer jest możliwe
@@ -284,7 +337,14 @@ impl Group {
                 }
             }
         }
-        let selected = self.views.get(self.current).map(|(d, _, _)| d.clone());
+        let mut ids = Vec::new();
+        devices.retain(|(id, _)| {
+            if ids.contains(id) {
+                return false;
+            }
+            ids.push(id.clone());
+            true
+        });
         self.views = devices
             .into_iter()
             .map(|(d, title)| {
@@ -292,26 +352,29 @@ impl Group {
                 (d, title, view)
             })
             .collect();
-        self.current = self
-            .views
-            .iter()
-            .position(|(d, _, _)| Some(d) == selected.as_ref())
-            .unwrap_or(0);
+        if self.current.is_none() {
+            self.current = self.views.first().map(|(id, _, _)| id.clone());
+        }
         cx.notify();
     }
 }
 
 impl Render for Group {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let Some((_, _, view)) = self.views.get(self.current) else {
+        if self.views.is_empty() {
             return div().child(hint(t!("profiles.missing")));
-        };
+        }
+        let current = active(&self.views, self.current.as_ref());
+        if self.selected.is_some() && self.views.len() == 1 && current == Some(0) {
+            return column().min_w_0().child(self.views[0].2.clone());
+        }
         let devices = row()
             .gap_2()
             .flex_wrap()
-            .children(self.views.iter().enumerate().map(|(i, (_, name, _))| {
-                let open = self.current == i && self.expanded;
-                let label = if self.current == i {
+            .children(self.views.iter().enumerate().map(|(i, (id, name, _))| {
+                let id = id.clone();
+                let open = current == Some(i) && self.expanded;
+                let label = if current == Some(i) {
                     format!("{name}  {}", if open { "▴" } else { "▾" })
                 } else {
                     name.clone()
@@ -322,8 +385,11 @@ impl Render for Group {
                     open,
                     cx,
                     move |group, cx| {
-                        group.expanded = !group.expanded || group.current != i;
-                        group.current = i;
+                        if active(&group.views, Some(&id)).is_none() {
+                            return;
+                        }
+                        group.expanded = !group.expanded || group.current.as_ref() != Some(&id);
+                        group.current = Some(id.clone());
                         cx.notify();
                     },
                 )
@@ -338,13 +404,40 @@ impl Render for Group {
                     .child(card_title(t!("profiles.title")))
                     .child(devices),
             )
-            .when(self.expanded, |v| v.child(view.clone()))
+            .when(self.expanded, |v| match current {
+                Some(index) => v.child(self.views[index].2.clone()),
+                None => v.child(hint(t!("profiles.missing"))),
+            })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scan_keeps_the_physical_device_or_waits_for_its_return() {
+        let target = Device {
+            provider: "test".into(),
+            instance: "a".into(),
+            mouse: true,
+        };
+        let twin = Device {
+            instance: "b".into(),
+            ..target.clone()
+        };
+        let keyboard = Device {
+            mouse: false,
+            ..target.clone()
+        };
+        let mut views = vec![(twin, "Same".into(), ()), (keyboard, "Same".into(), ())];
+        assert_eq!(active(&views, None), Some(0));
+        assert_eq!(active(&views, Some(&target)), None);
+        views.push((target.clone(), "Same".into(), ()));
+        assert_eq!(active(&views, Some(&target)), Some(2));
+        views.reverse();
+        assert_eq!(active(&views, Some(&target)), Some(0));
+    }
 
     #[test]
     fn input_profiles_only_use_physical_usb_nodes() {

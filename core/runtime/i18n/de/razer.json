@@ -1,4 +1,5 @@
 {
+  "razer.grid": "Vor dem Bearbeiten gemeinsames RGB pausieren. Beim Speichern einer Farbe wird die gesamte temporäre Matrix gesendet. Unbemalte Felder sind anfangs schwarz. Das Gerät meldet keine Feldfarben.",
   "razer.eq_default": "Standard",
   "razer.eq_game": "Spiel",
   "razer.eq_music": "Musik",
@@ -6,7 +7,6 @@
   "razer.eq_custom": "Benutzerdefiniert",
   "razer.subwoofer": "Subwoofer-Pegel",
   "razer.summary": "Razer-Hardware über USB und zusätzliche Beleuchtung über OpenRGB.",
-  "razer.usb_only": "Gerät erkannt. Keine RGB-Steuerung in OpenRGB 1.1.",
   "razer.openrgb": "Die Beleuchtung erfordert den Direct-Modus. Beende Synapse vor dem Aktivieren von RGB.",
   "razer.fn_row": "F1–F12 als Standard",
   "razer.profile_led": "Profil-LED",
@@ -16,9 +16,9 @@
   "razer.auto_pairing": "Automatische Kopplung",
   "razer.switch_gaming": "Tastenreaktion für Spiele",
   "razer.lid": "Logo auf dem Deckel",
+  "razer.owner": "Gerätezugriff pausiert. Prüfe, ob {} noch läuft.",
   "razer.native": "USB-Steuerung. Synapse vor Gebrauch schließen.",
-  "razer.battery": "Akkustand über USB",
-  "razer.estimate": "Akkustand aus Spannung geschätzt. Beim Laden kann der Wert zu hoch sein.",
+  "razer.estimate": "Wenn der Empfänger keinen Prozentwert liefert, wird der Akkustand anhand der Spannung geschätzt.",
   "razer.direct": "Live-RGB über USB. Synapse und OpenRGB schließen.",
   "razer.unknown": "Nur USB-Erkennung"
 }

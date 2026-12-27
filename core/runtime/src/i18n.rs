@@ -74,6 +74,12 @@ pub fn language() -> Language {
     Language::ALL[selected().load(Ordering::Relaxed) as usize]
 }
 
+/// Keep the screenshot harness entirely independent of saved settings.
+#[cfg(debug_assertions)]
+pub fn preview_language(lang: Language) {
+    selected().store(lang as u8, Ordering::Relaxed);
+}
+
 /// Format liczby widocznej w interfejsie. Dane protokołu, pliki ustawień
 /// i identyfikatory sprzętu używają własnego, stałego formatu.
 pub fn decimal(value: f32, places: usize) -> String {

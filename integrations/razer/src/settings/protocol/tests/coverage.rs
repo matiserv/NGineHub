@@ -1,4 +1,4 @@
-use super::super::{Model, live, profiles::Bank, registers};
+use super::super::{Model, analog, live, probes, profiles::Bank, registers};
 use crate::{catalog, settings::audio};
 use std::collections::BTreeMap;
 
@@ -28,6 +28,20 @@ fn capabilities(m: Model) -> Vec<String> {
     }
     if m.game_mode.is_some() {
         list.push("game mode".into());
+    }
+    if analog::supported(m.pid) {
+        list.push("per-key actuation + rapid trigger (RAM)".into());
+    }
+    if let Some(layout) = super::super::matrix::Layout::for_pid(m.pid) {
+        list.push(format!(
+            "RGB {}×{} (manual, write only)",
+            layout.height, layout.width
+        ));
+    }
+    match m.pid {
+        0x00b8 => list.push("lift-off".into()),
+        0x00c1 => list.push("lift-off + landing (firmware dependent)".into()),
+        _ => {}
     }
     if m.battery.is_some() {
         list.push("battery".into());
@@ -63,12 +77,29 @@ fn catalogue_coverage_matches_the_driver_tables() {
     for model in catalog::MODELS {
         let pid = model.pid;
         let settings = Model::from_pid(pid);
-        let audio = audio::features(pid);
+        let mut audio = audio::features(pid);
         assert_eq!(audio::supports(pid), !audio.is_empty(), "{pid:04X}");
+        // The coverage document includes Windows-only paths on all hosts.
+        if pid == 0x052c && !cfg!(windows) {
+            audio = audio::kraken::features();
+        }
         assert!(audio.is_empty() || settings.is_none(), "{pid:04X}");
         let mut functions = settings.map(capabilities).unwrap_or_default();
         assert_eq!(settings.is_some(), !functions.is_empty(), "{pid:04X}");
         functions.extend(audio.clone());
+        if pid == super::super::turret::PID {
+            functions.push("keyboard + mouse battery and brightness (read only)".into());
+        }
+        if probes::supports(pid) {
+            functions.push("P1 read probe (conditional)".into());
+        }
+        if let Some(capability) = super::super::historic::description(pid) {
+            assert!(functions.is_empty());
+            functions.push(capability.into());
+        }
+        if pid == 0x053e {
+            functions.push("ChatMix input (Windows)".into());
+        }
         if crate::switchblade::supports(pid) {
             functions.push("11 LCD (WinUSB)".into());
         }
@@ -77,6 +108,9 @@ fn catalogue_coverage_matches_the_driver_tables() {
             (true, false, _) => "OpenRGB",
             (false, true, 0x0f2c) => "3 ARGB",
             (false, true, 0x0574) => "6 LED",
+            (false, true, pid) if super::super::live::matrix(pid).is_some() => {
+                "matrix (conditional)"
+            }
             (false, true, _) => "one colour",
             (false, false, _) => "—",
             _ => panic!("duplicate RGB driver for {pid:04X}"),
@@ -89,7 +123,7 @@ fn catalogue_coverage_matches_the_driver_tables() {
                 true,
                 model.shared_rgb,
                 live,
-                settings.is_some(),
+                settings.is_some() || pid == super::super::turret::PID,
                 !audio.is_empty(),
                 detection,
             ]) {
@@ -119,5 +153,5 @@ fn catalogue_coverage_matches_the_driver_tables() {
         doc.trim_end().ends_with(rows.trim_end()),
         "Update docs/razer-coverage.md"
     );
-    assert_eq!(counts["All"], [498, 195, 40, 276, 76, 80]);
+    assert_eq!(counts["All"], [498, 195, 45, 281, 82, 52]);
 }

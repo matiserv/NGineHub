@@ -1,6 +1,7 @@
 //! Wspólny opis ustawień urządzenia. Integracja podaje wartości i zakresy,
 //! a nazwy, kolejność i podział na karty są takie same dla każdej marki.
 
+pub mod balance;
 pub mod history;
 mod names;
 
@@ -53,6 +54,51 @@ impl Topic {
 pub enum SnapPair {
     LeftRight,
     ForwardBack,
+}
+
+/// Independent controls for one magnetic switch. Distances use Unit::Travel.
+/// Only fields implemented by a particular firmware are exposed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum Magnetic {
+    Actuation,
+    Rapid,
+    Press,
+    Release,
+    Continuous,
+    Top,
+    Bottom,
+    Secondary,
+    Dks(u8),
+    Socd,
+}
+
+impl Magnetic {
+    pub fn label(self) -> String {
+        match self {
+            Self::Actuation => t!("device.magnetic.actuation").into(),
+            Self::Rapid => Setting::RapidTrigger.label(),
+            Self::Press => Setting::RapidTriggerPress.label(),
+            Self::Release => Setting::RapidTriggerRelease.label(),
+            Self::Continuous => t!("device.magnetic.continuous").into(),
+            Self::Top => Setting::TopDeadZone.label(),
+            Self::Bottom => Setting::BottomDeadZone.label(),
+            Self::Secondary => t!("device.magnetic.secondary").into(),
+            Self::Dks(n) => format!("DKS {n}"),
+            Self::Socd => "SOCD".into(),
+        }
+    }
+
+    /// Physical HID usage, or 256 + matrix index if no physical legend is known.
+    pub fn key(id: u16) -> String {
+        if let Ok(code) = u8::try_from(id) {
+            let name = key_name(code);
+            if !name.is_empty() && name != "?" {
+                return name.into();
+            }
+            return format!("HID {code:02X}");
+        }
+        t!("device.magnetic.matrix", id - 256)
+    }
 }
 
 /// Przycisk myszy nazwany tak samo w każdej marce.
@@ -148,11 +194,19 @@ pub enum Setting {
     DpiStageVertical(u8),
     DpiStageColour(u8),
     LiftOff,
+    Landing,
+    TrackingDistance,
+    GameIndicator,
+    RestoreProfile,
     AngleSnapping,
     /// Odczyty czujnika w rytmie zapytań komputera.
     MotionSync,
     /// Wygładzanie drgań przy wysokiej czułości.
     RippleControl,
+    SensorAngle,
+    PerformanceMode,
+    CpiDownshift,
+    IndicatorMode(u8),
     SlamClick,
     MotionJitter,
     MaxSensorFps,
@@ -165,6 +219,7 @@ pub enum Setting {
     RapidTrigger,
     RapidTriggerPress,
     RapidTriggerRelease,
+    Magnetic(u16, Magnetic),
     TopDeadZone,
     BottomDeadZone,
     StabilityMode,
@@ -177,15 +232,25 @@ pub enum Setting {
     RandomColour,
     Colour(u8),
     ZoneColour(LightZone),
+    ZonePower(LightZone),
+    ZoneEffect(LightZone),
+    ZoneBrightness(LightZone),
     ReactiveColour,
     PowerOnEffect,
     GameMode,
     LockWindowsKey,
     LockAltTab,
     LockAltF4,
+    MacLayout,
     SnapTap(SnapPair),
+    RapidTap,
     Key(u8),
     FnKey(u8),
+    LayerKey(u8, u8),
+    MatrixKey(u8, u8, u8),
+    MatrixColour(u8, u8),
+    Encoder(u8, u8, bool),
+    KeyColour(u8),
     Button(MouseButton),
     /// Klawisze wciskane razem z klawiszem przypisanym do przycisku.
     ButtonModifiers(MouseButton),
@@ -236,6 +301,9 @@ pub enum Setting {
     LightingTimeout,
     SleepTime,
     LowBatteryWarning,
+    MediaFirst,
+    ToggleFn,
+    ResponseLevel,
 }
 
 impl Setting {
@@ -243,7 +311,13 @@ impl Setting {
     fn is_assignment(self) -> bool {
         matches!(
             self,
-            Self::Key(_) | Self::FnKey(_) | Self::Button(_) | Self::ButtonModifiers(_)
+            Self::Key(_)
+                | Self::FnKey(_)
+                | Self::LayerKey(..)
+                | Self::MatrixKey(..)
+                | Self::Encoder(..)
+                | Self::Button(_)
+                | Self::ButtonModifiers(_)
         )
     }
 
@@ -255,24 +329,33 @@ impl Setting {
             | Self::DpiStageVertical(_)
             | Self::DpiStageColour(_)
             | Self::LiftOff
+            | Self::Landing
+            | Self::TrackingDistance
             | Self::AngleSnapping
             | Self::MotionSync
             | Self::RippleControl
+            | Self::SensorAngle
+            | Self::PerformanceMode
+            | Self::CpiDownshift
             | Self::MotionJitter
+            | Self::RestoreProfile
             | Self::MaxSensorFps => Topic::Sensitivity,
             Self::SlamClick | Self::MultiClick | Self::ClickFilter(_) => Topic::Buttons,
             Self::PowerSaveMinutes => Topic::Power,
             Self::PollingRate
+            | Self::ResponseLevel
             | Self::Debounce
             | Self::ActuationPoint
             | Self::RapidTrigger
             | Self::RapidTriggerPress
             | Self::RapidTriggerRelease
+            | Self::Magnetic(..)
             | Self::TopDeadZone
             | Self::BottomDeadZone
             | Self::StabilityMode
             | Self::AutoCalibration => Topic::Response,
             Self::ProfileLight(_)
+            | Self::IndicatorMode(_)
             | Self::LidLogo
             | Self::SmartDimming
             | Self::Effect
@@ -284,14 +367,27 @@ impl Setting {
             | Self::RandomColour
             | Self::Colour(_)
             | Self::ZoneColour(_)
+            | Self::ZonePower(_)
+            | Self::ZoneEffect(_)
+            | Self::ZoneBrightness(_)
             | Self::ReactiveColour
+            | Self::GameIndicator
             | Self::PowerOnEffect => Topic::Lighting,
-            Self::GameMode
+            Self::ToggleFn
+            | Self::MediaFirst
+            | Self::GameMode
             | Self::LockWindowsKey
             | Self::LockAltTab
             | Self::LockAltF4
+            | Self::MacLayout
+            | Self::RapidTap
             | Self::SnapTap(_) => Topic::GameMode,
-            Self::Key(_) => Topic::Keys,
+            Self::Key(_)
+            | Self::LayerKey(..)
+            | Self::MatrixKey(..)
+            | Self::MatrixColour(..)
+            | Self::Encoder(..)
+            | Self::KeyColour(_) => Topic::Keys,
             Self::FnKey(_) => Topic::FnKeys,
             Self::FunctionRow
             | Self::AutomaticPairing
@@ -349,12 +445,19 @@ impl Setting {
             Self::DpiStageCount => t!("device.dpi_count").into(),
             Self::DpiStage(number) => t!("device.dpi_stage", number),
             Self::LiftOff => t!("device.lift_off").into(),
+            Self::Landing => t!("device.landing").into(),
+            Self::TrackingDistance => t!("device.tracking_distance").into(),
+            Self::GameIndicator => t!("device.game_indicator").into(),
+            Self::RestoreProfile => t!("device.restore_profile").into(),
             Self::PollingRate => t!("device.polling_rate").into(),
+            Self::ToggleFn => t!("device.toggle_fn").into(),
+            Self::ResponseLevel => t!("device.response_level").into(),
             Self::Debounce => t!("device.debounce").into(),
             Self::ActuationPoint => t!("device.actuation_point").into(),
             Self::RapidTrigger => "Rapid Trigger".into(),
             Self::RapidTriggerPress => t!("device.rapid_press").into(),
             Self::RapidTriggerRelease => t!("device.rapid_release").into(),
+            Self::Magnetic(id, field) => format!("{} · {}", Magnetic::key(id), field.label()),
             Self::TopDeadZone => t!("device.top_dead_zone").into(),
             Self::BottomDeadZone => t!("device.bottom_dead_zone").into(),
             Self::StabilityMode => t!("device.stability_mode").into(),
@@ -369,10 +472,31 @@ impl Setting {
             Self::LockWindowsKey => t!("device.lock_windows").into(),
             Self::LockAltTab => t!("device.lock_alt_tab").into(),
             Self::LockAltF4 => t!("device.lock_alt_f4").into(),
+            Self::MacLayout => t!("device.mac_layout").into(),
+            Self::RapidTap => t!("steel.apex.tap").into(),
             Self::SnapTap(SnapPair::LeftRight) => "Snap Tap A + D".into(),
             Self::SnapTap(SnapPair::ForwardBack) => "Snap Tap W + S".into(),
             Self::Key(code) => key_name(code).into(),
             Self::FnKey(code) => format!("Fn + {}", key_name(code)),
+            Self::LayerKey(layer, key) => {
+                format!("{} · {}", t!("device.layer.index", layer), key_name(key))
+            }
+            Self::MatrixKey(layer, row, col) => format!(
+                "{} · {}",
+                t!("device.layer.index", layer),
+                t!("device.magnetic.matrix", format!("{row},{col}"))
+            ),
+            Self::MatrixColour(row, col) => format!(
+                "{} · RGB",
+                t!("device.magnetic.matrix", format!("{row},{col}"))
+            ),
+            Self::Encoder(layer, index, clockwise) => format!(
+                "{} · {} {}",
+                t!("device.layer.index", layer),
+                t!("device.layer.encoder", index + 1),
+                if clockwise { "↻" } else { "↺" }
+            ),
+            Self::KeyColour(key) => format!("{} · RGB", key_name(key)),
             Self::Button(button) => button.label(),
             Self::ButtonModifiers(button) => t!("device.button_modifiers", button.label()),
             Self::DpiStageVertical(number) => t!("device.dpi_vertical", number),
@@ -380,8 +504,13 @@ impl Setting {
             Self::AngleSnapping => t!("device.angle_snapping").into(),
             Self::MotionSync => "Motion Sync".into(),
             Self::RippleControl => t!("device.ripple_control").into(),
+            Self::SensorAngle => t!("aim.angle").into(),
+            Self::PerformanceMode => t!("aim.performance").into(),
+            Self::CpiDownshift => t!("aim.downshift").into(),
+            Self::IndicatorMode(index) => t!("aim.indicator", index),
             Self::ReactiveColour => t!("device.reactive_colour").into(),
             Self::PowerOnEffect => t!("device.power_on_effect").into(),
+            Self::MediaFirst => t!("device.media_first").into(),
             Self::GameMode => t!("device.game_mode").into(),
             Self::WheelMode => t!("device.wheel_mode").into(),
             Self::WheelAcceleration => t!("device.wheel_acceleration").into(),
@@ -427,6 +556,9 @@ impl Setting {
             Self::RadioMode => t!("device.radio_mode").into(),
             Self::LowBatteryWarning => t!("device.low_battery").into(),
             Self::ZoneColour(zone) => zone.label(),
+            Self::ZonePower(zone) => format!("{} · {}", zone.label(), t!("device.topic.lighting")),
+            Self::ZoneEffect(zone) => format!("{} · {}", zone.label(), t!("device.effect")),
+            Self::ZoneBrightness(zone) => format!("{} · {}", zone.label(), t!("device.brightness")),
             Self::EqualiserBand(hertz) => frequency(hertz),
             Self::Sidetone => t!("device.sidetone").into(),
             Self::MicrophoneMute => t!("device.microphone_mute").into(),
@@ -485,6 +617,9 @@ impl Choice {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unit {
+    Degrees {
+        zero: u32,
+    },
     Level,
     Dpi,
     Percent,
@@ -504,6 +639,7 @@ impl Unit {
     pub fn format(self, value: u32) -> String {
         match self {
             Self::Level => value.to_string(),
+            Self::Degrees { zero } => format!("{}°", i64::from(value) - i64::from(zero)),
             Self::Dpi => format!("{value} DPI"),
             Self::Percent => format!("{value}%"),
             Self::Milliseconds => format!("{value} ms"),
@@ -927,6 +1063,16 @@ impl Error {
 
 /// Rozmowa z jednym egzemplarzem. Panel wywołuje ją zawsze poza wątkiem okna.
 pub trait Connection: Send + Sync + 'static {
+    /// Dostępność podglądu sprawdzana bez operacji wejścia i wyjścia.
+    fn can_preview_travel(&self) -> bool {
+        false
+    }
+
+    /// Odczyt tylko wskazanego przełącznika, wyłącznie na żądanie.
+    fn preview_travel(&self, _key: u16) -> Result<Box<dyn KeyTravel>, Error> {
+        Err(Error::Unavailable)
+    }
+
     /// Odczyt nie zmienia stanu urządzenia.
     fn read(&self) -> Result<Settings, Error>;
 
@@ -963,6 +1109,11 @@ pub trait Connection: Send + Sync + 'static {
     fn restore_factory(&self) -> Result<Settings, Error> {
         Err(Error::Unavailable)
     }
+}
+
+/// Strumień dla jednego klawisza. Brak próbki różni się od zwolnienia.
+pub trait KeyTravel: Send {
+    fn percent(&mut self) -> Result<Option<u8>, Error>;
 }
 
 /// Kto rozmawia teraz z jednym egzemplarzem.

@@ -4,7 +4,7 @@
 
 mod access;
 mod sdk;
-pub use sdk::owns_lighting;
+pub use sdk::{owns_lighting, preempt_lighting};
 mod http;
 
 use std::{
@@ -93,11 +93,12 @@ pub enum Refusal {
 
 /// Okno huba odpowiada na polecenia, bo tylko ono zna urządzenia.
 pub type Handler = dyn Fn(Call) -> Result<Value, Refusal> + Send + Sync;
+pub type GrantedHandler = dyn Fn(Call, Program) -> Result<Value, Refusal> + Send + Sync;
 
 struct Shared {
     programs: Mutex<Programs>,
     pairings: Mutex<Pairings>,
-    streams: Mutex<Vec<(u32, SyncSender<String>)>>,
+    streams: Mutex<Vec<Subscription>>,
     sdk: Mutex<HashMap<usize, sdk::Client>>,
     #[cfg(test)]
     sdk_test: sdk::Pause,
@@ -105,7 +106,7 @@ struct Shared {
     connections: AtomicUsize,
     stopped: AtomicBool,
     lan: bool,
-    handler: Box<Handler>,
+    handler: Box<GrantedHandler>,
     /// Nowa prośba o dostęp, żeby hub ją od razu pokazał.
     asked: Box<dyn Fn() + Send + Sync>,
 }
@@ -118,6 +119,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 pub struct Server {
     shared: Arc<Shared>,
     port: u16,
+    listener: Option<thread::JoinHandle<()>>,
 }
 
 impl Drop for Server {
@@ -125,11 +127,10 @@ impl Drop for Server {
         self.shared.stopped.store(true, Ordering::SeqCst);
         lock(&self.shared.streams).clear();
         sdk::disconnect(&self.shared, None);
-        // Budzi wątek, który czeka na połączenie.
-        let _ = TcpStream::connect_timeout(
-            &(Ipv4Addr::LOCALHOST, self.port).into(),
-            Duration::from_millis(200),
-        );
+        if let Some(listener) = self.listener.take() {
+            listener.thread().unpark();
+            let _ = listener.join();
+        }
     }
 }
 
@@ -140,13 +141,28 @@ impl Server {
         handler: Box<Handler>,
         asked: Box<dyn Fn() + Send + Sync>,
     ) -> io::Result<Self> {
+        Self::start_guarded(
+            programs,
+            port,
+            Box::new(move |call, _| handler(call)),
+            asked,
+        )
+    }
+
+    pub fn start_guarded(
+        programs: Programs,
+        port: u16,
+        handler: Box<GrantedHandler>,
+        asked: Box<dyn Fn() + Send + Sync>,
+    ) -> io::Result<Self> {
         let lan = programs.lan;
         let address = if lan {
             Ipv4Addr::UNSPECIFIED
         } else {
             Ipv4Addr::LOCALHOST
         };
-        let listener = TcpListener::bind((address, port))?;
+        let listener = bind_listener(address, port)?;
+        listener.set_nonblocking(true)?;
         let port = listener.local_addr()?.port();
         let shared = Arc::new(Shared {
             programs: Mutex::new(programs),
@@ -163,10 +179,14 @@ impl Server {
             asked,
         });
         let state = shared.clone();
-        thread::Builder::new()
+        let listener = thread::Builder::new()
             .name("NGineHub API".into())
             .spawn(move || accept(&listener, &state))?;
-        Ok(Self { shared, port })
+        Ok(Self {
+            shared,
+            port,
+            listener: Some(listener),
+        })
     }
 
     pub fn port(&self) -> u16 {
@@ -202,9 +222,9 @@ impl Server {
     }
 
     pub fn remove(&self, id: u32) -> Programs {
-        lock(&self.shared.streams).retain(|(program, _)| *program != id);
         let mut programs = lock(&self.shared.programs);
         programs.list.retain(|program| program.id != id);
+        lock(&self.shared.streams).retain(|stream| stream.program != id);
         sdk::disconnect(&self.shared, Some(id));
         programs.clone()
     }
@@ -213,7 +233,56 @@ impl Server {
     /// zostaje rozłączony, bo zgubiony stan jest gorszy niż ponowne połączenie.
     pub fn publish(&self, event: &str, data: &Value) {
         let text = format!("event: {event}\ndata: {data}\n\n");
-        lock(&self.shared.streams).retain(|(_, stream)| stream.try_send(text.clone()).is_ok());
+        lock(&self.shared.streams).retain(|stream| stream.sender.try_send(text.clone()).is_ok());
+    }
+}
+
+#[cfg(not(windows))]
+fn bind_listener(address: Ipv4Addr, port: u16) -> io::Result<TcpListener> {
+    TcpListener::bind((address, port))
+}
+
+#[cfg(windows)]
+fn bind_listener(address: Ipv4Addr, port: u16) -> io::Result<TcpListener> {
+    use std::os::windows::io::FromRawSocket;
+    use windows::Win32::Networking::WinSock::*;
+    // Let std own Winsock initialisation for the lifetime of the process.
+    let _init = std::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?;
+    // SAFETY: this listener owns the socket on every return path. Both input
+    // buffers have the sizes and byte order required by their Winsock calls.
+    unsafe {
+        let raw = WSASocketW(
+            AF_INET.0.into(),
+            SOCK_STREAM.0,
+            IPPROTO_TCP.0,
+            None,
+            0,
+            WSA_FLAG_NO_HANDLE_INHERIT | WSA_FLAG_OVERLAPPED,
+        )
+        .map_err(io::Error::other)?;
+        let listener = TcpListener::from_raw_socket(raw.0 as _);
+        let mut addr = SOCKADDR_IN {
+            sin_family: AF_INET,
+            sin_port: port.to_be(),
+            ..Default::default()
+        };
+        addr.sin_addr.S_un.S_addr = u32::from_ne_bytes(address.octets());
+        if setsockopt(
+            raw,
+            SOL_SOCKET,
+            SO_EXCLUSIVEADDRUSE,
+            Some(&1_i32.to_ne_bytes()),
+        ) == SOCKET_ERROR
+            || bind(
+                raw,
+                (&raw const addr).cast(),
+                size_of::<SOCKADDR_IN>() as i32,
+            ) == SOCKET_ERROR
+            || listen(raw, 128) == SOCKET_ERROR
+        {
+            return Err(io::Error::from_raw_os_error(WSAGetLastError().0));
+        }
+        Ok(listener)
     }
 }
 
@@ -223,13 +292,16 @@ fn accept(listener: &TcpListener, shared: &Arc<Shared>) {
             return;
         }
         let Ok(stream) = stream else {
-            thread::sleep(Duration::from_millis(50));
+            thread::park_timeout(Duration::from_millis(10));
             continue;
         };
         let near = stream
             .peer_addr()
             .is_ok_and(|peer| is_near(peer.ip(), shared.lan));
-        if !near || shared.connections.load(Ordering::SeqCst) >= MAX_CONNECTIONS {
+        if !near
+            || stream.set_nonblocking(false).is_err()
+            || shared.connections.load(Ordering::SeqCst) >= MAX_CONNECTIONS
+        {
             continue;
         }
         shared.connections.fetch_add(1, Ordering::SeqCst);
@@ -252,9 +324,12 @@ fn is_near(address: IpAddr, lan: bool) -> bool {
 }
 
 fn serve(stream: TcpStream, shared: &Shared) -> io::Result<()> {
-    stream.set_read_timeout(Some(Duration::from_secs(5)))?;
     stream.set_write_timeout(Some(Duration::from_secs(5)))?;
-    let request = match Request::read(&stream) {
+    let request = match Request::read(sdk::FrameReader::new(
+        &stream,
+        Duration::from_secs(5),
+        None,
+    )?) {
         Ok(request) => request,
         Err(refusal) => return respond(&stream, &refusal),
     };
@@ -275,7 +350,7 @@ fn serve(stream: TcpStream, shared: &Shared) -> io::Result<()> {
 enum Answer {
     Sdk(Program),
     Reply(Response),
-    Stream(u32),
+    Stream(Program),
 }
 
 fn answer(request: &Request, shared: &Shared) -> Answer {
@@ -318,7 +393,7 @@ fn route(request: &Request, shared: &Shared) -> Result<Answer, Response> {
         return Err(Response::error(403, "key restricted to SDK session"));
     }
     let call = match (method, path.as_slice()) {
-        ("GET", ["v1", "stream"]) => return Ok(Answer::Stream(program.id)),
+        ("GET", ["v1", "stream"]) => return Ok(Answer::Stream(program)),
         ("GET", ["v1", "devices"]) => Call::Devices,
         ("GET", ["v1", "effects"]) => Call::Effects,
         ("GET", ["v1", "scenes"]) => Call::Scenes,
@@ -360,7 +435,7 @@ fn route(request: &Request, shared: &Shared) -> Result<Answer, Response> {
     if !reads && program.access != Access::Control {
         return Err(Response::error(403, "this key can only read"));
     }
-    match (shared.handler)(call) {
+    match (shared.handler)(call, program) {
         Ok(value) => Ok(Answer::Reply(Response::ok(value))),
         Err(Refusal::NotFound) => Err(Response::error(404, "not found")),
         Err(Refusal::Invalid(why)) => Err(Response::error(400, why)),
@@ -405,11 +480,44 @@ fn has_time(shared: &Shared, program: u32) -> bool {
     *count <= MAX_CALLS
 }
 
+struct Subscription {
+    program: u32,
+    sender: SyncSender<String>,
+    ticket: Arc<()>,
+}
+
+struct Following<'a>(&'a Shared, Arc<()>);
+impl Drop for Following<'_> {
+    fn drop(&mut self) {
+        lock(&self.0.streams).retain(|s| !Arc::ptr_eq(&s.ticket, &self.1));
+    }
+}
+
 /// Zdarzenia na żywo jako `text/event-stream`.
-fn follow(stream: &TcpStream, shared: &Shared, program: u32) -> io::Result<()> {
+fn follow(stream: &TcpStream, shared: &Shared, program: Program) -> io::Result<()> {
     let (sender, events): (_, Receiver<String>) = sync_channel(64);
+    let ticket = Following(shared, Arc::new(()));
+    {
+        let programs = lock(&shared.programs);
+        let mut streams = lock(&shared.streams);
+        if shared.stopped.load(Ordering::SeqCst) || !programs.list.contains(&program) {
+            return Ok(());
+        }
+        // Keep capacity for other keys, commands and SDK upgrades.
+        if streams.len() >= MAX_CONNECTIONS / 2
+            || streams.iter().filter(|s| s.program == program.id).count() >= 3
+        {
+            drop(streams);
+            drop(programs);
+            return respond(stream, &Response::error(429, "too many streams"));
+        }
+        streams.push(Subscription {
+            program: program.id,
+            sender,
+            ticket: ticket.1.clone(),
+        });
+    }
     http::open_stream(stream)?;
-    lock(&shared.streams).push((program, sender));
     loop {
         let text = match events.recv_timeout(QUIET) {
             Ok(text) => text,
@@ -417,6 +525,10 @@ fn follow(stream: &TcpStream, shared: &Shared, program: u32) -> io::Result<()> {
             Err(RecvTimeoutError::Timeout) => ":\n\n".into(),
             Err(RecvTimeoutError::Disconnected) => return Ok(()),
         };
+        if shared.stopped.load(Ordering::SeqCst) || !lock(&shared.programs).list.contains(&program)
+        {
+            return Ok(());
+        }
         io::Write::write_all(&mut { stream }, text.as_bytes())?;
     }
 }

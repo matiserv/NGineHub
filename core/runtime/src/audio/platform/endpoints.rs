@@ -7,6 +7,9 @@ use windows::Win32::{
     System::Com::StructuredStorage::PropVariantToGUID,
 };
 use windows::core::GUID;
+#[path = "monitor.rs"]
+mod monitor;
+pub use monitor::{Control, Monitor};
 #[path = "policy.rs"]
 mod policy;
 pub use policy::set_default;
@@ -28,11 +31,13 @@ pub struct Level {
     pub hardware: Option<u32>,
     pub default: bool,
     pub chat: bool,
+    pub monitor: Option<Monitor>,
 }
 
 #[derive(Clone, Copy)]
 pub enum Change {
     Adjust(i8),
+    Monitor(Monitor, Control),
     Mute(bool),
     Default,
     Communications,
@@ -95,7 +100,7 @@ fn scalar(current: f32, points: i8) -> f32 {
 }
 
 /// Read the meter only. No capture stream or samples are requested.
-pub fn query(change: Option<(Target, Change)>) -> io::Result<Vec<Level>> {
+pub fn query(change: Option<(Target, Change)>, inspect: Option<&Target>) -> io::Result<Vec<Level>> {
     let _apartment = Apartment::enter()?;
     let devices = enumerator()?;
     let mut list = Vec::new();
@@ -128,6 +133,16 @@ pub fn query(change: Option<(Target, Change)>) -> io::Result<Vec<Level>> {
                     && !applied
                 {
                     match action {
+                        Change::Monitor(previous, action) => {
+                            if input
+                                || target.container.is_none()
+                                || inspect != Some(target)
+                                || monitor::apply(&device, *previous, *action).is_none()
+                            {
+                                return Err(io::ErrorKind::InvalidData.into());
+                            }
+                            Ok(())
+                        }
                         Change::Mute(mute) => level.SetMute(*mute, std::ptr::null()),
                         Change::Adjust(step) => level.GetMasterVolumeLevelScalar().and_then(|v| {
                             level.SetMasterVolumeLevelScalar(scalar(v, *step), std::ptr::null())
@@ -166,6 +181,12 @@ pub fn query(change: Option<(Target, Change)>) -> io::Result<Vec<Level>> {
                 list.push(Level {
                     default: main.as_ref() == Some(&endpoint.id),
                     chat: chat.as_ref() == Some(&endpoint.id),
+                    monitor: if !input && endpoint.container.is_some() && inspect == Some(&endpoint)
+                    {
+                        monitor::read(&device)
+                    } else {
+                        None
+                    },
                     endpoint,
                     name: name.to_string(),
                     volume,

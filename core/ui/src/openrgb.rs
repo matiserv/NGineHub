@@ -1,6 +1,7 @@
 //! Pakiet OpenRGB i sesje marek. Sesje uruchamiają się same, gdy skan znajdzie
 //! pasujący sprzęt. Używamy tylko dołączonej wersji.
 mod supervisor;
+pub(crate) use supervisor::CHECK as SURVEY_INTERVAL;
 
 use gpui::{App, AppContext};
 use ngine_core::openrgb::{self, Family, Session};
@@ -101,6 +102,8 @@ impl Link {
 pub(crate) struct Roster {
     pub session: Arc<Session>,
     pub devices: Arc<[Identified]>,
+    /// Start of the last successful survey, including identical results.
+    pub sampled: Instant,
     /// Rośnie po każdym nowym połączeniu i zmianie listy.
     pub revision: u64,
 }

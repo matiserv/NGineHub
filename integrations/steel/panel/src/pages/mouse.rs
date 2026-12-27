@@ -1,11 +1,7 @@
-//! Wybór myszy, której dotyczy profil gry.
-
-use gpui::{AnyElement, IntoElement, ParentElement, SharedString, Styled};
-use steelngine_core::ConnectedMouse;
-use steelngine_core::mice;
-
+//! Tożsamość myszy na liście egzemplarzy.
 use crate::panel::Panel;
-use crate::widgets::*;
+use ngine_ui::{DeviceKind, game_editor::Mouse};
+use steelngine_core::{ConnectedMouse, mice};
 
 /// Numeracja jak w Inventory huba. Numer jest wyłącznie etykietą, a do
 /// silnika przekazujemy identyfikator fizycznego egzemplarza.
@@ -32,56 +28,24 @@ pub(super) fn named(mice: &[ConnectedMouse]) -> Vec<(&ConnectedMouse, String)> {
         .collect()
 }
 
-pub(super) fn picker(panel: &Panel, cx: &mut Cx) -> Option<AnyElement> {
-    // Hub ma własny pasek egzemplarzy. W jego widoku konkretnej myszy
-    // zmiana wyboru musi przejść przez ten pasek.
-    if panel.device() == Some(ngine_ui::DeviceKind::Mouse) {
-        return None;
-    }
-    let mice = &panel.state.mice;
-    if mice.is_empty() || (mice.len() == 1 && panel.state.mouse.is_some() && !waiting(panel)) {
-        return None;
-    }
-    let mut ids = Vec::new();
-    let mut options = Vec::new();
-    let mut current = SharedString::from("—");
-    for (mouse, label) in named(mice) {
-        let label = SharedString::from(label);
-        if !waiting(panel) && panel.config.mouse_instance.as_ref() == Some(&mouse.instance) {
-            current = label.clone();
-        }
-        ids.push(mouse.instance.clone());
-        options.push(label);
-    }
-    Some(select(
-        "mouse-instance",
-        ngine_core::t!("steel.panel.mouse"),
-        current,
-        options,
-        panel,
-        cx,
-        move |panel, index, cx| {
-            if let Some(id) = ids.get(index) {
-                panel.pick_mouse(id, cx);
-            }
-        },
-    ))
-}
-
-pub(super) fn waiting(panel: &Panel) -> bool {
-    panel.mouse_target.as_ref().is_some_and(|id| {
+pub(super) fn selection(panel: &Panel) -> Mouse {
+    let waiting = panel.mouse_target.as_ref().is_some_and(|id| {
         panel.config.mouse_instance.as_ref() != Some(id) || panel.state.mouse.is_none()
-    })
-}
-
-/// Zastępuje stronę, dopóki silnik nie potwierdzi wybranej myszy.
-pub(super) fn missing(panel: &Panel, cx: &mut Cx) -> AnyElement {
-    column()
-        .gap_4()
-        .child(heading(
-            ngine_core::t!("steel.panel.mouse"),
-            ngine_core::t!("steel.mouse.connect"),
-        ))
-        .children(picker(panel, cx))
-        .into_any_element()
+    });
+    let mice = &panel.state.mice;
+    // W widoku konkretnej myszy wyboru dokonuje wyłącznie pasek huba.
+    let hide = panel.device() == Some(DeviceKind::Mouse)
+        || (mice.len() == 1 && panel.state.mouse.is_some() && !waiting);
+    Mouse {
+        waiting,
+        selected: panel.config.mouse_instance.clone(),
+        options: if hide {
+            Vec::new()
+        } else {
+            named(mice)
+                .into_iter()
+                .map(|(m, label)| (m.instance.clone(), label))
+                .collect()
+        },
+    }
 }

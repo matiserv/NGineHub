@@ -3,6 +3,7 @@
 use super::{Battery, DeviceKind, Duration, Instant, Integration, Reading, Report, key, t};
 use std::collections::{BTreeMap, HashSet};
 
+type Summary = (String, String, Option<(Origin, Battery)>, bool);
 const MAX_AGE: Duration = Duration::from_secs(75);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -12,6 +13,7 @@ pub(crate) enum Origin {
     Ble,
 }
 
+#[derive(Clone)]
 pub(crate) struct Observation {
     entry: Option<&'static Integration>,
     instance: String,
@@ -23,6 +25,10 @@ pub(crate) struct Observation {
 }
 
 impl Observation {
+    #[cfg(windows)]
+    pub(super) fn bluetooth(&self) -> bool {
+        self.origin == Origin::Ble
+    }
     pub fn native(entry: &'static Integration, r: Reading, at: Instant) -> Self {
         Self {
             entry: Some(entry),
@@ -51,54 +57,194 @@ impl Observation {
 pub(super) struct History {
     entries: BTreeMap<String, Record>,
 }
-struct Record {
+const RETAIN_ABSENT: Duration = Duration::from_secs(5 * 60);
+
+#[derive(Clone)]
+struct Device {
+    entry: &'static Integration,
     name: String,
+    kind: DeviceKind,
+}
+
+struct Record {
+    device: Device,
     last: Option<(Origin, Battery, Instant)>,
     fresh: bool,
+    present: bool,
+    seen: Instant,
+}
+
+fn port(id: &str) -> &str {
+    id.split_once(':').map_or(id, |(base, _)| base)
 }
 
 impl History {
+    pub(super) fn present(&self) -> impl Iterator<Item = super::Seen> + '_ {
+        self.entries
+            .iter()
+            .filter(|(_, r)| r.present)
+            .map(|(id, r)| super::Seen {
+                key: key(r.device.entry, Some(id)),
+                name: r.device.name.clone(),
+                battery: r.last.filter(|_| r.fresh).map(|(_, b, _)| b),
+            })
+    }
+
+    // Repaint on meaning changes. Formatting elapsed minutes is a view concern.
+    pub(super) fn state(&self) -> Vec<Summary> {
+        self.entries
+            .iter()
+            .map(|(id, r)| {
+                (
+                    id.clone(),
+                    r.device.name.clone(),
+                    r.last.map(|(origin, b, _)| (origin, b)),
+                    r.fresh,
+                )
+            })
+            .collect()
+    }
+
+    #[cfg(all(windows, test))]
     pub(super) fn choose(
+        &mut self,
+        items: Vec<Observation>,
+        reports: &[Report],
+        now: Instant,
+    ) -> Vec<(&'static Integration, Reading)> {
+        self.select(items, reports, now, &HashSet::new())
+    }
+
+    pub(super) fn select(
         &mut self,
         mut items: Vec<Observation>,
         reports: &[Report],
         now: Instant,
+        waiting: &HashSet<&'static str>,
     ) -> Vec<(&'static Integration, Reading)> {
-        for record in self.entries.values_mut() {
-            record.fresh = false;
-        }
+        self.entries.retain(|_, r| {
+            let waiting_on = match r.last.map(|(source, _, _)| source) {
+                Some(Origin::Ble) => "windows-ble",
+                Some(Origin::Windows) => "windows-usb",
+                _ => r.device.entry.id,
+            };
+            r.present &= waiting.contains(waiting_on);
+            r.fresh = false;
+            now.saturating_duration_since(r.seen) < RETAIN_ABSENT
+        });
         let mut current = Vec::new();
-        let mut chosen = HashSet::new();
-        items.sort_by_key(|r| (r.origin, std::cmp::Reverse(r.at)));
+        let mut known = BTreeMap::new();
+        let mut ambiguous = HashSet::new();
+        for r in reports {
+            if let Some(id) = &r.device.instance {
+                let d = Device {
+                    entry: r.entry,
+                    name: r.device.name.clone(),
+                    kind: r.device.kind,
+                };
+                if known.insert(id.clone(), d.clone()).is_some() {
+                    ambiguous.insert(id.clone());
+                }
+                if r.entry.batteries.is_some() && super::can_have_battery(r.device.kind) {
+                    self.observe(id.clone(), d, now);
+                }
+            }
+        }
+        let mut anonymous = BTreeMap::new();
         let mut system_counts = BTreeMap::new();
+        items.sort_by_key(|r| (r.origin, std::cmp::Reverse(r.at)));
+        let mut slot_counts = BTreeMap::new();
         for r in &items {
-            if r.entry.is_none() {
+            if r.entry.is_some() && r.instance.contains(':') {
+                *slot_counts
+                    .entry(port(&r.instance).to_owned())
+                    .or_insert(0usize) += 1;
+            }
+        }
+        let reported: HashSet<_> = known.keys().cloned().collect();
+        for r in &mut items {
+            if let Some(entry) = r.entry {
+                let base = port(&r.instance);
+                if !reported.contains(&r.instance)
+                    && reported.contains(base)
+                    && slot_counts.get(base) == Some(&1)
+                    && !ambiguous.contains(base)
+                    && known
+                        .get(base)
+                        .is_some_and(|d| d.entry.id == entry.id && d.kind == r.kind)
+                {
+                    // The inventory has the physical node and the same driver
+                    // reports just one child of the same kind. Keep the key
+                    // used for navigation and saved rules.
+                    r.instance = base.to_owned();
+                }
+                if r.instance.is_empty() {
+                    let prefix = format!(
+                        "unknown-{}-{:016x}",
+                        entry.id,
+                        ngine_core::chatmix::route_key(&r.name)
+                    );
+                    let number = anonymous.entry(prefix.clone()).or_insert(0usize);
+                    *number += 1;
+                    r.instance = format!("{prefix}:{number}");
+                }
+                known.entry(r.instance.clone()).or_insert_with(|| Device {
+                    entry,
+                    name: r.name.clone(),
+                    kind: r.kind,
+                });
+            } else {
                 *system_counts.entry(r.instance.clone()).or_insert(0usize) += 1;
             }
         }
+        // A system sample names the USB parent. Attach it only if there is
+        // exactly one possible device behind that receiver, including a driver
+        // which did not answer this round.
+        let active_ports: HashSet<_> = known.keys().map(|k| port(k).to_owned()).collect();
+        for (id, r) in &self.entries {
+            if !active_ports.contains(port(id)) && r.device.entry.id != crate::extensions::ID {
+                known.insert(id.clone(), r.device.clone());
+            }
+        }
+        let mut aliases: BTreeMap<String, Option<String>> = BTreeMap::new();
+        for id in known.keys() {
+            aliases
+                .entry(port(id).to_owned())
+                .and_modify(|candidate| *candidate = None)
+                .or_insert_with(|| Some(id.clone()));
+        }
         for r in items {
-            let mut name = r.name;
-            let mut kind = r.kind;
-            let entry = if let Some(entry) = r.entry {
-                entry
+            if now.saturating_duration_since(r.at) > MAX_AGE {
+                continue;
+            }
+            let mut id = r.instance;
+            let device = if let Some(entry) = r.entry {
+                Device {
+                    entry,
+                    name: r.name,
+                    kind: r.kind,
+                }
             } else {
-                if system_counts[&r.instance] != 1 {
+                if system_counts[&id] != 1 || id.is_empty() {
                     continue;
                 }
-                let mut possible = reports
-                    .iter()
-                    .filter(|report| report.device.instance.as_deref() == Some(&r.instance));
-                if let Some(report) = possible.next() {
-                    if possible.next().is_some() {
-                        continue;
-                    }
-                    name = report.device.name.clone();
-                    kind = report.device.kind;
-                    report.entry
+                if let Some(candidate) = aliases.get(&id) {
+                    let Some(candidate) = candidate else { continue };
+                    id = candidate.clone();
+                }
+                if ambiguous.contains(&id) {
+                    continue;
+                }
+                if let Some(device) = known.get(&id) {
+                    device.clone()
                 } else {
                     #[cfg(windows)]
                     {
-                        &crate::extensions::INTEGRATION
+                        Device {
+                            entry: &crate::extensions::INTEGRATION,
+                            name: r.name,
+                            kind: r.kind,
+                        }
                     }
                     #[cfg(not(windows))]
                     {
@@ -106,51 +252,49 @@ impl History {
                     }
                 }
             };
-            let id = if r.instance.is_empty() {
-                format!("{}-{}", entry.id, name)
-            } else {
-                r.instance.clone()
-            };
-            let record = self.entries.entry(id.clone()).or_insert_with(|| Record {
-                name: name.clone(),
-                last: None,
-                fresh: false,
-            });
-            if !chosen.contains(&id) {
-                record.name = name.clone();
+            if let Some(Some(slot)) = aliases.get(port(&id))
+                && *slot == id
+                && slot != port(&id)
+            {
+                self.entries.remove(port(&id));
             }
+            let record = self.observe(id.clone(), device, now);
             let Some(battery) = r.level.filter(|b| b.percent <= 100) else {
                 continue;
             };
-            if now.saturating_duration_since(r.at) > MAX_AGE || !chosen.insert(id) {
+            if record.fresh {
                 continue;
             }
             record.last = Some((r.origin, battery, r.at));
             record.fresh = true;
             current.push((
-                entry,
+                record.device.entry,
                 Reading {
-                    kind,
-                    name,
-                    instance: r.instance,
+                    kind: record.device.kind,
+                    name: record.device.name.clone(),
+                    instance: id,
                     battery,
                 },
             ));
         }
-        for report in reports
-            .iter()
-            .filter(|r| r.entry.batteries.is_some() && super::can_have_battery(r.device.kind))
-        {
-            if let Some(id) = &report.device.instance {
-                self.entries.entry(id.clone()).or_insert_with(|| Record {
-                    name: report.device.name.clone(),
-                    last: None,
-                    fresh: false,
-                });
-            }
-        }
         current.sort_by_cached_key(|(entry, reading)| key(entry, Some(&reading.instance)));
         current
+    }
+
+    fn observe(&mut self, id: String, device: Device, now: Instant) -> &mut Record {
+        let r = self.entries.entry(id).or_insert_with(|| Record {
+            device: device.clone(),
+            last: None,
+            fresh: false,
+            present: true,
+            seen: now,
+        });
+        if !r.fresh {
+            r.device = device;
+        }
+        r.seen = now;
+        r.present = true;
+        r
     }
 
     pub(crate) fn lines(&self) -> Vec<String> {
@@ -160,7 +304,7 @@ impl History {
                 let suffix = if self
                     .entries
                     .values()
-                    .filter(|other| other.name == r.name)
+                    .filter(|other| other.device.name == r.device.name)
                     .count()
                     > 1
                 {
@@ -168,7 +312,7 @@ impl History {
                 } else {
                     String::new()
                 };
-                let name = format!("{}{suffix}", r.name);
+                let name = format!("{}{suffix}", r.device.name);
                 let Some((origin, battery, time)) = r.last else {
                     return format!("{} · {}", name, t!("charge.missing"));
                 };
@@ -237,5 +381,100 @@ mod tests {
         let a = sample(Origin::Windows, 0, now);
         let b = sample(Origin::Windows, 100, now);
         assert!(History::default().choose(vec![a, b], &[], now).is_empty());
+    }
+    #[test]
+    fn one_failed_level_preserves_presence_until_the_device_really_leaves() {
+        let now = Instant::now();
+        let mut h = History::default();
+        for percent in [Some(0), None, Some(35)] {
+            let mut r = sample(Origin::Windows, percent.unwrap_or_default(), now);
+            if percent.is_none() {
+                r.level = None;
+            }
+            h.choose(vec![r], &[], now);
+            let rows = h.present().collect::<Vec<_>>();
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].battery.map(|b| b.percent), percent);
+        }
+        h.choose(vec![], &[], now);
+        assert!(h.present().next().is_none());
+        assert_eq!(h.entries.len(), 1);
+        h.choose(vec![], &[], now + RETAIN_ABSENT);
+        assert!(h.entries.is_empty());
+    }
+    #[test]
+    fn a_single_slot_keeps_the_same_owner_when_only_windows_answers() {
+        const BRAND: Integration = Integration {
+            id: "brand",
+            ..crate::extensions::INTEGRATION
+        };
+        let now = Instant::now();
+        let mut h = History::default();
+        let mut slot = sample(Origin::Driver, 0, now);
+        slot.instance = "one:slot".into();
+        slot.entry = Some(&BRAND);
+        let os = || sample(Origin::Windows, 17, now);
+        for (items, percent) in [(vec![slot, os()], 0), (vec![os()], 17)] {
+            let selected = h.choose(items, &[], now);
+            assert_eq!(selected.len(), 1);
+            let seen = h.present().collect::<Vec<_>>();
+            assert_eq!(seen.len(), 1);
+            assert_eq!(seen[0].key, "brand-one:slot");
+            assert_eq!(seen[0].battery.unwrap().percent, percent);
+        }
+    }
+    #[test]
+    fn two_anonymous_readings_do_not_overwrite_each_other() {
+        let now = Instant::now();
+        let readings = [5, 73].map(|p| {
+            let mut x = sample(Origin::Driver, p, now);
+            x.instance.clear();
+            x
+        });
+        let mut h = History::default();
+        let selected = h.choose(readings.into(), &[], now);
+        assert_eq!(selected.len(), 2);
+        assert_ne!(selected[0].1.instance, selected[1].1.instance);
+        assert_eq!(h.lines().len(), 2);
+    }
+    #[test]
+    fn driver_slot_matches_a_unique_inventory_parent_but_never_merges_siblings() {
+        const BRAND: Integration = Integration {
+            id: "brand",
+            ..crate::extensions::INTEGRATION
+        };
+        let now = Instant::now();
+        let mut h = History::default();
+        let slot = |name: &str| {
+            let mut item = sample(Origin::Driver, 22, now);
+            item.instance = format!("one:{name}");
+            item.entry = Some(&BRAND);
+            item.kind = DeviceKind::Mouse;
+            item
+        };
+        let report = Report {
+            entry: &BRAND,
+            device: crate::DetectedDevice {
+                instance: Some("one".into()),
+                kind: DeviceKind::Mouse,
+                name: "Pad".into(),
+                shared_rgb: false,
+            },
+        };
+        let chosen = h.choose(
+            vec![slot("a"), sample(Origin::Windows, 5, now)],
+            std::slice::from_ref(&report),
+            now,
+        );
+        assert_eq!(chosen.len(), 1);
+        assert_eq!(chosen[0].1.instance, "one");
+        assert_eq!(chosen[0].1.battery.percent, 22);
+        let chosen = h.choose(
+            vec![slot("a"), slot("b"), sample(Origin::Windows, 5, now)],
+            &[report],
+            now,
+        );
+        assert_eq!(chosen.len(), 2);
+        assert!(chosen.iter().all(|(_, r)| r.battery.percent == 22));
     }
 }

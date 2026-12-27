@@ -166,6 +166,7 @@ fn edit_program(
     for setting in &ours {
         let value = number(after, *setting);
         match *setting {
+            Setting::MediaFirst => program.media_first = after.is_on(*setting),
             Setting::PollingRate => program.rate = Some(value as u16),
             Setting::Brightness if !is_light(gadget, *setting) => {
                 program.brightness = Some(value as u16);

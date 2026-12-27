@@ -1,6 +1,6 @@
 //! Wybór dokładnego egzemplarza i jego kolekcji HID. Żadnego dopasowania po nazwie.
 
-use std::sync::Mutex;
+use std::sync::{Condvar, Mutex};
 use std::time::Duration;
 
 use ngine_core::device::{Battery, Connection, Error, Identity, Setting, Settings};
@@ -17,18 +17,62 @@ pub(super) fn available() -> Result<(), Error> {
     }
 }
 
-pub(super) fn bus() -> Result<std::sync::MutexGuard<'static, ()>, Error> {
-    static BUS: Mutex<()> = Mutex::new(());
-    let guard = BUS.lock().unwrap_or_else(|e| e.into_inner());
+static BUSY: Mutex<Vec<String>> = Mutex::new(Vec::new());
+static READY: Condvar = Condvar::new();
+pub(in crate::settings) struct Turn(String);
+impl Turn {
+    fn acquire(instance: &str) -> Self {
+        let id = instance.to_ascii_lowercase();
+        let busy = BUSY.lock().unwrap_or_else(|e| e.into_inner());
+        let mut busy = READY
+            .wait_while(busy, |held| held.contains(&id))
+            .unwrap_or_else(|e| e.into_inner());
+        busy.push(id.clone());
+        Turn(id)
+    }
+}
+impl Drop for Turn {
+    fn drop(&mut self) {
+        BUSY.lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|s| s != &self.0);
+        READY.notify_all();
+    }
+}
+pub(super) fn bus(instance: &str) -> Result<Turn, Error> {
+    if instance.trim().is_empty() || hid::lent::is_lent(instance) {
+        return Err(Error::Unavailable);
+    }
+    let guard = Turn::acquire(instance);
+    if hid::lent::is_lent(instance) {
+        return Err(Error::Unavailable);
+    }
     available()?;
     Ok(guard)
 }
 
-pub(super) fn endpoint(
+#[test]
+fn unrelated_device_does_not_wait_on_a_slow_panel() {
+    let first = Turn::acquire("fixture-one");
+    let (tx, rx) = std::sync::mpsc::channel();
+    let worker = std::thread::spawn(move || {
+        let _other = Turn::acquire("fixture-two");
+        tx.send(1).unwrap();
+        let _same = Turn::acquire("FIXTURE-ONE");
+        tx.send(2).unwrap();
+    });
+    assert_eq!(rx.recv_timeout(Duration::from_secs(2)), Ok(1));
+    assert!(rx.try_recv().is_err());
+    drop(first);
+    worker.join().unwrap();
+    assert_eq!(rx.recv(), Ok(2));
+}
+
+pub(super) fn collection_path(
     pid: u16,
     instance: &str,
     accept: impl Fn(&hid::DeviceInfo) -> bool,
-) -> Result<HidDevice, Error> {
+) -> Result<String, Error> {
     let devices = hid::instance_collections(catalog::VID, pid, instance)?;
     let mut paths = devices
         .iter()
@@ -38,7 +82,51 @@ pub(super) fn endpoint(
     if paths.any(|p| p != path) {
         return Err(Error::Ambiguous);
     }
-    hid::open_instance_path(path, instance).map_err(|_| Error::Unavailable)
+    Ok(path.to_owned())
+}
+pub(super) fn endpoint(
+    pid: u16,
+    instance: &str,
+    accept: impl Fn(&hid::DeviceInfo) -> bool,
+) -> Result<HidDevice, Error> {
+    let path = collection_path(pid, instance, accept)?;
+    hid::open_instance_path(&path, instance).map_err(|_| Error::Unavailable)
+}
+fn feature(info: &hid::DeviceInfo, report: u8, bytes: usize) -> bool {
+    info.path()
+        .to_str()
+        .ok()
+        .and_then(hid::report_shape)
+        .is_some_and(|shape| {
+            (cfg!(target_os = "linux") || usize::from(shape.feature) == bytes)
+                && shape.reports.contains(&('f', report))
+        })
+}
+
+/// Linux reports IDs without lengths during enumeration. Verify the opened
+/// descriptor before the first send, including HIDAPI's report ID byte.
+pub(super) fn feature_endpoint(
+    pid: u16,
+    instance: &str,
+    interface: Option<i32>,
+    report: u8,
+    bytes: usize,
+) -> Result<HidDevice, Error> {
+    let handle = endpoint(pid, instance, |info| {
+        interface.is_none_or(|n| info.interface_number() == n) && feature(info, report, bytes)
+    })?;
+    #[cfg(target_os = "linux")]
+    {
+        let mut descriptor = [0; hid::MAX_REPORT_DESCRIPTOR_SIZE];
+        let length = handle
+            .get_report_descriptor(&mut descriptor)
+            .map_err(|_| Error::Unavailable)?;
+        let raw = descriptor.get(..length).ok_or(Error::UnexpectedReply)?;
+        if ngine_core::protocols::reports::feature_size(raw, report) != Some(bytes) {
+            return Err(Error::OtherModel);
+        }
+    }
+    Ok(handle)
 }
 
 /// HyperPolling Wireless Dongle obsługuje różne myszy, a protokół nie mówi,
@@ -63,7 +151,7 @@ impl RazerDevice {
     }
 
     fn mark(&self, mut settings: Settings) -> Settings {
-        if self.pid == SHARED_DONGLE {
+        if matches!(self.pid, SHARED_DONGLE | 0x00a4) {
             settings.identity = Identity::Unknown;
         }
         settings
@@ -71,7 +159,7 @@ impl RazerDevice {
 
     fn talk<T>(&self, action: impl FnOnce(&mut Link) -> Result<T, Error>) -> Result<T, Error> {
         // Jedno żądanie i odpowiedź stanowią parę, także gdy otwarto dwa panele.
-        let _turn = bus()?;
+        let _turn = bus(&self.instance)?;
         action(&mut Link {
             handle: self.open()?,
             wait: Duration::from_millis(self.model.wait_ms),

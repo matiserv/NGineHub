@@ -130,7 +130,8 @@ fn lamps(hardware: Hardware, roster: &Roster, yielded: &mut Yielded) -> Vec<Lamp
 fn waiting(link: Link) -> Status {
     match link {
         Link::Package => Status::Package,
-        Link::Failed | Link::Unreachable => Status::Failed,
+        Link::Unreachable => Status::Paused,
+        Link::Failed => Status::Failed,
         _ => Status::Starting,
     }
 }

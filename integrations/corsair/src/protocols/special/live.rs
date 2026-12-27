@@ -12,6 +12,8 @@ pub(super) struct Live<P: Port> {
     debt: Debt,
     rival: fn() -> bool,
     last: Option<Instant>,
+    instance: String,
+    pub(super) verified: Option<Instant>,
 }
 
 fn clipper(frame: &Frame) -> [u8; 413] {
@@ -46,6 +48,8 @@ impl<P: Port> Live<P> {
             debt,
             rival,
             last: None,
+            instance: instance.to_owned(),
+            verified: None,
         }
     }
 
@@ -54,9 +58,11 @@ impl<P: Port> Live<P> {
     }
 
     fn same_route(&mut self) -> Result<(), Error> {
+        self.verified = None;
         if self.peer.path != 0 && modern::paired(&mut self.port, self.usb)? != self.peer {
             return Err(Error::ChangedMeanwhile);
         }
+        self.verified = Some(Instant::now());
         Ok(())
     }
 
@@ -156,13 +162,19 @@ impl<P: Port> Live<P> {
 
 impl<P: Port> Output for Live<P> {
     fn send(&mut self, frame: &Frame) -> Result<(), Error> {
-        let _turn = turn();
+        let _turn = turn(&self.instance);
         if (self.rival)() {
             self.last = None;
             self.debt.settle();
             return Err(Error::Unavailable);
         }
-        self.same_route()?;
+        if self.last.is_none()
+            || self
+                .verified
+                .is_none_or(|t| t.elapsed() >= Duration::from_secs(1))
+        {
+            self.same_route()?;
+        }
         let result = if self.last.is_none() {
             self.restore()?;
             self.begin().and_then(|_| self.paint(frame))
@@ -187,7 +199,7 @@ impl<P: Port> Output for Live<P> {
         }
     }
     fn release(&mut self) -> Result<(), Error> {
-        let _turn = turn();
+        let _turn = turn(&self.instance);
         self.restore()
     }
 }

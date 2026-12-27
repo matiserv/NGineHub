@@ -5,7 +5,7 @@ use crate::{
     device_panel::{self, Editor, Lights},
     widgets::*,
 };
-use gpui::{AnyView, App, Context, IntoElement, Render, Window, prelude::*};
+use gpui::{App, Context, IntoElement, Render, Window, prelude::*};
 use ngine_core::{
     adapters::{HardwareSnapshot, UsbDescription},
     device,
@@ -21,9 +21,14 @@ pub const ID: &str = "external-sdk";
 
 pub const INTEGRATION: Integration = Integration {
     id: ID,
+    catalogue: Vec::new,
     devices: &DeviceKind::ALL,
     detect: |scan| {
-        let catalog = extensions::scan();
+        let catalog = if crate::login::allows(ID) {
+            extensions::scan()
+        } else {
+            extensions::catalog()
+        };
         artwork::use_packages(&catalog);
         let mut devices = Vec::new();
         for package in &catalog.packages {
@@ -142,13 +147,7 @@ fn devices() -> Vec<(device_panel::Device, bool)> {
     });
     let packages = catalog.packages.iter();
     let described = packages.flat_map(|package| described(package, scan.usb_descriptions()));
-    all.chain(described)
-        .chain(
-            crate::windows_devices::panels()
-                .into_iter()
-                .map(|d| (d, false)),
-        )
-        .collect()
+    all.chain(described).collect()
 }
 
 /// Klatki idą przez program z paczki, a on wysyła je do sprzętu.
@@ -171,9 +170,6 @@ impl Output for Lamp {
 }
 
 fn open_lights(instance: &str) -> Option<DirectLights> {
-    if instance.starts_with("lamp-array/") {
-        return crate::windows_devices::open(instance);
-    }
     let mut devices = devices().into_iter();
     let (device, _) = devices.find(|(device, _)| device.instance == instance)?;
     Some(DirectLights {
@@ -185,7 +181,7 @@ fn open_lights(instance: &str) -> Option<DirectLights> {
 
 /// Strona urządzenia jest taka sama jak w markach wbudowanych. Kontrolki
 /// spoza wspólnego opisu mają na niej własną zakładkę.
-fn mount(tab: Option<&str>, _: Navigation, cx: &mut App) -> AnyView {
+fn mount(tab: Option<&str>, _: Navigation, cx: &mut App) -> crate::panel::PanelView {
     if tab.is_some() {
         let kind = tab.and_then(DeviceKind::from_id);
         let has_controls = extensions::catalog().packages.iter().any(|package| {
@@ -200,6 +196,7 @@ fn mount(tab: Option<&str>, _: Navigation, cx: &mut App) -> AnyView {
             icon: Icon::Dial,
             kinds: &[],
             joins: None,
+            group: None,
             view: panel(true, cx),
         });
         let list = || devices().into_iter().map(|(device, _)| device).collect();
@@ -209,8 +206,8 @@ fn mount(tab: Option<&str>, _: Navigation, cx: &mut App) -> AnyView {
     panel(false, cx)
 }
 
-fn panel(controls_only: bool, cx: &mut App) -> AnyView {
-    cx.new(|cx| Panel {
+fn panel(controls_only: bool, cx: &mut App) -> crate::panel::PanelView {
+    crate::panel::PanelView::new(cx.new(|cx| Panel {
         widgets: Controls::new(cx),
         controls_only,
         confirming: None,
@@ -218,8 +215,7 @@ fn panel(controls_only: bool, cx: &mut App) -> AnyView {
         busy: false,
         edits: BTreeMap::new(),
         revision: 0,
-    })
-    .into()
+    }))
 }
 
 impl Panel {

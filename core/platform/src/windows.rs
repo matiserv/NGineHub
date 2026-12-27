@@ -11,6 +11,27 @@ use ::windows::core::HSTRING;
 use std::{io, path::PathBuf};
 use std::{thread, time::Duration};
 
+/// Native fallback for a launcher or a short-lived elevated helper when
+/// there is no hub window in the process.
+pub fn show_error(title: &str, message: &str) {
+    use ::windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
+    let (text, title) = (HSTRING::from(message), HSTRING::from(title));
+    // Both strings outlive the synchronous system dialog.
+    unsafe { MessageBoxW(None, &text, &title, MB_OK | MB_ICONERROR) };
+}
+
+pub fn show_missing_host() {
+    use ::windows::Win32::Globalization::GetUserDefaultUILanguage;
+    // Only the primary language is needed before the hub is available.
+    let message = match unsafe { GetUserDefaultUILanguage() } & 0x3ff {
+        0x15 => "Obok tego pliku nie ma działającego nginehub.exe. Zainstaluj NGineHub ponownie.",
+        0x07 => "Neben dieser Datei fehlt nginehub.exe. Installiere NGineHub erneut.",
+        0x0c => "nginehub.exe est introuvable à côté de ce fichier. Réinstallez NGineHub.",
+        _ => "There is no working nginehub.exe next to this file. Install NGineHub again.",
+    };
+    show_error("NGineHub", message);
+}
+
 fn signal(id: &str, action: &str) -> HSTRING {
     HSTRING::from(format!("Local\\NGineHub.{id}.{action}"))
 }
@@ -86,4 +107,59 @@ pub fn quit(id: &str) -> bool {
         }
     }
     false
+}
+
+/// Keep the OS permission prompt off the UI thread. Only the installed
+/// audio helper, next to the currently running host, accepts this operation.
+pub fn run_audio_setup(
+    arguments: &str,
+    check: fn(&std::path::Path) -> std::io::Result<std::fs::File>,
+) {
+    if let Ok(exe) = std::env::current_exe() {
+        let engine = exe.with_file_name("audiongine-engine.exe");
+        if let Ok(held) = check(&engine) {
+            shell_action(
+                "runas",
+                engine.as_path().into(),
+                arguments,
+                true,
+                Some(held),
+            );
+        }
+    }
+}
+
+pub fn open_https(address: &'static str) {
+    if address.starts_with("https://") {
+        shell_action("open", address.into(), "", false, None);
+    }
+}
+
+fn shell_action(
+    verb: &'static str,
+    file: HSTRING,
+    arguments: &str,
+    hidden: bool,
+    held: Option<std::fs::File>,
+) {
+    use ::windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
+    use ::windows::Win32::UI::Shell::ShellExecuteW;
+    use ::windows::Win32::UI::WindowsAndMessaging::{SW_HIDE, SW_SHOWNORMAL};
+    let verb = HSTRING::from(verb);
+    let arguments = HSTRING::from(arguments);
+    // SAFETY: all arguments belong to the thread until the call returns.
+    thread::spawn(move || unsafe {
+        if CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok() {
+            let _held = held;
+            ShellExecuteW(
+                None,
+                &verb,
+                &file,
+                &arguments,
+                None,
+                if hidden { SW_HIDE } else { SW_SHOWNORMAL },
+            );
+            CoUninitialize();
+        }
+    });
 }

@@ -161,3 +161,6 @@ pub fn engine_is_running(connect: fn() -> std::io::Result<(ipc::Sender, ipc::Rec
     let _ = tx.finish();
     true
 }
+
+#[cfg(windows)]
+pub use ngine_platform::{open_https, run_audio_setup};

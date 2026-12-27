@@ -14,7 +14,6 @@ mod gadgets;
 mod input;
 mod lighting;
 mod telemetry;
-mod tray;
 mod trucks;
 mod watch;
 mod wheel;
@@ -25,6 +24,7 @@ use std::thread;
 use anyhow::Result;
 use lifengine_core::config::Config;
 use lifengine_core::ipc::{self, Server};
+use ngine_tray::engine as tray;
 
 /// Nazwa, pod którą hub szuka dziennika i opisu awarii.
 const PROGRAM: &str = "logingine";
@@ -96,7 +96,21 @@ fn main() -> Result<()> {
             }
         })
     };
-    let result = tray::run(statuses, events.clone(), finished);
+    let panel = tray::Engine {
+        name: "LogiNGine",
+        window_class: "LogiNGineSilnik",
+        panel: "logingine.exe",
+        badge: ngine_core::badge::Badge::Life,
+        continue_without_icon: false,
+    };
+    let result = tray::run(
+        panel,
+        statuses,
+        finished,
+        events.clone(),
+        || app::Event::Quit,
+        None,
+    );
     // Awaria okna lub ikony nie może zostawić join() bez sygnału zakończenia.
     let _ = events.send(app::Event::Quit);
     app.join()

@@ -42,7 +42,28 @@ static RGB: Effects = Effects {
 };
 const SLEEP: &[u8] = &[2, 3, 5, 10, 15, 30];
 
-fn strix(port: &mut dyn Port, timer: bool) -> Result<Settings, Error> {
+// Coarse voltage estimate only. A 20 mV dead band avoids repeatedly crossing
+// a boundary as load changes. Keep the low bin distinct from 25%.
+fn voltage(mv: u16, charging: bool, previous: Option<u8>) -> u8 {
+    let boundaries: [u16; 4] = if charging {
+        [3800, 3970, 4060, 4110]
+    } else {
+        [3500, 3670, 3760, 3930]
+    };
+    let levels = [10, 25, 50, 75, 100];
+    let last = previous.and_then(|n| levels.iter().position(|v| *v == n));
+    let bin = boundaries
+        .iter()
+        .enumerate()
+        .take_while(|(i, threshold)| {
+            let offset = last.map_or(0, |n| if n > *i { -20 } else { 20 });
+            i32::from(mv) > i32::from(**threshold) + offset
+        })
+        .count();
+    levels[bin]
+}
+
+fn strix(port: &mut dyn Port, timer: bool, previous: Option<&Settings>) -> Result<Settings, Error> {
     let mut request = [0; 64];
     request[..10].copy_from_slice(&[0xff, 8, 0, 0xfd, 4, 0x12, 0xf1, 3, 0x52, 1]);
     for _ in 0..3 {
@@ -63,19 +84,14 @@ fn strix(port: &mut dyn Port, timer: bool) -> Result<Settings, Error> {
             return Err(Error::UnexpectedReply);
         }
         let charging = (1..=4).contains(&reply[10]);
-        let thresholds = if charging {
-            [3970, 4060, 4110]
-        } else {
-            [3670, 3760, 3930]
-        };
         let mut settings = Settings::new(Storage::UntilReconnected, Origin::Device);
-        settings.battery_percent = Some(
-            25 * (1 + thresholds
-                .iter()
-                .filter(|&&threshold| mv > threshold)
-                .count() as u8),
-        );
-        settings.charging = Some(charging);
+        let last = previous
+            .filter(|s| s.charging == Some(charging))
+            .and_then(|s| s.battery_percent);
+        settings.battery_percent = Some(voltage(mv, charging, last));
+        // On revisions where the two reported flags disagree, avoid
+        // presenting a charging assumption as a confirmed flag.
+        settings.charging = (charging == (reply[9] == 0x0a)).then_some(charging);
         settings
             .details
             .push((t!("asus.battery_voltage").into(), format!("{mv} mV")));
@@ -130,18 +146,32 @@ impl Legacy {
                 packet[..bytes.len()].copy_from_slice(bytes);
                 link.port.send_output(&packet)?;
             }
-        } else {
+        } else if self == Self::Clavis {
+            for [red, green, blue] in [[0, 0, 0], [r, g, b]] {
+                link.headset_echo(&[
+                    0x51,
+                    0x28,
+                    0,
+                    0,
+                    mode.max(1),
+                    animated,
+                    4,
+                    0,
+                    0,
+                    red,
+                    green,
+                    blue,
+                ])?;
+            }
+            link.headset_echo(&[0x50, 0x55])?;
+        } else if self == Self::SpeedNova {
             link.headset_echo(&[0x51, 0x10, 0, 0, u8::from(mode != 0)])?;
             if mode != 0 {
-                match self {
-                    Self::Clavis => {
-                        link.headset_echo(&[0x51, 0x28, 0, 0, mode, animated, 4, 0, 0, r, g, b])?
-                    }
-                    Self::SpeedNova => link.headset_echo(&[0x51, 0x28, 0, 0, 1, mode, r, g, b])?,
-                    _ => return Err(Error::OtherModel),
-                };
+                link.headset_echo(&[0x51, 0x28, 0, 0, 1, mode, r, g, b])?;
                 link.headset_echo(&[0x50, 0x55])?;
             }
+        } else {
+            return Err(Error::OtherModel);
         }
         Ok(())
     }
@@ -153,7 +183,7 @@ impl Family for Legacy {
             if link.address.report != 0xff {
                 return Err(Error::OtherModel);
             }
-            return strix(link.port, *self == Self::Strix);
+            return strix(link.port, *self == Self::Strix, shown);
         }
         let mut settings = Settings::new(Storage::UntilReconnected, Origin::Device);
         if *self == Self::Cetra {
@@ -181,10 +211,21 @@ impl Family for Legacy {
                 }
             }
         }
-        let enabled = link.headset_echo(&[0x12, 0x13])?[4];
+        let enabled = if *self == Self::Clavis {
+            1
+        } else {
+            link.headset_echo(&[0x12, 0x13])?[4]
+        };
         let config = link.headset_echo(&[0x12, 3])?;
         let (mode, start) = if *self == Self::Clavis {
-            (config[4], 9)
+            (
+                if config[4] == 1 && config[9..12] == [0, 0, 0] {
+                    0
+                } else {
+                    config[4]
+                },
+                9,
+            )
         } else {
             (config[5], 6)
         };

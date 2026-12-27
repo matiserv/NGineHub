@@ -15,6 +15,12 @@ use crate::{
 /// Rozmowa z urządzeniem. Pierwszy bajt raportu to zawsze jego numer, a zero
 /// oznacza raport bez numeru. Testy podstawiają urządzenie w pamięci.
 pub trait Port {
+    /// Length of one Feature report in HIDAPI's buffer, including the
+    /// mandatory leading zero for an unnumbered report. The collection's
+    /// maximum length alone cannot distinguish multiple protocol generations.
+    fn feature_size(&self, _id: u8) -> Option<usize> {
+        None
+    }
     fn send_feature(&mut self, report: &[u8]) -> Result<(), Error>;
     /// Czyta raport o podanym numerze i długości razem z numerem.
     fn feature(&mut self, id: u8, length: usize) -> Result<Vec<u8>, Error>;
@@ -158,6 +164,13 @@ impl HidPort {
 }
 
 impl Port for HidPort {
+    fn feature_size(&self, id: u8) -> Option<usize> {
+        let device = self.collection(Kind::Feature, id).ok()?;
+        let mut descriptor = [0; hid::MAX_REPORT_DESCRIPTOR_SIZE];
+        let length = device.get_report_descriptor(&mut descriptor).ok()?;
+        feature_size(&descriptor[..length], id)
+    }
+
     fn send_feature(&mut self, report: &[u8]) -> Result<(), Error> {
         let device = self.collection(Kind::Feature, report[0])?;
         hid::send(device, report, true).map_err(|_| Error::Unavailable)
@@ -181,7 +194,8 @@ impl Port for HidPort {
 
     fn input(&mut self, id: u8, wait: Duration) -> Result<Option<Vec<u8>>, Error> {
         let device = self.collection(Kind::Input, id)?;
-        let mut report = [0; 64];
+        // GearHub Bluetooth adds a report ID and envelope to its 64-byte block.
+        let mut report = [0; 66];
         let received = device
             .read_timeout(&mut report, wait.as_millis() as i32)
             .map_err(|_| Error::Unavailable)?;
@@ -193,9 +207,57 @@ impl Port for HidPort {
     }
 }
 
+pub fn feature_size(mut bytes: &[u8], wanted: u8) -> Option<usize> {
+    let (mut id, mut size, mut count) = (0u8, 0usize, 0usize);
+    let mut stack = Vec::new();
+    let mut bits = 0usize;
+    while let Some((&tag, rest)) = bytes.split_first() {
+        if tag == 0xfe {
+            return None;
+        }
+        let n = [0, 1, 2, 4][(tag & 3) as usize];
+        let (raw, next) = rest.split_at_checked(n)?;
+        bytes = next;
+        let mut data = [0; 4];
+        data[..n].copy_from_slice(raw);
+        let value = u32::from_le_bytes(data) as usize;
+        match tag & 0xfc {
+            0x74 => size = value,
+            0x84 => id = value.try_into().ok()?,
+            0x94 => count = value,
+            0xa4 => stack.push((id, size, count)),
+            0xb4 => (id, size, count) = stack.pop()?,
+            0xb0 if id == wanted => {
+                if size == 0 || count == 0 {
+                    return None;
+                }
+                bits = bits.checked_add(size.checked_mul(count)?)?;
+            }
+            _ => {}
+        }
+    }
+    (bits > 0 && stack.is_empty()).then(|| bits.div_ceil(8) + 1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn report_lengths_count_padding_and_keep_ids_and_directions_independent() {
+        let descriptor = [
+            0x75, 8, 0x95, 63, 0x85, 0xa1, 0xb1, 2, 0xa4, 0x85, 0xa0, 0x96, 0x10, 0x04, 0xb1, 2,
+            0xb4, 0x91, 2,
+        ];
+        assert_eq!(feature_size(&descriptor, 0xa0), Some(1041));
+        assert_eq!(feature_size(&descriptor, 0xa1), Some(64));
+        assert_eq!(feature_size(&descriptor, 0), None);
+        assert_eq!(
+            feature_size(&[0x75, 1, 0x95, 3, 0xb1, 2, 0x95, 6, 0xb1, 1], 0),
+            Some(3)
+        );
+        assert_eq!(feature_size(&descriptor[..14], 0xa0), None);
+    }
 
     #[test]
     fn reports_are_found_by_kind_and_number() {

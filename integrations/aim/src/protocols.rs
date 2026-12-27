@@ -2,10 +2,21 @@
 //! moduł w ngine-core. Opisy i źródła: docs/review-aim.md.
 
 pub mod battery;
+pub mod bloody;
 pub mod endgame;
+pub mod gearhub;
 pub mod glorious;
+pub mod hecate;
+pub mod holtek;
 pub mod lamzu;
+pub mod model_i;
+pub mod ot;
+pub mod pro;
+pub mod radio;
+pub mod retro;
 pub mod sonix;
+pub mod telemetry;
+pub mod vaxee;
 pub mod wireless;
 
 use std::sync::{Mutex, PoisonError};
@@ -137,6 +148,30 @@ fn sheet(battery: Option<Battery>) -> Settings {
     settings.battery_percent = battery.map(|battery| battery.percent);
     settings.charging = battery.and_then(|battery| battery.charging);
     settings
+}
+
+/// Re-check an edit against the device before encoding any bytes. Allow a new
+/// battery reading but do not transfer a stale change to a new bank or mouse.
+fn verified_edits(
+    now: &Settings,
+    before: &Settings,
+    draft: &Settings,
+) -> Result<Vec<Setting>, Error> {
+    if now.identity != before.identity || !now.same_profile(before) {
+        return Err(Error::ChangedMeanwhile);
+    }
+    let edits = draft.changed_from(before);
+    let mut checked = now.clone();
+    for &setting in &edits {
+        if now.value(setting) != before.value(setting) {
+            return Err(Error::ChangedMeanwhile);
+        }
+        let value = draft.value(setting).ok_or(Error::UnexpectedReply)?;
+        if !checked.set(setting, value) {
+            return Err(Error::UnexpectedReply);
+        }
+    }
+    Ok(edits)
 }
 
 /// Zmienia ustawienia tak, jak robi to panel.

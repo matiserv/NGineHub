@@ -132,18 +132,44 @@ pub(super) fn open(instance: &str) -> Option<DirectLights> {
 trait Transport {
     fn send(&mut self, report: &[u8; 65]) -> Result<(), Error>;
 }
+fn matching(sent: &[u8; 65], reply: &[u8]) -> bool {
+    let data = if reply.len() == 65 && reply[0] == 0 {
+        &reply[1..]
+    } else {
+        reply
+    };
+    data.len() == 64
+        && data.starts_with(&sent[1..3])
+        && (sent[1..3] != [0x56, 0x83] || data[2] == sent[3])
+}
+#[test]
+fn lighting_ack_must_match_block() {
+    let mut sent = [0; 65];
+    sent[1..4].copy_from_slice(&[0x56, 0x83, 2]);
+    assert!(matching(&sent, &sent[1..]));
+    let mut late = sent;
+    late[3] = 1;
+    assert!(!matching(&sent, &late));
+    assert!(!matching(&sent, &[0; 64]));
+}
 impl Transport for hid::HidDevice {
     fn send(&mut self, report: &[u8; 65]) -> Result<(), Error> {
         hid::send(self, report, false).map_err(|_| Error::Unavailable)?;
         if matches!(report[1..3], [0x56, 0x83 | 0x81] | [0x41, 0x05 | 0]) {
             let mut answer = [0; 65];
-            if self
-                .read_timeout(&mut answer, 100)
-                .map_err(|_| Error::Unavailable)?
-                == 0
-            {
-                return Err(Error::Unavailable);
+            let deadline = std::time::Instant::now() + Duration::from_millis(150);
+            while let Some(left) = deadline.checked_duration_since(std::time::Instant::now()) {
+                let n = self
+                    .read_timeout(&mut answer, left.as_millis().max(1) as i32)
+                    .map_err(|_| Error::Unavailable)?;
+                if n == 0 {
+                    break;
+                }
+                if matching(report, &answer[..n]) {
+                    return Ok(());
+                }
             }
+            return Err(Error::NotConfirmed);
         } else if report[1..3] == [0x51, 0x28] {
             std::thread::sleep(Duration::from_millis(3));
         }
@@ -217,7 +243,7 @@ impl<T: Transport> Live<T> {
                 } else {
                     &data[..540]
                 };
-                for (i, chunk) in blocks.chunks_exact(60).enumerate() {
+                for (i, chunk) in blocks.as_chunks::<60>().0.iter().enumerate() {
                     self.write(&[0x56, 0x83, i as u8 + 1, 0], chunk)?;
                 }
                 self.write(&[0x51, 0x28, 0, 0, 0xff], &[])

@@ -1,4 +1,5 @@
 {
+  "roccat.syn_estimate": "Niveau estimé à partir de la tension. Pendant la charge, la station indique cinq niveaux.",
   "roccat.ryos_mono": "Cinq profils internes. L’éclairage des touches est monochrome. L’arrêt de l’effet rétablit le mode du clavier.",
   "roccat.summary": "Souris, claviers, tapis, casques et microphones ROCCAT et Turtle Beach.",
   "roccat.enabled": "Activé",

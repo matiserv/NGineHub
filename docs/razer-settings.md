@@ -22,22 +22,32 @@ Shared RGB uses volatile effects for live frames. A change to the number of LEDs
 
 ## Scope
 
-The input and onboard protocol tables cover 276 of the 498 device IDs in the [catalog](../integrations/razer/src/catalog.rs). Wired versions and receivers are counted separately.
+The input and onboard protocol tables cover 280 of the 498 device IDs in the [catalog](../integrations/razer/src/catalog.rs). Wired versions and receivers are counted separately.
 
 | Function | Number of identifiers |
 |---|---:|
-| Current sensitivity | 124 |
+| Current sensitivity | 125 |
 | DPI stages | 99 |
-| Polling rate | 158, including 17 with persistent save |
+| Polling rate | 161, including 16 with persistent save |
 | Lighting in memory | 138, including 15 with effect read |
 | Game mode | 75 |
 | Battery status | 113 |
 | Sleep time | 87 |
 | Battery warning threshold | 87 |
 | Mode, acceleration, and scroll wheel automation | 12 |
-| Button assignments | 6 |
+| Button assignments | 9 |
 
-A separate [coverage table](razer-coverage.md) lists the 76 native audio IDs and 40 native live lighting IDs, including the exact controls by connection. Other models can use the managed OpenRGB session when a compatible controller is present.
+A separate [coverage table](razer-coverage.md) lists 82 native audio IDs and 45 native live lighting IDs, including the exact controls by connection. Other models can use the managed OpenRGB session when a compatible controller is present.
+
+### Connection-specific controls in 0.4.3
+
+- The [Turret receiver](https://github.com/openrazer/openrazer/pull/2925) (0904) reports keyboard and mouse battery and brightness separately. Only the keyboard supplies the receiver card's battery indicator. A wired 023E or 0075 suppresses wireless queries for that role across receivers because the protocol provides no reliable pairing identity here. This route is read-only and excludes 0A22 and 0A23. It adds one telemetry ID to the 280 input and onboard tables above.
+- [Ouroboros](https://github.com/openrazer/openrazer/pull/2511) wheel brightness and power depend on valid replies for 0032 and 0033. The 0033 path does not report battery. [Cynosa Pro](https://github.com/john-sevsk/cynpro) (020D) and [DeathAdder Pro](https://github.com/openrazer/openrazer/issues/495) (004D) support green, blue and cyan with static or breathing effects. The mouse wheel and logo have separate controls. Cycling and unknown palette values are excluded from edits.
+- Huntsman V3 uses working profile zero for per-key actuation and Rapid Trigger. Only documented physical addresses with valid replies are writable. No global setting, persistent profile selection or firmware update is involved. See [EasyRazer protocol notes](https://github.com/janeblower/easyrazer/blob/master/docs/en/devices/huntsman-v3-analog/protocol.md).
+- Manual matrix edits use row and column coordinates, independently of analog addresses. The Diamondback upload covers 21 LEDs and latches each full frame. Other models use separate transaction numbers for row uploads and activation where required. See [keyboard protocol observations](https://github.com/OpenMouse-Project/keyboard-protocol/blob/main/docs/razer-support.md), [Diamondback observations](https://github.com/OpenMouse-Project/mouse-protocol/blob/main/docs/diamondback-custom-lighting.md) and [OpenRazer](https://github.com/openrazer/openrazer).
+- Viper V3 Pro receiver firmware can report paired lift and landing distances. Landing must be below lift. A zero-filled reply never enables the controls. Viper V3 HyperSpeed and DeathAdder V3 Pro stock receivers use polling up to 1000 Hz. Naga V2 HyperSpeed and the wired Naga V2 Pro have separate button maps. See [mouse test notes](https://github.com/OpenMouse-Project/mouse-protocol/blob/main/docs/razer-testing.md).
+- [Kraken V3 Pro](https://github.com/immortalbob/razer-peripherals-protocol/blob/main/razer-kraken-v3-pro.md) uses the exclusive Windows serial interface MI_04 on 052C. Closing the port restores line settings. Sleep and sidetone can persist. Haptics and one-shot colour require battery operation. Colour has acknowledgement only and can remain until power-off. The cable 052D is excluded.
+- The [ManO’War captures](https://github.com/jnylen/razer-manowar-wireshark) document feature FF on interface 3. Only explicitly saved RGB effects use this transport. [Protocol 25](https://github.com/A1mAssist/OpenSynapse/tree/main/src/OpenSynapse.Windows/Protocols) microphone volume, mute and signed eight-band EQ use a separate 65-byte frame. The 053E mixer reads channels 1 and 2 as an optional ChatMix source. Legacy P1 firmware probes are read-only and require a matching unnumbered 91-byte feature collection on Windows.
 
 ### Mice
 
@@ -359,7 +369,7 @@ Feature Report 0 has 90 bytes: status, transaction number, length, class, comman
 | List and number of profiles | 05 | 81, 80 | — | Capacity, occupied numbers |
 | Active profile | 05 | 84 | 04 | Number 1–5 |
 | Battery | 07 | 80 | — | 0–255 |
-| Sleep | 07 | 87 | 03 | Seconds, 60–900 |
+| Sleep | 07 | 83 | 03 | Seconds, 60–900 |
 | Battery threshold | 07 | 81 | 01 | 0–255 |
 
 Transaction numbers depend on the model and command. See the [model table](../integrations/razer/src/settings/protocol/models.rs) and the [lighting table](../integrations/razer/src/settings/protocol/lighting/models.rs).
@@ -376,4 +386,4 @@ Before writing, RazeNGine reads the full device state and stops if the profile b
 
 ## Verification
 
-[Tests](../integrations/razer/src/settings/protocol/tests.rs) communicate with a virtual device. The suite checks the 276 input and onboard tables, then exercises each available control on simulated input devices. Audio fixtures cover individual protocols and malformed packets. Separate cases check exact bytes, interruption after false confirmation, simultaneous change, macro protection, and empty profiles. We have not tested these settings on physical hardware.
+[Tests](../integrations/razer/src/settings/protocol/tests.rs) communicate with a virtual device. The suite checks the 280 input and onboard tables, then exercises each available control on simulated input devices. Audio fixtures cover individual protocols and malformed packets. Separate cases check exact bytes, interruption after false confirmation, simultaneous change, macro protection, and empty profiles. We have not tested these settings on physical hardware.

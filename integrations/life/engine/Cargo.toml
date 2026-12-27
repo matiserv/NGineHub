@@ -11,7 +11,7 @@ lifengine-core = { path = "../core" }
 lifengine-device = { path = "../device" }
 anyhow.workspace = true
 tempfile = "3"
-tray-icon.workspace = true
+ngine-tray.workspace = true
 windows = { workspace = true, features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",

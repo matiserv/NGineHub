@@ -12,6 +12,17 @@ pub const MAX_LINE: usize = 512;
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
     Get {},
+    Temporary {
+        owner: u64,
+        relative: bool,
+        value: i16,
+    },
+    Keep {
+        owner: u64,
+    },
+    End {
+        owner: u64,
+    },
     /// The local input adapter checks the current destination before following a
     /// headset. Keep the v1 get/set/step/center replies byte-compatible.
     Route {},
@@ -35,6 +46,16 @@ pub enum Request {
     Step {
         delta: i16,
     },
+    Center {},
+}
+/// Closed public v1 schema, shared by the console and the public pipe.
+/// Internal requests can evolve without widening the public contract.
+#[derive(Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+enum Public {
+    Get {},
+    Set { balance: i16 },
+    Step { delta: i16 },
     Center {},
 }
 
@@ -112,7 +133,14 @@ impl Request {
         if line.len() > MAX_LINE {
             return Err(Error::LineTooLong);
         }
-        serde_json::from_slice(line).map_err(|_| Error::InvalidRequest)
+        Ok(
+            match serde_json::from_slice(line).map_err(|_| Error::InvalidRequest)? {
+                Public::Get {} => Self::Get {},
+                Public::Set { balance } => Self::Set { balance },
+                Public::Step { delta } => Self::Step { delta },
+                Public::Center {} => Self::Center {},
+            },
+        )
     }
 
     /// Dostawca wywołuje tę funkcję we własnej kolejce zdarzeń, z aktualnym
@@ -138,7 +166,7 @@ impl Request {
 }
 
 #[cfg(windows)]
-pub use pipe::{call, serve};
+pub use pipe::{call, serve, serve_internal};
 
 #[cfg(windows)]
 mod pipe {
@@ -147,6 +175,7 @@ mod pipe {
     use std::io;
 
     const PATH: &str = r"\\.\pipe\nginehub-chatmix-v1";
+    const INTERNAL: &str = r"\\.\pipe\nginehub-chatmix-adapter-v1";
 
     fn exchange(path: &str, request: Request) -> io::Result<Reply> {
         let reply: Reply = sdk_pipe::exchange(path, &request, MAX_LINE)?;
@@ -159,12 +188,31 @@ mod pipe {
     /// Jeden rozkaz i jedna odpowiedź. Brak automatycznej powtórki po błędzie,
     /// bo kolejny krok mógłby przesunąć balans dwukrotnie.
     pub fn call(request: Request) -> Reply {
-        match exchange(PATH, request) {
+        let endpoint = match request {
+            Request::Get {} | Request::Set { .. } | Request::Step { .. } | Request::Center {} => {
+                PATH
+            }
+            _ => INTERNAL,
+        };
+        match exchange(endpoint, request) {
             Ok(reply) => reply,
             Err(error) if error.kind() == io::ErrorKind::TimedOut => {
                 Reply::fail(Error::Timeout, None)
             }
             Err(_) => Reply::fail(Error::Unavailable, None),
+        }
+    }
+
+    pub fn serve_internal(mut dispatch: impl FnMut(Request) -> Reply) -> io::Result<()> {
+        let endpoint = Endpoint::bind(INTERNAL, MAX_LINE)?;
+        loop {
+            endpoint.accept(
+                |line| match serde_json::from_slice(line) {
+                    Ok(req) => dispatch(req),
+                    Err(_) => Reply::fail(Error::InvalidRequest, None),
+                },
+                &Reply::fail(Error::LineTooLong, None),
+            )?;
         }
     }
 
@@ -227,6 +275,13 @@ mod tests {
             r#"{"op":"step","delta":3,"delta":5}"#,
             r#"{"op":"set","balance":1.5}"#,
             r#"{"op":"quit"}"#,
+            r#"{"op":"route"}"#,
+            r#"{"op":"guarded","expected":0,"balance":0}"#,
+            r#"{"op":"restore","expected":0,"value":0}"#,
+            r#"{"op":"follow","route":1,"relative":true,"value":2}"#,
+            r#"{"op":"temporary","owner":1,"relative":false,"value":40}"#,
+            r#"{"op":"keep","owner":1}"#,
+            r#"{"op":"end","owner":1}"#,
         ] {
             assert_eq!(Request::parse(raw.as_bytes()), Err(Error::InvalidRequest));
         }

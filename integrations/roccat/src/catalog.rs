@@ -22,6 +22,8 @@ pub enum Driver {
     KoneProAir(ngine_core::protocols::reports::Place),
     /// Znamy tylko pytanie o baterię.
     Kain200,
+    Kiro,
+    SynMax,
     Stealth600,
     Savu,
     Ryos(Option<&'static Leds>),
@@ -127,7 +129,7 @@ pub const MODELS: &[Model] = &[
     roccat(0xafca, Mouse, "Kone Air", RecognisedOnly),
     roccat(0x2e4c, Mouse, "Leadr", RecognisedOnly),
     roccat(0x2e4e, Mouse, "Leadr", RecognisedOnly),
-    roccat(0x2c38, Mouse, "Kiro", RecognisedOnly),
+    roccat(0x2c38, Mouse, "Kiro", Driver::Kiro),
     roccat(0x2d5a, Mouse, "Savu", Driver::Savu),
     // Klawiatury.
     roccat(0x307a, Keyboard, "Vulcan 100 AIMO", Driver::Lights(&keyboards::VULCAN)),
@@ -167,7 +169,7 @@ pub const MODELS: &[Model] = &[
     roccat(0x3a3b, Headset, "Syn Pro Air", Driver::Extra(Product::SynAir)),
     roccat(0x3a56, Microphone, "Torch", Driver::Extra(Product::Torch)),
     roccat(0x3a3d, Headset, "Syn Pro Air", RecognisedOnly),
-    roccat(0x3a3f, Headset, "Syn Max Air", RecognisedOnly),
+    roccat(0x3a3f, Headset, "Syn Max Air", Driver::SynMax),
     roccat(0x3a41, Headset, "Syn Max Air", RecognisedOnly),
     roccat(0x39d0, Headset, "Khan AIMO", RecognisedOnly),
     turtle_beach(0x224c, Headset, "Stealth 600 Gen 3", Driver::Stealth600),

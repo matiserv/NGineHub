@@ -7,7 +7,7 @@ use ngine_core::{bindings::Device, t};
 /// the editor a user explicitly selects.
 pub struct Source {
     pub id: &'static str,
-    pub mount: fn(&mut App) -> AnyView,
+    pub mount: fn(&mut App) -> crate::panel::PanelView,
 }
 static SOURCES: std::sync::OnceLock<&'static [Source]> = std::sync::OnceLock::new();
 pub fn register(entries: &'static [Source]) {
@@ -104,7 +104,7 @@ impl Library {
                 else {
                     return;
                 };
-                (src.mount)(cx)
+                (src.mount)(cx).0
             }
         };
         self.current = Some(match choice {

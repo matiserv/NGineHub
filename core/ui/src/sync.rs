@@ -57,6 +57,7 @@ impl RgbSupport {
 pub(crate) enum Status {
     Starting,
     Active,
+    Paused,
     Missing,
     Package,
     Failed,
@@ -117,8 +118,7 @@ struct Targets {
 impl Targets {
     fn usb(id: &str, inventory: &crate::Inventory, layout: &Layout, pc: bool) -> Self {
         let devices = inventory
-            .reports
-            .iter()
+            .lighting()
             .filter(|r| r.entry.id == id && r.device.shared_rgb)
             .filter_map(|r| {
                 let part = r.device.kind.art();
@@ -239,7 +239,7 @@ pub(crate) fn on_desk(id: &str, inventory: &Inventory, layout: Option<&Layout>) 
 }
 
 fn present(id: &str, inventory: &Inventory) -> bool {
-    let mut reports = inventory.reports.iter();
+    let mut reports = inventory.lighting();
     reports.any(|report| {
         // Własny efekt może mieć też urządzenie, które nie bierze udziału we
         // wspólnym RGB. Wątek otwiera je dopiero, gdy taki efekt istnieje.
@@ -265,7 +265,10 @@ fn waiting(
                 entry.rgb,
                 Some(RgbSupport::Controller(_) | RgbSupport::Direct(_))
             );
-            lit && !(entry.isolated)() && !owned.contains(entry.id) && present(entry.id, inventory)
+            lit && crate::login::allows(entry.id)
+                && !(entry.isolated)()
+                && !owned.contains(entry.id)
+                && present(entry.id, inventory)
         })
         .collect()
 }
@@ -273,7 +276,7 @@ fn waiting(
 fn readable(entries: &'static [Integration], inventory: &Inventory) -> Vec<Hardware> {
     entries
         .iter()
-        .filter(|entry| !(entry.isolated)())
+        .filter(|entry| crate::login::allows(entry.id) && !(entry.isolated)())
         .filter(|entry| {
             inventory.reports.iter().any(|r| {
                 r.entry.id == entry.id
@@ -300,7 +303,7 @@ pub(crate) fn keep_engines(cx: &App) {
         return;
     };
     for (id, start) in lit_engines(inventory, has_own_look) {
-        if services.kept.lock().unwrap().insert(id) {
+        if crate::login::allows(id) && services.kept.lock().unwrap().insert(id) {
             let kept = services.kept.clone();
             thread::spawn(move || {
                 // Następny skan albo zapis spróbuje jeszcze raz.
@@ -313,7 +316,9 @@ pub(crate) fn keep_engines(cx: &App) {
     // Marki działające w tym procesie uruchamia pętla okna.
     let mut embedded = inventory.reports.iter().map(|report| report.entry);
     let waits = embedded.any(|entry| {
-        is_lit_here(entry, inventory) && services.kept.lock().unwrap().insert(entry.id)
+        crate::login::allows(entry.id)
+            && is_lit_here(entry, inventory)
+            && services.kept.lock().unwrap().insert(entry.id)
     });
     if waits && let Some(nav) = cx.try_global::<crate::Navigation>() {
         nav.start_lights();
@@ -428,7 +433,7 @@ impl Services {
         let all = direct.values().filter(|device| device.integration == id);
         let all: Vec<_> = all.filter_map(|device| synced(&device.state)).collect();
         // Jedna działająca sztuka wystarcza, a awaria jest ważniejsza od startu.
-        [Status::Active, Status::Failed]
+        [Status::Active, Status::Paused, Status::Failed]
             .into_iter()
             .find(|status| all.contains(status))
             .or(all.first().copied())
@@ -470,6 +475,9 @@ impl Services {
         let layout = profile.enabled.then(Layout::load).and_then(Result::ok);
         let parts = layout.as_ref().filter(|_| profile.pc).map(Parts::visible);
         for entry in integrations {
+            if !crate::login::allows(entry.id) {
+                continue;
+            }
             let Some(support) = entry.rgb else { continue };
             if usb_only && !support.uses_inventory() {
                 continue;
@@ -593,8 +601,7 @@ impl Services {
     ) {
         let mut devices = self.direct.borrow_mut();
         let mine = inventory
-            .reports
-            .iter()
+            .lighting()
             .filter(|report| report.entry.id == id)
             .filter_map(|report| {
                 let instance = report.device.instance.clone()?;
@@ -634,7 +641,11 @@ impl Services {
             let port = direct::Port {
                 open,
                 integration: id,
-                conflicting_session: ngine_core::openrgb::external_active,
+                conflicting_session: if id == "network" {
+                    || false
+                } else {
+                    ngine_core::openrgb::external_active
+                },
                 part,
                 instance,
                 turn,
@@ -785,6 +796,7 @@ mod tests {
             id,
             devices: &[DeviceKind::Mouse],
             detect: |_| Vec::new(),
+            catalogue: Vec::new,
             name: id,
             vendor: id,
             description: || "",

@@ -34,12 +34,9 @@ pub struct Board {
 }
 
 pub fn conflict() -> bool {
-    crate::system::processes().iter().any(|name| {
-        matches!(
-            name.as_str(),
-            "lghub_agent.exe" | "lcore.exe" | "lcdmon.exe" | "lgdcore.exe" | "signalrgb.exe"
-        )
-    })
+    crate::system::processes()
+        .iter()
+        .any(|name| crate::system::controls_devices(name) || name == "signalrgb.exe")
 }
 
 impl Board {
@@ -57,7 +54,14 @@ impl Board {
         let mut g = Gadget {
             name: Product::find(self.pid).unwrap().name.into(),
             kind: Kind::Keyboard,
-            id: format!("{:04X}-gamepanel", self.pid),
+            id: format!(
+                "{:04X}-gamepanel",
+                if self.pid == G510_AUDIO {
+                    G510
+                } else {
+                    self.pid
+                }
+            ),
             buttons: (0..keys)
                 .map(|number| Button {
                     number,
@@ -98,7 +102,16 @@ impl Board {
     /// Kontroler na jednym USB może udostępniać wiele kolekcji. Raporty
     /// klawiszy G, diod i LCD sprawdzamy niezależnie.
     fn open(&self, kind: char, id: u8) -> Result<HidDevice, Error> {
-        let mut found = hid::survey().into_iter().filter(|i| {
+        self.open_among(kind, id, &hid::survey())
+    }
+
+    fn open_among(
+        &self,
+        kind: char,
+        id: u8,
+        interfaces: &[hid::Interface],
+    ) -> Result<HidDevice, Error> {
+        let mut found = interfaces.iter().filter(|i| {
             i.vid == VENDOR
                 && i.pid == self.pid
                 && i.instance.as_deref() == Some(&self.id)

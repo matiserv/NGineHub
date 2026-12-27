@@ -1,8 +1,8 @@
 {
   "global.title": "Ogólne",
   "global.intro": "Utwórz sekwencję lub komendę, przypisz jej skrót i kliknij Zastosuj.",
-  "global.startup": "Pozostałe integracje działają w Hubie i nie wymagają osobnego autostartu.",
-  "global.disconnected": "Brak urządzenia. Możesz wyłączyć zapisany autostart.",
+  "global.startup": "Zaznaczone integracje uruchamiają się przy logowaniu. Wbudowane korzystają z jednego procesu w tle, również gdy okno NGineHub jest wyłączone. Zmiany dotyczą następnego logowania.",
+  "global.disconnected": "Brak urządzenia. Możesz ustawić autostart na później.",
   "global.games": "Makra ogólne",
   "global.everywhere": "Wszystkie aplikacje",
   "global.count": "Skróty — {}",

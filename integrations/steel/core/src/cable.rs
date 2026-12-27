@@ -4,22 +4,7 @@
 use crate::Device;
 use crate::config::Config;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Cable {
-    /// Udawane wyjście, na którym się gra.
-    pub entrance: Device,
-    /// Udawany mikrofon, z którego się słucha.
-    pub exit: Option<Device>,
-}
-
-/// Do czego służy kabel. Jeden kabel niesie jedną rzecz.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Use {
-    Free,
-    Game,
-    Chat,
-    Mic,
-}
+pub use ngine_core::audio_tools::{Cable, Use};
 
 /// Udawane urządzenia, które niczego ze sobą nie łączą albo mają własny mikser.
 const NOT_CABLES: [&str; 4] = ["virtual desktop", "steam streaming", "voicemeeter", "16ch"];

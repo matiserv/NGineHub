@@ -1,0 +1,18 @@
+{
+  "service.disconnected": "{} · no devices",
+  "service.tray_on": "{} · mic on",
+  "service.tray_off": "{} · mic muted",
+  "service.open": "Open panel",
+  "service.unmute": "Unmute",
+  "service.mute_mic": "Mute microphone",
+  "service.quit": "Quit",
+  "service.charging": " (charging)",
+  "service.connected": "connected",
+  "service.offline": "disconnected",
+  "service.headset": "{name}\nHeadset — {headset}",
+  "service.mouse": "\nMouse — {}",
+  "service.muted": "\nMic muted in app",
+  "service.hard_mute": "\nHeadset mic muted",
+  "service.talk": "\nWaiting for push-to-talk",
+  "service.unmute_app": "Unmute in app"
+}

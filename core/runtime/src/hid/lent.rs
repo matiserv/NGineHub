@@ -162,7 +162,9 @@ pub fn is_any() -> bool {
 
 /// Klucz trafia do nazwy obiektu systemowego, więc przyjmujemy tylko skrót USB.
 fn usb_key(instance: &str) -> Option<&str> {
-    let key = instance.split(':').next()?;
+    // Dynamic Lighting uses a separate settings namespace for the same USB device.
+    let physical = instance.strip_prefix("lamp-array/").unwrap_or(instance);
+    let key = physical.split(':').next()?;
     let is_hash = key.len() == 32 && key.bytes().all(|byte| byte.is_ascii_hexdigit());
     is_hash.then_some(key)
 }
@@ -306,9 +308,27 @@ struct Mark(windows::Win32::Foundation::HANDLE);
 #[cfg(windows)]
 unsafe impl Send for Mark {}
 
+#[cfg(test)]
+fn test_scope() -> u32 {
+    // Multi-process tests share their parent's marks; unrelated test runs
+    // and the production hub always use different names.
+    std::env::var("NGINEHUB_TEST_LENT_SCOPE")
+        .ok()
+        .and_then(|id| id.parse().ok())
+        .unwrap_or_else(std::process::id)
+}
+
 #[cfg(windows)]
 impl Mark {
     fn name(key: &str) -> windows::core::HSTRING {
+        #[cfg(test)]
+        return format!(
+            "Local\\ngine-lent-test-{}-{}",
+            test_scope(),
+            key.to_lowercase()
+        )
+        .into();
+        #[cfg(not(test))]
         format!("Local\\ngine-lent-{}", key.to_lowercase()).into()
     }
 
@@ -428,6 +448,9 @@ struct Mark(#[allow(dead_code)] std::fs::File);
 #[cfg(not(windows))]
 impl Mark {
     fn path(key: &str) -> io::Result<std::path::PathBuf> {
+        #[cfg(test)]
+        let name = format!("lent-test-{}-{}.lock", test_scope(), key.to_lowercase());
+        #[cfg(not(test))]
         let name = format!("lent-{}.lock", key.to_lowercase());
         Ok(ngine_platform::coordination_dir()?.join(name))
     }
@@ -510,6 +533,16 @@ mod tests {
     /// równoległe testy z innego procesu muszą mieć własne.
     pub fn usb(number: u32) -> &'static str {
         Box::leak(format!("{number:024x}{:08x}", std::process::id()).into())
+    }
+
+    #[test]
+    fn even_global_marks_are_private_to_the_test_process() {
+        let own = format!("lent-test-{}-", std::process::id());
+        #[cfg(windows)]
+        let name = Mark::name("busy-any").to_string_lossy();
+        #[cfg(not(windows))]
+        let name = Mark::path("busy-any").unwrap().display().to_string();
+        assert!(name.contains(&own));
     }
 
     #[cfg(windows)]
@@ -631,6 +664,10 @@ mod tests {
         assert_eq!(second.kind(), io::ErrorKind::ResourceBusy);
         // Razem z odbiornikiem oddajemy wszystko, co się z nim łączy.
         assert!(is_lent(ours) && is_lent(&format!("{ours}:1")));
+        let lamp = format!("lamp-array/{ours}");
+        assert!(is_leaving(&lamp) && is_lent(&lamp) && enter(&lamp).is_err());
+        assert!(!is_lent(&format!("lamp-array/{other}")));
+        assert!(usb_key("lamp-array/virtual").is_none());
         // Klucze świateł mają małe litery.
         assert!(is_leaving(&format!("{}:1", ours.to_uppercase())));
         assert!(!is_lent(other) && !is_leaving(other));

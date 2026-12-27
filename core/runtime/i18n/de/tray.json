@@ -1,0 +1,18 @@
+{
+  "service.disconnected": "{} · keine Geräte",
+  "service.tray_on": "{} · Mikrofon an",
+  "service.tray_off": "{} · Mikrofon stumm",
+  "service.open": "Panel öffnen",
+  "service.unmute": "Ton an",
+  "service.mute_mic": "Mikrofon stummschalten",
+  "service.quit": "Beenden",
+  "service.charging": " (lädt)",
+  "service.connected": "verbunden",
+  "service.offline": "getrennt",
+  "service.headset": "{name}\nHeadset — {headset}",
+  "service.mouse": "\nMaus — {}",
+  "service.muted": "\nMikrofon im Programm stumm",
+  "service.hard_mute": "\nHeadset-Mikrofon stumm",
+  "service.talk": "\nWarte auf Sprechtaste",
+  "service.unmute_app": "Im Programm wieder aktivieren"
+}

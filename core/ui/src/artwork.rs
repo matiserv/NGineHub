@@ -35,8 +35,19 @@ pub enum Picture {
     Svg(&'static str),
     /// Treść pliku z `include_bytes!`.
     Png(&'static [u8]),
-    /// Rysunek w kodzie. Sam pokazuje swoje światła.
-    Drawn(fn(&Preview) -> AnyElement),
+    /// Passive case with a separate illuminated column of auxiliary keys.
+    Keyboard { shell: &'static str, bank: KeyBank },
+}
+
+#[derive(Clone, Copy)]
+pub struct KeyBank {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+    pub step: f32,
+    pub labels: &'static [&'static str],
+    pub zone_end: f32,
 }
 
 /// Blok klawiszy na obrazie klawiatury. Położenie i szerokość to część obrazu,
@@ -125,12 +136,43 @@ impl Artwork {
     }
 
     pub(crate) fn shows_lights(&self) -> bool {
-        matches!(self.picture, Picture::Drawn(_))
+        matches!(self.picture, Picture::Keyboard { .. })
     }
 
     pub(crate) fn draw(&self, preview: &Preview) -> AnyElement {
         let picture = match self.picture {
-            Picture::Drawn(draw) => return draw(preview),
+            Picture::Keyboard { shell, bank } => {
+                let (w, h) = (preview.width, preview.height);
+                let tint = preview
+                    .lights
+                    .iter()
+                    .find(|((x, _), _)| *x < bank.zone_end)
+                    .map_or(Rgb(37, 39, 44), |(_, c)| *c);
+                let keys = bank.labels.iter().enumerate().map(|(index, &label)| {
+                    crate::widgets::row()
+                        .absolute()
+                        .justify_center()
+                        .left(px(bank.x * w))
+                        .top(px((bank.y + index as f32 * bank.step) * h))
+                        .w(px(bank.width * w))
+                        .h(px(bank.height * h))
+                        .rounded(px(0.13 * bank.width * w))
+                        .border_1()
+                        .border_color(rgb(hex(Rgb(69, 72, 81).mix(tint, 0.55))))
+                        .bg(rgb(hex(Rgb(24, 25, 29).mix(tint, 0.25))))
+                        .text_color(rgb(crate::widgets::TEXT))
+                        .text_size(px((bank.width * w * 0.32).clamp(7., 13.)))
+                        .children((bank.width * w >= 15.).then_some(label))
+                });
+                return div()
+                    .relative()
+                    .flex_none()
+                    .w(px(w))
+                    .h(px(h))
+                    .child(img(vector(shell, w, h)).size_full())
+                    .children(keys)
+                    .into_any_element();
+            }
             Picture::Svg(source) => vector(source, preview.width, preview.height),
             Picture::Png(bytes) => image(bytes.as_ptr(), 0, || {
                 Image::from_bytes(ImageFormat::Png, bytes.to_vec())

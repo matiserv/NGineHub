@@ -127,28 +127,30 @@ pub(crate) fn native(instance: &str) -> bool {
     )
 }
 
+fn unclaimed(instance: &str) -> bool {
+    #[cfg(windows)]
+    {
+        !crate::windows_devices::owns(instance)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = instance;
+        true
+    }
+}
+
 pub(crate) fn sdk_allowed(instance: &str, family: Family) -> bool {
     if let Some(r) = owner(instance) {
         return r.accepts_sdk(family);
     }
-    #[cfg(windows)]
-    if crate::windows_devices::owns(instance) {
-        return false;
-    }
-    true
+    unclaimed(instance)
 }
 
 pub(crate) fn direct_allowed(instance: &str, integration: &str) -> bool {
     match owner(instance) {
         Some(Route::Direct(id, _)) => id == integration,
         Some(_) => false,
-        None => {
-            #[cfg(windows)]
-            if crate::windows_devices::owns(instance) {
-                return false;
-            }
-            true
-        }
+        None => unclaimed(instance),
     }
 }
 

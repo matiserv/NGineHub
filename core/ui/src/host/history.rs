@@ -9,6 +9,9 @@ pub(super) struct Page {
     pub id: &'static str,
     pub device: Option<DeviceKind>,
     pub instance: Option<String>,
+    /// Discovery may resolve an initially empty route, never an explicit chooser.
+    pub choosing: bool,
+    pub provider: Option<&'static str>,
     /// Parametr przekazany przy uruchomieniu programu samodzielnego.
     pub launch_tab: Option<String>,
     /// Wewnętrzna zakładka panelu. Etykieta sprzed tłumaczenia, nie indeks.
@@ -21,19 +24,30 @@ impl Page {
             id,
             device,
             instance,
+            choosing: false,
+            provider: None,
             launch_tab: None,
             section: None,
         }
     }
 
     pub fn same_panel(&self, other: &Self) -> bool {
-        self.id == other.id && self.device == other.device && self.instance == other.instance
+        self.id == other.id
+            && self.device == other.device
+            && self.instance == other.instance
+            && self.choosing == other.choosing
+            && self.provider == other.provider
     }
 
     /// Tylko pusty wybór kategorii czeka na pierwsze urządzenie. Odpięcie
     /// wybranego egzemplarza nie może przenieść jego ustawień na drugi.
     pub fn waiting_for(&self) -> Option<DeviceKind> {
-        self.device.filter(|_| self.id == super::HUB)
+        self.device.filter(|_| {
+            self.id == super::HUB
+                && self.instance.is_none()
+                && !self.choosing
+                && self.provider.is_none()
+        })
     }
 }
 
@@ -52,6 +66,12 @@ impl History {
 
     pub fn current(&self) -> &Page {
         &self.pages[self.index]
+    }
+
+    pub fn require_choice(&mut self) {
+        if self.current().waiting_for().is_some() {
+            self.pages[self.index].choosing = true;
+        }
     }
 
     pub fn resolve_device(&mut self, provider: &'static str, instance: Option<String>) {
@@ -172,6 +192,29 @@ mod tests {
     }
 
     #[test]
+    fn equaliser_history_distinguishes_providers_using_the_same_instance_id() {
+        let sound = |id| {
+            let mut page = Page::new(
+                super::super::sound::PAGE,
+                Some(DeviceKind::Headset),
+                Some("usb".into()),
+            );
+            page.provider = Some(id);
+            page
+        };
+        let first = sound("left");
+        let second = sound("right");
+        assert!(!first.same_panel(&second));
+        assert!(first.waiting_for().is_none());
+        let mut history = History::new(first.clone());
+        history.visit(second.clone());
+        history.step(Back);
+        assert_eq!(history.current(), &first);
+        history.step(Forward);
+        assert_eq!(history.current(), &second);
+    }
+
+    #[test]
     fn long_sessions_keep_a_bounded_history_across_rgb_visits() {
         let mut history = History::new(mouse("one"));
         for id in 0..LIMIT {
@@ -183,5 +226,15 @@ mod tests {
             history.step(Back);
         }
         assert!(history.can_step(Forward));
+    }
+    #[test]
+    fn chooser_never_resolves_by_unplugging_a_twin() {
+        let mouse = Page::new(super::super::HUB, Some(DeviceKind::Mouse), None);
+        let mut history = History::new(mouse);
+        history.require_choice();
+        history.resolve_device("provider", Some("remaining".into()));
+        assert!(history.current().choosing);
+        assert!(history.current().instance.is_none());
+        assert_eq!(history.current().waiting_for(), None);
     }
 }

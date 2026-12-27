@@ -3,11 +3,12 @@ import json
 import socketserver
 import threading
 import unittest
+from unittest.mock import Mock, patch
 
 from hub import Hub
 from chatmix import favour_chat
 from oled_text import show_message
-from ngine_sdk import SessionError
+from ngine_sdk import SessionError, _keepalive
 
 
 class Broker(socketserver.StreamRequestHandler):
@@ -72,6 +73,28 @@ class PublicSession(unittest.TestCase):
             Hub("fixture", host="example.org").session()
         with self.assertRaises(ValueError):
             Hub("bad\r\nHost: test").session()
+
+    def test_denial_disconnect_and_malformed_hello_have_session_errors(self):
+        with patch("ngine_sdk.socket.create_connection", side_effect=ConnectionRefusedError()) as opening:
+            with self.assertRaisesRegex(SessionError, "connection_failed"):
+                Hub("fixture").session()
+            self.assertGreaterEqual(opening.call_args[1]["timeout"], 7)
+        with patch("ngine_sdk.socket.create_connection") as opening:
+            reader = opening.return_value.makefile.return_value
+            reader.readline.side_effect = [b"HTTP/1.1 401 Unauthorized\r\n"]
+            with self.assertRaisesRegex(SessionError, "unauthorized"):
+                Hub("fixture").session()
+            reader.readline.side_effect = [b"HTTP/1.1 101 Switching Protocols\r\n", b"\r\n", b'{"version":1}\n']
+            with self.assertRaisesRegex(SessionError, "invalid_reply"):
+                Hub("fixture").session()
+
+    def test_keepalive_survives_loss_of_one_resource(self):
+        stopped, session = Mock(), Mock()
+        stopped.wait.side_effect = [False, False, True]
+        session.command.side_effect = [SessionError("screen_disconnected"), {}]
+        _keepalive(lambda: session, stopped)
+        self.assertEqual(session.command.call_count, 2)
+        session.close.assert_not_called()
 
 
 if __name__ == "__main__":

@@ -8,13 +8,16 @@ pub mod api;
 pub mod asleep;
 pub mod atomic_file;
 pub mod audio;
+pub mod audio_tools;
 pub mod badge;
 pub mod bindings;
 pub mod chatmix;
 pub mod config;
 pub mod desk;
 pub mod device;
+pub mod driving;
 pub mod effects;
+pub mod equalizer;
 #[cfg(windows)]
 pub mod extensions;
 #[cfg(any(windows, target_os = "linux"))]
@@ -24,6 +27,8 @@ pub mod game;
 pub mod hid;
 pub mod i18n;
 pub mod ico;
+#[cfg(windows)]
+pub mod install_file;
 pub mod ipc;
 pub mod keys;
 pub mod layout;
@@ -48,6 +53,7 @@ mod sdk_pipe;
 pub mod spectrum;
 #[cfg(any(windows, target_os = "linux"))]
 pub mod startup;
+pub mod telemetry;
 pub mod trace;
 #[cfg(any(windows, target_os = "linux"))]
 pub mod usb_capture;

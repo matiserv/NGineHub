@@ -11,6 +11,11 @@ Use the session SDK for a temporary OLED or LCD view, a ChatMix controller or sh
 
 The [display example](oled_text.py) and [audio example](chatmix.py) run against a simulated host during `python -B -m unittest discover`. Keep keys out of log files and source control.
 
+Alternatively, `from hub import saved` and `saved("Panel", scope="screens").session()`
+pair interactively once per program name and permission. The client stores a private
+key for that grant. After HTTP 401, call `saved()` again to start fresh pairing.
+Do not reuse the previous key after revocation. A 403 leaves the key intact.
+
 ```python
 import os
 from hub import Hub
@@ -52,6 +57,20 @@ Each command is a UTF-8 JSON object with an `op` field and one LF terminator. Re
 A display accepts at most 64 widgets. Use `kind` from `text`, `clock`, `date`, `cpu_load`, `cpu_temp`, `gpu_load`, `gpu_temp`, `ram`, `fps`, `rgb` or `track`. The optional `rect` is `[x,y,width,height]` in thousandths of the logical canvas, fully inside it. The default covers the whole screen. `color` and `background` are RGB bytes. Text accepts up to 1,024 UTF-8 bytes. Brightness is 0–100 and rotation is 0, 90, 180 or 270 degrees. Local media paths are restricted to the editor. An accepted layout still depends on the physical driver's refresh rate and connection.
 
 ## Arbitration and recovery
+
+The legacy ChatMix CLI and public pipe still work without SDK keys in the same
+Windows session. They accept only `get`, `step`, `set` and `center`. A user adjustment
+ends the active temporary audio override. The engine keeps it in memory for up
+to eight seconds after the last renewal and never saves it to the audio profile.
+
+A saved look selected in RGB Studio takes priority and ends the external lighting
+session. While an external program controls RGB, the hub defers the latest lighting
+rule. Manual selection supersedes that pending rule.
+
+The `game_profiles` list includes per-device assignments for devices in the latest
+inventory. Their `provider` starts with `device/` followed by the integration name.
+An unreadable profile file returns `unavailable`. A malformed handshake returns
+`invalid_hello`. Optional unknown handshake fields are ignored.
 
 - One writer can own a screen, the global mix or the shared lighting scene at a time. A competing write receives `busy`. Different screens can have different owners. The hardware ChatMix dial has priority over software changes. Screen notifications have priority over a temporary layout, followed by the user's saved layout. User idle blanking overrides all three.
 - `ping` keeps a connection alive. The Python client sends it every two seconds. `close` or EOF ends a session without a reply. The current host allows three sessions per key, 30 requests per second per key and 32,768 bytes per incoming line including LF. A frame must finish within six seconds. Malformed commands, oversized frames and rate violations close the connection.

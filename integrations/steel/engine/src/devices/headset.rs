@@ -73,6 +73,7 @@ fn serve(
     let mut shown: Option<HeadsetState> = None;
     let mut handover = Handover::new(Instant::now());
     let mut ask_at = Instant::now();
+    let mut misses = 0;
     loop {
         loop {
             match commands.try_recv() {
@@ -103,7 +104,7 @@ fn serve(
             ask_at = Instant::now();
         }
         if Instant::now() >= ask_at {
-            ask(&mut line, model, &mut state)?;
+            ask(&mut line, model, &mut state, &mut misses)?;
             let follow = handover.is_given() && events.is_none();
             ask_at = Instant::now() + if follow { FOLLOW } else { REFRESH };
         }
@@ -139,7 +140,8 @@ fn serve(
 
 /// Zadaje wszystkie pytania o stan. Brak odpowiedzi nie jest błędem, bo
 /// wyłączone słuchawki milczą.
-fn ask(line: &mut Line, model: &Model, state: &mut HeadsetState) -> HidResult<()> {
+fn ask(line: &mut Line, model: &Model, state: &mut HeadsetState, misses: &mut u8) -> HidResult<()> {
+    let mut answered = false;
     let family = model.family;
     family.begin_query(state);
     let mut buffer = [0; 64];
@@ -160,11 +162,17 @@ fn ask(line: &mut Line, model: &Model, state: &mut HeadsetState) -> HidResult<()
                 break;
             }
             if family.answers(n, &buffer[..read]) {
+                use steelngine_core::family::Field;
+                answered |= family.queries[n]
+                    .fields
+                    .iter()
+                    .any(|(_, field)| matches!(field, Field::Online(_) | Field::Offline(_)));
                 family.apply(n, &buffer[..read], state);
                 break;
             }
             family.event(&buffer[..read], state);
         }
     }
+    family.finish_query(state, misses, answered);
     Ok(())
 }

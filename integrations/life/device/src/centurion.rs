@@ -272,8 +272,6 @@ impl<P: Port> Talk<P> {
         Ok(settings)
     }
 
-    /// Poziom stoi za numerem mikrofonu i dwoma polami. Krótszej, starszej
-    /// odpowiedzi żadne źródło nie opisuje, więc wtedy ustawienia nie ma.
     fn battery(&mut self, settings: &mut Settings) -> Result<(), Error> {
         if let Some(battery) = self.get(feature::BATTERY)? {
             settings.battery_percent = battery.first().copied().filter(|level| *level <= 100);
@@ -282,6 +280,8 @@ impl<P: Port> Talk<P> {
         Ok(())
     }
 
+    /// Poziom stoi za numerem mikrofonu i dwoma polami. Krótszej, starszej
+    /// odpowiedzi żadne źródło nie opisuje, więc wtedy ustawienia nie ma.
     fn sidetone(&mut self) -> Result<Option<u8>, Error> {
         let data = self.get(feature::SIDETONE)?;
         Ok(data.and_then(|data| data.get(3).copied()))

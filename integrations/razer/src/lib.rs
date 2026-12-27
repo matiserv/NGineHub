@@ -10,6 +10,9 @@ pub fn chatmix_sources() -> Vec<(String, String)> {
 }
 
 /// Odczyt balansu sprzętowego, od gry (−100) do rozmowy (100).
+pub fn chatmix_reader(instance: &str) -> Option<ngine_core::device::balance::Reader> {
+    settings::audio::modern::reader(instance)
+}
 pub fn chatmix(instance: &str) -> Option<i16> {
     settings::audio::modern::chatmix(instance)
 }
@@ -22,7 +25,6 @@ use ngine_core::{
 use ngine_ui::{
     DetectedDevice, DeviceKind, Integration, RgbSupport,
     catalogue::Listed,
-    device_panel::Editor,
     hardware::{self, Hardware, Reading},
     icons::Icon,
 };
@@ -36,6 +38,7 @@ const DEVICES: Hardware = Hardware {
 };
 
 pub const INTEGRATION: Integration = Integration {
+    catalogue,
     id: "razer",
     name: "RazeNGine",
     vendor: "Razer",
@@ -43,19 +46,14 @@ pub const INTEGRATION: Integration = Integration {
     accent: ngine_core::badge::Badge::Raze.accent(),
     description: || t!("razer.summary"),
     mount: |tab, _, cx| {
-        let kind = tab.and_then(DeviceKind::from_id);
-        let instance = ngine_ui::selected_device(cx).map(str::to_owned);
-        let mut editors = Vec::new();
-        let profiles = ngine_ui::bindings::mount(&INTEGRATION, kind, instance, cx);
-        editors.extend(profiles.map(|view| Editor {
-            id: "profiles",
-            title: ngine_ui::bindings::SECTION,
-            icon: Icon::Buttons,
-            kinds: &[DeviceKind::Keyboard, DeviceKind::Mouse],
-            joins: None,
-            view,
-        }));
-        hardware::mount(&INTEGRATION, DEVICES, settings::connected, tab, editors, cx)
+        hardware::mount(
+            &INTEGRATION,
+            DEVICES,
+            settings::connected,
+            tab,
+            Vec::new(),
+            cx,
+        )
     },
     #[cfg(not(windows))]
     startup: None,
@@ -98,7 +96,7 @@ pub fn usb_models() -> impl Iterator<Item = ngine_ui::catalogue::UsbModel> {
 
     catalog::MODELS
         .iter()
-        .filter(|m| m.shared_rgb || settings::live::supports(m.pid) || settings::exist_for(m.pid))
+        .filter(|m| m.shared_rgb || settings::live::supports(m.pid) || settings::hidraw_for(m.pid))
         .map(|m| UsbModel::new(catalog::VID, m.pid))
 }
 
@@ -108,8 +106,10 @@ pub fn catalogue() -> Vec<Listed> {
         let supported = model.shared_rgb
             || settings::live::supports(model.pid)
             || (cfg!(windows) && switchblade::supports(model.pid))
+            || (cfg!(windows) && model.pid == 0x053e)
             || settings::exist_for(model.pid);
         Listed::unchecked(model.kind, format!("Razer {}", model.name), supported)
+            .usb(0x1532, model.pid)
     };
     catalog::MODELS.iter().map(listed).collect()
 }
@@ -127,6 +127,8 @@ fn device(usb: &UsbInstance) -> Option<DetectedDevice> {
 }
 
 fn connected(devices: &[UsbInstance]) -> Vec<DetectedDevice> {
+    #[cfg(windows)]
+    switchblade::retain_connected(devices);
     devices.iter().filter_map(device).collect()
 }
 

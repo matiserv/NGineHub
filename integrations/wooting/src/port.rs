@@ -28,6 +28,7 @@ pub struct HidPort {
     device: HidDevice,
     wire: Wire,
     input: usize,
+    output: usize,
 }
 
 impl HidPort {
@@ -47,6 +48,7 @@ impl HidPort {
                 Some(Self {
                     wire: protocol(usb, is_numbered, &caps)?,
                     input: usize::from(caps.InputReportByteLength).max(1),
+                    output: usize::from(caps.OutputReportByteLength),
                     device: hid::open_instance_path(path, &usb.id).ok()?,
                 })
             });
@@ -114,6 +116,10 @@ impl Port for HidPort {
         self.wire
     }
 
+    fn max_output(&self) -> usize {
+        self.output
+    }
+
     fn command(&mut self, report: &[u8; 8]) -> Result<(), Error> {
         hid::send(&self.device, report, true).map_err(|_| Error::Unavailable)
     }
@@ -141,6 +147,35 @@ impl Port for HidPort {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn catalogue_variants_reach_a_working_profile_query_without_hardware() {
+        use ngine_ui::catalogue::Support;
+        for row in crate::catalogue() {
+            let (vid, pid) = row.usb.expect("missing Wooting USB variant");
+            let usb = UsbInstance {
+                vid,
+                pid,
+                id: "simulation".into(),
+            };
+            let devices = [usb];
+            let (model, usb) = crate::present(&devices).next().expect("unrecognised model");
+            assert_eq!(model.title(), row.name);
+            let numbered = vid == 0x31e3;
+            let length = if numbered { 257 } else { 129 };
+            let caps = HIDP_CAPS {
+                InputReportByteLength: length,
+                OutputReportByteLength: length,
+                FeatureReportByteLength: 8,
+                ..Default::default()
+            };
+            let routed = protocol(usb, numbered, &caps).is_some_and(|wire| {
+                let mut bus = crate::protocol::tests::fake(wire);
+                crate::protocol::profiles(&mut bus) == Ok(Some((1, 4))) && !bus.sent().is_empty()
+            });
+            assert_eq!(row.support != Support::Recognised, routed, "{}", row.name);
+        }
+    }
 
     #[test]
     fn only_known_report_lengths_are_used() {

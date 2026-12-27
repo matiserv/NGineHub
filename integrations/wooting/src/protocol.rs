@@ -12,6 +12,9 @@ mod v1;
 /// Rozmowa z klawiaturą. Testy podstawiają klawiaturę w pamięci.
 pub trait Port {
     fn wire(&self) -> Wire;
+    fn max_output(&self) -> usize {
+        257
+    }
     /// Polecenie razem z numerem raportu.
     fn command(&mut self, report: &[u8; 8]) -> Result<(), Error>;
     /// Kolory razem z numerem raportu.
@@ -38,6 +41,7 @@ pub enum Wire {
 /// roboczej albo tylko czytają.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Command {
+    Version = 1,
     V1Active = 5,
     V1LoadColours = 7,
     V1Digital = 12,
@@ -48,7 +52,12 @@ pub enum Command {
     ResetColours = 32,
     Begin = 33,
     ReloadProfile = 38,
+    Keyboard = 0x27,
+    Actuation = 0x31,
+    Global = 0x33,
+    Advanced = 0x34,
     ProfileName = 55,
+    Trigger = 0x3d,
 }
 
 const MARK: u8 = 0xda;
@@ -80,6 +89,16 @@ impl Wire {
         if head[3] == REFUSED {
             return Some(Err(Error::UnexpectedReply));
         }
+        if self == Wire::Numbered {
+            if head[3] != 0x88 {
+                return Some(Err(Error::UnexpectedReply));
+            }
+            // The first byte is the startup profile. The third is the active
+            // runtime slot, even when the startup slot is zero.
+            if command == Command::ActiveProfile {
+                return Some(rest.get(2..3).ok_or(Error::UnexpectedReply));
+            }
+        }
         let (length, data) = match (self, rest) {
             (Self::Legacy { .. }, _) if report.len() == 128 => {
                 if head[3] != 0x88 || v1::crc(&report[..126]).to_le_bytes() != report[126..] {
@@ -91,7 +110,10 @@ impl Wire {
             (Self::Numbered, [low, high, data @ ..]) => (u16::from_le_bytes([*low, *high]), data),
             _ => return None,
         };
-        // Dłuższe dane przychodzą w kilku raportach. Początek nam wystarcza.
+        // Never patch a truncated settings message.
+        if self == Wire::Numbered && data.len() < usize::from(length) {
+            return Some(Err(Error::UnexpectedReply));
+        }
         Some(Ok(&data[..data.len().min(length.into())]))
     }
 }
@@ -107,6 +129,18 @@ pub fn ask(port: &mut dyn Port, command: Command, slot: u8) -> Result<Vec<u8>, E
             Command::V1LoadColours | Command::ActivateProfile => slot < 4,
             _ => false,
         },
+        wire if matches!(
+            command,
+            Command::Version
+                | Command::Global
+                | Command::Keyboard
+                | Command::Actuation
+                | Command::Trigger
+                | Command::Advanced
+        ) =>
+        {
+            wire == Wire::Numbered && slot < 8
+        }
         _ => !matches!(
             command,
             Command::V1Active | Command::V1Digital | Command::V1LoadColours
@@ -190,7 +224,7 @@ pub fn profiles(port: &mut dyn Port) -> Result<Option<(u8, u8)>, Error> {
     Ok(((1..=MOST).contains(&count) && active < count).then_some((active, count)))
 }
 
-fn active(port: &mut dyn Port) -> Result<u8, Error> {
+pub fn active(port: &mut dyn Port) -> Result<u8, Error> {
     let command = if matches!(port.wire(), Wire::Legacy { .. }) {
         Command::V1Active
     } else {
@@ -352,9 +386,15 @@ pub mod tests {
     /// Wszystkie polecenia ze spisu, które zapisują pamięć, resetują klawiaturę,
     /// wyłączają klawisze albo zmieniają tryb skanowania.
     #[test]
-    fn nothing_that_saves_resets_or_updates_can_be_sent() {
+    fn feature_commands_cannot_save_reset_or_update() {
         use Command::*;
         let allowed = [
+            Version,
+            Keyboard,
+            Actuation,
+            Trigger,
+            Global,
+            Advanced,
             V1Active,
             V1Digital,
             V1LoadColours,

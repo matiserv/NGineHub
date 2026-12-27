@@ -1,13 +1,23 @@
 # SPDX-License-Identifier: MIT
 """Read devices, change shared RGB and report events in NGineHub."""
 
+import hashlib
 import json
 import os
+import stat
+import tempfile
 import time
+import warnings
 from http.client import HTTPConnection, HTTPException
 from pathlib import Path
 
 PORT = 47325
+
+
+def _access(control, scope):
+    if scope is not None and (control or scope not in {"screens", "chatmix", "screens_chatmix", "lighting", "batteries", "game_profiles"}):
+        raise ValueError("Choose a single SDK scope or use the existing control option.")
+    return scope or ("control" if control else "read")
 
 
 class HubError(RuntimeError):
@@ -17,6 +27,17 @@ class HubError(RuntimeError):
 class Hub:
     def __init__(self, key=None, host="127.0.0.1", port=PORT):
         self.key, self.host, self.port = key, host, port
+        self._cache = None
+
+    def _forget(self):
+        if self._cache is None:
+            return
+        try:
+            if _read_key(self._cache) == self.key:
+                self._cache.unlink()
+        except OSError as error:
+            warnings.warn(f"Could not remove a revoked NGineHub key: {error}", RuntimeWarning)
+        self.key = None
 
     def _open(self, method, path, body, timeout):
         headers = {"Authorization": f"Bearer {self.key}"} if self.key else {}
@@ -27,7 +48,10 @@ class Hub:
         connection = HTTPConnection(self.host, self.port, timeout=timeout)
         try:
             connection.request(method, path, data, headers)
-            return connection, connection.getresponse()
+            response = connection.getresponse()
+            if response.status == 401:
+                self._forget()
+            return connection, response
         except (OSError, HTTPException) as error:
             connection.close()
             raise HubError("Turn on the local API in NGineHub settings.") from error
@@ -40,32 +64,41 @@ class Hub:
             raise HubError("The hub sent an incomplete answer.") from error
         finally:
             connection.close()
+        if not isinstance(answer, dict):
+            raise HubError("Invalid response from the hub.")
         if response.status != 200:
             raise HubError(answer.get("error", f"HTTP {response.status}"))
         return answer
 
     def pair(self, name, control=False, show=print, wait=180, *, scope=None):
         """Ask for access, show the code and wait until the user decides."""
-        if scope is not None and (control or scope not in {"screens", "chatmix", "screens_chatmix", "lighting", "batteries", "game_profiles"}):
-            raise ValueError("Choose a single SDK scope or use the existing control option.")
-        access = scope or ("control" if control else "read")
+        access = _access(control, scope)
         request = self.call("POST", "/v1/pair", {"name": name, "access": access})
+        if not all(isinstance(request.get(k), str) for k in ("code", "id")):
+            raise HubError("Invalid pairing response.")
         show(f"Compare this code in NGineHub and allow access: {request['code']}")
         end = time.monotonic() + wait
         while time.monotonic() < end:
             answer = self.call("GET", f"/v1/pair/{request['id']}")
-            if answer["state"] == "allowed":
+            if answer.get("state") == "allowed" and isinstance(answer.get("key"), str):
                 self.key = answer["key"]
                 return self.key
-            if answer["state"] == "denied":
+            if answer.get("state") == "denied":
                 raise HubError("Access was denied.")
+            if answer.get("state") != "waiting":
+                raise HubError("Invalid pairing response.")
             time.sleep(1)
         raise HubError("Nobody answered the request.")
 
     def session(self):
         """Open an exclusive-capable public v1 session on the local broker."""
-        from ngine_sdk import Session
-        return Session(self.key, self.host, self.port)
+        from ngine_sdk import Session, SessionError
+        try:
+            return Session(self.key, self.host, self.port)
+        except SessionError as error:
+            if str(error) == "unauthorized":
+                self._forget()
+            raise
 
     def devices(self):
         return self.call("GET", "/v1/devices")["devices"]
@@ -110,15 +143,61 @@ class Hub:
             connection.close()
 
 
-def saved(name, control=False):
-    """A hub with a key kept in the user's profile. Asks for access once."""
+def _read_key(path):
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISREG(info.st_mode):
+        raise OSError("Expected a regular SDK key file.")
+    if os.name == "posix" and (info.st_uid != os.getuid() or info.st_mode & 0o077):
+        raise OSError("Expected a private SDK key file.")
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    with os.fdopen(fd, "rb") as file:
+        key = file.read(257).strip()
+    if not key or len(key) > 256 or not key.isascii() or not key.decode("ascii").isprintable():
+        return None
+    return key.decode("ascii")
+
+
+def _store_key(path, key):
+    # Never create a world-readable key, even between open and chmod.
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as file:
+        temp = Path(file.name)
+        try:
+            file.write(key.encode("ascii"))
+            file.close()
+            os.replace(temp, path)
+        finally:
+            if temp.exists():
+                temp.unlink()
+
+
+def saved(name, control=False, *, scope=None):
+    """Cache one key per program and permission. A future call re-pairs after 401."""
     root = Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".local/share")
-    path = root / "NGineHub-programs" / f"{name}.key"
+    access = _access(control, scope)
+    identity = hashlib.sha256(name.encode("utf-8")).hexdigest()
+    path = root / "NGineHub-programs" / f"{identity}-{access}.key"
     hub = Hub()
-    if path.exists():
-        hub.key = path.read_text(encoding="ascii").strip()
+    try:
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        info = path.parent.lstat()
+        if not stat.S_ISDIR(info.st_mode):
+            raise OSError("Expected an SDK cache directory.")
+        if os.name == "posix":
+            if info.st_uid != os.getuid():
+                raise OSError("Invalid SDK cache directory owner.")
+            path.parent.chmod(0o700)
+        hub.key = _read_key(path)
+    except OSError as error:
+        raise HubError("Unable to open the private SDK key cache.") from error
+    hub._cache = path
+    if hub.key:
         return hub
-    hub.pair(name, control)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(hub.key, encoding="ascii")
+    hub.key = hub.pair(name, control, scope=scope)
+    try:
+        _store_key(path, hub.key)
+    except OSError as error:
+        warnings.warn(f"Paired successfully. Key could not be saved: {error}", RuntimeWarning)
     return hub

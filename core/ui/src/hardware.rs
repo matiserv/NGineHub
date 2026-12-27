@@ -18,7 +18,7 @@ use crate::{
     openrgb::{Link, Roster},
     sync::{Services, is_built_in},
 };
-use gpui::{AnyView, App, AppContext};
+use gpui::{App, AppContext};
 use ngine_core::{
     device::Connection,
     layout::Element,
@@ -372,7 +372,7 @@ pub fn mount(
     category: Option<&str>,
     editors: Vec<Editor>,
     cx: &mut App,
-) -> AnyView {
+) -> crate::panel::PanelView {
     #[cfg(windows)]
     let mut editors = editors;
     #[cfg(windows)]
@@ -410,8 +410,9 @@ pub fn mount(
     let page = device_panel::mount_from(integration, devices, category, editors, cx);
     let kind = category.and_then(DeviceKind::from_id);
     let instance = crate::selected_device(cx).map(str::to_owned);
-    cx.new(|cx| notice::Page::new(integration, hardware.family, kind, instance, page, cx))
-        .into()
+    crate::panel::PanelView::new(
+        cx.new(|cx| notice::Page::new(integration, hardware.family, kind, instance, page.0, cx)),
+    )
 }
 
 struct Sources<'a> {

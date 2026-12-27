@@ -1,5 +1,10 @@
 {
-  "via.summary": "Claviers avec QMK, VIA et Vial : éclairage enregistré dans le clavier et effets lumineux communs. Sur les claviers Vial, les touches se modifient aussi.",
+  "via.summary": "Réglages pour QMK, VIA, Vial et certains claviers magnétiques. Les fonctions disponibles dépendent du modèle, du micrologiciel et de la définition de la disposition.",
+  "via.socd.first": "Première touche",
+  "via.socd.second": "Deuxième touche",
+  "via.socd.last": "Dernière touche enfoncée",
+  "via.socd.cancel": "Annuler les deux",
+  "via.aula.custom": "Sélectionnez l’effet 20 pour afficher les couleurs personnalisées des touches. Chaque position de la matrice conserve son numéro après réaffectation.",
   "via.key.transparent": "Comme sur la couche inférieure",
   "via.key.hold_1": "Couche 1 tant que maintenue",
   "via.key.hold_2": "Couche 2 tant que maintenue",

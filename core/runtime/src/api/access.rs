@@ -82,9 +82,57 @@ fn clean(name: &str) -> Option<String> {
     let name = name.trim();
     let fits = (1..=60).contains(&name.chars().count());
     let plain = !name.chars().any(|c| {
-        c.is_control() || matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}')
+        c.is_control()
+            || matches!(c, '\u{ad}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{180e}' |
+            '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' |
+            '\u{2800}' | '\u{3164}' | '\u{feff}' | '\u{ffa0}')
     });
-    (fits && plain).then(|| name.to_owned())
+    (fits && plain && name.chars().any(char::is_alphanumeric)).then(|| name.to_owned())
+}
+
+/// Keep v0.4.1's list readable. Future scopes are opaque, never downgraded
+/// to read or control. Editing other grants must preserve those entries.
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Stored {
+    enabled: bool,
+    lan: bool,
+    list: Vec<Value>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    sdk: Vec<Value>,
+}
+
+impl Stored {
+    fn read(path: &Path) -> io::Result<(Programs, Vec<Value>)> {
+        let file = match std::fs::File::open(path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Default::default()),
+            Err(error) => return Err(error),
+        };
+        let mut bytes = Vec::new();
+        file.take(MAX_BYTES + 1).read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > MAX_BYTES {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let data: Self = serde_json::from_slice(&bytes)?;
+        let mut programs = Programs {
+            enabled: data.enabled,
+            lan: data.lan,
+            list: Vec::new(),
+        };
+        let mut future = Vec::new();
+        for item in data.list.into_iter().chain(data.sdk) {
+            if item["access"].is_string()
+                && serde_json::from_value::<Access>(item["access"].clone()).is_err()
+            {
+                future.push(item);
+            } else {
+                programs.list.push(serde_json::from_value(item)?);
+            }
+        }
+        programs.list.sort_by_key(|p| p.id);
+        Ok((programs, future))
+    }
 }
 
 impl Programs {
@@ -101,21 +149,32 @@ impl Programs {
     }
 
     pub(super) fn read(path: &Path) -> io::Result<Self> {
-        let file = match std::fs::File::open(path) {
-            Ok(file) => file,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Self::default()),
-            Err(error) => return Err(error),
-        };
-        let mut text = String::new();
-        file.take(MAX_BYTES).read_to_string(&mut text)?;
-        serde_json::from_str(&text).map_err(io::Error::other)
+        Ok(Stored::read(path)?.0)
     }
 
     pub(super) fn write(&self, path: &Path) -> io::Result<()> {
         let folder = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
         std::fs::create_dir_all(folder)?;
+        let mut data = Stored {
+            enabled: self.enabled,
+            lan: self.lan,
+            list: Vec::new(),
+            sdk: Stored::read(path)?.1,
+        };
+        for program in &self.list {
+            let target = if program.access.sdk() {
+                &mut data.sdk
+            } else {
+                &mut data.list
+            };
+            target.push(serde_json::to_value(program)?);
+        }
+        let bytes = serde_json::to_vec_pretty(&data)?;
+        if bytes.len() as u64 > MAX_BYTES {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
         let mut temp = tempfile::NamedTempFile::new_in(folder)?;
-        temp.write_all(&serde_json::to_vec_pretty(self)?)?;
+        temp.write_all(&bytes)?;
         temp.persist(path).map_err(|error| error.error)?;
         Ok(())
     }
@@ -130,7 +189,7 @@ impl Programs {
             .map(|program| program.id)
             .max()
             .unwrap_or(0)
-            + 1;
+            .checked_add(1)?;
         self.list.push(Program {
             id,
             name: clean(name)?,

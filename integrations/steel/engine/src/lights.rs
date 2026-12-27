@@ -1308,7 +1308,7 @@ mod tests {
 
         let frame = shared(SyncMode::Rainbow, Rgb::default(), Layout::default());
         let shown = Shown::sample(&scene, &Moment::default(), Some(&frame));
-        for pair in shown.0[&mouse(1)].zones[1..9].chunks_exact(2) {
+        for pair in shown.0[&mouse(1)].zones[1..9].as_chunks::<2>().0 {
             assert_ne!(pair[0], pair[1]);
         }
     }
@@ -1363,8 +1363,9 @@ mod tests {
         assert_eq!(report.bytes[0], 0x3a);
         assert!(
             report.bytes[2..]
-                .chunks_exact(4)
-                .any(|led| led == [26, 255, 40, 0])
+                .as_chunks::<4>()
+                .0
+                .contains(&[26, 255, 40, 0])
         );
         assert!(first.0[&mouse(1)].zones[0].0 < 20);
         let from = layout.keyboard(3.0, 2.0);
@@ -1429,8 +1430,9 @@ mod tests {
             let report = keyboard.colors(keys, keyboard.codes(None)).remove(0);
             assert!(
                 report.bytes[2..]
-                    .chunks_exact(4)
-                    .any(|led| led == [26, 255, 40, 0])
+                    .as_chunks::<4>()
+                    .0
+                    .contains(&[26, 255, 40, 0])
             );
         }
     }

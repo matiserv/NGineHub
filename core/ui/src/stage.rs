@@ -713,6 +713,27 @@ static EXTRA_KEYS: [Key; 6] = [
     extra(0x64, 0xe2, "\\"),
 ];
 
+/// Oba edytory wyświetlają tę samą, zadeklarowaną przez integrację geometrię.
+/// Liczba klawiszy, szerokość obudowy i rozmiar strefy RGB nie określają układu.
+pub(crate) fn board_layout(shape: Option<&ngine_core::lights::Shape>) -> Vec<Placed> {
+    use ngine_core::lights::Shape;
+    match shape {
+        Some(Shape::Keys { full }) => drawn(|key| *full || !key.is_numpad()),
+        Some(Shape::Board { size, spots })
+            if size.columns.is_finite()
+                && size.columns > 0.
+                && size.first_row <= 5
+                && spots.iter().all(|spot| {
+                    spot.key.is_none()
+                        || ((0.0..=1.0).contains(&spot.x) && (0.0..=1.0).contains(&spot.y))
+                }) =>
+        {
+            mapped(*size, spots)
+        }
+        _ => Vec::new(),
+    }
+}
+
 /// Mała klawiatura ma strzałki i nawigację w innym miejscu niż zwykła, a obok
 /// nich węższe klawisze. Położenie znamy z diod.
 pub(crate) fn mapped(board: Board, spots: &[Spot]) -> Vec<Placed> {
@@ -885,12 +906,42 @@ impl Cap {
                 this.child(
                     div()
                         .absolute()
-                        .bottom(px(3.))
-                        .size(px(4.))
+                        .bottom(px(1.))
+                        .size(px(6.))
                         .rounded_full()
-                        .bg(rgb(letter)),
+                        .border_1()
+                        .border_color(rgb(BACKGROUND))
+                        .bg(rgb(GOOD)),
                 )
             })
+    }
+}
+
+/// Layout and light values come from the already active device page. Both
+/// editors render the same shell and keys, only their hit actions differ.
+pub(crate) struct Keyboard {
+    pub keys: Vec<Placed>,
+    pub colours: [Rgb; 256],
+}
+
+impl Keyboard {
+    pub fn render<P: WidgetHost>(
+        &self,
+        scene: &Scene,
+        id: &str,
+        cap: impl Fn(&Key) -> Cap,
+        press: Press,
+        cx: &mut Context<P>,
+        pick: impl Fn(&mut P, &'static Key, bool, &mut Context<P>) + 'static,
+    ) -> AnyElement {
+        if self.keys.is_empty() {
+            return div().into_any_element();
+        }
+        let board = |width| keyboard(id, Some(width), &self.keys, cap, press, cx, pick);
+        match scene.artwork.and_then(|art| Some((art, art.key_block()?))) {
+            Some((art, block)) => cased(art, block, scene, &self.keys, board),
+            None => framed(scene.width, &self.keys, board),
+        }
     }
 }
 

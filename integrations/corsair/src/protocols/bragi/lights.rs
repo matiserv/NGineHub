@@ -182,7 +182,7 @@ impl<P: Port> State<P> {
             self.debt.settle();
             return Err(Error::Unavailable);
         }
-        let _turn = turn();
+        let _turn = turn(&self.debt.0);
         let sent = self.paint(frame);
         if sent.is_err() {
             // Nie wiemy, na czym stanęło, więc przywracamy stan sprzętowy.
@@ -204,13 +204,13 @@ impl<P: Port> State<P> {
         if !self.debt.is_owed() || (self.rival)() {
             return Ok(());
         }
-        let _turn = turn();
+        let _turn = turn(&self.debt.0);
         self.give_back()
     }
 
     fn beat(&mut self) {
         if self.canvas.is_some() && !(self.rival)() {
-            let _turn = turn();
+            let _turn = turn(&self.debt.0);
             // O zerwanym połączeniu powie następna klatka.
             let _ = self.link().exchange(Command::Ping);
         }

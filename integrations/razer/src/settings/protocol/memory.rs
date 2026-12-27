@@ -17,6 +17,9 @@ pub(super) struct Memory {
     pub model: Model,
     pub bank: u8,
     pub extra: Vec<super::registers::Value>,
+    pub analog: Vec<super::analog::Threshold>,
+    pub tracking: Option<super::tracking::Tracking>,
+    pub matrix: Option<super::matrix::Grid>,
     pub profiles: Option<Profiles>,
     pub battery: Option<Battery>,
     pub current_dpi: Option<Dpi>,
@@ -135,6 +138,9 @@ impl Memory {
             bank,
             profiles,
             extra: super::registers::read(model.pid, bank, session)?,
+            analog: super::analog::read(model.pid, session)?,
+            tracking: super::tracking::Tracking::read(model.pid, session)?,
+            matrix: super::matrix::Grid::new(model.pid),
             battery: ask(model.battery, |tx| battery_reading(tx, session))?,
             current_dpi: ask(model.current_dpi, |dpi| dpi.read(session))?,
             stages: stages.filter(|stages| !model.needs_all_stages || stages.uses_all_rows()),
@@ -163,6 +169,25 @@ impl Memory {
 
     fn write_changes(&self, old: &Self, session: &mut Session) -> Reply<()> {
         let model = self.model;
+        if self.matrix != old.matrix && self.effect != old.effect {
+            return Err(super::Fault::Refused);
+        }
+        if self.low_battery != old.low_battery
+            && model.low_battery.is_some_and(|w| w.padded)
+            && self.polling_hertz.is_none_or(|hz| hz > 1000)
+        {
+            return Err(super::Fault::Refused);
+        }
+        if let (Some(next), Some(old)) = (self.tracking, old.tracking)
+            && next != old
+        {
+            next.write(old, model.pid, session)?;
+        }
+        for (next, previous) in self.analog.iter().zip(&old.analog) {
+            if next != previous {
+                next.write(session)?;
+            }
+        }
         if let Some((mode, on)) = changed(model.game_mode, self.game_mode, old.game_mode) {
             mode.write(on, session)?;
         }
@@ -199,6 +224,11 @@ impl Memory {
         if let Some((light, effect)) = changed(model.lighting, self.effect, old.effect) {
             light.write_effect(effect, self.bank, session)?;
         }
+        if let Some(matrix) = &self.matrix
+            && self.matrix != old.matrix
+        {
+            matrix.send(session)?;
+        }
         if let Some((light, level)) = changed(model.lighting, self.brightness, old.brightness) {
             light.write_brightness(level, self.bank, session)?;
         }
@@ -209,6 +239,16 @@ impl Memory {
         if let Some((warning, level)) =
             changed(model.low_battery, self.low_battery, old.low_battery)
         {
+            if warning.padded
+                && model
+                    .polling
+                    .ok_or(super::Fault::Refused)?
+                    .for_slot(self.bank)
+                    .read(session)?
+                    > 1000
+            {
+                return Err(super::Fault::Refused);
+            }
             warning.write(level, session)?;
         }
         Ok(())

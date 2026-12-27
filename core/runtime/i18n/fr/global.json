@@ -1,8 +1,8 @@
 {
   "global.title": "Général",
   "global.intro": "Créez une séquence ou une commande, attribuez un raccourci et cliquez sur Appliquer.",
-  "global.startup": "Les autres intégrations fonctionnent dans le Hub et ne nécessitent aucun démarrage séparé.",
-  "global.disconnected": "Aucun appareil connecté. Vous pouvez désactiver le démarrage enregistré.",
+  "global.startup": "Les intégrations choisies démarrent à la connexion. Les modules intégrés partagent un processus en arrière-plan même si la fenêtre NGineHub est désactivée. Les changements prennent effet à la prochaine connexion.",
+  "global.disconnected": "Aucun appareil connecté. Le démarrage reste configurable.",
   "global.games": "Macros générales",
   "global.everywhere": "Toutes les applications",
   "global.count": "Raccourcis — {}",

@@ -18,7 +18,7 @@ OpenRGB 1.1 uses [five fixed slots](https://raw.githubusercontent.com/CalcProgra
 
 A user reported that only channel 5 lights the GIGABYTE logo on an RTX 3060 Ti with PCI ID `10DE:2489` and subsystem `405E1458`. NGineHub uses that preset only with the matching PCI IDs, one matching GPU controller, an unambiguous adapter and five generic single-LED slots. Other models keep their outputs enabled. This mapping was tested with simulated controller data and needs confirmation on hardware.
 
-Use **Settings → RGB zones** to override the preset or restore the defaults. Hidden outputs keep their original positions in the frame and receive black during NGineHub effects, including Shared RGB. These switches do not alter firmware, stored colors or hardware effects.
+Use **Settings → RGB zones and outputs** to override the preset or restore the defaults. Hidden outputs keep their original positions in the frame and receive black during NGineHub effects, including Shared RGB. These switches do not alter firmware, stored colors or hardware effects.
 
 ## Built-in effects and onboard storage
 

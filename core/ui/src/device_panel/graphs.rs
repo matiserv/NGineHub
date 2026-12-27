@@ -3,7 +3,7 @@
 use gpui::{AnyElement, Context, IntoElement, ParentElement, Styled, div, prelude::*, px, rgb};
 use ngine_core::{
     config::Rgb,
-    device::{Input, Setting, Settings, Unit, Value},
+    device::{Input, Magnetic, Setting, Settings, Unit, Value},
     t,
 };
 
@@ -208,12 +208,27 @@ impl Panel {
     }
 
     /// Przekrój przełącznika z przesuwanym punktem zadziałania.
-    pub(super) fn travel(&self, draft: &Settings, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let topics = draft.topics();
-        let input = topics
+    pub(super) fn travel(
+        &self,
+        draft: &Settings,
+        controls: &[(Setting, &Input)],
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let key = controls.iter().find_map(|(setting, _)| match setting {
+            Setting::Magnetic(id, _) => Some(*id),
+            _ => None,
+        });
+        let binding = |global, field| {
+            key.map(|key| Setting::Magnetic(key, field))
+                .filter(|s| draft.value(*s).is_some())
+                .unwrap_or(global)
+        };
+        let actuation = binding(Setting::ActuationPoint, Magnetic::Actuation);
+        let release = binding(Setting::RapidTriggerRelease, Magnetic::Release);
+        let top = binding(Setting::TopDeadZone, Magnetic::Top);
+        let input = controls
             .iter()
-            .flat_map(|(_, controls)| controls)
-            .find(|(setting, _)| *setting == Setting::ActuationPoint)?
+            .find(|(setting, _)| *setting == actuation)?
             .1;
         let (scale, value, unit) = Scale::of(input)?;
         let full = scale.max.max(1) as f32;
@@ -222,17 +237,17 @@ impl Panel {
                 .number(setting)
                 .map_or(0., |value| value as f32 / full)
         };
-        let rapid = draft.is_on(Setting::RapidTrigger) != Some(false);
+        let rapid = draft.is_on(binding(Setting::RapidTrigger, Magnetic::Rapid)) != Some(false);
         let span = |setting| {
             let used = rapid && draft.number(setting).is_some();
             used.then(|| part(setting))
         };
         let drawing = stage::travel(stage::Travel {
             actuation: value as f32 / full,
-            top: part(Setting::TopDeadZone),
-            bottom: part(Setting::BottomDeadZone),
-            press: span(Setting::RapidTriggerPress),
-            release: span(Setting::RapidTriggerRelease),
+            top: part(top),
+            bottom: part(binding(Setting::BottomDeadZone, Magnetic::Bottom)),
+            press: span(binding(Setting::RapidTriggerPress, Magnetic::Press)),
+            release: span(release),
         });
         let area = drag_area(
             self.id("travel").into(),
@@ -241,7 +256,7 @@ impl Panel {
             cx,
             move |panel, (_, y), _| {
                 let wanted = (y * full - scale.min as f32) / (full - scale.min as f32).max(1.);
-                panel.change(Setting::ActuationPoint, Value::Number(scale.value(wanted)));
+                panel.change(actuation, Value::Number(scale.value(wanted)));
             },
         );
         let mark = |text: String, at: f32| {
@@ -259,15 +274,12 @@ impl Panel {
                 .child(div().size(px(9.)).rounded_full().bg(rgb(colour)))
                 .child(hint(setting.label()))
         };
-        let mut notes = row()
-            .flex_wrap()
-            .gap_4()
-            .child(legend(ACCENT, Setting::ActuationPoint));
-        if span(Setting::RapidTriggerRelease).is_some() {
-            notes = notes.child(legend(CHAT, Setting::RapidTriggerRelease));
+        let mut notes = row().flex_wrap().gap_4().child(legend(ACCENT, actuation));
+        if span(release).is_some() {
+            notes = notes.child(legend(CHAT, release));
         }
-        if draft.number(Setting::TopDeadZone).is_some() {
-            notes = notes.child(legend(WARNING, Setting::TopDeadZone));
+        if draft.number(top).is_some() {
+            notes = notes.child(legend(WARNING, top));
         }
         let scene = column()
             .gap_3()

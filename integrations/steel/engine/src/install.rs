@@ -16,8 +16,7 @@ use windows::Win32::System::Registry::{
     RRF_RT_REG_MULTI_SZ, RRF_RT_REG_SZ, RegCloseKey, RegCreateKeyExW, RegDeleteTreeW,
     RegDeleteValueW, RegGetValueW, RegOpenKeyExW, RegSetValueExW,
 };
-use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
-use windows::core::{HSTRING, w};
+use windows::core::HSTRING;
 
 const LIBRARY: &str = "steelngine_effect.dll";
 const DEVICES: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio";
@@ -459,15 +458,22 @@ fn with_audio_stopped(body: impl FnOnce() -> Result<()>) -> Result<()> {
     result
 }
 
-fn put_files(sid: &str) -> Result<PathBuf> {
-    let source = env::current_exe()?.with_file_name(LIBRARY);
+fn put_files(sid: &str, mut source: fs::File) -> Result<PathBuf> {
+    use std::io::Seek;
     let library = program_folder().join(LIBRARY);
     fs::create_dir_all(program_folder())?;
-    ensure!(source.exists(), "brakuje pliku {}", source.display());
+
     // Proces dźwięku kończy się chwilę po usłudze i do tego czasu trzyma plik.
     let copied = (0..20).any(|attempt| {
         thread::sleep(Duration::from_millis(if attempt == 0 { 0 } else { 250 }));
-        fs::copy(&source, &library).is_ok()
+        let copy = || -> std::io::Result<()> {
+            source.rewind()?;
+            let mut out = fs::File::create(&library)?;
+            std::io::copy(&mut source, &mut out)?;
+            out.sync_all()
+        };
+        let mut copy = copy;
+        copy().is_ok()
     });
     ensure!(copied, "nie mogę zapisać {}", library.display());
 
@@ -503,13 +509,14 @@ pub fn run(args: &[&str]) -> Result<()> {
     let registry = Registry::system();
     let install = |role, device: &str| {
         install_if_compatible(&registry, role, device, || {
-            ensure!(
-                env::current_exe()?.with_file_name(LIBRARY).is_file(),
-                "brakuje pliku {LIBRARY}"
-            );
+            let source = ngine_core::install_file::verified(
+                &env::current_exe()?.with_file_name(LIBRARY),
+                option_env!("NGINE_EFFECT_SHA256"),
+            )
+            .context("AudioNGine package integrity")?;
             let sid = account_sid()?;
             with_audio_stopped(|| {
-                let done = put_files(&sid).and_then(|library| {
+                let done = put_files(&sid, source).and_then(|library| {
                     plug_in(&registry, role, device, &library)?;
                     registry.set_text(role.notes(), "SID", &sid)
                 });
@@ -539,8 +546,8 @@ pub fn run(args: &[&str]) -> Result<()> {
         _ => bail!("nieznane polecenie: {}", args.join(" ")),
     };
     if let Err(error) = &result {
-        let text = HSTRING::from(format!("Nie udało się: {error:#}."));
-        unsafe { MessageBoxW(None, &text, w!("AudioNGine"), MB_OK | MB_ICONERROR) };
+        let text = ngine_core::t!("steel.audio.install_failed", format_args!("{error:#}"));
+        ngine_platform::show_error("AudioNGine", &text);
     }
     result
 }

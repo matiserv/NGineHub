@@ -85,7 +85,7 @@ impl Kind {
     }
 
     pub fn output(self, usb: &UsbInstance) -> Result<Box<dyn Output>, Error> {
-        let _turn = turn();
+        let _turn = turn(&usb.id);
         let mut port = self.port(usb)?;
         let peer = self.probe(&mut port, usb.pid)?;
         Ok(Box::new(live::Live::new(
@@ -181,9 +181,27 @@ fn exchange(port: &mut dyn Port, data: &[u8]) -> Result<Vec<u8>, Error> {
     for _ in 0..8 {
         if port.receive(Duration::ZERO)?.is_none() {
             port.send(0, data)?;
-            return port
-                .receive(Duration::from_millis(350))?
-                .ok_or(Error::Asleep);
+            let deadline = std::time::Instant::now() + Duration::from_millis(350);
+            for _ in 0..64 {
+                let wait = deadline
+                    .checked_duration_since(std::time::Instant::now())
+                    .ok_or(Error::Asleep)?;
+                let response = port.receive(wait)?.ok_or(Error::Asleep)?;
+                let matches = match data {
+                    [8, op, ..] if data.len() == 17 => response.len() >= 17 && response[1] == *op,
+                    [target, 1, channel, op, ..] => {
+                        (response.len() >= 5 && response.starts_with(&[*target, 0, *channel, *op]))
+                            || (*channel == 2
+                                && response.len() >= 3
+                                && response.starts_with(&[*target, *op]))
+                    }
+                    _ => false,
+                };
+                if matches {
+                    return Ok(response);
+                }
+            }
+            return Err(Error::UnexpectedReply);
         }
     }
     Err(Error::UnexpectedReply)

@@ -8,6 +8,7 @@ struct Bus {
     fault: Option<usize>,
     paired: u16,
     wrong_reply: bool,
+    event: bool,
     not_connected: bool,
     wrong_feature: bool,
 }
@@ -51,7 +52,10 @@ impl Port for Fake {
         if wait.is_zero() {
             return Ok(None);
         }
-        let bus = self.0.lock().unwrap();
+        let mut bus = self.0.lock().unwrap();
+        if std::mem::take(&mut bus.event) {
+            return Ok(Some(vec![9, 1, 8, 7, 0]));
+        }
         let data = &bus.reports.last().unwrap()[1..];
         let mut response = vec![0; 64];
         if bus.wrong_reply {
@@ -201,6 +205,13 @@ fn receiver_rechecks_pairing_before_writing_and_before_restoring() {
     assert_eq!(peer.kind, Kind::Nightsword);
     let mut lamp = live::Live::new(spy.clone(), peer, 0x2b1b, "slipstream-switch", || false);
     lamp.send(&frame()).unwrap();
+    let before = spy.reports().len();
+    spy.0.lock().unwrap().event = true;
+    for _ in 0..30 {
+        lamp.send(&frame()).unwrap();
+    }
+    assert_eq!(spy.reports().len() - before, 30);
+    lamp.verified = None;
     let old_len = spy.reports().len();
     spy.0.lock().unwrap().paired = 0x2b43;
     assert_eq!(lamp.send(&frame()), Err(Error::ChangedMeanwhile));

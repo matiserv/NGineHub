@@ -136,13 +136,13 @@ fn an_unsaved_draft_blocks_recovery_in_session_and_after_reconnect() {
     let rescue = Rescue::new("Test", &before, &after, None).unwrap();
     let mut draft = Draft {
         stored: std::rc::Rc::new(before.clone()),
-        edited: before,
-        just_saved: false,
+        edited: std::rc::Rc::new(before),
+        outcome: None,
         restored: None,
         guessed: false,
     };
     assert!(draft.accepts_restore("Test", &rescue));
-    assert!(draft.edited.set(Setting::MotionSync, Value::Toggle(true)));
+    assert!(std::rc::Rc::make_mut(&mut draft.edited).set(Setting::MotionSync, Value::Toggle(true)));
     assert!(!draft.accepts_restore("Test", &rescue));
     assert!(!draft.accepts_restore("Test", &rescue.returned()));
     assert_eq!(draft.edited.is_on(Setting::MotionSync), Some(true));

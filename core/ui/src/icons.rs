@@ -104,7 +104,7 @@ fn badge_image(badge: Badge, side: u32) -> Arc<RenderImage> {
             .entry((badge, side))
             .or_insert_with(|| {
                 let mut bgra = badge.rgba(side, true, false);
-                for pixel in bgra.chunks_exact_mut(4) {
+                for pixel in bgra.as_chunks_mut::<4>().0 {
                     pixel.swap(0, 2);
                 }
                 let buffer = image::RgbaImage::from_raw(side, side, bgra).unwrap();

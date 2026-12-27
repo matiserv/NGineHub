@@ -3,25 +3,17 @@
 
 use super::{RgbImage, SIZE};
 use crate::protocols::link::lock;
-use image::{ImageFormat, ImageReader, Limits, imageops::FilterType};
+use ngine_core::screen::fallback::Background;
+pub(crate) use ngine_core::screen::fallback::Content;
 use std::{
     collections::BTreeMap,
     fs::{self, File},
-    io::{self, Cursor, Read, Write},
+    io::{self, Read, Write},
     path::{Path, PathBuf},
     sync::{Arc, LazyLock, Mutex},
 };
 
-const MAX_FILE: u64 = 16 * 1024 * 1024;
 const PIXELS: usize = (SIZE * SIZE * 3) as usize;
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-#[repr(u8)]
-pub(crate) enum Content {
-    Rgb,
-    Clock,
-    Photo,
-}
 
 #[derive(Clone)]
 pub(crate) struct Settings {
@@ -138,47 +130,16 @@ impl Settings {
     }
 
     pub fn import(path: &Path) -> Option<Arc<RgbImage>> {
-        let mut bytes = Vec::new();
-        let file = File::open(path).ok()?;
-        if !file.metadata().ok()?.is_file() {
-            return None;
+        super::RING.import(path)
+    }
+
+    pub fn background(&self) -> Background<'_> {
+        Background {
+            content: self.content,
+            photo: self.photo.as_deref(),
+            brightness: self.brightness,
+            rotation: self.rotation,
         }
-        file.take(MAX_FILE + 1).read_to_end(&mut bytes).ok()?;
-        if bytes.len() as u64 > MAX_FILE {
-            return None;
-        }
-        let mut reader = ImageReader::new(Cursor::new(bytes))
-            .with_guessed_format()
-            .ok()?;
-        if !matches!(
-            reader.format(),
-            Some(ImageFormat::Jpeg | ImageFormat::Png | ImageFormat::Bmp | ImageFormat::Gif)
-        ) {
-            return None;
-        }
-        let mut limits = Limits::default();
-        limits.max_image_width = Some(4096);
-        limits.max_image_height = Some(4096);
-        limits.max_alloc = Some(128 * 1024 * 1024);
-        reader.limits(limits);
-        let source = reader.decode().ok()?;
-        // Najpierw kadrowanie. Skalowanie całej bardzo cienkiej panoramy
-        // do wysokości ekranu mogłoby wymagać kilku gigabajtów.
-        let side = source.width().min(source.height());
-        if side == 0 {
-            return None;
-        }
-        let square = source.crop_imm(
-            (source.width() - side) / 2,
-            (source.height() - side) / 2,
-            side,
-            side,
-        );
-        Some(Arc::new(
-            square
-                .resize_exact(SIZE, SIZE, FilterType::Triangle)
-                .into_rgb8(),
-        ))
     }
 }
 

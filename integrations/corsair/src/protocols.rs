@@ -25,9 +25,25 @@ use crate::icue;
 
 /// Odpowiedź nie mówi, którego pytania dotyczy, więc pytanie i odpowiedź muszą
 /// tworzyć parę, także gdy obok panelu trwa animacja.
-pub(crate) fn turn() -> MutexGuard<'static, ()> {
-    static BUS: Mutex<()> = Mutex::new(());
-    BUS.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+pub(crate) fn turn(instance: &str) -> Turn {
+    let id = instance.to_lowercase();
+    let busy = BUS.lock().unwrap_or_else(|e| e.into_inner());
+    let mut busy = FREE
+        .wait_while(busy, |held| held.contains(&id))
+        .unwrap_or_else(|e| e.into_inner());
+    busy.insert(id.clone());
+    Turn(id)
+}
+static BUS: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Mutex::default);
+static FREE: std::sync::Condvar = std::sync::Condvar::new();
+pub(crate) struct Turn(String);
+impl Drop for Turn {
+    fn drop(&mut self) {
+        BUS.lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&self.0);
+        FREE.notify_all();
+    }
 }
 
 /// Urządzenie, któremu trzeba jeszcze oddać światła. Dług przeżywa zamknięcie
@@ -111,7 +127,7 @@ pub struct Device<F> {
 
 impl<F: Family> Device<F> {
     fn talk<T>(&self, action: impl FnOnce(&mut dyn Port) -> Result<T, Error>) -> Result<T, Error> {
-        let _turn = turn();
+        let _turn = turn(&self.usb.id);
         action(&mut self.family.open(&self.usb)?)
     }
 

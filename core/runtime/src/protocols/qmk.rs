@@ -92,7 +92,7 @@ impl QmkKeyboard {
         action: impl FnOnce(&mut dyn Port, Option<&mut Light>) -> Result<T, Error>,
     ) -> Result<T, Error> {
         let mut taken = turn();
-        let mut port = HidPort(self.collection.open(&self.instance)?);
+        let mut port = HidPort(self.collection.open(&self.instance)?, false);
         forget_stale(&mut taken, &self.instance, self.firmware, &mut port)?;
         action(&mut port, taken.get_mut(&self.instance))
     }
@@ -113,7 +113,7 @@ impl QmkKeyboard {
         leds: fn(Firmware, &mut dyn Port) -> Result<live::Leds, Error>,
     ) -> Result<Box<dyn Output>, Error> {
         let _turn = turn();
-        let port = HidPort(self.collection.open(&self.instance)?);
+        let port = HidPort(self.collection.open(&self.instance)?, false);
         let lights = live::Live::new(self.firmware, port, self.instance.clone(), leds)?;
         Ok(Box::new(lights))
     }
@@ -127,7 +127,10 @@ pub fn talk<T>(
     action: impl FnOnce(&mut dyn Port) -> Result<T, Error>,
 ) -> Result<T, Error> {
     let _turn = turn();
-    action(&mut HidPort(raw_hid(vid, pid).open(instance)?))
+    action(&mut HidPort(
+        raw_hid(vid, pid).open(instance)?,
+        vid == 0x3434,
+    ))
 }
 
 fn raw_hid(vid: u16, pid: u16) -> Collection {

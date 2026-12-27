@@ -161,9 +161,27 @@ second
         steps = report.diagnose(report.Report(text), SOURCE)["next"]
         self.assertIn("Integration: integrations/gigabyte", steps)
 
+    def test_receiver_filter_before_explicit_vendor_does_not_change_vid(self):
+        for pid in ("f524", "f526"):
+            self.assertTrue(any(hit.file.startswith("integrations/aim/") and hit.is_certain
+                                for hit in SOURCE.find("3554:" + pid)))
+            self.assertFalse(SOURCE.find("f527:" + pid))
+
+    def test_aim_explicit_usb_pairs_include_new_families_even_before_rule_regeneration(self):
+        for number in ("3554:FB35", "3554:FB36", "3554:F521", "3554:FB56", "33E4:3854",
+                       "3151:402A", "3434:D060", "3057:2001", "361D:0100", "36A7:A883"):
+            with self.subTest(number=number):
+                self.assertTrue(any(hit.file == "integrations/aim/src/catalog.rs" and hit.is_certain
+                                    for hit in SOURCE.find(number)))
+
     def test_a_device_claimed_by_two_integrations(self):
         text = SMALL.replace("| not recognised", "| dark: KD98 (keyboard) | nubi: NK68 (keyboard)")
         self.assertEqual(report.Report(text).devices[0].integrations, ["dark", "nubi"])
+
+    def test_keyboard_family_ranges_include_variants_but_exclude_gaps(self):
+        for pid in ("0b01", "0e25", "0ea2", "1012", "0e23", "0ea5", "1014"):
+            rows = [p for p in SOURCE.find("3434:" + pid) if p.file.endswith("via/src/keychron.rs")]
+            self.assertEqual(bool(rows), pid not in ("0e23", "0ea5", "1014"), pid)
 
     def test_every_model_with_a_linux_rule_is_found_in_the_source(self):
         rules = (ROOT / "packaging/linux/70-nginehub.rules").read_text(encoding="utf-8")

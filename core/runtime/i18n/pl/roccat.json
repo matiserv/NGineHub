@@ -1,4 +1,5 @@
 {
+  "roccat.syn_estimate": "Poziom szacowany z napięcia baterii. Podczas ładowania stacja podaje poziom w pięciu stopniach.",
   "roccat.ryos_mono": "Pięć profili w pamięci. Podświetlenie klawiszy jest jednobarwne. Zatrzymanie efektu przywraca tryb klawiatury.",
   "roccat.summary": "Myszy, klawiatury, podkładki, słuchawki i mikrofony ROCCAT oraz Turtle Beach.",
   "roccat.enabled": "Włączone",

@@ -6,7 +6,6 @@ license.workspace = true
 
 [dependencies]
 base64 = "0.23"
-gpui.workspace = true
 ngine-core.workspace = true
 ngine-ui.workspace = true
 serde.workspace = true

@@ -30,7 +30,10 @@ fn only_documented_slots_are_ever_written() {
         (0x00ab, 7),
         (0x00b9, 5),
         (0x00cb, 1),
+        (0x00a7, 5),
         (0x00a8, 5),
+        (0x00b4, 15),
+        (0x00b8, 3),
         (0x00e8, 23),
     ] {
         let mut device = Virtual::for_model(pid);
@@ -45,7 +48,7 @@ fn only_documented_slots_are_ever_written() {
             device.buttons.clear();
         }
     }
-    for pid in [0x00a7, 0x00e7, 0x0099, 0x0084] {
+    for pid in [0x00e7, 0x0099, 0x0084] {
         assert_eq!(Layout::for_pid(pid), None);
     }
 }

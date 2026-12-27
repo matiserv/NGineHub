@@ -39,6 +39,8 @@ The page provides the reason from the last attempt and advises what to do. A suc
 
 E1.31 has no acknowledgement of physical delivery. Each universe must have at least one successful local send, including on release. Two outputs to the same address or multicast destination cannot share a universe, even if they start on different channels. Both would send a full 512-channel frame. Existing conflicts stay in the settings and are marked in the panel. Assign separate universes to resume output.
 
+Edit LED count on the network lamp itself. The editor checks the complete universe footprint before saving. The ARGB page can mask or reverse the stream. An older independent ARGB count no longer changes its network footprint.
+
 When Hue or Nanoleaf reports that another program took control, NGineHub discards waiting frames. Choose a new look for that output to resume. A paused animation or another lamp changing colour cannot reclaim it.
 
 WLED checks the MAC address and layout when connecting, periodically while active and before sending a release command. If the configured LED count or address changes, the hub reopens the output with its new layout and frame rate. Run discovery again if the strip reports different dimensions.

@@ -17,19 +17,21 @@ use ngine_core::i18n::{Language, language, set_language};
 use ngine_core::{desk::SyncProfile, t, trace};
 use std::process::ExitCode;
 
-type Home = fn(Navigation, &mut App) -> AnyView;
+type Home = fn(Navigation, &mut App) -> crate::panel::PanelView;
 
 #[derive(Clone, Copy)]
 pub struct Integration {
     pub id: &'static str,
     pub devices: &'static [DeviceKind],
     pub detect: fn(&ngine_core::adapters::HardwareSnapshot) -> Vec<crate::DetectedDevice>,
+    /// Static model capabilities. Never probe hardware to paint the device list.
+    pub catalogue: fn() -> Vec<crate::catalogue::Listed>,
     pub name: &'static str,
     pub vendor: &'static str,
     pub description: fn() -> &'static str,
     pub icon: Icon,
     pub accent: u32,
-    pub mount: fn(Option<&str>, Navigation, &mut App) -> AnyView,
+    pub mount: fn(Option<&str>, Navigation, &mut App) -> crate::panel::PanelView,
     /// Dla integracji z własnym zasobnikiem zamiast osobnego silnika.
     pub background: Option<fn(Navigation, &mut App)>,
     pub isolated: fn() -> bool,
@@ -42,8 +44,8 @@ pub struct Integration {
     /// Zakładki wspólnej strony Audio: miks, korektor, mikrofon.
     pub sound: Option<fn(&mut App) -> Vec<Editor>>,
     /// Ustawienia całej marki, które nie należą do jednego urządzenia.
-    /// Trafiają do Ustawień, w hubie i w programie samodzielnym.
-    pub settings: Option<fn(&mut App) -> AnyView>,
+    /// W samodzielnym programie trafiają do Ustawień. Hub pokazuje je przy urządzeniu.
+    pub settings: Option<fn(&mut App) -> crate::panel::PanelView>,
     /// Bateria każdego urządzenia, odpytywana w tle.
     pub batteries: Option<fn(&App) -> crate::Collect>,
     /// Własne rysunki modeli. Pozostałe mają wspólny rysunek rodzaju urządzenia.
@@ -68,7 +70,9 @@ enum Request {
         Option<&'static str>,
     ),
     Scanned,
-    Section(gpui::EntityId, &'static str, &'static str),
+    Screen(String),
+    Equaliser(&'static str, String, DeviceKind),
+    Section(Option<gpui::EntityId>, &'static str, &'static str),
     Travel(NavigationDirection),
     Sync,
     /// Uruchamia markę bez zmiany strony.
@@ -109,6 +113,9 @@ pub(crate) fn claim_integration(id: &'static str, activate: bool, cx: &mut App) 
 pub(crate) struct Refresh;
 impl gpui::Global for Refresh {}
 
+struct RootView(gpui::EntityId);
+impl gpui::Global for RootView {}
+
 struct RestoreSection(Option<&'static str>);
 impl gpui::Global for RestoreSection {}
 
@@ -118,9 +125,11 @@ pub(crate) fn record_section<P: 'static>(
     cx: &Context<P>,
 ) {
     if let Some(nav) = cx.try_global::<Navigation>() {
-        let _ = nav
-            .0
-            .try_send(Request::Section(cx.entity_id(), previous, next));
+        let _ = nav.0.try_send(Request::Section(
+            cx.try_global::<RootView>().map(|v| v.0),
+            previous,
+            next,
+        ));
     }
 }
 
@@ -173,6 +182,9 @@ impl Navigation {
     pub fn shared_rgb(&self) {
         self.show(RGB);
     }
+    pub(crate) fn integrations(&self) {
+        self.show(MORE);
+    }
     pub fn settings(&self) {
         self.show(SETTINGS);
     }
@@ -182,9 +194,22 @@ impl Navigation {
     pub(crate) fn home(&self) {
         self.show(HUB);
     }
+    pub(crate) fn screen(&self, id: String) {
+        let _ = self.0.try_send(Request::Screen(id));
+    }
+
+    pub fn screens(&self) {
+        self.show(crate::screens::PAGE);
+    }
+
     /// Wspólna strona dźwięku.
     pub fn audio(&self) {
         self.show(sound::PAGE);
+    }
+    pub(crate) fn equaliser(&self, provider: &'static str, instance: &str, kind: DeviceKind) {
+        let _ = self
+            .0
+            .try_send(Request::Equaliser(provider, instance.to_owned(), kind));
     }
     pub(crate) fn apply_rgb(&self) {
         let _ = self.0.try_send(Request::Sync);
@@ -196,7 +221,7 @@ impl Navigation {
 
 pub(crate) const HUB: &str = "nginehub";
 const RGB: &str = "hub-rgb";
-const SETTINGS: &str = "hub-settings";
+pub(crate) const SETTINGS: &str = "hub-settings";
 const MORE: &str = "hub-more";
 
 pub fn in_hub(cx: &App) -> bool {
@@ -209,6 +234,9 @@ pub(crate) fn has_resident(cx: &App) -> bool {
 }
 struct Resident;
 impl gpui::Global for Resident {}
+
+pub(crate) struct Preview;
+impl gpui::Global for Preview {}
 
 pub(crate) struct HubMode;
 impl gpui::Global for HubMode {}
@@ -228,10 +256,39 @@ impl Host {
         cx.set_global(crate::devices::Selection(page.instance.clone()));
         cx.set_global(RestoreSection(page.section));
         cx.set_global(Only(None));
+        if page.id == sound::PAGE
+            && let (Some(provider), Some(instance), Some(kind)) =
+                (page.provider, page.instance.as_deref(), page.device)
+        {
+            return sound::mount_selected(
+                self.integrations,
+                self.nav.clone(),
+                Some(sound::Target::new(provider, instance, kind)),
+                cx,
+            )
+            .0;
+        }
         let tab = page
             .device
             .map(DeviceKind::id)
             .or(page.launch_tab.as_deref());
+        if page.id == HUB
+            && let Some(kind) = page.device
+        {
+            let entries = self.integrations;
+            let nav = self.nav.clone();
+            let provider = page.provider;
+            let section = page.section;
+            return cx
+                .new(|_| ChooseDevice {
+                    entries,
+                    nav,
+                    kind,
+                    provider,
+                    section,
+                })
+                .into();
+        }
         self.view(page.id, tab, cx)
     }
 
@@ -252,7 +309,15 @@ impl Host {
         {
             let entries = self.integrations;
             let nav = self.nav.clone();
-            return cx.new(|_| ChooseDevice { entries, nav, kind }).into();
+            return cx
+                .new(|_| ChooseDevice {
+                    entries,
+                    nav,
+                    kind,
+                    provider: None,
+                    section: None,
+                })
+                .into();
         }
         if matches!(id, RGB | SETTINGS) {
             preferences::mount(self.integrations, self.nav.clone(), id == RGB, cx)
@@ -266,11 +331,11 @@ impl Host {
         } else if id == crate::screens::PAGE {
             crate::screens::mount(self.nav.clone(), cx)
         } else if id == sound::PAGE {
-            sound::mount(self.integrations, self.nav.clone(), cx)
+            sound::mount(self.integrations, self.nav.clone(), cx).0
         } else if let Some(entry) = self.find(id) {
-            (entry.mount)(tab, self.nav.clone(), cx)
+            (entry.mount)(tab, self.nav.clone(), cx).0
         } else {
-            self.home.expect("missing home")(self.nav.clone(), cx)
+            self.home.expect("missing home")(self.nav.clone(), cx).0
         }
     }
 }
@@ -300,7 +365,8 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
             ExitCode::FAILURE
         };
     }
-    // Autostart huba ma sens tylko z włączonym działaniem w tle.
+    // Automatyczny start samodzielnego panelu wymaga obecności urządzenia.
+    // Hub zachowuje własną decyzję o otwarciu okna lub pracy w tle.
     if home.is_none()
         && argument.as_deref() == Some("--tray")
         && first.startup.is_some()
@@ -312,11 +378,19 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
     if sdk && (isolated || !ngine_core::api::Programs::load().is_ok_and(|config| config.enabled)) {
         return ExitCode::FAILURE;
     }
-    let quiet = sdk || (argument.as_deref() == Some("--tray") && home.is_some());
-    if quiet && !sdk && !ngine_core::alerts::Preferences::load().is_ok_and(|saved| saved.background)
-    {
-        return ExitCode::SUCCESS;
-    }
+    let modules_only = argument.as_deref() == Some("--integrations");
+    let login = cfg!(windows)
+        && home.is_some()
+        && !isolated
+        && (modules_only || argument.as_deref() == Some("--tray"));
+    let quiet = if login {
+        let Some(quiet) = crate::login::prepare(integrations, modules_only) else {
+            return ExitCode::SUCCESS;
+        };
+        quiet
+    } else {
+        sdk
+    };
     let (tx, rx) = async_channel::unbounded();
     let nav = Navigation(tx);
     if !isolated {
@@ -327,7 +401,7 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
             crate::report::window_name(first.id).leak()
         };
         trace::log_panics(program);
-        let owner = if sdk {
+        let owner = if quiet {
             instance::claim_background
         } else {
             instance::claim
@@ -344,7 +418,7 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
             }
         }
     }
-    let _screens = (!isolated && home.is_some()).then(crate::screens::Running::start);
+    let _screens = (!isolated).then(crate::screens::Running::start);
     let host = Host {
         nav: nav.clone(),
         integrations,
@@ -358,6 +432,10 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
             crate::spatial::init(cx);
             cx.set_global(nav.clone());
             cx.set_global(Claimed::default());
+            cx.set_global(crate::login::Registry(integrations));
+            if isolated {
+                cx.set_global(Preview);
+            }
             cx.set_global(Refresh);
             if home.is_some() {
                 cx.set_global(HubMode);
@@ -392,10 +470,16 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
             if !isolated && (home.is_some() || first.id == "audiongine") {
                 crate::mix_input::start(nav.clone());
             }
-            crate::status::monitor(integrations, nav.clone(), isolated, cx);
+            crate::status::monitor(
+                integrations,
+                nav.clone(),
+                isolated,
+                login && modules_only,
+                cx,
+            );
             if home.is_some() {
                 crate::remote::monitor(isolated, cx);
-                if (!quiet || sdk) && !isolated {
+                if !login && !isolated {
                     sound::resume();
                 }
             }
@@ -408,7 +492,7 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
             if home.is_some() && SyncProfile::load().is_ok_and(|p| p.enabled) {
                 nav.apply_rgb();
             }
-            if !sdk && (argument.as_deref() != Some("--tray") || (active.is_empty() && !quiet)) {
+            if !quiet && (argument.as_deref() != Some("--tray") || active.is_empty()) {
                 nav.show(id);
                 if argument.as_deref() == Some("--layout") {
                     nav.edit_layout();
@@ -420,6 +504,8 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
                 while let Ok(request) = rx.recv().await {
                     let mut device = None;
                     let mut instance = None;
+                    let mut choose = false;
+                    let mut restrict = None;
                     let section;
                     let target = match request {
                         Request::Scanned => {
@@ -429,6 +515,10 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
                                     let Some(kind) = previous.waiting_for() else {
                                         return;
                                     };
+                                    if cx.global::<Inventory>().devices(kind).nth(1).is_some() {
+                                        shell.history.require_choice();
+                                        return;
+                                    }
                                     let Some(report) = cx.global::<Inventory>().only_device(kind)
                                     else {
                                         return;
@@ -447,6 +537,18 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
                             }
                             continue;
                         }
+                        Request::Screen(id) => {
+                            instance = Some(id);
+                            section = None;
+                            crate::screens::PAGE
+                        }
+                        Request::Equaliser(provider, id, kind) => {
+                            restrict = Some(provider);
+                            instance = Some(id);
+                            device = Some(kind);
+                            section = None;
+                            sound::PAGE
+                        }
                         Request::Device(kind, explicit, key, tab) => {
                             section = tab;
                             device = Some(kind);
@@ -454,13 +556,22 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
                             instance = key;
                             if instance.is_none() {
                                 cx.update(|cx| {
-                                    if let Some(report) = cx
+                                    let mut matches = cx
                                         .global::<Inventory>()
                                         .devices(kind)
-                                        .find(|r| explicit.is_none_or(|id| r.entry.id == id))
-                                    {
-                                        provider = Some(report.entry.id);
-                                        instance = report.device.instance.clone();
+                                        .filter(|r| explicit.is_none_or(|id| r.entry.id == id));
+                                    match (matches.next(), matches.next()) {
+                                        (Some(report), None) => {
+                                            provider = Some(report.entry.id);
+                                            instance = report.device.instance.clone();
+                                        }
+                                        // A shortcut without a key must never pick the first twin.
+                                        (Some(_), Some(_)) => {
+                                            choose = true;
+                                            restrict = explicit;
+                                            provider = None;
+                                        }
+                                        _ => {}
                                     }
                                 });
                             }
@@ -483,6 +594,7 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
                                         .and_then(Result::ok);
                                     for entry in integrations {
                                         if let Some(sync::RgbSupport::Embedded) = entry.rgb
+                                            && crate::login::allows(entry.id)
                                             && !active.contains(&entry.id)
                                             && (sync::on_desk(
                                                 entry.id,
@@ -538,7 +650,7 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
                         Request::Section(source, previous, next) => {
                             if let Some(window) = window {
                                 let _ = window.update(cx, |shell, _, cx| {
-                                    if shell.view.entity_id() == source {
+                                    if Some(shell.view.entity_id()) == source {
                                         shell.history.section(previous, next);
                                         shell.transition = Some(std::time::Instant::now());
                                         cx.notify();
@@ -585,6 +697,8 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
                     }
                     let mut page = Page::new(target, device, instance);
                     page.section = section;
+                    page.choosing = choose;
+                    page.provider = restrict;
                     if let Some(handle) = window
                         && handle
                             .update(cx, |shell, window, cx| {
@@ -665,7 +779,21 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
                         })
                         .await;
                     match opened {
-                        Ok(handle) => window = Some(handle),
+                        Ok(handle) => {
+                            window = Some(handle);
+                            #[cfg(windows)]
+                            cx.update(|cx| {
+                                // A module-only logon needs a tray until its first window.
+                                // From here on respect the user's close-to-tray choice.
+                                if cx
+                                    .try_global::<crate::status::Status>()
+                                    .is_some_and(|s| s.module_host)
+                                {
+                                    cx.global_mut::<crate::status::Status>().module_host = false;
+                                    crate::status::refresh_tray(cx);
+                                }
+                            });
+                        }
                         Err(error) => {
                             trace::error("window", format_args!("not opened: {error}"));
                             return cx.update(|cx| cx.quit());
@@ -691,6 +819,7 @@ fn activate(
     if !isolated && !claim_integration(entry.id, raise, cx) {
         return false;
     }
+    crate::login::wake(entry.id, cx);
     if let Some(start) = entry.background {
         start(nav.clone(), cx);
         cx.set_global(Resident);
@@ -752,7 +881,8 @@ impl Render for MoreIntegrations {
         let mut content = panel_page().child(heading(t!("hub.more.title"), t!("hub.more.intro")));
         let audio =
             sound::owner(self.entries).filter(|a| !self.entries.iter().any(|e| e.id == a.id));
-        for entry in audio.into_iter().chain(by_presence(self.entries, cx).1) {
+        let (present, other) = by_presence(self.entries, cx);
+        for entry in audio.into_iter().chain(present).chain(other) {
             let page = if entry.sound.is_some() {
                 sound::PAGE
             } else {
@@ -790,6 +920,8 @@ struct ChooseDevice {
     entries: &'static [Integration],
     nav: Navigation,
     kind: DeviceKind,
+    provider: Option<&'static str>,
+    section: Option<&'static str>,
 }
 
 impl Render for ChooseDevice {
@@ -797,11 +929,24 @@ impl Render for ChooseDevice {
         let devices: Vec<_> = cx
             .global::<Inventory>()
             .devices(self.kind)
+            .filter(|r| self.provider.is_none_or(|provider| r.entry.id == provider))
             .cloned()
             .collect();
         if !devices.is_empty() {
+            let unidentified = devices.iter().any(|r| {
+                r.device.instance.is_none()
+                    && devices
+                        .iter()
+                        .filter(|other| other.entry.id == r.entry.id)
+                        .count()
+                        > 1
+            });
             let mut page = panel_page().child(heading(self.kind.label(), t!("hub.devices.intro")));
+            if unidentified {
+                page = page.child(banner(t!("hub.devices.unidentified")));
+            }
             for (index, report) in devices.into_iter().enumerate() {
+                let selectable = report.device.instance.is_some() || !unidentified;
                 let name = report.entry.name;
                 page = page.child(
                     card_with(
@@ -810,9 +955,9 @@ impl Render for ChooseDevice {
                             format!("choose-{index}"),
                             Icon::Right,
                             t!("hub.devices.open"),
-                            true,
+                            selectable,
                             cx,
-                            move |view, _| view.nav.manage(&report),
+                            move |view, _| view.nav.open_device(&report, view.section),
                         ),
                     )
                     .child(hint(name)),
@@ -821,11 +966,9 @@ impl Render for ChooseDevice {
             return crate::spatial::scroll("choose", div().id("choose").size_full().child(page));
         }
         let mut content = panel_page().child(heading(self.kind.label(), t!("hub.devices.missing")));
-        for entry in self
-            .entries
-            .iter()
-            .filter(|e| e.devices.contains(&self.kind))
-        {
+        for entry in self.entries.iter().filter(|e| {
+            e.devices.contains(&self.kind) && self.provider.is_none_or(|provider| provider == e.id)
+        }) {
             content = content.child(
                 card_with(
                     entry.name,
@@ -871,6 +1014,47 @@ impl Shell {
         if !matches!(destination, Destination::Quit | Destination::Close) {
             return true;
         }
+        let screens = crate::screens::dirty(&self.view, cx);
+        let dashboard = crate::home::dirty(&self.view, cx);
+        if screens || dashboard {
+            self.confirming_layout = true;
+            let destination = destination.clone();
+            let choice = window.prompt(
+                PromptLevel::Warning,
+                match (screens, dashboard) {
+                    (true, true) => t!("hub.unsaved_both"),
+                    (false, true) => t!("hub.unsaved_dashboard"),
+                    _ => t!("screenui.unsaved"),
+                },
+                None,
+                &[
+                    PromptButton::new(t!("layout.discard")),
+                    PromptButton::cancel(t!("layout.cancel")),
+                ],
+                cx,
+            );
+            cx.spawn_in(window, async move |shell, cx| {
+                let answer = choice.await.ok();
+                let _ = shell.update_in(cx, |shell, window, cx| {
+                    shell.confirming_layout = false;
+                    if answer == Some(0) && shell.can_leave_rgb(&destination, window, cx) {
+                        shell.proceed(destination, window, cx);
+                    }
+                });
+            })
+            .detach();
+            return false;
+        }
+        self.can_leave_rgb(destination, window, cx)
+    }
+
+    fn can_leave_rgb(
+        &mut self,
+        destination: &Destination,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        use gpui::{PromptButton, PromptLevel};
         let Some(editor) = self.rgb_editor() else {
             return true;
         };
@@ -937,6 +1121,10 @@ impl Shell {
     }
 
     fn proceed(&mut self, destination: Destination, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(destination, Destination::Close | Destination::Quit) {
+            crate::screens::discard(&self.view, cx);
+            crate::home::discard(&self.view, cx);
+        }
         let previous = self.history.current().clone();
         match destination {
             Destination::Visit(page) => self.history.visit(page),
@@ -1090,28 +1278,33 @@ impl Shell {
     fn device_switcher(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
         let page = self.history.current();
         let kind = page.device?;
-        let devices: Vec<_> = cx.global::<Inventory>().devices(kind).cloned().collect();
-        // Po odpięciu aktywnej sztuki nie zmieniaj celu poleceń samoczynnie.
-        // Pokaż przycisk wyboru nawet wtedy, gdy pozostała już tylko jedna.
-        if page.waiting_for().is_some()
-            || devices.is_empty()
-            || (devices.len() == 1
-                && page.id == devices[0].entry.id
-                && page.instance == devices[0].device.instance)
-        {
+        let devices = crate::device_items(cx);
+        let item = devices
+            .iter()
+            .find(|item| item.matches(page.id, page.instance.as_deref(), kind))?;
+        if !item.connected {
+            return Some(column().px_6().pt_4().child(banner(format!(
+                "{} · {}  {}",
+                item.name,
+                t!("hub.devices.offline"),
+                t!("hub.devices.reconnect")
+            ))));
+        }
+        if item.functions.len() < 2 {
             return None;
         }
         let mut bar = row().gap_2().flex_none().flex_wrap().px_6().pt_4();
-        for (index, report) in devices.into_iter().enumerate() {
-            let selected = page.id == report.entry.id && page.instance == report.device.instance;
-            let name = report.device.name.clone();
-            let click = move |view: &mut Self, _: &mut Context<Self>| view.host.nav.manage(&report);
-            let id = format!("device-{index}");
-            bar = bar.child(if selected {
-                primary(id, kind.icon(), name, cx, click)
-            } else {
-                button_with(id, kind.icon(), name, true, cx, click)
-            });
+        for report in &item.functions {
+            let target = report.device.kind;
+            let report = report.clone();
+            bar = bar.child(navigation_item(
+                target.id(),
+                target.label(),
+                target.icon(),
+                kind == target,
+                cx,
+                move |view, _| view.host.nav.manage(&report),
+            ));
         }
         Some(bar)
     }
@@ -1127,24 +1320,16 @@ impl Shell {
             return None;
         }
         let chips = all.into_iter().enumerate().map(|(n, shown)| {
-            let percent = shown.battery.percent;
-            let charging = shown.battery.charging == Some(true);
-            let color = match percent {
-                _ if charging => GOOD,
-                0..=10 => DANGER,
-                11..=20 => WARNING,
-                _ => TEXT_DIM,
-            };
             let tip = shown.text();
             row()
                 .spatial_id(("battery", n), cx)
+                .flex_none()
                 .gap_1()
                 .px_2()
                 .py_1()
                 .rounded_md()
                 .cursor_pointer()
                 .text_xs()
-                .text_color(rgb(color))
                 .hover(|style| style.bg(rgb(RAISED)))
                 .on_click(cx.listener(move |shell, _, _, cx| {
                     if let Some(report) = crate::status::report(&shown.key, cx) {
@@ -1152,71 +1337,160 @@ impl Shell {
                     }
                 }))
                 .tooltip(move |_, cx| tooltip(tip.clone().into(), cx))
-                .child(icon(shown.kind.icon(), 14., color))
-                .children(charging.then(|| icon(Icon::Bolt, 11., color)))
-                .child(format!("{percent}%"))
+                .child(icon(shown.kind.icon(), 14., TEXT_DIM))
+                .children(battery_indicator(Some(shown.battery)))
         });
-        Some(row().flex_none().mr_2().children(chips))
+        Some(
+            row().min_w_0().mr_2().max_w(gpui::relative(0.35)).child(
+                row()
+                    .id("title-batteries")
+                    .min_w_0()
+                    .overflow_x_scroll()
+                    .children(chips),
+            ),
+        )
     }
 
     fn navigation(&self, cx: &mut Context<Self>) -> gpui::Div {
-        let mut tabs = vec![(HUB, t!("hub.devices.title"), Icon::Grid, "")];
-        for kind in DeviceKind::ALL {
-            if self
-                .host
-                .integrations
-                .iter()
-                .any(|e| e.devices.contains(&kind))
-            {
-                tabs.push((
-                    kind.id(),
-                    kind.label(),
-                    kind.icon(),
-                    t!("hub.devices.group"),
-                ));
-            }
-        }
-        tabs.push((RGB, t!("studio.title"), Icon::Lamp, "NGineHub"));
-        tabs.push((
-            crate::game_profiles::PAGE,
-            t!("game_profiles.title"),
-            Icon::Gamepad,
-            "NGineHub",
-        ));
-        tabs.push((
-            crate::macro_page::PAGE,
-            t!("binding_editor.macros"),
-            Icon::Record,
-            "NGineHub",
-        ));
-        tabs.push((SETTINGS, t!("hub.settings"), Icon::Gear, "NGineHub"));
-        if let Some(entry) = sound::owner(self.host.integrations) {
-            tabs.push((sound::PAGE, entry.name, entry.symbol(), t!("hub.title")));
-        }
-        tabs.push((
-            crate::screens::PAGE,
-            "ScreenNGine",
-            Icon::Screen,
-            t!("hub.title"),
-        ));
-        let (found, rest) = by_presence(self.host.integrations, cx);
-        for entry in found {
-            tabs.push((entry.id, entry.name, entry.symbol(), t!("hub.title")));
-        }
-        tabs.push((MORE, t!("hub.more.title"), Icon::Plus, t!("hub.title")));
         let page = self.history.current();
-        let current = match page.device {
-            Some(kind) => kind.id(),
-            None if rest.iter().any(|entry| entry.id == page.id) => MORE,
-            None => page.id,
+        let devices = crate::device_items(cx);
+        let active = if page.device.is_some() {
+            ""
+        } else if self
+            .host
+            .integrations
+            .iter()
+            .any(|entry| entry.id == page.id)
+        {
+            MORE
+        } else {
+            page.id
         };
-        main_sidebar(&tabs, current, cx, |view, id, _| {
-            if let Some(kind) = DeviceKind::from_id(id) {
-                view.host.nav.device(kind, None);
+        let link = |id: &'static str, text: &'static str, symbol: Icon, cx: &mut Context<Self>| {
+            navigation_item(id, text, symbol, id == active, cx, move |shell, _| {
+                shell.host.nav.show(id)
+            })
+            .h(px(36.))
+            .px_3()
+            .when(id == active, |v| v.bg(faded(ACCENT, 0.13)))
+        };
+        let group = |label: &'static str| {
+            row()
+                .px_3()
+                .pt_4()
+                .pb_1()
+                .gap_2()
+                .text_color(rgb(TEXT_DIM))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_size(px(12.))
+                .child(label)
+        };
+        let mut menu = column()
+            .id("hub-navigation")
+            .gap_1()
+            .min_h_0()
+            .flex_1()
+            .child(link(HUB, t!("hub.dashboard.title"), Icon::Grid, cx))
+            .child(
+                group(t!("hub.devices.group")).child(div().flex_1()).child(
+                    devices
+                        .iter()
+                        .filter(|item| item.connected)
+                        .count()
+                        .to_string(),
+                ),
+            );
+        if devices.is_empty() {
+            menu = menu.child(
+                hint(if cx.global::<Inventory>().scanning {
+                    t!("hub.rgb.read")
+                } else {
+                    t!("hub.hardware.none")
+                })
+                .px_3()
+                .py_2(),
+            );
+        }
+        for (i, item) in devices.iter().enumerate() {
+            let selected = page
+                .device
+                .is_some_and(|kind| item.matches(page.id, page.instance.as_deref(), kind));
+            let report = &item.report;
+            let connected = item.connected;
+            let kind = report.device.kind;
+            let full = format!(
+                "{} · {} · {}",
+                item.name,
+                item.description(),
+                report.entry.name
+            );
+            let name = item.name.clone();
+            let id = match &report.device.instance {
+                Some(key) => format!("nav-{}-{}-{key}", report.entry.id, kind.id()),
+                None => format!("nav-unknown-{i}"),
+            };
+            let target = report.clone();
+            let mut button = navigation_style(row().enabled_id(id, connected, cx), selected)
+                .px_3()
+                .h(px(35.))
+                .when(selected, |v| v.bg(faded(ACCENT, 0.13)))
+                .tooltip(move |_, cx| tooltip(full.clone().into(), cx))
+                .child(icon(
+                    kind.icon(),
+                    18.,
+                    if selected { ACCENT } else { TEXT_DIM },
+                ))
+                .child(div().min_w_0().flex_1().truncate().child(name));
+            if connected {
+                button = button
+                    .on_click(cx.listener(move |view, _, _, _| view.host.nav.manage(&target)));
+                if item.detection_only {
+                    button = button.child(icon(Icon::Info, 15., TEXT_DIM));
+                }
             } else {
-                view.host.nav.show(id);
+                button = button
+                    .cursor_default()
+                    .child(hint(t!("hub.devices.offline")).text_color(rgb(WARNING)));
             }
-        })
+            menu = menu.child(button);
+        }
+        menu = menu
+            .child(group(t!("hub.devices.tools")))
+            .child(link(RGB, t!("studio.title"), Icon::Lamp, cx))
+            .child(link(
+                crate::screens::PAGE,
+                t!("screenui.title"),
+                Icon::Screen,
+                cx,
+            ))
+            .child(link(
+                crate::game_profiles::PAGE,
+                t!("game_profiles.title"),
+                Icon::Gamepad,
+                cx,
+            ))
+            .child(link(
+                crate::macro_page::PAGE,
+                t!("binding_editor.macros"),
+                Icon::Record,
+                cx,
+            ));
+        if sound::owner(self.host.integrations).is_some() {
+            menu = menu.child(link(sound::PAGE, "AudioNGine", Icon::Volume, cx));
+        }
+
+        column()
+            .w(px(SIDEBAR_WIDTH))
+            .flex_none()
+            .bg(rgb(SIDEBAR))
+            .border_r_1()
+            .border_color(rgb(LINE))
+            .p_3()
+            .gap_2()
+            .child(crate::spatial::scroll("hub-navigation", menu))
+            .child(divider())
+            .child(link(MORE, t!("hub.more.title"), Icon::Plus, cx))
+            .child(link(SETTINGS, t!("hub.settings"), Icon::Gear, cx))
     }
 }
 
@@ -1284,6 +1558,12 @@ impl Render for Shell {
         };
         let hub = self.host.home.is_some();
         let has_sound = sound::owner(self.host.integrations).is_some();
+        if cx
+            .try_global::<RootView>()
+            .is_none_or(|v| v.0 != self.view.entity_id())
+        {
+            cx.set_global(RootView(self.view.entity_id()));
+        }
         let id = self.history.current().id;
         let languages = Language::ALL.map(|lang| {
             let selected = lang == language();
@@ -1357,6 +1637,16 @@ impl Render for Shell {
                     cx,
                     |view, _| view.host.nav.shared_rgb(),
                 ))
+                .children((!ngine_core::screen::displays().is_empty()).then(|| {
+                    button_with(
+                        "screens",
+                        Icon::Screen,
+                        t!("screenui.title"),
+                        id != crate::screens::PAGE,
+                        cx,
+                        |view, _| view.host.nav.screens(),
+                    )
+                }))
                 .children(has_sound.then(|| {
                     button_with(
                         "audio",

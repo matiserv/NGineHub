@@ -1,8 +1,8 @@
 {
   "global.title": "Allgemein",
   "global.intro": "Erstelle eine Sequenz oder einen Befehl, weise ein Tastenkürzel zu und klicke auf Anwenden.",
-  "global.startup": "Andere Integrationen laufen im Hub und benötigen keinen eigenen Autostart.",
-  "global.disconnected": "Kein Gerät verbunden. Du kannst den gespeicherten Autostart deaktivieren.",
+  "global.startup": "Ausgewählte Integrationen starten bei der Anmeldung. Integrierte Module nutzen gemeinsam einen Hintergrundprozess, auch wenn das NGineHub-Fenster deaktiviert ist. Änderungen gelten ab der nächsten Anmeldung.",
+  "global.disconnected": "Kein Gerät verbunden. Der Autostart kann trotzdem eingestellt werden.",
   "global.games": "Allgemeine Makros",
   "global.everywhere": "Alle Anwendungen",
   "global.count": "Tastenkürzel — {}",

@@ -58,6 +58,12 @@ pub fn resume_revision() -> u64 {
     RESUMES.load(SeqCst)
 }
 
+/// Resend static frames dropped by a temporary external lighting owner.
+pub(crate) fn owner_released() {
+    RESUMES.fetch_add(1, SeqCst);
+    changed();
+}
+
 static REVISION: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Default)]

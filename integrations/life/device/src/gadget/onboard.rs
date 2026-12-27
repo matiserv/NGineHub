@@ -97,11 +97,14 @@ impl<T: Talk> Session<T> {
         let sectors = list.iter().map(|(sector, _)| *sector).collect();
         let mut profiles = Vec::new();
         for (sector, on) in list {
-            profiles.push(Stored::read(
-                &self.profile(onboard, &shape, sector)?,
-                &shape,
-                on,
-            ));
+            profiles.push(match self.readable_profile(onboard, &shape, sector)? {
+                Some(bytes) => Stored::read(&bytes, &shape, on),
+                None => Stored {
+                    unreadable: true,
+                    on,
+                    ..Stored::default()
+                },
+            });
         }
         // Pamięć fabryczna się nie zmienia, więc czytamy ją raz.
         let factory = match self.gadget.onboard.take() {
@@ -197,7 +200,9 @@ impl<T: Talk> Session<T> {
             );
             entry.1 = wanted.on;
             let sector = entry.0;
-            let mut bytes = session.profile(onboard, shape, sector)?;
+            let mut bytes = session
+                .readable_profile(onboard, shape, sector)?
+                .context(ngine_core::t!("life.error.profile_corrupt"))?;
             let previous = Stored::read(&bytes, shape, wanted.on);
             ensure!(
                 wanted.fits_buttons(&previous),
@@ -317,6 +322,10 @@ impl<T: Talk> Session<T> {
             ngine_core::t!("life.error.directory_corrupt")
         );
         ensure!(on, ngine_core::t!("life.error.profile_off"));
+        ensure!(
+            self.readable_profile(onboard, &shape, sector)?.is_some(),
+            ngine_core::t!("life.error.profile_corrupt")
+        );
         self.select(onboard, &shape, sector)?;
         self.read_onboard()?;
         self.refresh();
@@ -460,22 +469,19 @@ impl<T: Talk> Session<T> {
     }
 
     /// Zapisany profil, a gdy go nie ma, to fabryczny. Fabryczne nie mają sumy.
-    fn profile(&self, onboard: Feature, shape: &Shape, number: u16) -> Result<Vec<u8>> {
+    fn readable_profile(
+        &self,
+        onboard: Feature,
+        shape: &Shape,
+        number: u16,
+    ) -> Result<Option<Vec<u8>>> {
         let own = self.sector(onboard, number, shape.sector)?;
         if !erased(&own) {
-            ensure!(
-                is_sealed(&own),
-                ngine_core::t!("life.error.profile_corrupt")
-            );
-            return Ok(own);
+            return Ok(is_sealed(&own).then_some(own));
         }
         let factory = FACTORY | number.min(shape.factory.max(1).into());
         let bytes = self.sector(onboard, factory, shape.sector)?;
-        ensure!(
-            !erased(&bytes),
-            ngine_core::t!("life.error.profile_corrupt")
-        );
-        Ok(bytes)
+        Ok((!erased(&bytes)).then_some(bytes))
     }
 
     fn sector(&self, onboard: Feature, number: u16, size: usize) -> Result<Vec<u8>> {
@@ -1300,6 +1306,21 @@ mod tests {
                 .is_err()
         );
         assert!(session.talk.burned.borrow().is_empty());
+    }
+
+    #[test]
+    fn corrupt_profile_preserves_the_directory_and_can_be_recovered() {
+        let mut session = open(true);
+        let backup = session.talk().sectors.borrow()[&1].clone();
+        session.talk().sectors.borrow_mut().get_mut(&1).unwrap()[5] ^= 0x40;
+        session.read_onboard().unwrap();
+        let memory = session.gadget.memory().unwrap();
+        assert!(memory.profiles[0].unreadable);
+        assert!(memory.target(0).is_none());
+        assert!(session.use_profile(address(0)).is_err());
+        session.restore_memory(vec![(1, backup.clone())]).unwrap();
+        assert!(!profiles(&session)[0].unreadable);
+        assert_eq!(session.talk().sectors.borrow()[&1], backup);
     }
 
     #[test]

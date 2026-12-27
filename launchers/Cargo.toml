@@ -6,11 +6,7 @@ license.workspace = true
 description = "Małe programy marek. Otwierają nginehub.exe z jedną integracją"
 
 [dependencies]
-windows = { workspace = true, features = [
-    "Win32_Foundation",
-    "Win32_Globalization",
-    "Win32_UI_WindowsAndMessaging",
-] }
+ngine-platform.workspace = true
 
 [build-dependencies]
 embed-resource = "3"

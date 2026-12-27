@@ -40,91 +40,159 @@ pub struct Results {
     pub locked: Vec<String>,
     /// Inny program trzyma port, na który odpowiadają lampy Govee.
     pub govee_blocked: bool,
+    pub incomplete: bool,
+    /// Mostek nie odpowiedział. To co innego niż odpowiedź bez stref.
+    pub silent: Vec<String>,
+    observed: Vec<(String, Option<Trouble>)>,
+}
+
+pub enum SearchError {
+    Read(io::Error),
+    Unavailable,
+}
+
+/// Wątek sieciowy tylko przygotowuje zmiany. Zapis i aktualizacja problemów
+/// następują dopiero po przyjęciu wyniku przez wciąż otwarte okno.
+pub struct Scan {
+    before: Config,
+    after: Config,
+    pub results: Results,
+}
+
+impl Scan {
+    pub fn apply(&self, saved: &mut Config) -> bool {
+        if saved != &self.before {
+            return false;
+        }
+        saved.clone_from(&self.after);
+        true
+    }
+}
+
+impl Results {
+    pub fn publish(&mut self) {
+        for (id, verdict) in self.observed.drain(..) {
+            trouble::set(&id, verdict);
+        }
+    }
 }
 
 /// Trwa około trzech sekund.
-pub fn run() -> io::Result<Results> {
-    let config = config::load()?;
+pub fn run(areas_only: bool) -> Result<Scan, SearchError> {
+    let before = config::load().map_err(SearchError::Read)?;
+    if areas_only {
+        return Ok(Scan {
+            after: before.clone(),
+            results: areas(&before),
+            before,
+        });
+    }
     let (strips, panels, lamps, bridges) = thread::scope(|scope| {
         let strips = scope.spawn(strips);
         let panels = scope.spawn(panels);
         let lamps = scope.spawn(govee::discover);
         let bridges = scope.spawn(hue::discover);
         (
-            strips.join().unwrap_or_default(),
-            panels.join().unwrap_or_default(),
+            strips
+                .join()
+                .unwrap_or_else(|_| Err(io::ErrorKind::Other.into())),
+            panels
+                .join()
+                .unwrap_or_else(|_| Err(io::ErrorKind::Other.into())),
             lamps
                 .join()
                 .unwrap_or_else(|_| Err(io::ErrorKind::Other.into())),
-            bridges.join().unwrap_or_default(),
+            bridges
+                .join()
+                .unwrap_or_else(|_| Err(io::ErrorKind::Other.into())),
         )
     });
     let govee_blocked = lamps.as_ref().is_err_and(govee::is_port_taken);
-    let ready = strips.into_iter().chain(lamps.unwrap_or_default());
-    let bridges = bridges.into_iter().filter(|one| net::is_local(one.address));
+    let mdns_down = strips.is_err() && panels.is_err() && bridges.is_err();
+    if mdns_down && lamps.is_err() && !govee_blocked {
+        return Err(SearchError::Unavailable);
+    }
+    let incomplete = strips.is_err()
+        || panels.is_err()
+        || bridges.is_err()
+        || (lamps.is_err() && !govee_blocked);
+    let ready = strips
+        .unwrap_or_default()
+        .into_iter()
+        .chain(lamps.unwrap_or_default());
+    let panels = panels.unwrap_or_default();
+    let bridges = bridges
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|one| net::is_local(one.address));
     let found: Vec<_> = ready
         .map(Found::Ready)
         .chain(panels)
         .chain(bridges.map(Found::Bridge))
         .collect();
-    let fresh = refreshed(&config, &found);
-    let config = config::change(|saved| {
-        for light in &fresh {
-            // Między odczytem a zapisem ktoś mógł usunąć lampę.
-            if saved.light(&light.id).is_some() {
-                saved.add(light.clone());
-            }
+    let mut after = before.clone();
+    for bridge in &mut after.bridges {
+        if let Some(moved) = moved(bridge, &found) {
+            bridge.credentials = moved;
         }
-        for bridge in &mut saved.bridges {
-            if let Some(moved) = moved(bridge, &found) {
-                bridge.credentials = moved;
+    }
+    let mut results = areas(&after);
+    for (id, result) in refreshed(&before, &found) {
+        match result {
+            Ok(light) => {
+                after.add(light);
+                results.observed.push((id, None));
             }
+            Err(reason) => results.observed.push((id, Some(reason))),
         }
-    })?;
-    let (areas, locked) = areas(&config);
-    Ok(Results {
-        areas,
-        locked,
-        found,
-        govee_blocked,
+    }
+    results.found = found;
+    results.govee_blocked = govee_blocked;
+    results.incomplete = incomplete;
+    Ok(Scan {
+        before,
+        after,
+        results,
     })
 }
 
-fn local(service: &str) -> impl Iterator<Item = hue::mdns::Service> {
+fn local(service: &str) -> io::Result<impl Iterator<Item = hue::mdns::Service>> {
     let mut seen = HashSet::new();
-    hue::mdns::browse(service)
+    Ok(hue::mdns::browse(service)?
         .into_iter()
         .filter(move |found| net::is_local(found.address) && seen.insert(found.address))
-        .take(MOST_DEVICES)
+        .take(MOST_DEVICES))
 }
 
 /// Każdy pasek odpowiada osobno, więc jeden wolny nie opóźnia reszty.
-fn strips() -> Vec<Light> {
-    let asked: Vec<_> = local(wled::SERVICE)
+fn strips() -> io::Result<Vec<Light>> {
+    let asked: Vec<_> = local(wled::SERVICE)?
         .map(|found| thread::spawn(move || wled::identify(found.address).ok()))
         .collect();
-    asked
+    Ok(asked
         .into_iter()
         .filter_map(|asked| asked.join().ok()?)
-        .collect()
+        .collect())
 }
 
-fn panels() -> Vec<Found> {
-    local(nanoleaf::SERVICE)
+fn panels() -> io::Result<Vec<Found>> {
+    Ok(local(nanoleaf::SERVICE)?
         .map(|found| Found::Panels {
             address: found.address,
             name: tidy_name(&found.name, "Nanoleaf"),
         })
-        .collect()
+        .collect())
 }
 
 /// Dodane lampy z nowym adresem albo układem. Milcząca zostaje bez zmian.
-fn refreshed(config: &Config, found: &[Found]) -> Vec<Light> {
+fn refreshed(config: &Config, found: &[Found]) -> Vec<(String, Result<Light, Trouble>)> {
     thread::scope(|scope| {
         let asked: Vec<_> = config
             .lights
             .iter()
-            .map(|light| scope.spawn(move || refresh(light, found)))
+            .map(|light| {
+                scope.spawn(move || refresh(light, found).map(|result| (light.id.clone(), result)))
+            })
             .collect();
         asked
             .into_iter()
@@ -133,14 +201,17 @@ fn refreshed(config: &Config, found: &[Found]) -> Vec<Light> {
     })
 }
 
-fn refresh(light: &Light, found: &[Found]) -> Option<Light> {
+fn refresh(light: &Light, found: &[Found]) -> Option<Result<Light, Trouble>> {
     let same = found.iter().find_map(|one| match one {
         Found::Ready(fresh) if fresh.id == light.id => Some(fresh),
         _ => None,
     });
     let fresh = match (&light.kind, same) {
         (Kind::Wled { .. }, Some(fresh)) => fresh.clone(),
-        (Kind::Wled { address, .. }, None) => wled::identify(*address).ok()?,
+        (Kind::Wled { address, .. }, None) => match wled::identify(*address) {
+            Ok(fresh) => fresh,
+            Err(_) => return Some(Err(Trouble::Silent)),
+        },
         (Kind::Govee { segments, .. }, Some(fresh)) => with_segments(fresh.clone(), *segments),
         (
             Kind::Nanoleaf {
@@ -155,13 +226,13 @@ fn refresh(light: &Light, found: &[Found]) -> Option<Light> {
                 Found::Panels { address, name } if name == label => Some(nanoleaf::host(*address)),
                 _ => None,
             });
-            let answer = nanoleaf::identify(moved.unwrap_or(*address), token);
-            if let Err(error) = &answer
-                && error.kind() == io::ErrorKind::PermissionDenied
-            {
-                trouble::set(&light.id, Some(Trouble::Pair));
+            match nanoleaf::identify(moved.unwrap_or(*address), token) {
+                Ok(fresh) => fresh,
+                Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+                    return Some(Err(Trouble::Pair));
+                }
+                Err(_) => return Some(Err(Trouble::Silent)),
             }
-            answer.ok()?
         }
         _ => return None,
     };
@@ -169,8 +240,7 @@ fn refresh(light: &Light, found: &[Found]) -> Option<Light> {
     if fresh.id != light.id {
         return None;
     }
-    trouble::set(&light.id, None);
-    Some(fresh)
+    Some(Ok(fresh))
 }
 
 /// Liczbę odcinków zna tylko użytkownik, więc zostaje jego.
@@ -208,25 +278,25 @@ pub fn open(bridge: &Bridge) -> io::Result<hue::Credentials> {
 
 /// Strefy ze wszystkich połączonych mostków i numery tych mostków, które nie
 /// przyjmują już naszego klucza.
-pub fn areas(config: &Config) -> (Vec<Area>, Vec<String>) {
-    let (mut all, mut locked) = (Vec::new(), Vec::new());
+pub fn areas(config: &Config) -> Results {
+    let mut results = Results::default();
     for bridge in &config.bridges {
         let found = open(bridge).and_then(|credentials| hue::areas(&credentials));
         for (light, trouble) in verdicts(config, &bridge.id, &found) {
-            trouble::set(light, trouble);
+            results.observed.push((light.to_owned(), trouble));
         }
         match found {
-            Ok(found) => all.extend(found.into_iter().map(|area| Area {
+            Ok(found) => results.areas.extend(found.into_iter().map(|area| Area {
                 bridge: bridge.id.clone(),
                 area,
             })),
             Err(error) if Trouble::of_bridge(&error) == Trouble::Pair => {
-                locked.push(bridge.id.clone());
+                results.locked.push(bridge.id.clone());
             }
-            Err(_) => {}
+            Err(_) => results.silent.push(bridge.id.clone()),
         }
     }
-    (all, locked)
+    results
 }
 
 /// Co odpowiedź mostka mówi o dodanych z niego strefach.
@@ -267,18 +337,6 @@ impl Area {
     }
 }
 
-/// To, czego użytkownik jeszcze nie dodał.
-pub fn is_new(found: &Found, config: &Config) -> bool {
-    match found {
-        Found::Ready(light) => config.light(&light.id).is_none(),
-        Found::Panels { address, name } => !config.lights.iter().any(|light| {
-            matches!(&light.kind, Kind::Nanoleaf { address: known, label, .. }
-                if known.ip() == *address || label == name)
-        }),
-        Found::Bridge(bridge) => config.bridge(&bridge.id).is_none(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -304,28 +362,38 @@ mod tests {
         ];
         assert_eq!(
             refresh(&govee("10.0.0.5", 12), &found),
-            Some(govee("10.0.0.9", 12))
+            Some(Ok(govee("10.0.0.9", 12)))
         );
         assert_eq!(
             refresh(&strip("wled:a", 30), &found),
-            Some(strip("wled:a", 60))
+            Some(Ok(strip("wled:a", 60)))
         );
         assert_eq!(refresh(&govee("10.0.0.5", 12), &[]), None);
     }
 
     #[test]
-    fn only_new_devices_are_offered() {
-        let config = Config {
+    fn an_old_scan_cannot_undo_a_rename_or_recreate_a_removed_light() {
+        let before = Config {
             lights: vec![strip("wled:a", 30)],
             ..Default::default()
         };
-        assert!(!is_new(&Found::Ready(strip("wled:a", 60)), &config));
-        assert!(is_new(&Found::Ready(strip("wled:b", 60)), &config));
-        let panels = Found::Panels {
-            address: "10.0.0.1".parse().unwrap(),
-            name: "Canvas".into(),
+        let mut after = before.clone();
+        after.add(strip("wled:a", 60));
+        let scan = Scan {
+            before: before.clone(),
+            after: after.clone(),
+            results: Results::default(),
         };
-        assert!(is_new(&panels, &config));
+        let mut latest = before.clone();
+        assert!(scan.apply(&mut latest));
+        assert_eq!(latest, after);
+        let mut renamed = before;
+        renamed.lights[0].name = "LED".into();
+        assert!(!scan.apply(&mut renamed));
+        assert_eq!(renamed.lights[0].name, "LED");
+        renamed.remove("wled:a");
+        assert!(!scan.apply(&mut renamed));
+        assert!(renamed.lights.is_empty());
     }
 
     #[test]

@@ -1,6 +1,7 @@
 {
-  "wooting.summary": "Claviers Wooting : une couleur par touche, effets lumineux communs et changement de profil. Le point d’activation et Rapid Trigger se règlent dans Wootility.",
+  "wooting.note.apply": "Appliquer enregistre le profil dans le clavier. Le filtre anti-rebond concerne tous les profils.",
+  "wooting.summary": "Éclairage par touche, profils et réglages des interrupteurs sur les claviers Wooting dotés d’un micrologiciel ARM compatible.",
   "wooting.note.wootility": "Fermez Wootility pour que le programme puisse gérer l’éclairage et les profils du clavier.",
-  "wooting.note.settings": "Le point d’activation, Rapid Trigger et les touches se règlent dans Wootility. Le profil choisi ici reste actif jusqu’au débranchement du clavier.",
+  "wooting.note.settings": "Le profil reste sélectionné jusqu’au débranchement. Les réglages des interrupteurs dépendent du micrologiciel.",
   "wooting.note.old_firmware": "Le micrologiciel 1.x propose l’éclairage par touche et quatre profils. Le point d’activation numérique va de 0 à 255. Modifiez les profils dans Wootility."
 }

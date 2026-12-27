@@ -29,4 +29,6 @@ pub const INTEGRATIONS: &[Integration] = &[
     aim::INTEGRATION,
     #[cfg(windows)]
     ngine_ui::extensions::INTEGRATION,
+    #[cfg(windows)]
+    ngine_ui::WINDOWS_LIGHTING,
 ];

@@ -30,6 +30,37 @@ fn archive() -> io::Result<PathBuf> {
     Ok(std::env::current_exe()?.with_file_name("OpenRGB.zip"))
 }
 
+/// Only remove the unmodified manufacturer bundle on uninstall. Backups
+/// may hold unrelated files, so they are retained unless verified as well.
+pub fn remove_bundled_lighting() -> io::Result<()> {
+    let root = root().map_err(io::Error::other)?;
+    if !root.exists() {
+        return Ok(());
+    }
+    let _guard = installation_lock(&root)?;
+    let remove = |path: PathBuf| -> io::Result<()> {
+        if verified(&path) {
+            fs::remove_dir_all(path)?;
+        }
+        Ok(())
+    };
+    remove(root.join(INSTALL_DIR))?;
+    for entry in fs::read_dir(&root)?.flatten() {
+        if entry
+            .file_name()
+            .to_string_lossy()
+            .starts_with(".openrgb-backup-")
+            && entry
+                .metadata()
+                .is_ok_and(|m| m.is_dir() && m.file_attributes() & 0x400 == 0)
+        {
+            remove(entry.path().join(INSTALL_DIR))?;
+            let _ = fs::remove_dir(entry.path());
+        }
+    }
+    Ok(())
+}
+
 pub fn package_ready() -> bool {
     root().is_ok_and(|root| verified(&root.join(INSTALL_DIR)))
         || archive().is_ok_and(|file| verify(&file, PIN.platform.size, PIN.platform.sha256).is_ok())

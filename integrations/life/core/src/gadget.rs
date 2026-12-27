@@ -67,6 +67,10 @@ pub struct Gadget {
     /// Raporty na sekundę.
     pub rate: Option<Dial>,
     pub brightness: Option<Span>,
+    #[serde(default)]
+    pub media_first: Option<bool>,
+    #[serde(default)]
+    pub game_mode: Option<bool>,
     /// Efekty świateł, które umieją wszystkie strefy.
     pub effects: Vec<Effect>,
     /// Miejsca stref świateł w kolejności funkcji HID++ 0x8070 lub 0x8071.
@@ -330,6 +334,7 @@ pub struct GadgetSettings {
     pub dpi: Option<u16>,
     pub rate: Option<u16>,
     pub brightness: Option<u16>,
+    pub media_first: Option<bool>,
     /// Efekt producenta w urządzeniu, do którego nie da się wysyłać kolorów.
     pub light: Option<Light>,
     #[serde(flatten)]
@@ -355,6 +360,7 @@ impl Default for GadgetSettings {
             dpi: None,
             rate: None,
             brightness: None,
+            media_first: None,
             light: None,
             old_lights: OldLights::default(),
             sidetone: None,
@@ -422,24 +428,7 @@ impl GadgetSettings {
     }
 }
 
-/// Zmiana czułości przyciskiem.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Dpi {
-    Up,
-    Down,
-    Next,
-    /// Dokładniej, dopóki przycisk jest wciśnięty.
-    Aim,
-}
-
-impl Dpi {
-    pub const ALL: [(Self, &str); 4] = [
-        (Self::Up, "DPI w górę"),
-        (Self::Down, "DPI w dół"),
-        (Self::Next, "Następny poziom DPI"),
-        (Self::Aim, "DPI na czas trzymania"),
-    ];
-}
+pub use ngine_core::driving::Dpi;
 
 /// Lista wartości z HID++: liczby od starszego bajtu, zero kończy. Liczba od
 /// `0xE000` to krok między sąsiadami.

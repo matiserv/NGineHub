@@ -7,7 +7,8 @@ use gpui::{
 use ngine_core::{
     config::{Effect, Rgb},
     device::{
-        Input, LightZone, MouseButton, Origin, Setting, Settings, SnapPair, Storage, Topic, Value,
+        Input, LightZone, Magnetic, MouseButton, Origin, Setting, Settings, SnapPair, Storage,
+        Topic, Value,
     },
     fans::{self, FanControl},
     keys::Key,
@@ -17,13 +18,15 @@ use ngine_core::{
 };
 
 use super::{
-    LISTED_CHANGES, Panel, Tab, Task,
+    LISTED_CHANGES, Outcome, Panel, Tab, Task,
     light::{Source, zone_name},
     restore::{ago, brief, listed},
 };
 mod board_zones;
+mod comparison;
 use crate::{
     lighting::{self, Target as EffectTarget},
+    spatial::Spatial,
     stage::{self, Cap, Hotspot, Part, Place, Placed, Press, Scene, Side},
     widgets::*,
 };
@@ -42,8 +45,6 @@ const NAMED_CHANGES: usize = 3;
 const LINE_ROOM: usize = 64;
 /// W węższej kolumnie opis obok przycisków paska byłby nieczytelny.
 const NOTES: f32 = 300.;
-/// Mniejsza lista klawiszy to wybrane klawisze, a nie układ klawiatury.
-const WHOLE_BOARD: usize = 55;
 
 /// Miejsce na rysunku, którego ustawienia pokazuje inspektor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,7 +65,10 @@ impl Target {
             {
                 Self::Button(button)
             }
-            Setting::Key(code) | Setting::FnKey(code) => Self::Key(code),
+            Setting::Key(code)
+            | Setting::FnKey(code)
+            | Setting::KeyColour(code)
+            | Setting::LayerKey(_, code) => Self::Key(code),
             Setting::ZoneColour(zone) => Self::Zone(zone),
             Setting::DpiStage(number)
             | Setting::DpiStageVertical(number)
@@ -102,6 +106,26 @@ pub(super) fn icon(topic: Topic) -> Icon {
 }
 
 type Controls<'a> = Vec<(Setting, &'a Input)>;
+
+/// Geometry is independent of the key map. A remap and the corresponding
+/// LED share one cell, while a colour-only device keeps every LED selectable.
+fn matrix_positions(controls: &Controls<'_>) -> Vec<((u8, u8), String)> {
+    let mut positions = std::collections::BTreeMap::new();
+    for (setting, input) in controls {
+        match (setting, input) {
+            (Setting::MatrixKey(_, r, c), _) => {
+                positions.insert((*r, *c), format!("{r},{c} · {}", shown(input)));
+            }
+            (Setting::MatrixColour(r, c), Input::Colour(colour)) => {
+                positions
+                    .entry((*r, *c))
+                    .or_insert_with(|| format!("{r},{c} · #{:06X}", hex(*colour)));
+            }
+            _ => {}
+        }
+    }
+    positions.into_iter().collect()
+}
 
 /// Wartość do podpisu na rysunku.
 fn shown(input: &Input) -> SharedString {
@@ -143,10 +167,22 @@ fn groups() -> [KeyGroup; 5] {
 }
 
 fn labels(panel: &Panel, settings: &[Setting]) -> String {
-    let names: Vec<_> = settings
-        .iter()
-        .map(|setting| panel.setting_label(*setting))
-        .collect();
+    grouped_labels(settings, |setting| panel.setting_label(setting))
+}
+
+fn grouped_labels(settings: &[Setting], label: impl Fn(Setting) -> String) -> String {
+    let mut names = Vec::new();
+    let mut rgb = 0;
+    for &setting in settings {
+        if matches!(setting, Setting::MatrixColour(..) | Setting::KeyColour(_)) {
+            rgb += 1;
+        } else {
+            names.push(label(setting));
+        }
+    }
+    if rgb > 0 {
+        names.push(format!("RGB × {rgb}"));
+    }
     names.join(", ")
 }
 
@@ -167,13 +203,39 @@ impl Panel {
     pub(super) fn page(&mut self, cx: &mut Context<Self>) -> gpui::Div {
         // Bez pierwszego odczytu nie wiemy jeszcze, czy domyślną zakładką
         // będzie podświetlenie, ustawienia myszy czy np. korektor.
-        let waiting = self.busy && self.stored().is_none() && !self.light.has_editor();
+        let waiting = self.busy() && self.stored().is_none() && !self.light.has_editor();
         let current = if waiting { None } else { self.current_tab() };
         let tabs = self.tabs();
-        let bar = (tabs.len() > 1)
-            .then_some(current)
-            .flatten()
-            .map(|tab| tab_bar(&tabs, tab, cx, Self::open_tab));
+        let bar = (tabs.len() > 1).then_some(current).flatten().map(|tab| {
+            use super::TaskGroup;
+            let grouped = [
+                (TaskGroup::Visual, t!("hub.tabs.visual"), Icon::Lamp),
+                (TaskGroup::Input, t!("hub.tabs.input"), Icon::Buttons),
+                (TaskGroup::Gaming, t!("hub.tabs.gaming"), Icon::Gamepad),
+                (
+                    TaskGroup::Performance,
+                    t!("hub.tabs.performance"),
+                    Icon::Dial,
+                ),
+                (TaskGroup::Audio, t!("hub.tabs.audio"), Icon::Volume),
+            ];
+            let mut members: [Vec<Tab>; 5] = Default::default();
+            for &(item, ..) in &tabs {
+                let task = match item {
+                    Tab::Topic(topic) => Some(TaskGroup::topic(topic)),
+                    Tab::Editor(index) => self.editors[index].group,
+                };
+                if let Some(i) = grouped.iter().position(|g| Some(g.0) == task) {
+                    members[i].push(item);
+                }
+            }
+            let groups = std::array::from_fn::<_, 5, _>(|i| TabGroup {
+                title: grouped[i].1,
+                icon: grouped[i].2,
+                tabs: &members[i],
+            });
+            grouped_tab_bar(&tabs, &groups, tab, cx, Self::open_tab)
+        });
         let body = match current {
             _ if self.width == 0. => div().into_any_element(),
             _ if self.show_preview => panel_box()
@@ -191,11 +253,11 @@ impl Panel {
                 )))
                 .into_any_element(),
             Some(Tab::Editor(n)) => div()
-                .children(self.editors.get(n).map(|editor| editor.view.clone()))
+                .children(self.editors.get(n).map(|editor| editor.view.0.clone()))
                 .into_any_element(),
             Some(Tab::Topic(topic)) => {
                 let content = self.topic(topic, cx);
-                if self.preview.is_some() {
+                if self.preview.is_some() || self.busy() || self.review.is_some() {
                     preview_only(content).into_any_element()
                 } else {
                     content.into_any_element()
@@ -205,7 +267,7 @@ impl Panel {
                 .min_h(px(300.))
                 .items_center()
                 .justify_center()
-                .child(hint(t!("device.busy")))
+                .child(hint(t!("device.reading")))
                 .into_any_element(),
             None if matches!(self.range, super::Range::Only(_)) => panel_box()
                 .child(hint(t!("device.no_equaliser")))
@@ -247,6 +309,7 @@ impl Panel {
             .child(ruler)
             .child(self.header(cx))
             .children(self.trouble(cx))
+            .children(self.comparison(cx))
             .children(self.readings(cx))
             .children(self.fan_control(cx))
             .children(bar)
@@ -271,10 +334,18 @@ impl Panel {
                     .child(button(
                         "open-audio",
                         t!("device.open_audio"),
-                        true,
+                        !self.device.instance.trim().is_empty(),
                         cx,
                         move |panel, cx| {
-                            crate::sound::open_equaliser(&panel.device.instance, &nav, cx);
+                            if let Some(active) = cx.try_global::<super::ActivePanel>()
+                                && active.panel.entity_id() == cx.entity().entity_id()
+                            {
+                                nav.equaliser(
+                                    active.provider,
+                                    &panel.device.instance,
+                                    panel.device.kind,
+                                );
+                            }
                         },
                     )),
             )
@@ -312,11 +383,25 @@ impl Panel {
         let name = stored
             .and_then(|stored| stored.own_name)
             .map_or_else(|| self.device.name.clone(), str::to_owned);
-        let battery = stored.and_then(|stored| stored.battery_percent);
+        // Prefer the same live reading as the home card. The fallback is a
+        // completed panel read, never the loading preview or a recovery draft.
+        let battery = cx
+            .try_global::<super::ActivePanel>()
+            .filter(|active| {
+                active.panel.entity_id() == cx.entity_id()
+                    && !self.device.instance.trim().is_empty()
+            })
+            .and_then(|active| crate::status::battery(active.provider, &self.device.instance, cx))
+            .or_else(|| {
+                let draft = self.draft.as_ref().filter(|draft| !draft.guessed)?;
+                Some(ngine_core::device::Battery {
+                    percent: draft.stored.battery_percent?,
+                    charging: draft.stored.charging,
+                })
+            });
         let about: Vec<_> = [
             Some(self.device.kind.label().to_owned()),
             (!self.device.note.is_empty()).then(|| self.device.note.clone()),
-            battery.map(|percent| t!("device.battery", percent)),
             self.device.lights.as_ref().map(|lights| {
                 if lights.single_colour {
                     return t!("scope.fixed").into();
@@ -347,24 +432,21 @@ impl Panel {
         .into_iter()
         .flatten()
         .collect();
-        let status = if self.preview.is_some() {
-            Some(t!("device.refreshing"))
-        } else if self.busy && stored.is_some() {
-            Some(t!("device.busy"))
-        } else {
-            None
-        };
+        let status = self
+            .operation
+            .or_else(|| self.is_changed().then(|| t!("device.pending")));
         let refresh = self.device.connection.is_some().then(|| {
             icon_button(
                 "refresh-device",
                 Icon::Refresh,
                 t!("device.reload"),
-                !self.busy,
+                !self.busy(),
                 cx,
                 Self::read,
             )
         });
         row()
+            .flex_wrap()
             .justify_between()
             .gap_4()
             .child(
@@ -375,7 +457,7 @@ impl Panel {
                         row()
                             .flex_none()
                             .justify_center()
-                            .id("device-preview")
+                            .spatial_id("device-preview", cx)
                             .w(px(90.))
                             .h(px(52.))
                             .rounded_lg()
@@ -414,13 +496,41 @@ impl Panel {
                                     )
                                     .children(status.map(|text| hint(text).truncate())),
                             )
-                            .child(hint(about.join(" · ")).truncate()),
+                            .child(
+                                row()
+                                    .gap_2()
+                                    .min_w_0()
+                                    .children(battery_indicator(battery))
+                                    .child(hint(about.join(" · ")).min_w_0().truncate()),
+                            ),
                     ),
             )
             .child(
                 row()
                     .flex_none()
                     .gap_3()
+                    .children(crate::screens::link(
+                        self.device.kind,
+                        &self.device.instance,
+                        cx,
+                    ))
+                    .children((self.digital.is_some()).then(|| {
+                        button_with(
+                            "digital-channels",
+                            Icon::Lamp,
+                            t!("hub.tabs.ports"),
+                            true,
+                            cx,
+                            |_, cx| {
+                                if let Some(nav) = cx.try_global::<crate::Navigation>() {
+                                    nav.show_section(
+                                        crate::host::SETTINGS,
+                                        crate::preferences::CHANNELS,
+                                    );
+                                }
+                            },
+                        )
+                    }))
                     .children(self.profiles(cx))
                     .children(refresh),
             )
@@ -442,7 +552,7 @@ impl Panel {
                 let Some(shown) = panel.stored().cloned() else {
                     return;
                 };
-                if panel.is_changed() {
+                if panel.is_changed() || shown.profiles.is_some_and(|p| p.active == number) {
                     return;
                 }
                 panel.talk(Task::Profile(number), None, cx, move |connection| {
@@ -451,7 +561,7 @@ impl Panel {
             },
         );
         let selector = row().gap_2().child(hint(t!("device.profile"))).child(pick);
-        Some(if self.busy {
+        Some(if self.busy() {
             preview_only(selector)
         } else {
             selector
@@ -463,7 +573,7 @@ impl Panel {
             "restore-device",
             Icon::Undo,
             t!("device.restore"),
-            !self.busy,
+            !self.busy(),
             cx,
             Self::restore_previous,
         )
@@ -472,7 +582,10 @@ impl Panel {
     /// Udany odczyt nie zawsze dowodzi, że urządzenie ma komplet ustawień.
     /// W trakcie zapisu oferta dotyczy dopiero jego wyniku.
     fn restore_offer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let draft = self.draft.as_ref().filter(|_| !self.busy)?;
+        let draft = self
+            .draft
+            .as_ref()
+            .filter(|_| !self.busy() && self.review.is_none())?;
         let rescue = self.rescue.as_ref()?;
         let is_part = matches!(self.range, super::Range::Only(_));
         if is_part && !rescue.sure || !draft.accepts_restore(&self.device.name, rescue) {
@@ -499,7 +612,7 @@ impl Panel {
     fn history_warning(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         use super::restore::Operation;
         let pending = self.warning.as_ref().filter(|warning| {
-            !self.busy && !self.rescanned && warning.applies(&self.device, self.draft.as_ref())
+            !self.busy() && !self.rescanned && warning.applies(&self.device, self.draft.as_ref())
         })?;
         let label = match pending.operation {
             Operation::Save => t!("device.history.save_once"),
@@ -562,7 +675,7 @@ impl Panel {
             let restore = sure.then(|| self.restore_button(cx));
             let retry = (!self.is_changed()).then(|| self.reload_button(cx));
             let actions = row().flex_none().gap_2().children(restore).children(retry);
-            let banner = banner(error.message()).when(sure, |this| this.flex_wrap().gap_y_2());
+            let banner = banner(error.message()).flex_wrap().gap_y_2();
             return Some(banner.child(actions).into_any_element());
         }
         if let Some(offer) = self.restore_offer(cx) {
@@ -612,15 +725,209 @@ impl Panel {
                         .map(|(setting, input)| self.control(*setting, input, cx)),
                 )
             });
-        let controls: Controls = topics
+        let mut controls: Controls = topics
             .into_iter()
             .find(|(other, _)| *other == wanted)
             .map(|(_, controls)| controls)
             .unwrap_or_default();
+        let mut switches: Vec<_> = controls
+            .iter()
+            .filter_map(|(setting, _)| match setting {
+                Setting::Magnetic(id, _) => Some(*id),
+                _ => None,
+            })
+            .collect();
+        switches.dedup();
+        let magnetic = switches.first().copied().map(|first| {
+            let key = self
+                .magnetic_key
+                .filter(|id| switches.contains(id))
+                .unwrap_or(first);
+            controls
+                .retain(|(setting, _)| !matches!(setting, Setting::Magnetic(id, _) if *id != key));
+            let choose = select(
+                self.id("magnetic-key"),
+                t!("device.magnetic.key"),
+                Magnetic::key(key),
+                switches
+                    .iter()
+                    .map(|id| Magnetic::key(*id).into())
+                    .collect(),
+                self,
+                cx,
+                move |panel, index, _| {
+                    panel.travel = None;
+                    panel.magnetic_key = switches.get(index).copied();
+                },
+            );
+            let preview = self
+                .device
+                .connection
+                .as_ref()
+                .is_some_and(|c| c.can_preview_travel())
+                .then(|| {
+                    let sample = self.travel.and_then(|(_, _, value)| value);
+                    let value = sample
+                        .map(|v| format!("{v}%"))
+                        .unwrap_or_else(|| t!("device.magnetic.no_sample").into());
+                    column()
+                        .gap_1()
+                        .child(switch_enabled(
+                            self.id("preview-travel"),
+                            t!("device.magnetic.preview"),
+                            value,
+                            self.travel.is_some(),
+                            !self.busy(),
+                            cx,
+                            move |panel, cx| panel.preview_travel(key, cx),
+                        ))
+                        .children(sample.map(|v| {
+                            div().h(px(4.)).w_full().rounded_full().bg(rgb(LINE)).child(
+                                div()
+                                    .h_full()
+                                    .rounded_full()
+                                    .bg(rgb(ACCENT))
+                                    .w(gpui::relative(f32::from(v) / 100.)),
+                            )
+                        }))
+                });
+            column().gap_2().child(choose).children(preview)
+        });
+        let mut available_layers = controls
+            .iter()
+            .filter_map(|(setting, _)| match setting {
+                Setting::LayerKey(layer, _)
+                | Setting::MatrixKey(layer, ..)
+                | Setting::Encoder(layer, _, _) => Some(*layer),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        available_layers.sort_unstable();
+        available_layers.dedup();
+        let layer_picker = available_layers.first().copied().map(|first| {
+            let selected = if available_layers.contains(&self.keyboard_layer) {
+                self.keyboard_layer
+            } else {
+                first
+            };
+            controls.retain(|(setting, _)| match setting {
+                Setting::LayerKey(layer, _)
+                | Setting::MatrixKey(layer, ..)
+                | Setting::Encoder(layer, _, _) => *layer == selected,
+                _ => true,
+            });
+            select(
+                self.id("keyboard-layer"),
+                "",
+                t!("device.layer.index", selected),
+                available_layers
+                    .iter()
+                    .map(|layer| t!("device.layer.index", layer).into())
+                    .collect(),
+                self,
+                cx,
+                move |panel, i, _| {
+                    if let Some(layer) = available_layers.get(i) {
+                        panel.keyboard_layer = *layer;
+                    }
+                },
+            )
+        });
+        let positions = matrix_positions(&controls);
+        let mut matrix_editor = None;
+        if !positions.is_empty() {
+            let selected = positions
+                .iter()
+                .position(|(id, _)| Some(*id) == self.matrix_position)
+                .unwrap_or(0);
+            let position = positions[selected].0;
+            let rows = positions
+                .iter()
+                .map(|((row, _), _)| *row)
+                .max()
+                .unwrap_or(0);
+            let cols = positions
+                .iter()
+                .map(|((_, col), _)| *col)
+                .max()
+                .unwrap_or(0);
+            let grid = (rows < 12
+                && cols < 32
+                && controls
+                    .iter()
+                    .any(|(s, _)| matches!(s, Setting::MatrixColour(..))))
+            .then(|| {
+                let pitch = ((self.width - BOX - 12.) / (f32::from(cols) + 1.)).clamp(7., 32.);
+                column().children((0..=rows).map(|r| {
+                    row().children((0..=cols).map(|c| {
+                        let tile = div().flex_none().size(px(pitch)).p(px(1.));
+                        let Some(value) = draft.colour(Setting::MatrixColour(r, c)) else {
+                            return tile.into_any_element();
+                        };
+                        tile.spatial_id(SharedString::from(format!("matrix-{r}-{c}")), cx)
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |panel, _, _, cx| {
+                                panel.matrix_position = Some((r, c));
+                                cx.notify();
+                            }))
+                            .child(
+                                div()
+                                    .size_full()
+                                    .rounded_sm()
+                                    .bg(rgb(hex(value)))
+                                    .border_2()
+                                    .border_color(rgb(if position == (r, c) {
+                                        ACCENT
+                                    } else {
+                                        LINE
+                                    }))
+                                    .hover(|style| style.border_color(rgb(TEXT))),
+                            )
+                            .into_any_element()
+                    }))
+                }))
+            });
+            let key = select(
+                self.id("matrix-key"),
+                t!("device.keys_list"),
+                positions[selected].1.clone(),
+                positions
+                    .iter()
+                    .map(|(_, label)| label.clone().into())
+                    .collect(),
+                self,
+                cx,
+                move |panel, index, _| {
+                    panel.matrix_position = positions.get(index).map(|(id, _)| *id)
+                },
+            );
+            let mut selected = Vec::new();
+            controls.retain(|&(setting, input)| {
+                if let Setting::MatrixKey(_, r, c) | Setting::MatrixColour(r, c) = setting {
+                    if (r, c) == position {
+                        selected.push(self.control(setting, input, cx));
+                    }
+                    return false;
+                }
+                true
+            });
+            let editor = column()
+                .gap_3()
+                .children(grid)
+                .child(key)
+                .children(selected);
+            if controls.is_empty() {
+                return card(topic.title()).children(layer_picker).child(editor);
+            }
+            matrix_editor = Some(editor);
+        }
         // Edytor marki pokazuje to samo miejsce dokładniej niż rysunek.
         if !matches!(topic, Topic::Sensitivity | Topic::Buttons) && !self.joined(topic).is_empty() {
             let controls = controls.into_iter();
             return card(topic.title())
+                .children(magnetic)
+                .children(layer_picker)
+                .children(matrix_editor)
                 .children(controls.map(|(setting, input)| self.control(setting, input, cx)));
         }
         let element = self.light.element;
@@ -661,7 +968,12 @@ impl Panel {
                 |panel, fn_layer, _| panel.fn_layer = fn_layer,
             ))
         });
-        let stage = panel_box().overflow_hidden().children(layers);
+        let stage = panel_box()
+            .overflow_hidden()
+            .children(layers)
+            .children(magnetic)
+            .children(layer_picker)
+            .children(matrix_editor);
         let stage = match topic {
             Topic::Lighting if self.light.has_editor() || self.digital.is_some() => {
                 self.light_stage(stage, stage_width, cx)
@@ -720,7 +1032,7 @@ impl Panel {
                 }
             }
             Topic::Response => {
-                if let Some(travel) = self.travel(draft, cx) {
+                if let Some(travel) = self.travel(draft, controls, cx) {
                     return travel;
                 }
             }
@@ -731,7 +1043,7 @@ impl Panel {
                     .filter(|(_, input)| input.value() == Value::Toggle(true))
                     .flat_map(|(setting, _)| affected(*setting).iter().copied())
                     .collect();
-                return self.board(width, Press::Nothing, |code| on.contains(&code), cx);
+                return self.board(width, Press::Nothing, None, |code| on.contains(&code), cx);
             }
             _ => {}
         }
@@ -807,7 +1119,7 @@ impl Panel {
             .into_any_element()
     }
 
-    fn scene(&self, width: f32) -> Scene {
+    pub(super) fn scene(&self, width: f32) -> Scene {
         // Bez klatek z programu rysunek ma kolor, który podaje samo urządzenie.
         let own = self
             .edited()
@@ -845,7 +1157,7 @@ impl Panel {
     /// Samo urządzenie, bez miejsc do kliknięcia.
     fn drawing(&self, width: f32, cx: &mut Context<Self>) -> AnyElement {
         if self.light.element == Element::Keyboard {
-            return self.board(width, Press::Nothing, |_| false, cx);
+            return self.board(width, Press::Nothing, None, |_| false, cx);
         }
         let spots: Vec<Hotspot<Target>> = Vec::new();
         stage::scene(
@@ -858,51 +1170,35 @@ impl Panel {
         )
     }
 
-    /// Klawisze, które ma ten model. Bez opisu diod i klawiszy zostaje pełny układ.
     fn board_keys(&self) -> Vec<Placed> {
-        let size = self.light.board();
-        match self.light.lights.as_ref().map(|lights| &lights.shape) {
-            Some(Shape::Keys { full }) => {
-                return stage::drawn(|key| *full || !key.is_numpad());
-            }
-            Some(Shape::Board { spots, .. }) if spots.iter().any(|spot| spot.key.is_some()) => {
-                return stage::mapped(size, spots);
-            }
-            // Mała klawiatura kończy się w połowie bloku nawigacji.
-            Some(Shape::Board { .. }) => {
-                return stage::drawn(|key| {
-                    key.x + key.width / 2. <= size.columns + 0.3 && key.row >= size.first_row
-                });
-            }
-            _ => {}
-        }
-        let listed: Vec<u8> = self
+        stage::board_layout(self.light.lights.as_ref().map(|lights| &lights.shape))
+    }
+
+    pub(super) fn keyboard(&self) -> stage::Keyboard {
+        let keys = self.board_keys();
+        let own = self
             .edited()
-            .into_iter()
-            .fold(Vec::new(), |mut all, draft| {
-                for (_, controls) in draft.topics() {
-                    all.extend(controls.iter().filter_map(|(setting, _)| match setting {
-                        Setting::Key(code) => Some(*code),
-                        _ => None,
-                    }));
-                }
-                all
-            });
-        let is_whole = listed.len() >= WHOLE_BOARD;
-        stage::drawn(|key| !is_whole || listed.contains(&key.hid))
+            .and_then(|draft| draft.colour(Setting::Colour(1)));
+        let mut colours = [stage::UNLIT; 256];
+        for placed in &keys {
+            let key = placed.key;
+            colours[key.hid as usize] = self.light.on_key(key).or(own).unwrap_or(stage::UNLIT);
+        }
+        stage::Keyboard { keys, colours }
     }
 
     fn board(
         &self,
         available: f32,
         press: Press,
+        controls: Option<&Controls>,
         selected: impl Fn(u8) -> bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let keys = self.board_keys();
-        let own = self
-            .edited()
-            .and_then(|draft| draft.colour(Setting::Colour(1)));
+        let keyboard = self.keyboard();
+        if keyboard.keys.is_empty() {
+            return hint(t!("device.layout_missing")).into_any_element();
+        }
         let changed: Vec<u8> = self
             .draft
             .iter()
@@ -910,49 +1206,46 @@ impl Panel {
             .filter_map(|setting| match setting {
                 Setting::Key(code) if !self.fn_layer => Some(code),
                 Setting::FnKey(code) if self.fn_layer => Some(code),
+                Setting::LayerKey(layer, code) if layer == self.keyboard_layer => Some(code),
+                Setting::KeyColour(code) => Some(code),
                 _ => None,
             })
             .collect();
-        let cap = |key: &Key| Cap {
-            enabled: true,
-            light: self.light.on_key(key).or(own).unwrap_or(stage::UNLIT),
+        let cap = |key: &Key| {
+            Cap {
+            enabled: controls.is_none_or(|controls| {
+                key.hid != 240 && controls.iter().any(|(setting, _)| {
+                    matches!(setting, Setting::Key(code) | Setting::FnKey(code) | Setting::LayerKey(_,code) | Setting::KeyColour(code) if *code == key.hid)
+                })
+            }),
+            light: keyboard.colours[key.hid as usize],
             selected: selected(key.hid),
             marked: if press == Press::Drag {
                 self.light.is_painted(key) && self.light.board_groups().is_none()
             } else {
                 changed.contains(&key.hid)
             },
-        };
-        let board = |width| {
-            stage::keyboard(
-                &self.id("key"),
-                Some(width),
-                &keys,
-                cap,
-                press,
-                cx,
-                move |panel, key, first, _| {
-                    if press == Press::Drag {
-                        if first {
-                            panel.light.begin_stroke();
-                        }
-                        if panel.light.painting() {
-                            panel.light.paint_key(key);
-                        }
-                    } else {
-                        panel.picked = Some(Target::Key(key.hid));
-                    }
-                },
-            )
-        };
-        let case = self.artwork.and_then(|art| Some((art, art.key_block()?)));
-        match case {
-            Some((artwork, block)) => {
-                let scene = self.scene(available);
-                stage::cased(artwork, block, &scene, &keys, board)
-            }
-            None => stage::framed(available, &keys, board),
         }
+        };
+        keyboard.render(
+            &self.scene(available),
+            &self.id("key"),
+            cap,
+            press,
+            cx,
+            move |panel, key, first, _| {
+                if press == Press::Drag {
+                    if first {
+                        panel.light.begin_stroke();
+                    }
+                    if panel.light.painting() {
+                        panel.light.paint_key(key);
+                    }
+                } else {
+                    panel.picked = Some(Target::Key(key.hid));
+                }
+            },
+        )
     }
 
     fn key_stage(
@@ -966,16 +1259,21 @@ impl Panel {
         let hidden: Vec<_> = controls
             .iter()
             .filter_map(|(setting, _)| match setting {
-                Setting::Key(code) | Setting::FnKey(code) if !drawn.contains(code) => Some((
-                    Some(Target::Key(*code)),
-                    ngine_core::device::key_name(*code),
-                )),
+                Setting::Key(code) | Setting::FnKey(code) | Setting::LayerKey(_, code)
+                    if !drawn.contains(code) =>
+                {
+                    Some((
+                        Some(Target::Key(*code)),
+                        ngine_core::device::key_name(*code),
+                    ))
+                }
                 _ => None,
             })
             .collect();
         let board = self.board(
             width,
             Press::Pick,
+            Some(controls),
             |code| picked == Some(Target::Key(code)),
             cx,
         );
@@ -987,7 +1285,12 @@ impl Panel {
                 cx,
                 |panel, target, _| panel.picked = target,
             );
-            labeled(t!("device.other_keys"), list)
+            let title = if drawn.is_empty() {
+                t!("device.keys_list")
+            } else {
+                t!("device.other_keys")
+            };
+            labeled(title, list)
         });
         column()
             .gap_4()
@@ -1019,7 +1322,17 @@ impl Panel {
             .child(div().flex_none().text_color(rgb(colour)).child(name))
             .child(hint(note).min_w_0().truncate());
         let lights = self.light.lights.as_ref();
-        let groups = self.light.board_groups();
+        // Bez mapy HID zachowujemy rzeczywiste strefy, również przy więcej
+        // niż dwunastu diodach. Nie przypisujemy im umownych klawiszy.
+        let keyboard = self.light.element == Element::Keyboard;
+        let has_keys = keyboard && !self.board_keys().is_empty();
+        let groups = if keyboard && !has_keys {
+            lights
+                .map(|l| l.shape.spots())
+                .filter(|spots| !spots.is_empty())
+        } else {
+            self.light.board_groups()
+        };
         let paintable =
             self.light.look.is_ours() && lights.is_some_and(|lights| !lights.single_colour);
         let shared = self.light.is_shared.then(|| {
@@ -1068,19 +1381,14 @@ impl Panel {
                         .child(hint(t!("lights.start_hint")))
                 }),
             )
-            .children(tools.then(|| {
-                self.paint_tools(
-                    self.light.element == Element::Keyboard && groups.is_none(),
-                    cx,
-                )
-            }));
+            .children(tools.then(|| self.paint_tools(has_keys && groups.is_none(), cx)));
         if self.light.element == Element::Keyboard {
             let press = if paintable && !self.aliases.editing() {
                 Press::Drag
             } else {
                 Press::Nothing
             };
-            let board = self.board(width, press, |_| false, cx);
+            let board = self.board(width, press, None, |_| false, cx);
             let zones = groups.map_or_else(
                 || self.light.loose_zones(),
                 |s| (0..s.len()).filter(|&n| self.light.visible(n)).collect(),
@@ -1417,7 +1725,10 @@ impl Panel {
     fn control(&self, setting: Setting, input: &Input, cx: &mut Context<Self>) -> AnyElement {
         let id = self.id(format_args!("{setting:?}"));
         let label = match setting {
-            Setting::Key(_) | Setting::FnKey(_) => t!("device.key_action").to_owned(),
+            Setting::Magnetic(_, field) => field.label(),
+            Setting::Key(_) | Setting::FnKey(_) | Setting::LayerKey(..) => {
+                t!("device.key_action").to_owned()
+            }
             Setting::Button(_) if self.light.element == Element::Mouse => {
                 t!("device.key_action").to_owned()
             }
@@ -1498,7 +1809,7 @@ impl Panel {
     /// pokazuje tylko korektor, a wczytanie zmieniłoby też resztę.
     fn earlier_settings(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let is_part = matches!(self.range, super::Range::Only(_));
-        if self.earlier.is_empty() || self.busy || self.is_changed() || is_part {
+        if self.earlier.is_empty() || self.busy() || self.is_changed() || is_part {
             return None;
         }
         let points = self.earlier.iter().map(|point| {
@@ -1523,7 +1834,7 @@ impl Panel {
     fn save_bar(&self, topic: Option<Topic>, cx: &mut Context<Self>) -> Option<gpui::Div> {
         let stored = self.stored()?;
         let changed = self.is_changed();
-        if stored.is_empty() || (topic.is_none() && !changed) {
+        if self.review.is_some() || stored.is_empty() || (topic.is_none() && !changed) {
             return None;
         }
         let (save, storage, done) = match self.edited()?.storage {
@@ -1568,8 +1879,16 @@ impl Panel {
         if let Some(notice) = stored.notice {
             notes = notes.child(warning(notice));
         }
-        if self.draft.as_ref().is_some_and(|draft| draft.just_saved) {
-            notes = notes.child(hint(done).text_color(rgb(GOOD)));
+        if let Some(operation) = self.operation {
+            notes = notes.child(hint(operation).text_color(rgb(TEXT)));
+        } else if changed {
+            notes = notes.child(hint(t!("device.pending")).text_color(rgb(ACCENT)));
+        } else if let Some(outcome) = self.draft.as_ref().and_then(|draft| draft.outcome) {
+            notes = notes.child(match outcome {
+                Outcome::Saved => hint(done).text_color(rgb(GOOD)),
+                Outcome::Sent => warning(t!("device.sent")),
+                Outcome::Matched => hint(t!("device.matched")).text_color(rgb(GOOD)),
+            });
         }
         if !changed && stored.unsaved {
             notes = notes.child(warning(t!("device.unsaved")));
@@ -1592,7 +1911,7 @@ impl Panel {
             .gap_2()
             .flex_wrap()
             .children(self.earlier_settings(cx));
-        if stored.can_restore_factory {
+        if stored.can_restore_factory && !changed {
             let label = if self.confirming_reset {
                 t!("device.factory_confirm")
             } else {
@@ -1601,7 +1920,7 @@ impl Panel {
             let reset = button(
                 "factory-device",
                 label,
-                !self.busy,
+                !self.busy(),
                 cx,
                 Self::restore_factory,
             );
@@ -1611,13 +1930,17 @@ impl Panel {
             actions = actions.child(button(
                 "undo-device",
                 t!("device.undo"),
-                !self.busy,
+                !self.busy(),
                 cx,
                 Self::undo,
             ));
         }
-        if (changed || stored.unsaved) && !self.busy {
-            actions = actions.child(primary("save-device", Icon::Save, save, cx, Self::save));
+        if changed || stored.unsaved {
+            actions = actions.child(if self.busy() {
+                button_with("save-device", Icon::Save, save, false, cx, Self::save)
+            } else {
+                primary("save-device", Icon::Save, save, cx, Self::save)
+            });
         }
         Some(
             panel_box().child(
@@ -1637,4 +1960,32 @@ pub(super) fn elements() -> impl Iterator<Item = Element> {
     crate::DeviceKind::ALL
         .into_iter()
         .map(crate::DeviceKind::art)
+}
+
+#[cfg(test)]
+mod matrix_tests {
+    use super::*;
+    #[test]
+    fn colours_can_be_selected_alone_or_alongside_a_binding() {
+        let red = Input::Colour(Rgb(255, 0, 0));
+        let positions = matrix_positions(&vec![(Setting::MatrixColour(8, 21), &red)]);
+        assert_eq!(positions, [((8, 21), "8,21 · #FF0000".to_string())]);
+        let binding = Input::Toggle(true);
+        assert_eq!(
+            matrix_positions(&vec![
+                (Setting::MatrixKey(0, 8, 21), &binding),
+                (Setting::MatrixColour(8, 21), &red)
+            ])
+            .len(),
+            1
+        );
+        let mut settings = (0..9)
+            .flat_map(|r| (0..22).map(move |c| Setting::MatrixColour(r, c)))
+            .collect::<Vec<_>>();
+        settings.push(Setting::Speed);
+        assert_eq!(
+            grouped_labels(&settings, |_| "speed".into()),
+            "speed, RGB × 198"
+        );
+    }
 }

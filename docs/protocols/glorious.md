@@ -38,7 +38,7 @@ The app checks the firmware version before every read and write. It accepts only
 
 With separate X and Y axes a stage takes two bytes. The panel then hides the stages and leaves them unchanged.
 
-The Model O Eternal (`3794:A000`) uses a different protocol. The catalog only recognizes it.
+The Model O Eternal (`3794:A000`) uses a different protocol. Firmware `1009` with the PMW3360 sensor supports verified reads and edits of DPI levels and polling rate. See [the revision checks](../coverage-extra.md).
 
 ## Wireless mice
 

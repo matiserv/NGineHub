@@ -22,15 +22,17 @@ pub(crate) use recorder::recording;
 type Cx<'a> = Context<'a, Editor>;
 type Changed = Box<dyn Fn(Profile, &mut App)>;
 
-struct Editor {
+pub(super) struct Editor {
     profile: Profile,
     device: ngine_core::bindings::Device,
     library: Option<super::Library>,
     on_change: Changed,
     controls: Controls<Self>,
     mouse: bool,
+    replace: bool,
     source: u16,
     show_layout: bool,
+    width: f32,
     shifted: bool,
     show_macros: bool,
     active: usize,
@@ -56,9 +58,10 @@ impl std::ops::DerefMut for Editor {
 pub(super) fn edit(
     profile: Profile,
     device: ngine_core::bindings::Device,
+    replace: bool,
     on_change: impl Fn(Profile, &mut App) + 'static,
     cx: &mut App,
-) -> AnyView {
+) -> gpui::Entity<Editor> {
     let mouse = device.mouse;
     let first = profile.bindings.first();
     let source = first.map_or(if mouse { 5 } else { 0x70 }, |b| b.source);
@@ -68,8 +71,10 @@ pub(super) fn edit(
         device,
         library: None,
         mouse,
+        replace,
         source,
         show_layout: true,
+        width: 0.,
         shifted,
         on_change: Box::new(on_change),
         controls: Controls::new(cx),
@@ -81,7 +86,6 @@ pub(super) fn edit(
         preview: false,
         recording: None,
     })
-    .into()
 }
 
 pub(super) fn library(
@@ -100,13 +104,12 @@ pub(super) fn library(
             mouse: true,
             instance: String::new(),
         },
+        false,
         move |p, cx| on_change(p.macros, cx),
         cx,
     );
-    if let Ok(e) = view.clone().downcast::<Editor>() {
-        e.update(cx, |v, _| v.library = Some(mode));
-    }
-    view
+    view.update(cx, |v, _| v.library = Some(mode));
+    view.into()
 }
 
 pub(super) fn chord_label(c: Chord) -> String {
@@ -198,7 +201,25 @@ fn action_name(action: Action, profile: &Profile) -> String {
     .into()
 }
 
+fn scope_example(mouse: bool, source: u16, replace: bool) -> String {
+    let name = keys::name(source);
+    if mouse && !keys::mouse_key(source) {
+        t!("profiles.example_side", name)
+    } else if !replace {
+        t!("profiles.example_local", name)
+    } else if mouse {
+        t!("profiles.example_mouse", name)
+    } else {
+        t!("profiles.example_key", name)
+    }
+}
+
 impl Editor {
+    pub(super) fn set_policy(&mut self, replace: bool, cx: &mut Context<Self>) {
+        self.replace = replace;
+        cx.notify();
+    }
+
     fn changed(&mut self, cx: &mut Context<Self>) {
         (self.on_change)(self.profile.clone(), cx);
         cx.notify();
@@ -302,6 +323,7 @@ impl Editor {
                 .child(toggle),
         )
         .when(self.show_layout, |v| v.child(keys::diagram(self, cx)))
+        .child(hint(scope_example(self.mouse, self.source, self.replace)).text_color(rgb(TEXT)))
         .child(
             row()
                 .gap_3()
@@ -498,11 +520,44 @@ impl Editor {
         card
     }
 
+    fn split(&self) -> bool {
+        self.show_layout && self.width >= if self.mouse { 970. } else { 1120. }
+    }
+
     fn assignments(&self, cx: &mut Context<Self>) -> gpui::Div {
-        let mut bindings = column()
-            .gap_3()
-            .child(self.source_card(cx))
-            .child(self.action_card(cx));
+        let entity = cx.weak_entity();
+        let ruler = gpui::canvas(
+            move |bounds, _, cx| {
+                let width = f32::from(bounds.size.width);
+                if entity
+                    .upgrade()
+                    .is_some_and(|e| (e.read(cx).width - width).abs() >= 1.)
+                {
+                    cx.defer(move |cx| {
+                        let _ = entity.update(cx, |editor, cx| {
+                            editor.width = width;
+                            cx.notify();
+                        });
+                    });
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_full();
+        let split = self.split();
+        let mut bindings = column().relative().gap_3().child(ruler).child(
+            div()
+                .flex()
+                .gap_3()
+                .when(!split, |v| v.flex_col())
+                .when(split, |v| v.items_start())
+                .child(self.source_card(cx).min_w_0().when(split, |v| v.flex_1()))
+                .child(
+                    self.action_card(cx)
+                        .when(split, |v| v.flex_none().w(gpui::px(362.))),
+                ),
+        );
         let rows: Vec<_> = self
             .profile
             .bindings
@@ -579,6 +634,26 @@ impl Render for Editor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn replacing_mouse_buttons_never_swallows_the_keypad() {
+        for key in [0x7c, 0x41] {
+            assert_eq!(
+                scope_example(true, key, true),
+                scope_example(true, key, false)
+            );
+            assert_ne!(
+                scope_example(true, key, true),
+                scope_example(false, key, true)
+            );
+        }
+        for key in [5, WHEEL_UP, WHEEL_DOWN] {
+            assert_ne!(
+                scope_example(true, key, true),
+                scope_example(true, key, false)
+            );
+        }
+    }
 
     #[test]
     fn default_restores_one_layer_without_touching_the_other() {

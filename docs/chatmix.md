@@ -4,6 +4,12 @@ For selectable [input devices and physical dials](chatmix-inputs.md) see the Aud
 
 The MIT license covers the Python and CLI clients, protocol, transport and this guide. Find the full license at the top of `chatmix.py`. The mixer implementation in the AudioNGine engine remains under MPL-2.0.
 
+The CLI and public v1 pipe accept only `get`, `set`, `step` and `center`. This legacy interface
+is available to local processes in the same Windows session without a key. Revoking a
+[session SDK](../sdk/hub-api/README.md) grant closes that program's SDK connections.
+It does not disable the legacy commands. Changes made through the legacy interface
+are user settings. For temporary control that expires automatically, use the session SDK.
+
 In NGineHub, enable **Audio → Audio module**, then choose **Mixer → Slider** and assign apps to the Game and Chat channels. Run `ngine-chatmix.exe` from the hub folder on the same PC. The client connects to a running AudioNGine engine. It does not start the engine, enable audio or change the dial mode.
 
 ```powershell

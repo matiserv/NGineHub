@@ -15,6 +15,7 @@ use crate::protocols::{
 pub enum Link {
     Cable,
     Receiver,
+    Bluetooth,
 }
 
 #[derive(Clone, Copy)]
@@ -24,14 +25,35 @@ pub enum Protocol {
     /// Lamzu od 2024 roku: najniższe i najwyższe odpytywanie oraz DPI.
     Lamzu(u32, u32, u32),
     Endgame(Sensor),
+    Ot,
     /// Połączenie z myszą Pulsar Sonix i jej najwyższe odpytywanie.
     Sonix(sonix::Link, u32),
-    /// Zapis ustawień opisuje jedno źródło albo nikt go nie sprawdził.
-    ProBattery,
+    /// Pulsar z wejściem/wyjściem HID na raporcie 0.
+    PulsarPro,
     Wireless4k,
     /// Przewodowa mysz Glorious i wersja oprogramowania z opisu.
     Glorious(&'static [u8; 4]),
-    GloriousBattery,
+    ModelI,
+    Gear,
+    R36,
+    Holtek,
+    Hecate,
+    Retro,
+    Delux,
+    Sora,
+    Incott,
+    Vaxee,
+    Finalmouse,
+    Keychron,
+    WlMouse,
+    Infinity,
+    Report8Battery,
+    Rapoo,
+    M5,
+    Redragon,
+    Beken,
+    Mirage,
+    GloriousRadio,
     RecognisedOnly,
 }
 
@@ -66,8 +88,7 @@ impl Model {
 }
 
 const LAMZU: u16 = 0x37b0;
-/// Ten numer producenta mają też myszy innych marek, dlatego katalog
-/// wymienia tylko modele Lamzu.
+/// Numer współdzielony z wieloma markami rodziny XVI.
 const LAMZU_SHARED: u16 = 0x373e;
 const PULSAR: u16 = 0x3710;
 const ENDGAME: u16 = 0x3367;
@@ -359,9 +380,10 @@ const fn zaopin(name: &'static str, mids: &'static [u8], highest_dpi: u32) -> co
 
 const Z1_PRO_MAX: u8 = 4;
 
-static ZAOPIN: [compx::Model; 2] = [
+static ZAOPIN: [compx::Model; 3] = [
     zaopin("Zaopin Z1 Pro Max", &[Z1_PRO_MAX], 30_000),
     zaopin("Zaopin Z2", &[2, 11], 26_000),
+    zaopin("Zaopin Z1 Pro", &[1], 26_000),
 ];
 
 /// Czas uśpienia leży tu pod innym adresem i w innej jednostce, a pod
@@ -389,6 +411,193 @@ static Z1_PRO_MAX_LAYOUT: Layout = Layout {
     lift_offs: &[(3, "0.7 mm"), (1, "1 mm"), (2, "2 mm")],
     ..ZAOPIN_BASE
 };
+
+// Report 8 is shared by several OEMs. A matching USB name alone never
+// authorises a write. Device identity is checked for each transaction.
+
+const ATK: Layout = Layout {
+    direct_id: true,
+    program_active: false,
+    names_model: true,
+    dpi: DpiCode::Paw3950,
+    lift_offs: &[(3, "0.7 mm"), (1, "1 mm"), (2, "2 mm")],
+    sleep_choices: &[
+        (30, "30 s"),
+        (60, "1 min"),
+        (120, "2 min"),
+        (180, "3 min"),
+        (300, "5 min"),
+        (1200, "20 min"),
+        (1500, "25 min"),
+        (1800, "30 min"),
+    ],
+    debounce_choices: &[
+        (0, "0 ms"),
+        (1, "1 ms"),
+        (2, "2 ms"),
+        (4, "4 ms"),
+        (8, "8 ms"),
+        (15, "15 ms"),
+        (20, "20 ms"),
+    ],
+    toggles: SENSOR_TOGGLES,
+    ..Layout::USUAL
+};
+const ATK_SLOW: Layout = Layout {
+    dpi: DpiCode::Fifty,
+    lift_offs: Layout::USUAL.lift_offs,
+    ..ATK
+};
+const SE: Layout = Layout {
+    dpi: DpiCode::Se,
+    ..ATK_SLOW
+};
+const ATK_ULTIMATE: Layout = Layout {
+    dpi: DpiCode::Ten,
+    lift_offs: FINE_LIFT_OFFS,
+    ..ATK
+};
+const X1: compx::Model = modern("ATK X1 Pro Max", 2, &[39], 36000, 8);
+const F1: compx::Model = modern("ATK F1 Pro Max", 2, &[37], 36000, 8);
+const ATK_8K: &[compx::Model] = &[X1, F1];
+const ATK_1K: &[compx::Model] = &[
+    compx::Model {
+        highest_rate: 1000,
+        ..X1
+    },
+    compx::Model {
+        highest_rate: 1000,
+        ..F1
+    },
+];
+const A9NK: &[compx::Model] = &[compx::Model {
+    highest_rate: 1000,
+    ..modern("ATK A9 Plus NearLink", 2, &[83], 26000, 8)
+}];
+const A9: &[compx::Model] = &[modern("ATK A9 Ultimate", 1, &[3], 42000, 8)];
+const SE_MODELS: &[compx::Model] = &[
+    compx::Model {
+        highest_rate: 1000,
+        ..modern("VXE R1 SE+", 2, &[32], 18000, 8)
+    },
+    VXE[0],
+    VXE[1],
+    VXE[2],
+    VXE[3],
+];
+static VXE_WIRED: Layout = Layout {
+    direct_id: true,
+    program_active: false,
+    other: |model| {
+        if model.mids.contains(&32) {
+            Some(&SE)
+        } else {
+            (VXE_LAYOUT.other)(model)
+        }
+    },
+    ..VXE_BASE
+};
+const fn modern(
+    name: &'static str,
+    cid: u8,
+    mids: &'static [u8],
+    highest_dpi: u32,
+    dpi_stages: u8,
+) -> compx::Model {
+    compx::Model {
+        name,
+        cid,
+        mids,
+        highest_dpi,
+        dpi_stages,
+        highest_rate: 8000,
+        transport: Transport::Output,
+        main_lighting: false,
+        buttons: &[],
+    }
+}
+const OM76: Layout = Layout {
+    program_active: false,
+    identify_only: true,
+    rate_from_link: true,
+    dpi: DpiCode::Om76,
+    toggles: &[
+        (Setting::MotionSync, address::MOTION_SYNC),
+        (Setting::AngleSnapping, address::ANGLE_SNAPPING),
+        (Setting::RippleControl, address::RIPPLE_CONTROL),
+        (Setting::PerformanceMode, 185),
+    ],
+    longest_debounce: 10,
+    longest_sleep: 18,
+    hides: |s| {
+        matches!(
+            s,
+            Setting::DpiStageCount | Setting::ActiveDpiStage | Setting::DpiStageColour(_)
+        )
+    },
+    ..Layout::USUAL
+};
+const M933: compx::Model = modern("Redragon M933-ULT", 0x17, &[0x2f], 45_000, 5);
+const M933_CABLE: compx::Model = compx::Model {
+    highest_rate: 1000,
+    ..M933
+};
+const OM76_CABLE: Layout = Layout {
+    greeting: false,
+    identify_only: false,
+    rate_from_link: false,
+    ..OM76
+};
+const SCYROX: &[compx::Model] = &[
+    modern("Scyrox V8", 62, &[1, 10, 11], 30_000, 5),
+    modern("Scyrox V6", 62, &[2, 12, 13], 30_000, 5),
+];
+const SCYROX_S: &[compx::Model] = &[modern("Scyrox V8S", 62, &[5], 50_000, 5)];
+const RS3: &[compx::Model] = &[modern("Attack Shark RS3 Ultra", 124, &[14], 52_000, 5)];
+const QUASAR: &[compx::Model] = &[modern("Hator Quasar 3 Ultra", 40, &[9], 30_000, 6)];
+const OPTICAL: Layout = Layout {
+    program_active: false,
+    lift_offs: &[(3, "0.7 mm"), (1, "1 mm"), (2, "2 mm")],
+    sleep: &[address::SLEEP, address::OTHER_SLEEP],
+    longest_debounce: 15,
+    toggles: &[
+        (Setting::MotionSync, address::MOTION_SYNC),
+        (Setting::AngleSnapping, address::ANGLE_SNAPPING),
+        (Setting::RippleControl, address::RIPPLE_CONTROL),
+        (Setting::PerformanceMode, 181),
+    ],
+    ..VXE_BASE
+};
+const PAW3955: Layout = Layout {
+    dpi: DpiCode::Scaled,
+    lift_offs: &[
+        (1, "0.7 mm"),
+        (2, "0.9 mm"),
+        (3, "1.2 mm"),
+        (4, "1.4 mm"),
+        (5, "1.6 mm"),
+    ],
+    ..OPTICAL
+};
+const HATOR: Layout = Layout {
+    program_active: false,
+    sleep: &[address::SLEEP],
+    longest_debounce: 20,
+    toggles: SENSOR_TOGGLES,
+    ..OPTICAL
+};
+const fn named(
+    pair: (u16, u16),
+    name: &'static str,
+    word: &'static str,
+    link: Link,
+    protocol: Protocol,
+) -> Model {
+    Model {
+        only_if_named: Some(word),
+        ..mouse(pair, name, link, protocol)
+    }
+}
 
 const fn sonix_wired(
     pid: u16,
@@ -565,8 +774,19 @@ const fn vxe_usb(pid: u16, link: Link) -> Model {
 }
 
 const fn zaopin_usb(pid: u16, link: Link) -> Model {
-    let protocol = Protocol::Compx(&ZAOPIN, &ZAOPIN_LAYOUT);
-    mouse((COMPX, pid), "Zaopin Z1 Pro Max, Z2", link, protocol)
+    // Z1 Pro was identified only on the 1 kHz receiver and the cable.
+    let models = if pid == 0xf527 {
+        ZAOPIN.split_at(2).0
+    } else {
+        &ZAOPIN
+    };
+    let protocol = Protocol::Compx(models, &ZAOPIN_LAYOUT);
+    let name = if pid == 0xf527 {
+        "Zaopin Z1 Pro Max, Z2"
+    } else {
+        "Zaopin Z1 Pro, Z1 Pro Max, Z2"
+    };
+    mouse((COMPX, pid), name, link, protocol)
 }
 
 const fn glorious(pid: u16, name: &'static str, link: Link, protocol: Protocol) -> Model {
@@ -637,15 +857,114 @@ const CRAZYLIGHT: Protocol = Protocol::Compx(&PULSAR_CRAZYLIGHT, &PULSAR_CRAZYLI
 const WE: Protocol = Protocol::Compx(&ENDGAME_WE, &ENDGAME_WE_LAYOUT);
 
 use Link::{Cable, Receiver};
-use Protocol::{Endgame, Glorious, GloriousBattery, ProBattery, RecognisedOnly, Wireless4k};
+use Protocol::{Endgame, Glorious, GloriousRadio, PulsarPro, Wireless4k};
+
+const V5: &str = "GearHub V5 (AJAZZ, Attack Shark, Lingbao)";
+const RY: &str = "RY6601 (Xinmeng M3)";
 
 #[rustfmt::skip]
 pub static MODELS: &[Model] = &[
+    named((0x248a, 0x5b2e), "Ninjutso Sora V1", "ninjutso sora", Cable, Protocol::Sora),
+    named((0x248a, 0x5b2f), "Ninjutso Sora V1", "ninjutso sora", Receiver, Protocol::Sora),
+    mouse((0x093a,0x522c),"Incott G23 V2 Pro",Receiver,Protocol::Incott),
+    mouse((0x093a,0x622c),"Incott G23 V2 Pro",Cable,Protocol::Incott),
+    mouse((0x3434,0xd060),"Keychron M6",Cable,Protocol::Keychron),
+    mouse((0x3434,0xd029),"Keychron M6",Receiver,Protocol::Keychron),
+    mouse((0x3434,0xd049),"Keychron M6 8K",Cable,Protocol::Keychron),
+    mouse((0x3434,0xd048),"Keychron M5 8K",Cable,Protocol::Keychron),
+    mouse((0x3434,0xd033),"Keychron M3",Cable,Protocol::Keychron),
+    mouse((0x3434,0xd036),"Keychron M3 Mini",Cable,Protocol::Keychron),
+    mouse((0x3434,0xd03b),"Keychron M2",Cable,Protocol::Keychron),
+    mouse((0x3434,0xd03d),"Keychron M2 Mini",Cable,Protocol::Keychron),
+    mouse((0x3434,0xd035),"Keychron M1",Cable,Protocol::Keychron),
+    mouse((0x361d,0x0100),"Finalmouse UltralightX",Receiver,Protocol::Finalmouse),
+    mouse((0x361d,0x0300),"Finalmouse Starlight X",Receiver,Protocol::Finalmouse),
+    mouse((0x361d,0x0310),"Finalmouse Starlight X",Cable,Protocol::Finalmouse),
+    mouse((0x361d,0x0311),"Finalmouse Starlight X",Cable,Protocol::Finalmouse),
+    mouse((0x361d,0x0301),"Finalmouse Starlight X",Receiver,Protocol::Finalmouse),
+    mouse((0x36a7,0xa883),"WLMouse Beast X",Receiver,Protocol::WlMouse),
+    mouse((0x36a7,0xa884),"WLMouse Beast X",Cable,Protocol::WlMouse),
+    mouse((0x36a7,0xa885),"WLMouse Beast Mini",Receiver,Protocol::WlMouse),
+    mouse((0x36a7,0xa886),"WLMouse Beast Mini",Cable,Protocol::WlMouse),
+    mouse((0x36a7,0xa880),"WLMouse Beast Max",Receiver,Protocol::WlMouse),
+    mouse((0x36a7,0xa881),"WLMouse Beast Max",Cable,Protocol::WlMouse),
+    mouse((0x33e4,0x5618),"G-Wolves HTX Ultra",Cable,Protocol::Report8Battery),
+    mouse((0x33e4,0x5619),"G-Wolves HTX Ultra",Cable,Protocol::Report8Battery),
+    mouse((0x33e4,0x5219),"G-Wolves HTS Plus Pro",Cable,Protocol::Report8Battery),
+    mouse((0x33e4,0x5418),"G-Wolves HTS Plus",Cable,Protocol::Report8Battery),
+    mouse((0x33e4,0x5419),"G-Wolves HTS Plus",Cable,Protocol::Report8Battery),
+    mouse((0x33e4,0x3854),"G-Wolves 8K (XVI:0)",Receiver,Protocol::Report8Battery),
+    mouse((0x3057,0x1010),"VAXEE E1 Wireless",Cable,Protocol::Vaxee),
+    mouse((0x3057,0x2001),"VAXEE E1 Wireless",Receiver,Protocol::Vaxee),
+    mouse((COMPX,0xfb35),"Redragon M933-ULT",Receiver,Protocol::Compx(&[M933],&OM76)),
+    named((COMPX,0xfb36),"Redragon M933-ULT","3-mode mouse",Cable,Protocol::Compx(&[M933_CABLE],&OM76_CABLE)),
+    mouse((0x24ae,0x4622),"Rapoo VT2",Cable,Protocol::Rapoo),
+    mouse((0x24ae,0x1422),"Rapoo VT2",Receiver,Protocol::Rapoo),
+    mouse((0x24ae,0x4623),"Rapoo VT2 Max",Cable,Protocol::Rapoo),
+    mouse((0x24ae,0x1423),"Rapoo VT2 Max",Receiver,Protocol::Rapoo),
+    named((0x1915,0x0801),"Darmoshark M5 V2","8kpl",Receiver,Protocol::M5),
+    mouse((0x25a7,0xfa7e),"Redragon M719RGB Pro",Receiver,Protocol::Redragon),
+    mouse((0x25a7,0xfab0),"Redragon M719RGB Pro",Cable,Protocol::Redragon),
+    mouse((0x25a7,0xfa07),"Redragon M991, M913",Receiver,Protocol::Redragon),
+    mouse((0x25a7,0xfa08),"Redragon M991, M913",Cable,Protocol::Redragon),
+    mouse((0x2dc8, 0x5206), "8BitDo Retro R8", Receiver, Protocol::Retro),
+    mouse((0x09da, 0xfa38), "A4Tech Bloody R36 Ultra", Receiver, Protocol::R36),
+    mouse((0x320f, 0x706b), "HECATE G3M Pro", Cable, Protocol::Hecate),
+    mouse((0x320f, 0x706e), "HECATE G3M Pro", Receiver, Protocol::Hecate),
+    mouse((0x04d9, 0xfc7a), "Redragon K1NG M724", Cable, Protocol::Holtek),
+    mouse((0x04d9, 0xfc61), "Redragon Predator M612", Cable, Protocol::Holtek),
+    mouse((0x04d9, 0xfc4d), "Redragon M908", Cable, Protocol::Holtek),
+    mouse((0x04d9, 0xfc5e), "Redragon M901", Cable, Protocol::Holtek),
+    mouse((0x04d9, 0xfc5f), "Redragon Storm M808", Cable, Protocol::Holtek),
+    named((0x258a, 0x002e), "Redragon Mirage M690 Pro", "m690-pro", Cable, Protocol::Mirage),
+    named((0x258a, 0x002f), "Redragon Mirage M690 Pro", "m690-pro", Receiver, Protocol::Mirage),
+    named((0x248a, 0x5b2e), "Delux M800 Pro", "xctech", Cable, Protocol::Delux),
+    named((0x248a, 0x5b2f), "Delux M800 Pro", "xctech", Receiver, Protocol::Delux),
+    mouse((0x1d57, 0xfa60), "Delux M600 Pro, Attack Shark X11", Receiver, Protocol::Beken),
+    mouse((0x1d57, 0xfa71), "Delux M600 Pro USB", Cable, Protocol::RecognisedOnly),
+    mouse((COMPX,0xf521),"Fantech Helios II Pro",Receiver,Protocol::Report8Battery),
+    mouse((COMPX,0xfb56),"VGN Dragonfly F2 Master+",Receiver,Protocol::Report8Battery),
+    mouse((COMPX,0xfb57),"VGN Dragonfly F2 Master+",Cable,Protocol::Report8Battery),
+    named((0x3151,0x402a),"Angry Miao Infinity .100","angry miao",Cable,Protocol::Infinity),
+    named((0x3151,0x5007),"Angry Miao Infinity .100","am infinity",Receiver,Protocol::Infinity),
+    named((0x3151,0x402c),"Angry Miao Infinity .100","am infinity",Link::Bluetooth,Protocol::Infinity),
+    mouse((0x3151, 0x4026), V5, Cable, Protocol::Gear),
+    mouse((0x3151, 0x402d), V5, Receiver, Protocol::Gear),
+    mouse((0x3151, 0x5007), V5, Receiver, Protocol::Gear),
+    mouse((0x3151, 0x402c), V5, Link::Bluetooth, Protocol::Gear),
+    mouse((0x3151, 0x5043), RY, Cable, Protocol::Gear),
+    mouse((0x3151, 0x5045), RY, Receiver, Protocol::Gear),
+    mouse((0x3151, 0x503c), RY, Link::Bluetooth, Protocol::Gear),
+    named((COMPX,0xf515),"Scyrox V8S","scyrox",Cable,Protocol::Compx(SCYROX_S,&PAW3955)),
+    named((COMPX,0xf517),"Scyrox V8S","scyrox",Receiver,Protocol::Compx(SCYROX_S,&PAW3955)),
+    named((COMPX,0xf515),"Attack Shark RS3 Ultra","rs3 ultra",Cable,Protocol::Compx(RS3,&PAW3955)),
+    named((COMPX,0xf517),"Attack Shark RS3 Ultra","attack shark",Receiver,Protocol::Compx(RS3,&PAW3955)),
+    mouse((COMPX,0xf5f6),"Scyrox V8, V6",Cable,Protocol::Compx(SCYROX,&OPTICAL)),
+    mouse((COMPX,0xf5f7),"Scyrox V8, V6",Receiver,Protocol::Compx(SCYROX,&OPTICAL)),
+    mouse((0x379a,0x0cec),"Hator Quasar 3 Ultra",Receiver,Protocol::Compx(QUASAR,&HATOR)),
     lamzu_atlantis(0xfa7b, Cable),
     lamzu_atlantis(0xfa7c, Receiver),
     mouse((COMPX, 0xf50f), "Lamzu Atlantis, Maya, Thorn, Paro", Cable, Protocol::Compx(&LAMZU_1K, &LAMZU_LAYOUT)),
     mouse((COMPX, 0xf50d), "Lamzu Atlantis, Maya, Thorn, Paro", Receiver, Protocol::Compx(&LAMZU_1K, &LAMZU_LAYOUT)),
     mouse((COMPX, 0xf510), "Lamzu Atlantis, Maya, Thorn, Paro", Receiver, Protocol::Compx(&LAMZU_4K, &LAMZU_LAYOUT)),
+    named((LAMZU_SHARED, 0x0032), "LunaFury LUNA33", "luna", Cable, Protocol::Lamzu(125, 1000, 30_000)),
+    named((LAMZU_SHARED, 0x0033), "LunaFury LUNA33", "luna", Receiver, Protocol::Lamzu(125, 8000, 30_000)),
+    named((LAMZU_SHARED, 0x0054), "LunaFury TYPE33", "type33", Cable, Protocol::Lamzu(125, 8000, 30_000)),
+    named((LAMZU_SHARED, 0x0084), "LunaFury TYPE33", "type33", Receiver, Protocol::Lamzu(125, 8000, 30_000)),
+    named((LAMZU_SHARED, 0x006a), "CRDRAKO KO-ONE", "ko-one", Cable, Protocol::Lamzu(125, 8000, 30_000)),
+    named((LAMZU_SHARED, 0x006b), "CRDRAKO KO-ONE", "ko-one", Receiver, Protocol::Lamzu(125, 8000, 30_000)),
+    named((LAMZU_SHARED, 0x0046), "Attack Shark R5 Ultra", "attack shark", Cable, Protocol::Lamzu(125, 1000, 42_000)),
+    named((LAMZU_SHARED, 0x0047), "Attack Shark R5 Ultra", "attack shark", Receiver, Protocol::Lamzu(125, 8000, 42_000)),
+    named((LAMZU_SHARED, 0x0021), "Attack Shark R6", "attack shark", Cable, Protocol::Lamzu(125, 1000, 42_000)),
+    named((LAMZU_SHARED, 0x0022), "Attack Shark R6", "attack shark", Receiver, Protocol::Lamzu(125, 8000, 42_000)),
+    named((LAMZU_SHARED, 0x003a), "Attack Shark R8", "attack shark", Cable, Protocol::Lamzu(125, 1000, 42_000)),
+    named((LAMZU_SHARED, 0x003b), "Attack Shark R8", "attack shark", Receiver, Protocol::Lamzu(125, 8000, 42_000)),
+    named((LAMZU_SHARED, 0x0066), "Vancer Akitsu Medium 3950", "akitsu", Cable, Protocol::Lamzu(500, 1000, 30_000)),
+    named((LAMZU_SHARED, 0x0067), "Vancer Akitsu Medium 3950", "akitsu", Receiver, Protocol::Lamzu(500, 8000, 30_000)),
+    named((LAMZU_SHARED, 0x0009), "Vancer Akitsu 3395", "akitsu", Cable, Protocol::Lamzu(500, 1000, 26_000)),
+    named((LAMZU_SHARED, 0x000a), "Vancer Akitsu 3395", "akitsu", Receiver, Protocol::Lamzu(500, 8000, 26_000)),
+    named((LAMZU_SHARED, 0x003c), "Unius Black Lotus", "lotus", Cable, Protocol::Lamzu(500, 1000, 26_000)),
+    named((LAMZU_SHARED, 0x003d), "Unius Black Lotus", "lotus", Receiver, Protocol::Lamzu(500, 8000, 26_000)),
     mouse((LAMZU_SHARED, 0x001c), "Lamzu Maya X", Cable, SLOW),
     mouse((LAMZU_SHARED, 0x001d), "Lamzu Maya X", Receiver, SLOW),
     mouse((LAMZU_SHARED, 0x001e), "Lamzu Maya X", Receiver, FAST),
@@ -726,8 +1045,8 @@ pub static MODELS: &[Model] = &[
     sonix_receiver(0x5402, "Pulsar V3 1K", 1000),
     sonix_receiver(0x5403, "Pulsar V3 8K", 8000),
     pulsar_usb(0x5404, "Pulsar Feinmann F01", Receiver, Protocol::Sonix(sonix::Link::Receiver(&FEINMANN), 8000)),
-    pulsar_usb(0x5405, "Pulsar Pro", Receiver, ProBattery),
-    pulsar_usb(0x7401, "Pulsar ZywOo The Chosen X", Cable, ProBattery),
+    pulsar_usb(0x5405, "Pulsar Pro", Receiver, PulsarPro),
+    pulsar_usb(0x7401, "Pulsar ZywOo The Chosen X", Cable, PulsarPro),
     endgame(0x1964, "Endgame Gear OP1 8K", Cable, Endgame(Sensor::First)),
     endgame(0x1966, "Endgame Gear XM2 8K", Cable, Endgame(Sensor::First)),
     endgame(0x1976, "Endgame Gear OP1 8K Purple Frost", Cable, Endgame(Sensor::PurpleFrost)),
@@ -741,15 +1060,29 @@ pub static MODELS: &[Model] = &[
     endgame(0x1972, "Endgame Gear OP1w 4K", Cable, Wireless4k),
     endgame(0x1982, "Endgame Gear XM2w 4K v2", Cable, Wireless4k),
     endgame(0x1984, "Endgame Gear OP1w 4K v2", Cable, Wireless4k),
-    endgame(0x1988, "Endgame Gear EL1", Cable, RecognisedOnly),
-    endgame(0x1903, "Endgame Gear XM1r", Cable, RecognisedOnly),
-    endgame(0x1905, "Endgame Gear OP1 RGB", Cable, RecognisedOnly),
-    endgame(0x1906, "Endgame Gear OP1", Cable, RecognisedOnly),
+    endgame(0x1988, "Endgame Gear EL1", Cable, Endgame(Sensor::El1)),
+    endgame(0x1903, "Endgame Gear XM1r", Cable, Protocol::Ot),
+    endgame(0x1905, "Endgame Gear OP1 RGB", Cable, Protocol::Ot),
+    endgame(0x1906, "Endgame Gear OP1", Cable, Protocol::Ot),
     vxe_usb(0xf502, Cable),
     vxe_usb(0xf506, Cable),
     vxe_usb(0xf50a, Cable),
     vxe_usb(0xf58c, Cable),
-    vxe_usb(0xf58f, Cable),
+    mouse((COMPX, 0xf58f), "VXE R1 SE+, R1 Pro, R1 Pro Max", Cable, Protocol::Compx(SE_MODELS,&VXE_WIRED)),
+    mouse((0x373b,0x1017),X1.name,Cable,Protocol::Compx(&[X1],&ATK)),
+    mouse((0x373b,0x1015),F1.name,Cable,Protocol::Compx(&[F1],&ATK)),
+    mouse((0x373b,0x101a),"ATK X1 Pro Max, F1 Pro Max",Receiver,Protocol::Compx(ATK_1K,&ATK)),
+    mouse((0x373b,0x101b),"ATK X1 Pro Max, F1 Pro Max",Receiver,Protocol::Compx(ATK_8K,&ATK)),
+    mouse((0x373b,0x1115),"ATK A9 Plus NearLink",Cable,Protocol::Compx(A9NK,&ATK_SLOW)),
+    mouse((0x373b,0x10c9),"ATK A9 Plus NearLink",Receiver,Protocol::Compx(A9NK,&ATK_SLOW)),
+    mouse((0x373b,0x11b6),"ATK A9 Ultimate",Cable,Protocol::Compx(A9,&ATK_ULTIMATE)),
+    mouse((0x373b,0x11d9),"ATK A9 Ultimate",Receiver,Protocol::Compx(A9,&ATK_ULTIMATE)),
+    mouse((0x2023,0xf019),"MCHOSE A5 Pro Max Gen 1",Cable,Protocol::Lamzu(125,1000,26_000)),
+    mouse((0x2023,0xf013),"MCHOSE A5 Pro Max Gen 1",Receiver,Protocol::Lamzu(125,1000,26_000)),
+    mouse((0x2023,0xf015),"MCHOSE A5 Pro Max Gen 1",Receiver,Protocol::Lamzu(125,1000,26_000)),
+    mouse((0x3770,0x0136),"Hitscan Hyperlight X",Cable,FAST),
+    mouse((0x3770,0x0194),"Hitscan Hyperlight N",Cable,FAST),
+    mouse((0x3770,0x0300),"Hitscan Hyperlight X, Hyperlight N",Receiver,FAST),
     vxe_usb(0xf503, Receiver),
     vxe_usb(0xf505, Receiver),
     vxe_usb(0xf50b, Receiver),
@@ -760,29 +1093,30 @@ pub static MODELS: &[Model] = &[
     zaopin_usb(0xf526, Cable),
     zaopin_usb(0xf524, Receiver),
     zaopin_usb(0xf527, Receiver),
+    mouse((0x22d4,0x1503),"Glorious Model I",Cable,Protocol::ModelI),
     glorious(0x0036, "Glorious Model O, O-", Cable, Glorious(b"V103")),
     glorious(0x0033, "Glorious Model D", Cable, Glorious(b"V102")),
     mouse((0x3794, 0xa000), "Glorious Model O Eternal", Cable, Glorious(b"1009")),
-    glorious(0x2011, "Glorious Model O Wireless", Cable, GloriousBattery),
-    glorious(0x2022, "Glorious Model O Wireless", Receiver, GloriousBattery),
-    glorious(0x2013, "Glorious Model O- Wireless", Cable, GloriousBattery),
-    glorious(0x2024, "Glorious Model O- Wireless", Receiver, GloriousBattery),
-    glorious(0x2012, "Glorious Model D Wireless", Cable, GloriousBattery),
-    glorious(0x2023, "Glorious Model D Wireless", Receiver, GloriousBattery),
-    glorious(0x2014, "Glorious Model D- Wireless", Cable, GloriousBattery),
-    glorious(0x2025, "Glorious Model D- Wireless", Receiver, GloriousBattery),
-    glorious(0x2015, "Glorious Model O Pro", Cable, GloriousBattery),
-    glorious(0x2027, "Glorious Model O Pro", Receiver, GloriousBattery),
-    glorious(0x2018, "Glorious Series One Pro", Cable, GloriousBattery),
-    glorious(0x2031, "Glorious Series One Pro", Receiver, GloriousBattery),
-    glorious(0x2019, "Glorious Model O 2 Pro", Cable, GloriousBattery),
-    glorious(0x2033, "Glorious Model O 2 Pro", Receiver, GloriousBattery),
-    glorious(0x201a, "Glorious Model D 2 Pro", Cable, GloriousBattery),
-    glorious(0x2034, "Glorious Model D 2 Pro", Receiver, GloriousBattery),
-    glorious(0x201d, "Glorious Series 2 Pro", Cable, GloriousBattery),
-    glorious(0x2039, "Glorious Series 2 Pro", Receiver, GloriousBattery),
-    glorious(0x201b, "Glorious Model O 2 Pro 4K/8K", Cable, GloriousBattery),
-    glorious(0x2035, "Glorious Model O 2 Pro 4K/8K", Receiver, GloriousBattery),
-    glorious(0x201c, "Glorious Model D 2 Pro 4K/8K", Cable, GloriousBattery),
-    glorious(0x2036, "Glorious Model D 2 Pro 4K/8K", Receiver, GloriousBattery),
+    glorious(0x2011, "Glorious Model O Wireless", Cable, GloriousRadio),
+    glorious(0x2022, "Glorious Model O Wireless", Receiver, GloriousRadio),
+    glorious(0x2013, "Glorious Model O- Wireless", Cable, GloriousRadio),
+    glorious(0x2024, "Glorious Model O- Wireless", Receiver, GloriousRadio),
+    glorious(0x2012, "Glorious Model D Wireless", Cable, GloriousRadio),
+    glorious(0x2023, "Glorious Model D Wireless", Receiver, GloriousRadio),
+    glorious(0x2014, "Glorious Model D- Wireless", Cable, GloriousRadio),
+    glorious(0x2025, "Glorious Model D- Wireless", Receiver, GloriousRadio),
+    glorious(0x2015, "Glorious Model O Pro", Cable, GloriousRadio),
+    glorious(0x2027, "Glorious Model O Pro", Receiver, GloriousRadio),
+    glorious(0x2018, "Glorious Series One Pro", Cable, GloriousRadio),
+    glorious(0x2031, "Glorious Series One Pro", Receiver, GloriousRadio),
+    glorious(0x2019, "Glorious Model O 2 Pro", Cable, GloriousRadio),
+    glorious(0x2033, "Glorious Model O 2 Pro", Receiver, GloriousRadio),
+    glorious(0x201a, "Glorious Model D 2 Pro", Cable, GloriousRadio),
+    glorious(0x2034, "Glorious Model D 2 Pro", Receiver, GloriousRadio),
+    glorious(0x201d, "Glorious Series 2 Pro", Cable, GloriousRadio),
+    glorious(0x2039, "Glorious Series 2 Pro", Receiver, GloriousRadio),
+    glorious(0x201b, "Glorious Model O 2 Pro 4K/8K", Cable, GloriousRadio),
+    glorious(0x2035, "Glorious Model O 2 Pro 4K/8K", Receiver, GloriousRadio),
+    glorious(0x201c, "Glorious Model D 2 Pro 4K/8K", Cable, GloriousRadio),
+    glorious(0x2036, "Glorious Model D 2 Pro 4K/8K", Receiver, GloriousRadio),
 ];

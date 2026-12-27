@@ -1,6 +1,6 @@
-//! WootNGine: klawiatury Wooting. Program daje im kolory i przełącza profile,
-//! a czułość klawiszy zostaje w Wootility.
+//! WootNGine: kolory, profile i ustawienia przełączników Wooting.
 
+mod analog;
 mod keyboard;
 mod models;
 mod port;
@@ -26,6 +26,7 @@ use keyboard::Keyboard;
 use models::{Lights, MODELS, Model};
 
 pub const INTEGRATION: Integration = Integration {
+    catalogue,
     id: "wooting",
     name: "WootNGine",
     vendor: "Wooting",
@@ -66,6 +67,7 @@ pub fn catalogue() -> Vec<Listed> {
                 model.title(),
                 model.shape().is_some() || !model.legacy(),
             )
+            .usb(model.vid, model.pid)
         })
         .collect()
 }

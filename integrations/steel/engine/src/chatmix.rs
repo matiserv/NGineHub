@@ -12,36 +12,145 @@ pub struct Query {
 }
 
 pub fn listen(events: Sender<Event>) {
-    std::thread::spawn(move || {
-        // Maksymalnie jedno zlecenie w kolejce. Po przekroczeniu terminu
-        // silnik nie wykona zaległego kroku np. po wybudzeniu komputera.
-        let _ = chatmix::serve(|request| {
-            let (response, result) = sync_channel(1);
-            let query = Query {
-                request,
-                deadline: Instant::now() + Duration::from_secs(1),
-                response,
-            };
-            if events.send(Event::ChatMix(query)).is_err() {
-                return Reply::fail(Error::Unavailable, None);
+    for internal in [false, true] {
+        let events = events.clone();
+        std::thread::spawn(move || {
+            loop {
+                // Maksymalnie jedno zlecenie w kolejce. Po przekroczeniu terminu
+                // silnik nie wykona zaległego kroku np. po wybudzeniu komputera.
+                let dispatch = |request| {
+                    let (response, result) = sync_channel(1);
+                    let query = Query {
+                        request,
+                        deadline: Instant::now() + Duration::from_secs(1),
+                        response,
+                    };
+                    if events.send(Event::ChatMix(query)).is_err() {
+                        return Reply::fail(Error::Unavailable, None);
+                    }
+                    result
+                        .recv_timeout(Duration::from_secs(1))
+                        .unwrap_or_else(|_| Reply::fail(Error::Unavailable, None))
+                };
+                let result = if internal {
+                    chatmix::serve_internal(dispatch)
+                } else {
+                    chatmix::serve(dispatch)
+                };
+                if let Err(error) = result {
+                    ngine_core::trace::error("ChatMix", format_args!("listener failed: {error}"));
+                    std::thread::sleep(Duration::from_secs(1));
+                }
             }
-            result
-                .recv()
-                .unwrap_or_else(|_| Reply::fail(Error::Unavailable, None))
         });
-    });
+    }
 }
 
 impl Query {
-    pub fn execute(&self, config: &mut Config, dial: (u8, u8)) -> Reply {
+    pub fn execute(&self, config: &mut Config, dial: (u8, u8), lease: &mut Overlay) -> Reply {
         if Instant::now() >= self.deadline {
             return Reply::fail(Error::Timeout, None);
         }
-        apply(config, dial, self.request)
+        lease.apply(config, dial, self.request, Instant::now())
     }
 
     pub fn respond(self, reply: Reply) {
         let _ = self.response.try_send(reply);
+    }
+}
+
+/// Only the audio engine owns this temporary value. Never put it in Config,
+/// even while the user saves other changes or the host goes away.
+#[derive(Default)]
+pub(crate) struct Overlay(Option<(u64, i16, Instant)>);
+
+impl Overlay {
+    pub fn cancel(&mut self) {
+        self.0 = None;
+    }
+    pub fn expired(&mut self, now: Instant) -> bool {
+        if self.0.is_some_and(|(_, _, end)| now >= end) {
+            self.cancel();
+            true
+        } else {
+            false
+        }
+    }
+    pub fn mix(&mut self, config: &Config, dial: (u8, u8)) -> (u8, u8) {
+        if !config.audio_enabled || config.channels.mix_source != ChatMixSource::Slider {
+            self.cancel();
+        }
+        self.expired(Instant::now());
+        if let Some((_, balance, _)) = self.0 {
+            let mut active = config.clone();
+            active.channels.balance = balance;
+            active.chatmix(dial)
+        } else {
+            config.chatmix(dial)
+        }
+    }
+    fn apply(
+        &mut self,
+        config: &mut Config,
+        dial: (u8, u8),
+        request: Request,
+        now: Instant,
+    ) -> Reply {
+        self.expired(now);
+        if !config.audio_enabled || config.channels.mix_source != ChatMixSource::Slider {
+            self.cancel();
+        }
+        let mut active = config.clone();
+        if let Some((_, balance, _)) = self.0 {
+            active.channels.balance = balance;
+        }
+        let deadline = now + Duration::from_secs(8);
+        match request {
+            Request::Temporary {
+                owner,
+                relative,
+                value,
+            } => {
+                if self.0.is_some_and(|(id, _, _)| owner != id) {
+                    return Reply::fail(Error::Unavailable, None);
+                }
+                let input = if relative {
+                    Request::Step { delta: value }
+                } else {
+                    Request::Set { balance: value }
+                };
+                let reply = apply(&mut active, dial, input);
+                if reply.ok {
+                    self.0 = Some((owner, active.channels.balance, deadline));
+                }
+                reply
+            }
+            Request::Keep { owner } => {
+                if let Some((id, _, end)) = &mut self.0
+                    && *id == owner
+                {
+                    *end = deadline;
+                }
+                Reply::success(snapshot(&active, dial))
+            }
+            Request::End { owner } => {
+                if self.0.is_some_and(|(id, _, _)| id == owner) {
+                    self.cancel();
+                }
+                Reply::success(snapshot(
+                    if self.0.is_some() { &active } else { config },
+                    dial,
+                ))
+            }
+            Request::Get {} | Request::Route {} => apply(&mut active, dial, request),
+            _ => {
+                let reply = apply(config, dial, request);
+                if reply.ok {
+                    self.cancel();
+                }
+                reply
+            }
+        }
     }
 }
 
@@ -112,6 +221,34 @@ fn apply(config: &mut Config, dial: (u8, u8), request: Request) -> Reply {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn sdk_balance_expires_without_persisting_or_overriding_local_input() {
+        let mut config = slider();
+        config.channels.balance = -10;
+        let mut lease = Overlay::default();
+        let now = Instant::now();
+        let set = Request::Temporary {
+            owner: 7,
+            relative: true,
+            value: 30,
+        };
+        assert_eq!(
+            lease
+                .apply(&mut config, (100, 100), set, now)
+                .state
+                .unwrap()
+                .balance,
+            20
+        );
+        assert_eq!(config.channels.balance, -10);
+        assert!(lease.expired(now + Duration::from_secs(8)));
+        assert_eq!(lease.mix(&config, (100, 100)), config.chatmix((100, 100)));
+        lease.apply(&mut config, (100, 100), set, now);
+        lease.apply(&mut config, (100, 100), Request::Set { balance: 33 }, now);
+        lease.apply(&mut config, (100, 100), Request::End { owner: 7 }, now);
+        assert_eq!(config.channels.balance, 33);
+        assert!(lease.0.is_none());
+    }
 
     #[test]
     fn guarded_input_cannot_follow_a_stale_route_or_overwrite_a_manual_correction() {
@@ -221,7 +358,9 @@ mod tests {
             response: sync_channel(1).0,
         };
         assert_eq!(
-            query.execute(&mut config, (100, 100)).error,
+            query
+                .execute(&mut config, (100, 100), &mut Overlay::default())
+                .error,
             Some(Error::Timeout)
         );
         for request in [Request::Set { balance: -101 }, Request::Step { delta: 201 }] {

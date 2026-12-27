@@ -48,6 +48,21 @@ impl Headset {
     pub fn battery(&self) -> Result<Settings, Error> {
         self.talk(|port| battery(port, self.collection.pid))
     }
+    pub fn chatmix_reader(&self) -> Option<ngine_core::device::balance::Reader> {
+        let _lock = BUS.lock().unwrap_or_else(|e| e.into_inner());
+        if self.collection.pid != A50 || crate::system::hub_running() || self.instance.is_empty() {
+            return None;
+        }
+        let mut port = self.collection.open(&self.instance).ok()?;
+        let instance = self.instance.clone();
+        Some(Box::new(move || {
+            let _lock = BUS.lock().unwrap_or_else(|e| e.into_inner());
+            if crate::system::hub_running() || hid::lent::is_leaving(&instance) {
+                return None;
+            }
+            balance(query(&mut port, 10).ok()?[6]).ok()
+        }))
+    }
     pub fn chatmix(&self) -> Result<i16, Error> {
         if self.collection.pid != A50 {
             return Err(Error::OtherModel);

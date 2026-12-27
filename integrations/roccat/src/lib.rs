@@ -21,6 +21,7 @@ use ngine_ui::{
 use protocols::{Family, air::KoneProAir, kain_200::Kain200, stealth_600::Stealth600};
 
 pub const INTEGRATION: Integration = Integration {
+    catalogue,
     id: "roccat",
     name: "RocNGine",
     vendor: "ROCCAT, Turtle Beach",
@@ -68,7 +69,7 @@ pub fn catalogue() -> Vec<Listed> {
         .iter()
         .map(|model| {
             let recognised = matches!(model.driver, Driver::RecognisedOnly);
-            Listed::unchecked(model.kind, model.title(), !recognised)
+            Listed::unchecked(model.kind, model.title(), !recognised).usb(model.vid, model.pid)
         })
         .collect()
 }
@@ -91,6 +92,8 @@ impl Model {
         Some(match self.driver {
             Driver::Mouse(layout, _) => talk_to(layout, usb),
             Driver::KoneProAir(place) => talk_to(KoneProAir(place), usb),
+            Driver::Kiro => talk_to(protocols::legacy::Kiro, usb),
+            Driver::SynMax => talk_to(protocols::legacy::SynMax, usb),
             Driver::Kain200 => talk_to(Kain200, usb),
             Driver::Stealth600 => talk_to(Stealth600, usb),
             Driver::Savu => talk_to(protocols::savu::Savu, usb),
@@ -109,6 +112,7 @@ impl Model {
             lights: self.shape().map(Into::into),
             note: match self.driver {
                 Driver::Extra(product) => product.note().into(),
+                Driver::SynMax => t!("roccat.syn_estimate").into(),
                 Driver::Ryos(Some(_)) => ngine_core::t!("roccat.ryos_mono").into(),
                 _ => String::new(),
             },

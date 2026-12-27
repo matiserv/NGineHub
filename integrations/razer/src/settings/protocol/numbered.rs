@@ -7,6 +7,7 @@ use ngine_core::{
     hid::{self, HidDevice},
 };
 use std::time::Duration;
+mod eight;
 mod speakers;
 
 #[derive(Clone, Copy)]
@@ -26,6 +27,8 @@ impl Route {
             0x05a3 => (0, 8, 64, 2),
             0x054a | 0x055a | 0x055c | 0x055e => (0, 7, 91, 2),
             0x056a => (2, 7, 65, 0),
+            // The PID alone cannot identify the audio feature collection.
+            0x058c => (-1, 7, 65, 0),
             0x056f | 0x058e | 0x05a6 => (3, 7, 65, 0),
             0x0570 | 0x05a2 => (0, 7, 65, 0),
             0x057c | 0x057d | 0x0a54 | 0x0a5b | 0x1021 | 0x1022 | 0x05b2 | 0x05b3 | 0x05a4
@@ -56,16 +59,26 @@ impl Route {
         matches!(self.pid, 0x057d | 0x0a5b | 0x1021 | 0x05b2)
     }
     pub fn open(self, id: &str) -> Result<Device, Error> {
-        let h = endpoint(self.pid, id, |i| {
-            i.interface_number() == self.interface
-                && match self.pid {
-                    0x055a | 0x055c | 0x055e => (i.usage_page(), i.usage()) == (12, 1),
-                    0x057c | 0x057d | 0x0a54 | 0x0a5b | 0x1021 | 0x1022 if cfg!(windows) => {
-                        (i.usage_page(), i.usage()) == (0xff82, 1)
+        let h = if self.pid == 0x058c {
+            crate::settings::connection::feature_endpoint(
+                self.pid,
+                id,
+                None,
+                self.report,
+                self.size,
+            )?
+        } else {
+            endpoint(self.pid, id, |i| {
+                i.interface_number() == self.interface
+                    && match self.pid {
+                        0x055a | 0x055c | 0x055e => (i.usage_page(), i.usage()) == (12, 1),
+                        0x057c | 0x057d | 0x0a54 | 0x0a5b | 0x1021 | 0x1022 if cfg!(windows) => {
+                            (i.usage_page(), i.usage()) == (0xff82, 1)
+                        }
+                        _ => true,
                     }
-                    _ => true,
-                }
-        })?;
+            })?
+        };
         Ok(Device {
             route: self,
             h,
@@ -85,7 +98,7 @@ impl Route {
         let mut bytes = vec![0; self.size];
         bytes[0] = self.report;
         bytes[1..=end].copy_from_slice(&query[..end]);
-        if self.sequence() {
+        if self.sequence() || (eight::supported(self.pid) && query[6] == 8) {
             bytes[2] = seq;
         } else if self.pid == 0x055e && query[6] == 8 {
             bytes[2] = 63;
@@ -99,6 +112,7 @@ impl Route {
             || bytes[0] != self.report
             || bytes[2] != sent[2]
             || bytes[7..9] != sent[7..9]
+            || (eight::supported(self.pid) && bytes[6] != sent[6])
             || usize::from(bytes[6]) + 8 > end
         {
             return Err(Error::UnexpectedReply);
@@ -123,7 +137,7 @@ pub(crate) struct Device {
 impl Transport for Device {
     fn exchange(&mut self, query: &Report) -> Result<Report, Error> {
         let bytes = self.route.packet(query, self.seq)?;
-        self.seq = (self.seq + 1) % 31;
+        self.seq = (self.seq + 1) & 31;
         hid::send(&self.h, &bytes, true).map_err(|_| Error::Unavailable)?;
         for _ in 0..3 {
             std::thread::sleep(Duration::from_millis(if self.route.valkyrie() {
@@ -172,6 +186,9 @@ pub(crate) fn features(pid: u16) -> Vec<String> {
         if speakers::timeout(pid) {
             list.push("sleep".into());
         }
+        if eight::supported(pid) {
+            list.push("8-band EQ".into());
+        }
         if speakers::eq(pid) {
             list.push(
                 if route.clio() {
@@ -215,6 +232,10 @@ fn controls(pid: u16) -> Vec<Control> {
     }
     match pid {
         0x056a => add(MicrophoneMute, 8, 8, &[1], 0, 1),
+        _ if eight::supported(pid) => {
+            add(MicrophoneMute, 8, 8, &[0], 0, 1);
+            add(MicrophoneVolume, 8, 0x17, &[0], 0, 100);
+        }
         0x056f => add(MicrophoneGate, 8, 22, &[1, 2], 0, 1),
         0x057c | 0x057d | 0x0a54 | 0x0a5b | 0x1021 | 0x1022 | 0x05b2 | 0x05b3 | 0x05a4 | 0x05b6 => {
             if !matches!(pid, 0x05a4 | 0x05b6) {
@@ -282,13 +303,30 @@ impl Device {
                 if c.max == 1 {
                     Input::Toggle(v == 1)
                 } else {
-                    Input::range(v.into(), c.min.into()..=c.max.into(), 1, Unit::Level)
+                    Input::range(
+                        v.into(),
+                        c.min.into()..=c.max.into(),
+                        1,
+                        if c.max == 100 {
+                            Unit::Percent
+                        } else {
+                            Unit::Level
+                        },
+                    )
                 },
             );
+        }
+        if eight::supported(self.route.pid) {
+            return eight::read(self, s);
         }
         speakers::read(self, s)
     }
     pub fn change(&mut self, s: &Settings, key: Setting) -> Result<(), Error> {
+        if let Setting::EqualiserBand(hz) = key
+            && eight::supported(self.route.pid)
+        {
+            return eight::change(self, s, hz);
+        }
         if matches!(
             key,
             Setting::EqualiserPreset | Setting::EqualiserBand(_) | Setting::SleepTime
@@ -320,13 +358,22 @@ mod tests {
     use super::*;
     #[test]
     fn numbered_report_must_match_size_id_counter_opcode_and_checksum() {
-        for pid in [0x056a, 0x057c, 0x0548, 0x05a3, 0x055a, 0x056f] {
+        for pid in [
+            0x056a, 0x057c, 0x0548, 0x05a3, 0x055a, 0x056f, 0x058c, 0x058e, 0x05a6,
+        ] {
             let r = Route::for_pid(pid).unwrap();
             let mut q = [0; 90];
             q[1] = 31;
             q[5..10].copy_from_slice(&[2, 8, 136, 1, 0]);
             let sent = r.packet(&q, 7).unwrap();
-            assert_eq!(sent[2], if r.sequence() { 7 } else { 31 });
+            assert_eq!(
+                sent[2],
+                if r.sequence() || eight::supported(pid) {
+                    7
+                } else {
+                    31
+                }
+            );
             let mut response = sent.clone();
             response[1] = 2;
             response[10] = 1;

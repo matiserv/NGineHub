@@ -132,6 +132,10 @@ impl FakeMouse {
         let at = usize::from(u16::from_be_bytes([report[3], report[4]]));
         let length = usize::from(report[5]);
         match report[1] {
+            0x10 => {
+                reply[5] = 2;
+                reply[6..8].copy_from_slice(&self.id);
+            }
             0x01 => {
                 reply[10..12].copy_from_slice(&self.id);
                 reply[12] = self.connection;
@@ -462,11 +466,19 @@ fn sensitivity_survives_encoding() {
 #[test]
 fn forbidden_commands_do_not_exist() {
     use Command::*;
-    let sent = [Identify, ProgramActive, IsConnected, Battery, Write, Read];
+    let sent = [
+        Identify,
+        CidMid,
+        ProgramActive,
+        IsConnected,
+        Battery,
+        Write,
+        Read,
+    ];
     for command in sent {
         // Nowy wariant wymusi świadome uzupełnienie tej listy.
         match command {
-            Identify | ProgramActive | IsConnected | Battery | Write | Read => {}
+            Identify | CidMid | ProgramActive | IsConnected | Battery | Write | Read => {}
         }
         assert!(![0x05, 0x09, 0x0d, 0x13].contains(&(command as u8)));
     }
@@ -566,6 +578,22 @@ fn a_model_with_its_own_table_never_gets_its_levels_in_the_usual_place() {
 }
 
 #[test]
+fn sensor3955_crosses_42000_only_with_complete_even_steps() {
+    let mut m = Memory {
+        main: Vec::new(),
+        fine_stages: vec![[0; 6]],
+        combinations: BTreeMap::new(),
+    };
+    for (value, marker) in [(42000, 0), (42002, 0x11), (51998, 0x11)] {
+        m.set_stage(DpiCode::Scaled, 0, value).unwrap();
+        assert_eq!(m.fine_stages[0][4], marker);
+        assert_eq!(m.stage(DpiCode::Scaled, 0), Some(value));
+    }
+    assert!(m.set_stage(DpiCode::Scaled, 0, 42003).is_err());
+    m.fine_stages[0][3] ^= 1;
+    assert_eq!(m.stage(DpiCode::Scaled, 0), None);
+}
+#[test]
 fn sensor_toggles_appear_only_in_families_that_have_them() {
     let mut mouse = FakeMouse::new();
     mouse.memory[address::MOTION_SYNC..][..2].copy_from_slice(&[1, 0x54]);
@@ -606,4 +634,53 @@ fn a_mouse_known_only_by_its_battery_is_asked_for_nothing_else() {
     assert!(settings.is_empty());
     assert_eq!(settings.battery_percent, Some(87));
     assert_eq!(mouse.commands, [4]);
+}
+
+#[test]
+fn sparse_se_and_high_band_3950_have_distinct_encodings() {
+    let mut m = Memory {
+        main: vec![0; address::END],
+        fine_stages: Vec::new(),
+        combinations: BTreeMap::new(),
+    };
+    assert_eq!(DpiCode::se_codes().count(), 200);
+    for dpi in (200..=10000)
+        .step_by(50)
+        .chain((10100..=18000).step_by(100))
+    {
+        m.set_stage(DpiCode::Se, 0, dpi).unwrap();
+        assert_eq!(m.stage(DpiCode::Se, 0), Some(dpi))
+    }
+    m.set_stage(DpiCode::Se, 0, 800).unwrap();
+    assert_eq!(m.record(address::DPI), Some([18, 18, 0]));
+    m.set_record(address::DPI, [20, 20, 0]);
+    assert_eq!(m.stage(DpiCode::Se, 0), None);
+    assert!(m.set_stage(DpiCode::Se, 0, 10050).is_err());
+    m.set_stage(DpiCode::Paw3950, 0, 36000).unwrap();
+    assert_eq!(m.stage(DpiCode::Paw3950, 0), Some(36000));
+}
+
+#[test]
+fn om76_preserves_both_axes_and_rejects_between_band_values() {
+    let code = DpiCode::Om76;
+    let mut m = Memory {
+        main: vec![0; address::END],
+        fine_stages: Vec::new(),
+        combinations: BTreeMap::new(),
+    };
+    assert_eq!(code.write(28800), [32, 32, 0x66]);
+    assert_eq!(code.write(36000), [180, 180, 0x33]);
+    for value in (10..=10000)
+        .step_by(10)
+        .chain((10100..=30000).step_by(100))
+        .chain((30200..=45000).step_by(200))
+    {
+        m.set_stage(code, 1, value).unwrap();
+        assert_eq!(m.stage(code, 1), Some(value));
+    }
+    for value in [0, 35, 10010, 30100, 45200] {
+        assert!(m.set_stage(code, 1, value).is_err());
+    }
+    m.set_record(stage_address(1), [12, 11, 0]);
+    assert_eq!(m.stage(code, 1), None);
 }

@@ -2,11 +2,13 @@
 
 RocNGine communicates with ROCCAT and Turtle Beach devices without Swarm and Swarm II. Most models use HID feature reports, where the first byte is the command number. Kone Pro Air, Kain 200, and Stealth 600 have separate protocols.
 
-See [additional ROCCAT coverage](roccat-coverage.md) for Kone XP Air and its dock, Burst Pro Air, Kone Pure Ultra, Savu, Elo, Syn Pro Air and Torch.
+See [additional ROCCAT coverage](roccat-coverage.md) for Kone XP Air and its dock, Burst Pro Air, Kone Pure Ultra, Savu, Elo, Syn Pro Air and Torch. The [0.4.3 changes](v0.4.3.md) include Kiro and Syn Max Air.
 
 **These models still need hardware testing.** Tests check the documented protocol bytes on simulated devices. For Kova, Tyon, Kone EMP, Kain 120, and Kone AIMO Remastered, tests use profiles recorded from actual mice.
 
 ## Available settings
+
+Kiro (2C38) edits the stored CPI stages, polling rate and supported button and lighting fields in its existing profile. Syn Max Air (3A3F) reports battery level and charging on a validated reply. The receiver does not expose dock configuration here.
 
 | Devices | Settings | Live colors |
 | --- | --- | --- |
@@ -60,11 +62,11 @@ NGineHub's private OpenRGB package excludes ROCCAT and Turtle Beach detectors. D
 
 | Model | Reason |
 | --- | --- |
-| Kone Air, Pure Air, Pure SEL, Kone Pure SE and SEL, Owl-Eye, Kiro | no confirmed protocol description |
+| Kone Air, Pure Air, Pure SEL, Kone Pure SE and SEL, Owl-Eye | no confirmed protocol description |
 | Leadr | the description was created without checking on the mouse |
 | Vulcan 80, Vulcan II Mini Air, Horde | no live color description |
 | Turtle Beach KP7 | we do not know how to release LED control |
-| Elo 7.1 Air `3A39`, Syn Pro Air `3A3D`, Syn Max Air, Khan AIMO | no confirmed setting description for these IDs |
+| Elo 7.1 Air `3A39`, Syn Pro Air `3A3D`, Khan AIMO | no confirmed setting description for these IDs |
 
 For Turtle Beach Kone II, Burst II Air, Stealth 700, Stealth Pro, and Atlas headsets, we did not find either USB IDs or a protocol description, so they are not on the list. We also do not yet support older Kone, Pyra, and Lua mice, or Isku, Suora, Sova, and Skeltr keyboards.
 

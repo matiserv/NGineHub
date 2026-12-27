@@ -5,8 +5,7 @@ use std::time::{Duration, Instant};
 
 use ngine_core::oled_sdk::{Content, Screen, Server};
 use steelngine_core::Panel;
-use steelngine_core::config::Config;
-use steelngine_core::oled::{Align, Area, Font, Item, KEYBOARD, Kind, Page, STATION};
+use steelngine_core::oled::{Area, KEYBOARD, STATION};
 
 use super::Active;
 
@@ -24,14 +23,6 @@ pub(super) struct Service {
 pub(super) struct Images {
     pub station: Option<Arc<Content>>,
     pub keyboard: Option<Arc<Content>>,
-}
-
-fn allowed(config: &Config, active: Active) -> Active {
-    let screens = &config.screens;
-    Active {
-        station: active.station && screens.station.on && screens.station.sdk,
-        keyboard: active.keyboard && screens.keyboard.on && screens.keyboard.sdk,
-    }
 }
 
 fn descriptors(allowed: Active) -> Vec<Screen> {
@@ -69,8 +60,7 @@ impl Service {
         }
     }
 
-    pub fn images(&mut self, config: &Config, active: Active, now: Instant) -> Images {
-        let next = allowed(config, active);
+    pub fn images(&mut self, next: Active, now: Instant) -> Images {
         if self.server.is_none() {
             if next == Active::default() || self.retry.is_some_and(|at| now < at) {
                 return Images::default();
@@ -102,54 +92,6 @@ impl Service {
     }
 }
 
-pub(super) struct Text {
-    pub value: String,
-    pub since: Duration,
-    pub page: Page,
-}
-
-impl Text {
-    pub fn new(area: Area, value: &str, since: Duration) -> Self {
-        Self {
-            value: value.into(),
-            since,
-            page: text_page(area, value),
-        }
-    }
-}
-
-/// Każdy wiersz dostaje własny obszar. Za długie napisy przewija wspólny Painter.
-fn text_page((width, height): Area, text: &str) -> Page {
-    let lines = text.split('\n').take(4);
-    let line_height = height / lines.clone().count();
-    let items = lines
-        .enumerate()
-        .map(|(index, line)| {
-            let chars = line.chars().count();
-            let preferred = match chars {
-                0..=12 => 20,
-                13..=14 => 15,
-                15..=18 => 13,
-                _ => 10,
-            };
-            Item {
-                kind: Kind::Text(line.into()),
-                y: (index * line_height) as i16,
-                w: width as u16,
-                h: line_height as u16,
-                font: Font::PixelBold,
-                size: preferred.min(line_height as u8),
-                align: Align::Center,
-                ..Default::default()
-            }
-        })
-        .collect();
-    Page {
-        items,
-        ..Default::default()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -171,28 +113,29 @@ mod tests {
     }
 
     #[test]
-    fn publishes_only_present_enabled_and_approved_displays() {
-        let mut config = Config::default();
-        let both = Active {
-            station: true,
+    fn publishes_only_the_approved_primary_surfaces() {
+        assert!(descriptors(Active::default()).is_empty());
+        let list = descriptors(Active {
             keyboard: true,
-        };
-        config.screens.station.on = true;
-        config.screens.keyboard.on = true;
-        assert!(descriptors(allowed(&config, both)).is_empty());
-        config.screens.keyboard.sdk = true;
-        let list = descriptors(allowed(&config, both));
+            station: false,
+        });
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].id, "keyboard");
         assert_eq!((list[0].width, list[0].height), (128, 40));
-        config.screens.station.sdk = true;
-        config.screens.keyboard.on = false;
-        let list = descriptors(allowed(&config, both));
+        let list = descriptors(Active {
+            keyboard: false,
+            station: true,
+        });
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].id, "station");
         assert_eq!((list[0].width, list[0].height), (128, 64));
-        assert!(descriptors(allowed(&config, Active::default())).is_empty());
-        config.screens.station.sdk = false;
-        assert!(descriptors(allowed(&config, both)).is_empty());
+        assert_eq!(
+            descriptors(Active {
+                keyboard: true,
+                station: true
+            })
+            .len(),
+            2
+        );
     }
 }

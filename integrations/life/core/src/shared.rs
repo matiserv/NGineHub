@@ -39,6 +39,12 @@ pub fn describe(reading: &Reading) -> Settings {
         None => program_controls(gadget, &imposed),
     };
     controls.extend(sound_controls(gadget, &imposed));
+    if let Some(active) = gadget.media_first {
+        controls.push((
+            Setting::MediaFirst,
+            Input::Toggle(imposed.media_first.unwrap_or(active)),
+        ));
+    }
 
     let forgotten: Vec<_> = controls
         .iter()

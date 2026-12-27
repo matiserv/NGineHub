@@ -116,6 +116,7 @@ pub fn discover() -> io::Result<Vec<Light>> {
         .filter(|card| net::is_local((*card).into()))
         .map(|card| net::multicast(card, REPLIES))
         .collect::<io::Result<_>>()?;
+    let mut sent = false;
     let question = scan().to_string();
     let mut found: Vec<Light> = Vec::new();
     let (started, mut asked, mut packets) = (Instant::now(), 0, 0);
@@ -128,7 +129,7 @@ pub fn discover() -> io::Result<Vec<Light>> {
         if asked < 2 && started.elapsed() >= SEARCH / 3 * asked {
             asked += 1;
             for socket in &sockets {
-                let _ = socket.send_to(question.as_bytes(), (GROUP, SCAN));
+                sent |= socket.send_to(question.as_bytes(), (GROUP, SCAN)).is_ok();
             }
         }
         for socket in &sockets {
@@ -146,7 +147,11 @@ pub fn discover() -> io::Result<Vec<Light>> {
         }
         thread::sleep(Duration::from_millis(20));
     }
-    Ok(found)
+    if sent {
+        Ok(found)
+    } else {
+        Err(ErrorKind::NetworkUnreachable.into())
+    }
 }
 
 /// Lampa o znanym adresie, np. w innej podsieci.

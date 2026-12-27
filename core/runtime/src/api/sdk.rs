@@ -10,7 +10,6 @@ const TTL: Duration = Duration::from_secs(6);
 type Outcome = Result<Value, &'static str>;
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 struct Hello {
     versions: Vec<u16>,
 }
@@ -109,15 +108,23 @@ pub fn owns_lighting(owner: usize) -> bool {
             .is_some_and(|(id, active)| *id == owner && !active.load(Ordering::Acquire))
 }
 static LIGHT: Mutex<Option<(usize, Arc<AtomicBool>)>> = Mutex::new(None);
+/// A local user action has priority over the current external client.
+pub fn preempt_lighting(owner: usize) {
+    if let Some((id, cancelled)) = lock(&LIGHT).as_ref()
+        && *id == owner
+    {
+        cancelled.store(true, Ordering::Release);
+    }
+}
 struct Session<'a> {
-    handler: Option<&'a Handler>,
+    handler: Option<&'a (dyn Fn(Call) -> Result<Value, Refusal> + Send + Sync + 'a)>,
     lighting: bool,
     id: usize,
     access: Access,
     cancelled: Arc<AtomicBool>,
     layouts: BTreeMap<String, Layout>,
     refreshed: Instant,
-    mix: Option<(i16, i16)>,
+    mix: bool,
 }
 fn screen_id(id: &str) -> String {
     format!("screen-{:016x}", crate::chatmix::route_key(id))
@@ -132,7 +139,7 @@ impl Session<'_> {
             cancelled: Arc::default(),
             layouts: BTreeMap::new(),
             refreshed: Instant::now(),
-            mix: None,
+            mix: false,
         }
     }
     fn permitted(&self) -> Result<(), &'static str> {
@@ -174,14 +181,21 @@ impl Session<'_> {
         Err("screen_disconnected")
     }
     fn renew(&mut self) -> Result<(), &'static str> {
+        #[cfg(windows)]
+        if self.mix && self.refreshed.elapsed() >= Duration::from_secs(2) {
+            self.permitted()?;
+            let _ = crate::chatmix::call(crate::chatmix::Request::Keep {
+                owner: self.mix_owner(),
+            });
+        }
         if !self.layouts.is_empty() {
-            let displays = screen::displays();
+            let displays = screen::streaming_displays();
             self.check_displays(|id| displays.iter().any(|d| d.0 == id))?;
         }
         if self.refreshed.elapsed() >= Duration::from_secs(2) {
-            for (id, layout) in &self.layouts {
+            for id in self.layouts.keys() {
                 self.permitted()?;
-                screen::override_layout(id, Some(layout)).map_err(|_| "unavailable")?;
+                screen::renew(id).map_err(|_| "unavailable")?;
             }
             self.refreshed = Instant::now();
         }
@@ -189,8 +203,10 @@ impl Session<'_> {
     }
     fn dispatch(&self, call: Call) -> Outcome {
         self.permitted()?;
+        let profiles = matches!(call, Call::GameProfiles);
         (self.handler.ok_or("unavailable")?)(call).map_err(|why| match why {
             Refusal::Invalid(_) => "invalid_value",
+            Refusal::Busy if profiles => "unavailable",
             Refusal::Busy => "busy",
             Refusal::NotFound => "not_found",
         })
@@ -209,6 +225,16 @@ impl Session<'_> {
         *lock(&LIGHT) = None;
         self.release("rgb");
     }
+    fn process(&mut self, command: Command) -> Outcome {
+        self.permitted()?;
+        let renew = self.renew();
+        if matches!(command, Command::Show { .. } | Command::Release { .. }) {
+            renew?;
+        }
+        self.permitted()?;
+        self.handle(command)
+    }
+
     fn handle(&mut self, command: Command) -> Outcome {
         use Command::*;
         match command {
@@ -235,6 +261,7 @@ impl Session<'_> {
                     enabled,
                     ..Default::default()
                 };
+                let already_owned = self.lighting;
                 self.claim("rgb")?;
                 *lock(&LIGHT) = Some((self.id, self.cancelled.clone()));
                 self.lighting = true;
@@ -242,7 +269,7 @@ impl Session<'_> {
                     owner: self.id,
                     change: Some(change),
                 });
-                if answer.is_err() {
+                if answer.is_err() && !already_owned {
                     self.stop_lighting();
                 }
                 answer
@@ -258,7 +285,7 @@ impl Session<'_> {
             }
             _ if !self.access.screens() => Err("forbidden"),
             Screens => {
-                let displays:Vec<Value>=screen::displays().into_iter().map(|(id,name,d)|json!({
+                let displays:Vec<Value>=screen::streaming_displays().into_iter().map(|(id,name,d)|json!({
                     "id":screen_id(&id),"name":name,"width":d.width,"height":d.height,"round":d.round,
                     "monochrome":d.mono,"busy":lock(&OWNERS).contains_key(&screen_id(&id))
                 })).collect();
@@ -293,7 +320,7 @@ impl Session<'_> {
                 if !layout.valid() {
                     return Err("invalid_layout");
                 }
-                let mut matching = screen::displays()
+                let mut matching = screen::streaming_displays()
                     .into_iter()
                     .filter(|(id, _, _)| screen_id(id) == key);
                 let Some((id, _, _)) = matching.next() else {
@@ -322,18 +349,34 @@ impl Session<'_> {
     }
 
     #[cfg(windows)]
+    fn mix_owner(&self) -> u64 {
+        (u64::from(std::process::id()) << 32) | self.id as u64
+    }
+
+    #[cfg(windows)]
     fn audio(&mut self, op: Command) -> Outcome {
         use crate::chatmix::{Request as Input, Source, call};
         if matches!(op, Command::ReleaseMix) {
             self.stop_mix();
             return Ok(json!({}));
         }
+        let owner = self.mix_owner();
         let input = match op {
-            Command::Balance { value } if (-100..=100).contains(&value) => {
-                Input::Set { balance: value }
-            }
-            Command::Step { delta } if (-200..=200).contains(&delta) => Input::Step { delta },
-            Command::Center => Input::Center {},
+            Command::Balance { value } if (-100..=100).contains(&value) => Input::Temporary {
+                owner,
+                relative: false,
+                value,
+            },
+            Command::Step { delta } if (-200..=200).contains(&delta) => Input::Temporary {
+                owner,
+                relative: true,
+                value: delta,
+            },
+            Command::Center => Input::Temporary {
+                owner,
+                relative: false,
+                value: 0,
+            },
             Command::Mix => Input::Get {},
             _ => return Err("invalid_value"),
         };
@@ -346,32 +389,22 @@ impl Session<'_> {
         }
         self.claim("mix")?;
         let result = (|| {
-            let before = call(Input::Get {}).state.ok_or("unavailable")?;
-            if !before.audio_enabled || before.source != Source::Slider {
+            self.permitted()?;
+            let response = call(input);
+            if matches!(
+                response.error,
+                Some(crate::chatmix::Error::AudioDisabled | crate::chatmix::Error::HardwareDial)
+            ) {
                 return Err("inactive");
             }
-            let balance = input
-                .target(before)
-                .map_err(|_| "invalid_value")?
-                .unwrap_or(before.balance);
-            self.permitted()?;
-            // A manual change between the read and the queued adjustment wins.
-            let response = call(Input::Guarded {
-                expected: before.balance,
-                balance,
-            });
             let state = response
                 .state
                 .filter(|_| response.ok)
                 .ok_or("unavailable")?;
-            let base = self
-                .mix
-                .filter(|(_, last)| *last == before.balance)
-                .map_or(before.balance, |(base, _)| base);
-            self.mix = Some((base, state.balance));
+            self.mix = true;
             Ok(summary(state))
         })();
-        if result.is_err() && self.mix.is_none() {
+        if result.is_err() && !self.mix {
             self.release("mix")
         }
         result
@@ -381,14 +414,12 @@ impl Session<'_> {
         Err("unsupported")
     }
     fn stop_mix(&mut self) {
-        if let Some((_original, _last)) = self.mix.take() {
+        if std::mem::take(&mut self.mix) {
             #[cfg(windows)]
             {
                 use crate::chatmix::{Request, call};
-                // Compare and restore inside the engine's serial queue.
-                call(Request::Restore {
-                    expected: _last,
-                    value: _original,
+                call(Request::End {
+                    owner: self.mix_owner(),
                 });
             }
             self.release("mix");
@@ -408,18 +439,56 @@ impl Drop for Session<'_> {
 
 /// Bound the entire frame, even when a client trickles one byte at a time.
 /// Keeping the deadline below the screen lease also bounds abandoned overrides.
-struct FrameReader {
+pub(super) struct FrameReader {
     socket: TcpStream,
     deadline: Instant,
+    cancelled: Option<Arc<AtomicBool>>,
+}
+impl FrameReader {
+    pub(super) fn new(
+        socket: &TcpStream,
+        ttl: Duration,
+        cancelled: Option<Arc<AtomicBool>>,
+    ) -> io::Result<Self> {
+        Ok(Self {
+            socket: socket.try_clone()?,
+            deadline: Instant::now() + ttl,
+            cancelled,
+        })
+    }
 }
 impl Read for FrameReader {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        let left = self.deadline.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            return Err(io::ErrorKind::TimedOut.into());
+        loop {
+            if self
+                .cancelled
+                .as_ref()
+                .is_some_and(|flag| flag.load(Ordering::Acquire))
+            {
+                return Ok(0);
+            }
+            let left = self.deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(io::ErrorKind::TimedOut.into());
+            }
+            let step = if self.cancelled.is_some() {
+                left.min(Duration::from_millis(100))
+            } else {
+                left
+            };
+            self.socket.set_read_timeout(Some(step))?;
+            match self.socket.read(buf) {
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                    ) =>
+                {
+                    continue;
+                }
+                result => return result,
+            }
         }
-        self.socket.set_read_timeout(Some(left))?;
-        self.socket.read(buf)
     }
 }
 fn line(reader: &mut impl BufRead) -> io::Result<Vec<u8>> {
@@ -464,6 +533,7 @@ pub(super) fn serve(mut stream: TcpStream, shared: &Shared, program: Program) ->
             &Response::error(403, "SDK sessions require a local connection"),
         );
     }
+    let handler = |call| (shared.handler)(call, program.clone());
     let session = Session::new(program.access);
     {
         let active = lock(&shared.programs);
@@ -471,11 +541,12 @@ pub(super) fn serve(mut stream: TcpStream, shared: &Shared, program: Program) ->
         if shared.stopped.load(Ordering::SeqCst) || !active.list.contains(&program) {
             return Ok(());
         }
-        if clients
-            .values()
-            .filter(|client| client.owner == program.id)
-            .count()
-            >= 3
+        if clients.len() >= 12
+            || clients
+                .values()
+                .filter(|client| client.owner == program.id)
+                .count()
+                >= 3
         {
             drop(clients);
             drop(active);
@@ -492,15 +563,19 @@ pub(super) fn serve(mut stream: TcpStream, shared: &Shared, program: Program) ->
     }
     let _ticket = Ticket(shared, session.id);
     let mut session = session;
-    session.handler = Some(&*shared.handler);
+    session.handler = Some(&handler);
     stream.write_all(
         b"HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: ngine-sdk/1\r\n\r\n",
     )?;
-    let mut input = BufReader::new(FrameReader {
-        socket: stream.try_clone()?,
-        deadline: Instant::now() + TTL,
-    });
-    if !serde_json::from_slice::<Hello>(&line(&mut input)?).is_ok_and(|h| h.versions.contains(&1)) {
+    let mut input = BufReader::new(FrameReader::new(
+        &stream,
+        TTL,
+        Some(session.cancelled.clone()),
+    )?);
+    let Ok(hello) = serde_json::from_slice::<Hello>(&line(&mut input)?) else {
+        return stream.write_all(b"{\"error\":\"invalid_hello\"}\n");
+    };
+    if !hello.versions.contains(&1) {
         return stream.write_all(b"{\"error\":\"incompatible_version\"}\n");
     }
     let mut features = Vec::new();
@@ -561,11 +636,7 @@ pub(super) fn serve(mut stream: TcpStream, shared: &Shared, program: Program) ->
         }
         #[cfg(test)]
         shared.sdk_test.applied.fetch_add(1, Ordering::SeqCst);
-        let reply = match session
-            .renew()
-            .and_then(|_| session.permitted())
-            .and_then(|_| session.handle(op))
-        {
+        let reply = match session.process(op) {
             Ok(data) => json!({"ok":data}),
             Err(error) => json!({"error":error}),
         };
@@ -608,6 +679,14 @@ mod tests {
             if matches!(op, Call::SessionLighting { change: None, .. }) {
                 RELEASED.fetch_add(1, Ordering::Relaxed);
             }
+            if let Call::SessionLighting {
+                change: Some(change),
+                ..
+            } = op
+                && change.brightness.is_some_and(|x| x > 1.0)
+            {
+                return Err(Refusal::Invalid("brightness"));
+            }
             Ok(json!({}))
         });
         let cmd = || Command::SetLighting {
@@ -617,6 +696,16 @@ mod tests {
             enabled: Some(true),
         };
         assert!(client.handle(cmd()).is_ok());
+        assert_eq!(
+            client.handle(Command::SetLighting {
+                effect: None,
+                brightness: Some(2.0),
+                colour: None,
+                enabled: None
+            }),
+            Err("invalid_value")
+        );
+        assert!(owns_lighting(client.id));
         let mut other = Session::new(Access::Lighting);
         assert_eq!(other.handle(cmd()), Err("busy"));
         assert_eq!(
@@ -627,7 +716,7 @@ mod tests {
             Session::new(Access::GameProfiles).handle(Command::Batteries),
             Err("forbidden")
         );
-        client.cancelled.store(true, Ordering::Release);
+        preempt_lighting(client.id);
         assert!(!owns_lighting(client.id));
         drop(client);
         assert_eq!(RELEASED.load(Ordering::Relaxed), 1);
@@ -641,6 +730,7 @@ mod tests {
         let mut inbound = FrameReader {
             socket,
             deadline: Instant::now() + TTL,
+            cancelled: None,
         };
         writer.write_all(b"{}").unwrap();
         let mut byte = [0];
@@ -658,6 +748,21 @@ mod tests {
         assert!(line(&mut &vec![0; MAX_LINE as usize + 1][..]).is_err());
         assert!(serde_json::from_str::<Command>(r#"{"op":"balance","value":-42}"#).is_ok());
         assert!(serde_json::from_str::<Command>(r#"{"op":"follow","route":42}"#).is_err());
+    }
+    #[test]
+    fn monitor_disconnect_cannot_consume_a_mix_command_or_heartbeat() {
+        let id = format!("disconnected-test-screen-{}", std::process::id());
+        let mut session = Session::new(Access::ScreensChatmix);
+        session.layouts.insert(id.clone(), Layout::default());
+        let result = session.process(Command::ReleaseMix);
+        #[cfg(windows)]
+        assert_eq!(result, Ok(json!({})));
+        #[cfg(not(windows))]
+        assert_eq!(result, Err("unsupported"));
+        assert!(session.layouts.is_empty());
+        session.layouts.insert(id, Layout::default());
+        assert_eq!(session.process(Command::Ping), Ok(json!({})));
+        assert!(session.layouts.is_empty());
     }
     #[test]
     fn lost_device_and_abrupt_client_exit_clear_leases() {

@@ -4,7 +4,7 @@
 use ngine_core::device::Error;
 use windows::{
     Win32::{
-        Foundation::{CloseHandle, HANDLE, WAIT_ABANDONED, WAIT_OBJECT_0},
+        Foundation::{CloseHandle, HANDLE, WAIT_ABANDONED, WAIT_OBJECT_0, WAIT_TIMEOUT},
         System::Threading::{
             CreateMutexExW, MUTEX_MODIFY_STATE, ReleaseMutex, SYNCHRONIZATION_SYNCHRONIZE,
             WaitForSingleObject,
@@ -27,6 +27,9 @@ impl Drop for Guard {
 }
 
 pub(crate) fn guard() -> Result<impl Drop, Error> {
+    guard_for(400)?.ok_or(Error::Unavailable)
+}
+pub(crate) fn guard_for(ms: u32) -> Result<Option<impl Drop>, Error> {
     let name = if cfg!(test) {
         PCWSTR::null()
     } else {
@@ -37,8 +40,12 @@ pub(crate) fn guard() -> Result<impl Drop, Error> {
     // od razu. Porzucony mutex system przydziela czekającemu wątkowi.
     unsafe {
         let handle = CreateMutexExW(None, name, 0, access.0).map_err(|_| Error::Unavailable)?;
-        match WaitForSingleObject(handle, 40) {
-            WAIT_OBJECT_0 | WAIT_ABANDONED => Ok(Guard(handle)),
+        match WaitForSingleObject(handle, ms) {
+            WAIT_OBJECT_0 | WAIT_ABANDONED => Ok(Some(Guard(handle))),
+            WAIT_TIMEOUT => {
+                let _ = CloseHandle(handle);
+                Ok(None)
+            }
             _ => {
                 let _ = CloseHandle(handle);
                 Err(Error::Unavailable)

@@ -1,9 +1,9 @@
 {
-  "corsair.link.hub": "Choisissez un effet ou lisez la configuration dans l’onglet LINK. Le mode logiciel est requis pour le RVB. NGineHub n’envoie aucun réglage de pompe ou de ventilateur.",
+  "corsair.link.hub": "Lisez les modules dans LINK. Le mode logiciel peut affecter le refroidissement. Fermez les autres logiciels de ventilation.",
   "corsair.link.lcd": "Une disposition ScreenNGine active a priorité sur le contenu LINK. Sinon, choisissez un effet lumineux pour le LCD et le contenu dans l’onglet LINK. L’effet de l’appareil rétablit l’écran de la pompe.",
   "corsair.link.probe": "Lire la configuration",
   "corsair.link.probing": "Lecture…",
-  "corsair.link.probe_hint": "La lecture active brièvement le mode logiciel. Lorsque le RVB est actif, la configuration en cours s’affiche. Après un changement de modules, désactivez l’effet et relancez la lecture.",
+  "corsair.link.probe_hint": "La lecture active le mode logiciel et autorise le RVB de ce hub jusqu’à la déconnexion ou la fermeture. Cela peut affecter la pompe et les ventilateurs. Fermez les autres logiciels de ventilation.",
   "corsair.link.summary": "Firmware {} · {} LED · luminosité max. {} %",
   "corsair.link.unknown": "Module LINK inconnu {:02X}/{:02X} en position {}. Le RVB est suspendu pour éviter un décalage des couleurs sur les appareils suivants.",
   "corsair.link.empty": "Aucun module RVB pris en charge.",

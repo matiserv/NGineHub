@@ -141,7 +141,7 @@ impl<P: 'static> Field<P> {
     }
 
     /// Windows liczy znaki po swojemu (UTF-16).
-    fn from_utf16(&self, at: usize) -> usize {
+    fn byte_at_utf16(&self, at: usize) -> usize {
         let mut units = 0;
         let fits = |c: &&char| {
             units += c.len_utf16();
@@ -266,7 +266,7 @@ impl<P: WidgetHost> InputHandler for Input<P> {
         cx: &mut App,
     ) -> Option<String> {
         let field = self.entity.read(cx).field.as_ref()?;
-        Some(field.slice(field.from_utf16(range.start)..field.from_utf16(range.end)))
+        Some(field.slice(field.byte_at_utf16(range.start)..field.byte_at_utf16(range.end)))
     }
 
     fn selected_text_range(
@@ -309,7 +309,7 @@ impl<P: WidgetHost> InputHandler for Input<P> {
                 return;
             };
             let range = range
-                .map(|r| field.from_utf16(r.start)..field.from_utf16(r.end))
+                .map(|r| field.byte_at_utf16(r.start)..field.byte_at_utf16(r.end))
                 .or(field.marked.take())
                 .unwrap_or(field.selection());
             field.put(range, text);
@@ -343,7 +343,7 @@ impl<P: WidgetHost> InputHandler for Input<P> {
     ) -> Option<Bounds<Pixels>> {
         let field = self.entity.read(cx).field.as_ref()?;
         let shown = field.shown.borrow();
-        let [start, end] = [range.start, range.end].map(|at| shown.spot(field.from_utf16(at)));
+        let [start, end] = [range.start, range.end].map(|at| shown.spot(field.byte_at_utf16(at)));
         let width = if start.y == end.y {
             end.x - start.x
         } else {
@@ -609,7 +609,7 @@ mod tests {
         let field = field("a🎧ż");
         assert_eq!([0, 1, 2, 3].map(|n| field.to_utf16(n)), [0, 1, 3, 4]);
         assert_eq!(
-            [0, 1, 3, 4, 9].map(|n| field.from_utf16(n)),
+            [0, 1, 3, 4, 9].map(|n| field.byte_at_utf16(n)),
             [0, 1, 2, 3, 3]
         );
     }

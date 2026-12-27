@@ -197,7 +197,7 @@ impl Mapping {
         }
         for (id, start, count) in ports {
             if let Some(order) = exceptions.get(id)
-                && id.starts_with("output/")
+                && super::argb::is_port(id)
                 && let Some(end) = start.checked_add(count)
                 && let Some(colors) = frame.zones.get(start..end)
             {
@@ -491,6 +491,28 @@ mod tests {
         assert_eq!(saved.mapping(Strip, "strip/one").base, Order::Bgr);
         saved.set("strip/one", None, None);
         assert_eq!(saved.mapping(Strip, "strip/one"), fallback);
+    }
+
+    #[test]
+    fn all_three_wireless_argb_outputs_have_independent_channel_order() {
+        let mut settings = Settings::default();
+        for (port, order) in [
+            ("argb/1", Order::Grb),
+            ("argb/2", Order::Bgr),
+            ("argb/3", Order::Brg),
+        ] {
+            settings.set("strip/wireless", Some(port), Some(order));
+        }
+        let map = settings.mapping(Strip, "strip/wireless");
+        let frame = Frame {
+            keys: vec![],
+            zones: vec![Rgb(1, 2, 3); 3],
+        };
+        let wire = map.for_ports(
+            &frame,
+            [("argb/1", 0, 1), ("argb/2", 1, 1), ("argb/3", 2, 1)].into_iter(),
+        );
+        assert_eq!(wire.zones, [Rgb(2, 1, 3), Rgb(3, 2, 1), Rgb(3, 1, 2)]);
     }
 
     #[test]

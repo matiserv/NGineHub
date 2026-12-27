@@ -96,7 +96,7 @@ impl<P: Port> Live<P> {
         self.port.send(0, &packet[..self.port.room()])?;
         let reply = self
             .port
-            .receive(Duration::from_millis(25))?
+            .receive(Duration::from_millis(200))?
             .ok_or(Error::Unavailable)?;
         match reply.as_slice() {
             [0, ..] if reply.len() == 16 => Ok(()),
@@ -189,7 +189,7 @@ impl<P: Port> Live<P> {
 
 impl<P: Port> Output for Live<P> {
     fn send(&mut self, frame: &Frame) -> Result<(), Error> {
-        let _turn = turn();
+        let _turn = turn(&self.instance);
         if self.last.is_none() {
             self.restore()?;
         }
@@ -205,7 +205,7 @@ impl<P: Port> Output for Live<P> {
     }
 
     fn release(&mut self) -> Result<(), Error> {
-        let _turn = turn();
+        let _turn = turn(&self.instance);
         self.restore()
     }
 }

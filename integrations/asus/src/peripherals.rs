@@ -141,6 +141,29 @@ pub fn catalogue() -> Vec<Listed> {
         .collect()
 }
 
+impl Peripheral {
+    pub(crate) fn chatmix_reader(&self) -> Option<ngine_core::device::balance::Reader> {
+        let found = self.found?;
+        Direct {
+            usb: self.usb.clone(),
+            model: found.model,
+            family: found.family()?,
+            wireless: found.link != Link::Cable,
+        }
+        .balance_reader()
+    }
+    pub(crate) fn chatmix(&self) -> Option<i16> {
+        let found = self.found?;
+        Direct {
+            usb: self.usb.clone(),
+            model: found.model,
+            family: found.family()?,
+            wireless: found.link != Link::Cable,
+        }
+        .balance()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -158,6 +181,37 @@ mod tests {
             .into_iter()
             .map(|device| (device.name, device.usb.id))
             .collect()
+    }
+
+    #[test]
+    fn catalogue_status_requires_an_actual_panel_or_light_route() {
+        use ngine_ui::catalogue::Support;
+        // ASUS lists one row per model. Resolve each transport on its own,
+        // so a wired-only connection cannot imply Bluetooth settings.
+        for row in catalogue() {
+            let model = catalog::all()
+                .find(|model| model.name == row.name && model.kind == row.kind)
+                .expect("catalogue row must resolve to a peripheral");
+            let mut routed = false;
+            for &pid in model.cable.iter().chain(model.radio).chain(model.bluetooth) {
+                let devices = connected(&[usb(pid, "simulation")]);
+                let [device] = devices.as_slice() else {
+                    panic!("ambiguous or missing {} {pid:04x}", row.name);
+                };
+                assert_eq!(device.name, row.name);
+                let panel = device.panel();
+                if model.bluetooth.contains(&pid) {
+                    assert!(panel.as_ref().is_none_or(|p| p.connection.is_none()));
+                }
+                routed |= panel.is_some_and(|p| p.connection.is_some() || p.lights.is_some())
+                    || (device.openrgb
+                        && matches!(
+                            crate::INTEGRATION.rgb,
+                            Some(ngine_ui::RgbSupport::Controller(_))
+                        ));
+            }
+            assert_eq!(row.support != Support::Recognised, routed, "{}", row.name);
+        }
     }
 
     #[test]
@@ -196,7 +250,7 @@ mod tests {
     fn a_model_lit_by_openrgb_without_settings_has_no_empty_panel() {
         let panel = |pid| connected(&[usb(pid, "one")])[0].panel();
         assert!(panel(0x18f8).is_none());
-        assert!(panel(0x1816).unwrap().connection.is_none());
+        assert!(panel(0x1816).unwrap().connection.is_some());
         assert!(panel(0x1a83).unwrap().connection.is_some());
     }
 
@@ -204,18 +258,5 @@ mod tests {
     fn unknown_numbers_and_bootloaders_are_ignored() {
         assert!(connected(&[usb(0x1acf, "boot"), usb(0xffff, "other")]).is_empty());
         assert!(connected(&[usb(0x1a83, "")]).is_empty());
-    }
-}
-
-impl Peripheral {
-    pub(crate) fn chatmix(&self) -> Option<i16> {
-        let found = self.found?;
-        Direct {
-            usb: self.usb.clone(),
-            model: found.model,
-            family: found.family()?,
-            wireless: found.link != Link::Cable,
-        }
-        .balance()
     }
 }

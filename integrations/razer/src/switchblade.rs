@@ -4,6 +4,8 @@ use ngine_core::adapters::UsbInstance;
 use ngine_core::screen::Display;
 #[cfg(windows)]
 mod port;
+#[cfg(windows)]
+pub(crate) use port::retain_connected;
 
 pub fn supports(pid: u16) -> bool {
     matches!(pid, 0x0114 | 0x0116)
@@ -35,8 +37,9 @@ pub fn register(usb: &UsbInstance, name: &str) {
             } else {
                 format!("LCD {n}")
             };
-            SCREENS.register(
+            SCREENS.register_for(
                 &slot,
+                &usb.id,
                 &format!("Razer {name} · {label}"),
                 Target::new(n).unwrap().display,
             );
@@ -65,7 +68,12 @@ impl Target {
             };
         let mut header = [0; 12];
         let mut sum = 0;
-        for (pair, v) in header.chunks_exact_mut(2).zip([1, x, y, right, bottom]) {
+        for (pair, v) in header
+            .as_chunks_mut::<2>()
+            .0
+            .iter_mut()
+            .zip([1, x, y, right, bottom])
+        {
             pair.copy_from_slice(&v.to_be_bytes());
             sum ^= v;
         }
@@ -87,7 +95,7 @@ impl Target {
             return None;
         }
         let mut out = Vec::with_capacity(n * 2);
-        for px in rgb.chunks_exact(3) {
+        for px in rgb.as_chunks::<3>().0 {
             let high = px[0] & 248 | px[1] >> 5;
             let low = (px[1] & 28) << 3 | px[2] >> 3;
             out.extend([low, high]);
@@ -113,7 +121,9 @@ mod tests {
             assert_eq!(
                 target
                     .header
-                    .chunks_exact(2)
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
                     .map(|p| u16::from_be_bytes([p[0], p[1]]))
                     .fold(0, |a, b| a ^ b),
                 0

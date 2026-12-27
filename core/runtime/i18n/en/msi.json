@@ -1,5 +1,5 @@
 {
-  "msi.761": "Set JARGB and JAF lengths in RGB channels. Zero disables a header. Colours persist after release until restart or the next effect.",
+  "msi.761": "Set the JARGB and JAF lengths in RGB channels. Zero leaves a header unchanged. When control ends, the driver attempts to restore its previous effect.",
   "msi.summary": "MSI motherboards, graphics cards and accessories with Mystic Light.",
   "msi.effect.meteor": "Meteor",
   "msi.effect.double_meteor": "Double meteor",

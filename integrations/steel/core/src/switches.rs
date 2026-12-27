@@ -14,6 +14,7 @@ use ngine_core::device::{
 use serde::Deserialize;
 
 use crate::boards;
+pub(crate) mod preview;
 use crate::packet::Packet;
 use crate::settings::{self, Adjustable, Reading, Values, Wire};
 
@@ -175,7 +176,13 @@ impl Magnetic {
 }
 
 impl Adjustable for Magnetic {
+    fn apex_pid(&self) -> Option<u16> {
+        matches!(self.pid, 0x1628 | 0x1642).then_some(self.pid)
+    }
     fn describe(&self, reading: &Reading) -> Settings {
+        if let Some(metadata) = &reading.apex {
+            return preview::describe(reading, metadata);
+        }
         let known = &reading.values;
         let travel = |setting, initial| {
             let value = known.number(setting).unwrap_or(initial);
@@ -197,7 +204,19 @@ impl Adjustable for Magnetic {
         settings
     }
 
+    fn reshape(&self, changed: Setting, draft: Settings) -> Settings {
+        if self.apex_pid().is_some() && draft.profiles.is_some() {
+            return preview::reshape(changed, draft);
+        }
+        draft
+    }
+
     fn read(&self, wire: &mut dyn Wire) -> Result<Reading, Error> {
+        if let Some(pid) = self.apex_pid()
+            && wire.apex_channel(pid)
+        {
+            return preview::load(wire, pid, 1);
+        }
         let Some(code) = self.codes.battery else {
             return Ok(Reading::default());
         };

@@ -272,7 +272,7 @@ impl Scene {
 
 /// Wszystkie rozmowy w tej samej wersji.
 pub fn scenes(who: &Person) -> Vec<Scene> {
-    vec![
+    let mut list = vec![
         logitech(who),
         unknown(who),
         unknown_with_numbers(who),
@@ -289,7 +289,228 @@ pub fn scenes(who: &Person) -> Vec<Scene> {
         glorious(who),
         missing_lookup(who, false),
         missing_lookup(who, true),
-    ]
+    ];
+    // Synthetic profile payloads. Both the pcap import and the final text
+    // renderer must remove the complete body even after broad consent.
+    type Example<'a> = (&'a str, (u16, u16), u16, Act, &'a [u8]);
+    let protected: &[Example<'_>] = &[
+        (
+            "MSI Mystic Light 761",
+            (0x0db0, 0x0076),
+            0xff00,
+            Act::SetFeature,
+            &[0x51, 0x09, 0x00, 0x01, 0x00, 0x00, 0xf0],
+        ),
+        (
+            "Cooler Master keyboard",
+            (0x2516, 0x0069),
+            0xff00,
+            Act::Write,
+            &[0x00, 0x56, 0x83, 0x01, 0x00],
+        ),
+        (
+            "Roccat XP Air",
+            (0x1e7d, 0x2cb2),
+            0xff03,
+            Act::SetFeature,
+            &[0x06, 0x00, 0x46, 0x06, 0x19],
+        ),
+        (
+            "Roccat wireless and audio",
+            (0x1e7d, 0x3a34),
+            0xff00,
+            Act::Write,
+            &[0x8a, 0x07, 0x06],
+        ),
+        (
+            "Razer audio bridge",
+            (0x1532, 0x0550),
+            0xff00,
+            Act::Write,
+            &[0x02, 0x80, 0x08, 0x00, 0x00, 0x50, 0x41, 0x08],
+        ),
+        (
+            "Logitech headset",
+            (0x046d, 0x0a1f),
+            0xff00,
+            Act::Write,
+            &[0x00, 0x80],
+        ),
+        (
+            "Logitech Centurion",
+            (0x046d, 0x0b2e),
+            0xffa0,
+            Act::Write,
+            &[0x01, 0x01, 0x01, 0x04],
+        ),
+        (
+            "Pulsar Pro profiles",
+            (0x3710, 0x5405),
+            0xff00,
+            Act::Write,
+            &[0x01, 0x01],
+        ),
+        (
+            "AULA F99 receiver",
+            (0x3554, 0xfa09),
+            0xff02,
+            Act::Write,
+            &[0x13, 0x11],
+        ),
+        (
+            "Attack Shark keyboard",
+            (0x3151, 0x502d),
+            0xffff,
+            Act::SetFeature,
+            &[0, 0x13],
+        ),
+        (
+            "Glorious keyboard profiles",
+            (0x320f, 0x5045),
+            0xff01,
+            Act::SetFeature,
+            &[7, 0x05],
+        ),
+        (
+            "Apex Pro profile",
+            (0x1038, 0x1628),
+            0xffc0,
+            Act::SetFeature,
+            &[0, 0x83, 1],
+        ),
+        (
+            "AJAZZ AK820 EVision",
+            (0x320f, 0x505b),
+            0xff1c,
+            Act::Write,
+            &[4, 0xfe, 0, 6, 29],
+        ),
+        (
+            "GearHub profiles",
+            (0x3151, 0x4026),
+            0xff00,
+            Act::SetFeature,
+            &[0x01, 0x8f],
+        ),
+        (
+            "Glorious Model I",
+            (0x22d4, 0x1503),
+            0xff00,
+            Act::SetFeature,
+            &[0xa0, 0x01],
+        ),
+        (
+            "Glorious radio",
+            (0x258a, 0x2011),
+            0xff00,
+            Act::SetFeature,
+            &[0x00, 0x01],
+        ),
+        (
+            "8BitDo Retro",
+            (0x2dc8, 0x5206),
+            0xff00,
+            Act::SetFeature,
+            &[0x01, 0x01],
+        ),
+        (
+            "A4Tech Bloody",
+            (0x09da, 0xfa38),
+            0xff00,
+            Act::SetFeature,
+            &[0x01, 0x01],
+        ),
+        (
+            "HECATE profile",
+            (0x320f, 0x706b),
+            0xff1c,
+            Act::SetFeature,
+            &[0x01, 0x06],
+        ),
+        (
+            "Holtek mouse profiles",
+            (0x04d9, 0xfc7a),
+            0xff00,
+            Act::SetFeature,
+            &[0x01, 0x01],
+        ),
+        (
+            "Endgame OT",
+            (0x3367, 0x1903),
+            0xffa1,
+            Act::SetFeature,
+            &[0x00, 0x01],
+        ),
+        (
+            "Corsair channels",
+            (0x1b1c, 0x2b1b),
+            0xff42,
+            Act::Write,
+            &[0x00, 0x01, 0x01, 0x01, 0x07, 0x00],
+        ),
+        (
+            "Corsair channels",
+            (0x1b1c, 0x2b42),
+            0xff42,
+            Act::Write,
+            &[0x00, 0x01, 0x01, 0x01, 0x07, 0x00],
+        ),
+        (
+            "Corsair channels",
+            (0x1b1c, 0x2b43),
+            0xff42,
+            Act::Write,
+            &[0x00, 0x01, 0x01, 0x01, 0x07, 0x00],
+        ),
+        (
+            "Corsair channels",
+            (0x1b1c, 0x2b1c),
+            0xff42,
+            Act::Write,
+            &[0x00, 0x01, 0x01, 0x01, 0x07, 0x00],
+        ),
+        (
+            "Corsair channels",
+            (0x1b1c, 0x2b31),
+            0xff42,
+            Act::Write,
+            &[0x00, 0x01, 0x01, 0x01, 0x07, 0x00],
+        ),
+        (
+            "Endgame EL1",
+            (0x3367, 0x1988),
+            0xff01,
+            Act::SetFeature,
+            &[0xa0, 1],
+        ),
+        (
+            "Endgame other",
+            (0x3367, 0x9999),
+            0xff01,
+            Act::SetFeature,
+            &[0xa0, 0x01],
+        ),
+    ];
+    for &(name, model, page, act, header) in protected {
+        let id = header[0];
+        let size = if model == (0x3367, 0x1988) { 128 } else { 65 };
+        let usage = match model {
+            (0x3554, 0xfa09) | (0x3151, 0x502d) => 2,
+            (0x320f, 0x505b) => 0x92,
+            _ => 1,
+        };
+        let shape = vec![hid(&[vendor(page, usage, id, (size - 1) as u8)])];
+        let mut scene = Scene::new(name, model, shape, who);
+        let mut data = header.to_vec();
+        if model == (0x3367, 0x1988) {
+            data.resize(72, 0);
+        }
+        data.extend_from_slice(&who.bytes[..10]);
+        scene.add(1000 * MS, 0, act, &padded(&data, size));
+        scene.forbidden.push(who.bytes[..3].to_vec());
+        list.push(scene.done());
+    }
+    list
 }
 
 /// Dwa pytania do funkcji głównej mają ten sam znak programu. Odpowiedź

@@ -1,7 +1,10 @@
 //! Przełączniki i regulacja jasności o różnych adresach zależnie od połączenia.
 //! Każdy zapis wymaga wcześniejszego odczytu tego samego pola.
 use super::{Fault, Opcode, Reply, Session, confirm, optional};
-use ngine_core::device::{Error, Input, Setting, Settings, Unit};
+use ngine_core::{
+    device::{Choice, Error, Input, LightZone, Setting, Settings, Unit},
+    t,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Field {
@@ -27,6 +30,30 @@ pub(super) fn fields(pid: u16, bank: u8) -> Vec<Field> {
         })
     };
     match pid {
+        0x011f => add(GameIndicator, 255, (3, 0), &[1, 8]),
+        0x020d => {
+            let zone = LightZone::Extra(1);
+            add(Brightness, 255, (3, 3), &[1, 5]);
+            add(ZonePower(zone), 255, (3, 0), &[1, 5]);
+            add(ZoneColour(zone), 255, (3, 1), &[1, 5]);
+            add(ZoneEffect(zone), 255, (3, 2), &[1, 5]);
+        }
+        0x004d => {
+            add(Brightness, 255, (3, 3), &[1, 4]);
+            add(ZoneBrightness(LightZone::Wheel), 255, (3, 3), &[1, 1]);
+            for (zone, selector) in [
+                (LightZone::Logo, &[1, 4][..]),
+                (LightZone::Wheel, &[1, 1][..]),
+            ] {
+                add(ZonePower(zone), 255, (3, 0), selector);
+                add(ZoneColour(zone), 255, (3, 1), selector);
+                add(ZoneEffect(zone), 255, (3, 2), selector);
+            }
+        }
+        0x0032 | 0x0033 => {
+            add(ZonePower(LightZone::Wheel), 255, (3, 0), &[1, 1]);
+            add(ZoneBrightness(LightZone::Wheel), 255, (3, 3), &[1, 1]);
+        }
         0x00cf => add(AutomaticPairing, 31, (0, 0x55), &[]),
         0x0111 | 0x0113 | 0x0201 => {
             add(Brightness, 255, (3, 3), &[1, 5]);
@@ -94,10 +121,11 @@ pub(super) struct Value {
 
 impl Field {
     fn read(self, session: &mut Session) -> Reply<Value> {
-        let mut query = [0; 4];
+        let mut query = [0; 5];
         let count = self.selector.len();
         query[..count].copy_from_slice(self.selector);
         let len = match self.setting {
+            Setting::ZoneColour(_) => 5,
             Setting::SwitchGaming => 4,
             Setting::SmartDimming => 3,
             _ => count + 1,
@@ -113,7 +141,20 @@ impl Field {
             level: 0,
         };
         match self.setting {
-            Setting::Brightness => {}
+            Setting::Brightness | Setting::ZoneBrightness(_) => {}
+            Setting::ZoneColour(_) => {
+                value.raw = match reply[2..5] {
+                    [0, 255, 0] => 1,
+                    [0, 0, 255] => 2,
+                    [0, 255, 255] => 3,
+                    _ => return Err(Fault::Refused),
+                };
+            }
+            Setting::ZoneEffect(_) => {
+                if !matches!(value.raw, 0 | 2) {
+                    return Err(Fault::Refused);
+                }
+            }
             Setting::SwitchGaming => {
                 value.raw = match reply[..4] {
                     [0, 20, 0, 40] => 1,
@@ -148,7 +189,20 @@ impl Value {
                 Input::range(u32::from(2 - self.level) * 25, 0..=50, 25, Unit::Percent),
             );
         }
-        let input = if key == Setting::Brightness {
+        let input = if matches!(key, Setting::ZoneColour(_)) {
+            Input::choice(
+                self.raw.into(),
+                &Choice::list(&[(1, "#00FF00"), (2, "#0000FF"), (3, "#00FFFF")]),
+            )
+        } else if matches!(key, Setting::ZoneEffect(_)) {
+            Input::choice(
+                self.raw.into(),
+                &Choice::list(&[
+                    (0, t!("device.light.static")),
+                    (2, t!("device.light.breathing")),
+                ]),
+            )
+        } else if matches!(key, Setting::Brightness | Setting::ZoneBrightness(_)) {
             Input::range(
                 (u32::from(self.raw) * 100 + 127) / 255,
                 0..=100,
@@ -172,7 +226,11 @@ impl Value {
         if !changed(key) {
             return;
         }
-        if key == Setting::Brightness {
+        if matches!(key, Setting::ZoneColour(_) | Setting::ZoneEffect(_)) {
+            if let Some(n) = after.number(key).and_then(|n| u8::try_from(n).ok()) {
+                self.raw = n;
+            }
+        } else if matches!(key, Setting::Brightness | Setting::ZoneBrightness(_)) {
             if let Some(n @ 0..=100) = after.number(key) {
                 self.raw = ((n * 255 + 50) / 100) as u8;
             }
@@ -189,6 +247,13 @@ impl Value {
                 [1, 20, 25, 40]
             }),
             Setting::SmartDimming => bytes.extend([self.raw, self.level]),
+            Setting::ZoneColour(_) => bytes.extend(match self.raw {
+                1 => [0, 255, 0],
+                2 => [0, 0, 255],
+                3 => [0, 255, 255],
+                _ => return Err(Fault::Refused),
+            }),
+            Setting::ZoneEffect(_) if !matches!(self.raw, 0 | 2) => return Err(Fault::Refused),
             _ => bytes.push(self.raw),
         }
         session.set(self.field.tx, self.field.opcode, &bytes)?;

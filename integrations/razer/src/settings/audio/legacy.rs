@@ -12,7 +12,7 @@ pub(super) enum Mode {
 impl Mode {
     pub fn for_pid(pid: u16) -> Option<Self> {
         let (zone, len) = match pid {
-            0x051a | 0x051c | 0x051e | 0x051f | 0x0528 => return Some(Self::Avnera),
+            0x051a | 0x051c | 0x051e | 0x0528 | 0x0536 => return Some(Self::Avnera),
             0x0520 => return Some(Self::Tournament),
             0x0521 => (Some(4), 37),
             0x0526 => (None, 37),
@@ -24,21 +24,15 @@ impl Mode {
         Some(Self::Kraken { zone, len })
     }
     pub fn open(self, pid: u16, id: &str) -> Result<Device, Error> {
-        let number = if matches!(pid, 0x051a | 0x051c | 0x0520) {
+        let number = if matches!(pid, 0x051a | 0x051c | 0x0520 | 0x0536) {
             5
         } else {
             3
         };
         let mut bytes = 64;
         let device = endpoint(pid, id, |i| {
-            if pid == 0x051f {
-                #[cfg(windows)]
-                return matches!(
-                    i.path().to_str().ok().and_then(hid::feature_length),
-                    Some(64 | 65)
-                );
-                #[cfg(not(windows))]
-                return i.usage_page() >= 0xff00;
+            if pid == 0x0536 {
+                return i.interface_number() == 5 && i.usage_page() == 0xff00 && i.usage() == 1;
             }
             i.interface_number() == number
                 && (self == Self::Avnera || (i.usage_page(), i.usage()) == (12, 1))
@@ -48,7 +42,7 @@ impl Mode {
             let infos = hid::instance_collections(0x1532, pid, id)?;
             let mut candidates = infos
                 .iter()
-                .filter(|i| pid == 0x051f || i.interface_number() == number)
+                .filter(|i| i.interface_number() == number)
                 .filter_map(|i| i.path().to_str().ok().and_then(hid::feature_length))
                 .filter(|n| matches!(n, 64 | 65));
             bytes = candidates.next().ok_or(Error::Unavailable)?;
@@ -57,7 +51,7 @@ impl Mode {
             }
         }
         #[cfg(not(windows))]
-        if pid == 0x051f {
+        if pid == 0x0536 {
             let mut descriptor = [0; 4096];
             let n = device
                 .get_report_descriptor(&mut descriptor)
@@ -123,16 +117,17 @@ impl Device {
         if self.mode != Mode::Avnera {
             return Ok(None);
         }
-        if self.pid != 0x051f {
+        if self.pid != 0x0536 {
             self.online()?;
         }
         let data = self.avnera(&[253, 4, 18, 241, 2, 5], &[254, 18, 4, 31, 8, 5])?;
+        if self.pid == 0x0536 {
+            return barracuda_level(&data).map(Some);
+        }
         if data[5] > 100 {
             return Err(Error::UnexpectedReply);
         }
-        if self.pid != 0x051f {
-            self.online()?;
-        }
+        self.online()?;
         Ok(Some(Battery {
             percent: data[5],
             charging: Some(data[0] == 5 || data[2] & 8 != 0),
@@ -184,7 +179,7 @@ impl Device {
                 )
             }
             Mode::Avnera => {
-                if self.pid == 0x051f {
+                if self.pid == 0x0536 {
                     return Ok(with_battery(s, self.battery()?.ok_or(Error::Unavailable)?));
                 }
                 if let Ok(Some(b)) = self.battery() {
@@ -267,7 +262,7 @@ impl Device {
     }
     pub fn change(&self, s: &Settings, key: Setting) -> Result<(), Error> {
         use Setting::*;
-        if self.pid == 0x051f {
+        if self.pid == 0x0536 {
             return Err(Error::OtherModel);
         }
         let haptics = || s.is_on(Haptics).map(u8::from).ok_or(Error::UnexpectedReply);
@@ -326,6 +321,30 @@ impl Device {
         }
         Ok(())
     }
+}
+
+fn barracuda_level(payload: &[u8; 64]) -> Result<Battery, Error> {
+    if payload[3..5] == [0, 0] {
+        return Err(Error::Asleep);
+    }
+    // The percentage field is not valid while this radio reports charging.
+    if payload[2] == 9 || payload[5] > 100 {
+        return Err(Error::Unavailable);
+    }
+    Ok(Battery {
+        percent: payload[5],
+        charging: Some(false),
+    })
+}
+
+#[test]
+fn original_barracuda_distinguishes_empty_from_off_and_charging() {
+    let mut packet = [0; 64];
+    assert_eq!(barracuda_level(&packet), Err(Error::Asleep));
+    packet[3..5].copy_from_slice(&3700u16.to_be_bytes());
+    assert_eq!(barracuda_level(&packet).unwrap().percent, 0);
+    packet[2] = 9;
+    assert_eq!(barracuda_level(&packet), Err(Error::Unavailable));
 }
 
 fn side_limit(pid: u16) -> u8 {

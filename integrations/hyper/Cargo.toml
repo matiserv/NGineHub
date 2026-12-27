@@ -8,10 +8,7 @@ description = "Lekki panel sterowania urządzeniami HyperX"
 [dependencies]
 ngine-ui.workspace = true
 ngine-core.workspace = true
-anyhow = "1"
 async-channel.workspace = true
-gpui.workspace = true
-tray-icon.workspace = true
 windows-core = "0.62"
 windows = { version = "0.62", features = [
     "Win32_Foundation",

@@ -72,10 +72,15 @@ pub(crate) fn exchange<R: DeserializeOwned>(
     request: &impl Serialize,
     limit: usize,
 ) -> io::Result<R> {
+    let end = Instant::now() + TIMEOUT;
     let mut pipe = Pipe::connect_by_path_with_wait_mode(path, ConnectWaitMode::Timeout(TIMEOUT))?;
     prepare(&pipe)?;
     send(&mut pipe, request, limit)?;
-    let bytes = receive(&mut pipe, limit, TIMEOUT)?;
+    let bytes = receive(
+        &mut pipe,
+        limit,
+        end.saturating_duration_since(Instant::now()),
+    )?;
     let _ = pipe.write_all(b"\n");
     pipe.assume_flushed();
     Ok(serde_json::from_slice(&bytes)?)

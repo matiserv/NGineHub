@@ -1,11 +1,87 @@
+//! Konwersja między starym formatem makr sterownika a wspólną biblioteką.
 use crate::capture::Goal;
 use crate::panel::Panel;
-use crate::widgets::*;
-use gpui::{AnyElement, AnyView, IntoElement, ParentElement, Styled};
-use gpui::{InteractiveElement, SharedString, StatefulInteractiveElement, div, px, rgb};
 use ngine_core::bindings::{self, Macro as Item, Playback, Step as Event};
-use steelngine_core::config::{Action, Config, Macro, Shortcut, Step};
-use steelngine_core::keys::vk_name;
+pub use ngine_ui::audio_tools::macros::page;
+use ngine_ui::audio_tools::macros::{Host, MacroLibrary, Shortcut as Binding, Trigger};
+use ngine_ui::panel::Context;
+use steelngine_core::config::{Action, Config, Macro, Step};
+
+impl Host for Panel {
+    type Action = Action;
+    fn library(&self) -> &MacroLibrary {
+        &self.library
+    }
+    fn items(&self) -> Vec<Item> {
+        self.config.macros.iter().map(read).collect()
+    }
+    fn save(&mut self, items: Vec<Item>, cx: &mut Context<Self>) {
+        self.edit(cx, |c| save(c, items));
+    }
+    fn shortcuts_only(&self) -> bool {
+        self.is_audio()
+    }
+    fn triggers(&self) -> Vec<Trigger> {
+        self.config
+            .macros
+            .iter()
+            .map(|m| Trigger {
+                id: m.id,
+                name: m.name.clone(),
+                on: m.on,
+                trigger: m.trigger,
+                modifiers: m.modifiers,
+                conflict: self.state.macro_errors.contains(&m.name),
+            })
+            .collect()
+    }
+    fn edit_trigger(&mut self, id: u32, cx: &mut Context<Self>, change: impl FnOnce(&mut Trigger)) {
+        self.edit(cx, |c| {
+            if let Some(item) = c.macros.iter_mut().find(|m| m.id == id) {
+                let mut trigger = Trigger {
+                    id,
+                    name: item.name.clone(),
+                    on: item.on,
+                    trigger: item.trigger,
+                    modifiers: item.modifiers,
+                    conflict: false,
+                };
+                change(&mut trigger);
+                item.on = trigger.on;
+                item.trigger = trigger.trigger;
+                item.modifiers = trigger.modifiers;
+            }
+        });
+    }
+    fn shortcuts(&self) -> Vec<Binding<Self::Action>> {
+        Action::ALL
+            .into_iter()
+            .filter(|(action, _)| (*action == Action::NextPage) != self.is_audio())
+            .map(|(action, name)| {
+                let known = self.config.shortcuts.iter().find(|s| s.action == action);
+                Binding {
+                    action,
+                    name: ngine_core::i18n::label(name),
+                    key: known.map(|s| (s.key, [s.ctrl, s.alt, s.shift])),
+                    waiting: self
+                        .capture
+                        .as_ref()
+                        .is_some_and(|c| c.goal == Goal::Shortcut(action)),
+                    taken: self.state.macro_errors.iter().any(|error| error == name),
+                    note: (action == Action::PushToTalk)
+                        .then(|| ngine_core::t!("steel.macro.talk")),
+                }
+            })
+            .collect()
+    }
+    fn capture_shortcut(&mut self, action: Action, cx: &mut Context<Self>) {
+        self.capture(Goal::Shortcut(action), cx);
+    }
+    fn clear_shortcut(&mut self, action: Action, cx: &mut Context<Self>) {
+        self.capture = None;
+        self.edit(cx, |c| c.shortcuts.retain(|s| s.action != action));
+    }
+}
 
 fn read(m: &Macro) -> Item {
     Item {
@@ -44,24 +120,6 @@ fn save(config: &mut Config, items: Vec<Item>) {
         .collect();
 }
 
-fn library(panel: &Panel, cx: &mut Cx) -> AnyView {
-    panel
-        .library
-        .get_or_init(|| {
-            let weak = cx.weak_entity();
-            let items = panel.config.macros.iter().map(read).collect();
-            ngine_ui::bindings::macro_library(
-                ngine_ui::bindings::Library::Once,
-                items,
-                move |items, cx| {
-                    let _ = weak.update(cx, |p, cx| p.edit(cx, |config| save(config, items)));
-                },
-                cx,
-            )
-        })
-        .clone()
-}
-
 pub(crate) fn normalize(config: &mut Config) {
     let mut ids = std::collections::BTreeSet::new();
     let mut next = 1;
@@ -75,170 +133,18 @@ pub(crate) fn normalize(config: &mut Config) {
     }
 }
 
-pub fn page(panel: &Panel, cx: &mut Cx) -> AnyElement {
-    if panel.is_audio() {
-        return shortcuts(panel, cx).into_any_element();
-    }
-    let mut page = column().gap_3().child(library(panel, cx));
-    if !panel.config.macros.is_empty() {
-        let mut triggers = card(ngine_core::t!("steel.macro.trigger"));
-        for (n, item) in panel.config.macros.iter().enumerate() {
-            let mut line = row()
-                .gap_2()
-                .flex_wrap()
-                .child(div().min_w_0().flex_1().child(item.name.clone()));
-            for (i, key) in ["Ctrl", "Alt", "Shift"].into_iter().enumerate() {
-                line = line.child(tile(
-                    format!("modifier-{n}-{i}"),
-                    key,
-                    item.modifiers[i],
-                    cx,
-                    move |p, cx| {
-                        p.edit(cx, |c| {
-                            if let Some(m) = c.macros.get_mut(n) {
-                                m.modifiers[i] = !m.modifiers[i];
-                            }
-                        })
-                    },
-                ));
-            }
-            line = line.child(toggle(
-                format!("macro-on-{n}"),
-                item.on,
-                cx,
-                move |p, cx| {
-                    p.edit(cx, |c| {
-                        if let Some(m) = c.macros.get_mut(n) {
-                            m.on = !m.on;
-                        }
-                    })
-                },
-            ));
-            triggers = triggers
-                .child(line)
-                .child(ngine_ui::bindings::trigger_picker(
-                    &format!("trigger-{n}"),
-                    item.trigger,
-                    panel,
-                    cx,
-                    move |p, vk, cx| {
-                        p.edit(cx, |c| {
-                            if let Some(m) = c.macros.get_mut(n) {
-                                m.trigger = vk;
-                            }
-                        });
-                    },
-                ));
-            if panel.state.macro_errors.contains(&item.name) {
-                triggers = triggers.child(warning(ngine_core::t!("steel.macro.occupied")));
-            }
-        }
-        page = page.child(triggers);
-    }
-    page.child(shortcuts(panel, cx)).into_any_element()
-}
-
-fn shortcut_name(shortcut: &Shortcut) -> String {
-    let mut name = String::new();
-    for (on, key) in [
-        (shortcut.ctrl, ngine_core::t!("steel.macro.ctrl")),
-        (shortcut.alt, "Alt + "),
-        (shortcut.shift, ngine_core::t!("steel.macro.shift")),
-    ] {
-        if on {
-            name += key;
-        }
-    }
-    name + &match shortcut.key {
-        0x05 => ngine_core::t!("steel.macro.back").into(),
-        0x06 => ngine_core::t!("steel.macro.forward").into(),
-        key => vk_name(key),
-    }
-}
-
-fn shortcuts(panel: &Panel, cx: &mut Cx) -> impl IntoElement + use<> {
-    let rows: Vec<_> = Action::ALL
-        .iter()
-        .filter(|(action, _)| (*action == Action::NextPage) != panel.is_audio())
-        .enumerate()
-        .map(|(n, (action, name))| {
-            let action = *action;
-            let known = panel.config.shortcuts.iter().find(|s| s.action == action);
-            let goal = Goal::Shortcut(action);
-            let waiting = panel.capture.as_ref().is_some_and(|c| c.goal == goal);
-            let taken = panel.state.macro_errors.iter().any(|error| error == name);
-            let text: SharedString = match known {
-                _ if waiting => ngine_core::t!("steel.macro.press").into(),
-                Some(shortcut) => shortcut_name(shortcut).into(),
-                None => ngine_core::t!("steel.macro.unset").into(),
-            };
-            let ink = match known {
-                _ if waiting => ACCENT,
-                Some(_) => TEXT,
-                None => TEXT_FAINT,
-            };
-            let note = match action {
-                Action::PushToTalk => {
-                    ngine_core::t!("steel.macro.talk")
-                }
-                _ => "",
-            };
-            row()
-                .justify_between()
-                .gap_4()
-                .child(
-                    column()
-                        .min_w_0()
-                        .child(ngine_core::i18n::label(name))
-                        .children((!note.is_empty()).then(|| hint(note)))
-                        .children(taken.then(|| warning(ngine_core::t!("steel.macro.taken")))),
-                )
-                .child(
-                    row()
-                        .flex_none()
-                        .gap_1()
-                        .child(
-                            choice_style(row().id(("shortcut", n)), waiting)
-                                .justify_center()
-                                .min_w(px(190.0))
-                                .h(px(32.0))
-                                .px_3()
-                                .font_family(DISPLAY)
-                                .text_color(rgb(ink))
-                                .on_click(cx.listener(move |panel, _, _, cx| {
-                                    panel.capture(goal, cx);
-                                }))
-                                .child(text),
-                        )
-                        .child(icon_button(
-                            format!("shortcut-clear-{n}"),
-                            Icon::Close,
-                            ngine_core::t!("steel.macro.clear"),
-                            known.is_some(),
-                            cx,
-                            move |panel, cx| {
-                                panel.capture = None;
-                                panel.edit(cx, |c| c.shortcuts.retain(|s| s.action != action));
-                            },
-                        )),
-                )
-        })
-        .collect();
-    card(ngine_core::t!("steel.macro.shortcuts"))
-        .child(hint(ngine_core::t!("steel.macro.choose")))
-        .children(rows)
-}
-
 #[test]
 fn legacy_triggers_survive_a_deletion_and_a_rename() {
-    let mut config = Config::default();
-    config.macros = [0x71, 0x72]
-        .map(|trigger| Macro {
-            trigger,
-            on: true,
-            ..Default::default()
-        })
-        .to_vec();
+    let mut config = Config {
+        macros: [0x71, 0x72]
+            .map(|trigger| Macro {
+                trigger,
+                on: true,
+                ..Default::default()
+            })
+            .to_vec(),
+        ..Default::default()
+    };
     normalize(&mut config);
     let mut second = read(&config.macros[1]);
     second.name = "renamed".into();

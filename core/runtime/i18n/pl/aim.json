@@ -1,4 +1,20 @@
 {
-  "aim.summary": "Myszy Lamzu, Pulsar, Endgame Gear, Glorious, VXE i Zaopin bez programów producenta: poziomy DPI, odpytywanie, wysokość odcięcia, przyciski i bateria. Ustawienia zostają w pamięci myszy.",
-  "aim.notice.motion_sync": "Gdy ustawisz 8000 Hz, mysz wyłączy funkcję Motion Sync."
+  "aim.summary": "Ustaw DPI, odpytywanie, przyciski i podświetlenie lub sprawdź baterię myszy. Dostępne opcje zależą od modelu i połączenia.",
+  "aim.notice.motion_sync": "Gdy ustawisz 8000 Hz, mysz wyłączy funkcję Motion Sync.",
+  "aim.off": "Wył.",
+  "aim.on": "Wł.",
+  "aim.force_off": "Wymuś wyłączenie",
+  "aim.profile": "Profil",
+  "aim.angle": "Kąt czujnika",
+  "aim.performance": "Tryb wydajności",
+  "aim.downshift": "Obniżanie CPI",
+  "aim.indicator": "Dioda odbiornika {}",
+  "aim.default": "Domyślnie",
+  "aim.medium_time": "Średni czas",
+  "aim.short_time": "Krótki czas",
+  "aim.low": "Nisko",
+  "aim.medium": "Średnio",
+  "aim.high": "Wysoko",
+  "aim.notice.write_only": "Mysz zgłasza tylko stan baterii. Panel pamięta wysłane wartości do rozłączenia, zaczynając od profilu 1. Zmiana DPI nadpisuje całą tabelę poziomów.",
+  "aim.charging": "Ładowanie"
 }

@@ -1,4 +1,20 @@
 {
-  "aim.summary": "Lamzu, Pulsar, Endgame Gear, Glorious, VXE and Zaopin mice without the vendor apps: DPI stages, polling rate, lift-off distance, buttons and battery. Settings stay in the mouse memory.",
-  "aim.notice.motion_sync": "Choosing 8000 Hz turns off Motion Sync in the mouse."
+  "aim.summary": "Set DPI, polling, buttons and lighting, or check your mouse battery. Features depend on the model and connection.",
+  "aim.notice.motion_sync": "Choosing 8000 Hz turns off Motion Sync in the mouse.",
+  "aim.off": "Off",
+  "aim.on": "On",
+  "aim.force_off": "Force off",
+  "aim.profile": "Profile",
+  "aim.angle": "Sensor angle",
+  "aim.performance": "Performance mode",
+  "aim.downshift": "CPI downshift",
+  "aim.indicator": "Receiver LED {}",
+  "aim.default": "Default",
+  "aim.medium_time": "Medium timer",
+  "aim.short_time": "Short timer",
+  "aim.low": "Low",
+  "aim.medium": "Medium",
+  "aim.high": "High",
+  "aim.notice.write_only": "Only the battery level is read back. The panel remembers values sent during this connection, starting with profile 1. Editing DPI overwrites the entire stage table.",
+  "aim.charging": "Charging"
 }

@@ -72,7 +72,7 @@ Pobierz archiwum dla swojej dystrybucji oraz `SHA256SUMS.txt`. Sprawdź [wymagan
 
 ```sh
 tar -xzf NGineHub-linux-debian13-x64.tar.gz
-cd NGineHub-0.4.2-linux-debian13-x64
+cd NGineHub-0.4.3-linux-debian13-x64
 ./nginehub
 ```
 
@@ -80,7 +80,7 @@ Wersja eksperymentalna zawiera [12 paneli integracji](docs/linux.md#devices-and-
 
 ## Sprzęt
 
-Wersja 0.4.2 obejmuje 1568 pozycji w katalogu Windows. [Porównanie z wersją 0.4.1](docs/v0.4.2.md) zawiera zakres funkcji według modelu i połączenia. Osiem pozycji ma wcześniejsze potwierdzenie sprzętowe. Nowe sterowniki sprawdzono na symulowanych raportach.
+Wersja 0.4.3 obejmuje 1693 nazwy w katalogu Windows. Siedem ma wcześniejsze potwierdzenie sprzętowe. [Porównanie z wersją 0.4.2](docs/v0.4.3.md) rozdziela nowe modele, dodatkowe funkcje i ograniczenia połączeń. Nowe sterowniki sprawdzono na symulowanych raportach.
 
 Dalsza część poradnika dotyczy Windows. Wybierz urządzenie w bocznym menu. Jeśli podłączysz kilka urządzeń tej samej marki, możesz przełączać się między nimi. Każdą z 19 integracji możesz też uruchomić osobno. W tabeli znajdziesz opisy obsługiwanych modeli i ograniczeń.
 
@@ -174,15 +174,15 @@ W menu po lewej wybierz **Makra**, mysz lub klawiaturę i profil. Kliknij **Nowe
 
 W Windows wybierz makro w ustawieniach przycisków urządzenia, włącz przypisania i kliknij **Zastosuj**. Wspólny profil działa na komputerze, gdy jest uruchomiony NGineHub lub integracja. Makra nie trafiają do pamięci urządzenia. Aby edytować dotychczasowe przypisania LogiNGine (także dla kierownic) lub skróty SteelNGine, w dziale **Makra** wybierz nazwę integracji. Obie korzystają z tego samego edytora i zachowują własne pliki ustawień. Wersja testowa na Linuksa pozwala edytować i eksportować profile do JSON.
 
-## Strefy RGB
+## Strefy i wyjścia RGB
 
-W **Ustawieniach → Wyjścia RGB** wybierz urządzenie i port. Ustaw długość łańcucha, liczbę aktywnych diod, kierunek i kolejność kolorów. Na porcie o stałej długości pozostałe diody gasną, a następny kanał zachowuje swoją pozycję. Zobacz [ustawienia ARGB](docs/argb-outputs.md) i [dobór sterownika](docs/rgb-ownership.md).
+W **Ustawieniach → Strefy i wyjścia RGB** wybierz urządzenie i port. Ustaw długość łańcucha, liczbę aktywnych diod, kierunek i kolejność kolorów. Na porcie o stałej długości pozostałe diody gasną, a następny kanał zachowuje swoją pozycję. Zobacz [ustawienia ARGB](docs/argb-outputs.md) i [dobór sterownika](docs/rgb-ownership.md).
 
 Kliknij miniaturę obok nazwy urządzenia, żeby powiększyć podgląd. Modele bez własnego rysunku korzystają z grafiki danego typu sprzętu. W Windows [pierwsza K55 RGB](docs/review-corsair.md#live-colors) ma trzy strefy. Kliknięcie klawisza zmienia kolor całej jego strefy.
 
-W **Ustawieniach → Strefy RGB** wyłącz nieużywane wyjścia podświetlenia. Każdy przełącznik dotyczy jednego urządzenia. Wyłączona strefa znika z rysunku i gaśnie w efektach lokalnych oraz we Wspólnym RGB. Po ponownym włączeniu zachowuje numer kanału i pomalowane kolory. **Przywróć domyślne** resetuje przełączniki dla wybranego urządzenia. Efektami w pamięci urządzenia steruje samo urządzenie.
+Przełącznikiem obok portu możesz wyłączyć nieużywaną strefę. Wyłączona strefa znika z rysunku i gaśnie w efektach lokalnych oraz we Wspólnym RGB. Po ponownym włączeniu zachowuje numer kanału i pomalowane kolory. **Przywróć domyślne strefy** resetuje przełączniki dla wybranego urządzenia. Efektami w pamięci urządzenia steruje samo urządzenie.
 
-W **Ustawienia → Wyjścia RGB** znajdź urządzenie po nazwie. Wybierz dla niego RGB, RBG, GRB, GBR, BRG lub BGR. Każda strefa może dziedziczyć kolejność z urządzenia lub mieć własną. Dwa egzemplarze tego samego modelu mają osobne ustawienia. Wyjścia OpenRGB pojawiają się po połączeniu z kontrolerem. W pozostałych integracjach otwórz raz panel urządzenia, żeby wczytać strefy.
+Dla urządzenia wybierz RGB, RBG, GRB, GBR, BRG lub BGR. Każda strefa może dziedziczyć kolejność z urządzenia lub mieć własną. Dwa egzemplarze tego samego modelu mają osobne ustawienia. Wyjścia OpenRGB pojawiają się po połączeniu z kontrolerem. W pozostałych integracjach otwórz raz panel urządzenia, żeby wczytać strefy.
 
 Przy regulowanych wyjściach ARGB wpisz liczbę diod obok każdego złącza i kliknij **Zastosuj długości**. Dla pustego złącza wpisz zero, jeśli kontroler na to pozwala. Stałe długości i automatyczne pomiary są tylko do odczytu. Razer Chroma Addressable RGB Controller obsługuje do 80 diod na kanał i 240 łącznie.
 
@@ -271,7 +271,9 @@ Każdy kontroler ma tę samą stronę co klawiatura SteelSeries: rysunek, wspól
 
 ## ScreenNGine i ekrany LCD oraz OLED
 
-Wybierz ekran, dodaj widżety i sprawdź układ na podglądzie. Każdy ekran ma oddzielne ustawienia. Możesz połączyć zegar, tytuł utworu, zdjęcia, GIF-y, filmy, kolor RGB oraz dane o obciążeniu, temperaturach, RAM i FPS. [Źródła danych](docs/screen-renderer.md) oraz dostępne funkcje zależą od systemu i [modelu wyświetlacza](docs/screen-devices.md). Zobacz także [OLED SteelSeries](docs/screen-oled.md).
+W hubie otwórz **Narzędzia → Ekrany**. W samodzielnym programie marki wybierz **Ekrany**. Wskaż wyświetlacz, dodaj widżety w zakładce **Układ** i rozmieść je na podglądzie. Włącz **Używaj ScreenNGine** i kliknij **Zastosuj**, aby wyświetlić wybraną stronę. Aby zakończyć sterowanie, wyłącz przełącznik i ponownie kliknij **Zastosuj**. Bez sprzętu możesz sprawdzić podgląd w przykładowych rozmiarach.
+
+Każdy ekran ma własny projekt. Na obsługiwanych urządzeniach SteelSeries edytor może wczytać dawne strony OLED z zachowaniem oryginału. Zobacz [obsługiwane modele i ograniczenia](docs/screen-devices.md), [formaty plików i źródła danych](docs/screen-renderer.md) oraz [import OLED i dostęp aplikacji](docs/screen-oled.md). Wysyłanie obrazu na sprzęt wymaga obecnie Windows i obsługiwanego interfejsu USB.
 
 W Windows zmiana języka Huba aktualizuje wbudowane napisy w podglądzie oraz na obsługiwanych klawiaturach i stacjach bazowych SteelSeries. Dotyczy to m.in. ChatMix, wskaźników czasu, komunikatów o braku muzyki lub obrazu i ostrzeżenia o niskim poziomie baterii. Jeśli zmienisz podpis ręcznie, pozostanie w Twojej wersji. Tytuły utworów, własne wiadomości i obrazy z OLED SDK zachowują oryginalną treść.
 
@@ -324,7 +326,7 @@ Po zakończeniu renderowania możesz na chwilę zmienić kolor biurka.
 | Tekst, pasek postępu lub rysunek na ekranie OLED SteelSeries | [SDK OLED v1](sdk/oled/README.md) · [Przykład w Pythonie](sdk/oled/demo.py) | `NGineHub-OLED-SDK.zip` |
 | Wskaźnik z gry we Wspólnym RGB lub własne klatki na klawiaturze i myszy w SteelNGine | [SDK Game RGB](sdk/game-rgb/README.md) · [Przykład w Pythonie](sdk/game-rgb/demo.py) | `NGineHub-Game-RGB-SDK.zip` |
 
-Przykłady OLED i Game RGB możesz sprawdzić bez sprzętu w Pythonie 3.11 lub nowszym, bez dodatkowych pakietów. Rozpakuj każde archiwum do osobnego folderu i uruchom w nim `python demo.py`. Aby zobaczyć efekt na urządzeniu, włącz **Treści aplikacji (OLED SDK)** dla wybranego ekranu lub wybierz **Gra** w **Studio RGB**. Game RGB wysyła zdarzenia przez lokalne HTTP. Lokalne API korzysta z HTTP i zdarzeń serwera (SSE). ChatMix, OLED i integracje zewnętrzne z programem wymieniają dane w formacie JSON Lines.
+Przykłady OLED i Game RGB możesz sprawdzić bez sprzętu w Pythonie 3.11 lub nowszym, bez dodatkowych pakietów. Rozpakuj każde archiwum do osobnego folderu i uruchom w nim `python demo.py`. Aby zobaczyć przykład OLED, otwórz **Narzędzia → Ekrany**, wybierz wyświetlacz i włącz **Używaj ScreenNGine**. W zakładce **Wyświetlanie** włącz **Treści aplikacji (OLED SDK)** i kliknij **Zastosuj**. Po migracji trzeba ponownie udzielić zgody dla każdego ekranu. Dla Game RGB wybierz **Gra** w **Studio RGB**. Game RGB wysyła zdarzenia przez lokalne HTTP. Lokalne API korzysta z HTTP i zdarzeń serwera (SSE). ChatMix, OLED i integracje zewnętrzne z programem wymieniają dane w formacie JSON Lines.
 
 <details>
 <summary><strong>Uruchomienie integracji zewnętrznej</strong></summary>

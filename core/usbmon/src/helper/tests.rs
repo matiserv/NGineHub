@@ -134,9 +134,23 @@ const WIDE: Limits = Limits {
 
 impl Bench {
     fn start(limits: Limits) -> Self {
+        Self::with_events(limits, 0)
+    }
+
+    fn with_events(limits: Limits, count: u64) -> Self {
         let sys = tempfile::tempdir().unwrap();
         plug(sys.path(), "1-2", 9, (1, 2), COMPOSITE);
-        let (source, kernel) = pipe();
+        let (source, mut kernel) = pipe();
+        // Queue one batch before the worker can reach the limit and close
+        // the reader. Fit the smallest Linux pipe (one page).
+        assert!(count <= 32);
+        for id in 0..count {
+            send(
+                &mut kernel,
+                event(b'C', transfer::INTERRUPT, 0x83, id),
+                &[4; 32],
+            );
+        }
         let mut recorder = recorder(sys.path(), source);
         let opening = self::recorder(sys.path(), pipe().0).opening().len();
         let ((control, closer), (output, writer)) = (pair(), pair());
@@ -268,25 +282,28 @@ fn unplugging_ends_an_idle_recording_and_earlier_events_survive() {
 
 #[test]
 fn both_limits_end_the_recording_with_the_collected_data() {
-    let mut bench = Bench::start(Limits {
-        time: Duration::from_millis(200),
-        ..WIDE
-    });
-    bench.send(1);
+    let mut bench = Bench::with_events(
+        Limits {
+            time: Duration::from_millis(200),
+            ..WIDE
+        },
+        1,
+    );
     let start = Instant::now();
     assert_eq!(bench.end().0, End::TimeLimit);
     assert!(start.elapsed() < Duration::from_secs(5));
     assert_eq!(bench.rest().0.len(), RECORD);
 
-    let mut bench = Bench::start(Limits {
-        bytes: 1000,
-        ..WIDE
-    });
-    for id in 0..50 {
-        bench.send(id);
-    }
+    let mut bench = Bench::with_events(
+        Limits {
+            bytes: 1000,
+            ..WIDE
+        },
+        20,
+    );
     assert_eq!(bench.end().0, End::SizeLimit);
     let (data, _) = bench.rest();
+    assert!(!data.is_empty());
     assert_eq!(data.len() % RECORD, 0);
 }
 

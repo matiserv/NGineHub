@@ -4,13 +4,15 @@
 mod actions;
 mod board;
 mod definition;
+mod feature;
+mod keychron;
 mod names;
+mod native;
+mod standard;
 
-use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use gpui::{App, AppContext};
 use ngine_core::{
     adapters::{HardwareSnapshot, UsbDescription},
     layout::Element,
@@ -18,15 +20,14 @@ use ngine_core::{
     t,
 };
 use ngine_ui::{
-    DetectedDevice, DeviceKind, DirectLights, Integration, Inventory, RgbSupport,
-    catalogue::Listed,
-    device_panel::{self, Device},
-    icons::Icon,
+    DetectedDevice, DeviceKind, DirectLights, Integration, RgbSupport, catalogue::Listed,
+    device_panel::Device, icons::Icon, service,
 };
 
 use board::{Board, Knowledge};
 
 pub const INTEGRATION: Integration = Integration {
+    catalogue,
     id: "via",
     name: "QmkNGine",
     vendor: "QMK, VIA, Vial",
@@ -35,11 +36,7 @@ pub const INTEGRATION: Integration = Integration {
     description: || t!("via.summary"),
     devices: &[DeviceKind::Keyboard],
     detect: |scan| keyboards(scan).iter().map(Found::detected).collect(),
-    mount: |tab, _, cx| {
-        let tried = RefCell::new(BTreeSet::new());
-        let devices = move |cx: &App| connected(&tried, cx);
-        device_panel::mount_from(&INTEGRATION, devices, tab, Vec::new(), cx)
-    },
+    mount: |tab, _, cx| service::probe_panel(&INTEGRATION, connected, tab, cx),
     startup: None,
     rgb: Some(RgbSupport::Direct(open_lights)),
     input_profiles: cfg!(windows),
@@ -66,17 +63,43 @@ const OTHER_BRANDS: [u16; 14] = [
     0x2516, 0x31e3,
 ];
 
-/// Każda klawiatura ma własną nazwę, więc lista mówi tylko o rodzaju
-/// oprogramowania.
+pub fn usb_models() -> impl Iterator<Item = ngine_ui::catalogue::UsbModel> {
+    use ngine_ui::catalogue::{Qualifier, UsbModel};
+    native::IDS
+        .iter()
+        .map(|&(vid, pid, _, name)| {
+            let usb = UsbModel::new(vid, pid);
+            name.map_or(usb, |text| usb.matching(Qualifier::Product(text)))
+        })
+        .chain([
+            UsbModel::new(0x7470, 0x0002),
+            UsbModel::new(0x3434, 0x0a30),
+            UsbModel::new(0x3434, 0xd030),
+        ])
+        .chain(keychron::models().map(|(pid, _)| UsbModel::new(0x3434, pid)))
+        .chain(feature::models().map(|(vid, pid, _)| UsbModel::new(vid, pid)))
+}
+
 pub fn catalogue() -> Vec<Listed> {
-    ["Vial", "VIA"]
-        .map(|firmware| Listed::unchecked(DeviceKind::Keyboard, firmware, true))
-        .into()
+    let device = |name: &str| Listed::unchecked(DeviceKind::Keyboard, name, true);
+    let mut list = vec![
+        device("Vial"),
+        device("VIA"),
+        device("Anvil Native").usb(0x7470, 0x0002),
+    ];
+    for pid in [0x0a30, 0xd030] {
+        list.push(device("Keychron K3 Max ANSI RGB").usb(0x3434, pid));
+    }
+    list.extend(native::models().map(|(vid, pid, name)| device(name).usb(vid, pid)));
+    list.extend(keychron::models().map(|(pid, model)| device(model.name).usb(0x3434, pid)));
+    list.extend(feature::models().map(|(vid, pid, name)| device(name).usb(vid, pid)));
+    list
 }
 
 struct Found {
     board: Board,
     name: String,
+    stock: Option<feature::Device>,
 }
 
 impl Found {
@@ -86,11 +109,17 @@ impl Found {
             product => product,
         };
         Self {
+            stock: None,
             board: Board {
                 usb: device.usb.clone(),
                 has_vial_mark: device.serial.contains(qmk::SERIAL_MARK),
             },
-            name: name.into(),
+            name: match (device.usb.vid, device.usb.pid) {
+                (0x372e, 0x106c) => "AULA 8K",
+                (0x3554, 0xfa09) => "AULA 2.4 GHz",
+                _ => native::title(&device.usb).unwrap_or(name),
+            }
+            .into(),
         }
     }
 
@@ -105,11 +134,21 @@ impl Found {
             kind: DeviceKind::Keyboard,
             name: self.name.clone(),
             instance: Some(self.board.usb.id.clone()),
-            shared_rgb,
+            shared_rgb: self.stock.is_none() && shared_rgb,
         }
     }
 
     fn device(self) -> Device {
+        if let Some(stock) = self.stock {
+            return Device {
+                lights: None,
+                note: String::new(),
+                kind: DeviceKind::Keyboard,
+                name: self.name,
+                instance: self.board.usb.id.clone(),
+                connection: Some(Arc::new(stock)),
+            };
+        }
         let lights = match self.board.knowledge() {
             Knowledge::Profile(profile) => profile.shape.clone().map(Into::into),
             _ => None,
@@ -128,9 +167,6 @@ impl Found {
 /// Opisy Windows, bez otwierania urządzeń.
 fn keyboards(scan: &HardwareSnapshot) -> Vec<Found> {
     let raw_hid = presence::raw_hid_instances();
-    if raw_hid.is_empty() {
-        return Vec::new();
-    }
     choose(scan.usb_descriptions(), &raw_hid, &owned(scan))
 }
 
@@ -138,15 +174,27 @@ fn choose(devices: &[UsbDescription], raw_hid: &[String], owned: &BTreeSet<Strin
     devices
         .iter()
         .filter(|device| {
-            raw_hid.contains(&device.usb.id)
+            (native::matches(device)
+                || (native::title(&device.usb).is_none() && raw_hid.contains(&device.usb.id))
+                || feature::Device::for_usb(&device.usb).is_some())
                 && !owned.contains(&device.usb.id)
                 && !OTHER_BRANDS.contains(&device.usb.vid)
         })
-        .map(Found::new)
+        .map(|device| {
+            let mut found = Found::new(device);
+            if !found.board.has_vial_mark
+                && !raw_hid.contains(&device.usb.id)
+                && let Some(stock) = feature::Device::for_usb(&device.usb)
+            {
+                found.name = stock.title().into();
+                found.stock = Some(stock);
+            }
+            found
+        })
         .filter(|found| {
             let is_other = matches!(found.board.knowledge(), Knowledge::NotQmk);
             // Nowszy Vial, którego jeszcze nie znamy, zostaje na liście.
-            !is_other || found.board.has_vial_mark
+            found.stock.is_some() || !is_other || found.board.has_vial_mark
         })
         .collect()
 }
@@ -159,39 +207,34 @@ fn owned(scan: &HardwareSnapshot) -> BTreeSet<String> {
         .collect()
 }
 
-/// Nieznane klawiatury poznajemy w tle, a potem strona rysuje się od nowa.
-/// `tried` pilnuje, żeby milcząca klawiatura dostała jedną próbę na otwarcie.
-fn connected(tried: &RefCell<BTreeSet<String>>, cx: &App) -> Vec<Device> {
-    let found = keyboards(&HardwareSnapshot::default());
-    let unknown: Vec<_> = found
-        .iter()
-        .map(|found| &found.board)
-        .filter(|board| matches!(board.knowledge(), Knowledge::Nothing))
-        .filter(|board| tried.borrow_mut().insert(board.usb.id.clone()))
-        .cloned()
-        .collect();
-    if !unknown.is_empty() {
-        cx.spawn(async move |cx| {
-            cx.background_spawn(async move {
-                for board in unknown {
-                    // Błąd pokaże panel, który i tak czyta tę klawiaturę.
+/// The host de-duplicates these initial reads and refreshes the panel.
+fn connected() -> Vec<service::Probe> {
+    keyboards(&HardwareSnapshot::default())
+        .into_iter()
+        .map(|found| {
+            let initialize = (found.stock.is_none()
+                && native::title(&found.board.usb).is_none()
+                && matches!(found.board.knowledge(), Knowledge::Nothing))
+            .then(|| {
+                let board = found.board.clone();
+                Box::new(move || {
                     let _ = board.profile();
-                }
-            })
-            .await;
-            cx.update(|cx| {
-                Inventory::refresh(cx);
-                device_panel::reload(cx);
+                }) as Box<dyn FnOnce() + Send>
             });
+            service::Probe {
+                device: found.device(),
+                initialize,
+            }
         })
-        .detach();
-    }
-    found.into_iter().map(Found::device).collect()
+        .collect()
 }
 
 fn open_lights(instance: &str) -> Option<DirectLights> {
     let found = keyboards(&HardwareSnapshot::default());
     let found = found.iter().find(|found| found.board.usb.id == instance)?;
+    if found.stock.is_some() {
+        return None;
+    }
     let (shape, output) = found.board.open_lights()?;
     Some(DirectLights {
         element: Element::Keyboard,
@@ -215,6 +258,20 @@ mod tests {
             product: product.into(),
             serial: serial.into(),
         }
+    }
+
+    #[test]
+    fn glorious_qmk_keeps_the_via_route_and_stock_never_auto_probes() {
+        let mut candidate = usb("GMMK", "");
+        candidate.usb.vid = 0x320f;
+        candidate.usb.pid = 0x5044;
+        let raw = [candidate.usb.id.clone()];
+        let devices = [candidate];
+        let stock = choose(&devices, &[], &BTreeSet::new());
+        assert!(stock[0].stock.is_some());
+        assert!(!stock[0].detected().shared_rgb);
+        let qmk = choose(&devices, &raw, &BTreeSet::new());
+        assert!(qmk[0].stock.is_none());
     }
 
     #[test]

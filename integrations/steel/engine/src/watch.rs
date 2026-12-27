@@ -25,6 +25,8 @@ pub struct Snapshot {
     pub unknown: Vec<(u16, String)>,
     pub track: Option<Track>,
     pub stats: Stats,
+    pub stats_at: Option<std::time::Instant>,
+    pub music_at: Option<std::time::Instant>,
 }
 
 /// Czego teraz potrzebuje reszta programu.
@@ -63,16 +65,23 @@ pub fn spawn(wanted: Arc<Wanted>, events: Sender<Event>) -> JoinHandle<()> {
                 now.unknown = crate::devices::unknown();
             }
             now.foreground = system::foreground();
+            now.music_at = None;
+            now.stats_at = None;
             now.track = if wanted.music.load(Relaxed) {
                 if player.is_none() {
                     player = Player::new().ok();
                 }
-                player.as_ref().and_then(Player::track)
+                let track = player.as_ref().and_then(Player::track);
+                now.music_at = Some(std::time::Instant::now());
+                track
             } else {
                 None
             };
-            if wanted.stats.load(Relaxed) {
-                now.stats = monitor.get_or_insert_with(Monitor::new).read();
+            if wanted.stats.load(Relaxed)
+                && let Some((stats, sampled)) = monitor.get_or_insert_with(Monitor::new).read()
+            {
+                now.stats = stats;
+                now.stats_at = Some(sampled);
             }
             if events.send(Event::Seen(Box::new(now.clone()))).is_err() {
                 return;

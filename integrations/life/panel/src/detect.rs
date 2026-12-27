@@ -24,7 +24,9 @@ pub fn connected(scan: &HardwareSnapshot) -> Vec<DetectedDevice> {
     if !usb.iter().any(|device| device.vid == VENDOR) {
         return Vec::new();
     }
-    light_receivers(usb);
+    if ngine_ui::integration_active(crate::INTEGRATION.id) {
+        light_receivers(usb);
+    }
     for device in usb.iter().filter(|usb| usb.vid == VENDOR) {
         lifengine_device::game_panel::register_screen(device);
     }
@@ -180,7 +182,7 @@ pub fn known_gadgets() -> Vec<Gadget> {
 }
 
 /// Ostatnia lista silnika. Tylko z niej znamy urządzenia za odbiornikiem.
-fn last_gadgets() -> MutexGuard<'static, Vec<Gadget>> {
+pub(crate) fn last_gadgets() -> MutexGuard<'static, Vec<Gadget>> {
     static LAST: Mutex<Vec<Gadget>> = Mutex::new(Vec::new());
     LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
@@ -229,7 +231,21 @@ fn find(usb: &[UsbInstance], gadgets: Vec<Gadget>) -> Vec<Found> {
         }
         found.push(Found {
             lights: lights::shape(&gadget).map(|(_, shape)| shape.into()),
-            note: gadget.firmware.clone(),
+            note: match gadget.game_mode {
+                Some(active) => [
+                    gadget.firmware.as_str(),
+                    if active {
+                        ngine_core::t!("device.game_on")
+                    } else {
+                        ngine_core::t!("device.game_off")
+                    },
+                ]
+                .into_iter()
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+                .join(" · "),
+                None => gadget.firmware.clone(),
+            },
             kind,
             pid: port.pid,
             name: name.into(),
@@ -512,6 +528,32 @@ mod tests {
         assert!(shared[0].connection.is_some());
         assert!(shared[1].connection.is_none());
         assert!(shared[2].connection.is_some());
+    }
+
+    #[test]
+    fn published_products_have_a_connection_or_a_game_panel_route() {
+        let entries = crate::catalogue();
+        for model in lifengine_core::catalog::PRODUCTS {
+            let Some(kind) = device_kind(model.kind) else {
+                continue;
+            };
+            let route = connection(model.protocol, model.pid, "simulation").is_some()
+                || lifengine_device::game_panel::Board::new(model.pid, "simulation".into())
+                    .is_some_and(|board| board.gadget().volatile_rgb);
+            let item = entries
+                .iter()
+                .find(|e| {
+                    e.name == model.name && e.kind == kind && e.usb == Some((VENDOR, model.pid))
+                })
+                .unwrap();
+            assert_eq!(
+                route,
+                item.support != ngine_ui::catalogue::Support::Recognised,
+                "{:04x} {}",
+                model.pid,
+                model.name
+            );
+        }
     }
 
     #[test]

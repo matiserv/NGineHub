@@ -25,7 +25,7 @@ CoolNGine uses [native USB lighting](keyboard-coverage.md) for MK850, SK620 Blac
 
 ## Strip length
 
-Headers on controllers `1011` and `1000` initially report zero LEDs. On Windows, the hub transfers lengths from the user's OpenRGB settings if the model, USB port, and connector name match. This only happens in a private session and only for empty connectors. Set unconfigured outputs in [Settings → RGB outputs](rgb.md#digital-led-lengths).
+Headers on controllers `1011` and `1000` initially report zero LEDs. On Windows, the hub transfers lengths from the user's OpenRGB settings if the model, USB port, and connector name match. This only happens in a private session and only for empty connectors. Set unconfigured outputs in [Settings → RGB zones and outputs](rgb.md#digital-led-lengths).
 
 A1, A1 V2 and A1 Mini report their geometry in Gen2 mode. On identified Gen1 headers the adjustable range is 6–60 LEDs. Use the [active range](argb-outputs.md) to shorten an effect on an automatically measured port.
 

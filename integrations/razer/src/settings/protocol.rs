@@ -1,17 +1,23 @@
 //! Polecenia ustawień potwierdzone dla konkretnych urządzeń USB.
 //! Opis bajtów i źródła są w docs/razer-settings.md.
 
+mod analog;
 mod buttons;
 mod describe;
+pub(crate) mod historic;
 mod lighting;
 pub(crate) mod live;
+pub(crate) mod matrix;
 mod memory;
 mod models;
 pub(super) mod numbered;
+pub(crate) mod probes;
 mod profiles;
 mod registers;
 mod sensitivity;
 mod switches;
+mod tracking;
+pub(crate) mod turret;
 
 use ngine_core::device::Error;
 

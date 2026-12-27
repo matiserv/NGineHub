@@ -1,6 +1,35 @@
-# Wooting and Cooler Master keyboard coverage
+# Keyboard coverage
 
-## Scope and evidence
+See the [hardware protocol references and data notices](licenses.md#hardware-protocol-references). The Cooler Master drivers implement device reports in Rust. Plugin references identify wire behavior only. The Wooting V1 tables retain their original MPL-2.0 notice.
+
+## Shared editor and keyboard protocols
+
+The [shared editor](keyboard-controls.md) groups controls by switch. The device supplies ranges, steps, units and supported fields. A matrix can expose colour, remapping or both. Actuation, Rapid Trigger (RT), separate press and release distances, continuous RT, dead zones and SOCD priority depend on the driver. DKS assignments and secondary actions still lack a general write path. Analogue preview samples one switch for up to ten seconds on request.
+
+The following paths are predictions based on protocol descriptions, device definitions and simulated reports. No new hardware test is claimed. A receiver must identify a supported keyboard before configuration. Applying changes can update flash. USB variants include different layouts, revisions and transports of the same model. See [the catalogue](../checked.md) for counts.
+
+| Family and connection | Available | Boundary |
+| --- | --- | --- |
+| [Wooting ARM](review-wooting.md), USB on Windows | Profile, debounce, global and per-key actuation and RT. Firmware 2.10+ adds separate per-key RT groups via 3D/1D. FF53 or FF54 can provide preview. | Firmware and valid profile replies gate each section. DKS and SOCD counts only. |
+| [Razer Huntsman](razer-coverage.md) V3 Pro, TKL, Mini and selected 8 kHz variants | Per-key actuation and RT in the working profile. RGB uses separate matrix addresses. | No global replacement of individual flags. Regional keys and Fn excluded from analogue changes. |
+| [SteelSeries Apex Pro TKL](steel-keys.md) 1628, 1642, 1632 cable, 1630 receiver | 1628 and 1642 support profile preview, actuation, RT and OLED. 1628 also offers the secondary threshold and Rapid Tap on compatible profiles. | Wireless editions keep their global controls. Selecting a profile for preview does not switch the active profile. |
+| VIA and Vial | Built-in layer geometry for Anvil Native and K3 Max. K3 Max receiver D030 must report 0A30. Matching VIA JSON enables drawings, layers and encoder assignment. Vial supplies its layout. | VIA macro capacity only. Unrecognised collections stay closed. |
+| Keychron Q and K HE, wired | 74 USB variants with matrix dimensions from Keychron. VIA layers, KC_HE v1–5 profile information, thresholds, DKS and Snap Tap capacities when reported. Eligible v1–4 boards expose profile selection, per-key actuation, RT and conditional preview. | HE 8K uses read-only magnetic controls. No HE radio, guessed TMR variants, dead zone writes, calibration or advanced binding writes. |
+| AULA MINI60HE MAX, USB and receiver | Per-slot actuation, RT, dead zones, existing SOCD priority, two assignment layers and stored key colours. | Firmware identity and page sizes required. No live streaming. |
+| AULA HERO 68 XS, USB and 8K receiver | Battery, polling, Windows or macOS layout, main lighting and edge colour using Bytech V3. | Model and firmware checked on each connection. No advanced key or live RGB writes. |
+| MCHOSE Ace 68 Air II, Air III, V2 III and Mix 87 III | Profiles, polling, debounce, locks, stored lighting and thresholds on identified keys. | GL8KH-PRO response required. Ace 68 II is a separate variant. |
+| MADLIONS MAD68 HE 373B:105C | Lighting, sleep, polling readout and thresholds within reported limits. | FF60:61 alone cannot qualify other ATK, EDGE, MADLIONS, Velota or RS boards. |
+| Redragon K721WRB and Wraith W75 V1 | Maker and board checks on shared M484 0416:7372. Only identified positions exposed. | No inferred layout for other M484 firmware. |
+| AULA F99 Pro with FA09 receiver | Battery and shared effect settings after validation of the receiver page. | No per-key control over this channel. |
+| Attack Shark R82 HE and X68 HE, K85 | Device identification, individual magnetic settings where the firmware supplies matching pages. | A shared ID must identify its paired model. |
+| Glorious GMMK stock firmware | Selected cable variants of Pro, 2, 3, 3 Pro, HE, Wireless and Numpad expose profiles or polling. | Receiver control excluded. QMK takes precedence when present. |
+| AJAZZ AK820 and AK820 Pro | [Wired controls, finite TFT uploads, per-key live output and radio battery](v0.4.3.md#ajazz). | Cable protocols differ. No macro bank replacement. |
+| Kochi Hummingbird 68 | Windows or macOS layout switch. | No broader profile support. |
+| Existing Nubi and Dark Project SONiX paths | Per-key colours where a known layout and validated pages are available. | Keep unknown slots and unrelated settings intact. No protocol inferred from shared USB IDs. |
+
+Candidates still outside the dedicated drivers include Glorious GMBK and Eternal, Wuque BABAO60 HE, BABAO80 HE and ZOOM TIGA HE, Cosmic Byte Artemis and Arbiter Studio Polar and Nimbus. The generic VIA path remains available to compatible firmware. Adding a dedicated family requires confirmed identities, packet framing and field or matrix addresses for that variant. Partial command overlap is insufficient for a stored write.
+
+## Legacy Wooting and Cooler Master
 
 Compared with `475e3c5`, seven previously detection-only USB IDs now have native per-key output. Wooting gains two out of two legacy IDs. Cooler Master gains five of its fifteen identification-only models. Verification used simulated reports, with no keyboard attached to the tests. No device in this table has a new hardware test.
 

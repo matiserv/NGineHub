@@ -1,6 +1,6 @@
 # WootNGine on Windows
 
-WootNGine controls per-key lighting and switches Wooting profiles. Adjust key sensitivity in Wootility.
+WootNGine controls per-key lighting, switches profiles and edits magnetic switch settings on supported ARM firmware.
 
 **These models still need hardware testing.** Tests check the documented protocol bytes on a simulated keyboard.
 
@@ -17,7 +17,7 @@ WootNGine controls per-key lighting and switches Wooting profiles. Adjust key se
 
 The game controller mode changes the last digit of the number to 1 or 2. The app treats these numbers as the same keyboard. A final F indicates firmware update mode, and the app does not touch such a device.
 
-Actuation point and Rapid Trigger have read commands `49` and `54`, but their data layout depends on the firmware version, and no one has described it. Writing would change the keyboard's memory, so the panel directs you to Wootility for these settings.
+On the numbered ARM interface (`FF55`), firmware 2.2 or newer in the 2.x series can expose actuation, Rapid Trigger defaults, debounce and per-switch actuation. Per-switch Rapid Trigger groups require firmware 2.10 or later and the separate query `0x3D`. The app does not infer a key's settings from an empty legacy `0x36` reply. A user-initiated Apply can write flash. Active-slot checks, readback and preservation of unknown fields protect existing settings. Advanced DKS and SOCD entries are counted, without editing their assignments. See [keyboard controls](keyboard-controls.md) for precise coverage and the optional ten-second travel preview.
 
 ## Firmware 1.x
 

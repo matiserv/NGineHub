@@ -17,7 +17,9 @@ def _keepalive(ref, stopped):
             return
         try:
             session.command("ping")
-        except SessionError:
+        except SessionError as error:
+            if str(error) in {"screen_disconnected", "missing_screen", "unavailable", "busy", "inactive"}:
+                continue
             session.close()
             return
         finally:
@@ -32,15 +34,20 @@ class Session:
             raise ValueError("A local SDK key is required.")
         self._stop = threading.Event()
         self._lock = threading.Lock()
-        self._socket = socket.create_connection(("127.0.0.1", port), timeout=4)
-        self._reader = self._socket.makefile("rb")
+        self._socket = self._reader = None
         try:
+            # The broker can renew a lease before dispatching a command.
+            self._socket = socket.create_connection(("127.0.0.1", port), timeout=8)
+            self._reader = self._socket.makefile("rb")
             self._socket.sendall((
                 f"POST /v1/sdk HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n"
                 f"Authorization: Bearer {key}\r\nConnection: Upgrade\r\n"
                 "Upgrade: ngine-sdk/1\r\nContent-Length: 0\r\n\r\n"
             ).encode("ascii"))
-            if not self._reader.readline(1024).startswith(b"HTTP/1.1 101 "):
+            status = self._reader.readline(1024)
+            if status.startswith(b"HTTP/1.1 401 "):
+                raise SessionError("unauthorized")
+            if not status.startswith(b"HTTP/1.1 101 "):
                 raise SessionError("SDK upgrade refused. Check the key and scope.")
             for _ in range(32):
                 if self._reader.readline(2048) == b"\r\n":
@@ -49,13 +56,24 @@ class Session:
                 raise SessionError("Invalid protocol response.")
             self.limit = 32768
             hello = self._exchange({"versions": [1]})
-            if hello.get("version") != 1:
+            if type(hello.get("version")) is not int:
+                raise SessionError("invalid_reply")
+            if hello["version"] != 1:
                 raise SessionError("incompatible_version")
+            caps = hello.get("capabilities")
+            if not isinstance(caps, list) or not all(isinstance(cap, str) for cap in caps):
+                raise SessionError("invalid_reply")
+            for field in ("max_line", "lease_ms", "rate"):
+                if type(hello.get(field)) is not int or hello[field] <= 0:
+                    raise SessionError("invalid_reply")
             self.version = 1
-            self.capabilities = frozenset(hello["capabilities"])
+            self.capabilities = frozenset(caps)
             self.limit = min(self.limit, hello["max_line"])
             self.lease_ms = hello["lease_ms"]
             self.rate = hello["rate"]
+        except OSError as error:
+            self.close()
+            raise SessionError("connection_failed") from error
         except Exception:
             self.close()
             raise
@@ -76,16 +94,29 @@ class Session:
                 if not line.endswith(b"\n"):
                     raise SessionError("disconnected")
                 result = json.loads(line)
-            except (OSError, ValueError) as error:
+            except OSError as error:
                 raise SessionError("connection_failed") from error
+            except (ValueError, RecursionError) as error:
+                raise SessionError("invalid_reply") from error
         if not isinstance(result, dict):
             raise SessionError("invalid_reply")
         if "error" in result:
+            if not isinstance(result["error"], str):
+                raise SessionError("invalid_reply")
             raise SessionError(result["error"])
         return result
 
     def command(self, op, **args):
-        return self._exchange(dict(args, op=op))["ok"]
+        value = self._exchange(dict(args, op=op)).get("ok")
+        if not isinstance(value, dict):
+            raise SessionError("invalid_reply")
+        return value
+
+    def _rows(self, op, field):
+        rows = self.command(op).get(field)
+        if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+            raise SessionError("invalid_reply")
+        return rows
 
     def lighting(self, **change):
         """Temporary shared RGB lease. An empty call reads the current scene."""
@@ -95,13 +126,13 @@ class Session:
         return self.command("release_lighting")
 
     def batteries(self):
-        return self.command("batteries")["batteries"]
+        return self._rows("batteries", "batteries")
 
     def game_profiles(self):
-        return self.command("game_profiles")["profiles"]
+        return self._rows("game_profiles", "profiles")
 
     def screens(self):
-        return self.command("screens")["screens"]
+        return self._rows("screens", "screens")
 
     def show(self, screen, widgets, **options):
         return self.command("show", screen=screen, widgets=widgets, **options)
@@ -129,12 +160,18 @@ class Session:
             if self._stop.is_set():
                 return
             self._stop.set()
+            if self._socket is None:
+                return
             try:
                 self._socket.shutdown(socket.SHUT_RDWR)
             except OSError:
                 pass
-            self._reader.close()
-            self._socket.close()
+            for resource in (self._reader, self._socket):
+                if resource is not None:
+                    try:
+                        resource.close()
+                    except OSError:
+                        pass
 
     def __enter__(self):
         return self

@@ -181,7 +181,7 @@ impl Clip {
             return Err(io::ErrorKind::InvalidData.into());
         }
         let mut clip = Self::default();
-        for row in bytes.chunks_exact(FRAME_BYTES) {
+        for row in bytes.as_chunks::<FRAME_BYTES>().0 {
             let delay = u32::from_le_bytes(row[..4].try_into().unwrap());
             clip.push(delay, ImageFrame::from_rgba(row[4..].to_vec())?)?;
         }

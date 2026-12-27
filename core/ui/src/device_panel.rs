@@ -28,11 +28,13 @@ mod cache;
 mod digital;
 mod graphs;
 mod light;
+mod recovery;
 mod restore;
 mod view;
 
 pub(crate) use cache::cached_profiles;
 use light::Light;
+use recovery::{Proposal, Review};
 use restore::{Earlier, HistoryWarning, Rescue, Talk};
 use view::Target;
 
@@ -77,6 +79,29 @@ impl From<Shape> for Lights {
     }
 }
 
+/// User tasks are independent from hardware protocol topics. An editor may
+/// join a single topic or be a separate subpage within a task.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TaskGroup {
+    Input,
+    Performance,
+    Visual,
+    Audio,
+    Gaming,
+}
+
+impl TaskGroup {
+    fn topic(topic: Topic) -> Self {
+        match topic {
+            Topic::Keys | Topic::FnKeys | Topic::Buttons => Self::Input,
+            Topic::Sensitivity | Topic::Response | Topic::Power => Self::Performance,
+            Topic::Lighting | Topic::Screen => Self::Visual,
+            Topic::Sound | Topic::Equaliser => Self::Audio,
+            Topic::GameMode => Self::Gaming,
+        }
+    }
+}
+
 /// Dodatkowa zakładka strony urządzenia, np. ekran OLED albo makra.
 pub struct Editor {
     pub id: &'static str,
@@ -87,7 +112,8 @@ pub struct Editor {
     /// Temat, do którego edytor należy. Jeśli urządzenie ma takie ustawienia,
     /// obie rzeczy stoją na jednej zakładce zamiast na dwóch podobnych.
     pub joins: Option<Topic>,
-    pub view: AnyView,
+    pub group: Option<TaskGroup>,
+    pub view: crate::panel::PanelView,
 }
 
 impl Editor {
@@ -150,7 +176,7 @@ pub fn mount(
     devices: fn() -> Vec<Device>,
     category: Option<&str>,
     cx: &mut App,
-) -> AnyView {
+) -> crate::panel::PanelView {
     mount_with(integration, devices, category, Vec::new(), cx)
 }
 
@@ -162,7 +188,7 @@ pub fn mount_with(
     category: Option<&str>,
     editors: Vec<Editor>,
     cx: &mut App,
-) -> AnyView {
+) -> crate::panel::PanelView {
     mount_from(integration, move |_| devices(), category, editors, cx)
 }
 
@@ -174,7 +200,7 @@ pub fn mount_from(
     category: Option<&str>,
     editors: Vec<Editor>,
     cx: &mut App,
-) -> AnyView {
+) -> crate::panel::PanelView {
     let kind = category.and_then(DeviceKind::from_id);
     let instance = selected_device(cx).map(str::to_owned);
     let mut editors = editors;
@@ -188,11 +214,12 @@ pub fn mount_from(
             title: crate::bindings::SECTION,
             icon: Icon::Buttons,
             kinds: &[DeviceKind::Keyboard, DeviceKind::Mouse],
-            joins: Some(Topic::Buttons),
-            view,
+            joins: None,
+            group: Some(TaskGroup::Input),
+            view: crate::panel::PanelView::from_view(view),
         });
     }
-    cx.new(|cx| {
+    crate::panel::PanelView::new(cx.new(|cx| {
         cx.observe_global::<crate::host::Refresh>(Page::reload)
             .detach();
         if let Some(crate::RgbSupport::Controller(hardware)) = integration.rgb {
@@ -228,8 +255,7 @@ pub fn mount_from(
         page.reload(cx);
         page.watch_notes(cx);
         page
-    })
-    .into()
+    }))
 }
 
 /// Edytor marki zapisał coś w urządzeniu, więc strona musi odczytać je od nowa.
@@ -333,7 +359,7 @@ impl Page {
                     if ((passive
                         && panel.device.lights == device.lights
                         && panel.failure.is_none())
-                        || panel.busy
+                        || panel.busy()
                         || panel.aliases.editing()
                         || panel.is_changed())
                         && panel.device.connection.is_some() == device.connection.is_some()
@@ -457,6 +483,15 @@ impl Page {
             return;
         };
         let instance = panel.read(cx).device.instance.clone();
+        if !cx
+            .try_global::<ActivePanel>()
+            .is_some_and(|active| active.panel.entity_id() == panel.entity_id())
+        {
+            cx.set_global(ActivePanel {
+                provider: self.integration.id,
+                panel: panel.downgrade(),
+            });
+        }
         if selected_device(cx) != Some(&instance) {
             cx.set_global(crate::devices::Selection(Some(instance)));
         }
@@ -523,7 +558,7 @@ impl Page {
         let bar =
             (tabs.len() > 1).then(|| tab_bar(&tabs, chosen, cx, |page, n, _| page.editor = n));
         page.children(bar)
-            .children(self.editors.get(chosen).map(|e| e.view.clone()))
+            .children(self.editors.get(chosen).map(|e| e.view.0.clone()))
     }
 }
 
@@ -536,7 +571,8 @@ impl Render for Page {
         self.select(cx);
         // Osobne przewijanie dla każdego urządzenia.
         let id = format!("{}-{}", self.integration.id, panel.read(cx).light.key);
-        let page = device_page(id, panel_page().child(panel));
+        let content = panel_page().w_full().max_w(gpui::px(1560.)).child(panel);
+        let page = device_page(id, gpui::div().flex().justify_center().child(content));
         if cx.has_global::<HubMode>() {
             // The hub's device route already owns its horizontal selector.
             // Keep the internal one for brand pages and unreported instances.
@@ -569,10 +605,47 @@ impl Render for Page {
     }
 }
 
+/// Share the visible renderer with the binding editor. The shortcut editor may
+/// outlive a page, so it must neither own the panel nor use a different device.
+struct ActivePanel {
+    provider: &'static str,
+    panel: gpui::WeakEntity<Panel>,
+}
+impl gpui::Global for ActivePanel {}
+
+pub(crate) fn binding_scene(
+    device: &ngine_core::bindings::Device,
+    width: f32,
+    cx: &App,
+) -> Option<(crate::stage::Scene, Option<crate::stage::Keyboard>)> {
+    let active = cx.try_global::<ActivePanel>()?;
+    let entity = active.panel.upgrade()?;
+    let panel = entity.read(cx);
+    let kind = if device.mouse {
+        DeviceKind::Mouse
+    } else {
+        DeviceKind::Keyboard
+    };
+    let preview = cx.has_global::<crate::host::Preview>() && device.instance.is_empty();
+    if !panel.shown
+        || active.provider != device.provider
+        || !preview && device.instance.is_empty()
+        || !panel
+            .device
+            .matches(Some(kind), (!preview).then_some(device.instance.as_str()))
+    {
+        return None;
+    }
+    Some((
+        panel.scene(width),
+        (!device.mouse).then(|| panel.keyboard()),
+    ))
+}
+
 struct Draft {
     stored: Rc<Settings>,
-    edited: Settings,
-    just_saved: bool,
+    edited: Rc<Settings>,
+    outcome: Option<Outcome>,
     /// Po powrocie do wcześniejszych ustawień: ilu wartości nie dało się użyć.
     restored: Option<usize>,
     /// Wczytana oferta powrotu. Bez odczytu z urządzenia `stored` to wtedy
@@ -582,7 +655,35 @@ struct Draft {
 
 impl Draft {
     fn accepts_restore(&self, name: &str, rescue: &Rescue) -> bool {
-        !self.guessed && self.edited == *self.stored && rescue.save.fits(name, &self.stored)
+        !self.guessed && self.edited == self.stored && rescue.save.fits(name, &self.stored)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Outcome {
+    Saved,
+    Sent,
+    Matched,
+}
+
+impl Outcome {
+    fn after_save(stored: &Settings, proposal: Option<&Proposal>) -> Self {
+        let reported = stored.origin == Origin::Device
+            && !stored.unsaved
+            && proposal.map_or_else(
+                || stored.not_reported.is_empty(),
+                |proposal| {
+                    proposal
+                        .edited
+                        .changed_from(&proposal.before)
+                        .into_iter()
+                        .all(|key| {
+                            recovery::reported(stored, key)
+                                && stored.stored_value(key) == proposal.edited.value(key)
+                        })
+                },
+            );
+        if reported { Self::Saved } else { Self::Sent }
     }
 }
 
@@ -599,6 +700,16 @@ enum Task {
 }
 
 impl Task {
+    fn status(&self, refresh: bool) -> &'static str {
+        match self {
+            Self::Read if refresh => t!("device.refreshing"),
+            Self::Read => t!("device.reading"),
+            Self::Save(_) => t!("device.sending"),
+            Self::Restore | Self::Reset => t!("device.restoring"),
+            Self::Profile(_) => t!("device.switching_profile"),
+        }
+    }
+
     /// `046D:C08B#1 save ok in 30 ms: DpiStage(1) Number(800) -> Number(1600)`.
     /// Adres to jeszcze klucz egzemplarza, a numer podstawia dopiero raport.
     fn note(&self, address: &str, error: Option<Error>, took: Duration) {
@@ -678,6 +789,9 @@ struct Panel {
     preview: Option<Rc<Settings>>,
     /// Kopia robocza istnieje tylko po udanym odczycie.
     draft: Option<Draft>,
+    /// Niezależna od odczytu propozycja czekająca na decyzję użytkownika.
+    review: Option<Review>,
+    request_id: u64,
     /// Ustawienia sprzed poprzednich zapisów, od najnowszych.
     earlier: Vec<Earlier>,
     failure: Option<Error>,
@@ -686,13 +800,17 @@ struct Panel {
     rescue: Option<Rescue>,
     /// Od początku rozmowy urządzenie mogło zostać wymienione.
     rescanned: bool,
-    busy: bool,
+    operation: Option<&'static str>,
     tab: Option<Tab>,
     editors: Rc<[Editor]>,
     range: Range,
     /// Miejsce wskazane na rysunku.
     picked: Option<Target>,
     fn_layer: bool,
+    keyboard_layer: u8,
+    matrix_position: Option<(u8, u8)>,
+    magnetic_key: Option<u16>,
+    travel: Option<(u16, Instant, Option<u8>)>,
     /// Punkt wykresu trzymany myszą.
     grabbed: Option<Setting>,
     light: Light,
@@ -747,17 +865,23 @@ impl Panel {
             artwork,
             device,
             draft: None,
+            review: cache.proposal().map(Review::waiting),
+            request_id: 0,
             earlier: Vec::new(),
             failure: None,
             warning: None,
             rescue: place.as_ref().and_then(|place| place.rescue.clone()),
             rescanned: false,
-            busy: false,
+            operation: None,
             tab: place.as_ref().and_then(|place| place.tab).or(last),
             editors,
             range,
             picked: place.and_then(|place| place.picked),
             fn_layer: false,
+            keyboard_layer: 0,
+            matrix_position: None,
+            magnetic_key: None,
+            travel: None,
             grabbed: None,
             shown: true,
             width: cache.width(range),
@@ -847,15 +971,83 @@ impl Panel {
         .detach();
     }
 
+    fn busy(&self) -> bool {
+        self.operation.is_some()
+    }
+
     fn read(&mut self, cx: &mut Context<Self>) {
         self.talk(Task::Read, None, cx, |connection| connection.read());
     }
 
-    fn save(&mut self, cx: &mut Context<Self>) {
-        let Some(draft) = self.draft.as_ref().filter(|_| !self.busy) else {
+    fn preview_travel(&mut self, key: u16, cx: &mut Context<Self>) {
+        if self.travel.take().is_some() {
+            return;
+        }
+        let Some(connection) = self.device.connection.clone() else {
             return;
         };
-        let (before, after) = ((*draft.stored).clone(), draft.edited.clone());
+        let started = Instant::now();
+        self.travel = Some((key, started, None));
+        cx.spawn(async move |panel, cx| {
+            let mut reader = cx
+                .background_spawn(async move { connection.preview_travel(key) })
+                .await;
+            loop {
+                let keep = panel
+                    .read_with(cx, |p, _| {
+                        p.shown
+                            && !p.busy()
+                            && p.current_tab() == Some(Tab::Topic(Topic::Response))
+                            && p.travel.is_some_and(|(k, at, _)| k == key && at == started)
+                    })
+                    .unwrap_or(false);
+                if !keep || started.elapsed() >= Duration::from_secs(10) {
+                    break;
+                }
+                let Ok(mut stream) = reader else { break };
+                let (returned, sample) = cx
+                    .background_spawn(async move {
+                        let next = stream.percent();
+                        (stream, next)
+                    })
+                    .await;
+                reader = Ok(returned);
+                let Ok(value) = sample else { break };
+                if panel
+                    .update(cx, |p, cx| {
+                        if let Some((_, at, shown)) = &mut p.travel
+                            && *at == started
+                            && value != *shown
+                        {
+                            *shown = value;
+                            cx.notify();
+                        }
+                    })
+                    .is_err()
+                {
+                    return;
+                }
+                cx.background_executor().timer(FRAME).await;
+            }
+            let _ = panel.update(cx, |p, cx| {
+                if p.travel.is_some_and(|(_, at, _)| at == started) {
+                    p.travel = None;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn save(&mut self, cx: &mut Context<Self>) {
+        let Some(draft) = self
+            .draft
+            .as_ref()
+            .filter(|_| !self.busy() && self.review.is_none())
+        else {
+            return;
+        };
+        let (before, after) = ((*draft.stored).clone(), (*draft.edited).clone());
         let task = Task::Save(changes(&before, &after));
         // Bez odczytu nie wiadomo, co zmieniła poprzednia nieudana próba, a po
         // wczytaniu oferty liczy się stan sprzed niej.
@@ -878,7 +1070,7 @@ impl Panel {
         proceed: bool,
         cx: &mut Context<Self>,
     ) {
-        if self.busy || self.failure != Some(Error::HistoryUnavailable) {
+        if self.busy() || self.failure != Some(Error::HistoryUnavailable) {
             return;
         }
         let approved = HistoryWarning::decide(
@@ -916,7 +1108,7 @@ impl Panel {
     fn restore_previous(&mut self, cx: &mut Context<Self>) {
         let Some(rescue) = self.rescue.clone().filter(|rescue| {
             rescue.sure
-                && !self.busy
+                && !self.busy()
                 && self
                     .draft
                     .as_ref()
@@ -938,7 +1130,7 @@ impl Panel {
         else {
             return;
         };
-        if self.busy {
+        if self.operation.is_some() || self.review.is_some() {
             return;
         }
         if !draft.accepts_restore(&self.device.name, rescue) {
@@ -950,23 +1142,25 @@ impl Panel {
         *draft = Draft {
             stored: Rc::new(from),
             restored: Some(rescue.save.missing_in(&wanted)),
-            edited: wanted,
-            just_saved: false,
+            edited: Rc::new(wanted),
+            outcome: None,
             guessed: true,
         };
+        self.remember_draft();
     }
 
     /// Wczytane wartości czekają na zapis jak każda inna zmiana, więc widać
     /// je, zanim trafią do urządzenia.
     fn load_earlier(&mut self, index: usize) {
-        if self.busy || self.is_changed() {
+        if self.busy() || self.is_changed() {
             return;
         }
         if let (Some(draft), Some(earlier)) = (&mut self.draft, self.earlier.get(index)) {
-            draft.edited = earlier.wanted.clone();
-            draft.just_saved = false;
+            draft.edited = Rc::new(earlier.wanted.clone());
+            draft.outcome = None;
             draft.restored = Some(earlier.skipped);
             draft.guessed = false;
+            self.remember_draft();
         }
     }
 
@@ -982,10 +1176,14 @@ impl Panel {
         let Some(connection) = self.device.connection.clone() else {
             return;
         };
-        if self.busy {
+        if self.busy() {
             return;
         }
-        self.busy = true;
+        if task != Task::Read && (self.review.is_some() || !self.cache.current(self.request_id)) {
+            return;
+        }
+        let proposal = self.cache.proposal();
+        self.operation = Some(task.status(self.stored().is_some()));
         self.rescanned = false;
         self.failure = None;
         self.warning = None;
@@ -996,7 +1194,9 @@ impl Panel {
         self.controls.dragging = None;
         let cache = self.cache.clone();
         let request_id = cache.begin();
+        self.request_id = request_id;
         let saving = matches!(task, Task::Save(_) | Task::Reset | Task::Restore);
+        let submitted = matches!(task, Task::Save(_));
         // Odłączenie w trakcie zapisu zamyka panel, więc oferta czeka już teraz.
         let older = match task {
             Task::Save(_) | Task::Reset => std::mem::replace(&mut self.rescue, attempt),
@@ -1036,9 +1236,22 @@ impl Panel {
                 .await;
             let result = result.map(Rc::new);
             cache.finish(request_id, result.as_ref().ok().cloned());
+            if cache.current(request_id) && saving && result.is_ok() {
+                cache.remember(None);
+            }
             let _ = panel.update(cx, |panel, cx| {
-                panel.busy = false;
+                panel.operation = None;
                 panel.preview = None;
+                if !cache.current(request_id) {
+                    // This panel was superseded or its target disappeared.
+                    // Do not publish a stale read or allow a stale write.
+                    panel.draft = None;
+                    panel.review = cache.proposal().map(Review::waiting);
+                    panel.failure = Some(Error::ChangedMeanwhile);
+                    panel.doubt_rescue();
+                    cx.notify();
+                    return;
+                }
                 panel.earlier = earlier;
                 panel.rescue = rescue;
                 if panel.rescanned {
@@ -1046,9 +1259,23 @@ impl Panel {
                 }
                 match result {
                     Ok(stored) => {
+                        let mut outcome = saving.then(|| {
+                            Outcome::after_save(&stored, proposal.as_ref().filter(|_| submitted))
+                        });
+                        panel.review = None;
+                        if !saving
+                            && let Some(proposal) = proposal
+                            && let Some(connection) = &panel.device.connection
+                        {
+                            panel.review = proposal.compare(&stored, connection.as_ref());
+                            if panel.review.is_none() {
+                                cache.remember(None);
+                                outcome = Some(Outcome::Matched);
+                            }
+                        }
                         panel.draft = Some(Draft {
-                            edited: (*stored).clone(),
-                            just_saved: saving,
+                            edited: stored.clone(),
+                            outcome,
                             restored: restored.map(|rescue| rescue.save.missing_in(&stored)),
                             guessed: false,
                             stored,
@@ -1061,6 +1288,7 @@ impl Panel {
                             error,
                             Error::HistoryUnavailable | Error::LightingUnavailable
                         ) {
+                            panel.review = proposal.map(Review::waiting);
                             panel.draft = None;
                         }
                         if error == Error::HistoryUnavailable && !panel.rescanned {
@@ -1079,27 +1307,34 @@ impl Panel {
     }
 
     fn change(&mut self, setting: Setting, value: Value) {
-        if self.busy {
+        if self.busy() || self.review.is_some() {
             return;
         }
-        if let Some(draft) = &mut self.draft
-            && draft.edited.set(setting, value)
+        if let (Some(draft), Some(connection)) = (&mut self.draft, &self.device.connection)
+            && draft.edited.value(setting) != Some(value)
         {
+            let mut edited = (*draft.edited).clone();
+            if !edited.set(setting, value) {
+                return;
+            }
             if self.warning.take().is_some() {
                 self.failure = None;
             }
             self.confirming_reset = false;
-            if let Some(connection) = &self.device.connection {
-                draft.edited = connection.reshape(setting, draft.edited.clone());
-            }
-            draft.just_saved = false;
+            draft.edited = Rc::new(connection.reshape(setting, edited));
+            draft.outcome = None;
+            self.remember_draft();
         }
     }
 
     /// Pierwsze kliknięcie tylko pyta. Punkt przywracania obejmuje to, co widać
     /// na stronie, a urządzenie może skasować więcej.
     fn restore_factory(&mut self, cx: &mut Context<Self>) {
-        let Some(draft) = self.draft.as_ref().filter(|_| !self.busy) else {
+        let Some(draft) = self
+            .draft
+            .as_ref()
+            .filter(|_| !self.busy() && !self.is_changed())
+        else {
             return;
         };
         if self.confirming_reset {
@@ -1122,17 +1357,22 @@ impl Panel {
     }
 
     fn undo(&mut self, cx: &mut Context<Self>) {
+        if self.busy() || self.review.is_some() {
+            return;
+        }
         let Some(draft) = &mut self.draft else {
             return;
         };
         if draft.guessed && draft.stored.origin != Origin::Device {
+            self.cache.remember(None);
             return self.read(cx);
         }
-        draft.edited = (*draft.stored).clone();
+        draft.edited = draft.stored.clone();
         self.failure = None;
         self.warning = None;
         draft.restored = None;
         draft.guessed = false;
+        self.remember_draft();
     }
 
     fn stored(&self) -> Option<&Settings> {
@@ -1145,7 +1385,7 @@ impl Panel {
     fn edited(&self) -> Option<&Settings> {
         self.draft
             .as_ref()
-            .map(|d| &d.edited)
+            .map(|d| d.edited.as_ref())
             .or(self.preview.as_deref())
     }
 
@@ -1193,7 +1433,7 @@ impl Panel {
                     .map(|t| self.range.tab_topic(self.device.kind, t))
                     == Some(topic)
             })
-            .map(|(_, editor)| editor.view.clone())
+            .map(|(_, editor)| editor.view.0.clone())
             .collect()
     }
 
@@ -1230,6 +1470,7 @@ impl Panel {
     }
 
     fn open_tab(&mut self, tab: Tab, _: &mut Context<Self>) {
+        self.travel = None;
         self.show_preview = false;
         self.tab = Some(tab);
         let section = match tab {
@@ -1247,16 +1488,18 @@ impl Panel {
         button(
             "reload-device",
             t!("device.reload"),
-            !self.busy,
+            !self.busy(),
             cx,
             Self::read,
         )
     }
 
     fn is_changed(&self) -> bool {
-        self.draft
-            .as_ref()
-            .is_some_and(|draft| draft.edited != *draft.stored)
+        self.review.is_some()
+            || self
+                .draft
+                .as_ref()
+                .is_some_and(|draft| draft.edited != draft.stored)
     }
 
     fn origin(&self) -> Option<Origin> {

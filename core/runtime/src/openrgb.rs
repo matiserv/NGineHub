@@ -90,6 +90,8 @@ mod package;
 mod package;
 pub use package::package_ready;
 #[cfg(windows)]
+pub use package::remove_bundled_lighting;
+#[cfg(windows)]
 pub mod pawnio;
 pub mod razer_strip;
 mod zones;
@@ -117,25 +119,108 @@ pub fn running() -> Running {
 }
 
 /// Native HID controllers yield even when a foreign process has no SDK.
-/// Share the process/port check between all lighting threads.
-pub fn external_active() -> bool {
-    use std::{
-        sync::{Mutex, OnceLock},
-        time::{Duration, Instant},
-    };
-    static LAST: OnceLock<Mutex<Option<(Instant, bool)>>> = OnceLock::new();
-    let mut last = LAST
-        .get_or_init(Mutex::default)
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
-    if let Some((time, active)) = *last
-        && time.elapsed() < Duration::from_secs(1)
-    {
-        return active;
+/// A single worker refreshes the sample. No process enumeration or socket
+/// inspection runs under the lock shared by the animation threads.
+#[derive(Default)]
+struct External {
+    sample: Option<(std::time::Instant, bool)>,
+    checking: bool,
+    refused: bool,
+}
+
+impl External {
+    fn cached(&self) -> bool {
+        // Fail closed on startup or if the worker has stalled.
+        self.sample.is_none_or(|(time, active)| {
+            active || time.elapsed() >= std::time::Duration::from_secs(2)
+        })
     }
-    let active = running() != Running::Nobody;
-    *last = Some((Instant::now(), active));
-    active
+    fn publish(&mut self, active: bool) -> bool {
+        let resume = !active && (self.refused || self.sample.is_some_and(|(_, previous)| previous));
+        self.refused = false;
+        self.sample = Some((Instant::now(), active));
+        self.checking = active;
+        resume
+    }
+    fn begin(&mut self) -> bool {
+        if self.checking
+            || self
+                .sample
+                .is_some_and(|(time, _)| time.elapsed() < std::time::Duration::from_secs(1))
+        {
+            return false;
+        }
+        self.checking = true;
+        true
+    }
+}
+
+pub fn external_active() -> bool {
+    use std::sync::LazyLock;
+    static LAST: LazyLock<Mutex<External>> = LazyLock::new(Mutex::default);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if !last.begin() {
+        let paused = last.cached();
+        last.refused |= paused;
+        return paused;
+    }
+    let initial = last.sample.is_none()
+        || last
+            .sample
+            .is_some_and(|(at, _)| at.elapsed() >= Duration::from_secs(2));
+    drop(last);
+    let refresh = || {
+        let active =
+            std::panic::catch_unwind(running).unwrap_or(Running::Unreachable) != Running::Nobody;
+        let resume = LAST
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .publish(active);
+        if resume {
+            crate::lights::watch::owner_released();
+        }
+        active
+    };
+    if initial && !refresh() {
+        return false;
+    }
+    // Even a completely static desk has to notice the foreign owner's exit.
+    if std::thread::Builder::new()
+        .name("OpenRGB owner".into())
+        .spawn(move || {
+            if initial {
+                std::thread::sleep(Duration::from_secs(1));
+            }
+            while refresh() {
+                std::thread::sleep(Duration::from_secs(1));
+            }
+        })
+        .is_err()
+    {
+        let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+        last.checking = false;
+        last.sample = None;
+    }
+    LAST.lock().unwrap_or_else(|e| e.into_inner()).cached()
+}
+
+#[test]
+fn an_inflight_check_has_one_owner_and_a_bounded_cache_lifetime() {
+    let mut state = External::default();
+    assert!(state.begin());
+    assert!(state.cached());
+    assert!(!state.begin());
+    state.sample = Some((std::time::Instant::now(), false));
+    assert!(!state.cached());
+    state.sample = Some((
+        std::time::Instant::now() - std::time::Duration::from_secs(3),
+        false,
+    ));
+    assert!(state.cached());
+    assert!(!state.publish(true));
+    assert!(!state.publish(true));
+    assert!(state.publish(false));
+    assert!(!state.publish(false));
 }
 
 thread_local! {
@@ -184,6 +269,13 @@ pub enum Family {
 
 impl Family {
     pub const COUNT: usize = 6;
+
+    fn has_digital_ports(self) -> bool {
+        matches!(
+            self,
+            Self::Gigabyte | Self::Msi | Self::CoolerMaster | Self::Asus
+        )
+    }
 
     /// Płyty główne, karty graficzne i pamięć.
     pub fn has_parts(self) -> bool {
@@ -254,10 +346,7 @@ impl Session {
                 crate::trace::error("openrgb", format_args!("server for {family:?}: {why}"));
                 StartError::Server
             })?;
-            if matches!(
-                family,
-                Family::Gigabyte | Family::Msi | Family::CoolerMaster
-            ) {
+            if family.has_digital_ports() {
                 if family == Family::Gigabyte
                     && let Err(why) = digital::scan_gen2(endpoint)
                 {
@@ -817,7 +906,9 @@ impl Client {
         // The supervisor also retires the server, but an already opened
         // stream or panel can still hold its connection during that handoff.
         if changes_lighting(command) && (self.conflicting_session)() {
-            return Err(ErrorKind::ResourceBusy.into());
+            // ResourceBusy means an explicit user effect change and must
+            // yield indefinitely. A foreign process is a temporary outage.
+            return Err(ErrorKind::WouldBlock.into());
         }
         let mut packet = Vec::with_capacity(16 + payload.len());
         packet.extend(b"ORGB");
@@ -1428,7 +1519,7 @@ mod tests {
         ] {
             assert_eq!(
                 client.send(0, id, &[]).unwrap_err().kind(),
-                ErrorKind::ResourceBusy
+                ErrorKind::WouldBlock
             );
         }
         assert!(client.indices().unwrap().is_empty());

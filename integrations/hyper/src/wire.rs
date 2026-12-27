@@ -12,12 +12,14 @@ use crate::protocol::Packet;
 const LONGEST: usize = 264;
 
 /// Praca zlecona wątkowi, który trzyma urządzenie.
-pub type Job = Box<dyn FnOnce(&mut dyn Wire) + Send>;
+pub type Job = Box<dyn FnOnce(&mut dyn Wire) -> bool + Send>;
 
 /// Interfejs, do którego trafia praca.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Port {
     Control,
+    /// ChatMix shares the control handle of the station owner.
+    Mix,
     /// Niektóre mikrofony mają osobny kontroler diod.
     Lights,
 }

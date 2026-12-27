@@ -15,7 +15,7 @@ NGineHub chooses a lighting driver per physical instance during discovery. A pro
 
 A complete scan replaces the previous assignments. The worker, controller roster and panel check these assignments. If the device is busy, disconnected, has changed identity, or a protocol check fails during opening, NGineHub waits for the selected driver or for a new scan. It does not probe an unverified second protocol after a failed write.
 
-Windows associates HID collections and LampArray with their physical USB parent. Local instance keys use the first 128 bits of SHA-256 over the normalized device identifier. Resolving a container from such a key requires exactly one matching, currently present physical node. Full paths and serial-bearing IDs stay in memory for the OS call. If no parent is known, the LampArray interface has its own opaque key. An unresolved path with the same VID and PID as an already claimed USB unit is skipped. Duplicate array identities are also skipped.
+Windows associates HID collections and LampArray with their physical USB parent. Local instance keys use the first 128 bits of SHA-256 over the normalized device identifier. Resolving a container from such a key requires exactly one matching, currently present physical node. Full paths and serial-bearing IDs stay in memory for the OS call. Interfaces without a verified USB parent, including virtual endpoints using the PC name, only contribute anonymous diagnostic counts. They cannot open a lighting session. Duplicate array identities are also skipped.
 
 ## Private OpenRGB detector audit
 
@@ -34,7 +34,7 @@ Native ARGB zones use configured physical port lengths, including empty ports. R
 
 ## Other programs and release
 
-- A detected external OpenRGB process, occupied default SDK port or inability to establish ownership prevents private server startup. NGineHub does not attach to that server. A conflict pauses direct lighting workers and blocks mutations over an already connected SDK socket. Since the external process may run without an SDK, this pause applies across devices.
+- A detected external OpenRGB process, occupied default SDK port or inability to establish ownership prevents private server startup. NGineHub does not attach to that server. A conflict pauses direct lighting workers and blocks mutations over an already connected SDK socket. This pause covers locally controlled lighting, including HID++ and SteelSeries. On release, static frames are requeued once. Independent LAN routes such as WLED, Hue and Nanoleaf continue to run. Avoid assigning the same network light to a second application.
 - The process check is cached for up to one second. On Windows, Corsair also checks iCUE with a two-second cache. These are polling intervals. External programs may start between checks. They are not terminated by NGineHub.
 - Normal shutdown releases the selected output. Individual device protocols determine whether a previous effect can be restored. A worker that detects another owner stops writing, including restore commands that would overwrite the new owner's effect. Windows LampArray releases its own enablement through the OS broker.
 - Proprietary applications outside the supported process checks and external engines cannot be locked universally. Avoid enabling the same hardware in multiple lighting applications.
@@ -42,3 +42,9 @@ Native ARGB zones use configured physical port lengths, including empty ports. R
 ## Verification
 
 Automated tests cover simulated driver selection, two instances of one product, unresolved interfaces, container lookup, detector lists, empty ARGB ports, test SDK sockets and blocked writes during a simulated ownership change. No physical device or live handoff between lighting programs was tested for this change.
+
+## Windows Dynamic Lighting availability
+
+The unpackaged desktop build can request foreground control of a verified LampArray. Windows can withdraw control when focus moves to another program. This distribution has no package identity or `com.microsoft.windows.lighting` extension and does not promise ambient control in the background. See [Microsoft’s ambient lighting requirements](https://learn.microsoft.com/en-us/windows/apps/develop/devices-sensors/lighting-dynamic-lamparray). Check Settings → Personalization → Dynamic Lighting on Windows 11.
+
+The hub listens for `AvailabilityChanged` even while a device is unavailable. It refreshes the inventory and checks USB identity, ownership, recording status and geometry again before sending a frame. A notification never enables a light by itself.

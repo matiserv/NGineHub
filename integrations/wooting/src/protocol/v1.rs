@@ -1,3 +1,10 @@
+// SPDX-License-Identifier: MPL-2.0
+// LED addresses and PWM values adapted from wooting-rgb-sdk.c.
+// Copyright 2018 Wooting Technologies B.V.
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 //! Wooting One i Two z firmware 1.x. Adresy i poziomy PWM z dokumentacji
 //! wooting-rgb-sdk (zob. docs/keyboard-coverage.md). Jeden układ steruje
 //! dwiema stronami pamięci po 24 diody. Klawiatura Two ma piątą stronę.
@@ -93,7 +100,7 @@ mod tests {
             let mut grid = [Rgb::default(); ROWS * COLUMNS];
             grid[4 * COLUMNS] = Rgb(255, 0, 0);
             grid[3 * COLUMNS + 13] = Rgb(0, 255, 0);
-            grid[1 * COLUMNS + 17] = Rgb(0, 0, 255);
+            grid[COLUMNS + 17] = Rgb(0, 0, 255);
             send_colours(&mut keys, &grid).unwrap();
             ask(&mut keys, Command::ResetColours, 0).unwrap();
             assert_eq!(keys.sent(), [33, 32]);

@@ -1,4 +1,20 @@
 {
-  "aim.summary": "Mäuse von Lamzu, Pulsar, Endgame Gear, Glorious, VXE und Zaopin ohne Herstellerprogramme: DPI-Stufen, Abfragerate, Abhebehöhe, Tasten und Akku. Die Einstellungen bleiben im Speicher der Maus.",
-  "aim.notice.motion_sync": "Bei 8000 Hz schaltet die Maus Motion Sync aus."
+  "aim.summary": "DPI, Abfragerate, Tasten und Beleuchtung anpassen oder den Akkustand prüfen. Die Optionen hängen von Modell und Verbindung ab.",
+  "aim.notice.motion_sync": "Bei 8000 Hz schaltet die Maus Motion Sync aus.",
+  "aim.off": "Aus",
+  "aim.on": "Ein",
+  "aim.force_off": "Aus erzwingen",
+  "aim.profile": "Profil",
+  "aim.angle": "Sensorwinkel",
+  "aim.performance": "Leistungsmodus",
+  "aim.downshift": "CPI-Absenkung",
+  "aim.indicator": "Empfänger-LED {}",
+  "aim.default": "Standard",
+  "aim.medium_time": "Mittlere Zeit",
+  "aim.short_time": "Kurze Zeit",
+  "aim.low": "Niedrig",
+  "aim.medium": "Mittel",
+  "aim.high": "Hoch",
+  "aim.notice.write_only": "Nur der Akkustand ist auslesbar. Das Bedienfeld merkt sich die gesendeten Werte bis zur Trennung und beginnt bei Profil 1. DPI-Änderungen überschreiben die gesamte Stufentabelle.",
+  "aim.charging": "Wird geladen"
 }

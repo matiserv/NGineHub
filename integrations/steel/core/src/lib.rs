@@ -91,6 +91,8 @@ pub struct State {
     pub recent: Vec<String>,
     /// Programy, które grają teraz prosto w słuchawki.
     pub programs: Vec<String>,
+    #[serde(default)]
+    pub volume_review: ngine_core::audio_tools::VolumeReview,
     pub gamesense_games: Vec<String>,
     pub gamesense_error: Option<String>,
     pub gg_running: bool,
@@ -103,101 +105,11 @@ pub struct State {
     pub macro_errors: Vec<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Device {
-    pub id: String,
-    pub name: String,
-    /// Kabel, czyli urządzenie bez głośnika na końcu.
-    pub is_virtual: bool,
-    /// Sterownik zajął miejsce na systemowy efekt dla tego kierunku audio.
-    #[serde(default)]
-    pub driver_effects: bool,
-}
+pub use ngine_core::audio_tools::{Device, Health, Meters, Sample, SampleKind};
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Health {
-    /// Brakuje wybranego urządzenia.
-    #[default]
-    Unset,
-    Running,
-    Failed(String),
-}
+pub use ngine_core::equalizer::EffectState;
 
-/// Efekt działający wewnątrz silnika dźwięku Windows.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum EffectState {
-    /// Niezainstalowany.
-    #[default]
-    Absent,
-    /// Wpięty, ale nic jeszcze przez niego nie szło.
-    Waiting,
-    Working,
-    /// Wpięty, a Windows go nie wczytuje.
-    Refused,
-}
-
-/// Próbka do porównania silników głosu.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Sample {
-    #[default]
-    None,
-    Recording,
-    Processing,
-    Ready {
-        nvidia: bool,
-    },
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum SampleKind {
-    Raw,
-    DeepFilter,
-    Nvidia,
-}
-
-/// Poziomy w dBFS i liczniki, wysyłane często.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Meters {
-    pub game: f32,
-    pub chat: f32,
-    pub mic_in: f32,
-    pub mic_out: f32,
-    /// Średni czas czyszczenia jednej ramki 10 ms.
-    pub denoise_ms: f32,
-    /// Dźwięk czekający w buforach między kanałami a słuchawkami.
-    pub buffered_ms: f32,
-    /// Przerwy w dźwięku od startu.
-    pub dropouts: u32,
-    /// Szczyty programów grających prosto w słuchawki, w dBFS.
-    pub programs: Vec<(String, f32)>,
-    /// Czy Gra jest teraz ściszona, bo ktoś mówi.
-    pub ducked: bool,
-}
-
-impl Default for Meters {
-    fn default() -> Self {
-        // 0 dBFS to pełna skala. Przed pierwszym pomiarem pokazujemy ciszę.
-        Self {
-            game: -120.0,
-            chat: -120.0,
-            mic_in: -120.0,
-            mic_out: -120.0,
-            denoise_ms: 0.0,
-            buffered_ms: 0.0,
-            dropouts: 0,
-            programs: Vec::new(),
-            ducked: false,
-        }
-    }
-}
-
-/// Który ekran OLED.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Panel {
-    #[default]
-    Station,
-    Keyboard,
-}
+pub use ngine_core::oled::Panel;
 
 /// Panel → silnik.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -220,6 +132,8 @@ pub enum Command {
     /// Szuka urządzeń od nowa, na przykład po powrocie słuchawek.
     Refresh,
     Quit,
+    SetBalance(i16),
+    ReviewVolume(ngine_core::audio_tools::VolumeChoice),
 }
 
 /// Silnik → panel.

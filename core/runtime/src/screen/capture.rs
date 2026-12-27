@@ -3,15 +3,13 @@
 use std::{
     io::{self, Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
-    time::Duration,
 };
 
 fn settings() -> io::Result<PathBuf> {
     Ok(ngine_platform::data_dir()?.join("screen-fps.json"))
 }
 fn valid(path: &Path) -> bool {
-    path.is_absolute()
-        && !path.to_string_lossy().starts_with(r"\\")
+    super::media::local_path(path)
         && path
             .extension()
             .is_some_and(|ext| ext.eq_ignore_ascii_case("csv"))
@@ -35,12 +33,12 @@ pub fn set_fps_log(log: Option<&Path>) -> io::Result<()> {
     tmp.persist(path)?;
     Ok(())
 }
-pub(super) fn fps(path: &Path) -> Option<f64> {
+pub(crate) fn fps(path: &Path) -> Option<f64> {
+    if !valid(path) {
+        return None;
+    }
     let info = path.metadata().ok()?;
-    if !valid(path)
-        || !info.is_file()
-        || info.modified().ok()?.elapsed().ok()? > Duration::from_secs(5)
-    {
+    if !info.is_file() || info.modified().ok()?.elapsed().ok()? >= crate::telemetry::FRESH {
         return None;
     }
     let mut file = std::fs::File::open(path).ok()?;

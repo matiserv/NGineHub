@@ -17,7 +17,7 @@ EndoNGine communicates with Endorfy keyboards and mice, formerly SPC Gear, witho
 
 ## Battery only
 
-VIRO Wireless `3738:0072` uses the Airoha RACE battery report on FF13:01. Only this known collection and report shape are accepted. See [the variant table](coverage-extra.md) for decoding and test limits.
+VIRO Wireless `3738:0072` uses the Airoha RACE battery report on FF13:01. Only this known collection and report shape are accepted. See [the variant table](coverage-extra.md) for decoding and test limits. A stable complete reading can repeat after two requests. Missing and malformed reports never become default percentages. [Protocol reference licenses](licenses.md#hardware-protocol-references) cover battery-hub (MIT) and Wireless Device Battery Monitor (GPL-3.0 family).
 
 LIV Plus Wireless `3299:00A6` and `3738:00AE`, LIV Wireless `3738:00B0`–`00B2`, and LIX Plus Wireless `3299:006A`, `006C`, `006E`, `0074`, `5406`. These are Compx electronics, but no one has tested the memory layout of these mice. The numbers `006E` and `0074` are described only as Endorfy mice, so the panel names them as such.
 

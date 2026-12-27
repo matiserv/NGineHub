@@ -11,7 +11,7 @@ use ngine_core::{
     openrgb,
 };
 use ngine_ui::DirectLights;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 // HID key at each populated matrix position, zero denotes a gap.
 // The last four columns of the 21-column controller are unused on this TKL.
@@ -65,7 +65,7 @@ fn live_report(colours: &[Rgb]) -> [u8; 382] {
 fn available() -> bool {
     #[cfg(windows)]
     {
-        use std::{sync::Mutex, time::Instant};
+        use std::sync::Mutex;
         static LAST: Mutex<Option<(Instant, bool)>> = Mutex::new(None);
         let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
         if last.is_none_or(|(time, _)| time.elapsed() >= Duration::from_secs(1)) {
@@ -108,26 +108,38 @@ pub(super) fn open(instance: &str) -> Option<DirectLights> {
         shape: shape(),
         output: Box::new(Thor {
             device,
-            active: false,
+            refresh: None,
         }),
     })
 }
 
 struct Thor {
     device: hid::HidDevice,
-    active: bool,
+    refresh: Option<Instant>,
+}
+
+fn next_refresh(previous: Option<Instant>, now: Instant) -> Instant {
+    match previous {
+        None => now + Duration::from_millis(1700),
+        Some(due) if now < due => due,
+        Some(_) => now + Duration::from_secs(5),
+    }
 }
 
 impl Output for Thor {
     fn send(&mut self, frame: &Frame) -> Result<(), Error> {
         if !available() {
-            self.active = false;
+            self.refresh = None;
             return Err(Error::Unavailable);
         }
         hid::send(&self.device, &live_report(&frame.zones), true)
             .map_err(|_| Error::Unavailable)?;
-        self.active = true;
+        self.refresh = Some(next_refresh(self.refresh, Instant::now()));
         Ok(())
+    }
+
+    fn refresh_at(&self) -> Option<Instant> {
+        self.refresh
     }
 
     fn pause(&self) -> Duration {
@@ -135,10 +147,10 @@ impl Output for Thor {
     }
 
     fn release(&mut self) -> Result<(), Error> {
-        if self.active && available() {
+        if self.refresh.is_some() && available() {
             hid::send(&self.device, &live_report(&[]), true).map_err(|_| Error::Unavailable)?;
         }
-        self.active = false;
+        self.refresh = None;
         Ok(())
     }
 }
@@ -146,6 +158,17 @@ impl Output for Thor {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn static_frame_repeats_after_wake_then_at_a_lower_rate() {
+        let start = Instant::now();
+        let wake = next_refresh(None, start);
+        assert_eq!(wake - start, Duration::from_millis(1700));
+        assert_eq!(next_refresh(Some(wake), start), wake);
+        assert_eq!(
+            next_refresh(Some(wake), wake) - wake,
+            Duration::from_secs(5)
+        );
+    }
     #[test]
     fn only_the_volatile_collection_of_the_selected_instance() {
         let mut i = hid::Interface {
@@ -187,7 +210,12 @@ mod tests {
             assert_eq!(report[4 + addr * 3..7 + addr * 3], [hid, 1, 2]);
         }
         assert_eq!(
-            report[4..].chunks_exact(3).filter(|c| c[0] != 0).count(),
+            report[4..]
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .filter(|c| c[0] != 0)
+                .count(),
             87
         );
         assert_eq!(&report[310..], &[0; 72]);

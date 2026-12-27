@@ -140,7 +140,11 @@ impl Output for Live {
     fn send(&mut self, frame: &Frame) -> Result<(), Error> {
         let _turn = turn();
         let granted = || session::granted(&self.id, &self.board);
-        if !granted() || openrgb::external_active() {
+        if openrgb::external_active() {
+            self.port = None;
+            return Err(Error::Unavailable);
+        }
+        if !granted() {
             self.port = None;
             return Err(Error::ChangedMeanwhile);
         }

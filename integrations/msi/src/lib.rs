@@ -24,6 +24,7 @@ const DEVICES: Hardware = Hardware {
 };
 
 pub const INTEGRATION: Integration = Integration {
+    catalogue,
     id: "msi",
     name: "MystNGine",
     vendor: "MSI",

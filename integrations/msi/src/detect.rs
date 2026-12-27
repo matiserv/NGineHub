@@ -58,6 +58,7 @@ pub fn usb_models() -> impl Iterator<Item = ngine_ui::catalogue::UsbModel> {
     PERIPHERALS
         .iter()
         .map(|&((vid, pid), _, _)| UsbModel::new(vid, pid))
+        .chain([UsbModel::new(0x0db0, 0x0076)])
 }
 
 pub fn catalogue() -> impl Iterator<Item = Listed> {
@@ -102,6 +103,7 @@ fn motherboard(board: (&str, &str), usb: &[UsbInstance]) -> Option<DetectedDevic
     let maker = board.0.to_ascii_lowercase();
     (maker == "msi" || maker.starts_with("micro-star")).then(|| {
         if let Some(unit) = ngine_core::openrgb::msi_761(board, usb) {
+            super::native::adopt_look(&unit.id, board.1);
             ngine_ui::hardware::register_direct(&unit.id, super::native::open);
             ngine_core::lights::argb::register(&unit.id, super::native::ports());
             let mut found = part(DeviceKind::Motherboard, board.1, true);
@@ -173,7 +175,7 @@ mod tests {
                     .any(|entry| entry.kind == kind && entry.name == name)
             );
         }
-        assert_eq!(usb_models().count(), PERIPHERALS.len());
+        assert_eq!(usb_models().count(), PERIPHERALS.len() + 1);
     }
 
     #[test]

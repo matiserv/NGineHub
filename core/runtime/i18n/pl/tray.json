@@ -1,0 +1,18 @@
+{
+  "service.disconnected": "{} · brak urządzeń",
+  "service.tray_on": "{} · mikrofon włączony",
+  "service.tray_off": "{} · mikrofon wyciszony",
+  "service.open": "Otwórz panel",
+  "service.unmute": "Włącz mikrofon",
+  "service.mute_mic": "Wycisz mikrofon",
+  "service.quit": "Zakończ",
+  "service.charging": " (ładowanie)",
+  "service.connected": "połączone",
+  "service.offline": "niepołączone",
+  "service.headset": "{name}\nSłuchawki — {headset}",
+  "service.mouse": "\nMysz — {}",
+  "service.muted": "\nMikrofon wyciszony w programie",
+  "service.hard_mute": "\nMikrofon słuchawek wyciszony",
+  "service.talk": "\nMikrofon czeka na klawisz rozmowy",
+  "service.unmute_app": "Cofnij wyciszenie w programie"
+}

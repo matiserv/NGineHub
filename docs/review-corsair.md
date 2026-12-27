@@ -74,7 +74,7 @@ An external OpenRGB session also blocks native writes. The checks are cached bri
 | K63 receiver | NXP polling rate readout only |
 | VIRTUOSO SE `0A45`, HS80 RGB Wireless `0A6A` | Battery query only, conditional on a compatible headset reply |
 
-The hub skips coolers, power supplies and Commander CORE because they control pumps and fans. First-generation K70 and K95 keyboards do not communicate via HID.
+Standalone cooler, power supply and Commander CORE control remain excluded. The [iCUE LINK hub](corsair-link.md) supports lighting on listed cooling modules after explicit opt-in. The shared software mode may affect cooling ownership. NGineHub sends no speed settings. First-generation K70 and K95 keyboards do not communicate via HID.
 
 ## Open questions
 

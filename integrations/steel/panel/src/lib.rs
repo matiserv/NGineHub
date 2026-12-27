@@ -8,15 +8,36 @@ mod pages;
 mod panel;
 mod screens;
 pub use screens::{screens_start, screens_stop};
-mod widgets;
 
 #[cfg(debug_assertions)]
 pub use panel::{preview_editors, preview_settings, preview_sound};
 
+pub const OLED: ngine_ui::screens::Source = ngine_ui::screens::Source {
+    provider: "steelngine",
+    id: steelngine_core::screens::id,
+    app_content: true,
+    legacy: |kind| {
+        use steelngine_core::config::Config;
+        if !matches!(kind, DeviceKind::Keyboard | DeviceKind::Headset) {
+            return None;
+        }
+        let path = Config::path();
+        let config = read_config::<Config>(&path)
+            .ok()?
+            .or_else(|| Config::legacy(&path))?;
+        let display = match kind {
+            DeviceKind::Keyboard => config.screens.keyboard,
+            DeviceKind::Headset => config.screens.station,
+            _ => return None,
+        };
+        (!display.pages.is_empty()).then_some(display)
+    },
+};
+
 use icons::Icon;
 use ngine_ui::catalogue::{Listed, Support};
 use ngine_ui::game_profiles::{Game, Source, read_config};
-use ngine_ui::{DetectedDevice, DeviceKind, Integration, field, icons};
+use ngine_ui::{DetectedDevice, DeviceKind, Integration, icons};
 use steelngine_core::keyboards::Model;
 use steelngine_core::{catalog, gadgets, headsets, keyboards, lamps, mice, nova};
 
@@ -113,6 +134,7 @@ fn game_summary(p: steelngine_core::config::GameProfile, audio_enabled: bool) ->
 /// AudioNGine has its own launcher, IPC endpoint and configuration. It is
 /// registered as a system service rather than a USB hardware vendor.
 pub static AUDIO: Integration = Integration {
+    catalogue: Vec::new,
     id: "audiongine",
     name: "AudioNGine",
     vendor: "NGineHub",
@@ -148,6 +170,7 @@ pub fn start_saved_audio() {
 }
 
 pub const INTEGRATION: Integration = Integration {
+    catalogue,
     id: "steelngine",
     name: "SteelNGine",
     vendor: "SteelSeries",
@@ -172,7 +195,7 @@ pub const INTEGRATION: Integration = Integration {
     game_events: true,
     sound: None,
     settings: Some(panel::settings),
-    batteries: Some(|_| Box::new(battery::read)),
+    batteries: Some(|_| Box::new(|| Box::new(battery::read().into_iter()))),
     artwork: art::ALL,
     background: None,
     isolated: steelngine_core::ipc::is_apart,
@@ -188,7 +211,7 @@ pub fn catalogue() -> Vec<Listed> {
             Support::Expected
         };
         let name = format!("SteelSeries {}", catalog::without_link(&model.name));
-        Some(Listed::new(model.kind, name, support))
+        Some(Listed::new(model.kind, name, support).usb(0x1038, pid))
     };
     (0..=u16::MAX).filter_map(listed).collect()
 }
@@ -203,8 +226,9 @@ pub fn connected(scan: &ngine_core::adapters::HardwareSnapshot) -> Vec<DetectedD
             if !usb.id.is_empty()
                 && let Some(area) = steelngine_core::screens::area(usb.pid)
             {
-                ngine_core::screen::register(
+                ngine_core::screen::register_for(
                     &steelngine_core::screens::id(&usb.id),
+                    &usb.id,
                     &format!("SteelSeries {} OLED", device.name),
                     steelngine_core::screens::display(area),
                 );
@@ -252,6 +276,11 @@ fn identify(vid: u16, pid: u16, id: String) -> Option<DetectedDevice> {
         },
     })
 }
+
+pub const MACROS: ngine_ui::macro_page::Source = ngine_ui::macro_page::Source {
+    id: INTEGRATION.id,
+    mount: panel::macro_page,
+};
 
 #[cfg(test)]
 mod tests {
@@ -317,8 +346,3 @@ mod tests {
         assert!(identify(0x1038, 0xffff, "a".into()).is_none());
     }
 }
-
-pub const MACROS: ngine_ui::macro_page::Source = ngine_ui::macro_page::Source {
-    id: INTEGRATION.id,
-    mount: panel::macro_page,
-};

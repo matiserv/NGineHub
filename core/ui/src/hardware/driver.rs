@@ -66,12 +66,11 @@ pub(super) fn editor(cx: &mut App) -> Editor {
         icon: Icon::Bolt,
         kinds: &[],
         joins: None,
-        view: cx
-            .new(|cx| Panel {
-                driver: Driver::new(),
-                focus: cx.focus_handle(),
-            })
-            .into(),
+        group: None,
+        view: crate::panel::PanelView::new(cx.new(|cx| Panel {
+            driver: Driver::new(),
+            focus: cx.focus_handle(),
+        })),
     }
 }
 

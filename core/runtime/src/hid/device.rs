@@ -204,6 +204,16 @@ impl HidDevice {
         })
     }
 
+    /// Raporty nacisku mogą ujawnić wpisywany tekst. Nigdy nie zapisujemy
+    /// ich w dzienniku ani w historii konfiguracji.
+    pub fn read_key_travel(&self, buffer: &mut [u8], milliseconds: i32) -> HidResult<usize> {
+        self.check()?;
+        match &self.source {
+            Source::Device(device, _) => device.read_timeout(buffer, milliseconds.clamp(0, 50)),
+            Source::Recording(_) => Err(HidError::HidApiErrorEmpty),
+        }
+    }
+
     /// Raport Input na żądanie. Pod Windows ten sam odczyt wykonuje Requests.
     #[cfg(target_os = "linux")]
     pub fn get_input_report(&self, buffer: &mut [u8]) -> HidResult<usize> {

@@ -31,6 +31,7 @@ use protocols::{
 };
 
 pub const INTEGRATION: Integration = Integration {
+    catalogue,
     id: "genesis",
     name: "GeneNGine",
     vendor: "Genesis",
@@ -70,6 +71,9 @@ pub fn usb_models() -> impl Iterator<Item = ngine_ui::catalogue::UsbModel> {
         .filter(|m| m.protocol != Protocol::RecognisedOnly)
         .map(|m| {
             let usb = UsbModel::new(m.vid, m.pid);
+            if matches!((m.vid, m.pid), (0x25a7, 0xfa7b | 0xfa7c)) {
+                return usb.matching(Qualifier::ProductContains("zircon"));
+            }
             match m.owner {
                 Owner::SharedByName(word) => usb.matching(Qualifier::ProductContains(word)),
                 _ => usb,
@@ -82,7 +86,7 @@ pub fn catalogue() -> Vec<Listed> {
     let named = |model: &Model| {
         let has_settings = model.protocol != Protocol::RecognisedOnly;
         let name = format!("Genesis {}", model.name?);
-        Some(Listed::unchecked(model.kind, name, has_settings))
+        Some(Listed::unchecked(model.kind, name, has_settings).usb(model.vid, model.pid))
     };
     catalog::MODELS.iter().filter_map(named).collect()
 }
@@ -214,6 +218,31 @@ mod tests {
 
     fn names(devices: &[UsbDescription]) -> Vec<String> {
         recognise(devices).iter().map(Recognised::name).collect()
+    }
+
+    #[test]
+    fn catalogue_status_follows_the_connection_of_each_usb_variant() {
+        use ngine_ui::catalogue::Support;
+        for row in catalogue() {
+            let (vid, pid) = row.usb.expect("missing Genesis USB variant");
+            let devices = [usb(vid, pid, &row.name, "simulation")];
+            let found = recognise(&devices);
+            let [device] = found.as_slice() else {
+                panic!("unknown or ambiguous {vid:04x}:{pid:04x}");
+            };
+            assert_eq!(device.model.kind, row.kind);
+            let settings_or_battery = device.connect().is_some();
+            let lights = device.detected().shared_rgb
+                && (vid, pid) == (0x331a, 0x5020)
+                && matches!(INTEGRATION.rgb, Some(ngine_ui::RgbSupport::Direct(_)))
+                && !thor230::shape().spots().is_empty();
+            assert_eq!(
+                row.support != Support::Recognised,
+                settings_or_battery || lights,
+                "{} {vid:04x}:{pid:04x}",
+                row.name
+            );
+        }
     }
 
     #[test]

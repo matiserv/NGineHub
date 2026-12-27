@@ -2,57 +2,35 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 #[path = "support/device_demo.rs"]
 mod device_demo;
-#[path = "../src/home.rs"]
-mod home;
-#[cfg(windows)]
-#[path = "../src/update.rs"]
-mod live_update;
+#[cfg(debug_assertions)]
+#[path = "support/panel_demo.rs"]
+mod panel_demo;
 #[path = "../src/registry.rs"]
 mod registry;
-use gpui::{AnyView, App, Context, IntoElement, Render, Window, div, prelude::*};
+use ngine_ui::panel::{App, Global, PanelView};
 use ngine_ui::{DetectedDevice, DeviceKind, Integration, Navigation};
+
+const READ_ONLY: &[&str] = &[
+    "--wheel",
+    "--wheel-missing",
+    "--wheel-stale",
+    "--wheel-offline",
+    "--network-error",
+    "--network-search",
+    "--network-pair",
+    "--network-save",
+    "--equalizer",
+    "--mix",
+    "--microphone",
+];
 
 #[cfg(windows)]
 fn panels() -> bool {
     cfg!(debug_assertions) && std::env::args().any(|arg| arg == "--panels")
 }
 
-// W tej sesji również przyciski na ekranie głównym działają offline.
-#[cfg(windows)]
-mod update {
-    pub use super::live_update::{Error, Release, Status};
-
-    pub fn check() -> Result<Status, Error> {
-        if super::panels() {
-            Ok(Status::Empty)
-        } else {
-            super::live_update::check()
-        }
-    }
-
-    pub fn install(release: &Release) -> Result<(), Error> {
-        if super::panels() {
-            Err(Error::Other)
-        } else {
-            super::live_update::install(release)
-        }
-    }
-}
-
-struct Selection(String);
-impl Render for Selection {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().p_6().child(self.0.clone())
-    }
-}
-fn page(tab: Option<&str>, _: Navigation, cx: &mut App) -> AnyView {
-    use gpui::AppContext;
-    let message = format!(
-        "{} · {}",
-        tab.unwrap_or_default(),
-        ngine_ui::selected_device(cx).unwrap_or_default()
-    );
-    cx.new(|_| Selection(message)).into()
+fn page(tab: Option<&str>, _: Navigation, cx: &mut App) -> PanelView {
+    ngine_ui::device_panel::mount(&nubi::INTEGRATION, Vec::new, tab, cx)
 }
 fn sample(entry: Integration) -> Integration {
     Integration {
@@ -74,15 +52,8 @@ fn sample(entry: Integration) -> Integration {
 fn demo_desk() {
     use ngine_core::{
         desk::{SyncMode, SyncProfile},
-        i18n::{Language, set_language},
         layout::{Element, Layout},
     };
-    let lang = if std::env::args().any(|arg| arg == "--en") {
-        Language::En
-    } else {
-        Language::Pl
-    };
-    set_language(lang).unwrap();
     let mut layout = Layout::default();
     layout.assign(Element::Mouse, "left", "Rival 5 #1");
     layout.assign(Element::Mouse, "right", "Rival 5 #2");
@@ -121,9 +92,9 @@ fn demo_desk() {
     profile.save().unwrap();
 }
 
-fn landing(nav: Navigation, cx: &mut App) -> AnyView {
+fn landing(nav: Navigation, cx: &mut App) -> PanelView {
     struct Opened;
-    impl gpui::Global for Opened {}
+    impl Global for Opened {}
     if std::env::args().nth(1).as_deref() == Some("--rgb") && !cx.has_global::<Opened>() {
         cx.set_global(Opened);
         nav.shared_rgb();
@@ -139,11 +110,72 @@ fn landing(nav: Navigation, cx: &mut App) -> AnyView {
     }
     if std::env::args().nth(1).as_deref() == Some("--device") && !cx.has_global::<Opened>() {
         cx.set_global(Opened);
-        nav.device(DeviceKind::Keyboard, Some("nubi"));
+        let flag = |name: &str| std::env::args().any(|arg| arg == name);
+        let mut provider = "nubi";
+        #[cfg(windows)]
+        if flag("--logitech") {
+            provider = lifengine::INTEGRATION.id;
+        }
+        #[cfg(windows)]
+        if flag("--hyperx") {
+            provider = hyperngine::INTEGRATION.id;
+        }
+        if flag("--gainward") {
+            provider = gainward::INTEGRATION.id;
+        }
+        let kind = if flag("--mouse") {
+            DeviceKind::Mouse
+        } else if flag("--gainward") {
+            DeviceKind::Gpu
+        } else {
+            DeviceKind::Keyboard
+        };
+        nav.device(kind, Some(provider));
     }
     if std::env::args().nth(1).as_deref() == Some("--hotplug") && !cx.has_global::<Opened>() {
         cx.set_global(Opened);
         nav.device(DeviceKind::Keyboard, None);
+    }
+    if !cx.has_global::<Opened>() && std::env::args().any(|a| a == "--settings" || a == "--outputs")
+    {
+        cx.set_global(Opened);
+        if std::env::args().any(|a| a == "--outputs") {
+            nav.show_section("hub-settings", "Wyjścia RGB");
+        } else {
+            nav.settings();
+        }
+    }
+    if !cx.has_global::<Opened>() && std::env::args().any(|a| a == "--screens") {
+        cx.set_global(Opened);
+        nav.screens();
+    }
+    if !cx.has_global::<Opened>() && std::env::args().any(|a| a == "--audio") {
+        cx.set_global(Opened);
+        nav.audio();
+    }
+    #[cfg(windows)]
+    if panels()
+        && !cx.has_global::<Opened>()
+        && std::env::args().any(|a| a == "--bindings" || a == "--mouse")
+    {
+        cx.set_global(Opened);
+        let mouse = std::env::args().any(|a| a == "--mouse");
+        let device = device_demo::detected(device_demo::KEYBOARD)
+            .into_iter()
+            .find(|dev| {
+                dev.name
+                    == if mouse {
+                        "Rival 5"
+                    } else {
+                        device_demo::KEYBOARD
+                    }
+            })
+            .unwrap();
+        let report = ngine_ui::Report {
+            entry: &steelngine::INTEGRATION,
+            device,
+        };
+        nav.manage_section(&report, ngine_ui::bindings::SECTION);
     }
     // --panels --open: od razu panel SteelNGine z danymi w pamięci.
     #[cfg(windows)]
@@ -151,7 +183,27 @@ fn landing(nav: Navigation, cx: &mut App) -> AnyView {
         cx.set_global(Opened);
         nav.device(DeviceKind::Keyboard, Some("steelngine"));
     }
-    home::mount(nav, cx)
+    #[cfg(debug_assertions)]
+    if std::env::args().any(|arg| matches!(arg.as_str(), "--dashboard-edit" | "--dashboard-data")) {
+        let edit = std::env::args().any(|a| a == "--dashboard-edit");
+        let data = std::env::args().any(|a| a == "--dashboard-data").then(|| {
+            let readings = ngine_core::telemetry::Snapshot {
+                cpu: Some(31.),
+                gpu: Some(67.),
+                ram: Some(48.),
+                ..Default::default()
+            };
+            let profile = ngine_core::desk::SyncProfile {
+                mode: ngine_core::desk::SyncMode::Rainbow,
+                pc: true,
+                enabled: true,
+                ..Default::default()
+            };
+            (readings, profile, ngine_core::layout::Layout::default())
+        });
+        return ngine_ui::home::preview_dashboard(nav, cx, edit, data);
+    }
+    ngine_ui::home::mount(nav, cx)
 }
 
 fn main() -> std::process::ExitCode {
@@ -165,6 +217,23 @@ fn main() -> std::process::ExitCode {
         std::env::set_var("XDG_CONFIG_HOME", folder.path());
         std::env::set_var("XDG_DATA_HOME", folder.path());
     }
+    use ngine_core::i18n::{Language, set_language};
+    let language = Language::ALL
+        .into_iter()
+        .find(|lang| std::env::args().any(|a| a == format!("--{}", lang.code())))
+        .unwrap_or(Language::Pl);
+    // These flags never enter the normal host, even if they are combined
+    // accidentally with other examples or supplied in the wrong order.
+    if std::env::args()
+        .skip(1)
+        .any(|arg| READ_ONLY.contains(&arg.as_str()))
+    {
+        #[cfg(debug_assertions)]
+        return panel_demo::run(language);
+        #[cfg(not(debug_assertions))]
+        return std::process::ExitCode::FAILURE;
+    }
+    set_language(language).unwrap();
     let mut entries: Vec<_> = registry::INTEGRATIONS.iter().copied().map(sample).collect();
     let index = |id| {
         registry::INTEGRATIONS
@@ -179,32 +248,18 @@ fn main() -> std::process::ExitCode {
     }
     if std::env::args().nth(1).as_deref() == Some("--profiles") {
         entries[index("razer")].mount = |tab, _, cx| {
-            use ngine_ui::widgets::{device_page, heading, panel_page};
-            struct Demo(AnyView);
-            impl Render for Demo {
-                fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-                    let body = panel_page()
-                        .child(heading("RazeNGine", (razer::INTEGRATION.description)()))
-                        .child(self.0.clone());
-                    device_page("profile-demo", body)
-                }
-            }
-            let kind = tab.and_then(DeviceKind::from_id);
-            // Sam edytor z fikcyjnym urządzeniem działa również w podglądzie
-            // linuksowym. Nie uruchamiamy obsługi przypisań klawiszy.
-            const DEMO: Integration = Integration {
-                input_profiles: true,
-                ..razer::INTEGRATION
-            };
-            let view = ngine_ui::bindings::mount(&DEMO, kind, None, cx).unwrap();
-            cx.new(|_| Demo(view)).into()
+            let kind = tab
+                .and_then(DeviceKind::from_id)
+                .unwrap_or(DeviceKind::Keyboard);
+            ngine_ui::bindings::preview(&razer::INTEGRATION, kind, cx)
         };
-    }
-    if std::env::args().nth(1).as_deref() == Some("--profiles") {
         for entry in &mut entries {
             entry.detect = |_| Vec::new();
         }
-    } else if desk || std::env::args().any(|arg| arg == "--twins") {
+    } else if desk
+        || std::env::args()
+            .any(|arg| matches!(arg.as_str(), "--twins" | "--settings" | "--outputs"))
+    {
         for entry in &mut entries {
             entry.detect = |_| Vec::new();
         }
@@ -325,9 +380,30 @@ fn main() -> std::process::ExitCode {
         // Jak w programie: wspólna strona, a na niej zakładki marki.
         entries[0].sound = Some(steelngine::preview_sound);
         entries[0].settings = Some(steelngine::preview_settings);
-        entries[0].batteries = Some(|_| Box::new(device_demo::batteries));
+        entries[0].batteries = Some(|_| {
+            Box::new(|| {
+                Box::new(
+                    device_demo::batteries()
+                        .into_iter()
+                        .filter(|r| r.kind == DeviceKind::Headset),
+                )
+            })
+        });
         entries[0].mount = |tab, _, cx| {
-            let editors = steelngine::preview_editors(cx);
+            let mut editors = steelngine::preview_editors(cx);
+            if let Some(kind @ (DeviceKind::Mouse | DeviceKind::Keyboard)) =
+                tab.and_then(DeviceKind::from_id)
+            {
+                editors.push(ngine_ui::device_panel::Editor {
+                    id: "profiles",
+                    title: ngine_ui::bindings::SECTION,
+                    kinds: &[DeviceKind::Keyboard, DeviceKind::Mouse],
+                    joins: None,
+                    group: Some(ngine_ui::device_panel::TaskGroup::Input),
+                    icon: ngine_ui::icons::Icon::Buttons,
+                    view: ngine_ui::bindings::preview(&steelngine::INTEGRATION, kind, cx),
+                });
+            }
             ngine_ui::device_panel::mount_with(
                 &steelngine::INTEGRATION,
                 || device_demo::connected(device_demo::KEYBOARD),
@@ -336,7 +412,171 @@ fn main() -> std::process::ExitCode {
                 cx,
             )
         };
-        entries[0].detect = |_| device_demo::detected(device_demo::KEYBOARD);
+        ngine_ui::screens::sources(&[ngine_ui::screens::Source {
+            legacy: |_| {
+                Some(ngine_core::oled::Display {
+                    on: true,
+                    pages: ngine_core::oled::templates(ngine_core::oled::KEYBOARD)
+                        .into_iter()
+                        .filter(|page| {
+                            page.name == ngine_core::t!("oled.template.clock")
+                                || page.items.iter().any(|item| {
+                                    matches!(
+                                        item.kind,
+                                        ngine_core::oled::Kind::Motion(
+                                            ngine_core::oled::Scene::Eyes
+                                                | ngine_core::oled::Scene::Cube
+                                        )
+                                    )
+                                })
+                        })
+                        .take(3)
+                        .collect(),
+                    ..Default::default()
+                })
+            },
+            ..steelngine::OLED
+        }]);
+        use ngine_core::screen::{self, Kind, Widget};
+        if std::env::args().any(|a| matches!(a.as_str(), "--lcd" | "--round" | "--multi")) {
+            for id in ["preview-lcd", "preview-round"] {
+                let clock = Widget {
+                    height: 240,
+                    width: 800,
+                    x: 100,
+                    y: 240,
+                    ..Widget::new(Kind::Clock)
+                };
+                let date = Widget {
+                    height: 130,
+                    width: 650,
+                    x: 175,
+                    y: 510,
+                    color: [144, 255, 235],
+                    ..Widget::new(Kind::Date)
+                };
+                let graph = Widget {
+                    height: 150,
+                    width: 650,
+                    x: 175,
+                    y: 675,
+                    color: [105, 218, 250],
+                    ..Widget::new(Kind::CpuGraph)
+                };
+                let layout = screen::Layout {
+                    page_name: ngine_core::t!("screenui.clock").into(),
+                    widgets: vec![
+                        Widget {
+                            color: [32, 60, 130],
+                            ..Widget::new(Kind::Gradient)
+                        },
+                        clock,
+                        date,
+                        graph,
+                    ],
+                    other_pages: vec![screen::Page {
+                        name: ngine_core::t!("screenui.aurora").into(),
+                        widgets: vec![Widget {
+                            color: [15, 198, 181],
+                            ..Widget::new(Kind::Aurora)
+                        }],
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                };
+                screen::save(id, &layout).unwrap();
+            }
+        }
+        entries[0].detect = |_| {
+            let flag = |name| std::env::args().any(|a| a == name);
+            let multi = flag("--multi");
+            if multi || !(flag("--lcd") || flag("--round")) {
+                let id = (steelngine::OLED.id)("preview-Apex 7 TKL");
+                screen::register_for(
+                    &id,
+                    "preview-Apex 7 TKL",
+                    "Apex 7 TKL OLED",
+                    screen::Display {
+                        width: 128,
+                        height: 40,
+                        mono: true,
+                        round: false,
+                    },
+                );
+            }
+            if multi || flag("--lcd") {
+                screen::register(
+                    "preview-lcd",
+                    "LCD",
+                    screen::Display {
+                        width: 320,
+                        height: 240,
+                        mono: false,
+                        round: false,
+                    },
+                );
+            }
+            if multi || flag("--round") {
+                screen::register(
+                    "preview-round",
+                    "LCD",
+                    screen::Display {
+                        width: 480,
+                        height: 480,
+                        mono: false,
+                        round: true,
+                    },
+                );
+            }
+            let mut found = device_demo::detected(device_demo::KEYBOARD);
+            found.retain(|d| {
+                matches!(
+                    d.name.as_str(),
+                    "Rival 5" | "Arctis Nova Pro Wireless" | device_demo::KEYBOARD
+                )
+            });
+            found
+        };
+        use ngine_core::{config::Effect, layout::Element, lights};
+        let mut look = lights::Look::default();
+        look.lighting.effect = Effect::Rainbow;
+        lights::save(&lights::key(Element::Keyboard, "preview-Apex 7 TKL"), &look).unwrap();
+    }
+    #[cfg(debug_assertions)]
+    if std::env::args().any(|arg| matches!(arg.as_str(), "--dashboard-edit" | "--dashboard-data"))
+        && !std::env::args().any(|arg| arg == "--panels")
+    {
+        for entry in &mut entries {
+            entry.detect = |_| Vec::new();
+            entry.rgb = None;
+        }
+        #[cfg(windows)]
+        let owner = index(steelngine::INTEGRATION.id);
+        #[cfg(not(windows))]
+        let owner = nubi;
+        entries[owner].detect = |_| {
+            device_demo::detected(device_demo::KEYBOARD)
+                .into_iter()
+                .filter(|d| {
+                    matches!(
+                        d.name.as_str(),
+                        "Rival 5" | "Arctis Nova Pro Wireless" | device_demo::KEYBOARD
+                    )
+                })
+                .collect()
+        };
+        entries[owner].mount = |tab, _, cx| {
+            #[cfg(windows)]
+            let integration = &steelngine::INTEGRATION;
+            #[cfg(not(windows))]
+            let integration = &nubi::INTEGRATION;
+            device_demo::mount(integration, tab, cx)
+        };
+        #[cfg(windows)]
+        if std::env::args().any(|arg| arg == "--dashboard-data") {
+            entries[owner].batteries =
+                Some(|_| Box::new(|| Box::new(device_demo::batteries().into_iter())));
+        }
     }
     ngine_ui::run(entries.leak(), Some(landing))
 }

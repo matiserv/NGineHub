@@ -237,6 +237,11 @@ def generate(linux: bool = False) -> str:
         "https://github.com/DanFormerly/Genesis-Thor-303-TKL-Linux"
     )
     sections.append(
+        "Wooting One and Two LED addresses and PWM data from wooting-rgb-sdk.c | "
+        f"Copyright 2018 Wooting Technologies B.V. | MPL-2.0 {reference(mpl)}\n"
+        "https://github.com/WootingKb/wooting-rgb-sdk/blob/main/src/wooting-rgb-sdk.c"
+    )
+    sections.append(
         "Razer product numbers and capabilities from UnSynapsed | UnSynapsed contributors | MIT "
         f"{reference(read(ROOT / 'integrations/razer/data/unsynapsed-LICENSE.txt'))}\n"
         "https://github.com/remesis/UnSynapsed"
@@ -295,6 +300,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
     out = args.out
     contents = generate(args.linux)
+    if args.linux and "X.Org bitmap fonts via embedded-graphics" not in contents:
+        raise ValueError("OLED font notices missing from the Linux package")
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(contents, encoding="utf-8", newline="\n")
     print(f"Generated {out}")

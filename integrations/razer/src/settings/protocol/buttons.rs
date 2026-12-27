@@ -70,6 +70,8 @@ pub enum Layout {
     BasiliskX,
     Basilisk35K,
     NagaV2,
+    NagaHyperSpeed,
+    ViperHyperSpeed,
     NagaV3,
 }
 
@@ -79,7 +81,9 @@ impl Layout {
             0x00aa | 0x00ab => Self::BasiliskPro,
             0x00b9 => Self::BasiliskX,
             0x00cb => Self::Basilisk35K,
-            0x00a8 => Self::NagaV2,
+            0x00a7 | 0x00a8 => Self::NagaV2,
+            0x00b4 => Self::NagaHyperSpeed,
+            0x00b8 => Self::ViperHyperSpeed,
             0x00e8 => Self::NagaV3,
             _ => return None,
         })
@@ -92,6 +96,11 @@ impl Layout {
             Self::BasiliskPro => &[0x03, 0x04, 0x05, 0x0f, 0x34, 0x35, 0x60],
             Self::BasiliskX => &[0x03, 0x04, 0x05, 0x39, 0x60],
             Self::Basilisk35K => &[0x0f],
+            Self::ViperHyperSpeed => &[4, 5, 0x60],
+            Self::NagaHyperSpeed => &[
+                3, 0x34, 0x35, 0x40, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4a,
+                0x4b,
+            ],
             Self::NagaV2 => &[0x04, 0x34, 0x40, 0x53, 0x55],
             Self::NagaV3 => &[
                 0x03, 0x04, 0x05, 0x34, 0x35, 0x40, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48,
@@ -112,6 +121,15 @@ impl Layout {
     /// Fabryczne bloki, które wolno zapisać z powrotem.
     fn factory_block(self, slot: u8) -> Option<Block> {
         Some(match (self, slot) {
+            (Self::NagaHyperSpeed, 0x34 | 0x35) => [14, 1, slot + 0x34, 0, 20, 0, 0],
+            (Self::NagaHyperSpeed, 0x40..=0x4b) => {
+                let key = if slot <= 0x49 {
+                    0x1e + slot - 0x40
+                } else {
+                    0x2d + slot - 0x4a
+                };
+                [2, 1, 0, key, 0, 0, 0]
+            }
             (Self::BasiliskPro, 0x0f) => [6, 5, 5, 1, 0x90, 1, 0x90],
             (Self::Basilisk35K, 0x0f) => [6, 1, 5, 1, 0x90, 1, 0x90],
             (Self::BasiliskPro, 0x34) => [14, 3, 0x68, 0, 20, 0, 0],
@@ -192,6 +210,9 @@ impl Assignment {
         let start = match (size, reply[2]) {
             (9, _) => 2,
             (_, 0) => 3,
+            // This model reports the factory record with flag 1. User changes
+            // always address the normal layer and are read back with flag 0.
+            (10, 1) if layout == Layout::ViperHyperSpeed => 3,
             _ => return Err(Fault::Refused),
         };
         let block: Block = reply[start..start + 7].try_into().unwrap();

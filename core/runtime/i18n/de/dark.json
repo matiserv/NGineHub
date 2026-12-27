@@ -1,4 +1,8 @@
 {
+  "extras.local_saved": "In NGineHub gespeichert.",
+  "extras.local_saving": "Wird in NGineHub gespeichert…",
+  "extras.local_read": "Die Einstellungen konnten nicht gelesen werden. Prüfe den Dateizugriff und versuche es erneut.",
+  "extras.preview": "Simulierte Vorschau",
   "dark.summary": "Dark-Project-Tastaturen und -Mäuse: Beleuchtung, Tastenbelegung, Profile, DPI und magnetische Schalter, im Gerät gespeichert.",
   "dark.note.kd98": "Gibt das Programm die Beleuchtung frei, behält die Tastatur die letzten Farben, bis du einen anderen Effekt darauf speicherst oder sie abziehst.",
   "dark.note.kd3b": "Gibt das Programm die Beleuchtung frei, behält die Tastatur die letzten Farben, bis du sie abziehst.",

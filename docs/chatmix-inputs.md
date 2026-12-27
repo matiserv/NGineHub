@@ -12,7 +12,7 @@ Choose the output in the mixer. Assign each participating program to **Game** or
 | Standard media keys and wheels | Volume down, mute, volume up map to the same three actions | Explicit opt-in. The mapping is global. Leave it off for normal volume behavior. |
 | USB keyboard or controller configured for F13, F14, F15 | Per-instance raw key events for the same three actions | The controller must report keyboard input. Protocol-specific wheels and internal audio controls may never emit those events. |
 | HyperX Cloud Alpha 2 Wireless, USB dock `03F0:08BE` | Read the current Game/Chat setting through HyperNGine | Also excludes the dock sound card `03F0:0ABE` as a target for this source |
-| ASUS ROG Delta II X `0B05:1DE5` | Read the Game/Chat register | Device-dependent movement readback |
+| ASUS ROG Delta II X `0B05:1DE5` | Experimental register read `12 80`, device panel write `51 80` | The physical dial and 10–20 scale direction still require a trace. No independent confirmation. |
 | Logitech ASTRO A50 Gen 5 `046D:0B1C` | Read the Game/Chat value | No hardware write from the mixer |
 | Razer Kraken V4 Pro `0567/0568`, Kraken V4 `056B/056C` | Wired and wireless balance reads | [Razer PID matrix](razer-coverage.md) |
 | Razer BlackShark V3 Pro Wireless `0577`, BlackShark V3 for PlayStation `101E`, Kraken Kitty V3 Pro Wireless `0588` | Read the balance register | The receiver has to report a valid position |
@@ -24,6 +24,8 @@ The physical readback entries are candidates tested with synthetic reports. A re
 The picker remembers up to two independent inputs in `chatmix-input.json`. A shared lock keeps two hub processes from claiming the same mapping. Global shortcuts and global media keys are mutually exclusive. Choose an exact USB instance for raw keys or hardware readback. A missing source leaves the slider available. Device readback requires an identifiable, separate output container to avoid doubling a mix. A HyperX station can therefore control a separate Logitech output when both are identifiable.
 
 The first sample after selection, loss of a report, resume or a route change establishes a reference. Repeated samples cannot reverse a later slider change. In relative mode the next motion adds its difference. In absolute mode it follows the new position. In normal orientation the left stop always selects Game only, center restores equal gains and the right stop selects Chat only. The optional direction switch exchanges the stops. The gain curve approaches silence smoothly while preserving each application's own base volume. See [session recovery](audio-restore.md) for user changes, crashes and removal.
+
+Local balance writes from Razer, ASUS or HyperX reset the reference for that physical source. Reads spanning a write are discarded. The selected reader reuses its HID connection until a read fails or the source changes. The HyperX station uses its existing writer. One missing SteelSeries battery reply invalidates the percentage while preserving the previous mix. Three missing connection replies mark the device offline. An explicit offline reply acts immediately.
 
 ## Endpoints and batteries
 

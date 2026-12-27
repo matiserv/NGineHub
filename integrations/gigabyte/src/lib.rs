@@ -23,6 +23,7 @@ const DEVICES: Hardware = Hardware {
 };
 
 pub const INTEGRATION: Integration = Integration {
+    catalogue,
     id: "gigabyte",
     name: "GigaNGine",
     vendor: "GIGABYTE · AORUS",

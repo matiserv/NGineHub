@@ -183,10 +183,9 @@ impl Map {
     }
 
     pub fn mask(&self, settings: &Settings, key: &str, colors: &mut [Rgb]) {
-        if self.ports.is_empty() {
-            settings.mask_native(key, colors);
-            return;
-        }
+        // Old per-LED exclusions remain physical offsets even when a new
+        // version adds a port map for the same device.
+        settings.mask_native(key, colors);
         for port in self.ports.iter() {
             if !self.enabled(settings, key, port)
                 && let Some(range) =
@@ -199,6 +198,11 @@ impl Map {
 
     pub fn hidden(&self, settings: &Settings, key: &str, len: usize) -> Vec<bool> {
         let mut hidden = vec![false; len];
+        for i in settings.disabled_leds(key) {
+            if let Some(slot) = hidden.get_mut(i) {
+                *slot = true;
+            }
+        }
         let profile = lights::argb::current(self.profile_key(key));
         for port in self.ports.iter() {
             let active = if self.enabled(settings, key, port) {
@@ -282,12 +286,6 @@ pub(crate) fn for_panel(integration: &Integration, device: &Device, cx: &mut App
     map
 }
 
-pub(crate) fn available(entries: &[Integration], cx: &App) -> BTreeMap<String, Entry> {
-    let mut list = discovered(entries, cx);
-    list.retain(|_, entry| entry.map.ports.iter().any(|p| p.count > 0));
-    list
-}
-
 pub(crate) fn discovered(entries: &[Integration], cx: &App) -> BTreeMap<String, Entry> {
     let mut list = cx
         .try_global::<Visited>()
@@ -297,7 +295,7 @@ pub(crate) fn discovered(entries: &[Integration], cx: &App) -> BTreeMap<String, 
         && inventory.scanned
     {
         let mut present = std::collections::BTreeSet::new();
-        for report in &inventory.reports {
+        for report in inventory.lighting() {
             let device = &report.device;
             let Some(id) = device.instance.as_deref().filter(|id| !id.is_empty()) else {
                 continue;

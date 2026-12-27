@@ -456,6 +456,11 @@ impl Talk {
             }
             match task {
                 Ok(Task::Command(command)) => self.obey(command, &mut device),
+                Ok(Task::Job(Port::Mix, job)) => {
+                    if !self.sample(&mut device, job) {
+                        device = None;
+                    }
+                }
                 Ok(Task::Job(port, job)) => self.perform(port, job),
                 Err(RecvTimeoutError::Timeout) => self.obey(Command::Poll, &mut device),
                 Err(RecvTimeoutError::Disconnected) => return,
@@ -486,6 +491,33 @@ impl Talk {
         }
     }
 
+    // The station writer already owns this interface. Drain stale replies,
+    // then issue one read on its existing handle. An error drops that handle.
+    fn sample(&self, device: &mut Option<HidDevice>, job: Job) -> bool {
+        if self.model.name != "Cloud Alpha 2 Wireless" {
+            return false;
+        }
+        let Ok(_saving) = saving(&self.target.instance) else {
+            return false;
+        };
+        let _exclusive = self.target.exclusive();
+        if device.is_none() {
+            *device = self.target.open();
+        }
+        let Some(port) = device.as_mut() else {
+            return false;
+        };
+        let mut bytes = [0; 256];
+        for _ in 0..32 {
+            match port.read_timeout(&mut bytes, 0) {
+                Ok(0) => return job(port),
+                Ok(_) => continue,
+                Err(_) => return false,
+            }
+        }
+        false
+    }
+
     /// Nowy uchwyt ma pustą kolejkę, więc praca widzi tylko świeże odpowiedzi.
     fn perform(&self, port: Port, job: Job) {
         // Nagrywanie poczeka na koniec całej pracy, a zaczęte ją wyklucza.
@@ -495,6 +527,7 @@ impl Talk {
         let _exclusive = self.target.exclusive();
         let device = match port {
             Port::Control => self.target.open(),
+            Port::Mix => return,
             Port::Lights => self.target.open_lights(),
         };
         if let Some(mut device) = device {

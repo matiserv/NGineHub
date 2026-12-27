@@ -1,6 +1,13 @@
 # ScreenNGine display adapters
 
-Choose a registered screen in ScreenNGine, edit the layout and enable it for that USB instance. Each screen keeps a separate layout. The editor works independently of the old clock and lighting switches. A temporary SDK layout takes priority while its lease is valid. Releasing it restores the saved selection. Disable the saved ScreenNGine layout to return to the previous device-specific selection.
+## Set up a display
+
+1. In NGineHub open **Tools → Screens**. In Polish the path is **Narzędzia → Ekrany**. In a standalone brand window use **Screens**. A supported device also has a shortcut to its own display or display list.
+2. Select the physical screen. Check its name, size and short identifier when several devices look alike. Each surface has a separate project. Without hardware, the editor offers sample sizes for preview only.
+3. Under **Layout**, add a widget, drag it or move it with the arrow keys. Hold **Shift** for larger steps. **Delete** removes the selection and **Ctrl+Z** undoes an edit. Choose the active page from its thumbnail. Use **Display settings** for brightness, rotation, notifications, pixel shifting and idle blanking where available.
+4. Turn on **Use ScreenNGine** and select **Apply**. Applying with the switch off saves the project and stops its output. The table below describes the fallback for each model.
+
+Output on these devices currently requires Windows. If you unplug a display, the editor keeps its preview and blocks saving until you reconnect it. If another window has changed the saved project, **Reload saved** discards your draft and opens that version. A read error blocks saving to protect the existing file. A temporary session SDK layout takes priority while its lease is valid. Releasing it restores the saved selection.
 
 The table lists the Logitech and Corsair adapters. See also [SteelSeries OLED](screen-oled.md) and [Razer Switchblade](razer-coverage.md) for the main panel and ten key displays on supported Razer models. **No physical screen was used for verification.** The limits below are NGineHub scheduling ceilings. Actual rates depend on rendering and USB transfer time.
 
@@ -17,6 +24,7 @@ The table lists the Logitech and Corsair adapters. See also [SteelSeries OLED](s
 ## Communication and release
 
 - A scan registers the screen without writing to USB. The adapter opens an interface only for an active selection. Close competing software such as LGS, LCDMon, G HUB or iCUE. On conflict the app stops sending data. On loss of the device it drops the session and waits before retrying. Stopping the hub closes the display workers.
+- The hub and standalone display workers use an exclusive lock per physical device in the same user data directory. Two programs can edit the project, but only one worker can send frames at a time. Closing the owner lets a waiting worker retry. This lock does not coordinate unrelated vendor software.
 - GamePanel requires a vendor collection exposing output report 3, 992 bytes. It packs rows into six vertical pages after a 32-byte header. The legacy clock and editor share one writer. The previous LCD bitmap cannot be read back. The clock setting lasts for this app session.
 - G19 requires an existing accessible WinUSB binding with interface 0 and bulk OUT endpoint 02. A matching name alone cannot establish that the binding exists. A stock HID-only installation may show the device without being able to drive its LCD. NGineHub neither changes drivers nor takes over the keyboard interface. The frame has 512 header bytes followed by 153,600 bytes in column order. G19 image data never enters the HID trace.
 - LINK LCD and its physical LED ring have separate USB owners. ScreenNGine and the [LINK content controls](corsair-link.md) share the same per-instance display lock. The editor can run without the lighting engine. Each JPEG is split into sequential 1,016-byte chunks with explicit end-of-image marking. Release requests the original display mode without changing the pump speed or hardware brightness.

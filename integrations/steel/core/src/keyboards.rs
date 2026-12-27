@@ -348,8 +348,46 @@ impl Model {
     pub fn release(&self, codes: Codes) -> Option<Packet> {
         // Dla modeli Mini żadne źródło nie podaje tego polecenia.
         let documented = self.lights == Lights::Keys && !matches!(self.pid, 0x161e | 0x1648);
-        let code = if codes == Third { 0x41 } else { 0x3b };
+        // 2023 Wireless accepts command 61, but no release has been
+        // established for either the receiver or cable. Never borrow 41.
+        if matches!(self.pid, 0x1630 | 0x1632) {
+            return None;
+        }
+        let code = if codes == Third || self.pid == 0x1628 {
+            0x41
+        } else {
+            0x3b
+        };
         documented.then(|| Packet::write(0, [code]).padded(64))
+    }
+
+    pub fn tkl_direct(&self) -> bool {
+        matches!(self.pid, 0x1628 | 0x1642 | 0x1630 | 0x1632)
+    }
+
+    /// Require one complete initial frame. A later patch may address even
+    /// just one key. Unspecified ISO locations share the nearest ANSI key.
+    pub fn complete_tkl(&self, frame: &Frame, old: Option<&Frame>) -> Option<Frame> {
+        if !self.tkl_direct() {
+            return None;
+        }
+        let known = |key| frame.key(key).or_else(|| old.and_then(|f| f.key(key)));
+        let mut keys = Vec::with_capacity(86);
+        for key in KEYS.iter().filter(|k| self.has_key(k)) {
+            keys.push((key.hid, known(key.hid)?));
+        }
+        for (extra, adjacent) in [(0x32, 0x31), (0x64, 0xe1)] {
+            let color = frame
+                .key(extra)
+                .or_else(|| frame.key(adjacent))
+                .or_else(|| known(extra))
+                .or_else(|| known(adjacent))?;
+            keys.push((extra, color));
+        }
+        Some(Frame {
+            keys,
+            zones: Vec::new(),
+        })
     }
 
     pub fn colors(&self, frame: &Frame, codes: Codes) -> Vec<Packet> {
@@ -362,7 +400,23 @@ impl Model {
                     _ => 0x40,
                 };
                 let short = matches!(self.pid, 0x1634 | 0x1620 | 0x161e | 0x1648);
-                let length = if short { 512 } else { 642 };
+                let length = if short {
+                    512
+                } else if self.tkl_direct() && !self.radio {
+                    644
+                } else {
+                    642
+                };
+                let complete;
+                let frame = if self.tkl_direct() {
+                    let Some(all) = self.complete_tkl(frame, None) else {
+                        return Vec::new();
+                    };
+                    complete = all;
+                    &complete
+                } else {
+                    frame
+                };
                 let own =
                     |hid: &u8| self.full || !KEYS.iter().any(|k| k.hid == *hid && k.is_numpad());
                 let mut bytes = vec![code, 0];
@@ -595,6 +649,35 @@ mod tests {
         assert_eq!(parts[2].raw()[..7], [0, 0x0c, 1, 160, 0, 80, 0]);
         assert_eq!(parts[2].bytes[6 + 49], 0b10);
         assert!(parts.iter().all(|p| p.raw().len() == 642));
+    }
+
+    #[test]
+    fn tkl_lighting_has_distinct_transports_and_preserves_partial_frames() {
+        for pid in [0x1628, 0x1642, 0x1630, 0x1632] {
+            let model = find(pid).unwrap();
+            let radio = matches!(pid, 0x1630 | 0x1632);
+            let codes = model.codes(None);
+            let one = keys(&[(4, Rgb(200, 40, 2))]);
+            assert!(model.complete_tkl(&one, None).is_none());
+            let full = model.solid(Rgb(1, 2, 3));
+            let patched = model.complete_tkl(&one, Some(&full)).unwrap();
+            assert_eq!(patched.key(4), Some(Rgb(200, 40, 2)));
+            assert_eq!(patched.key(0x64), Some(Rgb(1, 2, 3)));
+            assert_eq!(patched.key(0x32), Some(Rgb(1, 2, 3)));
+            let packet = model.colors(&patched, codes).remove(0);
+            assert_eq!(packet.raw().len(), if radio { 643 } else { 645 });
+            assert_eq!(packet.bytes[1], 86);
+            if radio {
+                assert_eq!(packet.bytes[0], 0x61);
+                let init = model.begin(codes).remove(0);
+                assert!(init.feature && init.raw().len() == 65 && init.bytes[0] == 0x4b);
+                assert!(model.release(codes).is_none());
+                assert!(model.screen(|_, _| true).is_empty());
+            } else {
+                assert_eq!(packet.bytes[0], 0x40);
+                assert_eq!(model.release(codes).unwrap().bytes[0], 0x41);
+            }
+        }
     }
 
     #[test]

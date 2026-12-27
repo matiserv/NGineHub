@@ -20,7 +20,7 @@ fn page(usb: &mut dyn Port, id: u8) -> Result<[u8; 512], Error> {
         return Err(Error::UnexpectedReply);
     }
     let mut bytes = [0; 512];
-    for (index, block) in bytes.chunks_exact_mut(16).enumerate() {
+    for (index, block) in bytes.as_chunks_mut::<16>().0.iter_mut().enumerate() {
         let data = usb.get(true, 0xa2, id, (index * 8) as u8)?;
         if data.len() != 16 {
             return Err(Error::UnexpectedReply);
@@ -104,7 +104,7 @@ fn describe_buttons(pid: u16, page: &[u8; 512], state: &mut Settings) {
         0xc06b | 0xc07c => 35..74,
         _ => 39..78,
     };
-    for (n, binding) in page[range].chunks_exact(3).enumerate() {
+    for (n, binding) in page[range].as_chunks::<3>().0.iter().enumerate() {
         if let Some(value) = action(binding) {
             let other = n + 1;
             state.details.push((t!("life.button.number"), value));
@@ -131,7 +131,7 @@ pub(super) fn append(link: &mut dyn Port, pid: u16, state: &mut Settings) {
     let mut verified = 0;
     let mut current = None;
     let mut complete = true;
-    for (index, row) in directory.chunks_exact(3).take(count).enumerate() {
+    for (index, row) in directory.as_chunks::<3>().0.iter().take(count).enumerate() {
         let id = row[0];
         if id == 255 {
             break;

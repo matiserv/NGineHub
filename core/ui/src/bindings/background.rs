@@ -2,14 +2,11 @@
 use super::{Runtime, refresh};
 use crate::{Navigation, tray};
 use gpui::{App, QuitMode};
-use ngine_core::{badge::Badge, t};
-use tray_icon::{
-    TrayIcon, TrayIconBuilder,
-    menu::{Menu, MenuItem, PredefinedMenuItem},
-};
+use ngine_core::badge::Badge;
+use tray::{Action, Icon, Menu, Tray};
 
 struct MenuState {
-    _icon: TrayIcon,
+    _icon: Tray,
     _listener: tray::Listener,
 }
 impl gpui::Global for MenuState {}
@@ -21,32 +18,14 @@ fn start(
     nav: Navigation,
     cx: &mut App,
 ) -> anyhow::Result<()> {
-    let menu = Menu::new();
-    let open = MenuItem::with_id("bindings/open", t!("profiles.open", name), true, None);
-    let pause = MenuItem::with_id("bindings/pause", t!("profiles.pause"), true, None);
-    let resume = MenuItem::with_id("bindings/resume", t!("profiles.resume"), true, None);
-    let quit = MenuItem::with_id("bindings/quit", t!("profiles.quit", name), true, None);
-    menu.append(&open)?;
-    if crate::in_hub(cx) {
-        menu.append(&MenuItem::with_id(
-            "bindings/settings",
-            t!("hub.settings"),
-            true,
-            None,
-        ))?;
-    }
-    menu.append_items(&[&pause, &resume, &PredefinedMenuItem::separator(), &quit])?;
+    let menu = Menu::Profiles {
+        settings: crate::in_hub(cx),
+    };
     let (tx, rx) = async_channel::unbounded();
     let listener = tray::listen("bindings", move |action| {
-        let _ = tx.try_send(action.to_owned());
+        let _ = tx.try_send(action);
     });
-    let icon = TrayIconBuilder::new()
-        .with_id("bindings")
-        .with_menu(Box::new(menu))
-        .with_menu_on_left_click(false)
-        .with_tooltip(name)
-        .with_icon(tray::icon(badge, true, false)?)
-        .build()?;
+    let icon = Tray::new("bindings", menu, name, Icon::active(badge))?;
     cx.set_global(MenuState {
         _icon: icon,
         _listener: listener,
@@ -54,11 +33,11 @@ fn start(
     cx.set_quit_mode(QuitMode::Explicit);
     cx.spawn(async move |cx| {
         while let Ok(command) = rx.recv().await {
-            match command.as_str() {
-                "open" => nav.show(id),
-                "settings" => nav.settings(),
-                "quit" => nav.quit(),
-                "pause" => cx.update(|cx| {
+            match command {
+                Action::Open => nav.show(id),
+                Action::Settings => nav.settings(),
+                Action::Quit => nav.quit(),
+                Action::Pause => cx.update(|cx| {
                     let runtime = cx.global_mut::<Runtime>();
                     runtime.paused = true;
                     runtime.pending_resume = false;
@@ -66,7 +45,7 @@ fn start(
                     runtime.general = None;
                     cx.refresh_windows();
                 }),
-                "resume" => cx.update(|cx| {
+                Action::Resume => cx.update(|cx| {
                     refresh(cx, true);
                     cx.refresh_windows();
                 }),

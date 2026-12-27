@@ -34,6 +34,7 @@ use ngine_ui::{
 use trouble::Trouble;
 
 pub const INTEGRATION: Integration = Integration {
+    catalogue,
     id: "network",
     name: "LumiNGine",
     vendor: "Hue, Govee, Nanoleaf, WLED, E1.31",
@@ -50,7 +51,7 @@ pub const INTEGRATION: Integration = Integration {
         });
         lights.collect()
     },
-    mount: |tab, _, cx| panel::mount(tab, cx),
+    mount: |tab, _, cx| ngine_ui::network::mount::<panel::Lights>(&INTEGRATION, connected, tab, cx),
     startup: None,
     rgb: Some(RgbSupport::Direct(open_lights)),
     input_profiles: false,
@@ -82,33 +83,24 @@ fn added() -> Vec<Light> {
     outputs().unwrap_or_default().lights
 }
 
-// E1.31 has no discovery for strip lengths. Treat the network configuration
-// as its default and keep the universe/channel/priority checks on every open.
+// Only the network editor owns the sACN footprint. The shared ARGB panel
+// may mask/reverse a stream but must never extend it into another universe.
 fn outputs() -> std::io::Result<Config> {
     use ngine_core::lights::argb::{self, Port};
-    let mut config = config::load()?;
-    for light in &mut config.lights {
+    let config = config::load()?;
+    for light in &config.lights {
         let n = light.shape().spots().len();
-        let port = if let Kind::E131(setup) = &mut light.kind {
-            let max = (usize::from(63999 - setup.universe) * 170
-                + (513 - usize::from(setup.channel)) / 3)
-                .min(e131::MOST_LEDS as usize);
-            let port = Port::new("output/stream", "E1.31", n, 1, max);
-            let size = argb::lengths(&light.id, std::slice::from_ref(&port))[0];
-            setup.leds = size as u32;
-            setup.check().map_err(|_| std::io::ErrorKind::InvalidData)?;
-            port
-        } else {
-            let label = match &light.kind {
-                Kind::Wled { .. } => "WLED",
-                Kind::Govee { .. } => "Govee",
-                Kind::Nanoleaf { .. } => "Nanoleaf",
-                Kind::Hue { .. } => "Hue",
-                Kind::E131(_) => unreachable!(),
-            };
-            Port::new("output/stream", label, n, n, n)
+        let label = match &light.kind {
+            Kind::Wled { .. } => "WLED",
+            Kind::Govee { .. } => "Govee",
+            Kind::Nanoleaf { .. } => "Nanoleaf",
+            Kind::Hue { .. } => "Hue",
+            Kind::E131(setup) => {
+                setup.check().map_err(|_| std::io::ErrorKind::InvalidData)?;
+                "E1.31"
+            }
         };
-        argb::register(&light.id, vec![port]);
+        argb::register(&light.id, vec![Port::new("output/stream", label, n, n, n)]);
     }
     Ok(config)
 }

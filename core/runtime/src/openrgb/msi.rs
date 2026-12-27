@@ -272,7 +272,8 @@ mod tests {
         let native = Board::new((MAKER, "B850MPOWER (MS-7E83)"));
         assert!(!native.allows("MSI Mystic Light Common"));
         assert!(!native.allows("MSI Mystic Light X870"));
-        for known in ["MAG X670E TOMAHAWK WIFI (MS-7E12)"] {
+        {
+            let known = "MAG X670E TOMAHAWK WIFI (MS-7E12)";
             let board = Board::new((MAKER, known));
             assert!(board.allows("MSI Mystic Light Common"), "{known}");
             assert!(board.allows("MSI Mystic Light X870"), "{known}");

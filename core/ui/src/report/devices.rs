@@ -97,6 +97,11 @@ pub(crate) fn address(instance: &str, kind: DeviceKind) -> &str {
 
 /// Lampy sieciowe nazwał użytkownik, np. od pokoju. Wystarczy ich rodzaj.
 pub(crate) fn public_name(integration: &str, device: &DetectedDevice) -> String {
+    // External packages and Windows can supply arbitrary names, including
+    // account, room and PC names. The report already identifies VID:PID.
+    if matches!(integration, "external-sdk" | "windows-lighting") {
+        return device.kind.id().to_owned();
+    }
     if integration != "network" {
         return device.name.clone();
     }
@@ -126,7 +131,13 @@ pub(crate) fn arrange(
     // Urządzenie za odbiornikiem Logitech ma klucz odbiornika i własny numer.
     let port = |claim: &Claim| {
         let instance = claim.instance.as_deref().unwrap_or_default();
-        instance.split(':').next().unwrap_or_default().to_owned()
+        instance
+            .strip_prefix("lamp-array/")
+            .unwrap_or(instance)
+            .split(':')
+            .next()
+            .unwrap_or_default()
+            .to_owned()
     };
     let claimed: Vec<_> = claims.iter().map(port).collect();
     let mut found = Units::new();

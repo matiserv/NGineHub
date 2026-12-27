@@ -306,6 +306,12 @@ impl Unfinished {
     }
 }
 
+/// Niezinterpretowane kopie dla protokołów zapisujących profil porcjami.
+/// Integracja sprawdza właściciela, rozmiar i sumę kontrolną przed użyciem.
+pub fn pending_reports_dir() -> io::Result<PathBuf> {
+    Ok(ngine_platform::data_dir()?.join("pending-reports"))
+}
+
 /// Punkty przywracania jednego urządzenia.
 #[derive(Clone, Debug)]
 pub struct History {

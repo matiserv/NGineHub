@@ -12,7 +12,7 @@ use ngine_core::{
     },
     openrgb::{
         Family, LedZone,
-        digital::Digital,
+        digital::{Digital, SavedLengths},
         razer_strip::{self, Lengths},
     },
     pacing,
@@ -20,6 +20,9 @@ use ngine_core::{
 use std::{collections::BTreeMap, time::Duration};
 
 mod argb_panel;
+mod controls;
+mod save;
+use save::Stage;
 const PAGE: usize = 12;
 
 #[derive(Default)]
@@ -29,8 +32,12 @@ pub(super) struct Panel {
     entries: BTreeMap<String, Entry>,
     names: BTreeMap<String, aliases::Names>,
     lengths: BTreeMap<String, LengthsEditor>,
+    parked: BTreeMap<String, LengthsEditor>,
     pages: BTreeMap<String, usize>,
     duplicate: bool,
+    expanded: std::collections::BTreeSet<(String, String)>,
+    stage: BTreeMap<String, Stage>,
+    external: std::collections::BTreeSet<String>,
     tuning: BTreeMap<String, argb_panel::Draft>,
 }
 
@@ -94,17 +101,31 @@ impl RatePanel {
 
 #[derive(Clone, PartialEq, Eq)]
 enum Target {
-    Digital(Family, u64, Digital),
+    Digital(Family, u64, Digital, SavedLengths),
     Razer(String, Option<Lengths>),
     Native(String, std::sync::Arc<[argb::Port]>, Vec<usize>),
 }
 
+impl Target {
+    fn same_controller(&self, other: &Target) -> bool {
+        match (self, other) {
+            (Self::Razer(a, _), Self::Razer(b, _)) | (Self::Native(a, ..), Self::Native(b, ..)) => {
+                a == b
+            }
+            (Self::Digital(a, _, _, s), Self::Digital(b, _, _, t)) => a == b && s.same_device(t),
+            _ => false,
+        }
+    }
+}
+
+#[derive(Clone)]
 struct Count {
     id: String,
     initial: u32,
     saved: u32,
     min: u32,
     max: u32,
+    step: u32,
     draft: String,
 }
 
@@ -116,33 +137,69 @@ impl Count {
             saved,
             min,
             max,
+            step: 1,
             draft: saved.to_string(),
         }
     }
 
     fn value(&self) -> Option<u32> {
-        self.draft
-            .parse()
-            .ok()
-            .filter(|v| (self.min..=self.max).contains(v))
+        if !self.draft.bytes().all(|n| n.is_ascii_digit()) {
+            return None;
+        }
+        self.draft.parse::<u32>().ok().filter(|v| {
+            (self.min..=self.max).contains(v) && (*v - self.min).is_multiple_of(self.step)
+        })
+    }
+
+    fn adjacent(&self, up: bool) -> Option<u32> {
+        let n = self.value()?;
+        if up {
+            n.checked_add(self.step).filter(|v| *v <= self.max)
+        } else {
+            n.checked_sub(self.step).filter(|v| *v >= self.min)
+        }
+    }
+
+    fn intervals(&self) -> u32 {
+        (self.max - self.min) / self.step
+    }
+
+    fn at(&self, fraction: f32) -> u32 {
+        self.min + (fraction.clamp(0., 1.) * self.intervals() as f32).round() as u32 * self.step
+    }
+
+    fn range(&self) -> String {
+        if self.step > 1 {
+            t!("argb.range_step", self.min, self.max, self.step)
+        } else {
+            format!("{}–{} LED", self.min, self.max)
+        }
     }
 }
 
 struct LengthsEditor {
     target: Target,
     fields: Vec<Count>,
-    pending: bool,
-    failed: bool,
+    conflict: Option<Vec<u32>>,
 }
 
 impl LengthsEditor {
-    fn new(target: Target, previous: Option<Self>) -> Self {
-        if let Some(editor) = previous
-            && editor.target == target
+    fn new(target: Target, mut previous: Option<Self>) -> Self {
+        if let Some(ref mut editor) = previous
+            && let Target::Digital(_, old, ..) = &mut editor.target
+            && let Target::Digital(_, new, ..) = &target
         {
-            return editor;
+            // A scan alone does not invalidate the draft. The device,
+            // geometry and saved settings are still compared below.
+            *old = *new;
         }
-        let fields = match &target {
+        if previous
+            .as_ref()
+            .is_some_and(|e| e.target == target && e.conflict.is_none())
+        {
+            return previous.unwrap();
+        }
+        let fields: Vec<Count> = match &target {
             Target::Native(_, ports, counts) => ports
                 .iter()
                 .zip(counts)
@@ -152,13 +209,14 @@ impl LengthsEditor {
                     saved: *n as u32,
                     min: p.min as u32,
                     max: p.max as u32,
+                    step: p.step.max(1) as u32,
                     draft: n.to_string(),
                 })
                 .collect(),
-            Target::Digital(_, _, map) => map
+            Target::Digital(_, _, map, saved) => map
                 .ports()
                 .iter()
-                .zip(map.defaults())
+                .zip(map.defaults(saved))
                 .map(|(p, initial)| Count {
                     initial,
                     ..Count::new(p.name, p.count, p.min, p.max)
@@ -174,12 +232,46 @@ impl LengthsEditor {
                 })
                 .collect(),
         };
+        if let Some(mut old) = previous
+            && old.target.same_controller(&target)
+            && old.changed()
+            && old
+                .fields
+                .iter()
+                .map(|f| &f.id)
+                .eq(fields.iter().map(|f| &f.id))
+            && !old
+                .fields
+                .iter()
+                .zip(&fields)
+                .all(|(f, new)| f.value() == Some(new.saved))
+        {
+            old.conflict = (old.target != target).then(|| fields.iter().map(|f| f.saved).collect());
+            return old;
+        }
         Self {
             target,
             fields,
-            pending: false,
-            failed: false,
+            conflict: None,
         }
+    }
+
+    fn budget(&self) -> Option<usize> {
+        match &self.target {
+            Target::Razer(..) => Some(razer_strip::MAX_TOTAL.into()),
+            Target::Native(_, ports, _) => ports
+                .iter()
+                .map(|p| p.budget)
+                .min()
+                .filter(|v| *v != usize::MAX),
+            Target::Digital(..) => None,
+        }
+    }
+
+    fn total(&self) -> Option<usize> {
+        self.fields.iter().try_fold(0usize, |total, field| {
+            total.checked_add(field.value()? as usize)
+        })
     }
 
     fn values(&self) -> Option<Vec<u32>> {
@@ -188,8 +280,10 @@ impl LengthsEditor {
             .iter()
             .map(Count::value)
             .collect::<Option<_>>()?;
-        if matches!(self.target, Target::Razer(..))
-            && counts.iter().sum::<u32>() > razer_strip::MAX_TOTAL.into()
+        if self.conflict.is_some()
+            || self
+                .budget()
+                .is_some_and(|max| counts.iter().map(|n| *n as usize).sum::<usize>() > max)
         {
             return None;
         }
@@ -278,19 +372,20 @@ fn rate_label(rate: Rate) -> String {
 
 impl Settings {
     pub(super) fn refresh_outputs(&mut self, cx: &mut Context<Self>) {
-        match self.tab {
-            Tab::Channels => self.read_channels(cx),
-            Tab::Outputs => self.read_outputs(cx),
-            _ => {}
+        if self.tab == Tab::Channels {
+            self.read_channels(cx);
         }
     }
 
     pub(super) fn read_channels(&mut self, cx: &mut Context<Self>) {
+        self.channels.lengths.append(&mut self.channels.parked);
         let mut next = Panel {
             rates: std::mem::take(&mut self.channels.rates),
             orders: ChannelSettings::load().ok(),
             entries: rgb_outputs::discovered(self.entries, cx),
             pages: std::mem::take(&mut self.channels.pages),
+            expanded: std::mem::take(&mut self.channels.expanded),
+            stage: std::mem::take(&mut self.channels.stage),
             ..Default::default()
         };
         self.notice = next.orders.is_none().then(|| t!("studio.channels_error"));
@@ -303,6 +398,8 @@ impl Settings {
                     continue;
                 };
                 if roster.session.attached() {
+                    next.external
+                        .extend(roster.devices.iter().map(|device| device.key()));
                     continue;
                 }
                 for device in roster.devices.iter() {
@@ -310,7 +407,18 @@ impl Settings {
                         continue;
                     };
                     let key = device.key();
-                    let target = Target::Digital(h.family, roster.revision, map.clone());
+                    let Ok(saved) = map.snapshot() else {
+                        self.notice = Some(t!("argb.read_failed"));
+                        continue;
+                    };
+                    next.check_scan(&key, roster.sampled, map);
+                    if matches!(next.stage(&key), Stage::Refresh(_))
+                        && let Some(previous) = self.channels.lengths.remove(&key)
+                    {
+                        next.lengths.insert(key, previous);
+                        continue;
+                    }
+                    let target = Target::Digital(h.family, roster.revision, map.clone(), saved);
                     let editor = LengthsEditor::new(target, self.channels.lengths.remove(&key));
                     next.lengths.insert(key, editor);
                 }
@@ -321,25 +429,40 @@ impl Settings {
             next.duplicate = controllers.len() > 1;
             if let [(id, name)] = controllers.as_slice() {
                 let key = lights::key(Part::Strip, id);
-                match Lengths::load(id) {
-                    Ok(saved) => {
-                        let target = Target::Razer(id.to_string(), saved);
-                        let editor = LengthsEditor::new(target, self.channels.lengths.remove(&key));
-                        next.entries.insert(
-                            key.clone(),
-                            Entry {
-                                name: name.to_string(),
-                                part: Part::Strip,
-                                map: razer_ports(saved.unwrap_or_default()),
-                            },
-                        );
-                        next.lengths.insert(key, editor);
+                if !next.external.contains(&key) {
+                    match Lengths::load(id) {
+                        Ok(saved) => {
+                            let target = Target::Razer(id.to_string(), saved);
+                            let editor =
+                                LengthsEditor::new(target, self.channels.lengths.remove(&key));
+                            next.entries.insert(
+                                key.clone(),
+                                Entry {
+                                    name: name.to_string(),
+                                    part: Part::Strip,
+                                    map: razer_ports(saved.unwrap_or_default()),
+                                },
+                            );
+                            next.lengths.insert(key, editor);
+                        }
+                        Err(_) => self.notice = Some(t!("argb.read_failed")),
                     }
-                    Err(_) => self.notice = Some(t!("razer.strip.read_failed")),
                 }
             }
         }
         next.prepare_argb(&mut self.channels);
+        // Keep drafts while a controller is disconnected. They are never
+        // rendered or saved without a freshly discovered instance and port.
+        for (key, edit) in std::mem::take(&mut self.channels.lengths) {
+            if edit.changed() {
+                next.parked.insert(key, edit);
+            }
+        }
+        for (key, draft) in std::mem::take(&mut self.channels.tuning) {
+            if !next.entries.contains_key(&key) && draft.changed() {
+                next.tuning.insert(key, draft);
+            }
+        }
         next.names = next
             .entries
             .keys()
@@ -370,90 +493,6 @@ impl Settings {
         next.rates.request(None);
         self.channels = next;
         cx.notify();
-    }
-
-    fn save_counts(&mut self, key: &str, cx: &mut Context<Self>) {
-        if !self.channels.valid_argb(key) {
-            return;
-        }
-        let Some(editor) = self.channels.lengths.get_mut(key) else {
-            self.save_argb(key, cx);
-            return;
-        };
-        if editor.pending {
-            return;
-        }
-        if !editor.changed() || matches!(editor.target, Target::Native(..)) {
-            self.save_argb(key, cx);
-            return;
-        }
-        let Some(counts) = editor.values() else {
-            return;
-        };
-        let target = editor.target.clone();
-        let Target::Digital(family, revision, ref map) = target else {
-            if let Target::Razer(id, saved) = target {
-                let inventory = cx.global::<crate::Inventory>();
-                if inventory.scanning
-                    || !matches!(razer(inventory).as_slice(),[(current,_)] if *current==id)
-                    || Lengths::load(&id).ok() != Some(saved)
-                {
-                    editor.failed = true;
-                    return;
-                }
-                let mut next = Lengths::default();
-                for (n, count) in next.channels.iter_mut().zip(counts) {
-                    *n = count as u8;
-                }
-                if !next.valid() || next.save(&id).is_err() {
-                    editor.failed = true;
-                    return;
-                }
-                self.save_argb(key, cx);
-                crate::hardware::rescan(Family::Razer, cx);
-                self.read_channels(cx);
-            }
-            return;
-        };
-        let Some(roster) = cx
-            .try_global::<Services>()
-            .and_then(|s| s.sessions.roster(family))
-            .filter(|r| {
-                !r.session.attached()
-                    && r.revision == revision
-                    && r.devices
-                        .iter()
-                        .any(|d| d.key() == key && d.digital.as_ref() == Some(map))
-            })
-        else {
-            editor.failed = true;
-            return;
-        };
-        editor.pending = true;
-        let map = map.clone();
-        let key = key.to_owned();
-        self.field = None;
-        cx.spawn(async move |this, cx| {
-            let ok = cx
-                .background_spawn(
-                    async move { roster.session.resize_digital(&map, &counts).is_ok() },
-                )
-                .await;
-            let _ = this.update(cx, |view, cx| {
-                if ok {
-                    view.save_argb(&key, cx);
-                }
-                if let Some(editor) = view.channels.lengths.get_mut(&key)
-                    && editor.target == target
-                {
-                    editor.failed = !ok;
-                    editor.pending = ok;
-                    cx.notify();
-                }
-            });
-            cx.update(|cx| crate::hardware::rescan(family, cx));
-        })
-        .detach();
     }
 
     fn order_picker(
@@ -544,100 +583,25 @@ impl Settings {
         )
     }
 
-    fn count_control(&self, key: &str, port: &Port, cx: &mut Context<Self>) -> gpui::Div {
-        let field = self.channels.lengths.get(key).and_then(|editor| {
-            editor
-                .fields
-                .iter()
-                .find(|f| f.id == port.id)
-                .map(|f| (editor, f))
-        });
-        let Some((editor, f)) = field else {
-            return hint(format!("{} LED", port.count));
-        };
-        if f.min == f.max {
-            return hint(t!("argb.size", f.saved)).text_color(rgb(GOOD));
-        }
-        if editor.pending {
-            return hint(format!("{} LED", f.draft));
-        }
-        let base = format!("channel-count/{key}/{}", port.id);
-        let (key, id) = (key.to_owned(), port.id.clone());
-        let change = move |view: &mut Settings, value: String| {
-            if let Some(editor) = view.channels.lengths.get_mut(&key)
-                && !editor.pending
-                && let Some(field) = editor.fields.iter_mut().find(|f| f.id == id)
-            {
-                field.draft = value;
-                editor.failed = false;
-            }
-        };
-        let input = change.clone();
-        let value = text_field(
-            base.clone(),
-            &f.draft,
-            "LED",
-            self,
-            cx,
-            move |view, v, _| input(view, v),
-        );
-        let n = f.value().unwrap_or(f.saved);
-        let step = match &editor.target {
-            Target::Native(_, ports, _) => ports
-                .iter()
-                .find(|p| p.id == f.id)
-                .map_or(1, |p| p.step as u32),
-            _ => 1,
-        };
-        let down = change.clone();
-        let less = icon_button(
-            format!("{base}-minus"),
-            Icon::Minus,
-            t!("razer.strip.less"),
-            n > f.min,
-            cx,
-            move |view, _| down(view, n.saturating_sub(step).to_string()),
-        );
-        let more = icon_button(
-            format!("{base}-plus"),
-            Icon::Plus,
-            t!("razer.strip.more"),
-            n < f.max,
-            cx,
-            move |view, _| change(view, (n + step).to_string()),
-        );
-        column()
-            .gap_1()
-            .child(
-                row()
-                    .gap_1()
-                    .child(less)
-                    .child(div().w(px(65.)).child(value))
-                    .child(more)
-                    .child(hint("LED")),
-            )
-            .child(hint(format!("{}–{} LED", f.min, f.max)).text_color(rgb(
-                if f.value().is_some() {
-                    TEXT_DIM
-                } else {
-                    WARNING
-                },
-            )))
-    }
-
     pub(super) fn channel_panel(&self, cx: &mut Context<Self>) -> gpui::Div {
         let data = &self.channels;
         let mut page = panel_page()
-            .child(heading(t!("studio.channels"), t!("studio.desc")))
+            .child(heading(t!("lights.zones_outputs"), t!("studio.desc")))
             .when_some(self.notice, |page, msg| page.child(warning(msg)));
         if data.duplicate {
             page = page.child(warning(t!("razer.strip.duplicate")));
         }
-        if data.entries.is_empty() {
-            return page.child(hint(t!("lights.outputs_hint")));
-        }
+        let saved = lights::outputs::current();
         let stats = pacing::stats();
         for (i, (key, entry)) in data.entries.iter().enumerate() {
+            let ports = &entry.map.ports;
+            let zones = outputs::Zones {
+                key,
+                map: &entry.map,
+                names: data.names.get(key),
+                saving: self.saving_output,
+                saved: &saved,
+            };
             let twins = data
                 .entries
                 .values()
@@ -657,9 +621,43 @@ impl Settings {
             } else {
                 entry.name.clone()
             };
-            let mut group = card_with(title, self.order_picker(key, None, entry.part, cx))
-                .children(self.rate_picker(key, &stats, cx));
-            let ports = &entry.map.ports;
+            let actions = row()
+                .flex_wrap()
+                .gap_2()
+                .when(ports.iter().any(|p| p.count > 0), |row| {
+                    let key = key.clone();
+                    row.child(button(
+                        format!("rgb-default-{key}"),
+                        t!("lights.outputs_default"),
+                        !self.saving_output,
+                        cx,
+                        move |view, cx| view.set_output(key.clone(), None, cx),
+                    ))
+                })
+                .child(self.order_picker(key, None, entry.part, cx));
+            let mut group = panel_box()
+                .child(
+                    row()
+                        .gap_3()
+                        .flex_wrap()
+                        .justify_between()
+                        .child(card_title(title).min_w_0())
+                        .child(actions),
+                )
+                .when(entry.map.fusion, |v| {
+                    v.child(hint(if entry.map.logo.is_some() {
+                        t!("lights.outputs_logo")
+                    } else {
+                        t!("lights.outputs_fusion")
+                    }))
+                })
+                .children(self.rate_picker(key, &stats, cx))
+                .children(data.lengths.get(key).and_then(LengthsEditor::budget_bar))
+                .when(
+                    data.external.contains(key)
+                        && matches!(entry.part, Part::Motherboard | Part::Strip),
+                    |v| v.child(hint(t!("device.argb.external"))),
+                );
             if !ports.is_empty() {
                 group = group.child(divider());
             }
@@ -699,31 +697,40 @@ impl Settings {
                 );
             }
             for port in ports.iter().skip(current * PAGE).take(PAGE) {
-                let name = port.title(entry.map.logo == Some(port.start));
-                let alias = data
-                    .names
+                let name = if data
+                    .lengths
                     .get(key)
-                    .and_then(|names| names.get(&port.alias_id()));
-                let label = column()
-                    .flex_1()
-                    .min_w_0()
-                    .child(alias.cloned().unwrap_or_else(|| name.clone()))
-                    .children(alias.map(|_| hint(name)));
+                    .is_some_and(|e| matches!(e.target, Target::Razer(..)))
+                    && let Some(n) = port.id.strip_prefix("output/Channel ")
+                {
+                    t!("razer.strip.channel", n)
+                } else {
+                    port.title(entry.map.logo == Some(port.start))
+                };
                 group = group
                     .child(
                         row()
                             .gap_3()
                             .flex_wrap()
-                            .child(label)
+                            .child(zones.control(port, name, cx))
                             .child(self.count_control(key, port, cx))
-                            .child(self.order_picker(key, Some(&port.id), entry.part, cx)),
+                            .child(self.port_options(key, port, entry.part, cx)),
                     )
                     .children(self.argb_controls(key, port, cx));
             }
-            group = group.children(self.argb_save(i, key, cx));
+            group = group.children(self.argb_save(key, cx));
             page = page.child(group);
         }
-        page.child(hint(t!("studio.order_hint")))
+        if data.entries.is_empty() {
+            page = page.child(hint(t!("lights.outputs_hint")));
+        } else {
+            page = page
+                .child(hint(t!("lights.outputs_info")))
+                .child(hint(t!("studio.order_hint")));
+        }
+        #[cfg(windows)]
+        let page = page.children(outputs::virtual_outputs());
+        page
     }
 }
 
@@ -824,6 +831,113 @@ mod tests {
             .reports
             .push(report(format!("{name} #2"), Some("b")));
         assert!(matches!(razer(&inventory).as_slice(), [("a", _), ("b", _)]));
+    }
+
+    #[test]
+    fn invalid_numbers_never_jump_to_the_saved_count() {
+        let mut f = Count::new("one", 60, 0, 80);
+        for bad in ["81", "", " 2", "+2", "-2", "text", "999999999999999"] {
+            f.draft = bad.into();
+            assert_eq!(f.adjacent(true), None);
+            assert_eq!(f.adjacent(false), None);
+            assert_eq!(f.draft, bad);
+        }
+        f.draft = "79".into();
+        assert_eq!(f.adjacent(true), Some(80));
+        assert_eq!(f.adjacent(false), Some(78));
+        f.step = 4;
+        assert_eq!(f.value(), None);
+        for n in 0..=f.intervals() {
+            let next = f.at(n as f32 / f.intervals() as f32);
+            assert_eq!(next, n * 4);
+            f.draft = next.to_string();
+            assert_eq!(f.adjacent(false), next.checked_sub(4));
+            assert_eq!(f.adjacent(true), (next < 80).then_some(next + 4));
+        }
+    }
+
+    #[test]
+    fn the_same_limits_apply_to_equivalent_controllers() {
+        let ports = razer_strip::CHANNELS
+            .into_iter()
+            .map(|name| argb::Port::new(format!("output/{name}"), name, 0, 0, 80).limits(64, 240))
+            .collect::<Vec<_>>();
+        for target in [
+            Target::Razer("strip".into(), None),
+            Target::Native("another".into(), ports.into(), vec![0; 6]),
+        ] {
+            let mut editor = LengthsEditor::new(target, None);
+            for (last, total, valid) in [
+                (0, 239, true),
+                (1, 240, true),
+                (2, 241, false),
+                (6, 245, false),
+            ] {
+                for (field, n) in editor.fields.iter_mut().zip([80, 80, 79, last, 0, 0]) {
+                    field.draft = n.to_string();
+                }
+                assert_eq!(editor.total(), Some(total));
+                assert_eq!(editor.budget(), Some(240));
+                assert_eq!(editor.values().is_some(), valid);
+            }
+            editor.fields[0].draft = "81".into();
+            assert_eq!(editor.total(), None);
+            assert_eq!(editor.values(), None);
+            assert!(editor.changed());
+        }
+    }
+
+    #[test]
+    fn refresh_preserves_a_proposal_and_only_reconciles_the_same_controller() {
+        let target = |id: &str, n| {
+            Target::Razer(
+                id.into(),
+                Some(Lengths {
+                    channels: [n, 0, 0, 0, 0, 0],
+                }),
+            )
+        };
+        let mut first = LengthsEditor::new(target("one", 60), None);
+        first.fields[0].draft = "72".into();
+        let same = LengthsEditor::new(target("one", 60), Some(first));
+        assert_eq!(same.values().unwrap()[0], 72);
+        let conflict = LengthsEditor::new(target("one", 66), Some(same));
+        assert_eq!(conflict.conflict.as_ref().unwrap()[0], 66);
+        assert_eq!(conflict.fields[0].saved, 60);
+        assert_eq!(conflict.fields[0].draft, "72");
+        assert!(conflict.values().is_none());
+        let mut accepted = LengthsEditor::new(target("one", 72), Some(conflict));
+        assert!(!accepted.changed());
+        assert_eq!(accepted.values().unwrap()[0], 72);
+        accepted.fields[0].draft = "31".into();
+        let other = LengthsEditor::new(target("two", 10), Some(accepted));
+        assert_eq!(other.values().unwrap()[0], 10);
+        assert!(!other.changed());
+    }
+
+    #[test]
+    fn zero_all_is_an_undoable_draft_and_never_resizes_fixed_ports() {
+        let target = Target::Native(
+            "controller".into(),
+            vec![
+                argb::Port::new("a", "LED", 30, 0, 80),
+                argb::Port::new("b", "Gen2", 40, 40, 40),
+            ]
+            .into(),
+            vec![60, 40],
+        );
+        let mut panel = Panel::default();
+        panel.lengths.insert(
+            "controller".into(),
+            LengthsEditor::new(target.clone(), None),
+        );
+        panel.clear_lengths("controller");
+        let edit = &panel.lengths["controller"];
+        assert_eq!(edit.values().unwrap(), [0, 40]);
+        assert_eq!(edit.fields[0].saved, 60);
+        assert_eq!(edit.fields[0].initial, 30);
+        let reverted = LengthsEditor::new(target, None);
+        assert_eq!(reverted.values().unwrap(), [60, 40]);
     }
 
     #[test]

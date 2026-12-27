@@ -20,7 +20,7 @@ impl Settings {
                     supported(&scene.profile),
                     cx,
                     move |view: &mut Self, cx| {
-                        let done = remote::use_scene(id, 0, cx);
+                        let done = remote::user_scene(id, cx);
                         view.notice = done.is_err().then(|| t!("hub.save_error"));
                     },
                 );
@@ -80,6 +80,9 @@ impl Settings {
         Some(
             card(t!("scenes.title"))
                 .child(hint(t!("scenes.hint")))
+                .when_some(remote::lighting_program(cx), |card, name| {
+                    card.child(hint(t!("remote.leased", name)))
+                })
                 .when(!tiles.is_empty(), |card| {
                     card.child(row().flex_wrap().gap_3().children(tiles))
                 })

@@ -69,16 +69,38 @@ try {
     if ($Tag -and $Tag -cne "v$version") {
         throw "Tag $Tag does not match Cargo.toml (expected v$version)."
     }
-    if (-not $SkipBuild) {
-        & cargo build --release --workspace --locked
-        if ($LASTEXITCODE -ne 0) { throw 'Cargo build failed.' }
-    }
-
     $metadata = & cargo metadata --format-version 1 --no-deps --locked
     if ($LASTEXITCODE -ne 0) { throw 'Could not locate the Cargo target directory.' }
     $target = ($metadata | ConvertFrom-Json).target_directory
     if ($env:CARGO_BUILD_TARGET) { $target = Join-Path $target $env:CARGO_BUILD_TARGET }
     $bin = Join-Path $target 'release'
+    if (-not $SkipBuild) {
+        # Keep the feature set identical for all three builds. Only the crates
+        # reading these compile-time values (and dependents) need rebuilding.
+        $oldEffect = $env:NGINE_EFFECT_SHA256
+        $oldHelper = $env:NGINE_AUDIO_SHA256
+        try {
+            $env:NGINE_AUDIO_SHA256 = $null
+            $env:NGINE_EFFECT_SHA256 = $null
+            & cargo build --release --workspace --locked
+            if ($LASTEXITCODE -ne 0) { throw 'Cargo build failed.' }
+            $effect = Join-Path $bin 'steelngine_effect.dll'
+            $helper = Join-Path $bin 'audiongine-engine.exe'
+            $env:NGINE_EFFECT_SHA256 = (Get-FileHash -LiteralPath $effect -Algorithm SHA256).Hash
+            & cargo build --release --workspace --locked
+            if ($LASTEXITCODE -ne 0) { throw 'Audio helper build failed.' }
+            $env:NGINE_AUDIO_SHA256 = (Get-FileHash -LiteralPath $helper -Algorithm SHA256).Hash
+            & cargo build --release --workspace --locked
+            if ($LASTEXITCODE -ne 0) { throw 'Audio panel build failed.' }
+            if ((Get-FileHash -LiteralPath $effect -Algorithm SHA256).Hash -ne $env:NGINE_EFFECT_SHA256 -or
+                (Get-FileHash -LiteralPath $helper -Algorithm SHA256).Hash -ne $env:NGINE_AUDIO_SHA256) {
+                throw 'Audio payload changed during packaging.'
+            }
+        } finally {
+            $env:NGINE_EFFECT_SHA256 = $oldEffect
+            $env:NGINE_AUDIO_SHA256 = $oldHelper
+        }
+    }
     $payload = @(
         'nginehub.exe', 'audiongine.exe', 'steelngine.exe', 'hyperngine.exe', 'logingine.exe',
         'gigangine.exe', 'gainngine.exe', 'razengine.exe', 'nubingine.exe', 'darkngine.exe', 'genengine.exe', 'asungine.exe', 'corsngine.exe',
@@ -90,6 +112,10 @@ try {
     foreach ($name in $payload) {
         Assert-X64Binary (Join-Path $bin $name)
     }
+
+    # Also validate prebuilt files supplied by -SkipBuild. Never execute them.
+    & python -IB "$PSScriptRoot\check_audio_pins.py" $bin
+    if ($LASTEXITCODE -ne 0) { throw 'Audio package integrity check failed.' }
 
     $notices = Join-Path $bin 'THIRD-PARTY-NOTICES.txt'
     & "$PSScriptRoot\notices.ps1" -Out $notices

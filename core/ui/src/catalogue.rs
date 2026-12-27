@@ -56,6 +56,7 @@ pub struct Listed {
     pub kind: DeviceKind,
     pub name: String,
     pub support: Support,
+    pub usb: Option<(u16, u16)>,
 }
 
 impl Listed {
@@ -64,7 +65,13 @@ impl Listed {
             kind,
             name: name.into(),
             support,
+            usb: None,
         }
+    }
+
+    pub fn usb(mut self, vid: u16, pid: u16) -> Self {
+        self.usb = Some((vid, pid));
+        self
     }
 
     /// Model bez próby na sprzęcie.

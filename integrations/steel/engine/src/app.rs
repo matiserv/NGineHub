@@ -33,10 +33,10 @@ use crate::gamesense::{self, GameSense};
 use crate::graph::{Graph, Report};
 use crate::lights::{self, Light, Outputs, Scene, Typing};
 use crate::macros::{Keys, Runner, Signal};
-use crate::tray;
 use crate::wasapi::{self, Role};
 use crate::watch::{self, Snapshot, Wanted};
 use crate::{sonar, system};
+use ngine_tray::engine as tray;
 
 pub enum Event {
     Audio(u64, Report),
@@ -62,7 +62,7 @@ pub enum Event {
     Answered(Box<Answer>),
     Seen(Box<Snapshot>),
     Keys(Signal),
-    GameEvent,
+    GameChanged,
     ToggleMic,
     Quit,
 }
@@ -86,6 +86,7 @@ struct Worn {
 struct MutedDevice {
     id: String,
     restore_unmuted: bool,
+    confirmed: bool,
 }
 
 impl MutedDevice {
@@ -94,11 +95,14 @@ impl MutedDevice {
             id,
             // Jeżeli odczyt zawiódł, nie wolno zakładać, że mikrofon był otwarty.
             restore_unmuted: matches!(before, Ok(false)),
+            // Created only after acquire_mute has observed a muted endpoint.
+            confirmed: true,
         }
     }
 
     /// Once the user unmutes in Windows, a later mute belongs to the user.
     fn observe(&mut self, muted: Option<bool>) -> bool {
+        self.confirmed = muted == Some(true);
         let released = self.restore_unmuted && muted == Some(false);
         if released {
             self.restore_unmuted = false;
@@ -116,6 +120,25 @@ impl MutedDevice {
             let _ = record_mute(&self.id, false);
         }
     }
+}
+
+// Failure to journal a restore must never prevent the requested microphone
+// mute. Keep ownership in memory for orderly shutdown and verify the endpoint.
+fn acquire_mute(
+    before: Option<bool>,
+    mut record: impl FnMut(bool) -> std::io::Result<()>,
+    mute: impl FnOnce() -> bool,
+    muted: impl FnOnce() -> bool,
+) -> bool {
+    if before == Some(true) {
+        return true;
+    }
+    let recorded = before == Some(false) && record(true).is_ok();
+    let applied = mute() && muted();
+    if !applied && recorded {
+        let _ = record(false);
+    }
+    applied
 }
 
 fn record_mute(id: &str, owned: bool) -> std::io::Result<()> {
@@ -148,6 +171,7 @@ pub struct App {
     audio_epoch: u64,
     retry_recovery_at: Instant,
     hardware_mix: (u8, u8),
+    sdk_mix: crate::chatmix::Overlay,
     dial_enabled: bool,
     clients: usize,
     dial_clients: usize,
@@ -193,7 +217,7 @@ pub struct App {
     panels: Vec<SyncSender<Update>>,
     events: Sender<Event>,
     tray: tray::Handle,
-    tray_status: Option<tray::Status>,
+    tray_status: Option<tray::Audio>,
     threads: Vec<JoinHandle<()>>,
     lights_thread: Option<JoinHandle<()>>,
 }
@@ -305,7 +329,11 @@ fn restore_unclaimed(output_owned: bool, input_owned: bool, held_mic: Option<&st
     if let Ok(Some(ids)) = crate::recovery::load::<std::collections::BTreeSet<String>>("mute") {
         for id in ids {
             if held_mic != Some(id.as_str()) {
-                MutedDevice::new(id, Ok(false)).restore();
+                // Only a live owner can undo its own mute. After a crash
+                // the same value might belong to the user or push-to-talk.
+                // Relinquish this claim without opening the microphone.
+                let _ = crate::recovery::save("mic-review", &true);
+                let _ = record_mute(&id, false);
             }
         }
     }
@@ -448,6 +476,11 @@ impl App {
             move |event| drop(events.send(event))
         };
         let state = State {
+            volume_review: if crate::audio() {
+                crate::sessions::review()
+            } else {
+                Default::default()
+            },
             chatmix: (100, 100),
             gg_running: !crate::audio() && system::gg_running(),
             ..Default::default()
@@ -530,6 +563,7 @@ impl App {
             audio_epoch: 0,
             retry_recovery_at: Instant::now() + Duration::from_secs(5),
             hardware_mix: (100, 100),
+            sdk_mix: Default::default(),
             dial_enabled: false,
             clients: 0,
             dial_clients: 0,
@@ -591,6 +625,7 @@ impl App {
                 Report::Effect(state) => self.state.effect = state,
                 Report::Voice(state) => self.state.voice = state,
                 Report::Programs(programs) => self.state.programs = programs,
+                Report::Pending(rows) => self.state.volume_review.disconnected = rows,
             },
             Event::Station(station::Event::Dial(game, chat)) => {
                 self.turn_dial((game, chat));
@@ -598,8 +633,7 @@ impl App {
             Event::Station(station::Event::State(state)) => {
                 let presence_changed = self.state.nova.is_some() != state.is_some();
                 if state.is_none() {
-                    // Bez stacji nie ma pokrętła, więc nic nie ściszamy.
-                    self.hardware_mix = (100, 100);
+                    // Missing hardware does not issue a centre command.
                     self.display.forget(Panel::Station);
                 }
                 self.state.nova = state.map(|s| *s);
@@ -715,10 +749,11 @@ impl App {
             Event::Answered(answer) => self.answered(*answer),
             Event::ChatMix(query) => {
                 let before = self.config.channels.balance;
-                let reply = query.execute(&mut self.config, self.hardware_mix);
+                let reply = query.execute(&mut self.config, self.hardware_mix, &mut self.sdk_mix);
                 let balance = self.config.channels.balance;
+                let mix = self.sdk_mix.mix(&self.config, self.hardware_mix);
+                self.set_mix(mix);
                 if balance != before {
-                    self.set_mix(self.config.chatmix(self.hardware_mix));
                     self.save_at = Some(Instant::now() + SETTLE);
                     self.broadcast(Update::Balance(balance));
                 }
@@ -735,13 +770,27 @@ impl App {
                 self.state.unknown = snapshot.unknown;
                 self.track = snapshot.track;
                 self.stats = snapshot.stats;
+                self.display.readings(snapshot.stats_at, snapshot.music_at);
                 if crate::audio() && !steelngine_core::ipc::is_apart() {
-                    if let Some(device) = &mut self.muted_device
-                        && device.restore_unmuted
-                    {
-                        let muted = wasapi::is_muted(&device.id).ok();
+                    // Monitor even if the microphone was already muted when
+                    // requested. Restore ownership and live state are independent.
+                    if let Some(device) = &mut self.muted_device {
+                        let present = self.state.inputs.iter().any(|d| d.id == device.id);
+                        let muted = present.then(|| wasapi::is_muted(&device.id).ok()).flatten();
+                        let was_confirmed = device.confirmed;
                         if device.observe(muted) {
                             let _ = record_mute(&device.id, false);
+                        }
+                        if muted == Some(false) {
+                            // A manual unmute wins. When the input reappears
+                            // or PTT is holding the gate, reacquire and verify.
+                            self.muted_device = None;
+                            if was_confirmed && self.config.mic.muted {
+                                self.config.mic.muted = false;
+                                self.config_changed_here();
+                            } else {
+                                self.mute_device(&self.effective());
+                            }
                         }
                     }
                     if replugged || Instant::now() >= self.retry_recovery_at {
@@ -800,7 +849,7 @@ impl App {
                 }
             }
             Event::Keys(Signal::Action(action)) => self.act(action),
-            Event::GameEvent => {
+            Event::GameChanged => {
                 self.publish_game();
                 drop(self.lights.send(lights::Command::Wake));
             }
@@ -860,7 +909,9 @@ impl App {
             return;
         }
         let worn = self.state.headset.as_ref().filter(|h| h.connected);
-        self.turn_dial(worn.and_then(|h| h.dial).unwrap_or((100, 100)));
+        if let Some(position) = worn.and_then(|h| h.dial) {
+            self.turn_dial(position);
+        }
     }
 
     /// Słuchawki albo mikrofon przełożone do innego portu USB to dla Windows
@@ -935,7 +986,44 @@ impl App {
                     self.config_changed_here();
                 }
             }
-            Command::Config(config) => {
+            Command::ReviewVolume(ngine_core::audio_tools::VolumeChoice::AcknowledgeMic)
+                if crate::audio() =>
+            {
+                crate::recovery::clear("mic-review");
+                self.state.volume_review.check_mic = false;
+            }
+            Command::ReviewVolume(choice) => {
+                if crate::audio() {
+                    if let Some(graph) = &mut self.graph {
+                        graph.stop();
+                    }
+                    let result =
+                        crate::sessions::resolve(choice, self.config.channels.output.as_deref());
+                    self.state.volume_review = crate::sessions::review();
+                    if let Err(error) = result {
+                        self.state.volume_review.failed = true;
+                        ngine_core::trace::error("volume review", format_args!("{error:#}"));
+                    }
+                    if let Some(graph) = &mut self.graph {
+                        graph.reopen();
+                    }
+                }
+            }
+            Command::SetBalance(value) => {
+                if crate::audio() && (-100..=100).contains(&value) {
+                    self.sdk_mix.cancel();
+                    self.config.channels.balance = value;
+                    self.set_mix(self.config.chatmix(self.hardware_mix));
+                    self.save_at = Some(Instant::now() + SETTLE);
+                    self.broadcast(Update::Balance(value));
+                }
+            }
+            Command::Config(mut config) => {
+                let current = self.config.channels.balance;
+                if config.channels.balance != current {
+                    config.channels.balance = current;
+                    self.broadcast(Update::Balance(current));
+                }
                 // Opóźniona wiadomość z innego panelu nie może przejąć nowo
                 // wybranej myszy ani nadpisać profili pozostałych urządzeń.
                 if config.mouse_instance != self.config.mouse_instance
@@ -1053,7 +1141,9 @@ impl App {
             panel,
         } = answer;
         let id = &request.instance;
-        if let Ok(reading) = &mut result {
+        if let Ok(reading) = &mut result
+            && reading.apex.is_none()
+        {
             let connected = devices::connected_since(id);
             if let settings::Action::Write {
                 wanted, changed, ..
@@ -1105,6 +1195,13 @@ impl App {
         config
     }
 
+    fn confirmed_mute(&self) -> bool {
+        self.config.mic.output.is_some()
+            || self.muted_device.as_ref().is_some_and(|device| {
+                device.confirmed && self.config.mic.input.as_ref() == Some(&device.id)
+            })
+    }
+
     fn software_muted(&self) -> bool {
         crate::audio()
             && self.config.audio_enabled
@@ -1119,13 +1216,14 @@ impl App {
             return;
         }
         let needs = display::needs(&self.config, &self.state);
+        let custom = self.display.requested();
         self.wanted
             .music
-            .store(needs.music || self.viewing, Relaxed);
+            .store(needs.music || custom.music || self.viewing, Relaxed);
         self.wanted
             .stats
-            .store(needs.stats || self.viewing, Relaxed);
-        self.hears = needs.sound || self.viewing;
+            .store(needs.stats || custom.stats || self.viewing, Relaxed);
+        self.hears = needs.sound || custom.sound || self.viewing;
         // Efekty mają tańczyć do tego, co słychać w słuchawkach, a nie do
         // kabla, który bywa wtedy wyjściem domyślnym.
         spectrum::prefer(self.config.channels.output.clone());
@@ -1144,19 +1242,23 @@ impl App {
             device.restore();
         }
         if let Some(id) = wanted {
-            let Ok(before) = wasapi::is_muted(&id) else {
-                return;
-            };
-            if !before {
-                if record_mute(&id, true).is_err() {
-                    return;
-                }
-                if wasapi::set_mute(&id, true).is_err() {
-                    let _ = record_mute(&id, false);
-                    return;
-                }
+            let before = wasapi::is_muted(&id);
+            if acquire_mute(
+                before.as_ref().ok().copied(),
+                |owned| {
+                    record_mute(&id, owned).inspect_err(|error| {
+                        ngine_core::trace::error("microphone recovery", error);
+                    })
+                },
+                || wasapi::set_mute(&id, true).is_ok(),
+                || matches!(wasapi::is_muted(&id), Ok(true)),
+            ) {
+                self.muted_device = Some(MutedDevice::new(id, before));
+            } else {
+                self.state.mic = ngine_core::audio_tools::Health::Failed(
+                    ngine_core::t!("steel.mic.mute_failed").into(),
+                );
             }
-            self.muted_device = Some(MutedDevice::new(id, Ok(before)));
         }
     }
 
@@ -1210,7 +1312,7 @@ impl App {
             self.hardware_mix = (100, 100);
         }
         self.wanted.dial.store(dial, Relaxed);
-        let mix = config.chatmix(self.hardware_mix);
+        let mix = self.sdk_mix.mix(config, self.hardware_mix);
         if mix != self.state.chatmix && config.audio_enabled {
             self.display.dial_moved();
         }
@@ -1315,7 +1417,7 @@ impl App {
                 .then(|| "zamknij SteelSeries GG, bo gry łączą się teraz z nim".into());
         } else if self.server.is_none() {
             let events = self.events.clone();
-            let changed = move || drop(events.send(Event::GameEvent));
+            let changed = move || drop(events.send(Event::GameChanged));
             match gamesense::start(self.games.clone(), &gamesense::properties_path(), changed) {
                 Ok(server) => {
                     self.server = Some(server);
@@ -1403,6 +1505,9 @@ impl App {
     /// Prace okresowe. Zwraca czas do następnej.
     fn tick(&mut self) -> Duration {
         let now = Instant::now();
+        if self.sdk_mix.expired(now) {
+            self.set_mix(self.config.chatmix(self.hardware_mix));
+        }
         if self.save_at.is_some_and(|at| now >= at) {
             self.save_at = None;
             if let Err(error) = self.config.save(&self.path) {
@@ -1436,6 +1541,12 @@ impl App {
             };
         }
         let active = display::Active::new(&self.config, &self.state);
+        let before = self.display.requested();
+        self.display.inputs(
+            self.state.nova.as_ref().is_some_and(|s| s.dial_report),
+            self.graph.is_some(),
+            self.scene.count_keys,
+        );
         let live = self.live();
         let games = self.games.clone();
         let games = games.lock().unwrap();
@@ -1443,6 +1554,9 @@ impl App {
             self.display
                 .refresh(&self.config, active, &live, &games, system::idle());
         drop(games);
+        if self.display.requested() != before {
+            self.want();
+        }
         if let Some(image) = station {
             let _ = self.station.send(station::Command::Screen(image));
         }
@@ -1498,7 +1612,8 @@ impl App {
                 .map(|p| (p as u16 * 8).div_ceil(100) as u8),
             charging: worn.is_some_and(|w| w.charging),
             spare: nova.and_then(|n| n.spare_level().map(|_| n.spare)),
-            mic_muted: self.software_muted() || worn.is_some_and(|w| w.muted),
+            mic_muted: (self.software_muted() && self.confirmed_mute())
+                || worn.is_some_and(|w| w.muted),
             mic_level: (self.meters.mic_out / 60.0 + 1.0).clamp(0.0, 1.0),
             spectrum: if self.hears {
                 spectrum::bands()
@@ -1541,7 +1656,7 @@ impl App {
         }
         // Wyciszenie klawiszem zmienia konfigurację, ale niekoniecznie State.
         let worn = self.worn();
-        let status = tray::Status {
+        let status = tray::Audio {
             connected: worn.is_some(),
             battery: worn.and_then(|w| Some((w.battery?, w.charging))),
             mouse: self
@@ -1556,15 +1671,19 @@ impl App {
                 })
                 .and_then(|m| m.battery),
             audio_enabled: crate::audio() && self.config.audio_enabled,
-            muted: crate::audio() && self.config.audio_enabled && self.config.mic.muted,
+            muted: crate::audio()
+                && self.config.audio_enabled
+                && self.config.mic.muted
+                && self.confirmed_mute(),
             push_to_talk: crate::audio()
                 && self.config.audio_enabled
                 && self.config.has_push_to_talk()
+                && self.confirmed_mute()
                 && !self.talking,
             hardware_muted: worn.is_some_and(|w| w.muted),
         };
         if self.tray_status.replace(status) != Some(status) {
-            self.tray.show(status);
+            self.tray.show(tray::Status::Audio(status));
         }
     }
 
@@ -1821,6 +1940,39 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_journal_never_prevents_mute_and_readback_is_required() {
+        let mut calls = 0;
+        assert!(acquire_mute(
+            Some(false),
+            |_| Err(std::io::ErrorKind::PermissionDenied.into()),
+            || {
+                calls += 1;
+                true
+            },
+            || true
+        ));
+        assert_eq!(calls, 1);
+        let mut records = Vec::new();
+        assert!(!acquire_mute(
+            Some(false),
+            |v| {
+                records.push(v);
+                Ok(())
+            },
+            || true,
+            || false
+        ));
+        assert_eq!(records, [true, false]);
+        assert!(acquire_mute(None, |_| panic!(), || true, || true));
+        assert!(acquire_mute(
+            Some(true),
+            |_| panic!(),
+            || panic!(),
+            || panic!()
+        ));
+    }
+
+    #[test]
     fn only_a_previously_open_microphone_may_be_unmuted() {
         let restore = |before| MutedDevice::new("mic".into(), before).restore_unmuted;
         assert!(restore(Ok(false)));
@@ -1837,6 +1989,25 @@ mod tests {
         assert!(!mic.observe(Some(true)));
         assert!(!mic.restore_unmuted);
         assert!(!MutedDevice::new("mic".into(), Ok(true)).observe(Some(false)));
+    }
+
+    #[test]
+    fn endpoint_confirmation_tracks_disconnect_and_external_unmute_without_ownership() {
+        for before in [true, false] {
+            let mut mic = MutedDevice::new("mic".into(), Ok(before));
+            assert!(mic.confirmed);
+            assert!(!mic.observe(None));
+            assert!(!mic.confirmed);
+            assert_eq!(mic.restore_unmuted, !before);
+            assert!(!mic.observe(Some(true)));
+            assert!(mic.confirmed);
+            assert_eq!(mic.observe(Some(false)), !before);
+            assert!(!mic.confirmed);
+            assert!(!mic.restore_unmuted);
+            assert!(!mic.observe(Some(true)));
+            assert!(mic.confirmed);
+            assert!(!mic.restore_unmuted);
+        }
     }
 
     #[test]

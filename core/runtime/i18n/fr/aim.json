@@ -1,4 +1,20 @@
 {
-  "aim.summary": "Souris Lamzu, Pulsar, Endgame Gear, Glorious, VXE et Zaopin sans les logiciels des fabricants : niveaux de DPI, fréquence d’interrogation, hauteur de décrochage, boutons et batterie. Les réglages restent dans la mémoire de la souris.",
-  "aim.notice.motion_sync": "À 8000 Hz, la souris désactive Motion Sync."
+  "aim.summary": "Réglez les DPI, la fréquence, les boutons et l’éclairage ou consultez la batterie. Les options dépendent du modèle et de la connexion.",
+  "aim.notice.motion_sync": "À 8000 Hz, la souris désactive Motion Sync.",
+  "aim.off": "Désactivé",
+  "aim.on": "Activé",
+  "aim.force_off": "Forcer la désactivation",
+  "aim.profile": "Profil",
+  "aim.angle": "Angle du capteur",
+  "aim.performance": "Mode performance",
+  "aim.downshift": "Réduction des CPI",
+  "aim.indicator": "LED du récepteur {}",
+  "aim.default": "Par défaut",
+  "aim.medium_time": "Délai moyen",
+  "aim.short_time": "Délai court",
+  "aim.low": "Faible",
+  "aim.medium": "Moyenne",
+  "aim.high": "Élevée",
+  "aim.notice.write_only": "Seul le niveau de batterie est lisible. Le panneau retient les valeurs envoyées pendant cette connexion, à partir du profil 1. Modifier les DPI remplace tout le tableau des paliers.",
+  "aim.charging": "Charge en cours"
 }

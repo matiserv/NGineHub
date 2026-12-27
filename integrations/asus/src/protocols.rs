@@ -119,10 +119,29 @@ impl Direct {
 
 impl Connection for Direct {
     fn read(&self) -> Result<Settings, Error> {
-        self.talk(|link| self.family.read(link, None))
+        self.talk(|link| {
+            if !matches!(self.usb.pid, 0x18d6 | 0x194f) {
+                return self.family.read(link, None);
+            }
+            use std::{
+                collections::BTreeMap,
+                sync::LazyLock,
+                time::{Duration, Instant},
+            };
+            static LEVELS: LazyLock<Mutex<BTreeMap<String, (Instant, Settings)>>> =
+                LazyLock::new(Mutex::default);
+            let mut levels = LEVELS.lock().unwrap();
+            levels.retain(|_, (at, _)| at.elapsed() < Duration::from_secs(180));
+            let reading = self
+                .family
+                .read(link, levels.get(&self.usb.id).map(|(_, s)| s))?;
+            levels.insert(self.usb.id.clone(), (Instant::now(), reading.clone()));
+            Ok(reading)
+        })
     }
 
     fn write(&self, before: &Settings, after: &Settings) -> Result<Settings, Error> {
+        let _local = ngine_core::device::balance::writing(&self.usb.id, before, after);
         self.talk(|link| write(self.family, link, before, after))
     }
 
@@ -268,6 +287,33 @@ fn percent(value: u8) -> Option<u8> {
     (value <= 100).then_some(value)
 }
 
+impl Direct {
+    pub(crate) fn balance_reader(&self) -> Option<ngine_core::device::balance::Reader> {
+        let _turn = BUS.lock().unwrap_or_else(|e| e.into_inner());
+        let mut port = self.model.place().open(&self.usb).ok()?;
+        let instance = self.usb.id.clone();
+        let address = Address {
+            report: self.model.report(),
+            wireless: self.wireless,
+        };
+        Some(Box::new(move || {
+            let _turn = BUS.lock().unwrap_or_else(|e| e.into_inner());
+            if ngine_core::hid::lent::is_leaving(&instance) {
+                return None;
+            }
+            headset::balance(&mut Link {
+                port: &mut port,
+                address,
+            })
+            .ok()
+            .flatten()
+        }))
+    }
+    pub(crate) fn balance(&self) -> Option<i16> {
+        self.talk(headset::balance).ok().flatten()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use ngine_core::device::{Origin, Storage};
@@ -348,11 +394,5 @@ mod tests {
         assert_eq!(is_still(&first, Some(&shown)), Ok(()));
         let other = paired(&[0x18, 0x1b, 3, 5]);
         assert_eq!(is_still(&other, Some(&shown)), Err(Error::ChangedMeanwhile));
-    }
-}
-
-impl Direct {
-    pub(crate) fn balance(&self) -> Option<i16> {
-        self.talk(headset::balance).ok().flatten()
     }
 }

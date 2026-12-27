@@ -82,6 +82,7 @@ impl Program {
             .args(["hid::lent::processes::another_program", "--exact"])
             .args(["--ignored", "--nocapture", "--test-threads=1"])
             .env(KEY, key)
+            .env("NGINEHUB_TEST_LENT_SCOPE", super::test_scope().to_string())
             .env(ROLE, role)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

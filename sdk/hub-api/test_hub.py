@@ -1,10 +1,15 @@
 # SPDX-License-Identifier: MIT
 import json
+import os
+import stat
+import tempfile
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from unittest.mock import patch
 
-from hub import Hub, HubError
+from hub import Hub, HubError, saved
+from ngine_sdk import SessionError
 
 KEY = "ngine_test"
 
@@ -69,6 +74,28 @@ class HubTest(unittest.TestCase):
         self.assertEqual(self.hub.rgb(effect="wave", seconds=2), {"effect": "wave", "seconds": 2})
         self.assertEqual(self.hub.event("build"), 1)
         self.assertEqual(list(self.hub.stream()), [("rgb", {"effect": "wave"})])
+
+    def test_private_grants_repair_only_the_revoked_scope(self):
+        with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, LOCALAPPDATA=root), \
+                patch.object(Hub, "pair", side_effect=["read", "control", "screen", "new"]) as pair:
+            reader = saved("../Panel")
+            writer = saved("../Panel", True)
+            display = saved("../Panel", scope="screens")
+            self.assertEqual(saved("../Panel", scope="screens").key, "screen")
+            self.assertEqual(pair.call_count, 3)
+            if os.name == "posix":
+                self.assertEqual(stat.S_IMODE(reader._cache.stat().st_mode), 0o600)
+                self.assertEqual(stat.S_IMODE(reader._cache.parent.stat().st_mode), 0o700)
+            reader.port = self.hub.port
+            with self.assertRaises(HubError):
+                reader.devices()
+            self.assertFalse(reader._cache.exists())
+            self.assertEqual(saved("../Panel").key, "new")
+            with patch("ngine_sdk.Session", side_effect=SessionError("unauthorized")):
+                with self.assertRaises(SessionError):
+                    display.session()
+            self.assertFalse(display._cache.exists())
+            self.assertTrue(writer._cache.exists())
 
 
 if __name__ == "__main__":

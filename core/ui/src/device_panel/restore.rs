@@ -26,7 +26,7 @@ pub(super) struct HistoryWarning {
     instance: String,
     connection: Weak<dyn Connection>,
     before: Rc<Settings>,
-    edited: Settings,
+    edited: Rc<Settings>,
     attempt: Option<Rescue>,
 }
 
@@ -92,7 +92,7 @@ impl HistoryWarning {
         Some(Approved {
             operation: warning.operation,
             before: (*warning.before).clone(),
-            edited: warning.edited.clone(),
+            edited: (*warning.edited).clone(),
             attempt: warning.attempt.clone(),
         })
     }
@@ -976,10 +976,10 @@ mod tests {
         };
         let mut draft = Draft {
             stored: Rc::new(before.clone()),
-            edited: wanted.clone(),
+            edited: Rc::new(wanted.clone()),
             guessed: false,
             restored: None,
-            just_saved: false,
+            outcome: None,
         };
         let attempt = Rescue::new("Test", &before, &wanted, None).unwrap();
         let fail = || {
@@ -1007,7 +1007,7 @@ mod tests {
             HistoryWarning::decide(&mut slot, &cancelled, &device, Some(&draft), false).is_none()
         );
         assert!(slot.is_none() && fake.sent().is_empty());
-        assert_eq!(draft.edited, wanted);
+        assert_eq!(*draft.edited, wanted);
 
         let shown = warning(&device, &draft);
         slot = Some(shown.clone());
@@ -1015,9 +1015,9 @@ mod tests {
             HistoryWarning::decide(&mut slot, &cancelled, &device, Some(&draft), true).is_none()
         );
         assert!(slot.is_some());
-        draft.edited = mouse(1200, 5);
+        draft.edited = Rc::new(mouse(1200, 5));
         assert!(HistoryWarning::decide(&mut slot, &shown, &device, Some(&draft), true).is_none());
-        draft.edited = wanted.clone();
+        draft.edited = Rc::new(wanted.clone());
         let shown = warning(&device, &draft);
         slot = Some(shown.clone());
         device.connection = Some(Arc::new(Fake::new(before.clone(), usize::MAX)));
@@ -1063,10 +1063,10 @@ mod tests {
         };
         let draft = Draft {
             stored: Rc::new(before.clone()),
-            edited: before.clone(),
+            edited: Rc::new(before.clone()),
             guessed: false,
             restored: None,
-            just_saved: false,
+            outcome: None,
         };
         let approved = || {
             let attempt = Rescue::new("Test", &before, &before, None).unwrap();

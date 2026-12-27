@@ -9,7 +9,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use lifengine_core::config::{Axis, Curves, LINEAR, Leds, Profile, pressed};
+use lifengine_core::config::{Axis, Curves, LINEAR, LedOutput, Leds, Profile, pressed};
 use lifengine_core::report::{BUTTONS, Report};
 use lifengine_core::{Connection, Engine, Live, command};
 use lifengine_device::axes::Axes;
@@ -428,7 +428,7 @@ impl Link {
             trace::error(AREA, format_args!("axis curves are off: {error:#}"));
             self.axes = None;
         }
-        self.hide(profile.hidden())
+        self.hide(profile.hidden(BUTTONS.len()))
     }
 
     fn waits_for_a_turn(&self) -> bool {

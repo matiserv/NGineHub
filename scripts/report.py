@@ -746,8 +746,11 @@ class Source:
 
     TESTS = re.compile(r"^#\[cfg\(test\)\]\s*mod \w+ \{.*|^#\[test\]\n.*?^\}\n", re.M | re.S)
     NUMBERS = re.compile(r"\b0x([0-9a-f]{4})\b|\bPID_([0-9a-f]{4})", re.I)
+    # Only small inclusive ranges in Rust match arms. A filter_map scan
+    # (all numbers between two families) does not declare any product.
+    PID_RANGE = re.compile(r"\b0x([0-9a-f]{4})\s*\.\.=\s*0x([0-9a-f]{4})\b(?=[^{}\n;]*=>)", re.I)
     CONSTANT = re.compile(r"\bconst (\w+): u16 = 0x([0-9a-fA-F]{4});")
-    INTEGRATION = re.compile(r'const INTEGRATION: Integration = Integration \{\s*id: "(\w+)",.*?\bname: "(\w+)"', re.S)
+    INTEGRATION = re.compile(r'const INTEGRATION: Integration = Integration \{\s*(?:catalogue(?:\s*:\s*[^,]+)?,\s*)?id:\s*"([\w-]+)",.*?\bname:\s*"([\w-]+)"', re.S)
     TALKS = re.compile(r"\bHidDevice\b|\bimpl(?:<.*>)? \w*Port for\b|\bdyn \w*Port\b")
 
     def __init__(self, root: Path = ROOT):
@@ -769,6 +772,11 @@ class Source:
             text = self.TESTS.sub(lambda tests: "\n" * tests[0].count("\n"), text)
             self.files[file] = text
             folder = self.folder(file)
+            for pair in self.PID_RANGE.finditer(text):
+                first, last = (int(value, 16) for value in pair.groups())
+                if last - first <= 255:
+                    for pid in range(first + 1, last):
+                        self.index.setdefault(pid, []).append((file, pair.start()))
             for found in self.NUMBERS.finditer(text):
                 self.index.setdefault(int(found[1] or found[2], 16), []).append((file, found.start()))
             numbers = re.findall(r"\b0x([0-9a-fA-F]{4})\b|\bVID_([0-9a-fA-F]{4})", text)
@@ -808,6 +816,10 @@ class Source:
             return None
         body = text[start.end():].split("\n}\n", 1)[0]
         body = body.partition("{")[2]
+        # Product filters can precede the constructor and contain other PIDs.
+        # Prefer the explicit (vendor, pid) pair to an unrelated literal.
+        if pair := re.search(r"\(\s*(0x[0-9a-fA-F]{4}|[A-Z][A-Z0-9_]+)\s*,\s*pid\s*\)", body):
+            return self._value(file, pair[1])
         for word in re.findall(r"\b(?:0x[0-9a-fA-F]{4}|[A-Z][A-Z0-9_]+)\b", body):
             if (value := self._value(file, word)) is not None:
                 return value

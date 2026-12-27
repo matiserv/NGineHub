@@ -328,9 +328,11 @@ fn voice(path: &Path, nvidia: Option<PathBuf>) -> Result<()> {
     }
     let mut engine = denoise::load(Denoiser::DeepFilter, 1, None)?.context("brak silnika")?;
     let mut times: Vec<f32> = raw
-        .chunks_exact(HOP)
+        .as_chunks::<HOP>()
+        .0
+        .iter()
         .map(|block| {
-            let mut voice: [f32; HOP] = block.try_into().unwrap();
+            let mut voice: [f32; HOP] = *block;
             let started = Instant::now();
             let _ = engine.process(std::slice::from_mut(&mut voice));
             started.elapsed().as_secs_f32() * 1000.0
@@ -349,7 +351,9 @@ fn voice(path: &Path, nvidia: Option<PathBuf>) -> Result<()> {
 /// Poziom cichych i głośnych fragmentów: pierwszy to tło, drugi mowa.
 fn levels(samples: &[f32]) -> String {
     let mut blocks: Vec<f32> = samples
-        .chunks_exact(HOP)
+        .as_chunks::<HOP>()
+        .0
+        .iter()
         .map(|b| {
             10.0 * (b.iter().map(|x| x * x).sum::<f32>() / HOP as f32)
                 .max(1e-12)
@@ -402,12 +406,16 @@ fn read_wav(path: &Path) -> Result<Vec<f32>> {
             let data = &bytes[body..(body + len).min(bytes.len())];
             let samples: Vec<f32> = match bits {
                 16 => data
-                    .chunks_exact(2)
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
                     .map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0)
                     .collect(),
                 32 => data
-                    .chunks_exact(4)
-                    .map(|b| f32::from_le_bytes(b.try_into().unwrap()))
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|b| f32::from_le_bytes(*b))
                     .collect(),
                 _ => anyhow::bail!("nieobsługiwane {bits} bitów"),
             };

@@ -1,6 +1,6 @@
 # NGineHub on Linux
 
-NGineHub 0.4.2 has experimental x86_64 builds for Debian 13, Fedora and Arch Linux. Download the archive for your distribution or [build from source](#build-and-run). The main window, device panels, desk editor and RGB effects use the same Rust and GPUI code as the Windows app. Device support on Linux still needs tests with physical hardware. The compatibility ratings in [checked.md](../checked.md) do not establish Linux support.
+NGineHub 0.4.3 has experimental x86_64 builds for Debian 13, Fedora and Arch Linux. Download the archive for your distribution or [build from source](#build-and-run). The main window, device panels, desk editor and RGB effects use the same Rust and GPUI code as the Windows app. Device support on Linux still needs tests with physical hardware. The compatibility ratings in [checked.md](../checked.md) do not establish Linux support.
 
 ![Shared RGB editor with a simulated desk on Debian 13 under X11](images/linux-rgb.png)
 
@@ -39,11 +39,11 @@ Compare the printed digest with the line for this exact archive in `SHA256SUMS.t
 
 ### Launch the app
 
-In the same terminal, extract the archive and start the app as your regular desktop user. The example uses version 0.4.2.
+In the same terminal, extract the archive and start the app as your regular desktop user. The example uses version 0.4.3.
 
 ```sh
 tar -xzf "$archive"
-cd "NGineHub-0.4.2-linux-$distro-x64"
+cd "NGineHub-0.4.3-linux-$distro-x64"
 ./nginehub
 ```
 
@@ -267,3 +267,11 @@ cargo +1.100.0 run --locked -p nginehub --example preview -- --hotplug
 In the hotplug preview, each refresh (F5) simulates connecting or disconnecting a keyboard. The RGB preview uses a temporary layout and simulated devices.
 
 Local checks used Debian 13 on WSL2 with Rust 1.100.0. The debug hub, isolated preview and test suite built successfully. The shared RGB editor rendered in X11 under WSLg using Mesa software Vulkan. All six bundled effect scripts passed the command-line validator. Hardware-only tests were skipped. Fedora, Arch, native Wayland, physical hotplug, USB recording of a physical device, the polkit question, USB permissions, controller access, notifications, autostart and real RGB output still need validation.
+
+### Shared receiver IDs
+
+For `25a7:fa7b` and `25a7:fa7c` the optional rules require a product name
+containing Lamzu, Pulsar, Zircon, Dark Project or ME4. A generic receiver
+name alone does not grant access. Use an individual rule for an identified
+unit. The driver still checks the protocol and paired device. Custom VIA
+firmware and unlisted revisions can also need individual rules.

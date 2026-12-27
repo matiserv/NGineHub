@@ -85,7 +85,13 @@ fn dock_and_torch_use_different_frame_formats() {
             3, 1, 11, 21, 255, 2, 12, 22, 255, 3, 13, 23, 255, 4, 14, 24, 255
         ]
     );
-    assert!(data[2][1..].chunks_exact(4).all(|p| p == [0, 0, 0, 255]));
+    assert!(
+        data[2][1..]
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .all(|p| *p == [0, 0, 0, 255])
+    );
     let spy = Fake::default();
     let mut torch = lamp(Product::Torch, &spy, "test-torch");
     torch.send(&frame()).unwrap();

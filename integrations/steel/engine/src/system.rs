@@ -1,23 +1,18 @@
 //! To, co silnik wie o komputerze: czas, obciążenie, program na wierzchu.
 
-use std::ffi::c_void;
 use std::mem;
 use std::time::{Duration, Instant};
 
+use ngine_core::telemetry::{Metric, Snapshot};
 use steelngine_core::oled::{Gpu, Stats, Time};
-use windows::Win32::Foundation::{CloseHandle, FILETIME, HMODULE};
+use windows::Win32::Foundation::CloseHandle;
 use windows::Win32::NetworkManagement::IpHelper::{FreeMibTable, GetIfTable2, MIB_IF_ROW2};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
-use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
-use windows::Win32::System::SystemInformation::{
-    GetLocalTime, GetTickCount, GlobalMemoryStatusEx, MEMORYSTATUSEX,
-};
-use windows::Win32::System::Threading::GetSystemTimes;
+use windows::Win32::System::SystemInformation::{GetLocalTime, GetTickCount};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
-use windows::core::{PCSTR, s, w};
 
 use crate::sessions::process_name;
 
@@ -80,31 +75,22 @@ pub fn gg_running() -> bool {
 }
 
 pub struct Monitor {
-    /// Czas bezczynności i cały czas procesora przy poprzednim odczycie.
-    last: (u64, u64),
     /// Bajty pobrane i wysłane przy poprzednim odczycie.
     traffic: Option<(u64, u64, Instant)>,
-    nvml: Option<Nvml>,
 }
 
 impl Monitor {
     pub fn new() -> Self {
-        Self {
-            last: cpu_times(),
-            traffic: network(),
-            nvml: Nvml::load(),
-        }
+        Self { traffic: network() }
     }
 
-    pub fn read(&mut self) -> Stats {
-        let now = cpu_times();
-        let (idle, total) = (now.0 - self.last.0, now.1 - self.last.1);
-        self.last = now;
-        let mut memory = MEMORYSTATUSEX {
-            dwLength: mem::size_of::<MEMORYSTATUSEX>() as u32,
-            ..Default::default()
-        };
-        let _ = unsafe { GlobalMemoryStatusEx(&mut memory) };
+    pub fn read(&mut self) -> Option<(Stats, Instant)> {
+        let data = Snapshot::sample([
+            Metric::CpuLoad,
+            Metric::Ram,
+            Metric::GpuLoad,
+            Metric::GpuTemp,
+        ]);
         let traffic = network();
         let speed = match (self.traffic, traffic) {
             (Some(old), Some(new)) => {
@@ -116,22 +102,33 @@ impl Monitor {
             _ => (0.0, 0.0),
         };
         self.traffic = traffic;
-        Stats {
-            download: speed.0,
-            upload: speed.1,
-            cpu: 1.0 - idle as f32 / total.max(1) as f32,
-            memory: memory.dwMemoryLoad as f32 / 100.0,
-            gpu: self.nvml.as_ref().and_then(Nvml::read),
-        }
+        legacy(&data, speed)
     }
 }
 
-fn cpu_times() -> (u64, u64) {
-    let (mut idle, mut kernel, mut user) = <(FILETIME, FILETIME, FILETIME)>::default();
-    let _ = unsafe { GetSystemTimes(Some(&mut idle), Some(&mut kernel), Some(&mut user)) };
-    let ticks = |t: FILETIME| (t.dwHighDateTime as u64) << 32 | t.dwLowDateTime as u64;
-    // Czas jądra zawiera już bezczynność.
-    (ticks(idle), ticks(kernel) + ticks(user))
+/// Zapis OLED przechowuje ułamki, wspólne pomiary są procentami. Nie
+/// odświeżamy znacznika czasu, gdy silnik widzi tę samą próbkę drugi raz.
+fn legacy(data: &Snapshot, (download, upload): (f32, f32)) -> Option<(Stats, Instant)> {
+    let fraction = |value: Option<f64>| {
+        value
+            .filter(|v| (0.0..=100.0).contains(v))
+            .map(|v| (v / 100.) as f32)
+    };
+    let gpu = || {
+        Some(Gpu {
+            load: fraction(data.gpu)?,
+            memory: fraction(data.gpu_memory)?,
+            temperature: data.gpu_temp.filter(|v| v.is_finite() && *v >= 0.)?.round() as u32,
+        })
+    };
+    let stats = Stats {
+        cpu: fraction(data.cpu)?,
+        memory: fraction(data.ram)?,
+        gpu: gpu(),
+        download,
+        upload,
+    };
+    Some((stats, data.sampled?))
 }
 
 /// Suma liczników prawdziwych kart sieciowych.
@@ -155,69 +152,52 @@ fn network() -> Option<(u64, u64, Instant)> {
     }
 }
 
-/// Biblioteka ze sterownika NVIDIA. Bez niej po prostu nie pokazujemy karty.
-struct Nvml {
-    device: *mut c_void,
-    utilization: unsafe extern "C" fn(*mut c_void, *mut [u32; 2]) -> i32,
-    temperature: unsafe extern "C" fn(*mut c_void, u32, *mut u32) -> i32,
-    /// Bajty: cała pamięć, wolna i zajęta.
-    memory: unsafe extern "C" fn(*mut c_void, *mut [u64; 3]) -> i32,
-}
-
-impl Nvml {
-    fn load() -> Option<Self> {
-        unsafe {
-            let library = LoadLibraryW(w!("nvml.dll")).ok()?;
-            let init: unsafe extern "C" fn() -> i32 =
-                mem::transmute(address(library, s!("nvmlInit_v2"))?);
-            let by_index: unsafe extern "C" fn(u32, *mut *mut c_void) -> i32 =
-                mem::transmute(address(library, s!("nvmlDeviceGetHandleByIndex_v2"))?);
-            let utilization = address(library, s!("nvmlDeviceGetUtilizationRates"))?;
-            let temperature = address(library, s!("nvmlDeviceGetTemperature"))?;
-            let memory = address(library, s!("nvmlDeviceGetMemoryInfo"))?;
-            let mut device = std::ptr::null_mut();
-            if init() != 0 || by_index(0, &mut device) != 0 {
-                return None;
-            }
-            Some(Self {
-                device,
-                utilization: mem::transmute::<Address, _>(utilization),
-                temperature: mem::transmute::<Address, _>(temperature),
-                memory: mem::transmute::<Address, _>(memory),
-            })
-        }
-    }
-
-    fn read(&self) -> Option<Gpu> {
-        let (mut load, mut temperature, mut memory) = ([0; 2], 0, [0; 3]);
-        let ok = unsafe {
-            (self.utilization)(self.device, &mut load) == 0
-                && (self.temperature)(self.device, 0, &mut temperature) == 0
-                && (self.memory)(self.device, &mut memory) == 0
-        };
-        ok.then_some(Gpu {
-            load: load[0] as f32 / 100.0,
-            memory: memory[2] as f32 / memory[0].max(1) as f32,
-            temperature,
-        })
-    }
-}
-
-type Address = unsafe extern "system" fn() -> isize;
-
-unsafe fn address(library: HMODULE, name: PCSTR) -> Option<Address> {
-    unsafe { GetProcAddress(library, name) }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
+    fn missing_sample_is_not_idle_cpu() {
+        let mut data = Snapshot::default();
+        assert_eq!(legacy(&data, (0., 0.)), None);
+        let at = Instant::now();
+        data.sampled = Some(at);
+        data.ram = Some(25.);
+        assert_eq!(legacy(&data, (0., 0.)), None);
+        data.cpu = Some(0.);
+        data.gpu = Some(10.);
+        data.gpu_temp = Some(68.);
+        let (stats, measured) = legacy(&data, (45., 20.)).unwrap();
+        assert_eq!(measured, at);
+        assert_eq!(stats.cpu, 0.);
+        assert_eq!(stats.memory, 0.25);
+        assert_eq!(stats.gpu, None);
+        data.gpu_memory = Some(75.);
+        let (stats, _) = legacy(&data, (45., 20.)).unwrap();
+        assert_eq!(
+            stats.gpu,
+            Some(Gpu {
+                load: 0.1,
+                memory: 0.75,
+                temperature: 68
+            })
+        );
+        assert_eq!((stats.download, stats.upload), (45., 20.));
+    }
+
+    #[test]
     fn readings_are_plausible() {
         let mut monitor = Monitor::new();
-        std::thread::sleep(std::time::Duration::from_millis(200));
-        let stats = monitor.read();
+        // Wątek próbkowania rozpoczyna pracę dopiero po pierwszym żądaniu.
+        let deadline = Instant::now() + Duration::from_secs(8);
+        let (stats, measured) = loop {
+            if let Some(data) = monitor.read() {
+                break data;
+            }
+            assert!(Instant::now() < deadline, "no CPU/RAM measurement");
+            std::thread::sleep(Duration::from_millis(100));
+        };
+        assert!(measured.elapsed() < Duration::from_secs(5));
         assert!((0.0..=1.0).contains(&stats.cpu), "{stats:?}");
         assert!(stats.memory > 0.01 && stats.memory <= 1.0, "{stats:?}");
         assert!(stats.download < 1e10 && stats.upload < 1e10, "{stats:?}");

@@ -1,9 +1,9 @@
 {
-  "corsair.link.hub": "Wähle einen Effekt oder lies die Belegung im Tab LINK aus. RGB benötigt den Softwaremodus. NGineHub sendet keine Pumpen- oder Lüftereinstellungen.",
+  "corsair.link.hub": "Lies zuerst die Module im Tab LINK aus. Der Softwaremodus kann die Kühlung beeinflussen. Schließe andere Lüftersteuerungen.",
   "corsair.link.lcd": "Ein aktives ScreenNGine-Layout hat Vorrang vor LINK-Inhalten. Andernfalls einen RGB-Effekt für das LCD und auf der Registerkarte LINK den Inhalt auswählen. Der Geräteeffekt stellt die Pumpenanzeige wieder her.",
   "corsair.link.probe": "Belegung auslesen",
   "corsair.link.probing": "Wird gelesen…",
-  "corsair.link.probe_hint": "Das Auslesen versetzt den Hub kurz in den Softwaremodus. Bei aktivem RGB siehst du die aktuelle Belegung. Nach dem Umstecken den Effekt ausschalten und erneut auslesen.",
+  "corsair.link.probe_hint": "Das Auslesen aktiviert den Softwaremodus und erlaubt RGB für diesen Hub bis zum Trennen oder Beenden. Pumpe und Lüfter können beeinflusst werden. Schließe andere Lüftersteuerungen.",
   "corsair.link.summary": "Firmware {} · {} LEDs · max. Helligkeit {} %",
   "corsair.link.unknown": "Unbekanntes LINK-Modul {:02X}/{:02X} an Position {}. RGB wurde gestoppt, damit sich die Farben nachfolgender Geräte nicht verschieben.",
   "corsair.link.empty": "Keine unterstützten RGB-Module.",

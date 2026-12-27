@@ -380,44 +380,6 @@ pub fn set_default(id: &str, role: Role) -> Result<()> {
     Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_same_hardware_is_recognised_in_another_port() {
-        let plain = "Arctis Nova Pro Wireless";
-        assert_eq!(without_number("2- Arctis Nova Pro Wireless"), plain);
-        assert_eq!(without_number("12-Arctis Nova Pro Wireless"), plain);
-        assert_eq!(without_number(plain), plain);
-        assert_eq!(without_number("7.1 Headset"), "7.1 Headset");
-        assert_eq!(without_number("- Dziwna nazwa"), "- Dziwna nazwa");
-    }
-
-    #[test]
-    #[ignore = "Odczyt listy urządzeń dźwiękowych tego komputera"]
-    fn a_present_output_keeps_its_identifier() {
-        init_thread();
-        for device in outputs().unwrap() {
-            assert_eq!(successor(&device.id), None, "{}", device.name);
-        }
-        // Na przykład: STEELNGINE_ID="{0.0.0.00000000}.{…}" stary wpis słuchawek.
-        if let Ok(id) = std::env::var("STEELNGINE_ID") {
-            eprintln!("{id} → {:?}", successor(&id));
-        }
-    }
-
-    #[test]
-    fn cables_are_told_from_real_outputs() {
-        assert!(is_virtual("CABLE Input (VB-Audio Virtual Cable)"));
-        assert!(is_virtual(
-            "Virtual Speakers (Virtual Speakers for AudioRelay)"
-        ));
-        assert!(!is_virtual("Słuchawki (2 — Arctis Nova Pro Wireless)"));
-        assert!(!is_virtual("Mikrofon (HyperX QuadCast 2)"));
-    }
-}
-
 fn device_volume(id: &str) -> Result<IAudioEndpointVolume> {
     unsafe {
         let device = enumerator()?.GetDevice(&HSTRING::from(id))?;
@@ -454,5 +416,43 @@ pub fn periods(id: &str) -> Result<String> {
             "{channels} kan. {rate} Hz {bits} b, okres {default}, najkrótszy {min}, na wyłączność {:.1} ms",
             exclusive as f32 / 10_000.0
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_same_hardware_is_recognised_in_another_port() {
+        let plain = "Arctis Nova Pro Wireless";
+        assert_eq!(without_number("2- Arctis Nova Pro Wireless"), plain);
+        assert_eq!(without_number("12-Arctis Nova Pro Wireless"), plain);
+        assert_eq!(without_number(plain), plain);
+        assert_eq!(without_number("7.1 Headset"), "7.1 Headset");
+        assert_eq!(without_number("- Dziwna nazwa"), "- Dziwna nazwa");
+    }
+
+    #[test]
+    #[ignore = "Odczyt listy urządzeń dźwiękowych tego komputera"]
+    fn a_present_output_keeps_its_identifier() {
+        init_thread();
+        for device in outputs().unwrap() {
+            assert_eq!(successor(&device.id), None, "{}", device.name);
+        }
+        // Na przykład: STEELNGINE_ID="{0.0.0.00000000}.{…}" stary wpis słuchawek.
+        if let Ok(id) = std::env::var("STEELNGINE_ID") {
+            eprintln!("{id} → {:?}", successor(&id));
+        }
+    }
+
+    #[test]
+    fn cables_are_told_from_real_outputs() {
+        assert!(is_virtual("CABLE Input (VB-Audio Virtual Cable)"));
+        assert!(is_virtual(
+            "Virtual Speakers (Virtual Speakers for AudioRelay)"
+        ));
+        assert!(!is_virtual("Słuchawki (2 — Arctis Nova Pro Wireless)"));
+        assert!(!is_virtual("Mikrofon (HyperX QuadCast 2)"));
     }
 }

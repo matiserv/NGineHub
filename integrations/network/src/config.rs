@@ -177,20 +177,27 @@ pub fn revision() -> u64 {
     REVISION.load(SeqCst)
 }
 
-/// Uszkodzony plik jest błędem i zostaje nietknięty.
-pub fn change(change: impl FnOnce(&mut Config)) -> io::Result<Config> {
-    change_in(&path()?, change)
+/// Odczyt w sekcji krytycznej może się nie udać, zanim zaczniemy zapis.
+#[derive(Debug)]
+pub enum ChangeError {
+    Read(io::Error),
+    Write(io::Error),
 }
 
-fn change_in(path: &Path, change: impl FnOnce(&mut Config)) -> io::Result<Config> {
+/// Uszkodzony plik jest błędem i zostaje nietknięty.
+pub fn change(change: impl FnOnce(&mut Config)) -> Result<Config, ChangeError> {
+    change_in(&path().map_err(ChangeError::Read)?, change)
+}
+
+fn change_in(path: &Path, change: impl FnOnce(&mut Config)) -> Result<Config, ChangeError> {
     let _guard = CHANGES
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let before = read(path)?;
+    let before = read(path).map_err(ChangeError::Read)?;
     let mut after = before.clone();
     change(&mut after);
     if after != before {
-        write(path, &after)?;
+        write(path, &after).map_err(ChangeError::Write)?;
         REVISION.fetch_add(1, SeqCst);
     }
     Ok(after)
@@ -315,7 +322,10 @@ pub mod tests {
         for text in ["{", unknown, &no_leds.unwrap()] {
             std::fs::write(&path, text).unwrap();
             assert!(read(&path).is_err());
-            assert!(change_in(&path, |saved| saved.lights.clear()).is_err());
+            assert!(matches!(
+                change_in(&path, |saved| saved.lights.clear()),
+                Err(ChangeError::Read(_))
+            ));
             assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
         }
     }

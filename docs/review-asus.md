@@ -6,12 +6,7 @@ Tests used simulated devices. We have no results from physical peripherals.
 
 ## Peripherals
 
-| Type | With settings | Detection only | Where or how long changes persist |
-| --- | ---: | ---: | --- |
-| Mice | 54 | 5 | in mouse memory, in active profile |
-| Keyboards | 43 | 8 | in keyboard memory, in active profile |
-| Headsets | 8 | 7 | until power is disconnected |
-| Gjallar Soundbar | 1 | 0 | until power is disconnected |
+See [the catalogue](../checked.md#asus) for names and USB-specific ratings. The settings below refer to the current mouse or keyboard profile. Audio settings normally last until the device loses power.
 
 See the model names and USB IDs in the catalogs for [mice](../integrations/asus/src/catalog/mice.rs), [keyboards](../integrations/asus/src/catalog/keyboards.rs), and [headsets](../integrations/asus/src/catalog/headsets.rs). All communicate similarly, as described in [link.rs](../integrations/asus/src/protocols/link.rs).
 
@@ -70,14 +65,16 @@ The list of possible commands is contained in [command.rs](../integrations/asus/
 - Keyboard effect direction, OLED screen images, and individual mouse zone colors. Mouse lighting is set the same way in all zones.
 - Bluetooth settings. The device does not show the required HID collection.
 
-## Detection only
+## Model-specific limits
 
-| Model | Reason |
+The wired GX860 Buzzard (1816) uses two sensitivity slots and three profiles. DPI is encoded in units of 50 and changes in steps of 100 up to 8200. No lighting, debounce or lift-off command is offered on this route.
+
+| Model | Limit |
 | --- | --- |
-| ROG Spatha, Strix Evolve, GX860 Buzzard | different or conflicting protocol |
-| Gladius II Wireless over cable and Strix Impact II GUNDAM | two different models have the number `189E` |
-| Strix Scope, Scope TKL, Scope TKL PNK, Scope NX Wireless Deluxe, Claymore, TUF K5 and K7, Sagaris GK1100 | only the light supported by OpenRGB is known |
-| Kithara, Cetra II case | no confirmed vendor controls for these USB variants |
+| ROG Spatha and Strix Evolve | Different or conflicting native mouse protocol. |
+| Gladius II Wireless over cable and Strix Impact II GUNDAM | Two different models have the number 189E. |
+| Strix Scope, Scope TKL, Scope TKL PNK, Scope NX Wireless Deluxe, Claymore, TUF K5 and K7, Sagaris GK1100 | OpenRGB lighting only. |
+| Kithara, Cetra II case | Detection only. No verified vendor controls for these USB variants. |
 
 See the [v0.4.2 coverage table](coverage-extra.md) for MD200, Clavis, Delta S, Cetra RGB, SpeedNova and both Strix Go receivers. Their new functions have simulated tests only.
 

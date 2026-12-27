@@ -45,9 +45,15 @@ pub fn force_library() -> Option<PathBuf> {
     .map(PathBuf::from)
 }
 
-/// Czy działa G HUB albo jego usługa sterująca urządzeniami.
+/// G HUB and legacy LGS services both drive HID++ and headset reports.
 pub fn hub_running() -> bool {
-    processes().iter().any(|name| name == "lghub_agent.exe")
+    processes().iter().any(|name| controls_devices(name))
+}
+pub(super) fn controls_devices(name: &str) -> bool {
+    matches!(
+        name,
+        "lghub_agent.exe" | "lcore.exe" | "lcdmon.exe" | "lgdcore.exe"
+    )
 }
 
 /// Nazwy plików działających programów, małymi literami.

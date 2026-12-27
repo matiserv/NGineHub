@@ -97,7 +97,12 @@ fn serve(
         let mut screen = None;
         loop {
             match commands.try_recv() {
-                Ok(Command::Dial(on)) => *dial = on,
+                Ok(Command::Dial(on)) => {
+                    *dial = on;
+                    if !on && std::mem::take(&mut state.dial_report) {
+                        emit(Event::State(Some(Box::new(state.clone()))));
+                    }
+                }
                 Ok(Command::Refresh) => {
                     handover.again(Instant::now());
                     refresh_at = Instant::now();
@@ -148,14 +153,17 @@ fn serve(
                     break;
                 }
                 let parsed = state.apply(&buffer[..count]);
-                if let Some((game, chat)) = parsed.chatmix.filter(|_| handover.is_given()) {
+                let previous = state.dial_report;
+                if let Some((game, chat)) = parsed.chatmix.filter(|_| *dial && handover.is_given())
+                {
                     emit(Event::Dial(game, chat));
+                    state.dial_report = true;
                 }
                 handover.seen(state.connected, Instant::now());
                 if parsed.requery {
                     refresh_at = Instant::now() + Duration::from_millis(300);
                 }
-                if parsed.changed {
+                if parsed.changed || previous != state.dial_report {
                     emit(Event::State(Some(Box::new(state.clone()))));
                 }
                 if timeout > 0 {
