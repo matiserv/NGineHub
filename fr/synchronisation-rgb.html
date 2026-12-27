@@ -16,7 +16,7 @@
   <link rel="icon" href="../assets/nginehub-icon.svg" type="image/svg+xml" sizes="any">
   <link rel="apple-touch-icon" href="../assets/img/apple-touch-icon.png">
   
-  <link rel="stylesheet" href="../assets/site.css?v=331ffb4589a8">
+  <link rel="stylesheet" href="../assets/site.css?v=f8c4da491854">
   <style>@font-face{font-family:Sora;font-weight:100 800;font-display:optional;src:url(../assets/fonts/sora-base.woff2) format("woff2")}@font-face{font-family:Sora;font-weight:100 800;font-display:optional;src:url(../assets/fonts/sora-pl.woff2) format("woff2");unicode-range:U+0104-0107,U+0118-0119,U+0141-0144,U+015A-015B,U+0179-017C}@font-face{font-family:Manrope;font-weight:200 800;font-display:optional;src:url(../assets/fonts/manrope-base.woff2) format("woff2")}@font-face{font-family:Manrope;font-weight:200 800;font-display:optional;src:url(../assets/fonts/manrope-pl.woff2) format("woff2");unicode-range:U+0104-0107,U+0118-0119,U+0141-0144,U+015A-015B,U+0179-017C}</style>
   <meta property="og:type" content="article">
   <meta property="og:locale" content="fr_FR">
@@ -55,6 +55,7 @@
       <a href="index.html#faq">FAQ</a>
     </nav>
     <div class="tools">
+      <a href="https://discord.gg/j3SacK3XWX" class="github"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="bevel"><path d="M4 5h16v11h-9l-5 4v-4H4zM8.5 10.5h.01M12 10.5h.01M15.5 10.5h.01"/></svg><span>Discord</span></a>
       <a href="https://github.com/matiserv/NGineHub" class="github"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="bevel"><path d="m7 6-6 6 6 6M17 6l6 6-6 6M14 3l-4 18"/></svg><span>GitHub</span></a>
       <details class="language">
         <summary aria-label="Langue · FR" title="Langue"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="bevel"><circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4" ry="9.5"/><path d="M3 12h18"/></svg>FR</summary>
@@ -78,16 +79,16 @@
     <h1>Comment synchroniser le RGB de plusieurs marques ?</h1>
     <p class="lead">Choisissez deux appareils dont NGineHub peut contrôler les LED. Le trajet de l’onde dépend de leur position sur le plan, y compris de la distance entre le clavier et la souris.</p>
     <h2>Vérifier le contrôle des LED</h2>
-    <p>Recherchez vos modèles dans la <a href="appareils.html">liste des appareils</a>. Dans NGineHub, ouvrez <b>Appareils détectés</b> puis <b>Prérequis</b>. Vérifiez que le contrôleur LED est disponible. Certains modèles nécessitent OpenRGB. Fermez les autres applications qui envoient des couleurs aux mêmes appareils.</p>
+    <p>Recherchez vos modèles dans la <a href="appareils.html">liste des appareils</a>. Dans NGineHub, ouvrez le <b>Dashboard</b> et choisissez <b>Prérequis</b> sur la carte de l’appareil. Vérifiez que le contrôleur LED est disponible. Certains modèles utilisent OpenRGB, fourni avec NGineHub. Fermez les autres applications qui envoient des couleurs aux mêmes appareils.</p>
     <h2>Représenter le bureau sur le plan</h2>
     <ol>
-      <li>Ouvrez <b>Plan 2D</b> et ajoutez le clavier et la souris avec le bouton <b>+</b>.</li>
+      <li>Ouvrez <b>Studio RGB</b> et passez à l’onglet <b>Plan 2D</b>. Ajoutez le clavier et la souris avec le bouton <b>+</b>.</li>
       <li>Faites glisser les appareils pour reproduire leur position sur le bureau. Si vous jouez de la main gauche, placez la souris à gauche du clavier.</li>
-      <li>Appuyez sur la barre d’espace pour prévisualiser une onde partant de la touche W. Cliquez sur <b>Enregistrer</b>.</li>
+      <li>Cliquez sur <b>Aperçu de l’onde</b> pour voir une onde partant de la touche W. Cliquez ensuite sur <b>Enregistrer</b>.</li>
     </ol>
     <img src="../assets/img/layout-fr.png" width="1440" height="930" decoding="async" fetchpriority="low" alt="Plan du bureau avec deux souris, un clavier et un PC" loading="lazy">
     <h2>Diriger l’onde vers la souris</h2>
-    <p>Dans <b>RGB partagé</b>, choisissez <b>Onde au clic</b> sous <b>À la frappe</b>. Essayez l’animation avec <b>Test W</b>. Dans <b>Effet sur la carte 2D</b>, choisissez <b>Définir un trajet</b> et faites glisser la <b>Cible</b> sur la souris.</p>
+    <p>Passez à l’onglet <b>Effets</b> et choisissez <b>Onde au clic</b> sous <b>À la frappe</b>. Essayez l’animation avec <b>Test W</b>. Dans <b>Effet sur la carte 2D</b>, choisissez <b>Définir un trajet</b> et faites glisser la <b>Cible</b> sur la souris.</p>
     <p>Cliquez sur <b>Activer le RVB partagé</b>, puis appuyez sur W. Si l’onde passe à côté de la souris, élargissez le trajet et cliquez sur <b>Appliquer</b>. Vérifiez aussi que les deux appareils figurent sur le plan enregistré.</p>
     <div class="actions"><a href="index.html#pobierz" class="button primary"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="bevel"><path d="M12 3v12M7 10l5 5 5-5M4 16v4h16v-4"/></svg> Télécharger NGineHub</a>
     <a href="index.html#poradniki" class="more">Autres guides <svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="bevel"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a></div>
@@ -96,7 +97,7 @@
 <footer>
   <div class="wrap footer-inner">
     <a class="wordmark" href="index.html"><img width="353" height="88" src="../assets/nginehub-logo.svg" alt="NGineHub"></a>
-    <div class="links"><a href="appareils.html">Liste des appareils</a><a href="https://github.com/matiserv/NGineHub">GitHub</a><a href="https://github.com/matiserv/NGineHub/issues">Signaler un problème</a><a href="https://github.com/matiserv/NGineHub/blob/main/LICENSE">MPL 2.0</a></div>
+    <div class="links"><a href="appareils.html">Liste des appareils</a><a href="https://discord.gg/j3SacK3XWX">Discord</a><a href="https://github.com/matiserv/NGineHub">GitHub</a><a href="https://github.com/matiserv/NGineHub/issues">Signaler un problème</a><a href="https://github.com/matiserv/NGineHub/blob/main/LICENSE">MPL 2.0</a></div>
     <a class="up" href="#start" aria-label="Haut de page"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="bevel"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
   </div>
   <p class="wrap brand-note">NGineHub n’a aucun lien avec les propriétaires des marques citées. Les noms de marques et de modèles servent uniquement à préciser les appareils et les fonctions pris en charge.</p>

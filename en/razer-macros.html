@@ -16,7 +16,7 @@
   <link rel="icon" href="../assets/nginehub-icon.svg" type="image/svg+xml" sizes="any">
   <link rel="apple-touch-icon" href="../assets/img/apple-touch-icon.png">
   
-  <link rel="stylesheet" href="../assets/site.css?v=331ffb4589a8">
+  <link rel="stylesheet" href="../assets/site.css?v=f8c4da491854">
   <style>@font-face{font-family:Sora;font-weight:100 800;font-display:optional;src:url(../assets/fonts/sora-base.woff2) format("woff2")}@font-face{font-family:Sora;font-weight:100 800;font-display:optional;src:url(../assets/fonts/sora-pl.woff2) format("woff2");unicode-range:U+0104-0107,U+0118-0119,U+0141-0144,U+015A-015B,U+0179-017C}@font-face{font-family:Manrope;font-weight:200 800;font-display:optional;src:url(../assets/fonts/manrope-base.woff2) format("woff2")}@font-face{font-family:Manrope;font-weight:200 800;font-display:optional;src:url(../assets/fonts/manrope-pl.woff2) format("woff2");unicode-range:U+0104-0107,U+0118-0119,U+0141-0144,U+015A-015B,U+0179-017C}</style>
   <meta property="og:type" content="article">
   <meta property="og:locale" content="en_US">
@@ -55,6 +55,7 @@
       <a href="index.html#faq">FAQ</a>
     </nav>
     <div class="tools">
+      <a href="https://discord.gg/j3SacK3XWX" class="github"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="bevel"><path d="M4 5h16v11h-9l-5 4v-4H4zM8.5 10.5h.01M12 10.5h.01M15.5 10.5h.01"/></svg><span>Discord</span></a>
       <a href="https://github.com/matiserv/NGineHub" class="github"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="bevel"><path d="m7 6-6 6 6 6M17 6l6 6-6 6M14 3l-4 18"/></svg><span>GitHub</span></a>
       <details class="language">
         <summary aria-label="Language · EN" title="Language"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="bevel"><circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4" ry="9.5"/><path d="M3 12h18"/></svg>EN</summary>
@@ -78,16 +79,16 @@
     <h1>How do I set up a Razer mouse macro?</h1>
     <p class="lead">Use a side button to select an entire line in a text editor with one click.</p>
     <h2>Create a profile for your editor</h2>
-    <p>Select the mouse under <b>Detected devices</b> or open RazeNGine. Under <b>Profiles and buttons</b>, click <b>New</b> and name the profile “Text”. In <b>Profile details</b>, choose <b>Link a game or app</b> and select your editor’s EXE file.</p>
+    <p>Select the mouse in the sidebar under <b>Devices</b>. Open <b>Assignments</b>, then <b>Profiles and buttons</b>. Click <b>New</b> and name the profile “Text”. In <b>Profile details</b>, choose <b>Link a game or app</b> and select your editor’s EXE file.</p>
     <h2>Add the keystrokes</h2>
     <ol>
-      <li>Open <b>Assignments</b>, click the X2 side button and select <b>Create and assign macro</b>.</li>
+      <li>Click the X2 side button and select <b>Create and assign macro</b>. NGineHub opens the <b>Macros</b> page with the same profile.</li>
       <li>Add a press of <b>Home</b> and a 40 ms pause. Hold <b>Shift</b>, press <b>End</b>, then release <b>Shift</b>.</li>
-      <li>Set the macro to run once and check the steps in <b>Preview</b>. At this point the app has not sent any keystrokes to Windows.</li>
+      <li>Set the macro to run once and check the steps with <b>Preview</b>. At this point the app has not sent any keystrokes to Windows.</li>
     </ol>
-    <img src="../assets/img/razer-macro-en.png" width="1280" height="1090" decoding="async" fetchpriority="low" alt="Macro step editor in RazeNGine" loading="lazy">
+    <img src="../assets/img/razer-macro-en.png" width="1280" height="1020" decoding="async" fetchpriority="low" alt="Macros page showing macro steps and a Razer mouse profile" loading="lazy">
     <h2>Test the button outside NGineHub</h2>
-    <p><b>Add action</b> keeps the original button action. <b>Replace input</b> intercepts that button on every mouse in Windows. Choose the mode, check <b>Enable bindings</b> and click <b>Apply</b>.</p>
+    <p><b>Add action</b> keeps the original button action. <b>Replace button</b> intercepts that button on every mouse in Windows. Choose the mode, check <b>Enable bindings</b> and click <b>Apply</b>.</p>
     <p>Open a file in the editor, place the cursor in the middle of a line and press X2. Hold <b>F12</b> during playback if you need to suspend bindings. Check the rules of your game before using macros in it.</p>
     <div class="actions"><a href="index.html#pobierz" class="button primary"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="bevel"><path d="M12 3v12M7 10l5 5 5-5M4 16v4h16v-4"/></svg> Download NGineHub</a>
     <a href="index.html#poradniki" class="more">More guides <svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="bevel"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a></div>
@@ -96,7 +97,7 @@
 <footer>
   <div class="wrap footer-inner">
     <a class="wordmark" href="index.html"><img width="353" height="88" src="../assets/nginehub-logo.svg" alt="NGineHub"></a>
-    <div class="links"><a href="devices.html">Device list</a><a href="https://github.com/matiserv/NGineHub">GitHub</a><a href="https://github.com/matiserv/NGineHub/issues">Report an issue</a><a href="https://github.com/matiserv/NGineHub/blob/main/LICENSE">MPL 2.0</a></div>
+    <div class="links"><a href="devices.html">Device list</a><a href="https://discord.gg/j3SacK3XWX">Discord</a><a href="https://github.com/matiserv/NGineHub">GitHub</a><a href="https://github.com/matiserv/NGineHub/issues">Report an issue</a><a href="https://github.com/matiserv/NGineHub/blob/main/LICENSE">MPL 2.0</a></div>
     <a class="up" href="#start" aria-label="Back to top"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="bevel"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
   </div>
   <p class="wrap brand-note">NGineHub is not affiliated with any of the brands mentioned. We use brand and model names solely to describe which devices and features we support.</p>

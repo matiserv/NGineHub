@@ -16,7 +16,7 @@
   <link rel="icon" href="../assets/nginehub-icon.svg" type="image/svg+xml" sizes="any">
   <link rel="apple-touch-icon" href="../assets/img/apple-touch-icon.png">
   
-  <link rel="stylesheet" href="../assets/site.css?v=331ffb4589a8">
+  <link rel="stylesheet" href="../assets/site.css?v=f8c4da491854">
   <style>@font-face{font-family:Sora;font-weight:100 800;font-display:optional;src:url(../assets/fonts/sora-base.woff2) format("woff2")}@font-face{font-family:Sora;font-weight:100 800;font-display:optional;src:url(../assets/fonts/sora-pl.woff2) format("woff2");unicode-range:U+0104-0107,U+0118-0119,U+0141-0144,U+015A-015B,U+0179-017C}@font-face{font-family:Manrope;font-weight:200 800;font-display:optional;src:url(../assets/fonts/manrope-base.woff2) format("woff2")}@font-face{font-family:Manrope;font-weight:200 800;font-display:optional;src:url(../assets/fonts/manrope-pl.woff2) format("woff2");unicode-range:U+0104-0107,U+0118-0119,U+0141-0144,U+015A-015B,U+0179-017C}</style>
   <meta property="og:type" content="article">
   <meta property="og:locale" content="fr_FR">
@@ -55,6 +55,7 @@
       <a href="index.html#faq">FAQ</a>
     </nav>
     <div class="tools">
+      <a href="https://discord.gg/j3SacK3XWX" class="github"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="bevel"><path d="M4 5h16v11h-9l-5 4v-4H4zM8.5 10.5h.01M12 10.5h.01M15.5 10.5h.01"/></svg><span>Discord</span></a>
       <a href="https://github.com/matiserv/NGineHub" class="github"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="bevel"><path d="m7 6-6 6 6 6M17 6l6 6-6 6M14 3l-4 18"/></svg><span>GitHub</span></a>
       <details class="language">
         <summary aria-label="Langue · FR" title="Langue"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="bevel"><circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4" ry="9.5"/><path d="M3 12h18"/></svg>FR</summary>
@@ -78,16 +79,16 @@
     <h1>Comment créer une macro pour une souris Razer ?</h1>
     <p class="lead">Créez une macro pour sélectionner une ligne entière dans un éditeur de texte en appuyant sur un bouton latéral.</p>
     <h2>Créer un profil pour l’éditeur</h2>
-    <p>Sélectionnez la souris dans <b>Appareils détectés</b> ou ouvrez RazeNGine. Dans <b>Profils et boutons</b>, cliquez sur <b>Nouveau</b> et nommez le profil « Texte ». Dans <b>Détails du profil</b>, choisissez <b>Associer un jeu ou une application</b> et sélectionnez le fichier EXE de l’éditeur.</p>
+    <p>Sélectionnez la souris dans le menu latéral, sous <b>Appareils</b>. Ouvrez <b>Affectations</b>, puis <b>Profils et boutons</b>. Cliquez sur <b>Nouveau</b> et nommez le profil « Texte ». Dans <b>Détails du profil</b>, choisissez <b>Associer un jeu ou une application</b> et sélectionnez le fichier EXE de l’éditeur.</p>
     <h2>Ajouter la séquence de touches</h2>
     <ol>
-      <li>Ouvrez <b>Affectations</b>, cliquez sur le bouton latéral X2 et choisissez <b>Créer et affecter une macro</b>.</li>
+      <li>Cliquez sur le bouton latéral X2 et choisissez <b>Créer et affecter une macro</b>. NGineHub ouvre la page <b>Macros</b> avec le même profil.</li>
       <li>Ajoutez un appui sur <b>Début</b> (Home), puis une pause de 40 ms. Maintenez <b>Maj</b>, appuyez sur <b>Fin</b> et relâchez <b>Maj</b>.</li>
-      <li>Choisissez une seule exécution et vérifiez les étapes dans <b>Aperçu</b>. L’application n’envoie encore aucune frappe à Windows.</li>
+      <li>Choisissez une seule exécution et vérifiez les étapes avec <b>Aperçu</b>. L’application n’envoie encore aucune frappe à Windows.</li>
     </ol>
-    <img src="../assets/img/razer-macro-fr.png" width="1280" height="1090" decoding="async" fetchpriority="low" alt="Éditeur d’étapes de macro dans RazeNGine" loading="lazy">
+    <img src="../assets/img/razer-macro-fr.png" width="1280" height="1020" decoding="async" fetchpriority="low" alt="Page Macros avec les étapes d’une macro et le profil d’une souris Razer" loading="lazy">
     <h2>Tester le bouton dans l’éditeur</h2>
-    <p>Le mode <b>Ajouter une action</b> conserve la fonction initiale du bouton. <b>Remplacer la touche</b> intercepte ce bouton sur toutes les souris sous Windows. Choisissez un mode, cochez <b>Activer les affectations</b> et cliquez sur <b>Appliquer</b>.</p>
+    <p>Le mode <b>Ajouter une action</b> conserve la fonction initiale du bouton. <b>Remplacer le bouton</b> intercepte ce bouton sur toutes les souris sous Windows. Choisissez un mode, cochez <b>Activer les affectations</b> et cliquez sur <b>Appliquer</b>.</p>
     <p>Ouvrez un fichier, placez le curseur au milieu d’une ligne et appuyez sur X2. Au besoin, maintenez <b>F12</b> pendant l’exécution pour suspendre les affectations. Avant d’utiliser une macro en jeu, consultez le règlement du jeu.</p>
     <div class="actions"><a href="index.html#pobierz" class="button primary"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="bevel"><path d="M12 3v12M7 10l5 5 5-5M4 16v4h16v-4"/></svg> Télécharger NGineHub</a>
     <a href="index.html#poradniki" class="more">Autres guides <svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="bevel"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a></div>
@@ -96,7 +97,7 @@
 <footer>
   <div class="wrap footer-inner">
     <a class="wordmark" href="index.html"><img width="353" height="88" src="../assets/nginehub-logo.svg" alt="NGineHub"></a>
-    <div class="links"><a href="appareils.html">Liste des appareils</a><a href="https://github.com/matiserv/NGineHub">GitHub</a><a href="https://github.com/matiserv/NGineHub/issues">Signaler un problème</a><a href="https://github.com/matiserv/NGineHub/blob/main/LICENSE">MPL 2.0</a></div>
+    <div class="links"><a href="appareils.html">Liste des appareils</a><a href="https://discord.gg/j3SacK3XWX">Discord</a><a href="https://github.com/matiserv/NGineHub">GitHub</a><a href="https://github.com/matiserv/NGineHub/issues">Signaler un problème</a><a href="https://github.com/matiserv/NGineHub/blob/main/LICENSE">MPL 2.0</a></div>
     <a class="up" href="#start" aria-label="Haut de page"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="bevel"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
   </div>
   <p class="wrap brand-note">NGineHub n’a aucun lien avec les propriétaires des marques citées. Les noms de marques et de modèles servent uniquement à préciser les appareils et les fonctions pris en charge.</p>

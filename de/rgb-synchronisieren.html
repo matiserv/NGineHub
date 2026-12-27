@@ -16,7 +16,7 @@
   <link rel="icon" href="../assets/nginehub-icon.svg" type="image/svg+xml" sizes="any">
   <link rel="apple-touch-icon" href="../assets/img/apple-touch-icon.png">
   
-  <link rel="stylesheet" href="../assets/site.css?v=331ffb4589a8">
+  <link rel="stylesheet" href="../assets/site.css?v=f8c4da491854">
   <style>@font-face{font-family:Sora;font-weight:100 800;font-display:optional;src:url(../assets/fonts/sora-base.woff2) format("woff2")}@font-face{font-family:Sora;font-weight:100 800;font-display:optional;src:url(../assets/fonts/sora-pl.woff2) format("woff2");unicode-range:U+0104-0107,U+0118-0119,U+0141-0144,U+015A-015B,U+0179-017C}@font-face{font-family:Manrope;font-weight:200 800;font-display:optional;src:url(../assets/fonts/manrope-base.woff2) format("woff2")}@font-face{font-family:Manrope;font-weight:200 800;font-display:optional;src:url(../assets/fonts/manrope-pl.woff2) format("woff2");unicode-range:U+0104-0107,U+0118-0119,U+0141-0144,U+015A-015B,U+0179-017C}</style>
   <meta property="og:type" content="article">
   <meta property="og:locale" content="de_DE">
@@ -55,6 +55,7 @@
       <a href="index.html#faq">FAQ</a>
     </nav>
     <div class="tools">
+      <a href="https://discord.gg/j3SacK3XWX" class="github"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="bevel"><path d="M4 5h16v11h-9l-5 4v-4H4zM8.5 10.5h.01M12 10.5h.01M15.5 10.5h.01"/></svg><span>Discord</span></a>
       <a href="https://github.com/matiserv/NGineHub" class="github"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="bevel"><path d="m7 6-6 6 6 6M17 6l6 6-6 6M14 3l-4 18"/></svg><span>GitHub</span></a>
       <details class="language">
         <summary aria-label="Sprache · DE" title="Sprache"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="bevel"><circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4" ry="9.5"/><path d="M3 12h18"/></svg>DE</summary>
@@ -78,16 +79,16 @@
     <h1>Wie synchronisiere ich RGB über mehrere Marken hinweg?</h1>
     <p class="lead">Wähle zwei Geräte, deren LEDs NGineHub steuern kann. Der Verlauf der Welle hängt von der Position auf der Karte ab. Auch der Abstand zwischen Maus und Tastatur zählt.</p>
     <h2>LED-Steuerung prüfen</h2>
-    <p>Suche beide Modelle in der <a href="geraete.html">Geräteliste</a>. Öffne in NGineHub <b>Erkannte Geräte</b> und wähle <b>Voraussetzungen</b>. Prüfe, ob der LED-Controller verfügbar ist. Manche Modelle benötigen OpenRGB. Schließe andere Apps, die Farben an dieselben Geräte senden.</p>
+    <p>Suche beide Modelle in der <a href="geraete.html">Geräteliste</a>. Öffne in NGineHub das <b>Dashboard</b> und wähle beim Gerät <b>Voraussetzungen</b>. Prüfe, ob der LED-Controller verfügbar ist. Manche Modelle nutzen OpenRGB, das NGineHub mitbringt. Schließe andere Apps, die Farben an dieselben Geräte senden.</p>
     <h2>Deinen Schreibtisch abbilden</h2>
     <ol>
-      <li>Öffne <b>2D-Layout</b> und füge über <b>+</b> Tastatur und Maus hinzu.</li>
+      <li>Öffne <b>RGB-Studio</b> und wechsle zum Tab <b>2D-Layout</b>. Füge über <b>+</b> Tastatur und Maus hinzu.</li>
       <li>Ziehe beide Geräte an die passenden Stellen. Spielst du mit der linken Hand, platziere die Maus links von der Tastatur.</li>
-      <li>Drücke die Leertaste für eine Vorschau der Welle ab der W-Taste. Klicke auf <b>Speichern</b>.</li>
+      <li>Klicke auf <b>Wellenvorschau</b>, um eine Welle ab der W-Taste zu sehen. Klicke dann auf <b>Speichern</b>.</li>
     </ol>
     <img src="../assets/img/layout-de.png" width="1440" height="930" decoding="async" fetchpriority="low" alt="Schreibtisch mit zwei Mäusen, Tastatur und PC in der 2D-Ansicht" loading="lazy">
     <h2>Die Welle zur Maus lenken</h2>
-    <p>Öffne <b>Gemeinsames RGB</b> und wähle unter <b>Bei Tastendruck</b> die <b>Klickwelle</b>. Prüfe die Animation mit <b>Test W</b>. Wähle unter <b>Effekt auf der 2D-Karte</b> die Option <b>Pfad festlegen</b> und ziehe das <b>Ziel</b> auf die Maus.</p>
+    <p>Wechsle zum Tab <b>Effekte</b> und wähle unter <b>Bei Tastendruck</b> die <b>Klickwelle</b>. Prüfe die Animation mit <b>Test W</b>. Wähle unter <b>Effekt auf der 2D-Karte</b> die Option <b>Pfad festlegen</b> und ziehe das <b>Ziel</b> auf die Maus.</p>
     <p>Klicke auf <b>RGB-Sync starten</b> und drücke W. Verfehlt das Licht die Maus, verbreitere den Pfad und klicke auf <b>Anwenden</b>. Prüfe auch, ob beide Geräte auf der gespeicherten Karte sichtbar sind.</p>
     <div class="actions"><a href="index.html#pobierz" class="button primary"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="bevel"><path d="M12 3v12M7 10l5 5 5-5M4 16v4h16v-4"/></svg> NGineHub laden</a>
     <a href="index.html#poradniki" class="more">Weitere Anleitungen <svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="bevel"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a></div>
@@ -96,7 +97,7 @@
 <footer>
   <div class="wrap footer-inner">
     <a class="wordmark" href="index.html"><img width="353" height="88" src="../assets/nginehub-logo.svg" alt="NGineHub"></a>
-    <div class="links"><a href="geraete.html">Geräteliste</a><a href="https://github.com/matiserv/NGineHub">GitHub</a><a href="https://github.com/matiserv/NGineHub/issues">Fehler melden</a><a href="https://github.com/matiserv/NGineHub/blob/main/LICENSE">MPL 2.0</a></div>
+    <div class="links"><a href="geraete.html">Geräteliste</a><a href="https://discord.gg/j3SacK3XWX">Discord</a><a href="https://github.com/matiserv/NGineHub">GitHub</a><a href="https://github.com/matiserv/NGineHub/issues">Fehler melden</a><a href="https://github.com/matiserv/NGineHub/blob/main/LICENSE">MPL 2.0</a></div>
     <a class="up" href="#start" aria-label="Nach oben"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="bevel"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
   </div>
   <p class="wrap brand-note">NGineHub steht in keiner Verbindung zu den Inhabern der genannten Marken. Marken- und Modellnamen dienen ausschließlich dazu, die unterstützten Geräte und Funktionen anzugeben.</p>

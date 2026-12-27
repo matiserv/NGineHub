@@ -16,7 +16,7 @@
   <link rel="icon" href="../assets/nginehub-icon.svg" type="image/svg+xml" sizes="any">
   <link rel="apple-touch-icon" href="../assets/img/apple-touch-icon.png">
   
-  <link rel="stylesheet" href="../assets/site.css?v=331ffb4589a8">
+  <link rel="stylesheet" href="../assets/site.css?v=f8c4da491854">
   <style>@font-face{font-family:Sora;font-weight:100 800;font-display:swap;src:url(../assets/fonts/sora-base.woff2) format("woff2")}@font-face{font-family:Sora;font-weight:100 800;font-display:swap;src:url(../assets/fonts/sora-pl.woff2) format("woff2");unicode-range:U+0104-0107,U+0118-0119,U+0141-0144,U+015A-015B,U+0179-017C}@font-face{font-family:Manrope;font-weight:200 800;font-display:swap;src:url(../assets/fonts/manrope-base.woff2) format("woff2")}@font-face{font-family:Manrope;font-weight:200 800;font-display:swap;src:url(../assets/fonts/manrope-pl.woff2) format("woff2");unicode-range:U+0104-0107,U+0118-0119,U+0141-0144,U+015A-015B,U+0179-017C}</style>
   <meta property="og:type" content="website">
   <meta property="og:locale" content="fr_FR">
@@ -55,6 +55,7 @@
       <a href="index.html#faq">FAQ</a>
     </nav>
     <div class="tools">
+      <a href="https://discord.gg/j3SacK3XWX" class="github"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="bevel"><path d="M4 5h16v11h-9l-5 4v-4H4zM8.5 10.5h.01M12 10.5h.01M15.5 10.5h.01"/></svg><span>Discord</span></a>
       <a href="https://github.com/matiserv/NGineHub" class="github"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="bevel"><path d="m7 6-6 6 6 6M17 6l6 6-6 6M14 3l-4 18"/></svg><span>GitHub</span></a>
       <details class="language">
         <summary aria-label="Langue · FR" title="Langue"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="bevel"><circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4" ry="9.5"/><path d="M3 12h18"/></svg>FR</summary>
@@ -77,6 +78,7 @@
     <div class="eyebrow">19 intégrations</div>
     <h1>Appareils compatibles</h1>
     <p class="lead">Vérifiez votre modèle sous Windows. Un test sur le matériel confirme qu’au moins certaines fonctions sont opérationnelles. La compatibilité probable reste à tester. En mode détection uniquement, l’application affiche le nom de l’appareil.</p>
+    <p class="totals">1 693 noms · 7 testés sur le matériel · 1 580 probablement compatibles · 106 détectés uniquement. <a href="https://github.com/matiserv/NGineHub/blob/main/checked.md#usb-variants">Consultez les identifiants USB et les limites par connexion sur GitHub</a>.</p>
     <div class="filters" hidden>
       <label><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="bevel"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></svg><input type="search" aria-label="Rechercher une marque ou un modèle" placeholder="Marque ou modèle, ex. Rival 5" maxlength="100"></label>
       <select aria-label="Compatibilité"><option value="">Tous les statuts</option><option value="0">Testé sur le matériel</option><option value="1">Compatibilité probable</option><option value="2">Détection uniquement</option></select>
@@ -126,10 +128,6 @@
     <details id="hyperx" class="device" data-brand="HyperX">
       <summary><h2>HyperX</h2></summary>
       
-      <div class="group" data-state="0">
-        <h3>Microphones <span>Testé sur le matériel</span></h3>
-        <ul><li>QuadCast 2</li></ul>
-      </div>
       <div class="group" data-state="1">
         <h3>Claviers <span>Compatibilité probable</span></h3>
         <ul><li>Alloy Elite 2</li><li>Alloy Elite RGB</li><li>Alloy FPS RGB</li><li>Alloy MKW100</li><li>Alloy Origins</li><li>Alloy Origins 60</li><li>Alloy Origins 65</li><li>Alloy Origins Core</li><li>Alloy Rise</li><li>Alloy Rise 75</li><li>Alloy Rise 75 Wireless</li><li>Eve 1800</li><li>Origins 2 65</li></ul>
@@ -148,27 +146,31 @@
       </div>
       <div class="group" data-state="1">
         <h3>Microphones <span>Compatibilité probable</span></h3>
-        <ul><li>DuoCast</li><li>QuadCast 2 S</li><li>QuadCast S</li><li>SoloCast</li></ul>
+        <ul><li>DuoCast</li><li>QuadCast 2</li><li>QuadCast 2 S</li><li>QuadCast S</li><li>SoloCast</li></ul>
       </div>
     </details>
     <details id="logitech" class="device" data-brand="Logitech G">
       <summary><h2>Logitech G</h2></summary>
       
       <div class="group" data-state="0">
+        <h3>Souris <span>Testé sur le matériel</span></h3>
+        <ul><li>G502 HERO</li></ul>
+      </div>
+      <div class="group" data-state="0">
         <h3>Volants <span>Testé sur le matériel</span></h3>
         <ul><li>G29</li></ul>
       </div>
       <div class="group" data-state="1">
         <h3>Claviers <span>Compatibilité probable</span></h3>
-        <ul><li>G213 Prodigy</li><li>G410</li><li>G413</li><li>G512 SE</li><li>G512/G513</li><li>G515 LIGHTSPEED TKL</li><li>G515 Rapid TKL</li><li>G515 TKL</li><li>G610</li><li>G810</li><li>G815</li><li>G910 Orion Spark</li><li>G910 Orion Spectrum</li><li>G915</li><li>G915 TKL</li><li>G915 X</li><li>G915 X LIGHTSPEED</li></ul>
+        <ul><li>G105</li><li>G11</li><li>G110</li><li>G13</li><li>G15</li><li>G15 v2</li><li>G19</li><li>G213 Prodigy</li><li>G316</li><li>G316 X</li><li>G410</li><li>G413</li><li>G510</li><li>G512 SE</li><li>G512/G513</li><li>G515 LIGHTSPEED TKL</li><li>G515 Rapid TKL</li><li>G515 TKL</li><li>G517 LIGHTSPEED TKL</li><li>G610</li><li>G710+</li><li>G713</li><li>G715</li><li>G810</li><li>G815</li><li>G910 Orion Spark</li><li>G910 Orion Spectrum</li><li>G915</li><li>G915 TKL</li><li>G915 X</li><li>G915 X LIGHTSPEED</li><li>G915 X LIGHTSPEED TKL</li><li>K400</li><li>K400 Plus</li><li>MX Keys</li><li>PRO X 60</li><li>PRO X TKL</li><li>PRO X TKL Rapid</li></ul>
       </div>
       <div class="group" data-state="1">
         <h3>Souris <span>Compatibilité probable</span></h3>
-        <ul><li>G PRO</li><li>G PRO HERO</li><li>G Pro Wireless</li><li>G102/G203 LIGHTSYNC</li><li>G203</li><li>G300</li><li>G302</li><li>G303</li><li>G303 Shroud Edition</li><li>G304 X LIGHTSPEED</li><li>G305 X SUPERLIGHT</li><li>G402</li><li>G403 HERO</li><li>G403 Prodigy</li><li>G403 Wireless</li><li>G502</li><li>G502 HERO</li><li>G502 LIGHTSPEED</li><li>G502 Proteus Spectrum</li><li>G502 X</li><li>G502 X LIGHTSPEED</li><li>G502 X PLUS</li><li>G600</li><li>G703</li><li>G703 HERO</li><li>G705</li><li>G900</li><li>G903</li><li>G903 HERO</li><li>M500s</li><li>MX518</li><li>PRO 2 LIGHTSPEED</li><li>PRO X 2 DEX</li><li>PRO X 2 SUPERSTRIKE</li><li>PRO X SUPERLIGHT</li><li>PRO X SUPERLIGHT 2</li></ul>
+        <ul><li>G PRO</li><li>G PRO HERO</li><li>G Pro Wireless</li><li>G102/G203 LIGHTSYNC</li><li>G203</li><li>G300</li><li>G302</li><li>G303</li><li>G303 Shroud Edition</li><li>G304 X LIGHTSPEED</li><li>G305 X SUPERLIGHT</li><li>G400</li><li>G400s</li><li>G402</li><li>G403 HERO</li><li>G403 Prodigy</li><li>G403 Wireless</li><li>G5</li><li>G500</li><li>G500s</li><li>G502</li><li>G502 LIGHTSPEED</li><li>G502 Proteus Spectrum</li><li>G502 X</li><li>G502 X LIGHTSPEED</li><li>G502 X PLUS</li><li>G600</li><li>G700</li><li>G700s</li><li>G703</li><li>G703 HERO</li><li>G705</li><li>G9</li><li>G900</li><li>G903</li><li>G903 HERO</li><li>G9x</li><li>G9x MW3 Edition</li><li>M500s</li><li>MX518</li><li>PRO 2 LIGHTSPEED</li><li>PRO X 2 DEX</li><li>PRO X 2 SUPERSTRIKE</li><li>PRO X SUPERLIGHT</li><li>PRO X SUPERLIGHT 2</li><li>PRO X SUPERLIGHT 2c</li></ul>
       </div>
       <div class="group" data-state="1">
         <h3>Casques <span>Compatibilité probable</span></h3>
-        <ul><li>G PRO X</li><li>G PRO X 2</li><li>G PRO X 2 LIGHTSPEED</li><li>G PRO X 3 LIGHTSPEED</li><li>G PRO X Wireless</li><li>G325 LIGHTSPEED</li><li>G431</li><li>G432</li><li>G433</li><li>G522 LIGHTSPEED</li><li>G533</li><li>G535</li><li>G633</li><li>G635</li><li>G733</li><li>G933</li><li>G935</li></ul>
+        <ul><li>ASTRO A20 X LIGHTSPEED</li><li>ASTRO A20 X USB</li><li>ASTRO A50 Gen 5</li><li>G PRO X</li><li>G PRO X 2</li><li>G PRO X 2 LIGHTSPEED</li><li>G PRO X 3 LIGHTSPEED</li><li>G PRO X Wireless</li><li>G325 LIGHTSPEED</li><li>G431</li><li>G432</li><li>G433</li><li>G522 LIGHTSPEED</li><li>G533</li><li>G535</li><li>G633</li><li>G635</li><li>G733</li><li>G930</li><li>G933</li><li>G935</li></ul>
       </div>
       <div class="group" data-state="1">
         <h3>Volants <span>Compatibilité probable</span></h3>
@@ -179,16 +181,12 @@
         <ul><li>G560</li></ul>
       </div>
       <div class="group" data-state="2">
-        <h3>Claviers <span>Détection uniquement</span></h3>
-        <ul><li>G105</li><li>G11/G15</li><li>G110</li><li>G13</li><li>G15</li><li>G19</li><li>G510</li><li>G710+</li></ul>
-      </div>
-      <div class="group" data-state="2">
         <h3>Souris <span>Détection uniquement</span></h3>
-        <ul><li>G100s</li><li>G3</li><li>G400</li><li>G400s</li><li>G5</li><li>G500</li><li>G500s</li><li>G700</li><li>G700s</li><li>G9</li><li>G9x</li></ul>
+        <ul><li>G100s</li><li>G3</li></ul>
       </div>
       <div class="group" data-state="2">
         <h3>Casques <span>Détection uniquement</span></h3>
-        <ul><li>ASTRO A20 X</li><li>ASTRO A50</li><li>G330</li><li>G35</li><li>G430</li><li>G930</li></ul>
+        <ul><li>G330</li><li>G35</li><li>G430</li></ul>
       </div>
     </details>
     <details id="razer" class="device" data-brand="Razer">
@@ -196,55 +194,51 @@
       
       <div class="group" data-state="1">
         <h3>Claviers <span>Compatibilité probable</span></h3>
-        <ul><li>Anansi</li><li>BlackWidow 2019</li><li>BlackWidow Chroma</li><li>BlackWidow Chroma Tournament Edition</li><li>BlackWidow Chroma V2</li><li>BlackWidow Elite</li><li>BlackWidow Essential</li><li>BlackWidow Lite</li><li>BlackWidow Overwatch</li><li>BlackWidow Stealth</li><li>BlackWidow Stealth Edition</li><li>BlackWidow Tournament Edition 2014</li><li>BlackWidow Ultimate 2012</li><li>BlackWidow Ultimate 2013</li><li>BlackWidow Ultimate 2016</li><li>BlackWidow V3</li><li>BlackWidow V3 Mini (Wired)</li><li>BlackWidow V3 Mini (Wireless)</li><li>BlackWidow V3 Pro (Wired)</li><li>BlackWidow V3 Pro (Wireless)</li><li>BlackWidow V3 TKL</li><li>BlackWidow V4</li><li>BlackWidow V4 75% (Wired)</li><li>BlackWidow V4 Low Profile TKL (Wired)</li><li>BlackWidow V4 Low Profile TKL (Wireless)</li><li>BlackWidow V4 Mini Hyperspeed</li><li>BlackWidow V4 Pro</li><li>BlackWidow V4 Pro 75% (Wired)</li><li>BlackWidow V4 Pro 75% (Wireless)</li><li>BlackWidow V4 TKL (Wired)</li><li>BlackWidow V4 TKL (Wireless)</li><li>BlackWidow V4 X</li><li>BlackWidow X Chroma</li><li>BlackWidow X Chroma Tournament Edition</li><li>BlackWidow X Ultimate</li><li>Blade (2016)</li><li>Blade (Late 2016)</li><li>Blade 14 (2021)</li><li>Blade 14 (2022)</li><li>Blade 14 (2023)</li><li>Blade 15 (2018 Advanced)</li><li>Blade 15 (2018 Base)</li><li>Blade 15 (2018 Mercury)</li><li>Blade 15 (2019 Advanced)</li><li>Blade 15 (2019 Base)</li><li>Blade 15 (2019 Mercury)</li><li>Blade 15 (2019 Studio)</li><li>Blade 15 (2020 Advanced)</li><li>Blade 15 (2020 Base)</li><li>Blade 15 (2021 Advanced)</li><li>Blade 15 (2021 Base)</li><li>Blade 15 (2022)</li><li>Blade 15 (Late 2020)</li><li>Blade 15 (Late 2021 Advanced)</li><li>Blade Pro (2016)</li><li>Blade Pro (2017 FullHD)</li><li>Blade Pro (2017)</li><li>Blade Pro (2019)</li><li>Blade Pro (Late 2019)</li><li>Blade Pro 17 (2020)</li><li>Blade Pro 17 (2021)</li><li>Blade Stealth (2016)</li><li>Blade Stealth (2017)</li><li>Blade Stealth (2019)</li><li>Blade Stealth (2020)</li><li>Blade Stealth (Late 2016)</li><li>Blade Stealth (Late 2017)</li><li>Blade Stealth (Late 2019)</li><li>Blade Stealth (Late 2020)</li><li>Book 13 (2020)</li><li>Cynosa Chroma</li><li>Cynosa Chroma Pro</li><li>Cynosa Chroma V2</li><li>Cynosa Lite</li><li>DeathStalker (Essential)</li><li>DeathStalker Chroma</li><li>DeathStalker Expert</li><li>DeathStalker V2</li><li>DeathStalker V2 Pro (Wired)</li><li>DeathStalker V2 Pro (Wireless)</li><li>DeathStalker V2 Pro TKL (Wired)</li><li>DeathStalker V2 Pro TKL (Wireless)</li><li>Huntsman</li><li>Huntsman Elite</li><li>Huntsman Mini</li><li>Huntsman Mini (JP)</li><li>Huntsman Mini Analog</li><li>Huntsman Tournament Edition</li><li>Huntsman V2</li><li>Huntsman V2 Analog</li><li>Huntsman V2 TKL</li><li>Huntsman V3 HE Magnetic Mini</li><li>Huntsman V3 HE Magnetic TKL 8KHz</li><li>Huntsman V3 Pro</li><li>Huntsman V3 Pro 8KHz</li><li>Huntsman V3 Pro Mini</li><li>Huntsman V3 Pro TKL White</li><li>Joro</li><li>Orbweaver Chroma</li><li>Ornata</li><li>Ornata Chroma</li><li>Ornata Chroma V2</li><li>Ornata V3</li><li>Ornata V3 Rev2</li><li>Ornata V3 TKL</li><li>Ornata V3 X</li><li>Ornata V3 X Rev2</li><li>Reclusa X Mini 65%</li><li>Tartarus Chroma</li><li>Tartarus Pro</li><li>Tartarus V2</li></ul>
+        <ul><li>Anansi</li><li>Arctosa</li><li>BlackWidow 2019</li><li>BlackWidow Chroma</li><li>BlackWidow Chroma Tournament Edition</li><li>BlackWidow Chroma V2</li><li>BlackWidow Elite</li><li>BlackWidow Essential</li><li>BlackWidow Lite</li><li>BlackWidow Overwatch</li><li>BlackWidow Stealth</li><li>BlackWidow Stealth Edition</li><li>BlackWidow Tournament Edition 2014</li><li>BlackWidow Ultimate 2012</li><li>BlackWidow Ultimate 2013</li><li>BlackWidow Ultimate 2016</li><li>BlackWidow V3</li><li>BlackWidow V3 Mini (Wired)</li><li>BlackWidow V3 Mini (Wireless)</li><li>BlackWidow V3 Pro (Wired)</li><li>BlackWidow V3 Pro (Wireless)</li><li>BlackWidow V3 TKL</li><li>BlackWidow V4</li><li>BlackWidow V4 75% (Wired)</li><li>BlackWidow V4 75% Xbox 25th Anniversary</li><li>BlackWidow V4 Low Profile HyperSpeed (Wired)</li><li>BlackWidow V4 Low Profile HyperSpeed (Wireless)</li><li>BlackWidow V4 Low Profile TKL (Wired)</li><li>BlackWidow V4 Low Profile TKL (Wireless)</li><li>BlackWidow V4 Mini Hyperspeed</li><li>BlackWidow V4 Pro</li><li>BlackWidow V4 Pro 75% (Wired)</li><li>BlackWidow V4 Pro 75% (Wireless)</li><li>BlackWidow V4 TKL (Wired)</li><li>BlackWidow V4 TKL (Wireless)</li><li>BlackWidow V4 X</li><li>BlackWidow X Chroma</li><li>BlackWidow X Chroma Tournament Edition</li><li>BlackWidow X TKL</li><li>BlackWidow X Ultimate</li><li>Blade (2016)</li><li>Blade (Late 2016)</li><li>Blade 14 (2013)</li><li>Blade 14 (2021)</li><li>Blade 14 (2022)</li><li>Blade 14 (2023)</li><li>Blade 14 (2024)</li><li>Blade 14 (2025)</li><li>Blade 15 (2018 Advanced)</li><li>Blade 15 (2018 Base)</li><li>Blade 15 (2018 Mercury)</li><li>Blade 15 (2019 Advanced)</li><li>Blade 15 (2019 Base)</li><li>Blade 15 (2019 Mercury)</li><li>Blade 15 (2019 Studio)</li><li>Blade 15 (2020 Advanced)</li><li>Blade 15 (2020 Base)</li><li>Blade 15 (2021 Advanced)</li><li>Blade 15 (2021 Base)</li><li>Blade 15 (2022)</li><li>Blade 15 (2023)</li><li>Blade 15 (Late 2020)</li><li>Blade 15 (Late 2021 Advanced)</li><li>Blade 16 (2023)</li><li>Blade 16 (2024)</li><li>Blade 16 (2025)</li><li>Blade 16 (2026)</li><li>Blade 17 (2022)</li><li>Blade 17 Pro (Early 2021)</li><li>Blade 18 (2023)</li><li>Blade 18 (2024)</li><li>Blade 18 (2025)</li><li>Blade 18 (2026)</li><li>Blade Advanced (Late 2019)</li><li>Blade Pro (2014)</li><li>Blade Pro (2016)</li><li>Blade Pro (2017 FullHD)</li><li>Blade Pro (2017)</li><li>Blade Pro (2019)</li><li>Blade Pro (Late 2019)</li><li>Blade Pro 17 (2020)</li><li>Blade Pro 17 (2021)</li><li>Blade Stealth (2016)</li><li>Blade Stealth (2017)</li><li>Blade Stealth (2019)</li><li>Blade Stealth (2020)</li><li>Blade Stealth (Late 2016)</li><li>Blade Stealth (Late 2017)</li><li>Blade Stealth (Late 2019)</li><li>Blade Stealth (Late 2020)</li><li>Book 13 (2020)</li><li>Cyclosa</li><li>Cynosa</li><li>Cynosa Chroma</li><li>Cynosa Chroma Pro</li><li>Cynosa Chroma V2</li><li>Cynosa Lite</li><li>Cynosa Pro</li><li>Cynosa Pro (2014)</li><li>DeathStalker (Essential)</li><li>DeathStalker Chroma</li><li>DeathStalker Essential</li><li>DeathStalker Essential 2014</li><li>DeathStalker Expert</li><li>DeathStalker Ultimate</li><li>DeathStalker V2</li><li>DeathStalker V2 Pro (Wired)</li><li>DeathStalker V2 Pro (Wireless)</li><li>DeathStalker V2 Pro TKL (Wired)</li><li>DeathStalker V2 Pro TKL (Wireless)</li><li>Edge Keyboard Dock</li><li>Huntsman</li><li>Huntsman Elite</li><li>Huntsman Essential</li><li>Huntsman Mini</li><li>Huntsman Mini (JP)</li><li>Huntsman Mini Analog</li><li>Huntsman Signature Edition</li><li>Huntsman Tournament Edition</li><li>Huntsman V2</li><li>Huntsman V2 Analog</li><li>Huntsman V2 TKL</li><li>Huntsman V3 HE Magnetic Mini</li><li>Huntsman V3 HE Magnetic TKL 8KHz</li><li>Huntsman V3 Pro</li><li>Huntsman V3 Pro 8KHz</li><li>Huntsman V3 Pro Low-Profile TKL 8KHz</li><li>Huntsman V3 Pro Mini</li><li>Huntsman V3 Pro Mini 8KHz</li><li>Huntsman V3 Pro TKL 8KHz</li><li>Huntsman V3 Pro TKL White</li><li>Huntsman V3 TKL 8KHz</li><li>Huntsman V3 X TKL</li><li>Joro</li><li>Joro (Wireless)</li><li>Lycosa</li><li>Nostromo</li><li>Orbweaver</li><li>Orbweaver Chroma</li><li>Ornata</li><li>Ornata Chroma</li><li>Ornata Chroma V2</li><li>Ornata V3</li><li>Ornata V3 Rev2</li><li>Ornata V3 TKL</li><li>Ornata V3 X</li><li>Ornata V3 X Rev2</li><li>Pokémon Pikachu Keyboard</li><li>Pro Type</li><li>Pro Type Ergo (Wired)</li><li>Pro Type Ergo (Wireless)</li><li>Pro Type Ultra (Wired)</li><li>Pro Type Ultra (Wireless)</li><li>Reclusa Mini 65% (Wired)</li><li>Reclusa Mini 65% (Wireless)</li><li>Reclusa X Mini 65%</li><li>Star Wars: The Old Republic Gaming Keyboard</li><li>Tartarus</li><li>Tartarus Chroma</li><li>Tartarus Pro</li><li>Tartarus V2</li><li>Tartarus V2 Pro</li><li>Turret Keyboard (Gears of War 5)</li><li>Turret Keyboard (Wired)</li><li>Turret Keyboard (Wireless)</li></ul>
       </div>
       <div class="group" data-state="1">
         <h3>Souris <span>Compatibilité probable</span></h3>
-        <ul><li>Abyssus 1800</li><li>Abyssus 2000</li><li>Abyssus 2014</li><li>Abyssus Elite D.Va Edition</li><li>Abyssus Essential</li><li>Abyssus V2</li><li>Atheris</li><li>Basilisk</li><li>Basilisk Essential</li><li>Basilisk Mobile</li><li>Basilisk Ultimate (Wired)</li><li>Basilisk Ultimate (Wireless)</li><li>Basilisk V2</li><li>Basilisk V3</li><li>Basilisk V3 35K</li><li>Basilisk V3 Pro (Wired)</li><li>Basilisk V3 Pro (Wireless)</li><li>Basilisk V3 Pro 35K (Wired)</li><li>Basilisk V3 Pro 35K (Wireless)</li><li>Basilisk V3 Pro 35K Phantom Green (Wired)</li><li>Basilisk V3 Pro 35K Phantom Green (Wireless)</li><li>Basilisk V3 X HyperSpeed</li><li>Basilisk V4 HyperSpeed (Wired)</li><li>Basilisk V4 HyperSpeed (Wireless)</li><li>Basilisk X HyperSpeed</li><li>Cobra</li><li>Cobra HyperSpeed (Wired)</li><li>Cobra HyperSpeed (Wireless)</li><li>Cobra Pro (Wired)</li><li>Cobra Pro (Wireless)</li><li>DeathAdder 1800</li><li>DeathAdder 2000</li><li>DeathAdder 2013</li><li>DeathAdder 3500</li><li>DeathAdder Chroma</li><li>DeathAdder Elite</li><li>DeathAdder Essential</li><li>DeathAdder Essential V2</li><li>DeathAdder Essential White Edition</li><li>DeathAdder V2</li><li>DeathAdder V2 Lite</li><li>DeathAdder V2 Mini</li><li>DeathAdder V2 Pro (Wired)</li><li>DeathAdder V2 Pro (Wireless)</li><li>DeathAdder V2 X HyperSpeed</li><li>DeathAdder V3</li><li>DeathAdder V3 HyperSpeed</li><li>DeathAdder V3 Pro</li><li>DeathAdder V4 Pro</li><li>Diamondback</li><li>HyperPolling Wireless Dongle</li><li>Imperator 2012</li><li>Lancehead 2017 (Wired)</li><li>Lancehead 2017 (Wireless)</li><li>Lancehead 2019 (Wired)</li><li>Lancehead 2019 (Wireless)</li><li>Lancehead Tournament Edition</li><li>Mamba 2012 (Wired)</li><li>Mamba 2012 (Wireless)</li><li>Mamba 2015 (Wired)</li><li>Mamba 2015 (Wireless)</li><li>Mamba 2018 (Wired)</li><li>Mamba 2018 (Wireless)</li><li>Mamba Elite</li><li>Mamba Hyperflux (Wired)</li><li>Mamba Tournament Edition</li><li>Naga</li><li>Naga 2012</li><li>Naga 2014</li><li>Naga Chroma</li><li>Naga Classic</li><li>Naga Epic</li><li>Naga Epic Chroma</li><li>Naga Epic Chroma (Dock)</li><li>Naga Hex</li><li>Naga Hex (Red)</li><li>Naga Hex V2</li><li>Naga Left Handed</li><li>Naga Pro (Wired)</li><li>Naga Pro (Wireless)</li><li>Naga Pro V2 (Wired)</li><li>Naga Pro V2 (Wireless)</li><li>Naga Pro V3 (Wired)</li><li>Naga Pro V3 (Wireless)</li><li>Naga Trinity</li><li>Naga V2 HyperSpeed</li><li>Naga X</li><li>Orochi</li><li>Orochi 2013</li><li>Orochi V2</li><li>Orochi V2 (2026)</li><li>Orochi V2 (Bluetooth)</li><li>Ouroboros</li><li>Pro Click</li><li>Pro Click Mini</li><li>Pro Click V2</li><li>Pro Click V2 Vertical Edition</li><li>Taipan</li><li>Viper</li><li>Viper 8kHz</li><li>Viper Mini</li><li>Viper Mini Signature Edition</li><li>Viper Ultimate (Wired)</li><li>Viper Ultimate (Wireless)</li><li>Viper V2 Pro</li><li>Viper V3 HyperSpeed</li><li>Viper V3 Pro</li><li>Viper V3 Pro SE (Wired)</li><li>Viper V3 Pro SE (Wireless)</li><li>Viper V4 Pro (Wired)</li><li>Viper V4 Pro (Wireless)</li></ul>
+        <ul><li>Abyssus 1800</li><li>Abyssus 2000</li><li>Abyssus 2014</li><li>Abyssus Elite D.Va Edition</li><li>Abyssus Essential</li><li>Abyssus Lite</li><li>Abyssus V2</li><li>Atheris</li><li>Basilisk</li><li>Basilisk Essential</li><li>Basilisk Mobile</li><li>Basilisk Ultimate (Wired)</li><li>Basilisk Ultimate (Wireless)</li><li>Basilisk V2</li><li>Basilisk V3</li><li>Basilisk V3 35K</li><li>Basilisk V3 Pro (Wired)</li><li>Basilisk V3 Pro (Wireless)</li><li>Basilisk V3 Pro 35K (Wired)</li><li>Basilisk V3 Pro 35K (Wireless)</li><li>Basilisk V3 Pro 35K Phantom Green (Wired)</li><li>Basilisk V3 Pro 35K Phantom Green (Wireless)</li><li>Basilisk V3 Pro 35K Xbox 25th Anniversary (Wired)</li><li>Basilisk V3 Pro 35K Xbox 25th Anniversary (Wireless)</li><li>Basilisk V3 X HyperSpeed</li><li>Basilisk V4 HyperSpeed (Wired)</li><li>Basilisk V4 HyperSpeed (Wireless)</li><li>Basilisk V4 Pro (Wired)</li><li>Basilisk V4 Pro (Wireless)</li><li>Basilisk X HyperSpeed</li><li>Boomslang 20th Anniversary Edition</li><li>Boomslang Collector's Edition</li><li>Cobra</li><li>Cobra HyperSpeed (Wired)</li><li>Cobra HyperSpeed (Wireless)</li><li>Cobra Pro (Wired)</li><li>Cobra Pro (Wireless)</li><li>Copperhead</li><li>DeathAdder</li><li>DeathAdder 1800</li><li>DeathAdder 2000</li><li>DeathAdder 2013</li><li>DeathAdder 3.5G</li><li>DeathAdder 3.5G Black</li><li>DeathAdder 3500</li><li>DeathAdder Chroma</li><li>DeathAdder Elite</li><li>DeathAdder Essential</li><li>DeathAdder Essential V2</li><li>DeathAdder Essential White Edition</li><li>DeathAdder Pro</li><li>DeathAdder V2</li><li>DeathAdder V2 Lite</li><li>DeathAdder V2 Mini</li><li>DeathAdder V2 Pro (Wired)</li><li>DeathAdder V2 Pro (Wireless)</li><li>DeathAdder V2 X HyperSpeed</li><li>DeathAdder V3</li><li>DeathAdder V3 HyperSpeed</li><li>DeathAdder V3 Pro</li><li>DeathAdder V4 HyperSpeed</li><li>DeathAdder V4 Pro</li><li>DeathAdder V4 Pro Carbon Fiber Edition (Wired)</li><li>DeathAdder V4 Pro Carbon Fiber Edition (Wireless)</li><li>Diamondback</li><li>HyperPolling Wireless Dongle</li><li>Imperator (5600 DPI)</li><li>Imperator 2012</li><li>Jugan</li><li>Krait 2013</li><li>Lachesis (4000 DPI)</li><li>Lancehead 2017 (Wired)</li><li>Lancehead 2017 (Wireless)</li><li>Lancehead 2019 (Wired)</li><li>Lancehead 2019 (Wireless)</li><li>Lancehead Tournament Edition</li><li>Mamba 2012 (Wired)</li><li>Mamba 2012 (Wireless)</li><li>Mamba 2015 (Wired)</li><li>Mamba 2015 (Wireless)</li><li>Mamba 2018 (Wired)</li><li>Mamba 2018 (Wireless)</li><li>Mamba Elite</li><li>Mamba Hyperflux (Wired)</li><li>Mamba Tournament Edition</li><li>Naga</li><li>Naga 2012</li><li>Naga 2014</li><li>Naga Chroma</li><li>Naga Classic</li><li>Naga Epic</li><li>Naga Epic Chroma</li><li>Naga Epic Chroma (Dock)</li><li>Naga Hex</li><li>Naga Hex (Red)</li><li>Naga Hex V2</li><li>Naga Left Handed</li><li>Naga Pro (Wired)</li><li>Naga Pro (Wireless)</li><li>Naga Pro V2 (Wired)</li><li>Naga Pro V2 (Wireless)</li><li>Naga Pro V3 (Wired)</li><li>Naga Pro V3 (Wireless)</li><li>Naga Trinity</li><li>Naga V2 HyperSpeed</li><li>Naga X</li><li>Orochi</li><li>Orochi 2013</li><li>Orochi V2</li><li>Orochi V2 (2026)</li><li>Orochi V2 (Bluetooth)</li><li>Ouroboros</li><li>Ouroboros (Wireless)</li><li>Pro Click</li><li>Pro Click Mini</li><li>Pro Click V2</li><li>Pro Click V2 Vertical Edition</li><li>Star Wars: The Old Republic Gaming Mouse</li><li>Taipan</li><li>Turret Mouse (Gears of War 5)</li><li>Turret Mouse for Xbox One</li><li>Viper</li><li>Viper 8kHz</li><li>Viper Mini</li><li>Viper Mini Signature Edition</li><li>Viper Ultimate (Wired)</li><li>Viper Ultimate (Wireless)</li><li>Viper V2 Pro</li><li>Viper V3 HyperSpeed</li><li>Viper V3 Pro</li><li>Viper V3 Pro SE (Wired)</li><li>Viper V3 Pro SE (Wireless)</li><li>Viper V4 HyperSpeed</li><li>Viper V4 Pro (Wired)</li><li>Viper V4 Pro (Wireless)</li></ul>
       </div>
       <div class="group" data-state="1">
         <h3>Tapis de souris <span>Compatibilité probable</span></h3>
-        <ul><li>Firefly</li><li>Firefly Hyperflux</li><li>Firefly V2</li><li>Firefly V2 Pro</li><li>Goliathus</li><li>Goliathus Chroma 3XL</li><li>Goliathus Extended</li><li>Strider Chroma</li></ul>
+        <ul><li>Firefly</li><li>Firefly Hyperflux</li><li>Firefly V2</li><li>Firefly V2 Pro</li><li>Goliathus</li><li>Goliathus Chroma 3XL</li><li>Goliathus Extended</li><li>HyperFlux V2 Hard Edition</li><li>Strider Chroma</li></ul>
       </div>
       <div class="group" data-state="1">
         <h3>Casques <span>Compatibilité probable</span></h3>
-        <ul><li>Kraken 7.1</li><li>Kraken 7.1 Chroma</li><li>Kraken 7.1 V2</li><li>Kraken Kitty Black Edition V2</li><li>Kraken Kitty Edition</li><li>Kraken Kitty V2 Pro</li><li>Kraken Kitty V3 Pro (Wired)</li><li>Kraken Kitty V3 Pro (Wireless)</li><li>Kraken Ultimate</li><li>Kraken V3</li><li>Kraken V3 HyperSense</li><li>Kraken V3 X</li><li>Kraken V4 (Wired)</li><li>Kraken V4 (Wireless)</li><li>Tiamat 7.1 V2</li></ul>
+        <ul><li>Barracuda</li><li>Barracuda (Wired)</li><li>Barracuda Pro</li><li>Barracuda Pro (Wired)</li><li>Barracuda Pro (Wireless)</li><li>Barracuda V2 Pro (Wired)</li><li>Barracuda V2 Pro (Wireless)</li><li>Barracuda V2 X (Wired)</li><li>Barracuda V2 X (Wireless)</li><li>Barracuda X</li><li>Barracuda X 2.4 (Macronix)</li><li>Barracuda X 2022 (YS-Tech 2.4)</li><li>Barracuda X Chroma</li><li>BlackShark V2 HyperSpeed (Wired)</li><li>BlackShark V2 HyperSpeed (Wireless)</li><li>BlackShark V2 Pro (Wireless)</li><li>BlackShark V2 Pro 2.4</li><li>BlackShark V3 (Wired)</li><li>BlackShark V3 (Wireless)</li><li>BlackShark V3 Pro (Wired)</li><li>BlackShark V3 Pro (Wireless)</li><li>BlackShark V3 Pro for PlayStation (Wired)</li><li>BlackShark V3 Pro for PlayStation (Wireless)</li><li>BlackShark V3 Pro for Xbox (Wired)</li><li>BlackShark V3 Pro for Xbox (Wireless)</li><li>BlackShark V3 X (Wired)</li><li>BlackShark V3 X (Wireless)</li><li>BlackShark V3 X HyperSpeed for PlayStation (Wired)</li><li>BlackShark V3 X HyperSpeed for PlayStation (Wireless)</li><li>BlackShark V3 X HyperSpeed for Xbox (Wired)</li><li>BlackShark V3 X HyperSpeed for Xbox (Wireless)</li><li>BlackShark V3 for PlayStation</li><li>BlackShark V3 for Xbox (Wired)</li><li>BlackShark V3 for Xbox (Wireless)</li><li>Hammerhead V3</li><li>Hammerhead V3 Chroma</li><li>Hammerhead V3 HyperSpeed</li><li>Hammerhead V3 X HyperSpeed</li><li>Hammerhead V3 X HyperSpeed Kuromi Edition</li><li>Hammerhead V3 X HyperSpeed for PlayStation</li><li>Hammerhead V3 X HyperSpeed for Xbox</li><li>Kraken 7.1</li><li>Kraken 7.1 Chroma</li><li>Kraken 7.1 V2</li><li>Kraken Kitty Black Edition V2</li><li>Kraken Kitty Edition</li><li>Kraken Kitty V2 Pro</li><li>Kraken Kitty V3</li><li>Kraken Kitty V3 BT</li><li>Kraken Kitty V3 Pro (Wired)</li><li>Kraken Kitty V3 Pro (Wireless)</li><li>Kraken Tournament Edition</li><li>Kraken Ultimate</li><li>Kraken V3</li><li>Kraken V3 HyperSense</li><li>Kraken V3 Pro</li><li>Kraken V3 X</li><li>Kraken V4 (Wired)</li><li>Kraken V4 (Wireless)</li><li>Kraken V4 Pro (Wired)</li><li>Kraken V4 Pro (Wireless)</li><li>Kraken V4 X</li><li>Kraken V4 X Sensa HD Haptics</li><li>Kraken X USB</li><li>ManO'War (Wireless)</li><li>Nari (Wireless)</li><li>Nari Essential (Wireless)</li><li>Nari Ultimate (Wireless)</li><li>Tiamat 7.1 V2</li></ul>
       </div>
       <div class="group" data-state="1">
         <h3>Microphones <span>Compatibilité probable</span></h3>
-        <ul><li>Seiren Emote</li></ul>
+        <ul><li>Seiren Emote</li><li>Seiren V2 Pro</li><li>Seiren V2 X</li><li>Seiren V3 Chroma</li><li>Seiren V3 Chroma 32-Bit</li><li>Seiren V3 Mini</li><li>Seiren V3 Pro</li></ul>
       </div>
       <div class="group" data-state="1">
         <h3>Enceintes <span>Compatibilité probable</span></h3>
-        <ul><li>Leviathan V2</li><li>Leviathan V2 X</li><li>Nommo Chroma</li><li>Nommo Pro</li></ul>
+        <ul><li>Audio Mixer</li><li>Clio</li><li>Clio X</li><li>Leviathan V2</li><li>Leviathan V2 Pro</li><li>Leviathan V2 X</li><li>Mako</li><li>Mako X</li><li>Nommo Chroma</li><li>Nommo Pro</li><li>Nommo V2</li><li>Nommo V2 Pro</li><li>Nommo V2 X</li></ul>
       </div>
       <div class="group" data-state="1">
         <h3>Éclairage et accessoires <span>Compatibilité probable</span></h3>
-        <ul><li>Base Station Chroma</li><li>Base Station V2 Chroma</li><li>Charging Pad Chroma</li><li>Chroma Addressable RGB Controller</li><li>Chroma HDK</li><li>Chroma Mug Holder</li><li>Chroma PC Case Lighting Kit</li><li>Core</li><li>Core X</li><li>Hanbo Chroma</li><li>Laptop Stand Chroma</li><li>Laptop Stand Chroma V2</li><li>Lian Li O11 Dynamic</li><li>Mouse Bungee V3 Chroma</li><li>Mouse Dock Chroma</li><li>Mouse Dock Pro</li><li>Mouse Dock V2 Pro</li><li>Raptor 27</li><li>Raptor 27 (165 Hz)</li><li>Thunderbolt 5 Dock Chroma</li><li>Tomahawk ATX</li></ul>
+        <ul><li>Base Station Chroma</li><li>Base Station V2 Chroma</li><li>Base Station V3 Chroma</li><li>Charging Pad Chroma</li><li>Chroma Addressable RGB Controller</li><li>Chroma HDK</li><li>Chroma Mug Holder</li><li>Chroma PC Case Lighting Kit</li><li>Chroma Wireless ARGB Controller</li><li>Core</li><li>Core X</li><li>Hanbo Chroma</li><li>Handheld Dock Chroma</li><li>Laptop Cooling Pad</li><li>Laptop Stand Chroma</li><li>Laptop Stand Chroma V2</li><li>Lian Li O11 Dynamic</li><li>Monitor Stand Chroma</li><li>Mouse Bungee V3 Chroma</li><li>Mouse Dock Chroma</li><li>Mouse Dock Pro</li><li>Mouse Dock V2 Pro</li><li>Raptor 27</li><li>Raptor 27 (165 Hz)</li><li>Thunderbolt 5 Dock Chroma</li><li>Tomahawk ATX</li><li>Tomahawk Gaming Desktop</li></ul>
       </div>
       <div class="group" data-state="2">
         <h3>Claviers <span>Détection uniquement</span></h3>
-        <ul><li>BlackWidow V4 Low Profile HyperSpeed (Wired)</li><li>BlackWidow V4 Low Profile HyperSpeed (Wireless)</li><li>Blade 14 (2024)</li><li>Blade 14 (2025)</li><li>Blade 15 (2023)</li><li>Blade 16 (2023)</li><li>Blade 16 (2024)</li><li>Blade 16 (2025)</li><li>Blade 16 (2026)</li><li>Blade 17 (2022)</li><li>Blade 17 Pro (Early 2021)</li><li>Blade 18 (2023)</li><li>Blade 18 (2024)</li><li>Blade 18 (2025)</li><li>Blade 18 (2026)</li><li>Blade Advanced (Late 2019)</li><li>Huntsman V3 Pro TKL 8KHz</li><li>Huntsman V3 X TKL</li><li>Nostromo</li><li>Orbweaver</li><li>Pro Type Ergo (Wired)</li><li>Pro Type Ergo (Wireless)</li><li>Pro Type Ultra (Wired)</li><li>Pro Type Ultra (Wireless)</li><li>Tartarus</li><li>Tartarus V2 Pro</li><li>Turret Keyboard (Wired)</li><li>Turret Keyboard (Wireless)</li></ul>
+        <ul><li>BlackWidow X</li><li>BlackWidow X Tournament Edition</li><li>BlackWidow X Ultimate SE</li><li>Marauder</li><li>ProType</li><li>Reclusa</li><li>TRON Gaming Keyboard</li><li>Tarantula</li></ul>
       </div>
       <div class="group" data-state="2">
         <h3>Souris <span>Détection uniquement</span></h3>
-        <ul><li>Basilisk V4 Pro (Wired)</li><li>Basilisk V4 Pro (Wireless)</li><li>DeathAdder 3.5G</li><li>DeathAdder 3.5G Black</li><li>Orochi 2011</li><li>Ouroboros (Wireless)</li><li>Turret Mouse for Xbox One</li></ul>
+        <ul><li>Abyssus 3500</li><li>DeathAdder TP</li><li>Diamondback (1600 DPI)</li><li>Diamondback 3G</li><li>Diamondback Optical Mouse</li><li>Habu</li><li>Krait</li><li>Lachesis (5600 DPI)</li><li>Mamba</li><li>Orochi 2011</li><li>Salmosa</li><li>Spectre</li><li>TRON Gaming Mouse</li><li>Taipan 3500</li></ul>
       </div>
       <div class="group" data-state="2">
         <h3>Casques <span>Détection uniquement</span></h3>
-        <ul><li>Barracuda</li><li>BlackShark V2 HyperSpeed (Wired)</li><li>BlackShark V2 HyperSpeed (Wireless)</li><li>BlackShark V2 Pro 2.4</li><li>BlackShark V3 (Wired)</li><li>BlackShark V3 (Wireless)</li><li>BlackShark V3 Pro (Wired)</li><li>BlackShark V3 Pro (Wireless)</li><li>BlackShark V3 X (Wired)</li><li>BlackShark V3 X (Wireless)</li><li>Kraken Tournament Edition</li><li>Kraken V3 Pro</li><li>Nari (Wired)</li><li>Nari (Wireless)</li><li>Nari Ultimate (Wired)</li><li>Nari Ultimate (Wireless)</li></ul>
+        <ul><li>Banshee</li><li>BlackShark V2 Pro (Wired)</li><li>Electra V2 USB</li><li>Hammerhead HyperSpeed 2.4</li><li>Hammerhead Pro HyperSpeed 2.4</li><li>Hammerhead USB-C ANC</li><li>Kaira Pro 2.4</li><li>Kraken 7.1 Special Edition</li><li>Kraken ANC V2</li><li>Kraken USB</li><li>Kraken USB Crossfire</li><li>Kraken V3 Pro (Wired)</li><li>ManO'War 7.1</li><li>Megalodon</li><li>Nari (Wired)</li><li>Nari Essential (Wired)</li><li>Nari Ultimate (Wired)</li><li>Star Wars: The Old Republic Gaming Headset</li><li>USB Audio</li><li>USB Audio Enhancer</li><li>USB Sound Card</li></ul>
       </div>
       <div class="group" data-state="2">
         <h3>Microphones <span>Détection uniquement</span></h3>
-        <ul><li>Seiren V3 Chroma</li></ul>
-      </div>
-      <div class="group" data-state="2">
-        <h3>Enceintes <span>Détection uniquement</span></h3>
-        <ul><li>Nommo V2</li></ul>
+        <ul><li>Seiren</li><li>Seiren Elite</li><li>Seiren Emote (USB Audio)</li><li>Seiren Mini</li><li>Seiren Pro</li><li>Seiren X</li></ul>
       </div>
       <div class="group" data-state="2">
         <h3>Éclairage et accessoires <span>Détection uniquement</span></h3>
-        <ul><li>Laptop Cooling Pad</li><li>Thunderbolt 5 Dock</li></ul>
+        <ul><li>Core X V2</li><li>Thunderbolt 5 Dock</li></ul>
       </div>
     </details>
     <details id="genesis" class="device" data-brand="Genesis">
@@ -252,7 +246,7 @@
       
       <div class="group" data-state="1">
         <h3>Claviers <span>Compatibilité probable</span></h3>
-        <ul><li>Thor 300 RGB</li><li>Thor 303 TKL</li><li>Thor 404 TKL</li></ul>
+        <ul><li>Thor 230</li><li>Thor 300 RGB</li><li>Thor 303 TKL</li><li>Thor 404 TKL</li></ul>
       </div>
       <div class="group" data-state="1">
         <h3>Souris <span>Compatibilité probable</span></h3>
@@ -260,7 +254,7 @@
       </div>
       <div class="group" data-state="2">
         <h3>Claviers <span>Détection uniquement</span></h3>
-        <ul><li>Thor 210 RGB</li><li>Thor 230</li><li>Thor 230 Lite</li><li>Thor 300</li><li>Thor 303</li><li>Thor 404</li><li>Thor 660</li></ul>
+        <ul><li>Thor 210 RGB</li><li>Thor 230 Lite</li><li>Thor 300</li><li>Thor 303</li><li>Thor 404</li><li>Thor 660</li></ul>
       </div>
       <div class="group" data-state="2">
         <h3>Souris <span>Détection uniquement</span></h3>
@@ -280,7 +274,7 @@
       
       <div class="group" data-state="1">
         <h3>Claviers <span>Compatibilité probable</span></h3>
-        <ul><li>ALU104</li><li>ALU104 (2.4 GHz)</li><li>ALU104 Fuji V2 ISO</li><li>ALU104 Fuji V2 Wireless ISO</li><li>ALU104 ISO (2.4 GHz)</li><li>ALU104 V2</li><li>ALU104 Wireless</li><li>ALU68A Relic</li><li>ALU68A Relic ISO</li><li>ALU68A Zenith</li><li>ALU68A Zenith (2.4 GHz)</li><li>ALU68A Zenith ISO</li><li>ALU68A Zenith ISO (2.4 GHz)</li><li>ALU68A Zenith Wireless</li><li>ALU68A Zenith Wireless ISO</li><li>ALU85A</li><li>ALU85A (2.4 GHz)</li><li>ALU87 HE</li><li>ALU87 HE ISO</li><li>ALU87A</li><li>ALU87A Onionite V2 (2.4 GHz)</li><li>ALU87A Onionite V2 Wireless</li><li>ALU87A Onionite Wireless</li><li>DP One 87</li><li>DP One 87 ISO</li><li>KD3B</li><li>KD68B / KD83A / KD87A / KD104A</li><li>KD83A BFG Edition</li><li>KD87A BFG Edition</li><li>KD98A</li><li>KD98A Sunset</li><li>Terra Nostra V2</li><li>Terra Nova / Nostra</li><li>Terra Praesentis</li></ul>
+        <ul><li>ALU104</li><li>ALU104 (2.4 GHz)</li><li>ALU104 Fuji V2 ISO</li><li>ALU104 Fuji V2 Wireless ISO</li><li>ALU104 ISO (2.4 GHz)</li><li>ALU104 V2</li><li>ALU104 Wireless</li><li>ALU68A Relic</li><li>ALU68A Relic ISO</li><li>ALU68A Zenith</li><li>ALU68A Zenith (2.4 GHz)</li><li>ALU68A Zenith ISO</li><li>ALU68A Zenith ISO (2.4 GHz)</li><li>ALU68A Zenith Wireless</li><li>ALU68A Zenith Wireless ISO</li><li>ALU85A</li><li>ALU85A (2.4 GHz)</li><li>ALU87 HE</li><li>ALU87 HE ISO</li><li>ALU87A</li><li>ALU87A Onionite V2 (2.4 GHz)</li><li>ALU87A Onionite V2 Wireless</li><li>ALU87A Onionite Wireless</li><li>ALU87A Onionite Wireless (2.4 GHz)</li><li>DP One 87</li><li>DP One 87 ISO</li><li>KD3B</li><li>KD68B / KD83A / KD87A / KD104A</li><li>KD83A BFG Edition</li><li>KD87A BFG Edition</li><li>KD98A</li><li>KD98A Sunset</li><li>Terra Nostra V2</li><li>Terra Nova / Nostra</li><li>Terra Praesentis</li></ul>
       </div>
       <div class="group" data-state="1">
         <h3>Souris <span>Compatibilité probable</span></h3>
@@ -288,19 +282,19 @@
       </div>
       <div class="group" data-state="2">
         <h3>Claviers <span>Détection uniquement</span></h3>
-        <ul><li>ALU87A Onionite Wireless (2.4 GHz)</li><li>ALU87B Gamma</li><li>Terra Nostra</li><li>Terra Nova</li></ul>
+        <ul><li>ALU87B Gamma</li><li>Terra Nostra</li><li>Terra Nova</li></ul>
       </div>
       <div class="group" data-state="2">
         <h3>Souris <span>Détection uniquement</span></h3>
         <ul><li>ME4 One Wired</li></ul>
       </div>
     </details>
-    <details id="nubi" class="device" data-brand="Nubi">
-      <summary><h2>Nubi</h2></summary>
+    <details id="nubi" class="device" data-brand="Nubi / AJAZZ">
+      <summary><h2>Nubi / AJAZZ</h2></summary>
       
       <div class="group" data-state="1">
         <h3>Claviers <span>Compatibilité probable</span></h3>
-        <ul><li>NK68 CNC</li><li>NK68 HE</li><li>NK68 HE ISO</li><li>NK68 Pro</li><li>NK68 Pro (2.4 GHz)</li><li>NK68 Pro ISO</li><li>NK68 Pro ISO (2.4 GHz)</li><li>NK84</li><li>NK84 HE</li><li>NK84 HE ISO</li><li>NK84 ISO</li><li>NK87</li><li>NK87 HE</li></ul>
+        <ul><li>AJAZZ AK820</li><li>AJAZZ AK820 Pro</li><li>Nubi NK68 CNC</li><li>Nubi NK68 HE</li><li>Nubi NK68 HE ISO</li><li>Nubi NK68 Pro</li><li>Nubi NK68 Pro (2.4 GHz)</li><li>Nubi NK68 Pro ISO</li><li>Nubi NK68 Pro ISO (2.4 GHz)</li><li>Nubi NK84</li><li>Nubi NK84 HE</li><li>Nubi NK84 HE ISO</li><li>Nubi NK84 ISO</li><li>Nubi NK87</li><li>Nubi NK87 HE</li></ul>
       </div>
     </details>
     <details id="corsair" class="device" data-brand="Corsair">
@@ -308,11 +302,11 @@
       
       <div class="group" data-state="1">
         <h3>Claviers <span>Compatibilité probable</span></h3>
-        <ul><li>K100 AIR Wireless</li><li>K100 RGB</li><li>K55 CORE RGB</li><li>K55 CORE RGB TKL</li><li>K55 RGB</li><li>K55 RGB PRO</li><li>K55 RGB PRO XT</li><li>K57 RGB Wireless</li><li>K60 PRO TKL RGB</li><li>K60 RGB PRO</li><li>K60 RGB PRO Low Profile</li><li>K60 RGB PRO SE</li><li>K63</li><li>K63 Wireless</li><li>K65 LUX RGB</li><li>K65 PLUS Wireless</li><li>K65 PRO MINI</li><li>K65 RGB</li><li>K65 RGB MINI</li><li>K65 RGB RAPIDFIRE</li><li>K68</li><li>K68 RGB</li><li>K70 CORE RGB</li><li>K70 CORE RGB TKL</li><li>K70 CORE RGB TKL Wireless</li><li>K70 LUX</li><li>K70 LUX RGB</li><li>K70 MAX</li><li>K70 PRO MINI Wireless</li><li>K70 PRO TKL</li><li>K70 RAPIDFIRE</li><li>K70 RGB</li><li>K70 RGB MK.2</li><li>K70 RGB MK.2 Low Profile</li><li>K70 RGB MK.2 SE</li><li>K70 RGB PRO</li><li>K70 RGB RAPIDFIRE</li><li>K70 RGB TKL</li><li>K70 RGB TKL CHAMPION SERIES</li><li>K95 RGB</li><li>K95 RGB PLATINUM</li><li>K95 RGB PLATINUM SE</li><li>K95 RGB PLATINUM XT</li><li>MAKR 75</li><li>STRAFE</li><li>STRAFE RGB</li><li>STRAFE RGB MK.2</li><li>VANGUARD 96</li><li>VANGUARD 96 Wireless</li><li>VANGUARD 99 AIR</li><li>VANGUARD PRO 96</li></ul>
+        <ul><li>CLIPPER PRO MINI 60</li><li>K100 AIR Wireless</li><li>K100 RGB</li><li>K55 CORE RGB</li><li>K55 CORE RGB TKL</li><li>K55 RGB</li><li>K55 RGB PRO</li><li>K55 RGB PRO XT</li><li>K57 RGB Wireless</li><li>K60 PRO TKL RGB</li><li>K60 RGB PRO</li><li>K60 RGB PRO Low Profile</li><li>K60 RGB PRO SE</li><li>K63</li><li>K63 Wireless</li><li>K65 LUX RGB</li><li>K65 PLUS Wireless</li><li>K65 PRO MINI</li><li>K65 RGB</li><li>K65 RGB MINI</li><li>K65 RGB RAPIDFIRE</li><li>K68</li><li>K68 RGB</li><li>K70 CORE RGB</li><li>K70 CORE RGB TKL</li><li>K70 CORE RGB TKL Wireless</li><li>K70 LUX</li><li>K70 LUX RGB</li><li>K70 MAX</li><li>K70 PRO MINI Wireless</li><li>K70 PRO TKL</li><li>K70 RAPIDFIRE</li><li>K70 RGB</li><li>K70 RGB MK.2</li><li>K70 RGB MK.2 Low Profile</li><li>K70 RGB MK.2 SE</li><li>K70 RGB PRO</li><li>K70 RGB PRO Optical</li><li>K70 RGB RAPIDFIRE</li><li>K70 RGB TKL</li><li>K70 RGB TKL CHAMPION SERIES</li><li>K95 RGB</li><li>K95 RGB PLATINUM</li><li>K95 RGB PLATINUM SE</li><li>K95 RGB PLATINUM XT</li><li>MAKR 75</li><li>STRAFE</li><li>STRAFE RGB</li><li>STRAFE RGB MK.2</li><li>VANGUARD 96</li><li>VANGUARD 96 Wireless</li><li>VANGUARD 99 AIR</li><li>VANGUARD PRO 96</li></ul>
       </div>
       <div class="group" data-state="1">
         <h3>Souris <span>Compatibilité probable</span></h3>
-        <ul><li>DARK CORE RGB PRO SE</li><li>DARKSTAR Wireless</li><li>GLAIVE RGB</li><li>GLAIVE RGB PRO</li><li>HARPOON RGB</li><li>HARPOON RGB PRO</li><li>HARPOON RGB Wireless</li><li>IRONCLAW RGB</li><li>IRONCLAW RGB Wireless</li><li>IRONCLAW SE Wireless</li><li>KATAR</li><li>KATAR PRO</li><li>KATAR PRO XT</li><li>M55</li><li>M55 RGB PRO</li><li>M65 PRO RGB</li><li>M65 RGB</li><li>M65 RGB ELITE</li><li>M65 RGB ULTRA</li><li>M65 RGB ULTRA Wireless</li><li>M75</li><li>M75 AIR</li><li>M75 Wireless</li><li>NIGHTSABRE Wireless</li><li>NIGHTSWORD RGB</li><li>SABRE PRO CHAMPION SERIES</li><li>SABRE RGB</li><li>SABRE RGB PRO</li><li>SABRE RGB PRO Wireless</li><li>SCIMITAR ELITE RGB</li><li>SCIMITAR ELITE Wireless</li><li>SCIMITAR ELITE Wireless SE</li><li>SCIMITAR PRO RGB</li><li>SCIMITAR RGB</li><li>SCIMITAR RGB ELITE</li><li>SLIPSTREAM</li></ul>
+        <ul><li>DARK CORE RGB PRO</li><li>DARK CORE RGB PRO SE</li><li>DARK CORE RGB SE</li><li>DARKSTAR Wireless</li><li>GLAIVE RGB</li><li>GLAIVE RGB PRO</li><li>HARPOON RGB</li><li>HARPOON RGB PRO</li><li>HARPOON RGB Wireless</li><li>HARPOON V2 Wireless</li><li>IRONCLAW RGB</li><li>IRONCLAW RGB Wireless</li><li>IRONCLAW SE Wireless</li><li>KATAR</li><li>KATAR PRO</li><li>KATAR PRO V2 / ELITE Wireless</li><li>KATAR PRO Wireless</li><li>KATAR PRO XT</li><li>M55</li><li>M55 RGB PRO</li><li>M65 PRO RGB</li><li>M65 RGB</li><li>M65 RGB ELITE</li><li>M65 RGB ULTRA</li><li>M65 RGB ULTRA Wireless</li><li>M75</li><li>M75 AIR</li><li>M75 Wireless</li><li>NIGHTSABRE Wireless</li><li>NIGHTSWORD RGB</li><li>NIGHTSWORD V2 Wireless</li><li>SABRE PRO CHAMPION SERIES</li><li>SABRE RGB</li><li>SABRE RGB PRO</li><li>SABRE RGB PRO Wireless</li><li>SABRE V2 PRO Wireless</li><li>SABRE V2 PRO Wireless CF</li><li>SABRE V2 PRO Wireless CF Receiver</li><li>SABRE V2 PRO Wireless MG</li><li>SABRE V2 PRO Wireless MG Receiver</li><li>SABRE V2 PRO Wireless Receiver</li><li>SABRE V3 PRO Wireless</li><li>SCIMITAR ELITE RGB</li><li>SCIMITAR ELITE Wireless</li><li>SCIMITAR ELITE Wireless SE</li><li>SCIMITAR PRO RGB</li><li>SCIMITAR RGB</li><li>SCIMITAR RGB ELITE</li><li>SLIPSTREAM</li><li>SLIPSTREAM V2</li><li>SLIPSTREAM V2 (SABRE V3 PRO)</li></ul>
       </div>
       <div class="group" data-state="1">
         <h3>Tapis de souris <span>Compatibilité probable</span></h3>
@@ -320,27 +314,11 @@
       </div>
       <div class="group" data-state="1">
         <h3>Casques <span>Compatibilité probable</span></h3>
-        <ul><li>HS55 Wireless</li><li>HS70 PRO Wireless</li><li>HS70 Wireless</li><li>HS80 MAX Wireless</li><li>HS80 RGB Wireless</li><li>VIRTUOSO MAX Wireless</li><li>VIRTUOSO RGB Wireless</li><li>VIRTUOSO RGB Wireless SE</li><li>VIRTUOSO RGB Wireless XT</li><li>VOID</li><li>VOID ELITE RGB Wireless</li><li>VOID PRO RGB USB</li><li>VOID PRO RGB Wireless</li><li>VOID Wireless V2</li></ul>
+        <ul><li>HS55 Wireless</li><li>HS70 PRO Wireless</li><li>HS70 Wireless</li><li>HS80 MAX Wireless</li><li>HS80 RGB USB</li><li>HS80 RGB Wireless</li><li>VIRTUOSO MAX Wireless</li><li>VIRTUOSO RGB Wireless</li><li>VIRTUOSO RGB Wireless SE</li><li>VIRTUOSO RGB Wireless XT</li><li>VOID</li><li>VOID ELITE RGB Wireless</li><li>VOID PRO RGB USB</li><li>VOID PRO RGB Wireless</li><li>VOID Wireless V2</li></ul>
       </div>
       <div class="group" data-state="1">
         <h3>Éclairage et accessoires <span>Compatibilité probable</span></h3>
-        <ul><li>ST100 RGB</li></ul>
-      </div>
-      <div class="group" data-state="2">
-        <h3>Claviers <span>Détection uniquement</span></h3>
-        <ul><li>K70 RGB PRO Optical</li></ul>
-      </div>
-      <div class="group" data-state="2">
-        <h3>Souris <span>Détection uniquement</span></h3>
-        <ul><li>DARK CORE RGB PRO</li><li>DARK CORE RGB SE</li><li>HARPOON V2 Wireless</li><li>KATAR PRO V2</li><li>KATAR PRO Wireless</li><li>SLIPSTREAM V2</li></ul>
-      </div>
-      <div class="group" data-state="2">
-        <h3>Casques <span>Détection uniquement</span></h3>
-        <ul><li>HS80 RGB USB</li></ul>
-      </div>
-      <div class="group" data-state="2">
-        <h3>Éclairage et accessoires <span>Détection uniquement</span></h3>
-        <ul><li>Commander PRO</li><li>LS100</li><li>LT100</li><li>Lighting Node CORE</li><li>Lighting Node PRO</li><li>Obsidian 1000D</li><li>SPEC OMEGA RGB</li></ul>
+        <ul><li>Commander PRO</li><li>LS100</li><li>LT100</li><li>Lighting Node CORE</li><li>Lighting Node PRO</li><li>Obsidian 1000D</li><li>SPEC OMEGA RGB</li><li>ST100 RGB</li><li>iCUE LINK LCD</li><li>iCUE LINK System Hub</li><li>iCUE LINK XD5 LCD</li></ul>
       </div>
     </details>
     <details id="wooting" class="device" data-brand="Wooting">
@@ -348,19 +326,15 @@
       
       <div class="group" data-state="1">
         <h3>Claviers <span>Compatibilité probable</span></h3>
-        <ul><li>60HE</li><li>60HE (ARM)</li><li>60HE v2</li><li>60HE+</li><li>80HE</li><li>80HE+</li><li>One</li><li>Two</li><li>Two HE</li><li>Two HE (ARM)</li><li>Two Lekker Edition</li><li>UwU</li><li>UwU RGB</li></ul>
-      </div>
-      <div class="group" data-state="2">
-        <h3>Claviers <span>Détection uniquement</span></h3>
-        <ul><li>One (firmware 1.x)</li><li>Two (firmware 1.x)</li></ul>
+        <ul><li>60HE</li><li>60HE (ARM)</li><li>60HE v2</li><li>60HE+</li><li>80HE</li><li>80HE+</li><li>One</li><li>One (firmware 1.x)</li><li>Two</li><li>Two (firmware 1.x)</li><li>Two HE</li><li>Two HE (ARM)</li><li>Two Lekker Edition</li><li>UwU</li><li>UwU RGB</li></ul>
       </div>
     </details>
-    <details id="qmk" class="device" data-brand="QMK / VIA / Vial">
-      <summary><h2>QMK / VIA / Vial</h2></summary>
+    <details id="qmk" class="device" data-brand="QMK / VIA / Vial et autres claviers">
+      <summary><h2>QMK / VIA / Vial et autres claviers</h2></summary>
       
       <div class="group" data-state="1">
         <h3>Claviers <span>Compatibilité probable</span></h3>
-        <ul><li>VIA</li><li>Vial</li></ul>
+        <ul><li>AULA F99 Pro</li><li>AULA HERO 68 XS</li><li>AULA MINI60HE MAX</li><li>Anvil Native</li><li>Attack Shark K85</li><li>Attack Shark R82 HE</li><li>Attack Shark X68 HE</li><li>Glorious GMMK 2 65%</li><li>Glorious GMMK 2 96%</li><li>Glorious GMMK 3</li><li>Glorious GMMK 3 HE</li><li>Glorious GMMK 3 Pro</li><li>Glorious GMMK 3 Pro HE</li><li>Glorious GMMK 3 Pro HE Wireless</li><li>Glorious GMMK 3 Pro Wireless</li><li>Glorious GMMK Numpad</li><li>Glorious GMMK Pro</li><li>Keychron K10 HE</li><li>Keychron K2 HE</li><li>Keychron K3 Max ANSI RGB</li><li>Keychron K4 HE</li><li>Keychron K6 HE</li><li>Keychron K8 HE</li><li>Keychron Q0 HE</li><li>Keychron Q1 HE</li><li>Keychron Q1 HE 8K</li><li>Keychron Q11 HE</li><li>Keychron Q12 HE</li><li>Keychron Q2 HE</li><li>Keychron Q3 HE</li><li>Keychron Q3 HE 8K</li><li>Keychron Q4 HE</li><li>Keychron Q5 HE</li><li>Keychron Q6 HE</li><li>Keychron Q6 HE 8K</li><li>Kochi Hummingbird 68</li><li>MADLIONS MAD68 HE</li><li>MCHOSE Ace 68 Air II</li><li>MCHOSE Ace 68 Air III</li><li>MCHOSE Ace 68 V2 III</li><li>MCHOSE Mix 87 III</li><li>Redragon K721WRB</li><li>VIA</li><li>Vial</li><li>Wraith W75 V1</li></ul>
       </div>
     </details>
     <details id="roccat" class="device" data-brand="ROCCAT / Turtle Beach">
@@ -368,31 +342,35 @@
       
       <div class="group" data-state="1">
         <h3>Claviers <span>Compatibilité probable</span></h3>
-        <ul><li>ROCCAT Horde AIMO</li><li>ROCCAT Magma</li><li>ROCCAT Magma Mini</li><li>ROCCAT Pyro</li><li>ROCCAT Ryos MK FX</li><li>ROCCAT Vulcan 100 AIMO</li><li>ROCCAT Vulcan 120 AIMO</li><li>ROCCAT Vulcan II</li><li>ROCCAT Vulcan II Max</li><li>ROCCAT Vulcan II Mini</li><li>ROCCAT Vulcan Pro</li><li>ROCCAT Vulcan TKL</li><li>ROCCAT Vulcan TKL Pro</li><li>Turtle Beach Vulcan II</li><li>Turtle Beach Vulcan II TKL</li><li>Turtle Beach Vulcan II TKL Pro</li></ul>
+        <ul><li>ROCCAT Horde AIMO</li><li>ROCCAT Magma</li><li>ROCCAT Magma Mini</li><li>ROCCAT Pyro</li><li>ROCCAT Ryos MK</li><li>ROCCAT Ryos MK FX</li><li>ROCCAT Ryos MK Glow</li><li>ROCCAT Ryos MK Pro</li><li>ROCCAT Ryos TKL</li><li>ROCCAT Ryos TKL Pro</li><li>ROCCAT Vulcan 100 AIMO</li><li>ROCCAT Vulcan 120 AIMO</li><li>ROCCAT Vulcan II</li><li>ROCCAT Vulcan II Max</li><li>ROCCAT Vulcan II Mini</li><li>ROCCAT Vulcan Pro</li><li>ROCCAT Vulcan TKL</li><li>ROCCAT Vulcan TKL Pro</li><li>Turtle Beach Vulcan II</li><li>Turtle Beach Vulcan II TKL</li><li>Turtle Beach Vulcan II TKL Pro</li></ul>
       </div>
       <div class="group" data-state="1">
         <h3>Souris <span>Compatibilité probable</span></h3>
-        <ul><li>ROCCAT Burst Core</li><li>ROCCAT Burst Pro</li><li>ROCCAT Kain 100 AIMO</li><li>ROCCAT Kain 120 AIMO</li><li>ROCCAT Kain 200 AIMO</li><li>ROCCAT Kone AIMO</li><li>ROCCAT Kone AIMO Remastered</li><li>ROCCAT Kone EMP</li><li>ROCCAT Kone Pro</li><li>ROCCAT Kone Pro Air</li><li>ROCCAT Kone XP</li><li>ROCCAT Kova</li><li>ROCCAT Kova AIMO</li><li>ROCCAT Nyth</li><li>ROCCAT Tyon</li></ul>
+        <ul><li>ROCCAT Burst Core</li><li>ROCCAT Burst Pro</li><li>ROCCAT Burst Pro Air</li><li>ROCCAT Kain 100 AIMO</li><li>ROCCAT Kain 120 AIMO</li><li>ROCCAT Kain 200 AIMO</li><li>ROCCAT Kiro</li><li>ROCCAT Kone AIMO</li><li>ROCCAT Kone AIMO Remastered</li><li>ROCCAT Kone EMP</li><li>ROCCAT Kone Pro</li><li>ROCCAT Kone Pro Air</li><li>ROCCAT Kone Pure Ultra</li><li>ROCCAT Kone XP</li><li>ROCCAT Kone XP Air</li><li>ROCCAT Kova</li><li>ROCCAT Kova AIMO</li><li>ROCCAT Nyth</li><li>ROCCAT Savu</li><li>ROCCAT Tyon</li></ul>
       </div>
       <div class="group" data-state="1">
         <h3>Tapis de souris <span>Compatibilité probable</span></h3>
-        <ul><li>ROCCAT Sense AIMO</li><li>ROCCAT Sense AIMO XXL</li></ul>
+        <ul><li>ROCCAT Kone XP Air Dock</li><li>ROCCAT Sense AIMO</li><li>ROCCAT Sense AIMO XXL</li></ul>
       </div>
       <div class="group" data-state="1">
         <h3>Casques <span>Compatibilité probable</span></h3>
-        <ul><li>Turtle Beach Stealth 600 Gen 3</li></ul>
+        <ul><li>ROCCAT Elo 7.1 Air</li><li>ROCCAT Elo 7.1 USB</li><li>ROCCAT Syn Max Air</li><li>ROCCAT Syn Pro Air</li><li>Turtle Beach Stealth 600 Gen 3</li></ul>
+      </div>
+      <div class="group" data-state="1">
+        <h3>Microphones <span>Compatibilité probable</span></h3>
+        <ul><li>ROCCAT Torch</li></ul>
       </div>
       <div class="group" data-state="2">
         <h3>Claviers <span>Détection uniquement</span></h3>
-        <ul><li>ROCCAT Horde</li><li>ROCCAT Ryos MK</li><li>ROCCAT Ryos MK Glow</li><li>ROCCAT Ryos MK Pro</li><li>ROCCAT Ryos TKL</li><li>ROCCAT Ryos TKL Pro</li><li>ROCCAT Vulcan 80</li><li>ROCCAT Vulcan II Mini Air</li><li>Turtle Beach Command Series KP7</li></ul>
+        <ul><li>ROCCAT Horde</li><li>ROCCAT Vulcan 80</li><li>ROCCAT Vulcan II Mini Air</li><li>Turtle Beach Command Series KP7</li></ul>
       </div>
       <div class="group" data-state="2">
         <h3>Souris <span>Détection uniquement</span></h3>
-        <ul><li>ROCCAT Burst Pro Air</li><li>ROCCAT Kiro</li><li>ROCCAT Kone Air</li><li>ROCCAT Kone Pure Owl-Eye</li><li>ROCCAT Kone Pure SE</li><li>ROCCAT Kone Pure SEL</li><li>ROCCAT Kone Pure Ultra</li><li>ROCCAT Kone XP Air</li><li>ROCCAT Leadr</li><li>ROCCAT Pure Air</li><li>ROCCAT Pure SEL</li><li>ROCCAT Savu</li></ul>
+        <ul><li>ROCCAT Kone Air</li><li>ROCCAT Kone Pure Owl-Eye</li><li>ROCCAT Kone Pure SE</li><li>ROCCAT Kone Pure SEL</li><li>ROCCAT Leadr</li><li>ROCCAT Pure Air</li><li>ROCCAT Pure SEL</li></ul>
       </div>
       <div class="group" data-state="2">
         <h3>Casques <span>Détection uniquement</span></h3>
-        <ul><li>ROCCAT Elo 7.1 Air</li><li>ROCCAT Elo 7.1 USB</li><li>ROCCAT Khan AIMO</li><li>ROCCAT Syn Max Air</li><li>ROCCAT Syn Pro Air</li></ul>
+        <ul><li>ROCCAT Khan AIMO</li></ul>
       </div>
     </details>
     <details id="endorfy" class="device" data-brand="Endorfy / SPC Gear">
@@ -406,6 +384,10 @@
         <h3>Souris <span>Compatibilité probable</span></h3>
         <ul><li>Endorfy LIV Plus Wireless</li><li>Endorfy LIV Wireless</li><li>Endorfy LIX Plus Wireless</li><li>Endorfy Wireless</li><li>SPC Gear LIX Plus Wireless</li></ul>
       </div>
+      <div class="group" data-state="1">
+        <h3>Casques <span>Compatibilité probable</span></h3>
+        <ul><li>Endorfy VIRO Wireless</li></ul>
+      </div>
       <div class="group" data-state="2">
         <h3>Claviers <span>Détection uniquement</span></h3>
         <ul><li>Endorfy Thock TKL</li><li>Endorfy Thock V2</li><li>SPC Gear GK650K Omnis</li></ul>
@@ -416,7 +398,7 @@
       </div>
       <div class="group" data-state="2">
         <h3>Casques <span>Détection uniquement</span></h3>
-        <ul><li>Endorfy VIRO Infra</li><li>Endorfy VIRO Wireless</li></ul>
+        <ul><li>Endorfy VIRO Infra</li></ul>
       </div>
     </details>
     <details id="cooler" class="device" data-brand="Cooler Master">
@@ -424,7 +406,7 @@
       
       <div class="group" data-state="1">
         <h3>Claviers <span>Compatibilité probable</span></h3>
-        <ul><li>CK530</li><li>CK530 V2</li><li>CK550 / CK552</li><li>CK550 V2</li><li>MK730</li><li>MK750</li><li>MasterKeys Pro L</li><li>MasterKeys Pro L White</li><li>MasterKeys Pro S</li><li>SK622 Black</li><li>SK622 White</li><li>SK630</li><li>SK650</li><li>SK652</li><li>SK653</li></ul>
+        <ul><li>CK530</li><li>CK530 V2</li><li>CK550 / CK552</li><li>CK550 V2</li><li>CK720</li><li>CK721</li><li>MK730</li><li>MK750</li><li>MK850</li><li>MasterKeys Pro L</li><li>MasterKeys Pro L White</li><li>MasterKeys Pro S</li><li>SK620 Black</li><li>SK620 White</li><li>SK622 Black</li><li>SK622 White</li><li>SK630</li><li>SK650</li><li>SK652</li><li>SK653</li></ul>
       </div>
       <div class="group" data-state="1">
         <h3>Souris <span>Compatibilité probable</span></h3>
@@ -444,7 +426,7 @@
       </div>
       <div class="group" data-state="2">
         <h3>Claviers <span>Détection uniquement</span></h3>
-        <ul><li>CK351</li><li>CK570 V2</li><li>CK720</li><li>CK721</li><li>CK721 Line</li><li>MK721</li><li>MK770</li><li>MK850</li><li>SK620 Black</li><li>SK620 White</li><li>SK631 Black</li><li>SK631 White</li><li>SK651 Black</li><li>SK651 White</li></ul>
+        <ul><li>CK351</li><li>CK570 V2</li><li>CK721 Line</li><li>MK721</li><li>MK770</li><li>SK631 Black</li><li>SK631 White</li><li>SK651 Black</li><li>SK651 White</li></ul>
       </div>
       <div class="group" data-state="2">
         <h3>Souris <span>Détection uniquement</span></h3>
@@ -453,7 +435,7 @@
     </details>
     <details id="msi" class="device" data-brand="MSI">
       <summary><h2>MSI</h2></summary>
-      <p class="note">Recherchez aussi une carte par son code MS- ou son identifiant USB. Plusieurs modèles peuvent partager le même contrôleur. L’éclairage nécessite une compatibilité avec OpenRGB 1.1.</p>
+      <p class="note">Recherchez aussi une carte par son code MS- ou son identifiant USB. Plusieurs modèles peuvent partager le même contrôleur. Certaines cartes équipées du contrôleur 761 ont un pilote natif. Les autres nécessitent une compatibilité avec OpenRGB 1.1.</p>
       <div class="group" data-state="1">
         <h3>Claviers <span>Compatibilité probable</span></h3>
         <ul><li>Vigor GK30</li></ul>
@@ -475,16 +457,16 @@
         <ul><li>MS-1720 (1462:1720)</li><li>MS-7B12 (1462:7B12)</li><li>MS-7B16 (1462:7B16)</li><li>MS-7B17 (1462:7B17)</li><li>MS-7B18 (1462:7B18)</li><li>MS-7B50 (1462:7B50)</li><li>MS-7B85 (1462:7B85)</li><li>MS-7B92 (1462:7B92)</li><li>MS-7B93 (1462:7B93)</li><li>MS-7C02 (1462:7C02)</li><li>MS-7C34 (1462:7C34)</li><li>MS-7C35 (1462:7C35)</li><li>MS-7C36 (1462:7C36)</li><li>MS-7C37 (1462:7C37)</li><li>MS-7C56 (1462:7C56)</li><li>MS-7C59 (1462:7C59)</li><li>MS-7C60 (1462:7C60)</li><li>MS-7C67 (1462:7C67)</li><li>MS-7C71 (1462:7C71)</li><li>MS-7C73 (1462:7C73)</li><li>MS-7C75 (1462:7C75)</li><li>MS-7C76 (1462:7C76)</li><li>MS-7C77 (1462:7C77)</li><li>MS-7C79 (1462:7C79)</li><li>MS-7C80 (1462:7C80)</li><li>MS-7C81 (1462:7C81)</li><li>MS-7C82 (1462:7C82)</li><li>MS-7C83 (1462:7C83)</li><li>MS-7C84 (1462:7C84)</li><li>MS-7C86 (1462:7C86)</li><li>MS-7C87 (1462:7C87)</li><li>MS-7C90 (1462:7C90)</li><li>MS-7C91 (1462:7C91)</li><li>MS-7C92 (1462:7C92)</li><li>MS-7C94 (1462:7C94)</li><li>MS-7C95 (1462:7C95)</li><li>MS-7C98 (1462:7C98)</li><li>MS-7D03 (1462:7D03)</li><li>MS-7D04 (1462:7D04)</li><li>MS-7D06 (1462:7D06)</li><li>MS-7D07 (1462:7D07)</li><li>MS-7D08 (1462:7D08)</li><li>MS-7D09 (1462:7D09)</li><li>MS-7D13 (1462:7D13)</li><li>MS-7D14 (1462:7D14)</li><li>MS-7D15 (1462:7D15)</li><li>MS-7D17 (1462:7D17)</li><li>MS-7D18 (1462:7D18)</li><li>MS-7D19 (1462:7D19)</li><li>MS-7D20 (1462:7D20)</li><li>MS-7D25 (1462:7D25)</li><li>MS-7D27 (1462:7D27)</li><li>MS-7D28 (1462:7D28)</li><li>MS-7D29 (1462:7D29)</li><li>MS-7D30 (1462:7D30)</li><li>MS-7D31 (1462:7D31)</li><li>MS-7D32 (1462:7D32)</li><li>MS-7D33 (1462:7D33)</li><li>MS-7D36 (1462:7D36)</li><li>MS-7D37 (1462:7D37)</li><li>MS-7D38 (1462:7D38)</li><li>MS-7D40 (1462:7D40)</li><li>MS-7D41 (1462:7D41)</li><li>MS-7D42 (1462:7D42)</li><li>MS-7D43 (1462:7D43)</li><li>MS-7D46 (1462:7D46)</li><li>MS-7D50 (1462:7D50)</li><li>MS-7D51 (1462:7D51)</li><li>MS-7D52 (1462:7D52)</li><li>MS-7D53 (1462:7D53)</li><li>MS-7D54 (1462:7D54)</li><li>MS-7D59 (1462:7D59)</li><li>MS-7D67 (1462:7D67)</li><li>MS-7D69 (1462:7D69)</li><li>MS-7D70 (1462:7D70)</li><li>MS-7D73 (1462:7D73)</li><li>MS-7D74 (1462:7D74)</li><li>MS-7D75 (1462:7D75)</li><li>MS-7D76 (1462:7D76)</li><li>MS-7D77 (1462:7D77)</li><li>MS-7D78 (1462:7D78)</li><li>MS-7D86 (1462:7D86)</li><li>MS-7D88 (1462:7D88)</li><li>MS-7D89 (1462:7D89)</li><li>MS-7D90 (1462:7D90)</li><li>MS-7D91 (1462:7D91)</li><li>MS-7D93 (1462:7D93)</li><li>MS-7D96 (1462:7D96)</li><li>MS-7D97 (1462:7D97)</li><li>MS-7D98 (1462:7D98)</li><li>MS-7D99 (1462:7D99)</li><li>MS-7E01 (1462:7E01)</li><li>MS-7E03 (1462:7E03)</li><li>MS-7E06 (1462:7E06)</li><li>MS-7E07 (1462:7E07)</li><li>MS-7E09 (1462:7E09)</li><li>MS-7E10 (1462:7E10)</li><li>MS-7E20 (1462:7E20)</li><li>MS-7E30 (1462:7E30)</li><li>MS-7E32 (1462:7E32)</li><li>MS-7E34 (1462:7E34)</li><li>MS-7E59 (1462:7E59)</li><li>MS-7E66 (1462:7E66)</li><li>MS-7E70 (1462:7E70)</li><li>MS-7E76 (1462:7E76)</li><li>MS-7E80 (1462:7E80)</li><li>MS-7E81 (1462:7E81)</li><li>MS-7E86 (1462:7E86)</li><li>MS-B926 (1462:B926)</li><li>MS-7E12 (0DB0:0076)</li><li>MS-7E16 (0DB0:0076)</li><li>MS-7E24 (0DB0:0076)</li><li>MS-7E26 (0DB0:0076)</li><li>MS-7E27 (0DB0:0076)</li><li>MS-7E28 (0DB0:0076)</li><li>MS-7E30 (0DB0:0076)</li></ul>
       </div>
     </details>
-    <details id="lamzu" class="device" data-brand="Lamzu / Pulsar / Endgame Gear">
-      <summary><h2>Lamzu / Pulsar / Endgame Gear</h2></summary>
+    <details id="aimngine" class="device" data-brand="Souris de plusieurs marques (AimNGine)">
+      <summary><h2>Souris de plusieurs marques (AimNGine)</h2></summary>
       
       <div class="group" data-state="1">
         <h3>Souris <span>Compatibilité probable</span></h3>
-        <ul><li>Endgame Gear OP1 8K</li><li>Endgame Gear OP1 8K Purple Frost</li><li>Endgame Gear OP1 8K v2</li><li>Endgame Gear OP1w 4K, XM2w 4K</li><li>Endgame Gear OP1we</li><li>Endgame Gear XM2 8K</li><li>Endgame Gear XM2 8K v2</li><li>Endgame Gear XM2we</li><li>Lamzu Atlantis</li><li>Lamzu Atlantis Mini</li><li>Lamzu Atlantis OG Champion</li><li>Lamzu Atlantis, Maya, Thorn, Paro</li><li>Lamzu Aurora 1K</li><li>Lamzu Aurora 8K</li><li>Lamzu Inca 8K</li><li>Lamzu Inca V2</li><li>Lamzu LX11</li><li>Lamzu Maya</li><li>Lamzu Maya M</li><li>Lamzu Maya M, Thorn V2</li><li>Lamzu Maya X</li><li>Lamzu Maya X V2</li><li>Lamzu Mini</li><li>Lamzu Orcus</li><li>Lamzu Orcus V2</li><li>Lamzu Paro Aurora</li><li>Lamzu Tachi</li><li>Lamzu Tachi Lite</li><li>Lamzu Thorn</li><li>Lamzu Thorn V2</li><li>Pulsar</li><li>Pulsar 8K</li><li>Pulsar Feinmann F01</li><li>Pulsar LED 8K</li><li>Pulsar Link 2</li><li>Pulsar Link 8K</li><li>Pulsar Pro</li><li>Pulsar TenZ</li><li>Pulsar V3 1K</li><li>Pulsar V3 8K</li><li>Pulsar X2 CrazyLight</li><li>Pulsar X2 CrazyLight Mini</li><li>Pulsar X2 V3</li><li>Pulsar X2 V3 eS</li><li>Pulsar X2, X2V2, X2H, X2A, Xlite</li><li>Pulsar X2A V3</li><li>Pulsar X2N CrazyLight</li><li>Pulsar ZywOo The Chosen X</li></ul>
+        <ul><li>8BitDo Retro R8</li><li>A4Tech Bloody R36 Ultra</li><li>ATK A9 Plus NearLink</li><li>ATK A9 Ultimate</li><li>ATK F1 Pro Max</li><li>ATK X1 Pro Max</li><li>ATK X1 Pro Max, F1 Pro Max</li><li>Angry Miao Infinity .100</li><li>Attack Shark R5 Ultra</li><li>Attack Shark R6</li><li>Attack Shark R8</li><li>Attack Shark RS3 Ultra</li><li>CRDRAKO KO-ONE</li><li>Darmoshark M5 V2</li><li>Delux M600 Pro, Attack Shark X11</li><li>Delux M800 Pro</li><li>Endgame Gear EL1</li><li>Endgame Gear OP1</li><li>Endgame Gear OP1 8K</li><li>Endgame Gear OP1 8K Purple Frost</li><li>Endgame Gear OP1 8K v2</li><li>Endgame Gear OP1 RGB</li><li>Endgame Gear OP1w 4K</li><li>Endgame Gear OP1w 4K v2</li><li>Endgame Gear OP1w 4K, XM2w 4K</li><li>Endgame Gear OP1we</li><li>Endgame Gear XM1r</li><li>Endgame Gear XM2 8K</li><li>Endgame Gear XM2 8K v2</li><li>Endgame Gear XM2w 4K</li><li>Endgame Gear XM2w 4K v2</li><li>Endgame Gear XM2we</li><li>Fantech Helios II Pro</li><li>Finalmouse Starlight X</li><li>Finalmouse UltralightX</li><li>G-Wolves 8K (XVI:0)</li><li>G-Wolves HTS Plus</li><li>G-Wolves HTS Plus Pro</li><li>G-Wolves HTX Ultra</li><li>GearHub V5 (AJAZZ, Attack Shark, Lingbao)</li><li>Glorious Model D</li><li>Glorious Model D 2 Pro</li><li>Glorious Model D 2 Pro 4K/8K</li><li>Glorious Model D Wireless</li><li>Glorious Model D- Wireless</li><li>Glorious Model I</li><li>Glorious Model O 2 Pro</li><li>Glorious Model O 2 Pro 4K/8K</li><li>Glorious Model O Eternal</li><li>Glorious Model O Pro</li><li>Glorious Model O Wireless</li><li>Glorious Model O, O-</li><li>Glorious Model O- Wireless</li><li>Glorious Series 2 Pro</li><li>Glorious Series One Pro</li><li>HECATE G3M Pro</li><li>Hator Quasar 3 Ultra</li><li>Hitscan Hyperlight N</li><li>Hitscan Hyperlight X</li><li>Hitscan Hyperlight X, Hyperlight N</li><li>Incott G23 V2 Pro</li><li>Keychron M1</li><li>Keychron M2</li><li>Keychron M2 Mini</li><li>Keychron M3</li><li>Keychron M3 Mini</li><li>Keychron M5 8K</li><li>Keychron M6</li><li>Keychron M6 8K</li><li>Lamzu Atlantis</li><li>Lamzu Atlantis Mini</li><li>Lamzu Atlantis OG Champion</li><li>Lamzu Atlantis, Maya, Thorn, Paro</li><li>Lamzu Aurora 1K</li><li>Lamzu Aurora 8K</li><li>Lamzu Inca 8K</li><li>Lamzu Inca V2</li><li>Lamzu LX11</li><li>Lamzu Maya</li><li>Lamzu Maya M</li><li>Lamzu Maya M, Thorn V2</li><li>Lamzu Maya X</li><li>Lamzu Maya X V2</li><li>Lamzu Mini</li><li>Lamzu Orcus</li><li>Lamzu Orcus V2</li><li>Lamzu Paro Aurora</li><li>Lamzu Tachi</li><li>Lamzu Tachi Lite</li><li>Lamzu Thorn</li><li>Lamzu Thorn V2</li><li>LunaFury LUNA33</li><li>LunaFury TYPE33</li><li>MCHOSE A5 Pro Max Gen 1</li><li>Ninjutso Sora V1</li><li>Pulsar 8K</li><li>Pulsar Feinmann F01</li><li>Pulsar Feinmann F01 Noctua</li><li>Pulsar LED 8K</li><li>Pulsar Link 2</li><li>Pulsar Link 8K</li><li>Pulsar Pro</li><li>Pulsar TenZ</li><li>Pulsar V3 1K</li><li>Pulsar V3 8K</li><li>Pulsar X2 CrazyLight</li><li>Pulsar X2 CrazyLight Mini</li><li>Pulsar X2 V3</li><li>Pulsar X2 V3 eS</li><li>Pulsar X2 Wired</li><li>Pulsar X2 Wireless</li><li>Pulsar X2, X2V2, X2H, X2A, Xlite</li><li>Pulsar X2A V3</li><li>Pulsar X2A Wired</li><li>Pulsar X2H Wired</li><li>Pulsar X2N CrazyLight</li><li>Pulsar X3</li><li>Pulsar X3 LHD</li><li>Pulsar X3 LHD CrazyLight</li><li>Pulsar Xlite V4</li><li>Pulsar Xlite Wired</li><li>Pulsar ZywOo The Chosen X</li><li>RY6601 (Xinmeng M3)</li><li>Rapoo VT2</li><li>Rapoo VT2 Max</li><li>Redragon K1NG M724</li><li>Redragon M719RGB Pro</li><li>Redragon M901</li><li>Redragon M908</li><li>Redragon M933-ULT</li><li>Redragon M991, M913</li><li>Redragon Mirage M690 Pro</li><li>Redragon Predator M612</li><li>Redragon Storm M808</li><li>Scyrox V8, V6</li><li>Scyrox V8S</li><li>Unius Black Lotus</li><li>VAXEE E1 Wireless</li><li>VGN Dragonfly F2 Master+</li><li>VXE R1 SE+, R1 Pro, R1 Pro Max</li><li>VXE R1, R1 Pro, R1 Pro Max</li><li>Vancer Akitsu 3395</li><li>Vancer Akitsu Medium 3950</li><li>WLMouse Beast Max</li><li>WLMouse Beast Mini</li><li>WLMouse Beast X</li><li>Zaopin Z1 Pro Max, Z2</li><li>Zaopin Z1 Pro, Z1 Pro Max, Z2</li></ul>
       </div>
       <div class="group" data-state="2">
         <h3>Souris <span>Détection uniquement</span></h3>
-        <ul><li>Endgame Gear EL1</li><li>Endgame Gear OP1</li><li>Endgame Gear OP1 RGB</li><li>Endgame Gear OP1w 4K</li><li>Endgame Gear OP1w 4K v2</li><li>Endgame Gear XM1r</li><li>Endgame Gear XM2w 4K</li><li>Endgame Gear XM2w 4K v2</li><li>Pulsar X2 Wireless</li></ul>
+        <ul><li>Delux M600 Pro USB</li></ul>
       </div>
     </details>
     <details id="network" class="device" data-brand="Éclairage en réseau">
@@ -504,28 +486,32 @@
       </div>
       <div class="group" data-state="1">
         <h3>Souris <span>Compatibilité probable</span></h3>
-        <ul><li>ProArt Mouse MD301</li><li>ROG Chakram</li><li>ROG Chakram Core</li><li>ROG Chakram II</li><li>ROG Chakram X</li><li>ROG Gladius II</li><li>ROG Gladius II Core</li><li>ROG Gladius II Origin</li><li>ROG Gladius II Origin COD</li><li>ROG Gladius II Origin PNK LTD</li><li>ROG Gladius II Wireless</li><li>ROG Gladius II Wireless / Strix Impact II GUNDAM</li><li>ROG Gladius III</li><li>ROG Gladius III Core</li><li>ROG Gladius III Wireless</li><li>ROG Gladius III Wireless AimPoint</li><li>ROG Gladius III Wireless AimPoint EVA-02 Edition</li><li>ROG Gladius IV Ace</li><li>ROG Gladius IV Ace Max</li><li>ROG Harpe Ace Aim Lab Edition</li><li>ROG Harpe Ace Extreme</li><li>ROG Harpe Ace Mini</li><li>ROG Harpe II Ace</li><li>ROG Harpe II Ace Mini</li><li>ROG Harpe II Ace Mini Demon1 Edition</li><li>ROG Harpe II Ace PBZ</li><li>ROG Harpe II Extreme Edition 20</li><li>ROG Harpe Mini Core</li><li>ROG Keris</li><li>ROG Keris II Ace</li><li>ROG Keris II Origin</li><li>ROG Keris II Origin KJP</li><li>ROG Keris Wireless</li><li>ROG Keris Wireless AimPoint</li><li>ROG Keris Wireless EVA Edition</li><li>ROG Pugio</li><li>ROG Pugio II</li><li>ROG Spatha</li><li>ROG Spatha X</li><li>ROG Spatha X 65K</li><li>ROG Strix Carry</li><li>ROG Strix Evolve</li><li>ROG Strix Impact</li><li>ROG Strix Impact II</li><li>ROG Strix Impact II Electro Punk</li><li>ROG Strix Impact II Moonlight White</li><li>ROG Strix Impact II Wireless</li><li>ROG Strix Impact III</li><li>ROG Strix Impact III Wireless</li><li>TUF Gaming M3</li><li>TUF Gaming M3 Gen II</li><li>TUF Gaming M4 Air</li><li>TUF Gaming M4 Wireless</li><li>TUF Gaming M5</li><li>TUF Gaming Mini Miku Edition</li><li>TX Gaming Mouse</li><li>TX Gaming Mouse Mini</li></ul>
+        <ul><li>Mouse MD200</li><li>ProArt Mouse MD301</li><li>ROG Chakram</li><li>ROG Chakram Core</li><li>ROG Chakram II</li><li>ROG Chakram X</li><li>ROG GX860 Buzzard</li><li>ROG Gladius II</li><li>ROG Gladius II Core</li><li>ROG Gladius II Origin</li><li>ROG Gladius II Origin COD</li><li>ROG Gladius II Origin PNK LTD</li><li>ROG Gladius II Wireless</li><li>ROG Gladius II Wireless / Strix Impact II GUNDAM</li><li>ROG Gladius III</li><li>ROG Gladius III Core</li><li>ROG Gladius III Wireless</li><li>ROG Gladius III Wireless AimPoint</li><li>ROG Gladius III Wireless AimPoint EVA-02 Edition</li><li>ROG Gladius IV Ace</li><li>ROG Gladius IV Ace Max</li><li>ROG Harpe Ace Aim Lab Edition</li><li>ROG Harpe Ace Extreme</li><li>ROG Harpe Ace Mini</li><li>ROG Harpe II Ace</li><li>ROG Harpe II Ace Mini</li><li>ROG Harpe II Ace Mini Demon1 Edition</li><li>ROG Harpe II Ace PBZ</li><li>ROG Harpe II Extreme Edition 20</li><li>ROG Harpe Mini Core</li><li>ROG Keris</li><li>ROG Keris II Ace</li><li>ROG Keris II Origin</li><li>ROG Keris II Origin KJP</li><li>ROG Keris Wireless</li><li>ROG Keris Wireless AimPoint</li><li>ROG Keris Wireless EVA Edition</li><li>ROG Pugio</li><li>ROG Pugio II</li><li>ROG Spatha</li><li>ROG Spatha X</li><li>ROG Spatha X 65K</li><li>ROG Strix Carry</li><li>ROG Strix Evolve</li><li>ROG Strix Impact</li><li>ROG Strix Impact II</li><li>ROG Strix Impact II Electro Punk</li><li>ROG Strix Impact II Moonlight White</li><li>ROG Strix Impact II Wireless</li><li>ROG Strix Impact III</li><li>ROG Strix Impact III Wireless</li><li>TUF Gaming M3</li><li>TUF Gaming M3 Gen II</li><li>TUF Gaming M4 Air</li><li>TUF Gaming M4 Wireless</li><li>TUF Gaming M5</li><li>TUF Gaming Mini Miku Edition</li><li>TX Gaming Mouse</li><li>TX Gaming Mouse Mini</li></ul>
       </div>
       <div class="group" data-state="1">
         <h3>Casques <span>Compatibilité probable</span></h3>
-        <ul><li>ROG Cetra Open Wireless</li><li>ROG Cetra True Wireless II OLED</li><li>ROG Delta II</li><li>ROG Delta II KJP</li><li>ROG Delta II PBZ</li><li>ROG Delta II X</li><li>ROG Pelta</li><li>ROG Pelta Core</li></ul>
+        <ul><li>ROG Cetra Open Wireless</li><li>ROG Cetra RGB</li><li>ROG Cetra True Wireless II OLED</li><li>ROG Cetra True Wireless SpeedNova</li><li>ROG Clavis</li><li>ROG Delta II</li><li>ROG Delta II KJP</li><li>ROG Delta II PBZ</li><li>ROG Delta II X</li><li>ROG Delta S</li><li>ROG Pelta</li><li>ROG Pelta Core</li><li>ROG Strix Go 2.4</li><li>ROG Strix Go 2.4 Electro Punk</li></ul>
       </div>
       <div class="group" data-state="1">
         <h3>Enceintes <span>Compatibilité probable</span></h3>
         <ul><li>ROG Gjallar</li></ul>
       </div>
       <div class="group" data-state="2">
-        <h3>Souris <span>Détection uniquement</span></h3>
-        <ul><li>Mouse MD200</li><li>ROG GX860 Buzzard</li></ul>
-      </div>
-      <div class="group" data-state="2">
         <h3>Casques <span>Détection uniquement</span></h3>
-        <ul><li>ROG Cetra RGB</li><li>ROG Cetra True Wireless II OLED Case</li><li>ROG Cetra True Wireless SpeedNova</li><li>ROG Clavis</li><li>ROG Delta S</li><li>ROG Kithara</li><li>ROG Strix Go 2.4</li></ul>
+        <ul><li>ROG Cetra True Wireless II OLED Case</li><li>ROG Kithara</li></ul>
       </div>
     </details>
     <details id="gigabyte" class="device" data-brand="GIGABYTE">
       <summary><h2>GIGABYTE</h2></summary>
       <p class="note">Inclut aussi les cartes mères et graphiques GIGABYTE et AORUS compatibles avec OpenRGB 1.1.</p>
+      <div class="group" data-state="0">
+        <h3>Cartes mères <span>Testé sur le matériel</span></h3>
+        <ul><li>B550 AORUS ELITE V2</li></ul>
+      </div>
+      <div class="group" data-state="0">
+        <h3>Cartes graphiques <span>Testé sur le matériel</span></h3>
+        <ul><li>GeForce RTX 3060 Ti</li></ul>
+      </div>
       <div class="group" data-state="1">
         <h3>Claviers <span>Compatibilité probable</span></h3>
         <ul><li>AORUS 15BKF</li><li>AORUS 15BKF Backlight</li><li>AORUS 17X</li><li>AORUS 17X Backlight</li><li>AORUS K9 Optical</li></ul>
@@ -551,7 +537,7 @@
 <footer>
   <div class="wrap footer-inner">
     <a class="wordmark" href="index.html"><img width="353" height="88" src="../assets/nginehub-logo.svg" alt="NGineHub"></a>
-    <div class="links"><a href="appareils.html">Liste des appareils</a><a href="https://github.com/matiserv/NGineHub">GitHub</a><a href="https://github.com/matiserv/NGineHub/issues">Signaler un problème</a><a href="https://github.com/matiserv/NGineHub/blob/main/LICENSE">MPL 2.0</a></div>
+    <div class="links"><a href="appareils.html">Liste des appareils</a><a href="https://discord.gg/j3SacK3XWX">Discord</a><a href="https://github.com/matiserv/NGineHub">GitHub</a><a href="https://github.com/matiserv/NGineHub/issues">Signaler un problème</a><a href="https://github.com/matiserv/NGineHub/blob/main/LICENSE">MPL 2.0</a></div>
     <a class="up" href="#start" aria-label="Haut de page"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="bevel"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
   </div>
   <p class="wrap brand-note">NGineHub n’a aucun lien avec les propriétaires des marques citées. Les noms de marques et de modèles servent uniquement à préciser les appareils et les fonctions pris en charge.</p>

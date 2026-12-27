@@ -16,7 +16,7 @@
   <link rel="icon" href="../assets/nginehub-icon.svg" type="image/svg+xml" sizes="any">
   <link rel="apple-touch-icon" href="../assets/img/apple-touch-icon.png">
   
-  <link rel="stylesheet" href="../assets/site.css?v=331ffb4589a8">
+  <link rel="stylesheet" href="../assets/site.css?v=f8c4da491854">
   <style>@font-face{font-family:Sora;font-weight:100 800;font-display:optional;src:url(../assets/fonts/sora-base.woff2) format("woff2")}@font-face{font-family:Sora;font-weight:100 800;font-display:optional;src:url(../assets/fonts/sora-pl.woff2) format("woff2");unicode-range:U+0104-0107,U+0118-0119,U+0141-0144,U+015A-015B,U+0179-017C}@font-face{font-family:Manrope;font-weight:200 800;font-display:optional;src:url(../assets/fonts/manrope-base.woff2) format("woff2")}@font-face{font-family:Manrope;font-weight:200 800;font-display:optional;src:url(../assets/fonts/manrope-pl.woff2) format("woff2");unicode-range:U+0104-0107,U+0118-0119,U+0141-0144,U+015A-015B,U+0179-017C}</style>
   <meta property="og:type" content="article">
   <meta property="og:locale" content="de_DE">
@@ -55,6 +55,7 @@
       <a href="index.html#faq">FAQ</a>
     </nav>
     <div class="tools">
+      <a href="https://discord.gg/j3SacK3XWX" class="github"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="bevel"><path d="M4 5h16v11h-9l-5 4v-4H4zM8.5 10.5h.01M12 10.5h.01M15.5 10.5h.01"/></svg><span>Discord</span></a>
       <a href="https://github.com/matiserv/NGineHub" class="github"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="bevel"><path d="m7 6-6 6 6 6M17 6l6 6-6 6M14 3l-4 18"/></svg><span>GitHub</span></a>
       <details class="language">
         <summary aria-label="Sprache · DE" title="Sprache"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="bevel"><circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4" ry="9.5"/><path d="M3 12h18"/></svg>DE</summary>
@@ -78,14 +79,14 @@
     <h1>Wie richte ich ein Makro für meine Razer-Maus ein?</h1>
     <p class="lead">Mit einem Makro auf der Seitentaste markierst du im Texteditor eine ganze Zeile mit einem Klick.</p>
     <h2>Ein Profil für den Editor erstellen</h2>
-    <p>Wähle die Maus unter <b>Erkannte Geräte</b> oder öffne RazeNGine. Klicke unter <b>Profile und Tasten</b> auf <b>Neu</b> und nenne das Profil „Text“. Wähle unter <b>Profildetails</b> den Eintrag <b>Spiel oder App verknüpfen</b> und gib die EXE-Datei des Editors an.</p>
+    <p>Wähle die Maus in der Seitenleiste unter <b>Geräte</b>. Öffne <b>Belegungen</b> und dann <b>Profile und Tasten</b>. Klicke auf <b>Neu</b> und nenne das Profil „Text“. Wähle unter <b>Profildetails</b> den Eintrag <b>Spiel oder App verknüpfen</b> und gib die EXE-Datei des Editors an.</p>
     <h2>Die Tastenfolge hinzufügen</h2>
     <ol>
-      <li>Öffne <b>Belegungen</b>, klicke auf die Seitentaste X2 und wähle <b>Makro erstellen und zuweisen</b>.</li>
+      <li>Klicke auf die Seitentaste X2 und wähle <b>Makro erstellen und zuweisen</b>. NGineHub öffnet die Seite <b>Makros</b> mit demselben Profil.</li>
       <li>Füge einen Druck auf <b>Pos1</b> (Home) und eine Pause von 40 ms hinzu. Halte die <b>Umschalttaste</b> gedrückt, drücke <b>Ende</b> und lasse die Umschalttaste los.</li>
-      <li>Wähle eine einmalige Wiedergabe und prüfe die Schritte in der <b>Vorschau</b>. Die App sendet hier noch keine Tastenanschläge an Windows.</li>
+      <li>Wähle eine einmalige Wiedergabe und prüfe die Schritte mit <b>Vorschau</b>. Die App sendet hier noch keine Tastenanschläge an Windows.</li>
     </ol>
-    <img src="../assets/img/razer-macro-de.png" width="1280" height="1090" decoding="async" fetchpriority="low" alt="Editor für Makroschritte in RazeNGine" loading="lazy">
+    <img src="../assets/img/razer-macro-de.png" width="1280" height="1020" decoding="async" fetchpriority="low" alt="Seite „Makros“ mit Makroschritten und dem Profil einer Razer-Maus" loading="lazy">
     <h2>Die Taste im Editor testen</h2>
     <p>Mit <b>Aktion hinzufügen</b> behält die Taste ihre ursprüngliche Funktion. <b>Taste ersetzen</b> fängt diese Eingabe bei allen Mäusen unter Windows ab. Wähle den Modus, markiere <b>Belegungen aktivieren</b> und klicke auf <b>Übernehmen</b>.</p>
     <p>Öffne eine Datei im Editor, setze den Cursor in die Mitte einer Zeile und drücke X2. Halte bei Bedarf während der Wiedergabe <b>F12</b> gedrückt, um die Belegungen auszusetzen. Prüfe vor dem Einsatz von Makros die Regeln deines Spiels.</p>
@@ -96,7 +97,7 @@
 <footer>
   <div class="wrap footer-inner">
     <a class="wordmark" href="index.html"><img width="353" height="88" src="../assets/nginehub-logo.svg" alt="NGineHub"></a>
-    <div class="links"><a href="geraete.html">Geräteliste</a><a href="https://github.com/matiserv/NGineHub">GitHub</a><a href="https://github.com/matiserv/NGineHub/issues">Fehler melden</a><a href="https://github.com/matiserv/NGineHub/blob/main/LICENSE">MPL 2.0</a></div>
+    <div class="links"><a href="geraete.html">Geräteliste</a><a href="https://discord.gg/j3SacK3XWX">Discord</a><a href="https://github.com/matiserv/NGineHub">GitHub</a><a href="https://github.com/matiserv/NGineHub/issues">Fehler melden</a><a href="https://github.com/matiserv/NGineHub/blob/main/LICENSE">MPL 2.0</a></div>
     <a class="up" href="#start" aria-label="Nach oben"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="bevel"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
   </div>
   <p class="wrap brand-note">NGineHub steht in keiner Verbindung zu den Inhabern der genannten Marken. Marken- und Modellnamen dienen ausschließlich dazu, die unterstützten Geräte und Funktionen anzugeben.</p>
