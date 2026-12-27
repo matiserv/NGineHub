@@ -14,7 +14,7 @@ body:
     attributes:
       label: NGineHub version
       description: Settings → About.
-      placeholder: "0.4.0"
+      placeholder: "0.4.3"
     validations:
       required: true
   - type: dropdown

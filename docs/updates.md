@@ -1,5 +1,7 @@
 # NGineHub updates on Windows x64
 
+Select **Check for updates** at the bottom of the **Dashboard**. NGineHub does not check on its own. If there is a newer version, **Download and install** starts the steps below.
+
 The hub reads the [latest release metadata](https://docs.github.com/en/rest/releases/releases#get-the-latest-release) from the public GitHub API for [matiserv/NGineHub](https://github.com/matiserv/NGineHub/releases). It needs no token. The hub treats HTTP 404 as no available release. A private repository can produce the same response. GitHub rate limits, network problems and invalid metadata appear as errors.
 
 ## Installation checks
@@ -28,7 +30,7 @@ Neither Windows nor the hub performs this attestation check automatically.
 
 ## Testing
 
-Run `cargo test -p ngine-ui update::tests --locked` for offline tests that leave the installer untouched. After the first release, verify the full upgrade on a Windows x64 test machine, from detection of a newer tag through startup of the updated hub. The [GitHub Actions workflow](../.github/workflows/windows.yml) builds packages and publishes releases from new tags.
+Run `cargo test -p ngine-ui update::tests --locked` for offline tests that leave the installer untouched. Before publishing a release, verify the full upgrade on a Windows x64 test machine, from detection of a newer tag through startup of the updated hub. The [GitHub Actions workflow](../.github/workflows/windows.yml) builds packages and publishes releases from new tags.
 
 ## Installer behaviour in 0.4.3
 
@@ -54,4 +56,5 @@ Logitech settings. It removes unchanged extracted OpenRGB files and leaves
 modified directories, profiles and unresolved recovery records for inspection.
 It also removes recent cached installers from recognised download directories
 when Windows allows deletion. Other files and directory links are left alone.
-PawnIO has its own installer and remains installed.
+PawnIO has its own installer and remains installed. Turn off the system audio
+effects in AudioNGine [before you uninstall](audio-restore.md#removing-nginehub).

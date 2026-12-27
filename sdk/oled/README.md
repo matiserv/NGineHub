@@ -17,7 +17,7 @@ Without `--screen` the example shows a bar or text in the terminal. SteelNGine h
 
 ## First text on the device
 
-1. In NGineHub open **Tools → Screens** or use **Screens** in the standalone SteelNGine window. Choose a supported SteelSeries OLED and turn on **Use ScreenNGine**.
+1. In NGineHub open **Tools → Screens** or use **Screens** in the title bar of the standalone SteelNGine window, which appears once a display is detected. Choose a supported SteelSeries OLED and turn on **Use ScreenNGine**.
 2. Open **Display settings**, enable **App content (OLED SDK)** and select **Apply**. Approve each display separately, even if you previously shared a keyboard or station in the older editor. The permission is now tied to the physical display.
 3. Run `python demo.py --list`. The command provides identifiers, sizes, and names of the shared screens.
 4. Use the identifier from the list. For example, `keyboard` means the keyboard screen, and `station` means the station screen.

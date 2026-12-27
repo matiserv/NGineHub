@@ -9,9 +9,9 @@ NGineHub ships with **OpenRGB 1.1, build `8e16de2`**. Keep the entire release di
 - If another OpenRGB process is running or port 6742 is occupied, NGineHub waits. Close the other app to resume lighting automatically. NGineHub leaves that process alone.
 - If verification fails, restore the original files from the same NGineHub release and choose **Check files again**.
 
-The color of each device comes from the first available source: game or SDK, Shared RGB, or saved appearance for that device. The hub sends nothing without any of these. The board, card, and memory participate in Shared RGB after selecting **Include PC Components**, if visible on the 2D map.
+The color of each device comes from the first available source: game or SDK, Shared RGB, or saved appearance for that device. The hub sends nothing without any of these. The board, card, and memory participate in Shared RGB after you turn on **RGB Studio → Devices → Include PC components**, if visible on the 2D map.
 
-If the server does not start or stops responding, the hub tries again after 5, 30, and 120 seconds. Then it waits for **Retry**, because every start might reset the lights.
+If the server does not start or stops responding, the hub tries again after 5, 30, and 120 seconds. Then it waits for **Try again**, because every start might reset the lights.
 
 ## Hub-managed server
 
@@ -37,7 +37,7 @@ The SDK matrix defines LED positions if the controller provides it. Without a ma
 
 In **Settings → RGB zones and outputs**, find the device by name. Choose RGB, RBG, GRB, GBR, BRG or BGR for that device. Each zone can inherit the device order or use its own. Two identical devices keep separate settings. OpenRGB outputs appear when the controller connects. For other integrations, open the device panel once to load its zones.
 
-For adjustable ARGB outputs, enter the number of LEDs beside each port and choose **Apply lengths**. Use zero for an unused port where supported. Fixed lengths and automatic measurements are read-only. The Razer Chroma Addressable RGB Controller supports up to 80 LEDs per channel and 240 in total.
+For adjustable ARGB outputs, enter the number of LEDs beside each port and choose **Save in hub**. For digital ports controlled through OpenRGB the button says **Apply lengths**. Use zero for an unused port where supported. Fixed lengths and automatic measurements are read-only. The Razer Chroma Addressable RGB Controller supports up to 80 LEDs per channel and 240 in total.
 
 Open **Lighting → Start painting** on a device or choose an effect. Pick a colour and click a lit area or its label. Drag across keyboard keys or individual strip LEDs. **Entire device** fills the visible zones. Use the eraser to reveal the effect underneath. **Undo** or **Ctrl+Z** reverses the last stroke. Choose **Rename zone** to label a connector. On the matching RTX 3060 Ti, **Light strip** represents channel 5.
 
@@ -88,7 +88,7 @@ The [packaging script](../scripts/openrgb.py) stages the official files, license
 
 ## Image
 
-**Shared RGB → Effects → Image** allows selecting a file or the main Windows screen. The app samples color at each LED’s position on the 2D map. The path, brightness, intensity, palette, and background also work with this effect.
+**RGB Studio → Effects → Image** allows selecting a file or the main Windows screen. The app samples color at each LED’s position on the 2D map. The path, brightness, intensity, palette, and background also work with this effect.
 
 - PNG, JPEG, BMP, and GIF files up to 32 MiB and 16,777,216 pixels, with a maximum of 8192 on each axis. The animation limit is 300 frames and 160 million pixels before reduction. Frames are looped with timings saved in the GIF, with a minimum of 20 ms. The 40% speed matches the source speed. The preview in the editor slows down the animation independently of the hardware.
 - After applying, the editor saves only a reduced copy in `%LOCALAPPDATA%\NGineHub\rgb-image-*.bin`. Settings include the image version number. Deleting the source file does not delete this copy. We can replace it by applying another file. Each frame is 64 × 36 pixels RGBA with a four-byte duration. [Loading and scaling](../core/ui/src/preferences/media.rs) occur outside the hardware loop.

@@ -1,7 +1,7 @@
 # ScreenNGine on SteelSeries OLED displays
 
-Open **Tools → Screens** in NGineHub or **Screens** in the standalone
-SteelNGine window on Windows. The **Screens** shortcut on a supported
+Open **Tools → Screens** in NGineHub on Windows. The standalone SteelNGine
+window shows **Screens** in its title bar once a display is detected. The **Screens** shortcut on a supported
 keyboard or station opens the same [layout editor](screen-devices.md#set-up-a-display).
 
 ## Import earlier pages

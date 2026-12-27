@@ -51,6 +51,8 @@ A separate [coverage table](razer-coverage.md) lists 82 native audio IDs and 45 
 
 ### Mice
 
+The tables below do not list every ID. See [coverage by USB variant](razer-coverage.md) for the complete list.
+
 | PID | Model | Max DPI | Stages | Max Hz | Lighting | Power | Other |
 |---|---|---:|---|---:|---|---|---|
 | 0015 | Naga | — | — | 1000 | — | — | — |
@@ -76,7 +78,7 @@ A separate [coverage table](razer-coverage.md) lists 82 native audio IDs and 45 
 | 0045 | Mamba 2015 (receiver) | 16 000 | — | 1000 | — | status, sleep, threshold | — |
 | 0046 | Mamba Tournament Edition | 16 000 | — | — | — | — | — |
 | 0048 | Orochi | 8 200 | — | 1000 | — | sleep, threshold | — |
-| 004C | Diamondback | 16 000 | — | — | — | — | — |
+| 004C | Diamondback | 16 000 | — | 1000 | — | — | — |
 | 004F | DeathAdder 2000 | 2 000 | — | 1000 | — | — | — |
 | 0050 | Naga Hex V2 | 16 000 | — | 1000 | — | — | — |
 | 0053 | Naga Chroma | 16 000 | — | 1000 | — | — | — |
@@ -133,7 +135,7 @@ A separate [coverage table](razer-coverage.md) lists 82 native audio IDs and 45 
 | 00A3 | Cobra | 8 500 | yes | 1000 | effect and brightness | — | — |
 | 00A5 | Viper V2 Pro | 30 000 | yes | 1000 | — | status, sleep, threshold | — |
 | 00A6 | Viper V2 Pro | 30 000 | yes | 1000 | — | status, sleep, threshold | — |
-| 00A7 | Naga Pro V2 (wired) | 30 000 | yes | 1000 | effect with readback and brightness | status, sleep, threshold | — |
+| 00A7 | Naga Pro V2 (wired) | 30 000 | yes | 1000 | effect with readback and brightness | status, sleep, threshold | buttons |
 | 00A8 | Naga Pro V2 (receiver) | 30 000 | yes | 1000 | effect with readback and brightness | status, sleep, threshold | buttons |
 | 00AA | Basilisk V3 Pro (wired) | 30 000 | yes | 1000 | effect with readback and brightness | status, sleep, threshold | scroll wheel, buttons |
 | 00AB | Basilisk V3 Pro (receiver) | 30 000 | yes | 1000 | effect with readback and brightness | status, sleep, threshold | scroll wheel, buttons |
@@ -141,17 +143,17 @@ A separate [coverage table](razer-coverage.md) lists 82 native audio IDs and 45 
 | 00B0 | Cobra Pro (receiver) | 30 000 | yes | 1000 | effect and brightness | status, sleep, threshold | — |
 | 00B2 | DeathAdder V3 | 30 000 | yes | 8000 | — | — | — |
 | 00B3 | HyperPolling Wireless Dongle | 30 000 | yes | 8000 | — | status, sleep, threshold | — |
-| 00B4 | Naga V2 HyperSpeed | 30 000 | yes | 1000 | — | status, sleep, threshold | — |
+| 00B4 | Naga V2 HyperSpeed | 30 000 | yes | 1000 | — | status, sleep, threshold | buttons |
 | 00B6 | DeathAdder V3 Pro | 30 000 | yes | 1000 | — | status, sleep, threshold | — |
 | 00B7 | DeathAdder V3 Pro | 30 000 | yes | 1000 | — | status, sleep, threshold | — |
-| 00B8 | Viper V3 HyperSpeed | 30 000 | yes | 1000 | — | status, sleep, threshold | — |
+| 00B8 | Viper V3 HyperSpeed | 30 000 | yes | 1000 | — | status, sleep, threshold | buttons, lift-off |
 | 00B9 | Basilisk V3 X HyperSpeed | 18 000 | yes | 1000 | effect with readback and brightness | status, sleep, threshold | buttons |
 | 00BE | DeathAdder V4 Pro | 45 000 | yes | 8000 | — | status, sleep, threshold | — |
 | 00BF | DeathAdder V4 Pro | 45 000 | yes | 8000 | — | status, sleep, threshold | — |
 | 00C0 | Viper V3 Pro | 35 000 | yes | 1000 | — | status, sleep, threshold | — |
-| 00C1 | Viper V3 Pro | 35 000 | yes | 8000 | — | status, sleep, threshold | — |
+| 00C1 | Viper V3 Pro | 35 000 | yes | 8000 | — | status, sleep, threshold | lift-off |
 | 00C2 | DeathAdder V3 Pro | 30 000 | yes | 1000 | — | status, sleep, threshold | — |
-| 00C3 | DeathAdder V3 Pro | 30 000 | yes | 8000 | — | status, sleep, threshold | — |
+| 00C3 | DeathAdder V3 Pro | 30 000 | yes | 1000 | — | status, sleep, threshold | — |
 | 00C4 | DeathAdder V3 HyperSpeed | 26 000 | yes | 1000 | — | status, sleep, threshold | — |
 | 00C5 | DeathAdder V3 HyperSpeed | 26 000 | yes | 1000 | — | status, sleep, threshold | — |
 | 00C7 | Pro Click V2 Vertical Edition | 30 000 | yes | 1000 | effect and brightness | status, sleep, threshold | — |
@@ -259,7 +261,7 @@ In the Power column, "status" is the battery percentage, and "threshold" is the 
 | 02B0 | Huntsman V3 Pro Mini | — | effect | — | yes |
 | 02B9 | BlackWidow V4 Mini Hyperspeed | — | effect and brightness | yes | yes |
 | 02BA | BlackWidow V4 Mini Hyperspeed | — | effect and brightness | yes | yes |
-| 02CC | BlackWidow V4 Low Profile HyperSpeed (Wired) | 1000 | — | — | — |
+| 02CC | BlackWidow V4 Low Profile HyperSpeed (Wired) | 1000 | — | — | yes |
 | 02CD | Joro | — | effect and brightness | yes | yes |
 | 02CF | Huntsman V3 Pro 8KHz | 8000 | effect | — | yes |
 | 02D1 | Huntsman V3 Pro Mini 8KHz | 8000 | — | — | — |
@@ -329,7 +331,7 @@ Most devices accept the effect but cannot read it. The panel indicates this and 
 | Basilisk V3 Pro 00AA, 00AB | Scroll wheel click, both side buttons, DPI paddle, scroll wheel tilt, DPI button | Active profile |
 | Basilisk V3 X HyperSpeed 00B9 | Scroll wheel click, both side buttons, Hypershift, DPI button | Memory 1 |
 | Basilisk V3 35K 00CB | DPI paddle | Memory 1 |
-| Naga V2 Pro 00A8 | Rear side, tilt left, button 1 on the 12-button plate and buttons 4 and 6 on the 6-button plate | Profile 1 |
+| Naga V2 Pro 00A7, 00A8 | Rear side, tilt left, button 1 on the 12-button plate and buttons 4 and 6 on the 6-button plate | Profile 1 |
 | Naga V3 Pro 00E8 | Scroll wheel click, both side buttons, tilts and all buttons on the 6- and 12-button plates | Profile 1 |
 
 You can assign a mouse function or one of the 104 keys, including F13–F24, along with Ctrl, Shift, Alt, Win, or AltGr. For example, Ctrl+C is the C key with Ctrl selected. **Factory** restores factory bytes if we know them.
@@ -342,11 +344,12 @@ The mouse supports up to five profiles over USB (00AA) and via its receiver (00A
 
 ## Settings we do not write
 
-- Headset equalizer, microphone, and lighting. We do not have a verified source of commands for them.
-- Actuation point and Rapid Trigger for Huntsman keyboards.
-- Lift-off distance and sensor asymmetry.
-- Per-key colors and the number of DPI stages.
+- Stored actuation and Rapid Trigger profiles. On supported Huntsman models we change the working profile only.
+- Sensor asymmetry, and the lift-off distance outside 00B8 and 00C1.
+- The number of DPI stages.
 - Receiver pairing, factory settings, and firmware.
+
+Headset audio, matrix colors and per-key actuation depend on the model. See [coverage by USB variant](razer-coverage.md).
 
 ## How the connection works
 

@@ -6,7 +6,7 @@ It has two parts: an **engine** that runs in the background with an icon next to
 ## Installation
 
 Run `NGineHub-Setup-x64.exe`. It installs for the current user, without administrator rights.
-Then, in the Program tab, disable G HUB autostart.
+Then turn off **Start G HUB with Windows** in the **Integration** tab.
 
 **Do not uninstall G HUB.** Its driver and library provide force feedback, even if G HUB itself
 is not running.
@@ -24,7 +24,7 @@ The wired **Logitech G502 HERO** (`046D:C08B`) is supported and tested on Window
 | game profile, lights, and button hiding with simulated game | plug-in in a real ETS2 session |
 | | other wheels, mice, keyboards and headsets |
 
-Outstanding features include per-car steering range, keyboard game mode and the MR key, and editing onboard keyboard profiles.
+Outstanding features include per-car steering range, switching keyboard game mode (the panel only shows its state), the MR key on HID++ keyboards, and editing onboard keyboard profiles.
 
 ## Structure
 

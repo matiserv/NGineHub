@@ -13,9 +13,11 @@ Choose the output in the mixer. Assign each participating program to **Game** or
 | USB keyboard or controller configured for F13, F14, F15 | Per-instance raw key events for the same three actions | The controller must report keyboard input. Protocol-specific wheels and internal audio controls may never emit those events. |
 | HyperX Cloud Alpha 2 Wireless, USB dock `03F0:08BE` | Read the current Game/Chat setting through HyperNGine | Also excludes the dock sound card `03F0:0ABE` as a target for this source |
 | ASUS ROG Delta II X `0B05:1DE5` | Experimental register read `12 80`, device panel write `51 80` | The physical dial and 10–20 scale direction still require a trace. No independent confirmation. |
+| Logitech G35 `046D:0A15` | G1, G2 and G3 move toward Game, center and toward Chat | Five-point steps, separate for each USB instance. Close G HUB first. |
 | Logitech ASTRO A50 Gen 5 `046D:0B1C` | Read the Game/Chat value | No hardware write from the mixer |
-| Razer Kraken V4 Pro `0567/0568`, Kraken V4 `056B/056C` | Wired and wireless balance reads | [Razer PID matrix](razer-coverage.md) |
-| Razer BlackShark V3 Pro Wireless `0577`, BlackShark V3 for PlayStation `101E`, Kraken Kitty V3 Pro Wireless `0588` | Read the balance register | The receiver has to report a valid position |
+| Razer Kraken V4 Pro `0567/0568`, Kraken V4 `056B/056C`, Kraken Kitty V3 Pro `0587/0588` | Wired and wireless balance reads | [Razer PID matrix](razer-coverage.md) |
+| Razer BlackShark V3 `0579/057A`, V3 Pro `0576/0577`, V3 for Xbox `0A51/0A58`, V3 Pro for Xbox `0A4E/0A55`, V3 for PlayStation `101E`, V3 Pro for PlayStation `101C/101B` | Read the balance register | A receiver has to report a valid position |
+| Razer Audio Mixer `053E` | Relative level of faders 1 and 2 | Two silent channels give no reading |
 
 The physical readback entries are candidates tested with synthetic reports. A readable setting does not establish that each turn is reported on every firmware. [HyperX documents the physical controls](https://supportcenter.hyperx.com/gl_ES/articles/cloud-alpha-2-wireless/cloud-alpha-2-wireless-controls-base-station/68f2c1b28499ea5a1e72979d). The [dock controller](https://github.com/l-r33/HyperX-Cloud-Alpha-2-Controller) also describes software access. A separate ASUS rotation event has not been confirmed. No additional proprietary Corsair or ROCCAT ChatMix report is assumed. Devices that mix internally can still use their own controls. Leave any internal mix centered when using software balance.
 

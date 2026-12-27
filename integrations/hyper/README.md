@@ -100,7 +100,7 @@ LEDs, so it displays the effect intensity without its color.
 - **3-in-1 receiver (TIO)**: connecting several devices to one receiver requires separate addressing.
 - **Older mouse resolution**: we do not know the description of their memory.
 
-Closing the window hides the app in the tray. Only "Exit" from the icon menu closes it.
+Closing the window hides the app in the tray. Only **Quit** from the icon menu closes it.
 
 ## Compilation
 

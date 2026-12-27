@@ -68,7 +68,7 @@ session. While an external program controls RGB, the hub defers the latest light
 rule. Manual selection supersedes that pending rule.
 
 The `game_profiles` list includes per-device assignments for devices in the latest
-inventory. Their `provider` starts with `device/` followed by the integration name.
+inventory. Their `provider` starts with `device/` followed by the integration ID, for example `device/razer` or `device/lifengine`. General shortcuts use `general`.
 An unreadable profile file returns `unavailable`. A malformed handshake returns
 `invalid_hello`. Optional unknown handshake fields are ignored.
 

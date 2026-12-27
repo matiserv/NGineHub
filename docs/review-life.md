@@ -39,7 +39,7 @@ The mouse, keyboard, headset, and speaker have the same settings panel as other 
 - 8071 and older 8070 do not report the saved effect, so only accepting the command is confirmation there.
 - 8100 memory in format 7 needs a profile saved once in G HUB. Without it, and in format 6, the panel only shows the profiles. The layout, sources and safeguards are in the [device protocol notes](../integrations/life/URZADZENIA.md#memory-formats-6-and-7). Not tested on hardware.
 - There is no support for 8101 memory (G515, G915 X), mice connected through a Powerplay pad, or Centurion equalizer.
-- `core/src/catalog.rs` knows 50 mice, 29 keyboards, 29 headsets, and G560 speakers by name. Support for models without a known protocol is limited to detection.
+- `core/src/catalog.rs` knows 49 mice, 36 keyboards and 25 headsets by USB ID, three more keyboards by wireless ID, and the G560 speakers. Support for models without a known protocol is limited to detection.
 
 ## Fixes
 

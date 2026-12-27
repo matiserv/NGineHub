@@ -4,6 +4,8 @@ NGineHub 0.4.3 has experimental x86_64 builds for Debian 13, Fedora and Arch Lin
 
 ![Shared RGB editor with a simulated desk on Debian 13 under X11](images/linux-rgb.png)
 
+*Taken in version 0.3 on Debian 13. Since then the page has been renamed RGB Studio and the sidebar lists individual devices.*
+
 ## Download and run
 
 Choose one archive and `SHA256SUMS.txt` from the same [GitHub release](https://github.com/matiserv/NGineHub/releases). Each archive contains a compiled executable. Rust and Cargo are only needed for a source build.
@@ -240,7 +242,7 @@ Replace `HASH` with the name printed by the first command.
 
 ## Remaining platform work
 
-**Macros** lets you prepare a profile offline and export it as JSON. Playback and device bindings require Windows.
+**Macros** lets you edit and save profiles offline. Playback and device bindings require Windows.
 
 SteelSeries, HyperX, Logitech, Corsair, Wooting, ROCCAT, network lighting and the external device SDK are excluded from this build. Audio processing, ChatMix, wheel support, global profiles and macros, automatic installer updates and the Windows background engines remain outside the Linux build.
 
@@ -254,7 +256,7 @@ SteelSeries, HyperX, Logitech, Corsair, Wooting, ROCCAT, network lighting and th
 
 ## Verification
 
-The [Linux workflow](../.github/workflows/linux.yml) runs [the same checks](../scripts/test-linux.sh) inside Debian, Fedora and Arch containers. Tagged releases and manual runs also package each distribution separately. The checks verify the rules with `udevadm verify`, check the usbmon structures for other processors, build the hub and preview, run the Linux tests and validate the bundled scripts. If your system lacks `udevadm`, check the [Debian udev](https://packages.debian.org/trixie/amd64/udev/filelist), [Fedora systemd-udev](https://packages.fedoraproject.org/pkgs/systemd/systemd-udev/) or [Arch systemd](https://archlinux.org/packages/core/x86_64/systemd/files/) package.
+The [Linux workflow](../.github/workflows/linux.yml) runs [the same checks](../scripts/test-linux.sh) inside Debian, Fedora and Arch containers. Tagged releases and manual runs also package each distribution separately. The checks verify the rules with `udevadm verify`, check the usbmon structures for other processors, build the hub and preview, run the Linux tests and validate the bundled scripts. The workflow also runs the [UI ownership check](../scripts/check_ui_architecture.py). If your system lacks `udevadm`, check the [Debian udev](https://packages.debian.org/trixie/amd64/udev/filelist), [Fedora systemd-udev](https://packages.fedoraproject.org/pkgs/systemd/systemd-udev/) or [Arch systemd](https://archlinux.org/packages/core/x86_64/systemd/files/) package.
 
 After changing a USB catalogue, regenerate the file with `UPDATE_UDEV=1 cargo test --locked -p nginehub --test udev` and review the permission changes. To run the checks locally and open the optional preview, use the following commands.
 

@@ -46,10 +46,10 @@
 
 1. Wybierz paczkę na [stronie wydań](https://github.com/matiserv/NGineHub/releases). Przed instalacją możesz ją zweryfikować zgodnie z instrukcją **Sprawdź pobraną paczkę dla Windows** poniżej. Uruchom `NGineHub-Setup-x64.exe` dla bieżącego użytkownika albo rozpakuj **całe** archiwum `NGineHub-portable-x64.zip` w zapisywalnym katalogu i otwórz `nginehub.exe`. Wersje rozwojowe znajdziesz w artefaktach udanych [kompilacji Windows](https://github.com/matiserv/NGineHub/actions/workflows/windows.yml).
 2. Domyślnie program działa po polsku. Na pasku tytułu możesz też wybrać angielski, niemiecki lub francuski.
-3. Otwórz **Rozpoznane urządzenia**. Wybierz **Zarządzaj**, aby przejść do ustawień sprzętu, lub **Wymagania**, aby sprawdzić połączenie, sterownik i kontroler RGB. Po wybudzeniu urządzenia bezprzewodowego naciśnij **F5**.
-4. Chcesz najpierw zobaczyć efekt na ekranie? Otwórz **Studio RGB → Układ 2D** i naciśnij **spację**. Zobaczysz falę biegnącą od klawisza **W**. Podgląd w edytorze nie zmienia podświetlenia urządzeń.
+3. Wybierz sprzęt z sekcji **Urządzenia** w menu po lewej albo kliknij jego kartę w **Moich urządzeniach** na stronie **Dashboard**. Przycisk **Wymagania** na karcie pokazuje połączenie, sterownik i kontroler RGB. Po wybudzeniu urządzenia bezprzewodowego naciśnij **F5**.
+4. Chcesz najpierw zobaczyć efekt na ekranie? Otwórz **Studio RGB → Układ 2D** i kliknij **Podgląd fali**. Zobaczysz falę biegnącą od klawisza **W**. Podgląd w edytorze nie zmienia podświetlenia urządzeń.
 
-[Aktualizacje](docs/updates.md) · [Budowanie ze źródeł](#budowanie-i-testy) · [Licencje](#licencje)
+[Aktualizacje](docs/updates.md) · [Wszystkie poradniki](docs/README.md) · [Budowanie ze źródeł](#budowanie-i-testy) · [Licencje](#licencje)
 
 <details>
 <summary><strong>Sprawdź pobraną paczkę dla Windows</strong></summary>
@@ -78,15 +78,31 @@ cd NGineHub-0.4.3-linux-debian13-x64
 
 Wersja eksperymentalna zawiera [12 paneli integracji](docs/linux.md#devices-and-lighting), edytor biurka i lokalne API. Moduł audio, globalne makra i przechwytywanie ekranu działają tylko w Windows. Zobacz [instalację dla bieżącego użytkownika](docs/linux.md#optional-desktop-launcher), [opcjonalne reguły udev](docs/linux.md#hid-permissions) i [ograniczenia wersji linuksowej](docs/linux.md#remaining-platform-work).
 
+## Co gdzie znajdziesz
+
+![Dashboard NGineHub ze wspólnym RGB, stanem baterii, szybkimi akcjami i kartami podłączonych urządzeń](docs/images/dashboard-pl.png)
+
+| W menu po lewej | Do czego służy |
+| --- | --- |
+| **Dashboard** | Wspólne RGB, baterie, szybkie akcje i Twoje urządzenia. **Edytuj pulpit** pozwala przenosić widżety, zmieniać ich szerokość, przypinać urządzenia i dodawać odczyty czujników. Zmieścisz do 16 widżetów. W Windows na dole jest przycisk **Sprawdź aktualizacje**. NGineHub szuka ich tylko wtedy, gdy go klikniesz. |
+| **Urządzenia** | Osobna pozycja dla każdego rozpoznanego urządzenia. Na jego stronie są ustawienia, podświetlenie, przypisania i bateria, zależnie od możliwości modelu. |
+| **Studio RGB** | [Wspólne efekty, profile, grupy i układ 2D](#studio-rgb). |
+| **Ekrany** | [Układy dla wyświetlaczy LCD i OLED](#screenngine-i-ekrany-lcd-oraz-oled). |
+| **Profile gier** | Przypisania do aplikacji i profile z pamięci urządzeń na jednej liście. |
+| **Makra** | [Skróty dla dowolnej klawiatury i makra urządzeń](#makra). |
+| **AudioNGine** | [Mikser, korektor, mikrofon i ChatMix](#audio-i-chatmix) w Windows. |
+| **Integracje** | Panele producentów, światła w sieci domowej i [integracje zewnętrzne](#sdk). |
+| **Ustawienia** | Autostart, strefy i wyjścia RGB, baterie i powiadomienia, dostęp innych programów, raport o problemie. |
+
 ## Sprzęt
 
-Wersja 0.4.3 obejmuje 1693 nazwy w katalogu Windows. Siedem ma wcześniejsze potwierdzenie sprzętowe. [Porównanie z wersją 0.4.2](docs/v0.4.3.md) rozdziela nowe modele, dodatkowe funkcje i ograniczenia połączeń. Nowe sterowniki sprawdzono na symulowanych raportach.
+Wersja 0.4.3 obejmuje 1693 nazwy w katalogu Windows. Siedem ma wcześniejsze potwierdzenie sprzętowe, 1580 powinno działać, a 106 program tylko rozpoznaje. [Porównanie z wersją 0.4.2](docs/v0.4.3.md) rozdziela nowe modele, dodatkowe funkcje i ograniczenia połączeń. Nowe sterowniki sprawdzono na symulowanych raportach.
 
 Dalsza część poradnika dotyczy Windows. Wybierz urządzenie w bocznym menu. Jeśli podłączysz kilka urządzeń tej samej marki, możesz przełączać się między nimi. Każdą z 19 integracji możesz też uruchomić osobno. W tabeli znajdziesz opisy obsługiwanych modeli i ograniczeń.
 
 Instalator tworzy tylko skrót do NGineHub w menu Start i opcjonalnie na pulpicie. Przy aktualizacji usuwa stare skróty integracji ze swojego folderu w menu Start. Samodzielne programy pozostają w katalogu instalacji.
 
-**Ustawienia** pokazują autostart dla wykrytych urządzeń z osobnym silnikiem lub aplikacją w zasobniku oraz dla AudioNGine. Po odłączeniu sprzętu nadal możesz wyłączyć wcześniej włączony autostart. Pozostałe integracje działają w Hubie.
+W **Ustawienia → Ogólne → Uruchamiaj z Windows** są przełączniki dla NGineHub, każdej integracji i AudioNGine. Marki podłączonego sprzętu są na początku listy, ale pozostałe też możesz zmienić. Wbudowane integracje korzystają z jednego procesu w tle. Może on startować przy logowaniu, nawet gdy sam NGineHub się nie uruchamia. Zmiany działają od następnego logowania.
 
 **Aktualizacja z 0.3.8 lub starszej wersji w Windows**
 
@@ -106,14 +122,14 @@ Wersję przenośną rozpakuj do nowego folderu. Po zamknięciu poprzedniej wersj
 | Corsair | CorsNGine | `corsngine.exe` | [Myszy, klawiatury, słuchawki i podkładki](docs/review-corsair.md) |
 | Genesis | GeneNGine | `genengine.exe` | [Myszy, klawiatury i zestawy audio](docs/review-genesis.md) |
 | Dark Project | DarkNGine | `darkngine.exe` | [Klawiatury z własną pamięcią](docs/review-dark.md) |
-| Nubi | NubiNGine | `nubingine.exe` | [Klawiatury z własną pamięcią](docs/review-nubi.md) |
+| Nubi / AJAZZ | NubiNGine | `nubingine.exe` | [Klawiatury z własną pamięcią i ekran AK820 Pro](docs/review-nubi.md) |
 | MSI | MystNGine | `mystngine.exe` | [Podświetlenie płyt głównych, kart graficznych, monitorów i Vigor GK30](docs/review-msi.md) · [Wyszukaj kod MS-](checked.md#msi) |
 | Cooler Master | CoolNGine | `coolngine.exe` | [Klawiatury, myszy i kontrolery ARGB](docs/review-coolermaster.md) |
 | ROCCAT / Turtle Beach | RocNGine | `rocngine.exe` | [Myszy, klawiatury, podkładki i słuchawki](docs/review-roccat.md) |
-| Wooting | WootNGine | `wootngine.exe` | [Światła pod każdym klawiszem i profile](docs/review-wooting.md) |
-| QMK / VIA / Vial | QmkNGine | `qmkngine.exe` | [Światła i klawisze otwartych klawiatur](docs/review-via.md) |
+| Wooting | WootNGine | `wootngine.exe` | [Światła pod każdym klawiszem, profile i przełączniki magnetyczne](docs/review-wooting.md) |
+| QMK / VIA / Vial / Keychron / Glorious i inne | QmkNGine | `qmkngine.exe` | [Światła i klawisze otwartych klawiatur](docs/review-via.md) · [Wybrane klawiatury z oprogramowaniem producenta](docs/keyboard-controls.md) |
 | Endorfy / SPC Gear | EndoNGine | `endongine.exe` | [Klawiatury i myszy](docs/review-endorfy.md) |
-| Lamzu / Pulsar / Endgame Gear / Glorious / VXE / Zaopin | AimNGine | `aimngine.exe` | [Myszy z własną pamięcią](docs/review-aim.md) |
+| Lamzu / Pulsar / Endgame Gear / Glorious / VXE / Zaopin i inne | AimNGine | `aimngine.exe` | [Myszy z własną pamięcią](docs/review-aim.md) · [Wszystkie marki](checked.md#aimngine-multi-brand-mice) |
 | Philips Hue / Govee / Nanoleaf / WLED / E1.31 | LumiNGine | `lumingine.exe` | [Światła w sieci domowej](docs/review-network.md) |
 
 Każda marka ma taką samą stronę ustawień. **Zapisz w urządzeniu** zapisuje je w pamięci sprzętu, więc działają na innym komputerze i bez NGineHub. Jeśli urządzenie nie potrafi czegoś zapamiętać, przycisk nazywa się **Zastosuj**. Zobacz, [co działa, a co trzeba jeszcze sprawdzić](checked.md).
@@ -172,7 +188,7 @@ W Windows pozostaw NGineHub uruchomiony. Skróty są wstrzymane podczas edycji w
 
 W menu po lewej wybierz **Makra**, mysz lub klawiaturę i profil. Kliknij **Nowe makro**, rozpocznij nagrywanie i w zaznaczonym polu użyj klawiszy, przycisków myszy lub rolki. **Esc** albo zmiana okna kończy nagranie. **Podgląd** pokazuje kroki bez ich wykonywania. Przytrzymania, zwolnienia i przerwy możesz też dodać ręcznie.
 
-W Windows wybierz makro w ustawieniach przycisków urządzenia, włącz przypisania i kliknij **Zastosuj**. Wspólny profil działa na komputerze, gdy jest uruchomiony NGineHub lub integracja. Makra nie trafiają do pamięci urządzenia. Aby edytować dotychczasowe przypisania LogiNGine (także dla kierownic) lub skróty SteelNGine, w dziale **Makra** wybierz nazwę integracji. Obie korzystają z tego samego edytora i zachowują własne pliki ustawień. Wersja testowa na Linuksa pozwala edytować i eksportować profile do JSON.
+W Windows wybierz makro w ustawieniach przycisków urządzenia, włącz przypisania i kliknij **Zastosuj**. Wspólny profil działa na komputerze, gdy jest uruchomiony NGineHub lub integracja. Makra nie trafiają do pamięci urządzenia. Aby edytować dotychczasowe przypisania LogiNGine (także dla kierownic) lub skróty SteelNGine, w dziale **Makra** wybierz nazwę integracji. Obie korzystają z tego samego edytora i zachowują własne pliki ustawień. Na Linuksie możesz te profile tylko edytować.
 
 ## Strefy i wyjścia RGB
 
@@ -184,13 +200,13 @@ Przełącznikiem obok portu możesz wyłączyć nieużywaną strefę. Wyłączon
 
 Dla urządzenia wybierz RGB, RBG, GRB, GBR, BRG lub BGR. Każda strefa może dziedziczyć kolejność z urządzenia lub mieć własną. Dwa egzemplarze tego samego modelu mają osobne ustawienia. Wyjścia OpenRGB pojawiają się po połączeniu z kontrolerem. W pozostałych integracjach otwórz raz panel urządzenia, żeby wczytać strefy.
 
-Przy regulowanych wyjściach ARGB wpisz liczbę diod obok każdego złącza i kliknij **Zastosuj długości**. Dla pustego złącza wpisz zero, jeśli kontroler na to pozwala. Stałe długości i automatyczne pomiary są tylko do odczytu. Razer Chroma Addressable RGB Controller obsługuje do 80 diod na kanał i 240 łącznie.
+Przy regulowanych wyjściach ARGB wpisz liczbę diod obok każdego złącza i kliknij **Zapisz w hubie**. Przy złączach cyfrowych obsługiwanych przez OpenRGB przycisk nazywa się **Zastosuj długości**. Dla pustego złącza wpisz zero, jeśli kontroler na to pozwala. Stałe długości i automatyczne pomiary są tylko do odczytu. Razer Chroma Addressable RGB Controller obsługuje do 80 diod na kanał i 240 łącznie.
 
 <a id="wspólne-rgb"></a>
 
 ## Studio RGB
 
-W **Studio RGB → Profile i grupy** utwórz grupę, np. „Biurko”, i dodaj do niej urządzenia. Przyciski **A**, **B**, **C** pod nagłówkiem **W profilach** przypisują grupę do kilku profili. Nazwy profili i grup możesz zmienić. Profil przechowuje efekt, tło, trasę i układ 2D. Bez wybranej grupy w synchronizacji uczestniczy cały widoczny układ.
+W **Studio RGB → Profile i grupy** utwórz grupę, np. „Biurko”, i dodaj do niej urządzenia. Pod nagłówkiem **W profilach** zaznacz profile, które mają z niej korzystać. Nazwy profili i grup możesz zmienić. Profil przechowuje efekt, tło, trasę i układ 2D. Bez wybranej grupy w synchronizacji uczestniczy cały widoczny układ.
 
 **Dwa efekty jednocześnie.** W profilu A zaznacz „Biurko” i „Komputer”. Na liście **Edytujesz** wybierz „Biurko” i ustaw falę. Następnie wybierz „Komputer” i ustaw stały kolor. Zastosuj profil. Skład grup jest wspólny dla profili, a ich efekty zapisują się osobno w każdym profilu. **Użyj efektu profilu** przywraca dziedziczenie. Obraz, przechwytywanie ekranu i skrypty są dostępne dla efektu profilu.
 
@@ -202,8 +218,8 @@ W zakładce **Podświetlenie** urządzenia wybierz **Włącz malowanie** albo w�
 
 **Wyślij falę od klawiatury do myszy innej marki.** Potrzebujesz dwóch zgodnych urządzeń ze sterowanym podświetleniem.
 
-1. W **Studio RGB → Układ 2D** dodaj urządzenia przyciskiem **+**, przeciągnij je na właściwe miejsca i wybierz **Zapisz**. W synchronizacji uczestniczy tylko widoczny, obsługiwany sprzęt. Do pierwszego zapisu obowiązuje mapa domyślna.
-2. Przejdź do **Studio RGB → Po naciśnięciu → Fala od kliknięcia**. Użyj **Test W** lub **Test myszy**, żeby zobaczyć impuls. Podczas edycji przyciski zmieniają wyłącznie podgląd.
+1. W **Studio RGB → Układ 2D** dodaj urządzenia przyciskiem **+**, przeciągnij je na właściwe miejsca i wybierz **Zapisz**, a przy włączonym wspólnym RGB **Zastosuj**. W synchronizacji uczestniczy tylko widoczny, obsługiwany sprzęt. Do pierwszego zapisu obowiązuje mapa domyślna.
+2. Przejdź do **Studio RGB → Efekty → Po naciśnięciu → Fala od kliknięcia**. Użyj **Test W** lub **Test myszy**, żeby zobaczyć impuls. Podczas edycji przyciski zmieniają wyłącznie podgląd.
 3. W karcie **Efekt na mapie 2D** włącz **Wyznacz trasę** i przesuń **Cel** na mysz. Dopasuj szerokość trasy i siłę efektu. Przy efekcie ciągłym możesz też wybrać **Początek**.
 4. Wybierz **Włącz wspólne RGB** i naciśnij **W**. Kolejne zmiany zatwierdzaj przez **Zastosuj**. **Wyłącz synchronizację** przywraca lokalne profile programowe. Kontroler PC może zachować ostatnią klatkę.
 
@@ -222,13 +238,13 @@ Ustawiony wygląd zachowasz pod nazwą w karcie **Zapisane wyglądy**. Włączys
 <details>
 <summary><strong>Edytor stanowiska 2D, proporcje i przywracanie układu</strong></summary>
 
-Wybierz **Układ 2D** w studiu RGB. Skrót na pasku tytułu samodzielnego panelu i polecenie `nginehub.exe --layout` prowadzą do tego samego edytora. Ctrl+Z cofa zmiany, a Ctrl+Y je ponawia.
+Otwórz **Studio RGB → Układ 2D** albo uruchom `nginehub.exe --layout`. W samodzielnym oknie marki **Studio RGB** jest na pasku tytułu.
 
 - Na liście z lewej strony możesz włączyć klawiaturę, mysz, podkładkę, słuchawki, mikrofon, monitor, obudowę, płytę główną, kartę graficzną, RAM, wentylator, listwę LED, głośniki i kierownicę. Po wykryciu kilku myszy lub pasków LED otwórz edytor, przesuń każdy egzemplarz na osobne miejsce i zapisz układ. Fala uwzględni pozycję każdej z nich. Pozostałe typy mają po jednej pozycji. Do czasu przypisania konkretnych egzemplarzy urządzenia tego samego typu współdzielą pozycję. Ukrycie przyciskiem − i zapisanie układu wyłącza dany element ze wspólnego RGB. Nadal możesz otworzyć jego panel.
 - Przeciągnij element lub przesuń go strzałkami. Shift zwiększa krok. Pomarańczowy uchwyt w prawym dolnym rogu zachowuje proporcje. Przytrzymaj Shift podczas przeciągania uchwytu lub użyj przycisków pod mapą, żeby zmienić szerokość i wysokość osobno. Przesunięcie obudowy przesuwa także te widoczne podzespoły, których środki znajdują się w jej obrębie.
-- Użyj spacji lub **Podgląd fali**, aby zobaczyć przebieg od W przy bieżących pozycjach bez sterowania sprzętem. Edytor pozwala cofnąć ostatnie 32 zmiany przez Ctrl+Z. **Domyślny układ** można również cofnąć.
-- Wybierz inny widok w menu bocznym lub naciśnij **Esc**, aby wrócić. Jeśli masz niezapisane zmiany, wybierz **Zapisz**, **Odrzuć zmiany** lub **Anuluj**. Naciśnięcie **Esc** w tym oknie pozwala kontynuować edycję.
-- Użyj **Zapisz** lub Ctrl+S. Wspólny plik `%LOCALAPPDATA%\NGineHub\layout.json` ma wersjonowany format. Aplikacja zapisuje go przez atomową podmianę. Jeśli drugie okno zmieniło układ, przed zapisem otwórz edytor ponownie.
+- Kliknij **Podgląd fali**, aby zobaczyć przebieg od W przy bieżących pozycjach bez sterowania sprzętem. Po kliknięciu elementu na mapie wystarczy spacja. **Ctrl+Z** cofa do 32 zmian, także **Domyślny układ**, a **Ctrl+Y** je ponawia.
+- Szkic zostaje, gdy przechodzisz do innego widoku. **Esc** wraca do **Efektów**. O niezapisane zmiany program pyta dopiero przy zamykaniu okna lub programu. Wybierz **Zapisz**, **Odrzuć zmiany** lub **Anuluj**.
+- Użyj **Zapisz** lub Ctrl+S. Wspólny plik `%LOCALAPPDATA%\NGineHub\layout.json` ma wersjonowany format. Aplikacja zapisuje go przez atomową podmianę. Jeśli drugie okno zmieniło układ, **Cofnij zmiany** wczyta nową wersję i odrzuci Twój szkic.
 
 Edytor pokazuje współrzędne środka i wymiary w centymetrach. Przelicznik wynosi 1,905 cm na jednostkę siatki. Monitor z podstawą ma około 57 × 41 cm, a pełna klawiatura 42 × 14 cm. Obudowę widać z boku. Jako punkt odniesienia dla podzespołów posłużyły [płyta ATX Gigabyte](https://www.gigabyte.com/Motherboard/B550-GAMING-X-V2-rev-10-11-12/sp) i [karta Gainward z trzema wentylatorami](https://www.gainward.com/main/vgapro.php?id=1233&lang=en). Wymiary są przykładowe. Aktualizacja zachowuje zapisane pozycje i rozmiary. Nowe proporcje możesz sprawdzić przez **Domyślny układ** i zatwierdzić przez **Zapisz**.
 
@@ -243,14 +259,14 @@ W **Po naciśnięciu** wybierz **Fala od kliknięcia**. Naciśnięcie klawisza w
 
 **Dwa kolory** zmieniają się w czasie, a przy świetle stałym dzielą obszar na połowy. **Gradient** układa kolory wzdłuż wybranej osi lub trasy. Tło ma własne tempo i jasność. Widać je też poza wyznaczonym pasem. Wybierz jednolitą czerń, aby efekt wygasał do czerni. W panelach urządzeń możesz ustawić osobne tła lokalne.
 
-[Profil](core/runtime/src/desk/sync.rs) w `%LOCALAPPDATA%\NGineHub\desk.json` jest wspólny dla uruchomionych integracji. Hub przywraca włączony profil przy starcie. SteelNGine i HyperNGine obsługują zgodne urządzenia, w tym strefy jednokolorowe z regulacją jasności. Mikrofon może pozostać ciemny przy wyciszeniu. LogiNGine uruchamia osobno obsługę oświetlenia strefowego zgodnych urządzeń HID++. Włączenie RGB nie uruchamia obsługi kierownicy. Dostępność integracji nie gwarantuje obecności sprzętu ani reakcji diod. Przy przywracaniu trybu fabrycznego część myszy i podkładek wymaga odłączenia i ponownego podłączenia.
+[Profil](core/runtime/src/desk/sync.rs) w `%LOCALAPPDATA%\NGineHub\desk.json` jest wspólny dla uruchomionych integracji. Profile i grupy są w pliku `rgb-studio.json` w tym samym katalogu. Hub przywraca włączony profil przy starcie. SteelNGine i HyperNGine obsługują zgodne urządzenia, w tym strefy jednokolorowe z regulacją jasności. Mikrofon może pozostać ciemny przy wyciszeniu. LogiNGine uruchamia osobno obsługę oświetlenia strefowego zgodnych urządzeń HID++. Włączenie RGB nie uruchamia obsługi kierownicy. Dostępność integracji nie gwarantuje obecności sprzętu ani reakcji diod. Przy przywracaniu trybu fabrycznego część myszy i podkładek wymaga odłączenia i ponownego podłączenia.
 
 </details>
 
 <details>
 <summary><strong>Muzyka i GameSense</strong></summary>
 
-Dla efektów **Do muzyki** wybierz wyjście lub wejście Windows w ustawieniach dowolnego panelu. Domyślne jest systemowe wyjście multimedialne. Wspólny [miernik](core/runtime/src/audio.rs) odczytuje poziom sygnału podczas działania efektu, bez nagrywania próbek i bez przełączania urządzeń Windows.
+Dla efektów **Do muzyki** wybierz wyjście lub wejście Windows w **Ustawienia → Ogólne → Źródło dźwięku dla RGB** albo w **Studiu RGB**, gdy zaznaczony jest efekt muzyczny. Domyślne jest systemowe wyjście multimedialne. Wspólny [miernik](core/runtime/src/audio.rs) odczytuje poziom sygnału podczas działania efektu, bez nagrywania próbek i bez przełączania urządzeń Windows.
 
 Zamknij SteelSeries GG, wybierz **Gra** i zatwierdź efekt przed uruchomieniem gry zgodnej z [GameSense SDK](https://github.com/SteelSeries/gamesense-sdk/blob/master/doc/api/sending-game-events.md). SteelNGine uruchamia lokalny odbiornik HTTP, udostępnia jego adres w `coreProps.json` i przy zatrzymaniu przywraca poprzedni plik, jeśli nadal jest właścicielem wpisu. Przy konflikcie z GG panel pokazuje niedostępność odbiornika.
 
@@ -265,15 +281,19 @@ Wersje na Windows i Linuksa zawierają **OpenRGB 1.1 (8e16de2)**. Wypakuj całą
 
 Każdy kontroler ma tę samą stronę co klawiatura SteelSeries: rysunek, wspólny katalog efektów, malowanie i podgląd na żywo. Przełącznik **Studio RGB → Urządzenia → Dołącz podzespoły PC** decyduje, czy płyta, GPU i RAM biorą udział we wspólnym efekcie.
 
-[Opis działania, sterowniki i ograniczenia](docs/rgb.md) zawiera też informacje o opcjonalnym PawnIO. Sam odczyt nazwy modelu nie potwierdza obsługi jego diod.
+Rozpoznanie płyty głównej i odczyty karty graficznej działają też bez RGB. Jeśli karta Gainward z podmienionym VBIOS przedstawia się jako Palit, możesz zmienić jej nazwę w programie. Odczyt i polecenia dla sprzętu się nie zmieniają. [Opis działania, sterowniki i ograniczenia](docs/rgb.md) zawiera też informacje o opcjonalnym PawnIO. Sam odczyt nazwy modelu nie potwierdza obsługi jego diod.
 
 </details>
 
 ## ScreenNGine i ekrany LCD oraz OLED
 
-W hubie otwórz **Narzędzia → Ekrany**. W samodzielnym programie marki wybierz **Ekrany**. Wskaż wyświetlacz, dodaj widżety w zakładce **Układ** i rozmieść je na podglądzie. Włącz **Używaj ScreenNGine** i kliknij **Zastosuj**, aby wyświetlić wybraną stronę. Aby zakończyć sterowanie, wyłącz przełącznik i ponownie kliknij **Zastosuj**. Bez sprzętu możesz sprawdzić podgląd w przykładowych rozmiarach.
+![Edytor Ekranów z podglądem OLED klawiatury, miniaturami stron i ustawieniami widżetu](docs/images/screens-pl.png)
 
-Każdy ekran ma własny projekt. Na obsługiwanych urządzeniach SteelSeries edytor może wczytać dawne strony OLED z zachowaniem oryginału. Zobacz [obsługiwane modele i ograniczenia](docs/screen-devices.md), [formaty plików i źródła danych](docs/screen-renderer.md) oraz [import OLED i dostęp aplikacji](docs/screen-oled.md). Wysyłanie obrazu na sprzęt wymaga obecnie Windows i obsługiwanego interfejsu USB.
+W hubie otwórz **Narzędzia → Ekrany**. W samodzielnym programie marki przycisk **Ekrany** pojawia się na pasku tytułu po wykryciu wyświetlacza. Wskaż wyświetlacz, dodaj widżety w zakładce **Układ** i rozmieść je na podglądzie. Włącz **Używaj ScreenNGine** i kliknij **Zastosuj**, aby wyświetlić wybraną stronę. Aby zakończyć sterowanie, wyłącz przełącznik i ponownie kliknij **Zastosuj**. Bez sprzętu możesz w hubie sprawdzić podgląd w przykładowych rozmiarach.
+
+Każdy ekran ma własny projekt z maksymalnie 16 stronami. Wśród widżetów są zegary, własny tekst, odtwarzany utwór, stan baterii, odczyty procesora, karty graficznej i pamięci, liczba klatek, zdjęcia, GIF-y i filmy. W zakładce **Wyświetlanie** ustawisz jasność, obrót, powiadomienia, ochronę OLED i wygaszanie przy bezczynności. AJAZZ AK820 Pro zamiast układu na żywo przyjmuje jeden obraz lub GIF. Użyj tam przycisku **Wyślij na ekran**.
+
+Na obsługiwanych urządzeniach SteelSeries edytor może wczytać dawne strony OLED z zachowaniem oryginału. Zobacz [obsługiwane modele i ograniczenia](docs/screen-devices.md), [formaty plików i źródła danych](docs/screen-renderer.md) oraz [import OLED i dostęp aplikacji](docs/screen-oled.md). Wysyłanie obrazu na sprzęt wymaga obecnie Windows i obsługiwanego interfejsu USB.
 
 W Windows zmiana języka Huba aktualizuje wbudowane napisy w podglądzie oraz na obsługiwanych klawiaturach i stacjach bazowych SteelSeries. Dotyczy to m.in. ChatMix, wskaźników czasu, komunikatów o braku muzyki lub obrazu i ostrzeżenia o niskim poziomie baterii. Jeśli zmienisz podpis ręcznie, pozostanie w Twojej wersji. Tytuły utworów, własne wiadomości i obrazy z OLED SDK zachowują oryginalną treść.
 
@@ -281,11 +301,18 @@ W Windows zmiana języka Huba aktualizuje wbudowane napisy w podglądzie oraz na
 
 Możesz sterować balansem z innego urządzenia niż to, na którym słuchasz. Wybierz [źródło sterowania](docs/chatmix-inputs.md) i opcjonalnie drugi, niezależny kontroler. Klawisze głośności zmieniają balans dopiero po włączeniu tej funkcji. [Odzyskiwanie głośności](docs/audio-restore.md) uwzględnia późniejsze ręczne zmiany.
 
-W Windows otwórz **Integracje → AudioNGine** w NGineHub lub uruchom **AudioNGine** przez `audiongine.exe` i włącz **Moduł audio**. Mikser, obróbka mikrofonu, korektor, profile i skróty audio działają w procesie `audiongine-engine.exe`. Po nowej instalacji moduł jest wyłączony. Przy pierwszym uruchomieniu przenosi ustawienia audio z `steelngine.json` do `audiongine.json` obok programu. Hub wznawia pracę modułu tylko wtedy, gdy pozostał włączony. Fizyczne pokrętło ChatMix korzysta ze SteelNGine przy zgodnym sprzęcie SteelSeries. Suwak programowy działa niezależnie.
+W Windows otwórz **Narzędzia → AudioNGine** w NGineHub lub uruchom **AudioNGine** przez `audiongine.exe` i włącz **Moduł audio**. Mikser, obróbka mikrofonu, korektor, profile i skróty audio działają w procesie `audiongine-engine.exe`. Po nowej instalacji moduł jest wyłączony. Przy pierwszym uruchomieniu przenosi ustawienia audio z `steelngine.json` do `audiongine.json` obok programu. Hub wznawia pracę modułu tylko wtedy, gdy pozostał włączony. Fizyczne pokrętło ChatMix korzysta ze SteelNGine przy zgodnym sprzęcie SteelSeries. Suwak programowy działa niezależnie.
 
 1. W **Audio → Miks** wybierz wyjście Windows, na którym słychać grę i rozmowę. Uruchom obie aplikacje i przypisz grę do kanału **Gra**, a komunikator do **Czat**. **Brak** przywraca poziom bazowy i wyłącza aplikację z miksowania.
 2. Wybierz **Suwak** i przesuń balans w stronę gry lub czatu. **Wyśrodkuj** znosi dodatkowe tłumienie. Regulacja działa niezależnie od marki słuchawek. Aplikacje korzystające z jednej [sesji audio Windows](https://learn.microsoft.com/en-us/windows/win32/coreaudio/audio-sessions) mają wspólną głośność.
 3. Wybierz **Pokrętło**, jeśli Twoje słuchawki lub stacja SteelSeries zgłaszają jego położenie.
+
+Zakładki działają z dowolnymi słuchawkami i mikrofonem.
+
+- **Miks** może też ściszać grę, gdy ktoś mówi, i oczyszczać głosy rozmówców przez wirtualny kabel.
+- **Korektor** ma osobne krzywe dla Gry, Czatu i mikrofonu. Wybierz gotowy kształt, wklej krzywą z Equalizer APO lub AutoEq albo pobierz ustawienia z Sonara.
+- **Mikrofon** na żywo usuwa szum, wycina dudnienie, wyrównuje głośność i ma bramkę. Nagraj próbkę, żeby porównać efekt na własnym głosie. **Czysty głos prosto w mikrofonie** przekazuje go do każdego programu. Włączenie wymaga zgody administratora i na kilka sekund przerywa dźwięk w Windows.
+- **Skróty** obejmują mówienie z przytrzymaniem klawisza oraz wyciszanie mikrofonu, Gry i Czatu.
 
 Jeśli sterownik wyjścia ma własny zestaw efektów, opcja **Osobne korektory bez opóźnienia** może być niedostępna. ChatMix nadal działa. Aby korzystać z osobnych korektorów, wybierz inne wyjście w zakładce **Miks** lub użyj dwóch wirtualnych kabli, które wprowadzają niewielkie opóźnienie. W [wiki](https://github.com/matiserv/NGineHub/wiki/Audio-i-ChatMix) znajdziesz też instrukcję przywracania mikrofonu po restarcie usług dźwięku Windows.
 
@@ -295,20 +322,20 @@ Wyłączenie modułu zatrzymuje przetwarzanie i zwalnia skróty audio. Program z
 
 Pierwszeństwo ma aktualny odczyt sterownika, potem Windows. Ostatni znany wynik jest oznaczony jako nieaktualny. 0% jest prawidłowym odczytem. Odczyt Bluetooth LE można włączyć osobno.
 
-Poziom baterii urządzeń widać na górnym pasku okna. W **Ustawienia › Baterie** możesz też:
+W **Ustawienia → Baterie** możesz:
 
 - włączyć ikony obok zegara, osobną dla każdego urządzenia, jako rysunek baterii albo liczbę,
-- zostawić NGineHub w tle po zamknięciu okna i uruchamiać go razem z Windows,
+- pokazać poziom na górnym pasku okna i kliknięciem otwierać stronę urządzenia,
 - ułożyć własne reguły powiadomień: niska lub naładowana bateria, początek i koniec ładowania, podłączenie i odłączenie urządzenia oraz zdarzenia z innych programów. Reguła może też zgasić wspólne RGB albo włączyć zapisany wygląd. Gotowe reguły dodasz jednym kliknięciem.
 
-Powiadomienia i ikony działają, dopóki NGineHub jest uruchomiony. Wentylatorami program nie steruje. Na stronie płyty głównej i karty graficznej pokazuje tylko, czy masz [FanControl](https://getfancontrol.com/).
+Powiadomienia i ikony działają, dopóki NGineHub jest uruchomiony. Żeby działały także po zamknięciu okna, włącz **Działaj w tle po zamknięciu okna** w **Ustawienia → Ogólne**. Wentylatorami program nie steruje. Na stronie płyty głównej i karty graficznej pokazuje tylko, czy masz [FanControl](https://getfancontrol.com/).
 
 ### Przykład reguły dla programu
 
 Po zakończeniu renderowania możesz na chwilę zmienić kolor biurka.
 
-1. We **Wspólnym RGB** przygotuj efekt i w karcie **Zapisane wyglądy** zapisz go pod nazwą `Gotowe`.
-2. W **Ustawienia → Baterie → Powiadomienia** dodaj regułę **Zdarzenie z innego programu**. Wpisz `render_done`, wybierz wygląd `Gotowe` i czas działania.
+1. W **Studiu RGB** przygotuj efekt i w karcie **Zapisane wyglądy** zapisz go pod nazwą `Gotowe`.
+2. W **Ustawienia → Baterie → Powiadomienia** wybierz **Dodaj własną** i w polu **Kiedy** ustaw **Zdarzenie z innego programu**. Wpisz `render_done`, wybierz wygląd `Gotowe` i czas działania.
 3. W **Ustawienia → Programy** włącz lokalne API. Daj wybranemu programowi dostęp **Odczyt i sterowanie**. Jeśli działa na tym samym komputerze, pozostaw dostęp z sieci domowej wyłączony.
 4. Wyślij `render_done` przez [klienta w Pythonie](sdk/hub-api/hub.py) lub [`POST /v1/events`](docs/api.md). Reguła zareaguje tylko wtedy, gdy hub działa, a nazwy zdarzeń się zgadzają.
 
@@ -333,8 +360,8 @@ Przykłady OLED i Game RGB możesz sprawdzić bez sprzętu w Pythonie 3.11 lub n
 
 Integracja działa jako osobny proces. Wykrywa sprzęt i obsługuje polecenia. Hub rysuje kontrolki obok wbudowanych urządzeń, a podczas synchronizacji wysyła kolory diod. [Sample Light](sdk/sample-light/Provider.cs) możesz skompilować i przetestować poleceniem `.\sdk\test.ps1` bez budowania huba.
 
-1. W **Integracjach zewnętrznych** otwórz folder integracji. Skopiuj do niego katalog dostawcy z plikami `integration.json` i `provider.exe`. Odśwież listę.
-2. Przed włączeniem sprawdź źródło programu. Integracja działa z Twoimi uprawnieniami w Windows. Zmiana manifestu lub pliku EXE wymaga ponownej zgody.
+1. Otwórz **Integracje → Integracje zewnętrzne** i kliknij **Otwórz folder integracji**. Skopiuj do niego katalog dostawcy z plikiem `integration.json` oraz `provider.exe`. [Paczka bez programu](sdk/README.md#device-package) nie potrzebuje pliku EXE. Odśwież listę.
+2. Przed włączeniem sprawdź źródło programu. Integracja działa z Twoimi uprawnieniami w Windows. Zmiana manifestu, pliku EXE lub rysunków wymaga ponownej zgody.
 3. Aby zatrzymać proces, wyłącz integrację i odśwież listę.
 
 </details>
@@ -356,7 +383,7 @@ Tryb `stream` utrzymuje połączenie JSON Lines. [Przykład w Pythonie](examples
 </details>
 
 <details>
-<summary><strong>Wbudowana integracja w Rust i GPUI</strong></summary>
+<summary><strong>Wbudowana integracja w Rust</strong></summary>
 
 - [Rdzeń](core/runtime/src/lib.rs) zawiera m.in. kolory, geometrię urządzeń, efekty, czas, IPC, obsługę OpenRGB i model OLED. [Renderer OLED](core/oled/src/lib.rs) jest oddzielną biblioteką, dzięki czemu integracje bez wyświetlacza mogą go pominąć.
 - [Wspólny interfejs](core/ui/src/host.rs) tworzy okno, obsługuje nawigację, wybór języka i pojedynczą instancję. [Kontrolki](core/ui/src/widgets.rs), ikony, edytor pól, połączenie z silnikiem oraz [panel sprzętu](core/ui/src/hardware.rs) są współdzielone.
@@ -365,17 +392,17 @@ Tryb `stream` utrzymuje połączenie JSON Lines. [Przykład w Pythonie](examples
 
 **Dodanie integracji do repozytorium**
 
-[Wspólna strona urządzenia, światła i własne grafiki modeli](docs/integrations.md) opisuje, co daje NGineHub, a co podaje marka.
+Najpierw przeczytaj [umowę dla integracji](docs/integrations.md) i [opis architektury UI](docs/ui-architecture.md). Integracja dostarcza dane i składa stronę ze wspólnych komponentów. Nie może zależeć od GPUI ani rysować własnych widoków. Brakujący komponent dodaj do core. Tę zasadę sprawdza `python scripts/check_ui_architecture.py`.
 
 Utwórz bibliotekę Rust w `integrations/<id>`. Dodaj pakiet do workspace oraz do `hub/Cargo.toml`. Biblioteka eksportuje `pub const INTEGRATION: ngine_ui::Integration`. Podaj unikalny identyfikator, metadane, ikonę i kolor.
 
-1. W `devices` wymień obsługiwane kategorie. Funkcja `detect` otrzymuje [HardwareSnapshot](core/runtime/src/adapters.rs) z listą USB, kartami DXGI i identyfikacją płyty. Jedną migawkę współdzielą wszystkie integracje podczas skanowania. Zwróć `DetectedDevice` dla każdego rozpoznanego egzemplarza. Do `instance` wpisz klucz połączenia, do `shared_rgb` informację, czy sprzęt może uczestniczyć w synchronizacji.
+1. W `devices` wymień obsługiwane kategorie. Funkcja `detect` otrzymuje [HardwareSnapshot](core/runtime/src/adapters.rs) z listą USB, kartami DXGI i identyfikacją płyty. Jedną migawkę współdzielą wszystkie integracje podczas skanowania. Zwróć `DetectedDevice` dla każdego rozpoznanego egzemplarza. Do `instance` wpisz klucz połączenia, do `shared_rgb` informację, czy sprzęt może uczestniczyć w synchronizacji. Obsługiwane modele podaj w `catalogue`.
 2. [API HID](core/runtime/src/hid.rs) udostępnia ścieżki, kolekcje, zdarzenia podłączania i odłączania, otwieranie połączenia oraz wysyłanie raportów. `usb_instance_for_hid` przechodzi od interfejsu do fizycznego rodzica USB przez [drzewo urządzeń Windows](https://learn.microsoft.com/en-us/windows/win32/api/cfgmgr32/nf-cfgmgr32-cm_get_parent). Identyfikator wywodzi się z [identyfikatora instancji](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/device-instance-ids). Do profilu trafia skrót. Integracja dobiera kolekcję, implementuje protokół i dekoduje odpowiedzi. Przy rozłączeniu unieważnij kolejkę poleceń powiązaną z danym połączeniem.
-3. Funkcja `mount` zwraca `gpui::AnyView`. Odczytaj `ngine_ui::selected_device(cx)` przy otwieraniu widoku kategorii. Korzystaj z `device_page` albo `panel_layout`, `sidebar` i `panel_page` z [biblioteki GUI](core/ui/src/widgets.rs). Pole `settings` dodaje ustawienia wspólne dla marki. Pole `startup` opisuje wpis autostartu, a `background` uruchamia obsługę w procesie huba. Operacje sprzętowe wykonuj poza wątkiem GPUI. Przy osobnym silniku użyj [wspólnego połączenia](core/ui/src/link.rs).
+3. Funkcja `mount` zwraca `PanelView`. Otwórz wspólną stronę przez `device_panel::mount`, `mount_with` lub `mount_from` i podaj urządzenia, `Connection`, światła oraz wpisy `Editor`. Pole `settings` dodaje ustawienia wspólne dla marki. Pole `startup` opisuje wpis autostartu, a `background` uruchamia obsługę w procesie huba. Operacje sprzętowe wykonuj poza wątkiem interfejsu. Przy osobnym silniku użyj [wspólnego połączenia](core/ui/src/link.rs).
 4. W `rgb` wybierz silnik, obsługę osadzoną albo kontroler OpenRGB. Przed pobraniem klatki sprawdź udział urządzenia przez `SyncClock::frame_if` i `Layout::includes`. Jeśli jedna klatka obsługuje więcej urządzeń, sprawdzaj widoczność każdego przed wysłaniem. Korzystaj z `SyncFrame::instance_color` lub `SyncFrame::instance_point` z tym samym kluczem co w `detect`, aby zachować pozycję urządzenia na mapie.
 5. Domyślnie ustaw `game_events: false`. Dostawca zdarzeń gry udostępnia przez `ngine_core::game::publish` poziom 0–1 z krótkim czasem ważności lub sygnał braku danych. Obecnym dostawcą jest SteelNGine. Odbiorcy korzystają z `SyncFrame` tak jak przy innych efektach. Obsługa protokołu gry pozostaje w integracji.
 
-Najmniejszym przykładem jest [GigaNGine](integrations/gigabyte/src/lib.rs). Wariant z własnym widokiem pokazuje [SteelNGine](integrations/steel/panel/src/lib.rs). Dodaj wpis do `INTEGRATIONS` w hubie oraz nazwę pliku do skryptu pakowania i NSIS. Własne okno marki to `src/bin/<id>.rs` i nazwa w [launchers](launchers/build.rs). Ten mały program, około 0,5 MB, uruchamia `nginehub.exe --only <id>`, więc interfejs jest zainstalowany tylko raz.
+Najmniejszym przykładem jest [GigaNGine](integrations/gigabyte/src/lib.rs). Wariant z własnym silnikiem i dodatkowymi zakładkami pokazuje [SteelNGine](integrations/steel/panel/src/lib.rs). Dodaj wpis do `INTEGRATIONS` w hubie oraz nazwę pliku do skryptu pakowania i NSIS. Własne okno marki to `launchers/src/bin/<nazwa>.rs` oraz identyfikator z nazwą w [launchers/build.rs](launchers/build.rs). Na przykład `nubingine.rs` otwiera identyfikator `nubi`. Ten mały program, około 0,5 MB, uruchamia `nginehub.exe --only <id>`, więc interfejs jest zainstalowany tylko raz.
 
 **Tłumaczenia**
 
@@ -393,18 +420,22 @@ W Windows wymagane są Rust stable MSVC x64, Visual Studio Build Tools z C++ i W
 
 ```powershell
 cargo fmt --all -- --check
+python -B scripts/check_ui_architecture.py
+cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
+python -B -m unittest discover -s examples
+python -B -m unittest discover -s scripts
+python -B -m unittest discover -s sdk/hub-api
 python -B -m unittest discover -s sdk/oled
 python -B -m unittest discover -s sdk/game-rgb
-python -B -m unittest discover -s sdk/hub-api
-python -B -m unittest discover -s scripts
 cargo test --workspace --locked --lib python_demo_server -- --ignored
 .\scripts\test-languages.ps1
-cargo build --workspace --release --locked
-.\scripts\build-windows.ps1 -SkipBuild
+.\scripts\build-windows.ps1
 ```
 
-Buduj cały workspace, żeby aplikacja znalazła silniki i biblioteki obok swojego pliku EXE. Testy oznaczone `ignore` obejmują m.in. oddzielnie dostarczane próbki i komponenty. Uruchamiaj je pojedynczo zgodnie z opisem. Weryfikacja identyfikatorów i pakietów nie zastępuje testu danego modelu oraz wersji firmware.
+`build-windows.ps1` buduje workspace trzy razy, żeby utrwalić sumy kontrolne składników audio, a potem zapisuje paczki w `dist`. Przy pierwszym uruchomieniu pobiera OpenRGB, a `-Offline` korzysta z zapisanej kopii. `-SkipBuild` tylko pakuje ponownie wynik wcześniejszego pełnego uruchomienia.
+
+Do codziennej pracy wystarczy `cargo build --workspace --release --locked`. Buduj cały workspace, żeby aplikacja znalazła silniki i biblioteki obok swojego pliku EXE. Taka wersja nie zainstaluje systemowego efektu audio. Testy oznaczone `ignore` obejmują m.in. oddzielnie dostarczane próbki i komponenty. Uruchamiaj je pojedynczo zgodnie z opisem. Weryfikacja identyfikatorów i pakietów nie zastępuje testu danego modelu oraz wersji firmware.
 
 <details>
 <summary><strong>Jak odtworzyć podgląd ze zrzutów i przygotować wydanie</strong></summary>
@@ -413,7 +444,7 @@ Polecenie `cargo run --locked -p nginehub --example preview -- --device --mouse`
 
 Uruchom `cargo run --locked -p nginehub --example preview -- --twins`. Program otworzy osobny profil z dwiema symulowanymi myszami. Wybierz **Studio RGB → Układ 2D** i umieść je po obu stronach klawiatury. Ukryj jedną mysz i zapisz układ. Po **F5** w **Studio RGB** tylko druga powinna być na liście uczestników. Wariant `--panels` w kompilacji debug udostępnia przykładową klawiaturę i mikser bez połączenia z silnikiem.
 
-[Proces wydawniczy](.github/workflows/windows.yml) testuje wersję dla Windows, a dla tagów wydania uruchamia również [budowanie dla Linuksa](.github/workflows/linux.yml). Nowy tag `vX.Y.Z` w `matiserv/NGineHub` zgodny z wersją workspace uruchamia publikację instalatora i wersji przenośnej dla Windows, archiwów linuksowych, paczek SDK i `SHA256SUMS.txt` wraz z poświadczeniami GitHub. Kompilacje gałęzi trafiają tylko do artefaktów zadania.
+[Proces wydawniczy](.github/workflows/windows.yml) testuje wersję dla Windows, a dla tagów wydania uruchamia również [budowanie dla Linuksa](.github/workflows/linux.yml). Nowy tag `vX.Y.Z` w `matiserv/NGineHub` zgodny z wersją workspace uruchamia publikację instalatora i wersji przenośnej dla Windows, archiwów linuksowych, paczek SDK i `SHA256SUMS.txt` wraz z poświadczeniami GitHub. Wydanie wymaga też pliku `docs/releases/vX.Y.Z.md` z `# NGineHub vX.Y.Z` w pierwszym wierszu. Kompilacje gałęzi trafiają tylko do artefaktów zadania.
 
 </details>
 

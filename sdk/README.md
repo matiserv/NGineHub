@@ -10,11 +10,11 @@ If your hardware uses a protocol the hub already knows, or if you only want to r
 
 ## License
 
-This SDK, along with the Sample Light example, is available under the [MIT license](LICENSE). You can use the example in your own project, including commercial ones. When distributing copies or significant parts, include the license text with a copyright notice.
+This SDK, along with the Sample Light, Sample Mouse and Sample Device examples, is available under the [MIT license](LICENSE). You can use the examples in your own project, including commercial ones. When distributing copies or significant parts, include the license text with a copyright notice.
 
 ## Run the examples without the hub
 
-There are two examples: [Sample Light](sample-light/Provider.cs) for v1 and [Sample Mouse](sample-mouse/Provider.cs) for v2.
+There are two examples with a program: [Sample Light](sample-light/Provider.cs) for v1 and [Sample Mouse](sample-mouse/Provider.cs) for v2. [Sample Device](sample-device/integration.json) is a [package without one](#device-package).
 
 [Sample Light](sample-light/Provider.cs) simulates a mouse pad with eight LEDs. It does not open any devices. It requires the `csc.exe` compiler with .NET Framework 4 and the `System.Web.Extensions` system library. Scripts do not download dependencies.
 
@@ -24,7 +24,7 @@ Unzip `NGineHub-Integration-SDK.zip` to an empty directory. Open PowerShell in t
 .\sdk\test.ps1
 ```
 
-[Test](test.ps1) compiles an example, runs it in the package directory, and acts as a hub. It checks the scan, four languages, setting changes, erroneous requests, the last RGB frame, setting restoration, and process termination. To compile both examples without running tests, use `.\sdk\build.ps1`. Scripts save the result to `target\sdk\`. Neither script installs the integration.
+[Test](test.ps1) compiles both examples, runs Sample Light in its package directory, and acts as a hub. It checks the scan, four languages, setting changes, erroneous requests, the last RGB frame, setting restoration, and process termination. To compile both examples without running tests, use `.\sdk\build.ps1`. Scripts save the result to `target\sdk\`. Neither script installs the integration.
 
 You can also send commands to a single provider process.
 
@@ -47,7 +47,7 @@ In the second scan, the **State** field shows eight colors in the `#RRGGBB` form
 1. Select a stable package identifier, e.g., `sample-light`. Every identifier in the API must be 1 to 48 characters, start with a lowercase ASCII letter, and contain only `a-z`, `0-9`, and `-`. The pattern is `^[a-z][a-z0-9-]{0,47}$`.
 2. Create a directory with the same name. Place [integration.json](sample-light/integration.json) in UTF-8 with exactly four fields (and `artwork` in v2) and your own `provider.exe`. For interpreted languages, provide a Windows executable with the necessary environment. The hub runs the EXE directly **without arguments**, with the package directory as the working directory.
 3. Copy the directory to `%LOCALAPPDATA%\NGineHub\integrations\`. The hub recognizes up to 32 packages. The manifest may take up to 64 KiB, and the EXE up to 128 MiB. Use plain files and directories without symbolic links.
-4. Refresh the hub and enable the package in **External Integrations**. Approve only the apps you trust. If you change the EXE or manifest, the hub requires re-enabling. Before updating or removing the package, disable it in the hub.
+4. Refresh the hub and enable the package in **Integrations → External integrations**. Approve only the apps you trust. If you change the EXE or manifest, the hub requires re-enabling. Before updating or removing the package, disable it in the hub.
 
 The app runs with user permissions, including file and network access. A Job Object is used to terminate the process and its helpers along with the hub. It does not restrict system access. Approval covers the hashes of the manifest, the main EXE and the artwork. Independently verify additional libraries and remaining files from the provider.
 
@@ -176,14 +176,15 @@ Provide values and ranges. The hub supplies setting names, ordering, tabs and tr
 
 | Tab | Setting names |
 |---|---|
-| Sensitivity | `active_dpi_stage`, `dpi_stage_count`, `dpi_stage:N`, `dpi_stage_vertical:N`, `dpi_stage_colour:N`, `lift_off`, `angle_snapping` |
-| Response | `polling_rate`, `debounce`, `actuation_point`, `rapid_trigger`, `rapid_trigger_press`, `rapid_trigger_release`, `top_dead_zone`, `bottom_dead_zone`, `stability_mode`, `auto_calibration` |
+| Sensitivity, or Mouse settings for a mouse | `active_dpi_stage`, `dpi_stage_count`, `dpi_stage:N`, `dpi_stage_vertical:N`, `dpi_stage_colour:N`, `lift_off`, `angle_snapping` |
+| Response, or Mouse settings for a mouse | `polling_rate`, `debounce`, `actuation_point`, `rapid_trigger`, `rapid_trigger_press`, `rapid_trigger_release`, `top_dead_zone`, `bottom_dead_zone`, `stability_mode`, `auto_calibration` |
 | Lighting | `effect`, `brightness`, `idle_brightness`, `speed`, `direction`, `random_colour`, `colour:N`, `zone_colour:ZONE`, `reactive_colour`, `power_on_effect` |
-| Game Mode | `game_mode`, `lock_windows_key`, `lock_alt_tab`, `lock_alt_f4`, `snap_tap:left_right`, `snap_tap:forward_back` |
-| Keys | `key:HID_CODE`, `fn_key:HID_CODE` |
-| Buttons | `button:BUTTON`, `button_modifiers:BUTTON`, `wheel_mode`, `wheel_acceleration`, `smart_wheel` |
-| Audio | `volume`, `high_gain`, `sidetone`, `noise_cancelling`, `noise_cancelling_level`, `ambient_volume`, `volume_limiter`, `surround`, `game_chat_balance`, `microphone_volume`, `microphone_mute`, `polar_pattern`, `high_pass_filter`, `microphone_noise_reduction`, `microphone_gate`, `microphone_levelling`, `line_output`, `stream_level:computer`, `stream_level:line_input`, `stream_level:microphone`, `bluetooth_at_start`, `bluetooth_calls`, `voice_prompts`, `wear_detection` |
-| Equalizer | `equaliser_preset`, `equaliser_band:HZ` |
+| Game mode | `game_mode`, `lock_windows_key`, `lock_alt_tab`, `lock_alt_f4`, `snap_tap:left_right`, `snap_tap:forward_back` |
+| Keys | `key:HID_CODE` |
+| Fn layer | `fn_key:HID_CODE` |
+| Buttons and wheel | `button:BUTTON`, `button_modifiers:BUTTON`, `wheel_mode`, `wheel_acceleration`, `smart_wheel` |
+| Sound | `volume`, `high_gain`, `sidetone`, `noise_cancelling`, `noise_cancelling_level`, `ambient_volume`, `volume_limiter`, `surround`, `game_chat_balance`, `microphone_volume`, `microphone_mute`, `polar_pattern`, `high_pass_filter`, `microphone_noise_reduction`, `microphone_gate`, `microphone_levelling`, `line_output`, `stream_level:computer`, `stream_level:line_input`, `stream_level:microphone`, `bluetooth_at_start`, `bluetooth_calls`, `voice_prompts`, `wear_detection` |
+| Equalizer, under AudioNGine in the hub | `equaliser_preset`, `equaliser_band:HZ` |
 | Screen | `screen_brightness`, `screen_timeout` |
 | Power | `microphone_light`, `transmitter_light`, `radio_mode`, `lighting_timeout`, `sleep_time`, `low_battery_warning` |
 

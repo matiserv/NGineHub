@@ -1,10 +1,10 @@
 # SteelNGine — overview and verification
 
-The [integration catalog](../integrations/steel/README.md#devices) includes 179 names: 56 headsets, 71 mice, 37 keyboards, 11 mouse pads, 2 microphones, and 2 speaker sets. Separate receivers, wired versions, and hardware revisions may have different USB identifiers. The original project reported hardware tests with Arctis Nova Pro Wireless, Rival 5 and Apex 7 TKL. No commands were sent to the devices during this review.
+The [integration catalog](../integrations/steel/README.md#devices) includes 179 entries with 178 distinct names: 56 headsets, 71 mice, 37 keyboards, 11 mouse pads, 2 microphones, and 2 speaker sets. Separate receivers, wired versions, and hardware revisions may have different USB identifiers. The original project reported hardware tests with Arctis Nova Pro Wireless, Rival 5 and Apex 7 TKL. No commands were sent to the devices during this review.
 
 ## Device settings
 
-Mouse, keyboard, headset, mouse pad, microphone and speaker controls use the shared device panel. Open **Tools → Screens** for [OLED projects](screen-oled.md), **Audio** for the mixer, software equalizer and microphone, or **Macros** for input sequences.
+Mouse, keyboard, headset, mouse pad, microphone and speaker controls use the shared device panel. Open **Tools → Screens** for [OLED projects](screen-oled.md), **Tools → AudioNGine** for the mixer, software equalizer and microphone, or **Macros** for input sequences.
 
 - The HID handle belongs to the engine. The panel sends it a query for one instance, indicated by a USB identifier, and the engine returns it to the thread holding the device. A second unit of the same model gets its own short-lived connection.
 - Writing occurs only upon clicking. Timers that saved station and headset settings after two seconds have been removed. Nothing is sent without changes.
@@ -45,6 +45,7 @@ Settings on the following models last until power is disconnected — Apex Pro T
 
 - Actuation point and Rapid Trigger use the [steelmc](https://github.com/milescoviello/steelmc) (MIT) tables, separate for each model. The dependency is not linear, so the app does not calculate anything between values.
 - In Apex Pro, Pro TKL, and Pro Gen 3, Rapid Tap pairs set elsewhere remain in place. In other models, there is one switch that uses pairs saved on the keyboard, factory default A and D.
+- Wired Apex Pro TKL 2023 (`1628`) and Gen 3 (`1642`) work differently. They take values for individual keys from a profile preview. See [SteelNGine and Apex Pro TKL](steel-keys.md) (in Polish).
 
 ### Nova Pro Stations
 

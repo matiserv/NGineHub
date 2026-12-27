@@ -76,7 +76,7 @@ while the engine is down cannot be distinguished from an unchanged mute.
 Old journals contained only an executable name and a base volume. Those
 entries survive under `legacy` when the journal is next saved. They lack the
 output and last applied value needed to authorise automatic restoration.
-The Mix page shows the original levels. Select an output, run one instance
+The **Mixer** page shows the original levels. Select an output, run one instance
 of the application, then restore its level or explicitly keep the current
 setting. Mixing pauses for this operation. An unreadable session list, two
 matching names or a changed output cancels restoration. A truncated file
@@ -85,12 +85,17 @@ start again. A readable, unsupported format stays untouched.
 
 Unmatched session records expire 30 days after the last observation. Older
 records without timestamps get this full interval on first use. While the
-mixer runs the Mix page groups missing sessions by output. If a device returns
+mixer runs the **Mixer** page groups missing sessions by output. If a device returns
 after expiry, check its Windows mixer manually. After an unexpected shutdown
 AudioNGine leaves the microphone muted and flags it for review. Unmute in
 Windows only when it is safe to do so.
 
 ## Removing NGineHub
+
+Turn off **Separate EQs without added latency** and **Clean audio directly on the mic**
+in AudioNGine first. The uninstaller does not remove these system effects. If one is
+still installed, it asks whether to continue, with **No** as the default answer. A silent
+uninstall stops with exit code 2.
 
 After ordinary shutdown, the uninstaller runs
 `audiongine-engine.exe --audio-restore-before-uninstall`. It waits up to

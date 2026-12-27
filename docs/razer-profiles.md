@@ -1,6 +1,6 @@
 # RazeNGine profiles, buttons and macros
 
-Select **Detected devices → Mouse** or **Keyboard**, then the specific Razer instance. You can find this same editor in **Integrations → RazeNGine** and in the standalone `razengine.exe`. If you do not have hardware connected, you can prepare a profile in the integration tab and export it to a file.
+Pick your Razer mouse or keyboard under **Devices** in the sidebar and open **Assignments → Profiles and buttons**. You can find this same editor in **Integrations → RazeNGine** and in the standalone `razengine.exe`. If you do not have hardware connected, you can prepare a profile in the integration tab and export it to a file.
 
 ## Your first assignment
 
@@ -13,11 +13,11 @@ Select **Detected devices → Mouse** or **Keyboard**, then the specific Razer i
 | Mode | What happens on press | Two identical mice |
 | --- | --- | --- |
 | Add action | The original function remains. The hub also executes the selected action. | Separate assignments for each instance recognized by Windows. |
-| Replace input | The hub intercepts the assigned input and executes the selected action. You can also select **Block**. | The mode covers all mice in Windows. You can enable only one set of assignments for this device class. |
+| Replace button (mouse) or Replace key (keyboard) | The hub intercepts the assigned input and executes the selected action. You can also select **Block**. | The mode covers all mice in Windows. You can enable only one set of assignments for this device class. |
 
 The same rules apply to keyboards. If a two-mouse conflict occurs after reconnecting the hardware, select **Add action** for both or disable assignments for one of them. The keyboard can continue to function. The left mouse button is protected, and F12 is reserved for pausing assignments.
 
-[Mouse view](images/razer-mouse-pl.png) · [Side keypad](images/razer-keypad-pl.png) · [Keyboard view](images/razer-keyboard-pl.png) · [Macro editor](images/razer-macro-pl.png)
+[Mouse view](images/razer-mouse-en.png) · [Side keypad](images/razer-keypad-en.png) · [Keyboard view](images/razer-keyboard-en.png) · [Macro editor](images/razer-macro-en.png)
 
 ## Import examples
 

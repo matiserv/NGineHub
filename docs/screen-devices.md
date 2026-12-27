@@ -2,14 +2,14 @@
 
 ## Set up a display
 
-1. In NGineHub open **Tools → Screens**. In Polish the path is **Narzędzia → Ekrany**. In a standalone brand window use **Screens**. A supported device also has a shortcut to its own display or display list.
-2. Select the physical screen. Check its name, size and short identifier when several devices look alike. Each surface has a separate project. Without hardware, the editor offers sample sizes for preview only.
+1. In NGineHub open **Tools → Screens**. In Polish the path is **Narzędzia → Ekrany**. In a standalone brand window **Screens** appears in the title bar once a display is detected. A supported device also has a shortcut to its own display or display list.
+2. Select the physical screen. Check its name, size and short identifier when several devices look alike. Each surface has a separate project. Without hardware, the editor in the hub offers sample sizes for preview only.
 3. Under **Layout**, add a widget, drag it or move it with the arrow keys. Hold **Shift** for larger steps. **Delete** removes the selection and **Ctrl+Z** undoes an edit. Choose the active page from its thumbnail. Use **Display settings** for brightness, rotation, notifications, pixel shifting and idle blanking where available.
 4. Turn on **Use ScreenNGine** and select **Apply**. Applying with the switch off saves the project and stops its output. The table below describes the fallback for each model.
 
 Output on these devices currently requires Windows. If you unplug a display, the editor keeps its preview and blocks saving until you reconnect it. If another window has changed the saved project, **Reload saved** discards your draft and opens that version. A read error blocks saving to protect the existing file. A temporary session SDK layout takes priority while its lease is valid. Releasing it restores the saved selection.
 
-The table lists the Logitech and Corsair adapters. See also [SteelSeries OLED](screen-oled.md) and [Razer Switchblade](razer-coverage.md) for the main panel and ten key displays on supported Razer models. **No physical screen was used for verification.** The limits below are NGineHub scheduling ceilings. Actual rates depend on rendering and USB transfer time.
+The table lists the Logitech and Corsair adapters. See also [SteelSeries OLED](screen-oled.md) and [Razer Switchblade](razer-coverage.md) for the main panel and ten key displays on supported Razer models. The [AJAZZ AK820 Pro](#ajazz-ak820-pro) takes single uploads. **No physical screen was used for verification.** The limits below are NGineHub scheduling ceilings. Actual rates depend on rendering and USB transfer time.
 
 | Device | USB VID:PID | Image and transport | Editor limit | When disabled |
 | --- | --- | --- | --- | --- |
@@ -20,6 +20,10 @@ The table lists the Logitech and Corsair adapters. See also [SteelSeries OLED](s
 | Logitech G19/G19s | `046D:C229` | 320 × 240 RGB565, existing WinUSB | 20 fps | Blank, then close the interface |
 | Corsair iCUE LINK AIO LCD | `1B1C:0C4E` | 480 × 480 round color, JPEG over HID | 10 fps | LINK selection when active, otherwise request the hardware display |
 | Corsair iCUE LINK XD5 RGB ELITE LCD | `1B1C:0C43` | 480 × 480 round color, JPEG over HID | 10 fps | Same |
+
+## AJAZZ AK820 Pro
+
+On its cable (`0C45:8009` or `0C45:800A`) the AK820 Pro has a 128 × 128 display that stores what you send. It does not take a live layout, so **Use ScreenNGine** is not available. Prepare a layout with a picture or one GIF, select **Apply** to save it and then **Send to screen**. An animation can have up to 140 frames. **Set time and show device clock** sets the keyboard's own clock. See [how the transfer works](v0.4.3.md#ajazz).
 
 ## Communication and release
 

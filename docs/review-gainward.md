@@ -8,7 +8,7 @@ The manufacturer displayed based on this field originates from data reported by 
 
 ## RTX 5070 Ti with another manufacturer's BIOS
 
-For the NVIDIA board `10DE:2C05` and subsystem `1569:F320`, the panel displays the **Gainward / Palit** group and the **Palit GameRock** BIOS profile. If the card bears a Gainward label, select **Mark as Gainward** in the **Label** tab. The label depends on the PCI address and does not change the driver's operation. The subsystem `1569:F320` also appears in the RTX 5080, so the integration checks both identifiers in the [OpenRGB PCI table 1.1](https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/release_1.1/pci_ids/pci_ids.h).
+For the NVIDIA board `10DE:2C05` and subsystem `1569:F320`, the panel displays the **Gainward / Palit** group and the **Palit GameRock** BIOS profile. If the card bears a Gainward label, select **Label as Gainward** in the **Label** tab. The label depends on the PCI address and does not change the driver's operation. The subsystem `1569:F320` also appears in the RTX 5080, so the integration checks both identifiers in the [OpenRGB PCI table 1.1](https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/release_1.1/pci_ids/pci_ids.h).
 
 [OpenRGB Detector 1.1](https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/release_1.1/Controllers/PalitGPUController/PalitGPUControllerDetect.cpp) searches for this variant under the name `Palit GeForce RTX 5070 Ti GameRock`. It uses the [NVIDIA Windows interface](https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/release_1.1/i2c_smbus/Windows/i2c_smbus_nvapi.cpp) and additionally checks the controller response. Therefore, functional telemetry and matching PCI IDs do not guarantee lighting control. Effects appear on the card page only when the server reports its controller.
 

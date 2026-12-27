@@ -25,15 +25,17 @@ For CPU, GPU, VRAM and RAM traces, a single reading is displayed as a number. Th
 
 | Widget | Windows | Linux |
 | --- | --- | --- |
-| Clock and date | Local system time | Local system time |
+| Clocks (digital, analogue, binary) and date | Local system time | Local system time |
 | Text | Windows fonts with a bitmap fallback | Installed system font with a bitmap fallback |
 | CPU and RAM load | Differences between system CPU time samples and current physical memory usage | `/proc/stat` and `MemAvailable` in `/proc/meminfo` |
 | CPU temperature | Supported package or die labels from [HWiNFO shared memory](https://www.hwinfo.com/forum/threads/shared-memory-interface-v2-extension-to-support-utf-8-strings.8462/), with a fallback to CPU package and Tctl/Tdie readings published locally over WMI by LibreHardwareMonitor or OpenHardwareMonitor | Recognized `hwmon` CPU temperature input |
 | GPU load and temperature | HWiNFO or the NVIDIA driver’s [NVML](https://docs.nvidia.com/deploy/nvml-api/) on its first adapter | Where available, the graphics driver's temperature input and `gpu_busy_percent` |
 | GPU memory usage (VRAM) | NVIDIA memory usage when available from NVML | No built-in provider |
 | FPS | The foreground process's recent frame sample from [RivaTuner Statistics Server](https://github.com/spencerhakim/RTSSSharedMemoryNET/blob/master/RTSSSharedMemoryNET/RTSSSharedMemory.h) or a selected CSV file | Selected CSV file |
-| Current track | [Windows media session](https://learn.microsoft.com/en-us/uwp/api/windows.media.control.globalsystemmediatransportcontrolssessionmanager) in the playing state | [playerctl](https://man.archlinux.org/man/playerctl.1) at `/usr/bin/playerctl`, with a playing MPRIS source |
+| Current track, artist, time and progress | [Windows media session](https://learn.microsoft.com/en-us/uwp/api/windows.media.control.globalsystemmediatransportcontrolssessionmanager) in the playing state | [playerctl](https://man.archlinux.org/man/playerctl.1) at `/usr/bin/playerctl`, with a playing MPRIS source |
 | RGB | A live lighting key if provided, then the active shared strip effect, then the widget colour | Same priority |
+
+Other widgets need no data source: gradient, aurora, animated scenes, symbols, frames and lines. Gauges, rings, bars, graphs and a sound spectrum use the readings above.
 
 An em dash means a reading is missing. An ellipsis in a numeric widget marks a previous reading that is no longer current. CPU load needs a second sample. The renderer requests telemetry in the background only while a widget needs it. HWiNFO and RTSS are optional external providers. The app reads their existing shared memory, without starting either program or changing sensor, fan or game settings. HWiNFO shared memory must be enabled in HWiNFO for those readings. RTSS data requires the foreground application to have an active RTSS frame counter.
 

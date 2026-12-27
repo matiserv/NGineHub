@@ -20,7 +20,7 @@ CorsNGine drives the System Hub (`1B1C:0C3F`) and the AIO (`1B1C:0C4E`) or XD5 (
 | XD5 ELITE, XD6 ELITE | 0C/00, 19/00 | 22 each |
 | 9000D RGB AIRFLOW, 5000T RGB | 05/01, 05/02 | 22, 160 |
 
-With an LCD cap, the AIO exposes 16 visible LEDs. The wire frame keeps the four covered positions black. The internal XD5 LCD entry (0E/00) adds no second ring. XG3 HYBRID (0A/00) occupies a slot with zero LED addresses. Unsupported combinations, including adapters with configurable lengths, stop RGB on that hub. Guessing their length would shift all later colours. The LINK tab identifies the unknown type, variant and position.
+With an LCD cap, the AIO exposes 16 visible LEDs. The wire frame keeps the four covered positions black. The internal XD5 LCD entry (0E/00) adds no second ring. XG3 HYBRID (0A/00) and ORIGIN OA (14/00) occupy a slot with zero LED addresses. Unsupported combinations, including adapters with configurable lengths, stop RGB on that hub. Guessing their length would shift all later colours. The LINK tab identifies the unknown type, variant and position.
 
 The [Corsair firmware 2.4 notes](https://www.corsair.com/ca/en/explorer/diy-builder/blogs/addressing-over-current-protection-issues-expanding-the-icue-link-system-hub-to-24-devices/) describe the move from 7 to 12 devices per port. The driver accepts up to 14 slots before 2.4 and 24 from 2.4. Both channels use the stricter of the slot and LED limits. Each slot beyond seven on the busiest port subtracts ten percentage points down to 10%. A port with 239–340 addresses caps both at 66%, 341–442 at 33%, and more at 10%. Firmware may reduce brightness further.
 

@@ -36,7 +36,7 @@ The HID usage page determines the protocol. Windows provides report lengths.
 
 The color has 16 bits: five red, six green, and five blue, least significant byte first. The grid has 6 rows and 21 columns. State `66` means rejection.
 
-The app only knows these commands. None write to the keyboard's memory, which the test ensures.
+The app only knows these Feature commands. They read data or change working memory, and a test guards the list. On supported ARM firmware, **Apply** also sends separate profile messages `11`, `15`, `17` and `1D` (hex), which can write flash.
 
 | Number | Meaning |
 | --- | --- |
@@ -46,6 +46,9 @@ The app only knows these commands. None write to the keyboard's memory, which th
 | 29 | load profile colors |
 | 32 | return to native keyboard colors |
 | 33 | start working with colors |
+| 1, 39 | firmware version and keyboard information |
+| 49, 51, 52, 61 | read actuation, global settings, advanced key entries and Rapid Trigger groups on ARM firmware |
+| 5, 7, 12 | active profile, profile colors and digital actuation on firmware 1.x |
 | 55 | profile name. On usage page `FF55`, an empty slot marks the end of the profile list |
 
 ## Live colors

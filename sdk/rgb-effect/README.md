@@ -13,7 +13,7 @@ light = wave(x - time * 0.3)
 color = color1 * light
 ```
 
-1. Open **Shared RGB → Effects → Custom effect**.
+1. Open **RGB Studio → Effects → Custom effect**.
 2. Select **Add from file** and choose `wave.txt`. You should see a preview immediately.
 3. Choose **Enable shared RGB** or **Apply** to send the effect to your devices.
 

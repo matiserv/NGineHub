@@ -49,7 +49,7 @@ Every packet belongs to one of three groups.
 | Group | What happens |
 |---|---|
 | Safe | in the report |
-| Unrecognised | configuration commands NGineHub does not know. Left out unless you add them |
+| Unrecognised | configuration commands NGineHub does not know. Left out unless you add them. They stay in memory for up to 30 minutes, and the oldest go first when space runs out |
 | Protected | key presses, mouse movement and buttons, other devices, serial numbers, names, macros and anything that could be one of them. Removed at once. No option brings them back |
 
 To help with a new device, switch on **Include unrecognised configuration packets**, look through the packets, switch off those you do not want to share and select **Add selected to this report**. Unrecognised data may contain private information. Review the final preview, including the counts of selected, included and omitted entries. The size limit or the final privacy check may remove some of your selections. A report can describe up to 50 steps.

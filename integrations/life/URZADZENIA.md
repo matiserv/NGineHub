@@ -7,7 +7,7 @@ This inventory dates from December 25, 2026. We checked the G29 on physical hard
 | Family | Features | Support |
 |---|---|---|
 | Mice (G203–G903, G502, PRO, PRO X SUPERLIGHT, and others) | DPI, polling rate, lighting, battery, buttons, onboard memory profiles | Shared HID++, along with button actions and profile editing in formats 1–5 and 7 |
-| Keyboards (G213–G915, PRO, PRO X TKL) | global and per-key lighting, G, M, and MR keys, brightness, polling rate, game mode | Shared HID++, along with per-key lighting and M1–M3 sets; without MR, game mode, or onboard memory profiles |
+| Keyboards (G213–G915, PRO, PRO X TKL) | global and per-key lighting, G, M, and MR keys, brightness, polling rate, game mode | Shared HID++, along with per-key lighting, M1–M3 sets, Fn inversion with readback and a read-only game mode state; without MR or onboard memory profiles |
 | Headsets G533, G535, G633/635, G733, G933/935, PRO X | sidetone, equalizer, battery, lighting | Shared HID++ |
 | Headsets PRO X 2, PRO X 3, G522, G325 | battery, sidetone, sleep, equalizer | Separate "Centurion" protocol: battery, sidetone, and sleep; G325 also includes noise reduction and volume limiter; without equalizer |
 | Speakers G560 | lighting | Shared HID++ |
@@ -204,4 +204,4 @@ comes as a bridge event.
 | 0604 | fn0 → `[microphone, –, –, level]`; fn1 `[microphone, FF, level]`, 0–9, and 0–100 in PRO X 2 |
 | 0602, 060D | only G325: noise reduction and limiter; fn0 read, fn1 `[0 or 1]` |
 
-We cannot read the equalizer (020D, 0636), voice messages (060B), or mute indicator (0601) back, or we do not know their full description, so they are omitted. ASTRO A20 X has a different interface and was not tested, so only the name remains.
+We cannot read the equalizer (020D, 0636), voice messages (060B), or mute indicator (0601) back, or we do not know their full description, so they are omitted. ASTRO A20 X reports battery and charging only. It has not been tested on hardware.

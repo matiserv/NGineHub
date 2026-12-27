@@ -1,6 +1,6 @@
 # AimNGine on Windows
 
-AimNGine uses native HID reports. Some mice store settings onboard, while others offer a temporary override or telemetry. The device panel distinguishes observed values from locally remembered writes. The full list with USB IDs is in the [catalog](../integrations/aim/src/catalog.rs), protocols are in [protocols/](../integrations/aim/src/protocols/) and the shared [compx.rs](../core/runtime/src/protocols/compx.rs).
+AimNGine uses native HID reports. Some mice store settings onboard, while others offer a temporary override or telemetry. The device panel distinguishes observed values from locally remembered writes. The full list with USB IDs is in the [catalog](../integrations/aim/src/catalog.rs), further brands and connection limits are in [AimNGine coverage](aim-coverage.md) (in Polish), protocols are in [protocols/](../integrations/aim/src/protocols/) and the shared [compx.rs](../core/runtime/src/protocols/compx.rs).
 
 **We have no hardware test results for these models.** Tests check the documented protocol bytes on simulated mice.
 

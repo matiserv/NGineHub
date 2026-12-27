@@ -1,7 +1,7 @@
 # SteelNGine
 
 The NGineHub integration for SteelSeries headsets, mice, keyboards, mouse pads, microphones, and speakers.
-On Windows, open **Audio** in NGineHub or launch **AudioNGine** with `audiongine.exe` and turn on **Audio module**. The mixer, microphone processing, EQ, audio profiles and shortcuts run in `audiongine-engine.exe`. New installations start with audio off. The first launch imports audio settings from `steelngine.json` into `audiongine.json` beside the executable. The hub resumes audio only if you left it enabled. The physical ChatMix dial uses SteelNGine for compatible SteelSeries hardware. The software slider works independently.
+On Windows, open **Tools → AudioNGine** in NGineHub or launch **AudioNGine** with `audiongine.exe` and turn on **Audio module**. The mixer, microphone processing, EQ, audio profiles and shortcuts run in `audiongine-engine.exe`. New installations start with audio off. The first launch imports audio settings from `steelngine.json` into `audiongine.json` beside the executable. The hub resumes audio only if you left it enabled. The physical ChatMix dial uses SteelNGine for compatible SteelSeries hardware. The software slider works independently.
 
 - `steelngine.exe` opens the SteelSeries hardware panel.
 - `steelngine-engine.exe` manages HID devices, lighting, OLED displays, hardware keys and macros.
@@ -12,7 +12,7 @@ On Windows, open **Audio** in NGineHub or launch **AudioNGine** with `audiongine
 1. Close SteelSeries GG and disable its automatic startup. Both apps control the same devices.
 2. Select your headset as the output in Discord. Sonar outputs disappear when GG closes.
 3. Enable **Audio module** in the **Mixer** tab. Assign each app to Game or Chat, set its volume and try the headset dial.
-4. In **Audio → EQ**, enable **Separate EQs without added latency** on a compatible output for separate Game and Chat curves.
+4. In **AudioNGine → Equalizer**, enable **Separate EQs without added latency** on a compatible output for separate Game and Chat curves.
 5. On the **Microphone** tab, enable processing on the mic so other apps receive clean audio from your usual input. Disable Krisp in Discord. You can also use a virtual cable as described below.
 
 ## Audio Paths and Latency
@@ -74,9 +74,9 @@ Commands for other models come from community documentation. See
 
 SteelNGine uses the same settings tabs as other integrations. It reads the device before making changes and writes only when you click Save. The tab explains which settings persist after disconnection. For values the device cannot report, it shows the last value written to this particular unit.
 
-- Enable lighting and screens individually for unverified models or use **App → Control new models automatically**.
+- Enable lighting and screens individually for unverified models or use **Integration → Control new models automatically**.
 - SteelNGine takes control of the ChatMix dial only when the Audio module is on. It takes control again when the headset reconnects.
-- Unknown devices appear on the **App** tab. SteelNGine sends no commands to them.
+- Unknown devices appear on the **Integration** tab. SteelNGine sends no commands to them.
 
 ### Device list
 
@@ -126,7 +126,7 @@ The window only shows the settings available on the selected model.
 | Mice | sensitivity, polling rate, buttons, sleep and dim, battery | in the mouse (76 variants); Sensei Wireless and both Sensei [RAW] Optical variants until disconnected; Aerox 3 Wireless Gen 2 in the mouse only over a wired connection |
 | Apex 5 and 7 | dimming, five profiles, also Rapid Tap in Apex 7 | in the active keyboard profile |
 | Apex Pro, Pro TKL and Pro Gen 3 | actuation point, Rapid Trigger, Rapid Tap, dimming, profiles | in the active profile, only with firmware 4.16 |
-| Newer Apex Pro TKL and Mini | actuation point, Rapid Trigger, Rapid Tap, battery | until disconnected |
+| Newer Apex Pro TKL and Mini | actuation point, Rapid Trigger, Rapid Tap, battery | until disconnected. Wired TKL 2023 and Gen 3 take [values for individual keys](../../docs/steel-keys.md) from a profile preview |
 | Older Apex | brightness, polling rate | in the keyboard, except for Apex 3 TKL, 9, M650 and M750 |
 | Headsets | sidetone, microphone, auto-off, indicator LED, limiter, Bluetooth, noise reduction, equalizer, battery – depending on the model | in the headset or base station, if the model supports saving |
 | Mouse pads | brightness | only QcK Prism (hard) saves it internally |
@@ -204,7 +204,7 @@ Closing the engine restores per-app volumes, the base station screen and keyboar
 - If the engine closes suddenly, the cause is written to `crash-steelngine.txt` or `crash-audiongine.txt` in `%LOCALAPPDATA%\NGineHub\reports`. It is also part of the [problem report](../../docs/diagnostics.md).
 - The engine draws lighting effects live, so upon closing, the devices return to effects
   from their own memory. The mouse only does this after being reconnected.
-- Open **Macros → SteelNGine** in the hub to edit software macros. The running SteelNGine engine handles the configured key or mouse button with the selected Ctrl, Alt and Shift modifiers. Mouse triggers keep their normal action. Use **Audio → Shortcuts** for mixer and microphone controls.
+- Open **Macros → SteelNGine** in the hub to edit software macros. The running SteelNGine engine handles the configured key or mouse button with the selected Ctrl, Alt and Shift modifiers. Mouse triggers keep their normal action. Use **AudioNGine → Shortcuts** for mixer and microphone controls.
 - GameSense icons are not drawn; instead of the full GoLisp language, only references
   to event fields work.
 

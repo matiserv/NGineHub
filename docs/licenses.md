@@ -4,7 +4,7 @@
 
 ## Project code
 
-The [Mozilla Public License 2.0](../LICENSE) covers the NGineHub source code in this repository, including the core, UI, release tools and built-in integrations SteelNGine, HyperNGine, LogiNGine, GigaNGine, GainNGine, RazeNGine, AsuNGine, CorsNGine, GeneNGine, DarkNGine, NubiNGine, MystNGine, CoolNGine, RocNGine, WootNGine, QmkNGine, EndoNGine, AimNGine and LumiNGine. The SDK exceptions are listed below. Third-party libraries and assets retain their own licenses.
+The [Mozilla Public License 2.0](../LICENSE) covers the NGineHub source code in this repository, including the core, UI, release tools and built-in integrations SteelNGine, HyperNGine, LogiNGine, GigaNGine, GainNGine, RazeNGine, AsuNGine, CorsNGine, GeneNGine, DarkNGine, NubiNGine, MystNGine, CoolNGine, RocNGine, WootNGine, QmkNGine, EndoNGine, AimNGine, LumiNGine and AudioNGine. The SDK exceptions are listed below. Third-party libraries and assets retain their own licenses.
 
 The [MIT license](../sdk/LICENSE) covers the following parts of the project.
 
@@ -55,7 +55,8 @@ The following projects document hardware behavior and compatibility. NGineHub im
 
 ## Exceptions and limitations
 
-- The AccessKit, `embedded-graphics-core`, `lyon_geom`, `lyon_path`, `profiling`, `profiling-procmacros` and `svg_fmt` archives omit license texts. We choose Apache-2.0 from the two available options. Standard Apache-2.0 and MIT texts come from the locked version of `anyhow`.
+- The AccessKit, `embedded-graphics-core`, `lyon_geom`, `lyon_path`, `profiling`, `profiling-procmacros`, `svg_fmt`, `asn1-rs-impl`, `rtc-crypto`, `rtc-dtls` and `rtc-shared` archives omit license texts. We choose Apache-2.0 from the two available options. Standard Apache-2.0 and MIT texts come from the locked version of `anyhow`.
+- The Linux notices list the dependencies of the `nginehub` package only. Their own exceptions are documented in [notices.py](../scripts/notices.py).
 - For `taffy 0.16.1`, we supply the MIT header from the [Taffy repository](https://github.com/DioxusLabs/taffy/blob/main/LICENSE). [seahash 4.1.0](https://docs.rs/crate/seahash/4.1.0/source/Cargo.toml) lists MIT and the authors in its manifest. The package has no separate copyright notice, so we list the authors from the manifest alongside the MIT text.
 - Verification covers Cargo declarations and the assets described above. Review new third-party files and changes to native code licenses before release. Hiding a GUI feature leaves its binary dependencies in place.
 - The Windows and Linux packages include an unmodified [OpenRGB 1.1 release](https://openrgb.org/releases.html) as a separate program. See `OpenRGB-LICENSE.txt` and `OpenRGB-source.tar.gz` in the release directory for the upstream license and sources. [OpenRGB integration and version pin](rgb.md)

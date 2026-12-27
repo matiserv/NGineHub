@@ -25,7 +25,7 @@ Tests cover identity rejection, stale reports, split RACE frames, unknown config
 
 | USB variant | Remaining gap |
 | --- | --- |
-| ASUS ROG GX860 Buzzard `0B05:1816`, cable | No verified mapping to the supported mouse command sets. |
+| ASUS ROG GX860 Buzzard `0B05:1816`, cable | No verified mapping to the supported mouse command sets in 0.4.2. Supported since 0.4.3, see [AsuNGine](review-asus.md). |
 | ROG Cetra True Wireless II OLED Case `0B05:1D17`, cable | The headset uses a different PID, `1D18`. No verified image upload or release sequence for the case. |
 | ROG Kithara `0B05:1D6E`, USB audio | Vendor-specific controls unconfirmed. |
 | Genesis Thor 210 RGB `30FA:2350`, cable | Shared ID. Persistence and required packet fields are unknown. |

@@ -36,4 +36,4 @@ Use plain text for brand and model names in the manifest and documentation. Iden
 
 ## Checking changes
 
-Run the [Windows checks](README.md#build-and-test) or the [Linux checks](docs/linux.md#build-and-run) for the code you changed. For artwork, include a preview at the size users will see and check both the device panel and the 2D layout. Remove serial numbers and personal information from screenshots and problem reports.
+Run the [Windows checks](README.md#build-and-test) or the [Linux checks](docs/linux.md#verification) for the code you changed. For artwork, include a preview at the size users will see and check both the device panel and the 2D layout. Remove serial numbers and personal information from screenshots and problem reports.

@@ -2,7 +2,7 @@
 
 CorsNGine communicates with Corsair peripherals without iCUE. This page covers classic Bragi, NXP and Void. See [additional peripherals](corsair-coverage.md), [Lighting Node and case controllers](corsair-nodes.md) and [iCUE LINK](corsair-link.md) for the other protocols. The driver selects the vendor collection for this instance using its HID usage or interface and checks report lengths provided by Windows.
 
-Tests check the documented protocol bytes on simulated devices. The original K55 RGB also passed a five-second hardware test with static red, green and blue zones and restoration of the previous effect.
+Tests check the documented protocol bytes on simulated devices. The original K55 RGB also passed a five-second hardware test with static red, green and blue zones and restoration of the previous effect. That was a short lighting check only, so the [catalogue](../checked.md#corsair) still lists it as expected to work.
 
 ## Available settings
 

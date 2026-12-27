@@ -2,13 +2,13 @@
 
 Stream Deck, Home Assistant and custom scripts can read device and battery information, change shared RGB, activate saved looks and send events to notification rules.
 
-The API is off by default. Enable it under **Settings → Programs**. Keep the hub running, either in a window or in the Windows system tray.
+The API is off by default. Enable it under **Settings → Programs**. Keep the hub running, either in a window or in the Windows system tray. Once the API is enabled, `nginehub.exe --sdk` runs it without a window.
 
 - Connect to `http://127.0.0.1:47325`. The hub rejects web page requests, including requests through a custom domain.
 - Access from other devices on your home network requires separate permission. Traffic is unencrypted. Enable this option only on a trusted network. The hub rejects remote addresses outside private networks.
 - Each program gets its own **read-only** or **read and control** key. The hub stores only a hash of the key. You can revoke access at any time.
 
-For temporary screen, ChatMix and lighting control or separate battery and game profile read permissions, use the [local session SDK](https://github.com/matiserv/NGineHub/blob/main/sdk/hub-api/README.md). These grants require a separate key. Session operations are restricted to loopback even when HTTP network access is enabled.
+For temporary screen, ChatMix and lighting control or separate battery and game profile read permissions, use the [local session SDK](https://github.com/matiserv/NGineHub/blob/main/sdk/hub-api/README.md). These grants require a separate key, which gets HTTP 403 on the endpoints below. Session operations are restricted to loopback even when HTTP network access is enabled.
 
 ## Pairing
 
@@ -57,7 +57,7 @@ curl -H "Authorization: Bearer ngine_…" http://127.0.0.1:47325/v1/devices
 
 ## Events and rules
 
-The program sends an event and the user chooses the action. Under **Settings → Batteries → Notifications**, add a program event rule and enter the event name. A rule can show a notification, turn off shared RGB or activate a saved look. Lighting changes can be temporary.
+The program sends an event and the user chooses the action. Under **Settings → Batteries → Alerts**, select **Add your own**, set **When** to **Event from another program** and enter the event name. A rule can show a notification, turn off shared RGB or activate a saved look. Lighting changes can be temporary.
 
 ```json
 {"event": "render_done", "title": "Blender", "text": "Scene ready"}
