@@ -329,7 +329,7 @@ impl Editor {
                 .gap_3()
                 .justify_between()
                 .flex_wrap()
-                .child(hint(note))
+                .child(wrapping_note(note))
                 .when(self.show_layout, |v| {
                     v.child(hint(t!("binding_editor.marked")).text_color(rgb(GOOD)))
                 }),
@@ -589,6 +589,12 @@ impl Editor {
     }
 }
 
+/// Opis stoi w zawijanym wierszu obok stanu warstwy. Bez zgody na zwężenie
+/// długi tekst zostaje w jednej linii i wychodzi poza ramkę.
+fn wrapping_note(text: &'static str) -> gpui::Div {
+    hint(text).min_w_0()
+}
+
 impl Render for Editor {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let hub = crate::in_hub(cx);
@@ -634,6 +640,15 @@ impl Render for Editor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_long_note_may_shrink_to_the_card_and_is_not_cut() {
+        let mut note = wrapping_note(t!("binding_editor.keypad_hint"));
+        let style = note.style();
+        assert_eq!(style.min_size.width, Some(gpui::px(0.).into()));
+        assert_eq!(style.text.white_space, None);
+        assert_eq!(style.text.text_overflow, None);
+    }
 
     #[test]
     fn replacing_mouse_buttons_never_swallows_the_keypad() {

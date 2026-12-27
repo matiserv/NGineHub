@@ -188,7 +188,7 @@ Keep NGineHub running on Windows. Shortcuts pause while editing in the Hub. Avoi
 
 Open **Macros** in the sidebar and choose the mouse or keyboard and profile. Pick **New macro**, start recording, then use keys, mouse buttons or the wheel inside the highlighted area. **Esc** or switching windows ends recording. **Preview** shows the steps without sending input. You can also add holds, releases and delays manually.
 
-On Windows, choose the macro in the device’s button settings, enable bindings and select **Apply**. The common profile runs on this computer while NGineHub or the integration is running. It does not write macros into onboard memory. For existing LogiNGine assignments (including steering wheels) and SteelNGine triggers, select the integration name under **Macros**. Both use the same editor and retain their original settings files. On Linux you can only edit these profiles.
+On Windows, choose the macro in the device’s button settings, enable bindings and select **Apply**. The common profile runs on this computer while NGineHub or the integration is running. It does not write macros into onboard memory. For existing LogiNGine assignments (including steering wheels) and SteelNGine triggers, select the integration name under **Macros**. Both use the same editor and retain their original settings files. On Linux you can edit these profiles and, in versions after 0.4.3, export them to a file.
 
 ## RGB zones and outputs
 

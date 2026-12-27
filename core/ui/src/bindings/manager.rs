@@ -37,6 +37,11 @@ pub(super) fn mount(device: Device, cx: &mut App) -> AnyView {
     .into()
 }
 
+/// Folder domowy w Windows i na Linuksie, od którego zaczyna okno zapisu.
+fn save_folder() -> Option<std::path::PathBuf> {
+    std::env::home_dir().filter(|folder| folder.is_absolute())
+}
+
 struct Manager {
     controls: Controls<Self>,
     device: Device,
@@ -250,12 +255,11 @@ impl Manager {
             self.notice = Some((explain(problem), false));
             return;
         }
-        let Some(folder) = std::env::var_os("USERPROFILE") else {
+        let Some(folder) = save_folder() else {
             self.notice = Some((t!("profiles.file_error"), false));
             return;
         };
-        let prompt =
-            cx.prompt_for_new_path(std::path::Path::new(&folder), Some("NGineHub-profile.json"));
+        let prompt = cx.prompt_for_new_path(&folder, Some("NGineHub-profile.json"));
         cx.spawn(async move |panel, cx| {
             let Ok(Ok(Some(mut path))) = prompt.await else {
                 return;
@@ -666,6 +670,27 @@ impl Render for Manager {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn export_starts_in_the_home_folder_without_windows_variables() {
+        const CHILD: &str = "NGINE_TEST_SAVE_FOLDER";
+        if std::env::var_os(CHILD).is_some() {
+            assert!(save_folder().is_some_and(|folder| folder.is_dir()));
+            return;
+        }
+        let this = std::thread::current().name().unwrap().to_owned();
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", &this])
+            .env(CHILD, "1")
+            .env_remove("USERPROFILE")
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&child.stdout);
+        assert!(
+            child.status.success() && text.contains("1 passed"),
+            "{text}"
+        );
+    }
 
     #[test]
     fn conflict_preview_matches_save_for_two_devices_and_a_shared_receiver() {

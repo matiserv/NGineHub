@@ -188,7 +188,7 @@ W Windows pozostaw NGineHub uruchomiony. Skróty są wstrzymane podczas edycji w
 
 W menu po lewej wybierz **Makra**, mysz lub klawiaturę i profil. Kliknij **Nowe makro**, rozpocznij nagrywanie i w zaznaczonym polu użyj klawiszy, przycisków myszy lub rolki. **Esc** albo zmiana okna kończy nagranie. **Podgląd** pokazuje kroki bez ich wykonywania. Przytrzymania, zwolnienia i przerwy możesz też dodać ręcznie.
 
-W Windows wybierz makro w ustawieniach przycisków urządzenia, włącz przypisania i kliknij **Zastosuj**. Wspólny profil działa na komputerze, gdy jest uruchomiony NGineHub lub integracja. Makra nie trafiają do pamięci urządzenia. Aby edytować dotychczasowe przypisania LogiNGine (także dla kierownic) lub skróty SteelNGine, w dziale **Makra** wybierz nazwę integracji. Obie korzystają z tego samego edytora i zachowują własne pliki ustawień. Na Linuksie możesz te profile tylko edytować.
+W Windows wybierz makro w ustawieniach przycisków urządzenia, włącz przypisania i kliknij **Zastosuj**. Wspólny profil działa na komputerze, gdy jest uruchomiony NGineHub lub integracja. Makra nie trafiają do pamięci urządzenia. Aby edytować dotychczasowe przypisania LogiNGine (także dla kierownic) lub skróty SteelNGine, w dziale **Makra** wybierz nazwę integracji. Obie korzystają z tego samego edytora i zachowują własne pliki ustawień. Na Linuksie możesz te profile edytować, a w wersjach nowszych niż 0.4.3 także wyeksportować do pliku.
 
 ## Strefy i wyjścia RGB
 

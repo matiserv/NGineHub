@@ -2,9 +2,7 @@
 
 NGineHub 0.4.3 has experimental x86_64 builds for Debian 13, Fedora and Arch Linux. Download the archive for your distribution or [build from source](#build-and-run). The main window, device panels, desk editor and RGB effects use the same Rust and GPUI code as the Windows app. Device support on Linux still needs tests with physical hardware. The compatibility ratings in [checked.md](../checked.md) do not establish Linux support.
 
-![Shared RGB editor with a simulated desk on Debian 13 under X11](images/linux-rgb.png)
-
-*Taken in version 0.3 on Debian 13. Since then the page has been renamed RGB Studio and the sidebar lists individual devices.*
+![RGB Studio with a simulated desk on Debian 13 under X11](images/linux-rgb.png)
 
 ## Download and run
 
@@ -242,7 +240,7 @@ Replace `HASH` with the name printed by the first command.
 
 ## Remaining platform work
 
-**Macros** lets you edit and save profiles offline. Playback and device bindings require Windows.
+**Macros** lets you edit and save profiles offline. Versions after 0.4.3 can also export a profile as JSON, which you can import in NGineHub on Windows. Playback and device bindings require Windows.
 
 SteelSeries, HyperX, Logitech, Corsair, Wooting, ROCCAT, network lighting and the external device SDK are excluded from this build. Audio processing, ChatMix, wheel support, global profiles and macros, automatic installer updates and the Windows background engines remain outside the Linux build.
 
