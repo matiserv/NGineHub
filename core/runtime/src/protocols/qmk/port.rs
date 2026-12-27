@@ -1,9 +1,7 @@
 //! Wymiana raportów z klawiaturą i lista poleceń, które wolno jej wysłać.
 
-use hidapi::HidDevice;
-
 use crate::device::Error;
-use crate::hid;
+use crate::hid::{self, HidDevice};
 
 pub(super) const REPORT: usize = 32;
 const REPLY_TIME_MS: i32 = 500;

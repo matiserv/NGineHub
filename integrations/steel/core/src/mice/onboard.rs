@@ -253,6 +253,17 @@ impl Profile {
         Input::choice(hertz, &Choice::list(&list))
     }
 
+    /// Zmiana jednego poziomu wysyła wszystkie, tak samo jest z przyciskami.
+    /// Dopóki są domysłem, trzeba o tym uprzedzić przed zapisem.
+    fn notice(&self, stored: &[Setting]) -> Option<&'static str> {
+        let guessed = |part: fn(&Setting) -> bool| !stored.iter().any(part);
+        if self.buttons.is_none() {
+            return guessed(is_dpi).then(|| t!("device.dpi_together"));
+        }
+        let any = guessed(is_dpi) || guessed(is_button);
+        any.then(|| t!("device.dpi_and_buttons_together"))
+    }
+
     fn changes(&self, mouse: &Mouse, changed: &[Setting]) -> Vec<Packet> {
         let has = |part: fn(&Setting) -> bool| changed.iter().any(part);
         let mut packets = Vec::new();
@@ -282,6 +293,7 @@ impl Adjustable for Profile {
         let mut settings = Settings::new(Storage::Device, Origin::Assumed)
             .with(Setting::PollingRate, self.rate_input(mouse.hz as u32));
         settings.battery_percent = reading.battery;
+        settings.notice = self.notice(&reading.stored);
         if !self.has_fixed_levels() {
             let most = self.levels() as u32;
             let count = Input::range(mouse.dpi.len() as u32, 1..=most, 1, Unit::Level);
@@ -388,6 +400,7 @@ mod tests {
         Action::Write {
             wanted: Values::of(after),
             changed: after.changed_from(before),
+            shown_profile: None,
         }
     }
 
@@ -429,6 +442,40 @@ mod tests {
         assert_eq!(sent[1][26..28], [0x51, 58]);
         assert_eq!(sent[2], [0x11, 0]);
         assert_eq!(sent.len(), 3);
+    }
+
+    /// Zapis w pamięci utrwala stan myszy, a każda grupa ma własne polecenie.
+    #[test]
+    fn the_first_save_leaves_out_everything_the_user_did_not_change() {
+        for profile in profiles() {
+            let before = profile.describe(&Reading::default());
+            let mut after = before.clone();
+            assert!(after.set(Setting::PollingRate, Value::Number(500)));
+            let changed = settings::to_write(&before, &after);
+            assert_eq!(changed, [Setting::PollingRate]);
+            let mouse = profile.defaults(profile.models[0].0);
+            assert_eq!(profile.changes(&mouse, &changed).len(), 1);
+            assert_eq!(profile.written(&Values::of(&after), &changed), changed);
+        }
+    }
+
+    #[test]
+    fn values_written_together_are_announced_until_the_program_knows_them() {
+        let notice = |pid, stored: &[Setting]| {
+            let reading = Reading {
+                stored: stored.to_vec(),
+                ..Default::default()
+            };
+            find(pid).unwrap().describe(&reading).notice
+        };
+        let both = Some(t!("device.dpi_and_buttons_together"));
+        let button = Setting::Button(Place::Left);
+        assert_eq!(notice(RIVAL_5, &[]), both);
+        assert_eq!(notice(RIVAL_5, &[Setting::PollingRate, button]), both);
+        assert_eq!(notice(RIVAL_5, &[Setting::DpiStage(1), button]), None);
+        // Rival 100 nie ma w panelu przycisków.
+        assert_eq!(notice(0x1702, &[]), Some(t!("device.dpi_together")));
+        assert_eq!(notice(0x1702, &[Setting::DpiStage(1)]), None);
     }
 
     #[test]

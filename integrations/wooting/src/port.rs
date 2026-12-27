@@ -2,8 +2,11 @@
 
 use std::{thread::sleep, time::Duration};
 
-use hidapi::HidDevice;
-use ngine_core::{adapters::UsbInstance, device::Error, hid};
+use ngine_core::{
+    adapters::UsbInstance,
+    device::Error,
+    hid::{self, HidDevice},
+};
 use windows::{
     Win32::{
         Devices::HumanInterfaceDevice::{

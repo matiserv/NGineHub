@@ -18,9 +18,13 @@ body:
   - type: textarea
     id: usb
     attributes:
-      label: USB name and VID:PID
+      label: Problem report or USB numbers
       description: |
-        Connect the device and run this command in PowerShell. Paste only the lines about this device.
+        Connect the device and open Settings → About → Problem report in NGineHub. Choose **Device missing** and then the device, also when the list says "not recognised". Paste the summary here. It contains the USB numbers and interfaces we need.
+
+        To help us add settings, also [record the manufacturer's app](https://github.com/matiserv/NGineHub/blob/main/docs/diagnostics.md#record-the-manufacturers-app), add the recording to the report and drag the saved report here. Never attach the Wireshark file itself, because it contains typed text.
+
+        Without the app, run this command in PowerShell and paste only the lines about this device.
         `Get-PnpDevice -PresentOnly -InstanceId 'USB\VID*' | ForEach-Object { '{0}  {1}' -f $_.InstanceId.Split('\')[1], (Get-PnpDeviceProperty -InstanceId $_.InstanceId -KeyName 'DEVPKEY_Device_BusReportedDeviceDesc').Data }`
         If it works by cable and through a receiver, add both.
       placeholder: "VID_0C45&PID_80C9  NK68 HE Black ANSI"

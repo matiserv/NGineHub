@@ -22,7 +22,22 @@ rule with the same name before installing this one.
     sudo install -Dm644 70-nginehub.rules /etc/udev/rules.d/70-nginehub.rules
     sudo udevadm control --reload-rules
 
-Reconnect the device. Never run the graphical application as root.
+Reconnect the device.
+
+To record what a program says to a USB device for a problem report, install the
+optional helper from usb-capture/. Verify the archive and review both files
+first. The system asks for an administrator password before every recording.
+
+    sudo install -o root -g root -m 0755 -d /usr/lib/nginehub
+    sudo install -o root -g root -m 0755 usb-capture/nginehub-usbmon \
+        /usr/lib/nginehub/nginehub-usbmon
+    sudo install -o root -g root -m 0644 \
+        usb-capture/io.github.matiserv.nginehub.usbmon.policy \
+        /usr/share/polkit-1/actions/io.github.matiserv.nginehub.usbmon.policy
+
+To remove it, delete these two files and /usr/lib/nginehub.
+
+Never run the graphical application as root.
 Keep this directory in place. NGineHub verifies OpenRGB 1.1 in the adjacent
 OpenRGB/ directory. Close other OpenRGB processes and leave port 6742 free.
 The private server uses libusb 1.0, EGL, GLX and OpenGL. See the Linux guide.

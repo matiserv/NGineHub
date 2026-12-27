@@ -87,6 +87,8 @@ We do not know models `331A:5001`, `5002`, `5008`, `550B`, and `5519`, so the pa
 - We do not change the active level of the Xenon 770 because the manufacturer's software does not save it either.
 - Macros, click sequences, and key shortcuts remain unchanged where they can be read. We do not create new ones.
 - We do not change the keys of the Thor 404. Writing replaces the entire table, and the previous one cannot be read.
+- The Thor 404 confirms `04 02` and `04 AB`. If it refuses one of them halfway, the app finishes the announced sequence and then reports the error. Nobody has described the replies to the other packets, so a refusal there stays unnoticed.
+- No source describes a confirmation for the Thor 300 RGB and Thor 303 TKL, so the panel shows what the app sent.
 - Tests check that the command list excludes pairing, memory clearing, factory resets and firmware updates.
 - When the mouse is connected by cable, the app hides one receiver of the same model.
 

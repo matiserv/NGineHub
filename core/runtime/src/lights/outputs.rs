@@ -113,6 +113,7 @@ pub fn current() -> Arc<Settings> {
 pub fn save(device: &str, update: Option<(&str, bool)>) -> io::Result<()> {
     change(&file()?, device, update)?;
     cache().lock().unwrap().checked = None;
+    super::watch::changed();
     Ok(())
 }
 

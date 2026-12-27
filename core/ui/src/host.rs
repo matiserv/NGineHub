@@ -14,7 +14,7 @@ use gpui::{
 };
 use history::{History, Page};
 use ngine_core::i18n::{Language, language, set_language};
-use ngine_core::{desk::SyncProfile, t};
+use ngine_core::{desk::SyncProfile, t, trace};
 use std::process::ExitCode;
 
 type Home = fn(Navigation, &mut App) -> AnyView;
@@ -194,7 +194,7 @@ impl Navigation {
     }
 }
 
-const HUB: &str = "nginehub";
+pub(crate) const HUB: &str = "nginehub";
 const RGB: &str = "hub-rgb";
 const SETTINGS: &str = "hub-settings";
 const MORE: &str = "hub-more";
@@ -313,11 +313,21 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
     let (tx, rx) = async_channel::unbounded();
     let nav = Navigation(tx);
     if !isolated {
+        // Nazwa żyje do końca procesu, tak jak wątek i obsługa awarii.
+        let program: &'static str = if home.is_some() {
+            HUB
+        } else {
+            crate::report::window_name(first.id).leak()
+        };
+        trace::log_panics(program);
         match instance::claim(id, nav.clone()) {
-            Ok(true) => {}
+            Ok(true) => trace::serve(program),
             Ok(false) => return ExitCode::SUCCESS,
             Err(error) => {
-                eprintln!("{id}: {error}");
+                trace::error(
+                    "window",
+                    format_args!("another copy cannot be asked: {error}"),
+                );
                 return ExitCode::FAILURE;
             }
         }
@@ -640,7 +650,7 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
                     match opened {
                         Ok(handle) => window = Some(handle),
                         Err(error) => {
-                            eprintln!("GPUI: {error}");
+                            trace::error("window", format_args!("not opened: {error}"));
                             return cx.update(|cx| cx.quit());
                         }
                     }

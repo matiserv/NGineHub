@@ -4,7 +4,7 @@
 use std::{ops::RangeInclusive, sync::Arc, time::Duration};
 
 use ngine_core::{
-    device::{Choice, Error, Input, MouseButton, Setting, Settings, Unit},
+    device::{Choice, Error, Input, MouseButton, Setting, Settings, Unit, Value},
     protocols::{
         mouse,
         reports::{Place, Port},
@@ -28,8 +28,6 @@ const COMMAND: u8 = 0xa1;
 const CONFIG: u8 = 0xa0;
 const COMMAND_SIZE: usize = 64;
 const SIZE: usize = 1041;
-/// Krótsza odpowiedź nie ma wszystkich pól, których używamy.
-const SHORTEST: usize = 131;
 
 const DONE: u8 = 0x01;
 const BUSY: u8 = 0x03;
@@ -119,9 +117,10 @@ impl Sensor {
 
 type Report = [u8; SIZE];
 
-fn is_whole(report: &[u8]) -> bool {
-    report.len() >= SHORTEST
-        && report[offset::STATUS] == DONE
+/// Raport wraca do myszy w całości, więc brakujący koniec trafiłby do pamięci
+/// jako zera.
+fn is_whole(report: &Report) -> bool {
+    report[offset::STATUS] == DONE
         && (1..=STAGES as u8).contains(&report[offset::STAGE_COUNT])
         && report[offset::RATE] > 0
         && stage(report, 0) > 0
@@ -139,11 +138,10 @@ fn load(port: &mut dyn Port) -> Result<Report, Error> {
         port.send_feature(&request)?;
         port.pause(LOAD_TIME);
         for _ in 0..ATTEMPTS {
-            let received = port.feature(CONFIG, SIZE)?;
-            if is_whole(&received) {
-                let mut report = [0; SIZE];
-                let length = received.len().min(SIZE);
-                report[..length].copy_from_slice(&received[..length]);
+            let received = Report::try_from(port.feature(CONFIG, SIZE)?);
+            if let Ok(report) = received
+                && is_whole(&report)
+            {
                 return Ok(report);
             }
             port.pause(RETRY_DELAY);
@@ -241,6 +239,10 @@ impl Endgame {
             .with(
                 Setting::AngleSnapping,
                 Input::Toggle(report[offset::SNAPPING] != 0),
+            )
+            .with(
+                Setting::MotionSync,
+                Input::Toggle(report[offset::MOTION_SYNC] != 0),
             );
         for (index, number) in (0..STAGES).zip(1..) {
             let dpi = mouse::dpi(stage(report, index).into(), sensor.dpi(), DPI_STEP);
@@ -284,6 +286,9 @@ impl Endgame {
                 Setting::AngleSnapping => {
                     report[offset::SNAPPING] = (after.is_on(setting) == Some(true)).into();
                 }
+                Setting::MotionSync => {
+                    report[offset::MOTION_SYNC] = (after.is_on(setting) == Some(true)).into();
+                }
                 Setting::PollingRate => {
                     let divider = FASTEST.checked_div(number).ok_or(Error::UnexpectedReply)?;
                     report[offset::RATE] = divider as u8;
@@ -321,6 +326,21 @@ impl Family for Endgame {
         load(port).map(|report| self.describe(&report))
     }
 
+    /// W pierwszej serii Motion Sync i 8000 Hz się wykluczają. Wygrywa to,
+    /// co użytkownik zmienił ostatnio.
+    fn reshape(&self, changed: Setting, mut draft: Settings) -> Settings {
+        let both = draft.number(Setting::PollingRate) == Some(FASTEST)
+            && draft.is_on(Setting::MotionSync) == Some(true);
+        if self.0 == Sensor::First && both {
+            match changed {
+                Setting::PollingRate => draft.set(Setting::MotionSync, Value::Toggle(false)),
+                Setting::MotionSync => draft.set(Setting::PollingRate, Value::Number(FASTEST / 2)),
+                _ => false,
+            };
+        }
+        draft
+    }
+
     fn write(&self, port: &mut dyn Port, before: &Settings, after: &Settings) -> Result<(), Error> {
         let old = load(port)?;
         let mut new = old;
@@ -336,13 +356,14 @@ impl Family for Endgame {
 mod tests {
     use super::super::change;
     use super::*;
-    use ngine_core::device::Value;
 
     struct FakeMouse {
         config: Report,
         busy: usize,
         stores: usize,
         rejects: bool,
+        /// Tyle bajtów ma każda odpowiedź.
+        length: usize,
     }
 
     impl FakeMouse {
@@ -380,6 +401,7 @@ mod tests {
                 busy: 0,
                 stores: 0,
                 rejects: false,
+                length: SIZE,
             }
         }
     }
@@ -408,6 +430,7 @@ mod tests {
             } else if self.rejects && id == COMMAND {
                 reply[1] = 0x07;
             }
+            reply.truncate(self.length);
             Ok(reply)
         }
 
@@ -468,6 +491,22 @@ mod tests {
     }
 
     #[test]
+    fn motion_sync_and_the_fastest_rate_exclude_each_other_in_the_first_series() {
+        let mut mouse = FakeMouse::new();
+        mouse.config[offset::RATE] = 1;
+        mouse.config[offset::MOTION_SYNC] = 0;
+        let changes = [(Setting::MotionSync, Value::Toggle(true))];
+        let first = change(&Endgame(Sensor::First), &mut mouse, &changes).unwrap();
+        assert_eq!(first.number(Setting::PollingRate), Some(4000));
+        assert_eq!(mouse.config[offset::MOTION_SYNC], 1);
+
+        mouse.config[offset::RATE] = 1;
+        mouse.config[offset::MOTION_SYNC] = 0;
+        let second = change(&Endgame(Sensor::Second), &mut mouse, &changes).unwrap();
+        assert_eq!(second.number(Setting::PollingRate), Some(8000));
+    }
+
+    #[test]
     fn nothing_is_stored_without_a_change_and_a_refusal_is_reported() {
         let mut mouse = FakeMouse::new();
         change(&Endgame(Sensor::Second), &mut mouse, &[]).unwrap();
@@ -497,6 +536,23 @@ mod tests {
         mouse.config[offset::STAGE_COUNT] = 9;
         let broken = Endgame(Sensor::Second).read(&mut mouse);
         assert_eq!(broken.unwrap_err(), Error::UnexpectedReply);
+    }
+
+    #[test]
+    fn a_cut_report_is_never_padded_and_stored() {
+        let mut mouse = FakeMouse::new();
+        let before = Endgame(Sensor::Second).read(&mut mouse).unwrap();
+        let mut after = before.clone();
+        assert!(after.set(Setting::AngleSnapping, Value::Toggle(true)));
+        for length in [0, 131, SIZE - 1] {
+            mouse.length = length;
+            let family = Endgame(Sensor::Second);
+            let read = family.read(&mut mouse);
+            assert_eq!(read.unwrap_err(), Error::UnexpectedReply);
+            let write = family.write(&mut mouse, &before, &after);
+            assert_eq!(write, Err(Error::UnexpectedReply));
+        }
+        assert_eq!(mouse.stores, 0);
     }
 
     /// Przywracanie ustawień, odczyt wersji i aktualizacja.

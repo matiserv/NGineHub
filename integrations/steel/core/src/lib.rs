@@ -33,22 +33,6 @@ use nova::NovaState;
 use oled::Live;
 use settings::{Reading, Request};
 
-/// Programy nie mają konsoli, więc przyczyna awarii trafia do pliku obok nich.
-pub fn log_panics() {
-    let usual = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |info| {
-        if let Ok(exe) = std::env::current_exe() {
-            let when = std::time::SystemTime::UNIX_EPOCH
-                .elapsed()
-                .map_or(0, |t| t.as_secs());
-            let trace = std::backtrace::Backtrace::force_capture();
-            let text = format!("[{when}] {info}\n{trace}\n\n");
-            let _ = std::fs::write(exe.with_extension("awaria.txt"), text);
-        }
-        usual(info);
-    }));
-}
-
 /// To, co silnik widzi: urządzenia, pokrętło, błędy.
 /// Stały identyfikator egzemplarza wybiera profil. Numer sesji jest ważny
 /// tylko do odłączenia myszy i zabezpiecza kolejkę oczekujących poleceń.

@@ -894,7 +894,10 @@ impl App {
         let id = &request.instance;
         if let Ok(reading) = &mut result {
             let connected = devices::connected_since(id);
-            if let settings::Action::Write { wanted, changed } = &request.action {
+            if let settings::Action::Write {
+                wanted, changed, ..
+            } = &request.action
+            {
                 self.config
                     .remember(id, pid, reading.profile, wanted, changed);
                 if let Some((_, model)) = settings::find(pid) {
@@ -1218,7 +1221,7 @@ impl App {
         if self.save_at.is_some_and(|at| now >= at) {
             self.save_at = None;
             if let Err(error) = self.config.save(&self.path) {
-                eprintln!("ustawienia: {error:#}");
+                ngine_core::trace::error("steel settings", format_args!("not saved: {error:#}"));
             }
         }
         if self.mouse_at.is_some_and(|at| now >= at) {

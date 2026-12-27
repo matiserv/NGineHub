@@ -86,11 +86,19 @@ impl DeskInput {
     }
 
     pub fn sample(&self, layout: &Layout) -> Vec<Impulse> {
-        self.at(layout, uptime())
+        let mut events = Vec::new();
+        self.sample_into(layout, &mut events);
+        events
     }
 
-    pub(super) fn at(&self, layout: &Layout, now: u64) -> Vec<Impulse> {
-        self.0.lock().unwrap().events(layout, now)
+    /// Zastępuje zawartość bufora, więc kolejne klatki nie przydzielają pamięci.
+    pub fn sample_into(&self, layout: &Layout, events: &mut Vec<Impulse>) {
+        self.collect(layout, uptime(), events);
+    }
+
+    pub(super) fn collect(&self, layout: &Layout, now: u64, events: &mut Vec<Impulse>) {
+        events.clear();
+        self.0.lock().unwrap().events(layout, now, events);
     }
 }
 
@@ -131,7 +139,7 @@ impl Presses {
         }
     }
 
-    fn events(&mut self, layout: &Layout, now: u64) -> Vec<Impulse> {
+    fn events(&mut self, layout: &Layout, now: u64, events: &mut Vec<Impulse>) {
         if self
             .last_scan
             .is_none_or(|last| now.saturating_sub(last) >= 12)
@@ -147,12 +155,11 @@ impl Presses {
             self.preview_check = Some(now);
             self.tests = ["desk-preview", "desk-preview-mouse"].map(|file| preview(file, now));
         }
-        self.project(layout, now)
+        self.project(layout, now, events);
     }
 
-    fn project(&mut self, layout: &Layout, now: u64) -> Vec<Impulse> {
+    fn project(&mut self, layout: &Layout, now: u64, events: &mut Vec<Impulse>) {
         let lifetime = (RIPPLE_LIFETIME / speed_factor(0.) * 1000.) as u64;
-        let mut events = Vec::new();
         self.recent.retain(|press| {
             let age = now.saturating_sub(press.millis);
             if age >= lifetime {
@@ -185,7 +192,6 @@ impl Presses {
                 });
             }
         }
-        events
     }
 
     // Gdy inna część programu już obsługuje Raw Input, pozostawiamy jej
@@ -295,6 +301,13 @@ fn preview(file: &str, now: u64) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn project(input: &mut Presses, layout: &Layout, now: u64) -> Vec<Impulse> {
+        let mut events = Vec::new();
+        input.project(layout, now, &mut events);
+        events
+    }
+
     #[test]
     fn only_the_clicked_mouse_originates_the_wave_without_a_keyboard() {
         let mut layout = Layout::default();
@@ -318,13 +331,13 @@ mod tests {
             source: Source::Key(3., 2.),
         });
         assert!(DeskInput::available(&layout));
-        let events = input.project(&layout, 120);
+        let events = project(&mut input, &layout, 120);
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].origin, layout.point(second, 0.75, 0.22));
         assert!((events[0].age - 0.1).abs() < 0.001);
         layout.set_visible(second, false);
-        assert!(input.project(&layout, 121).is_empty());
-        assert!(input.project(&layout, 8000).is_empty());
+        assert!(project(&mut input, &layout, 121).is_empty());
+        assert!(project(&mut input, &layout, 8000).is_empty());
         assert!(input.recent.is_empty());
     }
 
@@ -352,9 +365,9 @@ mod tests {
         assert_eq!(input.recent.len(), 6);
         input.tests = [Some(10), Some(20)];
         let layout = Layout::default();
-        assert_eq!(input.project(&layout, 15).len(), 7);
-        assert_eq!(input.project(&layout, 30).len(), 8);
-        assert_eq!(input.project(&layout, 9000).len(), 0);
+        assert_eq!(project(&mut input, &layout, 15).len(), 7);
+        assert_eq!(project(&mut input, &layout, 30).len(), 8);
+        assert_eq!(project(&mut input, &layout, 9000).len(), 0);
         drop(input);
         drop(a);
         assert_eq!(Arc::strong_count(&b.0), 1);

@@ -9,7 +9,6 @@ description = "LogiNGine: próba kierownicy G29 w konsoli"
 lifengine-core = { path = "../core" }
 lifengine-device = { path = "../device" }
 anyhow.workspace = true
-hidapi.workspace = true
 windows-core.workspace = true
 windows = { workspace = true, features = [
     "Win32_Foundation",

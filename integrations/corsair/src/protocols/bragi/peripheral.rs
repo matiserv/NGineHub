@@ -2,7 +2,7 @@
 //! urządzenie nie zna, znika z panelu, więc nie potrzeba tabeli modeli.
 
 use ngine_core::{
-    device::{Error, Input, Origin, Setting, Settings, Storage, Unit},
+    device::{Error, Identity, Input, Origin, Setting, Settings, Storage, Unit},
     protocols::mouse,
 };
 
@@ -19,8 +19,18 @@ const CURRENT: Setting = Setting::DpiStage(1);
 const CURRENT_VERTICAL: Setting = Setting::DpiStageVertical(1);
 const DPI_STEP: u32 = 50;
 
-/// Najmniejsza i największa czułość.
-pub type Limits = (u32, u32);
+/// Co potwierdzono w danym modelu myszy.
+#[derive(Clone, Copy, Debug)]
+pub struct Limits {
+    pub lowest_dpi: u32,
+    pub highest_dpi: u32,
+    /// `None`, gdy zmiana częstotliwości wymaga polecenia, którego nikt nie
+    /// opisał.
+    pub highest_rate: Option<u32>,
+}
+
+/// Klawiaturom nikt nie potwierdził wyższej częstotliwości.
+const USUAL_RATE: u32 = 1000;
 
 #[derive(Clone, Copy, Debug)]
 pub enum Role {
@@ -61,9 +71,10 @@ impl Peripheral {
             controls.extend(input.map(|input| (setting, input)));
         };
         match self.role {
-            Role::Mouse((lowest, highest)) => {
+            Role::Mouse(limits) => {
                 if let Some(now) = link.sensitivity()? {
-                    let input = |value| Some(mouse::dpi(value, lowest..=highest, DPI_STEP));
+                    let allowed = limits.lowest_dpi..=limits.highest_dpi;
+                    let input = |value| Some(mouse::dpi(value, allowed.clone(), DPI_STEP));
                     add(CURRENT, input(now.x));
                     // Drugi suwak ma sens dopiero, gdy ktoś rozdzielił osie.
                     if let Some(y) = now.y.filter(|y| *y != now.x) {
@@ -91,13 +102,18 @@ impl Peripheral {
             }
             Role::Mousepad => add(Setting::Brightness, brightness(link)?),
         }
-        if link.target == SELF && !matches!(self.role, Role::Mousepad) {
+        let highest_rate = match self.role {
+            Role::Mouse(limits) => limits.highest_rate,
+            Role::Keyboard => Some(USUAL_RATE),
+            Role::Mousepad => None,
+        };
+        if let Some(highest) = highest_rate.filter(|_| link.target == SELF) {
             // Odbiorniki przyjmują tę zmianę tylko w dwóch modelach.
             let code = link.get(Property::PollingRate)?;
             let rate = code.and_then(|code| mouse::rate_from_code(&RATES, code as u8));
             add(
                 Setting::PollingRate,
-                rate.map(|hertz| mouse::polling_rate(hertz, 1000)),
+                rate.map(|hertz| mouse::polling_rate(hertz, highest)),
             );
         }
         add(Setting::SleepTime, sleep_time(link)?);
@@ -184,8 +200,11 @@ pub struct Receiver {
     pub known: fn(u16) -> Option<(&'static str, Peripheral)>,
 }
 
+/// Numer USB myszy, jej nazwa i ustawienia.
+type Known = (Identity, &'static str, Peripheral);
+
 impl Receiver {
-    fn find(&self, port: &mut dyn Port) -> Result<(u8, &'static str, Peripheral), Error> {
+    fn find(&self, port: &mut dyn Port) -> Result<(u8, Known), Error> {
         let mut receiver = plain(port, SELF);
         let connected = receiver
             .ask(Fact::Children)?
@@ -194,19 +213,23 @@ impl Receiver {
         for number in (1..=7).filter(|number| connected & 1 << number != 0) {
             let target = SELF | number;
             match self.identify(&mut receiver.aimed(target)) {
-                Ok((name, mouse)) => return Ok((target, name, mouse)),
+                Ok(known) => return Ok((target, known)),
                 Err(error) => result = Err(error),
             }
         }
         result
     }
 
-    fn identify(&self, link: &mut Link) -> Result<(&'static str, Peripheral), Error> {
+    fn identify(&self, link: &mut Link) -> Result<Known, Error> {
         /// Obudzona mysz nie zawsze odpowiada za pierwszym razem.
         const ATTEMPTS: usize = 3;
         for _ in 0..ATTEMPTS {
             match link.ask(Fact::ProductId) {
-                Ok(Some(pid)) => return (self.known)(pid as u16).ok_or(Error::NotPaired),
+                Ok(Some(pid)) => {
+                    let pid = pid as u16;
+                    let (name, mouse) = (self.known)(pid).ok_or(Error::NotPaired)?;
+                    return Ok((Identity::Own(format!("{pid:04x}")), name, mouse));
+                }
                 Ok(None) | Err(Error::Asleep) => {}
                 Err(error) => return Err(error),
             }
@@ -219,9 +242,10 @@ impl Family for Receiver {
     const PLACE: Usage = PLACE;
 
     fn read(&self, port: &mut dyn Port) -> Result<Settings, Error> {
-        let (target, name, mouse) = self.find(port)?;
+        let (target, (identity, name, mouse)) = self.find(port)?;
         let mut settings = mouse.describe(&mut plain(port, target))?;
         settings.own_name = Some(name);
+        settings.identity = identity;
         Ok(settings)
     }
 
@@ -231,8 +255,8 @@ impl Family for Receiver {
         before: &Settings,
         after: &Settings,
     ) -> Result<After, Error> {
-        let (target, name, mouse) = self.find(port)?;
-        if before.own_name != Some(name) {
+        let (target, (identity, _, mouse)) = self.find(port)?;
+        if before.identity != identity {
             return Err(Error::OtherModel);
         }
         mouse.store(&mut plain(port, target), before, after)
@@ -247,13 +271,29 @@ mod tests {
     use ngine_core::device::Value;
 
     const MOUSE: Peripheral = Peripheral {
-        role: Role::Mouse((200, 10_000)),
+        role: Role::Mouse(LIMITS),
         notice: None,
     };
     const KEYBOARD: Peripheral = Peripheral {
         role: Role::Keyboard,
         notice: None,
     };
+
+    const LIMITS: Limits = Limits {
+        lowest_dpi: 200,
+        highest_dpi: 10_000,
+        highest_rate: Some(1000),
+    };
+
+    const fn with_rate(highest_rate: Option<u32>) -> Peripheral {
+        Peripheral {
+            role: Role::Mouse(Limits {
+                highest_rate,
+                ..LIMITS
+            }),
+            notice: None,
+        }
+    }
 
     fn mouse_values() -> Vec<(u8, u32)> {
         vec![
@@ -320,10 +360,27 @@ mod tests {
         let state = MOUSE.write(&mut device, &before, &after);
         assert_eq!(state, Ok(After::Reconnects));
         assert_eq!(device.writes().last(), Some(&(8, 0x01, 3)));
-        // Wyższych częstotliwości nie wybierze nikt, ale bieżącą widać.
+        // Bieżącą częstotliwość widać, nawet gdy ten model jej nie potwierdza.
         device.add(SELF, &[(0x01, 7)]);
-        let fast = MOUSE.read(&mut device).unwrap();
+        let mut fast = MOUSE.read(&mut device).unwrap();
         assert_eq!(fast.number(Setting::PollingRate), Some(8000));
+        assert!(!fast.set(Setting::PollingRate, Value::Number(4000)));
+    }
+
+    #[test]
+    fn faster_polling_is_offered_only_where_it_is_confirmed() {
+        let mut device = FakeDevice::with(&mouse_values());
+        let fast = with_rate(Some(8000));
+        let before = fast.read(&mut device).unwrap();
+        let mut after = before.clone();
+        assert!(after.set(Setting::PollingRate, Value::Number(8000)));
+        let state = fast.write(&mut device, &before, &after);
+        assert_eq!(state, Ok(After::Reconnects));
+        assert_eq!(device.writes(), [(8, 0x01, 7)]);
+
+        let unknown = with_rate(None).read(&mut device).unwrap();
+        assert_eq!(unknown.number(Setting::PollingRate), None);
+        assert_eq!(unknown.number(CURRENT), Some(800));
     }
 
     #[test]
@@ -362,6 +419,29 @@ mod tests {
         assert_eq!(settings.number(Setting::PollingRate), None);
         save(&receiver(), &mut device, &[(CURRENT, Value::Number(400))]).unwrap();
         assert_eq!(device.writes(), [(10, 0x21, 400), (10, 0x22, 400)]);
+    }
+
+    /// Katalog ma dwie myszy "M75 Wireless" o różnych numerach.
+    #[test]
+    fn a_mouse_of_the_same_name_does_not_get_the_settings_of_another() {
+        let receiver = Receiver {
+            known: |pid| [0x1bf1, 0x2b08].contains(&pid).then_some(("M75", MOUSE)),
+        };
+        let with = |pid| {
+            let mut device = FakeDevice::with(&[(0x36, 0b10)]);
+            device.values.insert((9, 0x03), 1);
+            device.add(9, &mouse_values());
+            device.add(9, &[(0x12, pid)]);
+            device
+        };
+        let before = receiver.read(&mut with(0x1bf1)).unwrap();
+        let mut after = before.clone();
+        assert!(after.set(CURRENT, Value::Number(400)));
+        let mut other = with(0x2b08);
+        let refused = receiver.write(&mut other, &before, &after);
+        assert_eq!(refused, Err(Error::OtherModel));
+        assert!(other.writes().is_empty());
+        assert_ne!(receiver.read(&mut other).unwrap().identity, before.identity);
     }
 
     #[test]

@@ -5,6 +5,7 @@ pub use ngine_i18n::t;
 pub mod adapters;
 pub mod alerts;
 pub mod api;
+pub mod asleep;
 pub mod audio;
 pub mod badge;
 pub mod bindings;
@@ -27,13 +28,16 @@ pub mod keys;
 pub mod layout;
 pub mod lights;
 pub mod live;
+pub mod mailbox;
 pub mod moment;
 pub mod noise;
 pub mod oled;
 pub mod oled_sdk;
 pub mod openrgb;
+pub mod pacing;
+pub mod privacy;
 #[cfg(windows)]
-mod process;
+pub mod process;
 #[cfg(any(windows, target_os = "linux"))]
 pub mod protocols;
 pub mod scenes;
@@ -42,3 +46,8 @@ mod sdk_pipe;
 pub mod spectrum;
 #[cfg(any(windows, target_os = "linux"))]
 pub mod startup;
+pub mod trace;
+#[cfg(any(windows, target_os = "linux"))]
+pub mod usb_capture;
+#[cfg(any(windows, target_os = "linux"))]
+pub mod usb_record;

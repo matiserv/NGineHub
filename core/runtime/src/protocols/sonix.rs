@@ -11,10 +11,8 @@ mod settings;
 
 use std::sync::Mutex;
 
-use hidapi::HidDevice;
-
 use crate::device::{Connection, Error, Settings};
-use crate::hid;
+use crate::hid::{self, HidDevice};
 pub use layout::Layout;
 use link::{Info, Keyboard, Port};
 
@@ -128,14 +126,7 @@ impl Connection for SonixKeyboard {
     }
 
     fn write(&self, before: &Settings, after: &Settings) -> Result<Settings, Error> {
-        self.talk(|keyboard, info| {
-            // Zmieniamy świeżo odczytaną pamięć, więc nieznane bajty zostają.
-            let old = settings::Memory::read(self.model, keyboard)?;
-            let mut new = old.clone();
-            new.apply(self.model, info, before, after);
-            new.write_changes(&old, keyboard)?;
-            self.read_all(keyboard, info)?.confirm(before, after)
-        })
+        self.talk(|keyboard, info| settings::save(self.model, keyboard, info, before, after))
     }
 
     fn select_profile(&self, number: u8) -> Result<Settings, Error> {

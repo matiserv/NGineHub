@@ -7,8 +7,16 @@ use windows::Win32::Devices::DeviceAndDriverInstallation::{
     CM_NOTIFY_FILTER_0_0, CM_NOTIFY_FILTER_TYPE_DEVICEINTERFACE, CM_Register_Notification,
     CM_Unregister_Notification, CR_BUFFER_SMALL, CR_SUCCESS, HCMNOTIFICATION,
 };
-use windows::Win32::Devices::HumanInterfaceDevice::GUID_DEVINTERFACE_HID;
+use windows::Win32::Devices::HumanInterfaceDevice::{
+    GUID_DEVINTERFACE_HID, HIDP_BUTTON_CAPS, HIDP_CAPS, HIDP_REPORT_TYPE, HIDP_STATUS_SUCCESS,
+    HIDP_VALUE_CAPS, HidD_FreePreparsedData, HidD_GetPreparsedData, HidP_Feature,
+    HidP_GetButtonCaps, HidP_GetCaps, HidP_GetValueCaps, HidP_Input, HidP_Output,
+    PHIDP_PREPARSED_DATA,
+};
 use windows::core::GUID;
+
+use super::Shape;
+use crate::privacy::{self, Collection, Spot};
 
 /// None oznacza błąd systemowy. Pusta lista oznacza odłączenie sprzętu.
 pub fn interface_paths(class: &GUID) -> Option<Vec<String>> {
@@ -41,6 +49,168 @@ pub fn paths() -> Option<Vec<String>> {
     interface_paths(&GUID_DEVINTERFACE_HID)
 }
 
+/// Czyta opis kolekcji z systemu. Uchwyt bez praw dostępu niczego nie wysyła
+/// i nie przeszkadza innym programom.
+fn described<T>(path: &str, read: impl FnOnce(&HIDP_CAPS, PHIDP_PREPARSED_DATA) -> T) -> Option<T> {
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::Storage::FileSystem::{
+        CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+    };
+    use windows::core::HSTRING;
+    // SAFETY: uchwyt zamyka OwnedHandle, a opis zwalniamy raz, po ostatnim użyciu.
+    unsafe {
+        let share = FILE_SHARE_READ | FILE_SHARE_WRITE;
+        let plain = FILE_FLAGS_AND_ATTRIBUTES(0);
+        let path = HSTRING::from(path);
+        let file = CreateFileW(&path, 0, share, None, OPEN_EXISTING, plain, None).ok()?;
+        let file = OwnedHandle::from_raw_handle(file.0);
+        let mut description = PHIDP_PREPARSED_DATA::default();
+        if !HidD_GetPreparsedData(HANDLE(file.as_raw_handle()), &mut description) {
+            return None;
+        }
+        let mut caps = HIDP_CAPS::default();
+        let known = HidP_GetCaps(description, &mut caps) == HIDP_STATUS_SUCCESS;
+        let found = known.then(|| read(&caps, description));
+        HidD_FreePreparsedData(description);
+        found
+    }
+}
+
+type Counts = (HIDP_REPORT_TYPE, u16, u16);
+
+fn counts(caps: &HIDP_CAPS) -> [Counts; 3] {
+    [
+        (
+            HidP_Input,
+            caps.NumberInputButtonCaps,
+            caps.NumberInputValueCaps,
+        ),
+        (
+            HidP_Output,
+            caps.NumberOutputButtonCaps,
+            caps.NumberOutputValueCaps,
+        ),
+        (
+            HidP_Feature,
+            caps.NumberFeatureButtonCaps,
+            caps.NumberFeatureValueCaps,
+        ),
+    ]
+}
+
+pub(super) fn shape(path: &str) -> Option<Shape> {
+    described(path, |caps, description| Shape {
+        input: caps.InputReportByteLength,
+        output: caps.OutputReportByteLength,
+        feature: caps.FeatureReportByteLength,
+        reports: ['i', 'o', 'f']
+            .into_iter()
+            .zip(counts(caps))
+            .flat_map(|(mark, counts)| {
+                // SAFETY: opis żyje do końca `described`.
+                let fields = unsafe { fields(counts, description) };
+                let mut ids: Vec<_> = fields.into_iter().map(|(id, _)| id).collect();
+                ids.sort_unstable();
+                ids.dedup();
+                ids.into_iter().map(move |id| (mark, id))
+            })
+            .collect(),
+    })
+}
+
+/// Windows ma osobną ścieżkę dla każdej kolekcji. Kolekcja producenta też może
+/// mieć w raporcie przyciski albo ruch.
+pub(super) fn spot(path: &str) -> Spot {
+    let collection = described(path, |caps, description| {
+        let [input, output, feature] = counts(caps).map(|counts| {
+            // SAFETY: opis żyje do końca `described`.
+            unsafe { fields(counts, description) }
+        });
+        let all = [&input, &output, &feature].into_iter().flatten();
+        let reports = all.map(|(id, _)| *id).collect();
+        let usage = (caps.UsagePage, caps.Usage);
+        Collection::new(usage, reports, input.iter().copied())
+    });
+    privacy::spot(
+        interface_in(path),
+        collection.as_ref().map(std::slice::from_ref),
+    )
+}
+
+/// Część ścieżki z modelem, np. `vid_046d&pid_c08b&mi_01&col02`.
+fn hardware(path: &str) -> Option<&str> {
+    path.split('#').nth(1)
+}
+
+pub(super) fn model(path: &str) -> Option<(u16, u16)> {
+    crate::adapters::usb_model_id(hardware(path)?)
+}
+
+fn interface_in(path: &str) -> Option<u8> {
+    let mut fields = hardware(path)?.split('&');
+    let is_interface = |field: &&str| {
+        let start = field.get(..3);
+        start.is_some_and(|start| start.eq_ignore_ascii_case("mi_"))
+    };
+    u8::from_str_radix(fields.find(is_interface)?.get(3..)?, 16).ok()
+}
+
+/// Ścieżka należy na stałe do jednego egzemplarza, więc numer z listy hidapi
+/// zawsze jest jego.
+pub(super) fn serial(_: &str) -> Option<String> {
+    None
+}
+
+/// Opis raportów jednej kolekcji. Windows nie udostępnia oryginału, więc hidapi
+/// odtwarza go z danych systemu. Bez `open_path`, bo dziennik jest dla rozmów,
+/// a tu niczego nie wysyłamy.
+pub(super) fn descriptor(path: &str) -> Option<Vec<u8>> {
+    let watched = super::lent::Watched::new(path);
+    // Otwarcie w hidapi pyta urządzenie o nazwę i numer.
+    let _held = watched.enter().ok()?;
+    let path = std::ffi::CString::new(path).ok()?;
+    crate::trace::tolerating(|| {
+        let device = super::with_api(false, |api| api.open_path(&path)).ok()?;
+        let mut data = [0; super::MAX_REPORT_DESCRIPTOR_SIZE];
+        let length = device.get_report_descriptor(&mut data).ok()?;
+        data.get(..length).map(<[u8]>::to_vec)
+    })
+}
+
+/// Numery raportów jednego rodzaju i strony HID ich pól.
+///
+/// # Safety
+/// Opis pochodzi z `HidD_GetPreparsedData` i nie został jeszcze zwolniony.
+unsafe fn fields(
+    (kind, buttons, values): Counts,
+    description: PHIDP_PREPARSED_DATA,
+) -> Vec<(u8, u16)> {
+    let mut all = Vec::new();
+    // SAFETY: długości buforów podajemy tak, jak zwrócił je system.
+    unsafe {
+        let mut found = vec![HIDP_BUTTON_CAPS::default(); buttons.into()];
+        let mut count = buttons;
+        if count > 0
+            && HidP_GetButtonCaps(kind, found.as_mut_ptr(), &mut count, description)
+                == HIDP_STATUS_SUCCESS
+        {
+            let found = found.iter().take(count.into());
+            all.extend(found.map(|caps| (caps.ReportID, caps.UsagePage)));
+        }
+        let mut found = vec![HIDP_VALUE_CAPS::default(); values.into()];
+        let mut count = values;
+        if count > 0
+            && HidP_GetValueCaps(kind, found.as_mut_ptr(), &mut count, description)
+                == HIDP_STATUS_SUCCESS
+        {
+            let found = found.iter().take(count.into());
+            all.extend(found.map(|caps| (caps.ReportID, caps.UsagePage)));
+        }
+    }
+    all
+}
+
 pub struct Watch {
     handle: HCMNOTIFICATION,
     context: Arc<Callback>,
@@ -53,7 +223,10 @@ impl Drop for Watch {
         let status = unsafe { CM_Unregister_Notification(self.handle) };
         if status != CR_SUCCESS {
             std::mem::forget(self.context.clone());
-            eprintln!("wyrejestrowanie powiadomień HID: {status:?}");
+            crate::trace::error(
+                "hid",
+                format_args!("notifications not released: {status:?}"),
+            );
         }
     }
 }
@@ -103,7 +276,7 @@ pub fn watch(notify: impl Fn(Option<String>) + Send + Sync + 'static) -> Option<
         )
     };
     if status != CR_SUCCESS {
-        eprintln!("powiadomienia o urządzeniach: {status:?}");
+        crate::trace::error("hid", format_args!("no device notifications: {status:?}"));
         return None;
     }
     Some(Watch { handle, context })
@@ -130,6 +303,16 @@ fn removed_path(data: &[u8]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "Odczyt opisów HID z systemu bez wysyłania raportów"]
+    fn physical_collections_have_lengths_and_report_numbers() {
+        let found = crate::hid::survey();
+        for item in &found {
+            eprintln!("{item:04x?}");
+        }
+        assert!(found.iter().any(|item| item.shape.input > 0));
+    }
     #[test]
     fn removal_reads_only_the_reported_symbolic_link() {
         let mut data = vec![0; PATH_OFFSET];

@@ -1,7 +1,7 @@
 //! Kategorie urządzeń to wspólny język huba i integracji.
 //! Skan nie uruchamia silników, OpenRGB ani konfiguracji urządzeń.
 use crate::{Integration, icons::Icon};
-use ngine_core::layout::Element;
+use ngine_core::{layout::Element, trace};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Hash)]
 pub enum DeviceKind {
@@ -146,6 +146,7 @@ impl Inventory {
             .detach();
         }
         cx.set_global(Self::default());
+        let again = request.downgrade();
         cx.set_global(Monitor {
             request,
             _subscription: subscription,
@@ -172,7 +173,7 @@ impl Inventory {
                         if let Err(error) = follow_in_layout(&next)
                             && error.kind() != std::io::ErrorKind::NotFound
                         {
-                            eprintln!("układ urządzeń: {error}");
+                            trace::error("layout", format_args!("devices not matched: {error}"));
                         }
                         next
                     })
@@ -186,6 +187,17 @@ impl Inventory {
                     cx.set_global(next);
                     cx.refresh_windows();
                 });
+                if ngine_core::hid::is_survey_postponed() {
+                    // Podczas nagrywania nie pytamy urządzeń, więc lista mogła
+                    // się zmienić bez nas.
+                    while ngine_core::hid::lent::is_any() {
+                        let pause = std::time::Duration::from_secs(1);
+                        cx.background_executor().timer(pause).await;
+                    }
+                    if let Some(request) = again.upgrade() {
+                        let _ = request.try_send(false);
+                    }
+                }
             }
         })
         .detach();
@@ -200,14 +212,7 @@ impl Inventory {
 
     pub fn scan(entries: &'static [Integration]) -> Self {
         let hardware = ngine_core::adapters::HardwareSnapshot::default();
-        let mut reports = Vec::new();
-        for entry in entries {
-            for device in (entry.detect)(&hardware) {
-                if entry.devices.contains(&device.kind) && !device.name.trim().is_empty() {
-                    reports.push(Report { entry, device });
-                }
-            }
-        }
+        let mut reports = Self::detect(entries, &hardware);
         Self::organize(&mut reports);
         Self {
             reports,
@@ -216,6 +221,22 @@ impl Inventory {
             generation: 0,
             usb_rgb_board: ngine_core::openrgb::has_usb_rgb_board(hardware.usb()),
         }
+    }
+
+    /// Wszystkie rozpoznania, także te, które `organize` potem odrzuci.
+    pub(crate) fn detect(
+        entries: &'static [Integration],
+        hardware: &ngine_core::adapters::HardwareSnapshot,
+    ) -> Vec<Report> {
+        let mut reports = Vec::new();
+        for entry in entries {
+            for device in (entry.detect)(hardware) {
+                if entry.devices.contains(&device.kind) && !device.name.trim().is_empty() {
+                    reports.push(Report { entry, device });
+                }
+            }
+        }
+        reports
     }
 
     /// Numer ułatwia rozróżnienie kart. Polecenia identyfikujemy zawsze

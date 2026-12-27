@@ -90,22 +90,6 @@ pub enum Mode {
     Ps4,
 }
 
-/// Programy nie mają konsoli, więc przyczyna awarii trafia do pliku obok nich.
-pub fn log_panics() {
-    let usual = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |info| {
-        if let Ok(exe) = std::env::current_exe() {
-            let when = std::time::SystemTime::UNIX_EPOCH
-                .elapsed()
-                .map_or(0, |t| t.as_secs());
-            let trace = std::backtrace::Backtrace::force_capture();
-            let text = format!("[{when}] {info}\n{trace}\n\n");
-            let _ = std::fs::write(exe.with_extension("awaria.txt"), text);
-        }
-        usual(info);
-    }));
-}
-
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Connection {
     #[default]

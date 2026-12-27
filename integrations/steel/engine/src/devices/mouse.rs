@@ -238,7 +238,7 @@ fn run(rx: Receiver<Command>, emit: impl Fn(Event)) {
             let candidates = collections(&entries, usb_instance_for_hid);
             connected.retain(|id, current| {
                 let keep = candidates.get(id).is_some_and(|entry| {
-                    current.path == entry.path && current.device.get_product_string().is_ok()
+                    current.path == entry.path && current.device.get_device_info().is_ok()
                 });
                 changed |= !keep;
                 keep

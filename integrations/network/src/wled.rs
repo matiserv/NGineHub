@@ -5,7 +5,7 @@ use std::{
     net::{IpAddr, SocketAddr, UdpSocket},
 };
 
-use ngine_core::{config::Rgb, device::Error};
+use ngine_core::{config::Rgb, device::Error, pacing};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -18,8 +18,9 @@ use crate::{
 };
 
 pub const SERVICE: &str = "_wled._tcp.local";
-/// Program bez klatek przez 2,5 sekundy traci światła.
-pub const RHYTHM: Rhythm = Rhythm::new(33, 800);
+/// Dioda WS281x przyjmuje 24 bity po 1,25 µs, a całe wyjście odświeża się po
+/// kolei.
+const LED_NANOS: u64 = 30_000;
 const HTTP: u16 = 80;
 const DDP: u16 = 4048;
 /// Tyle bajtów mieści jeden pakiet, czyli 480 diod RGB.
@@ -42,6 +43,15 @@ struct Leds {
 struct Matrix {
     w: u16,
     h: u16,
+}
+
+/// WLED sam rysuje domyślnie 42 razy na sekundę, więc częściej wysyłamy tylko
+/// na życzenie. Przy długim pasku nie nadążą same diody. Liczby wyjść nie
+/// znamy, dlatego nie schodzimy poniżej 30 klatek. Program bez klatek przez
+/// 2,5 sekundy traci światła.
+pub fn rhythm(leds: u32) -> Rhythm {
+    let refresh = u64::from(leds) * LED_NANOS / 1_000_000;
+    Rhythm::new(refresh.clamp(24, 33), 800).up_to(pacing::FASTEST)
 }
 
 pub fn identify(address: IpAddr) -> io::Result<Light> {
@@ -153,6 +163,13 @@ mod tests {
 
     fn parse(text: &str) -> Option<Light> {
         light(HOME, serde_json::from_str(text).ok()?)
+    }
+
+    #[test]
+    fn a_long_strip_gets_fewer_frames_and_faster_ones_are_only_a_choice() {
+        let usual = |leds| rhythm(leds).frame.as_millis();
+        assert_eq!([1, 800, 1000, 16_384].map(usual), [24, 24, 30, 33]);
+        assert_eq!(rhythm(1).shortest, pacing::FASTEST);
     }
 
     #[test]

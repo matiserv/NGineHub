@@ -41,6 +41,44 @@ fn line(source: &str) -> usize {
 }
 
 #[test]
+fn a_picture_still_in_use_is_never_painted_over() {
+    let program = Program::parse("color = rgb(time, 0, 0)").unwrap();
+    let mut p = profile(&program);
+    p.speed = 0.4;
+    let first = frame(&program, p, 200);
+    let before = colors(&first);
+    let second = frame(&program, p, 800);
+    assert_eq!(colors(&first), before);
+    assert_ne!(colors(&second), before);
+    // Zwolniony obraz służy ponownie i nie zostawia śladów poprzedniego.
+    drop((first, second));
+    assert_eq!(colors(&frame(&program, p, 200)), before);
+}
+
+#[test]
+fn a_script_sees_the_newest_presses_first() {
+    let ages = [
+        0.9, 0.1, 0.5, 0.1, 2., 0.3, 0.7, 0.2, 1., 0.4, 0.6, 0.8, 1.1, 0.,
+    ];
+    let events: Vec<_> = (0..)
+        .zip(ages)
+        .map(|(n, age)| Impulse {
+            origin: center(n, 0),
+            age,
+        })
+        .collect();
+    let mut sorted: Vec<_> = events.iter().collect();
+    sorted.sort_by(|a, b| a.age.total_cmp(&b.age));
+    let (presses, count) = newest(&events);
+    assert_eq!(count, PRESSES);
+    for (press, event) in presses.iter().zip(sorted) {
+        assert_eq!(press[2], event.age);
+        assert_eq!(press[0], event.origin.x / layout::WIDTH);
+    }
+    assert_eq!(newest(&events[..2]).1, 2);
+}
+
+#[test]
 fn every_example_compiles_and_paints_a_moving_picture() {
     for (name, source) in EXAMPLES {
         let program = Program::parse(source).unwrap_or_else(|e| panic!("{name}: {e}"));

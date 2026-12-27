@@ -21,6 +21,8 @@ struct Fault {
 struct Virtual {
     dpi: [u16; 2],
     stages: [u8; 38],
+    /// Krótsza tabela w odpowiedzi i numery od zera w zapisie.
+    lists_stages: bool,
     rate: u8,
     game: bool,
     active_profile: u8,
@@ -59,6 +61,7 @@ impl Default for Virtual {
         Self {
             dpi: [800, 1600],
             stages,
+            lists_stages: false,
             rate: 8,
             game: false,
             active_profile: 1,
@@ -93,9 +96,19 @@ fn light<T: Clone>(lights: &BTreeMap<(u8, u8), T>, place: (u8, u8)) -> Option<T>
 
 impl Virtual {
     fn for_model(pid: u16) -> Self {
+        let mut stages = Self::default().stages;
+        let lists_stages = model(pid).lists_stages();
+        if lists_stages {
+            stages[1] = 3;
+            for (number, row) in (1..).zip(stages[3..].as_chunks_mut::<7>().0) {
+                row[0] = number;
+            }
+        }
         Self {
+            stages,
             short_buttons: pid == 0x00b9,
             is_dock: pid == 0x00a4,
+            lists_stages,
             ..Self::default()
         }
     }
@@ -119,7 +132,23 @@ impl Virtual {
                 reply[8..46].copy_from_slice(&self.stages);
                 reply[8] = arguments[0];
             }
-            (4, 6, 38) => self.stages.copy_from_slice(&arguments[..38]),
+            (4, 6, 38) if !self.lists_stages => self.stages.copy_from_slice(&arguments[..38]),
+            (4, 0x86, 80) => {
+                let used = 3 + usize::from(self.stages[2]) * 7;
+                reply[5] = used as u8;
+                reply[8..8 + used].copy_from_slice(&self.stages[..used]);
+                reply[8] = arguments[0];
+            }
+            (4, 6, size) => {
+                let rows = usize::from(arguments[2]);
+                assert_eq!(usize::from(size), 3 + rows * 7);
+                self.stages[1..3].copy_from_slice(&arguments[1..3]);
+                for index in 0..rows {
+                    let row = 3 + index * 7;
+                    assert_eq!(usize::from(arguments[row]), index);
+                    self.stages[row + 1..row + 7].copy_from_slice(&arguments[row + 1..row + 7]);
+                }
+            }
             (0, 0x85, 1) => reply[8] = self.rate,
             (0, 5, 1) => self.rate = arguments[0],
             (0, 0xc0, 1 | 2) | (0, 0x8e, 2) => {
@@ -317,13 +346,24 @@ fn saving_without_a_change_sends_nothing() {
 }
 
 #[test]
+fn a_change_the_memory_cannot_hold_is_not_reported_as_saved() {
+    let mut device = Virtual::default();
+    let before = open(&mut device, 0x005c);
+    // Ten model nie ma dźwięku, więc nie ma dokąd zapisać tej wartości.
+    let after = before.clone().with(Setting::Volume, Input::Toggle(true));
+    let result = write(&mut device, model(0x005c), &before, &after);
+    assert_eq!(result, Err(Error::NotConfirmed));
+    assert!(device.writes.is_empty());
+}
+
+#[test]
 fn settings_changed_by_someone_else_are_never_overwritten() {
     let mut device = Virtual::default();
-    let before = open(&mut device, 0x0084);
+    let before = open(&mut device, 0x005c);
     device.dpi = [400, 400];
     let faster = [(Setting::PollingRate, Value::Number(1000))];
     assert_eq!(
-        save(&mut device, 0x0084, &before, &faster),
+        save(&mut device, 0x005c, &before, &faster),
         Err(Error::ChangedMeanwhile)
     );
     assert!(device.writes.is_empty());

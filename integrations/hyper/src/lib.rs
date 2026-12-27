@@ -155,7 +155,7 @@ fn start(nav: Navigation, cx: &mut App) {
     let (events, inbox) = async_channel::unbounded();
     panel::attach(events.clone());
     let mut tray = Tray::new(events.clone())
-        .inspect_err(|err| eprintln!("tray: {err}"))
+        .inspect_err(|error| ngine_core::trace::error("hyper tray", error))
         .ok();
     if tray.is_some() {
         cx.set_quit_mode(QuitMode::Explicit);

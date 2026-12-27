@@ -5,6 +5,8 @@ body:
   - type: markdown
     attributes:
       value: |
+        **Does NGineHub start?** Use the [report from the app](https://github.com/matiserv/NGineHub/issues/new?template=app_report.yml) instead. It answers most of the questions below.
+
         This issue will be public. Omit serial numbers, account names, file paths and private content.
         You can write in English or Polish. / Możesz pisać po polsku lub angielsku.
   - type: input
@@ -12,7 +14,7 @@ body:
     attributes:
       label: NGineHub version
       description: Settings → About.
-      placeholder: "0.1.0"
+      placeholder: "0.4.0"
     validations:
       required: true
   - type: dropdown
@@ -21,8 +23,9 @@ body:
       label: Where does it happen?
       options:
         - Hub (device list, 2D layout, settings, updates)
-        - Shared RGB
-        - Audio and ChatMix
+        - RGB Studio and shared RGB
+        - Audio and ChatMix (AudioNGine)
+        - Macros and game shortcuts
         - SteelNGine (SteelSeries)
         - HyperNGine (HyperX)
         - LogiNGine (Logitech G)
@@ -34,8 +37,16 @@ body:
         - NubiNGine (Nubi)
         - GeneNGine (Genesis)
         - DarkNGine (Dark Project)
+        - MystNGine (MSI)
+        - CoolNGine (Cooler Master)
+        - RocNGine (ROCCAT / Turtle Beach)
+        - WootNGine (Wooting)
+        - QmkNGine (QMK / VIA / Vial)
+        - EndoNGine (Endorfy / SPC Gear)
+        - AimNGine (Lamzu / Pulsar / Endgame Gear / Glorious / VXE / Zaopin)
+        - LumiNGine (network lighting)
         - SDK or external integration
-        - Installer
+        - Installer or Linux package
     validations:
       required: true
   - type: input
@@ -77,6 +88,8 @@ body:
   - type: textarea
     id: diagnostics
     attributes:
-      label: Optional diagnostic report
-      description: After reproducing the issue, open Settings → About → Diagnostic report. Review the preview and paste the copied report here.
+      label: Problem report
+      description: |
+        Optional, but it often makes further questions unnecessary. Repeat the problem and open Settings → About → Problem report. If the window does not open, run `nginehub.exe --report`.
+        Read the report and paste it here. NGineHub never sends it on its own.
       render: text

@@ -162,15 +162,30 @@ impl Channel {
         })
     }
 
-    fn call(&self, call: Call, parameters: &[u8]) -> Result<[u8; 16]> {
-        let packet = call.packet(parameters);
-        if !self
-            .handles
+    /// Czy któryś kanał przyjął pakiet tej długości.
+    fn send(&self, packet: &[u8]) -> bool {
+        self.handles
             .iter()
-            .any(|handle| ngine_core::hid::send(handle, &packet, false).is_ok())
-        {
+            .any(|handle| ngine_core::hid::send(handle, packet, false).is_ok())
+    }
+
+    fn call(&self, call: Call, parameters: &[u8]) -> Result<[u8; 16]> {
+        if !self.send(&call.packet(parameters)) {
             bail!(ngine_core::t!("life.error.no_channel"));
         }
+        self.wait(call)
+    }
+
+    /// Nie każde urządzenie ma kanał na krótkie pakiety.
+    fn call_short(&self, call: Call, parameters: &[u8]) -> Result<[u8; 16]> {
+        if self.send(&call.short_packet(parameters)) {
+            self.wait(call)
+        } else {
+            self.call(call, parameters)
+        }
+    }
+
+    fn wait(&self, call: Call) -> Result<[u8; 16]> {
         let start = Instant::now();
         while start.elapsed() < TIMEOUT {
             for handle in &self.handles {
@@ -238,16 +253,24 @@ impl Line {
     }
 }
 
+impl Line {
+    fn at(&self, index: u8, function: u8) -> Call {
+        Call {
+            device: self.device,
+            index,
+            function,
+        }
+    }
+}
+
 impl Talk for Line {
     fn call(&self, index: u8, function: u8, parameters: &[u8]) -> Result<[u8; 16]> {
-        self.channel.call(
-            Call {
-                device: self.device,
-                index,
-                function,
-            },
-            parameters,
-        )
+        self.channel.call(self.at(index, function), parameters)
+    }
+
+    fn call_short(&self, index: u8, function: u8, parameters: &[u8]) -> Result<[u8; 16]> {
+        self.channel
+            .call_short(self.at(index, function), parameters)
     }
 
     fn wireless(&self) -> bool {

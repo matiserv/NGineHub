@@ -48,6 +48,15 @@ impl Call {
         packet
     }
 
+    /// Krótki pakiet, w którym mieszczą się trzy parametry. G305 X tylko w nim
+    /// przyjmuje koniec zapisu i wybór profilu.
+    pub fn short_packet(self, parameters: &[u8]) -> [u8; 7] {
+        let mut packet = [0; 7];
+        packet[..4].copy_from_slice(&[SHORT, self.device, self.index, self.last()]);
+        packet[4..4 + parameters.len()].copy_from_slice(parameters);
+        packet
+    }
+
     /// Odpowiedź na to wywołanie albo `None`, gdy pakiet dotyczy czegoś innego.
     pub fn answer(self, packet: &[u8]) -> Option<Answer> {
         let (head, rest) = packet.split_at_checked(4)?;
@@ -98,6 +107,7 @@ mod tests {
         );
         let packet = CALL.packet(&[7; 60]);
         assert_eq!((packet.len(), packet[0], packet[63]), (64, 0x12, 7));
+        assert_eq!(CALL.short_packet(&[0, 3]), [0x10, 0xff, 3, 0x1a, 0, 3, 0]);
     }
 
     #[test]

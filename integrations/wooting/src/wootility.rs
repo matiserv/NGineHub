@@ -24,6 +24,14 @@ pub fn is_running() -> bool {
         Some((at, running)) if at.elapsed() < FRESH => running,
         _ => {
             let running = scan();
+            if running != last.is_some_and(|(_, before)| before) {
+                let state = if running {
+                    "running, devices are left to it"
+                } else {
+                    "closed"
+                };
+                ngine_core::trace::note("wooting", format_args!("Wootility is {state}"));
+            }
             *last = Some((Instant::now(), running));
             running
         }

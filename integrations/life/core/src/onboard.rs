@@ -1,5 +1,5 @@
-//! Profile w pamięci myszy. Układ jest wspólny dla formatów 1–5, a wszystko,
-//! czego nie znamy, przepisujemy bez zmian.
+//! Profile w pamięci myszy. Formaty 1–5 mają jeden układ, a 6 i 7 drugi.
+//! Wszystko, czego nie znamy, przepisujemy bez zmian.
 
 use ngine_core::device::MouseButton;
 use serde::{Deserialize, Serialize};
@@ -10,8 +10,7 @@ use crate::gadget::{Effect, Light};
 /// Tyle poziomów czułości mieści profil.
 pub const LEVELS: usize = 5;
 const NAME: std::ops::Range<usize> = 160..208;
-const BUTTONS: usize = 32;
-const SHIFTED: usize = 96;
+/// Tylko w formatach 1–5.
 const SNAPPING: usize = 17;
 /// Opisy świateł, każdy po 11 bajtów: zwykłe i na czas bezczynności.
 const LIGHTS: [usize; 2] = [208, 219];
@@ -20,10 +19,30 @@ const IDLE_LIGHTS: [usize; 2] = [230, 241];
 const ANIMATION: usize = 252;
 /// Krótszy sektor nie pomieści profilu.
 const SMALLEST: usize = 254;
+/// Pierwszy format z drugim układem i jedyny rozmiar jego sektora.
+pub const NEWER: u8 = 6;
+const NEWER_SECTOR: usize = 255;
+/// Tyle przycisków mieści w nim druga warstwa, bo dalej jest nazwa.
+const NEWER_SHIFTED: u8 = 12;
+/// Częstotliwości, które formaty 6 i 7 zapisują jako numer na tej liście.
+pub const RATES: [u16; 7] = [125, 250, 500, 1000, 2000, 4000, 8000];
+
+/// Miejsca pól, które w obu układach leżą gdzie indziej.
+struct Layout {
+    /// Poziom po włączeniu, a zaraz za nim ten na czas trzymania.
+    usual: usize,
+    levels: usize,
+    /// Odległość między poziomami. W nowszym układzie za osią X jest jeszcze
+    /// Y i wysokość, na której mysz przestaje śledzić ruch.
+    step: usize,
+    buttons: usize,
+    shifted: usize,
+}
 
 /// Ile czego mieści pamięć urządzenia.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Shape {
+    pub format: u8,
     pub profiles: u8,
     pub factory: u8,
     pub buttons: u8,
@@ -33,13 +52,16 @@ pub struct Shape {
     pub shift: bool,
     /// Światła mogą grać własną animację zapisaną przez G HUB.
     pub animations: bool,
+    /// Czujnik pozwala zmieniać wysokość, na której przestaje śledzić ruch.
+    pub lift: bool,
 }
 
 impl Shape {
     /// Opis pamięci z funkcji zero. `None`, gdy to układ, którego nie znamy.
     pub fn parse(about: &[u8; 16]) -> Option<Self> {
-        let known = about[0] == 1 && (1..=5).contains(&about[1]) && about[2] == 1;
-        let shape = Self {
+        let known = about[0] == 1 && (1..=7).contains(&about[1]) && about[2] == 1;
+        let mut shape = Self {
+            format: about[1],
             profiles: about[3],
             factory: about[4],
             buttons: about[5],
@@ -47,13 +69,56 @@ impl Shape {
             sector: u16::from_be_bytes([about[7], about[8]]).into(),
             shift: about[9] & 3 == 2,
             animations: false,
+            lift: false,
         };
+        if shape.newer() {
+            // G305 X podaje jeden sektor, choć ma ich tyle, co profili i spis.
+            shape.sectors = shape.sectors.max(shape.profiles.saturating_add(1));
+            let holds_shift = !shape.shift || shape.buttons <= NEWER_SHIFTED;
+            if shape.sector != NEWER_SECTOR || !holds_shift {
+                return None;
+            }
+        }
         let fits = (SMALLEST..=1024).contains(&shape.sector)
             && (1..=16).contains(&shape.profiles)
             && shape.sectors > shape.profiles
             && (1..=16).contains(&shape.buttons);
         (known && fits).then_some(shape)
     }
+
+    pub fn newer(&self) -> bool {
+        self.format >= NEWER
+    }
+
+    fn layout(&self) -> Layout {
+        if self.newer() {
+            Layout {
+                usual: 2,
+                levels: 4,
+                step: 5,
+                buttons: 48,
+                shifted: 112,
+            }
+        } else {
+            Layout {
+                usual: 1,
+                levels: 3,
+                step: 2,
+                buttons: 32,
+                shifted: 96,
+            }
+        }
+    }
+}
+
+/// Dlaczego pamięci tylko się przyglądamy.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Lock {
+    /// Zapisu w formacie 6 nikt nie potwierdził na tylu myszach, co w 7.
+    Format,
+    /// Mysz nie ma spisu profili. Nowsza, przełączona wtedy na własną pamięć,
+    /// traci przyciski aż do odłączenia.
+    Empty,
 }
 
 /// Wszystkie profile urządzenia.
@@ -70,11 +135,31 @@ pub struct Onboard {
     /// Fabryczne działania przycisków. Po nich poznajemy, gdzie który leży.
     #[serde(default)]
     pub factory: Vec<Press>,
+    #[serde(default)]
+    pub lock: Option<Lock>,
+    /// Co mysz przyjmie na obecnym połączeniu. Puste w formatach 1–5.
+    #[serde(default)]
+    pub rates: Vec<u16>,
+    /// Działa częstotliwość dla kabla, a nie ta dla odbiornika.
+    #[serde(default)]
+    pub cable: bool,
 }
 
 impl Onboard {
     pub fn current(&self) -> Option<&Stored> {
         self.profiles.get(usize::from(self.active))
+    }
+
+    /// Częstotliwość profilu na obecnym połączeniu.
+    pub fn rate(&self, profile: &Stored) -> u16 {
+        profile.wired.filter(|_| self.cable).unwrap_or(profile.rate)
+    }
+
+    pub fn set_rate(&self, profile: &mut Stored, rate: u16) {
+        match &mut profile.wired {
+            Some(wired) if self.cable => *wired = rate,
+            _ => profile.rate = rate,
+        }
     }
 
     /// Przyciski w kolejności pamięci. Nazwę dostaje ten, którego fabryczne
@@ -106,6 +191,9 @@ pub struct Stored {
     pub name: String,
     /// Raporty na sekundę.
     pub rate: u16,
+    /// Osobna częstotliwość na kablu. Wtedy `rate` dotyczy odbiornika.
+    #[serde(default)]
+    pub wired: Option<u16>,
     /// Zero to wyłączony poziom.
     pub dpi: [u16; LEVELS],
     /// Poziom po włączeniu.
@@ -215,6 +303,8 @@ impl Press {
 impl Stored {
     /// Odczytuje profil z sektora o sprawdzonej sumie.
     pub fn read(sector: &[u8], shape: &Shape, on: bool) -> Self {
+        let layout = shape.layout();
+        let numbered = |at: usize| RATES.get(usize::from(sector[at])).copied().unwrap_or(0);
         let presses = |start: usize, count: u8| -> Vec<Press> {
             let bytes = sector[start..].as_chunks::<4>().0;
             bytes
@@ -233,36 +323,60 @@ impl Stored {
         Self {
             on,
             name: String::from_utf16_lossy(&letters),
-            rate: 1000 / u16::from(sector[0].max(1)),
+            rate: if shape.newer() {
+                numbered(0)
+            } else {
+                1000 / u16::from(sector[0].max(1))
+            },
+            wired: shape.newer().then(|| numbered(1)),
             dpi: std::array::from_fn(|n| {
-                u16::from_le_bytes([sector[3 + n * 2], sector[4 + n * 2]])
+                let dpi = word(sector, layout.levels + n * layout.step);
+                if shape.newer() && dpi == u16::MAX {
+                    0
+                } else {
+                    dpi
+                }
             }),
-            usual: sector[1],
-            shift: sector[2],
+            usual: sector[layout.usual],
+            shift: sector[layout.usual + 1],
             snapping: match sector[SNAPPING] {
+                _ if shape.newer() => None,
                 0 => Some(false),
                 1 => Some(true),
                 _ => None,
             },
             light: read_light(&sector[LIGHTS[0]..][..11]),
-            buttons: presses(BUTTONS, shape.buttons),
-            shifted: presses(SHIFTED, if shape.shift { shape.buttons } else { 0 }),
+            buttons: presses(layout.buttons, shape.buttons),
+            shifted: presses(layout.shifted, if shape.shift { shape.buttons } else { 0 }),
         }
     }
 
     /// Wpisuje do sektora tylko to, co się w nim zmieniło, i poprawia sumę.
     pub fn write(&self, sector: &mut [u8], shape: &Shape) {
+        let layout = shape.layout();
         let old = Self::read(sector, shape, self.on);
-        if self.rate != old.rate {
-            sector[0] = (1000 / self.rate.max(125)) as u8;
+        if shape.newer() {
+            let rates = [(Some(self.rate), Some(old.rate)), (self.wired, old.wired)];
+            for (at, (new, old)) in rates.into_iter().enumerate() {
+                let number = RATES.iter().position(|rate| Some(*rate) == new);
+                if let Some(number) = number.filter(|_| new != old) {
+                    sector[at] = number as u8;
+                }
+            }
+            self.write_levels(sector, shape, &old);
+        } else {
+            if self.rate != old.rate {
+                sector[0] = (1000 / self.rate.max(125)) as u8;
+            }
+            for (n, dpi) in self.dpi.iter().enumerate() {
+                let place = &mut sector[layout.levels + n * layout.step..][..2];
+                place.copy_from_slice(&dpi.to_le_bytes());
+            }
         }
-        (sector[1], sector[2]) = (self.usual, self.shift);
-        for (n, dpi) in self.dpi.iter().enumerate() {
-            sector[3 + n * 2..][..2].copy_from_slice(&dpi.to_le_bytes());
-        }
+        sector[layout.usual..][..2].copy_from_slice(&[self.usual, self.shift]);
         let lists = [
-            (BUTTONS, &self.buttons, &old.buttons),
-            (SHIFTED, &self.shifted, &old.shifted),
+            (layout.buttons, &self.buttons, &old.buttons),
+            (layout.shifted, &self.shifted, &old.shifted),
         ];
         for (start, new, old) in lists {
             for (n, (new, old)) in new.iter().zip(old).enumerate() {
@@ -306,6 +420,42 @@ impl Stored {
         seal(sector);
     }
 
+    /// Zmienione poziomy nowszego układu. Oś Y dostaje tę samą czułość, chyba
+    /// że mysz jej nie używa. Wysokość zostaje, a poziom, który jej nie ma,
+    /// bierze ją ze zwykłego.
+    fn write_levels(&self, sector: &mut [u8], shape: &Shape, old: &Self) {
+        let layout = shape.layout();
+        let at = |n: usize| layout.levels + n * layout.step;
+        let used = |n: &usize| old.dpi.get(*n).is_some_and(|dpi| *dpi != 0);
+        let usual = Some(usize::from(old.usual)).filter(used);
+        let Some(usual) = usual.or_else(|| (0..LEVELS).find(used)) else {
+            return;
+        };
+        let known = |lift: u8| (1..=3).contains(&lift);
+        let (usual_y, lift) = (word(sector, at(usual) + 2), sector[at(usual) + 4]);
+        for (n, (dpi, before)) in self.dpi.iter().zip(old.dpi).enumerate() {
+            if *dpi == before {
+                continue;
+            }
+            let y = if before == 0 {
+                usual_y
+            } else {
+                word(sector, at(n) + 2)
+            };
+            let y = match y {
+                _ if *dpi == 0 => 0,
+                unused @ (0 | u16::MAX) => unused,
+                _ => *dpi,
+            };
+            let place = &mut sector[at(n)..][..layout.step];
+            place[..2].copy_from_slice(&dpi.to_le_bytes());
+            place[2..4].copy_from_slice(&y.to_le_bytes());
+            if shape.lift && *dpi != 0 && !known(place[4]) && known(lift) {
+                place[4] = lift;
+            }
+        }
+    }
+
     /// Dlaczego takiego profilu nie wolno zapisać.
     pub fn trouble(&self) -> Option<&'static str> {
         let level = |n: u8| self.dpi.get(usize::from(n)).is_some_and(|dpi| *dpi != 0);
@@ -333,6 +483,10 @@ impl Stored {
         };
         valid(&self.buttons, &before.buttons) && valid(&self.shifted, &before.shifted)
     }
+}
+
+fn word(sector: &[u8], at: usize) -> u16 {
+    u16::from_le_bytes([sector[at], sector[at + 1]])
 }
 
 fn light_bytes(light: Light) -> [u8; 11] {
@@ -455,6 +609,7 @@ mod tests {
     use super::*;
 
     const SHAPE: Shape = Shape {
+        format: 3,
         profiles: 5,
         factory: 1,
         buttons: 11,
@@ -462,7 +617,35 @@ mod tests {
         sector: 255,
         shift: true,
         animations: false,
+        lift: false,
     };
+
+    /// PRO X 2 DEX: pięć przycisków i pięć profili w formacie 7.
+    const NEW: Shape = Shape {
+        format: 7,
+        buttons: 5,
+        shift: false,
+        lift: true,
+        ..SHAPE
+    };
+
+    /// Początek profilu, który pokazał właściciel PRO X 2 DEX. Dalej są
+    /// wymyślone wartości, żeby było widać zmianę każdego obcego bajtu.
+    fn new_sector() -> Vec<u8> {
+        let mut bytes: Vec<u8> = (0..255).map(|n| (n * 7 + 3) as u8).collect();
+        bytes[..4].copy_from_slice(&[4, 3, 0, 0]);
+        bytes[4..29].fill(0);
+        bytes[4..9].copy_from_slice(&[0x40, 0x06, 0x40, 0x06, 2]);
+        bytes[13] = 2;
+        for (n, place) in bytes[48..68].chunks_mut(4).enumerate() {
+            place.copy_from_slice(&[0x80, 1, 0, 1 << n]);
+        }
+        bytes[160..208].fill(0);
+        bytes[160] = b'A';
+        bytes[208..230].fill(0xff);
+        seal(&mut bytes);
+        bytes
+    }
 
     /// Sektor z wymyślonymi wartościami w polach, których nie znamy.
     fn sector() -> Vec<u8> {
@@ -517,6 +700,105 @@ mod tests {
             assert!(before[n] == after[n] || allowed(n), "bajt {n}");
         }
         assert_eq!(Stored::read(&after, &SHAPE, true), stored);
+    }
+
+    #[test]
+    fn a_newer_profile_reads_and_writes_back_untouched() {
+        let before = new_sector();
+        let stored = Stored::read(&before, &NEW, true);
+        assert_eq!((stored.rate, stored.wired), (2000, Some(1000)));
+        assert_eq!(stored.dpi, [1600, 0, 0, 0, 0]);
+        assert_eq!((stored.usual, stored.shift), (0, 0));
+        assert_eq!((&*stored.name, stored.snapping), ("A", None));
+        assert_eq!(stored.buttons, [1, 2, 3, 4, 5].map(Press::Mouse));
+        assert!(stored.shifted.is_empty());
+        let mut after = before.clone();
+        stored.write(&mut after, &NEW);
+        assert_eq!(before, after);
+    }
+
+    #[test]
+    fn a_newer_edit_changes_only_its_own_bytes() {
+        let before = new_sector();
+        let mut stored = Stored::read(&before, &NEW, true);
+        (stored.rate, stored.wired) = (8000, Some(500));
+        stored.dpi = [800, 3200, 6400, 0, 0];
+        (stored.usual, stored.shift) = (1, 2);
+        stored.buttons[4] = Press::Media(0xcd);
+        stored.name = "Gra".into();
+        let mut after = before.clone();
+        stored.write(&mut after, &NEW);
+        assert!(is_sealed(&after));
+        assert_eq!(after[..4], [6, 2, 1, 2]);
+        // Trzeci poziom nie miał wysokości, więc bierze ją z pierwszego.
+        assert_eq!(after[4..9], [0x20, 0x03, 0x20, 0x03, 2]);
+        assert_eq!(after[9..14], [0x80, 0x0c, 0x80, 0x0c, 2]);
+        assert_eq!(after[14..19], [0x00, 0x19, 0x00, 0x19, 2]);
+        let allowed = |n| matches!(n, 0..19 | 64..68 | 160..208 | 253..255);
+        for n in 0..255 {
+            assert!(before[n] == after[n] || allowed(n), "bajt {n}");
+        }
+        assert_eq!(Stored::read(&after, &NEW, true), stored);
+        // Zwykły poziom może zniknąć w tym samym zapisie, który dodaje inny.
+        let mut moved = Stored::read(&before, &NEW, true);
+        (moved.dpi, moved.usual, moved.shift) = ([0, 800, 0, 0, 0], 1, 1);
+        let mut other = before.clone();
+        moved.write(&mut other, &NEW);
+        assert_eq!(other[4..14], [0, 0, 0, 0, 2, 0x20, 0x03, 0x20, 0x03, 2]);
+        // Wyłączony poziom traci obie osie.
+        stored.dpi[2] = 0;
+        stored.shift = 0;
+        stored.write(&mut after, &NEW);
+        assert_eq!(after[14..18], [0; 4]);
+        assert_eq!(Stored::read(&after, &NEW, true), stored);
+    }
+
+    #[test]
+    fn a_newer_level_keeps_what_the_sensor_does_not_use() {
+        // Bez osi Y i wysokości, jak w G309, a wolny poziom to skasowana pamięć.
+        let mut bytes = new_sector();
+        bytes[6..9].fill(0);
+        bytes[9..14].fill(0xff);
+        let shape = Shape { lift: false, ..NEW };
+        let mut stored = Stored::read(&bytes, &shape, true);
+        assert_eq!(stored.dpi[..2], [1600, 0]);
+        stored.dpi = [400, 800, 0, 0, 0];
+        stored.write(&mut bytes, &shape);
+        assert_eq!(bytes[4..9], [0x90, 0x01, 0, 0, 0]);
+        assert_eq!(bytes[9..14], [0x20, 0x03, 0, 0, 0xff]);
+        // Osobna czułość osi Y zostaje, dopóki nikt nie zmieni poziomu.
+        let mut bytes = new_sector();
+        bytes[6..8].copy_from_slice(&800u16.to_le_bytes());
+        let mut stored = Stored::read(&bytes, &NEW, true);
+        stored.rate = 1000;
+        stored.write(&mut bytes, &NEW);
+        assert_eq!(bytes[4..9], [0x40, 0x06, 0x20, 0x03, 2]);
+    }
+
+    #[test]
+    fn an_unknown_newer_rate_is_left_alone() {
+        let mut bytes = new_sector();
+        bytes[1] = 0xff;
+        let mut stored = Stored::read(&bytes, &NEW, true);
+        assert_eq!(stored.wired, Some(0));
+        stored.rate = 125;
+        stored.write(&mut bytes, &NEW);
+        assert_eq!(bytes[..2], [0, 0xff]);
+    }
+
+    #[test]
+    fn the_rate_belongs_to_the_connection_in_use() {
+        let mut profile = Stored::read(&new_sector(), &NEW, true);
+        let mut onboard = Onboard::default();
+        assert_eq!(onboard.rate(&profile), 2000);
+        onboard.cable = true;
+        assert_eq!(onboard.rate(&profile), 1000);
+        onboard.set_rate(&mut profile, 250);
+        assert_eq!((profile.rate, profile.wired), (2000, Some(250)));
+        // Starsze formaty mają jedną częstotliwość dla obu połączeń.
+        let mut profile = Stored::read(&sector(), &SHAPE, true);
+        onboard.set_rate(&mut profile, 500);
+        assert_eq!((onboard.rate(&profile), profile.wired), (500, None));
     }
 
     #[test]
@@ -630,7 +912,8 @@ mod tests {
         assert_eq!(Shape::parse(&about), Some(SHAPE));
         for (at, value) in [
             (0, 2),
-            (1, 6),
+            (1, 0),
+            (1, 8),
             (2, 2),
             (3, 0),
             (5, 0),
@@ -641,6 +924,21 @@ mod tests {
             let mut other = about;
             other[at] = value;
             assert_eq!(Shape::parse(&other), None, "{at}");
+        }
+    }
+
+    #[test]
+    fn newer_memory_needs_its_own_sector_size_and_room_for_the_second_layer() {
+        // PRO 2 LIGHTSPEED i G305 X, który podaje za mało sektorów.
+        let about = [1, 7, 1, 5, 1, 5, 16, 0, 255, 0x0a, 4, 0, 0, 0, 0, 0];
+        let shape = Shape::parse(&about).unwrap();
+        assert!(shape.newer() && shape.shift);
+        assert_eq!((shape.format, shape.sectors), (7, 16));
+        for (at, value, sectors) in [(6, 1, Some(6)), (8, 254, None), (5, 13, None)] {
+            let mut other = about;
+            other[at] = value;
+            let shape = Shape::parse(&other);
+            assert_eq!(shape.map(|shape| shape.sectors), sectors, "{at}");
         }
     }
 }

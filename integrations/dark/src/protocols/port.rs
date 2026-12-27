@@ -3,8 +3,10 @@
 
 use std::{thread::sleep, time::Duration};
 
-use hidapi::HidDevice;
-use ngine_core::{device::Error, hid};
+use ngine_core::{
+    device::Error,
+    hid::{self, HidDevice},
+};
 
 pub trait Port {
     fn send_feature(&mut self, report: &[u8]) -> Result<(), Error>;

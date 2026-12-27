@@ -236,6 +236,16 @@ def generate(linux: bool = False) -> str:
         f"{reference(read(ROOT / 'integrations/genesis/data/thor303-LICENSE.txt'))}\n"
         "https://github.com/DanFormerly/Genesis-Thor-303-TKL-Linux"
     )
+    sections.append(
+        "Razer product numbers and capabilities from UnSynapsed | UnSynapsed contributors | MIT "
+        f"{reference(read(ROOT / 'integrations/razer/data/unsynapsed-LICENSE.txt'))}\n"
+        "https://github.com/remesis/UnSynapsed"
+    )
+    sections.append(
+        "Rules for reading USB recordings adapted from PeriHub | lamasniper7654 | MIT "
+        f"{reference(read(ROOT / 'core/runtime/src/usb_record/perihub-LICENSE.txt'))}\n"
+        "https://github.com/hex-dump/perihub"
+    )
     if linux:
         if "self_cell" in by_name:
             sections.append("self_cell is used under the Apache-2.0 option.")

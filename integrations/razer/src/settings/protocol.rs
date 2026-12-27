@@ -88,6 +88,17 @@ impl Session<'_> {
         arguments: &[u8],
         reply_size: usize,
     ) -> Reply<(usize, [u8; 80])> {
+        self.get_fitting(transaction, opcode, arguments, |size, _| size == reply_size)
+    }
+
+    /// Dla odpowiedzi, których długość wynika z ich treści.
+    fn get_fitting(
+        &mut self,
+        transaction: u8,
+        opcode: Opcode,
+        arguments: &[u8],
+        fits: impl Fn(usize, &[u8; 80]) -> bool,
+    ) -> Reply<(usize, [u8; 80])> {
         let mut failure = Error::Unavailable;
         for _ in 0..READ_ATTEMPTS {
             let reply = match self.exchange(transaction, opcode, arguments) {
@@ -102,10 +113,11 @@ impl Session<'_> {
             match reply[0] {
                 status::DONE => {
                     let size = usize::from(reply[5]);
-                    if size != arguments.len() && size != reply_size {
+                    let data = reply[8..88].try_into().unwrap();
+                    if size != arguments.len() && !fits(size, &data) {
                         return Err(Fault::Refused);
                     }
-                    return Ok((size, reply[8..88].try_into().unwrap()));
+                    return Ok((size, data));
                 }
                 status::BUSY => {}
                 other => return Err(refusal(other)),

@@ -17,8 +17,9 @@ use ngine_core::{
 };
 
 use super::{
-    Panel, Tab,
+    LISTED_CHANGES, Panel, Tab, Task,
     light::{Source, zone_name},
+    restore::{ago, brief, listed},
 };
 mod board_zones;
 use crate::{
@@ -36,6 +37,11 @@ const GAP: f32 = 16.;
 const BOX: f32 = 38.;
 /// Tyle stref mieści się z podpisami po bokach rysunku.
 const MOST_CAPTIONS: usize = 8;
+/// Tyle nazw rozróżnia punkty przywracania na liście i tyle znaków mieści jej wiersz.
+const NAMED_CHANGES: usize = 3;
+const LINE_ROOM: usize = 64;
+/// W węższej kolumnie opis obok przycisków paska byłby nieczytelny.
+const NOTES: f32 = 300.;
 /// Mniejsza lista klawiszy to wybrane klawisze, a nie układ klawiatury.
 const WHOLE_BOARD: usize = 55;
 
@@ -406,7 +412,7 @@ impl Panel {
             &numbers,
             cx,
             |panel, number, cx| {
-                panel.talk(false, cx, move |connection| {
+                panel.talk(Task::Profile(number), None, cx, move |connection| {
                     connection.select_profile(number)
                 });
             },
@@ -419,11 +425,60 @@ impl Panel {
         })
     }
 
+    fn restore_button(&self, cx: &mut Context<Self>) -> AnyElement {
+        button_with(
+            "restore-device",
+            Icon::Undo,
+            t!("device.restore"),
+            !self.busy,
+            cx,
+            Self::restore_previous,
+        )
+    }
+
+    /// Udany odczyt nie zawsze dowodzi, że urządzenie ma komplet ustawień.
+    /// W trakcie zapisu oferta dotyczy dopiero jego wyniku.
+    fn restore_offer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let draft = self.draft.as_ref().filter(|_| !self.busy)?;
+        let rescue = self.rescue.as_ref()?;
+        let is_part = matches!(self.range, super::Range::Only(_));
+        if draft.guessed
+            || is_part && !rescue.sure
+            || !rescue.save.fits(&self.device.name, &draft.stored)
+        {
+            return None;
+        }
+        let (text, button) = if rescue.sure {
+            (t!("device.restore_offer"), self.restore_button(cx))
+        } else {
+            let load = button_with(
+                "load-previous",
+                Icon::Undo,
+                t!("device.restore_load"),
+                true,
+                cx,
+                Self::load_rescue,
+            );
+            (t!("device.restore_check"), load)
+        };
+        let offer = banner(text).flex_wrap().gap_y_2();
+        let button = div().flex_none().child(button);
+        Some(offer.child(button).into_any_element())
+    }
+
     /// Dlaczego nie ma ustawień. Efekty z programu działają niezależnie od tego.
     fn trouble(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         if let Some(error) = self.failure {
+            // Przy dwóch przyciskach dłuższy opis dostaje własny wiersz.
+            let sure = self.rescue.as_ref().is_some_and(|rescue| rescue.sure);
+            let restore = sure.then(|| self.restore_button(cx));
             let retry = self.reload_button(cx);
-            return Some(banner(error.message()).child(retry).into_any_element());
+            let actions = row().flex_none().gap_2().children(restore).child(retry);
+            let banner = banner(error.message()).when(sure, |this| this.flex_wrap().gap_y_2());
+            return Some(banner.child(actions).into_any_element());
+        }
+        if let Some(offer) = self.restore_offer(cx) {
+            return Some(offer);
         }
         // Opis pod nazwą mówi dokładniej, np. że światła dopiero się łączą.
         let silent = self.device.connection.is_none()
@@ -1340,6 +1395,40 @@ impl Panel {
         }
     }
 
+    /// Nazwa poza kartą, na której widać, czego dotyczy samo „A” albo „1 kHz”.
+    fn full_label(&self, setting: Setting) -> String {
+        let label = self.setting_label(setting);
+        match setting {
+            Setting::Key(_) => format!("{} {label}", t!("device.pick_key")),
+            Setting::EqualiserBand(_) => format!("{} {label}", setting.topic().title()),
+            _ => label,
+        }
+    }
+
+    /// Lista czeka na zapis bieżących zmian, tak jak wybór profilu. Strona Audio
+    /// pokazuje tylko korektor, a wczytanie zmieniłoby też resztę.
+    fn earlier_settings(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let is_part = matches!(self.range, super::Range::Only(_));
+        if self.earlier.is_empty() || self.busy || self.is_changed() || is_part {
+            return None;
+        }
+        let points = self.earlier.iter().map(|point| {
+            let names = point.changed.iter().map(|own| self.full_label(*own));
+            let when = format!("{}: ", ago(point.at));
+            brief(when, names, NAMED_CHANGES, LINE_ROOM).into()
+        });
+        let list = select(
+            self.id("earlier"),
+            "",
+            t!("device.earlier"),
+            points.collect(),
+            self,
+            cx,
+            |panel, index, _| panel.load_earlier(index),
+        );
+        Some(div().flex_none().child(list).into_any_element())
+    }
+
     /// Pasek zapisu wygląda tak samo dla każdej marki. Różni się tylko opisem
     /// trwałości, bo ten zależy od urządzenia.
     fn save_bar(&self, topic: Option<Topic>, cx: &mut Context<Self>) -> Option<gpui::Div> {
@@ -1387,7 +1476,24 @@ impl Panel {
         if !changed && stored.unsaved {
             notes = notes.child(warning(t!("device.unsaved")));
         }
-        let mut actions = row().flex_none().gap_2().flex_wrap();
+        if let Some((draft, skipped)) = self.draft.as_ref().and_then(|d| Some((d, d.restored?))) {
+            // Zmiany mogą leżeć na innych zakładkach, więc lista jest w pasku.
+            if changed {
+                let changes = draft.edited.changed_from(&draft.stored);
+                let names = changes.iter().map(|own| self.full_label(*own));
+                let text = t!("device.restore_loaded", listed(names, LISTED_CHANGES));
+                notes = notes.child(hint(text).text_color(rgb(TEXT)));
+            }
+            if skipped > 0 {
+                notes = notes.child(warning(t!("device.restore_skipped", skipped)));
+            }
+        }
+        let mut actions = row()
+            .flex_none()
+            .ml_auto()
+            .gap_2()
+            .flex_wrap()
+            .children(self.earlier_settings(cx));
         if stored.can_restore_factory {
             let label = if self.confirming_reset {
                 t!("device.factory_confirm")
@@ -1409,7 +1515,7 @@ impl Panel {
                 t!("device.undo"),
                 !self.busy,
                 cx,
-                |panel, _| panel.undo(),
+                Self::undo,
             ));
         }
         if (changed || stored.unsaved) && !self.busy {
@@ -1418,9 +1524,9 @@ impl Panel {
         Some(
             panel_box().child(
                 row()
-                    .justify_between()
+                    .flex_wrap()
                     .gap_4()
-                    .child(notes.flex_1())
+                    .child(notes.flex_1().flex_basis(px(NOTES)))
                     .child(actions),
             ),
         )

@@ -19,6 +19,8 @@ mod openrgb;
 pub use openrgb::OpenRgbPackage;
 mod preferences;
 mod remote;
+mod report;
+pub use report::{set_commit, write_report};
 mod rgb_outputs;
 mod sound;
 pub use sound::{mount as audio_page, register_audio};

@@ -2,11 +2,12 @@
 //! a program liczy z niego obraz 64 × 36, który trafia na wszystkie urządzenia
 //! tą samą drogą co obrazy. Język nie ma dostępu do plików, sieci, zegara ani
 //! nazw klawiszy i nie zna pętli bez końca. Opis: `sdk/rgb-effect/README.md`.
-use super::media::{HEIGHT, ImageFrame, PIXELS, WIDTH};
-use super::{Point, SyncFrame, SyncMode, SyncProfile, sync};
-use crate::config::{Lighting, Rgb};
+use super::media::{HEIGHT, ImageFrame, WIDTH};
+use super::{Impulse, Point, SyncFrame, SyncMode, SyncProfile, sync};
+use crate::config::Rgb;
+use crate::effects::{Inks, desktop_axis, paint};
 use crate::i18n::language;
-use crate::{effects, layout};
+use crate::layout;
 use compile::{Compiled, input};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -165,6 +166,14 @@ fn translated(text: &str) -> &str {
 pub struct Program {
     id: u64,
     compiled: Compiled,
+    canvas: Mutex<Canvas>,
+}
+
+/// Pamięć poprzedniej klatki, żeby następna nie przydzielała nowej.
+#[derive(Debug)]
+struct Canvas {
+    regs: Vec<run::Row>,
+    image: ImageFrame,
 }
 
 impl Program {
@@ -177,6 +186,10 @@ impl Program {
         Ok(Self {
             id: id(source),
             compiled,
+            canvas: Mutex::new(Canvas {
+                regs: Vec::new(),
+                image: ImageFrame::black(),
+            }),
         })
     }
 
@@ -215,56 +228,58 @@ impl Program {
 
     fn render(&self, profile: &SyncProfile, moment: Moment) -> ImageFrame {
         let c = &self.compiled;
-        let mut regs = c.regs.clone();
+        let mut canvas = self.canvas.lock().unwrap_or_else(|e| e.into_inner());
+        let Canvas { regs, image } = &mut *canvas;
+        regs.clone_from(&c.regs);
         let fill = |regs: &mut [run::Row], reg: u16, value: f32| {
             regs[reg as usize] = [value; WIDTH];
         };
         for (x, v) in regs[input::X as usize].iter_mut().enumerate() {
             *v = (x as f32 + 0.5) / WIDTH as f32;
         }
-        fill(&mut regs, input::TIME, moment.seconds);
-        fill(&mut regs, input::SIZE, profile.size);
+        fill(regs, input::TIME, moment.seconds);
+        fill(regs, input::SIZE, profile.size);
         let direction = if profile.reverse { -1. } else { 1. };
-        fill(&mut regs, input::DIRECTION, direction);
-        fill(&mut regs, input::AUDIO, moment.audio);
+        fill(regs, input::DIRECTION, direction);
+        fill(regs, input::AUDIO, moment.audio);
         for (first, Rgb(r, g, b)) in [
             (input::COLOR1, profile.color),
             (input::COLOR2, profile.accent),
         ] {
             for (reg, v) in (first..).zip([r, g, b]) {
-                fill(&mut regs, reg, f32::from(v) / 255.);
+                fill(regs, reg, f32::from(v) / 255.);
             }
         }
         for (reg, (knob, position)) in (input::KNOBS..).zip(c.knobs.iter().zip(profile.knobs)) {
-            fill(&mut regs, reg, knob.value(position));
+            fill(regs, reg, knob.value(position));
         }
         let shades = shades(profile, c.uses.palette);
-        run::run(&c.once, &mut regs, &shades);
+        run::run(&c.once, regs, &shades);
 
-        let mut pixels = vec![0; PIXELS];
+        let pixels = image.pixels_mut();
         for y in 0..HEIGHT {
-            fill(&mut regs, input::Y, (y as f32 + 0.5) / HEIGHT as f32);
+            fill(regs, input::Y, (y as f32 + 0.5) / HEIGHT as f32);
             if c.uses.axis {
                 for (x, v) in regs[input::ALONG as usize].iter_mut().enumerate() {
-                    let along = effects::desktop_axis(center(x, y), profile.axis);
+                    let along = desktop_axis(center(x, y), profile.axis);
                     *v = if profile.reverse { 1. - along } else { along };
                 }
             }
             let mut done = 0;
             for each in &c.loops {
-                run::run(&c.rows[done..each.start], &mut regs, &shades);
+                run::run(&c.rows[done..each.start], regs, &shades);
                 for press in moment.presses {
                     for (reg, v) in (input::PRESS..).zip(press) {
-                        fill(&mut regs, reg, *v);
+                        fill(regs, reg, *v);
                     }
-                    run::run(&c.rows[each.clone()], &mut regs, &shades);
+                    run::run(&c.rows[each.clone()], regs, &shades);
                 }
                 done = each.end;
             }
-            run::run(&c.rows[done..], &mut regs, &shades);
-            run::store(&mut pixels, y, &regs, c.channels);
+            run::run(&c.rows[done..], regs, &shades);
+            run::store(pixels, y, regs, c.channels);
         }
-        ImageFrame::from_rgba(pixels).expect("stały rozmiar obrazu")
+        image.clone()
     }
 }
 
@@ -274,6 +289,21 @@ struct Moment<'a> {
     audio: f32,
     /// Położenie 0–1 i wiek w sekundach. Bez informacji, co naciśnięto.
     presses: &'a [[f32; 3]],
+}
+
+/// Najnowsze naciśnięcia, od ostatniego, i ich liczba.
+fn newest(events: &[Impulse]) -> ([[f32; 3]; PRESSES], usize) {
+    let mut list = [[0f32; 3]; PRESSES];
+    let mut count = 0;
+    for Impulse { origin, age } in events {
+        let at = list[..count].partition_point(|[.., older]| older.total_cmp(age).is_le());
+        if at < PRESSES {
+            count = PRESSES.min(count + 1);
+            list[at..count].rotate_right(1);
+            list[at] = [origin.x / layout::WIDTH, origin.y / layout::HEIGHT, *age];
+        }
+    }
+    (list, count)
 }
 
 fn center(x: usize, y: usize) -> Point {
@@ -287,14 +317,9 @@ fn shades(profile: &SyncProfile, used: bool) -> run::Shades {
     if !used {
         return [[0.; 3]; 256];
     }
-    let light = Lighting {
-        color: profile.color,
-        accent: profile.accent,
-        palette: profile.palette,
-        ..Default::default()
-    };
+    let inks = Inks::from(profile);
     std::array::from_fn(|i| {
-        let Rgb(r, g, b) = effects::paint(&light, i as f32 / 256.);
+        let Rgb(r, g, b) = paint(inks, i as f32 / 256.);
         [r, g, b].map(|v| f32::from(v) / 255.)
     })
 }
@@ -302,24 +327,12 @@ fn shades(profile: &SyncProfile, used: bool) -> run::Shades {
 impl SyncFrame {
     /// Bez programu zostaje jednolity kolor z profilu.
     pub fn with_script(self, program: Option<&Program>) -> Self {
-        let mut events: Vec<_> = self.events.iter().collect();
-        events.sort_by(|a, b| a.age.total_cmp(&b.age));
-        let presses: Vec<_> = events
-            .into_iter()
-            .take(PRESSES)
-            .map(|e| {
-                [
-                    e.origin.x / layout::WIDTH,
-                    e.origin.y / layout::HEIGHT,
-                    e.age,
-                ]
-            })
-            .collect();
+        let (presses, count) = newest(&self.events);
         let image = program.map(|program| {
             let moment = Moment {
                 seconds: self.scaled_seconds(),
                 audio: self.audio_level(),
-                presses: &presses,
+                presses: &presses[..count],
             };
             program.render(&self.profile, moment)
         });
@@ -363,6 +376,8 @@ impl Shared {
                 self.retry = Some((script.id, now.saturating_add(1000)));
             }
         }
+        // Poprzedni obraz może już posłużyć jako bufor.
+        self.last = None;
         let frame = frame.with_script(self.program.as_ref().map(|(_, program)| program));
         self.last = Some((now, frame.profile, frame.image()));
         frame

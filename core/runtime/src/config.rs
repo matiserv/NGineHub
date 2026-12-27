@@ -6,9 +6,17 @@ use serde::{Deserialize, Serialize};
 )]
 pub struct Rgb(pub u8, pub u8, pub u8);
 
+/// To samo co `round() as u8` dla każdej wartości `f32`, ale bez wywołania
+/// biblioteki, bo trafia tu każdy kanał każdej diody. Równe 0,5 zawyżyłoby
+/// liczbę tuż przed połówką.
+fn byte(value: f32) -> u8 {
+    const HALF: f32 = 0.5_f32.next_down();
+    (value + HALF) as u8
+}
+
 impl Rgb {
     pub fn scale(self, by: f32) -> Self {
-        let f = |c: u8| (c as f32 * by.clamp(0.0, 1.0)).round() as u8;
+        let f = |c: u8| byte(c as f32 * by.clamp(0.0, 1.0));
         Self(f(self.0), f(self.1), f(self.2))
     }
 
@@ -24,15 +32,17 @@ impl Rgb {
 
     pub fn mix(self, other: Self, t: f32) -> Self {
         let t = t.clamp(0.0, 1.0);
-        let f = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * t).round() as u8;
+        let f = |a: u8, b: u8| byte(a as f32 + (b as f32 - a as f32) * t);
         Self(f(self.0, other.0), f(self.1, other.1), f(self.2, other.2))
     }
 
     /// Barwa 0.0–1.0 przy pełnym nasyceniu.
     pub fn hue(h: f32) -> Self {
-        let h = h.rem_euclid(1.0) * 6.0;
-        let x = 1.0 - (h % 2.0 - 1.0).abs();
-        let (r, g, b) = match h as u32 {
+        let h = (h - h.floor()) * 6.0;
+        let sector = h as u32;
+        // `h % 2.0` bez wywołania biblioteki.
+        let x = 1.0 - (h - (sector & !1) as f32 - 1.0).abs();
+        let (r, g, b) = match sector {
             0 => (1.0, x, 0.0),
             1 => (x, 1.0, 0.0),
             2 => (0.0, 1.0, x),
@@ -40,7 +50,7 @@ impl Rgb {
             4 => (x, 0.0, 1.0),
             _ => (1.0, 0.0, x),
         };
-        let f = |v: f32| (v * 255.0).round() as u8;
+        let f = |v: f32| byte(v * 255.0);
         Self(f(r), f(g), f(b))
     }
 }
@@ -334,5 +344,24 @@ mod tint_tests {
         assert_eq!(Tint::Gradient.colors(a, b, 1., 0.4).0, b);
         assert_eq!(Tint::Dual.colors(a, b, 0.2, 0.), (a, b));
         assert_eq!(Tint::Dual.colors(a, b, 0.2, 0.5), (b, a));
+    }
+
+    #[test]
+    fn colors_round_exactly_like_the_library_functions() {
+        for whole in 0..=u8::MAX {
+            let half = f32::from(whole) + 0.5;
+            for value in [half.next_down(), half, half.next_up(), half - 0.5] {
+                assert_eq!(byte(value), value.round() as u8, "{value}");
+            }
+        }
+        for step in -5000..5000 {
+            let turn = step as f32 / 1536.0;
+            let h = turn.rem_euclid(1.0) * 6.0;
+            let level = 1.0 - (h % 2.0 - 1.0).abs();
+            let Rgb(r, g, b) = Rgb::hue(turn);
+            let mut channels = [r, g, b];
+            channels.sort_unstable();
+            assert_eq!(channels, [0, (level * 255.0).round() as u8, 255], "{turn}");
+        }
     }
 }

@@ -6,9 +6,11 @@
 
 use std::{thread::sleep, time::Duration};
 
-use hidapi::{DeviceInfo, HidDevice};
-
-use crate::{adapters::UsbInstance, device::Error, hid};
+use crate::{
+    adapters::UsbInstance,
+    device::Error,
+    hid::{self, DeviceInfo, HidDevice},
+};
 
 /// Rozmowa z urządzeniem. Pierwszy bajt raportu to zawsze jego numer, a zero
 /// oznacza raport bez numeru. Testy podstawiają urządzenie w pamięci.
@@ -78,7 +80,7 @@ struct Collection {
 impl Collection {
     fn open(info: &DeviceInfo, instance: &str) -> Option<Self> {
         let device = hid::open_instance_path(info.path().to_str().ok()?, instance).ok()?;
-        let mut descriptor = [0; hidapi::MAX_REPORT_DESCRIPTOR_SIZE];
+        let mut descriptor = [0; hid::MAX_REPORT_DESCRIPTOR_SIZE];
         let length = device.get_report_descriptor(&mut descriptor).ok()?;
         Some(Self {
             device,
@@ -120,6 +122,21 @@ fn declared_reports(descriptor: &[u8]) -> Vec<(Kind, u8)> {
         rest = next;
     }
     reports
+}
+
+/// Rodzaj raportu literą i jego numer, do spisu urządzeń.
+#[cfg(target_os = "linux")]
+pub(crate) fn numbers(descriptor: &[u8]) -> Vec<(char, u8)> {
+    let mark = |kind| match kind {
+        Kind::Input => 'i',
+        Kind::Output => 'o',
+        Kind::Feature => 'f',
+    };
+    let reports = declared_reports(descriptor);
+    reports
+        .into_iter()
+        .map(|(kind, id)| (mark(kind), id))
+        .collect()
 }
 
 pub struct HidPort(Vec<Collection>);

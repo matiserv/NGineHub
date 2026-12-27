@@ -5,10 +5,17 @@ use crate::oled::SPECTRUM;
 /// Pasma od basów do sopranów, 0–255. Nasłuch uruchamia się przy pierwszym
 /// pytaniu i sam gaśnie, gdy nikt już nie pyta. Bez dźwięku są same zera.
 pub fn bands() -> Vec<u8> {
+    let mut bands = Vec::new();
+    bands_into(&mut bands);
+    bands
+}
+
+/// Dopisuje pasma do bufora, żeby kolejne klatki nie przydzielały pamięci.
+pub fn bands_into(out: &mut Vec<u8>) {
     #[cfg(windows)]
-    return worker::bands();
+    out.extend(worker::bands());
     #[cfg(not(windows))]
-    vec![0; SPECTRUM]
+    out.extend([0; SPECTRUM]);
 }
 
 /// Wyjście, którego ma słuchać ten proces, np. wybrane w mikserze marki.
@@ -55,10 +62,10 @@ mod worker {
         }
 
         /// Ostatnie pasma i to, czy trzeba uruchomić wątek.
-        pub(super) fn ask(&mut self, now: Instant) -> (Vec<u8>, bool) {
+        pub(super) fn ask(&mut self, now: Instant) -> ([u8; SPECTRUM], bool) {
             self.asked = Some(now);
             let start = !std::mem::replace(&mut self.running, true);
-            (self.bands.to_vec(), start)
+            (self.bands, start)
         }
 
         /// Sprawdzenie i zgaszenie dzieją się pod jedną blokadą, więc pytanie
@@ -87,7 +94,7 @@ mod worker {
         STATE.lock().unwrap_or_else(|error| error.into_inner())
     }
 
-    pub(super) fn bands() -> Vec<u8> {
+    pub(super) fn bands() -> [u8; SPECTRUM] {
         let (bands, start) = state().ask(Instant::now());
         if start {
             let worker = thread::Builder::new().name("NGineHub Spectrum".into());
@@ -478,14 +485,14 @@ mod tests {
         let mut state = State::new();
         let start = Instant::now();
         assert!(!state.is_wanted(start));
-        assert_eq!(state.ask(start), (vec![0; SPECTRUM], true));
+        assert_eq!(state.ask(start), ([0; SPECTRUM], true));
         state.hear([1.0; SPECTRUM]);
         let later = start + Duration::from_secs(2);
-        assert_eq!(state.ask(later), (vec![255; SPECTRUM], false));
+        assert_eq!(state.ask(later), ([255; SPECTRUM], false));
         assert!(state.is_wanted(later + Duration::from_millis(2900)));
         assert!(!state.is_wanted(later + Duration::from_secs(3)));
         // Po zgaszeniu nie zostają stare słupki, a pytanie znów uruchamia.
         let again = later + Duration::from_secs(9);
-        assert_eq!(state.ask(again), (vec![0; SPECTRUM], true));
+        assert_eq!(state.ask(again), ([0; SPECTRUM], true));
     }
 }

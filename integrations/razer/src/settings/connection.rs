@@ -3,11 +3,15 @@
 use std::sync::Mutex;
 use std::time::Duration;
 
-use ngine_core::device::{Battery, Connection, Error, Setting, Settings};
+use ngine_core::device::{Battery, Connection, Error, Identity, Setting, Settings};
 use ngine_core::hid::{self, HidDevice};
 
 use super::protocol::{self, Model, Report, Transport};
 use crate::catalog;
+
+/// HyperPolling Wireless Dongle obsługuje różne myszy, a protokół nie mówi,
+/// która jest teraz sparowana.
+const SHARED_DONGLE: u16 = 0x00b3;
 
 pub(super) struct RazerDevice {
     pid: u16,
@@ -24,6 +28,13 @@ impl RazerDevice {
             instance,
             model,
         })
+    }
+
+    fn mark(&self, mut settings: Settings) -> Settings {
+        if self.pid == SHARED_DONGLE {
+            settings.identity = Identity::Unknown;
+        }
+        settings
     }
 
     fn talk<T>(&self, action: impl FnOnce(&mut Link) -> Result<T, Error>) -> Result<T, Error> {
@@ -55,7 +66,8 @@ impl RazerDevice {
 
 impl Connection for RazerDevice {
     fn read(&self) -> Result<Settings, Error> {
-        self.talk(|link| protocol::read(link, self.model))
+        let settings = self.talk(|link| protocol::read(link, self.model))?;
+        Ok(self.mark(settings))
     }
 
     /// Pełny odczyt to dziesiątki pytań, a tu wystarcza jedno.
@@ -68,7 +80,8 @@ impl Connection for RazerDevice {
     }
 
     fn write(&self, before: &Settings, after: &Settings) -> Result<Settings, Error> {
-        self.talk(|link| protocol::write(link, self.model, before, after))
+        let settings = self.talk(|link| protocol::write(link, self.model, before, after))?;
+        Ok(self.mark(settings))
     }
 
     fn reshape(&self, changed: Setting, draft: Settings) -> Settings {
@@ -76,7 +89,8 @@ impl Connection for RazerDevice {
     }
 
     fn select_profile(&self, number: u8) -> Result<Settings, Error> {
-        self.talk(|link| protocol::select_profile(link, self.model, number))
+        let settings = self.talk(|link| protocol::select_profile(link, self.model, number))?;
+        Ok(self.mark(settings))
     }
 }
 
@@ -101,5 +115,44 @@ impl Transport for Link {
             return Err(Error::UnexpectedReply);
         }
         feature[1..].try_into().map_err(|_| Error::UnexpectedReply)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ngine_core::trace::replay::Replay;
+
+    #[test]
+    fn a_dongle_for_many_mice_does_not_promise_which_one_answers() {
+        use ngine_core::device::{Origin, Storage};
+        let identity = |pid| {
+            let device = RazerDevice::new(pid, "test".into()).unwrap();
+            let settings = Settings::new(Storage::Device, Origin::Device);
+            device.mark(settings).identity
+        };
+        assert_eq!(identity(SHARED_DONGLE), Identity::Unknown);
+        assert_eq!(identity(0x007c), Identity::Usb);
+    }
+
+    #[test]
+    fn a_busy_mouse_from_a_recording_is_asked_about_its_battery_again() {
+        let zeros = |count| "00 ".repeat(count);
+        let ask = format!("00 00 3F 00 00 00 02 07 80 {}85 +1", zeros(80));
+        let busy = format!("00 01 3F 00 00 00 02 07 80 {}85 +1", zeros(80));
+        let done = format!("00 02 3F 00 00 00 02 07 80 00 C0 {}45 +1", zeros(78));
+        let report = format!(
+            "[traffic 1532:007C#1 if0 0001:0002 nginehub]\n\
+             -1.000 >f 0.5 {ask}\n-0.939 <f 0.5 {busy}\n\
+             -0.938 >f 0.5 {ask}\n-0.877 <f 0.5 {done}\n"
+        );
+        let recording = Replay::from_report(&report, "1532:007C").unwrap();
+        let mut link = Link {
+            handle: HidDevice::replay(recording),
+            wait: Duration::ZERO,
+        };
+        let model = Model::from_pid(0x007c).unwrap();
+        assert_eq!(protocol::battery(&mut link, model), Ok(Some(75)));
+        assert_eq!(link.handle.left(), 0);
     }
 }

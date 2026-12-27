@@ -36,7 +36,7 @@ pub(crate) fn set_icon(window: &Window, standalone: Option<Badge>) {
     let window = HWND(handle.hwnd.get() as *mut _);
     let Some(badge) = standalone else {
         if let Err(error) = taskbar::configure(window) {
-            eprintln!("NGineHub taskbar: {error}");
+            ngine_core::trace::error("window", format_args!("taskbar: {error}"));
         }
         return;
     };

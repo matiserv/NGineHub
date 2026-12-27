@@ -1,6 +1,6 @@
 # NGineHub on Linux
 
-NGineHub 0.3.9 has experimental x86_64 builds for Debian 13, Fedora and Arch Linux. Download the archive for your distribution or [build from source](#build-and-run). The main window, device panels, desk editor and RGB effects use the same Rust and GPUI code as the Windows app. Device support on Linux still needs tests with physical hardware. The compatibility ratings in [checked.md](../checked.md) do not establish Linux support.
+NGineHub 0.4.0 has experimental x86_64 builds for Debian 13, Fedora and Arch Linux. Download the archive for your distribution or [build from source](#build-and-run). The main window, device panels, desk editor and RGB effects use the same Rust and GPUI code as the Windows app. Device support on Linux still needs tests with physical hardware. The compatibility ratings in [checked.md](../checked.md) do not establish Linux support.
 
 ![Shared RGB editor with a simulated desk on Debian 13 under X11](images/linux-rgb.png)
 
@@ -39,15 +39,15 @@ Compare the printed digest with the line for this exact archive in `SHA256SUMS.t
 
 ### Launch the app
 
-In the same terminal, extract the archive and start the app as your regular desktop user. The example uses version 0.3.9.
+In the same terminal, extract the archive and start the app as your regular desktop user. The example uses version 0.4.0.
 
 ```sh
 tar -xzf "$archive"
-cd "NGineHub-0.3.9-linux-$distro-x64"
+cd "NGineHub-0.4.0-linux-$distro-x64"
 ./nginehub
 ```
 
-The archive extracts to one directory named `NGineHub-<version>-linux-<distro>-x64`. It contains `nginehub`, `nginehub.desktop`, `nginehub.svg`, `70-nginehub.rules`, `README.txt`, `LICENSE` and `THIRD-PARTY-NOTICES.txt`. Keep `OpenRGB/`, `OpenRGB-LICENSE.txt` and `OpenRGB-source.tar.gz` with these files. Extraction leaves desktop entries and device permissions unchanged.
+The archive extracts to one directory named `NGineHub-<version>-linux-<distro>-x64`. It contains `nginehub`, `nginehub.desktop`, `nginehub.svg`, `70-nginehub.rules`, `README.txt`, `LICENSE` and `THIRD-PARTY-NOTICES.txt`. The `usb-capture/` directory holds the optional helper for [USB recording](#usb-recording). Keep `OpenRGB/`, `OpenRGB-LICENSE.txt` and `OpenRGB-source.tar.gz` with these files. Extraction leaves desktop entries and device permissions unchanged.
 
 If a device appears but its settings are inaccessible, see [HID permissions](#hid-permissions). For PC lighting, see [OpenRGB and effects](#openrgb-and-effects). To update, close NGineHub, verify and extract the newer archive, then start the new copy or repeat the optional installation below. User data lives outside the release directory.
 
@@ -103,7 +103,7 @@ The [integration registry](../hub/src/registry.rs) includes twelve panels in the
 
 | Panel IDs | Hardware families |
 | --- | --- |
-| `aim`, `coolermaster`, `dark`, `endorfy` | Lamzu, Pulsar, Endgame Gear, Cooler Master, Dark Project, Endorfy, SPC Gear |
+| `aim`, `coolermaster`, `dark`, `endorfy` | Lamzu, Pulsar, Endgame Gear, Glorious, VXE, Zaopin, Cooler Master, Dark Project, Endorfy, SPC Gear |
 | `genesis`, `nubi`, `razer`, `via` | Genesis, Nubi, Razer, QMK, VIA, Vial |
 | `asus`, `gainward`, `gigabyte`, `msi` | ASUS, ROG, TUF Gaming, Gainward, GIGABYTE, AORUS, MSI |
 
@@ -139,6 +139,104 @@ The release includes [OpenRGB 1.1 build 8e16de2](rgb.md#hub-managed-server) in t
 
 The shared editor supports time-based patterns, colors, file-backed images, animated GIFs and custom scripts. Effects requiring system audio, global keystrokes, GameSense events or live screen capture are unavailable. The editor warns when a script or an imported profile needs one of these sources. The local HTTP API and battery rules share the same app process. Desktop notifications use the session’s freedesktop notification service over D-Bus.
 
+## USB recording
+
+A [problem report](diagnostics.md) can include a recording of what a program says to a USB device. On Linux, NGineHub reads this from usbmon, a module of the standard kernel. It needs no Wireshark, tcpdump, libpcap or extra driver. The device keeps its HID driver and keeps working. You can record any program that talks to the device: OpenRGB, Solaar, ratbagd, a vendor app in Wine or NGineHub itself.
+
+Live recording on Linux is experimental. It was tested on a real kernel with virtual devices, but not yet with a physical USB device or with the password window of a desktop.
+
+### Install the helper
+
+Only an administrator may read usbmon, because it shows the traffic of the whole USB bus, keyboards included. NGineHub never runs as root. A small helper does the reading and passes on only the device you selected. polkit asks for an administrator password before every recording.
+
+The helper works only from a directory that a normal user cannot change, so it needs a one-time installation. You need `pkexec` (package `pkexec` on Debian, `polkit` on Fedora and Arch). Review the [policy file](../packaging/linux/io.github.matiserv.nginehub.usbmon.policy) and the [source](../core/usbmon), then run these commands from the extracted and verified release directory.
+
+```sh
+sudo install -o root -g root -m 0755 -d /usr/lib/nginehub
+sudo install -o root -g root -m 0755 usb-capture/nginehub-usbmon /usr/lib/nginehub/nginehub-usbmon
+sudo install -o root -g root -m 0644 usb-capture/io.github.matiserv.nginehub.usbmon.policy /usr/share/polkit-1/actions/io.github.matiserv.nginehub.usbmon.policy
+```
+
+Repeat them after updating NGineHub to get fixes of the helper. To remove it, run the following.
+
+```sh
+sudo rm /usr/lib/nginehub/nginehub-usbmon /usr/share/polkit-1/actions/io.github.matiserv.nginehub.usbmon.policy
+sudo rmdir /usr/lib/nginehub
+```
+
+From a source checkout, build the helper with `cargo build --release --locked -p ngine-usbmon` and take it from `target/release/`. Systems with a read-only `/usr`, such as Fedora Silverblue or NixOS, need their own way to add the two files at these exact paths.
+
+### What NGineHub tells you
+
+| Situation | What happens |
+| --- | --- |
+| usbmon is loaded | After you press record, the system asks for a password |
+| usbmon exists but is not loaded | The question also says that the module will be loaded. It is unloaded after the recording unless another program uses it |
+| Your account can already read the device node | Recording starts at once, without the helper |
+| Helper not installed | NGineHub shows the installation command |
+| Helper or a directory above it can be changed by someone else | NGineHub refuses to run it and shows the installation command |
+| No `pkexec` | NGineHub shows the command from [Without polkit](#without-polkit) |
+| No window that could ask for the password | NGineHub shows `pkttyagent --process PID`. Run it in a terminal, leave it open and record again. The question appears in that terminal |
+| The kernel was updated and its old modules are gone | Restart the computer |
+| Kernel without usbmon, container, Flatpak, WSL without USB | Recording is unavailable. You can still import a recording made elsewhere |
+
+Nothing requires reconnecting the device or restarting a USB controller. If the device is unplugged, the recording ends. A device that later gets the same address is not recorded.
+
+### Without polkit
+
+An administrator can lend one bus to your account until the module is unloaded. Replace `N` with the bus number shown by `lsusb`.
+
+```sh
+sudo modprobe usbmon
+sudo chown "$(id -un)" /dev/usbmonN
+```
+
+Until you take this back, every program of yours can read everything on that bus, including keyboards. Afterwards run `sudo modprobe -r usbmon`, or `sudo chown root /dev/usbmonN` if something else uses the module. Do not write a permanent udev rule for `/dev/usbmon*`.
+
+### What is kept
+
+NGineHub filters twice. The first filter runs before the data leaves the process that read it. Every event of the device keeps its time, address, status and length. The content stays only if a row below allows it.
+
+| Data | Content is kept |
+| --- | --- |
+| Other devices, sound, video | Never, not even the event |
+| Input from an interface with numbered reports | If the HID descriptor is complete and understood, the interface is not a boot keyboard or mouse, every input report has a number, all fields and collections with this number are on vendor pages (FF00 to FFFF), and the length matches |
+| Input from an interface with one unnumbered report | As above, with no standard usage page in any input field |
+| Reply to `GET_REPORT(Feature)` | If the request itself was seen and all fields of the report are on vendor pages |
+| Reply to `GET_REPORT(Input)` | As for ordinary input of that interface |
+| Device, configuration and report descriptors | Always, without text descriptors, which hold serial numbers |
+| Output to HID and vendor interfaces | Always, except FIDO security keys |
+| Anything else, such as storage | Never |
+
+A vendor page is necessary but not sufficient. Some keyboards in software mode send key presses through the vendor channel. The second filter in NGineHub keeps input only if it looks like a reply to a request. Raw data stays in memory and is never written to disk.
+
+The stream starts with the descriptors that the kernel has stored since the device was connected. Nothing is sent to the device to get them.
+
+A virtual machine or a program that takes the interface away from the HID driver also hides its report descriptor. Start the recording first and give the device to the virtual machine afterwards. Otherwise replies are recorded only as lengths.
+
+### Limits of the helper
+
+- It accepts five arguments: `record` or `load`, the port, bus, address and model. It checks them against sysfs itself. It takes no paths, commands or options.
+- It opens only `/dev/usbmonN` of that bus, never `usbmon0`, and writes only to the pipe it was given. It refuses a regular file as output.
+- Before reading the first event it becomes the user 65534 with no groups, capabilities, new processes or files.
+- If it loaded the module, a second process stays root only to wait and unload it. That process has no open files.
+- It ends when NGineHub closes the pipe or dies, when the device disappears, after 15 minutes or after 512 MiB.
+
+### Test it on a real kernel
+
+The automatic tests need neither root nor a device. One ignored test runs the whole helper against the running kernel with virtual devices from `vhci-hcd`, without hardware. It checks the kernel interface, filter, dropped privileges, lost events, unplugging, address reuse, module loading and cleanup. It says nothing about a physical USB controller or the polkit window. Use a test machine, because the virtual keyboards also reach its console.
+
+```sh
+cargo test --locked -p ngine-usbmon --no-run
+sudo modprobe vhci-hcd
+sudo env NGINE_USBMON_HELPER="$PWD/target/debug/nginehub-usbmon" \
+    target/debug/deps/end_to_end-HASH --ignored --nocapture --exact \
+    the_whole_helper_on_a_real_kernel_with_virtual_devices
+sudo modprobe -r vhci-hcd
+```
+
+Replace `HASH` with the name printed by the first command.
+
 ## Remaining platform work
 
 **Macros** lets you prepare a profile offline and export it as JSON. Playback and device bindings require Windows.
@@ -155,7 +253,7 @@ SteelSeries, HyperX, Logitech, Corsair, Wooting, ROCCAT, network lighting and th
 
 ## Verification
 
-The [Linux workflow](../.github/workflows/linux.yml) runs [the same checks](../scripts/test-linux.sh) inside Debian, Fedora and Arch containers. Tagged releases and manual runs also package each distribution separately. The checks verify the rules with `udevadm verify`, build the hub and preview, run the Linux tests and validate the bundled scripts. If your system lacks `udevadm`, check the [Debian udev](https://packages.debian.org/trixie/amd64/udev/filelist), [Fedora systemd-udev](https://packages.fedoraproject.org/pkgs/systemd/systemd-udev/) or [Arch systemd](https://archlinux.org/packages/core/x86_64/systemd/files/) package.
+The [Linux workflow](../.github/workflows/linux.yml) runs [the same checks](../scripts/test-linux.sh) inside Debian, Fedora and Arch containers. Tagged releases and manual runs also package each distribution separately. The checks verify the rules with `udevadm verify`, check the usbmon structures for other processors, build the hub and preview, run the Linux tests and validate the bundled scripts. If your system lacks `udevadm`, check the [Debian udev](https://packages.debian.org/trixie/amd64/udev/filelist), [Fedora systemd-udev](https://packages.fedoraproject.org/pkgs/systemd/systemd-udev/) or [Arch systemd](https://archlinux.org/packages/core/x86_64/systemd/files/) package.
 
 After changing a USB catalogue, regenerate the file with `UPDATE_UDEV=1 cargo test --locked -p nginehub --test udev` and review the permission changes. To run the checks locally and open the optional preview, use the following commands.
 
@@ -167,4 +265,4 @@ cargo +1.100.0 run --locked -p nginehub --example preview -- --hotplug
 
 In the hotplug preview, each refresh (F5) simulates connecting or disconnecting a keyboard. The RGB preview uses a temporary layout and simulated devices.
 
-Local checks used Debian 13 on WSL2 with Rust 1.100.0. The debug hub, isolated preview and test suite built successfully. The shared RGB editor rendered in X11 under WSLg using Mesa software Vulkan. All six bundled effect scripts passed the command-line validator. Hardware-only tests were skipped. Fedora, Arch, native Wayland, physical hotplug, USB permissions, controller access, notifications, autostart and real RGB output still need validation.
+Local checks used Debian 13 on WSL2 with Rust 1.100.0. The debug hub, isolated preview and test suite built successfully. The shared RGB editor rendered in X11 under WSLg using Mesa software Vulkan. All six bundled effect scripts passed the command-line validator. Hardware-only tests were skipped. Fedora, Arch, native Wayland, physical hotplug, USB recording of a physical device, the polkit question, USB permissions, controller access, notifications, autostart and real RGB output still need validation.

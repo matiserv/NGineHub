@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -10,13 +10,16 @@ use std::time::{Duration, Instant};
 use ngine_core::desk::{DeskInput, RIPPLE_LIFETIME, SyncClock, SyncFrame};
 use ngine_core::layout::{Element, Layout, LayoutCache};
 use ngine_core::lights::{
-    Look, Looks, LooksCache, Shape, Spot, channels, key as lights_key, paint,
+    Look, Looks, LooksCache, Shape, Spot, channels, is_moving, key as lights_key, outputs, paint,
+    watch,
 };
 use ngine_core::live::Frame;
+use ngine_core::pacing::{Alarm, Pace};
 use ngine_core::spectrum;
 use steelngine_core::config::{Effect, Lighting, Rgb};
-use steelngine_core::effects::{ZONES, animated, nearest_zone};
+use steelngine_core::effects::{ZONES, nearest_zone};
 use steelngine_core::keys::{KEYS, Key};
+use steelngine_core::mice;
 use steelngine_core::moment::{Input, Moment};
 use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
 
@@ -25,8 +28,19 @@ use crate::gamesense::{GameLights, GameSense};
 use crate::system;
 
 const FRAME: Duration = Duration::from_millis(33);
-/// Tak często sprawdzamy zapisany wygląd i profil z huba, gdy nic się nie rusza.
-const CHECK: Duration = Duration::from_millis(250);
+/// Najkrótsza przerwa Rival 5, ta sama co w wątku myszy.
+const GENTLE_FRAME: Duration = Duration::from_millis(100);
+/// Wątek myszy liczy ją od końca poprzedniej klatki, więc wysłana co do
+/// milisekundy zawsze czekałaby tam na swoją kolej.
+const GENTLE_PACE: Duration = Duration::from_millis(110);
+const RIVAL_5_DESTINY: u16 = 0x183e;
+/// Klawisze i dźwięk odczytujemy też między klatkami wolnej myszy, bo krótkie
+/// naciśnięcie mogłoby zginąć.
+const INPUT: Duration = Duration::from_millis(40);
+/// Tak często sprawdzamy, czy ktoś wrócił do komputera z uśpionymi światłami.
+const DOZE: Duration = Duration::from_millis(250);
+/// Bez świateł i licznika klawiszy wątek czeka tylko na polecenia.
+const FOREVER: Duration = Duration::from_secs(24 * 60 * 60);
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Scene {
@@ -42,7 +56,7 @@ impl Scene {
     /// Wspólny panel zapisuje wygląd do pliku i nie rozmawia z silnikiem.
     fn refresh(&mut self, looks: &Looks) {
         for light in &mut self.lights {
-            let look = looks.get(&lights_key(light.element, &light.instance));
+            let look = looks.get(&light.key());
             if look != Some(&light.look) {
                 light.look = look.cloned().unwrap_or_default();
             }
@@ -103,6 +117,19 @@ impl Light {
         (self.element, self.session)
     }
 
+    /// Klucz zapisanego wyglądu i pomiarów.
+    fn key(&self) -> String {
+        lights_key(self.element, &self.instance)
+    }
+
+    /// Przerwa między klatkami i najkrótsza, jaką znosi urządzenie.
+    fn interval(&self) -> (Duration, Duration) {
+        match (self.element, self.pid) {
+            (Element::Mouse, mice::RIVAL_5 | RIVAL_5_DESTINY) => (GENTLE_PACE, GENTLE_FRAME),
+            _ => (FRAME, FRAME),
+        }
+    }
+
     fn lighting(&self) -> &Lighting {
         self.game.as_ref().unwrap_or(&self.look.lighting)
     }
@@ -121,6 +148,17 @@ impl Light {
 
     fn takes_game(&self, frame: Option<&SyncFrame>) -> bool {
         self.element != Element::Mousepad && self.sync() && !self.shared(frame)
+    }
+
+    /// Czy obraz zmienia się sam. Ruch u sąsiada tego urządzenia nie dotyczy.
+    fn moves(&self, frame: Option<&SyncFrame>, in_game: bool) -> bool {
+        match frame.filter(|_| self.shared(frame)) {
+            Some(frame) => {
+                let own = frame.for_device(self.element, Some(&self.instance));
+                own.profile.brightness > 0.0 && own.profile.animated()
+            }
+            None => in_game && self.takes_game(frame) || is_moving(self.lighting()),
+        }
     }
 
     fn colors(&self, moment: &Moment, shared: Option<&SyncFrame>) -> Option<Frame> {
@@ -156,15 +194,12 @@ impl Light {
     }
 
     fn desk_colors(&self, frame: &SyncFrame) -> Frame {
-        let id = Some(self.instance.as_str());
-        let board = frame.for_device(self.element, id);
-        let key = |key: &Key| board.at(board.layout.keyboard(key.x, key.row as f32));
+        let light = frame.sampler(self.element, Some(&self.instance));
+        let key = |key: &Key| light.key(key.x, key.row.into());
         let zone = |spot: &Spot| match self.element {
-            Element::Mouse if on_side(spot) => {
-                frame.instance_point(self.element, id, spot.x, spot.y)
-            }
-            Element::Mouse => frame.instance_color(self.element, id, spot.y),
-            _ => frame.instance_color(self.element, id, spot.x),
+            Element::Mouse if on_side(spot) => light.point(spot.x, spot.y),
+            Element::Mouse => light.strip(spot.y),
+            _ => light.strip(spot.x),
         };
         let under = |hid: &u8| KEYS.iter().find(|key| key.hid == *hid);
         let zones = if self.element == Element::Keyboard {
@@ -333,40 +368,185 @@ impl Shown {
     }
 }
 
+/// Rytm jednego urządzenia.
+struct Beat {
+    pace: Pace,
+    /// Kolejność kanałów, w jakiej poszła ostatnia klatka.
+    order: channels::Mapping,
+    /// Coś mogło się zmienić od ostatniej klatki.
+    stale: bool,
+    /// Obraz zmienia się sam.
+    moving: bool,
+}
+
+impl Beat {
+    fn new(key: &str, light: &Light) -> Self {
+        let mut pace = Pace::new(key);
+        let (interval, shortest) = light.interval();
+        pace.tune(interval, shortest);
+        Self {
+            pace,
+            order: channels::Mapping::default(),
+            stale: true,
+            moving: false,
+        }
+    }
+
+    /// Termin następnej klatki. Nieruchomy obraz go nie ma.
+    fn next(&self, now: Instant) -> Option<Instant> {
+        (self.stale || self.moving).then(|| self.pace.next().unwrap_or(now))
+    }
+}
+
+/// Rytmy urządzeń według klucza świateł.
+#[derive(Default)]
+struct Beats(HashMap<String, Beat>);
+
+impl Beats {
+    /// Urządzenie, które zostało, zachowuje swoje terminy.
+    fn follow(&mut self, scene: &Scene) {
+        let mut old = std::mem::take(&mut self.0);
+        let beats = scene.lights.iter().map(|light| {
+            let key = light.key();
+            let beat = old.remove(&key).unwrap_or_else(|| Beat::new(&key, light));
+            (key, beat)
+        });
+        self.0 = beats.collect();
+    }
+
+    fn refresh(&mut self) {
+        self.0.values_mut().for_each(|beat| beat.stale = true);
+    }
+
+    fn next(&self, now: Instant) -> Option<Instant> {
+        self.0.values().filter_map(|beat| beat.next(now)).min()
+    }
+
+    fn is_moving(&self) -> bool {
+        self.0.values().any(|beat| beat.moving)
+    }
+
+    /// Zmienione klatki dla urządzeń, którym minął termin. Pozostałe dostaną
+    /// w swoim czasie nowsze.
+    fn deliver(&mut self, scene: &Scene, mut next: Shown, shown: &mut Shown, turn: &Turn) {
+        for light in &scene.lights {
+            let (key, id) = (light.key(), light.id());
+            let Some(beat) = self.0.get_mut(&key) else {
+                continue;
+            };
+            if beat.next(turn.now).is_none_or(|at| at > turn.now) {
+                continue;
+            }
+            beat.stale = false;
+            beat.moving = !turn.asleep && light.moves(turn.shared, turn.in_game);
+            let mut frame = next.0.remove(&id);
+            if let Some(frame) = frame.as_mut().filter(|frame| !frame.zones.is_empty()) {
+                turn.outputs.mask_native(&key, &mut frame.zones);
+            }
+            let order = turn.channels.mapping(light.element, &key);
+            let reordered = frame.is_some() && order != beat.order;
+            if reordered || frame.as_ref() != shown.0.get(&id) {
+                let start = Instant::now();
+                light.command(frame.clone(), turn.out);
+                match frame {
+                    Some(frame) => {
+                        beat.pace.sent(turn.now, turn.now + start.elapsed());
+                        shown.0.insert(id, frame);
+                    }
+                    None => drop(shown.0.remove(&id)),
+                }
+            }
+            beat.order = order;
+            // Wysyła osobny wątek, więc pracy tutaj prawie nie ma.
+            beat.pace.finish(turn.now, turn.now, beat.moving);
+        }
+    }
+}
+
+/// Wszystko, od czego zależą klatki w jednym obrocie pętli.
+struct Turn<'a> {
+    now: Instant,
+    shared: Option<&'a SyncFrame>,
+    in_game: bool,
+    asleep: bool,
+    channels: &'a channels::Settings,
+    outputs: &'a outputs::Settings,
+    out: &'a Outputs,
+}
+
 pub fn spawn(
     out: Outputs,
     games: Arc<Mutex<GameSense>>,
     typing: Arc<Typing>,
     scene: Scene,
 ) -> (Sender<Command>, JoinHandle<()>) {
-    let (tx, rx) = channel();
-    let thread = thread::spawn(move || run(rx, out, games, typing, scene));
+    let (tx, commands) = channel();
+    let (relay, inbox) = channel();
+    let alarm = Alarm::default();
+    let waker = alarm.waker();
+    // Czekanie na kanał kończy się z tyknięciem zegara Windows, a budzik jest
+    // dokładny. Ten wątek tylko dzwoni po każdym poleceniu.
+    thread::spawn(move || {
+        for command in commands {
+            if relay.send(command).is_err() {
+                return;
+            }
+            waker.wake();
+        }
+        drop(relay);
+        waker.wake();
+    });
+    let thread = thread::spawn(move || run(&inbox, &alarm, &out, &games, &typing, scene));
     (tx, thread)
 }
 
 fn run(
-    commands: Receiver<Command>,
-    out: Outputs,
-    games: Arc<Mutex<GameSense>>,
-    typing: Arc<Typing>,
+    commands: &Receiver<Command>,
+    alarm: &Alarm,
+    out: &Outputs,
+    games: &Mutex<GameSense>,
+    typing: &Typing,
     mut scene: Scene,
 ) {
+    watch::subscribe(alarm);
     let mut moment = Moment::default();
     let mut looks = LooksCache::default();
     let mut layout = LayoutCache::default();
     let mut clock: Option<SyncClock> = None;
     let mut desk_input: Option<DeskInput> = None;
     let mut shown = Shown::default();
-    let mut previous_channels = channels::Settings::default();
+    let mut beats = Beats::default();
+    beats.follow(&scene);
     let mut last = Instant::now();
+    let mut checks = watch::Checks::new(last);
+    let mut asleep = false;
     loop {
+        loop {
+            match commands.try_recv() {
+                Ok(Command::Scene(new)) => {
+                    shown.reconnect(&scene, &new);
+                    scene = *new;
+                    beats.follow(&scene);
+                }
+                Ok(Command::MouseAwake(session)) => {
+                    shown.0.remove(&(Element::Mouse, session));
+                }
+                Ok(Command::Wake) => {}
+                Ok(Command::Quit) | Err(TryRecvError::Disconnected) => return,
+                Err(TryRecvError::Empty) => break,
+            }
+            beats.refresh();
+        }
         let now = Instant::now();
         let passed = (now - last).as_secs_f32();
         last = now;
+        if checks.is_due(now) {
+            beats.refresh();
+        }
         if !scene.lights.is_empty() {
             scene.refresh(looks.current());
         }
-        let shared = if scene.can_sync() {
+        let synced = if scene.can_sync() {
             clock
                 .get_or_insert_default()
                 .frame_if(|layout| scene.on_map(layout))
@@ -374,13 +554,15 @@ fn run(
             clock = None;
             None
         };
-        let shared = shared.as_ref();
+        let shared = synced.as_ref();
         let desk = scene
             .local(shared)
             .any(|l| l.effect == Effect::Desk && l.brightness > 0.0);
         if desk {
             moment.refresh_layout(&mut layout);
-            let mut pulses = desk_input.get_or_insert_default().sample(&moment.layout);
+            let input = desk_input.get_or_insert_default();
+            let mut pulses = moment.desk.take().unwrap_or_default();
+            input.sample_into(&moment.layout, &mut pulses);
             pulses.retain(|event| event.age < RIPPLE_LIFETIME);
             moment.desk = Some(pulses);
         } else {
@@ -395,17 +577,18 @@ fn run(
                 .any(|l| l.effect != Effect::Desk && l.effect.needs_keys());
         let down = |vk: u16| watched && unsafe { GetAsyncKeyState(vk as i32) } < 0;
         let dancing = |l: &Lighting| l.effect.needs_sound() && l.brightness > 0.0;
+        let mut bands = std::mem::take(&mut moment.spectrum);
+        bands.clear();
+        if scene.local(shared).any(dancing) {
+            spectrum::bands_into(&mut bands);
+        }
         moment.step(
             if desk { passed } else { passed.min(0.2) },
             Input {
                 down: |key: &Key| key.vk != 0 && down(key.vk),
                 // Lewy, prawy, środkowy i dwa boczne przyciski myszy.
                 click: [1, 2, 4, 5, 6].into_iter().any(down),
-                spectrum: if scene.local(shared).any(dancing) {
-                    spectrum::bands()
-                } else {
-                    Vec::new()
-                },
+                spectrum: bands,
                 cooling: scene.cooling(),
             },
         );
@@ -417,59 +600,51 @@ fn run(
         } else {
             None
         };
-        let mut next = Shown::sample(&scene, &moment, shared);
-        if let Some(game) = &game {
-            next.apply_game(&scene, shared, game);
+        // Gra nie pozwala światłom zgasnąć.
+        let rests = scene.sleep > 0 && !scene.lights.is_empty() && game.is_none();
+        let left = rests.then(|| {
+            let limit = Duration::from_secs(u64::from(scene.sleep) * 60);
+            limit.saturating_sub(system::idle())
+        });
+        if asleep != (left == Some(Duration::ZERO)) {
+            asleep = !asleep;
+            beats.refresh();
         }
-        let limit = Duration::from_secs(scene.sleep as u64 * 60);
-        let asleep = scene.sleep > 0 && game.is_none() && system::idle() >= limit;
-        if asleep {
-            next.sleep(&scene);
+        if beats.next(now).is_some_and(|at| at <= now) {
+            let mut next = Shown::sample(&scene, &moment, shared);
+            if let Some(game) = &game {
+                next.apply_game(&scene, shared, game);
+            }
+            if asleep {
+                next.sleep(&scene);
+            }
+            let turn = Turn {
+                now,
+                shared,
+                in_game: game.is_some(),
+                asleep,
+                channels: &channels::current(),
+                outputs: &outputs::current(),
+                out,
+            };
+            beats.deliver(&scene, next, &mut shown, &turn);
         }
-        let channels = channels::current();
-        let outputs = ngine_core::lights::outputs::current();
-        for light in &scene.lights {
-            let key = lights_key(light.element, &light.instance);
-            if let Some(f) = next.0.get_mut(&light.id())
-                && !f.zones.is_empty()
-            {
-                outputs.mask_native(&key, &mut f.zones);
-            }
-            let frame = next.0.get(&light.id());
-            if frame != shown.0.get(&light.id())
-                || (frame.is_some()
-                    && channels.mapping(light.element, &key)
-                        != previous_channels.mapping(light.element, &key))
-            {
-                light.command(frame.cloned(), &out);
-            }
+        if let (Some(clock), Some(frame)) = (&mut clock, synced) {
+            clock.recycle(frame);
         }
-        previous_channels = channels;
-        shown = next;
-
-        let moving = scene.count_keys
-            || game.is_some()
-            || scene.local(shared).any(animated)
-            || shared.is_some_and(SyncFrame::animated);
-        // Uśpione światła dalej liczą klawisze, bo one właśnie je budzą.
-        let command = if moving && (!asleep || scene.count_keys) {
-            commands.recv_timeout(FRAME)
-        } else if !scene.lights.is_empty() {
-            commands.recv_timeout(CHECK)
-        } else {
-            commands.recv().map_err(|_| RecvTimeoutError::Disconnected)
-        };
-        match command {
-            Ok(Command::Scene(new)) => {
-                shown.reconnect(&scene, &new);
-                scene = *new;
-            }
-            Ok(Command::MouseAwake(session)) => {
-                shown.0.remove(&(Element::Mouse, session));
-            }
-            Ok(Command::Wake) | Err(RecvTimeoutError::Timeout) => {}
-            Ok(Command::Quit) | Err(RecvTimeoutError::Disconnected) => return,
-        }
+        let until = [
+            beats.next(now),
+            (scene.count_keys || beats.is_moving()).then(|| now + INPUT),
+            (!scene.lights.is_empty()).then(|| checks.next(now)),
+            // Uśpione światła budzi klawisz albo mysz, a o tym nikt nie powie.
+            left.map(|left| now + if asleep { DOZE } else { left }),
+        ];
+        alarm.wait(
+            until
+                .into_iter()
+                .flatten()
+                .fold(now + FOREVER, Instant::min),
+        );
     }
 }
 
@@ -540,6 +715,218 @@ mod tests {
 
     fn solid(layout: Layout) -> SyncFrame {
         shared(SyncMode::Solid, Rgb(1, 200, 3), layout)
+    }
+
+    /// Strona urządzeń: polecenia, które do nich dotarły.
+    struct Wires {
+        keyboard: Receiver<keyboard::Command>,
+        mouse: Receiver<mouse::Command>,
+        lamp: Receiver<lamp::Command>,
+    }
+
+    impl Wires {
+        fn new() -> (Outputs, Self) {
+            let (keyboard, a) = channel();
+            let (mouse, b) = channel();
+            let (lamp, c) = channel();
+            let out = Outputs {
+                keyboard,
+                mouse,
+                lamp,
+            };
+            let wires = Self {
+                keyboard: a,
+                mouse: b,
+                lamp: c,
+            };
+            (out, wires)
+        }
+
+        /// Ile poleceń dostała klawiatura, pierwsza mysz i podkładka.
+        fn count(&self) -> [usize; 3] {
+            let first = |command: &mouse::Command| matches!(command, mouse::Command::Colors(1, _));
+            [
+                self.keyboard.try_iter().count(),
+                self.mouse.try_iter().filter(first).count(),
+                self.lamp.try_iter().count(),
+            ]
+        }
+    }
+
+    /// Wątek świateł z udawanym zegarem i urządzeniami.
+    struct Stage {
+        scene: Scene,
+        beats: Beats,
+        shown: Shown,
+        start: Instant,
+        out: Outputs,
+        wires: Wires,
+        channels: channels::Settings,
+        asleep: bool,
+    }
+
+    impl Stage {
+        /// Każdy test ma własne egzemplarze, bo pomiary są wspólne dla procesu.
+        fn new(name: &str) -> Self {
+            let mut scene = desk();
+            for light in &mut scene.lights {
+                light.instance = format!("{name}/{}", light.instance);
+            }
+            let mut beats = Beats::default();
+            beats.follow(&scene);
+            let (out, wires) = Wires::new();
+            Self {
+                scene,
+                beats,
+                shown: Shown::default(),
+                start: Instant::now(),
+                out,
+                wires,
+                channels: Default::default(),
+                asleep: false,
+            }
+        }
+
+        fn turn(&mut self, shared: Option<&SyncFrame>, millis: u64) {
+            let mut next = Shown::sample(&self.scene, &Moment::default(), shared);
+            if self.asleep {
+                next.sleep(&self.scene);
+            }
+            let turn = Turn {
+                now: self.start + Duration::from_millis(millis),
+                shared,
+                in_game: false,
+                asleep: self.asleep,
+                channels: &self.channels,
+                outputs: &Default::default(),
+                out: &self.out,
+            };
+            self.beats
+                .deliver(&self.scene, next, &mut self.shown, &turn);
+        }
+
+        /// Termin następnej klatki w milisekundach od początku.
+        fn next(&self, millis: u64) -> Option<u64> {
+            let next = self
+                .beats
+                .next(self.start + Duration::from_millis(millis))?;
+            Some((next - self.start).as_millis() as u64)
+        }
+    }
+
+    #[test]
+    fn every_device_has_its_own_deadlines_and_a_still_one_none() {
+        let mut stage = Stage::new("rhythm");
+        let mut layout = Layout::default();
+        // Podkładka poza mapą świeci własnym, stałym kolorem.
+        layout.set_visible(Element::Mousepad, false);
+        light(&mut stage.scene, PAD).look.lighting = solid_light(Rgb(1, 2, 3));
+        let profile = shared(SyncMode::Rainbow, Rgb::default(), layout.clone()).profile;
+        let mut now = 0;
+        while now <= 3300 {
+            let frame = SyncFrame::new(profile, layout.clone(), vec![], now);
+            stage.turn(Some(&frame), now);
+            now = stage.next(now).unwrap();
+        }
+        // Klawiatura co 33 ms, Rival 5 co 110 ms.
+        assert_eq!(stage.wires.count(), [101, 31, 1]);
+        assert!(!stage.beats.0[&light(&mut stage.scene, PAD).key()].moving);
+        let stats = ngine_core::pacing::stats();
+        let rival = stats.iter().find(|s| s.device == "mouse/rhythm/mouse-1");
+        assert_eq!(rival.unwrap().shortest, 100_000);
+    }
+
+    #[test]
+    fn a_flood_of_game_events_does_not_exceed_the_rate_of_the_device() {
+        let mut stage = Stage::new("flood");
+        for millis in 0..=990 {
+            // Każde zdarzenie zmienia kolor.
+            let color = Rgb((millis % 251) as u8, (millis / 251) as u8, 9);
+            for id in [BOARD, mouse(1), PAD] {
+                light(&mut stage.scene, id).look.lighting = solid_light(color);
+            }
+            stage.beats.refresh();
+            stage.turn(None, millis);
+        }
+        assert_eq!(stage.wires.count(), [31, 10, 31]);
+        // Ostatni kolor nie przepada, tylko czeka na swój termin.
+        let last = Rgb(200, 100, 9);
+        light(&mut stage.scene, mouse(1)).look.lighting = solid_light(last);
+        stage.beats.refresh();
+        stage.turn(None, 995);
+        assert_eq!(stage.wires.count(), [0, 0, 0]);
+        stage.turn(None, 1100);
+        assert_eq!(stage.shown.0[&mouse(1)].zones, [last; ZONES]);
+        assert_eq!(stage.next(1100), None);
+    }
+
+    #[test]
+    fn sleeping_lights_go_dark_once_and_come_back_after_a_key() {
+        let mut stage = Stage::new("sleep");
+        let rainbow = Lighting {
+            effect: Effect::Cycle,
+            ..solid_light(Rgb(9, 9, 9))
+        };
+        light(&mut stage.scene, BOARD).look.lighting = rainbow;
+        stage.turn(None, 0);
+        assert_eq!(stage.next(0), Some(33));
+        stage.asleep = true;
+        stage.beats.refresh();
+        stage.turn(None, 200);
+        assert_eq!(stage.shown.0[&BOARD].key(26), Some(Rgb::default()));
+        assert_eq!(stage.next(200), None);
+        assert_eq!(stage.wires.count(), [2, 0, 0]);
+        stage.asleep = false;
+        stage.beats.refresh();
+        stage.turn(None, 5000);
+        assert_ne!(stage.shown.0[&BOARD].key(26), Some(Rgb::default()));
+        assert!(stage.beats.is_moving());
+    }
+
+    #[test]
+    fn a_new_channel_order_resends_the_still_colour_only_to_that_device() {
+        let mut stage = Stage::new("order");
+        for id in [BOARD, PAD] {
+            light(&mut stage.scene, id).look.lighting = solid_light(Rgb(1, 2, 3));
+        }
+        stage.turn(None, 0);
+        assert_eq!(stage.wires.count(), [1, 0, 1]);
+        let key = light(&mut stage.scene, PAD).key();
+        stage.channels.set(&key, None, Some(channels::Order::Grb));
+        for millis in [1000, 2000] {
+            stage.beats.refresh();
+            stage.turn(None, millis);
+        }
+        assert_eq!(stage.wires.count(), [0, 0, 1]);
+    }
+
+    #[test]
+    fn a_reconnected_device_keeps_its_deadline_and_a_new_one_starts_at_once() {
+        let mut stage = Stage::new("follow");
+        light(&mut stage.scene, BOARD).look.lighting = solid_light(Rgb(1, 2, 3));
+        stage.turn(None, 0);
+        let mut scene = stage.scene.clone();
+        light(&mut scene, mouse(2)).instance = "follow/new".into();
+        stage.beats.follow(&scene);
+        assert_eq!(stage.beats.0.len(), scene.lights.len());
+        let next = |id| {
+            let key = light(&mut scene.clone(), id).key();
+            stage.beats.0[&key].pace.next()
+        };
+        assert_eq!(next(BOARD), Some(stage.start + FRAME));
+        assert_eq!(next(mouse(2)), None);
+    }
+
+    #[test]
+    fn a_resting_thread_quits_at_once() {
+        let (out, _wires) = Wires::new();
+        let nothing = equipped(&State::default());
+        let (tx, thread) = spawn(out, Arc::default(), Arc::default(), nothing);
+        thread::sleep(Duration::from_millis(50));
+        let start = Instant::now();
+        tx.send(Command::Quit).unwrap();
+        thread.join().unwrap();
+        assert!(start.elapsed() < Duration::from_secs(5));
     }
 
     #[test]
@@ -688,7 +1075,7 @@ mod tests {
         let second = layout.slots(Element::Mouse).nth(1).unwrap();
         layout.set_visible(second, false);
         let frame = solid(layout);
-        assert!(scene.local(Some(&frame)).any(animated));
+        assert!(scene.local(Some(&frame)).any(is_moving));
         assert!(scene.local(Some(&frame)).any(|l| l.effect.needs_keys()));
         assert!(scene.uses_local_game(Some(&frame)));
         let mut shown = Shown::sample(&scene, &Moment::default(), Some(&frame));

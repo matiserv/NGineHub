@@ -1,8 +1,8 @@
 //! Wzory liczone na całej powierzchni biurka. Do wyznaczenia koloru
 //! wystarczają położenie diody, wspólny zegar i ewentualnie poziom audio.
 use super::{Point, SyncProfile, speed_factor};
-use crate::config::{Lighting, Rgb};
-use crate::effects::paint;
+use crate::config::Rgb;
+use crate::effects::{Inks, far, paint};
 use crate::layout::{HEIGHT, WIDTH};
 use crate::noise::rnd;
 use serde::{Deserialize, Serialize};
@@ -99,8 +99,8 @@ impl Ambient {
             Self::Eclipse => {
                 let dx = x - 1.3 * (t * 0.6).sin();
                 let dy = y - 0.6 * t.cos();
-                let sun = dx.hypot(dy) / size;
-                let moon = (dx - 0.46 * (1.4 * t).sin()).hypot(dy - 0.2 * t.cos()) / size;
+                let sun = far(dx, dy) / size;
+                let moon = far(dx - 0.46 * (1.4 * t).sin(), dy - 0.2 * t.cos()) / size;
                 let crescent = band(sun, 1.2) * ((moon - 0.38) * 5.).clamp(0., 1.);
                 (sun * 0.65, crescent)
             }
@@ -112,16 +112,16 @@ impl Ambient {
                 let angle = seed * TAU + t * (0.6 + seed);
                 let dx = col.fract() - 0.5 - 0.21 * angle.cos();
                 let dy = row.fract() - 0.5 - 0.21 * (angle * 1.6).sin();
-                (seed, band(dx.hypot(dy), 0.36) * wave(angle * 2.))
+                (seed, band(far(dx, dy), 0.36) * wave(angle * 2.))
             }
             Self::Kaleidoscope => {
                 let mirror = (y.atan2(x) * 6. - t).cos();
-                let shard = x.hypot(y) * 7. / size + t;
+                let shard = far(x, y) * 7. / size + t;
                 (mirror * 0.3 + shard / TAU, wave(shard + 3. * mirror))
             }
             Self::Orbits => {
                 let angle = y.atan2(u);
-                let radius = u.hypot(y);
+                let radius = far(u, y);
                 let mut brightest = (0., 0.);
                 for (orbit, rate) in [(0.36, 1.7), (0.7, -1.4), (1.04, 1.)] {
                     let path = orbit + 0.15 * (2. * angle + rate).sin();
@@ -160,26 +160,20 @@ impl Ambient {
                 (phase / TAU, band(line, (0.18 + 0.2 * level) * size))
             }
             Self::Resonance => {
-                let radius = x.hypot(y) / size;
+                let radius = far(x, y) / size;
                 let rings = wave(10. * radius - 3. * t);
                 (radius * 0.5 + level * 0.2, rings.powi(2))
             }
             Self::Petals => {
                 let angle = y.atan2(x) * 5. - t;
                 let edge = (0.3 + 0.85 * level) * size * (0.5 + 0.6 * angle.cos());
-                let radius = x.hypot(y);
+                let radius = far(x, y);
                 (radius * 0.4 + t * 0.04, band(radius - edge, 0.35 * size))
             }
         };
-        let light = Lighting {
-            color: profile.color,
-            accent: profile.accent,
-            palette: profile.palette,
-            ..Default::default()
-        };
         profile
             .background
-            .mix(paint(&light, hue), opacity * level)
+            .mix(paint(Inks::from(profile), hue), opacity * level)
             .scale(profile.brightness)
     }
 }

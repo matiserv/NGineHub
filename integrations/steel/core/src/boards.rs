@@ -149,6 +149,10 @@ impl Adjustable for WithProfiles {
         true
     }
 
+    fn active_profile(&self, wire: &mut dyn Wire) -> Result<Option<u8>, Error> {
+        active_profile(wire)
+    }
+
     fn select_profile(&self, wire: &mut dyn Wire, number: u8) -> Result<(), Error> {
         select_profile(wire, number)
     }
@@ -272,6 +276,7 @@ mod tests {
         Action::Write {
             wanted: vec![(setting, Value::Number(value))].into(),
             changed: vec![setting],
+            shown_profile: None,
         }
     }
 
@@ -294,6 +299,21 @@ mod tests {
             assert_eq!(result, Err(Error::UnexpectedReply));
             assert!(wire.commands().is_empty());
         }
+    }
+
+    #[test]
+    fn a_profile_switched_on_the_keyboard_stops_the_save() {
+        let save = |shown| Action::Write {
+            wanted: vec![(Setting::IdleBrightness, Value::Number(10))].into(),
+            changed: vec![Setting::IdleBrightness],
+            shown_profile: Some(shown),
+        };
+        let mut wire = Recorder::answering(&[(&[0xe2], &[2, 0, 0])]);
+        let result = perform(&APEX_7, &mut wire, &save(1));
+        assert_eq!(result, Err(Error::ChangedMeanwhile));
+        assert!(wire.commands().is_empty());
+        assert!(perform(&APEX_7, &mut wire, &save(2)).is_ok());
+        assert_eq!(wire.commands()[1][..2], [9, 2]);
     }
 
     #[test]

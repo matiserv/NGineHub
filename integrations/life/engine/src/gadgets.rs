@@ -4,23 +4,27 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
+use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use anyhow::Result;
+use anyhow::{Result, anyhow};
 use lifengine_core::config::{Action, Macro, Profile};
 use lifengine_core::gadget::{Dpi, Gadget, GadgetSettings};
 use lifengine_core::lights;
 use lifengine_core::onboard::Onboard;
 use lifengine_core::{OnboardOrder, Reading, Update};
-use lifengine_device::gadget::{Session, Talk};
+use lifengine_device::gadget::{NoReply, Session, Talk};
 use lifengine_device::hidpp::{Channel, Line, Port, ports};
 use ngine_core::desk::{SyncClock, SyncFrame};
+use ngine_core::device::Error;
+use ngine_core::hid::lent;
 use ngine_core::keys::{KEYS, width};
 use ngine_core::layout::{Element, Layout};
-use ngine_core::lights::{Look, LooksCache, Renderer, Shape, channels};
+use ngine_core::lights::{Look, LooksCache, Renderer, Shape, channels, is_moving, outputs, watch};
 use ngine_core::live::{Frame, Publisher};
+use ngine_core::pacing::{Alarm, Pace, Waker};
+use ngine_core::trace;
 
 use crate::app::Event;
 use crate::copies;
@@ -31,7 +35,14 @@ const LOOK: Duration = Duration::from_secs(2);
 /// Jak często pytamy, czy urządzenia bezprzewodowe się obudziły albo zasnęły.
 const PING: Duration = Duration::from_secs(5);
 const BATTERY: Duration = Duration::from_secs(60);
+/// Tak samo na kablu i za odbiornikiem. Nie mamy źródła, które pozwalałoby
+/// na więcej.
 const FRAME: Duration = Duration::from_millis(40);
+/// Najdłuższa przerwa dla przycisków po wolnej klatce. Zegar biegnie też we
+/// śnie, więc klatka wysyłana podczas usypiania trwałaby całą noc.
+const REST: Duration = Duration::from_secs(1);
+/// Tak długo czekamy na przejęte przyciski, zanim sprawdzimy resztę.
+const LISTEN: Duration = Duration::from_millis(10);
 
 type Settings = BTreeMap<String, GadgetSettings>;
 
@@ -56,6 +67,7 @@ fn next_connection() -> u64 {
 
 pub struct Gadgets {
     orders: Option<Sender<Order>>,
+    waker: Waker,
     stopping: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
@@ -73,29 +85,33 @@ impl Gadgets {
         let (orders, inbox) = channel();
         let stopping = Arc::new(AtomicBool::new(false));
         let stop = stopping.clone();
-        let thread = thread::spawn(move || Worker::new(events, mode, stop).run(&inbox));
+        let alarm = Alarm::default();
+        let waker = alarm.waker();
+        let thread = thread::spawn(move || Worker::new(events, mode, stop).run(&inbox, &alarm));
         Self {
             orders: Some(orders),
+            waker,
             stopping,
             thread: Some(thread),
         }
     }
 
     pub fn set(&self, settings: Settings, macros: Vec<Macro>) {
-        if let Some(orders) = &self.orders {
-            let _ = orders.send(Order::Set(settings, macros));
-        }
+        self.send(Order::Set(settings, macros));
     }
 
     pub fn onboard(&self, gadget: String, connection: u64, order: OnboardOrder) {
-        if let Some(orders) = &self.orders {
-            let _ = orders.send(Order::Onboard(gadget, connection, order));
-        }
+        self.send(Order::Onboard(gadget, connection, order));
     }
 
     pub fn read(&self, question: u64, instance: String, answer: Sender<Update>) {
+        self.send(Order::Read(question, instance, answer));
+    }
+
+    fn send(&self, order: Order) {
         if let Some(orders) = &self.orders {
-            let _ = orders.send(Order::Read(question, instance, answer));
+            let _ = orders.send(order);
+            self.waker.wake();
         }
     }
 }
@@ -104,6 +120,7 @@ impl Drop for Gadgets {
     fn drop(&mut self) {
         self.stopping.store(true, Relaxed);
         self.orders = None;
+        self.waker.wake();
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
@@ -117,6 +134,8 @@ struct Open {
     lines: Vec<Line>,
     active: Vec<Active>,
     reopen: bool,
+    /// Powody, dla których sesja się nie otwiera, wpisane już do dziennika.
+    trouble: BTreeMap<u8, String>,
 }
 
 struct Active {
@@ -138,20 +157,64 @@ struct Light {
     /// Klucz zapisanego wyglądu i podglądu na żywo.
     key: String,
     preview: Publisher,
+    shown: Frame,
+    pace: Pace,
+    /// Coś mogło się zmienić od ostatniej klatki.
+    stale: bool,
+    /// Obraz zmienia się sam.
+    moving: bool,
 }
 
 impl Light {
     fn new(gadget: &Gadget) -> Option<Self> {
         let (element, shape) = lights::shape(gadget)?;
         let key = lights::key(gadget)?;
+        let mut pace = Pace::new(&key);
+        pace.tune(FRAME, FRAME);
         Some(Self {
             element,
             shape,
             preview: Publisher::new(&key),
             key,
+            shown: Frame::default(),
+            pace,
+            stale: true,
+            moving: false,
         })
     }
+
+    fn is_due(&self, now: Instant) -> bool {
+        self.next(now).is_some_and(|at| at <= now)
+    }
+
+    /// Termin następnej klatki. Nieruchomy obraz go nie ma.
+    fn next(&self, now: Instant) -> Option<Instant> {
+        (self.stale || self.moving).then(|| self.pace.next().unwrap_or(now))
+    }
+
+    fn publish(&mut self, frame: Frame) {
+        self.preview.publish(&frame);
+        self.shown = frame;
+    }
 }
+
+/// Urządzenie, które przyjmuje kolory. W testach udawane.
+trait Lamp {
+    fn gadget(&self) -> &Gadget;
+    fn show(&mut self, frame: Option<&Frame>) -> bool;
+}
+
+impl Lamp for Session<Line> {
+    fn gadget(&self) -> &Gadget {
+        &self.gadget
+    }
+
+    fn show(&mut self, frame: Option<&Frame>) -> bool {
+        self.show_frame(frame)
+    }
+}
+
+type Lit<'a> = (&'a mut dyn Lamp, &'a mut Light);
 
 /// Czy wspólne światła biurka obejmują ten egzemplarz. Dwie myszy tego samego
 /// modelu mogą mieć różne ustawienia, a pusty identyfikator oznacza każdą.
@@ -174,7 +237,8 @@ fn shared_frame(
     if !shares(element, gadget, &sync.layout) {
         return None;
     }
-    let at = |x, y| sync.instance_point(element, instance(gadget), x, y);
+    let light = sync.sampler(element, instance(gadget));
+    let at = |x, y| light.point(x, y);
     Some(match shape {
         Shape::Keys { full } => {
             let keys = KEYS.iter().filter(|key| *full || !key.is_numpad());
@@ -191,6 +255,111 @@ fn shared_frame(
     })
 }
 
+/// Klatki wszystkich urządzeń jednego wątku.
+struct Painter {
+    looks: LooksCache,
+    renderer: Renderer,
+    clock: Option<SyncClock>,
+    checks: watch::Checks,
+    /// Do tej chwili łącze jest wolne dla przycisków.
+    quiet: Instant,
+}
+
+impl Painter {
+    fn new(now: Instant) -> Self {
+        Self {
+            looks: LooksCache::default(),
+            renderer: Renderer::default(),
+            clock: None,
+            checks: watch::Checks::new(now),
+            quiet: now,
+        }
+    }
+
+    /// Wysyła klatkę urządzeniom, którym minął termin. Wspólne światła biurka
+    /// mają pierwszeństwo przed własnym wyglądem, a bez obu urządzenie świeci
+    /// samo.
+    fn draw(&mut self, mut lit: Vec<Lit>, now: Instant) {
+        if lit.is_empty() {
+            self.clock = None;
+            // Bez odbiorców nie słuchamy dźwięku ani klawiszy.
+            self.renderer.step(std::iter::empty());
+            return;
+        }
+        if now < self.quiet || !lit.iter().any(|(_, light)| light.is_due(now)) {
+            return;
+        }
+        let looks = lit.iter().map(|(_, light)| self.looks.get(&light.key));
+        let looks: Vec<Look> = looks.collect();
+        // Po usunięciu ostatniego urządzenia z mapy nie mierzymy dźwięku
+        // ani nie śledzimy klawiszy, nawet jeśli synchronizacja jest włączona.
+        let sync = self.clock.get_or_insert_default().frame_if(|layout| {
+            let mut lit = lit.iter();
+            lit.any(|(lamp, light)| shares(light.element, lamp.gadget(), layout))
+        });
+        self.paint(&mut lit, &looks, sync.as_ref(), now);
+        if let Some(sync) = sync {
+            self.clock.get_or_insert_default().recycle(sync);
+        }
+    }
+
+    fn paint(&mut self, lit: &mut [Lit], looks: &[Look], sync: Option<&SyncFrame>, now: Instant) {
+        let due: Vec<bool> = lit.iter().map(|(_, light)| light.is_due(now)).collect();
+        let is_shared = |(lamp, light): &Lit| {
+            sync.is_some_and(|sync| shares(light.element, lamp.gadget(), &sync.layout))
+        };
+        // Zegar efektów jest wspólny, więc liczą się też urządzenia, które
+        // czekają na swój termin.
+        let own = lit.iter().zip(looks);
+        let own = own.filter(|(one, _)| !is_shared(one));
+        self.renderer.step(own.map(|(_, look)| &look.lighting));
+        let (channels, outputs) = (channels::current(), outputs::current());
+        let all = lit.iter_mut().zip(looks).zip(&due);
+        for (((lamp, light), look), _) in all.filter(|(_, due)| **due) {
+            let (element, gadget) = (light.element, lamp.gadget());
+            let shared = sync.and_then(|sync| {
+                let frame = shared_frame(sync, element, &light.shape, gadget)?;
+                let own = sync.for_device(element, instance(gadget)).profile;
+                Some((frame, own.brightness > 0. && own.animated()))
+            });
+            let (mut frame, moving) = match shared {
+                Some((frame, moving)) => (Some(frame), moving),
+                None => (
+                    self.renderer.paint(element, &light.shape, look),
+                    is_moving(&look.lighting),
+                ),
+            };
+            (light.stale, light.moving) = (false, moving);
+            if let Some(frame) = &mut frame {
+                outputs.mask_native(&light.key, &mut frame.zones);
+            }
+            let order = channels.mapping(element, &light.key);
+            let wire = frame.as_ref().map(|frame| order.frame(frame));
+            let start = Instant::now();
+            // Oddanie świateł urządzeniu nie jest klatką.
+            let streaming = wire.is_some().then(trace::streaming);
+            let shown = lamp.show(wire.as_deref());
+            drop(streaming);
+            let frame = frame.filter(|_| shown).unwrap_or_default();
+            // Tej samej klatki sesja nie wysyła drugi raz.
+            if !frame.is_empty() && frame != light.shown {
+                light.pace.sent(start, Instant::now());
+            }
+            light.publish(frame);
+        }
+        let end = Instant::now().max(now);
+        for ((_, light), _) in lit.iter_mut().zip(due).filter(|(_, due)| *due) {
+            light.pace.finish(now, end, light.moving);
+        }
+        self.rest(now, end);
+    }
+
+    /// Wolne łącze dostaje tyle czasu na przyciski, ile zajęła mu klatka.
+    fn rest(&mut self, start: Instant, end: Instant) {
+        self.quiet = end + (end - start).min(REST);
+    }
+}
+
 struct Worker {
     events: Sender<Event>,
     mode: Mode,
@@ -201,9 +370,7 @@ struct Worker {
     seen: Vec<Port>,
     open: Vec<Open>,
     told: Vec<Gadget>,
-    looks: LooksCache,
-    renderer: Renderer,
-    clock: Option<SyncClock>,
+    painter: Painter,
 }
 
 impl Worker {
@@ -217,21 +384,18 @@ impl Worker {
             seen: Vec::new(),
             open: Vec::new(),
             told: Vec::new(),
-            looks: LooksCache::default(),
-            renderer: Renderer::default(),
-            clock: None,
+            painter: Painter::new(Instant::now()),
         }
     }
 
-    fn run(&mut self, orders: &Receiver<Order>) {
+    fn run(&mut self, orders: &Receiver<Order>, alarm: &Alarm) {
+        watch::subscribe(alarm);
         let (mut looked, mut pinged, mut measured) = (None, Instant::now(), Instant::now());
-        let mut next_frame = Instant::now();
-        let mut pending = None;
         loop {
             // Podczas przeciągania suwaka liczy się tylko ostatnia zmiana.
             let mut latest = None;
             let quit = loop {
-                match pending.take().map_or_else(|| orders.try_recv(), Ok) {
+                match orders.try_recv() {
                     Ok(_) if self.mode == Mode::Lights => continue,
                     Ok(Order::Set(settings, macros)) => latest = Some((settings, macros)),
                     Ok(Order::Onboard(gadget, connection, order)) => {
@@ -240,6 +404,7 @@ impl Worker {
                             self.change(settings, macros);
                         }
                         self.onboard(&gadget, connection, order);
+                        self.painter.checks.hurry();
                     }
                     Ok(Order::Read(question, instance, answer)) => {
                         if let Some((settings, macros)) = latest.take() {
@@ -250,6 +415,7 @@ impl Worker {
                         // to tylko dla urządzenia, które już ma na liście.
                         self.tell();
                         let _ = answer.send(Update::Reading(question, reading));
+                        self.painter.checks.hurry();
                     }
                     Err(error) => break error == TryRecvError::Disconnected,
                 }
@@ -259,19 +425,19 @@ impl Worker {
             }
             if let Some((settings, macros)) = latest {
                 self.change(settings, macros);
-                next_frame = Instant::now();
+                self.painter.checks.hurry();
             }
             if looked.is_none_or(|at: Instant| at.elapsed() >= LOOK) {
                 if self.look() {
                     pinged = Instant::now();
-                    next_frame = Instant::now();
+                    self.painter.checks.hurry();
                 }
                 looked = Some(Instant::now());
             }
             if pinged.elapsed() >= PING {
                 self.ping();
                 pinged = Instant::now();
-                next_frame = Instant::now();
+                self.painter.checks.hurry();
             }
             if self.stopping.load(Relaxed) {
                 break;
@@ -285,26 +451,22 @@ impl Worker {
                 measured = Instant::now();
             }
             let listening = self.mode == Mode::Full && self.listen();
-            if next_frame <= Instant::now() {
-                let interval = self.draw();
-                next_frame = Instant::now() + interval;
-            }
+            self.draw();
             self.tell();
             if !listening {
-                let wait = looked
-                    .map_or(LOOK, |at| LOOK.saturating_sub(at.elapsed()))
-                    .min(next_frame.saturating_duration_since(Instant::now()))
-                    .min(PING.saturating_sub(pinged.elapsed()))
-                    .min(if self.mode == Mode::Full {
-                        BATTERY.saturating_sub(measured.elapsed())
-                    } else {
-                        LOOK
-                    });
-                match orders.recv_timeout(wait) {
-                    Ok(order) => pending = Some(order),
-                    Err(RecvTimeoutError::Disconnected) => break,
-                    Err(RecvTimeoutError::Timeout) => {}
-                }
+                let now = Instant::now();
+                let until = [
+                    looked.map(|at| at + LOOK),
+                    (self.mode == Mode::Full).then(|| measured + BATTERY),
+                    Some(self.painter.checks.next(now)),
+                    self.next_frame(now),
+                ];
+                alarm.wait(
+                    until
+                        .into_iter()
+                        .flatten()
+                        .fold(pinged + PING, Instant::min),
+                );
             }
         }
         for active in self.active() {
@@ -316,65 +478,30 @@ impl Worker {
         self.open.iter_mut().flat_map(|open| &mut open.active)
     }
 
-    /// Wysyła klatkę każdemu urządzeniu, które przyjmuje kolory. Wspólne światła
-    /// biurka mają pierwszeństwo przed własnym wyglądem, a bez obu urządzenie
-    /// świeci samo. Zwraca przerwę do następnej klatki.
-    fn draw(&mut self) -> Duration {
-        let started = Instant::now();
+    fn draw(&mut self) {
+        let now = Instant::now();
+        let fresh = self.painter.checks.is_due(now);
+        let mut lit: Vec<Lit> = Vec::new();
         let active = self.open.iter_mut().flat_map(|open| &mut open.active);
-        let mut lit: Vec<(&mut Session<Line>, &mut Light, Look)> = Vec::new();
         for Active { session, light, .. } in active {
             let Some(light) = light else { continue };
+            light.stale |= fresh;
             if session.can_sync() {
-                let look = self.looks.get(&light.key);
-                lit.push((session, light, look));
+                lit.push((session, light));
             } else {
-                light.preview.publish(&Frame::default());
+                // Po odmowie następną szansę daje `retry_lights`.
+                (light.stale, light.moving) = (false, false);
+                light.publish(Frame::default());
             }
         }
-        if lit.is_empty() {
-            self.clock = None;
-            // Bez odbiorców nie słuchamy dźwięku ani klawiszy.
-            self.renderer.step(std::iter::empty());
-            return LOOK;
-        }
-        // Po usunięciu ostatniego urządzenia z mapy nie mierzymy dźwięku
-        // ani nie śledzimy klawiszy, nawet jeśli synchronizacja jest włączona.
-        let sync = self.clock.get_or_insert_default().frame_if(|layout| {
-            let mut lit = lit.iter();
-            lit.any(|(session, light, _)| shares(light.element, &session.gadget, layout))
-        });
-        let shared: Vec<Option<Frame>> = lit
-            .iter()
-            .map(|(session, light, _)| {
-                let sync = sync.as_ref()?;
-                shared_frame(sync, light.element, &light.shape, &session.gadget)
-            })
-            .collect();
-        let own = lit.iter().zip(&shared);
-        let own = own.filter(|(_, shared)| shared.is_none());
-        let own = own.map(|((.., look), _)| &look.lighting);
-        self.renderer.step(own.clone());
-        let mut delay = Renderer::delay(own);
-        if shared.iter().any(Option::is_some) && sync.as_ref().is_some_and(SyncFrame::animated) {
-            delay = FRAME;
-        }
-        let channels = channels::current();
-        for ((session, light, look), shared) in lit.into_iter().zip(shared) {
-            let (element, shape) = (light.element, &light.shape);
-            let mut frame = shared.or_else(|| self.renderer.paint(element, shape, &look));
-            if let Some(f) = &mut frame {
-                ngine_core::lights::outputs::current().mask_native(&light.key, &mut f.zones);
-            }
-            let wire = frame
-                .as_ref()
-                .map(|f| channels.mapping(element, &light.key).frame(f));
-            let shown = session.show_frame(wire.as_deref());
-            let frame = frame.filter(|_| shown).unwrap_or_default();
-            light.preview.publish(&frame);
-        }
-        // Wolne łącze dostaje tyle czasu na przyciski, ile zajęła mu klatka.
-        delay.max(started.elapsed())
+        self.painter.draw(lit, now);
+    }
+
+    fn next_frame(&self, now: Instant) -> Option<Instant> {
+        let active = self.open.iter().flat_map(|open| &open.active);
+        let lights = active.filter_map(|active| active.light.as_ref());
+        let next = lights.filter_map(|light| light.next(now)).min()?;
+        Some(next.max(self.painter.quiet))
     }
 
     fn change(&mut self, settings: Settings, macros: Vec<Macro>) {
@@ -411,6 +538,9 @@ impl Worker {
             return;
         }
         if active.session.gadget.connection != connection || !active.session.alive() {
+            active
+                .session
+                .note("memory order dropped, the device reconnected or sleeps");
             return;
         }
         let result = active.onboard(order);
@@ -455,6 +585,7 @@ impl Worker {
                     lines,
                     active: Vec::new(),
                     reopen: false,
+                    trouble: BTreeMap::new(),
                 });
             }
         }
@@ -499,30 +630,49 @@ impl Worker {
                     Mode::Full => Session::open(line.clone(), open.port.product),
                     Mode::Lights => Session::open_lights(line.clone(), open.port.product),
                 };
-                if let Ok(mut session) = session {
-                    session
-                        .gadget
-                        .bind(open.port.instance(), line.device, next_connection());
-                    let mut active = Active::new(session);
-                    if self.mode == Mode::Full {
-                        active.note_copies();
-                        active.apply(&self.settings, &self.macros);
+                let mut session = match session {
+                    Ok(session) => session,
+                    Err(error) => {
+                        let is_usual = line.wireless() && error.is::<NoReply>();
+                        let why = format!("{error:#}");
+                        // Próbujemy co kilka sekund, a wpisujemy tylko zmianę.
+                        if !is_usual && open.trouble.get(&line.device) != Some(&why) {
+                            let (pid, slot) = (open.port.product, line.device);
+                            let text = format!("046D:{pid:04X} slot {slot} does not open: {why}");
+                            trace::error("logingine", text);
+                            open.trouble.insert(slot, why);
+                        }
+                        continue;
                     }
-                    open.active.push(active);
+                };
+                open.trouble.remove(&line.device);
+                session
+                    .gadget
+                    .bind(open.port.instance(), line.device, next_connection());
+                let mut active = Active::new(session);
+                if self.mode == Mode::Full {
+                    active.note_copies();
+                    active.apply(&self.settings, &self.macros);
                 }
+                open.active.push(active);
+                // Przerwa po poprzednim połączeniu nowego nie dotyczy.
+                self.painter.quiet = Instant::now();
             }
         }
     }
 
     /// Przejęte przyciski. Bez nich nie ma na co czekać.
     fn listen(&mut self) -> bool {
+        let now = Instant::now();
+        let frame = self.next_frame(now);
+        let wait = frame.map_or(LISTEN, |at| at.saturating_duration_since(now).min(LISTEN));
         let mut waited = false;
         for open in &mut self.open {
             let used = open.active.iter().any(|active| active.session.diverts());
             if !used {
                 continue;
             }
-            let Ok(packets) = open.channel.events(Duration::from_millis(10)) else {
+            let Ok(packets) = open.channel.events(wait) else {
                 // Nie zapętlaj odczytów po wypięciu urządzenia z USB.
                 for active in &mut open.active {
                     let _ = active.session.release();
@@ -643,8 +793,7 @@ impl Active {
                 .dpi
                 .as_ref()
                 .map_or(0, |dial| dial.value);
-            let onboard = self.session.gadget.onboard.as_ref();
-            let profile = onboard.and_then(Onboard::current);
+            let profile = self.session.gadget.memory().and_then(Onboard::current);
             let Some(next) = self.wanted.step(now, *dpi, profile) else {
                 continue;
             };
@@ -666,6 +815,15 @@ impl Active {
 
     fn onboard(&mut self, order: OnboardOrder) -> Result<()> {
         let folder = copies::folder(&self.session.gadget.id);
+        let what = match &order {
+            OnboardOrder::Save(number, _) => format!("save of profile {number}"),
+            OnboardOrder::Use(number) => format!("switch to profile {number}"),
+            OnboardOrder::Light(_) => "save of the light".into(),
+            OnboardOrder::Restore => "restore of the memory copy".into(),
+        };
+        // Nagrywanie czeka na koniec całego zapisu razem z cofaniem zmian.
+        let _saving = lent::saving(&self.session.gadget.instance)
+            .map_err(|_| anyhow!(Error::Recorded.message()))?;
         let result = match order {
             OnboardOrder::Save(number, stored) => {
                 self.session
@@ -679,6 +837,10 @@ impl Active {
                 copies::read(&folder).and_then(|sectors| self.session.restore_memory(sectors))
             }
         };
+        match &result {
+            Ok(()) => self.session.note(format_args!("{what} done")),
+            Err(error) => self.session.complain(&what, error),
+        }
         self.note_copies();
         result
     }
@@ -695,7 +857,8 @@ impl Active {
 mod tests {
     use super::*;
     use lifengine_core::config::Rgb;
-    use lifengine_core::gadget::{Effect, Kind};
+    use lifengine_core::gadget::{Effect as Onboard, Kind};
+    use ngine_core::config::{Effect, Lighting};
     use ngine_core::desk::{SyncMode, SyncProfile};
 
     fn gadget(kind: Kind, instance: &str) -> Gadget {
@@ -703,11 +866,151 @@ mod tests {
             name: "G502".into(),
             instance: instance.into(),
             kind,
-            effects: vec![Effect::Solid],
+            effects: vec![Onboard::Solid],
             zones: vec![1, 2],
             volatile_rgb: true,
             ..Default::default()
         }
+    }
+
+    struct Fake {
+        gadget: Gadget,
+        cost: Duration,
+        /// Odrzuca każdą klatkę.
+        refuses: bool,
+        frames: Vec<Option<Frame>>,
+    }
+
+    impl Fake {
+        fn new(instance: &str, cost: Duration) -> (Self, Light) {
+            let gadget = gadget(Kind::Mouse, instance);
+            let light = Light::new(&gadget).unwrap();
+            let fake = Self {
+                gadget,
+                cost,
+                refuses: false,
+                frames: Vec::new(),
+            };
+            (fake, light)
+        }
+    }
+
+    impl Lamp for Fake {
+        fn gadget(&self) -> &Gadget {
+            &self.gadget
+        }
+
+        fn show(&mut self, frame: Option<&Frame>) -> bool {
+            thread::sleep(self.cost);
+            self.frames.push(frame.cloned());
+            frame.is_some() && !self.refuses
+        }
+    }
+
+    fn look(effect: Effect) -> Look {
+        Look {
+            lighting: Lighting {
+                effect,
+                brightness: 1.,
+                color: Rgb(9, 8, 7),
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn every_device_has_its_own_deadlines_and_a_still_one_none() {
+        let (mut shared, mut own) = (
+            Fake::new("pace:1", Duration::ZERO),
+            Fake::new("pace:2", Duration::ZERO),
+        );
+        let mut still = Fake::new("pace:3", Duration::ZERO);
+        let looks = [Effect::Device, Effect::Cycle, Effect::Solid].map(look);
+        let mut layout = Layout::default();
+        layout.assign(Element::Mouse, "pace:1", "A");
+        let profile = SyncProfile {
+            enabled: true,
+            mode: SyncMode::Rainbow,
+            brightness: 1.,
+            ..Default::default()
+        };
+        let start = Instant::now();
+        let mut painter = Painter::new(start);
+        let mut now = start;
+        let mut turns = 0;
+        while now <= start + FRAME * 25 {
+            let millis = (now - start).as_millis() as u64;
+            let sync = SyncFrame::new(profile, layout.clone(), vec![], millis);
+            let mut lit: Vec<Lit> = vec![
+                (&mut shared.0, &mut shared.1),
+                (&mut own.0, &mut own.1),
+                (&mut still.0, &mut still.1),
+            ];
+            painter.paint(&mut lit, &looks, Some(&sync), now);
+            let next = lit.iter().filter_map(|(_, light)| light.next(now)).min();
+            now = next.unwrap();
+            turns += 1;
+        }
+        // Jedna pobudka na klatkę obu urządzeń.
+        assert_eq!(turns, 26);
+        assert_eq!((shared.0.frames.len(), own.0.frames.len()), (26, 26));
+        assert_eq!(still.0.frames.len(), 1);
+        assert_eq!(still.1.next(now), None);
+        let stats = ngine_core::pacing::stats();
+        let stats = stats.iter().find(|one| one.device == "mouse/pace:1");
+        assert_eq!(stats.unwrap().frames, 26);
+    }
+
+    #[test]
+    fn a_slow_link_stays_free_for_as_long_as_the_frame_took() {
+        let cost = Duration::from_millis(30);
+        let (mut a, mut b) = (Fake::new("slow:1", cost), Fake::new("slow:2", cost));
+        let looks = [look(Effect::Cycle), Look::default()];
+        let start = Instant::now();
+        let mut painter = Painter::new(start);
+        let mut lit: Vec<Lit> = vec![(&mut a.0, &mut a.1), (&mut b.0, &mut b.1)];
+        painter.paint(&mut lit, &looks, None, start);
+        assert!(painter.quiet >= start + cost * 4);
+        // Zmiana wyglądu też nie zajmuje tej przerwy.
+        lit[1].1.stale = true;
+        painter.draw(lit, painter.quiet - Duration::from_millis(1));
+        assert_eq!((a.0.frames.len(), b.0.frames.len()), (1, 1));
+    }
+
+    #[test]
+    fn a_frame_sent_while_the_computer_fell_asleep_does_not_block_the_lights() {
+        let start = Instant::now();
+        let mut painter = Painter::new(start);
+        for seconds in [10, 5 * 60, 8 * 60 * 60] {
+            let woken = start + Duration::from_secs(seconds);
+            painter.rest(start, woken);
+            assert_eq!(painter.quiet, woken + REST);
+        }
+    }
+
+    #[test]
+    fn a_refused_frame_is_neither_counted_nor_shown_in_the_preview() {
+        let (mut fake, mut light) = Fake::new("refused:1", Duration::ZERO);
+        fake.refuses = true;
+        let mut painter = Painter::new(Instant::now());
+        let looks = [look(Effect::Solid)];
+        let mut paint = |fake: &mut Fake, light: &mut Light, now| {
+            light.stale = true;
+            painter.paint(&mut [(fake, light)], &looks, None, now);
+        };
+        let start = Instant::now();
+        paint(&mut fake, &mut light, start);
+        assert!(light.shown.is_empty());
+        fake.refuses = false;
+        for n in 1..=3 {
+            paint(&mut fake, &mut light, start + FRAME * n);
+        }
+        assert_eq!(light.shown.zones, [Rgb(9, 8, 7); 2]);
+        let stats = ngine_core::pacing::stats();
+        let stats = stats.iter().find(|one| one.device == "mouse/refused:1");
+        // Ta sama klatka drugi raz do urządzenia nie idzie.
+        assert_eq!(stats.unwrap().frames, 1);
     }
 
     #[test]

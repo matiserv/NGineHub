@@ -94,7 +94,7 @@ pub(super) fn hub(cx: &mut App) {
     if needed {
         let nav = cx.global::<Navigation>().clone();
         if let Err(e) = start("NGineHub", "nginehub", Badge::Hub, nav, cx) {
-            eprintln!("tray: {e}");
+            ngine_core::trace::error("tray", e);
         }
     } else {
         cx.remove_global::<MenuState>();

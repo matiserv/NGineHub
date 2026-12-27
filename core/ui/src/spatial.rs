@@ -206,6 +206,61 @@ impl RenderOnce for ScrollArea {
     }
 }
 
+/// Długi tekst, np. raport. GPUI układa tylko widoczne wiersze, dlatego każdy
+/// musi się zmieścić bez zawijania.
+#[derive(IntoElement)]
+pub(crate) struct Lines {
+    pub id: SharedString,
+    pub text: Rc<[SharedString]>,
+    pub line: Pixels,
+    /// Najwyżej tyle wierszy naraz.
+    pub visible: usize,
+}
+
+#[derive(Default)]
+struct LinesScroll {
+    list: gpui::UniformListScrollHandle,
+    held: Rc<Cell<Option<Pixels>>>,
+}
+
+impl RenderOnce for Lines {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let id = self.id.clone();
+        let state = window.use_keyed_state(self.id, cx, |_, _| LinesScroll::default());
+        let state = state.read(cx);
+        let handle = state.list.0.borrow().base_handle.clone();
+        let bar = scrollbar(Rc::new(handle.clone()), state.held.clone(), None);
+        let (text, line) = (self.text, self.line);
+        let count = text.len();
+        let list = gpui::uniform_list(format!("{id}-list"), count, move |range, _, _| {
+            let row = |text: &SharedString| {
+                let row = gpui::div().h(line).line_height(line).whitespace_nowrap();
+                row.child(text.clone())
+            };
+            text[range].iter().map(row).collect()
+        })
+        .track_scroll(&state.list)
+        // Kółko obsługujemy tak samo jak na przewijanych stronach.
+        .overflow_y_hidden()
+        .size_full();
+        gpui::div()
+            .id(id)
+            .relative()
+            .h(line * count.min(self.visible))
+            .on_scroll(move |event, window, cx| {
+                let delta = event.delta.pixel_delta(window.line_height());
+                let offset = handle.offset();
+                if let Some(y) = wheel_offset(offset.y, handle.max_offset().y, delta.y) {
+                    handle.set_offset(gpui::point(offset.x, y));
+                    cx.stop_propagation();
+                    window.refresh();
+                }
+            })
+            .child(list)
+            .child(bar)
+    }
+}
+
 fn wheel_offset(offset: Pixels, hidden: Pixels, delta: Pixels) -> Option<Pixels> {
     let next = (offset + delta).clamp(-hidden, px(0.));
     (next != offset).then_some(next)

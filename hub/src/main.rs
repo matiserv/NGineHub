@@ -14,6 +14,13 @@ fn main() -> std::process::ExitCode {
     {
         return ngine_core::desk::script::check(file.as_ref());
     }
+    if let Some(commit) = option_env!("NGINE_COMMIT") {
+        ngine_ui::set_commit(commit);
+    }
+    // `--report` zapisuje raport o problemie, gdy okno się nie otwiera.
+    if std::env::args().nth(1).as_deref() == Some("--report") {
+        return ngine_ui::write_report(INTEGRATIONS);
+    }
     // `--only wooting` otwiera samą markę. Tak robią programy z `launchers`.
     let mut arguments = std::env::args().skip(1);
     if arguments.next().as_deref() == Some("--only") {

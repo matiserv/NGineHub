@@ -86,6 +86,7 @@ pub static PRODUCTS: &[Product] = &[
     mouse(0xc09a, "Logitech PRO 2 LIGHTSPEED"),
     mouse(0xc09b, "Logitech PRO X SUPERLIGHT 2"),
     mouse(0xc09d, "Logitech G102/G203 LIGHTSYNC"),
+    mouse(0xc09f, "Logitech PRO X SUPERLIGHT 2c"),
     mouse(0xc0a0, "Logitech PRO X 2 DEX"),
     mouse(0xc0a4, "Logitech G305 X SUPERLIGHT"),
     mouse(0xc0a7, "Logitech G304 X LIGHTSPEED"),

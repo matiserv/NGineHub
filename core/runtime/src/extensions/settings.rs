@@ -13,7 +13,9 @@ use super::contract::label;
 use crate::{
     config::Rgb,
     device::Value,
-    device::{Battery, Choice, Error, Input, Origin, Profiles, Setting, Settings, Storage, Unit},
+    device::{
+        Battery, Choice, Error, Identity, Input, Origin, Profiles, Setting, Settings, Storage, Unit,
+    },
 };
 
 const MAX_SETTINGS: usize = 256;
@@ -206,6 +208,9 @@ fn build(reply: Json) -> Option<Settings> {
         .as_deref()
         .map(keep)
         .map_or(Some(None), |t| t.map(Some))?;
+    if let Some(name) = settings.own_name {
+        settings.identity = Identity::Own(name.into());
+    }
     if reply.settings.len() > MAX_SETTINGS {
         return None;
     }

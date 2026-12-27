@@ -3,10 +3,13 @@
 
 use ngine_core::{
     device::{MouseButton, Setting},
-    protocols::compx::{self, DpiCode, Layout, Transport, address},
+    protocols::compx::{self, DpiCode, Layout, SENSOR_TOGGLES, Transport, address},
 };
 
-use crate::protocols::endgame::Sensor;
+use crate::protocols::{
+    endgame::Sensor,
+    sonix::{self, Body, LiftOff},
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Link {
@@ -21,10 +24,14 @@ pub enum Protocol {
     /// Lamzu od 2024 roku: najniższe i najwyższe odpytywanie oraz DPI.
     Lamzu(u32, u32, u32),
     Endgame(Sensor),
+    /// Połączenie z myszą Pulsar Sonix i jej najwyższe odpytywanie.
+    Sonix(sonix::Link, u32),
     /// Zapis ustawień opisuje jedno źródło albo nikt go nie sprawdził.
-    SonixBattery,
     ProBattery,
     Endgame4kBattery,
+    /// Przewodowa mysz Glorious i wersja oprogramowania z opisu.
+    Glorious(&'static [u8; 4]),
+    GloriousBattery,
     RecognisedOnly,
 }
 
@@ -50,6 +57,12 @@ impl Model {
             (model.vid, model.pid) == (vid, pid) && named
         })
     }
+
+    /// Za takim odbiornikiem może w każdej chwili stanąć inny model. Nazwa
+    /// w katalogu wylicza je po przecinku.
+    pub fn is_shared_receiver(&self) -> bool {
+        self.link == Link::Receiver && self.name.contains(", ")
+    }
 }
 
 const LAMZU: u16 = 0x37b0;
@@ -59,6 +72,7 @@ const LAMZU_SHARED: u16 = 0x373e;
 const PULSAR: u16 = 0x3710;
 const ENDGAME: u16 = 0x3367;
 const COMPX: u16 = 0x3554;
+const SINOWEALTH: u16 = 0x258a;
 const ARESON: u16 = 0x25a7;
 
 /// Kolejność przycisków potwierdził odczyt fabrycznej pamięci.
@@ -122,6 +136,7 @@ static LAMZU_4K: [compx::Model; 6] = lamzu_family(4000);
 static LAMZU_LAYOUT: Layout = Layout {
     names_model: true,
     longest_debounce: 15,
+    toggles: SENSOR_TOGGLES,
     ..Layout::USUAL
 };
 
@@ -180,6 +195,7 @@ static PULSAR_NORDIC_LAYOUT: Layout = Layout {
     sleep: &[address::OTHER_SLEEP],
     longest_sleep: 180,
     longest_debounce: 15,
+    toggles: SENSOR_TOGGLES,
     hides: ignored_by_pulsar,
     ..Layout::USUAL
 };
@@ -221,7 +237,11 @@ static PULSAR_CRAZYLIGHT: [compx::Model; 15] = [
     crazylight("Pulsar X2F", &[0x24, 0x43, 0x7e]),
     crazylight("Pulsar Susanto-X", &[0x27, 0x70, 0x78, 0x7c, 0x7d]),
     crazylight("Pulsar ZywOo The Chosen", &[0x44, 0x45, 0x64, 0x85, 0x86, 0x87, 0x88]),
-    crazylight("Pulsar Feinmann F01 Noctua", &[0x65]),
+    compx::Model {
+        highest_dpi: 42_000,
+        dpi_stages: 6,
+        ..crazylight("Pulsar Feinmann F01 Noctua", &[NOCTUA])
+    },
     crazylight("Pulsar Pro Series", &[0x26, 0x5c, 0x5d, 0x5e, 0x63]),
     crazylight("Pulsar X VSPO!", &[
         0x0b, 0x2d, 0x2e, 0x2f, 0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3a,
@@ -230,7 +250,38 @@ static PULSAR_CRAZYLIGHT: [compx::Model; 15] = [
     crazylight("Pulsar eS FS-1", &[0x5b, 0x7f, 0x80, 0x81]),
 ];
 
+const NOCTUA: u8 = 0x65;
+
+/// Wysokości co 0,1 mm, od numeru 1.
+const FINE_LIFT_OFFS: &[(u32, &str)] = &[
+    (1, "0.7 mm"),
+    (2, "0.8 mm"),
+    (3, "0.9 mm"),
+    (4, "1 mm"),
+    (5, "1.1 mm"),
+    (6, "1.2 mm"),
+    (7, "1.3 mm"),
+    (8, "1.4 mm"),
+    (9, "1.5 mm"),
+    (10, "1.6 mm"),
+    (11, "1.7 mm"),
+];
+
+/// Noctua nie ma diod, choć pamięć przyjmuje ich kolory.
+static NOCTUA_LAYOUT: Layout = Layout {
+    dpi: DpiCode::One,
+    lift_offs: FINE_LIFT_OFFS,
+    hides: |setting| ignored_by_pulsar(setting) || matches!(setting, Setting::DpiStageColour(_)),
+    other: |_| None,
+    ..CRAZYLIGHT_LAYOUT
+};
+
 static PULSAR_CRAZYLIGHT_LAYOUT: Layout = Layout {
+    other: |model| model.mids.contains(&NOCTUA).then_some(&NOCTUA_LAYOUT),
+    ..CRAZYLIGHT_LAYOUT
+};
+
+const CRAZYLIGHT_LAYOUT: Layout = Layout {
     names_model: true,
     rate_from_link: true,
     dpi: DpiCode::Ten,
@@ -238,8 +289,206 @@ static PULSAR_CRAZYLIGHT_LAYOUT: Layout = Layout {
     sleep: &[address::SLEEP, address::OTHER_SLEEP],
     longest_sleep: 180,
     longest_debounce: 15,
+    toggles: SENSOR_TOGGLES,
     hides: ignored_by_pulsar,
     ..Layout::USUAL
+};
+
+const fn vxe(name: &'static str, mids: &'static [u8]) -> compx::Model {
+    compx::Model {
+        name,
+        cid: 0x02,
+        mids,
+        transport: Transport::Output,
+        highest_dpi: 26_000,
+        dpi_stages: 6,
+        highest_rate: 1000,
+        main_lighting: false,
+        buttons: &BUTTONS,
+    }
+}
+
+/// R1 Pro z nowszym czujnikiem.
+const VXE_3950: u8 = 125;
+
+/// Tylko modele, które ktoś sprawdził na prawdziwej myszy.
+static VXE: [compx::Model; 4] = [
+    vxe("VXE R1 Pro", &[7, 8]),
+    vxe("VXE R1", &[11, 12]),
+    vxe("VXE R1 Pro Max", &[27, 28, 34]),
+    compx::Model {
+        highest_dpi: 30_000,
+        ..vxe("VXE R1 Pro", &[VXE_3950])
+    },
+];
+
+const VXE_BASE: Layout = Layout {
+    names_model: true,
+    rate_from_link: true,
+    sleep: &[address::SLEEP, address::OTHER_SLEEP],
+    longest_sleep: 180,
+    longest_debounce: 20,
+    toggles: SENSOR_TOGGLES,
+    ..Layout::USUAL
+};
+
+static VXE_LAYOUT: Layout = Layout {
+    other: |model| model.mids.contains(&VXE_3950).then_some(&VXE_3950_LAYOUT),
+    ..VXE_BASE
+};
+
+static VXE_3950_LAYOUT: Layout = Layout {
+    dpi: DpiCode::Ten,
+    lift_offs: FINE_LIFT_OFFS,
+    ..VXE_BASE
+};
+
+const fn zaopin(name: &'static str, mids: &'static [u8], highest_dpi: u32) -> compx::Model {
+    compx::Model {
+        name,
+        cid: 0x07,
+        mids,
+        transport: Transport::Output,
+        highest_dpi,
+        dpi_stages: 8,
+        highest_rate: 1000,
+        main_lighting: false,
+        buttons: &BUTTONS,
+    }
+}
+
+const Z1_PRO_MAX: u8 = 4;
+
+static ZAOPIN: [compx::Model; 2] = [
+    zaopin("Zaopin Z1 Pro Max", &[Z1_PRO_MAX], 30_000),
+    zaopin("Zaopin Z2", &[2, 11], 26_000),
+];
+
+/// Czas uśpienia leży tu pod innym adresem i w innej jednostce, a pod
+/// zwykłym adresem jest wygaszanie diod.
+const ZAOPIN_BASE: Layout = Layout {
+    names_model: true,
+    rate_from_link: true,
+    longest_debounce: 20,
+    toggles: SENSOR_TOGGLES,
+    hides: |setting| setting == Setting::SleepTime,
+    ..Layout::USUAL
+};
+
+static ZAOPIN_LAYOUT: Layout = Layout {
+    other: |model| {
+        model
+            .mids
+            .contains(&Z1_PRO_MAX)
+            .then_some(&Z1_PRO_MAX_LAYOUT)
+    },
+    ..ZAOPIN_BASE
+};
+
+static Z1_PRO_MAX_LAYOUT: Layout = Layout {
+    lift_offs: &[(3, "0.7 mm"), (1, "1 mm"), (2, "2 mm")],
+    ..ZAOPIN_BASE
+};
+
+const fn sonix_wired(
+    pid: u16,
+    name: &'static str,
+    dpi_step: u32,
+    buttons: &'static [(MouseButton, u8)],
+) -> Body {
+    Body {
+        pid,
+        name,
+        dpi: (100, 26_000),
+        dpi_step,
+        longest_debounce: 20,
+        lift_off: LiftOff::Index,
+        buttons,
+        wireless: false,
+    }
+}
+
+const fn sonix_v3(
+    pid: u16,
+    name: &'static str,
+    lift_off: LiftOff,
+    buttons: &'static [(MouseButton, u8)],
+) -> Body {
+    Body {
+        pid,
+        name,
+        dpi: (100, 32_000),
+        dpi_step: 10,
+        longest_debounce: 20,
+        lift_off,
+        buttons,
+        wireless: true,
+    }
+}
+
+/// Numery przycisków odczytane z prawdziwego X2A.
+const X2A_BUTTONS: [(MouseButton, u8); 8] = [
+    (MouseButton::Left, 0x01),
+    (MouseButton::Right, 0x02),
+    (MouseButton::Middle, 0x03),
+    (MouseButton::Back, 0x04),
+    (MouseButton::Forward, 0x05),
+    (MouseButton::Extra(6), 0x06),
+    (MouseButton::Extra(7), 0x07),
+    (MouseButton::Dpi, 0x0b),
+];
+
+const X3_BUTTONS: [(MouseButton, u8); 6] = [
+    (MouseButton::Left, 0x01),
+    (MouseButton::Right, 0x02),
+    (MouseButton::Middle, 0x03),
+    (MouseButton::Back, 0x04),
+    (MouseButton::Forward, 0x05),
+    (MouseButton::Dpi, 0x0b),
+];
+
+const V3_LIFT_OFF: LiftOff = LiftOff::Tenths(&[(7, "0.7 mm"), (10, "1 mm"), (20, "2 mm")]);
+
+static SONIX_WIRED: [Body; 4] = [
+    sonix_wired(0x1401, "Pulsar Xlite Wired", 50, &[]),
+    sonix_wired(0x1402, "Pulsar X2 Wired", 100, &[]),
+    sonix_wired(0x1403, "Pulsar X2H Wired", 100, &[]),
+    sonix_wired(0x1404, "Pulsar X2A Wired", 100, &X2A_BUTTONS),
+];
+
+static SONIX_V3: [Body; 6] = [
+    sonix_v3(0x3401, "Pulsar Xlite V4", V3_LIFT_OFF, &[]),
+    sonix_v3(0x3402, "Pulsar X2 V3", LiftOff::Unknown, &[]),
+    sonix_v3(0x3404, "Pulsar X2A V3", LiftOff::Unknown, &[]),
+    sonix_v3(0x3406, "Pulsar X2 V3 eS", LiftOff::Unknown, &[]),
+    sonix_v3(0x3409, "Pulsar X3", V3_LIFT_OFF, &X3_BUTTONS),
+    sonix_v3(0x3410, "Pulsar X3 LHD", V3_LIFT_OFF, &X3_BUTTONS),
+];
+
+static FEINMANN: Body = Body {
+    pid: 0x5404,
+    name: "Pulsar Feinmann F01",
+    dpi: (50, 32_000),
+    dpi_step: 10,
+    longest_debounce: 15,
+    lift_off: LiftOff::Tenths(&[
+        (7, "0.7 mm"),
+        (8, "0.8 mm"),
+        (9, "0.9 mm"),
+        (10, "1 mm"),
+        (11, "1.1 mm"),
+        (12, "1.2 mm"),
+        (13, "1.3 mm"),
+        (14, "1.4 mm"),
+        (15, "1.5 mm"),
+        (16, "1.6 mm"),
+        (17, "1.7 mm"),
+        (18, "1.8 mm"),
+        (19, "1.9 mm"),
+        (20, "2 mm"),
+    ]),
+    buttons: &[],
+    wireless: true,
 };
 
 /// OP1we i XM2we mają własne numery USB, a CID i MID nikt nie opisał.
@@ -295,6 +544,35 @@ const fn pulsar_usb(pid: u16, name: &'static str, link: Link, protocol: Protocol
     mouse((PULSAR, pid), name, link, protocol)
 }
 
+const fn sonix(body: &'static Body) -> Model {
+    let protocol = Protocol::Sonix(sonix::Link::Cable(body), 1000);
+    pulsar_usb(body.pid, body.name, Link::Cable, protocol)
+}
+
+const fn sonix_receiver(pid: u16, name: &'static str, highest_rate: u32) -> Model {
+    let link = sonix::Link::SharedReceiver(&SONIX_V3);
+    pulsar_usb(
+        pid,
+        name,
+        Link::Receiver,
+        Protocol::Sonix(link, highest_rate),
+    )
+}
+
+const fn vxe_usb(pid: u16, link: Link) -> Model {
+    let protocol = Protocol::Compx(&VXE, &VXE_LAYOUT);
+    mouse((COMPX, pid), "VXE R1, R1 Pro, R1 Pro Max", link, protocol)
+}
+
+const fn zaopin_usb(pid: u16, link: Link) -> Model {
+    let protocol = Protocol::Compx(&ZAOPIN, &ZAOPIN_LAYOUT);
+    mouse((COMPX, pid), "Zaopin Z1 Pro Max, Z2", link, protocol)
+}
+
+const fn glorious(pid: u16, name: &'static str, link: Link, protocol: Protocol) -> Model {
+    mouse((SINOWEALTH, pid), name, link, protocol)
+}
+
 const fn endgame(pid: u16, name: &'static str, link: Link, protocol: Protocol) -> Model {
     mouse((ENDGAME, pid), name, link, protocol)
 }
@@ -334,7 +612,7 @@ const CRAZYLIGHT: Protocol = Protocol::Compx(&PULSAR_CRAZYLIGHT, &PULSAR_CRAZYLI
 const WE: Protocol = Protocol::Compx(&ENDGAME_WE, &ENDGAME_WE_LAYOUT);
 
 use Link::{Cable, Receiver};
-use Protocol::{Endgame, Endgame4kBattery, ProBattery, RecognisedOnly, SonixBattery};
+use Protocol::{Endgame, Endgame4kBattery, Glorious, GloriousBattery, ProBattery, RecognisedOnly};
 
 #[rustfmt::skip]
 pub static MODELS: &[Model] = &[
@@ -404,18 +682,25 @@ pub static MODELS: &[Model] = &[
     pulsar_usb(0x3415, "Pulsar TenZ", Cable, CRAZYLIGHT),
     pulsar_usb(0x3510, "Pulsar X2N CrazyLight", Cable, CRAZYLIGHT),
     pulsar_usb(0x3524, "Pulsar X2 CrazyLight", Cable, CRAZYLIGHT),
+    pulsar_usb(0x3527, "Pulsar X3 LHD CrazyLight", Cable, CRAZYLIGHT),
+    pulsar_usb(0x7507, "Pulsar Feinmann F01 Noctua", Cable, CRAZYLIGHT),
     pulsar_usb(0x5406, "Pulsar 8K", Receiver, CRAZYLIGHT),
     pulsar_usb(0x5501, "Pulsar Link 8K", Receiver, CRAZYLIGHT),
     pulsar_usb(0x5502, "Pulsar LED 8K", Receiver, CRAZYLIGHT),
     pulsar_usb(0x5504, "Pulsar Link 2", Receiver, CRAZYLIGHT),
-    pulsar_usb(0x3402, "Pulsar X2 V3", Cable, SonixBattery),
-    pulsar_usb(0x3404, "Pulsar X2A V3", Cable, SonixBattery),
-    pulsar_usb(0x3406, "Pulsar X2 V3 eS", Cable, SonixBattery),
-    pulsar_usb(0x3409, "Pulsar", Cable, SonixBattery),
-    pulsar_usb(0x3410, "Pulsar", Cable, SonixBattery),
-    pulsar_usb(0x5402, "Pulsar V3 1K", Receiver, SonixBattery),
-    pulsar_usb(0x5403, "Pulsar V3 8K", Receiver, SonixBattery),
-    pulsar_usb(0x5404, "Pulsar Feinmann F01", Receiver, SonixBattery),
+    sonix(&SONIX_WIRED[0]),
+    sonix(&SONIX_WIRED[1]),
+    sonix(&SONIX_WIRED[2]),
+    sonix(&SONIX_WIRED[3]),
+    sonix(&SONIX_V3[0]),
+    sonix(&SONIX_V3[1]),
+    sonix(&SONIX_V3[2]),
+    sonix(&SONIX_V3[3]),
+    sonix(&SONIX_V3[4]),
+    sonix(&SONIX_V3[5]),
+    sonix_receiver(0x5402, "Pulsar V3 1K", 1000),
+    sonix_receiver(0x5403, "Pulsar V3 8K", 8000),
+    pulsar_usb(0x5404, "Pulsar Feinmann F01", Receiver, Protocol::Sonix(sonix::Link::Receiver(&FEINMANN), 8000)),
     pulsar_usb(0x5405, "Pulsar Pro", Receiver, ProBattery),
     pulsar_usb(0x7401, "Pulsar ZywOo The Chosen X", Cable, ProBattery),
     endgame(0x1964, "Endgame Gear OP1 8K", Cable, Endgame(Sensor::First)),
@@ -435,4 +720,44 @@ pub static MODELS: &[Model] = &[
     endgame(0x1903, "Endgame Gear XM1r", Cable, RecognisedOnly),
     endgame(0x1905, "Endgame Gear OP1 RGB", Cable, RecognisedOnly),
     endgame(0x1906, "Endgame Gear OP1", Cable, RecognisedOnly),
+    vxe_usb(0xf502, Cable),
+    vxe_usb(0xf506, Cable),
+    vxe_usb(0xf50a, Cable),
+    vxe_usb(0xf58c, Cable),
+    vxe_usb(0xf58f, Cable),
+    vxe_usb(0xf503, Receiver),
+    vxe_usb(0xf505, Receiver),
+    vxe_usb(0xf50b, Receiver),
+    vxe_usb(0xf58a, Receiver),
+    vxe_usb(0xf58d, Receiver),
+    vxe_usb(0xf58e, Receiver),
+    vxe_usb(0xfb12, Receiver),
+    zaopin_usb(0xf526, Cable),
+    zaopin_usb(0xf524, Receiver),
+    zaopin_usb(0xf527, Receiver),
+    glorious(0x0036, "Glorious Model O, O-", Cable, Glorious(b"V103")),
+    glorious(0x0033, "Glorious Model D", Cable, Glorious(b"V102")),
+    mouse((0x3794, 0xa000), "Glorious Model O Eternal", Cable, RecognisedOnly),
+    glorious(0x2011, "Glorious Model O Wireless", Cable, GloriousBattery),
+    glorious(0x2022, "Glorious Model O Wireless", Receiver, GloriousBattery),
+    glorious(0x2013, "Glorious Model O- Wireless", Cable, GloriousBattery),
+    glorious(0x2024, "Glorious Model O- Wireless", Receiver, GloriousBattery),
+    glorious(0x2012, "Glorious Model D Wireless", Cable, GloriousBattery),
+    glorious(0x2023, "Glorious Model D Wireless", Receiver, GloriousBattery),
+    glorious(0x2014, "Glorious Model D- Wireless", Cable, GloriousBattery),
+    glorious(0x2025, "Glorious Model D- Wireless", Receiver, GloriousBattery),
+    glorious(0x2015, "Glorious Model O Pro", Cable, GloriousBattery),
+    glorious(0x2027, "Glorious Model O Pro", Receiver, GloriousBattery),
+    glorious(0x2018, "Glorious Series One Pro", Cable, GloriousBattery),
+    glorious(0x2031, "Glorious Series One Pro", Receiver, GloriousBattery),
+    glorious(0x2019, "Glorious Model O 2 Pro", Cable, GloriousBattery),
+    glorious(0x2033, "Glorious Model O 2 Pro", Receiver, GloriousBattery),
+    glorious(0x201a, "Glorious Model D 2 Pro", Cable, GloriousBattery),
+    glorious(0x2034, "Glorious Model D 2 Pro", Receiver, GloriousBattery),
+    glorious(0x201d, "Glorious Series 2 Pro", Cable, GloriousBattery),
+    glorious(0x2039, "Glorious Series 2 Pro", Receiver, GloriousBattery),
+    glorious(0x201b, "Glorious Model O 2 Pro 4K/8K", Cable, GloriousBattery),
+    glorious(0x2035, "Glorious Model O 2 Pro 4K/8K", Receiver, GloriousBattery),
+    glorious(0x201c, "Glorious Model D 2 Pro 4K/8K", Cable, GloriousBattery),
+    glorious(0x2036, "Glorious Model D 2 Pro 4K/8K", Receiver, GloriousBattery),
 ];

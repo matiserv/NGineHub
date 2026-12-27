@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!--
+  Lets NGineHub ask an administrator before it records the USB traffic of one
+  device for a problem report. The helper runs only while the recording lasts.
+  Every recording needs a new password: auth_admin, never auth_admin_keep.
+
+  Install as root:/usr/share/polkit-1/actions, mode 0644. See docs/linux.md.
+-->
+<policyconfig>
+  <vendor>NGineHub</vendor>
+  <vendor_url>https://github.com/matiserv/NGineHub</vendor_url>
+
+  <action id="io.github.matiserv.nginehub.usbmon.record">
+    <description>Record the USB communication of one device</description>
+    <description xml:lang="pl">Nagranie komunikacji USB jednego urządzenia</description>
+    <description xml:lang="de">USB-Kommunikation eines Geräts aufzeichnen</description>
+    <description xml:lang="fr">Enregistrer la communication USB d’un appareil</description>
+    <message>NGineHub wants to record the USB communication of the device you selected</message>
+    <message xml:lang="pl">NGineHub chce nagrać komunikację USB wybranego urządzenia</message>
+    <message xml:lang="de">NGineHub möchte die USB-Kommunikation des ausgewählten Geräts aufzeichnen</message>
+    <message xml:lang="fr">NGineHub souhaite enregistrer la communication USB de l’appareil sélectionné</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/nginehub/nginehub-usbmon</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">record</annotate>
+  </action>
+
+  <action id="io.github.matiserv.nginehub.usbmon.load">
+    <description>Load the usbmon kernel module and record the USB communication of one device</description>
+    <description xml:lang="pl">Załadowanie modułu jądra usbmon i nagranie komunikacji USB jednego urządzenia</description>
+    <description xml:lang="de">Kernelmodul usbmon laden und USB-Kommunikation eines Geräts aufzeichnen</description>
+    <description xml:lang="fr">Charger le module usbmon du noyau et enregistrer la communication USB d’un appareil</description>
+    <message>NGineHub wants to load the usbmon kernel module and record the USB communication of the device you selected</message>
+    <message xml:lang="pl">NGineHub chce załadować moduł jądra usbmon i nagrać komunikację USB wybranego urządzenia</message>
+    <message xml:lang="de">NGineHub möchte das Kernelmodul usbmon laden und die USB-Kommunikation des ausgewählten Geräts aufzeichnen</message>
+    <message xml:lang="fr">NGineHub souhaite charger le module usbmon du noyau et enregistrer la communication USB de l’appareil sélectionné</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/nginehub/nginehub-usbmon</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">load</annotate>
+  </action>
+</policyconfig>

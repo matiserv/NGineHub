@@ -60,7 +60,8 @@ pub fn write(
     let mut new = old.clone();
     new.apply(before, after);
     if new == old {
-        return Ok(current);
+        // Zmiana, której pamięć nie przyjęła, nie może uchodzić za zapisaną.
+        return current.confirm(before, after);
     }
     // Część zmian mogła już wejść w życie, więc panel prosi o nowy odczyt.
     new.write_changes(&old, session)
@@ -103,9 +104,14 @@ impl Memory {
             Bank::First | Bank::ActiveKeyboardProfile => None,
         };
         let bank = required(model.bank.number(session))?;
-        let stages = ask(model.stages, |transaction| {
-            Stages::read(transaction, bank, model.max_dpi, session)
-        })?;
+        let stages = ask(model.stages, |table| {
+            Stages::read(table, bank, model.max_dpi, session)
+        });
+        let stages = match stages {
+            // Te tabele zna jedno źródło. Gdy mysz milczy, zostaje reszta panelu.
+            Err(Error::Unavailable | Error::UnexpectedReply) if model.stages_may_be_missing => None,
+            stages => stages?,
+        };
         let light = model.lighting;
         let memory = Self {
             model,
@@ -146,9 +152,9 @@ impl Memory {
             polling.write(hertz, session)?;
         }
         if self.stages != old.stages
-            && let (Some(transaction), Some(stages)) = (model.stages, &self.stages)
+            && let (Some(table), Some(stages)) = (model.stages, &self.stages)
         {
-            stages.write(transaction, self.bank, model.max_dpi, session)?;
+            stages.write(table, self.bank, model.max_dpi, session)?;
         }
         // Tabela nie zmienia bieżącej czułości, więc wysyłamy ją osobno.
         if let Some((current, dpi)) = changed(model.current_dpi, self.current_dpi, old.current_dpi)

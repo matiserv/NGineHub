@@ -1,6 +1,8 @@
 //! To, co w efektach zmienia się z chwili na chwilę: czas, naciśnięcia
 //! klawiszy i muzyka. Prowadzi to silnik, a okno na potrzeby podglądu.
 
+use crate::config::{Lighting, Rgb};
+use crate::desk::Point;
 use crate::keys::{KEYS, Key};
 use crate::layout::{Layout, LayoutCache};
 
@@ -23,6 +25,7 @@ pub struct Spark {
     pub seed: u32,
 }
 
+#[derive(Debug)]
 pub struct Moment {
     /// Ostatni układ odczytany przez silnik lub podgląd. Samo liczenie efektu
     /// nie odwołuje się do systemu plików.
@@ -88,20 +91,14 @@ pub struct Input<F> {
 }
 
 impl Moment {
-    pub fn desk_color(
-        &self,
-        point: crate::desk::Point,
-        light: &crate::config::Lighting,
-    ) -> crate::config::Rgb {
+    pub fn desk_color(&self, point: Point, light: &Lighting) -> Rgb {
+        self.ripple(point, light.color, light.background)
+    }
+
+    pub(crate) fn ripple(&self, point: Point, color: Rgb, background: Rgb) -> Rgb {
         match &self.desk {
-            Some(events) => crate::desk::ripple(point, events, light.color, light.background),
-            None => crate::desk::wave_on(
-                &self.layout,
-                point,
-                &self.presses,
-                light.color,
-                light.background,
-            ),
+            Some(events) => crate::desk::ripple(point, events, color, background),
+            None => crate::desk::wave_on(&self.layout, point, &self.presses, color, background),
         }
     }
 

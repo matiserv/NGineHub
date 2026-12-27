@@ -6,6 +6,5 @@ license.workspace = true
 
 [dependencies]
 gpui.workspace = true
-hidapi.workspace = true
 ngine-core.workspace = true
 ngine-ui.workspace = true

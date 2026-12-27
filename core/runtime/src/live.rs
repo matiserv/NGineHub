@@ -130,7 +130,8 @@ mod memory {
     #[cfg(windows)]
     use super::win::Section;
     use super::*;
-    use std::sync::atomic::Ordering::SeqCst;
+    use std::sync::atomic::Ordering::{Acquire, Relaxed, Release};
+    use std::sync::atomic::fence;
 
     /// Miejsce na klatki jednego urządzenia. Znika razem ze sterownikiem.
     pub struct Publisher {
@@ -151,22 +152,26 @@ mod memory {
             if self.shown == *frame {
                 return;
             }
-            self.shown.clone_from(frame);
+            // Osobno, bo `Frame::clone_from` przydziela pamięć od nowa.
+            self.shown.keys.clone_from(&frame.keys);
+            self.shown.zones.clone_from(&frame.zones);
             let Some(section) = &self.section else { return };
             let words = section.words();
             let keys = frame.keys.len().min(ROOM);
             let zones = frame.zones.len().min(ROOM - keys);
             let lit = frame.keys[..keys].iter().copied();
             let lit = lit.chain(frame.zones[..zones].iter().map(|colour| (0, *colour)));
-            // Nieparzysty numer oznacza klatkę w trakcie zapisu.
-            let version = words[0].load(SeqCst) | 1;
-            words[0].store(version, SeqCst);
-            words[1].store(keys as u32, SeqCst);
-            words[2].store(zones as u32, SeqCst);
+            // Nieparzysty numer oznacza klatkę w trakcie zapisu. Kolejność
+            // wymuszają dwie bariery, a nie każde słowo z osobna.
+            let version = words[0].load(Relaxed) | 1;
+            words[0].store(version, Relaxed);
+            fence(Release);
+            words[1].store(keys as u32, Relaxed);
+            words[2].store(zones as u32, Relaxed);
             for (word, colour) in words[HEAD..].iter().zip(lit) {
-                word.store(pack(colour), SeqCst);
+                word.store(pack(colour), Relaxed);
             }
-            words[0].store(version.wrapping_add(1), SeqCst);
+            words[0].store(version.wrapping_add(1), Release);
         }
     }
 
@@ -181,16 +186,16 @@ mod memory {
         let section = Section::open(key)?;
         let words = section.words();
         for _ in 0..8 {
-            let version = words[0].load(SeqCst);
+            let version = words[0].load(Acquire);
             if version % 2 == 1 {
                 std::thread::yield_now();
                 continue;
             }
-            let keys = (words[1].load(SeqCst) as usize).min(ROOM);
-            let zones = (words[2].load(SeqCst) as usize).min(ROOM - keys);
+            let keys = (words[1].load(Relaxed) as usize).min(ROOM);
+            let zones = (words[2].load(Relaxed) as usize).min(ROOM - keys);
             let read = |range: std::ops::Range<usize>| {
                 let words = words[range].iter();
-                words.map(|word| unpack(word.load(SeqCst)))
+                words.map(|word| unpack(word.load(Relaxed)))
             };
             let frame = Frame {
                 keys: read(HEAD..HEAD + keys).collect(),
@@ -198,7 +203,8 @@ mod memory {
                     .map(|(_, colour)| colour)
                     .collect(),
             };
-            if words[0].load(SeqCst) == version {
+            fence(Acquire);
+            if words[0].load(Relaxed) == version {
                 return (!frame.is_empty()).then_some(frame);
             }
         }

@@ -4,6 +4,7 @@ use super::*;
 use std::path::{Path, PathBuf};
 
 const REPOSITORY: &str = "https://github.com/matiserv/NGineHub";
+const DISCORD: &str = "https://discord.gg/j3SacK3XWX";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -43,13 +44,26 @@ impl Settings {
                         ))
                         .child(heading("NGineHub", t!("hub.about.version", VERSION))),
                 )
-                .child(primary(
-                    "about-github",
-                    Icon::External,
-                    t!("hub.about.github"),
-                    cx,
-                    |_, cx| cx.open_url(REPOSITORY),
-                )),
+                .child(
+                    row()
+                        .gap_2()
+                        .flex_wrap()
+                        .child(button_with(
+                            "about-discord",
+                            Icon::External,
+                            "Discord",
+                            true,
+                            cx,
+                            |_, cx| cx.open_url(DISCORD),
+                        ))
+                        .child(primary(
+                            "about-github",
+                            Icon::External,
+                            t!("hub.about.github"),
+                            cx,
+                            |_, cx| cx.open_url(REPOSITORY),
+                        )),
+                ),
         );
         let mut licenses = card(t!("hub.about.licenses"));
         for (license, id, name, scope) in [

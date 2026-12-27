@@ -19,8 +19,8 @@ use crate::{
     adapters::UsbInstance,
     config::Rgb,
     device::{
-        Battery, Choice, Connection, Error, Input, MouseButton, Origin, Setting, Settings, Storage,
-        Unit,
+        Battery, Choice, Connection, Error, Identity, Input, MouseButton, Origin, Setting,
+        Settings, Storage, Unit,
     },
     t,
 };
@@ -86,6 +86,8 @@ pub enum DpiCode {
     Fifty,
     /// Kroki po 10 DPI do 10 000, a powyżej po 50 z osobnym znacznikiem.
     Ten,
+    /// Kroki po 1 DPI w osobnej tabeli. Zwykłe rekordy poziomów czujnik pomija.
+    One,
 }
 
 /// Czym układ pamięci różni się między rodzinami myszy. Podaje go marka,
@@ -107,11 +109,23 @@ pub struct Layout {
     pub sleep: &'static [usize],
     pub longest_sleep: u8,
     pub longest_debounce: u8,
+    /// Przełączniki tej rodziny i ich adresy.
+    pub toggles: &'static [(Setting, usize)],
     /// Ile bajtów pamięci przenosi jedna ramka, najwyżej 10.
     pub chunk: usize,
     /// Których ustawień tej rodziny nikt nie potwierdził albo mysz je pomija.
     pub hides: fn(Setting) -> bool,
+    /// Modele, które za tym samym odbiornikiem zapisują pamięć inaczej.
+    /// `None` oznacza ten układ.
+    pub other: fn(&Model) -> Option<&'static Self>,
 }
+
+/// Przełączniki potwierdzone w myszach, których czujnik je ma.
+pub const SENSOR_TOGGLES: &[(Setting, usize)] = &[
+    (Setting::AngleSnapping, address::ANGLE_SNAPPING),
+    (Setting::MotionSync, address::MOTION_SYNC),
+    (Setting::RippleControl, address::RIPPLE_CONTROL),
+];
 
 impl Layout {
     pub const USUAL: Self = Self {
@@ -123,14 +137,18 @@ impl Layout {
         sleep: &[address::SLEEP],
         longest_sleep: u8::MAX,
         longest_debounce: 30,
+        toggles: &[(Setting::AngleSnapping, address::ANGLE_SNAPPING)],
         chunk: DATA,
         hides: |_| false,
+        other: |_| None,
     };
 
     /// Tyle pamięci trzeba odczytać, żeby mieć wszystkie opisane pola.
     fn end(&self) -> usize {
-        let sleep = self.sleep.iter().map(|at| at + PAIR);
-        sleep.fold(address::END, usize::max)
+        let sleep = self.sleep.iter().copied();
+        let toggles = self.toggles.iter().map(|(_, at)| *at);
+        let pairs = sleep.chain(toggles).map(|at| at + PAIR);
+        pairs.fold(address::END, usize::max)
     }
 }
 
@@ -259,8 +277,8 @@ fn with_battery(mut settings: Settings, battery: Option<Battery>) -> Settings {
 
 fn read(family: Family, link: &mut Link) -> Result<Settings, Error> {
     session(family, link, |found, link| {
-        let memory = Memory::read(found, link)?;
-        Ok(with_battery(memory.describe(found), link.battery()?))
+        let settings = Memory::read(found, link)?.describe(found);
+        Ok(with_battery(settings, link.battery()?))
     })
 }
 
@@ -271,6 +289,10 @@ fn write(
     after: &Settings,
 ) -> Result<Settings, Error> {
     session(family, link, |found, link| {
+        // Za wspólnym odbiornikiem mogła się w międzyczasie pojawić inna mysz.
+        if before.identity != found.identity() {
+            return Err(Error::ChangedMeanwhile);
+        }
         // Zmieniamy świeżo odczytaną pamięć, więc nieznane bajty zostają.
         let old = Memory::read(found, link)?;
         let mut new = old.clone();
@@ -308,6 +330,8 @@ const DATA: usize = 10;
 const DATA_START: usize = 6;
 const REPLY_TIME: Duration = Duration::from_millis(250);
 const RETRY_DELAY: Duration = Duration::from_millis(50);
+/// Odbiornik gubi ramki, które przychodzą jedna po drugiej.
+const SEND_GAP: Duration = Duration::from_millis(8);
 const ATTEMPTS: usize = 4;
 /// Razem około trzech sekund. Potem panel prosi o obudzenie myszy.
 const WAKE_ATTEMPTS: usize = 10;
@@ -332,6 +356,18 @@ struct Found<'m> {
     model: &'m Model,
     layout: &'m Layout,
     highest_rate: u32,
+    /// CID i MID z odpowiedzi. `None`, gdy tej rodziny o nie nie pytamy.
+    number: Option<[u8; 2]>,
+}
+
+impl Found<'_> {
+    /// Nazwa nie wystarcza, bo dwie myszy o różnej pamięci bywają tak samo nazwane.
+    fn identity(&self) -> Identity {
+        match self.number {
+            Some([cid, mid]) => Identity::Own(format!("{cid:02x}:{mid:02x}")),
+            None => Identity::Usb,
+        }
+    }
 }
 
 impl Link<'_> {
@@ -355,6 +391,7 @@ impl Link<'_> {
             (ATTEMPTS, Error::Unavailable)
         };
         for _ in 0..attempts {
+            self.port.pause(SEND_GAP);
             self.transport.send(self.port, &request)?;
             match self.reply(command, &request)? {
                 Some(reply) if is_accepted(&reply) => {
@@ -428,8 +465,9 @@ impl Link<'_> {
         Err(Error::Asleep)
     }
 
-    /// Podaje też najwyższe odpytywanie, na jakie pozwala to połączenie.
-    fn find_model<'m>(&mut self, models: &'m [Model]) -> Result<(&'m Model, u32), Error> {
+    /// Podaje też CID i MID myszy oraz najwyższe odpytywanie, na jakie pozwala
+    /// to połączenie.
+    fn find_model<'m>(&mut self, models: &'m [Model]) -> Result<(&'m Model, [u8; 2], u32), Error> {
         /// Program producenta wysyła tu losowe liczby. Mysz ich nie sprawdza,
         /// więc powtarzamy te z przechwyconej rozmowy.
         const CHALLENGE: [u8; 8] = [0x16, 0x4d, 0x0b, 0x39, 0, 0, 0, 0];
@@ -444,7 +482,7 @@ impl Link<'_> {
         models
             .iter()
             .find(|model| model.cid == cid && model.mids.contains(&mid))
-            .map(|model| (model, highest_rate))
+            .map(|model| (model, [cid, mid], highest_rate))
             .ok_or(Error::OtherModel)
     }
 
@@ -466,17 +504,18 @@ fn session<T>(
 ) -> Result<T, Error> {
     let Family { models, layout } = family;
     link.chunk = layout.chunk;
-    let found = |model, highest_rate| Found {
+    let found = |model, number, highest_rate| Found {
         model,
-        layout: &layout,
+        layout: (layout.other)(model).unwrap_or(&layout),
         highest_rate,
+        number,
     };
     if !layout.greeting {
         let model = models.first().ok_or(Error::Unavailable)?;
-        return action(found(model, model.highest_rate), link);
+        return action(found(model, None, model.highest_rate), link);
     }
     link.wait_for_mouse()?;
-    let (model, link_rate) = link.find_model(models)?;
+    let (model, number, link_rate) = link.find_model(models)?;
     let highest_rate = if layout.rate_from_link {
         link_rate
     } else {
@@ -484,7 +523,7 @@ fn session<T>(
     };
     let result = link
         .set_program_active(true)
-        .and_then(|()| action(found(model, highest_rate), link));
+        .and_then(|()| action(found(model, Some(number), highest_rate), link));
     let closed = link.set_program_active(false);
     let value = result?;
     closed.map(|()| value)
@@ -502,17 +541,23 @@ pub mod address {
     pub const BUTTONS: usize = 0x60;
     pub const LIGHTING: usize = 0xa0;
     pub const DEBOUNCE: usize = 0xa9;
+    pub const MOTION_SYNC: usize = 0xab;
     pub const SLEEP: usize = 0xad;
     pub const ANGLE_SNAPPING: usize = 0xaf;
     pub const END: usize = 0xb1;
+    pub const RIPPLE_CONTROL: usize = 0xb1;
     pub const OTHER_SLEEP: usize = 0xb7;
     /// Klawisze wciskane przez przyciski, po 32 bajty na miejsce.
     pub const COMBINATIONS: u16 = 0x100;
     pub const COMBINATION_STEP: u16 = 0x20;
+    /// Poziomy zapisane jako `DpiCode::One`.
+    pub const FINE_DPI: u16 = 0x1b00;
 }
 
 const PAIR: usize = 2;
 const RECORD: usize = 4;
+/// Rekord poziomu w tabeli `DpiCode::One`.
+const FINE_RECORD: usize = 6;
 const LIGHTING: usize = 7;
 const STAGES: usize = 8;
 const BUTTONS: usize = 16;
@@ -556,6 +601,8 @@ fn single_key(code: u8) -> Combination {
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Memory {
     main: Vec<u8>,
+    /// Tabela `DpiCode::One`, a w innych myszach nic.
+    fine_stages: Vec<[u8; FINE_RECORD]>,
     /// Tylko dla przycisków, które wciskają klawisze.
     combinations: BTreeMap<u8, Combination>,
 }
@@ -564,8 +611,14 @@ impl Memory {
     fn read(Found { model, layout, .. }: Found, link: &mut Link) -> Result<Self, Error> {
         let mut memory = Self {
             main: link.read(0, layout.end())?,
+            fine_stages: Vec::new(),
             combinations: BTreeMap::new(),
         };
+        if layout.dpi == DpiCode::One {
+            let length = FINE_RECORD * usize::from(model.dpi_stages);
+            let table = link.read(address::FINE_DPI, length)?;
+            memory.fine_stages = table.as_chunks().0.to_vec();
+        }
         for &(_, slot) in model.buttons {
             if memory.main[button_address(slot)] == action::KEYBOARD {
                 let bytes = link.read(combination_address(slot), size_of::<Combination>())?;
@@ -596,10 +649,36 @@ impl Memory {
         self.main[at + 3] = checksum(&bytes);
     }
 
+    /// Obie osie zapisujemy tak samo, a do opisu wystarcza pozioma.
+    fn stage(&self, code: DpiCode, stage: usize) -> Option<u32> {
+        if code != DpiCode::One {
+            return self.record(stage_address(stage)).map(|it| code.read(it));
+        }
+        let [low, high, _, _, flags, check] = *self.fine_stages.get(stage)?;
+        let bytes = &self.fine_stages[stage][..FINE_RECORD - 1];
+        let dpi = u32::from(u16::from_le_bytes([low, high])) + 1;
+        // Znacznik podwojenia. Takiej wartości nie umiemy poprawnie pokazać.
+        (checksum(bytes) == check && flags == 0).then_some(dpi)
+    }
+
+    fn set_stage(&mut self, code: DpiCode, stage: usize, dpi: u32) -> Result<(), Error> {
+        if code != DpiCode::One {
+            self.set_record(stage_address(stage), code.write(dpi));
+            return Ok(());
+        }
+        let place = self.fine_stages.get_mut(stage);
+        let place = place.ok_or(Error::UnexpectedReply)?;
+        let steps = dpi.checked_sub(1).and_then(|steps| steps.try_into().ok());
+        let [low, high] = u16::to_le_bytes(steps.ok_or(Error::UnexpectedReply)?);
+        *place = [low, high, low, high, 0, checksum(&[low, high, low, high])];
+        Ok(())
+    }
+
     fn describe(&self, found: Found) -> Settings {
         let Found { model, layout, .. } = found;
         let mut settings = self.describe_all(found);
         settings.own_name = layout.names_model.then_some(model.name);
+        settings.identity = found.identity();
         settings.retain(|setting| !(layout.hides)(setting));
         settings
     }
@@ -622,9 +701,6 @@ impl Memory {
             (Setting::LiftOff, address::LIFT_OFF, &|height| {
                 Input::choice(height.into(), &Choice::list(layout.lift_offs))
             }),
-            (Setting::AngleSnapping, address::ANGLE_SNAPPING, &|on| {
-                Input::Toggle(on != 0)
-            }),
             (Setting::Debounce, address::DEBOUNCE, &|time| {
                 let longest = layout.longest_debounce.into();
                 Input::range(time.into(), 0..=longest, 1, Unit::Milliseconds)
@@ -646,6 +722,11 @@ impl Memory {
                 settings = settings.with(setting, describe(value));
             }
         }
+        for &(setting, at) in layout.toggles {
+            if let Some(on) = self.pair(at) {
+                settings = settings.with(setting, Input::Toggle(on != 0));
+            }
+        }
         let rate = self.pair(address::RATE);
         if let Some(hertz) = rate.and_then(|code| mouse::rate_from_code(&RATE_CODES, code)) {
             let rate = mouse::polling_rate(hertz, found.highest_rate);
@@ -662,9 +743,9 @@ impl Memory {
     fn describe_stages(&self, mut settings: Settings, found: Found) -> Settings {
         let Found { model, layout, .. } = found;
         for (stage, number) in (0..STAGES).zip(1..=model.dpi_stages) {
-            if let Some(record) = self.record(stage_address(stage)) {
+            if let Some(dpi) = self.stage(layout.dpi, stage) {
                 let limits = DPI_STEP..=model.highest_dpi;
-                let input = mouse::dpi(layout.dpi.read(record), limits, DPI_STEP);
+                let input = mouse::dpi(dpi, limits, DPI_STEP);
                 settings = settings.with(Setting::DpiStage(number), input);
             }
             if let Some([red, green, blue]) = self.record(stage_colour_address(stage)) {
@@ -697,6 +778,11 @@ impl Memory {
         let changes = after.changed_from(before);
         for &setting in &changes {
             let number = after.number(setting).unwrap_or_default();
+            let mut toggles = layout.toggles.iter();
+            if let Some(&(_, at)) = toggles.find(|(toggle, _)| *toggle == setting) {
+                self.set_pair(at, (after.is_on(setting) == Some(true)).into());
+                continue;
+            }
             match setting {
                 Setting::DpiStageCount => self.set_pair(address::STAGE_COUNT, number),
                 Setting::ActiveDpiStage => self.set_pair(address::ACTIVE_STAGE, number - 1),
@@ -707,17 +793,12 @@ impl Memory {
                         self.set_pair(at, number / SLEEP_STEP);
                     }
                 }
-                Setting::AngleSnapping => {
-                    let on = after.is_on(setting) == Some(true);
-                    self.set_pair(address::ANGLE_SNAPPING, on.into());
-                }
                 Setting::PollingRate => {
                     let code = mouse::rate_code(&RATE_CODES, number);
                     self.set_pair(address::RATE, code.ok_or(Error::UnexpectedReply)?.into());
                 }
                 Setting::DpiStage(stage) => {
-                    let at = stage_address(usize::from(stage) - 1);
-                    self.set_record(at, layout.dpi.write(number));
+                    self.set_stage(layout.dpi, usize::from(stage) - 1, number)?;
                 }
                 Setting::DpiStageColour(stage) => {
                     let Rgb(red, green, blue) = after.colour(setting).unwrap_or_default();
@@ -797,6 +878,14 @@ impl Memory {
                 link.write(combination_address(*slot), bytes)?;
             }
         }
+        for (at, (new, old)) in (address::FINE_DPI..)
+            .step_by(FINE_RECORD)
+            .zip(self.fine_stages.iter().zip(&old.fine_stages))
+        {
+            if new != old {
+                link.write(at, new)?;
+            }
+        }
         for (at, length) in fields(layout) {
             let field = at..at + length;
             if self.main[field.clone()] != old.main[field.clone()] {
@@ -815,7 +904,6 @@ fn fields(layout: &Layout) -> impl Iterator<Item = (usize, usize)> {
         address::ACTIVE_STAGE,
         address::LIFT_OFF,
         address::DEBOUNCE,
-        address::ANGLE_SNAPPING,
     ];
     let records = (0..STAGES)
         .flat_map(|stage| [stage_address(stage), stage_colour_address(stage)])
@@ -823,6 +911,7 @@ fn fields(layout: &Layout) -> impl Iterator<Item = (usize, usize)> {
     pairs
         .into_iter()
         .chain(layout.sleep.iter().copied())
+        .chain(layout.toggles.iter().map(|(_, at)| *at))
         .map(|at| (at, PAIR))
         .chain(records.map(|at| (at, RECORD)))
         .chain([(address::LIGHTING, LIGHTING)])
@@ -832,7 +921,7 @@ fn combination_address(slot: u8) -> u16 {
     address::COMBINATIONS + address::COMBINATION_STEP * u16::from(slot)
 }
 
-/// Obie osie zapisujemy tak samo, a do opisu wystarcza pozioma.
+/// Zapis w zwykłym rekordzie. `One` trzyma poziomy gdzie indziej.
 impl DpiCode {
     /// Od tej wartości `Ten` liczy kroki po 50 DPI.
     const LONG_STEPS: u32 = 10_050;
@@ -843,7 +932,7 @@ impl DpiCode {
         const DOUBLED: u8 = 0x01;
         let steps = u32::from(horizontal) | u32::from(flags & HIGH_BITS) << 6;
         let dpi = match self {
-            Self::Fifty => (steps + 1) * DPI_STEP,
+            Self::Fifty | Self::One => (steps + 1) * DPI_STEP,
             Self::Ten if flags & LONG != 0 => Self::LONG_STEPS + steps * DPI_STEP,
             Self::Ten => (steps + 1) * 10,
         };
@@ -854,7 +943,7 @@ impl DpiCode {
         /// Znacznik długich kroków dla obu osi.
         const BOTH_LONG: u8 = 0x22;
         let (steps, flags) = match self {
-            Self::Fifty => (dpi / DPI_STEP - 1, 0),
+            Self::Fifty | Self::One => (dpi / DPI_STEP - 1, 0),
             Self::Ten if dpi >= Self::LONG_STEPS => {
                 ((dpi - Self::LONG_STEPS) / DPI_STEP, BOTH_LONG)
             }

@@ -12,10 +12,12 @@ use ngine_core::{
     layout::{Element, Layout},
     lights::{Output, Shape, Spot},
     openrgb::Family,
+    pacing::{Alarm, Waker},
 };
 use std::{
     cell::RefCell,
     collections::{HashMap, HashSet},
+    ops::Deref,
     sync::{Arc, Mutex, Weak},
     thread,
     time::{Duration, Instant},
@@ -160,7 +162,36 @@ struct Job {
     revision: u64,
 }
 
-type State = Arc<Mutex<Job>>;
+/// Zgłoszenie dla jednego wątku. Śpiącego budzi zmiana zgłoszenia i jego
+/// zniknięcie.
+struct Order {
+    job: Mutex<Job>,
+    /// Brak, gdy świeci osobny silnik.
+    waker: Option<Waker>,
+}
+
+impl Deref for Order {
+    type Target = Mutex<Job>;
+    fn deref(&self) -> &Self::Target {
+        &self.job
+    }
+}
+
+impl Order {
+    fn wake(&self) {
+        if let Some(waker) = &self.waker {
+            waker.wake();
+        }
+    }
+}
+
+impl Drop for Order {
+    fn drop(&mut self) {
+        self.wake();
+    }
+}
+
+type State = Arc<Order>;
 
 /// Praca jednego wątku kończy się, gdy zniknie jego zgłoszenie. Wyłączone
 /// wspólne RGB nie ma stanu, który warto pokazać.
@@ -169,7 +200,7 @@ fn synced(state: &State) -> Option<Status> {
     job.targets.any().then_some(job.status)
 }
 
-fn report(handle: &Weak<Mutex<Job>>, seen: &Job, status: Status) {
+fn report(handle: &Weak<Order>, seen: &Job, status: Status) {
     if let Some(state) = handle.upgrade() {
         let mut job = state.lock().unwrap();
         // Wynik sprzed zmiany mapy nie opisuje nowego zgłoszenia.
@@ -360,6 +391,15 @@ pub(crate) fn monitor(entries: &'static [Integration], cx: &mut App) {
         cx.global::<Services>().refresh_usb(entries, &inventory);
     })
     .detach();
+    // Nowa sesja albo lista kontrolerów. Wątek marki śpi, gdy nic się nie rusza.
+    cx.observe_global::<crate::openrgb::Changed>(|cx| {
+        if let Some(services) = cx.try_global::<Services>() {
+            for order in services.controllers.borrow().values() {
+                order.wake();
+            }
+        }
+    })
+    .detach();
     cx.on_app_quit(|cx| {
         cx.global::<Services>().shut_down();
         std::future::ready(())
@@ -507,11 +547,12 @@ impl Services {
             retarget(state, targets, usb_only);
             return;
         }
-        let state = job(Status::Starting, targets);
+        let alarm = Alarm::default();
+        let state = job_for(&alarm, targets);
         let handle = Arc::downgrade(&state);
         controllers.insert(id, state);
         let sessions = self.sessions.clone();
-        self.spawn(move || controllers::run(hardware, &handle, &sessions));
+        self.spawn(move || controllers::run(hardware, &handle, &sessions, &alarm));
     }
 
     fn direct(
@@ -540,7 +581,8 @@ impl Services {
                 retarget(&device.state, targets.clone(), usb_only);
                 continue;
             }
-            let state = job(Status::Starting, targets.clone());
+            let alarm = Alarm::default();
+            let state = job_for(&alarm, targets.clone());
             let handle = Arc::downgrade(&state);
             let turn = self
                 .turns
@@ -561,7 +603,7 @@ impl Services {
                 instance,
                 turn,
             };
-            self.spawn(move || direct::run(&port, &handle, lamp::Painter::default()));
+            self.spawn(move || direct::run(&port, &handle, &alarm, lamp::Painter::default()));
         }
     }
 
@@ -586,11 +628,22 @@ impl Services {
 }
 
 fn job(status: Status, targets: Targets) -> State {
-    Arc::new(Mutex::new(Job {
-        status,
-        targets,
-        revision: 0,
-    }))
+    order(status, targets, None)
+}
+
+fn job_for(alarm: &Alarm, targets: Targets) -> State {
+    order(Status::Starting, targets, Some(alarm.waker()))
+}
+
+fn order(status: Status, targets: Targets, waker: Option<Waker>) -> State {
+    Arc::new(Order {
+        job: Mutex::new(Job {
+            status,
+            targets,
+            revision: 0,
+        }),
+        waker,
+    })
 }
 
 fn retarget(state: &State, targets: Targets, usb_only: bool) {
@@ -601,9 +654,11 @@ fn retarget(state: &State, targets: Targets, usb_only: bool) {
     job.targets = targets;
     job.status = Status::Starting;
     job.revision = job.revision.wrapping_add(1);
+    drop(job);
+    state.wake();
 }
 
-fn finish(handle: &Weak<Mutex<Job>>, support: RgbSupport, result: Result<(), Status>) {
+fn finish(handle: &Weak<Order>, support: RgbSupport, result: Result<(), Status>) {
     if let Some(state) = handle.upgrade() {
         if let Err(error) = result {
             crate::preferences::diagnostics::sync_error(support, error);
@@ -614,24 +669,22 @@ fn finish(handle: &Weak<Mutex<Job>>, support: RgbSupport, result: Result<(), Sta
 
 /// Diody w jednej linii prowadzimy wzdłuż dłuższej osi urządzenia na mapie,
 /// bo użytkownik mógł je obrócić. Pozostałe mają na mapie swoje miejsca.
-fn sample_spots(
+fn sample_into(
     frame: &SyncFrame,
     part: Element,
     instance: Option<&str>,
     spots: &[Spot],
-) -> Vec<Rgb> {
+    colors: &mut Vec<Rgb>,
+) {
     let same = |axis: fn(&Spot) -> f32| spots.iter().all(|spot| axis(spot) == axis(&spots[0]));
     let (upright, level) = (same(|spot| spot.x), same(|spot| spot.y));
+    let light = frame.sampler(part, instance);
     let color = |spot: &Spot| match (upright, level) {
-        (_, true) => frame.instance_color(part, instance, spot.x),
-        (true, false) => frame.instance_color(part, instance, spot.y),
-        (false, false) => frame.instance_point(part, instance, spot.x, spot.y),
+        (_, true) => light.strip(spot.x),
+        (true, false) => light.strip(spot.y),
+        (false, false) => light.point(spot.x, spot.y),
     };
-    spots.iter().map(color).collect()
-}
-
-fn frame_delay(frame: &SyncFrame) -> Duration {
-    Duration::from_millis(if frame.animated() { 60 } else { 500 })
+    colors.extend(spots.iter().map(color));
 }
 
 #[cfg(test)]
@@ -841,11 +894,15 @@ mod tests {
             usb: vec![(Element::Mouse, "a".to_owned())].into(),
             ..Default::default()
         };
-        let state = job(Status::Active, mouse.clone());
+        let alarm = Alarm::default();
+        let state = job_for(&alarm, mouse.clone());
+        let is_rung = || alarm.wait(Instant::now());
         retarget(&state, mouse.clone(), true);
         assert_eq!(state.lock().unwrap().revision, 0);
+        assert!(!is_rung());
         retarget(&state, mouse, false);
         assert_eq!(state.lock().unwrap().revision, 1);
+        assert!(is_rung());
         // Spóźniony wynik poprzedniej mapy nie zmienia nowego stanu.
         let seen = Job {
             revision: 0,
@@ -853,6 +910,10 @@ mod tests {
         };
         report(&Arc::downgrade(&state), &seen, Status::Failed);
         assert!(matches!(state.lock().unwrap().status, Status::Starting));
+        // Zniknięcie zgłoszenia też budzi wątek, bo ma oddać światła.
+        assert!(!is_rung());
+        drop(state);
+        assert!(is_rung());
     }
 
     #[test]
@@ -877,7 +938,12 @@ mod tests {
         assert!(!profile.pc && !Family::Razer.has_parts());
         let frame = SyncFrame::new(profile, layout, vec![], 250);
         let spots = [(1., 0.), (0.5, 0.5), (0., 0.)].map(|(x, y)| Spot::new(x, y));
-        let pixels = sample_spots(&frame, Element::Keyboard, None, &spots);
+        let sample = |part, spots: &[Spot]| {
+            let mut colors = Vec::new();
+            sample_into(&frame, part, None, spots, &mut colors);
+            colors
+        };
+        let pixels = sample(Element::Keyboard, &spots);
         assert_eq!(
             pixels[0],
             frame.instance_point(Element::Keyboard, None, 1., 0.)
@@ -889,7 +955,7 @@ mod tests {
         assert_ne!(pixels[0], pixels[2]);
         let line = [0.25, 0.75].map(|y| Spot::new(0.5, y));
         assert_eq!(
-            sample_spots(&frame, Element::Strip, None, &line),
+            sample(Element::Strip, &line),
             [0.25, 0.75].map(|t| frame.instance_color(Element::Strip, None, t))
         );
     }

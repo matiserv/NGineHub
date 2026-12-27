@@ -9,10 +9,10 @@ Tests check the documented protocol bytes on simulated devices. The original K55
 | Devices | Protocol | Settings | Live colors |
 | --- | --- | --- | --- |
 | SABRE RGB PRO, HARPOON RGB Wireless, IRONCLAW RGB Wireless and SE, DARK CORE RGB PRO SE | Bragi, wired | current sensitivity, angle snapping, polling rate, sleep, battery | yes, but without DPI and profile buttons |
-| Other Bragi mice: M55, M65 ULTRA, M75, KATAR PRO, NIGHTSABRE, DARKSTAR, SCIMITAR ELITE | Bragi, wired | as above | no |
+| Other Bragi mice: M55, M65 ULTRA, M75, KATAR PRO, NIGHTSABRE, DARKSTAR, SCIMITAR ELITE, DARK CORE RGB PRO | Bragi, wired | as above | no |
 | SLIPSTREAM receiver mice | Bragi | as above, without polling rate | no |
 | MM700 RGB and 3XL | Bragi | brightness | yes |
-| K60 RGB PRO, K60 PRO SE, K60 PRO Low Profile, K70 RGB PRO | Bragi | brightness, polling rate, Windows key lock | yes, but media, brightness, and profile keys may not work |
+| K60 RGB PRO, K60 PRO SE, K60 PRO Low Profile, K70 RGB PRO, K70 CORE, K70 MAX, K70 PRO TKL | Bragi | brightness, polling rate, Windows key lock | yes, but media, brightness, and profile keys may not work |
 | Other Bragi keyboards: K55, K57, K65, K70, K95 XT, K100, MAKR 75, VANGUARD | Bragi | as above and sleep and battery in wireless models | no |
 | VIRTUOSO, VIRTUOSO SE and XT, HS80, HS55 Wireless | Bragi | battery, brightness, sleep | no |
 | HS80 MAX, VOID Wireless V2, VIRTUOSO MAX | Bragi | as above and microphone monitoring, and muting in MAX | no |
@@ -48,6 +48,18 @@ Standard keys and left, right, middle, and side buttons work at all times. The d
 
 Changing the mode restores sensitivity from the mouse profile, so the app reads it before changing and sets it again. It also maintains the connection every 10 seconds because without this, the device returns to its own effects.
 
+Some keyboards stop responding when a frame carries more colors than they expect, and work again only after reconnecting. The app sends exactly the confirmed number.
+
+| Keyboard | LEDs | Evidence |
+| --- | ---: | --- |
+| K70 CORE | 123 | freeRGB checked every key on hardware |
+| K70 MAX | 142 | owners confirmed every key and the logo; 193 stopped the keyboard |
+| K70 PRO TKL | 125 | tested by an owner; 131 and 200 stopped the keyboard. The game mode button stays dark |
+
+## Polling rate
+
+M65 RGB ULTRA, M75, SABRE RGB PRO and SABRE PRO CS offer up to 8000 Hz on the cable. OpenLinkHub and Corsair's specifications agree on these four. Other Bragi devices offer up to 1000 Hz. The M75 AIR needs an additional command that no one has described, so the panel hides its polling rate.
+
 ## iCUE and OpenRGB
 
 When `iCUE.exe` or `Corsair.Service.exe` is running, the app sends nothing and asks to close iCUE. It does not close it itself. If iCUE starts during an animation, CorsNGine interrupts it without changing the mode, because the device belongs to iCUE.
@@ -58,11 +70,12 @@ OpenRGB launched by NGineHub does not search for Corsair devices. OpenRGB launch
 
 | Model | Reason |
 | --- | --- |
-| DARK CORE RGB PRO `1B80`, `1B81` | sources swap the cable and receiver |
 | DARK CORE RGB SE `1B4B`, K70 RGB PRO Optical `1BC6` | sources disagree on the protocol |
-| KATAR PRO V2, KATAR PRO Wireless, HARPOON V2, SLIPSTREAM V2 | only one source |
+| KATAR PRO V2, KATAR PRO Wireless, HARPOON V2, NIGHTSWORD V2, SABRE V3 PRO, SLIPSTREAM V2, CLIPPER PRO MINI 60 | only one source |
+| SABRE V2 PRO, MG and CF with their receivers | a separate protocol that we do not support |
 | K57, K63 and K65 PLUS receivers | no one has confirmed keyboard settings via receiver |
 | HS80 RGB USB | only the LED layout is known |
+| VIRTUOSO SE `0A45`, HS80 RGB Wireless `0A6A` | only one source lists these numbers |
 | Lighting Node, Commander PRO, LS100, LT100, Obsidian 1000D, SPEC OMEGA | the number of connected LEDs cannot be read |
 
 The hub skips coolers, power supplies and Commander CORE because they control pumps and fans. First-generation K70 and K95 keyboards do not communicate via HID.
@@ -80,7 +93,9 @@ We obtained facts about protocols from these projects. We did not copy code.
 
 - [OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB), CorsairPeripheral, CorsairPeripheralV2, and CorsairVoid drivers.
 - [ckb-next](https://github.com/ckb-next/ckb-next) and its [NXP protocol description](https://github.com/ckb-next/corsair-protocol).
-- [OpenLinkHub](https://github.com/jurkovic-nikola/OpenLinkHub).
+- [OpenLinkHub](https://github.com/jurkovic-nikola/OpenLinkHub), commit `4bf0a06`.
+- [PeriHub](https://github.com/hex-dump/perihub), commit `acb5933`: LED counts and polling rates compared between sources, with reports from keyboard owners.
+- [freeRGB](https://github.com/leotrax3d/freeRGB), commit `581efd4`: K70 CORE.
 - [HeadsetControl](https://github.com/Sapd/HeadsetControl), Void, Virtuoso, and Void V2 headsets.
 - [SignalRGB Plugins](https://gitlab.com/signalrgb/signal-plugins), Bragi LED order and properties.
 - [m75tool](https://github.com/XPookachu/m75tool), report lengths and mode behavior on M75.

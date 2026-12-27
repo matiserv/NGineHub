@@ -158,6 +158,7 @@ impl<P: Port + Send + 'static> Live<P> {
         let stream = Arc::clone(&self.stream);
         thread::spawn(move || {
             while end.recv_timeout(KEEP_ALIVE) == Err(RecvTimeoutError::Timeout) {
+                let _frame = ngine_core::trace::streaming();
                 // Błąd zgłosi następna klatka.
                 let _ = lock(&stream).paint();
             }

@@ -120,6 +120,28 @@ impl Placement {
         self.y = y.clamp(self.height / 2.0, HEIGHT - self.height / 2.0);
     }
 
+    pub(crate) fn point(self, u: f32, v: f32) -> Point {
+        let offset = |value: f32| {
+            if value.is_nan() {
+                0.0
+            } else {
+                value.clamp(0.0, 1.0) - 0.5
+            }
+        };
+        Point {
+            x: self.x + offset(u) * self.width,
+            y: self.y + offset(v) * self.height,
+        }
+    }
+
+    pub(crate) fn strip(self, position: f32) -> Point {
+        if self.width >= self.height {
+            self.point(position, 0.5)
+        } else {
+            self.point(0.5, position)
+        }
+    }
+
     fn valid(self) -> bool {
         (1.0..=WIDTH).contains(&self.width)
             && (1.0..=HEIGHT).contains(&self.height)
@@ -414,6 +436,11 @@ impl Layout {
         Slot { element, index }
     }
 
+    /// Wyszukanie po nazwie raz na klatkę, a nie dla każdej diody.
+    pub(crate) fn instance_placement(&self, element: Element, id: Option<&str>) -> Placement {
+        self.get(self.instance_slot(element, id))
+    }
+
     pub fn instance_point(&self, element: Element, id: Option<&str>, u: f32, v: f32) -> Point {
         self.point(self.instance_slot(element, id), u, v)
     }
@@ -443,18 +470,7 @@ impl Layout {
 
     /// Przelicza lokalne współrzędne 0..1 na położenie diody na biurku.
     pub fn point(&self, element: impl Into<Slot>, u: f32, v: f32) -> Point {
-        let slot = self.get(element);
-        let offset = |value: f32| {
-            if value.is_nan() {
-                0.0
-            } else {
-                value.clamp(0.0, 1.0) - 0.5
-            }
-        };
-        Point {
-            x: slot.x + offset(u) * slot.width,
-            y: slot.y + offset(v) * slot.height,
-        }
+        self.get(element).point(u, v)
     }
 
     /// Oryginalna siatka klawiszy ma wymiary 22 × 5 również po skalowaniu.
@@ -464,13 +480,7 @@ impl Layout {
 
     /// Jednowymiarową strefę prowadzimy środkiem wzdłuż dłuższej osi.
     pub fn strip(&self, element: impl Into<Slot>, position: f32) -> Point {
-        let element = element.into();
-        let slot = self.get(element);
-        if slot.width >= slot.height {
-            self.point(element, position, 0.5)
-        } else {
-            self.point(element, 0.5, position)
-        }
+        self.get(element).strip(position)
     }
 
     pub fn load() -> io::Result<Self> {

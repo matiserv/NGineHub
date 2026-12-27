@@ -6,7 +6,7 @@ This inventory dates from December 25, 2026. We checked the G29 on physical hard
 
 | Family | Features | Support |
 |---|---|---|
-| Mice (G203–G903, G502, PRO, PRO X SUPERLIGHT, and others) | DPI, polling rate, lighting, battery, buttons, onboard memory profiles | Shared HID++, along with button actions and profile editing in formats 1–5 |
+| Mice (G203–G903, G502, PRO, PRO X SUPERLIGHT, and others) | DPI, polling rate, lighting, battery, buttons, onboard memory profiles | Shared HID++, along with button actions and profile editing in formats 1–5 and 7 |
 | Keyboards (G213–G915, PRO, PRO X TKL) | global and per-key lighting, G, M, and MR keys, brightness, polling rate, game mode | Shared HID++, along with per-key lighting and M1–M3 sets; without MR, game mode, or onboard memory profiles |
 | Headsets G533, G535, G633/635, G733, G933/935, PRO X | sidetone, equalizer, battery, lighting | Shared HID++ |
 | Headsets PRO X 2, PRO X 3, G522, G325 | battery, sidetone, sleep, equalizer | Separate "Centurion" protocol: battery, sidetone, and sleep; G325 also includes noise reduction and volume limiter; without equalizer |
@@ -34,7 +34,8 @@ This inventory dates from December 25, 2026. We checked the G29 on physical hard
 | Device | Saved on the device | Requires LogiNGine |
 |---|---|---|
 | Mouse with 8100 memory in format 1–5 | DPI, polling rate up to 1000 Hz, buttons, lighting, angle snapping, if the profile has it | shared LogiNGine effects, macros, and shortcuts |
-| Mouse with format 6 or 7 | nothing, because sources provide conflicting DPI layouts | DPI, polling rate |
+| Mouse with format 7 and a saved profile | DPI, polling rate up to 8000 Hz for the connection in use, buttons, lighting | shared LogiNGine effects, macros, and shortcuts |
+| Mouse with format 7 and no saved profile, or with format 6 | nothing, the panel only shows the profiles | DPI, polling rate |
 | Lighting 8070 from version 2 and 8071, when zones report write support | one manufacturer effect with color, tempo, and brightness | shared key effects and colors |
 | Brightness 8040 | if the device sets the write bit | otherwise |
 | G300, G600 | entire profile | – |
@@ -43,6 +44,30 @@ This inventory dates from December 25, 2026. We checked the G29 on physical hard
 On startup or a profile change, a mouse with 8100 memory overwrites effects set via 8070 or 8071 with lighting from the active profile. LogiNGine therefore saves lighting only in the profile for these mice.
 
 Each function interprets the write byte differently and needs its own constant.
+
+### Memory formats 6 and 7
+
+Found in PRO X SUPERLIGHT 2, 2c and 2 DEX, PRO 2 LIGHTSPEED, G304 X and G305 X. Firmware from April 2025 changed format 6 to 7 in the first three PRO models. A sector always has 255 bytes, and numbers are little-endian.
+
+| Offset | Content |
+|---|---|
+| 0, 1 | polling rate through the receiver and on the cable, 0–6: 125–8000 Hz |
+| 2, 3 | default level and the level while the DPI button is held |
+| 4 + 5n | five DPI levels: X, Y (2 bytes each), lift-off height 1–3. X equal to 0 or FFFF means an unused level |
+| 37 | BHOP mode, only in format 7 |
+| 44, 46 | sleep and power-off times |
+| 48, 112 | up to 16 buttons and up to 12 buttons of the second layer |
+| 160 | name, UTF-16, 48 bytes |
+| 208, 230 | two lights and two idle lights, 11 bytes each |
+| 253 | checksum |
+
+The offsets agree in [PeriHub](https://github.com/hex-dump/perihub/blob/main/docs/protocols/logitech-onboard-profiles.md), [libratbag 1896](https://github.com/libratbag/libratbag/pull/1896), [hrtz](https://github.com/azaek/hrtz) and [ratslap-g305x](https://github.com/pablobc-mx/ratslap-g305x). [libratbag 1911](https://github.com/libratbag/libratbag/pull/1911) places the default level at byte 1, but [the profile an owner of a PRO X 2 DEX posted](https://github.com/libratbag/libratbag/issues/1572) starts with `04 03 00 00 40 06 40 06 02`, which only fits the table above. Owners of the PRO X SUPERLIGHT 2, 2 DEX, PRO 2 LIGHTSPEED and G305 X report working DPI, polling rate and button changes with these programs. LogiNGine itself was tested only with a simulated mouse.
+
+- LogiNGine changes only the bytes of an edited field. BHOP, sleep times, and the lift-off height stay as they were. A changed level gets the same DPI on both axes.
+- **A mouse without a saved profile list stays under app control.** In [libratbag 1896](https://github.com/libratbag/libratbag/pull/1896) such a mouse lost its button assignments after switching to onboard mode, until it was unplugged. LogiNGine checks the list before every switch and never writes the first one. Save a profile in G HUB once to unlock editing.
+- Selecting a profile and ending a write use the short report `10`. The G305 X refuses the long one.
+- The G305 X reports one sector, although it accepts writes to every profile. The limit therefore comes from the number of profiles.
+- Format 6 is read-only, because fewer owners confirmed writes to it, and the G309 that also uses it was never checked.
 
 | Function | Byte 12 | Meaning |
 |---|---|---|
@@ -70,7 +95,7 @@ The packet format is `[report, device, feature index, function<<4 | software ID,
 | 2201 | fn0 → `[sensors]`; fn1 `[s]` → `[s, list u16 to zero]`, value from E000 is step; fn2 `[s]` → `[s, dpi, default]`; fn3 `[s, dpi]` |
 | 2202 | fn1 `[s]` → `[s, levels, bit 0: Y axis, bit 1: height]`; fn2 `[s, axis, page]`; fn5 `[s]` → `[s, X, defaultX, Y, defaultY, height]`; fn6 `[s, X, Y, height]` |
 | 8060 | fn0 → `[mask]`, bit n represents n+1 ms; fn1 → `[ms]`; fn2 `[ms]` |
-| 8061 | fn1 → `[–, mask]`; fn2 `[connection]` → `[n]`; fn3 `[n]`; n 0–6: 125–8000 Hz |
+| 8061 | fn0 `[connection]` → `[mask u16]`, 0 cable, 1 receiver; fn1 → `[–, mask]`; fn2 `[connection]` → `[n]`; fn3 `[n]`; n 0–6: 125–8000 Hz |
 | 8040 | fn0 → `[max u16, …]`, min u16 at offset 4; fn1 → `[u16]`; fn2 `[u16]` |
 | 8070 | fn0 → `[zones]`; fn1 `[z]` → `[z, location u16, effects]`; fn2 `[z, e]` → `[z, e, effect u16, …]`; fn3 `[z, e, P0…P9, **0**]`; fn8 `[1, 1]` takes over lights; fn14 `[z, 1]` → saved effect |
 | 8071 | fn0 `[FF,FF,0]` → `[–, –, zones]`; fn0 `[z,FF,0]` → `[–, –, location u16, effects]`; fn0 `[z,e,0]` → `[–, –, effect u16]`; fn1 `[z, e, P0…P9, **1**]`; fn5 `[1, 1, 0]` takes over lights |
@@ -118,7 +143,8 @@ and `core/src/catalog.rs`. Numbers come from
 [HeadsetControl](https://github.com/Sapd/HeadsetControl/tree/master/lib/devices),
 [usb.ids](https://github.com/usbids/usbids/blob/master/usb.ids)
 and [G560 and G635](https://manuals.plus/devices/usb/046d/device/0a78). We only know numbers C09A, C09B, C0A0, C0A4, C0A7, and C0A8 from
-issues reported to libratbag and dumps, not from released code. Number C232 is not in the table because sources assign it to different devices. Receiver numbers are from
+issues reported to libratbag and dumps, not from released code. An owner confirmed C09F in
+[hrtz](https://github.com/azaek/hrtz/issues/36). Number C232 is not in the table because sources assign it to different devices. Receiver numbers are from
 [Solaar](https://github.com/pwr-Solaar/Solaar/blob/master/lib/logitech_receiver/base_usb.py).
 A device from the catalog is always named as in the catalog, so the name does not
 change after the engine starts. One USB device equals one entry. We ignore the HID channel,

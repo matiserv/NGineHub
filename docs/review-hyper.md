@@ -28,6 +28,8 @@ The panel uses a shared settings model. Writing to memory only occurs after clic
 | Alloy MKW100 | effect, color, brightness, speed, direction | full read | [MKW100-Editor](https://raw.githubusercontent.com/TROALINISM/MKW100-Editor/main/docs/PROTOCOL.md) |
 | Cloud Alpha 2 Wireless (dock) | sidetone, game/chat balance, tone and six key colors | audio from read, colors via confirmation | [omarchy-hyperx-alpha2-dock](https://raw.githubusercontent.com/takatakatakatak/omarchy-hyperx-alpha2-dock/main/PROTOCOL.md) |
 
+Haste 2 Wireless and Saga Pro take the DPI table and the polling rate in one command. The app reads the current table first and changes only what the user changed, so a level switched on the mouse stays.
+
 Other headsets, SoloCast and QuadCast 2 accept changes immediately, but no source indicates they will survive disconnection. The panel then displays that settings are valid until disconnection. Mice without described onboard memory receive one DPI level after every connection, as before.
 
 **Alloy MKW100** erases and rewrites memory on each save. Interrupting a write may prevent typing until you reconnect the keyboard. The app first reads everything, changes only the selected effect, does not save anything without changes, and always completes the initiated transfer. If the keyboard refuses, it does not send data. The keyboard does not have live effects or Shared RGB.

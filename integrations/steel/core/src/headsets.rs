@@ -743,6 +743,7 @@ mod tests {
         Action::Write {
             wanted: vec![(setting, value)].into(),
             changed: vec![setting],
+            shown_profile: None,
         }
     }
 

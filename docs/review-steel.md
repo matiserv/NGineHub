@@ -9,6 +9,9 @@ Mouse, keyboard, headset, mouse pad, microphone, and speaker settings are on sha
 - The HID handle belongs to the engine. The panel sends it a query for one instance, indicated by a USB identifier, and the engine returns it to the thread holding the device. A second unit of the same model gets its own short-lived connection.
 - Writing occurs only upon clicking. Timers that saved station and headset settings after two seconds have been removed. Nothing is sent without changes.
 - After writing, the engine reads the device up to four times and compares values. The engine reports a mismatch as an error. Only reading is repeated.
+- A save sends only what the user changed, also on a device that never reports its settings. The initial values on the page are a guess, so they stay out of the device.
+- Apex 5, 7 and Pro report their active profile. If it is not the one on the page, the engine writes nothing and asks for a new read.
+- Nova Pro stations take the stream levels together, and the equalizer bands together. The engine reads the current ones first, so a change made in the station menu survives.
 - Writing also saves lighting. During this time, the engine replaces the animation frame with a selected solid color or sends the lighting to the keyboard, then restores the animation.
 - Values that the device does not provide are marked by the panel. It then shows what the app itself saved in this instance (`saved` in `steelngine.json`). Changing the profile on the keyboard removes these values.
 
@@ -17,6 +20,7 @@ Mouse, keyboard, headset, mouse pad, microphone, and speaker settings are on sha
 Sensitivity, polling rate, buttons, and idle times are saved to the mouse memory with a write command specific to each of the 76 variants. The app sends only the changed parts and one write command.
 
 - Only the save button triggers a write. Connection, game, and lighting effects change at most the volatile memory.
+- All DPI levels go to the mouse in one save, and so do all buttons. Until the app has saved them once, the panel warns that the mouse will get the values on the page.
 - A sleeping wireless mouse loses commands, so it must respond to a battery query before writing.
 - Game sensitivity works after the first sensitivity save from the panel, because only then is it known what to revert to.
 - Until the first panel save, the app continues to load the legacy file on connection. The first save transfers the entire profile to the mouse.

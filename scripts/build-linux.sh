@@ -22,6 +22,7 @@ fi
 # Keep the release build within the memory budget of a hosted Linux runner.
 export CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
 cargo build --release --locked -p nginehub --bin nginehub
+cargo build --release --locked -p ngine-usbmon --bin nginehub-usbmon
 bin=${CARGO_TARGET_DIR:-target}/release/nginehub
 udevadm verify packaging/linux/70-nginehub.rules
 
@@ -31,6 +32,11 @@ name="NGineHub-$version-linux-$distro-x64"
 dir="$work/$name"
 mkdir -p "$dir"
 install -m755 "$bin" "$dir/nginehub"
+# The USB recording helper stays inert here. It works only after an administrator
+# installs it as described in docs/linux.md.
+mkdir "$dir/usb-capture"
+install -m755 "$bin-usbmon" "$dir/usb-capture/nginehub-usbmon"
+install -m644 packaging/linux/io.github.matiserv.nginehub.usbmon.policy "$dir/usb-capture/"
 python3 -IB scripts/openrgb.py linux "$dir"
 install -m644 LICENSE docs/images/nginehub.svg packaging/linux/{70-nginehub.rules,nginehub.desktop,README.txt} "$dir/"
 python3 -IB scripts/notices.py --linux --out "$dir/THIRD-PARTY-NOTICES.txt"
@@ -44,4 +50,8 @@ tar -xzf "$out/$archive" -C "$work/test"
 NGINE_TEST_OPENRGB_DIR="$work/test/$name" cargo test --locked -p ngine-core --lib \
     openrgb::managed::tests::real_server_without_hardware -- --ignored --exact
 "$work/test/$name/nginehub" --check-effect sdk/rgb-effect/examples/fireworks.txt
+# Without pkexec the helper must refuse with its own exit code and write nothing.
+refused=0
+"$work/test/$name/usb-capture/nginehub-usbmon" record 1-1 1 1 0000:0000:0000 >"$work/none" 2>/dev/null || refused=$?
+[[ $refused == 10 && ! -s "$work/none" ]] || { echo "The USB helper did not refuse to start" >&2; exit 1; }
 (cd "$out" && sha256sum "$archive" > "$archive.sha256" && sha256sum -c "$archive.sha256")

@@ -15,10 +15,12 @@ use lifengine_core::{Connection, Engine, Live, command};
 use lifengine_device::axes::Axes;
 use lifengine_device::filter::Filter;
 use lifengine_device::{ps4, wheel};
+use ngine_core::trace;
 
 use crate::app::Event;
 use crate::input::Presses;
 
+const AREA: &str = "logingine wheel";
 const RETRY: Duration = Duration::from_millis(500);
 /// Kierownica po przełączeniu zgłasza się po około 1,5 s.
 const SWITCHING: Duration = Duration::from_secs(4);
@@ -169,6 +171,10 @@ impl Worker {
                     }
                 }
             }
+            if let Some(current) = link.take_if(|link| link.device.is_leaving()).as_mut() {
+                current.release();
+                self.disconnect();
+            }
             let result = match &mut link {
                 Some(link) => self.turn(link),
                 None => {
@@ -186,7 +192,8 @@ impl Worker {
                     continue;
                 }
             };
-            if result.is_err() {
+            if let Err(error) = result {
+                trace::error(AREA, format_args!("connection lost: {error:#}"));
                 if let Some(mut current) = link.take() {
                     current.release();
                 }
@@ -221,6 +228,9 @@ impl Worker {
 
     fn say(&mut self, connection: Connection) {
         if self.connection.as_ref() != Some(&connection) {
+            if let Connection::Failed(why) = &connection {
+                trace::error(AREA, why);
+            }
             self.connection = Some(connection.clone());
             let _ = self.events.send(Event::Wheel(connection));
         }
@@ -256,7 +266,12 @@ impl Worker {
                 }
                 self.switched = Some((Instant::now(), attempts + 1));
                 match ps4::switch(&wheel) {
-                    Ok(()) => self.say(Connection::Switching),
+                    Ok(()) => {
+                        // WinUSB omija dziennik HID.
+                        let attempt = attempts + 1;
+                        trace::note(AREA, format_args!("native mode requested, try {attempt}"));
+                        self.say(Connection::Switching);
+                    }
                     Err(error) => self.say(Connection::Failed(format!("{error:#}"))),
                 }
             }
@@ -282,7 +297,10 @@ impl Worker {
         }
         let engine = *self.revs.lock().unwrap();
         let leds = self.leds(engine);
-        link.light(leds)?;
+        {
+            let _frame = trace::streaming();
+            link.light(leds)?;
+        }
         if self.viewing {
             self.show(Live {
                 report: link.device.model.report.then_some(link.report),
@@ -406,7 +424,8 @@ impl Link {
             self.damping = Some(damping);
         }
         // Bez krzywych kierownica i tak działa.
-        if self.curve(profile).is_err() {
+        if let Err(error) = self.curve(profile) {
+            trace::error(AREA, format_args!("axis curves are off: {error:#}"));
             self.axes = None;
         }
         self.hide(profile.hidden())

@@ -1,8 +1,8 @@
 //! Kontrolery OpenRGB jednej marki. Wątek działa, dopóki marka ma sprzęt, a gdy
 //! nikt nie chce świecić, tylko sprawdza zapis.
 use super::{
-    Job, Status,
-    lamp::{IDLE, Lamp, Painter},
+    Order, Status,
+    lamp::{Lamp, Painter},
 };
 use crate::{
     hardware::{Hardware, Identified, migration},
@@ -10,15 +10,15 @@ use crate::{
 };
 use ngine_core::{
     device::Error,
-    lights::{Look, LooksCache, Output},
+    lights::{Look, LooksCache, Output, watch},
     live::Frame,
     openrgb::{ColorStream, Session},
+    pacing::Alarm,
 };
 use std::{
     collections::{HashMap, HashSet},
     io::ErrorKind,
-    sync::{Arc, Mutex, Weak},
-    thread,
+    sync::{Arc, Weak},
     time::Duration,
 };
 
@@ -69,9 +69,15 @@ impl Output for Controlled {
         result.map_err(|_| Error::Unavailable)
     }
 
-    // Każda klatka to dwa zapytania SDK, a część kart przyjmuje kolory przez I2C.
+    // Każda klatka to dwa zapytania SDK, a część kart i pamięci przyjmuje kolory
+    // przez I2C. Serwer odpowiada, zanim sprzęt je dostanie, więc czas wysyłania
+    // nie powie, że urządzenie nie nadąża.
     fn pause(&self) -> Duration {
         Duration::from_millis(60)
+    }
+
+    fn settles(&self) -> Duration {
+        self.pause()
     }
 }
 
@@ -118,7 +124,8 @@ fn waiting(link: Link) -> Status {
     }
 }
 
-pub(super) fn run(hardware: Hardware, handle: &Weak<Mutex<Job>>, sessions: &Sessions) {
+pub(super) fn run(hardware: Hardware, handle: &Weak<Order>, sessions: &Sessions, alarm: &Alarm) {
+    watch::subscribe(alarm);
     migration::run(
         hardware,
         &LooksCache::default().current().keys().cloned().collect(),
@@ -130,6 +137,7 @@ pub(super) fn run(hardware: Hardware, handle: &Weak<Mutex<Job>>, sessions: &Sess
     while let Some(state) = handle.upgrade() {
         let job = state.lock().unwrap().clone();
         drop(state);
+        painter.wake(&job);
         let roster = sessions.roster(hardware.family);
         let current = roster.as_ref().map_or(0, |roster| roster.revision);
         if revision != current {
@@ -140,17 +148,17 @@ pub(super) fn run(hardware: Hardware, handle: &Weak<Mutex<Job>>, sessions: &Sess
                 painted = lamps(hardware, &roster, &mut yielded);
             }
         }
-        let (status, pause) = if revision == 0 {
-            (waiting(sessions.link(hardware.family)), IDLE)
+        let (status, until) = if revision == 0 {
+            (waiting(sessions.link(hardware.family)), painter.rest())
         } else {
             let result = painter.paint(&mut painted, &job);
             if result.error.is_some() {
                 // Kontroler mógł zmienić indeks albo liczbę diod.
                 sessions.survey(hardware.family);
             }
-            (result.status(), result.pause)
+            (result.status(), result.until)
         };
         super::report(handle, &job, status);
-        thread::sleep(pause);
+        alarm.wait(until);
     }
 }

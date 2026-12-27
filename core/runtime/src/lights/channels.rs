@@ -127,12 +127,8 @@ impl Mapping {
     pub fn zones<'a>(&self, colors: &'a [Rgb]) -> Cow<'a, [Rgb]> {
         let mut wire = self.base.zones(colors);
         if let Some(exceptions) = self.exceptions() {
-            for (id, order) in exceptions {
-                if let Some(i) = id
-                    .strip_prefix("led/")
-                    .and_then(|n| n.parse::<usize>().ok())
-                    && let Some(&rgb) = colors.get(i)
-                {
+            for (i, order) in leds(exceptions) {
+                if let Some(&rgb) = colors.get(i) {
                     wire.to_mut()[i] = order.color(rgb);
                 }
             }
@@ -141,21 +137,7 @@ impl Mapping {
     }
 
     pub fn frame<'a>(&self, frame: &'a Frame) -> Cow<'a, Frame> {
-        if self.exceptions().is_none() {
-            return self.base.frame(frame);
-        }
-        let zones = self.zones(&frame.zones);
-        if self.base == Order::Rgb && matches!(zones, Cow::Borrowed(_)) {
-            return Cow::Borrowed(frame);
-        }
-        Cow::Owned(Frame {
-            keys: frame
-                .keys
-                .iter()
-                .map(|&(key, c)| (key, self.base.color(c)))
-                .collect(),
-            zones: zones.into_owned(),
-        })
+        self.for_ports(frame, std::iter::empty())
     }
 
     /// Nazwy złączy OpenRGB są stałe, ich zakresy zależą od bieżącego skanu.
@@ -164,24 +146,76 @@ impl Mapping {
         frame: &'a Frame,
         ports: impl Iterator<Item = (&'p str, usize, usize)>,
     ) -> Cow<'a, Frame> {
-        let mut wire = self.frame(frame);
-        if let Some(exceptions) = self.exceptions() {
-            for (id, start, count) in ports {
-                if let Some(order) = exceptions.get(id)
-                    && id.starts_with("output/")
-                    && let Some(end) = start.checked_add(count)
-                    && let Some(colors) = frame.zones.get(start..end)
-                    && !colors.is_empty()
-                {
-                    let target = &mut wire.to_mut().zones[start..end];
-                    for (dst, src) in target.iter_mut().zip(colors) {
-                        *dst = order.color(*src);
-                    }
+        let mut wire = Frame::default();
+        if self.arrange(frame, ports, &mut wire) {
+            Cow::Owned(wire)
+        } else {
+            Cow::Borrowed(frame)
+        }
+    }
+
+    /// To samo w buforze poprzedniej klatki. Zwykłe RGB oddaje wejście
+    /// i niczego nie kopiuje.
+    pub fn for_ports_in<'a, 'p>(
+        &self,
+        frame: &'a Frame,
+        ports: impl Iterator<Item = (&'p str, usize, usize)>,
+        wire: &'a mut Frame,
+    ) -> &'a Frame {
+        if self.arrange(frame, ports, wire) {
+            wire
+        } else {
+            frame
+        }
+    }
+
+    /// `false`, gdy klatka może iść bez zmian. Bufor zostaje wtedy nietknięty.
+    fn arrange<'p>(
+        &self,
+        frame: &Frame,
+        ports: impl Iterator<Item = (&'p str, usize, usize)>,
+        wire: &mut Frame,
+    ) -> bool {
+        let exceptions = self.exceptions();
+        if self.base == Order::Rgb && exceptions.is_none() {
+            return false;
+        }
+        let keys = frame.keys.iter();
+        wire.keys.clear();
+        wire.keys
+            .extend(keys.map(|&(key, rgb)| (key, self.base.color(rgb))));
+        let zones = frame.zones.iter();
+        wire.zones.clear();
+        wire.zones.extend(zones.map(|&rgb| self.base.color(rgb)));
+        let Some(exceptions) = exceptions else {
+            return true;
+        };
+        for (i, order) in leds(exceptions) {
+            if let Some(&rgb) = frame.zones.get(i) {
+                wire.zones[i] = order.color(rgb);
+            }
+        }
+        for (id, start, count) in ports {
+            if let Some(order) = exceptions.get(id)
+                && id.starts_with("output/")
+                && let Some(end) = start.checked_add(count)
+                && let Some(colors) = frame.zones.get(start..end)
+            {
+                for (dst, src) in wire.zones[start..end].iter_mut().zip(colors) {
+                    *dst = order.color(*src);
                 }
             }
         }
-        wire
+        true
     }
+}
+
+/// Wyjątki dla pojedynczych diod.
+fn leds(exceptions: &HashMap<String, Order>) -> impl Iterator<Item = (usize, Order)> {
+    exceptions.iter().filter_map(|(id, order)| {
+        let number = id.strip_prefix("led/")?.parse().ok()?;
+        Some((number, *order))
+    })
 }
 
 #[derive(Serialize, Deserialize)]
@@ -300,6 +334,8 @@ impl Settings {
         let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
         cache.value = self.clone();
         cache.checked = Some(Instant::now());
+        drop(cache);
+        super::watch::changed();
         Ok(())
     }
 
@@ -455,6 +491,29 @@ mod tests {
         assert_eq!(saved.mapping(Strip, "strip/one").base, Order::Bgr);
         saved.set("strip/one", None, None);
         assert_eq!(saved.mapping(Strip, "strip/one"), fallback);
+    }
+
+    #[test]
+    fn a_reused_buffer_gives_the_same_wire_and_plain_rgb_copies_nothing() {
+        let mut settings = Settings::default();
+        settings.set("strip", None, Some(Order::Grb));
+        settings.set("strip", Some("led/0"), Some(Order::Bgr));
+        settings.set("strip", Some("output/A"), Some(Order::Rgb));
+        let mapping = settings.mapping(Strip, "strip");
+        let mut wire = Frame::default();
+        for count in [5, 2, 9] {
+            let frame = Frame {
+                keys: vec![(4, Rgb(7, 8, 9)); count],
+                zones: vec![Rgb(1, 2, 3); count],
+            };
+            let ports = || [("output/A", 1, 1), ("output/A", count, 3)].into_iter();
+            let expected = mapping.for_ports(&frame, ports()).into_owned();
+            assert_eq!(expected.zones[..2], [Rgb(3, 2, 1), Rgb(1, 2, 3)]);
+            assert_eq!(*mapping.for_ports_in(&frame, ports(), &mut wire), expected);
+            let plain = Mapping::default();
+            let same = plain.for_ports_in(&frame, ports(), &mut wire);
+            assert!(std::ptr::eq(same, &frame));
+        }
     }
 
     #[test]

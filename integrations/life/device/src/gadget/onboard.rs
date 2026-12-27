@@ -4,10 +4,10 @@
 use anyhow::{Context, Result, bail, ensure};
 use lifengine_core::gadget::Kind;
 use lifengine_core::onboard::{
-    Onboard, Press, Shape, Stored, directory, enable, is_sealed, write_directory,
+    Lock, NEWER, Onboard, Press, Shape, Stored, directory, enable, is_sealed, write_directory,
 };
 
-use super::{Feature, HOST_MODE, ONBOARD_MODE, Refused, Session, Talk};
+use super::{Feature, HOST_MODE, ONBOARD_MODE, Refused, Session, Talk, feature};
 
 /// Profile fabryczne. Tych nikt nie zapisuje.
 const FACTORY: u16 = 0x0100;
@@ -37,16 +37,42 @@ impl<T: Talk> Session<T> {
         let Some(onboard) = self.onboard.filter(|_| self.gadget.kind == Kind::Mouse) else {
             return Ok(());
         };
-        let Some(mut shape) = Shape::parse(&self.call(onboard, 0, &[])?) else {
+        let about = self.call(onboard, 0, &[])?;
+        // Dopóki nie zobaczymy spisu, zakładamy, że go nie ma.
+        self.blank = about[1] >= NEWER;
+        let Some(mut shape) = Shape::parse(&about) else {
+            self.note(format_args!("unknown memory layout {about:02X?}"));
             return Ok(());
         };
         let name = self.gadget.name.to_uppercase();
         shape.animations = ["G502 X PLUS", "G705"]
             .iter()
             .any(|model| name.contains(model));
-        let list = self.profiles(onboard, &shape)?.entries;
+        let Directory {
+            entries: list,
+            bytes,
+        } = self.profiles(onboard, &shape)?;
+        self.blank &= bytes.is_none();
         if list.is_empty() {
             return Ok(());
+        }
+        let cable = shape.newer() && !self.talk.wireless();
+        let mut rates = Vec::new();
+        if shape.newer() {
+            rates = self.link_rates(cable).unwrap_or_default();
+            shape.lift = self.sensor_lifts().unwrap_or_default();
+        }
+        let lock = match shape.format {
+            NEWER => Some(Lock::Format),
+            _ if self.blank => Some(Lock::Empty),
+            _ => None,
+        };
+        let known = self.gadget.onboard.as_ref().and_then(|known| known.lock);
+        if let Some(lock) = lock.filter(|_| lock != known) {
+            let format = shape.format;
+            self.note(format_args!(
+                "memory is read only: {lock:?}, format {format}"
+            ));
         }
         let page = u16::from(self.current_page(onboard)?);
         let first_enabled = || list.iter().position(|(_, on)| *on).unwrap_or_default();
@@ -74,8 +100,18 @@ impl<T: Talk> Session<T> {
             active,
             shift: shape.shift,
             backup: false,
+            lock,
+            rates,
+            cable,
         });
         Ok(())
+    }
+
+    fn sensor_lifts(&self) -> Result<bool> {
+        let Some(sensor) = self.find(feature::DPI_EXTENDED)? else {
+            return Ok(false);
+        };
+        Ok(self.call(sensor, 1, &[0])?[2] & 2 != 0)
     }
 
     /// Fabryczne działania przycisków, a po nich widać, gdzie który leży.
@@ -124,7 +160,20 @@ impl<T: Talk> Session<T> {
                 wanted.fits_buttons(&previous),
                 ngine_core::t!("life.error.buttons")
             );
-            if wanted.rate != previous.rate {
+            if shape.newer() {
+                let rates = [
+                    (false, Some(wanted.rate), Some(previous.rate)),
+                    (true, wanted.wired, previous.wired),
+                ];
+                for (cable, new, old) in rates {
+                    let allowed = new == old
+                        || match new {
+                            Some(hz) => session.link_rates(cable)?.contains(&hz),
+                            None => false,
+                        };
+                    ensure!(allowed, ngine_core::t!("life.error.rate_unknown"));
+                }
+            } else if wanted.rate != previous.rate {
                 let known_rate = session.gadget.rate.as_ref().is_some_and(|dial| {
                     dial.options.contains(&wanted.rate) && dial.options.iter().all(|hz| *hz <= 1000)
                 });
@@ -150,7 +199,7 @@ impl<T: Talk> Session<T> {
                 list.iter().any(|(_, on)| *on),
                 ngine_core::t!("life.error.profile_required")
             );
-            session.replace(onboard, vec![(sector, bytes), (0, index)], keep)
+            session.replace(onboard, shape, vec![(sector, bytes), (0, index)], keep)
         })
     }
 
@@ -170,6 +219,11 @@ impl<T: Talk> Session<T> {
                     ngine_core::t!("life.error.backup_mismatch")
                 );
                 if erased(bytes) {
+                    // Nowsza mysz bez spisu straciłaby przyciski.
+                    ensure!(
+                        *number != 0 || !shape.newer(),
+                        ngine_core::t!("life.error.backup_directory")
+                    );
                     continue;
                 }
                 ensure!(
@@ -183,7 +237,7 @@ impl<T: Talk> Session<T> {
                     );
                 }
             }
-            session.replace(onboard, sectors, &mut |_, _| Ok(()))
+            session.replace(onboard, shape, sectors, &mut |_, _| Ok(()))
         })
     }
 
@@ -192,13 +246,14 @@ impl<T: Talk> Session<T> {
         let (Some(onboard), Some(shape)) = (self.onboard, self.shape) else {
             bail!(ngine_core::t!("life.error.layout_unknown"));
         };
+        self.unlocked(onboard, &shape)?;
         self.release()?;
         let entries = self.profiles(onboard, &shape)?.entries;
         let (sector, on) = *entries
             .get(usize::from(number))
             .context(ngine_core::t!("life.error.no_profile"))?;
         ensure!(on, ngine_core::t!("life.error.profile_off"));
-        self.call(onboard, 3, &sector.to_be_bytes())?;
+        self.select(onboard, &shape, sector)?;
         self.read_onboard()?;
         self.refresh();
         Ok(())
@@ -209,6 +264,7 @@ impl<T: Talk> Session<T> {
         let (Some(onboard), Some(shape)) = (self.onboard, self.shape) else {
             bail!(ngine_core::t!("life.error.layout_unknown"));
         };
+        self.unlocked(onboard, &shape)?;
         self.release()?;
         let before = self.call(onboard, 2, &[])?[0];
         if before == HOST_MODE {
@@ -220,6 +276,50 @@ impl<T: Talk> Session<T> {
         }
         // Także po błędzie pokazujemy to, co naprawdę jest w pamięci.
         result.and(self.read_onboard())
+    }
+
+    /// Pamięć nowszej myszy zmieniamy tylko w formacie 7 i tylko wtedy, gdy ma
+    /// ona już spis profili. Pyta o niego od nowa, zanim zmieni się tryb.
+    fn unlocked(&self, onboard: Feature, shape: &Shape) -> Result<()> {
+        if shape.newer() {
+            ensure!(
+                shape.format > NEWER && !self.lacks_directory(onboard)?,
+                ngine_core::t!("life.error.memory_locked")
+            );
+        }
+        Ok(())
+    }
+
+    /// Mysz o formacie 6 lub nowszym bez spisu profili traci w trybie pamięci
+    /// wszystkie przyciski, aż do odłączenia.
+    pub(super) fn lacks_directory(&self, onboard: Feature) -> Result<bool> {
+        let about = self.call(onboard, 0, &[])?;
+        let size = usize::from(u16::from_be_bytes([about[7], about[8]]));
+        if about[1] < NEWER {
+            return Ok(false);
+        }
+        Ok(!(16..=1024).contains(&size) || !is_sealed(&self.sector(onboard, 0, size)?))
+    }
+
+    fn select(&self, onboard: Feature, shape: &Shape, sector: u16) -> Result<()> {
+        self.finish(onboard, shape, 3, &sector.to_be_bytes())
+    }
+
+    /// Wybór profilu i koniec zapisu. Nowsze myszy dostają je tak, jak w każdym
+    /// potwierdzonym zapisie, czyli w krótkim pakiecie. G305 X innego odmawia.
+    fn finish(
+        &self,
+        onboard: Feature,
+        shape: &Shape,
+        function: u8,
+        parameters: &[u8],
+    ) -> Result<()> {
+        if shape.newer() {
+            self.talk.call_short(onboard.index, function, parameters)?;
+        } else {
+            self.call(onboard, function, parameters)?;
+        }
+        Ok(())
     }
 
     /// Numer działającego profilu, liczony od jedynki. Starszy bajt mówi
@@ -236,7 +336,7 @@ impl<T: Talk> Session<T> {
             .entries
             .contains(&(page, true))
         {
-            self.call(onboard, 3, &page.to_be_bytes())?;
+            self.select(onboard, shape, page)?;
         }
         Ok(())
     }
@@ -302,6 +402,7 @@ impl<T: Talk> Session<T> {
     fn replace(
         &self,
         onboard: Feature,
+        shape: &Shape,
         sectors: Vec<Sector>,
         keep: &mut dyn FnMut(u16, &[u8]) -> Result<()>,
     ) -> Result<()> {
@@ -314,13 +415,15 @@ impl<T: Talk> Session<T> {
             }
         }
         for (n, (number, _, bytes)) in changes.iter().enumerate() {
-            if let Err(error) = self.burn(onboard, *number, bytes) {
+            if let Err(error) = self.burn(onboard, shape, *number, bytes) {
                 let mut failed = Vec::new();
                 for (number, old, _) in changes[..=n].iter().rev() {
-                    if self.burn(onboard, *number, old).is_err() {
+                    if self.burn(onboard, shape, *number, old).is_err() {
                         failed.push(*number);
                     }
                 }
+                let what = format!("write of sector {number}, not restored {failed:?}");
+                self.complain(&what, &error);
                 ensure!(failed.is_empty(), ngine_core::t!("life.error.rollback"));
                 return Err(error.context(ngine_core::t!("life.error.recovered")));
             }
@@ -328,14 +431,14 @@ impl<T: Talk> Session<T> {
         Ok(())
     }
 
-    fn burn(&self, onboard: Feature, number: u16, bytes: &[u8]) -> Result<()> {
+    fn burn(&self, onboard: Feature, shape: &Shape, number: u16, bytes: &[u8]) -> Result<()> {
         let ([a, b], [c, d]) = (number.to_be_bytes(), (bytes.len() as u16).to_be_bytes());
         self.call(onboard, 6, &[a, b, 0, 0, c, d])?;
         for part in bytes.chunks(16) {
             self.call(onboard, 7, part)?;
         }
         // Niektóre myszy zgłaszają tu błąd po udanym zapisie. Rozstrzyga odczyt.
-        let finished = self.call(onboard, 8, &[]);
+        let finished = self.finish(onboard, shape, 8, &[]);
         if self.sector(onboard, number, bytes.len())? == bytes {
             return Ok(());
         }
@@ -368,10 +471,54 @@ mod tests {
         current: Cell<[u8; 2]>,
         selected: RefCell<Vec<Vec<u8>>>,
         read_error: Cell<Option<u16>>,
+        /// Zero to mysz w formacie 3.
+        format: u8,
+        wireless: bool,
+        /// Czułość i numer częstotliwości, które ustawił program.
+        live: Cell<(u16, u8)>,
+        /// Mysz przeszła na własną pamięć bez spisu profili.
+        lost_buttons: Cell<bool>,
+    }
+
+    impl Memory {
+        fn newer(&self) -> bool {
+            self.format >= NEWER
+        }
+
+        /// Funkcje, które mają tylko nowsze myszy.
+        fn newer_call(&self, index: u8, function: u8, p: &[u8]) -> [u8; 16] {
+            let mut data = [0; 16];
+            let (dpi, rate) = self.live.get();
+            match (index, function) {
+                (4, 1) => data[2] = 3,
+                // Od 100 co 50 do 32000.
+                (4, 2) => data[3..9].copy_from_slice(&[0, 100, 0xe0, 50, 0x7d, 0]),
+                (4, 5) => data[1..3].copy_from_slice(&dpi.to_be_bytes()),
+                (4, 6) => self.live.set((u16::from_be_bytes([p[1], p[2]]), rate)),
+                // Odbiornik daje 8000 Hz, a kabel 1000 Hz.
+                (5, 0) => data[1] = if p[0] == 1 { 0x7f } else { 0x0f },
+                (5, 1) => data[1] = 0x0f,
+                (5, 2) => data[0] = rate,
+                (5, 3) => self.live.set((dpi, p[0])),
+                _ => {}
+            }
+            data
+        }
     }
 
     impl Talk for Memory {
         fn call(&self, index: u8, function: u8, p: &[u8]) -> Result<[u8; 16]> {
+            // Tak odpowiada G305 X.
+            if self.newer() && index == 2 && matches!(function, 3 | 8) {
+                bail!(Refused(Refused::INVALID_ARGUMENT));
+            }
+            self.call_short(index, function, p)
+        }
+
+        fn call_short(&self, index: u8, function: u8, p: &[u8]) -> Result<[u8; 16]> {
+            if index > 3 {
+                return Ok(self.newer_call(index, function, p));
+            }
             let mut data = [0; 16];
             let word = |n: usize| u16::from_be_bytes([p[n], p[n + 1]]);
             match (index, function) {
@@ -380,15 +527,27 @@ mod tests {
                     data[0] = match word(0) {
                         0x0005 => 1,
                         0x8100 => 2,
-                        0x2201 => 3,
+                        0x2201 if !self.newer() => 3,
+                        0x2202 if self.newer() => 4,
+                        0x8061 if self.newer() => 5,
                         _ => 0,
                     }
                 }
                 (1, 2) => data[0] = 3,
                 (3, 1) => data[..7].copy_from_slice(&[0, 0, 100, 0xe0, 50, 0x0c, 0x80]),
                 (3, 2) => data[..3].copy_from_slice(&[0, 0x03, 0x20]),
+                (2, 0) if self.newer() => {
+                    let about = [1, self.format, 1, 3, 1, 6, 1, 0, SIZE as u8];
+                    data[..9].copy_from_slice(&about);
+                }
                 (2, 0) => data[..9].copy_from_slice(&[1, 3, 1, 3, 1, 6, 8, 0, SIZE as u8]),
-                (2, 1) => self.mode.set(p[0]),
+                (2, 1) => {
+                    let blank = self.newer() && !self.sectors.borrow().contains_key(&0);
+                    if blank && p[0] == ONBOARD_MODE {
+                        self.lost_buttons.set(true);
+                    }
+                    self.mode.set(p[0]);
+                }
                 (2, 2) => data[0] = self.mode.get(),
                 (2, 3) => {
                     assert_eq!(self.mode.get(), ONBOARD_MODE);
@@ -436,7 +595,7 @@ mod tests {
         }
 
         fn wireless(&self) -> bool {
-            false
+            self.wireless
         }
     }
 
@@ -447,8 +606,7 @@ mod tests {
             buttons: 6,
             sectors: 8,
             sector: SIZE,
-            shift: false,
-            animations: false,
+            ..Default::default()
         };
         let mut bytes = vec![0xff; SIZE];
         bytes[0] = 1;
@@ -492,6 +650,207 @@ mod tests {
             session.talk.burned.borrow_mut().clear();
         }
         session
+    }
+
+    /// Profil w nowszym układzie: 1600 DPI, 2000 Hz przez odbiornik, 1000 Hz
+    /// na kablu, tryb BHOP i cudze bajty, które mają zostać na miejscu.
+    fn newer_profile() -> Vec<u8> {
+        let mut bytes: Vec<u8> = (0..SIZE).map(|n| (n * 5 + 1) as u8).collect();
+        bytes[..4].copy_from_slice(&[4, 3, 0, 0]);
+        bytes[4..29].fill(0);
+        bytes[4..9].copy_from_slice(&[0x40, 0x06, 0x40, 0x06, 2]);
+        bytes[37] = 10;
+        for (n, place) in bytes[48..72].chunks_mut(4).enumerate() {
+            place.copy_from_slice(&[0x80, 1, 0, 1 << n]);
+        }
+        bytes[160..208].fill(0);
+        let shape = Shape {
+            format: 7,
+            buttons: 6,
+            ..Default::default()
+        };
+        Stored::read(&bytes, &shape, true).write(&mut bytes, &shape);
+        bytes
+    }
+
+    /// Mysz z formatem 6 lub nowszym. Bez `own` nikt jeszcze nic w niej nie
+    /// zapisał, a o spisie mówi wtedy, że argument jest zły.
+    fn newer(format: u8, own: bool, wireless: bool) -> Session<Memory> {
+        let memory = Memory {
+            format,
+            wireless,
+            refuses_empty: true,
+            live: Cell::new((1600, if wireless { 4 } else { 3 })),
+            ..Default::default()
+        };
+        memory.current.set([0, 1]);
+        memory.mode.set(ONBOARD_MODE);
+        let mut factory = newer_profile();
+        factory[SIZE - 2..].fill(0xff);
+        memory.sectors.borrow_mut().insert(FACTORY | 1, factory);
+        if own {
+            let shape = Shape {
+                sector: SIZE,
+                ..Default::default()
+            };
+            // G HUB zostawia w czwartym bajcie wpisu 0xff.
+            let mut index = write_directory(&[(1, true), (2, false), (3, false)], &shape);
+            for entry in 0..3 {
+                index[entry * 4 + 3] = 0xff;
+            }
+            enable(&mut index, 0, true);
+            let mut sectors = memory.sectors.borrow_mut();
+            sectors.insert(0, index);
+            sectors.insert(1, newer_profile());
+        }
+        Session::open(memory, 0xc09b).unwrap()
+    }
+
+    fn lock(session: &Session<Memory>) -> Option<Lock> {
+        session.gadget.onboard.as_ref().unwrap().lock
+    }
+
+    #[test]
+    fn a_newer_mouse_shows_its_profile_and_the_rates_of_its_connection() {
+        for (wireless, rate, fastest) in [(true, 2000, 8000), (false, 1000, 1000)] {
+            let session = newer(7, true, wireless);
+            let onboard = session.gadget.onboard.as_ref().unwrap();
+            let first = &onboard.profiles[0];
+            assert_eq!((onboard.lock, onboard.profiles.len()), (None, 3));
+            assert_eq!((onboard.cable, onboard.rate(first)), (!wireless, rate));
+            assert_eq!(onboard.rates.last(), Some(&fastest));
+            assert_eq!((first.rate, first.wired), (2000, Some(1000)));
+            assert_eq!(first.dpi, [1600, 0, 0, 0, 0]);
+            assert_eq!(first.buttons, [1, 2, 3, 4, 5, 6].map(Press::Mouse));
+            assert!(session.talk().burned.borrow().is_empty());
+        }
+    }
+
+    #[test]
+    fn a_newer_save_changes_only_its_own_bytes_and_reloads_the_profile() {
+        let mut session = newer(7, true, true);
+        let before = session.talk().sectors.borrow().clone();
+        let mut stored = profiles(&session)[0].clone();
+        (stored.rate, stored.dpi[1], stored.usual) = (8000, 3200, 1);
+        stored.buttons[4] = Press::Media(0xcd);
+        let mut copies = Vec::new();
+        session
+            .save_profile(0, &stored, &mut |number, bytes| {
+                copies.push((number, bytes.to_vec()));
+                Ok(())
+            })
+            .unwrap();
+        // Spis się nie zmienił, więc go nie zapisujemy.
+        assert_eq!(*session.talk().burned.borrow(), [1]);
+        assert_eq!(copies, [(1, before[&1].clone())]);
+        assert_eq!(profiles(&session)[0], stored);
+        assert_eq!(*session.talk().selected.borrow(), [[0, 1]]);
+        let after = session.talk().sectors.borrow()[&1].clone();
+        let allowed = |n| matches!(n, 0 | 2 | 9..14 | 64..68 | 253..255);
+        for n in 0..SIZE {
+            assert!(before[&1][n] == after[n] || allowed(n), "bajt {n}");
+        }
+        session.restore_memory(copies).unwrap();
+        assert_eq!(*session.talk().sectors.borrow(), before);
+    }
+
+    #[test]
+    fn enabling_a_newer_profile_keeps_the_rest_of_the_directory() {
+        let mut session = newer(7, true, true);
+        let mut second = profiles(&session)[1].clone();
+        second.on = true;
+        session
+            .save_profile(1, &second, &mut |_, _| Ok(()))
+            .unwrap();
+        assert_eq!(*session.talk().burned.borrow(), [2, 0]);
+        let index = session.talk().sectors.borrow()[&0].clone();
+        assert_eq!(index[..12], [0, 1, 1, 0xff, 0, 2, 1, 0xff, 0, 3, 0, 0xff]);
+        session.use_profile(1).unwrap();
+        assert_eq!(session.gadget.onboard.as_ref().unwrap().active, 1);
+    }
+
+    #[test]
+    fn each_connection_takes_only_the_rates_it_carries() {
+        let mut session = newer(7, true, true);
+        let good = profiles(&session)[0].clone();
+        for (rate, wired) in [(2000, Some(2000)), (3000, Some(1000)), (2000, None)] {
+            let odd = Stored {
+                rate,
+                wired,
+                ..good.clone()
+            };
+            assert!(session.save_profile(0, &odd, &mut |_, _| Ok(())).is_err());
+        }
+        assert!(session.talk().burned.borrow().is_empty());
+        let cable = Stored {
+            wired: Some(500),
+            ..good
+        };
+        session.save_profile(0, &cable, &mut |_, _| Ok(())).unwrap();
+        assert_eq!(session.talk().sectors.borrow()[&1][..2], [4, 2]);
+    }
+
+    #[test]
+    fn a_newer_mouse_without_a_directory_never_loses_its_buttons() {
+        // Format 8 znamy tylko z nazwy, ale grozi mu to samo.
+        for format in [6, 7, 8] {
+            let mut session = newer(format, false, true);
+            if format == 7 {
+                assert_eq!(lock(&session), Some(Lock::Empty));
+                let first = profiles(&session)[0].clone();
+                assert!(session.save_profile(0, &first, &mut |_, _| Ok(())).is_err());
+            }
+            assert!(session.use_profile(0).is_err());
+            assert!(session.restore_memory(vec![(1, newer_profile())]).is_err());
+            session.change_dpi(800).unwrap();
+            assert_eq!(session.talk().live.get().0, 800);
+            assert_eq!(session.talk().mode.get(), HOST_MODE);
+            session.release().unwrap();
+            assert!(!session.talk().lost_buttons.get());
+            assert_eq!(session.talk().mode.get(), HOST_MODE);
+            // Bez programu wraca czułość z profilu, o ile umiemy go odczytać.
+            let expected = if format == 8 { 800 } else { 1600 };
+            assert_eq!(session.talk().live.get().0, expected);
+            assert!(session.talk().burned.borrow().is_empty());
+        }
+    }
+
+    #[test]
+    fn a_newer_mouse_with_a_directory_gets_its_memory_back() {
+        for format in [6, 7, 8] {
+            let mut session = newer(format, true, true);
+            session.change_dpi(800).unwrap();
+            session.release().unwrap();
+            assert_eq!(session.talk().mode.get(), ONBOARD_MODE);
+        }
+    }
+
+    #[test]
+    fn format_six_is_only_shown() {
+        let mut session = newer(6, true, true);
+        assert_eq!(lock(&session), Some(Lock::Format));
+        assert!(session.gadget.memory().is_none());
+        let first = profiles(&session)[0].clone();
+        assert_eq!((first.rate, first.dpi[0]), (2000, 1600));
+        let changed = Stored {
+            rate: 1000,
+            ..first
+        };
+        assert!(
+            session
+                .save_profile(0, &changed, &mut |_, _| Ok(()))
+                .is_err()
+        );
+        assert!(session.talk().burned.borrow().is_empty());
+        assert_eq!(session.talk().mode.get(), ONBOARD_MODE);
+    }
+
+    #[test]
+    fn an_erased_directory_is_never_restored_to_a_newer_mouse() {
+        let mut session = newer(7, true, true);
+        let empty = vec![(0, vec![0xff; SIZE])];
+        assert!(session.restore_memory(empty).is_err());
+        assert!(session.talk().burned.borrow().is_empty());
     }
 
     fn profiles(session: &Session<Memory>) -> &[Stored] {

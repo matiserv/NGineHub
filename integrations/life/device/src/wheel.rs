@@ -1,16 +1,12 @@
 //! Kierownica w trybie natywnym.
 
-use std::fs::{File, OpenOptions};
-use std::os::windows::io::AsRawHandle;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
 use lifengine_core::command::Command;
 use lifengine_core::report::{LENGTH, Report};
 use lifengine_core::{Mode, Model};
-use ngine_core::hid::HidDevice;
-use windows::Win32::Devices::HumanInterfaceDevice::HidD_GetInputReport;
-use windows::Win32::Foundation::HANDLE;
+use ngine_core::hid::{HidDevice, Requests, lent, usb_instance_for_hid};
 use windows_core::GUID;
 
 use crate::{interface, ps4};
@@ -24,15 +20,16 @@ pub fn find() -> Option<(String, &'static Model)> {
         let lower = path.to_lowercase();
         // Starsze kierownice mają tylko jeden interfejs, bez numeru w ścieżce.
         let first = !lower.contains("&mi_") || lower.contains("&mi_00#");
-        (mode == Mode::Native && first).then_some((path, model))
+        let ours = mode == Mode::Native && first && !lent::is_path_leaving(&path);
+        ours.then_some((path, model))
     })
 }
 
 pub struct Wheel {
     pub model: &'static Model,
     device: HidDevice,
-    /// Osobny uchwyt do pytań, których `hidapi` nie ma.
-    file: File,
+    requests: Requests,
+    instance: Option<String>,
 }
 
 impl Wheel {
@@ -46,12 +43,17 @@ impl Wheel {
         };
         let device =
             ngine_core::hid::open_path(&path).context(ngine_core::t!("life.error.wheel_open"))?;
-        let file = OpenOptions::new().read(true).write(true).open(path)?;
         Ok(Self {
             model,
             device,
-            file,
+            requests: Requests::open(&path)?,
+            instance: usb_instance_for_hid(&path),
         })
+    }
+
+    /// Czy trzeba oddać kierownicę, bo zaraz będzie ją nagrywać inny program.
+    pub fn is_leaving(&self) -> bool {
+        self.instance.as_deref().is_some_and(lent::is_leaving)
     }
 
     pub fn send(&self, command: Command) -> Result<()> {
@@ -80,17 +82,9 @@ impl Wheel {
         ensure!(self.model.report, ngine_core::t!("life.error.wheel_layout"));
         // Pierwszy bajt to numer raportu.
         let mut bytes = [0u8; LENGTH + 1];
-        let asked = unsafe {
-            HidD_GetInputReport(
-                HANDLE(self.file.as_raw_handle()),
-                bytes.as_mut_ptr().cast(),
-                bytes.len() as u32,
-            )
-        };
-        if !asked {
-            return Err(windows_core::Error::from_thread())
-                .context(ngine_core::t!("life.error.wheel_timeout"));
-        }
+        self.requests
+            .input(&mut bytes)
+            .context(ngine_core::t!("life.error.wheel_timeout"))?;
         Report::parse(&bytes[1..]).context(ngine_core::t!("life.error.wheel_short"))
     }
 }

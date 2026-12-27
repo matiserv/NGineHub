@@ -16,6 +16,7 @@ use crate::devices::{self, Model};
 use crate::models::MODELS;
 use crate::protocol::{self, Change, Command, Packet, Protocol};
 use crate::wire::{Job, Port};
+use ngine_core::hid::lent::saving;
 use ngine_core::hid::{HidDevice, HidResult, open_path, paths as present, usb_instance_for_hid};
 
 /// Świeżo podłączone urządzenie bywa jeszcze zajęte przez system.
@@ -487,6 +488,10 @@ impl Talk {
 
     /// Nowy uchwyt ma pustą kolejkę, więc praca widzi tylko świeże odpowiedzi.
     fn perform(&self, port: Port, job: Job) {
+        // Nagrywanie poczeka na koniec całej pracy, a zaczęte ją wyklucza.
+        let Ok(_saving) = saving(&self.target.instance) else {
+            return;
+        };
         let _exclusive = self.target.exclusive();
         let device = match port {
             Port::Control => self.target.open(),

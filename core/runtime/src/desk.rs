@@ -81,7 +81,7 @@ pub fn ripple(at: Point, events: &[Impulse], color: Rgb, background: Rgb) -> Rgb
 fn strength(at: Point, events: impl Iterator<Item = Impulse>) -> f32 {
     let mut level = 0.0_f32;
     for event in events.filter(|e| (0.0..RIPPLE_LIFETIME).contains(&e.age)) {
-        let distance = (at.x - event.origin.x).hypot(at.y - event.origin.y);
+        let distance = crate::effects::far(at.x - event.origin.x, at.y - event.origin.y);
         let edge = (distance - WAVE_SPEED * event.age).abs();
         level = level.max(1.0 - edge / 3.5);
     }

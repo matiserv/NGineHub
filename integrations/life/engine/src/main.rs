@@ -22,6 +22,9 @@ use anyhow::Result;
 use lifengine_core::config::Config;
 use lifengine_core::ipc::{self, Server};
 
+/// Nazwa, pod którą hub szuka dziennika i opisu awarii.
+const PROGRAM: &str = "logingine";
+
 fn has_gear(usb: &[(u16, u16)]) -> bool {
     usb.iter().any(|&(vid, pid)| {
         vid == lifengine_core::VENDOR
@@ -41,7 +44,7 @@ fn login_accepts_wheels_mice_and_receivers_but_not_unrelated_hardware() {
 }
 
 fn main() -> Result<()> {
-    lifengine_core::log_panics();
+    ngine_core::trace::log_panics(PROGRAM);
     let rgb_only = match std::env::args().nth(1).as_deref() {
         Some("--zakoncz" | "--quit") => return quit(),
         Some("--odinstaluj") => return uninstall(),
@@ -59,6 +62,10 @@ fn main() -> Result<()> {
         }
         return Ok(());
     };
+    // Silnik z testu nie może odpowiadać hubowi zamiast prawdziwego.
+    if !ipc::is_apart() {
+        ngine_core::trace::serve(PROGRAM);
+    }
     let (events, inbox) = channel();
     app::accept(server, events.clone());
     let waiting = if rgb_only {

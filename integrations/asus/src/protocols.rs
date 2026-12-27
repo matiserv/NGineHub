@@ -13,7 +13,7 @@ use std::sync::Mutex;
 
 use ngine_core::{
     adapters::UsbInstance,
-    device::{Choice, Connection, Error, Input, Setting, Settings},
+    device::{Choice, Connection, Error, Identity, Input, Setting, Settings},
     protocols::reports::Place,
     t,
 };
@@ -145,7 +145,7 @@ const OMNI: Place = Place {
 fn find_paired(
     link: &mut Link,
     kind: DeviceKind,
-) -> Result<(&'static Model, &'static dyn Family), Error> {
+) -> Result<(Identity, &'static Model, &'static dyn Family), Error> {
     const RECEIVER: u8 = 1;
     const FIRST: usize = 4;
     const ENTRY: usize = 4;
@@ -162,9 +162,9 @@ fn find_paired(
             let pid = u16::from_le_bytes([entry[0], entry[1]]);
             let model = catalog::find(crate::parts::VID, pid)?.model;
             let report = entry[2];
-            (model.kind == kind && report != 0).then_some((model, report))
+            (model.kind == kind && report != 0).then_some((pid, model, report))
         });
-    let (model, report) = found.next().ok_or(Error::NotPaired)?;
+    let (pid, model, report) = found.next().ok_or(Error::NotPaired)?;
     if found.next().is_some() {
         return Err(Error::Ambiguous);
     }
@@ -172,14 +172,15 @@ fn find_paired(
         report,
         wireless: true,
     };
-    Ok((model, model.family.ok_or(Error::NotPaired)?))
+    let family = model.family.ok_or(Error::NotPaired)?;
+    Ok((Identity::Own(format!("{pid:04x}")), model, family))
 }
 
 /// Do odbiornika można w międzyczasie sparować inną mysz. Ustawienia
 /// poprzedniej nie mogą do niej trafić.
-fn is_still(model: &Model, shown: Option<&Settings>) -> Result<(), Error> {
+fn is_still(identity: &Identity, shown: Option<&Settings>) -> Result<(), Error> {
     match shown {
-        Some(shown) if shown.own_name != Some(model.name) => Err(Error::ChangedMeanwhile),
+        Some(shown) if shown.identity != *identity => Err(Error::ChangedMeanwhile),
         _ => Ok(()),
     }
 }
@@ -199,11 +200,12 @@ impl Paired {
                 wireless: false,
             },
         };
-        let (model, family) = find_paired(&mut link, self.kind)?;
-        is_still(model, shown)?;
+        let (identity, model, family) = find_paired(&mut link, self.kind)?;
+        is_still(&identity, shown)?;
         *self.remembered() = Some(family);
         let mut settings = action(family, &mut link)?;
         settings.own_name = Some(model.name);
+        settings.identity = identity;
         Ok(settings)
     }
 
@@ -293,7 +295,7 @@ mod tests {
                 wireless: false,
             },
         };
-        let (model, _) = find_paired(&mut link, kind)?;
+        let (_, model, _) = find_paired(&mut link, kind)?;
         assert!(link.address.wireless);
         Ok((model.name, link.address.report))
     }
@@ -329,11 +331,22 @@ mod tests {
 
     #[test]
     fn settings_of_one_mouse_never_go_to_the_next_one() {
-        let model = |pid| catalog::find(crate::parts::VID, pid).unwrap().model;
+        let paired = |list: &[u8]| {
+            let mut fake = Fake::new(Receiver(list.to_vec()));
+            let mut link = Link {
+                port: &mut fake,
+                address: Address {
+                    report: 0,
+                    wireless: false,
+                },
+            };
+            find_paired(&mut link, DeviceKind::Mouse).unwrap().0
+        };
+        let first = paired(&KEYBOARD_AND_MOUSE);
         let mut shown = Settings::new(Storage::Device, Origin::Device);
-        shown.own_name = Some(model(0x1c0e).name);
-        assert_eq!(is_still(model(0x1c0e), Some(&shown)), Ok(()));
-        let other = is_still(model(0x1b18), Some(&shown));
-        assert_eq!(other, Err(Error::ChangedMeanwhile));
+        shown.identity = first.clone();
+        assert_eq!(is_still(&first, Some(&shown)), Ok(()));
+        let other = paired(&[0x18, 0x1b, 3, 5]);
+        assert_eq!(is_still(&other, Some(&shown)), Err(Error::ChangedMeanwhile));
     }
 }

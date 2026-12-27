@@ -8,7 +8,7 @@ use std::sync::Arc;
 use ngine_core::{adapters::HardwareSnapshot, t};
 use ngine_ui::{
     DeviceKind, Integration,
-    catalogue::Listed,
+    catalogue::{Listed, Support},
     device_panel::Device,
     hardware::{self, Hardware, Reading},
     icons::Icon,
@@ -50,10 +50,19 @@ pub const INTEGRATION: Integration = Integration {
     isolated: || false,
 };
 
+/// Płyty i karty rozpoznajemy po marce, więc na liście są tylko sprawdzone.
+const CHECKED: [(DeviceKind, &str); 2] = [
+    (DeviceKind::Motherboard, "B550 AORUS ELITE V2"),
+    (DeviceKind::Gpu, "GeForce RTX 3060 Ti"),
+];
+
 /// Modele do listy w `checked.md`.
 pub fn catalogue() -> Vec<Listed> {
+    let named = |name| format!("GIGABYTE {name}");
+    let checked = CHECKED.map(|(kind, name)| Listed::new(kind, named(name), Support::Checked));
     detect::peripherals()
-        .map(|(kind, name)| Listed::unchecked(kind, format!("GIGABYTE {name}"), true))
+        .map(|(kind, name)| Listed::unchecked(kind, named(name), true))
+        .chain(checked)
         .collect()
 }
 

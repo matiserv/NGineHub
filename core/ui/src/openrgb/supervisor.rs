@@ -3,7 +3,10 @@
 //! wstrzymuje sterowanie do jego zamknięcia, również gdy udostępnia SDK.
 use super::{Event, Link, OpenRgbPackage, Roster, Shared};
 use crate::hardware::{Hardware, Identified};
-use ngine_core::openrgb::{self, Family, Running, Session, StartError};
+use ngine_core::{
+    hid::lent::{self, Busy},
+    openrgb::{self, Family, Running, Session, StartError},
+};
 use std::{
     sync::Arc,
     thread::{self, JoinHandle},
@@ -41,6 +44,28 @@ struct Brand {
     waited: u8,
     /// Własne serwery, które jeszcze się zamykają.
     leaving: Vec<JoinHandle<()>>,
+    /// Serwer sam rozmawia ze sprzętem, więc nagrywanie czeka na jego koniec.
+    busy: Vec<Busy>,
+}
+
+/// Urządzenia USB, do których może pisać działający serwer.
+fn hold(expected: &[String], devices: &[Identified]) -> Vec<Busy> {
+    let known = devices.iter().filter_map(|target| target.instance.as_ref());
+    let mut busy: Vec<_> = expected
+        .iter()
+        .chain(known)
+        .filter_map(|instance| Busy::with(instance))
+        .collect();
+    if devices.iter().any(is_unknown_usb) {
+        busy.extend(Busy::with_any());
+    }
+    busy
+}
+
+/// Kontroler USB, którego nie umiemy powiązać z egzemplarzem ze skanu.
+fn is_unknown_usb(target: &Identified) -> bool {
+    let place = target.device.location.to_ascii_lowercase();
+    target.instance.is_none() && (place.contains("hid") || place.contains("usb"))
 }
 
 impl Brand {
@@ -59,7 +84,11 @@ impl Brand {
 
     fn drop_session(&mut self) {
         if let Some(roster) = self.roster.take() {
-            self.retire(move || roster.session.close());
+            let busy = std::mem::take(&mut self.busy);
+            self.retire(move || {
+                roster.session.close();
+                drop(busy);
+            });
         }
         self.silent = 0;
         self.waited = 0;
@@ -74,6 +103,21 @@ impl Brand {
     /// Nowy serwer obok zamykanego walczyłby z nim o te same diody.
     fn is_leaving(&self) -> bool {
         self.leaving.iter().any(|closing| !closing.is_finished())
+    }
+
+    /// Czy serwer tej rodziny musi ustąpić nagrywaniu. Bez serwera czekamy na
+    /// koniec każdego nagrania, bo wykrywanie pyta wszystkie urządzenia.
+    fn is_in_the_way(&self) -> bool {
+        lent::is_any()
+            && self.roster.as_ref().is_none_or(|roster| {
+                let mut known = roster
+                    .devices
+                    .iter()
+                    .filter_map(|target| target.instance.as_ref())
+                    .chain(&self.expected);
+                known.any(|instance| lent::is_leaving(instance))
+                    || roster.devices.iter().any(is_unknown_usb)
+            })
     }
 
     fn needs_detection(&self) -> bool {
@@ -184,6 +228,8 @@ struct View {
     needs_detection: bool,
     /// Poprzedni serwer tej rodziny jeszcze się zamyka.
     leaving: bool,
+    /// Trwa nagrywanie urządzenia, do którego serwer mógłby pisać.
+    lent: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -196,6 +242,8 @@ enum Step {
     HandOver,
     /// Zamknij własny serwer i wykryj sprzęt od nowa.
     Restart,
+    /// Zamknij własny serwer do końca nagrywania.
+    Lend,
     Start,
     AskForPackage,
     StandAside,
@@ -204,6 +252,9 @@ enum Step {
 }
 
 fn decide(view: View) -> Step {
+    if view.lent {
+        return if view.held { Step::Lend } else { Step::Wait };
+    }
     if view.held {
         return if view.running != Running::Nobody {
             Step::HandOver
@@ -321,6 +372,7 @@ fn visit(shared: &Shared, index: usize, tell: &impl Fn(Event)) {
             due: brand.next.is_none_or(|at| at <= Instant::now()),
             needs_detection: brand.waited > PATIENCE,
             leaving: brand.is_leaving(),
+            lent: brand.is_in_the_way(),
         })
     };
     match step {
@@ -338,7 +390,7 @@ fn visit(shared: &Shared, index: usize, tell: &impl Fn(Event)) {
             drop(state);
             tell(Event::Devices(hardware.family));
         }
-        Step::HandOver | Step::Restart => {
+        Step::HandOver | Step::Restart | Step::Lend => {
             let mut state = shared.lock();
             let brand = state.brand(hardware.family);
             brand.drop_session();
@@ -365,6 +417,10 @@ fn settle(shared: &Shared, family: Family, before: Link, link: Link, tell: &impl
 }
 
 fn connect(shared: &Shared, hardware: Hardware, tell: &impl Fn(Event)) {
+    // Nagrywanie mogło zacząć się przed chwilą, a wykrywanie trwa kilka sekund.
+    let Ok(turn) = lent::enter_any() else {
+        return;
+    };
     let expected = {
         let mut state = shared.lock();
         let brand = state.brand(hardware.family);
@@ -385,14 +441,20 @@ fn connect(shared: &Shared, hardware: Hardware, tell: &impl Fn(Event)) {
     if state.closing || !state.has(hardware.family) || replaced {
         if let Ok((session, ..)) = result {
             let brand = state.brand(hardware.family);
-            brand.retire(move || session.close());
+            brand.retire(move || {
+                session.close();
+                drop(turn);
+            });
         }
         return;
     }
     match result {
         Ok((session, ..)) if conflict => {
             let brand = state.brand(hardware.family);
-            brand.retire(move || session.close());
+            brand.retire(move || {
+                session.close();
+                drop(turn);
+            });
             // Drugi start skończyłby się tak samo i znów zresetował światła.
             brand.link = Link::Unreachable;
         }
@@ -405,6 +467,7 @@ fn connect(shared: &Shared, hardware: Hardware, tell: &impl Fn(Event)) {
             brand.next = None;
             brand.counted = count;
             brand.survey = false;
+            brand.busy = hold(&expected, &devices);
             brand.detected_with = expected;
             brand.roster = Some(Roster {
                 session,
@@ -442,7 +505,7 @@ fn survey(
             && let Err(error) =
                 ngine_core::lights::zone_map::reconcile(&target.key(), &target.zones)
         {
-            eprintln!("OpenRGB ARGB: {error}");
+            ngine_core::trace::error("openrgb", format_args!("zone map: {error}"));
         }
     }
     Some(devices)
@@ -474,6 +537,7 @@ fn refresh(shared: &Shared, hardware: Hardware, session: &Arc<Session>, tell: &i
     if !Arc::ptr_eq(&roster.session, session) {
         return;
     }
+    brand.busy = hold(&brand.expected, &devices);
     brand.counted = count;
     if roster.devices[..] == devices[..] {
         return;
@@ -499,7 +563,24 @@ mod tests {
         due: true,
         needs_detection: false,
         leaving: false,
+        lent: false,
     };
+
+    #[test]
+    fn a_recording_closes_the_server_and_nothing_starts_until_it_ends() {
+        let lent = View { lent: true, ..FREE };
+        assert_eq!(decide(lent), Step::Wait);
+        assert_eq!(decide(View { held: true, ..lent }), Step::Lend);
+        // Nawet gdy serwer nie odpowiada albo brakuje w nim urządzenia.
+        let odd = View {
+            held: true,
+            alive: false,
+            needs_detection: true,
+            ..lent
+        };
+        assert_eq!(decide(odd), Step::Lend);
+        assert_eq!(decide(FREE), Step::Start);
+    }
 
     const HARDWARE: Hardware = Hardware {
         family: Family::Razer,

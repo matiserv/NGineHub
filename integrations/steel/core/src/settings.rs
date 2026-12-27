@@ -92,6 +92,10 @@ pub enum Action {
     Write {
         wanted: Values,
         changed: Vec<Setting>,
+        /// Profil, który pokazywała strona. Brak oznacza model bez profili albo
+        /// panel starszy od silnika.
+        #[serde(default)]
+        shown_profile: Option<u8>,
     },
     SelectProfile(u8),
 }
@@ -175,6 +179,11 @@ pub trait Adjustable: Sync {
         false
     }
 
+    /// Profil, do którego trafiłby teraz zapis. `None`, gdy nie da się go poznać.
+    fn active_profile(&self, _wire: &mut dyn Wire) -> Result<Option<u8>, Error> {
+        Ok(None)
+    }
+
     fn select_profile(&self, _wire: &mut dyn Wire, _number: u8) -> Result<(), Error> {
         Err(Error::Unavailable)
     }
@@ -209,12 +218,33 @@ pub fn perform(
             model.select_profile(wire, *number)?;
             model.read(wire)
         }
-        Action::Write { wanted, changed } => {
+        Action::Write {
+            wanted,
+            changed,
+            shown_profile,
+        } => {
             if !changed.is_empty() {
+                same_profile(model, wire, *shown_profile)?;
                 model.write(wire, wanted, changed)?;
             }
             confirmed(model, wire, wanted, changed)
         }
+    }
+}
+
+/// Profil zmienia też skrót na klawiaturze. Zmiany z otwartej strony trafiłyby
+/// wtedy do profilu, którego użytkownik nie widział.
+fn same_profile(
+    model: &dyn Adjustable,
+    wire: &mut dyn Wire,
+    shown: Option<u8>,
+) -> Result<(), Error> {
+    let Some(shown) = shown else {
+        return Ok(());
+    };
+    match model.active_profile(wire)? {
+        Some(active) if active != shown => Err(Error::ChangedMeanwhile),
+        _ => Ok(()),
     }
 }
 
@@ -240,14 +270,10 @@ fn confirmed(
     Err(Error::NotConfirmed)
 }
 
-/// Co wysłać po kliknięciu zapisu. Wartości początkowe mogą różnić się od tych
-/// w urządzeniu, więc pierwszy zapis obejmuje wszystko, co widać.
+/// Co wysłać po kliknięciu zapisu. Wartości początkowe są tylko domysłem, więc
+/// nie mogą trafić do urządzenia razem z jedną zmianą użytkownika.
 pub fn to_write(before: &Settings, after: &Settings) -> Vec<Setting> {
-    let changed = after.changed_from(before);
-    if changed.is_empty() || before.origin != Origin::Assumed {
-        return changed;
-    }
-    Values::of(after).0.into_keys().collect()
+    after.changed_from(before)
 }
 
 /// Rozróżnia wartości zapisane kiedyś przez program od początkowych.
@@ -348,10 +374,28 @@ mod tests {
             action: Action::Write {
                 wanted: values.clone(),
                 changed: vec![Setting::Surround],
+                shown_profile: Some(2),
             },
         };
         let text = serde_json::to_string(&request).unwrap();
         assert_eq!(serde_json::from_str::<Request>(&text).unwrap(), request);
+    }
+
+    /// Po aktualizacji panel i silnik mogą przez chwilę mieć różne wersje.
+    #[test]
+    fn a_write_from_an_older_panel_is_still_understood() {
+        let text =
+            r#"{"instance":"USB\\1","action":{"Write":{"wanted":[],"changed":["Surround"]}}}"#;
+        let request: Request = serde_json::from_str(text).unwrap();
+        let expected = Action::Write {
+            wanted: Values::default(),
+            changed: vec![Setting::Surround],
+            shown_profile: None,
+        };
+        assert_eq!(request.action, expected);
+        // Starszy silnik pomija pole, którego nie zna.
+        let newer = text.replace(r#""changed""#, r#""unknown_field":3,"changed""#);
+        assert_eq!(serde_json::from_str::<Request>(&newer).unwrap(), request);
     }
 
     struct Stubborn;
@@ -378,6 +422,7 @@ mod tests {
         let write = |setting, value| Action::Write {
             wanted: vec![(setting, value)].into(),
             changed: vec![setting],
+            shown_profile: None,
         };
         let surround = write(Setting::Surround, Value::Toggle(true));
         assert_eq!(
@@ -416,22 +461,19 @@ mod tests {
     }
 
     #[test]
-    fn the_first_save_writes_everything_that_is_shown() {
-        let write = |origin| {
+    fn the_first_save_does_not_write_values_the_user_never_chose() {
+        for origin in [Origin::Assumed, Origin::Remembered, Origin::Device] {
             let before = described(origin);
             let mut after = before.clone();
             assert!(to_write(&before, &after).is_empty());
             after.set(Setting::Surround, Value::Toggle(true));
-            to_write(&before, &after)
-        };
-        assert_eq!(write(Origin::Remembered), [Setting::Surround]);
-        assert_eq!(write(Origin::Device), [Setting::Surround]);
-        let first = write(Origin::Assumed);
-        assert_eq!(first.len(), 2);
+            assert_eq!(to_write(&before, &after), [Setting::Surround]);
+        }
+        // Reszta strony nadal uchodzi za domysł.
         let mut settings = described(Origin::Assumed);
-        mark_stored(&mut settings, &first);
+        mark_stored(&mut settings, &[Setting::Surround]);
         assert_eq!(settings.origin, Origin::Remembered);
-        assert!(settings.not_reported.is_empty());
+        assert_eq!(settings.not_reported, [Setting::RapidTrigger]);
     }
 
     #[test]
@@ -440,6 +482,7 @@ mod tests {
         let action = Action::Write {
             wanted: Values::default(),
             changed: Vec::new(),
+            shown_profile: None,
         };
         assert!(perform(&Stubborn, &mut wire, &action).is_ok());
         assert!(wire.sent.is_empty());

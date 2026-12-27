@@ -86,6 +86,14 @@ pub fn usb_instances() -> Vec<UsbInstance> {
     usb_descriptions().into_iter().map(|d| d.usb).collect()
 }
 
+/// Katalog urządzenia w sysfs. Jego nazwa to gniazdo, np. `1-3.2`.
+pub(crate) fn usb_node(instance: &str) -> Option<std::path::PathBuf> {
+    fs::read_dir("/sys/bus/usb/devices")
+        .ok()?
+        .filter_map(|entry| Some(entry.ok()?.path()))
+        .find(|path| usb_device(path).is_some_and(|device| device.usb.id == instance))
+}
+
 pub fn usb_instance_for_hid(path: &str) -> Option<String> {
     instance_at(Path::new("/sys/class/hidraw"), path)
 }

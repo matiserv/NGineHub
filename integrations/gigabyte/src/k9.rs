@@ -261,7 +261,7 @@ impl Connection for Keyboard {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ngine_core::device::Value;
+    use ngine_core::{device::Value, trace::replay::Replay};
 
     #[derive(Default)]
     struct Fake {
@@ -327,6 +327,25 @@ mod tests {
         keyboard = Fake::default();
         assert_eq!(apply(&mut keyboard, Light::UNKNOWN), Ok(()));
         assert_eq!(keyboard.sent.len(), 3);
+    }
+
+    #[test]
+    fn a_recorded_keyboard_is_asked_again_until_it_repeats_the_command() {
+        let report = "\
+[traffic 1044:7A35#1 if0 FF02:0001 nginehub]
+-1.000 >f 0.6 00 14 00 06 01 02 03 00 DF
+-0.899 <f 0.4 00 08 +7
+-0.897 <f 0.4 00 14 +7
+-0.896 >f 0.6 00 08 00 02 08 1E 06 00 C9 ! The device is not connected.
+";
+        let mut keyboard = HidDevice::replay(Replay::from_report(report, "1044:7A35").unwrap());
+        let light = Light {
+            effect: Effect::Breathing,
+            colour: Rgb(1, 2, 3),
+            ..Light::UNKNOWN
+        };
+        assert_eq!(apply(&mut keyboard, light), Err(Error::Unavailable));
+        assert_eq!(keyboard.left(), 0);
     }
 
     #[test]

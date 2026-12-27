@@ -192,6 +192,7 @@ fn run(target: hid::Target, mut scene: Scene, rx: Receiver<Scene>) {
             stream.order = channels::current().mapping(painter.element, &output_key);
             // Liczenie kolorów nie zajmuje urządzenia, blokuje je dopiero zapis.
             let _exclusive = target.exclusive();
+            let _frame = ngine_core::trace::streaming();
             stream.show(&scene, start.elapsed(), &colors, |packet| {
                 target.alive() && hid::send(device, packet).is_ok()
             })
@@ -264,7 +265,9 @@ impl Painter {
         }
         let colors = if let Some(profile) = shared {
             let frame = self.clock.get_or_insert_default().frame_for(profile);
-            self.shared(&frame, scene.lights)?
+            let colors = self.shared(&frame, scene.lights);
+            self.clock.get_or_insert_default().recycle(frame);
+            colors?
         } else if let Some(look) = own {
             self.renderer.paint(self.element, &self.shape, look)?.zones
         } else {
@@ -281,9 +284,12 @@ impl Painter {
     /// Do otrzymania lokalnej sceny wstrzymujemy raporty USB.
     fn shared(&self, frame: &SyncFrame, lights: &Lights) -> Option<Vec<Rgb>> {
         let id = Some(&*self.instance);
-        let color = |spot: &Spot| frame.instance_point(self.element, id, spot.x, spot.y);
         let visible = frame.layout.includes(self.element, id);
-        visible.then(|| lights.spots().map(color).collect())
+        visible.then(|| {
+            let light = frame.sampler(self.element, id);
+            let color = |spot: &Spot| light.point(spot.x, spot.y);
+            lights.spots().map(color).collect()
+        })
     }
 }
 

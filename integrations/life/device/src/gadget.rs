@@ -13,8 +13,9 @@ use lifengine_core::gadget::{
     Span, is_complete, values,
 };
 use lifengine_core::lamps;
-use lifengine_core::onboard::{Onboard, Shape, as_stored, read_light};
+use lifengine_core::onboard::{RATES, Shape, as_stored, read_light};
 use ngine_core::live::Frame;
+use ngine_core::trace;
 
 mod onboard;
 
@@ -23,6 +24,10 @@ pub use onboard::Sector;
 /// Rozmowa z jednym urządzeniem: miejsce funkcji, jej numer i parametry.
 pub trait Talk {
     fn call(&self, index: u8, function: u8, parameters: &[u8]) -> Result<[u8; 16]>;
+    /// To samo w krótkim pakiecie, najwyżej z trzema parametrami.
+    fn call_short(&self, index: u8, function: u8, parameters: &[u8]) -> Result<[u8; 16]> {
+        self.call(index, function, parameters)
+    }
     /// Czy urządzenie jest za odbiornikiem bezprzewodowym.
     fn wireless(&self) -> bool;
 }
@@ -43,6 +48,17 @@ impl std::fmt::Display for Refused {
 }
 
 impl std::error::Error for Refused {}
+
+/// Brak odpowiedzi na pierwsze pytanie. Za odbiornikiem to zwykły stan: mysz
+/// śpi albo miejsce jest puste.
+#[derive(Debug)]
+pub struct NoReply;
+
+impl std::fmt::Display for NoReply {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(ngine_core::t!("life.error.no_reply"))
+    }
+}
 
 mod feature {
     pub const FIRMWARE: u16 = 0x0003;
@@ -132,6 +148,8 @@ pub struct Session<T> {
     onboard: Option<Feature>,
     /// Układ profili, gdy go znamy.
     shape: Option<Shape>,
+    /// Nowsza mysz, w której nie widzieliśmy spisu profili.
+    blank: bool,
     /// Co ustawiliśmy i co trzeba oddać na koniec.
     host: bool,
     claimed: bool,
@@ -177,7 +195,7 @@ fn ping(talk: &impl Talk) -> Result<()> {
 
 impl<T: Talk> Session<T> {
     fn identify_only(talk: T, product: u16) -> Result<Self> {
-        ping(&talk).context(ngine_core::t!("life.error.no_reply"))?;
+        ping(&talk).context(NoReply)?;
         let mut session = Self {
             talk,
             gadget: Gadget::default(),
@@ -188,6 +206,7 @@ impl<T: Talk> Session<T> {
             banks: None,
             onboard: None,
             shape: None,
+            blank: false,
             host: false,
             claimed: false,
             shown: None,
@@ -214,8 +233,8 @@ impl<T: Talk> Session<T> {
     pub fn open_lights(talk: T, product: u16) -> Result<Self> {
         let mut session = Self::identify_only(talk, product)?;
         if session.rgb_device() {
-            session.read_lights().unwrap_or_default();
-            session.read_lamps().unwrap_or_default();
+            session.attempt("lights", Self::read_lights);
+            session.attempt("key lights", Self::read_lamps);
         }
         Ok(session)
     }
@@ -224,15 +243,33 @@ impl<T: Talk> Session<T> {
     pub fn open(talk: T, product: u16) -> Result<Self> {
         let mut session = Self::identify_only(talk, product)?;
         session.onboard = session.find(feature::ONBOARD)?;
-        // Jedna funkcja z błędem nie może zabrać pozostałych.
-        session.read_buttons().unwrap_or_default();
-        session.read_banks().unwrap_or_default();
-        session.read_lights().unwrap_or_default();
-        session.read_light_storage().unwrap_or_default();
-        session.read_lamps().unwrap_or_default();
-        session.read_onboard().unwrap_or_default();
+        session.attempt("buttons", Self::read_buttons);
+        session.attempt("M keys", Self::read_banks);
+        session.attempt("lights", Self::read_lights);
+        session.attempt("stored light", Self::read_light_storage);
+        session.attempt("key lights", Self::read_lamps);
+        session.attempt("onboard memory", Self::read_onboard);
         session.refresh();
         Ok(session)
+    }
+
+    /// Jedna funkcja z błędem nie może zabrać pozostałych. W oknie jej po prostu
+    /// nie ma, więc powód zostaje w dzienniku.
+    fn attempt<V: Default>(&mut self, what: &str, read: impl FnOnce(&mut Self) -> Result<V>) -> V {
+        read(self).unwrap_or_else(|error| {
+            self.complain(what, &error);
+            V::default()
+        })
+    }
+
+    /// Identyfikator zawiera numer egzemplarza, dlatego podajemy samą nazwę.
+    pub fn complain(&self, what: &str, error: &anyhow::Error) {
+        let name = &self.gadget.name;
+        trace::error("logingine", format_args!("{name}: {what}: {error:#}"));
+    }
+
+    pub fn note(&self, text: impl std::fmt::Display) {
+        trace::note("logingine", format_args!("{}: {text}", self.gadget.name));
     }
 
     fn call(&self, feature: Feature, function: u8, parameters: &[u8]) -> Result<[u8; 16]> {
@@ -251,6 +288,11 @@ impl<T: Talk> Session<T> {
             let about = self.call(firmware, 0, &[])?;
             let unit = u32::from_be_bytes([about[1], about[2], about[3], about[4]]);
             id = format!("{product:04X}-{unit:08X}");
+            // Starsza wersja funkcji zostawia tu same zera.
+            let model = &about[7..13];
+            if model.iter().any(|byte| *byte != 0) {
+                self.gadget.model = model.iter().map(|byte| format!("{byte:02X}")).collect();
+            }
             for part in 0..about[0].min(8) {
                 let data = self.call(firmware, 1, &[part])?;
                 // Zero to główny program, reszta to moduły startowe.
@@ -286,20 +328,20 @@ impl<T: Talk> Session<T> {
 
     /// Bieżące wartości. Działa też jako sprawdzenie, czy urządzenie odpowiada.
     pub fn refresh(&mut self) {
-        self.gadget.battery = self.battery().unwrap_or_default();
-        self.gadget.dpi = self.read_dpi().unwrap_or_default();
-        self.gadget.rate = self.read_rate().unwrap_or_default();
-        self.gadget.brightness = self.read_brightness().unwrap_or_default();
-        self.gadget.rotation = self.read_rotation().unwrap_or_default();
-        self.gadget.sidetone = self.read_sidetone().unwrap_or_default();
-        self.gadget.sleep = self.read_sleep().unwrap_or_default();
-        self.gadget.equalizer = self.read_equalizer().unwrap_or_default();
+        self.gadget.battery = self.attempt("battery", |s| s.battery());
+        self.gadget.dpi = self.attempt("DPI", |s| s.read_dpi());
+        self.gadget.rate = self.attempt("rate", |s| s.read_rate());
+        self.gadget.brightness = self.attempt("brightness", |s| s.read_brightness());
+        self.gadget.rotation = self.attempt("rotation", |s| s.read_rotation());
+        self.gadget.sidetone = self.attempt("sidetone", |s| s.read_sidetone());
+        self.gadget.sleep = self.attempt("sleep", |s| s.read_sleep());
+        self.gadget.equalizer = self.attempt("equalizer", |s| s.read_equalizer());
     }
 
     /// Profile i zapisany efekt. Mógł je zmienić przycisk albo inny program.
     pub fn refresh_memory(&mut self) {
         // Nieudany odczyt zostawia poprzedni stan, a błąd pokaże dopiero zapis.
-        self.read_onboard().unwrap_or_default();
+        self.attempt("onboard memory", Self::read_onboard);
         if let Ok(stored) = self.read_stored_light() {
             self.gadget.stored_light = stored;
         }
@@ -432,6 +474,23 @@ impl<T: Talk> Session<T> {
             self.call(old, 3, &[self.sensor(), high, low])?;
         }
         Ok(())
+    }
+
+    /// Częstotliwości, które mysz zapowiada dla odbiornika albo kabla.
+    fn link_rates(&self, cable: bool) -> Result<Vec<u16>> {
+        let known = |hz: &u16| RATES.contains(hz);
+        let Some(feature) = self.find(feature::RATE_EXTENDED)? else {
+            let options = self.read_rate()?.map(|dial| dial.options);
+            return Ok(options
+                .unwrap_or_default()
+                .into_iter()
+                .filter(known)
+                .collect());
+        };
+        let [high, low, ..] = self.call(feature, 0, &[(!cable).into()])?;
+        let mask = u16::from_be_bytes([high, low]);
+        let rates = (0..).zip(RATES).filter(|(n, _)| mask >> n & 1 == 1);
+        Ok(rates.map(|(_, hz)| hz).collect())
     }
 
     fn read_rate(&self) -> Result<Option<Dial>> {
@@ -777,7 +836,8 @@ impl<T: Talk> Session<T> {
             None => self.show_base(),
         };
         self.gadget.refuses_colors = result.is_err();
-        if result.is_err() {
+        if let Err(error) = result {
+            self.complain("light frame", &error);
             // Część raportów mogła już dotrzeć, więc oddajemy wszystkie strefy.
             self.shown = None;
             let _ = self.show_base();
@@ -996,6 +1056,9 @@ impl<T: Talk> Session<T> {
         } else {
             self.give_back()
         };
+        if let Err(error) = &result {
+            self.complain("settings", error);
+        }
         self.gadget.error = result.err().map(|error| format!("{error:#}"));
     }
 
@@ -1078,13 +1141,13 @@ impl<T: Talk> Session<T> {
     /// program nie zmienia, to bierzemy z niego sami.
     fn with_profile(&self, wanted: &GadgetSettings) -> GadgetSettings {
         let mut wanted = wanted.clone();
-        let profile = self.gadget.onboard.as_ref().and_then(Onboard::current);
-        let Some(profile) = profile.filter(|_| self.host) else {
+        let onboard = self.gadget.onboard.as_ref().filter(|_| self.host);
+        let Some((onboard, profile)) = onboard.and_then(|o| Some((o, o.current()?))) else {
             return wanted;
         };
         let level = profile.dpi.get(usize::from(profile.usual)).copied();
         wanted.dpi = wanted.dpi.or(level.filter(|dpi| *dpi != 0));
-        wanted.rate = wanted.rate.or(Some(profile.rate));
+        wanted.rate = wanted.rate.or(Some(onboard.rate(profile)));
         let known = |light: &Light| self.gadget.effects.contains(&light.effect);
         wanted.light = wanted.light.or(profile.light.filter(known));
         wanted
@@ -1140,6 +1203,7 @@ impl<T: Talk> Session<T> {
             self.call(onboard, 1, &[HOST_MODE])
                 .context(ngine_core::t!("life.error.take_device"))?;
             self.host = true;
+            self.note("switched to software mode");
         }
         Ok(())
     }
@@ -1295,11 +1359,36 @@ impl<T: Talk> Session<T> {
         }
         self.dpi = None;
         if let Some(onboard) = self.onboard.filter(|_| self.host) {
-            self.call(onboard, 1, &[ONBOARD_MODE])?;
+            if self.blank && self.lacks_directory(onboard)? {
+                // Zostaje pod kontrolą programu, bo w swoim trybie nie
+                // miałaby przycisków. Wracają tylko wartości z profilu.
+                self.restore_values()?;
+                self.note("stays in software mode, its memory has no profile directory");
+            } else {
+                self.call(onboard, 1, &[ONBOARD_MODE])?;
+                self.note("given back to onboard mode");
+            }
             self.host = false;
             // Wczytany profil mógł zmienić światła, więc klatka idzie od nowa.
             self.shown = None;
             self.refresh();
+        }
+        Ok(())
+    }
+
+    fn restore_values(&mut self) -> Result<()> {
+        let usual = self.with_profile(&GadgetSettings::default());
+        let offered = |value: Option<u16>, dial: &Option<Dial>| {
+            value.filter(|value| {
+                dial.as_ref()
+                    .is_some_and(|dial| dial.value != *value && dial.options.contains(value))
+            })
+        };
+        if let Some(dpi) = offered(usual.dpi, &self.gadget.dpi) {
+            self.write_dpi(dpi)?;
+        }
+        if let Some(rate) = offered(usual.rate, &self.gadget.rate) {
+            self.write_rate(rate)?;
         }
         Ok(())
     }
@@ -1488,6 +1577,16 @@ mod tests {
     }
 
     #[test]
+    fn a_newer_device_gives_its_model_number_with_the_unit_number() {
+        let about = [1, 1, 2, 3, 4, 0, 6, 0x40, 0x99, 0xc0, 0x95, 0, 0, 0];
+        let talk = mouse().answer(0x0003, &[0], &about);
+        let session = Session::open(talk, 0xc547).unwrap();
+        assert_eq!(session.gadget.model, "4099C0950000");
+        // Sama odpowiedź na jedno pytanie, bez dodatkowych.
+        assert_eq!(session.talk.sent(0x0003, 0).len(), 1);
+    }
+
+    #[test]
     fn a_mouse_is_described_by_what_it_reports() {
         let session = Session::open(mouse(), 0xc08b).unwrap();
         let gadget = &session.gadget;
@@ -1495,6 +1594,7 @@ mod tests {
             (&*gadget.id, &*gadget.name),
             ("C08B-01020304", "Logitech G502 HERO")
         );
+        assert_eq!(gadget.model, "");
         assert_eq!(gadget.zones, [1, 2]);
         assert_eq!((gadget.kind, &*gadget.firmware), (Kind::Mouse, "MPM 18.02"));
         let battery = Battery {
@@ -2156,7 +2256,7 @@ mod tests {
             .answer(0x8110, &[0], &[6])
             .answer(0x8110, &[3], &[1, 2, 3, 4, 5, 0]);
         let mut session = Session::open(fake, 0xc08b).unwrap();
-        session.gadget.onboard = Some(Onboard {
+        session.gadget.onboard = Some(lifengine_core::onboard::Onboard {
             profiles: vec![lifengine_core::onboard::Stored {
                 on: true,
                 rate: 500,

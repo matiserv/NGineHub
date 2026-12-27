@@ -39,7 +39,10 @@ fn brands() -> Vec<Brand> {
         brand("Endorfy and SPC Gear", endorfy::catalogue()),
         brand("Cooler Master", coolermaster::catalogue()),
         brand("MSI", msi::catalogue()),
-        brand("Lamzu, Pulsar and Endgame Gear", aim::catalogue()),
+        brand(
+            "Lamzu, Pulsar, Endgame Gear, Glorious, VXE and Zaopin",
+            aim::catalogue(),
+        ),
         brand("Network lighting", network::catalogue()),
         Brand {
             note: "Also covers ASUS graphics cards, USB Aura motherboards, coolers, stands and \

@@ -8,14 +8,16 @@ use ngine_core::{
     lights::{
         self, aliases,
         channels::{Order, Settings as ChannelSettings},
+        rates::{self, Rate},
     },
     openrgb::{
         Family, LedZone,
         digital::Digital,
         razer_strip::{self, Lengths},
     },
+    pacing,
 };
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, time::Duration};
 
 const PAGE: usize = 12;
 
@@ -152,6 +154,26 @@ fn razer_ports(counts: Lengths) -> Map {
         &lights::Shape::line(Part::Strip, start),
         &zones,
     )
+}
+
+/// Częstotliwości do wyboru. Pusta lista, gdy wybór niczego nie zmienia albo
+/// nie znamy granicy: urządzenie jeszcze nie świeciło od startu programu lub
+/// steruje nim osobny silnik.
+fn rate_choices(stats: &[pacing::Stats], key: &str) -> Vec<Rate> {
+    let known = stats.iter().find(|s| s.device == key && s.shortest > 0);
+    let limit = known.map(|s| Duration::from_micros(s.shortest.into()));
+    let mut choices: Vec<_> = limit.into_iter().flat_map(Rate::choices).collect();
+    if choices == [Rate::Auto] {
+        choices.clear();
+    }
+    choices
+}
+
+fn rate_label(rate: Rate) -> String {
+    match rate.hz() {
+        Some(hz) => format!("{hz} Hz"),
+        None => t!("studio.rate_auto").into(),
+    }
 }
 
 impl Settings {
@@ -341,6 +363,48 @@ impl Settings {
         div().flex_none().w(px(226.)).child(pick)
     }
 
+    fn rate_picker(
+        &self,
+        key: &str,
+        stats: &[pacing::Stats],
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::Div> {
+        let choices = rate_choices(stats, key);
+        if choices.is_empty() {
+            return None;
+        }
+        let key = key.to_owned();
+        let pick = select(
+            format!("frame-rate/{key}"),
+            "",
+            rate_label(rates::current().rate(&key)),
+            choices
+                .iter()
+                .map(|rate| rate_label(*rate).into())
+                .collect(),
+            self,
+            cx,
+            move |view, i, _| {
+                if let Some(rate) = choices.get(i) {
+                    let saved = rates::save(&key, *rate);
+                    view.notice = saved.is_err().then(|| t!("hub.save_error"));
+                }
+            },
+        );
+        let label = column()
+            .flex_1()
+            .min_w_0()
+            .child(t!("studio.rate"))
+            .child(hint(t!("studio.rate_hint")));
+        Some(
+            row()
+                .gap_3()
+                .flex_wrap()
+                .child(label)
+                .child(div().flex_none().w(px(226.)).child(pick)),
+        )
+    }
+
     fn count_control(&self, key: &str, port: &Port, cx: &mut Context<Self>) -> gpui::Div {
         let field = self.channels.lengths.get(key).and_then(|editor| {
             editor
@@ -426,6 +490,7 @@ impl Settings {
         if data.entries.is_empty() {
             return page.child(hint(t!("lights.outputs_hint")));
         }
+        let stats = pacing::stats();
         for (i, (key, entry)) in data.entries.iter().enumerate() {
             let twins = data
                 .entries
@@ -446,7 +511,8 @@ impl Settings {
             } else {
                 entry.name.clone()
             };
-            let mut group = card_with(title, self.order_picker(key, None, entry.part, cx));
+            let mut group = card_with(title, self.order_picker(key, None, entry.part, cx))
+                .children(self.rate_picker(key, &stats, cx));
             let ports = &entry.map.ports;
             if !ports.is_empty() {
                 group = group.child(divider());
@@ -544,6 +610,35 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rate_is_offered_only_where_it_changes_something() {
+        let device = |key: &str, shortest| pacing::Stats {
+            device: key.into(),
+            shortest,
+            ..Default::default()
+        };
+        let stats = [
+            device("strip/wled", pacing::FASTEST.as_micros() as u32),
+            device("strip/e131", 25_000),
+            device("motherboard/sdk", 60_000),
+            // Otwarte, ale jeszcze bez pierwszej klatki.
+            device("mouse/new", 0),
+        ];
+        assert_eq!(rate_choices(&stats, "strip/wled"), Rate::ALL);
+        assert_eq!(rate_choices(&stats, "strip/e131"), [Rate::Auto, Rate::Hz30]);
+        for key in ["motherboard/sdk", "mouse/new", "mouse/engine"] {
+            assert!(rate_choices(&stats, key).is_empty(), "{key}");
+        }
+    }
+
+    #[test]
+    fn every_rate_has_its_own_label() {
+        let labels: Vec<_> = Rate::ALL.map(rate_label).into();
+        assert_eq!(labels[1..], ["30 Hz", "60 Hz", "120 Hz"]);
+        assert_eq!(labels[0], t!("studio.rate_auto"));
+    }
+
     #[test]
     fn razer_lengths_belong_to_identified_argb_controllers_only() {
         const RAZER: crate::Integration = crate::Integration {

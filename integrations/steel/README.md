@@ -201,8 +201,7 @@ Closing the engine restores per-app volumes, the base station screen and keyboar
 
 ## Known limitations
 
-- If the app closes suddenly, the cause is written to `steelngine.awaria.txt` or
-  `steelngine-engine.awaria.txt` next to it.
+- If the engine closes suddenly, the cause is written to `crash-steelngine.txt` or `crash-audiongine.txt` in `%LOCALAPPDATA%\NGineHub\reports`. It is also part of the [problem report](../../docs/diagnostics.md).
 - The engine draws lighting effects live, so upon closing, the devices return to effects
   from their own memory. The mouse only does this after being reconnected.
 - Open **Macros → SteelNGine** in the hub to edit software macros. The running SteelNGine engine handles the configured key or mouse button with the selected Ctrl, Alt and Shift modifiers. Mouse triggers keep their normal action. Use **Audio → Shortcuts** for mixer and microphone controls.

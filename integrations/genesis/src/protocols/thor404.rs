@@ -200,16 +200,34 @@ fn game_mode_packets(settings: &Settings) -> Vec<Packet> {
     ]
 }
 
+/// Polecenia, których potwierdzenie sprawdza też program, z którego pochodzi
+/// opis. Jak wygląda odpowiedź na pozostałe i na dane, nie wiadomo.
+const CONFIRMED: [Command; 2] = [Command::Boundary, Command::GameModeStart];
+
+/// Dane nigdy nie są równe całemu poleceniu, nawet gdy zaczynają się tak samo.
+fn needs_confirmation(packet: &Packet) -> bool {
+    CONFIRMED.iter().any(|command| command.packet(0) == *packet)
+}
+
 /// Bez potwierdzenia pierwszego polecenia niczego nie zmieniamy. Rozpoczęty
 /// zapis kończymy zawsze, bo klawiatura czeka na zapowiedzianą liczbę pakietów.
+/// Dopiero wtedy zgłaszamy odmowę, która przyszła w środku albo na końcu.
 fn send(port: &mut dyn Port, packets: &[Packet]) -> Result<(), Error> {
+    let mut refused = false;
     for (index, packet) in packets.iter().enumerate() {
         port.send_feature(&[&[REPORT], packet.as_slice()].concat())?;
         port.pause(REPLY_DELAY);
         let reply = port.feature(REPORT, DATA_SIZE + 1);
-        if index == 0 && !is_accepted(&reply?, packet) {
-            return Err(Error::UnexpectedReply);
+        if index == 0 {
+            if !is_accepted(&reply?, packet) {
+                return Err(Error::UnexpectedReply);
+            }
+        } else if needs_confirmation(packet) {
+            refused |= !reply.is_ok_and(|reply| is_accepted(&reply, packet));
         }
+    }
+    if refused {
+        return Err(Error::NotConfirmed);
     }
     Ok(())
 }
@@ -263,6 +281,8 @@ mod tests {
     struct FakeKeyboard {
         sent: Vec<Packet>,
         silent: bool,
+        /// Numer pakietu, którego klawiatura nie przyjmuje.
+        refuses: Option<usize>,
     }
 
     impl Port for FakeKeyboard {
@@ -276,7 +296,7 @@ mod tests {
             let mut reply = vec![0; length];
             if !self.silent {
                 reply[1..3].copy_from_slice(&self.sent.last().unwrap()[..2]);
-                reply[4] = 1;
+                reply[4] = u8::from(self.refuses != Some(self.sent.len() - 1));
             }
             Ok(reply)
         }
@@ -358,6 +378,37 @@ mod tests {
         let result = save(&Thor404, &mut keyboard, &[change]);
         assert_eq!(result.unwrap_err(), Error::UnexpectedReply);
         assert_eq!(keyboard.sent.len(), 1);
+    }
+
+    #[test]
+    fn a_refusal_after_the_first_packet_is_reported_once_everything_is_sent() {
+        let lighting = [(Setting::Brightness, Value::Number(2))];
+        let game_mode = [(Setting::GameMode, Value::Toggle(true))];
+        for (changes, refused, count) in [(lighting, 21, 23), (game_mode, 1, 6), (game_mode, 5, 6)]
+        {
+            let mut keyboard = FakeKeyboard {
+                refuses: Some(refused),
+                ..Default::default()
+            };
+            let result = save(&Thor404, &mut keyboard, &changes);
+            assert_eq!(result.unwrap_err(), Error::NotConfirmed);
+            assert_eq!(keyboard.sent.len(), count);
+        }
+    }
+
+    /// Efekt 4 z czerwienią równą 2 zaczyna się jak polecenie zamykające zapis.
+    #[test]
+    fn data_that_looks_like_a_command_is_not_expected_to_be_confirmed() {
+        let mut keyboard = FakeKeyboard {
+            refuses: Some(20),
+            ..Default::default()
+        };
+        let changes = [
+            (Setting::Effect, Value::Number(0x04)),
+            (Setting::Colour(1), Value::Colour(Rgb(2, 0, 0))),
+        ];
+        save(&Thor404, &mut keyboard, &changes).unwrap();
+        assert_eq!(keyboard.sent[20][..2], [COMMAND, Command::Boundary as u8]);
     }
 
     #[test]

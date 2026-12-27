@@ -16,8 +16,10 @@ use crate::{
     net,
 };
 
-/// Norma każe powtarzać nieruchomą klatkę co 800–1000 ms.
-pub const RHYTHM: Rhythm = Rhythm::new(33, 800);
+/// Pełny wszechświat DMX512 trwa 22,7 ms, czyli najwyżej 44 klatki na sekundę,
+/// a sACN nie może nadawać szybciej. Nieruchomą klatkę norma każe powtarzać co
+/// 800–1000 ms.
+pub const RHYTHM: Rhythm = Rhythm::new(25, 800);
 const PORT: u16 = 5568;
 const SLOTS: u16 = 512;
 const LAST_UNIVERSE: u16 = 63_999;

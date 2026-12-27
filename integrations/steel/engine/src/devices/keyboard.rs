@@ -84,7 +84,7 @@ fn serve(opened: &Opened, model: &Model, commands: &Receiver<Command>) -> HidRes
                         }
                     }
                 } else {
-                    device.get_product_string()?;
+                    device.get_device_info()?;
                 }
                 continue;
             }
@@ -117,7 +117,10 @@ fn serve(opened: &Opened, model: &Model, commands: &Receiver<Command>) -> HidRes
             let returned = model.release_screen().filter(|_| !drawing);
             match returned {
                 Some(packet) => line.send(&packet)?,
-                None => line.send_all(&model.screen(|x, y| bitmap.get(x, y)))?,
+                None => {
+                    let _frame = ngine_core::trace::streaming();
+                    line.send_all(&model.screen(|x, y| bitmap.get(x, y)))?;
+                }
             }
         }
         if (release || quit) && shown.clear() {

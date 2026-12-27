@@ -1,13 +1,18 @@
 //! Urządzenia, z którymi program rozmawia sam. Każde ma własny wątek, więc
 //! zawieszone nie zatrzymuje pozostałych.
 use super::{
-    Job, OpenLights, Status,
-    lamp::{IDLE, Lamp, Painter, Retry},
+    OpenLights, Order, Status,
+    lamp::{Lamp, Painter, Retry},
 };
-use ngine_core::{device::Error, layout::Element, lights};
+use ngine_core::{
+    device::Error,
+    hid::lent,
+    layout::Element,
+    lights::{self, watch},
+    pacing::Alarm,
+};
 use std::{
     sync::{Arc, Mutex, Weak},
-    thread,
     time::{Duration, Instant},
 };
 
@@ -41,11 +46,12 @@ impl Port {
     }
 }
 
-pub(super) fn run(port: &Port, handle: &Weak<Mutex<Job>>, mut painter: Painter) {
+pub(super) fn run(port: &Port, handle: &Weak<Order>, alarm: &Alarm, mut painter: Painter) {
     let _turn = port
         .turn
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
+    watch::subscribe(alarm);
     let key = Port::key(port.part, &port.instance);
     let mut retry = Retry::default();
     let mut lamp: Option<Lamp> = None;
@@ -53,22 +59,35 @@ pub(super) fn run(port: &Port, handle: &Weak<Mutex<Job>>, mut painter: Painter) 
     while let Some(state) = handle.upgrade() {
         let job = state.lock().unwrap().clone();
         drop(state);
+        let now = painter.wake(&job);
         let on_desk = job.targets.includes(port.part, Some(&port.instance));
-        let wanted = on_desk || painter.look(&key).is_ours();
-        let now = Instant::now();
+        let wanted = on_desk || painter.is_ours(&key);
         if !debt.is_payable(wanted, now) && !wanted {
             lamp = None;
-            thread::sleep(IDLE);
+            alarm.wait(painter.rest());
+            continue;
+        }
+        if lent::is_leaving(&port.instance) {
+            // Zamknięty uchwyt nie przeszkadza programowi producenta.
+            if let Some(mut open) = lamp.take() {
+                open.stand_by(now);
+                debt.owed = open.is_owed();
+            }
+            retry.stand_by(now);
+            alarm.wait(retry.until(painter.rest()));
             continue;
         }
         if lamp.is_none() && retry.due(now) {
             match port.lamp() {
                 Ok(opened) => lamp = Some(opened.owing(debt.owed)),
-                Err(error) => retry.failed(now, error),
+                Err(error) => {
+                    painter.fault(&key, port.part, error);
+                    retry.failed(now, error);
+                }
             }
         }
-        let (status, pause) = match &mut lamp {
-            None => (Status::Failed, IDLE),
+        let (status, until) = match &mut lamp {
+            None => (Status::Failed, retry.until(painter.rest())),
             Some(open) => {
                 let result = painter.paint(std::slice::from_mut(open), &job);
                 debt.owed = open.is_owed();
@@ -76,18 +95,19 @@ pub(super) fn run(port: &Port, handle: &Weak<Mutex<Job>>, mut painter: Painter) 
                     // Po ponownym podłączeniu uchwyt jest nieważny.
                     retry.failed(Instant::now(), error);
                     lamp = None;
+                    (result.status(), retry.until(painter.rest()))
                 } else {
                     retry = Retry::default();
-                    if !wanted {
+                    if !wanted && !debt.owed {
                         // Zamknięty uchwyt pozwala działać programowi producenta.
                         lamp = None;
                     }
+                    (result.status(), result.until)
                 }
-                (result.status(), result.pause)
             }
         };
         super::report(handle, &job, status);
-        thread::sleep(pause);
+        alarm.wait(until);
     }
     if lamp.is_none() && debt.owed {
         lamp = port.lamp().ok().map(|lamp| lamp.owing(true));
@@ -123,15 +143,21 @@ impl Debt {
 #[cfg(test)]
 mod tests {
     use super::super::{
-        DirectLights, Targets,
-        lamp::tests::{Call, Fake, look},
+        DirectLights, State, Targets, job_for,
+        lamp::{
+            IDLE,
+            tests::{Call, Fake, look},
+        },
     };
     use super::*;
     use ngine_core::{
         config::{Effect, Rgb},
         lights::{Look, Shape},
     };
-    use std::sync::LazyLock;
+    use std::{
+        sync::{LazyLock, atomic},
+        thread,
+    };
 
     static DEVICE: LazyLock<Fake> = LazyLock::new(Fake::default);
 
@@ -152,12 +178,10 @@ mod tests {
         }
     }
 
-    fn job() -> Arc<Mutex<Job>> {
-        Arc::new(Mutex::new(Job {
-            status: Status::Starting,
-            targets: Targets::default(),
-            revision: 0,
-        }))
+    fn job() -> (Alarm, State) {
+        let alarm = Alarm::default();
+        let state = job_for(&alarm, Targets::default());
+        (alarm, state)
     }
 
     fn until(done: impl Fn() -> bool) {
@@ -172,11 +196,11 @@ mod tests {
 
     #[test]
     fn a_device_nobody_wants_to_light_is_never_opened() {
-        let state = job();
+        let (alarm, state) = job();
         let handle = Arc::downgrade(&state);
         let port = port(Element::Mouse, "idle", |_| panic!("opened"));
         let worker = thread::spawn(move || {
-            run(&port, &handle, Painter::with(|_| Look::default()));
+            run(&port, &handle, &alarm, Painter::with(|_| Look::default()));
         });
         thread::sleep(Duration::from_millis(40));
         drop(state);
@@ -184,13 +208,41 @@ mod tests {
     }
 
     #[test]
+    fn an_unused_light_sleeps_and_still_notices_a_change_at_once() {
+        let (alarm, state) = job();
+        let handle = Arc::downgrade(&state);
+        let port = port(Element::Mouse, "resting", |_| panic!("opened"));
+        let looked = Arc::new(atomic::AtomicUsize::new(0));
+        let count = looked.clone();
+        let worker = thread::spawn(move || {
+            let painter = Painter::with(move |_| {
+                count.fetch_add(1, atomic::Ordering::SeqCst);
+                Look::default()
+            });
+            run(&port, &handle, &alarm, painter);
+        });
+        let looked = || looked.load(atomic::Ordering::SeqCst);
+        // Tuż po starcie zapis mógł się jeszcze zmieniać.
+        thread::sleep(Duration::from_millis(1700));
+        let before = looked();
+        assert!(before > 0);
+        // Inne testy też zapisują ustawienia, więc spokój sprawdzamy z zapasem.
+        watch::changed();
+        until(|| looked() > before);
+        let start = Instant::now();
+        drop(state);
+        worker.join().unwrap();
+        assert!(start.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
     fn the_own_look_is_sent_and_quitting_gives_the_lights_back() {
-        let state = job();
+        let (alarm, state) = job();
         let handle = Arc::downgrade(&state);
         let port = port(Element::Mouse, "one", open);
         let worker = thread::spawn(move || {
             let painter = Painter::with(|_| look(Effect::Solid, Rgb(3, 4, 5)));
-            run(&port, &handle, painter);
+            run(&port, &handle, &alarm, painter);
         });
         let calls = || DEVICE.calls.lock().unwrap().clone();
         until(|| !calls().is_empty());
@@ -214,7 +266,7 @@ mod tests {
                 output: Box::new(DEVICE.clone()),
             })
         }
-        let state = job();
+        let (alarm, state) = job();
         let handle = Arc::downgrade(&state);
         let port = port(Element::Mouse, "owed", open);
         let ours = Arc::new(Mutex::new(true));
@@ -224,12 +276,13 @@ mod tests {
                 true => look(Effect::Solid, Rgb(3, 4, 5)),
                 false => Look::default(),
             });
-            run(&port, &handle, painter);
+            run(&port, &handle, &alarm, painter);
         });
         let calls = || DEVICE.calls.lock().unwrap().clone();
         until(|| !calls().is_empty());
         *DEVICE.broken.lock().unwrap() = Some(Error::Unavailable);
         *ours.lock().unwrap() = false;
+        watch::changed();
         // Dwa obroty pętli: nieudane oddanie i zamknięty uchwyt.
         thread::sleep(IDLE * 3);
         assert_eq!(calls().len(), 1);

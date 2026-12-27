@@ -51,6 +51,32 @@ impl Levels {
         shown
     }
 
+    /// Przenosi na tabelę z myszy tylko zmiany użytkownika. Poziom przełącza
+    /// też przycisk, więc strona mogła już pokazywać stary.
+    pub fn change(&mut self, changed: &[Setting], after: &Settings) -> Option<()> {
+        for &setting in changed {
+            let number = after.number(setting);
+            let place = |number: u8| usize::from(number).checked_sub(1);
+            match setting {
+                Setting::ActiveDpiStage => {
+                    self.active = number?.checked_sub(1)?.try_into().ok()?;
+                }
+                Setting::DpiStageCount => self.mask = number?.try_into().ok()?,
+                Setting::DpiStage(level) => {
+                    self.levels.get_mut(place(level)?)?.dpi = number?.try_into().ok()?;
+                }
+                Setting::DpiStageColour(level) => {
+                    self.levels.get_mut(place(level)?)?.colour = after.colour(setting)?;
+                }
+                _ => {}
+            }
+        }
+        if affected(changed) {
+            self.active = enabled(self.active, self.mask)?;
+        }
+        Some(())
+    }
+
     pub fn chosen(settings: &Settings) -> Option<Self> {
         let mut levels = [Level::default(); COUNT];
         for (number, level) in (1..).zip(&mut levels) {

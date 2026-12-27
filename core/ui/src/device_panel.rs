@@ -3,14 +3,14 @@
 
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::{AnyElement, AnyView, App, Context, Entity, IntoElement, Render, Window, prelude::*};
 use ngine_core::{
-    device::{Connection, Error, Origin, Setting, Settings, Topic, Value},
+    device::{Connection, Error, Origin, Setting, Settings, Topic, Value, history::History},
     fans::{self, FanControl},
     lights::Shape,
-    t,
+    t, trace,
 };
 
 use crate::{
@@ -28,10 +28,12 @@ mod cache;
 mod digital;
 mod graphs;
 mod light;
+mod restore;
 mod view;
 
 pub(crate) use cache::cached_profiles;
 use light::Light;
+use restore::{Earlier, Rescue, Talk};
 use view::Target;
 
 /// Tak szybko odświeża się ruch na rysunku, a tak wolno nieruchomy obraz.
@@ -216,6 +218,7 @@ pub fn mount_from(
             instance,
             detected: Vec::new(),
             panels: Vec::new(),
+            away: Vec::new(),
             current: 0,
             editors: editors.into(),
             editor: 0,
@@ -257,6 +260,8 @@ struct Page {
     instance: Option<String>,
     detected: Vec<crate::DetectedDevice>,
     panels: Vec<Entity<Panel>>,
+    /// Odłączone urządzenia z niedokończonym zapisem.
+    away: Vec<Place>,
     current: usize,
     editors: Rc<[Editor]>,
     /// Zakładka edytora, gdy żadne urządzenie nie jest podłączone.
@@ -278,6 +283,10 @@ impl Page {
     }
 
     fn scanned(&mut self, cx: &mut Context<Self>) {
+        // Szybka wymiana w tym samym porcie nie zmienia listy.
+        for panel in &self.panels {
+            panel.update(cx, |panel, _| panel.doubt_rescue());
+        }
         let inventory = cx.global::<crate::Inventory>();
         if !inventory.scanned || inventory.scanning {
             return;
@@ -308,9 +317,10 @@ impl Page {
             .panels
             .iter()
             .map(|panel| panel.read(cx).place())
+            .chain(std::mem::take(&mut self.away))
             .collect();
         let current = places.get(self.current).map(|place| place.key.clone());
-        self.panels = devices
+        let panels: Vec<_> = devices
             .into_iter()
             .filter(|device| device.matches(self.kind, self.instance.as_deref()))
             .map(|device| {
@@ -318,8 +328,7 @@ impl Page {
                 let old = places.iter().position(|place| place.key == key);
                 // Odczyt w tle (np. po podłączeniu drugiej myszy) nie może
                 // wyrzucić niezapisanych zmian ani przerwać trwającego zapisu.
-                if let Some(index) = old {
-                    let entity = &self.panels[index];
+                if let Some(entity) = old.and_then(|index| self.panels.get(index)) {
                     let panel = entity.read(cx);
                     if ((passive
                         && panel.device.lights == device.lights
@@ -375,6 +384,12 @@ impl Page {
                 })
             })
             .collect();
+        let present: Vec<_> = panels
+            .iter()
+            .map(|panel| panel.read(cx).light.key.clone())
+            .collect();
+        self.away = absent(places, &present);
+        self.panels = panels;
         self.current = self
             .panels
             .iter()
@@ -558,6 +573,71 @@ struct Draft {
     stored: Rc<Settings>,
     edited: Settings,
     just_saved: bool,
+    /// Po powrocie do wcześniejszych ustawień: ilu wartości nie dało się użyć.
+    restored: Option<usize>,
+    /// Wczytana oferta powrotu. Bez odczytu z urządzenia `stored` to wtedy
+    /// tylko domysł, co mogło do niego dotrzeć.
+    guessed: bool,
+}
+
+/// Co strona zleca urządzeniu. Wynik trafia do dziennika.
+#[derive(Debug, PartialEq)]
+enum Task {
+    Read,
+    /// Zmienione ustawienia.
+    Save(String),
+    Reset,
+    /// Powrót do ustawień sprzed nieudanego zapisu.
+    Restore,
+    Profile(u8),
+}
+
+impl Task {
+    /// `046D:C08B#1 save ok in 30 ms: DpiStage(1) Number(800) -> Number(1600)`.
+    /// Adres to jeszcze klucz egzemplarza, a numer podstawia dopiero raport.
+    fn note(&self, address: &str, error: Option<Error>, took: Duration) {
+        let took = took.as_millis();
+        let (name, details) = match self {
+            Self::Read => ("read".into(), ""),
+            Self::Save(changes) => ("save".into(), changes.as_str()),
+            Self::Reset => ("factory reset".into(), ""),
+            Self::Restore => ("restore".into(), ""),
+            Self::Profile(number) => (format!("profile {number}"), ""),
+        };
+        let details = match details {
+            "" => String::new(),
+            details => format!(": {details}"),
+        };
+        match error {
+            None => trace::note(
+                "device",
+                format_args!("{address} {name} ok in {took} ms{details}"),
+            ),
+            Some(error) => trace::error(
+                "device",
+                format_args!("{address} {name} failed in {took} ms with {error:?}{details}"),
+            ),
+        }
+    }
+}
+
+/// Zmiany układu całej klawiatury nie zmieściłyby się w jednym zdarzeniu.
+const LISTED_CHANGES: usize = 12;
+
+fn changes(before: &Settings, after: &Settings) -> String {
+    let changed = after.changed_from(before);
+    let mut parts: Vec<_> = changed
+        .iter()
+        .take(LISTED_CHANGES)
+        .map(|&setting| {
+            let (old, new) = (before.noted(setting), after.noted(setting));
+            format!("{setting:?} {old} -> {new}")
+        })
+        .collect();
+    if changed.len() > LISTED_CHANGES {
+        parts.push(format!("{} more", changed.len() - LISTED_CHANGES));
+    }
+    parts.join(", ")
 }
 
 /// Zakładka strony. Edytory marki mają numer z listy integracji.
@@ -573,6 +653,13 @@ struct Place {
     key: String,
     tab: Option<Tab>,
     picked: Option<Target>,
+    rescue: Option<Rescue>,
+}
+
+/// Po odłączeniu urządzenia zostaje tylko to, czego nie da się odczytać ponownie.
+fn absent(places: Vec<Place>, present: &[String]) -> Vec<Place> {
+    let lost = |place: &Place| place.rescue.is_some() && !present.contains(&place.key);
+    places.into_iter().filter(lost).collect()
 }
 
 struct Panel {
@@ -585,7 +672,13 @@ struct Panel {
     preview: Option<Rc<Settings>>,
     /// Kopia robocza istnieje tylko po udanym odczycie.
     draft: Option<Draft>,
+    /// Ustawienia sprzed poprzednich zapisów, od najnowszych.
+    earlier: Vec<Earlier>,
     failure: Option<Error>,
+    /// Zapis, po którym urządzenie mogło zostać zmienione tylko częściowo.
+    rescue: Option<Rescue>,
+    /// Od początku rozmowy urządzenie mogło zostać wymienione.
+    rescanned: bool,
     busy: bool,
     tab: Option<Tab>,
     editors: Rc<[Editor]>,
@@ -647,7 +740,10 @@ impl Panel {
             artwork,
             device,
             draft: None,
+            earlier: Vec::new(),
             failure: None,
+            rescue: place.as_ref().and_then(|place| place.rescue.clone()),
+            rescanned: false,
             busy: false,
             tab: place.as_ref().and_then(|place| place.tab).or(last),
             editors,
@@ -681,6 +777,12 @@ impl Panel {
             key: self.light.key.clone(),
             tab: self.tab,
             picked: self.picked,
+            // Bez identyfikatora egzemplarza nie wiadomo, czy wróciło to samo urządzenie.
+            rescue: self
+                .rescue
+                .clone()
+                .filter(|_| !self.device.instance.trim().is_empty())
+                .map(Rescue::returned),
         }
     }
 
@@ -738,23 +840,92 @@ impl Panel {
     }
 
     fn read(&mut self, cx: &mut Context<Self>) {
-        self.talk(false, cx, |connection| connection.read());
+        self.talk(Task::Read, None, cx, |connection| connection.read());
     }
 
     fn save(&mut self, cx: &mut Context<Self>) {
-        let Some(draft) = &self.draft else {
+        let Some(draft) = self.draft.as_ref().filter(|_| !self.busy) else {
             return;
         };
         let (before, after) = ((*draft.stored).clone(), draft.edited.clone());
-        self.talk(true, cx, move |connection| {
-            connection.write(&before, &after)
+        let task = Task::Save(changes(&before, &after));
+        // Bez odczytu nie wiadomo, co zmieniła poprzednia nieudana próba, a po
+        // wczytaniu oferty liczy się stan sprzed niej.
+        let together = draft.guessed || before.origin != Origin::Device;
+        let name = &self.device.name;
+        let older = self.rescue.as_ref();
+        let older = older.filter(|older| together && older.save.fits(name, &before));
+        let attempt = Rescue::new(name, &before, &after, older);
+        let history = self.history();
+        self.talk(task, attempt.clone(), cx, move |connection| {
+            let (history, attempt) = (history.as_ref(), attempt.as_ref());
+            let attempt = attempt.map(|rescue| &*rescue.save);
+            restore::save(connection, history, &before, &after, attempt)
         });
     }
 
+    fn doubt_rescue(&mut self) {
+        self.rescue = self.rescue.take().map(Rescue::returned);
+        self.rescanned = true;
+    }
+
+    fn history(&self) -> Option<History> {
+        History::open(self.light.element, &self.device.instance)
+    }
+
+    fn restore_previous(&mut self, cx: &mut Context<Self>) {
+        let Some(rescue) = self.rescue.clone() else {
+            return;
+        };
+        let (name, history) = (self.device.name.clone(), self.history());
+        self.talk(Task::Restore, None, cx, move |connection| {
+            restore::bring_back(&rescue.save, &name, connection, history.as_ref())
+        });
+    }
+
+    /// Gdy nie wiadomo, czy to ten sam egzemplarz, użytkownik najpierw widzi
+    /// zmiany, a potem sam je zapisuje.
+    fn load_rescue(&mut self, _: &mut Context<Self>) {
+        let (Some(draft), Some(rescue), Some(connection)) =
+            (&mut self.draft, &self.rescue, &self.device.connection)
+        else {
+            return;
+        };
+        if self.busy {
+            return;
+        }
+        let connection = connection.as_ref();
+        let from = rescue.save.possible(&draft.stored, connection);
+        let wanted = rescue.save.point.apply(&from, connection);
+        *draft = Draft {
+            stored: Rc::new(from),
+            restored: Some(rescue.save.point.missing_in(&wanted)),
+            edited: wanted,
+            just_saved: false,
+            guessed: true,
+        };
+    }
+
+    /// Wczytane wartości czekają na zapis jak każda inna zmiana, więc widać
+    /// je, zanim trafią do urządzenia.
+    fn load_earlier(&mut self, index: usize) {
+        if self.busy {
+            return;
+        }
+        if let (Some(draft), Some(earlier)) = (&mut self.draft, self.earlier.get(index)) {
+            draft.edited = earlier.wanted.clone();
+            draft.just_saved = false;
+            draft.restored = Some(earlier.skipped);
+            draft.guessed = false;
+        }
+    }
+
     /// Transmisja HID może trwać długo, więc nigdy nie blokuje okna.
+    /// `attempt` pozwala cofnąć ten zapis, gdyby się nie dokończył.
     fn talk(
         &mut self,
-        saving: bool,
+        task: Task,
+        attempt: Option<Rescue>,
         cx: &mut Context<Self>,
         request: impl FnOnce(&dyn Connection) -> Result<Settings, Error> + Send + 'static,
     ) {
@@ -765,27 +936,69 @@ impl Panel {
             return;
         }
         self.busy = true;
+        self.rescanned = false;
         self.failure = None;
         self.confirming_reset = false;
         self.controls.menu = None;
         self.controls.dragging = None;
         let cache = self.cache.clone();
         let request_id = cache.begin();
+        let saving = matches!(task, Task::Save(_) | Task::Reset | Task::Restore);
+        // Odłączenie w trakcie zapisu zamyka panel, więc oferta czeka już teraz.
+        let older = match task {
+            Task::Save(_) | Task::Reset => std::mem::replace(&mut self.rescue, attempt),
+            _ => None,
+        };
+        let restored = self.rescue.clone().filter(|_| task == Task::Restore);
+        let mut talk = Talk {
+            task,
+            name: self.device.name.clone(),
+            history: self.history(),
+            rescue: self.rescue.clone(),
+            older,
+        };
+        let address = crate::report::address(&self.device.instance, self.device.kind).to_owned();
+        let instance = self.device.instance.clone();
         cx.spawn(async move |panel, cx| {
-            let result = cx
-                .background_spawn(async move { request(connection.as_ref()) })
-                .await
-                .map(Rc::new);
+            let (result, rescue, earlier) = cx
+                .background_spawn(async move {
+                    // Klatki świateł i nagrywanie czekają, aż skończy się
+                    // rozmowa o ustawieniach.
+                    let request = |device: &dyn Connection| {
+                        let _alone = ngine_core::device::exclusive(&instance)?;
+                        request(device)
+                    };
+                    let start = Instant::now();
+                    let result = talk.run(connection.as_ref(), request);
+                    let error = result.as_ref().err().copied();
+                    talk.task.note(&address, error, start.elapsed());
+                    let earlier = match (&result, talk.history) {
+                        (Ok(now), Some(history)) => {
+                            restore::earlier(&history.points(), now, connection.as_ref())
+                        }
+                        _ => Vec::new(),
+                    };
+                    (result, talk.rescue, earlier)
+                })
+                .await;
+            let result = result.map(Rc::new);
             cache.finish(request_id, result.as_ref().ok().cloned());
             let _ = panel.update(cx, |panel, cx| {
                 panel.busy = false;
                 panel.preview = None;
+                panel.earlier = earlier;
+                panel.rescue = rescue;
+                if panel.rescanned {
+                    panel.doubt_rescue();
+                }
                 match result {
                     Ok(stored) => {
                         panel.draft = Some(Draft {
                             edited: (*stored).clone(),
-                            stored,
                             just_saved: saving,
+                            restored: restored.map(|rescue| rescue.save.point.missing_in(&stored)),
+                            guessed: false,
+                            stored,
                         });
                     }
                     Err(error) => {
@@ -815,22 +1028,38 @@ impl Panel {
         }
     }
 
-    /// Pierwsze kliknięcie tylko pyta, bo utraconych ustawień nie da się cofnąć.
+    /// Pierwsze kliknięcie tylko pyta. Punkt przywracania obejmuje to, co widać
+    /// na stronie, a urządzenie może skasować więcej.
     fn restore_factory(&mut self, cx: &mut Context<Self>) {
-        if self.busy || self.draft.is_none() {
+        let Some(draft) = self.draft.as_ref().filter(|_| !self.busy) else {
             return;
-        }
+        };
         if self.confirming_reset {
-            self.talk(true, cx, |connection| connection.restore_factory());
+            let before = (*draft.stored).clone();
+            // Bez odczytu nie wiadomo, co z ustawień zostało po przerwanym powrocie
+            // do fabrycznych, więc nie ma czego porównać z punktem.
+            let attempt = Rescue::new(&self.device.name, &before, &before, None)
+                .filter(|_| before.origin == Origin::Device);
+            let history = self.history();
+            self.talk(Task::Reset, attempt.clone(), cx, move |connection| {
+                let attempt = attempt.as_ref().map(|rescue| &*rescue.save);
+                restore::reset(connection, history.as_ref(), &before, attempt)
+            });
         } else {
             self.confirming_reset = true;
         }
     }
 
-    fn undo(&mut self) {
-        if let Some(draft) = &mut self.draft {
-            draft.edited = (*draft.stored).clone();
+    fn undo(&mut self, cx: &mut Context<Self>) {
+        let Some(draft) = &mut self.draft else {
+            return;
+        };
+        if draft.guessed && draft.stored.origin != Origin::Device {
+            return self.read(cx);
         }
+        draft.edited = (*draft.stored).clone();
+        draft.restored = None;
+        draft.guessed = false;
     }
 
     fn stored(&self) -> Option<&Settings> {

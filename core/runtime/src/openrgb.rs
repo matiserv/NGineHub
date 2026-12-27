@@ -197,11 +197,11 @@ impl Session {
         }
         {
             let path = package::executable().map_err(|why| {
-                eprintln!("OpenRGB: {why}");
+                crate::trace::error("openrgb", format_args!("package: {why}"));
                 StartError::Package
             })?;
             let (endpoint, server) = managed::start(&path, Some(family), false).map_err(|why| {
-                eprintln!("OpenRGB: {why}");
+                crate::trace::error("openrgb", format_args!("server for {family:?}: {why}"));
                 StartError::Server
             })?;
             if matches!(
@@ -211,15 +211,15 @@ impl Session {
                 if family == Family::Gigabyte
                     && let Err(why) = digital::scan_gen2(endpoint)
                 {
-                    eprintln!("OpenRGB Gen2: {why}");
+                    crate::trace::error("openrgb", format_args!("Gen2 scan: {why}"));
                 }
                 #[cfg(windows)]
                 zones::restore_private_sizes(endpoint).map_err(|why| {
-                    eprintln!("OpenRGB ARGB: {why}");
+                    crate::trace::error("openrgb", format_args!("zone sizes: {why}"));
                     StartError::Server
                 })?;
                 if let Err(why) = digital::restore(endpoint) {
-                    eprintln!("OpenRGB Digital LED: {why}");
+                    crate::trace::error("openrgb", format_args!("Digital LED: {why}"));
                 }
             }
             Ok(Self {

@@ -1,5 +1,5 @@
-//! AimNGine: myszy Lamzu, Pulsar i Endgame Gear. Ustawienia trafiają do
-//! pamięci urządzenia.
+//! AimNGine: myszy Lamzu, Pulsar, Endgame Gear, Glorious, VXE i Zaopin.
+//! Ustawienia trafiają do pamięci urządzenia.
 
 mod catalog;
 mod protocols;
@@ -21,15 +21,17 @@ use ngine_ui::{
 };
 use protocols::{
     Family,
-    battery::{Endgame4k, Pro, Sonix},
+    battery::{Endgame4k, Pro},
     endgame::Endgame,
+    glorious,
     lamzu::Lamzu,
+    sonix::Sonix,
 };
 
 pub const INTEGRATION: Integration = Integration {
     id: "aim",
     name: "AimNGine",
-    vendor: "Lamzu, Pulsar, Endgame Gear",
+    vendor: "Lamzu, Pulsar, Endgame Gear, Glorious, VXE, Zaopin",
     icon: Icon::Mouse,
     accent: 0xb6e35a,
     description: || t!("aim.summary"),
@@ -118,22 +120,30 @@ impl<'a> Recognised<'a> {
     }
 
     fn connect(&self) -> Option<Arc<dyn Connection>> {
-        let usb = self.device.usb.clone();
-        let cable = self.model.link == Link::Cable;
         Some(match self.model.protocol {
             Protocol::Compx(models, layout) => {
-                let UsbInstance { vid, pid, id } = usb;
+                let UsbInstance { vid, pid, id } = self.device.usb.clone();
                 Arc::new(CompxMouse::new(models, vid, pid, id).with_layout(*layout))
             }
             Protocol::Lamzu(lowest, highest, highest_dpi) => {
                 let rates = (lowest, highest);
-                connection(Lamzu { rates, highest_dpi }, usb)
+                self.connection(Lamzu { rates, highest_dpi })
             }
-            Protocol::Endgame(sensor) => connection(Endgame(sensor), usb),
-            Protocol::SonixBattery => connection(Sonix { cable }, usb),
-            Protocol::ProBattery => connection(Pro, usb),
-            Protocol::Endgame4kBattery => connection(Endgame4k, usb),
+            Protocol::Endgame(sensor) => self.connection(Endgame(sensor)),
+            Protocol::Sonix(link, highest_rate) => self.connection(Sonix { link, highest_rate }),
+            Protocol::ProBattery => self.connection(Pro),
+            Protocol::Endgame4kBattery => self.connection(Endgame4k),
+            Protocol::Glorious(firmware) => self.connection(glorious::Wired { firmware }),
+            Protocol::GloriousBattery => self.connection(glorious::Wireless),
             Protocol::RecognisedOnly => return None,
+        })
+    }
+
+    fn connection<F: Family>(&self, family: F) -> Arc<dyn Connection> {
+        Arc::new(protocols::Device {
+            family,
+            usb: self.device.usb.clone(),
+            is_shared: self.model.is_shared_receiver(),
         })
     }
 
@@ -156,10 +166,6 @@ impl<'a> Recognised<'a> {
             connection: self.connect(),
         }
     }
-}
-
-fn connection<F: Family>(family: F, usb: UsbInstance) -> Arc<dyn Connection> {
-    Arc::new(protocols::Device { family, usb })
 }
 
 fn connected() -> Vec<Device> {
@@ -270,5 +276,37 @@ mod tests {
                 assert!(seen.insert(mid), "{} {mid:02x}", model.name);
             }
         }
+    }
+
+    #[test]
+    fn a_shared_receiver_is_known_by_its_mouse_or_not_at_all() {
+        use ngine_core::device::{Identity, Origin, Settings, Storage};
+        let shared = catalog::MODELS
+            .iter()
+            .filter(|model| model.is_shared_receiver());
+        let mut silent = Vec::new();
+        for model in shared {
+            match model.protocol {
+                Protocol::Compx(_, layout) => assert!(layout.greeting, "{}", model.name),
+                Protocol::Sonix(protocols::sonix::Link::SharedReceiver(_), _) => {}
+                // Podaje tylko baterię, więc niczego nie zapisujemy.
+                Protocol::Endgame4kBattery => {}
+                _ => silent.push(model.name),
+            }
+        }
+        assert_eq!(silent, ["Lamzu Maya M, Thorn V2"]);
+
+        let device = |is_shared| protocols::Device {
+            family: Pro,
+            usb: usb(1, 1, "", "a").usb,
+            is_shared,
+        };
+        let settings = Settings::new(Storage::Device, Origin::Device);
+        assert_eq!(device(false).mark(settings.clone()), settings);
+        let marked = device(true).mark(settings.clone());
+        assert_eq!(marked.identity, Identity::Unknown);
+        let mut named = settings;
+        named.identity = Identity::Own("3409".into());
+        assert_eq!(device(true).mark(named.clone()), named);
     }
 }

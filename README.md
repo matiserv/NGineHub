@@ -20,6 +20,7 @@
   <a href="#audio-and-chatmix">Audio</a> ·
   <a href="#sdk">SDK</a> ·
   <a href="https://github.com/matiserv/NGineHub/wiki">Wiki</a> ·
+  <a href="https://discord.gg/j3SacK3XWX">Discord</a> ·
   <a href="https://github.com/matiserv/NGineHub/issues/new/choose">Report a bug</a>
 </p>
 
@@ -27,7 +28,7 @@
 
 <p align="center"><em>Two Rival 5 mice in the preview. With Click ripple enabled, each mouse can start a wave from its own position.</em></p>
 
-| Platform | [NGineHub 0.3.9 downloads](https://github.com/matiserv/NGineHub/releases) |
+| Platform | [NGineHub 0.4.0 downloads](https://github.com/matiserv/NGineHub/releases) |
 | --- | --- |
 | Windows x64 | `NGineHub-Setup-x64.exe` or `NGineHub-portable-x64.zip` · [Device support and hardware tests](checked.md) |
 | Debian 13 x86_64 | `NGineHub-linux-debian13-x64.tar.gz` · [Experimental](#linux) |
@@ -71,7 +72,7 @@ Download the archive for your distribution and `SHA256SUMS.txt`. Check the [syst
 
 ```sh
 tar -xzf NGineHub-linux-debian13-x64.tar.gz
-cd NGineHub-0.3.9-linux-debian13-x64
+cd NGineHub-0.4.0-linux-debian13-x64
 ./nginehub
 ```
 
@@ -85,7 +86,7 @@ The installer creates only the NGineHub shortcut in the Start menu and optionall
 
 **Settings** shows startup options for detected devices with a separate background engine or tray app, plus AudioNGine. If you unplug a device, its enabled startup entry remains visible so you can switch it off. Other integrations run inside the Hub.
 
-**Upgrading to 0.3.9 on Windows**
+**Upgrading from 0.3.8 or older on Windows**
 
 The Logitech G integration is now **LogiNGine**. Use `logingine.exe` for the panel and `logingine-engine.exe` for the engine. The installer migrates an existing startup entry for this installation. Update your custom shortcuts and scripts.
 
@@ -97,7 +98,7 @@ Extract the portable version into a fresh folder. Close the older version, copy 
 | HyperX | HyperNGine | `hyperngine.exe` | [Microphones, headsets, mice, keyboards and mouse pads](docs/review-hyper.md) |
 | Logitech G | LogiNGine | `logingine.exe` | [G502 HERO and G29 tested on Windows](checked.md#logitech) · [Racing wheels, HID++ devices and profiles](docs/review-life.md) |
 | Razer | RazeNGine | `razengine.exe` | [Profiles, bindings and macros](docs/razer-profiles.md) · [DPI, polling rate, game mode and onboard memory](docs/razer-settings.md) · [USB, RGB and LED strips](docs/review-razer.md) |
-| GIGABYTE / AORUS | GigaNGine | `gigangine.exe` | [Motherboards, graphics cards and RGB controllers](docs/review-gigabyte.md) |
+| GIGABYTE / AORUS | GigaNGine | `gigangine.exe` | [B550 AORUS ELITE V2 and RTX 3060 Ti tested on Windows](checked.md#gigabyte) · [Motherboards, graphics cards and RGB controllers](docs/review-gigabyte.md) |
 | Gainward / Palit | GainNGine | `gainngine.exe` | [GPU readings, model labels and lighting](docs/review-gainward.md) |
 | ASUS / ROG / TUF Gaming | AsuNGine | `asungine.exe` | [Mice, keyboards, headsets and PC parts](docs/review-asus.md) |
 | Corsair | CorsNGine | `corsngine.exe` | [Mice, keyboards, headsets and mouse pads](docs/review-corsair.md) |
@@ -110,10 +111,12 @@ Extract the portable version into a fresh folder. Close the older version, copy 
 | Wooting | WootNGine | `wootngine.exe` | [Per-key lighting and profiles](docs/review-wooting.md) |
 | QMK / VIA / Vial | QmkNGine | `qmkngine.exe` | [Lighting and key mapping on open keyboards](docs/review-via.md) |
 | Endorfy / SPC Gear | EndoNGine | `endongine.exe` | [Keyboards and mice](docs/review-endorfy.md) |
-| Lamzu / Pulsar / Endgame Gear | AimNGine | `aimngine.exe` | [Mice with onboard memory](docs/review-aim.md) |
+| Lamzu / Pulsar / Endgame Gear / Glorious / VXE / Zaopin | AimNGine | `aimngine.exe` | [Mice with onboard memory](docs/review-aim.md) |
 | Philips Hue / Govee / Nanoleaf / WLED / E1.31 | LumiNGine | `lumingine.exe` | [Smart lights in your home network](docs/review-network.md) |
 
 Every brand uses the same settings page. **Save to device** writes your settings to the device, so they work on another computer and without NGineHub. If a device cannot store a setting, the button says **Apply** instead. See [which devices work and which still need testing](checked.md).
+
+Before each save and factory reset, NGineHub keeps the settings it last read from the device, up to five sets per device, on this computer. Pick one under **Earlier settings**, check what will change and save it. If a save fails halfway, use **Restore previous settings** in the error message. The offer stays after you reconnect the device or restart NGineHub. NGineHub then cannot be sure that it is the same device, so it asks you to check and only loads the earlier settings for you to review and save. The same applies when a wireless device stopped responding or its receiver does not say which model is behind it. Values the device never reported cannot be restored, and a set belongs to the onboard profile it was read from.
 
 <details>
 <summary><strong>App icons and microphone status in the system tray</strong></summary>
@@ -361,6 +364,7 @@ cargo test --workspace --locked
 python -B -m unittest discover -s sdk/oled
 python -B -m unittest discover -s sdk/game-rgb
 python -B -m unittest discover -s sdk/hub-api
+python -B -m unittest discover -s scripts
 cargo test --workspace --locked --lib python_demo_server -- --ignored
 .\scripts\test-languages.ps1
 cargo build --workspace --release --locked
@@ -382,7 +386,13 @@ The [release workflow](.github/workflows/windows.yml) tests the Windows build an
 
 ## Report a bug
 
-After reproducing the issue, go to **Settings → About → Diagnostic report**. Select **Preview report**, review the details and choose **Copy report**. Open the [GitHub issue form](https://github.com/matiserv/NGineHub/issues/new?template=bug_report.yml), describe the steps and paste the report if you want to share it publicly. Opening the form sends no report.
+1. Repeat the problem, then open **Settings → About → Problem report**. Choose the device and describe what happened.
+2. Read the preview and select **Copy summary**. Paste it into the [report form](https://github.com/matiserv/NGineHub/issues/new?template=app_report.yml).
+3. Select **Save report** and drag the file into the form. It holds the recent conversation with the chosen device, which is often enough to fix the problem.
+
+If the window does not open, run `nginehub.exe --report`. If the app does not start at all, use the [bug form](https://github.com/matiserv/NGineHub/issues/new?template=bug_report.yml).
+
+NGineHub sends nothing on its own. See [what a report contains and how it protects your data](docs/diagnostics.md).
 
 ## Licenses
 

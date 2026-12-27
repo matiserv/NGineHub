@@ -4,7 +4,7 @@
 mod plan;
 
 use ngine_core::device::{
-    Choice, Input, MouseButton, Origin, Profiles, Setting, Settings, Storage, Topic, Unit, key_name,
+    Choice, Input, Origin, Profiles, Setting, Settings, Storage, Topic, Unit, key_name,
 };
 use ngine_core::{i18n, t};
 
@@ -22,7 +22,7 @@ const UNKNOWN: u32 = 0x1_0001;
 const PERIOD_STEP: u16 = 1000;
 const SPEEDS: u16 = 20;
 
-/// Tylko te częstotliwości umiemy zapisać w profilu myszy.
+/// Tylko te częstotliwości umiemy zapisać w profilu formatów 1–5.
 const PROFILE_RATES: [u16; 4] = [125, 250, 500, 1000];
 
 /// To, co panel ma pokazać. Mysz z profilami pokazuje swój działający profil,
@@ -30,12 +30,11 @@ const PROFILE_RATES: [u16; 4] = [125, 250, 500, 1000];
 pub fn describe(reading: &Reading) -> Settings {
     let gadget = &reading.gadget;
     let imposed = imposed(&reading.settings);
-    let onboard = gadget.onboard.as_ref();
+    let onboard = gadget.memory();
     let (mut controls, unsaved) = match onboard.and_then(|o| Some((o, o.current()?))) {
         Some((onboard, stored)) => {
-            let shown = with_program(stored, &imposed);
-            let names = onboard.names();
-            (profile_controls(gadget, &shown, &names), shown != *stored)
+            let shown = with_program(onboard, stored, &imposed);
+            (profile_controls(gadget, onboard, &shown), shown != *stored)
         }
         None => program_controls(gadget, &imposed),
     };
@@ -59,10 +58,11 @@ pub fn describe(reading: &Reading) -> Settings {
     if stores {
         settings.maybe_forgotten = forgotten;
     }
+    settings.identity = gadget.identity();
     settings.unsaved = unsaved;
     settings.battery_percent = gadget.battery.and_then(|battery| battery.percent);
     settings.charging = gadget.battery.map(|battery| battery.charging);
-    settings.profiles = gadget.onboard.as_ref().and_then(profiles);
+    settings.profiles = gadget.memory().and_then(profiles);
     settings
 }
 
@@ -80,12 +80,12 @@ fn profiles(onboard: &Onboard) -> Option<Profiles> {
 /// Miejsce w pamięci myszy dla numeru, który wybrano w panelu.
 pub fn profile_place(gadget: &Gadget, number: u8) -> Option<u8> {
     let place = usize::from(number.checked_sub(1)?);
-    gadget.onboard.as_ref()?.enabled().get(place).copied()
+    gadget.memory()?.enabled().get(place).copied()
 }
 
 /// Czy urządzenie zachowa to ustawienie bez programu.
 fn is_kept(gadget: &Gadget, setting: Setting) -> bool {
-    let has_profiles = gadget.onboard.is_some();
+    let has_profiles = gadget.memory().is_some();
     match setting.topic() {
         Topic::Sensitivity | Topic::Response | Topic::Buttons => has_profiles,
         Topic::Lighting if has_profiles => true,
@@ -136,28 +136,37 @@ fn program_levels(dial: &Dial, wanted: &GadgetSettings) -> ([u16; LEVELS], u8) {
 
 /// Profil z wartościami, które narzuca program. Panel proponuje ich zapis,
 /// więc po nim program nie jest już potrzebny.
-fn with_program(stored: &Stored, settings: &GadgetSettings) -> Stored {
+fn with_program(onboard: &Onboard, stored: &Stored, settings: &GadgetSettings) -> Stored {
     let mut shown = stored.clone();
     if let (Some(dpi), Some(level)) = (settings.dpi, shown.dpi.get_mut(usize::from(shown.usual))) {
         *level = dpi;
     }
-    if let Some(rate) = settings.rate.filter(|rate| PROFILE_RATES.contains(rate)) {
-        shown.rate = rate;
+    let rates = if onboard.rates.is_empty() {
+        &PROFILE_RATES[..]
+    } else {
+        &onboard.rates
+    };
+    if let Some(rate) = settings.rate.filter(|rate| rates.contains(rate)) {
+        onboard.set_rate(&mut shown, rate);
     }
     shown.light = settings.light.map(as_stored).or(shown.light);
     shown
 }
 
-fn profile_controls(gadget: &Gadget, profile: &Stored, names: &[MouseButton]) -> Vec<Control> {
+fn profile_controls(gadget: &Gadget, onboard: &Onboard, profile: &Stored) -> Vec<Control> {
     let mut list = Vec::new();
     if let Some(dial) = &gadget.dpi {
         list.extend(level_controls(dial, &profile.dpi, profile.usual));
     }
-    if let Some(dial) = gadget.rate.as_ref().filter(|dial| fits_profile(dial)) {
-        list.push((
-            Setting::PollingRate,
-            rate_input(&dial.options, profile.rate),
-        ));
+    let older = gadget.rate.as_ref().filter(|dial| fits_profile(dial));
+    let rates = if onboard.rates.is_empty() {
+        older.map(|dial| &dial.options)
+    } else {
+        Some(&onboard.rates)
+    };
+    if let Some(rates) = rates {
+        let input = rate_input(rates, onboard.rate(profile));
+        list.push((Setting::PollingRate, input));
     }
     if let Some(on) = profile.snapping {
         list.push((Setting::AngleSnapping, Input::Toggle(on)));
@@ -170,7 +179,7 @@ fn profile_controls(gadget: &Gadget, profile: &Stored, names: &[MouseButton]) ->
     }
     let presses: Vec<u32> = profile.buttons.iter().map(|press| press.code()).collect();
     list.extend(button_controls(
-        names,
+        &onboard.names(),
         &presses,
         Press::Mouse(1).code(),
         &actions(),
@@ -178,7 +187,7 @@ fn profile_controls(gadget: &Gadget, profile: &Stored, names: &[MouseButton]) ->
     list
 }
 
-/// Szybsze myszy zapisują częstotliwość inaczej, a tego zapisu nie znamy.
+/// Formaty 1–5 nie mieszczą większej częstotliwości.
 fn fits_profile(rate: &Dial) -> bool {
     rate.options.iter().all(|rate| *rate <= 1000)
 }
@@ -388,7 +397,7 @@ mod tests {
     use crate::OnboardOrder;
     use crate::config::{Action, Binding, Rgb};
     use crate::gadget::{Battery, Kind, Span};
-    use ngine_core::device::{Error, Value};
+    use ngine_core::device::{Error, MouseButton, Value};
 
     fn dial(options: impl IntoIterator<Item = u16>, value: u16) -> Option<Dial> {
         Some(Dial {
@@ -555,6 +564,68 @@ mod tests {
         assert_eq!(saved(&plan).dpi[1], 1200);
         assert_eq!(saved(&plan).light.unwrap().color, Rgb(9, 8, 7));
         assert_eq!((plan.program.dpi, plan.program.light), (None, None));
+    }
+
+    /// Ta sama mysz z pamięcią w formacie 7, przez odbiornik.
+    fn faster_mouse() -> Reading {
+        let mut reading = mouse();
+        reading.gadget.rate = dial([125, 250, 500, 1000, 2000, 4000, 8000], 1000);
+        let onboard = reading.gadget.onboard.as_mut().unwrap();
+        onboard.rates = crate::onboard::RATES.to_vec();
+        for profile in &mut onboard.profiles {
+            (profile.rate, profile.wired) = (4000, Some(1000));
+        }
+        reading
+    }
+
+    #[test]
+    fn a_faster_mouse_edits_the_rate_of_the_connection_in_use() {
+        let mut reading = faster_mouse();
+        assert_eq!(describe(&reading).number(Setting::PollingRate), Some(4000));
+        let fast = change(&reading, &[(Setting::PollingRate, Value::Number(8000))]);
+        assert_eq!((saved(&fast).rate, saved(&fast).wired), (8000, Some(1000)));
+
+        let onboard = reading.gadget.onboard.as_mut().unwrap();
+        onboard.cable = true;
+        onboard.rates.truncate(4);
+        let settings = describe(&reading);
+        assert_eq!(settings.number(Setting::PollingRate), Some(1000));
+        let cable = change(&reading, &[(Setting::PollingRate, Value::Number(500))]);
+        assert_eq!((saved(&cable).rate, saved(&cable).wired), (4000, Some(500)));
+        // Program narzuca wartość, której kabel nie mieści, więc jej nie zapiszemy.
+        reading.settings = GadgetSettings {
+            managed: true,
+            rate: Some(8000),
+            ..Default::default()
+        };
+        assert_eq!(change(&reading, &[]).device, None);
+        reading.settings.rate = Some(250);
+        assert_eq!(saved(&change(&reading, &[])).wired, Some(250));
+    }
+
+    #[test]
+    fn memory_we_only_look_at_leaves_the_settings_to_the_program() {
+        for lock in [crate::onboard::Lock::Format, crate::onboard::Lock::Empty] {
+            let mut reading = faster_mouse();
+            reading.gadget.onboard.as_mut().unwrap().lock = Some(lock);
+            let settings = describe(&reading);
+            assert_eq!(settings.storage, Storage::UntilReconnected);
+            assert_eq!(settings.profiles, None);
+            assert_eq!(profile_place(&reading.gadget, 1), None);
+            let plan = change(&reading, &[(Setting::PollingRate, Value::Number(8000))]);
+            assert_eq!((plan.device, plan.program.rate), (None, Some(8000)));
+        }
+    }
+
+    #[test]
+    fn another_mouse_paired_in_the_meantime_gets_no_changes() {
+        let mut reading = mouse();
+        let before = describe(&reading);
+        reading.gadget.model = "4099C0950000".into();
+        assert_eq!(
+            plan(&reading, &before, &before),
+            Err(Error::ChangedMeanwhile)
+        );
     }
 
     #[test]

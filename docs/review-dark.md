@@ -79,6 +79,7 @@ The app does not detect headsets and microphones. The manufacturer does not publ
 - The number `0416:C345` is also used by Red Square keyboards. The app asks the keyboard for the model and does not save anything to unrelated devices.
 - Two versions of Terra use numbers also found on numeric keypads. The exact USB product name determines this.
 - Macros and single-key color settings remain in memory unchanged.
+- The profile and effect of an ALU87A can change outside the panel. If the active profile is not the one on the page, the app writes nothing. Saving keys leaves the lighting alone.
 - Writing ALU87A key assignments wears out flash memory, so it only occurs after clicking **Save to device**.
 
 Run `cargo test --locked -p dark --lib`.

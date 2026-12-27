@@ -1,21 +1,38 @@
 //! Wspólny transport HID. Integracje wybierają interfejs i kodują raporty.
 //! Lista ścieżek nie otwiera urządzeń. Odczyt opisów i komunikacja należą
 //! do wątków roboczych, nigdy do pętli renderowania okna.
+//! Każda otwarta kolekcja zapisuje rozmowę w `trace`, dlatego integracje nie
+//! używają `hidapi` bezpośrednio.
 use std::ffi::CString;
-use std::sync::Mutex;
+use std::sync::{
+    Mutex,
+    atomic::{AtomicBool, Ordering},
+};
 
+mod device;
+pub mod lent;
+mod survey;
 #[cfg(windows)]
 mod win;
 #[cfg(windows)]
 pub use win::{Watch, interface_paths, paths, watch};
+#[cfg(windows)]
+use win::{descriptor, model, serial, shape, spot};
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
 pub use linux::{Watch, paths, watch};
+#[cfg(target_os = "linux")]
+use linux::{descriptor, model, serial, shape, spot};
 
 pub use crate::adapters::{UsbInstance, usb_instance_for_hid, usb_instances};
+use crate::trace;
+pub use device::HidDevice;
+#[cfg(windows)]
+pub use device::Requests;
 use hidapi::HidApi;
-pub use hidapi::{DeviceInfo, HidDevice, HidError, HidResult};
+pub use hidapi::{DeviceInfo, HidError, HidResult, MAX_REPORT_DESCRIPTOR_SIZE};
+pub use survey::{Interface, Shape, describe, survey};
 
 /// Jeden kontekst na proces. Nie przełączamy globalnego trybu wykrywania
 /// hidapi po starcie innej integracji. Transmisja nie blokuje tej sekcji.
@@ -23,18 +40,57 @@ pub(crate) fn with_api<T>(
     refresh: bool,
     action: impl FnOnce(&HidApi) -> HidResult<T>,
 ) -> HidResult<T> {
-    static API: Mutex<Option<HidApi>> = Mutex::new(None);
+    static API: Mutex<Option<Listed>> = Mutex::new(None);
     let mut slot = API.lock().unwrap_or_else(|error| error.into_inner());
-    let api = match slot.as_mut() {
-        Some(api) => {
-            if refresh {
-                api.refresh_devices()?;
-            }
-            api
-        }
-        None => slot.insert(HidApi::new()?),
+    let turn = || {
+        // Spis w Windows pyta każde urządzenie o nazwę i numer seryjny, a to,
+        // które nagrywa inny program, ma nie dostać od nas nic.
+        #[cfg(windows)]
+        return lent::enter_any();
+        #[cfg(not(windows))]
+        HidResult::Ok(())
     };
-    action(api)
+    let listed = match slot.as_mut() {
+        Some(listed) => {
+            if refresh || listed.old {
+                listed.old = true;
+                if let Ok(_turn) = turn() {
+                    listed.api.refresh_devices()?;
+                    listed.old = false;
+                }
+            }
+            listed
+        }
+        None => slot.insert(match turn() {
+            Ok(_turn) => Listed {
+                api: HidApi::new()?,
+                old: false,
+            },
+            Err(_) => {
+                HidApi::disable_device_discovery();
+                Listed {
+                    api: HidApi::new()?,
+                    old: true,
+                }
+            }
+        }),
+    };
+    POSTPONED.store(listed.old, Ordering::Relaxed);
+    action(&listed.api)
+}
+
+static POSTPONED: AtomicBool = AtomicBool::new(false);
+
+/// Ostatni spis urządzeń może być stary, bo trwało nagrywanie. Trzeba go
+/// powtórzyć.
+pub fn is_survey_postponed() -> bool {
+    POSTPONED.load(Ordering::Relaxed)
+}
+
+struct Listed {
+    api: HidApi,
+    /// Spis czeka na koniec nagrania.
+    old: bool,
 }
 
 pub fn collections(vid: u16) -> HidResult<Vec<DeviceInfo>> {
@@ -48,11 +104,54 @@ pub fn collections(vid: u16) -> HidResult<Vec<DeviceInfo>> {
 }
 
 pub fn open_path(path: &str) -> HidResult<HidDevice> {
-    let path = CString::new(path).map_err(|_| HidError::HidApiErrorEmpty)?;
-    if path.as_bytes().is_empty() {
+    let name = CString::new(path).map_err(|_| HidError::HidApiErrorEmpty)?;
+    if name.as_bytes().is_empty() {
         return Err(HidError::HidApiErrorEmpty);
     }
-    with_api(false, |api| api.open_path(&path))
+    let watched = lent::Watched::new(path);
+    let held = watched.enter()?;
+    let result = with_api(false, |api| api.open_path(&name));
+    // Dopiero teraz, bo otwarta ścieżka nie przejdzie już na inne urządzenie.
+    let link = link(path);
+    trace::opened(link, result.as_ref().err().map(|error| error as _));
+    drop(held);
+    result.map(|device| HidDevice::new(device, link, watched))
+}
+
+/// Miejsce kolekcji w dzienniku. Opis pytamy systemu przy każdym otwarciu, bo
+/// lista z hidapi może być sprzed ponownego podłączenia.
+fn link(path: &str) -> trace::LinkId {
+    let same = |info: &&DeviceInfo| info.path().to_bytes() == path.as_bytes();
+    let find = |api: &HidApi| Ok(api.device_list().find(same).cloned());
+    let listed = with_api(false, find).ok().flatten();
+    let listed_model = |info: &DeviceInfo| (info.vendor_id(), info.product_id());
+    let model = model(path).or_else(|| listed.as_ref().map(listed_model))?;
+    let identity = trace::Identity {
+        model,
+        instance: usb_instance_for_hid(path),
+        serial: serial(path),
+        spot: spot(path),
+    };
+    if let Some(known) = trace::find(path, &identity) {
+        return Some(known);
+    }
+    let listed = listed.filter(|info| listed_model(info) == model);
+    let usages = &identity.spot.usages;
+    let of_maker = usages.iter().find(|(page, _)| *page >= 0xff00);
+    let (usage_page, usage) = of_maker.or(usages.first()).copied().unwrap_or_default();
+    let place = trace::Place {
+        vid: model.0,
+        pid: model.1,
+        interface: listed.as_ref().map_or_else(
+            || identity.spot.interface.map_or(-1, i32::from),
+            DeviceInfo::interface_number,
+        ),
+        usage_page,
+        usage,
+        instance: identity.instance.clone().unwrap_or_default(),
+    };
+    let serial = listed.as_ref().and_then(DeviceInfo::serial_number);
+    trace::add(path, identity, place, serial)
 }
 
 /// Linux ponownie przydziela numery hidraw. Po otwarciu uchwytu, ale

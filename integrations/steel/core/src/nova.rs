@@ -242,6 +242,25 @@ impl Station {
         settings::ask(wire, &packet(&[code]), PATIENCE, mine)?.ok_or(Error::UnexpectedReply)
     }
 
+    /// Zmiany użytkownika na tle tego, co stacja ma teraz. Poziomy i pasma idą
+    /// razem, a mogło je zmienić jej menu, odkąd strona jest otwarta.
+    fn updated(
+        &self,
+        wire: &mut dyn Wire,
+        wanted: &Values,
+        changed: &[Setting],
+    ) -> Result<Values, Error> {
+        let mut state = NovaState::default();
+        state.apply(&self.ask(wire, 0x20)?);
+        let mut values = state.values();
+        values.merge(&wanted.only(changed));
+        let is_band = |setting: &Setting| matches!(setting, Setting::EqualiserBand(_));
+        if changed.iter().any(is_band) {
+            values.set(Setting::EqualiserPreset, Value::Number(CUSTOM_PRESET));
+        }
+        Ok(values)
+    }
+
     fn controls(&self) -> impl Iterator<Item = &'static [Control]> {
         [Some(COMMON), (!self.wired).then_some(WIRELESS_ONLY)]
             .into_iter()
@@ -323,11 +342,14 @@ impl Adjustable for Station {
             .map(|bytes| packet(&bytes))
             .collect();
         let has = |part: fn(&Setting) -> bool| changed.iter().any(part);
-        if has(|setting| matches!(setting, Setting::StreamLevel(_))) {
-            packets.push(stream_packet(wanted));
-        }
-        if has(|setting| onboard_eq::is_part(*setting)) {
-            packets.extend(equaliser_packets(wanted));
+        let stream = has(|setting| matches!(setting, Setting::StreamLevel(_)));
+        let equaliser = has(|setting| onboard_eq::is_part(*setting));
+        if stream || equaliser {
+            let values = self.updated(wire, wanted, changed)?;
+            packets.extend(stream.then(|| stream_packet(&values)));
+            if equaliser {
+                packets.extend(equaliser_packets(&values));
+            }
         }
         if !packets.is_empty() {
             packets.push(packet(&[0x09]));
@@ -551,6 +573,7 @@ mod tests {
         Action::Write {
             wanted: list.to_vec().into(),
             changed: list.iter().map(|(setting, _)| *setting).collect(),
+            shown_profile: None,
         }
     }
 
@@ -583,6 +606,7 @@ mod tests {
         let action = Action::Write {
             wanted: Values::of(&draft),
             changed: vec![Setting::EqualiserPreset, band],
+            shown_profile: None,
         };
         // Atrapa nie zmienia odpowiedzi, więc zapis zostaje niepotwierdzony.
         let result = perform(wireless(), &mut wire, &action);
@@ -591,6 +615,35 @@ mod tests {
         assert_eq!(sent[0][..2], [0x2e, 4]);
         assert_eq!(sent[1][..5], [0x33, 0, 20, 20, 0]);
         assert_eq!((sent[2][0], sent.len()), (0x09, 3));
+    }
+
+    /// Strona sprzed zmiany w menu stacji nie może cofnąć pozostałych wartości.
+    #[test]
+    fn levels_and_bands_changed_on_the_station_survive_a_save_from_an_old_page() {
+        let mut wire = replies(0, 8);
+        let reading = perform(wireless(), &mut wire, &Action::Read).unwrap();
+        let before = wireless().describe(&reading);
+        let computer = Setting::StreamLevel(StreamSource::Computer);
+        let band = Setting::EqualiserBand(31);
+        let mut after = before.clone();
+        assert!(after.set(computer, Value::Number(70)));
+        assert!(after.set(band, Value::Number(0)));
+        // Menu stacji: mikrofon 55, pasmo 62 Hz 30, gotowy kształt.
+        let audio = &mut wire.replies[0].1;
+        (audio[25], audio[8], audio[6]) = (55, 30, 2);
+        let action = Action::Write {
+            wanted: Values::of(&after),
+            changed: vec![computer, band],
+            shown_profile: None,
+        };
+        // Atrapa nie zmienia odpowiedzi, więc zapis zostaje niepotwierdzony.
+        let result = perform(wireless(), &mut wire, &action);
+        assert_eq!(result, Err(Error::NotConfirmed));
+        let sent = wire.commands();
+        assert_eq!(sent[0][..5], [0x47, 70, 0, 100, 55]);
+        assert_eq!(sent[1][..2], [0x2e, 4]);
+        assert_eq!(sent[2][..5], [0x33, 0, 30, 20, 0]);
+        assert_eq!((sent[3][0], sent.len()), (0x09, 4));
     }
 
     #[test]

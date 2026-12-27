@@ -7,6 +7,7 @@ use std::os::windows::io::AsRawHandle;
 
 use anyhow::{Context, Result};
 use lifengine_core::{Mode, Model, VENDOR};
+use ngine_core::hid::{lent, usb_instance_for_hid};
 use windows::Win32::Devices::Usb::{
     PIPE_TRANSFER_TIMEOUT, USB_ENDPOINT_DIRECTION_MASK, USB_INTERFACE_DESCRIPTOR,
     UsbdPipeTypeInterrupt, WINUSB_INTERFACE_HANDLE, WINUSB_PIPE_INFORMATION, WinUsb_Free,
@@ -34,7 +35,7 @@ pub fn find() -> Option<Waiting> {
     interface::paths(&INTERFACE).into_iter().find_map(|path| {
         let (model, mode) = Model::of(product(&path)?)?;
         let (_, command) = model.ps4.filter(|_| mode == Mode::Ps4)?;
-        Some(Waiting { path, command })
+        (!lent::is_path_leaving(&path)).then_some(Waiting { path, command })
     })
 }
 
@@ -50,6 +51,10 @@ pub(crate) fn product(path: &str) -> Option<u16> {
 
 /// Przełącza na tryb natywny. Kierownica odłącza się i zgłasza od nowa.
 pub fn switch(wheel: &Waiting) -> Result<()> {
+    // WinUSB omija wspólną warstwę HID, więc sami pytamy, czy kierownicy nie
+    // nagrywa teraz inny program.
+    let instance = usb_instance_for_hid(&wheel.path);
+    let _busy = instance.map(|id| lent::enter(&id)).transpose()?;
     let usb = Usb::open(&wheel.path)?;
     let pipe = usb.output()?;
     let timeout = 1000u32;

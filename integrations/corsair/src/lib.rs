@@ -299,7 +299,7 @@ mod tests {
 
     #[test]
     fn disputed_models_are_shown_but_nothing_talks_to_them() {
-        for pid in [0x1b80, 0x1b4b, 0x1bc6, 0x2b1b, 0x0c10] {
+        for pid in [0x1b4b, 0x1bc6, 0x2b1b, 0x2b28, 0x0c10] {
             let device = model(pid).device(&usb(pid));
             assert!(device.connection.is_none(), "{}", device.name);
             assert!(device.lights.is_none(), "{}", device.name);
@@ -347,7 +347,7 @@ mod tests {
     fn a_receiver_knows_only_mice() {
         assert_eq!(paired(0x1b5e).unwrap().0, "HARPOON RGB Wireless");
         // Klawiatura, starsza mysz i model o spornym protokole.
-        for pid in [0x1b6e, 0x1b5d, 0x1b80] {
+        for pid in [0x1b6e, 0x1b5d, 0x1b4b] {
             assert!(paired(pid).is_none());
         }
     }

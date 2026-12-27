@@ -11,6 +11,8 @@ use interprocess::local_socket::{
 };
 use serde::{Serialize, de::DeserializeOwned};
 
+mod access;
+
 /// Dłuższy wiersz to nie nasza wiadomość.
 const MAX_LINE: usize = 4 << 20;
 
@@ -26,7 +28,11 @@ impl Read for Reader {
 }
 
 pub fn connect_to(name: &str) -> io::Result<(Sender, Receiver)> {
-    Stream::connect(name.to_ns_name::<GenericNamespaced>()?).map(split)
+    let stream = Stream::connect(name.to_ns_name::<GenericNamespaced>()?)?;
+    if !access::is_ours(&stream) {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    Ok(split(stream))
 }
 
 pub struct Server(Listener);
@@ -35,11 +41,17 @@ impl Server {
     /// Nie powiedzie się, jeśli silnik już działa.
     pub fn bind_to(name: &str) -> io::Result<Self> {
         let name = name.to_ns_name::<GenericNamespaced>()?;
-        Ok(Self(ListenerOptions::new().name(name).create_sync()?))
+        let options = access::restrict(ListenerOptions::new().name(name))?;
+        Ok(Self(options.create_sync()?))
     }
 
     pub fn accept(&self) -> io::Result<(Sender, Receiver)> {
-        self.0.accept().map(split)
+        loop {
+            let stream = self.0.accept()?;
+            if access::is_ours(&stream) {
+                return Ok(split(stream));
+            }
+        }
     }
 }
 
@@ -130,6 +142,73 @@ mod tests {
             tx.send(&n).unwrap();
         }
         assert!(echo.join().unwrap() && reader.join().unwrap());
+    }
+
+    /// Bez jawnych praw Windows pozwala czytać potok każdemu kontu.
+    #[cfg(windows)]
+    #[test]
+    fn only_this_account_and_the_system_may_open_the_pipe() {
+        use windows::Win32::Foundation::{CloseHandle, HLOCAL, LocalFree};
+        use windows::Win32::Security::Authorization::{
+            ConvertSecurityDescriptorToStringSecurityDescriptorW, GetSecurityInfo, SDDL_REVISION_1,
+            SE_KERNEL_OBJECT,
+        };
+        use windows::Win32::Security::{DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR};
+        use windows::Win32::Storage::FileSystem::{
+            CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_NONE, OPEN_EXISTING, READ_CONTROL,
+        };
+        use windows::core::{HSTRING, PWSTR};
+        let name = format!("ngine-access-{}", std::process::id());
+        let _server = Server::bind_to(&name).unwrap();
+        // SAFETY: wskaźniki pochodzą z systemu, a pamięć zwalniamy raz.
+        let rules = unsafe {
+            let path = HSTRING::from(format!(r"\\.\pipe\{name}"));
+            let plain = FILE_FLAGS_AND_ATTRIBUTES(0);
+            let right = READ_CONTROL.0;
+            let pipe = CreateFileW(
+                &path,
+                right,
+                FILE_SHARE_NONE,
+                None,
+                OPEN_EXISTING,
+                plain,
+                None,
+            );
+            let pipe = pipe.unwrap();
+            let mut descriptor = PSECURITY_DESCRIPTOR::default();
+            GetSecurityInfo(
+                pipe,
+                SE_KERNEL_OBJECT,
+                DACL_SECURITY_INFORMATION,
+                None,
+                None,
+                None,
+                None,
+                Some(&mut descriptor),
+            )
+            .ok()
+            .unwrap();
+            let mut text = PWSTR::null();
+            ConvertSecurityDescriptorToStringSecurityDescriptorW(
+                descriptor,
+                SDDL_REVISION_1,
+                DACL_SECURITY_INFORMATION,
+                &mut text,
+                None,
+            )
+            .unwrap();
+            let rules = text.to_string().unwrap();
+            LocalFree(Some(HLOCAL(text.0.cast())));
+            LocalFree(Some(HLOCAL(descriptor.0)));
+            CloseHandle(pipe).unwrap();
+            rules
+        };
+        assert_eq!(rules.matches("(A;").count(), 2, "{rules}");
+        assert!(rules.starts_with("D:P(A;;") && rules.contains(";;;SY)"));
+        // Wszyscy, anonimowi i każde zalogowane konto.
+        for group in [";;;WD)", ";;;AN)", ";;;AU)", ";;;BU)"] {
+            assert!(!rules.contains(group), "{rules}");
+        }
     }
 
     #[test]

@@ -65,3 +65,86 @@ fn every_named_zone_lies_on_every_drawing() {
         }
     }
 }
+
+#[test]
+fn the_journal_names_old_and_new_values_of_a_save() {
+    use super::{Origin, Settings, Value, changes};
+    use ngine_core::device::{Input, Storage};
+    let keys = |code: u32| {
+        let new = Settings::new(Storage::Device, Origin::Device);
+        (1..=20).fold(
+            new.with(Setting::GameMode, Input::Toggle(false)),
+            |all, n| {
+                all.with(
+                    Setting::Colour(n),
+                    Input::Colour(ngine_core::config::Rgb(code as u8, 0, 0)),
+                )
+            },
+        )
+    };
+    let before = keys(1);
+    let mut after = before.clone();
+    assert_eq!(changes(&before, &after), "");
+    after.set(Setting::GameMode, Value::Toggle(true));
+    assert_eq!(
+        changes(&before, &after),
+        "GameMode Toggle(false) -> Toggle(true)"
+    );
+    assert!(changes(&before, &keys(2)).ends_with(", 8 more"));
+    // Dziennik nie zdradza, co użytkownik przypisał do klawiszy.
+    let key = |code| {
+        let new = Settings::new(Storage::Device, Origin::Device);
+        new.with(
+            Setting::Key(4),
+            Input::range(code, 0..=255, 1, ngine_core::device::Unit::Level),
+        )
+    };
+    assert_eq!(changes(&key(65), &key(66)), "Key(4) hidden -> hidden");
+}
+
+#[test]
+fn the_journal_tells_a_restore_from_a_save() {
+    use super::{Error, Task};
+    use std::time::Duration;
+    let took = Duration::from_millis(30);
+    Task::Restore.note("restore-test", None, took);
+    Task::Restore.note("restore-test", Some(Error::NotConfirmed), took);
+    let events = ngine_core::trace::snapshot("test").events;
+    let own = events.iter().filter(|e| e.text.contains("restore-test"));
+    let own: Vec<_> = own.map(|e| (e.text.as_str(), e.is_error)).collect();
+    assert_eq!(
+        own,
+        [
+            ("restore-test restore ok in 30 ms", false),
+            (
+                "restore-test restore failed in 30 ms with NotConfirmed",
+                true
+            ),
+        ]
+    );
+}
+
+#[test]
+fn an_unfinished_save_waits_for_the_device_to_come_back() {
+    use super::{Origin, Place, Rescue, Settings, absent};
+    use ngine_core::device::{Input, Storage};
+    let settings = |on| {
+        let new = Settings::new(Storage::Device, Origin::Device);
+        new.with(Setting::GameMode, Input::Toggle(on))
+    };
+    let rescue = Rescue::new("Test", &settings(false), &settings(true), None);
+    assert!(rescue.is_some());
+    let place = |key: &str, rescue| Place {
+        key: key.into(),
+        tab: None,
+        picked: None,
+        rescue,
+    };
+    let places = vec![place("mouse", rescue.clone()), place("headset", None)];
+    let keyboard = ["keyboard".to_owned()];
+    let away = absent(places, &keyboard);
+    let kept: Vec<_> = away.iter().map(|p| (p.key.as_str(), &p.rescue)).collect();
+    assert_eq!(kept, [("mouse", &rescue)]);
+    // Po podłączeniu ofertę przejmuje strona urządzenia.
+    assert!(absent(away, &["mouse".to_owned()]).is_empty());
+}

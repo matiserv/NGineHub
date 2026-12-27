@@ -78,7 +78,7 @@ fn serve(opened: &Opened, model: &Model, commands: &Receiver<Command>) -> HidRes
             }
             Ok(Command::Ask(question)) => question.answer_alone(),
             Ok(Command::Quit) | Err(RecvTimeoutError::Disconnected) => return Ok(()),
-            Err(RecvTimeoutError::Timeout) => drop(device.get_product_string()?),
+            Err(RecvTimeoutError::Timeout) => drop(device.get_device_info()?),
         }
     }
 }

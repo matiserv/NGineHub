@@ -5,8 +5,9 @@ use super::{
     script::{self, MAX_KNOBS, Script},
 };
 use crate::config::{Axis, Effect, Lighting, Palette, Rgb, Tint};
+use crate::effects::{Brush, desktop_axis};
 use crate::game;
-use crate::layout::{Element, Layout, LayoutCache};
+use crate::layout::{Element, Layout, LayoutCache, Placement, WIDTH};
 use crate::moment::Spark;
 use serde::{Deserialize, Serialize};
 use std::fs::File;
@@ -322,7 +323,8 @@ pub struct SyncFrame {
     audio: f32,
     game: Option<f32>,
     image: Option<super::media::ImageFrame>,
-    pattern: Option<Lighting>,
+    pattern: Option<Brush<'static>>,
+    tone: Tone,
     lane: Option<Lane>,
     paths: Vec<Lane>,
     seconds: f32,
@@ -341,46 +343,87 @@ impl SyncFrame {
         events: Vec<Impulse>,
         millis: u64,
     ) -> Self {
-        // Każda grupa ma własną fazę i tempo starzenia impulsów. Wspólne
-        // są pomiar czasu, pozycje i zgody na sterowanie urządzeniami.
-        let layers = layout
-            .effects()
-            .map(|effect| {
-                let group = SyncProfile {
-                    enabled: profile.enabled,
-                    pc: profile.pc,
-                    ..*effect
-                };
-                let presses = if group.mode.reactive() {
-                    events.clone()
-                } else {
-                    Vec::new()
-                };
-                Self::single(group, layout.clone(), presses, millis)
-            })
-            .collect();
-        let mut frame = Self::single(profile, layout, events, millis);
-        frame.layers = layers;
+        let mut frame = Self::empty(profile, layout.clone());
+        frame.events = events;
+        frame.fill(profile, layout, millis);
         frame
     }
 
-    fn single(profile: SyncProfile, layout: Layout, mut events: Vec<Impulse>, millis: u64) -> Self {
-        let factor = speed_factor(profile.speed);
-        for event in &mut events {
-            event.age *= factor;
+    /// Następna klatka w buforach tej.
+    pub fn renew(
+        &mut self,
+        profile: SyncProfile,
+        layout: Layout,
+        events: impl IntoIterator<Item = Impulse>,
+        millis: u64,
+    ) {
+        self.events.clear();
+        self.events.extend(events);
+        self.fill(profile, layout, millis);
+    }
+
+    fn empty(profile: SyncProfile, layout: Layout) -> Self {
+        Self {
+            profile,
+            layout,
+            events: Vec::new(),
+            phase: 0.,
+            audio: 0.,
+            game: None,
+            image: None,
+            pattern: None,
+            tone: Tone::new(profile, 0., 0.),
+            lane: None,
+            paths: Vec::new(),
+            seconds: 0.,
+            layers: Vec::new(),
         }
-        events.retain(|event| (0.0..RIPPLE_LIFETIME).contains(&event.age));
+    }
+
+    /// Liczy klatkę od nowa w tych samych buforach. Impulsy z nieprzeliczonym
+    /// wiekiem czekają już w `events`.
+    fn fill(&mut self, profile: SyncProfile, layout: Layout, millis: u64) {
+        // Każda grupa ma własną fazę i tempo starzenia impulsów. Wspólne
+        // są pomiar czasu, pozycje i zgody na sterowanie urządzeniami.
+        self.layers.truncate(layout.effects().count());
+        for (i, effect) in layout.effects().enumerate() {
+            let group = SyncProfile {
+                enabled: profile.enabled,
+                pc: profile.pc,
+                ..*effect
+            };
+            if i == self.layers.len() {
+                self.layers.push(Self::empty(group, layout.clone()));
+            }
+            let layer = &mut self.layers[i];
+            layer.events.clear();
+            if group.mode.reactive() {
+                layer.events.extend_from_slice(&self.events);
+            }
+            layer.prepare(group, layout.clone(), millis);
+        }
+        self.prepare(profile, layout, millis);
+    }
+
+    fn prepare(&mut self, profile: SyncProfile, layout: Layout, millis: u64) {
+        let factor = speed_factor(profile.speed);
+        self.events.retain_mut(|event| {
+            event.age *= factor;
+            (0.0..RIPPLE_LIFETIME).contains(&event.age)
+        });
         // Najpierw redukujemy czas do okresu na f64. Faza pozostaje płynna
         // także wtedy, gdy komputer działa od wielu dni.
-        let phase = (millis as f64 * factor as f64 / 6000.0).fract() as f32;
+        self.phase = (millis as f64 * factor as f64 / 6000.0).fract() as f32;
         // Podgląd nie otwiera urządzenia audio. Zegar podstawia pomiar
         // w miejsce tej przykładowej obwiedni podczas rzeczywistej pracy.
-        let audio = if profile.mode.audio() {
-            0.9 * (1.0 - (phase * 8.0).fract()).powi(2)
+        self.audio = if profile.mode.audio() {
+            0.9 * (1.0 - (self.phase * 8.0).fract()).powi(2)
         } else {
             0.0
         };
-        let pattern = match profile.mode {
+        self.seconds = (millis % 3_600_000) as f32 * 0.001;
+        self.tone = Tone::new(profile, self.phase, self.seconds);
+        self.pattern = match profile.mode {
             SyncMode::Effect(effect) if !profile.mode.reactive() => {
                 let light = Lighting {
                     effect,
@@ -391,43 +434,26 @@ impl SyncFrame {
                     speed: profile.speed,
                     palette: profile.palette,
                     tint: profile.tint,
-                    axis: if profile.route.enabled {
-                        Axis::Across
-                    } else {
-                        profile.axis
-                    },
+                    axis: self.tone.profile.axis,
                     reverse: profile.reverse,
                     size: profile.size,
                 };
-                Some(light)
+                Some(Brush::desktop(light, self.seconds))
             }
             _ => None,
         };
-        let seconds = (millis % 3_600_000) as f32 * 0.001;
         let route = profile.route;
-        let lane = (route.enabled && !profile.mode.reactive()).then(|| route.lane(route.start));
-        let paths = if route.enabled && profile.mode.reactive() {
-            events
-                .iter()
-                .map(|event| route.lane(event.origin))
-                .collect()
-        } else {
-            Vec::new()
-        };
-        Self {
-            profile,
-            layout,
-            lane,
-            paths,
-            events,
-            phase,
-            seconds,
-            audio,
-            game: None,
-            image: None,
-            pattern,
-            layers: Vec::new(),
+        let reactive = profile.mode.reactive();
+        self.lane = (route.enabled && !reactive).then(|| route.lane(route.start));
+        self.paths.clear();
+        if route.enabled && reactive {
+            let lanes = self.events.iter().map(|event| route.lane(event.origin));
+            self.paths.extend(lanes);
         }
+        self.game = None;
+        self.image = None;
+        self.profile = profile;
+        self.layout = layout;
     }
 
     pub fn for_device(&self, element: Element, id: Option<&str>) -> &Self {
@@ -493,29 +519,35 @@ impl SyncFrame {
     }
 
     pub fn color(&self, element: Element, position: f32) -> Rgb {
-        self.for_device(element, None)
-            .at(self.layout.strip(element, position))
+        self.sampler(element, None).strip(position)
     }
 
     pub fn instance_color(&self, element: Element, id: Option<&str>, position: f32) -> Rgb {
-        self.for_device(element, id)
-            .at(self.layout.instance_strip(element, id, position))
+        self.sampler(element, id).strip(position)
     }
 
     pub fn instance_point(&self, element: Element, id: Option<&str>, u: f32, v: f32) -> Rgb {
-        self.for_device(element, id)
-            .at(self.layout.instance_point(element, id, u, v))
+        self.sampler(element, id).point(u, v)
+    }
+
+    /// Jedno urządzenie w tej klatce. Przy wielu diodach weź próbnik raz
+    /// i pytaj go o każdą z nich.
+    pub fn sampler(&self, element: Element, id: Option<&str>) -> Sampler<'_> {
+        Sampler {
+            frame: self.for_device(element, id),
+            slot: self.layout.instance_placement(element, id),
+        }
     }
 
     pub fn at(&self, at: Point) -> Rgb {
-        let p = self.profile;
-        let background = if p.mode == SyncMode::Solid {
-            Rgb::default()
-        } else {
-            p.backdrop.sample(&p, at, self.seconds)
-        };
+        let p = &self.profile;
+        let events = &self.events;
+        let background = self
+            .tone
+            .background
+            .unwrap_or_else(|| p.backdrop.sample(p, at, self.seconds));
         if !p.route.enabled && p.intensity == 1. {
-            return self.sample(at, background, &self.events);
+            return self.sample(at, background, events, None);
         }
         let base = background.scale(p.brightness);
         if p.intensity == 0. {
@@ -525,27 +557,26 @@ impl SyncFrame {
         if let Some(lane) = &self.lane {
             let (local, level) = lane.project(at);
             return if level > 0. {
-                mix(self.sample(local, background, &[]), level)
+                mix(self.sample(local, background, &[], None), level)
             } else {
                 base
             };
         }
         if !p.route.enabled {
-            return mix(self.sample(at, background, &self.events), 1.);
+            return mix(self.sample(at, background, events, None), 1.);
         }
         // Każdy impuls biegnie od swojego przycisku do celu. W miejscu
         // przecięcia zachowujemy silniejszy z nich, bez dodawania jasności.
         let mut winner = base;
         let mut best = 0;
-        for (lane, event) in self.paths.iter().zip(&self.events) {
-            let (_, level) = lane.project(at);
+        for (lane, event) in self.paths.iter().zip(events) {
+            let (local, level) = lane.project(at);
             if level == 0. {
                 continue;
             }
-            let color = mix(
-                self.sample(at, background, std::slice::from_ref(event)),
-                level,
-            );
+            let event = std::slice::from_ref(event);
+            let along = Some(local.x / WIDTH);
+            let color = mix(self.sample(at, background, event, along), level);
             let contrast = u16::from(color.0.abs_diff(base.0))
                 + u16::from(color.1.abs_diff(base.1))
                 + u16::from(color.2.abs_diff(base.2));
@@ -557,53 +588,34 @@ impl SyncFrame {
         winner
     }
 
-    fn sample(&self, at: Point, background: Rgb, events: &[Impulse]) -> Rgb {
-        let mut profile = self.profile;
-        if profile.route.enabled {
-            profile.axis = Axis::Across;
-        }
-        if let Some(image) = &self.image
-            && profile.mode == SyncMode::Image
-        {
-            return image
-                .sample(&profile, at, background)
-                .scale(profile.brightness);
-        }
-        if let Some(image) = &self.image
-            && matches!(profile.mode, SyncMode::Script(_))
-        {
-            return image
-                .blend(&profile, at, background)
-                .scale(profile.brightness);
-        }
-        if let Some(light) = &self.pattern {
-            let light = Lighting {
-                background,
-                ..light.clone()
+    /// `along`: miejsce na trasie impulsu, jeśli to ona wyznacza barwę.
+    fn sample(&self, at: Point, background: Rgb, events: &[Impulse], along: Option<f32>) -> Rgb {
+        let tone = &self.tone;
+        if let Some(image) = &self.image {
+            // Obraz sam nakłada barwy, więc dostaje je nieprzeliczone.
+            let profile = &SyncProfile {
+                axis: tone.profile.axis,
+                ..self.profile
             };
-            return crate::effects::desktop(&light, at, self.seconds, self.audio);
-        }
-        profile.background = background;
-        if profile.tint != Tint::Original {
-            let position = if profile.route.enabled
-                && let Some(event) = events.first()
-            {
-                let (local, _) = profile.route.lane(event.origin).project(at);
-                local.x / crate::layout::WIDTH
-            } else {
-                crate::effects::desktop_axis(at, profile.axis)
+            let color = match profile.mode {
+                SyncMode::Image => Some(image.sample(profile, at, background)),
+                SyncMode::Script(_) => Some(image.blend(profile, at, background)),
+                _ => None,
             };
-            let phase = if profile.mode == SyncMode::Solid {
-                Tint::fixed_phase(position)
-            } else {
-                self.phase
-            };
-            (profile.color, profile.accent) =
-                profile
-                    .tint
-                    .colors(profile.color, profile.accent, position, phase);
-            profile.palette = Palette::Own;
+            if let Some(color) = color {
+                return color.scale(profile.brightness);
+            }
         }
+        if let Some(brush) = &self.pattern {
+            return brush.at(at, background, self.audio);
+        }
+        let changed;
+        let profile = if tone.is_tinted || tone.background.is_none() {
+            changed = self.place(at, background, along);
+            &changed
+        } else {
+            &tone.profile
+        };
         let color = profile.color;
         let fade = |level: f32| {
             if background == Rgb::default() {
@@ -612,30 +624,22 @@ impl SyncFrame {
                 background.mix(color, level)
             }
         };
-        let phase = if profile.reverse {
-            -self.phase
-        } else {
-            self.phase
-        };
-        let pulse = |offset: f32| {
-            let angle = std::f32::consts::TAU * (phase - offset);
-            fade(0.5 - 0.5 * angle.cos())
-        };
-        let along = || crate::effects::desktop_axis(at, profile.axis);
+        let phase = tone.phase;
+        let along = || desktop_axis(at, profile.axis);
         match profile.mode {
             // Skrypt bez obrazu nie dał się wczytać.
             SyncMode::Solid | SyncMode::Script(_) => color,
             SyncMode::Image => background,
-            SyncMode::Breathe => pulse(0.0),
-            SyncMode::Wave => pulse(along()),
+            SyncMode::Breathe => fade(tone.breath),
+            SyncMode::Wave => fade(pulse(phase - along())),
             SyncMode::Desk => ripple(at, events, color, background),
             SyncMode::Ambient(effect) => {
-                return effect.sample(&profile, at, self.seconds, self.audio);
+                return effect.sample(profile, at, self.seconds, self.audio);
             }
-            SyncMode::Impact(effect) => effect.sample(&profile, at, events),
+            SyncMode::Impact(effect) => effect.sample(profile, at, events),
             SyncMode::Audio => fade(self.audio),
             SyncMode::Rainbow if profile.tint != Tint::Original => {
-                let t = 0.5 - 0.5 * ((phase - along()) * std::f32::consts::TAU).cos();
+                let t = pulse(phase - along());
                 color.mix(profile.accent, t).over(background)
             }
             SyncMode::Rainbow => Rgb::hue(phase - along()).over(background),
@@ -669,6 +673,99 @@ impl SyncFrame {
         }
         .scale(profile.brightness)
     }
+
+    /// Profil z tłem i barwą jednej diody.
+    fn place(&self, at: Point, background: Rgb, along: Option<f32>) -> SyncProfile {
+        let mut profile = SyncProfile {
+            background,
+            ..self.tone.profile
+        };
+        if self.tone.is_tinted {
+            let position = along.unwrap_or_else(|| desktop_axis(at, profile.axis));
+            let phase = if profile.mode == SyncMode::Solid {
+                Tint::fixed_phase(position)
+            } else {
+                self.phase
+            };
+            (profile.color, profile.accent) =
+                profile
+                    .tint
+                    .colors(profile.color, profile.accent, position, phase);
+            profile.palette = Palette::Own;
+        }
+        profile
+    }
+}
+
+/// Wszystko, co w klatce nie zależy od miejsca diody. Liczymy to raz, razem
+/// z klatką, a nie dla każdej diody.
+#[derive(Debug)]
+struct Tone {
+    /// Kolory i tło już przeliczone, jeśli są wszędzie takie same.
+    profile: SyncProfile,
+    background: Option<Rgb>,
+    /// Barwa zależy jeszcze od miejsca, a nie tylko od chwili.
+    is_tinted: bool,
+    phase: f32,
+    breath: f32,
+}
+
+impl Tone {
+    fn new(mut profile: SyncProfile, phase: f32, seconds: f32) -> Self {
+        let background = if profile.mode == SyncMode::Solid {
+            Some(Rgb::default())
+        } else {
+            profile.backdrop.flat(&profile, seconds)
+        };
+        profile.background = background.unwrap_or_default();
+        if profile.route.enabled {
+            profile.axis = Axis::Across;
+        }
+        let is_tinted = profile.tint == Tint::Gradient
+            || (profile.tint == Tint::Dual && profile.mode == SyncMode::Solid);
+        if profile.tint == Tint::Dual && !is_tinted {
+            (profile.color, profile.accent) =
+                Tint::Dual.colors(profile.color, profile.accent, 0., phase);
+            profile.palette = Palette::Own;
+        }
+        let phase = if profile.reverse { -phase } else { phase };
+        Self {
+            background,
+            is_tinted,
+            phase,
+            breath: pulse(phase),
+            profile,
+        }
+    }
+}
+
+/// Jedno urządzenie w klatce. Miejsce na mapie i grupa są już znalezione.
+#[derive(Clone, Copy)]
+pub struct Sampler<'a> {
+    frame: &'a SyncFrame,
+    slot: Placement,
+}
+
+impl Sampler<'_> {
+    /// Miejsce na urządzeniu, obie osie od 0 do 1.
+    pub fn point(&self, u: f32, v: f32) -> Rgb {
+        self.frame.at(self.slot.point(u, v))
+    }
+
+    /// Miejsce wzdłuż dłuższej osi urządzenia.
+    pub fn strip(&self, position: f32) -> Rgb {
+        self.frame.at(self.slot.strip(position))
+    }
+
+    /// Klawisz w siatce z `KEYS`.
+    pub fn key(&self, x: f32, row: f32) -> Rgb {
+        self.frame.at(self.frame.layout.keyboard(x, row))
+    }
+}
+
+/// Jasność oddechu, od ciemności na początku obrotu do pełni w połowie.
+fn pulse(turn: f32) -> f32 {
+    0.5 - 0.5 * (std::f32::consts::TAU * turn).cos()
 }
 
 #[derive(Default)]
@@ -680,6 +777,7 @@ pub struct SyncClock {
     layer_audio: Vec<AudioEnvelope>,
     media: super::media::Input,
     script: script::Input,
+    spare: Option<SyncFrame>,
 }
 
 #[derive(Default)]
@@ -712,6 +810,7 @@ impl SyncClock {
             self.script = Default::default();
             self.audio = AudioEnvelope::default();
             self.layer_audio.clear();
+            self.spare = None;
             return None;
         }
         Some(self.frame_for(profile))
@@ -724,13 +823,18 @@ impl SyncClock {
         let reactive = std::iter::once(&profile)
             .chain(layout.effects())
             .any(|p| p.mode.reactive() && p.brightness > 0.);
-        let events = if reactive && DeskInput::available(&layout) {
-            self.input.get_or_insert_default().at(&layout, now)
+        let mut frame = self
+            .spare
+            .take()
+            .unwrap_or_else(|| SyncFrame::empty(profile, layout.clone()));
+        frame.events.clear();
+        if reactive && DeskInput::available(&layout) {
+            let input = self.input.get_or_insert_default();
+            input.collect(&layout, now, &mut frame.events);
         } else {
             self.input = None;
-            Vec::new()
-        };
-        let mut frame = SyncFrame::from_impulses(profile, layout, events, now);
+        }
+        frame.fill(profile, layout, now);
         let peak = frame
             .audio()
             .then(|| crate::audio::peak().unwrap_or_default());
@@ -740,6 +844,13 @@ impl SyncClock {
             frame = frame.with_game_level(game::current().level());
         }
         self.script.frame(frame, now)
+    }
+
+    /// Oddana klatka udostępnia swoje bufory następnej. Bez tego zegar działa
+    /// tak samo, tylko za każdym razem przydziela pamięć.
+    pub fn recycle(&mut self, frame: SyncFrame) {
+        // Obraz może być buforem skryptu, więc nie trzymamy go bez potrzeby.
+        self.spare = Some(frame.with_image(None));
     }
 
     fn apply_audio(&mut self, frame: &mut SyncFrame, now: u64, peak: Option<f32>) {
@@ -764,9 +875,11 @@ impl SyncClock {
 }
 
 #[cfg(test)]
+mod golden;
+
+#[cfg(test)]
 mod tests {
     use super::*;
-    use crate::layout::WIDTH;
 
     fn profile(mode: SyncMode) -> SyncProfile {
         SyncProfile {
@@ -820,6 +933,79 @@ mod tests {
         assert_eq!(frame.audio, 0.);
         clock.apply_audio(&mut frame, 300, Some(0.));
         assert!(frame.for_group(1).unwrap().audio < frame.for_group(2).unwrap().audio);
+    }
+
+    #[test]
+    fn a_renewed_frame_forgets_everything_about_the_previous_one() {
+        let effect = |mode| SyncProfile {
+            background: Rgb(0, 30, 60),
+            backdrop: Backdrop::Tide,
+            ..profile(mode)
+        };
+        let mut grouped = Layout::default();
+        for (id, part, mode) in [
+            (1, Element::Mouse, SyncMode::Desk),
+            (2, Element::Gpu, SyncMode::Effect(Effect::Plasma)),
+        ] {
+            grouped.assign_effect(part.into(), id, effect(mode));
+        }
+        let mut routed = effect(SyncMode::Desk);
+        routed.route.enabled = true;
+        let events = |count: usize| {
+            (0..count).map(|n| Impulse {
+                origin: Point {
+                    x: n as f32 * 9.,
+                    y: 20.,
+                },
+                age: n as f32 * 0.2,
+            })
+        };
+        let picture = super::super::media::ImageFrame::black();
+        let mut used = SyncFrame::new(routed, grouped.clone(), vec![], 0);
+        for (turn, (profile, layout, count)) in [
+            (routed, grouped.clone(), 6),
+            (effect(SyncMode::Image), Layout::default(), 0),
+            (effect(SyncMode::Audio), grouped, 9),
+            (effect(SyncMode::Effect(Effect::Fire)), Layout::default(), 2),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let time = 1234 * turn as u64;
+            used.renew(profile, layout.clone(), events(count), time);
+            let fresh = SyncFrame::from_impulses(profile, layout, events(count).collect(), time);
+            for part in [Element::Keyboard, Element::Mouse, Element::Gpu] {
+                let (used, fresh) = (used.sampler(part, None), fresh.sampler(part, None));
+                for n in 0..20 {
+                    let at = n as f32 / 19.;
+                    assert_eq!(used.strip(at), fresh.strip(at), "{turn} {part:?} {at}");
+                }
+            }
+            // Obraz i poziom gry też nie mogą przejść do następnej klatki.
+            used = used
+                .with_image(Some(picture.clone()))
+                .with_game_level(Some(1.));
+        }
+    }
+
+    #[test]
+    fn a_sampler_agrees_with_single_questions() {
+        let mut layout = Layout::default();
+        layout.assign(Element::Mouse, "a", "A");
+        layout.assign(Element::Mouse, "b", "B");
+        let frame = SyncFrame::new(profile(SyncMode::Wave), layout, vec![], 700);
+        for id in [None, Some("a"), Some("b"), Some("missing")] {
+            let mouse = frame.sampler(Element::Mouse, id);
+            assert_eq!(
+                mouse.point(0.2, 0.9),
+                frame.instance_point(Element::Mouse, id, 0.2, 0.9)
+            );
+            assert_eq!(
+                mouse.strip(0.3),
+                frame.instance_color(Element::Mouse, id, 0.3)
+            );
+            assert_eq!(mouse.key(3., 2.), frame.at(frame.layout.keyboard(3., 2.)));
+        }
     }
 
     #[test]

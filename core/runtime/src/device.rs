@@ -1,13 +1,17 @@
 //! Wspólny opis ustawień urządzenia. Integracja podaje wartości i zakresy,
 //! a nazwy, kolejność i podział na karty są takie same dla każdej marki.
 
+pub mod history;
 mod names;
 
-use std::sync::Arc;
+use std::collections::BTreeMap;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
 use crate::config::Rgb;
+use crate::hid::lent::{self, Saving};
 use crate::t;
 
 /// Karta panelu. Kolejność wariantów to kolejność kart na stronie.
@@ -145,6 +149,10 @@ pub enum Setting {
     DpiStageColour(u8),
     LiftOff,
     AngleSnapping,
+    /// Odczyty czujnika w rytmie zapytań komputera.
+    MotionSync,
+    /// Wygładzanie drgań przy wysokiej czułości.
+    RippleControl,
     PollingRate,
     Debounce,
     ActuationPoint,
@@ -214,6 +222,14 @@ pub enum Setting {
 }
 
 impl Setting {
+    /// Przypisania klawiszy zdradzają, co użytkownik nimi wpisuje.
+    fn is_assignment(self) -> bool {
+        matches!(
+            self,
+            Self::Key(_) | Self::FnKey(_) | Self::Button(_) | Self::ButtonModifiers(_)
+        )
+    }
+
     pub fn topic(self) -> Topic {
         match self {
             Self::ActiveDpiStage
@@ -222,7 +238,9 @@ impl Setting {
             | Self::DpiStageVertical(_)
             | Self::DpiStageColour(_)
             | Self::LiftOff
-            | Self::AngleSnapping => Topic::Sensitivity,
+            | Self::AngleSnapping
+            | Self::MotionSync
+            | Self::RippleControl => Topic::Sensitivity,
             Self::PollingRate
             | Self::Debounce
             | Self::ActuationPoint
@@ -323,6 +341,8 @@ impl Setting {
             Self::DpiStageVertical(number) => t!("device.dpi_vertical", number),
             Self::DpiStageColour(number) => t!("device.dpi_colour", number),
             Self::AngleSnapping => t!("device.angle_snapping").into(),
+            Self::MotionSync => "Motion Sync".into(),
+            Self::RippleControl => t!("device.ripple_control").into(),
             Self::ReactiveColour => t!("device.reactive_colour").into(),
             Self::PowerOnEffect => t!("device.power_on_effect").into(),
             Self::GameMode => t!("device.game_mode").into(),
@@ -579,6 +599,20 @@ pub struct Battery {
     pub charging: Option<bool>,
 }
 
+/// Czyje są ustawienia według samego urządzenia. Za tym samym odbiornikiem może
+/// stanąć inna mysz, a nazwa na stronie wtedy się nie zmienia.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Identity {
+    /// Numer USB ma tylko jeden model.
+    #[default]
+    Usb,
+    /// Numer modelu, który podało urządzenie. Dla ludzi jest `own_name`.
+    Own(String),
+    /// Odbiornik obsługuje kilka modeli i nie mówi, który za nim stoi.
+    Unknown,
+}
+
 /// Komplet ustawień jednego egzemplarza. Kopia robocza panelu ma ten sam typ.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settings {
@@ -586,6 +620,7 @@ pub struct Settings {
     pub origin: Origin,
     /// Model, który znamy dopiero po odczycie, np. mysz za wspólnym odbiornikiem.
     pub own_name: Option<&'static str>,
+    pub identity: Identity,
     pub battery_percent: Option<u8>,
     pub charging: Option<bool>,
     pub profiles: Option<Profiles>,
@@ -608,6 +643,7 @@ impl Settings {
             storage,
             origin,
             own_name: None,
+            identity: Identity::default(),
             battery_percent: None,
             charging: None,
             profiles: None,
@@ -707,12 +743,36 @@ impl Settings {
             .collect()
     }
 
+    /// Panel pokazuje sam błąd. Do poprawki trzeba wiedzieć, która wartość się
+    /// nie zgadza.
+    fn report_differences(&self, before: &Self, wanted: &Self) {
+        for setting in wanted.changed_from(before) {
+            if wanted.value(setting) != self.value(setting) {
+                let (asked, found) = (wanted.noted(setting), self.noted(setting));
+                let text = format!("{setting:?} not confirmed: asked {asked}, read {found}");
+                crate::trace::error("device", text);
+            }
+        }
+    }
+
+    /// Wartość do dziennika, który użytkownik może wysłać w zgłoszeniu.
+    pub fn noted(&self, setting: Setting) -> String {
+        match self.value(setting) {
+            Some(_) if setting.is_assignment() => "hidden".into(),
+            Some(value) => format!("{value:?}"),
+            None => "nothing".into(),
+        }
+    }
+
     /// Porównuje odczyt po zapisie z tym, o co prosił użytkownik.
     pub fn confirm(self, before: &Self, wanted: &Self) -> Result<Self, Error> {
         let applied = wanted
             .changed_from(before)
             .into_iter()
             .all(|setting| self.value(setting) == wanted.value(setting));
+        if !applied {
+            self.report_differences(before, wanted);
+        }
         if applied {
             Ok(self)
         } else {
@@ -741,6 +801,8 @@ pub enum Error {
     OtherModel,
     /// Z odbiornikiem nie jest sparowane znane urządzenie tego rodzaju.
     NotPaired,
+    /// Urządzenie jest właśnie nagrywane, więc niczego nie wysłano.
+    Recorded,
 }
 
 impl Error {
@@ -755,6 +817,7 @@ impl Error {
             Self::EmptyProfile => t!("device.error.empty_profile"),
             Self::OtherModel => t!("device.error.other_model"),
             Self::NotPaired => t!("device.error.not_paired"),
+            Self::Recorded => t!("device.error.recorded"),
         }
     }
 }
@@ -794,9 +857,119 @@ pub trait Connection: Send + Sync + 'static {
     }
 }
 
+/// Kto rozmawia teraz z jednym egzemplarzem.
+#[derive(Default)]
+struct Gate {
+    /// Zapisy, które trwają albo czekają na koniec klatki.
+    exclusive: usize,
+    /// Klatki świateł w drodze. Za jednym odbiornikiem bywają dwa urządzenia.
+    frames: usize,
+    /// Do kiedy sprzęt może jeszcze odbierać ostatnią klatkę.
+    settled: Option<Instant>,
+}
+
+static GATES: Mutex<BTreeMap<String, Gate>> = Mutex::new(BTreeMap::new());
+static CHANGED: Condvar = Condvar::new();
+
+type Gates = MutexGuard<'static, BTreeMap<String, Gate>>;
+
+/// Czeka, aż warunek przestanie obowiązywać, ale nie w nieskończoność:
+/// zawieszone urządzenie nie może zatrzymać zapisu ani zamykania programu.
+fn wait_while(instance: &str, patience: Duration, busy: fn(&Gate) -> bool) -> (Gates, bool) {
+    let gates = GATES.lock().unwrap_or_else(PoisonError::into_inner);
+    let waited = CHANGED.wait_timeout_while(gates, patience, |gates| {
+        gates.get(instance).is_some_and(busy)
+    });
+    let (gates, waited) = waited.unwrap_or_else(PoisonError::into_inner);
+    (gates, !waited.timed_out())
+}
+
+fn leave(instance: &str, change: fn(&mut Gate)) {
+    let mut gates = GATES.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(gate) = gates.get_mut(instance) {
+        change(gate);
+        let is_settled = gate.settled.is_none_or(|at| at <= Instant::now());
+        if gate.exclusive == 0 && gate.frames == 0 && is_settled {
+            gates.remove(instance);
+        }
+    }
+    CHANGED.notify_all();
+}
+
+/// Dopóki istnieje, światła tego egzemplarza nie dostają klatek.
+#[must_use]
+#[derive(Debug)]
+pub struct Exclusive(String, #[allow(dead_code)] Saving);
+
+/// Trzymaj podczas zapisu ustawień albo pamięci urządzenia. Czeka na koniec
+/// klatki, która właśnie idzie, więc nie wołaj z wątku okna. Dwa zapisy naraz
+/// nie wykluczają się nawzajem, tym zajmują się integracje. Klatki wstrzymuje
+/// tylko w jednym procesie: silniki same układają zapisy i klatki po kolei.
+/// Nagrywanie czeka na koniec zapisu we wszystkich procesach, a gdy już się
+/// zaczyna, dostajesz odmowę.
+pub fn exclusive(instance: &str) -> Result<Exclusive, Error> {
+    const PATIENCE: Duration = Duration::from_secs(2);
+    let saving = lent::saving(instance).map_err(|_| Error::Recorded)?;
+    // Klucze świateł mają małe litery.
+    let instance = instance.to_lowercase();
+    {
+        let mut gates = GATES.lock().unwrap_or_else(PoisonError::into_inner);
+        gates.entry(instance.clone()).or_default().exclusive += 1;
+    }
+    let (gates, _) = wait_while(&instance, PATIENCE, |gate| gate.frames > 0);
+    let settled = gates.get(&instance).and_then(|gate| gate.settled);
+    drop(gates);
+    if let Some(settled) = settled {
+        let left = settled.saturating_duration_since(Instant::now());
+        std::thread::sleep(left.min(PATIENCE));
+    }
+    Ok(Exclusive(instance, saving))
+}
+
+impl Drop for Exclusive {
+    fn drop(&mut self) {
+        leave(&self.0, |gate| gate.exclusive -= 1);
+    }
+}
+
+/// Dopóki istnieje, zapis ustawień czeka na koniec klatki.
+#[must_use]
+pub struct FrameTurn(String);
+
+/// Zgoda na jedną klatkę świateł. `None`, gdy przez cały czas `patience` trwa
+/// zapis: klatkę trzeba wtedy pominąć i wysłać później najnowszą.
+pub fn frame_turn(instance: &str, patience: Duration) -> Option<FrameTurn> {
+    let instance = instance.to_lowercase();
+    let (mut gates, is_free) = wait_while(&instance, patience, |gate| gate.exclusive > 0);
+    is_free.then(|| {
+        gates.entry(instance.clone()).or_default().frames += 1;
+        FrameTurn(instance)
+    })
+}
+
+impl FrameTurn {
+    /// Koniec klatki, którą sprzęt odbiera jeszcze przez podany czas, bo wysłał
+    /// ją za nas inny program.
+    pub fn settle(self, time: Duration) {
+        if !time.is_zero() {
+            let mut gates = GATES.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(gate) = gates.get_mut(&self.0) {
+                gate.settled = Some(Instant::now() + time);
+            }
+        }
+    }
+}
+
+impl Drop for FrameTurn {
+    fn drop(&mut self) {
+        leave(&self.0, |gate| gate.frames -= 1);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::thread;
 
     fn mouse() -> Settings {
         Settings::new(Storage::Device, Origin::Device)
@@ -822,6 +995,59 @@ mod tests {
                     .into(),
                 },
             )
+    }
+
+    #[test]
+    fn a_save_waits_until_the_hardware_got_the_last_frame() {
+        let late = Duration::from_millis(80);
+        let frame = frame_turn("gate/late", Duration::ZERO).unwrap();
+        let start = Instant::now();
+        frame.settle(late);
+        // Światła na to nie czekają, a inne urządzenie nic o tym nie wie.
+        assert!(frame_turn("gate/late", Duration::ZERO).is_some());
+        drop(exclusive("gate/other").unwrap());
+        assert!(start.elapsed() < late);
+        drop(exclusive("gate/late").unwrap());
+        assert!(start.elapsed() >= late);
+        assert!(!GATES.lock().unwrap().contains_key("gate/late"));
+    }
+
+    #[test]
+    fn frames_are_refused_while_settings_are_saved_and_only_for_that_device() {
+        let now = Duration::ZERO;
+        let first = exclusive("Gate/A").unwrap();
+        let second = exclusive("gate/a").unwrap();
+        assert!(frame_turn("gate/a", now).is_none());
+        assert!(frame_turn("gate/b", now).is_some());
+        drop(first);
+        assert!(frame_turn("gate/a", now).is_none());
+        drop(second);
+        // Mysz i klawiatura za jednym odbiornikiem świecą niezależnie.
+        let mouse = frame_turn("gate/a", now);
+        assert!(mouse.is_some() && frame_turn("gate/a", now).is_some());
+        drop(mouse);
+        assert!(!GATES.lock().unwrap().contains_key("gate/a"));
+    }
+
+    #[test]
+    fn saving_waits_for_the_frame_on_its_way_and_holds_back_the_next_one() {
+        let frame = frame_turn("gate/wait", Duration::ZERO).unwrap();
+        let saving = thread::spawn(|| {
+            let start = Instant::now();
+            (exclusive("gate/wait").unwrap(), start.elapsed())
+        });
+        // Od tej chwili zapis czeka, a następna klatka już nie wejdzie.
+        while GATES.lock().unwrap()["gate/wait"].exclusive == 0 {
+            thread::yield_now();
+        }
+        assert!(frame_turn("gate/wait", Duration::ZERO).is_none());
+        assert!(!saving.is_finished());
+        drop(frame);
+        let (guard, waited) = saving.join().unwrap();
+        assert!(waited < Duration::from_secs(2));
+        let light = thread::spawn(|| frame_turn("gate/wait", Duration::from_secs(20)).is_some());
+        drop(guard);
+        assert!(light.join().unwrap());
     }
 
     #[test]

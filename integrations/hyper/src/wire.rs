@@ -1,16 +1,10 @@
 //! Rozmowa z jednym interfejsem HID, w której każdy krok czeka na poprzedni.
 //! Zapis do pamięci urządzenia potrzebuje kolejności i potwierdzeń.
 
-use std::ffi::c_void;
-use std::fs::{File, OpenOptions};
-use std::os::windows::fs::OpenOptionsExt;
-use std::os::windows::io::AsRawHandle;
 use std::time::{Duration, Instant};
 
 use ngine_core::device::Error;
-use ngine_core::hid::HidDevice;
-use windows::Win32::Devices::HumanInterfaceDevice::HidD_GetInputReport;
-use windows::Win32::Foundation::HANDLE;
+use ngine_core::hid::{HidDevice, Requests};
 
 use crate::protocol::Packet;
 
@@ -89,38 +83,19 @@ impl Wire for HidDevice {
         Ok(report[..read.min(length)].to_vec())
     }
 
-    /// Biblioteka HID nie ma tego żądania w Windows, więc wysyłamy je
-    /// własnym uchwytem do tej samej ścieżki.
     fn input(&mut self, id: u8, length: usize) -> Result<Vec<u8>, Error> {
         let info = self.get_device_info().map_err(|_| Error::Unavailable)?;
         let path = info.path().to_str().map_err(|_| Error::Unavailable)?;
-        let device = open_for_requests(path).map_err(|_| Error::Unavailable)?;
+        let device = Requests::open(path).map_err(|_| Error::Unavailable)?;
         let mut report = vec![0; length];
         report[0] = id;
-        // Bufor i uchwyt żyją do końca wywołania, a długość jest jego.
-        let received = unsafe {
-            HidD_GetInputReport(
-                HANDLE(device.as_raw_handle()),
-                report.as_mut_ptr().cast::<c_void>(),
-                length as u32,
-            )
-        };
-        received.then_some(report).ok_or(Error::Unavailable)
+        device.input(&mut report).map_err(|_| Error::Unavailable)?;
+        Ok(report)
     }
 
     fn pause(&mut self, time: Duration) {
         std::thread::sleep(time);
     }
-}
-
-/// Uchwyt bez prawa odczytu i zapisu wystarcza do żądań i nikomu nie
-/// przeszkadza.
-fn open_for_requests(path: &str) -> std::io::Result<File> {
-    const SHARE_READ_AND_WRITE: u32 = 3;
-    OpenOptions::new()
-        .access_mode(0)
-        .share_mode(SHARE_READ_AND_WRITE)
-        .open(path)
 }
 
 #[cfg(test)]

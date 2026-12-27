@@ -12,6 +12,7 @@ members = [
     "core/runtime",
     "core/ui",
     "core/oled",
+    "core/usbmon",
     "integrations/steel/*",
     "integrations/life/core",
     "integrations/life/device",
@@ -36,7 +37,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.3.9"
+version = "0.4.0"
 edition = "2024"
 license = "MPL-2.0"
 
@@ -64,6 +65,11 @@ opt-level = "s"
 lto = "thin"
 codegen-units = 1
 strip = true
+
+# Kolor każdej diody powstaje do 120 razy na sekundę. Skrypty są tak od dwóch
+# do pięciu razy szybsze niż przy "s", patrz `examples/rgb_bench.rs`.
+[profile.release.package.ngine-core]
+opt-level = 3
 
 [profile.release.package.steelngine-engine]
 opt-level = 3

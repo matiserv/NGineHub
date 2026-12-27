@@ -5,7 +5,7 @@ use crate::config::{Rgb, Tint};
 use crate::scenes::{self, Scenes};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, Weak};
 
 #[cfg(windows)]
 mod screen;
@@ -25,6 +25,16 @@ impl ImageFrame {
             return Err(io::ErrorKind::InvalidData.into());
         }
         Ok(Self(bytes.into()))
+    }
+
+    pub(super) fn black() -> Self {
+        Self(vec![0; PIXELS].into())
+    }
+
+    /// Bufor na następny obraz. Kopię dostaje tylko wtedy, gdy poprzedni
+    /// jest jeszcze na którymś urządzeniu.
+    pub(super) fn pixels_mut(&mut self) -> &mut [u8] {
+        Arc::make_mut(&mut self.0)
     }
 
     pub fn pixel(&self, x: usize, y: usize) -> (Rgb, u8) {
@@ -148,6 +158,21 @@ impl Clip {
         Self::read(std::fs::File::open(Self::path(&sync::path("")?, id))?)
     }
 
+    /// Klip waży do 3 MB, a hub ma osobny wątek dla każdego urządzenia.
+    /// Wszystkie korzystają z jednej kopii, ostatni ją zwalnia.
+    fn shared(id: u64, load: impl FnOnce(u64) -> io::Result<Self>) -> io::Result<Arc<Self>> {
+        static CURRENT: Mutex<(u64, Weak<Clip>)> = Mutex::new((0, Weak::new()));
+        let mut current = CURRENT.lock().unwrap_or_else(|e| e.into_inner());
+        if current.0 == id
+            && let Some(clip) = current.1.upgrade()
+        {
+            return Ok(clip);
+        }
+        let clip = Arc::new(load(id)?);
+        *current = (id, Arc::downgrade(&clip));
+        Ok(clip)
+    }
+
     fn read(file: impl Read) -> io::Result<Self> {
         let mut bytes = Vec::new();
         file.take((FRAME_BYTES * MAX_FRAMES + 1) as u64)
@@ -164,15 +189,11 @@ impl Clip {
     }
 }
 
+/// Zapis innego programu trwa krótko, więc chwilę na niego czekamy. W Linuksie
+/// blokadę trzyma też przez moment każdy właśnie uruchamiany program.
 pub(crate) fn desk_lock(dir: &Path) -> io::Result<std::fs::File> {
     std::fs::create_dir_all(dir)?;
-    let lock = std::fs::File::options()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(dir.join("desk.lock"))?;
-    lock.try_lock()?;
-    Ok(lock)
+    crate::lights::lock(&dir.join("desk.lock"))
 }
 
 impl Scenes {
@@ -301,7 +322,7 @@ pub(crate) fn remove_unused(files: Vec<PathBuf>, kept: &[PathBuf]) {
 /// Kolejne klatki tego samego źródła nie otwierają pliku ponownie.
 #[derive(Default)]
 pub(super) struct Input {
-    file: Option<(u64, Clip)>,
+    file: Option<(u64, Arc<Clip>)>,
     retry: Option<(u64, u64)>,
     #[cfg(windows)]
     screen: Option<screen::Feed>,
@@ -326,14 +347,14 @@ impl Input {
         {
             self.screen = None;
         }
-        self.file_frame(p, now, Clip::load)
+        self.file_frame(p, now, |id| Clip::shared(id, Clip::load))
     }
 
     fn file_frame(
         &mut self,
         p: &SyncProfile,
         now: u64,
-        load: impl FnOnce(u64) -> io::Result<Clip>,
+        load: impl FnOnce(u64) -> io::Result<Arc<Clip>>,
     ) -> Option<ImageFrame> {
         if self.file.as_ref().is_none_or(|(id, _)| *id != p.image_id) {
             if self
@@ -375,7 +396,7 @@ mod tests {
     #[test]
     fn disabled_profile_releases_the_image_source() {
         let mut input = Input {
-            file: Some((1, single_frame())),
+            file: Some((1, Arc::new(single_frame()))),
             ..Default::default()
         };
         let p = SyncProfile {
@@ -400,8 +421,19 @@ mod tests {
                 .is_none()
         );
         assert!(input.file_frame(&p, 900, |_| panic!()).is_none());
-        assert!(input.file_frame(&p, 1000, |_| Ok(single_frame())).is_some());
+        let clip = Arc::new(single_frame());
+        assert!(input.file_frame(&p, 1000, |_| Ok(clip)).is_some());
         assert!(input.file_frame(&p, 1010, |_| panic!()).is_some());
+    }
+
+    #[test]
+    fn devices_share_one_copy_of_a_clip_and_the_last_one_frees_it() {
+        let id = 0xb1f5_0000_0001;
+        let first = Clip::shared(id, |_| Ok(single_frame())).unwrap();
+        let second = Clip::shared(id, |_| panic!("wczytany drugi raz")).unwrap();
+        assert!(Arc::ptr_eq(&first, &second));
+        drop((first, second));
+        assert!(Clip::shared(id, |_| Err(io::ErrorKind::NotFound.into())).is_err());
     }
 
     #[test]

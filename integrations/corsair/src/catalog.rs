@@ -111,9 +111,20 @@ static K60_PRO: BragiLeds = BragiLeds::Keys {
     count: 123,
     full: true,
 };
+/// K70 PRO i MAX. Przy 193 diodach K70 MAX przestaje działać do odłączenia.
 static K70_PRO: BragiLeds = BragiLeds::Keys {
     count: 142,
     full: true,
+};
+static K70_CORE: BragiLeds = BragiLeds::Keys {
+    count: 123,
+    full: true,
+};
+/// Dłuższa klatka zawiesza K70 PRO TKL. Bez światła zostaje tylko przycisk
+/// trybu gry, a jego dioda ma numer 130.
+static K70_PRO_TKL: BragiLeds = BragiLeds::Keys {
+    count: 125,
+    full: false,
 };
 
 // Światła NXP: numery stref i miejsca.
@@ -168,19 +179,53 @@ const fn mouse(highest: u32, leds: Option<&'static BragiLeds>) -> Driver {
         Some(leds) => Some((leds, None)),
         None => None,
     };
-    Driver::BragiMouse((100, highest), leds)
+    let limits = Limits {
+        lowest_dpi: 100,
+        highest_dpi: highest,
+        highest_rate: Some(1000),
+    };
+    Driver::BragiMouse(limits, leds)
+}
+
+/// Mysz na kablu, której 8000 Hz podaje i źródło, i producent.
+const fn fast_mouse(highest: u32, leds: Option<&'static BragiLeds>) -> Driver {
+    with_rate(mouse(highest, leds), Some(8000))
+}
+
+const fn with_rate(driver: Driver, highest_rate: Option<u32>) -> Driver {
+    match driver {
+        Driver::BragiMouse(limits, leds) => Driver::BragiMouse(
+            Limits {
+                highest_rate,
+                ..limits
+            },
+            leds,
+        ),
+        other => other,
+    }
 }
 
 const fn mouse_from_200(highest: u32, leds: Option<&'static BragiLeds>) -> Driver {
     match mouse(highest, leds) {
-        Driver::BragiMouse((_, highest), leds) => Driver::BragiMouse((200, highest), leds),
+        Driver::BragiMouse(limits, leds) => Driver::BragiMouse(
+            Limits {
+                lowest_dpi: 200,
+                ..limits
+            },
+            leds,
+        ),
         other => other,
     }
 }
 
 const BOARD: Driver = Driver::BragiKeyboard(None);
 const BOARD_K60: Driver = Driver::BragiKeyboard(Some((&K60_PRO, None)));
-const BOARD_K70: Driver = Driver::BragiKeyboard(Some((&K70_PRO, Some(Canvas::Triplets))));
+const fn board_k70(leds: &'static BragiLeds) -> Driver {
+    Driver::BragiKeyboard(Some((leds, Some(Canvas::Triplets))))
+}
+
+const BOARD_K70: Driver = board_k70(&K70_PRO);
+const BOARD_K70_CORE: Driver = board_k70(&K70_CORE);
 const PAD_MM700: Driver = Driver::BragiMousepad((&MM700, None));
 const OLD_BOARD: Driver = Driver::NxpKeyboard(None);
 const HEADSET: Driver = Driver::Headset {
@@ -199,6 +244,7 @@ const VOID_WIRELESS: Driver = Driver::Void { wireless: true };
 const VOID: Driver = Driver::Void { wireless: false };
 const ONLY_MOUSE: Driver = Driver::RecognisedOnly(DeviceKind::Mouse);
 const ONLY_KEYBOARD: Driver = Driver::RecognisedOnly(DeviceKind::Keyboard);
+const ONLY_HEADSET: Driver = Driver::RecognisedOnly(DeviceKind::Headset);
 const ONLY_LIGHTS: Driver = Driver::RecognisedOnly(DeviceKind::Strip);
 
 #[rustfmt::skip]
@@ -210,34 +256,42 @@ pub static MODELS: &[Model] = &[
     model(0x2b03, "M55", mouse(16_000, None)),
     model(0x1b93, "KATAR PRO", mouse_from_200(12_400, None)),
     model(0x1bac, "KATAR PRO XT", mouse(18_000, None)),
-    model(0x1b9e, "M65 RGB ULTRA", mouse(26_000, None)),
+    model(0x1b9e, "M65 RGB ULTRA", fast_mouse(26_000, None)),
     model(0x1bb5, "M65 RGB ULTRA Wireless", mouse(26_000, None)),
     model(0x1bd6, "M65 RGB ULTRA Wireless", mouse(26_000, None)),
-    model(0x1bf0, "M75", mouse(26_000, None)),
+    model(0x1bf0, "M75", fast_mouse(26_000, None)),
     model(0x1bf1, "M75 Wireless", mouse(26_000, None)),
     model(0x2b08, "M75 Wireless", mouse(26_000, None)),
-    model(0x1bf2, "M75 AIR", mouse(26_000, None)),
-    model(0x1b79, "SABRE RGB PRO", mouse(18_000, Some(&SABRE))),
-    model(0x1b7a, "SABRE PRO CHAMPION SERIES", mouse(18_000, None)),
+    model(0x1bf2, "M75 AIR", with_rate(mouse(26_000, None), None)),
+    model(0x1b79, "SABRE RGB PRO", fast_mouse(18_000, Some(&SABRE))),
+    model(0x1b7a, "SABRE PRO CHAMPION SERIES", fast_mouse(18_000, None)),
     model(0x1b98, "SABRE RGB PRO Wireless", mouse(26_000, None)),
     model(0x1b5e, "HARPOON RGB Wireless", mouse_from_200(10_000, Some(&HARPOON))),
     model(0x1b4c, "IRONCLAW RGB Wireless", mouse_from_200(18_000, Some(&IRONCLAW))),
     model(0x2b32, "IRONCLAW SE Wireless", mouse(26_000, Some(&IRONCLAW))),
+    // Trzy źródła zgadzają się już, że to kabel. Kolejność diod znamy tylko w SE.
+    model(0x1b80, "DARK CORE RGB PRO", mouse(18_000, None)),
     model(0x1b7e, "DARK CORE RGB PRO SE", mouse(18_000, Some(&DARK_CORE))),
     model(0x1bb8, "NIGHTSABRE Wireless", mouse(26_000, None)),
     model(0x1bb2, "DARKSTAR Wireless", mouse(26_000, None)),
     model(0x1be3, "SCIMITAR ELITE RGB", mouse(18_000, None)),
     model(0x1bdb, "SCIMITAR ELITE Wireless", mouse(26_000, None)),
-    model(0x2b22, "SCIMITAR ELITE Wireless SE", mouse(26_000, None)),
-    // Źródła zamieniają miejscami kabel i odbiornik.
-    model(0x1b80, "DARK CORE RGB PRO", ONLY_MOUSE),
-    model(0x1b81, "DARK CORE RGB PRO", ONLY_MOUSE),
+    model(0x2b22, "SCIMITAR ELITE Wireless SE", mouse(33_000, None)),
     // Jedno źródło opisuje NXP, drugie Bragi.
     model(0x1b4b, "DARK CORE RGB SE", ONLY_MOUSE),
     // Tylko jedno źródło.
     model(0x1bba, "KATAR PRO V2", ONLY_MOUSE),
     model(0x2b2e, "HARPOON V2 Wireless", ONLY_MOUSE),
     model(0x1b94, "KATAR PRO Wireless", ONLY_MOUSE),
+    model(0x2b1c, "NIGHTSWORD V2 Wireless", ONLY_MOUSE),
+    model(0x2b43, "SABRE V3 PRO Wireless", ONLY_MOUSE),
+    // Osobny protokół, którego nie obsługujemy. Kable, a potem odbiorniki.
+    model(0x2b28, "SABRE V2 PRO Wireless", ONLY_MOUSE),
+    model(0x2b29, "SABRE V2 PRO Wireless MG", ONLY_MOUSE),
+    model(0x2b25, "SABRE V2 PRO Wireless CF", ONLY_MOUSE),
+    model(0x2b2a, "SABRE V2 PRO Wireless", ONLY_MOUSE),
+    model(0x2b34, "SABRE V2 PRO Wireless MG", ONLY_MOUSE),
+    model(0x2b35, "SABRE V2 PRO Wireless CF", ONLY_MOUSE),
 
     // Odbiorniki myszy.
     model(0x1bdc, "SLIPSTREAM", Driver::Slipstream),
@@ -246,6 +300,7 @@ pub static MODELS: &[Model] = &[
     model(0x1b65, "SLIPSTREAM", Driver::Slipstream),
     model(0x1b66, "SLIPSTREAM", Driver::Slipstream),
     model(0x1b7f, "SLIPSTREAM", Driver::Slipstream),
+    model(0x1b81, "SLIPSTREAM", Driver::Slipstream),
     model(0x2b1b, "SLIPSTREAM V2", ONLY_MOUSE),
     model(0x2b42, "SLIPSTREAM V2", ONLY_MOUSE),
     model(0x1b62, "K57 RGB Wireless", ONLY_KEYBOARD),
@@ -273,18 +328,18 @@ pub static MODELS: &[Model] = &[
     model(0x2b10, "K65 PLUS Wireless", BOARD),
     model(0x2b11, "K65 PLUS Wireless", BOARD),
     model(0x2b23, "K65 PLUS Wireless", BOARD),
-    model(0x1bfd, "K70 CORE RGB", BOARD),
-    model(0x1bff, "K70 CORE RGB", BOARD),
-    model(0x2b0a, "K70 CORE RGB", BOARD),
+    model(0x1bfd, "K70 CORE RGB", BOARD_K70_CORE),
+    model(0x1bff, "K70 CORE RGB", BOARD_K70_CORE),
+    model(0x2b0a, "K70 CORE RGB", BOARD_K70_CORE),
     model(0x2b01, "K70 CORE RGB TKL", BOARD),
     model(0x2b02, "K70 CORE RGB TKL Wireless", BOARD),
-    model(0x2b14, "K70 PRO TKL", BOARD),
+    model(0x2b14, "K70 PRO TKL", board_k70(&K70_PRO_TKL)),
     model(0x1b73, "K70 RGB TKL", BOARD),
     model(0x1bb9, "K70 RGB TKL CHAMPION SERIES", BOARD),
     model(0x1bc4, "K70 RGB PRO", BOARD_K70),
     model(0x1bb3, "K70 RGB PRO", BOARD_K70),
     model(0x1bd4, "K70 RGB PRO", BOARD_K70),
-    model(0x1bc0, "K70 MAX", BOARD),
+    model(0x1bc0, "K70 MAX", BOARD_K70),
     model(0x1bb6, "K70 PRO MINI Wireless", BOARD),
     model(0x1bd3, "K70 PRO MINI Wireless", BOARD),
     model(0x1b89, "K95 RGB PLATINUM XT", BOARD),
@@ -299,6 +354,8 @@ pub static MODELS: &[Model] = &[
     model(0x2b21, "VANGUARD 99 AIR", BOARD),
     // Źródła nie zgadzają się co do protokołu.
     model(0x1bc6, "K70 RGB PRO Optical", ONLY_KEYBOARD),
+    // Tylko jedno źródło.
+    model(0x2b31, "CLIPPER PRO MINI 60", ONLY_KEYBOARD),
 
     // Słuchawki Bragi, kablem i przez odbiornik.
     model(0x0a40, "VIRTUOSO RGB Wireless", HEADSET),
@@ -346,7 +403,10 @@ pub static MODELS: &[Model] = &[
     model(0x1b29, "VOID", VOID),
     model(0x1b2a, "VOID", VOID),
     // Znamy tylko opis jego diod.
-    model(0x0a88, "HS80 RGB USB", Driver::RecognisedOnly(DeviceKind::Headset)),
+    model(0x0a88, "HS80 RGB USB", ONLY_HEADSET),
+    // Tylko jedno źródło.
+    model(0x0a45, "VIRTUOSO RGB Wireless SE", ONLY_HEADSET),
+    model(0x0a6a, "HS80 RGB Wireless", ONLY_HEADSET),
 
     // Myszy NXP.
     model(0x1b5d, "IRONCLAW RGB", Driver::NxpMouse(Some(18_000), Some(&WHEEL_AND_LOGO))),
@@ -426,6 +486,19 @@ mod tests {
             0x1b02, 0x1b06, 0x1b07, 0x1b08, 0x1b09, 0x0c1c, 0x0c32, 0x0c3f,
         ] {
             assert!(!numbers.contains(&skipped));
+        }
+    }
+
+    /// Za długa klatka zawiesza te klawiatury do odłączenia od USB.
+    #[test]
+    fn keyboards_that_hang_never_get_more_leds_than_confirmed() {
+        for (pid, limit) in [(0x1bc0, 142), (0x2b14, 125), (0x1bfd, 123)] {
+            let model = Model::find(CORSAIR, pid).unwrap();
+            let Driver::BragiKeyboard(Some((leds, canvas))) = model.driver else {
+                panic!("{}", model.name);
+            };
+            assert!(matches!(leds, BragiLeds::Keys { count, .. } if *count == limit));
+            assert_eq!(canvas, Some(Canvas::Triplets));
         }
     }
 

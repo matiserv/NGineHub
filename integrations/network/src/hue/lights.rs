@@ -12,6 +12,7 @@ use ngine_core::{config::Rgb, device::Error, lights::Output, live::Frame};
 
 use super::bridge::{Action, Bridge, Holder};
 use super::stream::Stream;
+use crate::live::Choice;
 
 /// Zgubiona ramka nie wraca, dlatego każdą wysyłamy kilka razy.
 const REPEAT: Duration = Duration::from_millis(20);
@@ -202,6 +203,7 @@ pub struct Lights {
     worker: Option<Worker>,
     /// Strefa jest włączona przez nas, więc trzeba ją wyłączyć.
     held: bool,
+    choice: Choice,
 }
 
 impl Lights {
@@ -210,6 +212,7 @@ impl Lights {
             session: Arc::new(session),
             worker: None,
             held,
+            choice: Choice::default(),
         }
     }
 
@@ -230,6 +233,7 @@ impl Lights {
 
 impl Output for Lights {
     fn send(&mut self, frame: &Frame) -> Result<(), Error> {
+        let is_new = self.choice.is_new(&frame.zones);
         let Some(worker) = &self.worker else {
             return self.start(&frame.zones);
         };
@@ -240,10 +244,13 @@ impl Output for Lights {
         drop(state);
         worker.shared.changed.notify_one();
         if trouble == Some(Error::ChangedMeanwhile) {
-            // Strefa należy do kogoś innego. Następna klatka przyjdzie dopiero
-            // po zmianie wyglądu i wtedy zaczynamy od nowa.
+            // Strefa należy do kogoś innego. Zaczynamy od nowa dopiero po zmianie
+            // wyglądu, czyli teraz albo przy następnej klatce.
             self.worker = None;
             self.held = false;
+            if is_new {
+                return self.start(&frame.zones);
+            }
         }
         trouble.map_or(Ok(()), Err)
     }

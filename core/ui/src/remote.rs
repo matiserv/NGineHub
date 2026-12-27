@@ -58,7 +58,7 @@ pub(crate) fn monitor(isolated: bool, cx: &mut App) {
     });
     // Poprzednie uruchomienie skończyło się w czasie zmiany na chwilę.
     if let Err(error) = cx.global_mut::<Remote>().scenes.restore() {
-        eprintln!("RGB: {error}");
+        ngine_core::trace::error("rgb", format_args!("previous look: {error}"));
     }
     restart(cx);
     cx.observe_global::<Inventory>(tell).detach();
@@ -197,7 +197,7 @@ fn announce(cx: &mut App) {
         let nav = cx.global::<Navigation>().clone();
         let text = t!("remote.asks", pairing.name, pairing.code);
         if let Err(error) = toast::show("NGineHub", &text, true, move || nav.settings()) {
-            eprintln!("powiadomienie: {error}");
+            ngine_core::trace::error("toast", error);
         }
     }
 }
@@ -433,7 +433,9 @@ fn go_back(turn: u64, cx: &mut App) {
     match remote.scenes.restore() {
         Ok(true) => apply(cx),
         Ok(false) => (),
-        Err(error) => eprintln!("RGB: {error}"),
+        Err(error) => {
+            ngine_core::trace::error("rgb", format_args!("previous look: {error}"));
+        }
     }
 }
 

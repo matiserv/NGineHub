@@ -21,10 +21,13 @@ pub struct Plan {
 
 pub fn plan(reading: &Reading, before: &Settings, after: &Settings) -> Result<Plan, Error> {
     let Reading { gadget, settings } = reading;
+    if gadget.identity() != before.identity {
+        return Err(Error::ChangedMeanwhile);
+    }
     let changed = after.changed_from(before);
     let mut program = settings.clone();
     let imposed = imposed(settings);
-    let device = if let Some(onboard) = &gadget.onboard {
+    let device = if let Some(onboard) = gadget.memory() {
         if profiles(onboard) != before.profiles {
             return Err(Error::ChangedMeanwhile);
         }
@@ -57,13 +60,15 @@ fn profile_order(
     after: &Settings,
 ) -> Option<OnboardOrder> {
     let stored = onboard.current()?;
-    let mut profile = with_program(stored, imposed);
+    let mut profile = with_program(onboard, stored, imposed);
     edit_levels(&mut profile.dpi, &mut profile.usual, changed, after);
     profile.shift = profile.shift.min(last_level(&profile.dpi));
     let (light, names) = (profile.light, onboard.names());
     for setting in changed {
         match *setting {
-            Setting::PollingRate => profile.rate = number(after, *setting) as u16,
+            Setting::PollingRate => {
+                onboard.set_rate(&mut profile, number(after, *setting) as u16);
+            }
             Setting::AngleSnapping => profile.snapping = after.is_on(*setting),
             Setting::Button(button) => {
                 let place = names.iter().position(|name| *name == button);
@@ -98,7 +103,7 @@ fn light_order(
 
 /// Czy ustawienie opisuje efekt, a nie ogólną jasność urządzenia.
 fn is_light(gadget: &Gadget, setting: Setting) -> bool {
-    let dims_device = gadget.onboard.is_none() && gadget.brightness.is_some();
+    let dims_device = gadget.memory().is_none() && gadget.brightness.is_some();
     setting.topic() == Topic::Lighting && !(dims_device && setting == Setting::Brightness)
 }
 
@@ -166,9 +171,9 @@ fn edit_program(
 /// Czy o ustawieniu decyduje pamięć urządzenia, a nie program.
 fn stored_by_device(gadget: &Gadget, setting: Setting) -> bool {
     match setting.topic() {
-        Topic::Sensitivity | Topic::Response | Topic::Buttons => gadget.onboard.is_some(),
+        Topic::Sensitivity | Topic::Response | Topic::Buttons => gadget.memory().is_some(),
         Topic::Lighting => {
-            gadget.onboard.is_some() || (gadget.stores_light && is_light(gadget, setting))
+            gadget.memory().is_some() || (gadget.stores_light && is_light(gadget, setting))
         }
         _ => false,
     }

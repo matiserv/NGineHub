@@ -8,8 +8,8 @@ LumiNGine controls lights and strips on your home network, including WLED, E1.31
 
 | Lights | How to add | Colors | After releasing control |
 | --- | --- | --- | --- |
-| WLED | search or address | DDP, each LED, up to 30 frames per second | returns WLED effect |
-| E1.31 (sACN) | address or entire network, universe, channel, LED count, color order, priority | each LED, up to 30 frames per second | three "end transmission" packets, controller decides next |
+| WLED | search or address | DDP, each LED, 30 to 40 frames per second depending on the LED count, up to 120 by choice | returns WLED effect |
+| E1.31 (sACN) | address or entire network, universe, channel, LED count, color order, priority | each LED, up to 40 frames per second | three "end transmission" packets, controller decides next |
 | Govee, single color | search or address, after enabling "LAN Control" | entire light, up to 10 frames per second | returns color or white from before takeover, but not scene |
 | Govee, segments | as above and segment count in light settings | every segment, up to 20 frames per second | light returns to its scene automatically |
 | Nanoleaf Light Panels, Canvas, Shapes, Elements, Lines | search or address, then power button | every panel in its place on the wall, 10 frames per second | returns previous effect, color, or white |

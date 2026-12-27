@@ -10,7 +10,7 @@ use linux::base_board;
 #[cfg(target_os = "linux")]
 pub use linux::{adapters, usb_descriptions, usb_instance_for_hid, usb_instances};
 #[cfg(target_os = "linux")]
-pub(crate) use linux::{usb_interface_for_hid, usb_model_for_hid};
+pub(crate) use linux::{usb_interface_for_hid, usb_model_for_hid, usb_node};
 
 /// Jedna migawka na przebieg wykrywania we wszystkich integracjach.
 /// Każde źródło odczytujemy dopiero na pierwsze żądanie.
@@ -59,17 +59,66 @@ fn base_board() -> Option<(String, String)> {
     None
 }
 
+/// Wersja systemu do raportu, np. `Windows 11 25H2 26200.1234`.
+#[cfg(windows)]
+pub fn system() -> String {
+    use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RegGetValueW};
+    use windows::core::w;
+    let place = w!(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
+    let text = |key| registry_text(place, key).unwrap_or_default();
+    let build = text(w!("CurrentBuildNumber"));
+    // Nazwa produktu w rejestrze to „Windows 10” także w Windows 11.
+    let name = match build.parse::<u32>() {
+        Ok(22_000..) => "Windows 11",
+        _ => "Windows 10",
+    };
+    let mut patch = 0u32;
+    let mut bytes = size_of_val(&patch) as u32;
+    // SAFETY: bufor ma rozmiar podany w bajtach i żyje do końca wywołania.
+    let _ = unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            place,
+            w!("UBR"),
+            RRF_RT_REG_DWORD,
+            None,
+            Some((&raw mut patch).cast()),
+            Some(&mut bytes),
+        )
+    };
+    format!("{name} {} {build}.{patch}", text(w!("DisplayVersion")))
+}
+
+#[cfg(target_os = "linux")]
+pub fn system() -> String {
+    let file = std::fs::read_to_string("/etc/os-release").unwrap_or_default();
+    let mut lines = file.lines();
+    let name = lines.find_map(|line| line.strip_prefix("PRETTY_NAME="));
+    let session = std::env::var("XDG_SESSION_TYPE").unwrap_or_default();
+    let name = name.unwrap_or("Linux").trim_matches('"');
+    format!("{name} {session}").trim_end().to_owned()
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+pub fn system() -> String {
+    std::env::consts::OS.to_owned()
+}
+
 #[cfg(windows)]
 fn bios_value(key: windows::core::PCWSTR) -> Option<String> {
+    registry_text(windows::core::w!(r"HARDWARE\DESCRIPTION\System\BIOS"), key)
+}
+
+#[cfg(windows)]
+fn registry_text(place: windows::core::PCWSTR, key: windows::core::PCWSTR) -> Option<String> {
     use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
-    use windows::core::w;
 
     let mut value = [0u16; 256];
     let mut bytes = size_of_val(&value) as u32;
     let status = unsafe {
         RegGetValueW(
             HKEY_LOCAL_MACHINE,
-            w!(r"HARDWARE\DESCRIPTION\System\BIOS"),
+            place,
             key,
             RRF_RT_REG_SZ,
             None,
@@ -241,7 +290,7 @@ fn usb_product(id: &str) -> Option<String> {
 
 /// Lista zakończona zerami, dokładnie taka, jaką podaje Windows.
 #[cfg(windows)]
-fn present_usb_ids() -> Vec<u16> {
+pub(crate) fn present_usb_ids() -> Vec<u16> {
     use windows::Win32::Devices::DeviceAndDriverInstallation::{
         CM_GETIDLIST_FILTER_ENUMERATOR, CM_GETIDLIST_FILTER_PRESENT, CM_Get_Device_ID_List_SizeW,
         CM_Get_Device_ID_ListW, CR_BUFFER_SMALL, CR_SUCCESS,
@@ -301,7 +350,7 @@ pub fn usb_model_id(model: &str) -> Option<(u16, u16)> {
 /// Interfejsy MI_00, MI_01 i LAMPARRAY mają wspólnego rodzica USB. Tylko on
 /// stanowi osobny egzemplarz, również gdy kilka urządzeń ma taki sam PID.
 #[cfg(windows)]
-fn physical_usb(id: &str) -> Option<UsbInstance> {
+pub(crate) fn physical_usb(id: &str) -> Option<UsbInstance> {
     use sha2::{Digest, Sha256};
     let normalized = id.to_ascii_lowercase();
     let (model, instance) = normalized.strip_prefix("usb\\")?.split_once('\\')?;

@@ -384,6 +384,28 @@ impl Memory {
     }
 }
 
+/// Zapisuje różnice i zwraca stan odczytany po zapisie.
+pub(super) fn save<P: Port>(
+    model: &Model,
+    keyboard: &mut Keyboard<P>,
+    info: Info,
+    before: &Settings,
+    after: &Settings,
+) -> Result<Settings, Error> {
+    // Bloki należą do czynnego profilu, a ten mógł się zmienić poza panelem.
+    let shown = before.profiles.map(|profiles| profiles.active);
+    if shown.is_some_and(|shown| shown != info.active_profile) {
+        return Err(Error::ChangedMeanwhile);
+    }
+    // Zmieniamy świeżo odczytaną pamięć, więc nieznane bajty zostają.
+    let old = Memory::read(model, keyboard)?;
+    let mut new = old.clone();
+    new.apply(model, info, before, after);
+    new.write_changes(&old, keyboard)?;
+    let stored = Memory::read(model, keyboard)?;
+    stored.describe(model, info).confirm(before, after)
+}
+
 /// Zero oznacza uśpioną klawiaturę albo model bez baterii.
 fn battery(model: &Model, info: Info) -> Option<u8> {
     let known = (1..=100).contains(&info.battery_percent);
@@ -457,31 +479,42 @@ mod tests {
         ..Model::KEYBOARD
     };
 
-    /// Ta sama droga co w `SonixKeyboard::write`, ale na klawiaturze w pamięci.
-    fn save(
+    fn change(
         fake: &mut FakeKeyboard,
         model: &Model,
         change: impl FnOnce(&mut Settings),
     ) -> Result<Settings, Error> {
         let mut keyboard = Keyboard::new(fake);
         let info = keyboard.identify()?;
-        let old = Memory::read(model, &mut keyboard)?;
-        let before = old.describe(model, info);
+        let before = Memory::read(model, &mut keyboard)?.describe(model, info);
         let mut after = before.clone();
         change(&mut after);
-        let mut new = old.clone();
-        new.apply(model, info, &before, &after);
-        new.write_changes(&old, &mut keyboard)?;
-        Memory::read(model, &mut keyboard)?
-            .describe(model, info)
-            .confirm(&before, &after)
+        save(model, &mut keyboard, info, &before, &after)
+    }
+
+    #[test]
+    fn a_profile_switched_on_the_keyboard_stops_the_write() {
+        let mut fake = FakeKeyboard::new(64);
+        let mut keyboard = Keyboard::new(&mut fake);
+        let info = keyboard.identify().unwrap();
+        let memory = Memory::read(&MAGNETIC, &mut keyboard).unwrap();
+        let before = memory.describe(&MAGNETIC, info);
+        let mut after = before.clone();
+        assert!(after.set(Setting::Effect, Value::Number(15)));
+        let info = Info {
+            active_profile: 2,
+            ..info
+        };
+        let refused = save(&MAGNETIC, &mut keyboard, info, &before, &after);
+        assert_eq!(refused, Err(Error::ChangedMeanwhile));
+        assert!(fake.sent.iter().all(|packet| packet[1] < 0x20));
     }
 
     #[test]
     fn saving_one_setting_writes_only_its_block_and_keeps_unknown_bytes() {
         let mut fake = FakeKeyboard::new(64);
         fake.block(Block::Lighting)[12] = 7;
-        let saved = save(&mut fake, &MAGNETIC, |draft| {
+        let saved = change(&mut fake, &MAGNETIC, |draft| {
             assert!(draft.set(Setting::Effect, Value::Number(15)));
             assert!(draft.set(Setting::Colour(2), Value::Colour(Rgb(1, 2, 3))));
         })
@@ -510,7 +543,7 @@ mod tests {
             record[0] = 9;
             record[2..4].copy_from_slice(&1200u16.to_le_bytes());
         }
-        let saved = save(&mut fake, &MAGNETIC, |draft| {
+        let saved = change(&mut fake, &MAGNETIC, |draft| {
             assert_eq!(draft.number(Setting::ActuationPoint), Some(120));
             assert!(draft.set(Setting::RapidTrigger, Value::Toggle(true)));
             assert!(draft.set(Setting::RapidTriggerPress, Value::Number(30)));
@@ -521,7 +554,7 @@ mod tests {
         let record = &fake.block(Block::Actuation)[slot..slot + 8];
         assert_eq!(record, [9, 0, 0xb0, 4, 0x2c, 1, 100, 0]);
 
-        let off = save(&mut fake, &MAGNETIC, |draft| {
+        let off = change(&mut fake, &MAGNETIC, |draft| {
             assert!(draft.set(Setting::RapidTrigger, Value::Toggle(false)));
         })
         .unwrap();
@@ -532,7 +565,7 @@ mod tests {
     fn snap_tap_marks_both_keys_and_locks_share_one_byte() {
         let mut fake = FakeKeyboard::new(32);
         let pair = SnapPair::LeftRight;
-        save(&mut fake, &MAGNETIC, |draft| {
+        change(&mut fake, &MAGNETIC, |draft| {
             assert!(draft.set(Setting::SnapTap(pair), Value::Toggle(true)));
             assert!(draft.set(Setting::LockWindowsKey, Value::Toggle(true)));
             assert!(draft.set(Setting::LockAltF4, Value::Toggle(true)));

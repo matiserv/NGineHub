@@ -3,13 +3,15 @@
 
 pub mod battery;
 pub mod endgame;
+pub mod glorious;
 pub mod lamzu;
+pub mod sonix;
 
 use std::sync::{Mutex, PoisonError};
 
 use ngine_core::{
     adapters::UsbInstance,
-    device::{Battery, Connection, Error, Origin, Settings, Storage},
+    device::{Battery, Connection, Error, Identity, Origin, Setting, Settings, Storage},
     protocols::reports::{Place, Port},
 };
 
@@ -30,6 +32,16 @@ pub trait Family: Send + Sync + 'static {
         Err(Error::Unavailable)
     }
 
+    /// Potrzebne tylko rodzinom, które podają `Settings::profiles`.
+    fn select_profile(&self, _port: &mut dyn Port, _number: u8) -> Result<(), Error> {
+        Err(Error::Unavailable)
+    }
+
+    /// Dopasowuje resztę karty do właśnie zmienionego ustawienia.
+    fn reshape(&self, _changed: Setting, draft: Settings) -> Settings {
+        draft
+    }
+
     fn battery(&self, port: &mut dyn Port) -> Result<Option<Battery>, Error> {
         let settings = self.read(port)?;
         let charging = settings.charging;
@@ -42,6 +54,8 @@ pub trait Family: Send + Sync + 'static {
 pub struct Device<F> {
     pub family: F,
     pub usb: UsbInstance,
+    /// Odbiornik kilku modeli. Nie każda rodzina mówi, który za nim stoi.
+    pub is_shared: bool,
 }
 
 impl<F: Family> Device<F> {
@@ -51,11 +65,19 @@ impl<F: Family> Device<F> {
         let _turn = BUS.lock().unwrap_or_else(PoisonError::into_inner);
         action(&mut self.family.place().open(&self.usb)?)
     }
+
+    pub(crate) fn mark(&self, mut settings: Settings) -> Settings {
+        if self.is_shared && settings.identity == Identity::Usb {
+            settings.identity = Identity::Unknown;
+        }
+        settings
+    }
 }
 
 impl<F: Family> Connection for Device<F> {
     fn read(&self) -> Result<Settings, Error> {
-        self.talk(|port| self.family.read(port))
+        let settings = self.talk(|port| self.family.read(port))?;
+        Ok(self.mark(settings))
     }
 
     fn battery(&self) -> Result<Option<Battery>, Error> {
@@ -63,7 +85,20 @@ impl<F: Family> Connection for Device<F> {
     }
 
     fn write(&self, before: &Settings, after: &Settings) -> Result<Settings, Error> {
-        self.talk(|port| save(&self.family, port, before, after))
+        let settings = self.talk(|port| save(&self.family, port, before, after))?;
+        Ok(self.mark(settings))
+    }
+
+    fn select_profile(&self, number: u8) -> Result<Settings, Error> {
+        let settings = self.talk(|port| {
+            self.family.select_profile(port, number)?;
+            self.family.read(port)
+        })?;
+        Ok(self.mark(settings))
+    }
+
+    fn reshape(&self, changed: Setting, draft: Settings) -> Settings {
+        self.family.reshape(changed, draft)
     }
 }
 
@@ -89,12 +124,13 @@ fn sheet(battery: Option<Battery>) -> Settings {
 fn change<F: Family>(
     family: &F,
     port: &mut dyn Port,
-    changes: &[(ngine_core::device::Setting, ngine_core::device::Value)],
+    changes: &[(Setting, ngine_core::device::Value)],
 ) -> Result<Settings, Error> {
     let before = family.read(port)?;
     let mut after = before.clone();
     for &(setting, value) in changes {
         assert!(after.set(setting, value), "{setting:?}");
+        after = family.reshape(setting, after);
     }
     save(family, port, &before, &after)
 }

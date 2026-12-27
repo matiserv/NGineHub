@@ -8,7 +8,7 @@ pub mod lamp;
 pub mod mouse;
 pub mod station;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::CString;
 use std::sync::Mutex;
 use std::thread;
@@ -21,6 +21,7 @@ use ngine_core::hid::{HidDevice, HidResult};
 use ngine_core::layout::Element;
 use ngine_core::lights;
 use ngine_core::live::{Frame, Publisher};
+use ngine_core::trace;
 use steelngine_core::catalog;
 use steelngine_core::config::Rgb;
 use steelngine_core::packet::Packet;
@@ -28,6 +29,8 @@ use steelngine_core::settings::{self, Action, Port, Reading, Request, Wire};
 
 const VENDOR: u16 = 0x1038;
 const RETRY: Duration = Duration::from_secs(2);
+/// Świeżo podłączone urządzenie nie od razu mówi o sobie wszystko.
+const SETTLE: Duration = Duration::from_secs(8);
 /// Nie pozwalamy, aby stały strumień raportów zagłodził kolejkę poleceń.
 const MAX_DRAIN: usize = 32;
 /// Tyle odstępu między poleceniami znoszą także najstarsze urządzenia.
@@ -54,6 +57,8 @@ struct Seen {
     changed: Instant,
     read: Instant,
     found: Vec<Found>,
+    /// Modele bez potrzebnej kolekcji, które są już w dzienniku.
+    missing: BTreeSet<u16>,
 }
 
 static SEEN: Mutex<Option<Seen>> = Mutex::new(None);
@@ -87,13 +92,11 @@ fn enumerate() -> Vec<Found> {
 
 /// Kolekcje podłączonych urządzeń. Szuka ich od nowa tylko po zmianie.
 pub fn found() -> Vec<Found> {
-    const SETTLE: Duration = Duration::from_secs(8);
     let names = names();
     let mut seen = SEEN.lock().unwrap();
     let now = Instant::now();
     let read = match &*seen {
         Some(last) if last.names == names => {
-            // Świeżo podłączone urządzenie nie od razu mówi o sobie wszystko.
             (last.read - last.changed < SETTLE && now - last.read > RETRY).then_some(last.changed)
         }
         _ => Some(now),
@@ -112,6 +115,7 @@ pub fn found() -> Vec<Found> {
             changed,
             read: now,
             found,
+            missing: BTreeSet::new(),
         });
     }
     seen.as_ref().map(|s| s.found.clone()).unwrap_or_default()
@@ -217,6 +221,7 @@ impl Shown {
         send: impl FnOnce(&Frame, Option<&Frame>) -> HidResult<()>,
     ) -> HidResult<()> {
         let physical = self.order().frame(&frame);
+        let _frame = trace::streaming();
         send(&physical, self.frame.as_ref())?;
         self.preview.publish(&frame);
         self.frame = Some(match physical {
@@ -240,7 +245,25 @@ impl Shown {
 
 /// Kolekcja, przez którą urządzenie przyjmuje polecenia.
 fn open(pid: u16, interface: i32, page: u16) -> Option<Opened> {
-    open_with_instance(best(&found(), pid, interface, page)?)
+    let found = found();
+    let best = best(&found, pid, interface, page);
+    if best.is_none() {
+        note_missing(pid, page);
+    }
+    open_with_instance(best?)
+}
+
+/// Urządzenie jest podłączone, a nie ma kolekcji na polecenia. Wątki próbują co
+/// dwie sekundy, więc wpis powstaje raz na podłączenie.
+fn note_missing(pid: u16, page: u16) {
+    let mut seen = SEEN.lock().unwrap();
+    if let Some(seen) = &mut *seen
+        && seen.changed.elapsed() > SETTLE
+        && seen.missing.insert(pid)
+    {
+        let text = format_args!("{VENDOR:04X}:{pid:04X} has no usable collection {page:04X}");
+        trace::error("steel devices", text);
+    }
 }
 
 fn best(found: &[Found], pid: u16, interface: i32, page: u16) -> Option<&Found> {
@@ -253,7 +276,12 @@ fn best(found: &[Found], pid: u16, interface: i32, page: u16) -> Option<&Found> 
 fn open_exact(pid: u16, interface: Option<i32>, page: u16) -> Option<Opened> {
     let same =
         |f: &&Found| f.pid == pid && f.page == page && interface.is_none_or(|n| n == f.interface);
-    open_with_instance(found().iter().find(same)?)
+    let found = found();
+    let exact = found.iter().find(same);
+    if exact.is_none() {
+        note_missing(pid, page);
+    }
+    open_with_instance(exact?)
 }
 
 /// Druga kolekcja tego samego egzemplarza.
@@ -360,9 +388,17 @@ impl Question {
     }
 
     fn answer(self, line: &mut Line) {
-        let result = settings::find(self.pid)
-            .ok_or(Error::Unavailable)
-            .and_then(|(_, model)| settings::perform(model, line, &self.request.action));
+        let mut perform = || {
+            let (_, model) = settings::find(self.pid).ok_or(Error::Unavailable)?;
+            // Zapisu nie wolno przerwać w połowie, więc nagrywanie na niego czeka.
+            let _saving = self
+                .writes()
+                .then(|| hid::lent::saving(&self.request.instance))
+                .transpose()
+                .map_err(|_| Error::Recorded)?;
+            settings::perform(model, line, &self.request.action)
+        };
+        let result = perform();
         (self.reply)(self.request, result);
     }
 

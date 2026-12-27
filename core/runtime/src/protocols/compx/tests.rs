@@ -33,6 +33,7 @@ static SHARED_RECEIVER: &[Model] = &[
         ..MODEL
     },
     Model {
+        name: "Short",
         mids: &[0x05, 0x06],
         transport: Transport::Output,
         dpi_stages: 4,
@@ -63,6 +64,7 @@ impl FakeMouse {
     fn new() -> Self {
         let mut memory = Memory {
             main: vec![0xff; address::END],
+            fine_stages: Vec::new(),
             combinations: BTreeMap::new(),
         };
         memory.set_pair(address::RATE, 1);
@@ -87,7 +89,7 @@ impl FakeMouse {
         let light = [0x02, 0x00, 0x54, 0xff, 0xff, 0x96, 0x6b];
         memory.main[address::LIGHTING..address::LIGHTING + LIGHTING].copy_from_slice(&light);
         let mut bytes = memory.main;
-        bytes.resize(0x1000, 0xff);
+        bytes.resize(0x1c00, 0xff);
         // H oraz Alt+F4, także z prawdziwej myszy.
         let h = [0x02, 0x81, 0x0b, 0, 0x41, 0x0b, 0, 0x7b];
         bytes[0x180..0x188].copy_from_slice(&h);
@@ -302,6 +304,55 @@ fn a_shared_receiver_is_described_by_the_mouse_behind_it() {
 }
 
 #[test]
+fn changes_never_reach_another_mouse_that_took_over_the_receiver() {
+    let family = usual(SHARED_RECEIVER);
+    let mut mouse = FakeMouse::new();
+    mouse.transport = Transport::Output;
+    let before = read(family, &mut mouse.link()).unwrap();
+    // Marka nie podaje nazwy modelu, a strona po obu myszach wygląda tak samo.
+    assert_eq!(before.own_name, None);
+    let mut after = before.clone();
+    assert!(after.set(Setting::DpiStage(1), Value::Number(26_000)));
+    mouse.id = [0x0e, 0x06];
+    // Odczyt drugiej myszy nie robi z tamtych ustawień jej własnych.
+    let other = read(family, &mut mouse.link()).unwrap();
+    assert_ne!(other.identity, before.identity);
+    let refused = write(family, &mut mouse.link(), &before, &after);
+    assert_eq!(refused.unwrap_err(), Error::ChangedMeanwhile);
+    assert!(mouse.writes.is_empty() && !mouse.program_active);
+}
+
+#[test]
+fn mice_of_one_name_differ_by_their_own_number() {
+    static SAME_NAME: &[Model] = &[
+        MODEL,
+        Model {
+            mids: &[0x7d],
+            dpi_stages: 4,
+            ..MODEL
+        },
+    ];
+    let named = Family {
+        models: SAME_NAME,
+        layout: Layout {
+            names_model: true,
+            ..Layout::USUAL
+        },
+    };
+    let mut mouse = FakeMouse::new();
+    let first = read(named, &mut mouse.link()).unwrap();
+    assert_eq!(first.identity, Identity::Own("0e:02".into()));
+    mouse.id = [0x0e, 0x7d];
+    let second = read(named, &mut mouse.link()).unwrap();
+    assert_eq!(first.own_name, second.own_name);
+    let mut after = first.clone();
+    assert!(after.set(Setting::DpiStage(1), Value::Number(26_000)));
+    let refused = write(named, &mut mouse.link(), &first, &after);
+    assert_eq!(refused.unwrap_err(), Error::ChangedMeanwhile);
+    assert!(mouse.writes.is_empty());
+}
+
+#[test]
 fn each_transport_uses_its_own_collection_and_reply() {
     let feature = Transport::Feature;
     let output = Transport::Output;
@@ -412,6 +463,8 @@ fn a_mouse_without_a_greeting_gets_only_the_commands_from_its_description() {
     mouse.memory[12..16].copy_from_slice(&[8, 8, 0, 69]);
     let change = (Setting::Debounce, Value::Number(20));
     let settings = save_as(family, &mut mouse, &[change]).unwrap();
+    // Taki numer USB ma tylko ten model, więc mysz nie musi się przedstawiać.
+    assert_eq!(settings.identity, Identity::Usb);
     assert_eq!(settings.number(Setting::DpiStage(1)), Some(450));
     assert_eq!(settings.number(Setting::LiftOff), None);
     assert_eq!(settings.number(Setting::DpiStageCount), None);
@@ -445,6 +498,67 @@ fn one_sleep_time_can_live_in_two_places_past_the_usual_end() {
     for at in LAYOUT.sleep {
         assert_eq!(mouse.memory[*at..][..2], [6, 0x4f]);
     }
+}
+
+/// Tak trzyma poziomy Feinmann F01 Noctua. Bajty pochodzą z prawdziwej myszy.
+#[test]
+fn a_model_with_its_own_table_never_gets_its_levels_in_the_usual_place() {
+    static FINE: Layout = Layout {
+        dpi: DpiCode::One,
+        ..Layout::USUAL
+    };
+    const LAYOUT: Layout = Layout {
+        other: |model| model.mids.contains(&0x02).then_some(&FINE),
+        ..Layout::USUAL
+    };
+    let family = Family {
+        models: MODELS,
+        layout: LAYOUT,
+    };
+    let mut mouse = FakeMouse::new();
+    let table = usize::from(address::FINE_DPI);
+    mouse.memory[table..table + 18].copy_from_slice(&[
+        0x8f, 0x01, 0x8f, 0x01, 0, 0x35, 0x1f, 0x03, 0x1f, 0x03, 0, 0x11, 0xff, 0x31, 0xff, 0x31,
+        0x11, 0xe4,
+    ]);
+    let usual = mouse.memory[address::DPI..address::DPI_COLOURS].to_vec();
+    let settings = read(family, &mut mouse.link()).unwrap();
+    assert_eq!(settings.number(Setting::DpiStage(1)), Some(400));
+    assert_eq!(settings.number(Setting::DpiStage(2)), Some(800));
+    // Podwojona wartość i pusty rekord.
+    assert_eq!(settings.number(Setting::DpiStage(3)), None);
+    assert_eq!(settings.number(Setting::DpiStage(4)), None);
+    let change = (Setting::DpiStage(2), Value::Number(12_800));
+    save_as(family, &mut mouse, &[change]).unwrap();
+    assert_eq!(mouse.writes, [table + 6]);
+    let saved = [0xff, 0x31, 0xff, 0x31, 0, 0xf5];
+    assert_eq!(mouse.memory[table + 6..table + 12], saved);
+    assert_eq!(mouse.memory[address::DPI..address::DPI_COLOURS], usual);
+}
+
+#[test]
+fn sensor_toggles_appear_only_in_families_that_have_them() {
+    let mut mouse = FakeMouse::new();
+    mouse.memory[address::MOTION_SYNC..][..2].copy_from_slice(&[1, 0x54]);
+    mouse.memory[address::RIPPLE_CONTROL..][..2].copy_from_slice(&[0, 0x55]);
+    let usual = read(FAMILY, &mut mouse.link()).unwrap();
+    assert_eq!(usual.is_on(Setting::MotionSync), None);
+    assert_eq!(usual.is_on(Setting::AngleSnapping), Some(false));
+    let family = Family {
+        models: MODELS,
+        layout: Layout {
+            toggles: SENSOR_TOGGLES,
+            ..Layout::USUAL
+        },
+    };
+    let changes = [
+        (Setting::MotionSync, Value::Toggle(false)),
+        (Setting::RippleControl, Value::Toggle(true)),
+    ];
+    save_as(family, &mut mouse, &changes).unwrap();
+    assert_eq!(mouse.memory[address::MOTION_SYNC..][..2], [0, 0x55]);
+    assert_eq!(mouse.memory[address::RIPPLE_CONTROL..][..2], [1, 0x54]);
+    assert_eq!(mouse.memory[address::ANGLE_SNAPPING..][..2], [0, 0x55]);
 }
 
 #[test]

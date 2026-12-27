@@ -509,6 +509,13 @@ impl Adjustable for ApexPro {
         true
     }
 
+    fn active_profile(&self, wire: &mut dyn Wire) -> Result<Option<u8>, Error> {
+        if wire.release() != FIRMWARE {
+            return Err(Error::Unavailable);
+        }
+        boards::active_profile(wire)
+    }
+
     fn select_profile(&self, wire: &mut dyn Wire, number: u8) -> Result<(), Error> {
         if wire.release() != FIRMWARE {
             return Err(Error::Unavailable);
@@ -527,6 +534,7 @@ mod tests {
         Action::Write {
             wanted: vec![(setting, value)].into(),
             changed: vec![setting],
+            shown_profile: None,
         }
     }
 
@@ -674,6 +682,19 @@ mod tests {
     }
 
     #[test]
+    fn apex_pro_refuses_changes_meant_for_another_profile() {
+        let mut keyboard = Keyboard::new(FIRMWARE);
+        let action = Action::Write {
+            wanted: vec![(Setting::ActuationPoint, Value::Number(40))].into(),
+            changed: vec![Setting::ActuationPoint],
+            shown_profile: Some(1),
+        };
+        let result = perform(&ApexPro, &mut keyboard, &action);
+        assert_eq!(result, Err(Error::ChangedMeanwhile));
+        assert!(keyboard.commands.is_empty());
+    }
+
+    #[test]
     fn apex_pro_keeps_rapid_tap_pairs_it_does_not_show() {
         let mut keyboard = Keyboard::new(FIRMWARE);
         let forward = Setting::SnapTap(SnapPair::ForwardBack);
@@ -685,6 +706,7 @@ mod tests {
             ]
             .into(),
             changed: vec![forward],
+            shown_profile: Some(3),
         };
         let reading = perform(&ApexPro, &mut keyboard, &action).unwrap();
         assert_eq!(keyboard.pairs, [[30, 31, 1], [0x1a, 0x16, 0]]);

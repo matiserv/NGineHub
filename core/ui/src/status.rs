@@ -298,7 +298,8 @@ fn perform(notice: &Notice, nav: &Navigation, cx: &mut App) {
         Light::Scene(id) => remote::use_scene(id, seconds, cx),
     };
     if changed.is_err() {
-        eprintln!("reguła {}: nie zmieniono RGB", notice.rule.id);
+        let rule = notice.rule.id;
+        ngine_core::trace::error("alerts", format_args!("rule {rule}: rgb not changed"));
     }
 }
 
@@ -355,7 +356,7 @@ pub(crate) fn show(notice: &Notice, nav: &Navigation, cx: &App) -> bool {
         None => nav.home(),
     };
     toast::show(&notice.name, &describe(notice), notice.rule.sound, open)
-        .inspect_err(|error| eprintln!("powiadomienie: {error}"))
+        .inspect_err(|error| ngine_core::trace::error("toast", error))
         .is_ok()
 }
 

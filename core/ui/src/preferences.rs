@@ -73,7 +73,7 @@ pub(crate) struct Settings {
     /// Nazwa wpisana dla zapisywanego wyglądu.
     scene: String,
     license: Option<about::License>,
-    diagnostics: diagnostics::Preview,
+    diagnostics: diagnostics::Form,
     draft: SyncProfile,
     current: SyncProfile,
     profile_cache: desk::ProfileCache,
@@ -145,7 +145,7 @@ pub(crate) fn mount(
             media: Default::default(),
             scripts: Default::default(),
             license: None,
-            diagnostics: Default::default(),
+            diagnostics: diagnostics::Form::restore(cx),
             draft,
             group: gallery::group_of(draft.mode),
             current,
@@ -190,6 +190,9 @@ pub(crate) fn mount(
             }
             if view.tab == Tab::Channels {
                 view.read_channels(cx);
+            }
+            if view.tab == Tab::About {
+                view.collect_report(cx);
             }
             if !view.rgb || view.draft.mode.audio() {
                 view.source = audio::selected();
@@ -319,6 +322,9 @@ impl Settings {
             }
             if tab == Tab::Channels {
                 view.read_channels(cx);
+            }
+            if tab == Tab::About {
+                view.collect_report(cx);
             }
         });
         match self.tab {
@@ -919,6 +925,9 @@ impl Render for Settings {
                 self.lighting(window, cx),
             )
         } else {
+            if self.tab == Tab::About {
+                self.wrap_report(window);
+            }
             self.settings(cx)
         };
         layout.track_focus(&self.focus).on_key_down(cx.listener(

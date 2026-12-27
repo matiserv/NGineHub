@@ -23,6 +23,8 @@ use crate::moment::{Input, Moment};
 pub mod aliases;
 pub mod channels;
 pub mod outputs;
+pub mod rates;
+pub mod watch;
 pub mod zone_map;
 
 /// Efekt i miejsca pomalowane ręcznie, które go zasłaniają.
@@ -204,6 +206,23 @@ pub trait Output {
     fn pause(&self) -> Duration {
         Duration::from_millis(40)
     }
+
+    /// Przerwa, gdy użytkownik nie wybrał własnej częstotliwości. Dłuższa od
+    /// `pause`, gdy nie każdy egzemplarz nadąża za najszybszym tempem.
+    fn usual_pause(&self) -> Duration {
+        self.pause()
+    }
+
+    /// Tyle po powrocie z `send` sprzęt może jeszcze odbierać klatkę, bo wysyła
+    /// ją za nas inny program.
+    fn settles(&self) -> Duration {
+        Duration::ZERO
+    }
+
+    /// Klatki, które od otwarcia urządzenia zastąpiła nowsza, zanim wyszły.
+    fn dropped(&self) -> u64 {
+        0
+    }
 }
 
 /// Mysz i klawiatura za jednym odbiornikiem mają ten sam identyfikator USB,
@@ -273,7 +292,7 @@ const PATIENCE: Duration = Duration::from_millis(200);
 
 /// Silniki marek zapisują ten sam plik z osobnych procesów. System zwalnia
 /// blokadę razem z uchwytem, także po awarii.
-fn lock(path: &Path) -> io::Result<File> {
+pub(crate) fn lock(path: &Path) -> io::Result<File> {
     let guard = File::create(path.with_extension("lock"))?;
     let until = Instant::now() + PATIENCE;
     loop {
@@ -292,12 +311,16 @@ pub fn load(key: &str) -> io::Result<Look> {
 }
 
 pub fn save(key: &str, look: &Look) -> io::Result<()> {
-    save_in(&file()?, key, look, true)
+    save_in(&file()?, key, look, true)?;
+    watch::changed();
+    Ok(())
 }
 
 /// Przenosi wygląd ze starszej wersji. Nowszy wybór użytkownika zostaje.
 pub fn adopt(key: &str, look: &Look) -> io::Result<()> {
-    save_in(&file()?, key, look, false)
+    save_in(&file()?, key, look, false)?;
+    watch::changed();
+    Ok(())
 }
 
 fn save_in(path: &Path, key: &str, look: &Look, replace: bool) -> io::Result<()> {
@@ -323,11 +346,14 @@ fn save_in(path: &Path, key: &str, look: &Look, replace: bool) -> io::Result<()>
     Ok(())
 }
 
-/// Zapisane wyglądy dla sterownika. Plik sprawdza najwyżej co ćwierć sekundy.
+/// Zapisane wyglądy dla sterownika. Plik sprawdza najwyżej co ćwierć sekundy
+/// i od razu po zapisie z tego procesu.
 pub struct LooksCache {
     path: Option<PathBuf>,
     looks: Looks,
     checked: Option<Instant>,
+    /// Wersja ustawień z `watch` podczas ostatniego sprawdzenia.
+    revision: u64,
     stamp: Option<(SystemTime, u64)>,
 }
 
@@ -337,6 +363,7 @@ impl Default for LooksCache {
             path: file().ok(),
             looks: Looks::new(),
             checked: None,
+            revision: 0,
             stamp: None,
         }
     }
@@ -346,8 +373,11 @@ impl LooksCache {
     const REFRESH: Duration = Duration::from_millis(250);
 
     pub fn current(&mut self) -> &Looks {
-        if self.checked.is_none_or(|at| at.elapsed() >= Self::REFRESH) {
+        let revision = watch::revision();
+        let is_old = |at: Instant| at.elapsed() >= Self::REFRESH;
+        if self.revision != revision || self.checked.is_none_or(is_old) {
             self.checked = Some(Instant::now());
+            self.revision = revision;
             self.refresh();
         }
         &self.looks
@@ -407,7 +437,8 @@ impl Renderer {
         if desk {
             self.moment.refresh_layout(&mut self.layout);
             let input = self.desk.get_or_insert_default();
-            let mut pulses = input.sample(&self.moment.layout);
+            let mut pulses = self.moment.desk.take().unwrap_or_default();
+            input.sample_into(&self.moment.layout, &mut pulses);
             pulses.retain(|event| event.age < RIPPLE_LIFETIME);
             self.moment.desk = Some(pulses);
         } else {
@@ -416,11 +447,11 @@ impl Renderer {
         }
         let watched = used(|effect| effect != Effect::Desk && effect.needs_keys());
         let down = |vk: u16| watched && is_down(vk);
-        let spectrum = if used(Effect::needs_sound) {
-            crate::spectrum::bands()
-        } else {
-            Vec::new()
-        };
+        let mut spectrum = std::mem::take(&mut self.moment.spectrum);
+        spectrum.clear();
+        if used(Effect::needs_sound) {
+            crate::spectrum::bands_into(&mut spectrum);
+        }
         let cooling = looks.clone().map(|light| light.speed).fold(0., f32::max);
         self.moment.step(
             if desk { passed } else { passed.min(0.2) },
@@ -439,51 +470,69 @@ impl Renderer {
         paint(&self.moment, element, shape, look)
     }
 
+    /// To samo w buforze poprzedniej klatki. `false` zostawia ją pustą.
+    pub fn paint_into(
+        &self,
+        element: Element,
+        shape: &Shape,
+        look: &Look,
+        frame: &mut Frame,
+    ) -> bool {
+        paint_into(&self.moment, element, shape, look, frame)
+    }
+
     /// Przerwa do następnej klatki. Nieruchome światła czekają na zmianę zapisu.
     pub fn delay<'a>(looks: impl Iterator<Item = &'a Lighting>) -> Duration {
         let mut looks = looks;
-        let moving = looks.any(|light| effects::animated(light) && light.brightness > 0.);
-        Duration::from_millis(if moving { 40 } else { 250 })
+        Duration::from_millis(if looks.any(is_moving) { 40 } else { 250 })
     }
+}
+
+/// Czy obraz zmienia się sam, bez zmiany zapisu.
+pub fn is_moving(light: &Lighting) -> bool {
+    effects::animated(light) && light.brightness > 0.
 }
 
 /// Kolory wszystkich diod w tej chwili. Tak samo liczy je sterownik i podgląd.
 pub fn paint(moment: &Moment, element: Element, shape: &Shape, look: &Look) -> Option<Frame> {
-    let light = &look.lighting;
-    Some(match shape {
-        Shape::Keys { full } => Frame {
-            keys: effects::keys(light, &look.keys, moment, *full)?,
-            zones: Vec::new(),
-        },
-        Shape::Zones(spots) | Shape::Board { spots, .. } => {
-            let mut zones = if element == Element::Keyboard {
-                effects::points(light, moment, shape.board_size(), spots)?
-            } else {
-                effects::zones_for(element, light, moment, &along(element, spots))?
-            };
-            for (number, colour) in &look.zones {
-                if let Some(zone) = zones.get_mut(usize::from(*number)) {
-                    *zone = colour.scale(light.brightness);
-                }
-            }
-            Frame {
-                keys: Vec::new(),
-                zones,
-            }
-        }
-    })
+    let mut frame = Frame::default();
+    paint_into(moment, element, shape, look, &mut frame).then_some(frame)
 }
 
-/// Efekty biegną wzdłuż osi, na której diody są bardziej rozrzucone.
-fn along(element: Element, spots: &[Spot]) -> Vec<f32> {
-    let spread = |axis: fn(&Spot) -> f32| {
-        let values = || spots.iter().map(axis);
-        values().fold(f32::MIN, f32::max) - values().fold(f32::MAX, f32::min)
+fn paint_into(
+    moment: &Moment,
+    element: Element,
+    shape: &Shape,
+    look: &Look,
+    frame: &mut Frame,
+) -> bool {
+    let light = &look.lighting;
+    let Frame { keys, zones } = frame;
+    keys.clear();
+    zones.clear();
+    let spots = match shape {
+        Shape::Keys { full } => {
+            return effects::keys_into(light, &look.keys, moment, *full, keys);
+        }
+        Shape::Zones(spots) | Shape::Board { spots, .. } => spots,
     };
-    let (wide, tall) = (spread(|spot| spot.x), spread(|spot| spot.y));
-    let upright = tall > wide || (tall == wide && element == Element::Mouse);
-    let axis = |spot: &Spot| if upright { spot.y } else { spot.x };
-    spots.iter().map(axis).collect()
+    let lit = if element == Element::Keyboard {
+        effects::points_into(light, moment, shape.board_size(), spots, zones)
+    } else {
+        effects::zones_into(
+            element,
+            light,
+            moment,
+            effects::along(element, spots),
+            zones,
+        )
+    };
+    for (number, colour) in &look.zones {
+        if let Some(zone) = zones.get_mut(usize::from(*number)) {
+            *zone = colour.scale(light.brightness);
+        }
+    }
+    lit
 }
 
 #[cfg(windows)]

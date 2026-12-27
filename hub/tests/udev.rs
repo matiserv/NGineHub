@@ -52,7 +52,10 @@ fn rules() -> String {
     append("Endorfy / SPC Gear", endorfy::usb_models().collect());
     append("Genesis", genesis::usb_models().collect());
     append("GIGABYTE / AORUS", gigabyte::usb_models().collect());
-    append("Lamzu / Pulsar / Endgame Gear", aim::usb_models().collect());
+    append(
+        "Lamzu / Pulsar / Endgame Gear / Glorious / VXE / Zaopin",
+        aim::usb_models().collect(),
+    );
     append("MSI", msi::usb_models().collect());
     append("Nubi", nubi::usb_models().collect());
     append("Razer", razer::usb_models().collect());

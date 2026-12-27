@@ -201,8 +201,9 @@ fn open_live(light: &Light) -> Live {
     let rhythm = match &light.kind {
         Kind::Govee { segments, .. } => govee::rhythm(*segments),
         Kind::Nanoleaf { .. } => nanoleaf::RHYTHM,
-        Kind::E131(_) => e131::RHYTHM,
-        Kind::Wled { .. } | Kind::Hue { .. } => wled::RHYTHM,
+        Kind::Wled { leds, .. } => wled::rhythm(*leds),
+        // Hue ma własny strumień i tu nie trafia.
+        Kind::E131(_) | Kind::Hue { .. } => e131::RHYTHM,
     };
     let (id, mut opened) = (light.id.clone(), light.kind.clone());
     let mut revision = config::revision();

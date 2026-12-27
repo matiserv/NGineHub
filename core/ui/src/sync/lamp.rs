@@ -1,18 +1,35 @@
 //! Jedno urządzenie i to, co na nim świeci. Tak samo dla OpenRGB i dla marek,
 //! z którymi program rozmawia sam.
-use super::{Job, Status, Targets, allowed, frame_delay, sample_spots};
+use super::{Job, Status, Targets, allowed, sample_into};
 use ngine_core::{
+    asleep::Asleep,
     desk::{SyncClock, SyncFrame},
-    device::Error,
+    device::{Error, frame_turn},
+    hid::lent,
     keys::KEYS,
     layout::{Element, Layout},
-    lights::{Look, LooksCache, Output, Renderer, Shape, channels},
+    lights::{
+        self, Look, LooksCache, Output, Renderer, Shape, channels,
+        rates::{self, Rate},
+        watch,
+    },
     live::{Frame, Publisher},
+    pacing::Pace,
+    trace,
 };
-use std::time::{Duration, Instant};
+use std::{
+    collections::HashMap,
+    time::{Duration, Instant},
+};
 
-/// Tak często sprawdzamy zapisany wygląd i zgłoszenia z okna.
+/// Tak często sprawdzamy zapis tuż po zmianie.
 pub(super) const IDLE: Duration = Duration::from_millis(250);
+/// Kopie profilu i mapy w `SyncClock` żyją do sekundy, więc po każdej zmianie
+/// zaglądamy jeszcze przez chwilę.
+const SETTLE: Duration = Duration::from_millis(1250);
+/// Potem nieruchomy obraz czeka na dzwonek. Tak rzadko zaglądamy mimo to, na
+/// wypadek przegapionej zmiany.
+const REST: Duration = Duration::from_secs(10);
 
 /// Przerwy po błędach. Odłączone lub zajęte urządzenie nie dostaje żądań przy
 /// każdej klatce.
@@ -31,6 +48,16 @@ impl Retry {
 
     pub fn due(&self, now: Instant) -> bool {
         self.next.is_none_or(|at| at <= now)
+    }
+
+    /// Następna próba albo `rest`, zależnie od tego, co będzie wcześniej.
+    pub fn until(&self, rest: Instant) -> Instant {
+        self.next.map_or(rest, |at| at.min(rest))
+    }
+
+    /// Urządzenie nagrywa teraz inny program. To nie awaria, więc wracamy szybko.
+    pub fn stand_by(&mut self, now: Instant) {
+        self.next = Some(now + Duration::from_secs(1));
     }
 
     pub fn failed(&mut self, now: Instant, error: Error) {
@@ -64,6 +91,15 @@ fn source(on_desk: bool, look: &Look) -> Source {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Shown {
+    Sent,
+    /// Urządzenie już to pokazuje.
+    Same,
+    /// Trwa zapis ustawień tego egzemplarza.
+    Held,
+}
+
 pub(super) struct Lamp {
     pub key: String,
     pub part: Element,
@@ -74,6 +110,10 @@ pub(super) struct Lamp {
     /// Brak, gdy podgląd należy do innego kontrolera tej samej sztuki.
     publisher: Option<Publisher>,
     shown: Option<Frame>,
+    /// Bufory następnej klatki i jej kanałów w kolejności urządzenia. Pierwszy
+    /// zamienia się miejscami z `shown`, więc animacja nie przydziela pamięci.
+    spare: Frame,
+    wire: Frame,
     order: channels::Mapping,
     /// Urządzenie mogło dostać naszą klatkę, więc trzeba je będzie oddać.
     touched: bool,
@@ -81,6 +121,14 @@ pub(super) struct Lamp {
     /// Ktoś inny wybrał efekt przy tym wyglądzie i tej wersji zgłoszenia.
     /// Dopóki się nie zmienią, światła należą do niego.
     yielded: Option<(u64, Look)>,
+    pace: Pace,
+    /// Coś mogło się zmienić od ostatniej klatki.
+    stale: bool,
+    /// Obraz zmienia się sam.
+    moving: bool,
+    source: Source,
+    /// Termin minął, zanim zaczęła się bieżąca klatka.
+    due: bool,
 }
 
 impl Lamp {
@@ -95,16 +143,23 @@ impl Lamp {
         Self {
             publisher: published.then(|| Publisher::new(&key)),
             outputs: Default::default(),
+            pace: Pace::new(&key),
             key,
             part,
             instance,
             shape,
             output,
             shown: None,
+            spare: Frame::default(),
+            wire: Frame::default(),
             order: channels::Mapping::default(),
             touched: false,
             retry: Retry::default(),
             yielded: None,
+            stale: true,
+            moving: false,
+            source: Source::Device,
+            due: false,
         }
     }
 
@@ -134,6 +189,29 @@ impl Lamp {
         targets.includes(self.part, id) && layout.includes(self.part, id)
     }
 
+    fn is_due(&self, now: Instant) -> bool {
+        (self.stale || self.moving) && self.pace.is_due(now) && self.retry.due(now)
+    }
+
+    /// Kiedy trzeba tu wrócić. Nieruchomy obraz nie ma terminu.
+    fn next(&self, now: Instant) -> Option<Instant> {
+        let next = self.pace.next().max(self.retry.next);
+        (self.stale || self.moving).then(|| next.unwrap_or(now))
+    }
+
+    fn tune(&mut self, rate: Rate) {
+        let shortest = self.output.pause();
+        let interval = rate.interval(shortest, self.output.usual_pause());
+        self.pace.tune(interval, shortest);
+    }
+
+    /// Egzemplarz w tej samej postaci co na stronie urządzenia. Części komputera
+    /// mają go tylko w kluczu.
+    fn gate(&self) -> &str {
+        let parts = self.key.split_once('/');
+        parts.map_or(&self.key, |(_, instance)| instance)
+    }
+
     fn publish(&mut self, frame: &Frame) {
         if let Some(publisher) = &mut self.publisher {
             publisher.publish(frame);
@@ -146,39 +224,49 @@ impl Lamp {
         frame: Option<Frame>,
         now: Instant,
         order: channels::Mapping,
-    ) -> Result<(), Error> {
+    ) -> Result<Shown, Error> {
         let unchanged = match &frame {
             Some(frame) => order == self.order && self.shown.as_ref() == Some(frame),
             None => !self.touched && self.shown.is_none(),
         };
-        if unchanged || !self.retry.due(now) {
-            return Ok(());
+        if unchanged {
+            self.spare = frame.unwrap_or_default();
+            return Ok(Shown::Same);
         }
+        let Some(turn) = frame_turn(self.gate(), Duration::ZERO) else {
+            self.spare = frame.unwrap_or_default();
+            return Ok(Shown::Held);
+        };
         let result = match &frame {
             Some(frame) => {
                 // Błąd może przyjść już po przejęciu świateł.
                 self.touched = true;
                 // Jedno miejsce dla urządzeń Direct, OpenRGB i sieci.
-                self.output.send(
-                    &order.for_ports(
-                        frame,
-                        self.outputs
-                            .ports
-                            .iter()
-                            .map(|p| (p.id.as_str(), p.start, p.count)),
-                    ),
-                )
+                let ports = self.outputs.ports.iter();
+                let ports = ports.map(|p| (p.id.as_str(), p.start, p.count));
+                let wire = order.for_ports_in(frame, ports, &mut self.wire);
+                let start = Instant::now();
+                let sent = {
+                    let _frame = trace::streaming();
+                    self.output.send(wire)
+                };
+                if sent.is_ok() {
+                    self.pace.sent(start, Instant::now());
+                }
+                self.pace.dropped(self.output.dropped());
+                sent
             }
             None => self.output.release(),
         };
+        turn.settle(self.output.settles());
         match result {
             Ok(()) => {
                 self.retry = Retry::default();
                 self.touched = frame.is_some();
                 self.publish(frame.as_ref().unwrap_or(&Frame::default()));
-                self.shown = frame;
+                self.spare = std::mem::replace(&mut self.shown, frame).unwrap_or_default();
                 self.order = order;
-                Ok(())
+                Ok(Shown::Sent)
             }
             Err(error) => {
                 if error == Error::ChangedMeanwhile {
@@ -196,106 +284,232 @@ impl Lamp {
 
     /// Ostatnia rozmowa z urządzeniem, bez względu na wcześniejsze błędy.
     pub fn release(&mut self) {
+        // Hub zamyka się po półtorej sekundy. Oddane światła są ważniejsze niż
+        // porządek z zapisem, który się zawiesił.
+        const PATIENCE: Duration = Duration::from_secs(1);
         if std::mem::take(&mut self.touched) {
+            let _turn = frame_turn(self.gate(), PATIENCE);
             let _ = self.output.release();
         }
         self.shown = None;
         self.publish(&Frame::default());
     }
 
+    /// Urządzenie idzie na czas nagrania do innego programu. Swoje światła
+    /// odzyskuje raz, a potem nic już do niego nie wysyłamy.
+    pub fn stand_by(&mut self, now: Instant) {
+        if self.touched
+            && !lent::is_lent(self.gate())
+            && let Some(turn) = frame_turn(self.gate(), Duration::ZERO)
+        {
+            self.touched = self.output.release().is_err();
+            turn.settle(self.output.settles());
+        }
+        self.shown = None;
+        self.publish(&Frame::default());
+        self.stale = true;
+        self.retry.stand_by(now);
+    }
+
     /// Po uśpieniu komputera urządzenie mogło stracić kolory.
     fn resend(&mut self) {
         self.shown = None;
+        self.pace.restart();
     }
 }
 
-/// Klatka mapy biurka dla jednego urządzenia.
-fn from_desk(frame: &SyncFrame, lamp: &Lamp) -> Frame {
+/// Czy wspólne RGB porusza obraz tego urządzenia. Ruch w innej grupie go nie
+/// dotyczy.
+fn is_desk_moving(frame: &SyncFrame, lamp: &Lamp) -> bool {
+    let own = frame.for_device(lamp.part, lamp.instance.as_deref());
+    own.profile.brightness > 0. && own.profile.animated()
+}
+
+/// Klatka mapy biurka dla jednego urządzenia, w miejscu poprzedniej.
+fn desk_into(desk: &SyncFrame, lamp: &Lamp, frame: &mut Frame) {
+    let instance = lamp.instance.as_deref();
+    let Frame { keys, zones } = frame;
+    keys.clear();
+    zones.clear();
     match &lamp.shape {
         Shape::Keys { full } => {
-            let frame = frame.for_device(lamp.part, lamp.instance.as_deref());
-            let keys = KEYS
-                .iter()
-                .filter(|key| *full || !key.is_numpad())
-                .map(|key| {
-                    (
-                        key.hid,
-                        frame.at(frame.layout.keyboard(key.x, key.row as f32)),
-                    )
-                })
-                .collect();
-            Frame {
-                keys,
-                zones: Vec::new(),
-            }
+            let light = desk.sampler(lamp.part, instance);
+            let own = KEYS.iter().filter(|key| *full || !key.is_numpad());
+            keys.extend(own.map(|key| (key.hid, light.key(key.x, key.row.into()))));
         }
-        Shape::Zones(spots) | Shape::Board { spots, .. } => Frame {
-            keys: Vec::new(),
-            zones: sample_spots(frame, lamp.part, lamp.instance.as_deref(), spots),
-        },
+        Shape::Zones(spots) | Shape::Board { spots, .. } => {
+            sample_into(desk, lamp.part, instance, spots, zones);
+        }
     }
 }
 
 pub(super) struct Painted {
-    pub pause: Duration,
+    /// Do tego czasu nie ma nic do zrobienia, o ile nic się nie zmieni.
+    pub until: Instant,
     /// Choć jedno urządzenie jest teraz częścią wspólnego RGB.
     pub on_desk: bool,
     /// Pierwszy błąd w tej klatce. Pozostałe urządzenia i tak dostały swoją.
     pub error: Option<Error>,
 }
 
+/// Podmienia wygląd urządzenia o podanym kluczu, jeśli zapisany jest inny.
+type Refresh = Box<dyn FnMut(&str, &mut Look)>;
+
 /// Zegar i zapisane wyglądy jednego wątku.
 pub(super) struct Painter {
     clock: SyncClock,
     renderer: Renderer,
     channels: channels::Settings,
-    look: Box<dyn FnMut(&str) -> Look>,
+    refresh: Refresh,
+    /// Wyglądy kolejnych urządzeń z poprzedniej klatki. Kopiujemy je dopiero
+    /// po zmianie.
+    looks: Vec<Look>,
+    /// Ostatnia odpowiedź `is_ours`.
+    asked: Look,
     revision: u64,
+    /// Wersja zapisanych ustawień z `watch`.
+    settings: u64,
     last: Instant,
+    asleep: Asleep,
+    /// Do tego czasu kopie zapisu mogą być jeszcze stare.
+    settled: Instant,
+    checked: Instant,
+    fresh: bool,
+    slept: bool,
+    faults: Faults,
+}
+
+/// Ostatni błąd każdego urządzenia. Ponowne próby niczego nowego nie mówią,
+/// a otwarta od nowa lampa nie pamięta poprzedniej.
+#[derive(Default)]
+struct Faults(HashMap<String, Error>);
+
+impl Faults {
+    fn is_new(&mut self, key: &str, error: Error) -> bool {
+        // Uśpiona mysz to nie awaria.
+        error != Error::Asleep && self.0.insert(key.to_owned(), error) != Some(error)
+    }
+
+    fn note(&mut self, key: &str, part: Element, error: Error) {
+        if self.is_new(key, error) {
+            // Klucz wskazuje egzemplarz, więc do dziennika nie trafia.
+            trace::error("rgb", format_args!("{part:?}: {error:?}"));
+        }
+    }
 }
 
 impl Default for Painter {
     fn default() -> Self {
         let mut looks = LooksCache::default();
-        Self::with(move |key| looks.get(key))
+        Self::new(Box::new(move |key, look| {
+            let saved = looks.current().get(key);
+            if saved != Some(look) {
+                *look = saved.cloned().unwrap_or_default();
+            }
+        }))
     }
 }
 
 impl Painter {
-    pub fn with(look: impl FnMut(&str) -> Look + 'static) -> Self {
+    #[cfg(test)]
+    pub fn with(mut read: impl FnMut(&str) -> Look + 'static) -> Self {
+        Self::new(Box::new(move |key, look| *look = read(key)))
+    }
+
+    fn new(refresh: Refresh) -> Self {
+        let now = Instant::now();
         Self {
             clock: SyncClock::default(),
             renderer: Renderer::default(),
             channels: channels::Settings::default(),
-            look: Box::new(look),
+            refresh,
+            looks: Vec::new(),
+            asked: Look::default(),
             revision: 0,
-            last: Instant::now(),
+            settings: watch::revision(),
+            last: now,
+            asleep: Asleep::new(now),
+            settled: now + SETTLE,
+            checked: now,
+            fresh: true,
+            slept: false,
+            faults: Faults::default(),
         }
     }
 
-    pub fn look(&mut self, key: &str) -> Look {
-        (self.look)(key)
+    /// Początek każdego obrotu pętli. Rozpoznaje, czy od poprzedniego coś mogło
+    /// się zmienić.
+    pub fn wake(&mut self, job: &Job) -> Instant {
+        self.wake_at(Instant::now(), job.revision, watch::revision())
     }
 
-    pub fn paint(&mut self, lamps: &mut [Lamp], job: &Job) -> Painted {
-        self.channels = channels::current();
-        let looks: Vec<_> = lamps.iter().map(|lamp| self.look(&lamp.key)).collect();
-        let now = Instant::now();
-        if now - self.last > Duration::from_secs(20) {
-            lamps.iter_mut().for_each(Lamp::resend);
+    fn wake_at(&mut self, now: Instant, revision: u64, settings: u64) -> Instant {
+        if self.revision != revision || self.settings != settings {
+            self.settled = now + SETTLE;
         }
-        self.last = now;
-        if self.revision != job.revision {
+        if self.revision != revision {
             // Po zapisie mapy nie czekamy na wygaśnięcie starej kopii układu.
             self.clock = SyncClock::default();
-            self.revision = job.revision;
+        }
+        (self.revision, self.settings) = (revision, settings);
+        self.slept = self.asleep.passed(now);
+        self.last = now;
+        self.fresh = self.slept || now < self.settled || now - self.checked >= REST;
+        if self.fresh {
+            self.checked = now;
+        }
+        now
+    }
+
+    /// Kiedy zajrzeć, gdy nic się nie rusza i nikt nie zadzwoni.
+    pub fn rest(&self) -> Instant {
+        if self.last < self.settled {
+            self.last + IDLE
+        } else {
+            self.checked + REST
+        }
+    }
+
+    pub fn fault(&mut self, key: &str, part: Element, error: Error) {
+        self.faults.note(key, part, error);
+    }
+
+    /// Czy zapisany wygląd każe programowi przejąć światła.
+    pub fn is_ours(&mut self, key: &str) -> bool {
+        (self.refresh)(key, &mut self.asked);
+        self.asked.is_ours()
+    }
+
+    /// Klatka dla urządzeń, którym minął termin. Wcześniej wywołaj `wake`.
+    pub fn paint(&mut self, lamps: &mut [Lamp], job: &Job) -> Painted {
+        let now = Instant::now();
+        if self.slept {
+            lamps.iter_mut().for_each(Lamp::resend);
+        }
+        for lamp in lamps.iter_mut() {
+            lamp.stale |= self.fresh;
+        }
+        if !lamps.iter().any(|lamp| lamp.is_due(now)) {
+            return self.painted(lamps, now, None);
+        }
+        self.channels = channels::current();
+        let mut looks = std::mem::take(&mut self.looks);
+        looks.resize_with(lamps.len(), Look::default);
+        for (lamp, look) in lamps.iter().zip(&mut looks) {
+            (self.refresh)(&lamp.key, look);
         }
         let covered = |lamp: &Lamp, layout: &Layout| lamp.on_desk(&job.targets, layout);
         let desk = job.targets.any().then(|| {
             self.clock
                 .frame_if(|layout| lamps.iter().any(|lamp| covered(lamp, layout)))
         });
-        self.paint_from(lamps, &looks, job, desk.flatten().as_ref(), now)
+        let desk = desk.flatten();
+        let painted = self.paint_from(lamps, &looks, job, desk.as_ref(), now);
+        self.looks = looks;
+        if let Some(desk) = desk {
+            self.clock.recycle(desk);
+        }
+        painted
     }
 
     fn paint_from(
@@ -306,56 +520,81 @@ impl Painter {
         desk: Option<&SyncFrame>,
         now: Instant,
     ) -> Painted {
-        let sources: Vec<_> = lamps
-            .iter()
-            .zip(looks)
-            .map(|(lamp, look)| {
-                let on_desk = desk.is_some_and(|frame| {
-                    allowed(lamp.part, frame.profile.pc)
-                        && lamp.on_desk(&job.targets, &frame.layout)
-                });
-                source(on_desk, look)
-            })
-            .collect();
-        let own = looks
-            .iter()
-            .zip(&sources)
-            .filter(|(_, source)| **source == Source::Own)
-            .map(|(look, _)| &look.lighting);
-        self.renderer.step(own.clone());
-        let on_desk = sources.contains(&Source::Desk);
-        let mut pause = Renderer::delay(own).min(IDLE);
-        if on_desk && let Some(frame) = desk {
-            pause = pause.min(frame_delay(frame));
+        for (lamp, look) in lamps.iter_mut().zip(looks) {
+            let on_desk = desk.is_some_and(|frame| {
+                allowed(lamp.part, frame.profile.pc) && lamp.on_desk(&job.targets, &frame.layout)
+            });
+            lamp.source = source(on_desk, look);
+            lamp.due = lamp.is_due(now);
         }
+        let own = lamps.iter().zip(looks);
+        let own = own.filter(|(lamp, _)| lamp.source == Source::Own);
+        self.renderer.step(own.map(|(_, look)| &look.lighting));
         let mut error = None;
-        let outputs = ngine_core::lights::outputs::current();
-        for ((lamp, look), source) in lamps.iter_mut().zip(looks).zip(sources) {
-            let mut frame = match (source, desk) {
-                (Source::Desk, Some(frame)) => Some(from_desk(frame, lamp)),
-                (Source::Own, _) => self.renderer.paint(lamp.part, &lamp.shape, look),
-                _ => None,
-            };
-            if let Some(frame) = &mut frame {
-                lamp.outputs.mask(&outputs, &lamp.key, &mut frame.zones);
-                pause = pause.max(lamp.output.pause());
+        let outputs = lights::outputs::current();
+        let rates = rates::current();
+        for (lamp, look) in lamps.iter_mut().zip(looks).filter(|(lamp, _)| lamp.due) {
+            (lamp.stale, lamp.moving) = (false, false);
+            if lent::is_leaving(lamp.gate()) {
+                lamp.stand_by(now);
+                continue;
             }
             let same = |(revision, seen): &(u64, Look)| *revision == job.revision && seen == look;
             if lamp.yielded.as_ref().is_some_and(same) {
                 continue;
             }
             lamp.yielded = None;
+            lamp.tune(rates.rate(&lamp.key));
+            let mut frame = std::mem::take(&mut lamp.spare);
+            let is_lit = match (lamp.source, desk) {
+                (Source::Desk, Some(desk)) => {
+                    lamp.moving = is_desk_moving(desk, lamp);
+                    desk_into(desk, lamp, &mut frame);
+                    true
+                }
+                (Source::Own, _) => {
+                    lamp.moving = lights::is_moving(&look.lighting);
+                    let shape = &lamp.shape;
+                    self.renderer.paint_into(lamp.part, shape, look, &mut frame)
+                }
+                _ => false,
+            };
+            if is_lit {
+                lamp.outputs.mask(&outputs, &lamp.key, &mut frame.zones);
+            }
+            let frame = is_lit.then_some(frame);
             match lamp.show(frame, now, self.channels.mapping(lamp.part, &lamp.key)) {
-                Err(Error::ChangedMeanwhile) => lamp.yielded = Some((job.revision, look.clone())),
+                Ok(Shown::Sent) => {
+                    self.faults.0.remove(&lamp.key);
+                }
+                Ok(Shown::Same) => {}
+                // Po zapisie pójdzie najnowszy obraz.
+                Ok(Shown::Held) => lamp.stale = true,
+                Err(Error::ChangedMeanwhile) => {
+                    lamp.yielded = Some((job.revision, look.clone()));
+                    lamp.moving = false;
+                }
                 Err(why) => {
+                    lamp.stale = true;
+                    self.faults.note(&lamp.key, lamp.part, why);
                     error.get_or_insert(why);
                 }
-                Ok(()) => {}
             }
         }
+        // Kontrolery jednej marki dzielą wątek i połączenie, więc każdy czeka
+        // też na pozostałe.
+        let end = Instant::now().max(now);
+        for lamp in lamps.iter_mut().filter(|lamp| lamp.due) {
+            lamp.pace.finish(now, end, lamp.moving);
+        }
+        self.painted(lamps, end, error)
+    }
+
+    fn painted(&self, lamps: &[Lamp], now: Instant, error: Option<Error>) -> Painted {
+        let next = lamps.iter().filter_map(|lamp| lamp.next(now)).min();
         Painted {
-            pause,
-            on_desk,
+            until: next.map_or(self.rest(), |at| at.min(self.rest())),
+            on_desk: lamps.iter().any(|lamp| lamp.source == Source::Desk),
             error,
         }
     }
@@ -380,6 +619,8 @@ pub(super) mod tests {
         desk::{SyncMode, SyncProfile},
     };
     use std::sync::{Arc, Mutex};
+
+    mod memory;
 
     #[derive(Clone, Debug, PartialEq)]
     pub enum Call {
@@ -429,6 +670,12 @@ pub(super) mod tests {
         }
     }
 
+    fn from_desk(desk: &SyncFrame, lamp: &Lamp) -> Frame {
+        let mut frame = Frame::default();
+        desk_into(desk, lamp, &mut frame);
+        frame
+    }
+
     fn lamp(id: &str, output: &Fake) -> Lamp {
         Lamp::new(
             format!("test/{}/{id}", std::process::id()),
@@ -451,6 +698,36 @@ pub(super) mod tests {
                     .collect(),
             },
             revision: 0,
+        }
+    }
+
+    /// Malarz z udawanym czasem. Każde malowanie następuje po zmianie zapisu
+    /// i sekundę po poprzednim, więc żaden termin go nie wstrzymuje.
+    struct Stage {
+        painter: Painter,
+        now: Instant,
+    }
+
+    impl Stage {
+        fn new() -> Self {
+            Self {
+                painter: Painter::default(),
+                now: Instant::now(),
+            }
+        }
+
+        fn paint(
+            &mut self,
+            lamps: &mut [Lamp],
+            looks: &[Look],
+            job: &Job,
+            desk: Option<&SyncFrame>,
+        ) -> Painted {
+            self.now += Duration::from_secs(1);
+            for lamp in lamps.iter_mut() {
+                lamp.stale = true;
+            }
+            self.painter.paint_from(lamps, looks, job, desk, self.now)
         }
     }
 
@@ -498,7 +775,7 @@ pub(super) mod tests {
         );
         let frame = SyncFrame::new(base, library.effective_layout(), vec![], 0);
         assert_eq!(from_desk(&frame, &board).key(4), Some(effect.color));
-        assert_eq!(frame_delay(&frame), Duration::from_millis(500));
+        assert!(!is_desk_moving(&frame, &board));
         library.active_mut().effects.insert(
             mouse,
             SyncProfile {
@@ -508,7 +785,9 @@ pub(super) mod tests {
         );
         let frame = SyncFrame::new(base, library.effective_layout(), vec![], 0);
         assert_eq!(from_desk(&frame, &board).key(4), Some(effect.color));
-        assert_eq!(frame_delay(&frame), Duration::from_millis(60));
+        // Ruch w grupie myszy nie każe liczyć nieruchomej klawiatury.
+        assert!(frame.animated() && !is_desk_moving(&frame, &board));
+        assert!(is_desk_moving(&frame, &lamp("a", &Fake::default())));
     }
 
     #[test]
@@ -548,19 +827,13 @@ pub(super) mod tests {
         item.outputs = crate::rgb_outputs::Map::native(&item.shape);
         item.outputs.logo = Some(4);
         let mut lamps = [item];
-        let mut painter = Painter::default();
+        let mut stage = Stage::new();
         let mut own = look(Effect::Solid, Rgb(233, 5, 7));
         own.zones.insert(0, Rgb(20, 30, 40));
         let looks = [own];
         let frame = desk(Rgb(0, 200, 0));
-        painter.paint_from(&mut lamps, &looks, &job(&[]), None, Instant::now());
-        painter.paint_from(
-            &mut lamps,
-            &looks,
-            &job(&["a"]),
-            Some(&frame),
-            Instant::now(),
-        );
+        stage.paint(&mut lamps, &looks, &job(&[]), None);
+        stage.paint(&mut lamps, &looks, &job(&["a"]), Some(&frame));
         let mut library = ngine_core::desk::studio::Library::new(frame.profile, frame.layout);
         let group = library.add_group("Desk").unwrap();
         let first = library
@@ -580,13 +853,7 @@ pub(super) mod tests {
             },
         );
         let grouped = SyncFrame::new(frame.profile, library.effective_layout(), vec![], 0);
-        painter.paint_from(
-            &mut lamps,
-            &looks,
-            &job(&["a"]),
-            Some(&grouped),
-            Instant::now(),
-        );
+        stage.paint(&mut lamps, &looks, &job(&["a"]), Some(&grouped));
         let sent = |c| {
             Call::Sent(Frame {
                 keys: vec![],
@@ -618,12 +885,12 @@ pub(super) mod tests {
             look(Effect::Solid, Rgb(4, 5, 6)),
         ];
         let frame = desk(Rgb(200, 0, 0));
-        let mut painter = Painter::default();
-        let now = Instant::now();
+        let mut stage = Stage::new();
         for _ in 0..3 {
-            let painted = painter.paint_from(&mut lamps, &looks, &job(&["a"]), Some(&frame), now);
+            let painted = stage.paint(&mut lamps, &looks, &job(&["a"]), Some(&frame));
             assert!(painted.on_desk && painted.error.is_none());
-            assert_eq!(painted.pause, Duration::from_millis(250));
+            // Nieruchomy obraz nie ma następnego terminu.
+            assert_eq!(painted.until, stage.painter.rest());
         }
         let sent = |color| {
             Call::Sent(Frame {
@@ -634,7 +901,7 @@ pub(super) mod tests {
         assert_eq!(*a.calls.lock().unwrap(), [sent(Rgb(200, 0, 0))]);
         assert_eq!(*b.calls.lock().unwrap(), [sent(Rgb(4, 5, 6))]);
         // Wyłączenie wspólnego RGB wraca do własnego wyglądu bez oddawania.
-        painter.paint_from(&mut lamps, &looks, &job(&[]), None, now);
+        stage.paint(&mut lamps, &looks, &job(&[]), None);
         assert_eq!(a.calls.lock().unwrap()[1], sent(Rgb(1, 2, 3)));
         assert_eq!(b.calls.lock().unwrap().len(), 1);
     }
@@ -644,16 +911,15 @@ pub(super) mod tests {
         let fake = Fake::default();
         let mut lamps = [lamp("preview", &fake)];
         let key = lamps[0].key.clone();
-        let mut painter = Painter::default();
-        let now = Instant::now();
+        let mut stage = Stage::new();
         let ours = [look(Effect::Solid, Rgb(7, 8, 9))];
-        painter.paint_from(&mut lamps, &ours, &job(&[]), None, now);
+        stage.paint(&mut lamps, &ours, &job(&[]), None);
         assert_eq!(
             ngine_core::live::latest(&key).unwrap().zones,
             [Rgb(7, 8, 9); 2]
         );
         for _ in 0..2 {
-            painter.paint_from(&mut lamps, &[Look::default()], &job(&[]), None, now);
+            stage.paint(&mut lamps, &[Look::default()], &job(&[]), None);
         }
         assert_eq!(ngine_core::live::latest(&key), None);
         assert_eq!(fake.calls.lock().unwrap()[1..], [Call::Released]);
@@ -671,16 +937,15 @@ pub(super) mod tests {
             look(Effect::Solid, Rgb(1, 1, 1)),
             look(Effect::Solid, Rgb(2, 2, 2)),
         ];
-        let mut painter = Painter::default();
-        let now = Instant::now();
-        let first = painter.paint_from(&mut lamps, &looks, &job(&[]), None, now);
+        let mut stage = Stage::new();
+        let first = stage.paint(&mut lamps, &looks, &job(&[]), None);
         assert_eq!(first.error, Some(Error::Unavailable));
         assert_eq!(b.calls.lock().unwrap().len(), 1);
         *a.broken.lock().unwrap() = None;
-        let soon = painter.paint_from(&mut lamps, &looks, &job(&[]), None, now);
+        let soon = stage.paint(&mut lamps, &looks, &job(&[]), None);
         assert!(soon.error.is_none() && a.calls.lock().unwrap().is_empty());
-        let later = now + Retry::PAUSES[0];
-        painter.paint_from(&mut lamps, &looks, &job(&[]), None, later);
+        stage.now += Retry::PAUSES[0];
+        stage.paint(&mut lamps, &looks, &job(&[]), None);
         assert_eq!(a.calls.lock().unwrap().len(), 1);
     }
 
@@ -688,14 +953,13 @@ pub(super) mod tests {
     fn a_first_frame_that_failed_still_has_to_be_taken_back() {
         let fake = Fake::default();
         let mut lamps = [lamp("owed", &fake)];
-        let mut painter = Painter::default();
-        let now = Instant::now();
+        let mut stage = Stage::new();
         let ours = [look(Effect::Solid, Rgb(1, 1, 1))];
         *fake.broken.lock().unwrap() = Some(Error::Unavailable);
-        painter.paint_from(&mut lamps, &ours, &job(&[]), None, now);
+        stage.paint(&mut lamps, &ours, &job(&[]), None);
         *fake.broken.lock().unwrap() = None;
-        let later = now + Retry::PAUSES[0];
-        painter.paint_from(&mut lamps, &[Look::default()], &job(&[]), None, later);
+        stage.now += Retry::PAUSES[0];
+        stage.paint(&mut lamps, &[Look::default()], &job(&[]), None);
         assert_eq!(*fake.calls.lock().unwrap(), [Call::Released]);
         assert!(!lamps[0].is_owed());
     }
@@ -704,33 +968,184 @@ pub(super) mod tests {
     fn a_choice_made_elsewhere_stays_until_the_look_or_the_map_changes() {
         let fake = Fake::default();
         let mut lamps = [lamp("yielded", &fake)];
-        let mut painter = Painter::default();
-        let mut now = Instant::now();
+        let mut stage = Stage::new();
         let first = [look(Effect::Solid, Rgb(1, 1, 1))];
         let sent = || fake.calls.lock().unwrap().len();
         *fake.broken.lock().unwrap() = Some(Error::ChangedMeanwhile);
-        let painted = painter.paint_from(&mut lamps, &first, &job(&[]), None, now);
+        let painted = stage.paint(&mut lamps, &first, &job(&[]), None);
         assert!(painted.error.is_none() && !lamps[0].is_owed());
         *fake.broken.lock().unwrap() = None;
-        now += Retry::PAUSES[2];
-        painter.paint_from(&mut lamps, &first, &job(&[]), None, now);
+        stage.now += Retry::PAUSES[2];
+        stage.paint(&mut lamps, &first, &job(&[]), None);
         assert_eq!(sent(), 0);
 
         // Przebudowa listy urządzeń też nie odbiera wyboru.
         let [old] = lamps;
         let (_, yielded) = old.into_yielded().unwrap();
         let mut lamps = [lamp("yielded", &fake).yielding(Some(yielded.clone()))];
-        painter.paint_from(&mut lamps, &first, &job(&[]), None, now);
+        stage.paint(&mut lamps, &first, &job(&[]), None);
         assert_eq!(sent(), 0);
         let second = [look(Effect::Solid, Rgb(2, 2, 2))];
-        painter.paint_from(&mut lamps, &second, &job(&[]), None, now);
+        stage.paint(&mut lamps, &second, &job(&[]), None);
         assert_eq!(sent(), 1);
 
         let mut lamps = [lamp("yielded", &fake).yielding(Some(yielded))];
         let mut newer = job(&[]);
         newer.revision += 1;
-        painter.paint_from(&mut lamps, &first, &newer, None, now);
+        stage.paint(&mut lamps, &first, &newer, None);
         assert_eq!(sent(), 2);
+    }
+
+    #[test]
+    fn each_device_keeps_its_own_rhythm_and_a_still_one_waits_for_a_change() {
+        /// Szybki pasek obok myszy, która znosi klatkę co 90 ms.
+        struct Fast(Fake);
+        impl Output for Fast {
+            fn send(&mut self, frame: &Frame) -> Result<(), Error> {
+                self.0.send(frame)
+            }
+            fn pause(&self) -> Duration {
+                Duration::from_millis(10)
+            }
+        }
+        let (slow, fast, still) = (Fake::default(), Fake::default(), Fake::default());
+        let mut lamps = [lamp("a", &slow), lamp("b", &fast), lamp("still", &still)];
+        lamps[1].output = Box::new(Fast(fast.clone()));
+        let looks = [
+            Look::default(),
+            Look::default(),
+            look(Effect::Solid, Rgb(1, 2, 3)),
+        ];
+        let SyncFrame {
+            profile, layout, ..
+        } = desk(Rgb(9, 9, 9));
+        let profile = SyncProfile {
+            mode: SyncMode::Rainbow,
+            ..profile
+        };
+        let mut painter = Painter::default();
+        let start = Instant::now();
+        let mut now = start;
+        for _ in 0..300 {
+            let passed = (now - start).as_millis() as u64;
+            if passed > 900 {
+                break;
+            }
+            let frame = SyncFrame::new(profile, layout.clone(), vec![], passed);
+            let painted =
+                painter.paint_from(&mut lamps, &looks, &job(&["a", "b"]), Some(&frame), now);
+            painter.last = now;
+            now = painted.until.max(now);
+        }
+        let sent = |fake: &Fake| fake.calls.lock().unwrap().len();
+        // Klatki o 0, 90, ... 900 ms i co 10 ms.
+        assert_eq!((sent(&slow), sent(&fast), sent(&still)), (11, 91, 1));
+        assert!(!lamps[2].stale && lamps[2].next(now).is_none());
+    }
+
+    /// Nagrywanie rozmowy programu producenta z urządzeniem.
+    #[test]
+    fn a_lent_device_gets_its_lights_back_once_and_ours_return_without_a_penalty() {
+        // Oddanie widzi cały komputer, także te same testy w innym procesie.
+        let key: &str = Box::leak(format!("{:032x}", std::process::id()).into());
+        let fake = Fake::default();
+        let mut lamps = [lamp("lent", &fake)];
+        lamps[0].key = format!("mouse/{key}");
+        let ours = [look(Effect::Solid, Rgb(7, 0, 0))];
+        let mut stage = Stage::new();
+        stage.paint(&mut lamps, &ours, &job(&[]), None);
+        assert_eq!(fake.calls.lock().unwrap().len(), 1);
+
+        let lending = std::thread::spawn(move || lent::lend(key).unwrap());
+        while !lent::is_leaving(key) {
+            std::thread::yield_now();
+        }
+        lamps[0].stale = true;
+        let painted = stage.paint(&mut lamps, &ours, &job(&[]), None);
+        assert!(painted.error.is_none());
+        assert_eq!(fake.calls.lock().unwrap().last(), Some(&Call::Released));
+        let lent = lending.join().unwrap();
+        for _ in 0..5 {
+            stage.now += Duration::from_secs(1);
+            let painted = stage.paint(&mut lamps, &ours, &job(&[]), None);
+            assert!(painted.error.is_none() && !lamps[0].is_owed());
+        }
+        assert_eq!(fake.calls.lock().unwrap().len(), 2);
+
+        drop(lent);
+        stage.now += Duration::from_secs(1);
+        stage.paint(&mut lamps, &ours, &job(&[]), None);
+        assert_eq!(fake.calls.lock().unwrap().len(), 3);
+        assert_eq!(lamps[0].retry.failures, 0);
+    }
+
+    #[test]
+    fn frames_wait_for_the_end_of_a_settings_save_and_the_newest_one_follows() {
+        let fake = Fake::default();
+        let mut lamps = [lamp("gate-save", &fake)];
+        let mut stage = Stage::new();
+        let saving = ngine_core::device::exclusive(lamps[0].gate()).unwrap();
+        for red in 1..=3 {
+            let ours = [look(Effect::Solid, Rgb(red, 0, 0))];
+            let painted = stage.paint(&mut lamps, &ours, &job(&[]), None);
+            assert!(painted.error.is_none() && lamps[0].stale);
+            assert_eq!(
+                painted.until.min(stage.now + Duration::from_millis(90)),
+                painted.until
+            );
+        }
+        assert!(fake.calls.lock().unwrap().is_empty());
+        drop(saving);
+        stage.paint(
+            &mut lamps,
+            &[look(Effect::Solid, Rgb(4, 0, 0))],
+            &job(&[]),
+            None,
+        );
+        let zones = vec![Rgb(4, 0, 0); 2];
+        let newest = Call::Sent(Frame {
+            keys: vec![],
+            zones,
+        });
+        assert_eq!(*fake.calls.lock().unwrap(), [newest]);
+        assert!(!lamps[0].stale);
+    }
+
+    #[test]
+    fn a_change_is_checked_for_a_while_and_then_the_thread_rests() {
+        let mut painter = Painter::with(|_| Look::default());
+        let settings = painter.settings;
+        let start = painter.last + Duration::from_secs(60);
+        painter.last = start;
+        painter.asleep = Asleep::new(start);
+        let wake = |painter: &mut Painter, at, job| {
+            painter.wake_at(at, job, settings);
+            (painter.fresh, painter.rest() - at)
+        };
+        assert_eq!(wake(&mut painter, start, 0), (true, REST));
+        // Klatka sąsiada nie każe liczyć nieruchomego obrazu od nowa.
+        let frame = start + Duration::from_millis(40);
+        assert!(!wake(&mut painter, frame, 0).0);
+        let changed = start + Duration::from_secs(5);
+        assert_eq!(wake(&mut painter, changed, 1), (true, IDLE));
+        assert_eq!(wake(&mut painter, changed + IDLE, 1), (true, IDLE));
+        let settled = changed + SETTLE;
+        assert!(!wake(&mut painter, settled, 1).0);
+        assert!(painter.rest() > settled + Duration::from_secs(8));
+        painter.wake_at(settled + Duration::from_secs(40), 1, settings);
+        assert!(painter.slept && painter.fresh);
+    }
+
+    #[test]
+    fn an_error_is_recorded_once_until_the_device_works_again() {
+        let mut faults = Faults::default();
+        assert!(faults.is_new("a", Error::Unavailable));
+        assert!(!faults.is_new("a", Error::Unavailable));
+        assert!(faults.is_new("b", Error::Unavailable));
+        assert!(faults.is_new("a", Error::NotPaired));
+        assert!(!faults.is_new("c", Error::Asleep));
+        faults.0.remove("a");
+        assert!(faults.is_new("a", Error::NotPaired));
     }
 
     #[test]

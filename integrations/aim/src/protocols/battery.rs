@@ -9,27 +9,6 @@ use ngine_core::{
 
 use super::{Family, endgame, sheet};
 
-/// Myszy Pulsar na Sonix XS-1 i ich odbiorniki.
-pub struct Sonix {
-    pub cable: bool,
-}
-
-impl Sonix {
-    const SIZE: usize = 65;
-    const QUESTION: [u8; 3] = [0x08, 0x81, 0x01];
-    const DELAY: Duration = Duration::from_millis(50);
-    const ATTEMPTS: usize = 6;
-
-    /// Bajty od drugiego do 62. sumuje dwubajtowe pole na końcu.
-    fn request() -> [u8; Self::SIZE] {
-        let mut report = [0; Self::SIZE];
-        report[2..5].copy_from_slice(&Self::QUESTION);
-        let sum: u16 = report[1..63].iter().map(|byte| u16::from(*byte)).sum();
-        report[63..].copy_from_slice(&sum.to_le_bytes());
-        report
-    }
-}
-
 /// Pulsar Pro i ZywOo The Chosen X.
 pub struct Pro;
 
@@ -78,38 +57,6 @@ impl Endgame4k {
             0x1984 => "Endgame Gear OP1w 4K v2",
             _ => return None,
         })
-    }
-}
-
-impl Family for Sonix {
-    fn place(&self) -> Place {
-        Place {
-            // Drugi interfejs odbiornika odrzuca to pytanie.
-            interface: Some(3),
-            usages: &[(0xffff, None)],
-        }
-    }
-
-    fn read(&self, port: &mut dyn Port) -> Result<Settings, Error> {
-        port.send_feature(&Self::request())?;
-        for _ in 0..Self::ATTEMPTS {
-            port.pause(Self::DELAY);
-            let reply = port.feature(0, Self::SIZE)?;
-            let &[_, 0x01, a, b, c, _, _, percent, ..] = reply.as_slice() else {
-                continue;
-            };
-            if [a, b, c] != Self::QUESTION {
-                continue;
-            }
-            // Zero od odbiornika to wyłączona mysz, a FF to brak pomiaru.
-            if percent > 100 || (percent == 0 && !self.cable) {
-                break;
-            }
-            // Mysz nie mówi, czy się ładuje. Na kablu ładuje się zawsze.
-            let charging = self.cable.then_some(true);
-            return Ok(sheet(Some(Battery { percent, charging })));
-        }
-        Err(Error::Asleep)
     }
 }
 
@@ -206,29 +153,8 @@ mod tests {
         fn pause(&mut self, _: Duration) {}
     }
 
-    fn sonix(state: u8, percent: u8) -> Vec<u8> {
-        vec![0, state, 0x08, 0x81, 0x01, 0, 0, percent, 0]
-    }
-
     #[test]
-    fn sonix_waits_for_its_answer() {
-        let mut mouse = FakeMouse::answering([sonix(2, 0), sonix(1, 84)]);
-        let settings = Sonix { cable: false }.read(&mut mouse).unwrap();
-        assert_eq!(settings.battery_percent, Some(84));
-        assert_eq!(settings.charging, None);
-        assert_eq!(mouse.sent[0][63..], [0x8a, 0]);
-        let mut mouse = FakeMouse::answering([sonix(1, 100)]);
-        let settings = Sonix { cable: true }.read(&mut mouse).unwrap();
-        assert_eq!(settings.charging, Some(true));
-    }
-
-    #[test]
-    fn a_missing_measurement_is_not_a_level() {
-        for reply in [sonix(1, 0), sonix(1, 0xff), sonix(5, 0)] {
-            let mut mouse = FakeMouse::answering([reply]);
-            let read = Sonix { cable: false }.read(&mut mouse);
-            assert_eq!(read.unwrap_err(), Error::Asleep);
-        }
+    fn a_silent_mouse_is_asleep() {
         let silent = Pro.read(&mut FakeMouse::default());
         assert_eq!(silent.unwrap_err(), Error::Asleep);
     }

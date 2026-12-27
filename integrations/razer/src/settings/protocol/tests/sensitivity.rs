@@ -9,7 +9,11 @@ fn both_axes_reach_the_mouse_with_the_transaction_of_its_family() {
         (0x0084, 0x3f),
         (0x0085, 0x1f),
     ] {
-        let mut device = Virtual::default();
+        let mut device = Virtual {
+            // Bez tabeli poziomów zostaje bieżąca czułość.
+            refused: Some((4, 0x86, status::FAILED)),
+            ..Virtual::default()
+        };
         let before = open(&mut device, pid);
         assert_eq!(before.number(Setting::DpiStage(1)), Some(800));
         assert_eq!(before.number(Setting::DpiStageVertical(1)), Some(1600));
@@ -123,5 +127,58 @@ fn shorter_tables_are_edited_only_where_this_is_documented() {
     for pid in [0x00aa, 0x00ea] {
         let settings = open(&mut device, pid);
         assert_eq!(settings.number(Setting::DpiStage(1)), None);
+    }
+}
+
+/// OpenRazer zapisuje wiersze od zera, a aktywny poziom od jedynki.
+#[test]
+fn rows_counted_from_zero_still_count_the_active_stage_from_one() {
+    let mut device = Virtual::default();
+    for (number, row) in (0..).zip(device.stages[3..].as_chunks_mut::<7>().0) {
+        row[0] = number;
+    }
+    for (active, stage) in [(1, 1), (5, 5)] {
+        device.stages[1] = active;
+        let before = open(&mut device, 0x0099);
+        assert_eq!(before.number(Setting::ActiveDpiStage), Some(stage));
+    }
+    let before = open(&mut device, 0x0099);
+    let second = [(Setting::ActiveDpiStage, Value::Number(2))];
+    save(&mut device, 0x0099, &before, &second).unwrap();
+    assert_eq!(body(&device.writes[0])[..7], [38, 4, 6, 1, 2, 5, 0]);
+}
+
+#[test]
+fn listed_tables_are_sent_without_unused_rows() {
+    for (first, pid, transaction) in [(0, 0x0084, 0), (1, 0x0084, 0), (1, 0x00ef, 0x1f)] {
+        let mut device = Virtual::for_model(pid);
+        device.stages[1..3].copy_from_slice(&[2, 2]);
+        device.stages[17..].fill(0);
+        device.stages[3] = first;
+        device.stages[10] = first + 1;
+        let before = open(&mut device, pid);
+        assert_eq!(before.number(Setting::ActiveDpiStage), Some(2));
+        let change = [(Setting::DpiStage(1), Value::Number(1200))];
+        save(&mut device, pid, &before, &change).unwrap();
+        assert_eq!(device.writes[0][1], transaction);
+        assert_eq!(
+            body(&device.writes[0]),
+            [
+                17, 4, 6, 1, 2, 2, 0, 4, 176, 6, 64, 0, 0, 1, 3, 32, 6, 64, 0, 0
+            ]
+        );
+    }
+}
+
+/// Bez tej tabeli DeathAdder V2 zachowuje dotychczasowe ustawienia.
+#[test]
+fn a_mouse_that_ignores_the_stage_table_keeps_the_rest_of_its_panel() {
+    for code in [status::BUSY, status::FAILED, 0] {
+        let mut device = Virtual::for_model(0x0084);
+        device.refused = Some((4, 0x86, code));
+        let settings = open(&mut device, 0x0084);
+        assert_eq!(settings.number(Setting::ActiveDpiStage), None);
+        assert_eq!(settings.number(Setting::DpiStage(1)), Some(800));
+        assert_eq!(settings.number(Setting::PollingRate), Some(125));
     }
 }

@@ -36,6 +36,11 @@ fn audio() -> bool {
     AUDIO.get().copied().unwrap_or(false)
 }
 
+/// Nazwa, pod którą hub szuka dziennika i opisu awarii.
+fn program() -> &'static str {
+    if audio() { "audiongine" } else { "steelngine" }
+}
+
 fn has_gear(usb: &[(u16, u16)]) -> bool {
     usb.iter()
         .any(|&(vid, pid)| vid == 0x1038 && steelngine_core::catalog::name(pid).is_some())
@@ -50,7 +55,7 @@ fn automatic_start_needs_recognised_hardware() {
 
 pub fn run(audio: bool) -> Result<()> {
     AUDIO.set(audio).expect("one engine per process");
-    steelngine_core::log_panics();
+    ngine_core::trace::log_panics(program());
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     match args[..] {
@@ -130,6 +135,10 @@ fn start() -> Result<()> {
     }) else {
         return Ok(());
     };
+    // Silnik z testu nie może odpowiadać hubowi zamiast prawdziwego.
+    if !ipc::is_apart() {
+        ngine_core::trace::serve(program());
+    }
     let (events, inbox) = channel();
     let (tray, statuses) = tray::prepare();
     let (done, finished) = channel();

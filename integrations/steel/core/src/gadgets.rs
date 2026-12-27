@@ -218,6 +218,7 @@ mod tests {
         let action = Action::Write {
             wanted: vec![(setting, Value::Number(value))].into(),
             changed: vec![setting],
+            shown_profile: None,
         };
         let (_, model) = adjustable(pid).unwrap();
         perform(model, &mut wire, &action).unwrap();

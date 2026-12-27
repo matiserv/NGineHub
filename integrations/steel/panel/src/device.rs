@@ -97,6 +97,7 @@ impl Connection for EngineConnection {
         self.perform(Action::Write {
             wanted: Values::of(after),
             changed,
+            shown_profile: before.profiles.map(|profiles| profiles.active),
         })
     }
 

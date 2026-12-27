@@ -102,12 +102,22 @@ impl Motion {
         )
     }
 
-    fn chosen(settings: &Settings) -> Option<Self> {
-        let hertz = settings.number(Setting::PollingRate)?;
-        Some(Self {
-            rate: RATES.iter().find(|(_, rate, _)| *rate == hertz)?.0,
-            levels: Levels::chosen(settings)?,
-        })
+    /// Bieżący stan myszy ze zmianami użytkownika. Jedno polecenie niesie całą
+    /// tabelę, więc reszta nie może pochodzić ze strony odczytanej dawniej.
+    fn updated(wire: &mut dyn Wire, changed: &[Setting], after: &Settings) -> Result<Self, Error> {
+        let mut motion = Self::read(wire)?;
+        motion
+            .change(changed, after)
+            .ok_or(Error::UnexpectedReply)?;
+        Ok(motion)
+    }
+
+    fn change(&mut self, changed: &[Setting], after: &Settings) -> Option<()> {
+        if changed.contains(&Setting::PollingRate) {
+            let hertz = after.number(Setting::PollingRate)?;
+            self.rate = RATES.iter().find(|(_, rate, _)| *rate == hertz)?.0;
+        }
+        self.levels.change(changed, after)
     }
 
     fn packet(&self, slot: u8) -> Vec<u8> {
@@ -153,13 +163,16 @@ impl Memory for Haste2Wireless {
         if !awake {
             return Err(Error::Asleep);
         }
+        let motion = match moves(&changed) {
+            true => Some(Motion::updated(wire, &changed, after)?),
+            false => None,
+        };
         // Bez `20 05` mysz potwierdza zapis, ale go nie wykonuje.
         // Na `22 07` nigdy nie odpowiada.
         confirmed(wire, &[0x40, 0x01, LIVE, 0, 0xFF])?;
         confirmed(wire, &[0x20, 0x05])?;
         wire.send(&Packet::Output(vec![0x22, 0x07]))?;
-        if moves(&changed) {
-            let motion = Motion::chosen(after).ok_or(Error::UnexpectedReply)?;
+        if let Some(motion) = motion {
             confirmed(wire, &motion.packet(STORED))?;
         }
         if let Some(sensor) = Sensor::changed(&changed, after) {
@@ -252,8 +265,9 @@ impl Memory for SagaPro {
         after: &Settings,
     ) -> Result<Notes, Error> {
         let mut notes = Notes::default();
-        if moves(&after.changed_from(before)) {
-            let motion = Motion::chosen(after).ok_or(Error::UnexpectedReply)?;
+        let changed = after.changed_from(before);
+        if moves(&changed) {
+            let motion = Motion::updated(wire, &changed, after)?;
             // Mysz podaje tylko stan bieżący, więc zapisujemy oba miejsca.
             for slot in [LIVE, STORED] {
                 confirmed(wire, &motion.packet(slot))?;
@@ -396,6 +410,7 @@ mod tests {
             wire.bytes(),
             [
                 &[0x52, 0x01][..],
+                &[0x32, 0x02],
                 &[0x40, 0x01, 0, 0, 0xFF],
                 &[0x20, 0x05],
                 &[0x22, 0x07],
@@ -404,6 +419,27 @@ mod tests {
         );
         let stored = read(HASTE_2_WIRELESS, &mut wire);
         assert!(stored.confirm(&before, &after).is_ok());
+    }
+
+    #[test]
+    fn a_new_rate_does_not_bring_back_levels_from_an_old_page() {
+        for memory in [HASTE_2_WIRELESS, SAGA_PRO] {
+            let mut wire = mouse(None);
+            let before = read(memory, &mut wire);
+            // W międzyczasie ktoś przełączył poziom przyciskiem i zmienił DPI.
+            let mut newer = before.clone();
+            assert!(newer.set(Setting::ActiveDpiStage, Value::Number(5)));
+            assert!(newer.set(Setting::DpiStage(1), Value::Number(600)));
+            memory.write(&mut wire, &before, &newer).unwrap();
+
+            let mut after = before.clone();
+            assert!(after.set(Setting::PollingRate, Value::Number(500)));
+            memory.write(&mut wire, &before, &after).unwrap();
+            let now = read(memory, &mut wire);
+            assert_eq!(now.number(Setting::PollingRate), Some(500));
+            assert_eq!(now.number(Setting::ActiveDpiStage), Some(5));
+            assert_eq!(now.number(Setting::DpiStage(1)), Some(600));
+        }
     }
 
     #[test]
@@ -450,10 +486,11 @@ mod tests {
         wire.sent.clear();
         SAGA_PRO.write(&mut wire, &before, &after).unwrap();
         let sent = wire.bytes();
-        assert_eq!(sent[0][..5], [0x32, 0x01, 0, 0, 0x02]);
-        assert_eq!(sent[1][..5], [0x32, 0x01, 1, 0, 0x02]);
+        assert_eq!(sent[0], [0x32, 0x02]);
+        assert_eq!(sent[1][..5], [0x32, 0x01, 0, 0, 0x02]);
+        assert_eq!(sent[2][..5], [0x32, 0x01, 1, 0, 0x02]);
         assert_eq!(
-            sent[2..],
+            sent[3..],
             [
                 &[0x44, 0x03, 1, 1, 0, 0, 0, 0][..],
                 &[0x44, 0x04, 0, 0, 255, 0, 0],

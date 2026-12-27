@@ -1,12 +1,13 @@
 //! Połączenie z silnikiem. Jeśli nie działa, panel go uruchamia.
 
 use std::process::Command as Process;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use ngine_core::ipc;
+use ngine_core::{ipc, trace};
 use serde::{Serialize, de::DeserializeOwned};
 
 pub enum Message<U> {
@@ -90,6 +91,14 @@ impl<C: Serialize + Send + 'static> Link<C> {
     }
 }
 
+static ONLY_LOOKING: AtomicBool = AtomicBool::new(false);
+
+/// Raport z wiersza poleceń opisuje stan komputera, więc nie może go zmienić
+/// uruchomieniem silnika.
+pub(crate) fn only_look() {
+    ONLY_LOOKING.store(true, Ordering::Relaxed);
+}
+
 pub fn start_engine(file: &str) {
     start_engine_with(file, &[]);
 }
@@ -118,20 +127,30 @@ pub fn ensure_engine_with(
     if engine_is_running(connect) {
         return true;
     }
-    let Ok(mut child) = std::env::current_exe()
-        .and_then(|exe| Process::new(exe.with_file_name(file)).args(args).spawn())
-    else {
+    if ONLY_LOOKING.load(Ordering::Relaxed) {
         return false;
+    }
+    let started = std::env::current_exe()
+        .and_then(|exe| Process::new(exe.with_file_name(file)).args(args).spawn());
+    let mut child = match started {
+        Ok(child) => child,
+        Err(error) => {
+            trace::error("engine", format_args!("{file} cannot be started: {error}"));
+            return false;
+        }
     };
     for _ in 0..50 {
         thread::sleep(Duration::from_millis(100));
         if engine_is_running(connect) {
+            trace::note("engine", format_args!("{file} started"));
             return true;
         }
-        if child.try_wait().is_ok_and(|status| status.is_some()) {
+        if let Ok(Some(status)) = child.try_wait() {
+            trace::error("engine", format_args!("{file} ended at once: {status}"));
             return false;
         }
     }
+    trace::error("engine", format_args!("{file} started but does not answer"));
     false
 }
 

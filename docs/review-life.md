@@ -24,7 +24,7 @@ The mouse, keyboard, headset, and speaker have the same settings panel as other 
 
 | Setting | Where it goes |
 |---|---|
-| DPI, polling rate, lighting, and mouse buttons with 8100 memory in formats 1–5 | to the active profile, with a backup on disk, readback verification and rollback on error |
+| DPI, polling rate, lighting, and mouse buttons with 8100 memory in formats 1–5 and 7 | to the active profile, with a backup on disk, readback verification and rollback on error |
 | Same in G300 and G600 | to the active profile (one of three), with readback verification |
 | Lighting effect via 8070 from version 2 or 8071, when zones report write support | to the device's EEPROM, if it does not have 8100 memory. Readback is available only in 8070 version 3 or later |
 | 8040 brightness | in the device, if it reports a write bit |
@@ -35,7 +35,7 @@ The mouse, keyboard, headset, and speaker have the same settings panel as other 
 - Byte 12 in 8070 (1 = write) and in 8071 (3 = write) has different meanings, so every function has its own constant.
 - Settings previously enforced by the app are shown as unsaved by the panel. After saving, they remain in the device, and the app stops monitoring them.
 - 8071 and older 8070 do not report the saved effect, so only accepting the command is confirmation there.
-- 8100 memory formats 6 and 7 remain unsupported. [Issue 1896 in libratbag](https://github.com/libratbag/libratbag/pull/1896) and [linux-superstrike description](https://github.com/oddvalue/linux-superstrike) provide different DPI locations.
+- 8100 memory in format 7 needs a profile saved once in G HUB. Without it, and in format 6, the panel only shows the profiles. The layout, sources and safeguards are in the [device protocol notes](../integrations/life/URZADZENIA.md#memory-formats-6-and-7). Not tested on hardware.
 - There is no support for 8101 memory (G515, G915 X), mice connected through a Powerplay pad, or Centurion equalizer.
 - `core/src/catalog.rs` knows 50 mice, 29 keyboards, 29 headsets, and G560 speakers by name. Support for models without a known protocol is limited to detection.
 

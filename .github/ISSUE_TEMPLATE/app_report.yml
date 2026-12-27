@@ -1,0 +1,34 @@
+name: Report from the app
+description: Send the problem report that NGineHub prepared. This is the quickest way to a fix.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue will be public. NGineHub masks account names, folders and serial numbers, but read the report before you paste it.
+        You can write in English or Polish. / Możesz pisać po polsku lub angielsku.
+
+        No report yet? Repeat the problem, then open **Settings → About → Problem report**. If the window does not open, run `nginehub.exe --report`. [What the report contains](https://github.com/matiserv/NGineHub/blob/main/docs/diagnostics.md)
+  - type: textarea
+    id: report
+    attributes:
+      label: Report
+      description: In the app select **Copy summary** and paste it here. It already contains your answers, the version and the devices.
+      placeholder: NGineHub report 2
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: file
+    attributes:
+      label: Saved report file
+      description: |
+        Select **Save report** in the app and drag the file here. It holds the conversation with the device, which the summary leaves out. For a problem with settings or lighting it is the most useful part.
+        If you recorded the manufacturer's app, add the recording in NGineHub first. Never attach the Wireshark file itself, because it contains everything sent over USB, including typed text.
+        Leave this empty if you do not want to publish the contents of the device's memory, for example macros.
+      placeholder: Drag NGineHub-report-….txt here.
+  - type: textarea
+    id: screenshot
+    attributes:
+      label: Screenshot or photo
+      description: Only if it shows something that is hard to describe, such as wrong colors.

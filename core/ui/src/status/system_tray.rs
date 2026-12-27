@@ -31,7 +31,7 @@ pub(super) fn apply(cx: &mut App) {
         Ok(())
     };
     if let Err(error) = &drawn {
-        eprintln!("zasobnik: {error}");
+        ngine_core::trace::error("tray", error);
     }
     if macros || (background && drawn.is_ok()) {
         cx.set_quit_mode(QuitMode::Explicit);

@@ -8,6 +8,10 @@ Lights [connect automatically](rgb.md) upon hardware detection. The hub verifies
 
 Listing a card or board name does not mean the lighting is available. Installing the optional PawnIO requires user consent and UAC. GigaNGine does not directly control SMBus, change BIOS, voltages, clocks, or fans.
 
+## Tested on hardware
+
+A user runs NGineHub on Windows with a **B550 AORUS ELITE V2** motherboard and a **GIGABYTE GeForce RTX 3060 Ti** graphics card. Both appear in the hub under their own names and open in GigaNGine. Other boards and cards follow the same path but still need a hardware test. If yours behaves differently, [send a report](diagnostics.md).
+
 ## RGB Fusion 2 graphics cards
 
 OpenRGB 1.1 uses [five fixed slots](https://raw.githubusercontent.com/CalcProgrammer1/OpenRGB/release_1.1/Controllers/GigabyteRGBFusion2GPUController/RGBController_GigabyteRGBFusion2GPU.h) and [numbers the zones](https://raw.githubusercontent.com/CalcProgrammer1/OpenRGB/release_1.1/Controllers/GigabyteRGBFusion2GPUController/RGBController_GigabyteRGBFusion2GPU.cpp) for the GPU driver. A board can have fewer physical lights.
@@ -64,4 +68,4 @@ If the driver cannot obtain a count, follow the [Digital LED instructions](rgb.m
 
 Tests use a mock server on free loopback ports. They check version negotiation, device selection, list changes, duplicates, mode selection, color comparison with the server buffer, several frames on one connection, truncated reports, invalid headers, and limit overruns. Additional cases include delayed detection, process identity mismatch, and LED count migration from older formats. The client limits a single operation to 2 seconds, response to 1 MiB, total response in an operation to 4 MiB, controller count to 64, and LED count per controller to 8192.
 
-Before sending, the client re-fetches the device description and compares the name, manufacturer, location, type, and LED count. Two identical descriptions block the write. The index in the SDK may change right after the last read, so do not perform device rediscovery when changing colors. The read test of the older profile confirmed the LED count. The reaction of the physical board and card remains unverified.
+Before sending, the client re-fetches the device description and compares the name, manufacturer, location, type, and LED count. Two identical descriptions block the write. The index in the SDK may change right after the last read, so do not perform device rediscovery when changing colors. The read test of the older profile confirmed the LED count. The [tested board and card](#tested-on-hardware) confirm detection and the panel, while each effect and output still needs its own check.

@@ -7,8 +7,8 @@ use lifengine_core::OnboardOrder;
 use lifengine_core::config::Shortcut;
 use lifengine_core::gadget::Gadget;
 use lifengine_core::keys::{hid, hid_name};
-use lifengine_core::onboard::{Onboard, Press, Stored};
-use ngine_core::device::Setting;
+use lifengine_core::onboard::{Lock, Onboard, Press, Stored};
+use ngine_core::device::{MouseButton, Setting};
 
 use super::buttons::named;
 use super::gadgets::layers;
@@ -144,15 +144,22 @@ pub fn page(panel: &Panel, gadget: &Gadget, cx: &mut Cx) -> Option<gpui::Div> {
             )
         })
         .collect();
+    let help = match onboard.lock {
+        Some(Lock::Format) => ngine_core::t!("life.memory.locked_format"),
+        Some(Lock::Empty) => ngine_core::t!("life.memory.locked_empty"),
+        None => ngine_core::t!("life.memory.help"),
+    };
     let body = card(ngine_core::t!("life.memory.title"))
-        .child(hint(ngine_core::t!("life.memory.help")))
+        .child(hint(help))
         .child(div().flex().flex_wrap().gap_2().children(names));
+    let locked = onboard.lock.is_some();
     let body = match draft {
+        Some(draft) if locked => body.children(contents(onboard, &draft.base)),
         Some(draft) => body.children(editor(panel, gadget, onboard, draft, cx)),
         None => body,
     };
     let id = gadget.id.clone();
-    let restore = onboard.backup.then(|| {
+    let restore = (onboard.backup && !locked).then(|| {
         row()
             .justify_between()
             .gap_4()
@@ -171,6 +178,44 @@ pub fn page(panel: &Panel, gadget: &Gadget, cx: &mut Cx) -> Option<gpui::Div> {
             ))
     });
     Some(body.children(restore))
+}
+
+/// Profil z osobną częstotliwością dla odbiornika i kabla.
+fn rates(stored: &Stored) -> Option<String> {
+    let known = |rate: u16| match rate {
+        0 => "?".into(),
+        rate => rate.to_string(),
+    };
+    let (receiver, cable) = (known(stored.rate), known(stored.wired?));
+    Some(ngine_core::t!("life.memory.rates"))
+}
+
+/// Zawartość profilu, którego nie zmieniamy.
+fn contents(onboard: &Onboard, stored: &Stored) -> Vec<AnyElement> {
+    let used = stored.dpi.iter().filter(|dpi| **dpi != 0);
+    let levels = used.map(u16::to_string).collect::<Vec<_>>().join(", ");
+    let mut list = vec![hint(ngine_core::t!("life.memory.levels")).into_any_element()];
+    list.extend(rates(stored).map(|rates| hint(rates).into_any_element()));
+    let rows = stored.buttons.iter().zip(onboard.names());
+    let rows = rows.map(|(press, name)| {
+        let action = div().flex_1().min_w_0();
+        press_row(name, action.child(press_name(*press)))
+    });
+    list.push(presses(rows).into_any_element());
+    list
+}
+
+fn presses(rows: impl Iterator<Item = gpui::Div>) -> gpui::Div {
+    div().grid().grid_cols(2).gap_x_6().gap_y_2().children(rows)
+}
+
+fn press_row(name: MouseButton, action: gpui::Div) -> gpui::Div {
+    let label = SharedString::from(Setting::Button(name).label());
+    row()
+        .gap_3()
+        .min_w_0()
+        .child(div().flex_none().w(px(120.0)).child(label))
+        .child(action)
 }
 
 /// Zmienia otwarty szkic.
@@ -228,46 +273,23 @@ fn editor(
         });
         list.push(labeled(ngine_core::t!("life.memory.shift"), shift).into_any_element());
     }
+    list.extend(rates(stored).map(|rates| hint(rates).into_any_element()));
     if onboard.shift {
         list.push(layers(&prefix, panel, cx));
     }
     let shifted = onboard.shift && panel.shifted;
-    let presses = if shifted {
+    let layer = if shifted {
         &stored.shifted
     } else {
         &stored.buttons
     };
-    let rows: Vec<_> = presses
-        .iter()
-        .zip(onboard.names())
-        .enumerate()
-        .map(|(n, (press, name))| {
-            row()
-                .gap_3()
-                .min_w_0()
-                .child(
-                    div()
-                        .flex_none()
-                        .w(px(120.0))
-                        .child(SharedString::from(Setting::Button(name).label())),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .child(press_select(n as u8, shifted, *press, panel, cx)),
-                )
-        })
-        .collect();
-    list.push(
-        div()
-            .grid()
-            .grid_cols(2)
-            .gap_x_6()
-            .gap_y_2()
-            .children(rows)
-            .into_any_element(),
-    );
+    let rows = layer.iter().zip(onboard.names()).enumerate();
+    let rows = rows.map(|(n, (press, name))| {
+        let action = div().flex_1().min_w_0();
+        let choice = press_select(n as u8, shifted, *press, panel, cx);
+        press_row(name, action.child(choice))
+    });
+    list.push(presses(rows).into_any_element());
     list.push(finish(gadget, onboard, draft, cx));
     list
 }

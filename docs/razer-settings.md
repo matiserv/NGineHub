@@ -22,19 +22,19 @@ Shared RGB and animations from the app do not save anything to the device.
 
 ## Scope
 
-Settings are available for 220 of the 342 device IDs in the [catalog](../integrations/razer/src/catalog.rs). Wired versions and receivers are counted separately.
+Settings are available for 236 of the 491 device IDs in the [catalog](../integrations/razer/src/catalog.rs). Wired versions and receivers are counted separately.
 
 | Function | Number of identifiers |
 |---|---:|
-| Current sensitivity | 109 |
-| DPI stages | 75 |
-| Polling rate | 129, including 11 with persistent save |
+| Current sensitivity | 116 |
+| DPI stages | 93 |
+| Polling rate | 148, including 16 with persistent save |
 | Lighting in memory | 138, including 15 with effect read |
 | Game mode | 71 |
-| Battery status | 90 |
-| Sleep time | 76 |
-| Battery warning threshold | 76 |
-| Mode, acceleration, and scroll wheel automation | 8 |
+| Battery status | 99 |
+| Sleep time | 83 |
+| Battery warning threshold | 83 |
+| Mode, acceleration, and scroll wheel automation | 10 |
 | Button assignments | 6 |
 
 Models without settings are only recognized, and the app does not send anything to them.
@@ -79,19 +79,19 @@ Models without settings are only recognized, and the app does not send anything 
 | 005F | DeathAdder 2000 | 2 000 | — | 1000 | — | — | — |
 | 0060 | Lancehead Tournament Edition | 16 000 | yes | 1000 | effect with readback and brightness | — | — |
 | 0062 | Atheris | 7 200 | yes | 1000 | — | status, sleep, threshold | — |
-| 0064 | Basilisk | 16 000 | — | 1000 | effect with readback and brightness | — | — |
+| 0064 | Basilisk | 16 000 | yes | 1000 | effect with readback and brightness | — | — |
 | 0065 | Basilisk Essential | 6 400 | yes | 1000 | effect and brightness | — | — |
-| 0067 | Naga Trinity | 16 000 | — | 1000 | — | — | — |
+| 0067 | Naga Trinity | 16 000 | yes | 1000 | — | — | — |
 | 006A | Abyssus Elite D.Va Edition | 7 200 | — | 1000 | effect and brightness | — | — |
 | 006B | Abyssus Essential | 7 200 | — | 1000 | effect and brightness | — | — |
-| 006C | Mamba Elite | 16 000 | — | 1000 | effect and brightness | — | — |
+| 006C | Mamba Elite | 16 000 | yes | 1000 | effect and brightness | — | — |
 | 006E | DeathAdder Essential | 6 400 | — | 1000 | effect and brightness | — | — |
 | 006F | Lancehead 2019 (receiver) | 16 000 | yes | 1000 | effect and brightness | status, sleep, threshold | — |
 
 | 0070 | Lancehead 2019 (wired) | 16 000 | yes | 1000 | effect and brightness | status, sleep, threshold | — |
 | 0071 | DeathAdder Essential White Edition | 6 400 | — | 1000 | effect and brightness | — | — |
-| 0072 | Mamba 2018 (receiver) | 16 000 | — | 1000 | effect and brightness | status, sleep, threshold | — |
-| 0073 | Mamba 2018 (wired) | 16 000 | — | 1000 | effect and brightness | status, sleep, threshold | — |
+| 0072 | Mamba 2018 (receiver) | 16 000 | yes | 1000 | effect and brightness | status, sleep, threshold | — |
+| 0073 | Mamba 2018 (wired) | 16 000 | yes | 1000 | effect and brightness | status, sleep, threshold | — |
 | 0077 | Pro Click | 16 000 | yes | 1000 | — | status, sleep, threshold | — |
 | 0078 | Viper | 16 000 | yes | 1000 | effect and brightness | — | — |
 | 007A | Viper Ultimate (wired) | 20 000 | yes | 1000 | effect and brightness | status, sleep, threshold | — |
@@ -100,20 +100,20 @@ Models without settings are only recognized, and the app does not send anything 
 | 007D | DeathAdder V2 Pro (receiver) | 20 000 | yes | 1000 | effect and brightness | status, sleep, threshold | — |
 | 0080 | Pro Click | 16 000 | yes | 1000 | — | status, sleep, threshold | — |
 | 0083 | Basilisk X HyperSpeed | 16 000 | yes | 1000 | — | status, sleep, threshold | — |
-| 0084 | DeathAdder V2 | 20 000 | — | 1000 | effect and brightness | — | — |
-| 0085 | Basilisk V2 | 20 000 | — | 1000 | effect and brightness | — | — |
-| 0086 | Basilisk Ultimate (wired) | 20 000 | — | 1000 | effect and brightness | status, sleep, threshold | — |
-| 0088 | Basilisk Ultimate (receiver) | 20 000 | — | 1000 | effect and brightness | status, sleep, threshold | — |
+| 0084 | DeathAdder V2 | 20 000 | yes | 1000 | effect and brightness | — | — |
+| 0085 | Basilisk V2 | 20 000 | yes | 1000 | effect and brightness | — | — |
+| 0086 | Basilisk Ultimate (wired) | 20 000 | yes | 1000 | effect and brightness | status, sleep, threshold | — |
+| 0088 | Basilisk Ultimate (receiver) | 20 000 | yes | 1000 | effect and brightness | status, sleep, threshold | — |
 | 008A | Viper Mini | 8 500 | yes | 1000 | effect and brightness | — | — |
 | 008C | DeathAdder V2 Mini | 8 500 | yes | 1000 | effect and brightness | — | — |
-| 008D | Naga Left Handed | 20 000 | — | 1000 | effect and brightness | — | — |
+| 008D | Naga Left Handed | 20 000 | yes | 1000 | effect and brightness | — | — |
 | 008F | Naga Pro (wired) | 20 000 | yes | 1000 | effect and brightness | status, sleep, threshold | — |
 | 0090 | Naga Pro (receiver) | 20 000 | yes | 1000 | effect and brightness | status, sleep, threshold | — |
 | 0091 | Viper 8kHz | 20 000 | yes | 8000 | effect and brightness | — | — |
 | 0094 | Orochi V2 | 18 000 | yes | 1000 | — | status, sleep, threshold | — |
 | 0095 | Orochi V2 (Bluetooth) | 18 000 | yes | 1000 | — | status, sleep, threshold | — |
 | 0096 | Naga X | 18 000 | yes | 1000 | effect and brightness | — | — |
-| 0098 | DeathAdder Essential V2 | 6 400 | — | 1000 | effect and brightness | — | — |
+| 0098 | DeathAdder Essential V2 | 6 400 | yes | 1000 | effect and brightness | — | — |
 | 0099 | Basilisk V3 | 26 000 | yes | 1000 | effect and brightness | — | scroll wheel |
 | 009A | Pro Click Mini | 12 000 | yes | 1000 | — | status, sleep, threshold | — |
 | 009C | DeathAdder V2 X HyperSpeed | 14 000 | yes | 1000 | — | status, sleep, threshold | — |
@@ -158,6 +158,7 @@ Models without settings are only recognized, and the app does not send anything 
 | 00D7 | Basilisk V3 Pro 35K Phantom Green (receiver) | 35 000 | yes | 1000 | effect and brightness | status, sleep, threshold | scroll wheel |
 | 00DA | Cobra HyperSpeed (wired) | 26 000 | yes | 1000 | effect and brightness | status, sleep, threshold | — |
 | 00DB | Cobra HyperSpeed (receiver) | 26 000 | yes | 1000 | effect and brightness | status, sleep, threshold | — |
+| 00DD | Boomslang 20th Anniversary Edition | 45 000 | yes | 8000 | — | status, sleep, threshold | — |
 | 00DE | Viper V3 Pro SE (wired) | 35 000 | yes | 1000 | — | status, sleep, threshold | — |
 | 00DF | Viper V3 Pro SE (receiver) | 35 000 | yes | 1000 | — | status, sleep, threshold | — |
 | 00E0 | Orochi V2 (2026) | 18 000 | yes | 1000 | — | status, sleep, threshold | — |
@@ -167,6 +168,12 @@ Models without settings are only recognized, and the app does not send anything 
 | 00E8 | Naga Pro V3 (receiver) | 50 000 | yes | 1000 | effect with readback and brightness | status, sleep | buttons |
 | 00EA | Basilisk V4 HyperSpeed (receiver) | 32 000 | yes | 1000 | effect with readback and brightness | status, sleep, threshold | — |
 | 00EB | Basilisk V4 HyperSpeed (wired) | 32 000 | yes | 1000 | effect with readback and brightness | status, sleep, threshold | — |
+| 00EF | DeathAdder V4 Pro Carbon Fiber Edition (Wired) | 50 000 | yes | 8000 | — | status, sleep, threshold | — |
+| 00F0 | DeathAdder V4 Pro Carbon Fiber Edition (Wireless) | 50 000 | yes | 8000 | — | status, sleep, threshold | — |
+| B005 | Viper V4 HyperSpeed | 33 000 | yes | 8000 | — | status, sleep, threshold | — |
+| B007 | DeathAdder V4 HyperSpeed | 33 000 | yes | 8000 | — | status, sleep, threshold | — |
+| B00A | Basilisk V3 Pro 35K Xbox 25th Anniversary (Wired) | 35 000 | yes | 1000 | — | status, sleep, threshold | scroll wheel |
+| B00B | Basilisk V3 Pro 35K Xbox 25th Anniversary (Wireless) | 35 000 | yes | 1000 | — | status, sleep, threshold | scroll wheel |
 
 In the Power column, "status" is the battery percentage, and "threshold" is the level at which the mouse warns of depletion.
 
@@ -242,14 +249,23 @@ In the Power column, "status" is the battery percentage, and "threshold" is the 
 | 02B0 | Huntsman V3 Pro Mini | — | effect | — | yes |
 | 02B9 | BlackWidow V4 Mini Hyperspeed | — | effect and brightness | yes | yes |
 | 02BA | BlackWidow V4 Mini Hyperspeed | — | effect and brightness | yes | yes |
+| 02CC | BlackWidow V4 Low Profile HyperSpeed (Wired) | 1000 | — | — | — |
 | 02CD | Joro | — | effect and brightness | yes | yes |
-| 02CF | Huntsman V3 Pro 8KHz | — | effect | — | yes |
+| 02CF | Huntsman V3 Pro 8KHz | 8000 | effect | — | yes |
+| 02D1 | Huntsman V3 Pro Mini 8KHz | 8000 | — | — | — |
 | 02D2 | BlackWidow V4 Low Profile TKL (receiver) | 1000 | effect and brightness | yes | yes |
 | 02D4 | BlackWidow V4 Low Profile TKL (wired) | 1000 | effect and brightness | yes | yes |
 | 02D5 | BlackWidow V4 TKL (receiver) | 1000 | effect and brightness | yes | yes |
 | 02D7 | BlackWidow V4 TKL (wired) | 1000 | effect and brightness | yes | yes |
-| 02E3 | Reclusa X Mini 65% | — | effect and brightness | — | yes |
-| 02EA | Huntsman V3 HE Magnetic TKL 8KHz | — | effect | — | yes |
+| 02D8 | Huntsman Signature Edition | 8000 | — | — | — |
+| 02E3 | Reclusa X Mini 65% | 1000 | effect and brightness | — | yes |
+| 02E5 | Huntsman V3 TKL 8KHz | 8000 | — | — | — |
+| 02E6 | Huntsman V3 Pro Low-Profile TKL 8KHz | 8000 | — | — | — |
+| 02EA | Huntsman V3 HE Magnetic TKL 8KHz | 8000 | effect | — | yes |
+| 02EB | Tartarus V2 Pro | 8000 | — | — | — |
+| 02F0 | BlackWidow V4 75% Xbox 25th Anniversary | 8000 | — | — | — |
+| 02F4 | Reclusa Mini 65% (Wired) | 8000 | — | yes | — |
+| 02F5 | Reclusa Mini 65% (Wireless) | 1000 | — | yes | — |
 | 0517 | Nommo Chroma | — | effect and brightness | — | — |
 | 0518 | Nommo Pro | — | effect and brightness | — | — |
 | 0A24 | BlackWidow V3 TKL | — | effect and brightness | — | yes |
@@ -277,6 +293,10 @@ In the Power column, "status" is the battery percentage, and "threshold" is the 
 ## Sensitivity and polling rate
 
 Set the X and Y axes separately, from 100 DPI in 50 DPI increments. When the mouse has a DPI stage table, the panel displays all its positions and the active selection. Saving preserves the number of stages and their IDs. Changing the active stage also sets the current sensitivity immediately. We do not edit tables with unknown data. The panel then shows only the current sensitivity. Basilisk V3 Pro and V4 HyperSpeed require a set of five stages.
+
+Mice number the stages from 0 or from 1. When the rows start from 0, the active stage still counts from 1. The panel handles both, so it shows the correct stage after OpenRazer has written the table.
+
+UnSynapsed describes the tables of 0064, 0067, 006C, 0072, 0073, 0084, 0085, 0086, 0088, 008D and 0098 based on Razer's configurator. No other source confirms them. If the mouse does not answer, the panel shows only the current sensitivity, as before.
 
 DeathAdder V3 Pro has a limit of [30,000 DPI from Razer specifications](https://mysupport.razer.com/app/answers/detail/a_id/20273). We limit Basilisk V4 HyperSpeed to 32,000 DPI because higher values [have not been checked on the vertical axis](https://github.com/gh123man/OpenSnek/blob/main/docs/research/BASILISK_V4_HYPERSPEED_USB.md).
 
@@ -327,7 +347,7 @@ Feature Report 0 has 90 bytes: status, transaction number, length, class, comman
 | Setting | Class | Read | Write | Data |
 |---|---|---|---|---|
 | Sensitivity | 04 | 85 | 05 | Memory, X, Y, two zeros |
-| DPI stages | 04 | 86 | 06 | Memory, active stage, count, five entries of 7 bytes |
+| DPI stages | 04 | 86 | 06 | Memory, active stage, count, five entries of 7 bytes. The mice listed above, 00DD, 00EF, 00F0, B005, B007, B00A and B00B receive only the used entries, numbered from 0 |
 | Standard Polling | 00 | 85 | 05 | 1000 Hz divisor |
 | Extended Polling | 00 | C0 | 40 | Memory 00 or 01, 8000 Hz divisor |
 | Receiver Polling 00EA | 00 | 8E | 0E | 01, 1000 Hz divisor |
@@ -350,9 +370,10 @@ Before writing, RazeNGine reads the full device state and stops if the profile b
 
 - OpenRazer: [mice](https://github.com/openrazer/openrazer/blob/master/driver/razermouse_driver.c), [keyboards](https://github.com/openrazer/openrazer/blob/master/driver/razerkbd_driver.c), [accessories](https://github.com/openrazer/openrazer/blob/master/driver/razeraccessory_driver.c), [command formats](https://github.com/openrazer/openrazer/blob/master/driver/razerchromacommon.c), [model ranges](https://github.com/openrazer/openrazer/tree/master/daemon/openrazer_daemon/hardware). We use only protocol facts, no code.
 - OpenSnek: [Basilisk V4 HyperSpeed](https://github.com/gh123man/OpenSnek/blob/main/docs/research/BASILISK_V4_HYPERSPEED_USB.md) and [USB protocol](https://github.com/gh123man/OpenSnek/blob/main/docs/protocol/USB_PROTOCOL.md), including effect reading, scroll wheel, buttons, profiles, and Naga V3 Pro.
+- [UnSynapsed](https://github.com/remesis/UnSynapsed) (MIT, commit `c953bd0`): settings of the newest mice and keyboards and the DPI stages of older mice. For the models we already supported, its highest DPI, battery and current sensitivity commands match our tables.
 - [Basilisk V3 Pro measurements in Windows](https://github.com/kev-landry/basilisk-configurator/blob/main/docs/protocol.md).
 - [F13–F24 test on Naga V3 Pro](https://github.com/A1mAssist/OpenSynapse/issues/55) and [USB HID key table](https://usb.org/sites/default/files/hut1_3_0.pdf#page=92).
 
 ## Verification
 
-[Tests](../integrations/razer/src/settings/protocol/tests.rs) communicate with a virtual device. For each of 220 identifiers, we sequentially change all settings from the panel. Separate cases check exact bytes, interruption after false confirmation, simultaneous change, macro protection, and empty profiles. We have not tested these settings on physical hardware.
+[Tests](../integrations/razer/src/settings/protocol/tests.rs) communicate with a virtual device. For each of 236 identifiers, we sequentially change all settings from the panel. Separate cases check exact bytes, interruption after false confirmation, simultaneous change, macro protection, and empty profiles. We have not tested these settings on physical hardware.

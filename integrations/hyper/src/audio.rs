@@ -71,7 +71,7 @@ pub fn spawn(events: async_channel::Sender<Event>) -> Sender<Command> {
                 Command::Attach(model) => match run(model, &events, &rx, &notify) {
                     Ok(Exit::Shutdown) => break,
                     Ok(Exit::Idle) => {}
-                    Err(error) => eprintln!("audio: {error}"),
+                    Err(error) => ngine_core::trace::error("hyper audio", error),
                 },
                 Command::Shutdown => break,
                 _ => {}
@@ -222,7 +222,8 @@ fn run(
     if subscribed
         && let Err(error) = unsafe { devices.UnregisterEndpointNotificationCallback(&topology) }
     {
-        eprintln!("wyrejestrowanie powiadomień audio: {error}");
+        let text = format_args!("notifications not unregistered: {error}");
+        ngine_core::trace::error("hyper audio", text);
         // MMDevice nie przejmuje referencji klienta. Windows może go jeszcze wywołać.
         std::mem::forget(topology);
     }

@@ -1,6 +1,7 @@
 //! Urządzenia Logitech G z protokołem HID++: myszy, klawiatury, słuchawki,
 //! głośniki. Co umieją i co użytkownik im ustawił.
 
+use ngine_core::device::Identity;
 use serde::{Deserialize, Serialize};
 
 use crate::config::{Action, Binding, Rgb};
@@ -56,6 +57,9 @@ pub struct Gadget {
     #[serde(default)]
     pub connection: u64,
     pub name: String,
+    /// Numer modelu z HID++. Pusty, gdy urządzenie go nie podaje.
+    #[serde(default)]
+    pub model: String,
     pub kind: Kind,
     pub firmware: String,
     pub battery: Option<Battery>,
@@ -110,6 +114,12 @@ impl Gadget {
         self.volatile_rgb && (self.has_key_lights() || self.effects.contains(&Effect::Solid))
     }
 
+    /// Pamięć, którą umiemy zapisać. Pozostałej tylko się przyglądamy, więc
+    /// ustawień myszy pilnuje wtedy program.
+    pub fn memory(&self) -> Option<&Onboard> {
+        self.onboard.as_ref().filter(|memory| memory.lock.is_none())
+    }
+
     /// Nowsze myszy też mają funkcję świateł klawiszy, ale z innymi numerami.
     pub fn has_key_lights(&self) -> bool {
         let is_key = |key: &&crate::keys::Key| self.lamps.contains(&key.hid.into());
@@ -127,6 +137,17 @@ impl Gadget {
             format!("{port}:{slot}")
         };
         self.connection = connection;
+    }
+
+    /// Do gniazda odbiornika można sparować inną mysz. Numer jednostki sam
+    /// nie wystarcza, bo bywa pusty lub powtórzony.
+    pub fn identity(&self) -> Identity {
+        let unit = self.id.split('~').next().unwrap_or_default();
+        let model = match self.model.as_str() {
+            "" => &self.name,
+            model => model,
+        };
+        Identity::Own(format!("{unit} {model}"))
     }
 
     pub fn usb_id(&self) -> &str {
@@ -468,6 +489,27 @@ mod tests {
         first.bind("receiver", 1, 12);
         assert_eq!(first.id, old);
         assert_eq!(first.connection, 12);
+    }
+
+    #[test]
+    fn another_mouse_in_the_same_slot_is_recognised() {
+        let mouse = |unit: &str, model: &str, name: &str| {
+            let mut gadget = Gadget {
+                id: format!("C547-{unit}"),
+                model: model.into(),
+                name: name.into(),
+                ..Default::default()
+            };
+            gadget.bind("receiver", 1, 10);
+            gadget.identity()
+        };
+        let first = mouse("00000000", "4099C0950000", "G502 X");
+        assert_ne!(first, mouse("00000000", "409FC0980000", "G502 X"));
+        assert_ne!(first, mouse("01020304", "4099C0950000", "G502 X"));
+        // Zmiana nazwy w katalogu nie robi z myszy innej.
+        assert_eq!(first, mouse("00000000", "4099C0950000", "G502 X Plus"));
+        // Starsze urządzenia nie podają numeru modelu, więc zostaje nazwa.
+        assert_ne!(mouse("00000000", "", "G305"), mouse("00000000", "", "G703"));
     }
 
     #[test]

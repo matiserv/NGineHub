@@ -49,6 +49,13 @@ pub const BODY_FONT: &str = if cfg!(windows) {
     ".SystemUIFont"
 };
 
+/// Równe kolumny, np. bajty w raporcie.
+pub const MONO_FONT: &str = if cfg!(windows) {
+    "Consolas"
+} else {
+    "monospace"
+};
+
 const KNOB: f32 = 14.0;
 
 pub const GOOD: u32 = VOICE;

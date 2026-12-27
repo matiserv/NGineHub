@@ -1,0 +1,209 @@
+//! Raport o problemie: jeden plik, z którego da się poprawić błąd bez dopytywania
+//! zgłaszającego. Format opisuje `docs/diagnostics.md`.
+//!
+//! `gather` zbiera dane poza wątkiem okna, a `text` i `findings` tylko je czytają,
+//! dlatego testy sprawdzają cały plik na wymyślonym komputerze.
+
+use std::io;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::sync::{Arc, OnceLock};
+
+use ngine_core::adapters::Adapter;
+use ngine_core::trace::{self, Crash, Moment, Snapshot};
+use ngine_core::usb_record::Recording;
+
+use crate::Integration;
+use crate::host::HUB;
+
+mod devices;
+mod findings;
+mod gather;
+mod live;
+mod pace;
+mod programs;
+mod recording;
+#[cfg(test)]
+mod tests;
+mod text;
+
+/// Te same podłożone dane prywatne co w testach `ngine-core`, razem
+/// z nagraniami obu programów.
+#[cfg(test)]
+#[path = "../../runtime/src/privacy/tests/corpus.rs"]
+#[allow(dead_code)]
+pub(crate) mod corpus;
+
+pub(crate) use devices::{Unit, address, public_name};
+pub(crate) use findings::findings;
+pub(crate) use gather::{Place, describe, gather, on_off};
+pub(crate) use live::{Outcome, Session, Stage, Trouble};
+pub(crate) use recording::read as read_recording;
+pub(crate) use text::{Scope, render};
+
+/// Tyle znaków jednej odpowiedzi trafia do raportu.
+const ANSWER_LIMIT: usize = 2000;
+
+/// Co wybiera użytkownik w formularzu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Problem {
+    Missing,
+    Settings,
+    Lighting,
+    Crash,
+    Other,
+}
+
+impl Problem {
+    fn id(self) -> &'static str {
+        match self {
+            Self::Missing => "missing",
+            Self::Settings => "settings",
+            Self::Lighting => "lighting",
+            Self::Crash => "crash",
+            Self::Other => "other",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Answers {
+    pub problem: Option<Problem>,
+    /// `Unit::identity` wybranego urządzenia.
+    pub device: Option<String>,
+    pub did: String,
+    pub happened: String,
+    pub expected: String,
+    /// Dołącz treść rozmowy z wybranym urządzeniem.
+    pub conversation: bool,
+    /// Nagranie programu producenta i zmiany, które w nim zrobiono.
+    pub recording: Option<Arc<Recording>>,
+    pub changes: String,
+}
+
+impl Default for Answers {
+    fn default() -> Self {
+        Self {
+            problem: None,
+            device: None,
+            did: String::new(),
+            happened: String::new(),
+            expected: String::new(),
+            conversation: true,
+            recording: None,
+            changes: String::new(),
+        }
+    }
+}
+
+/// Strona, która zmienia się po powrocie, nie gubi wpisanych odpowiedzi.
+impl gpui::Global for Answers {}
+
+/// Dziennik innego naszego programu.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Engine {
+    Running { version: String, uptime: u64 },
+    Stopped,
+    Silent,
+}
+
+/// Wszystko, co trafia do raportu, zebrane w jednej chwili.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Facts {
+    pub now: Moment,
+    /// Wersja, rodzaj wydania, system, tryb i język.
+    pub app: String,
+    pub commit: Option<String>,
+    pub system: String,
+    pub board: Option<(String, String)>,
+    pub gpus: Vec<Adapter>,
+    pub units: Vec<Unit>,
+    /// Integracje dostępne w tym wydaniu.
+    pub integrations: Vec<&'static str>,
+    pub programs: Vec<programs::Program>,
+    /// Działa OpenRGB, którego nie uruchomił NGineHub.
+    pub foreign_openrgb: bool,
+    /// Nazwa i wartość.
+    pub state: Vec<(String, String)>,
+    pub engines: Vec<(&'static str, Engine)>,
+    /// Pierwszy należy do programu, którego dotyczy raport.
+    pub journals: Vec<Snapshot>,
+    pub crashes: Vec<Crash>,
+    /// Numery seryjne podłączonych urządzeń. Służą tylko do ich usuwania.
+    pub serials: Vec<String>,
+}
+
+impl Facts {
+    pub fn chosen(&self, answers: &Answers) -> Option<&Unit> {
+        let wanted = answers.device.as_ref()?;
+        self.units.iter().find(|unit| unit.identity() == *wanted)
+    }
+}
+
+/// Nazwa okna jednej marki w dzienniku. Sam identyfikator marki SteelSeries
+/// zajmuje już jej silnik.
+pub(crate) fn window_name(integration: &str) -> String {
+    format!("{integration}-window")
+}
+
+static COMMIT: OnceLock<&'static str> = OnceLock::new();
+
+/// Zmiana, z której powstał program. Zna ją tylko plik wykonywalny.
+pub fn set_commit(id: &'static str) {
+    let _ = COMMIT.set(id);
+}
+
+/// `nginehub.exe --report`: ten sam plik bez okna, gdy okno się nie otwiera.
+pub fn write_report(entries: &'static [Integration]) -> ExitCode {
+    crate::link::only_look();
+    let facts = gather(entries, Place::CommandLine, gather::saved_state());
+    match save(&facts, &Answers::default()) {
+        Ok(path) => {
+            println!("{}", path.display());
+            if let Err(error) = reveal(&path) {
+                trace::error("report", format_args!("folder not shown: {error}"));
+            }
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            trace::error("report", format_args!("not saved: {error}"));
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Zapisuje raport obok opisów awarii.
+pub(crate) fn save(facts: &Facts, answers: &Answers) -> io::Result<PathBuf> {
+    let folder = ngine_platform::data_dir()?.join("reports");
+    std::fs::create_dir_all(&folder)?;
+    let path = folder.join(text::file_name(trace::now()));
+    if let Err(error) = std::fs::write(&path, render(facts, answers, Scope::File).text()) {
+        // Pół raportu nikomu nie pomoże, a mogą w nim być dołączone pakiety.
+        let _ = std::fs::remove_file(&path);
+        return Err(error);
+    }
+    // Zgoda była na ten jeden plik.
+    if let Some(recording) = &answers.recording {
+        recording.receipt.spend();
+    }
+    Ok(path)
+}
+
+/// Okno używa do tego GPUI, którego tu jeszcze nie ma.
+#[cfg(windows)]
+fn reveal(path: &Path) -> io::Result<()> {
+    use std::os::windows::process::CommandExt;
+    let root = std::env::var_os("SystemRoot").ok_or(io::ErrorKind::NotFound)?;
+    // Eksplorator nie rozumie cudzysłowu wokół całego argumentu.
+    std::process::Command::new(Path::new(&root).join("explorer.exe"))
+        .raw_arg(format!("/select,\"{}\"", path.display()))
+        .spawn()
+        .map(drop)
+}
+
+#[cfg(not(windows))]
+fn reveal(path: &Path) -> io::Result<()> {
+    let folder = path.parent().ok_or(io::ErrorKind::NotFound)?;
+    let mut command = std::process::Command::new("xdg-open");
+    command.arg(folder).spawn().map(drop)
+}

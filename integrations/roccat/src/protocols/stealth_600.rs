@@ -3,8 +3,6 @@
 //! służy aktualizacji, więc wysyłamy tylko odczyt i zapis nazwanych ustawień.
 
 use std::{
-    fs::{File, OpenOptions},
-    os::windows::{fs::OpenOptionsExt, io::AsRawHandle},
     sync::atomic::{AtomicU32, Ordering},
     time::{Duration, Instant},
 };
@@ -12,12 +10,11 @@ use std::{
 use ngine_core::{
     adapters::UsbInstance,
     device::{Battery, Choice, Error, Input, Origin, Setting, Settings, Storage, Unit},
-    hid::{self, HidDevice},
+    hid::{self, HidDevice, Requests},
     protocols::reports::Port,
     t,
 };
 use serde_json::Value as Json;
-use windows::Win32::{Devices::HumanInterfaceDevice::HidD_GetInputReport, Foundation::HANDLE};
 
 use super::Family;
 
@@ -48,21 +45,15 @@ const BATTERY_KEY: &str = "240";
 const CHARGING_KEY: &str = "250";
 
 /// Odpowiedzi trzeba odpytywać poleceniem odczytu raportu, tak jak robi to
-/// Swarm II. Biblioteka HID nie ma go w Windows, stąd drugi uchwyt.
+/// Swarm II.
 struct Polled {
     device: HidDevice,
-    requests: File,
+    requests: Requests,
 }
 
 impl Polled {
     fn open(path: &str) -> Option<Self> {
-        const SHARE_READ_AND_WRITE: u32 = 3;
-        // Do samych pytań wystarcza uchwyt bez prawa odczytu i zapisu.
-        let requests = OpenOptions::new()
-            .access_mode(0)
-            .share_mode(SHARE_READ_AND_WRITE)
-            .open(path)
-            .ok()?;
+        let requests = Requests::open(path).ok()?;
         let device = hid::open_path(path).ok()?;
         Some(Self { device, requests })
     }
@@ -71,15 +62,8 @@ impl Polled {
     fn ask(&self, id: u8) -> Option<Vec<u8>> {
         let mut report = vec![0; REPORT];
         report[0] = id;
-        // SAFETY: bufor i uchwyt żyją do końca wywołania, a długość jest jego.
-        let received = unsafe {
-            HidD_GetInputReport(
-                HANDLE(self.requests.as_raw_handle()),
-                report.as_mut_ptr().cast(),
-                REPORT as u32,
-            )
-        };
-        (received && report[1] > 0).then_some(report)
+        self.requests.input(&mut report).ok()?;
+        (report[1] > 0).then_some(report)
     }
 }
 

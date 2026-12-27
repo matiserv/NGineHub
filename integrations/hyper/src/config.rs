@@ -112,7 +112,7 @@ pub fn save(saved: &Saved) {
     if let Some(path) = sibling("hyperngine.ini")
         && let Err(error) = replace(&path, format(saved).as_bytes())
     {
-        eprintln!("nie zapisano {}: {error}", path.display());
+        ngine_core::trace::error("hyper settings", format_args!("not saved: {error}"));
     }
 }
 

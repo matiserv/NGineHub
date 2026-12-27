@@ -348,6 +348,28 @@ fn disable_honors_conflicts_and_does_not_replace_or_publish_drafts() {
 }
 
 #[test]
+fn a_save_waits_for_another_program_that_is_just_finishing_its_own() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let mut library = Library::load_in(dir).unwrap();
+    library.add_group("Late").unwrap();
+    let other = media::desk_lock(dir).unwrap();
+    std::thread::scope(|scope| {
+        let saving = scope.spawn(|| library.write(dir, false, None, None));
+        std::thread::sleep(std::time::Duration::from_millis(40));
+        assert!(!saving.is_finished());
+        drop(other);
+        saving.join().unwrap().unwrap();
+    });
+    // Program, który się zawiesił, nie zatrzymuje okna na długo.
+    let _stuck = media::desk_lock(dir).unwrap();
+    let start = std::time::Instant::now();
+    let refused = library.write(dir, false, None, None).unwrap_err();
+    assert_eq!(refused.kind(), ErrorKind::WouldBlock);
+    assert!(start.elapsed() < std::time::Duration::from_secs(2));
+}
+
+#[test]
 fn usb_scan_follows_an_existing_mouse_but_does_not_opt_newcomers_into_the_group() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();

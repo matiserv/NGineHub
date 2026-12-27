@@ -36,7 +36,7 @@ Every packet waits for a response. Keyboard notifications may arrive between the
 
 `90` selects a profile, and `0F` with argument `FF` restores factory settings.
 
-When writing, the integration reads the block, changes the selected bytes, and sends the whole thing. Unknown bytes remain unchanged. At the end, it reads the block again and compares the values. Unchanged blocks are not written.
+Before writing, the integration compares the active profile from the info block with the one on the page. If they differ, it writes nothing. Otherwise it reads the block, changes the selected bytes, and sends the whole thing. Unknown bytes remain unchanged. At the end, it reads the block again and compares the values. Unchanged blocks are not written.
 
 ## What the integration does not send
 

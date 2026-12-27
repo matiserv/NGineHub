@@ -41,10 +41,12 @@ jobs:
           .\sdk\build.ps1
           cargo test --workspace --locked --lib -- --ignored sdk_provider_roundtrip the_second_version
 
-      - name: Test ChatMix and local API clients
+      - name: Test ChatMix, local API clients and the report reader
         run: |
           python -B -m unittest discover -s examples
           if ($LASTEXITCODE -ne 0) { throw 'ChatMix client tests failed.' }
+          python -B -m unittest discover -s scripts
+          if ($LASTEXITCODE -ne 0) { throw 'Report reader tests failed.' }
           python -B -m unittest discover -s sdk/hub-api
 
       - name: Test OLED SDK against the Rust named pipe server

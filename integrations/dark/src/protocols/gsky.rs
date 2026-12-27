@@ -5,7 +5,9 @@ use std::{sync::Arc, time::Duration};
 
 use ngine_core::{
     config::Rgb,
-    device::{Choice, Error, Input, Origin, Profiles, Setting, Settings, Storage, Unit, key_name},
+    device::{
+        Choice, Error, Input, Origin, Profiles, Setting, Settings, Storage, Topic, Unit, key_name,
+    },
     t,
 };
 
@@ -163,14 +165,20 @@ impl Family for Gsky {
 
     fn write(&self, port: &mut dyn Port, before: &Settings, after: &Settings) -> Result<(), Error> {
         let profile = active_profile(port)?;
-        let old = ask(port, Command::Lighting, &[profile])?;
-        let mut lighting = old.clone();
-        apply_lighting(&mut lighting, before, after)?;
-        if lighting != old {
-            store(port, Command::Lighting, &lighting)?;
+        // Inny profil niż na stronie dostałby zmiany, których nikt dla niego nie wybrał.
+        if before.profiles.is_some_and(|shown| shown.active != profile) {
+            return Err(Error::ChangedMeanwhile);
+        }
+        let changed = after.changed_from(before);
+        if changed.iter().any(|own| own.topic() == Topic::Lighting) {
+            let old = ask(port, Command::Lighting, &[profile])?;
+            let mut lighting = old.clone();
+            apply_lighting(&mut lighting, before, after)?;
+            if lighting != old {
+                store(port, Command::Lighting, &lighting)?;
+            }
         }
 
-        let changed = after.changed_from(before);
         let is_key = |setting: &Setting| matches!(setting, Setting::Key(_) | Setting::FnKey(_));
         if !changed.iter().any(is_key) {
             return Ok(());
@@ -240,9 +248,17 @@ fn describe_lighting(lighting: &Record) -> Result<Settings, Error> {
         .with(Setting::Colour(1), Input::Colour(colour)))
 }
 
-/// Jasność, tempo i barwy każdy efekt pamięta osobno.
+/// Jasność, tempo i barwy każdy efekt pamięta osobno. Sam efekt mógł się
+/// zmienić poza panelem, więc bez wyboru użytkownika zostaje taki, jaki jest.
 fn apply_lighting(lighting: &mut Record, before: &Settings, after: &Settings) -> Result<(), Error> {
-    if let Some(chosen) = after.number(Setting::Effect) {
+    let shown = before.number(Setting::Effect);
+    let chosen = after.number(Setting::Effect);
+    if chosen == shown {
+        // Suwaki na stronie należą do innego efektu niż ten, który teraz świeci.
+        if shown != Some(effect(lighting)? as u32) {
+            return Err(Error::ChangedMeanwhile);
+        }
+    } else if let Some(chosen) = chosen {
         lighting[field::EFFECT] = chosen as u8;
         if chosen != PER_KEY {
             lighting[field::KEY_COLOURS] = 0;
@@ -495,6 +511,51 @@ mod tests {
         let lighting = &port.records[&vec![2, 1]];
         assert_eq!((lighting[85], lighting[field::BRIGHTNESS + 3]), (0x68, 4));
         assert_eq!(lighting[field::BRIGHTNESS + 5], 0);
+    }
+
+    /// Zmienia stronę odczytaną, zanim coś zmieniło się na klawiaturze.
+    fn save_late(
+        port: &mut FakeKeyboard,
+        meanwhile: impl FnOnce(&mut FakeKeyboard),
+        (setting, value): (Setting, u32),
+    ) -> Result<(), Error> {
+        let before = KEYBOARD.read(port).unwrap();
+        let mut after = before.clone();
+        assert!(after.set(setting, Value::Number(value)));
+        meanwhile(port);
+        KEYBOARD.write(port, &before, &after)
+    }
+
+    #[test]
+    fn a_remapped_key_does_not_undo_an_effect_chosen_on_the_keyboard() {
+        let choose_effect = |port: &mut FakeKeyboard| {
+            let lighting = port.records.get_mut(&vec![2, 1]).unwrap();
+            (lighting[field::EFFECT], lighting[field::KEY_COLOURS]) = (3, 1);
+        };
+        let mut port = FakeKeyboard::new();
+        let mute = (Setting::Key(0x39), action(3, 2));
+        save_late(&mut port, choose_effect, mute).unwrap();
+        assert_eq!(port.writes, [3, 3]);
+        let lighting = &port.records[&vec![2, 1]];
+        assert_eq!(
+            (lighting[field::EFFECT], lighting[field::KEY_COLOURS]),
+            (3, 1)
+        );
+
+        // Jasność ze strony dotyczyła poprzedniego efektu.
+        let mut port = FakeKeyboard::new();
+        let refused = save_late(&mut port, choose_effect, (Setting::Brightness, 4));
+        assert_eq!(refused, Err(Error::ChangedMeanwhile));
+        assert!(port.writes.is_empty());
+    }
+
+    #[test]
+    fn a_profile_switched_on_the_keyboard_stops_the_save() {
+        let mut port = FakeKeyboard::new();
+        let mute = (Setting::Key(0x39), action(3, 2));
+        let refused = save_late(&mut port, |port| port.profile = 2, mute);
+        assert_eq!(refused, Err(Error::ChangedMeanwhile));
+        assert!(port.writes.is_empty());
     }
 
     #[test]

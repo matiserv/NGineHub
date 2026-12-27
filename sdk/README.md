@@ -167,7 +167,7 @@ Provide values and ranges. The hub supplies setting names, ordering, tabs and tr
 
 - Use `storage` = `device` for persistent settings or `until_reconnected` for temporary ones.
 - Use `origin` = `device` for values read from the device, `remembered` for values cached by the provider, or `assumed` for defaults.
-- `notice` describes a side effect of writing a setting. `model` supplies a model name discovered during the read.
+- `notice` describes a side effect of writing a setting. `model` supplies a model name discovered during the read. Always return it for a receiver that serves several models: the hub does not restore the settings of one model in another.
 - `lists` lets multiple settings share a list of choices, so a keyboard with 100 keys can fit within the 64 KiB limit.
 - Valid `unit` values are `level`, `dpi`, `percent`, `milliseconds`, `seconds_or_off`, `minutes_or_off`, `half_decibels` (include `zero` to specify the step that corresponds to 0 dB) and `hundredths_of_millimetre`.
 - The limits are 256 settings and 512 list entries. The hub rejects the entire response if any entry is invalid, so a partial response cannot make settings appear to be missing.

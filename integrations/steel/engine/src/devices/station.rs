@@ -123,6 +123,7 @@ fn serve(
         }
         match screen {
             Some(Some(bitmap)) => {
+                let _frame = ngine_core::trace::streaming();
                 for report in frame(&bitmap) {
                     control.send_feature_report(&report)?;
                 }

@@ -79,7 +79,7 @@ impl Service {
                 Ok(server) => self.server = Some(server),
                 Err(error) => {
                     if self.retry.is_none() {
-                        eprintln!("OLED SDK: {error}");
+                        ngine_core::trace::error("steel oled", format_args!("SDK server: {error}"));
                     }
                     self.retry = Some(now + Duration::from_secs(5));
                     return Images::default();

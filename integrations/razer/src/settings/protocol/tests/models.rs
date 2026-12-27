@@ -34,18 +34,18 @@ fn documented_model_counts_match_the_tables() {
         ("buttons", count(|model| model.buttons.is_some())),
     ];
     let documented = [
-        ("all", 220),
-        ("dpi", 109),
-        ("stages", 75),
-        ("polling", 129),
-        ("stored polling", 11),
+        ("all", 236),
+        ("dpi", 116),
+        ("stages", 93),
+        ("polling", 148),
+        ("stored polling", 16),
         ("lighting", 138),
         ("lighting readback", 15),
         ("game mode", 71),
-        ("battery", 90),
-        ("sleep", 76),
-        ("low battery", 76),
-        ("wheel", 8),
+        ("battery", 99),
+        ("sleep", 83),
+        ("low battery", 83),
+        ("wheel", 10),
         ("buttons", 6),
     ];
     assert_eq!(counts, documented);

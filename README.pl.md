@@ -20,6 +20,7 @@
   <a href="#audio-i-chatmix">Audio</a> ·
   <a href="#sdk">SDK</a> ·
   <a href="https://github.com/matiserv/NGineHub/wiki">Wiki</a> ·
+  <a href="https://discord.gg/j3SacK3XWX">Discord</a> ·
   <a href="https://github.com/matiserv/NGineHub/issues/new/choose">Zgłoś błąd</a>
 </p>
 
@@ -27,7 +28,7 @@
 
 <p align="center"><em>Dwie myszy Rival 5 w podglądzie. Po włączeniu efektu „Fala od kliknięcia” każda z nich może wysłać falę ze swojego miejsca na mapie.</em></p>
 
-| System | [Pobierz NGineHub 0.3.9](https://github.com/matiserv/NGineHub/releases) |
+| System | [Pobierz NGineHub 0.4.0](https://github.com/matiserv/NGineHub/releases) |
 | --- | --- |
 | Windows x64 | `NGineHub-Setup-x64.exe` lub `NGineHub-portable-x64.zip` · [Lista urządzeń i zakres testów](checked.md) |
 | Debian 13 x86_64 | `NGineHub-linux-debian13-x64.tar.gz` · [Wersja eksperymentalna](#linux) |
@@ -71,7 +72,7 @@ Pobierz archiwum dla swojej dystrybucji oraz `SHA256SUMS.txt`. Sprawdź [wymagan
 
 ```sh
 tar -xzf NGineHub-linux-debian13-x64.tar.gz
-cd NGineHub-0.3.9-linux-debian13-x64
+cd NGineHub-0.4.0-linux-debian13-x64
 ./nginehub
 ```
 
@@ -85,7 +86,7 @@ Instalator tworzy tylko skrót do NGineHub w menu Start i opcjonalnie na pulpici
 
 **Ustawienia** pokazują autostart dla wykrytych urządzeń z osobnym silnikiem lub aplikacją w zasobniku oraz dla AudioNGine. Po odłączeniu sprzętu nadal możesz wyłączyć wcześniej włączony autostart. Pozostałe integracje działają w Hubie.
 
-**Aktualizacja do 0.3.9 w Windows**
+**Aktualizacja z 0.3.8 lub starszej wersji w Windows**
 
 Integracja Logitech G nosi teraz nazwę **LogiNGine**. Panel uruchomisz przez `logingine.exe`, a silnik przez `logingine-engine.exe`. Instalator przenosi włączony autostart tej instalacji. Własne skróty i skrypty wymagają zmiany ścieżek.
 
@@ -97,7 +98,7 @@ Wersję przenośną rozpakuj do nowego folderu. Po zamknięciu poprzedniej wersj
 | HyperX | HyperNGine | `hyperngine.exe` | [Mikrofony, słuchawki, myszy, klawiatury i podkładki](docs/review-hyper.md) |
 | Logitech G | LogiNGine | `logingine.exe` | [G502 HERO i G29 sprawdzone w Windows](checked.md#logitech) · [Kierownice, urządzenia HID++ i profile](docs/review-life.md) |
 | Razer | RazeNGine | `razengine.exe` | [Profile, przyciski i makra](docs/razer-profiles.md) · [DPI, odpytywanie, tryb gry i pamięć myszy](docs/razer-settings.md) · [USB, RGB i paski LED](docs/review-razer.md) |
-| GIGABYTE / AORUS | GigaNGine | `gigangine.exe` | [Płyty główne, karty graficzne i kontrolery RGB](docs/review-gigabyte.md) |
+| GIGABYTE / AORUS | GigaNGine | `gigangine.exe` | [B550 AORUS ELITE V2 i RTX 3060 Ti sprawdzone w Windows](checked.md#gigabyte) · [Płyty główne, karty graficzne i kontrolery RGB](docs/review-gigabyte.md) |
 | Gainward / Palit | GainNGine | `gainngine.exe` | [Pomiary GPU, oznaczenie modelu i podświetlenie](docs/review-gainward.md) |
 | ASUS / ROG / TUF Gaming | AsuNGine | `asungine.exe` | [Myszy, klawiatury, słuchawki i podzespoły](docs/review-asus.md) |
 | Corsair | CorsNGine | `corsngine.exe` | [Myszy, klawiatury, słuchawki i podkładki](docs/review-corsair.md) |
@@ -110,10 +111,12 @@ Wersję przenośną rozpakuj do nowego folderu. Po zamknięciu poprzedniej wersj
 | Wooting | WootNGine | `wootngine.exe` | [Światła pod każdym klawiszem i profile](docs/review-wooting.md) |
 | QMK / VIA / Vial | QmkNGine | `qmkngine.exe` | [Światła i klawisze otwartych klawiatur](docs/review-via.md) |
 | Endorfy / SPC Gear | EndoNGine | `endongine.exe` | [Klawiatury i myszy](docs/review-endorfy.md) |
-| Lamzu / Pulsar / Endgame Gear | AimNGine | `aimngine.exe` | [Myszy z własną pamięcią](docs/review-aim.md) |
+| Lamzu / Pulsar / Endgame Gear / Glorious / VXE / Zaopin | AimNGine | `aimngine.exe` | [Myszy z własną pamięcią](docs/review-aim.md) |
 | Philips Hue / Govee / Nanoleaf / WLED / E1.31 | LumiNGine | `lumingine.exe` | [Światła w sieci domowej](docs/review-network.md) |
 
 Każda marka ma taką samą stronę ustawień. **Zapisz w urządzeniu** zapisuje je w pamięci sprzętu, więc działają na innym komputerze i bez NGineHub. Jeśli urządzenie nie potrafi czegoś zapamiętać, przycisk nazywa się **Zastosuj**. Zobacz, [co działa, a co trzeba jeszcze sprawdzić](checked.md).
+
+Przed każdym zapisem i przywróceniem fabrycznych NGineHub zachowuje na tym komputerze ustawienia ostatnio odczytane z urządzenia, do pięciu zestawów na urządzenie. Wybierz zestaw z listy **Wcześniejsze ustawienia**, sprawdź, co się zmieni, i zapisz go. Gdy zapis przerwie się w połowie, użyj przycisku **Przywróć poprzednie ustawienia** w komunikacie o błędzie. Propozycja zostaje także po ponownym podłączeniu urządzenia i po ponownym uruchomieniu programu. NGineHub nie ma wtedy pewności, że to ten sam egzemplarz, więc prosi o sprawdzenie i tylko wczytuje wcześniejsze ustawienia, żeby można było je przejrzeć i zapisać. Tak samo jest, gdy urządzenie bezprzewodowe przestało odpowiadać albo jego odbiornik nie podaje modelu. Nie da się przywrócić wartości, których urządzenie nigdy nie podało, a zestaw dotyczy tego profilu w urządzeniu, z którego pochodzi.
 
 <details>
 <summary><strong>Ikony aplikacji i stan mikrofonu w zasobniku</strong></summary>
@@ -378,6 +381,7 @@ cargo test --workspace --locked
 python -B -m unittest discover -s sdk/oled
 python -B -m unittest discover -s sdk/game-rgb
 python -B -m unittest discover -s sdk/hub-api
+python -B -m unittest discover -s scripts
 cargo test --workspace --locked --lib python_demo_server -- --ignored
 .\scripts\test-languages.ps1
 cargo build --workspace --release --locked
@@ -399,7 +403,13 @@ Uruchom `cargo run --locked -p nginehub --example preview -- --twins`. Program o
 
 ## Zgłaszanie błędów
 
-Po odtworzeniu problemu otwórz **Ustawienia → O programie → Raport diagnostyczny**. Wybierz **Podgląd raportu**, sprawdź jego treść i kliknij **Kopiuj raport**. Otwórz [formularz zgłoszenia na GitHubie](https://github.com/matiserv/NGineHub/issues/new?template=bug_report.yml), opisz kroki i wklej raport, jeśli chcesz go publicznie udostępnić. Samo otwarcie formularza nie przesyła raportu.
+1. Powtórz problem i otwórz **Ustawienia → O programie → Raport o problemie**. Wybierz urządzenie i opisz, co się stało.
+2. Przeczytaj podgląd raportu i kliknij **Kopiuj skrót**. Wklej go do [formularza zgłoszenia](https://github.com/matiserv/NGineHub/issues/new?template=app_report.yml).
+3. Kliknij **Zapisz raport** i przeciągnij plik do formularza. Jest w nim ostatnia rozmowa programu z wybranym urządzeniem, która często wystarcza do naprawienia błędu.
+
+Jeśli okno się nie otwiera, uruchom `nginehub.exe --report`. Jeśli program w ogóle nie startuje, użyj [zwykłego formularza](https://github.com/matiserv/NGineHub/issues/new?template=bug_report.yml).
+
+NGineHub sam niczego nie wysyła. Zobacz, [co zawiera raport i jak chroni Twoje dane](docs/diagnostics.md) (po angielsku).
 
 ## Licencje
 

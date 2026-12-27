@@ -1,7 +1,8 @@
 //! Warstwa tła ma własny zegar i nie reaguje na liczbę kliknięć.
 //! Przy wielu impulsach wygrywa najsilniejszy w danym punkcie mapy.
 use super::{Impulse, Point, SyncProfile, WAVE_SPEED, speed_factor};
-use crate::config::{Lighting, Rgb};
+use crate::config::Rgb;
+use crate::effects::{Inks, far, paint};
 use crate::layout::{HEIGHT, WIDTH};
 use serde::{Deserialize, Serialize};
 use std::f32::consts::TAU;
@@ -32,14 +33,13 @@ impl Backdrop {
         !matches!(self, Self::Still | Self::Gradient)
     }
 
+    /// Tło jednakowe na całej mapie, więc wystarczy policzyć je raz.
+    pub(super) fn flat(self, p: &SyncProfile, seconds: f32) -> Option<Rgb> {
+        let anywhere = Point { x: 0., y: 0. };
+        matches!(self, Self::Still | Self::Breath).then(|| self.sample(p, anywhere, seconds))
+    }
+
     pub(super) fn sample(self, p: &SyncProfile, at: Point, seconds: f32) -> Rgb {
-        if self == Self::Still {
-            return if p.background_brightness == 1. {
-                p.background
-            } else {
-                p.background.scale(p.background_brightness)
-            };
-        }
         let (x, y) = (at.x / WIDTH, at.y / HEIGHT);
         let phase = seconds * speed_factor(p.background_speed) / 10.;
         let mix = |amount| p.background.mix(p.background_accent, amount);
@@ -92,7 +92,7 @@ impl Impact {
             let dx = at.x - event.origin.x;
             let dy = at.y - event.origin.y;
             let radius = WAVE_SPEED * event.age;
-            let distance = dx.hypot(dy);
+            let distance = far(dx, dy);
             let edge = |d: f32| (1. - (d - radius).abs() / width).max(0.);
             let trail = |d: f32, length: f32| {
                 if d > radius {
@@ -140,15 +140,8 @@ impl Impact {
         if intensity == 0. {
             return profile.background;
         }
-        let light = Lighting {
-            color: profile.color,
-            accent: profile.accent,
-            palette: profile.palette,
-            ..Default::default()
-        };
-        profile
-            .background
-            .mix(crate::effects::paint(&light, tint), intensity)
+        let inks = Inks::from(profile);
+        profile.background.mix(paint(inks, tint), intensity)
     }
 }
 

@@ -1,0 +1,151 @@
+NGineHub report 2
+created: 2026-12-27T12:31:05Z
+app: 0.4.0 release windows-x86_64 hub en
+commit: ff02b67f35a1c683d7d26d2b0ea8e8e9cc296777
+system: Windows 11 25H2 26200.1234
+uptime: 812
+
+[problem]
+kind: settings
+device: 046D:C08B#1 Logitech G502 HERO
+did: Changed DPI to 1600 and saved
+happened: The value went back to 800
+expected: 1600 stays
+
+[findings]
+vendor-app: G HUB is running and uses the same device (lghub_agent.exe, lghub.exe)
+cannot-open: 046D:C547#1 G915 TKL could not be opened, tried 3 times: Access is denied.
+not-confirmed: 046D:C08B#1 DpiStage(1) not confirmed: asked Number(1600), read Number(800)
+unknown-model: 1532:0FFF#1 Razer "Example" is a Razer device that is not on our list
+crash: steelngine crashed 1 min before this report: panicked at integrations/steel/engine/src/lights.rs:212:9: index out of bounds: the len is 104 but the index is 104
+
+[computer]
+board: Gigabyte Technology Co., Ltd. | B550 AORUS ELITE V2
+gpu: 10DE:2489 405E1458 NVIDIA GeForce RTX 3060 Ti
+recognised: gigabyte: B550 AORUS ELITE V2 (motherboard)
+recognised: network: wled light (strip)
+
+[devices]
+046D:C08B#1 "G502 HERO Gaming Mouse" | lifengine: Logitech G502 HERO (mouse)
+  if0 0001:0002 release 2703 in 0 out 0 feature 0
+  if1 FF00:0002 release 2703 in 20 out 20 feature 20 reports i11 o11 f11
+    descriptor 06 00 FF 09 02 A1 01 85 11 75 08 95 13 15 00 26 FF 00 09 02 81 00 09 02 91 00 C0
+046D:C547#1 "USB Receiver" | lifengine: G915 TKL (keyboard)
+  if2 FF00:0002 release 2703 in 0 out 0 feature 0
+1038:1612#1 "Apex 7" | steelngine: Apex 7 (keyboard)
+  if1 FFC0:0001 release 2703 in 0 out 0 feature 0
+1234:5678#1 "Example Keyboard" | not recognised
+  if0 0001:0006 release 0100 in 9 out 2 feature 0 reports i00 o00
+    descriptor 05 01 09 06 A1 01 05 07 19 E0 29 E7 15 00 25 01 75 01 95 08 81 02 95 06 75 08 25 65 19 00 29 65 81 00 05 08 19 01 29 05 95 08 75 01 91 02 C0
+1234:5678#2 "Example Keyboard" | not recognised
+  if0 0001:0006 release 0100 in 9 out 2 feature 0 reports i00 o00
+    descriptor 05 01 09 06 A1 01 05 07 19 E0 29 E7 15 00 25 01 75 01 95 08 81 02 95 06 75 08 25 65 19 00 29 65 81 00 05 08 19 01 29 05 95 08 75 01 91 02 C0
+1532:0FFF#1 "Razer 'Example'" | not recognised
+  if-1 0001:0002 release 2703 in 0 out 0 feature 0
+
+[programs]
+lghub_agent.exe G HUB
+lghub.exe G HUB
+
+[state]
+shared rgb: on
+computer lights: off
+scan: 4 devices, 3 with rgb
+openrgb: ready
+rgb lifengine: active
+engine logingine: 0.4.0, up 809
+engine steelngine: 0.4.0, up 94
+engine audiongine: not running
+
+[events]
+-811.200 scan: 4 devices: lifengine: Logitech G502 HERO (mouse)
+-810.900 rgb: shared on, computer lights off
+-600.000 ! logingine/hid: 046D:C547 cannot be opened: Access is denied. x3
+-94.100 engine: steelngine-engine.exe started
+-93.900 steelngine/hid: devices changed
+-12.301 device: 046D:C08B#1 read ok in 812 ms
+-3.210 ! device: DpiStage(1) not confirmed: asked Number(1600), read Number(800)
+-3.209 ! device: 046D:C08B#1 save failed in 640 ms with NotConfirmed: DpiStage(1) Number(800) -> Number(1600)
+
+[traffic 046D:C08B#1 if1 FF00:0002 logingine]
+opened 1, sent 1360, received 126, silent 1, failed 0, slowest 4.1
+frames 1234, rate 16.4, average 0.9, slowest 4.1
+quiet 11 ?20 :no-matching-request <1000
+-12.341 > 0.8 11 FF 00 1A +16
+-12.339 < 1.9 11 FF 00 1A 04 02 +14
+-12.330 > 0.7 11 FF 0C 2A +16
+-12.328 < 1.8 11 FF 0C 2A 00 03 20 +13
+-3.840 > 0.8 11 FF 0C 3A 00 06 40 +13
+-3.838 < 1.9 11 FF 0C 3A 00 03 20 +13
+-3.210 > 0.7 11 FF 10 1A 01 +15
+-3.180 < 300.0 - x3
+~ lights
+-1.000 > 0.3 11 FF 07 1A ?20 :live-lights
+-1.000 > 0.4 11 FF 07 1A ?20 :live-lights
+
+[traffic 1038:1612#1 if1 FFC0:0001 steelngine]
+opened 2, sent 41, received 12, silent 0, failed 1, slowest 2.3
+-95.200 > 0.1 ?20 ! The device is not connected.
+
+[recording-info 046D:C08B]
+tool: usbpcap, seconds 84
+classes: safe 37, unrecognised 2, included 2, protected <100
+left out: no-matching-request <10, serial-number <10, name <10, other-device <100, sound <10
+group 1, at 3.000, requests 8
+group 2, at 8.400, requests 12
+step 1, at 3.050: DPI 1600 to 800
+step 2, at 8.200: DPI back to 1600
+changes: in the author's order, they may not match the groups
+change 1: DPI 1600 to 800
+change 2: back to 1600
+change 3: opened C:\Users\~\x
+
+[recording 046D:C08B if1 usbpcap]
+reports: described by the recording
+descriptor 06 00 FF 09 02 A1 01 85 11 75 08 95 13 15 00 26 FF 00 09 02 81 00 09 02 91 00 C0
+quiet 11 ?20 :no-matching-request <10
+group 1, at 3.000
+route > control 00
+3.000 > 0.5 11 FF 00 0A 22 01 +14
+route < interrupt 82
+3.002 < 0.0 11 FF 00 0A 0C +15
+3.010 > 0.5 11 FF 00 0A 80 60 +14
+3.012 < 0.0 11 FF 00 0A 10 +15
+3.020 > 0.5 11 FF 00 0A 10 04 +14
+3.022 < 0.0 11 FF 00 0A 04 +15
+3.030 > 0.5 11 FF 00 0A 00 03 +14
+3.032 < 0.0 11 FF 00 0A 03 +15
+3.040 > 0.5 11 FF 00 0A 21 21 +14
+3.042 < 0.0 11 FF 00 0A 16 +15
+3.120 > 0.5 11 FF 0C 3A 00 03 20 +13
+3.123 < 0.0 11 FF 0C 3A 00 03 20 +13
+3.200 > 0.5 11 FF 10 1A 01 +15
+3.201 > 0.5 11 FF 10 2A +16
+answers 3.200
+3.204 < 0.0 11 FF 10 1A 01 +15
+group 2, at 8.400
+8.400 > 0.5 11 FF 0C 3A 00 06 40 +13
+8.402 < 0.0 11 FF 0C 3A 00 06 40 +13
+repeated 9, lines 2
+9.000 > 0.5 11 FF 04 1A +16
+9.002 < 0.0 11 FF 04 1A 5A +15
+skipped 12
+9.500 > 0.5 11 FF 03 0A +16
+9.502 < 0.0 11 FF 03 0A 01 ** ** ** ** ** ** C0 8B +7 :serial-number
+9.600 > 0.5 11 FF 16 3A C1 5E D7 +13 :unrecognised
+9.602 < 0.0 11 FF 16 3A C1 5E D7 +13 :unrecognised
+
+[crash steelngine]
+when: 2026-12-27T12:29:29Z
+steelngine 0.4.0 windows-x86_64
+base 0x7ff6a0000000
+panicked at integrations/steel/engine/src/lights.rs:212:9:
+index out of bounds: the len is 104 but the index is 104
+   0: 0x7ff6a0012345 - <unknown>
+   1: 0x7ff6a0023456 - <unknown>
+
+events
+-0.012 hid: devices changed
+
+traffic 1038:1612
+-0.012 > 0.1 ?20 ! The device is not connected.

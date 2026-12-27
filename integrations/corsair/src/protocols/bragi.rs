@@ -119,8 +119,7 @@ const DONE_ANYWAY: [u8; 2] = [0x0d, 0x37];
 const HARDWARE: u32 = 1;
 const SOFTWARE: u32 = 2;
 
-/// Częstotliwości wyższe niż 1000 Hz potwierdza tylko jedno źródło, więc
-/// można je odczytać, ale nie wybrać.
+/// Które z nich wolno wybrać, podaje `peripheral::Limits`.
 pub const RATES: [(u32, u8); 7] = [
     (125, 1),
     (250, 2),
