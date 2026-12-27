@@ -11,6 +11,7 @@ pub struct FakeDevice {
     /// Wartości od piątego bajtu odpowiedzi.
     pub sensor: HashMap<u8, Vec<u8>>,
     pub interval: u8,
+    pub product: u16,
     /// Starsze oprogramowanie odpowiada tylko w raporcie Feature.
     pub old: bool,
     pub sent: Vec<Report>,
@@ -54,6 +55,8 @@ impl FakeDevice {
         let mut reply = [0; REPORT];
         reply[..4].copy_from_slice(&request[..4]);
         if request[1] == 0x01 {
+            reply[12..14].copy_from_slice(&0x1b1cu16.to_le_bytes());
+            reply[14..16].copy_from_slice(&self.product.to_le_bytes());
             reply[16] = self.interval;
         } else if let Some(value) = self.sensor.get(&request[2]) {
             reply[4..4 + value.len()].copy_from_slice(value);
@@ -101,6 +104,29 @@ impl Port for FakeDevice {
     }
 
     fn pause(&mut self, _: Duration) {}
+}
+
+#[test]
+fn wireless_keyboard_receiver_requires_a_matching_nxp_identity() {
+    let mut device = FakeDevice {
+        product: 0x1b50,
+        interval: 2,
+        ..Default::default()
+    };
+    let settings = K63Receiver.read(&mut device).unwrap();
+    assert_eq!(settings.details[0].1, "500 Hz");
+    assert_eq!(settings.value(Setting::PollingRate), None);
+    assert!(
+        K63Receiver
+            .write(&mut device, &settings, &settings)
+            .is_err()
+    );
+    device.product = 0x1b45;
+    assert!(matches!(
+        K63Receiver.read(&mut device),
+        Err(Error::OtherModel)
+    ));
+    assert!(device.sent.iter().all(|report| report[..2] == [0xe, 1]));
 }
 
 #[test]

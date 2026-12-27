@@ -1,4 +1,7 @@
 {
+  "coolermaster.mk850": "Éclairage HID en direct, sauf Verr Num. Fermez MasterPlus+ et SignalRGB.",
+  "coolermaster.sk620": "Éclairage USB des touches et des bords. Fermez MasterPlus+ et SignalRGB.",
+  "coolermaster.ck": "Éclairage HID en direct par USB. Les LED s’éteignent à la fermeture. Sélectionnez un effet sur le clavier pour rétablir son éclairage.",
   "coolermaster.summary": "Claviers, souris, tapis et contrôleurs d’éclairage Cooler Master.",
   "coolermaster.effect.reload": "Rechargement",
   "coolermaster.effect.recoil": "Recul",

@@ -6,6 +6,7 @@ pub mod adapters;
 pub mod alerts;
 pub mod api;
 pub mod asleep;
+pub mod atomic_file;
 pub mod audio;
 pub mod badge;
 pub mod bindings;
@@ -41,6 +42,7 @@ pub mod process;
 #[cfg(any(windows, target_os = "linux"))]
 pub mod protocols;
 pub mod scenes;
+pub mod screen;
 #[cfg(windows)]
 mod sdk_pipe;
 pub mod spectrum;

@@ -38,6 +38,7 @@ const CONSUMER: Collection = exact(3, 0x0c, 1);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Model {
+    pub pid: u16,
     pub wait_ms: u64,
     collection: Collection,
     pub(super) bank: Bank,
@@ -59,6 +60,9 @@ pub struct Model {
 }
 
 impl Model {
+    pub fn has_battery(self) -> bool {
+        self.battery.is_some()
+    }
     #[cfg(test)]
     pub(super) fn lists_stages(&self) -> bool {
         matches!(self.stages, Some(StageTable::Listed(_)))
@@ -67,6 +71,7 @@ impl Model {
     /// `None` oznacza model bez udokumentowanych ustawień.
     pub fn from_pid(pid: u16) -> Option<Self> {
         let model = Self {
+            pid,
             wait_ms: wait_ms(pid),
             collection: collection(pid),
             bank: bank(pid),
@@ -80,6 +85,8 @@ impl Model {
             has_wheel_controls: matches!(
                 pid,
                 0x0099
+                    | 0x00e2
+                    | 0x00e3
                     | 0x00aa
                     | 0x00ab
                     | 0x00cb
@@ -100,7 +107,9 @@ impl Model {
             || model.stages.is_some()
             || model.polling.is_some()
             || model.lighting.is_some()
-            || model.game_mode.is_some();
+            || model.game_mode.is_some()
+            || model.battery.is_some()
+            || !super::registers::fields(pid, 1).is_empty();
         has_settings.then_some(model)
     }
 
@@ -118,6 +127,12 @@ impl Model {
 fn collection(pid: u16) -> Collection {
     use Collection::Interface;
     match pid {
+        0x0063 | 0x0069 | 0x0074 | 0x0075 | 0x0093 | 0x0a22 | 0x0249 | 0x00cf => Interface(0),
+        0x0111 | 0x0113 | 0x0201 => Interface(1),
+        0x023e | 0x0a23 | 0x024f | 0x0250 | 0x0251 | 0x0277 | 0x027b | 0x028e | 0x02b1 | 0x02c2
+        | 0x02c9 | 0x02da => Interface(2),
+        0x00e2 | 0x00e3 | 0x02c4 | 0x02d0 => Interface(3),
+        pid if super::registers::blade(pid) => Interface(if cfg!(windows) { 2 } else { 1 }),
         0x00e7 | 0x00e8 => Collection::NagaV3,
         0x0287 | 0x028d => Collection::BlackWidowV4,
         0x0015 | 0x001f | 0x0020 | 0x002e | 0x002f | 0x0032 | 0x0034 | 0x0036 | 0x0037 | 0x0038
@@ -152,6 +167,8 @@ fn collection(pid: u16) -> Collection {
 /// Czas między pytaniem a odczytem odpowiedzi.
 fn wait_ms(pid: u16) -> u64 {
     match pid {
+        0x0063 | 0x0069 | 0x0074 | 0x0075 | 0x0093 | 0x0a22 | 0x00e2 | 0x00e3 => 31,
+        0x027b | 0x02c2 | 0x02c9 | 0x02da => 5,
         0x00aa | 0x00ab | 0x00e7 | 0x00e8 => 35,
         0x0062 | 0x0094 | 0x0095 | 0x00e0 => 400,
         0x007a | 0x007b | 0x007c | 0x007d | 0x009e | 0x009f | 0x00b3 | 0x00b8 | 0x00c1 | 0x00df
@@ -169,6 +186,8 @@ fn wait_ms(pid: u16) -> u64 {
 
 fn bank(pid: u16) -> Bank {
     match pid {
+        0x0075 => Bank::Selected(0),
+        0x00e2 | 0x00e3 => Bank::Selected(0x1f),
         0x00aa | 0x00ab => Bank::ActiveProfile,
         0x02a7 | 0x02cf | 0x02ea => Bank::ActiveKeyboardProfile,
         _ => Bank::First,
@@ -177,6 +196,9 @@ fn bank(pid: u16) -> Bank {
 
 fn max_dpi(pid: u16) -> u16 {
     match pid {
+        0x0063 => 7200,
+        0x0074 => 6400,
+        0x00e2 | 0x00e3 => 50_000,
         0x004f | 0x005e | 0x005f => 2000,
         0x0054 => 3500,
         0x005b => 5000,
@@ -209,6 +231,8 @@ fn max_dpi(pid: u16) -> u16 {
 fn current_dpi(pid: u16) -> Option<CurrentDpi> {
     let read_bank = u8::from(matches!(pid, 0x002f | 0x0039));
     let transaction = match pid {
+        0x0063 | 0x0069 | 0x0074 | 0x0075 | 0x0093 | 0x0a22 => 0,
+        0x00e2 | 0x00e3 => 0x1f,
         0x0024 | 0x0025 | 0x002f | 0x0032 | 0x0034 | 0x0039 | 0x003e | 0x003f | 0x0040 | 0x0043
         | 0x0044 | 0x0045 | 0x0046 | 0x0048 | 0x004c | 0x004f | 0x0053 | 0x0054 | 0x005b
         | 0x005e | 0x005f | 0x0067 | 0x006a | 0x006b | 0x006e | 0x0071 | 0x0078 | 0x007a
@@ -235,6 +259,8 @@ fn current_dpi(pid: u16) -> Option<CurrentDpi> {
 fn stages(pid: u16) -> Option<StageTable> {
     use StageTable::{Fixed, Listed};
     Some(match pid {
+        0x0069 | 0x0075 | 0x0093 | 0x0a22 => Listed(0),
+        0x00e2 | 0x00e3 => Listed(0x1f),
         0x0064 | 0x0067 | 0x006c | 0x0072 | 0x0073 | 0x0084 | 0x0085 | 0x0086 | 0x0088 | 0x008d
         | 0x0098 => Listed(0),
         0x00dd | 0x00ef | 0x00f0 | 0xb005 | 0xb007 | 0xb00a | 0xb00b => Listed(0x1f),
@@ -262,6 +288,7 @@ fn polling(pid: u16) -> Option<Polling> {
         transaction,
         save,
         query: match pid {
+            0x00e2 | 0x00e3 | 0x02d0 | 0x02c9 => &[0, 0],
             0x00dd | 0x00eb | 0x00ef | 0x00f0 | 0x02cc | 0x02cf | 0x02d1 | 0x02d8 | 0x02e3
             | 0x02e5 | 0x02e6 | 0x02ea | 0x02eb | 0x02f0 | 0x02f4 | 0x02f5 | 0xb005 | 0xb007 => {
                 &[0, 0]
@@ -271,6 +298,10 @@ fn polling(pid: u16) -> Option<Polling> {
         rates,
     };
     Some(match pid {
+        0x0075 => Polling::Turret(1),
+        0x00e2 | 0x00e3 => extended(0x1f, None, UP_TO_8000),
+        0x02c9 => extended(0x9f, None, &[125, 250, 500, 1000, 2000, 4000]),
+        0x02d0 => extended(0x1f, None, ALL_RATES),
         0x0044 | 0x0045 => Polling::Standard {
             read: 0xff,
             write: 0x3f,
@@ -300,7 +331,7 @@ fn polling(pid: u16) -> Option<Polling> {
 
 fn game_mode(pid: u16) -> Option<GameMode> {
     match pid {
-        0x026b | 0x026c => Some(GameMode {
+        0x024f | 0x0250 | 0x0251 | 0x028e | 0x026b | 0x026c => Some(GameMode {
             transaction: 0x1f,
             bank: 0,
         }),
@@ -321,6 +352,10 @@ fn game_mode(pid: u16) -> Option<GameMode> {
 
 fn battery(pid: u16) -> Option<u8> {
     Some(match pid {
+        0x0075 | 0x0a22 | 0x023e | 0x0a23 | 0x02cc => 0,
+        0x02c9 | 0x02da => 0x80,
+        0x0249 | 0x0277 | 0x02c4 => 0x1f,
+        0x027b | 0x02c2 => 0x9f,
         0x001f | 0x0024 | 0x0025 | 0x0032 | 0x003e | 0x003f | 0x0044 | 0x0045 | 0x007a | 0x007b
         | 0x0083 => 0xff,
         0x0059 | 0x005a | 0x0072 | 0x0073 | 0x007c | 0x007d | 0x025a => 0x3f,
@@ -335,6 +370,7 @@ fn battery(pid: u16) -> Option<u8> {
 
 fn sleep(pid: u16) -> Option<Sleep> {
     let transaction = match pid {
+        0x0075 | 0x0a22 => 0,
         0x001f | 0x0024 | 0x0025 | 0x0032 | 0x003e | 0x003f | 0x0044 | 0x0045 | 0x0048 | 0x0059
         | 0x005a | 0x0062 | 0x006f | 0x0070 | 0x0072 | 0x0073 | 0x0077 | 0x007a | 0x007b
         | 0x007c | 0x007d | 0x0080 | 0x0083 | 0x0086 | 0x0088 | 0x0094 | 0x0095 | 0x00e0 => 0xff,
@@ -347,7 +383,7 @@ fn sleep(pid: u16) -> Option<Sleep> {
 fn sleeps_with_modern_transaction(pid: u16) -> bool {
     matches!(
         pid,
-        0x008f
+        0x00e2 | 0x00e3 | 0x008f
             | 0x0090
             | 0x009a
             | 0x009c

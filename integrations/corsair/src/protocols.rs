@@ -1,9 +1,11 @@
-//! Trzy protokoły Corsaira: Bragi w nowszych urządzeniach, NXP w starszych
-//! i osobny protokół słuchawek Void. Opisy i źródła: docs/review-corsair.md.
+//! Corsair HID. See docs/review-corsair.md, corsair-nodes.md and corsair-link.md.
 
 pub mod bragi;
+pub mod link;
+pub mod node;
 pub mod nxp;
 pub mod port;
+pub mod special;
 pub mod void;
 
 use std::{
@@ -23,7 +25,7 @@ use crate::icue;
 
 /// Odpowiedź nie mówi, którego pytania dotyczy, więc pytanie i odpowiedź muszą
 /// tworzyć parę, także gdy obok panelu trwa animacja.
-fn turn() -> MutexGuard<'static, ()> {
+pub(crate) fn turn() -> MutexGuard<'static, ()> {
     static BUS: Mutex<()> = Mutex::new(());
     BUS.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
@@ -72,6 +74,10 @@ pub trait Family: Send + Sync + 'static {
     /// Osobna kolekcja z raportami Feature.
     const FEATURES: Option<Usage> = None;
 
+    fn open(&self, usb: &UsbInstance) -> Result<HidPort, Error> {
+        open(usb, Self::PLACE, Self::FEATURES)
+    }
+
     fn read(&self, port: &mut dyn Port) -> Result<Settings, Error>;
     fn write(
         &self,
@@ -85,9 +91,13 @@ pub trait Family: Send + Sync + 'static {
     }
 }
 
-/// Otwiera urządzenie tylko wtedy, gdy nie zajmuje się nim iCUE.
+pub(crate) fn rival() -> bool {
+    icue::is_running() || ngine_core::openrgb::external_active()
+}
+
+/// Otwiera urządzenie tylko wtedy, gdy nie zajmuje się nim inny program.
 pub fn open(usb: &UsbInstance, place: Usage, features: Option<Usage>) -> Result<HidPort, Error> {
-    if icue::is_running() {
+    if rival() {
         return Err(Error::Unavailable);
     }
     HidPort::open(usb, place, features)
@@ -102,7 +112,7 @@ pub struct Device<F> {
 impl<F: Family> Device<F> {
     fn talk<T>(&self, action: impl FnOnce(&mut dyn Port) -> Result<T, Error>) -> Result<T, Error> {
         let _turn = turn();
-        action(&mut open(&self.usb, F::PLACE, F::FEATURES)?)
+        action(&mut self.family.open(&self.usb)?)
     }
 
     fn read_after_reconnecting(&self) -> Result<Settings, Error> {

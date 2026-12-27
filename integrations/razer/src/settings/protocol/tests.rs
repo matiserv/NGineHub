@@ -6,6 +6,7 @@ use ngine_core::device::{Error, Input, MouseButton, Origin, Setting, Settings, S
 use super::*;
 
 mod buttons;
+mod coverage;
 mod lighting;
 mod models;
 mod sensitivity;
@@ -159,6 +160,40 @@ impl Virtual {
             }
             (0, 0x40 | 0x0e, 2) => self.rate = arguments[1],
             (0, 4, 2) => assert_eq!(place, (0, 0)),
+            (7, 0x84, 2) => reply[9] = 1,
+            (7, 0x93, 3) => {
+                reply[9] = *self.switches.get(&(0x13, 0)).unwrap_or(&0);
+                reply[10] = *self.switches.get(&(0x13, 1)).unwrap_or(&1);
+            }
+            (7, 0x13, 3) => {
+                self.switches.insert((0x13, 0), arguments[1]);
+                self.switches.insert((0x13, 1), arguments[2]);
+            }
+            (2, 0x82, 4) => {
+                let timing = if self.switches.get(&(2, 0)) == Some(&1) {
+                    [1, 20, 25, 40]
+                } else {
+                    [0, 20, 0, 40]
+                };
+                reply[8..12].copy_from_slice(&timing);
+            }
+            (2, 2, 4) => {
+                self.switches.insert((2, 0), arguments[0]);
+            }
+            (2, 0x86, 2) => reply[9] = *self.switches.get(&(6, 0)).unwrap_or(&0),
+            (2, 6, 2) => {
+                self.switches.insert((6, 0), arguments[1]);
+            }
+            (2, 0xa8, 1) | (0, 0xd5, 1) => reply[8] = *self.switches.get(&(0, 0)).unwrap_or(&0),
+            (2, 0x28, 1) | (0, 0x55, 1) => {
+                self.switches.insert((0, 0), arguments[0]);
+            }
+            (3, 0x80, 3) if arguments[1] != 8 => {
+                reply[10] = *self.switches.get(&place).unwrap_or(&0)
+            }
+            (3, 0, 3) if arguments[1] != 8 => {
+                self.switches.insert(place, arguments[2]);
+            }
             (3, 0x80, 3) => reply[10] = u8::from(self.game),
             (3, 0, 3) => self.game = arguments[2] == 1,
             (5, 0x80, 0) => reply[8] = self.assigned.len() as u8,
@@ -215,10 +250,10 @@ impl Virtual {
                 let effect = arguments[2..usize::from(request[5])].to_vec();
                 set_light(&mut self.effects, place, effect);
             }
-            (0x0f, 0x84, 3) => {
+            (0x0f, 0x84, 3) | (3, 0x83, 3) => {
                 reply[10] = light(&self.brightness, place).unwrap_or(255);
             }
-            (0x0f, 4, 3) => {
+            (0x0f, 4, 3) | (3, 3, 3) => {
                 set_light(&mut self.brightness, place, arguments[2]);
             }
             other => panic!("unexpected command {other:x?}"),
@@ -315,7 +350,10 @@ fn every_offered_setting_can_be_saved_and_restored_on_every_model() {
     for (pid, model) in all_models() {
         let mut device = Virtual::for_model(pid);
         let original = read(&mut device, model).unwrap();
-        assert!(!original.is_empty(), "{pid:04X}");
+        assert!(
+            !original.is_empty() || original.battery_percent.is_some(),
+            "{pid:04X}"
+        );
         assert!(device.writes.is_empty(), "{pid:04X}");
         for (_, controls) in original.topics() {
             for (setting, input) in controls {
@@ -480,6 +518,32 @@ fn sleeping_device_is_reported_as_asleep() {
         ..Default::default()
     };
     assert_eq!(read(&mut device, model(0x00c1)), Err(Error::Asleep));
+}
+
+#[test]
+fn battery_zero_requires_a_complete_reply_and_charge_uses_the_right_selector() {
+    struct Probe(u8, u8);
+    impl Transport for Probe {
+        fn exchange(&mut self, query: &Report) -> Result<Report, Error> {
+            let mut answer = *query;
+            answer[0] = self.0;
+            answer[8] = self.1;
+            answer[9] = if query[7] == 0x84 { 4 } else { 0 };
+            answer[88] = checksum(&answer);
+            Ok(answer)
+        }
+    }
+    for pid in [0x00e2, 0x0075, 0x02c9] {
+        let m = model(pid);
+        let reading = battery(&mut Probe(2, 0), m).unwrap().unwrap();
+        assert_eq!(reading.percent, 0);
+        assert_eq!(reading.charging, (pid != 0x00e2).then_some(true));
+        assert!(battery(&mut Probe(2, 1), m).unwrap().is_none());
+        assert_eq!(
+            battery(&mut Probe(status::TIMED_OUT, 0), m),
+            Err(Error::Asleep)
+        );
+    }
 }
 
 #[test]

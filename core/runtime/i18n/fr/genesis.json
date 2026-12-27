@@ -1,5 +1,6 @@
 {
-  "genesis.summary": "Souris et claviers Genesis avec réglages enregistrés dans l’appareil. Les casques et microphones sont seulement reconnus.",
+  "genesis.thor230": "Sélectionnez le mode statique dans le logiciel Genesis, puis fermez OemDrv. NGineHub modifie les couleurs des touches uniquement en mémoire vive. Les LED s’éteignent à la fin de la session.",
+  "genesis.summary": "Réglages des souris et claviers Genesis, couleurs des touches en direct sur le Thor 230 et détection des casques et microphones USB.",
   "genesis.colour.red": "Rouge",
   "genesis.colour.green": "Vert",
   "genesis.colour.blue": "Bleu",

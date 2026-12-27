@@ -12,6 +12,53 @@ use ngine_ui::Reading;
 const PATIENCE: Duration = Duration::from_secs(3);
 
 pub fn read() -> Vec<Reading> {
+    let mut list = engine();
+    use lifengine_core::{
+        VENDOR,
+        catalog::{Product, Protocol},
+    };
+    use lifengine_device::{audio, centurion};
+    use ngine_core::adapters::HardwareSnapshot;
+    if lifengine_device::system::hub_running() {
+        return list;
+    }
+    for usb in HardwareSnapshot::default()
+        .usb()
+        .iter()
+        .filter(|usb| usb.vid == VENDOR && !usb.id.is_empty())
+    {
+        if list.iter().any(|r| r.instance == usb.id) {
+            continue;
+        }
+        let Some(product) = Product::find(usb.pid) else {
+            continue;
+        };
+        let state = match product.protocol {
+            Protocol::AstroA50 | Protocol::G930 => {
+                audio::Headset::new(usb.pid, usb.id.clone()).and_then(|h| h.battery().ok())
+            }
+            Protocol::Centurion => centurion::Model::find(usb.pid)
+                .and_then(|m| centurion::Headset::new(m, usb.id.clone()).battery().ok()),
+            _ => None,
+        };
+        if let Some(state) = state
+            && let Some(percent) = state.battery_percent
+        {
+            list.push(Reading {
+                kind: ngine_ui::DeviceKind::Headset,
+                instance: usb.id.clone(),
+                name: product.name.into(),
+                battery: Battery {
+                    percent,
+                    charging: state.charging,
+                },
+            });
+        }
+    }
+    list
+}
+
+fn engine() -> Vec<Reading> {
     let Ok((mut tx, mut rx)) = ipc::connect() else {
         return Vec::new();
     };

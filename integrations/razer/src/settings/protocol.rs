@@ -4,9 +4,12 @@
 mod buttons;
 mod describe;
 mod lighting;
+pub(crate) mod live;
 mod memory;
 mod models;
+pub(super) mod numbered;
 mod profiles;
+mod registers;
 mod sensitivity;
 mod switches;
 

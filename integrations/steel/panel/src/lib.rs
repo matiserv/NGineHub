@@ -6,6 +6,8 @@ mod device;
 mod link;
 mod pages;
 mod panel;
+mod screens;
+pub use screens::{screens_start, screens_stop};
 mod widgets;
 
 #[cfg(debug_assertions)]
@@ -191,12 +193,24 @@ pub fn catalogue() -> Vec<Listed> {
     (0..=u16::MAX).filter_map(listed).collect()
 }
 
-/// Nie uruchamia silnika ani połączeń HID. Odbiornik radiowy świadczy
+/// Samo rozpoznanie nie otwiera HID i nie uruchamia silnika. Odbiornik radiowy świadczy
 /// o obecności odbiornika, stan połączenia pokazuje dopiero panel.
 pub fn connected(scan: &ngine_core::adapters::HardwareSnapshot) -> Vec<DetectedDevice> {
     scan.usb()
         .iter()
-        .filter_map(|usb| identify(usb.vid, usb.pid, usb.id.clone()))
+        .filter_map(|usb| {
+            let device = identify(usb.vid, usb.pid, usb.id.clone())?;
+            if !usb.id.is_empty()
+                && let Some(area) = steelngine_core::screens::area(usb.pid)
+            {
+                ngine_core::screen::register(
+                    &steelngine_core::screens::id(&usb.id),
+                    &format!("SteelSeries {} OLED", device.name),
+                    steelngine_core::screens::display(area),
+                );
+            }
+            Some(device)
+        })
         .collect()
 }
 

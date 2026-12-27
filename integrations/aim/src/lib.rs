@@ -20,12 +20,8 @@ use ngine_ui::{
     icons::Icon,
 };
 use protocols::{
-    Family,
-    battery::{Endgame4k, Pro},
-    endgame::Endgame,
-    glorious,
-    lamzu::Lamzu,
-    sonix::Sonix,
+    Family, battery::Pro, endgame::Endgame, glorious, lamzu::Lamzu, sonix::Sonix,
+    wireless::Wireless4k,
 };
 
 pub const INTEGRATION: Integration = Integration {
@@ -132,7 +128,7 @@ impl<'a> Recognised<'a> {
             Protocol::Endgame(sensor) => self.connection(Endgame(sensor)),
             Protocol::Sonix(link, highest_rate) => self.connection(Sonix { link, highest_rate }),
             Protocol::ProBattery => self.connection(Pro),
-            Protocol::Endgame4kBattery => self.connection(Endgame4k),
+            Protocol::Wireless4k => self.connection(Wireless4k(self.model.pid)),
             Protocol::Glorious(firmware) => self.connection(glorious::Wired { firmware }),
             Protocol::GloriousBattery => self.connection(glorious::Wireless),
             Protocol::RecognisedOnly => return None,
@@ -204,10 +200,10 @@ mod tests {
             let lamzu = [usb(0x25a7, pid, "LAMZU ATLANTIS", "a")];
             assert_eq!(names(&lamzu), ["Lamzu Atlantis"]);
             assert!(recognise(&lamzu)[0].connect().is_some());
-            // Tego samego układu z Pulsara nikt nie opisał numerem modelu.
+            // Nazwa wybiera sterownik. Przy otwarciu obowiązuje dodatkowo CID:MID.
             let pulsar = [usb(0x25a7, pid, "Pulsar X2 Wireless", "a")];
             assert_eq!(names(&pulsar), ["Pulsar X2 Wireless"]);
-            assert!(recognise(&pulsar)[0].connect().is_none());
+            assert!(recognise(&pulsar)[0].connect().is_some());
         }
     }
 
@@ -289,8 +285,8 @@ mod tests {
             match model.protocol {
                 Protocol::Compx(_, layout) => assert!(layout.greeting, "{}", model.name),
                 Protocol::Sonix(protocols::sonix::Link::SharedReceiver(_), _) => {}
-                // Podaje tylko baterię, więc niczego nie zapisujemy.
-                Protocol::Endgame4kBattery => {}
+                // Tożsamość z 0x0e jest wymagana ponownie przed zapisem.
+                Protocol::Wireless4k => {}
                 _ => silent.push(model.name),
             }
         }

@@ -28,7 +28,7 @@ pub enum Protocol {
     Sonix(sonix::Link, u32),
     /// Zapis ustawień opisuje jedno źródło albo nikt go nie sprawdził.
     ProBattery,
-    Endgame4kBattery,
+    Wireless4k,
     /// Przewodowa mysz Glorious i wersja oprogramowania z opisu.
     Glorious(&'static [u8; 4]),
     GloriousBattery,
@@ -589,6 +589,31 @@ const fn lamzu_atlantis(pid: u16, link: Link) -> Model {
     }
 }
 
+// Areson X2. Tylko przyciski potwierdzone w obu trybach. Ten wariant
+// nie raportuje czasu uśpienia. Wspólne VID:PID wymaga też nazwy i CID:MID.
+static X2_ARESON: &[compx::Model] = &[compx::Model {
+    transport: Transport::Areson,
+    highest_rate: 1000,
+    ..pulsar(
+        "Pulsar X2 Wireless",
+        &[0x04],
+        &[
+            (MouseButton::Left, 0),
+            (MouseButton::Right, 1),
+            (MouseButton::Middle, 2),
+            (MouseButton::Back, 3),
+            (MouseButton::Forward, 4),
+        ],
+    )
+}];
+
+static X2_ARESON_LAYOUT: Layout = Layout {
+    toggles: SENSOR_TOGGLES,
+    longest_debounce: 15,
+    hides: |s| ignored_by_pulsar(s) || s == Setting::SleepTime,
+    ..Layout::USUAL
+};
+
 const fn first_pulsar_x2(pid: u16, link: Link) -> Model {
     Model {
         only_if_named: Some("pulsar"),
@@ -596,7 +621,7 @@ const fn first_pulsar_x2(pid: u16, link: Link) -> Model {
             (ARESON, pid),
             "Pulsar X2 Wireless",
             link,
-            Protocol::RecognisedOnly,
+            Protocol::Compx(X2_ARESON, &X2_ARESON_LAYOUT),
         )
     }
 }
@@ -612,7 +637,7 @@ const CRAZYLIGHT: Protocol = Protocol::Compx(&PULSAR_CRAZYLIGHT, &PULSAR_CRAZYLI
 const WE: Protocol = Protocol::Compx(&ENDGAME_WE, &ENDGAME_WE_LAYOUT);
 
 use Link::{Cable, Receiver};
-use Protocol::{Endgame, Endgame4kBattery, Glorious, GloriousBattery, ProBattery, RecognisedOnly};
+use Protocol::{Endgame, Glorious, GloriousBattery, ProBattery, RecognisedOnly, Wireless4k};
 
 #[rustfmt::skip]
 pub static MODELS: &[Model] = &[
@@ -711,11 +736,11 @@ pub static MODELS: &[Model] = &[
     endgame(0x1961, "Endgame Gear OP1we", Receiver, WE),
     endgame(0x1962, "Endgame Gear OP1we", Cable, WE),
     endgame(0x1960, "Endgame Gear XM2we", Receiver, WE),
-    endgame(0x1970, "Endgame Gear OP1w 4K, XM2w 4K", Receiver, Endgame4kBattery),
-    endgame(0x1968, "Endgame Gear XM2w 4K", Cable, RecognisedOnly),
-    endgame(0x1972, "Endgame Gear OP1w 4K", Cable, RecognisedOnly),
-    endgame(0x1982, "Endgame Gear XM2w 4K v2", Cable, RecognisedOnly),
-    endgame(0x1984, "Endgame Gear OP1w 4K v2", Cable, RecognisedOnly),
+    endgame(0x1970, "Endgame Gear OP1w 4K, XM2w 4K", Receiver, Wireless4k),
+    endgame(0x1968, "Endgame Gear XM2w 4K", Cable, Wireless4k),
+    endgame(0x1972, "Endgame Gear OP1w 4K", Cable, Wireless4k),
+    endgame(0x1982, "Endgame Gear XM2w 4K v2", Cable, Wireless4k),
+    endgame(0x1984, "Endgame Gear OP1w 4K v2", Cable, Wireless4k),
     endgame(0x1988, "Endgame Gear EL1", Cable, RecognisedOnly),
     endgame(0x1903, "Endgame Gear XM1r", Cable, RecognisedOnly),
     endgame(0x1905, "Endgame Gear OP1 RGB", Cable, RecognisedOnly),
@@ -737,7 +762,7 @@ pub static MODELS: &[Model] = &[
     zaopin_usb(0xf527, Receiver),
     glorious(0x0036, "Glorious Model O, O-", Cable, Glorious(b"V103")),
     glorious(0x0033, "Glorious Model D", Cable, Glorious(b"V102")),
-    mouse((0x3794, 0xa000), "Glorious Model O Eternal", Cable, RecognisedOnly),
+    mouse((0x3794, 0xa000), "Glorious Model O Eternal", Cable, Glorious(b"1009")),
     glorious(0x2011, "Glorious Model O Wireless", Cable, GloriousBattery),
     glorious(0x2022, "Glorious Model O Wireless", Receiver, GloriousBattery),
     glorious(0x2013, "Glorious Model O- Wireless", Cable, GloriousBattery),

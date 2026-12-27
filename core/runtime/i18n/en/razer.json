@@ -1,5 +1,24 @@
 {
-  "razer.summary": "Razer keyboards, mice, mouse mats and audio devices. RGB lighting via OpenRGB.",
+  "razer.eq_default": "Default",
+  "razer.eq_game": "Game",
+  "razer.eq_music": "Music",
+  "razer.eq_movie": "Movie",
+  "razer.eq_custom": "Custom",
+  "razer.subwoofer": "Subwoofer level",
+  "razer.summary": "Razer hardware controls via USB and additional lighting via OpenRGB.",
   "razer.usb_only": "Device detected. RGB control unavailable in OpenRGB 1.1.",
-  "razer.openrgb": "Lighting requires Direct mode. Close Synapse before enabling RGB."
+  "razer.openrgb": "Lighting requires Direct mode. Close Synapse before enabling RGB.",
+  "razer.fn_row": "Use F1–F12 by default",
+  "razer.profile_led": "Profile LED",
+  "razer.smart_dimming": "Smart dimming",
+  "razer.haptics": "HyperSense haptics",
+  "razer.haptics_level": "Haptic intensity",
+  "razer.auto_pairing": "Automatic pairing",
+  "razer.switch_gaming": "Gaming key timing",
+  "razer.lid": "Lid logo",
+  "razer.native": "USB controls. Close Synapse before use.",
+  "razer.battery": "Battery reading via USB",
+  "razer.estimate": "Battery level estimated from voltage. Charging can raise the estimate.",
+  "razer.direct": "Live RGB over USB. Close Synapse and OpenRGB.",
+  "razer.unknown": "USB detection only"
 }

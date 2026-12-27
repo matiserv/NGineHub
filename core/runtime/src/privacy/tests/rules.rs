@@ -108,6 +108,13 @@ const EXAMPLES: &[Example] = &[
     example("Logitech G300", (0x046d, 0xc246), (1, 2), SET, (&[0xf3, 1, 2, 3, 4, 5, 6, 7, 0xbb], 35), "F3 01 02 03 04 05 06 ?35 :key-assignment"),
     example("Logitech G600", (0x046d, 0xc24a), (1, 2), SET, (&[0xf0, 0x80], 4), "F0 80 +2"),
     example("Razer", (0x1532, 0x84), (1, 2), SET, (&[0, 0, 0x1f, 0, 0, 0, 5, 6, 9, 0xbb], 91), "00 00 1F 00 00 00 05 06 09 ?91 :macro"),
+    example("Corsair iCUE LINK", (0x1b1c, 0x0c3f), (0xff42, 1), OUT, (&[0, 0, 1, 6, 0, 0xbb], 513), "00 00 01 06 00 ?513 :live-lights"),
+    example("Corsair iCUE LINK LCD", (0x1b1c, 0x0c4e), (0xff00, 1), OUT, (&[2, 5, 1, 1, 0, 0, 1, 0, 0xbb], 1024), "02 ?1024 :screen-image"),
+    example("Genesis Thor 230", (0x331a, 0x5020), (0xff00,1), SET, (&[8,10,122,1,0xbb],382), "08 0A 7A 01 ?382 :live-lights"),
+    example("ASUS Delta S", (0x0b05,0x1943), (0xff00,1), OUT, (&[0xcc,0x60,0x20,0,0,0xbb],64), "CC 60 20 00 00 ?64 :live-lights"),
+    example("ASUS Strix Go", (0x0b05,0x18d6), (0xff00,1), SET, (&[0xff,8,0,0xfd,4,0x12,0xf1,3,0x52,1],64), "FF 08 00 FD 04 12 F1 03 52 01 +54"),
+    example("Endorfy VIRO", (0x3738,0x0072), (0xff13,1), OUT, (&[6,7,0x80,5,0x5a,3,0,0xd6,0x0c,0],62), "06 07 80 05 5A 03 00 D6 0C +53"),
+    example("Logitech GamePanel", (0x046d,0xc222), (0xff00,1), OUT, (&[3,0,0,0xbb],992), "03 ?992 :screen-image"),
     example("Corsair Bragi", (0x1b1c, 0x1b93), (0xff42, 1), OUT, (&[0, 8, 6, 0, 9, 0, 0, 0, 0xbb], 65), "00 08 06 00 09 00 00 00 ?65 :live-lights"),
     example("Corsair NXP", (0x1b1c, 0x1b34), (0xffc2, 4), OUT, (&[0, 7, 0x15, 0xbb], 65), "00 07 15 ?65 :name"),
     example("Compx", (0x3554, 0xf58a), (0xff02, 2), OUT, (&[8, 7, 0, 1, 0, 1, 0xbb, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x89], 17), "08 07 00 01 00 01 ?17 :macro"),
@@ -129,15 +136,32 @@ const EXAMPLES: &[Example] = &[
     example("Glorious on a cable", (0x258a, 0x36), (0xff00, 1), SET, (&[4, 0x12, 0xbb], 520), "04 ?520 :onboard-memory"),
     example("Genesis Xenon 770", (0x258a, 0x27), (0xff00, 1), SET, (&[4, 0x12, 0, 0, 0, 0, 0, 1, 0xbb], 520), "04 12 00 00 00 00 00 01 ?520 :key-assignment"),
     example("Genesis Zircon 500", (0x248a, 0x5b2e), (0xff00, 1), SET, (&[0x0c, 1, 0x30, 0xbb], 32), "0C ?32 :macro"),
-    example("Endgame Gear 8K", (0x3367, 0x1961), (0xff01, 2), SET, (&[0xa1, 0x12], 64), "A1 12 +62"),
+    example("Endgame Gear 4K", (0x3367, 0x1970), (0xff01,2), SET, (&[0xa1,0x16,0xbb],64), "A1 16 ?64 :key-assignment"),
+    example("Endgame Gear 8K", (0x3367, 0x1964), (0xff01, 2), SET, (&[0xa1, 0x12], 64), "A1 12 +62"),
     example("EVision keyboard", (0x3299, 0x4e9f), (0xff1c, 0x92), OUT, (&[4, 0xbb, 0, 0x12, 0xbb], 64), "04 ?64 :live-lights"),
     example("Roccat", (0x1e7d, 0x2c94), (0x000b, 0), SET, (&[4, 1, 2], 3), "04 01 02"),
     example("AORUS K9", (0x1044, 0x7a35), (0xff02, 1), SET, (&[0, 8, 0, 1], 9), "00 08 00 01 +5"),
     example("Dark Project One 87", (0x1a2c, 0x1513), (0xff00, 2), SET, (&[0, 0, 0, 0, 0, 0, 0, 9, 1, 0xbb], 521), "00 00 00 00 00 00 00 09 01 ?521 :key-assignment"),
     example("Dark Project ALU87", (0x342d, 0xe40f), (0xff01, 1), SET, (&[7, 3, 1, 0xbb], 256), "07 03 01 ?256 :key-assignment"),
     example("Witmod keyboard", (0x0416, 0xc345), (0xff1b, 0x91), OUT, (&[1, 7, 1], 64), "01 07 01 +61"),
+    example("Witmod keyboard", (0x0416, 0xc345), (0xff1b, 0x91), OUT, (&[1, 15, 0, 0, 7, 18, 0xbb], 64), "01 0F 00 00 07 12 ?64 :live-lights"),
     example("Dark Project KD3B", (0x195d, 0x2061), (0xffc2, 4), OUT, (&[8, 7, 0, 0, 1, 0xbb], 64), "08 07 00 00 01 ?64 :live-lights"),
 ];
+
+#[test]
+fn link_inventory_and_jpeg_chunks_never_offer_private_data() {
+    let mut hub = Bench::new((0x1b1c, 0x0c3f), (0xff42, 1));
+    for data in [&[0x21, 0, 1, 0xbb][..], &[0xbb; 16]] {
+        hub.put(OUT, &padded(&[0, 0, 1, 8, 1], 513));
+        let reply = padded(&[&[0, 1, 8, 0][..], data].concat(), 512);
+        assert_eq!(hub.put(Kind::Read, &reply).0, Class::Forbidden);
+    }
+    let mut lcd = Bench::new((0x1b1c, 0x0c4e), (0xff00, 1));
+    for index in [0, 1, 31] {
+        let sent = padded(&[2, 5, 1, 0, index, 0, 2, 0, 0xbb, 0xee], 1024);
+        assert_eq!(lcd.put(OUT, &sent).0, Class::Forbidden);
+    }
+}
 
 #[test]
 fn every_entry_of_the_table_hides_what_its_example_says() {

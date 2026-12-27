@@ -25,6 +25,9 @@ pub fn connected(scan: &HardwareSnapshot) -> Vec<DetectedDevice> {
         return Vec::new();
     }
     light_receivers(usb);
+    for device in usb.iter().filter(|usb| usb.vid == VENDOR) {
+        lifengine_device::game_panel::register_screen(device);
+    }
     find(usb, snapshot())
         .into_iter()
         .map(|device| DetectedDevice {
@@ -140,9 +143,17 @@ fn connection(protocol: Protocol, pid: u16, instance: &str) -> Option<Arc<dyn Co
     let instance = instance.to_owned();
     Some(match protocol {
         Protocol::HidPlusPlus => Arc::new(EngineConnection::new(instance)),
+        Protocol::GamePanel if pid == 0xc22b => return None,
+        Protocol::GamePanel => Arc::new(lifengine_device::game_panel::Board::new(pid, instance)?),
+        Protocol::LegacyMouse => {
+            Arc::new(lifengine_device::legacy_mouse::Mouse::new(pid, instance)?)
+        }
         Protocol::G300 => Arc::new(ReportMouse::new(report_mouse::Model::G300, instance)),
         Protocol::G600 => Arc::new(ReportMouse::new(report_mouse::Model::G600, instance)),
         Protocol::Centurion => Arc::new(Headset::new(centurion::Model::find(pid)?, instance)),
+        Protocol::AstroA50 | Protocol::G930 => {
+            Arc::new(lifengine_device::audio::Headset::new(pid, instance)?)
+        }
         Protocol::Unknown => return None,
     })
 }
@@ -197,6 +208,10 @@ fn find(usb: &[UsbInstance], gadgets: Vec<Gadget>) -> Vec<Found> {
             || name.is_empty()
             || name.chars().any(char::is_control)
         {
+            continue;
+        }
+        if Product::find(port.pid).is_some_and(|p| p.protocol == Protocol::GamePanel) {
+            // Silnik publikuje przyciski. Raporty świateł i LCD czyta panel.
             continue;
         }
         reported.push(port.id.clone());
@@ -258,10 +273,19 @@ fn reported_pid(gadget: &Gadget) -> Option<u16> {
 fn known(device: &UsbInstance) -> Option<Found> {
     let (kind, name, protocol) = if let Some((model, _)) = Model::of(device.pid) {
         (DeviceKind::Wheel, model.name, Protocol::HidPlusPlus)
+    } else if device.pid == 0xc531 {
+        // Only a receiver until the pairing register identifies the mouse.
+        // An actual HID++ 2.0 gadget reported by the engine takes precedence.
+        (DeviceKind::Mouse, "Logitech C531", Protocol::LegacyMouse)
     } else {
         let product = Product::find(device.pid)?;
         (device_kind(product.kind)?, product.name, product.protocol)
     };
+    let panel = lifengine_device::game_panel::Board::new(device.pid, device.id.clone());
+    let lights = panel
+        .as_ref()
+        .and_then(|b| lights::shape(&b.gadget()))
+        .map(|(_, shape)| shape.into());
     Some(Found {
         kind,
         pid: device.pid,
@@ -269,9 +293,28 @@ fn known(device: &UsbInstance) -> Option<Found> {
         instance: device.id.clone(),
         protocol,
         // Światłami do wspólnych efektów steruje tylko silnik.
-        shared_rgb: protocol == Protocol::HidPlusPlus && kind != DeviceKind::Wheel,
-        lights: None,
-        note: String::new(),
+        shared_rgb: lights.is_some()
+            || protocol == Protocol::HidPlusPlus && kind != DeviceKind::Wheel,
+        lights,
+        note: if device.pid == 0xc24c {
+            ngine_core::t!("life.g400s").into()
+        } else if device.pid == 0xc229 {
+            format!(
+                "{} {}",
+                ngine_core::t!("life.gkeys"),
+                ngine_core::t!("life.g19")
+            )
+        } else if panel.as_ref().is_some_and(|p| p.screen()) {
+            format!(
+                "{} {}",
+                ngine_core::t!("life.gkeys"),
+                ngine_core::t!("life.screen_priority")
+            )
+        } else if panel.is_some() {
+            ngine_core::t!("life.gkeys").into()
+        } else {
+            String::new()
+        },
     })
 }
 
@@ -455,6 +498,7 @@ mod tests {
     fn a_model_without_a_known_protocol_is_only_named() {
         let usb = [
             usb(0xc24e, "g500s"),
+            usb(0xc042, "g3"),
             usb(0xc24a, "g600"),
             usb(0xc260, "wheel"),
         ];
@@ -463,10 +507,11 @@ mod tests {
             .inspect(|device| assert!(!device.shared_rgb))
             .filter_map(Found::into_shared)
             .collect();
-        assert_eq!(shared.len(), 2);
+        assert_eq!(shared.len(), 3);
         assert_eq!(shared[0].name, "Logitech G500s");
-        assert!(shared[0].connection.is_none());
-        assert!(shared[1].connection.is_some());
+        assert!(shared[0].connection.is_some());
+        assert!(shared[1].connection.is_none());
+        assert!(shared[2].connection.is_some());
     }
 
     #[test]

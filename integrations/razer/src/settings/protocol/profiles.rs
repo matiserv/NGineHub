@@ -17,6 +17,8 @@ const CAPACITY: u8 = 5;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Bank {
     First,
+    /// Odczytujemy wybrany profil bez przełączania lub tworzenia profili.
+    Selected(u8),
     /// Mysz z profilami. Panel pozwala też przełączyć profil.
     ActiveProfile,
     /// Klawiatura pokazuje zmianę tylko w aktywnym profilu.
@@ -27,6 +29,10 @@ impl Bank {
     pub fn number(self, session: &mut Session) -> Reply<u8> {
         match self {
             Self::First => Ok(1),
+            Self::Selected(tx) => match session.get(tx, ACTIVE, &[0], 1)?[0] {
+                slot @ 1..=CAPACITY => Ok(slot),
+                _ => Err(Fault::Refused),
+            },
             Self::ActiveProfile => active(session, &[]),
             Self::ActiveKeyboardProfile => active(session, &[0]),
         }

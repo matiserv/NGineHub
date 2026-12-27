@@ -1,5 +1,5 @@
 //! Modele Corsaira. Numery USB, zakresy czułości i kolejność diod potwierdzają
-//! co najmniej dwa źródła, a wyjątki są tylko rozpoznawane.
+//! źródła protokołów. Warianty bez potwierdzonego zapisu mają tylko odczyt.
 //! Źródła i ograniczenia są w docs/review-corsair.md.
 
 use ngine_core::{device::LightZone, lights::Spot};
@@ -8,6 +8,7 @@ use ngine_ui::DeviceKind;
 use crate::protocols::{
     bragi::{Canvas, lights::Leds as BragiLeds, peripheral::Limits},
     nxp::lights::{Leds as NxpLeds, Zone},
+    special::Kind,
 };
 
 pub const CORSAIR: u16 = 0x1b1c;
@@ -26,6 +27,8 @@ pub enum Driver {
     },
     /// Odbiornik, za którym jest mysz Bragi.
     Slipstream,
+    Katar,
+    Special(Kind),
     Void {
         wireless: bool,
     },
@@ -34,7 +37,9 @@ pub enum Driver {
     NxpKeyboard(Option<&'static NxpLeds>),
     /// Podkładka albo stojak. Mają tylko światła.
     NxpLights(DeviceKind, &'static NxpLeds),
-    RecognisedOnly(DeviceKind),
+    Node(crate::protocols::node::Model),
+    Link,
+    Wireless(DeviceKind),
 }
 
 pub struct Model {
@@ -53,10 +58,14 @@ impl Model {
     pub fn kind(&self) -> DeviceKind {
         match self.driver {
             Driver::BragiMouse(..) | Driver::Slipstream | Driver::NxpMouse(..) => DeviceKind::Mouse,
+            Driver::Special(Kind::Hs80) => DeviceKind::Headset,
+            Driver::Special(Kind::Clipper) => DeviceKind::Keyboard,
+            Driver::Katar | Driver::Special(_) => DeviceKind::Mouse,
             Driver::BragiKeyboard(_) | Driver::NxpKeyboard(_) => DeviceKind::Keyboard,
             Driver::BragiMousepad(_) => DeviceKind::Mousepad,
             Driver::Headset { .. } | Driver::Void { .. } => DeviceKind::Headset,
-            Driver::NxpLights(kind, _) | Driver::RecognisedOnly(kind) => kind,
+            Driver::Node(_) | Driver::Link => DeviceKind::Strip,
+            Driver::NxpLights(kind, _) | Driver::Wireless(kind) => kind,
         }
     }
 }
@@ -242,10 +251,8 @@ const VIRTUOSO_MAX: Driver = Driver::Headset {
 };
 const VOID_WIRELESS: Driver = Driver::Void { wireless: true };
 const VOID: Driver = Driver::Void { wireless: false };
-const ONLY_MOUSE: Driver = Driver::RecognisedOnly(DeviceKind::Mouse);
-const ONLY_KEYBOARD: Driver = Driver::RecognisedOnly(DeviceKind::Keyboard);
-const ONLY_HEADSET: Driver = Driver::RecognisedOnly(DeviceKind::Headset);
-const ONLY_LIGHTS: Driver = Driver::RecognisedOnly(DeviceKind::Strip);
+const RECEIVER: Driver = Driver::Wireless(DeviceKind::Keyboard);
+const HEADSET_PROBE: Driver = Driver::Wireless(DeviceKind::Headset);
 
 #[rustfmt::skip]
 pub static MODELS: &[Model] = &[
@@ -277,21 +284,19 @@ pub static MODELS: &[Model] = &[
     model(0x1be3, "SCIMITAR ELITE RGB", mouse(18_000, None)),
     model(0x1bdb, "SCIMITAR ELITE Wireless", mouse(26_000, None)),
     model(0x2b22, "SCIMITAR ELITE Wireless SE", mouse(33_000, None)),
-    // Jedno źródło opisuje NXP, drugie Bragi.
-    model(0x1b4b, "DARK CORE RGB SE", ONLY_MOUSE),
-    // Tylko jedno źródło.
-    model(0x1bba, "KATAR PRO V2", ONLY_MOUSE),
-    model(0x2b2e, "HARPOON V2 Wireless", ONLY_MOUSE),
-    model(0x1b94, "KATAR PRO Wireless", ONLY_MOUSE),
-    model(0x2b1c, "NIGHTSWORD V2 Wireless", ONLY_MOUSE),
-    model(0x2b43, "SABRE V3 PRO Wireless", ONLY_MOUSE),
-    // Osobny protokół, którego nie obsługujemy. Kable, a potem odbiorniki.
-    model(0x2b28, "SABRE V2 PRO Wireless", ONLY_MOUSE),
-    model(0x2b29, "SABRE V2 PRO Wireless MG", ONLY_MOUSE),
-    model(0x2b25, "SABRE V2 PRO Wireless CF", ONLY_MOUSE),
-    model(0x2b2a, "SABRE V2 PRO Wireless", ONLY_MOUSE),
-    model(0x2b34, "SABRE V2 PRO Wireless MG", ONLY_MOUSE),
-    model(0x2b35, "SABRE V2 PRO Wireless CF", ONLY_MOUSE),
+    model(0x1b4b, "DARK CORE RGB SE", Driver::Special(Kind::DarkCore)),
+    model(0x1bba, "KATAR PRO V2 / ELITE Wireless", Driver::Katar),
+    model(0x2b2e, "HARPOON V2 Wireless", mouse(26_000, Some(&HARPOON))),
+    model(0x1b94, "KATAR PRO Wireless", Driver::Katar),
+    model(0x2b1c, "NIGHTSWORD V2 Wireless", Driver::Special(Kind::Nightsword)),
+    model(0x2b43, "SABRE V3 PRO Wireless", Driver::Special(Kind::Sabre3)),
+    // Osobny protokół. Kable, a potem odbiorniki.
+    model(0x2b28, "SABRE V2 PRO Wireless", Driver::Special(Kind::Sabre2)),
+    model(0x2b29, "SABRE V2 PRO Wireless MG", Driver::Special(Kind::Sabre2)),
+    model(0x2b25, "SABRE V2 PRO Wireless CF", Driver::Special(Kind::Sabre2)),
+    model(0x2b2a, "SABRE V2 PRO Wireless Receiver", Driver::Special(Kind::Sabre2Receiver)),
+    model(0x2b34, "SABRE V2 PRO Wireless MG Receiver", Driver::Special(Kind::Sabre2Receiver)),
+    model(0x2b35, "SABRE V2 PRO Wireless CF Receiver", Driver::Special(Kind::Sabre2Receiver)),
 
     // Odbiorniki myszy.
     model(0x1bdc, "SLIPSTREAM", Driver::Slipstream),
@@ -301,10 +306,10 @@ pub static MODELS: &[Model] = &[
     model(0x1b66, "SLIPSTREAM", Driver::Slipstream),
     model(0x1b7f, "SLIPSTREAM", Driver::Slipstream),
     model(0x1b81, "SLIPSTREAM", Driver::Slipstream),
-    model(0x2b1b, "SLIPSTREAM V2", ONLY_MOUSE),
-    model(0x2b42, "SLIPSTREAM V2", ONLY_MOUSE),
-    model(0x1b62, "K57 RGB Wireless", ONLY_KEYBOARD),
-    model(0x2b07, "K65 PLUS Wireless", ONLY_KEYBOARD),
+    model(0x2b1b, "SLIPSTREAM V2", Driver::Special(Kind::Receiver)),
+    model(0x2b42, "SLIPSTREAM V2 (SABRE V3 PRO)", Driver::Special(Kind::Receiver)),
+    model(0x1b62, "K57 RGB Wireless", RECEIVER),
+    model(0x2b07, "K65 PLUS Wireless", RECEIVER),
 
     model(0x1b9b, "MM700 RGB", PAD_MM700),
     model(0x1bc9, "MM700 RGB 3XL", PAD_MM700),
@@ -352,10 +357,8 @@ pub static MODELS: &[Model] = &[
     model(0x2b0e, "VANGUARD PRO 96", BOARD),
     model(0x2b0f, "VANGUARD 96 Wireless", BOARD),
     model(0x2b21, "VANGUARD 99 AIR", BOARD),
-    // Źródła nie zgadzają się co do protokołu.
-    model(0x1bc6, "K70 RGB PRO Optical", ONLY_KEYBOARD),
-    // Tylko jedno źródło.
-    model(0x2b31, "CLIPPER PRO MINI 60", ONLY_KEYBOARD),
+    model(0x1bc6, "K70 RGB PRO Optical", BOARD_K70),
+    model(0x2b31, "CLIPPER PRO MINI 60", Driver::Special(Kind::Clipper)),
 
     // Słuchawki Bragi, kablem i przez odbiornik.
     model(0x0a40, "VIRTUOSO RGB Wireless", HEADSET),
@@ -403,10 +406,10 @@ pub static MODELS: &[Model] = &[
     model(0x1b29, "VOID", VOID),
     model(0x1b2a, "VOID", VOID),
     // Znamy tylko opis jego diod.
-    model(0x0a88, "HS80 RGB USB", ONLY_HEADSET),
+    model(0x0a88, "HS80 RGB USB", Driver::Special(Kind::Hs80)),
     // Tylko jedno źródło.
-    model(0x0a45, "VIRTUOSO RGB Wireless SE", ONLY_HEADSET),
-    model(0x0a6a, "HS80 RGB Wireless", ONLY_HEADSET),
+    model(0x0a45, "VIRTUOSO RGB Wireless SE", HEADSET_PROBE),
+    model(0x0a6a, "HS80 RGB Wireless", HEADSET_PROBE),
 
     // Myszy NXP.
     model(0x1b5d, "IRONCLAW RGB", Driver::NxpMouse(Some(18_000), Some(&WHEEL_AND_LOGO))),
@@ -456,19 +459,22 @@ pub static MODELS: &[Model] = &[
     model(0x1b44, "STRAFE", OLD_BOARD),
     model(0x1b48, "STRAFE RGB MK.2", OLD_BOARD),
     // Odbiornik nie odłącza się po zmianie, a klawiatury przez niego nie widać.
-    model(0x1b50, "K63 Wireless", ONLY_KEYBOARD),
+    model(0x1b50, "K63 Wireless", RECEIVER),
 
     model(0x1b3b, "MM800 RGB POLARIS", Driver::NxpLights(DeviceKind::Mousepad, &MM800)),
     model(0x0a34, "ST100 RGB", Driver::NxpLights(DeviceKind::Strip, &ST100)),
 
+    model(crate::protocols::link::HUB, "iCUE LINK System Hub", Driver::Link),
+    model(crate::protocols::link::LCD, "iCUE LINK LCD", Driver::Link),
+    model(crate::protocols::link::XD5_LCD, "iCUE LINK XD5 LCD", Driver::Link),
     // Liczby diod w wentylatorach i taśmach nie da się odczytać.
-    model(0x0c1a, "Lighting Node CORE", ONLY_LIGHTS),
-    model(0x0c0b, "Lighting Node PRO", ONLY_LIGHTS),
-    model(0x0c10, "Commander PRO", ONLY_LIGHTS),
-    model(0x1d00, "Obsidian 1000D", ONLY_LIGHTS),
-    model(0x0c1e, "LS100", ONLY_LIGHTS),
-    model(0x1d04, "SPEC OMEGA RGB", ONLY_LIGHTS),
-    model(0x0c23, "LT100", ONLY_LIGHTS),
+    model(0x0c1a, "Lighting Node CORE", Driver::Node(crate::protocols::node::Model::Core)),
+    model(0x0c0b, "Lighting Node PRO", Driver::Node(crate::protocols::node::Model::Pro)),
+    model(0x0c10, "Commander PRO", Driver::Node(crate::protocols::node::Model::Commander)),
+    model(0x1d00, "Obsidian 1000D", Driver::Node(crate::protocols::node::Model::Obsidian)),
+    model(0x0c1e, "LS100", Driver::Node(crate::protocols::node::Model::Ls100)),
+    model(0x1d04, "SPEC OMEGA RGB", Driver::Node(crate::protocols::node::Model::Omega)),
+    model(0x0c23, "LT100", Driver::Node(crate::protocols::node::Model::Lt100)),
 ];
 
 #[cfg(test)]
@@ -482,9 +488,7 @@ mod tests {
         let numbers: HashSet<_> = MODELS.iter().map(|model| model.pid).collect();
         assert_eq!(numbers.len(), MODELS.len());
         // Pierwsza generacja nie rozmawia przez HID, a chłodzenia mają pompy.
-        for skipped in [
-            0x1b02, 0x1b06, 0x1b07, 0x1b08, 0x1b09, 0x0c1c, 0x0c32, 0x0c3f,
-        ] {
+        for skipped in [0x1b02, 0x1b06, 0x1b07, 0x1b08, 0x1b09, 0x0c1c, 0x0c32] {
             assert!(!numbers.contains(&skipped));
         }
     }

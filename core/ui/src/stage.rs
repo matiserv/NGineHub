@@ -691,6 +691,28 @@ impl Placed {
     }
 }
 
+/// Fizyczne klawisze spoza bazowego rysunku Apex. Pojawiają się tylko wtedy,
+/// gdy sterownik wskaże ich położenie w mapie diod.
+const fn extra(hid: u8, vk: u16, name: &'static str) -> Key {
+    Key {
+        hid,
+        vk,
+        name,
+        x: 0.,
+        row: 0,
+        width: 1.,
+    }
+}
+
+static EXTRA_KEYS: [Key; 6] = [
+    extra(0x46, 0x2c, "PrtSc"),
+    extra(0x47, 0x91, "ScrLk"),
+    extra(0x48, 0x13, "Pause"),
+    extra(0x65, 0x5d, "Menu"),
+    extra(0x32, 0xdc, "#"),
+    extra(0x64, 0xe2, "\\"),
+];
+
 /// Mała klawiatura ma strzałki i nawigację w innym miejscu niż zwykła, a obok
 /// nich węższe klawisze. Położenie znamy z diod.
 pub(crate) fn mapped(board: Board, spots: &[Spot]) -> Vec<Placed> {
@@ -698,7 +720,7 @@ pub(crate) fn mapped(board: Board, spots: &[Spot]) -> Vec<Placed> {
     for spot in spots {
         let key = spot
             .key
-            .and_then(|hid| KEYS.iter().find(|key| key.hid == hid));
+            .and_then(|hid| KEYS.iter().chain(&EXTRA_KEYS).find(|key| key.hid == hid));
         if let Some(key) = key
             && keys.iter().all(|other| other.key.hid != key.hid)
         {
@@ -1112,6 +1134,22 @@ mod tests {
                 .collect();
             assert!(!overlaps(&zones, 0.079), "{count}");
         }
+    }
+
+    #[test]
+    fn mapped_can_draw_auxiliary_keys_without_changing_the_default_layout() {
+        let spots: Vec<_> = EXTRA_KEYS
+            .iter()
+            .enumerate()
+            .map(|(n, key)| Spot::new(n as f32 / 10. + 0.1, 0.).under(key.hid))
+            .collect();
+        let placed = mapped(Board::TENKEYLESS, &spots);
+        assert_eq!(placed.len(), 6);
+        assert!(
+            placed
+                .iter()
+                .all(|p| !KEYS.iter().any(|key| key.hid == p.key.hid))
+        );
     }
 
     #[test]

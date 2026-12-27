@@ -497,3 +497,20 @@ mod tests {
         assert_eq!(note(Some(&headset)), t!("hyper.full"));
     }
 }
+
+/// Reuse the single owner of the station. A reported setting is not a knob event.
+pub fn chatmix(instance: &str) -> Option<i16> {
+    let owner = OwnedDevice {
+        instance: instance.into(),
+        events: EVENTS.get()?.clone(),
+    };
+    let view = owner.look()?;
+    if view.target.model.name != "Cloud Alpha 2 Wireless" || !view.awake {
+        return None;
+    }
+    let position = owner
+        .settings(&view)
+        .ok()?
+        .number(Setting::GameChatBalance)?;
+    (position <= 10).then(|| (position as i16 - 5) * 20)
+}

@@ -247,6 +247,7 @@ impl Panel {
             .child(ruler)
             .child(self.header(cx))
             .children(self.trouble(cx))
+            .children(self.readings(cx))
             .children(self.fan_control(cx))
             .children(bar)
             .child(body)
@@ -316,6 +317,32 @@ impl Panel {
             Some(self.device.kind.label().to_owned()),
             (!self.device.note.is_empty()).then(|| self.device.note.clone()),
             battery.map(|percent| t!("device.battery", percent)),
+            self.device.lights.as_ref().map(|lights| {
+                if lights.single_colour {
+                    return t!("scope.fixed").into();
+                }
+                let per_key = matches!(&lights.shape, Shape::Keys { .. })
+                    || lights
+                        .shape
+                        .spots()
+                        .iter()
+                        .filter(|s| s.key.is_some())
+                        .count()
+                        > 1;
+                let zones = lights.shape.spots().len();
+                let mut label = if per_key {
+                    t!("scope.key").to_owned()
+                } else if zones == 1 {
+                    t!("scope.single").to_owned()
+                } else {
+                    t!("scope.zone", zones)
+                };
+                if lights.still {
+                    label.push_str(" · ");
+                    label.push_str(t!("scope.static"));
+                }
+                label
+            }),
         ]
         .into_iter()
         .flatten()
@@ -500,6 +527,30 @@ impl Panel {
         )
     }
 
+    fn readings(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
+        let state = self.stored()?;
+        if state.details.is_empty() || matches!(self.range, super::Range::Only(_)) {
+            return None;
+        }
+        let values = state.details.iter().map(|(key, value)| {
+            row()
+                .justify_between()
+                .gap_x_3()
+                .flex_wrap()
+                .child(hint(key.clone()))
+                .child(hint(value.clone()).text_color(rgb(TEXT)))
+        });
+        let reload = (state.is_empty() && self.failure.is_none())
+            .then(|| row().justify_end().child(self.reload_button(cx)));
+        Some(
+            panel_box()
+                .gap_2()
+                .child(hint(t!("scope.read")))
+                .children(values)
+                .children(reload),
+        )
+    }
+
     /// Dlaczego nie ma ustawień. Efekty z programu działają niezależnie od tego.
     fn trouble(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         if let Some(warning) = self.history_warning(cx) {
@@ -529,7 +580,8 @@ impl Panel {
             );
         }
         let stored = self.stored()?;
-        let only_battery = stored.is_empty() && stored.battery_percent.is_some();
+        let only_battery =
+            stored.is_empty() && stored.battery_percent.is_some() && stored.details.is_empty();
         (only_battery && !self.light.has_editor()).then(|| {
             panel_box()
                 .child(hint(t!("device.battery_only")))
@@ -1482,7 +1534,16 @@ impl Panel {
                 t!("device.applied"),
             ),
         };
-        let mut notes = column().gap_2().min_w_0().child(hint(storage));
+        let direction = if matches!(stored.origin, Origin::Device) && stored.not_reported.is_empty()
+        {
+            t!("scope.both")
+        } else {
+            t!("scope.write")
+        };
+        let mut notes = column()
+            .gap_2()
+            .min_w_0()
+            .child(hint(format!("{direction} · {storage}")));
         let uncertain = &stored.maybe_forgotten;
         if !uncertain.is_empty() {
             notes = notes.child(hint(t!("device.maybe_forgotten", labels(self, uncertain))));

@@ -257,6 +257,62 @@ fn usb_serial(id: &str) -> String {
     }
 }
 
+/// For an opaque hub key find the original devnode only in the current
+/// PnP snapshot. PKEY_Device_InstanceId can also supply a raw devnode.
+#[cfg(windows)]
+fn container_node(instance: &str, present: impl FnOnce() -> Vec<u16>) -> Option<String> {
+    if instance.trim().is_empty() || instance.contains('\0') {
+        return None;
+    }
+    if instance.len() != 32 || !instance.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Some(instance.to_owned());
+    }
+    let ids = present();
+    let mut matched = ids
+        .split(|&unit| unit == 0)
+        .take_while(|id| !id.is_empty())
+        .filter_map(|id| String::from_utf16(id).ok())
+        .filter(|id| physical_usb(id).is_some_and(|usb| usb.id.eq_ignore_ascii_case(instance)));
+    let node = matched.next()?;
+    matched
+        .all(|other| other.eq_ignore_ascii_case(&node))
+        .then_some(node)
+}
+
+/// Stable across USB interfaces (HID, audio, lighting) on one physical unit.
+/// Missing, zero and shared root containers must never identify a peripheral.
+#[cfg(windows)]
+pub fn container_id(instance: &str) -> Option<windows::core::GUID> {
+    use windows::Win32::Devices::{DeviceAndDriverInstallation::*, Properties::*};
+    use windows::core::{GUID, HSTRING};
+    let instance = container_node(instance, present_usb_ids)?;
+    let mut node = 0;
+    let mut id = GUID::zeroed();
+    let mut kind = DEVPROPTYPE::default();
+    let mut bytes = size_of::<GUID>() as u32;
+    // SAFETY: the target is exactly the advertised size and remains live.
+    let ok = unsafe {
+        CM_Locate_DevNodeW(
+            &mut node,
+            &HSTRING::from(instance),
+            CM_LOCATE_DEVNODE_NORMAL,
+        ) == CR_SUCCESS
+            && CM_Get_DevNode_PropertyW(
+                node,
+                &DEVPKEY_Device_ContainerId,
+                &mut kind,
+                Some((&raw mut id).cast()),
+                &mut bytes,
+                0,
+            ) == CR_SUCCESS
+    };
+    (ok && kind == DEVPROP_TYPE_GUID
+        && bytes == 16
+        && id != GUID::zeroed()
+        && id != GUID::from_u128(0x00000000_0000_0000_ffff_ffffffffffff))
+    .then_some(id)
+}
+
 #[cfg(windows)]
 fn usb_product(id: &str) -> Option<String> {
     use windows::Win32::Devices::DeviceAndDriverInstallation::{
@@ -347,11 +403,21 @@ pub fn usb_model_id(model: &str) -> Option<(u16, u16)> {
     ))
 }
 
+/// Stały klucz interfejsu bez ujawniania w konfiguracji pełnej ścieżki
+/// zawierającej numer seryjny. Istniejącego klucza USB nie haszujemy ponownie.
+pub fn interface_key(path: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(path.to_ascii_lowercase().as_bytes());
+    format!(
+        "{:032x}",
+        u128::from_be_bytes(digest[..16].try_into().unwrap())
+    )
+}
+
 /// Interfejsy MI_00, MI_01 i LAMPARRAY mają wspólnego rodzica USB. Tylko on
 /// stanowi osobny egzemplarz, również gdy kilka urządzeń ma taki sam PID.
 #[cfg(windows)]
 pub(crate) fn physical_usb(id: &str) -> Option<UsbInstance> {
-    use sha2::{Digest, Sha256};
     let normalized = id.to_ascii_lowercase();
     let (model, instance) = normalized.strip_prefix("usb\\")?.split_once('\\')?;
     if instance.is_empty()
@@ -363,11 +429,7 @@ pub(crate) fn physical_usb(id: &str) -> Option<UsbInstance> {
         return None;
     }
     let (vid, pid) = usb_model_id(model)?;
-    let digest = Sha256::digest(normalized.as_bytes());
-    let id = format!(
-        "{:032x}",
-        u128::from_be_bytes(digest[..16].try_into().ok()?)
-    );
+    let id = interface_key(&normalized);
     Some(UsbInstance { vid, pid, id })
 }
 
@@ -452,6 +514,31 @@ pub fn display_name(value: &[u16]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(windows)]
+    fn opaque_container_keys_resolve_only_the_exact_physical_instance() {
+        let one = r"USB\VID_1038&PID_183C\one";
+        let two = r"USB\VID_1038&PID_183C\two";
+        let child = r"USB\VID_1038&PID_183C&MI_02\child";
+        let present = || {
+            format!("{one}\0{child}\0{two}\0\0")
+                .encode_utf16()
+                .collect()
+        };
+        let key = physical_usb(two).unwrap().id;
+        assert_eq!(
+            container_node(&key.to_ascii_uppercase(), present).as_deref(),
+            Some(two)
+        );
+        assert_eq!(container_node(&interface_key(child), present), None);
+        assert_eq!(container_node(&key, Vec::new), None);
+        assert_eq!(
+            container_node(child, || unreachable!()).as_deref(),
+            Some(child)
+        );
+        assert_eq!(container_node("x\0y", || unreachable!()), None);
+    }
 
     #[test]
     #[cfg(windows)]

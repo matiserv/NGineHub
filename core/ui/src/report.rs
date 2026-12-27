@@ -22,6 +22,27 @@ mod gather;
 mod live;
 mod pace;
 mod programs;
+/// Nie otwieramy HID, gdy sterownik producenta już zarządza urządzeniem.
+/// Z jednej migawki korzystają też wątki wysyłające kolejne klatki.
+pub fn synapse_active() -> bool {
+    use std::{
+        sync::Mutex,
+        time::{Duration, Instant},
+    };
+    static LAST: Mutex<Option<(Instant, bool)>> = Mutex::new(None);
+    let mut previous = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((at, running)) = *previous
+        && at.elapsed() < Duration::from_secs(1)
+    {
+        return running;
+    }
+    let running = programs::all().into_iter().any(|(_, file)| {
+        programs::Program::known(&file)
+            .is_some_and(|p| matches!(p.name, "Razer Synapse" | "OpenRazer"))
+    });
+    *previous = Some((Instant::now(), running));
+    running
+}
 mod recording;
 #[cfg(test)]
 mod tests;

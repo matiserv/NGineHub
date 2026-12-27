@@ -16,6 +16,12 @@ fn access_name(access: Access) -> &'static str {
     match access {
         Access::Read => t!("remote.read"),
         Access::Control => t!("remote.control"),
+        Access::Lighting => "RGB Studio",
+        Access::Batteries => t!("scope.battery"),
+        Access::GameProfiles => t!("scope.games"),
+        Access::Screens => "ScreenNGine",
+        Access::Chatmix => "ChatMix",
+        Access::ScreensChatmix => "ScreenNGine + ChatMix",
     }
 }
 
@@ -168,7 +174,17 @@ impl Settings {
                         )),
                 );
         }
-        let levels = [Access::Read, Access::Control].map(|access| (access, access_name(access)));
+        let levels = [
+            Access::Read,
+            Access::Control,
+            Access::Screens,
+            Access::Chatmix,
+            Access::ScreensChatmix,
+            Access::Lighting,
+            Access::Batteries,
+            Access::GameProfiles,
+        ]
+        .map(|access| (access, access_name(access)));
         let ready = !self.program.name.trim().is_empty();
         list.child(hint(t!("remote.manual")))
             .child(text_field(
@@ -179,12 +195,18 @@ impl Settings {
                 cx,
                 |view, text, _| view.program.name = text,
             ))
-            .child(choices(
+            .child(select(
                 "program-access",
-                self.program.access,
-                &levels,
+                t!("remote.access"),
+                access_name(self.program.access),
+                levels.iter().map(|(_, label)| (*label).into()).collect(),
+                self,
                 cx,
-                |view, access, _| view.program.access = access,
+                move |view, i, _| {
+                    if let Some((access, _)) = levels.get(i) {
+                        view.program.access = *access
+                    }
+                },
             ))
             .child(row().child(button(
                 "program-add",

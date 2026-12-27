@@ -216,7 +216,7 @@
   "steel.mix.behavior": "Comportement",
   "steel.mix.minimum": "Volume minimum de ChatMix",
   "steel.mix.silent": "silence total",
-  "steel.mix.floor_info": "Augmentez le minimum pour entendre les deux canaux même aux extrémités de ChatMix.",
+  "steel.mix.floor_info": "Le minimum s’applique entre les butées. À chaque extrémité, seul le jeu ou le chat reste audible.",
   "steel.mix.duck": "Baisser le jeu quand quelqu’un parle",
   "steel.mix.duck_help": "Le volume du jeu revient à son niveau initial peu après le dernier mot.",
   "steel.mix.free_status": "Disponible.",

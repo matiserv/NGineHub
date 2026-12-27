@@ -224,3 +224,9 @@ impl Family for Newer {
         }
     }
 }
+
+pub(crate) fn balance(link: &mut Link) -> Result<Option<i16>, Error> {
+    Ok(ask(link, NewerHeadsetQuestion::GameChatBalance)?
+        .filter(|reply| GAME_CHAT.contains(&reply[4].into()))
+        .map(|reply| (i16::from(reply[4]) - 15) * 20))
+}

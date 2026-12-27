@@ -27,6 +27,7 @@ pub enum Picture {
     /// Klatki idą osobnym interfejsem.
     Board(Place, &'static Board),
     Ryos,
+    RyosMono(bool),
 }
 
 pub struct Leds {
@@ -53,6 +54,15 @@ const fn newer(spots: &'static [Spot], encode: fn(&[Rgb]) -> Vec<u8>) -> Leds {
 }
 
 pub static WHEEL: Leds = newer(&[WHEEL_SPOT], three_lights);
+pub static PURE_ULTRA: Leds = Leds {
+    control: Place {
+        interface: Some(2),
+        ..OLDER
+    },
+    take: TAKE,
+    give_back: GIVE_BACK,
+    picture: Picture::Zones(&[LOGO_SPOT], three_lights),
+};
 pub static WHEEL_AND_LOGO: Leds = newer(&[WHEEL_SPOT, LOGO_SPOT], three_lights);
 pub static SIDES: Leds = newer(
     &[
@@ -225,6 +235,7 @@ impl Leds {
             Picture::Strips(spots, _) => Shape::board(Size::FULL, spots.iter().copied()),
             Picture::Board(_, board) => board.shape(),
             Picture::Ryos => Shape::Keys { full: true },
+            Picture::RyosMono(full) => Shape::Keys { full },
         }
     }
 
@@ -233,7 +244,10 @@ impl Leds {
             Picture::Board(place, _) => Some(Box::new(place.open(usb)?)),
             _ => None,
         };
-        let control = Box::new(self.control.open(usb)?);
+        let mut control = Box::new(self.control.open(usb)?);
+        if matches!(self.picture, Picture::RyosMono(_)) {
+            super::ryos::current(&mut *control)?;
+        }
         Ok(Live::new(self, &usb.id, control, stream))
     }
 }
@@ -273,7 +287,7 @@ impl Live {
         self.ours = true;
         self.debt.owe();
         if !self.leds.take.is_empty() {
-            self.control.send_feature(self.leds.take)?;
+            self.command(self.leds.take)?;
             self.control.pause(Duration::from_millis(30));
         }
         Ok(())
@@ -288,6 +302,7 @@ impl Live {
                 self.control.send_feature(&encode(&frame.zones))
             }
             Picture::Ryos => self.control.send_feature(&ryos(frame)),
+            Picture::RyosMono(full) => self.command(&super::keyboards::ryos_mono(frame, full)),
             Picture::Board(_, board) => {
                 let stream = self.stream.as_mut().ok_or(Error::Unavailable)?;
                 for packet in board.packets(frame, self.firmware) {
@@ -299,9 +314,17 @@ impl Live {
         }
     }
 
+    fn command(&mut self, report: &[u8]) -> Result<(), Error> {
+        if matches!(self.leds.picture, Picture::RyosMono(_)) {
+            super::ryos::checked(&mut *self.control, report)
+        } else {
+            self.control.send_feature(report)
+        }
+    }
+
     fn give_back(&mut self) -> Result<(), Error> {
         self.ours = false;
-        self.control.send_feature(self.leds.give_back)?;
+        self.command(self.leds.give_back)?;
         self.debt.settle();
         Ok(())
     }
@@ -444,6 +467,9 @@ mod tests {
             let Some(leds) = model.leds() else { continue };
             let (mut lights, control, stream) = live(leds, &format!("roccat-{:04x}", model.pid));
             let control_state = control.0.clone();
+            if matches!(leds.picture, Picture::RyosMono(_)) {
+                control_state.borrow_mut().features.insert(4, vec![4, 1, 0]);
+            }
             control_state
                 .borrow_mut()
                 .features
@@ -456,6 +482,12 @@ mod tests {
             drop(lights);
             for sent in control.sent() {
                 assert!(ALLOWED.contains(&sent[0]), "{} {sent:02x?}", model.name);
+                if matches!(leds.picture, Picture::RyosMono(_)) {
+                    assert!(matches!(
+                        sent.as_slice(),
+                        [0x13, 8, 0..=1, 0, 0, 0, 0, 0] | [0x18, 20, 0, ..]
+                    ));
+                }
                 // Raport 11 ma też inne znaczenie, ale tylko z długością 13.
                 assert!(sent[0] != 0x11 || sent.len() == 3);
                 // Te same numery z inną długością zapisują światła w pamięci.

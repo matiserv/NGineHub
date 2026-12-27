@@ -1,7 +1,8 @@
-//! GeneNGine: sprzęt Genesis. Ustawienia trafiają do pamięci urządzenia.
+//! GeneNGine: sprzęt Genesis. Thor 230 korzysta wyłącznie z ramek ulotnych.
 
 mod catalog;
 mod protocols;
+mod thor230;
 
 use std::sync::Arc;
 
@@ -50,7 +51,7 @@ pub const INTEGRATION: Integration = Integration {
     },
     mount: |tab, _, cx| device_panel::mount(&INTEGRATION, connected, tab, cx),
     startup: None,
-    rgb: None,
+    rgb: Some(ngine_ui::RgbSupport::Direct(thor230::open)),
     input_profiles: cfg!(windows),
     game_events: false,
     sound: None,
@@ -159,7 +160,7 @@ impl<'a> Recognised<'a> {
             Protocol::Thor404 => connection(Thor404, usb),
             Protocol::BatteryVoltage => connection(Voltage, usb),
             Protocol::BatteryPercent => connection(Percent, usb),
-            Protocol::RecognisedOnly => return None,
+            Protocol::Thor230 | Protocol::RecognisedOnly => return None,
         })
     }
 
@@ -168,7 +169,7 @@ impl<'a> Recognised<'a> {
             kind: self.model.kind,
             name: self.name(),
             instance: Some(self.device.usb.id.clone()),
-            shared_rgb: false,
+            shared_rgb: self.model.protocol == Protocol::Thor230,
         }
     }
 }
@@ -181,8 +182,12 @@ fn connected() -> Vec<Device> {
     recognise(HardwareSnapshot::default().usb_descriptions())
         .iter()
         .map(|found| Device {
-            lights: None,
-            note: String::new(),
+            lights: (found.model.protocol == Protocol::Thor230).then(|| thor230::shape().into()),
+            note: if found.model.protocol == Protocol::Thor230 {
+                t!("genesis.thor230").into()
+            } else {
+                String::new()
+            },
             kind: found.model.kind,
             name: found.name(),
             instance: found.device.usb.id.clone(),
@@ -283,10 +288,17 @@ mod tests {
     }
 
     #[test]
+    fn thor_230_live_frames_are_separate_from_persistent_settings_and_lite() {
+        let scan = [usb(0x331a, 0x5020, "", "a"), usb(0x331a, 0x501f, "", "b")];
+        let devices = recognise(&scan);
+        assert!(devices[0].detected().shared_rgb);
+        assert!(devices[0].connect().is_none());
+        assert!(!devices[1].detected().shared_rgb);
+    }
+
+    #[test]
     fn models_without_a_known_protocol_are_never_connected() {
-        for pid in [
-            0x5020, 0x501f, 0x5018, 0x500d, 0x5035, 0x5006, 0x5031, 0x5025,
-        ] {
+        for pid in [0x501f, 0x5018, 0x500d, 0x5035, 0x5006, 0x5031, 0x5025] {
             let devices = [usb(0x331a, pid, "", "a")];
             assert!(recognise(&devices)[0].connect().is_none(), "{pid:04x}");
         }

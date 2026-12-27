@@ -350,3 +350,9 @@ mod tests {
         assert_eq!(is_still(&other, Some(&shown)), Err(Error::ChangedMeanwhile));
     }
 }
+
+impl Direct {
+    pub(crate) fn balance(&self) -> Option<i16> {
+        self.talk(headset::balance).ok().flatten()
+    }
+}

@@ -106,12 +106,15 @@ pub enum ChatMixSource {
 pub struct Channels {
     /// Identyfikator wyjścia, na którym słuchasz.
     pub output: Option<String>,
+    pub follow_default: bool,
     pub mix_source: ChatMixSource,
     /// Od -100 (tylko Gra) do 100 (tylko Czat), przed zastosowaniem dial_floor.
     pub balance: i16,
     pub game: Channel,
     pub chat: Channel,
-    /// Programy do rozmów, bez rozszerzenia. Cała reszta to Gra.
+    /// Only explicitly assigned applications participate in direct mixing.
+    pub game_apps: Vec<String>,
+    /// Programy do rozmów, bez rozszerzenia.
     pub chat_apps: Vec<String>,
     /// Głośność poszczególnych programów, gdy grają prosto w słuchawki.
     pub volumes: BTreeMap<String, f32>,
@@ -129,10 +132,12 @@ impl Default for Channels {
     fn default() -> Self {
         Self {
             output: None,
+            follow_default: false,
             mix_source: ChatMixSource::default(),
             balance: 0,
             game: Channel::default(),
             chat: Channel::default(),
+            game_apps: Vec::new(),
             chat_apps: [
                 "discord",
                 "discordptb",
@@ -893,8 +898,12 @@ pub fn gain_to_db(gain: f32) -> f32 {
 
 /// Położenie pokrętła na wzmocnienie, z dolną granicą.
 pub fn dial_gain(dial: u8, floor: f32) -> f32 {
-    let floor = floor.clamp(0.0, 1.0);
-    taper(floor + (1.0 - floor) * dial.min(100) as f32 / 100.0)
+    // Fade the minimum itself toward the hard stop. Smoothstep has zero
+    // slope at both joins. Larger minimums need more travel for the fade.
+    let f = floor.clamp(0.0, 0.9);
+    let x = dial.min(100) as f32 / 100.0;
+    let t = (x / (0.12 + 0.32 * f)).min(1.0);
+    taper(x + (1.0 - x) * f * t * t * (3.0 - 2.0 * t))
 }
 
 #[cfg(test)]
@@ -1187,7 +1196,20 @@ mod tests {
     fn dial_floor_keeps_the_quiet_channel_audible() {
         assert_eq!((dial_gain(0, 0.0), dial_gain(100, 0.0)), (0.0, 1.0));
         assert_eq!(dial_gain(100, 0.5), 1.0);
-        assert_eq!(dial_gain(0, 0.5), taper(0.5));
+        assert_eq!(dial_gain(0, 0.5), 0.0);
+        for minimum in 0..=90 {
+            let floor = minimum as f32 / 100.0;
+            assert_eq!(dial_gain(0, floor), 0.);
+            assert_eq!(dial_gain(100, floor), 1.);
+            assert!(dial_gain(1, floor) < 0.001);
+            for position in 1..=100 {
+                let step = dial_gain(position, floor) - dial_gain(position - 1, floor);
+                assert!(
+                    (0.0..0.05).contains(&step),
+                    "floor={floor}, position={position}, step={step}"
+                );
+            }
+        }
     }
 
     #[test]

@@ -1,6 +1,9 @@
 //! Jedna strona Audio dla wszystkich marek. Integracje dokładają zakładki,
 //! a korektory zapisane w słuchawkach i głośnikach pokazuje wspólny panel.
 
+#[cfg(windows)]
+mod endpoints;
+
 use gpui::{AnyView, App, Context, IntoElement, Render, Window, prelude::*};
 use ngine_core::{device::Topic, t};
 
@@ -55,12 +58,16 @@ enum Tab {
     Shared(usize),
     /// Korektory w pamięci urządzeń.
     Hardware,
+    #[cfg(windows)]
+    Windows,
 }
 
 struct Sound {
     nav: Navigation,
     editors: Vec<Editor>,
     tab: Tab,
+    #[cfg(windows)]
+    windows: endpoints::Panel,
     /// Otwarte urządzenie i jego panel.
     device: Option<(String, AnyView)>,
 }
@@ -85,6 +92,8 @@ pub fn mount(entries: &'static [Integration], nav: Navigation, cx: &mut App) -> 
             },
             editors,
             device: None,
+            #[cfg(windows)]
+            windows: Default::default(),
         };
         if let Some(device) = device {
             sound.open(&device, cx);
@@ -113,6 +122,10 @@ fn hardware(cx: &App) -> Vec<Report> {
 impl Sound {
     fn go(&mut self, tab: Tab, cx: &mut Context<Self>) {
         self.tab = tab;
+        #[cfg(windows)]
+        if tab == Tab::Windows {
+            self.poll(cx);
+        }
         if tab != Tab::Hardware {
             self.device = None;
             cx.set_global(Only(None));
@@ -183,6 +196,13 @@ impl Render for Sound {
                 )
             })
             .collect();
+        #[cfg(windows)]
+        tabs.push((
+            Tab::Windows,
+            t!("ports.audio"),
+            Icon::Headphones,
+            t!("hub.sound.devices"),
+        ));
         if !devices.is_empty() {
             tabs.push((
                 Tab::Hardware,
@@ -195,6 +215,8 @@ impl Render for Sound {
         }
         let side = sidebar(&tabs, self.tab, cx, Self::go);
         match self.tab {
+            #[cfg(windows)]
+            Tab::Windows => panel_layout(side, "windows-endpoints", self.endpoints(cx)),
             Tab::Shared(n) => {
                 let editor = self.editors.get(n);
                 let id = editor.map_or("sound", |editor| editor.id);

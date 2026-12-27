@@ -263,6 +263,8 @@ impl Host {
         } else if id == MORE {
             let (entries, nav) = (self.integrations, self.nav.clone());
             cx.new(|_| MoreIntegrations { entries, nav }).into()
+        } else if id == crate::screens::PAGE {
+            crate::screens::mount(self.nav.clone(), cx)
         } else if id == sound::PAGE {
             sound::mount(self.integrations, self.nav.clone(), cx)
         } else if let Some(entry) = self.find(id) {
@@ -306,8 +308,13 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
     {
         return ExitCode::SUCCESS;
     }
-    let quiet = argument.as_deref() == Some("--tray") && home.is_some();
-    if quiet && !ngine_core::alerts::Preferences::load().is_ok_and(|saved| saved.background) {
+    let sdk = argument.as_deref() == Some("--sdk") && home.is_some();
+    if sdk && (isolated || !ngine_core::api::Programs::load().is_ok_and(|config| config.enabled)) {
+        return ExitCode::FAILURE;
+    }
+    let quiet = sdk || (argument.as_deref() == Some("--tray") && home.is_some());
+    if quiet && !sdk && !ngine_core::alerts::Preferences::load().is_ok_and(|saved| saved.background)
+    {
         return ExitCode::SUCCESS;
     }
     let (tx, rx) = async_channel::unbounded();
@@ -320,7 +327,12 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
             crate::report::window_name(first.id).leak()
         };
         trace::log_panics(program);
-        match instance::claim(id, nav.clone()) {
+        let owner = if sdk {
+            instance::claim_background
+        } else {
+            instance::claim
+        };
+        match owner(id, nav.clone()) {
             Ok(true) => trace::serve(program),
             Ok(false) => return ExitCode::SUCCESS,
             Err(error) => {
@@ -332,6 +344,7 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
             }
         }
     }
+    let _screens = (!isolated && home.is_some()).then(crate::screens::Running::start);
     let host = Host {
         nav: nav.clone(),
         integrations,
@@ -375,10 +388,14 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
             }
             cx.set_global(services);
             sync::monitor(integrations, cx);
+            #[cfg(windows)]
+            if !isolated && (home.is_some() || first.id == "audiongine") {
+                crate::mix_input::start(nav.clone());
+            }
             crate::status::monitor(integrations, nav.clone(), isolated, cx);
             if home.is_some() {
                 crate::remote::monitor(isolated, cx);
-                if !quiet && !isolated {
+                if (!quiet || sdk) && !isolated {
                     sound::resume();
                 }
             }
@@ -391,7 +408,7 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
             if home.is_some() && SyncProfile::load().is_ok_and(|p| p.enabled) {
                 nav.apply_rgb();
             }
-            if argument.as_deref() != Some("--tray") || (active.is_empty() && !quiet) {
+            if !sdk && (argument.as_deref() != Some("--tray") || (active.is_empty() && !quiet)) {
                 nav.show(id);
                 if argument.as_deref() == Some("--layout") {
                     nav.edit_layout();
@@ -1176,6 +1193,12 @@ impl Shell {
         if let Some(entry) = sound::owner(self.host.integrations) {
             tabs.push((sound::PAGE, entry.name, entry.symbol(), t!("hub.title")));
         }
+        tabs.push((
+            crate::screens::PAGE,
+            "ScreenNGine",
+            Icon::Screen,
+            t!("hub.title"),
+        ));
         let (found, rest) = by_presence(self.host.integrations, cx);
         for entry in found {
             tabs.push((entry.id, entry.name, entry.symbol(), t!("hub.title")));

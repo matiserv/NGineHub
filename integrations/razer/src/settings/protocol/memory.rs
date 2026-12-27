@@ -1,14 +1,14 @@
 //! Komplet ustawień jednego urządzenia. Zapis zaczyna się od świeżego odczytu
 //! i wysyła tylko różnice, a każdą z nich potwierdza kolejny odczyt.
 
-use ngine_core::device::{Error, Settings};
+use ngine_core::device::{Battery, Error, Settings};
 
 use super::buttons::Assignment;
 use super::lighting::Effect;
 use super::models::Model;
 use super::profiles::{Bank, Profiles};
 use super::sensitivity::{Dpi, Stages};
-use super::switches::{Wheel, battery_percent};
+use super::switches::{Wheel, battery_reading};
 use super::{Reply, Session, Transport, optional};
 
 /// `None` oznacza ustawienie, którego model nie ma albo którego nie podał.
@@ -16,8 +16,9 @@ use super::{Reply, Session, Transport, optional};
 pub(super) struct Memory {
     pub model: Model,
     pub bank: u8,
+    pub extra: Vec<super::registers::Value>,
     pub profiles: Option<Profiles>,
-    pub battery_percent: Option<u8>,
+    pub battery: Option<Battery>,
     pub current_dpi: Option<Dpi>,
     pub stages: Option<Stages>,
     pub polling_hertz: Option<u16>,
@@ -36,11 +37,11 @@ pub fn read(device: &mut dyn Transport, model: Model) -> Result<Settings, Error>
 }
 
 /// Sama bateria: jedno pytanie zamiast całej pamięci.
-pub fn battery(device: &mut dyn Transport, model: Model) -> Result<Option<u8>, Error> {
+pub fn battery(device: &mut dyn Transport, model: Model) -> Result<Option<Battery>, Error> {
     let Some(transaction) = model.battery else {
         return Ok(None);
     };
-    Ok(optional(battery_percent(transaction, &mut Session { device }))?.flatten())
+    optional(battery_reading(transaction, &mut Session { device }))
 }
 
 pub fn write(
@@ -113,7 +114,7 @@ impl Memory {
     fn read(model: Model, session: &mut Session) -> Result<Self, Error> {
         let profiles = match model.bank {
             Bank::ActiveProfile => Some(required(Profiles::read(session))?),
-            Bank::First | Bank::ActiveKeyboardProfile => None,
+            Bank::First | Bank::ActiveKeyboardProfile | Bank::Selected(_) => None,
         };
         // Profil pokazany użytkownikowi i numer banku do zapisu pochodzą z jednego odczytu.
         let bank = match profiles {
@@ -133,10 +134,13 @@ impl Memory {
             model,
             bank,
             profiles,
-            battery_percent: ask(model.battery, |tx| battery_percent(tx, session))?.flatten(),
+            extra: super::registers::read(model.pid, bank, session)?,
+            battery: ask(model.battery, |tx| battery_reading(tx, session))?,
             current_dpi: ask(model.current_dpi, |dpi| dpi.read(session))?,
             stages: stages.filter(|stages| !model.needs_all_stages || stages.uses_all_rows()),
-            polling_hertz: ask(model.polling, |polling| polling.read(session))?,
+            polling_hertz: ask(model.polling, |polling| {
+                polling.for_slot(bank).read(session)
+            })?,
             buttons: read_buttons(model, bank, session)?,
             wheel: read_wheel(model, bank, session)?,
             effect: ask(light.filter(|light| light.reports_effect()), |light| {
@@ -165,7 +169,12 @@ impl Memory {
         if let Some((polling, hertz)) =
             changed(model.polling, self.polling_hertz, old.polling_hertz)
         {
-            polling.write(hertz, session)?;
+            polling.for_slot(self.bank).write(hertz, session)?;
+        }
+        for (next, previous) in self.extra.iter().zip(&old.extra) {
+            if next != previous {
+                next.write(session)?;
+            }
         }
         if self.stages != old.stages
             && let (Some(table), Some(stages)) = (model.stages, &self.stages)
@@ -228,6 +237,10 @@ fn read_wheel(model: Model, bank: u8, session: &mut Session) -> Result<Vec<(Whee
     let mut states = Vec::new();
     if model.has_wheel_controls {
         for wheel in [Wheel::FreeSpin, Wheel::Acceleration, Wheel::SmartReel] {
+            if matches!(model.pid, 0x00e2 | 0x00e3) && wheel == Wheel::FreeSpin {
+                // V4 Pro używa wielostanowego 02/30, a nie przełącznika 02/14.
+                continue;
+            }
             states.extend(optional(wheel.read(bank, session))?.map(|on| (wheel, on)));
         }
     }

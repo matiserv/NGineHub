@@ -202,3 +202,198 @@ fn the_list_of_programs_survives_a_restart() {
     assert_eq!(read.find(&token).unwrap().name, "Panel");
     assert!(read.find("ngine_").is_none());
 }
+
+struct SdkClient(BufReader<TcpStream>);
+impl SdkClient {
+    fn connect(server: &Server, key: &str) -> Self {
+        let mut socket = TcpStream::connect((Ipv4Addr::LOCALHOST, server.port())).unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        write!(socket,"POST /v1/sdk HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {key}\r\nConnection: Upgrade\r\nUpgrade: ngine-sdk/1\r\nContent-Length: 0\r\n\r\n").unwrap();
+        let mut reader = BufReader::new(socket);
+        let mut header = String::new();
+        reader.read_line(&mut header).unwrap();
+        assert!(header.starts_with("HTTP/1.1 101"));
+        while header != "\r\n" {
+            header.clear();
+            assert!(reader.read_line(&mut header).unwrap() > 0);
+        }
+        Self(reader)
+    }
+    fn turn(&mut self, line: &str) -> Value {
+        if writeln!(self.0.get_mut(), "{line}").is_err() {
+            return Value::Null;
+        }
+        let mut answer = String::new();
+        if let Err(e) = self.0.read_line(&mut answer) {
+            assert!(matches!(
+                e.kind(),
+                io::ErrorKind::ConnectionReset
+                    | io::ErrorKind::ConnectionAborted
+                    | io::ErrorKind::BrokenPipe
+            ));
+        }
+        serde_json::from_str::<Value>(&answer).unwrap_or_default()
+    }
+    fn ping(&mut self) -> Value {
+        self.turn(r#"{"op":"ping"}"#)
+    }
+}
+#[test]
+fn scoped_handshake_cannot_use_another_feature_or_keep_a_revoked_session() {
+    let hub = server(false);
+    let (key, list) = hub.add("Local display", Access::Screens).unwrap();
+    assert_eq!(ask(&hub, "POST /v1/rgb", &key, "{}").0, 403);
+    let mut old = SdkClient::connect(&hub, &key);
+    assert_eq!(
+        old.turn(r#"{"versions":[0,999]}"#)["error"],
+        "incompatible_version"
+    );
+    let mut client = SdkClient::connect(&hub, &key);
+    let reply = client.turn(r#"{"versions":[2,1]}"#);
+    assert_eq!(reply["version"], 1);
+    assert_eq!(reply["capabilities"], json!(["screens"]));
+    assert_eq!(client.turn(r#"{"op":"center"}"#)["error"], "forbidden");
+    assert_eq!(client.turn("{bad")["error"], "invalid_command");
+    assert_eq!(client.ping(), Value::Null);
+    let mut client = SdkClient::connect(&hub, &key);
+    assert_eq!(client.turn(r#"{"versions":[1]}"#)["version"], 1);
+    hub.remove(list.list[0].id);
+    assert_eq!(client.ping(), Value::Null);
+}
+#[test]
+fn oversized_input_closes_the_session_and_restart_requires_a_new_handshake() {
+    let hub = server(false);
+    let (key, list) = hub.add("Local display", Access::Screens).unwrap();
+    let mut client = SdkClient::connect(&hub, &key);
+    assert_eq!(client.turn(r#"{"versions":[1]}"#)["version"], 1);
+    let bad = client.turn(&"x".repeat(32769));
+    assert!(bad.is_null() || bad["error"] == "invalid_frame");
+    assert_eq!(client.ping(), Value::Null);
+    let mut live = SdkClient::connect(&hub, &key);
+    assert_eq!(live.turn(r#"{"versions":[1]}"#)["version"], 1);
+    drop(hub);
+    let new = Server::start(list, 0, Box::new(|_| Err(Refusal::Busy)), Box::new(|| ())).unwrap();
+    assert_eq!(live.ping(), Value::Null);
+    let mut other = SdkClient::connect(&new, &key);
+    assert_eq!(other.turn(r#"{"versions":[1]}"#)["version"], 1);
+    assert_eq!(other.ping(), json!({"ok":{}}));
+}
+#[test]
+fn one_clients_rate_limit_never_consumes_another_clients_budget() {
+    let hub = server(false);
+    let (key, list) = hub.add("Heavy", Access::Screens).unwrap();
+    let (light, _) = hub.add("Other", Access::Screens).unwrap();
+    let mut client = SdkClient::connect(&hub, &key);
+    assert_eq!(client.turn(r#"{"versions":[1]}"#)["version"], 1);
+    let id = list.list[0].id;
+    for _ in 1..MAX_CALLS {
+        assert!(has_time(&hub.shared, id));
+    }
+    assert_eq!(client.ping()["error"], "rate_limited");
+    let mut fresh = SdkClient::connect(&hub, &light);
+    assert_eq!(fresh.turn(r#"{"versions":[1]}"#)["version"], 1);
+    assert_eq!(fresh.ping(), json!({"ok":{}}));
+}
+
+#[test]
+fn revocation_in_flight_cancels_the_prepared_operation_and_buffered_successor() {
+    let hub = server(false);
+    let (key, list) = hub.add("Revoked in flight", Access::Screens).unwrap();
+    let mut client = SdkClient::connect(&hub, &key);
+    assert_eq!(client.turn(r#"{"versions":[1]}"#)["version"], 1);
+    let (entered, seen) = sync_channel(1);
+    let (resume, gate) = sync_channel(1);
+    *lock(&hub.shared.sdk_test.gate) = Some((entered, gate));
+    let frame = b"{\"op\":\"show\",\"screen\":\"test\",\"widgets\":[]}\n";
+    client.0.get_mut().write_all(frame).unwrap();
+    seen.recv_timeout(Duration::from_secs(3)).unwrap();
+    client.0.get_mut().write_all(frame).unwrap();
+    hub.remove(list.list[0].id);
+    resume.send(()).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while !lock(&hub.shared.sdk).is_empty() && Instant::now() < deadline {
+        thread::yield_now();
+    }
+    assert!(lock(&hub.shared.sdk).is_empty());
+    assert_eq!(hub.shared.sdk_test.applied.load(Ordering::SeqCst), 0);
+    let (key, _) = hub.add("Next", Access::Screens).unwrap();
+    let mut next = SdkClient::connect(&hub, &key);
+    assert_eq!(next.turn(r#"{"versions":[1]}"#)["version"], 1);
+    assert_eq!(next.ping(), json!({"ok":{}}));
+}
+
+/// Exercise the real session, including acquisition, queue handoff, the
+/// ownership check used by the UI and the cleanup handler after revocation.
+#[test]
+fn removing_a_key_while_rgb_is_acquired_cancels_both_writes_and_returns_the_lease() {
+    let _serial = lock(&sdk::TEST_LIGHTING);
+    let (entered, seen) = sync_channel(1);
+    let (resume, gate) = sync_channel(1);
+    let gate = Mutex::new(Some(gate));
+    let calls = Arc::new(AtomicUsize::new(0));
+    let writes = Arc::new(AtomicUsize::new(0));
+    let releases = Arc::new(AtomicUsize::new(0));
+    let handler = {
+        let calls = calls.clone();
+        let writes = writes.clone();
+        let releases = releases.clone();
+        move |call| {
+            let Call::SessionLighting { owner, change } = call else {
+                return Err(Refusal::Busy);
+            };
+            if change.is_none() {
+                releases.fetch_add(1, Ordering::SeqCst);
+                return Ok(json!({}));
+            }
+            calls.fetch_add(1, Ordering::SeqCst);
+            if let Some(wait) = lock(&gate).take() {
+                entered.send(owner).unwrap();
+                wait.recv_timeout(Duration::from_secs(5)).unwrap();
+            }
+            if !owns_lighting(owner) {
+                return Err(Refusal::Busy);
+            }
+            writes.fetch_add(1, Ordering::SeqCst);
+            Ok(json!({"applied":true}))
+        }
+    };
+    let hub = Server::start(
+        Programs {
+            enabled: true,
+            lan: false,
+            list: vec![],
+        },
+        0,
+        Box::new(handler),
+        Box::new(|| ()),
+    )
+    .unwrap();
+    let (key, list) = hub.add("Lighting", Access::Lighting).unwrap();
+    let mut client = SdkClient::connect(&hub, &key);
+    assert_eq!(client.turn(r#"{"versions":[1]}"#)["version"], 1);
+    // Pipeline both commands. The second can already be in the server's reader.
+    let command = r#"{"op":"set_lighting","brightness":0.25}"#;
+    writeln!(client.0.get_mut(), "{command}\n{command}").unwrap();
+    let owner = seen.recv_timeout(Duration::from_secs(3)).unwrap();
+    assert!(owns_lighting(owner));
+    hub.remove(list.list[0].id);
+    assert!(!owns_lighting(owner));
+    resume.send(()).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while !lock(&hub.shared.sdk).is_empty() && Instant::now() < deadline {
+        thread::yield_now();
+    }
+    assert!(lock(&hub.shared.sdk).is_empty());
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert_eq!(writes.load(Ordering::SeqCst), 0);
+    assert_eq!(releases.load(Ordering::SeqCst), 1);
+    let (key, _) = hub.add("Successor", Access::Lighting).unwrap();
+    let mut next = SdkClient::connect(&hub, &key);
+    assert_eq!(next.turn(r#"{"versions":[1]}"#)["version"], 1);
+    assert_eq!(next.turn(command)["ok"]["applied"], true);
+    assert_eq!(next.turn(r#"{"op":"release_lighting"}"#)["ok"], json!({}));
+    assert_eq!(writes.load(Ordering::SeqCst), 1);
+    assert_eq!(releases.load(Ordering::SeqCst), 2);
+}

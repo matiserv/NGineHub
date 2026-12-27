@@ -13,7 +13,7 @@ use ngine_core::{
     adapters::{HardwareSnapshot, UsbInstance},
     badge::Badge,
     device::{Connection, Error},
-    lights::{Output, Shape},
+    lights::{Output, Shape, argb},
     t,
 };
 use ngine_ui::{
@@ -28,7 +28,8 @@ use protocols::{
         headset::Headset,
         peripheral::{Peripheral, Receiver, Role},
     },
-    nxp, open,
+    link, nxp, open,
+    special::Kind,
     void::Void,
 };
 
@@ -48,17 +49,24 @@ pub const INTEGRATION: Integration = Integration {
     ],
     detect: |scan| {
         present(scan.usb())
-            .map(|(model, usb)| DetectedDevice {
-                kind: model.kind(),
-                name: model.title(),
-                instance: Some(usb.id.clone()),
-                // Wspólne RGB włącza się samo dla nowych urządzeń, więc nie
-                // może nikomu zabrać przycisków.
-                shared_rgb: model.shape().is_some() && model.side_effect().is_none(),
+            .map(|(model, usb)| {
+                if link::is_lcd(usb.pid) {
+                    link::register_screen(usb, &model.title());
+                }
+                DetectedDevice {
+                    kind: model.kind(),
+                    name: model.title(),
+                    instance: Some(usb.id.clone()),
+                    // Wspólne RGB włącza się samo dla nowych urządzeń, więc nie
+                    // może nikomu zabrać przycisków.
+                    shared_rgb: model.shared_rgb(usb),
+                }
             })
             .collect()
     },
-    mount: |tab, _, cx| device_panel::mount(&INTEGRATION, connected, tab, cx),
+    mount: |tab, _, cx| {
+        device_panel::mount_with(&INTEGRATION, connected, tab, link::editors(cx), cx)
+    },
     startup: None,
     rgb: Some(RgbSupport::Direct(open_lights)),
     input_profiles: cfg!(windows),
@@ -75,10 +83,7 @@ pub const INTEGRATION: Integration = Integration {
 pub fn catalogue() -> Vec<Listed> {
     catalog::MODELS
         .iter()
-        .map(|model| {
-            let recognised = matches!(model.driver, Driver::RecognisedOnly(_));
-            Listed::unchecked(model.kind(), model.title(), !recognised)
-        })
+        .map(|model| Listed::unchecked(model.kind(), model.title(), true))
         .collect()
 }
 
@@ -91,12 +96,35 @@ fn present(devices: &[UsbInstance]) -> impl Iterator<Item = (&'static Model, &Us
 type Text = fn() -> &'static str;
 
 impl Model {
+    fn shared_rgb(&self, usb: &UsbInstance) -> bool {
+        if self.geometry(usb).is_none() {
+            return false;
+        }
+        ngine_ui::hardware::register_direct(&usb.id, open_lights);
+        self.side_effect().is_none() && !link::is_lcd(usb.pid)
+    }
+
     fn title(&self) -> String {
         format!("Corsair {}", self.name)
     }
 
+    fn geometry(&self, usb: &UsbInstance) -> Option<Shape> {
+        match self.driver {
+            Driver::Node(node) => {
+                argb::register(&usb.id, node.ports(&usb.id));
+                Some(node.shape(&usb.id))
+            }
+            Driver::Link => {
+                argb::register(&usb.id, link::ports(usb));
+                Some(link::shape(usb))
+            }
+            _ => self.shape(),
+        }
+    }
+
     fn shape(&self) -> Option<Shape> {
         match self.driver {
+            Driver::Special(kind) => kind.shape(self.pid),
             Driver::BragiMouse(_, Some((leds, _)))
             | Driver::BragiKeyboard(Some((leds, _)))
             | Driver::BragiMousepad((leds, _)) => Some(leds.shape()),
@@ -111,10 +139,12 @@ impl Model {
     /// i przyciski działają zawsze.
     fn side_effect(&self) -> Option<Text> {
         match self.driver {
-            Driver::BragiMouse(_, Some(_)) | Driver::NxpMouse(_, Some(_)) => {
-                Some(|| t!("corsair.lights.mouse"))
-            }
-            Driver::BragiKeyboard(Some(_)) | Driver::NxpLights(_, nxp::lights::Leds::K55) => {
+            Driver::Special(Kind::Nightsword | Kind::Sabre3 | Kind::Receiver | Kind::DarkCore)
+            | Driver::BragiMouse(_, Some(_))
+            | Driver::NxpMouse(_, Some(_)) => Some(|| t!("corsair.lights.mouse")),
+            Driver::Special(Kind::Clipper)
+            | Driver::BragiKeyboard(Some(_))
+            | Driver::NxpLights(_, nxp::lights::Leds::K55) => {
                 Some(|| t!("corsair.lights.keyboard"))
             }
             _ => None,
@@ -140,10 +170,22 @@ impl Model {
 
     fn connect(&self, usb: &UsbInstance) -> Option<Arc<dyn Connection>> {
         if let Some(family) = self.peripheral() {
+            if self.pid == 0x1bc6 {
+                return Some(device(bragi::verified::Optical(family), usb));
+            }
             return Some(device(family, usb));
         }
         Some(match self.driver {
+            Driver::Katar => device(bragi::verified::Katar(self.pid), usb),
+            Driver::Special(Kind::Hs80) => return None,
+            Driver::Special(kind) => device(kind.settings(usb), usb),
             Driver::Slipstream => device(Receiver { known: paired }, usb),
+            Driver::Wireless(_) => match self.pid {
+                0x1b62 | 0x2b07 => device(bragi::peripheral::KeyboardReceiver(self.pid), usb),
+                0x1b50 => device(nxp::K63Receiver, usb),
+                0x0a45 | 0x0a6a => device(bragi::headset::Probe(self.pid), usb),
+                _ => return None,
+            },
             Driver::Headset {
                 sidetone,
                 noise_cancelling,
@@ -173,10 +215,17 @@ impl Model {
 
     fn output(&self, usb: &UsbInstance) -> Result<Box<dyn Output>, Error> {
         match self.driver {
+            Driver::Node(node) => node.output(usb),
+            Driver::Special(kind) if kind.shape(self.pid).is_some() => kind.output(usb),
             Driver::BragiMouse(_, Some((leds, only)))
             | Driver::BragiKeyboard(Some((leds, only)))
             | Driver::BragiMousepad((leds, only)) => {
-                let port = open(usb, bragi::PLACE, None)?;
+                let _turn = protocols::turn();
+                let port = if self.pid == 0x1bc6 {
+                    bragi::verified::optical_port(usb)?
+                } else {
+                    open(usb, bragi::PLACE, None)?
+                };
                 Ok(Box::new(bragi::lights::Live::new(
                     port, &usb.id, leds, only,
                 )))
@@ -197,8 +246,12 @@ impl Model {
             name: self.title(),
             instance: usb.id.clone(),
             connection: self.connect(usb),
-            lights: self.shape().map(Into::into),
-            note: self.side_effect().map_or("", |text| text()).into(),
+            lights: self.geometry(usb).map(Into::into),
+            note: match self.driver {
+                Driver::Node(node) => node.note().into(),
+                Driver::Link => link::note(usb),
+                _ => self.side_effect().map_or("", |text| text()).into(),
+            },
         }
     }
 }
@@ -225,12 +278,17 @@ fn paired(pid: u16) -> Option<(&'static str, Peripheral)> {
 fn open_lights(instance: &str) -> Option<DirectLights> {
     let scan = HardwareSnapshot::default();
     let (model, usb) = present(scan.usb()).find(|(_, usb)| usb.id == instance)?;
+    if matches!(model.driver, Driver::Link) {
+        return link::open_lights(usb).ok();
+    }
     Some(DirectLights {
         element: model.kind().art(),
-        shape: model.shape()?,
+        shape: model.geometry(usb)?,
         output: model.output(usb).ok()?,
     })
 }
+
+pub use protocols::link::{screens_start, screens_stop};
 
 fn connected() -> Vec<Device> {
     present(HardwareSnapshot::default().usb())
@@ -298,10 +356,10 @@ mod tests {
     }
 
     #[test]
-    fn disputed_models_are_shown_but_nothing_talks_to_them() {
-        for pid in [0x1b4b, 0x1bc6, 0x2b1b, 0x2b28, 0x0c10] {
+    fn wireless_variants_have_no_implicit_lighting() {
+        for pid in [0x1b62, 0x2b07, 0x1b50, 0x0a45, 0x0a6a] {
             let device = model(pid).device(&usb(pid));
-            assert!(device.connection.is_none(), "{}", device.name);
+            assert!(device.connection.is_some(), "{}", device.name);
             assert!(device.lights.is_none(), "{}", device.name);
         }
     }
@@ -310,9 +368,8 @@ mod tests {
     fn everything_else_has_settings_or_lights() {
         for model in catalog::MODELS {
             let device = model.device(&usb(model.pid));
-            let recognised = matches!(model.driver, Driver::RecognisedOnly(_));
             let useful = device.connection.is_some() || device.lights.is_some();
-            assert_eq!(useful, !recognised, "{}", device.name);
+            assert!(useful, "{}", device.name);
         }
     }
 
@@ -320,21 +377,29 @@ mod tests {
     fn shared_rgb_never_takes_buttons_away_by_itself() {
         let found: Vec<_> = catalog::MODELS
             .iter()
-            .map(|model| (model.title(), model.shape(), model.side_effect()))
-            .filter(|(_, shape, effect)| shape.is_some() && effect.is_none())
-            .map(|(name, ..)| name)
+            .filter(|model| model.shared_rgb(&usb(model.pid)))
+            .map(|model| model.title())
             .collect();
         assert_eq!(
             found,
             [
                 "Corsair MM700 RGB",
                 "Corsair MM700 RGB 3XL",
+                "Corsair HS80 RGB USB",
                 "Corsair K65 LUX RGB",
                 "Corsair K65 RGB RAPIDFIRE",
                 "Corsair K70 LUX RGB",
                 "Corsair STRAFE RGB",
                 "Corsair MM800 RGB POLARIS",
                 "Corsair ST100 RGB",
+                "Corsair iCUE LINK System Hub",
+                "Corsair Lighting Node CORE",
+                "Corsair Lighting Node PRO",
+                "Corsair Commander PRO",
+                "Corsair Obsidian 1000D",
+                "Corsair LS100",
+                "Corsair SPEC OMEGA RGB",
+                "Corsair LT100",
             ]
         );
         // Pozostałe światła mają opisany skutek uboczny.

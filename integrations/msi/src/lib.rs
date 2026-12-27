@@ -1,5 +1,7 @@
 //! MystNGine: płyty główne, karty graficzne i akcesoria MSI z Mystic Light.
-//! Wszystko świeci przez OpenRGB. Własnych poleceń ta integracja nie wysyła.
+//! Natywne 761, pozostałe urządzenia przez OpenRGB.
+
+mod native;
 
 mod detect;
 
@@ -35,7 +37,9 @@ pub const INTEGRATION: Integration = Integration {
         DeviceKind::Strip,
     ],
     detect: detect::connected,
-    mount: |tab, _, cx| hardware::mount(&INTEGRATION, DEVICES, Vec::new, tab, Vec::new(), cx),
+    mount: |tab, _, cx| {
+        hardware::mount(&INTEGRATION, DEVICES, native::devices, tab, Vec::new(), cx)
+    },
     startup: None,
     rgb: Some(RgbSupport::Controller(DEVICES)),
     input_profiles: cfg!(windows),

@@ -213,6 +213,10 @@ impl Wired {
                     continue;
                 };
                 if let Some(block) = Block::new(report) {
+                    if self.firmware == b"1009" && block.0[offset::SENSOR] != 0x06 {
+                        // Eternal: we only have documentation for the PMW3360.
+                        return Err(Error::OtherModel);
+                    }
                     let sensor = sensor(block.0[offset::SENSOR]).ok_or(Error::OtherModel)?;
                     return Ok((block, sensor));
                 }
@@ -428,6 +432,24 @@ mod tests {
                 bytes[offset::DPI..offset::DPI + 8]
             );
         }
+    }
+
+    #[test]
+    fn eternal_requires_both_firmware_and_sensor_and_preserves_unedited_bytes() {
+        let driver = Wired { firmware: b"1009" };
+        let mut mouse = FakeMouse::new();
+        assert!(driver.read(&mut mouse).is_err());
+        mouse.version = *b"1009";
+        mouse.block[offset::SENSOR] = 0x03;
+        assert!(driver.read(&mut mouse).is_err());
+        mouse.block[offset::SENSOR] = 0x06;
+        let before = driver.read(&mut mouse).unwrap();
+        let mut draft = before.clone();
+        assert!(draft.set(Setting::DpiStage(2), Value::Number(1200)));
+        let mut expected = mouse.block.clone();
+        expected[offset::DPI + 1] = 11;
+        super::super::save(&driver, &mut mouse, &before, &draft).unwrap();
+        assert_eq!(mouse.block, expected);
     }
 
     #[test]

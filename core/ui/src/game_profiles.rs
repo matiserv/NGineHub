@@ -537,3 +537,22 @@ mod tests {
         assert_eq!(read_config(&path).unwrap(), Some(deck));
     }
 }
+
+/// Explicit read-only grant. Never include full executable paths, commands or
+/// the user's macro contents.
+pub(crate) fn summary() -> serde_json::Value {
+    let mut list = Vec::new();
+    let mut append = |provider: &str, games: io::Result<Vec<Game>>| {
+        for g in games.unwrap_or_default().into_iter().take(128) {
+            let file = g.exe.rsplit(['/', '\\']).next().unwrap_or_default();
+            if !file.is_empty() && file.len() <= 255 && list.len() < 256 {
+                list.push(serde_json::json!({"provider":provider,"executable":file,"enabled":g.enabled,"audio":g.audio}));
+            }
+        }
+    };
+    append("general", Editor::General.read());
+    for src in SOURCES.get().copied().unwrap_or_default() {
+        append(src.id, (src.read)());
+    }
+    serde_json::json!({"profiles":list})
+}

@@ -87,6 +87,12 @@ fn group(
         let Some(product) = ps4::product(&path).filter(|p| Model::of(*p).is_none()) else {
             continue;
         };
+        use lifengine_core::catalog::{Product, Protocol};
+        if Product::find(product)
+            .is_some_and(|p| !matches!(p.protocol, Protocol::HidPlusPlus | Protocol::Unknown))
+        {
+            continue;
+        }
         let id = parent(&path);
         let node = usb.iter().find(|node| Some(&node.id) == id.as_ref());
         found.push((path, product, node.copied()));

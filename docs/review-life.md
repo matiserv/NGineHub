@@ -2,6 +2,8 @@
 
 ## Hardware
 
+For connection-specific settings on older mice, receiver validation, G-keys and ASTRO headsets, see the [Logitech coverage table](logitech-coverage.md). [ScreenNGine](screen-devices.md) lists the separate display interfaces.
+
 The wired **Logitech G502 HERO** (`046D:C08B`) is supported and tested on Windows. A user confirmed detection and opened the mouse settings on physical hardware. This report covers the wired HERO only. Onboard writes and individual settings still need separate testing.
 
 LogiNGine groups the [HID interfaces](../integrations/life/device/src/hidpp.rs) of a wired mouse by USB parent. For receivers it also keeps the HID++ slot in the [instance key](../integrations/life/core/src/gadget.rs). The [device list](../integrations/life/panel/src/detect.rs) compares cable and radio reports only after validating their connected parents. A unique matching pair can share one entry. Ambiguous matches keep separate entries. Simulated tests cover two G502 HERO mice, repeated unit IDs on LIGHTSPEED and Unifying slots, and a stale wired report after unplugging.

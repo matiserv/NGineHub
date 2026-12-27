@@ -1,11 +1,15 @@
 //! Protokoły ROCCAT i Turtle Beach. Opisy i źródła: docs/review-roccat.md.
 
 pub mod air;
+pub mod extra;
 pub mod kain_200;
 pub mod keyboards;
 pub mod lights;
+pub mod ryos;
+pub mod savu;
 pub mod settings;
 pub mod stealth_600;
+pub mod xp_air;
 
 #[cfg(test)]
 pub mod fake;

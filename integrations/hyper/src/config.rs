@@ -122,7 +122,7 @@ fn replace(path: &Path, contents: &[u8]) -> io::Result<()> {
     let mut file = fs::File::create_new(&temp)?;
     let written = file.write_all(contents);
     drop(file);
-    let result = written.and_then(|_| fs::rename(&temp, path));
+    let result = written.and_then(|_| ngine_core::atomic_file::replace(&temp, path));
     if result.is_err() {
         let _ = fs::remove_file(temp);
     }

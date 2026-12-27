@@ -248,6 +248,7 @@ impl Endpoint {
                 Side::Volume => eRender,
             };
             let list = devices.EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE)?;
+            let mut matching = None;
             for index in 0..list.GetCount()? {
                 // Brak właściwości w innej karcie lub jej odłączenie podczas
                 // przeglądania listy nie może ukryć następnego mikrofonu.
@@ -263,13 +264,20 @@ impl Endpoint {
                 if !devices::matches(&instance.to_string(), model.audio) {
                     continue;
                 }
+                // This old per-model view has no instance selection. Use the
+                // common Windows endpoint page for Game/Chat and duplicate units.
+                if matching.replace(device).is_some() {
+                    return Ok(None);
+                }
+            }
+            if let Some(device) = matching {
                 let Ok(volume) = device.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) else {
-                    continue;
+                    return Ok(None);
                 };
                 let listener: IAudioEndpointVolumeCallback =
                     Listener(notify.clone(), model, side).into();
                 if volume.RegisterControlChangeNotify(&listener).is_err() {
-                    continue;
+                    return Ok(None);
                 }
                 return Ok(Some(Self { volume, listener }));
             }

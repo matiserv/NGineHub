@@ -194,6 +194,71 @@ impl Family for Peripheral {
     }
 }
 
+/// Do not select an arbitrary child or confuse a dongle PID with a keyboard.
+pub struct KeyboardReceiver(pub u16);
+
+impl KeyboardReceiver {
+    fn target(&self, port: &mut dyn Port) -> Result<(u8, Identity), Error> {
+        let mask = plain(port, SELF)
+            .ask(Fact::Children)?
+            .ok_or(Error::UnexpectedReply)?
+            & !1;
+        if mask == 0 {
+            return Err(Error::Asleep);
+        }
+        if !mask.is_power_of_two() || mask > 128 {
+            return Err(Error::NotPaired);
+        }
+        let target = SELF | mask.trailing_zeros() as u8;
+        let pid = plain(port, target)
+            .ask(Fact::ProductId)?
+            .ok_or(Error::NotPaired)?;
+        match (self.0, pid) {
+            (0x1b62, 0x1b6e) | (0x2b07, 0x2b10 | 0x2b11 | 0x2b23) => {
+                Ok((target, Identity::Own(format!("{pid:04x}:{target}"))))
+            }
+            _ => Err(Error::NotPaired),
+        }
+    }
+}
+
+const KEYBOARD: Peripheral = Peripheral {
+    role: Role::Keyboard,
+    notice: None,
+};
+
+impl Family for KeyboardReceiver {
+    const PLACE: Usage = PLACE;
+    fn read(&self, port: &mut dyn Port) -> Result<Settings, Error> {
+        let (target, id) = self.target(port)?;
+        let mut settings = KEYBOARD.describe(&mut plain(port, target))?;
+        settings.identity = id;
+        Ok(settings)
+    }
+    fn write(
+        &self,
+        port: &mut dyn Port,
+        before: &Settings,
+        after: &Settings,
+    ) -> Result<After, Error> {
+        let (target, id) = self.target(port)?;
+        if before.identity != id || after.identity != id {
+            return Err(Error::OtherModel);
+        }
+        let mut live = KEYBOARD.describe(&mut plain(port, target))?;
+        for setting in after.changed_from(before) {
+            let value = after.value(setting).ok_or(Error::NotConfirmed)?;
+            if live.value(setting) != before.value(setting) || !live.set(setting, value) {
+                return Err(Error::ChangedMeanwhile);
+            }
+        }
+        if self.target(port)?.1 != id {
+            return Err(Error::OtherModel);
+        }
+        KEYBOARD.store(&mut plain(port, target), before, after)
+    }
+}
+
 /// Mysz za odbiornikiem Slipstream. Model poznajemy po numerze USB, który
 /// miałaby po podłączeniu kablem.
 pub struct Receiver {
@@ -409,6 +474,26 @@ mod tests {
         }
     }
 
+    #[test]
+    fn keyboard_receiver_requires_one_verified_keyboard_in_the_same_slot() {
+        for (adapter, pid) in [(0x2b07, 0x2b10), (0x1b62, 0x1b6e)] {
+            let receiver = KeyboardReceiver(adapter);
+            let mut dev = FakeDevice::with(&[(0x36, 2)]);
+            dev.add(9, &[(0x12, pid), (0x44, 2), (0x03, 1)]);
+            let before = receiver.read(&mut dev).unwrap();
+            let mut after = before.clone();
+            assert!(after.set(Setting::Brightness, Value::Number(3)));
+            dev.add(SELF, &[(0x36, 6)]);
+            assert!(receiver.write(&mut dev, &before, &after).is_err());
+            dev.add(SELF, &[(0x36, 2)]);
+            dev.add(9, &[(0x12, 0x1b5e)]);
+            assert!(receiver.write(&mut dev, &before, &after).is_err());
+            assert!(dev.writes().is_empty());
+            dev.add(9, &[(0x12, pid)]);
+            receiver.write(&mut dev, &before, &after).unwrap();
+            assert_eq!(dev.writes(), [(9, 0x44, 3)]);
+        }
+    }
     #[test]
     fn a_receiver_shows_the_mouse_paired_with_it() {
         let mut device = FakeDevice::with(&[(0x36, 0b100), (0x01, 4)]);

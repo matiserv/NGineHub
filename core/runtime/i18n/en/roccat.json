@@ -1,3 +1,9 @@
 {
-  "roccat.summary": "ROCCAT and Turtle Beach mice, keyboards, mouse pads and headsets."
+  "roccat.ryos_mono": "Five onboard profiles. Per-key lighting is monochrome. Stopping an effect restores the keyboard’s lighting mode.",
+  "roccat.summary": "ROCCAT and Turtle Beach mice, keyboards, mouse pads, headsets and microphones.",
+  "roccat.enabled": "On",
+  "roccat.xp_receiver": "Read-only profile over the receiver. Connect the mouse by cable to save settings.",
+  "roccat.xp_cable": "Changes are saved to the active onboard profile. Keep the mouse connected until confirmation.",
+  "roccat.burst": "The app requests hardware mode on stop. Restoration of the previous effect needs hardware testing.",
+  "roccat.off_on_release": "When control stops, the app turns the LEDs off. Restoring the previous effect is unavailable."
 }

@@ -41,7 +41,7 @@ fn figure(name: &'static str, value: String) -> impl IntoElement {
 
 /// Słuchawki spoza rodziny Nova Pro mówią o sobie różnie dużo.
 fn other_status(headset: &HeadsetState) -> Option<gpui::Div> {
-    let battery = headset.battery.map(|level| {
+    let battery = headset.battery_level().map(|level| {
         let text = match (headset.connected, headset.charging) {
             (false, _) => ngine_core::t!("steel.headset.off").into(),
             (_, true) => ngine_core::t!("steel.headset.level_charging"),
@@ -72,13 +72,11 @@ fn microphone(muted: bool) -> String {
 
 /// Zapasowa bateria w stacji i wyciszenie, których nie ma wśród ustawień.
 fn nova_status(nova: &NovaState) -> gpui::Div {
-    let level = nova.battery_percent();
-    let headset = if !nova.connected {
-        ngine_core::t!("steel.headset.off").to_owned()
-    } else if nova.charging {
-        ngine_core::t!("steel.headset.level_charging")
-    } else {
-        format!("{level}%")
+    let headset = match (nova.connected, nova.battery_level(), nova.charging) {
+        (false, ..) => ngine_core::t!("steel.headset.off").to_owned(),
+        (_, None, _) => "—".into(),
+        (_, Some(level), true) => ngine_core::t!("steel.headset.level_charging"),
+        (_, Some(level), false) => format!("{level}%"),
     };
     panel_box().child(
         div()
@@ -90,7 +88,8 @@ fn nova_status(nova: &NovaState) -> gpui::Div {
             ))
             .child(figure(
                 ngine_core::t!("steel.headset.spare"),
-                format!("{}%", nova.spare_percent()),
+                nova.spare_level()
+                    .map_or_else(|| "—".into(), |n| format!("{n}%")),
             ))
             .child(figure(
                 ngine_core::t!("steel.headset.mic"),

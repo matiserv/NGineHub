@@ -21,10 +21,7 @@ use ngine_core::{
 use super::{
     CONTINUE_HEAD, Canvas, Command, DONE, Entered, HANDLE_BUSY, Link, SELF, WRITE_HEAD, Wire,
 };
-use crate::{
-    icue,
-    protocols::{Debt, port::Port, turn},
-};
+use crate::protocols::{Debt, port::Port, turn};
 
 /// Bez poleceń urządzenie wraca do własnych efektów, a hub wysyła nieruchomy
 /// obraz tylko raz. iCUE odzywa się co 52 s, OpenLinkHub co 20 s.
@@ -239,7 +236,7 @@ impl<P: Port + Send + 'static> Live<P> {
             Debt(instance.to_owned()),
             leds,
             only,
-            icue::is_running,
+            crate::protocols::rival,
             HEARTBEAT,
         )
     }

@@ -45,9 +45,9 @@ impl HidPort {
                 let path = info.path().to_str().ok()?;
                 let caps = capabilities(path)?;
                 Some(Self {
-                    wire: wire(is_numbered, &caps)?,
+                    wire: protocol(usb, is_numbered, &caps)?,
                     input: usize::from(caps.InputReportByteLength).max(1),
-                    device: hid::open_path(path).ok()?,
+                    device: hid::open_instance_path(path, &usb.id).ok()?,
                 })
             });
         let first = found.next().ok_or(Error::Unavailable)?;
@@ -56,6 +56,20 @@ impl HidPort {
             None => Ok(first),
         }
     }
+}
+
+fn protocol(usb: &UsbInstance, numbered: bool, caps: &HIDP_CAPS) -> Option<Wire> {
+    if usb.vid == 0x03eb {
+        return (matches!(usb.pid, 0xff01 | 0xff02)
+            && !numbered
+            && caps.FeatureReportByteLength >= 8
+            && caps.InputReportByteLength == 129
+            && caps.OutputReportByteLength == 129)
+            .then_some(Wire::Legacy {
+                full: usb.pid == 0xff02,
+            });
+    }
+    wire(numbered, caps)
 }
 
 /// `None`, gdy długości raportów nie pasują do żadnej znanej klawiatury.
@@ -145,5 +159,16 @@ mod tests {
             assert_eq!(wire(is_numbered, &caps(257, output, 8)), None);
         }
         assert_eq!(wire(false, &caps(257, 257, 0)), None);
+        let old = UsbInstance {
+            vid: 0x03eb,
+            pid: 0xff02,
+            id: "Two".into(),
+        };
+        assert_eq!(
+            protocol(&old, false, &caps(129, 129, 8)),
+            Some(Wire::Legacy { full: true })
+        );
+        assert_eq!(protocol(&old, true, &caps(129, 129, 8)), None);
+        assert_eq!(protocol(&old, false, &caps(257, 257, 8)), None);
     }
 }

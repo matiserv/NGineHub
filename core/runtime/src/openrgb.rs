@@ -82,7 +82,7 @@ mod modes;
 mod msi;
 mod release;
 use modes::Mode;
-pub use msi::{has_msi_rgb_board, msi_board_ids, msi_graphics_cards, msi_motherboards};
+pub use msi::{has_msi_rgb_board, msi_761, msi_board_ids, msi_graphics_cards, msi_motherboards};
 #[cfg(windows)]
 mod package;
 #[cfg(target_os = "linux")]
@@ -114,6 +114,56 @@ pub fn running() -> Running {
     }
     #[cfg(not(any(windows, target_os = "linux")))]
     Running::Nobody
+}
+
+/// Native HID controllers yield even when a foreign process has no SDK.
+/// Share the process/port check between all lighting threads.
+pub fn external_active() -> bool {
+    use std::{
+        sync::{Mutex, OnceLock},
+        time::{Duration, Instant},
+    };
+    static LAST: OnceLock<Mutex<Option<(Instant, bool)>>> = OnceLock::new();
+    let mut last = LAST
+        .get_or_init(Mutex::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if let Some((time, active)) = *last
+        && time.elapsed() < Duration::from_secs(1)
+    {
+        return active;
+    }
+    let active = running() != Running::Nobody;
+    *last = Some((Instant::now(), active));
+    active
+}
+
+thread_local! {
+    static NATIVE_LIGHTS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Scope only the direct lighting worker. Profile, audio and input threads
+/// never inherit this policy, and a normal release can restore the old look.
+pub fn with_native_lights<T>(run: impl FnOnce() -> T) -> T {
+    struct Reset(bool);
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            NATIVE_LIGHTS.set(self.0);
+        }
+    }
+    let _reset = Reset(NATIVE_LIGHTS.replace(true));
+    run()
+}
+
+pub(crate) fn native_write_blocked() -> bool {
+    NATIVE_LIGHTS.get() && external_active()
+}
+
+fn changes_lighting(command: u32) -> bool {
+    matches!(
+        command,
+        RESIZE_ZONE | UPDATE_LEDS | CUSTOM_MODE | UPDATE_MODE | SAVE_MODE
+    )
 }
 
 /// Przygotuj i sprawdź pakiet bez otwierania kontrolerów. Każde uruchomienie serwera
@@ -572,6 +622,7 @@ struct Client {
     socket: TcpStream,
     deadline: Instant,
     bytes_left: usize,
+    conflicting_session: fn() -> bool,
 }
 
 impl Client {
@@ -596,6 +647,7 @@ impl Client {
             socket,
             deadline,
             bytes_left: MAX_TOTAL,
+            conflicting_session: external_active,
         };
         let version = client.number(NEGOTIATE, &VERSION.to_le_bytes())?;
         if version < VERSION {
@@ -762,6 +814,11 @@ impl Client {
     }
 
     fn send(&mut self, id: u32, command: u32, payload: &[u8]) -> io::Result<()> {
+        // The supervisor also retires the server, but an already opened
+        // stream or panel can still hold its connection during that handoff.
+        if changes_lighting(command) && (self.conflicting_session)() {
+            return Err(ErrorKind::ResourceBusy.into());
+        }
         let mut packet = Vec::with_capacity(16 + payload.len());
         packet.extend(b"ORGB");
         packet.extend(id.to_le_bytes());
@@ -1103,7 +1160,11 @@ mod tests {
             pid: std::process::id(),
             foreign: false,
         };
-        (Client::connect(endpoint).unwrap(), job)
+        // The socket belongs to the test process. Simulate the session
+        // state explicitly, independent of programs on the developer's PC.
+        let mut client = Client::connect(endpoint).unwrap();
+        client.conflicting_session = || false;
+        (client, job)
     }
 
     fn report(socket: &mut TcpStream, id: u32, device: &Controller) {
@@ -1347,6 +1408,41 @@ mod tests {
         assert!(msi(&device("MSI", "RTX 3080 Suprim X", "I2C: 1", 2)));
         assert!(!msi(&device("MSI", "MSI-RGB", "0x4E", 0)));
         assert!(!msi(&device("SteelSeries", "MSI Laptop", "HID: x", 5)));
+    }
+
+    #[test]
+    fn foreign_session_blocks_mutations_and_not_discovery() {
+        let (mut client, job) = server(|socket| {
+            expect(socket, 0, COUNT, &[]);
+            socket
+                .write_all(&frame(0, COUNT, &0u32.to_le_bytes()))
+                .unwrap();
+        });
+        client.conflicting_session = || true;
+        for id in [
+            RESIZE_ZONE,
+            UPDATE_LEDS,
+            CUSTOM_MODE,
+            UPDATE_MODE,
+            SAVE_MODE,
+        ] {
+            assert_eq!(
+                client.send(0, id, &[]).unwrap_err().kind(),
+                ErrorKind::ResourceBusy
+            );
+        }
+        assert!(client.indices().unwrap().is_empty());
+        job.join().unwrap();
+        for id in [COUNT, DESCRIPTION, NEGOTIATE, CLIENT_NAME, LIST_CHANGED] {
+            assert!(!changes_lighting(id));
+        }
+        assert!(!NATIVE_LIGHTS.get());
+        with_native_lights(|| {
+            with_native_lights(|| assert!(NATIVE_LIGHTS.get()));
+            assert!(NATIVE_LIGHTS.get());
+            assert!(!std::thread::spawn(|| NATIVE_LIGHTS.get()).join().unwrap());
+        });
+        assert!(!NATIVE_LIGHTS.get());
     }
 
     #[test]

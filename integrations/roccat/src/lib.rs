@@ -9,6 +9,7 @@ use catalog::{Driver, Model};
 use ngine_core::{
     adapters::{HardwareSnapshot, UsbInstance},
     device::Connection,
+    lights::Shape,
     t,
 };
 use ngine_ui::{
@@ -31,6 +32,7 @@ pub const INTEGRATION: Integration = Integration {
         DeviceKind::Keyboard,
         DeviceKind::Mousepad,
         DeviceKind::Headset,
+        DeviceKind::Microphone,
     ],
     detect: |scan| {
         present(scan.usb())
@@ -38,7 +40,12 @@ pub const INTEGRATION: Integration = Integration {
                 kind: model.kind,
                 name: model.title(),
                 instance: Some(usb.id.clone()),
-                shared_rgb: model.leds().is_some(),
+                shared_rgb: {
+                    if model.shape().is_some() {
+                        ngine_ui::hardware::register_direct(&usb.id, open_lights);
+                    }
+                    model.leds().is_some()
+                },
             })
             .collect()
     },
@@ -73,12 +80,22 @@ fn present(devices: &[UsbInstance]) -> impl Iterator<Item = (&'static Model, &Us
 }
 
 impl Model {
+    fn shape(&self) -> Option<Shape> {
+        match self.driver {
+            Driver::Extra(product) => Some(product.shape()),
+            _ => self.leds().map(|leds| leds.shape()),
+        }
+    }
+
     fn connect(&self, usb: &UsbInstance) -> Option<Arc<dyn Connection>> {
         Some(match self.driver {
             Driver::Mouse(layout, _) => talk_to(layout, usb),
             Driver::KoneProAir(place) => talk_to(KoneProAir(place), usb),
             Driver::Kain200 => talk_to(Kain200, usb),
             Driver::Stealth600 => talk_to(Stealth600, usb),
+            Driver::Savu => talk_to(protocols::savu::Savu, usb),
+            Driver::Ryos(_) => talk_to(protocols::ryos::Profile, usb),
+            Driver::Extra(product) => product.connection(usb)?,
             Driver::Lights(_) | Driver::RecognisedOnly => return None,
         })
     }
@@ -89,8 +106,12 @@ impl Model {
             name: self.title(),
             instance: usb.id.clone(),
             connection: self.connect(usb),
-            lights: self.leds().map(|leds| leds.shape().into()),
-            note: String::new(),
+            lights: self.shape().map(Into::into),
+            note: match self.driver {
+                Driver::Extra(product) => product.note().into(),
+                Driver::Ryos(Some(_)) => ngine_core::t!("roccat.ryos_mono").into(),
+                _ => String::new(),
+            },
         }
     }
 }
@@ -103,11 +124,13 @@ fn talk_to<F: Family>(family: F, usb: &UsbInstance) -> Arc<dyn Connection> {
 fn open_lights(instance: &str) -> Option<DirectLights> {
     let scan = HardwareSnapshot::default();
     let (model, usb) = present(scan.usb()).find(|(_, usb)| usb.id == instance)?;
-    let leds = model.leds()?;
     Some(DirectLights {
         element: model.kind.art(),
-        shape: leds.shape(),
-        output: Box::new(leds.open(usb).ok()?),
+        shape: model.shape()?,
+        output: match model.driver {
+            Driver::Extra(product) => product.output(usb).ok()?,
+            _ => Box::new(model.leds()?.open(usb).ok()?),
+        },
     })
 }
 

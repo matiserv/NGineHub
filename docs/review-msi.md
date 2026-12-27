@@ -1,6 +1,6 @@
 # MystNGine on Windows
 
-MystNGine recognizes MSI hardware and lights it up via a [private OpenRGB session](rgb.md). It does not send any commands to the devices itself.
+MystNGine controls [selected Mystic Light 761 boards](msi-761.md) directly. Other supported models use a [private OpenRGB session](rgb.md).
 
 **These models still need hardware testing.** The scope is based on OpenRGB 1.1 code, and tests check the detector list and recognition without connected devices.
 
@@ -32,9 +32,9 @@ On Windows the hub imports strip lengths for the `JRAINBOW`, `JCORSAIR`, `JAF`, 
 
 Older versions of OpenRGB could permanently damage the lighting controller on MSI boards. The authors state in the code that they fixed the bug, but they left untested models disabled. We adhere to this division and add our own limitations.
 
-- Only OpenRGB writes to the board controller. MystNGine does not have its own HID code.
+- On the 761 allowlist, the direct driver takes exclusive ownership and the private server skips both shared detectors. Its four outputs start at zero addresses.
 - Motherboard detection runs only if Windows reports MSI as the board manufacturer. An MSI graphics card alone cannot activate it.
-- The number `0DB0:0076` covers many different boards. OpenRGB sends an empty report `0x51` to them before checking the name. Therefore, we enable these two detectors only for 35 names and 7 model numbers described by OpenRGB. Other board variants with the same number are only recognized.
+- The number `0DB0:0076` covers many different boards. OpenRGB sends an empty report `0x51` to them before checking the name. Direct mode requires an exact name in the approved 761 list. Dedicated older model codes use the filtered OpenRGB path. Unknown variants with the shared ID stay in detection mode.
 - Live colors leave flash memory untouched. Flash writes require an explicit click.
 
 One known risk remains. If an older board from the list does not respond to a setting read, for example if MSI Center occupies it, OpenRGB will send it the same empty report. We have not found documentation on what the controller does then. The safest approach is to close MSI Center before using the lights.

@@ -1,6 +1,9 @@
 //! Wybiera, co pokazać na obu ekranach OLED.
 
+mod screen;
 mod sdk;
+pub(crate) use screen::bitmap;
+pub(crate) use screen::mount;
 
 use std::time::{Duration, Instant};
 
@@ -39,6 +42,9 @@ pub struct Displays {
 
 struct Screen {
     area: Area,
+    custom: screen::Pages,
+    suspended: Option<Duration>,
+    paused: Duration,
     painter: Painter,
     templates: Vec<Page>,
     /// Ostatnio wysłany obraz. `None`: ekran należy do urządzenia.
@@ -102,6 +108,9 @@ impl Displays {
     pub fn new() -> Self {
         let screen = |area| Screen {
             area,
+            custom: screen::Pages::default(),
+            suspended: None,
+            paused: Duration::ZERO,
             painter: Painter::default(),
             templates: templates(area),
             shown: None,
@@ -144,6 +153,8 @@ impl Displays {
         };
         screen.shown = None;
         screen.sdk_text = None;
+        screen.suspended = None;
+        screen.paused = Duration::ZERO;
     }
 
     /// Zwraca zmiany dla stacji i klawiatury oraz czas do następnej klatki.
@@ -185,14 +196,17 @@ impl Displays {
                        held: Option<usize>,
                        enabled: bool,
                        sdk: Option<&Content>| {
-            if !enabled {
+            let custom = screen.custom.update(screen.area, now);
+            if !enabled && !custom {
                 // Wyłączony ekran nie przyjmuje również klatek z GameSense.
                 screen.last = None;
                 screen.leaving = None;
                 screen.sdk_text = None;
+                screen.suspended = None;
+                screen.paused = Duration::ZERO;
                 return screen.shown.take().map(|_| None);
             }
-            let game = games.screen(screen.area, now);
+            let game = enabled.then(|| games.screen(screen.area, now)).flatten();
             let frame = Frame {
                 display,
                 live,
@@ -247,13 +261,21 @@ struct Frame<'a> {
 
 impl Screen {
     fn refresh(&mut self, frame: &Frame, game: Option<Bitmap>) -> (Change, bool) {
+        let overlay = self.custom.active() || (frame.display.sdk && frame.sdk.is_some());
+        if overlay {
+            self.suspended.get_or_insert(frame.clock);
+        } else if let Some(since) = self.suspended.take() {
+            self.paused += frame.clock.saturating_sub(since);
+        }
         if !frame.display.sdk || !matches!(frame.sdk, Some(Content::Text(_))) {
             self.sdk_text = None;
         }
         let mut lively = false;
         let image = game.or_else(|| {
             if !frame.display.on {
-                return None;
+                let custom = self.custom.draw(self.area, frame.clock);
+                lively = custom.is_some();
+                return custom;
             }
             let (image, moves) = self.draw(frame);
             lively = moves;
@@ -330,7 +352,15 @@ impl Screen {
             return (finish(image, frame), true);
         }
 
-        let turn = clock.as_secs() / display.rotate.max(1) as u64;
+        if event.is_none()
+            && frame.held.is_none()
+            && let Some(image) = self.custom.draw(self.area, frame.clock)
+        {
+            (self.last, self.leaving) = (None, None);
+            // ScreenNGine stosuje własne przesuwanie pikseli i wygaszanie.
+            return (image, true);
+        }
+        let turn = clock.saturating_sub(self.paused).as_secs() / display.rotate.max(1) as u64;
         let chosen = frame.held.or_else(|| {
             let count = display.pages.len();
             (count > 0).then(|| (turn as usize + frame.skipped) % count)

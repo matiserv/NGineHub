@@ -30,6 +30,13 @@ struct Controlled {
 }
 
 impl Controlled {
+    fn allowed(&self) -> bool {
+        self.target
+            .instance
+            .as_deref()
+            .is_none_or(|id| crate::hardware::sdk_allowed(id, self.hardware.family))
+    }
+
     /// Po odłączeniu nie wolno podmienić urządzenia na inną sztukę tego samego
     /// modelu, nawet pod tą samą nazwą SDK.
     fn is_same_device(&self) -> bool {
@@ -39,7 +46,7 @@ impl Controlled {
 
 impl Output for Controlled {
     fn send(&mut self, frame: &Frame) -> Result<(), Error> {
-        if self.stream.is_none() && !self.is_same_device() {
+        if !self.allowed() || (self.stream.is_none() && !self.is_same_device()) {
             return Err(Error::Unavailable);
         }
         let stream = match &mut self.stream {
@@ -59,6 +66,10 @@ impl Output for Controlled {
     }
 
     fn release(&mut self) -> Result<(), Error> {
+        if !self.allowed() {
+            self.stream = None;
+            return Ok(());
+        }
         let result = match self.stream.take() {
             Some(stream) => stream.release(),
             // Zerwany strumień nie zdążył oddać świateł.

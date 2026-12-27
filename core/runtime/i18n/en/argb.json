@@ -1,0 +1,17 @@
+{
+  "argb.strip": "Strip",
+  "argb.fan": "Fan",
+  "argb.custom": "Custom",
+  "argb.chain": "Daisy chain",
+  "argb.split": "Parallel splitter",
+  "argb.backward": "← Reversed",
+  "argb.forward": "→ Forward",
+  "argb.test": "Test ends · 4 s",
+  "argb.reset": "Reset",
+  "argb.active": "Active LEDs",
+  "argb.units": "Units (1–{})",
+  "argb.each": "{} LEDs per unit",
+  "argb.invalid": "Check the LED range, step and combined output limit.",
+  "argb.total": "Up to {} LEDs across the controller.",
+  "argb.help": "Enter the chain total or the length of one parallel branch. Leave active LEDs blank for the full range. After saving, the test marks the start red and the end green."
+}

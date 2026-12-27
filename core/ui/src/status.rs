@@ -1,6 +1,7 @@
 //! Stan akumulatorów ze wszystkich marek i to, co z niego wynika: pasek okna,
 //! ikony obok zegara, powiadomienia i praca po zamknięciu okna.
 
+pub(crate) mod fresh;
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
@@ -84,6 +85,7 @@ fn can_have_battery(kind: DeviceKind) -> bool {
 #[derive(Default)]
 pub(crate) struct Status {
     readings: Vec<(&'static Integration, Reading)>,
+    history: fresh::History,
     pub preferences: Preferences,
     /// Pliku nie dało się odczytać, więc go nie nadpisujemy.
     pub broken: bool,
@@ -118,6 +120,10 @@ impl Shown {
             t!("alerts.level", self.name, percent)
         }
     }
+}
+
+pub(crate) fn battery_sources(cx: &App) -> Vec<String> {
+    cx.global::<Status>().history.lines()
 }
 
 pub(crate) fn shown(cx: &App) -> Vec<Shown> {
@@ -194,6 +200,7 @@ pub(crate) fn monitor(
     });
     #[cfg(windows)]
     system_tray::apply(cx);
+    let pending = std::sync::Arc::new(Mutex::new(std::collections::HashSet::new()));
     cx.spawn(async move |cx| {
         loop {
             let (scanned, generation) = cx.update(|cx| {
@@ -227,21 +234,80 @@ pub(crate) fn monitor(
                 }
                 questions
             });
-            // Śpiący sprzęt jednej marki nie opóźnia pozostałych.
-            let answers: Vec<_> = questions
-                .into_iter()
-                .map(|(entry, collect)| {
-                    let work = cx.background_executor().spawn(async move { collect() });
-                    (entry, work)
-                })
-                .collect();
-            let mut readings = Vec::new();
-            for (entry, work) in answers {
-                readings.extend(work.await.into_iter().map(|reading| (entry, reading)));
+            // One outstanding operation per owner. A sleeping peripheral can
+            // neither block the hub nor make an old sample look new.
+            let (send, recv) = std::sync::mpsc::channel::<Vec<fresh::Observation>>();
+            let started = Instant::now();
+            let submit =
+                |id: &'static str, work: Box<dyn FnOnce() -> Vec<fresh::Observation> + Send>| {
+                    if !pending.lock().unwrap().insert(id) {
+                        return;
+                    }
+                    let busy = pending.clone();
+                    let tx = send.clone();
+                    if std::thread::Builder::new()
+                        .name(format!("Battery {id}"))
+                        .spawn(move || {
+                            let result =
+                                std::panic::catch_unwind(std::panic::AssertUnwindSafe(work));
+                            busy.lock().unwrap().remove(id);
+                            if let Ok(readings) = result {
+                                let _ = tx.send(readings);
+                            }
+                        })
+                        .is_err()
+                    {
+                        pending.lock().unwrap().remove(id);
+                    }
+                };
+            for (entry, collect) in questions {
+                submit(
+                    entry.id,
+                    Box::new(move || {
+                        collect()
+                            .into_iter()
+                            .map(|r| fresh::Observation::native(entry, r, started))
+                            .collect()
+                    }),
+                );
+            }
+            #[cfg(windows)]
+            if hub && !isolated && !cfg!(test) {
+                submit(
+                    "windows-usb",
+                    Box::new(|| crate::windows_devices::battery::collect(false)),
+                );
+                if cx.update(|cx| cx.global::<Status>().preferences.bluetooth_battery) {
+                    submit(
+                        "windows-ble",
+                        Box::new(|| crate::windows_devices::battery::collect(true)),
+                    );
+                }
+            }
+            drop(send);
+            let mut items = Vec::new();
+            while started.elapsed() < Duration::from_secs(8) {
+                match recv.try_recv() {
+                    Ok(batch) => items.extend(batch),
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => break,
+                    Err(std::sync::mpsc::TryRecvError::Empty) => {
+                        cx.background_executor()
+                            .timer(Duration::from_millis(50))
+                            .await
+                    }
+                }
             }
             cx.update(|cx| {
+                let inventory = cx.global::<Inventory>();
+                if generation != inventory.generation {
+                    return;
+                }
+                let reports = inventory.reports.clone();
                 let status = cx.global_mut::<Status>();
-                let changed = !same(&status.readings, &readings);
+                let before = status.history.lines();
+                let readings = status.history.choose(items, &reports, Instant::now());
+                let changed =
+                    !same(&status.readings, &readings) || before != status.history.lines();
                 status.readings = readings;
                 notify(&nav, cx);
                 if changed {
@@ -289,6 +355,7 @@ fn notify(nav: &Navigation, cx: &mut App) {
 /// Wszystko, co reguła ma zrobić: powiadomienie i zmiana świateł.
 fn perform(notice: &Notice, nav: &Navigation, cx: &mut App) {
     if notice.rule.notify {
+        ngine_core::screen::notify(&describe(notice));
         show(notice, nav, cx);
     }
     let seconds = notice.rule.light_seconds;

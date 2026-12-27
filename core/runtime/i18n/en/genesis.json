@@ -1,5 +1,6 @@
 {
-  "genesis.summary": "Genesis mice and keyboards with settings stored on the device. Headsets and microphones are only recognized.",
+  "genesis.thor230": "Select static mode in the Genesis software first and close OemDrv. NGineHub updates key colors in RAM only. The LEDs turn off when control ends.",
+  "genesis.summary": "Genesis mouse and keyboard settings, live key colors on Thor 230, and detection of USB headsets and microphones.",
   "genesis.colour.red": "Red",
   "genesis.colour.green": "Green",
   "genesis.colour.blue": "Blue",

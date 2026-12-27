@@ -18,8 +18,12 @@ AimNGine communicates with Lamzu, Pulsar, Endgame Gear, Glorious, VXE, and Zaopi
 | VXE R1, R1 Pro, R1 Pro Max `3554` | Compx | DPI levels and their colors, polling rate, lift-off distance, angle snapping, Motion Sync, Ripple Control, debounce, sleep, buttons, battery |
 | Zaopin Z1 Pro Max, Z2 `3554:F524`, `F526`, `F527` | Compx | as above without sleep |
 | Glorious Model O, O-, D `258A:0036`, `0033` | [Glorious](protocols/glorious.md) | DPI levels, polling rate |
+| Glorious Model O Eternal `3794:A000` | [Glorious, firmware 1009](coverage-extra.md) | DPI levels, polling rate |
+| Pulsar X2 Wireless `25A7:FA7B/FA7C` | [Compx, Areson](coverage-extra.md) | DPI levels and colors, polling rate up to 1000 Hz, sensor switches, lift-off, debounce, five buttons, battery |
 | Endgame Gear OP1we, XM2we `3367:1960`–`1962` | Compx | DPI levels, polling rate, lift-off distance, battery |
 | Lamzu from 2024: Inca, Maya X, Maya M, Aurora, Tachi, Thorn V2, Atlantis Champion, Orcus and others `37B0`, `373E` | proprietary Lamzu | DPI levels, polling rate, lift-off distance, angle snapping, debounce, sleep, battery |
+| OP1w / XM2w 4K including v2, cable `3367:1972/1968/1984/1982` | [4K](../integrations/aim/src/protocols/wireless.rs) | Read and edit CPI, stages, lift-off, sensor options, debounce, sleep and supported button mappings. Keep the existing radio rate. |
+| OP1w / XM2w 4K including v2, receiver `3367:1970` | 4K radio | Query the paired VID/PID on each operation. Same controls plus polling rate and battery. Sleep, unknown models and changed pairings prevent writes. No local physical verification. The XM2w layout still needs confirmation. |
 | Endgame Gear OP1 8K, XM2 8K and their v2, Purple Frost versions | proprietary Endgame | DPI levels and their count, polling rate up to 8000 Hz, lift-off distance, angle snapping, Motion Sync, debounce, buttons |
 
 The panel does not control the lighting of these mice.
@@ -29,18 +33,14 @@ The panel does not control the lighting of these mice.
 | Mice | Reason |
 | --- | --- |
 | Pulsar Pro, ZywOo The Chosen X | only the battery query is documented |
-| Endgame Gear 4K receiver for OP1w and XM2w | only one source describes the settings layout |
 | Glorious Model O, O-, D and D- Wireless, O Pro, Series One Pro, O 2 Pro, D 2 Pro, Series 2 Pro | only the battery query is documented |
 
 ## Detection only
 
 | Mouse | Reason |
 | --- | --- |
-| Pulsar X2 first series `25A7` | the sources do not specify the mouse's identifier, and many brands use these USB IDs |
-| Endgame Gear OP1w and XM2w 4K wired | only one source describes the settings layout |
 | Endgame Gear EL1 | one source and a different encoding for lift-off distance |
-| Endgame Gear XM1r, OP1, OP1 RGB | older electronics that no one has tested on hardware |
-| Glorious Model O Eternal | a separate protocol that we do not support |
+| Endgame Gear XM1r, OP1, OP1 RGB | the 4K driver cannot confirm the settings layout on these USB variants |
 
 The KB65HE keyboard is not in the catalog because we could not find its USB ID or protocol description.
 

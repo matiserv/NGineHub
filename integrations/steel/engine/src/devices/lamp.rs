@@ -66,6 +66,10 @@ fn serve(opened: &Opened, model: &Model, commands: &Receiver<Command>) -> HidRes
     loop {
         match commands.recv_timeout(RETRY) {
             Ok(Command::Colors(pid, zones)) if pid == model.pid => {
+                if ngine_core::openrgb::external_active() {
+                    shown.clear();
+                    continue;
+                }
                 shown.send(
                     Frame {
                         zones,
@@ -80,11 +84,14 @@ fn serve(opened: &Opened, model: &Model, commands: &Receiver<Command>) -> HidRes
             Ok(Command::Ask(question)) if question.is_for(opened.instance.as_deref()) => {
                 let repaint = repainted && question.writes();
                 let packets = repaint.then(|| {
+                    if ngine_core::openrgb::external_active() {
+                        return Vec::new();
+                    }
                     let still = question.still.map(|rgb| shown.order().base.color(rgb));
                     resting(model, still)
                 });
                 question.answer_resting(&mut line, packets);
-                if repaint {
+                if repaint && !ngine_core::openrgb::external_active() {
                     shown.replay(|frame| line.send_colors(&model.colors(&frame.zones)))?;
                 }
             }

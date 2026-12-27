@@ -216,7 +216,7 @@
   "steel.mix.behavior": "Zachowanie",
   "steel.mix.minimum": "Minimalna głośność ChatMix",
   "steel.mix.silent": "zupełna cisza",
-  "steel.mix.floor_info": "Podnieś minimum, aby oba kanały pozostały słyszalne przy skrajnym położeniu ChatMix.",
+  "steel.mix.floor_info": "Minimum obowiązuje między krańcami. Na skraju słychać wyłącznie Grę lub Czat.",
   "steel.mix.duck": "Ściszaj Grę, gdy ktoś mówi",
   "steel.mix.duck_help": "Gra wraca do swojej głośności chwilę po ostatnim słowie.",
   "steel.mix.free_status": "Wolny.",

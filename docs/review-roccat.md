@@ -2,6 +2,8 @@
 
 RocNGine communicates with ROCCAT and Turtle Beach devices without Swarm and Swarm II. Most models use HID feature reports, where the first byte is the command number. Kone Pro Air, Kain 200, and Stealth 600 have separate protocols.
 
+See [additional ROCCAT coverage](roccat-coverage.md) for Kone XP Air and its dock, Burst Pro Air, Kone Pure Ultra, Savu, Elo, Syn Pro Air and Torch.
+
 **These models still need hardware testing.** Tests check the documented protocol bytes on simulated devices. For Kova, Tyon, Kone EMP, Kain 120, and Kone AIMO Remastered, tests use profiles recorded from actual mice.
 
 ## Available settings
@@ -19,6 +21,8 @@ RocNGine communicates with ROCCAT and Turtle Beach devices without Swarm and Swa
 | Kain 200 | battery only | no |
 | Vulcan 100, 120, TKL, Pro, TKL Pro, II, II Mini, II Max, Pyro, Turtle Beach Vulcan II, II TKL, and II TKL Pro | none | each key separately |
 | Ryos MK FX | none | each key, but only 7 levels per color |
+| Ryos MK, MK Glow, TKL | select one of five current profiles | none |
+| Ryos MK Pro, TKL Pro | select one of five current profiles | on/off per key, see [wire format and limitations](roccat-coverage.md) |
 | Magma, Magma Mini | none | 5 zones |
 | Horde AIMO | none | 6 zones |
 | Sense AIMO, Sense AIMO XXL | none | left and right side |
@@ -38,7 +42,7 @@ DPI level lists cannot be shortened if the mouse has, for example, only the seco
 
 ## Live colors
 
-Live colors are not saved to the device's onboard memory. The app controls the LEDs with a separate command, and upon completion, error, or closing, it returns control to the device's native effect. If the app is forcibly interrupted, simply disconnect the device. Models without a documented way to release LED control receive no live colors.
+Live colors use a separate command. On completion, error or closing, the driver requests hardware control where the protocol supports it. The new headset, microphone and dock drivers end with a black frame. The device panel describes the behavior for each model.
 
 - Kova, Nyth, and Tyon accept one color for all LEDs via Talk FX.
 - Keys outside the shared layout, such as the key next to the left Shift, Print Screen, menu, and multimedia, take the color of adjacent keys.
@@ -50,24 +54,19 @@ Live colors are not saved to the device's onboard memory. The app controls the L
 
 Close Swarm or Swarm II before changing settings. Both programs first select a profile and then read it, so they may interfere with each other. The app does not detect this but rejects the profile with a different number.
 
-OpenRGB launched by NGineHub does not search for ROCCAT and Turtle Beach devices. OpenRGB launched separately can control them, so do not enable the same devices within it.
+NGineHub's private OpenRGB package excludes ROCCAT and Turtle Beach detectors. Direct lighting also yields to a detected external OpenRGB session. The [ownership rules](rgb-ownership.md) describe the checks, timing and release behavior.
 
 ## Detection only
 
 | Model | Reason |
 | --- | --- |
-| Burst Pro Air, Kone XP Air | sources provide different commands, and releasing LED control is undocumented |
-| Kone Pure Ultra | only one source |
-| Kone Air, Pure Air, Pure SEL, Kone Pure SE and SEL, Owl-Eye, Kiro, Savu | no description or a description that no one has confirmed |
+| Kone Air, Pure Air, Pure SEL, Kone Pure SE and SEL, Owl-Eye, Kiro | no confirmed protocol description |
 | Leadr | the description was created without checking on the mouse |
 | Vulcan 80, Vulcan II Mini Air, Horde | no live color description |
-| Ryos MK, Glow, MK Pro, TKL, TKL Pro | no LEDs or only one color, which does not support shared effects |
 | Turtle Beach KP7 | we do not know how to release LED control |
-| Elo 7.1 USB | color commands are known but the command to release control is unknown |
-| Elo 7.1 Air | the sleep write is known without read, and sources translate the battery level differently |
-| Syn Pro Air, Syn Max Air, Khan AIMO | no confirmed setting description |
+| Elo 7.1 Air `3A39`, Syn Pro Air `3A3D`, Syn Max Air, Khan AIMO | no confirmed setting description for these IDs |
 
-The app does not detect the Torch microphone. For Turtle Beach Kone II, Burst II Air, Stealth 700, Stealth Pro, and Atlas headsets, we did not find either USB IDs or a protocol description, so they are not on the list. We also do not yet support older Kone, Pyra, and Lua mice, or Isku, Suora, Sova, and Skeltr keyboards.
+For Turtle Beach Kone II, Burst II Air, Stealth 700, Stealth Pro, and Atlas headsets, we did not find either USB IDs or a protocol description, so they are not on the list. We also do not yet support older Kone, Pyra, and Lua mice, or Isku, Suora, Sova, and Skeltr keyboards.
 
 ## Open questions
 

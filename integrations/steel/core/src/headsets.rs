@@ -924,6 +924,9 @@ mod tests {
             (state.connected, state.battery)
         };
         assert_eq!(status(3, 3, 80, 60), (true, Some(60)));
+        assert_eq!(status(3, 3, 80, 0), (true, Some(0)));
+        assert_eq!(status(3, 3, 255, 60), (true, None));
+        assert_eq!(status(3, 1, 80, 25), (true, Some(80)));
         assert_eq!(status(3, 1, 80, 0), (true, Some(80)));
         assert_eq!(status(1, 3, 0, 55), (true, Some(55)));
         assert!(!status(1, 1, 0, 0).0);

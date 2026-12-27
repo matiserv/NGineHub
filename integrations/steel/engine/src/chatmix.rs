@@ -66,6 +66,39 @@ fn snapshot(config: &Config, dial: (u8, u8)) -> State {
 
 fn apply(config: &mut Config, dial: (u8, u8), request: Request) -> Reply {
     let state = snapshot(config, dial);
+    let output = config
+        .channels
+        .output
+        .as_deref()
+        .map(ngine_core::chatmix::route_key);
+    let request = match request {
+        Request::Guarded { expected, balance } if expected == state.balance => {
+            Request::Set { balance }
+        }
+        Request::Guarded { .. } => return Reply::fail(Error::Unavailable, Some(state)),
+        Request::Restore { expected, value } if expected == state.balance => {
+            Request::Set { balance: value }
+        }
+        Request::Restore { .. } => return Reply::success(state),
+        Request::Route {} => {
+            let mut r = Reply::success(state);
+            r.route = output;
+            return r;
+        }
+        Request::Follow {
+            route,
+            relative,
+            value,
+        } if output == Some(route) => {
+            if relative {
+                Request::Step { delta: value }
+            } else {
+                Request::Set { balance: value }
+            }
+        }
+        Request::Follow { .. } => return Reply::fail(Error::Unavailable, Some(state)),
+        request => request,
+    };
     match request.target(state) {
         Ok(Some(balance)) => {
             config.channels.balance = balance;
@@ -80,6 +113,53 @@ fn apply(config: &mut Config, dial: (u8, u8), request: Request) -> Reply {
 mod tests {
     use super::*;
 
+    #[test]
+    fn guarded_input_cannot_follow_a_stale_route_or_overwrite_a_manual_correction() {
+        let mut c = slider();
+        c.channels.output = Some("headset".into());
+        let route = apply(&mut c, (100, 100), Request::Route {}).route.unwrap();
+        let follow = Request::Follow {
+            route,
+            relative: false,
+            value: 57,
+        };
+        assert!(apply(&mut c, (100, 100), follow).ok);
+        c.channels.output = Some("other".into());
+        assert!(!apply(&mut c, (100, 100), follow).ok);
+        let stale = Request::Guarded {
+            expected: 56,
+            balance: -99,
+        };
+        assert!(!apply(&mut c, (100, 100), stale).ok);
+        assert_eq!(c.channels.balance, 57);
+        let fresh = Request::Guarded {
+            expected: 57,
+            balance: 57,
+        };
+        assert!(apply(&mut c, (100, 100), fresh).ok);
+        let restore = Request::Restore {
+            expected: 56,
+            value: 0,
+        };
+        assert_eq!(
+            apply(&mut c, (100, 100), restore).state.unwrap().balance,
+            57
+        );
+        assert_eq!(
+            apply(
+                &mut c,
+                (100, 100),
+                Request::Restore {
+                    expected: 57,
+                    value: -1
+                }
+            )
+            .state
+            .unwrap()
+            .balance,
+            -1
+        );
+    }
     fn slider() -> Config {
         let mut config = Config::default();
         config.channels.mix_source = ChatMixSource::Slider;

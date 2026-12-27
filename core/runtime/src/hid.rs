@@ -14,6 +14,18 @@ pub mod lent;
 mod survey;
 #[cfg(windows)]
 mod win;
+
+/// Wielkość raportu wyjściowego danej kolekcji z jej deskryptora HID.
+#[cfg(windows)]
+pub fn output_length(path: &str) -> Option<usize> {
+    win::output_length(path)
+}
+
+/// Wielkość raportu Feature według deskryptora wybranej kolekcji.
+#[cfg(windows)]
+pub fn feature_length(path: &str) -> Option<usize> {
+    win::feature_length(path)
+}
 #[cfg(windows)]
 pub use win::{Watch, interface_paths, paths, watch};
 #[cfg(windows)]

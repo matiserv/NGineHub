@@ -169,7 +169,10 @@ impl Port for FakeMouse {
     }
 
     fn send_output(&mut self, report: &[u8]) -> Result<(), Error> {
-        assert_eq!(self.transport, Transport::Output);
+        assert!(matches!(
+            self.transport,
+            Transport::Output | Transport::Areson
+        ));
         self.answer(report)
     }
 
@@ -285,6 +288,32 @@ fn nothing_is_written_without_a_change() {
     let mut mouse = FakeMouse::new();
     save(&mut mouse, &[]).unwrap();
     assert!(mouse.writes.is_empty());
+}
+
+#[test]
+fn areson_uses_output_08_input_09_and_checks_ids_before_touching_memory() {
+    static MICE: &[Model] = &[Model {
+        transport: Transport::Areson,
+        cid: 6,
+        mids: &[4],
+        ..MODEL
+    }];
+    let mut mouse = FakeMouse::new();
+    mouse.transport = Transport::Areson;
+    mouse.greeting = false;
+    assert_eq!(mouse.transport.reply(), 9);
+    assert_eq!(read(usual(MICE), &mut mouse.link()), Err(Error::OtherModel));
+    assert_eq!(mouse.commands, [3, 1]);
+    mouse.id = [6, 4];
+    let settings = save_as(
+        usual(MICE),
+        &mut mouse,
+        &[(Setting::DpiStage(2), Value::Number(16000))],
+    )
+    .unwrap();
+    assert_eq!(settings.number(Setting::DpiStage(2)), Some(16000));
+    assert_eq!(settings.battery_percent, Some(87));
+    assert!(!mouse.commands.contains(&2));
 }
 
 #[test]

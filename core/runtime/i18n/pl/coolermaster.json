@@ -1,4 +1,7 @@
 {
+  "coolermaster.mk850": "Podświetlenie HID na żywo z wyjątkiem Num Lock. Zamknij MasterPlus+ i SignalRGB.",
+  "coolermaster.sk620": "Podświetlenie klawiszy i obramowania przez USB. Zamknij MasterPlus+ i SignalRGB.",
+  "coolermaster.ck": "Podświetlenie HID na żywo przez USB. Po zakończeniu diody gasną. Aby przywrócić efekt klawiatury, wybierz go na urządzeniu.",
   "coolermaster.summary": "Klawiatury, myszy, podkładki i kontrolery świateł Cooler Master.",
   "coolermaster.effect.reload": "Przeładowanie",
   "coolermaster.effect.recoil": "Odrzut",

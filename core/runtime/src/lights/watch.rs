@@ -14,7 +14,8 @@ use std::{
     thread,
 };
 
-const FILES: [&str; 6] = [
+const FILES: [&str; 7] = [
+    "argb-outputs.json",
     "lights.json",
     "rgb-outputs.json",
     "rgb-channels.json",

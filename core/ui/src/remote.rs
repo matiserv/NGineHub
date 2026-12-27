@@ -34,6 +34,7 @@ pub(crate) struct Remote {
     arrivals: async_channel::Sender<()>,
     /// Tylko ostatnia udana zmiana może uruchomić powrót.
     turn: u64,
+    lighting_lease: Option<(usize, u64)>,
     told: Value,
     isolated: bool,
 }
@@ -53,6 +54,7 @@ pub(crate) fn monitor(isolated: bool, cx: &mut App) {
         questions,
         arrivals,
         turn: 0,
+        lighting_lease: None,
         told: Value::Null,
         isolated,
     });
@@ -295,6 +297,42 @@ pub(crate) fn rgb_applied(profile: &SyncProfile, cx: &App) {
 fn answer(call: Call, cx: &mut App) -> Result<Value, Refusal> {
     match call {
         Call::Devices => Ok(devices(cx)),
+        Call::Batteries => {
+            let list = status::shown(cx)
+                .into_iter()
+                .map(|s| {
+                    json!({
+                        "id":format!("battery-{:016x}",ngine_core::chatmix::route_key(&s.key)),
+                        "name":s.name,"percent":s.battery.percent,"charging":s.battery.charging
+                    })
+                })
+                .collect::<Vec<_>>();
+            Ok(json!({"batteries":list}))
+        }
+        Call::GameProfiles => Ok(crate::game_profiles::summary()),
+        Call::SessionLighting { owner, change } => {
+            if let Some(mut edit) = change {
+                if !ngine_core::api::owns_lighting(owner) {
+                    return Err(Refusal::Busy);
+                }
+                // Journal a temporary scene before applying. Disconnect and
+                // restart use the same guarded restore path as RGB Studio.
+                edit.seconds = 1;
+                let result = change_lighting(edit, true, cx)?;
+                let remote = cx.global_mut::<Remote>();
+                remote.lighting_lease = Some((owner, remote.turn));
+                Ok(result)
+            } else {
+                let remote = cx.global_mut::<Remote>();
+                if let Some((id, turn)) = remote.lighting_lease
+                    && id == owner
+                {
+                    remote.lighting_lease = None;
+                    go_back(turn, cx);
+                }
+                Ok(json!({}))
+            }
+        }
         Call::Rgb => SyncProfile::load()
             .map(|profile| rgb(&profile))
             .map_err(|_| Refusal::Busy),
@@ -313,32 +351,34 @@ fn answer(call: Call, cx: &mut App) -> Result<Value, Refusal> {
             Ok(json!({ "scenes": list }))
         }
         Call::UseScene { id, seconds } => use_scene(id, seconds, cx).map(|profile| rgb(&profile)),
-        Call::ChangeRgb(change) => {
-            let mode = match &change.effect {
-                Some(name) => {
-                    let mut known = crate::preferences::effects().into_iter();
-                    let found = known.find(|(mode, _)| effect_name(*mode) == *name);
-                    Some(found.ok_or(Refusal::Invalid("unknown effect"))?.0)
-                }
-                None => None,
-            };
-            let parts = [change.brightness, change.speed, change.intensity];
-            if parts
-                .iter()
-                .flatten()
-                .any(|part| !(0.0..=1.0).contains(part))
-            {
-                return Err(Refusal::Invalid("use values from 0.0 to 1.0"));
-            }
-            let seconds = change.seconds;
-            change_rgb(seconds, cx, |profile| merge(profile, mode, &change))
-                .map(|profile| rgb(&profile))
-        }
+        Call::ChangeRgb(change) => change_lighting(change, false, cx),
         Call::Event { program, event } => {
             let rules = status::program_event(&program, &event, cx);
             Ok(json!({ "rules": rules }))
         }
     }
+}
+
+fn change_lighting(change: RgbChange, leased: bool, cx: &mut App) -> Result<Value, Refusal> {
+    let mode = match &change.effect {
+        Some(name) => {
+            let mut known = crate::preferences::effects().into_iter();
+            let found = known.find(|(mode, _)| effect_name(*mode) == *name);
+            Some(found.ok_or(Refusal::Invalid("unknown effect"))?.0)
+        }
+        None => None,
+    };
+    let parts = [change.brightness, change.speed, change.intensity];
+    if parts
+        .iter()
+        .flatten()
+        .any(|part| !(0.0..=1.0).contains(part))
+    {
+        return Err(Refusal::Invalid("use values from 0.0 to 1.0"));
+    }
+    let seconds = change.seconds;
+    change_rgb_kind(seconds, leased, cx, |profile| merge(profile, mode, &change))
+        .map(|profile| rgb(&profile))
 }
 
 fn merge(profile: &mut SyncProfile, mode: Option<SyncMode>, change: &RgbChange) {
@@ -397,6 +437,18 @@ pub(crate) fn change_rgb(
     cx: &mut App,
     change: impl FnOnce(&mut SyncProfile),
 ) -> Result<SyncProfile, Refusal> {
+    change_rgb_kind(seconds, false, cx, change)
+}
+fn change_rgb_kind(
+    seconds: u16,
+    leased: bool,
+    cx: &mut App,
+    change: impl FnOnce(&mut SyncProfile),
+) -> Result<SyncProfile, Refusal> {
+    // Also cover automation rules reached indirectly through program events.
+    if !leased && cx.global::<Remote>().lighting_lease.is_some() {
+        return Err(Refusal::Busy);
+    }
     let before = SyncProfile::load().map_err(|_| Refusal::Busy)?;
     let mut profile = before;
     change(&mut profile);
@@ -414,7 +466,7 @@ pub(crate) fn change_rgb(
     remote.turn += 1;
     let turn = remote.turn;
     apply(cx);
-    if seconds > 0 {
+    if seconds > 0 && !leased {
         cx.spawn(async move |cx| {
             let wait = Duration::from_secs(u64::from(seconds));
             cx.background_executor().timer(wait).await;

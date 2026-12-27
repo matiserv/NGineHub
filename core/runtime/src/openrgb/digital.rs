@@ -82,7 +82,8 @@ impl Digital {
                 }
                 // OpenRGB 1.1 SetupZones: Gen2 tworzy segmenty i blokuje
                 // min=max=liczba LED. SDK v5 opisuje taką strefę jako linię.
-                let detected = gen2(&info.device) && zone.segmented && zone.min == zone.max;
+                let detected =
+                    zone.min == zone.max && (zone.segmented || name.contains("Gen2 Subport"));
                 if zone.kind == 1 && (zone.min < zone.max || detected) {
                     ports.push(Port {
                         name,
@@ -153,6 +154,21 @@ impl Digital {
         serde_json::from_slice(&bytes).map_err(|_| invalid())
     }
 
+    /// The initial Gen1 size is the correct reset target, even on a
+    /// device whose firmware remembers a previous manual resize.
+    pub fn defaults(&self) -> Vec<u32> {
+        let saved = self.saved().unwrap_or_default();
+        self.ports
+            .iter()
+            .map(|p| {
+                saved
+                    .get(&format!("initial/{}", p.name))
+                    .copied()
+                    .filter(|n| !p.detected && (p.min..=p.max).contains(n))
+                    .unwrap_or(p.count)
+            })
+            .collect()
+    }
     fn wanted(&self, saved: &BTreeMap<String, u32>) -> Vec<u32> {
         self.ports
             .iter()
@@ -214,12 +230,13 @@ impl Digital {
 }
 
 impl Session {
-    /// ResizeZone zmienia geometrię prywatnej sesji, nigdy pamięć urządzenia.
+    /// Only an explicit user edit or replay of that exact choice may resize
+    /// a private controller. The A1 Gen1 driver can also change the device.
     pub fn resize_digital(&self, before: &Digital, counts: &[u32]) -> io::Result<Digital> {
         if self.attached()
             || !matches!(
                 self.family,
-                Family::Gigabyte | Family::Msi | Family::CoolerMaster
+                Family::Gigabyte | Family::Msi | Family::CoolerMaster | Family::Asus
             )
         {
             return Err(io::ErrorKind::PermissionDenied.into());
@@ -233,7 +250,14 @@ impl Session {
         let after = before.update(&mut Client::connect(self.endpoint)?, counts)?;
         for (port, &count) in before.ports.iter().zip(counts) {
             if port.count != count {
-                saved.insert(port.name.to_owned(), count);
+                let original = *saved
+                    .entry(format!("initial/{}", port.name))
+                    .or_insert(port.count);
+                if count == original {
+                    saved.remove(port.name);
+                } else {
+                    saved.insert(port.name.to_owned(), count);
+                }
             }
         }
         serde_json::to_writer(&mut file, &saved).map_err(|_| invalid())?;
@@ -472,6 +496,38 @@ mod tests {
             .is_err()
         );
         assert!(map.apply(&[0, 1025], |_, _| panic!()).is_err());
+    }
+
+    #[test]
+    fn aura_and_a1_headers_respect_usb_generation_and_physical_port_count() {
+        let mut info = board([6, 14]);
+        info.device.vendor = "CoolerMaster".into();
+        info.device.kind = 4;
+        info.zones[0].name = "Port 1 (Gen1)".into();
+        info.zones[0].min = 6;
+        info.zones[0].max = 60;
+        info.zones[1].name = "Port 3, Gen2 Subport 5".into();
+        info.zones[1].min = 14;
+        info.zones[1].max = 14;
+        for (pid, n) in [("0173", 2), ("01c9", 2), ("01cb", 1)] {
+            info.device.location = format!(r"HID: \\?\hid#vid_2516&pid_{pid}#test");
+            let digital = Digital::read(&info).unwrap();
+            assert_eq!(digital.ports().len(), n);
+            assert_eq!((digital.ports()[0].min, digital.ports()[0].max), (6, 60));
+            if n == 2 {
+                assert!(digital.ports()[1].detected);
+                assert!(digital.apply(&[60, 15], |_, _| panic!()).is_err());
+                assert!(digital.apply(&[5, 14], |_, _| panic!()).is_err());
+            }
+        }
+        let mut info = board([0, 24]);
+        info.device.vendor = "ASUS".into();
+        info.device.location = r"HID: \\?\hid#vid_0b05&pid_1939#test".into();
+        info.zones[0].name = "Addressable RGB Header 1".into();
+        info.zones[0].max = 500;
+        assert_eq!(Digital::read(&info).unwrap().counts(), [0]);
+        info.zones[0].max = 501;
+        assert!(Digital::read(&info).is_none());
     }
 
     #[test]

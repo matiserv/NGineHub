@@ -123,6 +123,7 @@ pub(super) struct Board {
     msi: bool,
     /// Wspólny numer USB należy na niej do znanego układu.
     shared: bool,
+    native: bool,
 }
 
 impl Board {
@@ -132,6 +133,7 @@ impl Board {
         let msi = vendor == "msi" || vendor.starts_with("micro-star");
         Self {
             msi,
+            native: msi && SHARED_BOARDS.contains(&model),
             shared: msi
                 && (SHARED_BOARDS.contains(&model)
                     || SHARED_NUMBERS.iter().any(|number| model.ends_with(number))),
@@ -141,16 +143,29 @@ impl Board {
     /// Pozostałych detektorów ten warunek nie dotyczy.
     pub fn allows(self, detector: &str) -> bool {
         match detector.to_ascii_lowercase().strip_prefix(PREFIX) {
-            Some(board) if SHARED_DETECTORS.contains(&board) => self.shared,
+            Some(board) if SHARED_DETECTORS.contains(&board) => self.shared && !self.native,
             Some(_) => self.msi,
             None => true,
         }
     }
 }
 
+/// Shared 0076 alone also matches the older 185-byte controller.
+pub fn msi_761<'a>(board: (&str, &str), usb: &'a [UsbInstance]) -> Option<&'a UsbInstance> {
+    if !Board::new(board).native {
+        return None;
+    }
+    let mut matched = usb.iter().filter(|u| (u.vid, u.pid) == SHARED);
+    let device = matched.next()?;
+    (matched.next().is_none() && !device.id.is_empty()).then_some(device)
+}
+
 /// Czy płyta ma kontroler, który włączony detektor obsłuży. Bez otwierania
 /// urządzeń.
 pub fn has_msi_rgb_board(board: (&str, &str), usb: &[UsbInstance]) -> bool {
+    if Board::new(board).native {
+        return msi_761(board, usb).is_some();
+    }
     let board = Board::new(board);
     usb.iter().any(|usb| {
         if (usb.vid, usb.pid) == SHARED {
@@ -254,7 +269,10 @@ mod tests {
         assert!(!other.allows("MSI Mystic Light MS_7C02"));
         assert!(!other.allows("MSI Mystic Light X870"));
         assert!(other.allows("MSI GeForce RTX 3080 12GB Gaming Z Trio LHR"));
-        for known in ["B850MPOWER (MS-7E83)", "MAG X670E TOMAHAWK WIFI (MS-7E12)"] {
+        let native = Board::new((MAKER, "B850MPOWER (MS-7E83)"));
+        assert!(!native.allows("MSI Mystic Light Common"));
+        assert!(!native.allows("MSI Mystic Light X870"));
+        for known in ["MAG X670E TOMAHAWK WIFI (MS-7E12)"] {
             let board = Board::new((MAKER, known));
             assert!(board.allows("MSI Mystic Light Common"), "{known}");
             assert!(board.allows("MSI Mystic Light X870"), "{known}");

@@ -1,0 +1,23 @@
+{
+  "corsair.link.hub": "Choose an effect or read the layout in the LINK tab. RGB needs software mode. NGineHub sends no pump or fan settings.",
+  "corsair.link.lcd": "An enabled ScreenNGine layout takes priority over LINK content. Otherwise choose a lighting effect for the LCD and select content on the LINK tab. The device effect restores the pump screen.",
+  "corsair.link.probe": "Read layout",
+  "corsair.link.probing": "Reading…",
+  "corsair.link.probe_hint": "Reading briefly switches the hub to software mode. While RGB is active, the current layout is shown. Turn the effect off and read again after reconnecting modules.",
+  "corsair.link.summary": "Firmware {} · {} LEDs · max. brightness {}%",
+  "corsair.link.unknown": "Unknown LINK module {:02X}/{:02X} at position {}. RGB stopped to avoid shifting colours to other devices.",
+  "corsair.link.empty": "No supported RGB modules.",
+  "corsair.link.conflict": "Close iCUE and other apps using this controller.",
+  "corsair.link.port": "Port {} · #{} · {}",
+  "corsair.link.hidden": "The four AIO LEDs under the LCD stay off.",
+  "corsair.link.rgb": "RGB effect",
+  "corsair.link.clock": "Clock",
+  "corsair.link.photo": "Photo",
+  "corsair.link.file": "Choose a photo",
+  "corsair.link.image_hint": "JPEG, PNG, BMP or the first frame of a GIF. The image is centre-cropped to 480 × 480. A local copy is saved for the display.",
+  "corsair.link.image_error": "Cannot read the image. Maximum 16 MiB and 4096 × 4096 pixels.",
+  "corsair.link.save_error": "Could not save display settings.",
+  "corsair.link.rotation": "Rotation",
+  "corsair.link.brightness": "Image brightness",
+  "corsair.link.remove": "Remove photo"
+}

@@ -84,6 +84,10 @@ pub(super) fn output_length(path: &str) -> Option<usize> {
     described(path, |caps, _| usize::from(caps.OutputReportByteLength))
 }
 
+pub(super) fn feature_length(path: &str) -> Option<usize> {
+    described(path, |caps, _| usize::from(caps.FeatureReportByteLength))
+}
+
 fn counts(caps: &HIDP_CAPS) -> [Counts; 3] {
     [
         (

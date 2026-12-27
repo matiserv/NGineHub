@@ -32,12 +32,15 @@ pub enum Transport {
     Feature,
     /// Polecenie to raport Output `08`, a odpowiedź to Input `08` z tej samej kolekcji.
     Output,
+    /// Pulsar X2 na układzie Areson używa Output `08` i Input `09`.
+    Areson,
 }
 
 impl Transport {
     const fn place(self) -> Place {
         let usages: &[(u16, Option<u16>)] = match self {
             Self::Feature => &[(0xff02, Some(0x02)), (0xff01, None)],
+            Self::Areson => &[(0xff02, None), (0xff01, None)],
             Self::Output => &[(0xff02, None)],
         };
         Place {
@@ -48,7 +51,7 @@ impl Transport {
 
     const fn reply(self) -> u8 {
         match self {
-            Self::Feature => 0x09,
+            Self::Feature | Self::Areson => 0x09,
             Self::Output => 0x08,
         }
     }
@@ -56,7 +59,7 @@ impl Transport {
     fn send(self, port: &mut dyn Port, request: &[u8]) -> Result<(), Error> {
         match self {
             Self::Feature => port.send_feature(request),
-            Self::Output => port.send_output(request),
+            Self::Output | Self::Areson => port.send_output(request),
         }
     }
 }
@@ -516,6 +519,11 @@ fn session<T>(
     }
     link.wait_for_mouse()?;
     let (model, number, link_rate) = link.find_model(models)?;
+    // Odczyty i zapisy X2 korzystają wprost z pamięci aktywnego profilu.
+    // Nie wysyłamy niepotwierdzonego dla Areson polecenia ProgramActive.
+    if link.transport == Transport::Areson {
+        return action(found(model, Some(number), model.highest_rate), link);
+    }
     let highest_rate = if layout.rate_from_link {
         link_rate
     } else {

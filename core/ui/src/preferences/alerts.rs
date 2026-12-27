@@ -62,11 +62,31 @@ impl Settings {
 
     pub(super) fn alerts(&self, cx: &mut Context<Self>) -> gpui::Div {
         let saved = cx.global::<status::Status>();
+        #[cfg(windows)]
+        let outside = saved.outside;
         let (preferences, broken) = (saved.preferences.clone(), saved.broken);
         panel_page()
             .child(heading(t!("alerts.tab"), t!("alerts.intro")))
             .when(broken, |page| page.child(banner(t!("alerts.broken"))))
             .child(self.battery_places(&preferences, cx))
+            .child({
+                let sources = card(t!("charge.title"))
+                    .children(status::battery_sources(cx).into_iter().map(hint));
+                #[cfg(windows)]
+                let sources = sources.when(outside, |p| {
+                    p.child(switch(
+                        "battery-ble",
+                        t!("charge.bluetooth"),
+                        t!("charge.help"),
+                        preferences.bluetooth_battery,
+                        cx,
+                        |view, cx| {
+                            view.change_alerts(cx, |p| p.bluetooth_battery = !p.bluetooth_battery)
+                        },
+                    ))
+                });
+                sources
+            })
             .child(self.rules(&preferences, cx))
     }
 

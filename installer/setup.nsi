@@ -97,6 +97,11 @@ VIAddVersionKey "LegalCopyright" ""
   "A system-wide AudioNGine audio effect is active. To remove it, cancel and disable the effect in AudioNGine. Continue without removing it?" \
   "Ein systemweiter AudioNGine-Audioeffekt ist aktiv. Zum Entfernen abbrechen und den Effekt in AudioNGine deaktivieren. Ohne Entfernen fortfahren?" \
   "Un effet audio système de AudioNGine est actif. Pour le retirer, annulez et désactivez-le dans AudioNGine. Continuer sans le retirer ?"
+!insertmacro Text un.AudioRecovery \
+  "Nie udało się potwierdzić przywrócenia wszystkich ustawień dźwięku. Głośność aplikacji, domyślne urządzenia lub wyciszenie mikrofonu mogą pozostać zmienione.$\r$\n$\r$\nTak — spróbuj ponownie po podłączeniu urządzeń i uruchomieniu aplikacji.$\r$\nNie — odinstaluj mimo to. Pliki odzyskiwania pozostaną na dysku.$\r$\nAnuluj — zachowaj NGineHub." \
+  "Some audio settings could not be verified. App volumes, default devices or microphone mute may still be changed.$\r$\n$\r$\nYes — retry after reconnecting devices and opening your apps.$\r$\nNo — uninstall anyway and keep recovery files on disk.$\r$\nCancel — keep NGineHub installed." \
+  "Die Wiederherstellung aller Audioeinstellungen konnte nicht bestätigt werden. App-Lautstärken, Standardgeräte oder die Mikrofonstummschaltung können noch geändert sein.$\r$\n$\r$\nJa — Geräte anschließen, Apps öffnen und erneut versuchen.$\r$\nNein — trotzdem deinstallieren und Wiederherstellungsdateien behalten.$\r$\nAbbrechen — NGineHub installiert lassen." \
+  "La restauration de tous les réglages audio n’a pas pu être confirmée. Le volume des applications, les périphériques par défaut ou le mode muet du micro peuvent rester modifiés.$\r$\n$\r$\nOui — réessayer après avoir reconnecté les périphériques et ouvert les applications.$\r$\nNon — désinstaller quand même et conserver les fichiers de récupération.$\r$\nAnnuler — garder NGineHub installé."
 !insertmacro Text un.FileError \
   "Nie udało się usunąć wszystkich plików. Zamknij aplikacje korzystające z NGineHub i ponów odinstalowanie." \
   "Could not remove all files. Close applications using NGineHub and run the uninstaller again." \
@@ -509,9 +514,35 @@ FunctionEnd
   ${EndIf}
 !macroend
 
+; Separate from StopApps so an ordinary update can always replace the engine.
+; No removal happens before the final choice. Silent mode leaves files intact.
+Function un.CheckAudioRecovery
+  retryAudio:
+  ${If} ${FileExists} "$INSTDIR\audiongine-engine.exe"
+    ClearErrors
+    ExecWait '"$INSTDIR\audiongine-engine.exe" --audio-restore-before-uninstall' $0
+    ${IfNot} ${Errors}
+    ${AndIf} $0 == 0
+      Return
+    ${EndIf}
+  ${Else}
+    IfFileExists "$INSTDIR\glosnosci.json" warnAudio
+    IfFileExists "$INSTDIR\audiongine-input.state" warnAudio
+    IfFileExists "$INSTDIR\audiongine-output.state" warnAudio
+    IfFileExists "$INSTDIR\audiongine-mute.state" warnAudio
+    Return
+  ${EndIf}
+  warnAudio:
+  MessageBox MB_YESNOCANCEL|MB_ICONEXCLAMATION|MB_DEFBUTTON3 "$(un.AudioRecovery)" /SD IDCANCEL IDYES retryAudio IDNO continueAudio
+  SetErrorLevel 2
+  Abort
+  continueAudio:
+FunctionEnd
+
 Section "Uninstall"
   ; --odinstaluj obejmuje zamknięcie oraz przywrócenie ustawień G HUB.
   !insertmacro StopApps "--odinstaluj"
+  Call un.CheckAudioRecovery
   ClearErrors
   !insertmacro Payload RemoveFile
   ${If} ${Errors}

@@ -11,10 +11,7 @@ use ngine_core::{
 };
 
 use super::{Channel, Command, Lamp, send};
-use crate::{
-    icue,
-    protocols::{Debt, port::Port, turn},
-};
+use crate::protocols::{Debt, port::Port, turn};
 
 /// Strefy jednego miejsca na myszy. Harpoon ma jedną diodę, której numer
 /// źródła podają różnie, a mysz pomija strefy, których nie ma.
@@ -171,7 +168,7 @@ impl<P: Port> Live<P> {
             leds,
             ours: false,
             previous_zones: None,
-            rival: icue::is_running,
+            rival: crate::protocols::rival,
         }
     }
 

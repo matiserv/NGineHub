@@ -8,7 +8,7 @@ use std::time::Duration;
 use ngine_core::adapters::HardwareSnapshot;
 use ngine_core::device::Battery;
 use ngine_ui::{DeviceKind, Reading};
-use steelngine_core::{State, Update, ipc, nova};
+use steelngine_core::{State, Update, ipc};
 
 const PATIENCE: Duration = Duration::from_secs(3);
 
@@ -55,13 +55,17 @@ fn batteries(state: &State, usb: &[(u16, String)]) -> Vec<Reading> {
             },
         }));
     };
-    let plugged = |pid| usb.iter().find(|usb| usb.0 == pid).map(|usb| usb.1.clone());
+    let plugged = |pid, id: Option<&str>| {
+        let mut matches = usb.iter().filter(|(candidate, instance)| {
+            *candidate == pid && id.is_none_or(|selected| selected.eq_ignore_ascii_case(instance))
+        });
+        let (_, instance) = matches.next()?;
+        (matches.next().is_none() && !instance.is_empty()).then(|| instance.clone())
+    };
     if let Some(nova) = &state.nova
-        && nova.connected
-        && !nova::is_wired(nova.model)
-        && let Some(instance) = plugged(nova.model)
+        && let Some(percent) = nova.battery_level()
+        && let Some(instance) = plugged(nova.model, nova.instance.as_deref())
     {
-        let percent = nova.battery_percent();
         add(
             DeviceKind::Headset,
             nova.model,
@@ -71,16 +75,18 @@ fn batteries(state: &State, usb: &[(u16, String)]) -> Vec<Reading> {
         );
     }
     if let Some(headset) = &state.headset
-        && headset.connected
-        && let Some(percent) = headset.battery
-        && let Some(instance) = plugged(headset.model)
+        && let Some(percent) = headset.battery_level()
+        && let Some(instance) = plugged(headset.model, headset.instance.as_deref())
     {
         let kind = DeviceKind::Headset;
         add(kind, headset.model, instance, percent, headset.charging);
     }
     for mouse in &state.mice {
-        if let Some((percent, charging)) = mouse.battery {
-            let instance = mouse.instance.clone();
+        if let Some((percent, charging)) = mouse.battery
+            && percent <= 100
+            && steelngine_core::battery_fresh(state.mouse_samples.get(&mouse.session).copied())
+            && let Some(instance) = plugged(mouse.pid, Some(&mouse.instance))
+        {
             add(DeviceKind::Mouse, mouse.pid, instance, percent, charging);
         }
     }
@@ -90,7 +96,11 @@ fn batteries(state: &State, usb: &[(u16, String)]) -> Vec<Reading> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use steelngine_core::{ConnectedMouse, mice::RIVAL_5, nova::NovaState};
+    use steelngine_core::{
+        ConnectedMouse,
+        mice::RIVAL_5,
+        nova::{self, NovaState},
+    };
 
     #[test]
     fn a_headset_that_is_off_and_a_wired_mouse_have_no_battery() {
@@ -99,6 +109,7 @@ mod tests {
                 model: nova::WIRELESS,
                 connected: true,
                 battery: 6,
+                battery_at: Some(std::time::SystemTime::now()),
                 ..Default::default()
             }),
             mice: vec![ConnectedMouse {
@@ -118,5 +129,58 @@ mod tests {
         );
         state.nova.as_mut().unwrap().connected = false;
         assert!(batteries(&state, &usb).is_empty());
+    }
+
+    #[test]
+    fn a_reading_requires_a_recent_response_and_the_correct_receiver() {
+        let now = std::time::SystemTime::now();
+        let usb = [
+            (nova::WIRELESS, "first".into()),
+            (nova::WIRELESS, "second".into()),
+        ];
+        let mut s = State {
+            nova: Some(NovaState {
+                model: nova::WIRELESS,
+                connected: true,
+                battery: 0,
+                battery_at: Some(now),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        assert!(batteries(&s, &usb).is_empty());
+        s.nova.as_mut().unwrap().instance = Some("second".into());
+        let current = batteries(&s, &usb);
+        assert_eq!(current.len(), 1);
+        assert_eq!(current[0].instance, "second");
+        assert_eq!(current[0].battery.percent, 0);
+        assert!(batteries(&s, &usb[..1]).is_empty());
+        s.nova.as_mut().unwrap().battery_at = Some(now - Duration::from_secs(76));
+        assert!(batteries(&s, &usb).is_empty());
+        s.nova.as_mut().unwrap().battery_at = Some(now);
+        s.nova.as_mut().unwrap().battery = 255;
+        assert!(batteries(&s, &usb).is_empty());
+    }
+
+    #[test]
+    fn unplugged_or_stale_mouse_is_not_republished() {
+        let mouse = ConnectedMouse {
+            pid: RIVAL_5,
+            instance: "mouse".into(),
+            session: 3,
+            battery: Some((25, false)),
+        };
+        let mut s = State {
+            mice: vec![mouse],
+            ..Default::default()
+        };
+        let usb = [(RIVAL_5, "mouse".into())];
+        assert!(batteries(&s, &usb).is_empty());
+        s.mouse_samples.insert(3, std::time::SystemTime::now());
+        assert_eq!(batteries(&s, &usb).len(), 1);
+        assert!(batteries(&s, &[]).is_empty());
+        s.mouse_samples
+            .insert(3, std::time::SystemTime::now() - Duration::from_secs(76));
+        assert!(batteries(&s, &usb).is_empty());
     }
 }

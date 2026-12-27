@@ -27,12 +27,15 @@ fn turn() -> MutexGuard<'static, BTreeSet<String>> {
 
 pub struct Keyboard(pub UsbInstance);
 
+/// FW 1.x goes back to the profile's lights while changing banks.
+static REPAINT: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
 impl Keyboard {
     fn talk<T>(
         &self,
         action: impl FnOnce(&mut dyn Port, bool) -> Result<T, Error>,
     ) -> Result<T, Error> {
-        if wootility::is_running() {
+        if blocked() {
             return Err(Error::Unavailable);
         }
         let painted = turn();
@@ -41,7 +44,7 @@ impl Keyboard {
     }
 
     pub fn live(&self, lamps: Vec<Lamp>) -> Result<Box<dyn Output>, Error> {
-        if wootility::is_running() {
+        if blocked() {
             return Err(Error::Unavailable);
         }
         let _turn = turn();
@@ -51,9 +54,13 @@ impl Keyboard {
             instance: self.0.id.clone(),
             lamps,
             is_engaged: false,
-            is_blocked: wootility::is_running,
+            is_blocked: blocked,
         }))
     }
+}
+
+fn blocked() -> bool {
+    wootility::is_running() || ngine_core::openrgb::external_active()
 }
 
 impl Connection for Keyboard {
@@ -68,6 +75,12 @@ impl Connection for Keyboard {
 
     fn select_profile(&self, number: u8) -> Result<Settings, Error> {
         self.talk(|port, is_live| {
+            if is_live && matches!(port.wire(), protocol::Wire::Legacy { .. }) {
+                REPAINT
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .insert(self.0.id.clone());
+            }
             select(port, number, is_live)?;
             read(port)
         })
@@ -80,6 +93,17 @@ fn read(port: &mut dyn Port) -> Result<Settings, Error> {
         active: active + 1,
         count,
     });
+    if matches!(port.wire(), protocol::Wire::Legacy { .. }) {
+        settings.storage = Storage::UntilReconnected;
+        if let Ok(data) = protocol::ask(port, Command::V1Digital, 0)
+            && let Some(byte) = data.first()
+        {
+            settings.details.push((
+                ngine_core::t!("device.actuation_point").into(),
+                format!("{} / 255", 255 - byte),
+            ));
+        }
+    }
     Ok(settings)
 }
 
@@ -102,6 +126,13 @@ struct Live<P: Port> {
 }
 
 impl<P: Port> Output for Live<P> {
+    fn refresh(&self) -> bool {
+        REPAINT
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains(&self.instance)
+    }
+
     fn send(&mut self, frame: &Frame) -> Result<(), Error> {
         if (self.is_blocked)() {
             // Oddajemy światła, bo Wootility nie wie, że je zajęliśmy.
@@ -120,13 +151,22 @@ impl<P: Port> Output for Live<P> {
                 grid[*cell] = *colour;
             }
         }
-        protocol::send_colours(&mut self.port, &grid)
+        protocol::send_colours(&mut self.port, &grid)?;
+        REPAINT
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&self.instance);
+        Ok(())
     }
 
     /// Klawiatura wraca do efektu z aktywnego profilu.
     fn release(&mut self) -> Result<(), Error> {
         let mut painted = turn();
         self.is_engaged = false;
+        REPAINT
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&self.instance);
         if painted.contains(&self.instance) {
             protocol::ask(&mut self.port, Command::ResetColours, 0)?;
             // Dopiero teraz, bo nieudane oddanie trzeba powtórzyć.
@@ -225,6 +265,23 @@ mod tests {
         keyboard.sent();
         lights.release().unwrap();
         assert_eq!(keyboard.sent(), [32]);
+    }
+
+    #[test]
+    fn v1_actuation_is_inverted_and_kept_out_of_saved_settings() {
+        let mut kb = fake(Wire::Legacy { full: false });
+        let s = read(&mut kb).unwrap();
+        assert_eq!(
+            s.profiles,
+            Some(Profiles {
+                active: 2,
+                count: 4
+            })
+        );
+        assert_eq!(s.details[0].1, "200 / 255");
+        assert!(s.is_empty());
+        assert_eq!(kb.sent(), [5, 12]);
+        assert_eq!(select(&mut kb, 5, false), Err(Error::EmptyProfile));
     }
 
     #[test]

@@ -2,6 +2,7 @@
 //! urządzenia. Numerów USB słuchawek producent nie publikuje.
 
 mod catalog;
+mod diagnostics;
 mod mice;
 mod protocols;
 
@@ -26,7 +27,7 @@ use ngine_core::{
 use ngine_ui::{
     DetectedDevice, DeviceKind, DirectLights, Integration, RgbSupport,
     catalogue::Listed,
-    device_panel::{self, Device},
+    device_panel::{self, Device, Lights},
     icons::Icon,
 };
 use protocols::{
@@ -35,7 +36,7 @@ use protocols::{
     gsky::Gsky,
     kd3b::Kd3b,
     kd98::{self, Kd98},
-    witmod::Witmod,
+    witmod::{self, Witmod},
 };
 
 pub const INTEGRATION: Integration = Integration {
@@ -47,6 +48,7 @@ pub const INTEGRATION: Integration = Integration {
     description: || t!("dark.summary"),
     devices: &[DeviceKind::Keyboard, DeviceKind::Mouse],
     detect: |scan| {
+        witmod::disconnected(scan.usb_descriptions());
         recognise(scan.usb_descriptions())
             .iter()
             .map(|found| DetectedDevice {
@@ -57,14 +59,17 @@ pub const INTEGRATION: Integration = Integration {
             })
             .collect()
     },
-    mount: |tab, _, cx| device_panel::mount(&INTEGRATION, connected, tab, cx),
+    mount: |tab, _, cx| {
+        let editor = diagnostics::editor(cx);
+        device_panel::mount_with(&INTEGRATION, connected, tab, vec![editor], cx)
+    },
     startup: None,
     rgb: Some(RgbSupport::Direct(open_lights)),
     input_profiles: cfg!(windows),
     game_events: false,
     sound: None,
     settings: None,
-    batteries: Some(|_| Box::new(|| ngine_ui::ask_batteries(connected()))),
+    batteries: Some(|_| Box::new(|| ngine_ui::ask_batteries(devices(true)))),
     artwork: &[],
     background: None,
     isolated: || false,
@@ -170,14 +175,40 @@ impl Keyboard {
         }
     }
 
-    /// Te klawiatury nie znają polecenia, które bez zapisu przywraca ich efekt.
+    fn is_witmod(&self) -> bool {
+        matches!(self, Self::Older(model) if model.kind == Kind::Witmod)
+    }
+
+    fn has_battery(&self) -> bool {
+        match self {
+            Self::Sonix(model) => model.link == ngine_core::protocols::sonix::Link::Receiver,
+            Self::Older(model) => {
+                matches!(model.kind, Kind::Gsky { wireless: true } | Kind::Receiver)
+            }
+            Self::Vial => false,
+        }
+    }
+
     fn note(&self) -> &'static str {
         match self {
-            Self::Older(model) if model.kind == (Kind::Kd98 { live: true }) => {
-                t!("dark.note.kd98")
+            Self::Sonix(model) if model.link == ngine_core::protocols::sonix::Link::Receiver => {
+                t!("dark.note.sonix_receiver")
             }
-            Self::Older(model) if model.kind == Kind::Kd3b => t!("dark.note.kd3b"),
-            _ => "",
+            Self::Sonix(_) => t!("dark.note.sonix"),
+            Self::Vial => t!("dark.note.vial"),
+            Self::Older(model) => match model.kind {
+                Kind::Kd98 { live: true } => t!("dark.note.kd98"),
+                Kind::Kd3b => t!("dark.note.kd3b"),
+                Kind::Via => t!("dark.note.via"),
+                Kind::Witmod => t!("dark.note.witmod"),
+                Kind::Receiver => {
+                    t!("dark.note.receiver")
+                }
+                Kind::RecognisedOnly => t!("dark.note.detected"),
+                Kind::Kd98 { live: false } | Kind::Gsky { .. } | Kind::DpOne { .. } => {
+                    t!("dark.note.onboard")
+                }
+            },
         }
     }
 
@@ -217,11 +248,23 @@ fn kd98_place(usb: &UsbInstance) -> Collection {
     collection(usb, 2, 0xff13, 0x01)
 }
 
+fn witmod_place(usb: &UsbInstance) -> Collection {
+    collection(usb, 2, 0xff1b, 0x91)
+}
+
 fn open_lights(instance: &str) -> Option<DirectLights> {
     let scan = HardwareSnapshot::default();
     let mut devices = scan.usb_descriptions().iter();
     let device = devices.find(|device| device.usb.id == instance)?;
     let keyboard = Keyboard::recognise(device)?;
+    if keyboard.is_witmod() {
+        let (shape, output) = witmod::open(witmod_place(&device.usb), instance)?;
+        return Some(DirectLights {
+            element: Element::Keyboard,
+            shape,
+            output,
+        });
+    }
     Some(DirectLights {
         element: Element::Keyboard,
         shape: keyboard.lights()?,
@@ -233,6 +276,7 @@ fn connect_older(kind: Kind, device: &UsbDescription) -> Option<Arc<dyn Connecti
     let usb = &device.usb;
     let UsbInstance { vid, pid, id } = usb.clone();
     Some(match kind {
+        Kind::Receiver => Arc::new(protocols::gsky::receiver::Receiver(id)),
         Kind::Gsky { wireless } => Arc::new(protocols::Keyboard {
             family: Gsky {
                 iso: device.product.contains("ISO"),
@@ -252,8 +296,8 @@ fn connect_older(kind: Kind, device: &UsbDescription) -> Option<Arc<dyn Connecti
             instance: id,
         }),
         Kind::Witmod => Arc::new(protocols::Keyboard {
-            family: Witmod,
-            collection: collection(usb, 2, 0xff1b, 0x91),
+            family: Witmod(id.clone()),
+            collection: witmod_place(usb),
             instance: id,
         }),
         Kind::Via => Arc::new(QmkKeyboard::new(Firmware::Via, vid, pid, id)),
@@ -284,6 +328,12 @@ impl<'a> Found<'a> {
 
     fn name(&self) -> String {
         match self {
+            Self::Keyboard(keyboard, device) if keyboard.is_witmod() => {
+                witmod::state(&device.usb.id).map_or_else(
+                    || device.possibly(&keyboard.name()),
+                    |state| state.board.details(),
+                )
+            }
             Self::Keyboard(keyboard, _) => keyboard.name(),
             Self::Mouse(mouse, usb) => usb.possibly(&format!("Dark Project {}", mouse.name)),
         }
@@ -296,6 +346,11 @@ impl<'a> Found<'a> {
 
     fn lights(&self) -> Option<Shape> {
         match self {
+            Self::Keyboard(keyboard, device) if keyboard.is_witmod() => {
+                witmod::state(&device.usb.id)
+                    .filter(|state| state.live())
+                    .map(|s| s.board.shape())
+            }
             Self::Keyboard(keyboard, _) => keyboard.lights(),
             Self::Mouse(..) => None,
         }
@@ -303,9 +358,28 @@ impl<'a> Found<'a> {
 
     fn note(&self) -> &'static str {
         match self {
+            Self::Keyboard(keyboard, device)
+                if keyboard.is_witmod()
+                    && witmod::state(&device.usb.id).is_some_and(|s| s.live()) =>
+            {
+                t!("dark.note.live")
+            }
             Self::Keyboard(keyboard, _) => keyboard.note(),
             Self::Mouse(..) => "",
         }
+    }
+
+    fn editor(&self) -> Option<Lights> {
+        if let Self::Keyboard(keyboard, device) = self
+            && keyboard.is_witmod()
+        {
+            let state = witmod::state(&device.usb.id)?;
+            return Some(Lights {
+                still: !state.live(),
+                ..state.board.shape().into()
+            });
+        }
+        self.lights().map(Into::into)
     }
 
     fn connect(&self) -> Option<Arc<dyn Connection>> {
@@ -348,10 +422,21 @@ fn shares_a_model(one: &Mouse, other: &Mouse) -> bool {
 }
 
 fn connected() -> Vec<Device> {
+    devices(false)
+}
+
+fn devices(batteries: bool) -> Vec<Device> {
     recognise(HardwareSnapshot::default().usb_descriptions())
         .iter()
+        .filter(|device| {
+            !batteries
+                || match device {
+                    Found::Keyboard(keyboard, _) => keyboard.has_battery(),
+                    Found::Mouse(..) => true,
+                }
+        })
         .map(|found| Device {
-            lights: found.lights().map(Into::into),
+            lights: found.editor(),
             note: found.note().into(),
             kind: found.kind(),
             name: found.name(),
@@ -401,7 +486,8 @@ mod tests {
         let dongle = usb(0x342d, 0xe411, "ONIONITE87_2.4G", "");
         assert!(name(&dongle).is_some());
         let keyboard = Keyboard::recognise(&dongle).unwrap();
-        assert!(keyboard.connect(&dongle).is_none());
+        assert!(keyboard.connect(&dongle).is_some());
+        assert!(keyboard.has_battery());
         // Panel numeryczny innej klawiatury ma ten sam numer USB.
         assert_eq!(name(&usb(0x0c45, 0x8007, "NumPad", "")), None);
         assert_eq!(name(&usb(0x342d, 0xe40b, "Terra", "")), None);
@@ -438,8 +524,23 @@ mod tests {
         assert_eq!(note(0x05ac, 0x024f, "KD98"), t!("dark.note.kd98"));
         let kd3b = note(0x195d, 0x2061, "Turing Gaming Keyboard");
         assert_eq!(kd3b, t!("dark.note.kd3b"));
-        assert_eq!(note(0x05ac, 0x024f, "SUNS_ANSI_EN"), "");
-        assert_eq!(note(0x342d, 0xe40b, "Terra"), "");
+        assert_eq!(
+            note(0x05ac, 0x024f, "SUNS_ANSI_EN"),
+            t!("dark.note.onboard")
+        );
+        assert_eq!(note(0x342d, 0xe40b, "Terra"), t!("dark.note.vial"));
+        assert_eq!(note(0x342d, 0xe392, ""), t!("dark.note.via"));
+        assert_eq!(note(0x342d, 0xe411, ""), t!("dark.note.receiver"));
+        assert_eq!(note(0x342d, 0xe410, ""), t!("dark.note.onboard"));
+        assert_eq!(
+            note(0x0c45, 0xfefa, "ONIONITE87_BL_2.4G"),
+            t!("dark.note.sonix_receiver")
+        );
+        assert_eq!(
+            note(0x0c45, 0x810a, "DPKB_ONIONITE_87_ANSI_BL_WL"),
+            t!("dark.note.sonix")
+        );
+        assert_eq!(note(0x1ca4, 0x0101, ""), t!("dark.note.detected"));
     }
 
     #[test]

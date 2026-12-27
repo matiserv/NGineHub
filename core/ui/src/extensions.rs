@@ -142,7 +142,13 @@ fn devices() -> Vec<(device_panel::Device, bool)> {
     });
     let packages = catalog.packages.iter();
     let described = packages.flat_map(|package| described(package, scan.usb_descriptions()));
-    all.chain(described).collect()
+    all.chain(described)
+        .chain(
+            crate::windows_devices::panels()
+                .into_iter()
+                .map(|d| (d, false)),
+        )
+        .collect()
 }
 
 /// Klatki idą przez program z paczki, a on wysyła je do sprzętu.
@@ -165,6 +171,9 @@ impl Output for Lamp {
 }
 
 fn open_lights(instance: &str) -> Option<DirectLights> {
+    if instance.starts_with("lamp-array/") {
+        return crate::windows_devices::open(instance);
+    }
     let mut devices = devices().into_iter();
     let (device, _) = devices.find(|(device, _)| device.instance == instance)?;
     Some(DirectLights {

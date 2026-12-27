@@ -1,5 +1,7 @@
 # ChatMix v1 for shortcuts and dials
 
+For selectable [input devices and physical dials](chatmix-inputs.md) see the AudioNGine guide. Application developers can use the [session SDK](../sdk/hub-api/README.md) for temporary control. This page documents the existing shortcut interface.
+
 The MIT license covers the Python and CLI clients, protocol, transport and this guide. Find the full license at the top of `chatmix.py`. The mixer implementation in the AudioNGine engine remains under MPL-2.0.
 
 In NGineHub, enable **Audio → Audio module**, then choose **Mixer → Slider** and assign apps to the Game and Chat channels. Run `ngine-chatmix.exe` from the hub folder on the same PC. The client connects to a running AudioNGine engine. It does not start the engine, enable audio or change the dial mode.

@@ -94,6 +94,7 @@ fn control(panel: &Panel, cx: &mut Cx) -> gpui::Div {
     if channels.mix_source == ChatMixSource::Dial {
         return control.child(hint(ngine_core::t!("steel.mix.hardware_hint")));
     }
+    let control = control.child(ngine_ui::mix_input::picker(panel, cx));
     let label = match balance.cmp(&0) {
         std::cmp::Ordering::Less => ngine_core::t!("steel.eq.game"),
         std::cmp::Ordering::Greater => ngine_core::t!("steel.eq.chat"),
@@ -397,7 +398,15 @@ fn programs(panel: &Panel, cx: &mut Cx) -> impl IntoElement + use<> {
         .map(|exe| {
             let key = program_key(exe);
             let chat = channels.chat_apps.iter().any(|app| program_key(app) == key);
-            let color = if chat { CHAT } else { ACCENT };
+            let game = channels.game_apps.iter().any(|app| program_key(app) == key);
+            let assigned = chat || game;
+            let color = if chat {
+                CHAT
+            } else if game {
+                ACCENT
+            } else {
+                TEXT_DIM
+            };
             let volume = channels.volumes.get(&key).copied().unwrap_or(1.0);
             let meters = &panel.meters.programs;
             let level = meters
@@ -438,45 +447,57 @@ fn programs(panel: &Panel, cx: &mut Cx) -> impl IntoElement + use<> {
                         .child(div().truncate().child(name))
                         .child(meter(level, color)),
                 )
-                .child(div().flex_1().child(track(
-                    format!("volume-{key}"),
-                    volume,
-                    color,
-                    panel,
-                    cx,
-                    move |panel, v, cx| {
-                        panel.edit(cx, |c| {
-                            // Pełna głośność to brak własnego ustawienia.
-                            if v > 0.995 {
-                                c.channels.volumes.remove(&set);
-                            } else {
-                                c.channels.volumes.insert(set.clone(), v);
-                            }
-                        });
-                    },
-                )))
+                .child(
+                    div()
+                        .flex_1()
+                        .when(!assigned, |d| {
+                            d.child(hint(ngine_core::t!("mixinput.bypass")))
+                        })
+                        .when(assigned, |d| {
+                            d.child(track(
+                                format!("volume-{key}"),
+                                volume,
+                                color,
+                                panel,
+                                cx,
+                                move |panel, v, cx| {
+                                    panel.edit(cx, |c| {
+                                        // Pełna głośność to brak własnego ustawienia.
+                                        if v > 0.995 {
+                                            c.channels.volumes.remove(&set);
+                                        } else {
+                                            c.channels.volumes.insert(set.clone(), v);
+                                        }
+                                    });
+                                },
+                            ))
+                        }),
+                )
                 .child(
                     div()
                         .w(px(44.0))
                         .text_right()
                         .font_family(DISPLAY)
                         .text_color(rgb(TEXT_DIM))
-                        .child(percent(volume)),
+                        .when(assigned, |d| d.child(percent(volume))),
                 )
-                .child(div().w(px(132.0)).flex_none().child(choices(
+                .child(div().w(px(203.0)).flex_none().child(choices(
                     &format!("route-{key}"),
-                    chat,
+                    if chat { 2u8 } else { u8::from(game) },
                     &[
-                        (false, ngine_core::t!("steel.eq.game")),
-                        (true, ngine_core::t!("steel.eq.chat")),
+                        (0, ngine_core::t!("mixinput.none")),
+                        (1, ngine_core::t!("steel.eq.game")),
+                        (2, ngine_core::t!("steel.eq.chat")),
                     ],
                     cx,
-                    move |panel, chat, cx| {
+                    move |panel, route, cx| {
                         panel.edit(cx, |c| {
-                            let apps = &mut c.channels.chat_apps;
-                            apps.retain(|app| program_key(app) != moved);
-                            if chat {
-                                apps.push(moved.clone());
+                            c.channels.chat_apps.retain(|a| program_key(a) != moved);
+                            c.channels.game_apps.retain(|a| program_key(a) != moved);
+                            match route {
+                                1 => c.channels.game_apps.push(moved.clone()),
+                                2 => c.channels.chat_apps.push(moved.clone()),
+                                _ => {}
                             }
                         });
                     },
@@ -638,7 +659,27 @@ fn output(panel: &Panel, cx: &mut Cx) -> gpui::Div {
             available,
             panel,
             cx,
-            |panel, id, cx| panel.edit(cx, |c| c.channels.output = id),
+            |panel, id, cx| {
+                panel.edit(cx, |c| {
+                    c.channels.output = id;
+                    c.channels.follow_default = false;
+                })
+            },
+        ))
+        .child(switch(
+            "follow-default",
+            ngine_core::t!("mixinput.follow"),
+            ngine_core::t!("mixinput.follow_help"),
+            channels.follow_default,
+            cx,
+            |panel, cx| {
+                panel.edit(cx, |c| {
+                    c.channels.follow_default = !c.channels.follow_default;
+                    if c.channels.follow_default {
+                        c.channels.take_defaults = false;
+                    }
+                })
+            },
         ))
         .child(
             row()
@@ -673,7 +714,12 @@ fn output(panel: &Panel, cx: &mut Cx) -> gpui::Div {
                 cx,
                 |panel, cx| {
                     panel.edit(cx, |c| {
-                        c.channels.take_defaults = !c.channels.take_defaults;
+                        {
+                            c.channels.take_defaults = !c.channels.take_defaults;
+                            if c.channels.take_defaults {
+                                c.channels.follow_default = false;
+                            }
+                        };
                     });
                 },
             )

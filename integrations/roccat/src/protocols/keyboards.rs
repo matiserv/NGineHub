@@ -450,6 +450,46 @@ pub static RYOS_MK_FX: Leds = Leds {
     picture: Picture::Ryos,
 };
 
+pub static RYOS_PRO: Leds = Leds {
+    control: RYOS_MK_FX.control,
+    take: RYOS_MK_FX.take,
+    give_back: RYOS_MK_FX.give_back,
+    picture: Picture::RyosMono(true),
+};
+pub static RYOS_TKL_PRO: Leds = Leds {
+    picture: Picture::RyosMono(false),
+    ..RYOS_PRO
+};
+
+/// Ryos Pro uses a bit for each switch in the same scan matrix as the
+/// MK FX. The byte after the length is reserved by the SDK, never a slot
+/// into which the operating system should save the current animation.
+pub(super) fn ryos_mono(frame: &Frame, full: bool) -> [u8; 20] {
+    let mut report = [0; 20];
+    report[..2].copy_from_slice(&[0x18, 20]);
+    for (key, slot) in RYOS_LEDS {
+        let hid = match slot {
+            0 | 24 | 48 | 72 | 96 => continue, // M1–M5, no standard keyboard usage
+            9 => 70,
+            21 => 71,
+            33 => 72,
+            85 => 100,
+            103 => 101,
+            _ => key,
+        };
+        if !full && matches!(hid, 83..=99) {
+            continue;
+        }
+        let Rgb(r, g, b) = frame.key(hid).unwrap_or_default();
+        if r.max(g).max(b) >= 32 {
+            report[3 + slot as usize / 8] |= 1 << (slot % 8);
+        }
+    }
+    let sum = checksum(&report[..18]);
+    report[18..].copy_from_slice(&sum);
+    report
+}
+
 /// Klatka Ryos MK FX. Klawisz nie dostaje dowolnego koloru, tylko numer jednego
 /// z siedmiu poziomów każdej barwy, dlatego przejścia mają widoczne stopnie.
 /// Miejsca bez klawisza muszą zostać czarne, bo inaczej świecą sąsiednie.

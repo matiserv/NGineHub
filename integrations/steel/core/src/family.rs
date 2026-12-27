@@ -87,6 +87,10 @@ pub const COMMON: Family = Family {
 /// Stan odczytany z urządzenia.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct HeadsetState {
+    #[serde(default)]
+    pub instance: Option<String>,
+    #[serde(default)]
+    pub battery_at: Option<std::time::SystemTime>,
     pub model: u16,
     pub connected: bool,
     pub battery: Option<u8>,
@@ -95,6 +99,36 @@ pub struct HeadsetState {
     pub dial: Option<(u8, u8)>,
     /// Ustawienia, które słuchawki same podały.
     pub values: Values,
+}
+
+impl HeadsetState {
+    pub fn battery_level(&self) -> Option<u8> {
+        self.battery
+            .filter(|n| self.connected && *n <= 100 && crate::battery_fresh(self.battery_at))
+    }
+}
+
+#[test]
+fn a_missing_battery_answer_does_not_repeat_the_old_value() {
+    const FAMILY: Family = Family {
+        queries: &[query(
+            &[0x1a],
+            &[(1, Field::Online(3)), (2, Field::Percent)],
+        )],
+        ..COMMON
+    };
+    let family = &FAMILY;
+    let mut state = family.initial_state(1);
+    family.apply(0, &[0x1a, 3, 75], &mut state);
+    assert_eq!(state.battery_level(), Some(75));
+    family.begin_query(&mut state);
+    assert_eq!(state.battery_level(), None);
+    family.apply(0, &[0x1a, 3, 0], &mut state);
+    assert_eq!(state.battery_level(), Some(0));
+    family.apply(0, &[0x1a, 3, 255], &mut state);
+    assert_eq!(state.battery_level(), None);
+    family.apply(0, &[0x1a, 1, 65], &mut state);
+    assert_eq!(state.battery_level(), None);
 }
 
 const PATIENCE: Duration = Duration::from_millis(150);
@@ -115,6 +149,13 @@ impl Family {
     fn reports_connection(&self) -> bool {
         let mut fields = self.queries.iter().flat_map(|query| query.fields);
         fields.any(|(_, field)| matches!(field, Field::Online(_) | Field::Offline(_)))
+    }
+
+    /// Każda nowa seria zapytań wymaga własnego potwierdzenia połączenia.
+    pub fn begin_query(&self, state: &mut HeadsetState) {
+        state.battery = None;
+        state.charging = false;
+        state.connected = !self.reports_connection();
     }
 
     /// Stan przed pierwszą odpowiedzią. Kto nie umie powiedzieć, czy jest
@@ -161,24 +202,36 @@ impl Family {
         }
         let body = self.body(raw);
         let (mut battery, mut online, mut dial) = (None, None, (None, None));
+        // W parze pchełek każde pole poziomu ma własny bit połączenia.
+        // 0% prawidłowo połączonej słuchawki ma pierwszeństwo przed 80%.
+        let mut members = self.queries[query].fields.iter().filter_map(|(at, field)| {
+            if let Field::Online(value) = field {
+                Some(body[*at] == *value)
+            } else {
+                None
+            }
+        });
+        let paired = members.clone().count() == 2;
+        let mut invalid = false;
         for (at, field) in self.queries[query].fields {
             let Some(byte) = body.get(*at).copied() else {
                 continue;
             };
             let level = match field {
-                Field::Percent => Some(byte.min(100)),
-                Field::Bars => Some(byte.min(4) * 25),
-                Field::Between(low, high) => {
-                    let span = (high - low) as u16;
-                    Some((byte.clamp(*low, *high) - low) as u16 * 100 / span).map(|v| v as u8)
-                }
+                Field::Percent => (byte <= 100).then_some(byte),
+                Field::Bars => (byte <= 4).then(|| byte * 25),
+                Field::Between(low, high) => (*high > *low && (*low..=*high).contains(&byte))
+                    .then(|| (u16::from(byte - low) * 100 / u16::from(high - low)) as u8),
                 _ => None,
             };
-            if let Some(level) = level {
-                // Wyłączona słuchawka z pary podaje zero.
-                let paired = battery.filter(|b| *b > 0 && level > 0);
-                battery =
-                    Some(paired.map_or(level.max(battery.unwrap_or(0)), |b: u8| b.min(level)));
+            if matches!(field, Field::Percent | Field::Bars | Field::Between(..))
+                && (!paired || members.next() == Some(true))
+            {
+                if let Some(level) = level {
+                    battery = Some(battery.map_or(level, |b: u8| b.min(level)));
+                } else {
+                    invalid = true;
+                }
             }
             match field {
                 Field::Online(v) => online = Some(online.unwrap_or(false) || byte == *v),
@@ -195,8 +248,25 @@ impl Family {
                 _ => {}
             }
         }
-        state.battery = battery.or(state.battery);
+        let has_level = self.queries[query]
+            .fields
+            .iter()
+            .any(|(_, field)| matches!(field, Field::Percent | Field::Bars | Field::Between(..)));
+        if has_level {
+            state.battery = battery.filter(|_| !invalid);
+            if state.battery.is_some()
+                && state
+                    .battery_at
+                    .and_then(|time| time.elapsed().ok())
+                    .is_none_or(|age| age >= Duration::from_secs(5))
+            {
+                state.battery_at = Some(std::time::SystemTime::now());
+            }
+        }
         state.connected = online.unwrap_or(state.connected);
+        if !state.connected {
+            state.dial = None;
+        }
         if let (Some(game), Some(chat), true) = (dial.0, dial.1, state.connected) {
             state.dial = Some((game, chat));
         }

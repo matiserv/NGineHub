@@ -147,11 +147,14 @@ impl Connection {
         let mut line = line_to(&self.device, &self.mouse, self.next_packet);
         let repaint = self.repainted && question.writes();
         let packets = repaint.then(|| {
+            if ngine_core::openrgb::external_active() {
+                return Vec::new();
+            }
             let still = question.still.map(|rgb| self.shown.order().base.color(rgb));
             resting(self.profile, still)
         });
         question.answer_resting(&mut line, packets);
-        if repaint {
+        if repaint && !ngine_core::openrgb::external_active() {
             self.shown
                 .replay(|frame| line.send_colors(&self.profile.colors(&frame.zones, None)))?;
         }
@@ -167,6 +170,10 @@ impl Connection {
         }
         let mut line = line_to(&self.device, &self.mouse, self.next_packet);
         line.send_all(&pending.setup)?;
+        if pending.colors.is_some() && ngine_core::openrgb::external_active() {
+            pending.colors = None;
+            self.shown.clear();
+        }
         if pending.release {
             self.shown.clear();
         }
@@ -193,7 +200,7 @@ impl Connection {
         }
         if self.battery_at.is_some_and(|at| Instant::now() >= at) {
             let battery = read_battery(&mut line, self.profile)?;
-            if battery != self.mouse.battery {
+            if battery.is_some() || self.mouse.battery.is_some() {
                 if self.mouse.battery.is_none() {
                     self.shown.clear();
                     emit(Event::Awake(self.mouse.session));

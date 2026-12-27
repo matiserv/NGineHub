@@ -10,6 +10,7 @@ pub enum Kind {
     Gsky {
         wireless: bool,
     },
+    Receiver,
     DpOne {
         iso: bool,
     },
@@ -77,7 +78,7 @@ pub static OLDER: &[Older] = &[
         (0x342d, 0xe411),
         "ALU87A Onionite Wireless (2.4 GHz)",
         None,
-        Kind::RecognisedOnly,
+        Kind::Receiver,
     ),
     older(
         (0x1a2c, 0x1513),

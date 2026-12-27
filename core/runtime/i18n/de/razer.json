@@ -1,5 +1,24 @@
 {
-  "razer.summary": "Tastaturen, Mäuse, Mauspads und Audiogeräte von Razer. RGB-Beleuchtung über OpenRGB.",
+  "razer.eq_default": "Standard",
+  "razer.eq_game": "Spiel",
+  "razer.eq_music": "Musik",
+  "razer.eq_movie": "Film",
+  "razer.eq_custom": "Benutzerdefiniert",
+  "razer.subwoofer": "Subwoofer-Pegel",
+  "razer.summary": "Razer-Hardware über USB und zusätzliche Beleuchtung über OpenRGB.",
   "razer.usb_only": "Gerät erkannt. Keine RGB-Steuerung in OpenRGB 1.1.",
-  "razer.openrgb": "Die Beleuchtung erfordert den Direct-Modus. Beende Synapse vor dem Aktivieren von RGB."
+  "razer.openrgb": "Die Beleuchtung erfordert den Direct-Modus. Beende Synapse vor dem Aktivieren von RGB.",
+  "razer.fn_row": "F1–F12 als Standard",
+  "razer.profile_led": "Profil-LED",
+  "razer.smart_dimming": "Intelligentes Dimmen",
+  "razer.haptics": "HyperSense-Vibration",
+  "razer.haptics_level": "Vibrationsstärke",
+  "razer.auto_pairing": "Automatische Kopplung",
+  "razer.switch_gaming": "Tastenreaktion für Spiele",
+  "razer.lid": "Logo auf dem Deckel",
+  "razer.native": "USB-Steuerung. Synapse vor Gebrauch schließen.",
+  "razer.battery": "Akkustand über USB",
+  "razer.estimate": "Akkustand aus Spannung geschätzt. Beim Laden kann der Wert zu hoch sein.",
+  "razer.direct": "Live-RGB über USB. Synapse und OpenRGB schließen.",
+  "razer.unknown": "Nur USB-Erkennung"
 }

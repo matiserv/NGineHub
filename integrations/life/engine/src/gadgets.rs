@@ -45,6 +45,7 @@ const REST: Duration = Duration::from_secs(1);
 const LISTEN: Duration = Duration::from_millis(10);
 
 type Settings = BTreeMap<String, GadgetSettings>;
+mod panels;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
@@ -427,6 +428,7 @@ struct Worker {
     macros: Vec<Macro>,
     /// Wszystko, co widać na USB, także to bez HID++.
     seen: Vec<Port>,
+    panels: panels::Panels,
     open: Vec<Open>,
     told: Vec<Gadget>,
     painter: Painter,
@@ -441,6 +443,7 @@ impl Worker {
             settings: Settings::new(),
             macros: Vec::new(),
             seen: Vec::new(),
+            panels: panels::Panels::default(),
             open: Vec::new(),
             told: Vec::new(),
             painter: Painter::new(Instant::now()),
@@ -558,13 +561,17 @@ impl Worker {
                 light.publish(Frame::default());
             }
         }
+        self.panels.draw(&mut lit, fresh, revision);
         self.painter.draw(lit, now);
     }
 
     fn next_frame(&self, now: Instant) -> Option<Instant> {
         let active = self.open.iter().flat_map(|open| &open.active);
         let lights = active.filter_map(|active| active.light.as_ref());
-        let next = lights.filter_map(|light| light.next(now)).min()?;
+        let next = lights
+            .filter_map(|light| light.next(now))
+            .chain(self.panels.next(now))
+            .min()?;
         Some(next.max(self.painter.quiet))
     }
 
@@ -576,6 +583,7 @@ impl Worker {
         let previous = std::mem::replace(&mut self.settings, settings);
         self.macros = macros;
         let (settings, macros) = (&self.settings, &self.macros);
+        self.panels.change(settings, macros);
         for active in self.open.iter_mut().flat_map(|open| &mut open.active) {
             let gadget = &active.session.gadget;
             if (macros_changed || previous.get(&gadget.id) != settings.get(&gadget.id))
@@ -635,6 +643,7 @@ impl Worker {
 
     /// Zauważa podłączone i odłączone urządzenia.
     fn look(&mut self) -> bool {
+        self.panels.scan(self.mode, &self.settings, &self.macros);
         let ports = ports();
         if ports == self.seen {
             return false;
@@ -730,7 +739,7 @@ impl Worker {
         let now = Instant::now();
         let frame = self.next_frame(now);
         let wait = frame.map_or(LISTEN, |at| at.saturating_duration_since(now).min(LISTEN));
-        let mut waited = false;
+        let mut waited = self.panels.listen(&self.settings, &self.macros, wait);
         for open in &mut self.open {
             let used = open.active.iter().any(|active| active.session.diverts());
             if !used {
@@ -762,7 +771,8 @@ impl Worker {
             .open
             .iter()
             .flat_map(|open| &open.active)
-            .map(|a| &a.session.gadget);
+            .map(|a| &a.session.gadget)
+            .chain(self.panels.gadgets());
         if now.clone().eq(self.told.iter()) {
             return;
         }

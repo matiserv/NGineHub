@@ -57,6 +57,8 @@ pub enum LiftOff {
 
 #[derive(Clone, Copy)]
 pub enum Battery {
+    /// Odczyt poziomu i zasilania bez zmiany progów uśpienia.
+    Level,
     /// Procenty oraz uśpienie i ostrzeżenie.
     Percent,
     /// To samo, ale w ćwiartkach.
@@ -67,6 +69,8 @@ pub enum Battery {
 
 pub struct Mouse {
     pub stages: u8,
+    /// MD200 ma dwa poziomy, ale odpytywanie i debounce za czterema polami.
+    pub four_slots: bool,
     /// `None`, gdy źródła podają różne przeliczniki.
     pub dpi: Option<Dpi>,
     /// Poziom, od którego mysz liczy: 0 albo 1. `None`, gdy nie da się go zmienić.
@@ -101,7 +105,7 @@ const RATES: [(u32, &str); 7] = [
 
 impl Mouse {
     fn layout(&self) -> StageLayout {
-        if self.stages == 2 {
+        if self.stages == 2 && !self.four_slots {
             StageLayout::Two
         } else {
             StageLayout::Four
@@ -229,6 +233,14 @@ impl Mouse {
         let quarters = |value: u8| value.saturating_mul(25);
         let mut settings = settings;
         settings.battery_percent = match battery {
+            Battery::Level => {
+                if reply[4] == 0 {
+                    return Err(Error::Asleep);
+                }
+                settings.battery_percent = Some(percent(reply[4]).ok_or(Error::UnexpectedReply)?);
+                settings.charging = Some(reply[9] != 0);
+                return Ok(settings);
+            }
             Battery::Percent => percent(reply[4]),
             Battery::Quarters => percent(quarters(reply[4])),
             Battery::OnlyQuarters { at } => return Ok(with_battery(settings, quarters(reply[at]))),

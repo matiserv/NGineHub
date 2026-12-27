@@ -59,7 +59,9 @@ fn serve(opened: &Opened, model: &Model, commands: &Receiver<Quit>) -> HidResult
     let mut resting = Resting::new(Instant::now());
     let mut checked = Instant::now();
     loop {
-        let wanted = model.still(&looks.get(&key));
+        let wanted = model
+            .still(&looks.get(&key))
+            .filter(|_| !ngine_core::openrgb::external_active());
         let order = shown.order();
         let wire = wanted
             .as_ref()

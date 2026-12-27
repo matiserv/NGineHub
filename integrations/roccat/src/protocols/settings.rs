@@ -234,8 +234,18 @@ pub const KONE_XP: Layout = Layout {
     ..KAIN_120
 };
 
+pub(super) const XP_AIR: Layout = Layout {
+    length: 78,
+    dpi: Some(Sensitivity {
+        unit: 1,
+        ..words(7, 17, 50, 19_000)
+    }),
+    light_timeout: None,
+    ..KONE_XP
+};
+
 /// Numer raportu, długość, dane i suma wszystkich poprzednich bajtów.
-fn seal(report: &mut [u8]) {
+pub(super) fn seal(report: &mut [u8]) {
     let body = report.len() - 2;
     let sum = checksum(&report[..body]);
     report[body..].copy_from_slice(&sum);
@@ -246,7 +256,7 @@ pub fn checksum(bytes: &[u8]) -> [u8; 2] {
     sum.fold(0, u16::wrapping_add).to_le_bytes()
 }
 
-fn is_sealed(report: &[u8], id: u8, length: usize) -> bool {
+pub(super) fn is_sealed(report: &[u8], id: u8, length: usize) -> bool {
     report.len() == length
         && report[..2] == [id, length as u8]
         && report[length - 2..] == checksum(&report[..length - 2])
@@ -347,7 +357,7 @@ impl Layout {
         valid.then_some(report).ok_or(Error::UnexpectedReply)
     }
 
-    fn describe(&self, report: &[u8], mut sheet: Settings) -> Result<Settings, Error> {
+    pub(super) fn describe(&self, report: &[u8], mut sheet: Settings) -> Result<Settings, Error> {
         let level = |value: u8| Input::range(value.into(), 1..=STAGES.into(), 1, Unit::Level);
         // Bez listy czułości numer poziomu nic by użytkownikowi nie mówił.
         if let Some(dpi) = &self.dpi {
@@ -397,7 +407,12 @@ impl Layout {
         Ok(sheet)
     }
 
-    fn apply(&self, report: &mut [u8], setting: Setting, after: &Settings) -> Result<(), Error> {
+    pub(super) fn apply(
+        &self,
+        report: &mut [u8],
+        setting: Setting,
+        after: &Settings,
+    ) -> Result<(), Error> {
         let number = || after.number(setting).ok_or(Error::NotConfirmed);
         let byte = || u8::try_from(number()?).map_err(|_| Error::NotConfirmed);
         match (setting, &self.dpi) {

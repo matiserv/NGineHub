@@ -92,7 +92,11 @@ pub fn peak() -> Option<f32> {
 }
 
 #[cfg(windows)]
+pub use platform::endpoints;
+
+#[cfg(windows)]
 mod platform {
+    pub mod endpoints;
     use super::*;
     use std::sync::{Mutex, MutexGuard};
     use std::thread;

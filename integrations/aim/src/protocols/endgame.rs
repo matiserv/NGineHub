@@ -94,7 +94,7 @@ impl Sensor {
         }
     }
 
-    const fn heights(self, glass: bool) -> Heights {
+    pub(super) const fn heights(self, glass: bool) -> Heights {
         match self {
             _ if glass => &[(0, "1 mm"), (1, "2 mm")],
             Self::First | Self::PurpleFrost => &[(0, "0.7 mm"), (1, "1 mm"), (2, "2 mm")],
@@ -166,7 +166,7 @@ fn store(port: &mut dyn Port, report: &Report) -> Result<(), Error> {
 }
 
 /// Działanie przycisku: rodzaj i dwa pierwsze parametry.
-mod action {
+pub(super) mod action {
     use super::*;
 
     const MOUSE: u8 = 0x00;

@@ -12,6 +12,10 @@ pub enum Protocol {
     G300,
     G600,
     Centurion,
+    AstroA50,
+    G930,
+    LegacyMouse,
+    GamePanel,
     /// Znamy tylko nazwę, więc niczego nie wysyłamy.
     Unknown,
 }
@@ -33,8 +37,16 @@ const fn product(pid: u16, kind: Kind, name: &'static str, protocol: Protocol) -
     }
 }
 
+const fn legacy_mouse(pid: u16, name: &'static str) -> Product {
+    product(pid, Kind::Mouse, name, Protocol::LegacyMouse)
+}
+
 const fn mouse(pid: u16, name: &'static str) -> Product {
     product(pid, Kind::Mouse, name, Protocol::HidPlusPlus)
+}
+
+const fn game_panel(pid: u16, name: &'static str) -> Product {
+    product(pid, Kind::Keyboard, name, Protocol::GamePanel)
 }
 
 const fn keyboard(pid: u16, name: &'static str) -> Product {
@@ -96,19 +108,20 @@ pub static PRODUCTS: &[Product] = &[
     product(0xc246, Kind::Mouse, "Logitech G300", Protocol::G300),
     product(0xc24a, Kind::Mouse, "Logitech G600", Protocol::G600),
     // Myszy ze starszym HID++ 1.0 albo bez ustawień
-    named(0xc041, Kind::Mouse, "Logitech G5"),
+    legacy_mouse(0xc041, "Logitech G5"),
     named(0xc042, Kind::Mouse, "Logitech G3"),
-    named(0xc048, Kind::Mouse, "Logitech G9"),
+    legacy_mouse(0xc048, "Logitech G9"),
     named(0xc049, Kind::Mouse, "Logitech G5"),
     named(0xc051, Kind::Mouse, "Logitech G3"),
-    named(0xc066, Kind::Mouse, "Logitech G9x"),
-    named(0xc068, Kind::Mouse, "Logitech G500"),
-    named(0xc06b, Kind::Mouse, "Logitech G700"),
-    named(0xc07c, Kind::Mouse, "Logitech G700s"),
-    named(0xc245, Kind::Mouse, "Logitech G400"),
+    legacy_mouse(0xc066, "Logitech G9x"),
+    legacy_mouse(0xc249, "Logitech G9x MW3 Edition"),
+    legacy_mouse(0xc068, "Logitech G500"),
+    legacy_mouse(0xc06b, "Logitech G700"),
+    legacy_mouse(0xc07c, "Logitech G700s"),
+    legacy_mouse(0xc245, "Logitech G400"),
     named(0xc247, Kind::Mouse, "Logitech G100s"),
-    named(0xc24c, Kind::Mouse, "Logitech G400s"),
-    named(0xc24e, Kind::Mouse, "Logitech G500s"),
+    legacy_mouse(0xc24c, "Logitech G400s"),
+    legacy_mouse(0xc24e, "Logitech G500s"),
     // Klawiatury z HID++ 2.0
     keyboard(0xc32b, "Logitech G910 Orion Spark"),
     keyboard(0xc330, "Logitech G410"),
@@ -132,15 +145,16 @@ pub static PRODUCTS: &[Product] = &[
     keyboard(0xc363, "Logitech G515 Rapid TKL"),
     // Klawiatury z innymi protokołami. Gdy model zgłasza kilka urządzeń USB,
     // na liście jest jedno z nich.
-    named(0xc21c, Kind::Keyboard, "Logitech G13"),
-    named(0xc225, Kind::Keyboard, "Logitech G11/G15"),
-    named(0xc227, Kind::Keyboard, "Logitech G15"),
-    named(0xc229, Kind::Keyboard, "Logitech G19"),
-    named(0xc22b, Kind::Keyboard, "Logitech G110"),
-    named(0xc22d, Kind::Keyboard, "Logitech G510"),
-    named(0xc22e, Kind::Keyboard, "Logitech G510"),
-    named(0xc248, Kind::Keyboard, "Logitech G105"),
-    named(0xc24d, Kind::Keyboard, "Logitech G710+"),
+    game_panel(0xc21c, "Logitech G13"),
+    game_panel(0xc222, "Logitech G15"),
+    game_panel(0xc225, "Logitech G11"),
+    game_panel(0xc227, "Logitech G15 v2"),
+    game_panel(0xc229, "Logitech G19"),
+    game_panel(0xc22b, "Logitech G110"),
+    game_panel(0xc22d, "Logitech G510"),
+    game_panel(0xc22e, "Logitech G510"),
+    game_panel(0xc248, "Logitech G105"),
+    game_panel(0xc24d, "Logitech G710+"),
     // Słuchawki z HID++ 2.0
     headset(0x0a5b, "Logitech G933"),
     headset(0x0a5c, "Logitech G633"),
@@ -167,12 +181,17 @@ pub static PRODUCTS: &[Product] = &[
     // Słuchawki rozpoznawane tylko z nazwy
     named(0x0a15, Kind::Headset, "Logitech G35"),
     named(0x0a17, Kind::Headset, "Logitech G330"),
-    named(0x0a1f, Kind::Headset, "Logitech G930"),
+    product(0x0a1f, Kind::Headset, "Logitech G930", Protocol::G930),
     named(0x0a4d, Kind::Headset, "Logitech G430"),
     named(0x0b19, Kind::Headset, "Logitech G522 LIGHTSPEED"),
-    named(0x0b1c, Kind::Headset, "Logitech ASTRO A50"),
-    named(0x0b2e, Kind::Headset, "Logitech ASTRO A20 X"),
-    named(0x0b35, Kind::Headset, "Logitech ASTRO A20 X"),
+    product(
+        0x0b1c,
+        Kind::Headset,
+        "Logitech ASTRO A50 Gen 5",
+        Protocol::AstroA50,
+    ),
+    centurion(0x0b2e, "Logitech ASTRO A20 X USB"),
+    centurion(0x0b35, "Logitech ASTRO A20 X LIGHTSPEED"),
     // Głośniki
     product(
         0x0a78,

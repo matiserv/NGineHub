@@ -216,7 +216,7 @@
   "steel.mix.behavior": "Verhalten",
   "steel.mix.minimum": "ChatMix-Mindestlautstärke",
   "steel.mix.silent": "ganz stumm",
-  "steel.mix.floor_info": "Erhöhe das Minimum, um beide Kanäle auch an den Enden des ChatMix-Reglers zu hören.",
+  "steel.mix.floor_info": "Der Mindestwert gilt zwischen den Anschlägen. Am Anschlag ist nur Spiel oder Chat hörbar.",
   "steel.mix.duck": "Spiel bei Sprache leiser stellen",
   "steel.mix.duck_help": "Kurz nach dem letzten Wort kehrt die Spiellautstärke zum vorherigen Wert zurück.",
   "steel.mix.free_status": "Frei.",

@@ -1,6 +1,6 @@
 # CorsNGine on Windows
 
-CorsNGine communicates with Corsair peripherals without iCUE. It supports three protocols: Bragi for newer devices, NXP for older ones, and a separate protocol for Void headsets. The HID usage page determines which collection to open. Windows provides report lengths.
+CorsNGine communicates with Corsair peripherals without iCUE. This page covers classic Bragi, NXP and Void. See [additional peripherals](corsair-coverage.md), [Lighting Node and case controllers](corsair-nodes.md) and [iCUE LINK](corsair-link.md) for the other protocols. The driver selects the vendor collection for this instance using its HID usage or interface and checks report lengths provided by Windows.
 
 Tests check the documented protocol bytes on simulated devices. The original K55 RGB also passed a five-second hardware test with static red, green and blue zones and restoration of the previous effect.
 
@@ -42,7 +42,7 @@ Bragi accepts colors only in software mode. In that mode the app must handle DPI
 
 - models with side panels, G keys, dials, Fn layer in a small enclosure, and a second pair of buttons do not receive live colors,
 - other models only light up with live colors after selecting an effect on the device page, and the panel indicates what will stop working,
-- Shared RGB includes only devices that retain every function, namely mouse pads, stand, and four NXP keyboards.
+- Shared RGB skips mice and keyboards where software mode could disable onboard controls. It includes the pads, stand, four NXP keyboards, HS80 RGB USB and supported lighting controllers.
 
 Standard keys and left, right, middle, and side buttons work at all times. The device returns to hardware mode after releasing control, after an error, and after closing the app. If the app is forcibly interrupted, simply disconnect the device.
 
@@ -64,19 +64,15 @@ M65 RGB ULTRA, M75, SABRE RGB PRO and SABRE PRO CS offer up to 8000 Hz on the ca
 
 When `iCUE.exe` or `Corsair.Service.exe` is running, the app sends nothing and asks to close iCUE. It does not close it itself. If iCUE starts during an animation, CorsNGine interrupts it without changing the mode, because the device belongs to iCUE.
 
-OpenRGB launched by NGineHub does not search for Corsair devices. OpenRGB launched separately can control them, so do not enable the same devices in it.
+An external OpenRGB session also blocks native writes. The checks are cached briefly to avoid enumerating processes on every HID packet.
 
-## Detection only
+## Wireless variants
 
-| Model | Reason |
+| Model | Verified conditions and limits |
 | --- | --- |
-| DARK CORE RGB SE `1B4B`, K70 RGB PRO Optical `1BC6` | sources disagree on the protocol |
-| KATAR PRO V2, KATAR PRO Wireless, HARPOON V2, NIGHTSWORD V2, SABRE V3 PRO, SLIPSTREAM V2, CLIPPER PRO MINI 60 | only one source |
-| SABRE V2 PRO, MG and CF with their receivers | a separate protocol that we do not support |
-| K57, K63 and K65 PLUS receivers | no one has confirmed keyboard settings via receiver |
-| HS80 RGB USB | only the LED layout is known |
-| VIRTUOSO SE `0A45`, HS80 RGB Wireless `0A6A` | only one source lists these numbers |
-| Lighting Node, Commander PRO, LS100, LT100, Obsidian 1000D, SPEC OMEGA | the number of connected LEDs cannot be read |
+| K57, K65 PLUS receivers | Requires exactly one known child reporting Bragi properties. See [coverage](corsair-coverage.md). |
+| K63 receiver | NXP polling rate readout only |
+| VIRTUOSO SE `0A45`, HS80 RGB Wireless `0A6A` | Battery query only, conditional on a compatible headset reply |
 
 The hub skips coolers, power supplies and Commander CORE because they control pumps and fans. First-generation K70 and K95 keyboards do not communicate via HID.
 

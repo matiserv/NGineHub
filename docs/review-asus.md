@@ -74,10 +74,12 @@ The list of possible commands is contained in [command.rs](../integrations/asus/
 
 | Model | Reason |
 | --- | --- |
-| ROG Spatha, Strix Evolve, GX860 Buzzard, ASUS MD200 | different or conflicting protocol |
+| ROG Spatha, Strix Evolve, GX860 Buzzard | different or conflicting protocol |
 | Gladius II Wireless over cable and Strix Impact II GUNDAM | two different models have the number `189E` |
 | Strix Scope, Scope TKL, Scope TKL PNK, Scope NX Wireless Deluxe, Claymore, TUF K5 and K7, Sagaris GK1100 | only the light supported by OpenRGB is known |
-| Kithara, Clavis, Delta S, Cetra RGB, Cetra SpeedNova, Strix Go 2.4, Cetra II case | no one described the settings |
+| Kithara, Cetra II case | no confirmed vendor controls for these USB variants |
+
+See the [v0.4.2 coverage table](coverage-extra.md) for MD200, Clavis, Delta S, Cetra RGB, SpeedNova and both Strix Go receivers. Their new functions have simulated tests only.
 
 TUF K1 only has profiles because its five lighting zones use a different data layout. ROG Strix Claw is not in the peripheral catalog because it has a different vendor ID, `195D`.
 

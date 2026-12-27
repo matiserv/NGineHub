@@ -1,0 +1,8 @@
+{
+  "corsair_nodes.sabre": "The mouse reports its battery level only. The other values are examples or settings sent during this session. Only changed fields are sent.",
+  "corsair_nodes.core": "Connect up to 6 fans in consecutive sockets starting at 1. They form one chain. Set the total LED count, up to 204.",
+  "corsair_nodes.pro": "Both channels share a limit of 204 LEDs. Set the total LED count for each chain. Set an unused channel to 0.",
+  "corsair_nodes.commander": "Each of the two channels supports up to 204 LEDs. Set an unused channel to 0. The app controls lighting only and leaves fan speeds unchanged.",
+  "corsair_nodes.ls100": "Set up to 138 LEDs per channel and up to 192 in total. The four starter strips have 84 LEDs in total. Set an unused channel to 0.",
+  "corsair_nodes.lt100": "Each tower has 46 physical LEDs in 27 addressable groups. Select 27, 54, 81 or 108 groups for one, two, three or four towers."
+}

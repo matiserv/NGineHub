@@ -95,6 +95,11 @@ impl HidDevice {
         report: &[u8],
         send: impl FnOnce(&hidapi::HidDevice) -> HidResult<()>,
     ) -> HidResult<()> {
+        if matches!(self.source, Source::Device(..)) && crate::openrgb::native_write_blocked() {
+            return Err(HidError::HidApiError {
+                message: "OpenRGB owns the lighting device".into(),
+            });
+        }
         let _held = self.enter()?;
         let since = Instant::now();
         let result = match &self.source {
@@ -196,6 +201,14 @@ impl HidDevice {
     pub fn read_timeout(&self, buffer: &mut [u8], milliseconds: i32) -> HidResult<usize> {
         self.take(Kind::Read, buffer, |device, buffer| {
             device.read_timeout(buffer, milliseconds)
+        })
+    }
+
+    /// Raport Input na żądanie. Pod Windows ten sam odczyt wykonuje Requests.
+    #[cfg(target_os = "linux")]
+    pub fn get_input_report(&self, buffer: &mut [u8]) -> HidResult<usize> {
+        self.take(Kind::Read, buffer, |device, buffer| {
+            device.get_input_report(buffer)
         })
     }
 

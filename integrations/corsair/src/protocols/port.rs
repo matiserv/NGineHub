@@ -95,7 +95,7 @@ impl Collection {
             .filter(|info| info.usage_page() == page)
             .filter(|info| usage.is_none_or(|usage| usage == info.usage()))
             .filter_map(|info| {
-                let device = hid::open_path(info.path().to_str().ok()?).ok()?;
+                let device = hid::open_instance_path(info.path().to_str().ok()?, &usb.id).ok()?;
                 let lengths = Lengths::of(&device)?;
                 fits(&lengths).then_some(Self { device, lengths })
             });
@@ -114,6 +114,39 @@ pub struct HidPort {
 }
 
 impl HidPort {
+    /// Nowsze urządzenia rozróżniamy po interfejsie i rzeczywistej długości
+    /// wyjścia. Nie wolno trafić w kolekcję klawiatury, myszy ani multimediów.
+    pub fn vendor(usb: &UsbInstance, interface: i32, room: usize) -> Result<Self, Error> {
+        if super::rival() {
+            return Err(Error::Unavailable);
+        }
+        let mut matches = hid::instance_collections(usb.vid, usb.pid, &usb.id)?
+            .into_iter()
+            .filter(|info| info.interface_number() == interface && info.usage_page() >= 0xff00)
+            .filter_map(|info| {
+                let device = hid::open_instance_path(info.path().to_str().ok()?, &usb.id).ok()?;
+                let lengths = Lengths::of(&device)?;
+                (lengths.output == room + 1).then_some(Collection { device, lengths })
+            });
+        let main = matches.next().ok_or(Error::Unavailable)?;
+        if matches.next().is_some() {
+            return Err(Error::Ambiguous);
+        }
+        Ok(Self {
+            main,
+            features: None,
+        })
+    }
+
+    pub fn product(&self) -> Result<String, Error> {
+        self.main
+            .device
+            .get_device_info()
+            .ok()
+            .and_then(|info| info.product_string().map(str::to_owned))
+            .ok_or(Error::OtherModel)
+    }
+
     pub fn open(usb: &UsbInstance, main: Usage, features: Option<Usage>) -> Result<Self, Error> {
         Ok(Self {
             main: Collection::open(usb, main, |lengths| lengths.output > 1)?,
@@ -139,7 +172,7 @@ impl Port for HidPort {
 
     /// Krótszy raport hidapi dopełnia zerami, a dłuższy po cichu by obciął.
     fn send(&mut self, number: u8, data: &[u8]) -> Result<(), Error> {
-        if data.len() > self.room() {
+        if super::rival() || data.len() > self.room() {
             return Err(Error::Unavailable);
         }
         hid::send(&self.main.device, &numbered(number, data), false).map_err(|_| Error::Unavailable)
@@ -158,7 +191,7 @@ impl Port for HidPort {
 
     fn send_feature(&mut self, number: u8, data: &[u8]) -> Result<(), Error> {
         let collection = self.with_features();
-        if collection.lengths.feature <= data.len() {
+        if super::rival() || collection.lengths.feature <= data.len() {
             return Err(Error::Unavailable);
         }
         hid::send(&collection.device, &numbered(number, data), true).map_err(|_| Error::Unavailable)

@@ -26,11 +26,11 @@ If the device does not report settings, the app remembers the last local write i
 
 The panel warns about this for the last three.
 
-## Why live colors are unavailable
+## Live colors
 
-Shared effects require a command that leaves persistent device memory untouched. We have no verified method for these Genesis models yet.
+Shared effects are available on Thor 230 `331A:5020` when the user has selected Static in Genesis software. Close OemDrv before starting. The [live output](../integrations/genesis/src/thor230.rs) uses only volatile feature 08 at approximately 9 Hz and clears the display on release.
 
-The Thor 230 has temporary color frames (report `08`), but they are only visible in static mode. Its activation is stored in memory and replaces the saved effect and settings of other components. Previous settings cannot be read or restored, and shared RGB would do so without asking. Do not add this feature until someone finds a way without saving. Key colors from report `06 09` also go to permanent memory.
+Activating static mode in the manufacturer software replaces the stored effect. NGineHub never performs this operation and never sends persistent per-key reports `06 09`. See [the variant table](coverage-extra.md) for limits.
 
 ## Side effects of saving
 
@@ -58,7 +58,6 @@ Thor 300 RGB does not have a more reliable identifier. Under `258A:0090`, we als
 
 | Model | Reason |
 | --- | --- |
-| Thor 230 | live colors would overwrite the saved effect, and saving settings requires blocks that no one has fully described |
 | Thor 210 RGB | source sends random bytes and does not know if the save is permanent |
 | Thor 303 `331A:5018`, `331A:500D`, `331A:5019` | no one has checked if they have the Thor 303 TKL protocol |
 | Thor 230 Lite, 300 without RGB, 404 `331A:5035`, 660 | no protocol description |
@@ -77,7 +76,7 @@ We do not know models `331A:5001`, `5002`, `5008`, `550B`, and `5519`, so the pa
 - [mjolnir](https://github.com/baierjan/mjolnir) (MIT), Thor 300 RGB.
 - [Genesis-Thor-303-TKL-Linux](https://github.com/DanFormerly/Genesis-Thor-303-TKL-Linux) (MIT), tested after disconnecting the keyboard. The table of keys originates from it.
 - [thor-404-controller](https://github.com/rrivvi/thor-404-controller) (Unlicense), tested on `331A:501C`, and [404tkl-rust](https://github.com/Zenypher/404tkl-rust), which describes the same packets on `331A:501B`.
-- [thor230-rgb](https://github.com/tparzonka/thor230-rgb), description of the Thor 230 protocol tested by author on the keyboard. The decision not to control its lighting is based on this.
+- [thor230-rgb](https://github.com/tparzonka/thor230-rgb), measurements of the Thor 230 live overlay and the distinction between volatile frames and flash writes.
 - [Wireless-Device-Battery-Monitor](https://github.com/ferloom/Wireless-Device-Battery-Monitor) and [battery-hub](https://github.com/battery-hub/battery-hub), battery. Zircon 500 G2 and 660 Pro were not tested.
 
 ## Limitations

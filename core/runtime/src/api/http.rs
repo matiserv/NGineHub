@@ -15,6 +15,7 @@ pub struct Request {
     pub method: String,
     pub path: String,
     pub token: Option<String>,
+    pub upgrade: bool,
     host: Option<String>,
     from_page: bool,
     body: Vec<u8>,
@@ -58,6 +59,7 @@ impl Request {
             method: method.to_owned(),
             path: target.split('?').next().unwrap_or_default().to_owned(),
             token: None,
+            upgrade: false,
             host: None,
             from_page: false,
             body: Vec::new(),
@@ -75,6 +77,7 @@ impl Request {
                     let key = value.strip_prefix("Bearer ").map(str::trim);
                     request.token = key.map(str::to_owned);
                 }
+                "upgrade" => request.upgrade = value.eq_ignore_ascii_case("ngine-sdk/1"),
                 "host" => request.host = Some(value.to_owned()),
                 "origin" => request.from_page |= value.starts_with("http"),
                 "sec-fetch-site" => request.from_page |= value != "none",

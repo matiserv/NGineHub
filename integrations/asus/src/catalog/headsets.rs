@@ -7,6 +7,7 @@ use super::Model;
 use crate::protocols::headset::{
     Battery, First, Newer, NewerLight,
     effects::{FOUR, WITH_RAINBOW},
+    legacy::Legacy,
 };
 
 static DELTA_II: First = First {
@@ -85,12 +86,18 @@ pub static MODELS: &[Model] = &[
     model("ROG Cetra True Wireless II OLED", &[], &[0x1d18]).with(&CETRA_II),
     model("ROG Cetra Open Wireless", &[], &[0x1cac]).with(&CETRA_OPEN),
     Model::new(DeviceKind::Speakers, "ROG Gjallar", &[0x1cb0], &[]).with(&GJALLAR),
+    model("ROG Cetra True Wireless SpeedNova", &[], &[0x1ad3]).with(&Legacy::SpeedNova),
+    model("ROG Clavis", &[0x195b], &[]).with(&Legacy::Clavis),
+    model("ROG Cetra RGB", &[0x1965], &[]).with(&Legacy::Cetra),
+    model("ROG Strix Go 2.4", &[], &[0x18d6])
+        .interface(3)
+        .with(&Legacy::Strix),
+    model("ROG Strix Go 2.4 Electro Punk", &[], &[0x194f])
+        .interface(3)
+        .with(&Legacy::StrixReadOnly),
+    // Delta S ma wyłącznie sterowanie na żywo.
+    model("ROG Delta S", &[0x1943], &[]),
     // Tylko rozpoznawane. Powody opisuje docs/review-asus.md.
     model("ROG Cetra True Wireless II OLED Case", &[0x1d17], &[]),
     model("ROG Kithara", &[0x1d6e], &[]),
-    model("ROG Cetra True Wireless SpeedNova", &[], &[0x1ad3]),
-    model("ROG Clavis", &[0x195b], &[]),
-    model("ROG Delta S", &[0x1943], &[]),
-    model("ROG Cetra RGB", &[0x1965], &[]),
-    model("ROG Strix Go 2.4", &[], &[0x18d6]),
 ];

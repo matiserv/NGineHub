@@ -1,0 +1,17 @@
+{
+  "argb.strip": "Streifen",
+  "argb.fan": "Lüfter",
+  "argb.custom": "Benutzerdefiniert",
+  "argb.chain": "Reihenschaltung",
+  "argb.split": "Parallelverteiler",
+  "argb.backward": "← Umgekehrt",
+  "argb.forward": "→ Vorwärts",
+  "argb.test": "Enden testen · 4 s",
+  "argb.reset": "Zurücksetzen",
+  "argb.active": "Aktive LEDs",
+  "argb.units": "Geräte (1–{})",
+  "argb.each": "{} LEDs je Gerät",
+  "argb.invalid": "LED-Bereich, Schritt und Gesamtgrenze prüfen.",
+  "argb.total": "Insgesamt bis zu {} LEDs pro Controller.",
+  "argb.help": "Gesamtlänge der Kette oder Länge eines parallelen Zweigs eingeben. Ein leeres Feld aktiviert alle LEDs. Nach dem Speichern markiert der Test den Anfang rot und das Ende grün."
+}

@@ -170,6 +170,7 @@ pub enum TrayStyle {
 pub struct Preferences {
     /// Zamknięcie okna zostawia program w zasobniku.
     pub background: bool,
+    pub bluetooth_battery: bool,
     pub title_bar: bool,
     pub tray: TrayStyle,
     pub rules: Vec<Rule>,
@@ -179,6 +180,7 @@ impl Default for Preferences {
     fn default() -> Self {
         let mut preferences = Self {
             background: false,
+            bluetooth_battery: false,
             title_bar: true,
             tray: TrayStyle::Off,
             rules: Vec::new(),

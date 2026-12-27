@@ -310,3 +310,12 @@ mod tests {
         }
     }
 }
+
+pub fn chatmix_sources() -> Vec<(String, String)> {
+    connected(&Default::default())
+        .into_iter()
+        .filter(|device| device.name == "Cloud Alpha 2 Wireless")
+        .filter_map(|device| Some((device.instance?, device.name)))
+        .collect()
+}
+pub use panel::chatmix;

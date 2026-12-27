@@ -2,8 +2,6 @@
 //! tylko ich głośność w mikserze Windows. Dźwięk przez nas nie przechodzi.
 
 use std::collections::{BTreeMap, HashMap};
-use std::fs;
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::Duration;
@@ -27,6 +25,19 @@ use crate::effect::{self, Link};
 use crate::graph::{Gauges, Report, Shared};
 use crate::nap::Nap;
 
+mod events;
+mod ledger;
+use events::{CONTEXT, Watch};
+use ledger::{Key, Ledger};
+
+/// The mixing worker owns the session journal. Let that same worker revisit
+/// other outputs when Windows reports a change, without opening a second mixer.
+static OUTPUTS_CHANGED: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn outputs_changed() {
+    OUTPUTS_CHANGED.store(true, Relaxed);
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Level {
     pub gain: f32,
@@ -40,11 +51,74 @@ pub struct Level {
 pub struct Direct {
     pub game: Option<Level>,
     pub chat: Option<Level>,
+    pub game_apps: Vec<String>,
     pub chat_apps: Vec<String>,
     /// Własna głośność programów, według nazwy bez rozszerzenia.
     pub volumes: BTreeMap<String, f32>,
     /// Głośność Gry, gdy ktoś mówi. `None`: nie ściszaj.
     pub duck: Option<f32>,
+}
+
+/// Bound the audible change even for coarse dials which jump by 20%.
+/// Only gain is interpolated. Assignment and bypass always change immediately.
+#[derive(Default)]
+struct Fade([Option<f32>; 2]);
+impl Fade {
+    fn retarget(&mut self, current: &mut Direct, mut next: Direct) {
+        for (i, (old, to)) in [
+            (current.game, &mut next.game),
+            (current.chat, &mut next.chat),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            self.0[i] = to.map(|level| level.gain);
+            if let (Some(old), Some(to)) = (old, to) {
+                to.gain = old.gain;
+            }
+        }
+        *current = next;
+    }
+    fn advance(&self, current: &mut Direct) -> bool {
+        let mut moved = false;
+        for (goal, level) in self
+            .0
+            .into_iter()
+            .zip([&mut current.game, &mut current.chat])
+        {
+            if let (Some(goal), Some(level)) = (goal, level)
+                && goal != level.gain
+            {
+                level.gain = goal.clamp(level.gain - 0.065, level.gain + 0.065);
+                moved = true;
+            }
+        }
+        moved
+    }
+}
+
+#[test]
+fn coarse_knob_fades_into_and_out_of_silence_without_changing_assignments() {
+    let mix = |gain| Direct {
+        game: Some(Level {
+            gain,
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let mut current = mix(0.9);
+    let mut fade = Fade::default();
+    for goal in [0., 0.9, 0.] {
+        fade.retarget(&mut current, mix(goal));
+        for _ in 0..16 {
+            let old = current.game.unwrap().gain;
+            fade.advance(&mut current);
+            assert!((old - current.game.unwrap().gain).abs() < 0.066);
+        }
+        assert_eq!(current.game.unwrap().gain, goal);
+    }
+    fade.retarget(&mut current, Direct::default());
+    assert!(current.game.is_none());
 }
 
 /// Miernik wszystkiego, co gra na urządzeniu.
@@ -59,6 +133,28 @@ pub fn whole_meter(device: &str) -> Result<IAudioMeterInformation> {
 }
 
 impl Direct {
+    fn route(&self, exe: &str, own: bool) -> Route {
+        if own {
+            Route::Bypass
+        } else if assigned(exe, &self.chat_apps) {
+            Route::Chat
+        } else if assigned(exe, &self.game_apps) {
+            Route::Game
+        } else {
+            Route::Bypass
+        }
+    }
+
+    fn program_gain(&self, exe: &str, route: Route, duck: f32, effect: bool) -> Option<f32> {
+        let gain = match route {
+            Route::Game => self.gain(false, effect)? * duck,
+            Route::Chat => self.gain(true, effect)?,
+            Route::Bypass | Route::Unknown => return None,
+        };
+        let own = self.volumes.get(&program_key(exe));
+        Some(gain * own.map_or(1.0, |volume| taper(*volume)))
+    }
+
     /// Głośność całości z korektora dolicza efekt. Gdy go nie ma, robimy to
     /// suwakiem Windows, który umie tylko ściszać.
     fn gain(&self, chat: bool, effect: bool) -> Option<f32> {
@@ -72,59 +168,14 @@ impl Direct {
     }
 }
 
-fn is_chat(exe: &str, chat_apps: &[String]) -> bool {
+fn assigned(exe: &str, apps: &[String]) -> bool {
     let key = program_key(exe);
-    chat_apps.iter().any(|app| program_key(app) == key)
-}
-
-/// Głośności sprzed naszych zmian. Leżą też na dysku, żeby po awarii żaden
-/// program nie został ściszony na stałe.
-struct Ledger {
-    path: PathBuf,
-    original: BTreeMap<String, f32>,
-}
-
-impl Ledger {
-    fn open(path: PathBuf) -> Self {
-        let original = fs::read_to_string(&path)
-            .ok()
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default();
-        Self { path, original }
-    }
-
-    fn base(&mut self, exe: &str, current: f32) -> f32 {
-        if let Some(base) = self.original.get(exe) {
-            return *base;
-        }
-        self.original.insert(exe.into(), current);
-        self.save();
-        current
-    }
-
-    fn save(&self) {
-        if let Ok(text) = serde_json::to_string(&self.original) {
-            let _ = fs::write(&self.path, text);
-        }
-    }
-
-    /// Program odzyskał głośność, więc nie trzeba jej już pamiętać.
-    fn forget(&mut self, exe: &str) {
-        if self.original.remove(exe).is_some() {
-            self.save();
-        }
-    }
-
-    fn close(&mut self) {
-        // Reszta to programy, którym nie udało się oddać głośności. Windows
-        // pamięta je przyciszone, więc następnym razem trzeba znać prawdę.
-        if self.original.is_empty() {
-            let _ = fs::remove_file(&self.path);
-        }
-    }
+    apps.iter().any(|app| program_key(app) == key)
 }
 
 struct Session {
+    key: Key,
+    watch: Option<Watch>,
     volume: ISimpleAudioVolume,
     meter: Option<IAudioMeterInformation>,
     peak: f32,
@@ -134,8 +185,6 @@ struct Session {
     exe: String,
     /// Dźwięk samego silnika: nie ruszamy go, tylko rozpoznajemy.
     own: bool,
-    /// Ostatnia wartość, którą sami ustawiliśmy.
-    applied: Option<f32>,
 }
 
 /// Discord nasłuchuje tego, co gra w słuchawkach, żeby usuwać echo. Windows
@@ -186,11 +235,12 @@ pub fn run(
 ) -> Result<()> {
     let manager = manager(device)?;
     let whole = whole_meter(device)?;
-    let mut ledger = Ledger::open(std::env::current_exe()?.with_file_name("glosnosci.json"));
+    let mut ledger = Ledger::open(Ledger::path()?)?;
+    restore(&mut ledger, Some(device));
     let mut sessions: HashMap<String, Session> = HashMap::new();
-    let mut names = HashMap::new();
     let mut seen = 0;
     let mut current = Direct::default();
+    let mut fade = Fade::default();
     let mut ticks = 0u32;
     let mut known = Vec::new();
     let mut ducker = Ducker::default();
@@ -205,15 +255,26 @@ pub fn run(
             break Ok(());
         }
         let changed = levels.changed(&mut seen);
-        let turned = changed.is_some();
+        let edited = changed.is_some();
         if let Some(new) = changed {
-            current = new;
+            fade.retarget(&mut current, new);
         }
+        let turned = fade.advance(&mut current) || edited;
         // Nowych programów szukamy co 100 ms, pokrętło czytamy co 10 ms.
         let scan = ticks.is_multiple_of(10);
+        if scan
+            && (OUTPUTS_CHANGED.swap(false, Relaxed) || (ticks != 0 && ticks.is_multiple_of(500)))
+        {
+            // A reconnected endpoint may appear before its applications.
+            restore(&mut ledger, Some(device));
+        }
         if scan {
-            match refresh(&manager, &mut sessions, &mut names) {
-                Ok(ended) => give_back(ended, &sessions, &mut ledger),
+            match refresh(&manager, device, &mut sessions, Mode::Mix) {
+                Ok(mut ended) => {
+                    if let Err(error) = apply(ended.iter_mut(), None, &mut ledger) {
+                        break Err(error);
+                    }
+                }
                 Err(error) => break Err(error),
             }
         }
@@ -255,23 +316,28 @@ pub fn run(
         let voice = gauges.voice.take();
         let duck = ducker.run(voice, current.duck);
         gauges.duck.store(duck.to_bits(), Relaxed);
-        if scan || turned || duck != before || link.works() != effect_before {
-            for session in sessions.values_mut() {
-                session.apply(&current, duck, link.works(), &mut ledger);
-                if let Ok(volume) = unsafe { session.volume.GetMasterVolume() } {
-                    session.volume_now = volume;
-                }
-            }
+        if (scan
+            || turned
+            || duck != before
+            || link.works() != effect_before
+            || sessions
+                .values()
+                .any(|s| s.watch.as_ref().is_some_and(Watch::changed)))
+            && let Err(error) = apply(
+                sessions.values_mut(),
+                Some((&current, duck, link.works())),
+                &mut ledger,
+            )
+        {
+            break Err(error);
         }
         ticks = ticks.wrapping_add(1);
         nap.rest(Duration::from_millis(10));
     };
     gauges.duck.store(1f32.to_bits(), Relaxed);
     gauges.programs.lock().unwrap().clear();
-    let ended = sessions.drain().map(|(_, session)| session).collect();
-    give_back(ended, &sessions, &mut ledger);
-    ledger.close();
-    result
+    let returned = apply(sessions.values_mut(), None, &mut ledger);
+    result.and(returned)
 }
 
 /// Zbiera szczyty programów: do okna i do rozpoznania, że ktoś mówi.
@@ -298,7 +364,8 @@ fn measure(
             continue;
         }
         // To poziom sprzed głośności programu.
-        let chat = is_chat(&session.exe, &levels.chat_apps);
+        let route = session.route(levels);
+        let chat = route == Route::Chat;
         let others = (sum - session.honest()).max(0.0);
         let peak = match link.heard(id) {
             Some(peak) => peak,
@@ -307,6 +374,9 @@ fn measure(
         };
         let slot = programs.entry(session.exe.clone()).or_default();
         *slot = slot.max(peak);
+        if !matches!(route, Route::Game | Route::Chat) {
+            continue;
+        }
         let gain = levels.gain(chat, link.works()).unwrap_or(0.0);
         let shown = [[peak * gain; 2]];
         if chat {
@@ -349,26 +419,112 @@ impl Ducker {
     }
 }
 
-/// Przywraca głośność. Windows zapamiętuje ją dla każdego programu, dlatego
-/// robimy to także wtedy, gdy program właśnie się zamknął.
-fn give_back(ended: Vec<Session>, live: &HashMap<String, Session>, ledger: &mut Ledger) {
-    let mut returned = BTreeMap::new();
-    for mut session in ended {
-        let done = session.apply(&Direct::default(), 1.0, false, ledger);
-        *returned.entry(session.exe).or_insert(true) &= done;
+/// Wywoływane przy starcie, po podłączeniu urządzenia i przez ścieżkę odzyskiwania.
+/// Wymaga zainicjalizowanego COM. Blokada uniemożliwia przejęcie działającego miksu.
+pub fn recover() -> bool {
+    fn attempt() -> Result<bool> {
+        let path = Ledger::path()?;
+        if path.try_exists()? {
+            let mut ledger = Ledger::open(path)?;
+            restore(&mut ledger, None);
+            ledger.save()?;
+            // Old name-only records can only be used for manual recovery.
+            return Ok(ledger.endpoints().is_empty());
+        }
+        Ok(true)
     }
-    for (exe, done) in returned {
-        // Program może mieć kilka strumieni i dalej grać innym.
-        if done && !live.values().any(|session| session.exe == exe) {
-            ledger.forget(&exe);
+    match attempt() {
+        Ok(settled) => settled,
+        Err(error) => {
+            ngine_core::trace::error("audio recovery", format_args!("{error:#}"));
+            false
         }
     }
 }
 
+fn restore(ledger: &mut Ledger, except: Option<&str>) {
+    for device in ledger.endpoints() {
+        if except == Some(device.as_str()) {
+            continue;
+        }
+        let Ok(manager) = manager(&device) else {
+            continue;
+        };
+        let mut sessions = HashMap::new();
+        if refresh(&manager, &device, &mut sessions, Mode::Restore).is_ok()
+            && let Err(error) = apply(sessions.values_mut(), None, ledger)
+        {
+            ngine_core::trace::error("audio recovery", format_args!("{error:#}"));
+        }
+    }
+}
+
+/// Wszystkie zmiany jednego kroku mają wspólny zapis na dysku.
+fn apply<'a>(
+    sessions: impl Iterator<Item = &'a mut Session>,
+    mix: Option<(&Direct, f32, bool)>,
+    ledger: &mut Ledger,
+) -> Result<()> {
+    let mut sessions: Vec<_> = sessions.filter(|s| !s.own).collect();
+    let mut updates = Vec::new();
+    let unique: Vec<_> = sessions
+        .iter()
+        .map(|s| {
+            sessions
+                .iter()
+                .filter(|other| other.key.same_session(&s.key))
+                .count()
+                == 1
+        })
+        .collect();
+    for (session, unique) in sessions.drain(..).zip(unique) {
+        let Ok(now) = (unsafe { session.volume.GetMasterVolume() }) else {
+            continue;
+        };
+        session.volume_now = now;
+        let manual = session.watch.as_ref().is_some_and(|watch| watch.take(now));
+        let gain = mix.and_then(|(levels, duck, effect)| session.gain(levels, duck, effect));
+        if let Some(change) = ledger.plan(
+            &session.key,
+            unique && (mix.is_some() || session.watch.is_none()),
+            now,
+            manual,
+            gain,
+        ) {
+            updates.push((session, change));
+        }
+    }
+    // Bez poprzedzającego zapisu nie ściszamy nawet jednego programu.
+    // Samo oddanie poziomów jest możliwe również po błędzie zapisu.
+    if mix.is_some() {
+        ledger.save()?;
+    }
+    for (session, change) in updates {
+        unsafe {
+            // Operacja dyskowa mogła potrwać. Decyzja użytkownika ma pierwszeństwo.
+            let Ok(now) = session.volume.GetMasterVolume() else {
+                continue;
+            };
+            if now != change.observed || session.watch.as_ref().is_some_and(|watch| watch.take(now))
+            {
+                let _ = ledger.plan(&session.key, false, now, true, None);
+                session.volume_now = now;
+                continue;
+            }
+            let _ = session.volume.SetMasterVolume(change.target, &CONTEXT);
+            if let Ok(actual) = session.volume.GetMasterVolume() {
+                session.volume_now = actual;
+                ledger.confirm(&session.key, actual);
+            }
+        }
+    }
+    ledger.save()
+}
+
 /// Mierniki programów, do diagnostyki.
 pub fn meters(device: &str) -> Result<Vec<(String, impl Fn() -> f32)>> {
-    let (mut sessions, mut names) = Default::default();
-    refresh(&manager(device)?, &mut sessions, &mut names)?;
+    let mut sessions = HashMap::new();
+    refresh(&manager(device)?, device, &mut sessions, Mode::Read)?;
     let list = sessions
         .into_values()
         .filter_map(|s| Some((s.exe, s.meter?)));
@@ -380,8 +536,8 @@ pub fn meters(device: &str) -> Result<Vec<(String, impl Fn() -> f32)>> {
 /// Programy grające na urządzeniu i ich głośność. Tylko odczyt.
 pub fn list(device: &str) -> Result<Vec<(String, f32)>> {
     let manager = manager(device)?;
-    let (mut sessions, mut names) = Default::default();
-    refresh(&manager, &mut sessions, &mut names)?;
+    let mut sessions = HashMap::new();
+    refresh(&manager, device, &mut sessions, Mode::Read)?;
     sessions
         .into_values()
         .filter(|s| !s.own)
@@ -413,65 +569,35 @@ impl Session {
     }
 
     fn route(&self, levels: &Direct) -> Route {
-        match is_chat(&self.exe, &levels.chat_apps) {
-            _ if self.own => Route::Bypass,
-            true => Route::Chat,
-            false => Route::Game,
-        }
+        levels.route(&self.exe, self.own)
     }
 
-    /// `false`, gdy Windows nie przyjął zmiany.
-    fn apply(&mut self, levels: &Direct, duck: f32, effect: bool, ledger: &mut Ledger) -> bool {
-        if self.own {
-            return true;
-        }
-        let chat = is_chat(&self.exe, &levels.chat_apps);
-        let duck = if chat { 1.0 } else { duck };
-        let gain = levels.gain(chat, effect).map(|gain| gain * duck);
-        let own = levels.volumes.get(&program_key(&self.exe));
-        let gain = gain.map(|gain| gain * own.map_or(1.0, |volume| taper(*volume)));
-        unsafe {
-            let Ok(now) = self.volume.GetMasterVolume() else {
-                return false;
-            };
-            // Ktoś przesunął suwak w mikserze Windows, więc to jest nowy punkt
-            // odniesienia.
-            if let Some(applied) = self.applied
-                && (now - applied).abs() > 0.01
-                && let Some(gain) = gain
-                && gain > 0.05
-            {
-                ledger
-                    .original
-                    .insert(self.exe.clone(), (now / gain).min(1.0));
-                ledger.save();
-            }
-            let target = match gain {
-                Some(gain) => ledger.base(&self.exe, now) * gain.clamp(0.0, 1.0),
-                None => match ledger.original.get(&self.exe) {
-                    Some(base) => *base,
-                    None => return true,
-                },
-            };
-            if (now - target).abs() > 0.001
-                && self
-                    .volume
-                    .SetMasterVolume(target, std::ptr::null())
-                    .is_err()
-            {
-                return false;
-            }
-            self.applied = gain.map(|_| target);
-            true
-        }
+    fn gain(&self, levels: &Direct, duck: f32, effect: bool) -> Option<f32> {
+        levels.program_gain(&self.exe, self.route(levels), duck, effect)
     }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Mode {
+    Read,
+    Mix,
+    Restore,
+}
+
+fn session_id(raw: PWSTR) -> Result<String> {
+    let id = unsafe { raw.to_string() };
+    unsafe { windows::Win32::System::Com::CoTaskMemFree(Some(raw.0.cast())) };
+    let id = id?;
+    anyhow::ensure!(!id.is_empty(), "brak identyfikatora sesji audio");
+    Ok(id)
 }
 
 /// Uzupełnia listę i zwraca strumienie, które właśnie się skończyły.
 fn refresh(
     manager: &IAudioSessionManager2,
+    device: &str,
     sessions: &mut HashMap<String, Session>,
-    names: &mut HashMap<u32, String>,
+    mode: Mode,
 ) -> Result<Vec<Session>> {
     let own = std::process::id();
     let mut present = Vec::new();
@@ -479,39 +605,42 @@ fn refresh(
         let list = manager.GetSessionEnumerator()?;
         for index in 0..list.GetCount()? {
             let control: IAudioSessionControl2 = list.GetSession(index)?.cast()?;
-            let process = control.GetProcessId().unwrap_or(0);
             if control.GetState()? == AudioSessionStateExpired {
                 continue;
             }
-            // Dźwięki systemowe należą do Gry, ale nie mają programu.
-            let exe = if control.IsSystemSoundsSession().0 == 0 {
-                "system".to_string()
-            } else {
-                match names.get(&process) {
-                    Some(name) => name.clone(),
-                    None => {
-                        let Some(name) = process_name(process) else {
-                            continue;
-                        };
-                        names.insert(process, name.clone());
-                        name
-                    }
-                }
-            };
-            let raw = control.GetSessionInstanceIdentifier()?;
-            let id = raw.to_string()?;
-            windows::Win32::System::Com::CoTaskMemFree(Some(raw.0.cast()));
+            let id = session_id(control.GetSessionInstanceIdentifier()?)?;
             present.push(id.clone());
-            if let std::collections::hash_map::Entry::Vacant(slot) = sessions.entry(id) {
+            // Cache kluczowany instancją sesji. PID może zostać ponownie użyty.
+            if let std::collections::hash_map::Entry::Vacant(slot) = sessions.entry(id.clone()) {
+                let process = control.GetProcessId().unwrap_or(0);
+                let exe = if control.IsSystemSoundsSession().0 == 0 {
+                    "system".to_string()
+                } else if mode == Mode::Restore {
+                    String::new()
+                } else if let Some(name) = process_name(process) {
+                    name
+                } else {
+                    continue;
+                };
+                let stable = session_id(control.GetSessionIdentifier()?)?;
+                let key = Key::new(device, &stable, &id);
+                let volume: ISimpleAudioVolume = control.cast()?;
+                let meter = control.cast().ok();
+                let watch = if mode == Mode::Mix && process != own {
+                    Some(Watch::new(control, volume.GetMasterVolume()?)?)
+                } else {
+                    None
+                };
                 slot.insert(Session {
-                    volume: control.cast()?,
-                    meter: control.cast().ok(),
+                    key,
+                    watch,
+                    volume,
+                    meter,
                     peak: 0.0,
                     echo: Echo::default(),
                     volume_now: 1.0,
                     exe,
                     own: process == own,
-                    applied: None,
                 });
             }
         }
@@ -546,9 +675,80 @@ mod tests {
     #[test]
     fn chat_programs_are_recognised() {
         let apps = steelngine_core::config::Channels::default().chat_apps;
-        let chat = |exe| is_chat(exe, &apps);
+        let chat = |exe| assigned(exe, &apps);
         assert!(chat("Discord.exe") && chat("ts3client_win64.exe"));
         assert!(!chat("cs2.exe") && !chat("system"));
+    }
+
+    #[test]
+    fn unassigned_programs_bypass_both_volume_and_effect() {
+        let level = Some(Level {
+            gain: 0.5,
+            ..Level::default()
+        });
+        let direct = Direct {
+            game: level,
+            chat: level,
+            chat_apps: vec!["discord.exe".into()],
+            game_apps: vec!["cs2".into()],
+            volumes: BTreeMap::from([("music".into(), 0.05)]),
+            ..Direct::default()
+        };
+        let gain = |exe| direct.program_gain(exe, direct.route(exe, false), 0.25, true);
+        assert_eq!(direct.route("Music.exe", false), Route::Bypass);
+        assert_eq!(direct.route("cs2.exe", true), Route::Bypass);
+        assert_eq!(gain("Discord.exe"), Some(0.5));
+        assert_eq!(gain("cs2.exe"), Some(0.125));
+        assert_eq!(gain("Music.exe"), None);
+        assert_eq!(gain("system"), None);
+        assert_eq!(Direct::default().route("cs2.exe", false), Route::Bypass);
+    }
+
+    #[test]
+    fn clearing_an_assignment_in_flight_gives_back_the_latest_manual_base() {
+        let level = Some(Level {
+            gain: 0.5,
+            ..Level::default()
+        });
+        for chat in [false, true] {
+            let mut direct = Direct {
+                game: level,
+                chat: level,
+                volumes: BTreeMap::from([("music".into(), 1.0)]),
+                ..Direct::default()
+            };
+            if chat {
+                direct.chat_apps.push("music".into());
+            } else {
+                direct.game_apps.push("music".into());
+            }
+            let gain =
+                |d: &Direct| d.program_gain("music.exe", d.route("music.exe", false), 1.0, true);
+            let path = std::env::temp_dir().join(format!(
+                "mix-unassign-test-{}-{chat}.json",
+                std::process::id()
+            ));
+            let mut ledger = Ledger::open(path).unwrap();
+            let key = Key::new("headphones", "music.exe", "id");
+            let commit = |l: &mut Ledger, now, manual, d: &Direct| {
+                let change = l.plan(&key, true, now, manual, gain(d));
+                let result = change.map_or(now, |c| c.target);
+                l.confirm(&key, result);
+                result
+            };
+            assert_eq!(commit(&mut ledger, 1.0, false, &direct), 0.5);
+            assert_eq!(commit(&mut ledger, 0.8, true, &direct), 0.4);
+            let previous = direct.clone();
+            direct.chat_apps.clear();
+            direct.game_apps.clear();
+            assert_ne!(direct, previous);
+            assert_eq!(commit(&mut ledger, 0.4, false, &direct), 0.8);
+            assert!(ledger.endpoints().is_empty());
+            assert_eq!(commit(&mut ledger, 0.7, true, &direct), 0.7);
+            assert_eq!(commit(&mut ledger, 0.7, false, &previous), 0.35);
+            assert_eq!(commit(&mut ledger, 0.6, true, &direct), 0.6);
+            assert!(ledger.endpoints().is_empty());
+        }
     }
 
     #[test]
@@ -584,23 +784,5 @@ mod tests {
         assert!((run(0.0, Some(0.3), 50) - 0.3).abs() < 1e-6);
         assert_eq!(run(0.0, Some(0.3), 80), 1.0);
         assert_eq!(run(0.5, None, 30), 1.0);
-    }
-
-    #[test]
-    fn volumes_survive_a_crash() {
-        let path =
-            std::env::temp_dir().join(format!("steelngine-test-{}.json", std::process::id()));
-        let mut ledger = Ledger::open(path.clone());
-        assert_eq!(ledger.base("gra.exe", 0.8), 0.8);
-        // Awaria: księga nie została zamknięta, a gra jest już ściszona.
-        drop(ledger);
-        let mut ledger = Ledger::open(path.clone());
-        assert_eq!(ledger.base("gra.exe", 0.1), 0.8);
-        // Nieoddana głośność przeżywa zamknięcie, a oddana znika.
-        ledger.close();
-        assert!(path.exists());
-        ledger.forget("gra.exe");
-        ledger.close();
-        assert!(!path.exists());
     }
 }

@@ -28,7 +28,7 @@
 
 <p align="center"><em>Dwie myszy Rival 5 w podglądzie. Po włączeniu efektu „Fala od kliknięcia” każda z nich może wysłać falę ze swojego miejsca na mapie.</em></p>
 
-| System | [Pobierz NGineHub 0.4.1](https://github.com/matiserv/NGineHub/releases) |
+| System | [Pobierz NGineHub](https://github.com/matiserv/NGineHub/releases) |
 | --- | --- |
 | Windows x64 | `NGineHub-Setup-x64.exe` lub `NGineHub-portable-x64.zip` · [Lista urządzeń i zakres testów](checked.md) |
 | Debian 13 x86_64 | `NGineHub-linux-debian13-x64.tar.gz` · [Wersja eksperymentalna](#linux) |
@@ -72,13 +72,15 @@ Pobierz archiwum dla swojej dystrybucji oraz `SHA256SUMS.txt`. Sprawdź [wymagan
 
 ```sh
 tar -xzf NGineHub-linux-debian13-x64.tar.gz
-cd NGineHub-0.4.1-linux-debian13-x64
+cd NGineHub-0.4.2-linux-debian13-x64
 ./nginehub
 ```
 
 Wersja eksperymentalna zawiera [12 paneli integracji](docs/linux.md#devices-and-lighting), edytor biurka i lokalne API. Moduł audio, globalne makra i przechwytywanie ekranu działają tylko w Windows. Zobacz [instalację dla bieżącego użytkownika](docs/linux.md#optional-desktop-launcher), [opcjonalne reguły udev](docs/linux.md#hid-permissions) i [ograniczenia wersji linuksowej](docs/linux.md#remaining-platform-work).
 
 ## Sprzęt
+
+Wersja 0.4.2 obejmuje 1568 pozycji w katalogu Windows. [Porównanie z wersją 0.4.1](docs/v0.4.2.md) zawiera zakres funkcji według modelu i połączenia. Osiem pozycji ma wcześniejsze potwierdzenie sprzętowe. Nowe sterowniki sprawdzono na symulowanych raportach.
 
 Dalsza część poradnika dotyczy Windows. Wybierz urządzenie w bocznym menu. Jeśli podłączysz kilka urządzeń tej samej marki, możesz przełączać się między nimi. Każdą z 19 integracji możesz też uruchomić osobno. W tabeli znajdziesz opisy obsługiwanych modeli i ograniczeń.
 
@@ -174,6 +176,8 @@ W Windows wybierz makro w ustawieniach przycisków urządzenia, włącz przypisa
 
 ## Strefy RGB
 
+W **Ustawieniach → Wyjścia RGB** wybierz urządzenie i port. Ustaw długość łańcucha, liczbę aktywnych diod, kierunek i kolejność kolorów. Na porcie o stałej długości pozostałe diody gasną, a następny kanał zachowuje swoją pozycję. Zobacz [ustawienia ARGB](docs/argb-outputs.md) i [dobór sterownika](docs/rgb-ownership.md).
+
 Kliknij miniaturę obok nazwy urządzenia, żeby powiększyć podgląd. Modele bez własnego rysunku korzystają z grafiki danego typu sprzętu. W Windows [pierwsza K55 RGB](docs/review-corsair.md#live-colors) ma trzy strefy. Kliknięcie klawisza zmienia kolor całej jego strefy.
 
 W **Ustawieniach → Strefy RGB** wyłącz nieużywane wyjścia podświetlenia. Każdy przełącznik dotyczy jednego urządzenia. Wyłączona strefa znika z rysunku i gaśnie w efektach lokalnych oraz we Wspólnym RGB. Po ponownym włączeniu zachowuje numer kanału i pomalowane kolory. **Przywróć domyślne** resetuje przełączniki dla wybranego urządzenia. Efektami w pamięci urządzenia steruje samo urządzenie.
@@ -265,15 +269,19 @@ Każdy kontroler ma tę samą stronę co klawiatura SteelSeries: rysunek, wspól
 
 </details>
 
-## Ekrany OLED
+## ScreenNGine i ekrany LCD oraz OLED
+
+Wybierz ekran, dodaj widżety i sprawdź układ na podglądzie. Każdy ekran ma oddzielne ustawienia. Możesz połączyć zegar, tytuł utworu, zdjęcia, GIF-y, filmy, kolor RGB oraz dane o obciążeniu, temperaturach, RAM i FPS. [Źródła danych](docs/screen-renderer.md) oraz dostępne funkcje zależą od systemu i [modelu wyświetlacza](docs/screen-devices.md). Zobacz także [OLED SteelSeries](docs/screen-oled.md).
 
 W Windows zmiana języka Huba aktualizuje wbudowane napisy w podglądzie oraz na obsługiwanych klawiaturach i stacjach bazowych SteelSeries. Dotyczy to m.in. ChatMix, wskaźników czasu, komunikatów o braku muzyki lub obrazu i ostrzeżenia o niskim poziomie baterii. Jeśli zmienisz podpis ręcznie, pozostanie w Twojej wersji. Tytuły utworów, własne wiadomości i obrazy z OLED SDK zachowują oryginalną treść.
 
 ## Audio i ChatMix
 
+Możesz sterować balansem z innego urządzenia niż to, na którym słuchasz. Wybierz [źródło sterowania](docs/chatmix-inputs.md) i opcjonalnie drugi, niezależny kontroler. Klawisze głośności zmieniają balans dopiero po włączeniu tej funkcji. [Odzyskiwanie głośności](docs/audio-restore.md) uwzględnia późniejsze ręczne zmiany.
+
 W Windows otwórz **Integracje → AudioNGine** w NGineHub lub uruchom **AudioNGine** przez `audiongine.exe` i włącz **Moduł audio**. Mikser, obróbka mikrofonu, korektor, profile i skróty audio działają w procesie `audiongine-engine.exe`. Po nowej instalacji moduł jest wyłączony. Przy pierwszym uruchomieniu przenosi ustawienia audio z `steelngine.json` do `audiongine.json` obok programu. Hub wznawia pracę modułu tylko wtedy, gdy pozostał włączony. Fizyczne pokrętło ChatMix korzysta ze SteelNGine przy zgodnym sprzęcie SteelSeries. Suwak programowy działa niezależnie.
 
-1. W **Audio → Miks** wybierz wyjście Windows, na którym słychać grę i rozmowę. Uruchom obie aplikacje i przypisz komunikator do kanału **Czat**.
+1. W **Audio → Miks** wybierz wyjście Windows, na którym słychać grę i rozmowę. Uruchom obie aplikacje i przypisz grę do kanału **Gra**, a komunikator do **Czat**. **Brak** przywraca poziom bazowy i wyłącza aplikację z miksowania.
 2. Wybierz **Suwak** i przesuń balans w stronę gry lub czatu. **Wyśrodkuj** znosi dodatkowe tłumienie. Regulacja działa niezależnie od marki słuchawek. Aplikacje korzystające z jednej [sesji audio Windows](https://learn.microsoft.com/en-us/windows/win32/coreaudio/audio-sessions) mają wspólną głośność.
 3. Wybierz **Pokrętło**, jeśli Twoje słuchawki lub stacja SteelSeries zgłaszają jego położenie.
 
@@ -282,6 +290,8 @@ Jeśli sterownik wyjścia ma własny zestaw efektów, opcja **Osobne korektory b
 Wyłączenie modułu zatrzymuje przetwarzanie i zwalnia skróty audio. Program zachowuje konfigurację i przywraca ustawienia Windows zmienione przez mikser, o ile nie zmieniłeś ich w międzyczasie.
 
 ## Baterie i powiadomienia
+
+Pierwszeństwo ma aktualny odczyt sterownika, potem Windows. Ostatni znany wynik jest oznaczony jako nieaktualny. 0% jest prawidłowym odczytem. Odczyt Bluetooth LE można włączyć osobno.
 
 Poziom baterii urządzeń widać na górnym pasku okna. W **Ustawienia › Baterie** możesz też:
 
@@ -301,6 +311,8 @@ Po zakończeniu renderowania możesz na chwilę zmienić kolor biurka.
 4. Wyślij `render_done` przez [klienta w Pythonie](sdk/hub-api/hub.py) lub [`POST /v1/events`](docs/api.md). Reguła zareaguje tylko wtedy, gdy hub działa, a nazwy zdarzeń się zgadzają.
 
 ## SDK
+
+[Publiczne SDK sesji v1](sdk/hub-api/README.md) ma osobne uprawnienia do ekranów, ChatMix, RGB, odczytu baterii i listy profili gier. Po skonfigurowaniu API użyj `nginehub.exe --sdk`, aby pracować bez głównego okna. Przykłady w Pythonie pokazują [tekst na OLED](sdk/hub-api/oled_text.py) i [sterowanie ChatMix](sdk/hub-api/chatmix.py).
 
 | Co chcesz zbudować? | Od czego zacząć? | Paczka Windows |
 | --- | --- | --- |

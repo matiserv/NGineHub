@@ -44,6 +44,18 @@ enum Answer {
 }
 
 impl Link<'_> {
+    /// Starsze zestawy słuchawkowe powtarzają tylko dwubajtowy kod polecenia.
+    pub(super) fn headset_echo(&mut self, data: &[u8]) -> Result<Reply, Error> {
+        if self.address.report != 0xcc || !(2..=NUMBERED_DATA).contains(&data.len()) {
+            return Err(Error::OtherModel);
+        }
+        match self.exchange(&data.to_vec(), 2, REPLY_TIME)? {
+            Answer::Accepted(reply) => Ok(reply),
+            Answer::Refused => Err(Error::NotConfirmed),
+            Answer::Silence => Err(self.no_answer()),
+        }
+    }
+
     /// Odpowiedź, bez której nie wiadomo, jak urządzenie jest ustawione.
     pub fn ask(&mut self, question: Question) -> Result<Reply, Error> {
         match self.question(question)? {

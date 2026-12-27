@@ -9,6 +9,38 @@ use ngine_core::hid::{self, HidDevice};
 use super::protocol::{self, Model, Report, Transport};
 use crate::catalog;
 
+pub(super) fn available() -> Result<(), Error> {
+    if ngine_ui::synapse_active() || ngine_core::openrgb::external_active() {
+        Err(Error::Unavailable)
+    } else {
+        Ok(())
+    }
+}
+
+pub(super) fn bus() -> Result<std::sync::MutexGuard<'static, ()>, Error> {
+    static BUS: Mutex<()> = Mutex::new(());
+    let guard = BUS.lock().unwrap_or_else(|e| e.into_inner());
+    available()?;
+    Ok(guard)
+}
+
+pub(super) fn endpoint(
+    pid: u16,
+    instance: &str,
+    accept: impl Fn(&hid::DeviceInfo) -> bool,
+) -> Result<HidDevice, Error> {
+    let devices = hid::instance_collections(catalog::VID, pid, instance)?;
+    let mut paths = devices
+        .iter()
+        .filter(|info| accept(info))
+        .filter_map(|info| info.path().to_str().ok());
+    let path = paths.next().ok_or(Error::Unavailable)?;
+    if paths.any(|p| p != path) {
+        return Err(Error::Ambiguous);
+    }
+    hid::open_instance_path(path, instance).map_err(|_| Error::Unavailable)
+}
+
 /// HyperPolling Wireless Dongle obsługuje różne myszy, a protokół nie mówi,
 /// która jest teraz sparowana.
 const SHARED_DONGLE: u16 = 0x00b3;
@@ -39,8 +71,7 @@ impl RazerDevice {
 
     fn talk<T>(&self, action: impl FnOnce(&mut Link) -> Result<T, Error>) -> Result<T, Error> {
         // Jedno żądanie i odpowiedź stanowią parę, także gdy otwarto dwa panele.
-        static BUS: Mutex<()> = Mutex::new(());
-        let _turn = BUS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _turn = bus()?;
         action(&mut Link {
             handle: self.open()?,
             wait: Duration::from_millis(self.model.wait_ms),
@@ -48,19 +79,10 @@ impl RazerDevice {
     }
 
     fn open(&self) -> Result<HidDevice, Error> {
-        let devices = hid::instance_collections(catalog::VID, self.pid, &self.instance)?;
-        let mut paths = devices
-            .iter()
-            .filter(|info| {
-                self.model
-                    .accepts(info.interface_number(), info.usage_page(), info.usage())
-            })
-            .filter_map(|info| info.path().to_str().ok());
-        let path = paths.next().ok_or(Error::Unavailable)?;
-        if paths.next().is_some() {
-            return Err(Error::Ambiguous);
-        }
-        hid::open_instance_path(path, &self.instance).map_err(|_| Error::Unavailable)
+        endpoint(self.pid, &self.instance, |info| {
+            self.model
+                .accepts(info.interface_number(), info.usage_page(), info.usage())
+        })
     }
 }
 
@@ -72,11 +94,10 @@ impl Connection for RazerDevice {
 
     /// Pełny odczyt to dziesiątki pytań, a tu wystarcza jedno.
     fn battery(&self) -> Result<Option<Battery>, Error> {
-        let percent = self.talk(|link| protocol::battery(link, self.model))?;
-        Ok(percent.map(|percent| Battery {
-            percent,
-            charging: None,
-        }))
+        if !self.model.has_battery() {
+            return Ok(None);
+        }
+        self.talk(|link| protocol::battery(link, self.model))
     }
 
     fn write(&self, before: &Settings, after: &Settings) -> Result<Settings, Error> {
@@ -94,9 +115,9 @@ impl Connection for RazerDevice {
     }
 }
 
-struct Link {
-    handle: HidDevice,
-    wait: Duration,
+pub(super) struct Link {
+    pub handle: HidDevice,
+    pub wait: Duration,
 }
 
 impl Transport for Link {
@@ -152,7 +173,13 @@ mod tests {
             wait: Duration::ZERO,
         };
         let model = Model::from_pid(0x007c).unwrap();
-        assert_eq!(protocol::battery(&mut link, model), Ok(Some(75)));
+        assert_eq!(
+            protocol::battery(&mut link, model),
+            Ok(Some(Battery {
+                percent: 75,
+                charging: None
+            }))
+        );
         assert_eq!(link.handle.left(), 0);
     }
 }

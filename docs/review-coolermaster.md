@@ -1,8 +1,8 @@
 # CoolNGine on Windows
 
-CoolNGine recognizes Cooler Master hardware by USB ID and illuminates it through a [private OpenRGB session](rgb.md). CoolNGine issues no direct device commands.
+CoolNGine uses [native USB lighting](keyboard-coverage.md) for MK850, SK620 Black and White, CK720 and wired CK721. The other supported devices use a [private OpenRGB session](rgb.md).
 
-**These models still need hardware testing.** Support is based on the OpenRGB 1.1 source, and testing does not require connected devices.
+**These models still need hardware testing.** Tests use simulated transfers and check the OpenRGB 1.1 detector restrictions.
 
 ## Lighting support
 
@@ -27,14 +27,13 @@ CoolNGine recognizes Cooler Master hardware by USB ID and illuminates it through
 
 Headers on controllers `1011` and `1000` initially report zero LEDs. On Windows, the hub transfers lengths from the user's OpenRGB settings if the model, USB port, and connector name match. This only happens in a private session and only for empty connectors. Set unconfigured outputs in [Settings → RGB outputs](rgb.md#digital-led-lengths).
 
-A1 controllers provide their own length, so the hub does not change it.
+A1, A1 V2 and A1 Mini report their geometry in Gen2 mode. On identified Gen1 headers the adjustable range is 6–60 LEDs. Use the [active range](argb-outputs.md) to shorten an effect on an automatically measured port.
 
 ## Detection only
 
 | Model | Reason |
 | --- | --- |
-| MK850, SK620 Black and White | OpenRGB 1.1 has a detector for them, but it creates no controller |
-| CK351, CK570 V2, CK720, CK721, CK721 Line, MK721, MK770, SK631, SK651 | OpenRGB only knows the USB ID |
+| CK351, CK570 V2, CK721 Line, MK721, MK770, SK631, SK651 | OpenRGB only knows the USB ID |
 | MM531 | the detector is disabled in OpenRGB |
 
 ## Unsupported features

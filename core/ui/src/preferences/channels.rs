@@ -6,7 +6,7 @@ use crate::{
 };
 use ngine_core::{
     lights::{
-        self, aliases,
+        self, aliases, argb,
         channels::{Order, Settings as ChannelSettings},
         rates::{self, Rate},
     },
@@ -19,6 +19,7 @@ use ngine_core::{
 };
 use std::{collections::BTreeMap, time::Duration};
 
+mod argb_panel;
 const PAGE: usize = 12;
 
 #[derive(Default)]
@@ -30,6 +31,7 @@ pub(super) struct Panel {
     lengths: BTreeMap<String, LengthsEditor>,
     pages: BTreeMap<String, usize>,
     duplicate: bool,
+    tuning: BTreeMap<String, argb_panel::Draft>,
 }
 
 type RateWrite = (String, Rate);
@@ -94,10 +96,12 @@ impl RatePanel {
 enum Target {
     Digital(Family, u64, Digital),
     Razer(String, Option<Lengths>),
+    Native(String, std::sync::Arc<[argb::Port]>, Vec<usize>),
 }
 
 struct Count {
     id: String,
+    initial: u32,
     saved: u32,
     min: u32,
     max: u32,
@@ -108,6 +112,7 @@ impl Count {
     fn new(name: &str, saved: u32, min: u32, max: u32) -> Self {
         Self {
             id: format!("output/{name}"),
+            initial: min,
             saved,
             min,
             max,
@@ -138,15 +143,35 @@ impl LengthsEditor {
             return editor;
         }
         let fields = match &target {
+            Target::Native(_, ports, counts) => ports
+                .iter()
+                .zip(counts)
+                .map(|(p, n)| Count {
+                    id: p.id.clone(),
+                    initial: p.default_leds as u32,
+                    saved: *n as u32,
+                    min: p.min as u32,
+                    max: p.max as u32,
+                    draft: n.to_string(),
+                })
+                .collect(),
             Target::Digital(_, _, map) => map
                 .ports()
                 .iter()
-                .map(|p| Count::new(p.name, p.count, p.min, p.max))
+                .zip(map.defaults())
+                .map(|(p, initial)| Count {
+                    initial,
+                    ..Count::new(p.name, p.count, p.min, p.max)
+                })
                 .collect(),
             Target::Razer(_, saved) => razer_strip::CHANNELS
                 .into_iter()
                 .zip(saved.unwrap_or_default().channels)
-                .map(|(name, n)| Count::new(name, n.into(), 0, razer_strip::MAX_CHANNEL.into()))
+                .zip(Lengths::default().channels)
+                .map(|((name, n), initial)| Count {
+                    initial: initial.into(),
+                    ..Count::new(name, n.into(), 0, razer_strip::MAX_CHANNEL.into())
+                })
                 .collect(),
         };
         Self {
@@ -167,6 +192,22 @@ impl LengthsEditor {
             && counts.iter().sum::<u32>() > razer_strip::MAX_TOTAL.into()
         {
             return None;
+        }
+        if let Target::Native(_, ports, _) = &self.target {
+            let values = ports
+                .iter()
+                .zip(&counts)
+                .map(|(p, &n)| {
+                    (
+                        p.id.clone(),
+                        argb::Setup {
+                            length: Some(n as usize),
+                            ..Default::default()
+                        },
+                    )
+                })
+                .collect();
+            argb::validate(ports, &values)?;
         }
         Some(counts)
     }
@@ -298,6 +339,7 @@ impl Settings {
                 }
             }
         }
+        next.prepare_argb(&mut self.channels);
         next.names = next
             .entries
             .keys()
@@ -331,10 +373,18 @@ impl Settings {
     }
 
     fn save_counts(&mut self, key: &str, cx: &mut Context<Self>) {
+        if !self.channels.valid_argb(key) {
+            return;
+        }
         let Some(editor) = self.channels.lengths.get_mut(key) else {
+            self.save_argb(key, cx);
             return;
         };
-        if editor.pending || !editor.changed() {
+        if editor.pending {
+            return;
+        }
+        if !editor.changed() || matches!(editor.target, Target::Native(..)) {
+            self.save_argb(key, cx);
             return;
         }
         let Some(counts) = editor.values() else {
@@ -359,6 +409,7 @@ impl Settings {
                     editor.failed = true;
                     return;
                 }
+                self.save_argb(key, cx);
                 crate::hardware::rescan(Family::Razer, cx);
                 self.read_channels(cx);
             }
@@ -389,6 +440,9 @@ impl Settings {
                 )
                 .await;
             let _ = this.update(cx, |view, cx| {
+                if ok {
+                    view.save_argb(&key, cx);
+                }
                 if let Some(editor) = view.channels.lengths.get_mut(&key)
                     && editor.target == target
                 {
@@ -502,7 +556,7 @@ impl Settings {
             return hint(format!("{} LED", port.count));
         };
         if f.min == f.max {
-            return hint(t!("device.argb.detected", f.saved)).text_color(rgb(GOOD));
+            return hint(t!("argb.size", f.saved)).text_color(rgb(GOOD));
         }
         if editor.pending {
             return hint(format!("{} LED", f.draft));
@@ -528,6 +582,13 @@ impl Settings {
             move |view, v, _| input(view, v),
         );
         let n = f.value().unwrap_or(f.saved);
+        let step = match &editor.target {
+            Target::Native(_, ports, _) => ports
+                .iter()
+                .find(|p| p.id == f.id)
+                .map_or(1, |p| p.step as u32),
+            _ => 1,
+        };
         let down = change.clone();
         let less = icon_button(
             format!("{base}-minus"),
@@ -535,7 +596,7 @@ impl Settings {
             t!("razer.strip.less"),
             n > f.min,
             cx,
-            move |view, _| down(view, n.saturating_sub(1).to_string()),
+            move |view, _| down(view, n.saturating_sub(step).to_string()),
         );
         let more = icon_button(
             format!("{base}-plus"),
@@ -543,7 +604,7 @@ impl Settings {
             t!("razer.strip.more"),
             n < f.max,
             cx,
-            move |view, _| change(view, (n + 1).to_string()),
+            move |view, _| change(view, (n + step).to_string()),
         );
         column()
             .gap_1()
@@ -648,44 +709,18 @@ impl Settings {
                     .min_w_0()
                     .child(alias.cloned().unwrap_or_else(|| name.clone()))
                     .children(alias.map(|_| hint(name)));
-                group = group.child(
-                    row()
-                        .gap_3()
-                        .flex_wrap()
-                        .child(label)
-                        .child(self.count_control(key, port, cx))
-                        .child(self.order_picker(key, Some(&port.id), entry.part, cx)),
-                );
+                group = group
+                    .child(
+                        row()
+                            .gap_3()
+                            .flex_wrap()
+                            .child(label)
+                            .child(self.count_control(key, port, cx))
+                            .child(self.order_picker(key, Some(&port.id), entry.part, cx)),
+                    )
+                    .children(self.argb_controls(key, port, cx));
             }
-            if let Some(editor) = data.lengths.get(key)
-                && editor.fields.iter().any(|f| f.min < f.max)
-            {
-                let valid = editor.values().is_some();
-                let key = key.clone();
-                let save = button_with(
-                    format!("channels-save-{i}"),
-                    Icon::Save,
-                    t!("device.argb.apply"),
-                    !editor.pending && valid && editor.changed(),
-                    cx,
-                    move |view, cx| view.save_counts(&key, cx),
-                );
-                let info = if editor.failed {
-                    warning(t!("device.argb.failed"))
-                } else if editor.pending {
-                    hint(t!("device.busy"))
-                } else if !valid && editor.fields.iter().all(|f| f.value().is_some()) {
-                    warning(t!("razer.strip.limit", razer_strip::MAX_TOTAL))
-                } else {
-                    hint(t!("device.argb.help"))
-                };
-                group = group.child(
-                    row()
-                        .gap_3()
-                        .child(div().min_w_0().flex_1().child(info))
-                        .child(save),
-                );
-            }
+            group = group.children(self.argb_save(i, key, cx));
             page = page.child(group);
         }
         page.child(hint(t!("studio.order_hint")))

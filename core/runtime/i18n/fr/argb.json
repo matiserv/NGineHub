@@ -1,0 +1,17 @@
+{
+  "argb.strip": "Ruban",
+  "argb.fan": "Ventilateur",
+  "argb.custom": "Personnalisé",
+  "argb.chain": "En série",
+  "argb.split": "En parallèle",
+  "argb.backward": "← Inversé",
+  "argb.forward": "→ Normal",
+  "argb.test": "Tester les extrémités · 4 s",
+  "argb.reset": "Réinitialiser",
+  "argb.active": "LED actives",
+  "argb.units": "Unités (1–{})",
+  "argb.each": "{} LED par unité",
+  "argb.invalid": "Vérifiez la plage, le pas et la limite totale des LED.",
+  "argb.total": "Jusqu’à {} LED par contrôleur.",
+  "argb.help": "Indiquez le total en série ou la longueur d’une branche parallèle. Laissez le champ vide pour activer toutes les LED. Après enregistrement, le test marque le début en rouge et la fin en vert."
+}

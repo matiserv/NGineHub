@@ -123,6 +123,7 @@ impl Approved {
         let mut current = connection.read()?;
         current.battery_percent = self.before.battery_percent;
         current.charging = self.before.charging;
+        current.details.clone_from(&self.before.details);
         if current != self.before {
             return Err(Error::ChangedMeanwhile);
         }

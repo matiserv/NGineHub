@@ -97,10 +97,40 @@ impl MutedDevice {
         }
     }
 
-    fn restore(self) {
-        if self.restore_unmuted {
-            let _ = wasapi::set_mute(&self.id, false);
+    /// Once the user unmutes in Windows, a later mute belongs to the user.
+    fn observe(&mut self, muted: Option<bool>) -> bool {
+        let released = self.restore_unmuted && muted == Some(false);
+        if released {
+            self.restore_unmuted = false;
         }
+        released
+    }
+
+    fn restore(self) {
+        if self.restore_unmuted
+            && let Ok(muted) = wasapi::is_muted(&self.id)
+            && (!muted
+                || (wasapi::set_mute(&self.id, false).is_ok()
+                    && matches!(wasapi::is_muted(&self.id), Ok(false))))
+        {
+            let _ = record_mute(&self.id, false);
+        }
+    }
+}
+
+fn record_mute(id: &str, owned: bool) -> std::io::Result<()> {
+    let mut ids =
+        crate::recovery::load::<std::collections::BTreeSet<String>>("mute")?.unwrap_or_default();
+    if owned {
+        ids.insert(id.to_owned());
+    } else {
+        ids.remove(id);
+    }
+    if ids.is_empty() {
+        crate::recovery::clear("mute");
+        Ok(())
+    } else {
+        crate::recovery::save("mute", &ids)
     }
 }
 
@@ -116,6 +146,7 @@ pub struct App {
     sent: State,
     graph: Option<Graph>,
     audio_epoch: u64,
+    retry_recovery_at: Instant,
     hardware_mix: (u8, u8),
     dial_enabled: bool,
     clients: usize,
@@ -168,6 +199,7 @@ pub struct App {
 }
 
 /// Domyślne urządzenia Windows, które podmieniliśmy.
+#[derive(serde::Serialize, serde::Deserialize)]
 struct Defaults {
     previous: [Option<String>; 3],
     ours: [String; 3],
@@ -195,6 +227,7 @@ impl Defaults {
     /// Ustawia nasze urządzenia albo, gdy nic nie chcemy, przywraca poprzednie.
     /// `real` to prawdziwe urządzenie, bo kabel bez silnika to cisza.
     fn swap(
+        key: &str,
         slot: &mut Option<Self>,
         wanted: Option<[String; 2]>,
         current: fn(Role) -> anyhow::Result<String>,
@@ -205,32 +238,98 @@ impl Defaults {
         if slot.as_ref().map(|d| &d.ours) == wanted.as_ref() {
             return;
         }
-        let previous = slot.take();
-        let Some(ours) = wanted else {
-            let Some(defaults) = previous else { return };
+        // Release the previous routing first. A manual change in any one
+        // role is the current baseline for the next acquisition.
+        if let Some(defaults) = slot.take() {
+            let mut ok = true;
             for (index, role) in ROLES.into_iter().enumerate() {
-                let active = current(role).ok();
-                if let Some(id) = defaults.restore_target(index, active.as_deref(), real) {
-                    let _ = wasapi::set_default(id, role);
+                let Ok(active) = current(role) else {
+                    ok = false;
+                    continue;
+                };
+                if let Some(id) = defaults.restore_target(index, Some(&active), real) {
+                    ok &= wasapi::set_default(id, role).is_ok()
+                        && current(role).is_ok_and(|value| value == id);
                 }
             }
+            if ok {
+                crate::recovery::clear(key);
+            } else {
+                *slot = Some(defaults);
+                return;
+            }
+        }
+        let Some(ours) = wanted else { return };
+        // A previous owner may have crashed while the old output was
+        // disconnected. Do not lose that baseline or overwrite unreadable data.
+        if crate::recovery::pending(key) {
             return;
+        }
+        let previous_ids = ROLES.map(|role| current(role).ok());
+        let next = Self {
+            previous: previous_ids,
+            ours,
         };
-        let previous = match previous {
-            Some(defaults) => defaults.previous,
-            None => ROLES.map(|role| current(role).ok()),
-        };
-        for (id, role) in ours.iter().zip(ROLES) {
+        if next.previous.iter().any(Option::is_none)
+            || crate::recovery::save(key, &(&next, real)).is_err()
+        {
+            return;
+        }
+        for (id, role) in next.ours.iter().zip(ROLES) {
             let _ = wasapi::set_default(id, role);
         }
-        *slot = Some(Self { previous, ours });
+        *slot = Some(next);
     }
+}
+
+pub(crate) fn restore_roles() {
+    restore_unclaimed(false, false, None);
+}
+
+fn restore_unclaimed(output_owned: bool, input_owned: bool, held_mic: Option<&str>) {
+    for (key, held, current) in [
+        (
+            "output",
+            output_owned,
+            wasapi::default_output as fn(Role) -> anyhow::Result<String>,
+        ),
+        ("input", input_owned, wasapi::default_input),
+    ] {
+        if !held
+            && let Ok(Some((saved, real))) =
+                crate::recovery::load::<(Defaults, Option<String>)>(key)
+        {
+            Defaults::swap(key, &mut Some(saved), None, current, &real);
+        }
+    }
+    if let Ok(Some(ids)) = crate::recovery::load::<std::collections::BTreeSet<String>>("mute") {
+        for id in ids {
+            if held_mic != Some(id.as_str()) {
+                MutedDevice::new(id, Ok(false)).restore();
+            }
+        }
+    }
+}
+
+fn follow_default(config: &mut Config, outputs: &[Device], id: String) -> bool {
+    let channels = &config.channels;
+    if !channels.follow_default
+        || channels.take_defaults
+        || channels.output.as_ref() == Some(&id)
+        || !outputs.iter().any(|d| d.id == id && !d.is_virtual)
+        || cable::use_of(config, &id) != cable::Use::Free
+    {
+        return false;
+    }
+    config.channels.output = Some(id);
+    true
 }
 
 pub fn run(server: Server, inbox: Receiver<Event>, events: Sender<Event>, tray: tray::Handle) {
     wasapi::init_thread();
     listen(server, events.clone());
     if crate::audio() && !steelngine_core::ipc::is_apart() {
+        crate::recovery::restore();
         crate::chatmix::listen(events.clone());
     }
     let mut app = App::new(events, tray);
@@ -429,6 +528,7 @@ impl App {
             state,
             graph: None,
             audio_epoch: 0,
+            retry_recovery_at: Instant::now() + Duration::from_secs(5),
             hardware_mix: (100, 100),
             dial_enabled: false,
             clients: 0,
@@ -526,6 +626,13 @@ impl App {
             Event::Mouse(mouse::Event::Battery(session, battery)) => {
                 if let Some(mouse) = self.state.mice.iter_mut().find(|m| m.session == session) {
                     mouse.battery = battery;
+                    if battery.is_some() {
+                        self.state
+                            .mouse_samples
+                            .insert(session, std::time::SystemTime::now());
+                    } else {
+                        self.state.mouse_samples.remove(&session);
+                    }
                     self.selected_mouse();
                 }
             }
@@ -535,6 +642,9 @@ impl App {
                 let _ = self.lights.send(lights::Command::MouseAwake(session));
             }
             Event::Mouse(mouse::Event::Present(devices)) => {
+                self.state
+                    .mouse_samples
+                    .retain(|session, _| devices.iter().any(|m| m.session == *session));
                 self.mouse_applied
                     .retain(|session, _| devices.iter().any(|m| m.session == *session));
                 self.state.mice = devices;
@@ -625,7 +735,45 @@ impl App {
                 self.state.unknown = snapshot.unknown;
                 self.track = snapshot.track;
                 self.stats = snapshot.stats;
-                if replugged && self.follow_ports() {
+                if crate::audio() && !steelngine_core::ipc::is_apart() {
+                    if let Some(device) = &mut self.muted_device
+                        && device.restore_unmuted
+                    {
+                        let muted = wasapi::is_muted(&device.id).ok();
+                        if device.observe(muted) {
+                            let _ = record_mute(&device.id, false);
+                        }
+                    }
+                    if replugged || Instant::now() >= self.retry_recovery_at {
+                        self.retry_recovery_at = Instant::now() + Duration::from_secs(5);
+                        if !self.config.audio_enabled {
+                            crate::recovery::restore();
+                        } else {
+                            if self.config.channels.output.is_some() {
+                                if replugged {
+                                    crate::sessions::outputs_changed();
+                                }
+                            } else {
+                                crate::sessions::recover();
+                            }
+                            restore_unclaimed(
+                                self.defaults.is_some(),
+                                self.default_mic.is_some(),
+                                self.muted_device.as_ref().map(|device| device.id.as_str()),
+                            );
+                        }
+                    }
+                }
+                // A role can change without any addition to the endpoint list.
+                let mut moved = replugged && self.follow_ports();
+                if crate::audio()
+                    && self.config.channels.follow_default
+                    && self.config.audio_enabled
+                    && let Ok(id) = wasapi::default_output(Role::Multimedia)
+                {
+                    moved |= follow_default(&mut self.config, &self.state.outputs, id);
+                }
+                if moved {
                     self.config_changed_here();
                 }
                 self.state.gamesense_games = self.games.lock().unwrap().titles(Instant::now());
@@ -637,7 +785,7 @@ impl App {
                         recent.truncate(8);
                     }
                 }
-                if self.state.game != game || replugged {
+                if self.state.game != game || (replugged && !moved) {
                     self.state.game = game;
                     self.apply();
                 }
@@ -996,10 +1144,19 @@ impl App {
             device.restore();
         }
         if let Some(id) = wanted {
-            let before = wasapi::is_muted(&id);
-            if wasapi::set_mute(&id, true).is_ok() {
-                self.muted_device = Some(MutedDevice::new(id, before));
+            let Ok(before) = wasapi::is_muted(&id) else {
+                return;
+            };
+            if !before {
+                if record_mute(&id, true).is_err() {
+                    return;
+                }
+                if wasapi::set_mute(&id, true).is_err() {
+                    let _ = record_mute(&id, false);
+                    return;
+                }
             }
+            self.muted_device = Some(MutedDevice::new(id, Ok(before)));
         }
     }
 
@@ -1019,6 +1176,7 @@ impl App {
         // Drop czeka na zwrot głośności sesjom. HID, OLED i widmo RGB
         // działają niezależnie od grafu audio.
         drop(self.graph.take());
+        crate::recovery::restore();
         self.state.channels = Default::default();
         self.state.mic = Default::default();
         self.state.denoiser.clear();
@@ -1199,7 +1357,13 @@ impl App {
             })
             .flatten();
         let current = wasapi::default_output;
-        Defaults::swap(&mut self.defaults, wanted, current, &channels.output);
+        Defaults::swap(
+            "output",
+            &mut self.defaults,
+            wanted,
+            current,
+            &channels.output,
+        );
 
         let mic = &config.mic;
         let cables = cable::find(&self.state.outputs, &self.state.inputs);
@@ -1209,6 +1373,7 @@ impl App {
             .and_then(|cable| cable.exit);
         let wanted = exit.map(|exit| [exit.id.clone(), exit.id]);
         Defaults::swap(
+            "input",
             &mut self.default_mic,
             wanted,
             wasapi::default_input,
@@ -1219,8 +1384,15 @@ impl App {
     fn restore_defaults(&mut self) {
         let config = &self.config;
         let output = &config.channels.output;
-        Defaults::swap(&mut self.defaults, None, wasapi::default_output, output);
         Defaults::swap(
+            "output",
+            &mut self.defaults,
+            None,
+            wasapi::default_output,
+            output,
+        );
+        Defaults::swap(
+            "input",
             &mut self.default_mic,
             None,
             wasapi::default_input,
@@ -1299,14 +1471,14 @@ impl App {
     fn worn(&self) -> Option<Worn> {
         if let Some(nova) = &self.state.nova {
             return nova.connected.then_some(Worn {
-                battery: (!nova::is_wired(nova.model)).then(|| nova.battery_percent()),
+                battery: nova.battery_level(),
                 charging: nova.charging,
                 muted: nova.mic_muted,
             });
         }
         let headset = self.state.headset.as_ref().filter(|h| h.connected)?;
         Some(Worn {
-            battery: headset.battery,
+            battery: headset.battery_level(),
             charging: headset.charging,
             muted: headset.muted.unwrap_or(false),
         })
@@ -1325,7 +1497,7 @@ impl App {
                 .and_then(|w| w.battery)
                 .map(|p| (p as u16 * 8).div_ceil(100) as u8),
             charging: worn.is_some_and(|w| w.charging),
-            spare: nova.map(|n| n.spare),
+            spare: nova.and_then(|n| n.spare_level().map(|_| n.spare)),
             mic_muted: self.software_muted() || worn.is_some_and(|w| w.muted),
             mic_level: (self.meters.mic_out / 60.0 + 1.0).clamp(0.0, 1.0),
             spectrum: if self.hears {
@@ -1372,7 +1544,17 @@ impl App {
         let status = tray::Status {
             connected: worn.is_some(),
             battery: worn.and_then(|w| Some((w.battery?, w.charging))),
-            mouse: self.state.mouse_battery,
+            mouse: self
+                .state
+                .mice
+                .iter()
+                .find(|m| Some(&m.instance) == self.config.mouse_instance.as_ref())
+                .filter(|m| {
+                    steelngine_core::battery_fresh(
+                        self.state.mouse_samples.get(&m.session).copied(),
+                    )
+                })
+                .and_then(|m| m.battery),
             audio_enabled: crate::audio() && self.config.audio_enabled,
             muted: crate::audio() && self.config.audio_enabled && self.config.mic.muted,
             push_to_talk: crate::audio()
@@ -1409,8 +1591,8 @@ impl App {
             let _ = self.config.save(&self.path);
         }
         self.wanted.stop.store(true, Relaxed);
-        self.server.take();
         self.stop_audio();
+        self.server.take();
         // Światła gasną pierwsze, żeby nie nadpisały powrotu do pamięci.
         let _ = self.lights.send(lights::Command::Quit);
         if let Some(thread) = self.lights_thread.take() {
@@ -1603,6 +1785,28 @@ mod tests {
     use steelngine_core::config::GameProfile;
 
     #[test]
+    fn multimedia_role_follows_only_when_requested_and_preserves_mix() {
+        let mut c = Config::default();
+        c.channels.output = Some("headset".into());
+        c.channels.balance = -41;
+        let mut devices = vec![Device {
+            id: "speakers".into(),
+            name: "USB".into(),
+            is_virtual: false,
+            driver_effects: false,
+        }];
+        assert!(!follow_default(&mut c, &devices, "speakers".into()));
+        c.channels.follow_default = true;
+        assert!(!follow_default(&mut c, &devices, "missing".into()));
+        devices[0].is_virtual = true;
+        assert!(!follow_default(&mut c, &devices, "speakers".into()));
+        devices[0].is_virtual = false;
+        assert!(follow_default(&mut c, &devices, "speakers".into()));
+        assert_eq!(c.channels.output.as_deref(), Some("speakers"));
+        assert_eq!(c.channels.balance, -41);
+    }
+
+    #[test]
     fn disabling_audio_respects_manual_windows_changes_and_each_default_role() {
         let defaults = Defaults {
             previous: ["speakers", "hdmi", "headset"].map(|id| Some(id.to_owned())),
@@ -1622,6 +1826,17 @@ mod tests {
         assert!(restore(Ok(false)));
         assert!(!restore(Ok(true)));
         assert!(!restore(Err(anyhow::anyhow!("odłączony"))));
+    }
+
+    #[test]
+    fn a_manual_unmute_relinquishes_ownership_even_if_the_user_mutes_again() {
+        let mut mic = MutedDevice::new("mic".into(), Ok(false));
+        assert!(!mic.observe(None));
+        assert!(!mic.observe(Some(true)));
+        assert!(mic.observe(Some(false)));
+        assert!(!mic.observe(Some(true)));
+        assert!(!mic.restore_unmuted);
+        assert!(!MutedDevice::new("mic".into(), Ok(true)).observe(Some(false)));
     }
 
     #[test]

@@ -55,6 +55,7 @@ pub struct Gsky {
     pub iso: bool,
     pub wireless: bool,
 }
+pub mod receiver;
 
 /// Zawartość raportu bez jego numeru.
 type Record = Vec<u8>;
@@ -158,7 +159,7 @@ impl Family for Gsky {
         });
         if self.wireless {
             let level = ask(port, Command::Timing, &[])?[field::BATTERY];
-            settings.battery_percent = (1..=100).contains(&level).then_some(level);
+            settings.battery_percent = (level <= 100).then_some(level);
         }
         Ok(settings)
     }

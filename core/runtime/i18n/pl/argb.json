@@ -1,0 +1,17 @@
+{
+  "argb.strip": "Pasek",
+  "argb.fan": "Wentylator",
+  "argb.custom": "Własne",
+  "argb.chain": "Łańcuch",
+  "argb.split": "Rozgałęźnik",
+  "argb.backward": "← Odwrócony",
+  "argb.forward": "→ Normalny",
+  "argb.test": "Test końców · 4 s",
+  "argb.reset": "Domyślne",
+  "argb.active": "Aktywne LED",
+  "argb.units": "Szt. (1–{})",
+  "argb.each": "{} LED na sztukę",
+  "argb.invalid": "Sprawdź zakres LED, krok i wspólny limit wyjść.",
+  "argb.total": "Łącznie do {} LED na kontroler.",
+  "argb.help": "Wpisz sumę LED w łańcuchu lub długość jednej gałęzi rozgałęźnika. Puste pole aktywnych LED włącza cały zakres. Po zapisaniu test oznaczy początek na czerwono i koniec na zielono."
+}

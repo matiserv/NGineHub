@@ -18,6 +18,8 @@ use std::{
 
 pub(super) struct Port {
     pub open: OpenLights,
+    pub integration: &'static str,
+    pub conflicting_session: fn() -> bool,
     pub part: Element,
     pub instance: String,
     /// Poprzedni wątek tej sztuki musi najpierw oddać światła.
@@ -29,20 +31,33 @@ impl Port {
         lights::key(part, instance)
     }
 
+    fn blocked(&self) -> bool {
+        (self.conflicting_session)()
+            || !crate::hardware::direct_allowed(&self.instance, self.integration)
+    }
+
     fn lamp(&self) -> Result<Lamp, Error> {
+        if self.blocked() {
+            return Err(Error::Unavailable);
+        }
         let lights = (self.open)(&self.instance).ok_or(Error::Unavailable)?;
         // Za jednym odbiornikiem bywa mysz i klawiatura pod tym samym numerem.
         if lights.element != self.part {
             return Err(Error::OtherModel);
         }
-        Ok(Lamp::new(
+        let outputs = crate::rgb_outputs::Map::physical(&self.instance, Some(&lights.shape));
+        let mut lamp = Lamp::new(
             Self::key(self.part, &self.instance),
             self.part,
             Some(self.instance.clone()),
             lights.shape,
             lights.output,
             true,
-        ))
+        );
+        if let Some(outputs) = outputs {
+            lamp.outputs = outputs;
+        }
+        Ok(lamp)
     }
 }
 
@@ -53,6 +68,8 @@ pub(super) fn run(port: &Port, handle: &Weak<Order>, alarm: &Alarm, mut painter:
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     watch::subscribe(alarm);
     let key = Port::key(port.part, &port.instance);
+    let id = port.instance.to_lowercase();
+    let mut geometry = lights::argb::revision(&id);
     let mut retry = Retry::default();
     let mut lamp: Option<Lamp> = None;
     let mut debt = Debt::default();
@@ -61,7 +78,26 @@ pub(super) fn run(port: &Port, handle: &Weak<Order>, alarm: &Alarm, mut painter:
         drop(state);
         let now = painter.wake(&job);
         let on_desk = job.targets.includes(port.part, Some(&port.instance));
-        let wanted = on_desk || painter.is_ours(&key);
+        let wanted = on_desk || painter.is_ours(&key) || lights::argb::testing(&key).is_some();
+        if (lamp.is_some() || wanted) && port.blocked() {
+            // Obcy proces ma już kontrolę. Nie otwieraj urządzenia ponownie
+            // ani nie nadpisuj jego efektu przy zamykaniu uchwytu.
+            lamp = None;
+            debt = Debt::default();
+            painter.idle();
+            retry = Retry::default();
+            alarm.wait(now + Duration::from_secs(1));
+            continue;
+        }
+        let latest = lights::argb::revision(&id);
+        if latest != geometry {
+            if let Some(mut old) = lamp.take() {
+                old.release();
+                debt.owed = old.is_owed();
+            }
+            geometry = latest;
+            retry = Retry::default();
+        }
         if !debt.is_payable(wanted, now) && !wanted {
             lamp = None;
             painter.idle();
@@ -177,6 +213,8 @@ mod tests {
     fn port(part: Element, instance: &str, open: OpenLights) -> Port {
         Port {
             open,
+            integration: "fake",
+            conflicting_session: || false,
             part,
             instance: instance.into(),
             turn: Arc::default(),
@@ -310,6 +348,18 @@ mod tests {
         assert!(debt.is_payable(false, now + Debt::LIMIT + IDLE));
         assert!(!debt.is_payable(false, now + Debt::LIMIT * 2));
         assert!(!debt.is_payable(true, now + Debt::LIMIT * 3));
+    }
+
+    #[test]
+    fn foreign_session_blocks_opening_and_the_next_attempt_can_resume() {
+        let mut port = port(Element::Mouse, "one", |_| {
+            panic!("device opened while busy")
+        });
+        port.conflicting_session = || true;
+        assert_eq!(port.lamp().err(), Some(Error::Unavailable));
+        port.conflicting_session = || false;
+        port.open = open;
+        assert!(port.lamp().is_ok());
     }
 
     #[test]

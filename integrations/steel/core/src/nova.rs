@@ -30,6 +30,10 @@ pub const MINUTES: [u8; 7] = [0, 1, 5, 10, 15, 30, 60];
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct NovaState {
+    #[serde(default)]
+    pub instance: Option<String>,
+    #[serde(default)]
+    pub battery_at: Option<std::time::SystemTime>,
     /// Numer USB modelu.
     #[serde(default)]
     pub model: u16,
@@ -322,10 +326,9 @@ impl Adjustable for Station {
         for code in [0x20, 0x80, 0xb0] {
             state.apply(&self.ask(wire, code)?);
         }
-        let has_battery = !self.wired && state.connected;
         Ok(Reading {
             values: state.values(),
-            battery: has_battery.then(|| state.battery_percent()),
+            battery: state.battery_level(),
             ..Default::default()
         })
     }
@@ -417,8 +420,9 @@ impl NovaState {
             (COMMAND, 0xb0) => {
                 self.bt_on_start = r[2] == 1;
                 self.bt_call = r[3];
-                self.battery = r[6].min(8);
-                self.spare = r[7].min(8);
+                self.battery = r[6];
+                self.spare = r[7];
+                self.battery_at = Some(std::time::SystemTime::now());
                 self.mic_muted = r[9] == 1;
                 self.anc = r[10];
                 self.mute_led = r[11];
@@ -428,13 +432,15 @@ impl NovaState {
                 self.charging = !is_wired(self.model) && r[15] == 2;
             }
             (_, 0xb7) if !is_wired(self.model) => {
-                self.battery = r[2].min(8);
-                self.spare = r[3].min(8);
+                self.battery = r[2];
+                self.spare = r[3];
+                self.battery_at = Some(std::time::SystemTime::now());
                 self.charging = r[4] == 2;
             }
             (EVENT, 0x45) => parsed.chatmix = mix(r[2], r[3]),
             (EVENT, 0xb5) if !is_wired(self.model) => {
                 self.connected = r[4] == 8;
+                self.battery_at = None;
                 parsed.requery = true;
             }
             (EVENT, 0x27) => self.high_gain = r[2] == 2,
@@ -461,6 +467,19 @@ impl NovaState {
 
     pub fn battery_percent(&self) -> u8 {
         percent_of_eighths(self.battery)
+    }
+
+    pub fn battery_level(&self) -> Option<u8> {
+        (self.connected
+            && !is_wired(self.model)
+            && self.battery <= 8
+            && crate::battery_fresh(self.battery_at))
+        .then(|| self.battery_percent())
+    }
+
+    pub fn spare_level(&self) -> Option<u8> {
+        (!is_wired(self.model) && self.spare <= 8 && crate::battery_fresh(self.battery_at))
+            .then(|| self.spare_percent())
     }
 
     /// Bateria ładowana w stacji.
@@ -533,6 +552,24 @@ mod tests {
         assert_eq!((nova.oled_brightness, nova.mute_led), (10, 10));
         assert_eq!((nova.battery, nova.spare), (8, 2));
         assert!(!nova.range_mode && !nova.bt_on_start);
+    }
+
+    #[test]
+    fn a_reconnected_station_waits_for_the_next_battery_reply() {
+        let mut nova = NovaState {
+            model: WIRELESS,
+            connected: true,
+            ..Default::default()
+        };
+        assert_eq!(nova.battery_level(), None);
+        nova.apply(&bytes("07 b7 00 04 00"));
+        assert_eq!(nova.battery_level(), Some(0));
+        assert_eq!(nova.spare_level(), Some(50));
+        nova.apply(&bytes("07 b5 00 00 08"));
+        assert_eq!(nova.battery_level(), None);
+        nova.apply(&bytes("07 b7 ff ff 00"));
+        assert_eq!(nova.battery_level(), None);
+        assert_eq!(nova.spare_level(), None);
     }
 
     #[test]

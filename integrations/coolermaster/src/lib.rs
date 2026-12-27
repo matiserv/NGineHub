@@ -1,7 +1,8 @@
 //! CoolNGine: klawiatury, myszy, podkładki i kontrolery świateł Cooler Master.
-//! Wszystko świeci przez OpenRGB. Własnych poleceń ta integracja nie wysyła.
+//! MK850, SK620, CK720 i przewodowy CK721 mają osobne ścieżki HID.
 
 mod detect;
+mod keyboard;
 
 pub use detect::usb_models;
 
@@ -36,7 +37,16 @@ pub const INTEGRATION: Integration = Integration {
         DeviceKind::Strip,
     ],
     detect: detect::connected,
-    mount: |tab, _, cx| hardware::mount(&INTEGRATION, DEVICES, Vec::new, tab, Vec::new(), cx),
+    mount: |tab, _, cx| {
+        hardware::mount(
+            &INTEGRATION,
+            DEVICES,
+            keyboard::connected,
+            tab,
+            Vec::new(),
+            cx,
+        )
+    },
     startup: None,
     rgb: Some(RgbSupport::Controller(DEVICES)),
     input_profiles: cfg!(windows),

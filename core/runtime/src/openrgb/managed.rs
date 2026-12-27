@@ -256,6 +256,13 @@ impl Conditions {
 
     fn allow(self, detector: &str) -> bool {
         match detector {
+            // The pinned package currently has a detector only for MK850.
+            // CK720/721 also have native drivers, including on package update.
+            "Cooler Master MK850"
+            | "Cooler Master CK720"
+            | "Cooler Master CK721"
+            | "Cooler Master SK620 Black"
+            | "Cooler Master SK620 White" => false,
             razer_strip::DETECTOR => self.unique_argb,
             SUPER_IO => self.super_io_board && !self.beside,
             _ => {
@@ -610,12 +617,69 @@ mod tests {
     }
 
     #[test]
-    fn cooler_master_detectors_are_all_on() {
+    fn cooler_master_detectors_skip_native_keyboard() {
         let address = SocketAddr::from((Ipv4Addr::LOCALHOST, 16424));
         let config = settings(Some(Family::CoolerMaster), address, Conditions::default());
         for (name, on) in config["Detectors"]["detectors"].as_object().unwrap() {
-            assert_eq!(*on, name.starts_with("Cooler Master "), "{name}");
+            assert_eq!(
+                *on,
+                name.starts_with("Cooler Master ")
+                    && !matches!(
+                        name.as_str(),
+                        "Cooler Master MK850"
+                            | "Cooler Master CK720"
+                            | "Cooler Master CK721"
+                            | "Cooler Master SK620 Black"
+                            | "Cooler Master SK620 White"
+                    ),
+                "{name}"
+            );
         }
+    }
+
+    #[test]
+    fn native_only_brands_do_not_enter_a_private_server() {
+        let families = [
+            Family::Asus,
+            Family::CoolerMaster,
+            Family::Gigabyte,
+            Family::Msi,
+            Family::Razer,
+            Family::Gainward,
+        ];
+        assert_eq!(families.len(), Family::COUNT);
+        for name in include_str!("detectors.txt").lines() {
+            if [
+                "corsair ",
+                "roccat ",
+                "turtle beach ",
+                "steelseries ",
+                "logitech ",
+                "hyperx ",
+                "dark project ",
+                "genesis ",
+                "glorious ",
+            ]
+            .iter()
+            .any(|prefix| name.to_ascii_lowercase().starts_with(prefix))
+            {
+                assert!(
+                    families.iter().all(|&family| !enabled(family, name)),
+                    "{name}"
+                );
+            }
+        }
+        // Same brand, distinct PIDs. Keep the 0532 detector even though
+        // the newer 05A3 Leviathan V2 is native.
+        assert!(enabled(Family::Razer, "Razer Leviathan V2"));
+        for detector in ["Genesis Thor 230", "Glorious Model O Eternal"] {
+            assert!(families.iter().all(|&family| !enabled(family, detector)));
+        }
+        let conditions = Conditions::default();
+        for model in ["MK850", "CK720", "CK721", "SK620 Black", "SK620 White"] {
+            assert!(!conditions.allow(&format!("Cooler Master {model}")));
+        }
+        assert!(conditions.allow("Cooler Master CK530"));
     }
 
     #[test]

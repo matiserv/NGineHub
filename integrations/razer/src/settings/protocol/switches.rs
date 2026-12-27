@@ -1,7 +1,7 @@
 //! Ustawienia, które mieszczą się w jednym lub dwóch bajtach: tryb gry,
 //! rolka, uśpienie i bateria.
 
-use ngine_core::device::Error;
+use ngine_core::device::{Battery, Error};
 
 use super::{Fault, Opcode, Reply, Session, confirm};
 
@@ -77,10 +77,28 @@ impl Wheel {
 
 const READ_BATTERY: Opcode = (7, 0x80);
 
-/// Zero podaje uśpione urządzenie, więc nie pokazujemy go jako stanu baterii.
-pub fn battery_percent(transaction: u8, session: &mut Session) -> Reply<Option<u8>> {
-    let level = session.get(transaction, READ_BATTERY, &[0, 0], 2)?[1];
-    Ok((level > 0).then(|| ((u32::from(level) * 100 + 127) / 255) as u8))
+/// Poziom 0 jest poprawny po udanej odpowiedzi z właściwym selektorem.
+/// Status TIMED_OUT rozpoznaje urządzenie uśpione niezależnie od poziomu.
+pub fn battery_reading(transaction: u8, session: &mut Session) -> Reply<Battery> {
+    if matches!(transaction, 0 | 0x80) {
+        let state = session.get(transaction, (7, 0x84), &[0, 0], 2)?;
+        let value = session.get(transaction + 1, READ_BATTERY, &[0, 0], 2)?;
+        if state[0] != 0 || !matches!(state[1], 0 | 1 | 4..=6) || value[0] != 0 {
+            return Err(super::Fault::Refused);
+        }
+        return Ok(Battery {
+            percent: (u16::from(value[1]) * 100 / 255) as u8,
+            charging: Some(matches!(state[1], 1 | 4 | 5)),
+        });
+    }
+    let response = session.get(transaction, READ_BATTERY, &[0, 0], 2)?;
+    if response[0] != 0 {
+        return Err(Fault::Refused);
+    }
+    Ok(Battery {
+        percent: ((u32::from(response[1]) * 100 + 127) / 255) as u8,
+        charging: None,
+    })
 }
 
 /// Czas do uśpienia w sekundach.

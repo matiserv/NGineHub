@@ -1,3 +1,9 @@
 {
-  "roccat.summary": "Myszy, klawiatury, podkładki i słuchawki ROCCAT oraz Turtle Beach."
+  "roccat.ryos_mono": "Pięć profili w pamięci. Podświetlenie klawiszy jest jednobarwne. Zatrzymanie efektu przywraca tryb klawiatury.",
+  "roccat.summary": "Myszy, klawiatury, podkładki, słuchawki i mikrofony ROCCAT oraz Turtle Beach.",
+  "roccat.enabled": "Włączone",
+  "roccat.xp_receiver": "Przez odbiornik profil jest dostępny tylko do odczytu. Aby zapisać ustawienia, podłącz mysz kablem.",
+  "roccat.xp_cable": "Program zapisuje zmiany w aktywnym profilu myszy. Nie odłączaj kabla do czasu potwierdzenia zapisu.",
+  "roccat.burst": "Po zatrzymaniu program włącza tryb sprzętowy. Przywracanie poprzedniego efektu wymaga testu na urządzeniu.",
+  "roccat.off_on_release": "Po zakończeniu sterowania program wygasza diody. Przywrócenie poprzedniego efektu jest niedostępne."
 }

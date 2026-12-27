@@ -109,6 +109,7 @@ impl Model {
             interface: self.interface,
             usages: match self.kind {
                 DeviceKind::Mouse => &[(0xff01, Some(0x01))],
+                DeviceKind::Headset if self.cable.contains(&0x1965) => &[(0xff53, None)],
                 _ => &[(0xff00, Some(0x01))],
             },
         }
@@ -118,6 +119,9 @@ impl Model {
     pub fn report(&self) -> u8 {
         const HEADSET: u8 = 0xcc;
         match self.kind {
+            DeviceKind::Headset if self.radio.contains(&0x18d6) || self.radio.contains(&0x194f) => {
+                0xff
+            }
             DeviceKind::Mouse | DeviceKind::Keyboard => 0,
             _ => HEADSET,
         }

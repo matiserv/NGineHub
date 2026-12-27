@@ -1,6 +1,6 @@
 # RazeNGine — onboard settings
 
-The device card reads its settings automatically. Changes in the panel remain a preview until you click **Save to device**. The app then sends only what has changed and re-reads the device. After saving, the settings work without NGineHub, even on a different computer.
+The device card reads its settings automatically. Changes in the panel remain a preview until you click **Save to device**. The app then sends only what has changed and re-reads the device. Only settings stored in onboard memory survive a power cycle. Readback confirms the current value. Persistence of audio settings depends on the device and firmware.
 
 Each connected device has one panel. Two instances of the same model have separate panels, and commands go only to the selected unit.
 
@@ -18,26 +18,26 @@ Close Synapse before the first read. If the panel reports an unexpected response
 | Other models' polling rates | Sources do not confirm persistence. The panel warns about this upon saving |
 | Game mode | Saved in memory. Exceptions are Huntsman V2 and V2 TKL (026B, 026C), which forget it after disconnection |
 
-Shared RGB and animations from the app do not save anything to the device.
+Shared RGB uses volatile effects for live frames. A change to the number of LEDs on the wireless ARGB controller is a separate configuration command with readback.
 
 ## Scope
 
-Settings are available for 236 of the 491 device IDs in the [catalog](../integrations/razer/src/catalog.rs). Wired versions and receivers are counted separately.
+The input and onboard protocol tables cover 276 of the 498 device IDs in the [catalog](../integrations/razer/src/catalog.rs). Wired versions and receivers are counted separately.
 
 | Function | Number of identifiers |
 |---|---:|
-| Current sensitivity | 116 |
-| DPI stages | 93 |
-| Polling rate | 148, including 16 with persistent save |
+| Current sensitivity | 124 |
+| DPI stages | 99 |
+| Polling rate | 158, including 17 with persistent save |
 | Lighting in memory | 138, including 15 with effect read |
-| Game mode | 71 |
-| Battery status | 99 |
-| Sleep time | 83 |
-| Battery warning threshold | 83 |
-| Mode, acceleration, and scroll wheel automation | 10 |
+| Game mode | 75 |
+| Battery status | 113 |
+| Sleep time | 87 |
+| Battery warning threshold | 87 |
+| Mode, acceleration, and scroll wheel automation | 12 |
 | Button assignments | 6 |
 
-Models without settings are only recognized, and the app does not send anything to them.
+A separate [coverage table](razer-coverage.md) lists the 76 native audio IDs and 40 native live lighting IDs, including the exact controls by connection. Other models can use the managed OpenRGB session when a compatible controller is present.
 
 ### Mice
 
@@ -359,7 +359,7 @@ Feature Report 0 has 90 bytes: status, transaction number, length, class, comman
 | List and number of profiles | 05 | 81, 80 | — | Capacity, occupied numbers |
 | Active profile | 05 | 84 | 04 | Number 1–5 |
 | Battery | 07 | 80 | — | 0–255 |
-| Sleep | 07 | 83 | 03 | Seconds, 60–900 |
+| Sleep | 07 | 87 | 03 | Seconds, 60–900 |
 | Battery threshold | 07 | 81 | 01 | 0–255 |
 
 Transaction numbers depend on the model and command. See the [model table](../integrations/razer/src/settings/protocol/models.rs) and the [lighting table](../integrations/razer/src/settings/protocol/lighting/models.rs).
@@ -376,4 +376,4 @@ Before writing, RazeNGine reads the full device state and stops if the profile b
 
 ## Verification
 
-[Tests](../integrations/razer/src/settings/protocol/tests.rs) communicate with a virtual device. For each of 236 identifiers, we sequentially change all settings from the panel. Separate cases check exact bytes, interruption after false confirmation, simultaneous change, macro protection, and empty profiles. We have not tested these settings on physical hardware.
+[Tests](../integrations/razer/src/settings/protocol/tests.rs) communicate with a virtual device. The suite checks the 276 input and onboard tables, then exercises each available control on simulated input devices. Audio fixtures cover individual protocols and malformed packets. Separate cases check exact bytes, interruption after false confirmation, simultaneous change, macro protection, and empty profiles. We have not tested these settings on physical hardware.

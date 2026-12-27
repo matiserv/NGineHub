@@ -46,6 +46,30 @@ fn to(port: &mut dyn Port, target: u8) -> Link<'_> {
     }
 }
 
+/// Additional wireless IDs are listed in device tables, but not confirmed
+/// for a software-mode switch. Limit these to a battery query.
+pub struct Probe(pub u16);
+
+impl Family for Probe {
+    const PLACE: Usage = PLACE;
+    fn read(&self, port: &mut dyn Port) -> Result<Settings, Error> {
+        let (target, percent) = find(port)?;
+        if let Some(pid) = to(port, target).ask(super::Fact::ProductId)? {
+            match (self.0, pid) {
+                (0x0a45, 0x0a3d..=0x0a3f | 0x0a45)
+                | (0x0a6a, 0x0a69..=0x0a6b | 0x0a71 | 0x0a73) => {}
+                _ => return Err(Error::OtherModel),
+            }
+        }
+        let mut sheet = Settings::new(Storage::Device, Origin::Device);
+        sheet.battery_percent = Some(percent);
+        Ok(sheet)
+    }
+    fn write(&self, _: &mut dyn Port, _: &Settings, _: &Settings) -> Result<After, Error> {
+        Err(Error::Unavailable)
+    }
+}
+
 impl Family for Headset {
     const PLACE: Usage = PLACE;
 
@@ -171,6 +195,24 @@ mod tests {
                 ],
             )
         }
+    }
+
+    #[test]
+    fn unverified_headset_variants_only_report_their_battery() {
+        let mut fake = device(HEADSET);
+        fake.add(HEADSET, &[(0x12, 0x0a69)]);
+        let settings = Probe(0x0a6a).read(&mut fake).unwrap();
+        assert_eq!(settings.battery_percent, Some(55));
+        assert!(
+            Probe(0x0a6a)
+                .write(&mut fake, &settings, &settings)
+                .is_err()
+        );
+        assert!(matches!(
+            Probe(0x0a45).read(&mut fake),
+            Err(Error::OtherModel)
+        ));
+        assert!(fake.writes().is_empty());
     }
 
     #[test]

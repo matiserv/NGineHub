@@ -63,6 +63,33 @@ pub(crate) struct Map {
 }
 
 impl Map {
+    pub fn physical(instance: &str, shape: Option<&Shape>) -> Option<Self> {
+        let ports = lights::argb::ports(instance)?;
+        let counts = lights::argb::lengths(instance, &ports);
+        let mut start = 0;
+        let ports = ports
+            .iter()
+            .zip(counts)
+            .map(|(p, count)| {
+                let port = Port {
+                    id: p.id.clone(),
+                    label: Label::Named(p.label.clone()),
+                    start,
+                    count,
+                };
+                start += count;
+                port
+            })
+            .collect();
+        if shape.is_some_and(|s| s.spots().len() != start) {
+            return None;
+        }
+        Some(Self {
+            ports,
+            ..Default::default()
+        })
+    }
+
     pub fn native(shape: &Shape) -> Self {
         let ports = shape
             .spots()
@@ -121,6 +148,40 @@ impl Map {
         settings.enabled(key, &port.id, self.logo.is_none_or(|n| n == port.start))
     }
 
+    pub fn profile_key<'a>(&self, key: &'a str) -> &'a str {
+        if let Some((_, instance)) = key.split_once('/')
+            && lights::argb::registered(instance)
+        {
+            return instance;
+        }
+        key
+    }
+
+    pub fn paint(&self, key: &str, test: Option<&str>, colors: &mut [Rgb]) {
+        if self.ports.is_empty() {
+            return;
+        }
+        let profile = lights::argb::current(self.profile_key(key));
+        if profile.is_empty() && test.is_none() {
+            return;
+        }
+        for port in &*self.ports {
+            let Some(range) = colors.get_mut(port.start..port.start.saturating_add(port.count))
+            else {
+                continue;
+            };
+            let setup = profile.get(&port.id);
+            if Some(port.id.as_str()) == test {
+                lights::argb::mark(
+                    &mut range[..setup.map_or(port.count, |s| s.active(port.count))],
+                );
+            }
+            if let Some(setup) = setup {
+                setup.apply(range);
+            }
+        }
+    }
+
     pub fn mask(&self, settings: &Settings, key: &str, colors: &mut [Rgb]) {
         if self.ports.is_empty() {
             settings.mask_native(key, colors);
@@ -138,10 +199,17 @@ impl Map {
 
     pub fn hidden(&self, settings: &Settings, key: &str, len: usize) -> Vec<bool> {
         let mut hidden = vec![false; len];
+        let profile = lights::argb::current(self.profile_key(key));
         for port in self.ports.iter() {
-            if !self.enabled(settings, key, port)
-                && let Some(range) =
-                    hidden.get_mut(port.start..port.start.saturating_add(port.count))
+            let active = if self.enabled(settings, key, port) {
+                profile
+                    .get(&port.id)
+                    .map_or(port.count, |s| s.active(port.count))
+            } else {
+                0
+            };
+            if let Some(range) = hidden
+                .get_mut(port.start.saturating_add(active)..port.start.saturating_add(port.count))
             {
                 range.fill(true);
             }
@@ -189,6 +257,9 @@ pub(crate) fn for_panel(integration: &Integration, device: &Device, cx: &mut App
     let Some(lights) = &device.lights else {
         return Map::default();
     };
+    if let Some(map) = Map::physical(&device.instance, Some(&lights.shape)) {
+        return map;
+    }
     if let Some(target) = hardware::target(integration, device, cx) {
         return target.outputs;
     }
@@ -235,6 +306,17 @@ pub(crate) fn discovered(entries: &[Integration], cx: &App) -> BTreeMap<String, 
             let key = lights::key(part, id);
             present.insert(key.clone());
             if device.shared_rgb && report.entry.rgb.is_some() {
+                if let Some(map) = Map::physical(id, None) {
+                    list.insert(
+                        key,
+                        Entry {
+                            name: device.name.clone(),
+                            part,
+                            map,
+                        },
+                    );
+                    continue;
+                }
                 list.entry(key)
                     .or_insert_with(|| Entry {
                         name: device.name.clone(),

@@ -1,4 +1,11 @@
 {
+  "asus.bud_left": "Słuchawka lewa",
+  "asus.bud_right": "Słuchawka prawa",
+  "asus.bud_case": "Etui",
+  "asus.battery_voltage": "Napięcie baterii",
+  "asus.strix_estimate": "Poziom baterii jest oszacowany na podstawie napięcia.",
+  "asus.cetra_rgb": "Klasyczna Cetra RGB nie zwraca ustawień. Początkowe wartości są przykładowe.",
+  "asus.delta_s": "16 diod w trybie na żywo. Zamknij Armoury Crate i G-Helper przed włączeniem.",
   "asus.summary": "Sprzęt ASUS, ROG i TUF Gaming: ustawienia i podświetlenie.",
   "asus.lift_off.low": "Niska",
   "asus.lift_off.high": "Wyższa",

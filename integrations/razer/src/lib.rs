@@ -2,6 +2,17 @@
 mod catalog;
 mod detect;
 mod settings;
+mod switchblade;
+pub use switchblade::{screens_start, screens_stop};
+
+pub fn chatmix_sources() -> Vec<(String, String)> {
+    settings::audio::modern::chatmix_sources()
+}
+
+/// Odczyt balansu sprzętowego, od gry (−100) do rozmowy (100).
+pub fn chatmix(instance: &str) -> Option<i16> {
+    settings::audio::modern::chatmix(instance)
+}
 
 use ngine_core::{
     adapters::{HardwareSnapshot, UsbInstance},
@@ -87,14 +98,17 @@ pub fn usb_models() -> impl Iterator<Item = ngine_ui::catalogue::UsbModel> {
 
     catalog::MODELS
         .iter()
-        .filter(|m| m.shared_rgb || settings::exist_for(m.pid))
+        .filter(|m| m.shared_rgb || settings::live::supports(m.pid) || settings::exist_for(m.pid))
         .map(|m| UsbModel::new(catalog::VID, m.pid))
 }
 
 /// Modele do listy w `checked.md`.
 pub fn catalogue() -> Vec<Listed> {
     let listed = |model: &catalog::Model| {
-        let supported = model.shared_rgb || settings::exist_for(model.pid);
+        let supported = model.shared_rgb
+            || settings::live::supports(model.pid)
+            || (cfg!(windows) && switchblade::supports(model.pid))
+            || settings::exist_for(model.pid);
         Listed::unchecked(model.kind, format!("Razer {}", model.name), supported)
     };
     catalog::MODELS.iter().map(listed).collect()
@@ -102,11 +116,13 @@ pub fn catalogue() -> Vec<Listed> {
 
 fn device(usb: &UsbInstance) -> Option<DetectedDevice> {
     let model = detect::model(usb)?;
+    switchblade::register(usb, model.name);
+    settings::live::register(usb);
     Some(DetectedDevice {
         kind: model.kind,
         name: format!("Razer {}", model.name),
         instance: Some(usb.id.clone()),
-        shared_rgb: model.shared_rgb,
+        shared_rgb: model.shared_rgb || settings::live::supports(model.pid),
     })
 }
 
@@ -121,15 +137,24 @@ fn read() -> Result<Vec<Reading>, &'static str> {
         .iter()
         .filter_map(|usb| {
             let found = device(usb)?;
-            let support = if found.shared_rgb {
+            let support = if cfg!(windows) && switchblade::supports(usb.pid) {
+                "ScreenNGine · WinUSB MI_03"
+            } else if settings::live::supports(usb.pid) {
+                t!("razer.direct")
+            } else if found.shared_rgb {
                 t!("razer.openrgb")
+            } else if settings::exist_for(usb.pid) {
+                t!("razer.native")
             } else {
-                t!("razer.usb_only")
+                t!("razer.unknown")
             };
+            let ports = settings::live::probe(usb)
+                .map(|[a, b, c]| format!(" · ARGB {a}/{b}/{c}"))
+                .unwrap_or_default();
             Some(Reading {
                 kind: found.kind,
                 name: found.name,
-                detail: format!("USB {:04X}:{:04X} · {support}", usb.vid, usb.pid),
+                detail: format!("USB {:04X}:{:04X} · {support}{ports}", usb.vid, usb.pid),
                 instance: found.instance,
             })
         })

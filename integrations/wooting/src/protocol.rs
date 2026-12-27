@@ -7,6 +7,8 @@ use ngine_core::{config::Rgb, device::Error};
 
 use crate::models::{COLUMNS, ROWS};
 
+mod v1;
+
 /// Rozmowa z klawiaturą. Testy podstawiają klawiaturę w pamięci.
 pub trait Port {
     fn wire(&self) -> Wire;
@@ -22,6 +24,9 @@ pub trait Port {
 /// Kształt raportów. Wynika ze strony HID i długości podanej przez Windows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Wire {
+    Legacy {
+        full: bool,
+    },
     Plain {
         /// Te modele biorą kolory w czterech raportach po 64 bajty.
         small: bool,
@@ -33,6 +38,9 @@ pub enum Wire {
 /// roboczej albo tylko czytają.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Command {
+    V1Active = 5,
+    V1LoadColours = 7,
+    V1Digital = 12,
     ProfileCount = 9,
     ActiveProfile = 11,
     ActivateProfile = 23,
@@ -53,7 +61,7 @@ const SETTLING: Duration = Duration::from_millis(100);
 impl Wire {
     fn magic(self) -> u8 {
         match self {
-            Self::Plain { .. } => 0xd0,
+            Self::Legacy { .. } | Self::Plain { .. } => 0xd0,
             Self::Numbered => 0xd1,
         }
     }
@@ -62,7 +70,7 @@ impl Wire {
     fn payload(self, report: &[u8], command: Command) -> Option<Result<&[u8], Error>> {
         const REFUSED: u8 = 0x66;
         let start = match self {
-            Self::Plain { .. } => report,
+            Self::Legacy { .. } | Self::Plain { .. } => report,
             Self::Numbered => report.get(1..)?,
         };
         let (head, rest) = start.split_first_chunk::<4>()?;
@@ -73,6 +81,12 @@ impl Wire {
             return Some(Err(Error::UnexpectedReply));
         }
         let (length, data) = match (self, rest) {
+            (Self::Legacy { .. }, _) if report.len() == 128 => {
+                if head[3] != 0x88 || v1::crc(&report[..126]).to_le_bytes() != report[126..] {
+                    return Some(Err(Error::UnexpectedReply));
+                }
+                return Some(Ok(&report[4..126]));
+            }
             (Self::Plain { .. }, [length, data @ ..]) => (u16::from(*length), data),
             (Self::Numbered, [low, high, data @ ..]) => (u16::from_le_bytes([*low, *high]), data),
             _ => return None,
@@ -85,6 +99,22 @@ impl Wire {
 /// Wysyła polecenie i czeka na jego odpowiedź. Klawiatura wtrąca czasem własne
 /// powiadomienia, na przykład o zmianie profilu.
 pub fn ask(port: &mut dyn Port, command: Command, slot: u8) -> Result<Vec<u8>, Error> {
+    let allowed = match port.wire() {
+        Wire::Legacy { .. } => match command {
+            Command::V1Active | Command::V1Digital | Command::Begin | Command::ResetColours => {
+                slot == 0
+            }
+            Command::V1LoadColours | Command::ActivateProfile => slot < 4,
+            _ => false,
+        },
+        _ => !matches!(
+            command,
+            Command::V1Active | Command::V1Digital | Command::V1LoadColours
+        ),
+    };
+    if !allowed {
+        return Err(Error::Unavailable);
+    }
     // Zaległe raporty należą do wcześniejszych poleceń.
     const MOST_WAITING: usize = 64;
     for _ in 0..MOST_WAITING {
@@ -114,14 +144,15 @@ pub fn send_colours(port: &mut dyn Port, grid: &[Rgb; ROWS * COLUMNS]) -> Result
     /// Raport z tym numerem jest najkrótszym, w którym mieszczą się kolory.
     const NUMBERED: u8 = 5;
     let wire = port.wire();
-    let mut data = vec![wire.magic(), MARK, RAW_COLOURS];
-    data.extend(grid.iter().flat_map(|colour| packed(*colour).to_le_bytes()));
-    data.resize(ROOM, 0);
     let (number, size) = match wire {
+        Wire::Legacy { full } => return v1::send(port, grid, full),
         Wire::Plain { small: true } => (0, SMALL),
         Wire::Plain { small: false } => (0, ROOM),
         Wire::Numbered => (NUMBERED, ROOM),
     };
+    let mut data = vec![wire.magic(), MARK, RAW_COLOURS];
+    data.extend(grid.iter().flat_map(|colour| packed(*colour).to_le_bytes()));
+    data.resize(ROOM, 0);
     data.chunks(size)
         .try_for_each(|part| port.colours(&[&[number], part].concat()))
 }
@@ -136,6 +167,7 @@ fn packed(Rgb(red, green, blue): Rgb) -> u16 {
 pub fn profiles(port: &mut dyn Port) -> Result<Option<(u8, u8)>, Error> {
     const MOST: u8 = 8;
     let count = match port.wire() {
+        Wire::Legacy { .. } => 4,
         Wire::Plain { .. } => match ask(port, Command::ProfileCount, 0) {
             Ok(data) => data.first().copied().unwrap_or_default(),
             Err(Error::UnexpectedReply) => return Ok(None),
@@ -159,13 +191,38 @@ pub fn profiles(port: &mut dyn Port) -> Result<Option<(u8, u8)>, Error> {
 }
 
 fn active(port: &mut dyn Port) -> Result<u8, Error> {
-    let data = ask(port, Command::ActiveProfile, 0)?;
+    let command = if matches!(port.wire(), Wire::Legacy { .. }) {
+        Command::V1Active
+    } else {
+        Command::ActiveProfile
+    };
+    let data = ask(port, command, 0)?;
     data.first().copied().ok_or(Error::UnexpectedReply)
 }
 
 /// Zmienia profil tylko do odłączenia zasilania. `is_live`: światłami steruje
 /// teraz program, więc nie wracamy do kolorów klawiatury.
 pub fn activate(port: &mut dyn Port, profile: u8, is_live: bool) -> Result<(), Error> {
+    if matches!(port.wire(), Wire::Legacy { .. }) {
+        if profile >= 4 {
+            return Err(Error::EmptyProfile);
+        }
+        if is_live {
+            ask(port, Command::ResetColours, 0)?;
+        }
+        let changed = ask(port, Command::ActivateProfile, profile)
+            .and_then(|_| ask(port, Command::V1LoadColours, profile));
+        if is_live {
+            ask(port, Command::Begin, 0)?;
+        }
+        changed?;
+        port.pause(SETTLING);
+        return if active(port)? == profile {
+            Ok(())
+        } else {
+            Err(Error::NotConfirmed)
+        };
+    }
     ask(port, Command::Begin, 0)?;
     ask(port, Command::ActivateProfile, profile)?;
     port.pause(SETTLING);
@@ -240,7 +297,8 @@ pub mod tests {
                     vec![0; 4]
                 }
                 9 => vec![4],
-                11 => vec![state.active, 0],
+                5 | 11 => vec![state.active, 0],
+                12 => vec![55],
                 23 => {
                     state.active = slot;
                     vec![]
@@ -253,9 +311,23 @@ pub mod tests {
                 true => vec![1, 0xd1, 0xda, command, status, length, 0],
                 false => vec![0xd0, 0xda, command, status, length],
             };
+            if matches!(state.wire, Wire::Legacy { .. }) {
+                reply.truncate(4);
+            }
             reply.extend(data);
             // Resztę bufora dopełniają zera, a przed odpowiedzią bywa wtręt.
-            reply.resize(33, 0);
+            reply.resize(
+                if matches!(state.wire, Wire::Legacy { .. }) {
+                    128
+                } else {
+                    33
+                },
+                0,
+            );
+            if matches!(state.wire, Wire::Legacy { .. }) {
+                let sum = v1::crc(&reply[..126]);
+                reply[126..].copy_from_slice(&sum.to_le_bytes());
+            }
             let mut notice = reply.clone();
             notice[if is_numbered { 3 } else { 2 }] = 99;
             state.waiting.extend([notice, reply]);
@@ -283,6 +355,9 @@ pub mod tests {
     fn nothing_that_saves_resets_or_updates_can_be_sent() {
         use Command::*;
         let allowed = [
+            V1Active,
+            V1Digital,
+            V1LoadColours,
             ProfileCount,
             ActiveProfile,
             ActivateProfile,

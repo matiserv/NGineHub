@@ -17,6 +17,8 @@ EndoNGine communicates with Endorfy keyboards and mice, formerly SPC Gear, witho
 
 ## Battery only
 
+VIRO Wireless `3738:0072` uses the Airoha RACE battery report on FF13:01. Only this known collection and report shape are accepted. See [the variant table](coverage-extra.md) for decoding and test limits.
+
 LIV Plus Wireless `3299:00A6` and `3738:00AE`, LIV Wireless `3738:00B0`–`00B2`, and LIX Plus Wireless `3299:006A`, `006C`, `006E`, `0074`, `5406`. These are Compx electronics, but no one has tested the memory layout of these mice. The numbers `006E` and `0074` are described only as Endorfy mice, so the panel names them as such.
 
 ## EVision keyboards
@@ -58,7 +60,7 @@ OpenRGB supports Omnis, and its variant also supports GK650K. Do not include the
 | Omnis `3299:0026`, `002D`, Thock TKL `0041`, `0070`, GK650K Omnis `4E9C`, GK630K `4E5A` | USB ID is known, but the protocol is unconfirmed |
 | Thock V2 `3738:00CB` | a report identifies a different chipset, SONiX |
 | LIV wired `3738:00B3`, `00B4` | settings cannot be read, and every write overwrites buttons |
-| VIRO Wireless `3738:0072`, `00EE`, `00F0` | sources provide two different battery queries, and none have been tested on headsets |
+| VIRO Wireless `3738:00EE`, `00F0` | neither receiver has a confirmed RACE collection and command pairing |
 | VIRO Infra `3738:00A9` | manufacturer program commands are unknown |
 
 ## Open questions

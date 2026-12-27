@@ -1,6 +1,6 @@
 //! OpenRGB uruchomiony przez użytkownika, np. jako usługa systemowa. Dwa takie
 //! programy naraz walczyłyby o te same diody i magistralę SMBus, dlatego
-//! korzystamy z jego serwera SDK zamiast uruchamiać własny.
+//! wstrzymujemy własne sesje i nie łączymy się z obcym serwerem SDK.
 use std::io;
 use std::mem::size_of_val;
 use std::net::Ipv4Addr;

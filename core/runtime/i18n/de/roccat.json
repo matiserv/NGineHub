@@ -1,3 +1,9 @@
 {
-  "roccat.summary": "Mäuse, Tastaturen, Mauspads und Headsets von ROCCAT und Turtle Beach."
+  "roccat.ryos_mono": "Fünf interne Profile. Die Einzeltastenbeleuchtung ist einfarbig. Beim Beenden wird der Beleuchtungsmodus der Tastatur wiederhergestellt.",
+  "roccat.summary": "Mäuse, Tastaturen, Mauspads, Headsets und Mikrofone von ROCCAT und Turtle Beach.",
+  "roccat.enabled": "Ein",
+  "roccat.xp_receiver": "Das Profil ist über den Empfänger schreibgeschützt. Zum Speichern die Maus per Kabel anschließen.",
+  "roccat.xp_cable": "Änderungen werden im aktiven Mausprofil gespeichert. Das Kabel erst nach der Bestätigung trennen.",
+  "roccat.burst": "Beim Beenden fordert die App den Hardwaremodus an. Die Rückkehr zum vorherigen Effekt muss am Gerät getestet werden.",
+  "roccat.off_on_release": "Die App schaltet beim Beenden die LEDs aus. Der vorherige Effekt lässt sich nicht wiederherstellen."
 }

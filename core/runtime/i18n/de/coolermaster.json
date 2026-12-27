@@ -1,4 +1,7 @@
 {
+  "coolermaster.mk850": "Live-Beleuchtung über HID außer Num Lock. Schließe MasterPlus+ und SignalRGB.",
+  "coolermaster.sk620": "USB-Beleuchtung für Tasten und Rand. Schließe MasterPlus+ und SignalRGB.",
+  "coolermaster.ck": "Live-Beleuchtung über USB-HID. Beim Beenden gehen die LEDs aus. Wähle einen Effekt auf der Tastatur, um die Beleuchtung wiederherzustellen.",
   "coolermaster.summary": "Tastaturen, Mäuse, Mauspads und Lichtcontroller von Cooler Master.",
   "coolermaster.effect.reload": "Nachladen",
   "coolermaster.effect.recoil": "Rückstoß",

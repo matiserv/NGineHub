@@ -21,6 +21,7 @@ pub enum Driver {
     LivPlus,
     /// Mysz Compx o nieznanym układzie pamięci.
     MouseBattery(Transport),
+    ViroBattery,
     RecognisedOnly(DeviceKind),
 }
 
@@ -43,6 +44,7 @@ impl Model {
         match self.driver {
             Driver::Evision(..) => DeviceKind::Keyboard,
             Driver::LivPlus | Driver::MouseBattery(_) => DeviceKind::Mouse,
+            Driver::ViroBattery => DeviceKind::Headset,
             Driver::RecognisedOnly(kind) => kind,
         }
     }
@@ -150,7 +152,7 @@ pub static MODELS: &[Model] = &[
     endorfy(0x00cb, "Endorfy Thock V2", Cable, KEYBOARD),
     endorfy(0x00b3, "Endorfy LIV", Cable, MOUSE),
     endorfy(0x00b4, "Endorfy LIV", Cable, MOUSE),
-    endorfy(0x0072, "Endorfy VIRO Wireless", Receiver, HEADSET),
+    endorfy(0x0072, "Endorfy VIRO Wireless", Receiver, Driver::ViroBattery),
     endorfy(0x00ee, "Endorfy VIRO Wireless", Receiver, HEADSET),
     endorfy(0x00f0, "Endorfy VIRO Wireless", Receiver, HEADSET),
     endorfy(0x00a9, "Endorfy VIRO Infra", Receiver, HEADSET),

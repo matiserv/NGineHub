@@ -24,6 +24,8 @@ pub fn matches(controller: &Controller) -> bool {
     controller.vendor.trim() == "MSI"
         && !controller.name.trim().is_empty()
         && controller.kind != STRIP
+        && !(position(controller) == Element::Motherboard
+            && ngine_core::openrgb::msi_motherboards().any(|name| controller.name.contains(name)))
 }
 
 pub fn position(controller: &Controller) -> Element {
@@ -99,6 +101,13 @@ fn part(kind: DeviceKind, model: &str, shared_rgb: bool) -> DetectedDevice {
 fn motherboard(board: (&str, &str), usb: &[UsbInstance]) -> Option<DetectedDevice> {
     let maker = board.0.to_ascii_lowercase();
     (maker == "msi" || maker.starts_with("micro-star")).then(|| {
+        if let Some(unit) = ngine_core::openrgb::msi_761(board, usb) {
+            ngine_ui::hardware::register_direct(&unit.id, super::native::open);
+            ngine_core::lights::argb::register(&unit.id, super::native::ports());
+            let mut found = part(DeviceKind::Motherboard, board.1, true);
+            found.instance = Some(unit.id.clone());
+            return found;
+        }
         part(
             DeviceKind::Motherboard,
             board.1,

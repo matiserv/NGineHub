@@ -78,11 +78,14 @@ fn serve(
     };
     let mut state = NovaState {
         model,
+        instance: instance.clone(),
         connected: nova::is_wired(model),
         ..Default::default()
     };
     let mut refresh_at = Instant::now();
     let mut drawing = false;
+    let _oled = crate::display::mount(model, instance.as_deref());
+    let _extra = super::extra_oled::follow(steelngine_core::oled::STATION, instance.as_deref());
     let mut handover = Handover::new(Instant::now());
     emit(Event::State(Some(Box::new(state.clone()))));
 
@@ -166,7 +169,7 @@ fn serve(
 const PART: usize = 64;
 
 /// Obraz idzie w dwóch połowach, kolumnami, najmłodszy bit u góry.
-fn frame(bitmap: &Bitmap) -> Vec<Vec<u8>> {
+pub(super) fn frame(bitmap: &Bitmap) -> Vec<Vec<u8>> {
     let (width, height) = (bitmap.width(), bitmap.height());
     (0..width)
         .step_by(PART)

@@ -1,5 +1,6 @@
 {
-  "genesis.summary": "Myszy i klawiatury Genesis: ustawienia z zapisem w urządzeniu. Zestawy słuchawkowe i mikrofony program tylko rozpoznaje.",
+  "genesis.thor230": "Najpierw wybierz tryb statyczny w programie Genesis i zamknij OemDrv. NGineHub zmienia kolory klawiszy tylko w pamięci RAM. Po zakończeniu diody gasną.",
+  "genesis.summary": "Ustawienia myszy i klawiatur Genesis, kolory klawiszy na żywo w Thor 230 oraz wykrywanie słuchawek i mikrofonów USB.",
   "genesis.colour.red": "Czerwony",
   "genesis.colour.green": "Zielony",
   "genesis.colour.blue": "Niebieski",

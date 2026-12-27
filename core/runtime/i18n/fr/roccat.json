@@ -1,3 +1,9 @@
 {
-  "roccat.summary": "Souris, claviers, tapis et casques ROCCAT et Turtle Beach."
+  "roccat.ryos_mono": "Cinq profils internes. L’éclairage des touches est monochrome. L’arrêt de l’effet rétablit le mode du clavier.",
+  "roccat.summary": "Souris, claviers, tapis, casques et microphones ROCCAT et Turtle Beach.",
+  "roccat.enabled": "Activé",
+  "roccat.xp_receiver": "Le profil est en lecture seule via le récepteur. Branchez la souris par câble pour enregistrer les réglages.",
+  "roccat.xp_cable": "Les changements sont enregistrés dans le profil actif de la souris. Attendez la confirmation avant de retirer le câble.",
+  "roccat.burst": "À l’arrêt, l’application demande le mode matériel. Le retour à l’effet précédent reste à vérifier sur l’appareil.",
+  "roccat.off_on_release": "À l’arrêt du contrôle, l’application éteint les LED. L’effet précédent ne peut pas être restauré."
 }

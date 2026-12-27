@@ -12,8 +12,29 @@ pub const MAX_LINE: usize = 512;
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
     Get {},
-    Set { balance: i16 },
-    Step { delta: i16 },
+    /// The local input adapter checks the current destination before following a
+    /// headset. Keep the v1 get/set/step/center replies byte-compatible.
+    Route {},
+    /// Commit a temporary slider adjustment only while the original balance is current.
+    Guarded {
+        expected: i16,
+        balance: i16,
+    },
+    Restore {
+        expected: i16,
+        value: i16,
+    },
+    Follow {
+        route: u64,
+        relative: bool,
+        value: i16,
+    },
+    Set {
+        balance: i16,
+    },
+    Step {
+        delta: i16,
+    },
     Center {},
 }
 
@@ -53,12 +74,22 @@ pub struct Reply {
     pub ok: bool,
     pub state: Option<State>,
     pub error: Option<Error>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route: Option<u64>,
+}
+
+/// Opaque equality key, never used to open an endpoint or to authenticate a caller.
+pub fn route_key(id: &str) -> u64 {
+    id.bytes().fold(0xcbf29ce484222325u64, |a, b| {
+        (a ^ u64::from(b)).wrapping_mul(0x100000001b3)
+    })
 }
 
 impl Reply {
     pub fn success(state: State) -> Self {
         Self {
             version: VERSION,
+            route: None,
             ok: true,
             state: Some(state),
             error: None,
@@ -68,6 +99,7 @@ impl Reply {
     pub fn fail(error: Error, state: Option<State>) -> Self {
         Self {
             version: VERSION,
+            route: None,
             ok: false,
             state,
             error: Some(error),

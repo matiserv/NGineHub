@@ -6,6 +6,11 @@ mod driver;
 mod effects;
 pub(crate) mod migration;
 mod notice;
+mod ownership;
+#[cfg(windows)]
+pub(crate) use ownership::claimed;
+pub use ownership::register_direct;
+pub(crate) use ownership::{direct_allowed, native, open_native, scan_routes, sdk_allowed};
 
 use crate::{
     DetectedDevice, DeviceKind, Integration, Inventory,
@@ -77,6 +82,12 @@ impl Hardware {
             return None;
         }
         let instance = (self.instance)(&device).filter(|id| !id.trim().is_empty());
+        if instance
+            .as_deref()
+            .is_some_and(|id| !sdk_allowed(id, self.family))
+        {
+            return None;
+        }
         let part = (self.position)(&device);
         if instance.is_none() && self.family.has_usb() && !is_built_in(part) {
             return None;
@@ -142,13 +153,42 @@ fn zone_list(
 }
 
 pub(crate) fn zones(entry: &Integration, device: &Device, cx: &App) -> Arc<[LedZone]> {
+    if let Some(ports) = lights::argb::ports(&device.instance) {
+        let lengths = lights::argb::lengths(&device.instance, &ports);
+        let count = device
+            .lights
+            .as_ref()
+            .map(|lights| lights.shape.spots().len());
+        if count == Some(lengths.iter().sum()) {
+            return physical_zones(&ports, &lengths);
+        }
+    }
     target(entry, device, cx)
         .map(|t| t.zones)
         .unwrap_or_default()
 }
 
+fn physical_zones(ports: &[lights::argb::Port], lengths: &[usize]) -> Arc<[LedZone]> {
+    let mut start = 0;
+    let zones = ports
+        .iter()
+        .zip(lengths)
+        .map(|(port, &count)| {
+            let zone = LedZone {
+                name: port.label.clone(),
+                start,
+                count,
+            };
+            start += count;
+            zone
+        })
+        .collect();
+    zone_list(zones, None)
+}
+
 pub(crate) fn target(entry: &Integration, device: &Device, cx: &App) -> Option<Identified> {
     if let Some(crate::RgbSupport::Controller(hardware)) = entry.rgb
+        && sdk_allowed(&device.instance, hardware.family)
         && let Some(services) = cx.try_global::<Services>()
         && let Some(roster) = services.sessions.roster(hardware.family)
     {
@@ -426,7 +466,16 @@ fn assemble(
     connect: impl Fn(&Identified) -> Option<Arc<dyn Connection>>,
 ) -> Vec<Device> {
     let mut own = std::mem::take(&mut sources.own);
-    let mut left: Vec<_> = sources.devices.iter().collect();
+    let mut left: Vec<_> = sources
+        .devices
+        .iter()
+        .filter(|target| {
+            target
+                .instance
+                .as_deref()
+                .is_none_or(|id| sdk_allowed(id, target.family))
+        })
+        .collect();
     let mut list = Vec::new();
     let lit = |device: &mut Device, target: &Identified| {
         device.lights = target.paintable.then(|| target.shape.clone().into());
@@ -471,14 +520,17 @@ fn assemble(
             // Znany egzemplarz USB można ustawić, zanim OpenRGB poda diody.
             // Program zastosuje wygląd zaraz po połączeniu.
             let waiting = report.instance.is_some() && !sources.link.connected();
-            if report.shared_rgb && waiting && device.lights.is_none() {
+            if report.shared_rgb && waiting && device.lights.is_none() && !native(&device.instance)
+            {
                 device.lights = Some(Lights::from(Shape::line(part, 8)));
             }
             let reason = match device.lights {
                 Some(_) => "",
                 None => sources.missing_lights(report),
             };
-            device.note = joined(note, reason);
+            if !native(&device.instance) {
+                device.note = joined(note, reason);
+            }
         }
         list.push(device);
     }

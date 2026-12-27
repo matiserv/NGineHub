@@ -22,6 +22,7 @@ pub mod nova;
 pub use ngine_core::oled;
 mod onboard_eq;
 pub mod packet;
+pub mod screens;
 pub mod settings;
 pub mod switches;
 
@@ -44,6 +45,13 @@ pub struct ConnectedMouse {
     pub battery: Option<(u8, bool)>,
 }
 
+/// Czas próbki dotyczy odpowiedzi sprzętu. Odczyt stanu z IPC go nie odnawia.
+pub fn battery_fresh(sample: Option<std::time::SystemTime>) -> bool {
+    sample
+        .and_then(|time| time.elapsed().ok())
+        .is_some_and(|age| age <= std::time::Duration::from_secs(75))
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct State {
     pub outputs: Vec<Device>,
@@ -55,6 +63,8 @@ pub struct State {
     pub mouse: Option<u16>,
     #[serde(default)]
     pub mice: Vec<ConnectedMouse>,
+    #[serde(default)]
+    pub mouse_samples: std::collections::BTreeMap<u64, std::time::SystemTime>,
     pub keyboard: Option<u16>,
     pub lamp: Option<u16>,
     /// Egzemplarze USB, od których zależą zapisane światła.

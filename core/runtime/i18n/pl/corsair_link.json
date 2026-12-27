@@ -1,0 +1,23 @@
+{
+  "corsair.link.hub": "Włącz efekt lub odczytaj układ w zakładce LINK. Sterowanie RGB wymaga trybu programu. NGineHub nie wysyła ustawień pompy ani wentylatorów.",
+  "corsair.link.lcd": "Włączony układ ScreenNGine ma pierwszeństwo przed treścią LINK. W pozostałych przypadkach wybierz efekt RGB dla LCD i treść na karcie LINK. Efekt urządzenia przywraca ekran pompy.",
+  "corsair.link.probe": "Odczytaj układ",
+  "corsair.link.probing": "Odczytywanie…",
+  "corsair.link.probe_hint": "Odczyt na chwilę przełącza hub w tryb programu. Przy aktywnym RGB pokazujemy bieżący układ. Po przepięciu modułów wyłącz efekt i ponów odczyt.",
+  "corsair.link.summary": "Firmware {} · {} LED · {}% jasności maks.",
+  "corsair.link.unknown": "Nieznany moduł LINK {:02X}/{:02X} na pozycji {}. Wstrzymano RGB, aby kolory nie przesunęły się na kolejne urządzenia.",
+  "corsair.link.empty": "Brak obsługiwanych modułów RGB.",
+  "corsair.link.conflict": "Zamknij iCUE i inne programy obsługujące ten kontroler.",
+  "corsair.link.port": "Port {} · #{} · {}",
+  "corsair.link.hidden": "Cztery diody AIO zasłonięte przez LCD pozostają zgaszone.",
+  "corsair.link.rgb": "Efekt RGB",
+  "corsair.link.clock": "Zegar",
+  "corsair.link.photo": "Zdjęcie",
+  "corsair.link.file": "Wybierz zdjęcie",
+  "corsair.link.image_hint": "JPEG, PNG, BMP lub pierwsza klatka GIF. Obraz przycinamy centralnie do 480 × 480. Program zapisuje lokalną kopię na potrzeby ekranu.",
+  "corsair.link.image_error": "Nie udało się odczytać obrazu. Maksymalnie 16 MiB i 4096 × 4096 pikseli.",
+  "corsair.link.save_error": "Nie udało się zapisać ustawień ekranu.",
+  "corsair.link.rotation": "Obrót",
+  "corsair.link.brightness": "Jasność obrazu",
+  "corsair.link.remove": "Usuń zdjęcie"
+}

@@ -79,7 +79,38 @@ pub fn catalogue() -> Vec<Listed> {
 
 /// Nieczytelny plik opisuje strona, a wykrywanie widzi wtedy brak lamp.
 fn added() -> Vec<Light> {
-    config::load().unwrap_or_default().lights
+    outputs().unwrap_or_default().lights
+}
+
+// E1.31 has no discovery for strip lengths. Treat the network configuration
+// as its default and keep the universe/channel/priority checks on every open.
+fn outputs() -> std::io::Result<Config> {
+    use ngine_core::lights::argb::{self, Port};
+    let mut config = config::load()?;
+    for light in &mut config.lights {
+        let n = light.shape().spots().len();
+        let port = if let Kind::E131(setup) = &mut light.kind {
+            let max = (usize::from(63999 - setup.universe) * 170
+                + (513 - usize::from(setup.channel)) / 3)
+                .min(e131::MOST_LEDS as usize);
+            let port = Port::new("output/stream", "E1.31", n, 1, max);
+            let size = argb::lengths(&light.id, std::slice::from_ref(&port))[0];
+            setup.leds = size as u32;
+            setup.check().map_err(|_| std::io::ErrorKind::InvalidData)?;
+            port
+        } else {
+            let label = match &light.kind {
+                Kind::Wled { .. } => "WLED",
+                Kind::Govee { .. } => "Govee",
+                Kind::Nanoleaf { .. } => "Nanoleaf",
+                Kind::Hue { .. } => "Hue",
+                Kind::E131(_) => unreachable!(),
+            };
+            Port::new("output/stream", label, n, n, n)
+        };
+        argb::register(&light.id, vec![port]);
+    }
+    Ok(config)
 }
 
 fn connected() -> Vec<Device> {
@@ -151,7 +182,7 @@ fn failed(error: io::Error) -> Error {
 }
 
 fn open_lights(instance: &str) -> Option<DirectLights> {
-    let config = config::load().ok()?;
+    let config = outputs().ok()?;
     let light = config.light(instance)?;
     if config.conflict(light) {
         return None;
@@ -162,6 +193,17 @@ fn open_lights(instance: &str) -> Option<DirectLights> {
             trouble::set(instance, opened.as_ref().err().map(Trouble::of_bridge));
             let (shape, output) = opened.ok()?;
             remember(instance, &shape);
+            let n = shape.spots().len();
+            ngine_core::lights::argb::register(
+                instance,
+                vec![ngine_core::lights::argb::Port::new(
+                    "output/stream",
+                    "Hue",
+                    n,
+                    n,
+                    n,
+                )],
+            );
             (shape, output)
         }
         _ => (light.shape(), Box::new(open_live(light))),
@@ -212,7 +254,7 @@ fn open_live(light: &Light) -> Live {
     let expected = opened.clone();
     let mut revision = config::revision();
     let connect = Box::new(move || {
-        let config = config::load().map_err(failed)?;
+        let config = outputs().map_err(failed)?;
         let current = config.light(&id).ok_or(Error::Unavailable)?;
         if current.kind != expected || config.conflict(current) {
             return Err(Error::Unavailable);
@@ -228,7 +270,7 @@ fn open_live(light: &Light) -> Live {
         if now == revision {
             return false;
         }
-        let Ok(config) = config::load() else {
+        let Ok(config) = outputs() else {
             return true;
         };
         revision = now;

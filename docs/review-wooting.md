@@ -19,11 +19,10 @@ The game controller mode changes the last digit of the number to 1 or 2. The app
 
 Actuation point and Rapid Trigger have read commands `49` and `54`, but their data layout depends on the firmware version, and no one has described it. Writing would change the keyboard's memory, so the panel directs you to Wootility for these settings.
 
-## Detection only
+## Firmware 1.x
 
-| Model | Reason |
-| --- | --- |
-| One `03EB:FF01` and Two `03EB:FF02` | Firmware 1.x has a different color protocol. After updating in Wootility, the keyboard gets number `1100` or `1200` and full support |
+One `03EB:FF01` and Two `03EB:FF02` support live per-key color on usage page `1337`.
+The app sends four or five 128-byte reports plus a zero HID report number. Each report carries 96 PWM bytes and a little-endian CRC-16/XMODEM. The app restores the built-in effect on release. Four slots support selection with readback, and the digital actuation point is readable on a 0–255 scale. See [protocol sources and verification](keyboard-coverage.md).
 
 ## Protocol
 

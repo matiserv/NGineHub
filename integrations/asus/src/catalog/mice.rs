@@ -69,6 +69,7 @@ const FAST_RATES: Option<(u32, u32)> = Some((125, 4000));
 /// Myszy, które ASUS obsługuje na stronie Gear Link.
 const CURRENT: Mouse = Mouse {
     stages: 4,
+    four_slots: false,
     dpi: Some(full_dpi(50, 42_000)),
     active_stage_from: Some(1),
     adjustable_count: true,
@@ -121,6 +122,18 @@ const TWO_STAGES: Mouse = Mouse {
     light: Some(together(WHOLE, &WITHOUT_RAINBOW)),
     buttons: Buttons::Unknown,
     profiles: 1,
+    ..OLDER
+};
+
+static MD200: Mouse = Mouse {
+    stages: 2,
+    four_slots: true,
+    dpi: Some(dpi(50, 4200)),
+    rates: Some((125, 250)),
+    profiles: 4,
+    battery: Some(Battery::Level),
+    angle_snapping: false,
+    buttons: Buttons::Unknown,
     ..OLDER
 };
 
@@ -538,6 +551,9 @@ pub static MODELS: &[Model] = &[
         .interface(2)
         .openrgb(&[0x1898])
         .with(&TUF_M5),
+    model("ASUS Mouse MD200", &[], &[0x1a24])
+        .interface(2)
+        .with(&MD200),
     // Tylko rozpoznawane. Powody opisuje docs/review-asus.md.
     model(
         "ROG Gladius II Wireless / Strix Impact II GUNDAM",
@@ -548,5 +564,4 @@ pub static MODELS: &[Model] = &[
     model("ROG Spatha", &[0x181c], &[0x1824]).openrgb(&[0x181c, 0x1824]),
     model("ROG Strix Evolve", &[0x185b], &[]).openrgb(&[0x185b]),
     model("ROG GX860 Buzzard", &[0x1816], &[]),
-    model("ASUS Mouse MD200", &[], &[0x1a24]),
 ];

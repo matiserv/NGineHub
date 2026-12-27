@@ -1,4 +1,7 @@
 {
+  "coolermaster.mk850": "Live HID lighting except Num Lock. Close MasterPlus+ and SignalRGB.",
+  "coolermaster.sk620": "USB lighting for keys and edges. Close MasterPlus+ and SignalRGB.",
+  "coolermaster.ck": "Live HID lighting over USB. The LEDs turn off on exit. Select an effect on the keyboard to restore its lighting.",
   "coolermaster.summary": "Cooler Master keyboards, mice, mouse pads and lighting controllers.",
   "coolermaster.effect.reload": "Reload",
   "coolermaster.effect.recoil": "Recoil",

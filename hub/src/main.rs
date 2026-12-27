@@ -22,6 +22,29 @@ fn main() -> std::process::ExitCode {
         return ngine_ui::write_report(INTEGRATIONS);
     }
     // `--only wooting` otwiera samą markę. Tak robią programy z `launchers`.
+    #[cfg(windows)]
+    ngine_ui::mix_input::register(&[
+        ngine_ui::mix_input::Provider {
+            id: "hyperngine",
+            sources: hyperngine::chatmix_sources,
+            read: hyperngine::chatmix,
+        },
+        ngine_ui::mix_input::Provider {
+            id: "asus",
+            sources: asus::chatmix_sources,
+            read: asus::chatmix,
+        },
+        ngine_ui::mix_input::Provider {
+            id: "lifengine",
+            sources: lifengine::chatmix_sources,
+            read: lifengine::chatmix,
+        },
+        ngine_ui::mix_input::Provider {
+            id: "razer",
+            sources: razer::chatmix_sources,
+            read: razer::chatmix,
+        },
+    ]);
     let mut arguments = std::env::args().skip(1);
     if arguments.next().as_deref() == Some("--only") {
         let id = arguments.next().unwrap_or_default();
@@ -39,6 +62,13 @@ fn main() -> std::process::ExitCode {
             None => std::process::ExitCode::FAILURE,
         };
     }
+    #[cfg(windows)]
+    ngine_ui::screens::drivers(&[
+        (razer::screens_start, razer::screens_stop),
+        (steelngine::screens_start, steelngine::screens_stop),
+        (corsair::screens_start, corsair::screens_stop),
+        (lifengine::screens_start, lifengine::screens_stop),
+    ]);
     #[cfg(windows)]
     ngine_ui::macro_page::register(&[lifengine::MACROS, steelngine::MACROS]);
     #[cfg(windows)]

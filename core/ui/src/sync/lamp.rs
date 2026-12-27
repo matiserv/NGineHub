@@ -251,7 +251,13 @@ impl Lamp {
     /// Kiedy trzeba tu wrócić. Nieruchomy obraz nie ma terminu.
     fn next(&self, now: Instant) -> Option<Instant> {
         let next = self.pace.next().max(self.retry.next);
-        (self.stale || self.moving).then(|| next.unwrap_or(now))
+        if self.stale || self.moving {
+            return Some(next.unwrap_or(now));
+        }
+        if self.touched && self.yielded.is_none() {
+            return self.output.refresh_at().map(|t| t.max(next.unwrap_or(now)));
+        }
+        None
     }
 
     fn tune(&mut self, rate: Rate) {
@@ -294,7 +300,7 @@ impl Lamp {
             Some(frame) => order == self.order && self.shown.as_ref() == Some(frame),
             None => !self.touched && self.shown.is_none(),
         };
-        if unchanged {
+        if unchanged && (frame.is_none() || !self.output.refresh()) {
             self.spare = frame.unwrap_or_default();
             return Ok(Shown::Same);
         }
@@ -568,7 +574,10 @@ impl Painter {
             lamps.iter_mut().for_each(Lamp::resend);
         }
         for lamp in lamps.iter_mut() {
-            lamp.stale |= self.fresh;
+            lamp.stale |= self.fresh
+                || (lamp.touched
+                    && (lamp.output.refresh()
+                        || lamp.output.refresh_at().is_some_and(|t| t <= now)));
         }
         if !lamps.iter().any(|lamp| lamp.is_due(now)) {
             return self.painted(lamps, now, None);
@@ -670,7 +679,26 @@ impl Painter {
                 }
                 _ => false,
             };
+            let probe = lights::argb::testing(&lamp.key);
+            let probing = probe.as_ref().is_some_and(|id| {
+                lamp.outputs
+                    .ports
+                    .iter()
+                    .any(|p| &p.id == id && p.count > 0)
+            });
+            if probing {
+                lamp.moving = true;
+                if !is_lit {
+                    frame = Frame::default();
+                    frame
+                        .zones
+                        .resize(lamp.shape.spots().len(), ngine_core::config::Rgb(0, 0, 0));
+                }
+            }
+            let is_lit = is_lit || probing;
             if is_lit {
+                lamp.outputs
+                    .paint(&lamp.key, probe.as_deref(), &mut frame.zones);
                 lamp.outputs.mask(&outputs, &lamp.key, &mut frame.zones);
             }
             let frame = is_lit.then_some(frame);

@@ -41,6 +41,12 @@ pub struct Keyboard<F> {
 
 impl<F: Family> Keyboard<F> {
     fn talk<T>(&self, action: impl FnOnce(&mut dyn Port) -> Result<T, Error>) -> Result<T, Error> {
+        if (self.collection.vid, self.collection.pid) == (0x0416, 0xc345)
+            && ngine_core::openrgb::external_active()
+        {
+            ngine_core::trace::note("dark", "Witmod: external OpenRGB session");
+            return Err(Error::Unavailable);
+        }
         let _turn = turn();
         let device = self.collection.open(&self.instance)?;
         action(&mut HidPort(device))

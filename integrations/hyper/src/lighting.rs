@@ -180,10 +180,11 @@ fn run(target: hid::Target, mut scene: Scene, rx: Receiver<Scene>) {
         };
         scene = latest;
         let wanted = scene.awake && scene.active();
-        if wanted && device.is_none() {
+        let allowed = wanted && !ngine_core::openrgb::external_active();
+        if allowed && device.is_none() {
             device = target.open_lights();
         }
-        let opened = device.as_ref().filter(|_| wanted);
+        let opened = device.as_ref().filter(|_| allowed);
         let shown = opened.and_then(|device| {
             let Some(mut colors) = painter.colors(&scene) else {
                 return Some(HIDDEN);
@@ -194,7 +195,9 @@ fn run(target: hid::Target, mut scene: Scene, rx: Receiver<Scene>) {
             let _exclusive = target.exclusive();
             let _frame = ngine_core::trace::streaming();
             stream.show(&scene, start.elapsed(), &colors, |packet| {
-                target.alive() && hid::send(device, packet).is_ok()
+                target.alive()
+                    && !ngine_core::openrgb::external_active()
+                    && hid::send(device, packet).is_ok()
             })
         });
         if shown.is_none() {

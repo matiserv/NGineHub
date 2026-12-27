@@ -8,6 +8,8 @@ The API is off by default. Enable it under **Settings → Programs**. Keep the h
 - Access from other devices on your home network requires separate permission. Traffic is unencrypted. Enable this option only on a trusted network. The hub rejects remote addresses outside private networks.
 - Each program gets its own **read-only** or **read and control** key. The hub stores only a hash of the key. You can revoke access at any time.
 
+For temporary screen, ChatMix and lighting control or separate battery and game profile read permissions, use the [local session SDK](../sdk/hub-api/README.md). These grants require a separate key. Session operations are restricted to loopback even when HTTP network access is enabled.
+
 ## Pairing
 
 The program requests permission and displays a code. Check that the same code appears in the hub.

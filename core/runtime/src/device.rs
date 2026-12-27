@@ -153,6 +153,12 @@ pub enum Setting {
     MotionSync,
     /// Wygładzanie drgań przy wysokiej czułości.
     RippleControl,
+    SlamClick,
+    MotionJitter,
+    MaxSensorFps,
+    MultiClick,
+    ClickFilter(MouseButton),
+    PowerSaveMinutes,
     PollingRate,
     Debounce,
     ActuationPoint,
@@ -186,6 +192,15 @@ pub enum Setting {
     WheelMode,
     WheelAcceleration,
     SmartWheel,
+    FunctionRow,
+    ProfileLight(u8),
+    SmartDimming,
+    AutomaticPairing,
+    SwitchGaming,
+    LidLogo,
+    Haptics,
+    HapticsLevel,
+    SubwooferLevel,
     Volume,
     HighGain,
     Sidetone,
@@ -212,6 +227,8 @@ pub enum Setting {
     /// Środek pasma w hercach.
     EqualiserBand(u16),
     ScreenBrightness,
+    ScreenClock,
+    WasdBrightness,
     ScreenTimeout,
     MicrophoneLight,
     TransmitterLight,
@@ -240,7 +257,11 @@ impl Setting {
             | Self::LiftOff
             | Self::AngleSnapping
             | Self::MotionSync
-            | Self::RippleControl => Topic::Sensitivity,
+            | Self::RippleControl
+            | Self::MotionJitter
+            | Self::MaxSensorFps => Topic::Sensitivity,
+            Self::SlamClick | Self::MultiClick | Self::ClickFilter(_) => Topic::Buttons,
+            Self::PowerSaveMinutes => Topic::Power,
             Self::PollingRate
             | Self::Debounce
             | Self::ActuationPoint
@@ -251,8 +272,12 @@ impl Setting {
             | Self::BottomDeadZone
             | Self::StabilityMode
             | Self::AutoCalibration => Topic::Response,
-            Self::Effect
+            Self::ProfileLight(_)
+            | Self::LidLogo
+            | Self::SmartDimming
+            | Self::Effect
             | Self::Brightness
+            | Self::WasdBrightness
             | Self::IdleBrightness
             | Self::Speed
             | Self::Direction
@@ -268,12 +293,18 @@ impl Setting {
             | Self::SnapTap(_) => Topic::GameMode,
             Self::Key(_) => Topic::Keys,
             Self::FnKey(_) => Topic::FnKeys,
-            Self::Button(_)
+            Self::FunctionRow
+            | Self::AutomaticPairing
+            | Self::SwitchGaming
+            | Self::Button(_)
             | Self::ButtonModifiers(_)
             | Self::WheelMode
             | Self::WheelAcceleration
             | Self::SmartWheel => Topic::Buttons,
-            Self::Volume
+            Self::Haptics
+            | Self::HapticsLevel
+            | Self::SubwooferLevel
+            | Self::Volume
             | Self::HighGain
             | Self::Sidetone
             | Self::NoiseCancelling
@@ -296,7 +327,7 @@ impl Setting {
             | Self::VoicePrompts
             | Self::WearDetection => Topic::Sound,
             Self::EqualiserPreset | Self::EqualiserBand(_) => Topic::Equaliser,
-            Self::ScreenBrightness | Self::ScreenTimeout => Topic::Screen,
+            Self::ScreenBrightness | Self::ScreenTimeout | Self::ScreenClock => Topic::Screen,
             Self::MicrophoneLight
             | Self::TransmitterLight
             | Self::RadioMode
@@ -308,6 +339,12 @@ impl Setting {
 
     pub fn label(self) -> String {
         match self {
+            Self::SlamClick => t!("egg.slam").into(),
+            Self::MotionJitter => t!("egg.jitter").into(),
+            Self::MaxSensorFps => t!("egg.fps").into(),
+            Self::MultiClick => t!("egg.multi").into(),
+            Self::ClickFilter(button) => t!("egg.filter", button.label()),
+            Self::PowerSaveMinutes => t!("egg.power").into(),
             Self::ActiveDpiStage => t!("device.dpi_active").into(),
             Self::DpiStageCount => t!("device.dpi_count").into(),
             Self::DpiStage(number) => t!("device.dpi_stage", number),
@@ -349,6 +386,15 @@ impl Setting {
             Self::WheelMode => t!("device.wheel_mode").into(),
             Self::WheelAcceleration => t!("device.wheel_acceleration").into(),
             Self::SmartWheel => t!("device.smart_wheel").into(),
+            Self::FunctionRow => t!("razer.fn_row").into(),
+            Self::ProfileLight(number) => format!("{} {number}", t!("razer.profile_led")),
+            Self::SmartDimming => t!("razer.smart_dimming").into(),
+            Self::AutomaticPairing => t!("razer.auto_pairing").into(),
+            Self::SwitchGaming => t!("razer.switch_gaming").into(),
+            Self::LidLogo => t!("razer.lid").into(),
+            Self::Haptics => t!("razer.haptics").into(),
+            Self::HapticsLevel => t!("razer.haptics_level").into(),
+            Self::SubwooferLevel => t!("razer.subwoofer").into(),
             Self::Volume => t!("device.volume").into(),
             Self::HighGain => t!("device.high_gain").into(),
             Self::NoiseCancelling => t!("device.noise_cancelling").into(),
@@ -373,6 +419,8 @@ impl Setting {
             Self::WearDetection => t!("device.wear_detection").into(),
             Self::EqualiserPreset => t!("device.equaliser_preset").into(),
             Self::ScreenBrightness => t!("device.screen_brightness").into(),
+            Self::ScreenClock => t!("life.screen_clock").into(),
+            Self::WasdBrightness => t!("life.wasd").into(),
             Self::ScreenTimeout => t!("device.screen_timeout").into(),
             Self::MicrophoneLight => t!("device.microphone_light").into(),
             Self::TransmitterLight => t!("device.transmitter_light").into(),
@@ -624,6 +672,8 @@ pub struct Settings {
     pub battery_percent: Option<u8>,
     pub charging: Option<bool>,
     pub profiles: Option<Profiles>,
+    /// Odczyty informacyjne. Nie należą do kontrolek ani do historii zmian.
+    pub details: Vec<(String, String)>,
     /// Fizyczny bank, gdy numer na liście jest zmienny albo lista jest ukryta.
     pub physical_profile: Option<u16>,
     /// Wartości zapisane w pamięci, które program nadpisał tylko na czas sesji.
@@ -655,6 +705,7 @@ impl Settings {
             battery_percent: None,
             charging: None,
             profiles: None,
+            details: Vec::new(),
             physical_profile: None,
             persisted: Vec::new(),
             dpi_slots: Vec::new(),

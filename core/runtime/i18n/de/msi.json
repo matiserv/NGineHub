@@ -1,4 +1,5 @@
 {
+  "msi.761": "JARGB und JAF unter RGB-Kanäle einstellen. Null deaktiviert den Anschluss. Die Farben bleiben bis zum Neustart oder nächsten Effekt erhalten.",
   "msi.summary": "MSI-Mainboards, Grafikkarten und Zubehör mit Mystic Light.",
   "msi.effect.meteor": "Meteor",
   "msi.effect.double_meteor": "Doppelter Meteor",

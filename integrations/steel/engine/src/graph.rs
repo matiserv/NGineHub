@@ -115,6 +115,7 @@ fn direct(config: &Config, dial: (u8, u8)) -> Direct {
     Direct {
         game: level(&config.channels.game, dial.0),
         chat: level(&config.channels.chat, dial.1),
+        game_apps: config.channels.game_apps.clone(),
         chat_apps: config.channels.chat_apps.clone(),
         volumes: config.channels.volumes.clone(),
         duck: config
@@ -492,7 +493,17 @@ mod tests {
             direct(&config, dial).game.unwrap().gain,
             MixParams::new(&config, dial).game.gain,
         );
-        assert!(MixParams::new(&config, dial).game.gain > 0.0);
+        for (balance, expected) in [(-100, (1., 0.)), (0, (1., 1.)), (100, (0., 1.))] {
+            config.channels.balance = balance;
+            let position = config.chatmix((0, 100));
+            let cables = MixParams::new(&config, position);
+            let direct = direct(&config, position);
+            assert_eq!((cables.game.gain, cables.chat.gain), expected);
+            assert_eq!(
+                (direct.game.unwrap().gain, direct.chat.unwrap().gain),
+                expected
+            );
+        }
     }
 
     #[test]

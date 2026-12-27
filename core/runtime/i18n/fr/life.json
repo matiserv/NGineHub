@@ -1,4 +1,13 @@
 {
+  "life.screen_priority": "Une disposition ScreenNGine active a priorité sur l’horloge de session.",
+  "life.g19": "ScreenNGine nécessite une interface WinUSB existante pour le LCD. NGineHub n’installe aucun pilote.",
+  "life.g400s": "La G400s nécessite une interface WinUSB existante. Les DPI sont en écriture seule. Leur réglage rend à la souris la gestion des boutons DPI. NGineHub ne modifie aucun pilote.",
+  "life.screen_clock": "Horloge LCD pour cette session",
+  "life.wasd": "Luminosité WASD et flèches",
+  "life.gkeys": "Les touches G utilisent les affectations du moteur LogiNGine. Le clavier peut aussi envoyer ses raccourcis intégrés. Fermez LGS et G HUB.",
+  "life.live_dpi": "Le réglage DPI des deux axes reste actif jusqu’à la déconnexion ou au changement de profil ou de niveau DPI. Les profils enregistrés restent inchangés.",
+  "life.a50": "Seuls la batterie et le volume sont lus. Modifier l’égaliseur envoie les 10 bandes (Q = 1). Les autres valeurs initiales sont indicatives.",
+  "life.g930": "Le niveau de batterie est estimé. Le retour micro peut être réglé, mais sa valeur ne peut pas être lue.",
   "life.info.subtitle": "Réglages, éclairage, affectations et macros des appareils Logitech G",
   "life.buttons.default": "Normal",
   "life.buttons.shift": "Avec G-Shift",

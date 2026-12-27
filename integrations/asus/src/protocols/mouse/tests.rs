@@ -202,6 +202,34 @@ const HARPE_ACE: u16 = 0x1a92;
 const KERIS_II_ORIGIN: u16 = 0x1c0c;
 
 #[test]
+fn md200_has_two_levels_and_four_performance_slots() {
+    let mut fake = Fake::new(Mouse::default());
+    fake.memory.performance[8] = 1;
+    let settings = read(0x1a24, &mut fake).unwrap();
+    assert_eq!(settings.number(Setting::PollingRate), Some(250));
+    assert_eq!(settings.number(Setting::DpiStage(2)), Some(1600));
+    assert_eq!(settings.number(Setting::DpiStage(3)), None);
+    assert_eq!(settings.profiles.unwrap().count, 4);
+    assert_eq!(settings.battery_percent, Some(77));
+    assert_eq!(settings.number(Setting::SleepTime), None);
+    let changed = save(
+        0x1a24,
+        &mut fake,
+        &[
+            (Setting::PollingRate, Value::Number(125)),
+            (Setting::DpiStage(1), Value::Number(4200)),
+        ],
+    )
+    .unwrap();
+    assert_eq!(changed.number(Setting::DpiStage(1)), Some(4200));
+    assert_eq!(fake.memory.performance[8], 0);
+    assert_eq!(
+        fake.memory.performance[4..8],
+        Mouse::default().performance[4..8]
+    );
+}
+
+#[test]
 fn a_current_mouse_shows_everything_it_reports() {
     let settings = read(KERIS_II_ORIGIN, &mut Fake::new(Mouse::default())).unwrap();
     assert_eq!(settings.battery_percent, Some(77));

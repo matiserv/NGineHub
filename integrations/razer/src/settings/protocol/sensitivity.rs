@@ -216,7 +216,10 @@ impl Stages {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Polling {
     /// Nie ma bajtu pamięci, więc trwałość zapisu nie jest znana.
-    Standard { read: u8, write: u8 },
+    Standard {
+        read: u8,
+        write: u8,
+    },
     Extended {
         transaction: u8,
         /// Transakcja trwałego zapisu. `None`, gdy źródła jej nie podają.
@@ -227,6 +230,7 @@ pub enum Polling {
     },
     /// Odbiornik Basilisk V4 HyperSpeed.
     Receiver,
+    Turret(u8),
 }
 
 pub const UP_TO_1000: &[u16] = &[125, 500, 1000];
@@ -235,6 +239,12 @@ pub const UP_TO_8000: &[u16] = &[125, 500, 1000, 2000, 4000, 8000];
 pub const ALL_RATES: &[u16] = &[125, 250, 500, 1000, 2000, 4000, 8000];
 
 impl Polling {
+    pub fn for_slot(self, bank: u8) -> Self {
+        match self {
+            Self::Turret(_) => Self::Turret(bank),
+            _ => self,
+        }
+    }
     const READ_STANDARD: Opcode = (0, 0x85);
     const WRITE_STANDARD: Opcode = (0, 0x05);
     const READ_EXTENDED: Opcode = (0, 0xc0);
@@ -245,19 +255,26 @@ impl Polling {
 
     pub fn rates(self) -> &'static [u16] {
         match self {
-            Self::Standard { .. } | Self::Receiver => UP_TO_1000,
+            Self::Standard { .. } | Self::Receiver | Self::Turret(_) => UP_TO_1000,
             Self::Extended { rates, .. } => rates,
         }
     }
 
     /// Czy źródła opisują zapis, który przetrwa odłączenie.
     pub fn is_stored(self) -> bool {
-        matches!(self, Self::Extended { save: Some(_), .. })
+        matches!(self, Self::Extended { save: Some(_), .. } | Self::Turret(_))
     }
 
     pub fn read(self, session: &mut Session) -> Reply<u16> {
         // Bajt odpowiedzi to dzielnik najwyższej częstotliwości formatu.
         let (highest, divisor) = match self {
+            Self::Turret(slot) => {
+                let reply = session.get(0, Self::READ_RECEIVER, &[slot, 0], 2)?;
+                if reply[0] != slot {
+                    return Err(Fault::Refused);
+                }
+                (1000, reply[1])
+            }
             Self::Standard { read, .. } => {
                 (1000, session.get(read, Self::READ_STANDARD, &[0], 1)?[0])
             }
@@ -281,7 +298,13 @@ impl Polling {
     }
 
     pub fn write(self, hertz: u16, session: &mut Session) -> Reply<()> {
+        if !self.rates().contains(&hertz) {
+            return Err(Fault::Refused);
+        }
         match self {
+            Self::Turret(slot) => {
+                session.set(0, Self::WRITE_RECEIVER, &[slot, (1000 / hertz) as u8])?;
+            }
             Self::Standard { write, .. } => {
                 let divisor = (1000 / hertz) as u8;
                 session.set(write, Self::WRITE_STANDARD, &[divisor])?;

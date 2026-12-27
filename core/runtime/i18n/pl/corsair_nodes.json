@@ -1,0 +1,8 @@
+{
+  "corsair_nodes.sabre": "Mysz zgłasza tylko poziom baterii. Pozostałe wartości są przykładowe lub pochodzą z ustawień wysłanych w tej sesji. Program wysyła tylko zmienione pola.",
+  "corsair_nodes.core": "Podłącz maksymalnie 6 wentylatorów kolejno od gniazda 1, bez przerw. Wszystkie tworzą jeden łańcuch. Ustaw łączną liczbę LED, do 204.",
+  "corsair_nodes.pro": "Oba kanały dzielą limit 204 LED. Podaj sumę LED dla każdego łańcucha. Ustaw 0 na nieużywanym kanale.",
+  "corsair_nodes.commander": "Każdy z dwóch kanałów obsługuje do 204 LED. Ustaw 0 na nieużywanym kanale. Aplikacja steruje tylko światłem i nie zmienia obrotów wentylatorów.",
+  "corsair_nodes.ls100": "Ustaw do 138 LED na kanał i do 192 łącznie. Cztery paski zestawu startowego mają razem 84 LED. Ustaw 0 na nieużywanym kanale.",
+  "corsair_nodes.lt100": "Jedna wieża ma 46 fizycznych diod i 27 adresowanych grup. Wybierz 27, 54, 81 lub 108 grup dla jednej, dwóch, trzech lub czterech wież."
+}

@@ -1,0 +1,44 @@
+# Lighting ownership
+
+NGineHub chooses a lighting driver per physical instance during discovery. A product name, battery reading, macro assignment, DPI setting or recognition-only catalog entry cannot claim the LEDs. The same product can appear twice on the desk with different routes. The rules below concern lighting. They do not authorize fan curves or cooling changes.
+
+## Driver selection
+
+| Capability of this instance | Driver | When it is used |
+| --- | --- | --- |
+| Native RGB | The integration's direct driver | The integration reports shared lighting or registers a manual lighting driver for this instance. This takes precedence over a matching SDK controller. |
+| Manual native RGB | The integration's direct driver | Models with button or mode side effects stay out of automatic shared RGB. An explicit effect can take control. |
+| Dedicated lighting engine | That integration | A shared lighting engine reserves the device it reports. |
+| Supported OpenRGB model | Private OpenRGB server for that family | The integration reports SDK lighting for this instance. The server must pass both its detector restrictions and the integration's identity checks. |
+| Unclaimed Windows Dynamic Lighting device | Windows LampArray | The system reports an available array. Discovery reads geometry without enabling the LEDs. |
+| Recognition or settings only | No reservation | A compatible SDK integration or Windows Dynamic Lighting can still claim the instance. |
+
+A complete scan replaces the previous assignments. The worker, controller roster and panel check these assignments. If the device is busy, disconnected, has changed identity, or a protocol check fails during opening, NGineHub waits for the selected driver or for a new scan. It does not probe an unverified second protocol after a failed write.
+
+Windows associates HID collections and LampArray with their physical USB parent. Local instance keys use the first 128 bits of SHA-256 over the normalized device identifier. Resolving a container from such a key requires exactly one matching, currently present physical node. Full paths and serial-bearing IDs stay in memory for the OS call. If no parent is known, the LampArray interface has its own opaque key. An unresolved path with the same VID and PID as an already claimed USB unit is skipped. Duplicate array identities are also skipped.
+
+## Private OpenRGB detector audit
+
+The private server uses a separate detector list for ASUS, Cooler Master, Gainward, Gigabyte, MSI and Razer. Individual integrations still validate the detected hardware. Updating the bundled OpenRGB package requires another check of its detector names and USB IDs.
+
+| Family | Boundary |
+| --- | --- |
+| Cooler Master | MK850 `2516:0069`, SK620 Black `2516:0157` and White `2516:0159`, CK720 `2516:016B` and CK721 `2516:016D` use direct HID. Their keyboard detectors are excluded. Other supported keyboards and ARGB controllers can use OpenRGB. |
+| MSI | The native 761-byte controller requires a supported motherboard identity and one matching `0DB0:0076` USB device. The shared USB ID alone is insufficient. Board-specific SDK restrictions remain in force. |
+| Razer | The [live driver](../integrations/razer/src/settings/protocol/live.rs) registers supported USB instances. Matching uses the actual PID. Leviathan V2 `05A3` is native while the SDK detector remains available for `0532` with the same product name. |
+| ASUS, Gigabyte, Gainward | Native settings or telemetry alone do not take lighting away from a supported SDK controller. |
+| Genesis and Glorious | Both brands are outside the SDK detector lists. Thor 230 `331A:5020` reserves direct lighting. Model O Eternal `3794:A000` has mouse settings in Aim and leaves lighting available to Windows. |
+| Corsair, ROCCAT, Turtle Beach, Dark Project and other brands outside the six families | Their detectors are excluded from private servers. See [Corsair](corsair-coverage.md), [ROCCAT](roccat-coverage.md) and [Dark Project](dark-project.md) for model and connection limits. |
+
+Native ARGB zones use configured physical port lengths, including empty ports. Reducing the active range changes the effect mask. The following port retains its physical offset.
+
+## Other programs and release
+
+- A detected external OpenRGB process, occupied default SDK port or inability to establish ownership prevents private server startup. NGineHub does not attach to that server. A conflict pauses direct lighting workers and blocks mutations over an already connected SDK socket. Since the external process may run without an SDK, this pause applies across devices.
+- The process check is cached for up to one second. On Windows, Corsair also checks iCUE with a two-second cache. These are polling intervals. External programs may start between checks. They are not terminated by NGineHub.
+- Normal shutdown releases the selected output. Individual device protocols determine whether a previous effect can be restored. A worker that detects another owner stops writing, including restore commands that would overwrite the new owner's effect. Windows LampArray releases its own enablement through the OS broker.
+- Proprietary applications outside the supported process checks and external engines cannot be locked universally. Avoid enabling the same hardware in multiple lighting applications.
+
+## Verification
+
+Automated tests cover simulated driver selection, two instances of one product, unresolved interfaces, container lookup, detector lists, empty ARGB ports, test SDK sockets and blocked writes during a simulated ownership change. No physical device or live handoff between lighting programs was tested for this change.

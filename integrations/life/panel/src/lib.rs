@@ -8,6 +8,7 @@ mod link;
 mod pages;
 mod panel;
 mod widgets;
+pub use lifengine_device::game_panel::{screens_start, screens_stop};
 
 use icons::Icon;
 use lifengine_core::{
@@ -66,6 +67,22 @@ fn game_profiles_keep_wheel_title_angle_and_disabled_state() {
     assert_eq!(game.name, "Racer");
     assert!(game.summary.contains("720°"));
     assert!(!game.enabled && !game.audio);
+}
+
+pub fn chatmix_sources() -> Vec<(String, String)> {
+    ngine_core::adapters::HardwareSnapshot::default()
+        .usb()
+        .iter()
+        .filter(|usb| usb.vid == lifengine_core::VENDOR && usb.pid == 0x0b1c && !usb.id.is_empty())
+        .map(|usb| (usb.id.clone(), "Logitech ASTRO A50 Gen 5".into()))
+        .collect()
+}
+
+/// Pozycja urządzenia od −100 (gra) do +100 (czat). Nie zmienia ustawień.
+pub fn chatmix(instance: &str) -> Option<i16> {
+    lifengine_device::audio::Headset::new(0x0b1c, instance.into())?
+        .chatmix()
+        .ok()
 }
 
 pub const INTEGRATION: Integration = Integration {

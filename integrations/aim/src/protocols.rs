@@ -6,6 +6,7 @@ pub mod endgame;
 pub mod glorious;
 pub mod lamzu;
 pub mod sonix;
+pub mod wireless;
 
 use std::sync::{Mutex, PoisonError};
 

@@ -1,7 +1,9 @@
 //! Słuchawki ASUS. Żadne źródło nie podaje polecenia trwałego zapisu, więc
 //! panel obiecuje ustawienia tylko do odłączenia zasilania.
 
+pub(crate) mod delta_s;
 mod first;
+pub(crate) mod legacy;
 mod newer;
 #[cfg(test)]
 mod tests;
@@ -110,3 +112,5 @@ fn power(old: [u8; 3], after: &Settings) -> [u8; 3] {
 fn is_power(setting: &Setting) -> bool {
     matches!(setting, Setting::SleepTime | Setting::LowBatteryWarning)
 }
+
+pub(crate) use newer::balance;

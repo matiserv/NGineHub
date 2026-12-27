@@ -13,7 +13,7 @@ mod service;
 #[cfg(windows)]
 pub(crate) mod windows;
 #[cfg(windows)]
-pub use windows::{RecordingPause, begin_recording, recording};
+pub use windows::{Raw, RecordingPause, begin_recording, recording};
 
 /// Existing integration engines store press and release events instead of
 /// Tap. Translate a single click without changing the saved wire format.

@@ -28,8 +28,6 @@ pub enum Plan {
 pub enum Lights {
     Board(Plan),
     None,
-    /// Stary firmware ma inny protokół, więc niczego do niego nie wysyłamy.
-    OldFirmware,
 }
 
 pub struct Model {
@@ -53,7 +51,11 @@ const fn old(pid: u16, name: &'static str) -> Model {
         vid: OLD_VID,
         pid,
         name,
-        lights: Lights::OldFirmware,
+        lights: Lights::Board(if pid == 0xff01 {
+            Plan::Tenkeyless
+        } else {
+            Plan::Full
+        }),
     }
 }
 
@@ -76,6 +78,10 @@ pub const MODELS: [Model; 15] = [
 ];
 
 impl Model {
+    pub fn legacy(&self) -> bool {
+        self.vid == OLD_VID
+    }
+
     /// Tryb kontrolera do gier zmienia ostatnią cyfrę numeru na 1 albo 2.
     /// Cyfra F oznacza tryb aktualizacji i takiego urządzenia nie ruszamy.
     pub fn find(vid: u16, pid: u16) -> Option<&'static Self> {
@@ -348,7 +354,7 @@ mod tests {
         ] {
             assert!(Model::find(vid, pid).is_none(), "{vid:04x}:{pid:04x}");
         }
-        assert!(Model::find(OLD_VID, 0xff02).unwrap().shape().is_none());
+        assert!(Model::find(OLD_VID, 0xff02).unwrap().shape().is_some());
     }
 
     #[test]

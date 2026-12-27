@@ -21,6 +21,7 @@ use crate::live::Frame;
 use crate::moment::{Input, Moment};
 
 pub mod aliases;
+pub mod argb;
 pub mod channels;
 pub mod outputs;
 pub mod rates;
@@ -201,6 +202,15 @@ pub trait Output {
     /// Wywołanie raz przy otwarciu, przed pierwszą klatką.
     fn track_queue(&mut self, _device: &str) -> bool {
         false
+    }
+
+    /// Dodatkowe odświeżenie wyświetlacza, np. przy zmianie czasu na zegarze.
+    fn refresh(&self) -> bool {
+        self.refresh_at().is_some_and(|at| at <= Instant::now())
+    }
+
+    fn refresh_at(&self) -> Option<Instant> {
+        None
     }
 
     /// Zmiana zapisanego wyglądu tego wyjścia, niezależna od koloru klatki.

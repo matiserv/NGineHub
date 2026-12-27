@@ -1,0 +1,8 @@
+{
+  "corsair_nodes.sabre": "La souris indique uniquement le niveau de batterie. Les autres valeurs sont des exemples ou des réglages envoyés durant cette session. Seuls les champs modifiés sont transmis.",
+  "corsair_nodes.core": "Branchez jusqu’à 6 ventilateurs sur des prises consécutives à partir de la prise 1. Ils forment une seule chaîne. Indiquez le nombre total de LED, jusqu’à 204.",
+  "corsair_nodes.pro": "Les deux canaux se partagent un maximum de 204 LED. Indiquez le nombre total de LED de chaque chaîne. Réglez les canaux inutilisés sur 0.",
+  "corsair_nodes.commander": "Chacun des deux canaux accepte jusqu’à 204 LED. Réglez les canaux inutilisés sur 0. L’application pilote uniquement l’éclairage et laisse la vitesse des ventilateurs inchangée.",
+  "corsair_nodes.ls100": "Vous pouvez définir jusqu’à 138 LED par canal et 192 au total. Les quatre bandes du kit de démarrage comptent 84 LED au total. Réglez les canaux inutilisés sur 0.",
+  "corsair_nodes.lt100": "Chaque tour comporte 46 LED physiques réparties en 27 groupes adressables. Sélectionnez 27, 54, 81 ou 108 groupes pour une, deux, trois ou quatre tours."
+}

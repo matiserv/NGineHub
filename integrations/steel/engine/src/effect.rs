@@ -144,11 +144,19 @@ impl Matcher {
             }
             // Przeniesienie programu do Czatu przenosi jego strumień od razu.
             let voice = entry.session.as_ref().and_then(|s| self.voices.get(s));
-            if let Some(voice) = voice
-                && voice.route != entry.route
-            {
-                entry.route = voice.route;
-                changed.push((*slot, voice.route));
+            let route = match voice {
+                Some(voice) => voice.route,
+                // Strumień może przeżyć sesję. Oddaj mu neutralny korektor.
+                None if entry.session.is_some() => {
+                    entry.session = None;
+                    entry.hits.clear();
+                    Route::Bypass
+                }
+                None => continue,
+            };
+            if route != entry.route {
+                entry.route = route;
+                changed.push((*slot, route));
             }
         }
         changed
@@ -258,7 +266,10 @@ impl Link {
             let peaks = |number| share.peaks(stream.slot, number);
             self.matcher.stream(stream, peaks);
             // Dopóki nie wiadomo, czyj to dźwięk, nie dostaje niczyjego korektora.
-            if share.route(stream) == Route::Unknown {
+            if share.route(stream) == Route::Unknown
+                || (self.matcher.tracked[&stream.slot].route == Route::Unknown
+                    && share.route(stream) != Route::Bypass)
+            {
                 share.set_route(stream, Route::Bypass);
             }
         }
@@ -368,6 +379,17 @@ mod tests {
         world.run(30..2000, [true, false, true]);
         world.run(2000..4000, [true; 3]);
         assert_eq!(world.routes, [Route::Game, Route::Chat, Route::Bypass]);
+    }
+
+    #[test]
+    fn unassigned_and_departed_sessions_release_the_equaliser() {
+        let mut world = World::new();
+        world.run(1..60, [true; 3]);
+        world.homes[0] = Route::Bypass;
+        world.run(60..61, [false; 3]);
+        assert_eq!(world.routes[0], Route::Bypass);
+        world.matcher.levels(std::iter::empty());
+        assert_eq!(world.matcher.settle(), vec![(1, Route::Bypass)]);
     }
 
     #[test]

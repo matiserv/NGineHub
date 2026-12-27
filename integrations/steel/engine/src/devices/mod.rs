@@ -1,5 +1,6 @@
 //! Urządzenia SteelSeries po USB.
 
+mod extra_oled;
 mod handover;
 pub mod headset;
 pub mod headset_lamp;

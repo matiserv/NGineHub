@@ -1,4 +1,11 @@
 {
+  "asus.bud_left": "Linker Ohrhörer",
+  "asus.bud_right": "Rechter Ohrhörer",
+  "asus.bud_case": "Ladeetui",
+  "asus.battery_voltage": "Akkuspannung",
+  "asus.strix_estimate": "Der Akkustand wird anhand der Spannung geschätzt.",
+  "asus.cetra_rgb": "Cetra RGB meldet keine Beleuchtungseinstellungen. Die Anfangswerte sind Beispiele.",
+  "asus.delta_s": "16 LEDs im Live-Modus. Vor dem Aktivieren Armoury Crate und G-Helper schließen.",
   "asus.summary": "Hardware von ASUS, ROG und TUF Gaming: Einstellungen und Beleuchtung.",
   "asus.lift_off.low": "Niedrig",
   "asus.lift_off.high": "Höher",

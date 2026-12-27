@@ -1,5 +1,7 @@
 # NGineHub External Integration SDK
 
+For apps that use hardware already managed by the hub, see the [session SDK and Python examples](hub-api/README.md). This guide covers packages that add hardware support.
+
 You can write an integration in **any language**. Provide a Windows program named `provider.exe` that reads JSON from standard input and responds to standard output. The hub draws controls, handles Shared RGB, and directs commands to the appropriate instance. Your program detects devices, reads their status, and executes changes.
 
 There are two versions. **V1** has Shared RGB and simple controls: switch, slider, button, and text. **V2** adds [settings, battery, profiles, and custom drawing](#version-2-full-device-page), and the device receives the same page as the built-in brands. V1 packages work without changes.

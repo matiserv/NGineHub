@@ -9,7 +9,7 @@ use ngine_ui::{DeviceKind, catalogue::Listed, device_panel::Device};
 use crate::{
     catalog::{self, Found, Link, Model, OMNI, OMNI_8K},
     parts::VID,
-    protocols::{Direct, Paired},
+    protocols::{Direct, Paired, headset::delta_s},
 };
 
 const RECEIVER: &str = "ROG Omni Receiver";
@@ -70,8 +70,13 @@ impl Peripheral {
             return None;
         }
         Some(Device {
-            lights: None,
-            note: String::new(),
+            lights: (self.usb.pid == delta_s::PID).then(|| delta_s::shape().into()),
+            note: match self.usb.pid {
+                delta_s::PID => ngine_core::t!("asus.delta_s").into(),
+                0x1965 => ngine_core::t!("asus.cetra_rgb").into(),
+                0x18d6 | 0x194f => ngine_core::t!("asus.strix_estimate").into(),
+                _ => String::new(),
+            },
             kind: self.kind,
             name: self.name.into(),
             instance: self.usb.id.clone(),
@@ -128,7 +133,9 @@ fn recognise(usb: &UsbInstance) -> Vec<Peripheral> {
 pub fn catalogue() -> Vec<Listed> {
     catalog::all()
         .map(|model| {
-            let usable = model.family.is_some() || !model.openrgb.is_empty();
+            let usable = model.family.is_some()
+                || !model.openrgb.is_empty()
+                || model.cable.contains(&delta_s::PID);
             Listed::unchecked(model.kind, model.name, usable)
         })
         .collect()
@@ -197,5 +204,18 @@ mod tests {
     fn unknown_numbers_and_bootloaders_are_ignored() {
         assert!(connected(&[usb(0x1acf, "boot"), usb(0xffff, "other")]).is_empty());
         assert!(connected(&[usb(0x1a83, "")]).is_empty());
+    }
+}
+
+impl Peripheral {
+    pub(crate) fn chatmix(&self) -> Option<i16> {
+        let found = self.found?;
+        Direct {
+            usb: self.usb.clone(),
+            model: found.model,
+            family: found.family()?,
+            wireless: found.link != Link::Cable,
+        }
+        .balance()
     }
 }

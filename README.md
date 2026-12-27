@@ -28,7 +28,7 @@
 
 <p align="center"><em>Two Rival 5 mice in the preview. With Click ripple enabled, each mouse can start a wave from its own position.</em></p>
 
-| Platform | [NGineHub 0.4.1 downloads](https://github.com/matiserv/NGineHub/releases) |
+| Platform | [NGineHub downloads](https://github.com/matiserv/NGineHub/releases) |
 | --- | --- |
 | Windows x64 | `NGineHub-Setup-x64.exe` or `NGineHub-portable-x64.zip` · [Device support and hardware tests](checked.md) |
 | Debian 13 x86_64 | `NGineHub-linux-debian13-x64.tar.gz` · [Experimental](#linux) |
@@ -72,13 +72,15 @@ Download the archive for your distribution and `SHA256SUMS.txt`. Check the [syst
 
 ```sh
 tar -xzf NGineHub-linux-debian13-x64.tar.gz
-cd NGineHub-0.4.1-linux-debian13-x64
+cd NGineHub-0.4.2-linux-debian13-x64
 ./nginehub
 ```
 
 The experimental build includes [12 integration panels](docs/linux.md#devices-and-lighting), the desk editor and local API. Audio, global macros and live screen capture remain Windows features. See [per-user installation](docs/linux.md#optional-desktop-launcher), [optional udev rules](docs/linux.md#hid-permissions) and [Linux limitations](docs/linux.md#remaining-platform-work).
 
 ## Hardware
+
+The Windows catalogue contains 1,568 entries in v0.4.2. The [comparison with v0.4.1](docs/v0.4.2.md) links to the capabilities for each model and connection. Eight entries have prior hardware confirmation. New drivers were checked with simulated reports.
 
 The following walkthrough covers Windows. Pick a device in the sidebar, even if you have several from the same brand. You can also launch any of the 19 integrations on its own. The device notes cover model-specific support and limitations.
 
@@ -174,6 +176,8 @@ On Windows, choose the macro in the device’s button settings, enable bindings 
 
 ## RGB zones
 
+In **Settings → RGB outputs**, select the device and physical port. Set the chain length, active LEDs, direction and channel order. On fixed outputs the inactive tail stays black and subsequent channels keep their offsets. See [ARGB setup](docs/argb-outputs.md) and [driver selection](docs/rgb-ownership.md).
+
 Click the thumbnail beside the device name to enlarge the preview. The hub uses a neutral illustration for models without custom artwork. On Windows, the [original K55 RGB](docs/review-corsair.md#live-colors) has three paintable zones. Selecting a key changes its whole zone.
 
 In **Settings → RGB zones**, switch off unused lighting outputs. Each switch applies to one device. The diagram hides that output and NGineHub sends black to it in both local effects and Shared RGB. Turning it back on keeps the channel number and any painted colors. **Restore defaults** resets the switches for that device. The device controls its onboard effects.
@@ -263,15 +267,19 @@ Motherboard identification and GPU readings also work independently of RGB. With
 
 </details>
 
-## OLED displays
+## ScreenNGine for LCD and OLED displays
+
+Select a display, add widgets and preview the result. Each screen keeps a separate layout. Combine clocks, track information, photos, GIFs, videos and RGB with CPU and GPU load, temperature, RAM and FPS readings. Check [data sources](docs/screen-renderer.md), [device limits](docs/screen-devices.md) and [SteelSeries OLED support](docs/screen-oled.md).
 
 On Windows, changing the Hub language updates built-in captions in the preview and on supported SteelSeries keyboards and base stations. This includes ChatMix, time meters, the empty media and image messages, and the low-battery alert. Edit a caption to replace it with your own fixed text. Track metadata, custom messages and images from the OLED SDK keep their original content.
 
 ## Audio and ChatMix
 
+The balance source can be separate from the playback device. Choose an [input source](docs/chatmix-inputs.md) and optionally a second independent controller. Media volume keys keep their usual function unless explicitly mapped. [Session recovery](docs/audio-restore.md) accounts for subsequent manual changes.
+
 On Windows, open **Integrations → AudioNGine** in NGineHub or launch **AudioNGine** with `audiongine.exe` and turn on **Audio module**. The mixer, microphone processing, EQ, audio profiles and shortcuts run in `audiongine-engine.exe`. New installations start with audio off. The first launch imports audio settings from `steelngine.json` into `audiongine.json` beside the executable. The hub resumes audio only if you left it enabled. The physical ChatMix dial uses SteelNGine for compatible SteelSeries hardware. The software slider works independently.
 
-1. In **Audio → Mixer**, choose the Windows output used by your game and voice chat. Start both apps and assign the voice app to **Chat**.
+1. In **Audio → Mixer**, choose the Windows output used by your game and voice chat. Start both apps and assign the game to **Game** and the voice app to **Chat**. **None** restores the base volume and removes the app from the mix.
 2. Select **Slider** to adjust the balance with any headset. **Center** removes the extra attenuation. Apps sharing one [Windows audio session](https://learn.microsoft.com/en-us/windows/win32/coreaudio/audio-sessions) share one volume.
 3. Choose **Dial** if your SteelSeries headset or base station reports its position.
 
@@ -280,6 +288,8 @@ If your output driver already manages its own effects, **Separate EQs without ad
 Turning the module off stops processing and releases the shortcuts. It keeps your configuration and restores the Windows settings the mixer changed, unless you changed them yourself.
 
 ## Batteries and alerts
+
+A current driver reading takes priority, followed by Windows. The last known value is marked stale. Zero is a valid percentage. Bluetooth LE battery reads are optional.
 
 Battery levels appear in the window title bar. In **Settings › Batteries** you can also:
 
@@ -297,6 +307,8 @@ Alerts and icons work while NGineHub is running. The app does not control fans. 
 4. Send `render_done` with the [Python client](sdk/hub-api/hub.py) or [`POST /v1/events`](docs/api.md). The hub must be running and the event name must match the rule.
 
 ## SDK
+
+The [public session SDK v1](sdk/hub-api/README.md) has separate permissions for displays, ChatMix, shared RGB, battery readings and game profile summaries. After enabling the API, use `nginehub.exe --sdk` to run without the main window. Try the Python examples for [OLED text](sdk/hub-api/oled_text.py) and [ChatMix](sdk/hub-api/chatmix.py).
 
 | What you want to build | Start here | Windows package |
 | --- | --- | --- |

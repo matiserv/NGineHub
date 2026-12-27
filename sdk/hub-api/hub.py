@@ -44,9 +44,11 @@ class Hub:
             raise HubError(answer.get("error", f"HTTP {response.status}"))
         return answer
 
-    def pair(self, name, control=False, show=print, wait=180):
+    def pair(self, name, control=False, show=print, wait=180, *, scope=None):
         """Ask for access, show the code and wait until the user decides."""
-        access = "control" if control else "read"
+        if scope is not None and (control or scope not in {"screens", "chatmix", "screens_chatmix", "lighting", "batteries", "game_profiles"}):
+            raise ValueError("Choose a single SDK scope or use the existing control option.")
+        access = scope or ("control" if control else "read")
         request = self.call("POST", "/v1/pair", {"name": name, "access": access})
         show(f"Compare this code in NGineHub and allow access: {request['code']}")
         end = time.monotonic() + wait
@@ -59,6 +61,11 @@ class Hub:
                 raise HubError("Access was denied.")
             time.sleep(1)
         raise HubError("Nobody answered the request.")
+
+    def session(self):
+        """Open an exclusive-capable public v1 session on the local broker."""
+        from ngine_sdk import Session
+        return Session(self.key, self.host, self.port)
 
     def devices(self):
         return self.call("GET", "/v1/devices")["devices"]

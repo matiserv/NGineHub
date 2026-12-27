@@ -69,7 +69,9 @@ Find your device under its brand to see how far testing has gone.
 
 - **Tested on hardware** means someone ran NGineHub on a physical device. Some settings may still need testing.
 - **Expected to work** means the integration follows a documented protocol and still needs a hardware test. Support may cover only lighting or battery readings.
-- **Detection only** means NGineHub shows the model name without sending commands.
+- **Detection only** means the integration knows the name and has no model-specific controls.
+
+Ratings group models by name. Check [connection and feature limits](docs/v0.4.2.md) for individual USB variants. Generic Windows audio controls, Dynamic Lighting and global macros alone do not raise a rating.
 
 Own a device on this list? [Tell us what works](https://github.com/matiserv/NGineHub/issues/new/choose). See the [integration notes](docs/) for model-specific limits.
 ";
@@ -110,8 +112,8 @@ fn document() -> String {
                 .join(", ");
             writeln!(text, "- Mystic Light board IDs: {ids}").unwrap();
             text += "\nSearch for the MS- code on your board or its USB ID. Several boards can \
-                share a controller. Board IDs are excluded from the model totals. Lighting requires \
-                a matching controller in [OpenRGB 1.1](docs/review-msi.md).\n";
+                share a controller. Board IDs are excluded from the model totals. See the exact model \
+                checks for [native 761](docs/msi-761.md) and [OpenRGB](docs/review-msi.md).\n";
         }
         if !brand.note.is_empty() {
             write!(text, "\n{}\n", brand.note).unwrap();

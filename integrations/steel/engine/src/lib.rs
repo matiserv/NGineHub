@@ -20,6 +20,7 @@ mod lights;
 mod macros;
 mod media;
 mod nap;
+mod recovery;
 mod sessions;
 mod sonar;
 mod streams;
@@ -76,10 +77,27 @@ pub fn run(audio: bool) -> Result<()> {
             if steelngine_core::config::Config::audio_requested() {
                 start()
             } else {
+                recovery::recover_if_idle();
                 Ok(())
             }
         }
-        ["--quit" | "--zakoncz"] => quit(),
+        ["--audio-recovery-pipe"] if audio && !ipc::is_apart() => {
+            recovery::watch();
+            Ok(())
+        }
+        // The uninstaller runs this separate check after normal shutdown.
+        // Updates and ordinary --quit retain their previous exit semantics.
+        ["--audio-restore-before-uninstall"] if audio => {
+            anyhow::ensure!(recovery::before_removal(), "audio recovery pending");
+            Ok(())
+        }
+        ["--quit" | "--zakoncz"] => {
+            quit()?;
+            if audio {
+                recovery::recover_if_idle();
+            }
+            Ok(())
+        }
         [
             "--efekt-wlacz" | "--efekt-usun" | "--glos-wlacz" | "--glos-usun",
             ..,
@@ -143,6 +161,9 @@ fn start() -> Result<()> {
     if !ipc::is_apart() {
         ngine_core::trace::serve(program());
     }
+    let guard = (audio() && !ipc::is_apart())
+        .then(recovery::Guard::begin)
+        .transpose()?;
     let (events, inbox) = channel();
     let (tray, statuses) = tray::prepare();
     let (done, finished) = channel();
@@ -159,5 +180,8 @@ fn start() -> Result<()> {
     let _ = events.send(app::Event::Quit);
     app.join()
         .map_err(|_| anyhow::anyhow!("awaria wątku silnika"))?;
+    if let Some(guard) = guard {
+        guard.finish();
+    }
     result
 }

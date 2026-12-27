@@ -1,5 +1,24 @@
 {
-  "razer.summary": "Claviers, souris, tapis et appareils audio Razer. Éclairage RVB via OpenRGB.",
+  "razer.eq_default": "Par défaut",
+  "razer.eq_game": "Jeu",
+  "razer.eq_music": "Musique",
+  "razer.eq_movie": "Film",
+  "razer.eq_custom": "Personnalisé",
+  "razer.subwoofer": "Niveau du caisson de basses",
+  "razer.summary": "Commandes matérielles Razer via USB et éclairage complémentaire via OpenRGB.",
   "razer.usb_only": "Appareil détecté. Contrôle RVB indisponible dans OpenRGB 1.1.",
-  "razer.openrgb": "L’éclairage nécessite le mode Direct. Fermez Synapse avant d’activer le RVB."
+  "razer.openrgb": "L’éclairage nécessite le mode Direct. Fermez Synapse avant d’activer le RVB.",
+  "razer.fn_row": "Utiliser F1–F12 par défaut",
+  "razer.profile_led": "Voyant de profil",
+  "razer.smart_dimming": "Atténuation intelligente",
+  "razer.haptics": "Vibrations HyperSense",
+  "razer.haptics_level": "Intensité des vibrations",
+  "razer.auto_pairing": "Appairage automatique",
+  "razer.switch_gaming": "Réactivité des touches en jeu",
+  "razer.lid": "Logo du capot",
+  "razer.native": "Commande USB. Fermez Synapse avant utilisation.",
+  "razer.battery": "Niveau de batterie via USB",
+  "razer.estimate": "Estimation basée sur la tension. La recharge peut surestimer le niveau.",
+  "razer.direct": "RVB en direct via USB. Fermez Synapse et OpenRGB.",
+  "razer.unknown": "Détection USB uniquement"
 }

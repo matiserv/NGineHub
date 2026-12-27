@@ -9,6 +9,7 @@ DarkNGine reads the settings of Dark Project keyboards and mice and saves them t
 | ALU104, ALU68A Zenith, ALU85A, Terra Nostra V2 | `05AC` and `0C45`, by USB product name | lighting, keys, Fn layer, Snap Tap, game mode locks |
 | ALU87 HE, ALU68A Relic, Terra Praesentis | `0C45:80AC`, `0C45:05AC`, `0C45:80F1` | the same, polling rate, actuation point, Rapid Trigger, and dead zones |
 | ALU87A Violet, Midnight, Daylight, Bushido, Celestial, Delta, Fuji, Onionite | `342D:E40F`, `342D:E410` | three profiles, lighting, keys, and Fn layer |
+| ALU87A Onionite via receiver | `342D:E411` | saved lighting on the active profile and battery reading |
 | DP One 87, ANSI and ISO | `1A2C:1514`, `1A2C:1513` | lighting and keys |
 | KD98A Sunset | `05AC:024F`, `05AC:0250` | lighting |
 | KD68B, KD83A, KD87A, KD104A | `0416:C345` | lighting |
@@ -27,10 +28,11 @@ We send shared effects only through known commands that avoid persistent writes.
 | KD3B rev.2 `195D:2061` | every key | the last frame remains |
 | Terra Nova and Terra Nostra with Vial | every key | the previous effect returns |
 | KD83A and KD87A BFG Edition | one color for the entire keyboard | the previous effect returns |
+| Witmod KD68B, KD83A, KD87A and KD104A after the [power-cycle test](dark-project.md) | per-key | the last colors may remain |
 
 - KD98A and KD3B restore their own effect after disconnection. KD98A can also be switched by saving a different effect in the panel. The panel warns about this under the keyboard name. Releasing control leaves persistent memory untouched to avoid wear.
 - KD98A named `SUNS_ANSI_EN` has a different LED numbering that no one has checked, so it remains with onboard effects.
-- ALU87A and DP One save every color to memory. For SONiX and Witmod, we have no confirmation that live colors bypass persistent memory.
+- ALU87A and DP One save every color to memory. SONiX lacks a confirmed volatile command. Witmod supports manual frames and requires checking retention on the connected board before streaming.
 
 ## Mice
 
@@ -55,7 +57,6 @@ Other brands use the same USB IDs. The hub marks an uncertain name with a questi
 
 | Model | Reason |
 | --- | --- |
-| ALU87A Onionite via receiver `342D:E411` | no one has checked the receiver protocol |
 | Terra Nova `0C45:8006` and Terra Nostra `FEFE:003D` with factory firmware | older, different protocol variant |
 | ALU87B Gamma | it is unknown if the settings are permanent |
 | Mouse ME4 One Wired `2EA8:2203` | saving overwrites all settings along with buttons, and the reading layout has not been confirmed |
@@ -78,7 +79,7 @@ The app does not detect headsets and microphones. The manufacturer does not publ
 - Tests use simulated devices. We have no results from physical units.
 - The number `0416:C345` is also used by Red Square keyboards. The app asks the keyboard for the model and does not save anything to unrelated devices.
 - Two versions of Terra use numbers also found on numeric keypads. The exact USB product name determines this.
-- Macros and single-key color settings remain in memory unchanged.
+- DarkNGine leaves onboard macros and existing color maps alone. Witmod can show colors from the app using a separate direct command.
 - The profile and effect of an ALU87A can change outside the panel. If the active profile is not the one on the page, the app writes nothing. Saving keys leaves the lighting alone.
 - Writing ALU87A key assignments wears out flash memory, so it only occurs after clicking **Save to device**.
 

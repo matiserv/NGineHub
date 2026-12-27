@@ -1,4 +1,13 @@
 {
+  "life.screen_priority": "Ein aktives ScreenNGine-Layout hat Vorrang vor der Sitzungsuhr.",
+  "life.g19": "ScreenNGine benötigt eine vorhandene WinUSB-Schnittstelle für das LCD. NGineHub installiert keinen Treiber.",
+  "life.g400s": "Die G400s setzt eine vorhandene WinUSB-Schnittstelle voraus. DPI lassen sich nur schreiben. Die Maus übernimmt wieder die DPI-Tasten. NGineHub ändert keine Treiber.",
+  "life.screen_clock": "LCD-Uhr für diese Sitzung",
+  "life.wasd": "Helligkeit von WASD und Pfeiltasten",
+  "life.gkeys": "G-Tasten verwenden die Belegungen der LogiNGine-Engine. Die Tastatur kann zugleich ihre eigenen Kürzel senden. Schließe LGS und G HUB.",
+  "life.live_dpi": "Die DPI beider Achsen gelten bis zum Trennen der Maus oder zum Profil- oder Stufenwechsel. Gespeicherte Profile bleiben unverändert.",
+  "life.a50": "Nur Akku und Lautstärke werden ausgelesen. Eine EQ-Änderung sendet alle 10 Bänder (Q = 1). Die übrigen Anfangswerte sind Beispiele.",
+  "life.g930": "Der Akkustand wird geschätzt. Der Mithörpegel lässt sich einstellen, aber nicht auslesen.",
   "life.info.subtitle": "Einstellungen, Beleuchtung, Belegung und Makros für Logitech-G-Geräte",
   "life.buttons.default": "Normal",
   "life.buttons.shift": "Mit G-Shift",

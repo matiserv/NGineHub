@@ -81,6 +81,8 @@ fn serve(opened: &Opened, model: &Model, commands: &Receiver<Command>) -> HidRes
         model.codes(None)
     };
     let mut shown = Shown::new(Element::Keyboard, opened.instance.as_deref());
+    let _oled = crate::display::mount(model.pid, opened.instance.as_deref());
+    let _extra = super::extra_oled::follow(KEYBOARD, opened.instance.as_deref());
     // W pamięci ulotnej mogła zostać ostatnia klatka animacji.
     let mut repainted = false;
     let mut drawing = false;
@@ -107,6 +109,10 @@ fn serve(opened: &Opened, model: &Model, commands: &Receiver<Command>) -> HidRes
         let quit = matches!(first, Command::Quit);
         let next = match first {
             Command::Colors(pid, colors) if pid == model.pid => {
+                if ngine_core::openrgb::external_active() {
+                    shown.clear();
+                    continue;
+                }
                 shown.send(colors, |frame, before| {
                     if before.is_none() {
                         line.send_all(&model.begin(codes))?;
@@ -120,6 +126,7 @@ fn serve(opened: &Opened, model: &Model, commands: &Receiver<Command>) -> HidRes
             Command::Screen(screen) => Some(screen),
             Command::Release | Command::Quit => {
                 if shown.clear()
+                    && !ngine_core::openrgb::external_active()
                     && let Some(packet) = model.release(codes)
                 {
                     line.send(&packet)?;
@@ -130,11 +137,14 @@ fn serve(opened: &Opened, model: &Model, commands: &Receiver<Command>) -> HidRes
             Command::Ask(question) if question.is_for(opened.instance.as_deref()) => {
                 let repaint = repainted && question.writes();
                 let packets = repaint.then(|| {
+                    if ngine_core::openrgb::external_active() {
+                        return Vec::new();
+                    }
                     let still = question.still.map(|rgb| shown.order().base.color(rgb));
                     resting(model, codes, still)
                 });
                 question.answer_resting(&mut line, packets);
-                if repaint {
+                if repaint && !ngine_core::openrgb::external_active() {
                     shown.replay(|colors| {
                         line.send_all(&model.begin(codes))?;
                         line.send_colors(&model.colors(colors, codes))

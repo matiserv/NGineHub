@@ -1,5 +1,24 @@
 {
-  "razer.summary": "Klawiatury, myszy, podkładki i sprzęt audio Razer. Sterowanie RGB przez OpenRGB.",
+  "razer.eq_default": "Domyślny",
+  "razer.eq_game": "Gra",
+  "razer.eq_music": "Muzyka",
+  "razer.eq_movie": "Film",
+  "razer.eq_custom": "Własny",
+  "razer.subwoofer": "Głośność subwoofera",
+  "razer.summary": "Sterowanie sprzętem Razer przez USB i uzupełniająca obsługa przez OpenRGB.",
   "razer.usb_only": "Rozpoznano urządzenie. Brak obsługi RGB w OpenRGB 1.1.",
-  "razer.openrgb": "Oświetlenie zależy od trybu Direct. Przed włączeniem RGB zamknij Synapse."
+  "razer.openrgb": "Oświetlenie zależy od trybu Direct. Przed włączeniem RGB zamknij Synapse.",
+  "razer.fn_row": "Klawisze F1–F12 jako domyślne",
+  "razer.profile_led": "Wskaźnik profilu",
+  "razer.smart_dimming": "Inteligentne przyciemnianie",
+  "razer.haptics": "Wibracje HyperSense",
+  "razer.haptics_level": "Siła wibracji",
+  "razer.auto_pairing": "Automatyczne parowanie",
+  "razer.switch_gaming": "Czas reakcji klawiszy do gier",
+  "razer.lid": "Logo na pokrywie",
+  "razer.native": "Sterowanie przez USB. Zamknij Synapse przed użyciem.",
+  "razer.battery": "Odczyt baterii przez USB",
+  "razer.estimate": "Szacunkowy poziom baterii na podstawie napięcia. Podczas ładowania wynik może być zawyżony.",
+  "razer.direct": "RGB na żywo przez USB. Zamknij Synapse i OpenRGB.",
+  "razer.unknown": "Tylko wykrywanie USB"
 }

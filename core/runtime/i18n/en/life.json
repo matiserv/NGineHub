@@ -1,4 +1,13 @@
 {
+  "life.screen_priority": "ScreenNGine takes priority over the session clock.",
+  "life.g19": "ScreenNGine requires an existing WinUSB interface for the LCD. NGineHub does not install a driver.",
+  "life.g400s": "G400s requires an existing WinUSB interface. DPI is write-only and returns DPI button control to the mouse. NGineHub leaves drivers unchanged.",
+  "life.screen_clock": "LCD clock for this session",
+  "life.wasd": "WASD and arrow key brightness",
+  "life.gkeys": "G-keys use LogiNGine engine assignments. The keyboard may also send its built-in shortcuts. Close LGS and G HUB.",
+  "life.live_dpi": "DPI changes apply to both axes until you unplug the mouse or change its profile or DPI stage. Stored profiles are unchanged.",
+  "life.a50": "Only battery and volume are read back. Changing EQ sends all 10 bands (Q = 1). The other initial values are examples.",
+  "life.g930": "Battery level is estimated. Sidetone can be set but cannot be read back.",
   "life.info.subtitle": "Settings, lighting, assignments and macros for Logitech G devices",
   "life.buttons.default": "Standard",
   "life.buttons.shift": "With G-Shift held",

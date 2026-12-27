@@ -44,7 +44,24 @@ pub struct Model {
     has_switches: bool,
 }
 
-const MODELS: [Model; 4] = [
+const MODELS: [Model; 6] = [
+    // ASTRO A20 X: USB bez mostu i odbiornik radiowy.
+    Model {
+        pid: 0x0b2e,
+        prefix: &[0x50, 0x23],
+        microphone: 0,
+        loudest_sidetone: 0,
+        has_light_timers: false,
+        has_switches: false,
+    },
+    Model {
+        pid: 0x0b35,
+        prefix: &[0x50, 0x23],
+        microphone: 0,
+        loudest_sidetone: 0,
+        has_light_timers: false,
+        has_switches: false,
+    },
     // PRO X 2
     Model {
         pid: 0x0af7,
@@ -130,6 +147,9 @@ impl<P: Port> Talk<P> {
             port,
             bridge: ROOT,
         };
+        if model.pid == 0x0b2e {
+            return Ok(talk);
+        }
         let [high, low] = feature::BRIDGE.to_be_bytes();
         talk.send(&[ROOT, function(0), high, low])?;
         talk.bridge = talk.answer(|payload| match payload {
@@ -160,6 +180,17 @@ impl<P: Port> Talk<P> {
     /// Pytanie do słuchawek. Odbiornik najpierw potwierdza jego przekazanie,
     /// a odpowiedź przysyła jako zdarzenie mostu.
     fn call(&mut self, index: u8, number: u8, parameters: &[u8]) -> Result<Vec<u8>, Error> {
+        if self.model.pid == 0x0b2e {
+            let called = function(number);
+            self.send(&[&[index, called][..], parameters].concat())?;
+            return self.answer(|payload| match payload {
+                [FAILURE, refused, ..] if *refused == index => Some(Err(Error::UnexpectedReply)),
+                [from, answer, data @ ..] if *from == index && *answer == called => {
+                    Some(Ok(data.to_vec()))
+                }
+                _ => None,
+            });
+        }
         let bridge = self.bridge;
         let size = parameters.len() as u8 + 3;
         let start = [bridge, function(1), 0, size, 0, index, function(number)];
@@ -204,8 +235,12 @@ impl<P: Port> Talk<P> {
     fn read(&mut self) -> Result<Settings, Error> {
         // HeadsetControl nie mówi, co przetrwa wyłączenie, więc nie obiecujemy.
         let mut settings = Settings::new(Storage::UntilReconnected, Origin::Device);
-        if let Some(battery) = self.get(feature::BATTERY)? {
-            settings.battery_percent = battery.first().copied().filter(|level| *level <= 100);
+        self.battery(&mut settings)?;
+        if matches!(self.model.pid, 0x0b2e | 0x0b35) {
+            return settings
+                .battery_percent
+                .map(|_| settings)
+                .ok_or(Error::UnexpectedReply);
         }
         if let Some(level) = self.sidetone()? {
             let loudest = self.model.loudest_sidetone;
@@ -239,12 +274,23 @@ impl<P: Port> Talk<P> {
 
     /// Poziom stoi za numerem mikrofonu i dwoma polami. Krótszej, starszej
     /// odpowiedzi żadne źródło nie opisuje, więc wtedy ustawienia nie ma.
+    fn battery(&mut self, settings: &mut Settings) -> Result<(), Error> {
+        if let Some(battery) = self.get(feature::BATTERY)? {
+            settings.battery_percent = battery.first().copied().filter(|level| *level <= 100);
+            settings.charging = battery.get(2).map(|state| matches!(state, 1 | 2));
+        }
+        Ok(())
+    }
+
     fn sidetone(&mut self) -> Result<Option<u8>, Error> {
         let data = self.get(feature::SIDETONE)?;
         Ok(data.and_then(|data| data.get(3).copied()))
     }
 
     fn write(&mut self, before: &Settings, after: &Settings) -> Result<Settings, Error> {
+        if matches!(self.model.pid, 0x0b2e | 0x0b35) {
+            return Err(Error::Unavailable);
+        }
         for setting in after.changed_from(before) {
             let value = number(after, setting) as u8;
             match setting {
@@ -323,12 +369,20 @@ impl Headset {
         let collection = Collection {
             vid: VENDOR,
             pid: self.model.pid,
-            interface: Some(3),
+            interface: Some(if self.model.pid == 0x0b35 { 5 } else { 3 }),
             usage_page: 0xffa0,
             usage: 1,
         };
         let port = HidPort(collection.open(&self.instance)?);
         action(&mut Talk::open(self.model, port)?)
+    }
+
+    pub fn battery(&self) -> Result<Settings, Error> {
+        self.talk(|talk| {
+            let mut s = Settings::new(Storage::UntilReconnected, Origin::Device);
+            talk.battery(&mut s)?;
+            Ok(s)
+        })
     }
 }
 
@@ -398,6 +452,8 @@ mod tests {
             // Przed każdą odpowiedzią przychodzi obce zdarzenie.
             self.reply(&[BRIDGE + 1, 0x20, 1]);
             match payload[..] {
+                [ROOT, 1, 1, 4] if self.model.pid == 0x0b2e => self.reply(&[ROOT, 1, 6, 0, 0]),
+                [6, 1] if self.model.pid == 0x0b2e => self.reply(&[6, 1, 80, 0, 2]),
                 [ROOT, called, 0, 3] => self.reply(&[ROOT, called, BRIDGE, 0, 0]),
                 [BRIDGE, 0x11, 0, size, 0, index, called, ref data @ ..] => {
                     assert_eq!(usize::from(size), data.len() + 3);
@@ -448,6 +504,19 @@ mod tests {
         assert_eq!(model.payload(&new), Some(&[0, 1, 0, 3][..]));
         assert_eq!(model.payload(&old), None);
         assert_eq!(model.payload(&[0x50, 0x23, 60, 0, 1]), None);
+    }
+
+    #[test]
+    fn astro_a20_uses_the_right_route_and_only_reads_battery() {
+        for id in [0x0b2e, 0x0b35] {
+            let mut link = talk(id);
+            let state = link.read().unwrap();
+            assert_eq!(state.battery_percent, Some(80));
+            assert_eq!(state.charging, Some(true));
+            assert_eq!(state.number(Setting::Sidetone), None);
+            assert!(link.write(&state, &state).is_err());
+            assert!(link.port.writes.is_empty());
+        }
     }
 
     #[test]

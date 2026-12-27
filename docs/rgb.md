@@ -43,6 +43,8 @@ Open **Lighting → Start painting** on a device or choose an effect. Pick a col
 
 ## Digital LED lengths
 
+See [physical outputs and active ranges](argb-outputs.md) for per-instance setup, direction, masks, first and last LED tests and the limits of each transport.
+
 Open **Settings → RGB outputs** and find the device. LED counts and channel order share one row per connector. Use the device page to paint the configured LEDs. The hub shows recognized Gigabyte, MSI and Cooler Master USB headers even when their length is zero. A successful [Gigabyte Gen2 scan](review-gigabyte.md#digital-led-on-b550-aorus-elite-v2-and-other-boards) supplies the count automatically. On Windows, saved OpenRGB lengths for a matching controller can populate the controls as configured values.
 
 For [one-way ARGB chains](https://openrgb.org/resize.html), enter the actual number of LEDs on each output. Add the lengths of strips connected end to end. A splitter that duplicates a signal sends the same sequence down each branch. Leave an unused output at zero where the controller permits it. The displayed limit only describes the controller's addressable range.

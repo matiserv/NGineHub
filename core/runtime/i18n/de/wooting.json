@@ -2,5 +2,5 @@
   "wooting.summary": "Wooting-Tastaturen: eine Farbe für jede Taste, gemeinsame Lichteffekte und Profilwechsel. Auslösepunkt und Rapid Trigger stellst du in Wootility ein.",
   "wooting.note.wootility": "Schließe Wootility, damit das Programm Beleuchtung und Profile der Tastatur steuern kann.",
   "wooting.note.settings": "Auslösepunkt, Rapid Trigger und Tasten stellst du in Wootility ein. Ein hier gewähltes Profil gilt, bis die Tastatur getrennt wird.",
-  "wooting.note.old_firmware": "Die Tastatur hat eine alte Firmware. Aktualisiere sie in Wootility, um Beleuchtung und Profile zu steuern."
+  "wooting.note.old_firmware": "Firmware 1.x unterstützt die Live-Beleuchtung einzelner Tasten und vier Profile. Der digitale Auslösepunkt liegt zwischen 0 und 255. Bearbeite Profile in Wootility."
 }

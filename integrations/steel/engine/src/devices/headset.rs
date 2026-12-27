@@ -69,6 +69,7 @@ fn serve(
         .flatten();
     let mut line = Line::new(control, GAP);
     let mut state = family.initial_state(model.pid);
+    state.instance = opened.instance.clone();
     let mut shown: Option<HeadsetState> = None;
     let mut handover = Handover::new(Instant::now());
     let mut ask_at = Instant::now();
@@ -140,6 +141,7 @@ fn serve(
 /// wyłączone słuchawki milczą.
 fn ask(line: &mut Line, model: &Model, state: &mut HeadsetState) -> HidResult<()> {
     let family = model.family;
+    family.begin_query(state);
     let mut buffer = [0; 64];
     for (n, packet) in family.queries().iter().enumerate() {
         let device = line.device;

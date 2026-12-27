@@ -1,0 +1,8 @@
+{
+  "corsair_nodes.sabre": "Die Maus meldet nur den Akkustand. Die übrigen Werte sind Beispiele oder in dieser Sitzung gesendete Einstellungen. Nur geänderte Felder werden übertragen.",
+  "corsair_nodes.core": "Schließe bis zu 6 Lüfter ab Anschluss 1 ohne Lücken an. Sie bilden eine Kette. Gib die Gesamtzahl der LEDs an, maximal 204.",
+  "corsair_nodes.pro": "Beide Kanäle unterstützen zusammen bis zu 204 LEDs. Gib die Gesamtzahl der LEDs für jede Kette an. Stelle ungenutzte Kanäle auf 0.",
+  "corsair_nodes.commander": "Jeder der beiden Kanäle unterstützt bis zu 204 LEDs. Stelle ungenutzte Kanäle auf 0. Die App steuert nur die Beleuchtung und lässt die Lüfterdrehzahl unverändert.",
+  "corsair_nodes.ls100": "Pro Kanal sind bis zu 138 LEDs möglich, insgesamt bis zu 192. Die vier Streifen des Startersets haben zusammen 84 LEDs. Stelle ungenutzte Kanäle auf 0.",
+  "corsair_nodes.lt100": "Jede Säule hat 46 physische LEDs in 27 adressierbaren Gruppen. Wähle 27, 54, 81 oder 108 Gruppen für eine, zwei, drei oder vier Säulen."
+}

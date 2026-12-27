@@ -21,6 +21,24 @@ pub enum Access {
     #[default]
     Read,
     Control,
+    Screens,
+    Chatmix,
+    ScreensChatmix,
+    Lighting,
+    Batteries,
+    GameProfiles,
+}
+
+impl Access {
+    pub fn sdk(self) -> bool {
+        !matches!(self, Self::Read | Self::Control)
+    }
+    pub fn screens(self) -> bool {
+        matches!(self, Self::Screens | Self::ScreensChatmix)
+    }
+    pub fn chatmix(self) -> bool {
+        matches!(self, Self::Chatmix | Self::ScreensChatmix)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

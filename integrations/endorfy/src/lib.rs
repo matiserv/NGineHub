@@ -3,6 +3,7 @@
 
 mod catalog;
 mod evision;
+mod viro;
 
 use std::sync::Arc;
 
@@ -141,6 +142,7 @@ impl Model {
                 Arc::new(mouse.with_layout(LIV_PLUS_LAYOUT))
             }
             Driver::MouseBattery(transport) => Arc::new(CompxBattery::new(transport, usb)),
+            Driver::ViroBattery => Arc::new(viro::Viro(usb)),
             Driver::RecognisedOnly(_) => return None,
         })
     }

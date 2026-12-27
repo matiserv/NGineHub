@@ -228,13 +228,16 @@ impl Inventory {
         entries: &'static [Integration],
         hardware: &ngine_core::adapters::HardwareSnapshot,
     ) -> Vec<Report> {
-        let mut reports = Vec::new();
-        for entry in entries {
-            for device in (entry.detect)(hardware) {
-                if entry.devices.contains(&device.kind) && !device.name.trim().is_empty() {
-                    reports.push(Report { entry, device });
-                }
-            }
+        let reports =
+            ngine_core::screen::discover(|| crate::hardware::scan_routes(entries, hardware));
+        #[cfg(windows)]
+        let mut reports = reports;
+        #[cfg(windows)]
+        if let Some(entry) = entries
+            .iter()
+            .find(|e| e.id == crate::extensions::ID && !(e.isolated)())
+        {
+            crate::windows_devices::discover(&mut reports, entry, hardware);
         }
         reports
     }

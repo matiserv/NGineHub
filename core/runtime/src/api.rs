@@ -3,6 +3,8 @@
 //! a hub trzyma tylko skrót klucza.
 
 mod access;
+mod sdk;
+pub use sdk::owns_lighting;
 mod http;
 
 use std::{
@@ -63,10 +65,22 @@ pub enum Call {
     Devices,
     Rgb,
     ChangeRgb(RgbChange),
+    SessionLighting {
+        owner: usize,
+        change: Option<RgbChange>,
+    },
+    Batteries,
+    GameProfiles,
     Effects,
     Scenes,
-    UseScene { id: u32, seconds: u16 },
-    Event { program: String, event: Event },
+    UseScene {
+        id: u32,
+        seconds: u16,
+    },
+    Event {
+        program: String,
+        event: Event,
+    },
 }
 
 /// Dlaczego polecenie się nie udało. Tekst jest dla autora programu.
@@ -84,6 +98,9 @@ struct Shared {
     programs: Mutex<Programs>,
     pairings: Mutex<Pairings>,
     streams: Mutex<Vec<(u32, SyncSender<String>)>>,
+    sdk: Mutex<HashMap<usize, sdk::Client>>,
+    #[cfg(test)]
+    sdk_test: sdk::Pause,
     calls: Mutex<HashMap<u32, (Instant, u32)>>,
     connections: AtomicUsize,
     stopped: AtomicBool,
@@ -107,6 +124,7 @@ impl Drop for Server {
     fn drop(&mut self) {
         self.shared.stopped.store(true, Ordering::SeqCst);
         lock(&self.shared.streams).clear();
+        sdk::disconnect(&self.shared, None);
         // Budzi wątek, który czeka na połączenie.
         let _ = TcpStream::connect_timeout(
             &(Ipv4Addr::LOCALHOST, self.port).into(),
@@ -134,6 +152,9 @@ impl Server {
             programs: Mutex::new(programs),
             pairings: Mutex::default(),
             streams: Mutex::default(),
+            sdk: Mutex::default(),
+            #[cfg(test)]
+            sdk_test: Default::default(),
             calls: Mutex::default(),
             connections: AtomicUsize::new(0),
             stopped: AtomicBool::new(false),
@@ -184,6 +205,7 @@ impl Server {
         lock(&self.shared.streams).retain(|(program, _)| *program != id);
         let mut programs = lock(&self.shared.programs);
         programs.list.retain(|program| program.id != id);
+        sdk::disconnect(&self.shared, Some(id));
         programs.clone()
     }
 
@@ -245,11 +267,13 @@ fn serve(stream: TcpStream, shared: &Shared) -> io::Result<()> {
     }
     match answer(&request, shared) {
         Answer::Reply(response) => respond(&stream, &response),
+        Answer::Sdk(program) => sdk::serve(stream, shared, program),
         Answer::Stream(program) => follow(&stream, shared, program),
     }
 }
 
 enum Answer {
+    Sdk(Program),
     Reply(Response),
     Stream(u32),
 }
@@ -286,6 +310,12 @@ fn route(request: &Request, shared: &Shared) -> Result<Answer, Response> {
         .ok_or(Response::error(401, "missing or unknown key"))?;
     if !has_time(shared, program.id) {
         return Err(Response::error(429, "too many requests"));
+    }
+    if program.access.sdk() {
+        if method == "POST" && path.as_slice() == ["v1", "sdk"] && request.upgrade {
+            return Ok(Answer::Sdk(program));
+        }
+        return Err(Response::error(403, "key restricted to SDK session"));
     }
     let call = match (method, path.as_slice()) {
         ("GET", ["v1", "stream"]) => return Ok(Answer::Stream(program.id)),

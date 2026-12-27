@@ -216,7 +216,7 @@
   "steel.mix.behavior": "Behavior",
   "steel.mix.minimum": "Minimum ChatMix volume",
   "steel.mix.silent": "fully muted",
-  "steel.mix.floor_info": "Raise the minimum to keep both channels audible at either end of ChatMix.",
+  "steel.mix.floor_info": "The minimum applies between the stops. At each end only Game or Chat plays.",
   "steel.mix.duck": "Lower Game volume during speech",
   "steel.mix.duck_help": "Game volume returns shortly after the last word.",
   "steel.mix.free_status": "Available.",

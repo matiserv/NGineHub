@@ -11,6 +11,7 @@ pub mod lights;
 pub mod peripheral;
 #[cfg(test)]
 pub mod tests;
+pub mod verified;
 
 use std::time::Duration;
 

@@ -274,7 +274,16 @@ fn readable(entries: &'static [Integration], inventory: &Inventory) -> Vec<Hardw
     entries
         .iter()
         .filter(|entry| !(entry.isolated)())
-        .filter(|entry| inventory.reports.iter().any(|r| r.entry.id == entry.id))
+        .filter(|entry| {
+            inventory.reports.iter().any(|r| {
+                r.entry.id == entry.id
+                    && !r
+                        .device
+                        .instance
+                        .as_deref()
+                        .is_some_and(crate::hardware::native)
+            })
+        })
         .filter_map(|entry| match entry.rgb {
             Some(RgbSupport::Controller(hardware)) => Some(hardware),
             _ => None,
@@ -495,7 +504,24 @@ impl Services {
                         continue;
                     }
                     targets.parts = parts.unwrap_or_default().for_family(hardware.family);
-                    let mut present = present(entry.id, inventory);
+                    if inventory.scanned {
+                        self.direct(
+                            entry.id,
+                            crate::hardware::open_native,
+                            targets.clone(),
+                            inventory,
+                            usb_only,
+                            true,
+                        );
+                    }
+                    let mut present = inventory.reports.iter().any(|r| {
+                        r.entry.id == entry.id
+                            && r.device.shared_rgb
+                            && r.device
+                                .instance
+                                .as_deref()
+                                .is_none_or(|id| crate::hardware::sdk_allowed(id, hardware.family))
+                    });
                     if !inventory.scanned {
                         // Pierwszy skan jeszcze trwa, więc nic nie wiadomo.
                         present = self.controllers.borrow().contains_key(entry.id);
@@ -504,7 +530,7 @@ impl Services {
                 }
                 RgbSupport::Direct(open) => {
                     if self.owned.borrow().contains(entry.id) && inventory.scanned {
-                        self.direct(entry.id, open, targets, inventory, usb_only);
+                        self.direct(entry.id, open, targets, inventory, usb_only, false);
                     }
                 }
             }
@@ -541,6 +567,7 @@ impl Services {
         let expected = mine
             .filter(|report| report.device.shared_rgb)
             .filter_map(|report| report.device.instance.clone())
+            .filter(|id| crate::hardware::sdk_allowed(id, hardware.family))
             .collect();
         self.sessions.want(hardware, expected);
         if let Some(state) = controllers.get(id) {
@@ -562,6 +589,7 @@ impl Services {
         targets: Targets,
         inventory: &Inventory,
         usb_only: bool,
+        native_only: bool,
     ) {
         let mut devices = self.direct.borrow_mut();
         let mine = inventory
@@ -570,6 +598,12 @@ impl Services {
             .filter(|report| report.entry.id == id)
             .filter_map(|report| {
                 let instance = report.device.instance.clone()?;
+                if !crate::hardware::direct_allowed(&instance, id) {
+                    return None;
+                }
+                if native_only && !crate::hardware::native(&instance) {
+                    return None;
+                }
                 Some((report.device.kind.art(), instance))
             });
         let found: HashMap<_, _> = mine
@@ -599,11 +633,17 @@ impl Services {
             );
             let port = direct::Port {
                 open,
+                integration: id,
+                conflicting_session: ngine_core::openrgb::external_active,
                 part,
                 instance,
                 turn,
             };
-            self.spawn(move || direct::run(&port, &handle, &alarm, lamp::Painter::default()));
+            self.spawn(move || {
+                ngine_core::openrgb::with_native_lights(|| {
+                    direct::run(&port, &handle, &alarm, lamp::Painter::default())
+                })
+            });
         }
     }
 

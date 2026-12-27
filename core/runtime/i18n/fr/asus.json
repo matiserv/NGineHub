@@ -1,4 +1,11 @@
 {
+  "asus.bud_left": "Écouteur gauche",
+  "asus.bud_right": "Écouteur droit",
+  "asus.bud_case": "Boîtier",
+  "asus.battery_voltage": "Tension de la batterie",
+  "asus.strix_estimate": "Le niveau de la batterie est estimé à partir de la tension.",
+  "asus.cetra_rgb": "Cetra RGB ne communique pas ses réglages d’éclairage. Les valeurs initiales sont des exemples.",
+  "asus.delta_s": "16 LED en mode direct. Fermez Armoury Crate et G-Helper avant de l’activer.",
   "asus.summary": "Matériel ASUS, ROG et TUF Gaming : réglages et éclairage.",
   "asus.lift_off.low": "Basse",
   "asus.lift_off.high": "Plus haute",

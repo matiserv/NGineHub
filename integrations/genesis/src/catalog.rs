@@ -13,6 +13,7 @@ pub enum Protocol {
     Zircon500,
     Xenon770,
     Xenon200,
+    Thor230,
     Thor300,
     Thor303,
     Thor404,
@@ -120,9 +121,8 @@ pub static MODELS: &[Model] = &[
         .using(Protocol::Thor300),
     keyboard((0x258a, 0x001f), "Thor 300").owned_by(Owner::Shared),
     keyboard((0x30fa, 0x2350), "Thor 210 RGB").owned_by(Owner::Shared),
-    // Bez kolorów z programu. Widać je tylko w trybie statycznym, a jego
-    // włączenie bezpowrotnie zastępuje efekt zapisany w klawiaturze.
-    keyboard((0x331a, 0x5020), "Thor 230"),
+    // Tylko klatki w RAM. Użytkownik sam wybiera tryb statyczny w OemDrv.
+    keyboard((0x331a, 0x5020), "Thor 230").using(Protocol::Thor230),
     keyboard((0x331a, 0x501f), "Thor 230 Lite"),
     keyboard((0x331a, 0x500d), "Thor 303"),
     keyboard((0x331a, 0x5019), "Thor 303"),

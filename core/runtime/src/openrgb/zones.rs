@@ -36,7 +36,7 @@ const LED_STRIP: u32 = 4;
 /// Płyty MSI mają numer produktu równy numerowi modelu, jest ich ponad sto.
 const ANY_PRODUCT: u16 = 0;
 
-const MODELS: [Model; 4] = [
+const MODELS: [Model; 6] = [
     Model {
         kind: MOTHERBOARD,
         vendor: "Gigabyte",
@@ -75,6 +75,37 @@ const MODELS: [Model; 4] = [
         usb: &[(0x2516, 0x1000)],
         headers: &["Addressable RGB Header"],
     },
+    Model {
+        kind: MOTHERBOARD,
+        vendor: "ASUS",
+        usb: &[
+            (0x0b05, 0x1867),
+            (0x0b05, 0x1872),
+            (0x0b05, 0x18a3),
+            (0x0b05, 0x18a5),
+            (0x0b05, 0x18f3),
+            (0x0b05, 0x1939),
+            (0x0b05, 0x19af),
+            (0x0b05, 0x1aa6),
+            (0x0b05, 0x1bed),
+        ],
+        headers: &[
+            "Addressable RGB Header 1",
+            "Addressable RGB Header 2",
+            "Addressable RGB Header 3",
+            "Addressable RGB Header 4",
+            "Addressable RGB Header 5",
+            "Addressable RGB Header 6",
+            "Addressable RGB Header 7",
+            "Addressable RGB Header 8",
+        ],
+    },
+    Model {
+        kind: LED_STRIP,
+        vendor: "CoolerMaster",
+        usb: &[(0x2516, 0x0173), (0x2516, 0x01c9), (0x2516, 0x01cb)],
+        headers: &["Port 1 (Gen1)", "Port 2 (Gen1)", "Port 3 (Gen1)"],
+    },
 ];
 
 impl Model {
@@ -98,8 +129,12 @@ impl Model {
 
     #[cfg(any(windows, test))]
     fn header(&self, zone: &Zone) -> Option<&'static str> {
-        self.connector(zone)
-            .filter(|_| zone.kind == 1 && zone.min == 0 && zone.max > 0)
+        self.connector(zone).filter(|_| {
+            zone.kind == 1
+                && zone.min < zone.max
+                && (zone.min == 0
+                    || self.vendor == "CoolerMaster" && zone.min == 6 && zone.max == 60)
+        })
     }
 }
 
@@ -142,6 +177,57 @@ pub(super) fn usb_id(path: &str) -> Option<(u16, u16)> {
 /// USB nie pozwala udostępnić zmiany liczby diod.
 pub(super) fn connector(device: &super::Controller, zone: &Zone) -> Option<&'static str> {
     let usb = usb_id(&device.location)?;
+    if let (0x2516, pid @ (0x0173 | 0x01c9 | 0x01cb)) = usb {
+        // A1 and A1 V2 have three ports. The Mini exposes only port 1.
+        if device.kind != LED_STRIP
+            || !device
+                .vendor
+                .replace(' ', "")
+                .eq_ignore_ascii_case("CoolerMaster")
+        {
+            return None;
+        }
+        let count = if pid == 0x01cb { 1 } else { 3 };
+        const GEN1: [&str; 3] = ["Port 1 (Gen1)", "Port 2 (Gen1)", "Port 3 (Gen1)"];
+        const GEN2: [[&str; 5]; 3] = [
+            [
+                "Port 1, Gen2 Subport 1",
+                "Port 1, Gen2 Subport 2",
+                "Port 1, Gen2 Subport 3",
+                "Port 1, Gen2 Subport 4",
+                "Port 1, Gen2 Subport 5",
+            ],
+            [
+                "Port 2, Gen2 Subport 1",
+                "Port 2, Gen2 Subport 2",
+                "Port 2, Gen2 Subport 3",
+                "Port 2, Gen2 Subport 4",
+                "Port 2, Gen2 Subport 5",
+            ],
+            [
+                "Port 3, Gen2 Subport 1",
+                "Port 3, Gen2 Subport 2",
+                "Port 3, Gen2 Subport 3",
+                "Port 3, Gen2 Subport 4",
+                "Port 3, Gen2 Subport 5",
+            ],
+        ];
+        return match (zone.min, zone.max) {
+            (6, 60) => GEN1[..count]
+                .iter()
+                .copied()
+                .find(|name| *name == zone.name),
+            (n, m) if n == m && (1..=60).contains(&n) => GEN2[..count]
+                .iter()
+                .flatten()
+                .copied()
+                .find(|name| *name == zone.name),
+            _ => None,
+        };
+    }
+    if device.vendor.eq_ignore_ascii_case("ASUS") && zone.max > 500 {
+        return None;
+    }
     MODELS
         .iter()
         .find(|model| {

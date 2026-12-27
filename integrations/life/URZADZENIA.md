@@ -16,7 +16,9 @@ This inventory dates from December 25, 2026. We checked the G29 on physical hard
 | Steering Wheels PRO, RS50 | up to 2700° range, power, damping, filter | range via function 8138 |
 | G602 | DPI and polling rate | Shared HID++; sensor numbers and sensitivity list are reported differently than other mice |
 | G300, G600 | three onboard memory profiles: DPI, polling rate, color, buttons | proprietary HID reports, without HID++ |
-| G5, G9, G9x, G100s, G400, G500, G700, G13, G15, G19, G105, G110, G510, G710+, G35, G330, G430, G930, ASTRO A20 X, A50 | various | name only, we do not know or do not support the protocol |
+| Legacy mice, GamePanel, G930, ASTRO A20 X and A50 Gen 5 | Varies by USB ID and interface | See [legacy protocols and limits](../../docs/logitech-coverage.md) |
+| G19, G110 | G1–G12 and M banks, live RGB on G19, red/blue on G110 | G19 LCD via existing WinUSB, see [ScreenNGine display adapters](../../docs/screen-devices.md) |
+| G3, G5 C049, G100s, G35, G330, G430 | various | Detection only on the hardware path |
 | G435, joysticks, cameras | proprietary protocols | not included |
 
 ## Intentional limits

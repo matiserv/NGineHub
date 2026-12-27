@@ -130,6 +130,16 @@ impl Brand {
         let Some(roster) = &self.roster else {
             return false;
         };
+        if self.hardware.is_some_and(|hardware| {
+            roster.devices.iter().any(|target| {
+                target
+                    .instance
+                    .as_deref()
+                    .is_some_and(|id| !crate::hardware::sdk_allowed(id, hardware.family))
+            })
+        }) {
+            return true;
+        }
         self.expected.iter().any(|id| {
             !self.detected_with.contains(id)
                 && !roster

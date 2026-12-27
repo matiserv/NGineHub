@@ -4,7 +4,9 @@ Find your device under its brand to see how far testing has gone.
 
 - **Tested on hardware** means someone ran NGineHub on a physical device. Some settings may still need testing.
 - **Expected to work** means the integration follows a documented protocol and still needs a hardware test. Support may cover only lighting or battery readings.
-- **Detection only** means NGineHub shows the model name without sending commands.
+- **Detection only** means the integration knows the name and has no model-specific controls.
+
+Ratings group models by name. Check [connection and feature limits](docs/v0.4.2.md) for individual USB variants. Generic Windows audio controls, Dynamic Lighting and global macros alone do not raise a rating.
 
 Own a device on this list? [Tell us what works](https://github.com/matiserv/NGineHub/issues/new/choose). See the [integration notes](docs/) for model-specific limits.
 
@@ -12,21 +14,21 @@ Own a device on this list? [Tell us what works](https://github.com/matiserv/NGin
 | --- | ---: | ---: | ---: |
 | SteelSeries | 3 | 175 | 0 |
 | HyperX | 1 | 56 | 0 |
-| Logitech | 2 | 75 | 25 |
-| Razer | 0 | 287 | 183 |
-| Genesis | 0 | 11 | 17 |
-| Dark Project | 0 | 39 | 5 |
+| Logitech | 2 | 98 | 5 |
+| Razer | 0 | 399 | 77 |
+| Genesis | 0 | 12 | 16 |
+| Dark Project | 0 | 40 | 4 |
 | Nubi | 0 | 13 | 0 |
-| Corsair | 0 | 106 | 20 |
-| Wooting | 0 | 13 | 2 |
+| Corsair | 0 | 133 | 0 |
+| Wooting | 0 | 15 | 0 |
 | QMK, VIA and Vial | 0 | 2 | 0 |
-| ROCCAT and Turtle Beach | 0 | 34 | 26 |
-| Endorfy and SPC Gear | 0 | 16 | 6 |
-| Cooler Master | 0 | 34 | 15 |
+| ROCCAT and Turtle Beach | 0 | 48 | 14 |
+| Endorfy and SPC Gear | 0 | 17 | 5 |
+| Cooler Master | 0 | 39 | 10 |
 | MSI | 0 | 160 | 0 |
-| Lamzu, Pulsar, Endgame Gear, Glorious, VXE and Zaopin | 0 | 71 | 10 |
+| Lamzu, Pulsar, Endgame Gear, Glorious, VXE and Zaopin | 0 | 77 | 4 |
 | Network lighting | 0 | 5 | 0 |
-| ASUS | 0 | 117 | 9 |
+| ASUS | 0 | 124 | 3 |
 | GIGABYTE | 2 | 9 | 0 |
 
 ## SteelSeries
@@ -69,50 +71,48 @@ Own a device on this list? [Tell us what works](https://github.com/matiserv/NGin
 
 ### Expected to work
 
-- Keyboards: G213 Prodigy, G410, G413, G512 SE, G512/G513, G515 LIGHTSPEED TKL, G515 Rapid TKL, G515 TKL, G610, G810, G815, G910 Orion Spark, G910 Orion Spectrum, G915, G915 TKL, G915 X, G915 X LIGHTSPEED
-- Mice: G PRO, G PRO HERO, G Pro Wireless, G102/G203 LIGHTSYNC, G203, G300, G302, G303, G303 Shroud Edition, G304 X LIGHTSPEED, G305 X SUPERLIGHT, G402, G403 HERO, G403 Prodigy, G403 Wireless, G502, G502 LIGHTSPEED, G502 Proteus Spectrum, G502 X, G502 X LIGHTSPEED, G502 X PLUS, G600, G703, G703 HERO, G705, G900, G903, G903 HERO, M500s, MX518, PRO 2 LIGHTSPEED, PRO X 2 DEX, PRO X 2 SUPERSTRIKE, PRO X SUPERLIGHT, PRO X SUPERLIGHT 2, PRO X SUPERLIGHT 2c
-- Headsets: G PRO X, G PRO X 2, G PRO X 2 LIGHTSPEED, G PRO X 3 LIGHTSPEED, G PRO X Wireless, G325 LIGHTSPEED, G431, G432, G433, G522 LIGHTSPEED, G533, G535, G633, G635, G733, G933, G935
+- Keyboards: G105, G11, G110, G13, G15, G15 v2, G19, G213 Prodigy, G410, G413, G510, G512 SE, G512/G513, G515 LIGHTSPEED TKL, G515 Rapid TKL, G515 TKL, G610, G710+, G810, G815, G910 Orion Spark, G910 Orion Spectrum, G915, G915 TKL, G915 X, G915 X LIGHTSPEED
+- Mice: G PRO, G PRO HERO, G Pro Wireless, G102/G203 LIGHTSYNC, G203, G300, G302, G303, G303 Shroud Edition, G304 X LIGHTSPEED, G305 X SUPERLIGHT, G400, G400s, G402, G403 HERO, G403 Prodigy, G403 Wireless, G5, G500, G500s, G502, G502 LIGHTSPEED, G502 Proteus Spectrum, G502 X, G502 X LIGHTSPEED, G502 X PLUS, G600, G700, G700s, G703, G703 HERO, G705, G9, G900, G903, G903 HERO, G9x, G9x MW3 Edition, M500s, MX518, PRO 2 LIGHTSPEED, PRO X 2 DEX, PRO X 2 SUPERSTRIKE, PRO X SUPERLIGHT, PRO X SUPERLIGHT 2, PRO X SUPERLIGHT 2c
+- Headsets: ASTRO A20 X LIGHTSPEED, ASTRO A20 X USB, ASTRO A50 Gen 5, G PRO X, G PRO X 2, G PRO X 2 LIGHTSPEED, G PRO X 3 LIGHTSPEED, G PRO X Wireless, G325 LIGHTSPEED, G431, G432, G433, G522 LIGHTSPEED, G533, G535, G633, G635, G733, G930, G933, G935
 - Wheels: Driving Force GT, G25, G27, G923
 - Speakers: G560
 
 ### Detection only
 
-- Keyboards: G105, G11/G15, G110, G13, G15, G19, G510, G710+
-- Mice: G100s, G3, G400, G400s, G5, G500, G500s, G700, G700s, G9, G9x
-- Headsets: ASTRO A20 X, ASTRO A50, G330, G35, G430, G930
+- Mice: G100s, G3
+- Headsets: G330, G35, G430
 
 ## Razer
 
 ### Expected to work
 
-- Keyboards: Anansi, BlackWidow 2019, BlackWidow Chroma, BlackWidow Chroma Tournament Edition, BlackWidow Chroma V2, BlackWidow Elite, BlackWidow Essential, BlackWidow Lite, BlackWidow Overwatch, BlackWidow Stealth, BlackWidow Stealth Edition, BlackWidow Tournament Edition 2014, BlackWidow Ultimate 2012, BlackWidow Ultimate 2013, BlackWidow Ultimate 2016, BlackWidow V3, BlackWidow V3 Mini (Wired), BlackWidow V3 Mini (Wireless), BlackWidow V3 Pro (Wired), BlackWidow V3 Pro (Wireless), BlackWidow V3 TKL, BlackWidow V4, BlackWidow V4 75% (Wired), BlackWidow V4 75% Xbox 25th Anniversary, BlackWidow V4 Low Profile HyperSpeed (Wired), BlackWidow V4 Low Profile TKL (Wired), BlackWidow V4 Low Profile TKL (Wireless), BlackWidow V4 Mini Hyperspeed, BlackWidow V4 Pro, BlackWidow V4 Pro 75% (Wired), BlackWidow V4 Pro 75% (Wireless), BlackWidow V4 TKL (Wired), BlackWidow V4 TKL (Wireless), BlackWidow V4 X, BlackWidow X Chroma, BlackWidow X Chroma Tournament Edition, BlackWidow X Ultimate, Blade (2016), Blade (Late 2016), Blade 14 (2021), Blade 14 (2022), Blade 14 (2023), Blade 15 (2018 Advanced), Blade 15 (2018 Base), Blade 15 (2018 Mercury), Blade 15 (2019 Advanced), Blade 15 (2019 Base), Blade 15 (2019 Mercury), Blade 15 (2019 Studio), Blade 15 (2020 Advanced), Blade 15 (2020 Base), Blade 15 (2021 Advanced), Blade 15 (2021 Base), Blade 15 (2022), Blade 15 (Late 2020), Blade 15 (Late 2021 Advanced), Blade Pro (2016), Blade Pro (2017 FullHD), Blade Pro (2017), Blade Pro (2019), Blade Pro (Late 2019), Blade Pro 17 (2020), Blade Pro 17 (2021), Blade Stealth (2016), Blade Stealth (2017), Blade Stealth (2019), Blade Stealth (2020), Blade Stealth (Late 2016), Blade Stealth (Late 2017), Blade Stealth (Late 2019), Blade Stealth (Late 2020), Book 13 (2020), Cynosa Chroma, Cynosa Chroma Pro, Cynosa Chroma V2, Cynosa Lite, DeathStalker (Essential), DeathStalker Chroma, DeathStalker Expert, DeathStalker V2, DeathStalker V2 Pro (Wired), DeathStalker V2 Pro (Wireless), DeathStalker V2 Pro TKL (Wired), DeathStalker V2 Pro TKL (Wireless), Huntsman, Huntsman Elite, Huntsman Mini, Huntsman Mini (JP), Huntsman Mini Analog, Huntsman Signature Edition, Huntsman Tournament Edition, Huntsman V2, Huntsman V2 Analog, Huntsman V2 TKL, Huntsman V3 HE Magnetic Mini, Huntsman V3 HE Magnetic TKL 8KHz, Huntsman V3 Pro, Huntsman V3 Pro 8KHz, Huntsman V3 Pro Low-Profile TKL 8KHz, Huntsman V3 Pro Mini, Huntsman V3 Pro Mini 8KHz, Huntsman V3 Pro TKL White, Huntsman V3 TKL 8KHz, Joro, Orbweaver Chroma, Ornata, Ornata Chroma, Ornata Chroma V2, Ornata V3, Ornata V3 Rev2, Ornata V3 TKL, Ornata V3 X, Ornata V3 X Rev2, Reclusa Mini 65% (Wired), Reclusa Mini 65% (Wireless), Reclusa X Mini 65%, Tartarus Chroma, Tartarus Pro, Tartarus V2, Tartarus V2 Pro
-- Mice: Abyssus 1800, Abyssus 2000, Abyssus 2014, Abyssus Elite D.Va Edition, Abyssus Essential, Abyssus V2, Atheris, Basilisk, Basilisk Essential, Basilisk Mobile, Basilisk Ultimate (Wired), Basilisk Ultimate (Wireless), Basilisk V2, Basilisk V3, Basilisk V3 35K, Basilisk V3 Pro (Wired), Basilisk V3 Pro (Wireless), Basilisk V3 Pro 35K (Wired), Basilisk V3 Pro 35K (Wireless), Basilisk V3 Pro 35K Phantom Green (Wired), Basilisk V3 Pro 35K Phantom Green (Wireless), Basilisk V3 Pro 35K Xbox 25th Anniversary (Wired), Basilisk V3 Pro 35K Xbox 25th Anniversary (Wireless), Basilisk V3 X HyperSpeed, Basilisk V4 HyperSpeed (Wired), Basilisk V4 HyperSpeed (Wireless), Basilisk X HyperSpeed, Boomslang 20th Anniversary Edition, Cobra, Cobra HyperSpeed (Wired), Cobra HyperSpeed (Wireless), Cobra Pro (Wired), Cobra Pro (Wireless), DeathAdder 1800, DeathAdder 2000, DeathAdder 2013, DeathAdder 3500, DeathAdder Chroma, DeathAdder Elite, DeathAdder Essential, DeathAdder Essential V2, DeathAdder Essential White Edition, DeathAdder V2, DeathAdder V2 Lite, DeathAdder V2 Mini, DeathAdder V2 Pro (Wired), DeathAdder V2 Pro (Wireless), DeathAdder V2 X HyperSpeed, DeathAdder V3, DeathAdder V3 HyperSpeed, DeathAdder V3 Pro, DeathAdder V4 HyperSpeed, DeathAdder V4 Pro, DeathAdder V4 Pro Carbon Fiber Edition (Wired), DeathAdder V4 Pro Carbon Fiber Edition (Wireless), Diamondback, HyperPolling Wireless Dongle, Imperator 2012, Lancehead 2017 (Wired), Lancehead 2017 (Wireless), Lancehead 2019 (Wired), Lancehead 2019 (Wireless), Lancehead Tournament Edition, Mamba 2012 (Wired), Mamba 2012 (Wireless), Mamba 2015 (Wired), Mamba 2015 (Wireless), Mamba 2018 (Wired), Mamba 2018 (Wireless), Mamba Elite, Mamba Hyperflux (Wired), Mamba Tournament Edition, Naga, Naga 2012, Naga 2014, Naga Chroma, Naga Classic, Naga Epic, Naga Epic Chroma, Naga Epic Chroma (Dock), Naga Hex, Naga Hex (Red), Naga Hex V2, Naga Left Handed, Naga Pro (Wired), Naga Pro (Wireless), Naga Pro V2 (Wired), Naga Pro V2 (Wireless), Naga Pro V3 (Wired), Naga Pro V3 (Wireless), Naga Trinity, Naga V2 HyperSpeed, Naga X, Orochi, Orochi 2013, Orochi V2, Orochi V2 (2026), Orochi V2 (Bluetooth), Ouroboros, Pro Click, Pro Click Mini, Pro Click V2, Pro Click V2 Vertical Edition, Taipan, Viper, Viper 8kHz, Viper Mini, Viper Mini Signature Edition, Viper Ultimate (Wired), Viper Ultimate (Wireless), Viper V2 Pro, Viper V3 HyperSpeed, Viper V3 Pro, Viper V3 Pro SE (Wired), Viper V3 Pro SE (Wireless), Viper V4 HyperSpeed, Viper V4 Pro (Wired), Viper V4 Pro (Wireless)
-- Mouse pads: Firefly, Firefly Hyperflux, Firefly V2, Firefly V2 Pro, Goliathus, Goliathus Chroma 3XL, Goliathus Extended, Strider Chroma
-- Headsets: Kraken 7.1, Kraken 7.1 Chroma, Kraken 7.1 V2, Kraken Kitty Black Edition V2, Kraken Kitty Edition, Kraken Kitty V2 Pro, Kraken Kitty V3 Pro (Wired), Kraken Kitty V3 Pro (Wireless), Kraken Ultimate, Kraken V3, Kraken V3 HyperSense, Kraken V3 X, Kraken V4 (Wired), Kraken V4 (Wireless), Tiamat 7.1 V2
-- Microphones: Seiren Emote
-- Speakers: Leviathan V2, Leviathan V2 X, Nommo Chroma, Nommo Pro
-- Light strips and accessories: Base Station Chroma, Base Station V2 Chroma, Charging Pad Chroma, Chroma Addressable RGB Controller, Chroma HDK, Chroma Mug Holder, Chroma PC Case Lighting Kit, Core, Core X, Hanbo Chroma, Laptop Stand Chroma, Laptop Stand Chroma V2, Lian Li O11 Dynamic, Mouse Bungee V3 Chroma, Mouse Dock Chroma, Mouse Dock Pro, Mouse Dock V2 Pro, Raptor 27, Raptor 27 (165 Hz), Thunderbolt 5 Dock Chroma, Tomahawk ATX
+- Keyboards: Anansi, BlackWidow 2019, BlackWidow Chroma, BlackWidow Chroma Tournament Edition, BlackWidow Chroma V2, BlackWidow Elite, BlackWidow Essential, BlackWidow Lite, BlackWidow Overwatch, BlackWidow Stealth, BlackWidow Stealth Edition, BlackWidow Tournament Edition 2014, BlackWidow Ultimate 2012, BlackWidow Ultimate 2013, BlackWidow Ultimate 2016, BlackWidow V3, BlackWidow V3 Mini (Wired), BlackWidow V3 Mini (Wireless), BlackWidow V3 Pro (Wired), BlackWidow V3 Pro (Wireless), BlackWidow V3 TKL, BlackWidow V4, BlackWidow V4 75% (Wired), BlackWidow V4 75% Xbox 25th Anniversary, BlackWidow V4 Low Profile HyperSpeed (Wired), BlackWidow V4 Low Profile HyperSpeed (Wireless), BlackWidow V4 Low Profile TKL (Wired), BlackWidow V4 Low Profile TKL (Wireless), BlackWidow V4 Mini Hyperspeed, BlackWidow V4 Pro, BlackWidow V4 Pro 75% (Wired), BlackWidow V4 Pro 75% (Wireless), BlackWidow V4 TKL (Wired), BlackWidow V4 TKL (Wireless), BlackWidow V4 X, BlackWidow X Chroma, BlackWidow X Chroma Tournament Edition, BlackWidow X TKL, BlackWidow X Ultimate, Blade (2016), Blade (Late 2016), Blade 14 (2021), Blade 14 (2022), Blade 14 (2023), Blade 14 (2024), Blade 14 (2025), Blade 15 (2018 Advanced), Blade 15 (2018 Base), Blade 15 (2018 Mercury), Blade 15 (2019 Advanced), Blade 15 (2019 Base), Blade 15 (2019 Mercury), Blade 15 (2019 Studio), Blade 15 (2020 Advanced), Blade 15 (2020 Base), Blade 15 (2021 Advanced), Blade 15 (2021 Base), Blade 15 (2022), Blade 15 (2023), Blade 15 (Late 2020), Blade 15 (Late 2021 Advanced), Blade 16 (2023), Blade 16 (2024), Blade 16 (2025), Blade 16 (2026), Blade 17 (2022), Blade 17 Pro (Early 2021), Blade 18 (2023), Blade 18 (2024), Blade 18 (2025), Blade 18 (2026), Blade Advanced (Late 2019), Blade Pro (2014), Blade Pro (2016), Blade Pro (2017 FullHD), Blade Pro (2017), Blade Pro (2019), Blade Pro (Late 2019), Blade Pro 17 (2020), Blade Pro 17 (2021), Blade Stealth (2016), Blade Stealth (2017), Blade Stealth (2019), Blade Stealth (2020), Blade Stealth (Late 2016), Blade Stealth (Late 2017), Blade Stealth (Late 2019), Blade Stealth (Late 2020), Book 13 (2020), Cynosa Chroma, Cynosa Chroma Pro, Cynosa Chroma V2, Cynosa Lite, Cynosa Pro, DeathStalker (Essential), DeathStalker Chroma, DeathStalker Expert, DeathStalker Ultimate, DeathStalker V2, DeathStalker V2 Pro (Wired), DeathStalker V2 Pro (Wireless), DeathStalker V2 Pro TKL (Wired), DeathStalker V2 Pro TKL (Wireless), Huntsman, Huntsman Elite, Huntsman Essential, Huntsman Mini, Huntsman Mini (JP), Huntsman Mini Analog, Huntsman Signature Edition, Huntsman Tournament Edition, Huntsman V2, Huntsman V2 Analog, Huntsman V2 TKL, Huntsman V3 HE Magnetic Mini, Huntsman V3 HE Magnetic TKL 8KHz, Huntsman V3 Pro, Huntsman V3 Pro 8KHz, Huntsman V3 Pro Low-Profile TKL 8KHz, Huntsman V3 Pro Mini, Huntsman V3 Pro Mini 8KHz, Huntsman V3 Pro TKL 8KHz, Huntsman V3 Pro TKL White, Huntsman V3 TKL 8KHz, Huntsman V3 X TKL, Joro, Joro (Wireless), Nostromo, Orbweaver, Orbweaver Chroma, Ornata, Ornata Chroma, Ornata Chroma V2, Ornata V3, Ornata V3 Rev2, Ornata V3 TKL, Ornata V3 X, Ornata V3 X Rev2, Pokémon Pikachu Keyboard, Pro Type, Pro Type Ergo (Wired), Pro Type Ergo (Wireless), Pro Type Ultra (Wired), Pro Type Ultra (Wireless), Reclusa Mini 65% (Wired), Reclusa Mini 65% (Wireless), Reclusa X Mini 65%, Tartarus, Tartarus Chroma, Tartarus Pro, Tartarus V2, Tartarus V2 Pro, Turret Keyboard (Gears of War 5), Turret Keyboard (Wired)
+- Mice: Abyssus 1800, Abyssus 2000, Abyssus 2014, Abyssus Elite D.Va Edition, Abyssus Essential, Abyssus Lite, Abyssus V2, Atheris, Basilisk, Basilisk Essential, Basilisk Mobile, Basilisk Ultimate (Wired), Basilisk Ultimate (Wireless), Basilisk V2, Basilisk V3, Basilisk V3 35K, Basilisk V3 Pro (Wired), Basilisk V3 Pro (Wireless), Basilisk V3 Pro 35K (Wired), Basilisk V3 Pro 35K (Wireless), Basilisk V3 Pro 35K Phantom Green (Wired), Basilisk V3 Pro 35K Phantom Green (Wireless), Basilisk V3 Pro 35K Xbox 25th Anniversary (Wired), Basilisk V3 Pro 35K Xbox 25th Anniversary (Wireless), Basilisk V3 X HyperSpeed, Basilisk V4 HyperSpeed (Wired), Basilisk V4 HyperSpeed (Wireless), Basilisk V4 Pro (Wired), Basilisk V4 Pro (Wireless), Basilisk X HyperSpeed, Boomslang 20th Anniversary Edition, Cobra, Cobra HyperSpeed (Wired), Cobra HyperSpeed (Wireless), Cobra Pro (Wired), Cobra Pro (Wireless), DeathAdder 1800, DeathAdder 2000, DeathAdder 2013, DeathAdder 3500, DeathAdder Chroma, DeathAdder Elite, DeathAdder Essential, DeathAdder Essential V2, DeathAdder Essential White Edition, DeathAdder V2, DeathAdder V2 Lite, DeathAdder V2 Mini, DeathAdder V2 Pro (Wired), DeathAdder V2 Pro (Wireless), DeathAdder V2 X HyperSpeed, DeathAdder V3, DeathAdder V3 HyperSpeed, DeathAdder V3 Pro, DeathAdder V4 HyperSpeed, DeathAdder V4 Pro, DeathAdder V4 Pro Carbon Fiber Edition (Wired), DeathAdder V4 Pro Carbon Fiber Edition (Wireless), Diamondback, HyperPolling Wireless Dongle, Imperator 2012, Jugan, Lancehead 2017 (Wired), Lancehead 2017 (Wireless), Lancehead 2019 (Wired), Lancehead 2019 (Wireless), Lancehead Tournament Edition, Mamba 2012 (Wired), Mamba 2012 (Wireless), Mamba 2015 (Wired), Mamba 2015 (Wireless), Mamba 2018 (Wired), Mamba 2018 (Wireless), Mamba Elite, Mamba Hyperflux (Wired), Mamba Tournament Edition, Naga, Naga 2012, Naga 2014, Naga Chroma, Naga Classic, Naga Epic, Naga Epic Chroma, Naga Epic Chroma (Dock), Naga Hex, Naga Hex (Red), Naga Hex V2, Naga Left Handed, Naga Pro (Wired), Naga Pro (Wireless), Naga Pro V2 (Wired), Naga Pro V2 (Wireless), Naga Pro V3 (Wired), Naga Pro V3 (Wireless), Naga Trinity, Naga V2 HyperSpeed, Naga X, Orochi, Orochi 2013, Orochi V2, Orochi V2 (2026), Orochi V2 (Bluetooth), Ouroboros, Pro Click, Pro Click Mini, Pro Click V2, Pro Click V2 Vertical Edition, Taipan, Turret Mouse (Gears of War 5), Turret Mouse for Xbox One, Viper, Viper 8kHz, Viper Mini, Viper Mini Signature Edition, Viper Ultimate (Wired), Viper Ultimate (Wireless), Viper V2 Pro, Viper V3 HyperSpeed, Viper V3 Pro, Viper V3 Pro SE (Wired), Viper V3 Pro SE (Wireless), Viper V4 HyperSpeed, Viper V4 Pro (Wired), Viper V4 Pro (Wireless)
+- Mouse pads: Firefly, Firefly Hyperflux, Firefly V2, Firefly V2 Pro, Goliathus, Goliathus Chroma 3XL, Goliathus Extended, HyperFlux V2 Hard Edition, Strider Chroma
+- Headsets: Barracuda, Barracuda (Wired), Barracuda Pro, Barracuda Pro (Wired), Barracuda Pro (Wireless), Barracuda V2 Pro (Wired), Barracuda V2 Pro (Wireless), Barracuda V2 X (Wired), Barracuda V2 X (Wireless), Barracuda X 2.4 (Macronix), Barracuda X 2022 (YS-Tech 2.4), Barracuda X Chroma, BlackShark V2 HyperSpeed (Wired), BlackShark V2 HyperSpeed (Wireless), BlackShark V2 Pro (Wireless), BlackShark V2 Pro 2.4, BlackShark V3 (Wired), BlackShark V3 (Wireless), BlackShark V3 Pro (Wired), BlackShark V3 Pro (Wireless), BlackShark V3 Pro for PlayStation (Wired), BlackShark V3 Pro for PlayStation (Wireless), BlackShark V3 Pro for Xbox (Wired), BlackShark V3 Pro for Xbox (Wireless), BlackShark V3 X (Wired), BlackShark V3 X (Wireless), BlackShark V3 X HyperSpeed for PlayStation (Wired), BlackShark V3 X HyperSpeed for PlayStation (Wireless), BlackShark V3 X HyperSpeed for Xbox (Wired), BlackShark V3 X HyperSpeed for Xbox (Wireless), BlackShark V3 for PlayStation, BlackShark V3 for Xbox (Wired), BlackShark V3 for Xbox (Wireless), Hammerhead V3 Chroma, Hammerhead V3 HyperSpeed, Hammerhead V3 X HyperSpeed, Hammerhead V3 X HyperSpeed Kuromi Edition, Hammerhead V3 X HyperSpeed for PlayStation, Hammerhead V3 X HyperSpeed for Xbox, Kraken 7.1, Kraken 7.1 Chroma, Kraken 7.1 V2, Kraken Kitty Black Edition V2, Kraken Kitty Edition, Kraken Kitty V2 Pro, Kraken Kitty V3, Kraken Kitty V3 BT, Kraken Kitty V3 Pro (Wired), Kraken Kitty V3 Pro (Wireless), Kraken Tournament Edition, Kraken Ultimate, Kraken V3, Kraken V3 HyperSense, Kraken V3 X, Kraken V4 (Wired), Kraken V4 (Wireless), Kraken V4 Pro (Wired), Kraken V4 Pro (Wireless), Kraken V4 X, Kraken V4 X Sensa HD Haptics, Kraken X USB, Nari (Wireless), Nari Essential (Wired), Nari Essential (Wireless), Nari Ultimate (Wireless), Tiamat 7.1 V2
+- Microphones: Seiren Emote, Seiren V2 Pro, Seiren V2 X, Seiren V3 Chroma, Seiren V3 Chroma 32-Bit, Seiren V3 Mini, Seiren V3 Pro
+- Speakers: Clio, Clio X, Leviathan V2, Leviathan V2 Pro, Leviathan V2 X, Mako, Mako X, Nommo Chroma, Nommo Pro, Nommo V2, Nommo V2 Pro, Nommo V2 X
+- Light strips and accessories: Base Station Chroma, Base Station V2 Chroma, Base Station V3 Chroma, Charging Pad Chroma, Chroma Addressable RGB Controller, Chroma HDK, Chroma Mug Holder, Chroma PC Case Lighting Kit, Chroma Wireless ARGB Controller, Core, Core X, Hanbo Chroma, Handheld Dock Chroma, Laptop Cooling Pad, Laptop Stand Chroma, Laptop Stand Chroma V2, Lian Li O11 Dynamic, Monitor Stand Chroma, Mouse Bungee V3 Chroma, Mouse Dock Chroma, Mouse Dock Pro, Mouse Dock V2 Pro, Raptor 27, Raptor 27 (165 Hz), Thunderbolt 5 Dock Chroma, Tomahawk ATX, Tomahawk Gaming Desktop
 
 ### Detection only
 
-- Keyboards: Arctosa, BlackWidow V4 Low Profile HyperSpeed (Wireless), BlackWidow X, BlackWidow X TKL, BlackWidow X Tournament Edition, BlackWidow X Ultimate SE, Blade 14 (2013), Blade 14 (2024), Blade 14 (2025), Blade 15 (2023), Blade 16 (2023), Blade 16 (2024), Blade 16 (2025), Blade 16 (2026), Blade 17 (2022), Blade 17 Pro (Early 2021), Blade 18 (2023), Blade 18 (2024), Blade 18 (2025), Blade 18 (2026), Blade Advanced (Late 2019), Blade Pro (2014), Cyclosa, Cynosa, Cynosa Pro, Cynosa Pro (2014), DeathStalker Essential, DeathStalker Essential 2014, DeathStalker Ultimate, Edge Keyboard Dock, Huntsman Essential, Huntsman V3 Pro TKL 8KHz, Huntsman V3 X TKL, Joro (Wireless), Lycosa, Marauder, Nostromo, Orbweaver, Pokémon Pikachu Keyboard, Pro Type, Pro Type Ergo (Wired), Pro Type Ergo (Wireless), Pro Type Ultra (Wired), Pro Type Ultra (Wireless), ProType, Reclusa, Star Wars: The Old Republic Gaming Keyboard, TRON Gaming Keyboard, Tarantula, Tartarus, Turret Keyboard (Gears of War 5), Turret Keyboard (Wired), Turret Keyboard (Wireless)
-- Mice: Abyssus 3500, Abyssus Lite, Basilisk V4 Pro (Wired), Basilisk V4 Pro (Wireless), Boomslang Collector's Edition, Copperhead, DeathAdder, DeathAdder 3.5G, DeathAdder 3.5G Black, DeathAdder Pro, DeathAdder TP, Diamondback (1600 DPI), Diamondback 3G, Diamondback Optical Mouse, Habu, Imperator (5600 DPI), Jugan, Krait, Krait 2013, Lachesis (4000 DPI), Lachesis (5600 DPI), Mamba, Orochi 2011, Ouroboros (Wireless), Salmosa, Spectre, Star Wars: The Old Republic Gaming Mouse, TRON Gaming Mouse, Taipan 3500, Turret Mouse (Gears of War 5), Turret Mouse for Xbox One
-- Mouse pads: HyperFlux V2 Hard Edition
-- Headsets: Banshee, Barracuda, Barracuda (Wired), Barracuda Pro, Barracuda Pro (Wired), Barracuda Pro (Wireless), Barracuda V2 Pro (Wired), Barracuda V2 Pro (Wireless), Barracuda V2 X (Wired), Barracuda V2 X (Wireless), Barracuda X, Barracuda X 2.4, Barracuda X Chroma, BlackShark V2 HyperSpeed (Wired), BlackShark V2 HyperSpeed (Wireless), BlackShark V2 Pro (Wired), BlackShark V2 Pro (Wireless), BlackShark V2 Pro 2.4, BlackShark V3 (Wired), BlackShark V3 (Wireless), BlackShark V3 Pro (Wired), BlackShark V3 Pro (Wireless), BlackShark V3 Pro for PlayStation (Wired), BlackShark V3 Pro for PlayStation (Wireless), BlackShark V3 Pro for Xbox (Wired), BlackShark V3 Pro for Xbox (Wireless), BlackShark V3 X (Wired), BlackShark V3 X (Wireless), BlackShark V3 X HyperSpeed for PlayStation (Wired), BlackShark V3 X HyperSpeed for PlayStation (Wireless), BlackShark V3 X HyperSpeed for Xbox (Wired), BlackShark V3 X HyperSpeed for Xbox (Wireless), BlackShark V3 for PlayStation, BlackShark V3 for Xbox (Wired), BlackShark V3 for Xbox (Wireless), Electra V2 USB, Hammerhead HyperSpeed 2.4, Hammerhead Pro HyperSpeed 2.4, Hammerhead USB-C ANC, Hammerhead V3, Hammerhead V3 Chroma, Hammerhead V3 HyperSpeed, Hammerhead V3 X HyperSpeed, Hammerhead V3 X HyperSpeed Kuromi Edition, Hammerhead V3 X HyperSpeed for PlayStation, Hammerhead V3 X HyperSpeed for Xbox, Kaira Pro 2.4, Kraken 7.1 Special Edition, Kraken ANC V2, Kraken Kitty V3, Kraken Kitty V3 BT, Kraken Tournament Edition, Kraken USB, Kraken USB Crossfire, Kraken V3 Pro, Kraken V3 Pro (Wired), Kraken V4 Pro (Wired), Kraken V4 Pro (Wireless), Kraken V4 X, Kraken V4 X Sensa HD Haptics, Kraken X USB, ManO'War (Wireless), ManO'War 7.1, Megalodon, Nari (Wired), Nari (Wireless), Nari Essential (Wired), Nari Essential (Wireless), Nari Ultimate (Wired), Nari Ultimate (Wireless), Star Wars: The Old Republic Gaming Headset
-- Microphones: Seiren, Seiren Elite, Seiren Mini, Seiren Pro, Seiren V2 Pro, Seiren V2 X, Seiren V3 Chroma, Seiren V3 Chroma 32-Bit, Seiren V3 Mini, Seiren V3 Pro, Seiren X
-- Speakers: Clio, Clio X, Leviathan V2 Pro, Mako, Mako X, Nommo V2, Nommo V2 Pro, Nommo V2 X
-- Light strips and accessories: Base Station V3 Chroma, Chroma Wireless ARGB Controller, Core X V2, Handheld Dock Chroma, Laptop Cooling Pad, Monitor Stand Chroma, Thunderbolt 5 Dock, Tomahawk Gaming Desktop
+- Keyboards: Arctosa, BlackWidow X, BlackWidow X Tournament Edition, BlackWidow X Ultimate SE, Blade 14 (2013), Cyclosa, Cynosa, Cynosa Pro (2014), DeathStalker Essential, DeathStalker Essential 2014, Edge Keyboard Dock, Lycosa, Marauder, ProType, Reclusa, Star Wars: The Old Republic Gaming Keyboard, TRON Gaming Keyboard, Tarantula, Turret Keyboard (Wireless)
+- Mice: Abyssus 3500, Boomslang Collector's Edition, Copperhead, DeathAdder, DeathAdder 3.5G, DeathAdder 3.5G Black, DeathAdder Pro, DeathAdder TP, Diamondback (1600 DPI), Diamondback 3G, Diamondback Optical Mouse, Habu, Imperator (5600 DPI), Krait, Krait 2013, Lachesis (4000 DPI), Lachesis (5600 DPI), Mamba, Orochi 2011, Ouroboros (Wireless), Salmosa, Spectre, Star Wars: The Old Republic Gaming Mouse, TRON Gaming Mouse, Taipan 3500
+- Headsets: Banshee, Barracuda X, BlackShark V2 Pro (Wired), Electra V2 USB, Hammerhead HyperSpeed 2.4, Hammerhead Pro HyperSpeed 2.4, Hammerhead USB-C ANC, Hammerhead V3, Kaira Pro 2.4, Kraken 7.1 Special Edition, Kraken ANC V2, Kraken USB, Kraken USB Crossfire, Kraken V3 Pro, Kraken V3 Pro (Wired), ManO'War (Wireless), ManO'War 7.1, Megalodon, Nari (Wired), Nari Ultimate (Wired), Star Wars: The Old Republic Gaming Headset, USB Audio, USB Audio Enhancer, USB Sound Card
+- Microphones: Seiren, Seiren Elite, Seiren Emote (USB Audio), Seiren Mini, Seiren Pro, Seiren X
+- Speakers: Audio Mixer
+- Light strips and accessories: Core X V2, Thunderbolt 5 Dock
 
 ## Genesis
 
 ### Expected to work
 
-- Keyboards: Thor 300 RGB, Thor 303 TKL, Thor 404 TKL
+- Keyboards: Thor 230, Thor 300 RGB, Thor 303 TKL, Thor 404 TKL
 - Mice: Xenon 200, Xenon 770, Zircon 500, Zircon 500 G2, Zircon 660, Zircon 660 Pro, Zircon 880 Pro 8K, Zircon XIII
 
 ### Detection only
 
-- Keyboards: Thor 210 RGB, Thor 230, Thor 230 Lite, Thor 300, Thor 303, Thor 404, Thor 660
+- Keyboards: Thor 210 RGB, Thor 230 Lite, Thor 300, Thor 303, Thor 404, Thor 660
 - Mice: Krypton 510, Xenon 220 G2
 - Headsets: HX88, Neon 764 Black, Neon 764 White, Neon XV, Toron 706
 - Microphones: Radium 250, Radium 350D, Radium 600 G2
@@ -121,12 +121,12 @@ Own a device on this list? [Tell us what works](https://github.com/matiserv/NGin
 
 ### Expected to work
 
-- Keyboards: ALU104, ALU104 (2.4 GHz), ALU104 Fuji V2 ISO, ALU104 Fuji V2 Wireless ISO, ALU104 ISO (2.4 GHz), ALU104 V2, ALU104 Wireless, ALU68A Relic, ALU68A Relic ISO, ALU68A Zenith, ALU68A Zenith (2.4 GHz), ALU68A Zenith ISO, ALU68A Zenith ISO (2.4 GHz), ALU68A Zenith Wireless, ALU68A Zenith Wireless ISO, ALU85A, ALU85A (2.4 GHz), ALU87 HE, ALU87 HE ISO, ALU87A, ALU87A Onionite V2 (2.4 GHz), ALU87A Onionite V2 Wireless, ALU87A Onionite Wireless, DP One 87, DP One 87 ISO, KD3B, KD68B / KD83A / KD87A / KD104A, KD83A BFG Edition, KD87A BFG Edition, KD98A, KD98A Sunset, Terra Nostra V2, Terra Nova / Nostra, Terra Praesentis
+- Keyboards: ALU104, ALU104 (2.4 GHz), ALU104 Fuji V2 ISO, ALU104 Fuji V2 Wireless ISO, ALU104 ISO (2.4 GHz), ALU104 V2, ALU104 Wireless, ALU68A Relic, ALU68A Relic ISO, ALU68A Zenith, ALU68A Zenith (2.4 GHz), ALU68A Zenith ISO, ALU68A Zenith ISO (2.4 GHz), ALU68A Zenith Wireless, ALU68A Zenith Wireless ISO, ALU85A, ALU85A (2.4 GHz), ALU87 HE, ALU87 HE ISO, ALU87A, ALU87A Onionite V2 (2.4 GHz), ALU87A Onionite V2 Wireless, ALU87A Onionite Wireless, ALU87A Onionite Wireless (2.4 GHz), DP One 87, DP One 87 ISO, KD3B, KD68B / KD83A / KD87A / KD104A, KD83A BFG Edition, KD87A BFG Edition, KD98A, KD98A Sunset, Terra Nostra V2, Terra Nova / Nostra, Terra Praesentis
 - Mice: ME4 Wireless, Nexus, Nexus Ultra, Novus, Novus Onionite
 
 ### Detection only
 
-- Keyboards: ALU87A Onionite Wireless (2.4 GHz), ALU87B Gamma, Terra Nostra, Terra Nova
+- Keyboards: ALU87B Gamma, Terra Nostra, Terra Nova
 - Mice: ME4 One Wired
 
 ## Nubi
@@ -139,28 +139,17 @@ Own a device on this list? [Tell us what works](https://github.com/matiserv/NGin
 
 ### Expected to work
 
-- Keyboards: K100 AIR Wireless, K100 RGB, K55 CORE RGB, K55 CORE RGB TKL, K55 RGB, K55 RGB PRO, K55 RGB PRO XT, K57 RGB Wireless, K60 PRO TKL RGB, K60 RGB PRO, K60 RGB PRO Low Profile, K60 RGB PRO SE, K63, K63 Wireless, K65 LUX RGB, K65 PLUS Wireless, K65 PRO MINI, K65 RGB, K65 RGB MINI, K65 RGB RAPIDFIRE, K68, K68 RGB, K70 CORE RGB, K70 CORE RGB TKL, K70 CORE RGB TKL Wireless, K70 LUX, K70 LUX RGB, K70 MAX, K70 PRO MINI Wireless, K70 PRO TKL, K70 RAPIDFIRE, K70 RGB, K70 RGB MK.2, K70 RGB MK.2 Low Profile, K70 RGB MK.2 SE, K70 RGB PRO, K70 RGB RAPIDFIRE, K70 RGB TKL, K70 RGB TKL CHAMPION SERIES, K95 RGB, K95 RGB PLATINUM, K95 RGB PLATINUM SE, K95 RGB PLATINUM XT, MAKR 75, STRAFE, STRAFE RGB, STRAFE RGB MK.2, VANGUARD 96, VANGUARD 96 Wireless, VANGUARD 99 AIR, VANGUARD PRO 96
-- Mice: DARK CORE RGB PRO, DARK CORE RGB PRO SE, DARKSTAR Wireless, GLAIVE RGB, GLAIVE RGB PRO, HARPOON RGB, HARPOON RGB PRO, HARPOON RGB Wireless, IRONCLAW RGB, IRONCLAW RGB Wireless, IRONCLAW SE Wireless, KATAR, KATAR PRO, KATAR PRO XT, M55, M55 RGB PRO, M65 PRO RGB, M65 RGB, M65 RGB ELITE, M65 RGB ULTRA, M65 RGB ULTRA Wireless, M75, M75 AIR, M75 Wireless, NIGHTSABRE Wireless, NIGHTSWORD RGB, SABRE PRO CHAMPION SERIES, SABRE RGB, SABRE RGB PRO, SABRE RGB PRO Wireless, SCIMITAR ELITE RGB, SCIMITAR ELITE Wireless, SCIMITAR ELITE Wireless SE, SCIMITAR PRO RGB, SCIMITAR RGB, SCIMITAR RGB ELITE, SLIPSTREAM
+- Keyboards: CLIPPER PRO MINI 60, K100 AIR Wireless, K100 RGB, K55 CORE RGB, K55 CORE RGB TKL, K55 RGB, K55 RGB PRO, K55 RGB PRO XT, K57 RGB Wireless, K60 PRO TKL RGB, K60 RGB PRO, K60 RGB PRO Low Profile, K60 RGB PRO SE, K63, K63 Wireless, K65 LUX RGB, K65 PLUS Wireless, K65 PRO MINI, K65 RGB, K65 RGB MINI, K65 RGB RAPIDFIRE, K68, K68 RGB, K70 CORE RGB, K70 CORE RGB TKL, K70 CORE RGB TKL Wireless, K70 LUX, K70 LUX RGB, K70 MAX, K70 PRO MINI Wireless, K70 PRO TKL, K70 RAPIDFIRE, K70 RGB, K70 RGB MK.2, K70 RGB MK.2 Low Profile, K70 RGB MK.2 SE, K70 RGB PRO, K70 RGB PRO Optical, K70 RGB RAPIDFIRE, K70 RGB TKL, K70 RGB TKL CHAMPION SERIES, K95 RGB, K95 RGB PLATINUM, K95 RGB PLATINUM SE, K95 RGB PLATINUM XT, MAKR 75, STRAFE, STRAFE RGB, STRAFE RGB MK.2, VANGUARD 96, VANGUARD 96 Wireless, VANGUARD 99 AIR, VANGUARD PRO 96
+- Mice: DARK CORE RGB PRO, DARK CORE RGB PRO SE, DARK CORE RGB SE, DARKSTAR Wireless, GLAIVE RGB, GLAIVE RGB PRO, HARPOON RGB, HARPOON RGB PRO, HARPOON RGB Wireless, HARPOON V2 Wireless, IRONCLAW RGB, IRONCLAW RGB Wireless, IRONCLAW SE Wireless, KATAR, KATAR PRO, KATAR PRO V2 / ELITE Wireless, KATAR PRO Wireless, KATAR PRO XT, M55, M55 RGB PRO, M65 PRO RGB, M65 RGB, M65 RGB ELITE, M65 RGB ULTRA, M65 RGB ULTRA Wireless, M75, M75 AIR, M75 Wireless, NIGHTSABRE Wireless, NIGHTSWORD RGB, NIGHTSWORD V2 Wireless, SABRE PRO CHAMPION SERIES, SABRE RGB, SABRE RGB PRO, SABRE RGB PRO Wireless, SABRE V2 PRO Wireless, SABRE V2 PRO Wireless CF, SABRE V2 PRO Wireless CF Receiver, SABRE V2 PRO Wireless MG, SABRE V2 PRO Wireless MG Receiver, SABRE V2 PRO Wireless Receiver, SABRE V3 PRO Wireless, SCIMITAR ELITE RGB, SCIMITAR ELITE Wireless, SCIMITAR ELITE Wireless SE, SCIMITAR PRO RGB, SCIMITAR RGB, SCIMITAR RGB ELITE, SLIPSTREAM, SLIPSTREAM V2, SLIPSTREAM V2 (SABRE V3 PRO)
 - Mouse pads: MM700 RGB, MM700 RGB 3XL, MM800 RGB POLARIS
-- Headsets: HS55 Wireless, HS70 PRO Wireless, HS70 Wireless, HS80 MAX Wireless, HS80 RGB Wireless, VIRTUOSO MAX Wireless, VIRTUOSO RGB Wireless, VIRTUOSO RGB Wireless SE, VIRTUOSO RGB Wireless XT, VOID, VOID ELITE RGB Wireless, VOID PRO RGB USB, VOID PRO RGB Wireless, VOID Wireless V2
-- Light strips and accessories: ST100 RGB
-
-### Detection only
-
-- Keyboards: CLIPPER PRO MINI 60, K70 RGB PRO Optical
-- Mice: DARK CORE RGB SE, HARPOON V2 Wireless, KATAR PRO V2, KATAR PRO Wireless, NIGHTSWORD V2 Wireless, SABRE V2 PRO Wireless, SABRE V2 PRO Wireless CF, SABRE V2 PRO Wireless MG, SABRE V3 PRO Wireless, SLIPSTREAM V2
-- Headsets: HS80 RGB USB
-- Light strips and accessories: Commander PRO, LS100, LT100, Lighting Node CORE, Lighting Node PRO, Obsidian 1000D, SPEC OMEGA RGB
+- Headsets: HS55 Wireless, HS70 PRO Wireless, HS70 Wireless, HS80 MAX Wireless, HS80 RGB USB, HS80 RGB Wireless, VIRTUOSO MAX Wireless, VIRTUOSO RGB Wireless, VIRTUOSO RGB Wireless SE, VIRTUOSO RGB Wireless XT, VOID, VOID ELITE RGB Wireless, VOID PRO RGB USB, VOID PRO RGB Wireless, VOID Wireless V2
+- Light strips and accessories: Commander PRO, LS100, LT100, Lighting Node CORE, Lighting Node PRO, Obsidian 1000D, SPEC OMEGA RGB, ST100 RGB, iCUE LINK LCD, iCUE LINK System Hub, iCUE LINK XD5 LCD
 
 ## Wooting
 
 ### Expected to work
 
-- Keyboards: 60HE, 60HE (ARM), 60HE v2, 60HE+, 80HE, 80HE+, One, Two, Two HE, Two HE (ARM), Two Lekker Edition, UwU, UwU RGB
-
-### Detection only
-
-- Keyboards: One (firmware 1.x), Two (firmware 1.x)
+- Keyboards: 60HE, 60HE (ARM), 60HE v2, 60HE+, 80HE, 80HE+, One, One (firmware 1.x), Two, Two (firmware 1.x), Two HE, Two HE (ARM), Two Lekker Edition, UwU, UwU RGB
 
 ## QMK, VIA and Vial
 
@@ -172,16 +161,17 @@ Own a device on this list? [Tell us what works](https://github.com/matiserv/NGin
 
 ### Expected to work
 
-- Keyboards: ROCCAT Horde AIMO, ROCCAT Magma, ROCCAT Magma Mini, ROCCAT Pyro, ROCCAT Ryos MK FX, ROCCAT Vulcan 100 AIMO, ROCCAT Vulcan 120 AIMO, ROCCAT Vulcan II, ROCCAT Vulcan II Max, ROCCAT Vulcan II Mini, ROCCAT Vulcan Pro, ROCCAT Vulcan TKL, ROCCAT Vulcan TKL Pro, Turtle Beach Vulcan II, Turtle Beach Vulcan II TKL, Turtle Beach Vulcan II TKL Pro
-- Mice: ROCCAT Burst Core, ROCCAT Burst Pro, ROCCAT Kain 100 AIMO, ROCCAT Kain 120 AIMO, ROCCAT Kain 200 AIMO, ROCCAT Kone AIMO, ROCCAT Kone AIMO Remastered, ROCCAT Kone EMP, ROCCAT Kone Pro, ROCCAT Kone Pro Air, ROCCAT Kone XP, ROCCAT Kova, ROCCAT Kova AIMO, ROCCAT Nyth, ROCCAT Tyon
-- Mouse pads: ROCCAT Sense AIMO, ROCCAT Sense AIMO XXL
-- Headsets: Turtle Beach Stealth 600 Gen 3
+- Keyboards: ROCCAT Horde AIMO, ROCCAT Magma, ROCCAT Magma Mini, ROCCAT Pyro, ROCCAT Ryos MK, ROCCAT Ryos MK FX, ROCCAT Ryos MK Glow, ROCCAT Ryos MK Pro, ROCCAT Ryos TKL, ROCCAT Ryos TKL Pro, ROCCAT Vulcan 100 AIMO, ROCCAT Vulcan 120 AIMO, ROCCAT Vulcan II, ROCCAT Vulcan II Max, ROCCAT Vulcan II Mini, ROCCAT Vulcan Pro, ROCCAT Vulcan TKL, ROCCAT Vulcan TKL Pro, Turtle Beach Vulcan II, Turtle Beach Vulcan II TKL, Turtle Beach Vulcan II TKL Pro
+- Mice: ROCCAT Burst Core, ROCCAT Burst Pro, ROCCAT Burst Pro Air, ROCCAT Kain 100 AIMO, ROCCAT Kain 120 AIMO, ROCCAT Kain 200 AIMO, ROCCAT Kone AIMO, ROCCAT Kone AIMO Remastered, ROCCAT Kone EMP, ROCCAT Kone Pro, ROCCAT Kone Pro Air, ROCCAT Kone Pure Ultra, ROCCAT Kone XP, ROCCAT Kone XP Air, ROCCAT Kova, ROCCAT Kova AIMO, ROCCAT Nyth, ROCCAT Savu, ROCCAT Tyon
+- Mouse pads: ROCCAT Kone XP Air Dock, ROCCAT Sense AIMO, ROCCAT Sense AIMO XXL
+- Headsets: ROCCAT Elo 7.1 Air, ROCCAT Elo 7.1 USB, ROCCAT Syn Pro Air, Turtle Beach Stealth 600 Gen 3
+- Microphones: ROCCAT Torch
 
 ### Detection only
 
-- Keyboards: ROCCAT Horde, ROCCAT Ryos MK, ROCCAT Ryos MK Glow, ROCCAT Ryos MK Pro, ROCCAT Ryos TKL, ROCCAT Ryos TKL Pro, ROCCAT Vulcan 80, ROCCAT Vulcan II Mini Air, Turtle Beach Command Series KP7
-- Mice: ROCCAT Burst Pro Air, ROCCAT Kiro, ROCCAT Kone Air, ROCCAT Kone Pure Owl-Eye, ROCCAT Kone Pure SE, ROCCAT Kone Pure SEL, ROCCAT Kone Pure Ultra, ROCCAT Kone XP Air, ROCCAT Leadr, ROCCAT Pure Air, ROCCAT Pure SEL, ROCCAT Savu
-- Headsets: ROCCAT Elo 7.1 Air, ROCCAT Elo 7.1 USB, ROCCAT Khan AIMO, ROCCAT Syn Max Air, ROCCAT Syn Pro Air
+- Keyboards: ROCCAT Horde, ROCCAT Vulcan 80, ROCCAT Vulcan II Mini Air, Turtle Beach Command Series KP7
+- Mice: ROCCAT Kiro, ROCCAT Kone Air, ROCCAT Kone Pure Owl-Eye, ROCCAT Kone Pure SE, ROCCAT Kone Pure SEL, ROCCAT Leadr, ROCCAT Pure Air, ROCCAT Pure SEL
+- Headsets: ROCCAT Khan AIMO, ROCCAT Syn Max Air
 
 ## Endorfy and SPC Gear
 
@@ -189,18 +179,19 @@ Own a device on this list? [Tell us what works](https://github.com/matiserv/NGin
 
 - Keyboards: Endorfy Celeris 1800, Endorfy Omnis, Endorfy TKL, Endorfy Thock V2 75%, Endorfy Thock V2 75% Wireless, Endorfy Thock V2 Compact, Endorfy Thock V2 Compact Wireless, Endorfy Thock V2 TKL Wireless, Endorfy Thock V2 Wireless, SPC Gear GK630K, SPC Gear GK650K
 - Mice: Endorfy LIV Plus Wireless, Endorfy LIV Wireless, Endorfy LIX Plus Wireless, Endorfy Wireless, SPC Gear LIX Plus Wireless
+- Headsets: Endorfy VIRO Wireless
 
 ### Detection only
 
 - Keyboards: Endorfy Thock TKL, Endorfy Thock V2, SPC Gear GK650K Omnis
 - Mice: Endorfy LIV
-- Headsets: Endorfy VIRO Infra, Endorfy VIRO Wireless
+- Headsets: Endorfy VIRO Infra
 
 ## Cooler Master
 
 ### Expected to work
 
-- Keyboards: CK530, CK530 V2, CK550 / CK552, CK550 V2, MK730, MK750, MasterKeys Pro L, MasterKeys Pro L White, MasterKeys Pro S, SK622 Black, SK622 White, SK630, SK650, SK652, SK653
+- Keyboards: CK530, CK530 V2, CK550 / CK552, CK550 V2, CK720, CK721, MK730, MK750, MK850, MasterKeys Pro L, MasterKeys Pro L White, MasterKeys Pro S, SK620 Black, SK620 White, SK622 Black, SK622 White, SK630, SK650, SK652, SK653
 - Mice: MM530, MM711, MM712, MM720, MM730
 - Mouse pads: MP750 Large, MP750 Medium, MP750 XL
 - Graphics cards: AMD Radeon RX 6000, AMD Radeon RX 6900
@@ -208,7 +199,7 @@ Own a device on this list? [Tell us what works](https://github.com/matiserv/NGin
 
 ### Detection only
 
-- Keyboards: CK351, CK570 V2, CK720, CK721, CK721 Line, MK721, MK770, MK850, SK620 Black, SK620 White, SK631 Black, SK631 White, SK651 Black, SK651 White
+- Keyboards: CK351, CK570 V2, CK721 Line, MK721, MK770, SK631 Black, SK631 White, SK651 Black, SK651 White
 - Mice: MM531
 
 ## MSI
@@ -221,17 +212,17 @@ Own a device on this list? [Tell us what works](https://github.com/matiserv/NGin
 - Light strips and accessories: Gaming Monitor
 - Mystic Light board IDs: MS-1720 (1462:1720), MS-7B12 (1462:7B12), MS-7B16 (1462:7B16), MS-7B17 (1462:7B17), MS-7B18 (1462:7B18), MS-7B50 (1462:7B50), MS-7B85 (1462:7B85), MS-7B92 (1462:7B92), MS-7B93 (1462:7B93), MS-7C02 (1462:7C02), MS-7C34 (1462:7C34), MS-7C35 (1462:7C35), MS-7C36 (1462:7C36), MS-7C37 (1462:7C37), MS-7C56 (1462:7C56), MS-7C59 (1462:7C59), MS-7C60 (1462:7C60), MS-7C67 (1462:7C67), MS-7C71 (1462:7C71), MS-7C73 (1462:7C73), MS-7C75 (1462:7C75), MS-7C76 (1462:7C76), MS-7C77 (1462:7C77), MS-7C79 (1462:7C79), MS-7C80 (1462:7C80), MS-7C81 (1462:7C81), MS-7C82 (1462:7C82), MS-7C83 (1462:7C83), MS-7C84 (1462:7C84), MS-7C86 (1462:7C86), MS-7C87 (1462:7C87), MS-7C90 (1462:7C90), MS-7C91 (1462:7C91), MS-7C92 (1462:7C92), MS-7C94 (1462:7C94), MS-7C95 (1462:7C95), MS-7C98 (1462:7C98), MS-7D03 (1462:7D03), MS-7D04 (1462:7D04), MS-7D06 (1462:7D06), MS-7D07 (1462:7D07), MS-7D08 (1462:7D08), MS-7D09 (1462:7D09), MS-7D13 (1462:7D13), MS-7D14 (1462:7D14), MS-7D15 (1462:7D15), MS-7D17 (1462:7D17), MS-7D18 (1462:7D18), MS-7D19 (1462:7D19), MS-7D20 (1462:7D20), MS-7D25 (1462:7D25), MS-7D27 (1462:7D27), MS-7D28 (1462:7D28), MS-7D29 (1462:7D29), MS-7D30 (1462:7D30), MS-7D31 (1462:7D31), MS-7D32 (1462:7D32), MS-7D33 (1462:7D33), MS-7D36 (1462:7D36), MS-7D37 (1462:7D37), MS-7D38 (1462:7D38), MS-7D40 (1462:7D40), MS-7D41 (1462:7D41), MS-7D42 (1462:7D42), MS-7D43 (1462:7D43), MS-7D46 (1462:7D46), MS-7D50 (1462:7D50), MS-7D51 (1462:7D51), MS-7D52 (1462:7D52), MS-7D53 (1462:7D53), MS-7D54 (1462:7D54), MS-7D59 (1462:7D59), MS-7D67 (1462:7D67), MS-7D69 (1462:7D69), MS-7D70 (1462:7D70), MS-7D73 (1462:7D73), MS-7D74 (1462:7D74), MS-7D75 (1462:7D75), MS-7D76 (1462:7D76), MS-7D77 (1462:7D77), MS-7D78 (1462:7D78), MS-7D86 (1462:7D86), MS-7D88 (1462:7D88), MS-7D89 (1462:7D89), MS-7D90 (1462:7D90), MS-7D91 (1462:7D91), MS-7D93 (1462:7D93), MS-7D96 (1462:7D96), MS-7D97 (1462:7D97), MS-7D98 (1462:7D98), MS-7D99 (1462:7D99), MS-7E01 (1462:7E01), MS-7E03 (1462:7E03), MS-7E06 (1462:7E06), MS-7E07 (1462:7E07), MS-7E09 (1462:7E09), MS-7E10 (1462:7E10), MS-7E20 (1462:7E20), MS-7E30 (1462:7E30), MS-7E32 (1462:7E32), MS-7E34 (1462:7E34), MS-7E59 (1462:7E59), MS-7E66 (1462:7E66), MS-7E70 (1462:7E70), MS-7E76 (1462:7E76), MS-7E80 (1462:7E80), MS-7E81 (1462:7E81), MS-7E86 (1462:7E86), MS-B926 (1462:B926), MS-7E12 (0DB0:0076), MS-7E16 (0DB0:0076), MS-7E24 (0DB0:0076), MS-7E26 (0DB0:0076), MS-7E27 (0DB0:0076), MS-7E28 (0DB0:0076), MS-7E30 (0DB0:0076)
 
-Search for the MS- code on your board or its USB ID. Several boards can share a controller. Board IDs are excluded from the model totals. Lighting requires a matching controller in [OpenRGB 1.1](docs/review-msi.md).
+Search for the MS- code on your board or its USB ID. Several boards can share a controller. Board IDs are excluded from the model totals. See the exact model checks for [native 761](docs/msi-761.md) and [OpenRGB](docs/review-msi.md).
 
 ## Lamzu, Pulsar, Endgame Gear, Glorious, VXE and Zaopin
 
 ### Expected to work
 
-- Mice: Endgame Gear OP1 8K, Endgame Gear OP1 8K Purple Frost, Endgame Gear OP1 8K v2, Endgame Gear OP1w 4K, XM2w 4K, Endgame Gear OP1we, Endgame Gear XM2 8K, Endgame Gear XM2 8K v2, Endgame Gear XM2we, Glorious Model D, Glorious Model D 2 Pro, Glorious Model D 2 Pro 4K/8K, Glorious Model D Wireless, Glorious Model D- Wireless, Glorious Model O 2 Pro, Glorious Model O 2 Pro 4K/8K, Glorious Model O Pro, Glorious Model O Wireless, Glorious Model O, O-, Glorious Model O- Wireless, Glorious Series 2 Pro, Glorious Series One Pro, Lamzu Atlantis, Lamzu Atlantis Mini, Lamzu Atlantis OG Champion, Lamzu Atlantis, Maya, Thorn, Paro, Lamzu Aurora 1K, Lamzu Aurora 8K, Lamzu Inca 8K, Lamzu Inca V2, Lamzu LX11, Lamzu Maya, Lamzu Maya M, Lamzu Maya M, Thorn V2, Lamzu Maya X, Lamzu Maya X V2, Lamzu Mini, Lamzu Orcus, Lamzu Orcus V2, Lamzu Paro Aurora, Lamzu Tachi, Lamzu Tachi Lite, Lamzu Thorn, Lamzu Thorn V2, Pulsar 8K, Pulsar Feinmann F01, Pulsar Feinmann F01 Noctua, Pulsar LED 8K, Pulsar Link 2, Pulsar Link 8K, Pulsar Pro, Pulsar TenZ, Pulsar V3 1K, Pulsar V3 8K, Pulsar X2 CrazyLight, Pulsar X2 CrazyLight Mini, Pulsar X2 V3, Pulsar X2 V3 eS, Pulsar X2 Wired, Pulsar X2, X2V2, X2H, X2A, Xlite, Pulsar X2A V3, Pulsar X2A Wired, Pulsar X2H Wired, Pulsar X2N CrazyLight, Pulsar X3, Pulsar X3 LHD, Pulsar X3 LHD CrazyLight, Pulsar Xlite V4, Pulsar Xlite Wired, Pulsar ZywOo The Chosen X, VXE R1, R1 Pro, R1 Pro Max, Zaopin Z1 Pro Max, Z2
+- Mice: Endgame Gear OP1 8K, Endgame Gear OP1 8K Purple Frost, Endgame Gear OP1 8K v2, Endgame Gear OP1w 4K, Endgame Gear OP1w 4K v2, Endgame Gear OP1w 4K, XM2w 4K, Endgame Gear OP1we, Endgame Gear XM2 8K, Endgame Gear XM2 8K v2, Endgame Gear XM2w 4K, Endgame Gear XM2w 4K v2, Endgame Gear XM2we, Glorious Model D, Glorious Model D 2 Pro, Glorious Model D 2 Pro 4K/8K, Glorious Model D Wireless, Glorious Model D- Wireless, Glorious Model O 2 Pro, Glorious Model O 2 Pro 4K/8K, Glorious Model O Eternal, Glorious Model O Pro, Glorious Model O Wireless, Glorious Model O, O-, Glorious Model O- Wireless, Glorious Series 2 Pro, Glorious Series One Pro, Lamzu Atlantis, Lamzu Atlantis Mini, Lamzu Atlantis OG Champion, Lamzu Atlantis, Maya, Thorn, Paro, Lamzu Aurora 1K, Lamzu Aurora 8K, Lamzu Inca 8K, Lamzu Inca V2, Lamzu LX11, Lamzu Maya, Lamzu Maya M, Lamzu Maya M, Thorn V2, Lamzu Maya X, Lamzu Maya X V2, Lamzu Mini, Lamzu Orcus, Lamzu Orcus V2, Lamzu Paro Aurora, Lamzu Tachi, Lamzu Tachi Lite, Lamzu Thorn, Lamzu Thorn V2, Pulsar 8K, Pulsar Feinmann F01, Pulsar Feinmann F01 Noctua, Pulsar LED 8K, Pulsar Link 2, Pulsar Link 8K, Pulsar Pro, Pulsar TenZ, Pulsar V3 1K, Pulsar V3 8K, Pulsar X2 CrazyLight, Pulsar X2 CrazyLight Mini, Pulsar X2 V3, Pulsar X2 V3 eS, Pulsar X2 Wired, Pulsar X2 Wireless, Pulsar X2, X2V2, X2H, X2A, Xlite, Pulsar X2A V3, Pulsar X2A Wired, Pulsar X2H Wired, Pulsar X2N CrazyLight, Pulsar X3, Pulsar X3 LHD, Pulsar X3 LHD CrazyLight, Pulsar Xlite V4, Pulsar Xlite Wired, Pulsar ZywOo The Chosen X, VXE R1, R1 Pro, R1 Pro Max, Zaopin Z1 Pro Max, Z2
 
 ### Detection only
 
-- Mice: Endgame Gear EL1, Endgame Gear OP1, Endgame Gear OP1 RGB, Endgame Gear OP1w 4K, Endgame Gear OP1w 4K v2, Endgame Gear XM1r, Endgame Gear XM2w 4K, Endgame Gear XM2w 4K v2, Glorious Model O Eternal, Pulsar X2 Wireless
+- Mice: Endgame Gear EL1, Endgame Gear OP1, Endgame Gear OP1 RGB, Endgame Gear XM1r
 
 ## Network lighting
 
@@ -244,14 +235,14 @@ Search for the MS- code on your board or its USB ID. Several boards can share a 
 ### Expected to work
 
 - Keyboards: TX75 Analog Gaming Keyboard, TX75 Core Gaming Keyboard, TX98, ProArt Keyboard KD300, ROG Azoth, ROG Azoth 96 HE, ROG Azoth Extreme, ROG Azoth Extreme Edition 20, ROG Azoth Extreme Special Edition, ROG Azoth II, ROG Azoth X, ROG Claymore, ROG Claymore II, ROG Falcata, ROG Falchion, ROG Falchion Ace, ROG Falchion Ace 75 HE, ROG Falchion Ace HE Wireless, ROG Falchion Ace HFX, ROG Falchion Ace HFX ZywOo Edition, ROG Falchion Ace TKL HE Wireless, ROG Falchion RX Low Profile, ROG Strix Flare, ROG Strix Flare Call of Duty Edition, ROG Strix Flare II, ROG Strix Flare II Animate, ROG Strix Flare PNK LTD, ROG Strix Morph 96 Wireless, ROG Strix Morph 96 Wireless PBZ, ROG Strix Morph 96 X Wireless, ROG Strix Scope, ROG Strix Scope II, ROG Strix Scope II 96 RX Wireless, ROG Strix Scope II 96 Wireless, ROG Strix Scope II RX, ROG Strix Scope NX Wireless Deluxe, ROG Strix Scope RX, ROG Strix Scope RX EVA Edition, ROG Strix Scope RX EVA-02 Edition, ROG Strix Scope RX TKL Wireless Deluxe, ROG Strix Scope TKL, ROG Strix Scope TKL PNK LTD, Sagaris GK1100, TUF Gaming K1, TUF Gaming K3, TUF Gaming K3 Gen II, TUF Gaming K3 Gen II Miku Edition, TUF Gaming K4 Magnetic, TUF Gaming K4 Mechanical / Deluxe, TUF Gaming K5, TUF Gaming K7
-- Mice: ProArt Mouse MD301, ROG Chakram, ROG Chakram Core, ROG Chakram II, ROG Chakram X, ROG Gladius II, ROG Gladius II Core, ROG Gladius II Origin, ROG Gladius II Origin COD, ROG Gladius II Origin PNK LTD, ROG Gladius II Wireless, ROG Gladius II Wireless / Strix Impact II GUNDAM, ROG Gladius III, ROG Gladius III Core, ROG Gladius III Wireless, ROG Gladius III Wireless AimPoint, ROG Gladius III Wireless AimPoint EVA-02 Edition, ROG Gladius IV Ace, ROG Gladius IV Ace Max, ROG Harpe Ace Aim Lab Edition, ROG Harpe Ace Extreme, ROG Harpe Ace Mini, ROG Harpe II Ace, ROG Harpe II Ace Mini, ROG Harpe II Ace Mini Demon1 Edition, ROG Harpe II Ace PBZ, ROG Harpe II Extreme Edition 20, ROG Harpe Mini Core, ROG Keris, ROG Keris II Ace, ROG Keris II Origin, ROG Keris II Origin KJP, ROG Keris Wireless, ROG Keris Wireless AimPoint, ROG Keris Wireless EVA Edition, ROG Pugio, ROG Pugio II, ROG Spatha, ROG Spatha X, ROG Spatha X 65K, ROG Strix Carry, ROG Strix Evolve, ROG Strix Impact, ROG Strix Impact II, ROG Strix Impact II Electro Punk, ROG Strix Impact II Moonlight White, ROG Strix Impact II Wireless, ROG Strix Impact III, ROG Strix Impact III Wireless, TUF Gaming M3, TUF Gaming M3 Gen II, TUF Gaming M4 Air, TUF Gaming M4 Wireless, TUF Gaming M5, TUF Gaming Mini Miku Edition, TX Gaming Mouse, TX Gaming Mouse Mini
-- Headsets: ROG Cetra Open Wireless, ROG Cetra True Wireless II OLED, ROG Delta II, ROG Delta II KJP, ROG Delta II PBZ, ROG Delta II X, ROG Pelta, ROG Pelta Core
+- Mice: Mouse MD200, ProArt Mouse MD301, ROG Chakram, ROG Chakram Core, ROG Chakram II, ROG Chakram X, ROG Gladius II, ROG Gladius II Core, ROG Gladius II Origin, ROG Gladius II Origin COD, ROG Gladius II Origin PNK LTD, ROG Gladius II Wireless, ROG Gladius II Wireless / Strix Impact II GUNDAM, ROG Gladius III, ROG Gladius III Core, ROG Gladius III Wireless, ROG Gladius III Wireless AimPoint, ROG Gladius III Wireless AimPoint EVA-02 Edition, ROG Gladius IV Ace, ROG Gladius IV Ace Max, ROG Harpe Ace Aim Lab Edition, ROG Harpe Ace Extreme, ROG Harpe Ace Mini, ROG Harpe II Ace, ROG Harpe II Ace Mini, ROG Harpe II Ace Mini Demon1 Edition, ROG Harpe II Ace PBZ, ROG Harpe II Extreme Edition 20, ROG Harpe Mini Core, ROG Keris, ROG Keris II Ace, ROG Keris II Origin, ROG Keris II Origin KJP, ROG Keris Wireless, ROG Keris Wireless AimPoint, ROG Keris Wireless EVA Edition, ROG Pugio, ROG Pugio II, ROG Spatha, ROG Spatha X, ROG Spatha X 65K, ROG Strix Carry, ROG Strix Evolve, ROG Strix Impact, ROG Strix Impact II, ROG Strix Impact II Electro Punk, ROG Strix Impact II Moonlight White, ROG Strix Impact II Wireless, ROG Strix Impact III, ROG Strix Impact III Wireless, TUF Gaming M3, TUF Gaming M3 Gen II, TUF Gaming M4 Air, TUF Gaming M4 Wireless, TUF Gaming M5, TUF Gaming Mini Miku Edition, TX Gaming Mouse, TX Gaming Mouse Mini
+- Headsets: ROG Cetra Open Wireless, ROG Cetra RGB, ROG Cetra True Wireless II OLED, ROG Cetra True Wireless SpeedNova, ROG Clavis, ROG Delta II, ROG Delta II KJP, ROG Delta II PBZ, ROG Delta II X, ROG Delta S, ROG Pelta, ROG Pelta Core, ROG Strix Go 2.4, ROG Strix Go 2.4 Electro Punk
 - Speakers: ROG Gjallar
 
 ### Detection only
 
-- Mice: Mouse MD200, ROG GX860 Buzzard
-- Headsets: ROG Cetra RGB, ROG Cetra True Wireless II OLED Case, ROG Cetra True Wireless SpeedNova, ROG Clavis, ROG Delta S, ROG Kithara, ROG Strix Go 2.4
+- Mice: ROG GX860 Buzzard
+- Headsets: ROG Cetra True Wireless II OLED Case, ROG Kithara
 
 Also covers ASUS graphics cards, USB Aura motherboards, coolers, stands and monitors supported by OpenRGB 1.1.
 

@@ -483,6 +483,7 @@ impl Profile {
             let raw = *reply
                 .get(1)
                 .filter(|_| reply[0] == battery.route.command[0])?;
+            // Aerox koduje 0% jako 1. Zero w polu kroków jest poza skalą.
             ((raw & 0x7f).checked_sub(1)? as u16 * 5, raw & 0x80 != 0)
         } else {
             (*reply.first()? as u16, *reply.get(2)? != 0)
@@ -643,6 +644,9 @@ mod tests {
         let aerox = find(0x1838).unwrap();
         assert_eq!(aerox.battery(&[0xd2, 0x80 | 15]), Some((70, true)));
         assert_eq!(aerox.battery(&[0xd2, 0]), None);
+        assert_eq!(aerox.battery(&[0xd2, 1]), Some((0, false)));
+        assert_eq!(aerox.battery(&[0xd2, 0x81]), Some((0, true)));
+        assert_eq!(find(0x1830).unwrap().battery(&[0, 0, 0]), Some((0, false)));
         assert_eq!(aerox.battery(&[0x40, 15]), None);
         assert_eq!(
             find(0x1830).unwrap().battery(&[55, 0, 0]),

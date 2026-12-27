@@ -274,13 +274,20 @@ pub(super) static TABLE: &[&Protocol] = &[
     &HIDPP,
     &G300,
     &G600,
+    &GAMEPANEL,
     &RAZER,
+    &LINK_HUB,
+    &LINK_LCD,
     &BRAGI,
     &NXP,
     &COMPX,
     &SONIX,
     &VIA,
     &WOOTING,
+    &DELTA_S,
+    &STRIX_GO,
+    &THOR_230,
+    &VIRO,
     &ASUS,
     &STEEL_CABLE,
     &STEEL_RADIO,
@@ -296,6 +303,7 @@ pub(super) static TABLE: &[&Protocol] = &[
     &GLORIOUS,
     &XENON_770,
     &ZIRCON_500,
+    &ENDGAME_4K,
     &ENDGAME,
     &EVISION,
     &ROCCAT,
@@ -452,6 +460,16 @@ static G300: Protocol = Protocol {
     ..PLAIN
 };
 
+static GAMEPANEL: Protocol = Protocol {
+    name: "Logitech GamePanel",
+    source: "integrations/life/device/src/game_panel/lcd.rs",
+    models: Models::Of(0x046d, &[0xc21c, 0xc222, 0xc227, 0xc22d, 0xc22e]),
+    ids: &[3],
+    rules: &[both("screen image", &[Is(0, 3), Is(1, 0)], Drop(Picture))],
+    otherwise: Drop(Picture),
+    ..PLAIN
+};
+
 static G600: Protocol = Protocol {
     name: "Logitech G600",
     source: "integrations/life/device/src/report_mouse.rs",
@@ -532,6 +550,38 @@ static RAZER: Protocol = Protocol {
         ),
         both("light frame", &[Is(7, 0x0f), Is(8, 0x03)], Cut(9, Lights)),
     ],
+    ..PLAIN
+};
+
+// LINK używa tej samej kolekcji co Bragi, ale dodatkowy bajt przesuwa
+// polecenie. Odpowiedź na odczyt portów zawiera numery seryjne modułów,
+// także w drugim raporcie, który nie ma już znacznika typu.
+static LINK_HUB: Protocol = Protocol {
+    name: "Corsair iCUE LINK",
+    source: "integrations/corsair/src/protocols/link.rs",
+    models: Models::Of(0x1b1c, &[0x0c3f]),
+    usages: &[(0xff42, Some(1))],
+    ids: &[],
+    answers: &[answer(Read, &[same(2), same(3)])],
+    rules: &[
+        both("module inventory", &[Is(3, 0x08)], Drop(Serial)),
+        both(
+            "LED frame",
+            &[Is(1, 0), Is(2, 1), Any(3, &[0x06, 0x07]), Is(4, 0)],
+            Cut(5, Lights),
+        ),
+    ],
+    otherwise: Drop(Memory),
+    ..PLAIN
+};
+
+static LINK_LCD: Protocol = Protocol {
+    name: "Corsair iCUE LINK LCD",
+    source: "integrations/corsair/src/protocols/link/lcd.rs",
+    models: Models::Of(0x1b1c, &[0x0c4e, 0x0c43]),
+    ids: &[2],
+    rules: &[both("screen image", &[Is(1, 5)], Drop(Picture))],
+    otherwise: Drop(Picture),
     ..PLAIN
 };
 
@@ -798,11 +848,78 @@ static WOOTING: Protocol = Protocol {
     rules: &[
         both("light frame", &[By(Write)], Cut(4, Lights)),
         keep("profile", &[Is(1, 0xd1), Any(3, &[9, 11, 23, 38])], 8),
-        keep("profile", &[Any(3, &[9, 11, 23, 38])], 7),
+        keep("profile", &[Any(3, &[5, 7, 9, 11, 23, 38])], 7),
+        hide("digital profile", &[Is(3, 12)], Keep(5), Drop(Memory)),
         light("lights", &[Any(3, &[29, 32, 33])], Keep(5)),
         hide("profile name", &[Is(3, 55)], Keep(5), Drop(Name)),
         both("serial number", &[Is(3, 3)], Drop(Serial)),
     ],
+    ..PLAIN
+};
+
+static THOR_230: Protocol = Protocol {
+    name: "Genesis Thor 230",
+    source: "integrations/genesis/src/thor230.rs",
+    models: Models::Of(0x331a, &[0x5020]),
+    usages: &[(0xff00, Some(1))],
+    asks: &[SetFeature],
+    ids: &[8],
+    rules: &[both(
+        "LED frame",
+        &[Is(1, 10), Is(2, 122), Is(3, 1)],
+        Cut(4, Lights),
+    )],
+    otherwise: Drop(Memory),
+    ..PLAIN
+};
+
+static VIRO: Protocol = Protocol {
+    name: "Endorfy VIRO",
+    source: "integrations/endorfy/src/viro.rs",
+    models: Models::Of(0x3738, &[0x0072]),
+    usages: &[(0xff13, Some(1))],
+    ids: &[6],
+    rules: &[tell(
+        "battery",
+        &[Is(4, 0x5a), Is(7, 0xd6), Is(8, 0x0c)],
+        10,
+    )],
+    // Odpowiedź RACE może się składać z wielu raportów, również zaległych.
+    otherwise: Drop(Memory),
+    ..PLAIN
+};
+
+static STRIX_GO: Protocol = Protocol {
+    name: "ASUS Strix Go",
+    source: "integrations/asus/src/protocols/headset/legacy.rs",
+    models: Models::Of(0x0b05, &[0x18d6, 0x194f]),
+    usages: &[(0xff00, Some(1))],
+    asks: &[SetFeature],
+    ids: &[0xff],
+    rules: &[
+        tell("battery", &[Is(3, 0xfd), Is(9, 1)], 10),
+        tell("sleep", &[Is(3, 0xff), Is(9, 11)], 12),
+    ],
+    otherwise: Drop(Memory),
+    ..PLAIN
+};
+
+static DELTA_S: Protocol = Protocol {
+    name: "ASUS Delta S",
+    source: "integrations/asus/src/protocols/headset/delta_s.rs",
+    models: Models::Of(0x0b05, &[0x1943]),
+    usages: &[(0xff00, Some(1))],
+    ids: &[0xcc],
+    rules: &[
+        both("LED frame", &[Is(1, 0x60), Is(2, 0x20)], Cut(5, Lights)),
+        tell("RGB mode", &[Is(1, 0x60), Is(2, 0x10)], 6),
+        tell(
+            "RGB register",
+            &[Is(1, 0x80), Is(2, 0), Any(3, &[0xcc, 0xce])],
+            10,
+        ),
+    ],
+    otherwise: Drop(Memory),
     ..PLAIN
 };
 
@@ -812,7 +929,12 @@ static ASUS: Protocol = Protocol {
     name: "ASUS",
     source: "integrations/asus/src/protocols/command.rs",
     models: Models::Vendors(&[0x0b05]),
-    usages: &[(0xff00, None), (0xff01, None), (0xff02, None)],
+    usages: &[
+        (0xff00, None),
+        (0xff01, None),
+        (0xff02, None),
+        (0xff53, None),
+    ],
     ids: &[],
     answers: &[
         answer(Read, &[same(1), same(2), same(3), same(4)]),
@@ -1282,7 +1404,7 @@ static LAMZU: Protocol = Protocol {
 static GLORIOUS: Protocol = Protocol {
     name: "Glorious on a cable",
     source: "integrations/aim/src/protocols/glorious.rs",
-    models: Models::List(&[(0x258a, 0x0036), (0x258a, 0x0033)]),
+    models: Models::List(&[(0x258a, 0x0036), (0x258a, 0x0033), (0x3794, 0xa000)]),
     usages: &[(0xff00, None)],
     asks: &[SetFeature],
     ids: &[0x04, 0x05, 0x06],
@@ -1356,10 +1478,34 @@ static ZIRCON_500: Protocol = Protocol {
 };
 
 /// Cała konfiguracja w raporcie A0. Od bajtu 71 leżą przyciski.
+static ENDGAME_4K: Protocol = Protocol {
+    name: "Endgame Gear 4K",
+    source: "integrations/aim/src/protocols/wireless.rs",
+    models: Models::Of(0x3367, &[0x1968, 0x1970, 0x1972, 0x1982, 0x1984]),
+    usages: &[(0xff01, None)],
+    asks: &[SetFeature],
+    ids: &[0xa0, 0xa1],
+    is_direct: true,
+    rules: &[
+        both("button table", &[Is(0, 0xa1), Is(1, 0x16)], Cut(2, Buttons)),
+        keep(
+            "operation or status",
+            &[
+                Is(0, 0xa1),
+                Any(1, &[1, 3, 8, 17, 0x0e, 0x0f, 0x12, 0x14, 0x15, 0xb4]),
+            ],
+            2,
+        ),
+        both("memory", &[Is(0, 0xa0), Is(1, 1)], Cut(2, Buttons)),
+    ],
+    otherwise: Drop(Macro),
+    ..PLAIN
+};
+
 static ENDGAME: Protocol = Protocol {
     name: "Endgame Gear 8K",
     source: "integrations/aim/src/protocols/endgame.rs",
-    models: Models::Vendors(&[0x3367]),
+    models: Models::Of(0x3367, &[0x1964, 0x1966, 0x1976, 0x1978, 0x1980]),
     usages: &[(0xff01, None)],
     asks: &[SetFeature],
     ids: &[0xa0, 0xa1],
@@ -1525,8 +1671,9 @@ static WITMOD: Protocol = Protocol {
     length: Some(64),
     answers: &[answer(Read, &[same(0), same(1), same(2)])],
     rules: &[
-        // Kod porównuje cały tekst z listą modeli.
-        keep("model", &[Is(1, 0x0d)], 64),
+        // Ciąg producenta może zawierać dowolne pola po wersji firmware.
+        both("model", &[Is(1, 0x0d)], Cut(6, Unknown)),
+        both("light frame", &[Is(1, 0x0f)], Cut(6, Lights)),
         light(
             "effect",
             &[Is(1, 0x07)],

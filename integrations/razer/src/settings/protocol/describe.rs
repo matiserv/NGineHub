@@ -24,12 +24,18 @@ const WHITE: Rgb = Rgb(255, 255, 255);
 impl Memory {
     pub fn describe(&self) -> Settings {
         let mut settings = Settings::new(Storage::Device, Origin::Device);
-        settings.battery_percent = self.battery_percent;
+        if let Some(b) = self.battery {
+            settings.battery_percent = Some(b.percent);
+            settings.charging = b.charging;
+        }
         settings.profiles = self.profiles.map(|profiles| Profiles {
             active: profiles.active,
             count: profiles.highest(),
         });
-        if self.model.bank == super::profiles::Bank::ActiveKeyboardProfile {
+        if matches!(
+            self.model.bank,
+            super::profiles::Bank::ActiveKeyboardProfile | super::profiles::Bank::Selected(_)
+        ) {
             settings.physical_profile = Some(self.bank.into());
         }
         settings = self.describe_sensitivity(settings);
@@ -70,6 +76,9 @@ impl Memory {
                 Setting::LowBatteryWarning,
                 Input::range(percent(level), 5..=25, 5, Unit::Percent),
             );
+        }
+        for value in &self.extra {
+            settings = value.describe(settings);
         }
         summarise(settings)
     }
@@ -123,6 +132,9 @@ impl Memory {
 
     /// Przenosi do pamięci tylko to, co użytkownik zmienił w panelu.
     pub fn apply(&mut self, before: &Settings, after: &Settings) {
+        for value in &mut self.extra {
+            value.apply(before, after);
+        }
         let changes = after.changed_from(before);
         let changed = |setting| changes.contains(&setting);
         self.apply_sensitivity(&changes, after);

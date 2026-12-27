@@ -4,7 +4,9 @@
 use ngine_ui::DeviceKind;
 
 use crate::protocols::{
-    air, keyboards,
+    air,
+    extra::Product,
+    keyboards,
     lights::{self, Leds},
     settings::{self, Layout},
 };
@@ -21,6 +23,9 @@ pub enum Driver {
     /// Znamy tylko pytanie o baterię.
     Kain200,
     Stealth600,
+    Savu,
+    Ryos(Option<&'static Leds>),
+    Extra(Product),
     /// Brak opisu protokołu albo źródła podają co innego.
     RecognisedOnly,
 }
@@ -51,6 +56,7 @@ impl Model {
     pub fn leds(&self) -> Option<&'static Leds> {
         match self.driver {
             Driver::Mouse(_, leds) | Driver::Lights(leds) => Some(leds),
+            Driver::Ryos(leds) => leds,
             _ => None,
         }
     }
@@ -76,7 +82,7 @@ const fn turtle_beach(pid: u16, kind: DeviceKind, name: &'static str, driver: Dr
     }
 }
 
-use DeviceKind::{Headset, Keyboard, Mouse, Mousepad};
+use DeviceKind::{Headset, Keyboard, Microphone, Mouse, Mousepad};
 use Driver::RecognisedOnly;
 
 #[rustfmt::skip]
@@ -105,11 +111,12 @@ pub const MODELS: &[Model] = &[
     roccat(0x2c8b, Mouse, "Kone XP", Driver::Mouse(&settings::KONE_XP, &lights::KONE_XP)),
     roccat(0x2de1, Mouse, "Burst Pro", Driver::Mouse(&settings::BURST_PRO, &lights::WHEEL_AND_LOGO)),
     roccat(0x2de6, Mouse, "Burst Core", Driver::Mouse(&settings::BURST_CORE, &lights::WHEEL)),
-    roccat(0x2ca6, Mouse, "Burst Pro Air", RecognisedOnly),
-    roccat(0x2cab, Mouse, "Burst Pro Air", RecognisedOnly),
-    roccat(0x2cb2, Mouse, "Kone XP Air", RecognisedOnly),
-    roccat(0x2cb6, Mouse, "Kone XP Air", RecognisedOnly),
-    roccat(0x2dd2, Mouse, "Kone Pure Ultra", RecognisedOnly),
+    roccat(0x2ca6, Mouse, "Burst Pro Air", Driver::Extra(Product::BurstReceiver)),
+    roccat(0x2cab, Mouse, "Burst Pro Air", Driver::Extra(Product::BurstCable)),
+    roccat(0x2cb2, Mouse, "Kone XP Air", Driver::Extra(Product::XpCable)),
+    roccat(0x2cb6, Mouse, "Kone XP Air", Driver::Extra(Product::XpReceiver)),
+    roccat(0x2cb8, Mousepad, "Kone XP Air Dock", Driver::Extra(Product::Dock)),
+    roccat(0x2dd2, Mouse, "Kone Pure Ultra", Driver::Lights(&lights::PURE_ULTRA)),
     roccat(0x2dca, Mouse, "Kone Pure SE", RecognisedOnly),
     roccat(0x2dcb, Mouse, "Kone Pure SEL", RecognisedOnly),
     roccat(0x2dcd, Mouse, "Kone Pure Owl-Eye", RecognisedOnly),
@@ -121,7 +128,7 @@ pub const MODELS: &[Model] = &[
     roccat(0x2e4c, Mouse, "Leadr", RecognisedOnly),
     roccat(0x2e4e, Mouse, "Leadr", RecognisedOnly),
     roccat(0x2c38, Mouse, "Kiro", RecognisedOnly),
-    roccat(0x2d5a, Mouse, "Savu", RecognisedOnly),
+    roccat(0x2d5a, Mouse, "Savu", Driver::Savu),
     // Klawiatury.
     roccat(0x307a, Keyboard, "Vulcan 100 AIMO", Driver::Lights(&keyboards::VULCAN)),
     roccat(0x3098, Keyboard, "Vulcan 120 AIMO", Driver::Lights(&keyboards::VULCAN)),
@@ -141,11 +148,11 @@ pub const MODELS: &[Model] = &[
     roccat(0x3aa9, Keyboard, "Vulcan II Mini Air", RecognisedOnly),
     roccat(0x6978, Keyboard, "Vulcan II Mini Air", RecognisedOnly),
     roccat(0x300c, Keyboard, "Horde", RecognisedOnly),
-    roccat(0x3138, Keyboard, "Ryos MK", RecognisedOnly),
-    roccat(0x31ce, Keyboard, "Ryos MK Glow", RecognisedOnly),
-    roccat(0x3232, Keyboard, "Ryos MK Pro", RecognisedOnly),
-    roccat(0x3106, Keyboard, "Ryos TKL", RecognisedOnly),
-    roccat(0x316a, Keyboard, "Ryos TKL Pro", RecognisedOnly),
+    roccat(0x3138, Keyboard, "Ryos MK", Driver::Ryos(None)),
+    roccat(0x31ce, Keyboard, "Ryos MK Glow", Driver::Ryos(None)),
+    roccat(0x3232, Keyboard, "Ryos MK Pro", Driver::Ryos(Some(&keyboards::RYOS_PRO))),
+    roccat(0x3106, Keyboard, "Ryos TKL", Driver::Ryos(None)),
+    roccat(0x316a, Keyboard, "Ryos TKL Pro", Driver::Ryos(Some(&keyboards::RYOS_TKL_PRO))),
     turtle_beach(0x501b, Keyboard, "Vulcan II", Driver::Lights(&keyboards::VULCAN_II)),
     turtle_beach(0x5023, Keyboard, "Vulcan II TKL", Driver::Lights(&keyboards::VULCAN_TKL)),
     turtle_beach(0x5001, Keyboard, "Vulcan II TKL Pro", Driver::Lights(&keyboards::VULCAN_II_TKL_PRO)),
@@ -154,10 +161,11 @@ pub const MODELS: &[Model] = &[
     roccat(0x343a, Mousepad, "Sense AIMO", Driver::Lights(&lights::SENSE_AIMO)),
     roccat(0x343b, Mousepad, "Sense AIMO XXL", Driver::Lights(&lights::SENSE_AIMO)),
     // Słuchawki.
-    roccat(0x3a34, Headset, "Elo 7.1 USB", RecognisedOnly),
-    roccat(0x3a37, Headset, "Elo 7.1 Air", RecognisedOnly),
+    roccat(0x3a34, Headset, "Elo 7.1 USB", Driver::Extra(Product::EloUsb)),
+    roccat(0x3a37, Headset, "Elo 7.1 Air", Driver::Extra(Product::EloAir)),
     roccat(0x3a39, Headset, "Elo 7.1 Air", RecognisedOnly),
-    roccat(0x3a3b, Headset, "Syn Pro Air", RecognisedOnly),
+    roccat(0x3a3b, Headset, "Syn Pro Air", Driver::Extra(Product::SynAir)),
+    roccat(0x3a56, Microphone, "Torch", Driver::Extra(Product::Torch)),
     roccat(0x3a3d, Headset, "Syn Pro Air", RecognisedOnly),
     roccat(0x3a3f, Headset, "Syn Max Air", RecognisedOnly),
     roccat(0x3a41, Headset, "Syn Max Air", RecognisedOnly),

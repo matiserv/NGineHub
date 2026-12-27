@@ -113,10 +113,13 @@ pub fn usb_models() -> impl Iterator<Item = ngine_ui::catalogue::UsbModel> {
 }
 
 pub fn catalogue() -> impl Iterator<Item = Listed> {
-    MODELS
-        .iter()
-        .chain(&CARDS)
-        .map(|model| Listed::unchecked(model.kind, model.name(), model.lit))
+    MODELS.iter().chain(&CARDS).map(|model| {
+        Listed::unchecked(
+            model.kind,
+            model.name(),
+            model.lit || crate::keyboard::native(model.pid),
+        )
+    })
 }
 
 impl Model {
@@ -136,7 +139,7 @@ fn path(controller: &Controller) -> &str {
 
 fn lit_model(controller: &Controller) -> Option<&'static Model> {
     let (vid, pid) = path(controller).split('#').find_map(usb_model_id)?;
-    model(vid, pid).filter(|model| model.lit)
+    model(vid, pid).filter(|model| model.lit && !crate::keyboard::native(model.pid))
 }
 
 pub fn matches(controller: &Controller) -> bool {
@@ -161,13 +164,17 @@ pub fn connected(scan: &HardwareSnapshot) -> Vec<DetectedDevice> {
 
 fn device(usb: &UsbInstance) -> Option<DetectedDevice> {
     let model = model(usb.vid, usb.pid)?;
+    let native = crate::keyboard::native(model.pid);
+    if native {
+        ngine_ui::hardware::register_direct(&usb.id, crate::keyboard::open);
+    }
     let built_in = model.kind == Gpu;
     (built_in || !usb.id.is_empty()).then(|| DetectedDevice {
         kind: model.kind,
         name: model.name(),
         // Hub wskazuje karty nazwą i miejscem, a nie numerem USB.
         instance: (!built_in).then(|| usb.id.clone()),
-        shared_rgb: model.lit,
+        shared_rgb: model.lit || native,
     })
 }
 
@@ -226,7 +233,13 @@ mod tests {
         assert!(mouse.shared_rgb);
         assert!(device(&usb(VID, 0x0101, "")).is_none());
         assert!(device(&usb(0x1234, 0x0101, "one")).is_none());
-        assert!(!device(&usb(VID, 0x0069, "one")).unwrap().shared_rgb);
+        for id in [0x0069, 0x0157, 0x0159, 0x016b, 0x016d] {
+            assert!(device(&usb(VID, id, "keyboard")).unwrap().shared_rgb);
+            assert!(!matches(&controller(&format!(
+                r"HID: \\?\hid#vid_2516&pid_{id:04x}&mi_01#a"
+            ))));
+        }
+        assert!(!device(&usb(VID, 0x01ee, "line")).unwrap().shared_rgb);
         let card = device(&usb(VID, 0x014d, "one")).unwrap();
         assert!(card.instance.is_none() && card.name == "AMD Radeon RX 6000");
     }

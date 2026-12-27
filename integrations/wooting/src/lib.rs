@@ -60,27 +60,27 @@ pub const INTEGRATION: Integration = Integration {
 pub fn catalogue() -> Vec<Listed> {
     MODELS
         .iter()
-        .map(|model| Listed::unchecked(DeviceKind::Keyboard, model.title(), model.is_supported()))
+        .map(|model| {
+            Listed::unchecked(
+                DeviceKind::Keyboard,
+                model.title(),
+                model.shape().is_some() || !model.legacy(),
+            )
+        })
         .collect()
 }
 
 impl Model {
-    fn is_supported(&self) -> bool {
-        self.lights != Lights::OldFirmware
-    }
-
     fn note(&self) -> &'static str {
-        match self.is_supported() {
-            false => t!("wooting.note.old_firmware"),
-            true if wootility::is_running() => t!("wooting.note.wootility"),
-            true => t!("wooting.note.settings"),
+        match self.legacy() {
+            _ if wootility::is_running() => t!("wooting.note.wootility"),
+            true => t!("wooting.note.old_firmware"),
+            false => t!("wooting.note.settings"),
         }
     }
 
     fn device(&self, usb: &UsbInstance) -> Device {
-        let connection = self
-            .is_supported()
-            .then(|| Arc::new(Keyboard(usb.clone())) as Arc<dyn Connection>);
+        let connection = Some(Arc::new(Keyboard(usb.clone())) as Arc<dyn Connection>);
         Device {
             lights: self.shape().map(Into::into),
             note: self.note().into(),
@@ -122,7 +122,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_the_first_firmware_is_shown_without_any_talk() {
+    fn legacy_boards_offer_profile_selection_and_lighting() {
         for model in &MODELS {
             let usb = UsbInstance {
                 vid: 0,
@@ -130,11 +130,11 @@ mod tests {
                 id: model.title(),
             };
             let device = model.device(&usb);
-            assert_eq!(device.connection.is_some(), model.is_supported());
+            assert!(device.connection.is_some());
             assert_eq!(device.lights.is_some(), model.shape().is_some());
             assert!(!device.note.is_empty());
         }
         let without_lights = MODELS.iter().filter(|model| model.shape().is_none());
-        assert_eq!(without_lights.count(), 3);
+        assert_eq!(without_lights.count(), 1);
     }
 }

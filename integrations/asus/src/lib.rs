@@ -5,6 +5,7 @@ mod catalog;
 mod parts;
 mod peripherals;
 mod protocols;
+use protocols::headset::delta_s;
 
 pub use peripherals::catalogue;
 
@@ -23,7 +24,7 @@ pub fn usb_models() -> impl Iterator<Item = ngine_ui::catalogue::UsbModel> {
         m.cable
             .iter()
             .chain(m.radio)
-            .filter(|pid| m.family.is_some() || m.openrgb.contains(pid))
+            .filter(|pid| m.family.is_some() || m.openrgb.contains(pid) || **pid == delta_s::PID)
             .map(|&pid| UsbModel::new(parts::VID, pid))
     })
 }
@@ -86,11 +87,17 @@ fn connected(scan: &HardwareSnapshot) -> Vec<DetectedDevice> {
         });
     let peripherals = peripherals::connected(scan.usb())
         .into_iter()
-        .map(|device| DetectedDevice {
-            kind: device.kind,
-            name: device.name.into(),
-            instance: Some(device.usb.id),
-            shared_rgb: device.openrgb,
+        .map(|device| {
+            let direct = device.usb.pid == delta_s::PID;
+            if direct {
+                hardware::register_direct(&device.usb.id, delta_s::open);
+            }
+            DetectedDevice {
+                kind: device.kind,
+                name: device.name.into(),
+                instance: Some(device.usb.id),
+                shared_rgb: device.openrgb || direct,
+            }
         });
     parts.chain(peripherals).collect()
 }
@@ -105,4 +112,18 @@ fn read() -> Result<Vec<Reading>, &'static str> {
             detail: String::new(),
         });
     Ok(readings.collect())
+}
+
+pub fn chatmix_sources() -> Vec<(String, String)> {
+    peripherals::connected(HardwareSnapshot::default().usb())
+        .into_iter()
+        .filter(|device| device.usb.pid == 0x1de5)
+        .map(|device| (device.usb.id, device.name.into()))
+        .collect()
+}
+pub fn chatmix(instance: &str) -> Option<i16> {
+    peripherals::connected(HardwareSnapshot::default().usb())
+        .into_iter()
+        .find(|device| device.usb.pid == 0x1de5 && device.usb.id == instance)?
+        .chatmix()
 }

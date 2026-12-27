@@ -1,5 +1,6 @@
 {
-  "genesis.summary": "Genesis-Mäuse und -Tastaturen mit Einstellungen im Gerät. Headsets und Mikrofone werden nur erkannt.",
+  "genesis.thor230": "Zuerst im Genesis-Programm den statischen Modus wählen und OemDrv schließen. NGineHub ändert die Tastenfarben nur im RAM. Nach dem Beenden gehen die LEDs aus.",
+  "genesis.summary": "Einstellungen für Genesis-Mäuse und -Tastaturen, Live-Tastenfarben für Thor 230 sowie Erkennung von USB-Headsets und Mikrofonen.",
   "genesis.colour.red": "Rot",
   "genesis.colour.green": "Grün",
   "genesis.colour.blue": "Blau",

@@ -2,5 +2,5 @@
   "wooting.summary": "Wooting keyboards: a colour for every key, shared light effects and profile switching. Set the actuation point and Rapid Trigger in Wootility.",
   "wooting.note.wootility": "Close Wootility so that the program can control the lights and profiles of the keyboard.",
   "wooting.note.settings": "Set the actuation point, Rapid Trigger and keys in Wootility. A profile chosen here lasts until the keyboard is unplugged.",
-  "wooting.note.old_firmware": "The keyboard has old firmware. Update it in Wootility to control its lights and profiles."
+  "wooting.note.old_firmware": "Firmware 1.x supports live per-key lighting and four profile slots. The digital actuation point uses a 0–255 scale. Edit profiles in Wootility."
 }

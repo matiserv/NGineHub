@@ -171,6 +171,30 @@ fn polling_rate(port: &mut dyn Port) -> Result<Input, Error> {
 
 const INTERVALS: [(u32, u8); 4] = [(125, 8), (250, 4), (500, 2), (1000, 1)];
 
+/// NXP identifies the wireless receiver, not the keyboard behind it.
+/// Changing its interval would reset the receiver.
+pub struct K63Receiver;
+
+impl Family for K63Receiver {
+    const PLACE: Usage = PLACE;
+    fn read(&self, port: &mut dyn Port) -> Result<Settings, Error> {
+        let info = ask(port, Command::Identify)?;
+        if info[12..16] != [0x1c, 0x1b, 0x50, 0x1b] {
+            return Err(Error::OtherModel);
+        }
+        let rate = shared::rate_from_code(&INTERVALS, info[16]).ok_or(Error::UnexpectedReply)?;
+        let mut settings = Settings::new(Storage::Device, Origin::Device);
+        settings
+            .details
+            .push((Setting::PollingRate.label(), format!("{rate} Hz")));
+        Ok(settings)
+    }
+
+    fn write(&self, _: &mut dyn Port, _: &Settings, _: &Settings) -> Result<After, Error> {
+        Err(Error::Unavailable)
+    }
+}
+
 /// Po tej zmianie urządzenie odłącza się i podłącza na nowo.
 fn set_polling_rate(port: &mut dyn Port, after: &Settings) -> Result<After, Error> {
     let hertz = after.number(Setting::PollingRate);
