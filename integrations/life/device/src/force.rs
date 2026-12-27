@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, ensure};
 use lifengine_core::{ForceTest, Mode, Model, VENDOR};
+use ngine_core::hid::{lent, usb_instance_for_hid};
 use windows::Win32::Devices::HumanInterfaceDevice::*;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -32,18 +33,33 @@ fn parameters<T>(specific: &mut T) -> DIEFFECT {
 pub struct Force {
     input: IDirectInputDevice8W,
     window: HWND,
+    // Po Stop, Unacquire i zwolnieniu interfejsu COM.
+    _busy: lent::Busy,
+}
+
+fn with_driver<T>(instance: &str, start: impl FnOnce(lent::Busy) -> Result<T>) -> Result<T> {
+    let busy = lent::enter(instance)?.context(ngine_core::t!("life.error.direct_missing"))?;
+    start(busy)
 }
 
 impl Force {
     /// Przejmuje siłę na wyłączność. Nie uda się, gdy trzyma ją gra.
     pub fn open() -> Result<Self> {
-        let (_, model) = crate::wheel::find().context(ngine_core::t!("life.error.no_wheel"))?;
-        Self::for_model(model)
+        let (path, model) = crate::wheel::find().context(ngine_core::t!("life.error.no_wheel"))?;
+        let instance =
+            usb_instance_for_hid(&path).context(ngine_core::t!("life.error.direct_missing"))?;
+        Self::for_instance(model, &instance)
     }
 
     /// Odczyt HID i siła DirectInput muszą dotyczyć tej samej kierownicy.
-    pub fn for_model(model: &Model) -> Result<Self> {
-        unsafe {
+    pub fn for_wheel(wheel: &crate::wheel::Wheel) -> Result<Self> {
+        Self::for_instance(wheel.model, &wheel.instance)
+    }
+
+    fn for_instance(model: &Model, instance: &str) -> Result<Self> {
+        with_driver(instance, |busy| unsafe {
+            // Wyliczanie urządzeń DirectInput może pytać także inne kontrolery.
+            let _survey = lent::enter_any()?;
             let module = GetModuleHandleW(None)?.into();
             let mut raw = std::ptr::null_mut();
             DirectInput8Create(
@@ -67,6 +83,29 @@ impl Force {
             direct.CreateDevice(&found, &mut input, None)?;
             let input = input.context(ngine_core::t!("life.error.direct_open"))?;
 
+            // DIPROP_GUIDANDPATH wskazuje rzeczywisty interfejs HID. Sam PID
+            // nie wystarcza, bo podczas wykrywania można zamienić egzemplarze.
+            let mut identity = DIPROPGUIDANDPATH {
+                diph: DIPROPHEADER {
+                    dwSize: size_of::<DIPROPGUIDANDPATH>() as u32,
+                    dwHeaderSize: size_of::<DIPROPHEADER>() as u32,
+                    dwObj: 0,
+                    dwHow: DIPH_DEVICE,
+                },
+                ..Default::default()
+            };
+            input.GetProperty(std::ptr::without_provenance::<GUID>(12), &mut identity.diph)?;
+            let length = identity
+                .wszPath
+                .iter()
+                .position(|&w| w == 0)
+                .context(ngine_core::t!("life.error.direct_missing"))?;
+            let path = String::from_utf16(&identity.wszPath[..length])?;
+            ensure!(
+                usb_instance_for_hid(&path).as_deref() == Some(instance),
+                ngine_core::t!("life.error.direct_mismatch")
+            );
+
             // Wyłączność na siłę wymaga własnego okna. Zostaje niewidoczne.
             let window = CreateWindowExW(
                 WINDOW_EX_STYLE::default(),
@@ -82,10 +121,14 @@ impl Force {
                 Some(module),
                 None,
             )?;
-            let device = Self { input, window };
+            let device = Self {
+                input,
+                window,
+                _busy: busy,
+            };
             device.prepare()?;
             Ok(device)
-        }
+        })
     }
 
     fn prepare(&self) -> Result<()> {
@@ -161,14 +204,14 @@ impl Force {
 
     /// Siła stała, na początku zerowa. Czas ma koniec, żeby sama zgasła, gdyby
     /// program zawisł.
-    pub fn constant(&self) -> Result<Constant> {
+    pub fn constant(&self) -> Result<Constant<'_>> {
         let effect = self.effect(
             &GUID_ConstantForce,
             &mut DICONSTANTFORCE::default(),
             LONGEST,
         )?;
         unsafe { effect.Start(1, 0)? };
-        Ok(Constant(effect))
+        Ok(Constant(effect, std::marker::PhantomData))
     }
 
     /// Próba siły o podanej mocy w procentach. Kończy się sama albo gdy
@@ -244,9 +287,9 @@ fn condition(percent: i32) -> DICONDITION {
 }
 
 /// Działająca siła stała. Znika razem z tym obiektem.
-pub struct Constant(IDirectInputEffect);
+pub struct Constant<'a>(IDirectInputEffect, std::marker::PhantomData<&'a Force>);
 
-impl Constant {
+impl Constant<'_> {
     /// Moc w procentach, dodatnia w lewo.
     pub fn set(&self, percent: i32) -> Result<()> {
         let mut force = DICONSTANTFORCE {
@@ -258,7 +301,7 @@ impl Constant {
     }
 }
 
-impl Drop for Constant {
+impl Drop for Constant<'_> {
     fn drop(&mut self) {
         let _ = unsafe { self.0.Stop() };
     }
@@ -312,6 +355,32 @@ unsafe extern "system" fn pick(device: *mut DIDEVICEINSTANCEW, found: *mut c_voi
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lending_waits_for_driver_startup_and_shutdown() {
+        let key = format!("{:024x}{:08x}", 0xff1, std::process::id());
+        let never = |_| -> Result<()> { panic!("driver started without permission") };
+        assert!(with_driver("", never).is_err());
+        std::thread::scope(|scope| {
+            let (busy, lending) = with_driver(&key, |busy| {
+                let lending = scope.spawn(|| lent::lend(&key).unwrap());
+                let end = Instant::now() + Duration::from_secs(5);
+                while !lent::is_lent(&key) {
+                    assert!(Instant::now() < end);
+                    sleep(Duration::from_millis(5));
+                }
+                assert!(!lending.is_finished());
+                Ok((busy, lending))
+            })
+            .unwrap();
+            // Symulowane Stop i Unacquire zajmują dłużej niż czas odświeżania.
+            sleep(Duration::from_millis(250));
+            assert!(!lending.is_finished());
+            drop(busy);
+            let _lent = lending.join().unwrap();
+            assert!(with_driver(&key, never).is_err());
+        });
+    }
 
     #[test]
     fn force_output_must_match_the_single_observed_wheel() {

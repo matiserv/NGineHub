@@ -19,6 +19,18 @@ enum Source {
 pub struct HidDevice {
     source: Source,
     link: LinkId,
+    #[cfg(windows)]
+    output: Option<usize>,
+}
+
+fn complete_write(sent: usize, all: usize) -> HidResult<()> {
+    // hidapi 2.6.7 windows-native zwraca 0 przy synchronicznym sukcesie
+    // WriteFile, a przy asynchronicznym może doliczyć dopełnienie raportu.
+    if sent >= all || (cfg!(windows) && sent == 0) {
+        Ok(())
+    } else {
+        Err(HidError::IncompleteSendError { sent, all })
+    }
 }
 
 fn failed<T>(result: &HidResult<T>) -> Option<Outcome> {
@@ -27,10 +39,17 @@ fn failed<T>(result: &HidResult<T>) -> Option<Outcome> {
 }
 
 impl HidDevice {
-    pub(super) fn new(device: hidapi::HidDevice, link: LinkId, watched: Watched) -> Self {
+    pub(super) fn new(
+        device: hidapi::HidDevice,
+        link: LinkId,
+        watched: Watched,
+        _path: &str,
+    ) -> Self {
         Self {
             source: Source::Device(device, watched),
             link,
+            #[cfg(windows)]
+            output: super::win::output_length(_path),
         }
     }
 
@@ -40,6 +59,8 @@ impl HidDevice {
         Self {
             source: Source::Recording(Mutex::new(recording)),
             link: None,
+            #[cfg(windows)]
+            output: None,
         }
     }
 
@@ -63,7 +84,7 @@ impl HidDevice {
     /// Zgoda na wysłanie czegoś do urządzenia. Oddanie poczeka, aż to wyjdzie.
     fn enter(&self) -> HidResult<Option<Held<'_>>> {
         match &self.source {
-            Source::Device(_, watched) => watched.enter(),
+            Source::Device(_, watched) => watched.enter().map(Some),
             Source::Recording(_) => Ok(None),
         }
     }
@@ -83,8 +104,9 @@ impl HidDevice {
                 sent.map_err(|message| HidError::HidApiError { message })
             }
         };
-        if let (Source::Device(_, watched), Kind::Write) = (&self.source, kind) {
-            watched.written(result.as_ref().err());
+        #[cfg(windows)]
+        if let (Source::Device(_, watched), Kind::Write, Some(held)) = (&self.source, kind, _held) {
+            watched.written(held, result.as_ref().err());
         }
         let outcome = failed(&result).unwrap_or(Outcome::Done);
         trace::record(self.link, kind, report, outcome, since);
@@ -144,8 +166,15 @@ impl HidDevice {
     pub fn write(&self, report: &[u8]) -> HidResult<usize> {
         let mut written = report.len();
         self.put(Kind::Write, report, |device| {
+            #[cfg(windows)]
+            if self.output.is_some_and(|max| report.len() > max) {
+                return Err(HidError::IncompleteSendError {
+                    sent: 0,
+                    all: report.len(),
+                });
+            }
             written = device.write(report)?;
-            Ok(())
+            complete_write(written, report.len())
         })?;
         Ok(written)
     }
@@ -197,15 +226,23 @@ pub struct Requests {
 #[cfg(windows)]
 impl Requests {
     pub fn open(path: &str) -> std::io::Result<Self> {
+        Self::open_checked(path, None)
+    }
+
+    pub fn open_checked(path: &str, expected: Option<&str>) -> std::io::Result<Self> {
         use std::os::windows::fs::OpenOptionsExt;
         const SHARE_READ_AND_WRITE: u32 = 3;
-        let watched = Watched::new(path);
-        watched.check().map_err(std::io::Error::other)?;
+        let watched = Watched::new(path, expected).map_err(std::io::Error::other)?;
+        let held = watched.enter().map_err(std::io::Error::other)?;
         let file = std::fs::OpenOptions::new()
             .access_mode(0)
             .share_mode(SHARE_READ_AND_WRITE)
             .open(path)?;
+        watched
+            .confirm(super::usb_instance_for_hid(path).as_deref(), expected)
+            .map_err(std::io::Error::other)?;
         let link = super::link(path);
+        drop(held);
         Ok(Self {
             file,
             link,
@@ -242,6 +279,18 @@ impl Requests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_partial_hid_report_is_not_a_completed_write() {
+        assert!(matches!(
+            complete_write(3, 5),
+            Err(HidError::IncompleteSendError { sent: 3, all: 5 })
+        ));
+        assert!(complete_write(5, 5).is_ok());
+        assert_eq!(complete_write(0, 5).is_ok(), cfg!(windows));
+        #[cfg(windows)]
+        assert!(complete_write(64, 5).is_ok());
+    }
 
     #[test]
     fn a_recorded_device_answers_like_the_real_one() {

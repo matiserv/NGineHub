@@ -23,8 +23,8 @@ use crate::trace::{Kind, Moment, known, lookalikes, merged, spellings, used};
 const KNOWN_REPLY: Moment = 2_000_000;
 const REPLY: Moment = 1_000_000;
 const IN_FLIGHT: usize = 64;
-/// Tyle z pytania wystarcza, żeby poznać odpowiedź.
-const HEAD: usize = 16;
+/// Liczba wariantów odpowiedzi na pytanie. Test sprawdza całą tabelę.
+const ANSWERS: usize = 2;
 /// Tyle bajtów polecenia nieznane urządzenie musi powtórzyć.
 const ECHO: usize = 3;
 /// Dalsze części jednej odpowiedzi przychodzą szybciej, niż człowiek pisze.
@@ -136,13 +136,57 @@ fn command(data: &[u8]) -> Option<&[u8]> {
     (head.len() > 1 && head.len() - 1 + usize::from(has_number) >= 2).then_some(head)
 }
 
+#[derive(Clone, Copy)]
+struct Lookup {
+    unit: u8,
+    feature: u16,
+    slot: u8,
+    /// Odpowiedź podaje jednostkę i znak wywołania, ale nie numer funkcji.
+    call: u64,
+}
+
+/// Nieznane pytanie może być początkiem prywatnej treści. Zachowujemy tylko
+/// skrót i sposób wyrównania odpowiedzi względem numeru raportu.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Command {
+    hash: u64,
+    length: usize,
+    numbered: bool,
+}
+
+impl Command {
+    fn new(hash: &RandomState, data: &[u8]) -> Option<Self> {
+        let bytes = command(data)?;
+        Some(Self {
+            hash: hash.hash_one(bytes),
+            length: bytes.len(),
+            numbered: bytes[0] != 0,
+        })
+    }
+
+    fn matches(self, hash: &RandomState, reply: &View) -> bool {
+        let mut bytes = [0; 1 + ECHO];
+        let bytes = &mut bytes[..self.length];
+        for (at, byte) in bytes.iter_mut().enumerate() {
+            let Some(value) = reply.get(at) else {
+                return false;
+            };
+            *byte = value;
+        }
+        hash.hash_one(&*bytes) == self.hash
+    }
+}
+
 struct Question {
     at: Moment,
     interface: Option<u8>,
     kind: Kind,
-    /// Początek pytania. Reszta przepada od razu.
-    head: [u8; HEAD],
-    length: usize,
+    id: u8,
+    key: u64,
+    prefix: [Option<u64>; 2],
+    echoes: [Option<u64>; ANSWERS],
+    command: Option<Command>,
+    lookup: Option<Lookup>,
     /// `None`, gdy nie znamy protokołu.
     protocol: Option<&'static Protocol>,
     is_sure: bool,
@@ -163,20 +207,6 @@ struct Question {
 }
 
 impl Question {
-    fn view(&self) -> View<'_> {
-        View {
-            data: &self.head[..self.length],
-            has_id: true,
-            is_whole: false,
-        }
-    }
-
-    /// Czy to pytanie o miejsce funkcji.
-    fn is_lookup(&self) -> bool {
-        let index = self.protocol.and_then(|protocol| protocol.index);
-        index.is_some_and(|index| all(index.when, self.kind, &self.view(), Function::None))
-    }
-
     fn window(&self) -> Moment {
         match self.protocol {
             Some(_) => KNOWN_REPLY,
@@ -185,26 +215,21 @@ impl Question {
     }
 
     /// Co zrobić z raportem, jeśli na to pytanie odpowiada.
-    fn answered_by(&self, kind: Kind, reply: &View) -> Option<Treat> {
+    fn answered_by(&self, hash: &RandomState, kind: Kind, reply: &View) -> Option<Treat> {
         match self.protocol {
             Some(protocol) => {
-                let question = self.view();
-                let mut answers = protocol.answers.iter();
-                let answer = answers.find(|answer| answer.fits(&question, kind, reply))?;
+                let mut answers = protocol.answers.iter().zip(self.echoes);
+                let (answer, _) =
+                    answers.find(|(answer, echo)| answer.fits(*echo, hash, kind, reply))?;
                 let is_refused = matches!(self.reply, Treat::Drop(Reason::Typing));
                 let own = answer.treat.filter(|_| !is_refused);
                 Some(own.unwrap_or(self.reply))
             }
             None => {
-                (kind == Kind::Read && repeats(command(&self.head)?, reply)).then_some(self.reply)
+                (kind == Kind::Read && self.command?.matches(hash, reply)).then_some(self.reply)
             }
         }
     }
-}
-
-fn repeats(command: &[u8], reply: &View) -> bool {
-    let mut bytes = command.iter().enumerate();
-    bytes.all(|(at, byte)| reply.get(at) == Some(*byte))
 }
 
 /// Początek pytania do nieznanego urządzenia. Gdy taki sam raport przychodzi też
@@ -213,8 +238,7 @@ fn repeats(command: &[u8], reply: &View) -> bool {
 struct Signature {
     number: u32,
     interface: Option<u8>,
-    head: [u8; 1 + ECHO],
-    length: usize,
+    command: Command,
     used: Moment,
     replied: Option<Moment>,
     is_blocked: bool,
@@ -239,6 +263,9 @@ pub struct Judge {
     asked: VecDeque<Question>,
     /// Które urządzenie za odbiornikiem, miejsce w tabeli i numer funkcji.
     slots: Vec<(u8, u8, u16)>,
+    /// Powtórzone znaki nierozstrzygniętych pytań. Opóźniona odpowiedź
+    /// pozostaje niejednoznaczna także po wygaśnięciu pytania.
+    ambiguous: Vec<u64>,
     signatures: Vec<Signature>,
     streaks: Vec<Streak>,
     numbers: u32,
@@ -281,6 +308,7 @@ impl Judge {
             secrets: Arc::new(serials.into_iter().flat_map(spellings).collect()),
             asked: VecDeque::with_capacity(IN_FLIGHT),
             slots: Vec::new(),
+            ambiguous: Vec::new(),
             signatures: Vec::new(),
             streaks: Vec::with_capacity(STREAKS),
             numbers: 0,
@@ -291,6 +319,48 @@ impl Judge {
             crowded: None,
             is_lost: false,
             typing: Typing::default(),
+        }
+    }
+
+    /// Otwarte uchwyty nadal chronią znane numery i ostatnie naciśnięcia.
+    /// Nie przenosimy przez granicę historii powiązań pytań z odpowiedziami.
+    pub(crate) fn clear_history(&mut self) {
+        while !self.asked.is_empty() {
+            self.expire();
+        }
+        self.slots.clear();
+        self.signatures.clear();
+        self.streaks.clear();
+        self.answered = None;
+    }
+
+    fn expire(&mut self) {
+        if let Some(question) = self.asked.pop_front()
+            && !question.is_answered
+            && let Some(lookup) = question.lookup
+        {
+            self.invalidate(lookup);
+        }
+    }
+
+    fn invalidate(&mut self, lookup: Lookup) {
+        self.slots.retain(|known| known.0 != lookup.unit);
+        if !self.ambiguous.contains(&lookup.call) {
+            if self.ambiguous.len() < SLOTS {
+                self.ambiguous.push(lookup.call);
+            } else {
+                self.is_lost = true;
+            }
+        }
+        // Pytania o starą funkcję też nie mają już pewnej interpretacji.
+        for question in &mut self.asked {
+            if question
+                .protocol
+                .is_some_and(|protocol| protocol.index.is_some())
+                && question.lookup.is_none()
+            {
+                question.reply = LOST;
+            }
         }
     }
 
@@ -323,7 +393,7 @@ impl Judge {
         while let Some(first) = self.asked.front()
             && report.at.saturating_sub(first.at) > KNOWN_REPLY
         {
-            self.asked.pop_front();
+            self.expire();
         }
         self.answered = None;
         match report.kind {
@@ -374,13 +444,10 @@ impl Judge {
     /// niedawne polecenie. Raport klawiatury ma na drugim miejscu zero. Gdy nie
     /// wiadomo, z którego interfejsu przyszedł, musi się zgadzać więcej.
     fn repeats_ours(&self, channel: &Channel, report: &Report) -> bool {
-        let mut asked = self.asked.iter();
-        asked.any(|question| {
-            let start = usize::from(question.head[0] == 0);
-            let is_here = question.interface == channel.interface;
-            let echo = if is_here { 2 } else { ECHO };
-            let head = &question.head[start..start + echo];
-            !head.contains(&0) && report.data.starts_with(head)
+        let hashes = [2, ECHO].map(|n| report.data.get(..n).map(|p| self.hasher.hash_one(p)));
+        self.asked.iter().any(|question| {
+            let n = usize::from(question.interface != channel.interface);
+            hashes[n].is_some() && hashes[n] == question.prefix[n]
         })
     }
 
@@ -540,22 +607,62 @@ impl Judge {
             }
         };
         if can_answer {
-            let mut head = [0; HEAD];
-            let length = data.len().min(HEAD);
-            head[..length].copy_from_slice(&data[..length]);
             if self.asked.len() == IN_FLIGHT {
-                self.asked.pop_front();
+                self.expire();
                 if is_doubtful || self.asked.iter().any(|question| question.is_doubtful) {
                     (self.crowded, self.is_lost) = (Some(report.at), true);
                 }
             }
+            let protocol = ruling.map(|ruling| ruling.protocol);
+            let mut echoes = [None; ANSWERS];
+            if let Some(protocol) = protocol {
+                for (key, answer) in echoes.iter_mut().zip(protocol.answers) {
+                    *key = answer.echo_key(&self.hasher, &view, true);
+                }
+            }
+            let index = protocol.and_then(|protocol| protocol.index);
+            let lookup = index
+                .filter(|index| all(index.when, kind, &view, Function::None))
+                .and_then(|index| {
+                    Some(Lookup {
+                        unit: view.get(index.unit)?,
+                        slot: view.get(index.slot)?,
+                        feature: view.word(index.asked, true)? as u16,
+                        call: echoes[0]?,
+                    })
+                });
+            // Nie wybieramy ani najstarszego, ani najnowszego pytania.
+            // Znak można pomylić już przed odebraniem pierwszej odpowiedzi.
+            if let Some(lookup) = lookup
+                && (self.ambiguous.contains(&lookup.call)
+                    || self.asked.iter().any(|q| {
+                        !q.is_answered && q.lookup.is_some_and(|prior| prior.call == lookup.call)
+                    }))
+            {
+                self.invalidate(lookup);
+            }
+            let payload = &data[usize::from(data[0] == 0)..];
+            let prefix = [2, ECHO].map(|n| {
+                payload
+                    .get(..n)
+                    .filter(|p| !p.contains(&0))
+                    .map(|p| self.hasher.hash_one(p))
+            });
             self.asked.push_back(Question {
                 at: report.at,
                 interface: channel.interface,
                 kind,
-                head,
-                length,
-                protocol: ruling.map(|ruling| ruling.protocol),
+                id: data[0],
+                key: self.hasher.hash_one(&data[..data.len().min(16)]),
+                prefix,
+                echoes,
+                command: if protocol.is_none() {
+                    Command::new(&self.hasher, data)
+                } else {
+                    None
+                },
+                lookup,
+                protocol,
                 is_sure: case.is_sure,
                 reply,
                 may_react: case.may_react,
@@ -603,8 +710,9 @@ impl Judge {
             asked.filter(|question| question.interface == channel.interface)
         };
         // Zajęte urządzenie odpowiada kilka razy na to samo pytanie.
-        let linked =
-            here().find_map(|question| Some((question, question.answered_by(kind, &view)?)));
+        let linked = here().find_map(|question| {
+            Some((question, question.answered_by(&self.hasher, kind, &view)?))
+        });
         if let Some((question, treat)) = linked {
             case.treat = treat;
             case.sum = question.protocol.and_then(|protocol| protocol.sum);
@@ -612,7 +720,7 @@ impl Judge {
             case.is_sure = question.is_sure;
             case.is_live |= question.is_live;
             case.may_react = question.may_react;
-            case.key = self.hasher.hash_one(question.head);
+            case.key = question.key;
             if question.is_doubtful || self.is_crowded(report.at) {
                 case.treat = Treat::Drop(Reason::NoRequest);
             }
@@ -629,11 +737,9 @@ impl Judge {
             case.is_sure = fit.trust == Trust::Sure && fit.protocol.is_direct;
             case.may_react = !case.is_sure || rule.is_none_or(|rule| rule.may_react());
         } else if let Some(question) = here().find(|question| {
-            question.protocol.is_none()
-                && question.kind == Kind::SetFeature
-                && question.head[0] == id
+            question.protocol.is_none() && question.kind == Kind::SetFeature && question.id == id
         }) {
-            case.key = self.hasher.hash_one(question.head);
+            case.key = question.key;
         }
         case.treat = self.guarded(channel, kind, &view, case.treat);
         self.settle(case)
@@ -670,9 +776,9 @@ impl Judge {
             return refuse(Reason::Cut);
         }
         // Numeru nie widać w danych, więc mówi o nim pytanie.
-        let view = |question: &[u8]| View {
+        let view = |question: u8| View {
             data,
-            has_id: id.is_some() || question[0] != 0,
+            has_id: id.is_some() || question != 0,
             is_whole: true,
         };
         let mut found: Option<(usize, Treat)> = None;
@@ -687,7 +793,7 @@ impl Judge {
             {
                 continue;
             }
-            let treat = question.answered_by(Kind::Read, &view(&question.head));
+            let treat = question.answered_by(&self.hasher, Kind::Read, &view(question.id));
             if let Some(treat) = treat {
                 matching |= 1 << n;
                 is_doubtful |= question.is_doubtful;
@@ -712,21 +818,21 @@ impl Judge {
                 if matching & 1 << n == 0 {
                     continue;
                 }
-                self.is_lost |= question.is_lookup();
+                self.is_lost |= question.lookup.is_some();
                 if !question.is_doubtful {
                     (question.is_doubtful, question.doubted) = (true, Some(report.at));
                 }
             }
         }
-        let head = self.asked[n].head;
-        let treat = self.guarded(channel, Kind::Read, &view(&head), treat);
+        let head = self.asked[n].id;
+        let treat = self.guarded(channel, Kind::Read, &view(head), treat);
         let question = &mut self.asked[n];
         question.is_answered = !is_doubtful;
         self.answered = Some(question.at);
         let (signature, streak) = (question.signature, question.streak);
         let case = Case {
             report,
-            view: view(&head),
+            view: view(head),
             treat,
             sum: question.protocol.and_then(|protocol| protocol.sum),
             is_sure: question.is_sure,
@@ -734,7 +840,7 @@ impl Judge {
             may_react: question.may_react,
             what: question.what,
             signature,
-            key: self.hasher.hash_one(head),
+            key: question.key,
         };
         if is_doubtful {
             // Przepada, ale liczy się do serii, a gdy żadne pytanie nie jest
@@ -937,11 +1043,11 @@ impl Judge {
     /// Numer początku pytania i to, czy odpowiedzi są zablokowane. `None`, gdy
     /// odpowiedzi nie da się poznać.
     fn signature(&mut self, interface: Option<u8>, data: &[u8], at: Moment) -> Option<(u32, bool)> {
-        let command = command(data)?;
+        let command = Command::new(&self.hasher, data)?;
         let known = self
             .signatures
             .iter_mut()
-            .find(|known| known.interface == interface && known.head[..known.length] == *command);
+            .find(|known| known.interface == interface && known.command == command);
         if let Some(known) = known {
             known.used = at;
             return Some((known.number, known.is_blocked));
@@ -957,14 +1063,11 @@ impl Judge {
             let oldest = open.min_by_key(|&n| self.signatures[n].used)?;
             self.signatures.swap_remove(oldest);
         }
-        let mut head = [0; 1 + ECHO];
-        head[..command.len()].copy_from_slice(command);
         let number = self.number();
         self.signatures.push(Signature {
             number,
             interface,
-            head,
-            length: command.len(),
+            command,
             used: at,
             replied: None,
             is_blocked: false,
@@ -986,10 +1089,10 @@ impl Judge {
         for known in &mut self.signatures {
             let view = View {
                 data: report.data,
-                has_id: has_id || known.head[0] != 0,
+                has_id: has_id || known.command.numbered,
                 is_whole: true,
             };
-            if known.interface != interface || !repeats(&known.head[..known.length], &view) {
+            if known.interface != interface || !known.command.matches(&self.hasher, &view) {
                 continue;
             }
             // Dalsza część tej samej odpowiedzi.
@@ -1049,17 +1152,16 @@ impl Judge {
         let Some(index) = question.protocol.and_then(|protocol| protocol.index) else {
             return;
         };
-        let view = question.view();
-        let is_refusal = reply.get(index.slot) != view.get(index.slot);
-        if is_refusal || !question.is_lookup() {
-            return;
-        }
-        let place = (view.get(index.unit), reply.get(index.answered));
-        let feature = view.word(index.asked, true);
-        let ((Some(unit), Some(slot)), Some(feature)) = (place, feature) else {
+        let Some(lookup) = question.lookup else {
             return;
         };
-        let feature = feature as u16;
+        if reply.get(index.slot) != Some(lookup.slot) || self.ambiguous.contains(&lookup.call) {
+            return;
+        }
+        let Some(slot) = reply.get(index.answered) else {
+            return;
+        };
+        let (unit, feature) = (lookup.unit, lookup.feature);
         if slot == 0 || feature == 0 || self.slots.contains(&(unit, slot, feature)) {
             return;
         }
@@ -1089,5 +1191,56 @@ fn stricter(a: Treat, b: Treat) -> Treat {
         _ if refused.is_some() => refused.unwrap_or(a),
         Some(reason) => Treat::Drop(reason),
         None => Treat::Offer,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::privacy::Class;
+
+    #[test]
+    fn a_private_question_keeps_no_payload_and_still_protects_the_reply() {
+        assert!(
+            TABLE
+                .iter()
+                .all(|protocol| protocol.answers.len() <= ANSWERS)
+        );
+        let mut judge = Judge::new((0x3434, 0x0110), []);
+        let channel = judge.channel(Spot {
+            interface: Some(1),
+            usages: vec![(0xff60, 0x61)],
+            inputs: Inputs::Vendor,
+            keys: Some(BTreeSet::new()),
+        });
+        let mut data = [0; 33];
+        data[..5].copy_from_slice(&[0, 0x0f, 0, 0, 14]);
+        data[5..19].copy_from_slice(b"hunter2secret1");
+        let ask = Report {
+            at: 1,
+            kind: Kind::Write,
+            data: &data,
+            length: 33,
+            is_live: false,
+            is_polled: false,
+        };
+        assert_eq!(judge.judge(&channel, &ask).class(), Class::Forbidden);
+        let pending = judge.asked.front().unwrap();
+        assert_eq!(pending.id, 0);
+        assert!(pending.lookup.is_none() && pending.command.is_none());
+        assert!(pending.echoes[0].is_some() && judge.signatures.is_empty());
+        let reply = Report {
+            at: 2,
+            kind: Kind::Read,
+            data: &data[1..],
+            length: 32,
+            ..ask
+        };
+        assert_eq!(judge.judge(&channel, &reply).class(), Class::Forbidden);
+        assert_eq!(judge.answered(), Some(1));
+        judge.judge(&channel, &Report { at: 3, ..ask });
+        judge.clear_history();
+        assert!(judge.asked.is_empty() && judge.answered().is_none());
+        assert_eq!(judge.judge(&channel, &reply).class(), Class::Forbidden);
     }
 }

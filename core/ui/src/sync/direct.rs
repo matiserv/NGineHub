@@ -64,6 +64,7 @@ pub(super) fn run(port: &Port, handle: &Weak<Order>, alarm: &Alarm, mut painter:
         let wanted = on_desk || painter.is_ours(&key);
         if !debt.is_payable(wanted, now) && !wanted {
             lamp = None;
+            painter.idle();
             alarm.wait(painter.rest());
             continue;
         }
@@ -73,6 +74,7 @@ pub(super) fn run(port: &Port, handle: &Weak<Order>, alarm: &Alarm, mut painter:
                 open.stand_by(now);
                 debt.owed = open.is_owed();
             }
+            painter.idle();
             retry.stand_by(now);
             alarm.wait(retry.until(painter.rest()));
             continue;
@@ -106,6 +108,9 @@ pub(super) fn run(port: &Port, handle: &Weak<Order>, alarm: &Alarm, mut painter:
                 }
             }
         };
+        if lamp.is_none() {
+            painter.idle();
+        }
         super::report(handle, &job, status);
         alarm.wait(until);
     }

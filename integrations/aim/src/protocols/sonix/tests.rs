@@ -63,6 +63,9 @@ struct FakeMouse {
     stale_identity: bool,
     reply: Vec<u8>,
     waiting: usize,
+    cut_table: Option<usize>,
+    bad_sum: bool,
+    switch_after_write: bool,
     writes: Vec<Vec<u8>>,
     asked: Vec<[u8; 3]>,
 }
@@ -108,6 +111,9 @@ impl FakeMouse {
             stale_identity: false,
             reply: vec![0; REPORT],
             waiting: 0,
+            cut_table: None,
+            bad_sum: false,
+            switch_after_write: false,
             writes: Vec::new(),
             asked: Vec::new(),
         }
@@ -146,6 +152,9 @@ impl FakeMouse {
             self.writes.push(frame[1..].to_vec());
             if !self.forgets {
                 self.store(register, profile, place, frame);
+                if self.switch_after_write {
+                    self.memory.insert(([2, 6], 0, 0), vec![2]);
+                }
             }
         } else if let Some(answer) = self.special(opcode) {
             reply[PROFILE..PROFILE + answer.len()].copy_from_slice(&answer);
@@ -213,6 +222,16 @@ impl Port for FakeMouse {
             self.waiting -= 1;
             reply[1] = status::PENDING;
         }
+        let sum: u16 = reply[1..=CHECKSUM].iter().map(|n| u16::from(*n)).sum();
+        reply[1 + CHECKSUM..].copy_from_slice(&sum.to_le_bytes());
+        if reply[2..4] == [5, 4 | READ] {
+            if self.bad_sum {
+                reply[1 + CHECKSUM] ^= 1;
+            }
+            if let Some(len) = self.cut_table {
+                reply.truncate(len);
+            }
+        }
         Ok(reply)
     }
 
@@ -239,7 +258,14 @@ fn a_mouse_behind_the_receiver_is_named_and_described() {
     assert_eq!(settings.profiles, Some(Profiles { active, count }));
     assert_eq!(number(Setting::ActiveDpiStage), Some(2));
     assert_eq!(number(Setting::DpiStage(1)), Some(400));
-    assert_eq!(number(Setting::DpiStageVertical(1)), None);
+    assert_eq!(number(Setting::DpiStageVertical(1)), Some(400));
+    assert!(
+        settings
+            .topics()
+            .iter()
+            .flat_map(|(_, fields)| fields)
+            .all(|(key, _)| *key != Setting::DpiStageVertical(1))
+    );
     assert_eq!(number(Setting::DpiStage(3)), Some(1600));
     assert_eq!(number(Setting::DpiStageVertical(3)), Some(3200));
     assert_eq!(number(Setting::DpiStage(4)), None);
@@ -392,7 +418,7 @@ fn a_profile_changed_on_the_mouse_stops_the_write() {
     let before = RECEIVER.read(&mut mouse).unwrap();
     let mut after = before.clone();
     assert!(after.set(Setting::DpiStage(1), Value::Number(800)));
-    RECEIVER.select_profile(&mut mouse, 2).unwrap();
+    RECEIVER.select_profile(&mut mouse, &before, 2).unwrap();
     mouse.writes.clear();
     let refused = RECEIVER.write(&mut mouse, &before, &after);
     assert_eq!(refused.unwrap_err(), Error::ChangedMeanwhile);
@@ -433,12 +459,139 @@ fn a_stage_that_no_longer_exists_stops_the_write_before_it_starts() {
 }
 
 #[test]
+fn an_unlisted_bank_is_checked_before_and_after_a_save() {
+    let mut mouse = FakeMouse::wired();
+    mouse.refuses.push([2, 2]);
+    let before = CABLE.read(&mut mouse).unwrap();
+    assert!(before.profiles.is_none());
+    let mut after = before.clone();
+    assert!(after.set(Setting::DpiStage(1), Value::Number(1200)));
+    mouse.memory.insert(([2, 6], 0, 0), vec![2]);
+    assert_eq!(
+        super::super::save(&CABLE, &mut mouse, &before, &after),
+        Err(Error::ChangedMeanwhile)
+    );
+    assert!(mouse.writes.is_empty());
+    let second = CABLE.read(&mut mouse).unwrap();
+    assert!(
+        !ngine_core::device::history::Point::of(&before)
+            .unwrap()
+            .fits(&second)
+    );
+    mouse.memory.insert(([2, 6], 0, 0), vec![1]);
+    mouse.switch_after_write = true;
+    let mut global = before.clone();
+    assert!(global.set(Setting::PollingRate, Value::Number(500)));
+    assert_eq!(
+        super::super::save(&CABLE, &mut mouse, &before, &global),
+        Err(Error::NotConfirmed)
+    );
+    assert_eq!(mouse.writes.len(), 1);
+}
+
+#[test]
+fn the_same_sonix_bank_survives_a_missing_then_returning_list() {
+    use ngine_core::device::history::Point;
+    let mut mouse = FakeMouse::wired();
+    mouse.refuses.push([2, 2]);
+    let hidden = CABLE.read(&mut mouse).unwrap();
+    let mut wanted = hidden.clone();
+    assert!(wanted.set(Setting::PollingRate, Value::Number(500)));
+    mouse.refuses.clear();
+    let listed = super::super::save(&CABLE, &mut mouse, &hidden, &wanted).unwrap();
+    assert!(hidden.profiles.is_none() && listed.profiles.is_some());
+    assert_eq!(listed.physical_profile, Some(1));
+    assert!(Point::of(&hidden).unwrap().fits(&listed));
+    mouse.refuses.push([2, 2]);
+    let mut wanted = listed.clone();
+    assert!(wanted.set(Setting::PollingRate, Value::Number(1000)));
+    let hidden_again = super::super::save(&CABLE, &mut mouse, &listed, &wanted).unwrap();
+    assert!(hidden_again.profiles.is_none());
+    assert!(Point::of(&listed).unwrap().fits(&hidden_again));
+}
+
+#[test]
+fn replacing_a_mouse_blocks_even_a_listed_profile() {
+    let mut mouse = FakeMouse::new();
+    let before = RECEIVER.read(&mut mouse).unwrap();
+    for pid in [0x9999, 0x3402] {
+        mouse.pid = pid;
+        assert_eq!(
+            RECEIVER.select_profile(&mut mouse, &before, 2),
+            Err(Error::OtherModel)
+        );
+        assert!(mouse.writes.is_empty());
+    }
+}
+
+#[test]
+fn a_short_or_corrupt_stage_table_never_reaches_a_store() {
+    let mut mouse = FakeMouse::wired();
+    let before = CABLE.read(&mut mouse).unwrap();
+    let mut draft = before.clone();
+    assert!(draft.set(Setting::DpiStage(1), Value::Number(1200)));
+    let original = mouse.memory.clone();
+    for len in 1 + DATA + 2 + 2 * STAGE..REPORT {
+        mouse.cut_table = Some(len);
+        assert_eq!(
+            super::super::save(&CABLE, &mut mouse, &before, &draft),
+            Err(Error::UnexpectedReply)
+        );
+    }
+    mouse.cut_table = None;
+    mouse.bad_sum = true;
+    assert_eq!(
+        super::super::save(&CABLE, &mut mouse, &before, &draft),
+        Err(Error::UnexpectedReply)
+    );
+    mouse.bad_sum = false;
+    assert_eq!(mouse.memory, original);
+    for dpi in [0_u16, 99, 32_001] {
+        mouse.memory.get_mut(&([5, 4], 1, 0)).unwrap()[15..17].copy_from_slice(&dpi.to_le_bytes());
+        assert_eq!(
+            super::super::save(&CABLE, &mut mouse, &before, &draft),
+            Err(Error::UnexpectedReply)
+        );
+    }
+    assert!(mouse.writes.is_empty());
+    mouse.memory = original;
+    super::super::save(&CABLE, &mut mouse, &before, &draft).unwrap();
+    assert_eq!(mouse.writes.len(), 1);
+}
+
+#[test]
+fn equal_axes_can_be_confirmed_and_restored_from_history() {
+    use ngine_core::device::{Connection, history::Point};
+    struct Draft;
+    impl Connection for Draft {
+        fn read(&self) -> Result<Settings, Error> {
+            unreachable!()
+        }
+        fn write(&self, _: &Settings, _: &Settings) -> Result<Settings, Error> {
+            unreachable!()
+        }
+    }
+    let mut mouse = FakeMouse::wired();
+    let original = CABLE.read(&mut mouse).unwrap();
+    let point = Point::of(&original).unwrap();
+    let y = Setting::DpiStageVertical(3);
+    let aligned = change(&CABLE, &mut mouse, &[(y, Value::Number(1600))]).unwrap();
+    assert_eq!(aligned.number(y), Some(1600));
+    let wanted = point.apply(&aligned, &Draft);
+    assert_eq!(wanted.changed_from(&aligned), [y]);
+    let restored = super::super::save(&CABLE, &mut mouse, &aligned, &wanted).unwrap();
+    assert_eq!(restored, original);
+    assert_eq!(mouse.writes.len(), 2);
+}
+
+#[test]
 fn only_a_listed_profile_can_be_chosen() {
     let mut mouse = FakeMouse::new();
-    let refused = RECEIVER.select_profile(&mut mouse, 3);
+    let before = RECEIVER.read(&mut mouse).unwrap();
+    let refused = RECEIVER.select_profile(&mut mouse, &before, 3);
     assert_eq!(refused.unwrap_err(), Error::EmptyProfile);
     assert!(mouse.writes.is_empty());
-    RECEIVER.select_profile(&mut mouse, 2).unwrap();
+    RECEIVER.select_profile(&mut mouse, &before, 2).unwrap();
     assert_eq!(mouse.at(0x02, 0x06, 0), [2]);
 }
 

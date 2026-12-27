@@ -313,6 +313,17 @@ class Recordings(Files):
         self.assertEqual(code, 0)
         self.assertTrue(out.startswith("[recording 046D:C08B if1 usbpcap]"))
         self.assertTrue(out.endswith("11 FF 16 3A C1 5E D7 +13 :unrecognised\n"))
+        generated = self.save(GENERATED.read_text(encoding="utf-8"))
+        code, fixture, _ = self.run_tool(generated, "--fixture", "recording 046D:C08B")
+        self.assertEqual(code, 0)
+        self.assertIn("repeated 9, lines 2\n9.000 >", fixture)
+
+    def test_a_failed_operation_has_a_separate_repeat_count(self):
+        op = report.parse_op("2.000 > 0.5 07 21 :unrecognised ! gone x3")
+        self.assertEqual((op.error, op.repeats), ("gone", 3))
+        for suffix in ("x3 offline", "xyz", "x4294967296"):
+            op = report.parse_op(f"2.000 > 0.5 07 21 ! gone {suffix}")
+            self.assertEqual((op.error, op.repeats), ("gone " + suffix, 1))
 
     def test_a_reply_with_a_private_end_is_not_an_event(self):
         lines = ("1.000 > 0.1 00 05 00 02 03 ?33 :key-assignment", "1.002 < 0.0 05 00 02 03 ?32 :key-assignment",
@@ -369,6 +380,21 @@ class Recordings(Files):
 
 
 class Comparison(Files):
+    def test_compares_every_non_silent_reply(self):
+        first = SMALL.replace("01 AA +6\n", "01 AA +6\n-2.988 < 0.5 -\n-2.980 < 0.6 01 44 +6\n")
+        for second, expected in (("55", "01 55 +6"), ("**", None), ("", "no reply")):
+            other = first.replace("-2.980 < 0.6 01 44 +6\n", f"-2.980 < 0.6 01 {second} +6\n" if second else "")
+            found = report.compare(report.Report(first), report.Report(other))
+            text = "\n".join(report.show_comparison(found, ("first", "other")))
+            if expected is None:
+                self.assertNotIn("reply", found["traffic"][0])
+                self.assertIn("The same requests and replies", text)
+            else:
+                reply = found["traffic"][0]["reply"]
+                self.assertEqual((reply["index"], reply["this"], reply["other"]), (2, "01 44 +6", expected))
+                self.assertNotIn("The same requests and replies", text)
+                self.assertIn("reply 2", text)
+
     def test_the_same_report_has_no_differences(self):
         found = report.compare(report.Report(SMALL), report.Report(SMALL))
         self.assertEqual((found["header"], found["same_devices"]), ({}, []))

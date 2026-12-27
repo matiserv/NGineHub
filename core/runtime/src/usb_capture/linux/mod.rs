@@ -31,12 +31,12 @@ const PARTS: &str = "usb-capture";
 /// tego sprawdzić.
 static NO_AGENT: AtomicBool = AtomicBool::new(false);
 
-pub(super) fn availability() -> Availability {
-    state(&Roots::system())
+pub(super) fn availability(bus: Option<u16>) -> Availability {
+    state(&Roots::system(), bus)
 }
 
-fn state(roots: &Roots) -> Availability {
-    if roots.is_any_readable() {
+fn state(roots: &Roots, bus: Option<u16>) -> Availability {
+    if bus.is_some_and(|bus| roots.is_readable(bus)) {
         return Availability::Ready;
     }
     match roots.kernel() {
@@ -55,12 +55,12 @@ fn state(roots: &Roots) -> Availability {
     }
 }
 
-pub(super) fn prompt() -> Prompt {
-    question(&Roots::system())
+pub(super) fn prompt(bus: Option<u16>) -> Prompt {
+    question(&Roots::system(), bus)
 }
 
-fn question(roots: &Roots) -> Prompt {
-    if roots.is_any_readable() {
+fn question(roots: &Roots, bus: Option<u16>) -> Prompt {
+    if bus.is_some_and(|bus| roots.is_readable(bus)) {
         return Prompt::None;
     }
     match roots.kernel() {
@@ -75,7 +75,7 @@ pub(super) fn advice(place: Option<&Place>) -> Option<String> {
     let terminal = Path::new(TERMINAL_AGENT).exists();
     let agent = (NO_AGENT.load(Ordering::Relaxed) && terminal).then(std::process::id);
     let bus = place.and_then(|place| place.bus);
-    advise(state(&Roots::system()), &parts, bus, agent)
+    advise(state(&Roots::system(), bus), &parts, bus, agent)
 }
 
 /// `agent`: numer naszego procesu, gdy brakuje okna autoryzacji.

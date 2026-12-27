@@ -58,6 +58,7 @@ pub struct Filter {
     interfaces: Vec<(Rules, Vec<Rule>)>,
     pending: HashMap<u64, Pending>,
     last: u64,
+    device_commands: bool,
 }
 
 /// To, co z opisu interfejsu jest potrzebne w czasie nagrywania.
@@ -103,6 +104,11 @@ impl Filter {
             interfaces: interfaces.collect(),
             pending: HashMap::new(),
             last: 0,
+            device_commands: !device.interfaces.is_empty()
+                && device
+                    .interfaces
+                    .iter()
+                    .all(|i| i.class != 3 || i.takes_commands()),
         }
     }
 
@@ -126,6 +132,11 @@ impl Filter {
     pub fn introduce(&mut self, device: &Device, since: SystemTime, out: &mut Vec<u8>) {
         let mut all = vec![([0x80, 6, 0, 1, 0, 0], &device.identity[..])];
         all.push(([0x80, 6, 0, 2, 0, 0], &device.configuration));
+        if device.identity.get(17).is_some_and(|count| *count > 1)
+            && let Some(active) = device.configuration.get(5..6)
+        {
+            all.push(([0x80, 8, 0, 0, 0, 0], active));
+        }
         for interface in &device.interfaces {
             // Opisu poprawionego przez sterownik nie podajemy jako własnego.
             if interface.reports.is_some() {
@@ -168,6 +179,26 @@ impl Filter {
                 ..asked
             };
             self.write(&answered, data, true, out);
+        }
+    }
+
+    /// Jądro mogło zgubić również zmianę konfiguracji. Do następnego otwarcia
+    /// nie mamy wiarygodnej mapy interfejsów, niezależnie od wielkości porcji.
+    pub fn gap(&mut self) {
+        self.pending.clear();
+        self.interfaces.clear();
+        self.device_commands = false;
+    }
+
+    /// Lokalnie nie zmieściła się cała ramka. Wciąż znamy jej nagłówek.
+    pub fn skipped(&mut self, packet: &Packet) {
+        self.pending.clear();
+        if packet.kind == b'S' && packet.transfer == transfer::CONTROL {
+            if packet.setup_flag == 0 {
+                self.follow_changes(&packet.setup);
+            } else {
+                self.gap();
+            }
         }
     }
 
@@ -306,6 +337,7 @@ impl Filter {
         match (kind, request, high) {
             // `GET_DESCRIPTOR`
             (0x80 | 0x81, 6, DEVICE | CONFIGURATION | HID | REPORT) => Reply::Whole,
+            (0x80, 8, 0) if *setup == [0x80, 8, 0, 0, 0, 0, 1, 0] => Reply::Whole,
             // `GET_REPORT(Input)`
             (0xa1, 1, 1) => Reply::Input(interface, low),
             // `GET_REPORT(Feature)`
@@ -322,11 +354,15 @@ impl Filter {
 
     /// Dane wysyłane endpointem sterującym.
     fn is_command(&self, setup: &[u8; 8]) -> bool {
-        match setup[0] & 0x7f {
+        match setup[0] {
             // Żądanie klasy do interfejsu, np. `SET_REPORT`.
-            0x21 => self.rules(setup[4]).is_some_and(|rules| rules.commands),
-            // Żądanie producenta.
-            0x40..=0x43 => true,
+            0x21 | 0x41 if setup[5] == 0 => {
+                self.rules(setup[4]).is_some_and(|rules| rules.commands)
+            }
+            0x42 if setup[5] == 0 => self.interfaces.iter().any(|(rules, ends)| {
+                rules.commands && ends.iter().any(|end| end.address == setup[4])
+            }),
+            0x40 => self.device_commands,
             _ => false,
         }
     }
@@ -336,9 +372,11 @@ impl Filter {
     fn follow_changes(&mut self, setup: &[u8; 8]) {
         match *setup {
             // `SET_CONFIGURATION`
-            [0x00, 9, ..] => self.interfaces.clear(),
+            [0x00, 9, ..] => self.gap(),
             // `SET_INTERFACE`, częste przy włączaniu dźwięku.
             [0x01, 11, _, _, number, ..] => {
+                self.pending.clear();
+                self.device_commands = false;
                 self.interfaces.retain(|(rules, _)| rules.number != number);
             }
             _ => {}

@@ -10,6 +10,77 @@ mod programs;
 mod timing;
 
 #[test]
+fn denial_suppresses_gdi_on_startup_retry_and_session_loss() {
+    use std::cell::Cell;
+    use windows::Win32::Graphics::Dxgi::{DXGI_ERROR_ACCESS_LOST, DXGI_ERROR_UNSUPPORTED};
+    let start = Instant::now();
+    let mut source = Source::default();
+    let samples = Cell::new(0);
+    let sample = || {
+        samples.set(samples.get() + 1);
+        Some(ImageFrame::from_rgba(vec![17; PIXELS]).unwrap())
+    };
+    let no_gpu = || Err(DXGI_ERROR_UNSUPPORTED.into());
+    let denied = || false;
+    let allowed = || true;
+    assert!(matches!(
+        source.look_with(start, denied, || panic!("DXGI"), sample),
+        Step::New(None)
+    ));
+    assert_eq!(source.path, Path::Secure);
+    assert!(matches!(
+        source.look_with(start + GDI_PERIOD, allowed, no_gpu, sample),
+        Step::Same
+    ));
+    assert_eq!(samples.get(), 0);
+    let now = start + Retry::FIRST;
+    assert!(matches!(
+        source.look_with(now, allowed, no_gpu, sample),
+        Step::New(Some(_))
+    ));
+    assert_eq!(source.path, Path::Gdi);
+    assert!(matches!(
+        source.look_with(now + GDI_PERIOD, denied, no_gpu, sample),
+        Step::New(None)
+    ));
+    assert_eq!(samples.get(), 1);
+
+    source.path = Path::Duplication("fake".into());
+    assert!(matches!(
+        source.lose(DXGI_ERROR_ACCESS_LOST.into(), false),
+        Step::New(None)
+    ));
+    assert!(matches!(
+        source.look_with(Instant::now(), denied, no_gpu, sample),
+        Step::Same
+    ));
+    assert_eq!(samples.get(), 1);
+    let now = Instant::now() + Retry::FIRST;
+    assert!(matches!(
+        source.look_with(now, allowed, no_gpu, sample),
+        Step::New(Some(_))
+    ));
+    assert_eq!(samples.get(), 2);
+}
+
+#[test]
+fn a_desktop_switch_during_gdi_discards_the_sample() {
+    let readable = std::cell::Cell::new(true);
+    let mut source = Source::default();
+    let step = source.look_with(
+        Instant::now(),
+        || readable.get(),
+        || Err(windows::Win32::Graphics::Dxgi::DXGI_ERROR_UNSUPPORTED.into()),
+        || {
+            readable.set(false);
+            Some(ImageFrame::from_rgba(vec![17; PIXELS]).unwrap())
+        },
+    );
+    assert!(matches!(step, Step::New(None)));
+    assert_eq!(source.path, Path::Secure);
+}
+
+#[test]
 fn pace_keeps_120_per_second_despite_late_wakeups_and_never_bursts() {
     let start = Instant::now();
     let mut now = start;
@@ -157,7 +228,7 @@ fn through_gpu(card: &mut Card, pixels: Pixels, w: usize, h: usize, bytes: &[u8]
         context.UpdateSubresource(&texture, 0, None, bytes.as_ptr().cast(), pitch, 0);
     }
     let mut shrinker = Shrinker::new(card, Shape::of(&texture, Turn::None).unwrap()).unwrap();
-    // Każde miejsce musi dać się użyć ponownie.
+    // Również przy pojedynczych zleceniach kolejne odbiory muszą się udać.
     let mut last = None;
     for _ in 0..8 {
         shrinker.send(card, &texture).unwrap();
@@ -203,4 +274,33 @@ fn check_gpu(card: &mut Card) {
 #[test]
 fn the_gpu_path_averages_light_in_both_formats() {
     check_gpu(&mut Card::software().unwrap());
+}
+
+#[test]
+fn a_denial_from_either_duplication_api_cannot_fall_back_to_gdi() {
+    use windows::Win32::Foundation::{E_ACCESSDENIED, E_NOINTERFACE};
+    use windows::Win32::Graphics::Dxgi::DXGI_ERROR_ACCESS_DENIED;
+    for modern in [true, false] {
+        let open = || {
+            duplication::with_legacy(
+                Err(if modern {
+                    E_ACCESSDENIED
+                } else {
+                    E_NOINTERFACE
+                }
+                .into()),
+                80.0,
+                || {
+                    assert!(!modern);
+                    Err(DXGI_ERROR_ACCESS_DENIED.into())
+                },
+            )
+        };
+        let mut source = Source::default();
+        assert!(matches!(
+            source.look_with(Instant::now(), || true, open, || panic!("GDI")),
+            Step::New(None)
+        ));
+        assert_eq!(source.path, Path::Secure);
+    }
 }

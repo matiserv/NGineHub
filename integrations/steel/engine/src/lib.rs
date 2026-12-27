@@ -1,5 +1,9 @@
 //! Separate Windows processes for SteelSeries hardware and AudioNGine.
 
+#[cfg(test)]
+#[path = "../../../../core/runtime/test_support/memory.rs"]
+mod memory;
+
 mod app;
 mod bridge;
 mod chatmix;

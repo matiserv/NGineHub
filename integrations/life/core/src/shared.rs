@@ -60,6 +60,23 @@ pub fn describe(reading: &Reading) -> Settings {
     }
     settings.identity = gadget.identity();
     settings.unsaved = unsaved;
+    settings.physical_profile = onboard.and_then(Onboard::current_sector);
+    // Historia opisuje pamięć sprzed narzucenia wartości przez program.
+    if unsaved {
+        let baseline =
+            if let Some((memory, profile)) = onboard.and_then(|m| Some((m, m.current()?))) {
+                profile_controls(gadget, memory, profile)
+            } else {
+                let mut raw = imposed;
+                raw.light = None;
+                program_controls(gadget, &raw).0
+            };
+        settings.persisted = baseline
+            .into_iter()
+            .map(|(key, input)| (key, input.value()))
+            .filter(|(key, value)| settings.value(*key).is_some_and(|shown| shown != *value))
+            .collect();
+    }
     settings.battery_percent = gadget.battery.and_then(|battery| battery.percent);
     settings.charging = gadget.battery.map(|battery| battery.charging);
     settings.profiles = gadget.memory().and_then(profiles);
@@ -439,6 +456,7 @@ mod tests {
                 effects: Effect::ALL.to_vec(),
                 onboard: Some(Onboard {
                     profiles: vec![profile.clone(), off, profile],
+                    sectors: vec![1, 2, 3],
                     active: 2,
                     // Ostatni przycisk fabrycznie robi coś, co go nie wskazuje.
                     factory: vec![
@@ -466,7 +484,11 @@ mod tests {
 
     fn saved(plan: &Plan) -> &Stored {
         match &plan.device {
-            Some(OnboardOrder::Save(2, stored)) => stored,
+            Some(OnboardOrder::Save(target, stored))
+                if target.number == 2 && target.sector == 3 =>
+            {
+                stored
+            }
             other => panic!("{other:?}"),
         }
     }
@@ -601,6 +623,15 @@ mod tests {
         assert_eq!(change(&reading, &[]).device, None);
         reading.settings.rate = Some(250);
         assert_eq!(saved(&change(&reading, &[])).wired, Some(250));
+        let current = describe(&reading);
+        assert!(current.unsaved);
+        assert_eq!(
+            current.stored_value(Setting::PollingRate),
+            Some(Value::Number(1000))
+        );
+        let point = ngine_core::device::history::Point::of(&current).unwrap();
+        assert_eq!(point.missing_in(&settings), 0);
+        assert_eq!(point.missing_in(&current), 1);
     }
 
     #[test]
@@ -626,6 +657,37 @@ mod tests {
             plan(&reading, &before, &before),
             Err(Error::ChangedMeanwhile)
         );
+    }
+
+    #[test]
+    fn the_same_display_number_does_not_identify_a_sector() {
+        for two in [false, true] {
+            let mut reading = mouse();
+            let memory = reading.gadget.onboard.as_mut().unwrap();
+            memory.active = 0;
+            memory.profiles[1].on = two;
+            memory.profiles[2].on = false;
+            let before = describe(&reading);
+            let point = ngine_core::device::history::Point::of(&before).unwrap();
+            let memory = reading.gadget.onboard.as_mut().unwrap();
+            memory.profiles[0].on = false;
+            memory.profiles[1].on = true;
+            memory.profiles[2].on = two;
+            memory.active = 1;
+            let changed = describe(&reading);
+            assert_eq!(changed.profiles, before.profiles);
+            assert!(!point.fits(&changed));
+            assert_eq!(
+                plan(&reading, &before, &before),
+                Err(Error::ChangedMeanwhile)
+            );
+            // Także po zmianie kolejności sektorów, bez zmiany indeksu.
+            reading.gadget.onboard.as_mut().unwrap().sectors.swap(0, 1);
+            assert_eq!(
+                plan(&reading, &changed, &changed),
+                Err(Error::ChangedMeanwhile)
+            );
+        }
     }
 
     #[test]

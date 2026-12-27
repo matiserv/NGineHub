@@ -83,6 +83,7 @@ impl Tool {
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Frame<'a> {
+    pub source: u64,
     pub at: Moment,
     pub tool: Tool,
     pub order: Order,
@@ -92,6 +93,8 @@ pub(super) struct Frame<'a> {
 /// Źródło jednego rodzaju pakietów. pcapng może mieć ich kilka.
 #[derive(Clone, Copy, Debug)]
 struct Channel {
+    /// Numer bloku IDB w całym pliku. Numery interfejsów powtarzają się w sekcjach.
+    source: u64,
     /// `None` dla sieci i innych nagrań, które nie są z USB.
     tool: Option<Tool>,
     /// Ułamek sekundy: 6 to 10^-6, a z najwyższym bitem 2^-n.
@@ -164,7 +167,14 @@ impl<R: Read> Frames<R> {
                 let head: [u8; 20] = take(&mut source)?;
                 // Najwyższe bity opisują sumę kontrolną sieci.
                 let tool = Tool::of(order.u32(&head, 16)? & 0x0fff_ffff);
-                (order, Format::Plain(Channel { tool, unit }))
+                (
+                    order,
+                    Format::Plain(Channel {
+                        source: 0,
+                        tool,
+                        unit,
+                    }),
+                )
             }
         };
         Some(Self {
@@ -202,8 +212,9 @@ impl<R: Read> Frames<R> {
                 Format::Blocks(_) => self.block(first[0]),
             };
             match found {
-                Some(Some((at, tool))) => {
+                Some(Some((at, tool, source))) => {
                     return Some(Frame {
+                        source,
                         at,
                         tool,
                         order: self.order,
@@ -228,7 +239,7 @@ impl<R: Read> Frames<R> {
     }
 
     /// Zewnętrzne `None` oznacza uszkodzony plik, wewnętrzne pominięty pakiet.
-    fn plain(&mut self, first: u8, channel: Channel) -> Option<Option<(Moment, Tool)>> {
+    fn plain(&mut self, first: u8, channel: Channel) -> Option<Option<(Moment, Tool, u64)>> {
         let rest: [u8; 15] = take(&mut self.source)?;
         let mut head = [first; 16];
         head[1..].copy_from_slice(&rest);
@@ -240,10 +251,10 @@ impl<R: Read> Frames<R> {
         };
         self.load(length, length)?;
         let at = seconds * 1_000_000 + channel.moment(part?.into());
-        Some(Some((at, tool)))
+        Some(Some((at, tool, channel.source)))
     }
 
-    fn block(&mut self, first: u8) -> Option<Option<(Moment, Tool)>> {
+    fn block(&mut self, first: u8) -> Option<Option<(Moment, Tool, u64)>> {
         let rest: [u8; 7] = take(&mut self.source)?;
         let mut head = [first; 8];
         head[1..].copy_from_slice(&rest);
@@ -303,7 +314,7 @@ impl<R: Read> Frames<R> {
         ticks: Option<u64>,
         length: u64,
         rest: u64,
-    ) -> Option<Option<(Moment, Tool)>> {
+    ) -> Option<Option<(Moment, Tool, u64)>> {
         let Format::Blocks(channels) = &self.format else {
             return None;
         };
@@ -313,7 +324,11 @@ impl<R: Read> Frames<R> {
             return Some(None);
         };
         self.load(length, rest)?;
-        Some(Some((ticks.map_or(0, |ticks| channel.moment(ticks)), tool)))
+        Some(Some((
+            ticks.map_or(0, |ticks| channel.moment(ticks)),
+            tool,
+            channel.source,
+        )))
     }
 
     /// Opis źródła z bufora: rodzaj pakietów i jednostka czasu.
@@ -321,6 +336,7 @@ impl<R: Read> Frames<R> {
         const RESOLUTION: u16 = 9;
         let link = self.order.u16(&self.buffer, 0)?;
         let mut channel = Channel {
+            source: self.count,
             tool: Tool::of(link.into()),
             unit: USUAL,
         };

@@ -1,8 +1,9 @@
 //! Myszy: czułość, odświeżanie, przyciski, światła i bateria.
 
+use super::queue::{self, Receiver, Sender, channel};
 use std::collections::BTreeMap;
 use std::ffi::CString;
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::mpsc::RecvTimeoutError;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -16,12 +17,9 @@ use steelngine_core::mice::{self, Profile};
 use steelngine_core::packet::Packet;
 
 use super::{Found, GAP, Line, Question, RETRY, Shown, fit, found, open_one};
+use crate::lights::{GENTLE_FRAME, RIVAL_5_DESTINY};
 
 const BATTERY: Duration = Duration::from_secs(60);
-/// Rival 5 potrafi sama zapisać kolory, więc dostaje najwyżej 10 klatek
-/// na sekundę.
-const GENTLE_FRAME: Duration = Duration::from_millis(100);
-const RIVAL_5_DESTINY: u16 = 0x183e;
 
 pub enum Command {
     /// Ustawienia do pamięci ulotnej: czułość na czas gry albo profil
@@ -31,6 +29,16 @@ pub enum Command {
     Release(u64),
     Ask(Question),
     Quit,
+}
+
+impl queue::Command for Command {
+    fn supersedes(&self, old: &Self) -> bool {
+        match (self, old) {
+            (Self::Colors(to, _) | Self::Release(to), Self::Colors(from, _)) => to == from,
+            (Self::Quit, Self::Colors(..)) => true,
+            _ => false,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -107,11 +115,7 @@ struct Connection {
 impl Connection {
     fn open(instance: &str, entry: &Found, session: u64) -> Option<Self> {
         let profile = mice::find(entry.pid)?;
-        let device = open_one(entry)?;
-        // Między skanem a otwarciem kontroler mógł się zmienić.
-        if usb_instance_for_hid(entry.path.to_str().ok()?).as_deref() != Some(instance) {
-            return None;
-        }
+        let device = open_one(entry, instance)?;
         Some(Self {
             mouse: ConnectedMouse {
                 instance: instance.to_owned(),
@@ -124,7 +128,13 @@ impl Connection {
             profile,
             next_packet: Instant::now(),
             battery_at: profile.battery_query().map(|_| Instant::now()),
-            shown: Shown::new(Element::Mouse, Some(instance)),
+            shown: {
+                let mut shown = Shown::new(Element::Mouse, Some(instance));
+                if matches!(entry.pid, mice::RIVAL_5 | RIVAL_5_DESTINY) {
+                    shown.minimum = GENTLE_FRAME;
+                }
+                shown
+            },
             repainted: false,
             frame_at: Instant::now(),
             pending: Pending::default(),
@@ -136,14 +146,14 @@ impl Connection {
     fn answer(&mut self, question: Question) -> HidResult<()> {
         let mut line = line_to(&self.device, &self.mouse, self.next_packet);
         let repaint = self.repainted && question.writes();
-        if repaint {
-            // Zerwane połączenie wykryje samo pytanie i odpowie panelowi.
+        let packets = repaint.then(|| {
             let still = question.still.map(|rgb| self.shown.order().base.color(rgb));
-            let _ = line.send_all(&resting(self.profile, still));
-        }
-        question.answer(&mut line);
-        if let Some(frame) = self.shown.frame.as_ref().filter(|_| repaint) {
-            line.send_all(&self.profile.colors(&frame.zones, None))?;
+            resting(self.profile, still)
+        });
+        question.answer_resting(&mut line, packets);
+        if repaint {
+            self.shown
+                .replay(|frame| line.send_colors(&self.profile.colors(&frame.zones, None)))?;
         }
         self.next_packet = line.ready;
         Ok(())
@@ -151,7 +161,7 @@ impl Connection {
 
     fn flush(&mut self, emit: &impl Fn(Event)) -> HidResult<()> {
         let mut pending = std::mem::take(&mut self.pending);
-        if Instant::now() < self.frame_at {
+        if Instant::now() < self.frame_at.max(self.shown.ready) {
             // Liczy się tylko ostatnia klatka, więc poczeka na swoją kolej.
             self.pending.colors = pending.colors.take();
         }
@@ -163,17 +173,17 @@ impl Connection {
         if let Some(colors) = pending.colors
             && colors.len() == self.profile.zones.len()
         {
-            if self.shown.frame.is_none() {
-                line.send_all(&self.profile.steady())?;
-            }
             self.shown.send(
                 Frame {
                     zones: colors,
                     ..Default::default()
                 },
                 |frame, before| {
+                    if before.is_none() {
+                        line.send_all(&self.profile.steady())?;
+                    }
                     let before = before.map(|previous| previous.zones.as_slice());
-                    line.send_all(&self.profile.colors(&frame.zones, before))
+                    line.send_colors(&self.profile.colors(&frame.zones, before))
                 },
             )?;
             self.repainted = true;
@@ -238,7 +248,7 @@ fn run(rx: Receiver<Command>, emit: impl Fn(Event)) {
             let candidates = collections(&entries, usb_instance_for_hid);
             connected.retain(|id, current| {
                 let keep = candidates.get(id).is_some_and(|entry| {
-                    current.path == entry.path && current.device.get_device_info().is_ok()
+                    current.path == entry.path && current.mouse.pid == entry.pid
                 });
                 changed |= !keep;
                 keep
@@ -259,40 +269,42 @@ fn run(rx: Receiver<Command>, emit: impl Fn(Event)) {
         }
 
         let waiting = connected.values().filter(|c| c.pending.colors.is_some());
-        let wake_at = waiting.map(|c| c.frame_at).fold(scan_at, Instant::min);
+        let wake_at = waiting
+            .map(|c| c.frame_at.max(c.shown.ready))
+            .fold(scan_at, Instant::min);
         let first = rx.recv_timeout(wake_at.saturating_duration_since(Instant::now()));
         if matches!(first, Err(RecvTimeoutError::Disconnected)) {
             return;
         }
-        let mut questions = Vec::new();
-        // Ograniczony pakiet zmian gwarantuje skan hotplug także przy animacji.
-        for command in first.into_iter().chain(rx.try_iter()).take(128) {
-            let target = match command {
-                Command::Setup(id, _) | Command::Colors(id, _) | Command::Release(id) => id,
-                Command::Ask(question) => {
-                    questions.push(question);
-                    continue;
-                }
-                Command::Quit => return,
-            };
-            if let Some(current) = connected.values_mut().find(|c| c.mouse.session == target) {
-                current.pending.accept(target, command);
-            }
-        }
         let count = connected.len();
-        connected.retain(|_, current| current.flush(&emit).is_ok());
-        for question in questions {
-            // Każda podłączona mysz ma tu swoje połączenie, więc brak wpisu
-            // oznacza, że właśnie zniknęła albo jeszcze się nie zgłosiła.
-            let id = question.request.instance.clone();
-            let Some(current) = connected.get_mut(&id) else {
-                question.answer_alone();
-                continue;
-            };
-            if current.answer(question).is_err() {
-                connected.remove(&id);
+        match first {
+            Ok(Command::Quit) => return,
+            Ok(Command::Ask(question)) => {
+                // Inne egzemplarze i urządzenia tuż po podłączeniu.
+                let id = question.request.instance.clone();
+                if let Some(current) = connected.get_mut(&id) {
+                    if current.answer(question).is_err() {
+                        connected.remove(&id);
+                    }
+                } else {
+                    question.answer_alone();
+                }
             }
+            Ok(
+                command @ (Command::Setup(target, _)
+                | Command::Colors(target, _)
+                | Command::Release(target)),
+            ) => {
+                if let Some(current) = connected.values_mut().find(|c| c.mouse.session == target) {
+                    if current.pending.colors.is_some() && !matches!(command, Command::Setup(..)) {
+                        current.shown.skipped();
+                    }
+                    current.pending.accept(target, command);
+                }
+            }
+            Err(_) => {}
         }
+        connected.retain(|_, current| current.flush(&emit).is_ok());
         if connected.len() != count {
             publish(&connected, &emit);
         }

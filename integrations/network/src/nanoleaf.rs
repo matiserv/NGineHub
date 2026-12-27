@@ -365,7 +365,11 @@ impl Driver for Nanoleaf {
     }
 
     fn release(&mut self) -> Result<(), Error> {
-        self.restore().map_err(failed)
+        match self.check() {
+            Ok(()) => self.restore().map_err(failed),
+            Err(Error::ChangedMeanwhile) => Ok(()),
+            Err(error) => Err(error),
+        }
     }
 }
 
@@ -538,6 +542,7 @@ pub mod tests {
             (200, describe(STREAMING, 0)),
             ok(),
             (200, json!(STREAMING).to_string()),
+            (200, json!(STREAMING).to_string()),
             ok(),
         ]);
         let api = || Api {
@@ -552,9 +557,26 @@ pub mod tests {
         assert!(requests[1].starts_with("PUT /api/v1/t/effects "));
         assert!(requests[1].contains(r#""extControlVersion":"v2""#));
         assert_eq!(
-            requests[5],
+            requests[6],
             r#"PUT /api/v1/t/effects {"select":"Snow Flakes"}"#
         );
+    }
+
+    #[test]
+    fn immediate_release_does_not_replace_an_effect_selected_elsewhere() {
+        let (host, server) = fake::server(vec![
+            (200, describe("Snow Flakes", 0)),
+            (204, String::new()),
+            (200, json!("Color Burst").to_string()),
+        ]);
+        let api = Api {
+            host,
+            token: "t".into(),
+        };
+        let mut panels = Nanoleaf::start("test:release", api, &layout()).unwrap();
+        panels.release().unwrap();
+        let requests = server.join().unwrap();
+        assert_eq!(requests[2], "GET /api/v1/t/effects/select");
     }
 
     #[test]

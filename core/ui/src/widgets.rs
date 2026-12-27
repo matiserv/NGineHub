@@ -566,9 +566,23 @@ pub fn select<P: WidgetHost>(
     cx: &mut Context<P>,
     pick: impl Fn(&mut P, usize, &mut Context<P>) + 'static,
 ) -> AnyElement {
+    let current = current.into();
+    let index = options.iter().position(|name| name == &current);
+    select_marked(id, label, (current, index), options, panel, cx, pick)
+}
+
+/// W menu urządzeń powtarzające się etykiety nie są tożsamością wyboru.
+pub(crate) fn select_marked<P: WidgetHost>(
+    id: impl Into<SharedString>,
+    label: impl Into<SharedString>,
+    (current, index): (SharedString, Option<usize>),
+    options: Vec<SharedString>,
+    panel: &P,
+    cx: &mut Context<P>,
+    pick: impl Fn(&mut P, usize, &mut Context<P>) + 'static,
+) -> AnyElement {
     let (id, label): (SharedString, SharedString) = (id.into(), label.into());
     let open = panel.menu.as_ref() == Some(&id);
-    let current: SharedString = current.into();
     let pick = Rc::new(pick);
     let list = open.then(|| {
         let items: Vec<_> = options
@@ -576,7 +590,7 @@ pub fn select<P: WidgetHost>(
             .enumerate()
             .map(|(n, name)| {
                 let pick = pick.clone();
-                let selected = name == current;
+                let selected = Some(n) == index;
                 row()
                     .spatial_id(SharedString::from(format!("{id}-{n}")), cx)
                     .justify_between()

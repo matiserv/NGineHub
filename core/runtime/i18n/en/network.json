@@ -56,6 +56,7 @@
   "network.wrong.address": "Enter the light’s address, for example 192.168.1.50.",
   "network.wrong.segments": "The number of segments must be from 1 to 255.",
   "network.wrong.universe": "The universe must be from 1 to 63999, including the next ones for a long strip.",
+  "network.wrong.conflict": "Another E1.31 output uses the same universe at this address. Choose a separate universe for each output.",
   "network.wrong.channel": "The first channel must be from 1 to 510.",
   "network.wrong.leds": "The number of LEDs must be from 1 to 4096.",
   "network.wrong.priority": "The priority must be from 0 to 200. It is usually 100.",

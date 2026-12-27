@@ -170,7 +170,7 @@ fn light_frames_and_unasked_reports_do_not_push_out_the_conversation() {
     assert_eq!((stats.frames, stats.slowest_frame), (101, 500));
     assert_eq!(stats.frames_took, 101 * 500);
     let rate = stats.rate().unwrap();
-    assert!((19.0..22.0).contains(&rate), "{rate}");
+    assert_eq!(rate, 20.0);
     assert_eq!(Stats::default().rate(), None);
 }
 
@@ -230,6 +230,11 @@ fn a_panic_message_loses_its_quotes_but_not_its_meaning() {
             "assertion `left == right` failed: it isn't\n  left: \"…\"",
         ),
         ("the worker didn't stop", "the worker didn't stop"),
+        (
+            "the worker didn't see 'example device name' in logs",
+            "the worker didn't see \"…\" in logs",
+        ),
+        ("bad 'name isn't closed", "bad \"…\""),
     ] {
         assert_eq!(crash::without_quotes(message), expected);
     }
@@ -399,4 +404,32 @@ fn bytes_next_to_the_hidden_ones_still_count() {
     let report = "[traffic 1234:5678#1]\n-3 > 0.1 01 ** 04";
     let mut device = Replay::from_report(report, "1234:5678").unwrap();
     let _ = device.send(Kind::Write, &[1, 7, 5]);
+}
+
+#[test]
+fn frame_rate_uses_only_measured_intervals_in_each_burst() {
+    let mut device = Bench::new();
+    for (n, end) in [30_000, 50_000, 2_000_000, 2_020_000]
+        .into_iter()
+        .enumerate()
+    {
+        device.record(Kind::Write, &[7], Outcome::Done, end, 100, n as u64 + 1);
+        assert_eq!(device.link().stats.rate(), (n != 0).then_some(50.0));
+    }
+    assert_eq!(device.link().stats.frame_gaps, 2);
+}
+
+#[test]
+fn clearing_in_the_middle_of_a_frame_starts_a_new_measurement() {
+    let mut device = Bench::new();
+    device.record(Kind::Write, &[7], Outcome::Done, 30_000, 900, 42);
+    device.recorder.clear();
+    device.record(Kind::Write, &[7], Outcome::Done, 31_000, 100, 42);
+    device.record(Kind::Write, &[7], Outcome::Done, 51_000, 200, 43);
+    let stats = &device.link().stats;
+    assert_eq!(
+        (stats.frames, stats.slowest_frame, stats.frames_took),
+        (2, 200, 300)
+    );
+    assert_eq!(stats.rate(), Some(50.0));
 }

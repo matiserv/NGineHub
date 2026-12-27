@@ -52,11 +52,18 @@ pub fn save_profile(wire: &mut dyn Wire, number: u8) -> Result<(), Error> {
     if !(1..=PROFILES).contains(&number) {
         return Err(Error::UnexpectedReply);
     }
+    if active_profile(wire)? != Some(number) {
+        return Err(Error::NotConfirmed);
+    }
     wire.send(&packet(&[0x09, number]))?;
     for _ in 0..SAVE_CHECKS {
         wire.pause(Duration::from_millis(250));
-        if let Ok(Some(_)) = active_profile(wire) {
-            return Ok(());
+        if let Ok(Some(current)) = active_profile(wire) {
+            return if current == number {
+                Ok(())
+            } else {
+                Err(Error::NotConfirmed)
+            };
         }
     }
     Err(Error::NotConfirmed)
@@ -137,12 +144,10 @@ impl Adjustable for WithProfiles {
         wanted: &Values,
         changed: &[Setting],
     ) -> Result<(), Error> {
-        // Bez pewności, który profil jest czynny, nie nadpisujemy żadnego.
-        let number = active_profile(wire)?.ok_or(Error::UnexpectedReply)?;
         for bytes in controls::changes(self.controls, wanted, changed) {
             wire.send(&packet(&bytes))?;
         }
-        save_profile(wire, number)
+        Ok(())
     }
 
     fn has_profiles(&self) -> bool {
@@ -276,7 +281,7 @@ mod tests {
         Action::Write {
             wanted: vec![(setting, Value::Number(value))].into(),
             changed: vec![setting],
-            shown_profile: None,
+            shown_profile: Some(4),
         }
     }
 
@@ -298,6 +303,62 @@ mod tests {
             let result = perform(&APEX_7, &mut wire, &write(Setting::IdleBrightness, 10));
             assert_eq!(result, Err(Error::UnexpectedReply));
             assert!(wire.commands().is_empty());
+        }
+    }
+
+    #[test]
+    fn a_missing_or_moving_profile_never_targets_another_bank() {
+        struct Sequence {
+            replies: std::collections::VecDeque<Option<u8>>,
+            reply: Option<u8>,
+            sent: Vec<[u8; 2]>,
+        }
+        impl Wire for Sequence {
+            fn send(&mut self, packet: &Packet) -> Result<(), Error> {
+                if packet.bytes[0] == 0xe2 {
+                    self.reply = self.replies.pop_front().unwrap_or(None);
+                } else {
+                    self.sent.push([packet.bytes[0], packet.bytes[1]]);
+                }
+                Ok(())
+            }
+            fn receive(&mut self, _: Duration) -> Result<Option<Vec<u8>>, Error> {
+                Ok(self.reply.take().map(|number| vec![number]))
+            }
+            fn release(&self) -> u16 {
+                0
+            }
+            fn pause(&mut self, _: Duration) {}
+        }
+        let save = Action::Write {
+            wanted: vec![(Setting::IdleBrightness, Value::Number(10))].into(),
+            changed: vec![Setting::IdleBrightness],
+            shown_profile: Some(1),
+        };
+        for (answers, sent, error) in [
+            ([None, Some(2), None, None], 0, Some(Error::UnexpectedReply)),
+            ([Some(1), Some(2), None, None], 1, Some(Error::NotConfirmed)),
+            (
+                [Some(1), Some(1), Some(2), None],
+                2,
+                Some(Error::NotConfirmed),
+            ),
+            (
+                [Some(1), Some(1), Some(1), Some(2)],
+                2,
+                Some(Error::NotConfirmed),
+            ),
+            ([Some(1); 4], 2, None),
+        ] {
+            let mut wire = Sequence {
+                replies: answers.into(),
+                reply: None,
+                sent: Vec::new(),
+            };
+            assert_eq!(perform(&APEX_7, &mut wire, &save).err(), error);
+            assert_eq!(wire.sent.len(), sent);
+            assert!(!wire.sent.contains(&[9, 2]));
+            assert_eq!(wire.sent.contains(&[9, 1]), sent == 2);
         }
     }
 

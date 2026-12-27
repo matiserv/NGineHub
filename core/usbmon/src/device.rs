@@ -66,16 +66,12 @@ impl Interface {
     /// a do klucza FIDO część logowania.
     pub fn takes_commands(&self) -> bool {
         match self.class {
-            HID => !is_security_key(&self.descriptor),
+            // Parser odrzuca m.in. każdą kolekcję klucza FIDO.
+            HID => self.reports.is_some(),
             VENDOR => true,
             _ => false,
         }
     }
-}
-
-/// Strona F1D0 w opisie, bez wnikania w jego budowę.
-fn is_security_key(descriptor: &[u8]) -> bool {
-    descriptor.windows(3).any(|item| item == [0x06, 0xd0, 0xf1])
 }
 
 #[derive(Debug)]
@@ -404,6 +400,7 @@ pub(crate) mod tests {
         raw[..2].copy_from_slice(&[18, 1]);
         raw[8..10].copy_from_slice(&model.0.to_le_bytes());
         raw[10..12].copy_from_slice(&model.1.to_le_bytes());
+        raw[17] = 1;
         raw.extend([9, 2, 0, 0, 5, 1, 0, 0x80, 50]);
         for &(number, class, descriptor, endpoints) in parts {
             let inside = folder.join(format!("{port}:1.{number}"));
@@ -495,6 +492,28 @@ pub(crate) mod tests {
         let again = Device::open(sys.path(), "3-1").unwrap();
         fs::write(sys.path().join("3-1/devnum"), "8\n").unwrap();
         assert!(!again.is_here());
+    }
+
+    #[test]
+    fn a_security_key_or_incomplete_report_never_takes_commands() {
+        for descriptor in [
+            &[
+                0x06, 0xd0, 0xf1, 9, 1, 0xa1, 1, 9, 0x21, 0x75, 8, 0x95, 0x40, 0x91, 2, 0xc0,
+            ][..],
+            &[0x06, 0xd0, 0xf1, 9],
+            &[],
+        ] {
+            let sys = tempfile::tempdir().unwrap();
+            plug(
+                sys.path(),
+                "1-2",
+                9,
+                (1, 2),
+                &[(0, [3, 0, 0], descriptor, &[(0x81, 3), (2, 3)])],
+            );
+            let device = Device::open(sys.path(), "1-2").unwrap();
+            assert!(!device.interface(0).unwrap().takes_commands());
+        }
     }
 
     #[test]

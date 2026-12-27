@@ -8,7 +8,7 @@ import argparse
 from collections import Counter
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
-from itertools import groupby
+from itertools import groupby, zip_longest
 import json
 from pathlib import Path
 import re
@@ -204,7 +204,10 @@ def parse_op(line: str) -> Op | None:
             if word == "-":
                 op.outcome = "silent"
             elif word == "!":
-                op.outcome, op.error = "failed", " ".join(words[at + 1:])
+                reason = words[at + 1:]
+                if reason and re.fullmatch(r"x[0-9]{1,10}", reason[-1]) and int(reason[-1][1:]) <= 0xFFFFFFFF:
+                    op.repeats = int(reason.pop()[1:])
+                op.outcome, op.error = "failed", " ".join(reason)
                 break
             elif word[0] == "?":
                 op.outcome, op.length, op.is_hidden = "hidden", number(word[1:]), True
@@ -1449,10 +1452,23 @@ def first_difference(ours: list[Exchange], theirs: list[Exchange]) -> dict:
         if tag == "equal":
             met = True
             for left, right in zip(ours[a:a_end], theirs[b:b_end]):
-                answers = [[op.payload() for op in side.replies if op.outcome != "silent"][:1] or ["no reply"]
-                           for side in (left, right)]
-                if not alike(answers[0][0], answers[1][0]) and "reply" not in found:
-                    found["reply"] = {"request": left.request.payload(), "this": answers[0][0], "other": answers[1][0]}
+                if "reply" in found:
+                    break
+                answers = [[op for op in side.replies if op.outcome != "silent"] for side in (left, right)]
+                for index, (one, two) in enumerate(zip_longest(*answers), start=1):
+                    if (one and two and (one.sign, one.repeats) == (two.sign, two.repeats)
+                            and alike(one.payload(), two.payload())):
+                        continue
+                    reply = {"request": left.request.payload()}
+                    for label, op in (("this", one), ("other", two)):
+                        if op is None:
+                            reply[label] = "no reply"
+                            continue
+                        prefix = f"{op.sign} " if one and two and one.sign != two.sign else ""
+                        times = f" x{op.repeats}" if op.repeats != 1 else ""
+                        reply[label] = prefix + op.payload() + times
+                    found["reply"] = reply | ({"index": index} if index > 1 else {})
+                    break
         # The recordings may start at different moments, so a different beginning means nothing.
         elif met and "request" not in found:
             found["request"] = {
@@ -1530,7 +1546,8 @@ def show_comparison(found: dict, names: tuple[str, str]) -> list[str]:
         if not row["common"]:
             changes.append("No request in common")
         if reply := row.get("reply"):
-            changes += [f"First different reply{different_byte(reply['this'], reply['other'])}, to {reply['request']}",
+            index = f" {reply['index']}" if "index" in reply else ""
+            changes += [f"First different reply{index}{different_byte(reply['this'], reply['other'])}, to {reply['request']}",
                         f"  this:  {reply['this']}", f"  other: {reply['other']}"]
         if request := row.get("request"):
             changes += [f"First different request{different_byte(request['this'] or '', request['other'] or '')}",

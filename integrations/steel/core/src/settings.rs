@@ -159,7 +159,8 @@ pub trait Adjustable: Sync {
 
     fn read(&self, wire: &mut dyn Wire) -> Result<Reading, Error>;
 
-    /// Wysyła zmiany i, jeśli model to potrafi, zapisuje je w jego pamięci.
+    /// Wysyła zmiany. Modele z profilami utrwala oddzielnie `perform`
+    /// dopiero po sprawdzeniu, że numer pokazany w panelu jest nadal aktywny.
     fn write(&self, wire: &mut dyn Wire, wanted: &Values, changed: &[Setting])
     -> Result<(), Error>;
 
@@ -223,28 +224,29 @@ pub fn perform(
             changed,
             shown_profile,
         } => {
-            if !changed.is_empty() {
-                same_profile(model, wire, *shown_profile)?;
-                model.write(wire, wanted, changed)?;
+            if changed.is_empty() {
+                return model.read(wire);
             }
+            if model.has_profiles() {
+                let active = model.active_profile(wire)?.ok_or(Error::UnexpectedReply)?;
+                if Some(active) != *shown_profile {
+                    return Err(Error::ChangedMeanwhile);
+                }
+                model
+                    .write(wire, wanted, changed)
+                    .map_err(|_| Error::NotConfirmed)?;
+                crate::boards::save_profile(wire, active).map_err(|_| Error::NotConfirmed)?;
+                let checked =
+                    confirmed(model, wire, wanted, changed).map_err(|_| Error::NotConfirmed)?;
+                return if checked.profile == Some(active) {
+                    Ok(checked)
+                } else {
+                    Err(Error::NotConfirmed)
+                };
+            }
+            model.write(wire, wanted, changed)?;
             confirmed(model, wire, wanted, changed)
         }
-    }
-}
-
-/// Profil zmienia też skrót na klawiaturze. Zmiany z otwartej strony trafiłyby
-/// wtedy do profilu, którego użytkownik nie widział.
-fn same_profile(
-    model: &dyn Adjustable,
-    wire: &mut dyn Wire,
-    shown: Option<u8>,
-) -> Result<(), Error> {
-    let Some(shown) = shown else {
-        return Ok(());
-    };
-    match model.active_profile(wire)? {
-        Some(active) if active != shown => Err(Error::ChangedMeanwhile),
-        _ => Ok(()),
     }
 }
 

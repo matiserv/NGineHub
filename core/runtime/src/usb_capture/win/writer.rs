@@ -9,7 +9,7 @@
 
 use std::io;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{
@@ -36,8 +36,7 @@ use windows::Win32::System::Pipes::{
 use windows::Win32::System::Threading::{
     CREATE_NO_WINDOW, CreateEventW, CreateProcessW, DeleteProcThreadAttributeList,
     EXTENDED_STARTUPINFO_PRESENT, GetProcessId, InitializeProcThreadAttributeList,
-    LPPROC_THREAD_ATTRIBUTE_LIST, OpenProcess, PROC_THREAD_ATTRIBUTE_JOB_LIST, PROCESS_INFORMATION,
-    PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+    LPPROC_THREAD_ATTRIBUTE_LIST, PROC_THREAD_ATTRIBUTE_JOB_LIST, PROCESS_INFORMATION,
     STARTF_USESTDHANDLES, STARTUPINFOEXW, UpdateProcThreadAttribute, WaitForMultipleObjects,
     WaitForSingleObject,
 };
@@ -195,9 +194,8 @@ enum Step {
 }
 
 pub(in super::super) struct Worker {
-    program: PathBuf,
     pipe: OwnedHandle,
-    job: OwnedHandle,
+    job: Option<OwnedHandle>,
     process: OwnedHandle,
     event: OwnedHandle,
     linked: bool,
@@ -217,9 +215,8 @@ impl Worker {
         let job = create_job()?;
         let process = spawn(program, &arguments(&name), &job)?;
         Ok(Self {
-            program: program.to_owned(),
             pipe,
-            job,
+            job: Some(job),
             process,
             event,
             linked: false,
@@ -284,8 +281,7 @@ impl Worker {
         }
     }
 
-    /// Połączyć się może tylko proces z naszego zadania albo ten sam plik
-    /// z Program Files, gdyby system uruchomił go poza zadaniem.
+    /// Akceptujemy wyłącznie proces uruchomiony we własnym zadaniu.
     fn is_ours(&self) -> bool {
         let mut id = 0;
         // SAFETY: wynik zapisujemy do zmiennej lokalnej.
@@ -296,20 +292,11 @@ impl Worker {
         // uchwyt, system nie nada jego numeru innemu.
         // SAFETY: uchwyt żyje razem z tą wartością.
         let own = unsafe { GetProcessId(raw(&self.process)) };
-        if id == own || self.members().contains(&(id as usize)) {
-            return true;
-        }
-        let same = image(id).is_some_and(|path| {
-            let program = self.program.to_string_lossy().to_lowercase();
-            path.to_lowercase() == program
-        });
-        if same {
-            trace::note("usb-capture", "elevated USBPcapCMD runs outside our job");
-        }
-        same
+        // Sama ścieżka obrazu nie daje kontroli nad klientem potoku.
+        id == own || self.members().is_ok_and(|ids| ids.contains(&(id as usize)))
     }
 
-    fn members(&self) -> Vec<usize> {
+    fn members(&self) -> io::Result<Vec<usize>> {
         // Układ JOBOBJECT_BASIC_PROCESS_ID_LIST z miejscem na więcej numerów.
         #[repr(C)]
         #[derive(Default)]
@@ -322,32 +309,49 @@ impl Worker {
         // SAFETY: bufor ma podany rozmiar i układ oczekiwany przez system.
         let result = unsafe {
             QueryInformationJobObject(
-                Some(raw(&self.job)),
+                Some(raw(self.job.as_ref().ok_or(io::ErrorKind::NotConnected)?)),
                 JobObjectBasicProcessIdList,
                 (&raw mut members).cast(),
                 size_of::<Members>() as u32,
                 None,
             )
         };
-        let listed = result.map_or(0, |()| members.listed as usize);
-        members.ids[..listed.min(members.ids.len())].to_vec()
+        result?;
+        let listed = members.listed as usize;
+        Ok(members.ids[..listed.min(members.ids.len())].to_vec())
     }
-}
 
-fn image(id: u32) -> Option<String> {
-    let mut path = [0u16; 1024];
-    let mut length = path.len() as u32;
-    // SAFETY: uchwyt zamyka OwnedHandle, a długość podajemy w znakach.
-    unsafe {
-        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, id).ok()?;
-        let process = OwnedHandle::from_raw_handle(process.0);
-        let text = PWSTR(path.as_mut_ptr());
-        QueryFullProcessImageNameW(raw(&process), PROCESS_NAME_WIN32, text, &mut length).ok()?;
+    fn close_job(&mut self) -> io::Result<()> {
+        let Some(job) = self.job.as_ref() else {
+            return Ok(());
+        };
+        // SAFETY: zadanie zawiera wyłącznie uruchomiony przez nas proces i potomków.
+        let result = unsafe { TerminateJobObject(raw(job), 0) };
+        let end = Instant::now() + FAREWELL;
+        let mut outcome = result.map_err(io::Error::from);
+        while outcome.is_ok() {
+            match self.members() {
+                Ok(ids) if ids.is_empty() => break,
+                Ok(_) if Instant::now() < end => std::thread::sleep(Duration::from_millis(5)),
+                Ok(_) => outcome = Err(io::ErrorKind::TimedOut.into()),
+                Err(error) => outcome = Err(error),
+            }
+        }
+        // KILL_ON_JOB_CLOSE działa również przy odmowie jawnego zakończenia.
+        drop(self.job.take());
+        // SAFETY: uchwyt procesu jest ważny do końca oczekiwania.
+        if unsafe { WaitForSingleObject(raw(&self.process), FAREWELL.as_millis() as u32) }.0 != 0 {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        outcome
     }
-    String::from_utf16(&path[..length as usize]).ok()
 }
 
 impl Writer for Worker {
+    fn shutdown(&mut self) -> io::Result<()> {
+        self.close_job()
+    }
+
     fn read(&mut self, buffer: &mut [u8], wait: Duration) -> io::Result<Got> {
         if !self.linked {
             match self.connect(wait)? {
@@ -396,20 +400,8 @@ impl Writer for Worker {
 
 impl Drop for Worker {
     fn drop(&mut self) {
-        // SAFETY: uchwyt zadania jest nasz, a w zadaniu są tylko procesy
-        // uruchomione przez `spawn`. Sterownik kończy filtrowanie, gdy znika
-        // uchwyt nagrywającego.
-        let _ = unsafe { TerminateJobObject(raw(&self.job), 0) };
-        let end = Instant::now() + FAREWELL;
-        // Koniec potoku mówi, że system zamyka już uchwyty tego procesu, na
-        // który z powodu jego uprawnień nie możemy poczekać.
-        let mut rest = [0; 4096];
-        while self.linked
-            && Instant::now() < end
-            && !matches!(self.read(&mut rest, FAREWELL / 20), Ok(Got::End) | Err(_))
-        {}
-        let left = end.saturating_duration_since(Instant::now()).as_millis() as u32;
-        // SAFETY: uchwyt procesu żyje do końca wywołania.
-        unsafe { WaitForSingleObject(raw(&self.process), left) };
+        if let Err(error) = self.close_job() {
+            trace::error("usb-capture", format!("job: {error}"));
+        }
     }
 }

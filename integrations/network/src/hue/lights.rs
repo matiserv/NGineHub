@@ -12,7 +12,7 @@ use ngine_core::{config::Rgb, device::Error, lights::Output, live::Frame};
 
 use super::bridge::{Action, Bridge, Holder};
 use super::stream::Stream;
-use crate::live::Choice;
+use ngine_core::pacing::Pace;
 
 /// Zgubiona ramka nie wraca, dlatego każdą wysyłamy kilka razy.
 const REPEAT: Duration = Duration::from_millis(20);
@@ -49,6 +49,13 @@ impl Session {
         Ok(area.holder(&self.application))
     }
 
+    fn stop_if_ours(&self) -> io::Result<()> {
+        if matches!(self.holder()?, Holder::Us) {
+            self.bridge.switch(&self.area, Action::Stop)?;
+        }
+        Ok(())
+    }
+
     fn start(&self) -> io::Result<Stream> {
         match self.holder()? {
             Holder::Nobody => {}
@@ -59,7 +66,7 @@ impl Session {
         self.bridge.switch(&self.area, Action::Start)?;
         Stream::connect(self.bridge.stream, &self.application, &self.bridge.secret).inspect_err(
             |_| {
-                let _ = self.bridge.switch(&self.area, Action::Stop);
+                let _ = self.stop_if_ours();
             },
         )
     }
@@ -100,6 +107,7 @@ impl Session {
 struct State {
     colours: Vec<Rgb>,
     fresh: bool,
+    dropped: u64,
     stop: bool,
     trouble: Option<Error>,
 }
@@ -133,7 +141,12 @@ impl Shared {
     }
 }
 
-fn play(session: &Arc<Session>, shared: &Shared, mut stream: Stream) -> End {
+fn play(
+    session: &Arc<Session>,
+    shared: &Shared,
+    mut stream: Stream,
+    pace: &mut Option<Pace>,
+) -> End {
     let end = Arc::new(Mutex::new(None));
     // Zamknięcie kanału kończy też wątek, który pyta o strefę.
     let (_quit, quitting) = channel::<()>();
@@ -145,10 +158,19 @@ fn play(session: &Arc<Session>, shared: &Shared, mut stream: Stream) -> End {
         return End::Lost;
     }
     let mut changed = Instant::now();
-    let mut sent = Instant::now();
+    let mut sent = Instant::now() - REPEAT;
+    let mut lights = Vec::with_capacity(session.channels.len());
     loop {
+        if let Some(wait) = REPEAT.checked_sub(sent.elapsed())
+            && shared.stopped_within(wait)
+        {
+            stream.close();
+            return End::Stopped;
+        }
         let still = changed.elapsed() > SETTLED;
-        let Some((colours, fresh)) = shared.next(if still { KEEP_ALIVE } else { REPEAT }) else {
+        let Some((colours, fresh)) =
+            shared.next((if still { KEEP_ALIVE } else { REPEAT }).saturating_sub(sent.elapsed()))
+        else {
             stream.close();
             return End::Stopped;
         };
@@ -159,22 +181,30 @@ fn play(session: &Arc<Session>, shared: &Shared, mut stream: Stream) -> End {
             stream.close();
             return end;
         }
+        lights.clear();
+        lights.extend(session.channels.iter().copied().zip(colours));
         sent = Instant::now();
         if fresh {
             changed = sent;
         }
-        let lights: Vec<_> = session.channels.iter().copied().zip(colours).collect();
         if stream.send(&session.area, &lights).is_err() {
             return session.why();
+        }
+        if let Some(pace) = pace {
+            if fresh {
+                pace.sent(sent, Instant::now());
+            } else {
+                pace.repeated(sent, Instant::now());
+            }
         }
     }
 }
 
-fn run(session: &Arc<Session>, shared: &Shared, first: Stream) {
+fn run(session: &Arc<Session>, shared: &Shared, first: Stream, mut pace: Option<Pace>) {
     let mut stream = Ok(first);
     loop {
         let end = match stream {
-            Ok(stream) => play(session, shared, stream),
+            Ok(stream) => play(session, shared, stream, &mut pace),
             Err(error) if io::Error::kind(&error) == io::ErrorKind::ResourceBusy => End::Taken,
             Err(_) => End::Lost,
         };
@@ -203,7 +233,8 @@ pub struct Lights {
     worker: Option<Worker>,
     /// Strefa jest włączona przez nas, więc trzeba ją wyłączyć.
     held: bool,
-    choice: Choice,
+    key: Option<String>,
+    dropped: u64,
 }
 
 impl Lights {
@@ -212,7 +243,8 @@ impl Lights {
             session: Arc::new(session),
             worker: None,
             held,
-            choice: Choice::default(),
+            key: None,
+            dropped: 0,
         }
     }
 
@@ -220,11 +252,16 @@ impl Lights {
         let stream = self.session.start().map_err(|_| Error::Unavailable)?;
         self.held = true;
         let shared = Arc::new(Shared::default());
-        shared.state.lock().unwrap().colours = colours.to_vec();
+        {
+            let mut state = shared.state.lock().unwrap();
+            state.colours = colours.to_vec();
+            state.fresh = true;
+        }
+        let pace = self.key.as_deref().map(Pace::new);
         let (session, ours) = (self.session.clone(), shared.clone());
         let thread = thread::Builder::new()
             .name("hue".into())
-            .spawn(move || run(&session, &ours, stream))
+            .spawn(move || run(&session, &ours, stream, pace))
             .map_err(|_| Error::Unavailable)?;
         self.worker = Some(Worker { shared, thread });
         Ok(())
@@ -232,27 +269,55 @@ impl Lights {
 }
 
 impl Output for Lights {
+    fn track_queue(&mut self, device: &str) -> bool {
+        self.key = Some(device.to_owned());
+        true
+    }
+
+    fn pause(&self) -> Duration {
+        REPEAT
+    }
+    fn usual_pause(&self) -> Duration {
+        Duration::from_millis(40)
+    }
+
+    fn dropped(&self) -> u64 {
+        self.dropped
+            + self
+                .worker
+                .as_ref()
+                .map_or(0, |worker| worker.shared.state.lock().unwrap().dropped)
+    }
+
+    fn status(&self) -> Result<(), Error> {
+        self.worker
+            .as_ref()
+            .and_then(|worker| worker.shared.state.lock().unwrap().trouble)
+            .map_or(Ok(()), Err)
+    }
+
+    fn selected(&mut self) {
+        if self.status() == Err(Error::ChangedMeanwhile) {
+            self.dropped = self.dropped();
+            self.worker = None;
+            self.held = false;
+        }
+    }
+
     fn send(&mut self, frame: &Frame) -> Result<(), Error> {
-        let is_new = self.choice.is_new(&frame.zones);
         let Some(worker) = &self.worker else {
             return self.start(&frame.zones);
         };
         let mut state = worker.shared.state.lock().unwrap();
+        if let Some(error) = state.trouble {
+            return Err(error);
+        }
+        state.dropped += u64::from(state.fresh);
         state.colours.clone_from(&frame.zones);
         state.fresh = true;
-        let trouble = state.trouble;
         drop(state);
         worker.shared.changed.notify_one();
-        if trouble == Some(Error::ChangedMeanwhile) {
-            // Strefa należy do kogoś innego. Zaczynamy od nowa dopiero po zmianie
-            // wyglądu, czyli teraz albo przy następnej klatce.
-            self.worker = None;
-            self.held = false;
-            if is_new {
-                return self.start(&frame.zones);
-            }
-        }
-        trouble.map_or(Ok(()), Err)
+        Ok(())
     }
 
     /// Po wyłączeniu strefy mostek sam przywraca lampom poprzedni stan.
@@ -261,12 +326,15 @@ impl Output for Lights {
             worker.shared.state.lock().unwrap().stop = true;
             worker.shared.changed.notify_one();
             let _ = worker.thread.join();
-            let trouble = worker.shared.state.lock().unwrap().trouble;
+            let state = worker.shared.state.lock().unwrap();
+            self.dropped += state.dropped;
+            let trouble = state.trouble;
             self.held &= trouble != Some(Error::ChangedMeanwhile);
         }
         if self.held {
-            let stopped = self.session.bridge.switch(&self.session.area, Action::Stop);
-            stopped.map_err(|_| Error::Unavailable)?;
+            self.session
+                .stop_if_ours()
+                .map_err(|_| Error::Unavailable)?;
             self.held = false;
         }
         Ok(())
@@ -359,6 +427,21 @@ mod tests {
     }
 
     #[test]
+    fn release_checks_the_holder_before_the_next_watch() {
+        let fake = Fake::start();
+        let (stream, heard) = bridge(usize::MAX);
+        let mut lights = lights(&fake, stream);
+        lights.send(&frame(Rgb(1, 1, 1))).unwrap();
+        assert!(matches!(
+            heard.recv_timeout(PATIENCE).unwrap(),
+            Heard::Hello(_)
+        ));
+        fake.taken_by(Some("sync"));
+        lights.release().unwrap();
+        assert_eq!(fake.actions(), ["start"]);
+    }
+
+    #[test]
     fn losing_the_area_to_someone_else_is_not_fought_over() {
         let fake = Fake::start();
         let (stream, heard) = bridge(3);
@@ -371,6 +454,11 @@ mod tests {
                 .is_ok_and(|it| it != Heard::Closed)
         });
         until(|| lights.send(&frame(Rgb(2, 2, 2))) == Err(Error::ChangedMeanwhile));
+        assert_eq!(lights.status(), Err(Error::ChangedMeanwhile));
+        assert_eq!(
+            lights.send(&frame(Rgb(3, 3, 3))),
+            Err(Error::ChangedMeanwhile)
+        );
         lights.release().unwrap();
         drop(lights);
         assert_eq!(fake.actions(), ["start"]);

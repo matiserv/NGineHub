@@ -56,6 +56,7 @@
   "network.wrong.address": "Wpisz adres lampy, np. 192.168.1.50.",
   "network.wrong.segments": "Liczba odcinków musi być od 1 do 255.",
   "network.wrong.universe": "Universe musi być od 1 do 63999, razem z następnymi dla długiego paska.",
+  "network.wrong.conflict": "Inne wyjście E1.31 używa tego samego uniwersum pod tym adresem. Wybierz osobne uniwersum dla każdego wyjścia.",
   "network.wrong.channel": "Pierwszy kanał musi być od 1 do 510.",
   "network.wrong.leds": "Liczba diod musi być od 1 do 4096.",
   "network.wrong.priority": "Priorytet musi być od 0 do 200. Zwykle jest to 100.",

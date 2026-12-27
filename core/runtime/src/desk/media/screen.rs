@@ -2,7 +2,8 @@
 //! Wszystkie programy NGine korzystają z jednej ramki. Brak zapisu na dysk.
 //!
 //! Zwykłą drogą jest powielanie pulpitu na karcie graficznej. Gdy Windows go
-//! odmawia, czyta GDI, a powielanie wraca samo po coraz dłuższych przerwach.
+//! odmawia powielania na dostępnym pulpicie, czyta GDI, a powielanie wraca
+//! samo po coraz dłuższych przerwach.
 use super::ImageFrame;
 use shared::Channel;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -174,6 +175,7 @@ impl Program {
         };
         let mut is_asked = channel.is_asked(self.idle);
         while is_asked {
+            let deadline = Instant::now() + self.idle;
             std::thread::sleep(pace.wait(Instant::now()));
             let step = eye.look();
             show(step, &*eye);
@@ -182,17 +184,18 @@ impl Program {
             is_asked = false;
             // Wynik zajętej karty odbieramy od razu, a nie przy następnym
             // pytaniu, które u wolnych integracji przychodzi dużo później.
-            while !is_asked && eye.is_busy() {
+            while !is_asked && eye.is_busy() && Instant::now() < deadline {
                 let step = eye.collect();
                 show(step, &*eye);
                 is_asked = channel.is_asked(Duration::ZERO);
             }
-            is_asked = is_asked || channel.is_asked(self.idle);
+            is_asked =
+                is_asked || channel.is_asked(deadline.saturating_duration_since(Instant::now()));
         }
-        // Najpierw zwalniamy kartę, a dopiero potem prawo do odczytu.
-        drop(eye);
         // Stary obraz nie wraca po dłuższej przerwie.
         owner.publish(None, "");
+        // Najpierw zwalniamy kartę, a dopiero potem prawo do odczytu.
+        drop(eye);
     }
 }
 
@@ -364,27 +367,12 @@ struct Source {
 
 impl Eye for Source {
     fn look(&mut self) -> Step {
-        let now = Instant::now();
-        if self.session.is_none() && self.retry.is_due(now) {
-            self.open(now);
-        }
-        if let Some(session) = &mut self.session {
-            return match session.send(STILL) {
-                Ok(()) => self.collect(),
-                Err(error) => self.lose(error),
-            };
-        }
-        if self.path == Path::Secure || self.gdi_due.is_some_and(|due| now < due) {
-            return Step::Same;
-        }
-        self.gdi_due = Some(now + GDI_PERIOD);
-        let picture = gdi::sample();
-        self.follow(match picture {
-            Some(_) => Path::Gdi,
-            None if monitor::is_readable() => Path::Blind,
-            None => Path::Secure,
-        });
-        Step::New(picture)
+        self.look_with(
+            Instant::now(),
+            monitor::is_readable,
+            duplication::Session::open,
+            gdi::sample,
+        )
     }
 
     fn is_busy(&self) -> bool {
@@ -405,7 +393,7 @@ impl Eye for Source {
                 }
                 Step::New(picture)
             }
-            Err(error) => self.lose(error),
+            Err(error) => self.lose(error, monitor::is_readable()),
         }
     }
 
@@ -421,29 +409,79 @@ impl Eye for Source {
 }
 
 impl Source {
-    fn open(&mut self, now: Instant) {
-        if !monitor::is_readable() {
-            return self.retry.wait(now);
-        }
-        if self.path == Path::Secure {
-            self.path = Path::Unknown;
-        }
-        match duplication::Session::open() {
-            Ok(session) => {
-                self.session = Some(session);
-                self.refusal = None;
+    fn secure(&mut self, now: Instant) -> Step {
+        self.retry.wait(now);
+        self.gdi_due = None;
+        self.follow(Path::Secure);
+        Step::New(None)
+    }
+
+    fn denied(error: &windows::core::Error) -> bool {
+        use windows::Win32::Foundation::E_ACCESSDENIED;
+        use windows::Win32::Graphics::Dxgi::DXGI_ERROR_ACCESS_DENIED;
+        matches!(error.code(), E_ACCESSDENIED | DXGI_ERROR_ACCESS_DENIED)
+    }
+
+    fn look_with(
+        &mut self,
+        now: Instant,
+        readable: impl Fn() -> bool,
+        open: impl FnOnce() -> windows::core::Result<duplication::Session>,
+        sample: impl FnOnce() -> Option<ImageFrame>,
+    ) -> Step {
+        if self.session.is_none() && self.retry.is_due(now) {
+            if !readable() {
+                return self.secure(now);
             }
-            Err(error) => {
-                self.refusal = Some(error);
-                self.retry.failed(now);
+            if self.path == Path::Secure {
+                self.path = Path::Unknown;
+            }
+            match open() {
+                Ok(session) => {
+                    self.session = Some(session);
+                    self.refusal = None;
+                }
+                Err(error) if Self::denied(&error) => return self.secure(now),
+                Err(error) => {
+                    self.refusal = Some(error);
+                    self.retry.failed(now);
+                }
             }
         }
+        if let Some(session) = &mut self.session {
+            return match session.send(STILL) {
+                Ok(()) => self.collect(),
+                Err(error) => self.lose(error, readable()),
+            };
+        }
+        if self.path == Path::Secure || self.gdi_due.is_some_and(|due| now < due) {
+            return Step::Same;
+        }
+        // Sprawdzamy także w przerwie między próbami DXGI. Pulpit może
+        // się zmienić w trakcie czytania, wtedy odrzucamy cały wynik.
+        if !readable() {
+            return self.secure(now);
+        }
+        self.gdi_due = Some(now + GDI_PERIOD);
+        let picture = sample();
+        if !readable() {
+            return self.secure(now);
+        }
+        self.follow(if picture.is_some() {
+            Path::Gdi
+        } else {
+            Path::Blind
+        });
+        Step::New(picture)
     }
 
     /// Poprzedni obraz zostaje do czasu, aż odpowie nowa sesja albo GDI.
-    fn lose(&mut self, error: windows::core::Error) -> Step {
+    fn lose(&mut self, error: windows::core::Error, readable: bool) -> Step {
         if let Some(session) = self.session.take() {
             self.retry.lost(Instant::now(), session.opened.elapsed());
+        }
+        if !readable || Self::denied(&error) {
+            return self.secure(Instant::now());
         }
         self.refusal = Some(error);
         Step::Same

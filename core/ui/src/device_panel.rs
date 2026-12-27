@@ -33,7 +33,7 @@ mod view;
 
 pub(crate) use cache::cached_profiles;
 use light::Light;
-use restore::{Earlier, Rescue, Talk};
+use restore::{Earlier, HistoryWarning, Rescue, Talk};
 use view::Target;
 
 /// Tak szybko odświeża się ruch na rysunku, a tak wolno nieruchomy obraz.
@@ -580,6 +580,12 @@ struct Draft {
     guessed: bool,
 }
 
+impl Draft {
+    fn accepts_restore(&self, name: &str, rescue: &Rescue) -> bool {
+        !self.guessed && self.edited == *self.stored && rescue.save.fits(name, &self.stored)
+    }
+}
+
 /// Co strona zleca urządzeniu. Wynik trafia do dziennika.
 #[derive(Debug, PartialEq)]
 enum Task {
@@ -675,6 +681,7 @@ struct Panel {
     /// Ustawienia sprzed poprzednich zapisów, od najnowszych.
     earlier: Vec<Earlier>,
     failure: Option<Error>,
+    warning: Option<Rc<HistoryWarning>>,
     /// Zapis, po którym urządzenie mogło zostać zmienione tylko częściowo.
     rescue: Option<Rescue>,
     /// Od początku rozmowy urządzenie mogło zostać wymienione.
@@ -742,6 +749,7 @@ impl Panel {
             draft: None,
             earlier: Vec::new(),
             failure: None,
+            warning: None,
             rescue: place.as_ref().and_then(|place| place.rescue.clone()),
             rescanned: false,
             busy: false,
@@ -864,7 +872,39 @@ impl Panel {
         });
     }
 
+    fn decide_history(
+        &mut self,
+        shown: &Rc<HistoryWarning>,
+        proceed: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if self.busy || self.failure != Some(Error::HistoryUnavailable) {
+            return;
+        }
+        let approved = HistoryWarning::decide(
+            &mut self.warning,
+            shown,
+            &self.device,
+            self.draft.as_ref(),
+            proceed,
+        );
+        if self.warning.is_none() {
+            self.failure = None;
+            cx.notify();
+        }
+        if let Some(approved) = approved {
+            let history = self.history();
+            self.talk(
+                approved.task(),
+                approved.attempt.clone(),
+                cx,
+                move |connection| approved.run(connection, history.as_ref()),
+            );
+        }
+    }
+
     fn doubt_rescue(&mut self) {
+        self.warning = None;
         self.rescue = self.rescue.take().map(Rescue::returned);
         self.rescanned = true;
     }
@@ -874,7 +914,14 @@ impl Panel {
     }
 
     fn restore_previous(&mut self, cx: &mut Context<Self>) {
-        let Some(rescue) = self.rescue.clone() else {
+        let Some(rescue) = self.rescue.clone().filter(|rescue| {
+            rescue.sure
+                && !self.busy
+                && self
+                    .draft
+                    .as_ref()
+                    .is_none_or(|draft| draft.accepts_restore(&self.device.name, rescue))
+        }) else {
             return;
         };
         let (name, history) = (self.device.name.clone(), self.history());
@@ -894,12 +941,15 @@ impl Panel {
         if self.busy {
             return;
         }
+        if !draft.accepts_restore(&self.device.name, rescue) {
+            return;
+        }
         let connection = connection.as_ref();
         let from = rescue.save.possible(&draft.stored, connection);
-        let wanted = rescue.save.point.apply(&from, connection);
+        let wanted = rescue.save.restore(&from, connection);
         *draft = Draft {
             stored: Rc::new(from),
-            restored: Some(rescue.save.point.missing_in(&wanted)),
+            restored: Some(rescue.save.missing_in(&wanted)),
             edited: wanted,
             just_saved: false,
             guessed: true,
@@ -909,7 +959,7 @@ impl Panel {
     /// Wczytane wartości czekają na zapis jak każda inna zmiana, więc widać
     /// je, zanim trafią do urządzenia.
     fn load_earlier(&mut self, index: usize) {
-        if self.busy {
+        if self.busy || self.is_changed() {
             return;
         }
         if let (Some(draft), Some(earlier)) = (&mut self.draft, self.earlier.get(index)) {
@@ -938,6 +988,9 @@ impl Panel {
         self.busy = true;
         self.rescanned = false;
         self.failure = None;
+        self.warning = None;
+        let warning =
+            HistoryWarning::capture(&task, &self.device, self.draft.as_ref(), attempt.clone());
         self.confirming_reset = false;
         self.controls.menu = None;
         self.controls.dragging = None;
@@ -996,14 +1049,25 @@ impl Panel {
                         panel.draft = Some(Draft {
                             edited: (*stored).clone(),
                             just_saved: saving,
-                            restored: restored.map(|rescue| rescue.save.point.missing_in(&stored)),
+                            restored: restored.map(|rescue| rescue.save.missing_in(&stored)),
                             guessed: false,
                             stored,
                         });
                     }
                     Err(error) => {
-                        // Po nieudanej rozmowie nie wiadomo, co jest w urządzeniu.
-                        panel.draft = None;
+                        // Odmowa przed zapisem nie unieważnia odczytu. Po naprawie
+                        // katalogu historii lub zatrzymaniu animacji można ponowić próbę.
+                        if !matches!(
+                            error,
+                            Error::HistoryUnavailable | Error::LightingUnavailable
+                        ) {
+                            panel.draft = None;
+                        }
+                        if error == Error::HistoryUnavailable && !panel.rescanned {
+                            panel.warning = warning.filter(|pending| {
+                                pending.applies(&panel.device, panel.draft.as_ref())
+                            });
+                        }
                         panel.failure = Some(error);
                     }
                 }
@@ -1021,6 +1085,10 @@ impl Panel {
         if let Some(draft) = &mut self.draft
             && draft.edited.set(setting, value)
         {
+            if self.warning.take().is_some() {
+                self.failure = None;
+            }
+            self.confirming_reset = false;
             if let Some(connection) = &self.device.connection {
                 draft.edited = connection.reshape(setting, draft.edited.clone());
             }
@@ -1046,6 +1114,9 @@ impl Panel {
                 restore::reset(connection, history.as_ref(), &before, attempt)
             });
         } else {
+            if self.warning.take().is_some() {
+                self.failure = None;
+            }
             self.confirming_reset = true;
         }
     }
@@ -1058,6 +1129,8 @@ impl Panel {
             return self.read(cx);
         }
         draft.edited = (*draft.stored).clone();
+        self.failure = None;
+        self.warning = None;
         draft.restored = None;
         draft.guessed = false;
     }

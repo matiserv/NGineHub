@@ -6,10 +6,11 @@ pub mod headset_lamp;
 pub mod keyboard;
 pub mod lamp;
 pub mod mouse;
+pub mod queue;
 pub mod station;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::ffi::CString;
+use std::ffi::{CStr, CString};
 use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -21,6 +22,7 @@ use ngine_core::hid::{HidDevice, HidResult};
 use ngine_core::layout::Element;
 use ngine_core::lights;
 use ngine_core::live::{Frame, Publisher};
+use ngine_core::pacing::Pace;
 use ngine_core::trace;
 use steelngine_core::catalog;
 use steelngine_core::config::Rgb;
@@ -75,28 +77,41 @@ fn names() -> Vec<String> {
 }
 
 /// Czyta opisy kolekcji. Trwa długo, bo Windows otwiera przy tym wszystkie.
-fn enumerate() -> Vec<Found> {
-    hid::collections(VENDOR)
-        .unwrap_or_default()
-        .into_iter()
-        .map(|d| Found {
-            pid: d.product_id(),
-            interface: d.interface_number(),
-            page: d.usage_page(),
-            usage: d.usage(),
-            path: d.path().to_owned(),
-            name: d.product_string().unwrap_or_default().trim().to_owned(),
-        })
-        .collect()
+fn enumerate() -> Option<Vec<Found>> {
+    Some(
+        hid::surveyed_collections(VENDOR)
+            .ok()??
+            .into_iter()
+            .map(|d| Found {
+                pid: d.product_id(),
+                interface: d.interface_number(),
+                page: d.usage_page(),
+                usage: d.usage(),
+                path: d.path().to_owned(),
+                name: d.product_string().unwrap_or_default().trim().to_owned(),
+            })
+            .collect(),
+    )
 }
 
 /// Kolekcje podłączonych urządzeń. Szuka ich od nowa tylko po zmianie.
 pub fn found() -> Vec<Found> {
-    let names = names();
-    let mut seen = SEEN.lock().unwrap();
-    let now = Instant::now();
+    survey(
+        &mut SEEN.lock().unwrap(),
+        names(),
+        Instant::now(),
+        enumerate,
+    )
+}
+
+fn survey(
+    seen: &mut Option<Seen>,
+    names: Vec<String>,
+    now: Instant,
+    read_now: impl FnOnce() -> Option<Vec<Found>>,
+) -> Vec<Found> {
     let read = match &*seen {
-        Some(last) if last.names == names => {
+        Some(last) if last.names == names && (!names.is_empty() || last.found.is_empty()) => {
             (last.read - last.changed < SETTLE && now - last.read > RETRY).then_some(last.changed)
         }
         _ => Some(now),
@@ -104,8 +119,13 @@ pub fn found() -> Vec<Found> {
     if let Some(changed) = read {
         let found = if names.is_empty() {
             Vec::new()
+        } else if let Some(fresh) = read_now() {
+            fresh
         } else {
-            enumerate()
+            // Nie podpisuj starego spisu nowymi ścieżkami. Po odblokowaniu
+            // urządzeń następny obieg musi móc ponowić odczyt.
+            *seen = None;
+            return Vec::new();
         };
         let before = seen.take().map(|last| last.since).unwrap_or_default();
         let since = connected(&before, found.iter().filter_map(Found::instance), now);
@@ -177,16 +197,42 @@ impl Found {
 struct Opened {
     device: HidDevice,
     instance: Option<String>,
+    path: CString,
 }
 
-fn open_one(found: &Found) -> Option<HidDevice> {
-    hid::open_path(found.path.to_str().ok()?).ok()
+impl Opened {
+    fn check(&self, pid: u16) -> HidResult<()> {
+        present(&found(), pid, &self.path)
+    }
+}
+
+/// Windows zwraca opis z chwili otwarcia również po wyjęciu wtyczki.
+/// Przy bezczynności sprawdzamy ścieżkę otwartej kolekcji na bieżącej liście.
+fn present(entries: &[Found], pid: u16, path: &CStr) -> HidResult<()> {
+    if entries
+        .iter()
+        .any(|entry| entry.pid == pid && entry.path.as_c_str() == path)
+    {
+        Ok(())
+    } else {
+        Err(hid::HidError::HidApiErrorEmpty)
+    }
+}
+
+fn open_one(found: &Found, instance: &str) -> Option<HidDevice> {
+    hid::open_instance_path(found.path.to_str().ok()?, instance).ok()
 }
 
 fn open_with_instance(found: &Found) -> Option<Opened> {
+    let instance = found.instance();
+    let device = match &instance {
+        Some(id) => open_one(found, id)?,
+        None => hid::open_path(found.path.to_str().ok()?).ok()?,
+    };
     Some(Opened {
-        device: open_one(found)?,
-        instance: found.instance(),
+        device,
+        instance,
+        path: found.path.clone(),
     })
 }
 
@@ -196,6 +242,11 @@ struct Shown {
     element: Element,
     frame: Option<Frame>,
     preview: Publisher,
+    ready: Instant,
+    minimum: Duration,
+    pace: Pace,
+    resume: u64,
+    dropped: u64,
 }
 
 impl Shown {
@@ -205,6 +256,11 @@ impl Shown {
             element,
             frame: None,
             preview: Publisher::new(&key),
+            ready: Instant::now(),
+            minimum: crate::lights::FRAME,
+            pace: Pace::new(&key),
+            resume: lights::watch::resume_revision(),
+            dropped: 0,
             key,
         }
     }
@@ -213,21 +269,63 @@ impl Shown {
         lights::channels::current().mapping(self.element, &self.key)
     }
 
+    /// Po wybudzeniu ten sam uchwyt nie gwarantuje zachowania kolorów.
+    fn resumed(&mut self, revision: u64) {
+        if self.resume != revision {
+            self.resume = revision;
+            self.pace.restart();
+            self.frame = None;
+        }
+    }
+
+    // Kolejka może dostarczyć dwa zlecenia prawie naraz. Liczy się czas
+    // rozpoczęcia rzeczywistej transmisji, także przy powtórzeniu po zapisie.
+    fn start(&self) -> Instant {
+        if let Some(wait) = self.ready.checked_duration_since(Instant::now()) {
+            thread::sleep(wait);
+        }
+        Instant::now()
+    }
+
+    fn skipped(&mut self) {
+        self.dropped += 1;
+        self.pace.dropped(self.dropped);
+    }
+
     /// Do porównania raportów i ponownego wysłania po pytaniu sprzętowym
     /// zachowujemy faktyczne bajty. Podgląd dostaje kolory sprzed korekcji.
     fn send(
         &mut self,
         frame: Frame,
-        send: impl FnOnce(&Frame, Option<&Frame>) -> HidResult<()>,
+        send: impl FnOnce(&Frame, Option<&Frame>) -> HidResult<bool>,
     ) -> HidResult<()> {
+        self.resumed(lights::watch::resume_revision());
         let physical = self.order().frame(&frame);
         let _frame = trace::streaming();
-        send(&physical, self.frame.as_ref())?;
+        let start = self.start();
+        if send(&physical, self.frame.as_ref())? {
+            self.ready = start + self.minimum;
+            self.pace.sent(start, Instant::now());
+        } else {
+            return Ok(());
+        }
         self.preview.publish(&frame);
         self.frame = Some(match physical {
             std::borrow::Cow::Owned(wire) => wire,
             std::borrow::Cow::Borrowed(_) => frame,
         });
+        Ok(())
+    }
+
+    fn replay(&mut self, send: impl FnOnce(&Frame) -> HidResult<bool>) -> HidResult<()> {
+        if let Some(frame) = &self.frame {
+            let _frame = trace::streaming();
+            let start = self.start();
+            if send(frame)? {
+                self.ready = start + self.minimum;
+                self.pace.repeated(start, Instant::now());
+            }
+        }
         Ok(())
     }
 
@@ -287,7 +385,7 @@ fn open_exact(pid: u16, interface: Option<i32>, page: u16) -> Option<Opened> {
 /// Druga kolekcja tego samego egzemplarza.
 fn open_sibling(of: &Opened, pid: u16, page: u16) -> Option<HidDevice> {
     let same = |f: &&Found| f.pid == pid && f.page == page && f.instance() == of.instance;
-    open_one(found().iter().find(same)?)
+    open_one(found().iter().find(same)?, of.instance.as_deref()?)
 }
 
 /// Pierwszy podłączony model z listy.
@@ -336,6 +434,11 @@ impl<'a> Line<'a> {
         Ok(())
     }
 
+    fn send_colors(&mut self, packets: &[Packet]) -> HidResult<bool> {
+        self.send_all(packets)?;
+        Ok(!packets.is_empty())
+    }
+
     fn send_all(&mut self, packets: &[Packet]) -> HidResult<()> {
         packets.iter().try_for_each(|packet| self.send(packet))
     }
@@ -371,8 +474,8 @@ pub struct Question {
     pub pid: u16,
     pub request: Request,
     /// Stały kolor, który może trafić do pamięci razem z ustawieniami, zamiast
-    /// przypadkowej klatki animacji. `None`, gdy nie wiadomo, co wybrano:
-    /// wtedy zostaje ostatnia klatka, bo czerń zgasiłaby diody na stałe.
+    /// przypadkowej klatki animacji. Bez koloru ani komendy oddania
+    /// urządzeniu trzeba wstrzymać zapis podczas animacji.
     pub still: Option<Rgb>,
     pub reply: Box<dyn FnOnce(Request, Result<Reading, Error>) + Send>,
 }
@@ -388,6 +491,10 @@ impl Question {
     }
 
     fn answer(self, line: &mut Line) {
+        self.answer_resting(line, None);
+    }
+
+    fn answer_resting(self, line: &mut dyn Wire, resting: Option<Vec<Packet>>) {
         let mut perform = || {
             let (_, model) = settings::find(self.pid).ok_or(Error::Unavailable)?;
             // Zapisu nie wolno przerwać w połowie, więc nagrywanie na niego czeka.
@@ -396,6 +503,14 @@ impl Question {
                 .then(|| hid::lent::saving(&self.request.instance))
                 .transpose()
                 .map_err(|_| Error::Recorded)?;
+            if let Some(packets) = &resting {
+                if packets.is_empty() {
+                    return Err(Error::LightingUnavailable);
+                }
+                for packet in packets {
+                    line.send(packet).map_err(|_| Error::LightingUnavailable)?;
+                }
+            }
             settings::perform(model, line, &self.request.action)
         };
         let result = perform();
@@ -418,7 +533,7 @@ impl Question {
 fn open_instance(pid: u16, instance: &str, port: Port) -> Option<HidDevice> {
     let mut found = found();
     found.retain(|f| f.pid == pid && f.instance().as_deref() == Some(instance));
-    open_one(best(&found, pid, port.interface, port.page)?)
+    open_one(best(&found, pid, port.interface, port.page)?, instance)
 }
 
 /// Model podłączony pod tym identyfikatorem USB.
@@ -441,6 +556,227 @@ mod tests {
             path: CString::default(),
             name: String::new(),
         }
+    }
+
+    fn mock_question(
+        pid: u16,
+        reply: impl FnOnce(Result<Reading, Error>) + Send + 'static,
+    ) -> Question {
+        use ngine_core::device::{Setting, Value};
+        let key = Setting::ActuationPoint;
+        let action = Action::Write {
+            wanted: vec![(key, Value::Number(12))].into(),
+            changed: vec![key],
+            shown_profile: Some(1),
+        };
+        Question {
+            pid,
+            request: Request {
+                instance: "mock-light".into(),
+                action,
+            },
+            still: None,
+            reply: Box::new(move |_, result| reply(result)),
+        }
+    }
+
+    #[test]
+    fn failed_or_missing_resting_colour_aborts_before_any_settings_io() {
+        struct FailOnce(Vec<Packet>);
+
+        impl Wire for FailOnce {
+            fn send(&mut self, packet: &Packet) -> Result<(), Error> {
+                self.0.push(packet.clone());
+                if self.0.len() == 1 {
+                    Err(Error::Unavailable)
+                } else {
+                    Ok(())
+                }
+            }
+            fn receive(&mut self, _: Duration) -> Result<Option<Vec<u8>>, Error> {
+                panic!("unexpected settings read")
+            }
+            fn pause(&mut self, _: Duration) {}
+            fn release(&self) -> u16 {
+                0
+            }
+        }
+
+        for pid in [keyboards::APEX_7_TKL, 0x161a] {
+            let model = keyboards::find(pid).unwrap();
+            let packets: Vec<_> = model.release(keyboards::Codes::First).into_iter().collect();
+            assert_eq!(packets.is_empty(), pid == 0x161a);
+            let mut line = FailOnce(Vec::new());
+            let (tx, rx) = std::sync::mpsc::channel();
+            let question = mock_question(pid, move |result| tx.send(result.err()).unwrap());
+            question.answer_resting(&mut line, Some(packets.clone()));
+            assert_eq!(rx.recv().unwrap(), Some(Error::LightingUnavailable));
+            assert_eq!(line.0, packets);
+        }
+    }
+
+    #[test]
+    fn only_a_successful_nonempty_transmission_counts_and_resume_requires_a_full_frame() {
+        let mut shown = Shown::new(Element::Mouse, Some("sent-test"));
+        let frame = Frame {
+            zones: vec![Rgb(1, 2, 3)],
+            ..Default::default()
+        };
+        let stats = || {
+            let all = ngine_core::pacing::stats();
+            let item = all
+                .iter()
+                .find(|stat| stat.device == "mouse/sent-test")
+                .unwrap();
+            (item.posted, item.frames, item.repeated)
+        };
+        assert!(
+            shown
+                .send(frame.clone(), |_, _| Err(hid::HidError::HidApiErrorEmpty))
+                .is_err()
+        );
+        shown.send(frame.clone(), |_, _| Ok(false)).unwrap();
+        assert_eq!(stats(), (0, 0, 0));
+        assert!(shown.frame.is_none());
+        shown
+            .send(frame.clone(), |_, before| {
+                assert!(before.is_none());
+                Ok(true)
+            })
+            .unwrap();
+        shown
+            .send(frame.clone(), |_, before| {
+                assert!(before.is_some());
+                Ok(false)
+            })
+            .unwrap();
+        assert_eq!(stats(), (0, 1, 0));
+        shown.replay(|_| Ok(true)).unwrap();
+        assert_eq!(stats(), (0, 2, 1));
+        shown.resumed(shown.resume + 1);
+        assert!(shown.frame.is_none());
+        shown
+            .send(frame, |_, before| {
+                assert!(before.is_none());
+                Ok(true)
+            })
+            .unwrap();
+        assert_eq!(stats(), (0, 3, 1));
+    }
+
+    #[test]
+    fn a_stalled_pad_never_replays_old_colours_after_ask_and_release() {
+        use lamp::Command::*;
+        let (tx, rx) = queue::channel();
+        let (ready, wait) = std::sync::mpsc::channel();
+        let (resume, wake) = std::sync::mpsc::channel();
+        tx.send(Colors(1, vec![Rgb::default()])).unwrap();
+        let worker = thread::spawn(move || {
+            let first = rx.recv_timeout(Duration::ZERO).unwrap();
+            assert!(matches!(first, Colors(1, _)));
+            // Udawany sterownik czeka w trakcie transmisji.
+            ready.send(()).unwrap();
+            wake.recv().unwrap();
+            let mut rest = rx.try_iter();
+            assert!(matches!(rest.next(), Some(Ask(_))));
+            assert!(matches!(rest.next(), Some(Release)));
+            assert!(matches!(rest.next(), Some(Quit)));
+            assert!(rest.next().is_none());
+        });
+        wait.recv().unwrap();
+        for n in 0..1000 {
+            let replaced = tx.send(Colors(1, vec![Rgb(n as u8, 2, 3)])).unwrap();
+            assert_eq!(replaced, n != 0);
+        }
+        tx.send(Ask(mock_question(1, |_| {}))).unwrap();
+        assert!(tx.send(Release).unwrap());
+        tx.send(Quit).unwrap();
+        resume.send(()).unwrap();
+        worker.join().unwrap();
+        assert!(tx.send(Release).is_err());
+    }
+
+    #[test]
+    fn pending_colours_are_independent_for_each_mouse_and_the_oled() {
+        let (tx, rx) = queue::channel();
+        for n in 0..1000 {
+            for id in [1, 2] {
+                tx.send(mouse::Command::Colors(id, vec![Rgb(n as u8, id as u8, 3)]))
+                    .unwrap();
+            }
+        }
+        tx.send(mouse::Command::Release(2)).unwrap();
+        let mut rest = rx.try_iter();
+        assert!(
+            matches!(rest.next(), Some(mouse::Command::Colors(1, zones)) if zones == [Rgb(231, 1, 3)])
+        );
+        assert!(matches!(rest.next(), Some(mouse::Command::Release(2))));
+        assert!(rest.next().is_none());
+
+        let (tx, rx) = queue::channel();
+        for _ in 0..1000 {
+            tx.send(keyboard::Command::Screen(None)).unwrap();
+            tx.send(keyboard::Command::Colors(1, Frame::default()))
+                .unwrap();
+        }
+        let mut rest = rx.try_iter();
+        assert!(matches!(rest.next(), Some(keyboard::Command::Screen(None))));
+        assert!(matches!(rest.next(), Some(keyboard::Command::Colors(1, _))));
+        assert!(rest.next().is_none());
+    }
+
+    #[test]
+    fn queued_frames_and_replays_respect_the_transport_interval() {
+        let mut shown = Shown::new(Element::Mousepad, Some("slow-consumer"));
+        let mut times = Vec::new();
+        for _ in 0..2 {
+            shown
+                .send(Frame::default(), |_, _| {
+                    times.push(Instant::now());
+                    Ok(true)
+                })
+                .unwrap();
+        }
+        shown
+            .replay(|_| {
+                times.push(Instant::now());
+                Ok(true)
+            })
+            .unwrap();
+        for pair in times.windows(2) {
+            assert!(pair[1] - pair[0] + Duration::from_millis(1) >= crate::lights::FRAME);
+        }
+    }
+
+    #[test]
+    fn a_deferred_survey_retries_even_after_the_settling_period() {
+        let start = Instant::now();
+        let mut seen = None;
+        let old = survey(&mut seen, vec!["a".into()], start, || {
+            Some(vec![at(1, 0xffc0, 1)])
+        });
+        assert_eq!(old[0].interface, 1);
+        for at in [start + SETTLE, start + SETTLE * 3] {
+            assert!(survey(&mut seen, vec!["b".into()], at, || None).is_empty());
+        }
+        let current = survey(&mut seen, vec!["b".into()], start + SETTLE * 4, || {
+            Some(vec![at(2, 0xffc0, 1)])
+        });
+        assert_eq!(current[0].interface, 2);
+    }
+
+    #[test]
+    fn cached_metadata_never_keeps_an_unplugged_collection_present() {
+        let mut entry = at(1, 0xffc0, 1);
+        entry.path = CString::new("first").unwrap();
+        let cached = entry.clone();
+        let path = &cached.path;
+        assert!(present(&[entry.clone()], 1, path).is_ok());
+        assert!(present(&[], 1, path).is_err());
+        assert!(present(&[entry.clone()], 2, path).is_err());
+        entry.path = CString::new("other").unwrap();
+        assert!(present(&[entry], 1, path).is_err());
+        assert!(present(std::slice::from_ref(&cached), 1, path).is_ok());
     }
 
     #[test]

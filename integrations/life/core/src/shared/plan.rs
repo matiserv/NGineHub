@@ -21,7 +21,20 @@ pub struct Plan {
 
 pub fn plan(reading: &Reading, before: &Settings, after: &Settings) -> Result<Plan, Error> {
     let Reading { gadget, settings } = reading;
-    if gadget.identity() != before.identity {
+    if gadget.identity() != before.identity
+        || gadget.memory().and_then(Onboard::current_sector) != before.physical_profile
+        || (gadget.memory().is_some() && before.physical_profile.is_none())
+    {
+        return Err(Error::ChangedMeanwhile);
+    }
+    let now = super::describe(reading);
+    if now.unsaved != before.unsaved
+        || now.persisted != before.persisted
+        || before
+            .persisted
+            .iter()
+            .any(|(key, _)| now.value(*key) != before.value(*key))
+    {
         return Err(Error::ChangedMeanwhile);
     }
     let changed = after.changed_from(before);
@@ -82,7 +95,8 @@ fn profile_order(
             _ => {}
         }
     }
-    (profile != *stored).then(|| OnboardOrder::Save(onboard.active, Box::new(profile)))
+    let target = onboard.target(onboard.active)?;
+    (profile != *stored).then(|| OnboardOrder::Save(target, Box::new(profile)))
 }
 
 fn light_order(
@@ -217,11 +231,10 @@ impl Plan {
     pub fn device_confirmed(&self, reading: &Reading) -> bool {
         let gadget = &reading.gadget;
         match &self.device {
-            Some(OnboardOrder::Save(place, wanted)) => {
-                let profiles = gadget.onboard.as_ref().map(|onboard| &onboard.profiles);
-                let stored = profiles.and_then(|list| list.get(usize::from(*place)));
-                stored == Some(wanted)
-            }
+            Some(OnboardOrder::Save(target, wanted)) => gadget.memory().is_some_and(|memory| {
+                memory.target(target.number) == Some(*target)
+                    && memory.profiles.get(usize::from(target.number)) == Some(wanted.as_ref())
+            }),
             Some(OnboardOrder::Light(wanted)) => {
                 gadget.stored_light.is_none_or(|stored| stored == *wanted)
             }

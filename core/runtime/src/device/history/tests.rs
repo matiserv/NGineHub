@@ -66,9 +66,9 @@ fn newest_points_come_first_and_each_device_keeps_a_few() {
     let dir = tempfile::tempdir().unwrap();
     let (one, two) = (history(&dir, "mouse/a"), history(&dir, "mouse/b"));
     assert!(one.points().is_empty());
-    two.remember(&mouse(100));
+    two.remember(&mouse(100)).unwrap();
     for dpi in 1..=PER_DEVICE as u32 + 2 {
-        one.remember(&mouse(dpi * 100));
+        one.remember(&mouse(dpi * 100)).unwrap();
     }
     let newest: Vec<_> = (3..=7)
         .rev()
@@ -82,12 +82,12 @@ fn newest_points_come_first_and_each_device_keeps_a_few() {
 fn the_same_state_takes_one_place() {
     let dir = tempfile::tempdir().unwrap();
     let history = history(&dir, "mouse/a");
-    history.remember(&mouse(400));
+    history.remember(&mouse(400)).unwrap();
     let first = std::fs::read(&history.path).unwrap();
-    history.remember(&mouse(400));
+    history.remember(&mouse(400)).unwrap();
     assert_eq!(std::fs::read(&history.path).unwrap(), first);
-    history.remember(&mouse(800));
-    history.remember(&mouse(400));
+    history.remember(&mouse(800)).unwrap();
+    history.remember(&mouse(400)).unwrap();
     let numbers = [400, 800].map(|dpi| Some(Value::Number(dpi)));
     assert_eq!(dpi(&history.points()), numbers);
     // Te same wartości w innym profilu to inne ustawienia.
@@ -96,10 +96,44 @@ fn the_same_state_takes_one_place() {
         active: 2,
         count: 3,
     });
-    history.remember(&second);
+    history.remember(&second).unwrap();
     assert_eq!(history.points().len(), 3);
     assert!(history.points()[0].fits(&second));
     assert!(!history.points()[0].fits(&mouse(400)));
+}
+
+#[test]
+fn reopened_points_and_attempts_require_the_same_physical_dpi_layout() {
+    let dir = tempfile::tempdir().unwrap();
+    let before = mouse(400).with(Setting::ActiveDpiStage, choice(1, [1, 2]));
+    let mut remapped = before.clone();
+    remapped.dpi_slots = vec![0, 2];
+    let mut reordered = mouse(800).with(Setting::ActiveDpiStage, choice(1, [1, 2]));
+    reordered.dpi_slots = vec![0, 3];
+    for (index, (old, current)) in [
+        (before.clone(), mouse(800)),
+        (mouse(800), before),
+        (remapped, reordered),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let key = format!("mouse/{index}");
+        let mut after = old.clone();
+        assert!(after.set(DPI, Value::Number(1200)));
+        let pending = unfinished(&old, &after);
+        history(&dir, &key).begin(&pending).unwrap();
+        let reopened = history(&dir, &key);
+        let point = reopened.points().remove(0);
+        assert!(point.fits(&old));
+        assert!(!point.fits(&current));
+        assert_eq!(point.apply(&current, &Fake), current);
+        assert_eq!(pending.restore(&current, &Fake), current);
+        assert!(reopened.unfinished_for("Test", &current).is_none());
+        let next = unfinished(&current, &after);
+        reopened.begin(&next).unwrap();
+        assert_eq!(marks(&reopened), (index + 1) * 2);
+    }
 }
 
 #[test]
@@ -136,7 +170,7 @@ fn a_damaged_file_is_set_aside_and_does_not_block_new_points() {
         let history = history(&dir, "mouse/a");
         std::fs::write(&history.path, damaged).unwrap();
         assert!(history.points().is_empty());
-        history.remember(&mouse(400));
+        history.remember(&mouse(400)).unwrap();
         assert_eq!(history.points().len(), 1);
         let copy = std::fs::read_to_string(dir.path().join("device-history.broken.json"));
         assert_eq!(copy.unwrap(), damaged);
@@ -159,7 +193,7 @@ fn settings_from_another_version_are_counted_and_stay_in_the_file() {
     let wanted = points[0].apply(&mouse(400), &Fake);
     assert_eq!(wanted.changed_from(&mouse(400)), [DPI]);
     assert_eq!(points[0].missing_in(&wanted), 2);
-    history.remember(&mouse(400));
+    history.remember(&mouse(400)).unwrap();
     let after = read(&history.path).unwrap();
     assert_eq!(after["mouse/a"][..2], [json!("another shape"), newer]);
     assert_eq!(after["mouse/b"], [json!({ "at": "soon" })]);
@@ -212,35 +246,58 @@ fn marks(history: &History) -> usize {
 fn an_unfinished_save_is_found_after_a_restart_until_it_is_settled() {
     let dir = tempfile::tempdir().unwrap();
     let save = unfinished(&mouse(400), &mouse(800));
-    history(&dir, "mouse/a").begin(&save);
+    history(&dir, "mouse/a").begin(&save).unwrap();
     // Program został zamknięty, zanim skończył. Drugi egzemplarz ma inny klucz.
     let after = history(&dir, "mouse/a");
     assert_eq!(after.unfinished(), Some(save.clone()));
     assert_eq!(history(&dir, "mouse/b").unfinished(), None);
-    after.settle(Some(&save));
-    assert_eq!(after.unfinished(), Some(save));
-    after.settle(None);
+    after.settle(&save, Some(&save));
+    assert_eq!(after.unfinished(), Some(save.clone()));
+    after.settle(&save, None);
     assert_eq!(after.unfinished(), None);
     // Sam punkt zostaje na liście wcześniejszych ustawień.
     assert_eq!(dpi(&after.points()), [Some(Value::Number(400))]);
 }
 
 #[test]
-fn a_device_has_one_mark_and_an_older_one_can_come_back() {
+fn stale_completion_cannot_clear_a_newer_identical_attempt() {
+    let dir = tempfile::tempdir().unwrap();
+    let history = history(&dir, "mouse/a");
+    let first = unfinished(&mouse(400), &mouse(800));
+    let second = unfinished(&mouse(400), &mouse(800));
+    history.begin(&first).unwrap();
+    history.begin(&second).unwrap();
+    history.settle(&first, None);
+    assert_eq!(history.unfinished(), Some(second));
+}
+
+#[test]
+fn the_point_and_marker_use_memory_before_an_override() {
+    let mut before = mouse(400);
+    before.unsaved = true;
+    before.persisted.push((DPI, Value::Number(800)));
+    let save = unfinished(&before, &before);
+    assert_eq!(save.mark.tried, [Entry::Known(DPI, Value::Number(400))]);
+    assert_eq!(save.restore(&mouse(400), &Fake), mouse(800));
+}
+
+#[test]
+fn a_profile_has_one_mark_and_an_older_one_can_come_back() {
     let dir = tempfile::tempdir().unwrap();
     let history = history(&dir, "mouse/a");
     let first = unfinished(&mouse(400), &mouse(800));
     let second = unfinished(&mouse(800), &mouse(1600));
-    history.begin(&first);
-    history.begin(&second);
-    assert_eq!(history.unfinished(), Some(second));
+    history.begin(&first).unwrap();
+    history.begin(&second).unwrap();
+    history.settle(&first, None);
+    assert_eq!(history.unfinished(), Some(second.clone()));
     assert_eq!(marks(&history), 1);
     // Drugi zapis niczego nie wysłał, więc nadal liczy się pierwszy.
-    history.settle(Some(&first));
+    history.settle(&second, Some(&first));
     assert_eq!(history.unfinished(), Some(first.clone()));
     assert_eq!(marks(&history), 1);
     // Powrót zapisuje też punkt z tym samym stanem i nie gubi znacznika.
-    history.remember(&mouse(400));
+    history.remember(&mouse(400)).unwrap();
     assert_eq!(history.unfinished().unwrap().mark, first.mark);
     assert_eq!(history.points().len(), 2);
 }
@@ -250,13 +307,13 @@ fn limits_never_push_out_an_unfinished_save() {
     let dir = tempfile::tempdir().unwrap();
     let (one, two) = (history(&dir, "mouse/a"), history(&dir, "mouse/b"));
     let save = unfinished(&mouse(100), &mouse(200));
-    one.begin(&save);
+    one.begin(&save).unwrap();
     for dpi in 2..=PER_DEVICE as u32 + 3 {
-        one.remember(&mouse(dpi * 100));
+        one.remember(&mouse(dpi * 100)).unwrap();
     }
     assert_eq!(one.unfinished(), Some(save));
     assert_eq!(one.points().len(), PER_DEVICE);
-    two.remember(&mouse(100));
+    two.remember(&mouse(100)).unwrap();
 
     let point = |at: usize| json!({ "at": at, "values": [] });
     let marked = json!({ "at": 0, "values": [], "unfinished": { "name": "", "tried": [] } });
@@ -288,11 +345,11 @@ fn a_mark_does_not_touch_fields_of_newer_versions() {
     assert_eq!(history.unfinished(), None);
     let point = history.points().remove(0);
     let save = unfinished(&mouse(400), &mouse(800));
-    history.begin(&save);
+    history.begin(&save).unwrap();
     let found = history.unfinished().unwrap();
-    assert_eq!((found.point, found.mark), (point, save.mark));
+    assert_eq!((found.point, found.mark), (point, save.mark.clone()));
     assert_eq!(read(&history.path).unwrap()["mouse/a"][1]["note"], "x");
-    history.settle(None);
+    history.settle(&save, None);
     assert_eq!(read(&history.path).unwrap()["mouse/a"][1], newer);
 }
 
@@ -341,8 +398,10 @@ fn a_point_belongs_to_the_model_and_not_to_its_name() {
         settings
     };
     let (first, second) = (named("02:07", 400), named("02:7d", 800));
-    history.begin(&unfinished(&first, &named("02:07", 1600)));
-    history.remember(&second);
+    history
+        .begin(&unfinished(&first, &named("02:07", 1600)))
+        .unwrap();
+    history.remember(&second).unwrap();
     // Po odczycie z pliku punkty nadal pamiętają, czyje są.
     let points = history.points();
     let fits = |now| points.iter().map(|point| point.fits(now)).collect();
@@ -377,5 +436,7 @@ fn two_unfinished_saves_are_taken_back_together() {
     // Powrót też się przerwał. Nie wiadomo, czy jest 800, czy już 400.
     let guess = both.possible(&before, &Fake);
     let back = Unfinished::new("Test", &guess, &before, Some(&both)).unwrap();
-    assert_eq!(back, both);
+    assert_eq!(back.mark.tried, both.mark.tried);
+    assert_eq!(back.point, both.point);
+    assert_ne!(back.mark.operation, both.mark.operation);
 }

@@ -264,7 +264,11 @@ impl Painter {
             self.clock = None;
         }
         let colors = if let Some(profile) = shared {
-            let frame = self.clock.get_or_insert_default().frame_for(profile);
+            let frame = self.clock.get_or_insert_default().frame_for_device(
+                profile,
+                self.element,
+                Some(&self.instance),
+            )?;
             let colors = self.shared(&frame, scene.lights);
             self.clock.get_or_insert_default().recycle(frame);
             colors?

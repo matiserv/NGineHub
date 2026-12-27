@@ -104,7 +104,20 @@ impl Availability {
 /// Tylko odczyt stanu systemu, bez uruchamiania czegokolwiek i bez pytania
 /// użytkownika.
 pub fn availability() -> Availability {
-    system::availability()
+    availability_for(None)
+}
+
+/// Dostęp do usbmon jest osobny dla każdej magistrali.
+pub fn availability_for(place: Option<&Place>) -> Availability {
+    #[cfg(target_os = "linux")]
+    {
+        system::availability(place.and_then(|place| place.bus))
+    }
+    #[cfg(windows)]
+    {
+        let _ = place;
+        system::availability()
+    }
 }
 
 /// O co zapyta system po naciśnięciu nagrywania. Okno mówi to wcześniej.
@@ -118,7 +131,19 @@ pub enum Prompt {
 }
 
 pub fn prompt() -> Prompt {
-    system::prompt()
+    prompt_for(None)
+}
+
+pub fn prompt_for(place: Option<&Place>) -> Prompt {
+    #[cfg(target_os = "linux")]
+    {
+        system::prompt(place.and_then(|place| place.bus))
+    }
+    #[cfg(windows)]
+    {
+        let _ = place;
+        system::prompt()
+    }
 }
 
 /// Polecenie do skopiowania do terminala, które usuwa obecną przeszkodę. Sami
@@ -370,9 +395,9 @@ impl Shared {
     }
 }
 
-/// Trwające nagrywanie. Żadna metoda nie czeka, więc można ich używać w wątku
-/// okna. Porzucenie trwającego nagrania bez `stop` anuluje je.
-pub struct Capture(Arc<Shared>);
+/// Trwające nagrywanie. Tylko `wait_closed` czeka na zakończenie pracy i wymaga
+/// wątku roboczego. Porzucenie trwającego nagrania bez `stop` anuluje je.
+pub struct Capture(Arc<Shared>, Option<std::thread::JoinHandle<()>>);
 
 impl Capture {
     /// Kończy nagranie. Strumień odda jeszcze zebrane dane, a potem koniec.
@@ -387,6 +412,16 @@ impl Capture {
 
     pub fn progress(&self) -> Progress {
         self.0.progress()
+    }
+
+    /// Po wyjściu parsera. Tylko dla wątku roboczego, nigdy w obsłudze okna.
+    pub fn wait_closed(&mut self) {
+        if let Some(worker) = self.1.take() {
+            if self.0.ended.get().is_none() {
+                self.cancel();
+            }
+            let _ = worker.join();
+        }
     }
 }
 
@@ -404,7 +439,7 @@ impl Drop for Capture {
 /// administratora dla samego programu przechwytującego.
 pub fn start(place: &Place, limits: Limits) -> Result<(Capture, Stream), Error> {
     let turn = Turn::take().ok_or(Error::Busy)?;
-    match availability() {
+    match availability_for(Some(place)) {
         Availability::Ready => {}
         other => return Err(Error::Unavailable(other)),
     }
@@ -430,8 +465,13 @@ pub fn start(place: &Place, limits: Limits) -> Result<(Capture, Stream), Error> 
     Ok(launch(writer, sieve, here, limits, move |shared| {
         let end = shared.progress();
         let (packets, bytes) = (end.packets, end.bytes);
-        let missing = end.dropped + end.lost.unwrap_or_default();
-        let text = format!("{packets} packets, {bytes} bytes, {missing} missing");
+        let lost = end
+            .lost
+            .map_or_else(|| "unknown".to_owned(), |n| n.to_string());
+        let text = format!(
+            "{packets} packets, {bytes} bytes, {} dropped, {lost} system loss",
+            end.dropped
+        );
         trace::note(
             "usb-capture",
             format_args!("{model} {:?}: {text}", end.phase),
@@ -447,7 +487,10 @@ static TAKEN: AtomicBool = AtomicBool::new(false);
 
 impl Turn {
     fn take() -> Option<Self> {
-        (!TAKEN.swap(true, Ordering::Acquire)).then_some(Self)
+        TAKEN
+            .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
+            .ok()
+            .map(|_| Self)
     }
 }
 
@@ -477,6 +520,10 @@ trait Writer: Send + 'static {
     fn read(&mut self, buffer: &mut [u8], wait: Duration) -> io::Result<Got>;
     /// Dlaczego skończył sam. `recording`, gdy zdążył podać nagłówek.
     fn excuse(&mut self, recording: bool) -> Finish;
+    /// Ostatnia statystyka jest dostępna dopiero po zamknięciu pomocnika.
+    fn shutdown(&mut self) -> io::Result<()> {
+        Ok(())
+    }
     /// Ile zdarzeń zgubił system od początku nagrania. `None`, gdy tego nie
     /// mówi.
     fn lost(&mut self) -> Option<u64> {
@@ -498,7 +545,7 @@ fn launch<W: Writer>(
 ) -> io::Result<(Capture, Stream)> {
     let shared = Arc::new(Shared::new(limits.queue));
     let ending = Ending(shared.clone());
-    std::thread::Builder::new()
+    let worker = std::thread::Builder::new()
         .name("usb-capture".into())
         .spawn(move || {
             let shared = ending.0.clone();
@@ -518,12 +565,22 @@ fn launch<W: Writer>(
             let elapsed = shared.elapsed();
             // Najpierw znikają procesy i uchwyty, a dopiero potem mówimy, że
             // to koniec. Następne nagranie może wtedy ruszyć od razu.
+            let finish = match writer.shutdown() {
+                Ok(()) => finish,
+                Err(error) => {
+                    trace::error("usb-capture", format!("shutdown: {error}"));
+                    Finish::Driver
+                }
+            };
+            if let Some(lost) = writer.lost() {
+                shared.lost.store(lost, Ordering::Relaxed);
+            }
             drop(writer);
             drop(here);
             let _ = shared.ended.set((finish, elapsed));
             done(&shared);
         })?;
-    Ok((Capture(shared.clone()), Stream(shared)))
+    Ok((Capture(shared.clone(), Some(worker)), Stream(shared)))
 }
 
 /// Zamyka kolejkę również po błędzie programu. Inaczej parser czekałby wiecznie.

@@ -122,9 +122,9 @@ pub struct App {
     dial_clients: usize,
     mic_preview: bool,
     station: Sender<station::Command>,
-    keyboard: Sender<keyboard::Command>,
-    mouse: Sender<mouse::Command>,
-    lamp: Sender<lamp::Command>,
+    keyboard: crate::devices::queue::Sender<keyboard::Command>,
+    mouse: crate::devices::queue::Sender<mouse::Command>,
+    lamp: crate::devices::queue::Sender<lamp::Command>,
     headset_lamp: Sender<headset_lamp::Quit>,
     headset: Sender<headset::Command>,
     lights: Sender<lights::Command>,
@@ -356,10 +356,11 @@ impl App {
         // An audio-only process has no HID, lighting, OLED or GameSense workers.
         fn hardware<T>(
             workers: &mut Vec<JoinHandle<()>>,
-            start: impl FnOnce() -> (Sender<T>, JoinHandle<()>),
-        ) -> Sender<T> {
+            inactive: impl FnOnce() -> T,
+            start: impl FnOnce() -> (T, JoinHandle<()>),
+        ) -> T {
             if crate::audio() {
-                return std::sync::mpsc::channel().0;
+                return inactive();
             }
             let (tx, worker) = start();
             workers.push(worker);
@@ -367,29 +368,41 @@ impl App {
         }
         let mut threads = Vec::new();
         let emit = send(&events);
-        let station = hardware(&mut threads, || {
-            station::spawn(move |e| emit(Event::Station(e)))
-        });
+        let station = hardware(
+            &mut threads,
+            || std::sync::mpsc::channel().0,
+            || station::spawn(move |e| emit(Event::Station(e))),
+        );
         let emit = send(&events);
-        let keyboard = hardware(&mut threads, || {
-            keyboard::spawn(move |on| emit(Event::Keyboard(on)))
-        });
+        let keyboard = hardware(
+            &mut threads,
+            || crate::devices::queue::channel().0,
+            || keyboard::spawn(move |on| emit(Event::Keyboard(on))),
+        );
         let emit = send(&events);
-        let mouse = hardware(&mut threads, || {
-            mouse::spawn(move |e| emit(Event::Mouse(e)))
-        });
+        let mouse = hardware(
+            &mut threads,
+            || crate::devices::queue::channel().0,
+            || mouse::spawn(move |e| emit(Event::Mouse(e))),
+        );
         let emit = send(&events);
-        let lamp = hardware(&mut threads, || {
-            lamp::spawn(move |on| emit(Event::Lamp(on)))
-        });
+        let lamp = hardware(
+            &mut threads,
+            || crate::devices::queue::channel().0,
+            || lamp::spawn(move |on| emit(Event::Lamp(on))),
+        );
         let emit = send(&events);
-        let headset_lamp = hardware(&mut threads, || {
-            headset_lamp::spawn(move |on| emit(Event::HeadsetLamp(on)))
-        });
+        let headset_lamp = hardware(
+            &mut threads,
+            || std::sync::mpsc::channel().0,
+            || headset_lamp::spawn(move |on| emit(Event::HeadsetLamp(on))),
+        );
         let emit = send(&events);
-        let headset = hardware(&mut threads, || {
-            headset::spawn(move |e| emit(Event::Headset(e)))
-        });
+        let headset = hardware(
+            &mut threads,
+            || std::sync::mpsc::channel().0,
+            || headset::spawn(move |e| emit(Event::Headset(e))),
+        );
         let games = Arc::new(Mutex::new(GameSense::default()));
         let typing = Arc::new(Typing::default());
         let scene = scene(&config, &state);

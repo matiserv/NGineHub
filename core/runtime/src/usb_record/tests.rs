@@ -5,6 +5,8 @@ use super::*;
 use crate::privacy::{Inputs, collections, spot};
 use crate::trace::replay::Replay;
 
+mod boundaries;
+
 /// Modele spoza tabeli `privacy`: tu chodzi o samo czytanie nagrań.
 const MOUSE: (u16, u16) = (0x1234, 0xc08b);
 const KEYBOARD: (u16, u16) = (0x4321, 0x0110);
@@ -660,8 +662,10 @@ fn a_connected_device_replaces_the_descriptors_missing_from_the_recording() {
     assert_eq!(count(&missing, Reason::Undescribed), 3);
     assert_eq!(missing.units[0].parts[0].description, Description::Missing);
     let kept = ops(&missing.units[0], VENDOR);
-    assert_eq!(kept.len(), 2);
-    assert!(kept.iter().all(|line| line.contains(" > ")));
+    assert_eq!(kept.len(), 1);
+    let hidden = Op::parse(&kept[0]).unwrap();
+    assert_eq!((hidden.hidden, hidden.repeats), (20, 2));
+    assert!(hidden.data.is_empty());
 
     let connected = [
         collection(0, MOUSE_REPORT),
@@ -687,7 +691,7 @@ fn a_connected_device_replaces_the_descriptors_missing_from_the_recording() {
         let found = load(&file, MOUSE, connected).unwrap();
         let unknown = 2 + u64::from(connected.len() == 3);
         assert_eq!(count(&found, Reason::Undescribed), unknown);
-        assert_eq!(ops(&found.units[0], VENDOR).len(), 2);
+        assert_eq!(ops(&found.units[0], VENDOR), kept);
     }
     // W Linuksie drugi wiersz tej samej ścieżki nie powtarza opisu.
     let mut shared = [collection(1, MIXED_REPORT), collection(1, &[])];
@@ -721,6 +725,7 @@ fn serial_numbers_from_the_recording_and_from_the_system_are_masked() {
     // Numer przeczytany dopiero po poleceniu, które go zawiera.
     let mut late = Capture::default();
     late.injected(0, 5, MOUSE, MOUSE_SHAPE);
+    late.describe(2 * MS, 5, 0x22, 1, MIXED_REPORT);
     late.set(1000 * MS, 5, 2, 1, b"\x11\x02SN12AB34");
     late.describe(2000 * MS, 5, 3, 3, &text(SERIAL));
     let found = late.read(MOUSE).unwrap();
@@ -958,7 +963,7 @@ fn features_failures_and_missing_ends_are_written_like_in_the_journal() {
             "1.000 <f 1.0 +1 ! USB status C0000004",
             "1.000 <f 0.0 -",
             "1.010 <f 1.0 00 02 1F 05 07",
-            "1.060 > 0.0 00 05 06",
+            "1.060 > 0.0 00 05 06 ! USB completion not recorded",
         ]
     );
     assert_eq!(count(&found, Reason::Transfer), 2);
@@ -978,11 +983,11 @@ fn a_device_without_a_configuration_shows_only_requests() {
     let found = capture.read(KEYBOARD).unwrap();
     let place = Place::Endpoint(3);
     assert_eq!(place.name(), "ep03");
-    assert_eq!(ops(&found.units[0], place), ["1.000 > 1.0 05 06 07 08"]);
     assert_eq!(
-        quiet(&found.units[0], place),
-        ["quiet 00 ?2 :lock-lights <10"]
+        ops(&found.units[0], place),
+        ["1.000 > 1.0 ?4 :other-transfer"]
     );
+    assert_eq!(quiet(&found.units[0], place), ["quiet ?2 :lock-lights <10"]);
     assert_eq!(count(&found, Reason::Undescribed), 1);
 }
 

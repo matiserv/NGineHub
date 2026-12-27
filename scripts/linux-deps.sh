@@ -12,18 +12,18 @@ if [[ $mode == --print && $# == 2 ]]; then distro=$2; fi
 
 case "$distro" in
     debian)
-        packages=(build-essential pkg-config libfontconfig-dev libfreetype-dev libxkbcommon-dev
+        packages=(python3 build-essential pkg-config libfontconfig-dev libfreetype-dev libxkbcommon-dev
             libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libxcb1-dev libvulkan1
             fonts-dejavu-core xkb-data libusb-1.0-0 libegl1 libglx0 libopengl0 libharfbuzz0b)
         ;;
     fedora)
-        packages=(gcc gcc-c++ make pkgconf-pkg-config fontconfig-devel freetype-devel
+        packages=(python3 gcc gcc-c++ make pkgconf-pkg-config fontconfig-devel freetype-devel
             libxkbcommon-devel libxkbcommon-x11-devel wayland-devel libX11-devel
             libxcb-devel vulkan-loader dejavu-sans-fonts xkeyboard-config libusb1
             libglvnd-egl libglvnd-glx libglvnd-opengl harfbuzz)
         ;;
     arch)
-        packages=(base-devel pkgconf fontconfig freetype2 libxkbcommon libxkbcommon-x11
+        packages=(python base-devel pkgconf fontconfig freetype2 libxkbcommon libxkbcommon-x11
             wayland libx11 libxcb vulkan-icd-loader ttf-dejavu xkeyboard-config libusb libglvnd harfbuzz)
         ;;
     *) echo "Unknown distribution: $distro. See docs/linux.md." >&2; exit 2 ;;
@@ -42,9 +42,9 @@ options=()
 if [[ $mode == --ci ]]; then
     packages+=(ca-certificates git tar gzip)
     case "$distro" in
-        debian) packages+=(udev python3) ;;
-        fedora) packages+=(systemd-udev python3) ;;
-        arch) packages+=(systemd python) ;;
+        debian) packages+=(udev) ;;
+        fedora) packages+=(systemd-udev) ;;
+        arch) packages+=(systemd) ;;
     esac
     if ! command -v curl >/dev/null; then packages+=(curl); fi
     if [[ $distro == arch ]]; then options+=(--noconfirm); else options+=(-y); fi

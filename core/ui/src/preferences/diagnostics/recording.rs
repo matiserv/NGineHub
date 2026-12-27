@@ -14,12 +14,12 @@ const GUIDE: &str = "https://github.com/matiserv/NGineHub/blob/main/docs/diagnos
 pub(super) struct Panel {
     /// Rośnie, gdy wynik trwającego odczytu przestaje być potrzebny.
     attempt: u32,
-    reading: bool,
+    pub(super) reading: bool,
     problem: Option<Problem>,
 }
 
 impl Panel {
-    fn forget(&mut self) {
+    pub(super) fn forget(&mut self) {
         self.attempt += 1;
         self.reading = false;
         self.problem = None;
@@ -69,6 +69,8 @@ impl Settings {
             return;
         };
         let mut unit = unit.clone();
+        let epoch = form.epoch;
+        let attempt = form.recording.attempt;
         cx.spawn(async move |view, cx| {
             let unit = cx
                 .background_spawn(async move {
@@ -78,6 +80,9 @@ impl Settings {
                 .await;
             let _ = view.update(cx, |view, cx| {
                 let form = &mut view.diagnostics;
+                if form.epoch != epoch || form.recording.attempt != attempt || form.saving {
+                    return;
+                }
                 // Dane mogły tymczasem zostać zebrane od nowa.
                 let Some(facts) = &mut form.facts else { return };
                 let facts = Arc::make_mut(facts);
@@ -85,6 +90,7 @@ impl Settings {
                 if let Some(same) = same.find(|other| other.identity() == unit.identity()) {
                     same.interfaces = unit.interfaces;
                     form.lines = None;
+                    view.measure_report(cx);
                     cx.notify();
                 }
             });
@@ -94,6 +100,9 @@ impl Settings {
 
     fn choose_recording(&mut self, cx: &mut Context<Self>) {
         let form = &mut self.diagnostics;
+        if form.saving || form.collecting {
+            return;
+        }
         let chosen = form.facts.as_ref().and_then(|f| f.chosen(&form.answers));
         let Some(unit) = chosen.cloned() else { return };
         form.recording.forget();
@@ -135,12 +144,12 @@ impl Settings {
     }
 
     fn remove_recording(&mut self, cx: &mut Context<Self>) {
+        if self.diagnostics.saving {
+            return;
+        }
         self.diagnostics.recording.forget();
         self.diagnostics.wizard.close();
-        self.answer(cx, |answers| {
-            answers.recording = None;
-            answers.changes.clear();
-        });
+        self.answer(cx, Answers::detach);
     }
 
     /// Nagranie zawsze dotyczy urządzenia USB, więc bez niego nic tu nie ma.
@@ -151,6 +160,21 @@ impl Settings {
     ) -> Option<gpui::Div> {
         let form = &self.diagnostics;
         let answers = &form.answers;
+        if form.facts.is_some() && !answers.can_export(facts) {
+            return Some(
+                column()
+                    .gap_2()
+                    .child(warning(t!("diagnostics.recording.detached")))
+                    .child(row().child(button_with(
+                        "report-recording-remove",
+                        Icon::Trash,
+                        t!("diagnostics.recording.remove"),
+                        !form.saving,
+                        cx,
+                        Self::remove_recording,
+                    ))),
+            );
+        }
         let unit = facts.chosen(answers).filter(|unit| unit.usb.is_some())?;
         let panel = &form.recording;
         let recording = answers.recording.as_deref();
@@ -167,7 +191,7 @@ impl Settings {
                 "report-live",
                 Icon::Record,
                 t!("diagnostics.live"),
-                unit.connected && !panel.reading,
+                unit.connected && !panel.reading && !form.collecting,
                 cx,
                 Self::ask_to_record,
             )
@@ -186,7 +210,7 @@ impl Settings {
                 "report-recording",
                 Icon::Folder,
                 t!("diagnostics.recording.choose"),
-                !panel.reading,
+                !panel.reading && !form.collecting,
                 cx,
                 Self::choose_recording,
             )
@@ -218,7 +242,7 @@ impl Settings {
         }
         if let Some(recording) = recording {
             content = content
-                .children(outcome(recording, &device))
+                .children(outcome(recording, &device, answers.live.is_some()))
                 .children(self.review_notes());
             // Kroki zaznaczone w trakcie mają już swój czas.
             if recording.steps.is_empty() {
@@ -239,7 +263,7 @@ impl Settings {
 }
 
 /// Jedno zdanie o wyniku i uwagi, z których wynika, co jeszcze zrobić.
-fn outcome(recording: &Recording, device: &str) -> Vec<gpui::Div> {
+fn outcome(recording: &Recording, device: &str, live: bool) -> Vec<gpui::Div> {
     let found = t!("diagnostics.recording.found", device, recording.requests());
     let counts = t!(
         "diagnostics.unknown.counts",
@@ -256,7 +280,11 @@ fn outcome(recording: &Recording, device: &str) -> Vec<gpui::Div> {
         lines.push(warning(t!("diagnostics.recording.unmapped")));
     }
     if recording.lacks_replies() {
-        lines.push(warning(t!("diagnostics.recording.no_replies")));
+        lines.push(warning(if live {
+            t!("diagnostics.live.no_replies")
+        } else {
+            t!("diagnostics.recording.no_replies")
+        }));
     }
     if recording.is_cut {
         lines.push(warning(t!("diagnostics.recording.cut")));

@@ -41,8 +41,12 @@ pub(super) fn units(filter: &Filter) -> Vec<Unit> {
 fn join(found: Vec<Vec<usize>>, sessions: &[Session]) -> Vec<Vec<usize>> {
     let may_be_same = |a: &Session, b: &Session| {
         let at_once = (a.is_injected && b.is_injected) || (a.first <= b.last && b.first <= a.last);
-        let known = !a.serials.is_empty() && !b.serials.is_empty();
-        !at_once && (!known || a.serials.iter().any(|one| b.serials.contains(one)))
+        let known = matches!(&a.serials[..], [serial] if !serial.trim_matches([' ', '\0']).is_empty() && !serial.contains(char::REPLACEMENT_CHARACTER));
+        !at_once
+            && known
+            && a.serials == b.serials
+            && a.source == b.source
+            && a.release == b.release
     };
     let mut units: Vec<Vec<usize>> = Vec::new();
     for members in found {

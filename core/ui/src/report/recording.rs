@@ -11,6 +11,43 @@ use ngine_core::usb_record::{self, Capture, Description, Part, Problem, Recordin
 use super::text::{Block, descriptor};
 use super::{ANSWER_LIMIT, Answers, Facts};
 
+/// Liczymy rzeczywiste operacje po skróceniu i końcowym filtrze, nie liczbę
+/// różnych odcisków w zgodzie ani liczbę wierszy w pliku.
+pub(crate) fn included(text: &str) -> usize {
+    let mut total = 0usize;
+    let mut recording = false;
+    let mut repeat = (0usize, 1usize);
+    for line in text.lines() {
+        if line.starts_with('[') {
+            recording = line.starts_with("[recording ");
+            repeat = (0, 1);
+        }
+        if !recording {
+            continue;
+        }
+        if let Some((times, lines)) = line
+            .strip_prefix("repeated ")
+            .and_then(|line| line.split_once(", lines "))
+        {
+            repeat = (lines.parse().unwrap_or(0), times.parse().unwrap_or(1));
+            continue;
+        }
+        let Some(op) = ngine_core::trace::Op::parse(line) else {
+            continue;
+        };
+        let scale = if repeat.0 > 0 {
+            repeat.0 -= 1;
+            repeat.1
+        } else {
+            1
+        };
+        if op.hidden == 0 && op.reason == Some(Reason::Unrecognised) {
+            total = total.saturating_add(scale.saturating_mul(op.repeats as usize));
+        }
+    }
+    total
+}
+
 /// Najwyżej tyle zmian opisanych przez zgłaszającego.
 const CHANGES: usize = 50;
 
@@ -42,7 +79,10 @@ fn changes(text: &str) -> Vec<String> {
 }
 
 /// Nagranie dotyczy modelu, więc po wyborze innego urządzenia już tu nie pasuje.
-pub(super) fn sections(facts: &Facts, answers: &Answers) -> Vec<Block> {
+pub(super) fn sections(facts: &Facts, answers: &Answers, written: usize) -> Vec<Block> {
+    if !answers.can_export(facts) {
+        return Vec::new();
+    }
     let chosen = facts.chosen(answers).and_then(|unit| unit.model());
     let recording = answers.recording.as_deref();
     let Some(recording) = recording.filter(|one| Some(one.model) == chosen) else {
@@ -50,7 +90,16 @@ pub(super) fn sections(facts: &Facts, answers: &Answers) -> Vec<Block> {
     };
     let (vid, pid) = recording.model;
     let model = format!("{vid:04X}:{pid:04X}");
-    let mut found = vec![info(&model, recording, &changes(&answers.changes))];
+    let mut found = vec![info(&model, recording, &changes(&answers.changes), written)];
+    if let Some(live) = answers.live {
+        let system = live
+            .lost
+            .map_or_else(|| "unknown".to_owned(), |count| count.to_string());
+        found[0].push(format!(
+            "capture: {:?}, queue dropped {}, system lost {system}",
+            live.finish, live.dropped
+        ));
+    }
     for (n, unit) in recording.units.iter().enumerate() {
         // Numer ma sens tylko wtedy, gdy w nagraniu jest kilka takich samych.
         let mark = match recording.units.len() {
@@ -60,13 +109,13 @@ pub(super) fn sections(facts: &Facts, answers: &Answers) -> Vec<Block> {
         for part in &unit.parts {
             let (place, tool) = (part.place.name(), recording.tool);
             let head = format!("[recording {model} {place} {tool}{mark}]");
-            found.push(conversation(head, unit, part));
+            found.push(conversation(head, unit, part, n));
         }
     }
     found
 }
 
-fn info(model: &str, recording: &Recording, changes: &[String]) -> Block {
+fn info(model: &str, recording: &Recording, changes: &[String], written: usize) -> Block {
     let mut block = Block::new(format!("[recording-info {model}]"));
     let seconds = recording.length / 1_000_000;
     block.push(format!("tool: {}, seconds {seconds}", recording.tool));
@@ -75,7 +124,7 @@ fn info(model: &str, recording: &Recording, changes: &[String]) -> Block {
         "classes: safe {}, unrecognised {}, included {}, protected {}",
         tally.class(Class::Safe),
         tally.class(Class::Conditional),
-        recording.receipt.count(),
+        written,
         volume(tally.class(Class::Forbidden))
     ));
     let left_out = tally.reasons();
@@ -85,6 +134,13 @@ fn info(model: &str, recording: &Recording, changes: &[String]) -> Block {
         .collect();
     if !left_out.is_empty() {
         block.push(format!("left out: {}", left_out.join(", ")));
+    }
+    let selected = recording.receipt.count();
+    if selected > 0 {
+        block.push(format!(
+            "consent: selected {selected}, included {written}, omitted {}",
+            selected.saturating_sub(written)
+        ));
     }
     if recording.is_cut {
         block.push("cut: the file is damaged or too long, so the end is missing");
@@ -99,6 +155,7 @@ fn info(model: &str, recording: &Recording, changes: &[String]) -> Block {
         if count > 1 {
             block.push(format!("unit {}", n + 1));
         }
+        let index = n;
         for (n, group) in unit.groups.iter().enumerate() {
             let at = group.at as f64 / 1e6;
             let again = if group.is_after_reconnect {
@@ -107,13 +164,23 @@ fn info(model: &str, recording: &Recording, changes: &[String]) -> Block {
                 ""
             };
             let requests = group.requests;
-            block.push(format!(
-                "group {}, at {at:.3}, requests {requests}{again}",
-                n + 1
-            ));
+            block.group(
+                index,
+                n + 1,
+                format!("group {}, at {at:.3}, requests {requests}{again}", n + 1),
+            );
         }
     }
-    for (n, (at, step)) in recording.steps.iter().enumerate() {
+    if recording.steps.len() > CHANGES
+        || recording
+            .steps
+            .iter()
+            .any(|(_, step)| step.len() > ANSWER_LIMIT)
+    {
+        block.push("shortened: recording steps exceeded the text limit");
+    }
+    for (n, (at, step)) in recording.steps.iter().take(CHANGES).enumerate() {
+        let step = &step[..step.floor_char_boundary(ANSWER_LIMIT)];
         let at = *at as f64 / 1e6;
         block.push(format!("step {}, at {at:.3}: {step}", n + 1));
     }
@@ -126,7 +193,7 @@ fn info(model: &str, recording: &Recording, changes: &[String]) -> Block {
     block
 }
 
-fn conversation(head: String, unit: &Unit, part: &Part) -> Block {
+fn conversation(head: String, unit: &Unit, part: &Part, index: usize) -> Block {
     let mut block = Block::new(head);
     let mut reports = String::from(match part.description {
         Description::Recording => "reports: described by the recording",
@@ -139,16 +206,16 @@ fn conversation(head: String, unit: &Unit, part: &Part) -> Block {
     }
     block.push(reports);
     if !part.descriptor.is_empty() {
-        block.push(descriptor(&part.descriptor));
+        block.optional(descriptor(&part.descriptor));
     }
     for line in part.quiet.iter().map(Quiet::line) {
-        block.push(line);
+        block.optional(line);
     }
     for (number, rows) in &part.groups {
         let at = unit.groups[number - 1].at as f64 / 1e6;
-        block.push(format!("group {number}, at {at:.3}"));
+        block.group(index, *number, format!("group {number}, at {at:.3}"));
         for row in rows {
-            block.push(row.line());
+            block.group(index, *number, row.line());
         }
     }
     block

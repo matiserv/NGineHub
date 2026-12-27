@@ -7,7 +7,7 @@ use lifengine_core::OnboardOrder;
 use lifengine_core::config::Shortcut;
 use lifengine_core::gadget::Gadget;
 use lifengine_core::keys::{hid, hid_name};
-use lifengine_core::onboard::{Lock, Onboard, Press, Stored};
+use lifengine_core::onboard::{Lock, Onboard, Press, ProfileTarget, Stored};
 use ngine_core::device::{MouseButton, Setting};
 
 use super::buttons::named;
@@ -22,6 +22,7 @@ pub struct Draft {
     gadget: String,
     connection: u64,
     number: u8,
+    target: Option<ProfileTarget>,
     /// Profil, od którego zaczęły się zmiany.
     base: Stored,
     stored: Stored,
@@ -49,7 +50,13 @@ impl Draft {
     }
 
     pub fn belongs_to(&self, gadget: &Gadget) -> bool {
-        self.gadget == gadget.id && self.connection == gadget.connection
+        self.gadget == gadget.id
+            && self.connection == gadget.connection
+            && self.target
+                == gadget
+                    .onboard
+                    .as_ref()
+                    .and_then(|memory| memory.target(self.number))
     }
 
     fn press(&mut self, button: u8, shifted: bool, press: Press) {
@@ -124,6 +131,7 @@ pub fn page(panel: &Panel, gadget: &Gadget, cx: &mut Cx) -> Option<gpui::Div> {
                 (name, false) => ngine_core::t!("life.memory.name_off"),
             };
             let (number, stored) = (n as u8, stored.clone());
+            let target = onboard.target(number);
             let open = draft.is_some_and(|draft| draft.number == number);
             tile(
                 format!("{id}-stored-{n}"),
@@ -137,6 +145,7 @@ pub fn page(panel: &Panel, gadget: &Gadget, cx: &mut Cx) -> Option<gpui::Div> {
                         gadget: id.clone(),
                         connection,
                         number,
+                        target,
                         base: stored.clone(),
                         stored: stored.clone(),
                     });
@@ -297,6 +306,7 @@ fn editor(
 fn finish(gadget: &Gadget, onboard: &Onboard, draft: &Draft, cx: &mut Cx) -> AnyElement {
     let connection = gadget.connection;
     let number = draft.number;
+    let target = draft.target;
     let saved = onboard.profiles.get(usize::from(number));
     let changed = saved != Some(&draft.stored);
     let trouble = draft.stored.trouble();
@@ -312,15 +322,17 @@ fn finish(gadget: &Gadget, onboard: &Onboard, draft: &Draft, cx: &mut Cx) -> Any
                     format!("{id}-save"),
                     Icon::Check,
                     ngine_core::t!("life.memory.save"),
-                    changed && trouble.is_none(),
+                    changed && trouble.is_none() && target.is_some(),
                     cx,
                     move |panel, _| {
                         if let Some(draft) = &panel.draft
                             && draft.gadget == save
                             && draft.connection == connection
                             && draft.number == number
+                            && let Some(target) = target
+                            && draft.target == Some(target)
                         {
-                            let order = OnboardOrder::Save(number, Box::new(draft.stored.clone()));
+                            let order = OnboardOrder::Save(target, Box::new(draft.stored.clone()));
                             panel.order_memory(save.clone(), connection, order);
                         }
                     },
@@ -454,6 +466,7 @@ mod tests {
             gadget: String::new(),
             connection: 1,
             number: 0,
+            target: None,
             base: stored.clone(),
             stored,
         };
@@ -507,6 +520,11 @@ mod tests {
             gadget: "mouse".into(),
             connection: 1,
             number: 0,
+            target: Some(ProfileTarget {
+                number: 0,
+                sector: 1,
+                active: 1,
+            }),
             base: base.clone(),
             stored: base.clone(),
         };
@@ -522,10 +540,16 @@ mod tests {
             connection: 1,
             onboard: Some(Onboard {
                 profiles: vec![now.clone()],
+                sectors: vec![1],
                 ..Default::default()
             }),
             ..Default::default()
         };
+        let mut replaced = gadget.clone();
+        replaced.onboard.as_mut().unwrap().sectors[0] = 2;
+        assert!(!draft.belongs_to(&replaced));
+        draft.follow(&[replaced]);
+        assert_eq!(draft.stored.dpi[0], 400);
         draft.follow(&[gadget]);
         let expected = Stored {
             on: true,

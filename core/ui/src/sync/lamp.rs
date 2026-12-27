@@ -3,7 +3,7 @@
 use super::{Job, Status, Targets, allowed, sample_into};
 use ngine_core::{
     asleep::Asleep,
-    desk::{SyncClock, SyncFrame},
+    desk::{SyncClock, SyncFrame, SyncProfile},
     device::{Error, frame_turn},
     hid::lent,
     keys::KEYS,
@@ -100,6 +100,31 @@ enum Shown {
     Held,
 }
 
+/// Wyłącznie dla wyjść asynchronicznych. Porównujemy zapisany profil tego
+/// urządzenia, bez czasu, klatki animacji i zmian innych lamp.
+#[derive(Default)]
+struct Selection {
+    own: Option<Look>,
+    desk: Option<SyncProfile>,
+}
+
+impl Selection {
+    // Zgoda na podzespoły PC zmienia skład mapy, nie efekt lampy.
+    fn effect(mut profile: SyncProfile) -> SyncProfile {
+        profile.pc = false;
+        profile
+    }
+
+    fn changed(&mut self, own: Option<&Look>, desk: Option<SyncProfile>) -> bool {
+        if self.own.as_ref() == own && self.desk == desk {
+            return false;
+        }
+        self.own = own.cloned();
+        self.desk = desk;
+        true
+    }
+}
+
 pub(super) struct Lamp {
     pub key: String,
     pub part: Element,
@@ -121,6 +146,7 @@ pub(super) struct Lamp {
     /// Ktoś inny wybrał efekt przy tym wyglądzie i tej wersji zgłoszenia.
     /// Dopóki się nie zmienią, światła należą do niego.
     yielded: Option<(u64, Look)>,
+    selection: Option<Box<Selection>>,
     pace: Pace,
     /// Coś mogło się zmienić od ostatniej klatki.
     stale: bool,
@@ -137,10 +163,11 @@ impl Lamp {
         part: Element,
         instance: Option<String>,
         shape: Shape,
-        output: Box<dyn Output>,
+        mut output: Box<dyn Output>,
         published: bool,
     ) -> Self {
         Self {
+            selection: output.track_queue(&key).then(Box::default),
             publisher: published.then(|| Publisher::new(&key)),
             outputs: Default::default(),
             pace: Pace::new(&key),
@@ -189,6 +216,34 @@ impl Lamp {
         targets.includes(self.part, id) && layout.includes(self.part, id)
     }
 
+    /// Oddane wyjście nadal jest na mapie. Nie potrzebuje obrazu dopóki
+    /// jego efekt się nie zmieni. Przy zmianie pobierz już pierwszą klatkę.
+    fn needs_global(&self, layout: &Layout, profile: SyncProfile, revision: u64) -> bool {
+        if !layout.uses_global(self.part, self.instance.as_deref()) {
+            return false;
+        }
+        let Some((seen, _)) = self.yielded else {
+            return true;
+        };
+        match &self.selection {
+            Some(selection) => selection.desk != Some(Selection::effect(profile)),
+            None => revision != seen,
+        }
+    }
+
+    fn needs_own(&self, look: &Look, revision: u64) -> bool {
+        if self.source != Source::Own {
+            return false;
+        }
+        let Some((seen, old)) = &self.yielded else {
+            return true;
+        };
+        match &self.selection {
+            Some(selection) => selection.own.as_ref() != Some(look),
+            None => *seen != revision || old != look,
+        }
+    }
+
     fn is_due(&self, now: Instant) -> bool {
         (self.stale || self.moving) && self.pace.is_due(now) && self.retry.due(now)
     }
@@ -225,6 +280,16 @@ impl Lamp {
         now: Instant,
         order: channels::Mapping,
     ) -> Result<Shown, Error> {
+        if let Err(error) = self.output.status() {
+            if error == Error::ChangedMeanwhile {
+                self.touched = false;
+            } else {
+                self.retry.failed(now, error);
+            }
+            self.shown = None;
+            self.publish(&Frame::default());
+            return Err(error);
+        }
         let unchanged = match &frame {
             Some(frame) => order == self.order && self.shown.as_ref() == Some(frame),
             None => !self.touched && self.shown.is_none(),
@@ -251,7 +316,11 @@ impl Lamp {
                     self.output.send(wire)
                 };
                 if sent.is_ok() {
-                    self.pace.sent(start, Instant::now());
+                    if self.selection.is_some() {
+                        self.pace.posted(start);
+                    } else {
+                        self.pace.sent(start, Instant::now());
+                    }
                 }
                 self.pace.dropped(self.output.dropped());
                 sent
@@ -284,12 +353,14 @@ impl Lamp {
 
     /// Ostatnia rozmowa z urządzeniem, bez względu na wcześniejsze błędy.
     pub fn release(&mut self) {
-        // Hub zamyka się po półtorej sekundy. Oddane światła są ważniejsze niż
-        // porządek z zapisem, który się zawiesił.
+        // Hub czeka na zakończenie pracy do półtorej sekundy. Nie wolno
+        // przerywać zapisu nawet przy zamykaniu programu.
         const PATIENCE: Duration = Duration::from_secs(1);
-        if std::mem::take(&mut self.touched) {
-            let _turn = frame_turn(self.gate(), PATIENCE);
-            let _ = self.output.release();
+        if self.touched
+            && let Some(turn) = frame_turn(self.gate(), PATIENCE)
+        {
+            self.touched = self.output.release().is_err();
+            turn.settle(self.output.settles());
         }
         self.shown = None;
         self.publish(&Frame::default());
@@ -470,6 +541,12 @@ impl Painter {
         }
     }
 
+    pub fn idle(&mut self) {
+        self.clock.stop();
+        self.renderer.step(std::iter::empty());
+        self.looks.clear();
+    }
+
     pub fn fault(&mut self, key: &str, part: Element, error: Error) {
         self.faults.note(key, part, error);
     }
@@ -483,6 +560,10 @@ impl Painter {
     /// Klatka dla urządzeń, którym minął termin. Wcześniej wywołaj `wake`.
     pub fn paint(&mut self, lamps: &mut [Lamp], job: &Job) -> Painted {
         let now = Instant::now();
+        if lamps.is_empty() {
+            self.idle();
+            return self.painted(lamps, now, None);
+        }
         if self.slept {
             lamps.iter_mut().for_each(Lamp::resend);
         }
@@ -498,12 +579,20 @@ impl Painter {
         for (lamp, look) in lamps.iter().zip(&mut looks) {
             (self.refresh)(&lamp.key, look);
         }
-        let covered = |lamp: &Lamp, layout: &Layout| lamp.on_desk(&job.targets, layout);
-        let desk = job.targets.any().then(|| {
-            self.clock
-                .frame_if(|layout| lamps.iter().any(|lamp| covered(lamp, layout)))
-        });
-        let desk = desk.flatten();
+        let desk = if job.targets.any() {
+            self.clock.frame_when(|layout, profile| {
+                lamps
+                    .iter()
+                    .filter(|lamp| {
+                        allowed(lamp.part, profile.pc) && lamp.on_desk(&job.targets, layout)
+                    })
+                    .map(|lamp| lamp.needs_global(layout, *profile, job.revision))
+                    .max()
+            })
+        } else {
+            self.clock.stop();
+            None
+        };
         let painted = self.paint_from(lamps, &looks, job, desk.as_ref(), now);
         self.looks = looks;
         if let Some(desk) = desk {
@@ -528,9 +617,10 @@ impl Painter {
             lamp.due = lamp.is_due(now);
         }
         let own = lamps.iter().zip(looks);
-        let own = own.filter(|(lamp, _)| lamp.source == Source::Own);
+        let own = own.filter(|(lamp, look)| lamp.needs_own(look, job.revision));
         self.renderer.step(own.map(|(_, look)| &look.lighting));
         let mut error = None;
+        let mut handed_over = false;
         let outputs = lights::outputs::current();
         let rates = rates::current();
         for (lamp, look) in lamps.iter_mut().zip(looks).filter(|(lamp, _)| lamp.due) {
@@ -539,8 +629,29 @@ impl Painter {
                 lamp.stand_by(now);
                 continue;
             }
-            let same = |(revision, seen): &(u64, Look)| *revision == job.revision && seen == look;
-            if lamp.yielded.as_ref().is_some_and(same) {
+            if let Some(selection) = &mut lamp.selection {
+                let profile = desk.filter(|_| lamp.source == Source::Desk).map(|frame| {
+                    Selection::effect(
+                        frame
+                            .for_device(lamp.part, lamp.instance.as_deref())
+                            .profile,
+                    )
+                });
+                let own = (lamp.source == Source::Own).then_some(look);
+                if selection.changed(own, profile) {
+                    if lamp.source != Source::Device {
+                        lamp.output.selected();
+                    }
+                    // Nawet identyczny kolor może być początkiem nowego efektu.
+                    lamp.shown = None;
+                } else if lamp.yielded.is_some() {
+                    continue;
+                }
+            } else if lamp
+                .yielded
+                .as_ref()
+                .is_some_and(|(revision, seen)| *revision == job.revision && seen == look)
+            {
                 continue;
             }
             lamp.yielded = None;
@@ -571,6 +682,7 @@ impl Painter {
                 // Po zapisie pójdzie najnowszy obraz.
                 Ok(Shown::Held) => lamp.stale = true,
                 Err(Error::ChangedMeanwhile) => {
+                    handed_over = true;
                     lamp.yielded = Some((job.revision, look.clone()));
                     lamp.moving = false;
                 }
@@ -579,6 +691,21 @@ impl Painter {
                     self.faults.note(&lamp.key, lamp.part, why);
                     error.get_or_insert(why);
                 }
+            }
+        }
+        if handed_over {
+            // Ostatni klient zwalnia źródło przed długim oczekiwaniem na zmianę.
+            if !lamps
+                .iter()
+                .any(|lamp| lamp.source == Source::Desk && lamp.yielded.is_none())
+            {
+                self.clock.stop();
+            }
+            if !lamps
+                .iter()
+                .any(|lamp| lamp.source == Source::Own && lamp.yielded.is_none())
+            {
+                self.renderer.step(std::iter::empty());
             }
         }
         // Kontrolery jednej marki dzielą wątek i połączenie, więc każdy czeka
@@ -594,7 +721,9 @@ impl Painter {
         let next = lamps.iter().filter_map(|lamp| lamp.next(now)).min();
         Painted {
             until: next.map_or(self.rest(), |at| at.min(self.rest())),
-            on_desk: lamps.iter().any(|lamp| lamp.source == Source::Desk),
+            on_desk: lamps
+                .iter()
+                .any(|lamp| lamp.source == Source::Desk && lamp.yielded.is_none()),
             error,
         }
     }
@@ -699,6 +828,17 @@ pub(super) mod tests {
             },
             revision: 0,
         }
+    }
+
+    #[test]
+    fn empty_roster_drops_the_local_desk_input_before_early_return() {
+        let mut painter = Painter::with(|_| Look::default());
+        painter.renderer.moment.desk = Some(Vec::new());
+        painter.looks.push(Look::default());
+        let result = painter.paint(&mut [], &job(&[]));
+        assert!(painter.renderer.moment.desk.is_none());
+        assert!(painter.looks.is_empty());
+        assert!(!result.on_desk);
     }
 
     /// Malarz z udawanym czasem. Każde malowanie następuje po zmianie zapisu
@@ -962,6 +1102,71 @@ pub(super) mod tests {
         stage.paint(&mut lamps, &[Look::default()], &job(&[]), None);
         assert_eq!(*fake.calls.lock().unwrap(), [Call::Released]);
         assert!(!lamps[0].is_owed());
+    }
+
+    #[test]
+    fn static_output_checks_its_worker_and_only_its_own_selection_resumes_it() {
+        struct Queue(Fake);
+        impl Output for Queue {
+            fn send(&mut self, frame: &Frame) -> Result<(), Error> {
+                self.0.send(frame)
+            }
+            fn track_queue(&mut self, _: &str) -> bool {
+                true
+            }
+            fn selected(&mut self) {
+                *self.0.broken.lock().unwrap() = None;
+            }
+            fn status(&self) -> Result<(), Error> {
+                self.0.answer()
+            }
+        }
+        let f = Fake::default();
+        let mut lamps = [Lamp::new(
+            "test/async".into(),
+            Element::Mouse,
+            Some("a".into()),
+            Shape::line(Element::Mouse, 2),
+            Box::new(Queue(f.clone())),
+            false,
+        )];
+        let mut stage = Stage::new();
+        let mut job = job(&[]);
+        let first = [look(Effect::Solid, Rgb(1, 1, 1))];
+        stage.paint(&mut lamps, &first, &job, None);
+        *f.broken.lock().unwrap() = Some(Error::ChangedMeanwhile);
+        stage.paint(&mut lamps, &first, &job, None);
+        job.revision += 1;
+        stage.paint(&mut lamps, &first, &job, None);
+        assert_eq!(f.calls.lock().unwrap().len(), 1);
+        let second = [look(Effect::Solid, Rgb(1, 2, 3))];
+        assert!(!lamps[0].needs_own(&first[0], job.revision));
+        assert!(lamps[0].needs_own(&second[0], job.revision));
+        stage.paint(&mut lamps, &second, &job, None);
+        assert_eq!(f.calls.lock().unwrap().len(), 2);
+        job.targets.usb = [(Element::Mouse, "a".into())].into();
+        let mut frame = desk(Rgb(4, 5, 6));
+        stage.paint(&mut lamps, &second, &job, Some(&frame));
+        assert_eq!(f.calls.lock().unwrap().len(), 3);
+        *f.broken.lock().unwrap() = Some(Error::ChangedMeanwhile);
+        stage.paint(&mut lamps, &second, &job, Some(&frame));
+        frame.profile.pc = !frame.profile.pc;
+        job.revision += 1;
+        assert!(!lamps[0].needs_global(&frame.layout, frame.profile, job.revision));
+        let changed = SyncProfile {
+            mode: SyncMode::Image,
+            ..frame.profile
+        };
+        assert!(lamps[0].needs_global(&frame.layout, changed, job.revision));
+        stage.paint(&mut lamps, &second, &job, Some(&frame));
+        assert_eq!(f.calls.lock().unwrap().len(), 3);
+        stage.paint(&mut lamps, &second, &job, None);
+        assert_eq!(f.calls.lock().unwrap().len(), 4);
+        *f.broken.lock().unwrap() = Some(Error::Unavailable);
+        assert_eq!(
+            stage.paint(&mut lamps, &second, &job, None).error,
+            Some(Error::Unavailable)
+        );
     }
 
     #[test]

@@ -116,26 +116,49 @@ impl<F, C> Sender<F, C> {
 }
 
 impl<F, C> Receiver<F, C> {
+    /// Odrzuca obraz sprzed utraty kontroli, zachowując polecenia.
+    pub fn discard_frame(&self) {
+        self.0.lock().drop_frame();
+    }
+
     /// Czeka najwyżej `patience`, a bez niej do skutku.
     pub fn take(&self, patience: Option<Duration>) -> Mail<F, C> {
-        let until = patience.map(|patience| Instant::now() + patience);
+        self.take_after(patience, None)
+    }
+
+    /// Do terminu sprzętu nowsze klatki nadal zastępują oczekującą.
+    /// Polecenia z pierwszeństwem oraz zamknięcie nie czekają na termin.
+    pub fn take_after(&self, patience: Option<Duration>, earliest: Option<Instant>) -> Mail<F, C> {
+        let until = patience
+            .map(|patience| (Instant::now() + patience).max(earliest.unwrap_or_else(Instant::now)));
         let mut state = self.0.lock();
         loop {
             if let Some(command) = state.before.pop_front() {
                 return Mail::Command(command);
             }
-            if let Some(frame) = state.lift() {
+            let waiting = earliest.filter(|at| *at > Instant::now());
+            if waiting.is_none()
+                && let Some(frame) = state.lift()
+            {
                 return Mail::Frame(frame);
             }
             if state.closed {
                 return Mail::Closed;
             }
             let changed = &self.0.changed;
-            state = match until {
+            let deadline = if state.frame.is_some() {
+                waiting
+            } else {
+                until
+            };
+            state = match deadline {
                 None => changed.wait(state).unwrap_or_else(PoisonError::into_inner),
-                Some(until) => {
-                    let left = until.saturating_duration_since(Instant::now());
+                Some(deadline) => {
+                    let left = deadline.saturating_duration_since(Instant::now());
                     if left.is_zero() {
+                        if state.frame.is_some() {
+                            continue;
+                        }
                         return Mail::Nothing;
                     }
                     let waited = changed.wait_timeout(state, left);

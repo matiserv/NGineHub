@@ -63,7 +63,8 @@ struct Live {
 #[derive(Clone, Copy, Default)]
 struct Ending {
     finish: Option<Finish>,
-    missing: u64,
+    dropped: u64,
+    lost: Option<u64>,
 }
 
 struct Review {
@@ -73,16 +74,14 @@ struct Review {
     steps: Vec<(Moment, String)>,
     /// Nagranie bez nierozpoznanych danych.
     safe: Arc<Recording>,
-    /// Długość raportu z samymi bezpiecznymi danymi.
+    /// Ostatni pomiar gotowego raportu po filtrze i skrótach.
     length: Option<usize>,
     /// Użytkownik chce je przejrzeć. Do raportu trafią dopiero po zgodzie.
     offered: bool,
-    /// Tyle pakietów jest w raporcie za zgodą.
+    /// Tyle pakietów wybrano.
     added: usize,
-    /// O tyle urósł od nich raport.
-    grown: usize,
+    written: Option<usize>,
     groups: Vec<GroupView>,
-    size: usize,
     page: usize,
     open: Option<(GroupId, usize)>,
 }
@@ -99,9 +98,8 @@ impl Review {
             length: None,
             offered: false,
             added: 0,
-            grown: 0,
+            written: None,
             groups: Vec::new(),
-            size: 0,
             page: 0,
             open: None,
         };
@@ -128,19 +126,15 @@ impl Review {
             self.refresh();
             return None;
         };
-        // Po wydaniu danych nic już nie jest zaznaczone. `Receipt` liczy
-        // jednakowe pakiety raz, a użytkownik widział je wszystkie.
-        let groups = capture.store().groups();
-        self.added = groups.iter().map(|group| group.included).sum();
-        self.grown = capture.store().included_size();
         let (recording, start) = (capture.finish(Some(consent)), capture.start());
+        self.added = recording.receipt.count();
         (self.offered, self.open) = (false, None);
         self.refresh();
         Some(Arc::new(self.with_steps(recording, start)))
     }
 
     fn undo(&mut self) {
-        (self.added, self.grown) = (0, 0);
+        (self.added, self.written) = (0, None);
     }
 
     /// Raport jest zapisany, więc zgoda się skończyła, a dane warunkowe znikają
@@ -150,7 +144,8 @@ impl Review {
             return false;
         }
         self.capture = None;
-        self.grown = 0;
+        self.written = None;
+        self.length = None;
         self.groups.clear();
         (self.offered, self.open) = (false, None);
         true
@@ -159,7 +154,14 @@ impl Review {
     fn refresh(&mut self) {
         let Some(capture) = &self.capture else { return };
         self.groups = capture.store().groups();
-        self.size = capture.store().included_size();
+        self.clamp_pages();
+    }
+
+    fn clamp_pages(&mut self) {
+        self.open = self.open.and_then(|(id, page)| {
+            let group = self.groups.iter().find(|g| g.id == id && g.items > 0)?;
+            Some((id, page.min(pages(group.items) - 1)))
+        });
         self.page = self.page.min(pages(self.groups.len()) - 1);
     }
 
@@ -242,8 +244,11 @@ fn obstacle(state: Availability) -> &'static str {
     }
 }
 
-fn trouble_text(trouble: &Trouble, device: &str) -> String {
+fn trouble_text(trouble: &Trouble, device: &str, command: bool) -> String {
     let text = match trouble {
+        Trouble::Useless(ngine_core::usb_record::Problem::NoDevice(_)) => {
+            t!("diagnostics.live.no_device")
+        }
         Trouble::Useless(problem) => return recording::advice(problem, device),
         Trouble::Unavailable(state) => obstacle(*state),
         Trouble::StillInUse => t!("diagnostics.live.still_in_use"),
@@ -252,6 +257,7 @@ fn trouble_text(trouble: &Trouble, device: &str) -> String {
         Trouble::Another => t!("diagnostics.live.another"),
         Trouble::Refused => t!("diagnostics.live.refused"),
         Trouble::NoAnswer => t!("diagnostics.live.no_answer"),
+        Trouble::NoPrompt if !command => t!("diagnostics.live.no_agent"),
         Trouble::NoPrompt => t!("diagnostics.live.no_prompt"),
         Trouble::Driver => t!("diagnostics.live.driver_busy"),
         Trouble::Stranger => t!("diagnostics.live.stranger"),
@@ -269,8 +275,14 @@ fn ending_texts(ending: Ending) -> Vec<String> {
         _ => None,
     };
     let mut texts: Vec<_> = early.into_iter().map(String::from).collect();
-    if ending.missing > 0 {
-        texts.push(t!("diagnostics.live.missing", ending.missing));
+    if ending.finish.is_some() {
+        match ending.lost {
+            None => texts.push(t!("diagnostics.live.unknown_loss", ending.dropped)),
+            Some(lost) if lost > 0 || ending.dropped > 0 => {
+                texts.push(t!("diagnostics.live.loss", ending.dropped, lost))
+            }
+            _ => {}
+        }
     }
     texts
 }
@@ -288,20 +300,48 @@ fn group_name(group: &GroupView) -> String {
     }
 }
 
+impl Form {
+    fn undo_consent(&mut self) -> Option<Arc<Recording>> {
+        if self.saving {
+            return None;
+        }
+        let Step::Review(review) = &mut self.wizard.step else {
+            return None;
+        };
+        review.undo();
+        review.refresh();
+        Some(review.safe.clone())
+    }
+
+    /// Po zapisaniu raportu. Kolejny zaczyna od samych danych bezpiecznych.
+    pub(super) fn end_consent(&mut self) {
+        if let Step::Review(review) = &mut self.wizard.step
+            && review.end()
+        {
+            self.answers.recording = Some(review.safe.clone());
+            self.lines = None;
+        }
+    }
+}
+
 impl Settings {
     /// Sprawdza system i pokazuje ostrzeżenie. Niczego jeszcze nie uruchamia.
     pub(super) fn ask_to_record(&mut self, cx: &mut Context<Self>) {
         let form = &mut self.diagnostics;
+        if form.saving || form.collecting {
+            return;
+        }
         let chosen = form.facts.as_ref().and_then(|f| f.chosen(&form.answers));
         let Some(unit) = chosen.cloned() else { return };
         form.wizard.enter(Step::Checking);
         let turn = form.wizard.turn;
         cx.spawn(async move |view, cx| {
             let check = async move {
-                let command = usb::advice(usb::find(&unit.key).as_ref());
+                let place = usb::find(&unit.key);
+                let command = usb::advice(place.as_ref());
                 Ready {
-                    state: usb::availability(),
-                    prompt: usb::prompt(),
+                    state: usb::availability_for(place.as_ref()),
+                    prompt: usb::prompt_for(place.as_ref()),
                     command,
                     unit,
                 }
@@ -319,10 +359,10 @@ impl Settings {
 
     fn record(&mut self, cx: &mut Context<Self>) {
         // Nowe nagranie zastępuje poprzednie razem z jego danymi.
-        self.answer(cx, |answers| {
-            answers.recording = None;
-            answers.changes.clear();
-        });
+        if self.diagnostics.saving {
+            return;
+        }
+        self.answer(cx, Answers::detach);
         let wizard = &mut self.diagnostics.wizard;
         let Step::Warning(ready) = std::mem::take(&mut wizard.step) else {
             return;
@@ -418,7 +458,8 @@ impl Settings {
     fn review_live(&mut self, outcome: Outcome, cx: &mut Context<Self>) {
         let ending = Ending {
             finish: Some(outcome.finish),
-            missing: outcome.missing.unwrap_or_default(),
+            dropped: outcome.dropped,
+            lost: outcome.lost,
         };
         self.start_review(outcome.capture, ending, outcome.steps, cx);
     }
@@ -439,31 +480,56 @@ impl Settings {
         let safe = review.safe.clone();
         let step = Step::Review(Box::new(review));
         self.diagnostics.wizard.enter(step);
-        self.answer(cx, |answers| answers.recording = Some(safe));
-        self.measure_report(cx);
+        self.answer(cx, |answers| {
+            answers.recording = Some(safe);
+            answers.attached = answers.device.clone();
+            answers.live = ending.finish.map(|finish| report::Loss {
+                finish,
+                lost: ending.lost,
+                dropped: ending.dropped,
+            });
+        });
         self.watch_wizard(IDLE, cx);
     }
 
     /// Długość raportu poznajemy, składając go, a to potrafi chwilę potrwać.
-    fn measure_report(&self, cx: &mut Context<Self>) {
-        let form = &self.diagnostics;
-        let turn = form.wizard.turn;
-        let Some(facts) = form.facts.clone() else {
+    pub(super) fn measure_report(&mut self, cx: &mut Context<Self>) {
+        let form = &mut self.diagnostics;
+        let Step::Review(review) = &mut form.wizard.step else {
             return;
         };
-        let answers = form.answers.clone();
+        review.length = None;
+        review.written = None;
+        form.revision += 1;
+        let revision = form.revision;
+        let turn = form.wizard.turn;
         cx.spawn(async move |view, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(150))
+                .await;
+            let Ok(Some((facts, answers))) = view.update(cx, |view, _| {
+                let form = &view.diagnostics;
+                let facts = form.facts.as_ref()?;
+                (form.revision == revision
+                    && form.wizard.turn == turn
+                    && form.answers.can_export(facts))
+                .then(|| (facts.clone(), form.answers.clone()))
+            }) else {
+                return;
+            };
             let measure = async move {
                 let report = report::render(&facts, &answers, Scope::File);
-                report.text().len()
+                (report.text().len(), report::included(report.text()))
             };
-            let length = cx.background_spawn(measure).await;
+            let (length, written) = cx.background_spawn(measure).await;
             let _ = view.update(cx, |view, cx| {
                 let wizard = &mut view.diagnostics.wizard;
                 if wizard.turn == turn
+                    && view.diagnostics.revision == revision
                     && let Step::Review(review) = &mut wizard.step
                 {
                     review.length = Some(length);
+                    review.written = Some(written);
                     cx.notify();
                 }
             });
@@ -472,6 +538,9 @@ impl Settings {
     }
 
     fn change_review(&mut self, change: impl FnOnce(&mut Review)) {
+        if self.diagnostics.saving {
+            return;
+        }
         if let Step::Review(review) = &mut self.diagnostics.wizard.step {
             change(review);
             review.refresh();
@@ -491,23 +560,9 @@ impl Settings {
     }
 
     fn remove_unknown(&mut self, cx: &mut Context<Self>) {
-        self.change_review(Review::undo);
-        let safe = self.diagnostics.wizard.safe();
-        self.answer(cx, |answers| answers.recording = safe);
-    }
-
-    /// Po zapisaniu raportu. Kolejny zaczyna od samych danych bezpiecznych.
-    pub(super) fn end_consent(&mut self, cx: &mut Context<Self>) {
-        let Step::Review(review) = &mut self.diagnostics.wizard.step else {
-            return;
-        };
-        if !review.end() {
-            return;
+        if let Some(safe) = self.diagnostics.undo_consent() {
+            self.answer(cx, |answers| answers.recording = Some(safe));
         }
-        let safe = review.safe.clone();
-        self.diagnostics.answers.recording = Some(safe);
-        self.diagnostics.lines = None;
-        cx.notify();
     }
 
     /// Krok, w którym jest kreator. `None`, gdy nie ma czego pokazać.
@@ -529,7 +584,7 @@ impl Settings {
                     Trouble::Unavailable(state) => state.offer(),
                     _ => Offer::Record,
                 };
-                let text = trouble_text(trouble, device);
+                let text = trouble_text(trouble, device, command.is_some());
                 Some(self.obstacle_view(text, command.as_deref(), offer, cx))
             }
             Step::Review(review) => self.review_view(review, cx),
@@ -670,7 +725,7 @@ impl Settings {
         let limits = usb::Limits::default();
         let progress = live.session.progress();
         let status = progress.map(|now| {
-            let missing = now.dropped + now.lost.unwrap_or_default();
+            let missing = now.dropped.saturating_add(now.lost.unwrap_or_default());
             let status = t!(
                 "diagnostics.live.recording",
                 clock(now.elapsed),
@@ -685,11 +740,12 @@ impl Settings {
                 .child(hint(status).text_color(rgb(GOOD)));
             column().gap_1().child(status).children(lost)
         });
+        let full = live.session.step_limit();
         let mark = button_with(
             "report-live-mark",
             Icon::Check,
             t!("diagnostics.live.mark"),
-            !live.next.trim().is_empty(),
+            !full && !live.next.trim().is_empty(),
             cx,
             |view, _| {
                 if let Step::Live(live) = &mut view.diagnostics.wizard.step
@@ -727,6 +783,7 @@ impl Settings {
         // Kroki na końcu, żeby kolejne nie odsuwały przycisków.
         page.children(status)
             .child(hint(t!("diagnostics.live.during")))
+            .children(full.then(|| warning(t!("diagnostics.live.step_limit"))))
             .child(
                 row()
                     .gap_2()
@@ -746,10 +803,20 @@ impl Settings {
     /// Czego brakuje w nagraniu i jak długi będzie raport.
     pub(super) fn review_notes(&self) -> Vec<gpui::Div> {
         let Step::Review(review) = &self.diagnostics.wizard.step else {
-            return Vec::new();
+            let Some(live) = self.diagnostics.answers.live else {
+                return Vec::new();
+            };
+            return ending_texts(Ending {
+                finish: Some(live.finish),
+                lost: live.lost,
+                dropped: live.dropped,
+            })
+            .into_iter()
+            .map(warning)
+            .collect();
         };
         // Samo przeglądanie nie zmienia raportu, więc jego długości też nie.
-        let length = review.length.map(|length| length + review.grown);
+        let length = review.length;
         let length =
             length.map(|length| hint(t!("diagnostics.unknown.length", size(length as u64))));
         let endings = ending_texts(review.ending).into_iter().map(warning);
@@ -771,13 +838,22 @@ impl Settings {
                 "report-unknown-undo",
                 Icon::Undo,
                 t!("diagnostics.unknown.undo"),
-                true,
+                !self.diagnostics.saving,
                 cx,
                 Self::remove_unknown,
             );
             return Some(
                 page.child(
-                    hint(t!("diagnostics.unknown.added", review.added)).text_color(rgb(GOOD)),
+                    hint(match review.written {
+                        Some(written) => t!(
+                            "diagnostics.unknown.result",
+                            review.added,
+                            written,
+                            review.added.saturating_sub(written)
+                        ),
+                        None => t!("diagnostics.unknown.measuring", review.added),
+                    })
+                    .text_color(rgb(GOOD)),
                 )
                 .child(row().child(undo)),
             );
@@ -812,12 +888,7 @@ impl Settings {
             cx,
             Self::add_unknown,
         );
-        let mut pending = String::from(t!("diagnostics.unknown.pending"));
-        if let Some(length) = review.length.filter(|_| review.chosen() > 0) {
-            let length = size((length + review.size) as u64);
-            pending += " ";
-            pending += &t!("diagnostics.unknown.length_after", length);
-        }
+        let pending = String::from(t!("diagnostics.unknown.pending"));
         let page = page
             .child(warning(t!("diagnostics.unknown.warning")))
             .children(groups)
@@ -994,6 +1065,7 @@ mod tests {
         };
         let answers = Answers {
             device: Some(unit.identity()),
+            attached: Some(unit.identity()),
             ..answers.clone()
         };
         let facts = Facts {
@@ -1051,6 +1123,54 @@ mod tests {
     }
 
     #[test]
+    fn pending_save_blocks_undo_and_only_success_spends_the_consent() {
+        let (mut review, unknown, _) = review();
+        review.offer(true);
+        let mut answers = with(review.add().unwrap());
+        let (vid, pid) = review.safe.model;
+        let unit = Unit {
+            usb: Some((vid, pid, 1)),
+            ..Unit::default()
+        };
+        answers.device = Some(unit.identity());
+        answers.attached = answers.device.clone();
+        let mut form = Form {
+            answers,
+            facts: Some(Arc::new(Facts {
+                units: vec![unit],
+                serials: vec![PEOPLE[0].serial.into()],
+                ..Facts::default()
+            })),
+            wizard: Wizard {
+                step: Step::Review(Box::new(review)),
+                turn: 1,
+            },
+            ..Form::default()
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let (epoch, facts, snapshot) = form.begin_save().unwrap();
+        assert!(form.begin_save().is_none() && form.undo_consent().is_none());
+        assert_eq!(form.answers, snapshot);
+        let failed = report::save_to(&facts, &snapshot, || {
+            Err(std::io::ErrorKind::PermissionDenied.into())
+        });
+        assert!(failed.is_err() && form.finish_save(epoch, failed.is_ok()));
+        assert!(form.ready());
+        assert_eq!(shown(&report(&form.answers), &unknown), unknown.len());
+        let (epoch, facts, retry) = form.begin_save().unwrap();
+        assert!(form.undo_consent().is_none());
+        let file = report::save_to(&facts, &retry, || Ok(dir.path().into())).unwrap();
+        assert!(form.finish_save(epoch, true));
+        assert_eq!(
+            shown(&std::fs::read_to_string(file).unwrap(), &unknown),
+            unknown.len()
+        );
+        assert_eq!(shown(&report(&form.answers), &unknown), 0);
+        assert_eq!(shown(&report(&snapshot), &unknown), 0);
+        assert!(matches!(form.wizard.step, Step::Review(ref review) if review.capture.is_none()));
+    }
+
+    #[test]
     fn a_choice_can_be_narrowed_undone_and_forgotten() {
         let (mut review, unknown, _) = review();
         review.offer(true);
@@ -1087,6 +1207,102 @@ mod tests {
     }
 
     #[test]
+    fn expiry_clamps_the_page_inside_the_open_group() {
+        let (mut review, _, _) = review();
+        let id = review.groups[0].id;
+        review.groups[0].items = 21;
+        review.open = Some((id, 1));
+        review.clamp_pages();
+        assert_eq!(review.open, Some((id, 1)));
+        review.groups[0].items = 20;
+        review.clamp_pages();
+        assert_eq!(review.open, Some((id, 0)));
+        review.groups.clear();
+        review.clamp_pages();
+        assert_eq!(review.open, None);
+    }
+
+    #[test]
+    fn selected_packets_are_counted_again_after_listing_and_redaction() {
+        for (total, distinct, expected) in [
+            (200, 200, 200),
+            (201, 201, 200),
+            (250, 250, 200),
+            (20, 2, 20),
+        ] {
+            let mut scene = corpus::scenes(&PEOPLE[0]).remove(0);
+            scene.model = (0x4321, 0x0110);
+            scene.interfaces = vec![corpus::Interface {
+                class: [3, 0, 0],
+                collections: vec![corpus::vendor(0xff13, 0x61, 0, 32)],
+            }];
+            scene.steps = (0..total)
+                .map(|n| corpus::Step {
+                    at: ((n + 1) * 500) as u64 * corpus::MS,
+                    interface: 0,
+                    act: corpus::Act::Write,
+                    data: vec![0, 1, 7, (n % distinct) as u8, 1],
+                })
+                .collect();
+            let file = corpus::pcap(&scene, &PEOPLE[0], Tool::UsbPcap);
+            let wanted = Wanted {
+                model: scene.model,
+                connected: &[],
+                serials: &[],
+            };
+            let capture = usb_record::read(&*file, &wanted).unwrap();
+            let mut review = Review::new(capture, Ending::default(), Vec::new());
+            review.offer(true);
+            let mut answers = with(review.add().unwrap());
+            assert_eq!(review.added, total);
+            let text = report(&answers);
+            assert_eq!(report::included(&text), expected);
+            assert!(text.contains(&format!(
+                "consent: selected {total}, included {expected}, omitted {}",
+                total - expected
+            )));
+            answers.did = "edited description".repeat(20);
+            assert!(report(&answers).len() > text.len());
+        }
+    }
+
+    #[test]
+    fn live_advice_never_suggests_unplugging_or_a_missing_command() {
+        let problem = ngine_core::usb_record::Problem::NoDevice(Vec::new());
+        let live = trouble_text(&Trouble::Useless(problem.clone()), "Mouse", false);
+        assert_eq!(live, t!("diagnostics.live.no_device"));
+        assert_ne!(live, recording::advice(&problem, "Mouse"));
+        assert_eq!(
+            trouble_text(&Trouble::NoPrompt, "Mouse", false),
+            t!("diagnostics.live.no_agent")
+        );
+        assert_eq!(
+            trouble_text(&Trouble::NoPrompt, "Mouse", true),
+            t!("diagnostics.live.no_prompt")
+        );
+        assert!(obstacle(Availability::NotPermitted).contains("sudo chown root /dev/usbmonN"));
+    }
+
+    #[test]
+    fn leaving_the_tab_discards_the_choice_and_cancels_the_wizard_turn() {
+        let (mut review, unknown, _) = review();
+        review.offer(true);
+        let mut form = Form {
+            answers: with(review.add().unwrap()),
+            wizard: Wizard {
+                step: Step::Review(Box::new(review)),
+                turn: 7,
+            },
+            ..Form::default()
+        };
+        assert!(shown(&report(&form.answers), &unknown) > 0);
+        form.leave();
+        assert_eq!(shown(&report(&form.answers), &unknown), 0);
+        assert_eq!(form.wizard.turn, 8);
+        assert!(matches!(form.wizard.step, Step::Closed));
+    }
+
+    #[test]
     fn every_obstacle_has_its_own_advice() {
         let troubles = [
             Trouble::StillInUse,
@@ -1105,7 +1321,7 @@ mod tests {
             Trouble::Unavailable(Availability::NotPermitted),
             Trouble::Unavailable(Availability::Untrusted),
         ];
-        let texts = troubles.map(|trouble| trouble_text(&trouble, "Mouse"));
+        let texts = troubles.map(|trouble| trouble_text(&trouble, "Mouse", false));
         for (n, text) in texts.iter().enumerate() {
             assert!(!text.contains("{}") && !texts[..n].contains(text), "{text}");
         }
@@ -1115,7 +1331,12 @@ mod tests {
     fn an_early_end_and_lost_packets_are_shown() {
         let ending = |finish, missing| {
             let finish = Some(finish);
-            ending_texts(Ending { finish, missing }).len()
+            ending_texts(Ending {
+                finish,
+                dropped: missing,
+                lost: Some(0),
+            })
+            .len()
         };
         assert_eq!(ending(Finish::Stopped, 0), 0);
         assert_eq!(ending(Finish::Stopped, 3), 1);

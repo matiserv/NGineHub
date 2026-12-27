@@ -106,6 +106,16 @@ impl Light {
 }
 
 impl Config {
+    pub fn conflict(&self, light: &Light) -> bool {
+        let Kind::E131(candidate) = &light.kind else {
+            return false;
+        };
+        self.lights.iter().any(|other| {
+            other.id != light.id
+                && matches!(&other.kind,Kind::E131(existing) if existing.overlaps(candidate))
+        })
+    }
+
     pub fn light(&self, id: &str) -> Option<&Light> {
         self.lights.iter().find(|light| light.id == id)
     }
@@ -307,6 +317,38 @@ pub mod tests {
             assert!(read(&path).is_err());
             assert!(change_in(&path, |saved| saved.lights.clear()).is_err());
             assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+        }
+    }
+
+    #[test]
+    fn independent_outputs_cannot_share_even_one_universe() {
+        let light = |setup: e131::Setup| Light {
+            id: setup.id(),
+            name: "strip".into(),
+            kind: Kind::E131(setup),
+        };
+        for address in [None, e131::tests::setup().address] {
+            let mut config = Config::default();
+            let first = e131::Setup {
+                address,
+                leds: 171,
+                ..e131::tests::setup()
+            };
+            config.add(light(first.clone()));
+            assert!(!config.conflict(&light(first.clone())));
+            for (universe, channel, conflict) in [(1, 510, true), (2, 7, true), (3, 1, false)] {
+                let next = e131::Setup {
+                    universe,
+                    channel,
+                    leds: 2,
+                    ..first.clone()
+                };
+                assert_eq!(config.conflict(&light(next.clone())), conflict);
+                assert!(!config.conflict(&light(e131::Setup {
+                    address: Some("127.0.0.2".parse().unwrap()),
+                    ..next
+                })));
+            }
         }
     }
 

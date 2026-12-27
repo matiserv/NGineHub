@@ -1,6 +1,7 @@
 //! Klawiatury Apex: kolory klawiszy i ekran 128×40.
 
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use super::queue::{self, Receiver, Sender, channel};
+use std::sync::mpsc::RecvTimeoutError;
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -26,6 +27,18 @@ pub enum Command {
     Quit,
 }
 
+impl queue::Command for Command {
+    fn supersedes(&self, old: &Self) -> bool {
+        matches!(
+            (self, old),
+            (
+                Self::Colors(..) | Self::Release | Self::Quit,
+                Self::Colors(..)
+            ) | (Self::Screen(_) | Self::Quit, Self::Screen(_))
+        )
+    }
+}
+
 pub fn spawn(present: impl Fn(Present) + Send + 'static) -> (Sender<Command>, JoinHandle<()>) {
     let (tx, rx) = channel();
     let thread = thread::spawn(move || {
@@ -40,7 +53,7 @@ pub fn spawn(present: impl Fn(Present) + Send + 'static) -> (Sender<Command>, Jo
                 present(None);
             }
             match rx.recv_timeout(RETRY) {
-                Ok(Command::Quit) => return,
+                Ok(Command::Quit) | Err(RecvTimeoutError::Disconnected) => return,
                 Ok(Command::Ask(question)) => question.answer_alone(),
                 _ => {}
             }
@@ -83,36 +96,57 @@ fn serve(opened: &Opened, model: &Model, commands: &Receiver<Command>) -> HidRes
                             break;
                         }
                     }
-                } else {
-                    device.get_device_info()?;
                 }
+                opened.check(model.pid)?;
                 continue;
             }
             Err(_) => Command::Quit,
         };
-        // Zaległe klatki pomijamy, liczy się ostatnia każdego rodzaju.
-        let (mut colors, mut screen, mut release, mut quit) = (None, None, false, false);
-        let mut questions = Vec::new();
-        for command in std::iter::once(first).chain(commands.try_iter()) {
-            match command {
-                Command::Colors(pid, c) if pid == model.pid => (colors, release) = (Some(c), false),
-                Command::Colors(..) => {}
-                Command::Release => (colors, release) = (None, true),
-                Command::Screen(s) => screen = Some(s),
-                Command::Ask(question) => questions.push(question),
-                Command::Quit => quit = true,
+        // Kolejka odrzuciła już poprzednią klatkę. Polecenia panelu i oddanie
+        // świateł wykonujemy w kolejności nadejścia.
+        let quit = matches!(first, Command::Quit);
+        let next = match first {
+            Command::Colors(pid, colors) if pid == model.pid => {
+                shown.send(colors, |frame, before| {
+                    if before.is_none() {
+                        line.send_all(&model.begin(codes))?;
+                    }
+                    line.send_colors(&model.colors(frame, codes))
+                })?;
+                repainted = true;
+                None
             }
-        }
-        if let Some(colors) = colors {
-            if shown.frame.is_none() {
-                line.send_all(&model.begin(codes))?;
+            Command::Colors(..) => None,
+            Command::Screen(screen) => Some(screen),
+            Command::Release | Command::Quit => {
+                if shown.clear()
+                    && let Some(packet) = model.release(codes)
+                {
+                    line.send(&packet)?;
+                    repainted = false;
+                }
+                quit.then_some(None)
             }
-            shown.send(colors, |frame, _| {
-                line.send_all(&model.colors(frame, codes))
-            })?;
-            repainted = true;
-        }
-        let next = if quit { Some(None) } else { screen };
+            Command::Ask(question) if question.is_for(opened.instance.as_deref()) => {
+                let repaint = repainted && question.writes();
+                let packets = repaint.then(|| {
+                    let still = question.still.map(|rgb| shown.order().base.color(rgb));
+                    resting(model, codes, still)
+                });
+                question.answer_resting(&mut line, packets);
+                if repaint {
+                    shown.replay(|colors| {
+                        line.send_all(&model.begin(codes))?;
+                        line.send_colors(&model.colors(colors, codes))
+                    })?;
+                }
+                None
+            }
+            Command::Ask(question) => {
+                question.answer_alone();
+                None
+            }
+        };
         if let Some(bitmap) = next.and_then(|image| screen_update(&mut drawing, image)) {
             let returned = model.release_screen().filter(|_| !drawing);
             match returned {
@@ -121,27 +155,6 @@ fn serve(opened: &Opened, model: &Model, commands: &Receiver<Command>) -> HidRes
                     let _frame = ngine_core::trace::streaming();
                     line.send_all(&model.screen(|x, y| bitmap.get(x, y)))?;
                 }
-            }
-        }
-        if (release || quit) && shown.clear() {
-            line.send_all(&model.release(codes).into_iter().collect::<Vec<_>>())?;
-        }
-        for question in questions {
-            if !question.is_for(opened.instance.as_deref()) {
-                question.answer_alone();
-                continue;
-            }
-            // Zapis utrwala także światła, więc animacja musi na chwilę zejść.
-            let repaint = repainted && question.writes();
-            if repaint {
-                // Zerwane połączenie wykryje samo pytanie i odpowie panelowi.
-                let still = question.still.map(|rgb| shown.order().base.color(rgb));
-                let _ = line.send_all(&resting(model, codes, still));
-            }
-            question.answer(&mut line);
-            if let Some(colors) = shown.frame.as_ref().filter(|_| repaint) {
-                line.send_all(&model.begin(codes))?;
-                line.send_all(&model.colors(colors, codes))?;
             }
         }
         if quit {

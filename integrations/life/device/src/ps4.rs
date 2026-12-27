@@ -26,6 +26,7 @@ const INTERFACE: GUID = GUID::from_u128(0x2a39a05f_823b_4c2e_bcd6_e80cd927b6ef);
 /// Kierownica czekająca na przełączenie.
 pub struct Waiting {
     path: String,
+    instance: String,
     /// Komenda, która włącza tryb natywny.
     command: [u8; 5],
 }
@@ -35,7 +36,12 @@ pub fn find() -> Option<Waiting> {
     interface::paths(&INTERFACE).into_iter().find_map(|path| {
         let (model, mode) = Model::of(product(&path)?)?;
         let (_, command) = model.ps4.filter(|_| mode == Mode::Ps4)?;
-        (!lent::is_path_leaving(&path)).then_some(Waiting { path, command })
+        let instance = usb_instance_for_hid(&path)?;
+        (!lent::is_leaving(&instance)).then_some(Waiting {
+            path,
+            instance,
+            command,
+        })
     })
 }
 
@@ -53,9 +59,15 @@ pub(crate) fn product(path: &str) -> Option<u16> {
 pub fn switch(wheel: &Waiting) -> Result<()> {
     // WinUSB omija wspólną warstwę HID, więc sami pytamy, czy kierownicy nie
     // nagrywa teraz inny program.
-    let instance = usb_instance_for_hid(&wheel.path);
-    let _busy = instance.map(|id| lent::enter(&id)).transpose()?;
+    let _busy = permit(
+        &wheel.instance,
+        usb_instance_for_hid(&wheel.path).as_deref(),
+    )?;
     let usb = Usb::open(&wheel.path)?;
+    anyhow::ensure!(
+        usb_instance_for_hid(&wheel.path).as_ref() == Some(&wheel.instance),
+        ngine_core::t!("life.error.ps4_open")
+    );
     let pipe = usb.output()?;
     let timeout = 1000u32;
     let mut sent = 0;
@@ -72,6 +84,24 @@ pub fn switch(wheel: &Waiting) -> Result<()> {
         WinUsb_WritePipe(usb.handle, pipe, &wheel.command, Some(&mut sent), None)
             .context(ngine_core::t!("life.error.ps4_rejected"))
     }
+}
+
+fn permit(expected: &str, found: Option<&str>) -> Result<lent::Busy> {
+    anyhow::ensure!(
+        found == Some(expected),
+        ngine_core::t!("life.error.ps4_open")
+    );
+    lent::enter(expected)?.context(ngine_core::t!("life.error.ps4_open"))
+}
+
+#[test]
+fn winusb_requires_a_matching_and_available_usb_device() {
+    let key = format!("{:032x}", std::process::id());
+    assert!(permit(&key, None).is_err());
+    assert!(permit(&key, Some("another")).is_err());
+    assert!(permit(&key, Some(&key)).is_ok());
+    let _lent = lent::lend(&key).unwrap();
+    assert!(permit(&key, Some(&key)).is_err());
 }
 
 struct Usb {

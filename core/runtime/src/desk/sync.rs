@@ -803,24 +803,65 @@ impl SyncClock {
     }
 
     pub fn frame_if(&mut self, accepts: impl FnOnce(&Layout) -> bool) -> Option<SyncFrame> {
+        self.frame_when(|layout, _| accepts(layout).then(|| layout.global_visible()))
+    }
+
+    /// Bez urządzeń zwróć None. Gdy wszystkie wyjścia korzystają z efektów
+    /// grup, Some(false) pomija pobieranie obrazu z profilu globalnego.
+    pub fn frame_when(
+        &mut self,
+        consumers: impl FnOnce(&Layout, &SyncProfile) -> Option<bool>,
+    ) -> Option<SyncFrame> {
         let profile = self.profile.current();
-        if !profile.enabled || !accepts(self.layout.current()) {
-            self.input = None;
-            self.media = Default::default();
-            self.script = Default::default();
-            self.audio = AudioEnvelope::default();
-            self.layer_audio.clear();
-            self.spare = None;
+        let global = profile
+            .enabled
+            .then(|| consumers(self.layout.current(), &profile))
+            .flatten();
+        let Some(global) = global else {
+            self.stop();
             return None;
-        }
-        Some(self.frame_for(profile))
+        };
+        let layout = self.layout.current().clone();
+        Some(self.render(profile, layout, global))
     }
 
     /// Dla integracji, która już zna profil i steruje kilkoma urządzeniami.
     pub fn frame_for(&mut self, profile: SyncProfile) -> SyncFrame {
-        let now = script::Input::moment(&profile, uptime());
         let layout = self.layout.current().clone();
-        let reactive = std::iter::once(&profile)
+        let global = profile.mode != SyncMode::Image || layout.global_visible();
+        self.render(profile, layout, global)
+    }
+
+    pub fn frame_for_device(
+        &mut self,
+        profile: SyncProfile,
+        element: Element,
+        id: Option<&str>,
+    ) -> Option<SyncFrame> {
+        let layout = self.layout.current().clone();
+        if !layout.includes(element, id) {
+            self.stop();
+            return None;
+        }
+        let global = layout.uses_global(element, id);
+        Some(self.render(profile, layout, global))
+    }
+
+    /// Ostatni klient odchodzi również wtedy, gdy kolejna klatka nie powstanie.
+    pub fn stop(&mut self) {
+        self.input = None;
+        self.media = Default::default();
+        self.script = Default::default();
+        self.audio = AudioEnvelope::default();
+        self.layer_audio.clear();
+        self.spare = None;
+    }
+
+    fn render(&mut self, profile: SyncProfile, layout: Layout, global: bool) -> SyncFrame {
+        let now = script::Input::moment(&profile, uptime());
+        let reactive = global
+            .then_some(&profile)
+            .into_iter()
             .chain(layout.effects())
             .any(|p| p.mode.reactive() && p.brightness > 0.);
         let mut frame = self
@@ -839,11 +880,20 @@ impl SyncClock {
             .audio()
             .then(|| crate::audio::peak().unwrap_or_default());
         self.apply_audio(&mut frame, now, peak);
-        frame.image = self.media.frame(&profile, now);
+        if global {
+            frame.image = self.media.frame(&profile, now);
+        } else {
+            self.media = Default::default();
+            self.script = Default::default();
+        }
         if frame.game() {
             frame = frame.with_game_level(game::current().level());
         }
-        self.script.frame(frame, now)
+        if global {
+            self.script.frame(frame, now)
+        } else {
+            frame
+        }
     }
 
     /// Oddana klatka udostępnia swoje bufory następnej. Bez tego zegar działa
@@ -933,6 +983,35 @@ mod tests {
         assert_eq!(frame.audio, 0.);
         clock.apply_audio(&mut frame, 300, Some(0.));
         assert!(frame.for_group(1).unwrap().audio < frame.for_group(2).unwrap().audio);
+    }
+
+    #[test]
+    fn group_overrides_release_the_global_image_feed() {
+        let mut layout = Layout::default();
+        let mut clock = SyncClock::default();
+        let mut master = profile(SyncMode::Image);
+        master.screen = true;
+        layout.assign_effect(Element::Mouse.into(), 4, profile(SyncMode::Rainbow));
+        let grouped = layout.uses_global(Element::Mouse, None);
+        assert!(!grouped);
+        clock.media.queries = Some(0);
+        let frame = clock.render(master, layout.clone(), grouped);
+        assert_ne!(
+            frame.for_device(Element::Mouse, None).profile.mode,
+            master.mode
+        );
+        assert_eq!(clock.media.queries, None);
+        clock.recycle(frame);
+        let visible = layout.uses_global(Element::Keyboard, None);
+        assert!(visible);
+        clock.media.queries = Some(0);
+        let frame = clock.render(master, layout.clone(), visible);
+        assert_eq!(clock.media.queries, Some(1));
+        clock.recycle(frame);
+        clock.render(master, layout, grouped);
+        assert_eq!(clock.media.queries, None);
+        clock.stop();
+        assert!(clock.spare.is_none() && clock.input.is_none());
     }
 
     #[test]

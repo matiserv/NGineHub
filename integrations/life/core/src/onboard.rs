@@ -125,6 +125,9 @@ pub enum Lock {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Onboard {
     pub profiles: Vec<Stored>,
+    /// Fizyczne sektory w kolejności spisu, także dla wyłączonych profili.
+    #[serde(default)]
+    pub sectors: Vec<u16>,
     /// Miejsce działającego profilu na liście.
     #[serde(default)]
     pub active: u8,
@@ -145,7 +148,30 @@ pub struct Onboard {
     pub cable: bool,
 }
 
+/// Adres zapamiętany przy edycji. Sektor i aktywny profil mogą się
+/// zmienić między odczytem w panelu a odebraniem polecenia przez silnik.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProfileTarget {
+    pub number: u8,
+    pub sector: u16,
+    pub active: u16,
+}
+
 impl Onboard {
+    pub fn target(&self, number: u8) -> Option<ProfileTarget> {
+        self.profiles.get(usize::from(number))?;
+        Some(ProfileTarget {
+            number,
+            sector: *self.sectors.get(usize::from(number))?,
+            active: self.current_sector()?,
+        })
+    }
+
+    pub fn current_sector(&self) -> Option<u16> {
+        self.current()?;
+        self.sectors.get(usize::from(self.active)).copied()
+    }
+
     pub fn current(&self) -> Option<&Stored> {
         self.profiles.get(usize::from(self.active))
     }

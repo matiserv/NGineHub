@@ -29,6 +29,9 @@ impl Memory {
             active: profiles.active,
             count: profiles.highest(),
         });
+        if self.model.bank == super::profiles::Bank::ActiveKeyboardProfile {
+            settings.physical_profile = Some(self.bank.into());
+        }
         settings = self.describe_sensitivity(settings);
         if let (Some(polling), Some(hertz)) = (self.model.polling, self.polling_hertz) {
             let options = polling_options(polling.rates());

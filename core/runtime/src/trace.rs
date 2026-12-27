@@ -25,7 +25,7 @@ pub mod replay;
 pub(crate) use crash::tolerating;
 pub use crash::{Crash, crashes, log_panics};
 pub use privacy::scrub;
-pub(crate) use privacy::{known, lookalikes, merged, names, spellings};
+pub(crate) use privacy::{known, lookalikes, merged, names, replace_word, spellings};
 
 use crate::privacy::{Channel, Judge, Quiet, Reason, Report, Spot};
 
@@ -143,12 +143,16 @@ pub struct Stats {
     pub slowest_frame: u32,
     /// Czas, w którym klatki szły jedna za drugą, bez postojów.
     pub frames_span: u64,
+    /// Tylko odstępy zaliczone do frames_span, bez pierwszej klatki po pauzie.
+    #[serde(default)]
+    pub frame_gaps: u64,
 }
 
 impl Stats {
     /// Klatki na sekundę w czasie animacji.
     pub fn rate(&self) -> Option<f64> {
-        (self.frames_span > 0).then(|| self.frames as f64 * 1e6 / self.frames_span as f64)
+        (self.frames_span > 0 && self.frame_gaps > 0)
+            .then(|| self.frame_gaps as f64 * 1e6 / self.frames_span as f64)
     }
 }
 
@@ -452,8 +456,9 @@ impl Entry {
                 self.frame_took = 0;
                 stats.frames += 1;
                 let gap = end.saturating_sub(self.frame_at);
-                if gap < STILL {
+                if stats.frames > 1 && gap < STILL {
                     stats.frames_span += gap;
+                    stats.frame_gaps += 1;
                 }
                 self.frame_at = end;
             }
@@ -596,17 +601,31 @@ impl Recorder {
     }
 }
 
+impl Recorder {
+    fn clear(&mut self) {
+        self.events.clear();
+        for device in &mut self.devices {
+            device.judge.clear_history();
+        }
+        for entry in &mut self.links {
+            entry.frame = 0;
+            entry.frame_at = 0;
+            entry.frame_took = 0;
+            entry.asked = None;
+            entry.is_in_doubt = false;
+            entry.reactive.clear();
+            let place = std::mem::take(&mut entry.link.place);
+            entry.link = Link {
+                place,
+                ..Link::default()
+            };
+        }
+    }
+}
+
 /// Zapomina zdarzenia i rozmowy. Otwarte uchwyty zapisują dalej.
 pub fn clear() {
-    let mut recorder = recorder();
-    recorder.events.clear();
-    for entry in &mut recorder.links {
-        let place = std::mem::take(&mut entry.link.place);
-        entry.link = Link {
-            place,
-            ..Link::default()
-        };
-    }
+    recorder().clear();
 }
 
 fn pipe(program: &str) -> String {
@@ -624,8 +643,15 @@ pub fn serve(program: &'static str) {
     let _ = std::thread::Builder::new()
         .name("trace".into())
         .spawn(move || {
-            while let Ok((mut sender, _receiver)) = server.accept() {
-                let _ = sender.send(&snapshot(program));
+            while let Ok((sender, _receiver)) = server.accept() {
+                let end = Instant::now() + PATIENCE;
+                // Rozłączenie lub bezczynność klienta kończy tylko tę odpowiedź.
+                if let Err(error) = snapshot(program).reply(sender, end) {
+                    self::error(
+                        "IPC",
+                        format_args!("Snapshot transfer failed ({})", error.kind()),
+                    );
+                }
             }
         });
 }
@@ -633,20 +659,113 @@ pub fn serve(program: &'static str) {
 /// Dziennik innego działającego programu. `NotFound`, gdy nie działa,
 /// i `TimedOut`, gdy nie odpowiada.
 pub fn ask(program: &str) -> io::Result<Snapshot> {
-    const PATIENCE: Duration = Duration::from_secs(3);
-    let name = pipe(program);
-    let (tell, answer) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let result = crate::ipc::connect_to(&name)
-            .map_err(|_| io::ErrorKind::NotFound.into())
-            .and_then(|(_sender, mut receiver)| receiver.recv::<Snapshot>());
-        let _ = tell.send(result);
-    });
-    match answer.recv_timeout(PATIENCE) {
-        Ok(result) => result?.ok_or_else(|| io::ErrorKind::UnexpectedEof.into()),
-        Err(_) => Err(io::ErrorKind::TimedOut.into()),
+    crate::ipc::request_until(&pipe(program), Instant::now() + PATIENCE)
+}
+
+const PATIENCE: Duration = Duration::from_secs(3);
+
+impl Snapshot {
+    fn reply(mut self, sender: crate::ipc::Sender, end: Instant) -> io::Result<()> {
+        let mut omitted = 0;
+        loop {
+            if Instant::now() >= end {
+                return Err(io::ErrorKind::TimedOut.into());
+            }
+            match crate::ipc::encode(&self) {
+                Ok(line) => return sender.reply_until(&line, end),
+                Err(e) if e.kind() == io::ErrorKind::InvalidData => {}
+                Err(e) => return Err(e),
+            }
+            // Zostaw ostatnie operacje każdego kanału i pełne liczniki.
+            // Limit dotyczy kopii wysyłanej przez IPC, nie samego dziennika.
+            let before = omitted;
+            for link in &mut self.links {
+                for queue in [&mut link.talk, &mut link.stream] {
+                    let remove = queue.len() / 2;
+                    omitted += remove;
+                    queue.drain(..remove);
+                }
+            }
+            if omitted == before {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            if before != 0 {
+                self.events.pop_back();
+            }
+            self.events.push_back(Event {
+                at: now(),
+                area: "IPC".into(),
+                text: format!("Snapshot size limit. Omitted {omitted} older HID entries."),
+                is_error: false,
+                repeats: 1,
+            });
+        }
     }
 }
 
 #[cfg(test)]
 pub(crate) mod tests;
+
+#[test]
+fn a_large_snapshot_crosses_processes_with_a_loss_count() {
+    const CHILD: &str = "NGINE_TEST_TRACE_LARGE";
+    if let Ok(name) = std::env::var(CHILD) {
+        let snapshot: Snapshot =
+            crate::ipc::request_until(&name, Instant::now() + Duration::from_secs(12)).unwrap();
+        assert_eq!(snapshot.links.len(), 48);
+        let mut removed = 0;
+        for link in &snapshot.links {
+            assert_eq!(link.talk.back().unwrap().at, 399);
+            assert_eq!(link.stream.back().unwrap().at, 23);
+            removed += 424 - link.talk.len() - link.stream.len();
+        }
+        assert!(removed > 0);
+        assert!(
+            snapshot
+                .events
+                .back()
+                .unwrap()
+                .text
+                .contains(&format!(" {removed} older"))
+        );
+        return;
+    }
+    let op = |at| Op {
+        at,
+        took: 42,
+        kind: Kind::Write,
+        data: vec![1; 60],
+        masked: vec![],
+        length: 60,
+        hidden: 0,
+        reason: None,
+        outcome: Outcome::Done,
+        repeats: 1,
+    };
+    let link = Link {
+        talk: (0..400).map(op).collect(),
+        stream: (0..24).map(op).collect(),
+        ..Default::default()
+    };
+    let snapshot = Snapshot {
+        links: vec![link; 48],
+        ..Default::default()
+    };
+    assert!(serde_json::to_vec(&snapshot).unwrap().len() > crate::ipc::MAX_LINE);
+    let name = format!("ngine-large-{}", std::process::id());
+    let server = crate::ipc::Server::bind_to(&name).unwrap();
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "trace::a_large_snapshot_crosses_processes_with_a_loss_count",
+        ])
+        .env(CHILD, &name)
+        .spawn()
+        .unwrap();
+    let (sender, _receiver) = server
+        .accept_until(Instant::now() + Duration::from_secs(8))
+        .unwrap();
+    let reply = snapshot.reply(sender, Instant::now() + Duration::from_secs(10));
+    assert!(child.wait().unwrap().success());
+    reply.unwrap();
+}

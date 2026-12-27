@@ -1,6 +1,7 @@
 //! Powrót do ustawień sprzed zapisu. Punkty przywracania trzyma `History`.
 
-use std::sync::Arc;
+use std::rc::Rc;
+use std::sync::{Arc, Weak};
 
 use ngine_core::{
     device::{
@@ -10,19 +11,153 @@ use ngine_core::{
     t,
 };
 
-use super::Task;
+use super::{Device, Draft, Task};
 
-/// Zanim cokolwiek zostanie wysłane, na dysku jest już stan sprzed zapisu.
-fn start(history: Option<&History>, before: &Settings, attempt: Option<&Unfinished>) {
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Operation {
+    Save,
+    Reset,
+}
+
+/// Tylko dla konkretnego nieudanego zapisu. Nie trafia do historii ani do
+/// stanu strony odtwarzanego po ponownym podłączeniu.
+pub(super) struct HistoryWarning {
+    pub operation: Operation,
+    instance: String,
+    connection: Weak<dyn Connection>,
+    before: Rc<Settings>,
+    edited: Settings,
+    attempt: Option<Rescue>,
+}
+
+impl HistoryWarning {
+    pub fn capture(
+        task: &Task,
+        device: &Device,
+        draft: Option<&Draft>,
+        attempt: Option<Rescue>,
+    ) -> Option<Rc<Self>> {
+        let operation = match task {
+            Task::Save(_) => Operation::Save,
+            Task::Reset => Operation::Reset,
+            // Cofanie wymaga zgodności z aktualnym znacznikiem w pliku.
+            _ => return None,
+        };
+        let draft = draft?;
+        if draft.stored.identity == ngine_core::device::Identity::Unknown
+            || device.instance.trim().is_empty()
+        {
+            return None;
+        }
+        Some(Rc::new(Self {
+            operation,
+            instance: device.instance.clone(),
+            connection: Arc::downgrade(device.connection.as_ref()?),
+            before: draft.stored.clone(),
+            edited: draft.edited.clone(),
+            attempt,
+        }))
+    }
+
+    pub fn applies(&self, device: &Device, draft: Option<&Draft>) -> bool {
+        self.instance == device.instance
+            && device
+                .connection
+                .as_ref()
+                .is_some_and(|connection| self.connection.ptr_eq(&Arc::downgrade(connection)))
+            && draft.is_some_and(|draft| {
+                Rc::ptr_eq(&self.before, &draft.stored) && self.edited == draft.edited
+            })
+    }
+
+    /// Stary przycisk nie może zatwierdzić nowego ostrzeżenia, nawet po
+    /// ponownej próbie zapisu tych samych wartości.
+    pub fn decide(
+        slot: &mut Option<Rc<Self>>,
+        shown: &Rc<Self>,
+        device: &Device,
+        draft: Option<&Draft>,
+        proceed: bool,
+    ) -> Option<Approved> {
+        if !slot
+            .as_ref()
+            .is_some_and(|pending| Rc::ptr_eq(pending, shown))
+        {
+            return None;
+        }
+        let warning = slot.take()?;
+        if !proceed || !warning.applies(device, draft) {
+            return None;
+        }
+        Some(Approved {
+            operation: warning.operation,
+            before: (*warning.before).clone(),
+            edited: warning.edited.clone(),
+            attempt: warning.attempt.clone(),
+        })
+    }
+}
+
+/// Zgoda zużywa się przy jednej próbie, również gdy odczyt się nie powiedzie.
+pub(super) struct Approved {
+    operation: Operation,
+    before: Settings,
+    edited: Settings,
+    pub attempt: Option<Rescue>,
+}
+
+impl Approved {
+    pub fn task(&self) -> Task {
+        match self.operation {
+            Operation::Save => Task::Save(super::changes(&self.before, &self.edited)),
+            Operation::Reset => Task::Reset,
+        }
+    }
+
+    pub fn run(
+        self,
+        connection: &dyn Connection,
+        history: Option<&History>,
+    ) -> Result<Settings, Error> {
+        // Podczas namysłu mógł zmienić się model, bank albo zawartość.
+        let mut current = connection.read()?;
+        current.battery_percent = self.before.battery_percent;
+        current.charging = self.before.charging;
+        if current != self.before {
+            return Err(Error::ChangedMeanwhile);
+        }
+        let attempt = self.attempt.as_ref().map(|rescue| &*rescue.save);
+        // Jeśli zapis historii znów działa, wykonujemy go mimo zgody.
+        if start(history, &self.before, attempt).is_err() {
+            ngine_core::trace::note("device", "one confirmed operation without a restore point");
+        }
+        match self.operation {
+            Operation::Save => connection.write(&self.before, &self.edited),
+            Operation::Reset => connection.restore_factory(),
+        }
+    }
+}
+
+/// Domyślnie brak trwałej kopii zatrzymuje zapis przed wysłaniem polecenia.
+fn start(
+    history: Option<&History>,
+    before: &Settings,
+    attempt: Option<&Unfinished>,
+) -> Result<(), Error> {
     let Some(history) = history else {
-        return;
+        return Ok(());
     };
     if attempt.is_none_or(|attempt| attempt.point.missing_in(before) > 0) {
-        history.remember(before);
+        history
+            .remember(before)
+            .map_err(|_| Error::HistoryUnavailable)?;
     }
     if let Some(attempt) = attempt {
-        history.begin(attempt);
+        history
+            .begin(attempt)
+            .map_err(|_| Error::HistoryUnavailable)?;
     }
+    Ok(())
 }
 
 pub(super) fn save(
@@ -32,8 +167,8 @@ pub(super) fn save(
     after: &Settings,
     attempt: Option<&Unfinished>,
 ) -> Result<Settings, Error> {
-    if !after.changed_from(before).is_empty() {
-        start(history, before, attempt);
+    if before.unsaved || !after.changed_from(before).is_empty() {
+        start(history, before, attempt)?;
     }
     connection.write(before, after)
 }
@@ -44,7 +179,7 @@ pub(super) fn reset(
     before: &Settings,
     attempt: Option<&Unfinished>,
 ) -> Result<Settings, Error> {
-    start(history, before, attempt);
+    start(history, before, attempt)?;
     connection.restore_factory()
 }
 
@@ -60,11 +195,19 @@ pub(super) fn bring_back(
         return Err(Error::ChangedMeanwhile);
     }
     let from = save.possible(&now, connection);
-    let wanted = save.point.apply(&from, connection);
+    let wanted = save.restore(&from, connection);
+    if save.missing_in(&wanted) != 0 {
+        return Err(Error::ChangedMeanwhile);
+    }
     if wanted.changed_from(&from).is_empty() {
         return Ok(now);
     }
-    start(history, &now, Some(save));
+    if let Some(history) = history {
+        history.check(save).map_err(|_| Error::HistoryUnavailable)?;
+        history
+            .remember(&now)
+            .map_err(|_| Error::HistoryUnavailable)?;
+    }
     connection.write(&from, &wanted)
 }
 
@@ -169,24 +312,32 @@ impl Talk {
     ) -> Result<Settings, Error> {
         let history = self.history.as_ref();
         let reads = matches!(self.task, Task::Read | Task::Profile(_));
-        if reads && self.rescue.is_none() {
-            // Program mógł zostać zamknięty w trakcie zapisu.
-            let found = history.and_then(History::unfinished);
-            self.rescue = found.map(|save| Rescue {
-                save: Arc::new(save),
-                sure: false,
-            });
-        }
-        let had_none = reads && self.rescue.is_none();
         let result = request(connection);
-        if had_none {
-            return result;
-        }
         let outcome = result.as_ref().map_err(|error| *error);
-        self.rescue = self.left(outcome);
-        if let Some(history) = history {
-            history.settle(self.rescue.as_ref().map(|rescue| &*rescue.save));
+        if reads && let (Some(history), Ok(now)) = (history, outcome) {
+            // Po zmianie profilu może czekać na niego osobna, przerwana próba.
+            let found = history.unfinished_for(&self.name, now).or_else(|| {
+                self.rescue
+                    .is_none()
+                    .then(|| history.unfinished())
+                    .flatten()
+            });
+            if let Some(save) = found
+                && self.rescue.as_ref().is_none_or(|old| *old.save != save)
+            {
+                self.rescue = Some(Rescue {
+                    save: Arc::new(save),
+                    sure: false,
+                });
+            }
         }
+        let left = self.left(outcome);
+        if let (Some(history), Some(finished)) = (history, &self.rescue)
+            && left.as_ref() != Some(finished)
+        {
+            history.settle(&finished.save, left.as_ref().map(|rescue| &*rescue.save));
+        }
+        self.rescue = left;
         if let Some(rescue) = &mut self.rescue {
             rescue.sure &= is_still_here(rescue, outcome);
         }
@@ -766,7 +917,7 @@ mod tests {
     }
 
     #[test]
-    fn a_full_disk_does_not_block_a_save() {
+    fn an_unwritable_history_blocks_save_and_reset_before_io() {
         let dir = tempfile::tempdir().unwrap();
         // Plik w miejscu folderu, więc nie da się w nim niczego utworzyć.
         let file = dir.path().join("file");
@@ -782,10 +933,224 @@ mod tests {
             &mouse(800, 5),
             attempt.as_ref(),
         );
-        assert_eq!(saved, Ok(mouse(800, 5)));
+        assert_eq!(saved, Err(Error::HistoryUnavailable));
+        assert_eq!(
+            reset(&device, Some(&history), &before, attempt.as_ref()),
+            Err(Error::HistoryUnavailable)
+        );
+        assert!(device.sent().is_empty());
+        assert_eq!(device.read().unwrap(), before);
         let noted = trace::snapshot("test").events;
         let own = |event: &trace::Event| event.text.starts_with("restore points not saved");
         assert!(noted.iter().any(|event| own(event) && event.is_error));
+
+        // Użytkownik naprawia katalog i ponownie zapisuje ten sam szkic.
+        std::fs::remove_file(&file).unwrap();
+        let wanted = mouse(800, 5);
+        assert_eq!(
+            save(&device, Some(&history), &before, &wanted, attempt.as_ref()),
+            Ok(wanted)
+        );
+        let reopened = History::at(file.join("history.json"), "mouse/full-disk".into());
+        assert_eq!(reopened.unfinished(), attempt);
+    }
+
+    #[test]
+    fn history_warning_cancel_and_consent_are_bound_to_one_draft_and_connection() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("file");
+        std::fs::write(&file, "").unwrap();
+        let path = file.join("history.json");
+        let history = History::at(path.clone(), "mouse/a".into());
+        let before = mouse(400, 5);
+        let wanted = mouse(800, 5);
+        let fake = Arc::new(Fake::new(before.clone(), usize::MAX));
+        let mut device = Device {
+            name: "Test".into(),
+            instance: "a".into(),
+            kind: crate::DeviceKind::Mouse,
+            connection: Some(fake.clone()),
+            lights: None,
+            note: String::new(),
+        };
+        let mut draft = Draft {
+            stored: Rc::new(before.clone()),
+            edited: wanted.clone(),
+            guessed: false,
+            restored: None,
+            just_saved: false,
+        };
+        let attempt = Rescue::new("Test", &before, &wanted, None).unwrap();
+        let fail = || {
+            save(
+                fake.as_ref(),
+                Some(&history),
+                &before,
+                &wanted,
+                Some(&attempt.save),
+            )
+        };
+        assert_eq!(fail(), Err(Error::HistoryUnavailable));
+        let warning = |device: &Device, draft: &Draft| {
+            HistoryWarning::capture(
+                &Task::Save(String::new()),
+                device,
+                Some(draft),
+                Some(attempt.clone()),
+            )
+            .unwrap()
+        };
+        let cancelled = warning(&device, &draft);
+        let mut slot = Some(cancelled.clone());
+        assert!(
+            HistoryWarning::decide(&mut slot, &cancelled, &device, Some(&draft), false).is_none()
+        );
+        assert!(slot.is_none() && fake.sent().is_empty());
+        assert_eq!(draft.edited, wanted);
+
+        let shown = warning(&device, &draft);
+        slot = Some(shown.clone());
+        assert!(
+            HistoryWarning::decide(&mut slot, &cancelled, &device, Some(&draft), true).is_none()
+        );
+        assert!(slot.is_some());
+        draft.edited = mouse(1200, 5);
+        assert!(HistoryWarning::decide(&mut slot, &shown, &device, Some(&draft), true).is_none());
+        draft.edited = wanted.clone();
+        let shown = warning(&device, &draft);
+        slot = Some(shown.clone());
+        device.connection = Some(Arc::new(Fake::new(before.clone(), usize::MAX)));
+        assert!(HistoryWarning::decide(&mut slot, &shown, &device, Some(&draft), true).is_none());
+        device.connection = Some(fake.clone());
+        let shown = warning(&device, &draft);
+        slot = Some(shown.clone());
+        let approved =
+            HistoryWarning::decide(&mut slot, &shown, &device, Some(&draft), true).unwrap();
+        assert_eq!(
+            approved.run(fake.as_ref(), Some(&history)),
+            Ok(wanted.clone())
+        );
+        assert_eq!(fake.sent(), [Setting::DpiStage(1)]);
+        assert!(HistoryWarning::decide(&mut slot, &shown, &device, Some(&draft), true).is_none());
+        assert_eq!(fail(), Err(Error::HistoryUnavailable));
+        assert!(fake.sent().is_empty());
+        // Po opróżnieniu dysku nie ma fałszywego punktu z zatwierdzonego wyjątku.
+        std::fs::remove_file(&file).unwrap();
+        let reopened = History::at(path, "mouse/a".into());
+        assert!(reopened.points().is_empty() && reopened.unfinished().is_none());
+        assert!(HistoryWarning::capture(&Task::Restore, &device, Some(&draft), None).is_none());
+    }
+
+    #[test]
+    fn a_confirmed_reset_rechecks_the_bank_and_saves_history_if_space_is_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("file");
+        std::fs::write(&file, "").unwrap();
+        let path = file.join("history.json");
+        let history = History::at(path.clone(), "mouse/a".into());
+        let mut before = mouse(400, 5);
+        before.physical_profile = Some(1);
+        before.can_restore_factory = true;
+        let fake = Arc::new(Fake::new(before.clone(), usize::MAX));
+        let device = Device {
+            name: "Test".into(),
+            instance: "a".into(),
+            kind: crate::DeviceKind::Mouse,
+            connection: Some(fake.clone()),
+            lights: None,
+            note: String::new(),
+        };
+        let draft = Draft {
+            stored: Rc::new(before.clone()),
+            edited: before.clone(),
+            guessed: false,
+            restored: None,
+            just_saved: false,
+        };
+        let approved = || {
+            let attempt = Rescue::new("Test", &before, &before, None).unwrap();
+            assert_eq!(
+                reset(fake.as_ref(), Some(&history), &before, Some(&attempt.save)),
+                Err(Error::HistoryUnavailable)
+            );
+            let shown = HistoryWarning::capture(&Task::Reset, &device, Some(&draft), Some(attempt))
+                .unwrap();
+            let mut slot = Some(shown.clone());
+            HistoryWarning::decide(&mut slot, &shown, &device, Some(&draft), true).unwrap()
+        };
+        let first = approved();
+        fake.now.lock().unwrap().physical_profile = Some(2);
+        assert_eq!(
+            first.run(fake.as_ref(), Some(&history)),
+            Err(Error::ChangedMeanwhile)
+        );
+        fake.now.lock().unwrap().physical_profile = Some(1);
+        let second = approved();
+        assert_eq!(second.task(), Task::Reset);
+        std::fs::remove_file(&file).unwrap();
+        let mut talk = talk(Task::Reset, Some(&history), second.attempt.clone());
+        let now = talk
+            .run(fake.as_ref(), |connection| {
+                second.run(connection, Some(&history))
+            })
+            .unwrap();
+        assert_eq!(now, mouse(1600, 0));
+        let reopened = History::at(path, "mouse/a".into());
+        assert_eq!(reopened.points().len(), 1);
+        assert!(reopened.unfinished().is_none());
+    }
+
+    #[test]
+    fn an_override_only_save_creates_a_durable_marker_for_memory_values() {
+        let dir = tempfile::tempdir().unwrap();
+        let history = history(&dir);
+        let mut before = mouse(400, 5);
+        before.unsaved = true;
+        before
+            .persisted
+            .push((Setting::DpiStage(1), ngine_core::device::Value::Number(800)));
+        let fake = Fake::new(before.clone(), 0);
+        let attempt = Unfinished::new("Test", &before, &before, None).unwrap();
+        save(&fake, Some(&history), &before, &before, Some(&attempt)).unwrap();
+        let durable = history.unfinished().unwrap();
+        assert_eq!(durable.restore(&mouse(400, 5), &fake), mouse(800, 5));
+    }
+
+    #[test]
+    fn rollback_only_touches_attempted_fields() {
+        let before = mouse(400, 5);
+        let device = Fake::new(mouse(800, 5), usize::MAX);
+        let rescue = Rescue::new("Test", &before, &mouse(400, 9), None).unwrap();
+        assert!(!rescue.save.is_needed("Test", &device.read().unwrap()));
+        *device.now.lock().unwrap() = mouse(800, 7);
+        let (back, left) = restore(&device, None, &rescue);
+        assert_eq!((back, left), (Ok(mouse(800, 5)), None));
+        assert_eq!(device.sent(), [Setting::SleepTime]);
+    }
+
+    #[test]
+    fn two_interrupted_profiles_survive_reopening_and_independent_restore() {
+        let dir = tempfile::tempdir().unwrap();
+        let history = history(&dir);
+        let on = |bank, mut settings: Settings| {
+            settings.physical_profile = Some(bank);
+            settings
+        };
+        for bank in [3, 5] {
+            let device = Fake::new(on(bank, mouse(400, 5)), 1);
+            let (result, _) = write(&device, Some(&history), &on(bank, mouse(800, 9)), None);
+            assert_eq!(result, Err(Error::NotConfirmed));
+        }
+        let mut place = None;
+        for bank in [3, 5] {
+            let device = Fake::new(on(bank, mouse(800, 5)), usize::MAX);
+            let found = read(&device, Some(&history), place).unwrap();
+            assert!(found.save.fits("Test", &device.read().unwrap()));
+            let (back, _) = restore(&device, Some(&history), &found);
+            assert_eq!(back, Ok(on(bank, mouse(400, 5))));
+            place = Some(found);
+        }
+        assert_eq!(history.unfinished(), None);
     }
 
     #[test]

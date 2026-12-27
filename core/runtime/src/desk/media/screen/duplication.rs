@@ -204,16 +204,32 @@ fn duplicate(output: &IDXGIOutput, card: &Card, white: f32) -> Result<IDXGIOutpu
         .cast::<IDXGIOutput5>()
         // SAFETY: urządzenie żyje dłużej niż powielanie.
         .and_then(|output| unsafe { output.DuplicateOutput1(&card.device, 0, &formats) });
-    modern.or_else(|error: Error| {
-        // Starsza droga zamienia HDR na 8 bitów z bielą 80 nitów, czyli dużo
-        // za jasno. GDI robi to dobrze, więc wtedy oddajemy mu pierwszeństwo.
-        if white > PLAIN_WHITE {
-            return Err(error);
-        }
+    with_legacy(modern, white, || {
         // SAFETY: jak wyżej.
         output
             .cast::<IDXGIOutput1>()
             .and_then(|output| unsafe { output.DuplicateOutput(&card.device) })
-            .map_err(|_| error)
+    })
+}
+
+/// Odmowa któregokolwiek API obowiązuje także pozostałe ścieżki.
+pub(super) fn with_legacy<T>(
+    modern: Result<T>,
+    white: f32,
+    legacy: impl FnOnce() -> Result<T>,
+) -> Result<T> {
+    modern.or_else(|error: Error| {
+        // Starsza droga zamienia HDR na 8 bitów z bielą 80 nitów, czyli dużo
+        // za jasno. GDI robi to dobrze, więc wtedy oddajemy mu pierwszeństwo.
+        if super::Source::denied(&error) || white > PLAIN_WHITE {
+            return Err(error);
+        }
+        legacy().map_err(|older| {
+            if super::Source::denied(&older) {
+                older
+            } else {
+                error
+            }
+        })
     })
 }

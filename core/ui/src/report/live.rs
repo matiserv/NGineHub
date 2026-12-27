@@ -17,6 +17,13 @@ use super::Unit;
 /// Tyle kroków może zaznaczyć zgłaszający.
 const STEPS: usize = 50;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Loss {
+    pub finish: Finish,
+    pub dropped: u64,
+    pub lost: Option<u64>,
+}
+
 /// Co się teraz dzieje, po kolei.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Stage {
@@ -69,20 +76,24 @@ impl From<usb::Error> for Trouble {
 pub(crate) struct Outcome {
     pub capture: Capture,
     pub finish: Finish,
-    /// Pakiety zgubione przez system i przez nas. `None`, gdy nie wiadomo.
-    pub missing: Option<u64>,
+    pub dropped: u64,
+    pub lost: Option<u64>,
     /// Czynności użytkownika na zegarze pakietów.
     pub steps: Vec<(Moment, String)>,
 }
 
 /// Trwające nagrywanie w systemie.
 trait Recorder: Send {
+    fn wait_closed(&mut self);
     fn stop(&self);
     fn cancel(&self);
     fn progress(&self) -> Progress;
 }
 
 impl Recorder for usb::Capture {
+    fn wait_closed(&mut self) {
+        self.wait_closed();
+    }
     fn stop(&self) {
         self.stop();
     }
@@ -246,7 +257,14 @@ impl Session {
         let mut state = self.0.lock();
         let has_room = state.steps.len() < STEPS;
         if has_room {
-            state.steps.push((usb::now(), what.trim().to_owned()));
+            let what = what.trim();
+            let step = if what.len() > super::ANSWER_LIMIT {
+                let keep = what.floor_char_boundary(super::ANSWER_LIMIT - '…'.len_utf8());
+                format!("{}…", &what[..keep])
+            } else {
+                what.to_owned()
+            };
+            state.steps.push((usb::now(), step));
         }
         has_room
     }
@@ -254,6 +272,10 @@ impl Session {
     pub fn steps(&self) -> Vec<String> {
         let state = self.0.lock();
         state.steps.iter().map(|(_, what)| what.clone()).collect()
+    }
+
+    pub fn step_limit(&self) -> bool {
+        self.0.lock().steps.len() >= STEPS
     }
 
     /// Kończy i zostawia to, co już nagrane.
@@ -280,6 +302,20 @@ impl Drop for Session {
     }
 }
 
+/// Oczekiwanie bez blokowania okna. Również przy panice parsera strażnik
+/// kończy przechwytywanie przed oddaniem pożyczonego urządzenia.
+struct Reading<'a>(&'a Shared);
+
+impl Drop for Reading<'_> {
+    fn drop(&mut self) {
+        let recorder = self.0.lock().recorder.take();
+        if let Some(mut recorder) = recorder {
+            recorder.cancel();
+            recorder.wait_closed();
+        }
+    }
+}
+
 /// `None` po anulowaniu. Urządzenie wraca przy każdym wyjściu stąd, także po
 /// błędzie programu, bo `loan` jest zwykłą zmienną tej funkcji.
 fn run<D: Device>(shared: &Shared, mut device: D) -> Result<Option<Outcome>, Trouble> {
@@ -300,16 +336,20 @@ fn run<D: Device>(shared: &Shared, mut device: D) -> Result<Option<Outcome>, Tro
         }
         state.recorder = Some(recorder);
     }
+    let guard = Reading(shared);
     let read = device.read(stream);
-    // Strumień kończy się dopiero po przechwytywaniu.
-    drop(loan);
-    let (progress, steps) = {
+    let (recorder, steps) = {
         let mut state = shared.lock();
         state.stage = Stage::Reading;
-        let progress = state.recorder.take().map(|recorder| recorder.progress());
-        (progress, std::mem::take(&mut state.steps))
+        (state.recorder.take(), std::mem::take(&mut state.steps))
     };
-    let Some(progress) = progress.filter(|_| !shared.is_cancelled()) else {
+    let mut recorder = recorder.ok_or(Trouble::System)?;
+    recorder.wait_closed();
+    let progress = recorder.progress();
+    drop(recorder);
+    drop(guard);
+    drop(loan);
+    if shared.is_cancelled() {
         return Ok(None);
     };
     let Phase::Finished(finish) = progress.phase else {
@@ -317,7 +357,7 @@ fn run<D: Device>(shared: &Shared, mut device: D) -> Result<Option<Outcome>, Tro
         return finished(read, Finish::SizeLimit, &progress, steps);
     };
     match finish {
-        Finish::Cancelled => Ok(None),
+        Finish::Cancelled => finished(read, Finish::SizeLimit, &progress, steps),
         Finish::Refused => Err(Trouble::Refused),
         Finish::NoAnswer => Err(Trouble::NoAnswer),
         Finish::NoPrompt => Err(Trouble::NoPrompt),
@@ -337,7 +377,8 @@ fn finished(
     Ok(Some(Outcome {
         capture,
         finish,
-        missing: progress.lost.map(|lost| lost + progress.dropped),
+        dropped: progress.dropped,
+        lost: progress.lost,
         steps,
     }))
 }
@@ -361,12 +402,20 @@ mod tests {
 
     #[derive(Clone)]
     struct FakeRecorder {
+        delayed: Option<Log>,
         phase: Arc<Mutex<Phase>>,
         /// Zamknięcie kończy strumień.
         end: mpsc::Sender<Finish>,
     }
 
     impl Recorder for FakeRecorder {
+        fn wait_closed(&mut self) {
+            if let Some(log) = &self.delayed {
+                std::thread::sleep(Duration::from_millis(20));
+                *self.phase.lock().unwrap() = Phase::Finished(Finish::Cancelled);
+                log.lock().unwrap().push("closed");
+            }
+        }
         fn stop(&self) {
             let _ = self.end.send(Finish::Stopped);
         }
@@ -401,6 +450,7 @@ mod tests {
     }
 
     struct Fake {
+        early: bool,
         log: Log,
         /// Od razu po starcie, bez udziału użytkownika.
         ends: Option<Finish>,
@@ -412,6 +462,7 @@ mod tests {
     impl Fake {
         fn new(log: &Log) -> Self {
             Self {
+                early: false,
                 log: log.clone(),
                 ends: None,
                 lend: Ok(()),
@@ -439,6 +490,7 @@ mod tests {
                 end.send(finish).unwrap();
             }
             let recorder = FakeRecorder {
+                delayed: self.early.then(|| self.log.clone()),
                 phase: phase.clone(),
                 end,
             };
@@ -447,7 +499,9 @@ mod tests {
         }
 
         fn read(&mut self, mut stream: Stream) -> Result<Capture, Problem> {
-            let _ = stream.read(&mut [0; 8]);
+            if !self.early {
+                let _ = stream.read(&mut [0; 8]);
+            }
             self.log.lock().unwrap().push("read");
             assert!(!self.panics, "the parser failed");
             Err(Problem::NoRequests)
@@ -469,6 +523,28 @@ mod tests {
             result.is_some()
         });
         result.unwrap().unwrap_err()
+    }
+
+    #[test]
+    fn an_early_parser_waits_for_the_writer_and_publishes_once() {
+        for panic in [false, true] {
+            let log = Log::default();
+            let mut fake = Fake::new(&log);
+            fake.early = true;
+            fake.panics = panic;
+            let session = Session::with(move || Ok(fake)).unwrap();
+            let cause = if panic {
+                Trouble::System
+            } else {
+                Trouble::Useless(Problem::NoRequests)
+            };
+            assert_eq!(result(&session), cause);
+            assert!(session.take().is_none());
+            assert_eq!(
+                *log.lock().unwrap(),
+                ["lent", "started", "read", "closed", "returned"]
+            );
+        }
     }
 
     #[test]
@@ -556,9 +632,21 @@ mod tests {
         let log = Log::default();
         let fake = Fake::new(&log);
         let session = Session::with(move || Ok(fake)).unwrap();
-        for _ in 0..STEPS {
+        assert!(session.step(&"🟡".repeat(20_000)));
+        let limit = super::super::ANSWER_LIMIT;
+        assert_eq!(
+            session.steps()[0],
+            format!("{}…", "🟡".repeat((limit - 3) / 4))
+        );
+        assert!(session.steps()[0].len() <= limit);
+        assert!(session.step(&"a".repeat(limit)));
+        assert_eq!(session.steps()[1], "a".repeat(limit));
+        for _ in 2..STEPS {
+            assert!(!session.step_limit());
             assert!(session.step("next"));
         }
+        assert!(session.step_limit());
         assert!(!session.step("one too many"));
+        assert_eq!(session.steps().len(), STEPS);
     }
 }

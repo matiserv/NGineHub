@@ -153,6 +153,9 @@ fn failed(error: io::Error) -> Error {
 fn open_lights(instance: &str) -> Option<DirectLights> {
     let config = config::load().ok()?;
     let light = config.light(instance)?;
+    if config.conflict(light) {
+        return None;
+    }
     let (shape, output): (_, Box<dyn Output>) = match &light.kind {
         Kind::Hue { bridge, area, .. } => {
             let opened = open_hue(&config, bridge, area);
@@ -205,11 +208,16 @@ fn open_live(light: &Light) -> Live {
         // Hue ma własny strumień i tu nie trafia.
         Kind::E131(_) | Kind::Hue { .. } => e131::RHYTHM,
     };
-    let (id, mut opened) = (light.id.clone(), light.kind.clone());
+    let (id, opened) = (light.id.clone(), light.kind.clone());
+    let expected = opened.clone();
     let mut revision = config::revision();
     let connect = Box::new(move || {
         let config = config::load().map_err(failed)?;
-        let connected = connect(&config, config.light(&id).ok_or(Error::Unavailable)?);
+        let current = config.light(&id).ok_or(Error::Unavailable)?;
+        if current.kind != expected || config.conflict(current) {
+            return Err(Error::Unavailable);
+        }
+        let connected = connect(&config, current);
         let error = connected.as_ref().err();
         trouble::set(&id, error.map(|error| Trouble::of_lamp(*error)));
         connected
@@ -220,18 +228,14 @@ fn open_live(light: &Light) -> Live {
         if now == revision {
             return false;
         }
-        revision = now;
         let Ok(config) = config::load() else {
-            return false;
+            return true;
         };
+        revision = now;
         // Usuniętą lampę trzeba jeszcze oddać przez dotychczasowe połączenie.
-        match config.light(&id) {
-            Some(light) if light.kind != opened => {
-                opened = light.kind.clone();
-                true
-            }
-            _ => false,
-        }
+        config
+            .light(&id)
+            .is_some_and(|light| light.kind != opened || config.conflict(light))
     });
     Live::new(rhythm, connect, stale)
 }
@@ -242,7 +246,11 @@ fn connect(config: &Config, light: &Light) -> Result<Box<dyn Driver>, Error> {
             address,
             leds,
             matrix,
-        } => Box::new(wled::Wled::connect(*address, Grid::new(*leds, *matrix))?),
+        } => Box::new(wled::Wled::connect(
+            &light.id,
+            *address,
+            Grid::new(*leds, *matrix),
+        )?),
         Kind::E131(setup) => {
             let sender = config.sender.as_deref().and_then(e131::read_sender);
             let sender = sender.ok_or(Error::Unavailable)?;
@@ -263,3 +271,7 @@ fn connect(config: &Config, light: &Light) -> Result<Box<dyn Driver>, Error> {
         Kind::Hue { .. } => return Err(Error::OtherModel),
     })
 }
+
+#[cfg(test)]
+#[path = "../../../core/runtime/test_support/memory.rs"]
+mod memory;

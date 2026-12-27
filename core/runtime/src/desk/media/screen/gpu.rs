@@ -4,13 +4,15 @@
 use super::color::{Pixels, Reducer, Turn};
 use std::collections::VecDeque;
 use std::ffi::c_void;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
-use windows::Win32::Foundation::{CloseHandle, E_NOINTERFACE, HANDLE, HMODULE, WAIT_OBJECT_0};
+use windows::Win32::Foundation::{E_NOINTERFACE, FreeLibrary, HANDLE, HMODULE, WAIT_OBJECT_0};
 use windows::Win32::Graphics::Direct3D::*;
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::Win32::Graphics::Dxgi::{
-    DXGI_ERROR_UNSUPPORTED, DXGI_ERROR_WAS_STILL_DRAWING, IDXGIAdapter, IDXGIDevice2,
+    DXGI_ERROR_UNSUPPORTED, DXGI_ERROR_WAIT_TIMEOUT, DXGI_ERROR_WAS_STILL_DRAWING, IDXGIAdapter,
+    IDXGIDevice2,
 };
 use windows::Win32::System::LibraryLoader::{
     GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
@@ -28,7 +30,8 @@ const SLOTS: usize = 3;
 const LOW_PRIORITY: i32 = -1;
 /// Przy pełnym obciążeniu niski priorytet mógłby zatrzymać światła na dobre.
 const STARVED: Duration = Duration::from_millis(150);
-const CLOSING: Duration = Duration::from_millis(100);
+/// Karta nie robi postępu nawet po przywróceniu zwykłego priorytetu.
+const STALLED: Duration = Duration::from_secs(2);
 
 type CreateDevice = unsafe extern "system" fn(
     *mut c_void,
@@ -43,19 +46,37 @@ type CreateDevice = unsafe extern "system" fn(
     *mut Option<ID3D11DeviceContext>,
 ) -> HRESULT;
 
+/// Po błędzie wolno spróbować ponownie, po sukcesie korzystają z niego
+/// wszystkie następne sesje, także z innych wątków.
+fn cached<T: Copy>(slot: &Mutex<Option<T>>, load: impl FnOnce() -> Result<T>) -> Result<T> {
+    let mut value = slot
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(known) = *value {
+        return Ok(known);
+    }
+    let known = load()?;
+    *value = Some(known);
+    Ok(known)
+}
+
 /// Większość silników nigdy nie czyta ekranu, więc D3D wczytujemy dopiero tutaj.
 fn create_device() -> Result<CreateDevice> {
+    static ENTRY: Mutex<Option<CreateDevice>> = Mutex::new(None);
     // SAFETY: biblioteka systemowa zostaje wczytana do końca procesu, a typ
     // odpowiada deklaracji `D3D11CreateDevice`.
-    unsafe {
+    cached(&ENTRY, || unsafe {
         let module = LoadLibraryExW(w!("d3d11.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32)?;
-        let entry = GetProcAddress(module, s!("D3D11CreateDevice"));
-        let entry = entry.ok_or_else(windows::core::Error::from_thread)?;
+        let Some(entry) = GetProcAddress(module, s!("D3D11CreateDevice")) else {
+            let error = windows::core::Error::from_thread();
+            let _ = FreeLibrary(module);
+            return Err(error);
+        };
         Ok(std::mem::transmute::<
             unsafe extern "system" fn() -> isize,
             CreateDevice,
         >(entry))
-    }
+    })
 }
 
 pub(super) struct Card {
@@ -137,6 +158,15 @@ impl Card {
     }
 }
 
+/// DXGI może jeszcze ustawić zdarzenie po zamknięciu sesji. Na cały proces
+/// wystarczą trzy sygnały, bez zamykania uchwytu, na który czeka karta.
+/// Spóźniony sygnał co najwyżej przyspieszy próbę Map bez czekania.
+#[derive(Clone, Copy)]
+struct Wake(HANDLE);
+
+// SAFETY: uchwyt zdarzenia jest ważny w całym procesie do jego końca.
+unsafe impl Send for Wake {}
+
 /// Miejsce na jeden mały obraz i zdarzenie, które karta ustawia po skończeniu.
 struct Slot {
     texture: ID3D11Texture2D,
@@ -146,11 +176,15 @@ struct Slot {
 }
 
 impl Slot {
-    fn new(texture: ID3D11Texture2D) -> Result<Self> {
+    fn new(index: usize, texture: ID3D11Texture2D) -> Result<Self> {
+        static WAKE: [Mutex<Option<Wake>>; SLOTS] = [const { Mutex::new(None) }; SLOTS];
+        let done = cached(&WAKE[index], || {
+            // SAFETY: nienazwane zdarzenie bez niestandardowego opisu praw.
+            unsafe { CreateEventW(None, false, false, None) }.map(Wake)
+        })?;
         Ok(Self {
             texture,
-            // SAFETY: uchwyt zamyka `drop`.
-            done: unsafe { CreateEventW(None, false, false, None)? },
+            done: done.0,
             is_done: true,
             sent: Instant::now(),
         })
@@ -162,15 +196,6 @@ impl Slot {
             || unsafe { WaitForSingleObject(self.done, patience.as_millis() as u32) }
                 == WAIT_OBJECT_0;
         self.is_done
-    }
-}
-
-impl Drop for Slot {
-    fn drop(&mut self) {
-        // Karta mogłaby ustawić zdarzenie po zamknięciu uchwytu, czyli cudze.
-        self.wait(CLOSING);
-        // SAFETY: uchwyt należy tylko do tej struktury.
-        let _ = unsafe { CloseHandle(self.done) };
     }
 }
 
@@ -291,7 +316,7 @@ impl Shrinker {
             full,
             view: view.ok_or(E_NOINTERFACE)?,
             slots: (0..SLOTS)
-                .map(|_| Slot::new(card.texture(&small)?))
+                .map(|index| Slot::new(index, card.texture(&small)?))
                 .collect::<Result<_>>()?,
             busy: VecDeque::with_capacity(SLOTS),
             small: small_size,
@@ -337,28 +362,53 @@ impl Shrinker {
     ) -> Result<Option<Vec<u8>>> {
         let mut newest = None;
         let mut patience = patience;
-        while let Some(&oldest) = self.busy.front() {
-            let slot = &mut self.slots[oldest];
-            if !slot.wait(patience) {
-                if slot.sent.elapsed() >= STARVED {
-                    card.hurry();
-                }
-                break;
-            }
-            let Some(picture) = self.read_done(card, oldest, white)? else {
-                break;
-            };
+        while let Some(picture) = self.collect_oldest(card, patience, white)? {
             newest = Some(picture);
-            self.busy.pop_front();
             patience = Duration::ZERO;
         }
         Ok(newest)
     }
 
+    fn collect_oldest(
+        &mut self,
+        card: &mut Card,
+        patience: Duration,
+        white: f32,
+    ) -> Result<Option<Vec<u8>>> {
+        let Some(&oldest) = self.busy.front() else {
+            return Ok(None);
+        };
+        let slot = &mut self.slots[oldest];
+        // Zdarzenie jest tylko zachętą do próby. Gotowość konkretnej
+        // tekstury zawsze rozstrzyga Map, także po utracie sygnału.
+        let signalled = slot.wait(patience);
+        let sent = slot.sent;
+        let Some(picture) = self.read_done(card, oldest, white, signalled)? else {
+            if sent.elapsed() >= STALLED {
+                // SAFETY: karta należy do bieżącej sesji.
+                unsafe { card.device.GetDeviceRemovedReason()? };
+                return Err(DXGI_ERROR_WAIT_TIMEOUT.into());
+            }
+            if sent.elapsed() >= STARVED {
+                card.hurry();
+            }
+            return Ok(None);
+        };
+        self.busy.pop_front();
+        Ok(Some(picture))
+    }
+
     /// Zdarzenie wyprzedza sterownik: pierwsze `Map` zwykle jeszcze odmawia
     /// i dopiero odświeża jego stan, a drugie się udaje.
-    fn read_done(&mut self, card: &Card, slot: usize, white: f32) -> Result<Option<Vec<u8>>> {
-        for pause in [0, 0, 1] {
+    fn read_done(
+        &mut self,
+        card: &Card,
+        slot: usize,
+        white: f32,
+        signalled: bool,
+    ) -> Result<Option<Vec<u8>>> {
+        let pauses: &[u64] = if signalled { &[0, 0, 1] } else { &[0] };
+        for &pause in pauses {
             if pause > 0 {
                 std::thread::sleep(Duration::from_millis(pause));
             }
@@ -387,5 +437,95 @@ impl Shrinker {
             card.context.Unmap(texture, 0);
             Ok(picture)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn all_three_slots_keep_their_own_picture_across_batches() {
+        let mut card = Card::software().unwrap();
+        let texture = card
+            .texture(&D3D11_TEXTURE2D_DESC {
+                Width: 128,
+                Height: 72,
+                MipLevels: 1,
+                ArraySize: 1,
+                Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                SampleDesc: DXGI_SAMPLE_DESC {
+                    Count: 1,
+                    Quality: 0,
+                },
+                Usage: D3D11_USAGE_DEFAULT,
+                BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
+                ..Default::default()
+            })
+            .unwrap();
+        let shape = Shape::of(&texture, Turn::None).unwrap();
+        let mut queue = Shrinker::new(&card, shape).unwrap();
+        for batch in [[17u8, 92, 161], [45, 122, 205]] {
+            for value in batch {
+                let bytes = vec![value; 128 * 72 * 4];
+                // SAFETY: 72 wiersze po 128 pikseli po 4 bajty.
+                unsafe {
+                    card.context.UpdateSubresource(
+                        &texture,
+                        0,
+                        None,
+                        bytes.as_ptr().cast(),
+                        128 * 4,
+                        0,
+                    )
+                };
+                queue.send(&card, &texture).unwrap();
+            }
+            assert!(!queue.has_room());
+            for value in batch {
+                let end = Instant::now() + Duration::from_secs(5);
+                let picture = loop {
+                    if let Some(done) = queue
+                        .collect_oldest(&mut card, Duration::from_millis(10), 1.)
+                        .unwrap()
+                    {
+                        break done;
+                    }
+                    assert!(Instant::now() < end);
+                };
+                assert!(
+                    picture
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .all(|pixel| pixel[..3].iter().all(|&x| x.abs_diff(value) <= 1))
+                );
+            }
+            assert!(!queue.is_busy());
+        }
+    }
+
+    #[test]
+    fn a_successful_library_lookup_is_shared_across_retries() {
+        let symbol = Mutex::new(None);
+        let calls = std::sync::atomic::AtomicU32::new(0);
+        let load = || {
+            if calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                Err(E_NOINTERFACE.into())
+            } else {
+                Ok(42)
+            }
+        };
+        assert!(cached(&symbol, load).is_err());
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| {
+                    for _ in 0..100 {
+                        assert_eq!(cached(&symbol, load).unwrap(), 42);
+                    }
+                });
+            }
+        });
+        assert_eq!(calls.into_inner(), 2);
     }
 }

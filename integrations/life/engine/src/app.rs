@@ -422,7 +422,7 @@ fn force_test(test: ForceTest, percent: u8, range: u16, stop: &AtomicBool) -> Re
     if stop.load(Relaxed) {
         return Ok(());
     }
-    Force::for_model(wheel.model)?.play(test, percent, &|| {
+    Force::for_wheel(&wheel)?.play(test, percent, &|| {
         !stop.load(Relaxed)
             && wheel
                 .ask()

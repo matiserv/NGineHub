@@ -486,6 +486,12 @@ fn a_crash_in_the_worker_still_closes_the_stream() {
 fn only_one_recording_runs_at_a_time() {
     let turn = Turn::take().unwrap();
     assert!(Turn::take().is_none());
+    assert!(Turn::take().is_none());
+    std::thread::scope(|scope| {
+        for _ in 0..8 {
+            scope.spawn(|| assert!(Turn::take().is_none()));
+        }
+    });
     drop(turn);
     assert!(Turn::take().is_some());
 }

@@ -29,7 +29,7 @@ pub struct Wheel {
     pub model: &'static Model,
     device: HidDevice,
     requests: Requests,
-    instance: Option<String>,
+    pub(crate) instance: String,
 }
 
 impl Wheel {
@@ -41,19 +41,21 @@ impl Wheel {
             }
             bail!(ngine_core::t!("life.error.wheel_missing"));
         };
-        let device =
-            ngine_core::hid::open_path(&path).context(ngine_core::t!("life.error.wheel_open"))?;
+        let instance =
+            usb_instance_for_hid(&path).context(ngine_core::t!("life.error.wheel_open"))?;
+        let device = ngine_core::hid::open_instance_path(&path, &instance)
+            .context(ngine_core::t!("life.error.wheel_open"))?;
         Ok(Self {
             model,
             device,
-            requests: Requests::open(&path)?,
-            instance: usb_instance_for_hid(&path),
+            requests: Requests::open_checked(&path, Some(&instance))?,
+            instance,
         })
     }
 
     /// Czy trzeba oddać kierownicę, bo zaraz będzie ją nagrywać inny program.
     pub fn is_leaving(&self) -> bool {
-        self.instance.as_deref().is_some_and(lent::is_leaving)
+        lent::is_leaving(&self.instance)
     }
 
     pub fn send(&self, command: Command) -> Result<()> {

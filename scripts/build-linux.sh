@@ -2,6 +2,10 @@
 # Build the portable Linux archive in the distribution that will run it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+if ! python3 -I -c 'import tomllib' 2>/dev/null; then
+    echo "Python 3.11+ with tomllib is required. See docs/linux.md." >&2
+    exit 1
+fi
 out=${1:-dist}
 mkdir -p "$out"
 out=$(realpath "$out")

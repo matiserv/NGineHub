@@ -9,7 +9,7 @@ use std::ops::Range;
 use super::policy::{Models, Protocol, TABLE, Test, Treat};
 use super::ruling::{Function, Trust, View};
 use super::{Reason, Receipt};
-use crate::trace::{Kind, Op, Outcome, known, names, scrub, spellings};
+use crate::trace::{Kind, Op, Outcome, known, names, replace_word, scrub, spellings};
 
 /// Krótszego numeru nie da się odróżnić od zwykłej liczby.
 const SHORTEST: usize = 6;
@@ -59,6 +59,7 @@ pub fn check(text: &str, guard: &Guard) -> Checked {
     let serials = guard.serials.iter().flat_map(|serial| spellings(serial));
     let secrets: Vec<_> = serials.chain(names().flat_map(spellings)).collect();
     let mut place = None;
+    let mut recording = false;
     let mut fixes = 0;
     let mut result = String::with_capacity(text.len());
     for line in text.split_inclusive('\n') {
@@ -68,9 +69,11 @@ pub fn check(text: &str, guard: &Guard) -> Checked {
         };
         if body.starts_with('[') || body.starts_with("traffic ") {
             place = place_in(body);
+            recording = recording_header(body);
         }
         let fixed = match is_report(body) {
             true => report(body, place, guard, &secrets),
+            false if recording && (body.starts_with('[') || marker(body)) => None,
             false => words(body, guard.serials, &secrets),
         };
         if let Some(fixed) = fixed {
@@ -85,6 +88,56 @@ pub fn check(text: &str, guard: &Guard) -> Checked {
         text: result,
         fixes,
     }
+}
+
+/// W zapisie do odtwarzania licznik albo nazwa interfejsu może być
+/// identyczna z krótkim numerem seryjnym. Nie zwalniamy z kontroli
+/// dowolnych wierszy o tym samym prefiksie, zwłaszcza opisów kroków.
+fn recording_header(line: &str) -> bool {
+    let Some(header) = line
+        .strip_prefix("[recording ")
+        .and_then(|s| s.strip_suffix(']'))
+    else {
+        return false;
+    };
+    let mut fields = header.split(' ');
+    let (Some(model), Some(place), Some("usbmon" | "usbpcap" | "mixed")) =
+        (fields.next(), fields.next(), fields.next())
+    else {
+        return false;
+    };
+    let interface = place
+        .strip_prefix("if")
+        .is_some_and(|n| n.parse::<u8>().is_ok());
+    let endpoint = place
+        .strip_prefix("ep")
+        .is_some_and(|n| n.len() == 2 && u8::from_str_radix(n, 16).is_ok());
+    model.len() == 9
+        && pair(model).is_some()
+        && (interface || endpoint)
+        && match fields.next() {
+            None => true,
+            Some("unit") => {
+                fields.next().is_some_and(|n| n.parse::<u32>().is_ok()) && fields.next().is_none()
+            }
+            _ => false,
+        }
+}
+
+fn marker(line: &str) -> bool {
+    if let Some((count, lines)) = line
+        .strip_prefix("repeated ")
+        .and_then(|s| s.split_once(", lines "))
+    {
+        return count.parse::<u32>().is_ok() && lines.parse::<u32>().is_ok();
+    }
+    line.strip_prefix("answers ")
+        .and_then(|s| s.split_once('.'))
+        .is_some_and(|(seconds, millis)| {
+            seconds.parse::<u64>().is_ok()
+                && millis.len() == 3
+                && millis.bytes().all(|n| n.is_ascii_digit())
+        })
 }
 
 /// `046D:C08B`, także z numerem egzemplarza po kratce.
@@ -258,8 +311,12 @@ fn explained(protocol: &Protocol, op: &Op) -> Option<usize> {
 fn words(line: &str, serials: &[String], secrets: &[Vec<u8>]) -> Option<String> {
     let mut text = scrub(line);
     for serial in serials.iter().map(|serial| serial.trim()) {
-        if serial.len() >= SHORTEST && serial.bytes().any(|byte| byte != b'0') {
-            text = without(&text, serial);
+        if serial.bytes().any(|byte| byte != b'0') {
+            text = if serial.len() < SHORTEST {
+                replace_word(&text, serial, "**")
+            } else {
+                without(&text, serial)
+            };
         }
     }
     for radix in [16, 10] {

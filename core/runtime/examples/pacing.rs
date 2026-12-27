@@ -1,5 +1,5 @@
 //! Porównuje dawny rytm świateł (praca, a po niej stała przerwa) z terminami
-//! z `pacing`. Urządzenia są udawane, więc niczego nie wysyła. Trwa około 10 s:
+//! z `pacing`. Urządzenia są udawane, więc niczego nie wysyła. Trwa ok. 2 min.
 //! `cargo run --release -p ngine-core --example pacing`
 
 use std::{
@@ -12,7 +12,8 @@ use ngine_core::{
     pacing::{self, Alarm, Pace},
 };
 
-const RUN: Duration = Duration::from_secs(1);
+const RUN: Duration = Duration::from_secs(8);
+const IDLE: Duration = Duration::from_secs(31);
 
 /// Wysłanie jednej klatki.
 type Send<'a> = &'a dyn Fn();
@@ -35,6 +36,9 @@ fn after(name: &str, interval: Duration, send: Send) -> Vec<Instant> {
         if let Some(next) = pace.next() {
             alarm.wait(next);
         }
+        if start.elapsed() >= RUN {
+            break;
+        }
         let now = Instant::now();
         frames.push(now);
         send();
@@ -47,6 +51,10 @@ fn after(name: &str, interval: Duration, send: Send) -> Vec<Instant> {
 
 /// Tempo i o ile później niż po `interval` ruszała następna klatka.
 fn report(name: &str, interval: Duration, frames: &[Instant]) {
+    if frames.len() < 2 {
+        println!("{name} insufficient samples");
+        return;
+    }
     let gaps = frames.windows(2).map(|pair| pair[1] - pair[0]);
     let mut late: Vec<_> = gaps.map(|gap| gap.saturating_sub(interval)).collect();
     late.sort_unstable();
@@ -54,11 +62,13 @@ fn report(name: &str, interval: Duration, frames: &[Instant]) {
     let at = |percent: usize| ms(late[(late.len() * percent).div_ceil(100) - 1]);
     let span = frames[frames.len() - 1] - frames[0];
     println!(
-        "{name:<8} {:>6.1} fps   p50 {:>6.2}   p99 {:>6.2}   max {:>6.2} ms",
+        "{name:<8} {:>6.1} fps   p50 {:>6.2}   p95 {:>6.2}   p99 {:>6.2}   max {:>6.2} ms   n={}",
         late.len() as f64 / span.as_secs_f64(),
         at(50),
+        at(95),
         at(99),
         at(100),
+        late.len(),
     );
 }
 
@@ -69,18 +79,21 @@ fn compare(title: &str, interval: Duration, cost: Duration) {
     report("after", interval, &after(title, interval, &send));
 }
 
-/// Ile razy na sekundę budzi się wątek, u którego nic się nie zmienia.
-fn idle(mut sleep: impl FnMut()) -> f64 {
-    let (start, mut wakes) = (Instant::now(), 0);
-    while start.elapsed() < RUN {
-        sleep();
-        wakes += 1;
+/// Mierzy obudzenia oczekiwania na termin, nie pobór mocy ani przebudzenia CPU.
+fn idle(mut wait: impl FnMut(Instant)) -> f64 {
+    let end = Instant::now() + IDLE;
+    let mut wakes = 0;
+    while Instant::now() < end {
+        wait(end);
+        if Instant::now() < end {
+            wakes += 1;
+        }
     }
-    // Ostatnia pobudka tylko kończy pomiar.
-    f64::from(wakes - 1) / RUN.as_secs_f64()
+    f64::from(wakes) / IDLE.as_secs_f64()
 }
 
 fn main() {
+    println!("Synthetic delay, positive gap over target. Before simulates sleep after work.");
     let ms = Duration::from_millis;
     for hz in [30, 60, 120] {
         let title = format!("{hz} Hz, sending takes 3 ms");
@@ -88,16 +101,19 @@ fn main() {
     }
     compare("25 Hz, sending takes 45 ms", ms(40), ms(45));
 
-    let old = idle(|| thread::sleep(ms(249)));
+    let old = idle(|_| thread::sleep(ms(249)));
     let alarm = Alarm::default();
+    let before = watch::observations();
     watch::subscribe(&alarm);
-    let end = Instant::now() + RUN;
-    let new = idle(|| {
-        alarm.wait(end);
+    let mut checks = watch::Checks::new(Instant::now());
+    let new = idle(|end| {
+        let now = Instant::now();
+        checks.is_due(now);
+        alarm.wait(checks.next(now).min(end));
     });
-    println!("\nidle worker: before {old:.0} wake-ups/s, after {new:.0}");
-    println!("plus one thread per process that waits for saved settings: 1 wake-up/s");
-
+    let count = watch::observations() - before;
+    println!("Idle waits/s (31 s) simulated old {old:.2}, current checks {new:.2}");
+    println!("Settings watcher completed {count} waits in 31 s");
     println!("\npacing::stats()");
     for device in pacing::stats() {
         println!("{device:?}");

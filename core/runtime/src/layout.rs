@@ -205,6 +205,20 @@ impl Layout {
         self.effects.iter().map(|(_, profile)| profile)
     }
 
+    /// Decyzja o pobraniu obrazu musi być taka sama jak wybór próbnika.
+    pub fn uses_global(&self, element: Element, id: Option<&str>) -> bool {
+        self.effect_index(element, id).is_none()
+    }
+
+    pub(crate) fn global_visible(&self) -> bool {
+        Element::ALL.into_iter().any(|element| {
+            self.slots(element).any(|slot| {
+                let id = self.instance(slot).map(|instance| instance.id.as_str());
+                self.get(slot).visible && self.uses_global(element, id)
+            })
+        })
+    }
+
     pub fn effect_for(&self, element: Element, id: Option<&str>) -> Option<&SyncProfile> {
         self.effects
             .get(self.effect_index(element, id)?)

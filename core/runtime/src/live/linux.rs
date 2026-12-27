@@ -1,4 +1,4 @@
-//! Jedna strona w prywatnym katalogu czasu działania użytkownika.
+//! Mapowanie v2 w prywatnym katalogu czasu działania użytkownika.
 //! Blokada znika razem z procesem, nawet po awarii silnika.
 use super::WORDS;
 use memmap2::{MmapOptions, MmapRaw};
@@ -7,7 +7,7 @@ use sha2::{Digest, Sha256};
 use std::fs::{File, TryLockError};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, Ordering::SeqCst};
+use std::sync::atomic::AtomicU32;
 
 pub(super) struct Section {
     view: MmapRaw,
@@ -29,7 +29,7 @@ impl Section {
         let id = u128::from_be_bytes(digest[..16].try_into().ok()?);
         let path = ngine_platform::runtime_dir()
             .ok()?
-            .join(format!("live-{id:032x}"));
+            .join(format!("live-v2-{id:032x}"));
         let file = File::options()
             .read(true)
             .write(true)
@@ -50,6 +50,11 @@ impl Section {
         let bytes = WORDS * size_of::<AtomicU32>();
         if write {
             file.try_lock().ok()?;
+            // Poprzedni właściciel mógł usunąć nazwę między open a try_lock.
+            let named = path.symlink_metadata().ok()?;
+            if named.ino() != info.ino() || named.dev() != info.dev() {
+                return None;
+            }
             if info.len() == 0 {
                 file.set_len(bytes as u64).ok()?;
             }
@@ -64,15 +69,6 @@ impl Section {
             view,
             owner: write.then_some((file, path)),
         };
-        if write {
-            // Odrzuć klatkę pozostawioną przez zakończony awaryjnie proces.
-            let words = section.words();
-            let version = words[0].load(SeqCst) | 1;
-            words[0].store(version, SeqCst);
-            words[1].store(0, SeqCst);
-            words[2].store(0, SeqCst);
-            words[0].store(version.wrapping_add(1), SeqCst);
-        }
         Some(section)
     }
 

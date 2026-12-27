@@ -131,7 +131,7 @@ impl Op {
             } else if let Some(code) = word.strip_prefix(':') {
                 op.reason = Some(Reason::from_code(code)?);
             } else if let Some(zeros) = word.strip_prefix('+') {
-                op.length = op.data.len() as u32 + zeros.parse::<u32>().ok()?;
+                op.length = (op.data.len() as u32).checked_add(zeros.parse::<u32>().ok()?)?;
             } else if let Some(count) = word.strip_prefix('x') {
                 op.repeats = count.parse().ok()?;
             } else if word == "**" {

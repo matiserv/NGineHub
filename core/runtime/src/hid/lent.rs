@@ -2,8 +2,8 @@
 //! NGine go nie otwiera ani niczego do niego nie wysyła, bo nasze raporty
 //! wymieszałyby się z cudzymi. Silniki widzą to samo, co po odłączeniu.
 //!
-//! Znak zna cały komputer, a nie jeden proces, i znika razem z programem, który
-//! go postawił. Awaria okna nie zostawi więc martwej klawiatury.
+//! Znak jest wspólny dla sesji Windows albo procesów tego samego użytkownika
+//! Linuksa ze wspólnym /tmp. Znika razem z programem, który go postawił.
 //!
 //! W drugą stronę działają dwa znaki. `Saving` stoi przez cały zapis ustawień,
 //! bo przerwany w połowie zostawiłby w pamięci urządzenia pół profilu. `Busy`
@@ -27,6 +27,8 @@ const PATIENCE: Duration = Duration::from_secs(15);
 pub struct Lent {
     key: String,
     marks: Vec<Mark>,
+    // Zwalniany na końcu, także po błędzie podczas oddawania.
+    _owner: Mark,
 }
 
 /// Oddaje cały egzemplarz USB, a z odbiornikiem wszystko, co się z nim łączy.
@@ -39,6 +41,7 @@ pub fn lend(instance: &str) -> io::Result<Lent> {
 
 fn lend_within(instance: &str, patience: Duration) -> io::Result<Lent> {
     let key = usb_key(instance).ok_or(io::ErrorKind::InvalidInput)?;
+    let owner = Mark::exclusive(&format!("owner-{key}"))?;
     // Znak ogólny pozwala pozostałym nie pytać o każde urządzenie z osobna.
     let mut marks = vec![Mark::set(ANY)?, Mark::set(&leaving(key))?];
     crate::lights::watch::changed();
@@ -51,6 +54,7 @@ fn lend_within(instance: &str, patience: Duration) -> io::Result<Lent> {
     let lent = Lent {
         key: key.to_owned(),
         marks,
+        _owner: owner,
     };
     // Tyle może jeszcze obowiązywać odpowiedź sprzed oddania.
     std::thread::sleep(FRESH * 2);
@@ -104,7 +108,10 @@ pub struct Saving(#[allow(dead_code)] Option<Mark>);
 /// zaczęty zapis dochodzi do końca. Trzymaj wynik także przy cofaniu zmian.
 pub fn saving(instance: &str) -> HidResult<Saving> {
     // Najpierw znak, potem pytanie, tak samo jak w `enter`.
-    let mark = usb_key(instance).and_then(|key| Mark::set(&saving_mark(key)).ok());
+    let mark = usb_key(instance)
+        .map(|key| Mark::set(&saving_mark(key)))
+        .transpose()
+        .map_err(|_| refusal())?;
     if is_leaving(instance) {
         Err(refusal())
     } else {
@@ -118,13 +125,15 @@ pub struct Busy(#[allow(dead_code)] Mark);
 
 impl Busy {
     /// `None`, gdy to nie jest urządzenie USB. Nie sprawdza, czy jest oddane.
-    pub fn with(instance: &str) -> Option<Self> {
-        Mark::set(&busy(usb_key(instance)?)).ok().map(Self)
+    pub fn with(instance: &str) -> io::Result<Option<Self>> {
+        usb_key(instance)
+            .map(|key| Mark::set(&busy(key)).map(Self))
+            .transpose()
     }
 
     /// Rozmowa, która może trafić do dowolnego urządzenia.
-    pub fn with_any() -> Option<Self> {
-        Mark::set(&busy(ANY)).ok().map(Self)
+    pub fn with_any() -> io::Result<Self> {
+        Mark::set(&busy(ANY)).map(Self)
     }
 }
 
@@ -132,7 +141,7 @@ impl Busy {
 /// jej końca.
 pub fn enter(instance: &str) -> HidResult<Option<Busy>> {
     // Najpierw znak, potem pytanie. Odwrotnie oddanie mogłoby nas nie zauważyć.
-    let busy = Busy::with(instance);
+    let busy = Busy::with(instance).map_err(|_| refusal())?;
     if is_leaving(instance) {
         Err(refusal())
     } else {
@@ -141,8 +150,8 @@ pub fn enter(instance: &str) -> HidResult<Option<Busy>> {
 }
 
 /// Zgoda na wykrywanie, które pyta o coś każde podłączone urządzenie.
-pub fn enter_any() -> HidResult<Option<Busy>> {
-    let busy = Busy::with_any();
+pub fn enter_any() -> HidResult<Busy> {
+    let busy = Busy::with_any().map_err(|_| refusal())?;
     if is_any() { Err(refusal()) } else { Ok(busy) }
 }
 
@@ -160,19 +169,27 @@ fn usb_key(instance: &str) -> Option<&str> {
 
 /// Czy urządzenie oddał którykolwiek program NGine.
 pub fn is_lent(instance: &str) -> bool {
-    Mark::is_set(ANY) && usb_key(instance).is_some_and(Mark::is_set)
+    usb_key(instance).is_some_and(|key| blocked(|| Mark::is_set(key)))
+}
+
+fn blocked(check: impl FnOnce() -> bool) -> bool {
+    match Mark::check(ANY) {
+        Ok(false) => false,
+        Ok(true) => check(),
+        Err(_) => true,
+    }
 }
 
 /// Czy światła mają oddać urządzenie i więcej do niego nie pisać. Prawda także
 /// przez cały czas po oddaniu.
 pub fn is_leaving(instance: &str) -> bool {
-    Mark::is_set(ANY) && usb_key(instance).is_some_and(|key| Mark::is_set(&leaving(key)))
+    usb_key(instance).is_some_and(|key| blocked(|| Mark::is_set(&leaving(key))))
 }
 
 /// `is_leaving` dla ścieżki dowolnego interfejsu urządzenia.
 pub fn is_path_leaving(path: &str) -> bool {
     // Zwykle nic nie jest oddane i nie trzeba szukać urządzenia dla ścieżki.
-    Mark::is_set(ANY) && super::usb_instance_for_hid(path).is_some_and(|id| is_leaving(&id))
+    blocked(|| super::usb_instance_for_hid(path).is_none_or(|id| is_leaving(&id)))
 }
 
 fn refusal() -> HidError {
@@ -190,41 +207,69 @@ pub(super) struct Watched {
     /// w systemie i może wyjść później. Kolejka uchwytu jest po kolei, więc
     /// dopiero następny udany zapis dowodzi, że tamtego już nie ma. Zamknięcie
     /// uchwytu też go odwołuje, dlatego strażnik znika po nim.
+    #[cfg(windows)]
     unfinished: Mutex<Option<Mark>>,
 }
 
 impl Watched {
-    pub fn new(path: &str) -> Self {
-        Self::of(super::usb_instance_for_hid(path))
+    pub fn new(path: &str, expected: Option<&str>) -> HidResult<Self> {
+        let found = super::usb_instance_for_hid(path);
+        if let (Some(first), Some(id)) = (&found, expected)
+            && !first.eq_ignore_ascii_case(id)
+        {
+            return Err(refusal());
+        }
+        Ok(Self::of(found))
     }
 
     fn of(instance: Option<String>) -> Self {
-        let key = instance.as_deref().and_then(usb_key);
+        let instance = instance.filter(|id| usb_key(id).is_some());
+        let key = instance.as_deref().and_then(usb_key).unwrap_or(ANY);
         Self {
-            slot: key.and_then(|key| Slot::new(&busy(key))),
+            slot: Slot::new(&busy(key)),
             instance,
             last: Mutex::new(None),
+            #[cfg(windows)]
             unfinished: Mutex::new(None),
         }
     }
 
+    /// Otwarta ścieżka mogła między odczytami zmienić właściciela.
+    /// Brak pierwszego wyniku oznacza szerszą ochronę przez cały czas życia
+    /// uchwytu, nawet jeśli później udało się rozpoznać egzemplarz.
+    pub fn confirm(&self, found: Option<&str>, expected: Option<&str>) -> HidResult<()> {
+        for id in [self.instance.as_deref(), expected].into_iter().flatten() {
+            if !found.is_some_and(|now| now.eq_ignore_ascii_case(id)) {
+                return Err(refusal());
+            }
+        }
+        Ok(())
+    }
+
     /// Zgoda na jeden raport. Trzymaj wynik, aż wyjdzie.
-    pub fn enter(&self) -> HidResult<Option<Held<'_>>> {
-        let held = self.slot.as_ref().and_then(Slot::hold);
+    pub fn enter(&self) -> HidResult<Held<'_>> {
+        let held = self
+            .slot
+            .as_ref()
+            .and_then(Slot::hold)
+            .ok_or_else(refusal)?;
         self.check()?;
         Ok(held)
     }
 
     /// Wynik zapisu, który trzymał wynik `enter`.
-    pub fn written(&self, error: Option<&HidError>) {
-        let key = self.instance.as_deref().and_then(usb_key);
+    #[cfg(windows)]
+    pub fn written(&self, held: Held<'_>, error: Option<&HidError>) {
         let mut unfinished = self
             .unfinished
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         match error {
-            Some(error) if is_unfinished(error) => {
-                *unfinished = key.and_then(|key| Mark::set(&busy(key)).ok());
+            Some(HidError::HidApiError { message })
+                if message == "WinError: WaitTimedOut"
+                    || message.contains("WaitForSingleObject") =>
+            {
+                *unfinished = Some(held.0);
             }
             None => *unfinished = None,
             _ => {}
@@ -232,16 +277,13 @@ impl Watched {
     }
 
     pub fn check(&self) -> HidResult<()> {
-        let Some(instance) = &self.instance else {
-            return Ok(());
-        };
         let mut last = self.last.lock().unwrap_or_else(PoisonError::into_inner);
         let lent = match *last {
             Some((at, lent)) if at.elapsed() < FRESH => lent,
             _ => {
                 // Czas sprzed pytania, bo między nimi system może zatrzymać wątek.
                 let at = Instant::now();
-                let lent = is_lent(instance);
+                let lent = self.instance.as_deref().map_or_else(is_any, is_lent);
                 *last = Some((at, lent));
                 lent
             }
@@ -250,8 +292,10 @@ impl Watched {
     }
 }
 
-fn is_unfinished(error: &HidError) -> bool {
-    cfg!(windows) && error.to_string().contains("WaitForSingleObject")
+impl Mark {
+    fn is_set(key: &str) -> bool {
+        Self::check(key).unwrap_or(true)
+    }
 }
 
 #[cfg(windows)]
@@ -273,6 +317,18 @@ impl Mark {
     }
 
     fn named(name: &windows::core::HSTRING) -> io::Result<Self> {
+        Self::create(name).map(|(mark, _)| mark)
+    }
+
+    fn exclusive(key: &str) -> io::Result<Self> {
+        match Self::create(&Self::name(key))? {
+            (_, true) => Err(io::ErrorKind::ResourceBusy.into()),
+            (mark, false) => Ok(mark),
+        }
+    }
+
+    fn create(name: &windows::core::HSTRING) -> io::Result<(Self, bool)> {
+        use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError};
         use windows::Win32::System::Threading::{
             CREATE_EVENT_MANUAL_RESET, CreateEventExW, SYNCHRONIZATION_SYNCHRONIZE,
         };
@@ -280,11 +336,16 @@ impl Mark {
         // z uprawnieniami administratora.
         let access = SYNCHRONIZATION_SYNCHRONIZE.0;
         // SAFETY: nazwa żyje do końca wywołania, a uchwyt zamyka `Drop`.
-        let event = unsafe { CreateEventExW(None, name, CREATE_EVENT_MANUAL_RESET, access) };
-        event.map(Self).map_err(io::Error::other)
+        let (event, existed) = unsafe {
+            let event = CreateEventExW(None, name, CREATE_EVENT_MANUAL_RESET, access);
+            (event, GetLastError() == ERROR_ALREADY_EXISTS)
+        };
+        event
+            .map(|handle| (Self(handle), existed))
+            .map_err(io::Error::other)
     }
 
-    fn is_set(key: &str) -> bool {
+    fn check(key: &str) -> io::Result<bool> {
         use windows::Win32::Foundation::{CloseHandle, ERROR_FILE_NOT_FOUND};
         use windows::Win32::System::Threading::{OpenEventW, SYNCHRONIZATION_SYNCHRONIZE};
         // SAFETY: nazwa żyje do końca wywołania, a uchwyt zamykamy od razu.
@@ -292,10 +353,10 @@ impl Mark {
             match OpenEventW(SYNCHRONIZATION_SYNCHRONIZE, false, &Self::name(key)) {
                 Ok(event) => {
                     let _ = CloseHandle(event);
-                    true
+                    Ok(true)
                 }
-                // Znak, którego nie wolno nam otworzyć, też stoi.
-                Err(error) => error.code() != ERROR_FILE_NOT_FOUND.to_hresult(),
+                Err(error) if error.code() == ERROR_FILE_NOT_FOUND.to_hresult() => Ok(false),
+                Err(error) => Err(io::Error::other(error)),
             }
         }
     }
@@ -331,21 +392,24 @@ impl Slot {
 
 /// Plik zostaje otwarty razem z urządzeniem, a raport zajmuje go na chwilę.
 #[cfg(not(windows))]
-struct Slot(std::fs::File);
+struct Slot(Mutex<std::fs::File>);
 
 #[cfg(not(windows))]
-pub(super) struct Held<'a>(&'a std::fs::File);
+pub(super) struct Held<'a>(std::sync::MutexGuard<'a, std::fs::File>);
 
 #[cfg(not(windows))]
 impl Slot {
     fn new(key: &str) -> Option<Self> {
-        Mark::file(key).ok().map(Self)
+        Mark::file(key).ok().map(|file| Self(Mutex::new(file)))
     }
 
     fn hold(&self) -> Option<Held<'_>> {
         // Pytający zajmuje plik tylko na chwilę, więc można poczekać.
-        self.0.lock_shared().ok()?;
-        Some(Held(&self.0))
+        // Dwie równoległe wymiany na tym samym deskryptorze używałyby
+        // wspólnej blokady, którą pierwsza zwolniłaby za obie.
+        let file = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        file.lock_shared().ok()?;
+        Some(Held(file))
     }
 }
 
@@ -365,13 +429,30 @@ struct Mark(#[allow(dead_code)] std::fs::File);
 impl Mark {
     fn path(key: &str) -> io::Result<std::path::PathBuf> {
         let name = format!("lent-{}.lock", key.to_lowercase());
-        Ok(ngine_platform::data_dir()?.join(name))
+        Ok(ngine_platform::coordination_dir()?.join(name))
     }
 
     fn file(key: &str) -> io::Result<std::fs::File> {
         let path = Self::path(key)?;
-        std::fs::create_dir_all(path.parent().ok_or(io::ErrorKind::NotFound)?)?;
-        std::fs::File::create(path)
+        let file = std::fs::File::options()
+            .create(true)
+            .read(true)
+            .write(true)
+            .truncate(false)
+            .open(path)?;
+        if !file.metadata()?.is_file() {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        Ok(file)
+    }
+
+    fn exclusive(key: &str) -> io::Result<Self> {
+        let file = Self::file(key)?;
+        match file.try_lock() {
+            Ok(()) => Ok(Self(file)),
+            Err(std::fs::TryLockError::WouldBlock) => Err(io::ErrorKind::ResourceBusy.into()),
+            Err(std::fs::TryLockError::Error(err)) => Err(err),
+        }
     }
 
     fn set(key: &str) -> io::Result<Self> {
@@ -391,23 +472,30 @@ impl Mark {
 
     /// Plik zajmuje na chwilę także inny pytający, więc jedna odmowa nie znaczy
     /// jeszcze, że ktoś trzyma znak. Wątki tego samego procesu pytają po kolei.
-    fn is_set(key: &str) -> bool {
+    fn check(key: &str) -> io::Result<bool> {
         static ASKING: Mutex<()> = Mutex::new(());
-        let Ok(file) = Self::path(key).and_then(std::fs::File::open) else {
-            return false;
+        let file = match std::fs::File::open(Self::path(key)?) {
+            Ok(file) if file.metadata()?.is_file() => file,
+            Ok(_) => return Err(io::ErrorKind::InvalidData.into()),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(false),
+            Err(err) => return Err(err),
         };
-        (0..3).all(|turn| {
+        for turn in 0..3 {
             if turn > 0 {
                 std::thread::sleep(Duration::from_micros(200));
             }
             let _turn = ASKING.lock().unwrap_or_else(PoisonError::into_inner);
-            let answer = file.try_lock();
-            if answer.is_ok() {
-                // Zanim zapyta następny wątek, a nie dopiero z zamknięciem.
-                let _ = file.unlock();
+            match file.try_lock() {
+                Ok(()) => {
+                    // Zanim zapyta następny wątek, a nie dopiero z zamknięciem.
+                    file.unlock()?;
+                    return Ok(false);
+                }
+                Err(std::fs::TryLockError::WouldBlock) => {}
+                Err(std::fs::TryLockError::Error(error)) => return Err(error),
             }
-            matches!(answer, Err(std::fs::TryLockError::WouldBlock))
-        })
+        }
+        Ok(true)
     }
 }
 
@@ -434,16 +522,18 @@ mod tests {
         };
         let patience = Duration::from_millis(50);
         // Odmowa od razu niczego nie zostawia w systemie.
-        watched.written(Some(&error("WriteFile: (0x00000001) Incorrect function")));
+        let write = |error: Option<&HidError>| watched.written(watched.enter().unwrap(), error);
+        write(Some(&error("WriteFile: (0x00000001) Incorrect function")));
         drop(lend_within(key, patience).unwrap());
         let late = error("hid_write/WaitForSingleObject: (0x000003E5) Overlapped I/O");
-        watched.written(Some(&late));
+        write(Some(&late));
         let refused = lend_within(key, patience).err().unwrap();
         assert_eq!(refused.kind(), io::ErrorKind::ResourceBusy);
-        watched.written(None);
+        write(None);
         drop(lend_within(key, patience).unwrap());
+        // windows-native zgłasza timeout z GetOverlappedResultEx inaczej.
         // Światła mogły zgasnąć i nic już nie wyślą, ale uchwyt się zamyka.
-        watched.written(Some(&late));
+        write(Some(&error("WinError: WaitTimedOut")));
         assert!(lend_within(key, patience).is_err());
         drop(watched);
         drop(lend_within(key, patience).unwrap());
@@ -462,29 +552,38 @@ mod tests {
         assert!(!Mark::is_set(key));
         // Tak wygląda znak programu, który działa na prawach systemu.
         let only_system = windows::core::w!("D:P(A;;GA;;;SY)");
-        let mut rules = PSECURITY_DESCRIPTOR::default();
-        // SAFETY: opis praw i nazwa żyją do końca wywołań, opis zwalniamy raz,
-        // a uchwyt zamyka `Mark`.
-        let mark = unsafe {
-            ConvertStringSecurityDescriptorToSecurityDescriptorW(
-                only_system,
-                SDDL_REVISION_1,
-                &mut rules,
-                None,
-            )
-            .unwrap();
-            let attributes = SECURITY_ATTRIBUTES {
-                nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
-                lpSecurityDescriptor: rules.0,
-                bInheritHandle: false.into(),
-            };
-            let event = CreateEventW(Some(&attributes), true, false, &Mark::name(key));
-            LocalFree(Some(HLOCAL(rules.0)));
-            Mark(event.unwrap())
+        let deny = |name: &str| {
+            let mut rules = PSECURITY_DESCRIPTOR::default();
+            // SAFETY: opis praw i nazwa żyją do końca wywołań, opis zwalniamy raz,
+            // a uchwyt zamyka `Mark`.
+            unsafe {
+                ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                    only_system,
+                    SDDL_REVISION_1,
+                    &mut rules,
+                    None,
+                )
+                .unwrap();
+                let attributes = SECURITY_ATTRIBUTES {
+                    nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+                    lpSecurityDescriptor: rules.0,
+                    bInheritHandle: false.into(),
+                };
+                let event = CreateEventW(Some(&attributes), true, false, &Mark::name(name));
+                LocalFree(Some(HLOCAL(rules.0)));
+                Mark(event.unwrap())
+            }
         };
+        let mark = deny(key);
         assert!(Mark::set(key).is_err() && Mark::is_set(key));
         drop(mark);
         assert!(!Mark::is_set(key));
+        let _busy = deny(&busy(key));
+        assert!(Watched::of(Some(key.into())).enter().is_err());
+        assert!(enter(key).is_err());
+        assert!(Busy::with(key).is_err());
+        let _saving = deny(&saving_mark(key));
+        assert!(saving(key).is_err());
     }
 
     #[test]
@@ -528,7 +627,8 @@ mod tests {
         let watched = Watched::of(Some(ours.into()));
         assert!(!is_lent(ours) && !is_leaving(ours) && watched.check().is_ok());
         let first = lend(&format!("{ours}:2")).unwrap();
-        let second = lend(ours).unwrap();
+        let second = lend(ours).err().unwrap();
+        assert_eq!(second.kind(), io::ErrorKind::ResourceBusy);
         // Razem z odbiornikiem oddajemy wszystko, co się z nim łączy.
         assert!(is_lent(ours) && is_lent(&format!("{ours}:1")));
         // Klucze świateł mają małe litery.
@@ -537,11 +637,29 @@ mod tests {
         std::thread::sleep(FRESH);
         assert!(watched.check().is_err());
         drop(first);
-        assert!(is_lent(ours));
-        drop(second);
         assert!(!is_lent(ours) && !is_leaving(ours));
         std::thread::sleep(FRESH);
         assert!(watched.check().is_ok());
+    }
+
+    #[test]
+    fn an_unknown_or_changed_owner_never_gets_a_free_pass() {
+        let key = usb(0xa27);
+        let other = usb(0xa28);
+        let unknown = Watched::of(None);
+        let known = Watched::of(Some(key.into()));
+        assert!(unknown.confirm(Some(key), Some(key)).is_ok());
+        assert!(unknown.confirm(None, Some(key)).is_err());
+        assert!(known.confirm(Some(other), Some(other)).is_err());
+        assert!(known.confirm(None, None).is_err());
+        let _lent = lend(key).unwrap();
+        let mut writes = 0;
+        for handle in [unknown, Watched::of(None), known] {
+            if let Ok(_busy) = handle.enter() {
+                writes += 1;
+            }
+        }
+        assert_eq!(writes, 0);
     }
 
     #[test]
@@ -552,7 +670,6 @@ mod tests {
         std::thread::scope(|scope| {
             // Raport, który wisi, bo urządzenie nie odpowiada.
             let held = watched.enter().unwrap();
-            assert!(held.is_some());
             let lending = scope.spawn(|| lend(key).map(|lent| (lent, Instant::now())));
             std::thread::sleep(FAREWELL + FRESH * 8);
             assert!(!lending.is_finished() && is_lent(key));

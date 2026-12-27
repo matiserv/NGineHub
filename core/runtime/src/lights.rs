@@ -197,6 +197,20 @@ pub(crate) fn spots_of(board: Board, spots: &[Spot], key: &Key) -> Vec<usize> {
 pub trait Output {
     fn send(&mut self, frame: &Frame) -> Result<(), Error>;
 
+    /// Wyjście z kolejką przejmuje pomiar właściwego zapisu w swoim wątku.
+    /// Wywołanie raz przy otwarciu, przed pierwszą klatką.
+    fn track_queue(&mut self, _device: &str) -> bool {
+        false
+    }
+
+    /// Zmiana zapisanego wyglądu tego wyjścia, niezależna od koloru klatki.
+    fn selected(&mut self) {}
+
+    /// Wynik pracy w tle trzeba odebrać także przy nieruchomym obrazie.
+    fn status(&self) -> Result<(), Error> {
+        Ok(())
+    }
+
     /// Oddaje światła urządzeniu, czyli przywraca jego zapisany efekt.
     fn release(&mut self) -> Result<(), Error> {
         Ok(())

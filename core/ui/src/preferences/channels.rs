@@ -23,12 +23,71 @@ const PAGE: usize = 12;
 
 #[derive(Default)]
 pub(super) struct Panel {
+    rates: RatePanel,
     orders: Option<ChannelSettings>,
     entries: BTreeMap<String, Entry>,
     names: BTreeMap<String, aliases::Names>,
     lengths: BTreeMap<String, LengthsEditor>,
     pages: BTreeMap<String, usize>,
     duplicate: bool,
+}
+
+type RateWrite = (String, Rate);
+
+/// Jeden odbiorca dla całego okna. Wybory zapisują się w kolejności kliknięć,
+/// także jeśli pomiędzy nimi nastąpiło odświeżenie listy urządzeń.
+#[derive(Default)]
+struct RatePanel {
+    snapshot: std::sync::Arc<rates::Settings>,
+    send: Option<async_channel::Sender<Option<RateWrite>>>,
+    reading: bool,
+    pending: std::collections::VecDeque<RateWrite>,
+    failed: std::collections::BTreeSet<String>,
+}
+
+impl RatePanel {
+    fn rate(&self, key: &str) -> Rate {
+        self.pending
+            .iter()
+            .rev()
+            .find(|(device, _)| device == key)
+            .map_or_else(|| self.snapshot.rate(key), |(_, rate)| *rate)
+    }
+
+    fn request(&mut self, write: Option<RateWrite>) {
+        if write.is_none() && self.reading {
+            return;
+        }
+        let accepted = self
+            .send
+            .as_ref()
+            .is_some_and(|sender| sender.try_send(write.clone()).is_ok());
+        match write {
+            Some(write) if accepted => self.pending.push_back(write),
+            Some((key, _)) => {
+                self.failed.insert(key);
+            }
+            None => self.reading = accepted,
+        }
+    }
+
+    fn finish(
+        &mut self,
+        snapshot: std::sync::Arc<rates::Settings>,
+        result: Option<(String, bool)>,
+    ) {
+        self.snapshot = snapshot;
+        if let Some((device, ok)) = result {
+            self.pending.pop_front();
+            if ok {
+                self.failed.remove(&device);
+            } else {
+                self.failed.insert(device);
+            }
+        } else {
+            self.reading = false;
+        }
+    }
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -187,6 +246,7 @@ impl Settings {
 
     pub(super) fn read_channels(&mut self, cx: &mut Context<Self>) {
         let mut next = Panel {
+            rates: std::mem::take(&mut self.channels.rates),
             orders: ChannelSettings::load().ok(),
             entries: rgb_outputs::discovered(self.entries, cx),
             pages: std::mem::take(&mut self.channels.pages),
@@ -243,6 +303,29 @@ impl Settings {
             .keys()
             .filter_map(|k| aliases::load(k).ok().map(|n| (k.clone(), n)))
             .collect();
+        if next.rates.send.is_none() {
+            let (send, requests) = async_channel::bounded::<Option<RateWrite>>(32);
+            next.rates.send = Some(send);
+            cx.spawn(async move |view, cx| {
+                while let Ok(write) = requests.recv().await {
+                    let (snapshot, result) = cx
+                        .background_spawn(async move {
+                            let result = write.map(|(device, rate)| {
+                                let ok = rates::save(&device, rate).is_ok();
+                                (device, ok)
+                            });
+                            (rates::current(), result)
+                        })
+                        .await;
+                    let _ = view.update(cx, |view, cx| {
+                        view.channels.rates.finish(snapshot, result);
+                        cx.notify();
+                    });
+                }
+            })
+            .detach();
+        }
+        next.rates.request(None);
         self.channels = next;
         cx.notify();
     }
@@ -374,10 +457,12 @@ impl Settings {
             return None;
         }
         let key = key.to_owned();
+        let rates = &self.channels.rates;
+        let failed = rates.failed.contains(&key);
         let pick = select(
             format!("frame-rate/{key}"),
             "",
-            rate_label(rates::current().rate(&key)),
+            rate_label(rates.rate(&key)),
             choices
                 .iter()
                 .map(|rate| rate_label(*rate).into())
@@ -386,8 +471,7 @@ impl Settings {
             cx,
             move |view, i, _| {
                 if let Some(rate) = choices.get(i) {
-                    let saved = rates::save(&key, *rate);
-                    view.notice = saved.is_err().then(|| t!("hub.save_error"));
+                    view.channels.rates.request(Some((key.clone(), *rate)));
                 }
             },
         );
@@ -395,7 +479,8 @@ impl Settings {
             .flex_1()
             .min_w_0()
             .child(t!("studio.rate"))
-            .child(hint(t!("studio.rate_hint")));
+            .child(hint(t!("studio.rate_hint")))
+            .when(failed, |label| label.child(warning(t!("hub.save_error"))));
         Some(
             row()
                 .gap_3()
@@ -610,6 +695,41 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_blocked_rate_write_never_holds_the_picker_and_keeps_order() {
+        use std::fs::File;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("rates.lock");
+        let lock = File::create(&path).unwrap();
+        lock.lock().unwrap();
+        let (send, requests) = async_channel::bounded::<Option<RateWrite>>(32);
+        let mut panel = RatePanel {
+            send: Some(send),
+            ..Default::default()
+        };
+        let (started, waiting) = std::sync::mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            let first = requests.recv_blocking().unwrap().unwrap();
+            let handle = File::open(path).unwrap();
+            started.send(()).unwrap();
+            handle.lock().unwrap();
+            let last = requests.recv_blocking().unwrap().unwrap();
+            (first, last)
+        });
+        panel.request(Some(("strip".into(), Rate::Hz30)));
+        waiting.recv_timeout(Duration::from_secs(3)).unwrap();
+        panel.request(Some(("strip".into(), Rate::Hz60)));
+        assert_eq!(panel.rate("strip"), Rate::Hz60);
+        lock.unlock().unwrap();
+        let (first, last) = worker.join().unwrap();
+        assert_eq!((first.1, last.1), (Rate::Hz30, Rate::Hz60));
+        panel.finish(Default::default(), Some((first.0, false)));
+        assert!(panel.failed.contains("strip"));
+        assert_eq!(panel.rate("strip"), Rate::Hz60);
+        panel.finish(Default::default(), Some((last.0, true)));
+        assert!(panel.pending.is_empty() && panel.failed.is_empty());
+    }
 
     #[test]
     fn a_rate_is_offered_only_where_it_changes_something() {

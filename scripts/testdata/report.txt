@@ -91,6 +91,7 @@ opened 2, sent 41, received 12, silent 0, failed 1, slowest 2.3
 tool: usbpcap, seconds 84
 classes: safe 37, unrecognised 2, included 2, protected <100
 left out: no-matching-request <10, serial-number <10, name <10, other-device <100, sound <10
+consent: selected 2, included 2, omitted 0
 group 1, at 3.000, requests 8
 group 2, at 8.400, requests 12
 step 1, at 3.050: DPI 1600 to 800

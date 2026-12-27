@@ -33,7 +33,12 @@ pub trait Family: Send + Sync + 'static {
     }
 
     /// Potrzebne tylko rodzinom, które podają `Settings::profiles`.
-    fn select_profile(&self, _port: &mut dyn Port, _number: u8) -> Result<(), Error> {
+    fn select_profile(
+        &self,
+        _port: &mut dyn Port,
+        _shown: &Settings,
+        _number: u8,
+    ) -> Result<(), Error> {
         Err(Error::Unavailable)
     }
 
@@ -89,10 +94,18 @@ impl<F: Family> Connection for Device<F> {
         Ok(self.mark(settings))
     }
 
-    fn select_profile(&self, number: u8) -> Result<Settings, Error> {
+    fn select_profile_from(&self, shown: &Settings, number: u8) -> Result<Settings, Error> {
         let settings = self.talk(|port| {
-            self.family.select_profile(port, number)?;
-            self.family.read(port)
+            self.family.select_profile(port, shown, number)?;
+            let found = self.family.read(port).map_err(|_| Error::NotConfirmed)?;
+            if found.identity != shown.identity
+                || found
+                    .profiles
+                    .is_none_or(|profile| profile.active != number)
+            {
+                return Err(Error::NotConfirmed);
+            }
+            Ok(found)
         })?;
         Ok(self.mark(settings))
     }
@@ -109,7 +122,13 @@ fn save<F: Family>(
     after: &Settings,
 ) -> Result<Settings, Error> {
     family.write(port, before, after)?;
-    family.read(port)?.confirm(before, after)
+    let found = family.read(port).map_err(|_| Error::NotConfirmed)?;
+    if !found.same_profile(before)
+        || matches!(before.identity, Identity::Own(_)) && found.identity != before.identity
+    {
+        return Err(Error::NotConfirmed);
+    }
+    found.confirm(before, after)
 }
 
 fn sheet(battery: Option<Battery>) -> Settings {

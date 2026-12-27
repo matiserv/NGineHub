@@ -151,6 +151,7 @@ pub struct Receipt(Arc<Allowed>);
 
 #[derive(Default)]
 struct Allowed {
+    selected: usize,
     hasher: RandomState,
     prints: HashSet<u64>,
     is_spent: AtomicBool,
@@ -159,14 +160,20 @@ struct Allowed {
 impl Receipt {
     fn of<'a>(ops: impl Iterator<Item = &'a Op>) -> Self {
         let mut allowed = Allowed::default();
-        let prints = ops.map(|op| allowed.print(op)).collect();
+        let prints = ops
+            .map(|op| {
+                allowed.selected += 1;
+                allowed.print(op)
+            })
+            .collect();
         allowed.prints = prints;
         Self(Arc::new(allowed))
     }
 
-    /// Ile różnych raportów użytkownik dołączył.
+    /// Ile operacji użytkownik zatwierdził, wliczając powtórzenia i operacje
+    /// pomijane później przy skracaniu raportu.
     pub fn count(&self) -> usize {
-        self.0.prints.len()
+        self.0.selected
     }
 
     /// Raport jest już zapisany. Następny wymaga nowej zgody.

@@ -42,6 +42,21 @@ pub(super) fn stamp(path: &Path) -> Stamp {
     Some((file.modified().ok()?, file.len()))
 }
 
+static CHECKS: AtomicU64 = AtomicU64::new(0);
+
+/// Liczba zakończonych oczekiwań obserwatora plików w tym procesie.
+/// Obejmuje zarówno powiadomienia systemu, jak i cykliczne sprawdzanie.
+pub fn observations() -> u64 {
+    CHECKS.load(SeqCst)
+}
+
+static RESUMES: AtomicU64 = AtomicU64::new(0);
+
+/// Zmiana oznacza, że sprzęt mógł zapomnieć kolory mimo zachowania uchwytu.
+pub fn resume_revision() -> u64 {
+    RESUMES.load(SeqCst)
+}
+
 static REVISION: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Default)]
@@ -142,8 +157,12 @@ fn watch() {
     let mut asleep = Asleep::new(Instant::now());
     loop {
         let touched = changes.wait();
+        CHECKS.fetch_add(1, SeqCst);
         // Urządzenia mogły stracić kolory.
         let slept = asleep.passed(Instant::now());
+        if slept {
+            RESUMES.fetch_add(1, SeqCst);
+        }
         {
             let mut listeners = listeners();
             listeners.wakers.retain(|waker| waker.upgrade().is_some());

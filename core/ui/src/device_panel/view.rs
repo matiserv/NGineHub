@@ -412,8 +412,14 @@ impl Panel {
             &numbers,
             cx,
             |panel, number, cx| {
+                let Some(shown) = panel.stored().cloned() else {
+                    return;
+                };
+                if panel.is_changed() {
+                    return;
+                }
                 panel.talk(Task::Profile(number), None, cx, move |connection| {
-                    connection.select_profile(number)
+                    connection.select_profile_from(&shown, number)
                 });
             },
         );
@@ -442,10 +448,7 @@ impl Panel {
         let draft = self.draft.as_ref().filter(|_| !self.busy)?;
         let rescue = self.rescue.as_ref()?;
         let is_part = matches!(self.range, super::Range::Only(_));
-        if draft.guessed
-            || is_part && !rescue.sure
-            || !rescue.save.fits(&self.device.name, &draft.stored)
-        {
+        if is_part && !rescue.sure || !draft.accepts_restore(&self.device.name, rescue) {
             return None;
         }
         let (text, button) = if rescue.sure {
@@ -466,14 +469,48 @@ impl Panel {
         Some(offer.child(button).into_any_element())
     }
 
+    fn history_warning(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        use super::restore::Operation;
+        let pending = self.warning.as_ref().filter(|warning| {
+            !self.busy && !self.rescanned && warning.applies(&self.device, self.draft.as_ref())
+        })?;
+        let label = match pending.operation {
+            Operation::Save => t!("device.history.save_once"),
+            Operation::Reset => t!("device.history.reset_once"),
+        };
+        let shown = pending.clone();
+        let cancel = button(
+            "history-cancel",
+            t!("device.history.cancel"),
+            true,
+            cx,
+            move |panel, cx| panel.decide_history(&shown, false, cx),
+        );
+        let shown = pending.clone();
+        let proceed = button("history-proceed", label, true, cx, move |panel, cx| {
+            panel.decide_history(&shown, true, cx)
+        });
+        let text = t!("device.history.warning", &self.device.name);
+        Some(
+            banner(text)
+                .flex_wrap()
+                .gap_y_2()
+                .child(row().flex_wrap().gap_2().child(cancel).child(proceed))
+                .into_any_element(),
+        )
+    }
+
     /// Dlaczego nie ma ustawień. Efekty z programu działają niezależnie od tego.
     fn trouble(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if let Some(warning) = self.history_warning(cx) {
+            return Some(warning);
+        }
         if let Some(error) = self.failure {
             // Przy dwóch przyciskach dłuższy opis dostaje własny wiersz.
-            let sure = self.rescue.as_ref().is_some_and(|rescue| rescue.sure);
+            let sure = !self.is_changed() && self.rescue.as_ref().is_some_and(|rescue| rescue.sure);
             let restore = sure.then(|| self.restore_button(cx));
-            let retry = self.reload_button(cx);
-            let actions = row().flex_none().gap_2().children(restore).child(retry);
+            let retry = (!self.is_changed()).then(|| self.reload_button(cx));
+            let actions = row().flex_none().gap_2().children(restore).children(retry);
             let banner = banner(error.message()).when(sure, |this| this.flex_wrap().gap_y_2());
             return Some(banner.child(actions).into_any_element());
         }

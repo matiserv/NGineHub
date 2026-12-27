@@ -78,7 +78,7 @@ fn serve(opened: &Opened, model: &Model, commands: &Receiver<Quit>) -> HidResult
         }
         if checked.elapsed() >= RETRY {
             checked = Instant::now();
-            opened.device.get_device_info()?;
+            opened.check(model.pid)?;
         }
     }
 }

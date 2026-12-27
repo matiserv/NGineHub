@@ -57,11 +57,20 @@ trait Engine {
 fn write(engine: &mut impl Engine, before: &Settings, after: &Settings) -> Result<Settings, Error> {
     let reading = engine.read()?;
     let plan = plan(&reading, before, after)?;
+    let same = |now: &Reading| {
+        now.gadget.identity() == before.identity
+            && now.gadget.connection == reading.gadget.connection
+            && now
+                .gadget
+                .memory()
+                .and_then(|memory| memory.current_sector())
+                == before.physical_profile
+    };
     if let Some(order) = plan.device.clone() {
         engine.order(&reading, order)?;
         let stored = engine.read()?;
         // Po nieudanym zapisie program dalej pilnuje poprzednich wartości.
-        if stored.gadget.error.is_some() || !plan.device_confirmed(&stored) {
+        if !same(&stored) || stored.gadget.error.is_some() || !plan.device_confirmed(&stored) {
             return Err(Error::NotConfirmed);
         }
     }
@@ -70,7 +79,7 @@ fn write(engine: &mut impl Engine, before: &Settings, after: &Settings) -> Resul
     }
     for attempt in 1.. {
         let result = engine.read()?;
-        if plan.confirmed_by(&result) {
+        if same(&result) && plan.confirmed_by(&result) {
             return Ok(describe(&result));
         }
         if attempt == CONFIRMATIONS {
@@ -84,10 +93,20 @@ fn write(engine: &mut impl Engine, before: &Settings, after: &Settings) -> Resul
 fn select_profile(engine: &mut impl Engine, number: u8) -> Result<Settings, Error> {
     let reading = engine.read()?;
     let place = profile_place(&reading.gadget, number).ok_or(Error::EmptyProfile)?;
-    engine.order(&reading, OnboardOrder::Use(place))?;
+    let target = reading
+        .gadget
+        .memory()
+        .and_then(|memory| memory.target(place))
+        .ok_or(Error::ChangedMeanwhile)?;
+    engine.order(&reading, OnboardOrder::Use(target))?;
     let result = engine.read()?;
-    let active = result.gadget.onboard.as_ref().map(|onboard| onboard.active);
-    if active == Some(place) {
+    if result.gadget.identity() == reading.gadget.identity()
+        && result.gadget.connection == reading.gadget.connection
+        && result.gadget.error.is_none()
+        && result.gadget.memory().is_some_and(|memory| {
+            memory.active == place && memory.current_sector() == Some(target.sector)
+        })
+    {
         Ok(describe(&result))
     } else {
         Err(Error::NotConfirmed)
@@ -227,8 +246,14 @@ mod tests {
             }
             let onboard = self.reading.gadget.onboard.as_mut().unwrap();
             match order {
-                OnboardOrder::Save(place, stored) => onboard.profiles[place as usize] = *stored,
-                OnboardOrder::Use(place) => onboard.active = place,
+                OnboardOrder::Save(target, stored) => {
+                    assert_eq!(onboard.target(target.number), Some(target));
+                    onboard.profiles[target.number as usize] = *stored;
+                }
+                OnboardOrder::Use(target) => {
+                    assert_eq!(onboard.target(target.number), Some(target));
+                    onboard.active = target.number;
+                }
                 _ => unreachable!(),
             }
             Ok(())
@@ -262,6 +287,7 @@ mod tests {
             sidetone: Some(20),
             onboard: Some(Onboard {
                 profiles: vec![profile.clone(), profile],
+                sectors: vec![1, 2],
                 ..Default::default()
             }),
             ..Default::default()
@@ -295,6 +321,58 @@ mod tests {
             Ok(settings.clone())
         );
         assert!(mouse.orders.is_empty() && mouse.sets == 0);
+    }
+
+    #[test]
+    fn a_changed_override_or_stored_rate_stops_the_plan_before_io() {
+        for (old, new, persisted) in [
+            (None, Some(250), 1000),
+            (Some(250), None, 1000),
+            (Some(250), Some(500), 1000),
+            (Some(250), Some(250), 500),
+        ] {
+            let mut mouse = mouse();
+            mouse.reading.gadget.rate = Some(Dial {
+                options: vec![250, 500, 1000],
+                value: old.unwrap_or(1000),
+            });
+            mouse.reading.settings.managed = true;
+            mouse.reading.settings.rate = old;
+            let (before, after) = changed(&mouse, Setting::DpiStage(1), 1200);
+            assert_eq!(before.unsaved, old.is_some());
+            mouse.reading.settings.rate = new;
+            let gadget = &mut mouse.reading.gadget;
+            gadget.rate.as_mut().unwrap().value = new.unwrap_or(persisted);
+            gadget.onboard.as_mut().unwrap().profiles[0].rate = persisted;
+            assert_eq!(
+                write(&mut mouse, &before, &after),
+                Err(Error::ChangedMeanwhile)
+            );
+            assert!(mouse.orders.is_empty());
+            assert_eq!(mouse.sets, 0);
+        }
+    }
+
+    #[test]
+    fn an_override_only_save_keeps_a_restorable_rate() {
+        use ngine_core::device::history::Point;
+        let mut mouse = mouse();
+        mouse.reading.gadget.rate = Some(Dial {
+            options: vec![250, 500, 1000],
+            value: 250,
+        });
+        mouse.reading.settings.managed = true;
+        mouse.reading.settings.rate = Some(250);
+        let before = describe(&mouse.reading);
+        assert!(before.unsaved);
+        let point = Point::of(&before).unwrap();
+        let now = write(&mut mouse, &before, &before).unwrap();
+        assert_eq!(now.number(Setting::PollingRate), Some(250));
+        assert!(!now.unsaved);
+        let restored = point.apply(&now, &EngineConnection::new("mock".into()));
+        let back = write(&mut mouse, &now, &restored).unwrap();
+        assert_eq!(back.number(Setting::PollingRate), Some(1000));
+        assert_eq!(mouse.orders.len(), 2);
     }
 
     #[test]
@@ -335,5 +413,15 @@ mod tests {
         assert_eq!(settings.number(Setting::DpiStage(1)), Some(3200));
         assert_eq!(settings.profiles.unwrap().active, 2);
         assert_eq!(select_profile(&mut mouse, 3), Err(Error::EmptyProfile));
+        mouse
+            .reading
+            .gadget
+            .onboard
+            .as_mut()
+            .unwrap()
+            .sectors
+            .clear();
+        assert_eq!(select_profile(&mut mouse, 1), Err(Error::ChangedMeanwhile));
+        assert_eq!(mouse.orders.len(), 1);
     }
 }

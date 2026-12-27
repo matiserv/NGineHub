@@ -370,7 +370,10 @@ fn gdi_takes_over_while_windows_refuses_and_duplication_comes_back() {
     drop(blocker);
     until(&mut source, is_fast);
     // Tak wygląda zerwanie sesji przez zmianę trybu ekranu.
-    source.lose(windows::Win32::Graphics::Dxgi::DXGI_ERROR_ACCESS_LOST.into());
+    source.lose(
+        windows::Win32::Graphics::Dxgi::DXGI_ERROR_ACCESS_LOST.into(),
+        true,
+    );
     until(&mut source, is_gdi);
     until(&mut source, is_fast);
 }

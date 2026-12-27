@@ -79,6 +79,11 @@ fn described<T>(path: &str, read: impl FnOnce(&HIDP_CAPS, PHIDP_PREPARSED_DATA) 
 
 type Counts = (HIDP_REPORT_TYPE, u16, u16);
 
+/// windows-native dopełnia krótkie raporty i obcina zbyt długie do tego rozmiaru.
+pub(super) fn output_length(path: &str) -> Option<usize> {
+    described(path, |caps, _| usize::from(caps.OutputReportByteLength))
+}
+
 fn counts(caps: &HIDP_CAPS) -> [Counts; 3] {
     [
         (
@@ -166,7 +171,7 @@ pub(super) fn serial(_: &str) -> Option<String> {
 /// odtwarza go z danych systemu. Bez `open_path`, bo dziennik jest dla rozmów,
 /// a tu niczego nie wysyłamy.
 pub(super) fn descriptor(path: &str) -> Option<Vec<u8>> {
-    let watched = super::lent::Watched::new(path);
+    let watched = super::lent::Watched::new(path, None).ok()?;
     // Otwarcie w hidapi pyta urządzenie o nazwę i numer.
     let _held = watched.enter().ok()?;
     let path = std::ffi::CString::new(path).ok()?;

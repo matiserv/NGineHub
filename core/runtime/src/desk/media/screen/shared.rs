@@ -208,6 +208,14 @@ impl Channel {
     pub fn age(&self) -> u64 {
         crate::trace::now().saturating_sub(self.block().taken.load(Relaxed))
     }
+
+    #[cfg(test)]
+    pub fn is_blank(&self) -> bool {
+        self.block()
+            .pixels
+            .iter()
+            .all(|word| word.load(Relaxed) == 0)
+    }
 }
 
 /// Prawo do odczytu pulpitu. Mutex należy do wątku, więc nie wolno go przenieść.
@@ -233,6 +241,11 @@ impl Owner<'_> {
         if let Some(picture) = picture {
             for (word, bytes) in block.pixels.iter().zip(picture.0.as_chunks().0) {
                 word.store(u64::from_ne_bytes(*bytes), Relaxed);
+            }
+        } else {
+            // Czyścimy również po przerwanym zapisie poprzedniego właściciela.
+            for word in &block.pixels {
+                word.store(0, Relaxed);
             }
         }
         block.sequence.store(writing.wrapping_add(1), Release);

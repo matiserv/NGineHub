@@ -46,26 +46,33 @@ struct Brand {
     leaving: Vec<JoinHandle<()>>,
     /// Serwer sam rozmawia ze sprzętem, więc nagrywanie czeka na jego koniec.
     busy: Vec<Busy>,
+    /// Serwer wykrył USB, którego nie można bezpiecznie przypisać do klucza.
+    unknown_usb: bool,
 }
 
 /// Urządzenia USB, do których może pisać działający serwer.
-fn hold(expected: &[String], devices: &[Identified]) -> Vec<Busy> {
-    let known = devices.iter().filter_map(|target| target.instance.as_ref());
-    let mut busy: Vec<_> = expected
-        .iter()
-        .chain(known)
-        .filter_map(|instance| Busy::with(instance))
-        .collect();
-    if devices.iter().any(is_unknown_usb) {
-        busy.extend(Busy::with_any());
+fn hold(
+    expected: &[String],
+    devices: &[Identified],
+    unknown_usb: bool,
+) -> std::io::Result<Vec<Busy>> {
+    let mut busy = Vec::new();
+    for instance in expected {
+        busy.push(Busy::with(instance)?.ok_or(std::io::ErrorKind::InvalidInput)?);
     }
-    busy
+    for instance in devices.iter().filter_map(|target| target.instance.as_ref()) {
+        busy.push(Busy::with(instance)?.ok_or(std::io::ErrorKind::InvalidInput)?);
+    }
+    if unknown_usb {
+        busy.push(Busy::with_any()?);
+    }
+    Ok(busy)
 }
 
 /// Kontroler USB, którego nie umiemy powiązać z egzemplarzem ze skanu.
-fn is_unknown_usb(target: &Identified) -> bool {
-    let place = target.device.location.to_ascii_lowercase();
-    target.instance.is_none() && (place.contains("hid") || place.contains("usb"))
+fn is_usb(location: &str) -> bool {
+    let place = location.to_ascii_lowercase();
+    place.contains("hid") || place.contains("usb")
 }
 
 impl Brand {
@@ -115,8 +122,7 @@ impl Brand {
                     .iter()
                     .filter_map(|target| target.instance.as_ref())
                     .chain(&self.expected);
-                known.any(|instance| lent::is_leaving(instance))
-                    || roster.devices.iter().any(is_unknown_usb)
+                self.unknown_usb || known.any(|instance| lent::is_leaving(instance))
             })
     }
 
@@ -458,7 +464,18 @@ fn connect(shared: &Shared, hardware: Hardware, tell: &impl Fn(Event)) {
             // Drugi start skończyłby się tak samo i znów zresetował światła.
             brand.link = Link::Unreachable;
         }
-        Ok((session, count, devices)) => {
+        Ok((session, count, (devices, unknown_usb))) => {
+            let Ok(busy) = hold(&expected, &devices, unknown_usb) else {
+                let brand = state.brand(hardware.family);
+                brand.retire(move || {
+                    session.close();
+                    drop(turn);
+                });
+                brand.failed(Instant::now());
+                drop(state);
+                tell(Event::Link);
+                return;
+            };
             state.revision += 1;
             let revision = state.revision;
             let brand = state.brand(hardware.family);
@@ -467,7 +484,8 @@ fn connect(shared: &Shared, hardware: Hardware, tell: &impl Fn(Event)) {
             brand.next = None;
             brand.counted = count;
             brand.survey = false;
-            brand.busy = hold(&expected, &devices);
+            brand.busy = busy;
+            brand.unknown_usb = unknown_usb;
             brand.detected_with = expected;
             brand.roster = Some(Roster {
                 session,
@@ -492,11 +510,21 @@ fn survey(
     hardware: Hardware,
     session: &Session,
     previous: &[Identified],
-) -> Option<Vec<Identified>> {
+) -> Option<(Vec<Identified>, bool)> {
     let found = session.survey().ok()?;
+    let mut unknown_usb = false;
     let mut devices: Vec<_> = found
         .into_iter()
-        .filter_map(|found| hardware.identify(found))
+        .filter_map(|found| {
+            // Odrzucenie kontrolera z listy panelu nie usuwa go z serwera.
+            let usb = is_usb(&found.device.location);
+            let target = hardware.identify(found);
+            unknown_usb |= usb
+                && target
+                    .as_ref()
+                    .is_none_or(|target| target.instance.is_none());
+            target
+        })
         .collect();
     crate::rgb_outputs::apply_gpu_defaults(&mut devices, ngine_core::adapters::adapters);
     for target in &devices {
@@ -508,13 +536,18 @@ fn survey(
             ngine_core::trace::error("openrgb", format_args!("zone map: {error}"));
         }
     }
-    Some(devices)
+    Some((devices, unknown_usb))
 }
 
 fn refresh(shared: &Shared, hardware: Hardware, session: &Arc<Session>, tell: &impl Fn(Event)) {
     if !std::mem::take(&mut shared.lock().brand(hardware.family).survey) {
         return;
     }
+    // Podczas ponownego wykrywania mogą dojść urządzenia bez znacznika.
+    let Ok(turn) = lent::enter_any() else {
+        shared.lock().brand(hardware.family).survey = true;
+        return;
+    };
     let count = session.probe();
     let previous = shared.lock().roster(hardware.family);
     let devices = survey(
@@ -525,19 +558,30 @@ fn refresh(shared: &Shared, hardware: Hardware, session: &Arc<Session>, tell: &i
     let mut state = shared.lock();
     let revision = state.revision + 1;
     let brand = state.brand(hardware.family);
-    let (Ok(count), Some(devices)) = (count, devices) else {
-        // Lista zmieniała się w trakcie odczytu. Spróbujemy przy następnym
-        // sprawdzeniu.
-        brand.survey = true;
-        return;
-    };
     let Some(roster) = &mut brand.roster else {
         return;
     };
     if !Arc::ptr_eq(&roster.session, session) {
         return;
     }
-    brand.busy = hold(&brand.expected, &devices);
+    let refreshed = count
+        .ok()
+        .zip(devices)
+        .and_then(|(count, (devices, unknown_usb))| {
+            let busy = hold(&brand.expected, &devices, unknown_usb).ok()?;
+            Some((count, devices, unknown_usb, busy))
+        });
+    let Some((count, devices, unknown_usb, busy)) = refreshed else {
+        // Zachowaj stare znaczniki i ochronę nowych urządzeń aż do zatrzymania.
+        brand.busy.push(turn);
+        brand.drop_session();
+        brand.failed(Instant::now());
+        drop(state);
+        tell(Event::Devices(hardware.family));
+        return;
+    };
+    brand.busy = busy;
+    brand.unknown_usb = unknown_usb;
     brand.counted = count;
     if roster.devices[..] == devices[..] {
         return;
@@ -551,6 +595,13 @@ fn refresh(shared: &Shared, hardware: Hardware, session: &Arc<Session>, tell: &i
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_bad_usb_key_cannot_give_the_server_partial_protection() {
+        let expected = vec![format!("{:032x}", std::process::id()), "unknown".into()];
+        assert!(super::hold(&expected, &[], false).is_err());
+        assert_eq!(super::hold(&[], &[], true).unwrap().len(), 1);
+    }
+
     use super::*;
     use ngine_core::layout::Element;
 

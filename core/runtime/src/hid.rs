@@ -93,29 +93,45 @@ struct Listed {
     old: bool,
 }
 
+fn matching(api: &HidApi, vid: u16) -> Vec<DeviceInfo> {
+    api.device_list()
+        .filter(|d| d.vendor_id() == vid)
+        .cloned()
+        .collect()
+}
+
 pub fn collections(vid: u16) -> HidResult<Vec<DeviceInfo>> {
+    with_api(true, |api| Ok(matching(api, vid)))
+}
+
+/// Tylko bieżący spis. Sprawdzamy odroczenie pod tą samą blokadą co odczyt,
+/// zanim inny wątek zdąży odświeżyć listę.
+pub fn surveyed_collections(vid: u16) -> HidResult<Option<Vec<DeviceInfo>>> {
     with_api(true, |api| {
-        Ok(api
-            .device_list()
-            .filter(|d| d.vendor_id() == vid)
-            .cloned()
-            .collect())
+        Ok((!is_survey_postponed()).then(|| matching(api, vid)))
     })
 }
 
 pub fn open_path(path: &str) -> HidResult<HidDevice> {
+    open_checked(path, None)
+}
+
+fn open_checked(path: &str, expected: Option<&str>) -> HidResult<HidDevice> {
     let name = CString::new(path).map_err(|_| HidError::HidApiErrorEmpty)?;
     if name.as_bytes().is_empty() {
         return Err(HidError::HidApiErrorEmpty);
     }
-    let watched = lent::Watched::new(path);
+    let watched = lent::Watched::new(path, expected)?;
     let held = watched.enter()?;
     let result = with_api(false, |api| api.open_path(&name));
+    if result.is_ok() {
+        watched.confirm(usb_instance_for_hid(path).as_deref(), expected)?;
+    }
     // Dopiero teraz, bo otwarta ścieżka nie przejdzie już na inne urządzenie.
     let link = link(path);
     trace::opened(link, result.as_ref().err().map(|error| error as _));
     drop(held);
-    result.map(|device| HidDevice::new(device, link, watched))
+    result.map(|device| HidDevice::new(device, link, watched, path))
 }
 
 /// Miejsce kolekcji w dzienniku. Opis pytamy systemu przy każdym otwarciu, bo
@@ -154,17 +170,10 @@ fn link(path: &str) -> trace::LinkId {
     trace::add(path, identity, place, serial)
 }
 
-/// Linux ponownie przydziela numery hidraw. Po otwarciu uchwytu, ale
-/// przed pierwszym raportem, potwierdzamy identyfikator z wcześniejszego skanu.
+/// Po otwarciu uchwytu, ale przed pierwszym raportem, potwierdzamy
+/// identyfikator z wcześniejszego skanu. Ścieżki mogą być przydzielane ponownie.
 pub fn open_instance_path(path: &str, instance: &str) -> HidResult<HidDevice> {
-    let device = open_path(path)?;
-    #[cfg(target_os = "linux")]
-    if usb_instance_for_hid(path).as_deref() != Some(instance) {
-        return Err(HidError::HidApiErrorEmpty);
-    }
-    #[cfg(windows)]
-    let _ = instance;
-    Ok(device)
+    open_checked(path, Some(instance))
 }
 
 /// Wszystkie kolekcje jednego egzemplarza USB.

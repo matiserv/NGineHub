@@ -26,6 +26,7 @@ struct Virtual {
     rate: u8,
     game: bool,
     active_profile: u8,
+    profile_replies: std::collections::VecDeque<u8>,
     assigned: Vec<u8>,
     buttons: BTreeMap<(u8, u8), [u8; 7]>,
     /// Basilisk V3 X pomija w odpowiedzi numer warstwy.
@@ -65,6 +66,7 @@ impl Default for Virtual {
             rate: 8,
             game: false,
             active_profile: 1,
+            profile_replies: Default::default(),
             assigned: vec![1, 3],
             buttons: BTreeMap::new(),
             short_buttons: false,
@@ -165,7 +167,12 @@ impl Virtual {
                 reply[8] = 5;
                 reply[9..9 + self.assigned.len()].copy_from_slice(&self.assigned);
             }
-            (5, 0x84, 0 | 1) => reply[8] = self.active_profile,
+            (5, 0x84, 0 | 1) => {
+                reply[8] = self
+                    .profile_replies
+                    .pop_front()
+                    .unwrap_or(self.active_profile)
+            }
             (5, 4, 1) => self.active_profile = arguments[0],
             (2, 0x8c, 10) => {
                 assert_eq!(arguments[2], 0);

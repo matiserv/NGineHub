@@ -322,6 +322,8 @@ pub(crate) fn remove_unused(files: Vec<PathBuf>, kept: &[PathBuf]) {
 /// Kolejne klatki tego samego źródła nie otwierają pliku ponownie.
 #[derive(Default)]
 pub(super) struct Input {
+    #[cfg(test)]
+    pub(super) queries: Option<usize>,
     file: Option<(u64, Arc<Clip>)>,
     retry: Option<(u64, u64)>,
     #[cfg(windows)]
@@ -338,6 +340,11 @@ impl Input {
         if p.screen {
             self.file = None;
             self.retry = None;
+            #[cfg(test)]
+            if let Some(queries) = &mut self.queries {
+                *queries += 1;
+                return None;
+            }
             #[cfg(windows)]
             return self.screen.get_or_insert_default().latest();
             #[cfg(not(windows))]

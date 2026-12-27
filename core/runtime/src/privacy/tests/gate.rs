@@ -170,6 +170,39 @@ fn lines_that_nobody_can_explain_lose_their_bytes() {
 }
 
 #[test]
+fn short_serials_are_scrubbed_as_words_without_rewriting_protocol_numbers() {
+    let serials = ["Az", "bcd", "C08B", "ZX7Q2", "AB1234"].map(str::to_owned);
+    let guard = Guard {
+        serials: &serials,
+        receipt: None,
+    };
+    let text = check(
+        "did: AZ BcD c08b zx7q2 ab1234 Aztec\n[traffic 046D:C08B#1 if1 FF00:0002]",
+        &guard,
+    );
+    assert_eq!(
+        text.text(),
+        "did: ** ** ** ** ** Aztec\n[traffic 046D:C08B#1 if1 FF00:0002]"
+    );
+}
+
+#[test]
+fn short_serials_leave_replay_markers_intact_but_not_free_text() {
+    let serials = ["12", "if1", "lines", "answers", "046D:C08B"].map(str::to_owned);
+    let guard = Guard {
+        serials: &serials,
+        receipt: None,
+    };
+    let section = "[recording 046D:C08B if1 usbpcap unit 12]\nrepeated 12, lines 2\n3.000 > 0.5 11 FF 00 0A 22 01 +14\nanswers 3.000\n3.002 < 0.0 11 FF 00 0A 0C +15\n";
+    let prose = "[recording-info 046D:C08B]\nstep 1, at 3.000: if1 12\nrepeated 12, lines 2 extra\n[recording 046D:C08B if1 12]\n";
+    let result = check(&format!("{section}{prose}"), &guard);
+    assert!(result.text().starts_with(section), "{}", result.text());
+    assert!(!result.text()[section.len()..].contains("12"));
+    let replay = crate::trace::replay::Replay::from_report(result.text(), "046D:C08B if1").unwrap();
+    assert_eq!(replay.left(), 24);
+}
+
+#[test]
 fn numbers_of_connected_devices_are_removed_from_the_whole_text() {
     let serials = ["SN12AB34C".to_owned()];
     let guard = Guard {

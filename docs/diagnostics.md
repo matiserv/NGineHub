@@ -10,9 +10,9 @@ A report should be enough to fix a problem even if its author never writes again
 4. Describe what you did, what happened and what you expected.
 5. If you can, [record the manufacturer's app](#record-the-manufacturers-app). For a device NGineHub does not support, it is the most useful part.
 6. Check the preview. Select **Copy summary** and paste the text into the [report form](https://github.com/matiserv/NGineHub/issues/new?template=app_report.yml).
-7. Select **Save report** and drag the file into the same form. Only the file holds the conversation with the device and the recording.
+7. Select **Save report** if you want to share the file as well. A device conversation and a USB recording are separate attachments within that file. Turning off the conversation leaves the recording in place. Remove the recording separately or share only the reviewed summary.
 
-If the window does not open, run `nginehub.exe --report`. It writes the same file without starting the interface and shows it in its folder.
+If the window does not open, run `nginehub.exe --report`. It saves a diagnostic report without your answers or a USB recording and shows it in its folder. Review the file before sharing it.
 
 NGineHub never sends a report. It stays on your computer until you attach it yourself.
 
@@ -34,7 +34,9 @@ Live recording is experimental. NGineHub only listens. It installs no driver, re
 
 If you record a keyboard, do not type on it while you change settings, and wait three seconds after writing a step on it. Unknown commands and light changes sent within two seconds after a key press are left out, because lights that react to keys would show what you typed.
 
-The recording ends on its own after 10 minutes, at 256 MB or when the device is unplugged. It stays in the memory of NGineHub. The raw data never reaches the disk or the journal, and leaving the page cancels the recording.
+The recording ends on its own after 10 minutes, at the size limit or when the device is unplugged. It stays in memory. Leaving the page cancels a live session. Wait for the capture component to finish before starting again. The report distinguishes losses in the application from losses reported by the operating system. An unavailable count does not mean zero.
+
+The program reserves the selected device across its processes, including devices sharing a receiver. This reservation covers the current Windows session or Linux processes with the same effective user ID and a shared `/tmp` directory. It will refuse to start if another recorder owns it or a program cannot confirm that it has finished its device operations. Windows checks that the capture process belongs to its job before accepting data. On Linux, permission is checked for the bus of the selected device. Once NGineHub has finished closing the recorder, it releases the reservation.
 
 **NGineHub lets go of the device first.** The window, the lighting engines and the OpenRGB server started by NGineHub stop all commands to it and confirm that nothing is still in progress. A program of NGineHub started later respects this too. Without the confirmation the recording does not start. After the recording, a cancellation or a crash the device is used again. NGineHub cannot promise this for other programs, so close them yourself.
 
@@ -50,7 +52,9 @@ Every packet belongs to one of three groups.
 | Unrecognised | configuration commands NGineHub does not know. Left out unless you add them |
 | Protected | key presses, mouse movement and buttons, other devices, serial numbers, names, macros and anything that could be one of them. Removed at once. No option brings them back |
 
-To help with a new device, switch on **Include unrecognised configuration packets**, look through the packets, switch off those you do not want to share and select **Add selected to this report**. They can contain profile names, macros or data specific to your unit, and a preview of binary data does not guarantee that you will notice everything private. Until you add them they are only in memory, for at most 30 minutes. The consent covers one report. After saving, they are gone from memory and the next report asks again.
+To help with a new device, switch on **Include unrecognised configuration packets**, look through the packets, switch off those you do not want to share and select **Add selected to this report**. Unrecognised data may contain private information. Review the final preview, including the counts of selected, included and omitted entries. The size limit or the final privacy check may remove some of your selections. A report can describe up to 50 steps.
+
+Consent applies to this report and this device. Leaving the wizard or withdrawing consent discards the optional selection. Changing the device removes the attachment. If the device disappears, return to the selection or remove the attachment before saving. Saving a report consumes the consent. An earlier save cannot overwrite a file with the same name.
 
 ### Record with Wireshark
 
@@ -103,7 +107,9 @@ The `classes` line of the report counts the packets of the three [groups](#unrec
 | `not-recorded` | the recording has only the beginning of the report | time to the second, report number and length |
 | `unrecognised` | an unknown command. The only reason you can overrule | everything if you added it, otherwise time to the second, report number and length |
 
-A report from the device counts as an answer only if it comes soon after a command and repeats at least two bytes from the beginning of it: within one second for an unknown device and two for a protocol NGineHub knows. Each command can have one such answer. If the same beginning also comes without a command, it is an event, and the earlier answers disappear too. A feature report that the app asked for is always an answer.
+Only an unambiguous reply to a matching request may supply data. A common prefix alone cannot authorise private bytes. Missing, delayed or conflicting feature descriptions can suppress an entire HID++ reply. Authentication traffic and ambiguous HID data stay protected even if unrecognised configuration packets are selected.
+
+The importer tracks the recording source, USB configuration and alternate interface. It keeps two connections separate unless the source, device version and known serial number agree. A missing completion remains unconfirmed. Report directions require independent evidence. After kernel packet loss the Linux helper stops trusting its interface map for the rest of the session.
 
 Some apps receive key presses through the same collection as the answers, so NGineHub hides the contents whenever it is not sure. A real answer can also lose its contents this way. Some things cannot be recognised:
 
@@ -133,7 +139,11 @@ NGineHub reads files up to 1 GB. It stops at 64 connections of the device, 16 se
 | `recording-info`, `recording` | what the manufacturer's app exchanged with the selected device, only if you added a recording and only in the saved file |
 | `crash` | the cause of a crash from the last 14 days |
 
-Contents of the exchanged reports are included only in the saved file, only for the device you selected and only while **Include the conversation with the device** is on. They may contain macros and key assignments stored in that device. For other devices the report keeps the statistics and the failed operations.
+**Include the conversation with the device** controls the recent journal for the selected device. It leaves the separate USB recording untouched. The copied summary omits the packet contents of both. If you have concerns about macros, device memory or assignments, share just the summary after reviewing it.
+
+Each process limits its journal response to 4 MiB of encoded JSON. If the recent traffic does not fit, the sender keeps newer entries and records how many older rows it omitted. A timeout ends that request. The rest of the report can still be prepared.
+
+In `[pace]`, `queued` counts accepted frames and `frames` counts successful driver calls. `repeats` are included in `frames`. A UDP send cannot confirm physical delivery. `replaced` counts superseded frames. Measurements marked `inactive` belong to recently closed outputs. Up to 64 inactive entries remain for up to five minutes. Rates use measured intervals within bursts, excluding pauses of a second or longer.
 
 ## Privacy
 

@@ -624,6 +624,14 @@ pub struct Settings {
     pub battery_percent: Option<u8>,
     pub charging: Option<bool>,
     pub profiles: Option<Profiles>,
+    /// Fizyczny bank, gdy numer na liście jest zmienny albo lista jest ukryta.
+    pub physical_profile: Option<u16>,
+    /// Wartości zapisane w pamięci, które program nadpisał tylko na czas sesji.
+    pub persisted: Vec<(Setting, Value)>,
+    /// Położenia fizycznych poziomów DPI w kolejności widocznej w panelu.
+    pub dpi_slots: Vec<usize>,
+    /// Wspólny suwak obu osi. Historię i potwierdzenie nadal prowadzimy osobno.
+    pub linked_axes: Vec<u8>,
     pub can_restore_factory: bool,
     /// Wyjątki od `Storage::Device`: urządzenie może ich nie zapamiętać.
     pub maybe_forgotten: Vec<Setting>,
@@ -647,6 +655,10 @@ impl Settings {
             battery_percent: None,
             charging: None,
             profiles: None,
+            physical_profile: None,
+            persisted: Vec::new(),
+            dpi_slots: Vec::new(),
+            linked_axes: Vec::new(),
             can_restore_factory: false,
             maybe_forgotten: Vec::new(),
             not_reported: Vec::new(),
@@ -689,6 +701,12 @@ impl Settings {
     pub fn topics(&self) -> Vec<(Topic, Vec<(Setting, &Input)>)> {
         let mut topics: Vec<(Topic, Vec<(Setting, &Input)>)> = Vec::new();
         for (setting, input) in &self.controls {
+            if let Setting::DpiStageVertical(stage) = setting
+                && self.linked_axes.contains(stage)
+                && self.value(Setting::DpiStage(*stage)) == Some(input.value())
+            {
+                continue;
+            }
             let topic = setting.topic();
             match topics.iter_mut().find(|(other, _)| *other == topic) {
                 Some((_, controls)) => controls.push((*setting, input)),
@@ -700,6 +718,19 @@ impl Settings {
     }
 
     pub fn set(&mut self, setting: Setting, value: Value) -> bool {
+        if let Setting::DpiStage(stage) = setting
+            && self.linked_axes.contains(&stage)
+        {
+            let other = Setting::DpiStageVertical(stage);
+            if self.value(setting) == self.value(other) && !self.set_axis(other, value) {
+                return false;
+            }
+        }
+        self.set_axis(setting, value)
+    }
+
+    /// Odtwarzanie ma osobną wartość dla każdej osi, także po ich wyrównaniu.
+    fn set_axis(&mut self, setting: Setting, value: Value) -> bool {
         self.controls
             .iter_mut()
             .find(|(other, _)| *other == setting)
@@ -732,6 +763,21 @@ impl Settings {
             Value::Colour(colour) => Some(colour),
             _ => None,
         }
+    }
+
+    pub fn same_profile(&self, other: &Self) -> bool {
+        if self.physical_profile.is_some() || other.physical_profile.is_some() {
+            return self.physical_profile == other.physical_profile;
+        }
+        self.profiles == other.profiles
+    }
+
+    pub fn stored_value(&self, setting: Setting) -> Option<Value> {
+        self.persisted
+            .iter()
+            .find(|(key, _)| *key == setting)
+            .map(|(_, value)| *value)
+            .or_else(|| self.value(setting))
     }
 
     /// Integracja wysyła tylko te ustawienia, które użytkownik zmienił.
@@ -803,6 +849,10 @@ pub enum Error {
     NotPaired,
     /// Urządzenie jest właśnie nagrywane, więc niczego nie wysłano.
     Recorded,
+    /// Brakuje trwałego punktu przywracania. Polecenia nie wysłano.
+    HistoryUnavailable,
+    /// Przed zapisem nie udało się oddać świateł ani ustawić bezpiecznego koloru.
+    LightingUnavailable,
 }
 
 impl Error {
@@ -818,6 +868,8 @@ impl Error {
             Self::OtherModel => t!("device.error.other_model"),
             Self::NotPaired => t!("device.error.not_paired"),
             Self::Recorded => t!("device.error.recorded"),
+            Self::HistoryUnavailable => t!("device.error.history"),
+            Self::LightingUnavailable => t!("device.error.lighting"),
         }
     }
 }
@@ -849,6 +901,11 @@ pub trait Connection: Send + Sync + 'static {
     /// Dostępne, gdy `Settings::profiles` podaje więcej niż jeden profil.
     fn select_profile(&self, _number: u8) -> Result<Settings, Error> {
         Err(Error::Unavailable)
+    }
+
+    /// Odbiornik kilku modeli musi porównać urządzenie z tym oglądanym w panelu.
+    fn select_profile_from(&self, _shown: &Settings, number: u8) -> Result<Settings, Error> {
+        self.select_profile(number)
     }
 
     /// Dostępne, gdy `Settings::can_restore_factory` ma wartość `true`.
@@ -908,7 +965,10 @@ pub struct Exclusive(String, #[allow(dead_code)] Saving);
 /// Nagrywanie czeka na koniec zapisu we wszystkich procesach, a gdy już się
 /// zaczyna, dostajesz odmowę.
 pub fn exclusive(instance: &str) -> Result<Exclusive, Error> {
-    const PATIENCE: Duration = Duration::from_secs(2);
+    exclusive_for(instance, Duration::from_secs(2))
+}
+
+fn exclusive_for(instance: &str, patience: Duration) -> Result<Exclusive, Error> {
     let saving = lent::saving(instance).map_err(|_| Error::Recorded)?;
     // Klucze świateł mają małe litery.
     let instance = instance.to_lowercase();
@@ -916,14 +976,19 @@ pub fn exclusive(instance: &str) -> Result<Exclusive, Error> {
         let mut gates = GATES.lock().unwrap_or_else(PoisonError::into_inner);
         gates.entry(instance.clone()).or_default().exclusive += 1;
     }
-    let (gates, _) = wait_while(&instance, PATIENCE, |gate| gate.frames > 0);
-    let settled = gates.get(&instance).and_then(|gate| gate.settled);
+    // Strażnik zwolni też rezerwację i licznik przy przekroczeniu czasu.
+    let turn = Exclusive(instance, saving);
+    let deadline = Instant::now() + patience;
+    let (gates, clear) = wait_while(&turn.0, patience, |gate| gate.frames > 0);
+    let settled = gates.get(&turn.0).and_then(|gate| gate.settled);
     drop(gates);
-    if let Some(settled) = settled {
-        let left = settled.saturating_duration_since(Instant::now());
-        std::thread::sleep(left.min(PATIENCE));
+    if !clear || settled.is_some_and(|at| at > deadline) {
+        return Err(Error::Unavailable);
     }
-    Ok(Exclusive(instance, saving))
+    if let Some(at) = settled {
+        std::thread::sleep(at.saturating_duration_since(Instant::now()));
+    }
+    Ok(turn)
 }
 
 impl Drop for Exclusive {
@@ -954,7 +1019,7 @@ impl FrameTurn {
         if !time.is_zero() {
             let mut gates = GATES.lock().unwrap_or_else(PoisonError::into_inner);
             if let Some(gate) = gates.get_mut(&self.0) {
-                gate.settled = Some(Instant::now() + time);
+                gate.settled = gate.settled.max(Some(Instant::now() + time));
             }
         }
     }
@@ -995,6 +1060,25 @@ mod tests {
                     .into(),
                 },
             )
+    }
+
+    #[test]
+    fn a_stalled_frame_refuses_the_save_and_releases_the_reservation() {
+        let key = "test-stalled-frame";
+        let frame = frame_turn(key, Duration::ZERO).unwrap();
+        assert_eq!(
+            exclusive_for(key, Duration::from_millis(5)).unwrap_err(),
+            Error::Unavailable
+        );
+        drop(frame);
+        let turn = frame_turn(key, Duration::ZERO).unwrap();
+        turn.settle(Duration::from_millis(100));
+        assert_eq!(
+            exclusive_for(key, Duration::ZERO).unwrap_err(),
+            Error::Unavailable
+        );
+        drop(exclusive(key).unwrap());
+        assert!(frame_turn(key, Duration::ZERO).is_some());
     }
 
     #[test]

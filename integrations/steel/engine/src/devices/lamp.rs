@@ -1,6 +1,7 @@
 //! Światła podkładki.
 
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use super::queue::{self, Receiver, Sender, channel};
+use std::sync::mpsc::RecvTimeoutError;
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -18,6 +19,18 @@ pub enum Command {
     Release,
     Ask(Question),
     Quit,
+}
+
+impl queue::Command for Command {
+    fn supersedes(&self, old: &Self) -> bool {
+        matches!(
+            (self, old),
+            (
+                Self::Colors(..) | Self::Release | Self::Quit,
+                Self::Colors(..)
+            )
+        )
+    }
 }
 
 pub fn spawn(present: impl Fn(Present) + Send + 'static) -> (Sender<Command>, JoinHandle<()>) {
@@ -58,7 +71,7 @@ fn serve(opened: &Opened, model: &Model, commands: &Receiver<Command>) -> HidRes
                         zones,
                         ..Default::default()
                     },
-                    |frame, _| line.send_all(&model.colors(&frame.zones)),
+                    |frame, _| line.send_colors(&model.colors(&frame.zones)),
                 )?;
                 repainted = true;
             }
@@ -66,19 +79,18 @@ fn serve(opened: &Opened, model: &Model, commands: &Receiver<Command>) -> HidRes
             Ok(Command::Release) => drop(shown.clear()),
             Ok(Command::Ask(question)) if question.is_for(opened.instance.as_deref()) => {
                 let repaint = repainted && question.writes();
-                if repaint {
-                    // Zerwane połączenie wykryje samo pytanie i odpowie panelowi.
+                let packets = repaint.then(|| {
                     let still = question.still.map(|rgb| shown.order().base.color(rgb));
-                    let _ = line.send_all(&resting(model, still));
-                }
-                question.answer(&mut line);
-                if let Some(frame) = shown.frame.as_ref().filter(|_| repaint) {
-                    line.send_all(&model.colors(&frame.zones))?;
+                    resting(model, still)
+                });
+                question.answer_resting(&mut line, packets);
+                if repaint {
+                    shown.replay(|frame| line.send_colors(&model.colors(&frame.zones)))?;
                 }
             }
             Ok(Command::Ask(question)) => question.answer_alone(),
             Ok(Command::Quit) | Err(RecvTimeoutError::Disconnected) => return Ok(()),
-            Err(RecvTimeoutError::Timeout) => drop(device.get_device_info()?),
+            Err(RecvTimeoutError::Timeout) => opened.check(model.pid)?,
         }
     }
 }

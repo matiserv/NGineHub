@@ -638,6 +638,7 @@ fn interface(number: u8, class: u8, endpoints: &[u8]) -> Interface {
         is_boot_keyboard: false,
         is_boot_mouse: false,
         endpoints: endpoints.to_vec(),
+        ..Interface::default()
     }
 }
 

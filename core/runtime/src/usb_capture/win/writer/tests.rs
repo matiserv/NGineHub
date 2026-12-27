@@ -4,6 +4,7 @@
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
 use std::os::windows::fs::OpenOptionsExt;
+use std::path::PathBuf;
 use std::sync::mpsc;
 
 use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_PIPE_BUSY};
@@ -96,7 +97,7 @@ fn our_helper_is_recognised_even_after_it_has_ended() {
     ) {
         assert!(Instant::now() < end);
     }
-    while !worker.members().is_empty() {
+    while !worker.members().unwrap().is_empty() {
         assert!(Instant::now() < end);
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -187,6 +188,29 @@ fn a_program_from_outside_the_job_is_turned_away() {
     let (phase, data) = finish(&capture, stream);
     assert_eq!(phase, Phase::Finished(Finish::Stranger));
     assert!(data.is_empty());
+}
+
+#[test]
+fn a_quiet_client_is_rejected_even_when_its_image_is_identical() {
+    let exe = std::env::current_exe().unwrap();
+    let (tell, name) = mpsc::channel();
+    let worker = Worker::start(&exe, |pipe| {
+        tell.send(pipe.to_owned()).unwrap();
+        "--exact usb_capture::win::writer::tests::quiet_child --ignored".into()
+    })
+    .unwrap();
+    let _client = open_like_usbpcap(&name.recv().unwrap()).unwrap();
+    let (capture, stream) = record(worker);
+    assert_eq!(
+        finish(&capture, stream),
+        (Phase::Finished(Finish::Stranger), Vec::new())
+    );
+}
+
+#[test]
+#[ignore = "Proces zastępujący program przechwytujący w teście potoku"]
+fn quiet_child() {
+    std::thread::sleep(Duration::from_secs(5));
 }
 
 #[test]

@@ -247,7 +247,17 @@ impl Manager {
 
     fn add(&mut self, light: Light, cx: &mut Context<Self>) {
         let name = light.name.clone();
-        if self.change(cx, |config| config.add(light)) {
+        let mut conflict = false;
+        if self.change(cx, |config| {
+            conflict = config.conflict(&light);
+            if !conflict {
+                config.add(light);
+            }
+        }) {
+            if conflict {
+                self.notice = Some(Notice::Bad(t!("network.wrong.conflict").into()));
+                return;
+            }
             self.notice = Some(Notice::Good(t!("network.added", name)));
         }
     }
@@ -529,6 +539,11 @@ impl Manager {
         column()
             .gap_2()
             .child(line.child(buttons))
+            .children(
+                config
+                    .conflict(light)
+                    .then(|| warning(t!("network.wrong.conflict"))),
+            )
             .children(trouble.map(|trouble| warning(trouble.advice())))
             .children(again.map(|again| row().child(again)))
     }

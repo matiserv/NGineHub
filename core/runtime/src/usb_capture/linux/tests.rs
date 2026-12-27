@@ -31,7 +31,7 @@ fn every_obstacle_has_its_own_state_and_advice() {
         owner: rustix::process::geteuid().as_raw(),
     };
     let look = |agent| {
-        let state = state(&roots);
+        let state = state(&roots, Some(3));
         (state, advise(state, &parts, Some(3), agent))
     };
     assert_eq!(look(None), (Availability::Unavailable, None));
@@ -72,15 +72,20 @@ fn every_obstacle_has_its_own_state_and_advice() {
     assert_eq!(look(None), (Availability::Ready, None));
     let terminal = Some("pkttyagent --process 77".into());
     assert_eq!(look(Some(77)), (Availability::Ready, terminal));
-    assert_eq!(question(&roots), Prompt::PermissionAndModule);
+    assert_eq!(question(&roots, Some(3)), Prompt::PermissionAndModule);
     write(at("/dev/usbmon3"), "", 0o000);
     if roots.owner != 0 {
-        assert_eq!(question(&roots), Prompt::Permission);
+        assert_eq!(question(&roots, Some(3)), Prompt::Permission);
     }
     write(at("/dev/usbmon4"), "", 0o400);
-    assert_eq!(question(&roots), Prompt::None);
+    assert_eq!(question(&roots, Some(4)), Prompt::None);
+    assert_eq!(question(&roots, Some(5)), Prompt::Permission);
     fs::remove_file(at("/usr/bin/pkexec")).unwrap();
-    assert_eq!(look(None).0, Availability::Ready);
+    assert_eq!(super::state(&roots, Some(4)), Availability::Ready);
+    assert_eq!(super::state(&roots, Some(5)), Availability::NotPermitted);
+    if roots.owner != 0 {
+        assert_eq!(look(None).0, Availability::NotPermitted);
+    }
 }
 
 #[test]
@@ -150,7 +155,7 @@ fn a_place_tells_the_parser_everything_sysfs_knows() {
 #[test]
 #[ignore = "Odczyt stanu usbmon na tym komputerze"]
 fn this_computer_reports_the_state_of_usbmon() {
-    eprintln!("{:?}, {:?}", availability(), prompt());
+    eprintln!("{:?}, {:?}", availability(None), prompt(None));
     for usb in adapters::usb_instances() {
         eprintln!("{:04X}:{:04X} {:?}", usb.vid, usb.pid, find(&usb.id));
     }

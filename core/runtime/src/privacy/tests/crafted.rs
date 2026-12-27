@@ -51,6 +51,18 @@ impl Raw {
 
     fn put(&mut self, to: (u16, u16), endpoint: u8, stage: Option<u8>, data: &[u8]) {
         let packet = self.packet(to, endpoint, stage, data);
+        self.push(packet);
+    }
+
+    fn interrupt(&mut self, to: (u16, u16), endpoint: u8, data: &[u8]) {
+        self.id += 1;
+        self.put(to, endpoint, None, data);
+        let mut ack = self.packet(to, endpoint, None, &[]);
+        ack[16] = 1;
+        self.push(ack);
+    }
+
+    fn push(&mut self, packet: Vec<u8>) {
         self.at += 100;
         for part in [self.at / 1_000_000, self.at % 1_000_000] {
             self.file.extend((part as u32).to_ne_bytes());
@@ -79,6 +91,17 @@ impl Raw {
         let units: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
         let data = [&[units.len() as u8 + 2, 3], &units[..]].concat();
         self.asks(to, [0x80, 6, 3, 3, 9, 4, 255, 0], &data);
+    }
+
+    fn vendor(&mut self, to: (u16, u16), interface: u8, id: u8, size: u8) {
+        let report = corpus::vendor(0xff13, 1, id, size);
+        let [low, high] = (report.len() as u16).to_le_bytes();
+        let all = [
+            9, 2, 27, 0, 1, 1, 0, 0xa0, 50, 9, 4, interface, 0, 0, 3, 0, 0, 0, 9, 0x21, 0x11, 1, 0,
+            1, 0x22, low, high,
+        ];
+        self.asks(to, [0x80, 6, 0, 2, 0, 0, 0xff, 0], &all);
+        self.asks(to, [0x81, 6, 0, 0x22, interface, 0, 0xff, 0xff], &report);
     }
 
     /// SET_REPORT: rodzaj, interfejs i raport razem z numerem.
@@ -132,6 +155,7 @@ fn many_devices_with_many_serial_numbers_are_read_at_once() {
 fn many_different_reports_do_not_make_many_groups() {
     let mut raw = Raw::new();
     raw.device((1, 5), MODEL);
+    raw.vendor((1, 5), 0, 0, 8);
     for n in 0..20_000u32 {
         let [a, b, c, _] = n.to_le_bytes();
         raw.sends((1, 5), 3, c, &[a, b, 1, 2, 3, 4, 5, 6, 7]);
@@ -250,14 +274,24 @@ fn a_keyboard_in_boot_mode_still_counts_as_typing() {
     let mut raw = Raw::new();
     raw.device(to, MODEL);
     let mut all = vec![9, 2, 0, 0, 2, 1, 0, 0xa0, 50];
+    let reports = [corpus::keyboard(1), corpus::vendor(0xff13, 1, 0, 32)];
     for (n, class, endpoint) in [(0, [3, 1, 1], 0x81), (1, [3, 0, 0], 0x02)] {
         all.extend([9, 4, n, 0, 1, class[0], class[1], class[2], 0]);
-        all.extend([9, 0x21, 0x11, 1, 0, 1, 0x22, 40, 0]);
+        all.extend([
+            9,
+            0x21,
+            0x11,
+            1,
+            0,
+            1,
+            0x22,
+            reports[n as usize].len() as u8,
+            0,
+        ]);
         all.extend([7, 5, endpoint, 3, 64, 0, 1]);
     }
     all[2] = all.len() as u8;
     raw.asks(to, [0x80, 6, 0, 2, 0, 0, 0xff, 0], &all);
-    let reports = [corpus::keyboard(1), corpus::vendor(0xff13, 1, 0, 32)];
     for (n, report) in reports.iter().enumerate() {
         raw.asks(to, [0x81, 6, 0, 0x22, n as u8, 0, 0xff, 0xff], report);
     }
@@ -266,13 +300,11 @@ fn a_keyboard_in_boot_mode_still_counts_as_typing() {
     raw.at += 5_000_000;
     raw.id += 1;
     raw.put(to, 0x81, None, &[0, 0, 0x17, 0, 0, 0, 0, 0]);
-    raw.id += 1;
-    raw.put(to, 0x02, None, &[0x0c, 0x5c, 0x17, 0xee]);
+    raw.interrupt(to, 0x02, &[0x0c, 0x5c, 0x17, 0xee]);
     raw.id += 1;
     raw.put(to, 0x81, None, &[0; 8]);
     raw.at += 5_000_000;
-    raw.id += 1;
-    raw.put(to, 0x02, None, &[0x0c, 0x5d, 0xe1, 0xee]);
+    raw.interrupt(to, 0x02, &[0x0c, 0x5d, 0xe1, 0xee]);
     let recording = everything(&mut raw.read().unwrap());
     assert_eq!(recording.requests(), 1, "{recording:?}");
     assert_eq!(recording.tally.count(Reason::Typing), 1);
@@ -289,6 +321,7 @@ fn a_known_serial_number_is_masked_in_every_usual_spelling() {
     for spelling in [text, wide, packed.to_vec(), backwards] {
         let mut raw = Raw::new();
         raw.device((1, 5), MODEL);
+        raw.vendor((1, 5), 1, 7, 32);
         raw.serial((1, 5), serial);
         let mut data = [&[7, 0xc1], &spelling[..], &[0xe7]].concat();
         data.resize(33, 0);
@@ -302,6 +335,7 @@ fn a_known_serial_number_is_masked_in_every_usual_spelling() {
     // Zmyślony numer nie zasłania zwykłych bajtów.
     let mut raw = Raw::new();
     raw.device((1, 5), MODEL);
+    raw.vendor((1, 5), 1, 7, 6);
     raw.serial((1, 5), "00000001");
     raw.sends((1, 5), 3, 1, &[7, 0xc1, 0, 0, 0, 1, 0xe7]);
     let shown = format!("{:?}", everything(&mut raw.read().unwrap()));

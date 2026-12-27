@@ -15,7 +15,7 @@ use super::{Reply, Session, Transport, optional};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Memory {
     pub model: Model,
-    bank: u8,
+    pub bank: u8,
     pub profiles: Option<Profiles>,
     pub battery_percent: Option<u8>,
     pub current_dpi: Option<Dpi>,
@@ -53,8 +53,10 @@ pub fn write(
     let mut old = Memory::read(model, session)?;
     old.recall_unreported(before);
     let current = old.describe();
-    let same_controls = current.changed_from(before).is_empty();
-    if !same_controls || current.profiles != before.profiles {
+    // Brak tabeli zmienia znaczenie DpiStage(1), nawet przy tych samych liczbach.
+    let same_controls =
+        current.changed_from(before).is_empty() && before.changed_from(&current).is_empty();
+    if !same_controls || !current.same_profile(before) {
         return Err(Error::ChangedMeanwhile);
     }
     let mut new = old.clone();
@@ -66,7 +68,13 @@ pub fn write(
     // Część zmian mogła już wejść w życie, więc panel prosi o nowy odczyt.
     new.write_changes(&old, session)
         .map_err(|_| Error::NotConfirmed)?;
-    let mut stored = Memory::read(model, session)?;
+    let mut stored = Memory::read(model, session).map_err(|_| Error::NotConfirmed)?;
+    if stored.bank != old.bank
+        || stored.profiles != old.profiles
+        || stored.stages.is_some() != old.stages.is_some()
+    {
+        return Err(Error::NotConfirmed);
+    }
     stored.recall_unreported(after);
     stored.describe().confirm(before, after)
 }
@@ -81,7 +89,11 @@ pub fn select_profile(
         return Err(Error::Unavailable);
     }
     required(Profiles::read(session).and_then(|profiles| profiles.select(number, session)))?;
-    Ok(Memory::read(model, session)?.describe())
+    let stored = Memory::read(model, session).map_err(|_| Error::NotConfirmed)?;
+    if stored.bank != number {
+        return Err(Error::NotConfirmed);
+    }
+    Ok(stored.describe())
 }
 
 /// Bez tej odpowiedzi nie wiadomo, gdzie zapisywać.
@@ -103,7 +115,11 @@ impl Memory {
             Bank::ActiveProfile => Some(required(Profiles::read(session))?),
             Bank::First | Bank::ActiveKeyboardProfile => None,
         };
-        let bank = required(model.bank.number(session))?;
+        // Profil pokazany użytkownikowi i numer banku do zapisu pochodzą z jednego odczytu.
+        let bank = match profiles {
+            Some(profiles) => profiles.active,
+            None => required(model.bank.number(session))?,
+        };
         let stages = ask(model.stages, |table| {
             Stages::read(table, bank, model.max_dpi, session)
         });

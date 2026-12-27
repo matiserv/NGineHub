@@ -28,7 +28,7 @@
 
 <p align="center"><em>Two Rival 5 mice in the preview. With Click ripple enabled, each mouse can start a wave from its own position.</em></p>
 
-| Platform | [NGineHub 0.4.0 downloads](https://github.com/matiserv/NGineHub/releases) |
+| Platform | [NGineHub 0.4.1 downloads](https://github.com/matiserv/NGineHub/releases) |
 | --- | --- |
 | Windows x64 | `NGineHub-Setup-x64.exe` or `NGineHub-portable-x64.zip` · [Device support and hardware tests](checked.md) |
 | Debian 13 x86_64 | `NGineHub-linux-debian13-x64.tar.gz` · [Experimental](#linux) |
@@ -72,7 +72,7 @@ Download the archive for your distribution and `SHA256SUMS.txt`. Check the [syst
 
 ```sh
 tar -xzf NGineHub-linux-debian13-x64.tar.gz
-cd NGineHub-0.4.0-linux-debian13-x64
+cd NGineHub-0.4.1-linux-debian13-x64
 ./nginehub
 ```
 
@@ -116,7 +116,9 @@ Extract the portable version into a fresh folder. Close the older version, copy 
 
 Every brand uses the same settings page. **Save to device** writes your settings to the device, so they work on another computer and without NGineHub. If a device cannot store a setting, the button says **Apply** instead. See [which devices work and which still need testing](checked.md).
 
-Before each save and factory reset, NGineHub keeps the settings it last read from the device, up to five sets per device, on this computer. Pick one under **Earlier settings**, check what will change and save it. If a save fails halfway, use **Restore previous settings** in the error message. The offer stays after you reconnect the device or restart NGineHub. NGineHub then cannot be sure that it is the same device, so it asks you to check and only loads the earlier settings for you to review and save. The same applies when a wireless device stopped responding or its receiver does not say which model is behind it. Values the device never reported cannot be restored, and a set belongs to the onboard profile it was read from.
+Before saving or resetting to factory defaults, NGineHub tries to keep the settings it last read from the device, up to five sets per device, on this computer. Pick one under **Earlier settings**, check what will change and save it. If a save fails halfway, use **Restore previous settings** in the error message. The offer stays after you reconnect the device or restart NGineHub. NGineHub then cannot be sure that it is the same device, so it asks you to check and only loads the earlier settings for you to review and save. The same applies when a wireless device stopped responding or its receiver does not say which model is behind it. Values the device never reported cannot be restored, and a set belongs to the onboard profile it was read from.
+
+If the recovery point cannot be stored, NGineHub pauses the write. When offered, continuing without a backup authorises a single attempt. You may be unable to undo the changes. Save or discard pending edits before restoring. Recheck the device and active profile after reconnecting.
 
 <details>
 <summary><strong>App icons and microphone status in the system tray</strong></summary>
@@ -388,7 +390,7 @@ The [release workflow](.github/workflows/windows.yml) tests the Windows build an
 
 1. Repeat the problem, then open **Settings → About → Problem report**. Choose the device and describe what happened.
 2. Read the preview and select **Copy summary**. Paste it into the [report form](https://github.com/matiserv/NGineHub/issues/new?template=app_report.yml).
-3. Select **Save report** and drag the file into the form. It holds the recent conversation with the chosen device, which is often enough to fix the problem.
+3. If you want to share the file, review the whole preview and select **Save report**. The conversation and USB recording are independent. Turning off the conversation leaves any recording attached. If in doubt, share only the reviewed summary.
 
 If the window does not open, run `nginehub.exe --report`. If the app does not start at all, use the [bug form](https://github.com/matiserv/NGineHub/issues/new?template=bug_report.yml).
 

@@ -70,15 +70,18 @@ pub(super) fn without_quotes(text: &str) -> String {
             "`" => inside.rfind('`'),
             "[" => inside.rfind(']'),
             "\"" => inside.rfind('"'),
-            // Pojedynczy znak albo jego kod. Inny apostrof to zwykły tekst.
-            _ => match inside.find('\'').filter(|end| (1..=12).contains(end)) {
-                None => {
-                    result += mark;
-                    rest = inside;
-                    continue;
-                }
-                end => end,
-            },
+            // Apostrof w słowie, np. didn't, nie otwiera cytatu.
+            _ if rest[..start].ends_with(char::is_alphanumeric)
+                && inside.starts_with(char::is_alphanumeric) =>
+            {
+                result += mark;
+                rest = inside;
+                continue;
+            }
+            _ => inside
+                .rmatch_indices('\'')
+                .find(|(at, _)| !inside[at + 1..].starts_with(char::is_alphanumeric))
+                .map(|(at, _)| at),
         };
         result += HIDDEN;
         let Some(end) = end else {
@@ -108,7 +111,7 @@ pub fn log_panics(program: &'static str) {
             return;
         }
         let trace = std::backtrace::Backtrace::force_capture();
-        let message = message(info);
+        let message = privacy::scrub(&message(info));
         let mut text = format!(
             "{program} {} {}-{}\nbase {:#x}\n{message}\n{trace}\n",
             env!("CARGO_PKG_VERSION"),

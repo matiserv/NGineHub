@@ -124,6 +124,7 @@ impl Block {
         let bytes = &self.0;
         let slots = self.slots();
         let mut settings = sheet(None);
+        settings.dpi_slots.clone_from(&slots);
         let active = u32::from(bytes[offset::STAGES] >> 4);
         let count = slots.len() as u32;
         if (1..=count).contains(&active) {
@@ -147,6 +148,14 @@ impl Block {
     fn apply(&mut self, sensor: Sensor, before: &Settings, after: &Settings) -> Result<(), Error> {
         let slots = self.slots();
         for setting in after.changed_from(before) {
+            if matches!(setting, Setting::ActiveDpiStage | Setting::DpiStage(_))
+                && (slots.is_empty()
+                    || slots != before.dpi_slots
+                    || matches!(setting, Setting::DpiStage(_))
+                        && self.0[offset::RATE] & SEPARATE_AXES != 0)
+            {
+                return Err(Error::ChangedMeanwhile);
+            }
             let number = after.number(setting).unwrap_or_default();
             match setting {
                 Setting::ActiveDpiStage => {
@@ -391,6 +400,34 @@ mod tests {
         }
 
         fn pause(&mut self, _: Duration) {}
+    }
+
+    #[test]
+    fn a_changed_axis_layout_or_slot_map_blocks_a_stale_dpi_edit_before_store() {
+        for split in [true, false] {
+            let mut mouse = FakeMouse::new();
+            let before = MODEL_O.read(&mut mouse).unwrap();
+            let mut draft = before.clone();
+            assert!(draft.set(Setting::DpiStage(2), Value::Number(1200)));
+            if split {
+                mouse.block[offset::RATE] |= SEPARATE_AXES;
+            } else {
+                mouse.block[offset::DISABLED] = 0xc1;
+            }
+            let bytes = mouse.block.clone();
+            let saved = super::super::save(&MODEL_O, &mut mouse, &before, &draft);
+            assert_eq!(saved, Err(Error::ChangedMeanwhile));
+            assert_eq!(mouse.block, bytes);
+            assert!(mouse.stores.is_empty());
+            let mut rate = before.clone();
+            assert!(rate.set(Setting::PollingRate, Value::Number(500)));
+            super::super::save(&MODEL_O, &mut mouse, &before, &rate).unwrap();
+            assert_eq!(mouse.stores.len(), 1);
+            assert_eq!(
+                mouse.block[offset::DPI..offset::DPI + 8],
+                bytes[offset::DPI..offset::DPI + 8]
+            );
+        }
     }
 
     #[test]

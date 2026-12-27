@@ -10,6 +10,7 @@ ngine-core.workspace = true
 lifengine-core = { path = "../core" }
 lifengine-device = { path = "../device" }
 anyhow.workspace = true
+tempfile = "3"
 tray-icon.workspace = true
 windows = { workspace = true, features = [
     "Win32_Foundation",

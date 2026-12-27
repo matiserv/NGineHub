@@ -130,6 +130,29 @@ fn charging_pad_returns_to_its_own_effects_before_saving_one() {
 }
 
 #[test]
+fn keyboard_history_and_saves_are_bound_to_the_bank_even_without_a_selector() {
+    for pid in [0x02a7, 0x02cf, 0x02ea] {
+        let mut device = Virtual::for_model(pid);
+        let before = open(&mut device, pid);
+        assert_eq!(before.profiles, None);
+        assert_eq!(before.physical_profile, Some(1));
+        device.active_profile = 2;
+        let now = open(&mut device, pid);
+        assert_eq!(now.physical_profile, Some(2));
+        let point = ngine_core::device::history::Point::of(&before);
+        match before.origin {
+            Origin::Assumed => assert!(point.is_none()),
+            _ => assert!(!point.unwrap().fits(&now)),
+        }
+        assert_eq!(
+            save(&mut device, pid, &before, &[effect(Kind::Spectrum)]),
+            Err(Error::ChangedMeanwhile)
+        );
+        assert!(device.writes.is_empty());
+    }
+}
+
+#[test]
 fn keyboards_with_profiles_save_light_in_the_active_one() {
     let mut device = Virtual {
         active_profile: 3,

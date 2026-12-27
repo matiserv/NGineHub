@@ -189,7 +189,10 @@ impl Parser {
                 self.collections.pop()?;
                 self.usages.clear();
             }
-            (GLOBAL, 0x0) => self.global.page = u16::try_from(value).ok()?,
+            // Kanał uwierzytelniający nie dostaje uprawnień do treści.
+            (GLOBAL, 0x0) => {
+                self.global.page = u16::try_from(value).ok().filter(|&page| page != 0xf1d0)?
+            }
             // Zakresy i jednostki nie wpływają na numer ani długość.
             (GLOBAL, 0x1..=0x6) => {}
             (GLOBAL, 0x7) => self.global.size = value,
@@ -208,6 +211,9 @@ impl Parser {
                     true => self.global.page,
                     false => (value >> 16) as u16,
                 };
+                if page == 0xf1d0 {
+                    return None;
+                }
                 self.usages.push(Usage { page, short });
             }
             // Opisy i teksty pól oraz ograniczniki funkcji zamiennych.

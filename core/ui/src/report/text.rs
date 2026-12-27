@@ -42,6 +42,7 @@ enum Part {
     Descriptor,
     Crash,
     Event,
+    Recording,
 }
 
 pub(super) struct Block {
@@ -70,6 +71,17 @@ impl Block {
     pub fn push(&mut self, text: impl AsRef<str>) {
         self.add(text, None);
     }
+
+    pub(super) fn group(&mut self, unit: usize, number: usize, text: impl AsRef<str>) {
+        // Metadane, trasy i powtórzenia tej samej grupy usuwamy razem,
+        // zaczynając od końca, aby nie zgubić tras wcześniejszych grup.
+        let key = ((unit as u64) << 32) | number as u64;
+        self.add(text, Some((Part::Recording, u64::MAX - key)));
+    }
+
+    pub(super) fn optional(&mut self, text: impl AsRef<str>) {
+        self.add(text, Some((Part::Descriptor, 0)));
+    }
 }
 
 /// Python kończy wiersz także na znakach, które nie są znakami sterującymi.
@@ -82,15 +94,49 @@ fn flat(text: &str) -> String {
 
 /// Jedyna droga tekstu do pliku, schowka i podglądu.
 pub(crate) fn render(facts: &Facts, answers: &Answers, scope: Scope) -> Checked {
-    let recording = answers.recording.as_deref();
+    let recording = answers
+        .recording
+        .as_deref()
+        .filter(|_| scope == Scope::File && answers.can_export(facts));
     let guard = Guard {
         serials: &facts.serials,
         receipt: recording.map(|recording| &recording.receipt),
     };
-    check(&compose(facts, answers, scope), &guard)
+    let mut budget = scope.limit();
+    let mut written = recording.map_or(0, |r| r.receipt.count());
+    loop {
+        let text = compose(facts, answers, scope, budget, written);
+        let checked = check(&text, &guard);
+        if checked.text().len() <= scope.limit() {
+            if recording.is_some() {
+                let count = recording::included(checked.text());
+                if count < written {
+                    // Rezerwujemy rozmiar poprzedniej wersji licznika, żeby
+                    // zmiana długości liczby nie przywróciła usuniętej grupy.
+                    written = count;
+                    budget = budget.saturating_sub(32);
+                    continue;
+                }
+            }
+            return checked;
+        }
+        // Zastąpienie krótkiego identyfikatora może powiększyć wynik.
+        if budget <= NOTE {
+            return check("[report]\nshortened: report too large\n", &Guard::default());
+        }
+        budget = budget
+            .saturating_sub(checked.text().len() - scope.limit() + NOTE)
+            .min(budget * 3 / 4);
+    }
 }
 
-fn compose(facts: &Facts, answers: &Answers, scope: Scope) -> String {
+fn compose(
+    facts: &Facts,
+    answers: &Answers,
+    scope: Scope,
+    budget: usize,
+    written: usize,
+) -> String {
     let open = facts
         .chosen(answers)
         .filter(|_| scope == Scope::File && answers.conversation);
@@ -107,11 +153,11 @@ fn compose(facts: &Facts, answers: &Answers, scope: Scope) -> String {
     ];
     blocks.extend(traffic(facts, open));
     if scope == Scope::File {
-        blocks.extend(recording::sections(facts, answers));
+        blocks.extend(recording::sections(facts, answers, written));
     }
-    blocks.extend(crashes(facts, open));
+    blocks.extend(crashes(facts));
     blocks.retain(|block| !block.lines.is_empty());
-    let omitted = shorten(&mut blocks, scope.limit());
+    let omitted = shorten(&mut blocks, budget);
     if omitted > 0 {
         blocks[0].push(format!(
             "shortened: {omitted} lines left out, the oldest reports first"
@@ -145,10 +191,12 @@ fn shorten(blocks: &mut [Block], limit: usize) -> usize {
     }
     order.sort_unstable();
     let mut omitted = std::collections::HashSet::new();
-    for (_, n, m) in order {
-        if size + NOTE <= limit {
+    let mut previous = None;
+    for (rank, n, m) in order {
+        if size + NOTE <= limit && !(rank.0 == Part::Recording && previous == Some(rank)) {
             break;
         }
+        previous = Some(rank);
         size -= blocks[n].lines[m].0.len() + 1;
         omitted.insert((n, m));
     }
@@ -159,7 +207,19 @@ fn shorten(blocks: &mut [Block], limit: usize) -> usize {
             !omitted.contains(&(n, m - 1))
         });
     }
-    omitted.len()
+    let mut count = omitted.len();
+    // Nawet pola obowiązkowe mogą być większe od budżetu przy bardzo dużej
+    // liczbie urządzeń. Na tym etapie nie pozostały już żadne grupy USB.
+    for block in blocks.iter_mut().rev() {
+        while size + NOTE > limit {
+            let Some((line, _)) = block.lines.pop() else {
+                break;
+            };
+            count += 1;
+            size -= line.len() + 1;
+        }
+    }
+    count
 }
 
 fn header(facts: &Facts) -> Block {
@@ -452,14 +512,7 @@ fn without_bytes(line: &str) -> Option<String> {
     Some(format!("{} ?{} ! {why}", head.join(" "), op.length))
 }
 
-fn crashes(facts: &Facts, open: Option<&Unit>) -> Vec<Block> {
-    // Opis awarii nie odróżnia dwóch takich samych urządzeń.
-    let alone = |unit: &&Unit| {
-        let twins = facts.units.iter().filter(|u| u.model() == unit.model());
-        twins.count() == 1
-    };
-    let open = open.filter(alone).and_then(Unit::model);
-    let open = open.map(|(vid, pid)| format!("{vid:04X}:{pid:04X}"));
+fn crashes(facts: &Facts) -> Vec<Block> {
     let mut blocks = Vec::new();
     for (n, crash) in facts.crashes.iter().enumerate() {
         let mut block = Block::new(flat(&format!("[crash {}]", crash.program)));
@@ -469,12 +522,9 @@ fn crashes(facts: &Facts, open: Option<&Unit>) -> Vec<Block> {
         block.push(format!(
             "when: {year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z"
         ));
-        let mut is_open = false;
         for (m, line) in crash.text.lines().enumerate() {
-            if let Some(device) = line.strip_prefix("traffic ") {
-                is_open = open.as_deref() == Some(device.trim());
-            }
-            let line = if is_open || Op::parse(line).is_none() {
+            // Stary zapis awarii zna model, ale nie egzemplarz.
+            let line = if Op::parse(line).is_none() {
                 line.to_owned()
             } else if let Some(line) = without_bytes(line) {
                 line

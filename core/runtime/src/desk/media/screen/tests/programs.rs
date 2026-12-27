@@ -205,6 +205,45 @@ fn a_program_killed_while_writing_leaves_no_half_picture() {
     assert!(channel.read(next).is_none());
     owner.publish(None, "");
     assert!(channel.read(next).unwrap().1.is_none());
+    assert!(channel.is_blank());
+}
+
+#[test]
+fn a_stuck_queue_releases_the_owner_clears_the_picture_and_can_restart() {
+    struct Stuck;
+    impl Eye for Stuck {
+        fn look(&mut self) -> Step {
+            Step::New(Some(picture(17)))
+        }
+        fn is_busy(&self) -> bool {
+            true
+        }
+        fn collect(&mut self) -> Step {
+            thread::sleep(5 * MS);
+            Step::Same
+        }
+        fn path(&self) -> String {
+            "busy".into()
+        }
+    }
+    let name = name();
+    let worker = Box::leak(Box::new(Program {
+        idle: 80 * MS,
+        watch: 10 * MS,
+        ..Program::new(name, &|| Box::new(Stuck))
+    }));
+    let channel = Channel::shared(name).unwrap();
+    for _ in 0..2 {
+        let feed = Feed::of(worker);
+        until("stuck worker did not publish", || feed.latest().is_some());
+        assert!(!channel.is_blank());
+        drop(feed);
+        until("the idle deadline did not release a stuck queue", || {
+            !worker.state().is_running
+        });
+        let _owner = channel.own(MS).expect("owner not released");
+        assert!(channel.is_blank());
+    }
 }
 
 #[test]

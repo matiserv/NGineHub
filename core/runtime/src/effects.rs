@@ -660,9 +660,10 @@ pub(crate) fn keys_into(
             };
             let base = color(&brush, &at, lighting.background, *heat, volume)?;
             // Własny kolor klawisza zakrywa efekt, ale nie błysk po naciśnięciu.
-            let own = own
-                .get(&key.hid)
-                .filter(|_| *heat <= 0.0 && lighting.effect != Effect::Desk);
+            let own = own.get(&key.hid).filter(|_| {
+                lighting.effect != Effect::Desk
+                    && (lighting.effect != Effect::Reactive || *heat <= 0.0)
+            });
             Some((
                 key.hid,
                 own.map_or(base, |own| own.scale(lighting.brightness)),
@@ -698,7 +699,8 @@ pub(crate) fn points_into(
                 true => key,
                 false => most,
             };
-            u32::from(KEYS[keys.fold(0, more)].hid)
+            keys.reduce(more)
+                .map_or(u32::MAX, |index| u32::from(KEYS[index].hid))
         } else {
             2000 + n as u32
         };
@@ -909,6 +911,39 @@ mod tests {
         moment.heat[w] = 1.0;
         let colors = keys(&light, &own, &moment, false).unwrap();
         assert_eq!(colors[w].1, Rgb(0, 0, 200));
+    }
+
+    #[test]
+    fn only_a_reactive_flash_can_hide_a_keys_own_color() {
+        let own = BTreeMap::from([(26, Rgb(1, 2, 3))]);
+        let mut moment = Moment::default();
+        step(&mut moment, Some("W"), 0);
+        let w = KEYS.iter().position(|k| k.hid == 26).unwrap();
+        assert!(moment.heat[w] > 0.);
+        for effect in [Effect::Solid, Effect::Gradient] {
+            let colors = keys(&lighting(effect), &own, &moment, true).unwrap();
+            assert_eq!(colors[w].1, own[&26]);
+        }
+    }
+
+    #[test]
+    fn escape_usage_stays_on_escape_even_with_empty_spots() {
+        let spots = [
+            Spot::new(0., 0.).under(41),
+            Spot::new(0.1, 0.).under(58),
+            Spot::new(1., 1.),
+        ];
+        let paint = |m: &Moment| points(&lighting(Effect::Usage), m, Board::FULL, &spots).unwrap();
+        let mut moment = Moment::default();
+        let before = paint(&moment);
+        moment.usage[KEYS.iter().position(|k| k.hid == 41).unwrap()] = 1.;
+        let after = paint(&moment);
+        assert_ne!(before[0], after[0]);
+        assert_eq!(before[1..], after[1..]);
+        moment.usage[KEYS.iter().position(|k| k.hid == 58).unwrap()] = 0.15;
+        let f1 = paint(&moment)[1];
+        assert_ne!(f1, after[0]);
+        assert_ne!(f1, before[1]);
     }
 
     /// Każdy efekt z listy świeci, a ruszają się dokładnie te, które mają.

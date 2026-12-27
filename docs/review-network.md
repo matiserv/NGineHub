@@ -23,8 +23,8 @@ WLED, Govee and Nanoleaf lights that were off initially turn off again after rel
 - Discovery accepts only private, link-local and loopback addresses. Other addresses must be entered manually.
 - Re-searching refreshes the address, LED count, and layout of added lights. The name remains.
 - HTTP requests use no redirects or proxies. They time out after 1.2 seconds and read at most 256 kB.
-- The hub sends each frame once. A separate thread repeats it twice immediately, and then once per second, because UDP loses packets, and WLED returns to its effect after 2.5 seconds of silence.
-- If a user selects an effect in the Nanoleaf app, the app yields until the user changes something in NGineHub. WLED has its own switch in its app.
+- A worker repeats frames at intervals specific to the protocol. This helps with UDP packet loss and keeps WLED in streaming mode.
+- If someone changes an effect in the Nanoleaf app or takes over a Hue area, NGineHub waits for a new lighting choice for that output. It rechecks ownership before restoring the previous effect or stopping a Hue area.
 
 ## If a light stays dark
 
@@ -35,9 +35,13 @@ The page provides the reason from the last attempt and advises what to do. A suc
 | No response | prompt to check power or re-search |
 | Bridge or panels do not accept key | "Connect" button on the light, and the bridge remains in the list |
 | Hue zone removed | prompt to remove it from the app |
-| Another program controls Hue zone | prompt to stop sync in that app. LumiNGine retries at most once every two minutes |
+| Hue area is busy when connecting | Stop syncing in the other app. Connection retries back off from 5 to 30 and then 120 seconds. |
 
-E1.31 sends no acknowledgments. For WLED and single-color Govee lights, the hub can detect a lost connection only when reconnecting.
+E1.31 has no acknowledgement of physical delivery. Each universe must have at least one successful local send, including on release. Two outputs to the same address or multicast destination cannot share a universe, even if they start on different channels. Both would send a full 512-channel frame. Existing conflicts stay in the settings and are marked in the panel. Assign separate universes to resume output.
+
+When Hue or Nanoleaf reports that another program took control, NGineHub discards waiting frames. Choose a new look for that output to resume. A paused animation or another lamp changing colour cannot reclaim it.
+
+WLED checks the MAC address and layout when connecting, periodically while active and before sending a release command. If the configured LED count or address changes, the hub reopens the output with its new layout and frame rate. Run discovery again if the strip reports different dimensions.
 
 ## Storage
 

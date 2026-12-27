@@ -49,15 +49,17 @@ impl Grid {
     }
 
     /// Kolor każdej diody. Brakujące punkty są zgaszone.
-    pub fn expand(self, zones: &[Rgb]) -> Vec<Rgb> {
+    pub fn colors(self, zones: &[Rgb]) -> impl Iterator<Item = Rgb> + '_ {
         let ((w, _), step) = (self.size(), self.step());
         let columns = w.div_ceil(step);
-        (0..self.leds)
-            .map(|led| {
-                let spot = led / w / step * columns + led % w / step;
-                zones.get(spot as usize).copied().unwrap_or(Rgb(0, 0, 0))
-            })
-            .collect()
+        (0..self.leds).map(move |led| {
+            let spot = led / w / step * columns + led % w / step;
+            zones.get(spot as usize).copied().unwrap_or(Rgb(0, 0, 0))
+        })
+    }
+
+    pub fn expand(self, zones: &[Rgb]) -> Vec<Rgb> {
+        self.colors(zones).collect()
     }
 }
 

@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use std::fs::{File, TryLockError};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -51,7 +52,7 @@ fn apply(entries: &[Entry], now: &Settings, connection: &dyn Connection) -> Sett
     for _ in 0..PASSES {
         let mut moved = false;
         for (setting, value) in entries.iter().filter_map(Entry::known) {
-            if wanted.value(setting) != Some(value) && wanted.set(setting, value) {
+            if wanted.value(setting) != Some(value) && wanted.set_axis(setting, value) {
                 wanted = connection.reshape(setting, wanted);
                 moved = true;
             }
@@ -69,6 +70,14 @@ pub struct Point {
     pub at: u64,
     /// Odczyt obejmuje tylko profil, który był wtedy włączony.
     profile: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    physical_profile: Option<u16>,
+    /// Położenie fizyczne poziomów Glorious. Sam numer na liście nie wystarcza.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    dpi_slots: Vec<usize>,
+    /// W Razer DpiStage(1) może oznaczać pierwszy wpis tabeli lub bieżącą czułość.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    dpi_table: Option<bool>,
     /// Za wspólnym odbiornikiem może stać już inna mysz.
     model: Identity,
     values: Vec<Entry>,
@@ -85,19 +94,37 @@ impl Point {
             .controls
             .iter()
             .filter(|(setting, _)| !settings.not_reported.contains(setting))
-            .map(|(setting, input)| Entry::Known(*setting, input.value()))
+            .filter_map(|(setting, _)| {
+                Some(Entry::Known(*setting, settings.stored_value(*setting)?))
+            })
             .collect();
         (!values.is_empty()).then(|| Self {
             at: trace::now() / 1_000_000,
             profile: settings.profiles.map(|profiles| profiles.active),
+            physical_profile: settings.physical_profile,
+            dpi_slots: settings.dpi_slots.clone(),
+            dpi_table: Some(settings.value(Setting::ActiveDpiStage).is_some()),
             model: settings.identity.clone(),
             values,
         })
     }
 
+    fn uses_table(&self) -> bool {
+        self.dpi_table.unwrap_or_else(|| {
+            self.values
+                .iter()
+                .any(|entry| matches!(entry, Entry::Known(Setting::ActiveDpiStage, _)))
+        })
+    }
+
     /// Czy to ten sam profil tego samego modelu.
     pub fn fits(&self, now: &Settings) -> bool {
-        self.profile == now.profiles.map(|profiles| profiles.active) && self.is_from(now)
+        self.physical_profile == now.physical_profile
+            && (self.physical_profile.is_some()
+                || self.profile == now.profiles.map(|profiles| profiles.active))
+            && self.dpi_slots == now.dpi_slots
+            && self.uses_table() == now.value(Setting::ActiveDpiStage).is_some()
+            && self.is_from(now)
     }
 
     /// Czy odpowiada ten sam model. Przy `Identity::Unknown` to tylko przypuszczenie.
@@ -110,10 +137,21 @@ impl Point {
     }
 
     fn is_same(&self, other: &Self) -> bool {
-        (self.profile, &self.model, &self.values) == (other.profile, &other.model, &other.values)
+        self.same_target(other) && self.values == other.values
+    }
+
+    fn same_target(&self, other: &Self) -> bool {
+        self.physical_profile == other.physical_profile
+            && (self.physical_profile.is_some() || self.profile == other.profile)
+            && self.dpi_slots == other.dpi_slots
+            && self.uses_table() == other.uses_table()
+            && self.model == other.model
     }
 
     pub fn apply(&self, now: &Settings, connection: &dyn Connection) -> Settings {
+        if !self.fits(now) {
+            return now.clone();
+        }
         apply(&self.values, now, connection)
     }
 
@@ -139,6 +177,12 @@ struct Mark {
     name: String,
     /// Wartości, które miały się zmienić. Pusto po przywracaniu fabrycznych.
     tried: Vec<Entry>,
+    /// Klucz do porównania pod blokadą pliku. Starszy proces nie kończy nowszej próby.
+    #[serde(default)]
+    operation: String,
+    /// Kontrolki, które znikają przy zmianie ustawienia nadrzędnego.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    hidden: Vec<Setting>,
 }
 
 impl Unfinished {
@@ -154,9 +198,17 @@ impl Unfinished {
             Some(older) => older.point.clone(),
             None => Point::of(before)?,
         };
-        let changed = after.changed_from(before).into_iter();
-        let mut tried: Vec<_> = changed
-            .filter_map(|setting| Some(Entry::Known(setting, after.value(setting)?)))
+        let mut tried: Vec<_> = after
+            .controls
+            .iter()
+            .filter(|(setting, input)| before.stored_value(*setting) != Some(input.value()))
+            .map(|(setting, input)| Entry::Known(*setting, input.value()))
+            .collect();
+        let mut hidden: Vec<_> = before
+            .controls
+            .iter()
+            .map(|(setting, _)| *setting)
+            .filter(|setting| after.value(*setting).is_none())
             .collect();
         if let Some(older) = older {
             tried.retain(|entry| !point.values.contains(entry));
@@ -166,12 +218,24 @@ impl Unfinished {
                 own.is_none_or(|own| new.iter().all(|(setting, _)| *setting != own))
             };
             tried.extend(older.mark.tried.iter().filter(is_new).cloned());
+            hidden.extend(&older.mark.hidden);
+            hidden.sort_unstable();
+            hidden.dedup();
         }
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let operation = format!(
+            "{}-{}-{}",
+            std::process::id(),
+            trace::now(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        );
         Some(Self {
             point,
             mark: Mark {
                 name: name.to_owned(),
                 tried,
+                hidden,
+                operation,
             },
         })
     }
@@ -186,9 +250,50 @@ impl Unfinished {
     /// zapis programu, więc stare wartości niczego nie dowodzą.
     pub fn is_needed(&self, name: &str, now: &Settings) -> bool {
         let tried = &self.mark.tried;
-        let finished = !tried.is_empty() && tried.iter().all(|entry| entry.is_in(now));
-        let untouched = now.origin == Origin::Device && self.point.missing_in(now) == 0;
+        let stored = |entry: &Entry| {
+            entry
+                .known()
+                .is_some_and(|(key, value)| now.stored_value(key) == Some(value))
+        };
+        let finished = !tried.is_empty() && tried.iter().all(stored);
+        let scope = self.scope();
+        let untouched =
+            now.origin == Origin::Device && !scope.is_empty() && scope.iter().all(stored);
         !self.fits(name, now) || !(finished || untouched)
+    }
+
+    /// Po resecie wracamy do całego punktu, po zapisie tylko do objętych nim pól.
+    fn scope(&self) -> Vec<Entry> {
+        let tried = &self.mark.tried;
+        self.point
+            .values
+            .iter()
+            .filter(|entry| {
+                tried.is_empty()
+                    || entry.known().is_some_and(|(key, _)| {
+                        self.mark.hidden.contains(&key)
+                            || tried
+                                .iter()
+                                .filter_map(Entry::known)
+                                .any(|(changed, _)| changed == key)
+                    })
+            })
+            .cloned()
+            .collect()
+    }
+
+    pub fn restore(&self, from: &Settings, connection: &dyn Connection) -> Settings {
+        if !self.point.fits(from) {
+            return from.clone();
+        }
+        apply(&self.scope(), from, connection)
+    }
+
+    pub fn missing_in(&self, wanted: &Settings) -> usize {
+        self.scope()
+            .iter()
+            .filter(|entry| !entry.is_in(wanted))
+            .count()
     }
 
     /// Co może być teraz w urządzeniu. Bez odczytu część wartości mogła już
@@ -214,11 +319,13 @@ impl History {
         if instance.trim().is_empty() {
             return None;
         }
-        let folder = ngine_platform::data_dir()
+        let path = ngine_platform::data_dir()
             .inspect_err(|error| report("opened", error))
-            .ok()?;
+            .map(|folder| folder.join("device-history.json"))
+            // Pusta ścieżka nie ma katalogu nadrzędnego. Zapis zwróci błąd.
+            .unwrap_or_default();
         let key = crate::lights::key(element, instance);
-        Some(Self::at(folder.join("device-history.json"), key))
+        Some(Self::at(path, key))
     }
 
     pub fn at(path: PathBuf, key: String) -> Self {
@@ -238,45 +345,78 @@ impl History {
         devices.remove(&self.key).unwrap_or_default()
     }
 
-    /// Brak miejsca na dysku nie może zablokować zapisu ustawień w urządzeniu.
-    pub fn remember(&self, settings: &Settings) {
+    pub fn remember(&self, settings: &Settings) -> io::Result<()> {
         if let Some(point) = Point::of(settings) {
-            self.update(|own| put(own, &point));
+            self.update(|own| put(own, &point))?;
         }
+        Ok(())
     }
 
     /// Punkt razem ze znacznikiem. Wołaj to przed pierwszą wysłaną wartością.
-    pub fn begin(&self, save: &Unfinished) {
+    pub fn begin(&self, save: &Unfinished) -> io::Result<()> {
         self.update(|own| {
             // Kolejna próba cofnięcia tego samego zapisu nie odmładza punktu.
             let again = |raw: &Raw| is_marked(raw) && is_state(raw, &save.point);
             if !own.iter().any(again) {
                 put(own, &save.point)?;
             }
-            mark(own, Some(save))
-        });
+            for raw in own.iter_mut() {
+                if attempt(raw).is_some_and(|old| old.point.same_target(&save.point)) {
+                    raw.as_object_mut().unwrap().remove(MARK);
+                }
+            }
+            mark(own, save)
+        })
+    }
+
+    pub fn check(&self, save: &Unfinished) -> io::Result<()> {
+        self.update(|own| {
+            if own
+                .iter()
+                .filter_map(attempt)
+                .any(|old| old.mark == save.mark && old.point.is_same(&save.point))
+            {
+                Ok(())
+            } else {
+                Err(io::ErrorKind::NotFound.into())
+            }
+        })
     }
 
     /// Znacznik zostaje tylko przy zapisie, który nadal może wymagać cofnięcia.
-    pub fn settle(&self, left: Option<&Unfinished>) {
-        self.update(|own| mark(own, left));
+    pub fn settle(&self, finished: &Unfinished, left: Option<&Unfinished>) {
+        let _ = self.update(|own| {
+            let Some(raw) = own.iter_mut().find(|raw| {
+                attempt(raw).is_some_and(|old| {
+                    old.mark == finished.mark && old.point.is_same(&finished.point)
+                })
+            }) else {
+                return Ok(());
+            };
+            raw.as_object_mut().unwrap().remove(MARK);
+            if let Some(save) = left.filter(|save| save.point.same_target(&finished.point)) {
+                mark(own, save)?;
+            }
+            Ok(())
+        });
     }
 
     /// Zapis przerwany wcześniej, także przez zamknięcie programu.
     pub fn unfinished(&self) -> Option<Unfinished> {
-        let own = self.read_own();
-        own.iter().rev().find_map(|raw| {
-            Some(Unfinished {
-                mark: Mark::deserialize(raw.get(MARK)?).ok()?,
-                point: parse(raw)?,
-            })
-        })
+        self.read_own().iter().rev().find_map(attempt)
     }
 
-    fn update(&self, change: impl FnOnce(&mut Vec<Raw>) -> io::Result<()>) {
-        if let Err(error) = self.try_update(change) {
-            report("saved", &error);
-        }
+    pub fn unfinished_for(&self, name: &str, now: &Settings) -> Option<Unfinished> {
+        self.read_own()
+            .iter()
+            .rev()
+            .filter_map(attempt)
+            .find(|save| save.fits(name, now))
+    }
+
+    fn update(&self, change: impl FnOnce(&mut Vec<Raw>) -> io::Result<()>) -> io::Result<()> {
+        self.try_update(change)
+            .inspect_err(|error| report("saved", error))
     }
 
     fn try_update(&self, change: impl FnOnce(&mut Vec<Raw>) -> io::Result<()>) -> io::Result<()> {
@@ -342,21 +482,21 @@ fn put(own: &mut Vec<Raw>, point: &Point) -> io::Result<()> {
     own.retain(|raw| !is_same(raw));
     own.push(new);
     while own.len() > PER_DEVICE
-        && let Some(oldest) = own.iter().position(|raw| !is_marked(raw))
+        && let Some(oldest) = own[..own.len() - 1].iter().position(|raw| !is_marked(raw))
     {
         own.remove(oldest);
     }
     Ok(())
 }
 
-/// Urządzenie ma najwyżej jeden znacznik.
-fn mark(own: &mut Vec<Raw>, save: Option<&Unfinished>) -> io::Result<()> {
-    for raw in own.iter_mut().filter_map(Raw::as_object_mut) {
-        raw.remove(MARK);
-    }
-    let Some(save) = save else {
-        return Ok(());
-    };
+fn attempt(raw: &Raw) -> Option<Unfinished> {
+    Some(Unfinished {
+        mark: Mark::deserialize(raw.get(MARK)?).ok()?,
+        point: parse(raw)?,
+    })
+}
+
+fn mark(own: &mut Vec<Raw>, save: &Unfinished) -> io::Result<()> {
     let is_same = |raw: &Raw| is_state(raw, &save.point);
     let at = own.iter().rposition(is_same).unwrap_or_else(|| {
         let later = |raw: &Raw| age(raw) > save.point.at;

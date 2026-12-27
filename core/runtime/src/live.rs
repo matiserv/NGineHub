@@ -22,7 +22,8 @@ impl Frame {
     }
 }
 
-const WORDS: usize = 1024;
+// Format v2. Pełny pasek E1.31 oraz wszystkie możliwe kody HID.
+const WORDS: usize = HEAD + 4096 + 256;
 /// Numer wersji klatki, liczba klawiszy i liczba stref.
 const HEAD: usize = 3;
 const ROOM: usize = WORDS - HEAD;
@@ -43,17 +44,23 @@ mod linux;
 mod win {
     use super::*;
     use sha2::{Digest, Sha256};
+    use std::os::windows::io::{FromRawHandle, OwnedHandle};
     use std::sync::atomic::AtomicU32;
     use windows::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
+    use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError};
     use windows::Win32::System::Memory::{
         CreateFileMappingW, FILE_MAP_ALL_ACCESS, FILE_MAP_READ, MEMORY_MAPPED_VIEW_ADDRESS,
         MapViewOfFile, OpenFileMappingW, PAGE_READWRITE, UnmapViewOfFile,
+    };
+    use windows::Win32::System::Threading::{
+        CreateEventW, OpenEventW, SYNCHRONIZATION_SYNCHRONIZE,
     };
     use windows::core::HSTRING;
 
     pub(super) struct Section {
         handle: HANDLE,
         view: MEMORY_MAPPED_VIEW_ADDRESS,
+        owner: Option<OwnedHandle>,
     }
 
     // SAFETY: do pamięci sięgamy wyłącznie przez wartości atomowe.
@@ -69,11 +76,26 @@ mod win {
         }
     }
 
+    #[test]
+    fn retained_mapping_without_writer_does_not_show_the_previous_frame() {
+        use std::sync::atomic::Ordering::Release;
+        let key = format!("retained/{}", std::process::id());
+        let writer = Section::create(&key).unwrap();
+        writer.words()[2].store(1, Release);
+        let retained = Section::open(&key).unwrap();
+        assert_eq!(latest(&key).unwrap().zones.len(), 1);
+        drop(writer);
+        assert!(latest(&key).is_none());
+        let _next = Publisher::try_new(&key).unwrap();
+        assert!(latest(&key).is_none());
+        drop(retained);
+    }
+
     impl Section {
         fn name(key: &str) -> HSTRING {
             let digest = Sha256::digest(key.as_bytes());
             let id = u128::from_be_bytes(digest[..16].try_into().unwrap());
-            format!("Local\\NGineHub.Live.{id:032x}").into()
+            format!("Local\\NGineHub.Live.v2.{id:032x}").into()
         }
 
         fn map(handle: HANDLE, write: bool) -> Option<Self> {
@@ -89,11 +111,28 @@ mod win {
                 let _ = unsafe { CloseHandle(handle) };
                 return None;
             }
-            Some(Self { handle, view })
+            Some(Self {
+                handle,
+                view,
+                owner: None,
+            })
         }
 
         pub(super) fn create(key: &str) -> Option<Self> {
             let name = Self::name(key);
+            // Czytelnik może nadal trzymać mapę poprzedniego nadawcy.
+            // Tylko nadawca utrzymuje osobny, nazwany obiekt właściciela.
+            let lock = HSTRING::from(format!("{name}.writer"));
+            // SAFETY: nazwa żyje do końca wywołania, uchwyt przekazujemy raz.
+            let owner = unsafe {
+                let event = CreateEventW(None, true, false, &lock).ok()?;
+                let exists = GetLastError() == ERROR_ALREADY_EXISTS;
+                let owner = OwnedHandle::from_raw_handle(event.0);
+                if exists {
+                    return None;
+                }
+                owner
+            };
             // SAFETY: nazwa żyje do końca wywołania.
             let handle = unsafe {
                 CreateFileMappingW(
@@ -105,14 +144,26 @@ mod win {
                     &name,
                 )
             };
-            Self::map(handle.ok()?, true)
+            let mut section = Self::map(handle.ok()?, true)?;
+            section.owner = Some(owner);
+            Some(section)
         }
 
         pub(super) fn open(key: &str) -> Option<Self> {
             let name = Self::name(key);
             // SAFETY: jak wyżej.
             let handle = unsafe { OpenFileMappingW(FILE_MAP_READ.0, false, &name) };
-            Self::map(handle.ok()?, false)
+            let section = Self::map(handle.ok()?, false)?;
+            // Po awarii nadawcy wcześniejszy czytelnik może nadal trzymać
+            // widok. Samo istnienie mapy nie wystarcza do pokazania koloru.
+            let lock = HSTRING::from(format!("{name}.writer"));
+            // SAFETY: nazwa żyje do końca wywołania. Nie przechowujemy uchwytu
+            // w widoku, aby czytelnik nie utrzymywał znaku po odejściu nadawcy.
+            unsafe {
+                let event = OpenEventW(SYNCHRONIZATION_SYNCHRONIZE, false, &lock).ok()?;
+                drop(OwnedHandle::from_raw_handle(event.0));
+            }
+            Some(section)
         }
 
         pub(super) fn words(&self) -> &[AtomicU32] {
@@ -140,25 +191,52 @@ mod memory {
     }
 
     impl Publisher {
+        /// Brak podglądu nie zatrzymuje samego sterownika.
         pub fn new(key: &str) -> Self {
-            Self {
-                section: Section::create(key),
-                shown: Frame::default(),
-            }
+            Self::try_new(key).unwrap_or_else(|| {
+                crate::trace::error("Preview", "Unavailable or already owned");
+                Self {
+                    section: None,
+                    shown: Frame::default(),
+                }
+            })
         }
 
-        /// Pusta klatka oznacza, że urządzenie świeci samo.
-        pub fn publish(&mut self, frame: &Frame) {
+        pub fn try_new(key: &str) -> Option<Self> {
+            use std::sync::atomic::Ordering::SeqCst;
+            let section = Section::create(key)?;
+            // Po awarii poprzednika czytelnik mógł zachować mapowanie.
+            let words = section.words();
+            let version = words[0].load(SeqCst) | 1;
+            words[0].store(version, SeqCst);
+            words[1].store(0, SeqCst);
+            words[2].store(0, SeqCst);
+            words[0].store(version.wrapping_add(1), SeqCst);
+            Some(Self {
+                section: Some(section),
+                shown: Frame::default(),
+            })
+        }
+
+        /// Pusta klatka oznacza, że urządzenie świeci samo. Przy przepełnieniu
+        /// czyścimy nieaktualny podgląd zamiast pokazywać fragment klatki.
+        pub fn publish(&mut self, frame: &Frame) -> bool {
+            let Some(section) = &self.section else {
+                return false;
+            };
+            if frame.keys.len().saturating_add(frame.zones.len()) > ROOM {
+                self.publish(&Frame::default());
+                return false;
+            }
             if self.shown == *frame {
-                return;
+                return true;
             }
             // Osobno, bo `Frame::clone_from` przydziela pamięć od nowa.
             self.shown.keys.clone_from(&frame.keys);
             self.shown.zones.clone_from(&frame.zones);
-            let Some(section) = &self.section else { return };
             let words = section.words();
-            let keys = frame.keys.len().min(ROOM);
-            let zones = frame.zones.len().min(ROOM - keys);
+            let keys = frame.keys.len();
+            let zones = frame.zones.len();
             let lit = frame.keys[..keys].iter().copied();
             let lit = lit.chain(frame.zones[..zones].iter().map(|colour| (0, *colour)));
             // Nieparzysty numer oznacza klatkę w trakcie zapisu. Kolejność
@@ -172,6 +250,7 @@ mod memory {
                 word.store(pack(colour), Relaxed);
             }
             words[0].store(version.wrapping_add(1), Release);
+            true
         }
     }
 
@@ -191,8 +270,11 @@ mod memory {
                 std::thread::yield_now();
                 continue;
             }
-            let keys = (words[1].load(Relaxed) as usize).min(ROOM);
-            let zones = (words[2].load(Relaxed) as usize).min(ROOM - keys);
+            let keys = words[1].load(Relaxed) as usize;
+            let zones = words[2].load(Relaxed) as usize;
+            if keys.saturating_add(zones) > ROOM {
+                continue;
+            }
             let read = |range: std::ops::Range<usize>| {
                 let words = words[range].iter();
                 words.map(|word| unpack(word.load(Relaxed)))
@@ -224,7 +306,12 @@ impl Publisher {
         Self
     }
 
-    pub fn publish(&mut self, _: &Frame) {}
+    pub fn publish(&mut self, _: &Frame) -> bool {
+        false
+    }
+    pub fn try_new(_: &str) -> Option<Self> {
+        None
+    }
 }
 
 #[cfg(not(any(windows, target_os = "linux")))]
@@ -269,6 +356,76 @@ mod tests {
         });
         drop(publisher);
         assert_eq!(latest(&key), None);
+    }
+
+    #[test]
+    fn preview_keeps_every_zone_or_explicitly_fails() {
+        let key = key("capacity");
+        let mut writer = Publisher::try_new(&key).unwrap();
+        for count in [1020, 1021, 1022, 4096] {
+            for keys in [vec![], (0..=255).map(|k| (k, Rgb(k, 0, 0))).collect()] {
+                let mut frame = Frame {
+                    keys,
+                    zones: vec![Rgb(1, 2, 3); count],
+                };
+                frame.zones[count - 1] = Rgb(9, 8, 7);
+                assert!(writer.publish(&frame));
+                assert_eq!(latest(&key), Some(frame));
+            }
+        }
+        let huge = Frame {
+            zones: vec![Rgb(1, 2, 3); ROOM + 1],
+            ..Default::default()
+        };
+        assert!(!writer.publish(&huge));
+        assert_eq!(latest(&key), None);
+    }
+
+    #[test]
+    fn only_the_owner_can_clear_a_static_preview() {
+        const CHILD: &str = "NGINE_TEST_PREVIEW_WRITER";
+        let frame = Frame {
+            zones: vec![Rgb(4, 5, 6); 4096],
+            ..Default::default()
+        };
+        if let Ok(key) = std::env::var(CHILD) {
+            assert!(Publisher::try_new(&key).is_none());
+            assert_eq!(latest(&key), Some(frame.clone()));
+            let mut orphan = Publisher::try_new(&format!("{key}/abrupt")).unwrap();
+            assert!(orphan.publish(&frame));
+            std::mem::forget(orphan);
+            return;
+        }
+        let key = key("owner");
+        let mut owner = Publisher::try_new(&key).unwrap();
+        assert!(owner.publish(&frame));
+        let result = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "live::tests::only_the_owner_can_clear_a_static_preview",
+            ])
+            .env(CHILD, &key)
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success() && String::from_utf8_lossy(&result.stdout).contains("1 passed"),
+            "{result:?}"
+        );
+        assert!(owner.publish(&frame));
+        assert_eq!(latest(&key), Some(frame.clone()));
+        let mut rejected = Publisher::new(&key);
+        assert!(!rejected.publish(&frame));
+        drop(owner);
+        let mut next = Publisher::try_new(&key).unwrap();
+        assert!(next.publish(&frame));
+        drop(rejected);
+        assert_eq!(latest(&key), Some(frame.clone()));
+        let key = format!("{key}/abrupt");
+        assert_eq!(latest(&key), None);
+        let mut after = Publisher::try_new(&key).unwrap();
+        assert_eq!(latest(&key), None);
+        assert!(after.publish(&frame));
+        assert_eq!(latest(&key), Some(frame));
     }
 
     #[test]

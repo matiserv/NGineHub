@@ -65,6 +65,13 @@ pub fn runtime_dir() -> io::Result<PathBuf> {
     private_dir(path)
 }
 
+/// Właścicielem urządzenia jest użytkownik. Zmiana katalogu danych lub sesji
+/// XDG w innym procesie nie może rozdzielać blokad tego samego urządzenia.
+pub fn coordination_dir() -> io::Result<PathBuf> {
+    let uid = rustix::process::geteuid().as_raw();
+    private_dir(PathBuf::from(format!("/tmp/nginehub-hardware-{uid}")))
+}
+
 // Blokada pozostaje w procesie do zamknięcia. Po awarii jądro zwalnia ją,
 // a kolejny właściciel może bezpiecznie usunąć osierocone gniazdo.
 fn bind(path: &Path) -> io::Result<Option<(fs::File, UnixDatagram)>> {

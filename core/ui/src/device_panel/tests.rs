@@ -125,6 +125,30 @@ fn the_journal_tells_a_restore_from_a_save() {
 }
 
 #[test]
+fn an_unsaved_draft_blocks_recovery_in_session_and_after_reconnect() {
+    use super::{Draft, Origin, Rescue, Settings};
+    use ngine_core::device::{Input, Storage, Value};
+    let before = Settings::new(Storage::Device, Origin::Device)
+        .with(Setting::GameMode, Input::Toggle(false))
+        .with(Setting::MotionSync, Input::Toggle(false));
+    let mut after = before.clone();
+    assert!(after.set(Setting::GameMode, Value::Toggle(true)));
+    let rescue = Rescue::new("Test", &before, &after, None).unwrap();
+    let mut draft = Draft {
+        stored: std::rc::Rc::new(before.clone()),
+        edited: before,
+        just_saved: false,
+        restored: None,
+        guessed: false,
+    };
+    assert!(draft.accepts_restore("Test", &rescue));
+    assert!(draft.edited.set(Setting::MotionSync, Value::Toggle(true)));
+    assert!(!draft.accepts_restore("Test", &rescue));
+    assert!(!draft.accepts_restore("Test", &rescue.returned()));
+    assert_eq!(draft.edited.is_on(Setting::MotionSync), Some(true));
+}
+
+#[test]
 fn an_unfinished_save_waits_for_the_device_to_come_back() {
     use super::{Origin, Place, Rescue, Settings, absent};
     use ngine_core::device::{Input, Storage};

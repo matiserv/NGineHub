@@ -14,6 +14,7 @@ use ngine_core::{
     lights::Output,
     live::Frame,
     mailbox::{self, Mail},
+    pacing::Pace,
 };
 
 /// Połączenie z jedną lampą. Istnieje tylko wtedy, gdy program nią steruje.
@@ -58,38 +59,19 @@ impl Rhythm {
 const REPEATS: u8 = 2;
 const CHECK: Duration = Duration::from_secs(15);
 const RECONNECT: Duration = Duration::from_secs(5);
-/// Hub czeka na oddanie wszystkich świateł najwyżej półtorej sekundy.
+/// Limit oczekiwania na odpowiedź wątku przy oddawaniu świateł.
 const RELEASE: Duration = Duration::from_secs(4);
 
 /// Prośba o oddanie świateł i miejsce na wynik.
-type Release = mpsc::Sender<Result<(), Error>>;
-
-pub struct Live {
-    outbox: mailbox::Sender<Vec<Rgb>, Release>,
-    failure: Arc<Mutex<Option<Error>>>,
-    rhythm: Rhythm,
-    choice: Choice,
+enum Command {
+    Track(Pace),
+    Release(mpsc::Sender<Result<(), Error>>),
 }
 
-/// Odróżnia nowy wybór użytkownika od następnej klatki animacji. Nieruchomy
-/// wygląd wysyłamy raz, więc o efekcie wybranym w aplikacji producenta hub
-/// dowiaduje się dopiero przy następnej zmianie. Ta zmiana jest już późniejsza.
-#[derive(Default)]
-pub struct Choice(Option<(Instant, Vec<Rgb>)>);
-
-impl Choice {
-    /// Animacje nie robią tak długich przerw.
-    const SILENCE: Duration = Duration::from_secs(1);
-
-    /// Wołaj dla każdej klatki.
-    pub fn is_new(&mut self, zones: &[Rgb]) -> bool {
-        self.is_new_at(zones, Instant::now())
-    }
-
-    fn is_new_at(&mut self, zones: &[Rgb], now: Instant) -> bool {
-        let last = self.0.replace((now, zones.to_vec()));
-        last.is_some_and(|(at, before)| now - at >= Self::SILENCE && before != zones)
-    }
+pub struct Live {
+    outbox: mailbox::Sender<Vec<Rgb>, Command>,
+    failure: Arc<Mutex<Option<Error>>>,
+    rhythm: Rhythm,
 }
 
 /// Łączy się od nowa według bieżącego zapisu, bo adres mógł się zmienić.
@@ -111,23 +93,42 @@ impl Live {
             zones: None,
             repeats: 0,
             checked: Instant::now(),
+            earliest: None,
+            pace: None,
+            obsolete: false,
         };
         thread::spawn(move || worker.run());
         Self {
             outbox,
             failure,
             rhythm,
-            choice: Choice::default(),
         }
     }
 }
 
 impl Output for Live {
+    fn track_queue(&mut self, device: &str) -> bool {
+        if self.outbox.tell(Command::Track(Pace::new(device))).is_err() {
+            *self.failure.lock().unwrap() = Some(Error::Unavailable);
+        }
+        true
+    }
+
+    fn selected(&mut self) {
+        let mut failure = self.failure.lock().unwrap();
+        if *failure == Some(Error::ChangedMeanwhile) {
+            *failure = None;
+        }
+    }
+
+    fn status(&self) -> Result<(), Error> {
+        self.failure.lock().unwrap().map_or(Ok(()), Err)
+    }
+
     fn send(&mut self, frame: &Frame) -> Result<(), Error> {
-        let is_new = self.choice.is_new(&frame.zones);
-        if let Some(error) = self.failure.lock().unwrap().take()
-            && !(is_new && error == Error::ChangedMeanwhile)
-        {
+        // Ta sama blokada chroni wycofanie starej klatki w Worker.
+        let failure = self.failure.lock().unwrap();
+        if let Some(error) = *failure {
             return Err(error);
         }
         // Gdy lampa nie nadąża, liczy się tylko najnowsza klatka.
@@ -137,7 +138,7 @@ impl Output for Live {
 
     fn release(&mut self) -> Result<(), Error> {
         let (reply, done) = mpsc::channel();
-        let asked = self.outbox.overrule(reply);
+        let asked = self.outbox.overrule(Command::Release(reply));
         asked.map_err(|_| Error::Unavailable)?;
         done.recv_timeout(RELEASE)
             .unwrap_or(Err(Error::Unavailable))
@@ -157,7 +158,7 @@ impl Output for Live {
 }
 
 struct Worker {
-    inbox: mailbox::Receiver<Vec<Rgb>, Release>,
+    inbox: mailbox::Receiver<Vec<Rgb>, Command>,
     failure: Arc<Mutex<Option<Error>>>,
     rhythm: Rhythm,
     connect: Connect,
@@ -166,6 +167,9 @@ struct Worker {
     zones: Option<Vec<Rgb>>,
     repeats: u8,
     checked: Instant,
+    earliest: Option<Instant>,
+    pace: Option<Pace>,
+    obsolete: bool,
 }
 
 impl Worker {
@@ -173,12 +177,16 @@ impl Worker {
         loop {
             // Bez klatki nie ma czego powtarzać, więc wątek czeka na polecenie.
             let patience = self.zones.is_some().then(|| self.wait());
-            match self.inbox.take(patience) {
+            match self.inbox.take_after(patience, self.earliest) {
                 Mail::Frame(zones) => {
                     self.zones = Some(zones);
                     self.repeats = 0;
                 }
-                Mail::Command(reply) => {
+                Mail::Command(Command::Track(pace)) => {
+                    self.pace = Some(pace);
+                    continue;
+                }
+                Mail::Command(Command::Release(reply)) => {
                     let _ = reply.send(self.release());
                     continue;
                 }
@@ -189,11 +197,14 @@ impl Worker {
             }
             if let Err(error) = self.step() {
                 self.driver = None;
-                if error == Error::ChangedMeanwhile {
-                    // Ktoś wybrał efekt w aplikacji producenta, więc ustępujemy.
+                let mut failure = self.failure.lock().unwrap();
+                if error == Error::ChangedMeanwhile || self.obsolete {
+                    // Klatka mogła przyjść, kiedy trwało check(). Nie może
+                    // otworzyć lampy ponownie. Zwolnienie nadal dostanie odpowiedź.
+                    self.inbox.discard_frame();
                     self.zones = None;
                 }
-                *self.failure.lock().unwrap() = Some(error);
+                *failure = Some(error);
             }
         }
     }
@@ -207,13 +218,15 @@ impl Worker {
     }
 
     fn step(&mut self) -> Result<(), Error> {
-        let is_stale = (self.stale)() && self.driver.take().is_some();
+        if (self.stale)() {
+            // Tylko właściciel Lamp zna nowy kształt i rytm. Otworzy wyjście
+            // od nowa nawet przy identycznym kolorze.
+            self.obsolete = true;
+            return Err(Error::Unavailable);
+        }
         if self.driver.is_none() {
             self.driver = Some((self.connect)()?);
             self.checked = Instant::now();
-            // Po zmianie adresu albo liczby diod hub otworzy lampę z nowym
-            // układem. Zwykła przerwa w sieci właśnie się skończyła.
-            *self.failure.lock().unwrap() = is_stale.then_some(Error::Unavailable);
         }
         let (Some(driver), Some(zones)) = (&mut self.driver, &self.zones) else {
             return Ok(());
@@ -222,12 +235,26 @@ impl Worker {
             driver.check()?;
             self.checked = Instant::now();
         }
-        driver.send(zones)
+        let start = Instant::now();
+        self.earliest = Some(start + self.rhythm.shortest);
+        driver.send(zones)?;
+        if let Some(pace) = &mut self.pace {
+            if self.repeats == 0 {
+                pace.sent(start, Instant::now());
+            } else {
+                pace.repeated(start, Instant::now());
+            }
+        }
+        *self.failure.lock().unwrap() = None;
+        Ok(())
     }
 
     /// Bez połączenia też trzeba oddać światła: przejął je poprzedni wątek.
     fn release(&mut self) -> Result<(), Error> {
         self.zones = None;
+        if self.obsolete || *self.failure.lock().unwrap() == Some(Error::ChangedMeanwhile) {
+            return Ok(());
+        }
         let mut driver = match self.driver.take() {
             Some(driver) => driver,
             None => (self.connect)()?,
@@ -354,6 +381,7 @@ mod tests {
     fn a_still_picture_is_repeated_until_the_release() {
         let log = Log::default();
         let mut live = log.live();
+        assert!(live.track_queue("network/repeat-test"));
         live.send(&frame(7)).unwrap();
         log.until(|calls| calls.len() > 5);
         live.release().unwrap();
@@ -361,6 +389,12 @@ mod tests {
         assert_eq!(calls[0], Call::Connected);
         assert_eq!(calls.last(), Some(&Call::Released));
         let sent = &calls[1..calls.len() - 1];
+        let stats = ngine_core::pacing::stats()
+            .into_iter()
+            .find(|s| s.device == "network/repeat-test")
+            .unwrap();
+        assert_eq!(stats.frames, sent.len() as u64);
+        assert_eq!(stats.repeated + 1, stats.frames);
         assert!(
             sent.iter()
                 .all(|call| *call == Call::Sent(vec![Rgb(7, 0, 0)]))
@@ -384,10 +418,18 @@ mod tests {
             }),
             Box::new(|| false),
         );
-        live.send(&frame(0)).unwrap();
-        for value in 1..=200 {
-            live.send(&frame(value)).unwrap();
-        }
+        let key = "network/backpressure-test";
+        let mut pace = Pace::new(key);
+        assert!(live.track_queue(key));
+        let cost = crate::memory::measure(|| {
+            for value in 0..=200 {
+                let frame = frame(value);
+                live.send(&frame).unwrap();
+                pace.posted(Instant::now());
+            }
+        });
+        eprintln!("201 frames including input, queue and counter: {cost:?}");
+        assert!(cost.0 <= 402 && cost.1 <= 402 * size_of::<Rgb>());
         // Pierwszą klatkę wątek mógł zdążyć odebrać.
         assert!((199..=200).contains(&live.dropped()));
         start.send(()).unwrap();
@@ -395,7 +437,46 @@ mod tests {
         live.release().unwrap();
         let calls = log.calls();
         assert!(calls.len() <= 4, "{calls:?}");
+        pace.dropped(live.dropped());
+        let stats = ngine_core::pacing::stats()
+            .into_iter()
+            .find(|s| s.device == key)
+            .unwrap();
+        assert_eq!(stats.frames, calls.len() as u64 - 2);
+        assert_eq!(stats.posted, 201);
+        assert_eq!(stats.frames + stats.dropped, stats.posted);
+        assert_eq!(stats.repeated, 0);
         assert_eq!(calls.last(), Some(&Call::Released));
+    }
+
+    #[test]
+    fn repeats_and_new_frames_share_one_hardware_deadline() {
+        struct Timed(mpsc::Sender<Instant>);
+        impl Driver for Timed {
+            fn send(&mut self, _: &[Rgb]) -> Result<(), Error> {
+                self.0.send(Instant::now()).unwrap();
+                Ok(())
+            }
+            fn release(&mut self) -> Result<(), Error> {
+                Ok(())
+            }
+        }
+        let (send, times) = mpsc::channel();
+        let mut live = Live::new(
+            Rhythm::new(33, 110),
+            Box::new(move || Ok(Box::new(Timed(send.clone())))),
+            Box::new(|| false),
+        );
+        live.send(&frame(9)).unwrap();
+        let next = || times.recv_timeout(Duration::from_secs(3)).unwrap();
+        let first = next();
+        let repeat = next();
+        live.send(&frame(2)).unwrap();
+        let last = next();
+        live.release().unwrap();
+        // Dopuszczamy 1 ms na wejście do atrapy po odczycie zegara.
+        assert!(repeat - first >= Duration::from_millis(32));
+        assert!(last - repeat >= Duration::from_millis(32));
     }
 
     #[test]
@@ -442,35 +523,107 @@ mod tests {
         *log.broken.lock().unwrap() = Some(Error::ChangedMeanwhile);
         wait_for_failure(&live, Error::ChangedMeanwhile);
         *log.broken.lock().unwrap() = None;
-        thread::sleep(Choice::SILENCE);
+        live.selected();
         live.send(&frame(2)).unwrap();
         log.until(|calls| calls.last() == Some(&Call::Sent(frame(2).zones)));
     }
 
     #[test]
-    fn a_choice_is_a_different_frame_after_a_silence() {
-        let start = Instant::now();
-        let mut choice = Choice::default();
-        let (red, blue) = ([Rgb(9, 0, 0)], [Rgb(0, 0, 9)]);
-        assert!(!choice.is_new_at(&red, start));
-        // Animacja.
-        assert!(!choice.is_new_at(&blue, start + Duration::from_millis(100)));
-        // Ta sama klatka jeszcze raz, np. po uśpieniu komputera.
-        assert!(!choice.is_new_at(&blue, start + Duration::from_secs(60)));
-        assert!(choice.is_new_at(&red, start + Duration::from_secs(120)));
+    fn animation_or_repeated_posts_never_reclaim_a_taken_lamp() {
+        let log = Log::default();
+        let mut live = log.live();
+        *log.broken.lock().unwrap() = Some(Error::ChangedMeanwhile);
+        live.send(&frame(1)).unwrap();
+        wait_for_failure(&live, Error::ChangedMeanwhile);
+        *log.broken.lock().unwrap() = None;
+        for colour in [1, 2, 3] {
+            assert_eq!(live.send(&frame(colour)), Err(Error::ChangedMeanwhile));
+        }
+        assert_eq!(live.release(), Ok(()));
+        assert!(log.calls().is_empty());
     }
 
     #[test]
-    fn a_changed_address_reconnects_at_once() {
+    fn a_changed_address_or_size_requires_a_new_shape_even_for_a_still_colour() {
         let log = Log::default();
         let mut live = log.live();
         live.send(&frame(1)).unwrap();
         log.until(|calls| calls.len() > 2);
         log.stale.store(true, SeqCst);
-        let connected = |calls: &[Call]| calls.iter().filter(|c| **c == Call::Connected).count();
-        log.until(|calls| connected(calls) == 2);
         wait_for_failure(&live, Error::Unavailable);
-        assert_eq!(live.send(&frame(2)), Err(Error::Unavailable));
+        assert_eq!(live.status(), Err(Error::Unavailable));
+        assert_eq!(live.send(&frame(1)), Err(Error::Unavailable));
+        let count = log.calls().len();
+        thread::sleep(Duration::from_millis(40));
+        assert_eq!(log.calls().len(), count);
+        drop(live);
+        let mut reopened = log.live();
+        reopened
+            .send(&Frame {
+                zones: vec![Rgb(1, 0, 0); 2],
+                ..Default::default()
+            })
+            .unwrap();
+        log.until(|calls| calls.last() == Some(&Call::Sent(vec![Rgb(1, 0, 0); 2])));
+        assert_eq!(
+            log.calls()
+                .iter()
+                .filter(|c| **c == Call::Connected)
+                .count(),
+            2
+        );
+    }
+
+    #[test]
+    fn frame_waiting_during_a_check_cannot_undo_a_takeover() {
+        struct Busy(mpsc::Sender<()>, mpsc::Receiver<()>);
+        impl Driver for Busy {
+            fn check(&mut self) -> Result<(), Error> {
+                self.0.send(()).unwrap();
+                self.1.recv_timeout(Duration::from_secs(2)).unwrap();
+                Err(Error::ChangedMeanwhile)
+            }
+            fn send(&mut self, _: &[Rgb]) -> Result<(), Error> {
+                Ok(())
+            }
+            fn release(&mut self) -> Result<(), Error> {
+                panic!("taken")
+            }
+        }
+        let (in_check, seen) = mpsc::channel();
+        let (resume, go) = mpsc::channel();
+        let (outbox, inbox) = mailbox::open();
+        let failure = Arc::new(Mutex::new(None));
+        let rhythm = Rhythm::new(5, 5);
+        let worker = Worker {
+            inbox,
+            failure: failure.clone(),
+            rhythm,
+            connect: Box::new(|| panic!("reopened")),
+            stale: Box::new(|| false),
+            driver: Some(Box::new(Busy(in_check, go))),
+            zones: None,
+            repeats: 0,
+            checked: Instant::now() - CHECK,
+            earliest: None,
+            pace: None,
+            obsolete: false,
+        };
+        let task = thread::spawn(move || worker.run());
+        let mut live = Live {
+            outbox,
+            failure,
+            rhythm,
+        };
+        live.send(&frame(1)).unwrap();
+        seen.recv_timeout(Duration::from_secs(2)).unwrap();
+        live.send(&frame(2)).unwrap();
+        resume.send(()).unwrap();
+        wait_for_failure(&live, Error::ChangedMeanwhile);
+        assert_eq!(live.dropped(), 1);
+        live.release().unwrap();
+        drop(live);
+        task.join().unwrap();
     }
 
     #[test]

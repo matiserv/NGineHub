@@ -23,17 +23,17 @@ use steelngine_core::mice;
 use steelngine_core::moment::{Input, Moment};
 use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
 
-use crate::devices::{keyboard, lamp, mouse};
+use crate::devices::{keyboard, lamp, mouse, queue};
 use crate::gamesense::{GameLights, GameSense};
 use crate::system;
 
-const FRAME: Duration = Duration::from_millis(33);
+pub(crate) const FRAME: Duration = Duration::from_millis(33);
 /// Najkrótsza przerwa Rival 5, ta sama co w wątku myszy.
-const GENTLE_FRAME: Duration = Duration::from_millis(100);
+pub(crate) const GENTLE_FRAME: Duration = Duration::from_millis(100);
 /// Wątek myszy liczy ją od końca poprzedniej klatki, więc wysłana co do
 /// milisekundy zawsze czekałaby tam na swoją kolej.
 const GENTLE_PACE: Duration = Duration::from_millis(110);
-const RIVAL_5_DESTINY: u16 = 0x183e;
+pub(crate) const RIVAL_5_DESTINY: u16 = 0x183e;
 /// Klawisze i dźwięk odczytujemy też między klatkami wolnej myszy, bo krótkie
 /// naciśnięcie mogłoby zginąć.
 const INPUT: Duration = Duration::from_millis(40);
@@ -67,8 +67,27 @@ impl Scene {
         self.lights.iter().any(Light::sync)
     }
 
-    fn on_map(&self, layout: &Layout) -> bool {
-        self.lights.iter().any(|light| light.on_map(layout))
+    fn consumers(
+        &self,
+        layout: &Layout,
+        idle: bool,
+        game: &mut Option<GameLights>,
+    ) -> Option<bool> {
+        if !self
+            .lights
+            .iter()
+            .any(|light| light.takes_game(None) && !light.on_map(layout))
+        {
+            *game = None;
+        }
+        if idle && game.is_none() {
+            return None;
+        }
+        self.lights
+            .iter()
+            .filter(|light| light.on_map(layout))
+            .map(|light| layout.uses_global(light.element, Some(&light.instance)))
+            .max()
     }
 
     /// Każde urządzenie poza mapą nadal ma swój zegar efektu, wejście
@@ -161,15 +180,38 @@ impl Light {
         }
     }
 
+    fn render(
+        &self,
+        moment: &Moment,
+        shared: Option<&SyncFrame>,
+        game: Option<&GameLights>,
+        asleep: bool,
+        was_lit: bool,
+    ) -> Option<Frame> {
+        if asleep {
+            // Efekt fabryczny klawiatury wróci po oddaniu. W myszy i podkładce
+            // nie umiemy go przywrócić, więc gasimy tylko własne kolory.
+            let factory = self.element == Element::Keyboard && self.known;
+            return (factory || was_lit || self.lighting().effect != Effect::Device)
+                .then(|| self.black());
+        }
+        let base = self.colors(moment, shared);
+        match game.filter(|_| self.takes_game(shared)) {
+            Some(game) => self.with_game(base, game),
+            None => base,
+        }
+    }
+
     fn colors(&self, moment: &Moment, shared: Option<&SyncFrame>) -> Option<Frame> {
         if let Some(frame) = shared.filter(|_| self.shared(shared)) {
             return Some(self.desk_colors(frame));
         }
-        let look = Look {
-            lighting: self.lighting().clone(),
+        let game = self.game.as_ref().map(|lighting| Look {
+            lighting: lighting.clone(),
             ..self.look.clone()
-        };
-        let mut colors = paint(moment, self.element, &self.shape, &look)?;
+        });
+        let look = game.as_ref().unwrap_or(&self.look);
+        let mut colors = paint(moment, self.element, &self.shape, look)?;
         if self.element == Element::Mouse && look.lighting.effect == Effect::Desk {
             // Fala ma dotrzeć do każdej myszy tam, gdzie stoi ona na mapie.
             for (n, (color, spot)) in colors.zones.iter_mut().zip(self.shape.spots()).enumerate() {
@@ -272,27 +314,20 @@ impl Light {
         }
     }
 
-    fn command(&self, frame: Option<Frame>, out: &Outputs) {
-        // Wątek urządzenia kończy się dopiero razem z całym silnikiem.
+    fn command(&self, frame: Option<Frame>, out: &Outputs) -> Result<bool, queue::Closed> {
         match self.element {
-            Element::Keyboard => {
-                let _ = out.keyboard.send(match frame {
-                    Some(frame) => keyboard::Command::Colors(self.pid, frame),
-                    None => keyboard::Command::Release,
-                });
-            }
-            Element::Mouse => {
-                let _ = out.mouse.send(match frame {
-                    Some(frame) => mouse::Command::Colors(self.session, frame.zones),
-                    None => mouse::Command::Release(self.session),
-                });
-            }
-            _ => {
-                let _ = out.lamp.send(match frame {
-                    Some(frame) => lamp::Command::Colors(self.pid, frame.zones),
-                    None => lamp::Command::Release,
-                });
-            }
+            Element::Keyboard => out.keyboard.send(match frame {
+                Some(frame) => keyboard::Command::Colors(self.pid, frame),
+                None => keyboard::Command::Release,
+            }),
+            Element::Mouse => out.mouse.send(match frame {
+                Some(frame) => mouse::Command::Colors(self.session, frame.zones),
+                None => mouse::Command::Release(self.session),
+            }),
+            _ => out.lamp.send(match frame {
+                Some(frame) => lamp::Command::Colors(self.pid, frame.zones),
+                None => lamp::Command::Release,
+            }),
         }
     }
 }
@@ -320,9 +355,9 @@ pub enum Command {
 
 /// Wątki, które trzymają otwarte urządzenia.
 pub struct Outputs {
-    pub keyboard: Sender<keyboard::Command>,
-    pub mouse: Sender<mouse::Command>,
-    pub lamp: Sender<lamp::Command>,
+    pub keyboard: queue::Sender<keyboard::Command>,
+    pub mouse: queue::Sender<mouse::Command>,
+    pub lamp: queue::Sender<lamp::Command>,
 }
 
 /// Co ostatnio pokazaliśmy. Bez zmian nic nie wysyłamy.
@@ -342,35 +377,35 @@ impl Shown {
         });
     }
 
+    #[cfg(test)]
     fn sample(scene: &Scene, moment: &Moment, shared: Option<&SyncFrame>) -> Self {
-        let colors = |light: &Light| Some((light.id(), light.colors(moment, shared)?));
+        Self::render(scene, moment, shared, None, false)
+    }
+
+    #[cfg(test)]
+    fn render(
+        scene: &Scene,
+        moment: &Moment,
+        shared: Option<&SyncFrame>,
+        game: Option<&GameLights>,
+        asleep: bool,
+    ) -> Self {
+        let colors = |light: &Light| {
+            Some((
+                light.id(),
+                light.render(moment, shared, game, asleep, false)?,
+            ))
+        };
         Self(scene.lights.iter().filter_map(colors).collect())
-    }
-
-    fn apply_game(&mut self, scene: &Scene, frame: Option<&SyncFrame>, game: &GameLights) {
-        for light in scene.lights.iter().filter(|light| light.takes_game(frame)) {
-            let base = self.0.remove(&light.id());
-            if let Some(colors) = light.with_game(base, game) {
-                self.0.insert(light.id(), colors);
-            }
-        }
-    }
-
-    fn sleep(&mut self, scene: &Scene) {
-        for light in &scene.lights {
-            // Fabryczny efekt klawiatury też trzeba zakryć czernią. Potem wraca
-            // sam, a w myszy i podkładce nie, więc tam go nie ruszamy.
-            let factory = light.element == Element::Keyboard && light.known;
-            if factory || self.0.contains_key(&light.id()) {
-                self.0.insert(light.id(), light.black());
-            }
-        }
     }
 }
 
 /// Rytm jednego urządzenia.
 struct Beat {
     pace: Pace,
+    resume: u64,
+    resend: bool,
+    dropped: u64,
     /// Kolejność kanałów, w jakiej poszła ostatnia klatka.
     order: channels::Mapping,
     /// Coś mogło się zmienić od ostatniej klatki.
@@ -386,6 +421,9 @@ impl Beat {
         pace.tune(interval, shortest);
         Self {
             pace,
+            resume: watch::resume_revision(),
+            resend: false,
+            dropped: 0,
             order: channels::Mapping::default(),
             stale: true,
             moving: false,
@@ -418,6 +456,15 @@ impl Beats {
         self.0.values_mut().for_each(|beat| beat.stale = true);
     }
 
+    fn resumed(&mut self, revision: u64) {
+        for beat in self.0.values_mut().filter(|beat| beat.resume != revision) {
+            beat.resume = revision;
+            beat.stale = true;
+            beat.resend = true;
+            beat.pace.restart();
+        }
+    }
+
     fn next(&self, now: Instant) -> Option<Instant> {
         self.0.values().filter_map(|beat| beat.next(now)).min()
     }
@@ -428,7 +475,7 @@ impl Beats {
 
     /// Zmienione klatki dla urządzeń, którym minął termin. Pozostałe dostaną
     /// w swoim czasie nowsze.
-    fn deliver(&mut self, scene: &Scene, mut next: Shown, shown: &mut Shown, turn: &Turn) {
+    fn deliver(&mut self, scene: &Scene, moment: &Moment, shown: &mut Shown, turn: &Turn) {
         for light in &scene.lights {
             let (key, id) = (light.key(), light.id());
             let Some(beat) = self.0.get_mut(&key) else {
@@ -438,24 +485,36 @@ impl Beats {
                 continue;
             }
             beat.stale = false;
-            beat.moving = !turn.asleep && light.moves(turn.shared, turn.in_game);
-            let mut frame = next.0.remove(&id);
+            beat.moving = !turn.asleep && light.moves(turn.shared, turn.game.is_some());
+            // Próbkujemy dopiero po sprawdzeniu terminu konkretnej lampy.
+            let mut frame = light.render(
+                moment,
+                turn.shared,
+                turn.game,
+                turn.asleep,
+                shown.0.contains_key(&id),
+            );
             if let Some(frame) = frame.as_mut().filter(|frame| !frame.zones.is_empty()) {
                 turn.outputs.mask_native(&key, &mut frame.zones);
             }
             let order = turn.channels.mapping(light.element, &key);
             let reordered = frame.is_some() && order != beat.order;
-            if reordered || frame.as_ref() != shown.0.get(&id) {
-                let start = Instant::now();
-                light.command(frame.clone(), turn.out);
+            if (reordered || (beat.resend && frame.is_some()) || frame.as_ref() != shown.0.get(&id))
+                && let Ok(replaced) = light.command(frame.clone(), turn.out)
+            {
+                if replaced {
+                    beat.dropped += 1;
+                    beat.pace.dropped(beat.dropped);
+                }
                 match frame {
                     Some(frame) => {
-                        beat.pace.sent(turn.now, turn.now + start.elapsed());
+                        beat.pace.posted(turn.now);
                         shown.0.insert(id, frame);
                     }
                     None => drop(shown.0.remove(&id)),
                 }
             }
+            beat.resend = false;
             beat.order = order;
             // Wysyła osobny wątek, więc pracy tutaj prawie nie ma.
             beat.pace.finish(turn.now, turn.now, beat.moving);
@@ -467,7 +526,7 @@ impl Beats {
 struct Turn<'a> {
     now: Instant,
     shared: Option<&'a SyncFrame>,
-    in_game: bool,
+    game: Option<&'a GameLights>,
     asleep: bool,
     channels: &'a channels::Settings,
     outputs: &'a outputs::Settings,
@@ -540,24 +599,42 @@ fn run(
         let now = Instant::now();
         let passed = (now - last).as_secs_f32();
         last = now;
+        beats.resumed(watch::resume_revision());
         if checks.is_due(now) {
             beats.refresh();
         }
         if !scene.lights.is_empty() {
             scene.refresh(looks.current());
         }
-        let synced = if scene.can_sync() {
+        // Zdarzenia gry podtrzymują światła wyłącznie na urządzeniach,
+        // których nie przejęła wspólna mapa.
+        let mut game = scene
+            .uses_local_game(None)
+            .then(|| games.lock().unwrap().lights(now))
+            .flatten();
+        let left = (scene.sleep > 0 && !scene.lights.is_empty()).then(|| {
+            let limit = Duration::from_secs(u64::from(scene.sleep) * 60);
+            limit.saturating_sub(system::idle())
+        });
+        let idle = left == Some(Duration::ZERO);
+        let synced = if scene.can_sync() && (!idle || game.is_some()) {
             clock
                 .get_or_insert_default()
-                .frame_if(|layout| scene.on_map(layout))
+                .frame_when(|layout, _| scene.consumers(layout, idle, &mut game))
         } else {
             clock = None;
             None
         };
         let shared = synced.as_ref();
-        let desk = scene
-            .local(shared)
-            .any(|l| l.effect == Effect::Desk && l.brightness > 0.0);
+        let left = left.filter(|_| game.is_none());
+        if asleep != (left == Some(Duration::ZERO)) {
+            asleep = !asleep;
+            beats.refresh();
+        }
+        let desk = !asleep
+            && scene
+                .local(shared)
+                .any(|l| l.effect == Effect::Desk && l.brightness > 0.0);
         if desk {
             moment.refresh_layout(&mut layout);
             let input = desk_input.get_or_insert_default();
@@ -572,14 +649,15 @@ fn run(
         // Biurko dostaje impulsy z rdzenia. Odczytu stanu przytrzymanych
         // klawiszy potrzebują tylko pozostałe efekty i licznik pisania.
         let watched = scene.count_keys
-            || scene
-                .local(shared)
-                .any(|l| l.effect != Effect::Desk && l.effect.needs_keys());
+            || !asleep
+                && scene
+                    .local(shared)
+                    .any(|l| l.effect != Effect::Desk && l.effect.needs_keys());
         let down = |vk: u16| watched && unsafe { GetAsyncKeyState(vk as i32) } < 0;
         let dancing = |l: &Lighting| l.effect.needs_sound() && l.brightness > 0.0;
         let mut bands = std::mem::take(&mut moment.spectrum);
         bands.clear();
-        if scene.local(shared).any(dancing) {
+        if !asleep && scene.local(shared).any(dancing) {
             spectrum::bands_into(&mut bands);
         }
         moment.step(
@@ -595,39 +673,17 @@ fn run(
         typing.keys.store(moment.count, Relaxed);
         typing.pace.store(moment.pace() as u32, Relaxed);
 
-        let game = if scene.uses_local_game(shared) {
-            games.lock().unwrap().lights(now)
-        } else {
-            None
-        };
-        // Gra nie pozwala światłom zgasnąć.
-        let rests = scene.sleep > 0 && !scene.lights.is_empty() && game.is_none();
-        let left = rests.then(|| {
-            let limit = Duration::from_secs(u64::from(scene.sleep) * 60);
-            limit.saturating_sub(system::idle())
-        });
-        if asleep != (left == Some(Duration::ZERO)) {
-            asleep = !asleep;
-            beats.refresh();
-        }
         if beats.next(now).is_some_and(|at| at <= now) {
-            let mut next = Shown::sample(&scene, &moment, shared);
-            if let Some(game) = &game {
-                next.apply_game(&scene, shared, game);
-            }
-            if asleep {
-                next.sleep(&scene);
-            }
             let turn = Turn {
                 now,
                 shared,
-                in_game: game.is_some(),
+                game: game.as_ref(),
                 asleep,
                 channels: &channels::current(),
                 outputs: &outputs::current(),
                 out,
             };
-            beats.deliver(&scene, next, &mut shown, &turn);
+            beats.deliver(&scene, &moment, &mut shown, &turn);
         }
         if let (Some(clock), Some(frame)) = (&mut clock, synced) {
             clock.recycle(frame);
@@ -719,16 +775,17 @@ mod tests {
 
     /// Strona urządzeń: polecenia, które do nich dotarły.
     struct Wires {
-        keyboard: Receiver<keyboard::Command>,
-        mouse: Receiver<mouse::Command>,
-        lamp: Receiver<lamp::Command>,
+        keyboard: queue::Receiver<keyboard::Command>,
+        mouse: queue::Receiver<mouse::Command>,
+        lamp: queue::Receiver<lamp::Command>,
+        counts: [usize; 3],
     }
 
     impl Wires {
         fn new() -> (Outputs, Self) {
-            let (keyboard, a) = channel();
-            let (mouse, b) = channel();
-            let (lamp, c) = channel();
+            let (keyboard, a) = queue::channel();
+            let (mouse, b) = queue::channel();
+            let (lamp, c) = queue::channel();
             let out = Outputs {
                 keyboard,
                 mouse,
@@ -738,18 +795,21 @@ mod tests {
                 keyboard: a,
                 mouse: b,
                 lamp: c,
+                counts: [0; 3],
             };
             (out, wires)
         }
 
         /// Ile poleceń dostała klawiatura, pierwsza mysz i podkładka.
-        fn count(&self) -> [usize; 3] {
+        fn count(&mut self) -> [usize; 3] {
+            std::mem::take(&mut self.counts)
+        }
+
+        fn collect(&mut self) {
             let first = |command: &mouse::Command| matches!(command, mouse::Command::Colors(1, _));
-            [
-                self.keyboard.try_iter().count(),
-                self.mouse.try_iter().filter(first).count(),
-                self.lamp.try_iter().count(),
-            ]
+            self.counts[0] += self.keyboard.try_iter().count();
+            self.counts[1] += self.mouse.try_iter().filter(first).count();
+            self.counts[2] += self.lamp.try_iter().count();
         }
     }
 
@@ -788,21 +848,18 @@ mod tests {
         }
 
         fn turn(&mut self, shared: Option<&SyncFrame>, millis: u64) {
-            let mut next = Shown::sample(&self.scene, &Moment::default(), shared);
-            if self.asleep {
-                next.sleep(&self.scene);
-            }
             let turn = Turn {
                 now: self.start + Duration::from_millis(millis),
                 shared,
-                in_game: false,
+                game: None,
                 asleep: self.asleep,
                 channels: &self.channels,
                 outputs: &Default::default(),
                 out: &self.out,
             };
             self.beats
-                .deliver(&self.scene, next, &mut self.shown, &turn);
+                .deliver(&self.scene, &Moment::default(), &mut self.shown, &turn);
+            self.wires.collect();
         }
 
         /// Termin następnej klatki w milisekundach od początku.
@@ -837,6 +894,44 @@ mod tests {
     }
 
     #[test]
+    fn allocation_budget_for_mixed_keyboard_and_mouse_deadlines() {
+        let mut stage = Stage::new("memory");
+        let mut layout = Layout::default();
+        layout.set_visible(Element::Mousepad, false);
+        light(&mut stage.scene, PAD).look.lighting = solid_light(Rgb(1, 2, 3));
+        let profile = shared(SyncMode::Rainbow, Rgb::default(), layout.clone()).profile;
+        let mut tick = |millis| {
+            let frame = SyncFrame::new(profile, layout.clone(), vec![], millis);
+            stage.turn(Some(&frame), millis);
+            stage.next(millis).unwrap()
+        };
+        let mut now = tick(0);
+        let mut calls = 0;
+        let mut bytes = 0;
+        let mut peak = 0;
+        let mut mouse_peak = 0;
+        let mut turns = 0;
+        while now <= 3300 {
+            let keyboard = now % 33 == 0;
+            let (n, size) = crate::memory::measure(|| now = tick(now));
+            calls += n;
+            bytes += size;
+            peak = peak.max(size);
+            if !keyboard {
+                mouse_peak = mouse_peak.max(size);
+            }
+            turns += 1;
+        }
+        eprintln!(
+            "Steel 33/110 ms: {turns} turns, {calls} allocations, {bytes} bytes, peak {peak}, mouse-only {mouse_peak}"
+        );
+        assert_eq!(stage.wires.count(), [101, 31, 1]);
+        assert_eq!(turns, 120);
+        assert!(calls <= 30 * turns && bytes <= 2_048 * turns as usize && peak <= 4_096);
+        assert!(mouse_peak > 0 && mouse_peak < peak);
+    }
+
+    #[test]
     fn a_flood_of_game_events_does_not_exceed_the_rate_of_the_device() {
         let mut stage = Stage::new("flood");
         for millis in 0..=990 {
@@ -858,6 +953,32 @@ mod tests {
         stage.turn(None, 1100);
         assert_eq!(stage.shown.0[&mouse(1)].zones, [last; ZONES]);
         assert_eq!(stage.next(1100), None);
+    }
+
+    #[test]
+    fn resume_but_not_refresh_requeues_each_static_colour_once() {
+        let mut stage = Stage::new("resume");
+        let frame = solid(Layout::default());
+        stage.turn(Some(&frame), 0);
+        let first = stage.wires.count();
+        assert_eq!(first[0], 1);
+        assert_eq!(first[1], 1);
+        stage.beats.refresh();
+        stage.turn(Some(&frame), 1000);
+        assert_eq!(stage.wires.count(), [0; 3]);
+        let revision = watch::resume_revision() + 1;
+        stage.beats.resumed(revision);
+        stage.turn(Some(&frame), 1001);
+        assert_eq!(stage.wires.count(), first);
+        stage.beats.resumed(revision);
+        stage.turn(Some(&frame), 2000);
+        assert_eq!(stage.wires.count(), [0; 3]);
+        let stats = ngine_core::pacing::stats();
+        let mouse = stats
+            .iter()
+            .find(|s| s.device == "mouse/resume/mouse-1")
+            .unwrap();
+        assert_eq!((mouse.posted, mouse.frames), (2, 0));
     }
 
     #[test]
@@ -944,6 +1065,18 @@ mod tests {
         };
         library.active_mut().effects.insert(keys, effect);
         let frame = SyncFrame::new(base, library.effective_layout(), vec![], 0);
+        let mut scene = desk();
+        let mut game = Some(GameLights::default());
+        assert_eq!(scene.consumers(&frame.layout, true, &mut game), None);
+        assert!(game.is_none());
+        assert_eq!(scene.consumers(&frame.layout, false, &mut game), Some(true));
+        scene
+            .lights
+            .retain(|light| light.element == Element::Keyboard);
+        assert_eq!(
+            scene.consumers(&frame.layout, false, &mut game),
+            Some(false)
+        );
         let shown = Shown::sample(&desk(), &Moment::default(), Some(&frame));
         assert_eq!(shown.0[&BOARD].key(26), Some(effect.color));
         assert_eq!(shown.0[&mouse(1)].zones, [base.color; ZONES]);
@@ -986,10 +1119,9 @@ mod tests {
         assert_eq!(w(&synced), Some(frame.profile.color));
         let mut game = GameLights::default();
         game.keys.insert(26, Rgb(255, 0, 0));
-        synced.apply_game(&scene, Some(&frame), &game);
+        synced = Shown::render(&scene, &now, Some(&frame), Some(&game), false);
         assert_eq!(w(&synced), Some(frame.profile.color));
-        let mut local = Shown::sample(&scene, &now, None);
-        local.apply_game(&scene, None, &game);
+        let local = Shown::render(&scene, &now, None, Some(&game), false);
         assert_eq!(w(&local), Some(Rgb(255, 0, 0)));
 
         // Usunięty zapis oddaje światła urządzeniu.
@@ -1032,7 +1164,7 @@ mod tests {
         let mut game = GameLights::default();
         let third = scene.lights[0].zone_keys[2];
         game.keys.insert(third, Rgb(255, 0, 0));
-        shown.apply_game(&scene, None, &game);
+        shown = Shown::render(&scene, &now, None, Some(&game), false);
         let zones = &shown.0[&BOARD].zones;
         assert_eq!((zones[1], zones[2]), (own, Rgb(255, 0, 0)));
         let frame = solid(Layout::default());
@@ -1044,8 +1176,7 @@ mod tests {
     fn idle_blackout_covers_factory_keys_but_leaves_factory_mice_and_pads() {
         let mut scene = desk();
         light(&mut scene, mouse(2)).look.lighting = solid_light(Rgb(9, 9, 9));
-        let mut shown = Shown::sample(&scene, &Moment::default(), None);
-        shown.sleep(&scene);
+        let shown = Shown::render(&scene, &Moment::default(), None, None, true);
         assert!(
             shown.0[&BOARD]
                 .keys
@@ -1055,8 +1186,7 @@ mod tests {
         assert_eq!(shown.0[&mouse(2)].zones, [Rgb::default(); ZONES]);
         assert!(!shown.0.contains_key(&mouse(1)) && !shown.0.contains_key(&PAD));
         light(&mut scene, BOARD).known = false;
-        let mut unknown = Shown::sample(&scene, &Moment::default(), None);
-        unknown.sleep(&scene);
+        let unknown = Shown::render(&scene, &Moment::default(), None, None, true);
         assert!(!unknown.0.contains_key(&BOARD));
     }
 
@@ -1085,7 +1215,7 @@ mod tests {
         let red = Rgb(255, 0, 0);
         game.keys.insert(26, red);
         game.zones[0] = Some(red);
-        shown.apply_game(&scene, Some(&frame), &game);
+        shown = Shown::render(&scene, &Moment::default(), Some(&frame), Some(&game), false);
         assert_eq!(shown.0[&mouse(1)].zones[0], frame.profile.color);
         assert_eq!(shown.0[&mouse(2)].zones[0], red);
         assert_eq!(shown.0[&BOARD].key(26), Some(frame.profile.color));
@@ -1112,7 +1242,7 @@ mod tests {
         assert_eq!(shown.0[&BOARD].key(26), Some(frame.profile.color));
         layout.set_visible(Element::Keyboard, false);
         layout.set_visible(Element::Mousepad, false);
-        assert!(scene.on_map(&layout));
+        assert_eq!(scene.consumers(&layout, false, &mut None), Some(true));
         let frame = solid(layout.clone());
         let shown = Shown::sample(&scene, &now, Some(&frame));
         assert_eq!(shown.0[&PAD].zones, [local.background; 2]);
@@ -1124,7 +1254,7 @@ mod tests {
         let factory = Shown::sample(&scene, &now, Some(&frame));
         assert!(!factory.0.contains_key(&BOARD) && !factory.0.contains_key(&PAD));
         layout.set_visible(Element::Mouse, false);
-        assert!(!scene.on_map(&layout));
+        assert_eq!(scene.consumers(&layout, false, &mut None), None);
     }
 
     #[test]

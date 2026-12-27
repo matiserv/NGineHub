@@ -306,6 +306,10 @@ impl Settings {
         }
         tabs.push((Tab::About, "O programie", Icon::Info, ""));
         let tabs = sidebar(&tabs, self.tab, cx, |view, tab, cx| {
+            if view.tab == Tab::About && tab != Tab::About {
+                view.diagnostics.leave();
+                cx.set_global(view.diagnostics.draft());
+            }
             view.brand = match tab {
                 Tab::Brand(n) => view.entries[n].settings.map(|mount| mount(cx)),
                 _ => None,

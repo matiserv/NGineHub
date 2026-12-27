@@ -287,7 +287,49 @@ pub fn scenes(who: &Person) -> Vec<Scene> {
         corsair(who),
         steel(who),
         glorious(who),
+        missing_lookup(who, false),
+        missing_lookup(who, true),
     ]
+}
+
+/// Dwa pytania do funkcji głównej mają ten sam znak programu. Odpowiedź
+/// nie powtarza numeru szukanej funkcji. Przechodzimy przez oba importery,
+/// dziennik, raport awarii i gotowy raport, także ze zgodą na wszystko.
+fn missing_lookup(who: &Person, late: bool) -> Scene {
+    let name = if late {
+        "HID++ reordered"
+    } else {
+        "HID++ lost"
+    };
+    let mut scene = Scene::new(
+        name,
+        (0x046d, 0xc08b),
+        vec![hid(&[mouse(0)]), hid(&[vendor(0xff00, 2, 0x11, 19)])],
+        who,
+    );
+    let mut step = |at, act, body: &[u8]| {
+        scene.add(
+            at * MS,
+            1,
+            act,
+            &padded(&[&[0x11, 0xff], body].concat(), 20),
+        );
+    };
+    step(1000u64, Act::Write, &[0, 0x0a, 0x22, 1]);
+    step(1500, Act::Write, &[0, 0x0a, 0, 5]);
+    step(1502, Act::Read, &[0, 0x0a, 3]);
+    if late {
+        step(1510, Act::Read, &[0, 0x0a, 9]);
+    }
+    step(1600, Act::Write, &[3, 0x1a]);
+    step(1602, Act::Read, &[&[3, 0x1a], who.name.as_bytes()].concat());
+    // Osobny znak programu pozwala jednoznacznie ustalić pozycję DPI.
+    step(1700, Act::Write, &[0, 0x0b, 0x22, 1]);
+    step(1702, Act::Read, &[0, 0x0b, 9]);
+    step(1800, Act::Write, &[9, 0x3b, 0, 6, 0x40]);
+    step(1802, Act::Read, &[9, 0x3b, 0, 6, 0x40]);
+    scene.useful.push(vec![0x11, 0xff, 9, 0x3b, 0, 6, 0x40]);
+    scene.done()
 }
 
 /// HID++: zwykła mysz, a obok jeden interfejs z klawiaturą, multimediami

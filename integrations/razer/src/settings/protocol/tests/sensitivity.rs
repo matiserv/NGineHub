@@ -149,6 +149,53 @@ fn rows_counted_from_zero_still_count_the_active_stage_from_one() {
 }
 
 #[test]
+fn changing_between_table_and_live_dpi_never_writes_the_wrong_register() {
+    for missing_first in [false, true] {
+        let pid = 0x0084;
+        let mut device = Virtual::for_model(pid);
+        device.stages[1] = 1;
+        let no_table = Some((4, 0x86, status::FAILED));
+        if missing_first {
+            device.refused = no_table;
+        }
+        let before = open(&mut device, pid);
+        assert_eq!(before.number(Setting::DpiStage(1)), Some(800));
+        device.refused = if missing_first { None } else { no_table };
+        let change = [(Setting::DpiStage(1), Value::Number(1200))];
+        assert_eq!(
+            save(&mut device, pid, &before, &change),
+            Err(Error::ChangedMeanwhile)
+        );
+        assert!(device.writes.is_empty());
+    }
+}
+
+#[test]
+fn a_bank_switch_before_or_after_the_first_write_has_distinct_results() {
+    for pid in [0x00aa, 0x00ab] {
+        let mut device = Virtual {
+            assigned: vec![1, 2],
+            ..Default::default()
+        };
+        let before = open(&mut device, pid);
+        let change = [(Setting::DpiStage(1), Value::Number(1200))];
+        device.profile_replies = [1, 2, 2].into();
+        assert_eq!(
+            save(&mut device, pid, &before, &change),
+            Err(Error::ChangedMeanwhile)
+        );
+        assert!(device.writes.is_empty());
+        device.profile_replies = [1, 1, 1, 2].into();
+        assert_eq!(
+            save(&mut device, pid, &before, &change),
+            Err(Error::NotConfirmed)
+        );
+        assert_eq!(device.writes.len(), 1);
+        assert_eq!(device.writes[0][8], 1);
+    }
+}
+
+#[test]
 fn listed_tables_are_sent_without_unused_rows() {
     for (first, pid, transaction) in [(0, 0x0084, 0), (1, 0x0084, 0), (1, 0x00ef, 0x1f)] {
         let mut device = Virtual::for_model(pid);

@@ -24,6 +24,9 @@ pub(crate) struct Collection {
     usage: (u16, u16),
     is_vendor: bool,
     reports: BTreeSet<u8>,
+    /// Output i Feature nie dowodzą, że taki sam numer jest wejściem.
+    inputs: BTreeSet<u8>,
+    pub(crate) security_key: bool,
     /// Raporty wejściowe, w których stoją klawisze, przyciski albo ruch.
     of_user: BTreeSet<u8>,
     /// Te z nich, w których są kody klawiszy.
@@ -47,6 +50,8 @@ impl Collection {
             usage,
             is_vendor: u32::from(usage.0) >= VENDOR_PAGES,
             reports,
+            inputs: pages(|_| true),
+            security_key: usage.0 == 0xf1d0,
             of_user: pages(|page| page < VENDOR_PAGES),
             of_keys: pages(|page| page == KEYS_PAGE),
         }
@@ -78,6 +83,7 @@ pub(crate) fn collections(descriptor: &[u8]) -> Option<Vec<Collection>> {
     // kolekcja nie jest producenta.
     let mut lowest: Option<u32> = None;
     let mut has_keys = false;
+    let mut security_key = false;
     let mut usage = None;
     let mut depth = 0u32;
     let mut rest = descriptor;
@@ -99,6 +105,9 @@ pub(crate) fn collections(descriptor: &[u8]) -> Option<Vec<Collection>> {
                 if let Some(top) = found.last_mut().filter(|_| depth > 0) {
                     top.reports.insert(id);
                     let is_padding = number & 1 != 0;
+                    if kind == 0x80 && !is_padding {
+                        top.inputs.insert(id);
+                    }
                     let is_vendor = lower(lowest, page) >= Some(VENDOR_PAGES);
                     if kind == 0x80 && !is_padding && !is_vendor {
                         top.of_user.insert(id);
@@ -118,6 +127,8 @@ pub(crate) fn collections(descriptor: &[u8]) -> Option<Vec<Collection>> {
                         usage: usage.unwrap_or((page as u16, 0)),
                         is_vendor: lower(lowest, page) >= Some(VENDOR_PAGES),
                         reports: BTreeSet::new(),
+                        inputs: BTreeSet::new(),
+                        security_key: false,
                         of_user: BTreeSet::new(),
                         of_keys: BTreeSet::new(),
                     });
@@ -129,13 +140,18 @@ pub(crate) fn collections(descriptor: &[u8]) -> Option<Vec<Collection>> {
                 depth = depth.checked_sub(1)?;
                 (lowest, usage, has_keys) = (None, None, false);
             }
-            0x04 => page = u16::try_from(number).ok()?.into(),
-            0x84 => id = u8::try_from(number).ok()?,
+            0x04 => {
+                page = u16::try_from(number).ok()?.into();
+                security_key |= page == 0xf1d0;
+            }
+            0x84 => id = u8::try_from(number).ok().filter(|&id| id != 0)?,
             0xa4 if saved.len() < 64 => saved.push((page, id)),
+            0xa4 => return None,
             0xb4 => (page, id) = saved.pop()?,
             // Usage i jego zakres. Cztery bajty podają także stronę.
             kind @ (0x08 | 0x18 | 0x28) => {
                 let page = if size == 4 { number >> 16 } else { page };
+                security_key |= page == 0xf1d0;
                 lowest = lower(lowest, page);
                 has_keys |= page == KEYS_PAGE;
                 if kind == 0x08 {
@@ -145,7 +161,14 @@ pub(crate) fn collections(descriptor: &[u8]) -> Option<Vec<Collection>> {
             _ => {}
         }
     }
-    (depth == 0 && !found.is_empty()).then_some(found)
+    if depth != 0 || !saved.is_empty() || found.is_empty() {
+        return None;
+    }
+    // Nawet jedna funkcja FIDO wyklucza cały wspólny kanał.
+    for collection in &mut found {
+        collection.security_key = security_key;
+    }
+    Some(found)
 }
 
 /// Które raporty wejściowe mogą być odpowiedzią na polecenie.
@@ -158,11 +181,11 @@ fn inputs(collections: &[Collection]) -> Inputs {
             &one.reports
         });
     }
-    let all = collections.iter().flat_map(|one| &one.reports);
+    let all = collections.iter().flat_map(|one| &one.inputs);
     let known: BTreeSet<u8> = all.copied().filter(|id| !private.contains(id)).collect();
     if !are_numbered(collections) {
         let is_vendor = collections.iter().all(|one| one.is_vendor);
-        return if is_vendor && private.is_empty() {
+        return if is_vendor && private.is_empty() && !known.is_empty() {
             Inputs::Vendor
         } else {
             Inputs::User

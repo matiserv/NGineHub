@@ -23,7 +23,7 @@ body:
     attributes:
       label: Saved report file
       description: |
-        Select **Save report** in the app and drag the file here. It holds the conversation with the device, which the summary leaves out. For a problem with settings or lighting it is the most useful part.
+        Review the full preview before attaching a saved file. The device conversation and a USB recording are separate. Turning off the conversation leaves any recording in the file. The copied summary omits the packet contents of both.
         If you recorded the manufacturer's app, add the recording in NGineHub first. Never attach the Wireshark file itself, because it contains everything sent over USB, including typed text.
         Leave this empty if you do not want to publish the contents of the device's memory, for example macros.
       placeholder: Drag NGineHub-report-….txt here.

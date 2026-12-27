@@ -310,6 +310,46 @@ fn a_crashing_program() {
 }
 
 #[test]
+fn a_quoted_panic() {
+    if std::env::var_os("NGINE_TEST_QUOTED_PANIC").is_some() {
+        log_panics("quoted");
+        panic!(r"didn't find 'example device name' in C:\Users\user_test\doc.txt, Jan on PCX");
+    }
+}
+
+#[test]
+fn crash_file_stderr_and_report_use_the_same_clean_message() {
+    let place = tempfile::tempdir().unwrap();
+    let child = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "trace::tests::leaks::a_quoted_panic",
+            "--nocapture",
+        ])
+        .env("NGINE_TEST_QUOTED_PANIC", "1")
+        .env("USERNAME", "Jan")
+        .env("COMPUTERNAME", "PCX")
+        .env("LOCALAPPDATA", place.path())
+        .env("XDG_DATA_HOME", place.path())
+        .output()
+        .unwrap();
+    assert!(!child.status.success());
+    let files = files(place.path());
+    let file = std::str::from_utf8(&files[0].1).unwrap();
+    let stderr = std::str::from_utf8(&child.stderr).unwrap();
+    let checked = check(file, &Guard::default());
+    for text in [file, stderr, checked.text()] {
+        assert!(
+            text.contains(r#"didn't find "…" in C:\Users\~\doc.txt, ~ on PC"#),
+            "{text}"
+        );
+        for secret in ["example device name", "user_test", "Jan on PCX"] {
+            assert!(!text.contains(secret));
+        }
+    }
+}
+
+#[test]
 fn a_real_crash_file_has_no_protected_data() {
     let folder = tempfile::tempdir().unwrap();
     let this = std::thread::current().name().unwrap().to_owned();

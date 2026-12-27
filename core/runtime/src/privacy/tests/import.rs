@@ -60,6 +60,31 @@ pub(crate) fn has(text: &str, wanted: &[u8]) -> bool {
 }
 
 #[test]
+fn losing_a_hidpp_answer_never_exposes_a_name_or_memory() {
+    for missed in [1, 3, 5, 7] {
+        for tool in TOOLS {
+            for consent in [false, true] {
+                let [a, b] = PEOPLE.map(|who| {
+                    let mut scene = corpus::scenes(&who).remove(0);
+                    assert_eq!(scene.name, "logitech");
+                    scene.steps.remove(missed);
+                    let mut capture = capture(&scene, &who, tool);
+                    let recording = if consent {
+                        everything(&mut capture)
+                    } else {
+                        capture.finish(None)
+                    };
+                    let result = text(&scene, &recording);
+                    assert_absent(scene.name, result.as_bytes(), &scene.forbidden);
+                    result
+                });
+                assert_eq!(a, b, "{missed}, {tool:?}, {consent}");
+            }
+        }
+    }
+}
+
+#[test]
 fn protected_data_never_reaches_a_recording_even_with_every_option_on() {
     let [first, second] = PEOPLE.map(|who| (corpus::scenes(&who), who));
     for (a, b) in first.0.iter().zip(&second.0) {

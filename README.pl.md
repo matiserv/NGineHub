@@ -28,7 +28,7 @@
 
 <p align="center"><em>Dwie myszy Rival 5 w podglądzie. Po włączeniu efektu „Fala od kliknięcia” każda z nich może wysłać falę ze swojego miejsca na mapie.</em></p>
 
-| System | [Pobierz NGineHub 0.4.0](https://github.com/matiserv/NGineHub/releases) |
+| System | [Pobierz NGineHub 0.4.1](https://github.com/matiserv/NGineHub/releases) |
 | --- | --- |
 | Windows x64 | `NGineHub-Setup-x64.exe` lub `NGineHub-portable-x64.zip` · [Lista urządzeń i zakres testów](checked.md) |
 | Debian 13 x86_64 | `NGineHub-linux-debian13-x64.tar.gz` · [Wersja eksperymentalna](#linux) |
@@ -72,7 +72,7 @@ Pobierz archiwum dla swojej dystrybucji oraz `SHA256SUMS.txt`. Sprawdź [wymagan
 
 ```sh
 tar -xzf NGineHub-linux-debian13-x64.tar.gz
-cd NGineHub-0.4.0-linux-debian13-x64
+cd NGineHub-0.4.1-linux-debian13-x64
 ./nginehub
 ```
 
@@ -116,7 +116,9 @@ Wersję przenośną rozpakuj do nowego folderu. Po zamknięciu poprzedniej wersj
 
 Każda marka ma taką samą stronę ustawień. **Zapisz w urządzeniu** zapisuje je w pamięci sprzętu, więc działają na innym komputerze i bez NGineHub. Jeśli urządzenie nie potrafi czegoś zapamiętać, przycisk nazywa się **Zastosuj**. Zobacz, [co działa, a co trzeba jeszcze sprawdzić](checked.md).
 
-Przed każdym zapisem i przywróceniem fabrycznych NGineHub zachowuje na tym komputerze ustawienia ostatnio odczytane z urządzenia, do pięciu zestawów na urządzenie. Wybierz zestaw z listy **Wcześniejsze ustawienia**, sprawdź, co się zmieni, i zapisz go. Gdy zapis przerwie się w połowie, użyj przycisku **Przywróć poprzednie ustawienia** w komunikacie o błędzie. Propozycja zostaje także po ponownym podłączeniu urządzenia i po ponownym uruchomieniu programu. NGineHub nie ma wtedy pewności, że to ten sam egzemplarz, więc prosi o sprawdzenie i tylko wczytuje wcześniejsze ustawienia, żeby można było je przejrzeć i zapisać. Tak samo jest, gdy urządzenie bezprzewodowe przestało odpowiadać albo jego odbiornik nie podaje modelu. Nie da się przywrócić wartości, których urządzenie nigdy nie podało, a zestaw dotyczy tego profilu w urządzeniu, z którego pochodzi.
+Przed zapisem lub przywróceniem ustawień fabrycznych NGineHub próbuje zachować na tym komputerze ustawienia ostatnio odczytane z urządzenia, do pięciu zestawów na urządzenie. Wybierz zestaw z listy **Wcześniejsze ustawienia**, sprawdź, co się zmieni, i zapisz go. Gdy zapis przerwie się w połowie, użyj przycisku **Przywróć poprzednie ustawienia** w komunikacie o błędzie. Propozycja zostaje także po ponownym podłączeniu urządzenia i po ponownym uruchomieniu programu. NGineHub nie ma wtedy pewności, że to ten sam egzemplarz, więc prosi o sprawdzenie i tylko wczytuje wcześniejsze ustawienia, żeby można było je przejrzeć i zapisać. Tak samo jest, gdy urządzenie bezprzewodowe przestało odpowiadać albo jego odbiornik nie podaje modelu. Nie da się przywrócić wartości, których urządzenie nigdy nie podało, a zestaw dotyczy tego profilu w urządzeniu, z którego pochodzi.
+
+Jeśli nie uda się zachować punktu przywracania, program wstrzyma zapis do urządzenia. Jeśli pojawi się opcja kontynuacji bez kopii, zgoda obejmie jedną próbę. Cofnięcie zmian może być wtedy niemożliwe. Przed przywróceniem zapisz lub odrzuć oczekujące zmiany. Po ponownym podłączeniu sprawdź egzemplarz i aktywny profil.
 
 <details>
 <summary><strong>Ikony aplikacji i stan mikrofonu w zasobniku</strong></summary>
@@ -405,7 +407,7 @@ Uruchom `cargo run --locked -p nginehub --example preview -- --twins`. Program o
 
 1. Powtórz problem i otwórz **Ustawienia → O programie → Raport o problemie**. Wybierz urządzenie i opisz, co się stało.
 2. Przeczytaj podgląd raportu i kliknij **Kopiuj skrót**. Wklej go do [formularza zgłoszenia](https://github.com/matiserv/NGineHub/issues/new?template=app_report.yml).
-3. Kliknij **Zapisz raport** i przeciągnij plik do formularza. Jest w nim ostatnia rozmowa programu z wybranym urządzeniem, która często wystarcza do naprawienia błędu.
+3. Jeśli chcesz dołączyć plik, sprawdź cały podgląd i kliknij **Zapisz raport**. Rozmowa z urządzeniem i nagranie USB są oddzielne. Po wyłączeniu rozmowy nagranie pozostaje w pliku. W razie wątpliwości wyślij tylko sprawdzony skrót.
 
 Jeśli okno się nie otwiera, uruchom `nginehub.exe --report`. Jeśli program w ogóle nie startuje, użyj [zwykłego formularza](https://github.com/matiserv/NGineHub/issues/new?template=bug_report.yml).
 

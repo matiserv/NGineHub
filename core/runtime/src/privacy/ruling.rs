@@ -1,10 +1,11 @@
 //! Co tabela z `policy` mówi o jednym raporcie. Ukrywa także wtedy, gdy raport
 //! nie zgadza się w szczegółach, a pokazuje tylko wtedy, gdy zgadza się wszystko.
 
+use std::hash::{BuildHasher, Hasher, RandomState};
 use std::ops::Range;
 
 use super::Reason;
-use super::policy::{Answer, Echo, Models, Protocol, Rule, Span, Test, Treat};
+use super::policy::{Answer, Models, Protocol, Rule, Span, Test, Treat};
 use crate::trace::Kind;
 
 /// Bajty z numerem raportu na początku, nawet gdy w danych go nie ma.
@@ -204,15 +205,31 @@ pub(super) fn all(tests: &[Test], kind: Kind, view: &View, function: Function) -
 }
 
 impl Answer {
-    pub fn fits(&self, question: &View, kind: Kind, reply: &View) -> bool {
-        let is_same = |echo: &Echo| {
-            let (Some(asked), Some(got)) = (question.get(echo.ask), reply.get(echo.reply)) else {
-                return false;
+    /// Oczekiwane echo może zachodzić na prywatny fragment innego polecenia.
+    /// Porównujemy skróty z losowym kluczem lokalnym dla tej rozmowy.
+    pub fn echo_key(&self, hash: &RandomState, view: &View, asking: bool) -> Option<u64> {
+        let mut key = hash.build_hasher();
+        for echo in self.echo {
+            let byte = if asking {
+                view.get(echo.ask)?.wrapping_add(echo.plus)
+            } else {
+                view.get(echo.reply)?
             };
-            asked.wrapping_add(echo.plus) & echo.mask == got & echo.mask
-        };
+            key.write_u8(byte & echo.mask);
+        }
+        Some(key.finish())
+    }
+
+    pub fn fits(
+        &self,
+        expected: Option<u64>,
+        hash: &RandomState,
+        kind: Kind,
+        reply: &View,
+    ) -> bool {
         self.by == kind
+            && expected.is_some()
             && all(self.marks, kind, reply, Function::None)
-            && self.echo.iter().all(is_same)
+            && self.echo_key(hash, reply, false) == expected
     }
 }

@@ -500,9 +500,7 @@ impl Adjustable for ApexPro {
         if wire.release() != FIRMWARE {
             return Err(Error::Unavailable);
         }
-        let slot = boards::active_profile(wire)?.ok_or(Error::UnexpectedReply)?;
-        self.write_keys(wire, wanted, changed)?;
-        boards::save_profile(wire, slot)
+        self.write_keys(wire, wanted, changed)
     }
 
     fn has_profiles(&self) -> bool {
@@ -664,7 +662,11 @@ mod tests {
     #[test]
     fn apex_pro_changes_every_key_and_saves_the_active_profile_once() {
         let mut keyboard = Keyboard::new(FIRMWARE);
-        let action = write(Setting::ActuationPoint, Value::Number(40));
+        let action = Action::Write {
+            wanted: vec![(Setting::ActuationPoint, Value::Number(40))].into(),
+            changed: vec![Setting::ActuationPoint],
+            shown_profile: Some(3),
+        };
         let reading = perform(&ApexPro, &mut keyboard, &action).unwrap();
         assert_eq!(reading.profile, Some(3));
         assert_eq!(reading.values.number(Setting::ActuationPoint), Some(40));

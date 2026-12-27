@@ -34,9 +34,8 @@ impl Transfer {
     }
 }
 
-/// Magistrala i adres. Po ponownym podłączeniu urządzenie dostaje inny adres,
-/// a stary może przejść na inny sprzęt.
-pub(super) type Address = (u16, u16);
+/// Para magistrala/adres jest lokalna dla jednego źródła USB.
+pub(super) type Address = (u16, u16, u64);
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Packet<'a> {
@@ -106,7 +105,7 @@ fn usbpcap<'a>(frame: &Frame<'a>) -> Option<Packet<'a>> {
     let status = order.u32(head, 10)?;
     Some(Packet {
         at: frame.at,
-        address: (order.u16(head, 17)?, order.u16(head, 19)?),
+        address: (order.u16(head, 17)?, order.u16(head, 19)?, frame.source),
         id,
         endpoint: head[21],
         transfer,
@@ -144,7 +143,7 @@ fn usbmon<'a>(frame: &Frame<'a>, header: usize) -> Option<Packet<'a>> {
     let has_setup = transfer == Transfer::Control && !is_end && head[14] == 0;
     Some(Packet {
         at: frame.at,
-        address: (order.u16(head, 12)?, head[11].into()),
+        address: (order.u16(head, 12)?, head[11].into(), frame.source),
         id: order.u64(head, 0)?,
         endpoint: head[10],
         transfer,

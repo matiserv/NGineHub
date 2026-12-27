@@ -50,9 +50,19 @@ pub(super) struct Session {
     /// USBPcap opisał je na początku, więc było już wtedy podłączone.
     pub is_injected: bool,
     serial: u8,
-    release: u16,
+    pub release: u16,
+    pub source: u64,
     /// Numery seryjne z nagrania. Rozstrzygają, czy to ten sam egzemplarz.
     pub serials: Vec<String>,
+    /// Odczytanie konfiguracji nie dowodzi jej aktywności, gdy urządzenie ma kilka.
+    configurations: BTreeMap<u8, descriptors::Configuration>,
+    implicit: bool,
+    switching: bool,
+    active: Option<u8>,
+    alternates: BTreeMap<u8, u8>,
+    /// Po przełączeniu albo błędnym odczycie nie uzupełniamy raportów z innego urządzenia.
+    no_fallback: BTreeSet<u8>,
+    changed: bool,
     interfaces: Vec<descriptors::Interface>,
     /// Opisy raportów z nagrania.
     pub reports: BTreeMap<u8, (Vec<u8>, Vec<Collection>)>,
@@ -76,7 +86,7 @@ pub(super) struct Filter {
     connected: Option<Known>,
     /// Czyj jest teraz adres. Bez opisu urządzenia nie wiadomo, więc wszystko
     /// przed nim pomijamy.
-    owners: HashMap<Address, Option<usize>>,
+    owners: HashMap<Address, usize>,
     pub sessions: Vec<Session>,
     pub models: BTreeSet<(u16, u16)>,
     open: HashMap<(Address, u64), Pending>,
@@ -108,14 +118,60 @@ fn with_number(id: u8, data: &[u8], length: usize) -> (Vec<u8>, usize) {
 impl Session {
     fn interface_of(&self, endpoint: u8) -> Option<&descriptors::Interface> {
         let number = self.endpoints.owner(endpoint);
-        let mut all = self.interfaces.iter();
-        all.find(|one| one.endpoints.contains(&endpoint) || Some(one.number) == number)
+        let mut all = self
+            .interfaces
+            .iter()
+            .filter(|one| one.endpoints.contains(&endpoint) || Some(one.number) == number);
+        let one = all.next()?;
+        all.next().is_none().then_some(one)
+    }
+
+    fn select(&mut self) {
+        if self.switching {
+            return;
+        }
+        self.endpoints = Endpoints::default();
+        self.channels.clear();
+        self.interfaces.clear();
+        let Some(config) = self
+            .active
+            .and_then(|number| self.configurations.get(&number))
+        else {
+            return;
+        };
+        self.interfaces.extend(
+            config
+                .interfaces
+                .iter()
+                .filter(|one| {
+                    self.alternates.get(&one.number).copied().unwrap_or(0) == one.alternate
+                })
+                .cloned(),
+        );
+        self.endpoints.configure(&config.header, &self.interfaces);
+        for (&number, (descriptor, _)) in &self.reports {
+            self.endpoints.describe(number, descriptor, true);
+        }
     }
 
     /// Opis raportów z nagrania, a bez niego z podłączonego urządzenia.
     fn collections<'a>(&'a self, number: u8, known: Option<&'a Known>) -> Option<&'a [Collection]> {
+        self.active?;
+        if self.switching {
+            return None;
+        }
         if let Some((_, collections)) = self.reports.get(&number) {
             return Some(collections);
+        }
+        if self.changed
+            || self.no_fallback.contains(&number)
+            || !self.interfaces.iter().any(|one| {
+                one.number == number
+                    && one.is_hid()
+                    && one.report_length.is_some_and(|length| length > 0)
+            })
+        {
+            return None;
         }
         let known = known.filter(|known| known.release == self.release)?;
         known.interfaces.get(&number)?.as_deref()
@@ -253,7 +309,7 @@ impl Filter {
         };
         self.start.get_or_insert(packet.at);
         self.end = self.end.max(packet.at);
-        let owner = self.owners.get(&packet.address).copied().flatten();
+        let owner = self.owners.get(&packet.address).copied();
         match owner {
             Some(session) => {
                 let last = &mut self.sessions[session].last;
@@ -291,6 +347,13 @@ impl Filter {
         if owner.is_none() && setup[..4] != [0x80, 6, 0, 1] {
             return;
         }
+        if let Some(session) = owner
+            && matches!(setup, [0, 9, ..] | [1, 11, ..])
+        {
+            // Pomiędzy początkiem a potwierdzeniem polecenia nie ma wiarygodnego
+            // przyporządkowania. Stare odpowiedzi nie mogą przywrócić uprawnień.
+            self.switching(session, setup);
+        }
         self.begin(key, &packet, owner);
         // Bez danych dostaniemy je w następnym pakiecie albo wcale.
         if packet.length > 0
@@ -302,6 +365,52 @@ impl Filter {
             if let Some(pending) = self.open.get_mut(&key) {
                 pending.entry = Some(entry);
             }
+        }
+    }
+
+    fn retire_pending(&mut self, session: usize) {
+        let retired: Vec<_> = self
+            .open
+            .extract_if(|_, p| p.session == Some(session))
+            .collect();
+        for ((addr, _), pending) in retired {
+            if pending.entry.is_some() {
+                self.finish(addr, pending, None);
+            }
+        }
+    }
+
+    fn switching(&mut self, session: usize, setup: [u8; 8]) {
+        self.retire_pending(session);
+        let owner = &mut self.sessions[session];
+        owner.judge = Judge::new(self.model, []);
+        owner.judge.share(&self.secrets);
+        owner.changed = true;
+        owner.implicit = false;
+        if owner.switching {
+            owner.active = None;
+            owner.reports.clear();
+        }
+        owner.switching = true;
+        owner.endpoints = Endpoints::default();
+        owner.channels.clear();
+        if setup[0] == 0 {
+            owner.active = None;
+            owner.alternates.clear();
+            owner.interfaces.clear();
+            owner.reports.clear();
+            owner.booted.clear();
+        } else {
+            let number = setup[4];
+            owner.interfaces.retain(|one| one.number != number);
+            owner.reports.remove(&number);
+            owner.booted.remove(&number);
+            // Przy braku potwierdzenia nie przywracamy poprzedniego wariantu.
+            owner.alternates.insert(number, setup[2]);
+            owner.active = owner
+                .active
+                .take()
+                .filter(|_| setup[3] == 0 && setup[5] == 0);
         }
     }
 
@@ -493,16 +602,22 @@ impl Filter {
                 return;
             };
             entry.op.took = u32::try_from(took).unwrap_or(u32::MAX);
-            if let Some(fault) = end.and_then(|end| end.error) {
-                entry.op.outcome = failed(fault);
-            }
+            entry.op.outcome = match end {
+                None => Outcome::Failed("USB completion not recorded".into()),
+                Some(Packet {
+                    error: Some(fault), ..
+                }) => failed(*fault),
+                Some(_) => Outcome::Done,
+            };
             self.keep(session, entry);
             return;
         }
         let Some(setup) = pending.setup else {
             return;
         };
-        let answer = end.map_or(&[][..], |end| end.data);
+        let complete =
+            end.filter(|packet| packet.error.is_none() && packet.data.len() == packet.length);
+        let answer = complete.map_or(&[][..], |end| end.data);
         let [request_type, request, low, high, interface, _, _, _] = setup;
         match (request_type, request, high) {
             (0x80, 6, 1) => {
@@ -512,11 +627,54 @@ impl Filter {
             }
             (0x80, 6, 2) => {
                 if let (Some(session), Some(found)) =
-                    (pending.session, descriptors::interfaces(answer))
+                    (pending.session, descriptors::configuration(answer))
                 {
                     let owner = &mut self.sessions[session];
-                    owner.endpoints.configure(answer, &found);
-                    owner.interfaces = found;
+                    let value = found.header[5];
+                    let old = owner.configurations.insert(value, found);
+                    let previous = owner.active;
+                    if owner.implicit {
+                        owner.active = (owner.configurations.len() == 1).then_some(value);
+                    }
+                    if (previous.is_some() && previous != owner.active)
+                        || old.is_some_and(|old| Some(&old) != owner.configurations.get(&value))
+                    {
+                        owner.reports.clear();
+                        owner.changed = true;
+                    }
+                    owner.select();
+                    self.is_full |= !owner.described();
+                }
+            }
+            (0x80, 8, 0) if setup == [0x80, 8, 0, 0, 0, 0, 1, 0] && answer.len() == 1 => {
+                if let Some(session) = pending.session {
+                    let active = (answer[0] != 0).then_some(answer[0]);
+                    let owner = &mut self.sessions[session];
+                    if owner.active != active && !owner.switching {
+                        self.switching(session, [0, 9, 0, 0, 0, 0, 0, 0]);
+                        let owner = &mut self.sessions[session];
+                        owner.switching = false;
+                        owner.active = active;
+                        owner.select();
+                        self.is_full |= !owner.described();
+                    }
+                }
+            }
+            (0, 9, _) | (1, 11, _) => {
+                if let Some(session) = pending.session {
+                    let owner = &mut self.sessions[session];
+                    owner.switching = false;
+                    if complete.is_none()
+                        || high != 0
+                        || setup[5..] != [0, 0, 0]
+                        || (request_type == 0 && interface != 0)
+                    {
+                        owner.active = None;
+                        owner.reports.clear();
+                    } else if request_type == 0 {
+                        owner.active = (low != 0).then_some(low);
+                    }
+                    owner.select();
                     self.is_full |= !owner.described();
                 }
             }
@@ -526,29 +684,46 @@ impl Filter {
                 };
                 self.leave_out(Reason::Name, answer.len());
                 let owner = &mut self.sessions[session];
-                if owner.serial != 0 && owner.serial == low && answer.len() > 2 {
+                if owner.serial != 0
+                    && owner.serial == low
+                    && answer.len() > 2
+                    && answer.len().is_multiple_of(2)
+                    && answer[0] as usize == answer.len()
+                    && answer[1] == 3
+                    && end.is_some_and(|p| p.error.is_none() && p.length == answer.len())
+                {
                     let units = answer[2..].as_chunks().0.iter();
                     let units: Vec<_> = units.map(|pair| u16::from_le_bytes(*pair)).collect();
-                    let serial = String::from_utf16_lossy(&units);
+                    let Ok(serial) = String::from_utf16(&units) else {
+                        return;
+                    };
                     if !owner.serials.contains(&serial) {
                         owner.serials.push(serial.clone());
                         self.hide(serial);
                     }
                 }
             }
-            (0x81, 6, 0x22) if answer.len() <= LONGEST => {
-                if let (Some(session), Some(found)) =
-                    (pending.session, privacy::collections(answer))
-                {
+            (0x81, 6, 0x22) => {
+                if let Some(session) = pending.session {
                     let owner = &mut self.sessions[session];
-                    // Odpowiedź tak długa jak pytanie mogła mieć dalszy ciąg.
-                    let asked = u16::from_le_bytes([setup[6], setup[7]]);
-                    let is_whole = end.is_some_and(|end| {
-                        let is_short = end.length < usize::from(asked) || end.is_injected;
-                        is_short && answer.len() == end.length
-                    });
-                    owner.endpoints.describe(interface, answer, is_whole);
-                    owner.reports.insert(interface, (answer.to_vec(), found));
+                    let asked = usize::from(u16::from_le_bytes([setup[6], setup[7]]));
+                    let expected = owner
+                        .interfaces
+                        .iter()
+                        .find(|one| one.number == interface && one.is_hid())
+                        .and_then(|one| one.report_length);
+                    let whole = answer.len() <= LONGEST
+                        && answer.len() <= asked
+                        && expected == Some(answer.len())
+                        && low == 0
+                        && setup[5] == 0;
+                    let found = whole.then(|| privacy::collections(answer)).flatten();
+                    owner.no_fallback.insert(interface);
+                    owner.reports.remove(&interface);
+                    owner.endpoints.describe(interface, answer, found.is_some());
+                    if let Some(found) = found {
+                        owner.reports.insert(interface, (answer.to_vec(), found));
+                    }
                     self.is_full |= !owner.described();
                 }
             }
@@ -616,6 +791,13 @@ impl Filter {
         let has_answer = end.is_some_and(|end| end.error.is_none());
         if !has_answer {
             let owner = &mut self.sessions[session];
+            if owner
+                .collections(number, self.connected.as_ref())
+                .is_none_or(|all| all.iter().any(|collection| collection.security_key))
+            {
+                self.leave_out(Reason::Transfer, 0);
+                return;
+            }
             if let Some(verdict) = owner.judge.unanswered(pending.at) {
                 self.store.count(&verdict);
                 let place = Place::Interface(number);
@@ -676,23 +858,23 @@ impl Filter {
         if self.models.len() > 256 {
             self.models.pop_last();
         }
-        if self.owners.len() == MAX_OPEN && !self.owners.contains_key(&address) {
-            self.is_full = true;
-            return;
+        if let Some(&previous) = self.owners.get(&address) {
+            if found.model == self.model && self.sessions[previous].release == found.release {
+                return;
+            }
+            // Adres został wykorzystany ponownie. Nie wolno przenosić oczekujących
+            // odpowiedzi ani opisów HID na inny model lub inne wydanie urządzenia.
+            self.retire_pending(previous);
+            self.owners.remove(&address);
         }
-        let owner = self.owners.entry(address).or_default();
         if found.model != self.model {
-            *owner = None;
-            return;
-        }
-        if owner.is_some() {
             return;
         }
         if self.sessions.len() == MAX_SESSIONS {
             self.is_full = true;
             return;
         }
-        *owner = Some(self.sessions.len());
+        self.owners.insert(address, self.sessions.len());
         let mut judge = Judge::new(self.model, []);
         judge.share(&self.secrets);
         self.sessions.push(Session {
@@ -701,6 +883,14 @@ impl Filter {
             is_injected: end.is_injected,
             serial: found.serial,
             release: found.release,
+            source: address.2,
+            configurations: BTreeMap::new(),
+            implicit: found.configurations == 1 || end.is_injected,
+            switching: false,
+            active: None,
+            alternates: BTreeMap::new(),
+            no_fallback: BTreeSet::new(),
+            changed: false,
             serials: Vec::new(),
             interfaces: Vec::new(),
             reports: BTreeMap::new(),
@@ -727,6 +917,42 @@ impl Filter {
     ) -> Option<Entry> {
         let place = number.map_or(Place::Endpoint(route.endpoint), Place::Interface);
         let owner = &mut self.sessions[session];
+        let known = number.and_then(|number| owner.collections(number, self.connected.as_ref()));
+        if known.is_some_and(|all| all.iter().any(|collection| collection.security_key)) {
+            self.leave_out(Reason::Transfer, data.len());
+            return None;
+        }
+        let uncertain = known.is_none()
+            && !owner
+                .interfaces
+                .iter()
+                .any(|one| Some(one.number) == number && one.class == 0xff);
+        if uncertain && op.kind != Kind::Read {
+            // Nie znamy przeznaczenia HID. Zachowujemy tylko długość, nigdy
+            // nawet pierwszego bajtu (w raporcie bez ID jest już treścią).
+            let length = op.length as usize;
+            if op.kind == Kind::Write && length <= 3 {
+                let verdict = Verdict::outside(Reason::Locks, length);
+                self.store.count(&verdict);
+                Quiet::add(owner.quiet.entry(place).or_default(), &verdict);
+                return None;
+            }
+            self.leave_out(Reason::Transfer, length);
+            return Some(Entry {
+                place,
+                route,
+                op: Op {
+                    hidden: op.length,
+                    reason: Some(Reason::Transfer),
+                    ..op
+                },
+                answers: None,
+                item: None,
+                print: 0,
+                class: Some(privacy::Class::Forbidden),
+                may_react: false,
+            });
+        }
         let channel = owner.channel(number, self.connected.as_ref());
         let verdict = owner.judge.judge(
             &channel,
@@ -798,6 +1024,7 @@ impl Filter {
         }
         let start = self.start.unwrap_or_default();
         for session in &mut self.sessions {
+            session.judge.clear_history();
             // Wcześniejsze części serii, która okazała się animacją.
             let entries = &mut session.entries;
             entries.retain(|entry| !entry.item.is_some_and(|item| self.store.is_retracted(item)));

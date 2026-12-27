@@ -137,6 +137,14 @@ enum Shown {
     Frame(Vec<Rgb>),
 }
 
+/// Wynik pokazania klatki. Tylko Sent oznacza rzeczywisty zapis kolorów.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FrameStatus {
+    NotShown,
+    Unchanged,
+    Sent,
+}
+
 pub struct Session<T> {
     talk: T,
     pub gadget: Gadget,
@@ -148,8 +156,6 @@ pub struct Session<T> {
     onboard: Option<Feature>,
     /// Układ profili, gdy go znamy.
     shape: Option<Shape>,
-    /// Nowsza mysz, w której nie widzieliśmy spisu profili.
-    blank: bool,
     /// Co ustawiliśmy i co trzeba oddać na koniec.
     host: bool,
     claimed: bool,
@@ -206,7 +212,6 @@ impl<T: Talk> Session<T> {
             banks: None,
             onboard: None,
             shape: None,
-            blank: false,
             host: false,
             claimed: false,
             shown: None,
@@ -339,12 +344,16 @@ impl<T: Talk> Session<T> {
     }
 
     /// Profile i zapisany efekt. Mógł je zmienić przycisk albo inny program.
-    pub fn refresh_memory(&mut self) {
-        // Nieudany odczyt zostawia poprzedni stan, a błąd pokaże dopiero zapis.
-        self.attempt("onboard memory", Self::read_onboard);
-        if let Ok(stored) = self.read_stored_light() {
-            self.gadget.stored_light = stored;
+    pub fn refresh_memory(&mut self) -> Result<()> {
+        if let Err(error) = self.read_onboard() {
+            // Stary spis nie jest podstawą do planowania kolejnego zapisu.
+            self.gadget.onboard = None;
+            self.shape = None;
+            self.complain("onboard memory", &error);
+            return Err(error);
         }
+        self.gadget.stored_light = self.read_stored_light()?;
+        Ok(())
     }
 
     pub fn alive(&self) -> bool {
@@ -353,9 +362,8 @@ impl<T: Talk> Session<T> {
         }
         // Pod tym samym numerem w odbiorniku mogło obudzić się inne
         // urządzenie. Sam poprawny ping nie potwierdza jego tożsamości.
-        if self.talk.wireless()
-            && let Some(old) = self.gadget.legacy_id()
-        {
+        let old = self.gadget.id.split('~').next().unwrap_or_default();
+        if self.talk.wireless() && old.contains('-') {
             let Ok(Some(firmware)) = self.find(feature::FIRMWARE) else {
                 return false;
             };
@@ -363,7 +371,16 @@ impl<T: Talk> Session<T> {
                 return false;
             };
             let unit = u32::from_be_bytes([data[1], data[2], data[3], data[4]]);
-            return old.ends_with(&format!("-{unit:08X}"));
+            let model = &data[7..13];
+            let fresh = if model.iter().any(|byte| *byte != 0) {
+                model
+                    .iter()
+                    .map(|byte| format!("{byte:02X}"))
+                    .collect::<String>()
+            } else {
+                String::new()
+            };
+            return old.ends_with(&format!("-{unit:08X}")) && self.gadget.model == fresh;
         }
         true
     }
@@ -827,26 +844,41 @@ impl<T: Talk> Session<T> {
     /// Pokazuje klatkę, a `None` oddaje światła urządzeniu. Zwraca, czy
     /// urządzenie świeci teraz klatką.
     pub fn show_frame(&mut self, frame: Option<&Frame>) -> bool {
+        self.show_frame_status(frame) != FrameStatus::NotShown
+    }
+
+    /// Po wznowieniu urządzenie mogło utracić wyłącznie stan ulotny.
+    pub fn resume_lights(&mut self) {
+        if self.shown.take().is_some() {
+            self.claimed = false;
+        }
+    }
+
+    pub fn show_frame_status(&mut self, frame: Option<&Frame>) -> FrameStatus {
         if self.paused {
-            return false;
+            return FrameStatus::NotShown;
         }
         let frame = frame.filter(|_| self.can_sync());
         let result = match frame {
             Some(frame) => self.send_frame(frame),
-            None => self.show_base(),
+            None => self.show_base().map(|()| FrameStatus::NotShown),
         };
         self.gadget.refuses_colors = result.is_err();
-        if let Err(error) = result {
-            self.complain("light frame", &error);
-            // Część raportów mogła już dotrzeć, więc oddajemy wszystkie strefy.
-            self.shown = None;
-            let _ = self.show_base();
-            self.refusals += 1;
-            self.paused = true;
-            return false;
+        match result {
+            Ok(status) => {
+                self.refusals = 0;
+                status
+            }
+            Err(error) => {
+                self.complain("light frame", &error);
+                // Część raportów mogła już dotrzeć, więc oddajemy wszystkie strefy.
+                self.shown = None;
+                let _ = self.show_base();
+                self.refusals += 1;
+                self.paused = true;
+                FrameStatus::NotShown
+            }
         }
-        self.refusals = 0;
-        frame.is_some()
     }
 
     fn shows_frame(&self) -> bool {
@@ -881,7 +913,7 @@ impl<T: Talk> Session<T> {
     }
 
     /// Wysyła tylko to, co zmieniło się od poprzedniej klatki.
-    fn send_frame(&mut self, frame: &Frame) -> Result<()> {
+    fn send_frame(&mut self, frame: &Frame) -> Result<FrameStatus> {
         let lamps = self.lamps.as_ref().filter(|_| self.gadget.has_key_lights());
         let colors: Vec<Rgb> = match lamps {
             Some(lamps) => {
@@ -901,7 +933,11 @@ impl<T: Talk> Session<T> {
             .filter(|(place, color)| before.get(*place) != Some(color))
             .collect();
         if changed.is_empty() {
-            return Ok(());
+            return Ok(if self.shows_frame() {
+                FrameStatus::Unchanged
+            } else {
+                FrameStatus::NotShown
+            });
         }
         self.hold_lights()?;
         if self.gadget.has_key_lights() {
@@ -914,9 +950,11 @@ impl<T: Talk> Session<T> {
                 };
                 self.send_zone(&self.zones[place], light, Self::volatile(is_new))?;
             }
+        } else {
+            return Ok(FrameStatus::NotShown);
         }
         self.shown = Some(Shown::Frame(colors));
-        Ok(())
+        Ok(FrameStatus::Sent)
     }
 
     /// Kolory lamp o podanych miejscach na liście, na koniec pokazane naraz.
@@ -1359,7 +1397,9 @@ impl<T: Talk> Session<T> {
         }
         self.dpi = None;
         if let Some(onboard) = self.onboard.filter(|_| self.host) {
-            if self.blank && self.lacks_directory(onboard)? {
+            if matches!(self.gadget.kind, Kind::Mouse | Kind::Other)
+                && self.lacks_directory(onboard)?
+            {
                 // Zostaje pod kontrolą programu, bo w swoim trybie nie
                 // miałaby przycisków. Wracają tylko wartości z profilu.
                 self.restore_values()?;
@@ -1674,7 +1714,8 @@ mod tests {
 
     #[test]
     fn settings_are_sent_once_and_given_back() {
-        let mut session = Session::open(mouse(), 0xc08b).unwrap();
+        let talk = mouse().answer(0x8100, &[0], &[1, 3, 1, 3, 1, 6, 8, 0, 255]);
+        let mut session = Session::open(talk, 0xc08b).unwrap();
         let light = Light {
             color: Rgb(255, 0, 0),
             ..Light::default()
@@ -1706,6 +1747,21 @@ mod tests {
             [[HOST_MODE], [ONBOARD_MODE]]
         );
         assert_eq!(session.talk().sent(0x8070, 8), [[1, 1], [0, 0]]);
+    }
+
+    #[test]
+    fn a_zero_unit_does_not_hide_a_replacement_model() {
+        let mut fake = mouse().answer(0x0003, &[0], &[1, 0, 0, 0, 0, 0, 0, 0x40, 0x90]);
+        fake.wireless = true;
+        let mut session = Session::open(fake, 0xc543).unwrap();
+        session.gadget.bind("receiver", 1, 1);
+        assert!(session.alive());
+        session
+            .talk()
+            .answers
+            .borrow_mut()
+            .insert((0x0003, vec![0]), vec![1, 0, 0, 0, 0, 0, 0, 0x40, 0x91]);
+        assert!(!session.alive());
     }
 
     #[test]
@@ -1809,6 +1865,62 @@ mod tests {
         assert_eq!(session.talk().log.borrow().len(), sent.len());
         session.gadget.effects.clear();
         assert!(!session.can_sync());
+    }
+
+    #[test]
+    fn resume_reclaims_volatile_colours_once_without_writing_a_profile() {
+        let mut session = Session::open(mouse(), 0xc08b).unwrap();
+        let colours = zones(Rgb(5, 6, 7));
+        session.talk().log.borrow_mut().clear();
+        for _ in 0..2 {
+            assert_eq!(session.show_frame_status(Some(&colours)), FrameStatus::Sent);
+            assert_eq!(
+                session.show_frame_status(Some(&colours)),
+                FrameStatus::Unchanged
+            );
+            session.resume_lights();
+        }
+        let sent = session.talk().sent(0x8070, 3);
+        assert_eq!(sent.len(), 4);
+        assert_eq!(sent[..2], sent[2..]);
+        assert!(sent.iter().all(|packet| packet[12] == 0));
+        assert!(
+            session
+                .talk()
+                .log
+                .borrow()
+                .iter()
+                .all(|(feature, _, _)| *feature == 0x8070)
+        );
+    }
+
+    #[test]
+    fn resume_reclaims_the_volatile_base_effect_once_without_a_frame() {
+        let mut session = Session::open(mouse(), 0xc08b).unwrap();
+        session.apply(&GadgetSettings {
+            managed: true,
+            light: Some(RED),
+            ..Default::default()
+        });
+        assert!(session.gadget.error.is_none());
+        assert_eq!(session.base, Some(RED));
+        session.talk().log.borrow_mut().clear();
+        session.resume_lights();
+        for _ in 0..2 {
+            assert_eq!(session.show_frame_status(None), FrameStatus::NotShown);
+        }
+        assert_eq!(session.talk().sent(0x8070, 8).len(), 1);
+        let sent = session.talk().sent(0x8070, 3);
+        assert_eq!(sent.len(), 2);
+        assert!(sent.iter().all(|packet| packet[12] == 0));
+        assert!(
+            session
+                .talk()
+                .log
+                .borrow()
+                .iter()
+                .all(|(feature, _, _)| *feature == 0x8070)
+        );
     }
 
     #[test]

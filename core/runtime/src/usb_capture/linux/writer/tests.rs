@@ -226,7 +226,7 @@ impl Source for Kernel {
     }
 }
 
-fn direct(events: Vec<(Packet, Vec<u8>)>) -> (Scene, PipeWriter) {
+fn direct(events: Vec<(Packet, Vec<u8>)>, lost: u32) -> (Scene, PipeWriter) {
     let folder = tempfile::tempdir().unwrap();
     let port = folder.path().join("1-2");
     fs::create_dir(&port).unwrap();
@@ -239,12 +239,16 @@ fn direct(events: Vec<(Packet, Vec<u8>)>) -> (Scene, PipeWriter) {
     ] {
         fs::write(port.join(name), text).unwrap();
     }
-    let device = Device::open(folder.path(), "1-2").unwrap();
+    let mut device = Device::open(folder.path(), "1-2").unwrap();
+    device.interfaces.push(ngine_usbmon::device::Interface {
+        class: 0xff,
+        ..Default::default()
+    });
     let (signal, bell) = io::pipe().unwrap();
     let kernel = Kernel {
         signal,
         events: events.into(),
-        lost: 3,
+        lost,
     };
     (
         start(Direct::new(Recorder::new(kernel, device)), folder),
@@ -271,25 +275,36 @@ fn direct_access_gives_the_same_stream_without_any_process() {
         address: 4,
         ..device
     };
-    let events = vec![(other, b"private".to_vec()), (device, b"command".to_vec())];
-    let (scene, mut bell) = direct(events);
-    bell.write_all(b"1").unwrap();
-    let progress = until(&scene.capture, |progress| progress.packets == 1);
-    assert_eq!(progress.lost, Some(3));
-    scene.capture.stop();
-    let (finish, data, _) = scene.finish();
-    assert_eq!(finish, Finish::Stopped);
-    assert_eq!(data[..24], file_header(LINK_USBMON));
-    let record = &data[24..];
-    assert_eq!(record.len(), 16 + 64 + 7);
-    let header = Packet::from_bytes(record[16..80].try_into().unwrap());
-    assert_eq!(header, Packet { id: 1, ..device });
-    assert_eq!(&record[80..], b"command");
+    for lost in [0, 3] {
+        let events = vec![(other, b"private".to_vec()), (device, b"command".to_vec())];
+        let (scene, mut bell) = direct(events, lost);
+        bell.write_all(b"1").unwrap();
+        let progress = until(&scene.capture, |progress| progress.packets == 1);
+        assert_eq!(progress.lost, Some(u64::from(lost)));
+        scene.capture.stop();
+        let (finish, data, _) = scene.finish();
+        assert_eq!(finish, Finish::Stopped);
+        assert_eq!(data[..24], file_header(LINK_USBMON));
+        let record = &data[24..];
+        // Po utracie pakietów nie możemy wykluczyć zmiany konfiguracji.
+        let kept = if lost == 0 { &b"command"[..] } else { &[][..] };
+        assert_eq!(record.len(), 16 + 64 + kept.len());
+        let header = Packet::from_bytes(record[16..80].try_into().unwrap());
+        assert_eq!(
+            header,
+            Packet {
+                id: 1,
+                captured: kept.len() as u32,
+                ..device
+            }
+        );
+        assert_eq!(&record[80..], kept);
+    }
 }
 
 #[test]
 fn direct_access_notices_a_removed_device() {
-    let (scene, mut bell) = direct(Vec::new());
+    let (scene, mut bell) = direct(Vec::new(), 0);
     until(&scene.capture, |progress| progress.since.is_some());
     fs::remove_dir_all(scene.folder.path().join("1-2")).unwrap();
     bell.write_all(b"1").unwrap();

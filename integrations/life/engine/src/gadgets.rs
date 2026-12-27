@@ -14,12 +14,12 @@ use lifengine_core::gadget::{Dpi, Gadget, GadgetSettings};
 use lifengine_core::lights;
 use lifengine_core::onboard::Onboard;
 use lifengine_core::{OnboardOrder, Reading, Update};
-use lifengine_device::gadget::{NoReply, Session, Talk};
+use lifengine_device::gadget::{FrameStatus, NoReply, Session, Talk};
 use lifengine_device::hidpp::{Channel, Line, Port, ports};
 use ngine_core::desk::{SyncClock, SyncFrame};
 use ngine_core::device::Error;
 use ngine_core::hid::lent;
-use ngine_core::keys::{KEYS, width};
+use ngine_core::keys::KEYS;
 use ngine_core::layout::{Element, Layout};
 use ngine_core::lights::{Look, LooksCache, Renderer, Shape, channels, is_moving, outputs, watch};
 use ngine_core::live::{Frame, Publisher};
@@ -159,6 +159,7 @@ struct Light {
     preview: Publisher,
     shown: Frame,
     pace: Pace,
+    resume: u64,
     /// Coś mogło się zmienić od ostatniej klatki.
     stale: bool,
     /// Obraz zmienia się sam.
@@ -178,9 +179,20 @@ impl Light {
             key,
             shown: Frame::default(),
             pace,
+            resume: watch::resume_revision(),
             stale: true,
             moving: false,
         })
+    }
+
+    fn resumed(&mut self, revision: u64) -> bool {
+        if self.resume == revision {
+            return false;
+        }
+        self.resume = revision;
+        self.stale = true;
+        self.pace.restart();
+        true
     }
 
     fn is_due(&self, now: Instant) -> bool {
@@ -201,7 +213,7 @@ impl Light {
 /// Urządzenie, które przyjmuje kolory. W testach udawane.
 trait Lamp {
     fn gadget(&self) -> &Gadget;
-    fn show(&mut self, frame: Option<&Frame>) -> bool;
+    fn show(&mut self, frame: Option<&Frame>) -> FrameStatus;
 }
 
 impl Lamp for Session<Line> {
@@ -209,8 +221,8 @@ impl Lamp for Session<Line> {
         &self.gadget
     }
 
-    fn show(&mut self, frame: Option<&Frame>) -> bool {
-        self.show_frame(frame)
+    fn show(&mut self, frame: Option<&Frame>) -> FrameStatus {
+        self.show_frame_status(frame)
     }
 }
 
@@ -222,42 +234,61 @@ fn shares(element: Element, gadget: &Gadget, layout: &Layout) -> bool {
     layout.includes(element, instance(gadget))
 }
 
+fn consumers(lit: &[Lit], layout: &Layout) -> Option<bool> {
+    lit.iter()
+        .filter(|(lamp, light)| shares(light.element, lamp.gadget(), layout))
+        .map(|(lamp, light)| layout.uses_global(light.element, instance(lamp.gadget())))
+        .max()
+}
+
 fn instance(gadget: &Gadget) -> Option<&str> {
     (!gadget.instance.is_empty()).then_some(gadget.instance.as_str())
 }
 
-/// Wspólna klatka biurka w miejscach, w których leżą diody. `None`, gdy
-/// urządzenie nie bierze w niej udziału.
+/// Wspólna klatka w miejscach diod, w buforze poprzedniej.
+fn shared_frame_into(
+    sync: &SyncFrame,
+    element: Element,
+    shape: &Shape,
+    gadget: &Gadget,
+    frame: &mut Frame,
+) -> bool {
+    if !shares(element, gadget, &sync.layout) {
+        return false;
+    }
+    let light = sync.sampler(element, instance(gadget));
+    frame.keys.clear();
+    frame.zones.clear();
+    match shape {
+        Shape::Keys { full } => {
+            let keys = KEYS.iter().filter(|key| *full || !key.is_numpad());
+            frame
+                .keys
+                .extend(keys.map(|key| (key.hid, light.key(key.x, key.row.into()))));
+        }
+        lit => frame
+            .zones
+            .extend(lit.spots().iter().map(|spot| light.point(spot.x, spot.y))),
+    }
+    true
+}
+
+#[cfg(test)]
 fn shared_frame(
     sync: &SyncFrame,
     element: Element,
     shape: &Shape,
     gadget: &Gadget,
 ) -> Option<Frame> {
-    if !shares(element, gadget, &sync.layout) {
-        return None;
-    }
-    let light = sync.sampler(element, instance(gadget));
-    let at = |x, y| light.point(x, y);
-    Some(match shape {
-        Shape::Keys { full } => {
-            let keys = KEYS.iter().filter(|key| *full || !key.is_numpad());
-            let place = |x: f32, row: u8| at(x / width(*full), f32::from(row) / 5.0);
-            Frame {
-                keys: keys.map(|key| (key.hid, place(key.x, key.row))).collect(),
-                ..Default::default()
-            }
-        }
-        lit => Frame {
-            zones: lit.spots().iter().map(|spot| at(spot.x, spot.y)).collect(),
-            ..Default::default()
-        },
-    })
+    let mut frame = Frame::default();
+    shared_frame_into(sync, element, shape, gadget, &mut frame).then_some(frame)
 }
 
 /// Klatki wszystkich urządzeń jednego wątku.
 struct Painter {
     looks: LooksCache,
+    batch: Vec<Look>,
+    due: Vec<bool>,
     renderer: Renderer,
     clock: Option<SyncClock>,
     checks: watch::Checks,
@@ -269,6 +300,8 @@ impl Painter {
     fn new(now: Instant) -> Self {
         Self {
             looks: LooksCache::default(),
+            batch: Vec::new(),
+            due: Vec::new(),
             renderer: Renderer::default(),
             clock: None,
             checks: watch::Checks::new(now),
@@ -289,22 +322,44 @@ impl Painter {
         if now < self.quiet || !lit.iter().any(|(_, light)| light.is_due(now)) {
             return;
         }
-        let looks = lit.iter().map(|(_, light)| self.looks.get(&light.key));
-        let looks: Vec<Look> = looks.collect();
+        let mut looks = std::mem::take(&mut self.batch);
+        Self::collect_looks(&mut looks, &lit, self.looks.current());
         // Po usunięciu ostatniego urządzenia z mapy nie mierzymy dźwięku
         // ani nie śledzimy klawiszy, nawet jeśli synchronizacja jest włączona.
-        let sync = self.clock.get_or_insert_default().frame_if(|layout| {
-            let mut lit = lit.iter();
-            lit.any(|(lamp, light)| shares(light.element, lamp.gadget(), layout))
-        });
+        let sync = self
+            .clock
+            .get_or_insert_default()
+            .frame_when(|layout, _| consumers(&lit, layout));
         self.paint(&mut lit, &looks, sync.as_ref(), now);
+        self.batch = looks;
         if let Some(sync) = sync {
             self.clock.get_or_insert_default().recycle(sync);
         }
     }
 
+    fn collect_looks(batch: &mut Vec<Look>, lit: &[Lit], looks: &ngine_core::lights::Looks) {
+        batch.clear();
+        batch.extend(
+            lit.iter()
+                .map(|(_, light)| looks.get(&light.key).cloned().unwrap_or_default()),
+        );
+    }
+
     fn paint(&mut self, lit: &mut [Lit], looks: &[Look], sync: Option<&SyncFrame>, now: Instant) {
-        let due: Vec<bool> = lit.iter().map(|(_, light)| light.is_due(now)).collect();
+        self.paint_with_clock(lit, looks, sync, now, Instant::now)
+    }
+
+    fn paint_with_clock(
+        &mut self,
+        lit: &mut [Lit],
+        looks: &[Look],
+        sync: Option<&SyncFrame>,
+        now: Instant,
+        clock: impl Fn() -> Instant,
+    ) {
+        self.due.clear();
+        self.due
+            .extend(lit.iter().map(|(_, light)| light.is_due(now)));
         let is_shared = |(lamp, light): &Lit| {
             sync.is_some_and(|sync| shares(light.element, lamp.gadget(), &sync.layout))
         };
@@ -314,41 +369,45 @@ impl Painter {
         let own = own.filter(|(one, _)| !is_shared(one));
         self.renderer.step(own.map(|(_, look)| &look.lighting));
         let (channels, outputs) = (channels::current(), outputs::current());
-        let all = lit.iter_mut().zip(looks).zip(&due);
+        let all = lit.iter_mut().zip(looks).zip(&self.due);
         for (((lamp, light), look), _) in all.filter(|(_, due)| **due) {
             let (element, gadget) = (light.element, lamp.gadget());
-            let shared = sync.and_then(|sync| {
-                let frame = shared_frame(sync, element, &light.shape, gadget)?;
-                let own = sync.for_device(element, instance(gadget)).profile;
-                Some((frame, own.brightness > 0. && own.animated()))
-            });
-            let (mut frame, moving) = match shared {
-                Some((frame, moving)) => (Some(frame), moving),
+            let mut frame = std::mem::take(&mut light.shown);
+            let shared = sync
+                .filter(|sync| shared_frame_into(sync, element, &light.shape, gadget, &mut frame));
+            let (active, moving) = match shared {
+                Some(shared) => {
+                    let own = shared.for_device(element, instance(gadget)).profile;
+                    (true, own.brightness > 0. && own.animated())
+                }
                 None => (
-                    self.renderer.paint(element, &light.shape, look),
+                    self.renderer
+                        .paint_into(element, &light.shape, look, &mut frame),
                     is_moving(&look.lighting),
                 ),
             };
             (light.stale, light.moving) = (false, moving);
-            if let Some(frame) = &mut frame {
+            if active {
                 outputs.mask_native(&light.key, &mut frame.zones);
             }
             let order = channels.mapping(element, &light.key);
-            let wire = frame.as_ref().map(|frame| order.frame(frame));
-            let start = Instant::now();
+            let wire = active.then(|| order.frame(&frame));
+            let start = clock();
             // Oddanie świateł urządzeniu nie jest klatką.
             let streaming = wire.is_some().then(trace::streaming);
-            let shown = lamp.show(wire.as_deref());
+            let status = lamp.show(wire.as_deref());
             drop(streaming);
-            let frame = frame.filter(|_| shown).unwrap_or_default();
-            // Tej samej klatki sesja nie wysyła drugi raz.
-            if !frame.is_empty() && frame != light.shown {
-                light.pace.sent(start, Instant::now());
+            if status == FrameStatus::Sent {
+                light.pace.sent(start, clock());
+            }
+            if status == FrameStatus::NotShown {
+                frame.keys.clear();
+                frame.zones.clear();
             }
             light.publish(frame);
         }
-        let end = Instant::now().max(now);
-        for ((_, light), _) in lit.iter_mut().zip(due).filter(|(_, due)| *due) {
+        let end = clock().max(now);
+        for ((_, light), _) in lit.iter_mut().zip(&self.due).filter(|(_, due)| **due) {
             light.pace.finish(now, end, light.moving);
         }
         self.rest(now, end);
@@ -481,11 +540,16 @@ impl Worker {
     fn draw(&mut self) {
         let now = Instant::now();
         let fresh = self.painter.checks.is_due(now);
+        let revision = watch::resume_revision();
         let mut lit: Vec<Lit> = Vec::new();
         let active = self.open.iter_mut().flat_map(|open| &mut open.active);
         for Active { session, light, .. } in active {
             let Some(light) = light else { continue };
             light.stale |= fresh;
+            if light.resumed(revision) {
+                session.resume_lights();
+                self.painter.quiet = now;
+            }
             if session.can_sync() {
                 lit.push((session, light));
             } else {
@@ -561,7 +625,7 @@ impl Worker {
             return None;
         }
         active.session.refresh();
-        active.session.refresh_memory();
+        active.session.refresh_memory().ok()?;
         active.note_copies();
         Some(Reading {
             gadget: active.session.gadget.clone(),
@@ -814,10 +878,13 @@ impl Active {
     }
 
     fn onboard(&mut self, order: OnboardOrder) -> Result<()> {
-        let folder = copies::folder(&self.session.gadget.id);
+        let copies = self
+            .session
+            .backup_shape()
+            .map(|shape| copies::Copies::for_mouse(&self.session.gadget, shape));
         let what = match &order {
-            OnboardOrder::Save(number, _) => format!("save of profile {number}"),
-            OnboardOrder::Use(number) => format!("switch to profile {number}"),
+            OnboardOrder::Save(target, _) => format!("save of profile {}", target.number),
+            OnboardOrder::Use(target) => format!("switch to profile {}", target.number),
             OnboardOrder::Light(_) => "save of the light".into(),
             OnboardOrder::Restore => "restore of the memory copy".into(),
         };
@@ -825,17 +892,25 @@ impl Active {
         let _saving = lent::saving(&self.session.gadget.instance)
             .map_err(|_| anyhow!(Error::Recorded.message()))?;
         let result = match order {
-            OnboardOrder::Save(number, stored) => {
+            OnboardOrder::Save(target, stored) => {
                 self.session
-                    .save_profile(number, &stored, &mut |sector, bytes| {
-                        copies::keep(&folder, sector, bytes)
+                    .save_profile(target, &stored, &mut |sector, bytes| {
+                        copies
+                            .as_ref()
+                            .ok_or_else(|| anyhow!(ngine_core::t!("life.error.layout_unknown")))?
+                            .keep(sector, bytes)
                     })
             }
-            OnboardOrder::Use(number) => self.session.use_profile(number),
+            OnboardOrder::Use(target) => self.session.use_profile(target),
             OnboardOrder::Light(light) => self.session.store_light(light),
-            OnboardOrder::Restore => {
-                copies::read(&folder).and_then(|sectors| self.session.restore_memory(sectors))
-            }
+            OnboardOrder::Restore => (|| {
+                let copies =
+                    copies.ok_or_else(|| anyhow!(ngine_core::t!("life.error.no_backup")))?;
+                let sectors = copies.read()?;
+                let undo = copies.before_restore()?;
+                self.session
+                    .restore_with_backup(sectors, &mut |sector, bytes| undo.keep(sector, bytes))
+            })(),
         };
         match &result {
             Ok(()) => self.session.note(format_args!("{what} done")),
@@ -846,9 +921,13 @@ impl Active {
     }
 
     fn note_copies(&mut self) {
-        let folder = copies::folder(&self.session.gadget.id);
+        let copies = self
+            .session
+            .backup_shape()
+            .map(|shape| copies::Copies::for_mouse(&self.session.gadget, shape));
         if let Some(onboard) = &mut self.session.gadget.onboard {
-            onboard.backup = copies::read(&folder).is_ok_and(|sectors| !sectors.is_empty());
+            onboard.backup =
+                copies.is_some_and(|set| set.read().is_ok_and(|sectors| !sectors.is_empty()));
         }
     }
 }
@@ -879,6 +958,7 @@ mod tests {
         /// Odrzuca każdą klatkę.
         refuses: bool,
         frames: Vec<Option<Frame>>,
+        last: Option<Frame>,
     }
 
     impl Fake {
@@ -890,6 +970,7 @@ mod tests {
                 cost,
                 refuses: false,
                 frames: Vec::new(),
+                last: None,
             };
             (fake, light)
         }
@@ -900,10 +981,18 @@ mod tests {
             &self.gadget
         }
 
-        fn show(&mut self, frame: Option<&Frame>) -> bool {
+        fn show(&mut self, frame: Option<&Frame>) -> FrameStatus {
             thread::sleep(self.cost);
             self.frames.push(frame.cloned());
-            frame.is_some() && !self.refuses
+            if frame.is_none() || self.refuses {
+                self.last = None;
+                return FrameStatus::NotShown;
+            }
+            if self.last.as_ref() == frame {
+                return FrameStatus::Unchanged;
+            }
+            self.last = frame.cloned();
+            FrameStatus::Sent
         }
     }
 
@@ -947,7 +1036,7 @@ mod tests {
                 (&mut own.0, &mut own.1),
                 (&mut still.0, &mut still.1),
             ];
-            painter.paint(&mut lit, &looks, Some(&sync), now);
+            painter.paint_with_clock(&mut lit, &looks, Some(&sync), now, || now);
             let next = lit.iter().filter_map(|(_, light)| light.next(now)).min();
             now = next.unwrap();
             turns += 1;
@@ -960,6 +1049,62 @@ mod tests {
         let stats = ngine_core::pacing::stats();
         let stats = stats.iter().find(|one| one.device == "mouse/pace:1");
         assert_eq!(stats.unwrap().frames, 26);
+    }
+
+    #[test]
+    fn allocation_budget_for_shared_keyboard_and_local_mouse() {
+        struct Sink(Gadget, usize);
+        impl Lamp for Sink {
+            fn gadget(&self) -> &Gadget {
+                &self.0
+            }
+            fn show(&mut self, frame: Option<&Frame>) -> FrameStatus {
+                assert!(!std::hint::black_box(frame).unwrap().is_empty());
+                self.1 += 1;
+                FrameStatus::Sent
+            }
+        }
+        let mut board = Sink(gadget(Kind::Keyboard, "memory:1"), 0);
+        board.0.lamps = vec![4, 5];
+        let mut mouse = Sink(gadget(Kind::Mouse, "memory:2"), 0);
+        let mut shared = Light::new(&board.0).unwrap();
+        let mut local = Light::new(&mouse.0).unwrap();
+        let mut layout = Layout::default();
+        layout.set_visible(Element::Mouse, false);
+        let profile = SyncProfile {
+            enabled: true,
+            mode: SyncMode::Rainbow,
+            brightness: 1.0,
+            ..Default::default()
+        };
+        let looks = [(local.key.clone(), look(Effect::Cycle))].into();
+        let start = Instant::now();
+        let mut painter = Painter::new(start);
+        let mut tick = |n: u32| {
+            let frame = SyncFrame::new(
+                profile,
+                layout.clone(),
+                vec![],
+                (FRAME * n).as_millis() as u64,
+            );
+            let mut lit: Vec<Lit> = vec![(&mut board, &mut shared), (&mut mouse, &mut local)];
+            let now = start + FRAME * n;
+            let mut batch = std::mem::take(&mut painter.batch);
+            Painter::collect_looks(&mut batch, &lit, &looks);
+            painter.paint_with_clock(&mut lit, &batch, Some(&frame), now, || now);
+            painter.batch = batch;
+        };
+        tick(0);
+        let (mut calls, mut bytes, mut peak) = (0, 0, 0);
+        for n in 1..=100 {
+            let (count, size) = crate::memory::measure(|| tick(n));
+            calls += count;
+            bytes += size;
+            peak = peak.max(size);
+        }
+        eprintln!("Life: 100 turns, {calls} allocations, {bytes} bytes, peak {peak}");
+        assert_eq!((board.1, mouse.1), (101, 101));
+        assert!(calls <= 256 && bytes <= 32_768 && peak <= 4096);
     }
 
     #[test]
@@ -1073,10 +1218,87 @@ mod tests {
                 .insert(id, SyncProfile { color, ..base });
         }
         let frame = SyncFrame::new(base, library.effective_layout(), vec![], 0);
+        let mut left = Fake::new(&a.instance, Duration::ZERO);
+        let mut right = Fake::new(&b.instance, Duration::ZERO);
+        let both: [Lit; 2] = [(&mut left.0, &mut left.1), (&mut right.0, &mut right.1)];
+        assert_eq!(consumers(&both, &frame.layout), Some(false));
+        assert_eq!(consumers(&both, &Layout::default()), Some(true));
+        let mut hidden = frame.layout.clone();
+        for slot in slots {
+            hidden.set_visible(slot, false);
+        }
+        assert_eq!(consumers(&both, &hidden), None);
         for (gadget, color) in [(&a, colors[0]), (&b, colors[1])] {
             let (element, shape) = lights::shape(gadget).unwrap();
             let shown = shared_frame(&frame, element, &shape, gadget).unwrap();
             assert_eq!(shown.zones, [color; 2]);
+        }
+    }
+
+    #[test]
+    fn changing_the_resume_revision_retransmits_a_static_frame_only_once() {
+        let start = Instant::now();
+        let mut painter = Painter::new(start);
+        let (mut fake, mut light) = Fake::new("resume:1", Duration::ZERO);
+        let revision = light.resume;
+        for n in 0..4 {
+            if light.resumed(revision + u64::from(n >= 2)) {
+                fake.last = None;
+            }
+            if n == 1 {
+                light.stale = true;
+            }
+            let now = start + FRAME * n;
+            painter.paint_with_clock(
+                &mut [(&mut fake, &mut light)],
+                &[look(Effect::Solid)],
+                None,
+                now,
+                || now,
+            );
+            assert!(!light.stale);
+        }
+        assert_eq!(fake.frames.len(), 3);
+        assert!(fake.frames.windows(2).all(|pair| pair[0] == pair[1]));
+        let stats = ngine_core::pacing::stats();
+        let stats = stats
+            .iter()
+            .find(|one| one.device == "mouse/resume:1")
+            .unwrap();
+        assert_eq!(stats.frames, 2);
+    }
+
+    #[test]
+    fn f12_lights_up_at_the_press_even_after_resizing_a_tkl_or_full_keyboard() {
+        let board = gadget(Kind::Keyboard, "usb");
+        let profile = SyncProfile {
+            enabled: true,
+            mode: SyncMode::Desk,
+            color: Rgb(255, 0, 0),
+            brightness: 1.0,
+            ..Default::default()
+        };
+        let f12 = KEYS.iter().find(|key| key.hid == 69).unwrap();
+        let mut layout = Layout::default();
+        for width in [22.0, 34.0] {
+            layout.set_size(Element::Keyboard, width, 5.);
+            let press = ngine_core::moment::Spark {
+                x: f12.x,
+                y: f12.row.into(),
+                age: 0.,
+                seed: 1,
+            };
+            let sync = SyncFrame::new(profile, layout.clone(), vec![press], 0);
+            let sampler = sync.sampler(Element::Keyboard, Some("usb"));
+            for full in [false, true] {
+                let frame =
+                    shared_frame(&sync, Element::Keyboard, &Shape::Keys { full }, &board).unwrap();
+                assert_eq!(frame.key(69), Some(profile.color));
+                assert_ne!(frame.key(67), frame.key(69));
+                for key in KEYS.iter().filter(|key| full || !key.is_numpad()) {
+                    assert_eq!(frame.key(key.hid), Some(sampler.key(key.x, key.row.into())));
+                }
+            }
         }
     }
 

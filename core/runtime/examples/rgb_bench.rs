@@ -1,4 +1,7 @@
-//! Powtarzalny pomiar silnika RGB: czas całej klatki i przydziały pamięci.
+//! Pomiar renderowania, mapowania kanałów i publikacji podglądu.
+//! Nie obejmuje transportu ani odbioru przez urządzenie. „Tęcza osobno”
+//! wywołuje bieżący algorytm punkt po punkcie. Porównanie wersji wymaga
+//! uruchomienia obu binariów. Wszystkie przypadki liczą stałą serię klatek.
 //! Stałe ziarna i chwile, bez urządzeń, dźwięku, ekranu i zapisu na dysk.
 //!
 //! `cargo run --release -p ngine-core --example rgb_bench > przed.txt`
@@ -26,7 +29,7 @@ use std::{
     collections::HashMap,
     hint::black_box,
     sync::atomic::{AtomicU64, Ordering::Relaxed},
-    time::{Duration, Instant},
+    time::Instant,
 };
 
 struct Counting;
@@ -63,10 +66,12 @@ const SIZES: [usize; 5] = [20, 144, 500, 1000, 4096];
 /// Przypadki idą na zmianę, więc chwilowe obciążenie komputera rozkłada się
 /// na wszystkie, a nie na jeden.
 const ROUNDS: usize = 4;
-const WARM_UP: Duration = Duration::from_millis(15);
-const MEASURE: Duration = Duration::from_millis(80);
-const MOST: usize = 20_000;
-/// Klatka przy 120 Hz. Początek odpowiada kilku godzinom pracy komputera.
+const WARM_UP: u64 = 64;
+/// Stała liczba próbek na rundę. Co najmniej 1024 klatki na rozkład.
+fn samples(lights: usize) -> usize {
+    (1_048_576 / lights).clamp(256, 5000)
+}
+/// Krok symulacji 8 ms (125 Hz), niezależny od tempa sprzętu.
 const STEP: u64 = 8;
 const START: u64 = 20_000_000;
 const DEVICES: [&str; 4] = [
@@ -102,7 +107,7 @@ impl Case {
             lights,
             paint,
             turn: 0,
-            times: Vec::with_capacity(MOST),
+            times: Vec::with_capacity(ROUNDS * samples(lights)),
             allocations: 0,
             bytes: 0,
         }
@@ -114,14 +119,11 @@ impl Case {
     }
 
     fn round(&mut self) {
-        let until = Instant::now() + WARM_UP;
-        while Instant::now() < until {
+        for _ in 0..WARM_UP {
             self.step();
         }
         let (calls, bytes) = (CALLS.load(Relaxed), BYTES.load(Relaxed));
-        let start = Instant::now();
-        let room = self.times.len() + MOST / ROUNDS;
-        while start.elapsed() < MEASURE && self.times.len() < room {
+        for _ in 0..samples(self.lights) {
             let before = Instant::now();
             self.step();
             self.times.push(before.elapsed().as_nanos() as u32);
@@ -133,23 +135,23 @@ impl Case {
     fn result(&mut self) -> Row {
         self.times.sort_unstable();
         let count = self.times.len();
-        let at = |part: f64| f64::from(self.times[((count - 1) as f64 * part) as usize]);
+        let at = |percent: usize| f64::from(self.times[(count * percent).div_ceil(100) - 1]);
         // Zegar ma ziarno 100 ns, a średnia bez najgorszych 5% już nie.
-        let calm = &self.times[..count * 95 / 100];
+        let calm = &self.times[..(count * 95 / 100).max(1)];
         let sum: u64 = calm.iter().map(|&t| u64::from(t)).sum();
         Row([
             sum as f64 / calm.len() as f64,
-            at(0.5),
-            at(0.95),
-            at(0.99),
-            at(1.),
+            at(50),
+            at(95),
+            at(99),
+            at(100),
             self.allocations as f64 / count as f64,
             self.bytes as f64 / count as f64,
         ])
     }
 }
 
-/// Średnia, p50, p95, p99 i maksimum w ns, potem przydziały i bajty na klatkę.
+/// Średnia bez najwolniejszych 5%, p50, p95, p99 i maksimum w ns, potem przydziały i bajty na klatkę.
 #[derive(Clone, Copy)]
 struct Row([f64; 7]);
 
@@ -285,12 +287,20 @@ fn board(lights: usize) -> Shape {
     Shape::board(Board::FULL, spots(lights))
 }
 
-/// Własny wygląd klawiatury. Zegar liczy prawdziwy `step`, bez klawiszy.
+/// Własny wygląd klawiatury. Stały krok bez rzeczywistych wejść.
 fn own(effect: Effect, shape: Shape) -> Paint {
     let look = look(effect);
     let (mut renderer, mut frame) = (Renderer::default(), Frame::default());
     Box::new(move |_| {
-        renderer.step(std::iter::once(&look.lighting));
+        renderer.moment.step(
+            STEP as f32 * 0.001,
+            Input {
+                down: |_: &Key| false,
+                click: false,
+                spectrum: Vec::new(),
+                cooling: look.lighting.speed,
+            },
+        );
         renderer.paint_into(Element::Keyboard, &shape, &look, &mut frame);
         black_box(&frame);
     })
@@ -316,16 +326,19 @@ fn typed(effect: Effect, shape: Shape) -> Paint {
 
 /// Klatka po policzeniu: kolejność kanałów i pamięć wspólna z podglądem.
 fn publish(lights: usize) -> Paint {
-    let mut publisher = Publisher::new("bench/rgb");
+    let key = format!("bench/rgb/{}/{lights}", std::process::id());
+    let mut publisher = Publisher::try_new(&key).expect("preview mapping");
     let mut frame = Frame {
         zones: vec![Rgb::default(); lights],
         ..Default::default()
     };
+    assert!(publisher.publish(&frame));
+    assert_eq!(ngine_core::live::latest(&key).as_ref(), Some(&frame));
     let (order, mut wire) = (Mapping::from(Order::Grb), Frame::default());
     Box::new(move |turn| {
         frame.zones.fill(Rgb(turn as u8, 1, 2));
         black_box(order.for_ports_in(&frame, std::iter::empty(), &mut wire));
-        publisher.publish(&frame);
+        assert!(publisher.publish(&frame));
     })
 }
 
@@ -377,7 +390,7 @@ fn cases(lights: usize) -> Vec<Case> {
         ("cztery grupy", layers(lights)),
         ("własny plazma", own(Effect::Plasma, board(lights))),
         ("własny kręgi", typed(Effect::Ripple, board(lights))),
-        ("wysyłka", publish(lights)),
+        ("kanały i podgląd", publish(lights)),
         (
             "tęcza osobno",
             one_by_one(profile(SyncMode::Rainbow), lights),
@@ -419,7 +432,7 @@ fn main() {
         "{:<20}{:>6}{:>10}{:>10}{:>10}{:>10}{:>10}{:>9}{:>10}{:>9}{:>9}",
         "czasy w µs",
         "diody",
-        "średnia",
+        "śr. 95%",
         "p50",
         "p95",
         "p99",
@@ -445,9 +458,27 @@ fn main() {
             old.map_or_else(String::new, |old| format!("×{:.2}", mean / old)),
         );
     }
-    println!("\nwynik;przypadek;diody;średnia;p50;p95;p99;maks;przydziały;bajty (ns)");
+    println!(
+        "Średnia, ns/dioda i zmiana pomijają najwolniejsze 5%. Percentyle obejmują całą serię."
+    );
+    println!(
+        "Krok 8 ms (125 Hz). Kanały i podgląd obejmują mapowanie i zapis w pamięci, bez sterownika."
+    );
+    println!("\nwynik;przypadek;diody;średnia_95_ns;p50_ns;p95_ns;p99_ns;maks_ns;przydziały;bajty");
     for (case, Row(values)) in all.iter().zip(rows) {
         let values = values.map(|v| format!("{v:.2}")).join(";");
         println!("wynik;{};{};{values}", case.name, case.lights);
     }
+}
+
+#[test]
+fn one_slow_frame_only_affects_the_maximum() {
+    let mut case = Case::new("test", 100, Box::new(|_| {}));
+    case.times = vec![42; 100];
+    case.times[1] = 1000;
+    assert_eq!(case.result().0, [42., 42., 42., 42., 1000., 0., 0.]);
+    case.times.clear();
+    case.round();
+    assert_eq!(case.turn, WARM_UP + samples(100) as u64);
+    assert_eq!(case.times.len(), samples(100));
 }

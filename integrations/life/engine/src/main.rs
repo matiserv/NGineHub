@@ -3,6 +3,10 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(test)]
+#[path = "../../../../core/runtime/test_support/memory.rs"]
+mod memory;
+
 mod app;
 mod autostart;
 mod copies;

@@ -25,7 +25,14 @@ fn another_program() {
     };
     match role.as_str() {
         "hub" => {
-            let _lent = lend(&key).unwrap();
+            let _lent = match lend(&key) {
+                Ok(lent) => lent,
+                Err(error) if error.kind() == io::ErrorKind::ResourceBusy => {
+                    say("busy");
+                    return;
+                }
+                Err(error) => panic!("{error}"),
+            };
             say("lent");
             wait();
         }
@@ -60,7 +67,18 @@ struct Program {
 
 impl Program {
     fn start(key: &str, role: &str) -> Self {
-        let mut child = Command::new(std::env::current_exe().unwrap())
+        Self::start_in(key, role, None)
+    }
+
+    fn start_in(key: &str, role: &str, home: Option<&std::path::Path>) -> Self {
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        if let Some(home) = home {
+            command
+                .env("HOME", home)
+                .env("XDG_RUNTIME_DIR", home.join("run"))
+                .env("XDG_DATA_HOME", home.join("data"));
+        }
+        let mut child = command
             .args(["hid::lent::processes::another_program", "--exact"])
             .args(["--ignored", "--nocapture", "--test-threads=1"])
             .env(KEY, key)
@@ -99,6 +117,55 @@ impl Program {
     fn kill(mut self) {
         self.child.kill().unwrap();
         self.child.wait().unwrap();
+    }
+}
+
+#[test]
+fn only_one_process_can_borrow_a_receiver_even_for_different_slots() {
+    let key = usb(0xa24);
+    let mut hub = Program::start(&format!("{key}:1"), "hub");
+    assert_eq!(hub.says(), "lent");
+    let mut other = Program::start(&format!("{}:2", key.to_uppercase()), "hub");
+    assert_eq!(other.says(), "busy");
+    assert!(other.child.wait().unwrap().success());
+    assert_eq!(Program::asked(key), "false false false false");
+    hub.kill();
+    let mut next = Program::start(key, "hub");
+    assert_eq!(next.says(), "lent");
+    next.kill();
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn other_data_and_runtime_directories_cannot_split_ownership() {
+    let key = usb(0xa25);
+    let base = std::env::temp_dir().join(format!("test-lent-{key}"));
+    let mut hub = Program::start_in(key, "hub", Some(&base.join("first")));
+    assert_eq!(hub.says(), "lent");
+    let mut other = Program::start_in(key, "newcomer", Some(&base.join("second")));
+    assert_eq!(other.says(), "false false false false");
+    assert!(other.child.wait().unwrap().success());
+    hub.kill();
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn broken_busy_and_saving_files_block_work_and_lending() {
+    for (mark, answer) in [
+        (busy as fn(&str) -> String, "false false true"),
+        (saving_mark, "true true false"),
+    ] {
+        // Poprzedni proces próbny mógł założyć drugi z plików.
+        let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos();
+        let key = &format!("{now:032x}");
+        // Katalog w miejscu pliku psuje odczyt i zapis również dla roota.
+        let path = Mark::path(&mark(key)).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        let response = Program::asked(key);
+        let refused = lend_within(key, Duration::from_millis(100)).is_err();
+        std::fs::remove_dir(&path).unwrap();
+        assert!(response.starts_with(answer), "{response}");
+        assert!(refused);
     }
 }
 

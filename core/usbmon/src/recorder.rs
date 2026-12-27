@@ -176,6 +176,9 @@ impl<S: Source> Recorder<S> {
         }
         let stats = self.source.stats()?;
         batch.lost = u64::from(stats.dropped);
+        if stats.dropped != 0 {
+            self.filter.gap();
+        }
         // Nie wiadomo, w którym miejscu bufora jest dziura. Niepewna jest więc
         // ta porcja i wszystko, co jeszcze czekało w jądrze.
         let sure = stats.dropped == 0 && self.doubt == 0;
@@ -194,6 +197,7 @@ impl<S: Source> Recorder<S> {
             data = rest;
             if out.len() + Filter::size(own.len()) > end {
                 batch.lost += 1;
+                self.filter.skipped(packet);
             } else {
                 self.filter.write(packet, own, sure, out);
             }
@@ -365,6 +369,40 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_gap_with_no_visible_event_retires_authorisations() {
+        for kernel_drop in [false, true] {
+            let sys = tempfile::tempdir().unwrap();
+            plug(sys.path(), "1-2", 9, (1, 2), COMPOSITE);
+            let (source, mut kernel) = pipe();
+            let device = Device::open(sys.path(), "1-2").unwrap();
+            let mut recorder = Recorder::new(source, device);
+            send(&mut kernel, setup(500, [0x80, 6, 0, 1, 0, 0, 18, 0]), &[]);
+            let mut out = Vec::new();
+            recorder.collect(&mut out, 1024).unwrap();
+            if kernel_drop {
+                recorder.source.stats.push(Stats {
+                    queued: 0,
+                    dropped: 1,
+                });
+            } else {
+                send(&mut kernel, setup(501, [0, 9, 1, 0, 0, 0, 0, 0]), &[]);
+            }
+            assert_eq!(recorder.collect(&mut out, 0).unwrap().lost, 1);
+            send(
+                &mut kernel,
+                event(b'C', transfer::CONTROL, 0x80, 500),
+                &[1; 18],
+            );
+            send(&mut kernel, input(502, 9), &[4; 32]);
+            recorder.collect(&mut out, 1024).unwrap();
+            let found = read(&out);
+            assert_eq!(found.len(), 3);
+            assert_ne!(found[0].0.id, found[1].0.id);
+            assert!(found.iter().all(|(_, data, _)| data.is_empty()));
+        }
+    }
+
+    #[test]
     fn events_without_room_are_dropped_whole_and_counted() {
         let sys = tempfile::tempdir().unwrap();
         plug(sys.path(), "1-2", 9, (1, 2), COMPOSITE);
@@ -386,14 +424,19 @@ pub(crate) mod tests {
     fn a_flood_is_taken_in_bounded_portions() {
         let sys = tempfile::tempdir().unwrap();
         plug(sys.path(), "1-2", 9, (1, 2), COMPOSITE);
-        let (source, mut kernel) = pipe();
-        // SAFETY: większy bufor własnego potoku, żeby test nie potrzebował wątku.
-        unsafe { libc::fcntl(kernel.as_raw_fd(), libc::F_SETPIPE_SZ, 1 << 20) };
-        let device = Device::open(sys.path(), "1-2").unwrap();
-        let mut recorder = Recorder::new(source, device);
+        // Zwykły plik nie wymaga bufora potoku wielkości całej porcji.
+        use std::io::Seek;
+        let mut kernel = tempfile::tempfile().unwrap();
         for id in 0..EVENTS as u64 + 10 {
             send(&mut kernel, input(id, 9), &[4; 32]);
         }
+        kernel.rewind().unwrap();
+        let source = Pipe {
+            reader: kernel,
+            stats: Vec::new(),
+        };
+        let device = Device::open(sys.path(), "1-2").unwrap();
+        let mut recorder = Recorder::new(source, device);
         let mut out = Vec::new();
         assert_eq!(recorder.collect(&mut out, 1 << 20).unwrap().seen, EVENTS);
         assert_eq!(recorder.collect(&mut out, 1 << 20).unwrap().seen, 10);

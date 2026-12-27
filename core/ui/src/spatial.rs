@@ -227,8 +227,11 @@ impl RenderOnce for Lines {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let id = self.id.clone();
         let state = window.use_keyed_state(self.id, cx, |_, _| LinesScroll::default());
+        let panel = state.update(cx, |_, cx| gpui::div().spatial_id(id.clone(), cx));
         let state = state.read(cx);
         let handle = state.list.0.borrow().base_handle.clone();
+        let keyboard = handle.clone();
+        let visible = self.visible;
         let bar = scrollbar(Rc::new(handle.clone()), state.held.clone(), None);
         let (text, line) = (self.text, self.line);
         let count = text.len();
@@ -243,10 +246,28 @@ impl RenderOnce for Lines {
         // Kółko obsługujemy tak samo jak na przewijanych stronach.
         .overflow_y_hidden()
         .size_full();
-        gpui::div()
-            .id(id)
+        panel
             .relative()
             .h(line * count.min(self.visible))
+            .on_key_down(move |event, window, cx| {
+                let stroke = &event.keystroke;
+                let mods = stroke.modifiers;
+                if mods.control || mods.alt || mods.platform {
+                    return;
+                }
+                let offset = keyboard.offset();
+                if let Some(y) = line_offset(
+                    &stroke.key,
+                    offset.y,
+                    keyboard.max_offset().y,
+                    line,
+                    visible,
+                ) {
+                    keyboard.set_offset(gpui::point(offset.x, y));
+                    cx.stop_propagation();
+                    window.refresh();
+                }
+            })
             .on_scroll(move |event, window, cx| {
                 let delta = event.delta.pixel_delta(window.line_height());
                 let offset = handle.offset();
@@ -259,6 +280,26 @@ impl RenderOnce for Lines {
             .child(list)
             .child(bar)
     }
+}
+
+fn line_offset(
+    key: &str,
+    offset: Pixels,
+    hidden: Pixels,
+    line: Pixels,
+    visible: usize,
+) -> Option<Pixels> {
+    let page = line * visible.saturating_sub(1).max(1);
+    let next = match key {
+        "up" => offset + line,
+        "down" => offset - line,
+        "pageup" => offset + page,
+        "pagedown" => offset - page,
+        "home" => px(0.),
+        "end" => -hidden,
+        _ => return None,
+    };
+    Some(next.clamp(-hidden, px(0.)))
 }
 
 fn wheel_offset(offset: Pixels, hidden: Pixels, delta: Pixels) -> Option<Pixels> {
@@ -472,6 +513,24 @@ mod tests {
     fn rect(x: f32, y: f32, w: f32) -> Bounds<Pixels> {
         Bounds::new(point(px(x), px(y)), size(px(w), px(32.)))
     }
+    #[test]
+    fn a_hundred_line_preview_is_keyboard_scrollable_and_releases_tab() {
+        let line = px(16.);
+        let hidden = line * 76usize;
+        let key = |key, y| line_offset(key, y, hidden, line, 24);
+        let mut y = key("down", px(0.)).unwrap();
+        assert_eq!(y, -line);
+        for _ in 0..4 {
+            y = key("pagedown", y).unwrap();
+        }
+        assert_eq!(y, -hidden);
+        assert_eq!(key("tab", y), None);
+        assert_eq!(key("up", y), Some(y + line));
+        assert_eq!(key("pageup", y), Some(y + line * 23usize));
+        assert_eq!(key("home", y), Some(px(0.)));
+        assert_eq!(key("end", px(0.)), Some(y));
+    }
+
     #[test]
     fn page_positions_are_independent_bounded_and_reusable() {
         let mut positions = PagePositions::default();

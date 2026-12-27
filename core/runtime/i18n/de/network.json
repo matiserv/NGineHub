@@ -56,6 +56,7 @@
   "network.wrong.address": "Gib die Adresse der Lampe ein, z. B. 192.168.1.50.",
   "network.wrong.segments": "Die Anzahl der Segmente muss zwischen 1 und 255 liegen.",
   "network.wrong.universe": "Das Universum muss zwischen 1 und 63999 liegen, auch die nächsten bei einem langen Streifen.",
+  "network.wrong.conflict": "Ein anderer E1.31-Ausgang verwendet dasselbe Universum an dieser Adresse. Wähle für jeden Ausgang ein eigenes Universum.",
   "network.wrong.channel": "Der erste Kanal muss zwischen 1 und 510 liegen.",
   "network.wrong.leds": "Die Anzahl der LEDs muss zwischen 1 und 4096 liegen.",
   "network.wrong.priority": "Die Priorität muss zwischen 0 und 200 liegen. Üblich ist 100.",

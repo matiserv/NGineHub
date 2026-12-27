@@ -66,6 +66,7 @@ fn serve(
     Opened {
         device: control,
         instance,
+        ..
     }: &Opened,
     events: &HidDevice,
     commands: &Receiver<Command>,

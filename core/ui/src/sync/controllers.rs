@@ -149,6 +149,7 @@ pub(super) fn run(hardware: Hardware, handle: &Weak<Order>, sessions: &Sessions,
             }
         }
         let (status, until) = if revision == 0 {
+            painter.idle();
             (waiting(sessions.link(hardware.family)), painter.rest())
         } else {
             let result = painter.paint(&mut painted, &job);

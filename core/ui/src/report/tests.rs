@@ -268,6 +268,7 @@ fn mouse_link() -> Link {
             frames: 1234,
             frames_took: 1_110_600,
             slowest_frame: 4100,
+            frame_gaps: 1233,
             frames_span: 75_250_000,
         },
         talk: VecDeque::from([
@@ -548,6 +549,8 @@ fn answers(facts: &Facts, key: &str) -> Answers {
         expected: "1600 stays".into(),
         conversation: true,
         recording: None,
+        attached: Some(unit.identity()),
+        live: None,
         changes: String::new(),
     }
 }
@@ -631,7 +634,7 @@ fn bytes_are_written_only_for_the_chosen_device_and_only_with_consent() {
     assert!(!text.contains("7A 7B") && !text.contains("7E 7F"));
 
     let text = render(&facts, &answers(&facts, KEYBOARD), Scope::File);
-    assert!(text.contains("00 57 7C 7D") && text.contains("00 57 7E 7F"));
+    assert!(text.contains("00 57 7C 7D") && !text.contains("00 57 7E 7F"));
     assert!(!text.contains("11 FF"));
 
     let refused = Answers {
@@ -647,6 +650,130 @@ fn bytes_are_written_only_for_the_chosen_device_and_only_with_consent() {
         assert_eq!(with_bytes(&text), [""; 0]);
         assert!(text.contains("frames 1234, rate 16.4, average 0.9, slowest 4.1"));
     }
+}
+
+#[test]
+fn short_serials_are_scrubbed_in_the_preview_file_and_summary() {
+    let mut facts = example();
+    facts.serials.push("ZX7Q2".into());
+    let mut answer = answers(&facts, MOUSE);
+    answer.did = "Saved zx7q2, checked ZX7Q2A".into();
+    let preview = render(&facts, &answer, Scope::File);
+    assert_eq!(render(&facts, &answer, Scope::File), preview);
+    for text in [preview, render(&facts, &answer, Scope::Summary)] {
+        assert!(text.contains("Saved **, checked ZX7Q2A"), "{text}");
+    }
+}
+
+#[test]
+fn simultaneous_reports_choose_distinct_files_and_cleanup_their_own_failure() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path();
+    std::thread::scope(|scope| {
+        let attempts: Vec<_> = (0..8u8)
+            .map(|id| {
+                scope.spawn(move || {
+                    use std::io::Write;
+                    let path = super::write_new(folder, NOW, |file| file.write_all(&[id])).unwrap();
+                    (path, id)
+                })
+            })
+            .collect();
+        let paths: Vec<_> = attempts
+            .into_iter()
+            .map(|one| one.join().unwrap())
+            .collect();
+        let failed = super::write_new(folder, NOW, |file| {
+            use std::io::Write;
+            file.write_all(b"partial")?;
+            Err(std::io::ErrorKind::WriteZero.into())
+        });
+        assert!(failed.is_err());
+        assert_eq!(std::fs::read_dir(folder).unwrap().count(), 8);
+        for (path, id) in paths {
+            assert_eq!(std::fs::read(path).unwrap(), [id]);
+        }
+    });
+}
+
+#[test]
+fn a_missing_instance_prevents_saving_and_does_not_spend_consent() {
+    let mut facts = example();
+    let mut answer = with_recording(&facts, MOUSE);
+    let mut twin = facts.units.iter().find(|u| u.key == MOUSE).unwrap().clone();
+    twin.key = SECOND.into();
+    let id = twin.identity();
+    facts.units.push(twin);
+    let marker = "11 FF 16 3A C1 5E D7";
+    assert!(render(&facts, &answer, Scope::File).contains(marker));
+    let first = answer.device.replace(id);
+    assert!(!answer.can_export(&facts));
+    assert!(!render(&facts, &answer, Scope::File).contains("[recording"));
+    answer.device = first;
+    let first = facts
+        .units
+        .remove(facts.units.iter().position(|u| u.key == MOUSE).unwrap());
+    assert!(!answer.can_export(&facts));
+    assert_eq!(
+        super::save(&facts, &answer).unwrap_err().kind(),
+        std::io::ErrorKind::InvalidInput
+    );
+    facts.units.push(first);
+    assert!(answer.can_export(&facts));
+    assert!(render(&facts, &answer, Scope::File).contains(marker));
+    answer.detach();
+    assert!(answer.recording.is_none() && answer.changes.is_empty() && answer.attached.is_none());
+}
+
+#[test]
+fn local_and_system_drops_are_independent_in_saved_reports() {
+    let facts = example();
+    for (dropped, lost, want) in [
+        (0, None, "unknown"),
+        (7, None, "unknown"),
+        (8, Some(0), "0"),
+        (8, Some(3), "3"),
+    ] {
+        let mut answer = with_recording(&facts, MOUSE);
+        answer.live = Some(super::Loss {
+            finish: ngine_core::usb_capture::Finish::TimeLimit,
+            dropped,
+            lost,
+        });
+        let text = render(&facts, &answer, Scope::File);
+        assert!(text.contains(&format!(
+            "capture: TimeLimit, queue dropped {dropped}, system lost {want}"
+        )));
+    }
+}
+
+#[test]
+fn recording_metadata_and_long_utf8_steps_share_the_final_byte_budget() {
+    let facts = example();
+    let mut answer = with_recording(&facts, MOUSE);
+    let record = Arc::make_mut(answer.recording.as_mut().unwrap());
+    record.steps.push((20, "żęł🙃".repeat(150_000)));
+    let unit = &mut record.units[0];
+    for at in 2u64..18_002 {
+        unit.groups.push(usb_record::Group {
+            at: at * 3_000_000,
+            requests: 1,
+            is_after_reconnect: false,
+        });
+        unit.parts[0]
+            .groups
+            .push((unit.groups.len(), vec![Row::Skipped(1)]));
+    }
+    let text = render(&facts, &answer, Scope::File);
+    assert!(text.len() <= 1_000_000 && text.contains("shortened:") && text.contains("żęł🙃"));
+    let metadata = text
+        .lines()
+        .filter(|l| l.starts_with("group ") && l.contains(", requests "))
+        .count();
+    assert!((1..18_000).contains(&metadata));
+    assert!(!text.contains(&format!("\ngroup {}, at", metadata + 1)));
+    assert!(text.contains(&format!("\ngroup {metadata}, at")));
+    assert!(render(&facts, &answer, Scope::Summary).len() <= 60_000);
 }
 
 #[test]
@@ -674,7 +801,8 @@ fn a_recording_is_written_only_to_the_file_of_the_device_it_shows() {
     assert!(talk.contains(serial), "{talk}");
     assert!(talk.contains("9.600 > 0.5 11 FF 16 3A C1 5E D7 +13 :unrecognised\n"));
     let vendor = Replay::from_report(&text, "recording 046D:C08B").unwrap();
-    assert_eq!(vendor.left(), 23);
+    // Osiem dalszych par pytanie–odpowiedź w bloku repeated 9, lines 2.
+    assert_eq!(vendor.left(), 23 + 8 * 2);
     // Własna rozmowa jest pierwsza, więc zwykłe pytanie o model jej nie gubi.
     let ours = Replay::from_report(&text, "046D:C08B").unwrap();
     assert_eq!(ours.left(), mouse_link().talk.len());

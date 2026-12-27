@@ -4,7 +4,8 @@
 use anyhow::{Context, Result, bail, ensure};
 use lifengine_core::gadget::Kind;
 use lifengine_core::onboard::{
-    Lock, NEWER, Onboard, Press, Shape, Stored, directory, enable, is_sealed, write_directory,
+    Lock, NEWER, Onboard, Press, ProfileTarget, Shape, Stored, directory, enable, is_sealed,
+    write_directory,
 };
 
 use super::{Feature, HOST_MODE, ONBOARD_MODE, Refused, Session, Talk, feature};
@@ -31,6 +32,20 @@ struct Directory {
     bytes: Option<Vec<u8>>,
 }
 
+/// Mysz bez profilu użytkownika może zwrócić zero. Taki odczyt ma
+/// jednoznaczne znaczenie wyłącznie przy jednym włączonym profilu.
+fn active_index(list: &[(u16, bool)], page: u16) -> Result<u8> {
+    let found = list.iter().position(|(sector, _)| *sector == page);
+    let place = found.or_else(|| {
+        let mut enabled = list.iter().enumerate().filter(|(_, (_, on))| *on);
+        let (first, _) = enabled.next()?;
+        (page == 0 && enabled.next().is_none()).then_some(first)
+    });
+    place
+        .and_then(|index| u8::try_from(index).ok())
+        .context(ngine_core::t!("life.error.directory_corrupt"))
+}
+
 impl<T: Talk> Session<T> {
     pub(super) fn read_onboard(&mut self) -> Result<()> {
         // Układ znamy tylko z myszy.
@@ -38,10 +53,12 @@ impl<T: Talk> Session<T> {
             return Ok(());
         };
         let about = self.call(onboard, 0, &[])?;
-        // Dopóki nie zobaczymy spisu, zakładamy, że go nie ma.
-        self.blank = about[1] >= NEWER;
         let Some(mut shape) = Shape::parse(&about) else {
             self.note(format_args!("unknown memory layout {about:02X?}"));
+            ensure!(
+                self.shape.is_none(),
+                ngine_core::t!("life.error.layout_unknown")
+            );
             return Ok(());
         };
         let name = self.gadget.name.to_uppercase();
@@ -52,10 +69,11 @@ impl<T: Talk> Session<T> {
             entries: list,
             bytes,
         } = self.profiles(onboard, &shape)?;
-        self.blank &= bytes.is_none();
-        if list.is_empty() {
-            return Ok(());
-        }
+        let blank = shape.newer() && (bytes.is_none() || !list.iter().any(|(_, on)| *on));
+        ensure!(
+            !list.is_empty(),
+            ngine_core::t!("life.error.directory_corrupt")
+        );
         let cable = shape.newer() && !self.talk.wireless();
         let mut rates = Vec::new();
         if shape.newer() {
@@ -64,7 +82,7 @@ impl<T: Talk> Session<T> {
         }
         let lock = match shape.format {
             NEWER => Some(Lock::Format),
-            _ if self.blank => Some(Lock::Empty),
+            _ if blank => Some(Lock::Empty),
             _ => None,
         };
         let known = self.gadget.onboard.as_ref().and_then(|known| known.lock);
@@ -75,11 +93,8 @@ impl<T: Talk> Session<T> {
             ));
         }
         let page = u16::from(self.current_page(onboard)?);
-        let first_enabled = || list.iter().position(|(_, on)| *on).unwrap_or_default();
-        let active = list
-            .iter()
-            .position(|(sector, _)| *sector == page)
-            .unwrap_or_else(first_enabled) as u8;
+        let active = active_index(&list, page)?;
+        let sectors = list.iter().map(|(sector, _)| *sector).collect();
         let mut profiles = Vec::new();
         for (sector, on) in list {
             profiles.push(Stored::read(
@@ -97,6 +112,7 @@ impl<T: Talk> Session<T> {
         self.gadget.onboard = Some(Onboard {
             factory,
             profiles,
+            sectors,
             active,
             shift: shape.shift,
             backup: false,
@@ -123,14 +139,27 @@ impl<T: Talk> Session<T> {
         Ok(Stored::read(&bytes, shape, true).buttons)
     }
 
+    fn check_target(&self, target: ProfileTarget) -> Result<()> {
+        ensure!(
+            self.gadget
+                .memory()
+                .and_then(|memory| memory.target(target.number))
+                == Some(target),
+            ngine_core::t!("life.error.directory_corrupt")
+        );
+        Ok(())
+    }
+
     /// Zapisuje profil na stałe. `keep` dostaje dawną zawartość każdego
     /// sektora, zanim cokolwiek się w nim zmieni.
     pub fn save_profile(
         &mut self,
-        number: u8,
+        target: ProfileTarget,
         wanted: &Stored,
         keep: &mut dyn FnMut(u16, &[u8]) -> Result<()>,
     ) -> Result<()> {
+        self.check_target(target)?;
+        let number = target.number;
         if let Some(trouble) = wanted.trouble() {
             bail!(trouble);
         }
@@ -146,12 +175,26 @@ impl<T: Talk> Session<T> {
             wanted.dpi.iter().all(known),
             ngine_core::t!("life.error.dpi_unknown")
         );
-        self.in_memory(|session, onboard, shape| {
-            let directory = session.profiles(onboard, shape)?;
+        self.in_memory(|session, onboard, shape, directory| {
             let mut list = directory.entries;
+            let memory = session
+                .gadget
+                .memory()
+                .context(ngine_core::t!("life.error.memory_locked"))?;
+            let active = active_index(&list, session.current_page(onboard)?.into())?;
+            ensure!(
+                active == memory.active
+                    && list[usize::from(active)].0 == target.active
+                    && list.iter().map(|(sector, _)| sector).eq(&memory.sectors),
+                ngine_core::t!("life.error.directory_corrupt")
+            );
             let entry = list
                 .get_mut(usize::from(number))
                 .context(ngine_core::t!("life.error.no_profile"))?;
+            ensure!(
+                entry.0 == target.sector,
+                ngine_core::t!("life.error.directory_corrupt")
+            );
             entry.1 = wanted.on;
             let sector = entry.0;
             let mut bytes = session.profile(onboard, shape, sector)?;
@@ -203,11 +246,25 @@ impl<T: Talk> Session<T> {
         })
     }
 
-    /// Wpisuje do pamięci sektory z kopii.
-    pub fn restore_memory(&mut self, mut sectors: Vec<Sector>) -> Result<()> {
+    pub fn backup_shape(&self) -> Option<Shape> {
+        self.gadget.memory()?;
+        self.shape
+    }
+
+    #[cfg(test)]
+    fn restore_memory(&mut self, sectors: Vec<Sector>) -> Result<()> {
+        self.restore_with_backup(sectors, &mut |_, _| Ok(()))
+    }
+
+    /// Wpisuje do pamięci sektory z kopii, zachowując bieżący stan osobno.
+    pub fn restore_with_backup(
+        &mut self,
+        mut sectors: Vec<Sector>,
+        keep: &mut dyn FnMut(u16, &[u8]) -> Result<()>,
+    ) -> Result<()> {
         // Spis na końcu, żeby zawsze wskazywał całe profile.
         sectors.sort_by_key(|(number, _)| std::cmp::Reverse(*number));
-        self.in_memory(|session, onboard, shape| {
+        self.in_memory(|session, onboard, shape, _| {
             ensure!(!sectors.is_empty(), ngine_core::t!("life.error.no_backup"));
             ensure!(
                 sectors.windows(2).all(|pair| pair[0].0 != pair[1].0),
@@ -237,21 +294,28 @@ impl<T: Talk> Session<T> {
                     );
                 }
             }
-            session.replace(onboard, shape, sectors, &mut |_, _| Ok(()))
+            session.replace(onboard, shape, sectors, keep)
         })
     }
 
     /// Przełącza na profil z pamięci i oddaje jej na to sterowanie myszą.
-    pub fn use_profile(&mut self, number: u8) -> Result<()> {
+    pub fn use_profile(&mut self, target: ProfileTarget) -> Result<()> {
+        self.check_target(target)?;
+        let number = target.number;
         let (Some(onboard), Some(shape)) = (self.onboard, self.shape) else {
             bail!(ngine_core::t!("life.error.layout_unknown"));
         };
         self.unlocked(onboard, &shape)?;
         self.release()?;
-        let entries = self.profiles(onboard, &shape)?.entries;
+        let entries = self.unlocked(onboard, &shape)?.entries;
+        let active = active_index(&entries, self.current_page(onboard)?.into())?;
         let (sector, on) = *entries
             .get(usize::from(number))
             .context(ngine_core::t!("life.error.no_profile"))?;
+        ensure!(
+            sector == target.sector && entries[usize::from(active)].0 == target.active,
+            ngine_core::t!("life.error.directory_corrupt")
+        );
         ensure!(on, ngine_core::t!("life.error.profile_off"));
         self.select(onboard, &shape, sector)?;
         self.read_onboard()?;
@@ -260,17 +324,26 @@ impl<T: Talk> Session<T> {
     }
 
     /// Na czas zapisu mysz musi działać z własnej pamięci.
-    fn in_memory(&mut self, work: impl FnOnce(&Self, Feature, &Shape) -> Result<()>) -> Result<()> {
+    fn in_memory(
+        &mut self,
+        work: impl FnOnce(&Self, Feature, &Shape, Directory) -> Result<()>,
+    ) -> Result<()> {
         let (Some(onboard), Some(shape)) = (self.onboard, self.shape) else {
             bail!(ngine_core::t!("life.error.layout_unknown"));
         };
         self.unlocked(onboard, &shape)?;
         self.release()?;
         let before = self.call(onboard, 2, &[])?[0];
+        // Oddawanie kontroli mogło właśnie wykryć utratę spisu. Zweryfikowany
+        // spis jest potrzebny także przy przywracaniu kopii.
         if before == HOST_MODE {
+            self.unlocked(onboard, &shape)?;
             self.call(onboard, 1, &[ONBOARD_MODE])?;
         }
-        let result = work(self, onboard, &shape).and_then(|()| self.reload_active(onboard, &shape));
+        let result = self
+            .unlocked(onboard, &shape)
+            .and_then(|directory| work(self, onboard, &shape, directory))
+            .and_then(|()| self.reload_active(onboard, &shape));
         if before == HOST_MODE {
             self.call(onboard, 1, &[HOST_MODE])?;
         }
@@ -280,25 +353,52 @@ impl<T: Talk> Session<T> {
 
     /// Pamięć nowszej myszy zmieniamy tylko w formacie 7 i tylko wtedy, gdy ma
     /// ona już spis profili. Pyta o niego od nowa, zanim zmieni się tryb.
-    fn unlocked(&self, onboard: Feature, shape: &Shape) -> Result<()> {
+    fn unlocked(&self, onboard: Feature, shape: &Shape) -> Result<Directory> {
+        let fresh = Shape::parse(&self.call(onboard, 0, &[])?)
+            .context(ngine_core::t!("life.error.layout_unknown"))?;
+        let expected = Shape {
+            lift: false,
+            animations: false,
+            ..*shape
+        };
+        ensure!(
+            fresh == expected,
+            ngine_core::t!("life.error.backup_mismatch")
+        );
+        let known = self
+            .gadget
+            .memory()
+            .context(ngine_core::t!("life.error.memory_locked"))?;
+        let directory = self.profiles(onboard, shape)?;
+        let same = directory.entries.iter().copied().eq(known
+            .sectors
+            .iter()
+            .copied()
+            .zip(known.profiles.iter().map(|profile| profile.on)));
+        ensure!(same, ngine_core::t!("life.error.directory_corrupt"));
         if shape.newer() {
             ensure!(
-                shape.format > NEWER && !self.lacks_directory(onboard)?,
+                shape.format > NEWER
+                    && directory.bytes.is_some()
+                    && directory.entries.iter().any(|(_, on)| *on),
                 ngine_core::t!("life.error.memory_locked")
             );
         }
-        Ok(())
+        Ok(directory)
     }
 
     /// Mysz o formacie 6 lub nowszym bez spisu profili traci w trybie pamięci
     /// wszystkie przyciski, aż do odłączenia.
     pub(super) fn lacks_directory(&self, onboard: Feature) -> Result<bool> {
         let about = self.call(onboard, 0, &[])?;
-        let size = usize::from(u16::from_be_bytes([about[7], about[8]]));
-        if about[1] < NEWER {
+        let Some(shape) = Shape::parse(&about) else {
+            return Ok(true);
+        };
+        if !shape.newer() {
             return Ok(false);
         }
-        Ok(!(16..=1024).contains(&size) || !is_sealed(&self.sector(onboard, 0, size)?))
+        let bytes = self.sector(onboard, 0, shape.sector)?;
+        Ok(directory(&bytes, &shape).is_none_or(|entries| !entries.iter().any(|(_, on)| *on)))
     }
 
     fn select(&self, onboard: Feature, shape: &Shape, sector: u16) -> Result<()> {
@@ -456,6 +556,15 @@ mod tests {
 
     const SIZE: usize = 255;
 
+    /// Obie atrapy zaczynają z sektorem 1 i kolejnymi sektorami w spisie.
+    fn address(number: u8) -> ProfileTarget {
+        ProfileTarget {
+            number,
+            sector: u16::from(number) + 1,
+            active: 1,
+        }
+    }
+
     /// Mysz z prawdziwą pamięcią: sektory, tryb i zapis po kawałku.
     #[derive(Default)]
     struct Memory {
@@ -478,6 +587,9 @@ mod tests {
         live: Cell<(u16, u8)>,
         /// Mysz przeszła na własną pamięć bez spisu profili.
         lost_buttons: Cell<bool>,
+        missing_about: Cell<bool>,
+        erase_after_probes: Cell<u8>,
+        no_name: bool,
     }
 
     impl Memory {
@@ -525,7 +637,7 @@ mod tests {
                 (0, 1) => data[..3].copy_from_slice(&[2, 0, p[2]]),
                 (0, 0) => {
                     data[0] = match word(0) {
-                        0x0005 => 1,
+                        0x0005 if !self.no_name => 1,
                         0x8100 => 2,
                         0x2201 if !self.newer() => 3,
                         0x2202 if self.newer() => 4,
@@ -536,7 +648,15 @@ mod tests {
                 (1, 2) => data[0] = 3,
                 (3, 1) => data[..7].copy_from_slice(&[0, 0, 100, 0xe0, 50, 0x0c, 0x80]),
                 (3, 2) => data[..3].copy_from_slice(&[0, 0x03, 0x20]),
+                (2, 0) if self.missing_about.replace(false) => bail!("chwilowy brak odpowiedzi"),
                 (2, 0) if self.newer() => {
+                    let left = self.erase_after_probes.get();
+                    if left > 0 {
+                        self.erase_after_probes.set(left - 1);
+                        if left == 1 {
+                            self.sectors.borrow_mut().remove(&0);
+                        }
+                    }
                     let about = [1, self.format, 1, 3, 1, 6, 1, 0, SIZE as u8];
                     data[..9].copy_from_slice(&about);
                 }
@@ -639,7 +759,7 @@ mod tests {
             let first = session.gadget.onboard.as_ref().unwrap().profiles[0].clone();
             session
                 .save_profile(
-                    0,
+                    address(0),
                     &Stored {
                         name: "Moja".into(),
                         ..first
@@ -676,7 +796,19 @@ mod tests {
     /// Mysz z formatem 6 lub nowszym. Bez `own` nikt jeszcze nic w niej nie
     /// zapisał, a o spisie mówi wtedy, że argument jest zły.
     fn newer(format: u8, own: bool, wireless: bool) -> Session<Memory> {
+        open_newer(format, own, wireless, false, false)
+    }
+
+    fn open_newer(
+        format: u8,
+        own: bool,
+        wireless: bool,
+        first_fails: bool,
+        no_name: bool,
+    ) -> Session<Memory> {
         let memory = Memory {
+            missing_about: Cell::new(first_fails),
+            no_name,
             format,
             wireless,
             refuses_empty: true,
@@ -703,7 +835,7 @@ mod tests {
             sectors.insert(0, index);
             sectors.insert(1, newer_profile());
         }
-        Session::open(memory, 0xc09b).unwrap()
+        Session::open(memory, if no_name { 0xc547 } else { 0xc09b }).unwrap()
     }
 
     fn lock(session: &Session<Memory>) -> Option<Lock> {
@@ -735,7 +867,7 @@ mod tests {
         stored.buttons[4] = Press::Media(0xcd);
         let mut copies = Vec::new();
         session
-            .save_profile(0, &stored, &mut |number, bytes| {
+            .save_profile(address(0), &stored, &mut |number, bytes| {
                 copies.push((number, bytes.to_vec()));
                 Ok(())
             })
@@ -755,17 +887,39 @@ mod tests {
     }
 
     #[test]
+    fn a_changed_or_unidentified_active_page_never_receives_an_edit() {
+        let mut session = newer(7, true, true);
+        let mut second = profiles(&session)[1].clone();
+        second.on = true;
+        session
+            .save_profile(address(1), &second, &mut |_, _| Ok(()))
+            .unwrap();
+        session.talk().burned.borrow_mut().clear();
+        let mut wanted = profiles(&session)[0].clone();
+        wanted.dpi[0] = 800;
+        for page in [0, 2, 9] {
+            session.talk().current.set([0, page]);
+            assert!(
+                session
+                    .save_profile(address(0), &wanted, &mut |_, _| panic!("backup"))
+                    .is_err()
+            );
+            assert!(session.talk().burned.borrow().is_empty());
+        }
+    }
+
+    #[test]
     fn enabling_a_newer_profile_keeps_the_rest_of_the_directory() {
         let mut session = newer(7, true, true);
         let mut second = profiles(&session)[1].clone();
         second.on = true;
         session
-            .save_profile(1, &second, &mut |_, _| Ok(()))
+            .save_profile(address(1), &second, &mut |_, _| Ok(()))
             .unwrap();
         assert_eq!(*session.talk().burned.borrow(), [2, 0]);
         let index = session.talk().sectors.borrow()[&0].clone();
         assert_eq!(index[..12], [0, 1, 1, 0xff, 0, 2, 1, 0xff, 0, 3, 0, 0xff]);
-        session.use_profile(1).unwrap();
+        session.use_profile(address(1)).unwrap();
         assert_eq!(session.gadget.onboard.as_ref().unwrap().active, 1);
     }
 
@@ -779,14 +933,20 @@ mod tests {
                 wired,
                 ..good.clone()
             };
-            assert!(session.save_profile(0, &odd, &mut |_, _| Ok(())).is_err());
+            assert!(
+                session
+                    .save_profile(address(0), &odd, &mut |_, _| Ok(()))
+                    .is_err()
+            );
         }
         assert!(session.talk().burned.borrow().is_empty());
         let cable = Stored {
             wired: Some(500),
             ..good
         };
-        session.save_profile(0, &cable, &mut |_, _| Ok(())).unwrap();
+        session
+            .save_profile(address(0), &cable, &mut |_, _| Ok(()))
+            .unwrap();
         assert_eq!(session.talk().sectors.borrow()[&1][..2], [4, 2]);
     }
 
@@ -798,9 +958,13 @@ mod tests {
             if format == 7 {
                 assert_eq!(lock(&session), Some(Lock::Empty));
                 let first = profiles(&session)[0].clone();
-                assert!(session.save_profile(0, &first, &mut |_, _| Ok(())).is_err());
+                assert!(
+                    session
+                        .save_profile(address(0), &first, &mut |_, _| Ok(()))
+                        .is_err()
+                );
             }
-            assert!(session.use_profile(0).is_err());
+            assert!(session.use_profile(address(0)).is_err());
             assert!(session.restore_memory(vec![(1, newer_profile())]).is_err());
             session.change_dpi(800).unwrap();
             assert_eq!(session.talk().live.get().0, 800);
@@ -816,8 +980,127 @@ mod tests {
     }
 
     #[test]
+    fn an_unknown_receiver_device_with_no_directory_stays_in_host_mode() {
+        let mut session = open_newer(7, false, true, false, true);
+        assert_eq!(session.gadget.kind, Kind::Other);
+        session.change_dpi(800).unwrap();
+        session.release().unwrap();
+        assert_eq!(session.talk().mode.get(), HOST_MODE);
+        assert!(!session.talk().lost_buttons.get());
+    }
+
+    #[test]
+    fn a_directory_lost_during_release_stops_the_second_mode_switch() {
+        let mut session = newer(7, true, true);
+        let mut wanted = profiles(&session)[0].clone();
+        wanted.dpi[0] = 800;
+        session.change_dpi(800).unwrap();
+        // Pierwszy odczyt dopuszcza zapis, dopiero drugi wykrywa utratę spisu.
+        session.talk().erase_after_probes.set(2);
+        assert!(
+            session
+                .save_profile(address(0), &wanted, &mut |_, _| panic!("backup"))
+                .is_err()
+        );
+        assert_eq!(session.talk().erase_after_probes.get(), 0);
+        assert_eq!(session.talk().mode.get(), HOST_MODE);
+        assert!(!session.talk().lost_buttons.get());
+        assert!(session.talk().burned.borrow().is_empty());
+    }
+
+    #[test]
+    fn losing_the_directory_during_release_also_stops_selection_and_restore() {
+        for restore in [false, true] {
+            let mut session = newer(7, true, true);
+            session.change_dpi(800).unwrap();
+            session.talk().erase_after_probes.set(2);
+            let result = if restore {
+                session.restore_memory(vec![(1, newer_profile())])
+            } else {
+                session.use_profile(address(0))
+            };
+            assert!(result.is_err());
+            assert_eq!(session.talk().mode.get(), HOST_MODE);
+            assert!(!session.talk().lost_buttons.get());
+            assert!(session.talk().selected.borrow().is_empty());
+            assert!(session.talk().burned.borrow().is_empty());
+        }
+    }
+
+    #[test]
+    fn a_reordered_or_unreadable_directory_invalidates_a_queued_command() {
+        let mut session = newer(7, true, true);
+        let old = session.gadget.memory().unwrap().target(0).unwrap();
+        let mut wanted = profiles(&session)[0].clone();
+        wanted.dpi[0] = 800;
+        session.talk().missing_about.set(true);
+        assert!(session.refresh_memory().is_err());
+        assert!(session.gadget.memory().is_none());
+        assert!(session.backup_shape().is_none());
+        assert!(
+            session
+                .save_profile(old, &wanted, &mut |_, _| panic!("backup"))
+                .is_err()
+        );
+        session.refresh_memory().unwrap();
+        assert_eq!(session.gadget.memory().unwrap().target(0), Some(old));
+        let index = write_directory(&[(2, true), (1, true), (3, false)], &session.shape.unwrap());
+        session.talk().sectors.borrow_mut().insert(0, index);
+        for page in [1, 2] {
+            session.talk().current.set([0, page]);
+            session.refresh_memory().unwrap();
+            let fresh = session.gadget.memory().unwrap().target(0).unwrap();
+            assert_eq!(fresh.sector, 2);
+            assert_eq!(fresh.active, u16::from(page));
+            assert!(
+                session
+                    .save_profile(old, &wanted, &mut |_, _| panic!("backup"))
+                    .is_err()
+            );
+            assert!(session.use_profile(old).is_err());
+        }
+        assert!(session.talk().burned.borrow().is_empty());
+        assert!(session.talk().selected.borrow().is_empty());
+    }
+
+    #[test]
+    fn release_rechecks_after_a_failed_probe_or_a_lost_directory() {
+        for own in [false, true] {
+            let mut session = open_newer(7, own, true, true, false);
+            assert!(session.gadget.onboard.is_none());
+            session.change_dpi(800).unwrap();
+            session.release().unwrap();
+            assert_eq!(
+                session.talk().mode.get(),
+                if own { ONBOARD_MODE } else { HOST_MODE }
+            );
+            assert!(!session.talk().lost_buttons.get());
+        }
+        for empty in [true, false] {
+            let mut session = newer(7, true, true);
+            session.change_dpi(800).unwrap();
+            if empty {
+                session.talk().sectors.borrow_mut().remove(&0);
+            } else {
+                enable(
+                    session.talk().sectors.borrow_mut().get_mut(&0).unwrap(),
+                    0,
+                    false,
+                );
+            }
+            session.release().unwrap();
+            assert_eq!(session.talk().mode.get(), HOST_MODE);
+            assert!(!session.talk().lost_buttons.get());
+        }
+        let mut unknown = newer(8, true, true);
+        unknown.change_dpi(800).unwrap();
+        unknown.release().unwrap();
+        assert_eq!(unknown.talk().mode.get(), HOST_MODE);
+    }
+
+    #[test]
     fn a_newer_mouse_with_a_directory_gets_its_memory_back() {
-        for format in [6, 7, 8] {
+        for format in [6, 7] {
             let mut session = newer(format, true, true);
             session.change_dpi(800).unwrap();
             session.release().unwrap();
@@ -838,7 +1121,7 @@ mod tests {
         };
         assert!(
             session
-                .save_profile(0, &changed, &mut |_, _| Ok(()))
+                .save_profile(address(0), &changed, &mut |_, _| Ok(()))
                 .is_err()
         );
         assert!(session.talk().burned.borrow().is_empty());
@@ -878,7 +1161,7 @@ mod tests {
         (stored.on, stored.dpi[0], stored.name) = (true, 450, "Snajper".into());
         let mut copies = Vec::new();
         session
-            .save_profile(1, &stored, &mut |number, bytes| {
+            .save_profile(address(1), &stored, &mut |number, bytes| {
                 copies.push((number, bytes.to_vec()));
                 Ok(())
             })
@@ -902,9 +1185,9 @@ mod tests {
         let mut second = profiles(&session)[1].clone();
         second.on = true;
         session
-            .save_profile(1, &second, &mut |_, _| Ok(()))
+            .save_profile(address(1), &second, &mut |_, _| Ok(()))
             .unwrap();
-        session.use_profile(1).unwrap();
+        session.use_profile(address(1)).unwrap();
         assert_eq!(session.gadget.onboard.as_ref().unwrap().active, 1);
         assert_eq!(session.talk().selected.borrow().last().unwrap(), &[0, 2]);
     }
@@ -920,7 +1203,9 @@ mod tests {
         let mut session = Session::open(memory, 0xc08b).unwrap();
         assert_eq!(profiles(&session).len(), 3);
         let first = profiles(&session)[0].clone();
-        session.save_profile(0, &first, &mut |_, _| Ok(())).unwrap();
+        session
+            .save_profile(address(0), &first, &mut |_, _| Ok(()))
+            .unwrap();
         assert_eq!(*session.talk().burned.borrow(), [1, 0]);
     }
 
@@ -930,7 +1215,7 @@ mod tests {
         let same = profiles(&session)[0].clone();
         assert_eq!(same.name, "Moja");
         session
-            .save_profile(0, &same, &mut |_, _| panic!("kopia"))
+            .save_profile(address(0), &same, &mut |_, _| panic!("kopia"))
             .unwrap();
         assert!(session.talk().burned.borrow().is_empty());
     }
@@ -946,7 +1231,7 @@ mod tests {
         session.talk().faulty.set(1);
         assert!(
             session
-                .save_profile(0, &changed, &mut |_, _| Ok(()))
+                .save_profile(address(0), &changed, &mut |_, _| Ok(()))
                 .is_err()
         );
         assert_eq!(*session.talk().sectors.borrow(), before);
@@ -957,7 +1242,7 @@ mod tests {
     fn a_missing_directory_copy_prevents_even_the_first_write() {
         let mut session = open(false);
         let first = profiles(&session)[0].clone();
-        let result = session.save_profile(0, &first, &mut |number, _| {
+        let result = session.save_profile(address(0), &first, &mut |number, _| {
             ensure!(number != 0, "dysk pełny");
             Ok(())
         });
@@ -970,7 +1255,11 @@ mod tests {
         let mut session = open(false);
         let first = profiles(&session)[0].clone();
         session.talk.fail_once.set(Some(0));
-        assert!(session.save_profile(0, &first, &mut |_, _| Ok(())).is_err());
+        assert!(
+            session
+                .save_profile(address(0), &first, &mut |_, _| Ok(()))
+                .is_err()
+        );
         assert_eq!(*session.talk.burned.borrow(), [1, 0, 0, 1]);
         let sectors = session.talk.sectors.borrow();
         assert!(erased(&sectors[&0]) && erased(&sectors[&1]));
@@ -985,10 +1274,18 @@ mod tests {
         };
         for number in [0, 1] {
             session.talk.read_error.set(Some(number));
-            assert!(session.save_profile(0, &first, &mut |_, _| Ok(())).is_err());
+            assert!(
+                session
+                    .save_profile(address(0), &first, &mut |_, _| Ok(()))
+                    .is_err()
+            );
         }
         session.talk.sectors.borrow_mut().get_mut(&0).unwrap()[5] ^= 1;
-        assert!(session.save_profile(0, &first, &mut |_, _| Ok(())).is_err());
+        assert!(
+            session
+                .save_profile(address(0), &first, &mut |_, _| Ok(()))
+                .is_err()
+        );
         assert!(session.talk.burned.borrow().is_empty());
     }
 
@@ -999,7 +1296,7 @@ mod tests {
         assert!(!disabled.on);
         assert!(
             session
-                .save_profile(1, &disabled, &mut |_, _| Ok(()))
+                .save_profile(address(1), &disabled, &mut |_, _| Ok(()))
                 .is_err()
         );
         assert!(session.talk.burned.borrow().is_empty());
@@ -1011,9 +1308,13 @@ mod tests {
         let mut first = profiles(&session)[0].clone();
         first.buttons[0] = Press::Nothing;
         first.buttons.push(Press::Mouse(1));
-        assert!(session.save_profile(0, &first, &mut |_, _| Ok(())).is_err());
-        assert!(session.use_profile(u8::MAX).is_err());
-        assert!(session.use_profile(1).is_err());
+        assert!(
+            session
+                .save_profile(address(0), &first, &mut |_, _| Ok(()))
+                .is_err()
+        );
+        assert!(session.use_profile(address(u8::MAX)).is_err());
+        assert!(session.use_profile(address(1)).is_err());
         assert!(
             session
                 .restore_memory(vec![(2, sealed(factory())), (1, vec![0; SIZE])])
@@ -1036,14 +1337,22 @@ mod tests {
             ..good.clone()
         };
         let refuse = &mut |_: u16, _: &[u8]| -> Result<()> { bail!("dysk pełny") };
-        assert!(session.save_profile(0, &changed, refuse).is_err());
+        assert!(session.save_profile(address(0), &changed, refuse).is_err());
         let odd = Stored {
             dpi: [401, 800, 1600, 0, 0],
             ..good.clone()
         };
-        assert!(session.save_profile(0, &odd, &mut |_, _| Ok(())).is_err());
+        assert!(
+            session
+                .save_profile(address(0), &odd, &mut |_, _| Ok(()))
+                .is_err()
+        );
         let alone = Stored { on: false, ..good };
-        assert!(session.save_profile(0, &alone, &mut |_, _| Ok(())).is_err());
+        assert!(
+            session
+                .save_profile(address(0), &alone, &mut |_, _| Ok(()))
+                .is_err()
+        );
         assert!(session.restore_memory(vec![(9, vec![0; SIZE])]).is_err());
         assert!(session.talk().burned.borrow().is_empty());
         assert_eq!(session.talk().mode.get(), ONBOARD_MODE);

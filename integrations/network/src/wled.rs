@@ -85,26 +85,37 @@ fn light(address: IpAddr, info: Info) -> Option<Light> {
 
 pub struct Wled {
     http: SocketAddr,
+    id: String,
     socket: UdpSocket,
     grid: Grid,
     frame: u8,
 }
 
 impl Wled {
-    pub fn connect(address: IpAddr, grid: Grid) -> Result<Self, Error> {
+    pub fn connect(id: &str, address: IpAddr, grid: Grid) -> Result<Self, Error> {
         Self::at(
+            id,
             SocketAddr::new(address, HTTP),
             SocketAddr::new(address, DDP),
             grid,
         )
     }
 
-    fn at(http: SocketAddr, ddp: SocketAddr, grid: Grid) -> Result<Self, Error> {
-        // UDP nie powie, że paska nie ma w sieci.
-        net::http(Method::Get, http, "/json/info", None)
-            .and_then(net::Answer::accepted)
-            .map_err(failed)?;
+    fn verify(id: &str, http: SocketAddr, grid: Grid) -> Result<(), Error> {
+        let current = describe(http.ip(), http.port()).map_err(failed)?;
+        if id != current.id {
+            return Err(Error::OtherModel);
+        }
+        match current.kind {
+            Kind::Wled { leds, matrix, .. } if Grid::new(leds, matrix) == grid => Ok(()),
+            _ => Err(Error::UnexpectedReply),
+        }
+    }
+
+    fn at(id: &str, http: SocketAddr, ddp: SocketAddr, grid: Grid) -> Result<Self, Error> {
+        Self::verify(id, http, grid)?;
         Ok(Self {
+            id: id.to_owned(),
             http,
             socket: net::sender(ddp).map_err(failed)?,
             grid,
@@ -116,13 +127,17 @@ impl Wled {
 impl Driver for Wled {
     fn send(&mut self, zones: &[Rgb]) -> Result<(), Error> {
         self.frame = self.frame % 15 + 1;
-        for packet in packets(&self.grid.expand(zones), self.frame) {
-            net::stream(&self.socket, &packet).map_err(failed)?;
-        }
-        Ok(())
+        transmit(self.grid.colors(zones), self.frame, |packet| {
+            net::stream(&self.socket, packet).map_err(failed)
+        })
+    }
+
+    fn check(&mut self) -> Result<(), Error> {
+        Self::verify(&self.id, self.http, self.grid)
     }
 
     fn release(&mut self) -> Result<(), Error> {
+        self.check()?;
         let body = json!({ "live": false });
         net::http(Method::Post, self.http, "/json/state", Some(&body))
             .and_then(net::Answer::accepted)
@@ -136,21 +151,30 @@ impl Driver for Wled {
 ///
 /// Diody RGBW też dostają RGB. Biel liczy WLED według ustawienia paska, a
 /// gotowa wartość od nas zmieniłaby odcień.
-fn packets(leds: &[Rgb], frame: u8) -> Vec<Vec<u8>> {
-    let bytes: Vec<u8> = leds.iter().flat_map(|Rgb(r, g, b)| [*r, *g, *b]).collect();
-    let last = bytes.len().div_ceil(MOST_DATA).saturating_sub(1);
-    bytes
-        .chunks(MOST_DATA)
-        .enumerate()
-        .map(|(n, data)| {
-            let flags = 0x40 | u8::from(n == last);
-            let mut packet = vec![flags, frame, 0x0b, 1];
-            packet.extend(((n * MOST_DATA) as u32).to_be_bytes());
-            packet.extend((data.len() as u16).to_be_bytes());
-            packet.extend(data);
-            packet
-        })
-        .collect()
+fn transmit(
+    leds: impl Iterator<Item = Rgb>,
+    frame: u8,
+    mut send: impl FnMut(&[u8]) -> Result<(), Error>,
+) -> Result<(), Error> {
+    let mut buffer = [0u8; 10 + MOST_DATA];
+    buffer[1] = frame;
+    buffer[2] = 0x0b;
+    buffer[3] = 1; // DDP display
+    let mut offset = 0u32;
+    let mut leds = leds.peekable();
+    while leds.peek().is_some() {
+        let mut bytes = 0;
+        for Rgb(r, g, b) in leds.by_ref().take(MOST_DATA / 3) {
+            buffer[10 + bytes..13 + bytes].copy_from_slice(&[r, g, b]);
+            bytes += 3;
+        }
+        buffer[0] = 0x40 | u8::from(leds.peek().is_none());
+        buffer[4..8].copy_from_slice(&offset.to_be_bytes());
+        buffer[8..10].copy_from_slice(&(bytes as u16).to_be_bytes());
+        send(&buffer[..10 + bytes])?;
+        offset += bytes as u32;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -161,6 +185,19 @@ mod tests {
 
     const HOME: IpAddr = IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
 
+    const ID: &str = "wled:aabbccddeeff";
+    const INFO: &str = r#"{"leds":{"count":2},"name":"WLED","mac":"AABBCCDDEEFF"}"#;
+
+    fn packets(leds: &[Rgb], frame: u8) -> Vec<Vec<u8>> {
+        let mut result = Vec::new();
+        transmit(leds.iter().copied(), frame, |packet| {
+            result.push(packet.to_vec());
+            Ok(())
+        })
+        .unwrap();
+        result
+    }
+
     fn parse(text: &str) -> Option<Light> {
         light(HOME, serde_json::from_str(text).ok()?)
     }
@@ -170,6 +207,28 @@ mod tests {
         let usual = |leds| rhythm(leds).frame.as_millis();
         assert_eq!([1, 800, 1000, 16_384].map(usual), [24, 24, 30, 33]);
         assert_eq!(rhythm(1).shortest, pacing::FASTEST);
+    }
+
+    #[test]
+    fn large_wled_frames_do_not_allocate_per_packet() {
+        let grid = Grid::new(MOST_LEDS, None);
+        let zones = vec![Rgb(1, 2, 3); grid.shape().spots().len()];
+        let mut packets = 0;
+        let mut bytes = 0;
+        let cost = crate::memory::measure(|| {
+            for sequence in 1..=15 {
+                transmit(grid.colors(&zones), sequence, |packet| {
+                    std::hint::black_box(packet);
+                    bytes += packet.len() - 10;
+                    packets += 1;
+                    Ok(())
+                })
+                .unwrap();
+            }
+        });
+        assert_eq!(cost, (0, 0));
+        assert_eq!(packets, 15 * 35);
+        assert_eq!(bytes, 15 * 3 * MOST_LEDS as usize);
     }
 
     #[test]
@@ -235,14 +294,36 @@ mod tests {
     }
 
     #[test]
+    fn a_reused_address_never_receives_the_previous_strips_commands() {
+        let other = INFO.replace("AABBCCDDEEFF", "112233445566");
+        let (http, server) =
+            fake::server(vec![(200, other.clone()), (200, INFO.into()), (200, other)]);
+        let strip = UdpSocket::bind("127.0.0.1:0").unwrap();
+        strip.set_nonblocking(true).unwrap();
+        let open = || Wled::at(ID, http, strip.local_addr().unwrap(), Grid::new(2, None));
+        assert_eq!(open().err(), Some(Error::OtherModel));
+        let mut wled = open().unwrap();
+        assert_eq!(wled.release(), Err(Error::OtherModel));
+        assert_eq!(
+            strip.recv(&mut [0; 16]).unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        assert_eq!(server.join().unwrap(), ["GET /json/info"; 3]);
+    }
+
+    #[test]
     fn the_strip_gets_frames_and_then_its_own_effect_back() {
-        let (http, server) = fake::server(vec![(200, "{}".into()), (200, "{}".into())]);
+        let (http, server) = fake::server(vec![
+            (200, INFO.into()),
+            (200, INFO.into()),
+            (200, "{}".into()),
+        ]);
         let strip = UdpSocket::bind("127.0.0.1:0").unwrap();
         strip
             .set_read_timeout(Some(Duration::from_secs(5)))
             .unwrap();
         let grid = Grid::new(2, None);
-        let mut wled = Wled::at(http, strip.local_addr().unwrap(), grid).unwrap();
+        let mut wled = Wled::at(ID, http, strip.local_addr().unwrap(), grid).unwrap();
         let mut buffer = [0; 64];
         for number in [1, 2] {
             wled.send(&[Rgb(9, 8, 7), Rgb(0, 0, 0)]).unwrap();
@@ -253,7 +334,11 @@ mod tests {
         let requests = server.join().unwrap();
         assert_eq!(
             requests,
-            ["GET /json/info", r#"POST /json/state {"live":false}"#]
+            [
+                "GET /json/info",
+                "GET /json/info",
+                r#"POST /json/state {"live":false}"#
+            ]
         );
     }
 }

@@ -45,6 +45,12 @@ impl Worker {
 }
 
 impl Writer for Worker {
+    fn shutdown(&mut self) -> io::Result<()> {
+        match self {
+            Self::Helper(helper) => helper.shutdown(),
+            Self::Direct(direct) => direct.shutdown(),
+        }
+    }
     fn read(&mut self, buffer: &mut [u8], wait: Duration) -> io::Result<Got> {
         match self {
             Self::Helper(helper) => helper.read(buffer, wait),
@@ -189,6 +195,32 @@ impl Process {
 }
 
 impl Writer for Helper {
+    fn shutdown(&mut self) -> io::Result<()> {
+        let Some(process) = self.process.as_mut() else {
+            return Ok(());
+        };
+        // Po udzieleniu zgody pomocnik reaguje na EOF. Przed zgodą trzeba
+        // również odwołać pkexec, który może nadal czekać na użytkownika.
+        drop(process.input.take());
+        if self.lost.is_none() {
+            let _ = process.child.kill();
+        }
+        let until = Instant::now() + PATIENCE;
+        self.hear_out(until);
+        let Some(mut process) = self.process.take() else {
+            return Ok(());
+        };
+        if process.wait(until).is_some() {
+            return Ok(());
+        }
+        // Tylko w wątku przechwytującym. Nie oddajemy blokady urządzenia,
+        // dopóki system nie potwierdzi zakończenia procesu.
+        let _ = process.child.kill();
+        drop(process.output);
+        drop(process.errors);
+        process.child.wait()?;
+        Err(io::ErrorKind::TimedOut.into())
+    }
     fn read(&mut self, buffer: &mut [u8], wait: Duration) -> io::Result<Got> {
         let until = Instant::now() + wait;
         if self.process.is_none() {
@@ -273,20 +305,8 @@ fn reason(code: Option<i32>, message: &str, recording: bool) -> Finish {
 
 impl Drop for Helper {
     fn drop(&mut self) {
-        let Some(mut process) = self.process.take() else {
-            return;
-        };
-        drop(process.input.take());
-        // Przed zgodą to jeszcze nasz proces i zamknięcie go zamyka też okno
-        // z pytaniem. Po zgodzie system odmówi, ale wtedy wystarczyło
-        // zamknięte wejście.
-        let _ = process.child.kill();
-        if process.wait(Instant::now() + PATIENCE).is_none() {
-            // Nie powinno się zdarzyć. Okno nie może czekać, a ktoś musi
-            // odebrać kod zakończenia.
-            let _ = std::thread::Builder::new()
-                .name("usb-capture-end".into())
-                .spawn(move || process.child.wait());
+        if let Err(error) = self.shutdown() {
+            trace::error("usb-capture", &format!("helper: {error}"));
         }
     }
 }

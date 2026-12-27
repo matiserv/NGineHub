@@ -74,6 +74,15 @@ impl Setup {
         Ok(())
     }
 
+    /// Wysyłamy pełne 512 kanałów. Nawet rozłączne zakresy kanałów
+    /// kolidują, jeśli używają tego samego uniwersum na tym samym wyjściu.
+    pub fn overlaps(&self, other: &Self) -> bool {
+        let end = |s: &Self| usize::from(s.universe) + s.parts().len();
+        self.address == other.address
+            && usize::from(self.universe) < end(other)
+            && usize::from(other.universe) < end(self)
+    }
+
     /// Dwie lampy nie mogą nadawać na te same kanały, więc to one są kluczem.
     pub fn id(&self) -> String {
         let place = self
@@ -104,6 +113,8 @@ pub struct Sacn {
     port: u16,
     sequence: u8,
     slots: Vec<[u8; SLOTS as usize]>,
+    parts: Vec<usize>,
+    packet: Vec<u8>,
 }
 
 impl Sacn {
@@ -134,6 +145,8 @@ impl Sacn {
         }
         Ok(Self {
             slots: vec![[0; SLOTS as usize]; setup.parts().len()],
+            parts: setup.parts(),
+            packet: Vec::with_capacity(126 + usize::from(SLOTS)),
             setup: setup.clone(),
             sender,
             sockets,
@@ -143,12 +156,34 @@ impl Sacn {
     }
 
     fn transmit(&mut self, is_last: bool) -> Result<(), Error> {
+        let unicast = self.setup.address.is_some();
+        let port = self.port;
+        self.transmit_with(is_last, |socket, universe, packet| {
+            let sent = if unicast {
+                socket.send(packet)
+            } else {
+                socket.send_to(packet, (group(universe), port))
+            }?;
+            if sent == packet.len() {
+                Ok(())
+            } else {
+                Err(io::ErrorKind::WriteZero.into())
+            }
+        })
+    }
+
+    fn transmit_with(
+        &mut self,
+        is_last: bool,
+        mut send: impl FnMut(&UdpSocket, u16, &[u8]) -> io::Result<()>,
+    ) -> Result<(), Error> {
         // Każdy wszechświat ma własną numerację. Wszystkie rosną razem.
         self.sequence = self.sequence.wrapping_add(1);
-        let mut result = Err(Error::Unavailable);
+        let mut result = Ok(());
         for (n, slots) in self.slots.iter().enumerate() {
             let universe = self.setup.universe + n as u16;
-            let packet = packet(
+            packet(
+                &mut self.packet,
                 &Header {
                     sender: self.sender,
                     universe,
@@ -158,17 +193,12 @@ impl Sacn {
                 },
                 slots,
             );
+            let mut delivered = Err(Error::Unavailable);
             for socket in &self.sockets {
-                let sent = if self.setup.address.is_some() {
-                    net::stream(socket, &packet)
-                } else {
-                    socket
-                        .send_to(&packet, (group(universe), self.port))
-                        .map(drop)
-                };
-                // Wystarczy jedna karta, bo pozostałe bywają odłączone.
-                result = result.or(sent.map_err(failed));
+                // Próbujemy wszystkich interfejsów nawet po sukcesie.
+                delivered = delivered.or(send(socket, universe, &self.packet).map_err(failed));
             }
+            result = result.and(delivered);
         }
         result
     }
@@ -176,10 +206,9 @@ impl Sacn {
 
 impl Driver for Sacn {
     fn send(&mut self, zones: &[Rgb]) -> Result<(), Error> {
-        let leds = Grid::new(self.setup.leds, None).expand(zones);
-        let mut leds = leds.into_iter();
+        let mut leds = Grid::new(self.setup.leds, None).colors(zones);
         let mut first = usize::from(self.setup.channel) - 1;
-        for (slots, count) in self.slots.iter_mut().zip(self.setup.parts()) {
+        for (slots, count) in self.slots.iter_mut().zip(self.parts.iter().copied()) {
             for (place, led) in slots[first..]
                 .as_chunks_mut::<3>()
                 .0
@@ -212,10 +241,10 @@ fn group(universe: u16) -> Ipv4Addr {
     Ipv4Addr::new(239, 255, high, low)
 }
 
-fn packet(header: &Header, slots: &[u8; SLOTS as usize]) -> Vec<u8> {
+fn packet(packet: &mut Vec<u8>, header: &Header, slots: &[u8; SLOTS as usize]) {
     // Długość każdej warstwy liczy się od jej początku do końca pakietu.
     let length = |start: u16| (0x7000 | (126 + SLOTS - start)).to_be_bytes();
-    let mut packet = Vec::with_capacity(126 + slots.len());
+    packet.clear();
     packet.extend([0x00, 0x10, 0x00, 0x00]);
     packet.extend(b"ASC-E1.17\0\0\0");
     packet.extend(length(16));
@@ -234,7 +263,6 @@ fn packet(header: &Header, slots: &[u8; SLOTS as usize]) -> Vec<u8> {
     packet.extend((SLOTS + 1).to_be_bytes());
     packet.push(0);
     packet.extend(slots);
-    packet
 }
 
 /// Nowy numer nadawcy, zapisywany przy pierwszej lampie E1.31.
@@ -265,6 +293,24 @@ pub mod tests {
     }
 
     #[test]
+    fn full_universes_use_the_same_buffers_on_loopback() {
+        let setup = Setup {
+            leds: MOST_LEDS,
+            ..setup()
+        };
+        let receive = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        socket.connect(receive.local_addr().unwrap()).unwrap();
+        let mut output = Sacn::over(&setup, [0; 16], vec![socket], PORT).unwrap();
+        let zones = vec![Rgb(10, 11, 12); 512];
+        output.send(&zones).unwrap();
+        assert_eq!(
+            crate::memory::measure(|| output.send(&zones).unwrap()),
+            (0, 0)
+        );
+    }
+
+    #[test]
     fn a_full_packet_matches_the_standard() {
         let mut slots = [0; 512];
         slots[..3].copy_from_slice(&[7, 8, 9]);
@@ -275,7 +321,8 @@ pub mod tests {
             sequence: 5,
             is_last: false,
         };
-        let packet = packet(&header, &slots);
+        let mut packet = Vec::new();
+        super::packet(&mut packet, &header, &slots);
         assert_eq!(packet.len(), 638);
         let mut expected = vec![0x00, 0x10, 0x00, 0x00];
         expected.extend([
@@ -333,6 +380,34 @@ pub mod tests {
         assert_eq!(check(|s| s.priority = 201), Err(Wrong::Priority));
         let past_the_end = check(|s| (s.universe, s.leds) = (63_999, 171));
         assert_eq!(past_the_end, Err(Wrong::Universe));
+    }
+
+    #[test]
+    fn every_universe_needs_one_success_even_on_release() {
+        let setup = Setup {
+            leds: 200,
+            ..setup()
+        };
+        let sockets = (0..2)
+            .map(|_| UdpSocket::bind("127.0.0.1:0").unwrap())
+            .collect();
+        let mut output = Sacn::over(&setup, [0; 16], sockets, PORT).unwrap();
+        for last in [true, false] {
+            for missing in [1, 2, 0] {
+                let mut calls = 0;
+                let result = output.transmit_with(last, |_, universe, packet| {
+                    calls += 1;
+                    assert_eq!(packet[112] != 0, last);
+                    if universe == missing || calls % 2 == usize::from(universe % 2) {
+                        Err(io::ErrorKind::NotConnected.into())
+                    } else {
+                        Ok(())
+                    }
+                });
+                assert_eq!(calls, 4);
+                assert_eq!(result.is_ok(), missing == 0);
+            }
+        }
     }
 
     #[test]

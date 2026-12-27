@@ -223,10 +223,17 @@ impl Session<'_> {
     fn poll(&mut self) -> Result<Frame, Error> {
         self.port.pause(POLL);
         let report = self.port.feature(0, REPORT)?;
-        let body = report.get(1..).ok_or(Error::UnexpectedReply)?;
-        let mut frame = [0; size_of::<Frame>()];
-        let length = body.len().min(frame.len());
-        frame[..length].copy_from_slice(&body[..length]);
+        let Some((&0, body)) = report.split_first() else {
+            return Err(Error::UnexpectedReply);
+        };
+        let frame: Frame = body.try_into().map_err(|_| Error::UnexpectedReply)?;
+        let sum: u16 = frame[..CHECKSUM]
+            .iter()
+            .map(|value| u16::from(*value))
+            .sum();
+        if word(&frame, CHECKSUM) != sum {
+            return Err(Error::UnexpectedReply);
+        }
         Ok(frame)
     }
 
@@ -363,9 +370,22 @@ impl Session<'_> {
         Ok((consecutive && active <= count).then_some(Profiles { active, count }))
     }
 
-    fn stages(&mut self, profile: u8) -> Result<Option<Stages>, Error> {
+    fn stages(&mut self, profile: u8, body: &Body) -> Result<Option<Stages>, Error> {
         let reply = self.read(Field::Stages, profile, &[])?;
-        Ok(reply.as_ref().and_then(Stages::read))
+        let Some(reply) = reply else {
+            return Ok(None);
+        };
+        let stages = Stages::read(&reply).ok_or(Error::UnexpectedReply)?;
+        let valid = body.dpi.0..=body.dpi.1;
+        if stages
+            .dpi
+            .iter()
+            .flatten()
+            .any(|axis| !valid.contains(&u32::from(*axis)))
+        {
+            return Err(Error::UnexpectedReply);
+        }
+        Ok(Some(stages))
     }
 }
 
@@ -412,9 +432,9 @@ impl Stages {
         let input = |dpi: u16| mouse::dpi(dpi.into(), lowest..=highest, body.dpi_step);
         for (number, &[x, y]) in (1..).zip(&self.dpi) {
             settings = settings.with(Setting::DpiStage(number), input(x));
-            // Drugi suwak ma sens dopiero, gdy ktoś rozdzielił osie.
-            if x != y {
-                settings = settings.with(Setting::DpiStageVertical(number), input(y));
+            settings = settings.with(Setting::DpiStageVertical(number), input(y));
+            if x == y {
+                settings.linked_axes.push(number);
             }
         }
         settings
@@ -430,15 +450,14 @@ impl Stages {
                     self.axes(number as u8)?;
                     self.active = number as u8;
                 }
-                Setting::DpiStage(place) => {
-                    let [x, y] = self.axes(place)?;
-                    *x = number;
-                    // Bez drugiego suwaka obie osie mają tę samą czułość.
-                    if after.number(Setting::DpiStageVertical(place)).is_none() {
-                        *y = number;
+                Setting::DpiStage(place) | Setting::DpiStageVertical(place) => {
+                    let vertical = matches!(setting, Setting::DpiStageVertical(_));
+                    let axis = &mut self.axes(place)?[usize::from(vertical)];
+                    if before.number(setting) != Some(u32::from(*axis)) {
+                        return Err(Error::ChangedMeanwhile);
                     }
+                    *axis = number;
                 }
-                Setting::DpiStageVertical(place) => self.axes(place)?[1] = number,
                 _ => {}
             }
         }
@@ -540,7 +559,7 @@ impl Sonix {
         profile: u8,
         mut settings: Settings,
     ) -> Result<Settings, Error> {
-        if let Some(stages) = session.stages(profile)? {
+        if let Some(stages) = session.stages(profile, body)? {
             for number in 1..=stages.dpi.len() as u8 {
                 if let Some(reply) = session.read(Field::StageColour, profile, &[number])? {
                     let colour = Rgb(reply[DATA + 1], reply[DATA + 2], reply[DATA + 3]);
@@ -627,6 +646,7 @@ impl Family for Sonix {
         }
         let profile = session.active_profile()?;
         settings.profiles = session.profiles(profile)?;
+        settings.physical_profile = Some(profile.into());
         self.describe(&mut session, body, profile, settings)
     }
 
@@ -641,10 +661,7 @@ impl Family for Sonix {
             return Err(Error::OtherModel);
         }
         let profile = session.active_profile()?;
-        if before
-            .profiles
-            .is_some_and(|profiles| profiles.active != profile)
-        {
+        if before.physical_profile != Some(profile.into()) {
             return Err(Error::ChangedMeanwhile);
         }
         let changed = after.changed_from(before);
@@ -657,7 +674,9 @@ impl Family for Sonix {
         // Poziomy mysz przyjmuje tylko razem, w jednej tabeli. Czytamy ją przed
         // pierwszym zapisem, żeby odmowa nie zostawiła połowy zmian.
         let stages = if changed.iter().any(is_stage) {
-            let mut stages = session.stages(profile)?.ok_or(Error::UnexpectedReply)?;
+            let mut stages = session
+                .stages(profile, body)?
+                .ok_or(Error::UnexpectedReply)?;
             stages.change(before, after)?;
             Some(stages)
         } else {
@@ -703,9 +722,21 @@ impl Family for Sonix {
         Ok(())
     }
 
-    fn select_profile(&self, port: &mut dyn Port, number: u8) -> Result<(), Error> {
+    fn select_profile(
+        &self,
+        port: &mut dyn Port,
+        shown: &Settings,
+        number: u8,
+    ) -> Result<(), Error> {
         let mut session = self.session(port);
+        let body = session.body()?.ok_or(Error::OtherModel)?;
+        if self.is_shared() && shown.identity != body.identity() {
+            return Err(Error::OtherModel);
+        }
         let active = session.active_profile()?;
+        if shown.profiles.is_none_or(|p| p.active != active) {
+            return Err(Error::ChangedMeanwhile);
+        }
         let known = session
             .profiles(active)?
             .is_some_and(|profiles| (1..=profiles.count).contains(&number));

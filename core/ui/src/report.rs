@@ -4,7 +4,7 @@
 //! `gather` zbiera dane poza wątkiem okna, a `text` i `findings` tylko je czytają,
 //! dlatego testy sprawdzają cały plik na wymyślonym komputerze.
 
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::{Arc, OnceLock};
@@ -37,7 +37,8 @@ pub(crate) mod corpus;
 pub(crate) use devices::{Unit, address, public_name};
 pub(crate) use findings::findings;
 pub(crate) use gather::{Place, describe, gather, on_off};
-pub(crate) use live::{Outcome, Session, Stage, Trouble};
+pub(crate) use live::{Loss, Outcome, Session, Stage, Trouble};
+pub(crate) use recording::included;
 pub(crate) use recording::read as read_recording;
 pub(crate) use text::{Scope, render};
 
@@ -78,6 +79,9 @@ pub(crate) struct Answers {
     pub conversation: bool,
     /// Nagranie programu producenta i zmiany, które w nim zrobiono.
     pub recording: Option<Arc<Recording>>,
+    /// Klucz trzymamy wyłącznie w pamięci, nigdy w raporcie.
+    pub attached: Option<String>,
+    pub live: Option<Loss>,
     pub changes: String,
 }
 
@@ -91,6 +95,8 @@ impl Default for Answers {
             expected: String::new(),
             conversation: true,
             recording: None,
+            attached: None,
+            live: None,
             changes: String::new(),
         }
     }
@@ -98,6 +104,23 @@ impl Default for Answers {
 
 /// Strona, która zmienia się po powrocie, nie gubi wpisanych odpowiedzi.
 impl gpui::Global for Answers {}
+
+impl Answers {
+    pub fn detach(&mut self) {
+        self.recording = None;
+        self.attached = None;
+        self.live = None;
+        self.changes.clear();
+    }
+
+    pub fn can_export(&self, facts: &Facts) -> bool {
+        self.recording.as_ref().is_none_or(|recording| {
+            self.device.is_some()
+                && self.attached == self.device
+                && facts.chosen(self).and_then(Unit::model) == Some(recording.model)
+        })
+    }
+}
 
 /// Dziennik innego naszego programu.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -174,19 +197,59 @@ pub fn write_report(entries: &'static [Integration]) -> ExitCode {
 
 /// Zapisuje raport obok opisów awarii.
 pub(crate) fn save(facts: &Facts, answers: &Answers) -> io::Result<PathBuf> {
-    let folder = ngine_platform::data_dir()?.join("reports");
-    std::fs::create_dir_all(&folder)?;
-    let path = folder.join(text::file_name(trace::now()));
-    if let Err(error) = std::fs::write(&path, render(facts, answers, Scope::File).text()) {
-        // Pół raportu nikomu nie pomoże, a mogą w nim być dołączone pakiety.
-        let _ = std::fs::remove_file(&path);
-        return Err(error);
+    save_to(facts, answers, || {
+        Ok(ngine_platform::data_dir()?.join("reports"))
+    })
+}
+
+pub(crate) fn save_to(
+    facts: &Facts,
+    answers: &Answers,
+    folder: impl FnOnce() -> io::Result<PathBuf>,
+) -> io::Result<PathBuf> {
+    if !answers.can_export(facts) {
+        return Err(io::ErrorKind::InvalidInput.into());
     }
+    let folder = folder()?;
+    std::fs::create_dir_all(&folder)?;
+    let report = render(facts, answers, Scope::File);
+    let path = write_new(&folder, trace::now(), |file| {
+        file.write_all(report.text().as_bytes())
+    })?;
     // Zgoda była na ten jeden plik.
     if let Some(recording) = &answers.recording {
         recording.receipt.spend();
     }
     Ok(path)
+}
+
+fn write_new(
+    folder: &Path,
+    now: Moment,
+    write: impl FnOnce(&mut std::fs::File) -> io::Result<()>,
+) -> io::Result<PathBuf> {
+    let base = text::file_name(now);
+    let stem = base.trim_end_matches(".txt");
+    for index in 0u32.. {
+        let path = if index == 0 {
+            folder.join(&base)
+        } else {
+            folder.join(format!("{stem}-{index}.txt"))
+        };
+        let mut file = match std::fs::File::create_new(&path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+        };
+        let written = write(&mut file).and_then(|_| file.flush());
+        drop(file);
+        if let Err(error) = written {
+            let _ = std::fs::remove_file(&path);
+            return Err(error);
+        }
+        return Ok(path);
+    }
+    Err(io::ErrorKind::AlreadyExists.into())
 }
 
 /// Okno używa do tego GPUI, którego tu jeszcze nie ma.

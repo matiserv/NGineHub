@@ -150,7 +150,7 @@ impl Channel {
     /// `None`, gdy urządzenie nie ma kanału HID++.
     pub fn open(port: &Port) -> Option<Self> {
         let open = |path: &String| {
-            let handle = ngine_core::hid::open_path(path).ok()?;
+            let handle = ngine_core::hid::open_instance_path(path, port.instance()).ok()?;
             let page = handle.get_device_info().ok()?.usage_page();
             // Na tych stronach są kanały HID++. Reszta to zwykłe klawisze i osie.
             matches!(page, 0xff00 | 0xff43).then_some(handle)

@@ -22,7 +22,7 @@ fn name(facts: &Facts, key: &str) -> String {
 
 fn line(name: &str, stats: &Stats) -> String {
     let ms = |micros: u32| f64::from(micros) / 1000.;
-    format!(
+    let mut line = format!(
         "{name}: every {:.1}, shortest {:.1}, frames {}, rate {:.1}, skipped {}, replaced {}, \
          late {:.1}, latest {:.1}, average {:.1}, slowest {:.1}",
         ms(stats.interval),
@@ -35,13 +35,27 @@ fn line(name: &str, stats: &Stats) -> String {
         ms(stats.late_max),
         ms(stats.took),
         ms(stats.slowest),
-    )
+    );
+    if stats.posted > 0 || stats.repeated > 0 {
+        line.push_str(&format!(
+            ", queued {}, repeats {}",
+            stats.posted, stats.repeated
+        ));
+    }
+    if stats.inactive {
+        line.push_str(", inactive");
+    }
+    line
 }
 
 pub(super) fn section(facts: &Facts) -> Block {
     let mut block = Block::new("[pace]");
     for journal in &facts.journals {
-        for stats in journal.pace.iter().filter(|stats| stats.frames > 0) {
+        for stats in journal
+            .pace
+            .iter()
+            .filter(|stats| stats.frames > 0 || stats.posted > 0)
+        {
             let name = name(facts, &stats.device);
             block.push(line(&format!("{} {name}", journal.program), stats));
         }

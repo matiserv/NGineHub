@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 use super::Op;
 use crate::privacy::MASK;
 
-/// Krótsze słowo mogłoby być częścią zwykłego tekstu.
+/// Minimalna długość dla wyszukiwania wewnątrz surowych danych binarnych.
 const LEAST: usize = 4;
 
 struct Names {
@@ -28,7 +28,7 @@ fn found_names() -> &'static Names {
     NAMES.get_or_init(|| {
         let read = |keys: [&str; 2]| {
             let mut found = keys.iter().filter_map(|key| std::env::var(key).ok());
-            found.find(|name| name.len() >= LEAST)
+            found.find(|name| !name.trim().is_empty())
         };
         Names {
             user: read(["USERNAME", "USER"]),
@@ -55,7 +55,12 @@ fn clean(text: &str, user: Option<&str>, computer: Option<&str>) -> String {
         text = replace_word(&text, user, "~");
     }
     if let Some(computer) = computer {
-        text = replace_word(&text, computer, "PC");
+        let alias = if computer.eq_ignore_ascii_case("PC") {
+            "~"
+        } else {
+            "PC"
+        };
+        text = replace_word(&text, computer, alias);
     }
     text
 }
@@ -107,16 +112,47 @@ fn after_model(text: &str) -> String {
     result + &text[at..]
 }
 
-fn replace_word(text: &str, word: &str, with: &str) -> String {
+pub(crate) fn replace_word(text: &str, word: &str, with: &str) -> String {
     let mut result = String::new();
     let mut at = 0;
-    while let Some(found) = position(text, word, at) {
-        let end = found + word.len();
+    let folded = word.to_lowercase();
+    if folded.is_empty() {
+        return text.into();
+    }
+    let chars = word.chars().count();
+    for (found, first) in text.char_indices() {
+        if found < at || !folded.starts_with(first.to_lowercase().next().unwrap_or(first)) {
+            continue;
+        }
         let inside = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
-        let whole =
-            !inside(text[..found].chars().next_back()) && !inside(text[end..].chars().next());
+        if inside(text[..found].chars().next_back()) {
+            continue;
+        }
+        let candidate = &text[found..];
+        let length = candidate
+            .char_indices()
+            .nth(chars)
+            .map_or(candidate.len(), |(n, _)| n);
+        let end = found + length;
+        if inside(text[end..].chars().next()) || candidate[..length].to_lowercase() != folded {
+            continue;
+        }
+        // Znany tekst może być również połową VID:PID lub identyfikatora kolekcji.
+        let pair = |s: &str| s.len() == 4 && s.bytes().all(|b| b.is_ascii_hexdigit());
+        if pair(word)
+            && (text[end..]
+                .strip_prefix(':')
+                .and_then(|s| s.get(..4))
+                .is_some_and(pair)
+                || text[..found]
+                    .strip_suffix(':')
+                    .and_then(|s| s.get(s.len().checked_sub(4)?..))
+                    .is_some_and(pair))
+        {
+            continue;
+        }
         result += &text[at..found];
-        result += if whole { with } else { &text[found..end] };
+        result += with;
         at = end;
     }
     result + &text[at..]
@@ -249,6 +285,15 @@ impl Op {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn short_names_are_matched_only_as_whole_words() {
+        assert_eq!(
+            clean("JAN on pcx, Janek", Some("Jan"), Some("PCX")),
+            "~ on PC, Janek"
+        );
+        assert_eq!(clean("ŁÓDŹ on pc", Some("Łódź"), Some("PC")), "~ on ~");
+    }
 
     #[test]
     fn people_and_unit_numbers_are_removed_from_text() {

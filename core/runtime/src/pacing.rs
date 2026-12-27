@@ -36,6 +36,8 @@ pub struct Pace {
     /// Poprzednia klatka była częścią animacji, więc `next` to jej ciąg dalszy.
     moving: bool,
     sent: Option<Instant>,
+    shortest: Duration,
+    previous_drops: u64,
     gauge: Arc<Mutex<Gauge>>,
 }
 
@@ -43,13 +45,27 @@ impl Pace {
     /// `device` to klucz z `lights::key`. Ponownie otwarte urządzenie dopisuje
     /// się do tych samych pomiarów.
     pub fn new(device: &str) -> Self {
-        let gauge = lock(&GAUGES).entry(device.to_owned()).or_default().clone();
+        let mut gauges = lock(&GAUGES);
+        let expired = |gauge: &&Arc<Mutex<Gauge>>| {
+            Arc::strong_count(gauge) == 1
+                && lock(gauge)
+                    .closed
+                    .is_some_and(|at| at.elapsed() >= RETENTION)
+        };
+        let gauge = if let Some(gauge) = gauges.get(device).filter(|g| !expired(g)) {
+            gauge.clone()
+        } else {
+            prune(&mut gauges);
+            gauges.entry(device.to_owned()).or_default().clone()
+        };
         Self {
             interval: RELAXED,
             cost: Duration::ZERO,
             next: None,
             moving: false,
             sent: None,
+            shortest: FASTEST,
+            previous_drops: 0,
             gauge,
         }
     }
@@ -57,7 +73,8 @@ impl Pace {
     /// `interval` to przerwa wybrana dla urządzenia, a `shortest` najkrótsza,
     /// jaką znosi. Zmiana działa od następnego terminu.
     pub fn tune(&mut self, interval: Duration, shortest: Duration) {
-        self.interval = interval.max(shortest).max(FASTEST);
+        self.shortest = shortest.max(FASTEST);
+        self.interval = interval.max(self.shortest);
         let mut gauge = lock(&self.gauge);
         (gauge.interval, gauge.shortest) = (self.interval, shortest.max(FASTEST));
     }
@@ -72,21 +89,37 @@ impl Pace {
         self.next.is_none_or(|at| at <= now)
     }
 
-    /// Klatka, która naprawdę wyszła. Ta sama druga raz nie idzie.
+    /// Przyjęcie do kolejki utrzymuje tempo efektu, ale nie jest transmisją.
+    pub fn posted(&mut self, start: Instant) {
+        lock(&self.gauge).posted += 1;
+        self.sent = Some(start);
+    }
+
+    /// Zakończone powodzeniem wywołanie sterownika, także po drugiej stronie kolejki.
     pub fn sent(&mut self, start: Instant, end: Instant) {
-        lock(&self.gauge).sent(start, end - start, self.sent);
+        lock(&self.gauge).sent(start, end - start);
+        self.sent = Some(start);
+    }
+
+    pub fn repeated(&mut self, start: Instant, end: Instant) {
+        let mut gauge = lock(&self.gauge);
+        gauge.sent(start, end - start);
+        gauge.repeated += 1;
         self.sent = Some(start);
     }
 
     /// Klatki zastąpione nowszą, zanim zdążyły wyjść, od otwarcia urządzenia.
     pub fn dropped(&mut self, total: u64) {
-        lock(&self.gauge).dropped = total;
+        let delta = total.checked_sub(self.previous_drops).unwrap_or(total);
+        lock(&self.gauge).dropped += delta;
+        self.previous_drops = total;
     }
 
     /// Zapomina terminy i pomiary sprzed uśpienia komputera. Następna klatka
     /// może iść od razu.
     pub fn restart(&mut self) {
         (self.next, self.sent) = (None, None);
+        lock(&self.gauge).previous = None;
         (self.cost, self.moving) = (Duration::ZERO, false);
     }
 
@@ -104,7 +137,12 @@ impl Pace {
         // Spóźniona albo długo wysyłana klatka przesuwa następną. Sprzęt nigdy
         // nie dostaje dwóch jedna za drugą.
         let ready = (end + interval / 4).max(start + interval * 7 / 8);
-        let next = (since + interval).max(ready);
+        // Tylko cel wolno nadrobić. Granica sprzętowa liczy się od chwili
+        // przekazania konkretnej klatki, również przy kilku wyjściach w partii.
+        let mut next = (since + interval).max(ready);
+        if let Some(at) = self.sent {
+            next = next.max(at + self.shortest);
+        }
         if moving && work < STILL {
             let missed = (next - since).as_nanos() / interval.as_nanos() - 1;
             lock(&self.gauge).skipped += missed as u64;
@@ -132,6 +170,10 @@ struct Gauge {
     interval: Duration,
     shortest: Duration,
     frames: u64,
+    posted: u64,
+    repeated: u64,
+    previous: Option<Instant>,
+    closed: Option<Instant>,
     /// Czas, w którym klatki szły jedna za drugą, i liczba tych przerw.
     span: Duration,
     gaps: u64,
@@ -145,7 +187,8 @@ struct Gauge {
 }
 
 impl Gauge {
-    fn sent(&mut self, start: Instant, took: Duration, previous: Option<Instant>) {
+    fn sent(&mut self, start: Instant, took: Duration) {
+        let previous = self.previous.replace(start);
         let took = took.min(STILL);
         self.frames += 1;
         self.took += took;
@@ -178,6 +221,9 @@ impl Gauge {
             interval: micros(self.interval),
             shortest: micros(self.shortest),
             frames: self.frames,
+            posted: self.posted,
+            repeated: self.repeated,
+            inactive: false,
             rate: (!self.span.is_zero()).then(|| self.gaps as f64 / self.span.as_secs_f64()),
             skipped: self.skipped,
             dropped: self.dropped,
@@ -195,7 +241,40 @@ fn micros(time: Duration) -> u32 {
 
 static GAUGES: Mutex<BTreeMap<String, Arc<Mutex<Gauge>>>> = Mutex::new(BTreeMap::new());
 
-/// Pomiary jednego urządzenia od startu procesu. Czasy w mikrosekundach.
+impl Drop for Pace {
+    fn drop(&mut self) {
+        // Tylko nieaktywny licznik korzysta z tej daty. Ustawiaj także przy
+        // równoczesnym zamykaniu dwóch użytkowników tego samego urządzenia.
+        lock(&self.gauge).closed = Some(Instant::now());
+    }
+}
+
+const HISTORY: usize = 64;
+const RETENTION: Duration = Duration::from_secs(300);
+
+/// Wywoływane przy rejestracji i odczycie, nigdy podczas wysyłania klatki.
+fn prune(gauges: &mut BTreeMap<String, Arc<Mutex<Gauge>>>) {
+    let mut inactive = Vec::new();
+    gauges.retain(|key, gauge| {
+        if Arc::strong_count(gauge) == 1 {
+            let at = lock(gauge).closed.unwrap_or_else(Instant::now);
+            if at.elapsed() >= RETENTION {
+                return false;
+            }
+            inactive.push((at, key.clone()));
+        }
+        true
+    });
+    if inactive.len() > HISTORY {
+        inactive.sort_unstable();
+        let excess = inactive.len() - HISTORY;
+        for (_, key) in inactive.into_iter().take(excess) {
+            gauges.remove(&key);
+        }
+    }
+}
+
+/// Pomiary urządzenia w okresie przechowywania. Czasy w mikrosekundach.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Stats {
     /// Klucz z `lights::key`. Zawiera numer egzemplarza, a w lampach WLED adres
@@ -205,6 +284,14 @@ pub struct Stats {
     pub interval: u32,
     pub shortest: u32,
     pub frames: u64,
+    /// Przyjęcia do kolejki, bez utożsamiania ich z wysłaniem klatki.
+    #[serde(default)]
+    pub posted: u64,
+    /// Powtórki są częścią frames.
+    #[serde(default)]
+    pub repeated: u64,
+    #[serde(default)]
+    pub inactive: bool,
     /// Klatki na sekundę w czasie animacji.
     pub rate: Option<f64>,
     /// Terminy, które przepadły, bo poprzednia klatka trwała za długo. Postój
@@ -225,9 +312,16 @@ impl Eq for Stats {}
 
 /// Rytm wszystkich urządzeń, którym świeci ten proces.
 pub fn stats() -> Vec<Stats> {
-    let gauges = lock(&GAUGES);
-    let gauges = gauges.iter();
-    gauges.map(|(key, gauge)| lock(gauge).stats(key)).collect()
+    let mut gauges = lock(&GAUGES);
+    prune(&mut gauges);
+    gauges
+        .iter()
+        .map(|(key, gauge)| {
+            let mut stats = lock(gauge).stats(key);
+            stats.inactive = Arc::strong_count(gauge) == 1;
+            stats
+        })
+        .collect()
 }
 
 struct Bell {
@@ -585,6 +679,65 @@ mod tests {
             pace.finish(now, now, false);
             assert_eq!(pace.next(), Some(now + expected));
         }
+    }
+
+    #[test]
+    fn a_late_frame_never_shortens_the_hardware_interval_even_in_a_batch() {
+        for ms in [25, 40, 60] {
+            let period = ms * MS;
+            let mut pace = Pace::new(&format!("test/min/{ms}"));
+            pace.tune(period, period);
+            let start = Instant::now();
+            pace.sent(start, start + MS);
+            pace.finish(start, start + MS, true);
+            let late = start + period + 5 * MS;
+            pace.sent(late + 3 * MS, late + 4 * MS);
+            pace.finish(late, late + 4 * MS, true);
+            assert!(pace.next().unwrap() >= late + 3 * MS + period);
+        }
+    }
+
+    #[test]
+    fn queue_and_transport_share_counts_across_reopens_without_counting_posts_as_sends() {
+        let key = "test/shared/queued";
+        let mut tx = Pace::new(key);
+        let start = Instant::now();
+        {
+            let mut queue = Pace::new(key);
+            queue.posted(start);
+            queue.dropped(3);
+            queue.dropped(4);
+            assert_eq!(lock(&tx.gauge).frames, 0);
+        }
+        let mut queue = Pace::new(key);
+        queue.dropped(2);
+        tx.sent(start, start + MS);
+        tx.repeated(start + 40 * MS, start + 41 * MS);
+        let value = lock(&tx.gauge).stats(key);
+        assert_eq!(
+            (value.posted, value.frames, value.repeated, value.dropped),
+            (1, 2, 1, 6)
+        );
+        assert_eq!(value.rate, Some(25.0));
+    }
+
+    #[test]
+    fn gone_devices_do_not_evict_active_gauges_or_fill_the_registry() {
+        let mut gauges = BTreeMap::new();
+        let active = Arc::new(Mutex::new(Gauge::default()));
+        gauges.insert("active".to_string(), active.clone());
+        for i in 0..1000 {
+            gauges.insert(i.to_string(), Arc::new(Mutex::new(Gauge::default())));
+        }
+        prune(&mut gauges);
+        assert_eq!(gauges.len(), HISTORY + 1);
+        assert!(Arc::ptr_eq(&active, &gauges["active"]));
+        drop(active);
+        for gauge in gauges.values() {
+            lock(gauge).closed = Some(Instant::now() - RETENTION);
+        }
+        prune(&mut gauges);
+        assert!(gauges.is_empty());
     }
 
     /// Budzik tego systemu i zapasowy, którego używa też Linux.

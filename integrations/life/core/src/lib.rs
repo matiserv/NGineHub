@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use config::Config;
 use gadget::{Gadget, GadgetSettings, Light};
-use onboard::Stored;
+use onboard::{ProfileTarget, Stored};
 use report::Report;
 
 pub const VENDOR: u16 = 0x046d;
@@ -202,9 +202,9 @@ pub struct Reading {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum OnboardOrder {
     /// Zapisuje profil o tym numerze na stałe.
-    Save(u8, Box<Stored>),
+    Save(ProfileTarget, Box<Stored>),
     /// Przełącza urządzenie na zapisany profil.
-    Use(u8),
+    Use(ProfileTarget),
     /// Przywraca pamięć sprzed pierwszego zapisu.
     Restore,
     /// Zapisuje na stałe efekt świateł w urządzeniu bez profili.

@@ -12,9 +12,11 @@ use interprocess::local_socket::{
 use serde::{Serialize, de::DeserializeOwned};
 
 mod access;
+mod deadline;
+pub(crate) use deadline::request_until;
 
 /// Dłuższy wiersz to nie nasza wiadomość.
-const MAX_LINE: usize = 4 << 20;
+pub(crate) const MAX_LINE: usize = 4 << 20;
 
 pub struct Sender(Arc<Stream>);
 pub struct Receiver(BufReader<Reader>);
@@ -69,10 +71,32 @@ impl Sender {
     }
 
     pub fn send<T: Serialize>(&mut self, message: &T) -> io::Result<()> {
-        let mut line = serde_json::to_vec(message)?;
-        line.push(b'\n');
+        let line = encode(message)?;
         (&*self.0).write_all(&line)
     }
+}
+
+/// Ten sam limit po obu stronach, liczony po kodowaniu i ucieczkach JSON.
+/// Nie zapisujemy nawet prefiksu, jeśli wiadomość się nie mieści.
+pub(crate) fn encode<T: Serialize>(message: &T) -> io::Result<Vec<u8>> {
+    struct Line(Vec<u8>);
+    impl Write for Line {
+        fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+            if data.len() > MAX_LINE - self.0.len() {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            self.0.extend_from_slice(data);
+            Ok(data.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut line = Line(Vec::new());
+    serde_json::to_writer(&mut line, message)?;
+    line.0.push(b'\n');
+    Ok(line.0)
 }
 
 impl Receiver {

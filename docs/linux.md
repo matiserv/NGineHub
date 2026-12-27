@@ -1,6 +1,6 @@
 # NGineHub on Linux
 
-NGineHub 0.4.0 has experimental x86_64 builds for Debian 13, Fedora and Arch Linux. Download the archive for your distribution or [build from source](#build-and-run). The main window, device panels, desk editor and RGB effects use the same Rust and GPUI code as the Windows app. Device support on Linux still needs tests with physical hardware. The compatibility ratings in [checked.md](../checked.md) do not establish Linux support.
+NGineHub 0.4.1 has experimental x86_64 builds for Debian 13, Fedora and Arch Linux. Download the archive for your distribution or [build from source](#build-and-run). The main window, device panels, desk editor and RGB effects use the same Rust and GPUI code as the Windows app. Device support on Linux still needs tests with physical hardware. The compatibility ratings in [checked.md](../checked.md) do not establish Linux support.
 
 ![Shared RGB editor with a simulated desk on Debian 13 under X11](images/linux-rgb.png)
 
@@ -39,11 +39,11 @@ Compare the printed digest with the line for this exact archive in `SHA256SUMS.t
 
 ### Launch the app
 
-In the same terminal, extract the archive and start the app as your regular desktop user. The example uses version 0.4.0.
+In the same terminal, extract the archive and start the app as your regular desktop user. The example uses version 0.4.1.
 
 ```sh
 tar -xzf "$archive"
-cd "NGineHub-0.4.0-linux-$distro-x64"
+cd "NGineHub-0.4.1-linux-$distro-x64"
 ./nginehub
 ```
 
@@ -65,6 +65,7 @@ Use an up-to-date system. On Arch, complete a normal full system upgrade before 
 
 ```sh
 sudo bash scripts/linux-deps.sh --install
+python3 -I -c 'import tomllib'  # Python 3.11+ for the build scripts
 rustup toolchain install 1.100.0 --profile minimal
 cargo +1.100.0 build --locked -p nginehub
 python3 -IB scripts/openrgb.py linux target/debug
@@ -176,7 +177,7 @@ From a source checkout, build the helper with `cargo build --release --locked -p
 | Helper not installed | NGineHub shows the installation command |
 | Helper or a directory above it can be changed by someone else | NGineHub refuses to run it and shows the installation command |
 | No `pkexec` | NGineHub shows the command from [Without polkit](#without-polkit) |
-| No window that could ask for the password | NGineHub shows `pkttyagent --process PID`. Run it in a terminal, leave it open and record again. The question appears in that terminal |
+| No window that could ask for the password | If `pkttyagent` is installed, use the command shown in the wizard and keep the terminal open while recording. Otherwise use a desktop polkit authentication agent or import an existing recording. |
 | The kernel was updated and its old modules are gone | Restart the computer |
 | Kernel without usbmon, container, Flatpak, WSL without USB | Recording is unavailable. You can still import a recording made elsewhere |
 

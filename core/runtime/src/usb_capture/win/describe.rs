@@ -276,6 +276,17 @@ fn configuration(place: &Place) -> Vec<u8> {
         data.extend([9, 4, one.number, 0, own.len() as u8]);
         data.extend(class);
         data.push(0);
+        if one.class == 3
+            && let Some((_, bytes)) = place
+                .details
+                .report_descriptors
+                .iter()
+                .find(|(id, _)| *id == one.number)
+            && let Ok(length) = u16::try_from(bytes.len())
+        {
+            data.extend([9, 0x21, 0x11, 1, 0, 1, 0x22]);
+            data.extend(length.to_le_bytes());
+        }
         data.extend(own.into_iter().flatten());
     }
     let length = data.len() as u16;

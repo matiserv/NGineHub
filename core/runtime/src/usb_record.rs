@@ -163,7 +163,7 @@ pub struct Unit {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Recording {
     pub model: (u16, u16),
-    /// `usbpcap` albo `usbmon`.
+    /// `usbpcap`, `usbmon` lub `mixed` przy obu źródłach w jednym pliku.
     pub tool: &'static str,
     pub length: Moment,
     /// Zwykle jeden. Takich samych urządzeń nigdy nie łączymy.
@@ -247,7 +247,12 @@ pub fn read(source: impl Read, wanted: &Wanted) -> Result<Capture, Problem> {
     let mut filter = filter::Filter::new(wanted);
     let mut tool = "";
     while let Some(frame) = frames.next() {
-        tool = frame.tool.name();
+        let current = frame.tool.name();
+        tool = if tool.is_empty() || tool == current {
+            current
+        } else {
+            "mixed"
+        };
         filter.push(&frame);
         if filter.is_full {
             break;
