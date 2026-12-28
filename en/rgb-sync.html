@@ -77,19 +77,21 @@
   <article class="wrap guide">
     <div class="eyebrow">Guide</div>
     <h1>How do I sync RGB across different brands?</h1>
-    <p class="lead">Start with two devices whose LEDs NGineHub can control. The wave follows their positions on the map, so even the gap between your mouse and keyboard matters.</p>
+    <p class="lead">On Windows, try a wave triggered by the W key. On Linux, arrange the devices the same way and choose an effect that runs without key presses, such as Rainbow.</p>
     <h2>Check LED control</h2>
     <p>Find both models in the <a href="devices.html">device list</a>. In NGineHub, open the <b>Dashboard</b> and select <b>Requirements</b> on the device card. Check that the LED controller is available. Some models use OpenRGB, which ships with NGineHub. Close other apps that send colors to these devices.</p>
     <h2>Map your desk</h2>
     <ol>
       <li>Open <b>RGB Studio</b> and go to the <b>2D layout</b> tab. Use <b>+</b> to add the keyboard and mouse.</li>
       <li>Drag the devices to match your desk. If you play left-handed, place the mouse to the left of the keyboard.</li>
-      <li>Click <b>Preview wave</b> to see a wave starting at W. Then click <b>Save</b>.</li>
+      <li>Click <b>Preview wave</b> to see a wave starting at W. RGB Studio saves your changes automatically after a short pause.</li>
     </ol>
-    <img src="../assets/img/layout-en.png" width="1440" height="930" decoding="async" fetchpriority="low" alt="Desk layout with two mice, a keyboard and a PC" loading="lazy">
+    <img src="../assets/img/layout-en.png" width="1440" height="930" decoding="async" fetchpriority="low" alt="2D layout showing an Apex 7 TKL between two Rival 5 mice, an Arctis headset, a B550 motherboard and an RTX 3060 Ti graphics card" loading="lazy">
     <h2>Direct the wave toward your mouse</h2>
     <p>Go to the <b>Effects</b> tab and select <b>Click ripple</b> under <b>On keypress</b>. Try the animation with <b>Test W</b>. In <b>Effect on the 2D map</b>, select <b>Set a path</b> and drag the <b>Target</b> point onto your mouse.</p>
-    <p>Click <b>Enable shared RGB</b> and press W on the keyboard. If the light misses the mouse, widen the path and click <b>Apply</b>. Make sure both devices are visible on the saved map.</p>
+    <p>Click <b>Enable shared RGB</b> and press W on the keyboard. If the light misses the mouse, widen the path and check that both devices are visible on the map. With sync on, your devices reflect changes immediately. Choose <b>Disable shared RGB</b> to return to preview mode.</p>
+    <h2>Give a group its own effect</h2>
+    <p>In <b>Profiles &amp; groups</b>, select <b>New group</b>. Name it, add devices and assign the group to the current profile. Choose <b>Edit effect</b>. If a device belongs to several groups, the first one with a custom effect controls it. To restore the profile setting, return to that group and select <b>Use profile effect</b>.</p>
     <div class="actions"><a href="index.html#pobierz" class="button primary"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="bevel"><path d="M12 3v12M7 10l5 5 5-5M4 16v4h16v-4"/></svg> Download NGineHub</a>
     <a href="index.html#poradniki" class="more">More guides <svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="bevel"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a></div>
   </article>

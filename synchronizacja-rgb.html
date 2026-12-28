@@ -77,19 +77,21 @@
   <article class="wrap guide">
     <div class="eyebrow">Poradnik</div>
     <h1>Jak zsynchronizować RGB różnych marek?</h1>
-    <p class="lead">Zacznij od dwóch urządzeń z obsługiwanymi diodami. NGineHub wylicza przebieg fali na podstawie ich położenia na mapie, więc nawet odległość między klawiaturą a myszą ma znaczenie.</p>
+    <p class="lead">Na Windows sprawdzisz, jak fala światła reaguje na klawisz W. Na Linuksie ułóż urządzenia w ten sam sposób i wybierz efekt niezależny od klawiszy, na przykład tęczę.</p>
     <h2>Sprawdź, czy możesz sterować diodami</h2>
     <p>Znajdź swoje modele w <a href="sprzet.html">katalogu sprzętu</a>. W programie otwórz <b>Dashboard</b> i przy urządzeniu wybierz <b>Wymagania</b>. Sprawdź, czy kontroler LED jest dostępny. Część modeli korzysta z OpenRGB, które jest w paczce NGineHub. Zamknij inne aplikacje wysyłające kolory do tych samych urządzeń.</p>
     <h2>Odwzoruj biurko na mapie 2D</h2>
     <ol>
       <li>Otwórz <b>Studio RGB</b> i przejdź do zakładki <b>Układ 2D</b>. Dodaj klawiaturę i mysz przyciskiem <b>+</b>.</li>
       <li>Przeciągnij je na właściwe miejsca. Jeśli grasz lewą ręką, umieść mysz po lewej stronie klawiatury.</li>
-      <li>Kliknij <b>Podgląd fali</b>, żeby zobaczyć falę od klawisza W. Potem kliknij <b>Zapisz</b>.</li>
+      <li>Kliknij <b>Podgląd fali</b>, żeby zobaczyć falę od klawisza W. Po krótkiej przerwie Studio samo zapisze zmiany.</li>
     </ol>
-    <img src="assets/img/layout-pl.png" width="1440" height="930" decoding="async" fetchpriority="low" alt="Mapa stanowiska z dwiema myszami, klawiaturą i komputerem" loading="lazy">
+    <img src="assets/img/layout-pl.png" width="1440" height="930" decoding="async" fetchpriority="low" alt="Mapa 2D z klawiaturą Apex 7 TKL między dwiema myszami Rival 5, słuchawkami Arctis, płytą główną B550 i kartą RTX 3060 Ti" loading="lazy">
     <h2>Skieruj falę od klawiatury do myszy</h2>
     <p>Przejdź do zakładki <b>Efekty</b>. W kategorii <b>Po naciśnięciu</b> wybierz <b>Fala od kliknięcia</b> i sprawdź animację przyciskiem <b>Test W</b>. W karcie <b>Efekt na mapie 2D</b> zaznacz <b>Wyznacz trasę</b>. Przeciągnij punkt <b>Cel</b> na mysz.</p>
-    <p>Kliknij <b>Włącz wspólne RGB</b> i naciśnij W na klawiaturze. Jeżeli światło omija mysz, poszerz trasę i kliknij <b>Zastosuj</b>. Sprawdź też, czy oba urządzenia są widoczne na zapisanej mapie.</p>
+    <p>Kliknij <b>Włącz wspólne RGB</b> i naciśnij W na klawiaturze. Jeżeli światło omija mysz, poszerz trasę i sprawdź, czy oba urządzenia są widoczne na mapie. Przy włączonej synchronizacji zmiany od razu trafiają na sprzęt. Aby wrócić do samego podglądu, wybierz <b>Wyłącz wspólne RGB</b>.</p>
+    <h2>Ustaw własny efekt dla grupy</h2>
+    <p>W zakładce <b>Profile i grupy</b> wybierz <b>Nowa grupa</b>. Nadaj jej nazwę, dodaj urządzenia i przypisz grupę do bieżącego profilu. Wybierz <b>Edytuj efekt</b>. Jeśli urządzenie należy do kilku grup, steruje nim pierwsza z własnym efektem. Aby ponownie korzystać z ustawień profilu, wróć do grupy i kliknij <b>Użyj efektu profilu</b>.</p>
     <div class="actions"><a href="index.html?lang=pl#pobierz" class="button primary"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="bevel"><path d="M12 3v12M7 10l5 5 5-5M4 16v4h16v-4"/></svg> Pobierz NGineHub</a>
     <a href="index.html?lang=pl#poradniki" class="more">Pozostałe poradniki <svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="bevel"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a></div>
   </article>
