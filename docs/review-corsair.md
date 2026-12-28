@@ -2,7 +2,7 @@
 
 CorsNGine communicates with Corsair peripherals without iCUE. This page covers classic Bragi, NXP and Void. See [additional peripherals](corsair-coverage.md), [Lighting Node and case controllers](corsair-nodes.md) and [iCUE LINK](corsair-link.md) for the other protocols. The driver selects the vendor collection for this instance using its HID usage or interface and checks report lengths provided by Windows.
 
-Tests check the documented protocol bytes on simulated devices. The original K55 RGB also passed a five-second hardware test with static red, green and blue zones and restoration of the previous effect. That was a short lighting check only, so the [catalogue](../checked.md#corsair) still lists it as expected to work.
+Tests check the documented protocol bytes on simulated devices. The [USB evidence for 19 models](usb-corsair.md) lists the individual operations checked against public captures and HID logs. The original K55 RGB also passed a five-second hardware test with static red, green and blue zones and restoration of the previous effect. That was a short lighting check only, so the [catalogue](../checked.md#corsair) still lists it as expected to work.
 
 ## Available settings
 
@@ -17,7 +17,8 @@ Tests check the documented protocol bytes on simulated devices. The original K55
 | VIRTUOSO, VIRTUOSO SE and XT, HS80, HS55 Wireless | Bragi | battery, brightness, sleep | no |
 | HS80 MAX, VOID Wireless V2, VIRTUOSO MAX | Bragi | as above and microphone monitoring, and muting in MAX | no |
 | VOID, VOID PRO, VOID ELITE, HS70 | Void | microphone monitoring, battery | no |
-| IRONCLAW RGB, GLAIVE, HARPOON RGB PRO, M65 PRO, M65 ELITE, NIGHTSWORD | NXP | DPI levels and their colors, lift-off distance, angle snapping, polling rate | yes, but without DPI, sniper, and profile buttons |
+| IRONCLAW RGB wired (`1B5D`), NIGHTSWORD RGB (`1B5C`) | NXP live profile | temporary DPI levels and colors, lift-off height when reported, angle snapping, read-only polling rate | yes, but without DPI, sniper, and profile buttons |
+| GLAIVE, HARPOON RGB PRO, M65 PRO, M65 ELITE | NXP | DPI levels and their colors, lift-off distance, angle snapping, polling rate | yes, but without DPI, sniper, and profile buttons |
 | SCIMITAR RGB, PRO and ELITE | NXP | as above | no |
 | HARPOON RGB, M65 RGB, SABRE RGB, KATAR | NXP | polling rate, as the sensor range is not provided | no |
 | K65 LUX, K65 RAPIDFIRE, K70 LUX RGB, STRAFE RGB | NXP | polling rate | yes |
@@ -29,8 +30,9 @@ The full list with USB IDs is in the [catalog](../integrations/corsair/src/catal
 
 ## Onboard memory
 
-- NXP mice save DPI levels, colors, lift-off distance, and angle snapping in their memory. The panel reads them and checks after saving.
-- Bragi mice keep DPI levels in a profile file whose format no one has described. The app only changes the **current** sensitivity and warns that the mouse may not remember it.
+- The [NIGHTSWORD RGB and wired IRONCLAW RGB](usb-corsair.md#changes-to-nxp-settings) use a live sensor profile. Treat changes as temporary. The driver checks the device identity before writing and reads back the result. It skips uninitialized levels and limits the wired IRONCLAW to three regular stages. The sniper slot stays reserved. Polling rate is read-only because changing it can reconnect the mouse and discard live settings.
+- Other classic NXP mice with sensor controls save DPI levels, colors, lift-off distance and angle snapping in device memory. The panel reads them and checks after saving.
+- For Bragi mice, including IRONCLAW RGB Wireless (`1B4C`) connected over USB, the app only changes the **current** sensitivity and warns that the mouse may not remember it.
 - Void and HS70 monitoring cannot be read. The app remembers the last value until closing.
 - The app does not have a command to save files in memory, start an update mode, reset the device, or change pairing. Tests monitor this list of allowed commands.
 

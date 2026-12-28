@@ -1,0 +1,118 @@
+catalogue,model,catalogue_ids,offline_source,ids_checked,test_notes
+ASUS,ROG Chakram X,0B05:1A18 0B05:1A1A,HID log,0B05:1A1A,usb-logitech-steel-asus.md
+AimNGine (multi-brand mice),Glorious Model D,258A:0033,No replay in v0.4.4,,
+AimNGine (multi-brand mice),"Glorious Model O, O-",258A:0036,No replay in v0.4.4,,
+Corsair,DARK CORE RGB PRO,1B1C:1B80,No replay in v0.4.4,,
+Corsair,DARK CORE RGB PRO SE,1B1C:1B7E,No replay in v0.4.4,,
+Corsair,DARK CORE RGB SE,1B1C:1B4B,No replay in v0.4.4,,
+Corsair,GLAIVE RGB,1B1C:1B34,HID log,1B1C:1B34,usb-corsair.md
+Corsair,GLAIVE RGB PRO,1B1C:1B74,No replay in v0.4.4,,
+Corsair,HARPOON RGB,1B1C:1B3C,HID log,1B1C:1B3C,usb-corsair.md
+Corsair,HARPOON RGB PRO,1B1C:1B75,No replay in v0.4.4,,
+Corsair,IRONCLAW RGB,1B1C:1B5D,HID log,1B1C:1B5D,usb-corsair.md
+Corsair,IRONCLAW RGB Wireless,1B1C:1B4C,USB capture,1B1C:1B4C,usb-corsair.md
+Corsair,K100 AIR Wireless,1B1C:1BAB,USB capture,1B1C:1BAB,usb-corsair.md
+Corsair,K100 RGB,1B1C:1B7C 1B1C:1B7D 1B1C:1BC5,USB capture,1B1C:1B7C,usb-corsair.md
+Corsair,K55 RGB PRO,1B1C:1BA4,HID log,1B1C:1BA4,usb-corsair.md
+Corsair,K55 RGB PRO XT,1B1C:1BA1,No replay in v0.4.4,,
+Corsair,K57 RGB Wireless,1B1C:1B62 1B1C:1B6E,USB capture,1B1C:1B62 1B1C:1B6E,usb-corsair.md
+Corsair,K60 PRO TKL RGB,1B1C:1BC7 1B1C:1BED,No replay in v0.4.4,,
+Corsair,K60 RGB PRO,1B1C:1BA0,No replay in v0.4.4,,
+Corsair,K60 RGB PRO Low Profile,1B1C:1BAD,No replay in v0.4.4,,
+Corsair,K60 RGB PRO SE,1B1C:1B8D,No replay in v0.4.4,,
+Corsair,K65 LUX RGB,1B1C:1B37,No replay in v0.4.4,,
+Corsair,K65 PLUS Wireless,1B1C:2B07 1B1C:2B10 1B1C:2B11 1B1C:2B23,No replay in v0.4.4,,
+Corsair,K65 PRO MINI,1B1C:1BD7,No replay in v0.4.4,,
+Corsair,K65 RGB MINI,1B1C:1BAF 1B1C:1BC3 1B1C:1BCF,No replay in v0.4.4,,
+Corsair,K65 RGB RAPIDFIRE,1B1C:1B39,No replay in v0.4.4,,
+Corsair,K70 CORE RGB,1B1C:1BFD 1B1C:1BFF 1B1C:2B0A,No replay in v0.4.4,,
+Corsair,K70 CORE RGB TKL,1B1C:2B01,No replay in v0.4.4,,
+Corsair,K70 CORE RGB TKL Wireless,1B1C:2B02,No replay in v0.4.4,,
+Corsair,K70 LUX RGB,1B1C:1B33,HID log,1B1C:1B33,usb-corsair.md
+Corsair,K70 PRO MINI Wireless,1B1C:1BB6 1B1C:1BD3,No replay in v0.4.4,,
+Corsair,K70 PRO TKL,1B1C:2B14,HID log,1B1C:2B14,usb-corsair.md
+Corsair,K70 RGB,1B1C:1B13,HID log,1B1C:1B13,usb-corsair.md
+Corsair,K70 RGB MK.2 Low Profile,1B1C:1B55,No replay in v0.4.4,,
+Corsair,K70 RGB MK.2 SE,1B1C:1B6B,No replay in v0.4.4,,
+Corsair,K70 RGB PRO,1B1C:1BB3 1B1C:1BC4 1B1C:1BD4,No replay in v0.4.4,,
+Corsair,K70 RGB PRO Optical,1B1C:1BC6,No replay in v0.4.4,,
+Corsair,K70 RGB RAPIDFIRE,1B1C:1B38,USB capture,1B1C:1B38,usb-corsair.md
+Corsair,K70 RGB TKL,1B1C:1B73,No replay in v0.4.4,,
+Corsair,K95 RGB PLATINUM,1B1C:1B2D,USB capture,1B1C:1B2D,usb-corsair.md
+Corsair,KATAR,1B1C:1B22,No replay in v0.4.4,,
+Corsair,KATAR PRO,1B1C:1B93,No replay in v0.4.4,,
+Corsair,KATAR PRO XT,1B1C:1BAC,HID log,1B1C:1BAC,usb-corsair.md
+Corsair,M55 RGB PRO,1B1C:1B70,No replay in v0.4.4,,
+Corsair,M65 PRO RGB,1B1C:1B2E,HID log,1B1C:1B2E,usb-corsair.md
+Corsair,M65 RGB,1B1C:1B12,HID log,1B1C:1B12,usb-corsair.md
+Corsair,M65 RGB ELITE,1B1C:1B5A,No replay in v0.4.4,,
+Corsair,MAKR 75,1B1C:2B04,No replay in v0.4.4,,
+Corsair,NIGHTSWORD RGB,1B1C:1B5C,HID log,1B1C:1B5C,usb-corsair.md
+Corsair,SABRE RGB,1B1C:1B14 1B1C:1B19 1B1C:1B2F 1B1C:1B32,No replay in v0.4.4,,
+Corsair,SCIMITAR ELITE RGB,1B1C:1BE3,USB extract,1B1C:1BE3,usb-corsair.md
+Corsair,SCIMITAR PRO RGB,1B1C:1B3E,No replay in v0.4.4,,
+Corsair,SCIMITAR RGB,1B1C:1B1E,USB extract,1B1C:1B1E,usb-corsair.md
+Corsair,SCIMITAR RGB ELITE,1B1C:1B8B,No replay in v0.4.4,,
+Corsair,STRAFE RGB,1B1C:1B20,No replay in v0.4.4,,
+Corsair,STRAFE RGB MK.2,1B1C:1B48,No replay in v0.4.4,,
+Genesis,Thor 230,331A:5020,Descriptor and notes,331A:5020,usb-razer-genesis.md
+Genesis,Thor 303 TKL,331A:500E 331A:5018,No replay in v0.4.4,,
+Logitech,G PRO,046D:0AA7 046D:C085 046D:C339,HID log,046D:C339,usb-logitech-steel-asus.md
+Logitech,G PRO HERO,046D:C08C,No replay in v0.4.4,,
+Logitech,G Pro Wireless,046D:C088,USB capture,046D:C088,usb-logitech-steel-asus.md
+Logitech,G102/G203 LIGHTSYNC,046D:C092 046D:C09D,HID log,046D:C092,usb-logitech-steel-asus.md
+Logitech,G203,046D:C084,HID log,046D:C084,usb-logitech-steel-asus.md
+Logitech,G300,046D:C246,No replay in v0.4.4,,
+Logitech,G302,046D:C07F,No replay in v0.4.4,,
+Logitech,G303,046D:C080,No replay in v0.4.4,,
+Logitech,G402,046D:C07E,HID log,046D:C07E,usb-logitech-steel-asus.md
+Logitech,G403 HERO,046D:C08F,HID log,046D:C08F,usb-logitech-steel-asus.md
+Logitech,G403 Prodigy,046D:C083,No replay in v0.4.4,,
+Logitech,G403 Wireless,046D:C082,No replay in v0.4.4,,
+Logitech,G502,046D:C07D,USB capture,046D:C07D,usb-logitech-steel-asus.md
+Logitech,G502 HERO,046D:C08B,HID log,046D:C08B,usb-logitech-steel-asus.md
+Logitech,G502 LIGHTSPEED,046D:C08D,HID log,046D:C08D,usb-logitech-steel-asus.md
+Logitech,G502 Proteus Spectrum,046D:C332,USB capture,046D:C332,usb-logitech-steel-asus.md
+Logitech,G502 X PLUS,046D:C095,HID log,046D:C095,usb-logitech-steel-asus.md
+Logitech,G600,046D:C24A,HID log,046D:C24A,usb-logitech-steel-asus.md
+Logitech,G703,046D:C087,No replay in v0.4.4,,
+Logitech,G703 HERO,046D:C090,HID log,046D:C090,usb-logitech-steel-asus.md
+Logitech,G705,046D:C096,No replay in v0.4.4,,
+Logitech,G815,046D:C33F,USB capture,046D:C33F,usb-logitech-steel-asus.md
+Logitech,G9,046D:C048,No replay in v0.4.4,,
+Logitech,G900,046D:C081,HID log,046D:C081,usb-logitech-steel-asus.md
+Logitech,G903,046D:C086,HID log,046D:C086,usb-logitech-steel-asus.md
+Logitech,G903 HERO,046D:C091,HID log,046D:C091,usb-logitech-steel-asus.md
+Logitech,G915,046D:C33E,HID log,046D:C33E,usb-logitech-steel-asus.md
+Logitech,G9x,046D:C066,No replay in v0.4.4,,
+Logitech,G9x MW3 Edition,046D:C249,HID log,046D:C249,usb-logitech-steel-asus.md
+"QMK, VIA, Vial and other keyboards",Glorious GMMK 2 65%,320F:5045 320F:504A,No replay in v0.4.4,,
+"QMK, VIA, Vial and other keyboards",Glorious GMMK 2 96%,320F:504B 320F:505A,No replay in v0.4.4,,
+"QMK, VIA, Vial and other keyboards",Glorious GMMK Pro,320F:5044 320F:5046 320F:5092 320F:5093,No replay in v0.4.4,,
+"QMK, VIA, Vial and other keyboards",Keychron K10 HE,3434:0EA0 3434:0EA1 3434:0EA2 3434:0EA3 3434:0EA4 3434:0EA6 3434:0EA7 3434:0EA9 3434:0EAA 3434:0EAD,No replay in v0.4.4,,
+"QMK, VIA, Vial and other keyboards",Keychron K2 HE,3434:0E20 3434:0E21 3434:0E22 3434:0E24 3434:0E25 3434:0E26 3434:0E27 3434:0E2A,No replay in v0.4.4,,
+"QMK, VIA, Vial and other keyboards",Keychron K3 Max ANSI RGB,3434:0A30 3434:D030,No replay in v0.4.4,,
+"QMK, VIA, Vial and other keyboards",Keychron K4 HE,3434:0E40 3434:0E41 3434:0E42 3434:0E43 3434:0E45 3434:0E46,No replay in v0.4.4,,
+"QMK, VIA, Vial and other keyboards",Keychron K6 HE,3434:0E60 3434:0E61,No replay in v0.4.4,,
+"QMK, VIA, Vial and other keyboards",Keychron K8 HE,3434:0E80 3434:0E81 3434:0E82 3434:0E83 3434:0E84 3434:0E85 3434:0E86,No replay in v0.4.4,,
+"QMK, VIA, Vial and other keyboards",Keychron Q1 HE,3434:0B10 3434:0B11 3434:0B12 3434:0B13 3434:0B14 3434:0B15 3434:0B16 3434:0B17,No replay in v0.4.4,,
+"QMK, VIA, Vial and other keyboards",Keychron Q12 HE,3434:0BC0 3434:0BC1,No replay in v0.4.4,,
+"QMK, VIA, Vial and other keyboards",Keychron Q2 HE,3434:0B20,No replay in v0.4.4,,
+"QMK, VIA, Vial and other keyboards",Keychron Q3 HE,3434:0B30 3434:0B31 3434:0B32 3434:0B33 3434:0B34,No replay in v0.4.4,,
+"QMK, VIA, Vial and other keyboards",Keychron Q4 HE,3434:0B40,No replay in v0.4.4,,
+"QMK, VIA, Vial and other keyboards",Keychron Q5 HE,3434:0B50 3434:0B51 3434:0B52 3434:0B53,No replay in v0.4.4,,
+"QMK, VIA, Vial and other keyboards",Keychron Q6 HE,3434:0B60 3434:0B61 3434:0B62 3434:0B63 3434:0B64 3434:0B65 3434:0B66,No replay in v0.4.4,,
+Razer,BlackWidow Chroma,1532:0203,No replay in v0.4.4,,
+Razer,BlackWidow Elite,1532:0228,USB capture,1532:0228,usb-razer-genesis.md
+Razer,Cynosa Chroma V2,1532:025E,USB capture,1532:025E,usb-razer-genesis.md
+Razer,Huntsman Mini,1532:0257,USB capture,1532:0257,usb-razer-genesis.md
+Razer,Huntsman Tournament Edition,1532:0243,No replay in v0.4.4,,
+Razer,Huntsman V2 Analog,1532:0266,USB capture,1532:0266,usb-razer-genesis.md
+Razer,Ornata Chroma V2,1532:025D,USB capture,1532:025D,usb-razer-genesis.md
+SteelSeries,Apex 3 TKL,1038:1622,No replay in v0.4.4,,
+SteelSeries,Rival,1038:1384,No replay in v0.4.4,,
+SteelSeries,Rival 310,1038:1720,USB capture,1038:1720,usb-logitech-steel-asus.md
+SteelSeries,Rival 600,1038:1724,No replay in v0.4.4,,
+SteelSeries,Sensei 310,1038:1722,No replay in v0.4.4,,
+SteelSeries,Sensei TEN,1038:1832,No replay in v0.4.4,,
+SteelSeries,Sensei [RAW],1038:1369,No replay in v0.4.4,,

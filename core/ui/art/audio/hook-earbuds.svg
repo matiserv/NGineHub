@@ -1,0 +1,66 @@
+<svg width="640" height="386" viewBox="0 0 640 386" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<defs>
+<radialGradient id="panel" cx="42%" cy="28%" r="74%">
+<stop offset="0%" stop-color="#515356"/>
+<stop offset="55%" stop-color="#38393c"/>
+<stop offset="89%" stop-color="#222326"/>
+<stop offset="100%" stop-color="#131416"/>
+</radialGradient>
+<linearGradient id="gloss" x2="100%" y2="0%">
+<stop offset="0%" stop-color="#060708"/>
+<stop offset="10%" stop-color="#1e1f21"/>
+<stop offset="21%" stop-color="#77797c"/>
+<stop offset="27%" stop-color="#252528"/>
+<stop offset="37%" stop-color="#505155"/>
+<stop offset="57%" stop-color="#0e0e0f"/>
+<stop offset="100%" stop-color="#050506"/>
+</linearGradient>
+<linearGradient id="satin" x2="100%" y2="0%">
+<stop offset="0%" stop-color="#111214"/>
+<stop offset="14%" stop-color="#46474a"/>
+<stop offset="31%" stop-color="#2b2c2f"/>
+<stop offset="58%" stop-color="#161719"/>
+<stop offset="86%" stop-color="#36373a"/>
+<stop offset="100%" stop-color="#0d0e10"/>
+</linearGradient>
+<linearGradient id="edgefalloff" x1="40%" y1="0%" x2="82%" y2="97%">
+<stop offset="0%" stop-color="#d6d7da" stop-opacity="0.63"/>
+<stop offset="17%" stop-color="#96989e" stop-opacity="0.73"/>
+<stop offset="48%" stop-color="#82848a" stop-opacity="0.36"/>
+<stop offset="70%" stop-color="#16171a" stop-opacity="0.35"/>
+<stop offset="100%" stop-color="#1e1f23" stop-opacity="0.1"/>
+</linearGradient>
+<linearGradient id="dye" x2="0%" y2="100%">
+<stop offset="0%" stop-color="#64666a"/>
+<stop offset="6%" stop-color="#535458"/>
+<stop offset="25%" stop-color="#333438"/>
+<stop offset="52%" stop-color="#242529"/>
+<stop offset="80%" stop-color="#1c1e22"/>
+<stop offset="100%" stop-color="#414246"/>
+</linearGradient>
+<linearGradient id="sleeve" x2="100%" y2="0%">
+<stop offset="0%" stop-color="#0c0d0e"/>
+<stop offset="8%" stop-color="#38393c"/>
+<stop offset="31%" stop-color="#242528"/>
+<stop offset="70%" stop-color="#18191b"/>
+<stop offset="90%" stop-color="#26272b"/>
+<stop offset="100%" stop-color="#0f1011"/>
+</linearGradient>
+</defs>
+<g id="pair">
+<path d="M195 195C229 36 96 14 52 106C33 142 44 227 72 273" fill="none" stroke="#090a0b" stroke-width="44.0" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M195 195C229 36 96 14 52 106C33 142 44 227 72 273" fill="none" stroke="url(#dye)" stroke-width="41" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M187 145C190 52 89 47 64 115" fill="none" stroke="url(#edgefalloff)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<g transform="rotate(-11 63 228)">
+<rect x="40" y="203" width="62" height="143" rx="28" fill="url(#sleeve)" stroke="#090a0d" stroke-width="2"/>
+<ellipse cx="71" cy="336" rx="27" ry="10" fill="url(#panel)" stroke="#111214" stroke-width="2"/>
+<rect x="46" y="234" width="7" height="82" rx="3" fill="url(#gloss)" stroke="none" stroke-width="1"/>
+</g>
+<path d="M155 168Q158 133 198 139C231 149 285 169 288 209C290 265 243 272 207 255Q155 233 155 168Z" fill="url(#dye)" stroke="#0b0c0e" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M164 178Q171 154 199 160Q286 176 276 220Q267 265 220 242Q151 217 164 178Z" fill="url(#satin)" stroke="#0b0c0e" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M173 179Q179 161 201 165Q275 178 269 220Q265 253 220 235Q160 214 173 179Z" fill="url(#panel)" stroke="url(#edgefalloff)" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="194" y="177" width="33" height="5" rx="2" fill="#121315" stroke="none" stroke-width="1"/>
+<circle cx="244" cy="220" r="4" fill="#0c0d0e" stroke="#737476" stroke-width="1.6"/>
+</g>
+<use xlink:href="#pair" transform="translate(640 0) scale(-1 1)"/>
+</svg>

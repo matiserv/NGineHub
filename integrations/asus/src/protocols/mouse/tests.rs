@@ -371,6 +371,41 @@ fn a_button_keeps_its_code_and_gets_a_keyboard_key() {
 }
 
 #[test]
+fn chakram_x_wireless_distinguishes_power_refusal_from_a_real_reading() {
+    // G-Helper #2692. Its log includes a leading zero for unnumbered
+    // reports. HIDAPI omits that zero on input, and requires it on output.
+    let address = Address {
+        report: 0,
+        wireless: true,
+    };
+    let mut refused = crate::protocols::fake::Script::new([Some(vec![0xff, 0xaa]), None]);
+    let power = crate::protocols::command::Question::MousePower;
+    let mut link = Link {
+        port: &mut refused,
+        address,
+    };
+    assert_eq!(link.ask_if_known(power).unwrap(), None);
+    let mut request = vec![0; 65];
+    request[..3].copy_from_slice(&[0, 0x12, 0x07]);
+    assert_eq!(refused.sent, [request.clone()]);
+
+    // Only the power payload is from the log. Unrelated settings come
+    // from the ordinary fake mouse so the full model reader can run.
+    let mut fake = Fake::new(Mouse {
+        power: [0x3a, 0, 0, 0x17, 0x0f, 0, 0, 0, 0, 0],
+        ..Mouse::default()
+    });
+    let mut link = Link {
+        port: &mut fake,
+        address,
+    };
+    let settings = family(0x1a1a).read(&mut link, None).unwrap();
+    assert_eq!(settings.battery_percent, Some(58));
+    assert!(fake.sent.contains(&request));
+    assert!(fake.changes().is_empty());
+}
+
+#[test]
 fn chakram_x_reads_its_side_buttons_from_the_second_group() {
     let chakram_x = 0x1a18;
     let mut fake = Fake::new(Mouse::default());

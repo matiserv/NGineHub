@@ -1,5 +1,6 @@
 //! RocNGine: urządzenia ROCCAT i Turtle Beach. Rozmawia z nimi bez Swarma.
 
+mod art;
 mod catalog;
 mod protocols;
 
@@ -58,7 +59,7 @@ pub const INTEGRATION: Integration = Integration {
     sound: None,
     settings: None,
     batteries: Some(|_| Box::new(|| ngine_ui::ask_batteries(connected()))),
-    artwork: &[],
+    artwork: art::ALL,
     background: None,
     isolated: || false,
 };

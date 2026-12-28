@@ -1,0 +1,38 @@
+<svg width="360" height="612" viewBox="0 0 360 612" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<linearGradient id="rim" x2="65%" y2="95%"><stop offset="0%" stop-color="#96989a"/><stop offset="22%" stop-color="#606265"/><stop offset="58%" stop-color="#383a3d"/><stop offset="86%" stop-color="#141518"/><stop offset="100%" stop-color="#505154"/></linearGradient>
+<linearGradient id="grip" x2="100%" y2="0%"><stop offset="0%" stop-color="#111113"/><stop offset="14%" stop-color="#292a2c"/><stop offset="53%" stop-color="#1e1e20"/><stop offset="90%" stop-color="#26272b"/><stop offset="100%" stop-color="#0d0e10"/></linearGradient>
+<linearGradient id="bar" x2="0%" y2="100%"><stop offset="0%" stop-color="#313235"/><stop offset="17%" stop-color="#646569"/><stop offset="48%" stop-color="#9a9b9d"/><stop offset="73%" stop-color="#4b4c50"/><stop offset="100%" stop-color="#242528"/></linearGradient>
+<linearGradient id="tire" x2="100%" y2="0%"><stop offset="0%" stop-color="#18191b"/><stop offset="15%" stop-color="#545558"/><stop offset="46%" stop-color="#2b2c2f"/><stop offset="82%" stop-color="#292a2c"/><stop offset="100%" stop-color="#101113"/></linearGradient>
+<linearGradient id="base" x2="65%" y2="95%"><stop offset="0%" stop-color="#4b4c50"/><stop offset="32%" stop-color="#313234"/><stop offset="100%" stop-color="#18191b"/></linearGradient>
+<linearGradient id="nickel" x2="0%" y2="100%"><stop offset="0%" stop-color="#17171a"/><stop offset="10%" stop-color="#747476"/><stop offset="23%" stop-color="#bcbdb9"/><stop offset="45%" stop-color="#81817e"/><stop offset="60%" stop-color="#484948"/><stop offset="81%" stop-color="#242425"/><stop offset="100%" stop-color="#111214"/></linearGradient>
+<linearGradient id="slot" x2="0%" y2="100%"><stop offset="0%" stop-color="#323336"/><stop offset="29%" stop-color="#171719"/><stop offset="100%" stop-color="#090a0b"/></linearGradient>
+<linearGradient id="glass" x2="65%" y2="95%"><stop offset="0%" stop-color="#46484d"/><stop offset="19%" stop-color="#26272b"/><stop offset="36%" stop-color="#222328"/><stop offset="37%" stop-color="#17181c"/><stop offset="97%" stop-color="#090a0d"/><stop offset="100%" stop-color="#0f1012"/></linearGradient>
+<linearGradient id="wire" x2="65%" y2="95%"><stop offset="0%" stop-color="#494a4d"/><stop offset="20%" stop-color="#737579"/><stop offset="57%" stop-color="#252629"/><stop offset="90%" stop-color="#38393d"/><stop offset="100%" stop-color="#111214"/></linearGradient>
+<linearGradient id="steel" x2="100%" y2="0%"><stop offset="0%" stop-color="#909195"/><stop offset="25%" stop-color="#c8c8cd"/><stop offset="48%" stop-color="#67696e"/><stop offset="85%" stop-color="#47484d"/><stop offset="100%" stop-color="#8b8b91"/></linearGradient>
+<pattern id="mesh" width="10" height="10" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="2.4" fill="#080809" stroke="#616267" stroke-width="0.5"/><circle cx="8" cy="8" r="2" fill="#0b0c0d" stroke="#4d4e52" stroke-width="0.5"/></pattern>
+<pattern id="brushed" width="16" height="5" patternUnits="userSpaceOnUse"><path d="M0 2H16" fill="none" stroke="#ffffff27" stroke-width="0.7" stroke-linejoin="round" stroke-linecap="round"/><path d="M1 4H12" fill="none" stroke="#00000035" stroke-width="0.5" stroke-linejoin="round" stroke-linecap="round"/></pattern></defs>
+<rect x="47" y="322" width="267" height="265" rx="54" fill="url(#tire)" stroke="#090a0b" stroke-width="2"/>
+<rect x="27" y="292" width="307" height="279" rx="55" fill="url(#grip)" stroke="#090a0b" stroke-width="2"/>
+<rect x="42" y="306" width="275" height="226" rx="56" fill="url(#base)" stroke="#090a0b" stroke-width="2"/>
+<g transform="" opacity=".35"><rect x="50" y="53" width="261" height="283" rx="35" fill="url(#glass)" stroke="#090a0b" stroke-width="2"/><rect x="69" y="70" width="223" height="236" rx="16" fill="url(#wire)" stroke="#090a0b" stroke-width="2"/></g>
+<g transform="" opacity=".6"><rect x="79" y="71" width="7" height="210" rx="3" fill="url(#steel)" stroke="none" stroke-width="2"/><rect x="284" y="63" width="7" height="220" rx="3" fill="url(#steel)" stroke="none" stroke-width="2"/></g>
+<rect x="54" y="48" width="250" height="253" rx="26" fill="url(#brushed)" stroke="#77787b" stroke-width="3"/>
+<g transform="" opacity=".16"><rect x="67" y="50" width="229" height="236" rx="16" fill="url(#glass)" stroke="#aaabae" stroke-width="1"/></g>
+<rect x="76" y="268" width="208" height="53" rx="16" fill="url(#steel)" stroke="#090a0b" stroke-width="2"/>
+<rect x="88" y="274" width="185" height="44" rx="12" fill="url(#mesh)" stroke="#090a0b" stroke-width="2"/>
+<rect x="51" y="38" width="258" height="45" rx="14" fill="url(#base)" stroke="#090a0b" stroke-width="2"/>
+<g transform="translate(0 56) scale(1 0.298)" ><circle cx="180" cy="0" r="131" fill="url(#base)" stroke="#090a0b" stroke-width="2"/></g>
+<g transform="translate(0 54) scale(1 0.303)" ><circle cx="180" cy="0" r="76" fill="url(#grip)" stroke="#090a0b" stroke-width="2"/></g>
+<g transform="translate(0 54) scale(1 0.375)" ><circle cx="161" cy="0" r="32" fill="url(#bar)" stroke="#090a0b" stroke-width="2"/></g>
+<g transform="translate(0 54) scale(1 0.5)" ><circle cx="211" cy="0" r="20" fill="url(#bar)" stroke="#090a0b" stroke-width="2"/></g>
+<circle cx="110" cy="344" r="18" fill="url(#nickel)" stroke="#090a0b" stroke-width="2"/>
+<circle cx="110" cy="344" r="12" fill="url(#slot)" stroke="#090a0b" stroke-width="2"/>
+<circle cx="250" cy="344" r="18" fill="url(#nickel)" stroke="#090a0b" stroke-width="2"/>
+<circle cx="250" cy="344" r="12" fill="url(#slot)" stroke="#090a0b" stroke-width="2"/>
+<circle cx="180" cy="456" r="92" fill="url(#tire)" stroke="#090a0b" stroke-width="2"/>
+<circle cx="180" cy="456" r="80" fill="url(#rim)" stroke="#090a0b" stroke-width="2"/>
+<circle cx="180" cy="456" r="76" fill="url(#glass)" stroke="#090a0b" stroke-width="2"/>
+<path d="M101 103V246" fill="none" stroke="#76777a" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M116 88V260" fill="none" stroke="#76777a" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

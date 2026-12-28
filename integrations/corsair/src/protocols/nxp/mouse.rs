@@ -1,15 +1,20 @@
-//! Ustawienia czujnika. Mysz przechowuje je w pamięci i pozwala odczytać.
+//! Ustawienia czujnika. Profile trwałe i bieżące opisuje docs/usb-corsair.md.
+
+use std::time::Duration;
 
 use ngine_core::{
+    adapters::UsbInstance,
     config::Rgb,
     device::{Error, Input, Origin, Setting, Settings, Storage, Unit},
     protocols::mouse as shared,
 };
 
-use super::{Command, PLACE, Sensor, ask, polling_rate, send, set_polling_rate};
+use super::{
+    Command, INTERVALS, PLACE, Report, Sensor, answers, ask, polling_rate, send, set_polling_rate,
+};
 use crate::protocols::{
     After, Family,
-    port::{Port, Usage},
+    port::{HidPort, Port, Usage},
 };
 
 const STAGES: u8 = 5;
@@ -17,6 +22,7 @@ const LOWEST_DPI: u32 = 100;
 const DPI_STEP: u32 = 50;
 
 pub struct Mouse {
+    pub pid: u16,
     /// `None`, gdy źródła nie podają zakresu czujnika.
     pub highest_dpi: Option<u32>,
     pub notice: Option<fn() -> &'static str>,
@@ -32,12 +38,19 @@ struct Stage {
 }
 
 impl Stage {
-    fn read(port: &mut dyn Port, number: u8) -> Result<Self, Error> {
-        let reply = ask(port, Command::Read(Sensor::Stage(number)))?;
+    fn read(mouse: &Mouse, port: &mut dyn Port, number: u8) -> Result<Self, Error> {
+        let reply = mouse.sensor(port, Sensor::Stage(number))?;
+        // W tych dwóch modelach tylko odczyt DPI używa dużego końca.
+        // Zapis, VID i PID zawsze zaczynają się od młodszego bajtu.
+        let decode = if mouse.live() {
+            u16::from_be_bytes
+        } else {
+            u16::from_le_bytes
+        };
         Ok(Self {
             split: reply[4] != 0,
-            x: u16::from_le_bytes([reply[5], reply[6]]),
-            y: u16::from_le_bytes([reply[7], reply[8]]),
+            x: decode([reply[5], reply[6]]),
+            y: decode([reply[7], reply[8]]),
             colour: Rgb(reply[9], reply[10], reply[11]),
         })
     }
@@ -63,24 +76,65 @@ fn with_stage_count(enabled: u8, count: u32) -> u8 {
 }
 
 impl Mouse {
+    fn live(&self) -> bool {
+        matches!(self.pid, 0x1b5c | 0x1b5d)
+    }
+
+    fn stages(&self) -> u8 {
+        // IRONCLAW RGB przyjmuje flagi d4 i d5, ale zwraca dla nich 0 DPI.
+        if self.pid == 0x1b5d { 3 } else { STAGES }
+    }
+
+    fn feature_read(port: &mut dyn Port, command: Command) -> Result<Report, Error> {
+        let request = command.report();
+        port.send_feature(0, &request)?;
+        port.pause(Duration::from_millis(20));
+        answers(&request, &port.feature(0)?).ok_or(Error::UnexpectedReply)
+    }
+
+    fn live_rate(&self, port: &mut dyn Port) -> Result<u32, Error> {
+        let info = Self::feature_read(port, Command::Identify)?;
+        if info[12..14] != [0x1c, 0x1b] || info[14..16] != self.pid.to_le_bytes() {
+            return Err(Error::OtherModel);
+        }
+        shared::rate_from_code(&INTERVALS, info[16]).ok_or(Error::UnexpectedReply)
+    }
+
+    fn sensor(&self, port: &mut dyn Port, sensor: Sensor) -> Result<Report, Error> {
+        if self.live() {
+            Self::feature_read(port, Command::Read(sensor, false))
+        } else {
+            ask(port, Command::Read(sensor, true))
+        }
+    }
+
     fn sensitivity(
         &self,
         port: &mut dyn Port,
         highest: u32,
         mut sheet: Settings,
     ) -> Result<Settings, Error> {
-        let enabled = ask(port, Command::Read(Sensor::EnabledStages))?[4];
-        if let Some(count) = stage_count(enabled) {
-            let active = ask(port, Command::Read(Sensor::CurrentStage))?[4];
-            let stages = |value: u8| Input::range(value.into(), 1..=STAGES.into(), 1, Unit::Level);
+        let enabled = self.sensor(port, Sensor::EnabledStages)?[4];
+        let mut levels = Vec::new();
+        for number in 1..=self.stages() {
+            let stage = Stage::read(self, port, number)?;
+            // Puste poziomy profilu bieżącego nie mogą trafić do obiegu.
+            if self.live() && (stage.x == 0 || (stage.split && stage.y == 0)) {
+                break;
+            }
+            levels.push(stage);
+        }
+        let limit = levels.len() as u8;
+        if let Some(count) = stage_count(enabled).filter(|count| *count <= limit) {
+            let active = self.sensor(port, Sensor::CurrentStage)?[4];
+            let stages = |value: u8| Input::range(value.into(), 1..=limit.into(), 1, Unit::Level);
             sheet = sheet.with(Setting::DpiStageCount, stages(count));
             // Zero to chwilowo włączony snajper.
-            if active > 0 {
+            if (1..=count).contains(&active) {
                 sheet = sheet.with(Setting::ActiveDpiStage, stages(active));
             }
         }
-        for number in 1..=STAGES {
-            let stage = Stage::read(port, number)?;
+        for (number, stage) in (1u8..).zip(levels) {
             let dpi = |value: u16| shared::dpi(value.into(), LOWEST_DPI..=highest, DPI_STEP);
             sheet = sheet
                 .with(Setting::DpiStage(number), dpi(stage.x))
@@ -91,61 +145,93 @@ impl Mouse {
         }
         Ok(sheet)
     }
-}
+    fn store(&self, port: &mut dyn Port, sensor: Sensor, value: &[u8]) -> Result<(), Error> {
+        if self.live() {
+            // SET nie ma odpowiedzi. Każdy zapis weryfikuje pełny odczyt Device.
+            port.send_feature(0, &Command::Write(sensor, false, value).report())?;
+            port.pause(Duration::from_millis(20));
+            return Ok(());
+        }
+        send(port, Command::Write(sensor, true, value))?;
+        send(port, Command::Write(sensor, false, value))
+    }
 
-/// Zapisuje w pamięci i od razu włącza.
-fn store(port: &mut dyn Port, sensor: Sensor, value: &[u8]) -> Result<(), Error> {
-    send(port, Command::Write(sensor, true, value))?;
-    send(port, Command::Write(sensor, false, value))
-}
+    fn store_stage(&self, port: &mut dyn Port, number: u8, after: &Settings) -> Result<(), Error> {
+        let dpi = |setting| match after.number(setting) {
+            Some(value) => u16::try_from(value)
+                .map_err(|_| Error::NotConfirmed)
+                .map(Some),
+            None => Ok(None),
+        };
+        // Znacznik rozdzielonych osi zostaje taki, jaki ma mysz.
+        let mut stage = Stage::read(self, port, number)?;
+        stage.x = dpi(Setting::DpiStage(number))?.ok_or(Error::NotConfirmed)?;
+        stage.y = dpi(Setting::DpiStageVertical(number))?.unwrap_or(stage.x);
+        if let Some(colour) = after.colour(Setting::DpiStageColour(number)) {
+            stage.colour = colour;
+        }
+        self.store(port, Sensor::Stage(number), &stage.bytes())
+    }
 
-fn store_stage(port: &mut dyn Port, number: u8, after: &Settings) -> Result<(), Error> {
-    let dpi = |setting| match after.number(setting) {
-        Some(value) => u16::try_from(value)
-            .map_err(|_| Error::NotConfirmed)
-            .map(Some),
-        None => Ok(None),
-    };
-    // Znacznik rozdzielonych osi zostaje taki, jaki ma mysz.
-    let mut stage = Stage::read(port, number)?;
-    stage.x = dpi(Setting::DpiStage(number))?.ok_or(Error::NotConfirmed)?;
-    stage.y = dpi(Setting::DpiStageVertical(number))?.unwrap_or(stage.x);
-    if let Some(colour) = after.colour(Setting::DpiStageColour(number)) {
-        stage.colour = colour;
+    /// Mysz nie może stać na wyłączonym poziomie, więc nowy włączamy przed
+    /// przełączeniem, a stary wyłączamy po nim.
+    fn store_order(&self, port: &mut dyn Port, after: &Settings) -> Result<(), Error> {
+        let old = self.sensor(port, Sensor::EnabledStages)?[4];
+        let count = after
+            .number(Setting::DpiStageCount)
+            .ok_or(Error::NotConfirmed)?;
+        let active = after.number(Setting::ActiveDpiStage);
+        if !(1..=self.stages().into()).contains(&count)
+            || active.is_some_and(|n| !(1..=count).contains(&n))
+        {
+            return Err(Error::NotConfirmed);
+        }
+        let new = with_stage_count(old, count);
+        if old | new != old {
+            self.store(port, Sensor::EnabledStages, &[old | new])?;
+        }
+        if let Some(active) = active {
+            self.store(port, Sensor::CurrentStage, &[active as u8])?;
+        }
+        if old | new != new {
+            self.store(port, Sensor::EnabledStages, &[new])?;
+        }
+        Ok(())
     }
-    store(port, Sensor::Stage(number), &stage.bytes())
-}
-
-/// Mysz nie może stać na wyłączonym poziomie, więc nowy włączamy przed
-/// przełączeniem, a stary wyłączamy po nim.
-fn store_order(port: &mut dyn Port, after: &Settings) -> Result<(), Error> {
-    let old = ask(port, Command::Read(Sensor::EnabledStages))?[4];
-    let count = after.number(Setting::DpiStageCount);
-    let new = with_stage_count(old, count.ok_or(Error::NotConfirmed)?);
-    if old | new != old {
-        store(port, Sensor::EnabledStages, &[old | new])?;
-    }
-    if let Some(active) = after.number(Setting::ActiveDpiStage) {
-        store(port, Sensor::CurrentStage, &[active as u8])?;
-    }
-    if old | new != new {
-        store(port, Sensor::EnabledStages, &[new])?;
-    }
-    Ok(())
 }
 
 impl Family for Mouse {
     const PLACE: Usage = PLACE;
 
+    fn open(&self, usb: &UsbInstance) -> Result<HidPort, Error> {
+        // Na MI_00 jest też kolekcja 0xffc2 o funkcji 3, bez raportów Feature.
+        let place = if self.live() {
+            (0xffc2, Some(4))
+        } else {
+            PLACE
+        };
+        crate::protocols::open(usb, place, None)
+    }
+
     fn read(&self, port: &mut dyn Port) -> Result<Settings, Error> {
-        let mut sheet = Settings::new(Storage::Device, Origin::Device);
+        let mut sheet = if self.live() {
+            let rate = self.live_rate(port)?;
+            let mut sheet = Settings::new(Storage::UntilReconnected, Origin::Device);
+            // Zmiana częstotliwości rozłącza mysz i może skasować ustawienia bieżące.
+            sheet
+                .details
+                .push((Setting::PollingRate.label(), format!("{rate} Hz")));
+            sheet
+        } else {
+            Settings::new(Storage::Device, Origin::Device)
+                .with(Setting::PollingRate, polling_rate(port)?)
+        };
         sheet.notice = self.notice.map(|text| text());
-        sheet = sheet.with(Setting::PollingRate, polling_rate(port)?);
         let Some(highest) = self.highest_dpi else {
             return Ok(sheet);
         };
-        let lift = ask(port, Command::Read(Sensor::LiftOff))?[4];
-        let snapping = ask(port, Command::Read(Sensor::AngleSnapping))?[4];
+        let lift = self.sensor(port, Sensor::LiftOff)?[4];
+        let snapping = self.sensor(port, Sensor::AngleSnapping)?[4];
         if (1..=5).contains(&lift) {
             let level = Input::range(lift.into(), 1..=5, 1, Unit::Level);
             sheet = sheet.with(Setting::LiftOff, level);
@@ -161,29 +247,44 @@ impl Family for Mouse {
         after: &Settings,
     ) -> Result<After, Error> {
         let changed = after.changed_from(before);
-        for number in 1..=STAGES {
+        if self.live() {
+            if changed.contains(&Setting::PollingRate)
+                || before.storage != Storage::UntilReconnected
+                || after.storage != before.storage
+            {
+                return Err(Error::NotConfirmed);
+            }
+            // Po utracie zasilania ten sam egzemplarz może zgłosić inny
+            // profil. Sprawdź także zniknięcie poziomów przed pierwszym SET.
+            let current = self.read(port)?;
+            if !before.changed_from(&current).is_empty() || !current.changed_from(before).is_empty()
+            {
+                return Err(Error::ChangedMeanwhile);
+            }
+        }
+        for number in 1..=self.stages() {
             let stage = [
                 Setting::DpiStage(number),
                 Setting::DpiStageVertical(number),
                 Setting::DpiStageColour(number),
             ];
             if stage.iter().any(|setting| changed.contains(setting)) {
-                store_stage(port, number, after)?;
+                self.store_stage(port, number, after)?;
             }
         }
         let order = [Setting::DpiStageCount, Setting::ActiveDpiStage];
         if order.iter().any(|setting| changed.contains(setting)) {
-            store_order(port, after)?;
+            self.store_order(port, after)?;
         }
         if changed.contains(&Setting::LiftOff) {
             let level = after.number(Setting::LiftOff).ok_or(Error::NotConfirmed)?;
-            store(port, Sensor::LiftOff, &[level as u8])?;
+            self.store(port, Sensor::LiftOff, &[level as u8])?;
         }
         if changed.contains(&Setting::AngleSnapping) {
             let on = after.is_on(Setting::AngleSnapping);
             // Piąty bajt ma w ckb-next zawsze wartość 5.
             let on = on.ok_or(Error::NotConfirmed)?.into();
-            store(port, Sensor::AngleSnapping, &[on, 5])?;
+            self.store(port, Sensor::AngleSnapping, &[on, 5])?;
         }
         if changed.contains(&Setting::PollingRate) {
             return set_polling_rate(port, after);
@@ -197,6 +298,8 @@ impl Family for Mouse {
 }
 
 #[cfg(test)]
+mod captures;
+#[cfg(test)]
 mod tests {
     use super::super::tests::FakeDevice;
     use super::*;
@@ -204,6 +307,7 @@ mod tests {
     use ngine_core::device::Value;
 
     const M65: Mouse = Mouse {
+        pid: 0x1b2e,
         highest_dpi: Some(12_000),
         notice: None,
     };
@@ -306,6 +410,7 @@ mod tests {
     #[test]
     fn a_mouse_with_an_unknown_sensor_offers_only_the_polling_rate() {
         let mouse = Mouse {
+            pid: 0x1b12,
             highest_dpi: None,
             notice: None,
         };

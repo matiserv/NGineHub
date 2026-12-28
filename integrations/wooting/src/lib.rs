@@ -1,6 +1,7 @@
 //! WootNGine: kolory, profile i ustawienia przełączników Wooting.
 
 mod analog;
+mod art;
 mod keyboard;
 mod models;
 mod port;
@@ -52,7 +53,7 @@ pub const INTEGRATION: Integration = Integration {
     sound: None,
     settings: None,
     batteries: None,
-    artwork: &[],
+    artwork: art::ALL,
     background: None,
     isolated: || false,
 };

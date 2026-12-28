@@ -205,7 +205,13 @@ fn find(usb: &[UsbInstance], gadgets: Vec<Gadget>) -> Vec<Found> {
             continue;
         };
         // Ta sama nazwa, zanim silnik wystartuje i po jego starcie.
-        let name = Product::find(port.pid).map_or(gadget.name.trim(), |known| known.name);
+        let name = match Product::find(port.pid) {
+            Some(known) => known.name,
+            None if gadget.kind == Kind::Mouse && gadget.instance.contains(':') => {
+                lifengine_core::catalog::paired_mouse(&gadget.model).unwrap_or(gadget.name.trim())
+            }
+            None => gadget.name.trim(),
+        };
         if reported_pid(&gadget) != Some(port.pid)
             || name.is_empty()
             || name.chars().any(char::is_control)
@@ -439,6 +445,27 @@ mod tests {
         let two = [usb(0xc08b, "a"), usb(0xc08b, "b")];
         let found = find(&two, vec![known, mouse("C08B-01020304~b-ff", "b")]);
         assert_eq!(found.len(), 2);
+    }
+
+    #[test]
+    fn radio_mouse_uses_the_cable_model_for_art_only() {
+        let mut mouse = Gadget {
+            id: "C539-01020304".into(),
+            name: "G703 LIGHTSPEED Wireless Gaming Mouse w/ HERO".into(),
+            kind: Kind::Mouse,
+            model: "4086C0900000".into(),
+            ..Default::default()
+        };
+        mouse.bind("receiver", 1, 1);
+        let mut other = mouse.clone();
+        other.bind("receiver", 2, 1);
+        other.model.clear();
+        let devices = find(&[usb(0xc539, "receiver")], vec![mouse, other.clone()]);
+        assert_eq!(devices[0].name, "Logitech G703 HERO");
+        assert_eq!(devices[0].pid, 0xc539);
+        assert_eq!(devices[0].instance, "receiver:1");
+        assert_eq!(devices[1].name, other.name);
+        assert_eq!(devices[1].instance, "receiver:2");
     }
 
     #[test]

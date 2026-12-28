@@ -137,7 +137,14 @@ fn every_command_has_the_documented_bytes() {
         assert!(report[expected.len()..].iter().all(|byte| *byte == 0));
     };
     bytes(Command::Identify, &[0x0e, 0x01]);
-    bytes(Command::Read(Sensor::Stage(1)), &[0x0e, 0x13, 0xd1, 1]);
+    bytes(
+        Command::Read(Sensor::Stage(1), true),
+        &[0x0e, 0x13, 0xd1, 1],
+    );
+    bytes(
+        Command::Read(Sensor::Stage(1), false),
+        &[0x0e, 0x13, 0xd1, 0],
+    );
     bytes(Command::ButtonsToHardware, &[0x07, 0x04, 0x01]);
     bytes(Command::ButtonsToProgram, &[0x07, 0x04, 0x02]);
     let lights = [
@@ -188,7 +195,8 @@ fn nothing_outside_the_allow_list_can_be_written() {
     ];
     let sensors = sensors.iter().flat_map(|sensor| {
         [
-            Command::Read(*sensor),
+            Command::Read(*sensor, true),
+            Command::Read(*sensor, false),
             Command::Write(*sensor, true, &[1; 8]),
         ]
     });
@@ -196,7 +204,7 @@ fn nothing_outside_the_allow_list_can_be_written() {
         // Nowy wariant bez wpisu poniżej zatrzyma tu kompilację.
         let allowed: &[u8] = match command {
             Command::Identify => &[0x0e, 0x01],
-            Command::Read(_) => &[0x0e, 0x13],
+            Command::Read(..) => &[0x0e, 0x13],
             Command::Write(..) => &[0x07, 0x13],
             Command::ButtonsToProgram | Command::ButtonsToHardware => &[0x07, 0x04],
             Command::LightsToProgram(_) => &[0x07, 0x05],
@@ -229,11 +237,17 @@ fn old_firmware_answers_through_a_feature_report() {
 fn a_key_press_or_an_older_reply_is_not_an_answer() {
     let mut device = FakeDevice::mouse();
     device.input.push_back(vec![0x0e; REPORT]);
-    let lift = ask(&mut device, Command::Read(Sensor::LiftOff)).unwrap();
+    let lift = ask(&mut device, Command::Read(Sensor::LiftOff, true)).unwrap();
     assert_eq!(lift[4], 3);
-    let request = Command::Read(Sensor::LiftOff).report();
+    let request = Command::Read(Sensor::LiftOff, true).report();
     assert!(answers(&request, &[0x03; REPORT]).is_none());
-    assert!(answers(&request, &Command::Read(Sensor::CurrentStage).report()).is_none());
+    assert!(
+        answers(
+            &request,
+            &Command::Read(Sensor::CurrentStage, true).report()
+        )
+        .is_none()
+    );
     assert!(answers(&request, &request[..10]).is_none());
 }
 

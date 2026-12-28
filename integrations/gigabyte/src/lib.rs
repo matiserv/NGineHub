@@ -1,3 +1,4 @@
+mod art;
 mod detect;
 mod k9;
 
@@ -38,7 +39,7 @@ pub const INTEGRATION: Integration = Integration {
     sound: None,
     settings: None,
     batteries: None,
-    artwork: &[],
+    artwork: art::ALL,
     devices: &[
         DeviceKind::Motherboard,
         DeviceKind::Gpu,

@@ -1,6 +1,7 @@
 //! DarkNGine: klawiatury i myszy Dark Project. Ustawienia trafiają do pamięci
 //! urządzenia. Numerów USB słuchawek producent nie publikuje.
 
+mod art;
 mod catalog;
 mod diagnostics;
 mod mice;
@@ -71,7 +72,7 @@ pub const INTEGRATION: Integration = Integration {
     sound: None,
     settings: None,
     batteries: Some(|_| Box::new(|| ngine_ui::ask_batteries(devices(true)))),
-    artwork: &[],
+    artwork: art::ALL,
     background: None,
     isolated: || false,
 };

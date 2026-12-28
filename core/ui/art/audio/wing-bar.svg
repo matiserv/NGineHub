@@ -1,0 +1,112 @@
+<svg width="798" height="423" viewBox="0 0 798 423" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<defs>
+<linearGradient id="rim" x2="65%" y2="95%">
+<stop offset="0%" stop-color="#96989a"/>
+<stop offset="22%" stop-color="#606265"/>
+<stop offset="58%" stop-color="#383a3d"/>
+<stop offset="86%" stop-color="#141518"/>
+<stop offset="100%" stop-color="#505154"/>
+</linearGradient>
+<radialGradient id="panel" cx="42%" cy="28%" r="74%">
+<stop offset="0%" stop-color="#515356"/>
+<stop offset="55%" stop-color="#38393c"/>
+<stop offset="89%" stop-color="#222326"/>
+<stop offset="100%" stop-color="#131416"/>
+</radialGradient>
+<linearGradient id="cap" x2="65%" y2="95%">
+<stop offset="0%" stop-color="#56575b"/>
+<stop offset="45%" stop-color="#404144"/>
+<stop offset="92%" stop-color="#27282a"/>
+<stop offset="100%" stop-color="#1b1c1e"/>
+</linearGradient>
+<linearGradient id="grip" x2="100%" y2="0%">
+<stop offset="0%" stop-color="#111113"/>
+<stop offset="14%" stop-color="#292a2c"/>
+<stop offset="53%" stop-color="#1e1e20"/>
+<stop offset="90%" stop-color="#26272b"/>
+<stop offset="100%" stop-color="#0d0e10"/>
+</linearGradient>
+<linearGradient id="base" x2="65%" y2="95%">
+<stop offset="0%" stop-color="#4b4c50"/>
+<stop offset="32%" stop-color="#313234"/>
+<stop offset="100%" stop-color="#18191b"/>
+</linearGradient>
+<linearGradient id="gloss" x2="100%" y2="0%">
+<stop offset="0%" stop-color="#060708"/>
+<stop offset="10%" stop-color="#1e1f21"/>
+<stop offset="21%" stop-color="#77797c"/>
+<stop offset="27%" stop-color="#252528"/>
+<stop offset="37%" stop-color="#505155"/>
+<stop offset="57%" stop-color="#0e0e0f"/>
+<stop offset="100%" stop-color="#050506"/>
+</linearGradient>
+<radialGradient id="soft" cx="42%" cy="28%" r="74%">
+<stop offset="0%" stop-color="#505154"/>
+<stop offset="26%" stop-color="#424346"/>
+<stop offset="65%" stop-color="#313235"/>
+<stop offset="88%" stop-color="#252527"/>
+<stop offset="97%" stop-color="#18191b"/>
+<stop offset="100%" stop-color="#090a0b"/>
+</radialGradient>
+<radialGradient id="ear" cx="42%" cy="28%" r="74%">
+<stop offset="0%" stop-color="#242427"/>
+<stop offset="27%" stop-color="#161719"/>
+<stop offset="68%" stop-color="#0c0d0e"/>
+<stop offset="83%" stop-color="#08090a"/>
+<stop offset="100%" stop-color="#343538"/>
+</radialGradient>
+<linearGradient id="cup" x2="0%" y2="100%">
+<stop offset="0%" stop-color="#525355"/>
+<stop offset="12%" stop-color="#3c3d40"/>
+<stop offset="49%" stop-color="#222325"/>
+<stop offset="75%" stop-color="#17181a"/>
+<stop offset="96%" stop-color="#0b0c0e"/>
+<stop offset="100%" stop-color="#282a2d"/>
+</linearGradient>
+<linearGradient id="steel" x2="65%" y2="95%">
+<stop offset="0%" stop-color="#45464a"/>
+<stop offset="15%" stop-color="#adaeb1"/>
+<stop offset="36%" stop-color="#65676a"/>
+<stop offset="63%" stop-color="#46474a"/>
+<stop offset="96%" stop-color="#242629"/>
+<stop offset="100%" stop-color="#424448"/>
+</linearGradient>
+<pattern id="grid" width="8" height="7" patternUnits="userSpaceOnUse">
+<path d="M1 1h.1m3.9 3.5h.1" stroke="#090a0b" stroke-width="2.9" stroke-linecap="round"/>
+</pattern>
+<pattern id="weave" width="7" height="7" patternUnits="userSpaceOnUse">
+<path d="M0 3L3 6M4 2L6 0" stroke="#070809" stroke-opacity=".5" stroke-width="1.5"/>
+</pattern>
+</defs>
+<rect x="600" y="345" width="42" height="18" rx="4" fill="url(#grip)" stroke="#0c0d0e" stroke-width="2"/>
+<rect x="719" y="345" width="42" height="18" rx="4" fill="url(#grip)" stroke="#0c0d0e" stroke-width="2"/>
+<rect x="584" y="18" width="193" height="338" rx="13" fill="url(#rim)" stroke="#0a0b0d" stroke-width="3"/>
+<rect x="588" y="22" width="185" height="330" rx="11" fill="url(#base)" stroke="#353638" stroke-width="2"/>
+<rect x="595" y="30" width="171" height="315" rx="8" fill="url(#grip)" stroke="#0b0c0e" stroke-width="1.6"/>
+<rect x="601" y="35" width="159" height="303" rx="5" fill="url(#weave)" stroke="none" stroke-width="1"/>
+<path d="M591 23h179" fill="none" stroke="#76777a" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="680" cy="278" r="48" fill="url(#rim)" stroke="#0a0b0c" stroke-width="2"/>
+<circle cx="680" cy="278" r="42" fill="url(#ear)" stroke="none" stroke-width="1"/>
+<circle cx="680" cy="278" r="32" fill="#08090a" stroke="none" stroke-width="1"/>
+<rect x="22" y="372" width="26" height="33" rx="5" fill="url(#grip)" stroke="#08090a" stroke-width="2"/>
+<rect x="532" y="372" width="26" height="33" rx="5" fill="url(#grip)" stroke="#08090a" stroke-width="2"/>
+<rect x="15" y="300" width="557" height="83" rx="6" fill="url(#rim)" stroke="#0a0b0c" stroke-width="3"/>
+<rect x="19" y="304" width="549" height="74" rx="5" fill="url(#cup)" stroke="none" stroke-width="1"/>
+<rect x="21" y="305" width="545" height="72" rx="5" fill="url(#grid)" stroke="none" stroke-width="1"/>
+<path d="M29 304H558" fill="none" stroke="#76777a" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="33" y="378" width="521" height="4" rx="2" fill="url(#steel)" stroke="none" stroke-width="1"/>
+<path d="M307 310l67 65" fill="none" stroke="url(#grip)" stroke-width="24" stroke-linejoin="round" stroke-linecap="round"/>
+<path stroke-dasharray="1 6" d="M307 310l67 65" fill="none" stroke="#848588" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="593" y="310" width="146" height="101" rx="12" fill="url(#cap)" stroke="#0a0b0c" stroke-width="2"/>
+<rect x="601" y="368" width="129" height="34" rx="8" fill="url(#gloss)" stroke="#0a0b0c" stroke-width="2"/>
+<circle cx="692" cy="343" r="30" fill="#090a0b" stroke="url(#rim)" stroke-width="2"/>
+<circle cx="692" cy="339" r="26" fill="url(#rim)" stroke="#0c0d0e" stroke-width="2"/>
+<circle cx="692" cy="338" r="24" fill="url(#soft)" stroke="none" stroke-width="1"/>
+<path d="M689 320l3 9" fill="none" stroke="#949699" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="627" cy="335" r="8" fill="url(#rim)" stroke="#0a0a0c" stroke-width="2"/>
+<circle cx="627" cy="335" r="6.0" fill="url(#panel)" stroke="#111214" stroke-width="1"/>
+<circle cx="627" cy="335" r="2.72" fill="#0e0e10" stroke="#535457" stroke-width="1"/>
+<circle cx="649" cy="335" r="8" fill="url(#rim)" stroke="#0a0a0c" stroke-width="2"/>
+<circle cx="649" cy="335" r="6.0" fill="url(#panel)" stroke="#111214" stroke-width="1"/>
+<circle cx="649" cy="335" r="2.72" fill="#0e0e10" stroke="#535457" stroke-width="1"/>
+</svg>

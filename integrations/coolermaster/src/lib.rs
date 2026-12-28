@@ -1,6 +1,7 @@
 //! CoolNGine: klawiatury, myszy, podkładki i kontrolery świateł Cooler Master.
 //! MK850, SK620, CK720 i przewodowy CK721 mają osobne ścieżki HID.
 
+mod art;
 mod detect;
 mod keyboard;
 
@@ -55,7 +56,7 @@ pub const INTEGRATION: Integration = Integration {
     sound: None,
     settings: None,
     batteries: None,
-    artwork: &[],
+    artwork: art::ALL,
     background: None,
     isolated: || false,
 };

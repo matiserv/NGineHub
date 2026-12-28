@@ -201,10 +201,14 @@ impl Port for HidPort {
         let collection = self.with_features();
         let mut report = vec![0; collection.lengths.feature.max(1)];
         report[0] = number;
-        collection
+        let received = collection
             .device
             .get_feature_report(&mut report)
             .map_err(|_| Error::Unavailable)?;
+        if received == 0 || report[0] != number {
+            return Err(Error::UnexpectedReply);
+        }
+        report.truncate(received);
         Ok(report.split_off(1))
     }
 

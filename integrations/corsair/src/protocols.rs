@@ -1,6 +1,8 @@
 //! Corsair HID. See docs/review-corsair.md, corsair-nodes.md and corsair-link.md.
 
 pub mod bragi;
+#[cfg(test)]
+mod captures;
 pub mod link;
 pub mod node;
 pub mod nxp;

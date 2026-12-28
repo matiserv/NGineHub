@@ -219,6 +219,15 @@ pub const PAIRED_KEYBOARDS: &[(u16, &str)] = &[
 ];
 
 pub fn paired_keyboard(model: &str) -> Option<&'static str> {
+    paired_name(model, Kind::Keyboard)
+}
+
+/// Display only. The receiver and slot still determine the USB connection.
+pub fn paired_mouse(model: &str) -> Option<&'static str> {
+    paired_name(model, Kind::Mouse)
+}
+
+fn paired_name(model: &str, kind: Kind) -> Option<&'static str> {
     if model.len() != 12 || !model.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
@@ -227,15 +236,15 @@ pub fn paired_keyboard(model: &str) -> Option<&'static str> {
         PAIRED_KEYBOARDS
             .iter()
             .find(|(wpid, _)| *wpid == id)
-            .map(|p| p.1)
+            .map(|p| (Kind::Keyboard, p.1))
             .or_else(|| {
                 Product::find(id)
-                    .filter(|p| p.kind == Kind::Keyboard && p.protocol == Protocol::HidPlusPlus)
-                    .map(|p| p.name)
+                    .filter(|p| p.protocol == Protocol::HidPlusPlus)
+                    .map(|p| (p.kind, p.name))
             })
     });
-    let name = names.next()?;
-    names.all(|n| n == name).then_some(name)
+    let (found, name) = names.next()?;
+    (found == kind && names.all(|n| n == (kind, name))).then_some(name)
 }
 
 #[test]
@@ -244,6 +253,18 @@ fn transport_tuple_does_not_promote_a_shared_receiver() {
     assert_eq!(paired_keyboard("404D00000000"), Some("Logitech K400 Plus"));
     assert_eq!(paired_keyboard("408A0000400E"), None);
     assert_eq!(paired_keyboard("0000C5470000"), None);
+    assert_eq!(paired_mouse("4086C0900000"), Some("Logitech G703 HERO"));
+    assert_eq!(paired_mouse("4099c0950000"), Some("Logitech G502 X PLUS"));
+    for model in [
+        "C090",
+        "4086C09000xx",
+        "C090C0950000",
+        "408AC0900000",
+        "0000C5470000",
+        "0000C2490000",
+    ] {
+        assert_eq!(paired_mouse(model), None, "{model}");
+    }
     for &(id, _) in PAIRED_KEYBOARDS {
         assert!(Product::find(id).is_none());
     }

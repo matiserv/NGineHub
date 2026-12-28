@@ -1,6 +1,7 @@
 //! LumiNGine: lampy i paski w sieci domowej. Hue, Govee, Nanoleaf, WLED
 //! i E1.31. Program rozmawia tylko z lampami, które użytkownik dodał.
 
+mod art;
 mod config;
 mod e131;
 mod govee;
@@ -59,7 +60,7 @@ pub const INTEGRATION: Integration = Integration {
     sound: None,
     settings: None,
     batteries: None,
-    artwork: &[],
+    artwork: art::ALL,
     background: None,
     isolated: || false,
 };

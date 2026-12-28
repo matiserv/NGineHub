@@ -187,14 +187,24 @@ mod tests {
         };
         assert!(matches(&i, "a"));
         assert!(!matches(&i, "b"));
-        i.shape.reports = vec![('f', 6)];
+        i.pid = 0x501f; // Thor 230 Lite
         assert!(!matches(&i, "a"));
+        i.pid = 0x5020;
+        // The OEM configuration and flash blocks are separate collections.
+        for (report, bytes) in [(5, 6), (6, 1032), (6, 382), (8, 1032)] {
+            i.shape.reports = vec![('f', report)];
+            i.shape.feature = bytes;
+            assert!(!matches(&i, "a"));
+        }
     }
 
     #[test]
     fn tkl_has_87_independent_addresses_and_black_padding() {
-        let _ = shape();
-        let colours: Vec<_> = keys().map(|(hid, _)| Rgb(hid, 1, 2)).collect();
+        let colours: Vec<_> = shape()
+            .spots()
+            .iter()
+            .map(|spot| Rgb(spot.key.unwrap(), 1, 2))
+            .collect();
         assert_eq!(colours.len(), 87);
         let report = live_report(&colours);
         assert_eq!(&report[..4], &[8, 10, 122, 1]);
@@ -220,5 +230,41 @@ mod tests {
         );
         assert_eq!(&report[310..], &[0; 72]);
         assert!(live_report(&[])[4..].iter().all(|&b| b == 0));
+    }
+
+    #[test]
+    fn thor230_controller_addresses_reach_the_live_report() {
+        // Independent inputs from the published controller descriptor and
+        // report 08 observations. See docs/usb-razer-genesis.md.
+        let board = shape();
+        let mut colours = vec![Rgb(0, 0, 0); board.spots().len()];
+        let mut expected = [0; 382];
+        expected[..4].copy_from_slice(&[0x08, 0x0a, 0x7a, 0x01]);
+        for (hid, address) in [
+            (58, 12),  // F1
+            (63, 42),  // F6
+            (72, 96),  // Pause
+            (42, 79),  // Backspace
+            (49, 80),  // ANSI backslash
+            (40, 81),  // Enter
+            (229, 82), // Right Shift
+            (228, 83), // Right Ctrl
+            (240, 59), // Fn
+            (101, 65), // Menu
+            (82, 94),  // Up
+            (80, 89),  // Left
+            (81, 95),  // Down
+            (79, 101), // Right
+        ] {
+            let index = board
+                .spots()
+                .iter()
+                .position(|s| s.key == Some(hid))
+                .unwrap();
+            colours[index] = Rgb(0x23, hid, 0xc7);
+            let offset = 4 + 3 * address;
+            expected[offset..offset + 3].copy_from_slice(&[0x23, hid, 0xc7]);
+        }
+        assert_eq!(live_report(&colours), expected);
     }
 }

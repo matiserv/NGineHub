@@ -1,6 +1,7 @@
 //! EndoNGine: klawiatury i myszy Endorfy, dawniej SPC Gear. Ustawienia trafiają
 //! do pamięci urządzenia.
 
+mod art;
 mod catalog;
 mod evision;
 mod viro;
@@ -51,7 +52,7 @@ pub const INTEGRATION: Integration = Integration {
     sound: None,
     settings: None,
     batteries: Some(|_| Box::new(|| ngine_ui::ask_batteries(connected()))),
-    artwork: &[],
+    artwork: art::ALL,
     background: None,
     isolated: || false,
 };

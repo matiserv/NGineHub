@@ -1,0 +1,128 @@
+<svg width="640" height="594" viewBox="0 0 640 594" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<defs>
+<linearGradient id="rim" x2="65%" y2="95%">
+<stop offset="0%" stop-color="#96989a"/>
+<stop offset="22%" stop-color="#606265"/>
+<stop offset="58%" stop-color="#383a3d"/>
+<stop offset="86%" stop-color="#141518"/>
+<stop offset="100%" stop-color="#505154"/>
+</linearGradient>
+<linearGradient id="cap" x2="65%" y2="95%">
+<stop offset="0%" stop-color="#56575b"/>
+<stop offset="45%" stop-color="#404144"/>
+<stop offset="92%" stop-color="#27282a"/>
+<stop offset="100%" stop-color="#1b1c1e"/>
+</linearGradient>
+<linearGradient id="grip" x2="100%" y2="0%">
+<stop offset="0%" stop-color="#111113"/>
+<stop offset="14%" stop-color="#292a2c"/>
+<stop offset="53%" stop-color="#1e1e20"/>
+<stop offset="90%" stop-color="#26272b"/>
+<stop offset="100%" stop-color="#0d0e10"/>
+</linearGradient>
+<linearGradient id="tire" x2="100%" y2="0%">
+<stop offset="0%" stop-color="#18191b"/>
+<stop offset="15%" stop-color="#545558"/>
+<stop offset="46%" stop-color="#2b2c2f"/>
+<stop offset="82%" stop-color="#292a2c"/>
+<stop offset="100%" stop-color="#101113"/>
+</linearGradient>
+<linearGradient id="gloss" x2="100%" y2="0%">
+<stop offset="0%" stop-color="#060708"/>
+<stop offset="10%" stop-color="#1e1f21"/>
+<stop offset="21%" stop-color="#77797c"/>
+<stop offset="27%" stop-color="#252528"/>
+<stop offset="37%" stop-color="#505155"/>
+<stop offset="57%" stop-color="#0e0e0f"/>
+<stop offset="100%" stop-color="#050506"/>
+</linearGradient>
+<radialGradient id="palm" cx="38%" cy="33%" r="72%">
+<stop offset="0%" stop-color="#38393c"/>
+<stop offset="38%" stop-color="#27282a"/>
+<stop offset="71%" stop-color="#171819"/>
+<stop offset="91%" stop-color="#303134"/>
+<stop offset="100%" stop-color="#161719"/>
+</radialGradient>
+<linearGradient id="satin" x2="100%" y2="0%">
+<stop offset="0%" stop-color="#111214"/>
+<stop offset="14%" stop-color="#46474a"/>
+<stop offset="31%" stop-color="#2b2c2f"/>
+<stop offset="58%" stop-color="#161719"/>
+<stop offset="86%" stop-color="#36373a"/>
+<stop offset="100%" stop-color="#0d0e10"/>
+</linearGradient>
+<radialGradient id="ear" cx="42%" cy="28%" r="74%">
+<stop offset="0%" stop-color="#242427"/>
+<stop offset="27%" stop-color="#161719"/>
+<stop offset="68%" stop-color="#0c0d0e"/>
+<stop offset="83%" stop-color="#08090a"/>
+<stop offset="100%" stop-color="#343538"/>
+</radialGradient>
+<pattern id="weave" width="7" height="7" patternUnits="userSpaceOnUse">
+<path d="M0 3L3 6M4 2L6 0" stroke="#070809" stroke-opacity=".5" stroke-width="1.5"/>
+</pattern>
+<radialGradient id="housing" cx="37%" cy="21%" r="80%">
+<stop offset="0%" stop-color="#56575b" stop-opacity="1"/>
+<stop offset="47%" stop-color="#434448" stop-opacity="1"/>
+<stop offset="76%" stop-color="#2e2f32" stop-opacity="1"/>
+<stop offset="92%" stop-color="#1e1f22" stop-opacity="1"/>
+<stop offset="100%" stop-color="#101113" stop-opacity="1"/>
+</radialGradient>
+<linearGradient id="shell" x2="0%" y2="100%">
+<stop offset="0%" stop-color="#808185"/>
+<stop offset="7%" stop-color="#5b5c60"/>
+<stop offset="26%" stop-color="#424347"/>
+<stop offset="47%" stop-color="#303135"/>
+<stop offset="77%" stop-color="#202124"/>
+<stop offset="92%" stop-color="#161719"/>
+<stop offset="100%" stop-color="#252629"/>
+</linearGradient>
+<linearGradient id="steelcap" x2="65%" y2="95%">
+<stop offset="0%" stop-color="#333537"/>
+<stop offset="22%" stop-color="#77797c"/>
+<stop offset="46%" stop-color="#55565a"/>
+<stop offset="81%" stop-color="#2b2c2f"/>
+<stop offset="100%" stop-color="#111214"/>
+</linearGradient>
+<radialGradient id="silicone" cx="46%" cy="17%" r="82%">
+<stop offset="0%" stop-color="#444549" stop-opacity="1"/>
+<stop offset="50%" stop-color="#333539" stop-opacity="1"/>
+<stop offset="77%" stop-color="#202124" stop-opacity="1"/>
+<stop offset="92%" stop-color="#151619" stop-opacity="1"/>
+<stop offset="100%" stop-color="#0d0e10" stop-opacity="1"/>
+</radialGradient>
+<radialGradient id="siliconeTip" cx="50%" cy="50%" r="50%">
+<stop offset="0%" stop-color="#0e0e10" stop-opacity="1"/>
+<stop offset="46%" stop-color="#121315" stop-opacity="1"/>
+<stop offset="68%" stop-color="#333438" stop-opacity="1"/>
+<stop offset="83%" stop-color="#393a3d" stop-opacity="1"/>
+<stop offset="98%" stop-color="#151618" stop-opacity="1"/>
+</radialGradient>
+</defs>
+<g id="pair">
+<path d="M105 228Q129 414 300 483L315 512" fill="none" stroke="#090a0b" stroke-width="15.0" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M105 228Q129 414 300 483L315 512" fill="none" stroke="url(#satin)" stroke-width="12" stroke-linejoin="round" stroke-linecap="round"/>
+<g transform="rotate(-8 104 197)">
+<rect x="87" y="152" width="34" height="94" rx="12" fill="url(#tire)" stroke="#0a0b0c" stroke-width="2"/>
+<rect x="91" y="204" width="26" height="50" rx="6" fill="url(#satin)" stroke="#0c0d0e" stroke-width="1"/>
+<path d="M92 220L115 220M92 227L115 227M92 234L115 234" fill="none" stroke="#0a0c0e" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+</g>
+<g transform="rotate(25 175 122)">
+<rect x="132" y="83" width="98" height="78" rx="27" fill="url(#gloss)" stroke="#090a0c" stroke-width="3"/>
+<path d="M208 52C235 40 280 72 281 121C282 164 257 190 229 192C203 196 191 181 193 169Q208 121 191 77Q185 58 208 52Z" fill="url(#silicone)" stroke="#0b0c0e" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<ellipse cx="247" cy="124" rx="37" ry="56" fill="url(#siliconeTip)" stroke="#111315" stroke-width="1.6"/>
+<ellipse cx="249" cy="125" rx="18" ry="31" fill="url(#ear)" stroke="#08090c" stroke-width="2"/>
+<ellipse cx="246" cy="125" rx="13" ry="25" fill="url(#weave)" stroke="none" stroke-width="1"/>
+<path d="M198 58Q218 43 245 68" fill="none" stroke="#76777a" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/>
+</g>
+<rect x="80" y="65" width="131" height="117" rx="43" fill="url(#shell)" stroke="#0b0c0e" stroke-width="2"/>
+<ellipse cx="100" cy="122" rx="69" ry="74" fill="url(#satin)" stroke="#0b0c0d" stroke-width="2"/>
+<ellipse cx="90" cy="119" rx="57" ry="67" fill="url(#housing)" stroke="url(#rim)" stroke-width="3"/>
+<ellipse cx="86" cy="117" rx="45" ry="54" fill="url(#palm)" stroke="url(#steelcap)" stroke-width="3"/>
+<ellipse cx="84" cy="118" rx="40" ry="47" fill="url(#cap)" stroke="none" stroke-width="1"/>
+<rect x="77" y="71" width="22" height="4" rx="2" fill="#101113" stroke="none" stroke-width="1"/>
+</g>
+<use xlink:href="#pair" transform="translate(640 0) scale(-1 1)"/>
+<rect x="299" y="482" width="42" height="65" rx="10" fill="url(#satin)" stroke="#0a0b0c" stroke-width="2"/>
+<rect x="309" y="540" width="22" height="36" rx="5" fill="url(#grip)" stroke="#08090a" stroke-width="2"/>
+</svg>

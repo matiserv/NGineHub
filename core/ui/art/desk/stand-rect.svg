@@ -1,0 +1,28 @@
+<svg width="440" height="640" viewBox="0 0 440 640" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<linearGradient id="cap" x2="65%" y2="95%"><stop offset="0%" stop-color="#56575b"/><stop offset="45%" stop-color="#404144"/><stop offset="92%" stop-color="#27282a"/><stop offset="100%" stop-color="#1b1c1e"/></linearGradient>
+<linearGradient id="grip" x2="100%" y2="0%"><stop offset="0%" stop-color="#111113"/><stop offset="14%" stop-color="#292a2c"/><stop offset="53%" stop-color="#1e1e20"/><stop offset="90%" stop-color="#26272b"/><stop offset="100%" stop-color="#0d0e10"/></linearGradient>
+<linearGradient id="tire" x2="100%" y2="0%"><stop offset="0%" stop-color="#18191b"/><stop offset="15%" stop-color="#545558"/><stop offset="46%" stop-color="#2b2c2f"/><stop offset="82%" stop-color="#292a2c"/><stop offset="100%" stop-color="#101113"/></linearGradient>
+<linearGradient id="base" x2="65%" y2="95%"><stop offset="0%" stop-color="#4b4c50"/><stop offset="32%" stop-color="#313234"/><stop offset="100%" stop-color="#18191b"/></linearGradient>
+<linearGradient id="slot" x2="0%" y2="100%"><stop offset="0%" stop-color="#323336"/><stop offset="29%" stop-color="#171719"/><stop offset="100%" stop-color="#090a0b"/></linearGradient>
+<linearGradient id="felt" x2="65%" y2="95%"><stop offset="0%" stop-color="#38393c"/><stop offset="48%" stop-color="#303034"/><stop offset="100%" stop-color="#1b1b1e"/></linearGradient>
+<linearGradient id="steel" x2="100%" y2="0%"><stop offset="0%" stop-color="#909195"/><stop offset="25%" stop-color="#c8c8cd"/><stop offset="48%" stop-color="#67696e"/><stop offset="85%" stop-color="#47484d"/><stop offset="100%" stop-color="#8b8b91"/></linearGradient></defs>
+<rect x="45" y="550" width="350" height="55" rx="12" fill="url(#tire)" stroke="#090a0b" stroke-width="2"/>
+<rect x="45" y="550" width="350" height="48" rx="8" fill="url(#steel)" stroke="#090a0b" stroke-width="2"/>
+<rect x="45" y="545" width="350" height="47" rx="7" fill="url(#grip)" stroke="#090a0b" stroke-width="2"/>
+<path d="M75 456h290q7 0 9 6l21 98q1 8 -9 8h-332q-11 0 -9 -9l21 -97q2 -6 9 -6Z" fill="url(#base)" stroke="#121213" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M53 566h334" fill="none" stroke="#76777a" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M245 51Q267 40 310 33L335 34V470Q337 484 301 498H215Q245 477 245 450Z" fill="url(#base)" stroke="#0a0a0b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M317 41L335 34V470L316 483Z" fill="url(#grip)" stroke="#0a0a0b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M246 54V454Q243 477 222 495" fill="none" stroke="#76777a" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M120 43L190 24 318 24Q337 25 335 47L316 57Q312 45 300 48H121Z" fill="url(#cap)" stroke="#0a0a0b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M121 43L193 25H322L297 48H121Z" fill="url(#felt)" stroke="#0a0a0b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="118" y="43" width="177" height="22" rx="4" fill="url(#grip)" stroke="#090a0b" stroke-width="2"/>
+<path d="M121 44H291" fill="none" stroke="#76777a" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="123" y="36" width="17" height="14" rx="3" fill="url(#tire)" stroke="#090a0b" stroke-width="2"/>
+<rect x="50" y="562" width="340" height="7" rx="3" fill="url(#base)" stroke="#090a0b" stroke-width="2"/>
+<circle cx="103" cy="579" r="6" fill="url(#slot)" stroke="#090a0b" stroke-width="2"/>
+<g transform="translate(291 578) scale(1)" ><rect x="0" y="0" width="34" height="14" rx="2" fill="url(#slot)" stroke="#77787b" stroke-width="1.4"/><rect x="4" y="4" width="26" height="4" rx="1" fill="#929297" stroke="none" stroke-width="1"/><rect x="5" y="6" width="24" height="1" rx="0" fill="#4e4e53" stroke="none" stroke-width="1"/></g>
+<rect x="181" y="502" width="31" height="18" rx="3" fill="url(#grip)" stroke="#090a0b" stroke-width="2"/>
+<g transform="translate(184 504) scale(0.76)" ><rect x="0" y="0" width="34" height="14" rx="2" fill="url(#slot)" stroke="#77787b" stroke-width="1.4"/><rect x="4" y="4" width="26" height="4" rx="1" fill="#929297" stroke="none" stroke-width="1"/><rect x="5" y="6" width="24" height="1" rx="0" fill="#4e4e53" stroke="none" stroke-width="1"/></g>
+</svg>

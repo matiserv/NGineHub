@@ -1,0 +1,146 @@
+<svg width="440" height="660" viewBox="0 0 440 660" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<defs>
+<linearGradient id="rim" x2="65%" y2="95%">
+<stop offset="0%" stop-color="#96989a"/>
+<stop offset="22%" stop-color="#606265"/>
+<stop offset="58%" stop-color="#383a3d"/>
+<stop offset="86%" stop-color="#141518"/>
+<stop offset="100%" stop-color="#505154"/>
+</linearGradient>
+<radialGradient id="panel" cx="42%" cy="28%" r="74%">
+<stop offset="0%" stop-color="#515356"/>
+<stop offset="55%" stop-color="#38393c"/>
+<stop offset="89%" stop-color="#222326"/>
+<stop offset="100%" stop-color="#131416"/>
+</radialGradient>
+<linearGradient id="cap" x2="65%" y2="95%">
+<stop offset="0%" stop-color="#56575b"/>
+<stop offset="45%" stop-color="#404144"/>
+<stop offset="92%" stop-color="#27282a"/>
+<stop offset="100%" stop-color="#1b1c1e"/>
+</linearGradient>
+<linearGradient id="grip" x2="100%" y2="0%">
+<stop offset="0%" stop-color="#111113"/>
+<stop offset="14%" stop-color="#292a2c"/>
+<stop offset="53%" stop-color="#1e1e20"/>
+<stop offset="90%" stop-color="#26272b"/>
+<stop offset="100%" stop-color="#0d0e10"/>
+</linearGradient>
+<linearGradient id="lip" x2="100%" y2="0%">
+<stop offset="0%" stop-color="#333537"/>
+<stop offset="40%" stop-color="#88898b"/>
+<stop offset="70%" stop-color="#545658"/>
+<stop offset="100%" stop-color="#222326"/>
+</linearGradient>
+<linearGradient id="base" x2="65%" y2="95%">
+<stop offset="0%" stop-color="#4b4c50"/>
+<stop offset="32%" stop-color="#313234"/>
+<stop offset="100%" stop-color="#18191b"/>
+</linearGradient>
+<linearGradient id="satin" x2="100%" y2="0%">
+<stop offset="0%" stop-color="#111214"/>
+<stop offset="14%" stop-color="#46474a"/>
+<stop offset="31%" stop-color="#2b2c2f"/>
+<stop offset="58%" stop-color="#161719"/>
+<stop offset="86%" stop-color="#36373a"/>
+<stop offset="100%" stop-color="#0d0e10"/>
+</linearGradient>
+<linearGradient id="cup" x2="0%" y2="100%">
+<stop offset="0%" stop-color="#525355"/>
+<stop offset="12%" stop-color="#3c3d40"/>
+<stop offset="49%" stop-color="#222325"/>
+<stop offset="75%" stop-color="#17181a"/>
+<stop offset="96%" stop-color="#0b0c0e"/>
+<stop offset="100%" stop-color="#282a2d"/>
+</linearGradient>
+<linearGradient id="steel" x2="65%" y2="95%">
+<stop offset="0%" stop-color="#45464a"/>
+<stop offset="15%" stop-color="#adaeb1"/>
+<stop offset="36%" stop-color="#65676a"/>
+<stop offset="63%" stop-color="#46474a"/>
+<stop offset="96%" stop-color="#242629"/>
+<stop offset="100%" stop-color="#424448"/>
+</linearGradient>
+<pattern id="fine" width="5" height="5" patternUnits="userSpaceOnUse">
+<path d="M0 3L3 0M3 5L5 3" stroke="#c1c3c6" stroke-opacity=".17" stroke-width="1"/>
+</pattern>
+<linearGradient id="edgefalloff" x1="40%" y1="0%" x2="82%" y2="97%">
+<stop offset="0%" stop-color="#d6d7da" stop-opacity="0.63"/>
+<stop offset="17%" stop-color="#96989e" stop-opacity="0.73"/>
+<stop offset="48%" stop-color="#82848a" stop-opacity="0.36"/>
+<stop offset="70%" stop-color="#16171a" stop-opacity="0.35"/>
+<stop offset="100%" stop-color="#1e1f23" stop-opacity="0.1"/>
+</linearGradient>
+<pattern id="velour" width="6" height="6" patternUnits="userSpaceOnUse">
+<path d="M1 1L2 2M4 3L5 4M0 5L1 6" stroke="#010204" stroke-opacity=".33" stroke-width="1.1"/>
+<path d="M4 1L5 2M2 4L3 5" stroke="#e1e2e4" stroke-opacity=".1" stroke-width="1"/>
+</pattern>
+<linearGradient id="lightpost" x2="100%" y2="0%">
+<stop offset="0%" stop-color="#151618"/>
+<stop offset="18%" stop-color="#3b3c41"/>
+<stop offset="35%" stop-color="#4a4b50"/>
+<stop offset="62%" stop-color="#222326"/>
+<stop offset="82%" stop-color="#18191b"/>
+<stop offset="100%" stop-color="#101113"/>
+</linearGradient>
+<linearGradient id="foamhead" x2="100%" y2="0%">
+<stop offset="0%" stop-color="#15161a"/>
+<stop offset="17%" stop-color="#333438"/>
+<stop offset="28%" stop-color="#3d3f43"/>
+<stop offset="51%" stop-color="#303134"/>
+<stop offset="78%" stop-color="#202124"/>
+<stop offset="100%" stop-color="#0f1012"/>
+</linearGradient>
+<linearGradient id="railbase" x2="100%" y2="0%">
+<stop offset="0%" stop-color="#111214"/>
+<stop offset="14%" stop-color="#333438"/>
+<stop offset="34%" stop-color="#3e4043"/>
+<stop offset="70%" stop-color="#1e1f21"/>
+<stop offset="90%" stop-color="#111214"/>
+<stop offset="100%" stop-color="#191a1c"/>
+</linearGradient>
+<linearGradient id="falloff" x1="35%" y1="0%" x2="68%" y2="100%">
+<stop offset="0%" stop-color="#f0f1f3" stop-opacity="0.31"/>
+<stop offset="9%" stop-color="#7b7c80" stop-opacity="0.08"/>
+<stop offset="46%" stop-color="#323335" stop-opacity="0.02"/>
+<stop offset="81%" stop-color="#010204" stop-opacity="0.09"/>
+<stop offset="100%" stop-color="#020305" stop-opacity="0.66"/>
+</linearGradient>
+<radialGradient id="corner" cx="35%" cy="17%" r="86%">
+<stop offset="0%" stop-color="#efeff0" stop-opacity="0.09"/>
+<stop offset="24%" stop-color="#343539" stop-opacity="0.1"/>
+<stop offset="42%" stop-color="#101113" stop-opacity="0.08"/>
+<stop offset="71%" stop-color="#070809" stop-opacity="0.25"/>
+<stop offset="96%" stop-color="#060708" stop-opacity="0.38"/>
+</radialGradient>
+<pattern id="knurl" width="3.6" height="8" patternUnits="userSpaceOnUse">
+<path d="M1 0V8" stroke="#08090b" stroke-opacity=".9" stroke-width="1.6"/>
+</pattern>
+</defs>
+<rect x="75" y="603" width="290" height="36" rx="13" fill="url(#railbase)" stroke="#0b0c0d" stroke-width="2"/>
+<ellipse cx="220" cy="624" rx="145" ry="21" fill="url(#grip)" stroke="#08090b" stroke-width="2"/>
+<ellipse cx="220" cy="620" rx="145" ry="18" fill="url(#railbase)" stroke="none" stroke-width="1"/>
+<ellipse cx="220" cy="604" rx="145" ry="28" fill="url(#cap)" stroke="url(#edgefalloff)" stroke-width="2"/>
+<ellipse cx="220" cy="604" rx="138" ry="25" fill="url(#base)" stroke="none" stroke-width="1"/>
+<ellipse cx="220" cy="604" rx="131" ry="22" fill="url(#corner)" stroke="none" stroke-width="1"/>
+<ellipse cx="220" cy="605" rx="47" ry="10" fill="#0e0f10" stroke="url(#edgefalloff)" stroke-width="1"/>
+<rect x="190" y="466" width="60" height="141" rx="7" fill="url(#lightpost)" stroke="#08090b" stroke-width="2"/>
+<rect x="182" y="557" width="76" height="50" rx="6" fill="url(#satin)" stroke="#0a0b0c" stroke-width="2"/>
+<ellipse cx="220" cy="557" rx="38" ry="6" fill="url(#panel)" stroke="url(#rim)" stroke-width="1.5"/>
+<rect x="191" y="532" width="58" height="26" rx="5" fill="url(#lightpost)" stroke="none" stroke-width="1"/>
+<path d="M190 533q30 7 60 0" fill="none" stroke="#111214" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M130 308V426Q130 449 155 467L220 505" fill="none" stroke="#090a0b" stroke-width="21.0" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M130 308V426Q130 449 155 467L220 505" fill="none" stroke="url(#rim)" stroke-width="18" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="98" y="284" width="53" height="51" rx="10" fill="url(#lip)" stroke="#0b0c0d" stroke-width="3"/>
+<rect x="140" y="163" width="160" height="247" rx="17" fill="url(#satin)" stroke="#08090a" stroke-width="2"/>
+<rect x="134" y="22" width="172" height="207" rx="37" fill="url(#cup)" stroke="#0a0b0c" stroke-width="2"/>
+<rect x="136" y="26" width="168" height="198" rx="34" fill="url(#fine)" stroke="none" stroke-width="1"/>
+<rect x="141" y="221" width="158" height="15" rx="5" fill="url(#rim)" stroke="#090a0b" stroke-width="1"/>
+<rect x="200" y="265" width="40" height="103" rx="18" fill="url(#grip)" stroke="#0a0b0e" stroke-width="2"/>
+<rect x="204" y="307" width="32" height="11" rx="4" fill="url(#steel)" stroke="none" stroke-width="1"/>
+<rect x="133" y="23" width="174" height="197" rx="35" fill="url(#foamhead)" stroke="#101113" stroke-width="2"/>
+<rect x="134" y="23" width="172" height="196" rx="34" fill="url(#velour)" stroke="none" stroke-width="1"/>
+<rect x="134" y="23" width="172" height="196" rx="34" fill="url(#falloff)" stroke="none" stroke-width="1"/>
+<path d="M145 42Q152 25 176 25H255" fill="none" stroke="#76777a" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="99" y="289" width="23" height="40" rx="4" fill="url(#knurl)" stroke="none" stroke-width="1"/>
+</svg>

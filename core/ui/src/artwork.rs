@@ -13,14 +13,19 @@ use gpui::{
 use ngine_core::{
     config::Rgb,
     device::{LightZone, MouseButton},
-    keys::KEYS,
 };
 
 #[cfg(windows)]
 use ngine_core::extensions::{self, Catalog, Drawing, Mark};
 
 pub use crate::stage::{Part, Place, Side};
+pub mod audio;
+pub mod desk;
+mod key_layout;
+pub mod keys;
+pub mod mice;
 use crate::{DetectedDevice, DeviceKind, Integration, device_art, widgets::hex};
+pub use key_layout::KeyLayout;
 
 /// Rozmiar rysunku i światła do pokazania. Położenia od 0.0 do 1.0.
 pub struct Preview<'a> {
@@ -67,8 +72,11 @@ pub struct Artwork {
     picture: Picture,
     buttons: &'static [(MouseButton, Place)],
     zones: &'static [(LightZone, Place)],
+    studio_zones: bool,
     parts: &'static [(Part, Place)],
     keys: Option<Keys>,
+    layout: KeyLayout,
+    catalogue: bool,
 }
 
 impl Artwork {
@@ -87,8 +95,11 @@ impl Artwork {
             picture,
             buttons: &[],
             zones: &[],
+            studio_zones: false,
             parts: &[],
             keys: None,
+            layout: KeyLayout::Standard,
+            catalogue: false,
         }
     }
 
@@ -97,10 +108,48 @@ impl Artwork {
         self
     }
 
+    /// Require a complete model name after the optional vendor prefix.
+    /// A named edition such as Thor 230 Lite must not inherit Thor 230.
+    pub const fn catalogue(mut self) -> Self {
+        self.catalogue = true;
+        self
+    }
+
+    /// Bind a reusable enclosure to the names declared by one integration.
+    pub const fn for_models(mut self, names: &'static [&'static str]) -> Self {
+        self.models = names;
+        // Family landmarks can locate a matching zone reported by a driver.
+        // Studio only knows the device name. Require an explicit override
+        // before showing individual LEDs for a shared enclosure there.
+        self.studio_zones = false;
+        self.catalogue()
+    }
+
+    /// Passive keycaps for thumbnails and Studio. Interactive controls always
+    /// come from the connected driver's HID map.
+    pub const fn layout(mut self, layout: KeyLayout) -> Self {
+        self.layout = layout;
+        self
+    }
+
+    pub(crate) fn caps(&self, block: Keys) -> Vec<key_layout::Cap> {
+        self.layout.caps(block.columns)
+    }
+
+    pub(crate) fn key_rows(&self) -> u8 {
+        self.layout.rows()
+    }
+
+    /// Five-row keyboards omit the function row from the shared effect grid.
+    pub(crate) fn first_key_row(&self) -> f32 {
+        f32::from(6 - self.key_rows())
+    }
+
     /// Strefa bez nazwy to `Extra` z jej numerem od 1. Zmienia tylko rysunek,
     /// a efekt dalej liczy się z położenia w `lights::Shape`.
     pub const fn zones(mut self, places: &'static [(LightZone, Place)]) -> Self {
         self.zones = places;
+        self.studio_zones = true;
         self
     }
 
@@ -124,7 +173,8 @@ impl Artwork {
     }
 
     pub(crate) fn zone_places(&self) -> impl Iterator<Item = Place> {
-        self.zones.iter().map(|(_, place)| *place)
+        let zones = if self.studio_zones { self.zones } else { &[] };
+        zones.iter().map(|(_, place)| *place)
     }
 
     pub(crate) fn part(&self, part: Part) -> Option<Place> {
@@ -242,11 +292,7 @@ fn image(source: *const u8, step: u32, load: impl FnOnce() -> Image) -> Arc<Imag
 
 /// Nazwa musi zawierać wszystkie słowa modelu obok siebie, więc „Rival 5” nie
 /// pasuje do „Rival 500”. Wygrywa najdokładniejszy opis.
-pub(crate) fn find(
-    all: &'static [Artwork],
-    kind: DeviceKind,
-    name: &str,
-) -> Option<&'static Artwork> {
+pub fn find(all: &'static [Artwork], kind: DeviceKind, name: &str) -> Option<&'static Artwork> {
     let words = |text: &str| -> Vec<String> {
         let words = text.split(|c: char| !c.is_alphanumeric());
         words
@@ -254,14 +300,28 @@ pub(crate) fn find(
             .map(str::to_lowercase)
             .collect()
     };
-    let name = words(name);
+    // Keep the large catalogue allocation-free. Only package drawings and
+    // legacy aliases use loose token matching. Respect punctuation in names
+    // like 60HE+ and G9x, where a suffix identifies a different edition.
+    let tokens = std::cell::OnceCell::new();
     all.iter()
         .filter(|artwork| artwork.kind == kind)
         .filter_map(|artwork| {
             let lengths = artwork.models.iter().filter_map(|model| {
+                if artwork.catalogue {
+                    let start = name.len().checked_sub(model.len())?;
+                    let (prefix, tail) = name.split_at_checked(start)?;
+                    return (!tail.is_empty()
+                        && (prefix.is_empty() || prefix.ends_with(char::is_whitespace))
+                        && tail.eq_ignore_ascii_case(model))
+                    .then_some(model.len());
+                }
+                let name = tokens.get_or_init(|| words(name));
                 let model = words(model);
                 let fits = !model.is_empty() && name.windows(model.len()).any(|part| part == model);
-                fits.then_some(model.len())
+                fits.then_some(
+                    model.iter().map(String::len).sum::<usize>() + model.len().saturating_sub(1),
+                )
             });
             Some((lengths.max()?, artwork))
         })
@@ -408,7 +468,9 @@ pub(crate) fn thumbnail_for(
         accent,
         lights: &[],
     });
-    let caps = artwork.keys.map(|keys| small_keys(keys, w, h, accent));
+    let caps = artwork
+        .keys
+        .map(|keys| small_keys(keys, artwork.caps(keys), w, h, accent));
     div()
         .relative()
         .flex_none()
@@ -420,21 +482,29 @@ pub(crate) fn thumbnail_for(
 }
 
 /// Same kapturki, bez liter i klikania.
-fn small_keys(keys: Keys, width: f32, height: f32, accent: Rgb) -> impl IntoElement {
+fn small_keys(
+    keys: Keys,
+    caps: Vec<key_layout::Cap>,
+    width: f32,
+    height: f32,
+    accent: Rgb,
+) -> impl IntoElement {
     let unit = width * keys.width / keys.columns;
     let colour = rgb(hex(Rgb(74, 75, 80).mix(accent, 0.03)));
     canvas(
         |_, _, _| (),
         move |bounds, _, window, _| {
-            let shown = KEYS
-                .iter()
-                .filter(|key| key.x + key.width / 2. <= keys.columns + 0.1);
-            for key in shown {
+            for key in caps {
                 let left = keys.x * width + (key.x - key.width / 2.) * unit;
                 let top = keys.y * height + f32::from(key.row) * unit;
                 let corner = point(bounds.origin.x + px(left), bounds.origin.y + px(top));
-                let area = size(px(key.width * unit * 0.86), px(unit * 0.86));
-                window.paint_quad(fill(Bounds::new(corner, area), colour));
+                let area = size(
+                    px((key.width - 0.14) * unit),
+                    px((key.height - 0.14) * unit),
+                );
+                window.paint_quad(
+                    fill(Bounds::new(corner, area), colour).corner_radii(px(unit * 0.12)),
+                );
             }
         },
     )

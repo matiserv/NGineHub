@@ -222,6 +222,7 @@ impl Model {
             Driver::NxpMouse(highest_dpi, _) => {
                 let notice = self.side_effect();
                 let family = nxp::mouse::Mouse {
+                    pid: self.pid,
                     highest_dpi,
                     notice,
                 };

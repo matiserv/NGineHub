@@ -619,6 +619,43 @@ mod tests {
     }
 
     #[test]
+    fn g600_reads_the_active_slot_and_profile_three_fields_from_libratbag_1307() {
+        struct Replay;
+        impl Port for Replay {
+            fn backup(&self, _: &[u8]) -> Result<(), Error> {
+                panic!("read only");
+            }
+            fn set(&self, _: &[u8]) -> Result<(), Error> {
+                panic!("read only");
+            }
+            fn get(&self, report: u8, size: usize) -> Result<Vec<u8>, Error> {
+                match (report, size) {
+                    (0xf0, 4) => Ok(vec![0xf0, 8, 0, 0]),
+                    (0xf5, 154) => {
+                        let mut profile = vec![0; 154];
+                        profile[..6].copy_from_slice(&[0xf5, 0x1a, 0x5f, 0xb4, 0, 4]);
+                        profile[12..18].copy_from_slice(&[8, 2, 8, 24, 40, 64]);
+                        Ok(profile)
+                    }
+                    _ => panic!("unexpected report {report:02x}/{size}"),
+                }
+            }
+        }
+        let talk = Talk {
+            model: Model::G600,
+            port: Replay,
+        };
+        assert_eq!(talk.active_profile().unwrap(), 0);
+        let profile = talk.profile(2).unwrap();
+        let settings = talk.model.describe(&profile, 2);
+        assert_eq!(settings.colour(Setting::Colour(1)), Some(Rgb(26, 95, 180)));
+        assert_eq!(settings.number(Setting::ActiveDpiStage), Some(2));
+        for (stage, dpi) in [(1, 400), (2, 1200), (3, 2000), (4, 3200)] {
+            assert_eq!(settings.number(Setting::DpiStage(stage)), Some(dpi));
+        }
+    }
+
+    #[test]
     fn both_mice_describe_their_active_profile() {
         for model in [Model::G300, Model::G600] {
             let settings = mouse(model).read().unwrap();

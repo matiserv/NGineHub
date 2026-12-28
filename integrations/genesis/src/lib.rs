@@ -1,5 +1,6 @@
 //! GeneNGine: sprzęt Genesis. Thor 230 korzysta wyłącznie z ramek ulotnych.
 
+mod art;
 mod catalog;
 mod protocols;
 mod thor230;
@@ -58,7 +59,7 @@ pub const INTEGRATION: Integration = Integration {
     sound: None,
     settings: None,
     batteries: Some(|_| Box::new(|| ngine_ui::ask_batteries(connected()))),
-    artwork: &[],
+    artwork: art::ALL,
     background: None,
     isolated: || false,
 };

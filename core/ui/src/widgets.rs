@@ -200,8 +200,10 @@ pub fn labeled(label: impl Into<SharedString>, control: impl IntoElement) -> gpu
 pub struct Tip(SharedString);
 
 impl Render for Tip {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         div()
+            .max_w((window.viewport_size().width - px(20.)).clamp(px(1.), px(360.)))
+            .whitespace_normal()
             .px_2()
             .py_1()
             .rounded_md()
@@ -584,6 +586,9 @@ pub fn tile_content<P: 'static>(
         .into_any_element()
 }
 
+const POPUP_MARGIN: Pixels = px(10.);
+const POPUP_PADDING: Pixels = px(6.);
+
 /// Coś, co wyskakuje nad stroną i znika po kliknięciu obok.
 pub fn popover<P: WidgetHost>(
     id: &SharedString,
@@ -597,11 +602,13 @@ pub fn popover<P: WidgetHost>(
         .left_0()
         .child(
             deferred(
-                anchored().snap_to_window_with_margin(px(10.0)).child(
+                anchored().snap_to_window_with_margin(POPUP_MARGIN).child(
                     column()
                         .id(SharedString::from(format!("{id}-okno")))
+                        .whitespace_normal()
+                        .min_w_0()
                         .occlude()
-                        .p(px(6.0))
+                        .p(POPUP_PADDING)
                         .rounded_lg()
                         .border_1()
                         .border_color(rgb(TRACK))
@@ -620,6 +627,32 @@ pub fn popover<P: WidgetHost>(
             .with_priority(1),
         )
         .into_any_element()
+}
+
+#[derive(IntoElement)]
+struct SelectList {
+    id: SharedString,
+    items: Vec<gpui::Stateful<gpui::Div>>,
+}
+
+// Kotwica może przesunąć menu, ale nie zmniejszy go przy krawędzi okna.
+// Przed obliczeniem łamania tekstu uwzględnij oba marginesy, ramkę i odstępy.
+fn menu_extent(viewport: Pixels, limit: Pixels) -> Pixels {
+    (viewport - (POPUP_MARGIN + POPUP_PADDING + px(1.)) * 2.).clamp(px(1.), limit)
+}
+
+impl gpui::RenderOnce for SelectList {
+    fn render(self, window: &mut Window, _: &mut gpui::App) -> impl IntoElement {
+        let viewport = window.viewport_size();
+        let width = menu_extent(viewport.width, px(460.));
+        let list = column()
+            .id(SharedString::from(format!("{}-lista", self.id)))
+            .min_w(width.min(px(260.)))
+            .max_w(width)
+            .max_h(menu_extent(viewport.height, px(300.)))
+            .children(self.items);
+        scroll(format!("{}-przewijanie", self.id), list)
+    }
 }
 
 /// Lista rozwijana.
@@ -659,9 +692,11 @@ pub(crate) fn select_marked<P: WidgetHost>(
                 let selected = Some(n) == index;
                 row()
                     .spatial_id(SharedString::from(format!("{id}-{n}")), cx)
+                    .flex_none()
                     .justify_between()
                     .gap_4()
-                    .px_2()
+                    .pl_2()
+                    .pr_4()
                     .py_1p5()
                     .rounded_md()
                     .cursor_pointer()
@@ -671,17 +706,14 @@ pub(crate) fn select_marked<P: WidgetHost>(
                         pick(panel, n, cx);
                         cx.notify();
                     }))
-                    .child(name)
+                    .child(div().min_w_0().flex_1().whitespace_normal().child(name))
                     .children(selected.then(|| icon(Icon::Check, 15.0, ACCENT)))
             })
             .collect();
-        let list = column()
-            .id(SharedString::from(format!("{id}-lista")))
-            .min_w(px(260.0))
-            .max_w(px(460.0))
-            .max_h(px(300.0))
-            .children(items);
-        let list = crate::spatial::scroll(format!("{id}-przewijanie"), list);
+        let list = SelectList {
+            id: id.clone(),
+            items,
+        };
         popover(&id, list, cx)
     });
     let toggled = id.clone();
@@ -1689,6 +1721,14 @@ fn navigation<T: Copy + PartialEq + 'static, P: 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn select_list_fits_the_viewport_with_its_frame_and_margins() {
+        assert_eq!(menu_extent(px(388.), px(460.)), px(354.));
+        assert_eq!(menu_extent(px(260.), px(300.)), px(226.));
+        assert_eq!(menu_extent(px(0.), px(460.)), px(1.));
+        assert_eq!(menu_extent(px(1440.), px(460.)), px(460.));
+    }
 
     #[test]
     fn both_rgb_settings_links_restore_the_shared_page() {

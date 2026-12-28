@@ -1197,6 +1197,21 @@ impl Panel {
     ) -> AnyElement {
         let keyboard = self.keyboard();
         if keyboard.keys.is_empty() {
+            if let Some(art) = self.artwork {
+                let preview = crate::artwork::thumbnail_for(
+                    Element::Keyboard,
+                    Some(art),
+                    hex(self.scene(available).accent),
+                    available,
+                    300.,
+                );
+                return column()
+                    .items_center()
+                    .gap_3()
+                    .child(preview)
+                    .child(hint(t!("device.layout_missing")))
+                    .into_any_element();
+            }
             return hint(t!("device.layout_missing")).into_any_element();
         }
         let changed: Vec<u8> = self

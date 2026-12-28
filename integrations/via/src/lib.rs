@@ -2,6 +2,7 @@
 //! ma na żadnej liście, więc klawiatura sama mówi, co potrafi.
 
 mod actions;
+mod art;
 mod board;
 mod definition;
 mod feature;
@@ -44,7 +45,7 @@ pub const INTEGRATION: Integration = Integration {
     sound: None,
     settings: None,
     batteries: None,
-    artwork: &[],
+    artwork: art::ALL,
     background: None,
     isolated: || false,
 };
@@ -80,6 +81,8 @@ pub fn usb_models() -> impl Iterator<Item = ngine_ui::catalogue::UsbModel> {
         .chain(feature::models().map(|(vid, pid, _)| UsbModel::new(vid, pid)))
 }
 
+const K3_MAX: &str = "Keychron K3 Max ANSI RGB";
+
 pub fn catalogue() -> Vec<Listed> {
     let device = |name: &str| Listed::unchecked(DeviceKind::Keyboard, name, true);
     let mut list = vec![
@@ -88,7 +91,7 @@ pub fn catalogue() -> Vec<Listed> {
         device("Anvil Native").usb(0x7470, 0x0002),
     ];
     for pid in [0x0a30, 0xd030] {
-        list.push(device("Keychron K3 Max ANSI RGB").usb(0x3434, pid));
+        list.push(device(K3_MAX).usb(0x3434, pid));
     }
     list.extend(native::models().map(|(vid, pid, name)| device(name).usb(vid, pid)));
     list.extend(keychron::models().map(|(pid, model)| device(model.name).usb(0x3434, pid)));
@@ -108,18 +111,31 @@ impl Found {
             "" => "QMK",
             product => product,
         };
+        let board = Board {
+            usb: device.usb.clone(),
+            has_vial_mark: device.serial.contains(qmk::SERIAL_MARK),
+        };
+        // The firmware product string can be just "QMK" or "GMMK".
+        // Use the catalogue label without changing the selected protocol.
+        let name = match (device.usb.vid, device.usb.pid) {
+            (0x372e, 0x106c) => "AULA 8K",
+            (0x3554, 0xfa09) => "AULA 2.4 GHz",
+            (0x320f, _) => feature::Device::for_usb(&device.usb).map_or(name, |d| d.title()),
+            (0x3434, 0x0a30) => K3_MAX,
+            // A shared receiver alone does not identify a keyboard.
+            // The non-Vial probe validates 3434:0a30 in identify_k3.
+            (0x3434, 0xd030)
+                if !board.has_vial_mark && matches!(board.knowledge(), Knowledge::Profile(_)) =>
+            {
+                K3_MAX
+            }
+            (0x3434, pid) => keychron::model(pid).map_or(name, |model| model.name),
+            _ => native::title(&device.usb).unwrap_or(name),
+        };
         Self {
             stock: None,
-            board: Board {
-                usb: device.usb.clone(),
-                has_vial_mark: device.serial.contains(qmk::SERIAL_MARK),
-            },
-            name: match (device.usb.vid, device.usb.pid) {
-                (0x372e, 0x106c) => "AULA 8K",
-                (0x3554, 0xfa09) => "AULA 2.4 GHz",
-                _ => native::title(&device.usb).unwrap_or(name),
-            }
-            .into(),
+            board,
+            name: name.into(),
         }
     }
 
@@ -272,6 +288,30 @@ mod tests {
         assert!(!stock[0].detected().shared_rgb);
         let qmk = choose(&devices, &raw, &BTreeSet::new());
         assert!(qmk[0].stock.is_none());
+        assert_eq!(qmk[0].name, "Glorious GMMK Pro");
+        assert_eq!(qmk[0].name, stock[0].name);
+    }
+
+    #[test]
+    fn known_wired_boards_keep_their_catalogue_titles_on_generic_firmware() {
+        for (vid, pid, title) in [
+            (0x3434, 0x0a30, K3_MAX),
+            (0x3434, 0x0b10, "Keychron Q1 HE"),
+            (0x3434, 0x0e40, "Keychron K4 HE"),
+            (0x3434, 0xd030, "Receiver"),
+            (0x3434, 0xffff, "Receiver"),
+            (0x320f, 0x5045, "Glorious GMMK 2 65%"),
+            (0x320f, 0x504b, "Glorious GMMK 2 96%"),
+        ] {
+            let mut candidate = usb("Receiver", "");
+            candidate.usb.vid = vid;
+            candidate.usb.pid = pid;
+            let found = Found::new(&candidate);
+            assert_eq!(found.detected().name, title);
+            let shown = found.device();
+            assert_eq!(shown.name, title);
+            assert_eq!(shown.instance, candidate.usb.id);
+        }
     }
 
     #[test]

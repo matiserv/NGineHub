@@ -68,7 +68,7 @@ Find your device under its brand to see how far testing has gone.
 - **Expected to work** means the integration follows a documented protocol and still needs a hardware test. Support may cover only lighting or battery readings.
 - **Detection only** means the integration knows the name and has no model-specific controls.
 
-The table counts distinct catalogue names under each brand and shows the strongest rating per name. A kit, a receiver and separate editions can each have an entry. Each bullet is one name, even when it contains commas. The USB appendix lists only variants with explicit IDs and rates them separately. An ID can be shared or require a firmware, interface or product check. Check [connection and feature limits](docs/v0.4.3.md) for individual USB variants. Generic Windows audio controls, Dynamic Lighting and global macros alone do not raise a rating.
+The table counts distinct catalogue names under each brand and shows the strongest rating per name. A kit, a receiver and separate editions can each have an entry. Each bullet is one name, even when it contains commas. The USB appendix lists only variants with explicit IDs and rates them separately. An ID can be shared or require a firmware, interface or product check. See [connection and feature limits](docs/v0.4.3.md) for individual USB variants and [v0.4.4 illustrations and USB tests](docs/v0.4.4.md) for evidence and limitations. Generic Windows audio controls, Dynamic Lighting and global macros alone do not raise a rating.
 
 Own a device on this list? [Tell us what works](https://github.com/matiserv/NGineHub/issues/new/choose). See the [integration notes](docs/) for model-specific limits.
 ";
@@ -151,6 +151,44 @@ fn document() -> String {
 }
 
 type Models<'a> = BTreeMap<&'a str, (DeviceKind, Support)>;
+
+#[test]
+fn all_catalogue_models_have_an_illustration_for_their_actual_kind() {
+    let mut checked = std::collections::BTreeSet::new();
+    for brand in brands() {
+        let drawings = match brand.name {
+            "SteelSeries" => steelngine::INTEGRATION.artwork,
+            "HyperX" => hyperngine::INTEGRATION.artwork,
+            "Logitech" => lifengine::INTEGRATION.artwork,
+            "Razer" => razer::INTEGRATION.artwork,
+            "Genesis" => genesis::INTEGRATION.artwork,
+            "Dark Project" => dark::INTEGRATION.artwork,
+            "Nubi and AJAZZ" => nubi::INTEGRATION.artwork,
+            "Corsair" => corsair::INTEGRATION.artwork,
+            "Wooting" => wooting::INTEGRATION.artwork,
+            "QMK, VIA, Vial and other keyboards" => via::INTEGRATION.artwork,
+            "ROCCAT and Turtle Beach" => roccat::INTEGRATION.artwork,
+            "Endorfy and SPC Gear" => endorfy::INTEGRATION.artwork,
+            "Cooler Master" => coolermaster::INTEGRATION.artwork,
+            "MSI" => msi::INTEGRATION.artwork,
+            "AimNGine (multi-brand mice)" => aim::INTEGRATION.artwork,
+            "Network lighting" => network::INTEGRATION.artwork,
+            "ASUS" => asus::INTEGRATION.artwork,
+            "GIGABYTE" => gigabyte::INTEGRATION.artwork,
+            _ if brand.models.is_empty() => continue,
+            name => panic!("missing artwork registry for {name}"),
+        };
+        for model in brand.models {
+            let name = model.name.as_str();
+            let art = ngine_ui::artwork::find(drawings, model.kind, name);
+            assert!(art.is_some(), "{} {:?}: {name}", brand.name, model.kind);
+            checked.insert((brand.name, model.kind, model.name));
+        }
+    }
+    // A name can denote several devices, e.g. G PRO includes a headset,
+    // keyboard and mouse. All of them need separate kind-aware lookups.
+    assert!(checked.len() >= 1696);
+}
 
 /// Ten sam model miewa kilka numerów USB, każdy z innym zakresem obsługi.
 fn without_repeats(models: &[Listed]) -> Models<'_> {

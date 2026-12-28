@@ -10,7 +10,12 @@ use ngine_core::{
 enum Format {
     Linear,
     Classic,
-    Extended { rows: u8, activate: u8 },
+    Extended {
+        rows: u8,
+        activate: u8,
+        length: u8,
+        last: u8,
+    },
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Layout {
@@ -48,12 +53,21 @@ impl Layout {
                     | 0x0292 | 0x0295 | 0x0298 | 0x0a24 => 63,
                     _ => 31,
                 };
-                let rows = if matches!(pid, 0x024e | 0x025a | 0x0a24) {
-                    31
-                } else {
-                    activate
+                // 0F03 has a distinct transaction and row format on some PIDs.
+                // 0266 sends an extra black triplet after its 22 logical columns.
+                // Preserve the advertised length on other compact keyboards.
+                let (rows, length, last) = match pid {
+                    0x0257 => (0x1f, 50, 14),
+                    0x0266 => (0x1f, 74, 22),
+                    0x024e | 0x025a | 0x0a24 => (0x1f, 71, width - 1),
+                    _ => (activate, 71, width - 1),
                 };
-                Format::Extended { rows, activate }
+                Format::Extended {
+                    rows,
+                    activate,
+                    length,
+                    last,
+                }
             }
         };
         Some(Self {
@@ -79,7 +93,9 @@ impl Layout {
             // 004C advertises 50 bytes, but 21 triplets occupy 63 bytes.
             Format::Linear => (255, &[50, 3, 12, 0, last]),
             Format::Classic => (255, &[70, 3, 11, 255, number, 0, last]),
-            Format::Extended { rows, .. } => (rows, &[71, 15, 3, 0, 0, number, 0, last]),
+            Format::Extended {
+                rows, length, last, ..
+            } => (rows, &[length, 15, 3, 0, 0, number, 0, last]),
         };
         frame[1] = tx;
         frame[5..5 + prefix.len()].copy_from_slice(prefix);
@@ -158,6 +174,8 @@ impl Grid {
     }
 }
 #[cfg(test)]
+mod captures;
+#[cfg(test)]
 mod tests {
     use super::*;
     #[derive(Default)]
@@ -196,6 +214,8 @@ mod tests {
         for (pid, upload, latch) in [
             (0x024e, 31, 63),
             (0x025a, 31, 63),
+            (0x0257, 31, 63),
+            (0x0266, 31, 31),
             (0x02ba, 159, 159),
             (0x0237, 255, 255),
             (0x02b0, 31, 31),

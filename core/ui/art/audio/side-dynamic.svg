@@ -1,0 +1,117 @@
+<svg width="440" height="660" viewBox="0 0 440 660" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<defs>
+<linearGradient id="rim" x2="65%" y2="95%">
+<stop offset="0%" stop-color="#96989a"/>
+<stop offset="22%" stop-color="#606265"/>
+<stop offset="58%" stop-color="#383a3d"/>
+<stop offset="86%" stop-color="#141518"/>
+<stop offset="100%" stop-color="#505154"/>
+</linearGradient>
+<radialGradient id="panel" cx="42%" cy="28%" r="74%">
+<stop offset="0%" stop-color="#515356"/>
+<stop offset="55%" stop-color="#38393c"/>
+<stop offset="89%" stop-color="#222326"/>
+<stop offset="100%" stop-color="#131416"/>
+</radialGradient>
+<linearGradient id="cap" x2="65%" y2="95%">
+<stop offset="0%" stop-color="#56575b"/>
+<stop offset="45%" stop-color="#404144"/>
+<stop offset="92%" stop-color="#27282a"/>
+<stop offset="100%" stop-color="#1b1c1e"/>
+</linearGradient>
+<linearGradient id="grip" x2="100%" y2="0%">
+<stop offset="0%" stop-color="#111113"/>
+<stop offset="14%" stop-color="#292a2c"/>
+<stop offset="53%" stop-color="#1e1e20"/>
+<stop offset="90%" stop-color="#26272b"/>
+<stop offset="100%" stop-color="#0d0e10"/>
+</linearGradient>
+<linearGradient id="base" x2="65%" y2="95%">
+<stop offset="0%" stop-color="#4b4c50"/>
+<stop offset="32%" stop-color="#313234"/>
+<stop offset="100%" stop-color="#18191b"/>
+</linearGradient>
+<linearGradient id="bone" x2="100%" y2="0%">
+<stop offset="0%" stop-color="#393a3d"/>
+<stop offset="25%" stop-color="#48494c"/>
+<stop offset="65%" stop-color="#313235"/>
+<stop offset="96%" stop-color="#1e1e20"/>
+<stop offset="100%" stop-color="#121314"/>
+</linearGradient>
+<linearGradient id="satin" x2="100%" y2="0%">
+<stop offset="0%" stop-color="#111214"/>
+<stop offset="14%" stop-color="#46474a"/>
+<stop offset="31%" stop-color="#2b2c2f"/>
+<stop offset="58%" stop-color="#161719"/>
+<stop offset="86%" stop-color="#36373a"/>
+<stop offset="100%" stop-color="#0d0e10"/>
+</linearGradient>
+<linearGradient id="edgefalloff" x1="40%" y1="0%" x2="82%" y2="97%">
+<stop offset="0%" stop-color="#d6d7da" stop-opacity="0.63"/>
+<stop offset="17%" stop-color="#96989e" stop-opacity="0.73"/>
+<stop offset="48%" stop-color="#82848a" stop-opacity="0.36"/>
+<stop offset="70%" stop-color="#16171a" stop-opacity="0.35"/>
+<stop offset="100%" stop-color="#1e1f23" stop-opacity="0.1"/>
+</linearGradient>
+<linearGradient id="lightpost" x2="100%" y2="0%">
+<stop offset="0%" stop-color="#151618"/>
+<stop offset="18%" stop-color="#3b3c41"/>
+<stop offset="35%" stop-color="#4a4b50"/>
+<stop offset="62%" stop-color="#222326"/>
+<stop offset="82%" stop-color="#18191b"/>
+<stop offset="100%" stop-color="#101113"/>
+</linearGradient>
+<linearGradient id="railbase" x2="100%" y2="0%">
+<stop offset="0%" stop-color="#111214"/>
+<stop offset="14%" stop-color="#333438"/>
+<stop offset="34%" stop-color="#3e4043"/>
+<stop offset="70%" stop-color="#1e1f21"/>
+<stop offset="90%" stop-color="#111214"/>
+<stop offset="100%" stop-color="#191a1c"/>
+</linearGradient>
+<radialGradient id="corner" cx="35%" cy="17%" r="86%">
+<stop offset="0%" stop-color="#efeff0" stop-opacity="0.09"/>
+<stop offset="24%" stop-color="#343539" stop-opacity="0.1"/>
+<stop offset="42%" stop-color="#101113" stop-opacity="0.08"/>
+<stop offset="71%" stop-color="#070809" stop-opacity="0.25"/>
+<stop offset="96%" stop-color="#060708" stop-opacity="0.38"/>
+</radialGradient>
+<pattern id="metalweave" width="9" height="9" patternUnits="userSpaceOnUse">
+<path d="M1 1L4 4M6 6L8 8" stroke="#010204" stroke-opacity=".8" stroke-width="2.4"/>
+<path d="M6 3L8 1M1 8L4 5" stroke="#c1c2c8" stroke-opacity=".32" stroke-width="1.8"/>
+</pattern>
+<pattern id="knurl" width="3.6" height="8" patternUnits="userSpaceOnUse">
+<path d="M1 0V8" stroke="#08090b" stroke-opacity=".9" stroke-width="1.6"/>
+</pattern>
+</defs>
+<rect x="75" y="603" width="290" height="36" rx="13" fill="url(#railbase)" stroke="#0b0c0d" stroke-width="2"/>
+<ellipse cx="220" cy="624" rx="145" ry="21" fill="url(#grip)" stroke="#08090b" stroke-width="2"/>
+<ellipse cx="220" cy="620" rx="145" ry="18" fill="url(#railbase)" stroke="none" stroke-width="1"/>
+<ellipse cx="220" cy="604" rx="145" ry="28" fill="url(#cap)" stroke="url(#edgefalloff)" stroke-width="2"/>
+<ellipse cx="220" cy="604" rx="138" ry="25" fill="url(#base)" stroke="none" stroke-width="1"/>
+<ellipse cx="220" cy="604" rx="131" ry="22" fill="url(#corner)" stroke="none" stroke-width="1"/>
+<ellipse cx="220" cy="605" rx="47" ry="10" fill="#0e0f10" stroke="url(#edgefalloff)" stroke-width="1"/>
+<rect x="190" y="466" width="60" height="141" rx="7" fill="url(#lightpost)" stroke="#08090b" stroke-width="2"/>
+<rect x="182" y="557" width="76" height="50" rx="6" fill="url(#satin)" stroke="#0a0b0c" stroke-width="2"/>
+<ellipse cx="220" cy="557" rx="38" ry="6" fill="url(#panel)" stroke="url(#rim)" stroke-width="1.5"/>
+<rect x="191" y="532" width="58" height="26" rx="5" fill="url(#lightpost)" stroke="none" stroke-width="1"/>
+<path d="M190 533q30 7 60 0" fill="none" stroke="#111214" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M220 501V431L149 381Q132 368 132 338V195" fill="none" stroke="#090a0b" stroke-width="29.0" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M220 501V431L149 381Q132 368 132 338V195" fill="none" stroke="url(#rim)" stroke-width="26" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="198" y="421" width="44" height="90" rx="9" fill="url(#satin)" stroke="#0a0b0c" stroke-width="2"/>
+<rect x="276" y="208" width="47" height="45" rx="7" fill="url(#rim)" stroke="#090a0c" stroke-width="2"/>
+<rect x="122" y="252" width="60" height="35" rx="12" fill="url(#knurl)" stroke="#0c0d0e" stroke-width="2"/>
+<g transform="rotate(-27 220 204)">
+<rect x="146" y="49" width="148" height="315" rx="21" fill="url(#satin)" stroke="#0a0b0e" stroke-width="2"/>
+<rect x="143" y="39" width="154" height="170" rx="25" fill="url(#bone)" stroke="#0a0b0d" stroke-width="3"/>
+<rect x="146" y="45" width="148" height="152" rx="23" fill="url(#metalweave)" stroke="none" stroke-width="1"/>
+<rect x="142" y="171" width="156" height="19" rx="5" fill="url(#satin)" stroke="#0a0b0c" stroke-width="2"/>
+<rect x="142" y="106" width="156" height="19" rx="5" fill="url(#satin)" stroke="#0a0b0c" stroke-width="2"/>
+<rect x="210" y="52" width="20" height="121" rx="4" fill="url(#bone)" stroke="none" stroke-width="1"/>
+<ellipse cx="220" cy="50" rx="75" ry="31" fill="url(#cap)" stroke="url(#rim)" stroke-width="5"/>
+<ellipse cx="220" cy="49" rx="70" ry="25" fill="url(#metalweave)" stroke="none" stroke-width="1"/>
+<circle cx="149" cy="238" r="15" fill="url(#rim)" stroke="#0a0a0c" stroke-width="2"/>
+<circle cx="149" cy="238" r="11.25" fill="url(#panel)" stroke="#111214" stroke-width="1"/>
+<circle cx="149" cy="238" r="5.1000000000000005" fill="#0e0e10" stroke="#535457" stroke-width="1"/>
+</g>
+</svg>

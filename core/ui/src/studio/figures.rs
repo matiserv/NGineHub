@@ -6,7 +6,6 @@ use gpui::{
 use ngine_core::{
     config::Rgb,
     desk::{self, SyncFrame},
-    keys::KEYS,
     layout::{Element as Part, HEIGHT, Layout, Placement, Slot, WIDTH},
 };
 
@@ -122,7 +121,7 @@ impl Models {
         let artwork = self.get(layout, slot).and_then(|model| model.artwork);
         if slot.element == Part::Keyboard {
             if let Some((artwork, keys)) = artwork.and_then(|a| Some((a, a.key_block()?))) {
-                return keyboard_area(place, artwork.size(), keys);
+                return keyboard_area(place, artwork, keys);
             }
             if self.is_compact(layout, slot) {
                 let width = place.width * device_art::TENKEYLESS;
@@ -197,12 +196,13 @@ fn is_compact(name: &str) -> bool {
 }
 
 /// Klawisz na rysunku ma leżeć tam, skąd silnik bierze jego kolor.
-fn keyboard_area(place: Placement, shape: (f32, f32), keys: Keys) -> Placement {
+fn keyboard_area(place: Placement, artwork: &Artwork, keys: Keys) -> Placement {
+    let shape = artwork.size();
     let unit = place.width / GRID;
     let width = keys.columns * unit / keys.width;
     let height = width * shape.1 / shape.0;
     let left = place.x - place.width / 2. - keys.x * width;
-    let top = place.y - 3. * unit - keys.y * height;
+    let top = place.y - (3. - artwork.first_key_row()) * unit - keys.y * height;
     Placement {
         x: left + width / 2.,
         y: top + height / 2.,
@@ -315,20 +315,34 @@ fn photo(
         .into_iter()
         .flat_map(|keys| {
             let unit = width * keys.width / keys.columns;
-            KEYS.iter()
-                .filter(move |key| key.x + key.width / 2. <= keys.columns + 0.1)
-                .map(move |key| {
-                    let color = light.at(layout.keyboard(key.x, f32::from(key.row)));
-                    let left = keys.x * width + (key.x - key.width / 2.) * unit;
-                    let top = keys.y * height + f32::from(key.row) * unit;
-                    let area = [left, top, (key.width - 0.14) * unit, 0.86 * unit];
-                    (area, hex(CAP.mix(color, 0.85)), unit)
-                })
+            artwork.caps(keys).into_iter().map(move |key| {
+                let row = f32::from(key.row) + artwork.first_key_row();
+                let color = light.at(layout.keyboard(key.x, row));
+                let left = keys.x * width + (key.x - key.width / 2.) * unit;
+                let top = keys.y * height + f32::from(key.row) * unit;
+                let area = [
+                    left,
+                    top,
+                    (key.width - 0.14) * unit,
+                    (key.height - 0.14) * unit,
+                ];
+                (area, hex(CAP.mix(color, 0.85)), unit)
+            })
         })
         .collect();
+    // Keep an effect swatch for a passive enclosure without inventing LEDs.
+    let swatch =
+        (zones.is_empty() && caps.is_empty()).then(|| hex(light.at(layout.point(slot, 0.5, 0.5))));
     let glow = canvas(
         |_, _, _| (),
         move |bounds, _, window, _| {
+            if let Some(color) = swatch {
+                let bar = Bounds::new(
+                    bounds.origin + point(px(width * 0.33), px((height - 2.).max(0.))),
+                    size(px(width * 0.34), px(2.)),
+                );
+                window.paint_quad(fill(bar, rgb(color)).corner_radii(px(1.)));
+            }
             for ([left, top, wide, tall], color, unit) in caps {
                 let corner = bounds.origin + point(px(left), px(top));
                 let cap = Bounds::new(corner, size(px(wide), px(tall)));
@@ -535,6 +549,32 @@ mod tests {
                 area.x - area.width / 2. + area.width * (keys.x + keys.width * x / keys.columns);
             assert!((drawn - layout.keyboard(x, 0.).x).abs() < 0.001);
         }
+    }
+
+    #[test]
+    fn five_row_preview_starts_on_the_number_row_of_the_effect_grid() {
+        static MINI: Artwork = artwork::keys::KEY_MINI_WIDE;
+        let layout = Layout::default();
+        let place = layout.get(Part::Keyboard);
+        let keys = MINI.key_block().unwrap();
+        let area = keyboard_area(place, &MINI, keys);
+        let top = area.y - area.height / 2. + area.height * keys.y;
+        assert_eq!(MINI.first_key_row(), 1.);
+        assert!((top - (place.y - 2. * place.width / GRID)).abs() < 0.001);
+    }
+
+    #[test]
+    fn a_family_landmark_requires_a_driver_zone_or_a_model_override() {
+        use crate::artwork::Place;
+        use ngine_core::device::LightZone;
+        const ZONES: &[(LightZone, Place)] = &[(LightZone::Logo, Place::left(0.4, 0.5))];
+        const FAMILY: Artwork =
+            Artwork::new(DeviceKind::Mouse, &[], (2., 3.), Picture::Svg("case"))
+                .zones(ZONES)
+                .for_models(&["A", "B"]);
+        assert!(FAMILY.zone(LightZone::Logo).is_some());
+        assert_eq!(FAMILY.zone_places().count(), 0);
+        assert_eq!(FAMILY.zones(ZONES).zone_places().count(), 1);
     }
 
     #[test]

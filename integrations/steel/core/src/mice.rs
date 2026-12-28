@@ -1,7 +1,8 @@
 //! Myszy SteelSeries: co potrafi każdy model i jakie pakiety to ustawiają.
 //!
 //! Opisy modeli w `data/mice.json` powstały z danych projektu rivalcfg
-//! (licencja WTFPL). Test porównuje ten koder z pakietami samego rivalcfg.
+//! (licencja WTFPL). Dla 1038:1720 rodzaje i długości raportów pochodzą
+//! z nagrania inicjalizacji Rival 310 opisanego w docs/usb-logitech-steel-asus.md.
 
 mod onboard;
 
@@ -570,6 +571,47 @@ mod tests {
             checked += 1;
         }
         assert!(checked > 600, "{checked}");
+    }
+
+    #[test]
+    fn rival_310_matches_the_usb_setup_transfers() {
+        let profile = find(0x1720).unwrap();
+        assert_eq!(profile.interface, 0);
+        let mut mouse = profile.defaults(0x1720);
+        mouse.hz = 1000;
+        let packets = profile.setup(&mouse);
+        let output = |prefix: &[u8]| Packet::write(0, prefix).padded(64);
+        // The unnumbered report's HID API prefix is outside the USB payload.
+        let mut buttons = [0; 262];
+        buttons[0] = 0x31;
+        for (i, code) in [1, 2, 3, 4, 5, 0x30].into_iter().enumerate() {
+            buttons[2 + 5 * i] = code;
+        }
+        assert_eq!(
+            packets,
+            [
+                output(&[0x53, 0, 1, 7, 0, 0x42]),
+                output(&[0x53, 0, 2, 15, 0, 0x42]),
+                output(&[0x54, 0, 1]),
+                Packet::feature(0, buttons),
+            ]
+        );
+        assert_eq!(profile.save(), output(&[0x59]));
+
+        // The capture uses an animated gradient. Only framing and zone
+        // selection are common to our single-colour gradient.
+        let zones = profile.colors(&[Rgb(255, 0, 0); 2], None);
+        assert_eq!(zones.len(), 2);
+        for (led, zone) in zones.iter().enumerate() {
+            assert!(zone.feature);
+            assert_eq!((zone.id, zone.bytes.len()), (0, 262));
+            assert_eq!(zone.bytes[..3], [0x5b, 0, led as u8]);
+        }
+        // The two special editions have separate, unverified transports.
+        for pid in [0x171e, 0x1736] {
+            let other = find(pid).unwrap();
+            assert!(!other.setup(&other.defaults(pid))[3].feature);
+        }
     }
 
     #[test]

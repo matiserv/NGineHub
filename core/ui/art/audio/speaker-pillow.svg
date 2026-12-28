@@ -1,0 +1,51 @@
+<svg width="900" height="398" viewBox="0 0 900 398" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<defs>
+<linearGradient id="cap" x2="65%" y2="95%">
+<stop offset="0%" stop-color="#56575b"/>
+<stop offset="45%" stop-color="#404144"/>
+<stop offset="92%" stop-color="#27282a"/>
+<stop offset="100%" stop-color="#1b1c1e"/>
+</linearGradient>
+<linearGradient id="grip" x2="100%" y2="0%">
+<stop offset="0%" stop-color="#111113"/>
+<stop offset="14%" stop-color="#292a2c"/>
+<stop offset="53%" stop-color="#1e1e20"/>
+<stop offset="90%" stop-color="#26272b"/>
+<stop offset="100%" stop-color="#0d0e10"/>
+</linearGradient>
+<radialGradient id="soft" cx="42%" cy="28%" r="74%">
+<stop offset="0%" stop-color="#505154"/>
+<stop offset="26%" stop-color="#424346"/>
+<stop offset="65%" stop-color="#313235"/>
+<stop offset="88%" stop-color="#252527"/>
+<stop offset="97%" stop-color="#18191b"/>
+<stop offset="100%" stop-color="#090a0b"/>
+</radialGradient>
+<linearGradient id="cup" x2="0%" y2="100%">
+<stop offset="0%" stop-color="#525355"/>
+<stop offset="12%" stop-color="#3c3d40"/>
+<stop offset="49%" stop-color="#222325"/>
+<stop offset="75%" stop-color="#17181a"/>
+<stop offset="96%" stop-color="#0b0c0e"/>
+<stop offset="100%" stop-color="#282a2d"/>
+</linearGradient>
+<pattern id="weave" width="7" height="7" patternUnits="userSpaceOnUse">
+<path d="M0 3L3 6M4 2L6 0" stroke="#070809" stroke-opacity=".5" stroke-width="1.5"/>
+</pattern>
+</defs>
+<g id="pair">
+<path d="M243 54Q166 88 60 162Q21 194 43 257L83 350Q96 374 127 370L344 341Z" fill="url(#cup)" stroke="#0a0a0b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M243 54Q166 88 60 162Q21 194 43 257L83 350Q96 374 127 370L344 341Z" fill="url(#weave)" stroke="#0a0a0b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M238 63Q163 94 59 169Q35 190 44 227" fill="none" stroke="#76777a" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+</g>
+<use xlink:href="#pair" transform="translate(900 0) scale(-1 1)"/>
+<path d="M188 123Q217 37 313 27Q434 12 587 27Q684 37 712 123L616 307Q605 339 562 335H338Q295 339 284 307Z" fill="url(#soft)" stroke="#0a0a0b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M188 123Q217 37 313 27Q434 12 587 27Q684 37 712 123L616 307Q605 339 562 335H338Q295 339 284 307Z" fill="url(#weave)" stroke="#0a0a0b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M193 122Q228 42 315 35Q432 20 585 35Q675 42 707 122" fill="none" stroke="#76777a" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="335" y="19" width="230" height="25" rx="11" fill="url(#grip)" stroke="#08090a" stroke-width="2"/>
+<rect x="365" y="26" width="18" height="8" rx="4" fill="url(#cap)" stroke="#111214" stroke-width="2"/>
+<rect x="403" y="26" width="18" height="8" rx="4" fill="url(#cap)" stroke="#111214" stroke-width="2"/>
+<rect x="441" y="26" width="18" height="8" rx="4" fill="url(#cap)" stroke="#111214" stroke-width="2"/>
+<rect x="479" y="26" width="18" height="8" rx="4" fill="url(#cap)" stroke="#111214" stroke-width="2"/>
+<rect x="517" y="26" width="18" height="8" rx="4" fill="url(#cap)" stroke="#111214" stroke-width="2"/>
+</svg>

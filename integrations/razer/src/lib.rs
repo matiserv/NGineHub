@@ -1,4 +1,5 @@
 //! RazeNGine rozpoznaje sprzęt w Windows niezależnie od sesji OpenRGB.
+mod art;
 mod catalog;
 mod detect;
 mod settings;
@@ -69,7 +70,7 @@ pub const INTEGRATION: Integration = Integration {
     sound: None,
     settings: None,
     batteries: Some(|_| Box::new(|| ngine_ui::ask_batteries(settings::connected()))),
-    artwork: &[],
+    artwork: art::ALL,
     devices: &[
         DeviceKind::Keyboard,
         DeviceKind::Mouse,

@@ -6,7 +6,7 @@ Find your device under its brand to see how far testing has gone.
 - **Expected to work** means the integration follows a documented protocol and still needs a hardware test. Support may cover only lighting or battery readings.
 - **Detection only** means the integration knows the name and has no model-specific controls.
 
-The table counts distinct catalogue names under each brand and shows the strongest rating per name. A kit, a receiver and separate editions can each have an entry. Each bullet is one name, even when it contains commas. The USB appendix lists only variants with explicit IDs and rates them separately. An ID can be shared or require a firmware, interface or product check. Check [connection and feature limits](docs/v0.4.3.md) for individual USB variants. Generic Windows audio controls, Dynamic Lighting and global macros alone do not raise a rating.
+The table counts distinct catalogue names under each brand and shows the strongest rating per name. A kit, a receiver and separate editions can each have an entry. Each bullet is one name, even when it contains commas. The USB appendix lists only variants with explicit IDs and rates them separately. An ID can be shared or require a firmware, interface or product check. See [connection and feature limits](docs/v0.4.3.md) for individual USB variants and [v0.4.4 illustrations and USB tests](docs/v0.4.4.md) for evidence and limitations. Generic Windows audio controls, Dynamic Lighting and global macros alone do not raise a rating.
 
 Own a device on this list? [Tell us what works](https://github.com/matiserv/NGineHub/issues/new/choose). See the [integration notes](docs/) for model-specific limits.
 

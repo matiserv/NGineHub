@@ -2,6 +2,7 @@
 
 mod ajazz;
 mod ak820;
+mod art;
 mod catalog;
 
 use std::sync::Arc;
@@ -48,7 +49,7 @@ pub const INTEGRATION: Integration = Integration {
     sound: None,
     settings: None,
     batteries: Some(|_| Box::new(|| ngine_ui::ask_batteries(connected(true)))),
-    artwork: &[],
+    artwork: art::ALL,
     background: None,
     isolated: || false,
 };

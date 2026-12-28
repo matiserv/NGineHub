@@ -71,7 +71,7 @@ pub enum Channel {
 #[derive(Clone, Copy, Debug)]
 pub enum Command<'a> {
     Identify,
-    Read(Sensor),
+    Read(Sensor, bool),
     /// `true` zapisuje w pamięci myszy, `false` działa od razu.
     Write(Sensor, bool, &'a [u8]),
     /// Kto obsługuje przyciski czułości, snajpera i klawisze G.
@@ -99,7 +99,7 @@ impl Command<'_> {
     fn report(self) -> Report {
         let bytes = match self {
             Self::Identify => vec![GET, 0x01],
-            Self::Read(sensor) => vec![GET, 0x13, sensor.code(), 1],
+            Self::Read(sensor, stored) => vec![GET, 0x13, sensor.code(), stored.into()],
             Self::Write(sensor, stored, value) => {
                 [&[SET, 0x13, sensor.code(), stored.into()], value].concat()
             }

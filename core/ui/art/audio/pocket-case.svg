@@ -1,0 +1,41 @@
+<svg width="640" height="405" viewBox="0 0 640 405" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<defs>
+<linearGradient id="rim" x2="65%" y2="95%">
+<stop offset="0%" stop-color="#96989a"/>
+<stop offset="22%" stop-color="#606265"/>
+<stop offset="58%" stop-color="#383a3d"/>
+<stop offset="86%" stop-color="#141518"/>
+<stop offset="100%" stop-color="#505154"/>
+</linearGradient>
+<linearGradient id="cap" x2="65%" y2="95%">
+<stop offset="0%" stop-color="#56575b"/>
+<stop offset="45%" stop-color="#404144"/>
+<stop offset="92%" stop-color="#27282a"/>
+<stop offset="100%" stop-color="#1b1c1e"/>
+</linearGradient>
+<linearGradient id="grip" x2="100%" y2="0%">
+<stop offset="0%" stop-color="#111113"/>
+<stop offset="14%" stop-color="#292a2c"/>
+<stop offset="53%" stop-color="#1e1e20"/>
+<stop offset="90%" stop-color="#26272b"/>
+<stop offset="100%" stop-color="#0d0e10"/>
+</linearGradient>
+<linearGradient id="satin" x2="100%" y2="0%">
+<stop offset="0%" stop-color="#111214"/>
+<stop offset="14%" stop-color="#46474a"/>
+<stop offset="31%" stop-color="#2b2c2f"/>
+<stop offset="58%" stop-color="#161719"/>
+<stop offset="86%" stop-color="#36373a"/>
+<stop offset="100%" stop-color="#0d0e10"/>
+</linearGradient>
+</defs>
+<rect x="30" y="26" width="580" height="358" rx="125" fill="url(#satin)" stroke="#0c0d10" stroke-width="4"/>
+<rect x="32" y="23" width="576" height="327" rx="123" fill="url(#rim)" stroke="#131416" stroke-width="3"/>
+<rect x="40" y="29" width="560" height="312" rx="115" fill="url(#cap)" stroke="none" stroke-width="1"/>
+<path d="M73 80Q102 37 168 37H472Q518 37 550 63" fill="none" stroke="#76777a" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="100" y="77" width="440" height="217" rx="62" fill="#0a0b0c" stroke="url(#rim)" stroke-width="4"/>
+<rect x="111" y="87" width="418" height="196" rx="55" fill="url(#grip)" stroke="#353638" stroke-width="2"/>
+<rect x="117" y="93" width="406" height="184" rx="49" fill="#090a0b" stroke="none" stroke-width="1"/>
+<path d="M121 352H519" fill="none" stroke="#0c0d0e" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="287" y="358" width="66" height="8" rx="4" fill="#0a0b0c" stroke="#555658" stroke-width="1"/>
+</svg>

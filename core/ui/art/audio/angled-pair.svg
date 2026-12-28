@@ -1,0 +1,71 @@
+<svg width="900" height="430" viewBox="0 0 900 430" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<defs>
+<linearGradient id="rim" x2="65%" y2="95%">
+<stop offset="0%" stop-color="#96989a"/>
+<stop offset="22%" stop-color="#606265"/>
+<stop offset="58%" stop-color="#383a3d"/>
+<stop offset="86%" stop-color="#141518"/>
+<stop offset="100%" stop-color="#505154"/>
+</linearGradient>
+<linearGradient id="grip" x2="100%" y2="0%">
+<stop offset="0%" stop-color="#111113"/>
+<stop offset="14%" stop-color="#292a2c"/>
+<stop offset="53%" stop-color="#1e1e20"/>
+<stop offset="90%" stop-color="#26272b"/>
+<stop offset="100%" stop-color="#0d0e10"/>
+</linearGradient>
+<linearGradient id="lip" x2="100%" y2="0%">
+<stop offset="0%" stop-color="#333537"/>
+<stop offset="40%" stop-color="#88898b"/>
+<stop offset="70%" stop-color="#545658"/>
+<stop offset="100%" stop-color="#222326"/>
+</linearGradient>
+<linearGradient id="base" x2="65%" y2="95%">
+<stop offset="0%" stop-color="#4b4c50"/>
+<stop offset="32%" stop-color="#313234"/>
+<stop offset="100%" stop-color="#18191b"/>
+</linearGradient>
+<radialGradient id="ear" cx="42%" cy="28%" r="74%">
+<stop offset="0%" stop-color="#242427"/>
+<stop offset="27%" stop-color="#161719"/>
+<stop offset="68%" stop-color="#0c0d0e"/>
+<stop offset="83%" stop-color="#08090a"/>
+<stop offset="100%" stop-color="#343538"/>
+</radialGradient>
+<linearGradient id="cup" x2="0%" y2="100%">
+<stop offset="0%" stop-color="#525355"/>
+<stop offset="12%" stop-color="#3c3d40"/>
+<stop offset="49%" stop-color="#222325"/>
+<stop offset="75%" stop-color="#17181a"/>
+<stop offset="96%" stop-color="#0b0c0e"/>
+<stop offset="100%" stop-color="#282a2d"/>
+</linearGradient>
+<pattern id="grid" width="8" height="7" patternUnits="userSpaceOnUse">
+<path d="M1 1h.1m3.9 3.5h.1" stroke="#090a0b" stroke-width="2.9" stroke-linecap="round"/>
+</pattern>
+<pattern id="weave" width="7" height="7" patternUnits="userSpaceOnUse">
+<path d="M0 3L3 6M4 2L6 0" stroke="#070809" stroke-opacity=".5" stroke-width="1.5"/>
+</pattern>
+</defs>
+<rect x="322" y="382" width="42" height="18" rx="4" fill="url(#grip)" stroke="#0c0d0e" stroke-width="2"/>
+<rect x="535" y="382" width="42" height="18" rx="4" fill="url(#grip)" stroke="#0c0d0e" stroke-width="2"/>
+<rect x="306" y="19" width="287" height="374" rx="13" fill="url(#rim)" stroke="#0a0b0d" stroke-width="3"/>
+<rect x="310" y="23" width="279" height="366" rx="11" fill="url(#base)" stroke="#353638" stroke-width="2"/>
+<rect x="317" y="31" width="265" height="351" rx="8" fill="url(#grip)" stroke="#0b0c0e" stroke-width="1.6"/>
+<rect x="323" y="36" width="253" height="339" rx="5" fill="url(#weave)" stroke="none" stroke-width="1"/>
+<path d="M313 24h273" fill="none" stroke="#76777a" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="449" cy="315" r="48" fill="url(#rim)" stroke="#0a0b0c" stroke-width="2"/>
+<circle cx="449" cy="315" r="42" fill="url(#ear)" stroke="none" stroke-width="1"/>
+<circle cx="449" cy="315" r="32" fill="#08090a" stroke="none" stroke-width="1"/>
+<g id="pair">
+<path d="M210 206L265 319Q302 395 218 395L123 395" fill="none" stroke="#090a0b" stroke-width="20.0" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M210 206L265 319Q302 395 218 395L123 395" fill="none" stroke="url(#rim)" stroke-width="17" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="138" cy="277" r="113" fill="url(#rim)" stroke="#090a0b" stroke-width="2"/>
+<circle cx="138" cy="277" r="110" fill="url(#cup)" stroke="none" stroke-width="1"/>
+<circle cx="138" cy="277" r="105" fill="url(#weave)" stroke="none" stroke-width="1"/>
+<circle cx="138" cy="277" r="102" fill="url(#grid)" stroke="none" stroke-width="1"/>
+<path d="M95 177Q163 154 215 210" fill="none" stroke="#76777a" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M206 379Q240 363 248 321" fill="none" stroke="url(#lip)" stroke-width="9" stroke-linejoin="round" stroke-linecap="round"/>
+</g>
+<use xlink:href="#pair" transform="translate(900 0) scale(-1 1)"/>
+</svg>

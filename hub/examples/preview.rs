@@ -47,6 +47,17 @@ fn sample(entry: Integration) -> Integration {
     }
 }
 
+// The SteelSeries integration is only registered on Windows.
+#[cfg(windows)]
+const DESK_KIT: (&str, &str, &str, &str) = (
+    "steelngine",
+    "Apex 7 TKL",
+    "Rival 5",
+    "Arctis Nova Pro Wireless",
+);
+#[cfg(not(windows))]
+const DESK_KIT: (&str, &str, &str, &str) = ("razer", "Huntsman Mini", "Basilisk V3", "Kraken V3");
+
 // --layout --desk-demo lub --rgb --desk-demo [--image-demo] [--en].
 // Dane i zmiany w katalogu testowym.
 fn demo_desk() {
@@ -55,8 +66,9 @@ fn demo_desk() {
         layout::{Element, Layout},
     };
     let mut layout = Layout::default();
-    layout.assign(Element::Mouse, "left", "Rival 5 #1");
-    layout.assign(Element::Mouse, "right", "Rival 5 #2");
+    let (_, _, mouse, _) = DESK_KIT;
+    layout.assign(Element::Mouse, "left", &format!("{mouse} #1"));
+    layout.assign(Element::Mouse, "right", &format!("{mouse} #2"));
     let mice: Vec<_> = layout.slots(Element::Mouse).collect();
     layout.move_to(mice[0], 10.5, 28.5);
     layout.move_to(mice[1], 39.5, 28.5);
@@ -264,7 +276,8 @@ fn main() -> std::process::ExitCode {
             entry.detect = |_| Vec::new();
         }
         if desk {
-            entries[index("steelngine")].detect = |_| {
+            entries[index(DESK_KIT.0)].detect = |_| {
+                let (_, keyboard, mouse, headset) = DESK_KIT;
                 let device = |kind, name: &str, id: &str| DetectedDevice {
                     kind,
                     name: name.into(),
@@ -272,10 +285,10 @@ fn main() -> std::process::ExitCode {
                     instance: Some(id.into()),
                 };
                 vec![
-                    device(DeviceKind::Keyboard, "Apex 7 TKL", "board"),
-                    device(DeviceKind::Mouse, "Rival 5", "left"),
-                    device(DeviceKind::Mouse, "Rival 5", "right"),
-                    device(DeviceKind::Headset, "Arctis Nova Pro Wireless", "headset"),
+                    device(DeviceKind::Keyboard, keyboard, "board"),
+                    device(DeviceKind::Mouse, mouse, "left"),
+                    device(DeviceKind::Mouse, mouse, "right"),
+                    device(DeviceKind::Headset, headset, "headset"),
                 ]
             };
             // Podzespoły stoją na mapie bez obudowy, bo jej żaden sterownik nie widzi.

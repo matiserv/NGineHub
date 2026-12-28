@@ -675,19 +675,17 @@ pub(crate) enum Press {
 #[derive(Clone, Copy)]
 pub(crate) struct Placed {
     pub key: &'static Key,
+    board: Board,
     left: f32,
     width: f32,
     row: f32,
 }
 
 impl Placed {
-    pub fn usual(key: &'static Key) -> Self {
-        Self::at(key, key.x, f32::from(key.row))
-    }
-
-    fn at(key: &'static Key, middle: f32, row: f32) -> Self {
+    fn at(board: Board, key: &'static Key, middle: f32, row: f32) -> Self {
         Self {
             key,
+            board,
             left: middle - key.width / 2.,
             width: key.width,
             row,
@@ -722,7 +720,17 @@ static EXTRA_KEYS: [Key; 6] = [
 pub(crate) fn board_layout(shape: Option<&ngine_core::lights::Shape>) -> Vec<Placed> {
     use ngine_core::lights::Shape;
     match shape {
-        Some(Shape::Keys { full }) => drawn(|key| *full || !key.is_numpad()),
+        Some(Shape::Keys { full }) => {
+            let board = if *full {
+                Board::FULL
+            } else {
+                Board::TENKEYLESS
+            };
+            KEYS.iter()
+                .filter(|key| *full || !key.is_numpad())
+                .map(|key| Placed::at(board, key, key.x, f32::from(key.row)))
+                .collect()
+        }
         Some(Shape::Board { size, spots })
             if size.columns.is_finite()
                 && size.columns > 0.
@@ -750,7 +758,7 @@ pub(crate) fn mapped(board: Board, spots: &[Spot]) -> Vec<Placed> {
             && keys.iter().all(|other| other.key.hid != key.hid)
         {
             let (x, row) = board.grid((spot.x, spot.y));
-            keys.push(Placed::at(key, x, row.round()));
+            keys.push(Placed::at(board, key, x, row.round()));
         }
     }
     keys.sort_by(|a, b| a.row.total_cmp(&b.row).then(a.left.total_cmp(&b.left)));
@@ -772,25 +780,67 @@ pub(crate) fn mapped(board: Board, spots: &[Spot]) -> Vec<Placed> {
     keys
 }
 
-/// Krawędzie klawiszy i rozmiar jednego z nich przy podanej szerokości.
-fn fit(keys: &[Placed], width: f32) -> (f32, f32, f32) {
-    let ends = keys.iter().map(|key| key.left + key.width);
-    let wide = ends.fold(1., f32::max);
-    let first = keys.iter().map(|key| key.left).fold(wide, f32::min);
-    (first, wide, ((width - 4.) / (wide - first)).clamp(20., 52.))
+/// Pozycje pochodzą z aktywnej mapy. Rysunek wyznacza wyłącznie rozmiar
+/// miejsca na tę mapę, także gdy sterownik rozpoznaje tylko część klawiszy.
+struct KeyGrid {
+    left: f32,
+    columns: f32,
+    first_row: f32,
+    rows: f32,
+    width: f32,
+    height: f32,
+}
+
+impl KeyGrid {
+    fn fit(keys: &[Placed], available: f32, shell: Option<(f32, u8)>) -> Self {
+        let board = keys.first().map_or(Board::FULL, |placed| placed.board);
+        // Zachowaj puste miejsca na brzegach. Nietypowo szeroki klawisz
+        // wyśrodkowany na ostatniej diodzie też musi zmieścić się w obudowie.
+        let left = keys.iter().map(|k| k.left).fold(0., f32::min);
+        let right = keys
+            .iter()
+            .map(|k| k.left + k.width)
+            .fold(board.columns, f32::max);
+        let columns = right - left;
+        let rows = 6 - board.first_row;
+        let (across, down) = shell.unwrap_or((columns, rows));
+        let unit = ((available - 4.) / across).clamp(20., 52.);
+        Self {
+            left,
+            columns,
+            first_row: f32::from(board.first_row),
+            rows: f32::from(rows),
+            width: across * unit,
+            height: f32::from(rows.min(down)) * unit,
+        }
+    }
+
+    fn unit(&self) -> f32 {
+        (self.width / self.columns).min(self.height / self.rows)
+    }
+
+    fn rect(&self, key: &Placed) -> (f32, f32, f32, f32) {
+        (
+            (key.left - self.left) / self.columns,
+            (key.row - self.first_row) / self.rows,
+            key.width / self.columns,
+            1. / self.rows,
+        )
+    }
 }
 
 /// Neutral case for any keyboard without a dedicated shell. Use the same
 /// measured layout as the clickable keys, including compact keyboards.
-pub(crate) fn framed(
+fn framed(
     available: f32,
     keys: &[Placed],
-    board: impl FnOnce(f32) -> AnyElement,
+    board: impl FnOnce(KeyGrid) -> AnyElement,
 ) -> AnyElement {
     let inner = (available - 30.).max(1.);
-    let (left, right, unit) = fit(keys, inner);
+    let grid = KeyGrid::fit(keys, inner, None);
+    let unit = grid.unit();
     let rim = (unit * 0.32).clamp(6., 13.);
-    let width = (right - left) * unit + 2. * rim + 2.;
+    let width = grid.width + 2. * rim + 2.;
     let rail = div()
         .flex()
         .items_center()
@@ -823,7 +873,7 @@ pub(crate) fn framed(
             gpui::linear_color_stop(rgb(0x0b0c0e), 1.),
         ))
         .child(rail)
-        .child(board(inner))
+        .child(board(grid))
         .child(
             div()
                 .mt(px(rim * 0.6))
@@ -836,16 +886,16 @@ pub(crate) fn framed(
 
 /// Klawisze na obrazie obudowy. Obraz dopasowuje się do klawiszy, bo to one
 /// mają najmniejszy i największy rozmiar.
-pub(crate) fn cased(
+fn cased(
     artwork: &Artwork,
     block: artwork::Keys,
     scene: &Scene,
     keys: &[Placed],
-    board: impl FnOnce(f32) -> AnyElement,
+    board: impl FnOnce(KeyGrid) -> AnyElement,
 ) -> AnyElement {
     let inner = scene.width * block.width;
-    let (_, _, unit) = fit(keys, inner);
-    let width = block.columns * unit / block.width;
+    let grid = KeyGrid::fit(keys, inner, Some((block.columns, artwork.key_rows())));
+    let width = grid.width / block.width;
     let height = width * artwork.size().1 / artwork.size().0;
     let picture = artwork.draw(&Preview {
         width,
@@ -855,6 +905,7 @@ pub(crate) fn cased(
     });
     div()
         .relative()
+        .flex_none()
         .mx_auto()
         .w(px(width))
         .h(px(height))
@@ -864,7 +915,7 @@ pub(crate) fn cased(
                 .absolute()
                 .left(px(block.x * width))
                 .top(px(block.y * height))
-                .child(board(inner)),
+                .child(board(grid)),
         )
         .into_any_element()
 }
@@ -941,7 +992,7 @@ impl Keyboard {
         if self.keys.is_empty() {
             return div().into_any_element();
         }
-        let board = |width| keyboard(id, Some(width), &self.keys, cap, press, cx, pick);
+        let board = |grid| keyboard(id, grid, &self.keys, cap, press, cx, pick);
         match scene.artwork.and_then(|art| Some((art, art.key_block()?))) {
             Some((art, block)) => cased(art, block, scene, &self.keys, board),
             None => framed(scene.width, &self.keys, board),
@@ -949,19 +1000,16 @@ impl Keyboard {
     }
 }
 
-/// Obudowa określa dokładną szerokość klawiatury. W edytorze bez obudowy
-/// szerokość wynika z karty, również w zagnieżdżonych panelach.
-pub(crate) fn keyboard<P: WidgetHost>(
+fn keyboard<P: WidgetHost>(
     id: &str,
-    width: Option<f32>,
+    grid: KeyGrid,
     keys: &[Placed],
     cap: impl Fn(&Key) -> Cap,
     press: Press,
     cx: &mut Context<P>,
     pick: impl Fn(&mut P, &'static Key, bool, &mut Context<P>) + 'static,
 ) -> AnyElement {
-    let (first, wide, unit) = fit(keys, width.unwrap_or(f32::INFINITY));
-    let columns = wide - first;
+    let unit = grid.unit();
     let gap = (unit * 0.09).clamp(2., 5.);
     let pick = Rc::new(pick);
     let caps: Vec<_> = keys
@@ -1013,12 +1061,13 @@ pub(crate) fn keyboard<P: WidgetHost>(
                         },
                     ))
                 });
+            let (left, top, width, height) = grid.rect(placed);
             div()
                 .absolute()
-                .left(relative((placed.left - first) / columns))
-                .top(relative(placed.row / 6.))
-                .w(relative(placed.width / columns))
-                .h(relative(1. / 6.))
+                .left(relative(left))
+                .top(relative(top))
+                .w(relative(width))
+                .h(relative(height))
                 .pr(px(gap))
                 .pb(px(gap))
                 .child(keycap)
@@ -1028,25 +1077,10 @@ pub(crate) fn keyboard<P: WidgetHost>(
         .relative()
         .flex_none()
         .mx_auto()
-        .when(width.is_some(), |board| {
-            board.w(px(columns * unit)).h(px(6. * unit))
-        })
-        .when(width.is_none(), |board| {
-            board
-                .w_full()
-                .max_w(px(columns * unit))
-                .aspect_ratio(columns / 6.)
-        })
+        .w(px(grid.width))
+        .h(px(grid.height))
         .children(caps)
         .into_any_element()
-}
-
-/// Klawisze zwykłego układu, które spełniają warunek.
-pub(crate) fn drawn(shown: impl Fn(&Key) -> bool) -> Vec<Placed> {
-    KEYS.iter()
-        .filter(|key| shown(key))
-        .map(Placed::usual)
-        .collect()
 }
 
 /// Punkt wykresu: położenie 0.0–1.0, `y` w górę.
@@ -1228,6 +1262,89 @@ mod tests {
         assert_eq!(keys[0].row, 1.);
         assert!(keys[1].left + keys[1].width <= keys[2].left + 0.001);
         assert_eq!(keys[2].width, 1.);
+    }
+
+    #[test]
+    fn five_row_cases_start_at_the_number_row_and_keep_sparse_hit_targets() {
+        use artwork::KeyLayout::{Compact, Knob65, Mini};
+        for (layout, columns) in [(Mini, 15.), (Compact, 16.), (Knob65, 16.5)] {
+            let art = Artwork::new(
+                crate::DeviceKind::Keyboard,
+                &["compact"],
+                (800., 280.),
+                artwork::Picture::Svg(""),
+            )
+            .layout(layout);
+            let board = Board {
+                columns,
+                first_row: 1,
+            };
+            let spots = [
+                Spot::new(0.5 / columns, 0.).under(41),
+                Spot::new(0.5, 0.5),
+                Spot::new(6.875 / columns, 1.).under(44),
+            ];
+            let keys = mapped(board, &spots);
+            assert_eq!(keys.len(), 2);
+            for case in [None, Some((columns, art.key_rows()))] {
+                let grid = KeyGrid::fit(&keys, columns * 40. + 4., case);
+                assert_eq!((grid.width, grid.height), (columns * 40., 200.));
+                assert_eq!(grid.rect(&keys[0]).1, 0.);
+                let (x, y, w, h) = grid.rect(&keys[1]);
+                assert!((y + h - 1.).abs() < 0.001);
+                assert!(((x + w / 2.) * columns - 6.875).abs() < 0.001);
+            }
+        }
+    }
+
+    #[test]
+    fn the_board_map_fits_a_different_case_without_adding_or_moving_the_numpad() {
+        // A left-hand numpad and two keys from the main block, with the
+        // firmware and drawing using different widths.
+        let board = Board {
+            columns: 20.,
+            first_row: 0,
+        };
+        let keys = mapped(
+            board,
+            &[
+                Spot::new(0.5 / 20., 0.2).under(83),
+                Spot::new(5. / 20., 0.).under(41),
+                Spot::new(19.5 / 20., 1.).under(79),
+            ],
+        );
+        let grid = KeyGrid::fit(&keys, 784., Some((19.5, 6)));
+        assert_eq!((grid.width, grid.height), (780., 240.));
+        let center = |hid| {
+            let target = keys.iter().find(|p| p.key.hid == hid).unwrap();
+            let (x, _, w, _) = grid.rect(target);
+            x + w / 2.
+        };
+        assert_eq!(keys.len(), 3);
+        assert!(center(83) < center(41));
+        assert!((center(79) - 19.5 / 20.).abs() < 0.001);
+    }
+
+    #[test]
+    fn all_active_keys_fit_even_if_the_driver_reports_a_larger_board() {
+        use ngine_core::lights::Shape;
+        for full in [false, true] {
+            let keys = board_layout(Some(&Shape::Keys { full }));
+            let columns = if full { 22.5 } else { 18.25 };
+            for shell in [(columns, 6), (16.5, 6), (15., 5)] {
+                let grid = KeyGrid::fit(&keys, shell.0 * 40. + 4., Some(shell));
+                assert_eq!(grid.width, shell.0 * 40.);
+                assert_eq!(grid.height, f32::from(shell.1) * 40.);
+                for key in &keys {
+                    let (x, y, w, h) = grid.rect(key);
+                    assert!(x >= 0. && y >= 0. && x + w <= 1.001 && y + h <= 1.001);
+                    if shell.0 == columns {
+                        assert!(((x + w / 2.) * columns - key.key.x).abs() < 0.001);
+                        assert!((y * 6. - f32::from(key.key.row)).abs() < 0.001);
+                    }
+                }
+            }
+        }
     }
 
     #[test]

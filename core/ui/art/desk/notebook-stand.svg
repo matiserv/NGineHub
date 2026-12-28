@@ -1,0 +1,14 @@
+<svg width="630" height="432" viewBox="0 0 630 432" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<linearGradient id="cap" x2="65%" y2="95%"><stop offset="0%" stop-color="#56575b"/><stop offset="45%" stop-color="#404144"/><stop offset="92%" stop-color="#27282a"/><stop offset="100%" stop-color="#1b1c1e"/></linearGradient>
+<linearGradient id="grip" x2="100%" y2="0%"><stop offset="0%" stop-color="#111113"/><stop offset="14%" stop-color="#292a2c"/><stop offset="53%" stop-color="#1e1e20"/><stop offset="90%" stop-color="#26272b"/><stop offset="100%" stop-color="#0d0e10"/></linearGradient>
+<linearGradient id="base" x2="65%" y2="95%"><stop offset="0%" stop-color="#4b4c50"/><stop offset="32%" stop-color="#313234"/><stop offset="100%" stop-color="#18191b"/></linearGradient>
+<linearGradient id="steel" x2="100%" y2="0%"><stop offset="0%" stop-color="#909195"/><stop offset="25%" stop-color="#c8c8cd"/><stop offset="48%" stop-color="#67696e"/><stop offset="85%" stop-color="#47484d"/><stop offset="100%" stop-color="#8b8b91"/></linearGradient></defs>
+<path d="M16 376L80 50Q82 22 107 22H520Q545 22 547 53L610 377Q617 402 581 403H43Q13 404 16 376ZM104 330H519L486 99H144Z" fill="url(#base)" stroke="#0a0a0b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill-rule="evenodd"/>
+<rect x="25" y="382" width="578" height="36" rx="13" fill="url(#grip)" stroke="#090a0b" stroke-width="2"/>
+<rect x="38" y="402" width="550" height="9" rx="3" fill="url(#steel)" stroke="#090a0b" stroke-width="2"/>
+<path d="M80 50Q86 22 107 22H520Q542 22 547 53L561 120Q564 146 514 146H113Q58 146 65 113Z" fill="url(#cap)" stroke="#0a0a0b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M90 140H535" fill="none" stroke="#76777a" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="100" y="365" width="136" height="18" rx="8" fill="url(#grip)" stroke="#090a0b" stroke-width="2"/>
+<rect x="395" y="365" width="136" height="18" rx="8" fill="url(#grip)" stroke="#090a0b" stroke-width="2"/>
+</svg>

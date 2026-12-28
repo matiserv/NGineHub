@@ -1,6 +1,7 @@
 //! MystNGine: płyty główne, karty graficzne i akcesoria MSI z Mystic Light.
 //! Natywne 761, pozostałe urządzenia przez OpenRGB.
 
+mod art;
 mod native;
 
 mod detect;
@@ -48,7 +49,7 @@ pub const INTEGRATION: Integration = Integration {
     sound: None,
     settings: None,
     batteries: None,
-    artwork: &[],
+    artwork: art::ALL,
     background: None,
     isolated: || false,
 };

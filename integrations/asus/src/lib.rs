@@ -1,6 +1,7 @@
 //! AsuNGine: sprzęt ASUS, ROG i TUF Gaming. Płytę, kartę i akcesoria podświetla
 //! prywatna sesja OpenRGB, a peryferia mają własne ustawienia.
 
+mod art;
 mod catalog;
 mod parts;
 mod peripherals;
@@ -64,7 +65,7 @@ pub const INTEGRATION: Integration = Integration {
     sound: None,
     settings: None,
     batteries: Some(|_| Box::new(|| ngine_ui::ask_batteries(peripherals()))),
-    artwork: &[],
+    artwork: art::ALL,
     background: None,
     isolated: || false,
 };

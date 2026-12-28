@@ -13,6 +13,32 @@ impl Port for Fake {
 }
 
 #[test]
+fn g9x_mw3_reads_sensor_and_rate_from_hidpp_1_registers() {
+    // libratbag #959, ratbagd-45e00ac.log, 046d:c249.
+    struct Replay;
+    impl Port for Replay {
+        fn request(&mut self, frame: &[u8]) -> Result<Vec<u8>, Error> {
+            let reply = match frame {
+                [0x10, 0, 0x83, 0x63, 0, 0, 0] => {
+                    let mut data = vec![0; 20];
+                    data[..10].copy_from_slice(&[0x11, 0, 0x83, 0x63, 0x6a, 0, 0x6a, 0, 0x80, 1]);
+                    data
+                }
+                [0x10, 0, 0x81, 0x64, 0, 0, 0] => vec![0x10, 0, 0x81, 0x64, 1, 0, 0],
+                [0x10, 0, 0x81, 0x0f, 0, 0, 0] => vec![0x10, 0, 0x81, 0x0f, 0, 0, 0],
+                [0x10, 0, 0x83, 0xa2, ..] => return Err(Error::Unavailable),
+                _ => panic!("unexpected register request {frame:02x?}"),
+            };
+            matches_answer(frame, &reply).unwrap()
+        }
+    }
+    let settings = read(&mut Replay, 0xc249).unwrap();
+    assert!(settings.details.iter().any(|(_, v)| v == "2500 × 2500"));
+    assert!(settings.details.iter().any(|(_, v)| v == "1000 Hz"));
+    assert!(settings.value(DPI).is_none());
+}
+
+#[test]
 fn separate_g400_protocol_roundtrips_and_preserves_frozen_mode() {
     let normal = g400_state(2, 3).unwrap();
     assert_eq!(normal.number(DPI), Some(400));

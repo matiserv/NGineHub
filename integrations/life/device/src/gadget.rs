@@ -243,7 +243,7 @@ impl<T: Talk> Session<T> {
         let mut session = Self::identify_only(talk, product)?;
         if session.rgb_device() {
             session.attempt("lights", Self::read_lights);
-            session.attempt("key lights", Self::read_lamps);
+            session.attempt("key lights", |s| s.read_lamps(product));
         }
         Ok(session)
     }
@@ -256,7 +256,7 @@ impl<T: Talk> Session<T> {
         session.attempt("M keys", Self::read_banks);
         session.attempt("lights", Self::read_lights);
         session.attempt("stored light", Self::read_light_storage);
-        session.attempt("key lights", Self::read_lamps);
+        session.attempt("key lights", |s| s.read_lamps(product));
         session.attempt("onboard memory", Self::read_onboard);
         session.refresh();
         Ok(session)
@@ -1048,7 +1048,7 @@ impl<T: Talk> Session<T> {
         Ok(())
     }
 
-    fn read_lamps(&mut self) -> Result<()> {
+    fn read_lamps(&mut self, product: u16) -> Result<()> {
         // Mysz numeruje tą funkcją swoje diody, a nie klawisze.
         if self.gadget.kind != Kind::Keyboard {
             return Ok(());
@@ -1092,8 +1092,11 @@ impl<T: Talk> Session<T> {
                     .filter(|l| lamps::group(*l).0 == kind)
                     .collect();
                 match kind {
-                    // Mniejsza klawiatura nie ma cyfr po prawej.
-                    1 if count < 95 => list.retain(|lamp| !lamps::is_keypad(*lamp)),
+                    // G PRO (C339) podaje 105 miejsc, choć lista HID z 8080
+                    // przeskakuje z 52 na 64 (hex), omijając blok numeryczny.
+                    1 if count < 95 || product == 0xc339 => {
+                        list.retain(|lamp| !lamps::is_keypad(*lamp))
+                    }
                     1 => {}
                     4 | 0x10 => list.truncate(count),
                     // Których brakuje, urządzenie nie mówi.
@@ -1566,6 +1569,8 @@ fn dial(options: Vec<u16>, value: u16) -> Option<Dial> {
 
 #[cfg(test)]
 mod tests {
+    mod captures;
+
     use super::*;
     use lifengine_core::config::{Action, Binding, Rgb};
     use std::cell::RefCell;

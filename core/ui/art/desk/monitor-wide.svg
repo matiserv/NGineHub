@@ -1,0 +1,16 @@
+<svg width="900" height="552" viewBox="0 0 900 552" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<linearGradient id="rim" x2="65%" y2="95%"><stop offset="0%" stop-color="#96989a"/><stop offset="22%" stop-color="#606265"/><stop offset="58%" stop-color="#383a3d"/><stop offset="86%" stop-color="#141518"/><stop offset="100%" stop-color="#505154"/></linearGradient>
+<linearGradient id="grip" x2="100%" y2="0%"><stop offset="0%" stop-color="#111113"/><stop offset="14%" stop-color="#292a2c"/><stop offset="53%" stop-color="#1e1e20"/><stop offset="90%" stop-color="#26272b"/><stop offset="100%" stop-color="#0d0e10"/></linearGradient>
+<linearGradient id="satin" x2="65%" y2="95%"><stop offset="0%" stop-color="#ecece9"/><stop offset="18%" stop-color="#a1a1a3"/><stop offset="24%" stop-color="#d2d3d5"/><stop offset="51%" stop-color="#a3a4a8"/><stop offset="70%" stop-color="#73747a"/><stop offset="100%" stop-color="#cdced0"/></linearGradient>
+<linearGradient id="glass" x2="65%" y2="95%"><stop offset="0%" stop-color="#46484d"/><stop offset="19%" stop-color="#26272b"/><stop offset="36%" stop-color="#222328"/><stop offset="37%" stop-color="#17181c"/><stop offset="97%" stop-color="#090a0d"/><stop offset="100%" stop-color="#0f1012"/></linearGradient></defs>
+<rect x="414" y="349" width="72" height="148" rx="9" fill="url(#grip)" stroke="#090a0b" stroke-width="2"/>
+<path d="M410 452h80l213 65 -9 10 -244 -41 -244 41 -9 -10Z" fill="url(#rim)" stroke="#0a0a0b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M215 517l235 -51 235 51" fill="none" stroke="#76777a" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="15" y="15" width="870" height="414" rx="7" fill="url(#rim)" stroke="#090a0b" stroke-width="2"/>
+<rect x="18" y="18" width="864" height="408" rx="6" fill="url(#grip)" stroke="#090a0b" stroke-width="2"/>
+<rect x="24" y="22" width="852" height="394" rx="3" fill="url(#glass)" stroke="#090a0b" stroke-width="2"/>
+<path d="M27 25H873" fill="none" stroke="#57595d" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="855" cy="423" r="2.4" fill="url(#satin)" stroke="#090a0b" stroke-width="2"/>
+<path d="M17 405Q445 430 885 405V428Q457 451 17 428Z" fill="url(#grip)" stroke="#0a0a0b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

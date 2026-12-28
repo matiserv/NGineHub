@@ -1,0 +1,104 @@
+<svg width="900" height="371" viewBox="0 0 900 371" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<defs>
+<linearGradient id="rim" x2="65%" y2="95%">
+<stop offset="0%" stop-color="#96989a"/>
+<stop offset="22%" stop-color="#606265"/>
+<stop offset="58%" stop-color="#383a3d"/>
+<stop offset="86%" stop-color="#141518"/>
+<stop offset="100%" stop-color="#505154"/>
+</linearGradient>
+<linearGradient id="grip" x2="100%" y2="0%">
+<stop offset="0%" stop-color="#111113"/>
+<stop offset="14%" stop-color="#292a2c"/>
+<stop offset="53%" stop-color="#1e1e20"/>
+<stop offset="90%" stop-color="#26272b"/>
+<stop offset="100%" stop-color="#0d0e10"/>
+</linearGradient>
+<radialGradient id="soft" cx="42%" cy="28%" r="74%">
+<stop offset="0%" stop-color="#505154"/>
+<stop offset="26%" stop-color="#424346"/>
+<stop offset="65%" stop-color="#313235"/>
+<stop offset="88%" stop-color="#252527"/>
+<stop offset="97%" stop-color="#18191b"/>
+<stop offset="100%" stop-color="#090a0b"/>
+</radialGradient>
+<linearGradient id="satin" x2="100%" y2="0%">
+<stop offset="0%" stop-color="#111214"/>
+<stop offset="14%" stop-color="#46474a"/>
+<stop offset="31%" stop-color="#2b2c2f"/>
+<stop offset="58%" stop-color="#161719"/>
+<stop offset="86%" stop-color="#36373a"/>
+<stop offset="100%" stop-color="#0d0e10"/>
+</linearGradient>
+<linearGradient id="cup" x2="0%" y2="100%">
+<stop offset="0%" stop-color="#525355"/>
+<stop offset="12%" stop-color="#3c3d40"/>
+<stop offset="49%" stop-color="#222325"/>
+<stop offset="75%" stop-color="#17181a"/>
+<stop offset="96%" stop-color="#0b0c0e"/>
+<stop offset="100%" stop-color="#282a2d"/>
+</linearGradient>
+<linearGradient id="steel" x2="65%" y2="95%">
+<stop offset="0%" stop-color="#45464a"/>
+<stop offset="15%" stop-color="#adaeb1"/>
+<stop offset="36%" stop-color="#65676a"/>
+<stop offset="63%" stop-color="#46474a"/>
+<stop offset="96%" stop-color="#242629"/>
+<stop offset="100%" stop-color="#424448"/>
+</linearGradient>
+<pattern id="weave" width="7" height="7" patternUnits="userSpaceOnUse">
+<path d="M0 3L3 6M4 2L6 0" stroke="#070809" stroke-opacity=".5" stroke-width="1.5"/>
+</pattern>
+<linearGradient id="edgefalloff" x1="40%" y1="0%" x2="82%" y2="97%">
+<stop offset="0%" stop-color="#d6d7da" stop-opacity="0.63"/>
+<stop offset="17%" stop-color="#96989e" stop-opacity="0.73"/>
+<stop offset="48%" stop-color="#82848a" stop-opacity="0.36"/>
+<stop offset="70%" stop-color="#16171a" stop-opacity="0.35"/>
+<stop offset="100%" stop-color="#1e1f23" stop-opacity="0.1"/>
+</linearGradient>
+<radialGradient id="suspender" cx="50%" cy="50%" r="50%">
+<stop offset="0%" stop-color="#141518" stop-opacity="1"/>
+<stop offset="72%" stop-color="#101112" stop-opacity="1"/>
+<stop offset="78%" stop-color="#17181a" stop-opacity="1"/>
+<stop offset="85%" stop-color="#38393d" stop-opacity="1"/>
+<stop offset="92%" stop-color="#27282a" stop-opacity="1"/>
+<stop offset="100%" stop-color="#0d0e0f" stop-opacity="1"/>
+</radialGradient>
+<radialGradient id="dust" cx="26%" cy="25%" r="78%">
+<stop offset="0%" stop-color="#424447" stop-opacity="1"/>
+<stop offset="27%" stop-color="#393a3b" stop-opacity="1"/>
+<stop offset="77%" stop-color="#1a1b1c" stop-opacity="1"/>
+<stop offset="94%" stop-color="#101112" stop-opacity="1"/>
+<stop offset="100%" stop-color="#070809" stop-opacity="1"/>
+</radialGradient>
+<linearGradient id="scoop" x2="65%" y2="95%">
+<stop offset="0%" stop-color="#0b0c0d"/>
+<stop offset="24%" stop-color="#121315"/>
+<stop offset="86%" stop-color="#2d2e31"/>
+<stop offset="100%" stop-color="#46474a"/>
+</linearGradient>
+</defs>
+<g id="pair">
+<ellipse cx="154" cy="319" rx="121" ry="22" fill="url(#satin)" stroke="#0b0c0d" stroke-width="2"/>
+<ellipse cx="154" cy="316" rx="117" ry="18" fill="none" stroke="url(#steel)" stroke-width="4"/>
+<circle cx="154" cy="201" r="133" fill="url(#soft)" stroke="#0a0b0c" stroke-width="3"/>
+<circle cx="154" cy="162" r="100" fill="url(#cup)" stroke="url(#rim)" stroke-width="2"/>
+<circle cx="154" cy="159" r="61" fill="url(#rim)" stroke="#0b0c0d" stroke-width="1.8"/>
+<circle cx="154" cy="159" r="59" fill="url(#grip)" stroke="#08090b" stroke-width="1.8"/>
+<circle cx="154" cy="159" r="57.339999999999996" fill="url(#suspender)" stroke="#0d0e0f" stroke-width="1.8"/>
+<circle cx="154" cy="159" r="45.75" fill="url(#scoop)" stroke="#111214" stroke-width="1.6"/>
+<circle cx="154" cy="159" r="45.14" fill="url(#weave)" stroke="none" stroke-width="1"/>
+<circle cx="154" cy="159" r="20.740000000000002" fill="url(#dust)" stroke="#0e1011" stroke-width="1.6"/>
+<circle cx="154" cy="159" r="18.91" fill="none" stroke="url(#edgefalloff)" stroke-width="0.75"/>
+</g>
+<use xlink:href="#pair" transform="translate(900 0) scale(-1 1)"/>
+<rect x="301" y="13" width="298" height="331" rx="146" fill="url(#soft)" stroke="#0b0c0d" stroke-width="3"/>
+<circle cx="450" cy="163" r="115" fill="url(#cup)" stroke="url(#rim)" stroke-width="3"/>
+<circle cx="450" cy="158" r="80" fill="url(#rim)" stroke="#0b0c0d" stroke-width="1.8"/>
+<circle cx="450" cy="158" r="78" fill="url(#grip)" stroke="#08090b" stroke-width="1.8"/>
+<circle cx="450" cy="158" r="75.19999999999999" fill="url(#suspender)" stroke="#0d0e0f" stroke-width="1.8"/>
+<circle cx="450" cy="158" r="60.0" fill="url(#scoop)" stroke="#111214" stroke-width="1.6"/>
+<circle cx="450" cy="158" r="59.2" fill="url(#weave)" stroke="none" stroke-width="1"/>
+<circle cx="450" cy="158" r="27.200000000000003" fill="url(#dust)" stroke="#0e1011" stroke-width="1.6"/>
+<circle cx="450" cy="158" r="24.8" fill="none" stroke="url(#edgefalloff)" stroke-width="0.75"/>
+</svg>

@@ -264,7 +264,7 @@ impl Virtual {
             (3, 12, 50) => assert_eq!(&arguments[..2], &[0, 20]),
             (3, 11, 70) => assert_eq!(arguments[0], 255),
             (3, 10, 2) => assert_eq!(&arguments[..2], &[5, 0]),
-            (15, 3, 71) => assert_eq!(&arguments[..2], &[0, 0]),
+            (15, 3, 50 | 71 | 74) => assert_eq!(&arguments[..2], &[0, 0]),
             (15, 2, 12) => assert_eq!(&arguments[..3], &[0, 0, 8]),
             (0x0f, 0x82, 12) => {
                 let effect = light(&self.effects, place).unwrap_or(vec![0; 10]);

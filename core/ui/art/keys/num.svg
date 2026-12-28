@@ -1,0 +1,23 @@
+<svg width="258" height="379" viewBox="0 0 258 379" xmlns="http://www.w3.org/2000/svg">
+<defs><linearGradient id="rim" x2="65%" y2="95%"><stop offset="0%" stop-color="#96989a"/><stop offset="22%" stop-color="#606265"/><stop offset="58%" stop-color="#383a3d"/><stop offset="86%" stop-color="#141518"/><stop offset="100%" stop-color="#505154"/></linearGradient><radialGradient id="panel" cx="42%" cy="28%" r="74%"><stop offset="0%" stop-color="#515356"/><stop offset="55%" stop-color="#38393c"/><stop offset="89%" stop-color="#222326"/><stop offset="100%" stop-color="#131416"/></radialGradient><linearGradient id="cap" x2="65%" y2="95%"><stop offset="0%" stop-color="#56575b"/><stop offset="45%" stop-color="#404144"/><stop offset="92%" stop-color="#27282a"/><stop offset="100%" stop-color="#1b1c1e"/></linearGradient><linearGradient id="grip" x2="100%" y2="0%"><stop offset="0%" stop-color="#111113"/><stop offset="14%" stop-color="#292a2c"/><stop offset="53%" stop-color="#1e1e20"/><stop offset="90%" stop-color="#26272b"/><stop offset="100%" stop-color="#0d0e10"/></linearGradient><linearGradient id="bar" x2="0%" y2="100%"><stop offset="0%" stop-color="#313235"/><stop offset="17%" stop-color="#646569"/><stop offset="48%" stop-color="#9a9b9d"/><stop offset="73%" stop-color="#4b4c50"/><stop offset="100%" stop-color="#242528"/></linearGradient><linearGradient id="tire" x2="100%" y2="0%"><stop offset="0%" stop-color="#18191b"/><stop offset="15%" stop-color="#545558"/><stop offset="46%" stop-color="#2b2c2f"/><stop offset="82%" stop-color="#292a2c"/><stop offset="100%" stop-color="#101113"/></linearGradient><linearGradient id="lip" x2="100%" y2="0%"><stop offset="0%" stop-color="#333537"/><stop offset="40%" stop-color="#88898b"/><stop offset="70%" stop-color="#545658"/><stop offset="100%" stop-color="#222326"/></linearGradient><linearGradient id="base" x2="65%" y2="95%"><stop offset="0%" stop-color="#4b4c50"/><stop offset="32%" stop-color="#313234"/><stop offset="100%" stop-color="#18191b"/></linearGradient></defs>
+<rect x="4" y="4" width="250" height="371" rx="20" fill="url(#base)" stroke="url(#rim)" stroke-width="4"/>
+<circle cx="39" cy="42" r="23" fill="url(#panel)" stroke="#85868c" stroke-width="3"/>
+<rect x="89" y="33" width="124" height="20" rx="5" fill="url(#bar)" stroke="none" stroke-width="1"/>
+<rect x="19" y="77" width="50" height="50" rx="6" fill="url(#cap)" stroke="#101113" stroke-width="2"/>
+<rect x="75" y="77" width="50" height="50" rx="6" fill="url(#cap)" stroke="#101113" stroke-width="2"/>
+<rect x="131" y="77" width="50" height="50" rx="6" fill="url(#cap)" stroke="#101113" stroke-width="2"/>
+<rect x="187" y="77" width="50" height="50" rx="6" fill="url(#cap)" stroke="#101113" stroke-width="2"/>
+<rect x="19" y="133" width="50" height="50" rx="6" fill="url(#cap)" stroke="#101113" stroke-width="2"/>
+<rect x="75" y="133" width="50" height="50" rx="6" fill="url(#cap)" stroke="#101113" stroke-width="2"/>
+<rect x="131" y="133" width="50" height="50" rx="6" fill="url(#cap)" stroke="#101113" stroke-width="2"/>
+<rect x="187" y="133" width="50" height="106" rx="6" fill="url(#cap)" stroke="#101113" stroke-width="2"/>
+<rect x="19" y="189" width="50" height="50" rx="6" fill="url(#cap)" stroke="#101113" stroke-width="2"/>
+<rect x="75" y="189" width="50" height="50" rx="6" fill="url(#cap)" stroke="#101113" stroke-width="2"/>
+<rect x="131" y="189" width="50" height="50" rx="6" fill="url(#cap)" stroke="#101113" stroke-width="2"/>
+<rect x="19" y="245" width="50" height="50" rx="6" fill="url(#cap)" stroke="#101113" stroke-width="2"/>
+<rect x="75" y="245" width="50" height="50" rx="6" fill="url(#cap)" stroke="#101113" stroke-width="2"/>
+<rect x="131" y="245" width="50" height="50" rx="6" fill="url(#cap)" stroke="#101113" stroke-width="2"/>
+<rect x="187" y="245" width="50" height="106" rx="6" fill="url(#cap)" stroke="#101113" stroke-width="2"/>
+<rect x="19" y="301" width="106" height="50" rx="6" fill="url(#cap)" stroke="#101113" stroke-width="2"/>
+<rect x="131" y="301" width="50" height="50" rx="6" fill="url(#cap)" stroke="#101113" stroke-width="2"/>
+</svg>

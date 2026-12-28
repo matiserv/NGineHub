@@ -1,0 +1,108 @@
+<svg width="440" height="660" viewBox="0 0 440 660" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<defs>
+<linearGradient id="rim" x2="65%" y2="95%">
+<stop offset="0%" stop-color="#96989a"/>
+<stop offset="22%" stop-color="#606265"/>
+<stop offset="58%" stop-color="#383a3d"/>
+<stop offset="86%" stop-color="#141518"/>
+<stop offset="100%" stop-color="#505154"/>
+</linearGradient>
+<radialGradient id="panel" cx="42%" cy="28%" r="74%">
+<stop offset="0%" stop-color="#515356"/>
+<stop offset="55%" stop-color="#38393c"/>
+<stop offset="89%" stop-color="#222326"/>
+<stop offset="100%" stop-color="#131416"/>
+</radialGradient>
+<linearGradient id="cap" x2="65%" y2="95%">
+<stop offset="0%" stop-color="#56575b"/>
+<stop offset="45%" stop-color="#404144"/>
+<stop offset="92%" stop-color="#27282a"/>
+<stop offset="100%" stop-color="#1b1c1e"/>
+</linearGradient>
+<linearGradient id="tire" x2="100%" y2="0%">
+<stop offset="0%" stop-color="#18191b"/>
+<stop offset="15%" stop-color="#545558"/>
+<stop offset="46%" stop-color="#2b2c2f"/>
+<stop offset="82%" stop-color="#292a2c"/>
+<stop offset="100%" stop-color="#101113"/>
+</linearGradient>
+<linearGradient id="bone" x2="100%" y2="0%">
+<stop offset="0%" stop-color="#393a3d"/>
+<stop offset="25%" stop-color="#48494c"/>
+<stop offset="65%" stop-color="#313235"/>
+<stop offset="96%" stop-color="#1e1e20"/>
+<stop offset="100%" stop-color="#121314"/>
+</linearGradient>
+<linearGradient id="satin" x2="100%" y2="0%">
+<stop offset="0%" stop-color="#111214"/>
+<stop offset="14%" stop-color="#46474a"/>
+<stop offset="31%" stop-color="#2b2c2f"/>
+<stop offset="58%" stop-color="#161719"/>
+<stop offset="86%" stop-color="#36373a"/>
+<stop offset="100%" stop-color="#0d0e10"/>
+</linearGradient>
+<linearGradient id="mat" x2="65%" y2="95%">
+<stop offset="0%" stop-color="#191a1c"/>
+<stop offset="31%" stop-color="#56575b"/>
+<stop offset="78%" stop-color="#28292c"/>
+<stop offset="100%" stop-color="#17181a"/>
+</linearGradient>
+<pattern id="grid" width="8" height="7" patternUnits="userSpaceOnUse">
+<path d="M1 1h.1m3.9 3.5h.1" stroke="#090a0b" stroke-width="2.9" stroke-linecap="round"/>
+</pattern>
+<pattern id="weave" width="7" height="7" patternUnits="userSpaceOnUse">
+<path d="M0 3L3 6M4 2L6 0" stroke="#070809" stroke-opacity=".5" stroke-width="1.5"/>
+</pattern>
+<radialGradient id="housing" cx="37%" cy="21%" r="80%">
+<stop offset="0%" stop-color="#56575b" stop-opacity="1"/>
+<stop offset="47%" stop-color="#434448" stop-opacity="1"/>
+<stop offset="76%" stop-color="#2e2f32" stop-opacity="1"/>
+<stop offset="92%" stop-color="#1e1f22" stop-opacity="1"/>
+<stop offset="100%" stop-color="#101113" stop-opacity="1"/>
+</radialGradient>
+<linearGradient id="edgefalloff" x1="40%" y1="0%" x2="82%" y2="97%">
+<stop offset="0%" stop-color="#d6d7da" stop-opacity="0.63"/>
+<stop offset="17%" stop-color="#96989e" stop-opacity="0.73"/>
+<stop offset="48%" stop-color="#82848a" stop-opacity="0.36"/>
+<stop offset="70%" stop-color="#16171a" stop-opacity="0.35"/>
+<stop offset="100%" stop-color="#1e1f23" stop-opacity="0.1"/>
+</linearGradient>
+<linearGradient id="plate" x2="65%" y2="95%">
+<stop offset="0%" stop-color="#151618"/>
+<stop offset="28%" stop-color="#5b5c60"/>
+<stop offset="73%" stop-color="#333437"/>
+<stop offset="98%" stop-color="#101113"/>
+</linearGradient>
+<radialGradient id="corner" cx="35%" cy="17%" r="86%">
+<stop offset="0%" stop-color="#efeff0" stop-opacity="0.09"/>
+<stop offset="24%" stop-color="#343539" stop-opacity="0.1"/>
+<stop offset="42%" stop-color="#101113" stop-opacity="0.08"/>
+<stop offset="71%" stop-color="#070809" stop-opacity="0.25"/>
+<stop offset="96%" stop-color="#060708" stop-opacity="0.38"/>
+</radialGradient>
+<pattern id="metalweave" width="9" height="9" patternUnits="userSpaceOnUse">
+<path d="M1 1L4 4M6 6L8 8" stroke="#010204" stroke-opacity=".8" stroke-width="2.4"/>
+<path d="M6 3L8 1M1 8L4 5" stroke="#c1c2c8" stroke-opacity=".32" stroke-width="1.8"/>
+</pattern>
+</defs>
+<path d="M220 354V475M220 470L45 602M220 470L395 602M220 470V563" fill="none" stroke="#090a0b" stroke-width="32.0" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M220 354V475M220 470L45 602M220 470L395 602M220 470V563" fill="none" stroke="url(#bone)" stroke-width="29" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="193" y="411" width="54" height="72" rx="8" fill="url(#tire)" stroke="#08090b" stroke-width="3"/>
+<rect x="131" y="36" width="178" height="457" rx="36" fill="url(#satin)" stroke="#0a0b0c" stroke-width="3"/>
+<ellipse cx="220" cy="37" rx="85" ry="19" fill="url(#cap)" stroke="url(#rim)" stroke-width="2"/>
+<rect x="136" y="66" width="168" height="232" rx="26" fill="url(#mat)" stroke="none" stroke-width="1"/>
+<rect x="136" y="66" width="168" height="232" rx="26" fill="url(#grid)" stroke="none" stroke-width="1"/>
+<rect x="75" y="361" width="290" height="51" rx="13" fill="url(#tire)" stroke="#0a0b0c" stroke-width="3"/>
+<circle cx="220" cy="451" r="27" fill="#090a0b" stroke="url(#edgefalloff)" stroke-width="1.6"/>
+<circle cx="220" cy="447" r="23" fill="url(#rim)" stroke="#0c0d0e" stroke-width="2"/>
+<circle cx="220" cy="446" r="22" fill="url(#panel)" stroke="none" stroke-width="1"/>
+<circle cx="220" cy="446" r="20" fill="url(#plate)" stroke="none" stroke-width="1"/>
+<circle cx="220" cy="446" r="17" fill="url(#housing)" stroke="none" stroke-width="1"/>
+<path d="M217 427l2 9" fill="none" stroke="#a4a5a7" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="105" y="42" width="199" height="314" rx="45" fill="none" stroke="url(#rim)" stroke-width="13"/>
+<rect x="104" y="43" width="199" height="314" rx="45" fill="none" stroke="url(#bone)" stroke-width="10"/>
+<rect x="107" y="46" width="192" height="305" rx="39" fill="url(#weave)" stroke="none" stroke-width="1"/>
+<rect x="110" y="49" width="189" height="301" rx="37" fill="url(#metalweave)" stroke="none" stroke-width="1"/>
+<rect x="109" y="47" width="190" height="305" rx="38" fill="url(#corner)" stroke="none" stroke-width="1"/>
+<rect x="110" y="47" width="190" height="305" rx="38" fill="none" stroke="url(#edgefalloff)" stroke-width="1.4"/>
+</svg>

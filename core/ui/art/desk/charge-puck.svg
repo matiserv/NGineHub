@@ -1,0 +1,18 @@
+<svg width="440" height="354" viewBox="0 0 440 354" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<linearGradient id="grip" x2="100%" y2="0%"><stop offset="0%" stop-color="#111113"/><stop offset="14%" stop-color="#292a2c"/><stop offset="53%" stop-color="#1e1e20"/><stop offset="90%" stop-color="#26272b"/><stop offset="100%" stop-color="#0d0e10"/></linearGradient>
+<linearGradient id="tire" x2="100%" y2="0%"><stop offset="0%" stop-color="#18191b"/><stop offset="15%" stop-color="#545558"/><stop offset="46%" stop-color="#2b2c2f"/><stop offset="82%" stop-color="#292a2c"/><stop offset="100%" stop-color="#101113"/></linearGradient>
+<linearGradient id="base" x2="65%" y2="95%"><stop offset="0%" stop-color="#4b4c50"/><stop offset="32%" stop-color="#313234"/><stop offset="100%" stop-color="#18191b"/></linearGradient>
+<linearGradient id="felt" x2="65%" y2="95%"><stop offset="0%" stop-color="#38393c"/><stop offset="48%" stop-color="#303034"/><stop offset="100%" stop-color="#1b1b1e"/></linearGradient>
+<linearGradient id="steel" x2="100%" y2="0%"><stop offset="0%" stop-color="#909195"/><stop offset="25%" stop-color="#c8c8cd"/><stop offset="48%" stop-color="#67696e"/><stop offset="85%" stop-color="#47484d"/><stop offset="100%" stop-color="#8b8b91"/></linearGradient>
+<pattern id="weave" width="6" height="6" patternUnits="userSpaceOnUse"><path d="M-1 1L1 -1M0 6L6 0M5 7L7 5" stroke="#8d8d94" opacity=".16"/><path d="M0 0L6 6" stroke="#030405" opacity=".26"/></pattern></defs>
+<path d="M214 78Q208 23 147 17" fill="none" stroke="#090a0b" stroke-width="13" stroke-linejoin="round" stroke-linecap="round"/><path d="M214 78Q208 23 147 17" fill="none" stroke="#242528" stroke-width="9.62" stroke-linejoin="round" stroke-linecap="round"/><path d="M214 78Q208 23 147 17" fill="none" stroke="#45464a" stroke-width="4.55" stroke-linejoin="round" stroke-linecap="round"/><path d="M214 78Q208 23 147 17" fill="none" stroke="#2c2d30" stroke-width="1.95" stroke-linejoin="round" stroke-linecap="round"/>
+<g transform="translate(0 190) scale(1 0.623)" ><circle cx="220" cy="0" r="199" fill="url(#grip)" stroke="#090a0b" stroke-width="2"/></g>
+<path d="M21 148v42a199 124 0 0 0 398 0v-42Z" fill="url(#tire)" stroke="#0a0a0b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<g transform="translate(0 184) scale(1 0.623)" ><circle cx="220" cy="0" r="199" fill="url(#steel)" stroke="#090a0b" stroke-width="2"/></g>
+<path d="M21 148v32a199 124 0 0 0 398 0v-32Z" fill="url(#grip)" stroke="#0a0a0b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<g transform="translate(0 148) scale(1 0.623)" ><circle cx="220" cy="0" r="199" fill="url(#base)" stroke="#67696c" stroke-width="3"/></g>
+<g transform="translate(0 148) scale(1 0.62)" ><circle cx="220" cy="0" r="192" fill="url(#felt)" stroke="#171718" stroke-width="1"/></g>
+<g transform="translate(0 148) scale(1 0.622)" ><circle cx="220" cy="0" r="185" fill="url(#felt)" stroke="#393a3b" stroke-width="1"/></g>
+<g transform="" opacity=".24"><g transform="translate(0 148) scale(1 0.62)" ><circle cx="220" cy="0" r="184" fill="url(#weave)" stroke="none" stroke-width="2"/></g></g>
+</svg>

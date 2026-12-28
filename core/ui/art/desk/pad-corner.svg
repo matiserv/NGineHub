@@ -1,0 +1,27 @@
+<svg width="840" height="427" viewBox="0 0 840 427" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<linearGradient id="cap" x2="65%" y2="95%"><stop offset="0%" stop-color="#56575b"/><stop offset="45%" stop-color="#404144"/><stop offset="92%" stop-color="#27282a"/><stop offset="100%" stop-color="#1b1c1e"/></linearGradient>
+<linearGradient id="grip" x2="100%" y2="0%"><stop offset="0%" stop-color="#111113"/><stop offset="14%" stop-color="#292a2c"/><stop offset="53%" stop-color="#1e1e20"/><stop offset="90%" stop-color="#26272b"/><stop offset="100%" stop-color="#0d0e10"/></linearGradient>
+<linearGradient id="tire" x2="100%" y2="0%"><stop offset="0%" stop-color="#18191b"/><stop offset="15%" stop-color="#545558"/><stop offset="46%" stop-color="#2b2c2f"/><stop offset="82%" stop-color="#292a2c"/><stop offset="100%" stop-color="#101113"/></linearGradient>
+<linearGradient id="slot" x2="0%" y2="100%"><stop offset="0%" stop-color="#323336"/><stop offset="29%" stop-color="#171719"/><stop offset="100%" stop-color="#090a0b"/></linearGradient>
+<linearGradient id="felt" x2="65%" y2="95%"><stop offset="0%" stop-color="#38393c"/><stop offset="48%" stop-color="#303034"/><stop offset="100%" stop-color="#1b1b1e"/></linearGradient>
+<linearGradient id="glass" x2="65%" y2="95%"><stop offset="0%" stop-color="#46484d"/><stop offset="19%" stop-color="#26272b"/><stop offset="36%" stop-color="#222328"/><stop offset="37%" stop-color="#17181c"/><stop offset="97%" stop-color="#090a0d"/><stop offset="100%" stop-color="#0f1012"/></linearGradient>
+<linearGradient id="steel" x2="100%" y2="0%"><stop offset="0%" stop-color="#909195"/><stop offset="25%" stop-color="#c8c8cd"/><stop offset="48%" stop-color="#67696e"/><stop offset="85%" stop-color="#47484d"/><stop offset="100%" stop-color="#8b8b91"/></linearGradient>
+<pattern id="weave" width="6" height="6" patternUnits="userSpaceOnUse"><path d="M-1 1L1 -1M0 6L6 0M5 7L7 5" stroke="#8d8d94" opacity=".16"/><path d="M0 0L6 6" stroke="#030405" opacity=".26"/></pattern></defs>
+<rect x="16" y="66" width="809" height="347" rx="26" fill="url(#slot)" stroke="#090a0b" stroke-width="2"/>
+<rect x="19" y="69" width="803" height="338" rx="24" fill="url(#steel)" stroke="#090a0b" stroke-width="2"/>
+<rect x="23" y="73" width="795" height="329" rx="20" fill="url(#felt)" stroke="#09090a" stroke-width="1.4"/>
+<rect x="23" y="73" width="795" height="329" rx="20" fill="url(#weave)" stroke="#090909" stroke-width="1"/>
+<rect x="21" y="71" width="799" height="333" rx="22" fill="none" stroke="#0f1012" stroke-width="5" stroke-dasharray=".9 3.2" opacity=".8"/>
+<rect x="24" y="74" width="793" height="327" rx="18" fill="none" stroke="#8f9096" stroke-width="2" stroke-dasharray="1 3"/>
+<path d="M771 43C771 21 763.0 15 755 8" fill="none" stroke="#090a0b" stroke-width="6.3" stroke-linejoin="round" stroke-linecap="round"/><path d="M771 43C771 21 763.0 15 755 8" fill="none" stroke="#242528" stroke-width="4.662" stroke-linejoin="round" stroke-linecap="round"/><path d="M771 43C771 21 763.0 15 755 8" fill="none" stroke="#45464a" stroke-width="2.205" stroke-linejoin="round" stroke-linecap="round"/><path d="M771 43C771 21 763.0 15 755 8" fill="none" stroke="#2c2d30" stroke-width="0.945" stroke-linejoin="round" stroke-linecap="round"/>
+<g transform="translate(771 43) scale(0.7)" ><rect x="-8" y="-21" width="16" height="24" rx="3" fill="url(#tire)" stroke="#090a0b" stroke-width="2"/><path d="M-7 -17h14" fill="none" stroke="#090a0b" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/><path d="M-7 -12h14" fill="none" stroke="#090a0b" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/><path d="M-7 -7h14" fill="none" stroke="#090a0b" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></g>
+<rect x="746" y="38" width="74" height="49" rx="10" fill="url(#grip)" stroke="#090a0b" stroke-width="2"/>
+<rect x="748" y="41" width="70" height="42" rx="9" fill="url(#cap)" stroke="#090a0b" stroke-width="2"/>
+<circle cx="805" cy="61" r="6" fill="url(#slot)" stroke="#090a0b" stroke-width="2"/>
+<rect x="772" y="52" width="19" height="21" rx="5" fill="url(#glass)" stroke="#090a0b" stroke-width="2"/>
+<rect x="752" y="44" width="12" height="34" rx="2" fill="url(#slot)" stroke="#090a0b" stroke-width="2"/>
+<rect x="755" y="50" width="5" height="21" rx="2" fill="url(#steel)" stroke="#090a0b" stroke-width="2"/>
+<path d="M766 45h39" fill="none" stroke="#76777a" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<g transform="translate(769.96 375) scale(0.276) matrix(1 0 -.15 1 -67 -30)" opacity="0.9"><path d="M0 60V0h15l33 37V0h16v60H49L16 23v37ZM86 0h57l-13 14H93l-8 8v16l8 8h34V35h-22l11-13h27v27l-11 11H86L69 43V17Z" fill="#5d5e62"/></g>
+</svg>
