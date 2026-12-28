@@ -263,20 +263,56 @@ fn main() -> std::process::ExitCode {
         for entry in &mut entries {
             entry.detect = |_| Vec::new();
         }
-        let mice = entries
-            .iter_mut()
-            .find(|e| e.devices.contains(&DeviceKind::Mouse))
-            .unwrap();
-        mice.detect = |_| {
-            ["left", "right"]
-                .map(|id| DetectedDevice {
-                    kind: DeviceKind::Mouse,
-                    name: "Rival 5".into(),
+        if desk {
+            entries[index("steelngine")].detect = |_| {
+                let device = |kind, name: &str, id: &str| DetectedDevice {
+                    kind,
+                    name: name.into(),
                     shared_rgb: true,
                     instance: Some(id.into()),
-                })
-                .into()
-        };
+                };
+                vec![
+                    device(DeviceKind::Keyboard, "Apex 7 TKL", "board"),
+                    device(DeviceKind::Mouse, "Rival 5", "left"),
+                    device(DeviceKind::Mouse, "Rival 5", "right"),
+                    device(DeviceKind::Headset, "Arctis Nova Pro Wireless", "headset"),
+                ]
+            };
+            // Podzespoły stoją na mapie bez obudowy, bo jej żaden sterownik nie widzi.
+            if std::env::args().any(|arg| arg == "--pc") {
+                entries[index("gigabyte")].detect = |_| {
+                    vec![DetectedDevice {
+                        kind: DeviceKind::Motherboard,
+                        name: "B550 GAMING X V2".into(),
+                        shared_rgb: true,
+                        instance: None,
+                    }]
+                };
+                entries[index(gainward::INTEGRATION.id)].detect = |_| {
+                    vec![DetectedDevice {
+                        kind: DeviceKind::Gpu,
+                        name: "Gainward RTX 3060 Ti".into(),
+                        shared_rgb: true,
+                        instance: None,
+                    }]
+                };
+            }
+        } else {
+            let mice = entries
+                .iter_mut()
+                .find(|e| e.devices.contains(&DeviceKind::Mouse))
+                .unwrap();
+            mice.detect = |_| {
+                ["left", "right"]
+                    .map(|id| DetectedDevice {
+                        kind: DeviceKind::Mouse,
+                        name: "Rival 5".into(),
+                        shared_rgb: true,
+                        instance: Some(id.into()),
+                    })
+                    .into()
+            };
+        }
     }
     // Pierwszy skan bez urządzenia. Każde F5 symuluje podłączenie lub
     // odłączenie tej samej klawiatury, przez zwykły mechanizm Inventory.

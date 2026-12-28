@@ -26,9 +26,9 @@ The [Corsair firmware 2.4 notes](https://www.corsair.com/ca/en/explorer/diy-buil
 
 ## Pump LCD
 
-Open **Tools → Screens**, choose the pump LCD, turn on **Use ScreenNGine** and select **Apply**. This [display project](screen-devices.md) runs independently of lighting and takes priority over LINK content.
+Open **Tools → Screens**, choose the pump LCD, set up a layout and select **Apply**. This [display project](screen-devices.md) runs independently of lighting and takes priority over LINK content.
 
-When **Use ScreenNGine** is off, an active LINK lighting effect can still show its original ring, local 24-hour clock or photo. The selected effect supplies the ring colours. An all-black frame blanks the display. Rotation and brightness change the pixels in software. To release the LCD, disable the ScreenNGine layout, apply the change and return to the device effect.
+When no layout is applied, an active LINK lighting effect can still show its original ring, local 24-hour clock or photo. The selected effect supplies the ring colours. An all-black frame blanks the display. Rotation and brightness change the pixels in software. To release the LCD, choose **Display settings → Return the display to the device** in Screens and return to the device effect.
 
 The original LINK photo importer accepts JPEG, PNG, BMP and the first frame of a GIF up to 16 MiB and 4096 × 4096 pixels. It centre-crops to a square and stores a 480 × 480 RGB copy and settings under `%LOCALAPPDATA%\NGineHub\link-lcd`. The copy contains neither the source path nor metadata. **Remove photo** rewrites the settings without the image. Diagnostics suppress the JPEG payload and serial numbers in the hub inventory. For the shared editor, see [ScreenNGine media limits](screen-renderer.md#local-media).
 

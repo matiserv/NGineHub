@@ -5,7 +5,7 @@ Open [**Tools → Screens**](screen-devices.md#set-up-a-display) to preview a pr
 ## Layout and ownership
 
 - The layout belongs to one display ID. Its on-disk filename is derived from that ID. A saved photo or video path and user-entered text are part of the local layout file.
-- A new project starts with a clock and disabled output. On SteelSeries OLEDs the defaults enable pixel shifting and blank the screen after ten minutes of inactivity. The editor can also import [earlier OLED pages](screen-oled.md) when there is no saved project. **Apply** saves the active page and the state of **Use ScreenNGine**. Disconnecting a display leaves its saved project on disk.
+- A new project starts with a clock and disabled output. On SteelSeries OLEDs the defaults enable pixel shifting and blank the screen after ten minutes of inactivity. The editor can also import [earlier OLED pages](screen-oled.md) when there is no saved project. **Apply** saves the active page and turns the output on. Disconnecting a display leaves its saved project on disk.
 - The session SDK uses a separate file with an eight-second lease. Refreshing it replaces only that lease. A clear request or an expired lease exposes the original saved layout on the next read. An invalid or future-dated lease is ignored. A temporary layout cannot grant permission to the separate [OLED SDK](../sdk/oled/README.md).
 - A heartbeat updates only the lease timestamp. If a newer layout contains an
   unknown widget, playback can still show the other widgets. The editor keeps
@@ -25,7 +25,9 @@ For CPU, GPU, VRAM and RAM traces, a single reading is displayed as a number. Th
 
 | Widget | Windows | Linux |
 | --- | --- | --- |
-| Clocks (digital, analogue, binary) and date | Local system time | Local system time |
+| Clocks (digital, two-line, analogue, binary), date, weekday and calendar | Local system time | Local system time |
+| Moon phase | Calculated from the date with the mean lunar month, accurate to about half a day | Same |
+| Uptime | Time since the system started | Same |
 | Text | Windows fonts with a bitmap fallback | Installed system font with a bitmap fallback |
 | CPU and RAM load | Differences between system CPU time samples and current physical memory usage | `/proc/stat` and `MemAvailable` in `/proc/meminfo` |
 | CPU temperature | Supported package or die labels from [HWiNFO shared memory](https://www.hwinfo.com/forum/threads/shared-memory-interface-v2-extension-to-support-utf-8-strings.8462/), with a fallback to CPU package and Tctl/Tdie readings published locally over WMI by LibreHardwareMonitor or OpenHardwareMonitor | Recognized `hwmon` CPU temperature input |
@@ -35,7 +37,7 @@ For CPU, GPU, VRAM and RAM traces, a single reading is displayed as a number. Th
 | Current track, artist, time and progress | [Windows media session](https://learn.microsoft.com/en-us/uwp/api/windows.media.control.globalsystemmediatransportcontrolssessionmanager) in the playing state | [playerctl](https://man.archlinux.org/man/playerctl.1) at `/usr/bin/playerctl`, with a playing MPRIS source |
 | RGB | A live lighting key if provided, then the active shared strip effect, then the widget colour | Same priority |
 
-Other widgets need no data source: gradient, aurora, animated scenes, symbols, frames and lines. Gauges, rings, bars, graphs and a sound spectrum use the readings above.
+Other widgets need no data source: gradient, aurora, animated scenes, symbols, frames and lines. Gauges, rings, bars, columns, segments, graphs and a sound spectrum use the readings above. A number keeps room for three digits, so the text does not change size between 5%, 50% and 100%. Network speed, typing, ChatMix and microphone widgets appear only for displays driven by the SteelSeries engine, which measures them.
 
 An em dash means a reading is missing. An ellipsis in a numeric widget marks a previous reading that is no longer current. CPU load needs a second sample. The renderer requests telemetry in the background only while a widget needs it. HWiNFO and RTSS are optional external providers. The app reads their existing shared memory, without starting either program or changing sensor, fan or game settings. HWiNFO shared memory must be enabled in HWiNFO for those readings. RTSS data requires the foreground application to have an active RTSS frame counter.
 

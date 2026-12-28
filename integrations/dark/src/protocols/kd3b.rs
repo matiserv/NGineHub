@@ -6,6 +6,7 @@
 //! polecenia, które kończy sterowanie z programu. Zostaje ostatnia klatka.
 
 use ngine_core::{config::Rgb, device::Error, lights::Output, live::Frame};
+use std::time::Duration;
 
 use super::port::Port;
 
@@ -55,6 +56,11 @@ fn reports(frame: &Frame) -> [Report; 2] {
 }
 
 impl<P: Port> Output for Kd3b<P> {
+    /// Nikt nie sprawdził na tej klawiaturze szybszego tempa.
+    fn pause(&self) -> Duration {
+        Duration::from_millis(40)
+    }
+
     fn send(&mut self, frame: &Frame) -> Result<(), Error> {
         let mut reports = reports(frame).into_iter();
         reports.try_for_each(|report| self.0.send_output(&report))
@@ -65,7 +71,7 @@ impl<P: Port> Output for Kd3b<P> {
 mod tests {
     use super::*;
     use ngine_core::keys::KEYS;
-    use std::{collections::HashSet, time::Duration};
+    use std::collections::HashSet;
 
     #[derive(Default)]
     struct FakeKeyboard(Vec<Vec<u8>>);

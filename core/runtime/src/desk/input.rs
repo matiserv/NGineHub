@@ -337,7 +337,7 @@ mod tests {
         assert!((events[0].age - 0.1).abs() < 0.001);
         layout.set_visible(second, false);
         assert!(project(&mut input, &layout, 121).is_empty());
-        assert!(project(&mut input, &layout, 8000).is_empty());
+        assert!(project(&mut input, &layout, 15_000).is_empty());
         assert!(input.recent.is_empty());
     }
 
@@ -367,7 +367,7 @@ mod tests {
         let layout = Layout::default();
         assert_eq!(project(&mut input, &layout, 15).len(), 7);
         assert_eq!(project(&mut input, &layout, 30).len(), 8);
-        assert_eq!(project(&mut input, &layout, 9000).len(), 0);
+        assert_eq!(project(&mut input, &layout, 15_000).len(), 0);
         drop(input);
         drop(a);
         assert_eq!(Arc::strong_count(&b.0), 1);

@@ -8,7 +8,7 @@
   "scripts.edit": "Effektdatei öffnen",
   "scripts.remove": "Effekt entfernen",
   "scripts.remove_confirm": "Zum Löschen der Datei erneut klicken",
-  "scripts.live": "Die Vorschau aktualisiert sich beim Speichern der Datei. Klicke auf Anwenden, um die neue Version an die Geräte zu senden.",
+  "scripts.live": "Der Effekt aktualisiert sich beim Speichern der Datei.",
   "scripts.old_version": "Diese Datei enthält einen Fehler, deshalb läuft die vorherige Version des Effekts weiter.",
   "scripts.missing": "Dieser Effekt konnte nicht geladen werden. Wähle ihn erneut, bis dahin leuchtet eine feste Farbe.",
   "scripts.import_error": "Diese Datei konnte nicht hinzugefügt werden. Ein Effekt ist eine UTF-8-Textdatei mit höchstens 16 KB.",

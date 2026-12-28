@@ -10,5 +10,17 @@
   "hub.ambient.vu_meter": "VU meter",
   "hub.ambient.sound_wave": "Sound wave",
   "hub.ambient.resonance": "Resonance",
-  "hub.ambient.petals": "Petals"
+  "hub.ambient.petals": "Petals",
+  "hub.ambient.mist": "Mist",
+  "hub.ambient.ink": "Ink in water",
+  "hub.ambient.embers": "Campfire embers",
+  "hub.ambient.bubbles": "Bubbles",
+  "hub.ambient.meteors": "Meteors",
+  "hub.ambient.drops": "Water drops",
+  "hub.ambient.honeycomb": "Honeycomb",
+  "hub.ambient.code_rain": "Digital rain",
+  "hub.ambient.beams": "Lasers",
+  "hub.ambient.mosaic": "Mosaic",
+  "hub.ambient.spotlights": "Spotlights",
+  "hub.ambient.orb": "Energy orb"
 }

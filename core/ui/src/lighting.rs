@@ -141,8 +141,6 @@ fn paced(lighting: &Lighting) -> bool {
             | Effect::Spectrum
             | Effect::Bands
             | Effect::Volume
-            | Effect::Pulse
-            | Effect::Sparks
     );
     animated(lighting) && !steady
 }
@@ -407,25 +405,27 @@ pub(crate) fn options<P: WidgetHost>(
         );
         parts.push(labeled(t!("lights.direction"), picker).into_any_element());
     }
-    let mut amount = |name: &'static str, key: &str, value: f32, set: fn(&mut Lighting, f32)| {
-        let change = change.clone();
-        let control = slider(
-            format!("{id}-{key}"),
-            name,
-            value,
-            percent(value),
-            ACCENT,
-            panel,
-            cx,
-            move |panel, value, cx| change(panel, cx, &|light| set(light, value)),
-        );
-        parts.push(control);
-    };
+    let mut amount =
+        |name: &'static str, key: &str, value: f32, text: String, set: fn(&mut Lighting, f32)| {
+            let change = change.clone();
+            let control = slider(
+                format!("{id}-{key}"),
+                name,
+                value,
+                text,
+                ACCENT,
+                panel,
+                cx,
+                move |panel, value, cx| change(panel, cx, &|light| set(light, value)),
+            );
+            parts.push(control);
+        };
     if lit {
         amount(
             t!("lights.brightness"),
             "brightness",
             lighting.brightness,
+            percent(lighting.brightness),
             |light, value| light.brightness = value,
         );
     }
@@ -434,13 +434,18 @@ pub(crate) fn options<P: WidgetHost>(
             t!("lights.speed"),
             "speed",
             lighting.speed,
+            ngine_core::tempo::label(lighting.speed),
             |light, value| light.speed = value,
         );
     }
     if sized(effect) {
-        amount(t!("lights.size"), "size", lighting.size, |light, value| {
-            light.size = value;
-        });
+        amount(
+            t!("lights.size"),
+            "size",
+            lighting.size,
+            percent(lighting.size),
+            |light, value| light.size = value,
+        );
     }
     if directed(effect) {
         parts.push(switch(

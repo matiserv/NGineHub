@@ -34,6 +34,7 @@ pub struct Snapshot {
 pub struct Wanted {
     pub music: AtomicBool,
     pub stats: AtomicBool,
+    pub gpu: AtomicBool,
     pub stop: AtomicBool,
     pub dial: AtomicBool,
     /// Odczytaj listę urządzeń od razu.
@@ -78,7 +79,9 @@ pub fn spawn(wanted: Arc<Wanted>, events: Sender<Event>) -> JoinHandle<()> {
                 None
             };
             if wanted.stats.load(Relaxed)
-                && let Some((stats, sampled)) = monitor.get_or_insert_with(Monitor::new).read()
+                && let Some((stats, sampled)) = monitor
+                    .get_or_insert_with(Monitor::new)
+                    .read(wanted.gpu.load(Relaxed))
             {
                 now.stats = stats;
                 now.stats_at = Some(sampled);

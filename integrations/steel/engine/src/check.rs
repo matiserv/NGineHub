@@ -127,7 +127,7 @@ fn readings() -> Result<()> {
     let mut monitor = Monitor::new();
     for _ in 0..3 {
         thread::sleep(Duration::from_secs(1));
-        println!("{:?}", monitor.read());
+        println!("{:?}", monitor.read(true));
     }
     println!("{:?}, bez ruchu {:?}", system::now(), system::idle());
     Ok(())

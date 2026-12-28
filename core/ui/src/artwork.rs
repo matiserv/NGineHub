@@ -123,6 +123,10 @@ impl Artwork {
         placed(self.zones, zone)
     }
 
+    pub(crate) fn zone_places(&self) -> impl Iterator<Item = Place> {
+        self.zones.iter().map(|(_, place)| *place)
+    }
+
     pub(crate) fn part(&self, part: Part) -> Option<Place> {
         placed(self.parts, part)
     }

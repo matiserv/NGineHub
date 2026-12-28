@@ -15,16 +15,18 @@
   "layout.wheel": "Kierownica",
   "layout.open": "Układ 2D",
   "layout.title": "Układ stanowiska",
-  "layout.items": "Elementy",
-  "layout.drag": "Przesuwaj myszą lub strzałkami. Narożnik skaluje z zachowaniem proporcji. Przytrzymaj Shift, aby zmienić je swobodnie.",
+  "layout.items": "Urządzenia",
+  "layout.empty": "Nie wykryto urządzeń z podświetleniem. Podłącz sprzęt albo odśwież listę na górze okna.",
+  "layout.drag": "Przesuwaj myszą lub strzałkami, skaluj za narożnik. Shift rozciąga klawiaturę, monitor i listwę.",
   "layout.hide": "Ukryj na mapie",
   "layout.add": "Pokaż na mapie",
   "layout.default": "Domyślny układ",
+  "layout.real_size": "Rzeczywisty rozmiar",
   "layout.cancel": "Anuluj",
-  "layout.undo": "Cofnij zmianę",
+  "layout.undo": "Cofnij zmianę (Ctrl+Z)",
   "layout.dirty": "Niezapisane zmiany",
   "layout.discard": "Odrzuć zmiany",
   "layout.width": "Szerokość",
   "layout.height": "Wysokość",
-  "layout.none": "Wybierz element z listy."
+  "layout.none": "Wybierz urządzenie z listy."
 }

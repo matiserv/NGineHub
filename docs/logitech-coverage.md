@@ -50,7 +50,7 @@ Sources include the [PeriHub protocol notes](https://github.com/hex-dump/perihub
 
 G110 and G19 use input report 02 when the vendor collection already emits it. There is no forced initialization sequence. Firmware shortcuts can still fire. Lighting requires readable feature 07 for restoration. G110 leaves the shared startup/indicator report 03 alone. On G19 the lighting and mode indicators use the normal HID interface independently of the USB bulk endpoint for images.
 
-Open **Tools → Screens** to set up a G13, G15, G510 or G19 display. A saved, enabled ScreenNGine layout takes priority over the local session clock. Disable **Use ScreenNGine** and select **Apply** to return to the clock on models that support it.
+Open **Tools → Screens** to set up a G13, G15, G510 or G19 display. An applied layout takes priority over the local session clock. Choose **Display settings → Return the display to the device** to return to the clock on models that support it.
 
 G-key assignments run in the full LogiNGine engine. No firmware macro recording, per-key RGB or onboard bank programming is performed. G105, G710+ and G510 suppress built-in shortcuts only after a readable mapping is captured for restoration. Other firmware may still emit F-keys alongside G-key actions. Mode LEDs map to M1, M2, M3 and MR. The shared RGB path snapshots and restores the current live color. It never writes the G510 power-on color.
 

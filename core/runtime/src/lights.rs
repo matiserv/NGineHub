@@ -226,15 +226,16 @@ pub trait Output {
         Ok(())
     }
 
-    /// Najkrótsza przerwa między klatkami, jaką znosi urządzenie.
+    /// Najkrótsza przerwa między klatkami, jaką znosi urządzenie. Wolniejsze
+    /// łącze samo wydłuża ją w `pacing::Pace`.
     fn pause(&self) -> Duration {
-        Duration::from_millis(40)
+        Duration::from_millis(16)
     }
 
     /// Przerwa, gdy użytkownik nie wybrał własnej częstotliwości. Dłuższa od
     /// `pause`, gdy nie każdy egzemplarz nadąża za najszybszym tempem.
     fn usual_pause(&self) -> Duration {
-        self.pause()
+        self.pause().max(Duration::from_millis(25))
     }
 
     /// Tyle po powrocie z `send` sprzęt może jeszcze odbierać klatkę, bo wysyła

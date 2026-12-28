@@ -39,8 +39,10 @@ use restore::{Earlier, HistoryWarning, Rescue, Talk};
 use view::Target;
 
 /// Tak szybko odświeża się ruch na rysunku, a tak wolno nieruchomy obraz.
-const FRAME: Duration = Duration::from_millis(40);
+const FRAME: Duration = Duration::from_millis(15);
 const STILL: Duration = Duration::from_millis(200);
+/// Podgląd nacisku pyta samo urządzenie, więc rzadziej niż rysunek.
+const TRAVEL: Duration = Duration::from_millis(40);
 const NOTES: Duration = Duration::from_secs(3);
 
 pub struct Device {
@@ -1027,7 +1029,7 @@ impl Panel {
                 {
                     return;
                 }
-                cx.background_executor().timer(FRAME).await;
+                cx.background_executor().timer(TRAVEL).await;
             }
             let _ = panel.update(cx, |p, cx| {
                 if p.travel.is_some_and(|(_, at, _)| at == started) {

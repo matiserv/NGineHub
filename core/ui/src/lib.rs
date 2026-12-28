@@ -29,6 +29,7 @@ pub mod home;
 mod host;
 mod instance;
 mod login;
+mod motion;
 /// False until the user opens a device of a sleeping logon integration.
 /// Passive inventory queries may still report that device.
 pub use login::allows as integration_active;

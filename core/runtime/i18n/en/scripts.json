@@ -8,7 +8,7 @@
   "scripts.edit": "Open the effect file",
   "scripts.remove": "Remove effect",
   "scripts.remove_confirm": "Click again to delete the file",
-  "scripts.live": "The preview refreshes when you save the file. Click Apply to send the new version to your devices.",
+  "scripts.live": "The effect refreshes when you save the file.",
   "scripts.old_version": "This file has an error, so the previous version of the effect is still in use.",
   "scripts.missing": "This effect could not be loaded. Choose it again, a solid color is shown until then.",
   "scripts.import_error": "This file could not be added. An effect is a UTF-8 text file of up to 16 KB.",

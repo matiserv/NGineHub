@@ -318,6 +318,69 @@ pub fn primary<P: 'static>(
     any_button(id, Some(symbol), label, Weight::Primary, true, cx, click)
 }
 
+/// Gwiazdka na kafelku: kliknięcie nie wybiera samego kafelka.
+pub fn toggle_icon<P: 'static>(
+    id: impl Into<SharedString>,
+    symbol: Icon,
+    tip: impl Into<SharedString>,
+    on: bool,
+    cx: &mut Context<P>,
+    toggle: impl Fn(&mut P, &mut Context<P>) + 'static,
+) -> AnyElement {
+    let tip = tip.into();
+    row()
+        .spatial_id(id.into(), cx)
+        .flex_none()
+        .justify_center()
+        .size(px(26.0))
+        .rounded_md()
+        .cursor_pointer()
+        .when(!on, |this| this.opacity(0.55))
+        .hover(|style| style.bg(rgb(TRACK)).opacity(1.))
+        .on_click(cx.listener(move |panel, _, _, cx| {
+            cx.stop_propagation();
+            toggle(panel, cx);
+            cx.notify();
+        }))
+        .tooltip(move |_, cx| cx.new(|_| Tip(tip.clone())).into())
+        .child(icon(symbol, 15.0, if on { ACCENT } else { TEXT_DIM }))
+        .into_any_element()
+}
+
+/// Rzadziej używana część ustawień. Zwinięta pokazuje tytuł i swój stan,
+/// a treść dokłada wywołujący, gdy jest otwarta.
+pub fn fold<P: 'static>(
+    id: impl Into<SharedString>,
+    title: impl Into<SharedString>,
+    state: impl Into<SharedString>,
+    open: bool,
+    cx: &mut Context<P>,
+    toggle: impl Fn(&mut P, &mut Context<P>) + 'static,
+) -> gpui::Div {
+    let head = row()
+        .spatial_id(id.into(), cx)
+        .justify_between()
+        .gap_3()
+        .cursor_pointer()
+        .on_click(cx.listener(move |panel, _, _, cx| {
+            toggle(panel, cx);
+            cx.notify();
+        }))
+        .child(card_title(title).flex_none())
+        .child(
+            row()
+                .min_w_0()
+                .gap_2()
+                .child(hint(state).truncate())
+                .child(icon(
+                    if open { Icon::Down } else { Icon::Right },
+                    15.0,
+                    TEXT_DIM,
+                )),
+        );
+    panel_box().py(px(13.0)).child(head)
+}
+
 /// Sama ikona, a jej nazwa pokazuje się po najechaniu.
 pub fn icon_button<P: 'static>(
     id: impl Into<SharedString>,
@@ -707,7 +770,10 @@ pub fn drag_area<P: WidgetHost>(
             stop_dragging(entity, window);
         },
     )
+    // Bez położenia pole trafia za poprzednie dziecko, czyli poza kontrolkę.
     .absolute()
+    .top_0()
+    .left_0()
     .size_full()
 }
 

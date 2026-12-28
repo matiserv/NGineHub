@@ -1,4 +1,5 @@
 //! Shared, demand-driven sampling. Missing or stale readings stay absent.
+use crate::oled::{DateStyle, render::Month};
 use crate::screen::{self, Kind, Widget};
 mod metric;
 #[cfg(any(windows, target_os = "linux"))]
@@ -107,6 +108,27 @@ impl Snapshot {
         } else {
             Availability::Missing
         }
+    }
+    /// Przykładowe odczyty dla galerii widżetów. Nie budzą żadnego czujnika.
+    pub(crate) fn example(live: &crate::oled::Live) -> Self {
+        let mut data = Self {
+            cpu: Some(f64::from(live.stats.cpu) * 100.),
+            ram: Some(f64::from(live.stats.memory) * 100.),
+            cpu_temp: Some(54.),
+            fps: Some(144.),
+            sampled: Some(Instant::now()),
+            ..Self::default()
+        };
+        if let Some(gpu) = live.stats.gpu {
+            data.gpu = Some(f64::from(gpu.load) * 100.);
+            data.gpu_memory = Some(f64::from(gpu.memory) * 100.);
+            data.gpu_temp = Some(f64::from(gpu.temperature));
+        }
+        if let Some(track) = &live.track {
+            let (position, length) = (track.position.into(), track.length.into());
+            data.song(&track.title, &track.artist, Some(position), Some(length));
+        }
+        data
     }
     pub(crate) fn current(
         widgets: &[Widget],
@@ -257,6 +279,22 @@ impl Snapshot {
             return format!("{} {text}", metric.short());
         }
         match widget.kind {
+            Kind::ShortClock | Kind::StackedClock | Kind::LongDate | Kind::Weekday => {
+                let Some(time) = clock() else {
+                    return "—".into();
+                };
+                match widget.kind {
+                    Kind::ShortClock => time.clock(false, false),
+                    Kind::StackedClock => format!("{:02}\n{:02}", time.hour, time.minute),
+                    Kind::LongDate => time.date(DateStyle::Long),
+                    _ => time.date(DateStyle::Weekday),
+                }
+            }
+            Kind::Uptime => {
+                let minutes = ngine_platform::uptime() / 60_000;
+                let (days, hours, minutes) = (minutes / 1440, minutes / 60 % 24, minutes % 60);
+                crate::t!("screenui.uptime_value")
+            }
             Kind::Text => widget.text.clone(),
             Kind::Clock | Kind::Date => {
                 #[cfg(any(windows, target_os = "linux"))]
@@ -302,18 +340,61 @@ pub(crate) fn local_date_time() -> Option<[u16; 6]> {
 pub(crate) fn clock() -> Option<crate::oled::Time> {
     #[cfg(any(windows, target_os = "linux"))]
     {
-        let [_, month, day, hour, minute, second] = local::clock()?;
+        let [year, month, day, hour, minute, second] = local::clock()?;
         Some(crate::oled::Time {
             month,
             day,
             hour,
             minute,
             second,
-            ..Default::default()
+            weekday: weekday(year, month, day),
         })
     }
     #[cfg(not(any(windows, target_os = "linux")))]
     None
+}
+
+/// 0 to niedziela, tak samo jak w `oled::Time`.
+fn weekday(year: u16, month: u16, day: u16) -> u16 {
+    const SHIFT: [u16; 12] = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4];
+    let month = usize::from(month.clamp(1, 12));
+    let year = year - u16::from(month < 3);
+    (year + year / 4 - year / 100 + year / 400 + SHIFT[month - 1] + day) % 7
+}
+
+fn month_of([year, month, day, ..]: [u16; 6]) -> Month {
+    let leap = year.is_multiple_of(4) && !year.is_multiple_of(100) || year.is_multiple_of(400);
+    let days = match month {
+        2 if leap => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    };
+    Month {
+        day: day as u8,
+        days,
+        first: ((weekday(year, month, 1) + 6) % 7) as u8,
+    }
+}
+
+pub(crate) fn month() -> Option<Month> {
+    local_date_time().map(month_of)
+}
+
+/// Faza księżyca w sześćdziesiątych czwartych, od nowiu do nowiu.
+pub(crate) fn moon() -> u8 {
+    let since = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
+    moon_at(since.as_secs())
+}
+
+fn moon_at(unix: u64) -> u8 {
+    /// Nów z 6 stycznia 2000, 18:14 UTC, i średnia długość miesiąca.
+    const NEW: f64 = 947_182_440.;
+    const DAYS: f64 = 29.530_588_853;
+    let turns = (unix as f64 - NEW) / 86_400. / DAYS;
+    (turns.rem_euclid(1.) * 64.) as u8
 }
 
 fn cpu(previous: &mut Option<(u64, u64)>, now: (u64, u64)) -> Option<f64> {
@@ -405,6 +486,19 @@ mod tests {
         assert_eq!(result.availability(Metric::Fps), Availability::Current);
         assert_eq!(result.fps, Some(0.));
         assert_eq!(result.cpu_temp, None);
+    }
+
+    #[test]
+    fn calendar_and_moon_follow_known_dates() {
+        assert_eq!(weekday(2026, 12, 28), 1);
+        assert_eq!(weekday(2000, 2, 29), 2);
+        let december = month_of([2026, 12, 28, 0, 0, 0]);
+        assert_eq!((december.first, december.days), (1, 31));
+        assert_eq!(month_of([2100, 2, 1, 0, 0, 0]).days, 28);
+        assert_eq!(month_of([2028, 2, 1, 0, 0, 0]).days, 29);
+        // Pełnia 24 grudnia 2026 i nów 9 grudnia 2026.
+        assert!((30..=34).contains(&moon_at(1_798_077_600)));
+        assert!(matches!(moon_at(1_796_774_000), 0..=2 | 62..=63));
     }
 
     #[test]

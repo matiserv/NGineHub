@@ -129,7 +129,11 @@ fn main() -> std::process::ExitCode {
     #[cfg(windows)]
     ngine_ui::macro_page::register(&[lifengine::MACROS, steelngine::MACROS]);
     #[cfg(windows)]
-    ngine_ui::register_audio(&steelngine::AUDIO, steelngine::start_saved_audio);
+    ngine_ui::register_audio(
+        &steelngine::AUDIO,
+        steelngine::guard_audio,
+        steelngine::start_saved_audio,
+    );
     #[cfg(windows)]
     ngine_ui::game_profiles::register(&[
         steelngine::GAME_PROFILES,

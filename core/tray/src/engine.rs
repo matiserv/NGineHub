@@ -29,9 +29,14 @@ pub struct Engine {
     pub continue_without_icon: bool,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Audio {
     pub audio_enabled: bool,
+    /// Nazwy sprzętu bez własnego wiersza, na przykład klawiatury na kablu.
+    pub devices: Vec<String>,
+    /// Stacja albo odbiornik słuchawek, także gdy same są wyłączone.
+    pub headset: bool,
+    /// Włączone słuchawki.
     pub connected: bool,
     pub battery: Option<(u8, bool)>,
     pub mouse: Option<(u8, bool)>,
@@ -67,7 +72,7 @@ impl Status {
                 ..
             } => (*wheel_ready || !devices.is_empty(), false),
             Self::Audio(a) => (
-                a.audio_enabled || a.connected || a.mouse.is_some(),
+                a.audio_enabled || a.has_device(),
                 a.muted || a.push_to_talk || a.hardware_muted,
             ),
         };
@@ -93,12 +98,7 @@ impl Status {
                     lines.push(game.as_deref().unwrap_or(t!("life.panel.ready")).to_owned());
                 }
                 for device in devices {
-                    let name: String = device
-                        .name
-                        .chars()
-                        .filter(|c| !c.is_control())
-                        .take(28)
-                        .collect();
+                    let name = short(&device.name);
                     lines.push(match &device.battery {
                         Some(level) => format!("{name} · {level}"),
                         None => name,
@@ -111,13 +111,24 @@ impl Status {
     }
 }
 
+fn short(name: &str) -> String {
+    name.chars().filter(|c| !c.is_control()).take(28).collect()
+}
+
 impl Audio {
-    fn tooltip(self, name: &str, mixer: bool) -> String {
+    fn has_device(&self) -> bool {
+        self.connected || self.mouse.is_some() || !self.devices.is_empty()
+    }
+
+    fn tooltip(&self, name: &str, mixer: bool) -> String {
         let level = |(percent, charging)| {
             let suffix = if charging { t!("service.charging") } else { "" };
             format!("{percent}%{suffix}")
         };
-        let mut text = if mixer {
+        if !mixer && !self.headset && !self.has_device() {
+            return t!("service.disconnected", name);
+        }
+        let mut text = if mixer || !(self.headset || self.connected) {
             name.to_owned()
         } else {
             let headset = match self.battery.filter(|_| self.connected) {
@@ -127,6 +138,10 @@ impl Audio {
             };
             t!("service.headset")
         };
+        for device in &self.devices {
+            text.push('\n');
+            text.push_str(&short(device));
+        }
         if let Some(mouse) = self.mouse {
             text.push_str(&t!("service.mouse", level(mouse)));
         }
@@ -318,6 +333,28 @@ mod tests {
                 .contains(t!("service.connected"))
         );
         assert_eq!(audio.tooltip("Mixer", true), "Mixer");
+        let offline = Audio {
+            headset: true,
+            ..Default::default()
+        };
+        assert!(
+            offline
+                .tooltip("Headset", false)
+                .contains(t!("service.offline"))
+        );
+        assert!(Status::Audio(audio).image(Badge::Steel) == Icon::active(Badge::Steel));
+    }
+
+    #[test]
+    fn a_wired_keyboard_alone_activates_the_icon_and_is_named() {
+        let mut audio = Audio::default();
+        assert_eq!(
+            audio.tooltip("Steel", false),
+            t!("service.disconnected", "Steel")
+        );
+        assert!(Status::Audio(audio.clone()).image(Badge::Steel) != Icon::active(Badge::Steel));
+        audio.devices = vec!["Apex 7\n TKL".into(), "Rival 5".into()];
+        assert_eq!(audio.tooltip("Steel", false), "Steel\nApex 7 TKL\nRival 5");
         assert!(Status::Audio(audio).image(Badge::Steel) == Icon::active(Badge::Steel));
     }
 

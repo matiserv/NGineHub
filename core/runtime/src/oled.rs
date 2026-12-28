@@ -247,6 +247,12 @@ pub enum Kind {
     },
     Bar(Source),
     Ring(Source),
+    /// Łuk ze wskazówką.
+    Gauge(Source),
+    /// Pionowy słup z podziałką.
+    Column(Source),
+    /// Rząd segmentów.
+    Cells(Source),
     Graph(Source),
     Battery,
     Spectrum(SpectrumStyle),
@@ -785,9 +791,22 @@ impl Kind {
     pub fn source(&self) -> Option<Source> {
         match self {
             Kind::Value { source, .. } => Some(*source),
-            Kind::Bar(source) | Kind::Ring(source) | Kind::Graph(source) => Some(*source),
+            Kind::Bar(source)
+            | Kind::Ring(source)
+            | Kind::Gauge(source)
+            | Kind::Column(source)
+            | Kind::Cells(source)
+            | Kind::Graph(source) => Some(*source),
             _ => None,
         }
+    }
+
+    /// Odczyt karty graficznej wymaga dużej biblioteki sterownika.
+    pub fn needs_gpu(&self) -> bool {
+        matches!(
+            self.source(),
+            Some(Source::Gpu | Source::GpuTemp | Source::GpuMemory)
+        )
     }
 
     pub fn needs_stats(&self) -> bool {

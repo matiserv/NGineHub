@@ -55,8 +55,13 @@ initialised, after joining the worker. An unavailable or disconnected session
 cannot be restored until Windows exposes it again. Its record stays pending.
 Removing the application directory also removes any records left there.
 
-An engine companion watches a private pipe. Unexpected EOF triggers recovery
-once the owner lock is free. If both processes are killed together, startup
+A running hub watches the engine over a local pipe, so Audio needs only one
+process. When the pipe closes without a farewell, the hub runs
+`audiongine-engine.exe --audio-recover`, which restores the sound and exits.
+Without the hub, or with a hub from another folder, the engine starts a small
+companion of its own. The engine looks for a hub every five seconds and swaps
+the watchers in either direction without a gap. Recovery waits until the owner
+lock is free. If the engine and its watcher are killed together, startup
 provides the next opportunity. On a device change the mixer worker revisits
 pending sessions on other outputs without releasing its current output.
 It retries about every five seconds because an application can start after

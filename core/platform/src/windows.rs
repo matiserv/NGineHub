@@ -49,6 +49,24 @@ pub fn uptime() -> u64 {
     unsafe { ::windows::Win32::System::SystemInformation::GetTickCount64() }
 }
 
+/// Oddaje systemowi pamięć, której program teraz nie używa. Potrzebne strony
+/// wracają same, więc warto to robić tylko po zamknięciu okna.
+pub fn release_memory() {
+    use ::windows::Win32::System::Memory::{HeapOptimizeResources, HeapSetInformation};
+    use ::windows::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize};
+    // HEAP_OPTIMIZE_RESOURCES_INFORMATION: wersja 1, bez flag.
+    let all_heaps: [u32; 2] = [1, 0];
+    unsafe {
+        let _ = HeapSetInformation(
+            None,
+            HeapOptimizeResources,
+            Some(all_heaps.as_ptr().cast()),
+            size_of_val(&all_heaps),
+        );
+        let _ = SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
+    }
+}
+
 pub fn data_dir() -> io::Result<PathBuf> {
     Ok(absolute("LOCALAPPDATA")
         .ok_or(io::ErrorKind::NotFound)?

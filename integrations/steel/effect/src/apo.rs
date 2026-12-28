@@ -49,8 +49,8 @@ impl Role {
 
     pub fn name(self) -> &'static str {
         match self {
-            Self::Channels => "AudioNGine: korektor Gry i Czatu",
-            Self::Voice => "AudioNGine: czysty głos",
+            Self::Channels => "NGineHub Audio: korektor Gry i Czatu",
+            Self::Voice => "NGineHub Audio: czysty głos",
         }
     }
 

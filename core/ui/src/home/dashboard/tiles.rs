@@ -1,5 +1,5 @@
 use super::*;
-use gpui::{PathBuilder, canvas, linear_color_stop, linear_gradient, point, relative};
+use gpui::{PathBuilder, canvas, point, relative};
 
 fn title(icon_id: Icon, text: &'static str) -> gpui::Div {
     row()
@@ -91,16 +91,11 @@ impl Home {
             .justify_center()
             .rounded_lg()
             .py_1()
-            .bg(linear_gradient(
-                110.,
-                linear_color_stop(faded(hex(profile.color), 0.17), 0.),
-                linear_color_stop(faded(hex(profile.accent), 0.17), 1.),
-            ))
             .cursor_pointer()
             .hover(|style| style.bg(rgb(RAISED)))
             .tooltip(|_, cx| tooltip(t!("layout.title").into(), cx))
             .on_click(cx.listener(|home, _, _, _| home.nav.edit_layout()))
-            .child(crate::studio::sync_preview(frame, scale));
+            .child(crate::studio::sync_preview(frame, scale, false, cx));
         let state = if profile.enabled {
             t!("hub.dashboard.rgb_on")
         } else {

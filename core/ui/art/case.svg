@@ -40,21 +40,21 @@
   <rect x="830" y="1928" width="14" height="110" rx="7" fill="#0d0c0b"/>
   <rect x="56" y="166" width="1054" height="1918" rx="24" fill="url(#gl)"/>
   <rect x="56" y="166" width="1054" height="1918" rx="24" fill="none" stroke="#504c48" stroke-width="4"/>
-  <circle cx="92" cy="202" r="17" fill="#191817"/>
-  <circle cx="92" cy="202" r="11" fill="#8e8780"/>
-  <circle cx="92" cy="2048" r="17" fill="#191817"/>
-  <circle cx="92" cy="2048" r="11" fill="#8e8780"/>
-  <circle cx="1074" cy="202" r="17" fill="#191817"/>
-  <circle cx="1074" cy="202" r="11" fill="#8e8780"/>
-  <circle cx="1074" cy="2048" r="17" fill="#191817"/>
-  <circle cx="1074" cy="2048" r="11" fill="#8e8780"/>
+  <ellipse cx="92" cy="202" rx="17" ry="26.18" fill="#191817"/>
+  <ellipse cx="92" cy="202" rx="11" ry="16.94" fill="#8e8780"/>
+  <ellipse cx="92" cy="2048" rx="17" ry="26.18" fill="#191817"/>
+  <ellipse cx="92" cy="2048" rx="11" ry="16.94" fill="#8e8780"/>
+  <ellipse cx="1074" cy="202" rx="17" ry="26.18" fill="#191817"/>
+  <ellipse cx="1074" cy="202" rx="11" ry="16.94" fill="#8e8780"/>
+  <ellipse cx="1074" cy="2048" rx="17" ry="26.18" fill="#191817"/>
+  <ellipse cx="1074" cy="2048" rx="11" ry="16.94" fill="#8e8780"/>
   <rect x="1134" y="120" width="32" height="1910" rx="16" fill="#0c0b0a"/>
   <rect x="110" y="58" width="340" height="42" rx="21" fill="#191817"/>
   <rect x="650" y="64" width="84" height="30" rx="8" fill="#0b0a09"/>
   <rect x="660" y="75" width="64" height="8" rx="3" fill="#635e59"/>
   <rect x="770" y="64" width="84" height="30" rx="8" fill="#0b0a09"/>
   <rect x="780" y="75" width="64" height="8" rx="3" fill="#635e59"/>
-  <circle cx="900" cy="79" r="13" fill="#0b0a09"/>
-  <circle cx="1030" cy="80" r="48" fill="#0b0a09"/>
-  <circle cx="1030" cy="80" r="34" fill="url(#fr)"/>
+  <ellipse cx="900" cy="79" rx="13" ry="20.02" fill="#0b0a09"/>
+  <ellipse cx="1030" cy="80" rx="48" ry="73.92" fill="#0b0a09"/>
+  <ellipse cx="1030" cy="80" rx="34" ry="52.36" fill="url(#fr)"/>
 </svg>

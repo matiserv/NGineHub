@@ -73,32 +73,89 @@ impl Element {
         }
     }
 
+    /// Prawdziwe wymiary w jednostkach ok. 19 mm. Monitor liczymy z podstawą,
+    /// głośniki parą, a obudowę komputera widzianą z boku.
+    pub const fn size(self) -> (f32, f32) {
+        match self {
+            Self::Keyboard => (22.0, 7.5),
+            Self::Mouse => (3.5, 6.5),
+            Self::Mousepad => (38.0, 14.0),
+            Self::Headset => (9.0, 10.5),
+            Self::Microphone => (5.0, 10.0),
+            Self::Monitor => (30.0, 21.5),
+            Self::Case => (21.0, 25.0),
+            Self::Motherboard => (13.0, 16.0),
+            Self::Gpu => (17.5, 7.0),
+            Self::Ram => (2.0, 7.0),
+            Self::Fan => (6.0, 6.0),
+            Self::Strip => (24.0, 1.0),
+            Self::Speakers => (7.0, 10.5),
+            Self::Wheel => (14.0, 14.0),
+        }
+    }
+
+    /// Mysz czy karta graficzna może być większa lub mniejsza, ale nie szersza
+    /// bez zmiany wysokości. Monitory, podkładki i listwy bywają dowolne.
+    pub const fn keeps_shape(self) -> bool {
+        !matches!(
+            self,
+            Self::Keyboard | Self::Mousepad | Self::Monitor | Self::Case | Self::Strip
+        )
+    }
+
     fn initial(self) -> Placement {
-        // Wspólna skala ok. 19 mm na jednostkę. Wymiary obejmują podstawę
-        // monitora i obudowę klawiatury, niezależnie od siatki klawiszy.
         // Komputer pokazujemy z boku, z kartą przed gniazdami PCIe.
-        let (x, y, width, height, visible) = match self {
-            Self::Keyboard => (25.0, 28.5, 22.0, 7.5, true),
-            Self::Mouse => (39.0, 28.5, 3.5, 7.0, true),
-            Self::Mousepad => (26.0, 28.5, 32.0, 12.0, false),
-            Self::Headset => (5.5, 14.5, 9.0, 10.0, true),
-            Self::Microphone => (5.5, 28.5, 5.0, 10.0, false),
-            Self::Monitor => (26.0, 12.5, 30.0, 21.5, true),
-            Self::Case => (52.5, 17.5, 21.0, 25.0, true),
-            Self::Motherboard => (50.0, 15.5, 13.0, 16.0, true),
-            Self::Gpu => (52.0, 22.0, 17.5, 7.0, true),
-            Self::Ram => (54.0, 12.5, 2.0, 7.0, false),
-            Self::Fan => (59.5, 11.0, 6.0, 6.0, false),
-            Self::Strip => (26.0, 1.0, 24.0, 1.0, false),
-            Self::Speakers => (5.5, 5.0, 8.0, 8.0, false),
-            Self::Wheel => (7.0, 28.0, 14.0, 14.0, false),
+        let (x, y, visible) = match self {
+            Self::Keyboard => (25.0, 28.5, true),
+            Self::Mouse => (39.0, 28.5, true),
+            Self::Mousepad => (23.0, 28.5, false),
+            Self::Headset => (5.5, 14.5, true),
+            Self::Microphone => (5.5, 28.5, false),
+            Self::Monitor => (26.0, 12.5, true),
+            Self::Case => (52.5, 17.5, true),
+            Self::Motherboard => (50.0, 15.5, true),
+            Self::Gpu => (52.0, 22.0, true),
+            Self::Ram => (54.0, 12.5, false),
+            Self::Fan => (59.5, 11.0, false),
+            Self::Strip => (26.0, 1.0, false),
+            Self::Speakers => (5.5, 5.5, false),
+            Self::Wheel => (7.0, 28.0, false),
         };
+        let (width, height) = self.size();
         Placement {
             x,
             y,
             width,
             height,
             visible,
+        }
+    }
+
+    /// Miejsce i rozmiar sprzed wspólnej skali. Trafiały do pliku razem
+    /// z pierwszą zmianą układu, także dla nietkniętych urządzeń.
+    fn dated(self) -> Placement {
+        let (x, y, width, height) = match self {
+            Self::Keyboard => (30.0, 25.0, 22.0, 5.0),
+            Self::Mouse => (45.0, 25.0, 3.0, 5.0),
+            Self::Mousepad => (33.0, 25.0, 34.0, 10.0),
+            Self::Headset => (11.0, 13.0, 6.0, 7.0),
+            Self::Microphone => (13.0, 24.0, 3.0, 6.0),
+            Self::Monitor => (30.0, 11.0, 20.0, 10.0),
+            Self::Case => (56.0, 15.0, 12.0, 22.0),
+            Self::Motherboard => (56.0, 11.0, 8.0, 8.0),
+            Self::Gpu => (56.0, 20.0, 9.0, 3.0),
+            Self::Ram => (59.0, 11.0, 1.5, 6.0),
+            Self::Fan => (56.0, 24.0, 3.0, 3.0),
+            Self::Strip => (30.0, 2.5, 24.0, 1.0),
+            Self::Speakers => (43.0, 12.0, 4.0, 6.0),
+            Self::Wheel => (7.0, 25.0, 8.0, 8.0),
+        };
+        Placement {
+            x,
+            y,
+            width,
+            height,
+            visible: true,
         }
     }
 }
@@ -140,6 +197,14 @@ impl Placement {
         } else {
             self.point(0.5, position)
         }
+    }
+
+    fn same_size(self, other: Self) -> bool {
+        self.width == other.width && self.height == other.height
+    }
+
+    fn same_place(self, other: Self) -> bool {
+        self.x == other.x && self.y == other.y && self.same_size(other)
     }
 
     fn valid(self) -> bool {
@@ -238,6 +303,49 @@ impl Layout {
             None => self.by_element[element as usize],
         };
         index.map(usize::from)
+    }
+
+    /// Układ zapisany przed wprowadzeniem wspólnej skali ma mysz mniejszą od
+    /// karty RAM i kwadratową płytę główną. Poprawiamy tylko rozmiary, których
+    /// nikt nie zmieniał. Edytor nie pozwala już nadać takich proporcji, więc
+    /// poprawka nie zadziała drugi raz.
+    fn correct_dated_sizes(&mut self) {
+        let is_dated = [
+            Element::Motherboard,
+            Element::Gpu,
+            Element::Mouse,
+            Element::Ram,
+        ]
+        .into_iter()
+        .any(|part| {
+            self.slots(part)
+                .any(|slot| self.get(slot).same_size(part.dated()))
+        });
+        if !is_dated {
+            return;
+        }
+        let slots: Vec<_> = Element::ALL
+            .into_iter()
+            .flat_map(|part| self.slots(part))
+            .collect();
+        let is_untouched = slots.iter().all(|&slot| {
+            let place = self.get(slot);
+            !place.visible || place.same_place(slot.element.dated())
+        });
+        for slot in slots {
+            let part = slot.element;
+            let place = self.get_mut(slot);
+            if !place.same_size(part.dated()) {
+                continue;
+            }
+            let (x, y) = if place.same_place(part.dated()) && (is_untouched || !place.visible) {
+                (part.initial().x, part.initial().y)
+            } else {
+                (place.x, place.y)
+            };
+            (place.width, place.height) = part.size();
+            place.move_to(x, y);
+        }
     }
 
     pub(crate) fn assign_effect(&mut self, slot: Slot, group: u32, profile: SyncProfile) {
@@ -664,6 +772,7 @@ impl TryFrom<LayoutFile> for Layout {
         }
         layout.instances = Arc::new(data.instances);
         layout.effects = Arc::new(data.effects);
+        layout.correct_dated_sizes();
         Ok(layout)
     }
 }
@@ -921,12 +1030,74 @@ mod tests {
         let mut layout = Layout::default();
         layout.set_size(Element::Keyboard, 22.0, 5.0);
         layout.move_to(Element::Keyboard, 30.0, 25.0);
-        layout.set_size(Element::Mouse, 3.0, 5.0);
+        layout.set_size(Element::Mouse, 4.0, 5.0);
         layout.move_to(Element::Mouse, 45.0, 25.0);
         layout.save_to(&path).unwrap();
         let loaded = read(&path).unwrap();
         assert_eq!(coords(loaded.keyboard(3.0, 2.0)), (22.0, 24.5));
         assert_eq!(coords(loaded.strip(Element::Mouse, 0.4)), (45.0, 24.5));
+    }
+
+    fn dated() -> Layout {
+        let mut layout = Layout::default();
+        for part in Element::ALL {
+            let visible = layout.get(part).visible;
+            *layout.get_mut(part.into()) = Placement {
+                visible,
+                ..part.dated()
+            };
+        }
+        layout
+    }
+
+    fn reload(layout: &Layout) -> Layout {
+        serde_json::from_slice(&layout.encoded().unwrap()).unwrap()
+    }
+
+    #[test]
+    fn untouched_dated_layout_becomes_the_current_default() {
+        let loaded = reload(&dated());
+        assert_eq!(loaded, Layout::default());
+        assert_eq!(reload(&loaded), loaded);
+    }
+
+    #[test]
+    fn dated_sizes_are_corrected_without_moving_arranged_devices() {
+        let mut layout = dated();
+        layout.assign(Element::Mouse, "a", "Rival 5");
+        layout.set_size(Element::Keyboard, 21.0, 7.0);
+        layout.move_to(Element::Keyboard, 28.0, 25.0);
+        layout.set_visible(Element::Monitor, false);
+        let loaded = reload(&layout);
+        assert_eq!(loaded.get(Element::Keyboard), layout.get(Element::Keyboard));
+        let mouse = loaded.get(loaded.slots(Element::Mouse).next().unwrap());
+        assert_eq!((mouse.width, mouse.height), Element::Mouse.size());
+        assert_eq!((mouse.x, mouse.y), (45.0, 25.0));
+        // Ukryty monitor może od razu wrócić na nowe miejsce.
+        assert_eq!(
+            loaded.get(Element::Monitor),
+            Placement {
+                visible: false,
+                ..Element::Monitor.initial()
+            }
+        );
+        for part in Element::ALL {
+            assert!(loaded.get(part).valid(), "{part:?}");
+        }
+        assert_eq!(reload(&loaded), loaded);
+    }
+
+    #[test]
+    fn sizes_chosen_on_a_current_layout_stay() {
+        let mut layout = Layout::default();
+        let (width, height) = (20.0, 10.0);
+        layout.set_size(Element::Monitor, width, height);
+        assert!(
+            layout
+                .get(Element::Monitor)
+                .same_size(Element::Monitor.dated())
+        );
+        assert_eq!(reload(&layout), layout);
     }
 
     #[test]

@@ -16,9 +16,11 @@ mod pages;
 pub use pages::{MAX_PAGES, Page, PageRef};
 mod paint;
 mod upload;
+mod views;
 pub use upload::{
     Slide, Upload, has_clock, register_upload, streaming_displays, sync_clock, upload, upload_only,
 };
+pub use views::views;
 pub mod playback;
 use crate::telemetry;
 #[cfg(test)]
@@ -46,9 +48,20 @@ impl Display {
 pub enum Kind {
     Text,
     Clock,
+    /// Godzina i minuta bez sekund.
+    ShortClock,
+    /// Godzina nad minutami, dla kwadratowych i pionowych pól.
+    StackedClock,
     Analog,
     Binary,
     Date,
+    /// Skrót dnia tygodnia, dzień i nazwa miesiąca.
+    LongDate,
+    Weekday,
+    Calendar,
+    Moon,
+    /// Czas pracy komputera od uruchomienia.
+    Uptime,
     Media,
     CpuLoad,
     CpuGraph,

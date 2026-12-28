@@ -27,8 +27,8 @@ pub trait Host: Routing {
     fn cable_site(&self);
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum Which {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Which {
     Game,
     Chat,
 }
@@ -412,6 +412,40 @@ fn channel<P: Host>(panel: &P, which: Which, cx: &mut Context<P>) -> impl IntoEl
         .children(clean)
 }
 
+pub(crate) fn program_name(exe: &str) -> SharedString {
+    if program_key(exe) == "system" {
+        ngine_core::t!("steel.mix.windows_audio").into()
+    } else {
+        exe.trim_end_matches(".exe").to_string().into()
+    }
+}
+
+/// Kanał programu. `None`: program gra bez kanału i bez korektora.
+pub(crate) fn assigned(channels: &Channels, exe: &str) -> Option<Which> {
+    let key = program_key(exe);
+    let on = |apps: &[String]| apps.iter().any(|app| program_key(app) == key);
+    if on(&channels.chat_apps) {
+        Some(Which::Chat)
+    } else {
+        on(&channels.game_apps).then_some(Which::Game)
+    }
+}
+
+/// Program należy najwyżej do jednego kanału.
+pub(crate) fn assign(channels: &mut Channels, exe: &str, which: Option<Which>) {
+    let key = program_key(exe);
+    channels.chat_apps.retain(|app| program_key(app) != key);
+    channels.game_apps.retain(|app| program_key(app) != key);
+    match which {
+        Some(Which::Game) => {
+            channels.review_game_assignments = false;
+            channels.game_apps.push(key);
+        }
+        Some(Which::Chat) => channels.chat_apps.push(key),
+        None => {}
+    }
+}
+
 /// Głośność i kanał każdego działającego programu.
 fn programs<P: Host>(panel: &P, cx: &mut Context<P>) -> impl IntoElement + use<P> {
     let channels = panel.channels();
@@ -420,9 +454,9 @@ fn programs<P: Host>(panel: &P, cx: &mut Context<P>) -> impl IntoElement + use<P
         .iter()
         .map(|exe| {
             let key = program_key(exe);
-            let chat = channels.chat_apps.iter().any(|app| program_key(app) == key);
-            let game = channels.game_apps.iter().any(|app| program_key(app) == key);
-            let assigned = chat || game;
+            let which = assigned(channels, exe);
+            let (chat, game) = (which == Some(Which::Chat), which == Some(Which::Game));
+            let assigned = which.is_some();
             let color = if chat {
                 CHAT
             } else if game {
@@ -436,11 +470,7 @@ fn programs<P: Host>(panel: &P, cx: &mut Context<P>) -> impl IntoElement + use<P
                 .iter()
                 .find(|(name, _)| name == exe)
                 .map_or(-120.0, |m| m.1);
-            let name: SharedString = if key == "system" {
-                ngine_core::t!("steel.mix.windows_audio").into()
-            } else {
-                exe.trim_end_matches(".exe").to_string().into()
-            };
+            let name = program_name(exe);
             let letter = name
                 .chars()
                 .next()
@@ -516,18 +546,12 @@ fn programs<P: Host>(panel: &P, cx: &mut Context<P>) -> impl IntoElement + use<P
                     ],
                     cx,
                     move |panel, route, cx| {
-                        panel.edit_channels(cx, |c| {
-                            c.chat_apps.retain(|a| program_key(a) != moved);
-                            c.game_apps.retain(|a| program_key(a) != moved);
-                            match route {
-                                1 => {
-                                    c.review_game_assignments = false;
-                                    c.game_apps.push(moved.clone());
-                                }
-                                2 => c.chat_apps.push(moved.clone()),
-                                _ => {}
-                            }
-                        });
+                        let which = match route {
+                            1 => Some(Which::Game),
+                            2 => Some(Which::Chat),
+                            _ => None,
+                        };
+                        panel.edit_channels(cx, |c| assign(c, &moved, which));
                     },
                 )))
         })
@@ -759,4 +783,25 @@ fn balance_displays_the_louder_channel_or_the_center() {
         balance_text(100),
         format!("{} 100%", ngine_core::t!("steel.eq.chat"))
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_program_belongs_to_one_channel_at_most() {
+        let mut channels = Channels {
+            chat_apps: vec!["Discord.exe".into()],
+            ..Default::default()
+        };
+        assert_eq!(assigned(&channels, "discord"), Some(Which::Chat));
+        assert_eq!(assigned(&channels, "Spotify.exe"), None);
+        assign(&mut channels, "Spotify.exe", Some(Which::Game));
+        assign(&mut channels, "DISCORD.EXE", Some(Which::Game));
+        assert_eq!(channels.game_apps, ["spotify", "discord"]);
+        assert!(channels.chat_apps.is_empty());
+        assign(&mut channels, "spotify", None);
+        assert_eq!(assigned(&channels, "Spotify.exe"), None);
+    }
 }

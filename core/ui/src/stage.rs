@@ -353,9 +353,13 @@ pub(crate) fn scene<P: 'static, T: Copy + PartialEq + 'static>(
     } else {
         24.
     };
-    let (across, down) = scene
-        .artwork
-        .map_or_else(|| device_art::dimensions(scene.element), Artwork::size);
+    let (across, down) = scene.artwork.map_or_else(
+        || {
+            let (w, h) = scene.element.size();
+            (w * 10., h * 10.)
+        },
+        Artwork::size,
+    );
     let plate = if has_plate { 0.66 } else { 0. };
     let room = (scene.width - sides).max(120.);
     let tall = height - if is_low { 62. } else { 16. };

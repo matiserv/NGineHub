@@ -124,6 +124,33 @@ pub(super) fn shift(minutes: u64) -> (i32, i32) {
     route[(minutes % route.len() as u64) as usize]
 }
 
+/// Skąd biorą się dane widżetów.
+#[derive(Clone, Copy)]
+enum Input<'a> {
+    /// Wspólne czujniki tego procesu.
+    Local,
+    /// Migawka właściciela urządzenia.
+    Live(&'a crate::oled::Live, super::Feeds),
+    /// Stałe wartości do galerii widżetów.
+    Example(&'a crate::oled::Live),
+}
+
+/// Miejsce na brakującą cyfrę.
+const BLANK: char = '\u{2007}';
+
+/// Uzupełnia pierwszą liczbę do trzech cyfr. „CPU 5%” i „CPU 100%” zajmują
+/// wtedy tyle samo miejsca, więc napis nie zmienia rozmiaru ani położenia.
+fn steady(text: &str) -> String {
+    let Some(at) = text.find(|c: char| c.is_ascii_digit()) else {
+        return text.to_owned();
+    };
+    let digits = text[at..].chars().take_while(char::is_ascii_digit).count();
+    let blanks = 3usize.saturating_sub(digits);
+    let mut out = text[..at].to_owned();
+    out.extend(std::iter::repeat_n(BLANK, blanks));
+    out + &text[at..]
+}
+
 impl Renderer {
     /// The caller decides when to claim an enabled display. Rendering a
     /// disabled layout is useful in the editor and never writes to hardware.
@@ -133,7 +160,7 @@ impl Renderer {
 
     /// Render a thumbnail or an alternate page without selecting it.
     pub fn render_page(&mut self, layout: &Layout, display: Display, index: usize) -> Frame {
-        self.compose(layout, display, index, None)
+        self.compose(layout, display, index, Input::Local)
     }
 
     /// Ten sam przebieg rysowania z istniejącą migawką od właściciela
@@ -145,16 +172,21 @@ impl Renderer {
         live: &crate::oled::Live,
         feeds: super::Feeds,
     ) -> Frame {
-        self.compose(layout, display, layout.active_page, Some((live, feeds)))
+        self.compose(
+            layout,
+            display,
+            layout.active_page,
+            Input::Live(live, feeds),
+        )
     }
 
-    fn compose(
-        &mut self,
-        layout: &Layout,
-        display: Display,
-        index: usize,
-        source: Option<(&crate::oled::Live, super::Feeds)>,
-    ) -> Frame {
+    /// Wygląd widżetów w galerii, także tych, których danych teraz brakuje.
+    pub fn render_example(&mut self, layout: &Layout, display: Display) -> Frame {
+        let live = crate::oled::Live::example();
+        self.compose(layout, display, layout.active_page, Input::Example(&live))
+    }
+
+    fn compose(&mut self, layout: &Layout, display: Display, index: usize, input: Input) -> Frame {
         let Some(page) = layout.page(index) else {
             return Frame::default();
         };
@@ -184,19 +216,32 @@ impl Renderer {
         } else {
             (0, 0)
         };
-        self.readings = telemetry::Snapshot::current(page.widgets, source);
+        let source = match input {
+            Input::Live(live, feeds) => Some((live, feeds)),
+            _ => None,
+        };
+        let example = matches!(input, Input::Example(_));
+        self.readings = match input {
+            Input::Example(live) => telemetry::Snapshot::example(live),
+            _ => telemetry::Snapshot::current(page.widgets, source),
+        };
         let snapshot = &self.readings;
         if let Some((live, feeds)) = source {
             self.effects.keys = if feeds.keys { live.keys } else { 0 };
         }
-        if page
+        if let Input::Example(live) = input {
+            self.effects.prepare_example(live);
+        } else if page
             .widgets
             .iter()
             .any(|w| matches!(w.kind, Kind::Instrument(_)))
         {
-            self.effects.prepare(source, snapshot);
+            let sound =
+                |w: &Widget| matches!(w.kind, Kind::Instrument(super::Instrument::Spectrum(_)));
+            let sound = page.widgets.iter().any(sound);
+            self.effects.prepare(source, snapshot, sound);
         }
-        let sync = if page.widgets.iter().any(|a| a.kind == Kind::Rgb) {
+        let sync = if !example && page.widgets.iter().any(|a| a.kind == Kind::Rgb) {
             self.clock.get_or_insert_with(Default::default).frame()
         } else {
             self.clock = None;
@@ -229,22 +274,32 @@ impl Renderer {
                         None => Content::Text("—".into(), ink, false),
                     }
                 }
+                // Kolorowy ekran ma dość pikseli na zwykłe, gładkie pismo.
+                Kind::Instrument(item) if !display.mono && widget.kind.is_text() => {
+                    let text = self.effects.reading(item, snapshot);
+                    Content::Text(text.map_or("—".into(), |t| steady(&t)), ink, false)
+                }
                 Kind::Instrument(_)
                 | Kind::Gradient
                 | Kind::Aurora
                 | Kind::Motion(_)
                 | Kind::Analog
                 | Kind::Binary
+                | Kind::Calendar
+                | Kind::Moon
                 | Kind::TrackBar
                 | Kind::CpuGraph => match self.effects.graphic(widget.kind, snapshot, instant) {
                     Some(effect) => Content::Graphic(effect, ink),
                     None => {
                         let label = Effects::graph_metric(widget.kind)
-                            .map(|m| snapshot.value(&Widget::new(m.kind())))
+                            .map(|m| steady(&snapshot.value(&Widget::new(m.kind()))))
                             .unwrap_or_else(|| "—".into());
                         Content::Text(label, ink, false)
                     }
                 },
+                Kind::Media if example && widget.text.is_empty() => {
+                    Content::Media(Some(Arc::new(sample_picture(area.w, area.h))))
+                }
                 Kind::Media => Content::Media(self.files.frame(&widget.text, area.w, area.h)),
                 Kind::Rgb => {
                     let live = (!widget.text.is_empty())
@@ -269,12 +324,21 @@ impl Renderer {
                                     .or_else(|| strip.as_ref().map(|sampler| sampler.strip(pos)))
                                     .unwrap_or_else(|| {
                                         let [r, g, b] = widget.color;
-                                        Rgb(r, g, b)
+                                        if example { Rgb::hue(pos) } else { Rgb(r, g, b) }
                                     });
                                 [r, g, b]
                             })
                             .collect(),
                     )
+                }
+                Kind::TrackTime if display.mono && area.w <= 60 => {
+                    // Na wąskim polu OLED mieści się tylko bieżąca chwila.
+                    let text = snapshot.value(widget);
+                    let now = text.split(" / ").next().unwrap_or_default();
+                    Content::Text(now.to_owned(), ink, false)
+                }
+                kind if telemetry::Metric::from_kind(kind).is_some() => {
+                    Content::Text(steady(&snapshot.value(widget)), ink, false)
                 }
                 _ => Content::Text(snapshot.value(widget), ink, false),
             };
@@ -385,7 +449,7 @@ impl Renderer {
                     h: area.h - 2 * inset,
                 };
                 if let Some(region) = clip.overlap(label_area) {
-                    let text = self.readings.value(&Widget::new(metric.kind()));
+                    let text = steady(&self.readings.value(&Widget::new(metric.kind())));
                     let label = Layer {
                         area: label_area,
                         content: Content::Text(text, *ink, false),
@@ -450,7 +514,10 @@ impl Renderer {
     pub fn layer_reading(&self, index: usize, kind: Kind) -> Option<String> {
         let layer = self.previous.as_ref()?.layers.get(index)?;
         match &layer.content {
-            Content::Text(text, _, _) => Some(text.chars().take(64).collect()),
+            Content::Text(text, _, _) => {
+                let shown = text.chars().filter(|c| *c != BLANK).take(64);
+                Some(shown.map(|c| if c == '\n' { ' ' } else { c }).collect())
+            }
             Content::Graphic(Graphic::Battery(b), _) => Some(format!("{}%", b.percent)),
             Content::Graphic(Graphic::Progress(p, n), _) if *n > 0 => {
                 Some(format!("{:.0}%", 100. * f64::from(*p) / f64::from(*n)))
@@ -472,6 +539,24 @@ impl Renderer {
         self.files.failed(path)
     }
 }
+
+/// Przykładowe zdjęcie dla kafelka z multimediami: słońce nad wzgórzami.
+fn sample_picture(w: u32, h: u32) -> RgbaImage {
+    RgbaImage::from_fn(w, h, |x, y| {
+        let (u, v) = (x as f32 / w as f32, y as f32 / h as f32);
+        let sun = ((u - 0.7) * w as f32).hypot((v - 0.32) * h as f32) < h as f32 * 0.15;
+        let near = v > 0.72 + 0.12 * (u * 5. + 0.6).sin();
+        let far = v > 0.55 + 0.1 * (u * 7. + 2.).sin();
+        let [r, g, b] = match (near, far, sun) {
+            (true, ..) => [24, 74, 68],
+            (_, true, _) => [58, 120, 110],
+            (_, _, true) => [255, 226, 150],
+            _ => [(120. + 110. * v) as u8, 128, (190. - 60. * v) as u8],
+        };
+        image::Rgba([r, g, b, 255])
+    })
+}
+
 fn shade(color: [u8; 3], brightness: u8) -> [u8; 3] {
     if brightness == 100 {
         color
@@ -563,6 +648,7 @@ fn text_mask(text: &str, w: u32, h: u32, mono: bool) -> Option<GrayImage> {
     if let Some(clock) = pixel_time(text, w, h) {
         return Some(clock);
     }
+    let text = &text.replace(BLANK, " ");
     if !text.contains('\n') && h >= 8 && w >= 5 {
         let mut fonts = crate::oled::render::Fonts::default();
         let count = text.chars().count().min(240);
@@ -665,6 +751,14 @@ fn pixel_time(text: &str, w: u32, h: u32) -> Option<GrayImage> {
     Some(picture)
 }
 
+/// Pozycje pustych miejsc po zamianie każdego na jednobajtowe zero.
+fn blank_places(text: &str) -> impl Iterator<Item = usize> {
+    let extra = BLANK.len_utf8() - 1;
+    text.match_indices(BLANK)
+        .enumerate()
+        .map(move |(n, (at, _))| at - n * extra)
+}
+
 fn mask(text: &str, w: u32, h: u32) -> Option<GrayImage> {
     let text = text
         .chars()
@@ -688,20 +782,24 @@ fn mask(text: &str, w: u32, h: u32) -> Option<GrayImage> {
         }
         box_
     };
-    glyphs.append(&[font], &TextStyle::new(&text, 48., 0));
+    // Puste miejsca mają szerokość zera, a pozostałe cyfry są równie szerokie.
+    let sized = text.replace(BLANK, "0");
+    glyphs.append(&[font], &TextStyle::new(&sized, 48., 0));
     let (a, b, c, d) = bounds(&glyphs);
     if c <= a || d <= b {
         return None;
     }
     let px = (48. * (w as f32 / (c - a)).min(h as f32 / (d - b)) * 0.94).clamp(2., 512.);
     glyphs.reset(&Default::default());
-    glyphs.append(&[font], &TextStyle::new(&text, px, 0));
+    glyphs.append(&[font], &TextStyle::new(&sized, px, 0));
     let (left, top, right, bottom) = bounds(&glyphs);
+    let blanks: Vec<_> = blank_places(&text).collect();
+    let is_blank = |at: usize| blanks.contains(&at);
     let mut mask = GrayImage::new(w.min((right - left) as u32), h.min((bottom - top) as u32));
     for g in glyphs
         .glyphs()
         .iter()
-        .filter(|g| g.width != 0 && g.height != 0)
+        .filter(|g| g.width != 0 && g.height != 0 && !is_blank(g.byte_offset))
     {
         let ox = (g.x - left) as u32;
         let oy = (g.y - top) as u32;
@@ -750,7 +848,7 @@ pub(super) fn fallback(text: &str, w: u32, h: u32) -> GrayImage {
             Ok(())
         }
     }
-    let clean = text.replace(['–', '—'], "-");
+    let clean = text.replace(['–', '—'], "-").replace(BLANK, " ");
     let width = clean
         .lines()
         .map(|line| line.chars().count())
@@ -821,7 +919,7 @@ mod pixel_tests {
         let expected = Layout {
             widgets: vec![Widget {
                 kind: Kind::Text,
-                text: "CPU 25%".into(),
+                text: steady("CPU 25%"),
                 ..Default::default()
             }],
             ..Default::default()
@@ -829,6 +927,28 @@ mod pixel_tests {
         assert_eq!(first, Renderer::default().render(&expected, d));
         assert_eq!(first, engine.render_live(&layout, d, &live, feeds));
     }
+    #[test]
+    fn a_reading_keeps_its_size_and_place_for_any_number_of_digits() {
+        assert_eq!(steady("CPU 5%"), "CPU \u{2007}\u{2007}5%");
+        assert_eq!(steady("FPS 1440"), "FPS 1440");
+        assert_eq!(steady("GPU —"), "GPU —");
+        for (w, h, mono) in [(128, 40, true), (128, 20, true), (480, 160, false)] {
+            let label = |mask: &GrayImage| {
+                let wide = mask.width() * 3 / 10;
+                let rows = mask.enumerate_pixels();
+                let lit = rows.filter(|(x, _, p)| *x < wide && p[0] > 0);
+                lit.map(|(x, y, _)| (x, y)).collect::<Vec<_>>()
+            };
+            let of = |text: &str| text_mask(&steady(text), w, h, mono).unwrap();
+            let full = of("CPU 100%");
+            for text in ["CPU 5%", "CPU 35%"] {
+                let drawn = of(text);
+                assert_eq!(drawn.dimensions(), full.dimensions(), "{text} {w}x{h}");
+                assert_eq!(label(&drawn), label(&full), "{text} {w}x{h}");
+            }
+        }
+    }
+
     #[test]
     fn dimming_media_does_not_break_one_bit_glyphs() {
         let d = Display {

@@ -1,6 +1,6 @@
 {
   "oled.sdk": "Contenu des applications (OLED SDK)",
-  "oled.sdk_hint": "Autorisez les applications locales à afficher du contenu temporaire sur cet écran. Activez ScreenNGine. Le SDK prend en charge un clavier principal et une station.",
+  "oled.sdk_hint": "Autorisez les applications locales à afficher du contenu temporaire sur cet écran. Le SDK prend en charge un clavier principal et une station.",
   "oled.transition.cut": "Instantané",
   "oled.transition.slide": "Glissement",
   "oled.transition.rise": "Vers le haut",
@@ -137,6 +137,9 @@
   "oled.item.value": "Nombre",
   "oled.item.bar": "Barre",
   "oled.item.ring": "Anneau",
+  "oled.item.gauge": "Jauge",
+  "oled.item.column": "Colonne",
+  "oled.item.cells": "Segments",
   "oled.item.graph": "Graphique",
   "oled.item.battery": "Batterie",
   "oled.item.spectrum": "Spectre audio",

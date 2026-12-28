@@ -85,6 +85,11 @@ pub fn run(audio: bool) -> Result<()> {
             recovery::watch();
             Ok(())
         }
+        // The hub runs this after the engine it watched disappeared.
+        ["--audio-recover"] if audio && !ipc::is_apart() => {
+            recovery::recover_soon();
+            Ok(())
+        }
         // The uninstaller runs this separate check after normal shutdown.
         // Updates and ordinary --quit retain their previous exit semantics.
         ["--audio-restore-before-uninstall"] if audio => {
@@ -164,6 +169,15 @@ fn start() -> Result<()> {
     let guard = (audio() && !ipc::is_apart())
         .then(recovery::Guard::begin)
         .transpose()?;
+    // Rozruch zajmuje więcej pamięci niż praca. Silnik Audio jej nie oddaje,
+    // bo powrót stron z dysku mógłby przerwać dźwięk.
+    #[cfg(windows)]
+    if !audio() {
+        thread::spawn(|| {
+            thread::sleep(Duration::from_secs(20));
+            ngine_platform::release_memory();
+        });
+    }
     let (events, inbox) = channel();
     let (tray, statuses) = tray::prepare();
     let (done, finished) = channel();
@@ -176,7 +190,7 @@ fn start() -> Result<()> {
         })
     };
     let panel = tray::Engine {
-        name: if audio() { "AudioNGine" } else { "SteelNGine" },
+        name: if audio() { "Audio" } else { "SteelNGine" },
         window_class: "SteelNGineSilnik",
         panel: if audio() {
             "audiongine.exe"

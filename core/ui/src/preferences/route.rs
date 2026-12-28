@@ -29,8 +29,8 @@ impl Settings {
         scale: f32,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
-        let map = studio::sync_preview(frame, scale);
         let route = self.draft.route;
+        let map = studio::sync_preview(frame, scale, route.enabled, cx);
         if !route.enabled {
             return map;
         }
@@ -104,7 +104,7 @@ impl Settings {
 
     pub(super) fn route_controls(&self, cx: &mut Context<Self>) -> gpui::Div {
         let p = self.draft;
-        let mut controls = card(t!("hub.path.title")).child(switch(
+        let mut controls = column().gap_4().child(switch(
             "route",
             t!("hub.path.enabled"),
             "",
@@ -113,7 +113,7 @@ impl Settings {
             |view, _| {
                 view.draft.route.enabled = !view.draft.route.enabled;
                 view.notice = None;
-                view.started = Instant::now();
+                view.started.restart();
             },
         ));
         if p.route.enabled {
@@ -141,15 +141,6 @@ impl Settings {
                 |view, v, _| view.draft.route.width = v,
             ));
         }
-        controls.child(slider(
-            "effect-power",
-            t!("hub.path.power"),
-            p.intensity,
-            percent(p.intensity),
-            ACCENT,
-            self,
-            cx,
-            |view, v, _| view.draft.intensity = v,
-        ))
+        controls
     }
 }

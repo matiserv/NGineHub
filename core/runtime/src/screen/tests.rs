@@ -619,11 +619,24 @@ fn custom_display_requests_only_the_visible_pages_sources() {
         Demand {
             music: true,
             stats: true,
+            gpu: false,
             sound: true,
             animated: true,
             keys: false
         }
     );
+    // Bibliotekę sterownika budzi dopiero widżet karty graficznej.
+    for kind in [
+        Kind::GpuTemp,
+        Kind::Instrument(Instrument::Graph(Source::GpuMemory)),
+    ] {
+        let demand = Layout {
+            widgets: vec![Widget::new(kind)],
+            ..Default::default()
+        }
+        .demand();
+        assert!(demand.stats && demand.gpu);
+    }
     assert!(layout.select_page(0));
     assert_eq!(layout.demand(), Demand::default());
 }

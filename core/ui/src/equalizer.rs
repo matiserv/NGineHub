@@ -1,5 +1,6 @@
 //! Korektor z wykresem, po którym ciągnie się pasma myszą.
 
+use crate::audio_tools::mix::{self, Which};
 use crate::field::text_field;
 use crate::widgets::*;
 use gpui::Context;
@@ -19,7 +20,7 @@ pub trait EffectHost: WidgetHost {
     fn configure(&self, action: &Self::Action);
 }
 
-pub trait Host: EffectHost {
+pub trait Host: EffectHost + mix::Host {
     fn target(&self) -> Target;
     fn select_target(&mut self, target: Target);
     fn band(&self) -> usize;
@@ -233,6 +234,84 @@ fn direct_output<P: Host>(
     )
 }
 
+/// Korektor w Windows słychać tylko w programach przypisanych do kanału,
+/// więc strona pokazuje, które to są i które go właśnie omijają.
+fn heard<P: Host>(panel: &P, target: Target, cx: &mut Context<P>) -> Option<gpui::Div> {
+    let which = match target {
+        Target::Game => Which::Game,
+        Target::Chat => Which::Chat,
+        Target::Mic => return None,
+    };
+    let working = matches!(
+        panel.effect().0,
+        EffectState::Working | EffectState::Waiting
+    );
+    if !panel.audio_enabled() || !panel.direct(target) || !working {
+        return None;
+    }
+    let channels = panel.channels();
+    let on = |channel| {
+        let programs = panel.programs().iter();
+        programs
+            .filter(move |exe| mix::assigned(channels, exe) == channel)
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    let (here, outside) = (on(Some(which)), on(None));
+    let add = |programs: Vec<String>| {
+        move |panel: &mut P, cx: &mut Context<P>| {
+            panel.edit_channels(cx, |channels| {
+                for exe in &programs {
+                    mix::assign(channels, exe, Some(which));
+                }
+            });
+        }
+    };
+    let names = here.iter().map(|exe| {
+        row()
+            .gap_2()
+            .px_3()
+            .py_1()
+            .rounded_md()
+            .bg(faded(target.color(), 0.16))
+            .child(div().size(px(7.)).rounded_full().bg(rgb(target.color())))
+            .child(mix::program_name(exe))
+    });
+    let mut body = card(ngine_core::t!("steel.eq.programs"));
+    body = if here.is_empty() {
+        body.child(hint(ngine_core::t!("steel.eq.programs_quiet")))
+    } else {
+        body.child(row().flex_wrap().gap_2().children(names))
+    };
+    if outside.is_empty() {
+        return Some(body);
+    }
+    let mut buttons = row().flex_wrap().gap_2();
+    for exe in &outside {
+        buttons = buttons.child(button_with(
+            format!("eq-add-{exe}"),
+            Icon::Plus,
+            mix::program_name(exe),
+            true,
+            cx,
+            add(vec![exe.clone()]),
+        ));
+    }
+    if outside.len() > 1 {
+        buttons = buttons.child(button(
+            "eq-add-all",
+            ngine_core::t!("steel.eq.programs_all"),
+            true,
+            cx,
+            add(outside),
+        ));
+    }
+    Some(
+        body.child(warning(ngine_core::t!("steel.eq.programs_bypass")))
+            .child(buttons),
+    )
+}
+
 fn software<P: Host>(panel: &P, target: Target, cx: &mut Context<P>) -> AnyElement {
     let eq = panel.eq(target);
     let color = target.color();
@@ -276,6 +355,7 @@ fn software<P: Host>(panel: &P, target: Target, cx: &mut Context<P>) -> AnyEleme
     column()
         .gap_4()
         .children(direct_output(panel, target, eq, cx))
+        .children(heard(panel, target, cx))
         .child(
             panel_box()
                 .child(toolbar(panel, target, eq, cx))
@@ -519,7 +599,7 @@ fn whole<P: Host>(panel: &P, target: Target, eq: &Equalizer, cx: &mut Context<P>
                     cx,
                     move |panel, cx| {
                         let text = cx.read_from_clipboard().and_then(|item| item.text());
-                        if let Some(eq) = text.and_then(|text| P::import(&text)) {
+                        if let Some(eq) = text.and_then(|text| <P as Host>::import(&text)) {
                             panel.edit_eq(cx, target, |dest| *dest = eq);
                         }
                     },

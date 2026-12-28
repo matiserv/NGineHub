@@ -11,7 +11,7 @@ use ngine_core::desk::{DeskInput, RIPPLE_LIFETIME, SyncClock, SyncFrame};
 use ngine_core::layout::{Element, Layout, LayoutCache};
 use ngine_core::lights::{
     Look, Looks, LooksCache, Shape, Spot, channels, is_moving, key as lights_key, outputs, paint,
-    watch,
+    rates, watch,
 };
 use ngine_core::live::Frame;
 use ngine_core::pacing::{Alarm, Pace};
@@ -28,11 +28,8 @@ use crate::gamesense::{GameLights, GameSense};
 use crate::system;
 
 pub(crate) const FRAME: Duration = Duration::from_millis(33);
-/// Najkrótsza przerwa Rival 5, ta sama co w wątku myszy.
-pub(crate) const GENTLE_FRAME: Duration = Duration::from_millis(100);
-/// Wątek myszy liczy ją od końca poprzedniej klatki, więc wysłana co do
-/// milisekundy zawsze czekałaby tam na swoją kolej.
-const GENTLE_PACE: Duration = Duration::from_millis(110);
+/// Klawiatury i podkładki na kablu przyjmują całą klatkę w kilka milisekund.
+pub(crate) const WIRED_FRAME: Duration = Duration::from_millis(16);
 pub(crate) const RIVAL_5_DESTINY: u16 = 0x183e;
 /// Klawisze i dźwięk odczytujemy też między klatkami wolnej myszy, bo krótkie
 /// naciśnięcie mogłoby zginąć.
@@ -144,9 +141,19 @@ impl Light {
     /// Przerwa między klatkami i najkrótsza, jaką znosi urządzenie.
     fn interval(&self) -> (Duration, Duration) {
         match (self.element, self.pid) {
-            (Element::Mouse, mice::RIVAL_5 | RIVAL_5_DESTINY) => (GENTLE_PACE, GENTLE_FRAME),
+            // 60 Hz tylko na życzenie. OpenRGB podaje, że mysz może zapisywać
+            // kolory w swojej pamięci.
+            (Element::Mouse, mice::RIVAL_5 | RIVAL_5_DESTINY) => (FRAME, WIRED_FRAME),
+            (Element::Keyboard | Element::Mousepad, _) => (WIRED_FRAME, WIRED_FRAME),
             _ => (FRAME, FRAME),
         }
+    }
+
+    /// Tempo wybrane przez użytkownika, w granicach tego urządzenia.
+    fn tune(&self, pace: &mut Pace) {
+        let (usual, shortest) = self.interval();
+        let rate = rates::current().rate(&self.key());
+        pace.tune(rate.interval(shortest, usual), shortest);
     }
 
     fn lighting(&self) -> &Lighting {
@@ -231,7 +238,7 @@ impl Light {
             layout.instance_strip(self.element, id, spot.y)
         };
         let light = self.lighting();
-        let tinted = light.tinted(spot.y, moment.time * (0.05 + light.speed * 0.6));
+        let tinted = light.tinted(spot.y, moment.time * ngine_core::tempo::turns(light.speed));
         moment.desk_color(at, &tinted).scale(light.brightness)
     }
 
@@ -417,8 +424,7 @@ struct Beat {
 impl Beat {
     fn new(key: &str, light: &Light) -> Self {
         let mut pace = Pace::new(key);
-        let (interval, shortest) = light.interval();
-        pace.tune(interval, shortest);
+        light.tune(&mut pace);
         Self {
             pace,
             resume: watch::resume_revision(),
@@ -446,7 +452,8 @@ impl Beats {
         let mut old = std::mem::take(&mut self.0);
         let beats = scene.lights.iter().map(|light| {
             let key = light.key();
-            let beat = old.remove(&key).unwrap_or_else(|| Beat::new(&key, light));
+            let mut beat = old.remove(&key).unwrap_or_else(|| Beat::new(&key, light));
+            light.tune(&mut beat.pace);
             (key, beat)
         });
         self.0 = beats.collect();
@@ -601,6 +608,7 @@ fn run(
         last = now;
         beats.resumed(watch::resume_revision());
         if checks.is_due(now) {
+            beats.follow(&scene);
             beats.refresh();
         }
         if !scene.lights.is_empty() {
@@ -885,12 +893,12 @@ mod tests {
             stage.turn(Some(&frame), now);
             now = stage.next(now).unwrap();
         }
-        // Klawiatura co 33 ms, Rival 5 co 110 ms.
-        assert_eq!(stage.wires.count(), [101, 31, 1]);
+        // Klawiatura co 16 ms, Rival 5 co 33 ms.
+        assert_eq!(stage.wires.count(), [207, 101, 1]);
         assert!(!stage.beats.0[&light(&mut stage.scene, PAD).key()].moving);
         let stats = ngine_core::pacing::stats();
         let rival = stats.iter().find(|s| s.device == "mouse/rhythm/mouse-1");
-        assert_eq!(rival.unwrap().shortest, 100_000);
+        assert_eq!(rival.unwrap().shortest, 16_000);
     }
 
     #[test]
@@ -912,7 +920,7 @@ mod tests {
         let mut mouse_peak = 0;
         let mut turns = 0;
         while now <= 3300 {
-            let keyboard = now % 33 == 0;
+            let keyboard = now % 16 == 0;
             let (n, size) = crate::memory::measure(|| now = tick(now));
             calls += n;
             bytes += size;
@@ -923,10 +931,10 @@ mod tests {
             turns += 1;
         }
         eprintln!(
-            "Steel 33/110 ms: {turns} turns, {calls} allocations, {bytes} bytes, peak {peak}, mouse-only {mouse_peak}"
+            "Steel 16/33 ms: {turns} turns, {calls} allocations, {bytes} bytes, peak {peak}, mouse-only {mouse_peak}"
         );
-        assert_eq!(stage.wires.count(), [101, 31, 1]);
-        assert_eq!(turns, 120);
+        assert_eq!(stage.wires.count(), [207, 101, 1]);
+        assert_eq!(turns, 300);
         assert!(calls <= 30 * turns && bytes <= 2_048 * turns as usize && peak <= 4_096);
         assert!(mouse_peak > 0 && mouse_peak < peak);
     }
@@ -943,13 +951,13 @@ mod tests {
             stage.beats.refresh();
             stage.turn(None, millis);
         }
-        assert_eq!(stage.wires.count(), [31, 10, 31]);
+        assert_eq!(stage.wires.count(), [62, 31, 62]);
         // Ostatni kolor nie przepada, tylko czeka na swój termin.
         let last = Rgb(200, 100, 9);
         light(&mut stage.scene, mouse(1)).look.lighting = solid_light(last);
         stage.beats.refresh();
         stage.turn(None, 995);
-        assert_eq!(stage.wires.count(), [0, 0, 0]);
+        assert_eq!(stage.wires.count()[1], 0);
         stage.turn(None, 1100);
         assert_eq!(stage.shown.0[&mouse(1)].zones, [last; ZONES]);
         assert_eq!(stage.next(1100), None);
@@ -990,7 +998,7 @@ mod tests {
         };
         light(&mut stage.scene, BOARD).look.lighting = rainbow;
         stage.turn(None, 0);
-        assert_eq!(stage.next(0), Some(33));
+        assert_eq!(stage.next(0), Some(16));
         stage.asleep = true;
         stage.beats.refresh();
         stage.turn(None, 200);
@@ -1034,7 +1042,7 @@ mod tests {
             let key = light(&mut scene.clone(), id).key();
             stage.beats.0[&key].pace.next()
         };
-        assert_eq!(next(BOARD), Some(stage.start + FRAME));
+        assert_eq!(next(BOARD), Some(stage.start + WIRED_FRAME));
         assert_eq!(next(mouse(2)), None);
     }
 

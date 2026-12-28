@@ -4,10 +4,7 @@ use crate::{field::text_field, remote};
 
 impl Settings {
     /// Tylko w hubie, bo zapisane wyglądy dotyczą całego biurka.
-    pub(super) fn scenes(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
-        if !crate::in_hub(cx) {
-            return None;
-        }
+    pub(super) fn scenes(&self, cx: &mut Context<Self>) -> gpui::Div {
         let scenes = remote::scenes(cx);
         let tiles: Vec<_> = scenes
             .list
@@ -77,16 +74,15 @@ impl Settings {
                     view.notice = (!saved).then(|| t!("hub.save_error"));
                 },
             ));
-        Some(
-            card(t!("scenes.title"))
-                .child(hint(t!("scenes.hint")))
-                .when_some(remote::lighting_program(cx), |card, name| {
-                    card.child(hint(t!("remote.leased", name)))
-                })
-                .when(!tiles.is_empty(), |card| {
-                    card.child(row().flex_wrap().gap_3().children(tiles))
-                })
-                .child(save),
-        )
+        column()
+            .gap_4()
+            .child(hint(t!("scenes.hint")))
+            .when_some(remote::lighting_program(cx), |card, name| {
+                card.child(hint(t!("remote.leased", name)))
+            })
+            .when(!tiles.is_empty(), |card| {
+                card.child(row().flex_wrap().gap_3().children(tiles))
+            })
+            .child(save)
     }
 }

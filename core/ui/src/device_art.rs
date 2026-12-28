@@ -18,7 +18,9 @@ const STEEL: u32 = 0x4b4c50;
 const EDGE: u32 = 0x6e7075;
 const GOLD: u32 = 0xb08a48;
 
-/// Obudowa bez świateł. Proporcje jak w `dimensions`.
+/// Obudowa bez świateł, we współrzędnych z `dimensions`. Na mapie i stronach
+/// urządzeń obraz dostaje proporcje z `Element::size`, więc okręgi są w nim
+/// spłaszczone tak, by po tej zmianie znowu były okrągłe.
 fn base(element: Element) -> Option<&'static str> {
     Some(match element {
         Element::Mouse => include_str!("../art/mouse.svg"),
@@ -40,12 +42,36 @@ pub fn device(element: Element, width: f32, height: f32, accent: u32) -> AnyElem
     illuminated(element, width, height, accent, None, None)
 }
 
+/// Część rysunku klawiatury bez bloku numerycznego.
+pub(crate) const TENKEYLESS: f32 = 181.5 / 220.0;
+
+/// Klawiatura bez bloku numerycznego. Szerokość dotyczy samej obudowy TKL.
+pub(crate) fn tenkeyless(
+    width: f32,
+    height: f32,
+    accent: u32,
+    keys: Option<Box<KeyGrid>>,
+) -> AnyElement {
+    draw(Element::Keyboard, true, (width, height), accent, keys, None)
+}
+
 pub(crate) type KeyGrid = [[u32; 22]; 6];
 
 pub(crate) fn illuminated(
     element: Element,
     width: f32,
     height: f32,
+    accent: u32,
+    keys: Option<Box<KeyGrid>>,
+    strip: Option<[u32; 24]>,
+) -> AnyElement {
+    draw(element, false, (width, height), accent, keys, strip)
+}
+
+fn draw(
+    element: Element,
+    is_compact: bool,
+    (width, height): (f32, f32),
     accent: u32,
     keys: Option<Box<KeyGrid>>,
     strip: Option<[u32; 24]>,
@@ -59,7 +85,7 @@ pub(crate) fn illuminated(
     };
     let picture = base(element).map(|source| {
         let (w, h) = dimensions(element);
-        // Obraz powstaje w swoich proporcjach, więc rozciąganie go nie mnoży.
+        // Obraz powstaje w swoich proporcjach, a dopiero potem wypełnia pole.
         let wide = width.max(height * w / h);
         img(vector(source, wide, wide * h / w))
             .object_fit(fit)
@@ -69,7 +95,12 @@ pub(crate) fn illuminated(
     let lights = canvas(
         |_, _, _| (),
         move |bounds: Bounds<Pixels>, _, window, _| {
-            let (w, h) = dimensions(element);
+            let (mut w, h) = dimensions(element);
+            if is_compact {
+                w *= TENKEYLESS;
+            }
+            let (real_w, real_h) = element.size();
+            let roundness = (real_w / w) / (real_h / h);
             let width = f32::from(bounds.size.width);
             let height = f32::from(bounds.size.height);
             // Strefy liniowe biegną wzdłuż dłuższej osi, jak w Layout::strip.
@@ -98,12 +129,13 @@ pub(crate) fn illuminated(
                 sy,
                 transpose,
                 scale,
+                roundness,
                 led: accent & 0xffffff,
                 keys: keys.as_deref(),
                 strip: strip.as_ref(),
             };
             match element {
-                Element::Keyboard => art.keyboard(),
+                Element::Keyboard => art.keyboard(!is_compact),
                 Element::Mouse => art.mouse(),
                 Element::Mousepad => art.mousepad(),
                 Element::Headset => art.headset(),
@@ -133,7 +165,7 @@ pub(crate) fn illuminated(
 }
 
 // Wymiary rysunków w lokalnych współrzędnych przed dopasowaniem do stanowiska.
-pub(crate) fn dimensions(element: Element) -> (f32, f32) {
+fn dimensions(element: Element) -> (f32, f32) {
     match element {
         Element::Keyboard => (220.0, 50.0),
         Element::Mouse => (30.0, 50.0),
@@ -159,6 +191,8 @@ struct Art<'a> {
     sy: f32,
     transpose: bool,
     scale: f32,
+    /// Wysokość okręgu do jego szerokości we współrzędnych rysunku.
+    roundness: f32,
     led: u32,
     keys: Option<&'a KeyGrid>,
     strip: Option<&'a [u32; 24]>,
@@ -210,7 +244,7 @@ impl Art<'_> {
         let points: Vec<_> = (0..=48)
             .map(|step| {
                 let (s, c) = (TAU * step as f32 / 48.0).sin_cos();
-                (x + r * c, y + r * s)
+                (x + r * c, y + r * self.roundness * s)
             })
             .collect();
         self.line(&points, width, color);
@@ -251,13 +285,14 @@ impl Art<'_> {
         channel(16) | channel(8) | channel(0)
     }
 
-    fn keyboard(&mut self) {
-        self.panel([0.0, 0.0, 220.0, 50.0], 3.2, STEEL, BODY, EDGE);
-        self.rect([2.4, 2.6, 215.2, 44.0], 1.8, GLASS);
-        self.rect([9.0, 47.8, 202.0, 0.9], 0.45, self.led);
+    fn keyboard(&mut self, full: bool) {
+        let width = if full { 220.0 } else { 220.0 * TENKEYLESS };
+        self.panel([0.0, 0.0, width, 50.0], 3.2, STEEL, BODY, EDGE);
+        self.rect([2.4, 2.6, width - 4.8, 44.0], 1.8, GLASS);
+        self.rect([9.0, 47.8, width - 18.0, 0.9], 0.45, self.led);
         if self.scale < 0.4 {
             for row in 0..3 {
-                for col in 0..12 {
+                for col in 0..if full { 12 } else { 10 } {
                     let color = self.keys.map_or_else(
                         || if row == 0 && col == 0 { self.led } else { EDGE },
                         |keys| keys[row * 2][col * 21 / 11],
@@ -308,11 +343,14 @@ impl Art<'_> {
                     self.key(149.0 + col as f32 * 9.5, y, 1.0, row >= 4);
                 }
             }
-            for col in 0..4 {
+            for col in 0..if full { 4 } else { 0 } {
                 if row > 0 {
                     self.key(179.0 + col as f32 * 9.5, y, 1.0, false);
                 }
             }
+        }
+        if !full {
+            return;
         }
         self.panel([180.0, 4.0, 23.0, 5.0], 1.5, BODY, BLACK, STEEL);
         self.rect([183.0, 6.0, 12.0, 1.5], 0.6, self.led);
@@ -406,7 +444,7 @@ impl Art<'_> {
 
     fn gpu(&mut self) {
         for x in [18.0, 46.0, 74.0] {
-            self.ring(x, 13.5, 11.5, 0.5, self.led);
+            self.ring(x, 13.5, 12.9, 0.5, self.led);
         }
         self.rect([32.0, 25.0, 28.0, 0.7], 0.35, self.led);
     }

@@ -136,7 +136,7 @@ fn game_summary(p: steelngine_core::config::GameProfile, audio_enabled: bool) ->
 pub static AUDIO: Integration = Integration {
     catalogue: Vec::new,
     id: "audiongine",
-    name: "AudioNGine",
+    name: "Audio",
     vendor: "NGineHub",
     icon: Icon::Volume,
     accent: ngine_core::badge::Badge::Microphone.accent(),
@@ -155,6 +155,20 @@ pub static AUDIO: Integration = Integration {
     background: None,
     isolated: steelngine_core::ipc::is_apart,
 };
+
+/// Dzięki temu silnik Audio nie potrzebuje drugiego procesu. Wraca dopiero
+/// z działającym strażnikiem, żeby uruchamiany zaraz silnik już go zastał.
+pub fn guard_audio() {
+    if steelngine_core::ipc::is_apart() {
+        return;
+    }
+    let kept = steelngine_core::keeper::serve(|| {
+        ngine_ui::link::start_engine_with("audiongine-engine.exe", &["--audio-recover"]);
+    });
+    if let Err(error) = kept {
+        ngine_core::trace::error("audio recovery", format_args!("{error}"));
+    }
+}
 
 pub fn start_saved_audio() {
     if !steelngine_core::ipc::is_apart() {

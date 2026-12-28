@@ -83,17 +83,13 @@ impl Settings {
     fn set_target(&mut self, target: Option<u32>, cx: &mut Context<Self>) {
         self.library.target = target;
         self.draft = self.edited_effect();
-        self.group = gallery::group_of(self.draft.mode);
         self.move_start = false;
-        self.started = Instant::now();
+        self.started.restart();
         self.notice = None;
         self.menu = None;
         self.dragging = None;
         if self.draft.mode.audio() && self.sources.is_empty() {
             self.read_sources(cx);
-        }
-        if self.editor == Editor::Background && self.draft.mode == SyncMode::Solid {
-            self.open_tab(Editor::Effects);
         }
     }
 
@@ -137,9 +133,12 @@ impl Settings {
         self.notice = None;
     }
 
-    pub(super) fn effect_picker(&self, cx: &mut Context<Self>) -> gpui::Div {
+    pub(in super::super) fn effect_picker(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
         let lib = &self.library.edit;
         let active = lib.active();
+        if active.groups.is_empty() {
+            return None;
+        }
         let mut ids = vec![None];
         let mut names = vec![t!("studio.base").to_owned()];
         for group in lib.groups.iter().filter(|g| active.groups.contains(&g.id)) {
@@ -178,7 +177,7 @@ impl Settings {
                 move |view, cx| view.inherit(id, cx),
             ));
         }
-        bar
+        Some(bar)
     }
 
     pub(super) fn group_effect_panel(&self, id: u32, cx: &mut Context<Self>) -> gpui::Div {

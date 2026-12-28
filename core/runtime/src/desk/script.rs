@@ -226,7 +226,8 @@ impl Program {
         self.compiled.load
     }
 
-    fn render(&self, profile: &SyncProfile, moment: Moment) -> ImageFrame {
+    /// `place`: gdzie w punkcie obrazu liczyć kolor. Zwykle w jego środku.
+    fn render(&self, profile: &SyncProfile, moment: Moment, place: Point) -> ImageFrame {
         let c = &self.compiled;
         let mut canvas = self.canvas.lock().unwrap_or_else(|e| e.into_inner());
         let Canvas { regs, image } = &mut *canvas;
@@ -235,7 +236,7 @@ impl Program {
             regs[reg as usize] = [value; WIDTH];
         };
         for (x, v) in regs[input::X as usize].iter_mut().enumerate() {
-            *v = (x as f32 + 0.5) / WIDTH as f32;
+            *v = (x as f32 + place.x) / WIDTH as f32;
         }
         fill(regs, input::TIME, moment.seconds);
         fill(regs, input::SIZE, profile.size);
@@ -258,10 +259,10 @@ impl Program {
 
         let pixels = image.pixels_mut();
         for y in 0..HEIGHT {
-            fill(regs, input::Y, (y as f32 + 0.5) / HEIGHT as f32);
+            fill(regs, input::Y, (y as f32 + place.y) / HEIGHT as f32);
             if c.uses.axis {
                 for (x, v) in regs[input::ALONG as usize].iter_mut().enumerate() {
-                    let along = desktop_axis(center(x, y), profile.axis);
+                    let along = desktop_axis(spot(x, y, place), profile.axis);
                     *v = if profile.reverse { 1. - along } else { along };
                 }
             }
@@ -306,10 +307,61 @@ fn newest(events: &[Impulse]) -> ([[f32; 3]; PRESSES], usize) {
     (list, count)
 }
 
-fn center(x: usize, y: usize) -> Point {
+const MIDDLE: Point = Point { x: 0.5, y: 0.5 };
+
+fn spot(x: usize, y: usize, place: Point) -> Point {
     Point {
-        x: (x as f32 + 0.5) * layout::WIDTH / WIDTH as f32,
-        y: (y as f32 + 0.5) * layout::HEIGHT / HEIGHT as f32,
+        x: (x as f32 + place.x) * layout::WIDTH / WIDTH as f32,
+        y: (y as f32 + place.y) * layout::HEIGHT / HEIGHT as f32,
+    }
+}
+
+fn center(x: usize, y: usize) -> Point {
+    spot(x, y, MIDDLE)
+}
+
+/// Obraz gęstszy od tego, z którego biorą kolory diody. Na dużej miniaturze
+/// widać wtedy cały wzór, a nie powiększone punkty.
+pub struct Picture {
+    fine: usize,
+    colors: Vec<Rgb>,
+}
+
+impl Picture {
+    pub fn at(&self, at: Point) -> Rgb {
+        let place = |v: f32, whole: f32, count: usize| {
+            let count = count * self.fine;
+            ((v / whole * count as f32) as usize).min(count - 1)
+        };
+        let x = place(at.x, layout::WIDTH, WIDTH);
+        let y = place(at.y, layout::HEIGHT, HEIGHT);
+        self.colors[y * WIDTH * self.fine + x]
+    }
+}
+
+impl Program {
+    /// `width`: ile punktów ma pokazać rząd obrazu. Program liczy kilka
+    /// zwykłych obrazów, każdy przesunięty o ułamek punktu.
+    pub fn picture(&self, mut frame: SyncFrame, width: usize) -> Picture {
+        let fine = width.div_ceil(WIDTH).clamp(1, 6);
+        let row = WIDTH * fine;
+        let mut colors = vec![Rgb::default(); row * HEIGHT * fine];
+        for part in 0..fine * fine {
+            let (i, j) = (part % fine, part / fine);
+            let place = |n: usize| (n as f32 + 0.5) / fine as f32;
+            let place = Point {
+                x: place(i),
+                y: place(j),
+            };
+            frame = frame.with_script_at(Some(self), place);
+            for y in 0..HEIGHT {
+                let row = &mut colors[(y * fine + j) * row..][..row];
+                for (x, color) in row.iter_mut().skip(i).step_by(fine).enumerate() {
+                    *color = frame.at(center(x, y));
+                }
+            }
+        }
+        Picture { fine, colors }
     }
 }
 
@@ -327,6 +379,10 @@ fn shades(profile: &SyncProfile, used: bool) -> run::Shades {
 impl SyncFrame {
     /// Bez programu zostaje jednolity kolor z profilu.
     pub fn with_script(self, program: Option<&Program>) -> Self {
+        self.with_script_at(program, MIDDLE)
+    }
+
+    fn with_script_at(self, program: Option<&Program>, place: Point) -> Self {
         let (presses, count) = newest(&self.events);
         let image = program.map(|program| {
             let moment = Moment {
@@ -334,7 +390,7 @@ impl SyncFrame {
                 audio: self.audio_level(),
                 presses: &presses[..count],
             };
-            program.render(&self.profile, moment)
+            program.render(&self.profile, moment, place)
         });
         self.with_image(image)
     }

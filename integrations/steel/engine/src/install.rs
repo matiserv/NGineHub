@@ -547,7 +547,7 @@ pub fn run(args: &[&str]) -> Result<()> {
     };
     if let Err(error) = &result {
         let text = ngine_core::t!("steel.audio.install_failed", format_args!("{error:#}"));
-        ngine_platform::show_error("AudioNGine", &text);
+        ngine_platform::show_error("Audio", &text);
     }
     result
 }

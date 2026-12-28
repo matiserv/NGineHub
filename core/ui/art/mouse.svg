@@ -34,8 +34,8 @@
   <rect x="136" y="206" width="28" height="42" rx="8" fill="#090909"/>
   <rect x="139" y="209" width="22" height="36" rx="6" fill="#44403c"/>
   <path d="M143 210H157" fill="none" stroke="#a19c97" stroke-width="1.6"/>
-  <circle cx="150" cy="360" r="24" fill="#11100f"/>
-  <circle cx="150" cy="360" r="19" fill="none" stroke="#635e59" stroke-width="7"/>
+  <ellipse cx="150" cy="360" rx="24" ry="21.54" fill="#11100f"/>
+  <ellipse cx="150" cy="360" rx="19" ry="17.05" fill="none" stroke="#635e59" stroke-width="7"/>
   <path d="M24 176C26 134 30 92 42 58 58 18 100 6 150 6" fill="none" stroke="#a7a29d" stroke-width="2" opacity=".8"/>
   <path d="M150 6C200 6 242 18 258 58 270 92 274 134 276 176 278 214 274 246 276 282 280 320 286 344 286 376 284 446 226 494 150 494S16 446 14 376C14 344 20 320 24 296" fill="none" stroke="#857e77" stroke-width="1.8" opacity=".7"/>
 </svg>

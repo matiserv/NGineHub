@@ -17,7 +17,7 @@ Without `--screen` the example shows a bar or text in the terminal. SteelNGine h
 
 ## First text on the device
 
-1. In NGineHub open **Tools → Screens** or use **Screens** in the title bar of the standalone SteelNGine window, which appears once a display is detected. Choose a supported SteelSeries OLED and turn on **Use ScreenNGine**.
+1. In NGineHub open **Tools → Screens** or use **Screens** in the title bar of the standalone SteelNGine window, which appears once a display is detected. Choose a supported SteelSeries OLED.
 2. Open **Display settings**, enable **App content (OLED SDK)** and select **Apply**. Approve each display separately, even if you previously shared a keyboard or station in the older editor. The permission is now tied to the physical display.
 3. Run `python demo.py --list`. The command provides identifiers, sizes, and names of the shared screens.
 4. Use the identifier from the list. For example, `keyboard` means the keyboard screen, and `station` means the station screen.
@@ -28,7 +28,7 @@ python demo.py --screen station --progress 75 --ttl-ms 3000
 python demo.py --screen station --clear
 ```
 
-Only the primary keyboard and station selected by the engine can receive this stream. Each screen stores the last SDK content until it expires, an application replaces it or a client sends `clear`. GameSense, active status overlays and idle blanking can take precedence. To revoke access, switch off **App content (OLED SDK)** and select **Apply**. Disabling **Use ScreenNGine** and applying also revokes access. This setting is independent of the session SDK permissions.
+Only the primary keyboard and station selected by the engine can receive this stream. Each screen stores the last SDK content until it expires, an application replaces it or a client sends `clear`. GameSense, active status overlays and idle blanking can take precedence. To revoke access, switch off **App content (OLED SDK)** and select **Apply**. **Return the display to the device** also revokes access. This setting is independent of the session SDK permissions.
 
 ## Custom script
 

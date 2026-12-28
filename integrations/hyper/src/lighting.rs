@@ -21,8 +21,6 @@ use crate::protocol::Packet;
 const RETRY: Duration = Duration::from_secs(2);
 /// Tak często sprawdzamy klawisze, żeby nie zgubić krótkiego naciśnięcia.
 const SAMPLE: Duration = Duration::from_millis(16);
-/// Najdłuższa przerwa między klatkami ruchomego efektu.
-const PACE: Duration = Duration::from_millis(100);
 /// Tyle czekamy na lokalną scenę po ukryciu urządzenia na mapie.
 const HIDDEN: Duration = Duration::from_millis(250);
 
@@ -57,6 +55,15 @@ impl Lights {
             Format::Radio { .. } | Format::WheelAndLogo => Duration::from_secs(5),
             _ => Duration::from_millis(50),
         }
+    }
+
+    /// Najkrótsza przerwa między klatkami ruchomego efektu. Sprzęt na radiu
+    /// dostaje je rzadziej, żeby nie zajmować łącza dźwięku.
+    fn pace(&self) -> Duration {
+        Duration::from_millis(match self.format {
+            Format::Radio { .. } | Format::WheelAndLogo => 100,
+            _ => 33,
+        })
     }
 
     /// Kolory wszystkich miejsc raportu. Miejsce bez znanej diody powtarza
@@ -185,6 +192,7 @@ fn run(target: hid::Target, mut scene: Scene, rx: Receiver<Scene>) {
             device = target.open_lights();
         }
         let opened = device.as_ref().filter(|_| allowed);
+        let began = Instant::now();
         let shown = opened.and_then(|device| {
             let Some(mut colors) = painter.colors(&scene) else {
                 return Some(HIDDEN);
@@ -207,7 +215,7 @@ fn run(target: hid::Target, mut scene: Scene, rx: Receiver<Scene>) {
         }
         live.publish(&stream.sent);
         let next = if wanted {
-            rx.recv_timeout(shown.map_or(RETRY, |wait| wait.min(Duration::from_secs(1))))
+            rx.recv_timeout(shown.map_or(RETRY, |wait| rest(wait, began.elapsed())))
         } else {
             rx.recv().map_err(|_| RecvTimeoutError::Disconnected)
         };
@@ -217,6 +225,13 @@ fn run(target: hid::Target, mut scene: Scene, rx: Receiver<Scene>) {
             Err(RecvTimeoutError::Disconnected) => return,
         }
     }
+}
+
+/// Przerwa liczy się od początku klatki. Po długim zapisie mikrofon i tak ma
+/// chwilę ciszy na własne raporty.
+fn rest(wait: Duration, spent: Duration) -> Duration {
+    let wait = wait.min(Duration::from_secs(1));
+    wait.saturating_sub(spent).max(wait.min(spent / 3))
 }
 
 /// Zmiany suwaków mogą nadejść szybciej niż raporty HID, więc liczy się
@@ -327,7 +342,7 @@ impl Stream {
         mut send: impl FnMut(&Packet) -> bool,
     ) -> Option<Duration> {
         let refresh = scene.lights.refresh();
-        let pace = refresh.min(PACE);
+        let pace = refresh.min(scene.lights.pace());
         // Mikrofony z pojedynczym czerwonym kanałem nie mają kolejności RGB.
         let wire = if scene.lights.color {
             self.order.zones(colors)
@@ -625,7 +640,7 @@ mod tests {
     #[test]
     fn the_preview_gets_only_frames_that_were_sent() {
         let light = scene("Pulsefire Haste 2", Effect::Solid);
-        let refresh = light.lights.refresh();
+        let pace = light.lights.refresh().min(light.lights.pace());
         let mut stream = Stream::default();
         let (first, second) = ([Rgb(1, 0, 0)], [Rgb(2, 0, 0)]);
         let failed = stream.show(&light, Duration::ZERO, &first, |_| false);
@@ -634,9 +649,9 @@ mod tests {
         assert_eq!(stream.sent.zones, first);
         // Za wcześnie na następny raport, więc zmiana czeka na swoją kolej.
         let wait = stream.show(&light, SAMPLE, &second, |_| panic!("za wcześnie"));
-        assert_eq!(wait, Some(refresh - SAMPLE));
+        assert_eq!(wait, Some(pace - SAMPLE));
         assert_eq!(stream.sent.zones, first);
-        stream.show(&light, refresh, &second, |_| true);
+        stream.show(&light, pace, &second, |_| true);
         assert_eq!(stream.sent.zones, second);
     }
 
@@ -657,10 +672,11 @@ mod tests {
         let refresh = light.lights.refresh();
         assert_eq!(show(Duration::ZERO, &before).0.len(), 2);
         let expected = light.lights.packets(&after);
-        let (sent, wait) = show(PACE, &after);
+        let pace = light.lights.pace();
+        let (sent, wait) = show(pace, &after);
         assert_eq!(sent, expected[..1]);
-        assert_eq!(wait, refresh - PACE);
-        assert!(show(PACE * 2, &after).0.is_empty());
+        assert_eq!(wait, refresh - pace);
+        assert!(show(pace * 2, &after).0.is_empty());
         assert_eq!(show(refresh, &after).0, expected);
     }
 
@@ -715,12 +731,25 @@ mod tests {
         light.look.lighting.brightness = 0.0;
         assert_eq!(wait(&light, SAMPLE), light.lights.refresh() - SAMPLE);
         light.look.lighting = scene("Pulsefire Dart", Effect::Wave).look.lighting;
-        assert_eq!(wait(&light, PACE * 3), PACE);
+        let pace = light.lights.pace();
+        assert_eq!(wait(&light, pace * 3), pace);
         light.shared = Some(SyncProfile {
             mode: SyncMode::Desk,
             ..solid_blue()
         });
-        assert_eq!(wait(&light, PACE * 4), SAMPLE);
+        assert_eq!(wait(&light, pace * 4), SAMPLE);
+    }
+
+    #[test]
+    fn wired_devices_move_faster_and_slow_writes_leave_room() {
+        let pace = |name| scene(name, Effect::Wave).lights.pace();
+        assert_eq!(pace("Alloy Origins"), Duration::from_millis(33));
+        assert_eq!(pace("Pulsefire Dart"), Duration::from_millis(100));
+        let ms = Duration::from_millis;
+        assert_eq!(rest(ms(33), ms(3)), ms(30));
+        assert_eq!(rest(ms(33), ms(60)), ms(20));
+        assert_eq!(rest(ms(33), ms(900)), ms(33));
+        assert_eq!(rest(Duration::from_secs(9), ms(0)), ms(1000));
     }
 
     #[test]

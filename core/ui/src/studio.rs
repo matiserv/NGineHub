@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use gpui::{
     App, Context, FocusHandle, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, Pixels, Point, Window, div, prelude::*, px, rgb,
+    MouseMoveEvent, MouseUpEvent, Pixels, Point, Window, canvas, div, prelude::*, px, rgb,
 };
 use ngine_core::{
     config::Rgb,
@@ -14,7 +14,11 @@ use ngine_core::{
     t,
 };
 
-use crate::{device_art::device, preferences::Settings, spatial::Spatial, widgets::*};
+use crate::{preferences::Settings, spatial::Spatial, widgets::*};
+
+pub(crate) mod figures;
+pub(crate) use figures::sync_preview;
+use figures::{Light, Models, figure, layers, pulse_ring, surface};
 
 /// Rozstaw środków sąsiednich klawiszy w standardowej klawiaturze.
 const KEY_CM: f32 = 1.905;
@@ -25,11 +29,6 @@ pub(crate) fn centimeters(units: f32) -> f32 {
 
 const STEP: f32 = 0.5;
 const HISTORY: usize = 32;
-
-/// Podglądy zwalniamy niezależnie od tempa ustawionego dla fizycznych diod.
-pub fn preview_seconds(elapsed: std::time::Duration) -> f32 {
-    elapsed.as_secs_f32() * 0.5
-}
 
 /// Punkty na mapie są wiązane z kluczem USB, nigdy z numerem na etykiecie.
 /// Przy jednej myszy zachowujemy pozycję z istniejącego układu.
@@ -61,6 +60,8 @@ pub(crate) struct Studio {
     future: Vec<Layout>,
     drag: Option<Drag>,
     preview: Option<Instant>,
+    /// Miejsce na mapę zmierzone przy poprzednim rysowaniu.
+    room: Option<(f32, f32)>,
 }
 
 fn snap(value: f32) -> f32 {
@@ -105,6 +106,11 @@ fn change_by(layout: &mut Layout, part: impl Into<Slot>, dx: f32, dy: f32, edit:
     let top = p.y - p.height / 2.;
     let max_w = (WIDTH - left).max(1.);
     let max_h = (HEIGHT - top).max(1.);
+    let edit = match edit {
+        // Mysz szersza bez zmiany wysokości nie istnieje, więc rośnie cała.
+        Edit::Stretch if part.element.keeps_shape() => Edit::Scale,
+        edit => edit,
+    };
     let (w, h) = match edit {
         Edit::Move => return translate(layout, part, p.x + dx, p.y + dy),
         Edit::Stretch => (
@@ -125,6 +131,14 @@ fn change_by(layout: &mut Layout, part: impl Into<Slot>, dx: f32, dy: f32, edit:
     layout.move_to(part, left + w / 2., top + h / 2.);
 }
 
+/// Wraca do wymiarów prawdziwego sprzętu, bez przesuwania środka.
+fn restore_size(layout: &mut Layout, part: Slot) {
+    let place = layout.get(part);
+    let (width, height) = part.element.size();
+    layout.set_size(part, width, height);
+    layout.move_to(part, place.x, place.y);
+}
+
 impl Studio {
     pub(crate) fn new(layout: Layout, cx: &mut App) -> Self {
         Self {
@@ -135,6 +149,7 @@ impl Studio {
             drag: None,
             selection: Part::Keyboard.into(),
             preview: None,
+            room: None,
         }
     }
 
@@ -227,6 +242,10 @@ impl Studio {
         });
     }
 
+    pub(crate) fn is_dragging(&self) -> bool {
+        self.drag.is_some()
+    }
+
     pub(crate) fn finish_drag(&mut self) {
         if let Some(drag) = self.drag.take() {
             self.remember(drag.before);
@@ -257,19 +276,12 @@ impl Studio {
         }
     }
 
-    fn toolbar(&self, cx: &mut Context<Settings>) -> gpui::Div {
+    fn toolbar(&self, note: &'static str, cx: &mut Context<Settings>) -> gpui::Div {
         row()
             .gap_3()
             .flex_none()
-            .flex_wrap()
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(174.))
-                    .font_family(DISPLAY)
-                    .text_size(px(24.))
-                    .child(t!("layout.title")),
-            )
+            .h(px(TOOLBAR))
+            .child(hint(note).flex_1().min_w_0().line_clamp(2))
             .child(icon_button(
                 "undo",
                 Icon::Undo,
@@ -311,15 +323,20 @@ impl Studio {
             ))
     }
 
-    fn list(&self, width: f32, height: f32, cx: &mut Context<Settings>) -> gpui::Div {
-        let parts: Vec<_> = Part::ALL
-            .into_iter()
-            .flat_map(|part| self.layout.slots(part))
-            .collect();
+    fn list(
+        &self,
+        models: &Models,
+        width: f32,
+        height: f32,
+        cx: &mut Context<Settings>,
+    ) -> gpui::Div {
+        let parts = models.slots(&self.layout);
         let total = parts.len();
-        let item_height = ((height - 56.) / total as f32).clamp(28., 44.).floor();
         let mut shown = 0;
         let mut entries = column().id("layout-elements").flex_1().min_h_0();
+        // Przy wielu urządzeniach wiersze są ciaśniejsze, zanim lista zacznie
+        // się przewijać.
+        let line = ((height - 58.) / total.max(1) as f32).clamp(22., 40.);
         for part in parts {
             let visible = self.layout.get(part).visible;
             shown += usize::from(visible);
@@ -355,22 +372,27 @@ impl Studio {
                         TEXT_FAINT
                     },
                 ))
-                .child(div().truncate().child(self.layout.label(part).to_owned()));
+                .child(div().truncate().child(models.name(&self.layout, part)));
             entries = entries.child(
                 navigation_style(row().id(format!("item-{part:?}")), selected)
-                    .h(px(item_height))
+                    .h(px(line))
                     .pr_0()
                     .gap_1()
                     .when(visible && !selected, |v| v.text_color(rgb(TEXT)))
                     .child(pick)
-                    .child(icon_button(
-                        format!("display-{part:?}"),
-                        symbol,
-                        action,
-                        true,
-                        cx,
-                        move |view, _| view.map.toggle(part),
-                    )),
+                    .child(
+                        row()
+                            .h(px(line.min(30.)))
+                            .overflow_hidden()
+                            .child(icon_button(
+                                format!("display-{part:?}"),
+                                symbol,
+                                action,
+                                true,
+                                cx,
+                                move |view, _| view.map.toggle(part),
+                            )),
+                    ),
             );
         }
         panel_box()
@@ -390,36 +412,42 @@ impl Studio {
                     .child(hint(format!("{shown} / {total}"))),
             )
             .child(divider())
+            .when(total == 0, |v| v.child(hint(t!("layout.empty"))))
             .child(crate::spatial::scroll("layout-list", entries))
     }
 
-    fn controls(&self, cx: &mut Context<Settings>) -> gpui::Div {
+    fn controls(&self, models: &Models, width: f32, cx: &mut Context<Settings>) -> gpui::Div {
         let part = self.selection;
         let p = self.layout.get(part);
-        let controls = row().gap_4().justify_between().flex_wrap();
+        let is_narrow = width < 860.;
+        let controls = row().h_full().gap_3().justify_between();
+        if !models.has(&self.layout, part) {
+            return controls.child(hint(t!("layout.none")));
+        }
         if !p.visible {
             return controls.child(hint(t!("layout.none"))).child(button_with(
                 "restore",
                 Icon::Plus,
-                self.layout.label(part).to_owned(),
+                models.name(&self.layout, part),
                 true,
                 cx,
                 move |view, _| view.map.toggle(part),
             ));
         }
+        let area = models.area(&self.layout, part);
         let mut controls = controls.child(
             row()
-                .w(px(188.))
+                .flex_1()
                 .min_w_0()
                 .gap_2()
                 .child(icon(symbol_for(part.element), 18., ACCENT))
-                .child(card_title(self.layout.label(part).to_owned()).truncate()),
+                .child(card_title(models.name(&self.layout, part)).truncate()),
         );
         for (i, (caption, value)) in [
-            ("X", p.x),
-            ("Y", p.y),
-            (t!("layout.width"), p.width),
-            (t!("layout.height"), p.height),
+            ("X", area.x),
+            ("Y", area.y),
+            (t!("layout.width"), area.width),
+            (t!("layout.height"), area.height),
         ]
         .into_iter()
         .enumerate()
@@ -443,6 +471,7 @@ impl Studio {
             };
             controls = controls.child(
                 column()
+                    .flex_none()
                     .gap_1()
                     .child(hint(format!("{caption}  ·  cm")))
                     .child(
@@ -454,7 +483,7 @@ impl Studio {
                             .child(press(false, cx))
                             .child(
                                 div()
-                                    .w(px(56.))
+                                    .w(px(if is_narrow { 44. } else { 56. }))
                                     .text_center()
                                     .child(ngine_core::i18n::decimal(centimeters(value), 1)),
                             )
@@ -462,11 +491,21 @@ impl Studio {
                     ),
             );
         }
-        controls
+        let is_changed = (p.width, p.height) != part.element.size();
+        let restore = move |view: &mut Settings, _: &mut Context<Settings>| {
+            view.map.change(|layout| restore_size(layout, part))
+        };
+        let title = t!("layout.real_size");
+        controls.child(if is_narrow {
+            icon_button("real-size", Icon::Frame, title, is_changed, cx, restore)
+        } else {
+            button("real-size", title, is_changed, cx, restore).into_any_element()
+        })
     }
 
     fn board(
         &self,
+        models: &Models,
         scale: f32,
         age: Option<f32>,
         frame: &desk::SyncFrame,
@@ -493,7 +532,7 @@ impl Studio {
                         .bg(faded(ACCENT, 0.5)),
                 );
         }
-        for part in layers(&self.layout) {
+        for part in layers(models, &self.layout) {
             let selected = self.selection == part;
             let grip = move |resize: bool| {
                 move |view: &mut Settings,
@@ -506,27 +545,28 @@ impl Studio {
                     cx.notify();
                 }
             };
-            let tile = if !frame.layout.get(part).visible {
-                tile(part.element, self.layout.get(part), scale, TRACK).opacity(0.52)
-            } else if age.is_some() {
-                illustration(&self.layout, part, scale, age)
-            } else {
-                illuminated_part(frame, part, scale)
-            }
-            .id(format!("part-{part:?}"))
-            .cursor_pointer()
-            .on_mouse_down(MouseButton::Left, cx.listener(grip(false)))
-            .child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .id(format!("frame-{part:?}"))
-                    .rounded_md()
-                    .border_1()
-                    .border_color(faded(ACCENT, if selected { 1. } else { 0. }))
-                    .when(selected, |v| v.border_2().bg(faded(ACCENT, 0.055)))
-                    .hover(|style| style.border_color(rgb(ACCENT))),
-            );
+            let is_in_use = frame.layout.get(part).visible;
+            let light = match age {
+                _ if !is_in_use => Light::Plain(TRACK),
+                Some(age) => Light::Plain(wave_color(&self.layout, part, age)),
+                None => Light::Frame(frame),
+            };
+            let tile = figure(models, &self.layout, part, scale, light)
+                .when(!is_in_use, |v| v.opacity(0.52))
+                .id(format!("part-{part:?}"))
+                .cursor_pointer()
+                .on_mouse_down(MouseButton::Left, cx.listener(grip(false)))
+                .child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .id(format!("frame-{part:?}"))
+                        .rounded_md()
+                        .border_1()
+                        .border_color(faded(ACCENT, if selected { 1. } else { 0. }))
+                        .when(selected, |v| v.border_2().bg(faded(ACCENT, 0.055)))
+                        .hover(|style| style.border_color(rgb(ACCENT))),
+                );
             map = map.child(tile.when(selected, |tile| {
                 tile.child(
                     div()
@@ -544,81 +584,28 @@ impl Studio {
                 )
             }));
         }
-        ring(map, &self.layout, scale, age)
+        let origin = self.layout.keyboard(3., 2.);
+        pulse_ring(map, scale, age.map(|age| desk::Impulse { origin, age }))
     }
 }
 
 const GAP: f32 = 16.;
 /// Szerokość listy elementów, gdy w oknie jest ciasno i gdy zostaje miejsce.
-const LIST: (f32, f32) = (224., 340.);
+const LIST: (f32, f32) = (252., 420.);
 
-/// Skala mapy i szerokość listy dla podanego okna. Mapa rośnie razem z oknem,
-/// a dolna granica zostawia ją czytelną, gdy trzeba przewijać.
+const TOOLBAR: f32 = 36.;
+const CONTROLS: f32 = 82.;
+/// Odstęp mapy od paska narzędzi i od pól pod nią.
+const SPACE: f32 = 12.;
+
+/// Skala mapy i szerokość listy dla podanego miejsca. Mapa rośnie razem
+/// z oknem, a w ciasnym maleje, więc strony nie trzeba przewijać.
 fn fit(width: f32, height: f32) -> (f32, f32) {
-    let room = (width - 48. - GAP).max(1.);
+    let room = (width - GAP).max(1.);
     let list_min = LIST.0.min(room * 0.36);
-    // Przewijanie dotyczy tylko wysokości. Nawet przy otwartym menu nie
-    // można obciąć prawej krawędzi mapy ani uchwytów urządzeń.
-    let scale = ((room - list_min) / WIDTH).min(((height - 280.) / HEIGHT).max(10.5));
+    let height = (height - TOOLBAR - CONTROLS - 2. * SPACE).max(36.);
+    let scale = ((room - list_min) / WIDTH).min(height / HEIGHT);
     (scale, (room - WIDTH * scale).clamp(list_min, LIST.1))
-}
-
-fn base(scale: f32) -> gpui::Div {
-    div()
-        .relative()
-        .flex_none()
-        .overflow_hidden()
-        .w(px(WIDTH * scale))
-        .h(px(HEIGHT * scale))
-}
-
-/// Jeden canvas zamiast osobnych kontrolek w każdym punkcie siatki.
-fn surface(scale: f32) -> gpui::Div {
-    let grid = gpui::canvas(
-        |_, _, _| (),
-        move |bounds, _, window, _| {
-            let mark = |x: f32, y: f32, w: f32, h: f32, color| {
-                let at = bounds.origin + gpui::point(px(x), px(y));
-                gpui::fill(gpui::Bounds::new(at, gpui::size(px(w), px(h))), rgb(color))
-            };
-            let step = if scale >= 8. { 2 } else { 4 };
-            for x in (step..WIDTH as usize).step_by(step) {
-                for y in (step..HEIGHT as usize).step_by(step) {
-                    let major = x % 8 == 0 && y % 8 == 0;
-                    let (d, color) = if major {
-                        (2., 0x3a424e)
-                    } else {
-                        (1., 0x292e36)
-                    };
-                    window.paint_quad(mark(
-                        x as f32 * scale - d / 2.,
-                        y as f32 * scale - d / 2.,
-                        d,
-                        d,
-                        color,
-                    ));
-                }
-            }
-            let w = WIDTH * scale;
-            let h = HEIGHT * scale;
-            // Podziałka przy brzegu odpowiada siatce, nie zmienia współrzędnych urządzeń.
-            for x in (4..WIDTH as usize).step_by(4) {
-                let length = if x % 8 == 0 { 7. } else { 4. };
-                for y in [0., h - length] {
-                    window.paint_quad(mark(x as f32 * scale, y, 1., length, TRACK));
-                }
-            }
-            for y in (4..HEIGHT as usize).step_by(4) {
-                let length = if y % 8 == 0 { 7. } else { 4. };
-                for x in [0., w - length] {
-                    window.paint_quad(mark(x, y as f32 * scale, length, 1., TRACK));
-                }
-            }
-        },
-    )
-    .absolute()
-    .size_full();
-    base(scale).rounded_xl().bg(rgb(0x101216)).child(grid)
 }
 
 fn symbol_for(part: Part) -> Icon {
@@ -639,14 +626,6 @@ fn symbol_for(part: Part) -> Icon {
     }
 }
 
-fn layers(layout: &Layout) -> impl Iterator<Item = Slot> + '_ {
-    const BACK: [Part; 3] = [Part::Mousepad, Part::Case, Part::Motherboard];
-    BACK.into_iter()
-        .chain(Part::ALL.into_iter().filter(|part| !BACK.contains(part)))
-        .flat_map(|part| layout.slots(part))
-        .filter(|&part| layout.get(part).visible)
-}
-
 fn part_color(part: Part) -> u32 {
     match part {
         Part::Case | Part::Gpu | Part::Motherboard | Part::Ram | Part::Fan => 0x9b94ff,
@@ -656,127 +635,21 @@ fn part_color(part: Part) -> u32 {
     }
 }
 
-fn illustration(layout: &Layout, part: Slot, scale: f32, age: Option<f32>) -> gpui::Div {
-    let p = layout.get(part);
-    let accent = if let Some(age) = age {
-        let press = Spark {
-            x: 3.,
-            y: 2.,
-            seed: 1,
-            age,
-        };
-        let light = desk::wave(
-            layout,
-            layout.point(part, 0.5, 0.5),
-            &[press],
-            Rgb(255, 255, 255),
-        );
-        hex(Rgb(75, 81, 92).mix(Rgb(255, 158, 78), light.0 as f32 / 255.))
-    } else {
-        part_color(part.element)
+/// Kolor urządzenia podczas próby fali z klawisza W.
+fn wave_color(layout: &Layout, part: Slot, age: f32) -> u32 {
+    let press = Spark {
+        x: 3.,
+        y: 2.,
+        seed: 1,
+        age,
     };
-    tile(part.element, p, scale, accent)
-}
-
-fn tile(part: Part, p: Placement, scale: f32, accent: u32) -> gpui::Div {
-    let art = device(part, p.width * scale, p.height * scale, accent);
-    placed(p, scale, art)
-}
-
-fn placed(p: Placement, scale: f32, art: impl IntoElement) -> gpui::Div {
-    let (width, height) = (p.width * scale, p.height * scale);
-    div()
-        .absolute()
-        .left(px(p.x * scale - width / 2.))
-        .top(px(p.y * scale - height / 2.))
-        .w(px(width))
-        .h(px(height))
-        .child(art)
-}
-
-fn ring(map: gpui::Div, layout: &Layout, scale: f32, age: Option<f32>) -> gpui::Div {
-    let origin = layout.keyboard(3., 2.);
-    pulse_ring(map, scale, age.map(|age| desk::Impulse { origin, age }))
-}
-
-fn pulse_ring(map: gpui::Div, scale: f32, event: Option<desk::Impulse>) -> gpui::Div {
-    let Some(event) = event else { return map };
-    let radius = (event.age * desk::WAVE_SPEED * scale).max(1.);
-    let at = event.origin;
-    let circle = |width: f32, alpha: f32| {
-        div()
-            .absolute()
-            .top(px(at.y * scale - radius))
-            .left(px(at.x * scale - radius))
-            .size(px(2. * radius))
-            .rounded_full()
-            .border(px(width.min(radius)))
-            .border_color(faded(ACCENT, alpha))
-    };
-    map.child(circle(scale * 1.6, 0.11)).child(circle(2., 0.85))
-}
-
-/// Podgląd na stronie głównej używa tego samego rysunku i współrzędnych.
-pub fn overview(layout: &Layout, scale: f32, age: Option<f32>) -> gpui::Div {
-    let parts = layers(layout).map(|part| illustration(layout, part, scale, age));
-    ring(base(scale).children(parts), layout, scale, age)
-}
-
-fn illuminated_part(frame: &desk::SyncFrame, part: Slot, scale: f32) -> gpui::Div {
-    let layout = &frame.layout;
-    let frame = frame.for_device(part.element, layout.instance_id(part));
-    if part.element == Part::Keyboard {
-        let p = layout.get(part);
-        let keys = std::array::from_fn(|y| {
-            std::array::from_fn(|x| {
-                let color = frame.at(layout.keyboard(x as f32 + 0.5, y as f32));
-                hex(Rgb(41, 46, 55).mix(color, 0.85))
-            })
-        });
-        let art = crate::device_art::illuminated(
-            part.element,
-            p.width * scale,
-            p.height * scale,
-            hex(frame.at(layout.point(part, 0.5, 0.5))),
-            Some(Box::new(keys)),
-            None,
-        );
-        return placed(p, scale, art);
-    }
-    if part.element == Part::Strip {
-        let p = layout.get(part);
-        let strip = std::array::from_fn(|i| hex(frame.at(layout.strip(part, i as f32 / 23.))));
-        let art = crate::device_art::illuminated(
-            part.element,
-            p.width * scale,
-            p.height * scale,
-            strip[12],
-            None,
-            Some(strip),
-        );
-        return placed(p, scale, art);
-    }
-    tile(
-        part.element,
-        layout.get(part),
-        scale,
-        if !frame.profile.pc && matches!(part.element, Part::Motherboard | Part::Gpu | Part::Ram) {
-            TRACK
-        } else {
-            hex(frame.at(layout.point(part, 0.5, 0.5)))
-        },
-    )
-}
-
-pub(crate) fn sync_preview(frame: &desk::SyncFrame, scale: f32) -> gpui::Div {
-    let parts = layers(&frame.layout).map(|part| illuminated_part(frame, part, scale));
-    let mut map = surface(scale).children(parts);
-    if frame.profile.mode == desk::SyncMode::Desk && !frame.profile.route.enabled {
-        for &event in frame.events.iter().rev().take(4) {
-            map = pulse_ring(map, scale, Some(event));
-        }
-    }
-    map
+    let light = desk::wave(
+        layout,
+        layout.point(part, 0.5, 0.5),
+        &[press],
+        Rgb(255, 255, 255),
+    );
+    hex(Rgb(75, 81, 92).mix(Rgb(255, 158, 78), light.0 as f32 / 255.))
 }
 
 impl Studio {
@@ -788,43 +661,81 @@ impl Studio {
     ) -> impl IntoElement + use<> {
         let age = self
             .preview
-            .map(|start| preview_seconds(start.elapsed()))
+            .map(|start| start.elapsed().as_secs_f32())
             .filter(|age| *age < desk::RIPPLE_LIFETIME);
         if age.is_some() {
             window.request_animation_frame();
         } else {
             self.preview = None;
         }
-        let viewport = window.viewport_size();
-        let sidebar = if crate::in_hub(cx) { SIDEBAR_WIDTH } else { 0. };
-        let (scale, side) = fit(
-            viewport.width / px(1.) - sidebar,
-            viewport.height / px(1.) - 120.,
-        );
+        let models = Models::connected(cx);
+        if !models.has(&self.layout, self.selection)
+            && let Some(first) = models.slots(&self.layout).first()
+        {
+            self.selection = *first;
+        }
+        // Zanim strona zmierzy swoje miejsce, wystarczy przybliżenie.
+        let (width, height) = self.room.unwrap_or_else(|| {
+            let viewport = window.viewport_size();
+            let sidebar = if crate::in_hub(cx) { SIDEBAR_WIDTH } else { 0. };
+            (
+                viewport.width / px(1.) - sidebar - 48.,
+                viewport.height / px(1.) - 230.,
+            )
+        });
+        let (scale, side) = fit(width, height);
         let width = WIDTH * scale + side + GAP;
+        let is_dimmed = layers(&models, &self.layout).any(|part| !frame.layout.get(part).visible);
+        let note = if is_dimmed {
+            t!("studio.map_hint")
+        } else {
+            t!("layout.drag")
+        };
         let view = column()
             .w(px(width))
             .flex_none()
-            .gap_3()
-            .child(self.toolbar(cx))
+            .gap(px(SPACE))
+            .child(self.toolbar(note, cx))
             .child(
                 row()
-                    .gap_4()
-                    .child(self.list(side, HEIGHT * scale, cx))
-                    .child(self.board(scale, age, frame, cx)),
+                    .gap(px(GAP))
+                    .child(self.list(&models, side, HEIGHT * scale, cx))
+                    .child(self.board(&models, scale, age, frame, cx)),
             )
             .child(
                 panel_box()
-                    .p_3()
-                    .gap_2()
-                    .child(self.controls(cx))
-                    .child(hint(t!("layout.drag"))),
-            )
-            .child(hint(t!("studio.map_hint")));
+                    .h(px(CONTROLS))
+                    .flex_none()
+                    .px_3()
+                    .py_2()
+                    .child(self.controls(&models, width, cx)),
+            );
+        let entity = cx.entity();
+        let ruler = canvas(
+            move |bounds, _, cx| {
+                let room = (bounds.size.width / px(1.), bounds.size.height / px(1.));
+                if entity.read(cx).map.room != Some(room) {
+                    // W trakcie rysowania nie wolno zlecić kolejnej klatki.
+                    cx.defer(move |cx| {
+                        entity.update(cx, |view, cx| {
+                            view.map.room = Some(room);
+                            cx.notify();
+                        });
+                    });
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_full();
         div()
             .id("studio")
+            .relative()
             .w_full()
-            .flex_none()
+            .flex_1()
+            .min_h_0()
+            .overflow_hidden()
+            .child(ruler)
             .track_focus(&self.focus)
             .on_key_down(
                 cx.listener(|view, event: &KeyDownEvent, window, cx| {
@@ -851,28 +762,27 @@ impl Studio {
 mod tests {
     use super::*;
     #[test]
-    fn map_fills_the_window_at_any_size() {
+    fn map_always_fits_the_window() {
+        // Od najmniejszego okna, z nawigacją i bez, do ekranu 4K.
         for (width, height) in [
-            (1200., 780.),
-            (1920., 1040.),
-            (2560., 1400.),
-            (3840., 2100.),
+            (712., 330.),
+            (932., 330.),
+            (712., 480.),
+            (1300., 840.),
+            (2260., 1200.),
+            (3560., 1900.),
         ] {
             let (scale, list) = fit(width, height);
-            let used = (WIDTH * scale + list + GAP + 48., HEIGHT * scale + 280.);
+            assert!(scale > 0. && list >= LIST.0.min(width * 0.35));
+            let used = (
+                WIDTH * scale + list + GAP,
+                HEIGHT * scale + TOOLBAR + CONTROLS + 2. * SPACE,
+            );
             assert!(used.0 <= width + 0.1 && used.1 <= height + 0.1);
+            // Mapa bierze całe miejsce choć w jednym kierunku.
             assert!((used.0 - width).abs() < 0.1 || (used.1 - height).abs() < 0.1);
         }
-        assert_eq!(fit(980., 500.).0, 10.5);
-    }
-
-    #[test]
-    fn sidebar_never_pushes_the_map_out_of_the_window() {
-        for width in [800., 980., 1024., 1200., 1366., 1920.] {
-            let (scale, list) = fit(width - SIDEBAR_WIDTH, 780.);
-            assert!(scale > 0. && list > 0.);
-            assert!(WIDTH * scale + list + GAP + 48. + SIDEBAR_WIDTH <= width + 0.1);
-        }
+        assert!(fit(712., 330.).0 * WIDTH > 300.);
     }
 
     #[test]
@@ -913,6 +823,23 @@ mod tests {
     }
 
     #[test]
+    fn devices_with_a_fixed_shape_cannot_be_distorted() {
+        let mut layout = Layout::default();
+        for part in Part::ALL {
+            let before = layout.get(part);
+            change_by(&mut layout, part, -0.5, 0., Edit::Stretch);
+            let after = layout.get(part);
+            assert!(after.width < before.width, "{part:?}");
+            let ratio = |p: Placement| p.width / p.height;
+            let is_same = (ratio(after) - ratio(before)).abs() < 0.001;
+            assert_eq!(is_same, part.keeps_shape(), "{part:?}");
+            restore_size(&mut layout, part.into());
+            let restored = layout.get(part);
+            assert_eq!((restored.width, restored.height), part.size());
+        }
+    }
+
+    #[test]
     fn dragging_a_second_mouse_does_not_move_the_first() {
         let mut layout = Layout::default();
         layout.assign(Part::Mouse, "one", "Rival 5 #1");
@@ -934,7 +861,8 @@ mod tests {
         assert_eq!(layout.get(Part::Motherboard).x, board.x - 4.);
         assert_eq!(layout.get(Part::Gpu).y, gpu.y + 2.);
         assert_eq!(layout.get(Part::Mouse), mouse);
-        let parts = layers(&layout).collect::<Vec<_>>();
+        let models = Models::sample(&[Part::Case, Part::Motherboard]);
+        let parts = layers(&models, &layout).collect::<Vec<_>>();
         let rank = |part| parts.iter().position(|p| p.element == part).unwrap();
         assert!(rank(Part::Case) < rank(Part::Motherboard));
     }

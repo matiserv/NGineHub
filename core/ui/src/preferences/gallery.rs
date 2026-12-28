@@ -1,15 +1,16 @@
-//! Katalog klawiatury ograniczony do efektów, które potrafimy policzyć
-//! na całym biurku. Zmiana grupy nie zmienia zastosowanego efektu.
+//! Galeria efektów: katalog klawiatury ograniczony do wzorów, które potrafimy
+//! policzyć na całym biurku. Miniatury liczy ten sam kod co diody.
 use super::*;
-use ngine_core::config::Tint;
-use ngine_core::desk::{Ambient, Backdrop, Impact};
-use ngine_core::i18n::label;
-use ngine_core::layout::{HEIGHT, WIDTH};
-use ngine_core::moment::Spark;
+use ngine_core::{
+    desk::{Ambient, Favorites, Impact},
+    i18n::label,
+    layout::{HEIGHT, WIDTH},
+};
+use std::path::PathBuf;
 
 const IMAGE: usize = Effect::GROUPS.len();
 const GAME: usize = IMAGE + 1;
-pub(super) const SCRIPT: usize = GAME + 1;
+const SCRIPT: usize = GAME + 1;
 
 fn available(index: usize) -> bool {
     match index {
@@ -18,11 +19,6 @@ fn available(index: usize) -> bool {
         GAME => ngine_platform::CAPABILITIES.game_events,
         _ => true,
     }
-}
-
-fn effect_count(game: bool) -> usize {
-    static COUNT: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-    COUNT.get_or_init(|| (0..GAME).map(|i| group(i).len()).sum()) + usize::from(game)
 }
 
 fn group(index: usize) -> Vec<(SyncMode, &'static str)> {
@@ -78,7 +74,7 @@ pub(super) fn effect_name(mode: SyncMode) -> &'static str {
         .map_or_else(|| t!("studio.override"), |(_, name)| name)
 }
 
-pub(super) fn group_of(mode: SyncMode) -> usize {
+fn group_of(mode: SyncMode) -> usize {
     let group = match mode {
         SyncMode::Solid | SyncMode::Breathe => 0,
         SyncMode::Wave | SyncMode::Sweep | SyncMode::Rainbow => 1,
@@ -104,138 +100,116 @@ pub(super) fn group_of(mode: SyncMode) -> usize {
     if available(group) { group } else { 0 }
 }
 
-fn pixels<const N: usize>(colors: [u32; N], gap: f32) -> impl IntoElement {
-    gpui::canvas(
-        |_, _, _| (),
-        move |bounds, _, window, _| {
-            let step = bounds.size.width / N as f32;
-            for (i, color) in colors.iter().enumerate() {
-                let at = gpui::point(bounds.left() + step * i as f32, bounds.top());
-                let size = gpui::size((step - px(gap)).max(px(1.)), bounds.size.height);
-                window.paint_quad(
-                    gpui::fill(gpui::Bounds::new(at, size), rgb(*color)).corner_radii(px(1.)),
-                );
-            }
-        },
-    )
-    .size_full()
+/// Co pokazuje galeria. Wyszukiwanie zawsze obejmuje wszystko.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Shelf {
+    All,
+    Favorites,
+    Group(usize),
+    Sources,
+    Own,
 }
 
-pub(super) fn strip(frame: &SyncFrame, start: desk::Point) -> gpui::Div {
-    // Przekrój na wysokości klawiatury, ułatwia ustawianie tempa i tła.
-    let y = frame.layout.get(Part::Keyboard).y.min(HEIGHT);
-    let colors: [u32; 36] = std::array::from_fn(|i| {
-        let t = i as f32 / 35.;
-        let route = frame.profile.route;
-        let point = if route.enabled {
-            desk::Point {
-                x: start.x + t * (route.end.x - start.x),
-                y: start.y + t * (route.end.y - start.y),
-            }
-        } else {
-            desk::Point { x: WIDTH * t, y }
-        };
-        hex(frame.at(point))
-    });
-    div()
-        .h(px(9.))
-        .rounded_sm()
-        .overflow_hidden()
-        .child(pixels(colors, 1.))
+pub(super) struct Gallery {
+    shelf: Shelf,
+    search: String,
+    pub(super) favorites: Favorites,
+    pub(super) reel: reel::Reel,
 }
 
-/// Statyczne próbki nie uruchamiają dodatkowych zegarów ani źródeł dźwięku.
-fn thumbnail(mode: SyncMode) -> [u32; 10] {
-    use ngine_core::config::Rgb;
-    use std::sync::OnceLock;
-    static SAMPLES: OnceLock<Vec<(SyncMode, [u32; 10])>> = OnceLock::new();
-    let samples = SAMPLES.get_or_init(|| {
-        (0..GAME)
-            .flat_map(group)
-            .map(|(mode, _)| {
-                let profile = SyncProfile {
-                    mode,
-                    brightness: 1.,
-                    color: Rgb(255, 91, 40),
-                    accent: Rgb(80, 148, 255),
-                    ..Default::default()
-                };
-                let colors = std::array::from_fn(|i| {
-                    let x = i as f32 / 9.;
-                    let time_series = matches!(
-                        mode,
-                        SyncMode::Breathe
-                            | SyncMode::Audio
-                            | SyncMode::Effect(
-                                Effect::Cycle
-                                    | Effect::Heartbeat
-                                    | Effect::Reactive
-                                    | Effect::Storm
-                            )
-                    );
-                    let ms = if time_series {
-                        i * 390
-                    } else if mode.audio() {
-                        760
-                    } else {
-                        2120
-                    };
-                    let presses = if mode.reactive() {
-                        vec![Spark {
-                            x: 3.,
-                            y: 2.,
-                            seed: 1,
-                            age: if time_series { x } else { 0.53 },
-                        }]
-                    } else {
-                        vec![]
-                    };
-                    let frame = SyncFrame::new(profile, Layout::default(), presses, ms as u64);
-                    let at = desk::Point {
-                        x: x * WIDTH,
-                        y: if mode.reactive() {
-                            frame.layout.keyboard(3., 2.).y
-                        } else if mode == SyncMode::Ambient(Ambient::VuMeter) {
-                            HEIGHT * x
-                        } else {
-                            23.
-                        },
-                    };
-                    hex(Rgb(24, 28, 35).mix(frame.at(at), 0.94))
-                });
-                (mode, colors)
-            })
-            .collect()
-    });
-    samples
-        .iter()
-        .find(|(m, _)| *m == mode)
-        .map_or([TRACK; 10], |(_, colors)| *colors)
+impl Default for Gallery {
+    fn default() -> Self {
+        Self {
+            shelf: Shelf::All,
+            search: String::new(),
+            favorites: Favorites::load(),
+            reel: Default::default(),
+        }
+    }
 }
 
-/// Wspólny kafelek galerii: nazwa, zaznaczenie i próbka efektu.
-pub(super) fn mode_tile(
+#[derive(Clone, Debug, PartialEq)]
+enum Look {
+    Built(SyncMode),
+    Image,
+    Screen,
+    Script(PathBuf),
+}
+
+struct Card {
+    title: String,
+    look: Look,
+}
+
+/// Wyszukiwanie bez ogonków i akcentów: „tecza” znajduje „Tęcza”.
+fn plain(text: &str) -> String {
+    text.to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'ą' | 'à' | 'â' | 'ä' => 'a',
+            'ć' | 'ç' => 'c',
+            'ę' | 'é' | 'è' | 'ê' | 'ë' => 'e',
+            'î' | 'ï' => 'i',
+            'ł' => 'l',
+            'ń' => 'n',
+            'ó' | 'ô' | 'ö' => 'o',
+            'ś' => 's',
+            'ù' | 'û' | 'ü' => 'u',
+            'ź' | 'ż' => 'z',
+            '’' => '\'',
+            c => c,
+        })
+        .collect()
+}
+
+/// Miniatura źródła, które dopiero trzeba wskazać.
+fn emblem(symbol: Icon) -> gpui::Div {
+    row()
+        .size_full()
+        .justify_center()
+        .rounded_md()
+        .bg(rgb(RAISED))
+        .child(icon(symbol, 30., TEXT_DIM))
+}
+
+const GAP: f32 = 12.;
+
+/// Rozmiar kafelków dla podanej szerokości. Miniatura ma proporcje mapy.
+fn grid(width: f32) -> (usize, f32) {
+    let columns = ((width + GAP) / (176. + GAP)).floor().max(2.);
+    let card = ((width - GAP * (columns - 1.)) / columns).floor();
+    (columns as usize, card)
+}
+
+/// Wspólny kafelek galerii: miniatura, nazwa i gwiazdka.
+fn mode_card(
     id: String,
     name: impl Into<gpui::SharedString>,
+    width: f32,
     selected: bool,
     sample: impl IntoElement,
+    star: Option<gpui::AnyElement>,
     cx: &mut Context<Settings>,
-    click: impl Fn(&mut Settings, &mut Context<Settings>) + 'static,
-) -> impl IntoElement {
+) -> gpui::Stateful<gpui::Div> {
+    let picture = ((width - 14.) * HEIGHT / WIDTH).floor();
     tile_box(id, selected, cx)
         .flex()
         .flex_col()
-        .flex_1()
-        .min_w_0()
-        .justify_center()
-        .gap_2()
-        .px_3()
-        .on_click(cx.listener(move |view, _, _, cx| {
-            click(view, cx);
-            cx.notify();
-        }))
+        .flex_none()
+        .w(px(width))
+        .p(px(6.))
+        .gap_1()
+        .child(
+            div()
+                .w_full()
+                .h(px(picture))
+                .overflow_hidden()
+                .child(sample),
+        )
         .child(
             row()
+                .h(px(26.))
+                .pl_1()
                 .gap_1()
                 .justify_between()
                 .child(
@@ -245,51 +219,8 @@ pub(super) fn mode_tile(
                         .truncate()
                         .child(name.into()),
                 )
-                .when(selected, |v| v.child(icon(Icon::Check, 14., ACCENT))),
+                .children(star),
         )
-        .child(sample)
-}
-
-/// Puste miejsce, które wyrównuje ostatni wiersz do pozostałych.
-pub(super) fn empty_tile() -> gpui::Div {
-    div()
-        .flex_1()
-        .px_3()
-        .border_1()
-        .border_color(faded(LINE, 0.))
-}
-
-fn modes(
-    group_index: usize,
-    active: SyncMode,
-    columns: usize,
-    cx: &mut Context<Settings>,
-) -> gpui::Div {
-    let mut gallery = column().gap_2();
-    for (n, line) in group(group_index).chunks(columns).enumerate() {
-        let mut items = row().gap_2();
-        for (j, &(mode, name)) in line.iter().enumerate() {
-            let selected = active == mode;
-            let sample = div()
-                .h(px(7.))
-                .rounded_sm()
-                .overflow_hidden()
-                .child(pixels(thumbnail(mode), 1.));
-            items = items.child(mode_tile(
-                format!("rgb-mode-{group_index}-{}", n * columns + j),
-                name,
-                selected,
-                sample,
-                cx,
-                move |view, cx| view.choose(mode, cx),
-            ));
-        }
-        for _ in line.len()..columns {
-            items = items.child(empty_tile());
-        }
-        gallery = gallery.child(items);
-    }
-    gallery
 }
 
 impl Settings {
@@ -298,361 +229,334 @@ impl Settings {
         if !ngine_platform::CAPABILITIES.screen_capture {
             self.draft.screen = false;
         }
-        self.started = Instant::now();
+        self.started.restart();
         self.notice = None;
         if mode.audio() && self.sources.is_empty() {
             self.read_sources(cx);
         }
     }
 
-    pub(super) fn effect(&self, columns: usize, cx: &mut Context<Self>) -> gpui::Div {
-        use SyncMode::{Game, Rainbow, Sweep, Wave};
-        let profile = self.draft;
-        let mode = profile.mode;
-        let mut groups: Vec<_> = Effect::GROUPS
+    fn pick(&mut self, look: &Look, cx: &mut Context<Self>) {
+        match look {
+            Look::Built(mode) => self.choose(*mode, cx),
+            Look::Image | Look::Screen => {
+                self.draft.screen = *look == Look::Screen;
+                self.choose(SyncMode::Image, cx);
+            }
+            Look::Script(path) => self.pick_script(path.clone(), cx),
+        }
+    }
+
+    fn is_picked(&self, look: &Look) -> bool {
+        match look {
+            Look::Built(mode) => self.draft.mode == *mode,
+            Look::Image => self.draft.mode == SyncMode::Image && !self.draft.screen,
+            Look::Screen => self.draft.mode == SyncMode::Image && self.draft.screen,
+            Look::Script(path) => self.is_script(path),
+        }
+    }
+
+    fn has_game(&self) -> bool {
+        available(GAME)
+            && (self.entries.iter().any(|entry| entry.game_events)
+                || self.draft.mode == SyncMode::Game)
+    }
+
+    /// Półki z nagłówkami. Grupa urządzeń nie może mieć obrazu ani skryptu,
+    /// bo te źródła są wspólne dla całego biurka.
+    fn shelves(&self) -> Vec<(Shelf, &'static str, Vec<Card>)> {
+        let built = |list: Vec<(SyncMode, &'static str)>| {
+            let card = |(mode, name): (SyncMode, &str)| Card {
+                title: name.to_owned(),
+                look: Look::Built(mode),
+            };
+            list.into_iter().map(card).collect::<Vec<_>>()
+        };
+        let mut all: Vec<_> = Effect::GROUPS
             .iter()
             .enumerate()
             .filter(|(i, _)| available(*i))
-            .map(|(i, (name, _))| (i, label(name)))
+            .map(|(i, (name, _))| (Shelf::Group(i), label(name), built(group(i))))
             .collect();
-        let custom = self.library.target.is_some();
-        if !custom {
-            groups.push((IMAGE, t!("hub.image.title")));
-            groups.push((SCRIPT, t!("scripts.title")));
+        if self.library.target.is_some() {
+            return all;
         }
-        let game =
-            available(GAME) && (self.entries.iter().any(|entry| entry.game_events) || mode == Game);
-        if game {
-            groups.push((GAME, t!("hub.sync.game")));
+        let mut sources = vec![Card {
+            title: t!("hub.image.title").to_owned(),
+            look: Look::Image,
+        }];
+        if ngine_platform::CAPABILITIES.screen_capture {
+            sources.push(Card {
+                title: t!("studio.screen").to_owned(),
+                look: Look::Screen,
+            });
         }
-        let uses = self.scripts.uses(mode);
-        let current = if matches!(mode, SyncMode::Script(_)) {
-            self.scripts.title(mode)
-        } else {
-            effect_name(mode).to_owned()
-        };
-        let category = choices("rgb-group", self.group, &groups, cx, |view, n, cx| {
-            view.group = n;
-            if n == IMAGE {
-                view.choose(SyncMode::Image, cx);
-            } else if n == GAME {
-                view.choose(SyncMode::Game, cx);
-            }
+        if self.has_game() {
+            sources.extend(built(group(GAME)));
+        }
+        all.push((Shelf::Sources, t!("studio.sources"), sources));
+        let own = self.script_titles();
+        let own = own.map(|(path, title)| Card {
+            title,
+            look: Look::Script(path),
         });
-        let mut card = card_with(
-            t!("hub.sync.gallery", effect_count(game) - usize::from(custom)),
-            row()
-                .gap_2()
-                .child(icon(
-                    if mode == Game {
-                        Icon::Gamepad
-                    } else {
-                        Icon::Motion
-                    },
-                    16.,
-                    ACCENT,
-                ))
-                .child(div().text_color(rgb(ACCENT)).child(current)),
-        )
-        .child(category);
-        if self.group < IMAGE {
-            card = card.child(modes(self.group, mode, columns, cx));
-        }
-        if self.group == SCRIPT {
-            card = card.child(self.script_gallery(columns, cx));
-        }
-        card = card.child(divider());
-        if matches!(mode, SyncMode::Script(_)) {
-            card = card.child(self.script_controls(cx));
-        }
-        if mode == SyncMode::Image {
-            card = card.child(self.image_controls(cx));
-        }
-        if mode == Game {
-            card = card.child(hint(t!("hub.sync.game_help")));
-            if self.current.enabled && !self.dirty() {
-                card = card.child(match game::current() {
-                    game::Signal::Level(v) => {
-                        hint(format!("GameSense · {}", percent(v))).text_color(rgb(GOOD))
-                    }
-                    game::Signal::Waiting => hint(t!("hub.sync.waiting")),
-                    _ => warning(t!("hub.sync.blocked")),
-                });
-            }
-        }
-
-        let pattern = match mode {
-            SyncMode::Effect(effect) if !mode.reactive() => Some(effect),
-            _ => None,
-        };
-        let mut colors = row().gap_3().flex_wrap();
-        let extended = matches!(mode, SyncMode::Impact(_) | SyncMode::Ambient(_));
-        let custom = profile.tint != Tint::Original;
-        card = card.child(tiles(
-            "sync-tint",
-            profile.tint,
-            &Tint::options(),
-            cx,
-            |view, tint, _| {
-                view.draft.tint = tint;
-            },
-        ));
-        let palettes =
-            !custom && (extended || pattern.is_some() || uses.is_some_and(|uses| uses.palette));
-        // Skrypt sam mówi, których kolorów używa. Zestaw „Własne” składa się z obu.
-        let own = palettes && profile.palette == Palette::Own;
-        let first = custom
-            || uses.map_or(
-                !matches!(mode, Rainbow | SyncMode::Image) && (!palettes || own),
-                |uses| uses.color1 || own,
-            );
-        let second = custom
-            || uses.map_or(
-                first
-                    && (mode == Game
-                        || extended
-                        || pattern.is_some_and(|e| !matches!(e, Effect::Comet | Effect::Radar))),
-                |uses| uses.color2 || own,
-            );
-        if palettes {
-            let options = Palette::ALL
-                .iter()
-                .map(|(_, name)| label(name).into())
-                .collect();
-            let current = Palette::ALL
-                .iter()
-                .find(|(p, _)| *p == profile.palette)
-                .unwrap()
-                .1;
-            card = card.child(select(
-                "rgb-palette",
-                t!("lights.colors"),
-                label(current),
-                options,
-                self,
-                cx,
-                |view, index, _| view.draft.palette = Palette::ALL[index].0,
-            ));
-        }
-        if first {
-            let name = if custom {
-                t!("hub.tint.primary")
-            } else if mode == Game {
-                t!("hub.sync.low")
-            } else {
-                t!("lights.color")
-            };
-            colors = colors.child(
-                labeled(
-                    name,
-                    color_field("color", profile.color, self, cx, |view, v, _| {
-                        view.draft.color = v
-                    }),
-                )
-                .flex_1()
-                .min_w(px(112.)),
-            );
-        }
-        if second {
-            let name = if custom {
-                t!("hub.tint.secondary")
-            } else if mode == Game {
-                t!("hub.sync.high")
-            } else {
-                t!("lights.secondary")
-            };
-            colors = colors.child(
-                labeled(
-                    name,
-                    color_field("accent", profile.accent, self, cx, |view, v, _| {
-                        view.draft.accent = v
-                    }),
-                )
-                .flex_1()
-                .min_w(px(112.)),
-            );
-        }
-        if first || second {
-            card = card.child(colors);
-        }
-        let mut slider_row = row().gap_4();
-        let mut control = |id, title, v, set: fn(&mut SyncProfile, f32)| {
-            div().flex_1().min_w_0().child(slider(
-                id,
-                title,
-                v,
-                percent(v),
-                ACCENT,
-                self,
-                cx,
-                move |view, value, _| set(&mut view.draft, value),
-            ))
-        };
-        slider_row = slider_row.child(control(
-            "brightness",
-            t!("lights.brightness"),
-            profile.brightness,
-            |p, v| p.brightness = v,
-        ));
-        if mode.animated()
-            && mode != Game
-            && (mode != SyncMode::Image || (!profile.screen && self.media.animated()))
-        {
-            slider_row = slider_row.child(control(
-                "speed",
-                t!("lights.speed"),
-                profile.speed,
-                |p, v| p.speed = v,
-            ));
-        }
-        card = card.child(slider_row);
-        let sized = matches!(
-            mode,
-            Sweep
-                | SyncMode::Ambient(_)
-                | SyncMode::Impact(_)
-                | SyncMode::Effect(
-                    Effect::Aurora
-                        | Effect::Lava
-                        | Effect::Ocean
-                        | Effect::Plasma
-                        | Effect::Wave
-                        | Effect::Stripes
-                        | Effect::Comet
-                        | Effect::Swirl
-                        | Effect::Radar
-                )
-        );
-        if sized || uses.is_some_and(|uses| uses.size) {
-            card = card.child(control("size", t!("lights.size"), profile.size, |p, v| {
-                p.size = v
-            }));
-        }
-        if !profile.route.enabled
-            && (custom
-                || uses.is_some_and(|uses| uses.axis)
-                || matches!(
-                    mode,
-                    Wave | Rainbow
-                        | Sweep
-                        | Game
-                        | SyncMode::Effect(
-                            Effect::Gradient | Effect::Wave | Effect::Stripes | Effect::Comet
-                        )
-                ))
-        {
-            let axes = [
-                (Axis::Across, t!("lights.across")),
-                (Axis::Up, t!("lights.upward")),
-                (Axis::Diagonal, t!("lights.diagonal")),
-                (Axis::Center, t!("lights.center")),
-            ];
-            card = card.child(labeled(
-                t!("lights.direction"),
-                tiles("rgb-axis", profile.axis, &axes, cx, |view, axis, _| {
-                    view.draft.axis = axis
-                }),
-            ));
-        }
-        let reversible = matches!(
-            mode,
-            Wave | Rainbow
-                | SyncMode::Image
-                | SyncMode::Ambient(_)
-                | SyncMode::Effect(
-                    Effect::Gradient
-                        | Effect::Cycle
-                        | Effect::Wave
-                        | Effect::Stripes
-                        | Effect::Comet
-                        | Effect::Swirl
-                        | Effect::Radar
-                        | Effect::Rain
-                )
-        );
-        if reversible || uses.is_some_and(|uses| uses.reverse) {
-            card = card.child(switch(
-                "reverse",
-                t!("lights.reverse"),
-                "",
-                profile.reverse,
-                cx,
-                |view, _| view.draft.reverse = !view.draft.reverse,
-            ));
-        }
-        card
+        all.push((Shelf::Own, t!("scripts.title"), own.collect()));
+        all
     }
 
-    pub(super) fn background(&self, cx: &mut Context<Self>) -> gpui::Div {
-        let p = self.draft;
-        let mut section = card(t!("hub.rgb.background")).child(tiles(
-            "rgb-base",
-            p.backdrop,
-            &Backdrop::ALL,
-            cx,
-            |view, style, _| {
-                view.draft.backdrop = style;
-            },
-        ));
-        if p.backdrop != Backdrop::Spectrum {
-            let mut colors = row().gap_3().child(
-                labeled(
-                    t!("hub.sync.base_color"),
-                    color_field("background", p.background, self, cx, |view, v, _| {
-                        view.draft.background = v
-                    }),
-                )
-                .flex_1(),
-            );
-            if p.backdrop != Backdrop::Still {
-                colors = colors.child(
-                    labeled(
-                        t!("lights.secondary"),
-                        color_field(
-                            "background-accent",
-                            p.background_accent,
-                            self,
-                            cx,
-                            |view, v, _| view.draft.background_accent = v,
-                        ),
-                    )
-                    .flex_1(),
-                );
-            }
-            section = section.child(colors);
+    fn is_favorite(&self, look: &Look) -> bool {
+        self.favorite_key(look)
+            .is_some_and(|mode| self.gallery.favorites.contains(mode))
+    }
+
+    fn favorite_key(&self, look: &Look) -> Option<SyncMode> {
+        match look {
+            Look::Built(mode) => Some(*mode),
+            Look::Script(path) => self.script_mode(path),
+            Look::Image | Look::Screen => None,
         }
-        let mut controls = row().gap_3().child(div().min_w_0().flex_1().child(slider(
-            "base-brightness",
-            t!("hub.sync.back_dim"),
-            p.background_brightness,
-            percent(p.background_brightness),
-            ACCENT,
-            self,
+    }
+
+    /// Obraz i ekran nie mają gwiazdki, bo bez źródła nie są osobnym efektem.
+    pub(super) fn star(
+        &self,
+        mode: SyncMode,
+        place: &str,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        if mode == SyncMode::Image {
+            return div().into_any_element();
+        }
+        let on = self.gallery.favorites.contains(mode);
+        let tip = if on {
+            t!("studio.unfavorite")
+        } else {
+            t!("studio.favorite")
+        };
+        toggle_icon(
+            format!("favorite-{place}-{mode:?}"),
+            if on { Icon::StarFull } else { Icon::Star },
+            tip,
+            on,
             cx,
-            |view, v, _| view.draft.background_brightness = v,
-        )));
-        if p.backdrop.animated() {
-            controls = controls.child(div().min_w_0().flex_1().child(slider(
-                "base-speed",
-                t!("hub.sync.back_speed"),
-                p.background_speed,
-                percent(p.background_speed),
-                ACCENT,
+            move |view, _| {
+                let saved = view.gallery.favorites.toggle(mode);
+                view.notice = saved.is_err().then(|| t!("hub.save_error"));
+            },
+        )
+    }
+
+    fn visible_shelves(&self) -> Vec<(Shelf, &'static str, Vec<Card>)> {
+        let query = plain(self.gallery.search.trim());
+        let mut shelves = self.shelves();
+        if !query.is_empty() {
+            for (_, _, cards) in &mut shelves {
+                cards.retain(|card| plain(&card.title).contains(&query));
+            }
+        } else {
+            match self.gallery.shelf {
+                Shelf::All => {}
+                Shelf::Favorites => {
+                    for (_, _, cards) in &mut shelves {
+                        cards.retain(|card| self.is_favorite(&card.look));
+                    }
+                }
+                chosen => shelves.retain(|(shelf, ..)| *shelf == chosen),
+            }
+        }
+        shelves.retain(|(_, _, cards)| !cards.is_empty());
+        shelves
+    }
+
+    /// Inny efekt z tego, co widać. Działa też na ulubionych i na wyszukanych.
+    fn surprise(&mut self, cx: &mut Context<Self>) {
+        let mut looks: Vec<_> = self
+            .visible_shelves()
+            .into_iter()
+            .flat_map(|(_, _, cards)| cards)
+            .map(|card| card.look)
+            .filter(|look| self.favorite_key(look).is_some() && !self.is_picked(look))
+            .collect();
+        if looks.is_empty() {
+            return;
+        }
+        let seed = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |time| time.subsec_nanos());
+        let look = looks.swap_remove(seed as usize / 100 % looks.len());
+        self.pick(&look, cx);
+    }
+
+    fn effect_card(&self, card: Card, width: f32, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let Card { title, look } = card;
+        let picture = match &look {
+            Look::Built(mode) => self.gallery.reel.effect(*mode),
+            Look::Image => emblem(Icon::Image),
+            Look::Screen => emblem(Icon::Screen),
+            Look::Script(path) => self.script_picture(path),
+        };
+        let key = self.favorite_key(&look);
+        let star = key.map(|mode| self.star(mode, "card", cx));
+        let selected = self.is_picked(&look);
+        mode_card(
+            format!("rgb-look-{look:?}"),
+            title,
+            width,
+            selected,
+            picture,
+            star,
+            cx,
+        )
+        .on_click(cx.listener(move |view, _, _, cx| {
+            view.pick(&look, cx);
+            cx.notify();
+        }))
+        .into_any_element()
+    }
+
+    pub(super) fn gallery(&self, width: f32, cx: &mut Context<Self>) -> gpui::Div {
+        let is_searching = !self.gallery.search.trim().is_empty();
+        let mut names = vec![
+            (Shelf::All, t!("studio.all")),
+            (Shelf::Favorites, t!("studio.favorites")),
+        ];
+        names.extend(
+            self.shelves()
+                .into_iter()
+                .map(|(shelf, name, _)| (shelf, name)),
+        );
+        // Pusta półka własnych efektów nadal jest potrzebna do ich dodania.
+        let chosen = if names.iter().any(|(shelf, _)| *shelf == self.gallery.shelf) {
+            self.gallery.shelf
+        } else {
+            Shelf::All
+        };
+        let tools = row()
+            .gap_2()
+            .child(icon(Icon::Search, 17., TEXT_DIM))
+            .child(div().flex_1().min_w_0().child(text_field(
+                "effect-search",
+                &self.gallery.search,
+                t!("studio.search"),
                 self,
                 cx,
-                |view, v, _| view.draft.background_speed = v,
-            )));
+                |view, text, _| view.gallery.search = text,
+            )))
+            .when(is_searching, |v| {
+                v.child(icon_button(
+                    "effect-search-clear",
+                    Icon::Close,
+                    t!("studio.clear"),
+                    true,
+                    cx,
+                    |view, _| {
+                        view.gallery.search.clear();
+                        view.field = None;
+                    },
+                ))
+            })
+            .child(button_with(
+                "effect-surprise",
+                Icon::Shuffle,
+                t!("studio.surprise"),
+                true,
+                cx,
+                Self::surprise,
+            ));
+        let chips = tiles("rgb-shelf", chosen, &names, cx, |view, shelf, _| {
+            view.gallery.shelf = shelf;
+            view.gallery.search.clear();
+            view.field = None;
+        });
+        let width = width - 14.;
+        let (_, card_width) = grid(width);
+        let shelves = self.visible_shelves();
+        let is_own = chosen == Shelf::Own && !is_searching;
+        let has_titles = is_searching || matches!(chosen, Shelf::All | Shelf::Favorites);
+        let mut list = column().gap_3().pr(px(14.)).pb_2();
+        if shelves.is_empty() && !is_own {
+            list = list.child(hint(if is_searching {
+                t!("studio.nothing_found")
+            } else {
+                t!("studio.no_favorites")
+            }));
         }
-        section.child(controls)
+        if is_own {
+            list = list.child(self.script_tools(cx));
+        }
+        for (_, name, cards) in shelves {
+            let cards: Vec<_> = cards
+                .into_iter()
+                .map(|card| self.effect_card(card, card_width, cx))
+                .collect();
+            list = list
+                .when(has_titles, |v| v.child(hint(name)))
+                .child(div().flex().flex_wrap().gap(px(GAP)).children(cards));
+        }
+        let scroll = div().id("effect-list").flex_1().min_h_0().child(list);
+        column()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .gap_3()
+            .child(tools)
+            .child(chips)
+            .child(crate::spatial::scroll("effect-list-scroll", scroll))
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::reel::sample;
     use super::*;
+    use ngine_core::config::{Rgb, Tint};
+    use ngine_core::desk::Point;
+
+    #[test]
+    fn thumbnails_move_and_tell_effects_apart() {
+        let picture = |mode, seconds| -> Vec<Rgb> {
+            let frame = sample(mode, seconds);
+            let at = |i: usize| Point {
+                x: (i % 16) as f32 * WIDTH / 15.,
+                y: (i / 16) as f32 * HEIGHT / 8.,
+            };
+            (0..144).map(|i| frame.at(at(i))).collect()
+        };
+        let mut seen = Vec::new();
+        for (mode, name) in catalogue() {
+            let frames: Vec<_> = (0..12)
+                .map(|n| picture(mode, 3. + n as f32 * 0.37))
+                .collect();
+            let is_lit = |c: &Rgb| c.0.max(c.1).max(c.2) > 40;
+            // Burza i efekty po naciśnięciu świecą tylko chwilami, więc liczy
+            // się najjaśniejsza klatka. Najmniej ma „Krzyż”: cztery iskry.
+            let lit = |frame: &Vec<Rgb>| frame.iter().filter(|c| is_lit(c)).count();
+            let best = frames.iter().map(lit).max().unwrap();
+            assert!(best >= 4, "{name}: {best}");
+            let moves = frames.windows(2).any(|pair| pair[0] != pair[1]);
+            assert_eq!(moves, mode.animated(), "{name}");
+            assert!(!seen.contains(&frames), "{name}");
+            seen.push(frames);
+        }
+    }
+
+    #[test]
+    fn search_ignores_case_and_accents() {
+        assert_eq!(plain("Tęcza ŻÓŁĆ Météores"), "tecza zolc meteores");
+    }
+
+    #[test]
+    fn cards_fill_the_width_without_overflowing() {
+        for width in [300., 402., 640., 1100., 2400.] {
+            let (columns, card) = grid(width);
+            let used = card * columns as f32 + GAP * (columns - 1) as f32;
+            assert!(used <= width && width - used < columns as f32 + 0.1);
+            assert!(card >= 144., "{width}: {card}");
+        }
+    }
+
     #[test]
     fn both_custom_palettes_override_presets_in_every_shared_mode() {
-        use ngine_core::config::Rgb;
         let origin = desk::Point { x: 32., y: 18. };
         for (mode, _) in (0..=GAME).flat_map(group) {
             for tint in [Tint::Dual, Tint::Gradient] {
@@ -734,9 +638,8 @@ mod tests {
                 seen.push(mode);
             }
         }
-        assert_eq!(seen.len(), effect_count(available(GAME)));
         #[cfg(windows)]
-        assert_eq!(seen.len(), 49);
+        assert_eq!(seen.len(), 61);
         #[cfg(target_os = "linux")]
         assert!(!seen.iter().any(|mode| mode.audio() || mode.reactive()));
     }

@@ -8,7 +8,7 @@
   "scripts.edit": "Ouvrir le fichier de l'effet",
   "scripts.remove": "Supprimer l'effet",
   "scripts.remove_confirm": "Cliquez encore pour supprimer le fichier",
-  "scripts.live": "L'aperçu se met à jour quand vous enregistrez le fichier. Cliquez sur Appliquer pour envoyer la nouvelle version aux appareils.",
+  "scripts.live": "L’effet se met à jour quand vous enregistrez le fichier.",
   "scripts.old_version": "Ce fichier contient une erreur, la version précédente de l'effet reste donc active.",
   "scripts.missing": "Impossible de charger cet effet. Choisissez-le à nouveau, une couleur unie s'affiche en attendant.",
   "scripts.import_error": "Impossible d'ajouter ce fichier. Un effet est un fichier texte UTF-8 de 16 Ko maximum.",

@@ -182,7 +182,7 @@ impl Settings {
                             ..Default::default()
                         };
                         view.draft.image_id = id;
-                        view.started = Instant::now();
+                        view.started.restart();
                         view.notice = None;
                     } else {
                         view.media = Media {
@@ -199,30 +199,11 @@ impl Settings {
     }
 
     pub(super) fn image_controls(&self, cx: &mut Context<Self>) -> gpui::Div {
-        let mut view = column()
-            .gap_2()
-            .when(ngine_platform::CAPABILITIES.screen_capture, |v| {
-                v.child(labeled(
-                    t!("hub.image.source"),
-                    tiles(
-                        "image-source",
-                        self.draft.screen,
-                        &[
-                            (false, t!("hub.image.file")),
-                            (true, t!("hub.image.screen")),
-                        ],
-                        cx,
-                        |view, screen, _| {
-                            view.draft.screen = screen;
-                            view.notice = None;
-                        },
-                    ),
-                ))
-            });
+        let view = column().gap_2();
         if self.draft.screen && ngine_platform::CAPABILITIES.screen_capture {
             return view.child(hint(t!("hub.image.privacy")));
         }
-        view = view.child(
+        view.child(
             row()
                 .gap_3()
                 .child(button_with(
@@ -240,8 +221,8 @@ impl Settings {
                 } else {
                     t!("hub.image.frames", self.media.clip.len())
                 })),
-        );
-        view.when(self.media.failed, |v| {
+        )
+        .when(self.media.failed, |v| {
             v.child(warning(t!("hub.image.error")))
         })
     }

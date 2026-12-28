@@ -10,7 +10,7 @@ is available to local processes in the same Windows session without a key. Revok
 It does not disable the legacy commands. Changes made through the legacy interface
 are user settings. For temporary control that expires automatically, use the session SDK.
 
-In NGineHub, open **Tools → AudioNGine** and turn on **Audio module**, then choose **Mixer → Slider** and assign apps to the Game and Chat channels. Run `ngine-chatmix.exe` from the hub folder on the same PC. The client connects to a running AudioNGine engine. It does not start the engine, enable audio or change the dial mode.
+In NGineHub, open **Tools → Audio** and turn on **Audio module**, then choose **Mixer → Slider** and assign apps to the Game and Chat channels. Run `ngine-chatmix.exe` from the hub folder on the same PC. The client connects to a running AudioNGine engine. It does not start the engine, enable audio or change the dial mode.
 
 ```powershell
 .\ngine-chatmix.exe get

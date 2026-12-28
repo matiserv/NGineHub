@@ -110,23 +110,16 @@ impl Settings {
         cx.notify();
     }
 
-    fn restore_profile(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn restore_profile(&mut self, cx: &mut Context<Self>) {
         self.library.target = None;
         self.library.session = self.library.session.wrapping_add(1);
         let profile = self.library.edit.active();
         self.map.reset(profile.layout.clone());
         self.draft = profile.sync;
         self.media = Default::default();
-        self.started = Instant::now();
-        self.group = gallery::group_of(self.draft.mode);
+        self.started.restart();
         self.notice = None;
-        self.open_tab(
-            if self.draft.mode == SyncMode::Solid && self.editor == Editor::Background {
-                Editor::Effects
-            } else {
-                self.editor
-            },
-        );
+        self.open_tab(self.editor);
         if self.draft.mode.audio() && self.sources.is_empty() {
             self.read_sources(cx);
         }
@@ -226,7 +219,7 @@ impl Settings {
         self.draft = self.edited_effect();
         self.profile_cache = Default::default();
         self.nav.apply_rgb();
-        self.notice = Some(t!("studio.saved"));
+        self.notice = None;
         true
     }
 
@@ -319,48 +312,18 @@ impl Settings {
         }
     }
 
-    pub(super) fn profile_bar(&self, cx: &mut Context<Self>) -> gpui::Div {
+    pub(super) fn profile_picker(&self, cx: &mut Context<Self>) -> gpui::Div {
         let lib = &self.library.edit;
-        let active = lib.active();
-        let pick = select(
+        let title = |name: &str| format!("{}: {name}", t!("studio.profile"));
+        div().w(px(220.)).flex_none().child(select(
             "studio-profile",
             "",
-            active.name.clone(),
-            lib.profiles.iter().map(|p| p.name.clone().into()).collect(),
+            title(&lib.active().name),
+            lib.profiles.iter().map(|p| title(&p.name).into()).collect(),
             self,
             cx,
             Self::choose_profile,
-        );
-        let room = lib.profiles.len() < MAX_PROFILES;
-        let mut buttons = row().gap_1();
-        for (i, (action, symbol, enabled)) in [
-            (Action::New, Icon::Plus, room),
-            (Action::Copy, Icon::Copy, room),
-            (Action::Rename, Icon::Gear, true),
-            (Action::Remove, Icon::Trash, lib.profiles.len() > 1),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            buttons = buttons.child(icon_button(
-                format!("profile-action-{i}"),
-                symbol,
-                action.title(),
-                enabled,
-                cx,
-                move |view, _| view.begin_action(action),
-            ));
-        }
-        let mut bar = row()
-            .gap_3()
-            .flex_wrap()
-            .child(card_title(t!("studio.profile")))
-            .child(div().w(px(200.)).child(pick))
-            .child(buttons);
-        if !active.groups.is_empty() {
-            bar = bar.child(self.effect_picker(cx));
-        }
-        bar
+        ))
     }
 
     fn action_panel(&self, action: Action, cx: &mut Context<Self>) -> gpui::Div {
@@ -418,30 +381,35 @@ impl Settings {
         if let Some(action) = ws.action {
             left = left.child(self.action_panel(action, cx));
         } else {
+            let room = lib.profiles.len() < MAX_PROFILES;
+            let mut buttons = row().gap_2().flex_wrap();
+            for (i, (action, symbol, name, enabled)) in [
+                (Action::New, Icon::Plus, t!("studio.new_profile"), room),
+                (Action::Copy, Icon::Copy, t!("studio.duplicate"), room),
+                (Action::Rename, Icon::Text, t!("studio.rename"), true),
+                (
+                    Action::Remove,
+                    Icon::Trash,
+                    t!("studio.remove"),
+                    lib.profiles.len() > 1,
+                ),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                buttons = buttons.child(button_with(
+                    format!("profile-action-{i}"),
+                    symbol,
+                    name,
+                    enabled,
+                    cx,
+                    move |view, _| view.begin_action(action),
+                ));
+            }
             left = left.child(
                 card(t!("studio.profiles"))
                     .child(hint(t!("studio.profile_hint")))
-                    .child(
-                        row()
-                            .gap_2()
-                            .flex_wrap()
-                            .child(button_with(
-                                "create-profile",
-                                Icon::Plus,
-                                t!("studio.new_profile"),
-                                lib.profiles.len() < MAX_PROFILES,
-                                cx,
-                                |view, _| view.begin_action(Action::New),
-                            ))
-                            .child(button_with(
-                                "copy-profile",
-                                Icon::Copy,
-                                t!("studio.duplicate"),
-                                lib.profiles.len() < MAX_PROFILES,
-                                cx,
-                                |view, _| view.begin_action(Action::Copy),
-                            )),
-                    ),
+                    .child(buttons),
             );
         }
         let mut panel = card(t!("studio.groups"))
@@ -554,12 +522,13 @@ impl Settings {
         .child(row().flex_wrap().gap_2().children(links))
         .child(hint(t!("studio.shared")));
         let layout = &self.map.layout;
-        for slot in Part::ALL.into_iter().flat_map(|part| layout.slots(part)) {
+        let models = studio::figures::Models::connected(cx);
+        for slot in models.slots(layout) {
             let active = group.contains(layout, slot);
             let note = self.member_effect_note(active, slot);
             panel = panel.child(switch(
                 format!("member-{slot:?}"),
-                layout.label(slot).to_owned(),
+                models.name(layout, slot),
                 note,
                 active,
                 cx,

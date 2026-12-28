@@ -1,7 +1,7 @@
 # SteelNGine
 
 The NGineHub integration for SteelSeries headsets, mice, keyboards, mouse pads, microphones, and speakers.
-On Windows, open **Tools → AudioNGine** in NGineHub or launch **AudioNGine** with `audiongine.exe` and turn on **Audio module**. The mixer, microphone processing, EQ, audio profiles and shortcuts run in `audiongine-engine.exe`. New installations start with audio off. The first launch imports audio settings from `steelngine.json` into `audiongine.json` beside the executable. The hub resumes audio only if you left it enabled. The physical ChatMix dial uses SteelNGine for compatible SteelSeries hardware. The software slider works independently.
+On Windows, open **Tools → Audio** in NGineHub or launch `audiongine.exe` and turn on **Audio module**. The mixer, microphone processing, EQ, audio profiles and shortcuts run in `audiongine-engine.exe`. New installations start with audio off. The first launch imports audio settings from `steelngine.json` into `audiongine.json` beside the executable. The hub resumes audio only if you left it enabled. The physical ChatMix dial uses SteelNGine for compatible SteelSeries hardware. The software slider works independently.
 
 - `steelngine.exe` opens the SteelSeries hardware panel.
 - `steelngine-engine.exe` manages HID devices, lighting, OLED displays, hardware keys and macros.
@@ -12,7 +12,7 @@ On Windows, open **Tools → AudioNGine** in NGineHub or launch **AudioNGine** w
 1. Close SteelSeries GG and disable its automatic startup. Both apps control the same devices.
 2. Select your headset as the output in Discord. Sonar outputs disappear when GG closes.
 3. Enable **Audio module** in the **Mixer** tab. Assign each app to Game or Chat, set its volume and try the headset dial.
-4. In **AudioNGine → Equalizer**, enable **Separate EQs without added latency** on a compatible output for separate Game and Chat curves.
+4. In **Tools → Audio → Equalizer**, enable **Separate EQs without added latency** on a compatible output for separate Game and Chat curves.
 5. On the **Microphone** tab, enable processing on the mic so other apps receive clean audio from your usual input. Disable Krisp in Discord. You can also use a virtual cable as described below.
 
 ## Audio Paths and Latency

@@ -1,6 +1,6 @@
 {
   "corsair.link.hub": "Najpierw odczytaj moduły na karcie LINK. Tryb programu może zmienić działanie chłodzenia. Zamknij inne regulatory obrotów.",
-  "corsair.link.lcd": "Włączony układ ScreenNGine ma pierwszeństwo przed treścią LINK. W pozostałych przypadkach wybierz efekt RGB dla LCD i treść na karcie LINK. Efekt urządzenia przywraca ekran pompy.",
+  "corsair.link.lcd": "Układ zastosowany na stronie Ekrany ma pierwszeństwo przed treścią LINK. W pozostałych przypadkach wybierz efekt RGB dla LCD i treść na karcie LINK. Efekt urządzenia przywraca ekran pompy.",
   "corsair.link.probe": "Odczytaj układ",
   "corsair.link.probing": "Odczytywanie…",
   "corsair.link.probe_hint": "Odczyt włączy tryb programu i zezwoli na RGB tej sztuki do rozłączenia lub zamknięcia NGineHub. Może to wpłynąć na pracę pompy i wentylatorów. Zamknij inne regulatory obrotów.",

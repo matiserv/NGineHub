@@ -13,18 +13,18 @@ the editor cannot tell which one the old settings belonged to.
 
 Review the page thumbnails, the active page and any skipped items.
 Import leaves the original settings intact and starts with output and
-app sharing off. Select **Use ScreenNGine** and **Apply** to send the
-active page. Switching off **Use ScreenNGine** and applying again returns
+app sharing off. Select **Apply** to send the
+active page. **Display settings → Return the display to the device** returns
 control to the previous pages or the device, depending on its settings.
 
 ## Allow local apps
 
 To use the [OLED SDK](../sdk/oled/README.md), choose the physical display,
-turn on **Use ScreenNGine**, open **Display settings**, enable
+open **Display settings**, enable
 **App content (OLED SDK)** and select **Apply**. This allows local apps to
 show temporary text and images. Older approvals identified only a keyboard
-or station role. Approve each display again after migration. Disabling
-ScreenNGine and applying revokes this permission for that display.
+or station role. Approve each display again after migration. Returning
+the display to the device revokes this permission for that display.
 The [session SDK](../sdk/hub-api/README.md) has its own permissions.
 
 The OLED SDK exposes only the primary keyboard and primary station selected
@@ -83,7 +83,7 @@ display and retains a renderer for animation. Static layouts are checked
 at up to 10 FPS. Animated content and the OLED SDK can refresh at up to
 25 FPS on a primary display, subject to transport limits. The engine checks the frame dimensions,
 converts RGB to monochrome, then uses the existing packet packing, rate and
-duplicate-frame controls. The primary display keeps its HID handle. Disabling ScreenNGine
+duplicate-frame controls. The primary display keeps its HID handle. Returning the display
 returns to the former pages or to the device's release path. Removing the
 device drops the renderer and its media state.
 

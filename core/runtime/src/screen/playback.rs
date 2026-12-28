@@ -52,6 +52,7 @@ pub fn needs<'a>(screens: impl IntoIterator<Item = &'a Display>) -> Demand {
         for page in &display.pages {
             needs.music |= page.uses(|item| item.kind.needs_music());
             needs.stats |= page.uses(|item| item.kind.needs_stats());
+            needs.gpu |= page.uses(|item| item.kind.needs_gpu());
             needs.sound |= page.uses(Item::needs_sound);
             needs.keys |= page.uses(Item::needs_keys);
         }

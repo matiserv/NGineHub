@@ -3,14 +3,7 @@
 use super::*;
 use desk::script::{Library, MAX_KNOBS, Program, Script, Uses};
 use gpui::PathPromptOptions;
-use ngine_core::config::Rgb;
-use ngine_core::layout::{HEIGHT, WIDTH};
-use std::cell::RefCell;
-use std::path::PathBuf;
-
-const COLUMNS: usize = 28;
-const ROWS: usize = 9;
-type Picture = [[u32; COLUMNS]; ROWS];
+use std::path::{Path, PathBuf};
 
 /// Efekt wybrany do edycji. Zostaje, gdy w pliku pojawi się błąd.
 struct Chosen {
@@ -45,13 +38,6 @@ pub(super) struct Scripts {
     removing: bool,
     importing: bool,
     failure: Option<&'static str>,
-    pictures: RefCell<Pictures>,
-}
-
-#[derive(Default)]
-struct Pictures {
-    ready: Vec<(Script, Picture)>,
-    next: usize,
 }
 
 impl Scripts {
@@ -97,59 +83,6 @@ fn keep_knobs(old: &Program, new: &Program, values: [f32; MAX_KNOBS]) -> [f32; M
     } else {
         new.defaults()
     }
-}
-
-fn picture(program: &Program, seconds: f32) -> Picture {
-    let profile = SyncProfile {
-        mode: SyncMode::Script(program.script()),
-        knobs: program.defaults(),
-        brightness: 1.,
-        accent: Rgb(80, 148, 255),
-        ..Default::default()
-    };
-    let press = desk::Impulse {
-        origin: desk::Point {
-            x: WIDTH * 0.4,
-            y: HEIGHT * 0.5,
-        },
-        age: seconds % 2.4,
-    };
-    let millis = (seconds * 1000.) as u64;
-    let frame = SyncFrame::from_impulses(profile, Layout::default(), vec![press], millis)
-        .with_script(Some(program));
-    std::array::from_fn(|y| {
-        std::array::from_fn(|x| {
-            hex(frame.at(desk::Point {
-                x: (x as f32 + 0.5) * WIDTH / COLUMNS as f32,
-                y: (y as f32 + 0.5) * HEIGHT / ROWS as f32,
-            }))
-        })
-    })
-}
-
-fn draw(picture: Picture) -> gpui::Div {
-    let dots = gpui::canvas(
-        |_, _, _| (),
-        move |bounds, _, window, _| {
-            let width = bounds.size.width / COLUMNS as f32;
-            let height = bounds.size.height / ROWS as f32;
-            for (y, row) in picture.iter().enumerate() {
-                for (x, color) in row.iter().enumerate() {
-                    let at = gpui::point(
-                        bounds.left() + width * x as f32,
-                        bounds.top() + height * y as f32,
-                    );
-                    let size = gpui::size(width - px(1.), height - px(1.));
-                    window.paint_quad(gpui::fill(gpui::Bounds::new(at, size), rgb(*color)));
-                }
-            }
-        },
-    );
-    div()
-        .h(px(ROWS as f32 * 5.))
-        .rounded_sm()
-        .overflow_hidden()
-        .child(dots.size_full())
 }
 
 impl Settings {
@@ -206,13 +139,15 @@ impl Settings {
             .and_then(|entry| Chosen::new(Some(entry.path.clone()), entry.source.clone()));
         if let Some(updated) = updated {
             self.draft.knobs = keep_knobs(&chosen.program, &updated.program, self.draft.knobs);
-            self.draft.mode = SyncMode::Script(updated.script);
+            let next = SyncMode::Script(updated.script);
+            self.draft.mode = next;
             scripts.chosen = Some(updated);
+            self.gallery.favorites.follow(mode, next);
         }
     }
 
     /// Kafelek z błędem pokazuje tylko opis, zastosowany efekt się nie zmienia.
-    fn pick_script(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+    pub(super) fn pick_script(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         let scripts = &mut self.scripts;
         scripts.removing = false;
         scripts.failure = None;
@@ -275,111 +210,81 @@ impl Settings {
         }
     }
 
-    /// Każdy kafelek ma ruchomy podgląd. W jednej klatce odświeżamy najwyżej
-    /// dwa, dzięki czemu długa lista nie spowalnia okna.
-    fn draw_pictures(&self) {
-        let seconds = studio::preview_seconds(self.started.elapsed()) + 2.;
-        let programs: Vec<_> = self
-            .scripts
-            .library
-            .entries
-            .iter()
-            .filter_map(|entry| entry.program.as_ref().ok())
-            .collect();
-        let mut pictures = self.scripts.pictures.borrow_mut();
-        pictures
-            .ready
-            .retain(|(script, _)| programs.iter().any(|p| p.script() == *script));
-        for program in &programs {
-            let script = program.script();
-            if !pictures.ready.iter().any(|(known, _)| *known == script) {
-                pictures.ready.push((script, picture(program, seconds)));
-            }
-        }
-        for _ in 0..programs.len().min(2) {
-            let program = programs[pictures.next % programs.len()];
-            pictures.next = (pictures.next + 1) % programs.len();
-            let script = program.script();
-            if let Some(slot) = pictures.ready.iter_mut().find(|(id, _)| *id == script) {
-                slot.1 = picture(program, seconds);
-            }
+    pub(super) fn script_titles(&self) -> impl Iterator<Item = (PathBuf, String)> + '_ {
+        let entries = self.scripts.library.entries.iter();
+        entries.map(|entry| (entry.path.clone(), entry.title()))
+    }
+
+    pub(super) fn is_script(&self, path: &Path) -> bool {
+        matches!(self.draft.mode, SyncMode::Script(_))
+            && self.scripts.picked.as_deref() == Some(path)
+    }
+
+    /// Skrypt z błędem nie ma jeszcze efektu, który dałoby się zapamiętać.
+    pub(super) fn script_mode(&self, path: &Path) -> Option<SyncMode> {
+        let mut entries = self.scripts.library.entries.iter();
+        let program = entries.find(|entry| entry.path == path)?.program.as_ref();
+        Some(SyncMode::Script(program.ok()?.script()))
+    }
+
+    pub(super) fn script_picture(&self, path: &Path) -> gpui::Div {
+        let mut entries = self.scripts.library.entries.iter();
+        match entries.find(|entry| entry.path == path).map(|e| &e.program) {
+            Some(Ok(program)) => self.gallery.reel.script(program),
+            Some(Err(error)) => warning(error.to_string()).text_xs().line_clamp(4),
+            None => div(),
         }
     }
 
-    pub(super) fn script_gallery(&self, columns: usize, cx: &mut Context<Self>) -> gpui::Div {
-        self.draw_pictures();
+    /// Dodawanie plików i opis zaznaczonego, nad kafelkami własnych efektów.
+    pub(super) fn script_tools(&self, cx: &mut Context<Self>) -> gpui::Div {
         let scripts = &self.scripts;
         let entries = &scripts.library.entries;
-        let mut view = column().gap_3().child(hint(if entries.is_empty() {
-            t!("scripts.empty")
-        } else {
-            t!("scripts.intro")
-        }));
-        let pictures = scripts.pictures.borrow();
-        let mut gallery = column().gap_2();
-        for (n, line) in entries.chunks(columns).enumerate() {
-            let mut items = row().gap_2().items_stretch();
-            for (j, entry) in line.iter().enumerate() {
-                let sample = match &entry.program {
-                    Ok(program) => {
-                        let script = program.script();
-                        let ready = pictures.ready.iter().find(|(id, _)| *id == script);
-                        draw(ready.map_or([[TRACK; COLUMNS]; ROWS], |(_, picture)| *picture))
-                    }
-                    Err(error) => warning(error.to_string()).text_xs().line_clamp(3),
-                };
-                let path = entry.path.clone();
-                items = items.child(gallery::mode_tile(
-                    format!("rgb-script-{}", n * columns + j),
-                    entry.title(),
-                    scripts.picked.as_ref() == Some(&entry.path),
-                    sample,
-                    cx,
-                    move |view, cx| view.pick_script(path.clone(), cx),
-                ));
-            }
-            for _ in line.len()..columns {
-                items = items.child(gallery::empty_tile());
-            }
-            gallery = gallery.child(items);
-        }
-        view = view.child(gallery).child(
-            row()
-                .gap_2()
-                .flex_wrap()
-                .child(button_with(
-                    "script-import",
-                    Icon::Plus,
-                    t!("scripts.import"),
-                    !scripts.importing,
-                    cx,
-                    Self::import_script,
-                ))
-                .when(!scripts.library.has_examples(), |v| {
-                    v.child(button_with(
-                        "script-examples",
-                        Icon::Download,
-                        t!("scripts.examples"),
+        let mut view = panel_box()
+            .p_4()
+            .gap_3()
+            .child(hint(if entries.is_empty() {
+                t!("scripts.empty")
+            } else {
+                t!("scripts.intro")
+            }))
+            .child(
+                row()
+                    .gap_2()
+                    .flex_wrap()
+                    .child(button_with(
+                        "script-import",
+                        Icon::Plus,
+                        t!("scripts.import"),
+                        !scripts.importing,
+                        cx,
+                        Self::import_script,
+                    ))
+                    .when(!scripts.library.has_examples(), |v| {
+                        v.child(button_with(
+                            "script-examples",
+                            Icon::Download,
+                            t!("scripts.examples"),
+                            true,
+                            cx,
+                            |view, _| {
+                                let added = view.scripts.library.add_examples();
+                                view.scripts.failure = added.is_err().then(|| t!("hub.save_error"));
+                            },
+                        ))
+                    })
+                    .child(button_with(
+                        "script-folder",
+                        Icon::Folder,
+                        t!("scripts.folder"),
                         true,
                         cx,
-                        |view, _| {
-                            let added = view.scripts.library.add_examples();
-                            view.scripts.failure = added.is_err().then(|| t!("hub.save_error"));
+                        |view, cx| match Library::folder() {
+                            Ok(folder) => cx.open_with_system(&folder),
+                            Err(_) => view.scripts.failure = Some(t!("hub.save_error")),
                         },
-                    ))
-                })
-                .child(button_with(
-                    "script-folder",
-                    Icon::Folder,
-                    t!("scripts.folder"),
-                    true,
-                    cx,
-                    |view, cx| match Library::folder() {
-                        Ok(folder) => cx.open_with_system(&folder),
-                        Err(_) => view.scripts.failure = Some(t!("hub.save_error")),
-                    },
-                )),
-        );
+                    )),
+            );
         let picked = entries
             .iter()
             .find(|entry| scripts.picked.as_ref() == Some(&entry.path));
@@ -469,6 +374,7 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ngine_core::layout::{HEIGHT, WIDTH};
 
     #[test]
     fn a_saved_file_keeps_sliders_until_their_list_changes() {
@@ -485,8 +391,16 @@ mod tests {
     fn example_thumbnails_are_bright_enough_to_tell_apart() {
         let mut seen = Vec::new();
         for (name, source) in desk::script::EXAMPLES {
-            let picture = picture(&Program::parse(source).unwrap(), 2.5);
-            let lit = picture.iter().flatten().filter(|c| **c & 0xc0_c0c0 != 0);
+            let frame = super::super::reel::script(&Program::parse(source).unwrap(), 2.5, 192);
+            let picture: Vec<_> = (0..448)
+                .map(|i| {
+                    frame.at(desk::Point {
+                        x: (i % 28) as f32 * WIDTH / 27.,
+                        y: (i / 28) as f32 * HEIGHT / 15.,
+                    })
+                })
+                .collect();
+            let lit = picture.iter().filter(|c| c.0.max(c.1).max(c.2) >= 64);
             assert!(lit.count() > 10, "{name}");
             assert!(!seen.contains(&picture), "{name}");
             seen.push(picture);

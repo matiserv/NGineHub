@@ -10,6 +10,7 @@ use crate::layout::{Element, HEIGHT, WIDTH};
 use crate::lights::{Board, Spot};
 use crate::moment::{Moment, Spark};
 use crate::noise::rnd;
+use crate::tempo::{self, span};
 
 /// Strefy Rival 5, do których odwołują się gry: kółko, cztery pary punktów
 /// na paskach i logo, od przodu myszy do tyłu.
@@ -242,7 +243,7 @@ pub(crate) struct Brush<'a> {
     light: Lighting,
     now: Sample<'a>,
     field: Field,
-    pace: f32,
+    speed: f32,
     phase: f32,
     flow: f32,
     dense: f32,
@@ -257,15 +258,17 @@ pub(crate) struct Brush<'a> {
 
 impl<'a> Brush<'a> {
     fn new(light: Lighting, now: Sample<'a>, field: Field) -> Self {
-        let pace = light.speed.clamp(0.0, 1.0);
-        let speed = 0.05 + pace * 0.6;
-        let phase = now.time * if light.reverse { -speed } else { speed };
+        let speed = light.speed;
+        let turns = tempo::turns(speed);
+        let phase = now.time * if light.reverse { -turns } else { turns };
         // Upływ czasu w efektach bez kierunku.
-        let flow = now.time * (0.3 + pace * 2.5);
+        let flow = now.time * 1.3 * tempo::factor(speed);
         let beat = match light.effect {
             Effect::Breathe => 0.5 - 0.5 * (phase * TAU).cos(),
             Effect::Heartbeat => {
-                let turn = (now.time * (0.6 + pace * 0.8)).fract();
+                // Dwa błyski na uderzenie, więc szybciej byłoby groźnie dla
+                // osób z padaczką.
+                let turn = (now.time * span(speed, 0.25, 0.92, 1.4)).fract();
                 let bump = |at: f32, wide: f32| (-((turn - at) / wide).powi(2)).exp();
                 bump(0.12, 0.05) + 0.7 * bump(0.34, 0.07)
             }
@@ -286,7 +289,7 @@ impl<'a> Brush<'a> {
         Self {
             now,
             field,
-            pace,
+            speed,
             phase,
             flow,
             // Większy wzór to mniej powtórzeń.
@@ -322,7 +325,7 @@ fn color(brush: &Brush, at: &Place, background: Rgb, heat: f32, volume: f32) -> 
         ref light,
         now,
         ref field,
-        pace,
+        speed,
         phase,
         flow,
         dense,
@@ -448,7 +451,7 @@ fn color(brush: &Brush, at: &Place, background: Rgb, heat: f32, volume: f32) -> 
         }
         Effect::Fire => {
             // Trzy fale o niewspółmiernych okresach wyglądają jak przypadek.
-            let t = now.time * (1.0 + pace * 5.0);
+            let t = now.time * span(speed, 0.6, 3.0, 9.0);
             let flicker = (x * 23.0 + t * 1.7).sin()
                 + (x * 11.0 - t * 2.3).sin()
                 + (x * 41.0 + t * 3.1).sin();
@@ -456,7 +459,7 @@ fn color(brush: &Brush, at: &Place, background: Rgb, heat: f32, volume: f32) -> 
             fade(shade(inks, (warmth - 0.55) * 1.6), warmth)
         }
         Effect::Stars => {
-            let run = now.time * (0.25 + pace) + rnd(at.seed, 1) * 9.0;
+            let run = now.time * span(speed, 0.1, 0.65, 3.0) + rnd(at.seed, 1) * 9.0;
             let (turn, part) = (run.floor() as u32, run.fract());
             let lit = rnd(at.seed, turn.wrapping_add(11)) < 0.35;
             let glow = if lit { (part * PI).sin().powi(2) } else { 0.0 };
@@ -466,8 +469,8 @@ fn color(brush: &Brush, at: &Place, background: Rgb, heat: f32, volume: f32) -> 
             let column = if field.flat { 0 } else { at.u.floor() as u32 };
             let down = if field.flat { x } else { 1.0 - y };
             let fall = if light.reverse { 1.0 - down } else { down };
-            let run =
-                now.time * (0.3 + pace * 1.4) * (0.7 + 0.6 * rnd(column, 1)) + rnd(column, 2) * 9.0;
+            let fast = span(speed, 0.2, 0.86, 2.6) * (0.7 + 0.6 * rnd(column, 1));
+            let run = now.time * fast + rnd(column, 2) * 9.0;
             let behind = run.fract() * 2.0 - fall;
             let falls = rnd(column, (run.floor() as u32).wrapping_add(40)) > 0.2;
             match behind {
@@ -479,7 +482,7 @@ fn color(brush: &Brush, at: &Place, background: Rgb, heat: f32, volume: f32) -> 
         Effect::Storm => {
             // Najwyżej jeden piorun na sekundę: szybsze błyski bywają groźne
             // dla osób z padaczką.
-            let run = now.time * (0.3 + pace * 0.6);
+            let run = now.time * span(speed, 0.1, 0.54, 0.9);
             let (turn, part) = (run.floor() as u32, run.fract());
             let strikes = rnd(turn, 3) < 0.6;
             let glow = (-part * 11.0).exp();
@@ -500,14 +503,16 @@ fn color(brush: &Brush, at: &Place, background: Rgb, heat: f32, volume: f32) -> 
             _ => paint(inks, along).scale(0.08 + 0.92 * heat),
         },
         Effect::Ripple => {
+            let front = span(speed, 2.5, 9.6, 30.0);
             let (glow, seed) = brightest(now.sparks(field.flat), |spark| {
                 let far = far(at.u - spark.x, at.v - spark.y);
-                let ring = 1.0 - (far - spark.age * (4.0 + pace * 14.0)).abs() * 0.75 * dense;
+                let ring = 1.0 - (far - spark.age * front).abs() * 0.75 * dense;
                 ring.max(0.0) * (1.0 - spark.age / 1.6)
             });
             flash(inks, background, glow, seed, 1.0)
         }
         Effect::Cross => {
+            let front = span(speed, 5.0, 20.0, 70.0);
             let (glow, seed) = brightest(now.sparks(field.flat), |spark| {
                 let (dx, dy) = ((at.u - spark.x).abs(), (at.v - spark.y).abs());
                 let far = if dy < 0.5 {
@@ -517,7 +522,7 @@ fn color(brush: &Brush, at: &Place, background: Rgb, heat: f32, volume: f32) -> 
                 } else {
                     return 0.0;
                 };
-                let reached = far <= spark.age * (8.0 + pace * 30.0);
+                let reached = far <= spark.age * front;
                 if reached {
                     1.0 - spark.age * 1.3 - far * 0.04
                 } else {
@@ -559,17 +564,20 @@ fn color(brush: &Brush, at: &Place, background: Rgb, heat: f32, volume: f32) -> 
                 (volume - far) * 6.0 + 0.3 * (volume * 10.).min(1.),
             )
         }
-        Effect::Pulse => glow(single(inks, now.time * 0.05), now.local?.bass(), 0.12),
+        Effect::Pulse => {
+            let drift = now.time * 0.05 * tempo::factor(speed);
+            glow(single(inks, drift), now.local?.bass(), 0.12)
+        }
         Effect::Beats => {
+            let front = span(speed, 2.5, 10.6, 34.0);
             let (glow, seed) = brightest(now.local?.beats.iter().copied(), |beat| {
-                let ring =
-                    1.0 - (at.distance(field) - beat.age * (5.0 + pace * 14.0)).abs() * 0.5 * dense;
+                let ring = 1.0 - (at.distance(field) - beat.age * front).abs() * 0.5 * dense;
                 ring.max(0.0) * (1.0 - beat.age / 1.5)
             });
             flash(inks, background, glow, seed, 0.12)
         }
         Effect::Sparks => {
-            let run = now.time * 2.2 + rnd(at.seed, 1) * 9.0;
+            let run = now.time * span(speed, 0.8, 2.2, 4.0) + rnd(at.seed, 1) * 9.0;
             let (turn, part) = (run.floor() as u32, run.fract());
             let lit = rnd(at.seed, turn.wrapping_add(11)) < volume * 0.9;
             let glow = if lit { 1.0 - part } else { 0.0 };
@@ -823,7 +831,7 @@ pub(crate) fn zones_into(
         return false;
     }
     if lighting.effect == Effect::Desk {
-        let phase = now.time * (0.05 + lighting.speed * 0.6);
+        let phase = now.time * tempo::turns(lighting.speed);
         let ripple = |spot| {
             let point = now.layout.strip(element, spot);
             let tinted = lighting.tinted(spot, phase);

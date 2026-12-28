@@ -16,15 +16,17 @@
   "layout.open": "2D layout",
   "layout.title": "Desk layout",
   "layout.items": "Devices",
-  "layout.drag": "Move with the mouse or arrow keys. Drag a corner to keep proportions. Hold Shift to resize freely.",
+  "layout.empty": "No devices with lighting were found. Connect one or refresh the list at the top of the window.",
+  "layout.drag": "Move with the mouse or arrow keys, drag a corner to scale. Shift stretches a keyboard, monitor or strip.",
   "layout.hide": "Hide on map",
   "layout.add": "Show on map",
   "layout.default": "Reset layout",
+  "layout.real_size": "Real size",
   "layout.cancel": "Cancel",
-  "layout.undo": "Undo",
+  "layout.undo": "Undo (Ctrl+Z)",
   "layout.dirty": "Unsaved changes",
   "layout.discard": "Discard changes",
   "layout.width": "Width",
   "layout.height": "Height",
-  "layout.none": "Select a device from the list."
+  "layout.none": "Choose a device from the list."
 }

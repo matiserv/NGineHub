@@ -1,6 +1,6 @@
 {
   "oled.sdk": "App-Inhalte (OLED SDK)",
-  "oled.sdk_hint": "Lokale Apps dürfen vorübergehend Inhalte auf diesem Display anzeigen. ScreenNGine muss aktiv sein. Das SDK unterstützt eine primäre Tastatur und eine Station.",
+  "oled.sdk_hint": "Lokale Apps dürfen vorübergehend Inhalte auf diesem Display anzeigen. Das SDK unterstützt eine primäre Tastatur und eine Station.",
   "oled.transition.cut": "Sofort",
   "oled.transition.slide": "Schieben",
   "oled.transition.rise": "Von unten",
@@ -137,6 +137,9 @@
   "oled.item.value": "Zahl",
   "oled.item.bar": "Balken",
   "oled.item.ring": "Ring",
+  "oled.item.gauge": "Anzeige",
+  "oled.item.column": "Säule",
+  "oled.item.cells": "Segmente",
   "oled.item.graph": "Diagramm",
   "oled.item.battery": "Akku",
   "oled.item.spectrum": "Audiospektrum",

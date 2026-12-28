@@ -54,6 +54,7 @@ pub mod spectrum;
 #[cfg(any(windows, target_os = "linux"))]
 pub mod startup;
 pub mod telemetry;
+pub mod tempo;
 pub mod trace;
 #[cfg(any(windows, target_os = "linux"))]
 pub mod usb_capture;

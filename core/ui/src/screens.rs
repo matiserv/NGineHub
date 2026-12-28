@@ -50,32 +50,6 @@ impl Drop for Running {
     }
 }
 
-fn options(display: Display) -> Vec<Kind> {
-    use Kind::*;
-    let mut list = vec![
-        Clock, Analog, Binary, Date, Text, Media, Track, Artist, TrackBar, TrackTime, CpuGraph,
-    ];
-    list.extend(Metric::ALL.map(Metric::kind));
-    use ngine_core::oled::Source as Sensor;
-    use screen::Instrument as Part;
-    list.extend([
-        Instrument(Part::Bar(Sensor::Memory)),
-        Instrument(Part::Ring(Sensor::Cpu)),
-        Instrument(Part::Graph(Sensor::Gpu)),
-        Instrument(Part::Battery),
-        Instrument(Part::Frame),
-        Instrument(Part::Line),
-    ]);
-    if !display.mono {
-        list.extend([Gradient, Aurora, Rgb]);
-    }
-    list.extend(
-        ngine_core::oled::Scene::ALL
-            .into_iter()
-            .map(|(scene, _)| Motion(scene)),
-    );
-    list
-}
 fn label(k: Kind) -> &'static str {
     match k {
         Kind::Instrument(part) => part.label(),
@@ -95,7 +69,14 @@ fn label(k: Kind) -> &'static str {
         ),
         Kind::Text => t!("screenui.text"),
         Kind::Clock => t!("screenui.clock"),
+        Kind::ShortClock => t!("screenui.short_clock"),
+        Kind::StackedClock => t!("screenui.stacked_clock"),
         Kind::Date => t!("screenui.date"),
+        Kind::LongDate => t!("screenui.long_date"),
+        Kind::Weekday => t!("screenui.weekday"),
+        Kind::Calendar => t!("screenui.calendar"),
+        Kind::Moon => t!("screenui.moon"),
+        Kind::Uptime => t!("screenui.uptime"),
         Kind::Media => t!("screenui.media"),
         Kind::Track => t!("screenui.music"),
         Kind::Rgb => t!("screenui.sync"),
@@ -105,40 +86,13 @@ fn label(k: Kind) -> &'static str {
     }
 }
 type Target = (String, String, Display);
-fn targets() -> Vec<Target> {
-    let mut list = screen::displays();
-    if list.is_empty() {
-        for (width, height, round, mono) in [
-            (480, 480, true, false),
-            (160, 43, false, true),
-            (320, 240, false, false),
-            (128, 40, false, true),
-        ] {
-            list.push((
-                format!("demo/{width}"),
-                t!("screenui.preview").into(),
-                Display {
-                    width,
-                    height,
-                    round,
-                    mono,
-                },
-            ));
-        }
-    }
-    list
-}
-fn caption(target: &Target) -> String {
-    let (id, name, d) = target;
-    let suffix = if id.starts_with("demo/") {
-        format!(" · {} × {}", d.width, d.height)
-    } else {
-        format!(" · {:06x}", ngine_core::chatmix::route_key(id) & 0xffffff)
-    };
-    format!("{name}{suffix}")
+fn caption((id, name, _): &Target) -> String {
+    let route = ngine_core::chatmix::route_key(id) & 0xffffff;
+    format!("{name} · {route:06x}")
 }
 
 mod canvas;
+mod gallery;
 use crate::DeviceKind;
 
 /// Optional read-only import of layouts created before ScreenNGine.
@@ -239,6 +193,17 @@ enum Mode {
     Settings,
 }
 
+const NO_TARGET: Target = (
+    String::new(),
+    String::new(),
+    Display {
+        width: 128,
+        height: 64,
+        round: false,
+        mono: true,
+    },
+);
+
 struct Preview {
     readings: Vec<Option<String>>,
     dots: Option<Arc<screen::Frame>>,
@@ -246,7 +211,6 @@ struct Preview {
     image: Arc<RenderImage>,
     failed: bool,
     thumbnails: Vec<Arc<RenderImage>>,
-    samples: Vec<(Kind, Arc<RenderImage>)>,
 }
 
 #[derive(Default)]
@@ -271,13 +235,15 @@ struct Studio {
     draft: Layout,
     before: Layout,
     selected: usize,
-    new_kind: Kind,
     notice: Option<&'static str>,
     request: mpsc::SyncSender<(u64, Layout, Display, bool)>,
     frames: mpsc::Receiver<Preview>,
     image: Option<Preview>,
     thumbnails: Vec<Arc<RenderImage>>,
-    samples: Vec<(Kind, Arc<RenderImage>)>,
+    gallery: gallery::Gallery,
+    /// GPUI keeps every painted picture in graphics memory until it is
+    /// dropped. A replaced one waits here for the frame without it.
+    retired: Vec<Arc<RenderImage>>,
     revision: u64,
     tick: bool,
     lease_checked: Option<std::time::Instant>,
@@ -303,9 +269,11 @@ impl std::ops::DerefMut for Studio {
     }
 }
 
-fn image(frame: screen::Frame) -> Arc<RenderImage> {
-    let pixels = image::RgbaImage::from_fn(frame.width, frame.height, |x, y| {
-        let i = 3 * ((y * frame.width + x) as usize);
+/// Every pixel becomes a square of `zoom` × `zoom` pixels.
+fn image(frame: screen::Frame, zoom: u32) -> Arc<RenderImage> {
+    let (width, height) = (frame.width * zoom, frame.height * zoom);
+    let pixels = image::RgbaImage::from_fn(width, height, |x, y| {
+        let i = 3 * ((y / zoom * frame.width + x / zoom) as usize);
         image::Rgba([frame.rgb[i + 2], frame.rgb[i + 1], frame.rgb[i], 255])
     });
     Arc::new(RenderImage::new(vec![image::Frame::new(pixels)]))
@@ -326,7 +294,7 @@ pub(crate) fn dirty(view: &AnyView, cx: &App) -> bool {
     cx.try_global::<Drafts>().is_some_and(|d| !d.0.is_empty())
         || view.clone().downcast::<Studio>().is_ok_and(|studio| {
             let v = studio.read(cx);
-            v.chosen && !v.target.0.starts_with("demo/") && v.draft != v.before
+            v.chosen && v.draft != v.before
         })
 }
 
@@ -342,7 +310,6 @@ pub(crate) fn mount(_nav: Navigation, cx: &mut App) -> AnyView {
             .spawn(move || {
                 let mut engine = screen::Renderer::default();
                 let mut samples = screen::Renderer::default();
-                let mut last_samples = None::<std::time::Instant>;
                 while let Ok((revision, mut layout, display, refresh)) = work.recv() {
                     layout.enabled = true;
                     let frame = engine.render(&layout, display);
@@ -356,44 +323,9 @@ pub(crate) fn mount(_nav: Navigation, cx: &mut App) -> AnyView {
                         w.kind == Kind::Media && !w.text.is_empty() && engine.media_failed(&w.text)
                     });
                     let thumbnails = if refresh && layout.page_count() > 1 {
-                        let scale = (132. / display.width as f32)
-                            .min(74. / display.height as f32)
-                            .min(1.);
-                        let small = Display {
-                            width: (display.width as f32 * scale).max(1.) as u32,
-                            height: (display.height as f32 * scale).max(1.) as u32,
-                            ..display
-                        };
+                        let size = gallery::view(display, 1.);
                         (0..layout.page_count())
-                            .map(|i| image(samples.render_page(&layout, small, i)))
-                            .collect()
-                    } else {
-                        Vec::new()
-                    };
-                    let samples = if refresh
-                        || last_samples.is_none_or(|t| t.elapsed() >= Duration::from_secs(1))
-                    {
-                        last_samples = Some(std::time::Instant::now());
-                        let small = Display {
-                            width: 100,
-                            height: 50,
-                            round: false,
-                            mono: display.mono,
-                        };
-                        canvas::quick(display)
-                            .into_iter()
-                            .map(|kind| {
-                                let mut w = Widget::new(kind);
-                                if !display.mono {
-                                    w.color = [67, 220, 183];
-                                }
-                                let preview = Layout {
-                                    enabled: true,
-                                    widgets: vec![w],
-                                    ..Default::default()
-                                };
-                                (kind, image(samples.render(&preview, small)))
-                            })
+                            .map(|i| size.picture(samples.render_page(&layout, size.panel, i)))
                             .collect()
                     } else {
                         Vec::new()
@@ -411,10 +343,9 @@ pub(crate) fn mount(_nav: Navigation, cx: &mut App) -> AnyView {
                             revision,
                             readings,
                             dots,
-                            image: image(frame),
+                            image: image(frame, 1),
                             failed,
                             thumbnails,
-                            samples,
                         })
                         .is_err()
                     {
@@ -422,20 +353,20 @@ pub(crate) fn mount(_nav: Navigation, cx: &mut App) -> AnyView {
                     }
                 }
             });
-        let options = targets();
+        let options = screen::displays();
         let wanted = crate::selected_device(cx);
         let target = options
             .iter()
             .find(|t| Some(t.0.as_str()) == wanted)
             .or_else(|| {
-                options.first().filter(|t| {
-                    wanted.is_none() && (options.len() == 1 || t.0.starts_with("demo/"))
-                })
+                options
+                    .first()
+                    .filter(|_| wanted.is_none() && options.len() == 1)
             })
             .cloned();
         let mut studio = Studio {
             controls: Controls::new(cx),
-            target: (String::new(), String::new(), options[0].2),
+            target: NO_TARGET,
             chosen: false,
             mode: Mode::Canvas,
             imported: None,
@@ -445,14 +376,14 @@ pub(crate) fn mount(_nav: Navigation, cx: &mut App) -> AnyView {
             draft: Layout::default(),
             observed: Layout::default(),
             selected: 0,
-            new_kind: Kind::Track,
             uploading: false,
             notice: None,
             request,
             frames,
             image: None,
             thumbnails: Vec::new(),
-            samples: Vec::new(),
+            gallery: gallery::Gallery::new(),
+            retired: Vec::new(),
             tick: false,
             lease_checked: None,
             overridden: false,
@@ -482,8 +413,15 @@ pub(crate) fn mount(_nav: Navigation, cx: &mut App) -> AnyView {
             }
         })
         .detach();
-        cx.on_release(|studio: &mut Studio, cx| studio.remember(cx))
-            .detach();
+        cx.on_release(|studio: &mut Studio, cx| {
+            studio.remember(cx);
+            studio.changed_page();
+            studio.retired.extend(studio.gallery.close());
+            for old in std::mem::take(&mut studio.retired) {
+                cx.drop_image(old, None);
+            }
+        })
+        .detach();
         studio
     })
     .into()
@@ -503,7 +441,7 @@ fn rgb_value([r, g, b]: [u8; 3]) -> Rgb {
 
 impl Studio {
     fn remember(&mut self, cx: &mut App) {
-        if !self.chosen || self.target.0.starts_with("demo/") {
+        if !self.chosen {
             return;
         }
         let drafts = &mut cx.global_mut::<Drafts>().0;
@@ -524,7 +462,6 @@ impl Studio {
     fn choose(&mut self, target: Target, cx: &mut Context<Self>) {
         self.remember(cx);
         self.chosen = true;
-        self.samples.clear();
         self.native_size = false;
         self.lease_checked = None;
         self.overridden = false;
@@ -541,11 +478,14 @@ impl Studio {
             self.imported = cached.imported;
         }
         self.mode = Mode::Canvas;
-        self.new_kind = if self.target.2.mono {
-            Kind::Clock
-        } else {
-            Kind::Gradient
-        };
+    }
+
+    /// The only display is gone and nothing here waits to be saved.
+    fn leave(&mut self) {
+        self.chosen = false;
+        self.target = NO_TARGET;
+        self.changed_page();
+        self.retired.extend(self.gallery.close());
     }
 
     fn reset(&mut self, cx: &App) {
@@ -583,8 +523,8 @@ impl Studio {
         self.selected = 0;
         self.field = None;
         self.grab = None;
-        self.image = None;
-        self.thumbnails.clear();
+        self.retired.extend(self.image.take().map(|p| p.image));
+        self.retired.append(&mut self.thumbnails);
     }
 
     fn pick_log(&mut self, cx: &mut Context<Self>) {
@@ -636,78 +576,16 @@ impl Studio {
     }
     fn edit_widget(&self, cx: &mut Context<Self>) -> gpui::Div {
         let widgets = &self.draft.widgets;
-        let options = options(self.target.2);
-        let mut view = column()
-            .gap_3()
-            .child(select(
-                "widget-new",
-                t!("screenui.new"),
-                label(self.new_kind),
-                options.iter().map(|&kind| label(kind).into()).collect(),
-                self,
-                cx,
-                move |v, i, _| v.new_kind = options[i],
-            ))
-            .child(
-                row()
-                    .gap_2()
-                    .flex_wrap()
-                    .child(button(
-                        "widget-add",
-                        t!("screenui.add"),
-                        widgets.len() < 64
-                            && (self.new_kind != Kind::Media
-                                || widgets.iter().filter(|w| w.kind == Kind::Media).count() < 4),
-                        cx,
-                        |v: &mut Self, cx| {
-                            v.field = None;
-                            v.selected = v.draft.widgets.len();
-                            let mut w = Widget::new(v.new_kind);
-                            if w.kind == Kind::Instrument(screen::Instrument::Battery)
-                                && let [only] = crate::status::shown(cx).as_slice()
-                            {
-                                w.text = ngine_core::telemetry::battery_key(&only.key);
-                            }
-                            if v.selected > 0 {
-                                w.y = 500;
-                                w.height = 500;
-                            }
-                            v.draft.widgets.push(w);
-                            cx.notify();
-                        },
-                    ))
-                    .child(button(
-                        "widget-arrange",
-                        t!("screenui.arrange"),
-                        !widgets.is_empty(),
-                        cx,
-                        |v: &mut Self, cx| {
-                            arrange(&mut v.draft.widgets);
-                            cx.notify();
-                        },
-                    )),
-            );
         let Some(w) = widgets.get(self.selected) else {
-            return view;
+            return column().child(hint(t!("screenui.no_widgets")));
         };
-        view = view.child(divider()).child(card_title(label(w.kind)));
-        use ngine_core::oled::Source as Sensor;
+        let mut view = column().gap_3().child(card_title(gallery::title(w.kind)));
         use screen::Instrument as Part;
-        if let Kind::Instrument(
-            part @ (Part::Bar(source) | Part::Graph(source) | Part::Ring(source)),
-        ) = w.kind
+        if let Kind::Instrument(part) = w.kind
+            && let Some(source) = part.source()
+            && part != Part::Battery
         {
-            let sources = [
-                Sensor::Cpu,
-                Sensor::Memory,
-                Sensor::Gpu,
-                Sensor::GpuTemp,
-                Sensor::Download,
-                Sensor::Upload,
-                Sensor::Minute,
-                Sensor::Day,
-                Sensor::Year,
-            ];
+            let sources = gallery::sensors(self.engine(cx));
             view = view.child(select(
                 "layer-source",
                 t!("oled.item.value"),
@@ -717,11 +595,7 @@ impl Studio {
                 cx,
                 move |v, i, _| {
                     if let Some(w) = v.draft.widgets.get_mut(v.selected) {
-                        w.kind = Kind::Instrument(match part {
-                            Part::Bar(_) => Part::Bar(sources[i]),
-                            Part::Ring(_) => Part::Ring(sources[i]),
-                            _ => Part::Graph(sources[i]),
-                        });
+                        w.kind = Kind::Instrument(part.with_source(sources[i]));
                     }
                 },
             ));
@@ -896,9 +770,74 @@ impl Studio {
                         v.selected = v.selected.saturating_sub(1);
                         cx.notify();
                     },
+                ))
+                .child(button(
+                    "widget-arrange",
+                    t!("screenui.arrange"),
+                    widgets.len() > 1,
+                    cx,
+                    |v: &mut Self, cx| {
+                        arrange(&mut v.draft.widgets);
+                        cx.notify();
+                    },
                 )),
         )
     }
+
+    /// This display belongs to a separate engine with more data sources.
+    fn engine(&self, cx: &App) -> bool {
+        supports_app_content(&self.target.0, cx)
+    }
+
+    /// Saves the displayed layout. Applying a layout also turns it on.
+    fn apply(&mut self, cx: &mut Context<Self>) {
+        let mut layout = self.draft.clone();
+        layout.enabled |= !screen::upload_only(&self.target.0);
+        if self.store(&layout, t!("screenui.ok")) {
+            self.draft = layout;
+            self.observed.clone_from(&self.draft);
+            self.imported = None;
+        }
+        cx.notify();
+    }
+
+    /// Gives the display back to its own firmware or app. Unsaved changes
+    /// and the saved layout both stay.
+    fn release(&mut self, cx: &mut Context<Self>) {
+        let mut layout = self.before.clone();
+        layout.enabled = false;
+        layout.app_content = false;
+        if self.store(&layout, t!("screenui.released")) {
+            self.draft.enabled = false;
+            self.draft.app_content = false;
+            self.observed.clone_from(&self.draft);
+        }
+        cx.notify();
+    }
+
+    fn store(&mut self, layout: &Layout, done: &'static str) -> bool {
+        let here = screen::displays()
+            .iter()
+            .any(|d| d.0 == self.target.0 && d.2 == self.target.2);
+        if !here {
+            self.notice = Some(t!("screenui.offline"));
+            return false;
+        }
+        let before = self.existed.then_some(&self.before);
+        let saved = screen::save_if_unchanged(&self.target.0, before, layout);
+        self.notice = Some(match saved {
+            Ok(true) => done,
+            Ok(false) => t!("screenui.conflict"),
+            Err(_) => t!("screenui.fail"),
+        });
+        if matches!(saved, Ok(true)) {
+            self.before = layout.clone();
+            self.existed = true;
+            return true;
+        }
+        false
+    }
+
     fn settings(&self, cx: &mut Context<Self>) -> gpui::Div {
         let rotation = self.draft.rotation;
         let apps = supports_app_content(&self.target.0, cx);
@@ -910,13 +849,9 @@ impl Studio {
                     t!("oled.sdk"),
                     t!("oled.sdk_hint"),
                     self.draft.app_content,
-                    self.draft.enabled && !self.damaged,
+                    !self.damaged,
                     cx,
-                    |v: &mut Self, _| {
-                        if v.draft.enabled {
-                            v.draft.app_content = !v.draft.app_content;
-                        }
-                    },
+                    |v: &mut Self, _| v.draft.app_content = !v.draft.app_content,
                 ))
             })
             .child(slider(
@@ -993,6 +928,18 @@ impl Studio {
                     cx,
                     |v, n, _| v.draft.blank_after = (n * 60.).round() as u16,
                 ))
+            })
+            .when(self.before.enabled && !self.damaged, |v| {
+                v.child(divider())
+                    .child(hint(t!("screenui.running")))
+                    .child(row().child(button_with(
+                        "screen-release",
+                        Icon::Undo,
+                        t!("screenui.release"),
+                        true,
+                        cx,
+                        Self::release,
+                    )))
             })
     }
 }

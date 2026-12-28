@@ -316,6 +316,7 @@ impl Home {
 impl Render for Home {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.monitor(cx);
+        self.animate(window, cx);
         let items = device_items(cx);
         let inventory = cx.global::<Inventory>();
         let loading = !inventory.scanned || inventory.scanning;

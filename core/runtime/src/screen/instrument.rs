@@ -12,6 +12,9 @@ pub enum Instrument {
     Value(Source, bool),
     Bar(Source),
     Ring(Source),
+    Gauge(Source),
+    Column(Source),
+    Cells(Source),
     Graph(Source),
     Spectrum(SpectrumStyle),
     Battery,
@@ -27,6 +30,9 @@ impl Instrument {
             Self::Value(..) => crate::t!("oled.item.value"),
             Self::Bar(_) => crate::t!("oled.item.bar"),
             Self::Ring(_) => crate::t!("oled.item.ring"),
+            Self::Gauge(_) => crate::t!("oled.item.gauge"),
+            Self::Column(_) => crate::t!("oled.item.column"),
+            Self::Cells(_) => crate::t!("oled.item.cells"),
             Self::Graph(_) => crate::t!("oled.item.graph"),
             Self::Spectrum(_) => crate::t!("oled.item.spectrum"),
             Self::Battery => crate::t!("oled.item.battery"),
@@ -41,6 +47,9 @@ impl Instrument {
             Self::Value(source, label) => oled::Kind::Value { source, label },
             Self::Bar(source) => oled::Kind::Bar(source),
             Self::Ring(source) => oled::Kind::Ring(source),
+            Self::Gauge(source) => oled::Kind::Gauge(source),
+            Self::Column(source) => oled::Kind::Column(source),
+            Self::Cells(source) => oled::Kind::Cells(source),
             Self::Graph(source) => oled::Kind::Graph(source),
             Self::Spectrum(style) => oled::Kind::Spectrum(style),
             Self::Battery => oled::Kind::Battery,
@@ -49,6 +58,29 @@ impl Instrument {
             Self::Line => oled::Kind::Line,
         }
     }
+    /// Dane wskaźnika. `None`: element nie ma źródła do wyboru.
+    pub fn source(self) -> Option<Source> {
+        match self {
+            Self::Caption(_) => None,
+            _ => self.element().source(),
+        }
+    }
+
+    /// Ten sam element z innymi danymi.
+    pub fn with_source(self, source: Source) -> Self {
+        match self {
+            Self::Caption(_) => Self::Caption(source),
+            Self::Value(_, label) => Self::Value(source, label),
+            Self::Bar(_) => Self::Bar(source),
+            Self::Ring(_) => Self::Ring(source),
+            Self::Gauge(_) => Self::Gauge(source),
+            Self::Column(_) => Self::Column(source),
+            Self::Cells(_) => Self::Cells(source),
+            Self::Graph(_) => Self::Graph(source),
+            Self::Spectrum(_) | Self::Battery | Self::Symbol(_) | Self::Frame | Self::Line => self,
+        }
+    }
+
     pub(crate) fn local(self) -> Option<Kind> {
         match self.element().source()? {
             Source::Cpu => Some(Kind::CpuLoad),
@@ -65,6 +97,7 @@ impl Instrument {
 pub struct Demand {
     pub music: bool,
     pub stats: bool,
+    pub gpu: bool,
     pub sound: bool,
     pub keys: bool,
     pub animated: bool,
@@ -79,12 +112,11 @@ impl Layout {
                 Kind::Track | Kind::Artist | Kind::TrackTime | Kind::TrackBar => {
                     demand.music = true
                 }
-                Kind::CpuGraph
-                | Kind::CpuLoad
-                | Kind::GpuLoad
-                | Kind::GpuMemory
-                | Kind::GpuTemp
-                | Kind::Ram => demand.stats = true,
+                Kind::CpuGraph | Kind::CpuLoad | Kind::Ram => demand.stats = true,
+                Kind::GpuLoad | Kind::GpuMemory | Kind::GpuTemp => {
+                    demand.stats = true;
+                    demand.gpu = true;
+                }
                 Kind::Motion(scene) => {
                     demand.animated = true;
                     demand.keys |= scene == oled::Scene::Cat;
@@ -93,6 +125,7 @@ impl Layout {
                 Kind::Instrument(item) => {
                     let kind = item.element();
                     demand.stats |= kind.needs_stats();
+                    demand.gpu |= kind.needs_gpu();
                     demand.keys |= kind.source() == Some(Source::Typing);
                     demand.sound |= matches!(item, Instrument::Spectrum(_));
                     demand.animated |= demand.sound || matches!(item, Instrument::Battery);

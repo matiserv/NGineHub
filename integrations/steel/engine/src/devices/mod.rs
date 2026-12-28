@@ -258,7 +258,10 @@ impl Shown {
             frame: None,
             preview: Publisher::new(&key),
             ready: Instant::now(),
-            minimum: crate::lights::FRAME,
+            minimum: match element {
+                Element::Keyboard | Element::Mousepad => crate::lights::WIRED_FRAME,
+                _ => crate::lights::FRAME,
+            },
             pace: Pace::new(&key),
             resume: lights::watch::resume_revision(),
             dropped: 0,
@@ -772,7 +775,7 @@ mod tests {
             })
             .unwrap();
         for pair in times.windows(2) {
-            assert!(pair[1] - pair[0] + Duration::from_millis(1) >= crate::lights::FRAME);
+            assert!(pair[1] - pair[0] + Duration::from_millis(1) >= crate::lights::WIRED_FRAME);
         }
     }
 

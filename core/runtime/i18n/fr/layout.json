@@ -15,16 +15,18 @@
   "layout.wheel": "Volant",
   "layout.open": "Plan 2D",
   "layout.title": "Plan du bureau",
-  "layout.items": "Éléments",
-  "layout.drag": "Déplacez avec la souris ou les flèches. Tirez le coin pour garder les proportions. Maintenez Maj pour les modifier librement.",
+  "layout.items": "Appareils",
+  "layout.empty": "Aucun appareil éclairé détecté. Branchez-en un ou actualisez la liste en haut de la fenêtre.",
+  "layout.drag": "Déplacez avec la souris ou les flèches, redimensionnez par le coin. Maj étire clavier, écran ou ruban.",
   "layout.hide": "Masquer sur le plan",
   "layout.add": "Afficher sur le plan",
   "layout.default": "Réinitialiser",
+  "layout.real_size": "Taille réelle",
   "layout.cancel": "Annuler",
-  "layout.undo": "Annuler la modification",
+  "layout.undo": "Annuler la modification (Ctrl+Z)",
   "layout.dirty": "Modifications non enregistrées",
   "layout.discard": "Abandonner les modifications",
   "layout.width": "Largeur",
   "layout.height": "Hauteur",
-  "layout.none": "Sélectionnez un élément dans la liste."
+  "layout.none": "Choisissez un appareil dans la liste."
 }

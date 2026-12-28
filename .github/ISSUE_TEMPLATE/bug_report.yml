@@ -24,7 +24,7 @@ body:
       options:
         - Hub (device list, 2D layout, settings, updates)
         - RGB Studio and shared RGB
-        - Audio and ChatMix (AudioNGine)
+        - Audio and ChatMix
         - Macros and game shortcuts
         - SteelNGine (SteelSeries)
         - HyperNGine (HyperX)

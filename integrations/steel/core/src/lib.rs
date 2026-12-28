@@ -12,6 +12,7 @@ pub mod gadgets;
 pub mod headsets;
 pub mod icon;
 pub mod ipc;
+pub mod keeper;
 pub mod keyboards;
 pub use ngine_core::keys;
 pub mod lamps;

@@ -10,5 +10,17 @@
   "hub.ambient.vu_meter": "VU-Meter",
   "hub.ambient.sound_wave": "Schallwelle",
   "hub.ambient.resonance": "Resonanz",
-  "hub.ambient.petals": "Blütenblätter"
+  "hub.ambient.petals": "Blütenblätter",
+  "hub.ambient.mist": "Nebel",
+  "hub.ambient.ink": "Tinte im Wasser",
+  "hub.ambient.embers": "Funkenflug",
+  "hub.ambient.bubbles": "Blasen",
+  "hub.ambient.meteors": "Meteore",
+  "hub.ambient.drops": "Wassertropfen",
+  "hub.ambient.honeycomb": "Bienenwabe",
+  "hub.ambient.code_rain": "Digitaler Regen",
+  "hub.ambient.beams": "Laser",
+  "hub.ambient.mosaic": "Mosaik",
+  "hub.ambient.spotlights": "Scheinwerfer",
+  "hub.ambient.orb": "Energiekugel"
 }

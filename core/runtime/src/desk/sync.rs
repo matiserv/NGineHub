@@ -3,6 +3,7 @@ use super::{
     Ambient, Backdrop, DeskInput, Impact, Impulse, Point, RIPPLE_LIFETIME, Route, ripple,
     route::Lane,
     script::{self, MAX_KNOBS, Script},
+    speed_factor,
 };
 use crate::config::{Axis, Effect, Lighting, Palette, Rgb, Tint};
 use crate::effects::{Brush, desktop_axis};
@@ -246,16 +247,6 @@ impl SyncProfile {
     pub(super) fn save_to(&self, path: &Path) -> io::Result<()> {
         self.validate()?;
         replace(path, &serde_json::to_vec_pretty(self)?)
-    }
-}
-
-/// 40% odpowiada zwykłemu tempu. Skrajne pozycje suwaka dają 0,4× i 1,75×.
-pub fn speed_factor(speed: f32) -> f32 {
-    let speed = speed.clamp(0.0, 1.0);
-    if speed <= 0.4 {
-        0.4 + 1.5 * speed
-    } else {
-        1.0 + 1.25 * (speed - 0.4)
     }
 }
 
@@ -1201,9 +1192,9 @@ mod tests {
             first.profile.color
         );
         assert_eq!(sample(0.4, 1.0).events[0].age, 1.0);
-        assert_eq!(sample(1.0, 1.0).events[0].age, 1.75);
-        assert!(sample(1.0, 2.0).events.is_empty());
-        assert_eq!(sample(0.0, 5.0).events[0].age, 2.0);
+        assert!((sample(1.0, 0.5).events[0].age - 2.5).abs() < 0.001);
+        assert!(sample(1.0, 1.0).events.is_empty());
+        assert!((sample(0.0, 5.0).events[0].age - 1.0).abs() < 0.001);
     }
 
     #[test]

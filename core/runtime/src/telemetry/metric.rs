@@ -116,6 +116,12 @@ pub struct History {
 }
 
 impl History {
+    pub(crate) fn example(values: impl Iterator<Item = f64>) -> Self {
+        Self {
+            last: None,
+            values: values.collect(),
+        }
+    }
     pub fn observe(&mut self, snapshot: &Snapshot, metric: Metric) {
         let Some((at, value)) = snapshot.measured[metric as usize]
             .or(snapshot.sampled)

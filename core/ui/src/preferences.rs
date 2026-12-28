@@ -2,7 +2,7 @@
 //! Podgląd nie uruchamia silników, sterowników ani pomiarów audio.
 use crate::{
     Integration, Navigation, OpenRgbPackage, RgbSupport,
-    field::FieldEditor,
+    field::{FieldEditor, text_field},
     studio,
     sync::{Services, Status},
     widgets::*,
@@ -16,11 +16,13 @@ use ngine_core::{
     i18n::{Language, language, set_language},
     layout::{Element as Part, Layout},
     t,
+    tempo::{self, Clock},
 };
 use std::time::{Duration, Instant};
 
 mod about;
 mod alerts;
+mod autosave;
 mod channels;
 pub(crate) const CHANNELS: &str = "Strefy i wyjścia RGB";
 pub(crate) mod diagnostics;
@@ -29,10 +31,12 @@ mod library;
 mod media;
 mod outputs;
 mod programs;
+mod reel;
 pub(crate) use programs::access_name;
 mod route;
 mod scenes;
 mod scripts;
+mod tuning;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tab {
@@ -50,7 +54,6 @@ enum Tab {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Editor {
     Effects,
-    Background,
     Map,
     Profiles,
     Devices,
@@ -78,10 +81,13 @@ pub(crate) struct Settings {
     draft: SyncProfile,
     current: SyncProfile,
     profile_cache: desk::ProfileCache,
-    group: usize,
+    gallery: gallery::Gallery,
+    /// Otwarta część panelu bocznego.
+    open: Option<tuning::Section>,
+    changes: autosave::Changes,
     pub(crate) map: studio::Studio,
     library: library::Workspace,
-    started: Instant,
+    started: Clock,
     preview_mouse: bool,
     move_start: bool,
     notice: Option<&'static str>,
@@ -148,12 +154,14 @@ pub(crate) fn mount(
             license: None,
             diagnostics: diagnostics::Form::restore(cx),
             draft,
-            group: gallery::group_of(draft.mode),
+            gallery: Default::default(),
+            open: None,
+            changes: Default::default(),
             current,
             profile_cache: Default::default(),
             map: studio::Studio::new(library.edit.active().layout.clone(), cx),
             library,
-            started: Instant::now(),
+            started: Clock::new(tempo::USUAL),
             preview_mouse: false,
             move_start: false,
             notice,
@@ -195,6 +203,12 @@ pub(crate) fn mount(
                 view.read_sources(cx);
             }
             cx.notify();
+        })
+        .detach();
+        cx.on_release(|view: &mut Settings, cx| {
+            for image in view.gallery.reel.close() {
+                cx.drop_image(image, None);
+            }
         })
         .detach();
         if !rgb || draft.mode.audio() {
@@ -635,22 +649,13 @@ impl Settings {
     fn editor_tabs(&self, cx: &mut Context<Self>) -> gpui::Div {
         let tabs = [
             (Editor::Effects, t!("hub.sync.effects"), Icon::Motion),
-            (Editor::Background, t!("hub.rgb.background"), Icon::Lamp),
             (Editor::Map, t!("layout.open"), Icon::Frame),
             (Editor::Profiles, t!("studio.profiles"), Icon::Folder),
             (Editor::Devices, t!("hub.devices.group"), Icon::Grid),
         ];
-        local_tabs(
-            "editor-tab",
-            self.editor,
-            tabs.into_iter().filter(|(tab, ..)| {
-                *tab != Editor::Background || self.draft.mode != SyncMode::Solid
-            }),
-            cx,
-            |view, tab, _| {
-                view.open_tab(tab);
-            },
-        )
+        local_tabs("editor-tab", self.editor, tabs, cx, |view, tab, _| {
+            view.open_tab(tab);
+        })
     }
 
     fn lighting(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui::Div {
@@ -659,81 +664,86 @@ impl Settings {
         self.refresh_scripts();
         self.collect_effect();
         let master = self.master();
+        self.settle(cx);
         let supported = self.effects_supported();
         let enabled = self.current.enabled;
         let dirty = self.dirty();
-        let label = if enabled {
-            t!("hub.sync.save")
-        } else {
-            t!("hub.sync.enable")
-        };
+        let is_stuck = self.library.failed || self.notice == Some(t!("studio.conflict"));
         let buttons = row()
             .gap_2()
             .flex_none()
-            .when(dirty, |v| {
-                v.child(icon_button(
-                    "reset",
-                    Icon::Undo,
-                    t!("hub.sync.reset"),
-                    true,
-                    cx,
-                    |view, cx| view.reload_workspace(cx),
-                ))
-            })
-            .when(!enabled && dirty, |v| {
+            .when(is_stuck, |v| {
                 v.child(button_with(
-                    "save-draft",
-                    Icon::Save,
-                    t!("studio.save"),
+                    "reload",
+                    Icon::Refresh,
+                    t!("hub.rgb.refresh"),
                     true,
                     cx,
-                    |view, _| {
-                        view.save_rgb();
+                    |view, cx| {
+                        view.notice = None;
+                        view.reload_workspace(cx);
                     },
                 ))
             })
+            .when(self.editor != Editor::Map, |v| {
+                v.child(icon_button(
+                    "studio-undo",
+                    Icon::Undo,
+                    t!("studio.undo"),
+                    self.can_undo(),
+                    cx,
+                    Self::undo_change,
+                ))
+            })
             .when(enabled, |v| {
-                v.child(button(
+                v.child(button_with(
                     "off",
+                    Icon::Power,
                     t!("hub.sync.disable"),
                     true,
                     cx,
                     |view, cx| view.disable_rgb(cx),
                 ))
             })
-            .when(supported, |bar| {
-                bar.child(primary("apply", Icon::Power, label, cx, |view, _| {
-                    view.commit_rgb(true);
-                }))
+            .when(supported && !enabled, |bar| {
+                bar.child(primary(
+                    "apply",
+                    Icon::Power,
+                    t!("hub.sync.enable"),
+                    cx,
+                    |view, _| {
+                        view.commit_rgb(true);
+                    },
+                ))
             });
-        if dirty && self.notice == Some(t!("studio.saved")) {
-            self.notice = None;
-        }
-        let note = if let Some(message) = self.notice {
-            message
-        } else if dirty {
-            t!("layout.dirty")
-        } else {
-            desk::hint()
+        let note = match self.notice {
+            Some(message) => message,
+            None if enabled => t!("studio.on"),
+            None => t!("studio.off"),
         };
-        let head = heading(t!("studio.title"), note).child(buttons);
+        let head = heading(t!("studio.title"), note).flex_none().child(buttons);
+        let tabs = row()
+            .flex_none()
+            .flex_wrap()
+            .gap_3()
+            .justify_between()
+            .child(self.editor_tabs(cx))
+            .child(self.profile_picker(cx));
         let mut page = panel_page()
             .child(head)
-            .child(self.profile_bar(cx))
+            .child(tabs)
             .when(!supported, |page| {
                 page.child(warning(t!("hub.linux.unsupported")))
-            })
-            .child(self.editor_tabs(cx));
-        let seconds = studio::preview_seconds(self.started.elapsed());
+            });
+        let seconds = self.started.seconds(self.draft.speed);
         let interval = desk::RIPPLE_LIFETIME / desk::speed_factor(self.draft.speed);
         let layout = self.library.edit.project(&self.map.layout);
         let reactive = master.mode.reactive() || layout.effects().any(|e| e.mode.reactive());
         let game_effect =
             master.mode == SyncMode::Game || layout.effects().any(|e| e.mode == SyncMode::Game);
-        if !Part::ALL
-            .into_iter()
-            .any(|part| layout.slots(part).any(|s| layout.get(s).visible))
-        {
+        let models = studio::figures::Models::connected(cx);
+        let listed = models.slots(&layout);
+        if !listed.is_empty() && !listed.iter().any(|&slot| layout.get(slot).visible) {
             page = page.child(warning(t!("studio.no_targets")));
         }
         let keys = layout.includes(Part::Keyboard, None);
@@ -787,7 +797,10 @@ impl Settings {
             frame
         };
         if self.editor == Editor::Map {
-            return page.child(self.map.draw(&frame, window, cx));
+            return page
+                .size_full()
+                .min_h_0()
+                .child(self.map.draw(&frame, window, cx));
         }
         let sample;
         let focused = match self.library.target {
@@ -795,7 +808,7 @@ impl Settings {
             Some(id) => match frame.for_group(id) {
                 Some(layer) => layer,
                 None => {
-                    if matches!(self.editor, Editor::Effects | Editor::Background) {
+                    if self.editor == Editor::Effects {
                         page = page.child(hint(t!("studio.no_visible")));
                     }
                     sample = SyncFrame::from_impulses(
@@ -818,17 +831,16 @@ impl Settings {
         let width = window.viewport_size().width / px(1.)
             - 48.
             - if crate::in_hub(cx) { SIDEBAR_WIDTH } else { 0. };
-        let right_width = (width * 0.405).clamp(310., 580.);
-        let scale = (right_width - 38.) / ngine_core::layout::WIDTH;
+        let right_width = (width * 0.38).clamp(310., 520.);
+        // Pasek przewijania ma swoje miejsce obok ramek, a nie na nich.
+        let inner = right_width
+            - if self.editor == Editor::Effects {
+                14.
+            } else {
+                0.
+            };
+        let scale = (inner - 26.) / ngine_core::layout::WIDTH;
         let preview = self.route_preview(&frame, origin, scale, cx);
-        let layout_button = button_with(
-            "layout",
-            Icon::Frame,
-            t!("layout.open"),
-            true,
-            cx,
-            |view, cx| view.open_map(cx),
-        );
         let mut actions = row().gap_2().flex_wrap();
         if self.draft.mode.reactive() {
             for (from_mouse, visible, id, label) in [
@@ -855,7 +867,7 @@ impl Settings {
                     cx,
                     move |view, _| {
                         view.preview_mouse = from_mouse;
-                        view.started = Instant::now();
+                        view.started.restart();
                         view.notice = None;
                         if enabled && !dirty {
                             let test = if from_mouse {
@@ -873,81 +885,108 @@ impl Settings {
                 ));
             }
         }
-        if self.editor == Editor::Background && self.draft.mode == SyncMode::Solid {
-            self.editor = Editor::Effects;
-        }
-        let left = column().flex_1().min_w_0().gap_3();
-        let left = match self.editor {
-            Editor::Effects => {
-                let columns = ((width - right_width - 48.) / 155.).clamp(2., 4.) as usize;
-                left.child(self.effect(columns, cx)).when(
+        let preview = panel_box()
+            .p_3()
+            .gap_3()
+            .child(preview)
+            .when(self.draft.mode.reactive() && start.is_some(), |v| {
+                v.child(actions)
+            })
+            .when(self.draft.mode.reactive(), |v| {
+                if start.is_none() {
+                    v.child(warning(t!("hub.sync.keyboard_needed")))
+                } else if !enabled || dirty {
+                    v.child(hint(t!("hub.sync.preview_only")))
+                } else {
+                    v.child(hint(t!("hub.sync.input_hint")))
+                }
+            });
+        if self.editor == Editor::Effects {
+            let left = (width - right_width - 16.).max(280.);
+            let targets = self.effect_picker(cx);
+            let settings = column()
+                .gap_3()
+                .pr(px(14.))
+                .child(preview)
+                .children(targets)
+                .child(self.tuning(cx))
+                .when(
                     ngine_platform::CAPABILITIES.sound_capture && self.draft.mode.audio(),
                     |v| v.child(self.audio(cx)),
                 )
-            }
-            Editor::Background => left.child(self.background(cx)),
-            Editor::Profiles => left.child(self.groups_panel(cx)),
-            Editor::Map => unreachable!("map uses the full width"),
-            Editor::Devices => left
-                .children(self.pc_controls(cx))
-                .child(self.participants(&frame.layout, cx)),
+                .children(self.sections(cx));
+            let side = div().id("effect-side").flex_1().min_h_0().child(settings);
+            return page.size_full().min_h_0().child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_h_0()
+                    .gap_4()
+                    .child(self.gallery(left, cx))
+                    .child(
+                        column()
+                            .w(px(right_width))
+                            .flex_none()
+                            .min_h_0()
+                            .child(crate::spatial::scroll("effect-side-scroll", side)),
+                    ),
+            );
+        }
+        let left = column().flex_1().min_w_0().gap_3();
+        let left = if self.editor == Editor::Profiles {
+            left.child(self.groups_panel(cx))
+        } else {
+            left.children(self.pc_controls(cx))
+                .child(self.participants(&frame.layout, cx))
         };
         let right = column()
             .w(px(right_width))
             .flex_none()
             .gap_3()
-            .child(
-                panel_box()
-                    .gap_3()
-                    .child(
-                        row()
-                            .justify_between()
-                            .child(
-                                row()
-                                    .gap_2()
-                                    .child(
-                                        div().size(px(7.)).rounded_full().bg(rgb(if live_input {
-                                            GOOD
-                                        } else {
-                                            ACCENT
-                                        })),
-                                    )
-                                    .child(card_title(if live_input {
-                                        t!("hub.sync.live")
-                                    } else {
-                                        t!("hub.rgb.preview")
-                                    }))
-                                    .when(!live_input && self.preview_animated(), |v| {
-                                        v.child(hint("0.5×"))
-                                    }),
-                            )
-                            .child(layout_button),
-                    )
-                    .child(preview)
-                    .child(gallery::strip(focused, origin))
-                    .when(self.draft.mode.reactive() && start.is_some(), |v| {
-                        v.child(actions)
-                    })
-                    .when(self.draft.mode.reactive(), |v| {
-                        if start.is_none() {
-                            v.child(warning(t!("hub.sync.keyboard_needed")))
-                        } else if !enabled || dirty {
-                            v.child(hint(t!("hub.sync.preview_only")))
-                        } else {
-                            v.child(hint(t!("hub.sync.input_hint")))
-                        }
-                    }),
-            )
+            .child(preview)
             .when(self.editor == Editor::Profiles, |side| {
                 side.child(self.member_panel(cx))
-            })
-            .when(self.editor != Editor::Profiles, |side| {
-                side.child(self.route_controls(cx))
-                    .when(self.library.target.is_none(), |s| {
-                        s.children(self.scenes(cx))
-                    })
             });
         page.child(div().flex().gap_4().items_start().child(left).child(right))
+    }
+
+    /// Tło, trasa i zapisane wyglądy czekają zwinięte pod ustawieniami efektu.
+    fn sections(&self, cx: &mut Context<Self>) -> Vec<gpui::Div> {
+        use tuning::Section;
+        let mut list = Vec::new();
+        if self.draft.mode != SyncMode::Solid {
+            list.push(self.section(
+                Section::Background,
+                t!("hub.rgb.background"),
+                self.backdrop_name(),
+                Self::background,
+                cx,
+            ));
+        }
+        let state = if self.draft.route.enabled {
+            t!("studio.enabled")
+        } else {
+            t!("hub.sync.idle")
+        };
+        list.push(self.section(
+            Section::Route,
+            t!("hub.path.title"),
+            state,
+            Self::route_controls,
+            cx,
+        ));
+        // Tylko w hubie, bo zapisane wyglądy dotyczą całego biurka.
+        if self.library.target.is_none() && crate::in_hub(cx) {
+            let count = crate::remote::scenes(cx).list.len();
+            list.push(self.section(
+                Section::Looks,
+                t!("scenes.title"),
+                count.to_string(),
+                Self::scenes,
+                cx,
+            ));
+        }
+        list
     }
 }
 
@@ -956,21 +995,31 @@ impl Render for Settings {
         // Animacja tylko na widocznej stronie. Kolor stały odświeża jedynie stan usług.
         if self.rgb && !self.tick {
             self.tick = true;
-            let gallery = self.group == gallery::SCRIPT && self.editor == Editor::Effects;
-            let moving = self.preview_animated() || gallery;
-            let wait = if moving { 40 } else { 1000 };
-            cx.spawn(async move |view, cx| {
-                cx.background_executor()
-                    .timer(Duration::from_millis(wait))
-                    .await;
-                let _ = view.update(cx, |view, cx| {
-                    view.tick = false;
-                    cx.notify();
-                });
-            })
-            .detach();
+            // Miniatury ruszają się zawsze, więc strona efektów nie zamiera
+            // przy stałym kolorze.
+            let moving = self.preview_animated() || self.editor == Editor::Effects;
+            let step = |view: &mut Self, cx: &mut Context<Self>| {
+                view.tick = false;
+                cx.notify();
+            };
+            if moving && !window.is_window_active() {
+                // Okno obok gry nie potrzebuje pełnego tempa.
+                crate::motion::after(Duration::from_millis(66), window, cx, step);
+            } else if moving {
+                crate::motion::next(window, cx, step);
+            } else {
+                cx.spawn(async move |view, cx| {
+                    cx.background_executor().timer(Duration::from_secs(1)).await;
+                    let _ = view.update(cx, step);
+                })
+                .detach();
+            }
         }
-        let layout = if self.rgb {
+        let layout = if self.rgb && matches!(self.editor, Editor::Effects | Editor::Map) {
+            // Galeria i ustawienia przewijają się osobno, więc podgląd nie ucieka.
+            // Mapa dopasowuje się do okna.
+            div().flex().size_full().child(self.lighting(window, cx))
+        } else if self.rgb {
             device_page(
                 format!("studio-scroll-{}", self.editor as u8),
                 self.lighting(window, cx),
@@ -988,7 +1037,10 @@ impl Render for Settings {
                 } else if view.rgb && !event.is_held {
                     let key = &event.keystroke;
                     if key.modifiers.control && key.key == "s" {
-                        view.save_rgb();
+                        view.finish();
+                    } else if key.modifiers.control && key.key == "z" && view.editor != Editor::Map
+                    {
+                        view.undo_change(cx);
                     } else if key.key == "escape" && view.editor != Editor::Effects {
                         view.open_tab(Editor::Effects);
                     } else {

@@ -24,7 +24,7 @@ Sensitivity, polling rate, buttons, and idle times are saved to the mouse memory
 - A sleeping wireless mouse loses commands, so it must respond to a battery query before writing.
 - Game sensitivity works after the first sensitivity save from the panel, because only then is it known what to revert to.
 - Until the first panel save, the app continues to load the legacy file on connection. The first save transfers the entire profile to the mouse.
-- Rival 5 (`183C`, `183E`) can save colors itself, so it receives at most 10 frames per second.
+- Rival 5 (`183C`, `183E`) can save colors itself, so it receives 30 frames per second unless you choose 60 Hz in the RGB zone settings.
 - Commands `91` and `D1` restore factory settings and save them immediately. The test ensures no mouse receives them.
 
 ### Onboard persistence

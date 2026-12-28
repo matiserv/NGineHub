@@ -408,3 +408,29 @@ fn every_script_in_the_documentation_compiles() {
         Program::parse(script).unwrap_or_else(|e| panic!("{e}\n{script}"));
     }
 }
+
+#[test]
+fn a_dense_picture_keeps_the_pattern_and_adds_detail() {
+    let program = Program::parse("color = white * x").unwrap();
+    let frame = || SyncFrame::from_impulses(profile(&program), Default::default(), Vec::new(), 0);
+    // Jeden obraz to dokładnie te same kolory, które dostają diody.
+    let plain = program.picture(frame(), WIDTH);
+    let shown = frame().with_script(Some(&program));
+    for (x, y) in [(0, 0), (31, 20), (63, 35)] {
+        assert_eq!(plain.at(center(x, y)), shown.at(center(x, y)));
+    }
+    // Gęstszy obraz ma osobne kolory wewnątrz jednego punktu.
+    let dense = program.picture(frame(), WIDTH * 3);
+    let row: Vec<_> = (0..WIDTH * 3)
+        .map(|i| {
+            dense.at(Point {
+                x: (i as f32 + 0.5) * layout::WIDTH / (WIDTH * 3) as f32,
+                y: layout::HEIGHT / 2.,
+            })
+        })
+        .collect();
+    assert!(row.is_sorted_by_key(|color| color.0));
+    let mut levels: Vec<_> = row.iter().map(|color| color.0).collect();
+    levels.dedup();
+    assert!(levels.len() > WIDTH * 2, "{}", levels.len());
+}

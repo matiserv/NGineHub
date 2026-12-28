@@ -1,7 +1,7 @@
 //! Jednokierunkowa konwersja starszych projektów OLED do szkicu Ekranów.
 //! Import nie uruchamia wyświetlacza i nie odczytuje plików multimedialnych.
 use super::{Instrument, Kind, Layout, MAX_PAGES, Page, Widget};
-use crate::oled::{Area, Display, Item, Kind as Old, Source};
+use crate::oled::{Area, DateStyle, Display, Item, Kind as Old, Source};
 
 /// Druga wartość oznacza liczbę pominiętych elementów. Nawet przy całkowicie
 /// nieobsługiwanej stronie zwracamy jej nazwę i licznik, zamiast udawać brak
@@ -77,14 +77,17 @@ fn axis(origin: i16, length: u16, pixels: usize) -> Option<(u16, u16)> {
     (end > start).then(|| (start, end - start))
 }
 
-fn convert(item: &Item, area: Area) -> Option<Widget> {
+pub(super) fn convert(item: &Item, area: Area) -> Option<Widget> {
     let (x, width) = axis(item.x, item.w, area.0)?;
     let (y, height) = axis(item.y, item.h, area.1)?;
     let kind = match &item.kind {
+        Old::Time { seconds: false, .. } => Kind::ShortClock,
         Old::Time { .. } => Kind::Clock,
         Old::Analog { .. } => Kind::Analog,
         Old::Binary => Kind::Binary,
-        Old::Date(_) => Kind::Date,
+        Old::Date(DateStyle::Long) => Kind::LongDate,
+        Old::Date(DateStyle::Weekday) => Kind::Weekday,
+        Old::Date(DateStyle::Short) => Kind::Date,
         Old::Motion(scene) => Kind::Motion(*scene),
         Old::Text(_) | Old::Sample => Kind::Text,
         Old::Caption(source) => Kind::Instrument(Instrument::Caption(*source)),
@@ -98,6 +101,9 @@ fn convert(item: &Item, area: Area) -> Option<Widget> {
         Old::Bar(source) => Kind::Instrument(Instrument::Bar(*source)),
         Old::Ring(source) => Kind::Instrument(Instrument::Ring(*source)),
         Old::Graph(source) => Kind::Instrument(Instrument::Graph(*source)),
+        Old::Gauge(source) => Kind::Instrument(Instrument::Gauge(*source)),
+        Old::Column(source) => Kind::Instrument(Instrument::Column(*source)),
+        Old::Cells(source) => Kind::Instrument(Instrument::Cells(*source)),
         Old::Battery => Kind::Instrument(Instrument::Battery),
         Old::Spectrum(style) => Kind::Instrument(Instrument::Spectrum(*style)),
         Old::Symbol(symbol) => Kind::Instrument(Instrument::Symbol(*symbol)),

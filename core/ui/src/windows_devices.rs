@@ -554,6 +554,9 @@ impl Output for Lights {
     fn pause(&self) -> Duration {
         self.pause
     }
+    fn usual_pause(&self) -> Duration {
+        self.pause
+    }
     fn refresh_at(&self) -> Option<Instant> {
         self.enabled
             .then(|| self.checked.get() + Duration::from_secs(2))

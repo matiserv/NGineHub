@@ -477,10 +477,17 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
                 login && modules_only,
                 cx,
             );
+            #[cfg(windows)]
+            release_when_hidden(cx);
             if home.is_some() {
                 crate::remote::monitor(isolated, cx);
-                if !login && !isolated {
-                    sound::resume();
+                if !isolated {
+                    // Przy starcie z systemem silnik Audio uruchamia się sam,
+                    // ale pilnuje go i tak hub.
+                    sound::guard();
+                    if !login {
+                        sound::resume();
+                    }
                 }
             }
             if home.is_none()
@@ -806,6 +813,27 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
     ExitCode::SUCCESS
 }
 
+/// Program bez okna zostaje w zasobniku i nie potrzebuje pamięci, którą zajęły
+/// okno i sterownik grafiki.
+#[cfg(windows)]
+fn release_when_hidden(cx: &mut App) {
+    use std::time::Duration;
+    fn release(after: Duration, cx: &mut App) {
+        cx.spawn(async move |cx| {
+            cx.background_executor().timer(after).await;
+            if cx.update(|cx| cx.windows().is_empty()) {
+                cx.background_spawn(async { ngine_platform::release_memory() })
+                    .await;
+            }
+        })
+        .detach();
+    }
+    // Przy starcie z systemem okno może się w ogóle nie otworzyć.
+    release(Duration::from_secs(20), cx);
+    cx.on_window_closed(|cx, _| release(Duration::from_secs(3), cx))
+        .detach();
+}
+
 /// Kliknięcie ikony silnika w zasobniku wraca do tego samego okna, nawet po
 /// powrocie na stronę integracji. `false`, gdy marka działa w innym oknie,
 /// które `raise` pokazuje na wierzchu.
@@ -1058,7 +1086,8 @@ impl Shell {
         let Some(editor) = self.rgb_editor() else {
             return true;
         };
-        if !editor.read(cx).dirty() {
+        // Studio zapisuje samo. Pytamy tylko wtedy, gdy ten zapis się nie udał.
+        if editor.update(cx, |studio, _| studio.finish()) {
             return true;
         }
         // Zachowaj pierwsze żądanie. Kolejne kliknięcie, Esc lub komunikat
@@ -1476,7 +1505,7 @@ impl Shell {
                 cx,
             ));
         if sound::owner(self.host.integrations).is_some() {
-            menu = menu.child(link(sound::PAGE, "AudioNGine", Icon::Volume, cx));
+            menu = menu.child(link(sound::PAGE, "Audio", Icon::Volume, cx));
         }
 
         column()

@@ -1,5 +1,6 @@
-//! The companion has no audio or HID owner. Its only trigger is EOF on a
-//! private pipe, including abrupt termination of the engine that owns it.
+//! A running hub watches the engine through `keeper`. Without the hub the
+//! engine starts a companion. It has no audio or HID owner. Its only trigger
+//! is EOF on a private pipe, including abrupt termination of its engine.
 use crate::{sessions, wasapi};
 use std::{
     fs::{self, File},
@@ -7,8 +8,10 @@ use std::{
     os::windows::process::CommandExt,
     path::PathBuf,
     process::{Child, Command, Stdio},
+    sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc},
+    time::Duration,
 };
-use steelngine_core::ipc;
+use steelngine_core::{ipc, keeper};
 
 fn path(name: &str) -> io::Result<PathBuf> {
     Ok(std::env::current_exe()?.with_file_name(format!("audiongine-{name}.state")))
@@ -25,9 +28,100 @@ fn lock() -> io::Result<File> {
     Ok(f)
 }
 
+/// Someone always watches: the hub, the companion or, for a moment, both.
+#[derive(Default)]
+struct Watch {
+    hub: Option<keeper::Farewell>,
+    companion: Option<Child>,
+    is_finished: bool,
+}
+
+impl Watch {
+    fn settle(&mut self) {
+        if let Some(hub) = &mut self.hub {
+            hub.settle();
+        }
+    }
+}
+
+type Shared = Arc<Mutex<Watch>>;
+
+fn state(watch: &Shared) -> MutexGuard<'_, Watch> {
+    watch.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn start_companion() -> io::Result<Child> {
+    Command::new(std::env::current_exe()?)
+        .arg("--audio-recovery-pipe")
+        .creation_flags(0x08000000)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+}
+
+fn dismiss(companion: Option<Child>) {
+    if let Some(mut child) = companion {
+        if let Some(mut pipe) = child.stdin.take() {
+            let _ = pipe.write_all(b"Q");
+        }
+        let _ = child.wait();
+    }
+}
+
+/// How long the engine waits for a hub that is already running.
+const ANSWER: Duration = Duration::from_millis(700);
+
+/// Where the watchers come from. Tests replace both of them.
+struct Source<A, C> {
+    ask_hub: A,
+    start_companion: C,
+    /// How often the engine looks for a hub that started later.
+    look: Duration,
+}
+
+/// Hands the watch to the hub when there is one, and takes it back when the
+/// hub is gone.
+fn follow_hub<A, C>(watch: &Shared, asked: &mpsc::Sender<()>, source: &Source<A, C>)
+where
+    A: Fn() -> io::Result<keeper::Watched>,
+    C: Fn() -> io::Result<Child>,
+{
+    loop {
+        if let Ok(watched) = (source.ask_hub)() {
+            let (farewell, hub) = watched.split();
+            {
+                let mut watch = state(watch);
+                watch.hub = Some(farewell);
+                if watch.is_finished {
+                    watch.settle();
+                    return;
+                }
+                dismiss(watch.companion.take());
+            }
+            let _ = asked.send(());
+            hub.wait_until_gone();
+            let mut watch = state(watch);
+            watch.hub = None;
+            if watch.is_finished {
+                return;
+            }
+            match (source.start_companion)() {
+                Ok(child) => watch.companion = Some(child),
+                Err(error) => ngine_core::trace::error("audio recovery", format_args!("{error}")),
+            }
+        }
+        let _ = asked.send(());
+        std::thread::sleep(source.look);
+        if state(watch).is_finished {
+            return;
+        }
+    }
+}
+
 pub struct Guard {
     _lock: File,
-    child: Child,
+    watch: Shared,
 }
 impl Guard {
     pub fn begin() -> io::Result<Self> {
@@ -35,33 +129,62 @@ impl Guard {
             std::thread::sleep(std::time::Duration::from_millis(100))
         })
         .ok_or(io::ErrorKind::WouldBlock)?;
-        let child = Command::new(std::env::current_exe()?)
-            .arg("--audio-recovery-pipe")
-            .creation_flags(0x08000000)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()?;
-        Ok(Self { _lock: lock, child })
+        let watch = begin_watch(Source {
+            ask_hub: keeper::ask,
+            start_companion,
+            look: Duration::from_secs(5),
+        })?;
+        Ok(Self { _lock: lock, watch })
     }
-    pub fn finish(mut self) {
-        if let Some(mut pipe) = self.child.stdin.take() {
-            let _ = pipe.write_all(b"Q");
+    pub fn finish(self) {
+        end_watch(&self.watch);
+    }
+}
+
+/// Returns only when someone already watches the engine.
+fn begin_watch<A, C>(source: Source<A, C>) -> io::Result<Shared>
+where
+    A: Fn() -> io::Result<keeper::Watched> + Send + 'static,
+    C: Fn() -> io::Result<Child> + Copy + Send + 'static,
+{
+    let start_companion = source.start_companion;
+    let watch = Shared::default();
+    let (asked, answer) = mpsc::channel();
+    let shared = watch.clone();
+    std::thread::Builder::new()
+        .name("audio-guard".into())
+        .spawn(move || follow_hub(&shared, &asked, &source))?;
+    let _ = answer.recv_timeout(ANSWER);
+    {
+        let mut watch = state(&watch);
+        if watch.hub.is_none() && watch.companion.is_none() {
+            watch.companion = Some(start_companion()?);
         }
-        let _ = self.child.wait();
     }
+    Ok(watch)
+}
+
+fn end_watch(watch: &Shared) {
+    let mut watch = state(watch);
+    watch.is_finished = true;
+    watch.settle();
+    dismiss(watch.companion.take());
 }
 
 pub fn watch() {
     if io::stdin().read_exact(&mut [0u8]).is_err() {
-        // The OS may close the pipe before the other handles. A restarted
-        // engine takes recovery responsibility itself if it wins the lock.
-        for _ in 0..20 {
-            if recover_if_idle() {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(100));
+        recover_soon();
+    }
+}
+
+/// The OS may close the pipe before the other handles. A restarted engine
+/// takes recovery responsibility itself if it wins the lock.
+pub fn recover_soon() {
+    for _ in 0..20 {
+        if recover_if_idle() {
+            break;
         }
+        std::thread::sleep(Duration::from_millis(100));
     }
 }
 
@@ -155,6 +278,60 @@ pub fn clear(name: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ngine_core::ipc::{Receiver, Sender, Server};
+
+    /// Any program that lives until its input ends.
+    fn companion() -> io::Result<Child> {
+        Command::new("findstr")
+            .arg("x")
+            .creation_flags(0x08000000)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+    }
+
+    fn accept(server: &Server) -> (Sender, Receiver) {
+        let (mut sender, mut receiver) = server.accept().unwrap();
+        assert!(receiver.recv::<serde_json::Value>().unwrap().is_some());
+        sender.send(&"Agreed").unwrap();
+        (sender, receiver)
+    }
+
+    fn until(watch: &Shared, is_done: impl Fn(&Watch) -> bool) {
+        let end = std::time::Instant::now() + Duration::from_secs(10);
+        while !is_done(&state(watch)) {
+            assert!(std::time::Instant::now() < end, "the watch did not change");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn hub_replaces_the_second_process_and_the_process_replaces_a_lost_hub() {
+        let name = format!("ngine-test-watch-{}", std::process::id());
+        let hub_name = name.clone();
+        let source = Source {
+            ask_hub: move || keeper::ask_at(&hub_name, "C:/ngine".into()),
+            start_companion: companion,
+            look: Duration::from_millis(20),
+        };
+        // Without the hub the engine has its own companion.
+        let watch = begin_watch(source).unwrap();
+        assert!(state(&watch).companion.is_some());
+        // A hub that starts later takes over and the companion ends.
+        let server = Server::bind_to(&name).unwrap();
+        let hub = accept(&server);
+        until(&watch, |w| w.hub.is_some() && w.companion.is_none());
+        // The hub is gone, so the companion comes back.
+        drop(hub);
+        until(&watch, |w| w.hub.is_none() && w.companion.is_some());
+        // The next hub learns that the engine ends on purpose.
+        let (_sender, mut receiver) = accept(&server);
+        until(&watch, |w| w.hub.is_some() && w.companion.is_none());
+        end_watch(&watch);
+        let word = receiver.recv::<serde_json::Value>().unwrap();
+        assert_eq!(word, Some(serde_json::json!("Settled")));
+        assert!(state(&watch).companion.is_none());
+    }
 
     #[test]
     fn uninstall_check_waits_for_the_companion_but_can_report_a_busy_owner() {

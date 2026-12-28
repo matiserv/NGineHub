@@ -216,7 +216,7 @@ impl GadgetSettings {
 
 /// Tempo ze wspólnego suwaka dla tylu cykli na sekundę.
 fn speed(cycles: f32) -> f32 {
-    ((cycles - 0.05) / 0.6).clamp(0.0, 1.0)
+    ngine_core::tempo::from_turns(cycles)
 }
 
 #[cfg(test)]
@@ -359,7 +359,7 @@ mod tests {
             (Pattern::Breathe, 0.5)
         );
         assert_eq!(breathe.color, Rgb(1, 2, 3));
-        assert!((0.05 + breathe.speed * 0.6 - 0.25).abs() < 1e-6);
+        assert!((ngine_core::tempo::turns(breathe.speed) - 0.25).abs() < 1e-6);
         let cycle = settings(Effect::Cycle, true).old_look().unwrap().lighting;
         assert_eq!(
             (cycle.effect, cycle.palette),

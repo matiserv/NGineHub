@@ -1,6 +1,6 @@
 {
   "oled.sdk": "App content (OLED SDK)",
-  "oled.sdk_hint": "Allow local apps to show temporary content on this display. Requires ScreenNGine. The SDK supports one primary keyboard and one station.",
+  "oled.sdk_hint": "Allow local apps to show temporary content on this display. The SDK supports one primary keyboard and one station.",
   "oled.transition.cut": "Instant",
   "oled.transition.slide": "Slide",
   "oled.transition.rise": "Slide up",
@@ -137,6 +137,9 @@
   "oled.item.value": "Number",
   "oled.item.bar": "Bar",
   "oled.item.ring": "Ring",
+  "oled.item.gauge": "Gauge",
+  "oled.item.column": "Column",
+  "oled.item.cells": "Segments",
   "oled.item.graph": "Graph",
   "oled.item.battery": "Battery",
   "oled.item.spectrum": "Audio spectrum",

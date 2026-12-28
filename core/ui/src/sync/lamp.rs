@@ -1240,6 +1240,9 @@ pub(super) mod tests {
             fn pause(&self) -> Duration {
                 Duration::from_millis(10)
             }
+            fn usual_pause(&self) -> Duration {
+                self.pause()
+            }
         }
         let (slow, fast, still) = (Fake::default(), Fake::default(), Fake::default());
         let mut lamps = [lamp("a", &slow), lamp("b", &fast), lamp("still", &still)];

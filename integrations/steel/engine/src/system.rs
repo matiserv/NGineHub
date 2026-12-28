@@ -84,13 +84,15 @@ impl Monitor {
         Self { traffic: network() }
     }
 
-    pub fn read(&mut self) -> Option<(Stats, Instant)> {
-        let data = Snapshot::sample([
+    pub fn read(&mut self, gpu: bool) -> Option<(Stats, Instant)> {
+        const ALL: [Metric; 4] = [
             Metric::CpuLoad,
             Metric::Ram,
             Metric::GpuLoad,
             Metric::GpuTemp,
-        ]);
+        ];
+        let wanted = if gpu { &ALL[..] } else { &ALL[..2] };
+        let data = Snapshot::sample(wanted.iter().copied());
         let traffic = network();
         let speed = match (self.traffic, traffic) {
             (Some(old), Some(new)) => {
@@ -191,7 +193,7 @@ mod tests {
         // Wątek próbkowania rozpoczyna pracę dopiero po pierwszym żądaniu.
         let deadline = Instant::now() + Duration::from_secs(8);
         let (stats, measured) = loop {
-            if let Some(data) = monitor.read() {
+            if let Some(data) = monitor.read(true) {
                 break data;
             }
             assert!(Instant::now() < deadline, "no CPU/RAM measurement");

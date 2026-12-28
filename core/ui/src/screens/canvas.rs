@@ -2,34 +2,12 @@
 //! thousandths. Physical clipping and pixel formats belong to the renderer.
 use super::*;
 use gpui::{IntoElement, KeyDownEvent, Render, Window, canvas, div, img, rgb};
-use ngine_core::oled::Scene;
 use std::time::Instant;
 
 const SIDEBAR: f32 = 310.;
 const SPLIT: f32 = 870.;
-
-pub(super) fn quick(display: Display) -> [Kind; 6] {
-    use Kind::*;
-    if display.mono {
-        [
-            Clock,
-            Motion(Scene::Eyes),
-            Binary,
-            Motion(Scene::Cube),
-            CpuGraph,
-            Motion(Scene::Stars),
-        ]
-    } else {
-        [
-            Gradient,
-            Aurora,
-            Clock,
-            CpuGraph,
-            Motion(Scene::Waves),
-            Analog,
-        ]
-    }
-}
+/// Pause between two preview frames.
+const FRAME: Duration = Duration::from_millis(50);
 
 fn dimensions(d: Display, room: f32) -> (f32, f32) {
     let factor = ((room - 56.).max(40.) / d.width as f32).min(330. / d.height as f32);
@@ -85,10 +63,26 @@ fn rotate((x, y): (f32, f32), angle: u16) -> (f32, f32) {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Grab {
     Move(i32, i32),
-    Resize,
+    /// The dragged corner. The opposite one stays in place.
+    Resize {
+        left: bool,
+        top: bool,
+    },
+}
+
+/// Bottom right first: it wins when a small widget has all corners in reach.
+const CORNERS: [(bool, bool); 4] = [(false, false), (true, false), (false, true), (true, true)];
+/// Smallest side in thousandths. A smaller widget could not be grabbed again.
+const SMALLEST: i32 = 40;
+
+fn corner(w: &Widget, (left, top): (bool, bool)) -> (u16, u16) {
+    (
+        if left { w.x } else { w.x + w.width },
+        if top { w.y } else { w.y + w.height },
+    )
 }
 
 fn masked(x: f32, y: f32, round: bool) -> bool {
@@ -101,11 +95,18 @@ fn hit(
     (x, y): (i32, i32),
     size: (f32, f32),
 ) -> Option<(usize, Grab)> {
-    if let Some(w) = widgets.get(selected)
-        && (x - i32::from(w.x + w.width)).abs() as f32 * size.0 < 9000.
-        && (y - i32::from(w.y + w.height)).abs() as f32 * size.1 < 9000.
-    {
-        return Some((selected, Grab::Resize));
+    if let Some(w) = widgets.get(selected) {
+        // The middle of a small widget still moves it.
+        let reach = |side: u16| (f32::from(side) / 3.).max(4000. / size.0.min(size.1));
+        let near =
+            |gap: i32, size: f32, side: u16| (gap.abs() as f32) < (10_000. / size).min(reach(side));
+        let grabbed = CORNERS.into_iter().find(|&at| {
+            let (a, b) = corner(w, at);
+            near(x - i32::from(a), size.0, w.width) && near(y - i32::from(b), size.1, w.height)
+        });
+        if let Some((left, top)) = grabbed {
+            return Some((selected, Grab::Resize { left, top }));
+        }
     }
     widgets
         .iter()
@@ -138,9 +139,18 @@ fn move_widget(w: &mut Widget, grab: Grab, x: i32, y: i32) {
             w.x = axis(x - a, w.width) as u16;
             w.y = axis(y - b, w.height) as u16;
         }
-        Grab::Resize => {
-            w.width = (x - i32::from(w.x)).clamp(1, 1000 - i32::from(w.x)) as u16;
-            w.height = (y - i32::from(w.y)).clamp(1, 1000 - i32::from(w.y)) as u16;
+        Grab::Resize { left, top } => {
+            let axis = |start: u16, length: u16, to: i32, from_start: bool| {
+                let (start, end) = (i32::from(start), i32::from(start + length));
+                let (start, end) = if from_start {
+                    (to.clamp(0, (end - SMALLEST).max(0)), end)
+                } else {
+                    (start, to.clamp((start + SMALLEST).min(1000), 1000))
+                };
+                (start as u16, (end - start) as u16)
+            };
+            (w.x, w.width) = axis(w.x, w.width, x, left);
+            (w.y, w.height) = axis(w.y, w.height, y, top);
         }
     }
 }
@@ -148,15 +158,22 @@ fn move_widget(w: &mut Widget, grab: Grab, x: i32, y: i32) {
 fn symbol(kind: Kind) -> Icon {
     match kind {
         Kind::Instrument(screen::Instrument::Battery) => Icon::Battery,
-        Kind::Clock | Kind::TrackTime => Icon::Clock,
+        Kind::Instrument(screen::Instrument::Spectrum(_)) => Icon::Bars,
+        Kind::Instrument(screen::Instrument::Frame) => Icon::Frame,
+        Kind::Instrument(screen::Instrument::Line) => Icon::Line,
+        Kind::Instrument(screen::Instrument::Symbol(_)) => Icon::Heart,
+        Kind::Instrument(screen::Instrument::Ring(_) | screen::Instrument::Gauge(_)) => Icon::Dial,
+        Kind::Clock | Kind::ShortClock | Kind::StackedClock | Kind::Uptime | Kind::TrackTime => {
+            Icon::Clock
+        }
         Kind::Analog => Icon::Analog,
         Kind::Binary => Icon::Binary,
-        Kind::Date => Icon::Calendar,
+        Kind::Date | Kind::LongDate | Kind::Weekday | Kind::Calendar => Icon::Calendar,
         Kind::Text => Icon::Text,
         Kind::Track | Kind::Artist | Kind::TrackBar => Icon::Note,
         Kind::Media => Icon::Image,
         Kind::Rgb | Kind::Gradient => Icon::Lamp,
-        Kind::Motion(_) | Kind::Aurora => Icon::Motion,
+        Kind::Motion(_) | Kind::Aurora | Kind::Moon => Icon::Motion,
         _ => Icon::Graph,
     }
 }
@@ -165,6 +182,7 @@ impl Studio {
     fn undo(&mut self, cx: &mut Context<Self>) {
         if let Some(old) = self.history.pop() {
             self.draft = old;
+            self.draft.enabled = self.before.enabled;
             self.observed = self.draft.clone();
             self.last_edit = None;
             self.changed_page();
@@ -242,7 +260,11 @@ impl Studio {
             {
                 area.child(pixel_grid(frame.clone(), display.mono))
             } else {
-                area.child(img(preview.image.clone()).size_full())
+                area.child(
+                    img(preview.image.clone())
+                        .size_full()
+                        .when(display.round, |v| v.rounded_full()),
+                )
             };
         } else {
             area = area.child(
@@ -274,20 +296,27 @@ impl Studio {
                         .border_color(rgb(ACCENT))
                         .when(circle, |v| v.rounded_full()),
                 )
-                .when(!masked(a, b, display.round), |v| {
-                    v.child(
+                .children(CORNERS.into_iter().filter_map(|at| {
+                    let (a, b) = corner(w, at);
+                    let (a, b) = rotate((a as f32 / 1000., b as f32 / 1000.), angle);
+                    // A quarter turn swaps the two diagonals.
+                    let falling = (at.0 == at.1) == angle.is_multiple_of(180);
+                    (!masked(a, b, display.round)).then(|| {
                         div()
                             .absolute()
                             .left(px((a * width - 5.).clamp(0., (width - 10.).max(0.))))
                             .top(px((b * height - 5.).clamp(0., (height - 10.).max(0.))))
                             .size(px(10.))
                             .rounded_sm()
-                            .bg(rgb(ACCENT)),
-                    )
-                });
+                            .bg(rgb(ACCENT))
+                            .when(falling, |v| v.cursor_nwse_resize())
+                            .when(!falling, |v| v.cursor_nesw_resize())
+                    })
+                }));
         }
         let moving = self.dragging.as_deref() == Some("screen-grab");
         area = area
+            .cursor_move()
             .on_mouse_down(
                 gpui::MouseButton::Left,
                 cx.listener(|v, _, window, cx| window.focus(&v.focus, cx)),
@@ -509,7 +538,7 @@ impl Studio {
                     .and_then(|s| s.clone());
                 navigation_item(
                     format!("screen-layer-{i}"),
-                    label(w.kind),
+                    gallery::title(w.kind),
                     symbol(w.kind),
                     selected == i,
                     cx,
@@ -556,55 +585,13 @@ impl Studio {
             .child(divider())
             .child(self.edit_widget(cx))
     }
-
-    fn palette(&self, cx: &mut Context<Self>) -> gpui::Div {
-        let items = self
-            .samples
-            .iter()
-            .enumerate()
-            .map(|(i, (kind, sample))| {
-                let kind = *kind;
-                tile_box(format!("quick-{i}"), false, cx)
-                    .on_click(cx.listener(move |v, _, _, cx| {
-                        if v.draft.widgets.len() >= 64 {
-                            return;
-                        }
-                        let mut w = Widget::new(kind);
-                        if !v.target.2.mono {
-                            w.color = [67, 220, 183];
-                        }
-                        if matches!(kind, Kind::Gradient | Kind::Aurora) {
-                            v.selected = 0;
-                            v.draft.widgets.insert(0, w);
-                        } else {
-                            if !v.draft.widgets.is_empty() {
-                                w.width = 500;
-                                w.height = 500;
-                                w.x = 250;
-                                w.y = 250;
-                            }
-                            v.selected = v.draft.widgets.len();
-                            v.draft.widgets.push(w);
-                        }
-                        v.field = None;
-                        cx.notify();
-                    }))
-                    .child(
-                        column()
-                            .w(px(100.))
-                            .gap_1()
-                            .items_center()
-                            .child(img(sample.clone()).w(px(100.)).h(px(50.)).rounded_md())
-                            .child(hint(label(kind)).max_w(px(100.)).truncate()),
-                    )
-            })
-            .collect::<Vec<_>>();
-        card(t!("screenui.new")).child(row().flex_wrap().gap_2().children(items))
-    }
 }
 
 impl Studio {
-    fn refresh(&mut self, cx: &mut Context<Self>) {
+    fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        for old in std::mem::take(&mut self.retired) {
+            cx.drop_image(old, Some(window));
+        }
         if self.grab.is_some() && self.dragging.is_none() {
             self.grab = None;
         }
@@ -624,10 +611,9 @@ impl Studio {
         if self.tick {
             return;
         }
-        if !self.target.0.starts_with("demo/")
-            && self
-                .lease_checked
-                .is_none_or(|t| t.elapsed() >= Duration::from_secs(1))
+        if self
+            .lease_checked
+            .is_none_or(|t| t.elapsed() >= Duration::from_secs(1))
         {
             self.lease_checked = Some(Instant::now());
             let id = self.target.0.clone();
@@ -650,17 +636,23 @@ impl Studio {
         if let Ok(mut preview) = self.frames.try_recv()
             && preview.revision == self.revision
         {
-            if !preview.samples.is_empty() {
-                self.samples = std::mem::take(&mut preview.samples);
-            }
             if !preview.thumbnails.is_empty() {
-                self.thumbnails = std::mem::take(&mut preview.thumbnails);
+                let new = std::mem::take(&mut preview.thumbnails);
+                self.retired
+                    .extend(std::mem::replace(&mut self.thumbnails, new));
             }
-            self.image = Some(preview);
+            let old = self.image.replace(preview);
+            self.retired.extend(old.map(|p| p.image));
         }
+        let old = if self.mode == Mode::Canvas {
+            let engine = self.engine(cx);
+            self.gallery.refresh(self.target.2, engine, self.dpi)
+        } else {
+            self.gallery.close()
+        };
+        self.retired.extend(old);
         if self.mode == Mode::Canvas && self.draft.valid() {
-            let refresh = self.samples.is_empty()
-                || self.draft.page_count() > 1 && self.thumbnails.is_empty();
+            let refresh = self.draft.page_count() > 1 && self.thumbnails.is_empty();
             let layout = if refresh {
                 self.draft.clone()
             } else {
@@ -672,9 +664,7 @@ impl Studio {
         }
         self.tick = true;
         cx.spawn(async move |entity, cx| {
-            cx.background_executor()
-                .timer(Duration::from_millis(100))
-                .await;
+            cx.background_executor().timer(FRAME).await;
             let _ = entity.update(cx, |v, cx| {
                 v.tick = false;
                 cx.notify();
@@ -683,13 +673,7 @@ impl Studio {
         .detach();
     }
 
-    fn header(
-        &self,
-        list: Vec<Target>,
-        connected: bool,
-        demo: bool,
-        cx: &mut Context<Self>,
-    ) -> gpui::Div {
+    fn header(&self, list: Vec<Target>, connected: bool, cx: &mut Context<Self>) -> gpui::Div {
         let d = self.target.2;
         let mut detail = format!(
             "{} × {}  ·  {}",
@@ -705,15 +689,13 @@ impl Studio {
             detail.push_str("  ·  ");
             detail.push_str(t!("screenui.round"));
         }
-        let name = if self.chosen {
-            caption(&self.target)
-        } else {
-            t!("screenui.choose_display").to_owned()
-        };
+        if !self.chosen {
+            return heading(t!("screenui.title"), t!("screenui.choose_display"));
+        }
         let chooser = select(
             "display",
             "",
-            name,
+            caption(&self.target),
             list.iter().map(|t| caption(t).into()).collect(),
             self,
             cx,
@@ -726,21 +708,11 @@ impl Studio {
                 }
             },
         );
-        let header = heading(
-            t!("screenui.title"),
-            if self.chosen {
-                detail
-            } else {
-                t!("screenui.choose_display").to_owned()
-            },
-        )
-        .flex_wrap()
-        .child(div().min_w_0().w(px(400.)).max_w_full().child(chooser));
-        if !self.chosen {
-            return column().gap_3().child(header);
-        }
+        let header = heading(t!("screenui.title"), detail)
+            .flex_wrap()
+            .child(div().min_w_0().w(px(400.)).max_w_full().child(chooser));
         let mut actions = row().gap_2().flex_wrap();
-        let finite = !demo && screen::upload_only(&self.target.0);
+        let finite = screen::upload_only(&self.target.0);
         if finite {
             let frame = self
                 .image
@@ -825,18 +797,6 @@ impl Studio {
                     },
                 ));
             }
-        } else if !demo {
-            actions = actions.child(hint(t!("screenui.use"))).child(toggle(
-                "screen-enable",
-                self.draft.enabled,
-                cx,
-                |v, _| {
-                    v.draft.enabled = !v.draft.enabled;
-                    if !v.draft.enabled {
-                        v.draft.app_content = false;
-                    }
-                },
-            ));
         }
         actions = actions.child(icon_button(
             "screen-reload",
@@ -849,48 +809,27 @@ impl Studio {
                 cx.notify();
             },
         ));
-        if !demo && !self.damaged {
-            let apply = |v: &mut Self, cx: &mut Context<Self>| {
-                let still_here = screen::displays()
-                    .iter()
-                    .any(|d| d.0 == v.target.0 && d.2 == v.target.2);
-                v.notice = Some(if !still_here {
-                    t!("screenui.offline")
-                } else {
-                    match screen::save_if_unchanged(
-                        &v.target.0,
-                        v.existed.then_some(&v.before),
-                        &v.draft,
-                    ) {
-                        Ok(true) => {
-                            v.before.clone_from(&v.draft);
-                            v.imported = None;
-                            v.existed = true;
-                            t!("screenui.ok")
-                        }
-                        Ok(false) => t!("screenui.conflict"),
-                        Err(_) => t!("screenui.fail"),
-                    }
-                });
-                cx.notify();
-            };
-            actions = actions.child(
-                if connected
-                    && self.draft.valid()
-                    && (self.draft != self.before || self.imported.is_some())
-                {
-                    primary("screen-save", Icon::Save, t!("screenui.save"), cx, apply)
-                } else {
-                    button_with(
-                        "screen-save",
-                        Icon::Save,
-                        t!("screenui.save"),
-                        false,
-                        cx,
-                        apply,
-                    )
-                },
-            );
+        if !self.damaged {
+            let off = !finite && !self.before.enabled;
+            let changed = self.draft != self.before || self.imported.is_some();
+            actions = actions.child(if connected && self.draft.valid() && (changed || off) {
+                primary(
+                    "screen-save",
+                    Icon::Save,
+                    t!("screenui.save"),
+                    cx,
+                    Self::apply,
+                )
+            } else {
+                button_with(
+                    "screen-save",
+                    Icon::Save,
+                    t!("screenui.save"),
+                    false,
+                    cx,
+                    Self::apply,
+                )
+            });
         }
         let menu = local_tabs(
             "screen-tabs",
@@ -917,18 +856,19 @@ impl Studio {
             Some(t!("screenui.damaged"))
         } else if !connected {
             Some(t!("screenui.offline"))
-        } else if demo {
-            Some(t!("screenui.empty"))
         } else if self.image.as_ref().is_some_and(|p| p.failed) {
             Some(t!("screenui.bad"))
         } else if let Some(note) = self.notice
-            && (note != t!("screenui.ok") || self.draft == self.before)
+            && (![t!("screenui.ok"), t!("screenui.released")].contains(&note)
+                || self.draft == self.before)
         {
             Some(note)
         } else if self.overridden {
             Some(t!("screenui.busy"))
         } else if self.draft != self.before {
             Some(t!("screenui.pending"))
+        } else if !finite && !self.before.enabled {
+            Some(t!("screenui.device_owned"))
         } else {
             None
         };
@@ -952,36 +892,66 @@ impl Studio {
     }
 }
 
+impl Studio {
+    /// Nothing to edit: no sample panel, only what to do next.
+    fn missing(&self, cx: &App) -> gpui::Div {
+        let inventory = cx.global::<crate::devices::Inventory>();
+        let looking = !inventory.scanned || inventory.scanning;
+        column()
+            .gap_4()
+            .w_full()
+            .max_w(px(1520.))
+            .child(heading(t!("screenui.title"), ""))
+            .child(
+                panel_box().child(
+                    column()
+                        .items_center()
+                        .gap_3()
+                        .py(px(48.))
+                        .child(icon(Icon::Screen, 40., TEXT_DIM))
+                        .child(card_title(if looking {
+                            t!("hub.rgb.read")
+                        } else {
+                            t!("screenui.empty")
+                        }))
+                        .child(
+                            hint(t!("screenui.empty_help"))
+                                .max_w(px(420.))
+                                .text_center(),
+                        ),
+                ),
+            )
+    }
+}
+
 impl Render for Studio {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.dpi = window.scale_factor();
-        let mut targets = targets();
-        if !self.chosen
-            && let Some(instance) = crate::selected_device(cx)
-        {
-            let ids = screen::display_ids(instance);
-            if !ids.is_empty() {
+        let mut targets = screen::displays();
+        if self.chosen && targets.is_empty() && self.draft == self.before {
+            self.leave();
+        }
+        if !self.chosen {
+            let wanted = crate::selected_device(cx).map(screen::display_ids);
+            if let Some(ids) = wanted.filter(|ids| !ids.is_empty()) {
                 targets.retain(|d| ids.contains(&d.0));
             }
-        }
-        // The shell can be opened before the first inventory scan finishes.
-        if self.target.0.starts_with("demo/")
-            && targets.first().is_some_and(|t| !t.0.starts_with("demo/"))
-            && self.draft == self.before
-        {
+            // The page can be opened before the first device scan finishes.
             if let [only] = targets.as_slice() {
                 self.choose(only.clone(), cx);
-            } else {
-                self.chosen = false;
-                self.target.0.clear();
             }
         }
-        let demo = self.target.0.starts_with("demo/");
         let connected = targets
             .iter()
             .any(|t| t.0 == self.target.0 && t.2 == self.target.2);
         if self.chosen {
-            self.refresh(cx);
+            self.refresh(window, cx);
+        }
+        if targets.is_empty() && !self.chosen {
+            return device_page(
+                "screens",
+                panel_page().items_center().child(self.missing(cx)),
+            );
         }
         let entity = cx.weak_entity();
         let ruler = canvas(
@@ -1008,7 +978,7 @@ impl Render for Studio {
             .w_full()
             .max_w(px(1520.))
             .child(ruler)
-            .child(self.header(targets.clone(), connected, demo, cx));
+            .child(self.header(targets.clone(), connected, cx));
         if !self.chosen {
             let choices = targets.into_iter().enumerate().map(|(i, t)| {
                 let d = t.2;
@@ -1042,7 +1012,13 @@ impl Render for Studio {
                                         )),
                                 ),
                             )
-                            .child(hint(caption_text)),
+                            .child(
+                                hint(caption_text)
+                                    .w_full()
+                                    .h(px(36.))
+                                    .text_center()
+                                    .line_clamp(2),
+                            ),
                     )
             });
             body = body.child(row().gap_3().flex_wrap().children(choices));
@@ -1060,7 +1036,7 @@ impl Render for Studio {
                 .when(!wide, |v| v.w_full())
                 .child(self.stage(room, cx))
                 .child(self.pages(cx))
-                .child(self.palette(cx));
+                .child(self.gallery(cx));
             let inspector = self
                 .layers(cx)
                 .flex_none()
@@ -1115,12 +1091,48 @@ mod tests {
         .unwrap();
         move_widget(&mut small, grab, 1000, 1000);
         assert_eq!((small.x, small.y), (700, 800));
-        move_widget(&mut small, Grab::Resize, 0, 0);
-        assert_eq!((small.width, small.height), (1, 1));
+        let corner = |left, top| Grab::Resize { left, top };
+        move_widget(&mut small, corner(false, false), 0, 0);
+        assert_eq!((small.width, small.height), (40, 40));
+        // The opposite corner never moves.
+        move_widget(&mut small, corner(true, true), 500, -20);
+        assert_eq!((small.x, small.width), (500, 240));
+        assert_eq!((small.y, small.height), (0, 840));
+        move_widget(&mut small, corner(true, false), 2000, 2000);
+        assert_eq!((small.x, small.width), (700, 40));
+        assert_eq!((small.y, small.height), (0, 1000));
     }
 
     #[test]
-    fn palette_and_size_follow_capabilities_without_brand_branching() {
+    fn every_corner_resizes_and_the_middle_moves() {
+        let size = (330., 330.);
+        for (width, height) in [(800, 240), (60, 60)] {
+            let widget = Widget {
+                x: 100,
+                y: 240,
+                width,
+                height,
+                ..Widget::new(Kind::Clock)
+            };
+            let widgets = [Widget::default(), widget.clone()];
+            for at in CORNERS {
+                let (x, y) = corner(&widget, at);
+                let (left, top) = at;
+                assert_eq!(
+                    hit(&widgets, 1, (x.into(), y.into()), size),
+                    Some((1, Grab::Resize { left, top }))
+                );
+            }
+            let (a, b) = (i32::from(width / 2), i32::from(height / 2));
+            assert_eq!(
+                hit(&widgets, 1, (100 + a, 240 + b), size),
+                Some((1, Grab::Move(a, b)))
+            );
+        }
+    }
+
+    #[test]
+    fn size_follows_the_panel_and_the_room() {
         for d in [
             Display {
                 width: 128,
@@ -1135,9 +1147,6 @@ mod tests {
                 mono: false,
             },
         ] {
-            assert_eq!(options(d).contains(&Kind::Gradient), !d.mono);
-            assert!(options(d).contains(&Kind::CpuGraph));
-            assert!(quick(d).iter().all(|effect| options(d).contains(effect)));
             for room in [360., 560., 960., 1450.] {
                 let (w, h) = dimensions(d, room);
                 assert!(w + 55. <= room && h <= 331.);

@@ -61,6 +61,7 @@ impl Displays {
         Needs {
             music: a.music || b.music,
             stats: a.stats || b.stats,
+            gpu: a.gpu || b.gpu,
             sound: a.sound || b.sound,
             keys: a.keys || b.keys,
             animated: a.animated || b.animated,

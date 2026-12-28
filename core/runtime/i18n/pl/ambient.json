@@ -10,5 +10,17 @@
   "hub.ambient.vu_meter": "Wskaźnik VU",
   "hub.ambient.sound_wave": "Fala dźwięku",
   "hub.ambient.resonance": "Rezonans",
-  "hub.ambient.petals": "Płatki"
+  "hub.ambient.petals": "Płatki",
+  "hub.ambient.mist": "Mgła",
+  "hub.ambient.ink": "Atrament w wodzie",
+  "hub.ambient.embers": "Iskry ogniska",
+  "hub.ambient.bubbles": "Bąbelki",
+  "hub.ambient.meteors": "Meteory",
+  "hub.ambient.drops": "Krople na wodzie",
+  "hub.ambient.honeycomb": "Plaster miodu",
+  "hub.ambient.code_rain": "Cyfrowy deszcz",
+  "hub.ambient.beams": "Lasery",
+  "hub.ambient.mosaic": "Mozaika",
+  "hub.ambient.spotlights": "Reflektory",
+  "hub.ambient.orb": "Kula energii"
 }

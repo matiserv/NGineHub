@@ -554,7 +554,8 @@ mod tests {
         assert_eq!(red(69, 0.4), 1);
         assert_eq!(red(70, 0.4), 2);
         assert_eq!(red(195, 0.4), 1);
-        assert_eq!(red(40, 1.), 2);
+        assert_eq!(red(13, 1.), 1);
+        assert_eq!(red(20, 1.), 2);
     }
 
     #[test]

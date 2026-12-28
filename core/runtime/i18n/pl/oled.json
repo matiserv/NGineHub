@@ -1,6 +1,6 @@
 {
   "oled.sdk": "Treści aplikacji (OLED SDK)",
-  "oled.sdk_hint": "Zezwól lokalnym aplikacjom na tymczasowe wyświetlanie treści na tym ekranie. Wymaga włączonego ScreenNGine. SDK obsługuje jedną główną klawiaturę i jedną stację.",
+  "oled.sdk_hint": "Zezwól lokalnym aplikacjom na tymczasowe wyświetlanie treści na tym ekranie. SDK obsługuje jedną główną klawiaturę i jedną stację.",
   "oled.transition.cut": "Od razu",
   "oled.transition.slide": "Przesunięcie",
   "oled.transition.rise": "Wjazd z dołu",
@@ -137,6 +137,9 @@
   "oled.item.value": "Liczba",
   "oled.item.bar": "Pasek",
   "oled.item.ring": "Pierścień",
+  "oled.item.gauge": "Wskaźnik",
+  "oled.item.column": "Słup",
+  "oled.item.cells": "Segmenty",
   "oled.item.graph": "Wykres",
   "oled.item.battery": "Bateria",
   "oled.item.spectrum": "Widmo dźwięku",

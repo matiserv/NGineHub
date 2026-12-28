@@ -5,6 +5,7 @@ use crate::desk::sync;
 use crate::i18n::{Language, language};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::SystemTime;
 
 const MAX_FILES: usize = 64;
@@ -64,14 +65,15 @@ pub struct Entry {
     pub path: PathBuf,
     stamp: Stamp,
     pub source: String,
-    pub program: Result<Program, Error>,
+    /// Galeria trzyma tę samą kopię, dopóki rysuje miniaturę.
+    pub program: Result<Arc<Program>, Error>,
 }
 
 impl Entry {
     fn load(path: PathBuf, stamp: Stamp) -> Self {
         let (source, program) = match read(&path) {
             Ok(source) => {
-                let program = Program::parse(&source);
+                let program = Program::parse(&source).map(Arc::new);
                 (source, program)
             }
             Err(error) => {
@@ -92,7 +94,11 @@ impl Entry {
     }
 
     pub fn title(&self) -> String {
-        let name = self.program.as_ref().ok().and_then(Program::name);
+        let name = self
+            .program
+            .as_ref()
+            .ok()
+            .and_then(|program| program.name());
         name.map_or_else(|| stem(&self.path), str::to_owned)
     }
 }

@@ -1,6 +1,6 @@
 {
   "corsair.link.hub": "Lies zuerst die Module im Tab LINK aus. Der Softwaremodus kann die Kühlung beeinflussen. Schließe andere Lüftersteuerungen.",
-  "corsair.link.lcd": "Ein aktives ScreenNGine-Layout hat Vorrang vor LINK-Inhalten. Andernfalls einen RGB-Effekt für das LCD und auf der Registerkarte LINK den Inhalt auswählen. Der Geräteeffekt stellt die Pumpenanzeige wieder her.",
+  "corsair.link.lcd": "Ein unter „Bildschirme“ angewendetes Layout hat Vorrang vor LINK-Inhalten. Andernfalls einen RGB-Effekt für das LCD und auf der Registerkarte LINK den Inhalt auswählen. Der Geräteeffekt stellt die Pumpenanzeige wieder her.",
   "corsair.link.probe": "Belegung auslesen",
   "corsair.link.probing": "Wird gelesen…",
   "corsair.link.probe_hint": "Das Auslesen aktiviert den Softwaremodus und erlaubt RGB für diesen Hub bis zum Trennen oder Beenden. Pumpe und Lüfter können beeinflusst werden. Schließe andere Lüftersteuerungen.",

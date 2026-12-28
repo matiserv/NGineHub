@@ -80,15 +80,19 @@ impl Output for Controlled {
         result.map_err(|_| Error::Unavailable)
     }
 
-    // Każda klatka to dwa zapytania SDK, a część kart i pamięci przyjmuje kolory
-    // przez I2C. Serwer odpowiada, zanim sprzęt je dostanie, więc czas wysyłania
-    // nie powie, że urządzenie nie nadąża.
     fn pause(&self) -> Duration {
-        Duration::from_millis(60)
+        Duration::from_millis(16)
+    }
+
+    // Każda klatka to dwa zapytania SDK, a część kart i pamięci przyjmuje kolory
+    // przez I2C. Serwer trzyma tylko najnowsze kolory każdego kontrolera, więc
+    // wolny sprzęt gubi klatki, zamiast ustawiać je w kolejce.
+    fn usual_pause(&self) -> Duration {
+        Duration::from_millis(33)
     }
 
     fn settles(&self) -> Duration {
-        self.pause()
+        Duration::from_millis(60)
     }
 }
 

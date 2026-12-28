@@ -1,6 +1,6 @@
 {
   "corsair.link.hub": "Read modules in LINK first. Software mode may affect cooling. Close other fan controllers.",
-  "corsair.link.lcd": "An enabled ScreenNGine layout takes priority over LINK content. Otherwise choose a lighting effect for the LCD and select content on the LINK tab. The device effect restores the pump screen.",
+  "corsair.link.lcd": "A layout applied in Screens takes priority over LINK content. Otherwise choose a lighting effect for the LCD and select content on the LINK tab. The device effect restores the pump screen.",
   "corsair.link.probe": "Read layout",
   "corsair.link.probing": "Reading…",
   "corsair.link.probe_hint": "Reading enables software mode and allows RGB for this hub until disconnect or exit. This may affect pump and fan operation. Close other fan controllers.",

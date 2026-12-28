@@ -4,7 +4,7 @@ use super::*;
 use ngine_core::telemetry::{History, Metric, Snapshot};
 use ngine_core::{
     adapters::interface_key,
-    desk::{SyncFrame, SyncProfile},
+    desk::{SyncClock, SyncFrame, SyncProfile},
     layout::Layout,
 };
 use serde::{Deserialize, Serialize};
@@ -276,6 +276,8 @@ pub(super) struct Dashboard {
     readings: Snapshot,
     history: HashMap<Metric, History>,
     monitoring: bool,
+    /// Następna klatka podglądu RGB jest już zamówiona.
+    moving: bool,
 }
 
 impl Dashboard {
@@ -314,6 +316,7 @@ impl Dashboard {
             readings: Snapshot::default(),
             history: HashMap::new(),
             monitoring: false,
+            moving: false,
         };
         if cx.has_global::<Pending>() {
             let owner = cx.weak_entity();
@@ -401,6 +404,41 @@ impl Dashboard {
 }
 
 impl Home {
+    /// Mapa świateł pokazuje tę samą chwilę efektu co urządzenia.
+    fn animate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        const PAUSE: std::time::Duration = std::time::Duration::from_millis(33);
+        let isolated = self.isolated;
+        let shown = self.dashboard.grid();
+        let shown = shown.widgets.iter().any(|w| w.kind == Kind::Lighting);
+        let Some(preview) = &mut self.dashboard.preview else {
+            return;
+        };
+        if !shown || !preview.profile.enabled || !preview.animated() {
+            return;
+        }
+        // GPUI zwalnia zegar razem z wejściem i dźwiękiem po zejściu ze strony.
+        let clock = window.use_keyed_state("dashboard-clock", cx, |_, _| {
+            std::cell::RefCell::new(SyncClock::default())
+        });
+        let mut clock = clock.read(cx).borrow_mut();
+        let frame = if isolated {
+            Some(clock.frame_for(preview.profile))
+        } else {
+            clock.frame()
+        };
+        match frame {
+            Some(frame) => *preview = frame,
+            None => preview.profile.enabled = false,
+        }
+        drop(clock);
+        if !std::mem::replace(&mut self.dashboard.moving, true) {
+            crate::motion::after(PAUSE, window, cx, |home, cx| {
+                home.dashboard.moving = false;
+                cx.notify();
+            });
+        }
+    }
+
     fn monitor(&mut self, cx: &mut Context<Self>) {
         let board = &mut self.dashboard;
         let grid = board.draft.as_ref().unwrap_or(&board.saved);

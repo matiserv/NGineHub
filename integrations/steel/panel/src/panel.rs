@@ -301,7 +301,7 @@ fn views(panel: &Entity<Panel>, tabs: Vec<Tab>, cx: &mut App) -> Vec<device_pane
 #[cfg(debug_assertions)]
 fn example(scope: Scope, cx: &mut App) -> Entity<Panel> {
     use steelngine_core::config::ChatMixSource;
-    use steelngine_core::{Device, Health};
+    use steelngine_core::{Device, EffectState, Health};
     let tab = scope.tabs(&[EXAMPLE])[0];
     cx.new(|cx| {
         let mut panel = Panel::new(tab, scope, None, Connection::Preview, cx);
@@ -329,7 +329,10 @@ fn example(scope: Scope, cx: &mut App) -> Entity<Panel> {
             chatmix: (100, 100),
             channels: Health::Running,
             mic: Health::Running,
-            programs: vec!["Game.exe".into(), "Discord.exe".into()],
+            programs: ["Game.exe", "Discord.exe", "Spotify.exe", "vivaldi.exe"]
+                .map(Into::into)
+                .to_vec(),
+            effect: EffectState::Working,
             ..Default::default()
         };
         panel.meters = Meters {
@@ -808,7 +811,7 @@ impl panel::Controller for Panel {
         let off = self.is_audio() && !self.config.audio_enabled;
         let toggle = (off || self.tab == Tab::Mix).then(|| pages::mix::audio_toggle(self, cx));
         if off {
-            return Content::message("AudioNGine", t!("steel.audio.off")).with_header(toggle);
+            return Content::message("Audio", t!("steel.audio.off")).with_header(toggle);
         }
         let page = match self.tab {
             Tab::Mix => pages::mix::page(self, cx),

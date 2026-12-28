@@ -19,11 +19,22 @@ pub(crate) const PAGE: &str = "audio";
 
 struct SystemAudio {
     entry: &'static Integration,
+    guard: fn(),
     resume: fn(),
 }
 static AUDIO: std::sync::OnceLock<SystemAudio> = std::sync::OnceLock::new();
-pub fn register_audio(entry: &'static Integration, resume: fn()) {
-    let _ = AUDIO.set(SystemAudio { entry, resume });
+/// `guard` pilnuje dźwięku na wypadek awarii silnika, `resume` go uruchamia.
+pub fn register_audio(entry: &'static Integration, guard: fn(), resume: fn()) {
+    let _ = AUDIO.set(SystemAudio {
+        entry,
+        guard,
+        resume,
+    });
+}
+pub(crate) fn guard() {
+    if let Some(audio) = AUDIO.get() {
+        (audio.guard)();
+    }
 }
 pub(crate) fn resume() {
     if let Some(audio) = AUDIO.get() {

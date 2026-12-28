@@ -4,7 +4,7 @@ use super::{Point, SyncProfile, speed_factor};
 use crate::config::Rgb;
 use crate::effects::{Inks, far, paint};
 use crate::layout::{HEIGHT, WIDTH};
-use crate::noise::rnd;
+use crate::noise::{rnd, smooth};
 use serde::{Deserialize, Serialize};
 use std::f32::consts::TAU;
 
@@ -23,10 +23,26 @@ pub enum Ambient {
     SoundWave,
     Resonance,
     Petals,
+    Mist,
+    Ink,
+    Embers,
+    Bubbles,
+    Meteors,
+    Drops,
+    Honeycomb,
+    CodeRain,
+    Beams,
+    Mosaic,
+    Spotlights,
+    Orb,
 }
 
 fn wave(angle: f32) -> f32 {
     0.5 + 0.5 * angle.cos()
+}
+
+fn cell(value: f32) -> u32 {
+    value.floor() as i32 as u32
 }
 
 /// Miękka krawędź pasma zapobiega przeskokom między diodami.
@@ -42,25 +58,42 @@ impl Ambient {
             (Self::Dunes, "Wydmy"),
             (Self::Eclipse, "Zaćmienie"),
             (Self::Fireflies, "Świetliki"),
+            (Self::Mist, "Mgła"),
+            (Self::Ink, "Atrament w wodzie"),
+            (Self::Embers, "Iskry ogniska"),
+            (Self::Bubbles, "Bąbelki"),
         ],
         &[
             (Self::Kaleidoscope, "Kalejdoskop"),
             (Self::Orbits, "Orbity"),
             (Self::Helix, "Podwójna helisa"),
             (Self::Tunnel, "Tunel świetlny"),
+            (Self::Meteors, "Meteory"),
+            (Self::Drops, "Krople na wodzie"),
+            (Self::Honeycomb, "Plaster miodu"),
+            (Self::CodeRain, "Cyfrowy deszcz"),
+            (Self::Beams, "Lasery"),
+            (Self::Mosaic, "Mozaika"),
         ],
         &[
             (Self::VuMeter, "Wskaźnik VU"),
             (Self::SoundWave, "Fala dźwięku"),
             (Self::Resonance, "Rezonans"),
             (Self::Petals, "Płatki"),
+            (Self::Spotlights, "Reflektory"),
+            (Self::Orb, "Kula energii"),
         ],
     ];
 
     pub fn audio(self) -> bool {
         matches!(
             self,
-            Self::VuMeter | Self::SoundWave | Self::Resonance | Self::Petals
+            Self::VuMeter
+                | Self::SoundWave
+                | Self::Resonance
+                | Self::Petals
+                | Self::Spotlights
+                | Self::Orb
         )
     }
 
@@ -170,6 +203,175 @@ impl Ambient {
                 let radius = far(x, y);
                 (radius * 0.4 + t * 0.04, band(radius - edge, 0.35 * size))
             }
+            Self::Mist => {
+                let low = smooth(x * 1.3 / size + t * 0.35, y * 1.6 / size + t * 0.12);
+                let high = smooth(x * 2.6 / size - t * 0.25, y * 3. / size + 7.3);
+                (
+                    low * 0.9 + high * 0.2,
+                    (low * 0.9 + high * 0.6 - 0.3).clamp(0., 1.),
+                )
+            }
+            Self::Ink => {
+                // Szum przesuwa punkt, w którym czytamy następny szum.
+                let bend_x = smooth(x * 1.1 / size + t * 0.2, y * 1.1 / size);
+                let bend_y = smooth(x * 1.1 / size - 4.7, y * 1.1 / size - t * 0.2);
+                let depth = smooth(
+                    (x + 2. * bend_x) * 1.6 / size,
+                    (y + 2. * bend_y) * 1.6 / size + t * 0.15,
+                );
+                (
+                    depth + bend_x * 0.4,
+                    0.2 + 0.8 * wave((depth * 3. + bend_y) * TAU),
+                )
+            }
+            Self::Embers | Self::Bubbles => {
+                let is_ember = self == Self::Embers;
+                let wide = size * if is_ember { 5. } else { 9. };
+                let column = cell(at.x / wide);
+                let mut brightest = (0., 0.);
+                for n in 0..if is_ember { 5 } else { 2 } {
+                    let seed = rnd(column, n * 7 + 1);
+                    let climb = t * (0.22 + 0.2 * seed) + seed * 5. + n as f32 * 0.4;
+                    let height = climb.rem_euclid(1.);
+                    let place = rnd(column, cell(climb).wrapping_mul(13).wrapping_add(n));
+                    let sway = 0.12 * (climb * 9. + seed * TAU).sin();
+                    let dx =
+                        at.x - (at.x / wide).floor() * wide - wide * (0.3 + 0.4 * place + sway);
+                    let dy = at.y - HEIGHT * (1.15 - 1.3 * height);
+                    let distance = far(dx, dy);
+                    let glow = if is_ember {
+                        band(distance, wide * 0.42) * (1. - height).sqrt()
+                    } else {
+                        let rim = wide * (0.16 + 0.12 * seed);
+                        band(distance - rim, wide * 0.13) + 0.25 * band(distance, rim)
+                    };
+                    if glow > brightest.1 {
+                        brightest = (seed * 0.8 + place * 0.2, glow.min(1.));
+                    }
+                }
+                brightest
+            }
+            Self::Meteors => {
+                let along = 0.8 * x + 0.6 * y;
+                let lane = (0.8 * y - 0.6 * x) * 3.4 / size;
+                let seed = rnd(cell(lane), 3);
+                let flight = (t * (0.32 + 0.3 * seed) + seed * 7.).rem_euclid(1.);
+                let behind = flight * 6.4 - 2.6 - along;
+                let tail = if behind >= 0. {
+                    (1. - behind / (1.5 * size)).max(0.).powi(2)
+                } else {
+                    band(behind, 0.14)
+                };
+                (seed, tail * band(lane - lane.floor() - 0.5, 0.5))
+            }
+            Self::Drops => {
+                let mut brightest = (0., 0.);
+                for i in 0..5 {
+                    let turn = t * 0.42 + i as f32 / 5.;
+                    let (n, age) = (cell(turn), turn.rem_euclid(1.));
+                    let dx = x - (rnd(n, i) * 2. - 1.) * WIDTH / HEIGHT;
+                    let dy = y - (rnd(n, i + 9) * 2. - 1.);
+                    let ring = far(dx, dy) - age * 1.7 * size;
+                    let glow = band(ring, (0.14 + 0.16 * age) * size) * (1. - age);
+                    if glow > brightest.1 {
+                        brightest = (rnd(n, i + 20), glow);
+                    }
+                }
+                brightest
+            }
+            Self::Honeycomb => {
+                // Zaokrąglenie we współrzędnych sześciennych wskazuje środek komórki.
+                let scale = 3.4 / size;
+                let (px, py) = (x * scale, y * scale);
+                let (q, r) = (0.577_35 * px - py / 3., py * 2. / 3.);
+                let s = -q - r;
+                let (mut near_q, mut near_r, near_s) = (q.round(), r.round(), s.round());
+                let (dq, dr, ds) = ((near_q - q).abs(), (near_r - r).abs(), (near_s - s).abs());
+                if dq > dr && dq > ds {
+                    near_q = -near_r - near_s;
+                } else if dr > ds {
+                    near_r = -near_q - near_s;
+                }
+                let dx = px - 1.732_05 * (near_q + near_r / 2.);
+                let dy = py - 1.5 * near_r;
+                let seed = rnd(cell(near_q), cell(near_r));
+                let pulse = wave(t * (1.2 + 1.4 * seed) + seed * TAU).powi(2);
+                let rim = (3.2 * (0.98 - far(dx, dy))).clamp(0., 1.);
+                (seed, (0.1 + 0.9 * pulse) * rim)
+            }
+            Self::CodeRain => {
+                let column = at.x / (0.9 + size * 1.1);
+                let seed = rnd(cell(column), 5);
+                let tail = 5. + 15. * size;
+                let head = (t * (0.18 + 0.26 * seed) + seed * 3.).rem_euclid(1.) * (HEIGHT + tail);
+                let above = head - at.y;
+                let trail = if above >= 0. {
+                    (1. - above / tail).max(0.)
+                } else {
+                    band(above, 0.8)
+                };
+                let glyph = rnd(
+                    cell(column),
+                    cell(at.y / 1.5).wrapping_add(cell(t * 5.).wrapping_mul(31)),
+                );
+                (0.5 * trail.powi(6), trail.powf(1.4) * (0.55 + 0.45 * glyph))
+            }
+            Self::Beams => {
+                let mut brightest = (0., 0.);
+                for (i, side) in [-1.3_f32, 0., 1.3].into_iter().enumerate() {
+                    let i = i as f32;
+                    let tilt = 0.85 * (t * (1.1 + 0.27 * i) + i * 2.1).sin();
+                    let (s, c) = tilt.sin_cos();
+                    let off = (x - side) * c + (y - 1.25) * s;
+                    let glow = band(off, 0.16 * size) + 0.22 * band(off, 0.6 * size);
+                    if glow > brightest.1 {
+                        brightest = (i * 0.25, glow.min(1.));
+                    }
+                }
+                brightest
+            }
+            Self::Mosaic => {
+                let wide = 5.5 * size;
+                let tile = cell(at.x / wide)
+                    .wrapping_mul(97)
+                    .wrapping_add(cell(at.y / wide));
+                let turn = t * 0.55 + rnd(tile, 1);
+                let (n, part) = (cell(turn), turn.rem_euclid(1.));
+                let blend = part * part * (3. - 2. * part);
+                let mix = |salt: u32| {
+                    let (from, to) = (
+                        rnd(tile, n.wrapping_add(salt)),
+                        rnd(tile, n.wrapping_add(salt + 1)),
+                    );
+                    from + (to - from) * blend
+                };
+                (mix(3), 0.25 + 0.75 * mix(4001))
+            }
+            Self::Spotlights => {
+                let mut brightest = (0., 0.);
+                for i in 0..4 {
+                    let i = i as f32;
+                    let tilt = 0.7 * (t * (0.9 + 0.2 * i) + i * 1.7).sin();
+                    let (s, c) = tilt.sin_cos();
+                    let (dx, dy) = (x + 1.35 - 0.9 * i, y + 1.2);
+                    let depth = dy * c - dx * s;
+                    let glow = band(
+                        dx * c + dy * s,
+                        (0.08 + 0.3 * level) * size * depth.max(0.2),
+                    );
+                    if glow > brightest.1 {
+                        brightest = (i * 0.22, glow);
+                    }
+                }
+                brightest
+            }
+            Self::Orb => {
+                let core = (0.2 + 0.85 * level) * size;
+                let radius = far(x, y);
+                let flare = wave(y.atan2(x) * 7. - 3. * t);
+                let glow = band(radius, core) + 0.6 * flare * band(radius - core, 0.4 * size);
+                (radius * 0.45 + 0.1 * flare, glow.min(1.))
+            }
         };
         profile
             .background
@@ -229,7 +431,7 @@ mod tests {
             }
             gallery.push(colors);
         }
-        assert_eq!(gallery.len(), 12);
+        assert_eq!(gallery.len(), 24);
     }
 
     #[test]

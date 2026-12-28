@@ -8,7 +8,7 @@
   "scripts.edit": "Otwórz plik efektu",
   "scripts.remove": "Usuń efekt",
   "scripts.remove_confirm": "Kliknij jeszcze raz, żeby usunąć plik",
-  "scripts.live": "Po zapisaniu pliku podgląd odświeża się sam. Na urządzenia nowa wersja trafia po kliknięciu Zastosuj.",
+  "scripts.live": "Po zapisaniu pliku efekt odświeża się sam.",
   "scripts.old_version": "Ten plik ma błąd, dlatego działa poprzednia wersja efektu.",
   "scripts.missing": "Nie udało się wczytać tego efektu. Wybierz go ponownie, do tego czasu świeci jednolity kolor.",
   "scripts.import_error": "Nie udało się dodać tego pliku. Efekt to plik tekstowy UTF-8 do 16 KB.",

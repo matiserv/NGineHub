@@ -2,6 +2,7 @@
 
 mod bitmap;
 mod change;
+mod gauges;
 mod picture;
 mod scenes;
 mod symbols;
@@ -13,11 +14,12 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use ngine_core::oled::{
-    Align, Area, Font, Item, Kind, Live, Page, SPECTRUM, Source, SpectrumStyle, Tone,
+    Align, Area, Item, Kind, Live, Page, SPECTRUM, Source, SpectrumStyle, Tone,
 };
 
 pub use bitmap::Bitmap;
 pub use change::{LENGTH as TRANSITION, blend};
+pub(crate) use gauges::{Month, moon};
 pub use picture::Picture;
 pub use text::{Fonts, caption};
 
@@ -180,6 +182,12 @@ impl Painter {
             }
             Kind::Bar(source) => out.bar(0, 0, wide, high, live.level(*source)),
             Kind::Ring(source) => self.ring(&mut out, live.level(*source), &live.text(*source)),
+            Kind::Gauge(source) => {
+                let (value, text) = (live.level(*source), live.text(*source));
+                gauges::dial(&mut self.fonts, &mut out, value, &text);
+            }
+            Kind::Column(source) => gauges::column(&mut out, live.level(*source)),
+            Kind::Cells(source) => gauges::cells(&mut out, live.level(*source)),
             Kind::Graph(source) => self.graph(&mut out, *source),
             Kind::Battery => battery(&mut out, live, now),
             Kind::Spectrum(style) => self.spectrum(&mut out, live, *style),
@@ -204,6 +212,10 @@ impl Painter {
             Kind::Line => out.fill(0, 0, wide, high, true),
         }
         out
+    }
+
+    pub(crate) fn calendar(&mut self, area: Area, month: Month) -> Bitmap {
+        gauges::calendar(&mut self.fonts, area, month)
     }
 
     /// Napis w polu. Za długi przewija się w kółko.
@@ -246,8 +258,7 @@ impl Painter {
         }
         // Procent wewnątrz, jeśli się mieści.
         let label = text.trim_end_matches('%');
-        let size = if outer >= 18.0 { 13 } else { 8 };
-        let drawn = self.fonts.render(label, Font::Pixel, size);
+        let drawn = gauges::number(&mut self.fonts, label, outer);
         if (drawn.width() as f32) < (outer - thick) * 2.0 {
             let x = (out.width() as i32 - drawn.width() as i32 + 1) / 2;
             let y = (out.height() as i32 - drawn.height() as i32 + 1) / 2;
@@ -612,6 +623,9 @@ mod tests {
             Kind::Text(long.into()),
             Kind::Bar(Source::Cpu),
             Kind::Ring(Source::Cpu),
+            Kind::Gauge(Source::Cpu),
+            Kind::Column(Source::Cpu),
+            Kind::Cells(Source::Cpu),
             Kind::Spectrum(SpectrumStyle::Peaks),
             Kind::Analog { seconds: true },
             Kind::Battery,

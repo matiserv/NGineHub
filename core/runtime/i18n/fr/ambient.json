@@ -10,5 +10,17 @@
   "hub.ambient.vu_meter": "VU-mètre",
   "hub.ambient.sound_wave": "Onde sonore",
   "hub.ambient.resonance": "Résonance",
-  "hub.ambient.petals": "Pétales"
+  "hub.ambient.petals": "Pétales",
+  "hub.ambient.mist": "Brume",
+  "hub.ambient.ink": "Encre dans l’eau",
+  "hub.ambient.embers": "Braises",
+  "hub.ambient.bubbles": "Bulles",
+  "hub.ambient.meteors": "Météores",
+  "hub.ambient.drops": "Gouttes d’eau",
+  "hub.ambient.honeycomb": "Nid d’abeille",
+  "hub.ambient.code_rain": "Pluie numérique",
+  "hub.ambient.beams": "Lasers",
+  "hub.ambient.mosaic": "Mosaïque",
+  "hub.ambient.spotlights": "Projecteurs",
+  "hub.ambient.orb": "Boule d’énergie"
 }

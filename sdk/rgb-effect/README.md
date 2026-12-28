@@ -15,9 +15,9 @@ color = color1 * light
 
 1. Open **RGB Studio → Effects → Custom effect**.
 2. Select **Add from file** and choose `wave.txt`. You should see a preview immediately.
-3. Choose **Enable shared RGB** or **Apply** to send the effect to your devices.
+3. Choose **Enable shared RGB** to send the effect to your devices. If it is already on, the effect appears on them right away.
 
-Keep the window open. Change `0.3` to `1` and save the file. The preview refreshes automatically. Click **Apply** to send the new version to your devices.
+Keep the window open. Change `0.3` to `1` and save the file. The preview and your devices refresh automatically.
 
 **Add examples** installs six commented effects from [examples](examples). Feel free to adapt them.
 

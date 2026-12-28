@@ -7,7 +7,7 @@ Use the session SDK for a temporary OLED or LCD view, a ChatMix controller or sh
 1. Enable the local API in **Settings → Programs**. Add a dedicated program key for each required permission. Save the secret when it is displayed. Removing the program revokes its active connections. Leave LAN access off unless an older HTTP integration needs it.
 2. Keep the hub running. After configuration, `NGineHub.exe --sdk` starts the background host without opening the main window. The host still needs a local user session, the enabled API and the relevant integrations.
 3. In this directory, set `NGINE_SCREEN_KEY` in your environment to a screens key. Run `python oled_text.py`. If more than one monochrome display is connected, set `NGINE_SCREEN_ID` to a value returned by `session.screens()`. The example releases the display after five seconds.
-4. On Windows, enable AudioNGine, select its software slider and assign applications to Game and Chat. Set `NGINE_MIX_KEY` to a ChatMix key and run `python chatmix.py`. It favours Chat for five seconds and releases the mix. It preserves any subsequent user adjustment.
+4. On Windows, turn on **Tools → Audio**, select its software slider and assign applications to Game and Chat. Set `NGINE_MIX_KEY` to a ChatMix key and run `python chatmix.py`. It favours Chat for five seconds and releases the mix. It preserves any subsequent user adjustment.
 
 The [display example](oled_text.py) and [audio example](chatmix.py) run against a simulated host during `python -B -m unittest discover`. Keep keys out of log files and source control.
 

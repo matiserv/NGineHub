@@ -16,5 +16,5 @@
   <rect x="16" y="790" width="1968" height="46" rx="8" fill="#33302d"/>
   <path d="M20 792H1980" fill="none" stroke="#635e59" stroke-width="3"/>
   <rect x="820" y="832" width="360" height="14" rx="7" fill="#191817"/>
-  <circle cx="1930" cy="814" r="7" fill="#8e8780"/>
+  <ellipse cx="1930" cy="814" rx="7" ry="4.88" fill="#8e8780"/>
 </svg>

@@ -54,7 +54,7 @@ fn program_name(program: &str) -> String {
         HUB => "NGineHub".into(),
         "logingine" => "LogiNGine".into(),
         "steelngine" => "SteelNGine".into(),
-        "audiongine" => "AudioNGine".into(),
+        "audiongine" => "Audio".into(),
         other => other.into(),
     }
 }

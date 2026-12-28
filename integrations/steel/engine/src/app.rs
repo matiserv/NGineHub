@@ -1223,6 +1223,9 @@ impl App {
         self.wanted
             .stats
             .store(needs.stats || custom.stats || self.viewing, Relaxed);
+        self.wanted
+            .gpu
+            .store(needs.gpu || custom.gpu || self.viewing, Relaxed);
         self.hears = needs.sound || custom.sound || self.viewing;
         // Efekty mają tańczyć do tego, co słychać w słuchawkach, a nie do
         // kabla, który bywa wtedy wyjściem domyślnym.
@@ -1656,20 +1659,25 @@ impl App {
         }
         // Wyciszenie klawiszem zmienia konfigurację, ale niekoniecznie State.
         let worn = self.worn();
+        let mouse = self
+            .state
+            .mice
+            .iter()
+            .find(|m| Some(&m.instance) == self.config.mouse_instance.as_ref())
+            .filter(|m| {
+                steelngine_core::battery_fresh(self.state.mouse_samples.get(&m.session).copied())
+            })
+            .and_then(|m| m.battery);
         let status = tray::Audio {
+            devices: if crate::audio() {
+                Vec::new()
+            } else {
+                wired(&self.state, mouse.is_some())
+            },
+            headset: self.state.nova.is_some() || self.state.headset.is_some(),
             connected: worn.is_some(),
             battery: worn.and_then(|w| Some((w.battery?, w.charging))),
-            mouse: self
-                .state
-                .mice
-                .iter()
-                .find(|m| Some(&m.instance) == self.config.mouse_instance.as_ref())
-                .filter(|m| {
-                    steelngine_core::battery_fresh(
-                        self.state.mouse_samples.get(&m.session).copied(),
-                    )
-                })
-                .and_then(|m| m.battery),
+            mouse,
             audio_enabled: crate::audio() && self.config.audio_enabled,
             muted: crate::audio()
                 && self.config.audio_enabled
@@ -1682,8 +1690,9 @@ impl App {
                 && !self.talking,
             hardware_muted: worn.is_some_and(|w| w.muted),
         };
-        if self.tray_status.replace(status) != Some(status) {
-            self.tray.show(tray::Status::Audio(status));
+        if self.tray_status.as_ref() != Some(&status) {
+            self.tray.show(tray::Status::Audio(status.clone()));
+            self.tray_status = Some(status);
         }
     }
 
@@ -1727,6 +1736,26 @@ impl App {
             let _ = thread.join();
         }
     }
+}
+
+/// Podłączony sprzęt poza słuchawkami. Mysz z odczytem baterii ma w dymku
+/// własny wiersz.
+fn wired(state: &State, has_mouse_battery: bool) -> Vec<String> {
+    let mice = state.mice.iter().map(|mouse| mouse.pid);
+    let mice = mice.filter(|_| !has_mouse_battery);
+    let mut names: Vec<_> = state
+        .keyboard
+        .into_iter()
+        .chain(mice)
+        .chain(state.lamp)
+        .map(|pid| {
+            let name = catalog::name(pid);
+            name.unwrap_or(ngine_core::t!("steel.program.device"))
+                .to_owned()
+        })
+        .collect();
+    names.dedup();
+    names
 }
 
 /// Programy, dla których profil gry ma sens.

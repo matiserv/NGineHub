@@ -17,7 +17,7 @@ use steelngine_core::mice::{self, Profile};
 use steelngine_core::packet::Packet;
 
 use super::{Found, GAP, Line, Question, RETRY, Shown, fit, found, open_one};
-use crate::lights::{GENTLE_FRAME, RIVAL_5_DESTINY};
+use crate::lights::{RIVAL_5_DESTINY, WIRED_FRAME};
 
 const BATTERY: Duration = Duration::from_secs(60);
 
@@ -107,8 +107,6 @@ struct Connection {
     shown: Shown,
     /// W pamięci ulotnej mogła zostać ostatnia klatka animacji.
     repainted: bool,
-    /// Najwcześniejsza chwila następnej zmiany kolorów.
-    frame_at: Instant,
     pending: Pending,
 }
 
@@ -131,12 +129,11 @@ impl Connection {
             shown: {
                 let mut shown = Shown::new(Element::Mouse, Some(instance));
                 if matches!(entry.pid, mice::RIVAL_5 | RIVAL_5_DESTINY) {
-                    shown.minimum = GENTLE_FRAME;
+                    shown.minimum = WIRED_FRAME;
                 }
                 shown
             },
             repainted: false,
-            frame_at: Instant::now(),
             pending: Pending::default(),
         })
     }
@@ -164,7 +161,7 @@ impl Connection {
 
     fn flush(&mut self, emit: &impl Fn(Event)) -> HidResult<()> {
         let mut pending = std::mem::take(&mut self.pending);
-        if Instant::now() < self.frame_at.max(self.shown.ready) {
+        if Instant::now() < self.shown.ready {
             // Liczy się tylko ostatnia klatka, więc poczeka na swoją kolej.
             self.pending.colors = pending.colors.take();
         }
@@ -194,9 +191,6 @@ impl Connection {
                 },
             )?;
             self.repainted = true;
-            if matches!(self.mouse.pid, mice::RIVAL_5 | RIVAL_5_DESTINY) {
-                self.frame_at = Instant::now() + GENTLE_FRAME;
-            }
         }
         if self.battery_at.is_some_and(|at| Instant::now() >= at) {
             let battery = read_battery(&mut line, self.profile)?;
@@ -276,9 +270,7 @@ fn run(rx: Receiver<Command>, emit: impl Fn(Event)) {
         }
 
         let waiting = connected.values().filter(|c| c.pending.colors.is_some());
-        let wake_at = waiting
-            .map(|c| c.frame_at.max(c.shown.ready))
-            .fold(scan_at, Instant::min);
+        let wake_at = waiting.map(|c| c.shown.ready).fold(scan_at, Instant::min);
         let first = rx.recv_timeout(wake_at.saturating_duration_since(Instant::now()));
         if matches!(first, Err(RecvTimeoutError::Disconnected)) {
             return;

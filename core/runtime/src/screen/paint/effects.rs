@@ -1,7 +1,10 @@
 //! Czas i historia należą do jednego renderera, nie do widżetu. Zmiana
 //! klatki unieważnia wyłącznie obszar odpowiedniej warstwy.
 use super::{Kind, Rect, RgbImage, telemetry};
-use crate::oled::{self, Source, render::Painter};
+use crate::oled::{
+    self, Source,
+    render::{self, Month, Painter},
+};
 use crate::screen::{Feeds, Instrument};
 use std::time::{Duration, Instant};
 
@@ -13,6 +16,8 @@ pub(super) struct Effects {
     external: bool,
     graphs: std::collections::HashMap<Source, Instant>,
     origin: Option<Instant>,
+    /// Galeria widżetów: przykładowe dane zamiast czujników i dźwięku.
+    example: bool,
     history: std::collections::HashMap<telemetry::Metric, telemetry::History>,
     pub(super) keys: u32,
 }
@@ -23,6 +28,8 @@ pub(super) enum Graphic {
     Battery(crate::device::Battery),
     Motion(oled::Scene, u64, oled::Time, u32),
     Clock { analog: bool, time: oled::Time },
+    Calendar(Month),
+    Moon(u8),
     Graph(telemetry::Metric, Instant),
     Progress(u32, u32),
     Gradient,
@@ -34,6 +41,7 @@ impl Effects {
         &mut self,
         source: Option<(&oled::Live, Feeds)>,
         snapshot: &telemetry::Snapshot,
+        sound: bool,
     ) {
         self.external = source.is_some();
         if let Some((live, feeds)) = source {
@@ -50,8 +58,16 @@ impl Effects {
             self.data.spectrum.clone_from(&live.spectrum);
         } else {
             self.feeds = Feeds::default();
-            self.data = oled::Live::default();
-            self.data.time = telemetry::clock().unwrap_or_default();
+            let mut spectrum = std::mem::take(&mut self.data.spectrum);
+            spectrum.clear();
+            self.data = oled::Live {
+                spectrum,
+                time: telemetry::clock().unwrap_or_default(),
+                ..Default::default()
+            };
+            if sound {
+                crate::spectrum::bands_into(&mut self.data.spectrum);
+            }
         }
         if !self.external || self.feeds.shared_stats {
             if let Some(cpu) = snapshot.cpu {
@@ -73,7 +89,34 @@ impl Effects {
         }
     }
 
+    /// Dane galerii. Wykresy mają od razu pełną historię.
+    pub(super) fn prepare_example(&mut self, live: &oled::Live) {
+        let tick = self.tick(Instant::now());
+        self.keys = tick as u32 / 5;
+        self.data.clone_from(live);
+        for (n, band) in self.data.spectrum.iter_mut().enumerate() {
+            let wave = (tick as f32 * (0.11 + n as f32 % 5. * 0.02) + n as f32).sin();
+            *band = (f32::from(*band) * (0.75 + 0.25 * wave)) as u8;
+        }
+        if std::mem::replace(&mut self.example, true) {
+            return;
+        }
+        for source in Source::ALL {
+            for n in 0..128 {
+                self.painter.sample(source, example_level(n));
+            }
+        }
+        for metric in telemetry::Metric::ALL {
+            let levels = (0..60).map(|n| f64::from(example_level(n)) * 100.);
+            self.history
+                .insert(metric, telemetry::History::example(levels));
+        }
+    }
+
     fn available(&self, source: Source, snapshot: &telemetry::Snapshot) -> bool {
+        if self.example {
+            return true;
+        }
         match source {
             Source::Cpu => snapshot.cpu.is_some(),
             Source::Memory => snapshot.ram.is_some(),
@@ -103,6 +146,22 @@ impl Effects {
         }
     }
 
+    /// Podpis albo wartość jako zwykły tekst. `None`: brak pomiaru.
+    pub(super) fn reading(&self, item: Instrument, data: &telemetry::Snapshot) -> Option<String> {
+        match item {
+            Instrument::Caption(source) => Some(source.label().to_owned()),
+            Instrument::Value(source, label) if self.available(source, data) => {
+                let value = self.data.text(source);
+                Some(if label {
+                    format!("{} {value}", source.label())
+                } else {
+                    value
+                })
+            }
+            _ => None,
+        }
+    }
+
     pub(super) fn graphic(
         &mut self,
         kind: Kind,
@@ -111,7 +170,9 @@ impl Effects {
     ) -> Option<Graphic> {
         if let Some(metric) = Self::graph_metric(kind) {
             let history = self.history.entry(metric).or_default();
-            history.observe(data, metric);
+            if !self.example {
+                history.observe(data, metric);
+            }
             // The compositor uses a labelled value until there is a real interval.
             return (history.values().len() >= 2).then_some(Graphic::Graph(metric, data.sampled?));
         }
@@ -123,7 +184,7 @@ impl Effects {
                         self.painter.clear_graph(source);
                         return None;
                     }
-                    if matches!(item, Instrument::Graph(_)) {
+                    if !self.example && matches!(item, Instrument::Graph(_)) {
                         let at = if item.element().needs_stats() {
                             data.sampled?
                         } else {
@@ -168,6 +229,8 @@ impl Effects {
                 analog: kind == Kind::Analog,
                 time: telemetry::clock()?,
             },
+            Kind::Calendar => Graphic::Calendar(telemetry::month()?),
+            Kind::Moon => Graphic::Moon(telemetry::moon()),
             Kind::TrackBar => Graphic::Progress(data.position?, data.length.filter(|n| *n > 0)?),
             Kind::Gradient => Graphic::Gradient,
             Kind::Aurora => Graphic::Aurora(self.tick(now)),
@@ -185,7 +248,28 @@ impl Effects {
     ) {
         let mut live = oled::Live::default();
         let mut elapsed = Duration::ZERO;
+        // Zachowaj proporcje na dużych ekranach LCD i ogranicz koszt scen
+        // pikselowych do ich natywnej rozdzielczości logicznej.
+        let max_width = if matches!(effect, Graphic::Instrument(Instrument::Graph(_), _)) {
+            128.
+        } else {
+            256.
+        };
+        let scale = (area.w as f32 / max_width)
+            .max(area.h as f32 / 128.)
+            .max(1.);
+        let dimension = |n: u32| (n as f32 / scale).round().max(1.) as u16;
+        let (w, h) = (dimension(area.w), dimension(area.h));
+        let whole = (usize::from(w), usize::from(h));
         let kind = match effect {
+            Graphic::Calendar(month) => {
+                let mask = self.painter.calendar(whole, month);
+                return stamp(&mask, ink, canvas, area, clip);
+            }
+            Graphic::Moon(phase) => {
+                let mask = render::moon(whole, f32::from(phase) / 64.);
+                return stamp(&mask, ink, canvas, area, clip);
+            }
             Graphic::Instrument(instrument, tick) => {
                 elapsed = Duration::from_millis(tick.saturating_mul(40));
                 if matches!(instrument, Instrument::Spectrum(_)) {
@@ -256,37 +340,61 @@ impl Effects {
                 oled::Kind::TrackBar
             }
         };
-        // Zachowaj proporcje na dużych ekranach LCD i ogranicz koszt scen
-        // pikselowych do ich natywnej rozdzielczości logicznej.
-        let max_width = if matches!(effect, Graphic::Instrument(Instrument::Graph(_), _)) {
-            128.
-        } else {
-            256.
-        };
-        let scale = (area.w as f32 / max_width)
-            .max(area.h as f32 / 128.)
-            .max(1.);
-        let dimension = |n: u32| (n as f32 / scale).round().max(1.) as u16;
-        let item = oled::Item {
+        let mut item = oled::Item {
             kind,
-            w: dimension(area.w),
-            h: dimension(area.h),
+            w,
+            h,
             ..Default::default()
         };
+        if let oled::Kind::Value { source, label } = item.kind
+            && let Some(size) = value_size(source, label, w, h)
+        {
+            (item.size, item.align) = (size, oled::Align::Center);
+        }
         let input = if matches!(effect, Graphic::Instrument(..)) {
             &self.data
         } else {
             &live
         };
         let mask = self.painter.item(&item, input, elapsed);
-        clip.pixels(canvas, |x, y, dst| {
-            let x = (x - area.x) as usize * mask.width() / area.w as usize;
-            let y = (y - area.y) as usize * mask.height() / area.h as usize;
-            if mask.get(x, y) {
-                *dst = ink;
-            }
-        });
+        stamp(&mask, ink, canvas, area, clip);
     }
+}
+
+/// Powiększa jednobitowy obraz do pola widżetu.
+fn stamp(mask: &render::Bitmap, ink: [u8; 3], canvas: &mut RgbImage, area: Rect, clip: Rect) {
+    clip.pixels(canvas, |x, y, dst| {
+        let x = (x - area.x) as usize * mask.width() / area.w as usize;
+        let y = (y - area.y) as usize * mask.height() / area.h as usize;
+        if mask.get(x, y) {
+            *dst = ink;
+        }
+    });
+}
+
+/// Największe pismo, w którym mieści się każda wartość źródła. Zależy od
+/// najdłuższego napisu, więc liczba nie zmienia rozmiaru razem z odczytem.
+/// Małe pola ze starszych projektów zachowują zwykłe pismo.
+fn value_size(source: Source, label: bool, w: u16, h: u16) -> Option<u8> {
+    let longest = match source {
+        Source::Download | Source::Upload => 5,
+        _ => 4,
+    } + if label {
+        source.label().chars().count() as u16 + 1
+    } else {
+        0
+    };
+    [(20, 10), (15, 9), (13, 7)]
+        .into_iter()
+        .find(|(tall, wide)| h > *tall && w >= wide * longest)
+        .map(|(tall, _)| tall as u8)
+}
+
+/// Spokojna fala z jednym szczytem, podobna do prawdziwego obciążenia.
+fn example_level(n: usize) -> f32 {
+    let x = n as f32 * 0.17;
+    let bump = (-(x % 7. - 4.).powi(2)).exp() * 0.35;
+    0.35 + 0.13 * x.sin() + 0.08 * (x * 2.7).sin() + bump
 }
 
 /// Zorza wykorzystuje dwa pasma o różnych częstotliwościach. Trygonometria
@@ -349,6 +457,7 @@ mod tests {
                 },
             )),
             &data,
+            false,
         );
         assert!(fx.available(Source::GpuTemp, &data));
         assert!(!fx.available(Source::Gpu, &data));
