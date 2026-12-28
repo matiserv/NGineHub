@@ -1,6 +1,10 @@
 # Keyboard controls
 
-The shared device panel offers controls supplied by the selected keyboard. The response page groups settings by switch. Travel is shown in millimetres. Matrix locations are zero-based and remain stable across a remap. A colour grid can be used without key remapping. The layer selector and the matrix dropdown remain available when there is no verified drawing. Changes to stored profiles require Apply.
+The [device panel](device-panels.md) shows the controls available for the selected keyboard. The response page groups settings by switch. Travel is shown in millimetres. Matrix locations are zero-based and remain stable across a remap. A colour grid can be used without key remapping.
+
+The keyboard illustration supplies the enclosure. The editor adds the keys using the layout for that model or data from the connected device. Check the physical layout before changing assignments. If the editor has no verified key positions, use the layer selector and matrix dropdown. A similar-looking keyboard may use a different matrix or LED order.
+
+For the [Genesis Thor 230 TKL](review-genesis.md#live-colors), the 87 mapped positions support temporary RGB output. The Lite variant has a different product ID and is detected only.
 
 ## WootNGine
 

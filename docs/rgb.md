@@ -1,4 +1,24 @@
-# Lighting via OpenRGB on Windows and Linux
+# RGB Studio and OpenRGB on Windows and Linux
+
+## RGB Studio
+
+1. Open **RGB Studio → 2D layout**. Find the connected devices by name. Use **+** to show a device on the map or **−** to hide it from sync. Drag a device or move it with the arrow keys. Drag a corner to scale it. Hold **Shift** while dragging a corner to stretch a keyboard, monitor or strip.
+2. Choose **Preview wave** to see how a ripple travels from **W** across the desk. This button previews the wave on the map. To experiment with other effects without changing the lights, keep shared RGB off.
+3. In **Effects**, search for an effect and check its preview. Choose **Enable shared RGB** to send it to eligible devices. Studio saves completed changes automatically after you stop editing. While sync is on, changes also go to the devices. **Disable shared RGB** ends shared control. Some PC controllers may retain the last color.
+
+![Two mice placed on opposite sides of a keyboard in the 2D layout](images/layout-en.png)
+
+### Give a group its own effect
+
+In **Profiles & groups**, create a group, add its devices and select it for the active profile. With no groups selected, the profile covers the whole visible layout. A dimmed device is outside the profile's selection.
+
+Choose **Custom effect** for the selected group or choose it under **Editing** in **Effects**. Try a static color on the PC with a wave on the keyboard. **Use profile effect** restores inheritance. When groups overlap, the first matching group with its own effect takes priority. **Move group to top** changes the order across profiles. Each profile keeps its own effects.
+
+![Effect search and preview in RGB Studio](images/rgb-en.png)
+
+### Check a missing light
+
+Start with the model's [device panel](device-panels.md) and the [driver that controls its lighting](rgb-ownership.md). Studio may show one color sample on a shared illustration when it lacks a detailed LED map. The locations in an illustration do not determine the hardware channel order. If the device is present but dark, check the selected groups and the switches under **Settings → RGB zones and outputs**. For the [Genesis Thor 230 TKL](review-genesis.md#live-colors), the keyboard must already be in Static mode.
 
 ## When lighting starts
 

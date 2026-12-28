@@ -5,7 +5,7 @@ Pick your Razer mouse or keyboard under **Devices** in the sidebar and open **As
 ## Your first assignment
 
 1. In **Profiles and buttons**, select **New**. Name the profile, e.g., "Assembly". Select **Make default** if it should work outside a specific application.
-2. Go to **Assignments**. Click the side button X1 on the mouse drawing or the key on the keyboard. Other keys, including the numeric keypad and multimedia, are available in the list.
+2. Under **Input button**, choose **Mouse buttons → Mouse: back** (X1) or select a key on the keyboard. You can click a marked control on the drawing or pick it from the list. Use **Side keypad** for a mouse button that sends a keyboard code such as F13.
 3. In **Action**, select **Key or shortcut**, e.g., Ctrl+Z. The orange color indicates the current selection, and the green bar indicates assignments on the displayed layer. **Default** removes the assignment.
 4. Select the handling method from the table. With X1 in Add action mode, the browser may also navigate back a page.
 5. Check **Enable bindings** and click **Apply**. Test the effect in the target application. The hub window ignores assignments so they can be modified.
@@ -17,7 +17,13 @@ Pick your Razer mouse or keyboard under **Devices** in the sidebar and open **As
 
 The same rules apply to keyboards. If a two-mouse conflict occurs after reconnecting the hardware, select **Add action** for both or disable assignments for one of them. The keyboard can continue to function. The left mouse button is protected, and F12 is reserved for pausing assignments.
 
-[Mouse view](images/razer-mouse-en.png) · [Side keypad](images/razer-keypad-en.png) · [Keyboard view](images/razer-keyboard-en.png) · [Macro editor](images/razer-macro-en.png)
+## Editor examples
+
+The screenshots use simulated devices in the isolated editor. In this preview you can export a draft. Applying a profile and testing the input require a connected device.
+
+![Basilisk V3 with the back button selected on the mouse drawing](images/razer-mouse-en.png)
+
+[Naga X side keypad with F13 selected](images/razer-keypad-en.png) · [BlackWidow V3 TKL key layout](images/razer-keyboard-en.png) · [Macro editor with the five steps below](images/razer-macro-en.png)
 
 ## Import examples
 

@@ -76,7 +76,7 @@ Artwork::new(
 - `Place::left` and `Place::right` draw a line to the label on that side. `Place::inside` puts a small tile on the image. Coordinates are fractions of image width and height.
 - Set `buttons`, `zones` and `parts` only to override defaults. Use `LightZone::Extra` numbered from 1 for unnamed zones. Leave unknown button locations unspecified to show numbers below the image.
 - For keyboards, draw the enclosure. `keys` identifies the start and column count of the key block. The hub draws the keys.
-- Show LEDs unlit so the hub can overlay colors. Use light from the upper left and graphite plastics without a blue tint. Omit text, fonts and logos. Review the result at heights of 300 and 64 pixels against `#16181d`.
+- Show LEDs unlit so the hub can overlay colors. Use light from the upper left and graphite plastics without a blue tint. Omit text, fonts and maker logos. Where the product carries a badge, draw the NGineHub monogram from `docs/images/nginehub.svg`. Review the result at heights of 300 and 64 pixels against `#16181d`.
 - Shared artwork lives in `core/ui/art`. `device_art.rs` overlays LEDs. Match the image aspect ratio to `dimensions`. The 2D map stretches the picture to `Element::size` in [layout.rs](../core/runtime/src/layout.rs), the real size of the device, so a round part has to look round there.
 - Only contribute artwork you can redistribute. Manufacturer photos and images usually carry restrictions.
 

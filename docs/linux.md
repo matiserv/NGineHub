@@ -1,6 +1,6 @@
 # NGineHub on Linux
 
-NGineHub 0.4.3 has experimental x86_64 builds for Debian 13, Fedora and Arch Linux. Download the archive for your distribution or [build from source](#build-and-run). The main window, device panels, desk editor and RGB effects use the same Rust and GPUI code as the Windows app. Device support on Linux still needs tests with physical hardware. The compatibility ratings in [checked.md](../checked.md) do not establish Linux support.
+NGineHub 0.4.4 has experimental x86_64 builds for Debian 13, Fedora and Arch Linux. Download the archive for your distribution or [build from source](#build-and-run). The main window, device panels, desk editor and RGB effects use the same Rust and GPUI code as the Windows app. Device support on Linux still needs tests with physical hardware. The compatibility ratings in [checked.md](../checked.md) do not establish Linux support.
 
 ![RGB Studio with a simulated desk on Debian 13 under X11](images/linux-rgb.png)
 
@@ -39,11 +39,11 @@ Compare the printed digest with the line for this exact archive in `SHA256SUMS.t
 
 ### Launch the app
 
-In the same terminal, extract the archive and start the app as your regular desktop user. The example uses version 0.4.3.
+In the same terminal, extract the archive and start the app as your regular desktop user. The example uses version 0.4.4.
 
 ```sh
 tar -xzf "$archive"
-cd "NGineHub-0.4.3-linux-$distro-x64"
+cd "NGineHub-0.4.4-linux-$distro-x64"
 ./nginehub
 ```
 
@@ -138,7 +138,7 @@ Reload the rules and reconnect as above. The build and dependency scripts leave 
 
 The release includes [OpenRGB 1.1 build 8e16de2](rgb.md#hub-managed-server) in the `OpenRGB/` directory beside `nginehub`. The hub verifies this copy and starts its own local server with a separate profile. Close any other OpenRGB instance and leave port 6742 free. The server requires libusb 1.0, EGL, GLX and OpenGL, included in the dependency list in [linux-deps.sh](../scripts/linux-deps.sh). FUSE and a system OpenRGB installation are unnecessary. Restricted access to procfs can prevent verification of the private connection.
 
-The shared editor supports time-based patterns, colors, file-backed images, animated GIFs and custom scripts. Effects requiring system audio, global keystrokes, GameSense events or live screen capture are unavailable. The editor warns when a script or an imported profile needs one of these sources. The local HTTP API and battery rules share the same app process. Desktop notifications use the session’s freedesktop notification service over D-Bus.
+[RGB Studio](rgb.md#rgb-studio) saves changes to profiles and layouts automatically. Leave shared RGB off to preview changes before sending them to the devices. The Linux editor supports time-based patterns, colors, file-backed images, animated GIFs and custom scripts. Effects requiring system audio, global keystrokes, GameSense events or live screen capture are unavailable. The editor warns when a script or an imported profile needs one of these sources. The local HTTP API and battery rules share the same app process. Desktop notifications use the session’s freedesktop notification service over D-Bus.
 
 ## USB recording
 
@@ -240,9 +240,9 @@ Replace `HASH` with the name printed by the first command.
 
 ## Remaining platform work
 
-**Macros** lets you edit and save profiles offline. Versions after 0.4.3 can also export a profile as JSON, which you can import in NGineHub on Windows. Playback and device bindings require Windows.
+Open **Macros**, choose a keyboard or mouse, edit a profile and use **Export** to save a JSON copy. You can import the file into NGineHub on Windows. Review the text and commands before sharing it. Macro playback and device bindings require Windows.
 
-SteelSeries, HyperX, Logitech, Corsair, Wooting, ROCCAT, network lighting and the external device SDK are excluded from this build. Audio processing, ChatMix, wheel support, global profiles and macros, automatic installer updates and the Windows background engines remain outside the Linux build.
+SteelSeries, HyperX, Logitech, Corsair, Wooting, ROCCAT, network lighting and the external device SDK are excluded from this build. Audio processing, ChatMix, wheel support, global shortcuts and macro playback, automatic installer updates and the Windows background engines remain outside the Linux build.
 
 [core/platform](../core/platform/src/lib.rs) selects system services at compile time. It provides paths, the clock, startup, a single-instance mechanism and a capability list for the shared UI. The runtime keeps platform-specific USB enumeration, hotplug monitoring, preview memory and OpenRGB discovery beside their shared APIs. New integrations should use these APIs and keep device protocols independent of the OS.
 
@@ -260,11 +260,11 @@ After changing a USB catalogue, regenerate the file with `UPDATE_UDEV=1 cargo te
 
 ```sh
 RUSTUP_TOOLCHAIN=1.100.0 bash scripts/test-linux.sh
-cargo +1.100.0 run --locked -p nginehub --example preview -- --rgb --desk-demo
+cargo +1.100.0 run --locked -p nginehub --example preview -- --rgb --desk-demo --en
 cargo +1.100.0 run --locked -p nginehub --example preview -- --hotplug
 ```
 
-In the hotplug preview, each refresh (F5) simulates connecting or disconnecting a keyboard. The RGB preview uses a temporary layout and simulated devices.
+In the hotplug preview, each refresh (F5) simulates connecting or disconnecting a keyboard. The RGB preview uses a temporary directory, a simulated keyboard, two mice and a headset. Open **2D layout** to position them independently. A preview image tests the interface only. It cannot verify access to a physical controller.
 
 Local checks used Debian 13 on WSL2 with Rust 1.100.0. The debug hub, isolated preview and test suite built successfully. The shared RGB editor rendered in X11 under WSLg using Mesa software Vulkan. All six bundled effect scripts passed the command-line validator. Hardware-only tests were skipped. Fedora, Arch, native Wayland, physical hotplug, USB recording of a physical device, the polkit question, USB permissions, controller access, notifications, autostart and real RGB output still need validation.
 

@@ -1,6 +1,6 @@
 # GeneNGine on Windows
 
-GeneNGine saves settings to Genesis mouse and keyboard memory. Support for headsets, microphones and some other models is limited to detection.
+GeneNGine can save onboard settings on selected Genesis mice and keyboards. The Thor 230 TKL uses temporary lighting frames. Support for headsets, microphones and some other models is limited to detection.
 
 | Device | USB | Settings | Readback |
 | --- | --- | --- | --- |
@@ -8,6 +8,7 @@ GeneNGine saves settings to Genesis mouse and keyboard memory. Support for heads
 | Xenon 770 | `258A:0027` | 6 DPI levels with colors, polling rate, lighting, buttons | yes |
 | Zircon 500 | `248A:5B2E`, `248A:5B2F`, `331A:5024` | 8 DPI levels with colors, polling rate, lift-off distance, debounce, sleep, lighting, buttons | active level, number of levels, and battery only |
 | Xenon 200 | `258A:1007` | lighting | yes |
+| Thor 230 TKL | `331A:5020` | [temporary per-key lighting](#live-colors) in Static mode | no |
 | Thor 300 RGB | `258A:0090` | lighting | no |
 | Thor 303 TKL | `331A:500E` | lighting | no |
 | Thor 404 TKL | `331A:501C`, `331A:501B` | lighting, game mode, and key locks | no |
@@ -28,9 +29,13 @@ The panel warns about this for the last three.
 
 ## Live colors
 
-Shared effects are available on Thor 230 `331A:5020` when the user has selected Static in Genesis software. Close OemDrv before starting. The [live output](../integrations/genesis/src/thor230.rs) uses only volatile feature 08 at approximately 9 Hz and clears the display on release.
+Check the USB ID first. The **Thor 230 TKL** uses `331A:5020`. The **Thor 230 Lite** (`331A:501F`) is detected only.
 
-Activating static mode in the manufacturer software replaces the stored effect. NGineHub never performs this operation and never sends persistent per-key reports `06 09`. See [the variant table](coverage-extra.md) for limits.
+1. If the keyboard is already in **Static** mode, leave it there. Otherwise, make a note of your current effect before selecting **Static** in the Genesis software. This replaces the effect stored on the keyboard.
+2. Exit **OemDrv** completely. Open NGineHub and find the keyboard under **RGB Studio → 2D layout**. Show it on the map and check that the active profile includes it.
+3. Choose an effect under **Effects** and select **Enable shared RGB**. The [live driver](../integrations/genesis/src/thor230.rs) sends temporary frames at about 9 Hz. It clears the live colors when it releases the keyboard. To restore an earlier stored effect, select it again in the Genesis software after closing NGineHub.
+
+NGineHub does not change the stored mode or send persistent per-key reports. The [offline check](usb-razer-genesis.md#genesis-thor-230-tkl-331a5020) compared all 87 LED addresses with a public controller description. The test frames are synthetic. Physical lighting and timing still need hardware verification.
 
 ## Side effects of saving
 

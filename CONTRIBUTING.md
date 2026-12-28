@@ -30,7 +30,7 @@ Run the tests of the script with `python -B -m unittest discover -s scripts`.
 
 ## Device artwork
 
-Use your own schematic drawings for built-in integrations, community integrations and device packages. Show the controls and lighting zones needed for configuration. Keep manufacturer logos, official product photos, marketing renders and tracings of those assets out of the submission.
+Use your own schematic drawings for built-in integrations, community integrations and device packages. Show the controls and lighting zones needed for configuration. Keep manufacturer logos, official product photos, marketing renders and tracings of those assets out of the submission. The NGineHub monogram takes the place of a maker badge.
 
 Use plain text for brand and model names in the manifest and documentation. Identify the source of any contributed artwork and confirm you can share it under the applicable [project license](docs/licenses.md). Follow the [SDK artwork requirements](sdk/README.md#custom-artwork) for dimensions, file sizes and SVG references.
 

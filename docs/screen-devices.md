@@ -7,7 +7,9 @@
 3. Under **Layout**, pick a ready-made view or a widget from **Add widget**. The pictures come from the same renderer as the display and use sample data. A view opens on a new page. Select a widget in the preview, drag it or move it with the arrow keys. Hold **Shift** for larger steps. **Delete** removes the selection and **Ctrl+Z** undoes an edit. Choose the active page from its thumbnail. Use **Display settings** for brightness, rotation, notifications, pixel shifting and idle blanking where available.
 4. Select **Apply** to save the project and show it on the display. **Display settings → Return the display to the device** stops the output and keeps the project. The table below describes the fallback for each model.
 
-Output on these devices currently requires Windows. If you unplug a display, the editor keeps its preview and blocks saving until you reconnect it. If another window has changed the saved project, **Reload saved** discards your draft and opens that version. A read error blocks saving to protect the existing file. A temporary session SDK layout takes priority while its lease is valid. Releasing it restores the saved selection.
+![Display editor showing the selected page, widget settings and an OLED preview](images/screens-en.png)
+
+Output on these devices currently requires Windows. If you unplug a display with unsaved edits, the editor keeps the preview and blocks saving until you reconnect it. If another window has changed the saved project, **Reload saved** discards your draft and opens that version. A read error blocks saving to protect the existing file. A temporary session SDK layout takes priority while its lease is valid. Releasing it restores the saved selection.
 
 The table lists the Logitech and Corsair adapters. See also [SteelSeries OLED](screen-oled.md) and [Razer Switchblade](razer-coverage.md) for the main panel and ten key displays on supported Razer models. The [AJAZZ AK820 Pro](#ajazz-ak820-pro) takes single uploads. **No physical screen was used for verification.** The limits below are NGineHub scheduling ceilings. Actual rates depend on rendering and USB transfer time.
 

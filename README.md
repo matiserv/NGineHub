@@ -14,6 +14,7 @@
 
 <p align="center">
   <a href="https://github.com/matiserv/NGineHub/releases"><strong>Windows and Linux downloads</strong></a> ·
+  <a href="docs/v0.4.4.md">What's new in v0.4.4</a> ·
   <a href="docs/linux.md">Linux guide</a> ·
   <a href="#hardware">Hardware</a> ·
   <a href="#rgb-studio">RGB Studio</a> ·
@@ -24,7 +25,7 @@
   <a href="https://github.com/matiserv/NGineHub/issues/new/choose">Report a bug</a>
 </p>
 
-![NGineHub 2D layout listing recognized devices by name: a keyboard, two identical mice, a headset, a motherboard and a graphics card](docs/images/layout-en.png)
+![RGB Studio 2D layout with a Rival 5 mouse on either side of an Apex 7 TKL, a headset above them and PC components on the right](docs/images/layout-en.png)
 
 <p align="center"><em>Two Rival 5 mice in the preview. With Click ripple enabled, each mouse can start a wave from its own position.</em></p>
 
@@ -46,8 +47,8 @@
 
 1. Choose a package from [Releases](https://github.com/matiserv/NGineHub/releases). To verify it before installing, open **Verify a Windows download** below. Run `NGineHub-Setup-x64.exe` for a per-user install, or extract **all** of `NGineHub-portable-x64.zip` to a writable folder and run `nginehub.exe`. Development builds are available as artifacts of successful [Windows builds](https://github.com/matiserv/NGineHub/actions/workflows/windows.yml).
 2. Select **EN** in the title bar on first launch. The app defaults to Polish and also supports German and French.
-3. Pick your device under **Devices** in the sidebar, or click its card in **My devices** on the **Dashboard**. **Requirements** on the card shows its connection, driver or RGB controller. Press **F5** after waking a wireless device.
-4. To try the lighting without sending commands to hardware, open **RGB Studio → 2D layout** and select **Preview wave**. Watch a wave travel from **W** across the desk.
+3. Under **Devices** in the sidebar, select your device by name. Click the thumbnail beside its name to enlarge the drawing. If a wireless device was asleep, wake it and press **F5**.
+4. Open **RGB Studio → 2D layout** and drag the devices into position. Select **Preview wave** to watch a wave travel from **W** across the desk without sending the wave to your hardware.
 
 [Updates](docs/updates.md) · [All guides](docs/README.md) · [Build from source](#build-and-test) · [Licenses](#licenses)
 
@@ -72,7 +73,7 @@ Download the archive for your distribution and `SHA256SUMS.txt`. Check the [syst
 
 ```sh
 tar -xzf NGineHub-linux-debian13-x64.tar.gz
-cd NGineHub-0.4.3-linux-debian13-x64
+cd NGineHub-0.4.4-linux-debian13-x64
 ./nginehub
 ```
 
@@ -80,11 +81,13 @@ The experimental build includes [12 integration panels](docs/linux.md#devices-an
 
 ## Find your way around
 
-![NGineHub Dashboard with shared RGB, battery levels, quick actions and cards for connected devices](docs/images/dashboard-en.png)
+![Dashboard with an RGB Studio preview, battery and charging indicators, quick actions and CPU, GPU and memory readings](docs/images/dashboard-en.png)
+
+Choose **Edit dashboard** and select a connected device under **Pin device** for quick access. Drag a widget by its header to move it or use its right handle to resize it. You can add up to 16 widgets. In **My devices**, select **Requirements** on a card to check its connection, driver or RGB controller.
 
 | In the sidebar | What it is for |
 | --- | --- |
-| **Dashboard** | Shared RGB, batteries, quick actions and your devices. Select **Edit dashboard** to move and resize widgets, pin a device or add sensor readings, up to 16 widgets. On Windows, **Check for updates** is at the bottom. NGineHub checks only when you select it. |
+| **Dashboard** | Shared RGB, batteries, quick actions, sensor readings and pinned devices. On Windows, select **Check for updates** at the bottom to check manually. |
 | **Devices** | One entry for each detected device. Its page covers the settings, lighting, assignments and battery that the model supports. |
 | **RGB Studio** | [Shared effects, profiles, groups and the 2D layout](#rgb-studio). |
 | **Screens** | [Layouts for LCD and OLED displays](#screenngine-for-lcd-and-oled-displays). |
@@ -96,7 +99,29 @@ The experimental build includes [12 integration panels](docs/linux.md#devices-an
 
 ## Hardware
 
-The Windows catalogue contains 1,693 names in v0.4.3. Seven have prior hardware confirmation, 1,580 are expected to work and 106 are only detected. The [comparison with v0.4.2](docs/v0.4.3.md) separates new entries, additional controls and connection limits. New drivers were checked with simulated reports.
+Find your model in the [Windows device list](checked.md). Of the **1,693 names** in v0.4.4, 7 have been tested on hardware, 1,580 are expected to work and 106 have detection only. Support can be as limited as a battery reading. Check the [USB changes in 0.4.4](docs/v0.4.4.md#what-the-usb-tests-cover) and the [existing connection and feature limits](docs/v0.4.3.md) for your variant.
+
+### Device illustrations
+
+![NGineHub illustrations of the Thor 230 keyboard, six mice, an Alias microphone, Arena 7 speakers, a Kraken Kitty V2 Pro headset, a G923 wheel and a QcK Prism pad](docs/images/devices-0.4.4.png)
+
+The [artwork index](docs/device-artwork.csv) maps all 1,696 model and device type combinations to 372 local SVGs. A few names cover more than one device type. Related models can share a drawing, so the shape and control positions may vary by revision.
+
+The device panel adds the keyboard layout and marks supported controls and lighting zones. A marker can represent a whole zone. In RGB Studio, a device without a detailed LED map may show a color sample instead.
+
+### USB checks
+
+For **45 of the 117 models** in the [USB review](docs/usb-117.csv), public captures, extracts or HID logs let us test selected commands and replies offline. A check can cover just one operation. These tests leave the hardware ratings unchanged.
+
+- The [keyboard lighting tests](docs/usb-razer-genesis.md) cover corrected row commands for the Razer Huntsman Mini and Huntsman V2 Analog.
+- The [Logitech, SteelSeries and ASUS tests](docs/usb-logitech-steel-asus.md) cover the G PRO keyboard layout, Rival 310 button and LED settings, and Chakram X battery reports.
+- The [Corsair tests](docs/usb-corsair.md) cover live DPI changes on NIGHTSWORD RGB and wired IRONCLAW RGB. These settings may be lost when power is removed.
+
+**Genesis Thor 230 TKL** (`331A:5020`) has a separate check. All 87 LED addresses match a public controller descriptor. Tests use synthetic lighting reports because the raw USB recording is private. The Thor 230 Lite has detection only.
+
+For [live RGB on the Thor 230 TKL](docs/review-genesis.md#live-colors), the keyboard must be in **Static** mode. Switching to it in the Genesis software replaces the stored effect, so note your current effect first. Close OemDrv before enabling shared RGB. NGineHub sends temporary colors and leaves the stored mode unchanged.
+
+### Integration panels
 
 The following walkthrough covers Windows. Pick a device in the sidebar, even if you have several from the same brand. You can also launch any of the 19 integrations on its own. The device notes cover model-specific support and limitations.
 
@@ -141,11 +166,11 @@ If the recovery point cannot be stored, NGineHub pauses the write. When offered,
 <details>
 <summary><strong>App icons and microphone status in the system tray</strong></summary>
 
-![From left to right, SteelNGine, HyperNGine, microphone, LogiNGine, GigaNGine, GainNGine, RazeNGine, GeneNGine, DarkNGine, NubiNGine and AsuNGine](docs/images/tray.png)
+![Integration icons in the Windows notification area, including a microphone with a red mute badge](docs/images/tray.png)
 
 Each integration has its own icon. HyperNGine shows a microphone when mute controls are available. A white minus on red means muted. Grey means disconnected. During charging, the lightning bolt turns dark below the battery level and stays white above it. Hover over the icon for the exact percentage if the device reports it.
 
-![LogiNGine and the charging icon at 0–100% in six sizes. At 50% the lightning bolt is white above the fill line and dark below it.](docs/images/tray-charging.png)
+![Charging icons at six sizes from empty to full. The lightning bolt changes from white to dark where the battery fills.](docs/images/tray-charging.png)
 
 </details>
 
@@ -171,6 +196,7 @@ Each integration has its own icon. HyperNGine shows a microphone when mute contr
 | **Alt+←** or **Alt+→** | Go back or forward, including the selected device. The title bar and mouse side buttons work too. |
 | **Tab** or **Shift+Tab** | Move between controls. |
 | **Arrow keys** | Move focus by position, adjust a slider or move a selected device. Hold **Shift** for larger steps. |
+| **Enter** or **Esc** in an unsaved changes dialog | **Enter** confirms the selected action. The default is **Save** when available, otherwise **Cancel**. **Esc** cancels. |
 
 </details>
 
@@ -188,13 +214,13 @@ Keep NGineHub running on Windows. Shortcuts pause while editing in the Hub. Avoi
 
 Open **Macros** in the sidebar and choose the mouse or keyboard and profile. Pick **New macro**, start recording, then use keys, mouse buttons or the wheel inside the highlighted area. **Esc** or switching windows ends recording. **Preview** shows the steps without sending input. You can also add holds, releases and delays manually.
 
-On Windows, choose the macro in the device’s button settings, enable bindings and select **Apply**. The common profile runs on this computer while NGineHub or the integration is running. It does not write macros into onboard memory. For existing LogiNGine assignments (including steering wheels) and SteelNGine triggers, select the integration name under **Macros**. Both use the same editor and retain their original settings files. On Linux you can edit these profiles and, in versions after 0.4.3, export them to a file.
+On Windows, choose the macro in the device’s button settings, enable bindings and select **Apply**. The common profile runs on this computer while NGineHub or the integration is running. It does not write macros into onboard memory. For existing LogiNGine assignments (including steering wheels) and SteelNGine triggers, select the integration name under **Macros**. Both use the same editor and retain their original settings files. On Linux you can edit these profiles and export them to a file.
 
 ## RGB zones and outputs
 
 In **Settings → RGB zones and outputs**, select the device and physical port. Set the chain length, active LEDs, direction and channel order. On fixed outputs the inactive tail stays black and subsequent channels keep their offsets. See [ARGB setup](docs/argb-outputs.md) and [driver selection](docs/rgb-ownership.md).
 
-Click the thumbnail beside the device name to enlarge the preview. The hub uses a neutral illustration for models without custom artwork. On Windows, the [original K55 RGB](docs/review-corsair.md#live-colors) has three paintable zones. Selecting a key changes its whole zone.
+In the device panel, click the thumbnail beside the name to enlarge the preview. On Windows, the [original K55 RGB](docs/review-corsair.md#live-colors) has three paintable zones. Selecting a key changes its whole zone.
 
 Use the switch beside each port to turn off unused zones. The diagram hides that output and NGineHub sends black to it in both local effects and Shared RGB. Turning it back on keeps the channel number and any painted colors. **Restore default zones** resets the switches for that device. The device controls its onboard effects.
 
@@ -205,6 +231,8 @@ For adjustable ARGB outputs, enter the number of LEDs beside each port and choos
 <a id="shared-rgb"></a>
 
 ## RGB Studio
+
+Open **Effects** to try a look on the desk preview. The message under **RGB Studio** tells you whether changes stay in the preview or reach your devices immediately. Studio saves changes automatically after a short pause. Use **2D layout** to move devices and **Devices** to check which ones participate.
 
 In **RGB Studio → Profiles & groups**, create a group such as “Desk” and add your devices. Under **Used in**, select the profiles that should include it. You can rename groups and profiles. Each profile saves an effect, background, path and 2D layout. With no groups selected, the entire visible layout participates.
 
@@ -219,17 +247,17 @@ Open **Lighting → Start painting** on a device or choose an effect. Pick a col
 **Try a ripple from your keyboard to a mouse of another brand.** You need two compatible devices with controllable lighting.
 
 1. In **RGB Studio → 2D layout**, drag the devices to their real positions. The list shows the devices that NGineHub recognized, under their own names. **−** leaves a device out of shared RGB and **+** brings it back.
-2. Open **RGB Studio → Effects → On keypress → Click ripple**. Use **Test W** or **Test mouse** to preview a pulse. These buttons affect the preview only.
+2. With shared RGB off, open **RGB Studio → Effects → On keypress → Click ripple**. Use **Test W** or **Test mouse** to preview a pulse. Once shared RGB is on and changes are saved, these buttons also send the pulse to your devices.
 3. To aim the wave, open **Effect on the 2D map** under the effect settings, turn on **Set a path** and drag **Target** to the mouse. Adjust the width and intensity. For a continuous effect, set **Start** as well.
 4. Select **Enable shared RGB** and press **W**. From now on, every change reaches the devices right away. The arrow next to the button undoes it. **Disable shared RGB** brings back local software profiles. PC controllers may retain the last frame.
 
-![RGB Studio with moving effect thumbnails, search and a preview of the recognized devices](docs/images/rgb-en.png)
+![RGB Studio effect gallery with search and category filters on the left and a desk preview, brightness, speed and direction controls on the right](docs/images/rgb-en.png)
 
 Explore **61 effects** in **Calm**, **Motion**, **On keypress**, **Music** and **Image and game**. The thumbnails are animated. Search by name, mark favorites with the star or let **Surprise me** choose. Keep the original colors, choose two colors or place a gradient along the path. Open **Background** to set a separate layer such as a solid color, a tide or northern lights. **Effect intensity** blends the effect with the background. **Brightness** changes both layers.
 
 **RGB Studio → Effects → Image and game → Image** maps a PNG, JPEG, BMP or animated GIF across the desk. NGineHub keeps a local 64 × 36 copy. Transparency reveals the **Background** layer. **Two colors** maps luminance to your palette and **Gradient** distributes it across the map.
 
-**Screen colors** samples the main display while shared RGB is on. Device colors may reflect what is visible on the screen. The active profile resumes at startup. Choose another effect or disable shared RGB to end sampling. [Preview an image on two mice, a keyboard and an LED strip](docs/images/image-en.png) · [Limits and file formats](docs/rgb.md#image)
+**Screen colors** samples the main display while shared RGB is on. Device colors may reflect what is visible on the screen. The active profile resumes at startup. Choose another effect or disable shared RGB to end sampling. [Preview an image across a keyboard and two mice](docs/images/image-en.png) · [Limits and file formats](docs/rgb.md#image)
 
 Write **your own effect** in a plain text file. Saving it in Notepad refreshes the effect at once. [Guide and six examples](sdk/rgb-effect/README.md).
 
@@ -238,16 +266,16 @@ Keep a look under a name in **Saved looks**, below the effect settings. Bring it
 <details>
 <summary><strong>Edit the map, resize devices and restore a layout</strong></summary>
 
-Open **RGB Studio → 2D layout** or run `nginehub.exe --layout`. In a standalone brand window, **RGB Studio** is in the title bar. The map shows recognized devices with lighting, drawn in their real proportions.
+Open **RGB Studio → 2D layout** or run `nginehub.exe --layout`. In a standalone brand window, **RGB Studio** is in the title bar. The list shows detected devices with lighting. Select one to see its position and size below the map.
 
 - Position each mouse or LED strip separately. Coordinates and dimensions are shown in centimeters. Hide an item with **−** to exclude it from sync while keeping its panel available.
-- Drag the orange handle to resize an item. Hold **Shift** to change the width and height of a keyboard, mouse pad, monitor, case or LED strip independently. Other devices keep their shape. **Real size** restores the real dimensions. Moving the case also moves visible parts whose centers are inside it.
+- Drag the orange handle to resize an item. Hold **Shift** to change the width and height of a keyboard, mouse pad, monitor, case or LED strip independently. Other devices keep their shape. **Real size** restores the reference dimensions for that device type. Moving the case also moves visible parts whose centers are inside it.
 - After you click an item on the map, the arrow keys move it and **Space** previews a wave. **Ctrl+Z** undoes up to 32 changes, including **Reset layout**, and **Ctrl+Y** redoes them. Changes are saved on their own.
 - If another window saved a newer version, **Refresh** loads it.
 - **Esc** returns to **Effects**. NGineHub asks about changes only if saving them failed.
 - Each [map](core/runtime/src/layout.rs) uses a 64 × 36 grid. One unit represents a key pitch of about 19 mm. The default monitor measures roughly 57 × 41 cm and the keyboard 42 × 14 cm. The PC uses an [ATX board](https://www.gigabyte.com/Motherboard/B550-GAMING-X-V2-rev-10-11-12/sp) and a [three-fan card](https://www.gainward.com/main/vgapro.php?id=1233&lang=en) as references. Updates preserve dimensions that you changed yourself.
 
-The [editor](core/ui/src/studio.rs) and [device illustrations](core/ui/src/device_art.rs) use the center of each item for its position. The editor saves `%LOCALAPPDATA%\NGineHub\layout.json` atomically. The [lighting profile](core/runtime/src/desk/sync.rs) in `desk.json` is shared across running integrations and restored at startup. Profiles and groups are in `rgb-studio.json` in the same folder.
+The [editor](core/ui/src/studio.rs) and [device illustrations](core/ui/src/studio/figures.rs) use the center of each item for its position. The editor saves `%LOCALAPPDATA%\NGineHub\layout.json` atomically. The [lighting profile](core/runtime/src/desk/sync.rs) in `desk.json` is shared across running integrations and restored at startup. Profiles and groups are in `rgb-studio.json` in the same folder.
 
 </details>
 
@@ -267,7 +295,7 @@ Single-color zones can vary in brightness on compatible SteelNGine and HyperNGin
 
 For **Music**, select a Windows input or output under **Settings → General → Audio source for RGB**, or in **RGB Studio** while a music effect is selected. The [level meter](core/runtime/src/audio.rs) defaults to the multimedia output, works independently of the audio module and reads levels without recording samples or changing Windows audio devices.
 
-For **Game**, close SteelSeries GG and turn the effect on before launching a [GameSense-compatible game](https://github.com/SteelSeries/gamesense-sdk/blob/master/doc/api/sending-game-events.md). SteelNGine runs a local HTTP receiver, advertises it through `coreProps.json` and restores the previous file on shutdown if it still owns the entry. If GG is still running, the panel shows that the receiver is unavailable.
+Close SteelSeries GG, select **Image and game → GameSense** and enable shared RGB before launching a [GameSense-compatible game](https://github.com/SteelSeries/gamesense-sdk/blob/master/doc/api/sending-game-events.md). SteelNGine runs a local HTTP receiver, advertises it through `coreProps.json` and restores the previous file on shutdown if it still owns the entry. If GG is still running, the panel shows that the receiver is unavailable.
 
 The bar follows `HEALTH`, `HP`, `PLAYER_HEALTH`, `PLAYER-HEALTH` or the latest numeric value. The game supplies the range, which defaults to 0–100. The background returns when data expires. Other integrations receive only the [level or status and expiry](core/runtime/src/game.rs).
 
@@ -286,11 +314,15 @@ Motherboard identification and GPU readings also work independently of RGB. With
 
 ## ScreenNGine for LCD and OLED displays
 
-![Screens editor with a keyboard OLED preview, page thumbnails and widget settings](docs/images/screens-en.png)
+![Screens editor with the clock selected on an Apex 7 TKL OLED, page thumbnails below the preview and position and size controls on the right](docs/images/screens-en.png)
 
-Open **Tools → Screens** in the hub. A standalone brand window shows **Screens** in its title bar once it detects a display. Choose a display, add widgets under **Layout** and drag them in the preview. Select **Apply** to send the selected page to that display. To stop, choose **Display settings → Return the display to the device**. Without a display you can preview sample sizes in the hub.
+Open **Tools → Screens** in the hub. If you see **No display found**, connect a device with a [supported LCD or OLED display](docs/screen-devices.md). It appears automatically. A standalone brand window shows **Screens** in its title bar once it detects a display.
 
-Each screen keeps its own project with up to 16 pages. **Add widget** shows each widget and ready-made view as it will look on your display: clocks, a calendar, the moon phase, custom text, the current track, a sound spectrum, battery levels, CPU, GPU and memory gauges, frame rate, animations, pictures, GIFs and videos. **Display settings** has brightness, rotation, notifications, OLED protection and blanking when idle. The AJAZZ AK820 Pro stores a picture or a GIF instead of a live layout. Use **Send to screen** there.
+1. Select the display at the top and open **Layout**. Under **Add widget**, pick a widget for the current page or choose **Ready-made views** to start a new page. Each display has its own project with up to 16 pages.
+2. Drag a widget to move it or drag a corner to resize it. Use the arrow keys to move it one pixel at a time. Select a thumbnail below the preview to switch pages.
+3. Select **Apply** to show the page on the display. To stop, choose **Display settings → Return the display to the device**. The AJAZZ AK820 Pro stores a picture or GIF. Use **Send to screen** there.
+
+Widgets include clocks, a calendar, the moon phase, custom text, the current track, an audio spectrum, battery levels, CPU, GPU and memory readings, frame rate, animations, images, GIFs and video. **Display settings** controls brightness, rotation, notifications, OLED protection and blanking when idle.
 
 On supported SteelSeries models the editor can import earlier OLED pages without modifying the original. Check [device limits and setup](docs/screen-devices.md), [media and sensor sources](docs/screen-renderer.md) and [OLED migration and app permissions](docs/screen-oled.md). Physical display output currently requires Windows and a supported USB interface.
 
@@ -350,7 +382,12 @@ The [public session SDK v1](sdk/hub-api/README.md) has separate permissions for 
 | Text, progress bars or drawings on a SteelSeries OLED | [OLED SDK v1](sdk/oled/README.md) · [Python demo](sdk/oled/demo.py) | `NGineHub-OLED-SDK.zip` |
 | A game meter for Shared RGB or custom keyboard and mouse frames for SteelNGine | [Game RGB SDK](sdk/game-rgb/README.md) · [Python demo](sdk/game-rgb/demo.py) | `NGineHub-Game-RGB-SDK.zip` |
 
-Try the OLED and Game RGB demos offline with Python 3.11+ and no extra packages. Extract each ZIP into its own folder and run `python demo.py`. For the OLED demo, open **Tools → Screens**, choose the display, enable **Display settings → App content (OLED SDK)** and select **Apply**. Earlier permissions need renewed approval for each physical display. For Game RGB select **Game** in **RGB Studio**. The Game RGB SDK sends game events over local HTTP. The local API uses HTTP and server-sent events. The ChatMix, OLED and executable integration protocols use JSON Lines.
+Try the OLED and Game RGB demos offline with Python 3.11+ and no extra packages. Extract each ZIP into its own folder and run `python demo.py` for a terminal preview.
+
+- To use a physical OLED, open **Tools → Screens**, choose the display, enable **Display settings → App content (OLED SDK)** and select **Apply**. Each display needs its own permission after migration. Run `python demo.py --list` to find its ID.
+- For the shared Game RGB demo, close SteelSeries GG, select **RGB Studio → Effects → Image and game → GameSense** and enable shared RGB. Run `python demo.py --send shared`. Choose **Disable shared RGB** to return to local lighting.
+
+The Game RGB SDK sends game events over local HTTP. The local API uses HTTP and server-sent events. The ChatMix, OLED and executable integration protocols use JSON Lines.
 
 <details>
 <summary><strong>Run a community integration</strong></summary>
@@ -382,7 +419,7 @@ Use `stream` for a persistent JSON Lines connection. The [Python example](exampl
 <details>
 <summary><strong>Build an integration into NGineHub with Rust</strong></summary>
 
-The [core](core/runtime/src/lib.rs) provides color, geometry, effects, timing, IPC, OpenRGB and an optional [OLED renderer](core/oled/src/lib.rs). The [host](core/ui/src/host.rs) owns the window, navigation, language selection and single-instance handling. Device catalogs, protocols and vendor features belong in the integration.
+The [core](core/runtime/src/lib.rs) provides color, geometry, effects, timing, IPC, OpenRGB and an optional [OLED renderer](core/oled/src/lib.rs). The [host](core/ui/src/host.rs) owns the window, navigation, language selection and single-instance handling. Integrations use the shared [controls](core/ui/src/widgets.rs) and [hardware panel](core/ui/src/hardware.rs). Device catalogs, protocols and vendor features belong in the integration.
 
 Read the [integration contract](docs/integrations.md) and the [UI architecture](docs/ui-architecture.md) first. An integration supplies data and composes its page from shared components. It must not depend on GPUI or draw its own views. If a component is missing, add it to the core. `python scripts/check_ui_architecture.py` checks this rule.
 
@@ -426,9 +463,23 @@ For everyday development use `cargo build --workspace --release --locked`. Build
 <details>
 <summary><strong>Reproduce the screenshots and build a release</strong></summary>
 
-Use `cargo run --locked -p nginehub --example preview -- --device --mouse` to test the shared mouse panel with simulated devices. Select **Mouse** and a model to check the DPI graph, polling rate and button map. This mode does not start the LogiNGine engine or write to hardware.
+Run the [preview example](hub/examples/preview.rs) from the repository root. It uses a temporary profile and simulated devices. The desk demo shows SteelSeries peripherals on Windows and Razer peripherals on Linux.
 
-Run `cargo run --locked -p nginehub --example preview -- --twins` for an isolated profile with two simulated mice. Open **RGB Studio → 2D layout**, place one on each side of the keyboard and hide one. Press **F5** and check that only the visible mouse participates in **RGB Studio**. The debug `--panels` mode lets you try a simulated keyboard and mixer without an engine.
+```powershell
+cargo run --locked -p nginehub --example preview -- --layout --desk-demo --pc --en
+```
+
+In the 2D layout, hide one of the two mice and press **F5**. Only the visible mouse should participate in shared RGB. For other views, replace the arguments after the standalone `--` in the command above.
+
+| View | Preview arguments |
+| --- | --- |
+| Dashboard with readings | `--dashboard-data --en` |
+| RGB Studio effects | `--rgb --desk-demo --en` |
+| Image effect | `--rgb --desk-demo --image-demo --en` |
+| OLED editor on Windows | `--panels --screens --en` |
+| Mouse DPI, polling rate and buttons | `--device --mouse --en` |
+
+Use `--pl`, `--de` or `--fr` in place of `--en` to check translations.
 
 The [release workflow](.github/workflows/windows.yml) tests the Windows build and calls the [Linux workflow](.github/workflows/linux.yml) for release tags. A new `vX.Y.Z` tag matching the workspace version in `matiserv/NGineHub` publishes the Windows installer and portable ZIP, Linux archives, SDK packages and `SHA256SUMS.txt` with GitHub build attestations. The release also needs `docs/releases/vX.Y.Z.md` with `# NGineHub vX.Y.Z` in its first line. Branch builds upload artifacts only.
 
@@ -437,12 +488,13 @@ The [release workflow](.github/workflows/windows.yml) tests the Windows build an
 ## Report a bug
 
 1. Repeat the problem, then open **Settings → About → Problem report**. Choose the device and describe what happened.
+   If a control is missing or behaves differently in the manufacturer's app, you can [record one change at a time](docs/diagnostics.md#record-from-the-problem-report). Avoid typing on a keyboard being recorded.
 2. Read the preview and select **Copy summary**. Paste it into the [report form](https://github.com/matiserv/NGineHub/issues/new?template=app_report.yml).
 3. If you want to share the file, review the whole preview and select **Save report**. The conversation and USB recording are independent. Turning off the conversation leaves any recording attached. If in doubt, share only the reviewed summary.
 
 If the window does not open, run `nginehub.exe --report`. If the app does not start at all, use the [bug form](https://github.com/matiserv/NGineHub/issues/new?template=bug_report.yml).
 
-NGineHub sends nothing on its own. See [what a report contains and how it protects your data](docs/diagnostics.md).
+The report stays on your computer until you share it. See [what a report contains and how it protects your data](docs/diagnostics.md).
 
 ## Licenses
 

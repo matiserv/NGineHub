@@ -12,14 +12,14 @@ The preview draws one frame in a true-color terminal and prints hex colors when 
 
 ## Send to devices
 
-Close SteelSeries GG first. Choose the output you want before starting the demo. Both live commands run one six-second charge and discharge cycle.
+On Windows, close SteelSeries GG first. Choose the output you want before starting the demo. Both live commands run one six-second charge and discharge cycle.
 
 | Output | Setup | Command |
 |---|---|---|
-| Shared RGB | In NGineHub add your devices to the 2D layout, enable shared RGB, choose **Game** and click **Apply**. | `python demo.py --send shared` |
+| Shared RGB | Show your devices in **RGB Studio → 2D layout**. Open **Effects**. If the **Editing** selector appears, choose **Profile effect**. Select **Image and game → GameSense** and choose **Enable shared RGB** if sync is off. | `python demo.py --send shared` |
 | Local SteelNGine | In SteelNGine open **Games** and enable **Receive game events**. Disable shared RGB for the target devices or remove them from the 2D layout. | `python demo.py --send steel --primary FFA900 --secondary 29B9FF --background 080C15` |
 
-**Shared RGB** receives a normalized level. Set the low and high colors, direction and background in NGineHub. The Python color options affect only local frames and the offline preview.
+**Shared RGB** receives a normalized level. The GameSense option requires the SteelNGine integration. Set the low and high colors, direction and background in NGineHub. Studio saves changes automatically. If a device group has its own effect, choose **Use profile effect** for that group to show the game meter. The Python color options affect only local frames and the offline preview.
 
 **Local SteelNGine** receives the keyboard bitmap and mouse colors. These apply to all eligible local keyboards and mice, with no individual device selector. A device in active shared RGB uses the shared effect first. The same event also contains the level, so another device on the map can show the shared meter at the same time.
 

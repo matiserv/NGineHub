@@ -1,10 +1,10 @@
 # NGineHub po przebudowie interfejsu
 
-Punktem odniesienia jest wersja `36a75a2`. Poniższe porównanie obejmuje lokalne zmiany w hubie, programach marek, wspólnych bibliotekach i adapterach. Nie weryfikowano instalatora ani wydania na fizycznych urządzeniach.
+Porównanie pokazuje zmiany między `36a75a2` a [NGineHub 0.4.4](v0.4.4.md) w hubie, programach marek, wspólnych bibliotekach i adapterach. Nie weryfikowano instalatora ani wydania na fizycznych urządzeniach.
 
 ## Widoki GPUI
 
-Zrzuty pochodzą z okien programu `preview` na Windows. Wersję wyjściową zbudowano z oddzielnego archiwum kodu. Scenariusze korzystają z przykładowego sprzętu i odizolowanych ustawień. W kilku parach zmieniają się też język, możliwości urządzenia lub sposób wejścia do panelu. Porównanie dotyczy układu i obsługi tych samych czynności.
+Zrzuty pochodzą z programu `preview` na Windows. Wersję wyjściową zbudowano z oddzielnego archiwum kodu. W kolumnie „Wersja wyjściowa” zachowano siedem historycznych widoków i przykład błędu z wersji pośredniej. Pozostałe zrzuty pokazują 0.4.4. Scenariusze korzystają z przykładowego sprzętu i odizolowanych ustawień. W kilku parach zmieniają się też język, możliwości urządzenia lub sposób wejścia do panelu.
 
 | Czynność | Wersja wyjściowa | Po zmianie |
 | --- | --- | --- |
@@ -61,6 +61,14 @@ Po przeglądzie ponownie sprawdzono przeniesienie zegarów, dialogu i wywołania
 
 ## Weryfikacja
 
+### Wydanie 0.4.4
+
+W Windows polecenie `cargo test --workspace --locked --offline --no-fail-fast` zakończyło się wynikiem 2630 zaliczonych testów i 33 pominiętych. Skrypt `scripts/test-languages.ps1` sprawdził wersje PL, EN, DE i FR. W każdej zaliczono 2585 testów, a 33 pominięto. Zestawy testów częściowo się pokrywają.
+
+Kontrola architektury objęła 36 pakietów. Przeszło też 57 testów skryptów Pythona oraz kontrole formatowania i Clippy z `-D warnings`. W dwóch rozmiarach podglądu sprawdzono 1508 różnych znaczników na rysunkach urządzeń. Taki test pozwala wykryć znacznik poza obrysem. Weryfikacja położenia fizycznych przycisków i diod wymaga osobnego porównania ze sprzętem.
+
+### Wyniki z etapu przebudowy interfejsu
+
 | Zakres | Wynik |
 | --- | --- |
 | Windows, `cargo test --workspace --locked --offline --no-fail-fast` | 2367 zaliczonych, 32 pominięte |
@@ -73,7 +81,9 @@ Po przeglądzie ponownie sprawdzono przeniesienie zegarów, dialogu i wywołania
 
 Testy Windows korzystały z tymczasowego profilu oraz dostępu do lokalnego IPC. W WSL kompilator Rust 1.98 wymagał lokalnego włączenia `drop_guard` i `trim_prefix_suffix` wyłącznie dla zależności GPUI przez wrapper kompilatora. Obejście nie jest częścią konfiguracji projektu. Nie testowano reguł udev ani ARM. Liczby dla poszczególnych zestawów częściowo się pokrywają.
 
-Zrzuty można odtworzyć przez `cargo run --locked --example preview -- --panels`. Dodatkowe przełączniki obejmują `--dashboard-edit --dashboard-data`, `--bindings`, `--mouse`, `--screens`, `--screens --round`, `--screens --lcd` i `--screens --multi`. Osobne scenariusze obejmują `--twins`, `--wheel-missing`, `--equalizer` oraz `--network-error`.
+Na Windows uruchom `cargo run --locked -p nginehub --example preview -- --panels --pl`. Do `--panels` możesz dodać `--open`, `--bindings`, `--mouse`, `--audio`, `--screens`, `--screens --round`, `--screens --lcd` lub `--screens --multi`. Małe okno z edytorem OLED pokazuje scenariusz `--panels --screens --de` w rozmiarze 980 × 650.
+
+Inne scenariusze zastępują cały zestaw argumentów po `--`. Widok edycji pulpitu uruchamia `--dashboard-edit --dashboard-data`, a mapę z płytą główną i kartą graficzną `--layout --desk-demo --pc`. Osobne przykłady to `--rgb --desk-demo`, `--twins`, `--wheel`, `--wheel-missing`, `--equalizer`, `--microphone`, `--mix` i `--network-error`.
 
 ### Koszt przygotowania klatki
 

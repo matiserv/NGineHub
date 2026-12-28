@@ -8,6 +8,8 @@ Most pages are in English. Pages marked PL are in Polish.
 
 | Topic | Guide |
 | --- | --- |
+| Devices | [Find a device, read the drawing and recover a setting](device-panels.md) |
+| RGB Studio | [Arrange a desk, preview an effect and set up groups](rgb.md#rgb-studio) |
 | Lighting | [OpenRGB, drivers, images and troubleshooting](rgb.md) · [ARGB outputs](argb-outputs.md) · [Which driver controls a device](rgb-ownership.md) · [Write your own effect](../sdk/rgb-effect/README.md) |
 | Screens | [Set up a display and check model limits](screen-devices.md) · [Widgets, media and sensors](screen-renderer.md) · [SteelSeries OLED](screen-oled.md) |
 | Audio | [ChatMix input devices](chatmix-inputs.md) · [ChatMix from a script](chatmix.md) · [Volume recovery and removal](audio-restore.md) |
@@ -18,6 +20,8 @@ Most pages are in English. Pages marked PL are in Polish.
 ## Check your hardware
 
 Start with the [catalogue of all models](../checked.md). It is generated from the code and shows what was tested, what should work and what is only detected.
+
+The [illustration index](device-artwork.csv) identifies the picture and layout for each model and device type. The [USB review](usb-117.csv) lists the evidence available for 117 names. See [what the offline tests cover](v0.4.4.md#what-the-usb-tests-cover) before relying on a particular setting.
 
 | Brand | Overview | More detail |
 | --- | --- | --- |
@@ -54,5 +58,5 @@ Start with the [catalogue of all models](../checked.md). It is generated from th
 
 ## Releases and reviews
 
-- Changes by version: [0.4.3](v0.4.3.md) and [0.4.2](v0.4.2.md), with [release notes](releases/)
+- Changes in [0.4.4](v0.4.4.md), [0.4.3](v0.4.3.md) and [0.4.2](v0.4.2.md), with [release notes](releases/)
 - Reviews made for 0.4.2 and 0.4.3. They describe the state on the day they were written: [hardware](audit-hardware.md), [additional USB devices](coverage-extra.md), [screens and SDK](audit-screen-sdk.md), [audio and installer (PL)](audit-audio-install.md), [readings, privacy and lighting (PL)](audit-rgb-probe.md), interface [one](ui-review-independent.md), [two](ui-review-final.md) and [three](ui-ux-review.md) (PL)
