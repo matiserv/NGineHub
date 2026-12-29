@@ -316,6 +316,10 @@ fn example(scope: Scope, cx: &mut App) -> Entity<Panel> {
         panel.config.audio_enabled = true;
         panel.config.channels.mix_source = ChatMixSource::Slider;
         panel.config.channels.output = Some("USB Audio".into());
+        // Jeden program podniesiony w Windows ponad kanał, drugi poza miksem.
+        let channels = &mut panel.config.channels;
+        channels.volumes.insert("game".into(), 1.6);
+        channels.assign("Spotify.exe", None);
         panel.config.mic.input = Some("USB Microphone".into());
         panel.state = State {
             outputs: vec![device("USB Audio"), device("HDMI")],

@@ -117,6 +117,7 @@ fn direct(config: &Config, dial: (u8, u8)) -> Direct {
         chat: level(&config.channels.chat, dial.1),
         game_apps: config.channels.game_apps.clone(),
         chat_apps: config.channels.chat_apps.clone(),
+        bypass_apps: config.channels.bypass_apps.clone(),
         volumes: config.channels.volumes.clone(),
         duck: config
             .channels
@@ -217,6 +218,9 @@ pub enum Report {
     Denoiser(&'static str, Option<String>),
     Sample(Sample),
     Programs(Vec<String>),
+    /// Ktoś przestawił program w mikserze Windows albo w Game Barze ponad to,
+    /// na co pozwalał kanał. `None`: program wrócił do głośności kanału.
+    Volume(String, Option<f32>),
     Pending(std::collections::BTreeMap<String, usize>),
     Effect(EffectState),
     Voice(EffectState),

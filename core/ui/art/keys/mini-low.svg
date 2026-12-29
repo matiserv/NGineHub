@@ -1,0 +1,17 @@
+<svg width="736" height="258" viewBox="0 0 736 258" xmlns="http://www.w3.org/2000/svg">
+<defs><linearGradient id="rim" x2="65%" y2="95%"><stop offset="0%" stop-color="#96989a"/><stop offset="22%" stop-color="#606265"/><stop offset="58%" stop-color="#383a3d"/><stop offset="86%" stop-color="#141518"/><stop offset="100%" stop-color="#505154"/></linearGradient><linearGradient id="base" x2="65%" y2="95%"><stop offset="0%" stop-color="#4b4c50"/><stop offset="32%" stop-color="#313234"/><stop offset="100%" stop-color="#18191b"/></linearGradient></defs>
+<path d="M9 2 H727 Q734 2 734 9 V249 Q734 256 727 256 H9 Q2 256 2 249 V9 Q2 2 9 2Z" fill="#101113" stroke="#09090a" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M10 3 H726 Q733 3 733 10 V245 Q733 252 726 252 H10 Q3 252 3 245 V10 Q3 3 10 3Z" fill="url(#base)" stroke="url(#rim)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M11 5H725" fill="none" stroke="#7d7f83" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M11 250H725" fill="none" stroke="#4c4d51" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="2.4" y="2.4" width="724.5" height="52.5" rx="4" fill="#515257" stroke="none" stroke-width="1"/>
+<rect x="2.4" y="50.4" width="724.5" height="52.5" rx="4" fill="#515257" stroke="none" stroke-width="1"/>
+<rect x="2.4" y="98.4" width="724.5" height="52.5" rx="4" fill="#515257" stroke="none" stroke-width="1"/>
+<rect x="2.4" y="146.4" width="724.5" height="52.5" rx="4" fill="#515257" stroke="none" stroke-width="1"/>
+<rect x="2.4" y="194.4" width="724.5" height="52.5" rx="4" fill="#515257" stroke="none" stroke-width="1"/>
+<rect x="3.8" y="3.8" width="721.7" height="49.7" rx="4" fill="#111214" stroke="none" stroke-width="1"/>
+<rect x="3.8" y="51.8" width="721.7" height="49.7" rx="4" fill="#111214" stroke="none" stroke-width="1"/>
+<rect x="3.8" y="99.8" width="721.7" height="49.7" rx="4" fill="#111214" stroke="none" stroke-width="1"/>
+<rect x="3.8" y="147.8" width="721.7" height="49.7" rx="4" fill="#111214" stroke="none" stroke-width="1"/>
+<rect x="3.8" y="195.8" width="721.7" height="49.7" rx="4" fill="#111214" stroke="none" stroke-width="1"/>
+</svg>

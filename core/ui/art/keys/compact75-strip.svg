@@ -1,0 +1,27 @@
+<svg width="786" height="337" viewBox="0 0 786 337" xmlns="http://www.w3.org/2000/svg">
+<defs><linearGradient id="rim" x2="65%" y2="95%"><stop offset="0%" stop-color="#96989a"/><stop offset="22%" stop-color="#606265"/><stop offset="58%" stop-color="#383a3d"/><stop offset="86%" stop-color="#141518"/><stop offset="100%" stop-color="#505154"/></linearGradient><linearGradient id="bar" x2="0%" y2="100%"><stop offset="0%" stop-color="#313235"/><stop offset="17%" stop-color="#646569"/><stop offset="48%" stop-color="#9a9b9d"/><stop offset="73%" stop-color="#4b4c50"/><stop offset="100%" stop-color="#242528"/></linearGradient><linearGradient id="base" x2="65%" y2="95%"><stop offset="0%" stop-color="#4b4c50"/><stop offset="32%" stop-color="#313234"/><stop offset="100%" stop-color="#18191b"/></linearGradient><linearGradient id="diff" x2="0%" y2="100%"><stop offset="0%" stop-color="#6f7175"/><stop offset="50%" stop-color="#94969a"/><stop offset="100%" stop-color="#5d5f63"/></linearGradient><linearGradient id="glass" x2="65%" y2="95%"><stop offset="0%" stop-color="#1b1c20"/><stop offset="45%" stop-color="#0c0d0f"/><stop offset="100%" stop-color="#08090a"/></linearGradient></defs>
+<path d="M12 2 H774 L784 12 V323 L772 335 H14 L2 323 V12 L12 2Z" fill="#101113" stroke="#09090a" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M13 3 H773 L783 13 V319 L771 331 H15 L3 319 V13 L13 3Z" fill="url(#base)" stroke="url(#rim)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M14 5H772" fill="none" stroke="#7d7f83" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M16 329H770" fill="none" stroke="#4c4d51" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="3.4" y="32.4" width="772.5" height="52.5" rx="4" fill="#515257" stroke="none" stroke-width="1"/>
+<rect x="3.4" y="80.4" width="772.5" height="52.5" rx="4" fill="#515257" stroke="none" stroke-width="1"/>
+<rect x="3.4" y="128.4" width="772.5" height="52.5" rx="4" fill="#515257" stroke="none" stroke-width="1"/>
+<rect x="3.4" y="176.4" width="772.5" height="52.5" rx="4" fill="#515257" stroke="none" stroke-width="1"/>
+<rect x="3.4" y="224.4" width="772.5" height="52.5" rx="4" fill="#515257" stroke="none" stroke-width="1"/>
+<rect x="3.4" y="272.4" width="772.5" height="52.5" rx="4" fill="#515257" stroke="none" stroke-width="1"/>
+<rect x="4.8" y="33.8" width="769.7" height="49.7" rx="4" fill="#111214" stroke="none" stroke-width="1"/>
+<rect x="4.8" y="81.8" width="769.7" height="49.7" rx="4" fill="#111214" stroke="none" stroke-width="1"/>
+<rect x="4.8" y="129.8" width="769.7" height="49.7" rx="4" fill="#111214" stroke="none" stroke-width="1"/>
+<rect x="4.8" y="177.8" width="769.7" height="49.7" rx="4" fill="#111214" stroke="none" stroke-width="1"/>
+<rect x="4.8" y="225.8" width="769.7" height="49.7" rx="4" fill="#111214" stroke="none" stroke-width="1"/>
+<rect x="4.8" y="273.8" width="769.7" height="49.7" rx="4" fill="#111214" stroke="none" stroke-width="1"/>
+<path d="M13 8 H773 Q777 8 777 12 V26 Q777 30 773 30 H13 Q9 30 9 26 V12 Q9 8 13 8Z" fill="url(#glass)" stroke="#0d0e10" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="172.9" y="17" width="361.6" height="4" rx="2" fill="url(#diff)" stroke="#141517" stroke-width="1.4"/>
+<rect x="700.8" y="9.5" width="66" height="19" rx="8" fill="#0d0e10" stroke="#5b5c60" stroke-width="1.5"/>
+<rect x="705.8" y="13.5" width="56" height="11" rx="5" fill="url(#bar)" stroke="#0e0f11" stroke-width="1.5"/>
+<path d="M711.8 15v8M717.8 15v8M723.8 15v8M729.8 15v8M735.8 15v8M741.8 15v8M747.8 15v8M753.8 15v8" fill="none" stroke="#2a2b2e" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="622.1" y="17.2" width="7" height="3.6" rx="1.6" fill="#848689" stroke="#202123" stroke-width="0.8"/>
+<rect x="639.1" y="17.2" width="7" height="3.6" rx="1.6" fill="#848689" stroke="#202123" stroke-width="0.8"/>
+<rect x="656.1" y="17.2" width="7" height="3.6" rx="1.6" fill="#848689" stroke="#202123" stroke-width="0.8"/>
+</svg>

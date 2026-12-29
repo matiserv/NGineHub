@@ -67,6 +67,8 @@ fn now_seconds() -> u64 {
         .as_secs()
 }
 const EXPIRY: u64 = 30 * 24 * 3600;
+/// Około milionowej części poziomu, czyli dużo poniżej jednego kroku suwaka.
+const ROUNDING: u32 = 16;
 
 #[derive(Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -433,6 +435,32 @@ impl Ledger {
         matches.all(|e| e.base == base).then_some(base)
     }
 
+    /// Mikser zna wzmocnienie i sam policzył bazę dla przestawionego suwaka.
+    /// `now` już gra, więc wpis od razu jest potwierdzony.
+    pub fn rebase(&mut self, key: &Key, unique: bool, base: f32, now: f32) {
+        let index = self.locate(key, unique);
+        if close(base, now) {
+            // Poziom bez naszego udziału nie wymaga odzyskiwania.
+            if let Some(i) = index {
+                self.journal.sessions.swap_remove(i);
+                self.dirty = true;
+            }
+            return;
+        }
+        let entry = Entry {
+            key: key.clone(),
+            seen: now_seconds(),
+            base,
+            applied: now,
+            previous: None,
+        };
+        match index {
+            Some(i) => self.journal.sessions[i] = entry,
+            None => self.journal.sessions.push(entry),
+        }
+        self.dirty = true;
+    }
+
     /// The system slider is the effective volume. Invert the previous gain
     /// on a live change, then apply the new one exactly once.
     pub fn plan(
@@ -490,12 +518,12 @@ impl Ledger {
             }
         }
         let desired = base * gain.unwrap_or(1.0).clamp(0.0, 1.0);
-        // Inverting a slider step can round by one ULP near the upper
-        // bound. Never generate an extra callback for that, or round to mute.
+        // Inverting a slider step rounds by a few ULPs. Never generate an
+        // extra callback for that, or round to mute.
         let target = if gain.is_some()
             && now > 0.0
             && desired > 0.0
-            && now.to_bits().abs_diff(desired.to_bits()) <= 1
+            && now.to_bits().abs_diff(desired.to_bits()) <= ROUNDING
         {
             now
         } else {

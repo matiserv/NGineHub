@@ -21,5 +21,5 @@
 <g transform="translate(454 52) scale(0.9)" ><rect x="0" y="0" width="34" height="14" rx="2" fill="url(#slot)" stroke="#77787b" stroke-width="1.4"/><rect x="4" y="4" width="26" height="4" rx="1" fill="#929297" stroke="none" stroke-width="1"/><rect x="5" y="6" width="24" height="1" rx="0" fill="#4e4e53" stroke="none" stroke-width="1"/></g>
 <circle cx="102" cy="71" r="7" fill="url(#slot)" stroke="#090a0b" stroke-width="2"/>
 <rect x="301" y="108" width="58" height="4" rx="2" fill="url(#bar)" stroke="#090a0b" stroke-width="2"/>
-<g transform="translate(587.48 513) scale(0.303) matrix(1 0 -.15 1 -67 -30)" opacity="0.9"><path d="M0 60V0h15l33 37V0h16v60H49L16 23v37ZM86 0h57l-13 14H93l-8 8v16l8 8h34V35h-22l11-13h27v27l-11 11H86L69 43V17Z" fill="#5d5e62"/></g>
+<g transform="translate(330 87) scale(0.253) matrix(1 0 -.15 1 -67 -30)" opacity="0.9"><path d="M0 60V0h15l33 37V0h16v60H49L16 23v37ZM86 0h57l-13 14H93l-8 8v16l8 8h34V35h-22l11-13h27v27l-11 11H86L69 43V17Z" fill="#999a9f"/></g>
 </svg>

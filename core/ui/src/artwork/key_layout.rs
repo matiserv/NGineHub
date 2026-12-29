@@ -21,6 +21,10 @@ pub enum KeyLayout {
     Eighty,
     Dense,
     Knob96,
+    /// Knob96 without the top row of the number pad, where a display or a roller sits.
+    Screen96,
+    /// Knob96 with four keys above the number pad, as on 1800 boards.
+    Spaced96,
     Southpaw,
 }
 
@@ -138,18 +142,20 @@ impl KeyLayout {
             for n in 10u8..16 {
                 add(offset + f32::from(n) + 0.5, last, 1., 1.);
             }
-            if matches!(self, Southpaw | Knob96) {
+            if matches!(self, Southpaw | Knob96 | Screen96 | Spaced96) {
                 for row in 1..4 {
                     add(offset + 15.5, row, 1., 1.);
                 }
             }
-            if matches!(self, Dense | Knob96 | Southpaw) {
+            if matches!(self, Dense | Knob96 | Screen96 | Spaced96 | Southpaw) {
                 let start = if pad_left { 0. } else { columns - 4. };
                 for row in 0..6 {
                     for col in 0..4 {
                         let gap = if self == Dense { 0 } else { 1 };
-                        let knob =
-                            row == 0 && ((pad_left && col == 0) || (self == Knob96 && col == 3));
+                        let knob = row == 0
+                            && ((pad_left && col == 0)
+                                || (self == Knob96 && col == 3)
+                                || self == Screen96);
                         if knob || (row == 5 && col == gap) || (col == 3 && matches!(row, 3 | 5)) {
                             continue;
                         }
@@ -190,6 +196,8 @@ mod tests {
             (Knob75, 16.5, 6),
             (Dense, 19., 6),
             (Knob96, 20.5, 6),
+            (Screen96, 20.5, 6),
+            (Spaced96, 20.5, 6),
             (Southpaw, 20.5, 6),
             (IsoTkl, 18.25, 6),
             (DialFull, 23.5, 6),
@@ -209,6 +217,10 @@ mod tests {
                     assert!(caps.iter().any(|k| k.x == 15.5 && k.row == 4));
                 }
                 Southpaw => assert!(caps.iter().any(|k| k.x < 4. && k.height == 2.)),
+                Screen96 => assert!(caps.iter().all(|k| k.row > 0 || k.x < 16.)),
+                Spaced96 => {
+                    assert_eq!(caps.iter().filter(|k| k.row == 0 && k.x > 16.).count(), 4);
+                }
                 _ => {}
             }
             for (i, a) in caps.iter().enumerate() {

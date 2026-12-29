@@ -42,7 +42,11 @@
 <circle cx="270" cy="50" r="23" fill="url(#tire)" stroke="#898a8d" stroke-width="1.5"/>
 <circle cx="270" cy="50" r="18" fill="url(#panel)" stroke="none" stroke-width="1"/>
 <path d="M270 34v7" fill="none" stroke="#bcbdbf" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<rect x="264" y="104" width="12" height="178" rx="6" fill="#0b0c0d" stroke="#4b4c50" stroke-width="1.6"/>
-<rect x="255" y="168" width="30" height="20" rx="5" fill="url(#cap)" stroke="#0b0c0d" stroke-width="2.2"/>
-<path d="M261 178h18" fill="none" stroke="#a5a6aa" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="264" y="108" width="12" height="111" rx="6" fill="#0b0c0d" stroke="#4b4c50" stroke-width="1.6"/>
+<rect x="242" y="130" width="56" height="28" rx="13" fill="url(#cap)" stroke="#0b0c0d" stroke-width="2.2"/>
+<path d="M252 134h36" fill="none" stroke="#88898c" stroke-width="1.6" stroke-linecap="round"/>
+<rect x="246" y="244" width="48" height="48" rx="6" fill="#202124" stroke="#515255" stroke-width="1.5"/>
+<g transform="translate(270 268) scale(.235) matrix(1 0 -.15 1 -67 -30)">
+  <path d="M0 60V0h15l33 37V0h16v60H49L16 23v37ZM86 0h57l-13 14H93l-8 8v16l8 8h34V35h-22l11-13h27v27l-11 11H86L69 43V17Z" fill="#87888b"/>
+</g>
 </svg>

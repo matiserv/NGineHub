@@ -54,7 +54,6 @@
   "mixinput.pending": "En attente d’un signal",
   "mixinput.position": "La première mesure après la connexion fixe le point de départ.",
   "mixinput.none": "Aucun",
-  "mixinput.review_games": "Après la mise à jour, affectez vos jeux au canal Jeu dans la liste des applications. Les applications sans affectation conservent leur volume.",
   "mixinput.bypass": "Hors mixage",
   "mixinput.add": "Source supplémentaire",
   "charge.title": "Mesures de batterie",

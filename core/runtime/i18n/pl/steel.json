@@ -192,7 +192,7 @@
   "steel.mic.level_info": "Podgłaśnia cichą mowę i ścisza krzyk.",
   "steel.mic.amount": "Siła wyrównywania",
   "steel.mic.monitor": "Odsłuch siebie w słuchawkach",
-  "steel.mix.intro": "Wybierz wyjście, na którym grają Twoje aplikacje. Poniżej przypisz każdą z nich do Gry lub Czatu.",
+  "steel.mix.intro": "Wybierz wyjście, na którym grają Twoje aplikacje. Nowe trafiają do Gry, a znane komunikatory do Czatu. Głośność aplikacji zmienisz tu, w mikserze Windows albo w Xbox Game Bar.",
   "steel.mix.disconnected": "Pokrętło ChatMix nie jest podłączone, więc oba kanały grają normalnie.",
   "steel.mix.ducking": "Ktoś mówi, więc Gra jest teraz ciszej.",
   "steel.mix.center": "Środek: oba kanały na pełnej głośności.",

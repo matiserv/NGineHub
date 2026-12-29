@@ -1,16 +1,21 @@
-<svg width="450" height="450" viewBox="0 0 450 450" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns="http://www.w3.org/2000/svg">
+<svg width="450" height="410" viewBox="0 0 450 410" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns="http://www.w3.org/2000/svg">
 <defs>
-<linearGradient id="cap" x2="65%" y2="95%"><stop offset="0%" stop-color="#56575b"/><stop offset="45%" stop-color="#404144"/><stop offset="92%" stop-color="#27282a"/><stop offset="100%" stop-color="#1b1c1e"/></linearGradient>
 <linearGradient id="grip" x2="100%" y2="0%"><stop offset="0%" stop-color="#111113"/><stop offset="14%" stop-color="#292a2c"/><stop offset="53%" stop-color="#1e1e20"/><stop offset="90%" stop-color="#26272b"/><stop offset="100%" stop-color="#0d0e10"/></linearGradient>
 <linearGradient id="tire" x2="100%" y2="0%"><stop offset="0%" stop-color="#18191b"/><stop offset="15%" stop-color="#545558"/><stop offset="46%" stop-color="#2b2c2f"/><stop offset="82%" stop-color="#292a2c"/><stop offset="100%" stop-color="#101113"/></linearGradient>
-<linearGradient id="satin" x2="65%" y2="95%"><stop offset="0%" stop-color="#ecece9"/><stop offset="18%" stop-color="#a1a1a3"/><stop offset="24%" stop-color="#d2d3d5"/><stop offset="51%" stop-color="#a3a4a8"/><stop offset="70%" stop-color="#73747a"/><stop offset="100%" stop-color="#cdced0"/></linearGradient>
 <linearGradient id="glass" x2="65%" y2="95%"><stop offset="0%" stop-color="#46484d"/><stop offset="19%" stop-color="#26272b"/><stop offset="36%" stop-color="#222328"/><stop offset="37%" stop-color="#17181c"/><stop offset="97%" stop-color="#090a0d"/><stop offset="100%" stop-color="#0f1012"/></linearGradient>
-<pattern id="brushed" width="16" height="5" patternUnits="userSpaceOnUse"><path d="M0 2H16" fill="none" stroke="#ffffff27" stroke-width="0.7" stroke-linejoin="round" stroke-linecap="round"/><path d="M1 4H12" fill="none" stroke="#00000035" stroke-width="0.5" stroke-linejoin="round" stroke-linecap="round"/></pattern></defs>
-<rect x="56" y="58" width="336" height="335" rx="66" fill="url(#cap)" stroke="#090a0b" stroke-width="2"/>
-<rect x="66" y="66" width="317" height="320" rx="58" fill="url(#grip)" stroke="#090a0b" stroke-width="2"/>
-<circle cx="225" cy="225" r="171" fill="url(#tire)" stroke="#090a0b" stroke-width="2"/>
-<circle cx="225" cy="225" r="157" fill="url(#satin)" stroke="#090a0b" stroke-width="2"/>
-<circle cx="225" cy="225" r="146" fill="url(#grip)" stroke="#090a0b" stroke-width="2"/>
-<circle cx="225" cy="225" r="128" fill="url(#glass)" stroke="#090a0b" stroke-width="2"/>
-<circle cx="225" cy="225" r="122" fill="url(#brushed)" stroke="none" stroke-width="2"/>
+<pattern id="brushed" width="16" height="5" patternUnits="userSpaceOnUse"><path d="M0 2H16" fill="none" stroke="#ffffff27" stroke-width="0.7" stroke-linejoin="round" stroke-linecap="round"/><path d="M1 4H12" fill="none" stroke="#00000035" stroke-width="0.5" stroke-linejoin="round" stroke-linecap="round"/></pattern>
+<linearGradient id="pearl" x2="65%" y2="95%"><stop offset="0%" stop-color="#f1f1f0"/><stop offset="40%" stop-color="#d9d9d9"/><stop offset="75%" stop-color="#c1c1c3"/><stop offset="100%" stop-color="#dededf"/></linearGradient>
+<linearGradient id="frost" x2="65%" y2="95%"><stop offset="0%" stop-color="#d5d6d9"/><stop offset="50%" stop-color="#a9abb0"/><stop offset="100%" stop-color="#7f8186"/></linearGradient></defs>
+<path d="M320 170C380 168 396 168 436 168" fill="none" stroke="#090a0b" stroke-width="26" stroke-linejoin="round" stroke-linecap="round"/><path d="M320 170C380 168 396 168 436 168" fill="none" stroke="#242528" stroke-width="19.24" stroke-linejoin="round" stroke-linecap="round"/><path d="M320 170C380 168 396 168 436 168" fill="none" stroke="#45464a" stroke-width="9.1" stroke-linejoin="round" stroke-linecap="round"/><path d="M320 170C380 168 396 168 436 168" fill="none" stroke="#2c2d30" stroke-width="3.9" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M320 270C380 272 396 272 436 272" fill="none" stroke="#090a0b" stroke-width="26" stroke-linejoin="round" stroke-linecap="round"/><path d="M320 270C380 272 396 272 436 272" fill="none" stroke="#242528" stroke-width="19.24" stroke-linejoin="round" stroke-linecap="round"/><path d="M320 270C380 272 396 272 436 272" fill="none" stroke="#45464a" stroke-width="9.1" stroke-linejoin="round" stroke-linecap="round"/><path d="M320 270C380 272 396 272 436 272" fill="none" stroke="#2c2d30" stroke-width="3.9" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="330" y="140" width="40" height="160" rx="12" fill="url(#grip)" stroke="#090a0b" stroke-width="2"/>
+<rect x="34" y="44" width="322" height="330" rx="84" fill="url(#tire)" stroke="#090a0b" stroke-width="2"/>
+<rect x="34" y="40" width="322" height="322" rx="82" fill="url(#grip)" stroke="#090a0b" stroke-width="2"/>
+<rect x="46" y="52" width="298" height="298" rx="72" fill="url(#frost)" stroke="#17181b" stroke-width="2"/>
+<rect x="50" y="56" width="290" height="290" rx="68" fill="url(#pearl)" stroke="none" stroke-width="2"/>
+<circle cx="195" cy="201" r="122" fill="url(#grip)" stroke="#8c8d90" stroke-width="4"/>
+<circle cx="195" cy="201" r="112" fill="url(#tire)" stroke="#090a0b" stroke-width="2"/>
+<circle cx="195" cy="201" r="104" fill="url(#glass)" stroke="#090a0b" stroke-width="2"/>
+<circle cx="195" cy="201" r="98" fill="url(#brushed)" stroke="none" stroke-width="2"/>
+<path d="M130 130Q160 104 195 102" fill="none" stroke="#76777a" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
 </svg>

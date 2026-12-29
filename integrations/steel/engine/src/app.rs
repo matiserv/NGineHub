@@ -625,6 +625,14 @@ impl App {
                 Report::Effect(state) => self.state.effect = state,
                 Report::Voice(state) => self.state.voice = state,
                 Report::Programs(programs) => self.state.programs = programs,
+                Report::Volume(program, volume) => {
+                    let volumes = &mut self.config.channels.volumes;
+                    match volume {
+                        Some(volume) => volumes.insert(program, volume),
+                        None => volumes.remove(&program),
+                    };
+                    self.config_changed_here();
+                }
                 Report::Pending(rows) => self.state.volume_review.disconnected = rows,
             },
             Event::Station(station::Event::Dial(game, chat)) => {

@@ -85,16 +85,16 @@
 <stop offset="100%" stop-color="#46474a"/>
 </linearGradient>
 </defs>
-<rect x="300" y="312" width="42" height="18" rx="4" fill="url(#grip)" stroke="#0c0d0e" stroke-width="2"/>
-<rect x="558" y="312" width="42" height="18" rx="4" fill="url(#grip)" stroke="#0c0d0e" stroke-width="2"/>
-<rect x="284" y="18" width="332" height="305" rx="13" fill="url(#rim)" stroke="#0a0b0d" stroke-width="3"/>
-<rect x="288" y="22" width="324" height="297" rx="11" fill="url(#base)" stroke="#353638" stroke-width="2"/>
-<rect x="295" y="30" width="310" height="282" rx="8" fill="url(#grip)" stroke="#0b0c0e" stroke-width="1.6"/>
-<rect x="301" y="35" width="298" height="270" rx="5" fill="url(#weave)" stroke="none" stroke-width="1"/>
-<path d="M291 23h318" fill="none" stroke="#76777a" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="450" cy="245" r="48" fill="url(#rim)" stroke="#0a0b0c" stroke-width="2"/>
-<circle cx="450" cy="245" r="42" fill="url(#ear)" stroke="none" stroke-width="1"/>
-<circle cx="450" cy="245" r="32" fill="#08090a" stroke="none" stroke-width="1"/>
+<g stroke="#0a0b0d" stroke-width="2">
+  <path d="M321 275h29l-4 47q-1 6-7 6h-8q-5 0-6-6z" fill="url(#bone)"/>
+  <path d="M550 275h29l-4 47q-1 6-7 6h-8q-5 0-6-6z" fill="url(#bone)"/>
+  <rect x="304" y="12" width="292" height="288" rx="6" fill="url(#rim)"/>
+  <rect x="307" y="16" width="286" height="282" rx="4" fill="url(#panel)"/>
+  <rect x="307" y="16" width="286" height="282" rx="4" fill="url(#base)" opacity=".55"/>
+</g>
+<rect x="307" y="16" width="286" height="282" rx="4" fill="url(#weave)" opacity=".32"/>
+<path d="M309 14h282" stroke="#828489" stroke-width="1.5"/>
+<g transform="translate(90 68) scale(.8)">
 <g id="pair">
 <rect x="30" y="292" width="230" height="24" rx="10" fill="url(#satin)" stroke="#0a0b0c" stroke-width="2"/>
 <ellipse cx="145" cy="309" rx="115" ry="13" fill="url(#grip)" stroke="#08090a" stroke-width="2"/>
@@ -115,6 +115,7 @@
 <circle cx="145" cy="131" r="24.18" fill="none" stroke="url(#edgefalloff)" stroke-width="0.75"/>
 </g>
 <use xlink:href="#pair" transform="translate(900 0) scale(-1 1)"/>
+</g>
 <rect x="584" y="250" width="117" height="83" rx="22" fill="url(#satin)" stroke="#0b0c0c" stroke-width="2"/>
 <ellipse cx="642" cy="257" rx="59" ry="18" fill="url(#cap)" stroke="url(#rim)" stroke-width="2"/>
 <rect x="622" y="305" width="36" height="13" rx="6" fill="url(#grip)" stroke="#0a0b0c" stroke-width="2"/>

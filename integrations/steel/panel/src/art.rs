@@ -18,6 +18,79 @@ pub const ALL: &[Artwork] = &[
         width: 1825. / 1885.,
         columns: 18.25,
     }),
+    Artwork::new(
+        DeviceKind::Keyboard,
+        &["Apex 3 TKL"],
+        (908., 333.),
+        Picture::Svg(include_str!("../art/apex-3.svg")),
+    )
+    .catalogue()
+    .keys(Keys {
+        x: 0.01762,
+        y: 0.04505,
+        width: 0.96476,
+        columns: 18.25,
+    })
+    .layout(KeyLayout::MediaTkl),
+    ngine_ui::artwork::keys::KEY_FULL_BADGE.for_models(&[
+        "Apex 100",
+        "Apex 150",
+        "Apex M400",
+        "Apex M500",
+        "Apex M500 Evil Geniuses",
+        "Apex M750",
+        "OMEN Keyboard",
+    ]),
+    ngine_ui::artwork::keys::KEY_FULL_OLED.for_models(&[
+        "Apex 5",
+        "Apex 5 (2024)",
+        "Apex 7",
+        "Apex 7 (2024)",
+        "Apex Pro",
+        "Apex Pro Gen 3",
+    ]),
+    ngine_ui::artwork::keys::KEY_FULL_PLATE.for_models(&["Apex M650"]),
+    ngine_ui::artwork::keys::KEY_FULL_ROLL_FRAME.for_models(&["Apex 3"]),
+    ngine_ui::artwork::keys::KEY_FULL_WEDGE_BANK.for_models(&[
+        "Apex M800",
+        "Apex M800 Dota 2",
+        "Apex M800 Dota 2 2015",
+    ]),
+    ngine_ui::artwork::keys::KEY_FULL_WEDGE_ROW.for_models(&[
+        "Apex (2014)",
+        "Apex 300",
+        "Apex 350",
+        "Apex [RAW]",
+        "Guild Wars 2",
+    ]),
+    ngine_ui::artwork::keys::KEY_MEDIATKL_OLED.for_models(&[
+        "Apex Pro TKL",
+        "Apex Pro TKL 2023",
+        "Apex Pro TKL Gen 3",
+        "Apex Pro TKL Wireless 2023",
+        "Apex Pro TKL Wireless Gen 3",
+    ]),
+    ngine_ui::artwork::keys::KEY_MEDIATKL_ROLL.for_models(&["Apex 9 TKL"]),
+    ngine_ui::artwork::keys::KEY_MINI_WIDE.for_models(&[
+        "Apex 9 Mini",
+        "Apex Pro Mini",
+        "Apex Pro Mini Gen 3",
+        "Apex Pro Mini Wireless",
+    ]),
+    ngine_ui::artwork::keys::KEY_TENKEYLESS_BADGE
+        .for_models(&["Apex M750 TKL", "Apex M750 TKL PUBG"]),
+    ngine_ui::artwork::audio::AUDIO_HALO_WIRE.for_models(&[
+        "Diablo III",
+        "Siberia 350",
+        "Siberia v2 Frost Blue",
+        "Siberia v3 Prism",
+    ]),
+    ngine_ui::artwork::audio::AUDIO_RING_ROUND.for_models(&[
+        "Dell Performance AE2",
+        "Siberia 150",
+        "Siberia [RAW] Prism",
+        "The Sims 4",
+    ]),
     // Dodatkowych przycisków nie zaznaczamy: opis protokołu podaje ich numery,
     // ale nie miejsca na obudowie.
     Artwork::new(
@@ -48,18 +121,18 @@ pub const ALL: &[Artwork] = &[
         (LightZone::Extra(8), Place::left(0.074, 0.723)),
         (LightZone::Extra(9), Place::right(0.922, 0.723)),
     ]),
-    // Mikrofon wsunięty w lewą muszlę, po prawej stronie rysunku.
+    // Mikrofon wysunięty z lewej muszli, po lewej stronie rysunku.
     Artwork::new(
         DeviceKind::Headset,
         &["Arctis Nova Pro Wireless"],
-        (640., 690.),
+        (487., 683.),
         Picture::Svg(include_str!("../art/arctis-nova-pro-wireless.svg")),
     )
     .parts(&[
-        (Part::Headband, Place::right(0.57031, 0.04493)),
-        (Part::LeftCup, Place::right(0.77969, 0.74783)),
-        (Part::RightCup, Place::left(0.22031, 0.74783)),
-        (Part::Microphone, Place::right(0.60469, 0.86232)),
+        (Part::Headband, Place::left(0.47891, 0.0235)),
+        (Part::LeftCup, Place::right(0.73305, 0.84402)),
+        (Part::RightCup, Place::left(0.38467, 0.71018)),
+        (Part::Microphone, Place::left(0.14183, 0.94556)),
     ]),
     Artwork::new(
         DeviceKind::Mouse,
@@ -109,27 +182,6 @@ pub const ALL: &[Artwork] = &[
         (LightZone::Extra(5), Place::right(0.67222, 0.57188)),
         (LightZone::Extra(6), Place::left(0.18333, 0.65)),
         (LightZone::Extra(7), Place::right(0.79722, 0.65)),
-    ]),
-    Artwork::new(
-        DeviceKind::Mouse,
-        &["Rival"],
-        (360., 640.),
-        Picture::Svg(include_str!("../art/rival-2.svg")),
-    )
-    .catalogue()
-    .buttons(&[
-        (MouseButton::Left, Place::left(0.28333, 0.20469)),
-        (MouseButton::Right, Place::right(0.65556, 0.20469)),
-        (MouseButton::WheelUp, Place::left(0.46667, 0.18281)),
-        (MouseButton::Middle, Place::left(0.46667, 0.23438)),
-        (MouseButton::WheelDown, Place::left(0.46667, 0.28594)),
-        (MouseButton::Dpi, Place::left(0.46667, 0.42344)),
-        (MouseButton::Forward, Place::left(0.1, 0.39844)),
-        (MouseButton::Back, Place::left(0.09167, 0.52187)),
-    ])
-    .zones(&[
-        (LightZone::Wheel, Place::left(0.46667, 0.23438)),
-        (LightZone::Logo, Place::left(0.48333, 0.87969)),
     ]),
     Artwork::new(
         DeviceKind::Mouse,
@@ -197,30 +249,8 @@ pub const ALL: &[Artwork] = &[
         (LightZone::Wheel, Place::right(0.5, 0.19531)),
         (LightZone::Logo, Place::right(0.5, 0.87813)),
     ]),
-    Artwork::new(
-        DeviceKind::Keyboard,
-        &["Apex 3 TKL"],
-        (902., 350.),
-        Picture::Svg(include_str!("../art/apex-3.svg")),
-    )
-    .catalogue()
-    .keys(Keys {
-        x: 0.01441,
-        y: 0.03714,
-        width: 0.97118,
-        columns: 18.25,
-    })
-    .layout(KeyLayout::MediaTkl),
     ngine_ui::artwork::audio::AUDIO_BUTTON_EARBUDS
         .for_models(&["Arctis GameBuds", "Arctis GameBuds X"]),
-    ngine_ui::artwork::audio::AUDIO_DUAL_WIRE.for_models(&[
-        "Diablo III",
-        "Siberia 350",
-        "Siberia v2 Frost Blue",
-        "Siberia v3 Prism",
-    ]),
-    ngine_ui::artwork::audio::AUDIO_GIMBAL_DISC.for_models(&["Dell Performance AE2", "The Sims 4"]),
-    ngine_ui::artwork::audio::AUDIO_ROUND_MESH.for_models(&["Siberia 150", "Siberia [RAW] Prism"]),
     ngine_ui::artwork::audio::AUDIO_SLING_OVAL.for_models(&[
         "Arctis 7",
         "Arctis 7 (2019)",
@@ -252,9 +282,9 @@ pub const ALL: &[Artwork] = &[
         "Arctis Nova Pro Xbox",
     ]),
     ngine_ui::artwork::audio::AUDIO_SUSPENDED_CAPSULE.for_models(&["Alias"]),
+    ngine_ui::artwork::audio::AUDIO_SUSPENDED_FOAM_BOOM
+        .for_models(&["Arctis Nova 3P Wireless", "Arctis Nova 3X Wireless"]),
     ngine_ui::artwork::audio::AUDIO_SUSPENDED_DISC.for_models(&[
-        "Arctis Nova 3P Wireless",
-        "Arctis Nova 3X Wireless",
         "Arctis Nova 4",
         "Arctis Nova 4X",
         "Arctis Nova 5",
@@ -292,51 +322,6 @@ pub const ALL: &[Artwork] = &[
         "QcK Prism Cloth XL Neo Noir",
         "QcK Prism Cloth XL Neon Rider",
     ]),
-    ngine_ui::artwork::keys::KEY_FULL_FLAT_RAIL.for_models(&[
-        "Apex 100",
-        "Apex 150",
-        "Apex M400",
-        "Apex M500",
-        "Apex M500 Evil Geniuses",
-        "Apex M650",
-        "Apex M750",
-    ]),
-    ngine_ui::artwork::keys::KEY_FULL_FLAT_RAIL_OLED.for_models(&[
-        "Apex 5",
-        "Apex 5 (2024)",
-        "Apex 7",
-        "Apex 7 (2024)",
-        "Apex Pro",
-        "Apex Pro Gen 3",
-    ]),
-    ngine_ui::artwork::keys::KEY_FULL_INLINE_ROLL_CHIN.for_models(&["Apex 3"]),
-    ngine_ui::artwork::keys::KEY_FULL_WIDE_MEDIA_BANK.for_models(&[
-        "Apex (2014)",
-        "Apex 300",
-        "Apex 350",
-        "Apex M800",
-        "Apex M800 Dota 2",
-        "Apex M800 Dota 2 2015",
-        "Apex [RAW]",
-        "Guild Wars 2",
-        "OMEN Keyboard",
-    ]),
-    ngine_ui::artwork::keys::KEY_MEDIATKL_FLAT_RAIL_OLED.for_models(&[
-        "Apex Pro TKL",
-        "Apex Pro TKL 2023",
-        "Apex Pro TKL Gen 3",
-        "Apex Pro TKL Wireless 2023",
-        "Apex Pro TKL Wireless Gen 3",
-    ]),
-    ngine_ui::artwork::keys::KEY_MEDIATKL_INLINE_ROLL_FLAT.for_models(&["Apex 9 TKL"]),
-    ngine_ui::artwork::keys::KEY_MINI_WIDE.for_models(&[
-        "Apex 9 Mini",
-        "Apex Pro Mini",
-        "Apex Pro Mini Gen 3",
-        "Apex Pro Mini Wireless",
-    ]),
-    ngine_ui::artwork::keys::KEY_TENKEYLESS_FLAT_LOW
-        .for_models(&["Apex M750 TKL", "Apex M750 TKL PUBG"]),
     ngine_ui::artwork::mice::CLASSIC_SLIM
         .for_models(&["The Sims 4"])
         .zones(&[]),
@@ -391,22 +376,28 @@ pub const ALL: &[Artwork] = &[
         "Rival Dota 2 Edition",
     ]),
     ngine_ui::artwork::mice::LONG_GRIP
+        .for_models(&["Rival"])
+        .zones(&[
+            (LightZone::Wheel, Place::left(0.47489, 0.22514)),
+            (LightZone::Logo, Place::left(0.48745, 0.88321)),
+        ]),
+    ngine_ui::artwork::mice::LONG_GRIP
         .for_models(&["Rival 300S"])
-        .zones(&[(LightZone::Extra(1), Place::left(0.49062, 0.87969))]),
-    ngine_ui::artwork::mice::LOW_SWITCH
+        .zones(&[(LightZone::Extra(1), Place::left(0.48745, 0.88321))]),
+    ngine_ui::artwork::mice::LOW_GLOW
         .for_models(&["Rival 3", "Rival 3 (firmware v0.37.0.0)"])
         .zones(&[
             (LightZone::Top, Place::right(0.5, 0.2)),
-            (LightZone::Middle, Place::left(0.5, 0.5)),
-            (LightZone::Bottom, Place::right(0.5, 0.925)),
-            (LightZone::Logo, Place::left(0.50625, 0.81563)),
+            (LightZone::Middle, Place::left(0.5, 0.56)),
+            (LightZone::Bottom, Place::right(0.5, 0.95873)),
+            (LightZone::Logo, Place::right(0.5, 0.85876)),
         ]),
-    ngine_ui::artwork::mice::LOW_SWITCH
+    ngine_ui::artwork::mice::LOW_GLOW
         .for_models(&["Rival 3 Gen 2"])
         .zones(&[
-            (LightZone::Top, Place::right(0.5, 0.1)),
-            (LightZone::Middle, Place::left(0.5, 0.5)),
-            (LightZone::Bottom, Place::right(0.5, 0.87)),
+            (LightZone::Top, Place::right(0.5, 0.2)),
+            (LightZone::Middle, Place::left(0.5, 0.56)),
+            (LightZone::Bottom, Place::right(0.5, 0.95873)),
         ]),
     ngine_ui::artwork::mice::LOW_SWITCH
         .for_models(&[
@@ -426,7 +417,7 @@ pub const ALL: &[Artwork] = &[
             "Rival 106",
             "Rival 110",
         ])
-        .zones(&[(LightZone::Extra(1), Place::right(0.50625, 0.81563))]),
+        .zones(&[(LightZone::Extra(1), Place::right(0.5, 0.8145))]),
     ngine_ui::artwork::mice::OVAL_GRIP
         .for_models(&[
             "Rival 100 PC Bang",
@@ -441,14 +432,14 @@ pub const ALL: &[Artwork] = &[
     ngine_ui::artwork::mice::RIGHT_BANK
         .for_models(&["Rival 500"])
         .zones(&[
-            (LightZone::Wheel, Place::left(0.4875, 0.2)),
-            (LightZone::Logo, Place::right(0.50625, 0.81563)),
+            (LightZone::Wheel, Place::left(0.49349, 0.22641)),
+            (LightZone::Logo, Place::left(0.49349, 0.87782)),
         ]),
     ngine_ui::artwork::mice::RIGHT_SCREEN
         .for_models(&["Rival 700", "Rival 710"])
         .zones(&[
-            (LightZone::Wheel, Place::left(0.4875, 0.2)),
-            (LightZone::Logo, Place::right(0.50625, 0.81563)),
+            (LightZone::Wheel, Place::left(0.46967, 0.24474)),
+            (LightZone::Logo, Place::left(0.48484, 0.87152)),
         ]),
     ngine_ui::artwork::mice::RIGHT_TAPER
         .for_models(&[
@@ -464,7 +455,7 @@ pub const ALL: &[Artwork] = &[
             "Prime Wireless (bezprzewodowo)",
             "Prime+",
         ])
-        .zones(&[(LightZone::Extra(1), Place::right(0.5, 0.20156))]),
+        .zones(&[(LightZone::Extra(1), Place::left(0.49407, 0.17744))]),
     ngine_ui::artwork::mice::ROUND_SWITCH.for_models(&["Kana v2"]),
     ngine_ui::artwork::mice::ROUND_SWITCH
         .for_models(&["Kinzu v2"])

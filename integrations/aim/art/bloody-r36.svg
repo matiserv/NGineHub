@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="640" viewBox="0 0 640 640">
+<defs>
+<linearGradient id="edge" ><stop offset="0.000" stop-color="#777879"/><stop offset="0.250" stop-color="#313136"/><stop offset="0.500" stop-color="#111115"/><stop offset="0.750" stop-color="#414146"/><stop offset="1.000" stop-color="#101013"/></linearGradient>
+<linearGradient id="grip" x2="0.85" y2="0.6"><stop offset="0.000" stop-color="#19191c"/><stop offset="0.333" stop-color="#39393d"/><stop offset="0.667" stop-color="#212124"/><stop offset="1.000" stop-color="#0a0a0c"/></linearGradient>
+<linearGradient id="cap" x2="0.85" y2="0.6"><stop offset="0.000" stop-color="#818183"/><stop offset="0.333" stop-color="#545457"/><stop offset="0.667" stop-color="#3a3b3e"/><stop offset="1.000" stop-color="#17181b"/></linearGradient>
+<linearGradient id="shade" x2="0.85" y2="0.6"><stop offset="0.000" stop-color="#404144"/><stop offset="0.333" stop-color="#28292c"/><stop offset="0.667" stop-color="#141518"/><stop offset="1.000" stop-color="#0d0e10"/></linearGradient>
+<linearGradient id="button" x2="0" y2="1"><stop offset="0.000" stop-color="#828285"/><stop offset="0.333" stop-color="#4f5053"/><stop offset="0.667" stop-color="#2b2c2e"/><stop offset="1.000" stop-color="#18191b"/></linearGradient>
+<linearGradient id="wheel" ><stop offset="0.000" stop-color="#26272b"/><stop offset="0.143" stop-color="#999a9b"/><stop offset="0.286" stop-color="#38393c"/><stop offset="0.429" stop-color="#525256"/><stop offset="0.571" stop-color="#404144"/><stop offset="0.714" stop-color="#222326"/><stop offset="0.857" stop-color="#68696b"/><stop offset="1.000" stop-color="#141519"/></linearGradient>
+<radialGradient id="palm" cx="33%" cy="20%" r="83%"><stop stop-color="#606165"/><stop offset=".54" stop-color="#38393d"/><stop offset=".92" stop-color="#1b1c1e"/><stop offset="1" stop-color="#101113"/></radialGradient>
+<pattern id="tread" patternUnits="userSpaceOnUse" width="3" height="6"><path d="M0 0h3" stroke="#111214" stroke-width="2"/><path d="M0 1.5h3" stroke="#fff" stroke-opacity=".15"/></pattern>
+</defs>
+<g stroke-linejoin="round" stroke-linecap="round" stroke="#0a0a0d" stroke-width="3">
+<path d="M178 108L299 48L343 57L389 23L453 83L468 331L483 443L395 561L313 615L151 460L174 351Z" fill="url(#palm)" stroke="url(#edge)" stroke-width="5"/>
+<path d="M174 109L298 46V318L174 364Z" fill="url(#cap)" stroke="url(#edge)" stroke-width="3"/>
+<path d="M347 57L391 24L456 84L465 248L347 294Z" fill="url(#shade)" stroke="url(#edge)" stroke-width="3"/>
+<path d="M303 56H338V303L303 317Z" fill="url(#grip)" stroke="#0a0b0c" stroke-width="3"/>
+<path d="M175 370L465 258" fill="none" stroke="#0a0a0a" stroke-width="8"/>
+<path d="M202 383L462 280" fill="none" stroke="#191a1c" stroke-width="3"/>
+<rect x="299" y="91" width="44" height="98" rx="19" fill="#0c0d0e" stroke="#131416" stroke-width="3"/>
+<rect x="302" y="97" width="38" height="86" rx="14.82" fill="url(#wheel)" stroke="#09090b" stroke-width="3"/>
+<rect x="309.22" y="99" width="23.56" height="82" rx="8.74" fill="url(#tread)" stroke="none" stroke-width="3"/>
+<path d="M310.36 104h21.28M310.36 111h21.28M310.36 118h21.28M310.36 125h21.28M310.36 132h21.28M310.36 139h21.28M310.36 146h21.28M310.36 153h21.28M310.36 160h21.28M310.36 167h21.28M310.36 174h21.28" fill="none" stroke="#111215" stroke-width="2"/>
+<path d="M308 210L335 194L336 232L307 246Z" fill="url(#button)" stroke="#0a0b0c" stroke-width="3"/>
+<path d="M309 254L336 239L337 277L309 290Z" fill="url(#button)" stroke="#0a0b0c" stroke-width="3"/>
+<path d="M166 216L186 206L189 278L165 292Z" fill="url(#button)" stroke="#0a0b0c" stroke-width="3"/>
+<path d="M164 301L187 290L183 362L159 366Z" fill="url(#button)" stroke="#0a0b0c" stroke-width="3"/>
+<g transform="translate(315 456) scale(0.385) skewX(-8) translate(-67 -30)" fill="#939497" stroke="none"><path d="M0 60V0h15l33 37V0h16v60H49L16 23v37ZM86 0h57l-13 14H93l-8 8v16l8 8h34V35h-22l11-13h27v27l-11 11H86L69 43V17Z"/></g>
+</g>
+</svg>

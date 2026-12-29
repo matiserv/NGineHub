@@ -1,0 +1,114 @@
+<svg width="480" height="690" viewBox="0 0 480 690" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<defs>
+<linearGradient id="rim" x2="56%" y2="100%"><stop offset="0%" stop-color="#b6b8ba"/><stop offset="25%" stop-color="#727479"/><stop offset="50%" stop-color="#343539"/><stop offset="75%" stop-color="#141517"/><stop offset="100%" stop-color="#55565a"/></linearGradient>
+<linearGradient id="body" x2="56%" y2="100%"><stop offset="0%" stop-color="#515257"/><stop offset="33%" stop-color="#37383b"/><stop offset="67%" stop-color="#242528"/><stop offset="100%" stop-color="#17181b"/></linearGradient>
+<linearGradient id="key" x2="56%" y2="100%"><stop offset="0%" stop-color="#606165"/><stop offset="33%" stop-color="#4d4e52"/><stop offset="67%" stop-color="#3a3b3f"/><stop offset="100%" stop-color="#222325"/></linearGradient>
+<linearGradient id="edge" x2="56%" y2="100%"><stop offset="0%" stop-color="#37383b"/><stop offset="50%" stop-color="#17181a"/><stop offset="100%" stop-color="#101113"/></linearGradient>
+<linearGradient id="silver" x2="56%" y2="100%"><stop offset="0%" stop-color="#64666b"/><stop offset="33%" stop-color="#cacbcd"/><stop offset="67%" stop-color="#83858a"/><stop offset="100%" stop-color="#48494c"/></linearGradient>
+<linearGradient id="screen" x2="56%" y2="100%"><stop offset="0%" stop-color="#17181a"/><stop offset="50%" stop-color="#0b0c0d"/><stop offset="100%" stop-color="#101113"/></linearGradient>
+<radialGradient id="dial" cx="38%" cy="28%" r="80%"><stop offset="0%" stop-color="#76777b"/><stop offset="25%" stop-color="#535559"/><stop offset="50%" stop-color="#36383d"/><stop offset="75%" stop-color="#1f2022"/><stop offset="100%" stop-color="#101113"/></radialGradient>
+<radialGradient id="pillow" cx="38%" cy="28%" r="80%"><stop offset="0%" stop-color="#434548"/><stop offset="25%" stop-color="#353639"/><stop offset="50%" stop-color="#26272b"/><stop offset="75%" stop-color="#1a1b1e"/><stop offset="100%" stop-color="#0d0e10"/></radialGradient>
+<g id="cap">
+<rect x="0" y="0" width="48" height="43" rx="5" fill="url(#edge)" stroke="#0a0b0c" stroke-width="2"/>
+<rect x="1.7" y="1.2" width="44.6" height="38" rx="4" fill="url(#key)" stroke="#74767a" stroke-width="0.8"/>
+<path d="M6 2h36" fill="none" stroke="#85878b" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"/>
+</g>
+<g id="wide">
+<rect x="0" y="0" width="58" height="45" rx="6" fill="url(#edge)" stroke="#0a0b0c" stroke-width="2"/>
+<rect x="1.7" y="1.2" width="54.6" height="40" rx="5" fill="url(#key)" stroke="#74767a" stroke-width="0.8"/>
+<path d="M7 2h44" fill="none" stroke="#85878b" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"/>
+</g>
+<g id="mode">
+<rect x="0" y="0" width="36" height="13" rx="3" fill="url(#key)" stroke="#101114" stroke-width="1.4"/>
+<path d="M4 2h28" fill="none" stroke="#83858a" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+</g>
+</defs>
+<rect x="218" y="2" width="11" height="23" rx="2" fill="url(#edge)" stroke="#0b0c0d" stroke-width="1"/>
+<path d="M310 332L383 290L446 355Q453 361 453 373L451 430L368 489L306 393Z" fill="url(#body)" stroke="url(#rim)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M345 341L382 305L437 359Q443 365 443 373L442 404L365 448L338 409Z" fill="url(#edge)" stroke="#16171a" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M90 25Q92 20 106 19Q223 12 340 19Q354 20 356 25L381 78L440 214Q444 221 438 229L336 366Q326 380 333 405L422 534Q427 541 425 549L409 602Q405 616 389 621L262 668Q223 683 184 668L57 621Q41 616 37 602L21 549Q19 541 24 534L113 405Q120 380 110 366L8 229Q2 221 6 214L65 78Z" fill="url(#body)" stroke="url(#rim)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M92 25Q223 13 354 25L382 109L356 141H90L64 109Z" fill="url(#edge)" stroke="#77797c" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="141" y="30" width="164" height="58" rx="4" fill="url(#screen)" stroke="#525459" stroke-width="2"/>
+<path d="M148 34h145" fill="none" stroke="#333437" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="115" cy="111" r="12" fill="url(#dial)" stroke="#101114" stroke-width="1.5"/>
+<circle cx="331" cy="111" r="12" fill="url(#dial)" stroke="#101114" stroke-width="1.5"/>
+<use xlink:href="#mode" x="144" y="105"/>
+<use xlink:href="#mode" x="185" y="105"/>
+<use xlink:href="#mode" x="226" y="105"/>
+<use xlink:href="#mode" x="267" y="105"/>
+<rect x="125" y="131" width="43" height="12" rx="2" fill="url(#key)" stroke="#111214" stroke-width="1"/>
+<rect x="176" y="131" width="43" height="12" rx="2" fill="url(#key)" stroke="#111214" stroke-width="1"/>
+<rect x="227" y="131" width="43" height="12" rx="2" fill="url(#key)" stroke="#111214" stroke-width="1"/>
+<rect x="278" y="131" width="43" height="12" rx="2" fill="url(#key)" stroke="#111214" stroke-width="1"/>
+<path d="M63 139Q223 147 383 139L415 217L321 348Q318 352 302 352H144Q128 352 125 348L31 217Z" fill="url(#silver)" stroke="#18191c" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M67 149Q223 157 379 149L403 217L315 340H131L43 217Z" fill="url(#edge)" stroke="#37383c" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<g transform="translate(33.45 0) scale(.85 1)">
+<g transform="translate(67 177.78) rotate(3.75)">
+<use xlink:href="#cap" x="-24" y="-21"/>
+</g>
+<g transform="translate(119 180.68) rotate(2.5)">
+<use xlink:href="#cap" x="-24" y="-21"/>
+</g>
+<g transform="translate(171 182.42) rotate(1.25)">
+<use xlink:href="#cap" x="-24" y="-21"/>
+</g>
+<g transform="translate(223 183) rotate(0)">
+<use xlink:href="#cap" x="-24" y="-21"/>
+</g>
+<g transform="translate(275 182.42) rotate(-1.25)">
+<use xlink:href="#cap" x="-24" y="-21"/>
+</g>
+<g transform="translate(327 180.68) rotate(-2.5)">
+<use xlink:href="#cap" x="-24" y="-21"/>
+</g>
+<g transform="translate(379 177.78) rotate(-3.75)">
+<use xlink:href="#cap" x="-24" y="-21"/>
+</g>
+</g>
+<g transform="translate(22.3 0) scale(.9 1)">
+<g transform="translate(67 224.78) rotate(3.75)">
+<use xlink:href="#cap" x="-24" y="-21"/>
+</g>
+<g transform="translate(119 227.68) rotate(2.5)">
+<use xlink:href="#cap" x="-24" y="-21"/>
+</g>
+<g transform="translate(171 229.42) rotate(1.25)">
+<use xlink:href="#cap" x="-24" y="-21"/>
+</g>
+<g transform="translate(223 230) rotate(0)">
+<use xlink:href="#cap" x="-24" y="-21"/>
+</g>
+<g transform="translate(275 229.42) rotate(-1.25)">
+<use xlink:href="#cap" x="-24" y="-21"/>
+</g>
+<g transform="translate(327 227.68) rotate(-2.5)">
+<use xlink:href="#cap" x="-24" y="-21"/>
+</g>
+<g transform="translate(379 224.78) rotate(-3.75)">
+<use xlink:href="#cap" x="-24" y="-21"/>
+</g>
+</g>
+<use xlink:href="#cap" x="95" y="254"/>
+<use xlink:href="#cap" x="147" y="254"/>
+<use xlink:href="#cap" x="199" y="254"/>
+<use xlink:href="#cap" x="251" y="254"/>
+<use xlink:href="#cap" x="303" y="254"/>
+<g transform="translate(134 301) scale(1 .82)">
+<use xlink:href="#wide" x="0" y="0"/>
+</g>
+<g transform="translate(194 301) scale(1 .82)">
+<use xlink:href="#wide" x="0" y="0"/>
+</g>
+<g transform="translate(254 301) scale(1 .82)">
+<use xlink:href="#wide" x="0" y="0"/>
+</g>
+<g transform="translate(223 377) scale(0.37) matrix(1 0 -.15 1 -67 -30)"><path d="M0 60V0h15l33 37V0h16v60H49L16 23v37ZM86 0h57l-13 14H93l-8 8v16l8 8h34V35h-22l11-13h27v27l-11 11H86L69 43V17Z" fill="#898a8d"/></g>
+<path d="M136 400Q223 392 310 400L405 546L391 599L248 652Q223 662 198 652L55 599L41 546Z" fill="url(#pillow)" stroke="#121315" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M46 544L138 403Q223 396 308 403L400 544" fill="none" stroke="#595a5f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M163 642L171 622Q223 609 275 622L283 642L247 655Q223 662 199 655Z" fill="url(#silver)" stroke="#212224" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M348 367L373 342L369 420L349 433Q333 407 348 367Z" fill="url(#silver)" stroke="#111214" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M370 441L435 403L444 429L386 470Z" fill="url(#key)" stroke="#101113" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="405" cy="386" r="34" fill="url(#edge)" stroke="#65676a" stroke-width="2"/>
+<circle cx="405" cy="386" r="25" fill="url(#dial)" stroke="#101113" stroke-width="2"/>
+<circle cx="405" cy="386" r="14" fill="url(#dial)" stroke="#17181a" stroke-width="2"/>
+</svg>

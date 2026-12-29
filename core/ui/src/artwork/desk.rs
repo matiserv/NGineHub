@@ -10,7 +10,7 @@ use ngine_core::device::LightZone;
 pub const AIR_COOLER: Artwork = Artwork::new(
     DeviceKind::Strip,
     &[],
-    (475., 533.),
+    (506., 596.),
     Picture::Svg(include_str!("../../art/desk/air-cooler.svg")),
 )
 .catalogue();
@@ -18,8 +18,32 @@ pub const AIR_COOLER: Artwork = Artwork::new(
 pub const ANGLE_TOWER: Artwork = Artwork::new(
     DeviceKind::Strip,
     &[],
-    (504., 620.),
+    (504., 640.),
     Picture::Svg(include_str!("../../art/desk/angle-tower.svg")),
+)
+.catalogue();
+
+pub const BOARD_ARMOR_REAR: Artwork = Artwork::new(
+    DeviceKind::Motherboard,
+    &[],
+    (640., 790.),
+    Picture::Svg(include_str!("../../art/desk/board-armor-rear.svg")),
+)
+.catalogue();
+
+pub const BOARD_BARE: Artwork = Artwork::new(
+    DeviceKind::Motherboard,
+    &[],
+    (640., 790.),
+    Picture::Svg(include_str!("../../art/desk/board-bare.svg")),
+)
+.catalogue();
+
+pub const BOARD_CARBON: Artwork = Artwork::new(
+    DeviceKind::Motherboard,
+    &[],
+    (640., 790.),
+    Picture::Svg(include_str!("../../art/desk/board-carbon.svg")),
 )
 .catalogue();
 
@@ -31,6 +55,22 @@ pub const BOARD_COMPACT: Artwork = Artwork::new(
 )
 .catalogue();
 
+pub const BOARD_COMPACT_BARE: Artwork = Artwork::new(
+    DeviceKind::Motherboard,
+    &[],
+    (640., 640.),
+    Picture::Svg(include_str!("../../art/desk/board-compact-bare.svg")),
+)
+.catalogue();
+
+pub const BOARD_COMPACT_MINI: Artwork = Artwork::new(
+    DeviceKind::Motherboard,
+    &[],
+    (640., 640.),
+    Picture::Svg(include_str!("../../art/desk/board-compact-mini.svg")),
+)
+.catalogue();
+
 pub const BOARD_COMPACT_PAIR: Artwork = Artwork::new(
     DeviceKind::Motherboard,
     &[],
@@ -39,11 +79,43 @@ pub const BOARD_COMPACT_PAIR: Artwork = Artwork::new(
 )
 .catalogue();
 
+pub const BOARD_COMPACT_PRO: Artwork = Artwork::new(
+    DeviceKind::Motherboard,
+    &[],
+    (640., 640.),
+    Picture::Svg(include_str!("../../art/desk/board-compact-pro.svg")),
+)
+.catalogue();
+
 pub const BOARD_COMPACT_REAR: Artwork = Artwork::new(
     DeviceKind::Motherboard,
     &[],
     (640., 640.),
     Picture::Svg(include_str!("../../art/desk/board-compact-rear.svg")),
+)
+.catalogue();
+
+pub const BOARD_COMPACT_STRIPE: Artwork = Artwork::new(
+    DeviceKind::Motherboard,
+    &[],
+    (640., 640.),
+    Picture::Svg(include_str!("../../art/desk/board-compact-stripe.svg")),
+)
+.catalogue();
+
+pub const BOARD_COMPACT_WHITE: Artwork = Artwork::new(
+    DeviceKind::Motherboard,
+    &[],
+    (640., 640.),
+    Picture::Svg(include_str!("../../art/desk/board-compact-white.svg")),
+)
+.catalogue();
+
+pub const BOARD_COMPACT_WHITE_PAIR: Artwork = Artwork::new(
+    DeviceKind::Motherboard,
+    &[],
+    (640., 640.),
+    Picture::Svg(include_str!("../../art/desk/board-compact-white-pair.svg")),
 )
 .catalogue();
 
@@ -63,6 +135,14 @@ pub const BOARD_FULL_REAR: Artwork = Artwork::new(
 )
 .catalogue();
 
+pub const BOARD_FULL_WHITE: Artwork = Artwork::new(
+    DeviceKind::Motherboard,
+    &[],
+    (640., 790.),
+    Picture::Svg(include_str!("../../art/desk/board-full-white.svg")),
+)
+.catalogue();
+
 pub const BOARD_LONG: Artwork = Artwork::new(
     DeviceKind::Motherboard,
     &[],
@@ -76,6 +156,30 @@ pub const BOARD_LONG_PAIR: Artwork = Artwork::new(
     &[],
     (640., 790.),
     Picture::Svg(include_str!("../../art/desk/board-long-pair.svg")),
+)
+.catalogue();
+
+pub const BOARD_LONG_PRO: Artwork = Artwork::new(
+    DeviceKind::Motherboard,
+    &[],
+    (640., 790.),
+    Picture::Svg(include_str!("../../art/desk/board-long-pro.svg")),
+)
+.catalogue();
+
+pub const BOARD_LONG_STRIPE: Artwork = Artwork::new(
+    DeviceKind::Motherboard,
+    &[],
+    (640., 790.),
+    Picture::Svg(include_str!("../../art/desk/board-long-stripe.svg")),
+)
+.catalogue();
+
+pub const BOARD_PRO: Artwork = Artwork::new(
+    DeviceKind::Motherboard,
+    &[],
+    (640., 790.),
+    Picture::Svg(include_str!("../../art/desk/board-pro.svg")),
 )
 .catalogue();
 
@@ -103,6 +207,14 @@ pub const BOARD_SOCKET: Artwork = Artwork::new(
 )
 .catalogue();
 
+pub const BOARD_TOMAHAWK: Artwork = Artwork::new(
+    DeviceKind::Motherboard,
+    &[],
+    (640., 790.),
+    Picture::Svg(include_str!("../../art/desk/board-tomahawk.svg")),
+)
+.catalogue();
+
 pub const CHARGE_PUCK: Artwork = Artwork::new(
     DeviceKind::Strip,
     &[],
@@ -114,20 +226,20 @@ pub const CHARGE_PUCK: Artwork = Artwork::new(
 pub const COMPACT_PC: Artwork = Artwork::new(
     DeviceKind::Strip,
     &[],
-    (673., 372.),
+    (673., 386.),
     Picture::Svg(include_str!("../../art/desk/compact-pc.svg")),
 )
 .catalogue()
-.zones(&[(LightZone::Extra(1), Place::inside(0.8900, 0.8333))]);
+.zones(&[(LightZone::Extra(1), Place::inside(0.4458, 0.8964))]);
 
 pub const COOLING_TRAY: Artwork = Artwork::new(
     DeviceKind::Strip,
     &[],
-    (630., 432.),
+    (630., 402.),
     Picture::Svg(include_str!("../../art/desk/cooling-tray.svg")),
 )
 .catalogue()
-.zones(&[(LightZone::Extra(1), Place::inside(0.4968, 0.9375))]);
+.zones(&[(LightZone::Extra(1), Place::inside(0.5000, 0.9552))]);
 
 pub const CORD_HOLDER: Artwork = Artwork::new(
     DeviceKind::Strip,
@@ -137,10 +249,42 @@ pub const CORD_HOLDER: Artwork = Artwork::new(
 )
 .catalogue();
 
+pub const DUAL_ARC: Artwork = Artwork::new(
+    DeviceKind::Gpu,
+    &[],
+    (572., 355.),
+    Picture::Svg(include_str!("../../art/desk/dual-arc.svg")),
+)
+.catalogue();
+
+pub const DUAL_CLAW: Artwork = Artwork::new(
+    DeviceKind::Gpu,
+    &[],
+    (572., 355.),
+    Picture::Svg(include_str!("../../art/desk/dual-claw.svg")),
+)
+.catalogue();
+
+pub const DUAL_EDGE: Artwork = Artwork::new(
+    DeviceKind::Gpu,
+    &[],
+    (572., 355.),
+    Picture::Svg(include_str!("../../art/desk/dual-edge.svg")),
+)
+.catalogue();
+
+pub const DUAL_EDGE_GREEN: Artwork = Artwork::new(
+    DeviceKind::Gpu,
+    &[],
+    (572., 355.),
+    Picture::Svg(include_str!("../../art/desk/dual-edge-green.svg")),
+)
+.catalogue();
+
 pub const DUAL_FAN: Artwork = Artwork::new(
     DeviceKind::Gpu,
     &[],
-    (480., 355.),
+    (572., 355.),
     Picture::Svg(include_str!("../../art/desk/dual-fan.svg")),
 )
 .catalogue();
@@ -148,16 +292,32 @@ pub const DUAL_FAN: Artwork = Artwork::new(
 pub const DUAL_HUB: Artwork = Artwork::new(
     DeviceKind::Strip,
     &[],
-    (405., 337.),
+    (480., 360.),
     Picture::Svg(include_str!("../../art/desk/dual-hub.svg")),
+)
+.catalogue();
+
+pub const DUAL_RED: Artwork = Artwork::new(
+    DeviceKind::Gpu,
+    &[],
+    (572., 355.),
+    Picture::Svg(include_str!("../../art/desk/dual-red.svg")),
 )
 .catalogue();
 
 pub const DUAL_SHELL: Artwork = Artwork::new(
     DeviceKind::Gpu,
     &[],
-    (480., 355.),
+    (572., 355.),
     Picture::Svg(include_str!("../../art/desk/dual-shell.svg")),
+)
+.catalogue();
+
+pub const DUAL_STORM: Artwork = Artwork::new(
+    DeviceKind::Gpu,
+    &[],
+    (572., 355.),
+    Picture::Svg(include_str!("../../art/desk/dual-storm.svg")),
 )
 .catalogue();
 
@@ -221,8 +381,16 @@ pub const HYBRID_SHORT: Artwork = Artwork::new(
 pub const LAMPS: Artwork = Artwork::new(
     DeviceKind::Strip,
     &[],
-    (561., 447.),
+    (450., 610.),
     Picture::Svg(include_str!("../../art/desk/lamps.svg")),
+)
+.catalogue();
+
+pub const LED_PLATE: Artwork = Artwork::new(
+    DeviceKind::Strip,
+    &[],
+    (280., 424.),
+    Picture::Svg(include_str!("../../art/desk/led-plate.svg")),
 )
 .catalogue();
 
@@ -261,7 +429,7 @@ pub const MAGNETIC_DOCK: Artwork = Artwork::new(
 pub const MINI_HUB: Artwork = Artwork::new(
     DeviceKind::Strip,
     &[],
-    (405., 337.),
+    (184., 484.),
     Picture::Svg(include_str!("../../art/desk/mini-hub.svg")),
 )
 .catalogue();
@@ -271,6 +439,14 @@ pub const MONITOR: Artwork = Artwork::new(
     &[],
     (736., 552.),
     Picture::Svg(include_str!("../../art/desk/monitor.svg")),
+)
+.catalogue();
+
+pub const MONITOR_LOOP: Artwork = Artwork::new(
+    DeviceKind::Strip,
+    &[],
+    (736., 560.),
+    Picture::Svg(include_str!("../../art/desk/monitor-loop.svg")),
 )
 .catalogue();
 
@@ -294,7 +470,7 @@ pub const MONITOR_SHELF: Artwork = Artwork::new(
 pub const MONITOR_WIDE: Artwork = Artwork::new(
     DeviceKind::Strip,
     &[],
-    (900., 552.),
+    (900., 560.),
     Picture::Svg(include_str!("../../art/desk/monitor-wide.svg")),
 )
 .catalogue();
@@ -310,7 +486,7 @@ pub const MUG: Artwork = Artwork::new(
 pub const NODE_BOARD: Artwork = Artwork::new(
     DeviceKind::Strip,
     &[],
-    (613., 337.),
+    (613., 326.),
     Picture::Svg(include_str!("../../art/desk/node-board.svg")),
 )
 .catalogue();
@@ -367,18 +543,10 @@ pub const PAD_BAR: Artwork = Artwork::new(
 )
 .catalogue();
 
-pub const PAD_BAR_XL: Artwork = Artwork::new(
-    DeviceKind::Mousepad,
-    &[],
-    (840., 412.),
-    Picture::Svg(include_str!("../../art/desk/pad-bar-xl.svg")),
-)
-.catalogue();
-
 pub const PAD_CHARGE: Artwork = Artwork::new(
     DeviceKind::Mousepad,
     &[],
-    (660., 565.),
+    (660., 585.),
     Picture::Svg(include_str!("../../art/desk/pad-charge.svg")),
 )
 .catalogue();
@@ -652,7 +820,7 @@ pub const PORT_DOCK: Artwork = Artwork::new(
 pub const PUMP_DISPLAY: Artwork = Artwork::new(
     DeviceKind::Strip,
     &[],
-    (450., 450.),
+    (450., 410.),
     Picture::Svg(include_str!("../../art/desk/pump-display.svg")),
 )
 .catalogue();
@@ -660,7 +828,7 @@ pub const PUMP_DISPLAY: Artwork = Artwork::new(
 pub const REMOTE: Artwork = Artwork::new(
     DeviceKind::Strip,
     &[],
-    (282., 495.),
+    (288., 462.),
     Picture::Svg(include_str!("../../art/desk/remote.svg")),
 )
 .catalogue();
@@ -676,7 +844,7 @@ pub const RESERVOIR: Artwork = Artwork::new(
 pub const RGB_HUB: Artwork = Artwork::new(
     DeviceKind::Strip,
     &[],
-    (613., 337.),
+    (408., 390.),
     Picture::Svg(include_str!("../../art/desk/rgb-hub.svg")),
 )
 .catalogue();
@@ -732,6 +900,14 @@ pub const STRIPS: Artwork = Artwork::new(
 )
 .catalogue();
 
+pub const STRIP_KIT: Artwork = Artwork::new(
+    DeviceKind::Strip,
+    &[],
+    (640., 446.),
+    Picture::Svg(include_str!("../../art/desk/strip-kit.svg")),
+)
+.catalogue();
+
 pub const SUPER_TOWER: Artwork = Artwork::new(
     DeviceKind::Strip,
     &[],
@@ -764,11 +940,35 @@ pub const TOWERS: Artwork = Artwork::new(
 )
 .catalogue();
 
-pub const TRI_FAN: Artwork = Artwork::new(
+pub const TRI_CLAW: Artwork = Artwork::new(
     DeviceKind::Gpu,
     &[],
     (690., 355.),
-    Picture::Svg(include_str!("../../art/desk/tri-fan.svg")),
+    Picture::Svg(include_str!("../../art/desk/tri-claw.svg")),
+)
+.catalogue();
+
+pub const TRI_EDGE: Artwork = Artwork::new(
+    DeviceKind::Gpu,
+    &[],
+    (690., 355.),
+    Picture::Svg(include_str!("../../art/desk/tri-edge.svg")),
+)
+.catalogue();
+
+pub const TRI_EDGE_WHITE: Artwork = Artwork::new(
+    DeviceKind::Gpu,
+    &[],
+    (690., 355.),
+    Picture::Svg(include_str!("../../art/desk/tri-edge-white.svg")),
+)
+.catalogue();
+
+pub const TRI_FACET: Artwork = Artwork::new(
+    DeviceKind::Gpu,
+    &[],
+    (690., 355.),
+    Picture::Svg(include_str!("../../art/desk/tri-facet.svg")),
 )
 .catalogue();
 
@@ -777,6 +977,14 @@ pub const TRI_FRAME: Artwork = Artwork::new(
     &[],
     (690., 355.),
     Picture::Svg(include_str!("../../art/desk/tri-frame.svg")),
+)
+.catalogue();
+
+pub const TRI_HEX: Artwork = Artwork::new(
+    DeviceKind::Gpu,
+    &[],
+    (690., 355.),
+    Picture::Svg(include_str!("../../art/desk/tri-hex.svg")),
 )
 .catalogue();
 
@@ -809,6 +1017,46 @@ pub const TRI_SLIM: Artwork = Artwork::new(
     &[],
     (690., 355.),
     Picture::Svg(include_str!("../../art/desk/tri-slim.svg")),
+)
+.catalogue();
+
+pub const TRI_SLIM_RED: Artwork = Artwork::new(
+    DeviceKind::Gpu,
+    &[],
+    (690., 355.),
+    Picture::Svg(include_str!("../../art/desk/tri-slim-red.svg")),
+)
+.catalogue();
+
+pub const TRI_STORM: Artwork = Artwork::new(
+    DeviceKind::Gpu,
+    &[],
+    (690., 355.),
+    Picture::Svg(include_str!("../../art/desk/tri-storm.svg")),
+)
+.catalogue();
+
+pub const TRI_WAVE: Artwork = Artwork::new(
+    DeviceKind::Gpu,
+    &[],
+    (690., 355.),
+    Picture::Svg(include_str!("../../art/desk/tri-wave.svg")),
+)
+.catalogue();
+
+pub const TRI_WIND: Artwork = Artwork::new(
+    DeviceKind::Gpu,
+    &[],
+    (690., 355.),
+    Picture::Svg(include_str!("../../art/desk/tri-wind.svg")),
+)
+.catalogue();
+
+pub const TRI_WING: Artwork = Artwork::new(
+    DeviceKind::Gpu,
+    &[],
+    (690., 355.),
+    Picture::Svg(include_str!("../../art/desk/tri-wing.svg")),
 )
 .catalogue();
 

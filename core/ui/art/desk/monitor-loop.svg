@@ -1,0 +1,20 @@
+<svg width="736" height="560" viewBox="0 0 736 560" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<linearGradient id="rim" x2="65%" y2="95%"><stop offset="0%" stop-color="#96989a"/><stop offset="22%" stop-color="#606265"/><stop offset="58%" stop-color="#383a3d"/><stop offset="86%" stop-color="#141518"/><stop offset="100%" stop-color="#505154"/></linearGradient>
+<linearGradient id="grip" x2="100%" y2="0%"><stop offset="0%" stop-color="#111113"/><stop offset="14%" stop-color="#292a2c"/><stop offset="53%" stop-color="#1e1e20"/><stop offset="90%" stop-color="#26272b"/><stop offset="100%" stop-color="#0d0e10"/></linearGradient>
+<linearGradient id="glass" x2="65%" y2="95%"><stop offset="0%" stop-color="#46484d"/><stop offset="19%" stop-color="#26272b"/><stop offset="36%" stop-color="#222328"/><stop offset="37%" stop-color="#17181c"/><stop offset="97%" stop-color="#090a0d"/><stop offset="100%" stop-color="#0f1012"/></linearGradient>
+<linearGradient id="steel" x2="100%" y2="0%"><stop offset="0%" stop-color="#909195"/><stop offset="25%" stop-color="#c8c8cd"/><stop offset="48%" stop-color="#67696e"/><stop offset="85%" stop-color="#47484d"/><stop offset="100%" stop-color="#8b8b91"/></linearGradient>
+<linearGradient id="gun" x2="65%" y2="95%"><stop offset="0%" stop-color="#8f9094"/><stop offset="30%" stop-color="#6a6b6f"/><stop offset="62%" stop-color="#56575b"/><stop offset="100%" stop-color="#3b3c40"/></linearGradient></defs>
+<g transform="translate(368 0)">
+<path d="M-144 507L-91 477H91L144 507V519L89 545H-89L-144 519Z M-102 507L-66 493H66L102 507L66 524H-66Z" fill="url(#grip)" stroke="#131416" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill-rule="evenodd"/>
+<path d="M-144 507L-91 477H91L144 507L89 537H-89Z M-108 506L-65 490H65L108 506L65 523H-65Z" fill="url(#gun)" stroke="#96979b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill-rule="evenodd"/>
+<path d="M-87 540H87" fill="none" stroke="#cdced0" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M-139 509L-88 535M139 509L88 535" fill="none" stroke="#545558" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+</g>
+<g transform="translate(0 490) scale(1 0.3)" ><circle cx="368" cy="0" r="40" fill="url(#gun)" stroke="#090a0b" stroke-width="2"/></g>
+<rect x="348" y="400" width="40" height="92" rx="8" fill="url(#gun)" stroke="#090a0b" stroke-width="2"/>
+<rect x="15" y="15" width="706" height="414" rx="7" fill="url(#rim)" stroke="#090a0b" stroke-width="2"/>
+<rect x="18" y="18" width="700" height="408" rx="6" fill="url(#grip)" stroke="#090a0b" stroke-width="2"/>
+<rect x="24" y="22" width="688" height="390" rx="3" fill="url(#glass)" stroke="#090a0b" stroke-width="2"/>
+<path d="M27 25H709" fill="none" stroke="#57595d" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

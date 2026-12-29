@@ -1,6 +1,6 @@
 //! Korektor z wykresem, po którym ciągnie się pasma myszą.
 
-use crate::audio_tools::mix::{self, Which};
+use crate::audio_tools::mix;
 use crate::field::text_field;
 use crate::widgets::*;
 use gpui::Context;
@@ -10,6 +10,7 @@ use gpui::{
     canvas, div, fill, linear_color_stop, linear_gradient, point, prelude::FluentBuilder, px,
     relative, rgb, size,
 };
+use ngine_core::audio_tools::Lane;
 use ngine_core::equalizer::{Band, BandKind, EffectState, Equalizer};
 
 /// Audio integrations supply typed data and engine operations. Even effect
@@ -237,9 +238,9 @@ fn direct_output<P: Host>(
 /// Korektor w Windows słychać tylko w programach przypisanych do kanału,
 /// więc strona pokazuje, które to są i które go właśnie omijają.
 fn heard<P: Host>(panel: &P, target: Target, cx: &mut Context<P>) -> Option<gpui::Div> {
-    let which = match target {
-        Target::Game => Which::Game,
-        Target::Chat => Which::Chat,
+    let lane = match target {
+        Target::Game => Lane::Game,
+        Target::Chat => Lane::Chat,
         Target::Mic => return None,
     };
     let working = matches!(
@@ -253,16 +254,16 @@ fn heard<P: Host>(panel: &P, target: Target, cx: &mut Context<P>) -> Option<gpui
     let on = |channel| {
         let programs = panel.programs().iter();
         programs
-            .filter(move |exe| mix::assigned(channels, exe) == channel)
+            .filter(move |exe| channels.lane(exe) == channel)
             .cloned()
             .collect::<Vec<_>>()
     };
-    let (here, outside) = (on(Some(which)), on(None));
+    let (here, outside) = (on(Some(lane)), on(None));
     let add = |programs: Vec<String>| {
         move |panel: &mut P, cx: &mut Context<P>| {
             panel.edit_channels(cx, |channels| {
                 for exe in &programs {
-                    mix::assign(channels, exe, Some(which));
+                    channels.assign(exe, Some(lane));
                 }
             });
         }

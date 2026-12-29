@@ -192,7 +192,7 @@
   "steel.mic.level_info": "Hebt leise Sprache an und dämpft laute Stimmen.",
   "steel.mic.amount": "Stärke des Ausgleichs",
   "steel.mic.monitor": "Eigene Stimme im Headset hören",
-  "steel.mix.intro": "Wähle die Audioausgabe deiner Apps und ordne jede App unten dem Spiel oder Chat zu.",
+  "steel.mix.intro": "Wähle die Audioausgabe deiner Apps. Neue Apps landen im Spielkanal, bekannte Sprach-Apps im Chat. Die Lautstärke einer App änderst du hier, im Windows-Lautstärkemixer oder in der Xbox Game Bar.",
   "steel.mix.disconnected": "Der ChatMix-Regler ist getrennt. Beide Kanäle spielen in normaler Lautstärke.",
   "steel.mix.ducking": "Jemand spricht. Das Spiel ist jetzt leiser.",
   "steel.mix.center": "Mittelstellung. Beide Kanäle haben volle Lautstärke.",

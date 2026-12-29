@@ -6,7 +6,9 @@
 <linearGradient id="felt" x2="65%" y2="95%"><stop offset="0%" stop-color="#38393c"/><stop offset="48%" stop-color="#303034"/><stop offset="100%" stop-color="#1b1b1e"/></linearGradient>
 <linearGradient id="steel" x2="100%" y2="0%"><stop offset="0%" stop-color="#909195"/><stop offset="25%" stop-color="#c8c8cd"/><stop offset="48%" stop-color="#67696e"/><stop offset="85%" stop-color="#47484d"/><stop offset="100%" stop-color="#8b8b91"/></linearGradient>
 <pattern id="weave" width="6" height="6" patternUnits="userSpaceOnUse"><path d="M-1 1L1 -1M0 6L6 0M5 7L7 5" stroke="#8d8d94" opacity=".16"/><path d="M0 0L6 6" stroke="#030405" opacity=".26"/></pattern></defs>
-<path d="M214 78Q208 23 147 17" fill="none" stroke="#090a0b" stroke-width="13" stroke-linejoin="round" stroke-linecap="round"/><path d="M214 78Q208 23 147 17" fill="none" stroke="#242528" stroke-width="9.62" stroke-linejoin="round" stroke-linecap="round"/><path d="M214 78Q208 23 147 17" fill="none" stroke="#45464a" stroke-width="4.55" stroke-linejoin="round" stroke-linecap="round"/><path d="M214 78Q208 23 147 17" fill="none" stroke="#2c2d30" stroke-width="1.95" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M220 8V65" fill="none" stroke="#090a0b" stroke-width="16" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M217 8V54" fill="none" stroke="#54565a" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="203" y="17" width="34" height="32" rx="5" fill="url(#grip)" stroke="#0c0d0e" stroke-width="2"/>
 <g transform="translate(0 190) scale(1 0.623)" ><circle cx="220" cy="0" r="199" fill="url(#grip)" stroke="#090a0b" stroke-width="2"/></g>
 <path d="M21 148v42a199 124 0 0 0 398 0v-42Z" fill="url(#tire)" stroke="#0a0a0b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
 <g transform="translate(0 184) scale(1 0.623)" ><circle cx="220" cy="0" r="199" fill="url(#steel)" stroke="#090a0b" stroke-width="2"/></g>
@@ -15,4 +17,7 @@
 <g transform="translate(0 148) scale(1 0.62)" ><circle cx="220" cy="0" r="192" fill="url(#felt)" stroke="#171718" stroke-width="1"/></g>
 <g transform="translate(0 148) scale(1 0.622)" ><circle cx="220" cy="0" r="185" fill="url(#felt)" stroke="#393a3b" stroke-width="1"/></g>
 <g transform="" opacity=".24"><g transform="translate(0 148) scale(1 0.62)" ><circle cx="220" cy="0" r="184" fill="url(#weave)" stroke="none" stroke-width="2"/></g></g>
+<g transform="translate(220 148) scale(0.43) matrix(1 0 -.15 1 -67 -30)">
+<path d="M0 60V0h15l33 37V0h16v60H49L16 23v37ZM86 0h57l-13 14H93l-8 8v16l8 8h34V35h-22l11-13h27v27l-11 11H86L69 43V17Z" fill="#4e4f53" stroke="none" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+</g>
 </svg>

@@ -5,29 +5,33 @@ use ngine_ui::{
     artwork::{Artwork, Picture, Place},
 };
 
+const MODEL_D: Artwork = Artwork::new(
+    DeviceKind::Mouse,
+    &["Glorious Model D"],
+    (360., 640.),
+    Picture::Svg(include_str!("../art/modeld.svg")),
+)
+.catalogue()
+.buttons(&[
+    (MouseButton::Left, Place::left(0.31667, 0.17344)),
+    (MouseButton::Right, Place::right(0.68889, 0.17344)),
+    (MouseButton::WheelUp, Place::right(0.5, 0.15156)),
+    (MouseButton::Middle, Place::right(0.5, 0.20312)),
+    (MouseButton::WheelDown, Place::right(0.5, 0.25469)),
+    (MouseButton::Dpi, Place::right(0.5, 0.35156)),
+    (MouseButton::Forward, Place::left(0.10556, 0.375)),
+    (MouseButton::Back, Place::left(0.09722, 0.49531)),
+])
+.zones(&[
+    (LightZone::Wheel, Place::right(0.5, 0.20312)),
+    (LightZone::Left, Place::left(0.15833, 0.56563)),
+    (LightZone::Right, Place::right(0.83889, 0.56563)),
+]);
+
 pub const ALL: &[Artwork] = &[
-    Artwork::new(
-        DeviceKind::Mouse,
-        &["Glorious Model D"],
-        (360., 640.),
-        Picture::Svg(include_str!("../art/modeld.svg")),
-    )
-    .catalogue()
-    .buttons(&[
-        (MouseButton::Left, Place::left(0.31667, 0.17344)),
-        (MouseButton::Right, Place::right(0.68889, 0.17344)),
-        (MouseButton::WheelUp, Place::right(0.5, 0.15156)),
-        (MouseButton::Middle, Place::right(0.5, 0.20312)),
-        (MouseButton::WheelDown, Place::right(0.5, 0.25469)),
-        (MouseButton::Dpi, Place::right(0.5, 0.35156)),
-        (MouseButton::Forward, Place::left(0.10556, 0.375)),
-        (MouseButton::Back, Place::left(0.09722, 0.49531)),
-    ])
-    .zones(&[
-        (LightZone::Wheel, Place::right(0.5, 0.20312)),
-        (LightZone::Left, Place::left(0.15833, 0.56563)),
-        (LightZone::Right, Place::right(0.83889, 0.56563)),
-    ]),
+    MODEL_D,
+    // Same shell. Studio has no confirmed LED positions for these models.
+    MODEL_D.for_models(&["Glorious Model D Wireless", "Glorious Model D- Wireless"]),
     Artwork::new(
         DeviceKind::Mouse,
         &["Glorious Model O, O-"],
@@ -51,11 +55,7 @@ pub const ALL: &[Artwork] = &[
         (LightZone::Right, Place::right(0.86944, 0.56563)),
     ]),
     ngine_ui::artwork::mice::AMBIDEXTROUS.for_models(&["Pulsar X2A V3", "Pulsar X2A Wired"]),
-    ngine_ui::artwork::mice::COMPACT_GRIP
-        .for_models(&["Redragon M933-ULT", "Redragon Mirage M690 Pro"]),
-    ngine_ui::artwork::mice::CUT_GRIP.for_models(&["Delux M800 Pro"]),
-    ngine_ui::artwork::mice::CUT_SWITCH
-        .for_models(&["A4Tech Bloody R36 Ultra", "Hator Quasar 3 Ultra"]),
+    ngine_ui::artwork::mice::CUT_GRIP_LEFT.for_models(&["Delux M800 Pro"]),
     ngine_ui::artwork::mice::HONEYCOMB.for_models(&[
         "Attack Shark R5 Ultra",
         "Finalmouse Starlight X",
@@ -88,10 +88,28 @@ pub const ALL: &[Artwork] = &[
         "Endgame Gear OP1we",
         "RY6601 (Xinmeng M3)",
     ]),
+    Artwork::new(
+        DeviceKind::Mouse,
+        &[],
+        (640., 640.),
+        Picture::Svg(include_str!("../art/feinmann-f01.svg")),
+    )
+    .buttons(&[
+        (MouseButton::Left, Place::left(0.39, 0.18)),
+        (MouseButton::Right, Place::right(0.61, 0.18)),
+        (MouseButton::WheelUp, Place::right(0.5, 0.145)),
+        (MouseButton::Middle, Place::right(0.5, 0.195)),
+        (MouseButton::WheelDown, Place::right(0.5, 0.245)),
+        (MouseButton::Forward, Place::left(0.285, 0.4)),
+        (MouseButton::Back, Place::left(0.285, 0.506)),
+    ])
+    .zones(&[
+        (LightZone::Wheel, Place::right(0.5, 0.195)),
+        (LightZone::Logo, Place::right(0.5, 0.815)),
+    ])
+    .for_models(&["Pulsar Feinmann F01", "Pulsar Feinmann F01 Noctua"]),
     ngine_ui::artwork::mice::OPEN_FRAME.for_models(&[
         "Angry Miao Infinity .100",
-        "Pulsar Feinmann F01",
-        "Pulsar Feinmann F01 Noctua",
         "Unius Black Lotus",
         "Vancer Akitsu 3395",
         "Vancer Akitsu Medium 3950",
@@ -100,13 +118,18 @@ pub const ALL: &[Artwork] = &[
         "WLMouse Beast X",
     ]),
     ngine_ui::artwork::mice::OVAL_GRIP.for_models(&["Redragon M719RGB Pro"]),
+    Artwork::new(
+        DeviceKind::Mouse,
+        &["Pulsar 8K", "Pulsar LED 8K"],
+        (640., 640.),
+        Picture::Svg(include_str!("../art/pulsar-8k.svg")),
+    )
+    .catalogue(),
     ngine_ui::artwork::mice::RECEIVER.for_models(&[
         "G-Wolves 8K (XVI:0)",
         "GearHub V5 (AJAZZ, Attack Shark, Lingbao)",
         "Lamzu Aurora 1K",
         "Lamzu Aurora 8K",
-        "Pulsar 8K",
-        "Pulsar LED 8K",
         "Pulsar Link 2",
         "Pulsar Link 8K",
         "Pulsar Pro",
@@ -114,8 +137,28 @@ pub const ALL: &[Artwork] = &[
         "Pulsar V3 8K",
     ]),
     ngine_ui::artwork::mice::RETRO.for_models(&["8BitDo Retro R8"]),
-    ngine_ui::artwork::mice::RIGHT_PADDLES
-        .for_models(&["Redragon M991, M913", "Redragon Predator M612"]),
+    Artwork::new(
+        DeviceKind::Mouse,
+        &[],
+        (640., 640.),
+        Picture::Svg(include_str!("../art/modeld-2-pro.svg")),
+    )
+    .buttons(&[
+        (MouseButton::WheelUp, Place::right(0.5, 0.15477)),
+        (MouseButton::Middle, Place::right(0.5, 0.20633)),
+        (MouseButton::WheelDown, Place::right(0.5, 0.25789)),
+        (MouseButton::Dpi, Place::right(0.5, 0.38281)),
+        (MouseButton::Forward, Place::left(0.28539, 0.38943)),
+        (MouseButton::Back, Place::left(0.28201, 0.54161)),
+        (MouseButton::Left, Place::left(0.37989, 0.20633)),
+        (MouseButton::Right, Place::right(0.62647, 0.20633)),
+    ])
+    .zones(&[
+        (LightZone::Wheel, Place::right(0.5, 0.20633)),
+        (LightZone::Logo, Place::right(0.5, 0.78654)),
+    ])
+    .for_models(&["Glorious Model D 2 Pro", "Glorious Model D 2 Pro 4K/8K"]),
+    ngine_ui::artwork::mice::RIGHT_PADDLES.for_models(&["Redragon Predator M612"]),
     ngine_ui::artwork::mice::RIGHT_RIDGE.for_models(&["Pulsar X3"]),
     ngine_ui::artwork::mice::RIGHT_SPLIT.for_models(&[
         "Keychron M2",
@@ -125,25 +168,41 @@ pub const ALL: &[Artwork] = &[
         "Pulsar ZywOo The Chosen X",
     ]),
     ngine_ui::artwork::mice::RIGHT_TAPER.for_models(&[
-        "Glorious Model D 2 Pro",
-        "Glorious Model D 2 Pro 4K/8K",
         "Lamzu Thorn",
         "Lamzu Thorn V2",
         "VAXEE E1 Wireless",
     ]),
-    ngine_ui::artwork::mice::RIGHT_VENTS.for_models(&[
-        "Glorious Model D Wireless",
-        "Glorious Model D- Wireless",
-        "Glorious Model I",
-        "Pulsar Xlite Wired",
-    ]),
+    Artwork::new(
+        DeviceKind::Mouse,
+        &[],
+        (640., 640.),
+        Picture::Svg(include_str!("../art/modeli.svg")),
+    )
+    .buttons(&[
+        (MouseButton::Left, Place::left(0.39, 0.19)),
+        (MouseButton::Right, Place::right(0.6, 0.19)),
+        (MouseButton::WheelUp, Place::right(0.494, 0.15)),
+        (MouseButton::Middle, Place::right(0.494, 0.203)),
+        (MouseButton::WheelDown, Place::right(0.494, 0.25)),
+        (MouseButton::Dpi, Place::right(0.494, 0.34)),
+        (MouseButton::Forward, Place::left(0.285, 0.41)),
+        (MouseButton::Back, Place::left(0.285, 0.51)),
+    ])
+    .zones(&[
+        (LightZone::Wheel, Place::right(0.494, 0.203)),
+        (LightZone::Logo, Place::right(0.50, 0.815)),
+        (LightZone::Left, Place::left(0.32, 0.56)),
+        (LightZone::Right, Place::right(0.72, 0.56)),
+    ])
+    .for_models(&["Glorious Model I"]),
+    ngine_ui::artwork::mice::RIGHT_VENTS.for_models(&["Pulsar Xlite Wired"]),
     ngine_ui::artwork::mice::ROUND_BACK.for_models(&[
         "ATK F1 Pro Max",
         "Attack Shark R6",
+        "Darmoshark M5 V2",
         "Delux M600 Pro USB",
         "Delux M600 Pro, Attack Shark X11",
         "Fantech Helios II Pro",
-        "Glorious Model O 2 Pro 4K/8K",
         "Glorious Model O Pro",
         "Glorious Series 2 Pro",
         "Glorious Series One Pro",
@@ -155,9 +214,9 @@ pub const ALL: &[Artwork] = &[
         "Lamzu Maya X V2",
         "MCHOSE A5 Pro Max Gen 1",
         "VGN Dragonfly F2 Master+",
+        "Zaopin Z1 Pro Max, Z2",
+        "Zaopin Z1 Pro, Z1 Pro Max, Z2",
     ]),
-    ngine_ui::artwork::mice::SHORT_FRAME.for_models(&["Darmoshark M5 V2"]),
-    ngine_ui::artwork::mice::SIDE_KEYPAD.for_models(&["Redragon M901", "Redragon M908"]),
     ngine_ui::artwork::mice::SLIM_SPLIT.for_models(&[
         "ATK A9 Plus NearLink",
         "ATK A9 Ultimate",
@@ -166,7 +225,6 @@ pub const ALL: &[Artwork] = &[
         "Attack Shark R8",
         "Attack Shark RS3 Ultra",
         "CRDRAKO KO-ONE",
-        "Glorious Model O 2 Pro",
         "Hitscan Hyperlight N",
         "Hitscan Hyperlight X",
         "Hitscan Hyperlight X, Hyperlight N",
@@ -183,8 +241,33 @@ pub const ALL: &[Artwork] = &[
         "VXE R1 SE+, R1 Pro, R1 Pro Max",
         "VXE R1, R1 Pro, R1 Pro Max",
     ]),
-    ngine_ui::artwork::mice::SMALL_OVAL
-        .for_models(&["Zaopin Z1 Pro Max, Z2", "Zaopin Z1 Pro, Z1 Pro Max, Z2"]),
+    Artwork::new(
+        DeviceKind::Mouse,
+        &[],
+        (640., 640.),
+        Picture::Svg(include_str!("../art/bloody-r36.svg")),
+    )
+    .buttons(&[
+        (MouseButton::Left, Place::left(0.38, 0.22)),
+        (MouseButton::Right, Place::right(0.62, 0.22)),
+        (MouseButton::WheelUp, Place::right(0.5, 0.17)),
+        (MouseButton::Middle, Place::right(0.5, 0.22)),
+        (MouseButton::WheelDown, Place::right(0.5, 0.27)),
+        (MouseButton::Dpi, Place::right(0.5, 0.35)),
+        (MouseButton::Forward, Place::left(0.275, 0.39)),
+        (MouseButton::Back, Place::left(0.27, 0.51)),
+    ])
+    .zones(&[
+        (LightZone::Wheel, Place::right(0.5, 0.22)),
+        (LightZone::Logo, Place::right(0.49, 0.71)),
+    ])
+    .for_models(&["A4Tech Bloody R36 Ultra"]),
+    ngine_ui::artwork::mice::SLIM_SWITCH.for_models(&[
+        "Glorious Model O 2 Pro",
+        "Glorious Model O 2 Pro 4K/8K",
+        "Hator Quasar 3 Ultra",
+        "Redragon M933-ULT",
+    ]),
     ngine_ui::artwork::mice::THUMB_WHEEL.for_models(&["Keychron M6", "Keychron M6 8K"]),
     ngine_ui::artwork::mice::VERTICAL_SCROLL.for_models(&["Keychron M5 8K"]),
     ngine_ui::artwork::mice::WIDE_REAR.for_models(&[
@@ -215,4 +298,10 @@ pub const ALL: &[Artwork] = &[
         "Pulsar X2H Wired",
         "Pulsar X2N CrazyLight",
     ]),
+    ngine_ui::artwork::mice::WING_KEYPAD.for_models(&[
+        "Redragon M901",
+        "Redragon M908",
+        "Redragon M991, M913",
+    ]),
+    ngine_ui::artwork::mice::WING_VEE.for_models(&["Redragon Mirage M690 Pro"]),
 ];

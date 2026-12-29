@@ -192,7 +192,7 @@
   "steel.mic.level_info": "Boosts quiet speech and softens loud voices.",
   "steel.mic.amount": "Leveling strength",
   "steel.mic.monitor": "Hear yourself in the headset",
-  "steel.mix.intro": "Select the output your apps are using, then assign each app to Game or Chat below.",
+  "steel.mix.intro": "Select the output your apps are using. New apps join Game and known voice apps join Chat. Adjust an app here, in the Windows volume mixer or in Xbox Game Bar.",
   "steel.mix.disconnected": "The ChatMix dial is disconnected. Both channels play at their usual volume.",
   "steel.mix.ducking": "Someone is speaking. Game volume is reduced.",
   "steel.mix.center": "Centered. Both channels are at full volume.",

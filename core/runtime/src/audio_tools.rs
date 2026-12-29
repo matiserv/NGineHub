@@ -49,13 +49,14 @@ pub struct Channels {
     pub balance: i16,
     pub game: Channel,
     pub chat: Channel,
-    /// Only explicitly assigned applications participate in direct mixing.
+    /// Programy przypisane do Gry ręcznie. Pozostałe trafiają tam same.
     pub game_apps: Vec<String>,
-    #[serde(default)]
-    pub review_game_assignments: bool,
     /// Programy do rozmów, bez rozszerzenia.
     pub chat_apps: Vec<String>,
-    /// Głośność poszczególnych programów, gdy grają prosto w słuchawki.
+    /// Programy, które użytkownik zostawił poza miksem.
+    pub bypass_apps: Vec<String>,
+    /// Położenie głośności programów, gdy grają prosto w słuchawki. Powyżej 1.0
+    /// program gra głośniej niż jego kanał, bo ktoś podniósł go w Windows.
     pub volumes: BTreeMap<String, f32>,
     /// Poniżej tej części pokrętło nie ścisza kanału. 0.0: aż do ciszy.
     pub dial_floor: f32,
@@ -77,7 +78,6 @@ impl Default for Channels {
             game: Channel::default(),
             chat: Channel::default(),
             game_apps: Vec::new(),
-            review_game_assignments: false,
             chat_apps: [
                 "discord",
                 "discordptb",
@@ -94,6 +94,7 @@ impl Default for Channels {
             ]
             .map(String::from)
             .to_vec(),
+            bypass_apps: Vec::new(),
             volumes: BTreeMap::new(),
             dial_floor: 0.0,
             duck: false,
@@ -107,6 +108,75 @@ impl Default for Channels {
 pub fn program_key(exe: &str) -> String {
     let exe = exe.to_lowercase();
     exe.strip_suffix(".exe").unwrap_or(&exe).to_string()
+}
+
+/// Nazwa, pod którą występują dźwięki samego Windows.
+pub const SYSTEM_SOUNDS: &str = "system";
+
+/// Kanał miksu, w którym gra program.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lane {
+    Game,
+    Chat,
+}
+
+/// Program bez przypisania to Gra. `None`: użytkownik zostawił go poza miksem.
+/// Dźwięki Windows nie są programem, więc do kanału trafiają tylko ręcznie.
+pub fn lane(exe: &str, game: &[String], chat: &[String], bypass: &[String]) -> Option<Lane> {
+    let key = program_key(exe);
+    let on = |apps: &[String]| apps.iter().any(|app| program_key(app) == key);
+    if on(chat) {
+        Some(Lane::Chat)
+    } else if on(game) {
+        Some(Lane::Game)
+    } else {
+        (!on(bypass) && !key.is_empty() && key != SYSTEM_SOUNDS).then_some(Lane::Game)
+    }
+}
+
+impl Channels {
+    pub fn lane(&self, exe: &str) -> Option<Lane> {
+        lane(exe, &self.game_apps, &self.chat_apps, &self.bypass_apps)
+    }
+
+    /// Program jest zawsze na jednej liście, także gdy zostaje poza miksem.
+    pub fn assign(&mut self, exe: &str, lane: Option<Lane>) {
+        let key = program_key(exe);
+        for apps in [
+            &mut self.game_apps,
+            &mut self.chat_apps,
+            &mut self.bypass_apps,
+        ] {
+            apps.retain(|app| program_key(app) != key);
+        }
+        match lane {
+            Some(Lane::Game) => &mut self.game_apps,
+            Some(Lane::Chat) => &mut self.chat_apps,
+            None => &mut self.bypass_apps,
+        }
+        .push(key);
+    }
+}
+
+#[test]
+fn a_program_joins_the_game_until_it_is_moved_or_left_out() {
+    let mut channels = Channels {
+        chat_apps: vec!["Discord.exe".into()],
+        ..Default::default()
+    };
+    assert_eq!(channels.lane("discord"), Some(Lane::Chat));
+    assert_eq!(channels.lane("cs2.exe"), Some(Lane::Game));
+    assert_eq!(channels.lane("system"), None);
+    assert_eq!(channels.lane(""), None);
+    channels.assign("system", Some(Lane::Game));
+    channels.assign("DISCORD.EXE", Some(Lane::Game));
+    assert_eq!(channels.game_apps, ["system", "discord"]);
+    assert!(channels.chat_apps.is_empty());
+    channels.assign("Spotify.exe", None);
+    assert_eq!(channels.lane("spotify"), None);
+    channels.assign("Spotify.exe", Some(Lane::Chat));
+    assert_eq!(channels.lane("spotify"), Some(Lane::Chat));
+    assert!(channels.bypass_apps.is_empty());
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

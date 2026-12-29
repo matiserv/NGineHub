@@ -59,9 +59,9 @@
 <stop offset="73%" stop-color="#333437"/>
 <stop offset="98%" stop-color="#101113"/>
 </linearGradient>
-<pattern id="holes" width="6" height="8" patternUnits="userSpaceOnUse">
-<path d="M2 2v.6m3 3.4v.6" stroke="#97999b" stroke-opacity=".6" stroke-width="2.6" stroke-linecap="round"/>
-<path d="M2 1.5v.6m3 3.4v.6" stroke="#0a0b0d" stroke-width="2.6" stroke-linecap="round"/>
+<pattern id="holes" width="10" height="12" patternUnits="userSpaceOnUse">
+<path d="M2.5 4v.6m5 5.4v.6" stroke="#a3a4a8" stroke-opacity=".68" stroke-width="5" stroke-linecap="round"/>
+<path d="M2.5 2.5v.6m5 5.4v.6" stroke="#0a0b0d" stroke-width="5" stroke-linecap="round"/>
 </pattern>
 <linearGradient id="shellbook" x2="100%" y2="0%">
 <stop offset="0%" stop-color="#151619"/>
@@ -126,11 +126,15 @@
 <path d="M190 533q30 7 60 0" fill="none" stroke="#111214" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
 <rect x="122" y="21" width="196" height="478" rx="98" fill="url(#shellbook)" stroke="#0a0b0c" stroke-width="2"/>
 <rect x="123" y="23" width="194" height="474" rx="97" fill="url(#rubber)" stroke="none" stroke-width="1"/>
+<g transform="translate(0 6) scale(1 .72)">
 <path d="M122 285V119Q122 21 220 21H220Q318 21 318 119V285Q220 296 122 285Z" fill="url(#tweed)" stroke="#0a0b0d" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
 <path d="M122 285V119Q122 21 220 21H220Q318 21 318 119V285Q220 296 122 285Z" fill="url(#holes)" stroke="none" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
 <path d="M122 285V119Q122 21 220 21H220Q318 21 318 119V285Q220 296 122 285Z" fill="url(#rubber)" stroke="none" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
 <path d="M125 277V119Q125 24 220 24H220" fill="none" stroke="#76777a" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
 <path d="M124 288Q220 299 316 288" fill="none" stroke="url(#edgefalloff)" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"/>
+</g>
+<path d="M121 205q99 10 198 0v52q-99 11-198 0z" fill="url(#satin)" stroke="#17181a" stroke-width="2"/>
+<g transform="translate(220 235) scale(0.345) matrix(1 0 -.15 1 -67 -30)"><path d="M0 60V0h15l33 37V0h16v60H49L16 23v37ZM86 0h57l-13 14H93l-8 8v16l8 8h34V35h-22l11-13h27v27l-11 11H86L69 43V17Z" fill="#5d5e62"/></g>
 <circle cx="220" cy="405" r="31" fill="#090a0b" stroke="url(#edgefalloff)" stroke-width="1.6"/>
 <circle cx="220" cy="401" r="27" fill="url(#rim)" stroke="#0c0d0e" stroke-width="2"/>
 <circle cx="220" cy="400" r="26" fill="url(#panel)" stroke="none" stroke-width="1"/>

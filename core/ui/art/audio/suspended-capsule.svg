@@ -135,11 +135,8 @@
 <ellipse cx="220" cy="604" rx="146" ry="25" fill="url(#base)" stroke="none" stroke-width="1"/>
 <ellipse cx="220" cy="604" rx="139" ry="22" fill="url(#corner)" stroke="none" stroke-width="1"/>
 <ellipse cx="220" cy="605" rx="58" ry="10" fill="#0e0f10" stroke="url(#edgefalloff)" stroke-width="1"/>
-<rect x="179" y="466" width="83" height="141" rx="7" fill="url(#lightpost)" stroke="#08090b" stroke-width="2"/>
-<rect x="171" y="557" width="99" height="50" rx="6" fill="url(#satin)" stroke="#0a0b0c" stroke-width="2"/>
-<ellipse cx="220" cy="557" rx="49" ry="6" fill="url(#panel)" stroke="url(#rim)" stroke-width="1.5"/>
-<rect x="180" y="532" width="81" height="26" rx="5" fill="url(#lightpost)" stroke="none" stroke-width="1"/>
-<path d="M179 533q41 7 83 0" fill="none" stroke="#111214" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="193" y="466" width="54" height="141" rx="7" fill="url(#lightpost)" stroke="#08090b" stroke-width="2"/>
+<rect x="190" y="557" width="60" height="50" rx="6" fill="url(#satin)" stroke="#0a0b0c" stroke-width="2"/>
 <rect x="140" y="12" width="160" height="526" rx="80" fill="url(#tweed)" stroke="#131416" stroke-width="3"/>
 <rect x="142" y="15" width="156" height="520" rx="77" fill="url(#velour)" stroke="none" stroke-width="1"/>
 <rect x="143" y="17" width="154" height="516" rx="75" fill="url(#metalweave)" stroke="none" stroke-width="1"/>
@@ -172,4 +169,5 @@
 <circle cx="220" cy="175" r="4" fill="#999a9b" stroke="#0a0b0c" stroke-width="1"/>
 <circle cx="220" cy="187" r="4" fill="#999a9b" stroke="#0a0b0c" stroke-width="1"/>
 <circle cx="220" cy="199" r="4" fill="#999a9b" stroke="#0a0b0c" stroke-width="1"/>
+<g transform="translate(220 393) scale(0.235) matrix(1 0 -.15 1 -67 -30)"><path d="M0 60V0h15l33 37V0h16v60H49L16 23v37ZM86 0h57l-13 14H93l-8 8v16l8 8h34V35h-22l11-13h27v27l-11 11H86L69 43V17Z" fill="#5d5e62"/></g>
 </svg>

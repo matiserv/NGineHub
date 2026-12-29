@@ -54,7 +54,6 @@
   "mixinput.pending": "Waiting for input",
   "mixinput.position": "The first reading after connection sets the starting point.",
   "mixinput.none": "None",
-  "mixinput.review_games": "After upgrading, assign your games to Game in the application list. Apps set to None keep their own volume.",
   "mixinput.bypass": "Outside the mix",
   "mixinput.add": "Additional input",
   "charge.title": "Battery readings",

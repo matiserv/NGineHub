@@ -192,7 +192,7 @@
   "steel.mic.level_info": "Amplifie la parole faible et atténue les voix fortes.",
   "steel.mic.amount": "Intensité de l’égalisation",
   "steel.mic.monitor": "Écouter sa voix dans le casque",
-  "steel.mix.intro": "Choisissez la sortie utilisée par vos applications, puis affectez chacune au canal Jeu ou Chat.",
+  "steel.mix.intro": "Choisissez la sortie utilisée par vos applications. Les nouvelles rejoignent le canal Jeu, les applications vocales connues le canal Chat. Réglez une application ici, dans le mélangeur de volume Windows ou dans la Xbox Game Bar.",
   "steel.mix.disconnected": "La molette ChatMix est déconnectée. Les deux canaux jouent à leur volume habituel.",
   "steel.mix.ducking": "Quelqu’un parle. Le volume du jeu est réduit.",
   "steel.mix.center": "Au centre. Les deux canaux sont au volume maximal.",

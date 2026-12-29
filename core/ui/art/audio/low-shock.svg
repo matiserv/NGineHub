@@ -77,9 +77,9 @@
 <stop offset="70%" stop-color="#16171a" stop-opacity="0.35"/>
 <stop offset="100%" stop-color="#1e1f23" stop-opacity="0.1"/>
 </linearGradient>
-<pattern id="holes" width="6" height="8" patternUnits="userSpaceOnUse">
-<path d="M2 2v.6m3 3.4v.6" stroke="#97999b" stroke-opacity=".6" stroke-width="2.6" stroke-linecap="round"/>
-<path d="M2 1.5v.6m3 3.4v.6" stroke="#0a0b0d" stroke-width="2.6" stroke-linecap="round"/>
+<pattern id="holes" width="10" height="12" patternUnits="userSpaceOnUse">
+<path d="M2.5 4v.6m5 5.4v.6" stroke="#a3a4a8" stroke-opacity=".68" stroke-width="5" stroke-linecap="round"/>
+<path d="M2.5 2.5v.6m5 5.4v.6" stroke="#0a0b0d" stroke-width="5" stroke-linecap="round"/>
 </pattern>
 <linearGradient id="shellbook" x2="100%" y2="0%">
 <stop offset="0%" stop-color="#151619"/>

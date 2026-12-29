@@ -24,7 +24,13 @@
 <g transform="translate(0 62) scale(1 0.241)" ><circle cx="220" cy="0" r="141" fill="url(#steel)" stroke="#aaaaae" stroke-width="1"/></g>
 <g transform="translate(0 62) scale(1 0.221)" ><circle cx="220" cy="0" r="136" fill="url(#slot)" stroke="#090a0b" stroke-width="2"/></g>
 <g transform="translate(0 62) scale(1 0.19)" ><circle cx="220" cy="0" r="126" fill="url(#glass)" stroke="#090a0b" stroke-width="2"/></g>
+<g transform="translate(220 62) scale(1 .19)">
+<circle cx="0" cy="0" r="119" fill="url(#base)" stroke="#88898d" stroke-width="3"/>
+<circle cx="0" cy="0" r="106" fill="url(#felt)" stroke="#111214" stroke-width="6"/>
+</g>
+<rect x="175" y="56" width="89" height="13" rx="6" fill="url(#grip)" stroke="#0c0d0e" stroke-width="2"/>
+<rect x="189" y="49" width="61" height="14" rx="5" fill="url(#steel)" stroke="#494a4d" stroke-width="1.5"/>
 <path d="M89 84L114 462" fill="none" stroke="#757679" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
 <path d="M109 110L128 459" fill="none" stroke="#313336" stroke-width="6" stroke-linejoin="round" stroke-linecap="round"/>
-<g transform="translate(220 300) scale(0.487) matrix(1 0 -.15 1 -67 -30)"><path d="M0 60V0h15l33 37V0h16v60H49L16 23v37ZM86 0h57l-13 14H93l-8 8v16l8 8h34V35h-22l11-13h27v27l-11 11H86L69 43V17Z" fill="#5d5e62"/></g>
+<g transform="translate(220 227) scale(0.487) matrix(1 0 -.15 1 -67 -30)"><path d="M0 60V0h15l33 37V0h16v60H49L16 23v37ZM86 0h57l-13 14H93l-8 8v16l8 8h34V35h-22l11-13h27v27l-11 11H86L69 43V17Z" fill="#5d5e62"/></g>
 </svg>

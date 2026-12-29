@@ -40,6 +40,11 @@ impl Watch {
     pub fn take(&self, now: f32) -> bool {
         self.changes.take(now)
     }
+
+    /// To samo pytanie, ale zmiana czeka dalej na obsłużenie.
+    pub fn moved(&self, now: f32) -> bool {
+        self.changes.pending.load(Relaxed) == now.to_bits()
+    }
 }
 
 impl Drop for Watch {

@@ -14,28 +14,26 @@ pub const ALL: &[Artwork] = &[
             "ROG Chakram II",
             "ROG Chakram X",
         ],
-        (600., 1000.),
+        (640., 640.),
         Picture::Svg(include_str!("../art/chakram.svg")),
     )
     .catalogue()
     .buttons(&[
-        (MouseButton::Left, Place::left(0.36296, 0.214)),
-        (MouseButton::Right, Place::right(0.74815, 0.214)),
-        (MouseButton::WheelUp, Place::right(0.55556, 0.182)),
-        (MouseButton::WheelDown, Place::right(0.55556, 0.282)),
-        (MouseButton::Middle, Place::right(0.55556, 0.232)),
-        (MouseButton::Extra(1), Place::left(0.15556, 318. / 1000.)),
-        (MouseButton::Extra(2), Place::left(0.22222, 0.31)),
-        (MouseButton::Extra(3), Place::left(0.14815, 0.408)),
-        (MouseButton::Extra(4), Place::left(0.21852, 0.398)),
+        (MouseButton::WheelUp, Place::right(0.51713, 0.22004)),
+        (MouseButton::Middle, Place::right(0.51713, 0.2716)),
+        (MouseButton::WheelDown, Place::right(0.51713, 0.32317)),
+        (MouseButton::Extra(1), Place::left(0.28807, 0.25305)),
+        (MouseButton::Extra(2), Place::left(0.30213, 0.25305)),
+        (MouseButton::Extra(3), Place::left(0.2894, 0.39294)),
+        (MouseButton::Extra(4), Place::left(0.30346, 0.39294)),
+        (MouseButton::Left, Place::left(0.3937, 0.2716)),
+        (MouseButton::Right, Place::right(0.63386, 0.2716)),
     ])
     .zones(&[
-        (LightZone::Top, Place::right(0.74815, 0.1)),
-        (LightZone::Wheel, Place::right(0.55556, 0.232)),
-        (LightZone::Logo, Place::right(0.55926, 0.752)),
+        (LightZone::Wheel, Place::right(0.51713, 0.2716)),
+        (LightZone::Top, Place::right(0.65702, 0.10031)),
+        (LightZone::Logo, Place::right(0.50856, 0.83974)),
     ]),
-    ngine_ui::artwork::audio::AUDIO_BUTTON_EARBUDS
-        .for_models(&["ROG Cetra True Wireless SpeedNova"]),
     ngine_ui::artwork::audio::AUDIO_CABLED_EARBUDS.for_models(&["ROG Cetra RGB"]),
     ngine_ui::artwork::audio::AUDIO_D_CUP.for_models(&[
         "ROG Delta II",
@@ -47,67 +45,55 @@ pub const ALL: &[Artwork] = &[
     ngine_ui::artwork::audio::AUDIO_HOOK_EARBUDS.for_models(&["ROG Cetra Open Wireless"]),
     ngine_ui::artwork::audio::AUDIO_MINI_ADAPTER.for_models(&["ROG Clavis"]),
     ngine_ui::artwork::audio::AUDIO_OPEN_BACK.for_models(&["ROG Kithara"]),
+    ngine_ui::artwork::audio::AUDIO_PELTA_OVAL.for_models(&["ROG Pelta", "ROG Pelta Core"]),
     ngine_ui::artwork::audio::AUDIO_POCKET_CASE
         .for_models(&["ROG Cetra True Wireless II OLED Case"]),
-    ngine_ui::artwork::audio::AUDIO_SLING_OVAL.for_models(&["ROG Pelta", "ROG Pelta Core"]),
-    ngine_ui::artwork::audio::AUDIO_SPLIT_SHELL
+    ngine_ui::artwork::audio::AUDIO_STEM_EARBUDS.for_models(&[
+        "ROG Cetra True Wireless II OLED",
+        "ROG Cetra True Wireless SpeedNova",
+    ]),
+    ngine_ui::artwork::audio::AUDIO_WEDGE_SHELL
         .for_models(&["ROG Strix Go 2.4", "ROG Strix Go 2.4 Electro Punk"]),
-    ngine_ui::artwork::audio::AUDIO_STEM_EARBUDS.for_models(&["ROG Cetra True Wireless II OLED"]),
     ngine_ui::artwork::audio::AUDIO_WING_BAR.for_models(&["ROG Gjallar"]),
-    ngine_ui::artwork::keys::KEY_COMPACT75_LOW_FLAT.for_models(&["ROG Falchion Ace 75 HE"]),
-    ngine_ui::artwork::keys::KEY_COMPACT_WIDE_SIDES.for_models(&[
-        "ROG Falcata",
+    ngine_ui::artwork::keys::KEY_COMPACT75_STRIP.for_models(&["ROG Falchion Ace 75 HE"]),
+    ngine_ui::artwork::keys::KEY_COMPACT_EDGE.for_models(&[
         "ROG Falchion",
         "ROG Falchion Ace",
         "ROG Falchion Ace HE Wireless",
         "ROG Falchion Ace HFX",
         "ROG Falchion Ace HFX ZywOo Edition",
-        "ROG Falchion RX Low Profile",
     ]),
-    ngine_ui::artwork::keys::KEY_DENSE_FLAT_RAIL.for_models(&[
-        "TUF Gaming K3 Gen II",
-        "TUF Gaming K3 Gen II Miku Edition",
-        "TX98",
+    ngine_ui::artwork::keys::KEY_COMPACT_STRIP.for_models(&["ROG Falchion RX Low Profile"]),
+    ngine_ui::artwork::keys::KEY_FULL_BADGE.for_models(&[
+        "Sagaris GK1100",
+        "TUF Gaming K4 Magnetic",
+        "TUF Gaming K4 Mechanical / Deluxe",
     ]),
-    ngine_ui::artwork::keys::KEY_FULL_FLAT_RAIL.for_models(&[
+    ngine_ui::artwork::keys::KEY_FULL_DOCKED.for_models(&["ROG Claymore", "ROG Claymore II"]),
+    ngine_ui::artwork::keys::KEY_FULL_FLARE.for_models(&[
+        "ROG Strix Flare",
+        "ROG Strix Flare Call of Duty Edition",
+        "ROG Strix Flare PNK LTD",
+    ]),
+    ngine_ui::artwork::keys::KEY_FULL_MATRIX
+        .for_models(&["ROG Strix Flare II", "ROG Strix Flare II Animate"]),
+    ngine_ui::artwork::keys::KEY_FULL_MEDIA_TOP.for_models(&["TUF Gaming K5"]),
+    ngine_ui::artwork::keys::KEY_FULL_PLATE.for_models(&[
         "ROG Strix Scope",
         "ROG Strix Scope NX Wireless Deluxe",
         "ROG Strix Scope RX",
         "ROG Strix Scope RX EVA Edition",
         "ROG Strix Scope RX EVA-02 Edition",
-    ]),
-    ngine_ui::artwork::keys::KEY_FULL_INLINE_KNOB_FLAT.for_models(&["TUF Gaming K1"]),
-    ngine_ui::artwork::keys::KEY_FULL_INLINE_ROLL_CHIN
-        .for_models(&["ROG Strix Scope II", "ROG Strix Scope II RX"]),
-    ngine_ui::artwork::keys::KEY_FULL_LOW_FLAT.for_models(&["ProArt Keyboard KD300"]),
-    ngine_ui::artwork::keys::KEY_FULL_MEDIA_FLAT.for_models(&[
-        "ROG Claymore",
-        "ROG Claymore II",
-        "ROG Strix Flare",
-        "ROG Strix Flare Call of Duty Edition",
-        "ROG Strix Flare II",
-        "ROG Strix Flare II Animate",
-        "ROG Strix Flare PNK LTD",
-    ]),
-    ngine_ui::artwork::keys::KEY_FULL_WIDE.for_models(&[
-        "Sagaris GK1100",
         "TUF Gaming K3",
-        "TUF Gaming K4 Magnetic",
-        "TUF Gaming K4 Mechanical / Deluxe",
-        "TUF Gaming K5",
         "TUF Gaming K7",
     ]),
-    ngine_ui::artwork::keys::KEY_KNOB75_LOW_KNOB
+    ngine_ui::artwork::keys::KEY_FULL_ROLL_BADGE
+        .for_models(&["ROG Strix Scope II", "ROG Strix Scope II RX"]),
+    ngine_ui::artwork::keys::KEY_FULL_SLIM.for_models(&["ProArt Keyboard KD300"]),
+    ngine_ui::artwork::keys::KEY_FULL_TOP_DIAL.for_models(&["TUF Gaming K1"]),
+    ngine_ui::artwork::keys::KEY_KNOB75_LOW
         .for_models(&["TX75 Analog Gaming Keyboard", "TX75 Core Gaming Keyboard"]),
-    ngine_ui::artwork::keys::KEY_KNOB96_FLAT_KNOB.for_models(&[
-        "ROG Strix Morph 96 Wireless",
-        "ROG Strix Morph 96 Wireless PBZ",
-        "ROG Strix Morph 96 X Wireless",
-        "ROG Strix Scope II 96 RX Wireless",
-        "ROG Strix Scope II 96 Wireless",
-    ]),
-    ngine_ui::artwork::keys::KEY_KNOB96_WIDE_KNOB.for_models(&["ROG Azoth 96 HE"]),
-    ngine_ui::artwork::keys::KEY_SCREEN75_WIDE_DISPLAY75.for_models(&[
+    ngine_ui::artwork::keys::KEY_SCREEN75_SIDE.for_models(&[
         "ROG Azoth",
         "ROG Azoth Extreme",
         "ROG Azoth Extreme Edition 20",
@@ -115,18 +101,49 @@ pub const ALL: &[Artwork] = &[
         "ROG Azoth II",
         "ROG Azoth X",
     ]),
-    ngine_ui::artwork::keys::KEY_TENKEYLESS_RAIL.for_models(&[
-        "ROG Falchion Ace TKL HE Wireless",
+    ngine_ui::artwork::keys::KEY_SCREEN96_BADGE.for_models(&[
+        "TUF Gaming K3 Gen II",
+        "TUF Gaming K3 Gen II Miku Edition",
+        "TX98",
+    ]),
+    ngine_ui::artwork::keys::KEY_SCREEN96_ROLL.for_models(&[
+        "ROG Strix Morph 96 Wireless",
+        "ROG Strix Morph 96 Wireless PBZ",
+        "ROG Strix Morph 96 X Wireless",
+        "ROG Strix Scope II 96 RX Wireless",
+        "ROG Strix Scope II 96 Wireless",
+    ]),
+    ngine_ui::artwork::keys::KEY_SCREEN96_SIDE.for_models(&["ROG Azoth 96 HE"]),
+    ngine_ui::artwork::keys::KEY_SPLIT75_WHEEL.for_models(&["ROG Falcata"]),
+    ngine_ui::artwork::keys::KEY_TENKEYLESS_BADGE.for_models(&[
         "ROG Strix Scope RX TKL Wireless Deluxe",
         "ROG Strix Scope TKL",
         "ROG Strix Scope TKL PNK LTD",
     ]),
+    ngine_ui::artwork::keys::KEY_TENKEYLESS_STRIP.for_models(&["ROG Falchion Ace TKL HE Wireless"]),
+    Artwork::new(
+        DeviceKind::Mouse,
+        &[],
+        (640., 640.),
+        Picture::Svg(include_str!("../art/strix-evolve.svg")),
+    )
+    .buttons(&[
+        (MouseButton::Left, Place::left(0.39, 0.18)),
+        (MouseButton::Right, Place::right(0.61, 0.18)),
+        (MouseButton::WheelUp, Place::right(0.5, 0.13)),
+        (MouseButton::Middle, Place::right(0.5, 0.17)),
+        (MouseButton::WheelDown, Place::right(0.5, 0.21)),
+        (MouseButton::Dpi, Place::right(0.5, 0.27)),
+        (MouseButton::Forward, Place::left(0.29, 0.35)),
+        (MouseButton::Back, Place::left(0.28, 0.47)),
+    ])
+    .zones(&[
+        (LightZone::Wheel, Place::right(0.5, 0.17)),
+        (LightZone::Logo, Place::right(0.586, 0.694)),
+    ])
+    .for_models(&["ROG Strix Evolve"]),
     ngine_ui::artwork::mice::BALANCED_RAILS.for_models(&["ROG Pugio", "ROG Pugio II"]),
-    ngine_ui::artwork::mice::BALANCED_SWITCH.for_models(&["ROG Strix Evolve"]),
-    ngine_ui::artwork::mice::CUT_SWITCH.for_models(&["TUF Gaming M5"]),
-    ngine_ui::artwork::mice::LONG_GRIP.for_models(&["ROG GX860 Buzzard"]),
-    ngine_ui::artwork::mice::LOW_SWITCH.for_models(&[
-        "ROG Strix Carry",
+    ngine_ui::artwork::mice::BALANCED_VEE.for_models(&[
         "ROG Strix Impact",
         "ROG Strix Impact II",
         "ROG Strix Impact II Electro Punk",
@@ -135,8 +152,14 @@ pub const ALL: &[Artwork] = &[
         "ROG Strix Impact III",
         "ROG Strix Impact III Wireless",
         "TUF Gaming M4 Wireless",
+        "TUF Gaming M5",
     ]),
-    ngine_ui::artwork::mice::OVAL_GRIP.for_models(&["TUF Gaming M3", "TUF Gaming M3 Gen II"]),
+    ngine_ui::artwork::mice::FLARED_SWITCH.for_models(&[
+        "ROG Strix Carry",
+        "TUF Gaming M3",
+        "TUF Gaming M3 Gen II",
+    ]),
+    ngine_ui::artwork::mice::LONG_GRIP.for_models(&["ROG GX860 Buzzard"]),
     ngine_ui::artwork::mice::POLYGON_WING.for_models(&[
         "ROG Spatha",
         "ROG Spatha X",

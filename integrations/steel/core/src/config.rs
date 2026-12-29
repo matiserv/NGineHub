@@ -92,7 +92,9 @@ impl Default for Config {
     }
 }
 
-pub use ngine_core::audio_tools::{Channel, Channels, ChatMixSource, Denoiser, Mic, program_key};
+pub use ngine_core::audio_tools::{
+    Channel, Channels, ChatMixSource, Denoiser, Lane, Mic, lane, program_key,
+};
 
 pub use ngine_core::config::{Axis, Effect, Lighting, Palette, Rgb};
 
@@ -597,19 +599,7 @@ impl Config {
     }
 
     pub fn load(path: &Path) -> Option<Self> {
-        Self::from_saved(serde_json::from_slice(&fs::read(path).ok()?).ok()?)
-    }
-
-    fn from_saved(json: serde_json::Value) -> Option<Self> {
-        let legacy = json
-            .get("channels")
-            .and_then(|v| v.as_object())
-            .is_some_and(|c| !c.contains_key("game_apps"));
-        let mut config: Self = serde_json::from_value(json).ok()?;
-        if legacy && config.channels.game.device.is_none() {
-            config.channels.review_game_assignments = true;
-        }
-        Some(config)
+        serde_json::from_slice(&fs::read(path).ok()?).ok()
     }
 
     /// Starsze wydania SteelNGine i LogiNGine używały tej samej nazwy.
@@ -620,7 +610,7 @@ impl Config {
         if !json["channels"].is_object() || !json["mic"].is_object() {
             return None;
         }
-        Self::from_saved(json)
+        serde_json::from_value(json).ok()
     }
 
     /// Zapis przez plik tymczasowy, żeby przerwany nie zostawił połowy ustawień.
@@ -680,8 +670,21 @@ fn has_profiles(pid: u16) -> bool {
 /// Położenie suwaka na wzmocnienie. Krzywa zbliżona do suwaka Windows:
 /// połowa to około -10 dB.
 pub fn taper(volume: f32) -> f32 {
-    volume.clamp(0.0, 1.0).powf(1.75)
+    program_gain(volume.min(1.0))
 }
+
+/// Głośność programu względem jego kanału. Mikser Windows może podnieść program
+/// ponad kanał, dlatego krzywa biegnie dalej za końcem suwaka.
+pub fn program_gain(volume: f32) -> f32 {
+    volume.max(0.0).powf(TAPER)
+}
+
+/// Położenie suwaka, które daje takie wzmocnienie.
+pub fn program_volume(gain: f32) -> f32 {
+    gain.max(0.0).powf(1.0 / TAPER)
+}
+
+const TAPER: f32 = 1.75;
 
 pub fn db_to_gain(db: f32) -> f32 {
     10f32.powf(db / 20.0)
@@ -706,20 +709,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn upgrading_direct_chatmix_prompts_for_games_without_enrolling_other_programs() {
-        let legacy =
-            serde_json::json!({"channels":{"game":{"device":null},"chat_apps":["discord"]}});
-        let c = Config::from_saved(legacy).unwrap();
-        assert!(c.channels.review_game_assignments);
-        assert!(c.channels.game_apps.is_empty());
-        assert_eq!(c.channels.chat_apps, ["discord"]);
-        let explicit = serde_json::json!({"channels":{"game_apps":[]}});
-        assert!(
-            !Config::from_saved(explicit)
-                .unwrap()
-                .channels
-                .review_game_assignments
-        );
+    fn older_settings_put_unassigned_programs_in_the_game() {
+        for saved in [
+            serde_json::json!({"channels":{"game":{"device":null},"chat_apps":["discord"]}}),
+            serde_json::json!({"channels":{
+                "game_apps":["cs2"], "review_game_assignments":true, "chat_apps":["discord"]
+            }}),
+        ] {
+            let c: Config = serde_json::from_value(saved).unwrap();
+            assert_eq!(c.channels.lane("Discord.exe"), Some(Lane::Chat));
+            assert_eq!(c.channels.lane("cs2.exe"), Some(Lane::Game));
+            assert_eq!(c.channels.lane("Spotify.exe"), Some(Lane::Game));
+            assert!(c.channels.bypass_apps.is_empty());
+        }
+    }
+
+    #[test]
+    fn a_program_can_be_louder_than_its_channel() {
+        for gain in [0.0, 0.05, 0.3, 1.0, 4.2] {
+            assert!((program_gain(program_volume(gain)) - gain).abs() < 1e-5);
+        }
+        assert_eq!(taper(3.0), 1.0);
+        assert_eq!(program_gain(0.4), taper(0.4));
     }
 
     use ngine_core::device::Value;

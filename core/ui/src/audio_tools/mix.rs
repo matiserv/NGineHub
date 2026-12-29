@@ -9,7 +9,9 @@ use crate::measurements::{self, Reading};
 use crate::panel::Content;
 use crate::widgets::*;
 use gpui::Context;
-use ngine_core::audio_tools::{Channel, Channels, ChatMixSource, Health, Use, program_key};
+use ngine_core::audio_tools::{
+    Channel, Channels, ChatMixSource, Health, Lane, SYSTEM_SOUNDS, Use, program_key,
+};
 
 pub trait Host: Routing {
     fn audio_enabled(&self) -> bool;
@@ -27,18 +29,10 @@ pub trait Host: Routing {
     fn cable_site(&self);
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Which {
-    Game,
-    Chat,
-}
-
-impl Which {
-    fn of(self, config: &mut Channels) -> &mut Channel {
-        match self {
-            Which::Game => &mut config.game,
-            Which::Chat => &mut config.chat,
-        }
+fn channel_of(lane: Lane, config: &mut Channels) -> &mut Channel {
+    match lane {
+        Lane::Game => &mut config.game,
+        Lane::Chat => &mut config.chat,
     }
 }
 
@@ -77,20 +71,14 @@ pub fn page<P: Host>(panel: &P, cx: &mut Context<P>) -> Content {
                     .flex_wrap()
                     .justify_center()
                     .gap_4()
-                    .child(channel(panel, Which::Game, cx))
+                    .child(channel(panel, Lane::Game, cx))
                     .child(measurements::mix_dial(
                         position,
                         (panel.meters().game, panel.meters().chat),
                         panel.meters().ducked,
                     ))
-                    .child(channel(panel, Which::Chat, cx)),
+                    .child(channel(panel, Lane::Chat, cx)),
             )
-            .when(panel.channels().review_game_assignments, |v| {
-                v.child(banner(ngine_core::t!("mixinput.review_games")))
-                    .child(button("review-games", "OK", true, cx, |panel, cx| {
-                        panel.edit_channels(cx, |c| c.review_game_assignments = false)
-                    }))
-            })
             .children(volume_review(panel, cx))
             .child(programs(panel, cx))
             .child(behaviour(panel, cx))
@@ -273,20 +261,20 @@ fn input_picker<P: Host>(_: &P, _: &mut Context<P>) -> Option<gpui::Div> {
     None
 }
 
-fn channel<P: Host>(panel: &P, which: Which, cx: &mut Context<P>) -> impl IntoElement + use<P> {
-    let (name, id, color, symbol) = match which {
-        Which::Game => (
+fn channel<P: Host>(panel: &P, lane: Lane, cx: &mut Context<P>) -> impl IntoElement + use<P> {
+    let (name, id, color, symbol) = match lane {
+        Lane::Game => (
             ngine_core::t!("steel.eq.game"),
             "game",
             ACCENT,
             Icon::Gamepad,
         ),
-        Which::Chat => (ngine_core::t!("steel.eq.chat"), "chat", CHAT, Icon::Chat),
+        Lane::Chat => (ngine_core::t!("steel.eq.chat"), "chat", CHAT, Icon::Chat),
     };
     let channels = panel.channels();
-    let (channel, level) = match which {
-        Which::Game => (&channels.game, panel.meters().game),
-        Which::Chat => (&channels.chat, panel.meters().chat),
+    let (channel, level) = match lane {
+        Lane::Game => (&channels.game, panel.meters().game),
+        Lane::Chat => (&channels.chat, panel.meters().chat),
     };
     let cables = panel
         .outputs()
@@ -294,7 +282,7 @@ fn channel<P: Host>(panel: &P, which: Which, cx: &mut Context<P>) -> impl IntoEl
         .filter(|d| Some(&d.id) != channels.output.as_ref())
         .cloned()
         .collect();
-    let clean = (which == Which::Chat && channel.device.is_some()).then(|| {
+    let clean = (lane == Lane::Chat && channel.device.is_some()).then(|| {
         switch(
             "clean-chat",
             ngine_core::t!("steel.mix.clean"),
@@ -311,7 +299,7 @@ fn channel<P: Host>(panel: &P, which: Which, cx: &mut Context<P>) -> impl IntoEl
             panel.meters().dropouts
         ))
     });
-    let device_id = if which == Which::Game {
+    let device_id = if lane == Lane::Game {
         "game-device"
     } else {
         "chat-device"
@@ -319,7 +307,7 @@ fn channel<P: Host>(panel: &P, which: Which, cx: &mut Context<P>) -> impl IntoEl
     let muted = channel.muted;
     let mute = move |panel: &mut P, cx: &mut Context<P>| {
         panel.edit_channels(cx, |c| {
-            let channel = which.of(c);
+            let channel = channel_of(lane, c);
             channel.muted = !channel.muted;
         });
     };
@@ -374,7 +362,7 @@ fn channel<P: Host>(panel: &P, which: Which, cx: &mut Context<P>) -> impl IntoEl
                     cx,
                     move |panel, v, cx| {
                         panel.edit_channels(cx, |c| {
-                            let channel = which.of(c);
+                            let channel = channel_of(lane, c);
                             channel.volume = v;
                             channel.muted = false;
                         });
@@ -397,14 +385,14 @@ fn channel<P: Host>(panel: &P, which: Which, cx: &mut Context<P>) -> impl IntoEl
             cx,
             move |panel, id, cx| {
                 if let Some(id) = id {
-                    let role = if which == Which::Game {
+                    let role = if lane == Lane::Game {
                         Use::Game
                     } else {
                         Use::Chat
                     };
                     panel.route(&id, role, cx);
                 } else {
-                    panel.edit_channels(cx, |c| which.of(c).device = None);
+                    panel.edit_channels(cx, |c| channel_of(lane, c).device = None);
                 }
             },
         ))
@@ -413,36 +401,10 @@ fn channel<P: Host>(panel: &P, which: Which, cx: &mut Context<P>) -> impl IntoEl
 }
 
 pub(crate) fn program_name(exe: &str) -> SharedString {
-    if program_key(exe) == "system" {
+    if program_key(exe) == SYSTEM_SOUNDS {
         ngine_core::t!("steel.mix.windows_audio").into()
     } else {
         exe.trim_end_matches(".exe").to_string().into()
-    }
-}
-
-/// Kanał programu. `None`: program gra bez kanału i bez korektora.
-pub(crate) fn assigned(channels: &Channels, exe: &str) -> Option<Which> {
-    let key = program_key(exe);
-    let on = |apps: &[String]| apps.iter().any(|app| program_key(app) == key);
-    if on(&channels.chat_apps) {
-        Some(Which::Chat)
-    } else {
-        on(&channels.game_apps).then_some(Which::Game)
-    }
-}
-
-/// Program należy najwyżej do jednego kanału.
-pub(crate) fn assign(channels: &mut Channels, exe: &str, which: Option<Which>) {
-    let key = program_key(exe);
-    channels.chat_apps.retain(|app| program_key(app) != key);
-    channels.game_apps.retain(|app| program_key(app) != key);
-    match which {
-        Some(Which::Game) => {
-            channels.review_game_assignments = false;
-            channels.game_apps.push(key);
-        }
-        Some(Which::Chat) => channels.chat_apps.push(key),
-        None => {}
     }
 }
 
@@ -454,9 +416,9 @@ fn programs<P: Host>(panel: &P, cx: &mut Context<P>) -> impl IntoElement + use<P
         .iter()
         .map(|exe| {
             let key = program_key(exe);
-            let which = assigned(channels, exe);
-            let (chat, game) = (which == Some(Which::Chat), which == Some(Which::Game));
-            let assigned = which.is_some();
+            let lane = channels.lane(exe);
+            let (chat, game) = (lane == Some(Lane::Chat), lane == Some(Lane::Game));
+            let assigned = lane.is_some();
             let color = if chat {
                 CHAT
             } else if game {
@@ -546,12 +508,12 @@ fn programs<P: Host>(panel: &P, cx: &mut Context<P>) -> impl IntoElement + use<P
                     ],
                     cx,
                     move |panel, route, cx| {
-                        let which = match route {
-                            1 => Some(Which::Game),
-                            2 => Some(Which::Chat),
+                        let lane = match route {
+                            1 => Some(Lane::Game),
+                            2 => Some(Lane::Chat),
                             _ => None,
                         };
-                        panel.edit_channels(cx, |c| assign(c, &moved, which));
+                        panel.edit_channels(cx, |c| c.assign(&moved, lane));
                     },
                 )))
         })
@@ -783,25 +745,4 @@ fn balance_displays_the_louder_channel_or_the_center() {
         balance_text(100),
         format!("{} 100%", ngine_core::t!("steel.eq.chat"))
     );
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_program_belongs_to_one_channel_at_most() {
-        let mut channels = Channels {
-            chat_apps: vec!["Discord.exe".into()],
-            ..Default::default()
-        };
-        assert_eq!(assigned(&channels, "discord"), Some(Which::Chat));
-        assert_eq!(assigned(&channels, "Spotify.exe"), None);
-        assign(&mut channels, "Spotify.exe", Some(Which::Game));
-        assign(&mut channels, "DISCORD.EXE", Some(Which::Game));
-        assert_eq!(channels.game_apps, ["spotify", "discord"]);
-        assert!(channels.chat_apps.is_empty());
-        assign(&mut channels, "spotify", None);
-        assert_eq!(assigned(&channels, "Spotify.exe"), None);
-    }
 }

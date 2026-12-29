@@ -59,9 +59,9 @@
 <stop offset="70%" stop-color="#16171a" stop-opacity="0.35"/>
 <stop offset="100%" stop-color="#1e1f23" stop-opacity="0.1"/>
 </linearGradient>
-<pattern id="holes" width="6" height="8" patternUnits="userSpaceOnUse">
-<path d="M2 2v.6m3 3.4v.6" stroke="#97999b" stroke-opacity=".6" stroke-width="2.6" stroke-linecap="round"/>
-<path d="M2 1.5v.6m3 3.4v.6" stroke="#0a0b0d" stroke-width="2.6" stroke-linecap="round"/>
+<pattern id="holes" width="10" height="12" patternUnits="userSpaceOnUse">
+<path d="M2.5 4v.6m5 5.4v.6" stroke="#a3a4a8" stroke-opacity=".68" stroke-width="5" stroke-linecap="round"/>
+<path d="M2.5 2.5v.6m5 5.4v.6" stroke="#0a0b0d" stroke-width="5" stroke-linecap="round"/>
 </pattern>
 <linearGradient id="shellbook" x2="100%" y2="0%">
 <stop offset="0%" stop-color="#151619"/>
@@ -119,11 +119,10 @@
 <ellipse cx="220" cy="604" rx="138" ry="25" fill="url(#base)" stroke="none" stroke-width="1"/>
 <ellipse cx="220" cy="604" rx="131" ry="22" fill="url(#corner)" stroke="none" stroke-width="1"/>
 <ellipse cx="220" cy="605" rx="47" ry="10" fill="#0e0f10" stroke="url(#edgefalloff)" stroke-width="1"/>
-<rect x="190" y="466" width="60" height="141" rx="7" fill="url(#lightpost)" stroke="#08090b" stroke-width="2"/>
-<rect x="182" y="557" width="76" height="50" rx="6" fill="url(#satin)" stroke="#0a0b0c" stroke-width="2"/>
-<ellipse cx="220" cy="557" rx="38" ry="6" fill="url(#panel)" stroke="url(#rim)" stroke-width="1.5"/>
-<rect x="191" y="532" width="58" height="26" rx="5" fill="url(#lightpost)" stroke="none" stroke-width="1"/>
-<path d="M190 533q30 7 60 0" fill="none" stroke="#111214" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M198 604v-60q0-24 34-48l107-77v-69" fill="none" stroke="#0a0b0c" stroke-width="48" stroke-linejoin="round"/>
+<path d="M198 604v-60q0-24 34-48l107-77v-69" fill="none" stroke="url(#base)" stroke-width="43" stroke-linejoin="round"/>
+<rect x="313" y="346" width="67" height="43" rx="8" fill="url(#satin)" stroke="#121214" stroke-width="2"/>
+<rect x="368" y="348" width="12" height="39" rx="5" fill="url(#lip)"/>
 <rect x="128" y="73" width="184" height="426" rx="92" fill="url(#shellbook)" stroke="#0a0b0c" stroke-width="2"/>
 <rect x="129" y="75" width="182" height="422" rx="91" fill="url(#rubber)" stroke="none" stroke-width="1"/>
 <path d="M128 285V165Q128 73 220 73H220Q312 73 312 165V285Q220 296 128 285Z" fill="url(#tweed)" stroke="#0a0b0d" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
@@ -131,12 +130,12 @@
 <path d="M128 285V165Q128 73 220 73H220Q312 73 312 165V285Q220 296 128 285Z" fill="url(#rubber)" stroke="none" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
 <path d="M131 277V165Q131 76 220 76H220" fill="none" stroke="#76777a" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
 <path d="M130 288Q220 299 310 288" fill="none" stroke="url(#edgefalloff)" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"/>
-<rect x="198" y="475" width="44" height="32" rx="8" fill="url(#satin)" stroke="#0a0b0c" stroke-width="2"/>
 <rect x="117" y="344" width="206" height="45" rx="11" fill="url(#tire)" stroke="#0a0b0d" stroke-width="2"/>
 <path d="M126 348H316" fill="none" stroke="#76777a" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
 <rect x="184" y="67" width="72" height="17" rx="7" fill="url(#cap)" stroke="#111214" stroke-width="2"/>
-<circle cx="220" cy="308" r="7" fill="url(#lip)" stroke="#131416" stroke-width="1"/>
+<circle cx="220" cy="308" r="8" fill="url(#lip)" stroke="#131416" stroke-width="1"/>
 <rect x="119" y="346" width="202" height="42" rx="10" fill="url(#satin)" stroke="#090a0b" stroke-width="1.6"/>
 <path d="M126 348H312" fill="none" stroke="#76777a" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
 <path d="M123 381Q219 388 316 381" fill="none" stroke="#121315" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<g transform="translate(220 412) scale(0.303) matrix(1 0 -.15 1 -67 -30)"><path d="M0 60V0h15l33 37V0h16v60H49L16 23v37ZM86 0h57l-13 14H93l-8 8v16l8 8h34V35h-22l11-13h27v27l-11 11H86L69 43V17Z" fill="#5d5e62"/></g>
 </svg>

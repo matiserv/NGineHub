@@ -5,6 +5,30 @@ use ngine_ui::{
     artwork::{Artwork, KeyBank, KeyLayout, Keys, Picture, Place},
 };
 
+const fn g502_x(name: &'static [&'static str], shell: &'static str) -> Artwork {
+    const BUTTONS: &[(MouseButton, Place)] = &[
+        (MouseButton::WheelUp, Place::right(0.54357, 0.21384)),
+        (MouseButton::Middle, Place::right(0.54357, 0.2654)),
+        (MouseButton::WheelDown, Place::right(0.54357, 0.31696)),
+        (MouseButton::Dpi, Place::right(0.54357, 0.389)),
+        (MouseButton::TiltLeft, Place::right(0.51388, 0.2654)),
+        (MouseButton::TiltRight, Place::right(0.57326, 0.2654)),
+        (MouseButton::Forward, Place::left(0.30226, 0.48995)),
+        (MouseButton::Back, Place::left(0.31567, 0.60389)),
+        (MouseButton::Sniper, Place::left(0.2654, 0.59049)),
+        (MouseButton::Extra(8), Place::left(0.347, 0.18)),
+        (MouseButton::Extra(7), Place::left(0.325, 0.315)),
+        (MouseButton::Extra(9), Place::right(0.54357, 0.462)),
+        (MouseButton::Left, Place::left(0.41198, 0.2654)),
+        (MouseButton::Right, Place::right(0.6607, 0.2654)),
+    ];
+    const ZONES: &[(LightZone, Place)] = &[(LightZone::Logo, Place::left(0.41286, 0.60389))];
+    Artwork::new(DeviceKind::Mouse, name, (640., 640.), Picture::Svg(shell))
+        .catalogue()
+        .buttons(BUTTONS)
+        .zones(ZONES)
+}
+
 pub const ALL: &[Artwork] = &[
     Artwork::new(
         DeviceKind::Wheel,
@@ -15,21 +39,21 @@ pub const ALL: &[Artwork] = &[
     Artwork::new(
         DeviceKind::Mouse,
         &["G300"],
-        (590., 1000.),
+        (640., 640.),
         Picture::Svg(include_str!("../art/g300.svg")),
     )
     .catalogue()
     .buttons(&[
-        (MouseButton::Left, Place::left(0.30926, 0.212)),
-        (MouseButton::Right, Place::right(0.6963, 0.212)),
-        (MouseButton::WheelUp, Place::right(0.5, 0.186)),
-        (MouseButton::WheelDown, Place::right(0.5, 0.286)),
-        (MouseButton::Middle, Place::left(0.5, 0.236)),
-        (MouseButton::Dpi, Place::right(0.5, 0.36)),
+        (MouseButton::WheelUp, Place::right(0.50128, 0.17043)),
+        (MouseButton::Middle, Place::right(0.50128, 0.22199)),
+        (MouseButton::WheelDown, Place::right(0.50128, 0.27355)),
+        (MouseButton::Dpi, Place::right(0.50128, 0.35779)),
+        (MouseButton::Left, Place::left(0.36148, 0.22199)),
+        (MouseButton::Right, Place::right(0.6398, 0.22199)),
     ])
     .zones(&[
-        (LightZone::Left, Place::left(0.24815, 0.512)),
-        (LightZone::Right, Place::right(0.75185, 0.512)),
+        (LightZone::Right, Place::right(0.68064, 0.63452)),
+        (LightZone::Left, Place::left(0.31936, 0.63452)),
     ]),
     Artwork::new(
         DeviceKind::Mouse,
@@ -52,162 +76,126 @@ pub const ALL: &[Artwork] = &[
         (LightZone::Extra(1), Place::left(0.25926, 0.498)),
         (LightZone::Logo, Place::right(0.56481, 0.752)),
     ]),
-    Artwork::new(
-        DeviceKind::Mouse,
-        &["G502 X PLUS"],
-        (600., 1000.),
-        Picture::Svg(include_str!("../art/g502x.svg")),
-    )
-    .catalogue()
-    .buttons(&[
-        (MouseButton::Left, Place::left(0.37778, 0.239)),
-        (MouseButton::Right, Place::right(0.76481, 0.239)),
-        (MouseButton::WheelUp, Place::right(0.56852, 0.213)),
-        (MouseButton::WheelDown, Place::right(0.56852, 0.313)),
-        (MouseButton::Middle, Place::left(0.56852, 0.263)),
-        (MouseButton::TiltLeft, Place::left(0.46481, 0.263)),
-        (MouseButton::TiltRight, Place::right(0.67222, 0.263)),
-        (MouseButton::Dpi, Place::right(0.56852, 0.387)),
-        (MouseButton::Forward, Place::left(0.16481, 0.424)),
-        (MouseButton::Back, Place::left(0.16481, 0.538)),
-        (MouseButton::Sniper, Place::left(0.12963, 0.607)),
-    ])
-    .zones(&[
-        (LightZone::Extra(1), Place::left(0.2537, 0.594)),
-        (LightZone::Extra(2), Place::left(0.34259, 0.572)),
-        (LightZone::Extra(3), Place::left(0.43148, 0.55)),
-        (LightZone::Extra(4), Place::right(0.52037, 0.537)),
-        (LightZone::Extra(5), Place::right(0.60926, 0.526)),
-        (LightZone::Extra(6), Place::right(0.69815, 0.515)),
-        (LightZone::Extra(7), Place::right(0.78704, 0.523)),
-        (LightZone::Extra(8), Place::right(0.87593, 0.535)),
-        (LightZone::Logo, Place::right(0.5, 0.714)),
+    g502_x(&["G502 X PLUS"], include_str!("../art/g502x.svg")).zones(&[
+        (LightZone::Extra(1), Place::left(0.33913, 0.68768)),
+        (LightZone::Extra(2), Place::left(0.376, 0.71784)),
+        (LightZone::Extra(3), Place::left(0.41286, 0.74466)),
+        (LightZone::Extra(4), Place::left(0.47654, 0.75471)),
+        (LightZone::Extra(5), Place::right(0.54692, 0.75806)),
+        (LightZone::Extra(6), Place::right(0.62065, 0.75806)),
+        (LightZone::Extra(7), Place::right(0.68768, 0.71784)),
+        (LightZone::Extra(8), Place::right(0.7279, 0.66422)),
+        (LightZone::Logo, Place::left(0.41286, 0.60389)),
     ]),
-    Artwork::new(
-        DeviceKind::Mouse,
-        &["G502 X", "G502 X LIGHTSPEED"],
-        (600., 1000.),
-        Picture::Svg(include_str!("../art/g502x-plain.svg")),
-    )
-    .catalogue()
-    .buttons(&[
-        (MouseButton::Left, Place::left(0.37778, 0.239)),
-        (MouseButton::Right, Place::right(0.76481, 0.239)),
-        (MouseButton::WheelUp, Place::right(0.56852, 0.213)),
-        (MouseButton::WheelDown, Place::right(0.56852, 0.313)),
-        (MouseButton::Middle, Place::right(0.56852, 0.263)),
-        (MouseButton::TiltLeft, Place::left(0.46481, 0.263)),
-        (MouseButton::TiltRight, Place::right(0.67222, 0.263)),
-        (MouseButton::Dpi, Place::right(0.56852, 0.387)),
-        (MouseButton::Forward, Place::left(0.16481, 0.424)),
-        (MouseButton::Back, Place::left(0.16481, 0.538)),
-        (MouseButton::Sniper, Place::left(0.12963, 0.607)),
-    ])
-    .zones(&[(LightZone::Logo, Place::right(0.5, 0.714))]),
+    g502_x(&["G502 X"], include_str!("../art/g502x-wired.svg")),
+    g502_x(
+        &["G502 X LIGHTSPEED"],
+        include_str!("../art/g502x-plain.svg"),
+    ),
     Artwork::new(
         DeviceKind::Mouse,
         &["G600"],
-        (678., 1000.),
+        (640., 640.),
         Picture::Svg(include_str!("../art/g600.svg")),
     )
     .catalogue()
     .buttons(&[
-        (MouseButton::Left, Place::left(0.28761, 0.204)),
-        (MouseButton::Right, Place::right(0.62094, 0.215)),
-        (MouseButton::Middle, Place::right(0.4764, 0.218)),
-        (MouseButton::TiltLeft, Place::left(0.39233, 0.219)),
-        (MouseButton::TiltRight, Place::right(0.559, 0.219)),
-        (MouseButton::WheelUp, Place::right(0.4764, 0.171)),
-        (MouseButton::WheelDown, Place::right(0.4764, 0.267)),
-        (MouseButton::Extra(6), Place::right(0.83481, 0.289)),
-        (MouseButton::Extra(7), Place::right(0.4823, 0.334)),
-        (MouseButton::Extra(8), Place::right(0.4882, 0.386)),
+        (MouseButton::WheelUp, Place::left(0.48282, 0.16636)),
+        (MouseButton::Middle, Place::left(0.48282, 0.21792)),
+        (MouseButton::WheelDown, Place::left(0.48282, 0.26948)),
         (
             MouseButton::Side {
                 panel: 12,
                 number: 1,
             },
-            Place::left(0.13127, 0.398),
+            Place::left(0.21271, 0.38402),
         ),
         (
             MouseButton::Side {
                 panel: 12,
                 number: 2,
             },
-            Place::left(0.19912, 0.396),
+            Place::left(0.23848, 0.38402),
         ),
         (
             MouseButton::Side {
                 panel: 12,
                 number: 3,
             },
-            Place::left(0.26696, 0.386),
+            Place::left(0.26712, 0.38402),
         ),
         (
             MouseButton::Side {
                 panel: 12,
                 number: 4,
             },
-            Place::left(0.12242, 0.489),
+            Place::left(0.20512, 0.46134),
         ),
         (
             MouseButton::Side {
                 panel: 12,
                 number: 5,
             },
-            Place::left(0.19027, 0.483),
+            Place::left(0.2309, 0.46134),
         ),
         (
             MouseButton::Side {
                 panel: 12,
                 number: 6,
             },
-            Place::left(0.25811, 0.477),
+            Place::left(0.25953, 0.46134),
         ),
         (
             MouseButton::Side {
                 panel: 12,
                 number: 7,
             },
-            Place::left(0.12684, 0.585),
+            Place::left(0.20901, 0.53866),
         ),
         (
             MouseButton::Side {
                 panel: 12,
                 number: 8,
             },
-            Place::left(0.19469, 0.579),
+            Place::left(0.23478, 0.53866),
         ),
         (
             MouseButton::Side {
                 panel: 12,
                 number: 9,
             },
-            Place::left(0.26254, 0.573),
+            Place::left(0.26342, 0.53866),
         ),
         (
             MouseButton::Side {
                 panel: 12,
                 number: 10,
             },
-            Place::left(0.14159, 0.675),
+            Place::left(0.21925, 0.61598),
         ),
         (
             MouseButton::Side {
                 panel: 12,
                 number: 11,
             },
-            Place::left(0.20944, 0.669),
+            Place::left(0.24502, 0.61598),
         ),
         (
             MouseButton::Side {
                 panel: 12,
                 number: 12,
             },
-            Place::left(0.27729, 0.663),
+            Place::left(0.27366, 0.61598),
         ),
+        (MouseButton::Extra(6), Place::right(0.7291, 0.36683)),
+        (MouseButton::Extra(7), Place::left(0.48282, 0.34965)),
+        (MouseButton::Extra(8), Place::left(0.48282, 0.41552)),
+        (MouseButton::TiltLeft, Place::left(0.45313, 0.21792)),
+        (MouseButton::TiltRight, Place::right(0.5125, 0.21792)),
+        (MouseButton::Left, Place::left(0.35961, 0.21792)),
+        (MouseButton::Right, Place::right(0.63381, 0.21792)),
     ])
-    .zones(&[(LightZone::Left, Place::left(0.19322, 0.514))]),
+    .zones(&[(LightZone::Left, Place::left(0.22794, 0.49857))]),
     Artwork::new(
         DeviceKind::Mouse,
         &["G705"],
@@ -222,53 +210,53 @@ pub const ALL: &[Artwork] = &[
         (MouseButton::WheelDown, Place::right(0.53333, 0.291)),
         (MouseButton::Middle, Place::left(0.53333, 0.241)),
         (MouseButton::Dpi, Place::right(0.53333, 0.365)),
-        (MouseButton::Forward, Place::left(0.12778, 0.345)),
-        (MouseButton::Back, Place::left(0.12778, 0.459)),
+        (MouseButton::Forward, Place::left(0.15, 0.31)),
+        (MouseButton::Back, Place::left(0.125, 0.40)),
     ])
     .zones(&[
-        (LightZone::Left, Place::left(0.18704, 0.591)),
-        (LightZone::Right, Place::right(0.86111, 0.594)),
-        (LightZone::Middle, Place::left(0.52222, 0.641)),
-        (LightZone::Logo, Place::right(0.5, 0.714)),
+        (LightZone::Left, Place::left(0.14, 0.61)),
+        (LightZone::Right, Place::right(0.86, 0.61)),
+        (LightZone::Middle, Place::left(0.5, 0.91)),
+        (LightZone::Logo, Place::right(0.5, 0.7)),
     ]),
     Artwork::new(
         DeviceKind::Mouse,
         &["G Pro Wireless"],
-        (516., 1000.),
+        (640., 640.),
         Picture::Svg(include_str!("../art/gpw.svg")),
     )
     .catalogue()
     .buttons(&[
-        (MouseButton::Left, Place::left(0.30926, 0.194)),
-        (MouseButton::Right, Place::right(0.6963, 0.194)),
-        (MouseButton::WheelUp, Place::right(0.5, 0.168)),
-        (MouseButton::WheelDown, Place::right(0.5, 0.268)),
-        (MouseButton::Middle, Place::left(0.5, 0.218)),
-        (MouseButton::Forward, Place::left(0.1, 0.345)),
-        (MouseButton::Back, Place::left(0.1, 0.459)),
+        (MouseButton::WheelUp, Place::right(0.5, 0.1679)),
+        (MouseButton::Middle, Place::right(0.5, 0.21947)),
+        (MouseButton::WheelDown, Place::right(0.5, 0.27103)),
+        (MouseButton::Forward, Place::left(0.27857, 0.38501)),
+        (MouseButton::Back, Place::left(0.28377, 0.51264)),
+        (MouseButton::Left, Place::left(0.37685, 0.21947)),
+        (MouseButton::Right, Place::right(0.62315, 0.21947)),
     ])
-    .zones(&[(LightZone::Logo, Place::right(0.5, 0.714))]),
+    .zones(&[(LightZone::Logo, Place::right(0.5, 0.73504))]),
     Artwork::new(
         DeviceKind::Mouse,
         &["G102/G203 LIGHTSYNC", "G203", "G PRO", "G PRO HERO"],
-        (548., 1000.),
+        (640., 640.),
         Picture::Svg(include_str!("../art/egg.svg")),
     )
     .catalogue()
     .buttons(&[
-        (MouseButton::Left, Place::left(0.30926, 0.218)),
-        (MouseButton::Right, Place::right(0.6963, 0.218)),
-        (MouseButton::WheelUp, Place::right(0.5, 0.192)),
-        (MouseButton::WheelDown, Place::right(0.5, 0.292)),
-        (MouseButton::Middle, Place::left(0.5, 0.242)),
-        (MouseButton::Dpi, Place::right(0.5, 0.366)),
-        (MouseButton::Forward, Place::left(0.07407, 0.345)),
-        (MouseButton::Back, Place::left(0.07407, 0.459)),
+        (MouseButton::WheelUp, Place::right(0.5, 0.12071)),
+        (MouseButton::Middle, Place::right(0.5, 0.17227)),
+        (MouseButton::WheelDown, Place::right(0.5, 0.22383)),
+        (MouseButton::Dpi, Place::right(0.5, 0.36217)),
+        (MouseButton::Forward, Place::left(0.24396, 0.4173)),
+        (MouseButton::Back, Place::left(0.24481, 0.57045)),
+        (MouseButton::Left, Place::left(0.36932, 0.17227)),
+        (MouseButton::Right, Place::right(0.63068, 0.17227)),
     ])
     .zones(&[
-        (LightZone::Left, Place::left(0.15, 0.58)),
-        (LightZone::Right, Place::right(0.86111, 0.594)),
-        (LightZone::Logo, Place::right(0.5, 0.714)),
+        (LightZone::Left, Place::left(0.25412, 0.6147)),
+        (LightZone::Right, Place::right(0.74588, 0.6147)),
+        (LightZone::Logo, Place::right(0.5, 0.83386)),
     ]),
     Artwork::new(
         DeviceKind::Mouse,
@@ -391,25 +379,25 @@ pub const ALL: &[Artwork] = &[
     Artwork::new(
         DeviceKind::Mouse,
         &["G900", "G903", "G903 HERO"],
-        (522., 1000.),
+        (640., 640.),
         Picture::Svg(include_str!("../art/g900.svg")),
     )
     .catalogue()
     .buttons(&[
-        (MouseButton::Left, Place::left(0.30926, 0.205)),
-        (MouseButton::Right, Place::right(0.6963, 0.205)),
-        (MouseButton::WheelUp, Place::right(0.5, 0.179)),
-        (MouseButton::WheelDown, Place::right(0.5, 0.279)),
-        (MouseButton::Middle, Place::left(0.5, 0.229)),
-        (MouseButton::TiltLeft, Place::left(0.3963, 0.229)),
-        (MouseButton::TiltRight, Place::right(0.6037, 0.229)),
-        (MouseButton::Dpi, Place::right(0.5, 0.353)),
-        (MouseButton::Forward, Place::left(0.14074, 0.345)),
-        (MouseButton::Back, Place::left(0.14074, 0.459)),
+        (MouseButton::WheelUp, Place::right(0.5, 0.16751)),
+        (MouseButton::Middle, Place::right(0.5, 0.21907)),
+        (MouseButton::WheelDown, Place::right(0.5, 0.27064)),
+        (MouseButton::Dpi, Place::right(0.5, 0.35269)),
+        (MouseButton::TiltLeft, Place::left(0.47031, 0.21907)),
+        (MouseButton::TiltRight, Place::right(0.52969, 0.21907)),
+        (MouseButton::Forward, Place::left(0.27564, 0.46917)),
+        (MouseButton::Back, Place::left(0.2934, 0.57194)),
+        (MouseButton::Left, Place::left(0.37966, 0.21907)),
+        (MouseButton::Right, Place::right(0.62034, 0.21907)),
     ])
     .zones(&[
-        (LightZone::Extra(1), Place::right(0.5, 0.576)),
-        (LightZone::Logo, Place::right(0.5, 0.714)),
+        (LightZone::Extra(1), Place::right(0.50343, 0.4863)),
+        (LightZone::Logo, Place::right(0.5, 0.75009)),
     ]),
     Artwork::new(
         DeviceKind::Mouse,
@@ -433,83 +421,152 @@ pub const ALL: &[Artwork] = &[
     .zones(&[(LightZone::Extra(1), Place::left(0.41852, 0.446))]),
     Artwork::new(
         DeviceKind::Keyboard,
-        &["G PRO"],
-        (902., 342.),
-        Picture::Svg(include_str!("../art/pro-tkl.svg")),
+        &["G815"],
+        (1174., 364.),
+        Picture::Keyboard {
+            shell: include_str!("../art/g815-g915.svg"),
+            bank: KeyBank {
+                x: 0.01789,
+                y: 0.2967,
+                width: 0.03663,
+                height: 0.11538,
+                step: 0.13187,
+                labels: &["G1", "G2", "G3", "G4", "G5"],
+                zone_end: 0.1,
+            },
+        },
+    )
+    .catalogue()
+    .keys(Keys {
+        x: 0.06814,
+        y: 0.16484,
+        width: 0.91993,
+        columns: 22.5,
+    })
+    .layout(KeyLayout::Full),
+    Artwork::new(
+        DeviceKind::Keyboard,
+        &["G915", "G915 X", "G915 X LIGHTSPEED"],
+        (1174., 364.),
+        Picture::Keyboard {
+            shell: include_str!("../art/g915.svg"),
+            bank: KeyBank {
+                x: 0.01789,
+                y: 0.2967,
+                width: 0.03663,
+                height: 0.11538,
+                step: 0.13187,
+                labels: &["G1", "G2", "G3", "G4", "G5"],
+                zone_end: 0.1,
+            },
+        },
+    )
+    .catalogue()
+    .keys(Keys {
+        x: 0.06814,
+        y: 0.16484,
+        width: 0.91993,
+        columns: 22.5,
+    })
+    .layout(KeyLayout::Full),
+    Artwork::new(
+        DeviceKind::Keyboard,
+        &["G915 TKL", "G915 X LIGHTSPEED TKL"],
+        (902., 361.),
+        Picture::Svg(include_str!("../art/g915-tkl.svg")),
     )
     .catalogue()
     .keys(Keys {
         x: 0.01441,
-        y: 0.09942,
+        y: 0.16066,
         width: 0.97118,
         columns: 18.25,
     })
     .layout(KeyLayout::Tenkeyless),
     Artwork::new(
         DeviceKind::Keyboard,
-        &["G915"],
-        (1164., 365.),
-        Picture::Keyboard {
-            shell: include_str!("../art/g915.svg"),
-            bank: KeyBank {
-                x: 0.01375,
-                y: 0.29863,
-                width: 0.0378,
-                height: 0.11781,
-                step: 0.13151,
-                labels: &["G1", "G2", "G3", "G4", "G5"],
-                zone_end: 0.1,
-            },
-        },
+        &["G PRO"],
+        (904., 356.),
+        Picture::Svg(include_str!("../art/pro-tkl.svg")),
     )
     .catalogue()
     .keys(Keys {
-        x: 0.06443,
-        y: 0.16712,
-        width: 0.92784,
-        columns: 22.5,
+        x: 0.01549,
+        y: 0.13483,
+        width: 0.96903,
+        columns: 18.25,
     })
-    .layout(KeyLayout::Full),
-    Artwork::new(
-        DeviceKind::Keyboard,
-        &["G815"],
-        (1164., 365.),
-        Picture::Keyboard {
-            shell: include_str!("../art/g815-g915.svg"),
-            bank: KeyBank {
-                x: 0.01375,
-                y: 0.29863,
-                width: 0.0378,
-                height: 0.11781,
-                step: 0.13151,
-                labels: &["G1", "G2", "G3", "G4", "G5"],
-                zone_end: 0.1,
-            },
-        },
-    )
-    .catalogue()
-    .keys(Keys {
-        x: 0.06443,
-        y: 0.16712,
-        width: 0.92784,
-        columns: 22.5,
-    })
-    .layout(KeyLayout::Full),
-    ngine_ui::artwork::audio::AUDIO_ANGLED_PAIR.for_models(&["G560"]),
-    ngine_ui::artwork::audio::AUDIO_COMPACT_OVAL.for_models(&["G325 LIGHTSPEED"]),
-    ngine_ui::artwork::audio::AUDIO_GIMBAL_DISC.for_models(&["G PRO"]),
-    ngine_ui::artwork::audio::AUDIO_HINGED_SQUARE
-        .for_models(&["G35", "G430", "G431", "G432", "G433", "G533", "G930"]),
-    ngine_ui::artwork::audio::AUDIO_NECK_LOOP.for_models(&["G330"]),
-    ngine_ui::artwork::audio::AUDIO_PISTON_SQUARE.for_models(&["ASTRO A50 Gen 5"]),
-    ngine_ui::artwork::audio::AUDIO_STRAP_SQUARE.for_models(&[
+    .layout(KeyLayout::Tenkeyless),
+    ngine_ui::artwork::keys::KEY_COUCH_PAD.for_models(&["K400"]),
+    ngine_ui::artwork::keys::KEY_COUCH_PAD_PLUS.for_models(&["K400 Plus"]),
+    ngine_ui::artwork::keys::KEY_FULL_BANK_ARC.for_models(&["G910 Orion Spark"]),
+    ngine_ui::artwork::keys::KEY_FULL_BANK_LINE.for_models(&["G910 Orion Spectrum"]),
+    ngine_ui::artwork::keys::KEY_FULL_BANK_WAVE.for_models(&["G710+"]),
+    ngine_ui::artwork::keys::KEY_FULL_CURVE_BANK.for_models(&["G105"]),
+    ngine_ui::artwork::keys::KEY_FULL_CURVE_PAIR.for_models(&["G110"]),
+    ngine_ui::artwork::keys::KEY_FULL_CURVE_WIDE.for_models(&["G11"]),
+    ngine_ui::artwork::keys::KEY_FULL_LCD_BANK.for_models(&["G15 v2"]),
+    ngine_ui::artwork::keys::KEY_FULL_LCD_COLOUR.for_models(&["G19"]),
+    ngine_ui::artwork::keys::KEY_FULL_LCD_FLUSH.for_models(&["G510"]),
+    ngine_ui::artwork::keys::KEY_FULL_LCD_WIDE.for_models(&["G15"]),
+    ngine_ui::artwork::keys::KEY_FULL_MEDIA_ROUND.for_models(&["G610", "G810"]),
+    ngine_ui::artwork::keys::KEY_FULL_PALM.for_models(&["G213 Prodigy"]),
+    ngine_ui::artwork::keys::KEY_FULL_PLATE.for_models(&["G413", "G512 SE", "G512/G513"]),
+    ngine_ui::artwork::keys::KEY_FULL_SLIM.for_models(&["MX Keys"]),
+    ngine_ui::artwork::keys::KEY_MINI_WIDE.for_models(&["PRO X 60"]),
+    ngine_ui::artwork::keys::KEY_PAD_GAMEBOARD.for_models(&["G13"]),
+    ngine_ui::artwork::keys::KEY_SCREEN96_TOUCH.for_models(&["G316", "G316 X"]),
+    ngine_ui::artwork::keys::KEY_TENKEYLESS_MEDIA_SOFT.for_models(&["G713", "G715"]),
+    ngine_ui::artwork::keys::KEY_TENKEYLESS_NOTCH.for_models(&["G410"]),
+    ngine_ui::artwork::keys::KEY_TENKEYLESS_SLIM_RAIL.for_models(&[
+        "G515 LIGHTSPEED TKL",
+        "G515 Rapid TKL",
+        "G515 TKL",
+        "G517 LIGHTSPEED TKL",
+    ]),
+    ngine_ui::artwork::keys::KEY_TENKEYLESS_SLIM_ROLL.for_models(&["PRO X TKL", "PRO X TKL Rapid"]),
+    ngine_ui::artwork::audio::AUDIO_CURVED_WING.for_models(&["G533"]),
+    ngine_ui::artwork::audio::AUDIO_FABRIC_OVAL.for_models(&["G325 LIGHTSPEED"]),
+    ngine_ui::artwork::audio::AUDIO_FABRIC_OVAL_BOOM.for_models(&["G433"]),
+    ngine_ui::artwork::audio::AUDIO_STRAP_BOW.for_models(&[
         "ASTRO A20 X LIGHTSPEED",
         "ASTRO A20 X USB",
         "G522 LIGHTSPEED",
-        "G535",
-        "G733",
     ]),
+    ngine_ui::artwork::audio::AUDIO_TRIPLE_PAD.for_models(&["G35", "G930"]),
+    Artwork::new(
+        DeviceKind::Mouse,
+        &[],
+        (640., 640.),
+        Picture::Svg(include_str!("../art/g500.svg")),
+    )
+    .catalogue()
+    .buttons(&[
+        (MouseButton::WheelUp, Place::right(0.53509, 0.17896)),
+        (MouseButton::Middle, Place::right(0.53509, 0.23052)),
+        (MouseButton::WheelDown, Place::right(0.53509, 0.28208)),
+        (MouseButton::Dpi, Place::right(0.53509, 0.37842)),
+        (MouseButton::Forward, Place::left(0.29444, 0.39597)),
+        (MouseButton::Back, Place::left(0.31199, 0.51128)),
+        (MouseButton::TiltLeft, Place::right(0.50541, 0.23052)),
+        (MouseButton::TiltRight, Place::right(0.56478, 0.23052)),
+        (MouseButton::Left, Place::left(0.40664, 0.23052)),
+        (MouseButton::Right, Place::right(0.65881, 0.23052)),
+    ])
+    .zones(&[
+        (LightZone::Wheel, Place::right(0.53509, 0.23052)),
+        (LightZone::Logo, Place::right(0.51755, 0.76446)),
+    ])
+    // Studio has no confirmed LED positions for these models.
+    .for_models(&["G5", "G500", "G500s", "M500s"]),
+    ngine_ui::artwork::audio::AUDIO_ANGLED_PAIR.for_models(&["G560"]),
+    ngine_ui::artwork::audio::AUDIO_HINGED_SQUARE.for_models(&["G430", "G431", "G432"]),
+    ngine_ui::artwork::audio::AUDIO_NECK_LOOP.for_models(&["G330"]),
+    ngine_ui::artwork::audio::AUDIO_PISTON_SQUARE.for_models(&["ASTRO A50 Gen 5"]),
+    ngine_ui::artwork::audio::AUDIO_STRAP_FLIP.for_models(&["G535"]),
+    ngine_ui::artwork::audio::AUDIO_STRAP_SQUARE.for_models(&["G733"]),
     ngine_ui::artwork::audio::AUDIO_STUDIO_BADGE.for_models(&[
+        "G PRO",
         "G PRO X",
         "G PRO X 2",
         "G PRO X 2 LIGHTSPEED",
@@ -521,46 +578,8 @@ pub const ALL: &[Artwork] = &[
     ngine_ui::artwork::desk::WHEEL_DIAL.for_models(&["Driving Force GT"]),
     ngine_ui::artwork::desk::WHEEL_PAIR.for_models(&["G25"]),
     ngine_ui::artwork::desk::WHEEL_SIX.for_models(&["G27"]),
-    ngine_ui::artwork::keys::KEY_COMPACT75_PAD_RAIL_WIDE.for_models(&["K400", "K400 Plus"]),
-    ngine_ui::artwork::keys::KEY_FULL_BANK_MEDIA_PRO.for_models(&[
-        "G11",
-        "G710+",
-        "G910 Orion Spark",
-        "G910 Orion Spectrum",
-    ]),
-    ngine_ui::artwork::keys::KEY_FULL_DISPLAY_MEDIA_BANK
-        .for_models(&["G15", "G15 v2", "G19", "G510"]),
-    ngine_ui::artwork::keys::KEY_FULL_LOW_FLAT.for_models(&["MX Keys"]),
-    ngine_ui::artwork::keys::KEY_FULL_MEDIA_FLAT.for_models(&["G213 Prodigy", "G610", "G810"]),
-    ngine_ui::artwork::keys::KEY_FULL_MEDIA_GLINE_BANK_LOW_RADIO
-        .for_models(&["G915 X", "G915 X LIGHTSPEED"]),
-    ngine_ui::artwork::keys::KEY_FULL_WIDE.for_models(&[
-        "G316",
-        "G316 X",
-        "G413",
-        "G512 SE",
-        "G512/G513",
-    ]),
-    ngine_ui::artwork::keys::KEY_FULL_WIDE_MEDIA_BANK.for_models(&["G105", "G110"]),
-    ngine_ui::artwork::keys::KEY_HAND.for_models(&["G13"]),
-    ngine_ui::artwork::keys::KEY_MINI_WIDE.for_models(&["PRO X 60"]),
-    ngine_ui::artwork::keys::KEY_TENKEYLESS_FLAT_LOW.for_models(&[
-        "G515 LIGHTSPEED TKL",
-        "G515 Rapid TKL",
-        "G515 TKL",
-        "G517 LIGHTSPEED TKL",
-    ]),
-    ngine_ui::artwork::keys::KEY_TENKEYLESS_MEDIA_FLAT.for_models(&[
-        "G713",
-        "G715",
-        "PRO X TKL",
-        "PRO X TKL Rapid",
-    ]),
-    ngine_ui::artwork::keys::KEY_TENKEYLESS_MEDIA_GLINE_LOW_RADIO
-        .for_models(&["G915 TKL", "G915 X LIGHTSPEED TKL"]),
-    ngine_ui::artwork::keys::KEY_TENKEYLESS_RAIL.for_models(&["G410"]),
     ngine_ui::artwork::mice::DIAMOND_BACK.for_models(&["G303 Shroud Edition"]),
-    ngine_ui::artwork::mice::OVAL_GRIP.for_models(&["M500s"]),
+    ngine_ui::artwork::mice::NOTCH_VEE.for_models(&["G304 X LIGHTSPEED", "G305 X SUPERLIGHT"]),
     ngine_ui::artwork::mice::RIGHT_SPLIT.for_models(&["PRO X 2 DEX"]),
     ngine_ui::artwork::mice::ROUND_BACK.for_models(&[
         "PRO 2 LIGHTSPEED",
@@ -570,8 +589,29 @@ pub const ALL: &[Artwork] = &[
         "PRO X SUPERLIGHT 2c",
     ]),
     ngine_ui::artwork::mice::ROUND_SWITCH.for_models(&["G100s", "G3"]),
-    ngine_ui::artwork::mice::SIDE_BANK.for_models(&["G700", "G700s"]),
-    ngine_ui::artwork::mice::SMALL_OVAL.for_models(&["G304 X LIGHTSPEED", "G305 X SUPERLIGHT"]),
-    ngine_ui::artwork::mice::WAVE_GRIP
-        .for_models(&["G400", "G400s", "G5", "G500", "G500s", "MX518"]),
+    ngine_ui::artwork::mice::SIDE_BANK.for_models(&["G700"]),
+    Artwork::new(
+        DeviceKind::Mouse,
+        &[],
+        (640., 640.),
+        Picture::Svg(include_str!("../art/g700s.svg")),
+    )
+    .buttons(&[
+        (MouseButton::WheelUp, Place::right(0.51423, 0.17805)),
+        (MouseButton::Middle, Place::right(0.51423, 0.22962)),
+        (MouseButton::WheelDown, Place::right(0.51423, 0.28118)),
+        (MouseButton::Dpi, Place::right(0.51423, 0.38615)),
+        (MouseButton::TiltLeft, Place::left(0.48454, 0.22962)),
+        (MouseButton::TiltRight, Place::right(0.54392, 0.22962)),
+        (MouseButton::Forward, Place::left(0.25571, 0.44545)),
+        (MouseButton::Back, Place::left(0.29128, 0.57115)),
+        (MouseButton::Left, Place::left(0.37755, 0.22962)),
+        (MouseButton::Right, Place::right(0.63267, 0.22962)),
+    ])
+    .zones(&[
+        (LightZone::Wheel, Place::right(0.51423, 0.22962)),
+        (LightZone::Logo, Place::right(0.5375, 0.789)),
+    ])
+    .for_models(&["G700s"]),
+    ngine_ui::artwork::mice::WAVE_GRIP.for_models(&["G400", "G400s", "MX518"]),
 ];

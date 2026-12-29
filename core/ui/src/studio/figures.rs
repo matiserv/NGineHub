@@ -120,18 +120,23 @@ impl Models {
         let place = layout.get(slot);
         let artwork = self.get(layout, slot).and_then(|model| model.artwork);
         if slot.element == Part::Keyboard {
-            if let Some((artwork, keys)) = artwork.and_then(|a| Some((a, a.key_block()?))) {
-                return keyboard_area(place, artwork, keys);
+            if let Some(artwork) = artwork {
+                if let Some(keys) = artwork.key_block() {
+                    return keyboard_area(place, artwork, keys);
+                }
+                // Keypads and split boards with a passive drawing have no
+                // rectangular key grid. Fit their silhouette like other devices.
+            } else {
+                if self.is_compact(layout, slot) {
+                    let width = place.width * device_art::TENKEYLESS;
+                    return Placement {
+                        x: place.x - (place.width - width) / 2.,
+                        width,
+                        ..place
+                    };
+                }
+                return place;
             }
-            if self.is_compact(layout, slot) {
-                let width = place.width * device_art::TENKEYLESS;
-                return Placement {
-                    x: place.x - (place.width - width) / 2.,
-                    width,
-                    ..place
-                };
-            }
-            return place;
         }
         let shape = match artwork {
             Some(artwork) => artwork.size(),
@@ -575,6 +580,17 @@ mod tests {
         assert!(FAMILY.zone(LightZone::Logo).is_some());
         assert_eq!(FAMILY.zone_places().count(), 0);
         assert_eq!(FAMILY.zones(ZONES).zone_places().count(), 1);
+    }
+
+    #[test]
+    fn passive_keypads_keep_their_own_aspect_ratio_in_the_keyboard_slot() {
+        static PAD: Artwork = artwork::keys::KEY_PAD_GAMEBOARD;
+        let layout = Layout::default();
+        let place = layout.get(Part::Keyboard);
+        let area = models(Part::Keyboard, None, Some(&PAD)).area(&layout, Part::Keyboard.into());
+        assert_eq!((area.x, area.y), (place.x, place.y));
+        assert!(area.width <= place.width && area.height <= place.height + 0.001);
+        assert!((area.width / area.height - PAD.size().0 / PAD.size().1).abs() < 0.001);
     }
 
     #[test]

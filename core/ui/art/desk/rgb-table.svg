@@ -7,23 +7,29 @@
 <linearGradient id="felt" x2="65%" y2="95%"><stop offset="0%" stop-color="#38393c"/><stop offset="48%" stop-color="#303034"/><stop offset="100%" stop-color="#1b1b1e"/></linearGradient>
 <linearGradient id="glass" x2="65%" y2="95%"><stop offset="0%" stop-color="#46484d"/><stop offset="19%" stop-color="#26272b"/><stop offset="36%" stop-color="#222328"/><stop offset="37%" stop-color="#17181c"/><stop offset="97%" stop-color="#090a0d"/><stop offset="100%" stop-color="#0f1012"/></linearGradient>
 <linearGradient id="steel" x2="100%" y2="0%"><stop offset="0%" stop-color="#909195"/><stop offset="25%" stop-color="#c8c8cd"/><stop offset="48%" stop-color="#67696e"/><stop offset="85%" stop-color="#47484d"/><stop offset="100%" stop-color="#8b8b91"/></linearGradient></defs>
-<path d="M108 461h130l37 28H73Z" fill="url(#cap)" stroke="#0a0a0b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<rect x="75" y="490" width="199" height="16" rx="5" fill="url(#grip)" stroke="#090a0b" stroke-width="2"/>
-<rect x="146" y="133" width="67" height="341" rx="3" fill="url(#tire)" stroke="#090a0b" stroke-width="2"/>
-<rect x="152" y="142" width="56" height="191" rx="4" fill="url(#base)" stroke="#090a0b" stroke-width="2"/>
-<rect x="152" y="319" width="56" height="9" rx="1" fill="url(#grip)" stroke="#090a0b" stroke-width="2"/>
-<path d="M512 461h130l37 28H477Z" fill="url(#cap)" stroke="#0a0a0b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<rect x="479" y="490" width="199" height="16" rx="5" fill="url(#grip)" stroke="#090a0b" stroke-width="2"/>
-<rect x="550" y="133" width="67" height="341" rx="3" fill="url(#tire)" stroke="#090a0b" stroke-width="2"/>
-<rect x="556" y="142" width="56" height="191" rx="4" fill="url(#base)" stroke="#090a0b" stroke-width="2"/>
-<rect x="556" y="319" width="56" height="9" rx="1" fill="url(#grip)" stroke="#090a0b" stroke-width="2"/>
+<g transform="translate(134 0)">
+<path d="M5 413H49L-7 498H-51Z" fill="url(#base)" stroke="#101114" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M-51 498H-7L49 413V425L-7 511H-51Z" fill="url(#tire)" stroke="#101114" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="0" y="137" width="37" height="304" rx="3" fill="url(#tire)" stroke="#0c0d0e" stroke-width="2"/>
+<rect x="-3" y="137" width="43" height="173" rx="3" fill="url(#base)" stroke="#0c0d0e" stroke-width="2"/>
+<path d="M0 303H36" fill="none" stroke="#656669" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M4 312V431" fill="none" stroke="#3d3e42" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+</g>
+<g transform="translate(656 0) scale(-1 1)">
+<path d="M5 413H49L-7 498H-51Z" fill="url(#base)" stroke="#101114" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M-51 498H-7L49 413V425L-7 511H-51Z" fill="url(#tire)" stroke="#101114" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="0" y="137" width="37" height="304" rx="3" fill="url(#tire)" stroke="#0c0d0e" stroke-width="2"/>
+<rect x="-3" y="137" width="43" height="173" rx="3" fill="url(#base)" stroke="#0c0d0e" stroke-width="2"/>
+<path d="M0 303H36" fill="none" stroke="#656669" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M4 312V431" fill="none" stroke="#3d3e42" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+</g>
 <rect x="16" y="133" width="758" height="44" rx="12" fill="url(#tire)" stroke="#090a0b" stroke-width="2"/>
 <rect x="16" y="133" width="758" height="37" rx="8" fill="url(#steel)" stroke="#090a0b" stroke-width="2"/>
 <rect x="16" y="128" width="758" height="36" rx="7" fill="url(#grip)" stroke="#090a0b" stroke-width="2"/>
 <path d="M46 25h698q7 0 9 6l21 112q1 8 -9 8h-740q-11 0 -9 -9l21 -111q2 -6 9 -6Z" fill="url(#base)" stroke="#121213" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
 <path d="M24 149h742" fill="none" stroke="#76777a" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
 <rect x="265" y="41" width="265" height="14" rx="5" fill="url(#grip)" stroke="#090a0b" stroke-width="2"/>
-<path d="M291 83H496L530 136H257Z" fill="url(#felt)" stroke="#0a0a0b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M175 58H601L633 142H147Z" fill="url(#felt)" stroke="#101114" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
 <rect x="619" y="175" width="104" height="28" rx="5" fill="url(#grip)" stroke="#090a0b" stroke-width="2"/>
 <rect x="627" y="179" width="35" height="18" rx="5" fill="url(#glass)" stroke="#090a0b" stroke-width="2"/>
 <circle cx="677" cy="188" r="5" fill="url(#base)" stroke="#090a0b" stroke-width="2"/>
