@@ -83,13 +83,17 @@ pub(crate) fn sync_error(support: RgbSupport, error: Status) {
         RgbSupport::Controller(hardware) => format!("{:?} controller", hardware.family),
         RgbSupport::Engine(_) => "engine".into(),
         RgbSupport::Embedded => "embedded driver".into(),
-        RgbSupport::Direct(_) => "device".into(),
+        RgbSupport::Direct(_) | RgbSupport::Yielding(..) => "device".into(),
     };
     match error {
         Status::Missing => trace::error("rgb", format_args!("{what}: nothing to light")),
         Status::Failed => trace::error("rgb", format_args!("{what}: failed")),
         // Błąd pakietu zgłosiła już sesja OpenRGB.
-        Status::Starting | Status::Active | Status::Paused | Status::Package => {}
+        Status::Starting
+        | Status::Active
+        | Status::Paused
+        | Status::Yielding(_)
+        | Status::Package => {}
     }
 }
 
@@ -99,6 +103,7 @@ fn status_name(status: Option<Status>) -> &'static str {
         Some(Status::Starting) => "starting",
         Some(Status::Active) => "active",
         Some(Status::Paused) => "paused by another lighting owner or recording",
+        Some(Status::Yielding(_)) => "paused while the vendor app is running",
         Some(Status::Missing) => "nothing to light",
         Some(Status::Package) => "no openrgb package",
         Some(Status::Failed) => "failed",

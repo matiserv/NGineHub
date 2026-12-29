@@ -282,6 +282,7 @@ impl Entry {
                         white_only: *white_only,
                         light_levels: *light_levels,
                         key_delay: *key_delay,
+                        ..sonix::Model::KEYBOARD
                     };
                     ("keyboard", Link::Sonix(Box::leak(Box::new(model))))
                 }

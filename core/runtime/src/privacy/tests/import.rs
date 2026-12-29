@@ -261,12 +261,13 @@ type Private = (
 const TYPED: &[u8] = b"hunter2secret1";
 
 #[rustfmt::skip]
-const PRIVATE: [Private; 7] = [
+const PRIVATE: [Private; 8] = [
     ("VIA macro", (0x3434, 0x0110), (0xff60, 0x61), b"\x0f\0\0\x0ehunter2secret1", TYPED),
     ("VIA keymap", (0x3434, 0x0110), (0xff60, 0x61), &[0x13, 0, 0, 14, 0, 0x15, 0, 0x16, 0, 0x17, 0, 0x18], &[0x15, 0, 0x16, 0, 0x17]),
     ("Bragi file", (0x1b1c, 0x1bab), (0xff42, 1), b"\x08\x09\0\0hunter2secret1", TYPED),
     ("NXP name", (0x1b1c, 0x1b13), (0xffc2, 4), b"\x07\x16\x01A\0n\0n\0a\0", b"A\0n\0n\0a"),
     ("SONiX keys", (0x0c45, 0x8006), (0xff68, 0x61), b"\xaa\x22\x0e\0\0\0\0\0hunter2secret1", TYPED),
+    ("SONiX macro", (0x0c45, 0x8006), (0xff68, 0x61), b"\xaa\x25\x0e\x90\x01\0\x01\0hunter2secret1", TYPED),
     ("ASUS binding", (0x0b05, 0x1910), (0xff01, 1), &[0x51, 0x21, 0, 0, 1, 1, 4, 5, 6, 7], &[4, 5, 6, 7]),
     ("Compx macro", (0x3554, 0xf58a), (0xff02, 2), &[8, 7, 0, 1, 0x20, 10, 0x68, 0x75, 0x6e, 0x74, 0x65, 0x72, 0x32, 0x73, 0x65, 0x63, 0x18], b"hunter2sec"),
 ];

@@ -1,6 +1,7 @@
 //! KD68B, KD83A, KD87A i KD104A na elektronice Witmod (0416:C345).
 //! Ten sam numer USB mają klawiatury Red Square, więc najpierw pytamy o model.
 
+mod keys;
 mod layout;
 mod live;
 mod session;
@@ -24,8 +25,9 @@ const REPORT_SIZE: usize = 64;
 const DATA: usize = 6;
 const WRITE_DELAY: Duration = Duration::from_millis(10);
 const REPLY_TIME: Duration = Duration::from_millis(500);
-/// Tyle obcych raportów pomijamy, czekając na odpowiedź.
-const REPLY_ATTEMPTS: usize = 8;
+/// Tyle obcych raportów pomijamy, czekając na odpowiedź. Przerwany odczyt mapy
+/// klawiszy może zostawić ich w kolejce kilkanaście.
+const REPLY_ATTEMPTS: usize = 32;
 
 const MODEL_TEXT: u8 = 0x0d;
 const EFFECT: u8 = 0x07;
@@ -49,9 +51,19 @@ pub struct Witmod(pub String);
 type Lighting = [u8; EFFECT_SIZE];
 
 fn send(port: &mut dyn Port, command: u8, index: u8, data: &[u8]) -> Result<(), Error> {
+    send_page(port, command, index, 0, data)
+}
+
+/// Większe tabele zajmują kilka raportów z kolejnymi numerami.
+fn send_page(
+    port: &mut dyn Port,
+    command: u8,
+    index: u8,
+    number: u8,
+    data: &[u8],
+) -> Result<(), Error> {
     let mut report = vec![0; REPORT_SIZE];
-    report[..3].copy_from_slice(&[REPORT, command, index]);
-    report[5] = data.len() as u8;
+    report[..DATA].copy_from_slice(&[REPORT, command, index, 0, number, data.len() as u8]);
     report[DATA..DATA + data.len()].copy_from_slice(data);
     port.send_output(&report)?;
     port.pause(WRITE_DELAY);
@@ -59,14 +71,47 @@ fn send(port: &mut dyn Port, command: u8, index: u8, data: &[u8]) -> Result<(), 
 }
 
 fn ask(port: &mut dyn Port, command: u8, index: u8) -> Result<Vec<u8>, Error> {
+    Ok(ask_report(port, command, index)?[DATA..].to_vec())
+}
+
+fn ask_report(port: &mut dyn Port, command: u8, index: u8) -> Result<Vec<u8>, Error> {
     send(port, command, index, &[])?;
+    next_report(port, command, index)
+}
+
+fn next_report(port: &mut dyn Port, command: u8, index: u8) -> Result<Vec<u8>, Error> {
     for _ in 0..REPLY_ATTEMPTS {
         let Some(reply) = port.input(REPLY_TIME)? else {
             return Err(Error::Unavailable);
         };
         if reply.len() == REPORT_SIZE && reply[..3] == [REPORT, command, index] {
-            return Ok(reply[DATA..].to_vec());
+            return Ok(reply);
         }
+    }
+    Err(Error::UnexpectedReply)
+}
+
+/// Zbiera odpowiedź podzieloną na raporty. `part` dostaje numer raportu i jego
+/// długość, a oddaje liczbę bajtów do wzięcia i to, czy raport jest ostatni.
+fn ask_pages(
+    port: &mut dyn Port,
+    command: u8,
+    index: u8,
+    part: impl Fn(u8, usize) -> (usize, bool),
+) -> Result<Vec<u8>, Error> {
+    const MOST_PAGES: u8 = 12;
+    let mut data = Vec::new();
+    let mut page = ask_report(port, command, index)?;
+    for number in 0..MOST_PAGES {
+        let (length, last) = part(number, page[5].into());
+        if page[4] != number || length > REPORT_SIZE - DATA {
+            return Err(Error::UnexpectedReply);
+        }
+        data.extend(&page[DATA..DATA + length]);
+        if last {
+            return Ok(data);
+        }
+        page = next_report(port, command, index)?;
     }
     Err(Error::UnexpectedReply)
 }
@@ -186,7 +231,7 @@ impl Family for Witmod {
         settings.own_name = Some(board.model.name());
         settings.identity = board.identity();
         session::observe(&self.0, &board, &lighting);
-        Ok(settings)
+        Ok(keys::describe(port, board.model, settings))
     }
 
     fn write(&self, port: &mut dyn Port, before: &Settings, after: &Settings) -> Result<(), Error> {
@@ -194,6 +239,25 @@ impl Family for Witmod {
         if before.identity != board.identity() || after.identity != before.identity {
             return Err(Error::OtherModel);
         }
+        // Najpierw sprawdzenie, a dopiero potem pierwszy zapis.
+        let edits = keys::macro_edits(port, before, after)?;
+        self.write_lighting(port, &board, before, after)?;
+        keys::save(port, board.model, before, after, &edits)
+    }
+
+    fn reshape_from(&self, stored: &Settings, changed: Setting, draft: Settings) -> Settings {
+        keys::reshape(stored, changed, draft)
+    }
+}
+
+impl Witmod {
+    fn write_lighting(
+        &self,
+        port: &mut dyn Port,
+        board: &Board,
+        before: &Settings,
+        after: &Settings,
+    ) -> Result<(), Error> {
         let old = read_lighting(port)?;
         if before.number(Setting::Effect) != Some(old[field::EFFECT].into()) {
             return Err(Error::ChangedMeanwhile);
@@ -225,7 +289,7 @@ impl Family for Witmod {
         send(port, EFFECT, WRITE, &lighting)?;
         // Po zmianie efektu spod klawiszy lub w panelu zatrzymujemy poprzedni
         // strumień. Włączenie efektu 10 odbywa się tylko na żądanie użytkownika.
-        session::observe(&self.0, &board, &lighting);
+        session::observe(&self.0, board, &lighting);
         if lighting[field::EFFECT] == PER_KEY
             && (old[field::EFFECT] != PER_KEY || lighting[3..6] != old[3..6])
         {
@@ -280,6 +344,11 @@ mod tests {
         writes: usize,
         packets: Vec<Vec<u8>>,
         fail_at: Option<usize>,
+        layers: [Vec<u8>; 2],
+        snap: (Vec<u8>, u8),
+        key_writes: Vec<(u8, u8)>,
+        macros: Vec<Vec<u8>>,
+        lighting_only: bool,
     }
 
     impl FakeKeyboard {
@@ -291,6 +360,22 @@ mod tests {
                 writes: 0,
                 packets: Vec::new(),
                 fail_at: None,
+                layers: [vec![0; layout::CELLS * 4], vec![0; layout::CELLS * 4]],
+                snap: (vec![0; 80], 0),
+                key_writes: Vec::new(),
+                macros: vec![vec![0; 256]; 10],
+                lighting_only: false,
+            }
+        }
+
+        /// Odsyła tabelę w raportach tej wielkości, z krótszym na końcu.
+        fn reply_in_pages(&mut self, report: &[u8], table: &[u8], size: usize) {
+            for (number, page) in table.chunks(size).enumerate() {
+                let mut reply = vec![0; REPORT_SIZE];
+                reply[..4].copy_from_slice(&report[..4]);
+                reply[4..DATA].copy_from_slice(&[number as u8, page.len() as u8]);
+                reply[DATA..DATA + page.len()].copy_from_slice(page);
+                self.replies.push_back(reply);
             }
         }
     }
@@ -298,6 +383,52 @@ mod tests {
     impl Port for FakeKeyboard {
         fn send_output(&mut self, report: &[u8]) -> Result<(), Error> {
             assert_eq!(report.len(), REPORT_SIZE);
+            let page = &report[DATA..DATA + usize::from(report[5])];
+            let at = usize::from(report[4]);
+            match (report[1], report[2]) {
+                (0x18 | 0x19 | 0x24, _) if self.lighting_only => return Ok(()),
+                (0x18, index @ (0x80 | 0x82)) => {
+                    let table = self.layers[usize::from(index == 0x82)].clone();
+                    self.reply_in_pages(report, &table, 56);
+                    return Ok(());
+                }
+                (0x18, index @ (0 | 2)) => {
+                    self.key_writes.push((report[1], index));
+                    let table = &mut self.layers[usize::from(index == 2)];
+                    table[at * 56..at * 56 + page.len()].copy_from_slice(page);
+                    return Ok(());
+                }
+                (0x19, index @ 0x80..0x8a) => {
+                    let table = self.macros[usize::from(index - 0x80)].clone();
+                    self.reply_in_pages(report, &table, 58);
+                    return Ok(());
+                }
+                (0x19, index @ 0..10) => {
+                    self.key_writes.push((report[1], index));
+                    let table = &mut self.macros[usize::from(index)];
+                    table[at * 58..at * 58 + page.len()].copy_from_slice(page);
+                    return Ok(());
+                }
+                (0x24, 1) => {
+                    let pairs = self.snap.0.clone();
+                    self.reply_in_pages(report, &pairs, 40);
+                    return Ok(());
+                }
+                (0x24, 2) => {
+                    let on = [self.snap.1];
+                    self.reply_in_pages(report, &on, 40);
+                    return Ok(());
+                }
+                (0x24, 0) => {
+                    self.snap.0[at * 40..at * 40 + 40].copy_from_slice(page);
+                    return Ok(());
+                }
+                (0x24, 3) => {
+                    self.snap.1 = page[0];
+                    return Ok(());
+                }
+                _ => {}
+            }
             let mut reply = report.to_vec();
             match (report[1], report[2]) {
                 (MODEL_TEXT, 0) => {
@@ -352,6 +483,113 @@ mod tests {
         assert!(port.packets.is_empty());
         let saved = board.read(&mut port).unwrap();
         saved.confirm(&before, &after).unwrap();
+    }
+
+    fn save(port: &mut FakeKeyboard, setting: Setting, value: Value) -> Result<Settings, Error> {
+        let board = Witmod("keys".into());
+        let before = board.read(port)?;
+        let mut after = before.clone();
+        assert!(after.set(setting, value));
+        let after = board.reshape_from(&before, setting, after);
+        board.write(port, &before, &after)?;
+        board.read(port)?.confirm(&before, &after)
+    }
+
+    #[test]
+    fn one_key_changes_only_its_layer_and_leaves_macros_alone() {
+        let mut port = FakeKeyboard::new("GK8110DPRGBEU");
+        const MACRO: [u8; 4] = [0x10, 0, 3, 0];
+        port.layers[0][68 * 4..68 * 4 + 4].copy_from_slice(&MACRO);
+        port.layers[1][121 * 4..121 * 4 + 4].copy_from_slice(&[0, 0xfa, 0, 0]);
+        let mut expected = port.layers.clone();
+        expected[0][66 * 4..66 * 4 + 4].copy_from_slice(&[0, 0xe0, 0, 0]);
+        let control = Value::Number(u32::from_be_bytes([0, 0xe0, 0, 0]));
+        save(&mut port, Setting::Key(0x39), control).unwrap();
+        assert_eq!(port.layers, expected);
+        assert_eq!(port.key_writes, [(0x18, 0); 10]);
+        assert_eq!((port.writes, port.packets.len()), (0, 0));
+
+        port.key_writes.clear();
+        let louder = Value::Number(u32::from_be_bytes([7, 0x10, 0, 0]));
+        save(&mut port, Setting::FnKey(0x3a), louder).unwrap();
+        assert_eq!(port.key_writes, [(0x18, 2); 10]);
+        assert_eq!(port.layers[1][2 * 4..3 * 4], [7, 0x10, 0, 0]);
+    }
+
+    #[test]
+    fn a_macro_changes_alone_and_a_mouse_macro_stays_hidden() {
+        use ngine_core::device::{MacroPart, Step};
+        let own = |number, part| Setting::Macro(number, part);
+        let step = |number| MacroPart::Step(number, Step::Event);
+        let mut port = FakeKeyboard::new("GK8110DPRGBEU");
+        // Kliknięcie myszą, którego strona nie umie pokazać.
+        port.macros[0][..12].copy_from_slice(&[0, 0, 0, 4, 0, 0, 0, 0, 1, 0x11, 0, 5]);
+        let mouse = port.macros[0].clone();
+        port.macros[3][..16].copy_from_slice(&[3, 1, 0, 8, 1, 0, 0, 0, 4, 0x10, 1, 2, 4, 0, 0, 1]);
+        let before = Witmod("macros".into()).read(&mut port).unwrap();
+        assert_eq!(before.number(own(1, step(1))), None);
+        assert_eq!(before.number(own(4, step(1))), Some(0x104));
+        let fourth = u32::from_be_bytes([0x10, 0, 3, 0]);
+        save(&mut port, Setting::Key(0x39), Value::Number(fourth)).unwrap();
+        port.key_writes.clear();
+
+        // Pauzy, których suwak nie umie oddać, i 256 powtórzeń zostają.
+        save(&mut port, own(4, step(3)), Value::Number(0x105)).unwrap();
+        assert_eq!(port.key_writes, [(0x19, 3); 5]);
+        let expected = [
+            3, 1, 0, 16, 1, 0, 0, 0, 4, 0x10, 1, 2, 4, 0, 0, 1, 5, 0x10, 0, 50, 5, 0, 0, 50, 0,
+        ];
+        assert_eq!(port.macros[3][..25], expected);
+        assert_eq!(port.macros[0], mouse);
+
+        save(&mut port, own(4, MacroPart::Repeat), Value::Number(3)).unwrap();
+        assert_eq!(port.macros[3][..8], [3, 3, 0, 16, 0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn the_fn_key_and_the_firmware_slot_are_never_offered() {
+        let mut port = FakeKeyboard::new("GK8170MDPRGBEU");
+        let settings = Witmod("fn".into()).read(&mut port).unwrap();
+        for hidden in [Setting::Key(240), Setting::FnKey(240), Setting::FnKey(0xe5)] {
+            assert_eq!(settings.number(hidden), None);
+        }
+        assert_eq!(settings.number(Setting::Key(0xe5)), Some(0));
+    }
+
+    #[test]
+    fn a_key_changed_elsewhere_is_not_overwritten() {
+        let mut port = FakeKeyboard::new("GK8110DPRGBEU");
+        let board = Witmod("race".into());
+        let before = board.read(&mut port).unwrap();
+        let mut after = before.clone();
+        assert!(after.set(Setting::Key(0x39), Value::Number(0xe0_0000)));
+        port.layers[0][66 * 4 + 1] = 0x29;
+        let refused = board.write(&mut port, &before, &after);
+        assert_eq!(refused, Err(Error::ChangedMeanwhile));
+        assert!(port.key_writes.is_empty());
+    }
+
+    #[test]
+    fn snap_tap_writes_both_pages_and_the_shared_switch() {
+        use ngine_core::device::SnapPair;
+        let mut port = FakeKeyboard::new("GK8110DPRGBEU");
+        port.snap.0[..4].copy_from_slice(&[1, 2, 0x14, 0x08]);
+        let pair = Setting::SnapTap(SnapPair::LeftRight);
+        save(&mut port, pair, Value::Toggle(true)).unwrap();
+        assert_eq!(port.snap.0[..9], [1, 2, 0x14, 0x08, 1, 0, 0x04, 0x07, 0]);
+        assert_eq!(port.snap.1, 1);
+        save(&mut port, pair, Value::Toggle(false)).unwrap();
+        assert_eq!(port.snap.0[..5], [1, 2, 0x14, 0x08, 0]);
+        assert_eq!(port.snap.1, 1);
+    }
+
+    #[test]
+    fn a_board_without_key_commands_still_has_its_lighting() {
+        let mut port = FakeKeyboard::new("GK8110DPRGBEU");
+        port.lighting_only = true;
+        let settings = save(&mut port, Setting::Brightness, Value::Number(1)).unwrap();
+        assert_eq!(settings.number(Setting::Key(0x39)), None);
+        assert_eq!(port.lighting[1], 1);
     }
 
     #[test]

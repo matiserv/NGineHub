@@ -1,18 +1,13 @@
 //! Który klawisz jest który. Definicja podaje tylko miejsca w matrycy, a panel
 //! i efekty wskazują klawisz kodem HID, więc trzeba dobrać go do rysunku.
 
-use ngine_core::keys::{KEYS, Key};
+use crate::keys::{KEYS, Key};
 
-use crate::definition::Place;
+use super::{actions::UNDRAWN, definition::Place};
 
 const MENU: u8 = 0x65;
 /// Miejsce klawisza Menu na wspólnym rysunku klawiatury.
 const MENU_PLACE: u8 = 240;
-/// Klawisze, które ma `device::key_name`, a nie ma ich wspólny rysunek.
-pub const UNDRAWN: [u8; 18] = [
-    0x32, 0x46, 0x47, 0x48, 0x64, MENU, 0x68, 0x69, 0x6a, 0x6b, 0x6c, 0x6d, 0x6e, 0x6f, 0x70, 0x71,
-    0x72, 0x73,
-];
 
 /// Klawisz na wspólnym rysunku, o ile na nim jest.
 pub fn drawn(code: u8) -> Option<u8> {
@@ -111,11 +106,11 @@ fn main_block(places: &[Place]) -> Option<(f32, f32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::definition::Definition;
+    use crate::protocols::qmk::definition::Definition;
     use std::collections::BTreeSet;
 
     fn sixty() -> Vec<Place> {
-        let packed = include_bytes!("../testdata/definition.xz");
+        let packed = include_bytes!("../../../testdata/vial-definition.xz");
         Definition::unpack(packed, 0).unwrap().places
     }
 

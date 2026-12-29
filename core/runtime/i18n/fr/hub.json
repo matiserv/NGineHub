@@ -58,6 +58,8 @@
   "hub.gain.summary": "Télémétrie et éclairage des cartes graphiques",
   "hub.rgb.refresh": "Actualiser",
   "hub.rgb.paused": "En pause pendant un enregistrement ou si une autre application contrôle les lumières.",
+  "hub.rgb.yielding": "{} contrôle les lumières. Quittez complètement ce programme ou arrêtez son service, et le RVB reprendra tout seul.",
+  "hub.integration.reload": "Recharger {}",
   "hub.rgb.foreground": "Windows peut confier l’éclairage à une autre application quand NGineHub passe en arrière-plan.",
   "hub.rgb.unavailable": "Windows refuse actuellement l’accès aux lumières. Mets NGineHub au premier plan et vérifie les paramètres d’éclairage dynamique.",
   "hub.rgb.read": "Détection des appareils…",

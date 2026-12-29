@@ -69,6 +69,7 @@ fn background_services_are_not_a_running_synapse() {
     assert!(owns_razer("Razer Synapse.exe"));
     assert!(owns_razer("RazerAppEngine.exe"));
 }
+mod raw;
 mod recording;
 #[cfg(test)]
 mod tests;
@@ -85,6 +86,7 @@ pub(crate) use devices::{Unit, address, public_name};
 pub(crate) use findings::findings;
 pub(crate) use gather::{Place, describe, gather, on_off};
 pub(crate) use live::{Loss, Outcome, Session, Stage, Trouble};
+pub(crate) use raw::RawCapture;
 pub(crate) use recording::included;
 pub(crate) use recording::read as read_recording;
 pub(crate) use text::{Scope, render};

@@ -58,6 +58,8 @@
   "hub.gain.summary": "Graphics card telemetry and lighting",
   "hub.rgb.refresh": "Refresh",
   "hub.rgb.paused": "Paused during recording or while another application controls the lights.",
+  "hub.rgb.yielding": "{} controls the lights. Quit it completely or stop its service, and RGB will resume on its own.",
+  "hub.integration.reload": "Reload {}",
   "hub.rgb.foreground": "Windows may give another app control of the lights when NGineHub is in the background.",
   "hub.rgb.unavailable": "Windows has not granted access to the lights. Bring NGineHub to the foreground and check Dynamic Lighting settings.",
   "hub.rgb.read": "Detecting devices…",

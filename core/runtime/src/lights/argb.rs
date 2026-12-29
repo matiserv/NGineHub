@@ -312,7 +312,7 @@ fn save_in(
 
 /// One temporary overlay for the whole application. It expires on the normal
 /// rendering clock, even if the settings window is closed during a test.
-pub fn test_ends(key: String, id: String) {
+pub fn start_test(key: String, id: String) {
     state().lock().unwrap().probe = Some((key, id, Instant::now() + Duration::from_secs(4)));
     super::watch::changed();
 }
@@ -325,13 +325,15 @@ pub fn testing(key: &str) -> Option<String> {
     }
     (device == key).then(|| port.clone())
 }
+/// Every active LED lights up, so a dark one means a wrong length or wiring.
+/// The middle stays dim: hundreds of LEDs share one connector.
 pub fn mark(colors: &mut [Rgb]) {
-    colors.fill(Rgb(0, 0, 0));
+    colors.fill(Rgb(32, 32, 32));
     if let Some(last) = colors.last_mut() {
-        *last = Rgb(0, 48, 0);
+        *last = Rgb(0, 128, 0);
     }
     if let Some(first) = colors.first_mut() {
-        *first = Rgb(48, 0, 0);
+        *first = Rgb(128, 0, 0);
     }
 }
 
@@ -435,10 +437,26 @@ mod tests {
             serde_json::from_str::<Setup>(&serde_json::to_string(&s).unwrap()).unwrap(),
             s
         );
-        mark(&mut colors[..2]);
+    }
+    #[test]
+    fn the_test_lights_every_active_led_and_marks_both_ends() {
+        let mut colors = [Rgb(9, 9, 9); 6];
+        let s = Setup {
+            active: Some(4),
+            ..Default::default()
+        };
+        let active = s.active(5);
+        mark(&mut colors[..active]);
+        s.apply(&mut colors[..5]);
+        let (first, last) = (Rgb(128, 0, 0), Rgb(0, 128, 0));
+        let middle = Rgb(32, 32, 32);
         assert_eq!(
             colors,
-            [Rgb(48, 0, 0), Rgb(0, 48, 0), Rgb(0, 0, 0), Rgb(4, 0, 0)]
+            [first, middle, middle, last, Rgb(0, 0, 0), Rgb(9, 9, 9)]
         );
+        let mut one = [Rgb::default()];
+        mark(&mut one);
+        assert_eq!(one, [first]);
+        mark(&mut []);
     }
 }

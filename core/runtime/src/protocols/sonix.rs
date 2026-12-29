@@ -4,14 +4,16 @@
 //! Ten sam identyfikator USB nosi nawet kilkadziesiąt marek. Model wybiera więc
 //! dokładna nazwa USB, a zapis poprzedza poprawna odpowiedź klawiatury.
 
+mod functions;
 mod keymap;
 mod layout;
 mod link;
+mod macros;
 mod settings;
 
 use std::sync::Mutex;
 
-use crate::device::{Connection, Error, Settings};
+use crate::device::{Connection, Error, Setting, Settings};
 use crate::hid::{self, HidDevice};
 pub use layout::Layout;
 use link::{Info, Keyboard, Port};
@@ -43,6 +45,10 @@ pub struct Model {
     pub light_levels: u32,
     /// Regulowane opóźnienie styków, w stopniach od 1 do 5.
     pub key_delay: bool,
+    /// Makra w pamięci klawiatury.
+    pub macros: bool,
+    /// Mod-Tap i Toggle, a z przełącznikami magnetycznymi także DKS.
+    pub key_functions: bool,
 }
 
 impl Model {
@@ -58,6 +64,8 @@ impl Model {
         white_only: false,
         light_levels: 5,
         key_delay: false,
+        macros: false,
+        key_functions: false,
     };
 
     pub fn find(
@@ -127,6 +135,10 @@ impl Connection for SonixKeyboard {
 
     fn write(&self, before: &Settings, after: &Settings) -> Result<Settings, Error> {
         self.talk(|keyboard, info| settings::save(self.model, keyboard, info, before, after))
+    }
+
+    fn reshape_from(&self, stored: &Settings, changed: Setting, draft: Settings) -> Settings {
+        settings::reshape(self.model, stored, changed, draft)
     }
 
     fn select_profile(&self, number: u8) -> Result<Settings, Error> {

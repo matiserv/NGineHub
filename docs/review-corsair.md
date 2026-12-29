@@ -64,7 +64,7 @@ M65 RGB ULTRA, M75, SABRE RGB PRO and SABRE PRO CS offer up to 8000 Hz on the ca
 
 ## iCUE and OpenRGB
 
-When `iCUE.exe` or `Corsair.Service.exe` is running, the app sends nothing and asks to close iCUE. It does not close it itself. If iCUE starts during an animation, CorsNGine interrupts it without changing the mode, because the device belongs to iCUE.
+When `iCUE.exe` or `Corsair.Service.exe` is running, the app sends nothing and asks to close iCUE. It does not close it itself. After you quit iCUE and its service, lighting resumes on its own, and **Reload CorsNGine** in RGB Studio retries at once. If iCUE starts during an animation, CorsNGine interrupts it without changing the mode, because the device belongs to iCUE.
 
 An external OpenRGB session also blocks native writes. The checks are cached briefly to avoid enumerating processes on every HID packet.
 

@@ -13,12 +13,13 @@ The **RGB test** tab shows the connection type and the USB ID. A Windows global 
 | DP One 87 | ANSI or ISO cable, `1A2C:1514/1513` | read and write | onboard only |
 | SONiX models in the [catalog](../integrations/dark/src/catalog.rs) | USB or a supported 2.4 GHz receiver | read and write | onboard only, wake a sleeping receiver first |
 | KD98A | USB name `KD98` | read and write | live per-key, last frame remains |
-| KD98A Sunset | USB name `SUNS_ANSI_EN` | read and write | LED numbering unverified |
+| KD98A Sunset | USB name `SUNS_ANSI_EN` | read and write, including saved key colors | onboard only |
 | KD3B rev. 2 | USB, `195D:2061` | no safe settings read | live per-key, last frame remains |
 | Terra Nova or Nostra | Vial cable, `342D:E40B` with Vial serial mark | read and write | live per-key, restores previous effect |
-| Original Terra Nova and Terra Nostra, ALU87B Gamma | factory firmware | detection only | none |
+| Terra Nova `0C45:8006` and Terra Nostra `FEFE:003D` | cable, factory firmware | read and write, including saved key colors | onboard only |
+| ALU87B Gamma | cable, `1CA4:0101` | read and write, including saved key colors | onboard only |
 
-Gsky and DP One store lighting changes immediately. SONiX has no confirmed volatile color command. The device's own per-key modes on those platforms use existing settings. No frame loop writes their memory.
+Gsky, DP One, Gamma, KD98A Sunset and the factory Terra boards store lighting changes. SONiX has no confirmed volatile color command. On these platforms you can edit the colors saved in the keyboard after you choose its per-key effect. No frame loop writes their memory.
 
 The [Web Lab](https://software.darkproject.eu/) Gsky wireless module uses
 collection FF60/61. Ten 28-byte fragments carry a 256-byte profile, each
@@ -31,9 +32,11 @@ coverage only. Wired access remains available if a receiver rejects them.
 The same configurator lists a 128-position Sunset matrix that diverges
 from the known KD98 live protocol, including the Escape and arrow indices.
 It uses that matrix for the editor and does not demonstrate a volatile
-Sunset frame. The factory Terra boards use HFD and Gamma uses SparkLink.
-Neither exposes the verified Vial live interface. The BFG VIA interface
-has no confirmed command for streaming individual keys.
+Sunset frame. DarkNGine uses the same matrix for the saved colors and key
+assignments. The factory Terra boards use HFD, an older relative of SONiX.
+Gamma uses SparkLink. Both store every color they receive, so shared RGB
+leaves them out. The BFG VIA interface has no confirmed command for
+streaming individual keys.
 
 ## Witmod setup and persistence test
 

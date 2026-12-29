@@ -17,6 +17,9 @@ const ATTEMPTS: usize = 2;
 
 const DEVICE_INFO: u8 = 0x10;
 const DEVICE_INFO_SIZE: usize = 48;
+/// Makra mają zmienną długość, więc czyta się je po kawałku.
+const READ_MACROS: u8 = 0x15;
+const WRITE_MACROS: u8 = 0x25;
 const SELECT_PROFILE: u8 = 0x90;
 const RESTORE: u8 = 0x0f;
 const RESTORE_EVERYTHING: u8 = 0xff;
@@ -28,16 +31,20 @@ pub(super) enum Block {
     Keys,
     FnKeys,
     Lighting,
+    /// Kolory klawiszy: 128 wpisów {miejsce, R, G, B}.
+    Colours,
     Actuation,
+    /// Tabela DKS klawiatur magnetycznych.
+    Dks,
 }
 
 impl Block {
     pub fn size(self) -> usize {
         match self {
             Self::Settings => 56,
-            Self::Keys | Self::FnKeys => 512,
+            Self::Keys | Self::FnKeys | Self::Colours => 512,
             Self::Lighting => 16,
-            Self::Actuation => 1024,
+            Self::Actuation | Self::Dks => 1024,
         }
     }
 
@@ -46,8 +53,10 @@ impl Block {
             Self::Settings => 0x11,
             Self::Keys => 0x12,
             Self::Lighting => 0x13,
+            Self::Colours => 0x14,
             Self::FnKeys => 0x16,
             Self::Actuation => 0x17,
+            Self::Dks => 0x18,
         }
     }
 
@@ -105,21 +114,40 @@ impl<P: Port> Keyboard<P> {
     }
 
     pub fn identify(&mut self) -> Result<Info, Error> {
-        let data = self.receive_all(DEVICE_INFO, DEVICE_INFO_SIZE)?;
+        let data = self.receive_all(DEVICE_INFO, 0, DEVICE_INFO_SIZE)?;
         Info::parse(&data)
     }
 
     pub fn read(&mut self, block: Block) -> Result<Vec<u8>, Error> {
-        self.receive_all(block.read_command(), block.size())
+        self.receive_all(block.read_command(), 0, block.size())
+    }
+
+    pub fn read_macros(&mut self, start: usize, size: usize) -> Result<Vec<u8>, Error> {
+        self.receive_all(READ_MACROS, start, size)
     }
 
     pub fn write(&mut self, block: Block, data: &[u8]) -> Result<(), Error> {
         assert_eq!(data.len(), block.size());
+        self.send_all(block.write_command(), 0, data, true)
+    }
+
+    /// `is_end` oznacza koniec całego zapisu, a nie tylko tego kawałka.
+    pub fn write_macros(&mut self, start: usize, data: &[u8], is_end: bool) -> Result<(), Error> {
+        self.send_all(WRITE_MACROS, start, data, is_end)
+    }
+
+    fn send_all(
+        &mut self,
+        command: u8,
+        start: usize,
+        data: &[u8],
+        is_end: bool,
+    ) -> Result<(), Error> {
         let count = data.len().div_ceil(self.chunk);
         for (index, part) in data.chunks(self.chunk).enumerate() {
-            let offset = index * self.chunk;
-            let last = index + 1 == count;
-            let mut packet = header(block.write_command(), part.len(), offset, last);
+            let offset = start + index * self.chunk;
+            let last = is_end && index + 1 == count;
+            let mut packet = header(command, part.len(), offset, last);
             packet.extend(part);
             self.exchange(&packet)?;
         }
@@ -140,12 +168,12 @@ impl<P: Port> Keyboard<P> {
             .map(drop)
     }
 
-    fn receive_all(&mut self, command: u8, size: usize) -> Result<Vec<u8>, Error> {
+    fn receive_all(&mut self, command: u8, start: usize, size: usize) -> Result<Vec<u8>, Error> {
         let mut data = Vec::with_capacity(size);
         while data.len() < size {
-            let offset = data.len();
-            let length = self.chunk.min(size - offset);
-            let last = offset + length == size;
+            let offset = start + data.len();
+            let length = self.chunk.min(size - data.len());
+            let last = data.len() + length == size;
             let reply = self.exchange(&header(command, length, offset, last))?;
             let echoed = usize::from(u16::from_le_bytes([reply[3], reply[4]]));
             if usize::from(reply[2]) != length || echoed != offset {
@@ -218,10 +246,13 @@ pub(super) mod tests {
                 Block::Keys,
                 Block::FnKeys,
                 Block::Lighting,
+                Block::Colours,
                 Block::Actuation,
+                Block::Dks,
             ] {
                 blocks.insert(block.read_command(), vec![0; block.size()]);
             }
+            blocks.insert(READ_MACROS, vec![0; crate::protocols::sonix::macros::SIZE]);
             Self {
                 blocks,
                 sent: Vec::new(),

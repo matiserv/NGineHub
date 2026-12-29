@@ -14,7 +14,7 @@
 
 <p align="center">
   <a href="https://github.com/matiserv/NGineHub/releases"><strong>Windows and Linux downloads</strong></a> ·
-  <a href="docs/v0.4.5.md">What's new in v0.4.5</a> ·
+  <a href="docs/v0.4.6.md">What's new in v0.4.6</a> ·
   <a href="docs/linux.md">Linux guide</a> ·
   <a href="#hardware">Hardware</a> ·
   <a href="#rgb-studio">RGB Studio</a> ·
@@ -73,7 +73,7 @@ Download the archive for your distribution and `SHA256SUMS.txt`. Check the [syst
 
 ```sh
 tar -xzf NGineHub-linux-debian13-x64.tar.gz
-cd NGineHub-0.4.5-linux-debian13-x64
+cd NGineHub-0.4.6-linux-debian13-x64
 ./nginehub
 ```
 
@@ -99,7 +99,7 @@ Choose **Edit dashboard** and select a connected device under **Pin device** for
 
 ## Hardware
 
-Find your model in the [Windows device list](checked.md). Of the **1,693 names** in v0.4.5, 7 have been tested on hardware, 1,580 are expected to work and 106 have detection only. Support can be as limited as a battery reading. Check the [USB changes in 0.4.4](docs/v0.4.4.md#what-the-usb-tests-cover) and the [existing connection and feature limits](docs/v0.4.3.md) for your variant.
+Find your model in the [Windows device list](checked.md). Of the **1,693 names** in v0.4.6, 7 have been tested on hardware, 1,584 are expected to work and 102 have detection only. Support can be as limited as a battery reading. Check the [USB changes in 0.4.4](docs/v0.4.4.md#what-the-usb-tests-cover) and the [existing connection and feature limits](docs/v0.4.3.md) for your variant.
 
 ### Device illustrations
 

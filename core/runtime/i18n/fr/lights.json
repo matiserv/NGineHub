@@ -46,6 +46,7 @@
   "lights.alone": "Éclairage propre",
   "lights.live_hint": "Ce sont exactement les couleurs que le programme envoie à l'appareil.",
   "lights.simulated_hint": "Le pilote n'envoie pas encore de couleurs, vous voyez donc l'effet calculé.",
+  "lights.failed": "L’application ne peut pas envoyer de couleurs à cet appareil et réessaie. Vous pouvez aussi recharger l’intégration.",
   "lights.alone_hint": "L'appareil affiche l'effet de sa mémoire. Choisissez-en un autre pour que le programme le contrôle.",
   "lights.brush": "Pinceau",
   "lights.eraser": "Gomme",

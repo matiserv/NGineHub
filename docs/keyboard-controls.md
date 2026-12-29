@@ -26,6 +26,10 @@ The ten-second preview reads the selected switch on request. The additional anal
 * Redragon K721WRB and Wraith W75 V1 share 0416:7372. The board and maker fields distinguish the supported variants. The implementation uses a limited set of identified positions. Kochi Hummingbird 68 supports Windows or macOS layout switching.
 * [AULA F99 Pro](https://github.com/xx12ek/aula-f99-pro-hub/blob/main/docs/PROTOCOL.md) uses receiver 3554:FA09. Refreshing the panel reads identity, battery and the 128-byte settings page. The stored effect number, brightness and speed can be edited in standard mode. The full page is compared before and after the write. Custom mode, onboard control, wired operation, key assignments and individual LEDs are outside this receiver path.
 
+## DarkNGine
+
+ALU87B Gamma offers DKS, Mod-Tap, Toggle, END, macros, a travel preview and switch calibration on the response page. Other Dark Project keyboards have numbered [onboard macros](review-dark.md#macros) and a choice of [what Snap Tap does](review-dark.md#snap-tap). The SONiX models also have [Mod-Tap, Toggle and DKS](review-dark.md#dks-mod-tap-and-toggle-on-sonix). See [how they work and what to check first](review-dark.md#alu87b-gamma). Terra keyboards with Vial firmware take their key positions from the keyboard itself, like boards in QmkNGine.
+
 ## Other wired firmware
 
 [Attack Shark](https://github.com/OpenMouse-Project/keyboard-protocol/blob/main/docs/attackshark-support.md) R82 HE and X68 HE share 3151:502D. The panel requires the matching [RY5088 identity](https://github.com/dot-agi/ry5088-flasher/blob/main/docs/firmware.md), model 2844 or 2902, and firmware 3.00 or later. K85 3151:4015 uses YC3121 model 1466 and a separate one-byte format, limited to version 2.01. The editor uses matrix indices. The reference list reports current assignments, which can differ from the physical legends. Activation and release can be adjusted independently. Firmware 5.x stores half-hundredths of a millimetre. The editor rounds to 0.01 mm and the list shows the exact values. An unchanged slot keeps its original value.

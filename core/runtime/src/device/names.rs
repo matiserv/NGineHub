@@ -109,6 +109,10 @@ mod tests {
             (Setting::DpiStage(2), "dpi_stage:2"),
             (Setting::LockAltF4, "lock_alt_f4"),
             (Setting::SnapTap(SnapPair::LeftRight), "snap_tap:left_right"),
+            (
+                Setting::SnapTapMode(SnapPair::LeftRight),
+                "snap_tap_mode:left_right",
+            ),
             (Setting::Button(MouseButton::WheelUp), "button:wheel_up"),
             (Setting::Button(MouseButton::Extra(4)), "button:extra:4"),
             (

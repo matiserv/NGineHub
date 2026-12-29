@@ -76,7 +76,7 @@ pub const INTEGRATION: Integration = Integration {
         )
     },
     startup: None,
-    rgb: Some(RgbSupport::Direct(open_lights)),
+    rgb: Some(RgbSupport::Yielding(open_lights, icue::running)),
     input_profiles: cfg!(windows),
     game_events: false,
     sound: None,

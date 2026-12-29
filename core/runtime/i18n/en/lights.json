@@ -46,6 +46,7 @@
   "lights.alone": "Own lighting",
   "lights.live_hint": "These are the exact colours the program is sending to the device now.",
   "lights.simulated_hint": "The driver is not sending colours yet, so you see the calculated effect.",
+  "lights.failed": "The app cannot send colours to this device and keeps retrying. You can also reload the integration.",
   "lights.alone_hint": "The device shows the effect from its own memory. Pick another one to let the program control it.",
   "lights.brush": "Brush",
   "lights.eraser": "Eraser",

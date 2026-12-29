@@ -25,7 +25,7 @@ The following paths are predictions based on protocol descriptions, device defin
 | Glorious GMMK stock firmware | Selected cable variants of Pro, 2, 3, 3 Pro, HE, Wireless and Numpad expose profiles or polling. | Receiver control excluded. QMK takes precedence when present. |
 | AJAZZ AK820 and AK820 Pro | [Wired controls, finite TFT uploads, per-key live output and radio battery](v0.4.3.md#ajazz). | Cable protocols differ. No macro bank replacement. |
 | Kochi Hummingbird 68 | Windows or macOS layout switch. | No broader profile support. |
-| Existing Nubi and Dark Project SONiX paths | Per-key actuation and Rapid Trigger on magnetic models. Lighting uses onboard effects. | Keep unknown slots and unrelated settings intact. No protocol inferred from shared USB IDs. |
+| Existing Nubi and Dark Project SONiX paths | Per-key actuation and Rapid Trigger on magnetic models. Dark Project models also have [macros, Mod-Tap, Toggle and DKS](review-dark.md#dks-mod-tap-and-toggle-on-sonix). Lighting uses onboard effects and the key colors saved on the keyboard. | Keep unknown slots and unrelated settings intact. No protocol inferred from shared USB IDs. |
 
 Candidates still outside the dedicated drivers include Glorious GMBK and Eternal, Wuque BABAO60 HE, BABAO80 HE and ZOOM TIGA HE, Cosmic Byte Artemis and Arbiter Studio Polar and Nimbus. The generic VIA path remains available to compatible firmware. Adding a dedicated family requires confirmed identities, packet framing and field or matrix addresses for that variant. Partial command overlap is insufficient for a stored write.
 

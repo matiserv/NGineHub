@@ -46,6 +46,7 @@
   "lights.alone": "Świeci samo",
   "lights.live_hint": "To te same kolory, które program wysyła teraz do urządzenia.",
   "lights.simulated_hint": "Sterownik nie wysyła jeszcze kolorów, więc widzisz wyliczony efekt.",
+  "lights.failed": "Program nie może wysłać kolorów do tego urządzenia i ponawia próbę. Możesz też przeładować integrację.",
   "lights.alone_hint": "Urządzenie pokazuje efekt ze swojej pamięci. Wybierz inny, żeby sterował nim program.",
   "lights.brush": "Pędzel",
   "lights.eraser": "Gumka",

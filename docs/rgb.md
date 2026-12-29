@@ -63,7 +63,7 @@ Open **Lighting → Start painting** on a device or choose an effect. Pick a col
 
 ## Digital LED lengths
 
-See [physical outputs and active ranges](argb-outputs.md) for per-instance setup, direction, masks, first and last LED tests and the limits of each transport.
+See [physical outputs and active ranges](argb-outputs.md) for per-instance setup, direction, masks, the LED test and the limits of each transport.
 
 Open **Settings → RGB zones and outputs** and find the device. Each connector has one row with its LED count, zone switch and channel order. Empty ports keep the length editor and gain a switch when the configured length is positive. **Restore default zones** resets the switches for just this device and keeps lengths and channel order. Use the device page to paint the configured LEDs. The hub shows recognized Gigabyte, MSI and Cooler Master USB headers even when their length is zero. A successful [Gigabyte Gen2 scan](review-gigabyte.md#digital-led-on-b550-aorus-elite-v2-and-other-boards) supplies the count automatically. On Windows, saved OpenRGB lengths for a matching controller can populate the controls as configured values.
 

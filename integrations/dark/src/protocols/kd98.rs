@@ -1,9 +1,10 @@
 //! KD98A Sunset (05AC:024F i 0250): podświetlenie z trwałym zapisem. Kolory
 //! na żywo, które niczego nie zapisują, są w `live`.
 
+mod keys;
 pub mod live;
 
-use std::{sync::Arc, time::Duration};
+use std::{borrow::Cow, sync::Arc, time::Duration};
 
 use ngine_core::{
     config::Rgb,
@@ -24,6 +25,8 @@ const READ_LIGHTING: u8 = 0x12;
 const WRITE_LIGHTING: u8 = 0x13;
 const END: u8 = 0x02;
 const APPLY: u8 = 0xf0;
+/// Efekt, który świeci zapisanymi kolorami klawiszy.
+const PER_KEY: u8 = 0x80;
 
 /// Położenie pól na stronie podświetlenia.
 mod field {
@@ -36,7 +39,30 @@ mod field {
     pub const MARKERS: [(usize, u8); 2] = [(14, 0xaa), (15, 0x55)];
 }
 
-pub struct Kd98;
+/// Ta sama elektronika ma w obu klawiaturach inną numerację miejsc.
+pub struct Kd98 {
+    /// Miejsca w pamięci i kody HID.
+    places: Cow<'static, [(usize, u8)]>,
+    /// Czy numeracja dotyczy też mapy klawiszy, a nie tylko diod.
+    has_keys: bool,
+}
+
+impl Kd98 {
+    /// Klawiatura o nazwie USB `SUNS_ANSI_EN`.
+    pub const SUNSET: Self = Self {
+        places: Cow::Borrowed(&keys::SUNSET),
+        has_keys: true,
+    };
+
+    /// Klawiatura o nazwie USB `KD98`. Znamy tylko jej diody.
+    pub fn by_led() -> Self {
+        let leds = live::LEDS.into_iter();
+        Self {
+            places: leds.map(|(code, led)| (led.into(), code)).collect(),
+            has_keys: false,
+        }
+    }
+}
 
 type Page = [u8; REPORT_SIZE - 1];
 
@@ -85,7 +111,7 @@ impl Family for Kd98 {
         let page = read_page(port)?;
         let level = |offset: usize| Input::range(page[offset].into(), 0..=5, 1, Unit::Level);
         let colour = &page[field::COLOUR..field::COLOUR + 3];
-        Ok(Settings::new(Storage::Device, Origin::Device)
+        let mut settings = Settings::new(Storage::Device, Origin::Device)
             .with(
                 Setting::Effect,
                 Input::choice(page[field::EFFECT].into(), &effects()),
@@ -103,7 +129,14 @@ impl Family for Kd98 {
             .with(
                 Setting::Colour(1),
                 Input::Colour(Rgb(colour[0], colour[1], colour[2])),
-            ))
+            );
+        if page[field::EFFECT] == PER_KEY {
+            settings = keys::describe_colours(port, &self.places, settings);
+        }
+        if self.has_keys {
+            settings = keys::describe_keys(port, &self.places, settings);
+        }
+        Ok(settings)
     }
 
     fn write(&self, port: &mut dyn Port, before: &Settings, after: &Settings) -> Result<(), Error> {
@@ -126,17 +159,18 @@ impl Family for Kd98 {
                 _ => {}
             }
         }
-        if page == old {
-            return Ok(());
+        if page != old {
+            for (offset, marker) in field::MARKERS {
+                page[offset] = marker;
+            }
+            command(port, BEGIN, 0, DELAY)?;
+            command(port, WRITE_LIGHTING, 1, DELAY)?;
+            send(port, &page, DELAY)?;
+            command(port, END, 0, DELAY)?;
+            command(port, APPLY, 0, DELAY)?;
         }
-        for (offset, marker) in field::MARKERS {
-            page[offset] = marker;
-        }
-        command(port, BEGIN, 0, DELAY)?;
-        command(port, WRITE_LIGHTING, 1, DELAY)?;
-        send(port, &page, DELAY)?;
-        command(port, END, 0, DELAY)?;
-        command(port, APPLY, 0, DELAY)
+        keys::save_colours(port, &self.places, before, after)?;
+        keys::save_keys(port, &self.places, before, after)
     }
 }
 
@@ -161,6 +195,7 @@ fn effects() -> Arc<[Choice]> {
         (17, t!("device.light.sine")),
         (18, t!("device.light.slanted_lines")),
         (19, t!("device.light.sweep")),
+        (PER_KEY.into(), t!("device.light.per_key")),
     ])
 }
 
@@ -239,17 +274,17 @@ mod tests {
     #[test]
     fn saving_follows_the_documented_order_and_keeps_other_bytes() {
         let mut port = FakeKeyboard::new();
-        let before = Kd98.read(&mut port).unwrap();
+        let before = Kd98::by_led().read(&mut port).unwrap();
         let mut after = before.clone();
         assert!(after.set(Setting::Effect, Value::Number(15)));
         assert!(after.set(Setting::Speed, Value::Number(5)));
         port.sent.clear();
-        Kd98.write(&mut port, &before, &after).unwrap();
+        Kd98::by_led().write(&mut port, &before, &after).unwrap();
         let codes: Vec<_> = port.sent.iter().map(|command| command[1]).collect();
         assert_eq!(codes, [READ_LIGHTING, BEGIN, WRITE_LIGHTING, END, APPLY]);
         assert_eq!((port.page[0], port.page[20]), (15, 7));
         assert_eq!(port.page[14..16], [0xaa, 0x55]);
-        let saved = Kd98.read(&mut port).unwrap();
+        let saved = Kd98::by_led().read(&mut port).unwrap();
         saved.confirm(&before, &after).unwrap();
     }
 
@@ -257,6 +292,9 @@ mod tests {
     fn a_refused_command_stops_the_save() {
         let mut port = FakeKeyboard::new();
         port.refuses = true;
-        assert_eq!(Kd98.read(&mut port).unwrap_err(), Error::UnexpectedReply);
+        assert_eq!(
+            Kd98::by_led().read(&mut port).unwrap_err(),
+            Error::UnexpectedReply
+        );
     }
 }

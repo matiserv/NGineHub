@@ -57,7 +57,7 @@ fn route(
     }
     Some(match rgb? {
         RgbSupport::Controller(hardware) => Route::Managed(hardware.family),
-        RgbSupport::Direct(open) => Route::Direct(id, open),
+        RgbSupport::Direct(open) | RgbSupport::Yielding(open, _) => Route::Direct(id, open),
         RgbSupport::Engine(_) | RgbSupport::Embedded => Route::Independent,
     })
 }

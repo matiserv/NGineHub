@@ -3,13 +3,17 @@
 
 use std::sync::Arc;
 
-use ngine_core::{
+use crate::{
     device::{Choice, key_name},
     keys::KEYS,
     t,
 };
 
-use crate::names::UNDRAWN;
+/// Klawisze, które ma `device::key_name`, a nie ma ich wspólny rysunek.
+pub const UNDRAWN: [u8; 18] = [
+    0x32, 0x46, 0x47, 0x48, 0x64, 0x65, 0x68, 0x69, 0x6a, 0x6b, 0x6c, 0x6d, 0x6e, 0x6f, 0x70, 0x71,
+    0x72, 0x73,
+];
 
 /// QMK zmienił numery części kodów. Vial mówi o tym wersją protokołu.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -24,6 +28,13 @@ impl Codes {
     pub fn new(vial_protocol: u32) -> Self {
         Self {
             is_new: vial_protocol >= 6,
+        }
+    }
+
+    /// Sam VIA podaje własną wersję protokołu.
+    pub fn from_via(version: u16) -> Self {
+        Self {
+            is_new: version >= 11,
         }
     }
 

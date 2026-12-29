@@ -167,9 +167,13 @@ const EXAMPLES: &[Example] = &[
     example("Roccat", (0x1e7d, 0x2c94), (0x000b, 0), SET, (&[4, 1, 2], 3), "04 01 02"),
     example("AORUS K9", (0x1044, 0x7a35), (0xff02, 1), SET, (&[0, 8, 0, 1], 9), "00 08 00 01 +5"),
     example("Dark Project One 87", (0x1a2c, 0x1513), (0xff00, 2), SET, (&[0, 0, 0, 0, 0, 0, 0, 9, 1, 0xbb], 521), "00 00 00 00 00 00 00 09 01 ?521 :key-assignment"),
+    example("Dark Project One 87", (0x1a2c, 0x1513), (0xff00, 2), SET, (&[0, 0, 0, 0, 0, 0, 0, 10, 1, 0xbb], 521), "00 00 00 00 00 00 00 0A 01 ?521 :macro"),
+    example("Dark Project ALU87", (0x342d, 0xe40f), (0xff01, 1), SET, (&[7, 5, 1, 0xbb], 256), "07 05 01 ?256 :macro"),
     example("Dark Project ALU87", (0x342d, 0xe40f), (0xff01, 1), SET, (&[7, 3, 1, 0xbb], 256), "07 03 01 ?256 :key-assignment"),
     example("Witmod keyboard", (0x0416, 0xc345), (0xff1b, 0x91), OUT, (&[1, 7, 1], 64), "01 07 01 +61"),
     example("Witmod keyboard", (0x0416, 0xc345), (0xff1b, 0x91), OUT, (&[1, 15, 0, 0, 7, 18, 0xbb], 64), "01 0F 00 00 07 12 ?64 :live-lights"),
+    example("Witmod keyboard", (0x0416, 0xc345), (0xff1b, 0x91), OUT, (&[1, 0x19, 0, 0, 0, 58, 0xbb], 64), "01 19 00 00 00 3A ?64 :macro"),
+    example("Witmod keyboard", (0x0416, 0xc345), (0xff1b, 0x91), OUT, (&[1, 0x18, 0, 0, 0, 58, 0xbb], 64), "01 18 00 00 00 3A ?64 :key-assignment"),
     example("Dark Project KD3B", (0x195d, 0x2061), (0xffc2, 4), OUT, (&[8, 7, 0, 0, 1, 0xbb], 64), "08 07 00 00 01 ?64 :live-lights"),
 ];
 

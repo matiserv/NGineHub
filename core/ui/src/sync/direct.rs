@@ -1,7 +1,7 @@
 //! Urządzenia, z którymi program rozmawia sam. Każde ma własny wątek, więc
 //! zawieszone nie zatrzymuje pozostałych.
 use super::{
-    OpenLights, Order, Status,
+    OpenLights, Order, Rival, Status,
     lamp::{Lamp, Painter, Retry},
 };
 use ngine_core::{
@@ -20,6 +20,8 @@ pub(super) struct Port {
     pub open: OpenLights,
     pub integration: &'static str,
     pub conflicting_session: fn() -> bool,
+    /// Program producenta, który ma pierwszeństwo do tych świateł.
+    pub rival: Rival,
     pub part: Element,
     pub instance: String,
     /// Poprzedni wątek tej sztuki musi najpierw oddać światła.
@@ -31,13 +33,18 @@ impl Port {
         lights::key(part, instance)
     }
 
-    fn blocked(&self) -> bool {
-        (self.conflicting_session)()
-            || !crate::hardware::direct_allowed(&self.instance, self.integration)
+    /// Kto inny steruje teraz tymi światłami.
+    fn held(&self) -> Option<Status> {
+        if let Some(name) = (self.rival)() {
+            return Some(Status::Yielding(name));
+        }
+        let taken = (self.conflicting_session)()
+            || !crate::hardware::direct_allowed(&self.instance, self.integration);
+        taken.then_some(Status::Paused)
     }
 
     fn lamp(&self) -> Result<Lamp, Error> {
-        if self.blocked() {
+        if self.held().is_some() {
             return Err(Error::Unavailable);
         }
         let lights = (self.open)(&self.instance).ok_or(Error::Unavailable)?;
@@ -79,14 +86,16 @@ pub(super) fn run(port: &Port, handle: &Weak<Order>, alarm: &Alarm, mut painter:
         let now = painter.wake(&job);
         let on_desk = job.targets.includes(port.part, Some(&port.instance));
         let wanted = on_desk || painter.is_ours(&key) || lights::argb::testing(&key).is_some();
-        if (lamp.is_some() || wanted) && port.blocked() {
+        if (lamp.is_some() || wanted)
+            && let Some(status) = port.held()
+        {
             // Obcy proces ma już kontrolę. Nie otwieraj urządzenia ponownie
             // ani nie nadpisuj jego efektu przy zamykaniu uchwytu.
             lamp = None;
             debt = Debt::default();
             painter.idle();
             retry = Retry::default();
-            super::report(handle, &job, Status::Paused);
+            super::report(handle, &job, status);
             alarm.wait(now + Duration::from_secs(1));
             continue;
         }
@@ -217,6 +226,7 @@ mod tests {
             open,
             integration: "fake",
             conflicting_session: || false,
+            rival: || None,
             part,
             instance: instance.into(),
             turn: Arc::default(),
@@ -384,6 +394,38 @@ mod tests {
         drop(state);
         worker.join().unwrap();
     }
+
+    #[test]
+    fn lights_wait_for_the_vendor_app_and_return_when_it_quits() {
+        static RUNNING: atomic::AtomicBool = atomic::AtomicBool::new(true);
+        static LIT: LazyLock<Fake> = LazyLock::new(Fake::default);
+        let (alarm, state) = job();
+        let handle = Arc::downgrade(&state);
+        let mut output = port(Element::Mouse, "vendor", |_| {
+            assert!(!RUNNING.load(atomic::Ordering::SeqCst));
+            Some(DirectLights {
+                element: Element::Mouse,
+                shape: Shape::line(Element::Mouse, 1),
+                output: Box::new(LIT.clone()),
+            })
+        });
+        output.rival = || RUNNING.load(atomic::Ordering::SeqCst).then_some("Vendor");
+        let worker = thread::spawn(move || {
+            run(
+                &output,
+                &handle,
+                &alarm,
+                Painter::with(|_| look(Effect::Solid, Rgb(2, 3, 4))),
+            );
+        });
+        until(|| state.lock().unwrap().status == Status::Yielding("Vendor"));
+        assert!(LIT.calls.lock().unwrap().is_empty());
+        RUNNING.store(false, atomic::Ordering::SeqCst);
+        until(|| !LIT.calls.lock().unwrap().is_empty());
+        drop(state);
+        worker.join().unwrap();
+    }
+
     #[test]
     fn a_shared_receiver_does_not_light_the_wrong_device() {
         assert!(port(Element::Mouse, "one", open).lamp().is_ok());

@@ -1,17 +1,24 @@
 //! ALU87 z trzema profilami w pamięci (342D:E40F i E410). Zapis jest trwały
 //! od razu, więc nie nadaje się do efektów na żywo.
 
-use std::{sync::Arc, time::Duration};
+use std::{ops::RangeInclusive, sync::Arc, time::Duration};
 
 use ngine_core::{
     config::Rgb,
     device::{
         Choice, Error, Input, Origin, Profiles, Setting, Settings, Storage, Topic, Unit, key_name,
     },
-    t,
+    t, trace,
 };
 
-use super::{Family, port::Port};
+use super::{
+    Family,
+    entries::changed_colours,
+    macros::{Bank, Edit, Event, Macro, Repeat},
+    onboard,
+    pairs::{self, Pair, SnapTap},
+    port::Port,
+};
 
 const REPORT: u8 = 0x07;
 const REPORT_SIZE: usize = 256;
@@ -28,11 +35,17 @@ enum Command {
     ActiveProfile = 0x01,
     Lighting = 0x02,
     Keys = 0x03,
+    /// Powtarzanie makr, osobno dla każdego klawisza.
+    Repeats = 0x04,
+    Macro = 0x05,
+    SnapTap = 0x09,
+    KeyColours = 0x0a,
     Timing = 0x0b,
 }
 
 /// Położenie pól liczone od numeru polecenia.
 mod field {
+    pub const POLLING_RATE: usize = 7;
     pub const EFFECT: usize = 8;
     pub const BRIGHTNESS: usize = 9;
     pub const SPEED: usize = 23;
@@ -44,12 +57,47 @@ mod field {
     pub const BLUE: usize = 74;
     pub const KEY_CODES: usize = 7;
     pub const KEY_KINDS: usize = 7 + super::SLOTS;
+    pub const REPEATS: usize = 7;
+    pub const STEPS: usize = 7;
+    pub const SNAP_SWITCH: usize = 2;
+    pub const SNAP_PAIRS: usize = 7;
+    /// Odczyt Snap Tap ma inny układ niż zapis.
+    pub const SNAP_SWITCH_READ: usize = 7;
+    pub const SNAP_PAIRS_READ: usize = 8;
+    pub const SLEEP: usize = 1;
+    pub const DEBOUNCE: usize = 2;
     pub const BATTERY: usize = 3;
 }
 
 const MULTICOLOUR: u8 = 8;
 const PER_KEY: u32 = 14;
 const EFFECT_COUNT: u8 = 15;
+/// Efekt „Kolory klawiszy” ma pięć zestawów barw.
+const COLOUR_SETS: u8 = 5;
+const SLEEP_MINUTES: RangeInclusive<u32> = 1..=30;
+/// Producent ostrzega przed wartością poniżej 5 ms, ale na nią pozwala.
+const DEBOUNCE_MS: RangeInclusive<u32> = 1..=20;
+
+/// Rodzaj działania klawisza, który uruchamia makro o tym numerze.
+const MACRO_KIND: u8 = 5;
+/// W starszym bajcie pauzy najwyższy bit oznacza wciśnięcie.
+const PRESS: u16 = 0x8000;
+const MACRO_DELAY: Duration = Duration::from_millis(100);
+/// Klawiatura mieści 80 kroków, ale tylu nikt nie ułoży na stronie.
+const BANK: Bank = Bank {
+    count: 10,
+    most: 64,
+    times: 1..=255,
+    shortest: 0,
+    has_toggle: true,
+    has_hold: true,
+};
+/// Szczególne liczby powtórzeń. Pozostałe znaczą to, co mówią.
+const TOGGLE: u16 = 0;
+const ONCE: u16 = 1;
+const HELD: u16 = 0xffff;
+/// Tyle par pokazuje konfigurator.
+const SNAP_PAIRS: usize = 20;
 
 pub struct Gsky {
     pub iso: bool,
@@ -140,28 +188,373 @@ impl Layers {
     }
 }
 
+/// Klawisze zwykłej warstwy razem z powtarzaniem makr, które klawiatura trzyma
+/// przy klawiszu, a nie przy makrze. Makr pod Fn nie proponujemy, bo program
+/// producenta zapisuje ich powtarzanie w innym miejscu, niż je czyta.
+struct Repeats {
+    /// Obie warstwy, bo tak jak mapa klawiszy idą zawsze razem.
+    tables: [Record; 2],
+}
+
+impl Repeats {
+    fn read(port: &mut dyn Port, profile: u8) -> Result<Self, Error> {
+        Ok(Self {
+            tables: [
+                ask(port, Command::Repeats, &[0, profile])?,
+                ask(port, Command::Repeats, &[1, profile])?,
+            ],
+        })
+    }
+
+    fn at(slot: usize) -> usize {
+        field::REPEATS + 2 * slot
+    }
+
+    /// Wspólne dla wszystkich klawiszy tego makra. `None`, gdy nikt go nie ma
+    /// albo klawisze różnią się między sobą.
+    fn of(&self, layers: &Layers, iso: bool, number: u8) -> Option<Repeat> {
+        let users = macro_users(layers, iso, number);
+        let mut repeats = users.map(|slot| {
+            let at = Self::at(slot);
+            let [high, low] = [at, at + 1].map(|at| self.tables[0][at]);
+            match u16::from_be_bytes([high, low]) {
+                TOGGLE => Repeat::Toggle,
+                ONCE => Repeat::Once,
+                HELD => Repeat::Held,
+                times => Repeat::Times(times),
+            }
+        });
+        let first = repeats.next()?;
+        repeats.all(|other| other == first).then_some(first)
+    }
+
+    fn set(&mut self, slot: usize, repeat: Repeat) {
+        let value: u16 = match repeat {
+            Repeat::Toggle => TOGGLE,
+            Repeat::Once => ONCE,
+            Repeat::Held => HELD,
+            Repeat::Times(times) => times,
+        };
+        let at = Self::at(slot);
+        self.tables[0][at..at + 2].copy_from_slice(&value.to_be_bytes());
+    }
+
+    fn store(&self, port: &mut dyn Port) -> Result<(), Error> {
+        for table in &self.tables {
+            let mut record = table.clone();
+            record[field::REPEATS + 2 * SLOTS..].fill(0);
+            store(port, Command::Repeats, &record)?;
+        }
+        Ok(())
+    }
+}
+
+/// Miejsca klawiszy zwykłej warstwy, które uruchamiają to makro.
+fn macro_users(layers: &Layers, iso: bool, number: u8) -> impl Iterator<Item = usize> {
+    let slots = keys(iso).map(|&(slot, _)| usize::from(slot));
+    slots.filter(move |&slot| layers.action(0, slot) == action(MACRO_KIND, number))
+}
+
+/// `None`, gdy makro ma kroki, których nie znamy, np. przyciski myszy.
+fn read_steps(port: &mut dyn Port, number: u8) -> Result<Option<Vec<Event>>, Error> {
+    let record = ask(port, Command::Macro, &[number])?;
+    let steps = record[field::STEPS..].as_chunks::<3>().0.iter();
+    let used = steps.take_while(|step| step[2] != 0 && step != &&[0xff; 3]);
+    let events: Option<Vec<_>> = used
+        .map(|&[high, low, code]| {
+            let pause = u16::from_be_bytes([high, low]);
+            onboard::is_key(code).then_some(Event {
+                code,
+                is_press: pause & PRESS != 0,
+                pause: pause & !PRESS,
+            })
+        })
+        .collect();
+    Ok(events.filter(|events| events.len() <= BANK.most))
+}
+
+fn store_steps(port: &mut dyn Port, number: u8, events: &[Event]) -> Result<(), Error> {
+    let mut record = vec![0; REPORT_SIZE - 1];
+    record[1] = number;
+    let steps = record[field::STEPS..].as_chunks_mut::<3>().0;
+    for (step, event) in steps.iter_mut().zip(events) {
+        let direction = if event.is_press { PRESS } else { 0 };
+        let [high, low] = (event.pause & !PRESS | direction).to_be_bytes();
+        *step = [high, low, event.code];
+    }
+    port.pause(MACRO_DELAY);
+    store(port, Command::Macro, &record)
+}
+
+/// Zapis i odczyt mają różny układ, więc bierzemy tylko dane, które na pewno
+/// są listą par.
+fn read_snap_tap(port: &mut dyn Port, profile: u8) -> Result<SnapTap, Error> {
+    let record = ask(port, Command::SnapTap, &[profile])?;
+    let on = record[field::SNAP_SWITCH_READ];
+    let entries = record[field::SNAP_PAIRS_READ..].as_chunks::<3>().0.iter();
+    let pairs: Vec<_> = entries
+        .take(SNAP_PAIRS)
+        .take_while(|entry| entry[1] != 0)
+        .map(|&[kind, first, second]| Pair {
+            kind,
+            keys: [first, second],
+        })
+        .collect();
+    let is_sound = |pair: &Pair| {
+        pairs::is_known_kind(pair.kind) && pair.keys.iter().all(|&code| onboard::is_key(code))
+    };
+    if on > 1 || !pairs.iter().all(is_sound) {
+        return Err(Error::UnexpectedReply);
+    }
+    Ok(SnapTap { on: on == 1, pairs })
+}
+
+fn store_snap_tap(port: &mut dyn Port, profile: u8, snap: &SnapTap) -> Result<(), Error> {
+    if snap.pairs.len() > SNAP_PAIRS {
+        return Err(Error::NoRoom);
+    }
+    let mut record = vec![0; REPORT_SIZE - 1];
+    record[1] = profile;
+    record[field::SNAP_SWITCH] = snap.on.into();
+    let entries = record[field::SNAP_PAIRS..].as_chunks_mut::<3>().0;
+    for (entry, pair) in entries.iter_mut().zip(&snap.pairs) {
+        *entry = [pair.kind, pair.keys[0], pair.keys[1]];
+    }
+    store(port, Command::SnapTap, &record)
+}
+
+/// Barwy jednego zestawu. Pierwszy raport ma czerwień i zieleń, drugi błękit.
+struct KeyColours([Record; 2]);
+
+impl KeyColours {
+    /// `None`, gdy klawiatura świeci innym efektem.
+    fn set_of(lighting: &Record) -> Option<u8> {
+        let shown = u32::from(lighting[field::EFFECT]) == PER_KEY;
+        let set = lighting[field::KEY_COLOURS];
+        (shown && (1..=COLOUR_SETS).contains(&set)).then_some(set)
+    }
+
+    fn read(port: &mut dyn Port, profile: u8, set: u8) -> Result<Self, Error> {
+        Ok(Self([
+            ask(port, Command::KeyColours, &[profile, set, 1])?,
+            ask(port, Command::KeyColours, &[profile, set, 2])?,
+        ]))
+    }
+
+    fn colour(&self, slot: usize) -> Rgb {
+        let [first, second] = &self.0;
+        Rgb(
+            first[field::KEY_CODES + slot],
+            first[field::KEY_KINDS + slot],
+            second[field::KEY_CODES + slot],
+        )
+    }
+
+    fn paint(&mut self, slot: usize, Rgb(red, green, blue): Rgb) {
+        let [first, second] = &mut self.0;
+        first[field::KEY_CODES + slot] = red;
+        first[field::KEY_KINDS + slot] = green;
+        second[field::KEY_CODES + slot] = blue;
+    }
+
+    fn store(&self, port: &mut dyn Port) -> Result<(), Error> {
+        for packet in &self.0 {
+            let mut record = packet.clone();
+            record[field::KEY_KINDS + SLOTS..].fill(0);
+            store(port, Command::KeyColours, &record)?;
+        }
+        Ok(())
+    }
+}
+
+impl Gsky {
+    /// Makra, które da się pokazać. `None`, gdy klawiatura ich nie oddaje.
+    fn read_macros(
+        &self,
+        port: &mut dyn Port,
+        profile: u8,
+        layers: &Layers,
+    ) -> Option<Vec<(u8, Macro)>> {
+        let mut read = || -> Result<_, Error> {
+            let repeats = Repeats::read(port, profile)?;
+            let mut macros = Vec::new();
+            for number in 1..=BANK.count {
+                let repeat = repeats.of(layers, self.iso, number);
+                let events = read_steps(port, number)?;
+                macros.extend(events.map(|events| (number, Macro { repeat, events })));
+            }
+            Ok(macros)
+        };
+        read()
+            .inspect_err(|error| trace::note("dark", format_args!("Gsky macros: {error:?}")))
+            .ok()
+    }
+
+    /// Klawisze, a za nimi powtarzanie i kroki makr, w kolejności konfiguratora.
+    fn write_keys(
+        &self,
+        port: &mut dyn Port,
+        before: &Settings,
+        after: &Settings,
+        (mut layers, repeats, edits): (Layers, Option<Repeats>, Vec<Edit>),
+    ) -> Result<(), Error> {
+        let changed = after.changed_from(before);
+        let mut remapped = Vec::new();
+        for &(slot, code) in keys(self.iso) {
+            for (layer, setting) in [Setting::Key(code), Setting::FnKey(code)]
+                .into_iter()
+                .enumerate()
+            {
+                if let Some(action) = after.number(setting).filter(|_| changed.contains(&setting)) {
+                    remapped.push((layer, usize::from(slot), action));
+                }
+            }
+        }
+        // Nowy klawisz gra makro tak jak pozostałe, które je mają.
+        let old = repeats.as_ref().map(|repeats| {
+            let all = (1..=BANK.count).map(|number| repeats.of(&layers, self.iso, number));
+            all.collect::<Vec<_>>()
+        });
+        for &(layer, slot, action) in &remapped {
+            layers.assign(layer, slot, action);
+        }
+        if !remapped.is_empty() {
+            layers.store(port)?;
+        }
+        if let (Some(mut repeats), Some(old)) = (repeats, old) {
+            let mut moved = false;
+            for (number, old) in (1..).zip(old) {
+                let edit = edits.iter().find(|edit| edit.number == number);
+                let wanted = edit.and_then(|edit| edit.repeat);
+                for slot in macro_users(&layers, self.iso, number) {
+                    let is_new = remapped.iter().any(|one| (one.0, one.1) == (0, slot));
+                    let usual = is_new.then(|| old.unwrap_or(Repeat::Once));
+                    if let Some(repeat) = wanted.or(usual) {
+                        repeats.set(slot, repeat);
+                        moved = true;
+                    }
+                }
+            }
+            if moved {
+                repeats.store(port)?;
+            }
+        }
+        for edit in &edits {
+            if let Some(events) = &edit.events {
+                store_steps(port, edit.number, events)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Dodatki, bez których strona nadal ma podświetlenie i klawisze.
+    fn describe_extras(
+        &self,
+        port: &mut dyn Port,
+        lighting: &Record,
+        profile: u8,
+        mut settings: Settings,
+    ) -> Settings {
+        if let Some(set) = KeyColours::set_of(lighting) {
+            match KeyColours::read(port, profile, set) {
+                Ok(colours) => {
+                    for &(slot, code) in keys(self.iso) {
+                        let colour = Input::Colour(colours.colour(slot.into()));
+                        settings = settings.with(Setting::KeyColour(code), colour);
+                    }
+                }
+                Err(error) => trace::note("dark", format_args!("Gsky key colours: {error:?}")),
+            }
+        }
+        // Onionite trzyma w tym polu coś innego i producent go tam nie pokazuje.
+        let rate = u32::from(lighting[field::POLLING_RATE]);
+        if !self.wireless && (1..=4).contains(&rate) {
+            settings = settings.with(Setting::PollingRate, Input::choice(rate, &polling_rates()));
+        }
+        let Ok(timing) = ask(port, Command::Timing, &[]) else {
+            return settings;
+        };
+        let debounce = u32::from(timing[field::DEBOUNCE]);
+        if DEBOUNCE_MS.contains(&debounce) {
+            let input = Input::range(debounce, DEBOUNCE_MS, 1, Unit::Milliseconds);
+            settings = settings.with(Setting::Debounce, input);
+        }
+        if self.wireless {
+            let sleep = u32::from(timing[field::SLEEP]);
+            if SLEEP_MINUTES.contains(&sleep) {
+                let input = Input::range(sleep, SLEEP_MINUTES, 1, Unit::MinutesOrOff);
+                settings = settings.with(Setting::PowerSaveMinutes, input);
+            }
+            let level = timing[field::BATTERY];
+            settings.battery_percent = (level <= 100).then_some(level);
+        }
+        settings
+    }
+
+    fn write_key_colours(
+        &self,
+        port: &mut dyn Port,
+        profile: u8,
+        chosen: &[(u8, Rgb)],
+    ) -> Result<(), Error> {
+        if chosen.is_empty() {
+            return Ok(());
+        }
+        let lighting = ask(port, Command::Lighting, &[profile])?;
+        let set = KeyColours::set_of(&lighting).ok_or(Error::ChangedMeanwhile)?;
+        let mut colours = KeyColours::read(port, profile, set)?;
+        for &(slot, code) in keys(self.iso) {
+            if let Some((_, colour)) = chosen.iter().find(|(key, _)| *key == code) {
+                colours.paint(slot.into(), *colour);
+            }
+        }
+        colours.store(port)?;
+        // Nowe barwy widać dopiero po ponownym wybraniu zestawu.
+        store(port, Command::Lighting, &lighting)
+    }
+}
+
+fn write_timing(port: &mut dyn Port, before: &Settings, after: &Settings) -> Result<(), Error> {
+    let old = ask(port, Command::Timing, &[])?;
+    let mut record = vec![0; REPORT_SIZE - 1];
+    for (setting, offset) in [
+        (Setting::PowerSaveMinutes, field::SLEEP),
+        (Setting::Debounce, field::DEBOUNCE),
+    ] {
+        let changed = after.number(setting) != before.number(setting);
+        let wanted = after.number(setting).filter(|_| changed);
+        record[offset] = wanted.map_or(old[offset], |number| number as u8);
+    }
+    store(port, Command::Timing, &record)
+}
+
 impl Family for Gsky {
     fn read(&self, port: &mut dyn Port) -> Result<Settings, Error> {
         let profile = active_profile(port)?;
         let lighting = ask(port, Command::Lighting, &[profile])?;
         let layers = Layers::read(port, profile)?;
         let mut settings = describe_lighting(&lighting)?;
-        let actions = actions();
+        let macros = self.read_macros(port, profile, &layers);
+        let actions = [actions(macros.is_some()), actions(false)];
         for &(slot, code) in keys(self.iso) {
-            let input = |layer| Input::choice(layers.action(layer, slot.into()), &actions);
+            let input =
+                |layer: usize| Input::choice(layers.action(layer, slot.into()), &actions[layer]);
             settings = settings
                 .with(Setting::Key(code), input(0))
                 .with(Setting::FnKey(code), input(1));
+        }
+        for (number, own) in macros.into_iter().flatten() {
+            settings = BANK.describe(settings, number, &own);
+        }
+        match read_snap_tap(port, profile) {
+            Ok(snap) => settings = snap.describe(settings),
+            Err(error) => trace::note("dark", format_args!("Gsky Snap Tap: {error:?}")),
         }
         settings.profiles = Some(Profiles {
             active: profile,
             count: PROFILES,
         });
-        if self.wireless {
-            let level = ask(port, Command::Timing, &[])?[field::BATTERY];
-            settings.battery_percent = (level <= 100).then_some(level);
-        }
-        Ok(settings)
+        Ok(self.describe_extras(port, &lighting, profile, settings))
     }
 
     fn write(&self, port: &mut dyn Port, before: &Settings, after: &Settings) -> Result<(), Error> {
@@ -171,31 +564,70 @@ impl Family for Gsky {
             return Err(Error::ChangedMeanwhile);
         }
         let changed = after.changed_from(before);
-        if changed.iter().any(|own| own.topic() == Topic::Lighting) {
+        let is_key = |own: &Setting| {
+            matches!(
+                own,
+                Setting::Key(_) | Setting::FnKey(_) | Setting::Macro(..)
+            )
+        };
+        // Najpierw sprawdzenie, a dopiero potem pierwszy zapis.
+        let keys = match changed.iter().any(is_key) {
+            true => {
+                let layers = Layers::read(port, profile)?;
+                let has_macros = changed.iter().any(|own| touches_macro(own, after));
+                let repeats = has_macros
+                    .then(|| Repeats::read(port, profile))
+                    .transpose()?;
+                let edits = BANK.edits(before, after, |number| {
+                    let repeat = repeats
+                        .as_ref()
+                        .and_then(|repeats| repeats.of(&layers, self.iso, number));
+                    let events = read_steps(port, number)?;
+                    Ok(events.map(|events| Macro { repeat, events }))
+                })?;
+                Some((layers, repeats, edits))
+            }
+            false => None,
+        };
+        if pairs::is_changed(&changed) {
+            let mut snap = read_snap_tap(port, profile)?;
+            snap.apply(before, after)?;
+            store_snap_tap(port, profile, &snap)?;
+        }
+        self.write_key_colours(port, profile, &changed_colours(&changed, after))?;
+        let is_lit = changed.iter().any(|own| own.topic() == Topic::Lighting);
+        let rate = after
+            .number(Setting::PollingRate)
+            .filter(|_| changed.contains(&Setting::PollingRate));
+        if is_lit || rate.is_some() {
             let old = ask(port, Command::Lighting, &[profile])?;
             let mut lighting = old.clone();
-            apply_lighting(&mut lighting, before, after)?;
+            if is_lit {
+                apply_lighting(&mut lighting, before, after)?;
+            }
+            if let Some(rate) = rate {
+                lighting[field::POLLING_RATE] = rate as u8;
+            }
             if lighting != old {
                 store(port, Command::Lighting, &lighting)?;
             }
         }
 
-        let is_key = |setting: &Setting| matches!(setting, Setting::Key(_) | Setting::FnKey(_));
-        if !changed.iter().any(is_key) {
-            return Ok(());
+        if changed
+            .iter()
+            .any(|own| matches!(own, Setting::Debounce | Setting::PowerSaveMinutes))
+        {
+            write_timing(port, before, after)?;
         }
-        let mut layers = Layers::read(port, profile)?;
-        for &(slot, code) in keys(self.iso) {
-            for (layer, setting) in [Setting::Key(code), Setting::FnKey(code)]
-                .into_iter()
-                .enumerate()
-            {
-                if let Some(action) = after.number(setting).filter(|_| changed.contains(&setting)) {
-                    layers.assign(layer, slot.into(), action);
-                }
-            }
+
+        match keys {
+            Some(keys) => self.write_keys(port, before, after, keys),
+            None => Ok(()),
         }
-        layers.store(port)
+    }
+
+    fn reshape_from(&self, stored: &Settings, changed: Setting, draft: Settings) -> Settings {
+        BANK.reshape(changed, pairs::reshape(stored, changed, draft))
     }
 
     fn select_profile(&self, port: &mut dyn Port, number: u8) -> Result<(), Error> {
@@ -310,6 +742,10 @@ fn effects() -> Arc<[Choice]> {
     ])
 }
 
+fn polling_rates() -> Arc<[Choice]> {
+    Choice::list(&[(1, "125 Hz"), (2, "250 Hz"), (3, "500 Hz"), (4, "1000 Hz")])
+}
+
 fn directions() -> Arc<[Choice]> {
     Choice::list(&[
         (0, t!("device.direction.right")),
@@ -323,7 +759,7 @@ const fn action(kind: u8, code: u8) -> u32 {
     (kind as u32) << 8 | code as u32
 }
 
-fn actions() -> Arc<[Choice]> {
+fn actions(has_macros: bool) -> Arc<[Choice]> {
     const KEY: u8 = 1;
     const MEDIA: u8 = 3;
     const MOUSE: u8 = 9;
@@ -346,8 +782,24 @@ fn actions() -> Arc<[Choice]> {
     let keys = codes
         .into_iter()
         .map(|code| (action(KEY, code), key_name(code)));
-    let all: Vec<_> = special.into_iter().chain(keys).collect();
-    Choice::list(&all)
+    let macros = BANK.actions(|number| action(MACRO_KIND, number));
+    special
+        .into_iter()
+        .chain(keys)
+        .map(|(value, label)| Choice { value, label })
+        .chain(macros.filter(|_| has_macros))
+        .collect()
+}
+
+/// Czy zmiana dotyczy makra albo klawisza, który ma je uruchamiać.
+fn touches_macro(setting: &Setting, after: &Settings) -> bool {
+    match setting {
+        Setting::Macro(..) => true,
+        Setting::Key(_) => after
+            .number(*setting)
+            .is_some_and(|action| action >> 8 == u32::from(MACRO_KIND)),
+        _ => false,
+    }
 }
 
 /// Miejsce w pamięci i kod HID klawisza.
@@ -398,10 +850,17 @@ mod tests {
             for profile in 1..=3 {
                 let mut lighting = vec![0; REPORT_SIZE - 1];
                 lighting[1] = profile;
+                lighting[field::POLLING_RATE] = 4;
                 lighting[field::EFFECT] = 5;
                 lighting[field::SPEED + 5] = 2;
                 lighting[85] = 0x68;
                 records.insert(vec![2, profile], lighting);
+                for packet in [1, 2] {
+                    let mut colours = vec![0; REPORT_SIZE - 1];
+                    colours[1..4].copy_from_slice(&[profile, 1, packet]);
+                    colours[200] = 0xee;
+                    records.insert(vec![10, profile, 1, packet], colours);
+                }
                 for layer in [1, 2] {
                     let mut keys = vec![0; REPORT_SIZE - 1];
                     keys[1..3].copy_from_slice(&[profile, layer]);
@@ -412,6 +871,25 @@ mod tests {
                     records.insert(vec![3, profile, layer], keys);
                 }
             }
+            for number in 1..=10 {
+                let mut own = vec![0; REPORT_SIZE - 1];
+                own[1] = number;
+                records.insert(vec![5, number], own);
+            }
+            for profile in 1..=3 {
+                for layer in [0, 1] {
+                    let mut repeats = vec![0; REPORT_SIZE - 1];
+                    repeats[1..3].copy_from_slice(&[layer, profile]);
+                    repeats[240] = 0xee;
+                    records.insert(vec![4, layer, profile], repeats);
+                }
+                let mut snap = vec![0; REPORT_SIZE - 1];
+                snap[1] = profile;
+                records.insert(vec![9, profile], snap);
+            }
+            let mut timing = vec![0; REPORT_SIZE - 1];
+            timing[1..5].copy_from_slice(&[10, 8, 77, 9]);
+            records.insert(vec![11], timing);
             Self {
                 records,
                 pending: None,
@@ -428,14 +906,17 @@ mod tests {
             let record = report[1..].to_vec();
             let key = |command: u8| match command {
                 2 => vec![2, record[1]],
-                _ => vec![3, record[1], record[2]],
+                10 => vec![10, record[1], record[2], record[3]],
+                11 => vec![11],
+                5 | 9 => vec![command, record[1]],
+                _ => vec![command, record[1], record[2]],
             };
             match record[0] {
                 0x81 => {
                     self.reply = record.clone();
                     self.reply[1] = self.profile;
                 }
-                read @ (0x82 | 0x83) => {
+                read @ (0x82..=0x85 | 0x89..=0x8b) => {
                     self.reply = self.records[&key(read & 0x7f)].clone();
                     self.reply[0] = read;
                 }
@@ -444,7 +925,15 @@ mod tests {
                     match (write, record[2]) {
                         (1, _) => self.profile = record[1],
                         (3, 1) => self.pending = Some((key(3), record)),
-                        (2 | 3, _) => {
+                        (9, on) => {
+                            // Odczyt oddaje te same dane w innym układzie.
+                            let mut snap = record.clone();
+                            snap[2] = 0;
+                            snap[7] = on;
+                            snap[8..248].copy_from_slice(&record[7..247]);
+                            self.records.insert(key(9), snap);
+                        }
+                        (2 | 3 | 4 | 5 | 10 | 11, _) => {
                             self.records.extend(self.pending.take());
                             self.records.insert(key(write), record);
                         }
@@ -479,6 +968,9 @@ mod tests {
         let before = KEYBOARD.read(port).unwrap();
         let mut after = before.clone();
         change(&mut after);
+        for setting in after.changed_from(&before) {
+            after = KEYBOARD.reshape_from(&before, setting, after);
+        }
         KEYBOARD.write(port, &before, &after).unwrap();
         KEYBOARD
             .read(port)
@@ -548,6 +1040,138 @@ mod tests {
         let refused = save_late(&mut port, choose_effect, (Setting::Brightness, 4));
         assert_eq!(refused, Err(Error::ChangedMeanwhile));
         assert!(port.writes.is_empty());
+    }
+
+    #[test]
+    fn key_colours_are_stored_as_channels_and_selected_again() {
+        let mut port = FakeKeyboard::new();
+        let settings = save(&mut port, |draft| {
+            assert_eq!(draft.colour(Setting::KeyColour(0x39)), None);
+            assert!(draft.set(Setting::Effect, Value::Number(PER_KEY)));
+        });
+        assert_eq!(
+            settings.colour(Setting::KeyColour(0x39)),
+            Some(Rgb(0, 0, 0))
+        );
+        port.writes.clear();
+        save(&mut port, |draft| {
+            let colour = Value::Colour(Rgb(1, 2, 3));
+            assert!(draft.set(Setting::KeyColour(0x39), colour));
+        });
+        assert_eq!(port.writes, [10, 10, 2]);
+        let first = &port.records[&vec![10, 1, 1, 1]];
+        assert_eq!((first[7 + 3], first[7 + 96 + 3], first[200]), (1, 2, 0));
+        assert_eq!(port.records[&vec![10, 1, 1, 2]][7 + 3], 3);
+        // Drugi profil ma własne barwy.
+        assert_eq!(port.records[&vec![10, 2, 1, 1]][7 + 3], 0);
+    }
+
+    #[test]
+    fn polling_rate_and_debounce_keep_everything_else() {
+        let mut port = FakeKeyboard::new();
+        let lighting = port.records[&vec![2, 1]].clone();
+        save(&mut port, |draft| {
+            // Kabel nie potrzebuje usypiania.
+            assert_eq!(draft.number(Setting::PowerSaveMinutes), None);
+            assert!(draft.set(Setting::PollingRate, Value::Number(3)));
+            assert!(draft.set(Setting::Debounce, Value::Number(5)));
+        });
+        assert_eq!(port.writes, [2, 11]);
+        let mut expected = lighting;
+        expected[field::POLLING_RATE] = 3;
+        assert_eq!(port.records[&vec![2, 1]][1..], expected[1..]);
+        assert_eq!(port.records[&vec![11]][..5], [11, 10, 5, 0, 0]);
+    }
+
+    #[test]
+    fn the_wireless_board_sleeps_but_hides_the_unclear_rate() {
+        let mut port = FakeKeyboard::new();
+        let wireless = Gsky {
+            iso: false,
+            wireless: true,
+        };
+        let settings = wireless.read(&mut port).unwrap();
+        assert_eq!(settings.battery_percent, Some(77));
+        assert_eq!(settings.number(Setting::PowerSaveMinutes), Some(10));
+        assert_eq!(settings.number(Setting::PollingRate), None);
+    }
+
+    #[test]
+    fn a_macro_plays_once_until_its_keys_say_otherwise() {
+        use ngine_core::device::{MacroPart, Step};
+        let step = |number| Setting::Macro(2, MacroPart::Step(number, Step::Event));
+        let repeat = Setting::Macro(2, MacroPart::Repeat);
+        let caps_lock = 7 + 2 * 3;
+        let mut port = FakeKeyboard::new();
+        let assigned = save(&mut port, |draft| {
+            // Powtarzanie należy do klawisza, a tego makra nikt jeszcze nie ma.
+            assert_eq!(draft.number(repeat), None);
+            assert!(draft.set(step(1), Value::Number(0x104)));
+            let second = Value::Number(action(MACRO_KIND, 2));
+            assert!(draft.set(Setting::Key(0x39), second));
+            assert!(!draft.clone().set(Setting::FnKey(0x39), second));
+        });
+        assert_eq!(port.writes, [3, 3, 4, 4, 5]);
+        let steps = &port.records[&vec![5, 2]][7..14];
+        assert_eq!(steps, [0x80, 50, 4, 0, 50, 4, 0]);
+        let repeats = &port.records[&vec![4, 0, 1]];
+        assert_eq!(repeats[caps_lock..caps_lock + 2], [0, 1]);
+        assert_eq!((repeats[7], repeats[240]), (0, 0));
+        assert_eq!(assigned.number(repeat), Some(0));
+
+        port.writes.clear();
+        save(&mut port, |draft| {
+            assert!(draft.set(repeat, Value::Number(3)));
+        });
+        assert_eq!(port.writes, [4, 4]);
+        let repeats = &port.records[&vec![4, 0, 1]];
+        assert_eq!(repeats[caps_lock..caps_lock + 2], [0xff, 0xff]);
+
+        // Drugi klawisz z tym samym makrem gra je tak samo.
+        save(&mut port, |draft| {
+            let second = Value::Number(action(MACRO_KIND, 2));
+            assert!(draft.set(Setting::Key(0x29), second));
+        });
+        assert_eq!(port.records[&vec![4, 0, 1]][7..9], [0xff, 0xff]);
+    }
+
+    #[test]
+    fn a_macro_with_mouse_clicks_is_left_alone() {
+        use ngine_core::device::{MacroPart, Step};
+        let mut port = FakeKeyboard::new();
+        let own = port.records.get_mut(&vec![5, 1]).unwrap();
+        own[7..10].copy_from_slice(&[0x80, 10, 0xb7]);
+        let settings = KEYBOARD.read(&mut port).unwrap();
+        let first = |number| Setting::Macro(number, MacroPart::Step(1, Step::Event));
+        assert_eq!(settings.number(first(1)), None);
+        assert_eq!(settings.number(first(2)), Some(0));
+    }
+
+    #[test]
+    fn snap_tap_is_read_from_another_place_than_it_is_written_to() {
+        use ngine_core::device::SnapPair;
+        let sides = Setting::SnapTap(SnapPair::LeftRight);
+        let mode = Setting::SnapTapMode(SnapPair::LeftRight);
+        let mut port = FakeKeyboard::new();
+        let own = port.records.get_mut(&vec![9, 1]).unwrap();
+        own[7..11].copy_from_slice(&[1, 2, 0x14, 0x08]);
+        save(&mut port, |draft| {
+            assert_eq!(draft.is_on(sides), Some(false));
+            assert!(draft.set(sides, Value::Toggle(true)));
+        });
+        assert_eq!(port.writes, [9]);
+        let stored = &port.records[&vec![9, 1]][7..15];
+        assert_eq!(stored, [1, 2, 0x14, 0x08, 0, 0x04, 0x07, 0]);
+        save(&mut port, |draft| {
+            assert!(draft.set(mode, Value::Number(3)));
+        });
+        assert_eq!(port.records[&vec![9, 1]][11], 3);
+
+        // Gdyby odczyt miał układ zapisu, klawisz stałby w miejscu rodzaju.
+        let own = port.records.get_mut(&vec![9, 1]).unwrap();
+        own[7..14].copy_from_slice(&[0, 0x04, 0x07, 0, 0x1a, 0x16, 0]);
+        let settings = KEYBOARD.read(&mut port).unwrap();
+        assert_eq!(settings.is_on(sides), None);
     }
 
     #[test]

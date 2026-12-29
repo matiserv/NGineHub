@@ -20,7 +20,7 @@ const DELAY: Duration = Duration::from_millis(1);
 /// Kod HID klawisza i numer diody w klawiaturze o nazwie USB `KD98`. Klawisz
 /// Fn leży w miejscu prawego klawisza Windows.
 #[rustfmt::skip]
-const LEDS: [(u8, u8); 98] = [
+pub(super) const LEDS: [(u8, u8); 98] = [
     (41, 1), (58, 2), (59, 3), (60, 4), (61, 5), (62, 6), (63, 7), (64, 8), (65, 9), (66, 10),
     (67, 11), (68, 12), (69, 13), (76, 119), (73, 116), (75, 118), (78, 121),
     (53, 19), (30, 20), (31, 21), (32, 22), (33, 23), (34, 24), (35, 25), (36, 26), (37, 27),

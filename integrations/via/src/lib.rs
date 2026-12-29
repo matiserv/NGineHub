@@ -1,13 +1,10 @@
 //! QmkNGine: klawiatury z QMK, które rozmawiają przez VIA albo Vial. Modelu nie
 //! ma na żadnej liście, więc klawiatura sama mówi, co potrafi.
 
-mod actions;
 mod art;
 mod board;
-mod definition;
 mod feature;
 mod keychron;
-mod names;
 mod native;
 mod standard;
 

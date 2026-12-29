@@ -1859,6 +1859,7 @@ static DP_ONE: Protocol = Protocol {
             Only(&[(0, 1), (5, 10), (11, 15)], Unknown),
         ),
         both("keys", &[Any(7, &[0x09, 0x89])], Cut(9, Buttons)),
+        both("macro", &[Any(7, &[0x0a, 0x8a])], Cut(9, Macro)),
     ],
     ..PLAIN
 };
@@ -1881,6 +1882,7 @@ static GSKY: Protocol = Protocol {
         ),
         only("timing", &[Any(1, &[0x0b, 0x8b])], &[(0, 2), (4, 5)]),
         both("keys", &[Any(1, &[0x03, 0x83])], Cut(3, Buttons)),
+        both("macro", &[Any(1, &[0x05, 0x85])], Cut(3, Macro)),
     ],
     ..PLAIN
 };
@@ -1897,6 +1899,8 @@ static WITMOD: Protocol = Protocol {
         // Ciąg producenta może zawierać dowolne pola po wersji firmware.
         both("model", &[Is(1, 0x0d)], Cut(6, Unknown)),
         both("light frame", &[Is(1, 0x0f)], Cut(6, Lights)),
+        both("keys", &[Is(1, 0x18)], Cut(6, Buttons)),
+        both("macro", &[Is(1, 0x19)], Cut(6, Macro)),
         light(
             "effect",
             &[Is(1, 0x07)],

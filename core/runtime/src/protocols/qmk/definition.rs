@@ -86,7 +86,7 @@ impl Definition {
         Self::parse(&json, options)
     }
 
-    pub(crate) fn parse(json: &[u8], options: u32) -> Option<Self> {
+    pub fn parse(json: &[u8], options: u32) -> Option<Self> {
         const LARGEST_MATRIX: std::ops::RangeInclusive<u8> = 1..=64;
         let File { matrix, layouts } = serde_json::from_slice(json).ok()?;
         let size = (matrix.rows, matrix.cols);
@@ -311,7 +311,7 @@ mod tests {
 
     #[test]
     fn a_definition_packed_like_in_the_firmware_is_read() {
-        let packed = include_bytes!("../testdata/definition.xz");
+        let packed = include_bytes!("../../../testdata/vial-definition.xz");
         let definition = Definition::unpack(packed, 0).unwrap();
         assert_eq!((definition.matrix, definition.places.len()), ((5, 14), 61));
         // Urwany i uszkodzony opis to błąd, a nie awaria.

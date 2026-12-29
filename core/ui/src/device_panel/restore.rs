@@ -364,8 +364,17 @@ impl Talk {
 
 /// Kilka pierwszych nazw i liczba pozostałych.
 pub(super) fn listed(names: impl ExactSizeIterator<Item = String>, most: usize) -> String {
+    listed_by(", ", names, most)
+}
+
+/// Jak wyżej, z innym rozdzielnikiem.
+pub(super) fn listed_by(
+    separator: &str,
+    names: impl ExactSizeIterator<Item = String>,
+    most: usize,
+) -> String {
     let rest = names.len().saturating_sub(most);
-    let names = names.take(most).collect::<Vec<_>>().join(", ");
+    let names = names.take(most).collect::<Vec<_>>().join(separator);
     if rest == 0 {
         names
     } else {

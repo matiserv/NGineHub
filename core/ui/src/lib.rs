@@ -51,7 +51,7 @@ mod spatial;
 mod sync;
 pub use host::{Integration, Navigation, in_hub, run, standalone};
 pub use status::{Collect, Reading, ask as ask_batteries};
-pub use sync::{DirectLights, OpenLights, RgbSupport};
+pub use sync::{DirectLights, OpenLights, RgbSupport, Rival};
 pub mod device_art;
 pub mod device_panel;
 pub mod driving;

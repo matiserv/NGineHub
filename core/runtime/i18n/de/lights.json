@@ -46,6 +46,7 @@
   "lights.alone": "Eigenes Licht",
   "lights.live_hint": "Genau diese Farben sendet das Programm gerade an das Gerät.",
   "lights.simulated_hint": "Der Treiber sendet noch keine Farben, daher siehst du den berechneten Effekt.",
+  "lights.failed": "Die App kann diesem Gerät keine Farben senden und versucht es erneut. Du kannst die Integration auch neu laden.",
   "lights.alone_hint": "Das Gerät zeigt den Effekt aus seinem Speicher. Wähle einen anderen, damit das Programm es steuert.",
   "lights.brush": "Pinsel",
   "lights.eraser": "Radierer",

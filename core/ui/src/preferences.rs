@@ -493,7 +493,11 @@ impl Settings {
     }
 
     fn participants(&self, layout: &Layout, cx: &mut Context<Self>) -> gpui::Div {
-        let inventory = cx.try_global::<crate::Inventory>().filter(|v| v.scanned);
+        let inventory = cx
+            .try_global::<crate::Inventory>()
+            .filter(|v| v.scanned)
+            .cloned();
+        let inventory = inventory.as_ref();
         let mut view = card(t!("hub.devices.group"));
         let mut any = false;
         let mut outside = Vec::new();
@@ -507,10 +511,15 @@ impl Settings {
                 continue;
             }
             let status = cx.global::<Services>().status(entry.id);
+            let yielding;
             let (text, color) = match status {
                 None => (t!("hub.sync.idle"), TEXT_DIM),
                 Some(Status::Starting) => (t!("hub.rgb.read"), TEXT_DIM),
                 Some(Status::Paused) => (t!("hub.rgb.paused"), WARNING),
+                Some(Status::Yielding(name)) => {
+                    yielding = t!("hub.rgb.yielding", name);
+                    (yielding.as_str(), WARNING)
+                }
                 Some(Status::Active) => (t!("hub.sync.active"), GOOD),
                 Some(Status::Failed) => (t!("hub.sync.error"), WARNING),
                 Some(Status::Missing) => (t!("hub.rgb.none"), WARNING),
@@ -553,9 +562,19 @@ impl Settings {
             } else {
                 for device in &devices {
                     label = label.child(device.name.clone());
+                    let own = device.instance.as_deref().and_then(|instance| {
+                        cx.global::<Services>()
+                            .device_status(device.kind.art(), instance)
+                    });
+                    // Wspólny powód stoi już obok nazwy marki.
+                    if let Some(obstacle) = own.filter(|_| own != status).and_then(Status::obstacle)
+                    {
+                        label = label.child(hint(obstacle).text_color(rgb(WARNING)));
+                    }
                 }
                 label = label.child(hint(entry.name));
             }
+            let title = crate::host::title(entry);
             let symbol = devices
                 .first()
                 .map_or_else(|| entry.symbol(), |d| d.kind.icon());
@@ -568,8 +587,16 @@ impl Settings {
                         div()
                             .max_w(px(180.))
                             .text_right()
-                            .child(hint(text).text_color(rgb(color))),
-                    ),
+                            .child(hint(text.to_owned()).text_color(rgb(color))),
+                    )
+                    .child(icon_button(
+                        format!("reload-{}", entry.id),
+                        Icon::Refresh,
+                        t!("hub.integration.reload", title),
+                        crate::sync::can_restart(entry, cx),
+                        cx,
+                        move |_, cx| crate::sync::restart(entry, cx),
+                    )),
             );
             any = true;
         }

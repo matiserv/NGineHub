@@ -345,7 +345,7 @@ impl Settings {
                     .map
                     .enabled(&lights::outputs::current(), key, port),
             cx,
-            move |_, _| argb::test_ends(k.clone(), id.clone()),
+            move |_, _| argb::start_test(k.clone(), id.clone()),
         );
         let (k, id) = pair();
         let reset = button(

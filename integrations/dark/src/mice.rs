@@ -15,8 +15,7 @@ pub struct Mouse {
     pub pid: u16,
     pub name: &'static str,
     pub link: Link,
-    /// Możliwe modele. Puste, gdy znamy mysz, ale nie potrafimy bezpiecznie
-    /// zmienić jej ustawień.
+    /// Możliwe modele. Puste w ME4 One Wired, która ma własny protokół.
     pub models: &'static [Model],
 }
 
@@ -24,6 +23,10 @@ impl Mouse {
     pub fn find(vid: u16, pid: u16) -> Option<&'static Self> {
         MICE.iter()
             .find(|mouse| (mouse.vid, mouse.pid) == (vid, pid))
+    }
+
+    pub fn is_me4_wired(&self) -> bool {
+        self.models.is_empty()
     }
 }
 
@@ -115,8 +118,6 @@ pub static MICE: &[Mouse] = &[
     mouse((0x3554, 0xfb05), "Nexus Ultra", Link::Cable, &[NEXUS_ULTRA]),
     mouse((0x25a7, 0xfa7b), "ME4 Wireless", Link::Cable, &[ME4]),
     mouse((0x25a7, 0xfa7c), "ME4 Wireless", Link::Receiver, &[ME4]),
-    // Zapis podmienia cały blok razem z przyciskami, a układu odczytu nikt
-    // jeszcze nie potwierdził na prawdziwej myszy.
     mouse((0x2ea8, 0x2203), "ME4 One Wired", Link::Cable, &[]),
 ];
 

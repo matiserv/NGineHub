@@ -3,6 +3,8 @@
 
 use ngine_core::protocols::sonix::{Layout, Link, Model};
 
+use crate::protocols::bfg::Board;
+
 /// Starsze klawiatury, każda grupa z własnym protokołem.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -21,9 +23,12 @@ pub enum Kind {
     /// Tylko kolory z programu, bo ustawień klawiatura nie pozwala odczytać.
     Kd3b,
     Witmod,
-    Via,
-    /// Znamy model, ale nie sprawdzony sposób zmiany jego ustawień.
-    RecognisedOnly,
+    /// ALU87B z przełącznikami magnetycznymi.
+    Gamma,
+    /// QMK z VIA, z osobną matrycą dla każdego układu.
+    Bfg(Board),
+    /// Terra Nova i Terra Nostra z fabrycznym oprogramowaniem.
+    Terra,
 }
 
 pub struct Older {
@@ -122,16 +127,26 @@ pub static OLDER: &[Older] = &[
         None,
         Kind::Witmod,
     ),
-    older((0x342d, 0xe392), "KD83A BFG Edition", None, Kind::Via),
-    older((0x342d, 0xe393), "KD87A BFG Edition", None, Kind::Via),
+    older(
+        (0x342d, 0xe392),
+        "KD83A BFG Edition",
+        None,
+        Kind::Bfg(Board::Kd83),
+    ),
+    older(
+        (0x342d, 0xe393),
+        "KD87A BFG Edition",
+        None,
+        Kind::Bfg(Board::Kd87),
+    ),
     older(
         (0x0c45, 0x8006),
         "Terra Nova",
         Some("Terra Nova"),
-        Kind::RecognisedOnly,
+        Kind::Terra,
     ),
-    older((0xfefe, 0x003d), "Terra Nostra", None, Kind::RecognisedOnly),
-    older((0x1ca4, 0x0101), "ALU87B Gamma", None, Kind::RecognisedOnly),
+    older((0xfefe, 0x003d), "Terra Nostra", None, Kind::Terra),
+    older((0x1ca4, 0x0101), "ALU87B Gamma", None, Kind::Gamma),
     older(
         (0x195d, 0x2061),
         "KD3B",
@@ -140,39 +155,46 @@ pub static OLDER: &[Older] = &[
     ),
 ];
 
+/// Tak opisuje swoje klawiatury konfigurator: makra mają wszystkie.
+const KEYBOARD: Model = Model {
+    macros: true,
+    ..Model::KEYBOARD
+};
 const ALU104: Model = Model {
     name: "ALU104",
     vid: 0x05ac,
     pid: 0x024f,
     layout: Layout::FULL,
-    ..Model::KEYBOARD
+    ..KEYBOARD
 };
 const ALU104_WIRELESS: Model = Model {
     name: "ALU104 Wireless",
     pid: 0x80cc,
     layout: Layout::FULL,
     key_delay: true,
-    ..Model::KEYBOARD
+    ..KEYBOARD
 };
 const ALU68A: Model = Model {
     name: "ALU68A Zenith",
     layout: Layout::PERCENT_65_HOME,
-    ..Model::KEYBOARD
+    ..KEYBOARD
 };
 /// Magnetyczny Relic, o 0,1 mm głębszy niż ALU87 HE.
 const RELIC: Model = Model {
     name: "ALU68A Relic",
     pid: 0x05ac,
     layout: Layout::PERCENT_65_HOME,
+    key_functions: true,
     magnetic: Some(330),
-    ..Model::KEYBOARD
+    ..KEYBOARD
 };
 const ALU87_HE: Model = Model {
     name: "ALU87 HE",
     pid: 0x80ac,
     layout: Layout::TKL,
+    key_functions: true,
     magnetic: Some(320),
-    ..Model::KEYBOARD
+    ..KEYBOARD
 };
 
 /// Nowsze klawiatury z konfiguratorem app.darkproject.eu.
@@ -318,15 +340,17 @@ pub static SONIX: &[Model] = &[
         usb_names: &["Terra Nostra V2"],
         layout: Layout::KEYS_81,
         key_delay: true,
-        ..Model::KEYBOARD
+        key_functions: true,
+        ..KEYBOARD
     },
     Model {
         name: "Terra Praesentis",
         pid: 0x80f1,
         usb_names: &["Terra Praesentis Black", "Terra Praesentis White"],
         layout: Layout::KEYS_81,
+        key_functions: true,
         magnetic: Some(330),
-        ..Model::KEYBOARD
+        ..KEYBOARD
     },
     Model {
         name: "ALU85A",
@@ -334,7 +358,7 @@ pub static SONIX: &[Model] = &[
         usb_names: &["ALU85A"],
         layout: Layout::KEYS_85,
         light_levels: 6,
-        ..Model::KEYBOARD
+        ..KEYBOARD
     },
     Model {
         name: "ALU85A (2.4 GHz)",
@@ -343,7 +367,7 @@ pub static SONIX: &[Model] = &[
         layout: Layout::KEYS_85,
         link: Link::Receiver,
         light_levels: 6,
-        ..Model::KEYBOARD
+        ..KEYBOARD
     },
     Model {
         usb_names: &[
@@ -378,7 +402,7 @@ pub static SONIX: &[Model] = &[
         usb_names: &["DPKB_ONIONITE_87_ANSI_BL_WL"],
         layout: Layout::TKL,
         key_delay: true,
-        ..Model::KEYBOARD
+        ..KEYBOARD
     },
     Model {
         name: "ALU87A Onionite V2 (2.4 GHz)",
@@ -387,7 +411,7 @@ pub static SONIX: &[Model] = &[
         layout: Layout::TKL,
         link: Link::Receiver,
         key_delay: true,
-        ..Model::KEYBOARD
+        ..KEYBOARD
     },
 ];
 

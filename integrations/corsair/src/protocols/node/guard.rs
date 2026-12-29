@@ -30,8 +30,9 @@ pub(crate) fn guard() -> Result<impl Drop, Error> {
     guard_for(400)?.ok_or(Error::Unavailable)
 }
 pub(crate) fn guard_for(ms: u32) -> Result<Option<impl Drop>, Error> {
-    let name = if cfg!(test) {
-        PCWSTR::null()
+    // Testy rywalizują tak samo, ale nie z programami na tym komputerze.
+    let name: PCWSTR = if cfg!(test) {
+        w!("Local\\NGineHubCorsairTestMutex")
     } else {
         w!("Global\\CorsairLinkReadWriteGuardMutex")
     };

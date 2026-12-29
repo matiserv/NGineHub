@@ -1,6 +1,6 @@
 # NGineHub on Linux
 
-NGineHub 0.4.5 has experimental x86_64 builds for Debian 13, Fedora and Arch Linux. Download the archive for your distribution or [build from source](#build-and-run). The main window, device panels, desk editor and RGB effects use the same Rust and GPUI code as the Windows app. Device support on Linux still needs tests with physical hardware. The compatibility ratings in [checked.md](../checked.md) do not establish Linux support.
+NGineHub 0.4.6 has experimental x86_64 builds for Debian 13, Fedora and Arch Linux. Download the archive for your distribution or [build from source](#build-and-run). The main window, device panels, desk editor and RGB effects use the same Rust and GPUI code as the Windows app. Device support on Linux still needs tests with physical hardware. The compatibility ratings in [checked.md](../checked.md) do not establish Linux support.
 
 ![RGB Studio with a simulated desk on Debian 13 under X11](images/linux-rgb.png)
 
@@ -39,11 +39,11 @@ Compare the printed digest with the line for this exact archive in `SHA256SUMS.t
 
 ### Launch the app
 
-In the same terminal, extract the archive and start the app as your regular desktop user. The example uses version 0.4.5.
+In the same terminal, extract the archive and start the app as your regular desktop user. The example uses version 0.4.6.
 
 ```sh
 tar -xzf "$archive"
-cd "NGineHub-0.4.5-linux-$distro-x64"
+cd "NGineHub-0.4.6-linux-$distro-x64"
 ./nginehub
 ```
 
@@ -209,7 +209,7 @@ NGineHub filters twice. The first filter runs before the data leaves the process
 | Output to HID and vendor interfaces | Always, except FIDO security keys |
 | Anything else, such as storage | Never |
 
-A vendor page is necessary but not sufficient. Some keyboards in software mode send key presses through the vendor channel. The second filter in NGineHub keeps input only if it looks like a reply to a request. Raw data stays in memory and is never written to disk.
+A vendor page is necessary but not sufficient. Some keyboards in software mode send key presses through the vendor channel. The second filter in NGineHub keeps input only if it looks like a reply to a request. Raw data stays in memory. It reaches the disk only if you [save the recording yourself](diagnostics.md#save-the-raw-recording).
 
 The stream starts with the descriptors that the kernel has stored since the device was connected. Nothing is sent to the device to get them.
 

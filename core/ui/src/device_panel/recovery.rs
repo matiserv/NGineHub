@@ -45,7 +45,7 @@ impl Proposal {
             if !edited.set(setting, value) {
                 return None;
             }
-            edited = connection.reshape(setting, edited);
+            edited = connection.reshape_from(now, setting, edited);
         }
         let complete = changed
             .iter()

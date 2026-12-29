@@ -33,10 +33,15 @@ use ngine_ui::{
 };
 use protocols::{
     HidPort,
+    bfg::Bfg,
     dp_one::DpOne,
+    gamma::Gamma,
     gsky::Gsky,
     kd3b::Kd3b,
     kd98::{self, Kd98},
+    me4::Me4,
+    terra::Terra,
+    terra_vial::TerraVial,
     witmod::{self, Witmod},
 };
 
@@ -81,30 +86,24 @@ pub fn usb_models() -> impl Iterator<Item = ngine_ui::catalogue::UsbModel> {
     use ngine_ui::catalogue::{Qualifier, UsbModel};
 
     let keyboards = catalog::SONIX.iter().flat_map(UsbModel::sonix);
-    let older = catalog::OLDER
-        .iter()
-        .filter(|m| m.kind != Kind::RecognisedOnly)
-        .map(|m| {
-            let usb = UsbModel::new(m.vid, m.pid);
-            match m.usb_name {
-                Some(name) => usb.matching(Qualifier::Product(name)),
-                None => usb,
-            }
-        });
-    let mice = mice::MICE
-        .iter()
-        .filter(|m| !m.models.is_empty())
-        .flat_map(|m| {
-            let usb = UsbModel::new(m.vid, m.pid);
-            if matches!((m.vid, m.pid), (0x25a7, 0xfa7b | 0xfa7c)) {
-                vec![
-                    usb.matching(Qualifier::ProductContains("dark project")),
-                    usb.matching(Qualifier::ProductContains("ME4")),
-                ]
-            } else {
-                vec![usb]
-            }
-        });
+    let older = catalog::OLDER.iter().map(|m| {
+        let usb = UsbModel::new(m.vid, m.pid);
+        match m.usb_name {
+            Some(name) => usb.matching(Qualifier::Product(name)),
+            None => usb,
+        }
+    });
+    let mice = mice::MICE.iter().flat_map(|m| {
+        let usb = UsbModel::new(m.vid, m.pid);
+        if matches!((m.vid, m.pid), (0x25a7, 0xfa7b | 0xfa7c)) {
+            vec![
+                usb.matching(Qualifier::ProductContains("dark project")),
+                usb.matching(Qualifier::ProductContains("ME4")),
+            ]
+        } else {
+            vec![usb]
+        }
+    });
     let vial = UsbModel::new(TERRA_WITH_VIAL.0, TERRA_WITH_VIAL.1)
         .matching(Qualifier::SerialContains(qmk::SERIAL_MARK));
     keyboards.chain(older).chain(mice).chain([vial])
@@ -116,21 +115,18 @@ pub fn catalogue() -> Vec<Listed> {
         .chain(catalog::OLDER.iter().map(Keyboard::Older))
         .chain([Keyboard::Vial])
         .map(|keyboard| {
-            let has_settings =
-                !matches!(&keyboard, Keyboard::Older(model) if model.kind == Kind::RecognisedOnly);
             let (vid, pid) = match &keyboard {
                 Keyboard::Older(m) => (m.vid, m.pid),
                 Keyboard::Sonix(m) => (m.vid, m.pid),
                 Keyboard::Vial => TERRA_WITH_VIAL,
             };
-            Listed::unchecked(DeviceKind::Keyboard, keyboard.name(), has_settings).usb(vid, pid)
+            Listed::unchecked(DeviceKind::Keyboard, keyboard.name(), true).usb(vid, pid)
         });
     // Odbiornik może należeć do kilku modeli, a kabel tylko do jednego.
     let cables = mice::MICE.iter().filter(|mouse| mouse.link == Link::Cable);
     let mice = cables.map(|mouse| {
         let name = format!("Dark Project {}", mouse.name);
-        Listed::unchecked(DeviceKind::Mouse, name, !mouse.models.is_empty())
-            .usb(mouse.vid, mouse.pid)
+        Listed::unchecked(DeviceKind::Mouse, name, true).usb(mouse.vid, mouse.pid)
     });
     keyboards.chain(mice).collect()
 }
@@ -170,7 +166,7 @@ impl Keyboard {
         let UsbInstance { vid, pid, id } = device.usb.clone();
         Some(match self {
             Self::Sonix(model) => Arc::new(SonixKeyboard::new(model, id)),
-            Self::Vial => Arc::new(QmkKeyboard::new(Firmware::Vial, vid, pid, id)),
+            Self::Vial => Arc::new(TerraVial::new(vid, pid, id)),
             Self::Older(model) => return connect_older(model.kind, device),
         })
     }
@@ -188,7 +184,7 @@ impl Keyboard {
         match kind {
             Kind::Kd98 { live: true } => Some(Shape::Keys { full: true }),
             Kind::Kd3b => Some(Shape::Keys { full: false }),
-            Kind::Via => Some(Shape::line(Element::Keyboard, 1)),
+            Kind::Bfg(_) => Some(Shape::line(Element::Keyboard, 1)),
             _ => None,
         }
     }
@@ -217,15 +213,16 @@ impl Keyboard {
             Self::Older(model) => match model.kind {
                 Kind::Kd98 { live: true } => t!("dark.note.kd98"),
                 Kind::Kd3b => t!("dark.note.kd3b"),
-                Kind::Via => t!("dark.note.via"),
+                Kind::Bfg(_) => t!("dark.note.via"),
                 Kind::Witmod => t!("dark.note.witmod"),
+                Kind::Gamma => t!("dark.note.gamma"),
                 Kind::Receiver => {
                     t!("dark.note.receiver")
                 }
-                Kind::RecognisedOnly => t!("dark.note.detected"),
-                Kind::Kd98 { live: false } | Kind::Gsky { .. } | Kind::DpOne { .. } => {
-                    t!("dark.note.onboard")
-                }
+                Kind::Kd98 { live: false }
+                | Kind::Gsky { .. }
+                | Kind::DpOne { .. }
+                | Kind::Terra => t!("dark.note.onboard"),
             },
         }
     }
@@ -246,7 +243,7 @@ impl Keyboard {
                 let place = collection(usb, 2, 0xffc2, 0x04);
                 Box::new(Kd3b(HidPort(place.open(&usb.id)?)))
             }
-            Kind::Via => return qmk(Firmware::Via),
+            Kind::Bfg(_) => return qmk(Firmware::Via),
             _ => return Err(Error::Unavailable),
         })
     }
@@ -308,8 +305,8 @@ fn connect_older(kind: Kind, device: &UsbDescription) -> Option<Arc<dyn Connecti
             collection: collection(usb, 3, 0xff00, 0x02),
             instance: id,
         }),
-        Kind::Kd98 { .. } => Arc::new(protocols::Keyboard {
-            family: Kd98,
+        Kind::Kd98 { live } => Arc::new(protocols::Keyboard {
+            family: if live { Kd98::by_led() } else { Kd98::SUNSET },
             collection: kd98_place(usb),
             instance: id,
         }),
@@ -318,8 +315,21 @@ fn connect_older(kind: Kind, device: &UsbDescription) -> Option<Arc<dyn Connecti
             collection: witmod_place(usb),
             instance: id,
         }),
-        Kind::Via => Arc::new(QmkKeyboard::new(Firmware::Via, vid, pid, id)),
-        Kind::Kd3b | Kind::RecognisedOnly => return None,
+        Kind::Gamma => Arc::new(protocols::Keyboard {
+            family: Gamma,
+            collection: collection(usb, 2, 0xffa0, 0x01),
+            instance: id,
+        }),
+        Kind::Bfg(board) => Arc::new(Bfg::new(board, vid, pid, id)),
+        Kind::Terra => Arc::new(protocols::Keyboard {
+            family: Terra,
+            collection: Collection {
+                interface: None,
+                ..collection(usb, 0, 0xff68, 0x61)
+            },
+            instance: id,
+        }),
+        Kind::Kd3b => return None,
     })
 }
 
@@ -403,7 +413,16 @@ impl<'a> Found<'a> {
     fn connect(&self) -> Option<Arc<dyn Connection>> {
         match self {
             Self::Keyboard(keyboard, device) => keyboard.connect(device),
-            Self::Mouse(mouse, _) if mouse.models.is_empty() => None,
+            Self::Mouse(mouse, device) if mouse.is_me4_wired() => {
+                Some(Arc::new(protocols::Keyboard {
+                    family: Me4,
+                    collection: Collection {
+                        interface: None,
+                        ..collection(&device.usb, 0, 0xff00, 0)
+                    },
+                    instance: device.usb.id.clone(),
+                }))
+            }
             Self::Mouse(mouse, device) => {
                 let UsbInstance { vid, pid, id } = device.usb.clone();
                 Some(Arc::new(CompxMouse::new(mouse.models, vid, pid, id)))
@@ -454,7 +473,7 @@ fn devices(batteries: bool) -> Vec<Device> {
             !batteries
                 || match device {
                     Found::Keyboard(keyboard, _) => keyboard.has_battery(),
-                    Found::Mouse(..) => true,
+                    Found::Mouse(mouse, _) => !mouse.is_me4_wired(),
                 }
         })
         .map(|found| Device {
@@ -504,12 +523,25 @@ mod tests {
     }
 
     #[test]
-    fn models_without_a_known_protocol_are_listed_but_never_connected() {
+    fn only_the_board_without_readable_settings_is_never_connected() {
         let dongle = usb(0x342d, 0xe411, "ONIONITE87_2.4G", "");
         assert!(name(&dongle).is_some());
         let keyboard = Keyboard::recognise(&dongle).unwrap();
         assert!(keyboard.connect(&dongle).is_some());
         assert!(keyboard.has_battery());
+        for (vid, pid, product) in [
+            (0x0c45, 0x8006, "Terra Nova"),
+            (0xfefe, 0x003d, ""),
+            (0x342d, 0xe392, ""),
+            (0x05ac, 0x0250, "SUNS_ANSI_EN"),
+        ] {
+            let device = usb(vid, pid, product, "");
+            let keyboard = Keyboard::recognise(&device).unwrap();
+            assert!(keyboard.connect(&device).is_some(), "{product}");
+        }
+        let live_only = usb(0x195d, 0x2061, "Turing Gaming Keyboard", "");
+        let keyboard = Keyboard::recognise(&live_only).unwrap();
+        assert!(keyboard.connect(&live_only).is_none());
         // Panel numeryczny innej klawiatury ma ten sam numer USB.
         assert_eq!(name(&usb(0x0c45, 0x8007, "NumPad", "")), None);
         assert_eq!(name(&usb(0x342d, 0xe40b, "Terra", "")), None);
@@ -562,7 +594,7 @@ mod tests {
             note(0x0c45, 0x810a, "DPKB_ONIONITE_87_ANSI_BL_WL"),
             t!("dark.note.sonix")
         );
-        assert_eq!(note(0x1ca4, 0x0101, ""), t!("dark.note.detected"));
+        assert_eq!(note(0x1ca4, 0x0101, ""), t!("dark.note.gamma"));
     }
 
     #[test]
@@ -571,7 +603,7 @@ mod tests {
         assert_eq!(name(&named).unwrap(), "Gaming Mouse (Dark Project Nexus?)");
         let wired = usb(0x2ea8, 0x2203, "", "");
         assert_eq!(name(&wired).unwrap(), "Dark Project ME4 One Wired?");
-        assert!(Found::new(&wired).unwrap().connect().is_none());
+        assert!(Found::new(&wired).unwrap().connect().is_some());
         assert!(Found::new(&named).unwrap().connect().is_some());
     }
 

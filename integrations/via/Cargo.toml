@@ -7,9 +7,7 @@ license.workspace = true
 [dependencies]
 dark = { path = "../dark" }
 genesis = { path = "../genesis" }
-lzma-rust2 = { version = "0.27", default-features = false, features = ["std", "xz"] }
 ngine-core.workspace = true
 ngine-ui.workspace = true
 nubi = { path = "../nubi" }
-serde.workspace = true
 serde_json.workspace = true

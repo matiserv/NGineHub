@@ -891,7 +891,7 @@ fn by_presence(
     })
 }
 
-fn title(entry: &Integration) -> &'static str {
+pub(crate) fn title(entry: &Integration) -> &'static str {
     if entry.id == crate::extensions::ID {
         t!("hub.sdk.title")
     } else {
@@ -936,8 +936,21 @@ impl Render for MoreIntegrations {
                         .child(card_title(title(entry)))
                         .child(hint((entry.description)())),
                 );
-            content = content
-                .child(panel_box().child(row().justify_between().gap_4().child(name).child(open)));
+            // Silnik Audio ma własny nadzór i przyciski na swojej stronie.
+            let reload = entry.sound.is_none().then(|| {
+                icon_button(
+                    format!("reload-{}", entry.id),
+                    Icon::Refresh,
+                    t!("hub.integration.reload", title(entry)),
+                    sync::can_restart(entry, cx),
+                    cx,
+                    move |_: &mut Self, cx| sync::restart(entry, cx),
+                )
+            });
+            let actions = row().flex_none().gap_2().children(reload).child(open);
+            content = content.child(
+                panel_box().child(row().justify_between().gap_4().child(name).child(actions)),
+            );
         }
         crate::spatial::scroll("more", div().id("more").size_full().child(content))
     }

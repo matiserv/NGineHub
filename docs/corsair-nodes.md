@@ -4,7 +4,13 @@ CorsNGine controls these seven USB devices directly on Windows. The driver sends
 
 ## Set up the outputs
 
-Select the controller in the ARGB settings. Each USB instance has its own saved outputs. Set the **physical length** to the address count of the whole chain. Set **active LEDs** to shorten an effect while still sending black to the remaining addresses. On a two-channel model a physical length of zero skips that output completely. Use the first and last LED test to check direction and length before enabling an effect.
+Select the controller in the ARGB settings. Each USB instance has its own saved outputs. Set the **physical length** to the address count of the whole chain. Set **active LEDs** to shorten an effect while still sending black to the remaining addresses. On a two-channel model a physical length of zero skips that output completely. Use the LED test to check direction and length before enabling an effect: all active LEDs light up, the first one red and the last one green.
+
+### Several controllers
+
+Two or more identical controllers work side by side. Each one has its own entry, for example **Corsair Lighting Node CORE #2**, with its own outputs and its own effect. A controller without an effect is never opened and keeps showing the effect saved in it, which looks like the manufacturer's mode. Choose an effect for each controller, or add each one to the shared layout in RGB Studio. LED strips start outside the 2D layout, so look for them in the list below it.
+
+If one controller stays in its own mode although it has an effect, open its page. The page says whether another program controls the lights or the controller cannot be reached.
 
 | Controller | USB ID | Outputs | Addresses per output | Total limit | Reset values |
 |---|---|---:|---|---:|---|
@@ -39,6 +45,8 @@ The [driver](../integrations/corsair/src/protocols/node.rs) matches the exact US
 The packet layout and refresh behavior are based on [OpenRGB’s direct mode](https://github.com/CalcProgrammer1/OpenRGB/blob/master/Controllers/CorsairLightingNodeController/CorsairLightingNodeController.cpp) and [OpenLinkHub Node CORE](https://github.com/jurkovic-nikola/OpenLinkHub/blob/main/src/devices/lncore/lncore.go). Only the commands in the table are used. The hardware effect configuration sequence described by the [liquidctl guide](https://github.com/liquidctl/liquidctl/blob/main/docs/corsair-commander-guide.md) is outside the live path. No code from these projects was incorporated.
 
 CorsNGine stops writing if it detects iCUE, its device service or an external OpenRGB session. It also avoids forcing hardware mode while one of these programs owns lighting. A short [shared Windows mutex](https://github.com/EvanMulawski/FanControl.CorsairLink#readme) protects individual request and reply pairs from other software that observes the same convention. Close any other RGB utility that independently sends colors.
+
+The device page names the program that holds the lights. Quit iCUE completely, including its service. NGineHub checks once a second and resumes on its own. To retry at once, select **Reload CorsNGine** in RGB Studio or the reload button on the integrations page.
 
 ## Verification
 

@@ -58,6 +58,8 @@
   "hub.gain.summary": "Grafikkarten, Messwerte und Beleuchtung",
   "hub.rgb.refresh": "Aktualisieren",
   "hub.rgb.paused": "Pausiert während der Aufnahme oder solange ein anderes Programm die Beleuchtung steuert.",
+  "hub.rgb.yielding": "{} steuert die Beleuchtung. Beende das Programm vollständig oder stoppe seinen Dienst, dann läuft RGB von selbst weiter.",
+  "hub.integration.reload": "{} neu laden",
   "hub.rgb.foreground": "Windows kann einer anderen App die Beleuchtung überlassen, wenn NGineHub im Hintergrund läuft.",
   "hub.rgb.unavailable": "Windows gibt die Beleuchtung momentan nicht frei. Öffne NGineHub im Vordergrund und prüfe die Einstellungen für dynamische Beleuchtung.",
   "hub.rgb.read": "Geräte werden gesucht…",

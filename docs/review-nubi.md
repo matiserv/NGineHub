@@ -25,7 +25,8 @@ See the [catalog](../integrations/nubi/src/catalog.rs). Read the protocol notes 
 - Tests use simulated keyboards. We have no results from physical units.
 - NK68 CNC live colors follow the Vial implementation and require firmware with direct mode. They still need a hardware test.
 - You can set the actuation point and Rapid Trigger for all keys or for a single key. Changing the global value overwrites the values of individual keys.
-- Macros, per-key colors, DKS, and Mod Tap remain in memory unchanged. You can change them in the manufacturer's configurator.
+- When Snap Tap is on, you can choose whether the last pressed key, one chosen key or neither of them works while both are held.
+- Macros, DKS, and Mod Tap remain in memory unchanged. You can change them in the manufacturer's configurator.
 - The Fn key cannot be reassigned to avoid losing access to its layer.
 - NK68 CNC does not have a USB ID in public sources. We recognize it by the name containing `NK68` and the Vial marker.
 - We do not support NM1 and NM2 mice, the NH1 headset or the NMIC1 microphone. We could not find their USB IDs or protocol.

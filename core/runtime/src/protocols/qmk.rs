@@ -2,10 +2,15 @@
 //! albo VIA. Kolory na żywo są w `live`, klawisze i rozpoznanie nieznanego
 //! modelu w `keymap`. Opis bajtów: docs/protocols/qmk.md.
 
+pub mod actions;
+pub mod definition;
 pub mod keymap;
 mod live;
+pub mod names;
 mod port;
 pub mod presence;
+pub mod remap;
+pub mod vial;
 mod wire;
 
 use std::collections::BTreeMap;

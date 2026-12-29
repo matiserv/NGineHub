@@ -58,6 +58,8 @@
   "hub.gain.summary": "Telemetria kart graficznych i sterowanie podświetleniem",
   "hub.rgb.refresh": "Odśwież",
   "hub.rgb.paused": "Wstrzymano na czas nagrywania lub sterowania przez inny program.",
+  "hub.rgb.yielding": "Światłami steruje {}. Zamknij ten program całkowicie lub zatrzymaj jego usługę, a RGB włączy się samo.",
+  "hub.integration.reload": "Przeładuj {}",
   "hub.rgb.foreground": "Windows może przekazać światła innej aplikacji, gdy okno NGineHub jest w tle.",
   "hub.rgb.unavailable": "Windows nie udostępnia teraz świateł. Przejdź do okna NGineHub i sprawdź ustawienia oświetlenia dynamicznego.",
   "hub.rgb.read": "Wykrywanie urządzeń…",

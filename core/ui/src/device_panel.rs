@@ -25,9 +25,11 @@ use crate::{
 
 mod aliases;
 mod cache;
+mod calibration;
 mod digital;
 mod graphs;
 mod light;
+mod macros;
 mod recovery;
 mod restore;
 mod view;
@@ -95,7 +97,7 @@ pub enum TaskGroup {
 impl TaskGroup {
     fn topic(topic: Topic) -> Self {
         match topic {
-            Topic::Keys | Topic::FnKeys | Topic::Buttons => Self::Input,
+            Topic::Keys | Topic::FnKeys | Topic::Macros | Topic::Buttons => Self::Input,
             Topic::Sensitivity | Topic::Response | Topic::Power => Self::Performance,
             Topic::Lighting | Topic::Screen => Self::Visual,
             Topic::Sound | Topic::Equaliser => Self::Audio,
@@ -395,6 +397,7 @@ impl Page {
                 let entry = cache::open(cx, self.integration.id, &device);
                 cx.new(|cx| {
                     let mut panel = Panel::new(device, artwork, editors, range, place, entry, cx);
+                    panel.integration = Some(self.integration);
                     panel.digital = digital::Monitor::new(self.integration, &panel.device, cx);
                     panel.aliases = aliases::Aliases::open(self.integration, &panel.device, cx);
                     panel.light.set_outputs(crate::rgb_outputs::for_panel(
@@ -537,10 +540,7 @@ impl Page {
             t!("hub.rgb.refresh"),
             true,
             cx,
-            |page, cx| {
-                crate::Inventory::refresh(cx);
-                page.reload(cx);
-            },
+            |page, cx| crate::sync::restart(page.integration, cx),
         );
         let page = panel_page()
             .child(heading(title, (self.integration.description)()).child(refresh))
@@ -787,6 +787,8 @@ struct Panel {
     artwork: Option<&'static Artwork>,
     cache: Rc<cache::Entry>,
     digital: Option<digital::Monitor>,
+    /// Marka, którą można przeładować ze strony urządzenia.
+    integration: Option<&'static Integration>,
     /// Tylko do wyświetlenia podczas odczytu. Nie służy do zapisu.
     preview: Option<Rc<Settings>>,
     /// Kopia robocza istnieje tylko po udanym odczycie.
@@ -812,7 +814,9 @@ struct Panel {
     keyboard_layer: u8,
     matrix_position: Option<(u8, u8)>,
     magnetic_key: Option<u16>,
+    macro_number: Option<u8>,
     travel: Option<(u16, Instant, Option<u8>)>,
+    calibration: calibration::State,
     /// Punkt wykresu trzymany myszą.
     grabbed: Option<Setting>,
     light: Light,
@@ -864,6 +868,7 @@ impl Panel {
             light: Light::new(&device),
             aliases: aliases::Aliases::default(),
             digital: None,
+            integration: None,
             artwork,
             device,
             draft: None,
@@ -883,7 +888,9 @@ impl Panel {
             keyboard_layer: 0,
             matrix_position: None,
             magnetic_key: None,
+            macro_number: None,
             travel: None,
+            calibration: calibration::State::default(),
             grabbed: None,
             shown: true,
             width: cache.width(range),
@@ -974,7 +981,7 @@ impl Panel {
     }
 
     fn busy(&self) -> bool {
-        self.operation.is_some()
+        self.operation.is_some() || self.calibration.is_running()
     }
 
     fn read(&mut self, cx: &mut Context<Self>) {
@@ -1323,7 +1330,7 @@ impl Panel {
                 self.failure = None;
             }
             self.confirming_reset = false;
-            draft.edited = Rc::new(connection.reshape(setting, edited));
+            draft.edited = Rc::new(connection.reshape_from(&draft.stored, setting, edited));
             draft.outcome = None;
             self.remember_draft();
         }

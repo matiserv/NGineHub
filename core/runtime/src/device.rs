@@ -5,7 +5,7 @@ pub mod balance;
 pub mod history;
 mod names;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -24,6 +24,7 @@ pub enum Topic {
     GameMode,
     Keys,
     FnKeys,
+    Macros,
     Buttons,
     Sound,
     Equaliser,
@@ -40,6 +41,7 @@ impl Topic {
             Self::GameMode => t!("device.topic.game_mode"),
             Self::Keys => t!("device.topic.keys"),
             Self::FnKeys => t!("device.topic.fn_keys"),
+            Self::Macros => t!("device.layer.macros"),
             Self::Buttons => t!("device.topic.buttons"),
             Self::Sound => t!("device.topic.sound"),
             Self::Equaliser => t!("device.topic.equaliser"),
@@ -56,10 +58,24 @@ pub enum SnapPair {
     ForwardBack,
 }
 
+impl SnapPair {
+    pub const ALL: [Self; 2] = [Self::LeftRight, Self::ForwardBack];
+
+    /// Kody HID obu klawiszy, w kolejności z nazwy pary.
+    pub fn keys(self) -> [u8; 2] {
+        match self {
+            Self::LeftRight => [0x04, 0x07],
+            Self::ForwardBack => [0x1a, 0x16],
+        }
+    }
+}
+
 /// Independent controls for one magnetic switch. Distances use Unit::Travel.
 /// Only fields implemented by a particular firmware are exposed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum Magnetic {
+    /// Dodatkowe działanie, od którego zależą pola poniżej.
+    Function,
     Actuation,
     Rapid,
     Press,
@@ -68,13 +84,59 @@ pub enum Magnetic {
     Top,
     Bottom,
     Secondary,
-    Dks(u8),
+    Dks(u8, Stroke),
+    /// Głębokość, na której klawisz zaczyna się wciskać i kończy puszczać.
+    DksStart,
+    /// Głębokość pełnego wciśnięcia.
+    DksFull,
+    HoldKey,
+    TapKey,
+    HoldTime,
+    Output,
+    Delay,
+    Macro(u8, Step),
     Socd,
+}
+
+/// Jedno z czterech działań DKS.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum Stroke {
+    Key,
+    /// W której części ruchu klawisz działa.
+    Moment,
+}
+
+/// Jeden krok makra zapisanego w klawiaturze.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum Step {
+    Event,
+    Pause,
+}
+
+/// Pole makra, które ma własny numer i nie należy do jednego klawisza.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum MacroPart {
+    Repeat,
+    Times,
+    /// Kroki liczone od 1.
+    Step(u8, Step),
+}
+
+impl MacroPart {
+    pub fn label(self) -> String {
+        match self {
+            Self::Repeat => t!("device.macro.repeat").into(),
+            Self::Times => t!("binding_editor.count").into(),
+            Self::Step(number, Step::Event) => t!("device.magnetic.event", number),
+            Self::Step(number, Step::Pause) => t!("device.macro.pause", number),
+        }
+    }
 }
 
 impl Magnetic {
     pub fn label(self) -> String {
         match self {
+            Self::Function => t!("device.magnetic.function").into(),
             Self::Actuation => t!("device.magnetic.actuation").into(),
             Self::Rapid => Setting::RapidTrigger.label(),
             Self::Press => Setting::RapidTriggerPress.label(),
@@ -83,7 +145,17 @@ impl Magnetic {
             Self::Top => Setting::TopDeadZone.label(),
             Self::Bottom => Setting::BottomDeadZone.label(),
             Self::Secondary => t!("device.magnetic.secondary").into(),
-            Self::Dks(n) => format!("DKS {n}"),
+            Self::Dks(n, Stroke::Key) => t!("device.magnetic.dks_key", n),
+            Self::Dks(n, Stroke::Moment) => t!("device.magnetic.dks_moment", n),
+            Self::DksStart => t!("device.magnetic.dks_start").into(),
+            Self::DksFull => t!("device.magnetic.dks_full").into(),
+            Self::HoldKey => t!("device.magnetic.hold").into(),
+            Self::TapKey => t!("device.magnetic.tap").into(),
+            Self::HoldTime => t!("device.magnetic.hold_time").into(),
+            Self::Output => t!("device.magnetic.output").into(),
+            Self::Delay => t!("device.magnetic.delay").into(),
+            Self::Macro(n, Step::Event) => t!("device.magnetic.event", n),
+            Self::Macro(n, Step::Pause) => t!("device.magnetic.pause", n),
             Self::Socd => "SOCD".into(),
         }
     }
@@ -243,6 +315,8 @@ pub enum Setting {
     LockAltF4,
     MacLayout,
     SnapTap(SnapPair),
+    /// Który klawisz pary działa, gdy oba są wciśnięte.
+    SnapTapMode(SnapPair),
     RapidTap,
     Key(u8),
     FnKey(u8),
@@ -251,6 +325,8 @@ pub enum Setting {
     MatrixColour(u8, u8),
     Encoder(u8, u8, bool),
     KeyColour(u8),
+    /// Makro o tym numerze, do którego odsyłają klawisze.
+    Macro(u8, MacroPart),
     Button(MouseButton),
     /// Klawisze wciskane razem z klawiszem przypisanym do przycisku.
     ButtonModifiers(MouseButton),
@@ -318,6 +394,15 @@ impl Setting {
                 | Self::Encoder(..)
                 | Self::Button(_)
                 | Self::ButtonModifiers(_)
+                | Self::Macro(..)
+                | Self::Magnetic(
+                    _,
+                    Magnetic::Dks(_, Stroke::Key)
+                        | Magnetic::HoldKey
+                        | Magnetic::TapKey
+                        | Magnetic::Output
+                        | Magnetic::Macro(..)
+                )
         )
     }
 
@@ -381,7 +466,8 @@ impl Setting {
             | Self::LockAltF4
             | Self::MacLayout
             | Self::RapidTap
-            | Self::SnapTap(_) => Topic::GameMode,
+            | Self::SnapTap(_)
+            | Self::SnapTapMode(_) => Topic::GameMode,
             Self::Key(_)
             | Self::LayerKey(..)
             | Self::MatrixKey(..)
@@ -389,6 +475,7 @@ impl Setting {
             | Self::Encoder(..)
             | Self::KeyColour(_) => Topic::Keys,
             Self::FnKey(_) => Topic::FnKeys,
+            Self::Macro(..) => Topic::Macros,
             Self::FunctionRow
             | Self::AutomaticPairing
             | Self::SwitchGaming
@@ -476,6 +563,13 @@ impl Setting {
             Self::RapidTap => t!("steel.apex.tap").into(),
             Self::SnapTap(SnapPair::LeftRight) => "Snap Tap A + D".into(),
             Self::SnapTap(SnapPair::ForwardBack) => "Snap Tap W + S".into(),
+            Self::SnapTapMode(pair) => {
+                format!(
+                    "{} · {}",
+                    Self::SnapTap(pair).label(),
+                    t!("device.snap.mode")
+                )
+            }
             Self::Key(code) => key_name(code).into(),
             Self::FnKey(code) => format!("Fn + {}", key_name(code)),
             Self::LayerKey(layer, key) => {
@@ -497,6 +591,7 @@ impl Setting {
                 if clockwise { "↻" } else { "↺" }
             ),
             Self::KeyColour(key) => format!("{} · RGB", key_name(key)),
+            Self::Macro(number, part) => format!("{} · {}", macro_name(number), part.label()),
             Self::Button(button) => button.label(),
             Self::ButtonModifiers(button) => t!("device.button_modifiers", button.label()),
             Self::DpiStageVertical(number) => t!("device.dpi_vertical", number),
@@ -591,12 +686,37 @@ pub fn key_name(code: u8) -> &'static str {
         0x46 => "PrtSc",
         0x47 => "ScrLk",
         0x48 => "Pause",
+        0xf0 => "Fn",
         0x68..=0x73 => EXTRA_FUNCTION_KEYS[usize::from(code - 0x68)],
         _ => crate::keys::KEYS
             .iter()
             .find(|key| key.hid == code)
             .map_or("?", |key| crate::i18n::label(key.name)),
     }
+}
+
+/// Krok makra: wciśnięcie albo puszczenie klawisza, np. „↓ A”.
+pub fn key_event(code: u8, is_press: bool) -> &'static str {
+    let arrow = if is_press { '↓' } else { '↑' };
+    lasting(format!("{arrow} {}", key_name(code)))
+}
+
+/// Nazwa makra na liście działań klawisza, np. „Makro 3”.
+pub fn macro_name(number: u8) -> &'static str {
+    lasting(t!("binding_editor.number", number))
+}
+
+/// Nazwy zależą od języka, a klawiszy i makr jest niewiele, więc każdy napis
+/// powstaje raz i zostaje do końca programu.
+fn lasting(text: String) -> &'static str {
+    static NAMES: Mutex<BTreeSet<&'static str>> = Mutex::new(BTreeSet::new());
+    let mut names = NAMES.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(name) = names.get(text.as_str()) {
+        return name;
+    }
+    let name: &'static str = text.leak();
+    names.insert(name);
+    name
 }
 
 /// Pozycja na liście wyboru: wartość z protokołu i jej nazwa.
@@ -931,6 +1051,19 @@ impl Settings {
             .map(|(_, input)| input.value())
     }
 
+    /// Kontrolki jednego przełącznika razem z ich zakresami.
+    pub fn switch(&self, id: u16) -> impl Iterator<Item = (Setting, &Input)> {
+        let all = self.controls.iter();
+        all.filter(move |(setting, _)| matches!(setting, Setting::Magnetic(key, _) if *key == id))
+            .map(|(setting, input)| (*setting, input))
+    }
+
+    pub fn input(&self, setting: Setting) -> Option<&Input> {
+        let mut all = self.controls.iter();
+        all.find(|(other, _)| *other == setting)
+            .map(|(_, input)| input)
+    }
+
     pub fn number(&self, setting: Setting) -> Option<u32> {
         match self.value(setting)? {
             Value::Number(number) => Some(number),
@@ -1040,6 +1173,8 @@ pub enum Error {
     HistoryUnavailable,
     /// Przed zapisem nie udało się oddać świateł ani ustawić bezpiecznego koloru.
     LightingUnavailable,
+    /// W pamięci urządzenia nie ma miejsca na nowe dane. Niczego nie wysłano.
+    NoRoom,
 }
 
 impl Error {
@@ -1057,6 +1192,7 @@ impl Error {
             Self::Recorded => t!("device.error.recorded"),
             Self::HistoryUnavailable => t!("device.error.history"),
             Self::LightingUnavailable => t!("device.error.lighting"),
+            Self::NoRoom => t!("device.error.no_room"),
         }
     }
 }
@@ -1070,6 +1206,15 @@ pub trait Connection: Send + Sync + 'static {
 
     /// Odczyt tylko wskazanego przełącznika, wyłącznie na żądanie.
     fn preview_travel(&self, _key: u16) -> Result<Box<dyn KeyTravel>, Error> {
+        Err(Error::Unavailable)
+    }
+
+    fn can_calibrate(&self) -> bool {
+        false
+    }
+
+    /// Zaczyna kalibrację przełączników. Porzucenie wyniku ją kończy.
+    fn calibrate(&self) -> Result<Box<dyn Calibration>, Error> {
         Err(Error::Unavailable)
     }
 
@@ -1095,6 +1240,12 @@ pub trait Connection: Send + Sync + 'static {
         draft
     }
 
+    /// Jak `reshape`, ale zna też ostatni odczyt. Potrzebne, gdy cofnięta
+    /// zmiana ma przywrócić kontrolki, które wcześniej zniknęły.
+    fn reshape_from(&self, _stored: &Settings, changed: Setting, draft: Settings) -> Settings {
+        self.reshape(changed, draft)
+    }
+
     /// Dostępne, gdy `Settings::profiles` podaje więcej niż jeden profil.
     fn select_profile(&self, _number: u8) -> Result<Settings, Error> {
         Err(Error::Unavailable)
@@ -1114,6 +1265,13 @@ pub trait Connection: Send + Sync + 'static {
 /// Strumień dla jednego klawisza. Brak próbki różni się od zwolnienia.
 pub trait KeyTravel: Send {
     fn percent(&mut self) -> Result<Option<u8>, Error>;
+}
+
+/// Trwająca kalibracja. Użytkownik wciska do końca każdy klawisz po kolei.
+pub trait Calibration: Send {
+    /// Klawisze, na które urządzenie jeszcze czeka, według `Magnetic::key`.
+    /// Pusta lista oznacza koniec.
+    fn remaining(&mut self) -> Result<Vec<u16>, Error>;
 }
 
 /// Kto rozmawia teraz z jednym egzemplarzem.

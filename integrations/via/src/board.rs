@@ -6,20 +6,17 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use ngine_core::{
     adapters::UsbInstance,
-    device::{Connection, Error, Input, Origin, Setting, Settings, Storage},
+    device::{Connection, Error, Origin, Setting, Settings, Storage},
     layout::Element,
     lights::{self, Output, Shape, Spot},
     protocols::qmk::{
         self, Firmware, Port, QmkKeyboard,
-        keymap::{self, Identity, Lamp, Vial},
+        definition::Place,
+        keymap::{self, Identity, Lamp},
+        names,
+        vial::Keys,
     },
 };
-
-use crate::actions::Codes;
-use crate::definition::{Definition, Place};
-use crate::names;
-
-const BASE_LAYER: u8 = 0;
 
 /// Wynik poznania. `None`, gdy to nie jest klawiatura QMK.
 type Known = BTreeMap<String, Option<Arc<Profile>>>;
@@ -293,104 +290,6 @@ impl Profile {
     }
 }
 
-/// Miejsca klawiszy i ich kody HID, stałe od pierwszego odczytu. Dzięki temu
-/// klawisz nie zmienia nazwy razem z działaniem.
-#[derive(Debug)]
-struct Keys {
-    matrix: (u8, u8),
-    layers: u8,
-    codes: Codes,
-    places: Vec<(Place, u8)>,
-}
-
-impl Keys {
-    /// Uszkodzony opis odbiera tylko zmianę klawiszy, a nie całą klawiaturę.
-    fn find(port: &mut dyn Port, vial: Vial, options: u32) -> Result<Option<Self>, Error> {
-        let packed = match keymap::definition(port, vial) {
-            Err(Error::UnexpectedReply) => return Ok(None),
-            packed => packed?,
-        };
-        let Some(Definition { matrix, places }) = Definition::unpack(&packed, options) else {
-            return Ok(None);
-        };
-        let layers = keymap::layer_count(port)?;
-        let base = keymap::read_layer(port, matrix, BASE_LAYER)?;
-        let codes: Vec<_> = places
-            .iter()
-            .map(|place| base[index(matrix, place)])
-            .collect();
-        let names = names::assign(&places, &codes);
-        Ok(Some(Self {
-            matrix,
-            layers,
-            codes: Codes::new(vial.protocol),
-            places: places
-                .into_iter()
-                .zip(names)
-                .filter_map(|(place, name)| Some((place, name?)))
-                .collect(),
-        }))
-    }
-
-    /// Pierwsza warstwa, do której prowadzi któryś klawisz z podstawowej.
-    fn fn_layer(&self, base: &[u16]) -> Option<u8> {
-        self.places.iter().find_map(|(place, _)| {
-            let layer = self.codes.target(base[index(self.matrix, place)])?;
-            (1..self.layers).contains(&layer).then_some(layer)
-        })
-    }
-
-    fn read(&self, port: &mut dyn Port, settings: Settings) -> Result<Settings, Error> {
-        let options = self.codes.choices(self.layers);
-        let with_layer = |settings, codes: &[u16], setting: fn(u8) -> Setting| {
-            self.places
-                .iter()
-                .fold(settings, |settings: Settings, (place, name)| {
-                    let code = codes[index(self.matrix, place)];
-                    settings.with(setting(*name), Input::choice(code.into(), &options))
-                })
-        };
-        let base = keymap::read_layer(port, self.matrix, BASE_LAYER)?;
-        let settings = with_layer(settings, &base, Setting::Key);
-        let Some(layer) = self.fn_layer(&base) else {
-            return Ok(settings);
-        };
-        let codes = keymap::read_layer(port, self.matrix, layer)?;
-        Ok(with_layer(settings, &codes, Setting::FnKey))
-    }
-
-    fn write(&self, port: &mut dyn Port, before: &Settings, after: &Settings) -> Result<(), Error> {
-        let base = keymap::read_layer(port, self.matrix, BASE_LAYER)?;
-        let fn_layer = self.fn_layer(&base);
-        let mut changes = Vec::new();
-        for setting in after.changed_from(before) {
-            let (name, layer) = match setting {
-                Setting::Key(name) => (name, BASE_LAYER),
-                Setting::FnKey(name) => (name, fn_layer.ok_or(Error::ChangedMeanwhile)?),
-                _ => continue,
-            };
-            let place = self.places.iter().find(|(_, other)| *other == name);
-            let (Place { row, column, .. }, _) = place.ok_or(Error::ChangedMeanwhile)?;
-            let code = after.number(setting).and_then(|n| u16::try_from(n).ok());
-            let current = keymap::read_key(port, layer, *row, *column)?;
-            // Klawisz mógł w tym czasie zmienić Vial.
-            if before.number(setting) != Some(current.into()) {
-                return Err(Error::ChangedMeanwhile);
-            }
-            changes.push(((layer, *row, *column), code.ok_or(Error::Unavailable)?));
-        }
-        for (place, code) in changes {
-            keymap::write_key(port, place, code)?;
-        }
-        Ok(())
-    }
-}
-
-/// Miejsce klawisza na liście kodów warstwy.
-fn index((_, columns): (u8, u8), place: &Place) -> usize {
-    usize::from(place.row) * usize::from(columns) + usize::from(place.column)
-}
-
 /// Diody w kolejności firmware'u. Dioda klawisza leży tam, gdzie klawisz na
 /// rysunku, a pozostałe tam, gdzie umieścił je firmware.
 fn shape(lamps: &[Lamp], keys: Option<&Keys>) -> Shape {
@@ -429,7 +328,7 @@ mod tests {
     use ngine_core::device::Value;
     use ngine_core::protocols::qmk::Report;
 
-    const DEFINITION: &[u8] = include_bytes!("../testdata/definition.xz");
+    const DEFINITION: &[u8] = include_bytes!("../../../core/runtime/testdata/vial-definition.xz");
     const ROWS: usize = 5;
     const COLUMNS: usize = 14;
     const LAYERS: usize = 4;

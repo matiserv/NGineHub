@@ -17,7 +17,7 @@ Own a device on this list? [Tell us what works](https://github.com/matiserv/NGin
 | Logitech | 2 | 110 | 5 |
 | Razer | 0 | 425 | 51 |
 | Genesis | 0 | 12 | 16 |
-| Dark Project | 0 | 40 | 4 |
+| Dark Project | 0 | 44 | 0 |
 | Nubi and AJAZZ | 0 | 15 | 0 |
 | Corsair | 0 | 133 | 0 |
 | Wooting | 0 | 15 | 0 |
@@ -1080,6 +1080,7 @@ Own a device on this list? [Tell us what works](https://github.com/matiserv/NGin
 - ALU87A Onionite V2 Wireless
 - ALU87A Onionite Wireless
 - ALU87A Onionite Wireless (2.4 GHz)
+- ALU87B Gamma
 - DP One 87
 - DP One 87 ISO
 - KD3B
@@ -1088,30 +1089,20 @@ Own a device on this list? [Tell us what works](https://github.com/matiserv/NGin
 - KD87A BFG Edition
 - KD98A
 - KD98A Sunset
+- Terra Nostra
 - Terra Nostra V2
+- Terra Nova
 - Terra Nova / Nostra
 - Terra Praesentis
 
 **Mice**
 
+- ME4 One Wired
 - ME4 Wireless
 - Nexus
 - Nexus Ultra
 - Novus
 - Novus Onionite
-
-
-### Detection only
-
-**Keyboards**
-
-- ALU87B Gamma
-- Terra Nostra
-- Terra Nova
-
-**Mice**
-
-- ME4 One Wired
 
 
 ## Nubi and AJAZZ
@@ -2660,7 +2651,7 @@ The driver reports temperature and power for these brands’ NVIDIA graphics car
 | Dark Project | Dark Project ALU87A Onionite V2 Wireless | 0C45:810A | Expected |
 | Dark Project | Dark Project ALU87A Onionite Wireless | 342D:E410 | Expected |
 | Dark Project | Dark Project ALU87A Onionite Wireless (2.4 GHz) | 342D:E411 | Expected |
-| Dark Project | Dark Project ALU87B Gamma | 1CA4:0101 | Detection only |
+| Dark Project | Dark Project ALU87B Gamma | 1CA4:0101 | Expected |
 | Dark Project | Dark Project DP One 87 | 1A2C:1514 | Expected |
 | Dark Project | Dark Project DP One 87 ISO | 1A2C:1513 | Expected |
 | Dark Project | Dark Project KD3B | 195D:2061 | Expected |
@@ -2671,16 +2662,16 @@ The driver reports temperature and power for these brands’ NVIDIA graphics car
 | Dark Project | Dark Project KD98A | 05AC:0250 | Expected |
 | Dark Project | Dark Project KD98A Sunset | 05AC:024F | Expected |
 | Dark Project | Dark Project KD98A Sunset | 05AC:0250 | Expected |
-| Dark Project | Dark Project ME4 One Wired | 2EA8:2203 | Detection only |
+| Dark Project | Dark Project ME4 One Wired | 2EA8:2203 | Expected |
 | Dark Project | Dark Project ME4 Wireless | 25A7:FA7B | Expected |
 | Dark Project | Dark Project Nexus | 3554:F53D | Expected |
 | Dark Project | Dark Project Nexus Ultra | 3554:FB05 | Expected |
 | Dark Project | Dark Project Novus | 3554:FB06 | Expected |
 | Dark Project | Dark Project Novus | 3554:FB09 | Expected |
 | Dark Project | Dark Project Novus Onionite | 3554:F511 | Expected |
-| Dark Project | Dark Project Terra Nostra | FEFE:003D | Detection only |
+| Dark Project | Dark Project Terra Nostra | FEFE:003D | Expected |
 | Dark Project | Dark Project Terra Nostra V2 | 0C45:8007 | Expected |
-| Dark Project | Dark Project Terra Nova | 0C45:8006 | Detection only |
+| Dark Project | Dark Project Terra Nova | 0C45:8006 | Expected |
 | Dark Project | Dark Project Terra Nova / Nostra | 342D:E40B | Expected |
 | Dark Project | Dark Project Terra Praesentis | 0C45:80F1 | Expected |
 | Endorfy and SPC Gear | Endorfy Celeris 1800 | 3738:00BC | Expected |

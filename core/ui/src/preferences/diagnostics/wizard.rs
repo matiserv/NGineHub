@@ -2,7 +2,7 @@
 //! wspólna z importem pliku. Do raportu od razu trafiają tylko dane bezpieczne.
 //! Reszta leży w pamięci kreatora, a zgoda na nią dotyczy jednego raportu.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::AnyElement;
 use ngine_core::privacy::{GroupId, GroupView};
@@ -11,7 +11,7 @@ use ngine_core::usb_capture::{self as usb, Availability, Finish, Offer, Prompt};
 use ngine_core::usb_record::{Capture, Recording};
 
 use super::*;
-use crate::report::{Outcome, Session, Stage, Trouble};
+use crate::report::{Outcome, RawCapture, Session, Stage, Trouble};
 
 const GUIDE: &str = if cfg!(windows) {
     "https://github.com/matiserv/NGineHub/blob/main/docs/diagnostics.md#record-from-the-problem-report"
@@ -23,12 +23,26 @@ const PAGE: usize = 20;
 const LIVE: Duration = Duration::from_millis(300);
 /// Tak często usuwamy przeterminowane dane, gdy nikt nic nie robi.
 const IDLE: Duration = Duration::from_secs(20);
+/// Tyle surowe nagranie czeka w pamięci na zapisanie do pliku.
+const RAW_LIFE: Duration = Duration::from_secs(30 * 60);
 
 #[derive(Default)]
 pub(super) struct Wizard {
     step: Step,
     /// Rośnie z każdym krokiem, więc spóźnione wyniki się nie liczą.
     turn: u32,
+    /// Należy do bieżącego kroku i znika razem z nim.
+    raw: Option<Raw>,
+}
+
+/// Nagranie na żywo, które użytkownik może zapisać do pliku.
+struct Raw {
+    capture: RawCapture,
+    model: Option<(u16, u16)>,
+    since: Instant,
+    saving: bool,
+    /// Ścieżka zapisanego pliku albo błąd.
+    saved: Option<Result<String, ()>>,
 }
 
 #[derive(Default)]
@@ -192,6 +206,27 @@ impl Wizard {
     fn enter(&mut self, step: Step) {
         self.turn += 1;
         self.step = step;
+        self.raw = None;
+    }
+
+    fn keep_raw(&mut self, capture: Option<RawCapture>, model: Option<(u16, u16)>) {
+        self.raw = capture.map(|capture| Raw {
+            capture,
+            model,
+            since: Instant::now(),
+            saving: false,
+            saved: None,
+        });
+    }
+
+    /// `true`, gdy właśnie minął czas na zapisanie.
+    fn expire_raw(&mut self) -> bool {
+        let is_old = |raw: &Raw| !raw.saving && raw.since.elapsed() > RAW_LIFE;
+        let expired = self.raw.as_ref().is_some_and(is_old);
+        if expired {
+            self.raw = None;
+        }
+        expired
     }
 
     /// Kreator zajmuje miejsce przycisków, dopóki nie ma nagrania.
@@ -401,13 +436,18 @@ impl Settings {
     }
 
     fn wizard_tick(&mut self, cx: &mut Context<Self>) {
+        if self.diagnostics.wizard.expire_raw() {
+            cx.notify();
+        }
         match &mut self.diagnostics.wizard.step {
             Step::Live(live) => {
-                let result = live.session.take();
-                match result {
-                    Some(Ok(outcome)) => self.review_live(outcome, cx),
-                    Some(Err(trouble)) => self.recording_failed(trouble, cx),
-                    None => {}
+                if let Some(result) = live.session.take() {
+                    let (raw, model) = (live.session.take_raw(), live.unit.model());
+                    match result {
+                        Ok(outcome) => self.review_live(outcome, cx),
+                        Err(trouble) => self.recording_failed(trouble, cx),
+                    }
+                    self.diagnostics.wizard.keep_raw(raw, model);
                 }
                 cx.notify();
             }
@@ -436,6 +476,7 @@ impl Settings {
         let needs_command = matches!(trouble, Trouble::NoPrompt | Trouble::Unavailable(_));
         wizard.enter(Step::Failed(trouble, None));
         let turn = wizard.turn;
+        self.watch_wizard(IDLE, cx);
         let Some(unit) = unit.filter(|_| needs_command) else {
             return;
         };
@@ -585,10 +626,95 @@ impl Settings {
                     _ => Offer::Record,
                 };
                 let text = trouble_text(trouble, device, command.is_some());
-                Some(self.obstacle_view(text, command.as_deref(), offer, cx))
+                let raw = self.raw_view(cx);
+                let page = self.obstacle_view(text, command.as_deref(), offer, cx);
+                Some(page.children(raw))
             }
-            Step::Review(review) => self.review_view(review, cx),
+            Step::Review(review) => {
+                let parts = [self.raw_view(cx), self.review_view(review, cx)];
+                let mut parts = parts.into_iter().flatten().peekable();
+                parts.peek()?;
+                Some(column().gap_2().children(parts))
+            }
         }
+    }
+
+    /// Zapis surowego nagrania. Nie zależy od raportu ani od zgody na pakiety.
+    fn raw_view(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
+        let raw = self.diagnostics.wizard.raw.as_ref()?;
+        let bytes = size(raw.capture.len() as u64);
+        let save = button_with(
+            "report-raw-save",
+            Icon::Save,
+            t!("diagnostics.raw.save", bytes),
+            !raw.saving,
+            cx,
+            Self::save_raw,
+        );
+        let result = raw.saved.as_ref().map(|saved| match saved {
+            Ok(path) => hint(t!("diagnostics.raw.saved", path)).text_color(rgb(GOOD)),
+            Err(()) => warning(t!("diagnostics.raw.failed")),
+        });
+        let cut = raw.capture.is_cut;
+        Some(
+            column()
+                .gap_2()
+                .child(row().child(save))
+                .children(result)
+                .children(cut.then(|| hint(t!("diagnostics.raw.cut"))))
+                .child(warning(t!("diagnostics.raw.warning"))),
+        )
+    }
+
+    fn save_raw(&mut self, cx: &mut Context<Self>) {
+        let wizard = &mut self.diagnostics.wizard;
+        let Some(raw) = wizard.raw.as_mut().filter(|raw| !raw.saving) else {
+            return;
+        };
+        let Some(folder) = std::env::home_dir().filter(|folder| folder.is_absolute()) else {
+            raw.saved = Some(Err(()));
+            return;
+        };
+        raw.saving = true;
+        raw.saved = None;
+        let capture = raw.capture.clone();
+        let turn = wizard.turn;
+        let downloads = folder.join("Downloads");
+        let folder = if downloads.is_dir() {
+            downloads
+        } else {
+            folder
+        };
+        let name = RawCapture::file_name(raw.model, usb::now());
+        let prompt = cx.prompt_for_new_path(&folder, Some(&name));
+        cx.spawn(async move |view, cx| {
+            let saved = match prompt.await {
+                Ok(Ok(Some(path))) => {
+                    let write = async move { capture.save(&path) };
+                    Some(cx.background_spawn(write).await)
+                }
+                // Zamknięte okno wyboru to nie błąd.
+                Ok(Ok(None)) => None,
+                _ => Some(Err(std::io::ErrorKind::Other.into())),
+            };
+            let _ = view.update(cx, |view, cx| {
+                if let Some(Ok(path)) = &saved {
+                    cx.reveal_path(path);
+                }
+                let wizard = &mut view.diagnostics.wizard;
+                if let Some(raw) = wizard.raw.as_mut().filter(|_| wizard.turn == turn) {
+                    raw.saving = false;
+                    raw.saved = saved.map(|saved| {
+                        let shown = saved.map(|path| path.display().to_string());
+                        shown.map_err(|error| {
+                            trace::error("report", format_args!("recording not saved: {error}"));
+                        })
+                    });
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     fn close_button(cx: &mut Context<Self>) -> AnyElement {
@@ -1109,6 +1235,7 @@ mod tests {
         let wizard = Wizard {
             step: Step::Review(Box::new(review)),
             turn: 1,
+            raw: None,
         };
         assert_eq!(report(&kept(&answers, &wizard)), safe);
         let Step::Review(mut review) = wizard.step else {
@@ -1144,6 +1271,7 @@ mod tests {
             wizard: Wizard {
                 step: Step::Review(Box::new(review)),
                 turn: 1,
+                raw: None,
             },
             ..Form::default()
         };
@@ -1284,6 +1412,29 @@ mod tests {
     }
 
     #[test]
+    fn the_raw_copy_lasts_as_long_as_its_step_and_at_most_half_an_hour() {
+        let with_raw = || {
+            let mut wizard = Wizard::default();
+            wizard.keep_raw(Some(RawCapture::sample()), Some((0x1ca4, 0x0101)));
+            wizard
+        };
+        let mut wizard = with_raw();
+        assert!(!wizard.expire_raw() && wizard.raw.is_some());
+        wizard.close();
+        assert!(wizard.raw.is_none());
+
+        let mut wizard = with_raw();
+        let old = Instant::now().checked_sub(RAW_LIFE + Duration::from_secs(1));
+        // Świeżo uruchomiony komputer nie ma tak dawnej chwili.
+        let Some(old) = old else { return };
+        let raw = wizard.raw.as_mut().unwrap();
+        (raw.since, raw.saving) = (old, true);
+        assert!(!wizard.expire_raw(), "zapis w toku");
+        wizard.raw.as_mut().unwrap().saving = false;
+        assert!(wizard.expire_raw() && wizard.raw.is_none());
+    }
+
+    #[test]
     fn leaving_the_tab_discards_the_choice_and_cancels_the_wizard_turn() {
         let (mut review, unknown, _) = review();
         review.offer(true);
@@ -1292,6 +1443,7 @@ mod tests {
             wizard: Wizard {
                 step: Step::Review(Box::new(review)),
                 turn: 7,
+                raw: None,
             },
             ..Form::default()
         };

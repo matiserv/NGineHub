@@ -14,6 +14,8 @@ struct Fake {
     pending: bool,
     stale: usize,
     fail_at: Option<(usize, Option<Vec<u8>>)>,
+    /// Tyle prawdziwy kontroler myśli nad odpowiedzią.
+    delay: Duration,
 }
 
 impl Port for Fake {
@@ -49,6 +51,7 @@ impl Port for Fake {
         }
         assert!(self.pending && wait <= Duration::from_millis(200));
         self.pending = false;
+        std::thread::sleep(self.delay);
         if let Some((at, reply)) = &self.fail_at
             && *at == self.sent.borrow().len()
         {
@@ -345,4 +348,41 @@ fn closing_returns_only_the_taken_port() {
     let sent = sent.borrow();
     assert_eq!(sent[5][..3], [0x38, 0, 1]);
     assert_eq!(sent[6][..2], [0x33, 0xff]);
+}
+
+#[test]
+fn two_identical_controllers_animate_side_by_side() {
+    // Oba czekają na tę samą blokadę przy każdym pakiecie, więc żaden nie może
+    // zabrać drugiemu kolejki ani oddać jego świateł.
+    let started = std::sync::Barrier::new(2);
+    let animate = |shade: u8| {
+        let mut lights = live(&Debt::fresh().0, &[204]);
+        lights.port.delay = Duration::from_millis(1);
+        started.wait();
+        let results: Vec<_> = (0..12)
+            .map(|step| {
+                let zones = vec![Rgb(shade, step, 0); 204];
+                lights.send(&Frame {
+                    keys: Vec::new(),
+                    zones,
+                })
+            })
+            .collect();
+        let sent = lights.port.sent.borrow().clone();
+        lights.release().unwrap();
+        (results, sent)
+    };
+    let animate = &animate;
+    let both = std::thread::scope(|scope| {
+        let workers = [10, 20].map(|shade| (shade, scope.spawn(move || animate(shade))));
+        workers.map(|(shade, worker)| (shade, worker.join().unwrap()))
+    });
+    for (shade, (results, sent)) in both {
+        assert!(results.iter().all(Result::is_ok), "{results:?}");
+        assert_eq!(sent.len(), 12 * 17);
+        // Bez polecenia 38 00 01, które przywraca efekt producenta.
+        assert!(sent.iter().all(|report| report[..3] != [0x38, 0, 1]));
+        let reds = sent.iter().filter(|r| r[0] == 0x32 && r[4] == 0);
+        assert!(reds.into_iter().all(|report| report[5] == shade));
+    }
 }

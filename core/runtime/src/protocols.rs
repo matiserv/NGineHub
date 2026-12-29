@@ -4,6 +4,7 @@
 pub mod compx;
 pub mod effects;
 pub mod mouse;
+pub mod onboard;
 pub mod qmk;
 pub mod reports;
 pub mod sonix;

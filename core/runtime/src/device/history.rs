@@ -53,7 +53,7 @@ fn apply(entries: &[Entry], now: &Settings, connection: &dyn Connection) -> Sett
         let mut moved = false;
         for (setting, value) in entries.iter().filter_map(Entry::known) {
             if wanted.value(setting) != Some(value) && wanted.set_axis(setting, value) {
-                wanted = connection.reshape(setting, wanted);
+                wanted = connection.reshape_from(now, setting, wanted);
                 moved = true;
             }
         }

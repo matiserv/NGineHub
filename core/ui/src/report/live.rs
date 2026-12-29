@@ -1,7 +1,7 @@
 //! Nagrywanie programu producenta na żywo, dla jednego raportu. Jeden wątek
 //! oddaje urządzenie, nagrywa, czyści dane i zabiera urządzenie z powrotem.
 //! Nic tu nie trafia na dysk ani do dziennika, a porzucenie `Session` kończy
-//! nagranie razem z danymi.
+//! nagranie razem z danymi. Surową kopię może zapisać tylko sam użytkownik.
 
 use std::io::{self, Read};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -12,7 +12,10 @@ use ngine_core::hid::lent::{self, Lent};
 use ngine_core::usb_capture::{self as usb, Availability, Finish, Moment, Phase, Progress};
 use ngine_core::usb_record::{self, Capture, Problem, Wanted};
 
-use super::Unit;
+use super::{
+    Unit,
+    raw::{Copier, RawCapture},
+};
 
 /// Tyle kroków może zaznaczyć zgłaszający.
 const STEPS: usize = 50;
@@ -170,6 +173,8 @@ struct State {
     recorder: Option<Box<dyn Recorder>>,
     steps: Vec<(Moment, String)>,
     result: Option<Result<Outcome, Trouble>>,
+    /// Także wtedy, gdy parser nie znalazł nic przydatnego.
+    raw: Option<RawCapture>,
 }
 
 struct Shared {
@@ -219,6 +224,7 @@ impl Session {
                 recorder: None,
                 steps: Vec::new(),
                 result: None,
+                raw: None,
             }),
             cancelled: AtomicBool::new(false),
         });
@@ -289,6 +295,11 @@ impl Session {
     pub fn take(&self) -> Option<Result<Outcome, Trouble>> {
         self.0.lock().result.take()
     }
+
+    /// Surowa kopia tego, co nagrano. Oddaje ją raz, razem z wynikiem.
+    pub fn take_raw(&self) -> Option<RawCapture> {
+        self.0.lock().raw.take()
+    }
 }
 
 impl Drop for Session {
@@ -296,6 +307,7 @@ impl Drop for Session {
         self.0.cancelled.store(true, Ordering::SeqCst);
         let mut state = self.0.lock();
         state.result = None;
+        state.raw = None;
         if let Some(recorder) = &state.recorder {
             recorder.cancel();
         }
@@ -337,7 +349,8 @@ fn run<D: Device>(shared: &Shared, mut device: D) -> Result<Option<Outcome>, Tro
         state.recorder = Some(recorder);
     }
     let guard = Reading(shared);
-    let read = device.read(stream);
+    let copy = Copier::default();
+    let read = device.read(Box::new(copy.follow(stream)));
     let (recorder, steps) = {
         let mut state = shared.lock();
         state.stage = Stage::Reading;
@@ -352,6 +365,7 @@ fn run<D: Device>(shared: &Shared, mut device: D) -> Result<Option<Outcome>, Tro
     if shared.is_cancelled() {
         return Ok(None);
     };
+    shared.lock().raw = copy.finish();
     let Phase::Finished(finish) = progress.phase else {
         // Parser skończył wcześniej, bo nagranie jest za długie albo zepsute.
         return finished(read, Finish::SizeLimit, &progress, steps);
@@ -439,10 +453,16 @@ mod tests {
     struct FakeStream {
         phase: Arc<Mutex<Phase>>,
         end: mpsc::Receiver<Finish>,
+        /// Co oddaje przed końcem.
+        data: io::Cursor<Vec<u8>>,
     }
 
     impl Read for FakeStream {
-        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            let count = self.data.read(buffer)?;
+            if count > 0 {
+                return Ok(count);
+            }
             let finish = self.end.recv().unwrap_or(Finish::Interrupted);
             *self.phase.lock().unwrap() = Phase::Finished(finish);
             Ok(0)
@@ -457,6 +477,7 @@ mod tests {
         lend: Result<(), io::ErrorKind>,
         start: Result<(), Trouble>,
         panics: bool,
+        data: Vec<u8>,
     }
 
     impl Fake {
@@ -468,6 +489,7 @@ mod tests {
                 lend: Ok(()),
                 start: Ok(()),
                 panics: false,
+                data: Vec::new(),
             }
         }
     }
@@ -494,13 +516,17 @@ mod tests {
                 phase: phase.clone(),
                 end,
             };
-            let stream = FakeStream { phase, end: ended };
+            let stream = FakeStream {
+                phase,
+                end: ended,
+                data: io::Cursor::new(self.data.clone()),
+            };
             Ok((Box::new(recorder), Box::new(stream)))
         }
 
         fn read(&mut self, mut stream: Stream) -> Result<Capture, Problem> {
             if !self.early {
-                let _ = stream.read(&mut [0; 8]);
+                let _ = stream.read_to_end(&mut Vec::new());
             }
             self.log.lock().unwrap().push("read");
             assert!(!self.panics, "the parser failed");
@@ -565,6 +591,19 @@ mod tests {
     }
 
     #[test]
+    fn a_recording_without_a_result_can_still_be_saved() {
+        let log = Log::default();
+        let mut fake = Fake::new(&log);
+        fake.ends = Some(Finish::Stopped);
+        // Nagłówek pliku i jeden pusty pakiet.
+        fake.data = vec![0; 24 + 16];
+        let session = Session::with(move || Ok(fake)).unwrap();
+        assert_eq!(result(&session), Trouble::Useless(Problem::NoRequests));
+        assert_eq!(session.take_raw().unwrap().len(), 40);
+        assert!(session.take_raw().is_none());
+    }
+
+    #[test]
     fn without_a_confirmation_nothing_is_recorded() {
         let log = Log::default();
         let mut fake = Fake::new(&log);
@@ -614,7 +653,7 @@ mod tests {
         until("the worker is still there", || {
             Arc::strong_count(&shared) == 1
         });
-        assert!(shared.lock().result.is_none());
+        assert!(shared.lock().result.is_none() && shared.lock().raw.is_none());
     }
 
     #[test]

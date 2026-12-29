@@ -13,6 +13,7 @@ use ngine_core::{
     lights::{Output, Shape, Spot},
     openrgb::Family,
     pacing::{Alarm, Waker},
+    t,
 };
 use std::{
     cell::RefCell,
@@ -34,9 +35,14 @@ pub enum RgbSupport {
     /// Urządzenia, z którymi program rozmawia sam. Funkcja otwiera jeden
     /// egzemplarz USB, a kolory liczy i wysyła wspólny wątek huba.
     Direct(OpenLights),
+    /// Jak `Direct`, ale dopóki działa program producenta, światła są jego.
+    Yielding(OpenLights, Rival),
 }
 
 pub type OpenLights = fn(&str) -> Option<DirectLights>;
+/// Nazwa działającego programu producenta. Pytamy przed każdą klatką, więc
+/// odpowiedź musi być tania.
+pub type Rival = fn() -> Option<&'static str>;
 
 pub struct DirectLights {
     pub element: Element,
@@ -47,9 +53,13 @@ pub struct DirectLights {
 impl RgbSupport {
     fn uses_inventory(self) -> bool {
         match self {
-            Self::Direct(_) | Self::Controller(_) => true,
+            Self::Direct(_) | Self::Yielding(..) | Self::Controller(_) => true,
             Self::Engine(_) | Self::Embedded => false,
         }
+    }
+
+    pub(crate) fn is_direct(self) -> bool {
+        matches!(self, Self::Direct(_) | Self::Yielding(..))
     }
 }
 
@@ -58,9 +68,23 @@ pub(crate) enum Status {
     Starting,
     Active,
     Paused,
+    /// Światłami steruje program producenta o tej nazwie.
+    Yielding(&'static str),
     Missing,
     Package,
     Failed,
+}
+
+impl Status {
+    /// Zdanie dla użytkownika, gdy urządzenie nie dostaje kolorów.
+    pub fn obstacle(self) -> Option<String> {
+        Some(match self {
+            Self::Failed => t!("lights.failed").into(),
+            Self::Paused => t!("hub.rgb.paused").into(),
+            Self::Yielding(name) => t!("hub.rgb.yielding", name),
+            Self::Starting | Self::Active | Self::Missing | Self::Package => return None,
+        })
+    }
 }
 
 /// Zakres pracy sterownika. Ukrycie np. RAM nie zatrzymuje animacji płyty.
@@ -215,6 +239,16 @@ struct Direct {
     state: State,
 }
 
+/// Jak otworzyć światła marki i komu ustępują.
+#[derive(Clone, Copy)]
+struct Opener(OpenLights, Rival);
+
+impl Opener {
+    fn alone(open: OpenLights) -> Self {
+        Self(open, || None)
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Services {
     pub sessions: Sessions,
@@ -243,7 +277,7 @@ fn present(id: &str, inventory: &Inventory) -> bool {
     reports.any(|report| {
         // Własny efekt może mieć też urządzenie, które nie bierze udziału we
         // wspólnym RGB. Wątek otwiera je dopiero, gdy taki efekt istnieje.
-        let is_direct = matches!(report.entry.rgb, Some(RgbSupport::Direct(_)));
+        let is_direct = report.entry.rgb.is_some_and(RgbSupport::is_direct);
         report.entry.id == id && (report.device.shared_rgb || is_direct)
     })
 }
@@ -263,7 +297,7 @@ fn waiting(
         .filter(|entry| {
             let lit = matches!(
                 entry.rgb,
-                Some(RgbSupport::Controller(_) | RgbSupport::Direct(_))
+                Some(RgbSupport::Controller(_) | RgbSupport::Direct(_) | RgbSupport::Yielding(..))
             );
             lit && crate::login::allows(entry.id)
                 && !(entry.isolated)()
@@ -340,6 +374,31 @@ pub(crate) fn is_lit_here(entry: &Integration, inventory: &Inventory) -> bool {
             });
             report.entry.id == entry.id && look == Some(true)
         })
+}
+
+/// Przeładowanie jednej marki na życzenie. Zamyka jej uchwyty, szuka sprzętu od
+/// nowa i każe otwartej stronie jeszcze raz go odczytać. Ustawienia, szkice
+/// i pozostałe marki zostają bez zmian.
+pub(crate) fn restart(entry: &'static Integration, cx: &mut App) {
+    ngine_core::trace::note("hub", format_args!("{}: reloaded on request", entry.id));
+    if !(entry.isolated)()
+        && let (Some(services), Some(inventory)) =
+            (cx.try_global::<Services>(), cx.try_global::<Inventory>())
+    {
+        services.restart(entry, SyncProfile::load().unwrap_or_default(), inventory);
+        keep_engines(cx);
+    }
+    Inventory::refresh(cx);
+    crate::device_panel::reload(cx);
+}
+
+/// Skan po poprzednim przeładowaniu jeszcze trwa albo to tylko podgląd.
+pub(crate) fn can_restart(entry: &Integration, cx: &App) -> bool {
+    !(entry.isolated)()
+        && crate::login::allows(entry.id)
+        && cx
+            .try_global::<Inventory>()
+            .is_some_and(|inventory| !inventory.scanning)
 }
 
 type Start = fn() -> bool;
@@ -433,10 +492,20 @@ impl Services {
         let all = direct.values().filter(|device| device.integration == id);
         let all: Vec<_> = all.filter_map(|device| synced(&device.state)).collect();
         // Jedna działająca sztuka wystarcza, a awaria jest ważniejsza od startu.
-        [Status::Active, Status::Paused, Status::Failed]
-            .into_iter()
-            .find(|status| all.contains(status))
+        let first = |wanted: fn(&Status) -> bool| all.iter().copied().find(wanted);
+        first(|status| *status == Status::Active)
+            .or_else(|| first(|status| matches!(status, Status::Yielding(_))))
+            .or_else(|| first(|status| *status == Status::Paused))
+            .or_else(|| first(|status| *status == Status::Failed))
             .or(all.first().copied())
+    }
+
+    /// Stan jednej sztuki. Stan marki nie powie o awarii, gdy obok działa
+    /// druga taka sama.
+    pub fn device_status(&self, part: Element, instance: &str) -> Option<Status> {
+        let direct = self.direct.borrow();
+        let device = direct.get(&direct::Port::key(part, instance))?;
+        Some(device.state.lock().unwrap().status)
     }
 
     pub fn apply(
@@ -463,6 +532,20 @@ impl Services {
             inventory,
             true,
         );
+    }
+
+    fn restart(&self, entry: &'static Integration, profile: SyncProfile, inventory: &Inventory) {
+        self.workers.borrow_mut().remove(entry.id);
+        self.kept.lock().unwrap().remove(entry.id);
+        // Nowy wątek czeka w `turns`, aż poprzedni odda światła i uchwyt.
+        self.direct
+            .borrow_mut()
+            .retain(|_, device| device.integration != entry.id);
+        if let Some(RgbSupport::Controller(hardware)) = entry.rgb {
+            self.sessions.retry(hardware.family);
+            self.sessions.survey(hardware.family);
+        }
+        self.update(std::slice::from_ref(entry), profile, inventory, false);
     }
 
     fn update(
@@ -515,7 +598,7 @@ impl Services {
                     if inventory.scanned {
                         self.direct(
                             entry.id,
-                            crate::hardware::open_native,
+                            Opener::alone(crate::hardware::open_native),
                             targets.clone(),
                             inventory,
                             usb_only,
@@ -536,9 +619,14 @@ impl Services {
                     }
                     self.controllers(entry.id, hardware, targets, inventory, present, usb_only);
                 }
-                RgbSupport::Direct(open) => {
+                RgbSupport::Direct(_) | RgbSupport::Yielding(..) => {
+                    let opener = match support {
+                        RgbSupport::Yielding(open, rival) => Opener(open, rival),
+                        RgbSupport::Direct(open) => Opener::alone(open),
+                        _ => continue,
+                    };
                     if self.owned.borrow().contains(entry.id) && inventory.scanned {
-                        self.direct(entry.id, open, targets, inventory, usb_only, false);
+                        self.direct(entry.id, opener, targets, inventory, usb_only, false);
                     }
                 }
             }
@@ -593,7 +681,7 @@ impl Services {
     fn direct(
         &self,
         id: &'static str,
-        open: OpenLights,
+        Opener(open, rival): Opener,
         targets: Targets,
         inventory: &Inventory,
         usb_only: bool,
@@ -640,6 +728,7 @@ impl Services {
             );
             let port = direct::Port {
                 open,
+                rival,
                 integration: id,
                 conflicting_session: if id == "network" {
                     || false
@@ -938,6 +1027,74 @@ mod tests {
             services.direct.borrow_mut().insert(key.into(), device);
         }
         assert!(matches!(services.status("direct"), Some(Status::Failed)));
+        // Powód wstrzymania mówi więcej niż awaria drugiej sztuki.
+        let device = Direct {
+            integration: "direct",
+            state: job(Status::Yielding("Vendor"), mouse.clone()),
+        };
+        services.direct.borrow_mut().insert("c".into(), device);
+        assert!(services.status("direct") == Some(Status::Yielding("Vendor")));
+    }
+
+    #[test]
+    fn a_working_twin_does_not_hide_the_failure_of_the_other_one() {
+        let services = Services::default();
+        let both = Targets {
+            usb: ["one", "two"].map(|id| (Element::Strip, id.into())).into(),
+            ..Default::default()
+        };
+        for (id, status) in [("one", Status::Active), ("two", Status::Failed)] {
+            let device = Direct {
+                integration: "twins",
+                state: job(status, both.clone()),
+            };
+            let key = direct::Port::key(Element::Strip, id);
+            services.direct.borrow_mut().insert(key, device);
+        }
+        assert!(services.status("twins") == Some(Status::Active));
+        let obstacle = |id| services.device_status(Element::Strip, id)?.obstacle();
+        assert!(obstacle("one").is_none());
+        assert!(obstacle("two").is_some());
+        assert!(obstacle("three").is_none());
+    }
+
+    #[test]
+    fn reloading_one_brand_replaces_only_its_own_lights() {
+        let entries: &'static [Integration] = Box::leak(Box::new([
+            integration("reloaded", RgbSupport::Direct(|_| None), || false),
+            integration("untouched", RgbSupport::Direct(|_| None), || false),
+        ]));
+        let services = Services::default();
+        let mut inventory = Inventory {
+            scanned: true,
+            ..Default::default()
+        };
+        for entry in entries {
+            services.owned.borrow_mut().insert(entry.id);
+            inventory.reports.push(Report {
+                entry,
+                device: DetectedDevice {
+                    kind: DeviceKind::Mouse,
+                    name: "Mouse".into(),
+                    instance: Some(entry.id.into()),
+                    shared_rgb: true,
+                },
+            });
+        }
+        let profile = SyncProfile {
+            enabled: false,
+            ..Default::default()
+        };
+        services.update(entries, profile, &inventory, false);
+        let state = |id: &str| {
+            let direct = services.direct.borrow();
+            let mut all = direct.values().filter(|device| device.integration == id);
+            all.next().map(|device| device.state.clone())
+        };
+        let before = (state("reloaded").unwrap(), state("untouched").unwrap());
+        services.restart(&entries[0], profile, &inventory);
+        assert!(!Arc::ptr_eq(&before.0, &state("reloaded").unwrap()));
+        assert!(Arc::ptr_eq(&before.1, &state("untouched").unwrap()));
     }
 
     #[test]

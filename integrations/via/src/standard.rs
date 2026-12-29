@@ -1,9 +1,9 @@
 //! Standard VIA does not export the matrix geometry. Use a matching user
 //! definition or an independently identified matrix, never the USB name.
-use crate::{actions::Codes, definition::Definition, names};
+use ngine_core::protocols::qmk::{definition::Definition, names};
 use ngine_core::{
     device::{Error, Input, Setting, Settings},
-    protocols::qmk::{Port, keymap},
+    protocols::qmk::{Port, actions::Codes, keymap},
     t,
 };
 use serde_json::Value;
@@ -151,7 +151,7 @@ impl Via {
         Ok(Some(Self {
             matrix,
             layers,
-            codes: Codes::new(if version >= 11 { 6 } else { 5 }),
+            codes: Codes::from_via(version),
             controls,
             macros,
             receiver,

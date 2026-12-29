@@ -4,11 +4,18 @@ use std::{sync::Arc, time::Duration};
 
 use ngine_core::{
     config::Rgb,
-    device::{Choice, Error, Input, Origin, Setting, Settings, Storage, Unit, key_name},
-    t,
+    device::{Choice, Error, Input, Origin, Setting, Settings, Storage, Topic, Unit, key_name},
+    t, trace,
 };
 
-use super::{Family, port::Port};
+use super::{
+    Family,
+    entries::changed_colours,
+    macros::{Bank, Edit, Event, Macro, Repeat},
+    onboard,
+    pairs::{self, Pair, SnapTap},
+    port::Port,
+};
 
 /// Raport bez numeru, więc zaczyna się dodatkowym zerem.
 const REPORT_SIZE: usize = 521;
@@ -17,7 +24,10 @@ const DELAY: Duration = Duration::from_millis(50);
 
 const ACTIVE_EFFECT: u8 = 0x04;
 const EFFECT_SETTINGS: u8 = 0x05;
+const KEY_COLOURS: u8 = 0x07;
 const KEYS: u8 = 0x09;
+const MACRO: u8 = 0x0a;
+const SNAP_TAP: u8 = 0x0b;
 const READ: u8 = 0x80;
 
 const ACTIVE_EFFECT_SIZE: usize = 1;
@@ -25,6 +35,35 @@ const EFFECT_READ_SIZE: usize = 12;
 const EFFECT_WRITE_SIZE: usize = 9;
 /// Dwa bajty na każde ze 109 miejsc.
 const KEYS_SIZE: usize = 218;
+/// Cztery bajty na każde ze 108 miejsc: R, G, B i stały znacznik.
+const KEY_COLOURS_SIZE: usize = 432;
+const COLOUR_MARKER: u8 = 0x70;
+/// Włącznik, liczba par i pary {klawisz, klawisz, rodzaj}.
+const SNAP_TAP_SIZE: usize = 122;
+const SNAP_PAIRS: usize = (SNAP_TAP_SIZE - 2) / 3;
+/// Te same dane mają inny indeks przy odczycie niż przy zapisie.
+const SNAP_TAP_READ_INDEX: u8 = 1;
+
+/// Nazwa, liczba powtórzeń, liczba kroków i kroki {klawisz, pauza}.
+const MACRO_SIZE: usize = 367;
+const MACRO_NAME: usize = 38;
+const MACRO_REPEAT: usize = 38;
+const MACRO_COUNT: usize = 39;
+const MACRO_STEPS: usize = 40;
+/// Najwyższy bit pauzy oznacza wciśnięcie.
+const PRESS: u16 = 0x8000;
+/// Rodzaj działania klawisza, który uruchamia makro.
+const MACRO_KIND: u8 = 0x30;
+/// Konfigurator zna dziesięć makr. W jednym mieści się 109 kroków, ale tylu
+/// nikt nie ułoży na stronie.
+const BANK: Bank = Bank {
+    count: 10,
+    most: 64,
+    times: 1..=255,
+    shortest: 0,
+    has_toggle: false,
+    has_hold: false,
+};
 
 /// Położenie pól w ustawieniach efektu.
 mod field {
@@ -39,6 +78,8 @@ const RAINBOW_BIT: u8 = 0x80;
 /// Skala konfiguratora producenta.
 const BRIGHTEST: u32 = 127;
 const EFFECT_COUNT: u8 = 9;
+/// Nie ma jasności, tempa ani kierunku, a jego kolory leżą w osobnej tabeli.
+const PER_KEY: u8 = 0x0a;
 
 pub struct DpOne {
     pub iso: bool,
@@ -77,17 +118,175 @@ fn read_keys(port: &mut dyn Port) -> Result<Vec<u8>, Error> {
     ask(port, KEYS, 0, KEYS_SIZE)
 }
 
+fn read_key_colours(port: &mut dyn Port) -> Result<Vec<u8>, Error> {
+    ask(port, KEY_COLOURS, 0, KEY_COLOURS_SIZE)
+}
+
+fn read_snap_tap(port: &mut dyn Port) -> Result<SnapTap, Error> {
+    let data = ask(port, SNAP_TAP, SNAP_TAP_READ_INDEX, SNAP_TAP_SIZE)?;
+    let count = usize::from(data[1]);
+    if data[0] > 1 || count > SNAP_PAIRS {
+        return Err(Error::UnexpectedReply);
+    }
+    let entries = data[2..].as_chunks::<3>().0.iter().take(count);
+    Ok(SnapTap {
+        on: data[0] == 1,
+        pairs: entries
+            .map(|&[first, second, kind]| Pair {
+                kind,
+                keys: [first, second],
+            })
+            .collect(),
+    })
+}
+
+fn save_snap_tap(port: &mut dyn Port, snap: &SnapTap) -> Result<(), Error> {
+    if snap.pairs.len() > SNAP_PAIRS {
+        return Err(Error::NoRoom);
+    }
+    let mut data = vec![snap.on.into(), snap.pairs.len() as u8];
+    for pair in &snap.pairs {
+        data.extend([pair.keys[0], pair.keys[1], pair.kind]);
+    }
+    send(port, &report(SNAP_TAP, 0, SNAP_TAP_SIZE, &data))
+}
+
+fn read_macro(port: &mut dyn Port, number: u8) -> Result<Vec<u8>, Error> {
+    ask(port, MACRO, number - 1, MACRO_SIZE)
+}
+
+/// `None`, gdy makro ma kroki, których nie znamy, np. przyciski myszy.
+fn decode_macro(data: &[u8]) -> Option<Macro> {
+    let is_blank = data.iter().all(|&byte| byte == 0xff);
+    let count = if is_blank { 0 } else { data[MACRO_COUNT] };
+    let steps = data[MACRO_STEPS..].as_chunks::<3>().0;
+    let steps = steps.get(..count.into()).filter(|s| s.len() <= BANK.most)?;
+    let events = steps.iter().map(|&[code, low, high]| {
+        let pause = u16::from_le_bytes([low, high]);
+        onboard::is_key(code).then_some(Event {
+            code,
+            is_press: pause & PRESS != 0,
+            pause: pause & !PRESS,
+        })
+    });
+    Some(Macro {
+        repeat: Some(match data[MACRO_REPEAT] {
+            _ if is_blank => Repeat::Once,
+            0 | 1 => Repeat::Once,
+            times => Repeat::Times(times.into()),
+        }),
+        events: events.collect::<Option<_>>()?,
+    })
+}
+
+fn save_macro(port: &mut dyn Port, edit: &Edit) -> Result<(), Error> {
+    let mut data = read_macro(port, edit.number)?;
+    if data.iter().all(|&byte| byte == 0xff) {
+        data.fill(0);
+    }
+    // Program producenta pokazuje makra po nazwach.
+    if data[0] == 0 {
+        let name = format!("Macro {}", edit.number);
+        data[..MACRO_NAME].fill(0);
+        data[..name.len()].copy_from_slice(name.as_bytes());
+    }
+    if let Some(repeat) = edit.repeat {
+        data[MACRO_REPEAT] = match repeat {
+            Repeat::Times(times) => times as u8,
+            _ => 1,
+        };
+    }
+    data[MACRO_REPEAT] = data[MACRO_REPEAT].max(1);
+    if let Some(events) = &edit.events {
+        data[MACRO_COUNT] = events.len() as u8;
+        data[MACRO_STEPS..].fill(0);
+        let steps = data[MACRO_STEPS..].as_chunks_mut::<3>().0;
+        for (step, event) in steps.iter_mut().zip(events) {
+            let direction = if event.is_press { PRESS } else { 0 };
+            let [low, high] = (event.pause & !PRESS | direction).to_le_bytes();
+            *step = [event.code, low, high];
+        }
+    }
+    send(port, &report(MACRO, edit.number - 1, MACRO_SIZE, &data))
+}
+
+/// Makra, które da się pokazać. `None`, gdy klawiatura ich nie oddaje.
+fn read_macros(port: &mut dyn Port) -> Option<Vec<(u8, Macro)>> {
+    let mut macros = Vec::new();
+    for number in 1..=BANK.count {
+        match read_macro(port, number) {
+            Ok(data) => macros.extend(decode_macro(&data).map(|own| (number, own))),
+            Err(error) => {
+                trace::note("dark", format_args!("DP One macros: {error:?}"));
+                return None;
+            }
+        }
+    }
+    Some(macros)
+}
+
+impl DpOne {
+    fn save_key_colours(
+        &self,
+        port: &mut dyn Port,
+        changed: &[Setting],
+        after: &Settings,
+    ) -> Result<(), Error> {
+        let colours = changed_colours(changed, after);
+        if colours.is_empty() {
+            return Ok(());
+        }
+        // Tabela należy do efektu, który w tym czasie mógł zmienić skrót.
+        if active_effect(port)? != PER_KEY {
+            return Err(Error::ChangedMeanwhile);
+        }
+        let mut table = read_key_colours(port)?;
+        for (slot, code) in keys(self.iso) {
+            if let Some((_, Rgb(red, green, blue))) = colours.iter().find(|(key, _)| *key == code) {
+                table[slot * 4..slot * 4 + 3].copy_from_slice(&[*red, *green, *blue]);
+            }
+        }
+        for entry in table.as_chunks_mut::<4>().0 {
+            entry[3] = COLOUR_MARKER;
+        }
+        send(port, &report(KEY_COLOURS, 0, KEY_COLOURS_SIZE, &table))
+    }
+}
+
 impl Family for DpOne {
     fn read(&self, port: &mut dyn Port) -> Result<Settings, Error> {
         let effect = active_effect(port)?;
-        let lighting = ask(port, EFFECT_SETTINGS, effect, EFFECT_READ_SIZE)?;
+        let mut settings = if effect == PER_KEY {
+            let settings = choose_effect(effect);
+            match read_key_colours(port) {
+                Ok(table) => keys(self.iso).fold(settings, |settings, (slot, code)| {
+                    let at = slot * 4;
+                    let colour = Rgb(table[at], table[at + 1], table[at + 2]);
+                    settings.with(Setting::KeyColour(code), Input::Colour(colour))
+                }),
+                Err(error) => {
+                    trace::note("dark", format_args!("DP One key colours: {error:?}"));
+                    settings
+                }
+            }
+        } else {
+            let lighting = ask(port, EFFECT_SETTINGS, effect, EFFECT_READ_SIZE)?;
+            describe_lighting(effect, &lighting)
+        };
         let map = read_keys(port)?;
-        let mut settings = describe_lighting(effect, &lighting);
-        let actions = actions();
+        let macros = read_macros(port);
+        let actions = actions(macros.is_some());
+        for (number, own) in macros.into_iter().flatten() {
+            settings = BANK.describe(settings, number, &own);
+        }
         for (slot, code) in keys(self.iso) {
             let at = slot * 2;
             let current = action(map[at], map[at + 1]);
             settings = settings.with(Setting::Key(code), Input::choice(current, &actions));
+        }
+        match read_snap_tap(port) {
+            Ok(snap) => settings = snap.describe(settings),
+            Err(error) => trace::note("dark", format_args!("DP One Snap Tap: {error:?}")),
         }
         Ok(settings)
     }
@@ -95,29 +294,70 @@ impl Family for DpOne {
     fn write(&self, port: &mut dyn Port, before: &Settings, after: &Settings) -> Result<(), Error> {
         let changed = after.changed_from(before);
         let is_key = |setting: &Setting| matches!(setting, Setting::Key(_));
-        if changed.iter().any(|setting| !is_key(setting)) {
+        // Najpierw sprawdzenie, a dopiero potem pierwszy zapis.
+        let edits = BANK.edits(before, after, |number| {
+            read_macro(port, number).map(|data| decode_macro(&data))
+        })?;
+        self.save_key_colours(port, &changed, after)?;
+        if changed.iter().any(|own| own.topic() == Topic::Lighting) {
             write_lighting(port, &changed, after)?;
         }
-        if !changed.iter().any(is_key) {
-            return Ok(());
+        if pairs::is_changed(&changed) {
+            let mut snap = read_snap_tap(port)?;
+            snap.apply(before, after)?;
+            save_snap_tap(port, &snap)?;
         }
-        let mut map = read_keys(port)?;
-        for (slot, code) in keys(self.iso) {
-            let setting = Setting::Key(code);
-            if let Some(action) = after.number(setting).filter(|_| changed.contains(&setting)) {
-                let [.., code, kind] = action.to_be_bytes();
-                map[slot * 2..slot * 2 + 2].copy_from_slice(&[code, kind]);
+        if changed.iter().any(is_key) {
+            let mut map = read_keys(port)?;
+            for (slot, code) in keys(self.iso) {
+                let setting = Setting::Key(code);
+                if let Some(action) = after.number(setting).filter(|_| changed.contains(&setting)) {
+                    let [.., code, kind] = action.to_be_bytes();
+                    map[slot * 2..slot * 2 + 2].copy_from_slice(&[code, kind]);
+                }
             }
+            send(port, &report(KEYS, 0, KEYS_SIZE, &map))?;
         }
-        send(port, &report(KEYS, 0, KEYS_SIZE, &map))
+        edits.iter().try_for_each(|edit| save_macro(port, edit))
+    }
+
+    fn reshape_from(&self, stored: &Settings, changed: Setting, draft: Settings) -> Settings {
+        let mut draft = BANK.reshape(changed, pairs::reshape(stored, changed, draft));
+        let Some(effect) = draft
+            .number(Setting::Effect)
+            .filter(|_| changed == Setting::Effect)
+        else {
+            return draft;
+        };
+        let has_levels = draft.number(Setting::Brightness).is_some();
+        if effect == u32::from(PER_KEY) {
+            draft.retain(|own| own.topic() != Topic::Lighting || own == Setting::Effect);
+        } else if !has_levels {
+            draft.retain(|own| own.topic() != Topic::Lighting);
+            draft = with_levels(draft, effect as u8, &USUAL_LIGHTING);
+        }
+        draft
     }
 }
 
+/// Pełna jasność i średnie tempo, gdy strona nie zna jeszcze ustawień efektu.
+const USUAL_LIGHTING: [u8; EFFECT_WRITE_SIZE] = [BRIGHTEST as u8, 0xff, 2, 255, 0, 0, 0, 0, 0];
+
+fn choose_effect(effect: u8) -> Settings {
+    Settings::new(Storage::Device, Origin::Device)
+        .with(Setting::Effect, Input::choice(effect.into(), &effects()))
+}
+
 fn describe_lighting(effect: u8, lighting: &[u8]) -> Settings {
+    let empty = Settings::new(Storage::Device, Origin::Device);
+    with_levels(empty, effect, lighting)
+}
+
+fn with_levels(settings: Settings, effect: u8, lighting: &[u8]) -> Settings {
     let flags = lighting[field::FLAGS];
     let brightness = u32::from(lighting[field::BRIGHTNESS]).min(BRIGHTEST);
     let colour = &lighting[field::COLOUR..field::COLOUR + 3];
-    Settings::new(Storage::Device, Origin::Device)
+    settings
         .with(Setting::Effect, Input::choice(effect.into(), &effects()))
         .with(
             Setting::Brightness,
@@ -144,6 +384,15 @@ fn describe_lighting(effect: u8, lighting: &[u8]) -> Settings {
 /// Każdy efekt ma własne ustawienia, więc zmieniamy te od wybranego efektu.
 fn write_lighting(port: &mut dyn Port, changed: &[Setting], after: &Settings) -> Result<(), Error> {
     let effect = after.number(Setting::Effect).unwrap_or_default() as u8;
+    let select = |port| {
+        send(
+            port,
+            &report(ACTIVE_EFFECT, 0, ACTIVE_EFFECT_SIZE, &[effect]),
+        )
+    };
+    if effect == PER_KEY {
+        return select(port);
+    }
     if changed.contains(&Setting::Effect) && effect >= EFFECT_COUNT {
         return Err(Error::UnexpectedReply);
     }
@@ -179,10 +428,7 @@ fn write_lighting(port: &mut dyn Port, changed: &[Setting], after: &Settings) ->
         )?;
     }
     if changed.contains(&Setting::Effect) {
-        send(
-            port,
-            &report(ACTIVE_EFFECT, 0, ACTIVE_EFFECT_SIZE, &[effect]),
-        )?;
+        select(port)?;
     }
     Ok(())
 }
@@ -198,6 +444,7 @@ fn effects() -> Arc<[Choice]> {
         (6, t!("device.light.flowers")),
         (7, t!("device.light.shots")),
         (8, t!("device.light.spiral")),
+        (PER_KEY.into(), t!("device.light.per_key")),
     ])
 }
 
@@ -215,7 +462,7 @@ const fn action(code: u8, kind: u8) -> u32 {
     (code as u32) << 8 | kind as u32
 }
 
-fn actions() -> Arc<[Choice]> {
+fn actions(has_macros: bool) -> Arc<[Choice]> {
     const KEY: u8 = 0x20;
     let special = [
         (action(0, 0), t!("device.key.factory")),
@@ -234,8 +481,13 @@ fn actions() -> Arc<[Choice]> {
     let keys = codes
         .into_iter()
         .map(|code| (action(code, KEY), key_name(code)));
-    let all: Vec<_> = special.into_iter().chain(keys).collect();
-    Choice::list(&all)
+    let macros = BANK.actions(|number| action(number - 1, MACRO_KIND));
+    special
+        .into_iter()
+        .chain(keys)
+        .map(|(value, label)| Choice { value, label })
+        .chain(macros.filter(|_| has_macros))
+        .collect()
 }
 
 /// Kolejne miejsca w pamięci i kody HID klawiszy. Zero oznacza puste miejsce,
@@ -282,7 +534,10 @@ mod tests {
             let mut memory = HashMap::from([
                 ((ACTIVE_EFFECT, 0), vec![1]),
                 ((KEYS, 0), vec![0; KEYS_SIZE]),
+                ((KEY_COLOURS, 0), vec![0; KEY_COLOURS_SIZE]),
+                ((SNAP_TAP, 1), vec![0; SNAP_TAP_SIZE]),
             ]);
+            memory.extend((0..10).map(|index| ((MACRO, index), vec![0xff; MACRO_SIZE])));
             for effect in 0..EFFECT_COUNT {
                 let settings = [127, 0xff, 0x82, 9, 9, 9, 0, 0, 0, 0, 0, 0];
                 memory.insert((EFFECT_SETTINGS, effect), settings.to_vec());
@@ -306,6 +561,8 @@ mod tests {
             } else {
                 self.writes.push(command);
                 let length = usize::from(u16::from_le_bytes([report[5], report[6]]));
+                // Zapis Snap Tap ma indeks 0, a odczyt 1.
+                let index = if command == SNAP_TAP { 1 } else { index };
                 let data = self.memory.get_mut(&(command, index)).unwrap();
                 data[..length].copy_from_slice(&report[HEADER..HEADER + length]);
             }
@@ -358,6 +615,100 @@ mod tests {
         keyboard.write(&mut port, &now, &caps_as_ctrl).unwrap();
         assert_eq!(port.writes, [KEYS]);
         assert_eq!(port.memory[&(KEYS, 0)][58 * 2..58 * 2 + 2], [0xe0, 0x20]);
+    }
+
+    fn save(port: &mut FakeKeyboard, change: impl Fn(&mut Settings)) -> Settings {
+        let keyboard = DpOne { iso: false };
+        let before = keyboard.read(port).unwrap();
+        let mut after = before.clone();
+        change(&mut after);
+        for setting in after.changed_from(&before) {
+            after = keyboard.reshape_from(&before, setting, after);
+        }
+        port.writes.clear();
+        keyboard.write(port, &before, &after).unwrap();
+        let read = keyboard.read(port).unwrap();
+        read.confirm(&before, &after).unwrap()
+    }
+
+    #[test]
+    fn key_colours_belong_to_their_own_effect() {
+        let mut port = FakeKeyboard::new();
+        let settings = save(&mut port, |draft| {
+            assert_eq!(draft.colour(Setting::KeyColour(0x29)), None);
+            assert!(draft.set(Setting::Effect, Value::Number(PER_KEY.into())));
+        });
+        // Program producenta nie zapisuje ustawień tego efektu.
+        assert_eq!(port.writes, [ACTIVE_EFFECT]);
+        assert_eq!(settings.number(Setting::Brightness), None);
+        save(&mut port, |draft| {
+            let red = Value::Colour(Rgb(255, 1, 2));
+            assert!(draft.set(Setting::KeyColour(0x39), red));
+        });
+        assert_eq!(port.writes, [KEY_COLOURS]);
+        let table = &port.memory[&(KEY_COLOURS, 0)];
+        assert_eq!(table[58 * 4..58 * 4 + 4], [255, 1, 2, COLOUR_MARKER]);
+        assert_eq!(table[59 * 4..59 * 4 + 4], [0, 0, 0, COLOUR_MARKER]);
+
+        let back = save(&mut port, |draft| {
+            assert!(draft.set(Setting::Effect, Value::Number(1)));
+        });
+        assert_eq!(back.number(Setting::Brightness), Some(100));
+        assert_eq!(back.colour(Setting::KeyColour(0x39)), None);
+    }
+
+    #[test]
+    fn snap_tap_keeps_other_pairs_and_counts_them() {
+        use ngine_core::device::SnapPair;
+        let mut port = FakeKeyboard::new();
+        let stored = port.memory.get_mut(&(SNAP_TAP, 1)).unwrap();
+        stored[..5].copy_from_slice(&[1, 1, 0x14, 0x08, 2]);
+        save(&mut port, |draft| {
+            let pair = Setting::SnapTap(SnapPair::ForwardBack);
+            assert!(draft.set(pair, Value::Toggle(true)));
+        });
+        assert_eq!(port.writes, [SNAP_TAP]);
+        let stored = &port.memory[&(SNAP_TAP, 1)];
+        assert_eq!(stored[..9], [1, 2, 0x14, 0x08, 2, 0x1a, 0x16, 0, 0]);
+    }
+
+    #[test]
+    fn a_macro_is_assigned_with_its_steps_and_keeps_its_name() {
+        use ngine_core::device::{MacroPart, Step};
+        let step = |number| Setting::Macro(2, MacroPart::Step(number, Step::Event));
+        let mut port = FakeKeyboard::new();
+        save(&mut port, |draft| {
+            assert_eq!(draft.number(step(1)), Some(0));
+            assert!(draft.set(step(1), Value::Number(0x104)));
+            let second = Value::Number(action(1, MACRO_KIND));
+            assert!(draft.set(Setting::Key(0x39), second));
+        });
+        assert_eq!(port.writes, [KEYS, MACRO]);
+        assert_eq!(port.memory[&(KEYS, 0)][58 * 2..58 * 2 + 2], [1, 0x30]);
+        let stored = &port.memory[&(MACRO, 1)];
+        assert_eq!(stored[..8], *b"Macro 2\0");
+        assert_eq!(stored[38..47], [1, 2, 4, 50, 0x80, 4, 50, 0, 0]);
+        assert!(port.memory[&(MACRO, 0)].iter().all(|&byte| byte == 0xff));
+
+        port.memory.get_mut(&(MACRO, 1)).unwrap()[..3].copy_from_slice(b"Abc");
+        save(&mut port, |draft| {
+            let repeat = Setting::Macro(2, MacroPart::Repeat);
+            assert!(draft.set(repeat, Value::Number(1)));
+        });
+        assert_eq!(port.writes, [MACRO]);
+        let stored = &port.memory[&(MACRO, 1)];
+        assert_eq!((&stored[..7], stored[38]), (&b"Abcro 2"[..], 2));
+        assert_eq!(stored[39..46], [2, 4, 50, 0x80, 4, 50, 0]);
+    }
+
+    #[test]
+    fn a_macro_with_unknown_steps_is_not_shown() {
+        let mut data = vec![0; MACRO_SIZE];
+        data[MACRO_COUNT] = 1;
+        data[MACRO_STEPS] = 0xf1;
+        assert_eq!(decode_macro(&data), None);
+        data[MACRO_COUNT] = 110;
+        assert_eq!(decode_macro(&data), None);
     }
 
     #[test]

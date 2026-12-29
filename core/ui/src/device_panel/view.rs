@@ -14,6 +14,7 @@ use ngine_core::{
     keys::Key,
     layout::Element,
     lights::Shape,
+    protocols::onboard::functions::is_field,
     t,
 };
 
@@ -97,6 +98,7 @@ pub(super) fn icon(topic: Topic) -> Icon {
         Topic::Lighting => Icon::Lamp,
         Topic::GameMode => Icon::Gamepad,
         Topic::Keys | Topic::FnKeys => Icon::Keyboard,
+        Topic::Macros => Icon::Record,
         Topic::Buttons => Icon::Buttons,
         Topic::Sound => Icon::Volume,
         Topic::Equaliser => Icon::Curve,
@@ -435,16 +437,26 @@ impl Panel {
         let status = self
             .operation
             .or_else(|| self.is_changed().then(|| t!("device.pending")));
-        let refresh = self.device.connection.is_some().then(|| {
-            icon_button(
+        let refresh = match (&self.device.connection, self.integration) {
+            (Some(_), _) => Some(icon_button(
                 "refresh-device",
                 Icon::Refresh,
                 t!("device.reload"),
                 !self.busy(),
                 cx,
                 Self::read,
-            )
-        });
+            )),
+            // Bez ustawień do odczytania zostają same światła.
+            (None, Some(entry)) => Some(icon_button(
+                "reload-integration",
+                Icon::Refresh,
+                t!("hub.integration.reload", crate::host::title(entry)),
+                crate::sync::can_restart(entry, cx),
+                cx,
+                move |_, cx| crate::sync::restart(entry, cx),
+            )),
+            (None, None) => None,
+        };
         row()
             .flex_wrap()
             .justify_between()
@@ -730,6 +742,9 @@ impl Panel {
             .find(|(other, _)| *other == wanted)
             .map(|(_, controls)| controls)
             .unwrap_or_default();
+        if topic == Topic::Macros {
+            return self.macros(controls, cx);
+        }
         let mut switches: Vec<_> = controls
             .iter()
             .filter_map(|(setting, _)| match setting {
@@ -745,9 +760,17 @@ impl Panel {
                 .unwrap_or(first);
             controls
                 .retain(|(setting, _)| !matches!(setting, Setting::Magnetic(id, _) if *id != key));
+            // Mod-Tap i Toggle mają też klawiatury ze zwykłymi przełącznikami.
+            let is_magnetic = controls.iter().any(|(setting, _)| match setting {
+                Setting::Magnetic(_, field) => *field != Magnetic::Function && !is_field(*field),
+                setting => *setting == Setting::ActuationPoint,
+            });
             let choose = select(
                 self.id("magnetic-key"),
-                t!("device.magnetic.key"),
+                match is_magnetic {
+                    true => t!("device.magnetic.key"),
+                    false => t!("device.pick_key"),
+                },
                 Magnetic::key(key),
                 switches
                     .iter()
@@ -791,7 +814,12 @@ impl Panel {
                             )
                         }))
                 });
-            column().gap_2().child(choose).children(preview)
+            let calibration = self.calibration(cx);
+            column()
+                .gap_2()
+                .child(choose)
+                .children(preview)
+                .children(calibration)
         });
         let mut available_layers = controls
             .iter()
@@ -1228,19 +1256,24 @@ impl Panel {
             .collect();
         let cap = |key: &Key| {
             Cap {
-            enabled: controls.is_none_or(|controls| {
-                key.hid != 240 && controls.iter().any(|(setting, _)| {
-                    matches!(setting, Setting::Key(code) | Setting::FnKey(code) | Setting::LayerKey(_,code) | Setting::KeyColour(code) if *code == key.hid)
-                })
-            }),
-            light: keyboard.colours[key.hid as usize],
-            selected: selected(key.hid),
-            marked: if press == Press::Drag {
-                self.light.is_painted(key) && self.light.board_groups().is_none()
-            } else {
-                changed.contains(&key.hid)
-            },
-        }
+                enabled: controls.is_none_or(|controls| {
+                    controls.iter().any(|(setting, _)| match *setting {
+                        // Fn ma własną diodę, ale nie wolno zabrać mu działania.
+                        Setting::KeyColour(code) => code == key.hid,
+                        Setting::Key(code) | Setting::FnKey(code) | Setting::LayerKey(_, code) => {
+                            code == key.hid && code != 240
+                        }
+                        _ => false,
+                    })
+                }),
+                light: keyboard.colours[key.hid as usize],
+                selected: selected(key.hid),
+                marked: if press == Press::Drag {
+                    self.light.is_painted(key) && self.light.board_groups().is_none()
+                } else {
+                    changed.contains(&key.hid)
+                },
+            }
         };
         keyboard.render(
             &self.scene(available),
@@ -1336,6 +1369,11 @@ impl Panel {
             )
             .child(div().flex_none().text_color(rgb(colour)).child(name))
             .child(hint(note).min_w_0().truncate());
+        let obstacle = (self.light.source == Source::Simulated)
+            .then(|| cx.try_global::<crate::sync::Services>())
+            .flatten()
+            .and_then(|all| all.device_status(self.light.element, &self.device.instance))
+            .and_then(crate::sync::Status::obstacle);
         let lights = self.light.lights.as_ref();
         // Bez mapy HID zachowujemy rzeczywiste strefy, również przy więcej
         // niż dwunastu diodach. Nie przypisujemy im umownych klawiszy.
@@ -1367,6 +1405,7 @@ impl Panel {
         let tools = paintable && !editing;
         let stage = stage
             .child(status)
+            .children(obstacle.map(warning))
             .children(shared)
             .children(
                 (!editing
@@ -1737,10 +1776,16 @@ impl Panel {
         Some(column().gap_4().children(own).children(rest))
     }
 
-    fn control(&self, setting: Setting, input: &Input, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn control(
+        &self,
+        setting: Setting,
+        input: &Input,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let id = self.id(format_args!("{setting:?}"));
         let label = match setting {
             Setting::Magnetic(_, field) => field.label(),
+            Setting::Macro(_, part) => part.label(),
             Setting::Key(_) | Setting::FnKey(_) | Setting::LayerKey(..) => {
                 t!("device.key_action").to_owned()
             }

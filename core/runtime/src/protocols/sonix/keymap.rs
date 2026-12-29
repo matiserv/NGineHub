@@ -2,8 +2,9 @@
 
 use std::sync::{Arc, OnceLock};
 
-use super::Layout;
-use crate::device::{Choice, SnapPair, key_name};
+use super::{Layout, macros};
+use crate::device::{Choice, key_name};
+use crate::protocols::onboard::macros::Repeat;
 use crate::t;
 
 /// Działanie klawisza to cztery bajty. W panelu występuje jako jedna liczba.
@@ -12,6 +13,28 @@ pub(super) struct Action([u8; 4]);
 
 impl Action {
     pub const FACTORY: Self = Self([0; 4]);
+    pub const MACRO: u8 = 0x06;
+    pub const DKS: u8 = 0x08;
+    pub const MOD_TAP: u8 = 0x09;
+    pub const TOGGLE: u8 = 0x0a;
+
+    pub fn bytes(self) -> [u8; 4] {
+        self.0
+    }
+
+    pub fn from_bytes(bytes: [u8; 4]) -> Self {
+        Self(bytes)
+    }
+
+    /// Snap Tap i Rapid Snap, zapisane pod oboma klawiszami.
+    pub fn is_pair(self) -> bool {
+        matches!(self.0[0], 0x0b | 0x0c)
+    }
+
+    /// Dodatkowa funkcja z konfiguratora, także taka, której nie znamy.
+    pub fn is_function(self) -> bool {
+        matches!(self.0[0], 0x07..=0x0c | 0x0e | 0x0f)
+    }
 
     const fn key(code: u8) -> Self {
         Self([0x02, 0, code, 0])
@@ -25,13 +48,6 @@ impl Action {
         Self([0x01, 1, button, 0])
     }
 
-    /// Z dwóch wciśniętych klawiszy działa ostatni. Oba dostają ten sam wpis.
-    pub fn snap_tap(pair: SnapPair) -> Self {
-        const LAST_INPUT_WINS: u8 = 3;
-        let [first, second] = snap_keys(pair);
-        Self([0x0b, LAST_INPUT_WINS, first, second])
-    }
-
     pub fn read(keys: &[u8], slot: usize) -> Self {
         let start = slot * 4;
         Self(keys[start..start + 4].try_into().unwrap())
@@ -40,6 +56,10 @@ impl Action {
     pub fn write(self, keys: &mut [u8], slot: usize) {
         let start = slot * 4;
         keys[start..start + 4].copy_from_slice(&self.0);
+    }
+
+    pub fn all(keys: &[u8]) -> Vec<Self> {
+        keys.as_chunks().0.iter().copied().map(Self).collect()
     }
 
     pub fn number(self) -> u32 {
@@ -51,16 +71,9 @@ impl Action {
     }
 }
 
-pub(super) fn snap_keys(pair: SnapPair) -> [u8; 2] {
-    match pair {
-        SnapPair::LeftRight => [0x04, 0x07],
-        SnapPair::ForwardBack => [0x1a, 0x16],
-    }
-}
-
 /// Działania do wyboru. Nazwy zależą od języka, więc lista powstaje na nowo
 /// przy każdym odczycie, a klawisze klawiatury dzielą jedną kopię.
-pub(super) fn actions() -> Arc<[Choice]> {
+pub(super) fn actions(has_macros: bool) -> Arc<[Choice]> {
     static CODES: OnceLock<Vec<u8>> = OnceLock::new();
     let codes = CODES.get_or_init(|| {
         let layouts = [Layout::FULL, Layout::PERCENT_65_ISO];
@@ -87,6 +100,7 @@ pub(super) fn actions() -> Arc<[Choice]> {
     let keys = codes
         .iter()
         .map(|&code| (Action::key(code), key_name(code)));
+    let macros = macros::BANK.actions(|number| macros::action(number, Repeat::Once).number());
     special
         .into_iter()
         .chain(keys)
@@ -94,6 +108,7 @@ pub(super) fn actions() -> Arc<[Choice]> {
             value: action.number(),
             label,
         })
+        .chain(macros.filter(|_| has_macros))
         .collect()
 }
 
@@ -105,11 +120,11 @@ mod tests {
     #[test]
     fn action_numbers_keep_all_four_bytes() {
         let mut keys = [0; 512];
-        Action::snap_tap(SnapPair::ForwardBack).write(&mut keys, 34);
+        Action::from_bytes([0x0b, 3, 0x1a, 0x16]).write(&mut keys, 34);
         assert_eq!(keys[136..140], [0x0b, 3, 0x1a, 0x16]);
         let action = Action::read(&keys, 34);
         assert_eq!(Action::from_number(action.number()), action);
-        let list = actions();
+        let list = actions(true);
         let values: HashSet<_> = list.iter().map(|choice| choice.value).collect();
         assert_eq!(values.len(), list.len());
     }

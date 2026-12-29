@@ -58,5 +58,5 @@ See the [device illustration review](artwork-review/README.md) for reference ima
 
 ## Releases and reviews
 
-- Changes in [0.4.5](v0.4.5.md), [0.4.4](v0.4.4.md), [0.4.3](v0.4.3.md) and [0.4.2](v0.4.2.md), with [release notes](releases/)
+- Changes in [0.4.6](v0.4.6.md), [0.4.5](v0.4.5.md), [0.4.4](v0.4.4.md), [0.4.3](v0.4.3.md) and [0.4.2](v0.4.2.md), with [release notes](releases/)
 - Reviews made for 0.4.2 and 0.4.3. They describe the state on the day they were written: [hardware](audit-hardware.md), [additional USB devices](coverage-extra.md), [screens and SDK](audit-screen-sdk.md), [audio and installer (PL)](audit-audio-install.md), [readings, privacy and lighting (PL)](audit-rgb-probe.md), interface [one](ui-review-independent.md), [two](ui-review-final.md) and [three](ui-ux-review.md) (PL)

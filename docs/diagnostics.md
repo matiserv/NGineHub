@@ -34,13 +34,22 @@ Live recording is experimental. NGineHub only listens. It installs no driver, re
 
 If you record a keyboard, do not type on it while you change settings, and wait three seconds after writing a step on it. Unknown commands and light changes sent within two seconds after a key press are left out, because lights that react to keys would show what you typed.
 
-The recording ends on its own after 10 minutes, at the size limit or when the device is unplugged. It stays in memory. Leaving the page cancels a live session. Wait for the capture component to finish before starting again. The report distinguishes losses in the application from losses reported by the operating system. An unavailable count does not mean zero.
+The recording ends on its own after 10 minutes, at the size limit or when the device is unplugged. It stays in memory until you [save it to a file](#save-the-raw-recording). Leaving the page cancels a live session. Wait for the capture component to finish before starting again. The report distinguishes losses in the application from losses reported by the operating system. An unavailable count does not mean zero.
 
 The program reserves the selected device across its processes, including devices sharing a receiver. This reservation covers the current Windows session or Linux processes with the same effective user ID and a shared `/tmp` directory. It will refuse to start if another recorder owns it or a program cannot confirm that it has finished its device operations. Windows checks that the capture process belongs to its job before accepting data. On Linux, permission is checked for the bus of the selected device. Once NGineHub has finished closing the recorder, it releases the reservation.
 
 **NGineHub lets go of the device first.** The window, the lighting engines and the OpenRGB server started by NGineHub stop all commands to it and confirm that nothing is still in progress. A program of NGineHub started later respects this too. Without the confirmation the recording does not start. After the recording, a cancellation or a crash the device is used again. NGineHub cannot promise this for other programs, so close them yourself.
 
 **Windows does not say which part of a device sent a packet.** NGineHub works it out only from the descriptions of the reports: a packet belongs to an interface when no other one could have sent it. If two interfaces have reports with the same numbers and lengths, or one has no description, the packets that could come from either stay hidden and are only counted as `no-description`. Replies, and sometimes commands, are then missing from the report.
+
+### Save the raw recording
+
+After a recording ends, **Save the .pcap recording** writes everything the selected device exchanged to a file that Wireshark can open. The button also appears when NGineHub found nothing useful in the recording. Choose a folder in the system window. The app then shows the file there and prints its path.
+
+> [!WARNING]
+> The `.pcap` file is not part of the report and nothing is removed from it. It holds pressed keys and the serial number. Do not publish it or attach it to an issue.
+
+The copy lives in memory only as long as this step of the report, for at most 30 minutes, and takes up to 64 MB. If the recording was longer, the page says that the file does not include its end. A recording that was not saved cannot be recovered.
 
 ### Unrecognised packets
 
@@ -154,7 +163,7 @@ In `[pace]`, `queued` counts accepted frames and `frames` counts successful driv
 - A recording of the manufacturer's app is cleaned while the file is being read. The original file stays where it was and is not copied.
 - Report descriptors say which reports a device has. They are read without sending anything to it.
 - Events name the key or button whose assignment changed, but not what was assigned to it.
-- The journal lives in memory. It reaches the disk only in a saved report or in the description of a crash. The message of a crash loses everything it quotes, because that could be data from a device.
+- The journal and the raw recording live in memory. The recording reaches the disk only if you [save it](#save-the-raw-recording). The journal reaches the disk only in a saved report or in the description of a crash. The message of a crash loses everything it quotes, because that could be data from a device.
 - Before a report reaches the file, the preview or the clipboard, NGineHub checks the finished text once more. Bytes that nothing explains are removed there.
 - The preview shows the whole file. Read it before publishing.
 
