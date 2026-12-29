@@ -14,7 +14,7 @@
 
 <p align="center">
   <a href="https://github.com/matiserv/NGineHub/releases"><strong>Windows and Linux downloads</strong></a> ·
-  <a href="docs/v0.4.4.md">What's new in v0.4.4</a> ·
+  <a href="docs/v0.4.5.md">What's new in v0.4.5</a> ·
   <a href="docs/linux.md">Linux guide</a> ·
   <a href="#hardware">Hardware</a> ·
   <a href="#rgb-studio">RGB Studio</a> ·
@@ -73,7 +73,7 @@ Download the archive for your distribution and `SHA256SUMS.txt`. Check the [syst
 
 ```sh
 tar -xzf NGineHub-linux-debian13-x64.tar.gz
-cd NGineHub-0.4.4-linux-debian13-x64
+cd NGineHub-0.4.5-linux-debian13-x64
 ./nginehub
 ```
 
@@ -99,13 +99,13 @@ Choose **Edit dashboard** and select a connected device under **Pin device** for
 
 ## Hardware
 
-Find your model in the [Windows device list](checked.md). Of the **1,693 names** in v0.4.4, 7 have been tested on hardware, 1,580 are expected to work and 106 have detection only. Support can be as limited as a battery reading. Check the [USB changes in 0.4.4](docs/v0.4.4.md#what-the-usb-tests-cover) and the [existing connection and feature limits](docs/v0.4.3.md) for your variant.
+Find your model in the [Windows device list](checked.md). Of the **1,693 names** in v0.4.5, 7 have been tested on hardware, 1,580 are expected to work and 106 have detection only. Support can be as limited as a battery reading. Check the [USB changes in 0.4.4](docs/v0.4.4.md#what-the-usb-tests-cover) and the [existing connection and feature limits](docs/v0.4.3.md) for your variant.
 
 ### Device illustrations
 
-![NGineHub illustrations of the Thor 230 keyboard, six mice, an Alias microphone, Arena 7 speakers, a Kraken Kitty V2 Pro headset, a G923 wheel and a QcK Prism pad](docs/images/devices-0.4.4.png)
+![NGineHub illustrations of the Thor 230 keyboard, six mice, an Alias microphone, Arena 7 speakers, a Kraken Kitty V2 Pro headset, a G923 wheel and a QcK Prism pad](docs/images/devices.png)
 
-The [artwork index](docs/device-artwork.csv) maps all 1,696 model and device type combinations to 372 local SVGs. A few names cover more than one device type. Related models can share a drawing, so the shape and control positions may vary by revision.
+The [artwork index](docs/device-artwork.csv) maps all 1,696 model and device type combinations to 552 local SVGs. A few names cover more than one device type. Related models can share a drawing, so the shape and control positions may vary by revision. See the [reference models and comparison images](docs/artwork-review/README.md) in the Polish review.
 
 The device panel adds the keyboard layout and marks supported controls and lighting zones. A marker can represent a whole zone. In RGB Studio, a device without a detailed LED map may show a color sample instead.
 
@@ -334,7 +334,7 @@ The balance source can be separate from the playback device. Choose an [input so
 
 On Windows, open **Tools → Audio** in NGineHub or launch `audiongine.exe` and turn on **Audio module**. The mixer, microphone processing, EQ, audio profiles and shortcuts run in `audiongine-engine.exe`. New installations start with audio off. The first launch imports audio settings from `steelngine.json` into `audiongine.json` beside the executable. The hub resumes audio only if you left it enabled. The physical ChatMix dial uses SteelNGine for compatible SteelSeries hardware. The software slider works independently.
 
-1. In **Audio → Mixer**, choose the Windows output used by your game and voice chat. Start both apps and assign the game to **Game** and the voice app to **Chat**. **None** restores the base volume and removes the app from the mix.
+1. In **Audio → Mixer**, choose the Windows output used by your game and voice chat. Apps join **Game** by default and known voice apps join **Chat**. Move an app if needed. **None** restores the base volume and keeps the app out of the mix. You can also change an app's volume in the Windows volume mixer or in Xbox Game Bar (**Win+G**).
 2. Select **Slider** to adjust the balance with any headset. **Center** removes the extra attenuation. Apps sharing one [Windows audio session](https://learn.microsoft.com/en-us/windows/win32/coreaudio/audio-sessions) share one volume.
 3. Choose **Dial** if your SteelSeries headset or base station reports its position.
 

@@ -3,7 +3,7 @@ ASUS,headset,ROG Cetra Open Wireless,core/ui/art/audio/hook-earbuds.svg,family,,
 ASUS,headset,ROG Cetra RGB,core/ui/art/audio/cabled-earbuds.svg,family,,0,0,2
 ASUS,headset,ROG Cetra True Wireless II OLED,core/ui/art/audio/stem-earbuds.svg,family,,0,0,2
 ASUS,headset,ROG Cetra True Wireless II OLED Case,core/ui/art/audio/pocket-case.svg,family,,0,0,0
-ASUS,headset,ROG Cetra True Wireless SpeedNova,core/ui/art/audio/button-earbuds.svg,family,,0,0,2
+ASUS,headset,ROG Cetra True Wireless SpeedNova,core/ui/art/audio/stem-earbuds.svg,family,,0,0,2
 ASUS,headset,ROG Clavis,core/ui/art/audio/mini-adapter.svg,family,,0,0,0
 ASUS,headset,ROG Delta II,core/ui/art/audio/d-cup.svg,family,,0,2,4
 ASUS,headset,ROG Delta II KJP,core/ui/art/audio/d-cup.svg,family,,0,2,4
@@ -11,63 +11,63 @@ ASUS,headset,ROG Delta II PBZ,core/ui/art/audio/d-cup.svg,family,,0,2,4
 ASUS,headset,ROG Delta II X,core/ui/art/audio/d-cup.svg,family,,0,2,4
 ASUS,headset,ROG Delta S,core/ui/art/audio/d-cup.svg,family,,0,2,4
 ASUS,headset,ROG Kithara,core/ui/art/audio/open-back.svg,family,,0,0,4
-ASUS,headset,ROG Pelta,core/ui/art/audio/sling-oval.svg,family,,0,0,4
-ASUS,headset,ROG Pelta Core,core/ui/art/audio/sling-oval.svg,family,,0,0,4
-ASUS,headset,ROG Strix Go 2.4,core/ui/art/audio/split-shell.svg,family,,0,0,4
-ASUS,headset,ROG Strix Go 2.4 Electro Punk,core/ui/art/audio/split-shell.svg,family,,0,0,4
-ASUS,keyboard,ProArt Keyboard KD300,core/ui/art/keys/full-low-flat.svg,family,Full,0,0,0
-ASUS,keyboard,ROG Azoth,core/ui/art/keys/screen75-wide-display75.svg,family,Screen75,0,0,0
-ASUS,keyboard,ROG Azoth 96 HE,core/ui/art/keys/knob96-wide-knob.svg,family,Knob96,0,0,0
-ASUS,keyboard,ROG Azoth Extreme,core/ui/art/keys/screen75-wide-display75.svg,family,Screen75,0,0,0
-ASUS,keyboard,ROG Azoth Extreme Edition 20,core/ui/art/keys/screen75-wide-display75.svg,family,Screen75,0,0,0
-ASUS,keyboard,ROG Azoth Extreme Special Edition,core/ui/art/keys/screen75-wide-display75.svg,family,Screen75,0,0,0
-ASUS,keyboard,ROG Azoth II,core/ui/art/keys/screen75-wide-display75.svg,family,Screen75,0,0,0
-ASUS,keyboard,ROG Azoth X,core/ui/art/keys/screen75-wide-display75.svg,family,Screen75,0,0,0
-ASUS,keyboard,ROG Claymore,core/ui/art/keys/full-media-flat.svg,family,Full,0,0,0
-ASUS,keyboard,ROG Claymore II,core/ui/art/keys/full-media-flat.svg,family,Full,0,0,0
-ASUS,keyboard,ROG Falcata,core/ui/art/keys/compact-wide-sides.svg,family,Compact,0,0,0
-ASUS,keyboard,ROG Falchion,core/ui/art/keys/compact-wide-sides.svg,family,Compact,0,0,0
-ASUS,keyboard,ROG Falchion Ace,core/ui/art/keys/compact-wide-sides.svg,family,Compact,0,0,0
-ASUS,keyboard,ROG Falchion Ace 75 HE,core/ui/art/keys/compact75-low-flat.svg,family,Compact75,0,0,0
-ASUS,keyboard,ROG Falchion Ace HE Wireless,core/ui/art/keys/compact-wide-sides.svg,family,Compact,0,0,0
-ASUS,keyboard,ROG Falchion Ace HFX,core/ui/art/keys/compact-wide-sides.svg,family,Compact,0,0,0
-ASUS,keyboard,ROG Falchion Ace HFX ZywOo Edition,core/ui/art/keys/compact-wide-sides.svg,family,Compact,0,0,0
-ASUS,keyboard,ROG Falchion Ace TKL HE Wireless,core/ui/art/keys/tenkeyless-rail.svg,family,Tenkeyless,0,0,0
-ASUS,keyboard,ROG Falchion RX Low Profile,core/ui/art/keys/compact-wide-sides.svg,family,Compact,0,0,0
-ASUS,keyboard,ROG Strix Flare,core/ui/art/keys/full-media-flat.svg,family,Full,0,0,0
-ASUS,keyboard,ROG Strix Flare Call of Duty Edition,core/ui/art/keys/full-media-flat.svg,family,Full,0,0,0
-ASUS,keyboard,ROG Strix Flare II,core/ui/art/keys/full-media-flat.svg,family,Full,0,0,0
-ASUS,keyboard,ROG Strix Flare II Animate,core/ui/art/keys/full-media-flat.svg,family,Full,0,0,0
-ASUS,keyboard,ROG Strix Flare PNK LTD,core/ui/art/keys/full-media-flat.svg,family,Full,0,0,0
-ASUS,keyboard,ROG Strix Morph 96 Wireless,core/ui/art/keys/knob96-flat-knob.svg,family,Knob96,0,0,0
-ASUS,keyboard,ROG Strix Morph 96 Wireless PBZ,core/ui/art/keys/knob96-flat-knob.svg,family,Knob96,0,0,0
-ASUS,keyboard,ROG Strix Morph 96 X Wireless,core/ui/art/keys/knob96-flat-knob.svg,family,Knob96,0,0,0
-ASUS,keyboard,ROG Strix Scope,core/ui/art/keys/full-flat-rail.svg,family,Full,0,0,0
-ASUS,keyboard,ROG Strix Scope II,core/ui/art/keys/full-inline-roll-chin.svg,family,Full,0,0,0
-ASUS,keyboard,ROG Strix Scope II 96 RX Wireless,core/ui/art/keys/knob96-flat-knob.svg,family,Knob96,0,0,0
-ASUS,keyboard,ROG Strix Scope II 96 Wireless,core/ui/art/keys/knob96-flat-knob.svg,family,Knob96,0,0,0
-ASUS,keyboard,ROG Strix Scope II RX,core/ui/art/keys/full-inline-roll-chin.svg,family,Full,0,0,0
-ASUS,keyboard,ROG Strix Scope NX Wireless Deluxe,core/ui/art/keys/full-flat-rail.svg,family,Full,0,0,0
-ASUS,keyboard,ROG Strix Scope RX,core/ui/art/keys/full-flat-rail.svg,family,Full,0,0,0
-ASUS,keyboard,ROG Strix Scope RX EVA Edition,core/ui/art/keys/full-flat-rail.svg,family,Full,0,0,0
-ASUS,keyboard,ROG Strix Scope RX EVA-02 Edition,core/ui/art/keys/full-flat-rail.svg,family,Full,0,0,0
-ASUS,keyboard,ROG Strix Scope RX TKL Wireless Deluxe,core/ui/art/keys/tenkeyless-rail.svg,family,Tenkeyless,0,0,0
-ASUS,keyboard,ROG Strix Scope TKL,core/ui/art/keys/tenkeyless-rail.svg,family,Tenkeyless,0,0,0
-ASUS,keyboard,ROG Strix Scope TKL PNK LTD,core/ui/art/keys/tenkeyless-rail.svg,family,Tenkeyless,0,0,0
-ASUS,keyboard,Sagaris GK1100,core/ui/art/keys/full-wide.svg,family,Full,0,0,0
-ASUS,keyboard,TUF Gaming K1,core/ui/art/keys/full-inline-knob-flat.svg,family,Full,0,0,0
-ASUS,keyboard,TUF Gaming K3,core/ui/art/keys/full-wide.svg,family,Full,0,0,0
-ASUS,keyboard,TUF Gaming K3 Gen II,core/ui/art/keys/dense-flat-rail.svg,family,Dense,0,0,0
-ASUS,keyboard,TUF Gaming K3 Gen II Miku Edition,core/ui/art/keys/dense-flat-rail.svg,family,Dense,0,0,0
-ASUS,keyboard,TUF Gaming K4 Magnetic,core/ui/art/keys/full-wide.svg,family,Full,0,0,0
-ASUS,keyboard,TUF Gaming K4 Mechanical / Deluxe,core/ui/art/keys/full-wide.svg,family,Full,0,0,0
-ASUS,keyboard,TUF Gaming K5,core/ui/art/keys/full-wide.svg,family,Full,0,0,0
-ASUS,keyboard,TUF Gaming K7,core/ui/art/keys/full-wide.svg,family,Full,0,0,0
-ASUS,keyboard,TX75 Analog Gaming Keyboard,core/ui/art/keys/knob75-low-knob.svg,family,Knob75,0,0,0
-ASUS,keyboard,TX75 Core Gaming Keyboard,core/ui/art/keys/knob75-low-knob.svg,family,Knob75,0,0,0
-ASUS,keyboard,TX98,core/ui/art/keys/dense-flat-rail.svg,family,Dense,0,0,0
-ASUS,mouse,Mouse MD200,core/ui/art/mice/thumb-rest.svg,family,,8,2,0
-ASUS,mouse,ProArt Mouse MD301,core/ui/art/mice/thumb-rest.svg,family,,8,2,0
+ASUS,headset,ROG Pelta,core/ui/art/audio/pelta-oval.svg,family,,0,0,4
+ASUS,headset,ROG Pelta Core,core/ui/art/audio/pelta-oval.svg,family,,0,0,4
+ASUS,headset,ROG Strix Go 2.4,core/ui/art/audio/wedge-shell.svg,family,,0,0,4
+ASUS,headset,ROG Strix Go 2.4 Electro Punk,core/ui/art/audio/wedge-shell.svg,family,,0,0,4
+ASUS,keyboard,ProArt Keyboard KD300,core/ui/art/keys/full-slim.svg,family,Full,0,0,0
+ASUS,keyboard,ROG Azoth,core/ui/art/keys/screen75-side.svg,family,Screen75,0,0,0
+ASUS,keyboard,ROG Azoth 96 HE,core/ui/art/keys/screen96-side.svg,family,Screen96,0,0,0
+ASUS,keyboard,ROG Azoth Extreme,core/ui/art/keys/screen75-side.svg,family,Screen75,0,0,0
+ASUS,keyboard,ROG Azoth Extreme Edition 20,core/ui/art/keys/screen75-side.svg,family,Screen75,0,0,0
+ASUS,keyboard,ROG Azoth Extreme Special Edition,core/ui/art/keys/screen75-side.svg,family,Screen75,0,0,0
+ASUS,keyboard,ROG Azoth II,core/ui/art/keys/screen75-side.svg,family,Screen75,0,0,0
+ASUS,keyboard,ROG Azoth X,core/ui/art/keys/screen75-side.svg,family,Screen75,0,0,0
+ASUS,keyboard,ROG Claymore,core/ui/art/keys/full-docked.svg,family,Full,0,0,0
+ASUS,keyboard,ROG Claymore II,core/ui/art/keys/full-docked.svg,family,Full,0,0,0
+ASUS,keyboard,ROG Falcata,core/ui/art/keys/split75-wheel.svg,family,Standard,0,0,0
+ASUS,keyboard,ROG Falchion,core/ui/art/keys/compact-edge.svg,family,Compact,0,0,0
+ASUS,keyboard,ROG Falchion Ace,core/ui/art/keys/compact-edge.svg,family,Compact,0,0,0
+ASUS,keyboard,ROG Falchion Ace 75 HE,core/ui/art/keys/compact75-strip.svg,family,Compact75,0,0,0
+ASUS,keyboard,ROG Falchion Ace HE Wireless,core/ui/art/keys/compact-edge.svg,family,Compact,0,0,0
+ASUS,keyboard,ROG Falchion Ace HFX,core/ui/art/keys/compact-edge.svg,family,Compact,0,0,0
+ASUS,keyboard,ROG Falchion Ace HFX ZywOo Edition,core/ui/art/keys/compact-edge.svg,family,Compact,0,0,0
+ASUS,keyboard,ROG Falchion Ace TKL HE Wireless,core/ui/art/keys/tenkeyless-strip.svg,family,Tenkeyless,0,0,0
+ASUS,keyboard,ROG Falchion RX Low Profile,core/ui/art/keys/compact-strip.svg,family,Compact,0,0,0
+ASUS,keyboard,ROG Strix Flare,core/ui/art/keys/full-flare.svg,family,Full,0,0,0
+ASUS,keyboard,ROG Strix Flare Call of Duty Edition,core/ui/art/keys/full-flare.svg,family,Full,0,0,0
+ASUS,keyboard,ROG Strix Flare II,core/ui/art/keys/full-matrix.svg,family,Full,0,0,0
+ASUS,keyboard,ROG Strix Flare II Animate,core/ui/art/keys/full-matrix.svg,family,Full,0,0,0
+ASUS,keyboard,ROG Strix Flare PNK LTD,core/ui/art/keys/full-flare.svg,family,Full,0,0,0
+ASUS,keyboard,ROG Strix Morph 96 Wireless,core/ui/art/keys/screen96-roll.svg,family,Screen96,0,0,0
+ASUS,keyboard,ROG Strix Morph 96 Wireless PBZ,core/ui/art/keys/screen96-roll.svg,family,Screen96,0,0,0
+ASUS,keyboard,ROG Strix Morph 96 X Wireless,core/ui/art/keys/screen96-roll.svg,family,Screen96,0,0,0
+ASUS,keyboard,ROG Strix Scope,core/ui/art/keys/full-plate.svg,family,Full,0,0,0
+ASUS,keyboard,ROG Strix Scope II,core/ui/art/keys/full-roll-badge.svg,family,Full,0,0,0
+ASUS,keyboard,ROG Strix Scope II 96 RX Wireless,core/ui/art/keys/screen96-roll.svg,family,Screen96,0,0,0
+ASUS,keyboard,ROG Strix Scope II 96 Wireless,core/ui/art/keys/screen96-roll.svg,family,Screen96,0,0,0
+ASUS,keyboard,ROG Strix Scope II RX,core/ui/art/keys/full-roll-badge.svg,family,Full,0,0,0
+ASUS,keyboard,ROG Strix Scope NX Wireless Deluxe,core/ui/art/keys/full-plate.svg,family,Full,0,0,0
+ASUS,keyboard,ROG Strix Scope RX,core/ui/art/keys/full-plate.svg,family,Full,0,0,0
+ASUS,keyboard,ROG Strix Scope RX EVA Edition,core/ui/art/keys/full-plate.svg,family,Full,0,0,0
+ASUS,keyboard,ROG Strix Scope RX EVA-02 Edition,core/ui/art/keys/full-plate.svg,family,Full,0,0,0
+ASUS,keyboard,ROG Strix Scope RX TKL Wireless Deluxe,core/ui/art/keys/tenkeyless-badge.svg,family,Tenkeyless,0,0,0
+ASUS,keyboard,ROG Strix Scope TKL,core/ui/art/keys/tenkeyless-badge.svg,family,Tenkeyless,0,0,0
+ASUS,keyboard,ROG Strix Scope TKL PNK LTD,core/ui/art/keys/tenkeyless-badge.svg,family,Tenkeyless,0,0,0
+ASUS,keyboard,Sagaris GK1100,core/ui/art/keys/full-badge.svg,family,Full,0,0,0
+ASUS,keyboard,TUF Gaming K1,core/ui/art/keys/full-top-dial.svg,family,Full,0,0,0
+ASUS,keyboard,TUF Gaming K3,core/ui/art/keys/full-plate.svg,family,Full,0,0,0
+ASUS,keyboard,TUF Gaming K3 Gen II,core/ui/art/keys/screen96-badge.svg,family,Screen96,0,0,0
+ASUS,keyboard,TUF Gaming K3 Gen II Miku Edition,core/ui/art/keys/screen96-badge.svg,family,Screen96,0,0,0
+ASUS,keyboard,TUF Gaming K4 Magnetic,core/ui/art/keys/full-badge.svg,family,Full,0,0,0
+ASUS,keyboard,TUF Gaming K4 Mechanical / Deluxe,core/ui/art/keys/full-badge.svg,family,Full,0,0,0
+ASUS,keyboard,TUF Gaming K5,core/ui/art/keys/full-media-top.svg,family,Full,0,0,0
+ASUS,keyboard,TUF Gaming K7,core/ui/art/keys/full-plate.svg,family,Full,0,0,0
+ASUS,keyboard,TX75 Analog Gaming Keyboard,core/ui/art/keys/knob75-low.svg,family,Knob75,0,0,0
+ASUS,keyboard,TX75 Core Gaming Keyboard,core/ui/art/keys/knob75-low.svg,family,Knob75,0,0,0
+ASUS,keyboard,TX98,core/ui/art/keys/screen96-badge.svg,family,Screen96,0,0,0
+ASUS,mouse,Mouse MD200,core/ui/art/mice/thumb-rest.svg,family,,10,2,0
+ASUS,mouse,ProArt Mouse MD301,core/ui/art/mice/thumb-rest.svg,family,,10,2,0
 ASUS,mouse,ROG Chakram,integrations/asus/art/chakram.svg,model,,9,3,0
 ASUS,mouse,ROG Chakram Core,integrations/asus/art/chakram.svg,model,,9,3,0
 ASUS,mouse,ROG Chakram II,integrations/asus/art/chakram.svg,model,,9,3,0
@@ -103,31 +103,31 @@ ASUS,mouse,ROG Keris II Origin KJP,core/ui/art/mice/right-split.svg,family,,7,2,
 ASUS,mouse,ROG Keris Wireless,core/ui/art/mice/right-split.svg,family,,7,2,0
 ASUS,mouse,ROG Keris Wireless AimPoint,core/ui/art/mice/right-split.svg,family,,7,2,0
 ASUS,mouse,ROG Keris Wireless EVA Edition,core/ui/art/mice/right-split.svg,family,,7,2,0
-ASUS,mouse,ROG Pugio,core/ui/art/mice/balanced-rails.svg,family,,8,4,0
-ASUS,mouse,ROG Pugio II,core/ui/art/mice/balanced-rails.svg,family,,8,4,0
-ASUS,mouse,ROG Spatha,core/ui/art/mice/polygon-wing.svg,family,,8,2,0
-ASUS,mouse,ROG Spatha X,core/ui/art/mice/polygon-wing.svg,family,,8,2,0
-ASUS,mouse,ROG Spatha X 65K,core/ui/art/mice/polygon-wing.svg,family,,8,2,0
-ASUS,mouse,ROG Strix Carry,core/ui/art/mice/low-switch.svg,family,,8,2,0
-ASUS,mouse,ROG Strix Evolve,core/ui/art/mice/balanced-switch.svg,family,,8,2,0
-ASUS,mouse,ROG Strix Impact,core/ui/art/mice/low-switch.svg,family,,8,2,0
-ASUS,mouse,ROG Strix Impact II,core/ui/art/mice/low-switch.svg,family,,8,2,0
-ASUS,mouse,ROG Strix Impact II Electro Punk,core/ui/art/mice/low-switch.svg,family,,8,2,0
-ASUS,mouse,ROG Strix Impact II Moonlight White,core/ui/art/mice/low-switch.svg,family,,8,2,0
-ASUS,mouse,ROG Strix Impact II Wireless,core/ui/art/mice/low-switch.svg,family,,8,2,0
-ASUS,mouse,ROG Strix Impact III,core/ui/art/mice/low-switch.svg,family,,8,2,0
-ASUS,mouse,ROG Strix Impact III Wireless,core/ui/art/mice/low-switch.svg,family,,8,2,0
-ASUS,mouse,TUF Gaming M3,core/ui/art/mice/oval-grip.svg,family,,8,2,0
-ASUS,mouse,TUF Gaming M3 Gen II,core/ui/art/mice/oval-grip.svg,family,,8,2,0
+ASUS,mouse,ROG Pugio,core/ui/art/mice/balanced-rails.svg,family,,8,5,0
+ASUS,mouse,ROG Pugio II,core/ui/art/mice/balanced-rails.svg,family,,8,5,0
+ASUS,mouse,ROG Spatha,core/ui/art/mice/polygon-wing.svg,family,,10,2,0
+ASUS,mouse,ROG Spatha X,core/ui/art/mice/polygon-wing.svg,family,,10,2,0
+ASUS,mouse,ROG Spatha X 65K,core/ui/art/mice/polygon-wing.svg,family,,10,2,0
+ASUS,mouse,ROG Strix Carry,core/ui/art/mice/flared-switch.svg,family,,8,2,0
+ASUS,mouse,ROG Strix Evolve,integrations/asus/art/strix-evolve.svg,model,,8,2,0
+ASUS,mouse,ROG Strix Impact,core/ui/art/mice/balanced-vee.svg,family,,8,2,0
+ASUS,mouse,ROG Strix Impact II,core/ui/art/mice/balanced-vee.svg,family,,8,2,0
+ASUS,mouse,ROG Strix Impact II Electro Punk,core/ui/art/mice/balanced-vee.svg,family,,8,2,0
+ASUS,mouse,ROG Strix Impact II Moonlight White,core/ui/art/mice/balanced-vee.svg,family,,8,2,0
+ASUS,mouse,ROG Strix Impact II Wireless,core/ui/art/mice/balanced-vee.svg,family,,8,2,0
+ASUS,mouse,ROG Strix Impact III,core/ui/art/mice/balanced-vee.svg,family,,8,2,0
+ASUS,mouse,ROG Strix Impact III Wireless,core/ui/art/mice/balanced-vee.svg,family,,8,2,0
+ASUS,mouse,TUF Gaming M3,core/ui/art/mice/flared-switch.svg,family,,8,2,0
+ASUS,mouse,TUF Gaming M3 Gen II,core/ui/art/mice/flared-switch.svg,family,,8,2,0
 ASUS,mouse,TUF Gaming M4 Air,core/ui/art/mice/triangle-vents.svg,family,,8,2,0
-ASUS,mouse,TUF Gaming M4 Wireless,core/ui/art/mice/low-switch.svg,family,,8,2,0
-ASUS,mouse,TUF Gaming M5,core/ui/art/mice/cut-switch.svg,family,,8,2,0
+ASUS,mouse,TUF Gaming M4 Wireless,core/ui/art/mice/balanced-vee.svg,family,,8,2,0
+ASUS,mouse,TUF Gaming M5,core/ui/art/mice/balanced-vee.svg,family,,8,2,0
 ASUS,mouse,TUF Gaming Mini Miku Edition,core/ui/art/mice/slim-split.svg,family,,7,2,0
 ASUS,mouse,TX Gaming Mouse,core/ui/art/mice/slim-split.svg,family,,7,2,0
 ASUS,mouse,TX Gaming Mouse Mini,core/ui/art/mice/slim-split.svg,family,,7,2,0
 ASUS,speakers,ROG Gjallar,core/ui/art/audio/wing-bar.svg,family,,0,0,0
 AimNGine (multi-brand mice),mouse,8BitDo Retro R8,core/ui/art/mice/retro.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,A4Tech Bloody R36 Ultra,core/ui/art/mice/cut-switch.svg,family,,8,2,0
+AimNGine (multi-brand mice),mouse,A4Tech Bloody R36 Ultra,integrations/aim/art/bloody-r36.svg,model,,8,2,0
 AimNGine (multi-brand mice),mouse,ATK A9 Plus NearLink,core/ui/art/mice/slim-split.svg,family,,7,2,0
 AimNGine (multi-brand mice),mouse,ATK A9 Ultimate,core/ui/art/mice/slim-split.svg,family,,7,2,0
 AimNGine (multi-brand mice),mouse,ATK F1 Pro Max,core/ui/art/mice/round-back.svg,family,,7,2,0
@@ -139,10 +139,10 @@ AimNGine (multi-brand mice),mouse,Attack Shark R6,core/ui/art/mice/round-back.sv
 AimNGine (multi-brand mice),mouse,Attack Shark R8,core/ui/art/mice/slim-split.svg,family,,7,2,0
 AimNGine (multi-brand mice),mouse,Attack Shark RS3 Ultra,core/ui/art/mice/slim-split.svg,family,,7,2,0
 AimNGine (multi-brand mice),mouse,CRDRAKO KO-ONE,core/ui/art/mice/slim-split.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Darmoshark M5 V2,core/ui/art/mice/short-frame.svg,family,,7,2,0
+AimNGine (multi-brand mice),mouse,Darmoshark M5 V2,core/ui/art/mice/round-back.svg,family,,7,2,0
 AimNGine (multi-brand mice),mouse,Delux M600 Pro USB,core/ui/art/mice/round-back.svg,family,,7,2,0
 AimNGine (multi-brand mice),mouse,"Delux M600 Pro, Attack Shark X11",core/ui/art/mice/round-back.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Delux M800 Pro,core/ui/art/mice/cut-grip.svg,family,,7,2,0
+AimNGine (multi-brand mice),mouse,Delux M800 Pro,core/ui/art/mice/cut-grip-left.svg,family,,7,2,0
 AimNGine (multi-brand mice),mouse,Endgame Gear EL1,core/ui/art/mice/narrow-split.svg,family,,7,2,0
 AimNGine (multi-brand mice),mouse,Endgame Gear OP1,core/ui/art/mice/narrow-split.svg,family,,7,2,0
 AimNGine (multi-brand mice),mouse,Endgame Gear OP1 8K,core/ui/art/mice/narrow-split.svg,family,,7,2,0
@@ -168,13 +168,13 @@ AimNGine (multi-brand mice),mouse,G-Wolves HTS Plus Pro,core/ui/art/mice/honeyco
 AimNGine (multi-brand mice),mouse,G-Wolves HTX Ultra,core/ui/art/mice/honeycomb.svg,family,,8,2,0
 AimNGine (multi-brand mice),mouse,"GearHub V5 (AJAZZ, Attack Shark, Lingbao)",core/ui/art/mice/receiver.svg,family,,0,0,0
 AimNGine (multi-brand mice),mouse,Glorious Model D,integrations/aim/art/modeld.svg,model,,8,3,0
-AimNGine (multi-brand mice),mouse,Glorious Model D 2 Pro,core/ui/art/mice/right-taper.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Glorious Model D 2 Pro 4K/8K,core/ui/art/mice/right-taper.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Glorious Model D Wireless,core/ui/art/mice/right-vents.svg,family,,8,4,0
-AimNGine (multi-brand mice),mouse,Glorious Model D- Wireless,core/ui/art/mice/right-vents.svg,family,,8,4,0
-AimNGine (multi-brand mice),mouse,Glorious Model I,core/ui/art/mice/right-vents.svg,family,,8,4,0
-AimNGine (multi-brand mice),mouse,Glorious Model O 2 Pro,core/ui/art/mice/slim-split.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Glorious Model O 2 Pro 4K/8K,core/ui/art/mice/round-back.svg,family,,7,2,0
+AimNGine (multi-brand mice),mouse,Glorious Model D 2 Pro,integrations/aim/art/modeld-2-pro.svg,model,,8,2,0
+AimNGine (multi-brand mice),mouse,Glorious Model D 2 Pro 4K/8K,integrations/aim/art/modeld-2-pro.svg,model,,8,2,0
+AimNGine (multi-brand mice),mouse,Glorious Model D Wireless,integrations/aim/art/modeld.svg,model,,8,3,0
+AimNGine (multi-brand mice),mouse,Glorious Model D- Wireless,integrations/aim/art/modeld.svg,model,,8,3,0
+AimNGine (multi-brand mice),mouse,Glorious Model I,integrations/aim/art/modeli.svg,model,,8,4,0
+AimNGine (multi-brand mice),mouse,Glorious Model O 2 Pro,core/ui/art/mice/slim-switch.svg,family,,8,2,0
+AimNGine (multi-brand mice),mouse,Glorious Model O 2 Pro 4K/8K,core/ui/art/mice/slim-switch.svg,family,,8,2,0
 AimNGine (multi-brand mice),mouse,Glorious Model O Eternal,core/ui/art/mice/honeycomb.svg,family,,8,2,0
 AimNGine (multi-brand mice),mouse,Glorious Model O Pro,core/ui/art/mice/round-back.svg,family,,7,2,0
 AimNGine (multi-brand mice),mouse,Glorious Model O Wireless,core/ui/art/mice/honeycomb.svg,family,,8,2,0
@@ -183,7 +183,7 @@ AimNGine (multi-brand mice),mouse,Glorious Model O- Wireless,core/ui/art/mice/ho
 AimNGine (multi-brand mice),mouse,Glorious Series 2 Pro,core/ui/art/mice/round-back.svg,family,,7,2,0
 AimNGine (multi-brand mice),mouse,Glorious Series One Pro,core/ui/art/mice/round-back.svg,family,,7,2,0
 AimNGine (multi-brand mice),mouse,HECATE G3M Pro,core/ui/art/mice/low-switch.svg,family,,8,2,0
-AimNGine (multi-brand mice),mouse,Hator Quasar 3 Ultra,core/ui/art/mice/cut-switch.svg,family,,8,2,0
+AimNGine (multi-brand mice),mouse,Hator Quasar 3 Ultra,core/ui/art/mice/slim-switch.svg,family,,8,2,0
 AimNGine (multi-brand mice),mouse,Hitscan Hyperlight N,core/ui/art/mice/slim-split.svg,family,,7,2,0
 AimNGine (multi-brand mice),mouse,Hitscan Hyperlight X,core/ui/art/mice/slim-split.svg,family,,7,2,0
 AimNGine (multi-brand mice),mouse,"Hitscan Hyperlight X, Hyperlight N",core/ui/art/mice/slim-split.svg,family,,7,2,0
@@ -222,10 +222,10 @@ AimNGine (multi-brand mice),mouse,LunaFury LUNA33,core/ui/art/mice/slim-split.sv
 AimNGine (multi-brand mice),mouse,LunaFury TYPE33,core/ui/art/mice/slim-split.svg,family,,7,2,0
 AimNGine (multi-brand mice),mouse,MCHOSE A5 Pro Max Gen 1,core/ui/art/mice/round-back.svg,family,,7,2,0
 AimNGine (multi-brand mice),mouse,Ninjutso Sora V1,core/ui/art/mice/wide-rear.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Pulsar 8K,core/ui/art/mice/receiver.svg,family,,0,0,0
-AimNGine (multi-brand mice),mouse,Pulsar Feinmann F01,core/ui/art/mice/open-frame.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Pulsar Feinmann F01 Noctua,core/ui/art/mice/open-frame.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Pulsar LED 8K,core/ui/art/mice/receiver.svg,family,,0,0,0
+AimNGine (multi-brand mice),mouse,Pulsar 8K,integrations/aim/art/pulsar-8k.svg,model,,0,0,0
+AimNGine (multi-brand mice),mouse,Pulsar Feinmann F01,integrations/aim/art/feinmann-f01.svg,model,,7,2,0
+AimNGine (multi-brand mice),mouse,Pulsar Feinmann F01 Noctua,integrations/aim/art/feinmann-f01.svg,model,,7,2,0
+AimNGine (multi-brand mice),mouse,Pulsar LED 8K,integrations/aim/art/pulsar-8k.svg,model,,0,0,0
 AimNGine (multi-brand mice),mouse,Pulsar Link 2,core/ui/art/mice/receiver.svg,family,,0,0,0
 AimNGine (multi-brand mice),mouse,Pulsar Link 8K,core/ui/art/mice/receiver.svg,family,,0,0,0
 AimNGine (multi-brand mice),mouse,Pulsar Pro,core/ui/art/mice/receiver.svg,family,,0,0,0
@@ -254,11 +254,11 @@ AimNGine (multi-brand mice),mouse,Rapoo VT2,core/ui/art/mice/slim-split.svg,fami
 AimNGine (multi-brand mice),mouse,Rapoo VT2 Max,core/ui/art/mice/slim-split.svg,family,,7,2,0
 AimNGine (multi-brand mice),mouse,Redragon K1NG M724,core/ui/art/mice/slim-split.svg,family,,7,2,0
 AimNGine (multi-brand mice),mouse,Redragon M719RGB Pro,core/ui/art/mice/oval-grip.svg,family,,8,2,0
-AimNGine (multi-brand mice),mouse,Redragon M901,core/ui/art/mice/side-keypad.svg,family,,20,2,0
-AimNGine (multi-brand mice),mouse,Redragon M908,core/ui/art/mice/side-keypad.svg,family,,20,2,0
-AimNGine (multi-brand mice),mouse,Redragon M933-ULT,core/ui/art/mice/compact-grip.svg,family,,8,2,0
-AimNGine (multi-brand mice),mouse,"Redragon M991, M913",core/ui/art/mice/right-paddles.svg,family,,8,4,0
-AimNGine (multi-brand mice),mouse,Redragon Mirage M690 Pro,core/ui/art/mice/compact-grip.svg,family,,8,2,0
+AimNGine (multi-brand mice),mouse,Redragon M901,core/ui/art/mice/wing-keypad.svg,family,,20,4,0
+AimNGine (multi-brand mice),mouse,Redragon M908,core/ui/art/mice/wing-keypad.svg,family,,20,4,0
+AimNGine (multi-brand mice),mouse,Redragon M933-ULT,core/ui/art/mice/slim-switch.svg,family,,8,2,0
+AimNGine (multi-brand mice),mouse,"Redragon M991, M913",core/ui/art/mice/wing-keypad.svg,family,,20,4,0
+AimNGine (multi-brand mice),mouse,Redragon Mirage M690 Pro,core/ui/art/mice/wing-vee.svg,family,,8,2,0
 AimNGine (multi-brand mice),mouse,Redragon Predator M612,core/ui/art/mice/right-paddles.svg,family,,8,4,0
 AimNGine (multi-brand mice),mouse,Redragon Storm M808,core/ui/art/mice/honeycomb.svg,family,,8,2,0
 AimNGine (multi-brand mice),mouse,"Scyrox V8, V6",core/ui/art/mice/slim-split.svg,family,,7,2,0
@@ -273,58 +273,58 @@ AimNGine (multi-brand mice),mouse,Vancer Akitsu Medium 3950,core/ui/art/mice/ope
 AimNGine (multi-brand mice),mouse,WLMouse Beast Max,core/ui/art/mice/open-frame.svg,family,,7,2,0
 AimNGine (multi-brand mice),mouse,WLMouse Beast Mini,core/ui/art/mice/open-frame.svg,family,,7,2,0
 AimNGine (multi-brand mice),mouse,WLMouse Beast X,core/ui/art/mice/open-frame.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,"Zaopin Z1 Pro Max, Z2",core/ui/art/mice/small-oval.svg,family,,8,2,0
-AimNGine (multi-brand mice),mouse,"Zaopin Z1 Pro, Z1 Pro Max, Z2",core/ui/art/mice/small-oval.svg,family,,8,2,0
+AimNGine (multi-brand mice),mouse,"Zaopin Z1 Pro Max, Z2",core/ui/art/mice/round-back.svg,family,,7,2,0
+AimNGine (multi-brand mice),mouse,"Zaopin Z1 Pro, Z1 Pro Max, Z2",core/ui/art/mice/round-back.svg,family,,7,2,0
 Cooler Master,gpu,AMD Radeon RX 6000,core/ui/art/desk/tri-frame.svg,family,,0,0,0
 Cooler Master,gpu,AMD Radeon RX 6900,core/ui/art/desk/tri-frame.svg,family,,0,0,0
-Cooler Master,keyboard,CK351,core/ui/art/keys/full-flat-rail.svg,family,Full,0,0,0
-Cooler Master,keyboard,CK530,core/ui/art/keys/tenkeyless-rail.svg,family,Tenkeyless,0,0,0
-Cooler Master,keyboard,CK530 V2,core/ui/art/keys/tenkeyless-rail.svg,family,Tenkeyless,0,0,0
-Cooler Master,keyboard,CK550 / CK552,core/ui/art/keys/full-flat-rail.svg,family,Full,0,0,0
-Cooler Master,keyboard,CK550 V2,core/ui/art/keys/full-flat-rail.svg,family,Full,0,0,0
-Cooler Master,keyboard,CK570 V2,core/ui/art/keys/full-flat-rail.svg,family,Full,0,0,0
-Cooler Master,keyboard,CK720,core/ui/art/keys/compact-low-sides.svg,family,Compact,0,0,0
-Cooler Master,keyboard,CK721,core/ui/art/keys/compact-low-sides.svg,family,Compact,0,0,0
-Cooler Master,keyboard,CK721 Line,core/ui/art/keys/compact-low-sides.svg,family,Compact,0,0,0
-Cooler Master,keyboard,MK721,core/ui/art/keys/compact-low-sides.svg,family,Compact,0,0,0
-Cooler Master,keyboard,MK730,core/ui/art/keys/tenkeyless-rail.svg,family,Tenkeyless,0,0,0
-Cooler Master,keyboard,MK750,core/ui/art/keys/full-inline-quad-flat.svg,family,Full,0,0,0
-Cooler Master,keyboard,MK770,core/ui/art/keys/knob96-wide-knob.svg,family,Knob96,0,0,0
-Cooler Master,keyboard,MK850,core/ui/art/keys/full-bank-media-pro.svg,family,Full,0,0,0
-Cooler Master,keyboard,MasterKeys Pro L,core/ui/art/keys/full-flat-rail.svg,family,Full,0,0,0
-Cooler Master,keyboard,MasterKeys Pro L White,core/ui/art/keys/full-flat-rail.svg,family,Full,0,0,0
-Cooler Master,keyboard,MasterKeys Pro S,core/ui/art/keys/tenkeyless-rail.svg,family,Tenkeyless,0,0,0
-Cooler Master,keyboard,SK620 Black,core/ui/art/keys/mini-low-flat.svg,family,Mini,0,0,0
-Cooler Master,keyboard,SK620 White,core/ui/art/keys/mini-low-flat.svg,family,Mini,0,0,0
-Cooler Master,keyboard,SK622 Black,core/ui/art/keys/mini-low-flat.svg,family,Mini,0,0,0
-Cooler Master,keyboard,SK622 White,core/ui/art/keys/mini-low-flat.svg,family,Mini,0,0,0
-Cooler Master,keyboard,SK630,core/ui/art/keys/tenkeyless-flat-low.svg,family,Tenkeyless,0,0,0
-Cooler Master,keyboard,SK631 Black,core/ui/art/keys/tenkeyless-flat-low.svg,family,Tenkeyless,0,0,0
-Cooler Master,keyboard,SK631 White,core/ui/art/keys/tenkeyless-flat-low.svg,family,Tenkeyless,0,0,0
-Cooler Master,keyboard,SK650,core/ui/art/keys/full-low-flat.svg,family,Full,0,0,0
-Cooler Master,keyboard,SK651 Black,core/ui/art/keys/full-low-flat.svg,family,Full,0,0,0
-Cooler Master,keyboard,SK651 White,core/ui/art/keys/full-low-flat.svg,family,Full,0,0,0
-Cooler Master,keyboard,SK652,core/ui/art/keys/full-low-flat.svg,family,Full,0,0,0
-Cooler Master,keyboard,SK653,core/ui/art/keys/full-low-flat.svg,family,Full,0,0,0
-Cooler Master,mouse,MM530,core/ui/art/mice/oval-grip.svg,family,,8,2,0
-Cooler Master,mouse,MM531,core/ui/art/mice/oval-grip.svg,family,,8,2,0
+Cooler Master,keyboard,CK351,core/ui/art/keys/full-plate.svg,family,Full,0,0,0
+Cooler Master,keyboard,CK530,core/ui/art/keys/tenkeyless-badge.svg,family,Tenkeyless,0,0,0
+Cooler Master,keyboard,CK530 V2,core/ui/art/keys/tenkeyless-badge.svg,family,Tenkeyless,0,0,0
+Cooler Master,keyboard,CK550 / CK552,core/ui/art/keys/full-plate.svg,family,Full,0,0,0
+Cooler Master,keyboard,CK550 V2,core/ui/art/keys/full-plate.svg,family,Full,0,0,0
+Cooler Master,keyboard,CK570 V2,core/ui/art/keys/full-badge.svg,family,Full,0,0,0
+Cooler Master,keyboard,CK720,core/ui/art/keys/knob65-wide.svg,family,Knob65,0,0,0
+Cooler Master,keyboard,CK721,core/ui/art/keys/knob65-wide.svg,family,Knob65,0,0,0
+Cooler Master,keyboard,CK721 Line,core/ui/art/keys/knob65-wide.svg,family,Knob65,0,0,0
+Cooler Master,keyboard,MK721,core/ui/art/keys/knob65-wide.svg,family,Knob65,0,0,0
+Cooler Master,keyboard,MK730,core/ui/art/keys/tenkeyless-badge.svg,family,Tenkeyless,0,0,0
+Cooler Master,keyboard,MK750,core/ui/art/keys/full-quad.svg,family,Full,0,0,0
+Cooler Master,keyboard,MK770,core/ui/art/keys/knob96-wide.svg,family,Knob96,0,0,0
+Cooler Master,keyboard,MK850,core/ui/art/keys/full-bank-metal.svg,family,Full,0,0,0
+Cooler Master,keyboard,MasterKeys Pro L,core/ui/art/keys/full-frame.svg,family,Full,0,0,0
+Cooler Master,keyboard,MasterKeys Pro L White,core/ui/art/keys/full-frame.svg,family,Full,0,0,0
+Cooler Master,keyboard,MasterKeys Pro S,core/ui/art/keys/tenkeyless-frame.svg,family,Tenkeyless,0,0,0
+Cooler Master,keyboard,SK620 Black,core/ui/art/keys/mini-low.svg,family,Mini,0,0,0
+Cooler Master,keyboard,SK620 White,core/ui/art/keys/mini-low.svg,family,Mini,0,0,0
+Cooler Master,keyboard,SK622 Black,core/ui/art/keys/mini-low.svg,family,Mini,0,0,0
+Cooler Master,keyboard,SK622 White,core/ui/art/keys/mini-low.svg,family,Mini,0,0,0
+Cooler Master,keyboard,SK630,core/ui/art/keys/tenkeyless-badge.svg,family,Tenkeyless,0,0,0
+Cooler Master,keyboard,SK631 Black,core/ui/art/keys/tenkeyless-badge.svg,family,Tenkeyless,0,0,0
+Cooler Master,keyboard,SK631 White,core/ui/art/keys/tenkeyless-badge.svg,family,Tenkeyless,0,0,0
+Cooler Master,keyboard,SK650,core/ui/art/keys/full-plate.svg,family,Full,0,0,0
+Cooler Master,keyboard,SK651 Black,core/ui/art/keys/full-plate.svg,family,Full,0,0,0
+Cooler Master,keyboard,SK651 White,core/ui/art/keys/full-plate.svg,family,Full,0,0,0
+Cooler Master,keyboard,SK652,core/ui/art/keys/full-plate.svg,family,Full,0,0,0
+Cooler Master,keyboard,SK653,core/ui/art/keys/full-plate.svg,family,Full,0,0,0
+Cooler Master,mouse,MM530,integrations/coolermaster/art/mm530.svg,model,,8,2,0
+Cooler Master,mouse,MM531,integrations/coolermaster/art/mm530.svg,model,,8,2,0
 Cooler Master,mouse,MM711,core/ui/art/mice/honeycomb.svg,family,,8,2,0
 Cooler Master,mouse,MM712,core/ui/art/mice/honeycomb.svg,family,,8,2,0
 Cooler Master,mouse,MM720,core/ui/art/mice/wide-vents.svg,family,,7,2,0
-Cooler Master,mouse,MM730,core/ui/art/mice/right-split.svg,family,,7,2,0
+Cooler Master,mouse,MM730,core/ui/art/mice/right-taper.svg,family,,7,2,0
 Cooler Master,mousepad,MP750 Large,core/ui/art/desk/pad-woven-large.svg,family,,0,0,0
 Cooler Master,mousepad,MP750 Medium,core/ui/art/desk/pad-woven.svg,family,,0,0,0
 Cooler Master,mousepad,MP750 XL,core/ui/art/desk/pad-woven-xl.svg,family,,0,0,0
-Cooler Master,strip,ARGB Gen 2 A1,core/ui/art/desk/rgb-hub.svg,family,,0,0,0
-Cooler Master,strip,ARGB Gen 2 A1 Mini,core/ui/art/desk/mini-hub.svg,family,,0,0,0
-Cooler Master,strip,ARGB Gen 2 A1 V2,core/ui/art/desk/rgb-hub.svg,family,,0,0,0
+Cooler Master,strip,ARGB Gen 2 A1,core/ui/art/desk/led-plate.svg,family,,0,0,0
+Cooler Master,strip,ARGB Gen 2 A1 Mini,core/ui/art/desk/led-plate.svg,family,,0,0,0
+Cooler Master,strip,ARGB Gen 2 A1 V2,core/ui/art/desk/led-plate.svg,family,,0,0,0
 Cooler Master,strip,ARGB LED Controller,core/ui/art/desk/remote.svg,family,,0,0,0
 Cooler Master,strip,GD160 ARGB,core/ui/art/desk/rgb-table.svg,family,,0,0,0
-Cooler Master,strip,GM27-FQS ARGB,core/ui/art/desk/monitor.svg,family,,0,0,0
+Cooler Master,strip,GM27-FQS ARGB,core/ui/art/desk/monitor-loop.svg,family,,0,0,0
 Cooler Master,strip,GM34-CWQ ARGB,core/ui/art/desk/monitor-wide.svg,family,,0,0,0
 Cooler Master,strip,RGB LED Controller,core/ui/art/desk/remote.svg,family,,0,0,0
 Cooler Master,strip,Small ARGB LED Controller,core/ui/art/desk/mini-hub.svg,family,,0,0,0
-Corsair,headset,HS55 Wireless,core/ui/art/audio/swivel-scoop.svg,family,,0,0,4
+Corsair,headset,HS55 Wireless,core/ui/art/audio/facet-oval.svg,family,,0,0,4
 Corsair,headset,HS70 PRO Wireless,core/ui/art/audio/swivel-scoop.svg,family,,0,0,4
 Corsair,headset,HS70 Wireless,core/ui/art/audio/swivel-scoop.svg,family,,0,0,4
 Corsair,headset,HS80 MAX Wireless,core/ui/art/audio/split-hinge.svg,family,,0,0,4
@@ -338,12 +338,12 @@ Corsair,headset,VOID,core/ui/art/audio/angled-shield.svg,family,,0,0,4
 Corsair,headset,VOID ELITE RGB Wireless,core/ui/art/audio/angled-shield.svg,family,,0,0,4
 Corsair,headset,VOID PRO RGB USB,core/ui/art/audio/angled-shield.svg,family,,0,0,4
 Corsair,headset,VOID PRO RGB Wireless,core/ui/art/audio/angled-shield.svg,family,,0,0,4
-Corsair,headset,VOID Wireless V2,core/ui/art/audio/angled-shield.svg,family,,0,0,4
-Corsair,keyboard,CLIPPER PRO MINI 60,core/ui/art/keys/mini-wide.svg,family,Mini,0,0,0
+Corsair,headset,VOID Wireless V2,core/ui/art/audio/light-bar.svg,family,,0,0,4
+Corsair,keyboard,CLIPPER PRO MINI 60,integrations/corsair/art/k65-k70-mini.svg,model,Mini,0,0,0
 Corsair,keyboard,K100 AIR Wireless,integrations/corsair/art/k100-air.svg,model,Full,0,0,0
 Corsair,keyboard,K100 RGB,integrations/corsair/art/k100.svg,model,Full,0,0,0
-Corsair,keyboard,K55 CORE RGB,core/ui/art/keys/full-inline-quad-flat.svg,family,Full,0,0,0
-Corsair,keyboard,K55 CORE RGB TKL,core/ui/art/keys/tenkeyless-rail.svg,family,Tenkeyless,0,0,0
+Corsair,keyboard,K55 CORE RGB,core/ui/art/keys/full-quad.svg,family,Full,0,0,0
+Corsair,keyboard,K55 CORE RGB TKL,core/ui/art/keys/tenkeyless-frame.svg,family,Tenkeyless,0,0,0
 Corsair,keyboard,K55 RGB,integrations/corsair/src/k55.svg,model,Standard,0,0,0
 Corsair,keyboard,K55 RGB PRO,integrations/corsair/art/k55-k57.svg,model,Full,0,0,0
 Corsair,keyboard,K55 RGB PRO XT,integrations/corsair/art/k55-k57.svg,model,Full,0,0,0
@@ -352,46 +352,46 @@ Corsair,keyboard,K60 PRO TKL RGB,integrations/corsair/art/k60-tkl.svg,model,Tenk
 Corsair,keyboard,K60 RGB PRO,integrations/corsair/art/k60.svg,model,Full,0,0,0
 Corsair,keyboard,K60 RGB PRO Low Profile,integrations/corsair/art/k60-low.svg,model,Full,0,0,0
 Corsair,keyboard,K60 RGB PRO SE,integrations/corsair/art/k60.svg,model,Full,0,0,0
-Corsair,keyboard,K63,core/ui/art/keys/tenkeyless-media-centre.svg,family,Tenkeyless,0,0,0
-Corsair,keyboard,K63 Wireless,core/ui/art/keys/tenkeyless-media-centre.svg,family,Tenkeyless,0,0,0
+Corsair,keyboard,K63,core/ui/art/keys/tenkeyless-media-left.svg,family,Tenkeyless,0,0,0
+Corsair,keyboard,K63 Wireless,core/ui/art/keys/tenkeyless-media-left.svg,family,Tenkeyless,0,0,0
 Corsair,keyboard,K65 LUX RGB,integrations/corsair/art/k65.svg,model,Tenkeyless,0,0,0
 Corsair,keyboard,K65 PLUS Wireless,integrations/corsair/art/k65-plus.svg,model,Knob75,0,0,0
 Corsair,keyboard,K65 PRO MINI,integrations/corsair/art/k65-pro-mini.svg,model,Compact,0,0,0
-Corsair,keyboard,K65 RGB,core/ui/art/keys/tenkeyless-media-centre.svg,family,Tenkeyless,0,0,0
+Corsair,keyboard,K65 RGB,integrations/corsair/art/k65.svg,model,Tenkeyless,0,0,0
 Corsair,keyboard,K65 RGB MINI,integrations/corsair/art/k65-k70-mini.svg,model,Mini,0,0,0
 Corsair,keyboard,K65 RGB RAPIDFIRE,integrations/corsair/art/k65.svg,model,Tenkeyless,0,0,0
-Corsair,keyboard,K68,core/ui/art/keys/full-media-centre-flat.svg,family,Full,0,0,0
-Corsair,keyboard,K68 RGB,core/ui/art/keys/full-media-centre-flat.svg,family,Full,0,0,0
+Corsair,keyboard,K68,core/ui/art/keys/full-media-centre.svg,family,Full,0,0,0
+Corsair,keyboard,K68 RGB,core/ui/art/keys/full-media-centre.svg,family,Full,0,0,0
 Corsair,keyboard,K70 CORE RGB,integrations/corsair/art/k70-core.svg,model,Full,0,0,0
 Corsair,keyboard,K70 CORE RGB TKL,integrations/corsair/art/k70-core-tkl.svg,model,MediaTkl,0,0,0
 Corsair,keyboard,K70 CORE RGB TKL Wireless,integrations/corsair/art/k70-core-tkl.svg,model,MediaTkl,0,0,0
-Corsair,keyboard,K70 LUX,core/ui/art/keys/full-media-pro.svg,family,Full,0,0,0
-Corsair,keyboard,K70 LUX RGB,integrations/corsair/art/k70.svg,model,Full,0,0,0
-Corsair,keyboard,K70 MAX,core/ui/art/keys/full-media-pro.svg,family,Full,0,0,0
+Corsair,keyboard,K70 LUX,core/ui/art/keys/full-media-strip.svg,family,Full,0,0,0
+Corsair,keyboard,K70 LUX RGB,core/ui/art/keys/full-media-strip.svg,family,Full,0,0,0
+Corsair,keyboard,K70 MAX,core/ui/art/keys/full-media-plate.svg,family,Full,0,0,0
 Corsair,keyboard,K70 PRO MINI Wireless,integrations/corsair/art/k65-k70-mini.svg,model,Mini,0,0,0
 Corsair,keyboard,K70 PRO TKL,integrations/corsair/art/k70-core-tkl.svg,model,MediaTkl,0,0,0
-Corsair,keyboard,K70 RAPIDFIRE,core/ui/art/keys/full-media-pro.svg,family,Full,0,0,0
-Corsair,keyboard,K70 RGB,integrations/corsair/art/k70.svg,model,Full,0,0,0
-Corsair,keyboard,K70 RGB MK.2,core/ui/art/keys/full-media-pro.svg,family,Full,0,0,0
+Corsair,keyboard,K70 RAPIDFIRE,core/ui/art/keys/full-media-strip.svg,family,Full,0,0,0
+Corsair,keyboard,K70 RGB,core/ui/art/keys/full-media-strip.svg,family,Full,0,0,0
+Corsair,keyboard,K70 RGB MK.2,core/ui/art/keys/full-media-plate.svg,family,Full,0,0,0
 Corsair,keyboard,K70 RGB MK.2 Low Profile,integrations/corsair/art/k70-mk2.svg,model,Full,0,0,0
-Corsair,keyboard,K70 RGB MK.2 SE,integrations/corsair/art/k70-mk2.svg,model,Full,0,0,0
-Corsair,keyboard,K70 RGB PRO,integrations/corsair/art/k70.svg,model,Full,0,0,0
-Corsair,keyboard,K70 RGB PRO Optical,integrations/corsair/art/k70.svg,model,Full,0,0,0
-Corsair,keyboard,K70 RGB RAPIDFIRE,integrations/corsair/art/k70.svg,model,Full,0,0,0
+Corsair,keyboard,K70 RGB MK.2 SE,core/ui/art/keys/full-media-plate.svg,family,Full,0,0,0
+Corsair,keyboard,K70 RGB PRO,core/ui/art/keys/full-media-plate.svg,family,Full,0,0,0
+Corsair,keyboard,K70 RGB PRO Optical,core/ui/art/keys/full-media-plate.svg,family,Full,0,0,0
+Corsair,keyboard,K70 RGB RAPIDFIRE,core/ui/art/keys/full-media-strip.svg,family,Full,0,0,0
 Corsair,keyboard,K70 RGB TKL,integrations/corsair/art/k70-tkl.svg,model,Tenkeyless,0,0,0
 Corsair,keyboard,K70 RGB TKL CHAMPION SERIES,integrations/corsair/art/k70-tkl.svg,model,Tenkeyless,0,0,0
-Corsair,keyboard,K95 RGB,core/ui/art/keys/full-bank-media-pro.svg,family,Full,0,0,0
+Corsair,keyboard,K95 RGB,integrations/corsair/art/k95-classic.svg,model,Full,0,0,0
 Corsair,keyboard,K95 RGB PLATINUM,integrations/corsair/art/k95.svg,model,Full,0,0,0
-Corsair,keyboard,K95 RGB PLATINUM SE,core/ui/art/keys/full-bank-media-pro.svg,family,Full,0,0,0
-Corsair,keyboard,K95 RGB PLATINUM XT,core/ui/art/keys/full-bank-media-pro.svg,family,Full,0,0,0
+Corsair,keyboard,K95 RGB PLATINUM SE,integrations/corsair/art/k95.svg,model,Full,0,0,0
+Corsair,keyboard,K95 RGB PLATINUM XT,integrations/corsair/art/k95.svg,model,Full,0,0,0
 Corsair,keyboard,MAKR 75,integrations/corsair/art/makr-75.svg,model,Knob75,0,0,0
-Corsair,keyboard,STRAFE,core/ui/art/keys/full-flat-rail.svg,family,Full,0,0,0
+Corsair,keyboard,STRAFE,integrations/corsair/art/strafe.svg,model,Full,0,0,0
 Corsair,keyboard,STRAFE RGB,integrations/corsair/art/strafe.svg,model,Full,0,0,0
 Corsair,keyboard,STRAFE RGB MK.2,integrations/corsair/art/strafe2.svg,model,Full,0,0,0
-Corsair,keyboard,VANGUARD 96,core/ui/art/keys/knob96-wide-knob.svg,family,Knob96,0,0,0
-Corsair,keyboard,VANGUARD 96 Wireless,core/ui/art/keys/knob96-wide-knob.svg,family,Knob96,0,0,0
-Corsair,keyboard,VANGUARD 99 AIR,core/ui/art/keys/knob96-wide-knob.svg,family,Knob96,0,0,0
-Corsair,keyboard,VANGUARD PRO 96,core/ui/art/keys/knob96-wide-knob.svg,family,Knob96,0,0,0
+Corsair,keyboard,VANGUARD 96,core/ui/art/keys/screen96-dial.svg,family,Screen96,0,0,0
+Corsair,keyboard,VANGUARD 96 Wireless,core/ui/art/keys/screen96-dial.svg,family,Screen96,0,0,0
+Corsair,keyboard,VANGUARD 99 AIR,core/ui/art/keys/screen96-bank.svg,family,Screen96,0,0,0
+Corsair,keyboard,VANGUARD PRO 96,core/ui/art/keys/screen96-dial.svg,family,Screen96,0,0,0
 Corsair,mouse,DARK CORE RGB PRO,integrations/corsair/art/dark-112.svg,model,,10,12,0
 Corsair,mouse,DARK CORE RGB PRO SE,integrations/corsair/art/dark-112.svg,model,,10,12,0
 Corsair,mouse,DARK CORE RGB SE,integrations/corsair/art/dark-110.svg,model,,11,3,0
@@ -399,7 +399,7 @@ Corsair,mouse,DARKSTAR Wireless,core/ui/art/mice/cross-bar.svg,family,,10,4,0
 Corsair,mouse,GLAIVE RGB,integrations/corsair/art/glaive.svg,model,,8,3,0
 Corsair,mouse,GLAIVE RGB PRO,integrations/corsair/art/glaive-pro.svg,model,,9,3,0
 Corsair,mouse,HARPOON RGB,integrations/corsair/art/harpoon-101.svg,model,,8,1,0
-Corsair,mouse,HARPOON RGB PRO,integrations/corsair/art/harpoon-102.svg,model,,8,1,0
+Corsair,mouse,HARPOON RGB PRO,integrations/corsair/art/harpoon-101.svg,model,,8,1,0
 Corsair,mouse,HARPOON RGB Wireless,integrations/corsair/art/harpoon-wireless.svg,model,,8,1,0
 Corsair,mouse,HARPOON V2 Wireless,integrations/corsair/art/harpoon-wireless.svg,model,,8,1,0
 Corsair,mouse,IRONCLAW RGB,integrations/corsair/art/ironclaw-108.svg,model,,9,2,0
@@ -407,36 +407,36 @@ Corsair,mouse,IRONCLAW RGB Wireless,integrations/corsair/art/ironclaw-111.svg,mo
 Corsair,mouse,IRONCLAW SE Wireless,integrations/corsair/art/ironclaw-111.svg,model,,12,6,0
 Corsair,mouse,KATAR,integrations/corsair/art/katar-105.svg,model,,6,1,0
 Corsair,mouse,KATAR PRO,integrations/corsair/art/katar-106.svg,model,,8,1,0
-Corsair,mouse,KATAR PRO V2 / ELITE Wireless,core/ui/art/mice/small-oval.svg,family,,8,2,0
-Corsair,mouse,KATAR PRO Wireless,core/ui/art/mice/small-oval.svg,family,,8,2,0
+Corsair,mouse,KATAR PRO V2 / ELITE Wireless,integrations/corsair/art/katar-wireless.svg,model,,8,1,0
+Corsair,mouse,KATAR PRO Wireless,integrations/corsair/art/katar-wireless.svg,model,,8,1,0
 Corsair,mouse,KATAR PRO XT,integrations/corsair/art/katar-106.svg,model,,8,1,0
-Corsair,mouse,M55,core/ui/art/mice/low-switch.svg,family,,8,2,0
+Corsair,mouse,M55,core/ui/art/mice/oval-split.svg,family,,8,2,0
 Corsair,mouse,M55 RGB PRO,integrations/corsair/art/m55.svg,model,,8,1,0
-Corsair,mouse,M65 PRO RGB,integrations/corsair/art/m65-93.svg,model,,9,2,0
-Corsair,mouse,M65 RGB,integrations/corsair/art/m65-93.svg,model,,9,2,0
-Corsair,mouse,M65 RGB ELITE,integrations/corsair/art/m65-95.svg,model,,9,2,0
-Corsair,mouse,M65 RGB ULTRA,core/ui/art/mice/wide-grip.svg,family,,9,2,0
-Corsair,mouse,M65 RGB ULTRA Wireless,core/ui/art/mice/wide-grip.svg,family,,9,2,0
-Corsair,mouse,M75,core/ui/art/mice/round-back.svg,family,,7,2,0
+Corsair,mouse,M65 PRO RGB,core/ui/art/mice/wide-grip.svg,family,,11,2,0
+Corsair,mouse,M65 RGB,core/ui/art/mice/wide-grip.svg,family,,11,2,0
+Corsair,mouse,M65 RGB ELITE,core/ui/art/mice/wide-grip.svg,family,,11,2,0
+Corsair,mouse,M65 RGB ULTRA,core/ui/art/mice/wide-grip.svg,family,,11,3,0
+Corsair,mouse,M65 RGB ULTRA Wireless,core/ui/art/mice/wide-grip.svg,family,,11,3,0
+Corsair,mouse,M75,core/ui/art/mice/rail-split.svg,family,,7,4,0
 Corsair,mouse,M75 AIR,core/ui/art/mice/round-back.svg,family,,7,2,0
-Corsair,mouse,M75 Wireless,core/ui/art/mice/round-back.svg,family,,7,2,0
+Corsair,mouse,M75 Wireless,core/ui/art/mice/rail-split.svg,family,,7,4,0
 Corsair,mouse,NIGHTSABRE Wireless,core/ui/art/mice/chevron-bar.svg,family,,8,4,0
 Corsair,mouse,NIGHTSWORD RGB,integrations/corsair/art/sword.svg,model,,12,4,0
-Corsair,mouse,NIGHTSWORD V2 Wireless,core/ui/art/mice/thumb-rest.svg,family,,8,2,0
-Corsair,mouse,SABRE PRO CHAMPION SERIES,core/ui/art/mice/right-split.svg,family,,7,2,0
+Corsair,mouse,NIGHTSWORD V2 Wireless,integrations/corsair/art/sword.svg,model,,12,4,0
+Corsair,mouse,SABRE PRO CHAMPION SERIES,core/ui/art/mice/right-arch.svg,family,,8,2,0
 Corsair,mouse,SABRE RGB,integrations/corsair/art/sabre.svg,model,,8,2,0
-Corsair,mouse,SABRE RGB PRO,core/ui/art/mice/right-split.svg,family,,7,2,0
-Corsair,mouse,SABRE RGB PRO Wireless,core/ui/art/mice/right-split.svg,family,,7,2,0
-Corsair,mouse,SABRE V2 PRO Wireless,core/ui/art/mice/right-split.svg,family,,7,2,0
-Corsair,mouse,SABRE V2 PRO Wireless CF,core/ui/art/mice/right-split.svg,family,,7,2,0
+Corsair,mouse,SABRE RGB PRO,core/ui/art/mice/right-arch.svg,family,,8,2,0
+Corsair,mouse,SABRE RGB PRO Wireless,core/ui/art/mice/right-arch.svg,family,,8,2,0
+Corsair,mouse,SABRE V2 PRO Wireless,core/ui/art/mice/slim-split.svg,family,,7,2,0
+Corsair,mouse,SABRE V2 PRO Wireless CF,core/ui/art/mice/slim-split.svg,family,,7,2,0
 Corsair,mouse,SABRE V2 PRO Wireless CF Receiver,core/ui/art/mice/receiver.svg,family,,0,0,0
 Corsair,mouse,SABRE V2 PRO Wireless MG,core/ui/art/mice/open-frame.svg,family,,7,2,0
 Corsair,mouse,SABRE V2 PRO Wireless MG Receiver,core/ui/art/mice/receiver.svg,family,,0,0,0
 Corsair,mouse,SABRE V2 PRO Wireless Receiver,core/ui/art/mice/receiver.svg,family,,0,0,0
-Corsair,mouse,SABRE V3 PRO Wireless,core/ui/art/mice/right-split.svg,family,,7,2,0
+Corsair,mouse,SABRE V3 PRO Wireless,core/ui/art/mice/slim-split.svg,family,,7,2,0
 Corsair,mouse,SCIMITAR ELITE RGB,integrations/corsair/art/scimitar.svg,model,,19,4,0
-Corsair,mouse,SCIMITAR ELITE Wireless,core/ui/art/mice/side-keypad.svg,family,,20,2,0
-Corsair,mouse,SCIMITAR ELITE Wireless SE,core/ui/art/mice/side-keypad.svg,family,,20,2,0
+Corsair,mouse,SCIMITAR ELITE Wireless,integrations/corsair/art/scimitar-wireless.svg,model,,19,4,0
+Corsair,mouse,SCIMITAR ELITE Wireless SE,integrations/corsair/art/scimitar-wireless.svg,model,,19,4,0
 Corsair,mouse,SCIMITAR PRO RGB,integrations/corsair/art/scimitar.svg,model,,19,4,0
 Corsair,mouse,SCIMITAR RGB,integrations/corsair/art/scimitar.svg,model,,19,4,0
 Corsair,mouse,SCIMITAR RGB ELITE,integrations/corsair/art/scimitar.svg,model,,19,4,0
@@ -447,7 +447,7 @@ Corsair,mousepad,MM700 RGB,core/ui/art/desk/pad-corner.svg,family,,0,3,0
 Corsair,mousepad,MM700 RGB 3XL,core/ui/art/desk/pad-corner-3xl.svg,family,,0,3,0
 Corsair,mousepad,MM800 RGB POLARIS,core/ui/art/desk/pad-perimeter.svg,family,,0,15,0
 Corsair,strip,Commander PRO,core/ui/art/desk/fan-hub.svg,family,,0,0,0
-Corsair,strip,LS100,core/ui/art/desk/strips.svg,family,,0,0,0
+Corsair,strip,LS100,core/ui/art/desk/strip-kit.svg,family,,0,0,0
 Corsair,strip,LT100,core/ui/art/desk/towers.svg,family,,0,0,0
 Corsair,strip,Lighting Node CORE,core/ui/art/desk/node-board.svg,family,,0,0,0
 Corsair,strip,Lighting Node PRO,core/ui/art/desk/dual-hub.svg,family,,0,0,0
@@ -457,44 +457,44 @@ Corsair,strip,ST100 RGB,core/ui/art/desk/stand-rect.svg,family,,0,9,0
 Corsair,strip,iCUE LINK LCD,core/ui/art/desk/pump-display.svg,family,,0,0,0
 Corsair,strip,iCUE LINK System Hub,core/ui/art/desk/system-hub.svg,family,,0,0,0
 Corsair,strip,iCUE LINK XD5 LCD,core/ui/art/desk/reservoir.svg,family,,0,0,0
-Dark Project,keyboard,ALU104,core/ui/art/keys/full-wide-screw.svg,family,Full,0,0,0
-Dark Project,keyboard,ALU104 (2.4 GHz),core/ui/art/keys/full-wide-screw.svg,family,Full,0,0,0
-Dark Project,keyboard,ALU104 Fuji V2 ISO,core/ui/art/keys/full-wide-screw.svg,family,Full,0,0,0
-Dark Project,keyboard,ALU104 Fuji V2 Wireless ISO,core/ui/art/keys/full-wide-screw.svg,family,Full,0,0,0
-Dark Project,keyboard,ALU104 ISO (2.4 GHz),core/ui/art/keys/full-wide-screw.svg,family,Full,0,0,0
-Dark Project,keyboard,ALU104 V2,core/ui/art/keys/full-wide-screw.svg,family,Full,0,0,0
-Dark Project,keyboard,ALU104 Wireless,core/ui/art/keys/full-wide-screw.svg,family,Full,0,0,0
-Dark Project,keyboard,ALU68A Relic,core/ui/art/keys/compact-low-sides.svg,family,Compact,0,0,0
-Dark Project,keyboard,ALU68A Relic ISO,core/ui/art/keys/compact-low-sides.svg,family,Compact,0,0,0
-Dark Project,keyboard,ALU68A Zenith,core/ui/art/keys/compact-low-sides.svg,family,Compact,0,0,0
-Dark Project,keyboard,ALU68A Zenith (2.4 GHz),core/ui/art/keys/compact-low-sides.svg,family,Compact,0,0,0
-Dark Project,keyboard,ALU68A Zenith ISO,core/ui/art/keys/compact-low-sides.svg,family,Compact,0,0,0
-Dark Project,keyboard,ALU68A Zenith ISO (2.4 GHz),core/ui/art/keys/compact-low-sides.svg,family,Compact,0,0,0
-Dark Project,keyboard,ALU68A Zenith Wireless,core/ui/art/keys/compact-low-sides.svg,family,Compact,0,0,0
-Dark Project,keyboard,ALU68A Zenith Wireless ISO,core/ui/art/keys/compact-low-sides.svg,family,Compact,0,0,0
-Dark Project,keyboard,ALU85A,core/ui/art/keys/knob75-low-knob.svg,family,Knob75,0,0,0
-Dark Project,keyboard,ALU85A (2.4 GHz),core/ui/art/keys/knob75-low-knob.svg,family,Knob75,0,0,0
-Dark Project,keyboard,ALU87 HE,core/ui/art/keys/tenkeyless-wide-screw.svg,family,Tenkeyless,0,0,0
-Dark Project,keyboard,ALU87 HE ISO,core/ui/art/keys/tenkeyless-wide-screw.svg,family,Tenkeyless,0,0,0
-Dark Project,keyboard,ALU87A,core/ui/art/keys/tenkeyless-wide-screw.svg,family,Tenkeyless,0,0,0
-Dark Project,keyboard,ALU87A Onionite V2 (2.4 GHz),core/ui/art/keys/tenkeyless-wide-screw.svg,family,Tenkeyless,0,0,0
-Dark Project,keyboard,ALU87A Onionite V2 Wireless,core/ui/art/keys/tenkeyless-wide-screw.svg,family,Tenkeyless,0,0,0
-Dark Project,keyboard,ALU87A Onionite Wireless,core/ui/art/keys/tenkeyless-wide-screw.svg,family,Tenkeyless,0,0,0
-Dark Project,keyboard,ALU87A Onionite Wireless (2.4 GHz),core/ui/art/keys/tenkeyless-wide-screw.svg,family,Tenkeyless,0,0,0
-Dark Project,keyboard,ALU87B Gamma,core/ui/art/keys/tenkeyless-wide-screw.svg,family,Tenkeyless,0,0,0
-Dark Project,keyboard,DP One 87,core/ui/art/keys/tenkeyless-rail.svg,family,Tenkeyless,0,0,0
-Dark Project,keyboard,DP One 87 ISO,core/ui/art/keys/tenkeyless-rail.svg,family,Tenkeyless,0,0,0
-Dark Project,keyboard,KD3B,core/ui/art/keys/tenkeyless-rail.svg,family,Tenkeyless,0,0,0
-Dark Project,keyboard,KD68B / KD83A / KD87A / KD104A,core/ui/art/keys/knob75-low-knob.svg,family,Knob75,0,0,0
-Dark Project,keyboard,KD83A BFG Edition,core/ui/art/keys/knob75-low-knob.svg,family,Knob75,0,0,0
-Dark Project,keyboard,KD87A BFG Edition,core/ui/art/keys/tenkeyless-rail.svg,family,Tenkeyless,0,0,0
-Dark Project,keyboard,KD98A,core/ui/art/keys/dense-flat-rail.svg,family,Dense,0,0,0
-Dark Project,keyboard,KD98A Sunset,core/ui/art/keys/dense-flat-rail.svg,family,Dense,0,0,0
-Dark Project,keyboard,Terra Nostra,core/ui/art/keys/compact75-low-flat.svg,family,Compact75,0,0,0
-Dark Project,keyboard,Terra Nostra V2,core/ui/art/keys/compact75-low-flat.svg,family,Compact75,0,0,0
-Dark Project,keyboard,Terra Nova,core/ui/art/keys/compact75-low-flat.svg,family,Compact75,0,0,0
-Dark Project,keyboard,Terra Nova / Nostra,core/ui/art/keys/compact75-low-flat.svg,family,Compact75,0,0,0
-Dark Project,keyboard,Terra Praesentis,core/ui/art/keys/compact75-low-flat.svg,family,Compact75,0,0,0
+Dark Project,keyboard,ALU104,core/ui/art/keys/full-wide.svg,family,Full,0,0,0
+Dark Project,keyboard,ALU104 (2.4 GHz),core/ui/art/keys/full-wide.svg,family,Full,0,0,0
+Dark Project,keyboard,ALU104 Fuji V2 ISO,core/ui/art/keys/full-wide.svg,family,Full,0,0,0
+Dark Project,keyboard,ALU104 Fuji V2 Wireless ISO,core/ui/art/keys/full-wide.svg,family,Full,0,0,0
+Dark Project,keyboard,ALU104 ISO (2.4 GHz),core/ui/art/keys/full-wide.svg,family,Full,0,0,0
+Dark Project,keyboard,ALU104 V2,core/ui/art/keys/full-wide.svg,family,Full,0,0,0
+Dark Project,keyboard,ALU104 Wireless,core/ui/art/keys/full-wide.svg,family,Full,0,0,0
+Dark Project,keyboard,ALU68A Relic,core/ui/art/keys/compact-wide.svg,family,Compact,0,0,0
+Dark Project,keyboard,ALU68A Relic ISO,core/ui/art/keys/compact-wide.svg,family,Compact,0,0,0
+Dark Project,keyboard,ALU68A Zenith,core/ui/art/keys/compact-wide.svg,family,Compact,0,0,0
+Dark Project,keyboard,ALU68A Zenith (2.4 GHz),core/ui/art/keys/compact-wide.svg,family,Compact,0,0,0
+Dark Project,keyboard,ALU68A Zenith ISO,core/ui/art/keys/compact-wide.svg,family,Compact,0,0,0
+Dark Project,keyboard,ALU68A Zenith ISO (2.4 GHz),core/ui/art/keys/compact-wide.svg,family,Compact,0,0,0
+Dark Project,keyboard,ALU68A Zenith Wireless,core/ui/art/keys/compact-wide.svg,family,Compact,0,0,0
+Dark Project,keyboard,ALU68A Zenith Wireless ISO,core/ui/art/keys/compact-wide.svg,family,Compact,0,0,0
+Dark Project,keyboard,ALU85A,core/ui/art/keys/mediatkl-screen.svg,family,MediaTkl,0,0,0
+Dark Project,keyboard,ALU85A (2.4 GHz),core/ui/art/keys/mediatkl-screen.svg,family,MediaTkl,0,0,0
+Dark Project,keyboard,ALU87 HE,core/ui/art/keys/tenkeyless-wide.svg,family,Tenkeyless,0,0,0
+Dark Project,keyboard,ALU87 HE ISO,core/ui/art/keys/tenkeyless-wide.svg,family,Tenkeyless,0,0,0
+Dark Project,keyboard,ALU87A,core/ui/art/keys/tenkeyless-wide.svg,family,Tenkeyless,0,0,0
+Dark Project,keyboard,ALU87A Onionite V2 (2.4 GHz),core/ui/art/keys/tenkeyless-wide.svg,family,Tenkeyless,0,0,0
+Dark Project,keyboard,ALU87A Onionite V2 Wireless,core/ui/art/keys/tenkeyless-wide.svg,family,Tenkeyless,0,0,0
+Dark Project,keyboard,ALU87A Onionite Wireless,core/ui/art/keys/tenkeyless-wide.svg,family,Tenkeyless,0,0,0
+Dark Project,keyboard,ALU87A Onionite Wireless (2.4 GHz),core/ui/art/keys/tenkeyless-wide.svg,family,Tenkeyless,0,0,0
+Dark Project,keyboard,ALU87B Gamma,core/ui/art/keys/tenkeyless-wide.svg,family,Tenkeyless,0,0,0
+Dark Project,keyboard,DP One 87,core/ui/art/keys/tenkeyless-frame.svg,family,Tenkeyless,0,0,0
+Dark Project,keyboard,DP One 87 ISO,core/ui/art/keys/tenkeyless-frame.svg,family,Tenkeyless,0,0,0
+Dark Project,keyboard,KD3B,core/ui/art/keys/tenkeyless-frame.svg,family,Tenkeyless,0,0,0
+Dark Project,keyboard,KD68B / KD83A / KD87A / KD104A,core/ui/art/keys/compact75-frame.svg,family,Compact75,0,0,0
+Dark Project,keyboard,KD83A BFG Edition,core/ui/art/keys/compact75-frame.svg,family,Compact75,0,0,0
+Dark Project,keyboard,KD87A BFG Edition,core/ui/art/keys/tenkeyless-frame.svg,family,Tenkeyless,0,0,0
+Dark Project,keyboard,KD98A,core/ui/art/keys/spaced96-frame.svg,family,Spaced96,0,0,0
+Dark Project,keyboard,KD98A Sunset,core/ui/art/keys/spaced96-frame.svg,family,Spaced96,0,0,0
+Dark Project,keyboard,Terra Nostra,core/ui/art/keys/compact75-frame.svg,family,Compact75,0,0,0
+Dark Project,keyboard,Terra Nostra V2,core/ui/art/keys/compact75-frame.svg,family,Compact75,0,0,0
+Dark Project,keyboard,Terra Nova,core/ui/art/keys/compact75-frame.svg,family,Compact75,0,0,0
+Dark Project,keyboard,Terra Nova / Nostra,core/ui/art/keys/compact75-frame.svg,family,Compact75,0,0,0
+Dark Project,keyboard,Terra Praesentis,core/ui/art/keys/compact75-frame.svg,family,Compact75,0,0,0
 Dark Project,mouse,ME4 One Wired,core/ui/art/mice/honeycomb.svg,family,,8,2,0
 Dark Project,mouse,ME4 Wireless,core/ui/art/mice/honeycomb.svg,family,,8,2,0
 Dark Project,mouse,Nexus,core/ui/art/mice/slim-split.svg,family,,7,2,0
@@ -503,108 +503,108 @@ Dark Project,mouse,Novus,core/ui/art/mice/right-split.svg,family,,7,2,0
 Dark Project,mouse,Novus Onionite,core/ui/art/mice/right-split.svg,family,,7,2,0
 Endorfy and SPC Gear,headset,Endorfy VIRO Infra,core/ui/art/audio/gimbal-disc.svg,family,,0,0,4
 Endorfy and SPC Gear,headset,Endorfy VIRO Wireless,core/ui/art/audio/gimbal-disc.svg,family,,0,0,4
-Endorfy and SPC Gear,keyboard,Endorfy Celeris 1800,core/ui/art/keys/dense-flat-rail.svg,family,Dense,0,0,0
-Endorfy and SPC Gear,keyboard,Endorfy Omnis,core/ui/art/keys/full-wide.svg,family,Full,0,0,0
-Endorfy and SPC Gear,keyboard,Endorfy TKL,core/ui/art/keys/tenkeyless-rail.svg,family,Tenkeyless,0,0,0
-Endorfy and SPC Gear,keyboard,Endorfy Thock TKL,core/ui/art/keys/tenkeyless-rail.svg,family,Tenkeyless,0,0,0
-Endorfy and SPC Gear,keyboard,Endorfy Thock V2,core/ui/art/keys/full-wide-screw.svg,family,Full,0,0,0
-Endorfy and SPC Gear,keyboard,Endorfy Thock V2 75%,core/ui/art/keys/knob75-wide-knob.svg,family,Knob75,0,0,0
-Endorfy and SPC Gear,keyboard,Endorfy Thock V2 75% Wireless,core/ui/art/keys/knob75-wide-knob.svg,family,Knob75,0,0,0
-Endorfy and SPC Gear,keyboard,Endorfy Thock V2 Compact,core/ui/art/keys/compact-low-sides.svg,family,Compact,0,0,0
-Endorfy and SPC Gear,keyboard,Endorfy Thock V2 Compact Wireless,core/ui/art/keys/compact-low-sides.svg,family,Compact,0,0,0
-Endorfy and SPC Gear,keyboard,Endorfy Thock V2 TKL Wireless,core/ui/art/keys/tenkeyless-rail.svg,family,Tenkeyless,0,0,0
-Endorfy and SPC Gear,keyboard,Endorfy Thock V2 Wireless,core/ui/art/keys/full-wide-screw.svg,family,Full,0,0,0
-Endorfy and SPC Gear,keyboard,SPC Gear GK630K,core/ui/art/keys/tenkeyless-rail.svg,family,Tenkeyless,0,0,0
-Endorfy and SPC Gear,keyboard,SPC Gear GK650K,core/ui/art/keys/full-wide.svg,family,Full,0,0,0
-Endorfy and SPC Gear,keyboard,SPC Gear GK650K Omnis,core/ui/art/keys/full-wide.svg,family,Full,0,0,0
+Endorfy and SPC Gear,keyboard,Endorfy Celeris 1800,core/ui/art/keys/spaced96-bevel.svg,family,Spaced96,0,0,0
+Endorfy and SPC Gear,keyboard,Endorfy Omnis,core/ui/art/keys/full-roll.svg,family,Full,0,0,0
+Endorfy and SPC Gear,keyboard,Endorfy TKL,core/ui/art/keys/tenkeyless-bevel.svg,family,Tenkeyless,0,0,0
+Endorfy and SPC Gear,keyboard,Endorfy Thock TKL,core/ui/art/keys/tenkeyless-bevel.svg,family,Tenkeyless,0,0,0
+Endorfy and SPC Gear,keyboard,Endorfy Thock V2,core/ui/art/keys/full-bevel.svg,family,Full,0,0,0
+Endorfy and SPC Gear,keyboard,Endorfy Thock V2 75%,core/ui/art/keys/knob75-bevel.svg,family,Knob75,0,0,0
+Endorfy and SPC Gear,keyboard,Endorfy Thock V2 75% Wireless,core/ui/art/keys/knob75-bevel.svg,family,Knob75,0,0,0
+Endorfy and SPC Gear,keyboard,Endorfy Thock V2 Compact,core/ui/art/keys/compact-bevel.svg,family,Compact,0,0,0
+Endorfy and SPC Gear,keyboard,Endorfy Thock V2 Compact Wireless,core/ui/art/keys/compact-bevel.svg,family,Compact,0,0,0
+Endorfy and SPC Gear,keyboard,Endorfy Thock V2 TKL Wireless,core/ui/art/keys/tenkeyless-bevel.svg,family,Tenkeyless,0,0,0
+Endorfy and SPC Gear,keyboard,Endorfy Thock V2 Wireless,core/ui/art/keys/full-bevel.svg,family,Full,0,0,0
+Endorfy and SPC Gear,keyboard,SPC Gear GK630K,core/ui/art/keys/tenkeyless-bevel.svg,family,Tenkeyless,0,0,0
+Endorfy and SPC Gear,keyboard,SPC Gear GK650K,core/ui/art/keys/full-roll.svg,family,Full,0,0,0
+Endorfy and SPC Gear,keyboard,SPC Gear GK650K Omnis,core/ui/art/keys/full-roll.svg,family,Full,0,0,0
 Endorfy and SPC Gear,mouse,Endorfy LIV,core/ui/art/mice/triangle-vents.svg,family,,8,2,0
 Endorfy and SPC Gear,mouse,Endorfy LIV Plus Wireless,core/ui/art/mice/triangle-vents.svg,family,,8,2,0
 Endorfy and SPC Gear,mouse,Endorfy LIV Wireless,core/ui/art/mice/triangle-vents.svg,family,,8,2,0
 Endorfy and SPC Gear,mouse,Endorfy LIX Plus Wireless,core/ui/art/mice/honeycomb.svg,family,,8,2,0
 Endorfy and SPC Gear,mouse,Endorfy Wireless,core/ui/art/mice/receiver.svg,family,,0,0,0
 Endorfy and SPC Gear,mouse,SPC Gear LIX Plus Wireless,core/ui/art/mice/honeycomb.svg,family,,8,2,0
-GIGABYTE,gpu,GeForce RTX 3060 Ti,core/ui/art/desk/dual-fan.svg,family,,0,0,0
-GIGABYTE,keyboard,AORUS 15BKF,core/ui/art/keys/compact75-laptop-low-flat.svg,family,Compact75,0,0,0
-GIGABYTE,keyboard,AORUS 15BKF Backlight,core/ui/art/keys/compact75-laptop-low-flat.svg,family,Compact75,0,0,0
-GIGABYTE,keyboard,AORUS 17X,core/ui/art/keys/full-laptop-low-flat.svg,family,Full,0,0,0
-GIGABYTE,keyboard,AORUS 17X Backlight,core/ui/art/keys/full-laptop-low-flat.svg,family,Full,0,0,0
-GIGABYTE,keyboard,AORUS K9 Optical,core/ui/art/keys/full-wide-screw.svg,family,Full,0,0,0
+GIGABYTE,gpu,GeForce RTX 3060 Ti,core/ui/art/desk/tri-wind.svg,family,,0,0,0
+GIGABYTE,keyboard,AORUS 15BKF,core/ui/art/keys/laptop-numpad.svg,family,Dense,0,0,0
+GIGABYTE,keyboard,AORUS 15BKF Backlight,core/ui/art/keys/laptop-numpad.svg,family,Dense,0,0,0
+GIGABYTE,keyboard,AORUS 17X,core/ui/art/keys/laptop-numpad.svg,family,Dense,0,0,0
+GIGABYTE,keyboard,AORUS 17X Backlight,core/ui/art/keys/laptop-numpad.svg,family,Dense,0,0,0
+GIGABYTE,keyboard,AORUS K9 Optical,core/ui/art/keys/full-badge.svg,family,Full,0,0,0
 GIGABYTE,motherboard,B550 AORUS ELITE V2,core/ui/art/desk/board-socket.svg,family,,0,0,0
 GIGABYTE,mouse,AORUS M2,core/ui/art/mice/oval-grip.svg,family,,8,2,0
 GIGABYTE,strip,AORUS ATC800,core/ui/art/desk/air-cooler.svg,family,,0,0,0
 GIGABYTE,strip,AORUS C300 GLASS,core/ui/art/desk/glass-pc.svg,family,,0,0,0
 GIGABYTE,strip,AORUS WATERFORCE X II 360,core/ui/art/desk/liquid-cooler-long.svg,family,,0,0,0
-Genesis,headset,HX88,core/ui/art/audio/wing-square.svg,family,,0,0,4
+Genesis,headset,HX88,core/ui/art/audio/tall-vents.svg,family,,0,0,4
 Genesis,headset,Neon 764 Black,core/ui/art/audio/gimbal-ring.svg,family,,0,2,4
 Genesis,headset,Neon 764 White,core/ui/art/audio/gimbal-ring.svg,family,,0,2,4
-Genesis,headset,Neon XV,core/ui/art/audio/round-mesh.svg,family,,0,0,4
+Genesis,headset,Neon XV,core/ui/art/audio/ring-round.svg,family,,0,0,4
 Genesis,headset,Toron 706,core/ui/art/audio/arched-fork.svg,family,,0,0,4
-Genesis,keyboard,Thor 210 RGB,core/ui/art/keys/full-flat-rail.svg,family,Full,0,0,0
+Genesis,keyboard,Thor 210 RGB,core/ui/art/keys/full-rail.svg,family,Full,0,0,0
 Genesis,keyboard,Thor 230,integrations/genesis/art/thor-230.svg,model,Tenkeyless,0,0,0
-Genesis,keyboard,Thor 230 Lite,core/ui/art/keys/tenkeyless-flat-low.svg,family,Tenkeyless,0,0,0
-Genesis,keyboard,Thor 300,core/ui/art/keys/full-flat-rail.svg,family,Full,0,0,0
-Genesis,keyboard,Thor 300 RGB,core/ui/art/keys/full-flat-rail.svg,family,Full,0,0,0
-Genesis,keyboard,Thor 303,core/ui/art/keys/full-flat-rail.svg,family,Full,0,0,0
+Genesis,keyboard,Thor 230 Lite,core/ui/art/keys/tenkeyless-frame.svg,family,Tenkeyless,0,0,0
+Genesis,keyboard,Thor 300,core/ui/art/keys/full-plate.svg,family,Full,0,0,0
+Genesis,keyboard,Thor 300 RGB,core/ui/art/keys/full-plate.svg,family,Full,0,0,0
+Genesis,keyboard,Thor 303,core/ui/art/keys/full-plate.svg,family,Full,0,0,0
 Genesis,keyboard,Thor 303 TKL,integrations/genesis/art/thor-303.svg,model,IsoTkl,0,0,0
-Genesis,keyboard,Thor 404,core/ui/art/keys/full-flat-rail.svg,family,Full,0,0,0
-Genesis,keyboard,Thor 404 TKL,core/ui/art/keys/tenkeyless-rail.svg,family,Tenkeyless,0,0,0
-Genesis,keyboard,Thor 660,core/ui/art/keys/mini-low-flat.svg,family,Mini,0,0,0
+Genesis,keyboard,Thor 404,core/ui/art/keys/full-frame.svg,family,Full,0,0,0
+Genesis,keyboard,Thor 404 TKL,core/ui/art/keys/tenkeyless-frame.svg,family,Tenkeyless,0,0,0
+Genesis,keyboard,Thor 660,core/ui/art/keys/mini-low.svg,family,Mini,0,0,0
 Genesis,microphone,Radium 250,core/ui/art/audio/tripod-capsule.svg,family,,0,0,2
 Genesis,microphone,Radium 350D,core/ui/art/audio/side-dynamic.svg,family,,0,0,1
 Genesis,microphone,Radium 600 G2,core/ui/art/audio/suspended-foam.svg,family,,0,0,3
 Genesis,mouse,Krypton 510,core/ui/art/mice/oval-rails.svg,family,,8,5,0
 Genesis,mouse,Xenon 200,core/ui/art/mice/oval-grip.svg,family,,8,2,0
-Genesis,mouse,Xenon 220 G2,core/ui/art/mice/angled-rails.svg,family,,8,4,0
-Genesis,mouse,Xenon 770,core/ui/art/mice/cut-switch.svg,family,,8,2,0
+Genesis,mouse,Xenon 220 G2,core/ui/art/mice/balanced-vee.svg,family,,8,2,0
+Genesis,mouse,Xenon 770,core/ui/art/mice/right-glow.svg,family,,8,5,0
 Genesis,mouse,Zircon 500,core/ui/art/mice/low-switch.svg,family,,8,2,0
 Genesis,mouse,Zircon 500 G2,core/ui/art/mice/low-switch.svg,family,,8,2,0
 Genesis,mouse,Zircon 660,core/ui/art/mice/slim-split.svg,family,,7,2,0
 Genesis,mouse,Zircon 660 Pro,core/ui/art/mice/slim-split.svg,family,,7,2,0
 Genesis,mouse,Zircon 880 Pro 8K,core/ui/art/mice/slim-split.svg,family,,7,2,0
 Genesis,mouse,Zircon XIII,core/ui/art/mice/slim-split.svg,family,,7,2,0
-HyperX,headset,Cloud Alpha 2 Wireless,core/ui/art/audio/cross-yoke.svg,family,,0,0,4
-HyperX,headset,Cloud Alpha S,core/ui/art/audio/cross-yoke.svg,family,,0,0,4
-HyperX,headset,Cloud Alpha Wireless,core/ui/art/audio/cross-yoke.svg,family,,0,0,4
+HyperX,headset,Cloud Alpha 2 Wireless,core/ui/art/audio/slotted-yoke.svg,family,,0,0,4
+HyperX,headset,Cloud Alpha S,core/ui/art/audio/slotted-yoke.svg,family,,0,0,4
+HyperX,headset,Cloud Alpha Wireless,core/ui/art/audio/slotted-yoke.svg,family,,0,0,4
 HyperX,headset,Cloud Flight 2,core/ui/art/audio/split-shell.svg,family,,0,0,4
 HyperX,headset,Cloud Flight S,core/ui/art/audio/split-shell.svg,family,,0,0,4
 HyperX,headset,Cloud Flight Wireless,core/ui/art/audio/split-shell.svg,family,,0,0,4
 HyperX,headset,Cloud II Core Wireless,core/ui/art/audio/cross-yoke.svg,family,,0,0,4
 HyperX,headset,Cloud II Wireless,core/ui/art/audio/cross-yoke.svg,family,,0,0,4
 HyperX,headset,Cloud II Wireless DTS,core/ui/art/audio/cross-yoke.svg,family,,0,0,4
-HyperX,headset,Cloud III,core/ui/art/audio/cross-yoke.svg,family,,0,0,4
-HyperX,headset,Cloud III (2026),core/ui/art/audio/cross-yoke.svg,family,,0,0,4
-HyperX,headset,Cloud III S Wireless,core/ui/art/audio/cross-yoke.svg,family,,0,0,4
-HyperX,headset,Cloud III Wireless,core/ui/art/audio/cross-yoke.svg,family,,0,0,4
-HyperX,headset,Cloud MIX Buds,core/ui/art/audio/button-earbuds.svg,family,,0,0,2
-HyperX,headset,Cloud Mix 2,core/ui/art/audio/compact-oval.svg,family,,0,0,3
-HyperX,headset,Cloud Mix Buds 2,core/ui/art/audio/button-earbuds.svg,family,,0,0,2
+HyperX,headset,Cloud III,core/ui/art/audio/angled-yoke.svg,family,,0,0,4
+HyperX,headset,Cloud III (2026),core/ui/art/audio/angled-yoke.svg,family,,0,0,4
+HyperX,headset,Cloud III S Wireless,core/ui/art/audio/angled-yoke.svg,family,,0,0,4
+HyperX,headset,Cloud III Wireless,core/ui/art/audio/angled-yoke.svg,family,,0,0,4
+HyperX,headset,Cloud MIX Buds,core/ui/art/audio/stem-earbuds.svg,family,,0,0,2
+HyperX,headset,Cloud Mix 2,core/ui/art/audio/hinged-oval.svg,family,,0,0,3
+HyperX,headset,Cloud Mix Buds 2,core/ui/art/audio/stem-earbuds.svg,family,,0,0,2
 HyperX,headset,Cloud Stinger 2 Wireless,core/ui/art/audio/swing-boom.svg,family,,0,0,4
 HyperX,headset,Cloud Stinger Core 7.1,core/ui/art/audio/swing-boom.svg,family,,0,0,4
 HyperX,headset,Cloud Stinger Core Wireless,core/ui/art/audio/swing-boom.svg,family,,0,0,4
 HyperX,headset,Cloud Stinger S,core/ui/art/audio/swing-boom.svg,family,,0,0,4
 HyperX,headset,HyperX headset,core/ui/art/audio/gimbal-disc.svg,family,,0,0,4
-HyperX,keyboard,Alloy Elite 2,core/ui/art/keys/full-media-flat.svg,family,Full,0,0,0
-HyperX,keyboard,Alloy Elite RGB,core/ui/art/keys/full-media-flat.svg,family,Full,0,0,0
-HyperX,keyboard,Alloy FPS RGB,core/ui/art/keys/full-low-flat.svg,family,Full,0,0,0
-HyperX,keyboard,Alloy MKW100,core/ui/art/keys/full-flat-rail.svg,family,Full,0,0,0
-HyperX,keyboard,Alloy Origins,core/ui/art/keys/full-flat-rail.svg,family,Full,0,0,0
+HyperX,keyboard,Alloy Elite 2,core/ui/art/keys/full-media-light.svg,family,Full,0,0,0
+HyperX,keyboard,Alloy Elite RGB,core/ui/art/keys/full-media-light.svg,family,Full,0,0,0
+HyperX,keyboard,Alloy FPS RGB,core/ui/art/keys/full-badge.svg,family,Full,0,0,0
+HyperX,keyboard,Alloy MKW100,core/ui/art/keys/full-badge.svg,family,Full,0,0,0
+HyperX,keyboard,Alloy Origins,core/ui/art/keys/full-badge.svg,family,Full,0,0,0
 HyperX,keyboard,Alloy Origins 60,core/ui/art/keys/mini-wide.svg,family,Mini,0,0,0
-HyperX,keyboard,Alloy Origins 65,core/ui/art/keys/compact-low-sides.svg,family,Compact,0,0,0
-HyperX,keyboard,Alloy Origins Core,core/ui/art/keys/tenkeyless-flat-low.svg,family,Tenkeyless,0,0,0
-HyperX,keyboard,Alloy Rise,core/ui/art/keys/full-inline-knob-flat.svg,family,Full,0,0,0
-HyperX,keyboard,Alloy Rise 75,core/ui/art/keys/knob75-wide-knob.svg,family,Knob75,0,0,0
-HyperX,keyboard,Alloy Rise 75 Wireless,core/ui/art/keys/knob75-wide-knob.svg,family,Knob75,0,0,0
-HyperX,keyboard,Eve 1800,core/ui/art/keys/dense-flat-rail.svg,family,Dense,0,0,0
-HyperX,keyboard,Origins 2 65,core/ui/art/keys/compact-low-sides.svg,family,Compact,0,0,0
+HyperX,keyboard,Alloy Origins 65,core/ui/art/keys/compact-low.svg,family,Compact,0,0,0
+HyperX,keyboard,Alloy Origins Core,core/ui/art/keys/tenkeyless-badge.svg,family,Tenkeyless,0,0,0
+HyperX,keyboard,Alloy Rise,core/ui/art/keys/full-knob.svg,family,Full,0,0,0
+HyperX,keyboard,Alloy Rise 75,core/ui/art/keys/knob75-wide.svg,family,Knob75,0,0,0
+HyperX,keyboard,Alloy Rise 75 Wireless,core/ui/art/keys/knob75-wide.svg,family,Knob75,0,0,0
+HyperX,keyboard,Eve 1800,core/ui/art/keys/spaced96-side.svg,family,Spaced96,0,0,0
+HyperX,keyboard,Origins 2 65,core/ui/art/keys/compact-low.svg,family,Compact,0,0,0
 HyperX,microphone,DuoCast,core/ui/art/audio/low-shock.svg,family,,0,1,2
 HyperX,microphone,QuadCast 2,integrations/hyper/art/quadcast-2.svg,model,,0,2,4
 HyperX,microphone,QuadCast 2 S,integrations/hyper/art/quadcast-2.svg,model,,0,2,4
 HyperX,microphone,QuadCast S,core/ui/art/audio/shock-lattice.svg,family,,0,2,3
 HyperX,microphone,SoloCast,core/ui/art/audio/compact-yoke.svg,family,,0,0,2
 HyperX,mouse,Pulsefire Core,core/ui/art/mice/oval-grip.svg,family,,8,2,0
-HyperX,mouse,Pulsefire Dart,core/ui/art/mice/right-vee.svg,family,,8,2,0
-HyperX,mouse,Pulsefire FPS Pro,core/ui/art/mice/long-grip.svg,family,,8,2,0
-HyperX,mouse,Pulsefire Fuse Wireless,core/ui/art/mice/low-switch.svg,family,,8,2,0
+HyperX,mouse,Pulsefire Dart,core/ui/art/mice/right-plate.svg,family,,10,2,0
+HyperX,mouse,Pulsefire FPS Pro,core/ui/art/mice/flared-ridge.svg,family,,10,2,0
+HyperX,mouse,Pulsefire Fuse Wireless,core/ui/art/mice/plate-split.svg,family,,8,3,0
 HyperX,mouse,Pulsefire Haste,core/ui/art/mice/honeycomb.svg,family,,8,2,0
 HyperX,mouse,Pulsefire Haste 2,core/ui/art/mice/low-switch.svg,family,,8,2,0
 HyperX,mouse,Pulsefire Haste 2 Core Wireless,core/ui/art/mice/low-switch.svg,family,,8,2,0
@@ -613,76 +613,76 @@ HyperX,mouse,Pulsefire Haste 2 Pro,core/ui/art/mice/low-switch.svg,family,,8,2,0
 HyperX,mouse,Pulsefire Haste 2 S Wireless,core/ui/art/mice/low-switch.svg,family,,8,2,0
 HyperX,mouse,Pulsefire Haste 2 Wireless,core/ui/art/mice/low-switch.svg,family,,8,2,0
 HyperX,mouse,Pulsefire Haste Wireless,core/ui/art/mice/honeycomb.svg,family,,8,2,0
-HyperX,mouse,Pulsefire Raid,core/ui/art/mice/right-bank.svg,family,,10,2,0
-HyperX,mouse,Pulsefire Saga,core/ui/art/mice/right-vee.svg,family,,8,2,0
-HyperX,mouse,Pulsefire Saga Pro,core/ui/art/mice/right-vee.svg,family,,8,2,0
+HyperX,mouse,Pulsefire Raid,core/ui/art/mice/right-plate.svg,family,,10,2,0
+HyperX,mouse,Pulsefire Saga,core/ui/art/mice/front-vee.svg,family,,8,2,0
+HyperX,mouse,Pulsefire Saga Pro,core/ui/art/mice/front-vee.svg,family,,8,2,0
 HyperX,mouse,Pulsefire Surge,core/ui/art/mice/oval-rails.svg,family,,8,5,0
 HyperX,mousepad,FURY Ultra,core/ui/art/desk/pad-frame.svg,family,,0,20,0
 HyperX,mousepad,Pulsefire Mat RGB,core/ui/art/desk/pad-hub-xl.svg,family,,0,2,0
-Logitech,headset,ASTRO A20 X LIGHTSPEED,core/ui/art/audio/strap-square.svg,family,,0,0,4
-Logitech,headset,ASTRO A20 X USB,core/ui/art/audio/strap-square.svg,family,,0,0,4
+Logitech,headset,ASTRO A20 X LIGHTSPEED,core/ui/art/audio/strap-bow.svg,family,,0,0,4
+Logitech,headset,ASTRO A20 X USB,core/ui/art/audio/strap-bow.svg,family,,0,0,4
 Logitech,headset,ASTRO A50 Gen 5,core/ui/art/audio/piston-square.svg,family,,0,0,4
-Logitech,headset,G PRO,core/ui/art/audio/gimbal-disc.svg,family,,0,0,4
+Logitech,headset,G PRO,core/ui/art/audio/studio-badge.svg,family,,0,0,4
 Logitech,headset,G PRO X,core/ui/art/audio/studio-badge.svg,family,,0,0,4
 Logitech,headset,G PRO X 2,core/ui/art/audio/studio-badge.svg,family,,0,0,4
 Logitech,headset,G PRO X 2 LIGHTSPEED,core/ui/art/audio/studio-badge.svg,family,,0,0,4
 Logitech,headset,G PRO X 3 LIGHTSPEED,core/ui/art/audio/studio-badge.svg,family,,0,0,4
 Logitech,headset,G PRO X Wireless,core/ui/art/audio/studio-badge.svg,family,,0,0,4
-Logitech,headset,G325 LIGHTSPEED,core/ui/art/audio/compact-oval.svg,family,,0,0,3
+Logitech,headset,G325 LIGHTSPEED,core/ui/art/audio/fabric-oval.svg,family,,0,0,3
 Logitech,headset,G330,core/ui/art/audio/neck-loop.svg,family,,0,0,3
-Logitech,headset,G35,core/ui/art/audio/hinged-square.svg,family,,0,0,4
+Logitech,headset,G35,core/ui/art/audio/triple-pad.svg,family,,0,0,4
 Logitech,headset,G430,core/ui/art/audio/hinged-square.svg,family,,0,0,4
 Logitech,headset,G431,core/ui/art/audio/hinged-square.svg,family,,0,0,4
 Logitech,headset,G432,core/ui/art/audio/hinged-square.svg,family,,0,0,4
-Logitech,headset,G433,core/ui/art/audio/hinged-square.svg,family,,0,0,4
-Logitech,headset,G522 LIGHTSPEED,core/ui/art/audio/strap-square.svg,family,,0,0,4
-Logitech,headset,G533,core/ui/art/audio/hinged-square.svg,family,,0,0,4
-Logitech,headset,G535,core/ui/art/audio/strap-square.svg,family,,0,0,4
+Logitech,headset,G433,core/ui/art/audio/fabric-oval-boom.svg,family,,0,0,4
+Logitech,headset,G522 LIGHTSPEED,core/ui/art/audio/strap-bow.svg,family,,0,0,4
+Logitech,headset,G533,core/ui/art/audio/curved-wing.svg,family,,0,0,4
+Logitech,headset,G535,core/ui/art/audio/strap-flip.svg,family,,0,0,4
 Logitech,headset,G633,core/ui/art/audio/wing-square.svg,family,,0,0,4
 Logitech,headset,G635,core/ui/art/audio/wing-square.svg,family,,0,0,4
 Logitech,headset,G733,core/ui/art/audio/strap-square.svg,family,,0,0,4
-Logitech,headset,G930,core/ui/art/audio/hinged-square.svg,family,,0,0,4
+Logitech,headset,G930,core/ui/art/audio/triple-pad.svg,family,,0,0,4
 Logitech,headset,G933,core/ui/art/audio/wing-square.svg,family,,0,0,4
 Logitech,headset,G935,core/ui/art/audio/wing-square.svg,family,,0,0,4
 Logitech,keyboard,G PRO,integrations/life/panel/art/pro-tkl.svg,model,Tenkeyless,0,0,0
-Logitech,keyboard,G105,core/ui/art/keys/full-wide-media-bank.svg,family,Full,0,0,0
-Logitech,keyboard,G11,core/ui/art/keys/full-bank-media-pro.svg,family,Full,0,0,0
-Logitech,keyboard,G110,core/ui/art/keys/full-wide-media-bank.svg,family,Full,0,0,0
-Logitech,keyboard,G13,core/ui/art/keys/hand.svg,family,Standard,0,0,0
-Logitech,keyboard,G15,core/ui/art/keys/full-display-media-bank.svg,family,Full,0,0,0
-Logitech,keyboard,G15 v2,core/ui/art/keys/full-display-media-bank.svg,family,Full,0,0,0
-Logitech,keyboard,G19,core/ui/art/keys/full-display-media-bank.svg,family,Full,0,0,0
-Logitech,keyboard,G213 Prodigy,core/ui/art/keys/full-media-flat.svg,family,Full,0,0,0
-Logitech,keyboard,G316,core/ui/art/keys/full-wide.svg,family,Full,0,0,0
-Logitech,keyboard,G316 X,core/ui/art/keys/full-wide.svg,family,Full,0,0,0
-Logitech,keyboard,G410,core/ui/art/keys/tenkeyless-rail.svg,family,Tenkeyless,0,0,0
-Logitech,keyboard,G413,core/ui/art/keys/full-wide.svg,family,Full,0,0,0
-Logitech,keyboard,G510,core/ui/art/keys/full-display-media-bank.svg,family,Full,0,0,0
-Logitech,keyboard,G512 SE,core/ui/art/keys/full-wide.svg,family,Full,0,0,0
-Logitech,keyboard,G512/G513,core/ui/art/keys/full-wide.svg,family,Full,0,0,0
-Logitech,keyboard,G515 LIGHTSPEED TKL,core/ui/art/keys/tenkeyless-flat-low.svg,family,Tenkeyless,0,0,0
-Logitech,keyboard,G515 Rapid TKL,core/ui/art/keys/tenkeyless-flat-low.svg,family,Tenkeyless,0,0,0
-Logitech,keyboard,G515 TKL,core/ui/art/keys/tenkeyless-flat-low.svg,family,Tenkeyless,0,0,0
-Logitech,keyboard,G517 LIGHTSPEED TKL,core/ui/art/keys/tenkeyless-flat-low.svg,family,Tenkeyless,0,0,0
-Logitech,keyboard,G610,core/ui/art/keys/full-media-flat.svg,family,Full,0,0,0
-Logitech,keyboard,G710+,core/ui/art/keys/full-bank-media-pro.svg,family,Full,0,0,0
-Logitech,keyboard,G713,core/ui/art/keys/tenkeyless-media-flat.svg,family,Tenkeyless,0,0,0
-Logitech,keyboard,G715,core/ui/art/keys/tenkeyless-media-flat.svg,family,Tenkeyless,0,0,0
-Logitech,keyboard,G810,core/ui/art/keys/full-media-flat.svg,family,Full,0,0,0
+Logitech,keyboard,G105,core/ui/art/keys/full-curve-bank.svg,family,Full,0,0,0
+Logitech,keyboard,G11,core/ui/art/keys/full-curve-wide.svg,family,Full,0,0,0
+Logitech,keyboard,G110,core/ui/art/keys/full-curve-pair.svg,family,Full,0,0,0
+Logitech,keyboard,G13,core/ui/art/keys/pad-gameboard.svg,family,Standard,0,0,0
+Logitech,keyboard,G15,core/ui/art/keys/full-lcd-wide.svg,family,Full,0,0,0
+Logitech,keyboard,G15 v2,core/ui/art/keys/full-lcd-bank.svg,family,Full,0,0,0
+Logitech,keyboard,G19,core/ui/art/keys/full-lcd-colour.svg,family,Full,0,0,0
+Logitech,keyboard,G213 Prodigy,core/ui/art/keys/full-palm.svg,family,Full,0,0,0
+Logitech,keyboard,G316,core/ui/art/keys/screen96-touch.svg,family,Screen96,0,0,0
+Logitech,keyboard,G316 X,core/ui/art/keys/screen96-touch.svg,family,Screen96,0,0,0
+Logitech,keyboard,G410,core/ui/art/keys/tenkeyless-notch.svg,family,Tenkeyless,0,0,0
+Logitech,keyboard,G413,core/ui/art/keys/full-plate.svg,family,Full,0,0,0
+Logitech,keyboard,G510,core/ui/art/keys/full-lcd-flush.svg,family,Full,0,0,0
+Logitech,keyboard,G512 SE,core/ui/art/keys/full-plate.svg,family,Full,0,0,0
+Logitech,keyboard,G512/G513,core/ui/art/keys/full-plate.svg,family,Full,0,0,0
+Logitech,keyboard,G515 LIGHTSPEED TKL,core/ui/art/keys/tenkeyless-slim-rail.svg,family,Tenkeyless,0,0,0
+Logitech,keyboard,G515 Rapid TKL,core/ui/art/keys/tenkeyless-slim-rail.svg,family,Tenkeyless,0,0,0
+Logitech,keyboard,G515 TKL,core/ui/art/keys/tenkeyless-slim-rail.svg,family,Tenkeyless,0,0,0
+Logitech,keyboard,G517 LIGHTSPEED TKL,core/ui/art/keys/tenkeyless-slim-rail.svg,family,Tenkeyless,0,0,0
+Logitech,keyboard,G610,core/ui/art/keys/full-media-round.svg,family,Full,0,0,0
+Logitech,keyboard,G710+,core/ui/art/keys/full-bank-wave.svg,family,Full,0,0,0
+Logitech,keyboard,G713,core/ui/art/keys/tenkeyless-media-soft.svg,family,Tenkeyless,0,0,0
+Logitech,keyboard,G715,core/ui/art/keys/tenkeyless-media-soft.svg,family,Tenkeyless,0,0,0
+Logitech,keyboard,G810,core/ui/art/keys/full-media-round.svg,family,Full,0,0,0
 Logitech,keyboard,G815,integrations/life/panel/art/g815-g915.svg,model,Full,0,0,0
-Logitech,keyboard,G910 Orion Spark,core/ui/art/keys/full-bank-media-pro.svg,family,Full,0,0,0
-Logitech,keyboard,G910 Orion Spectrum,core/ui/art/keys/full-bank-media-pro.svg,family,Full,0,0,0
+Logitech,keyboard,G910 Orion Spark,core/ui/art/keys/full-bank-arc.svg,family,Full,0,0,0
+Logitech,keyboard,G910 Orion Spectrum,core/ui/art/keys/full-bank-line.svg,family,Full,0,0,0
 Logitech,keyboard,G915,integrations/life/panel/art/g915.svg,model,Full,0,0,0
-Logitech,keyboard,G915 TKL,core/ui/art/keys/tenkeyless-media-gline-low-radio.svg,family,Tenkeyless,0,0,0
-Logitech,keyboard,G915 X,core/ui/art/keys/full-media-gline-bank-low-radio.svg,family,Full,0,0,0
-Logitech,keyboard,G915 X LIGHTSPEED,core/ui/art/keys/full-media-gline-bank-low-radio.svg,family,Full,0,0,0
-Logitech,keyboard,G915 X LIGHTSPEED TKL,core/ui/art/keys/tenkeyless-media-gline-low-radio.svg,family,Tenkeyless,0,0,0
-Logitech,keyboard,K400,core/ui/art/keys/compact75-pad-rail-wide.svg,family,Compact75,0,0,0
-Logitech,keyboard,K400 Plus,core/ui/art/keys/compact75-pad-rail-wide.svg,family,Compact75,0,0,0
-Logitech,keyboard,MX Keys,core/ui/art/keys/full-low-flat.svg,family,Full,0,0,0
+Logitech,keyboard,G915 TKL,integrations/life/panel/art/g915-tkl.svg,model,Tenkeyless,0,0,0
+Logitech,keyboard,G915 X,integrations/life/panel/art/g915.svg,model,Full,0,0,0
+Logitech,keyboard,G915 X LIGHTSPEED,integrations/life/panel/art/g915.svg,model,Full,0,0,0
+Logitech,keyboard,G915 X LIGHTSPEED TKL,integrations/life/panel/art/g915-tkl.svg,model,Tenkeyless,0,0,0
+Logitech,keyboard,K400,core/ui/art/keys/couch-pad.svg,family,Compact75,0,0,0
+Logitech,keyboard,K400 Plus,core/ui/art/keys/couch-pad-plus.svg,family,Compact75,0,0,0
+Logitech,keyboard,MX Keys,core/ui/art/keys/full-slim.svg,family,Full,0,0,0
 Logitech,keyboard,PRO X 60,core/ui/art/keys/mini-wide.svg,family,Mini,0,0,0
-Logitech,keyboard,PRO X TKL,core/ui/art/keys/tenkeyless-media-flat.svg,family,Tenkeyless,0,0,0
-Logitech,keyboard,PRO X TKL Rapid,core/ui/art/keys/tenkeyless-media-flat.svg,family,Tenkeyless,0,0,0
+Logitech,keyboard,PRO X TKL,core/ui/art/keys/tenkeyless-slim-roll.svg,family,Tenkeyless,0,0,0
+Logitech,keyboard,PRO X TKL Rapid,core/ui/art/keys/tenkeyless-slim-roll.svg,family,Tenkeyless,0,0,0
 Logitech,mouse,G PRO,integrations/life/panel/art/egg.svg,model,,8,3,0
 Logitech,mouse,G PRO HERO,integrations/life/panel/art/egg.svg,model,,8,3,0
 Logitech,mouse,G Pro Wireless,integrations/life/panel/art/gpw.svg,model,,7,1,0
@@ -694,27 +694,27 @@ Logitech,mouse,G300,integrations/life/panel/art/g300.svg,model,,6,2,0
 Logitech,mouse,G302,integrations/life/panel/art/kite.svg,model,,8,3,0
 Logitech,mouse,G303,integrations/life/panel/art/kite.svg,model,,8,3,0
 Logitech,mouse,G303 Shroud Edition,core/ui/art/mice/diamond-back.svg,family,,8,2,0
-Logitech,mouse,G304 X LIGHTSPEED,core/ui/art/mice/small-oval.svg,family,,8,2,0
-Logitech,mouse,G305 X SUPERLIGHT,core/ui/art/mice/small-oval.svg,family,,8,2,0
+Logitech,mouse,G304 X LIGHTSPEED,core/ui/art/mice/notch-vee.svg,family,,8,2,0
+Logitech,mouse,G305 X SUPERLIGHT,core/ui/art/mice/notch-vee.svg,family,,8,2,0
 Logitech,mouse,G400,core/ui/art/mice/wave-grip.svg,family,,8,2,0
 Logitech,mouse,G400s,core/ui/art/mice/wave-grip.svg,family,,8,2,0
 Logitech,mouse,G402,integrations/life/panel/art/g402.svg,model,,8,2,0
 Logitech,mouse,G403 HERO,integrations/life/panel/art/g403-wired.svg,model,,8,2,0
 Logitech,mouse,G403 Prodigy,integrations/life/panel/art/g403-wired.svg,model,,8,2,0
 Logitech,mouse,G403 Wireless,integrations/life/panel/art/g403.svg,model,,8,2,0
-Logitech,mouse,G5,core/ui/art/mice/wave-grip.svg,family,,8,2,0
-Logitech,mouse,G500,core/ui/art/mice/wave-grip.svg,family,,8,2,0
-Logitech,mouse,G500s,core/ui/art/mice/wave-grip.svg,family,,8,2,0
+Logitech,mouse,G5,integrations/life/panel/art/g500.svg,model,,10,2,0
+Logitech,mouse,G500,integrations/life/panel/art/g500.svg,model,,10,2,0
+Logitech,mouse,G500s,integrations/life/panel/art/g500.svg,model,,10,2,0
 Logitech,mouse,G502,integrations/life/panel/art/g502-hero.svg,model,,14,2,0
 Logitech,mouse,G502 HERO,integrations/life/panel/art/g502-hero.svg,model,,14,2,0
 Logitech,mouse,G502 LIGHTSPEED,integrations/life/panel/art/g502.svg,model,,14,2,0
 Logitech,mouse,G502 Proteus Spectrum,integrations/life/panel/art/g502-hero.svg,model,,14,2,0
-Logitech,mouse,G502 X,integrations/life/panel/art/g502x-plain.svg,model,,11,1,0
-Logitech,mouse,G502 X LIGHTSPEED,integrations/life/panel/art/g502x-plain.svg,model,,11,1,0
-Logitech,mouse,G502 X PLUS,integrations/life/panel/art/g502x.svg,model,,11,9,0
+Logitech,mouse,G502 X,integrations/life/panel/art/g502x-wired.svg,model,,14,1,0
+Logitech,mouse,G502 X LIGHTSPEED,integrations/life/panel/art/g502x-plain.svg,model,,14,1,0
+Logitech,mouse,G502 X PLUS,integrations/life/panel/art/g502x.svg,model,,14,9,0
 Logitech,mouse,G600,integrations/life/panel/art/g600.svg,model,,22,1,0
 Logitech,mouse,G700,core/ui/art/mice/side-bank.svg,family,,10,2,0
-Logitech,mouse,G700s,core/ui/art/mice/side-bank.svg,family,,10,2,0
+Logitech,mouse,G700s,integrations/life/panel/art/g700s.svg,model,,10,2,0
 Logitech,mouse,G703,integrations/life/panel/art/g403.svg,model,,8,2,0
 Logitech,mouse,G703 HERO,integrations/life/panel/art/g403.svg,model,,8,2,0
 Logitech,mouse,G705,integrations/life/panel/art/g705.svg,model,,8,4,0
@@ -724,7 +724,7 @@ Logitech,mouse,G903,integrations/life/panel/art/g900.svg,model,,10,2,0
 Logitech,mouse,G903 HERO,integrations/life/panel/art/g900.svg,model,,10,2,0
 Logitech,mouse,G9x,integrations/life/panel/art/g9.svg,model,,10,1,0
 Logitech,mouse,G9x MW3 Edition,integrations/life/panel/art/g9.svg,model,,10,1,0
-Logitech,mouse,M500s,core/ui/art/mice/oval-grip.svg,family,,8,2,0
+Logitech,mouse,M500s,integrations/life/panel/art/g500.svg,model,,10,2,0
 Logitech,mouse,MX518,core/ui/art/mice/wave-grip.svg,family,,8,2,0
 Logitech,mouse,PRO 2 LIGHTSPEED,core/ui/art/mice/round-back.svg,family,,7,2,0
 Logitech,mouse,PRO X 2 DEX,core/ui/art/mice/right-split.svg,family,,7,2,0
@@ -738,7 +738,7 @@ Logitech,wheel,G25,core/ui/art/desk/wheel-pair.svg,family,,0,0,0
 Logitech,wheel,G27,core/ui/art/desk/wheel-six.svg,family,,0,0,0
 Logitech,wheel,G29,integrations/life/panel/art/g29.svg,model,,0,0,0
 Logitech,wheel,G923,core/ui/art/desk/wheel-dark.svg,family,,0,0,0
-MSI,gpu,GeForce GTX 1070 Gaming X,core/ui/art/desk/dual-fan.svg,family,,0,0,0
+MSI,gpu,GeForce GTX 1070 Gaming X,core/ui/art/desk/dual-red.svg,family,,0,0,0
 MSI,gpu,GeForce GTX 1660 Gaming X,core/ui/art/desk/dual-fan.svg,family,,0,0,0
 MSI,gpu,GeForce GTX 1660 SUPER Gaming,core/ui/art/desk/dual-fan.svg,family,,0,0,0
 MSI,gpu,GeForce GTX 1660 SUPER Gaming X,core/ui/art/desk/dual-fan.svg,family,,0,0,0
@@ -753,186 +753,186 @@ MSI,gpu,GeForce RTX 2070 Gaming,core/ui/art/desk/dual-fan.svg,family,,0,0,0
 MSI,gpu,GeForce RTX 2070 Gaming Z,core/ui/art/desk/dual-fan.svg,family,,0,0,0
 MSI,gpu,GeForce RTX 2070 SUPER ARMOR OC,core/ui/art/desk/dual-shell.svg,family,,0,0,0
 MSI,gpu,GeForce RTX 2070 SUPER Gaming,core/ui/art/desk/dual-fan.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 2070 SUPER Gaming Trio,core/ui/art/desk/tri-fan.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 2070 SUPER Gaming Trio,core/ui/art/desk/tri-wing.svg,family,,0,0,0
 MSI,gpu,GeForce RTX 2070 SUPER Gaming X,core/ui/art/desk/dual-fan.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 2070 SUPER Gaming X Trio,core/ui/art/desk/tri-fan.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 2070 SUPER Gaming Z Trio,core/ui/art/desk/tri-fan.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 2080 Duke OC,core/ui/art/desk/tri-fan.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 2080 Gaming Trio,core/ui/art/desk/tri-fan.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 2080 Gaming X Trio,core/ui/art/desk/tri-fan.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 2080 SUPER Gaming X Trio,core/ui/art/desk/tri-fan.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 2070 SUPER Gaming X Trio,core/ui/art/desk/tri-wing.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 2070 SUPER Gaming Z Trio,core/ui/art/desk/tri-wing.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 2080 Duke OC,core/ui/art/desk/tri-wave.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 2080 Gaming Trio,core/ui/art/desk/tri-wing.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 2080 Gaming X Trio,core/ui/art/desk/tri-wing.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 2080 SUPER Gaming X Trio,core/ui/art/desk/tri-wing.svg,family,,0,0,0
 MSI,gpu,GeForce RTX 2080 Sea Hawk EK X,core/ui/art/desk/water-block.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 2080 Ti Gaming X Trio,core/ui/art/desk/tri-fan.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 2080 Ti Gaming Z Trio,core/ui/art/desk/tri-fan.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 2080 Ti Gaming X Trio,core/ui/art/desk/tri-wing.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 2080 Ti Gaming Z Trio,core/ui/art/desk/tri-wing.svg,family,,0,0,0
 MSI,gpu,GeForce RTX 2080 Ti Sea Hawk EK X,core/ui/art/desk/water-block.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 3050 Gaming X,core/ui/art/desk/dual-fan.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 3060 Gaming X,core/ui/art/desk/dual-fan.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 3060 Gaming X (GA104),core/ui/art/desk/dual-fan.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 3060 Gaming X LHR,core/ui/art/desk/dual-fan.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 3060 Gaming X Trio,core/ui/art/desk/tri-fan.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 3060 Gaming X Trio LHR,core/ui/art/desk/tri-fan.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 3060 Gaming Z Trio,core/ui/art/desk/tri-fan.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 3060 Ti Gaming X,core/ui/art/desk/dual-fan.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 3060 Ti Gaming X LHR,core/ui/art/desk/dual-fan.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 3060 Ti Gaming X Trio,core/ui/art/desk/tri-fan.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 3060 Ti Gaming X Trio LHR,core/ui/art/desk/tri-fan.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 3060 Ti SUPER 3X OC,core/ui/art/desk/tri-fan.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 3070 Gaming Trio,core/ui/art/desk/tri-fan.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 3070 Gaming Trio Plus,core/ui/art/desk/tri-fan.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 3070 Gaming X Trio,core/ui/art/desk/tri-fan.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 3050 Gaming X,core/ui/art/desk/dual-claw.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 3060 Gaming X,core/ui/art/desk/dual-claw.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 3060 Gaming X (GA104),core/ui/art/desk/dual-claw.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 3060 Gaming X LHR,core/ui/art/desk/dual-claw.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 3060 Gaming X Trio,core/ui/art/desk/tri-claw.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 3060 Gaming X Trio LHR,core/ui/art/desk/tri-claw.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 3060 Gaming Z Trio,core/ui/art/desk/tri-claw.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 3060 Ti Gaming X,core/ui/art/desk/dual-claw.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 3060 Ti Gaming X LHR,core/ui/art/desk/dual-claw.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 3060 Ti Gaming X Trio,core/ui/art/desk/tri-claw.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 3060 Ti Gaming X Trio LHR,core/ui/art/desk/tri-claw.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 3060 Ti SUPER 3X OC,core/ui/art/desk/tri-metal.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 3070 Gaming Trio,core/ui/art/desk/tri-claw.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 3070 Gaming Trio Plus,core/ui/art/desk/tri-claw.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 3070 Gaming X Trio,core/ui/art/desk/tri-claw.svg,family,,0,0,0
 MSI,gpu,GeForce RTX 3070 Suprim,core/ui/art/desk/tri-metal.svg,family,,0,0,0
 MSI,gpu,GeForce RTX 3070 Suprim LHR,core/ui/art/desk/tri-metal.svg,family,,0,0,0
 MSI,gpu,GeForce RTX 3070 Suprim X,core/ui/art/desk/tri-metal.svg,family,,0,0,0
 MSI,gpu,GeForce RTX 3070 Suprim X GODZILLA LHR,core/ui/art/desk/tri-metal.svg,family,,0,0,0
 MSI,gpu,GeForce RTX 3070 Suprim X LHR,core/ui/art/desk/tri-metal.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 3070 Ti Gaming X Trio,core/ui/art/desk/tri-fan.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 3070 Ti Gaming X Trio,core/ui/art/desk/tri-claw.svg,family,,0,0,0
 MSI,gpu,GeForce RTX 3070 Ti Suprim X,core/ui/art/desk/tri-metal.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 3080 12GB Gaming Z Trio LHR,core/ui/art/desk/tri-fan.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 3080 12GB Gaming Z Trio LHR,core/ui/art/desk/tri-claw.svg,family,,0,0,0
 MSI,gpu,GeForce RTX 3080 12GB Suprim X LHR,core/ui/art/desk/tri-metal.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 3080 Gaming X Trio,core/ui/art/desk/tri-fan.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 3080 Gaming Z Trio,core/ui/art/desk/tri-fan.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 3080 Gaming Z Trio LHR,core/ui/art/desk/tri-fan.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 3080 Gaming X Trio,core/ui/art/desk/tri-claw.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 3080 Gaming Z Trio,core/ui/art/desk/tri-claw.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 3080 Gaming Z Trio LHR,core/ui/art/desk/tri-claw.svg,family,,0,0,0
 MSI,gpu,GeForce RTX 3080 Suprim X,core/ui/art/desk/tri-metal.svg,family,,0,0,0
 MSI,gpu,GeForce RTX 3080 Suprim X LHR,core/ui/art/desk/tri-metal.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 3080 Ti Gaming X Trio,core/ui/art/desk/tri-fan.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 3080 Ti Gaming X Trio,core/ui/art/desk/tri-claw.svg,family,,0,0,0
 MSI,gpu,GeForce RTX 3080 Ti Suprim X,core/ui/art/desk/tri-metal.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 3090 Gaming X Trio,core/ui/art/desk/tri-fan.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 3090 Gaming X Trio,core/ui/art/desk/tri-claw.svg,family,,0,0,0
 MSI,gpu,GeForce RTX 3090 Suprim,core/ui/art/desk/tri-metal.svg,family,,0,0,0
 MSI,gpu,GeForce RTX 3090 Suprim X,core/ui/art/desk/tri-metal.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 3090 Ti Gaming X Trio,core/ui/art/desk/tri-fan.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 3090 Ti Gaming X Trio,core/ui/art/desk/tri-claw.svg,family,,0,0,0
 MSI,gpu,GeForce RTX 3090 Ti Suprim X,core/ui/art/desk/tri-metal.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 4060 Gaming X,core/ui/art/desk/dual-fan.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 4060 Gaming X NV Edition,core/ui/art/desk/dual-fan.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 4060 Ti 16GB Gaming X,core/ui/art/desk/dual-fan.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 4060 Gaming X,core/ui/art/desk/dual-edge.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 4060 Gaming X NV Edition,core/ui/art/desk/dual-edge-green.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 4060 Ti 16GB Gaming X,core/ui/art/desk/dual-edge.svg,family,,0,0,0
 MSI,gpu,GeForce RTX 4060 Ti 16GB Gaming X Slim White,core/ui/art/desk/tri-silver.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 4060 Ti Gaming X,core/ui/art/desk/dual-fan.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 4060 Ti Gaming X,core/ui/art/desk/dual-edge.svg,family,,0,0,0
 MSI,gpu,GeForce RTX 4070 Gaming X Slim,core/ui/art/desk/tri-slim.svg,family,,0,0,0
 MSI,gpu,GeForce RTX 4070 Gaming X Slim White,core/ui/art/desk/tri-silver.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 4070 Gaming X Trio,core/ui/art/desk/tri-fan.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 4070 Gaming X Trio,core/ui/art/desk/tri-edge.svg,family,,0,0,0
 MSI,gpu,GeForce RTX 4070 SUPER Gaming X Slim,core/ui/art/desk/tri-slim.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 4070 SUPER Gaming X Slim MLG,core/ui/art/desk/tri-slim.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 4070 SUPER Gaming X Slim MLG,core/ui/art/desk/tri-slim-red.svg,family,,0,0,0
 MSI,gpu,GeForce RTX 4070 SUPER Gaming X Slim White,core/ui/art/desk/tri-silver.svg,family,,0,0,0
 MSI,gpu,GeForce RTX 4070 Ti Gaming X Slim White,core/ui/art/desk/tri-silver.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 4070 Ti Gaming X Trio,core/ui/art/desk/tri-fan.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 4070 Ti Gaming X Trio White,core/ui/art/desk/tri-silver.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 4070 Ti Gaming X Trio,core/ui/art/desk/tri-edge.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 4070 Ti Gaming X Trio White,core/ui/art/desk/tri-edge-white.svg,family,,0,0,0
 MSI,gpu,GeForce RTX 4070 Ti SUPER Gaming Slim,core/ui/art/desk/tri-slim.svg,family,,0,0,0
 MSI,gpu,GeForce RTX 4070 Ti SUPER Gaming White X Slim,core/ui/art/desk/tri-silver.svg,family,,0,0,0
 MSI,gpu,GeForce RTX 4070 Ti SUPER Gaming X Slim,core/ui/art/desk/tri-slim.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 4070 Ti SUPER Gaming X Trio White,core/ui/art/desk/tri-silver.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 4070 Ti Suprim X Trio,core/ui/art/desk/tri-metal.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 4070 Ti SUPER Gaming X Trio White,core/ui/art/desk/tri-edge-white.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 4070 Ti Suprim X Trio,core/ui/art/desk/tri-facet.svg,family,,0,0,0
 MSI,gpu,GeForce RTX 4080 Gaming X Slim White,core/ui/art/desk/tri-silver.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 4080 Gaming X Trio,core/ui/art/desk/tri-fan.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 4080 Gaming X Trio White,core/ui/art/desk/tri-silver.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 4080 Gaming X Trio,core/ui/art/desk/tri-edge.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 4080 Gaming X Trio White,core/ui/art/desk/tri-edge-white.svg,family,,0,0,0
 MSI,gpu,GeForce RTX 4080 SUPER Gaming X Slim,core/ui/art/desk/tri-slim.svg,family,,0,0,0
 MSI,gpu,GeForce RTX 4080 SUPER Gaming X Slim White,core/ui/art/desk/tri-silver.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 4080 SUPER Gaming X Trio,core/ui/art/desk/tri-fan.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 4080 SUPER Suprim X,core/ui/art/desk/tri-metal.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 4080 Suprim X,core/ui/art/desk/tri-metal.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 4080 SUPER Gaming X Trio,core/ui/art/desk/tri-edge.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 4080 SUPER Suprim X,core/ui/art/desk/tri-facet.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 4080 Suprim X,core/ui/art/desk/tri-facet.svg,family,,0,0,0
 MSI,gpu,GeForce RTX 4090 Gaming X Slim,core/ui/art/desk/tri-slim.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 4090 Gaming X Trio,core/ui/art/desk/tri-fan.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 4090 Gaming X Trio,core/ui/art/desk/tri-edge.svg,family,,0,0,0
 MSI,gpu,GeForce RTX 4090 Suprim Liquid X,core/ui/art/desk/hybrid-short.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 4090 Suprim X,core/ui/art/desk/tri-metal.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 4090 Suprim X Classic,core/ui/art/desk/tri-metal.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 5060 8G Gaming Trio OC,core/ui/art/desk/tri-fan.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 5060 Ti 16G Gaming Trio OC,core/ui/art/desk/tri-fan.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 5060 Ti Gaming OC,core/ui/art/desk/dual-fan.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 5070 Gaming Trio,core/ui/art/desk/tri-fan.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 5070 Ti Gaming Trio OC Plus,core/ui/art/desk/tri-fan.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 4090 Suprim X,core/ui/art/desk/tri-facet.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 4090 Suprim X Classic,core/ui/art/desk/tri-facet.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 5060 8G Gaming Trio OC,core/ui/art/desk/tri-storm.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 5060 Ti 16G Gaming Trio OC,core/ui/art/desk/tri-storm.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 5060 Ti Gaming OC,core/ui/art/desk/dual-storm.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 5070 Gaming Trio,core/ui/art/desk/tri-storm.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 5070 Ti Gaming Trio OC Plus,core/ui/art/desk/tri-storm.svg,family,,0,0,0
 MSI,gpu,GeForce RTX 5070 Ti VANGUARD SOC,core/ui/art/desk/tri-shell.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 5080 Gaming Trio OC,core/ui/art/desk/tri-fan.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 5080 Gaming Trio OC,core/ui/art/desk/tri-storm.svg,family,,0,0,0
 MSI,gpu,GeForce RTX 5080 SUPRIM LIQUID SOC,core/ui/art/desk/hybrid-long.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 5080 SUPRIM SOC,core/ui/art/desk/tri-metal.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 5080 SUPRIM SOC,core/ui/art/desk/tri-hex.svg,family,,0,0,0
 MSI,gpu,GeForce RTX 5080 VANGUARD OC SOC,core/ui/art/desk/tri-shell.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 5090 Gaming Trio OC,core/ui/art/desk/tri-fan.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 5090 Gaming Trio OC,core/ui/art/desk/tri-storm.svg,family,,0,0,0
 MSI,gpu,GeForce RTX 5090 SUPRIM LIQUID SOC,core/ui/art/desk/hybrid-long.svg,family,,0,0,0
-MSI,gpu,GeForce RTX 5090 SUPRIM SOC,core/ui/art/desk/tri-metal.svg,family,,0,0,0
+MSI,gpu,GeForce RTX 5090 SUPRIM SOC,core/ui/art/desk/tri-hex.svg,family,,0,0,0
 MSI,gpu,GeForce RTX 5090 VANGUARD SOC,core/ui/art/desk/tri-shell.svg,family,,0,0,0
-MSI,gpu,Radeon RX 5600 XT Gaming X,core/ui/art/desk/dual-fan.svg,family,,0,0,0
-MSI,gpu,Radeon RX 6600 XT Gaming X,core/ui/art/desk/dual-fan.svg,family,,0,0,0
-MSI,gpu,Radeon RX 6650 XT Gaming X,core/ui/art/desk/dual-fan.svg,family,,0,0,0
-MSI,gpu,Radeon RX 6700 XT Gaming X,core/ui/art/desk/dual-fan.svg,family,,0,0,0
-MSI,gpu,Radeon RX 6750 XT Gaming X Trio,core/ui/art/desk/tri-fan.svg,family,,0,0,0
-MSI,gpu,Radeon RX 6800 Gaming X Trio,core/ui/art/desk/tri-fan.svg,family,,0,0,0
-MSI,gpu,Radeon RX 6800 Gaming Z Trio v1,core/ui/art/desk/tri-fan.svg,family,,0,0,0
-MSI,gpu,Radeon RX 6800 XT Gaming X Trio,core/ui/art/desk/tri-fan.svg,family,,0,0,0
-MSI,gpu,Radeon RX 6800 XT Gaming Z Trio,core/ui/art/desk/tri-fan.svg,family,,0,0,0
-MSI,gpu,Radeon RX 6900 XT Gaming X Trio,core/ui/art/desk/tri-fan.svg,family,,0,0,0
-MSI,gpu,Radeon RX 6900 XT Gaming Z Trio,core/ui/art/desk/tri-fan.svg,family,,0,0,0
-MSI,gpu,Radeon RX 6950 XT Gaming X Trio,core/ui/art/desk/tri-fan.svg,family,,0,0,0
-MSI,gpu,Radeon RX 7900 XT Gaming Trio Classic,core/ui/art/desk/tri-fan.svg,family,,0,0,0
-MSI,gpu,Radeon RX 7900 XTX Gaming X Trio,core/ui/art/desk/tri-fan.svg,family,,0,0,0
-MSI,keyboard,Vigor GK30,core/ui/art/keys/full-wide.svg,family,Full,0,0,0
-MSI,motherboard,B840M GAMING WIFI6E (MS-7E76),core/ui/art/desk/board-compact.svg,family,,0,0,0
+MSI,gpu,Radeon RX 5600 XT Gaming X,core/ui/art/desk/dual-arc.svg,family,,0,0,0
+MSI,gpu,Radeon RX 6600 XT Gaming X,core/ui/art/desk/dual-claw.svg,family,,0,0,0
+MSI,gpu,Radeon RX 6650 XT Gaming X,core/ui/art/desk/dual-claw.svg,family,,0,0,0
+MSI,gpu,Radeon RX 6700 XT Gaming X,core/ui/art/desk/dual-claw.svg,family,,0,0,0
+MSI,gpu,Radeon RX 6750 XT Gaming X Trio,core/ui/art/desk/tri-claw.svg,family,,0,0,0
+MSI,gpu,Radeon RX 6800 Gaming X Trio,core/ui/art/desk/tri-claw.svg,family,,0,0,0
+MSI,gpu,Radeon RX 6800 Gaming Z Trio v1,core/ui/art/desk/tri-claw.svg,family,,0,0,0
+MSI,gpu,Radeon RX 6800 XT Gaming X Trio,core/ui/art/desk/tri-claw.svg,family,,0,0,0
+MSI,gpu,Radeon RX 6800 XT Gaming Z Trio,core/ui/art/desk/tri-claw.svg,family,,0,0,0
+MSI,gpu,Radeon RX 6900 XT Gaming X Trio,core/ui/art/desk/tri-claw.svg,family,,0,0,0
+MSI,gpu,Radeon RX 6900 XT Gaming Z Trio,core/ui/art/desk/tri-claw.svg,family,,0,0,0
+MSI,gpu,Radeon RX 6950 XT Gaming X Trio,core/ui/art/desk/tri-claw.svg,family,,0,0,0
+MSI,gpu,Radeon RX 7900 XT Gaming Trio Classic,core/ui/art/desk/tri-claw.svg,family,,0,0,0
+MSI,gpu,Radeon RX 7900 XTX Gaming X Trio,core/ui/art/desk/tri-claw.svg,family,,0,0,0
+MSI,keyboard,Vigor GK30,core/ui/art/keys/full-chin.svg,family,Full,0,0,0
+MSI,motherboard,B840M GAMING WIFI6E (MS-7E76),core/ui/art/desk/board-compact-white-pair.svg,family,,0,0,0
 MSI,motherboard,B850 GAMING PLUS WIFI (MS-7E56),core/ui/art/desk/board-full.svg,family,,0,0,0
 MSI,motherboard,B850 GAMING PLUS WIFI PZ (MS-7E75),core/ui/art/desk/board-full-rear.svg,family,,0,0,0
-MSI,motherboard,B850 GAMING PLUS WIFI6E (MS-7E80),core/ui/art/desk/board-full.svg,family,,0,0,0
-MSI,motherboard,B850M GAMING PLUS WIFI (MS-7E66),core/ui/art/desk/board-compact.svg,family,,0,0,0
-MSI,motherboard,B850M GAMING PLUS WIFI6E (MS-7E81),core/ui/art/desk/board-compact.svg,family,,0,0,0
-MSI,motherboard,B850M GAMING WIFI (MS-7E82),core/ui/art/desk/board-compact.svg,family,,0,0,0
+MSI,motherboard,B850 GAMING PLUS WIFI6E (MS-7E80),core/ui/art/desk/board-full-white.svg,family,,0,0,0
+MSI,motherboard,B850M GAMING PLUS WIFI (MS-7E66),core/ui/art/desk/board-compact-white.svg,family,,0,0,0
+MSI,motherboard,B850M GAMING PLUS WIFI6E (MS-7E81),core/ui/art/desk/board-compact-white.svg,family,,0,0,0
+MSI,motherboard,B850M GAMING WIFI (MS-7E82),core/ui/art/desk/board-compact-stripe.svg,family,,0,0,0
 MSI,motherboard,B850MPOWER (MS-7E83),core/ui/art/desk/board-compact-pair.svg,family,,0,0,0
-MSI,motherboard,MAG B850 TOMAHAWK MAX WIFI (MS-7E62),core/ui/art/desk/board-full.svg,family,,0,0,0
-MSI,motherboard,MAG B850 TOMAHAWK WIFI (MS-7E53),core/ui/art/desk/board-full.svg,family,,0,0,0
+MSI,motherboard,MAG B850 TOMAHAWK MAX WIFI (MS-7E62),core/ui/art/desk/board-tomahawk.svg,family,,0,0,0
+MSI,motherboard,MAG B850 TOMAHAWK WIFI (MS-7E53),core/ui/art/desk/board-tomahawk.svg,family,,0,0,0
 MSI,motherboard,MAG B850M MORTAR WIFI (MS-7E61),core/ui/art/desk/board-compact.svg,family,,0,0,0
-MSI,motherboard,MAG X870 TOMAHAWK WIFI (MS-7E51),core/ui/art/desk/board-full.svg,family,,0,0,0
+MSI,motherboard,MAG X870 TOMAHAWK WIFI (MS-7E51),core/ui/art/desk/board-tomahawk.svg,family,,0,0,0
 MSI,motherboard,MAG X870E GAMING MAX WIFI (MS-7E86),core/ui/art/desk/board-full.svg,family,,0,0,0
-MSI,motherboard,MAG X870E TOMAHAWK MAX WIFI PZ (MS-7E84),core/ui/art/desk/board-full-rear.svg,family,,0,0,0
-MSI,motherboard,MAG X870E TOMAHAWK WIFI (MS-7E59),core/ui/art/desk/board-full.svg,family,,0,0,0
+MSI,motherboard,MAG X870E TOMAHAWK MAX WIFI PZ (MS-7E84),core/ui/art/desk/board-armor-rear.svg,family,,0,0,0
+MSI,motherboard,MAG X870E TOMAHAWK WIFI (MS-7E59),core/ui/art/desk/board-tomahawk.svg,family,,0,0,0
 MSI,motherboard,MAG Z890 TOMAHAWK WIFI (MS-7E32),core/ui/art/desk/board-long.svg,family,,0,0,0
 MSI,motherboard,MEG Z890 UNIFY-X (MS-7E20),core/ui/art/desk/board-long-pair.svg,family,,0,0,0
 MSI,motherboard,MPG B850 EDGE TI WIFI (MS-7E62),core/ui/art/desk/board-silver.svg,family,,0,0,0
 MSI,motherboard,MPG B850I EDGE TI WIFI (MS-7E79),core/ui/art/desk/board-small.svg,family,,0,0,0
-MSI,motherboard,MPG X870E CARBON WIFI (MS-7E49),core/ui/art/desk/board-full.svg,family,,0,0,0
+MSI,motherboard,MPG X870E CARBON WIFI (MS-7E49),core/ui/art/desk/board-carbon.svg,family,,0,0,0
 MSI,motherboard,MPG X870E EDGE TI WIFI (MS-7E59),core/ui/art/desk/board-silver.svg,family,,0,0,0
 MSI,motherboard,MPG X870I EDGE TI EVO WIFI (MS-7E50),core/ui/art/desk/board-small.svg,family,,0,0,0
-MSI,motherboard,PRO B850-P WIFI (MS-7E56),core/ui/art/desk/board-full.svg,family,,0,0,0
-MSI,motherboard,PRO B850-S WIFI6E (MS-7E80),core/ui/art/desk/board-full.svg,family,,0,0,0
-MSI,motherboard,PRO B850M-A WIFI (MS-7E66),core/ui/art/desk/board-compact.svg,family,,0,0,0
+MSI,motherboard,PRO B850-P WIFI (MS-7E56),core/ui/art/desk/board-pro.svg,family,,0,0,0
+MSI,motherboard,PRO B850-S WIFI6E (MS-7E80),core/ui/art/desk/board-bare.svg,family,,0,0,0
+MSI,motherboard,PRO B850M-A WIFI (MS-7E66),core/ui/art/desk/board-compact-pro.svg,family,,0,0,0
 MSI,motherboard,PRO B850M-A WIFI PZ (MS-7E78),core/ui/art/desk/board-compact-rear.svg,family,,0,0,0
-MSI,motherboard,PRO B850M-P WIFI (MS-7E71),core/ui/art/desk/board-compact.svg,family,,0,0,0
-MSI,motherboard,PRO B850M-VC WIFI6E (MS-7E71),core/ui/art/desk/board-compact.svg,family,,0,0,0
-MSI,motherboard,PRO X870-P WIFI (MS-7E47),core/ui/art/desk/board-full.svg,family,,0,0,0
-MSI,motherboard,PRO X870E-P WIFI (MS-7E70),core/ui/art/desk/board-full.svg,family,,0,0,0
-MSI,motherboard,PRO X870E-S EVO WIFI (MS-7E86),core/ui/art/desk/board-full.svg,family,,0,0,0
-MSI,motherboard,PRO Z890-P WIFI (MS-7E34),core/ui/art/desk/board-long.svg,family,,0,0,0
+MSI,motherboard,PRO B850M-P WIFI (MS-7E71),core/ui/art/desk/board-compact-mini.svg,family,,0,0,0
+MSI,motherboard,PRO B850M-VC WIFI6E (MS-7E71),core/ui/art/desk/board-compact-bare.svg,family,,0,0,0
+MSI,motherboard,PRO X870-P WIFI (MS-7E47),core/ui/art/desk/board-pro.svg,family,,0,0,0
+MSI,motherboard,PRO X870E-P WIFI (MS-7E70),core/ui/art/desk/board-pro.svg,family,,0,0,0
+MSI,motherboard,PRO X870E-S EVO WIFI (MS-7E86),core/ui/art/desk/board-pro.svg,family,,0,0,0
+MSI,motherboard,PRO Z890-P WIFI (MS-7E34),core/ui/art/desk/board-long-pro.svg,family,,0,0,0
 MSI,motherboard,X870 GAMING PLUS WIFI (MS-7E47),core/ui/art/desk/board-full.svg,family,,0,0,0
 MSI,motherboard,X870E GAMING PLUS WIFI (MS-7E70),core/ui/art/desk/board-full.svg,family,,0,0,0
-MSI,motherboard,Z890 GAMING PLUS WIFI (MS-7E34),core/ui/art/desk/board-long.svg,family,,0,0,0
+MSI,motherboard,Z890 GAMING PLUS WIFI (MS-7E34),core/ui/art/desk/board-long-stripe.svg,family,,0,0,0
 MSI,strip,Gaming Monitor,core/ui/art/desk/monitor.svg,family,,0,0,0
 Network lighting,strip,E1.31 (sACN),core/ui/art/desk/strips.svg,family,,0,0,0
 Network lighting,strip,Govee LAN,core/ui/art/desk/strips.svg,family,,0,0,0
 Network lighting,strip,"Nanoleaf Light Panels, Canvas, Shapes, Elements, Lines",core/ui/art/desk/panels.svg,family,,0,0,0
 Network lighting,strip,Philips Hue Entertainment,core/ui/art/desk/lamps.svg,family,,0,0,0
 Network lighting,strip,WLED,core/ui/art/desk/strips.svg,family,,0,0,0
-Nubi and AJAZZ,keyboard,AJAZZ AK820,core/ui/art/keys/knob75-wide-knob.svg,family,Knob75,0,0,0
-Nubi and AJAZZ,keyboard,AJAZZ AK820 Pro,core/ui/art/keys/screen75-wide-display75.svg,family,Screen75,0,0,0
-Nubi and AJAZZ,keyboard,Nubi NK68 CNC,core/ui/art/keys/compact-low-sides.svg,family,Compact,0,0,0
-Nubi and AJAZZ,keyboard,Nubi NK68 HE,core/ui/art/keys/compact-low-sides.svg,family,Compact,0,0,0
-Nubi and AJAZZ,keyboard,Nubi NK68 HE ISO,core/ui/art/keys/compact-low-sides.svg,family,Compact,0,0,0
-Nubi and AJAZZ,keyboard,Nubi NK68 Pro,core/ui/art/keys/compact-low-sides.svg,family,Compact,0,0,0
-Nubi and AJAZZ,keyboard,Nubi NK68 Pro (2.4 GHz),core/ui/art/keys/compact-low-sides.svg,family,Compact,0,0,0
-Nubi and AJAZZ,keyboard,Nubi NK68 Pro ISO,core/ui/art/keys/compact-low-sides.svg,family,Compact,0,0,0
-Nubi and AJAZZ,keyboard,Nubi NK68 Pro ISO (2.4 GHz),core/ui/art/keys/compact-low-sides.svg,family,Compact,0,0,0
-Nubi and AJAZZ,keyboard,Nubi NK84,core/ui/art/keys/knob75-low-knob.svg,family,Knob75,0,0,0
-Nubi and AJAZZ,keyboard,Nubi NK84 HE,core/ui/art/keys/knob75-low-knob.svg,family,Knob75,0,0,0
-Nubi and AJAZZ,keyboard,Nubi NK84 HE ISO,core/ui/art/keys/knob75-low-knob.svg,family,Knob75,0,0,0
-Nubi and AJAZZ,keyboard,Nubi NK84 ISO,core/ui/art/keys/knob75-low-knob.svg,family,Knob75,0,0,0
-Nubi and AJAZZ,keyboard,Nubi NK87,core/ui/art/keys/tenkeyless-wide-screw.svg,family,Tenkeyless,0,0,0
-Nubi and AJAZZ,keyboard,Nubi NK87 HE,core/ui/art/keys/tenkeyless-wide-screw.svg,family,Tenkeyless,0,0,0
-"QMK, VIA, Vial and other keyboards",keyboard,AULA F99 Pro,core/ui/art/keys/knob96-wide-knob.svg,family,Knob96,0,0,0
-"QMK, VIA, Vial and other keyboards",keyboard,AULA HERO 68 XS,core/ui/art/keys/compact-low-sides.svg,family,Compact,0,0,0
-"QMK, VIA, Vial and other keyboards",keyboard,AULA MINI60HE MAX,core/ui/art/keys/mini-flat-strap.svg,family,Mini,0,0,0
-"QMK, VIA, Vial and other keyboards",keyboard,Anvil Native,core/ui/art/keys/full-wide.svg,family,Full,0,0,0
-"QMK, VIA, Vial and other keyboards",keyboard,Attack Shark K85,core/ui/art/keys/knob75-low-knob.svg,family,Knob75,0,0,0
-"QMK, VIA, Vial and other keyboards",keyboard,Attack Shark R82 HE,core/ui/art/keys/knob75-low-knob.svg,family,Knob75,0,0,0
-"QMK, VIA, Vial and other keyboards",keyboard,Attack Shark X68 HE,core/ui/art/keys/compact-low-sides.svg,family,Compact,0,0,0
+Nubi and AJAZZ,keyboard,AJAZZ AK820,core/ui/art/keys/knob75-wide.svg,family,Knob75,0,0,0
+Nubi and AJAZZ,keyboard,AJAZZ AK820 Pro,core/ui/art/keys/spaced75-screen.svg,family,Spaced75,0,0,0
+Nubi and AJAZZ,keyboard,Nubi NK68 CNC,core/ui/art/keys/compact-wide.svg,family,Compact,0,0,0
+Nubi and AJAZZ,keyboard,Nubi NK68 HE,core/ui/art/keys/compact-wide.svg,family,Compact,0,0,0
+Nubi and AJAZZ,keyboard,Nubi NK68 HE ISO,core/ui/art/keys/compact-wide.svg,family,Compact,0,0,0
+Nubi and AJAZZ,keyboard,Nubi NK68 Pro,core/ui/art/keys/compact-wide.svg,family,Compact,0,0,0
+Nubi and AJAZZ,keyboard,Nubi NK68 Pro (2.4 GHz),core/ui/art/keys/compact-wide.svg,family,Compact,0,0,0
+Nubi and AJAZZ,keyboard,Nubi NK68 Pro ISO,core/ui/art/keys/compact-wide.svg,family,Compact,0,0,0
+Nubi and AJAZZ,keyboard,Nubi NK68 Pro ISO (2.4 GHz),core/ui/art/keys/compact-wide.svg,family,Compact,0,0,0
+Nubi and AJAZZ,keyboard,Nubi NK84,core/ui/art/keys/compact75-frame.svg,family,Compact75,0,0,0
+Nubi and AJAZZ,keyboard,Nubi NK84 HE,core/ui/art/keys/compact75-frame.svg,family,Compact75,0,0,0
+Nubi and AJAZZ,keyboard,Nubi NK84 HE ISO,core/ui/art/keys/compact75-frame.svg,family,Compact75,0,0,0
+Nubi and AJAZZ,keyboard,Nubi NK84 ISO,core/ui/art/keys/compact75-frame.svg,family,Compact75,0,0,0
+Nubi and AJAZZ,keyboard,Nubi NK87,core/ui/art/keys/tenkeyless-wide.svg,family,Tenkeyless,0,0,0
+Nubi and AJAZZ,keyboard,Nubi NK87 HE,core/ui/art/keys/tenkeyless-wide.svg,family,Tenkeyless,0,0,0
+"QMK, VIA, Vial and other keyboards",keyboard,AULA F99 Pro,core/ui/art/keys/knob96-wide.svg,family,Knob96,0,0,0
+"QMK, VIA, Vial and other keyboards",keyboard,AULA HERO 68 XS,core/ui/art/keys/compact-low.svg,family,Compact,0,0,0
+"QMK, VIA, Vial and other keyboards",keyboard,AULA MINI60HE MAX,core/ui/art/keys/mini-loop.svg,family,Mini,0,0,0
+"QMK, VIA, Vial and other keyboards",keyboard,Anvil Native,core/ui/art/keys/full-frame.svg,family,Full,0,0,0
+"QMK, VIA, Vial and other keyboards",keyboard,Attack Shark K85,core/ui/art/keys/knob75-low.svg,family,Knob75,0,0,0
+"QMK, VIA, Vial and other keyboards",keyboard,Attack Shark R82 HE,core/ui/art/keys/compact75-loop.svg,family,Compact75,0,0,0
+"QMK, VIA, Vial and other keyboards",keyboard,Attack Shark X68 HE,core/ui/art/keys/compact-loop.svg,family,Compact,0,0,0
 "QMK, VIA, Vial and other keyboards",keyboard,Glorious GMMK 2 65%,integrations/via/art/gmmk-65.svg,model,Compact,0,0,0
 "QMK, VIA, Vial and other keyboards",keyboard,Glorious GMMK 2 96%,integrations/via/art/gmmk-96.svg,model,Dense,0,0,0
-"QMK, VIA, Vial and other keyboards",keyboard,Glorious GMMK 3,core/ui/art/keys/full-inline-knob-flat.svg,family,Full,0,0,0
-"QMK, VIA, Vial and other keyboards",keyboard,Glorious GMMK 3 HE,core/ui/art/keys/full-inline-knob-flat.svg,family,Full,0,0,0
-"QMK, VIA, Vial and other keyboards",keyboard,Glorious GMMK 3 Pro,core/ui/art/keys/knob75-wide-knob.svg,family,Knob75,0,0,0
-"QMK, VIA, Vial and other keyboards",keyboard,Glorious GMMK 3 Pro HE,core/ui/art/keys/knob75-wide-knob.svg,family,Knob75,0,0,0
-"QMK, VIA, Vial and other keyboards",keyboard,Glorious GMMK 3 Pro HE Wireless,core/ui/art/keys/knob75-wide-knob.svg,family,Knob75,0,0,0
-"QMK, VIA, Vial and other keyboards",keyboard,Glorious GMMK 3 Pro Wireless,core/ui/art/keys/knob75-wide-knob.svg,family,Knob75,0,0,0
+"QMK, VIA, Vial and other keyboards",keyboard,Glorious GMMK 3,core/ui/art/keys/full-knob.svg,family,Full,0,0,0
+"QMK, VIA, Vial and other keyboards",keyboard,Glorious GMMK 3 HE,core/ui/art/keys/full-knob.svg,family,Full,0,0,0
+"QMK, VIA, Vial and other keyboards",keyboard,Glorious GMMK 3 Pro,core/ui/art/keys/knob75-wide.svg,family,Knob75,0,0,0
+"QMK, VIA, Vial and other keyboards",keyboard,Glorious GMMK 3 Pro HE,core/ui/art/keys/knob75-wide.svg,family,Knob75,0,0,0
+"QMK, VIA, Vial and other keyboards",keyboard,Glorious GMMK 3 Pro HE Wireless,core/ui/art/keys/knob75-wide.svg,family,Knob75,0,0,0
+"QMK, VIA, Vial and other keyboards",keyboard,Glorious GMMK 3 Pro Wireless,core/ui/art/keys/knob75-wide.svg,family,Knob75,0,0,0
 "QMK, VIA, Vial and other keyboards",keyboard,Glorious GMMK Numpad,core/ui/art/keys/num-side.svg,family,Standard,0,0,0
 "QMK, VIA, Vial and other keyboards",keyboard,Glorious GMMK Pro,integrations/via/art/gmmk-pro.svg,model,Knob75,0,0,0
 "QMK, VIA, Vial and other keyboards",keyboard,Keychron K10 HE,integrations/via/art/k10.svg,model,Full,0,0,0
@@ -953,79 +953,79 @@ Nubi and AJAZZ,keyboard,Nubi NK87 HE,core/ui/art/keys/tenkeyless-wide-screw.svg,
 "QMK, VIA, Vial and other keyboards",keyboard,Keychron Q5 HE,integrations/via/art/q5.svg,model,Knob96,0,0,0
 "QMK, VIA, Vial and other keyboards",keyboard,Keychron Q6 HE,integrations/via/art/q6.svg,model,DialFull,0,0,0
 "QMK, VIA, Vial and other keyboards",keyboard,Keychron Q6 HE 8K,integrations/via/art/q6.svg,model,DialFull,0,0,0
-"QMK, VIA, Vial and other keyboards",keyboard,Kochi Hummingbird 68,core/ui/art/keys/compact-low-sides.svg,family,Compact,0,0,0
-"QMK, VIA, Vial and other keyboards",keyboard,MADLIONS MAD68 HE,core/ui/art/keys/compact-low-sides.svg,family,Compact,0,0,0
-"QMK, VIA, Vial and other keyboards",keyboard,MCHOSE Ace 68 Air II,core/ui/art/keys/compact-low-sides.svg,family,Compact,0,0,0
-"QMK, VIA, Vial and other keyboards",keyboard,MCHOSE Ace 68 Air III,core/ui/art/keys/compact-low-sides.svg,family,Compact,0,0,0
-"QMK, VIA, Vial and other keyboards",keyboard,MCHOSE Ace 68 V2 III,core/ui/art/keys/compact-low-sides.svg,family,Compact,0,0,0
-"QMK, VIA, Vial and other keyboards",keyboard,MCHOSE Mix 87 III,core/ui/art/keys/tenkeyless-rail.svg,family,Tenkeyless,0,0,0
-"QMK, VIA, Vial and other keyboards",keyboard,Redragon K721WRB,core/ui/art/keys/knob75-low-knob.svg,family,Knob75,0,0,0
-"QMK, VIA, Vial and other keyboards",keyboard,VIA,core/ui/art/keys/full-wide.svg,family,Full,0,0,0
-"QMK, VIA, Vial and other keyboards",keyboard,Vial,core/ui/art/keys/full-wide.svg,family,Full,0,0,0
-"QMK, VIA, Vial and other keyboards",keyboard,Wraith W75 V1,core/ui/art/keys/knob75-low-knob.svg,family,Knob75,0,0,0
-ROCCAT and Turtle Beach,headset,ROCCAT Elo 7.1 Air,core/ui/art/audio/dual-wire.svg,family,,0,0,4
-ROCCAT and Turtle Beach,headset,ROCCAT Elo 7.1 USB,core/ui/art/audio/dual-wire.svg,family,,0,0,4
-ROCCAT and Turtle Beach,headset,ROCCAT Khan AIMO,core/ui/art/audio/gimbal-disc.svg,family,,0,0,4
-ROCCAT and Turtle Beach,headset,ROCCAT Syn Max Air,core/ui/art/audio/wing-square.svg,family,,0,0,4
-ROCCAT and Turtle Beach,headset,ROCCAT Syn Pro Air,core/ui/art/audio/wing-square.svg,family,,0,0,4
-ROCCAT and Turtle Beach,headset,Turtle Beach Stealth 600 Gen 3,core/ui/art/audio/swing-boom.svg,family,,0,0,4
-ROCCAT and Turtle Beach,keyboard,ROCCAT Horde,core/ui/art/keys/full-bank-media-pro.svg,family,Full,0,0,0
-ROCCAT and Turtle Beach,keyboard,ROCCAT Horde AIMO,core/ui/art/keys/full-bank-media-pro.svg,family,Full,0,0,0
-ROCCAT and Turtle Beach,keyboard,ROCCAT Magma,core/ui/art/keys/full-chin.svg,family,Full,0,0,0
-ROCCAT and Turtle Beach,keyboard,ROCCAT Magma Mini,core/ui/art/keys/mini-wide.svg,family,Mini,0,0,0
-ROCCAT and Turtle Beach,keyboard,ROCCAT Pyro,core/ui/art/keys/full-inline-knob-flat.svg,family,Full,0,0,0
-ROCCAT and Turtle Beach,keyboard,ROCCAT Ryos MK,core/ui/art/keys/full-bank-media-pro.svg,family,Full,0,0,0
-ROCCAT and Turtle Beach,keyboard,ROCCAT Ryos MK FX,core/ui/art/keys/full-bank-media-pro.svg,family,Full,0,0,0
-ROCCAT and Turtle Beach,keyboard,ROCCAT Ryos MK Glow,core/ui/art/keys/full-bank-media-pro.svg,family,Full,0,0,0
-ROCCAT and Turtle Beach,keyboard,ROCCAT Ryos MK Pro,core/ui/art/keys/full-bank-media-pro.svg,family,Full,0,0,0
-ROCCAT and Turtle Beach,keyboard,ROCCAT Ryos TKL,core/ui/art/keys/tenkeyless-rail.svg,family,Tenkeyless,0,0,0
-ROCCAT and Turtle Beach,keyboard,ROCCAT Ryos TKL Pro,core/ui/art/keys/tenkeyless-rail.svg,family,Tenkeyless,0,0,0
-ROCCAT and Turtle Beach,keyboard,ROCCAT Vulcan 100 AIMO,core/ui/art/keys/full-inline-knob-flat.svg,family,Full,0,0,0
-ROCCAT and Turtle Beach,keyboard,ROCCAT Vulcan 120 AIMO,core/ui/art/keys/full-inline-knob-flat.svg,family,Full,0,0,0
-ROCCAT and Turtle Beach,keyboard,ROCCAT Vulcan 80,core/ui/art/keys/full-inline-knob-flat.svg,family,Full,0,0,0
-ROCCAT and Turtle Beach,keyboard,ROCCAT Vulcan II,core/ui/art/keys/full-inline-knob-flat.svg,family,Full,0,0,0
-ROCCAT and Turtle Beach,keyboard,ROCCAT Vulcan II Max,core/ui/art/keys/full-inline-knob-flat.svg,family,Full,0,0,0
-ROCCAT and Turtle Beach,keyboard,ROCCAT Vulcan II Mini,core/ui/art/keys/compact-low-sides.svg,family,Compact,0,0,0
-ROCCAT and Turtle Beach,keyboard,ROCCAT Vulcan II Mini Air,core/ui/art/keys/compact-low-sides.svg,family,Compact,0,0,0
-ROCCAT and Turtle Beach,keyboard,ROCCAT Vulcan Pro,core/ui/art/keys/full-inline-knob-flat.svg,family,Full,0,0,0
-ROCCAT and Turtle Beach,keyboard,ROCCAT Vulcan TKL,core/ui/art/keys/mediatkl-inline-knob-flat.svg,family,MediaTkl,0,0,0
-ROCCAT and Turtle Beach,keyboard,ROCCAT Vulcan TKL Pro,core/ui/art/keys/mediatkl-inline-knob-flat.svg,family,MediaTkl,0,0,0
-ROCCAT and Turtle Beach,keyboard,Turtle Beach Command Series KP7,core/ui/art/keys/hand.svg,family,Standard,0,0,0
-ROCCAT and Turtle Beach,keyboard,Turtle Beach Vulcan II,core/ui/art/keys/full-inline-knob-flat.svg,family,Full,0,0,0
-ROCCAT and Turtle Beach,keyboard,Turtle Beach Vulcan II TKL,core/ui/art/keys/mediatkl-inline-roll-flat.svg,family,MediaTkl,0,0,0
-ROCCAT and Turtle Beach,keyboard,Turtle Beach Vulcan II TKL Pro,core/ui/art/keys/mediatkl-inline-roll-flat.svg,family,MediaTkl,0,0,0
+"QMK, VIA, Vial and other keyboards",keyboard,Kochi Hummingbird 68,core/ui/art/keys/compact-low.svg,family,Compact,0,0,0
+"QMK, VIA, Vial and other keyboards",keyboard,MADLIONS MAD68 HE,core/ui/art/keys/compact-loop.svg,family,Compact,0,0,0
+"QMK, VIA, Vial and other keyboards",keyboard,MCHOSE Ace 68 Air II,core/ui/art/keys/compact-loop.svg,family,Compact,0,0,0
+"QMK, VIA, Vial and other keyboards",keyboard,MCHOSE Ace 68 Air III,core/ui/art/keys/compact-loop.svg,family,Compact,0,0,0
+"QMK, VIA, Vial and other keyboards",keyboard,MCHOSE Ace 68 V2 III,core/ui/art/keys/compact-loop.svg,family,Compact,0,0,0
+"QMK, VIA, Vial and other keyboards",keyboard,MCHOSE Mix 87 III,core/ui/art/keys/tenkeyless-slim-roll.svg,family,Tenkeyless,0,0,0
+"QMK, VIA, Vial and other keyboards",keyboard,Redragon K721WRB,core/ui/art/keys/knob75-wide.svg,family,Knob75,0,0,0
+"QMK, VIA, Vial and other keyboards",keyboard,VIA,core/ui/art/keys/full-frame.svg,family,Full,0,0,0
+"QMK, VIA, Vial and other keyboards",keyboard,Vial,core/ui/art/keys/full-frame.svg,family,Full,0,0,0
+"QMK, VIA, Vial and other keyboards",keyboard,Wraith W75 V1,core/ui/art/keys/knob75-low.svg,family,Knob75,0,0,0
+ROCCAT and Turtle Beach,headset,ROCCAT Elo 7.1 Air,core/ui/art/audio/twin-bow-oval.svg,family,,0,0,4
+ROCCAT and Turtle Beach,headset,ROCCAT Elo 7.1 USB,core/ui/art/audio/twin-bow-oval.svg,family,,0,0,4
+ROCCAT and Turtle Beach,headset,ROCCAT Khan AIMO,core/ui/art/audio/solid-arm.svg,family,,0,0,4
+ROCCAT and Turtle Beach,headset,ROCCAT Syn Max Air,core/ui/art/audio/honey-window.svg,family,,0,0,4
+ROCCAT and Turtle Beach,headset,ROCCAT Syn Pro Air,core/ui/art/audio/honey-window.svg,family,,0,0,4
+ROCCAT and Turtle Beach,headset,Turtle Beach Stealth 600 Gen 3,core/ui/art/audio/flip-oval.svg,family,,0,0,4
+ROCCAT and Turtle Beach,keyboard,ROCCAT Horde,core/ui/art/keys/full-bank-mixer.svg,family,Full,0,0,0
+ROCCAT and Turtle Beach,keyboard,ROCCAT Horde AIMO,core/ui/art/keys/full-bank-mixer.svg,family,Full,0,0,0
+ROCCAT and Turtle Beach,keyboard,ROCCAT Magma,core/ui/art/keys/full-band.svg,family,Full,0,0,0
+ROCCAT and Turtle Beach,keyboard,ROCCAT Magma Mini,core/ui/art/keys/mini-band.svg,family,Mini,0,0,0
+ROCCAT and Turtle Beach,keyboard,ROCCAT Pyro,core/ui/art/keys/full-knob-plate.svg,family,Full,0,0,0
+ROCCAT and Turtle Beach,keyboard,ROCCAT Ryos MK,core/ui/art/keys/full-wings-bank.svg,family,Full,0,0,0
+ROCCAT and Turtle Beach,keyboard,ROCCAT Ryos MK FX,core/ui/art/keys/full-wings-bank.svg,family,Full,0,0,0
+ROCCAT and Turtle Beach,keyboard,ROCCAT Ryos MK Glow,core/ui/art/keys/full-wings-bank.svg,family,Full,0,0,0
+ROCCAT and Turtle Beach,keyboard,ROCCAT Ryos MK Pro,core/ui/art/keys/full-wings-bank.svg,family,Full,0,0,0
+ROCCAT and Turtle Beach,keyboard,ROCCAT Ryos TKL,core/ui/art/keys/tenkeyless-wings-bank.svg,family,Tenkeyless,0,0,0
+ROCCAT and Turtle Beach,keyboard,ROCCAT Ryos TKL Pro,core/ui/art/keys/tenkeyless-wings-bank.svg,family,Tenkeyless,0,0,0
+ROCCAT and Turtle Beach,keyboard,ROCCAT Vulcan 100 AIMO,core/ui/art/keys/full-knob-plate.svg,family,Full,0,0,0
+ROCCAT and Turtle Beach,keyboard,ROCCAT Vulcan 120 AIMO,core/ui/art/keys/full-knob-plate.svg,family,Full,0,0,0
+ROCCAT and Turtle Beach,keyboard,ROCCAT Vulcan 80,core/ui/art/keys/full-plate-badge.svg,family,Full,0,0,0
+ROCCAT and Turtle Beach,keyboard,ROCCAT Vulcan II,core/ui/art/keys/full-knob-plate.svg,family,Full,0,0,0
+ROCCAT and Turtle Beach,keyboard,ROCCAT Vulcan II Max,core/ui/art/keys/full-knob-plate.svg,family,Full,0,0,0
+ROCCAT and Turtle Beach,keyboard,ROCCAT Vulcan II Mini,core/ui/art/keys/compact-low.svg,family,Compact,0,0,0
+ROCCAT and Turtle Beach,keyboard,ROCCAT Vulcan II Mini Air,core/ui/art/keys/compact-low.svg,family,Compact,0,0,0
+ROCCAT and Turtle Beach,keyboard,ROCCAT Vulcan Pro,core/ui/art/keys/full-knob-plate.svg,family,Full,0,0,0
+ROCCAT and Turtle Beach,keyboard,ROCCAT Vulcan TKL,core/ui/art/keys/mediatkl-knob-plate.svg,family,MediaTkl,0,0,0
+ROCCAT and Turtle Beach,keyboard,ROCCAT Vulcan TKL Pro,core/ui/art/keys/mediatkl-knob-plate.svg,family,MediaTkl,0,0,0
+ROCCAT and Turtle Beach,keyboard,Turtle Beach Command Series KP7,core/ui/art/keys/pad-command.svg,family,Standard,0,0,0
+ROCCAT and Turtle Beach,keyboard,Turtle Beach Vulcan II,core/ui/art/keys/full-knob-plate.svg,family,Full,0,0,0
+ROCCAT and Turtle Beach,keyboard,Turtle Beach Vulcan II TKL,core/ui/art/keys/mediatkl-knob-plate.svg,family,MediaTkl,0,0,0
+ROCCAT and Turtle Beach,keyboard,Turtle Beach Vulcan II TKL Pro,core/ui/art/keys/mediatkl-knob-plate.svg,family,MediaTkl,0,0,0
 ROCCAT and Turtle Beach,microphone,ROCCAT Torch,core/ui/art/audio/mixer-base.svg,family,,0,0,3
-ROCCAT and Turtle Beach,mouse,ROCCAT Burst Core,core/ui/art/mice/low-switch.svg,family,,8,2,0
-ROCCAT and Turtle Beach,mouse,ROCCAT Burst Pro,core/ui/art/mice/low-switch.svg,family,,8,2,0
-ROCCAT and Turtle Beach,mouse,ROCCAT Burst Pro Air,core/ui/art/mice/low-switch.svg,family,,8,2,0
+ROCCAT and Turtle Beach,mouse,ROCCAT Burst Core,core/ui/art/mice/centre-plate.svg,family,,8,2,0
+ROCCAT and Turtle Beach,mouse,ROCCAT Burst Pro,core/ui/art/mice/centre-plate.svg,family,,8,2,0
+ROCCAT and Turtle Beach,mouse,ROCCAT Burst Pro Air,core/ui/art/mice/centre-plate.svg,family,,8,2,0
 ROCCAT and Turtle Beach,mouse,ROCCAT Kain 100 AIMO,core/ui/art/mice/compact-grip.svg,family,,8,2,0
 ROCCAT and Turtle Beach,mouse,ROCCAT Kain 120 AIMO,core/ui/art/mice/compact-grip.svg,family,,8,2,0
 ROCCAT and Turtle Beach,mouse,ROCCAT Kain 200 AIMO,core/ui/art/mice/compact-grip.svg,family,,8,2,0
 ROCCAT and Turtle Beach,mouse,ROCCAT Kiro,core/ui/art/mice/low-switch.svg,family,,8,2,0
-ROCCAT and Turtle Beach,mouse,ROCCAT Kone AIMO,core/ui/art/mice/angled-rails.svg,family,,8,4,0
-ROCCAT and Turtle Beach,mouse,ROCCAT Kone AIMO Remastered,core/ui/art/mice/angled-rails.svg,family,,8,4,0
-ROCCAT and Turtle Beach,mouse,ROCCAT Kone Air,core/ui/art/mice/right-split.svg,family,,7,2,0
-ROCCAT and Turtle Beach,mouse,ROCCAT Kone EMP,core/ui/art/mice/angled-rails.svg,family,,8,4,0
-ROCCAT and Turtle Beach,mouse,ROCCAT Kone Pro,core/ui/art/mice/right-split.svg,family,,7,2,0
-ROCCAT and Turtle Beach,mouse,ROCCAT Kone Pro Air,core/ui/art/mice/right-split.svg,family,,7,2,0
-ROCCAT and Turtle Beach,mouse,ROCCAT Kone Pure Owl-Eye,core/ui/art/mice/right-split.svg,family,,7,2,0
-ROCCAT and Turtle Beach,mouse,ROCCAT Kone Pure SE,core/ui/art/mice/right-split.svg,family,,7,2,0
-ROCCAT and Turtle Beach,mouse,ROCCAT Kone Pure SEL,core/ui/art/mice/right-split.svg,family,,7,2,0
-ROCCAT and Turtle Beach,mouse,ROCCAT Kone Pure Ultra,core/ui/art/mice/right-split.svg,family,,7,2,0
-ROCCAT and Turtle Beach,mouse,ROCCAT Kone XP,core/ui/art/mice/angled-rails.svg,family,,8,4,0
-ROCCAT and Turtle Beach,mouse,ROCCAT Kone XP Air,core/ui/art/mice/angled-rails.svg,family,,8,4,0
-ROCCAT and Turtle Beach,mouse,ROCCAT Kova,core/ui/art/mice/balanced-switch.svg,family,,8,2,0
-ROCCAT and Turtle Beach,mouse,ROCCAT Kova AIMO,core/ui/art/mice/balanced-switch.svg,family,,8,2,0
-ROCCAT and Turtle Beach,mouse,ROCCAT Leadr,core/ui/art/mice/split-wings.svg,family,,10,4,0
-ROCCAT and Turtle Beach,mouse,ROCCAT Nyth,core/ui/art/mice/side-keypad.svg,family,,20,2,0
-ROCCAT and Turtle Beach,mouse,ROCCAT Pure Air,core/ui/art/mice/right-split.svg,family,,7,2,0
-ROCCAT and Turtle Beach,mouse,ROCCAT Pure SEL,core/ui/art/mice/right-split.svg,family,,7,2,0
+ROCCAT and Turtle Beach,mouse,ROCCAT Kone AIMO,core/ui/art/mice/angled-rails.svg,family,,10,4,0
+ROCCAT and Turtle Beach,mouse,ROCCAT Kone AIMO Remastered,core/ui/art/mice/angled-rails.svg,family,,10,4,0
+ROCCAT and Turtle Beach,mouse,ROCCAT Kone Air,core/ui/art/mice/right-taper.svg,family,,7,2,0
+ROCCAT and Turtle Beach,mouse,ROCCAT Kone EMP,core/ui/art/mice/angled-rails.svg,family,,10,4,0
+ROCCAT and Turtle Beach,mouse,ROCCAT Kone Pro,core/ui/art/mice/right-taper.svg,family,,7,2,0
+ROCCAT and Turtle Beach,mouse,ROCCAT Kone Pro Air,core/ui/art/mice/right-taper.svg,family,,7,2,0
+ROCCAT and Turtle Beach,mouse,ROCCAT Kone Pure Owl-Eye,core/ui/art/mice/right-sleek.svg,family,,10,2,0
+ROCCAT and Turtle Beach,mouse,ROCCAT Kone Pure SE,core/ui/art/mice/right-sleek.svg,family,,10,2,0
+ROCCAT and Turtle Beach,mouse,ROCCAT Kone Pure SEL,core/ui/art/mice/right-sleek.svg,family,,10,2,0
+ROCCAT and Turtle Beach,mouse,ROCCAT Kone Pure Ultra,core/ui/art/mice/right-sleek.svg,family,,10,2,0
+ROCCAT and Turtle Beach,mouse,ROCCAT Kone XP,core/ui/art/mice/angled-rails.svg,family,,10,4,0
+ROCCAT and Turtle Beach,mouse,ROCCAT Kone XP Air,core/ui/art/mice/angled-rails.svg,family,,10,4,0
+ROCCAT and Turtle Beach,mouse,ROCCAT Kova,core/ui/art/mice/balanced-switch.svg,family,,8,3,0
+ROCCAT and Turtle Beach,mouse,ROCCAT Kova AIMO,core/ui/art/mice/balanced-switch.svg,family,,8,3,0
+ROCCAT and Turtle Beach,mouse,ROCCAT Leadr,core/ui/art/mice/split-wings.svg,family,,10,2,0
+ROCCAT and Turtle Beach,mouse,ROCCAT Nyth,core/ui/art/mice/side-keypad-slim.svg,family,,20,2,0
+ROCCAT and Turtle Beach,mouse,ROCCAT Pure Air,integrations/roccat/art/pure-air.svg,model,,7,2,0
+ROCCAT and Turtle Beach,mouse,ROCCAT Pure SEL,core/ui/art/mice/right-sleek.svg,family,,10,2,0
 ROCCAT and Turtle Beach,mouse,ROCCAT Savu,core/ui/art/mice/oval-grip.svg,family,,8,2,0
-ROCCAT and Turtle Beach,mouse,ROCCAT Tyon,core/ui/art/mice/split-wings.svg,family,,10,4,0
+ROCCAT and Turtle Beach,mouse,ROCCAT Tyon,core/ui/art/mice/split-wings.svg,family,,10,2,0
 ROCCAT and Turtle Beach,mousepad,ROCCAT Kone XP Air Dock,core/ui/art/desk/pad-dock.svg,family,,0,4,0
 ROCCAT and Turtle Beach,mousepad,ROCCAT Sense AIMO,core/ui/art/desk/pad-soft.svg,family,,0,2,0
 ROCCAT and Turtle Beach,mousepad,ROCCAT Sense AIMO XXL,core/ui/art/desk/pad-soft-xl.svg,family,,0,2,0
-Razer,headset,Banshee,core/ui/art/audio/wing-square.svg,family,,0,0,4
+Razer,headset,Banshee,core/ui/art/audio/edge-lit-square.svg,family,,0,0,4
 Razer,headset,Barracuda,core/ui/art/audio/compact-oval.svg,family,,0,0,3
 Razer,headset,Barracuda (Wired),core/ui/art/audio/compact-oval.svg,family,,0,0,3
 Razer,headset,Barracuda Pro,core/ui/art/audio/compact-oval.svg,family,,0,0,3
@@ -1033,12 +1033,12 @@ Razer,headset,Barracuda Pro (Wired),core/ui/art/audio/compact-oval.svg,family,,0
 Razer,headset,Barracuda Pro (Wireless),core/ui/art/audio/compact-oval.svg,family,,0,0,3
 Razer,headset,Barracuda V2 Pro (Wired),core/ui/art/audio/compact-oval.svg,family,,0,0,3
 Razer,headset,Barracuda V2 Pro (Wireless),core/ui/art/audio/compact-oval.svg,family,,0,0,3
-Razer,headset,Barracuda V2 X (Wired),core/ui/art/audio/split-shell.svg,family,,0,0,4
-Razer,headset,Barracuda V2 X (Wireless),core/ui/art/audio/split-shell.svg,family,,0,0,4
-Razer,headset,Barracuda X,core/ui/art/audio/split-shell.svg,family,,0,0,4
-Razer,headset,Barracuda X 2.4 (Macronix),core/ui/art/audio/split-shell.svg,family,,0,0,4
-Razer,headset,Barracuda X 2022 (YS-Tech 2.4),core/ui/art/audio/split-shell.svg,family,,0,0,4
-Razer,headset,Barracuda X Chroma,core/ui/art/audio/tapered-disc.svg,family,,0,0,4
+Razer,headset,Barracuda V2 X (Wired),core/ui/art/audio/compact-ring.svg,family,,0,0,4
+Razer,headset,Barracuda V2 X (Wireless),core/ui/art/audio/compact-ring.svg,family,,0,0,4
+Razer,headset,Barracuda X,core/ui/art/audio/compact-ring.svg,family,,0,0,4
+Razer,headset,Barracuda X 2.4 (Macronix),core/ui/art/audio/compact-ring.svg,family,,0,0,4
+Razer,headset,Barracuda X 2022 (YS-Tech 2.4),core/ui/art/audio/compact-ring.svg,family,,0,0,4
+Razer,headset,Barracuda X Chroma,core/ui/art/audio/compact-ring-lit.svg,family,,0,0,4
 Razer,headset,BlackShark V2 HyperSpeed (Wired),core/ui/art/audio/aviator.svg,family,,0,0,4
 Razer,headset,BlackShark V2 HyperSpeed (Wireless),core/ui/art/audio/aviator.svg,family,,0,0,4
 Razer,headset,BlackShark V2 Pro (Wired),core/ui/art/audio/aviator.svg,family,,0,0,4
@@ -1061,7 +1061,7 @@ Razer,headset,BlackShark V3 X HyperSpeed for Xbox (Wireless),core/ui/art/audio/a
 Razer,headset,BlackShark V3 for PlayStation,core/ui/art/audio/aviator.svg,family,,0,0,4
 Razer,headset,BlackShark V3 for Xbox (Wired),core/ui/art/audio/aviator.svg,family,,0,0,4
 Razer,headset,BlackShark V3 for Xbox (Wireless),core/ui/art/audio/aviator.svg,family,,0,0,4
-Razer,headset,Electra V2 USB,core/ui/art/audio/dual-wire.svg,family,,0,0,4
+Razer,headset,Electra V2 USB,core/ui/art/audio/flat-bow.svg,family,,0,0,4
 Razer,headset,Hammerhead HyperSpeed 2.4,core/ui/art/audio/stem-earbuds.svg,family,,0,0,2
 Razer,headset,Hammerhead Pro HyperSpeed 2.4,core/ui/art/audio/stem-earbuds.svg,family,,0,0,2
 Razer,headset,Hammerhead USB-C ANC,core/ui/art/audio/cabled-earbuds.svg,family,,0,0,2
@@ -1072,19 +1072,19 @@ Razer,headset,Hammerhead V3 X HyperSpeed,core/ui/art/audio/stem-earbuds.svg,fami
 Razer,headset,Hammerhead V3 X HyperSpeed Kuromi Edition,core/ui/art/audio/stem-earbuds.svg,family,,0,0,2
 Razer,headset,Hammerhead V3 X HyperSpeed for PlayStation,core/ui/art/audio/stem-earbuds.svg,family,,0,0,2
 Razer,headset,Hammerhead V3 X HyperSpeed for Xbox,core/ui/art/audio/stem-earbuds.svg,family,,0,0,2
-Razer,headset,Kaira Pro 2.4,core/ui/art/audio/split-shell.svg,family,,0,0,4
+Razer,headset,Kaira Pro 2.4,core/ui/art/audio/compact-ring.svg,family,,0,0,4
 Razer,headset,Kraken 7.1,core/ui/art/audio/round-mesh.svg,family,,0,0,4
 Razer,headset,Kraken 7.1 Chroma,core/ui/art/audio/round-mesh.svg,family,,0,0,4
 Razer,headset,Kraken 7.1 Special Edition,core/ui/art/audio/round-mesh.svg,family,,0,0,4
 Razer,headset,Kraken 7.1 V2,core/ui/art/audio/round-mesh.svg,family,,0,0,4
 Razer,headset,Kraken ANC V2,core/ui/art/audio/round-mesh.svg,family,,0,0,4
-Razer,headset,Kraken Kitty Black Edition V2,core/ui/art/audio/cat-band.svg,family,,0,0,4
-Razer,headset,Kraken Kitty Edition,core/ui/art/audio/cat-band.svg,family,,0,0,4
+Razer,headset,Kraken Kitty Black Edition V2,core/ui/art/audio/cat-points.svg,family,,0,0,4
+Razer,headset,Kraken Kitty Edition,core/ui/art/audio/cat-points.svg,family,,0,0,4
 Razer,headset,Kraken Kitty V2 Pro,core/ui/art/audio/cat-band.svg,family,,0,0,4
-Razer,headset,Kraken Kitty V3,core/ui/art/audio/cat-band.svg,family,,0,0,4
+Razer,headset,Kraken Kitty V3,core/ui/art/audio/cat-points.svg,family,,0,0,4
 Razer,headset,Kraken Kitty V3 BT,core/ui/art/audio/cat-band-mobile.svg,family,,0,0,3
-Razer,headset,Kraken Kitty V3 Pro (Wired),core/ui/art/audio/cat-band.svg,family,,0,0,4
-Razer,headset,Kraken Kitty V3 Pro (Wireless),core/ui/art/audio/cat-band.svg,family,,0,0,4
+Razer,headset,Kraken Kitty V3 Pro (Wired),core/ui/art/audio/cat-points.svg,family,,0,0,4
+Razer,headset,Kraken Kitty V3 Pro (Wireless),core/ui/art/audio/cat-points.svg,family,,0,0,4
 Razer,headset,Kraken Tournament Edition,core/ui/art/audio/round-mesh.svg,family,,0,0,4
 Razer,headset,Kraken USB,core/ui/art/audio/round-mesh.svg,family,,0,0,4
 Razer,headset,Kraken USB Crossfire,core/ui/art/audio/round-mesh.svg,family,,0,0,4
@@ -1093,123 +1093,123 @@ Razer,headset,Kraken V3,core/ui/art/audio/round-cup.svg,family,,0,0,4
 Razer,headset,Kraken V3 HyperSense,core/ui/art/audio/round-cup.svg,family,,0,0,4
 Razer,headset,Kraken V3 Pro,core/ui/art/audio/round-cup.svg,family,,0,0,4
 Razer,headset,Kraken V3 Pro (Wired),core/ui/art/audio/round-cup.svg,family,,0,0,4
-Razer,headset,Kraken V3 X,core/ui/art/audio/round-cup.svg,family,,0,0,4
+Razer,headset,Kraken V3 X,core/ui/art/audio/round-slim.svg,family,,0,0,4
 Razer,headset,Kraken V4 (Wired),core/ui/art/audio/tapered-disc.svg,family,,0,0,4
 Razer,headset,Kraken V4 (Wireless),core/ui/art/audio/tapered-disc.svg,family,,0,0,4
 Razer,headset,Kraken V4 Pro (Wired),core/ui/art/audio/tapered-disc.svg,family,,0,0,4
 Razer,headset,Kraken V4 Pro (Wireless),core/ui/art/audio/tapered-disc.svg,family,,0,0,4
-Razer,headset,Kraken V4 X,core/ui/art/audio/tapered-disc.svg,family,,0,0,4
-Razer,headset,Kraken V4 X Sensa HD Haptics,core/ui/art/audio/tapered-disc.svg,family,,0,0,4
-Razer,headset,Kraken X USB,core/ui/art/audio/round-cup.svg,family,,0,0,4
-Razer,headset,ManO'War (Wireless),core/ui/art/audio/dual-wire.svg,family,,0,0,4
-Razer,headset,ManO'War 7.1,core/ui/art/audio/dual-wire.svg,family,,0,0,4
-Razer,headset,Megalodon,core/ui/art/audio/round-mesh.svg,family,,0,0,4
+Razer,headset,Kraken V4 X,core/ui/art/audio/tapered-oval.svg,family,,0,0,4
+Razer,headset,Kraken V4 X Sensa HD Haptics,core/ui/art/audio/tapered-oval.svg,family,,0,0,4
+Razer,headset,Kraken X USB,core/ui/art/audio/round-slim.svg,family,,0,0,4
+Razer,headset,ManO'War (Wireless),core/ui/art/audio/wide-bow.svg,family,,0,0,4
+Razer,headset,ManO'War 7.1,core/ui/art/audio/wide-bow.svg,family,,0,0,4
+Razer,headset,Megalodon,core/ui/art/audio/upright-boom.svg,family,,0,0,4
 Razer,headset,Nari (Wired),core/ui/art/audio/dual-wire.svg,family,,0,0,4
 Razer,headset,Nari (Wireless),core/ui/art/audio/dual-wire.svg,family,,0,0,4
 Razer,headset,Nari Essential (Wired),core/ui/art/audio/dual-wire.svg,family,,0,0,4
 Razer,headset,Nari Essential (Wireless),core/ui/art/audio/dual-wire.svg,family,,0,0,4
 Razer,headset,Nari Ultimate (Wired),core/ui/art/audio/dual-wire.svg,family,,0,0,4
 Razer,headset,Nari Ultimate (Wireless),core/ui/art/audio/dual-wire.svg,family,,0,0,4
-Razer,headset,Star Wars: The Old Republic Gaming Headset,core/ui/art/audio/wing-square.svg,family,,0,0,4
-Razer,headset,Tiamat 7.1 V2,core/ui/art/audio/dual-wire.svg,family,,0,0,4
+Razer,headset,Star Wars: The Old Republic Gaming Headset,core/ui/art/audio/trooper.svg,family,,0,0,4
+Razer,headset,Tiamat 7.1 V2,core/ui/art/audio/twin-bow-square.svg,family,,0,0,4
 Razer,headset,USB Audio,core/ui/art/audio/mini-adapter.svg,family,,0,0,0
 Razer,headset,USB Audio Enhancer,core/ui/art/audio/sound-adapter.svg,family,,0,0,0
 Razer,headset,USB Sound Card,core/ui/art/audio/sound-adapter.svg,family,,0,0,0
-Razer,keyboard,Anansi,core/ui/art/keys/full-bank-media-pro.svg,family,Full,0,0,0
-Razer,keyboard,Arctosa,core/ui/art/keys/full-wide.svg,family,Full,0,0,0
-Razer,keyboard,BlackWidow 2019,core/ui/art/keys/full-wide.svg,family,Full,0,0,0
-Razer,keyboard,BlackWidow Chroma,integrations/razer/art/blackwidow.svg,model,Full,0,0,0
-Razer,keyboard,BlackWidow Chroma Tournament Edition,core/ui/art/keys/tenkeyless-rail.svg,family,Tenkeyless,0,0,0
-Razer,keyboard,BlackWidow Chroma V2,core/ui/art/keys/full-wide-bank-chin.svg,family,Full,0,0,0
+Razer,keyboard,Anansi,core/ui/art/keys/full-thumb-bank.svg,family,Full,0,0,0
+Razer,keyboard,Arctosa,core/ui/art/keys/full-touch.svg,family,Full,0,0,0
+Razer,keyboard,BlackWidow 2019,core/ui/art/keys/full-chin.svg,family,Full,0,0,0
+Razer,keyboard,BlackWidow Chroma,core/ui/art/keys/full-chin-bank.svg,family,Full,0,0,0
+Razer,keyboard,BlackWidow Chroma Tournament Edition,core/ui/art/keys/tenkeyless-chin.svg,family,Tenkeyless,0,0,0
+Razer,keyboard,BlackWidow Chroma V2,core/ui/art/keys/full-chin-bank.svg,family,Full,0,0,0
 Razer,keyboard,BlackWidow Elite,integrations/razer/art/huntsman-elite.svg,model,Full,0,0,0
-Razer,keyboard,BlackWidow Essential,core/ui/art/keys/full-wide.svg,family,Full,0,0,0
-Razer,keyboard,BlackWidow Lite,core/ui/art/keys/tenkeyless-flat-low.svg,family,Tenkeyless,0,0,0
-Razer,keyboard,BlackWidow Overwatch,core/ui/art/keys/full-wide-bank-chin.svg,family,Full,0,0,0
-Razer,keyboard,BlackWidow Stealth,core/ui/art/keys/full-wide-bank-chin.svg,family,Full,0,0,0
-Razer,keyboard,BlackWidow Stealth Edition,core/ui/art/keys/full-wide-bank-chin.svg,family,Full,0,0,0
-Razer,keyboard,BlackWidow Tournament Edition 2014,core/ui/art/keys/tenkeyless-rail.svg,family,Tenkeyless,0,0,0
-Razer,keyboard,BlackWidow Ultimate 2012,core/ui/art/keys/full-wide-bank-chin.svg,family,Full,0,0,0
-Razer,keyboard,BlackWidow Ultimate 2013,core/ui/art/keys/full-wide-bank-chin.svg,family,Full,0,0,0
-Razer,keyboard,BlackWidow Ultimate 2016,core/ui/art/keys/full-wide-bank-chin.svg,family,Full,0,0,0
-Razer,keyboard,BlackWidow V3,core/ui/art/keys/full-inline-roll-flat.svg,family,Full,0,0,0
+Razer,keyboard,BlackWidow Essential,core/ui/art/keys/full-chin.svg,family,Full,0,0,0
+Razer,keyboard,BlackWidow Lite,core/ui/art/keys/tenkeyless-flat.svg,family,Tenkeyless,0,0,0
+Razer,keyboard,BlackWidow Overwatch,core/ui/art/keys/full-chin-bank.svg,family,Full,0,0,0
+Razer,keyboard,BlackWidow Stealth,core/ui/art/keys/full-chin-bank.svg,family,Full,0,0,0
+Razer,keyboard,BlackWidow Stealth Edition,core/ui/art/keys/full-chin-bank.svg,family,Full,0,0,0
+Razer,keyboard,BlackWidow Tournament Edition 2014,core/ui/art/keys/tenkeyless-chin.svg,family,Tenkeyless,0,0,0
+Razer,keyboard,BlackWidow Ultimate 2012,core/ui/art/keys/full-chin-bank.svg,family,Full,0,0,0
+Razer,keyboard,BlackWidow Ultimate 2013,core/ui/art/keys/full-chin-bank.svg,family,Full,0,0,0
+Razer,keyboard,BlackWidow Ultimate 2016,core/ui/art/keys/full-chin-bank.svg,family,Full,0,0,0
+Razer,keyboard,BlackWidow V3,core/ui/art/keys/full-chin-roll.svg,family,Full,0,0,0
 Razer,keyboard,BlackWidow V3 Mini (Wired),core/ui/art/keys/compact-chin.svg,family,Compact,0,0,0
 Razer,keyboard,BlackWidow V3 Mini (Wireless),core/ui/art/keys/compact-chin.svg,family,Compact,0,0,0
-Razer,keyboard,BlackWidow V3 Pro (Wired),core/ui/art/keys/full-inline-roll-flat.svg,family,Full,0,0,0
-Razer,keyboard,BlackWidow V3 Pro (Wireless),core/ui/art/keys/full-inline-roll-flat.svg,family,Full,0,0,0
-Razer,keyboard,BlackWidow V3 TKL,core/ui/art/keys/tenkeyless-rail.svg,family,Tenkeyless,0,0,0
-Razer,keyboard,BlackWidow V4,core/ui/art/keys/full-bank-inline-roll-chin.svg,family,Full,0,0,0
-Razer,keyboard,BlackWidow V4 75% (Wired),core/ui/art/keys/knob75-low-knob.svg,family,Knob75,0,0,0
-Razer,keyboard,BlackWidow V4 75% Xbox 25th Anniversary,core/ui/art/keys/knob75-low-knob.svg,family,Knob75,0,0,0
-Razer,keyboard,BlackWidow V4 Low Profile HyperSpeed (Wired),core/ui/art/keys/full-inline-roll-flat.svg,family,Full,0,0,0
-Razer,keyboard,BlackWidow V4 Low Profile HyperSpeed (Wireless),core/ui/art/keys/full-inline-roll-flat.svg,family,Full,0,0,0
-Razer,keyboard,BlackWidow V4 Low Profile TKL (Wired),core/ui/art/keys/mediatkl-inline-roll-flat.svg,family,MediaTkl,0,0,0
-Razer,keyboard,BlackWidow V4 Low Profile TKL (Wireless),core/ui/art/keys/mediatkl-inline-roll-flat.svg,family,MediaTkl,0,0,0
+Razer,keyboard,BlackWidow V3 Pro (Wired),integrations/razer/art/huntsman-dial.svg,model,Full,0,0,0
+Razer,keyboard,BlackWidow V3 Pro (Wireless),integrations/razer/art/huntsman-dial.svg,model,Full,0,0,0
+Razer,keyboard,BlackWidow V3 TKL,core/ui/art/keys/tenkeyless-chin.svg,family,Tenkeyless,0,0,0
+Razer,keyboard,BlackWidow V4,core/ui/art/keys/full-bank-roll.svg,family,Full,0,0,0
+Razer,keyboard,BlackWidow V4 75% (Wired),core/ui/art/keys/screen75-roll.svg,family,Screen75,0,0,0
+Razer,keyboard,BlackWidow V4 75% Xbox 25th Anniversary,core/ui/art/keys/screen75-roll.svg,family,Screen75,0,0,0
+Razer,keyboard,BlackWidow V4 Low Profile HyperSpeed (Wired),core/ui/art/keys/full-rail-roll.svg,family,Full,0,0,0
+Razer,keyboard,BlackWidow V4 Low Profile HyperSpeed (Wireless),core/ui/art/keys/full-rail-roll.svg,family,Full,0,0,0
+Razer,keyboard,BlackWidow V4 Low Profile TKL (Wired),core/ui/art/keys/mediatkl-rail-roll.svg,family,Tenkeyless,0,0,0
+Razer,keyboard,BlackWidow V4 Low Profile TKL (Wireless),core/ui/art/keys/mediatkl-rail-roll.svg,family,Tenkeyless,0,0,0
 Razer,keyboard,BlackWidow V4 Mini Hyperspeed,core/ui/art/keys/compact-chin.svg,family,Compact,0,0,0
-Razer,keyboard,BlackWidow V4 Pro,core/ui/art/keys/full-bank-inline-roll-command-chin.svg,family,Full,0,0,0
-Razer,keyboard,BlackWidow V4 Pro 75% (Wired),core/ui/art/keys/screen75-wide-display75.svg,family,Screen75,0,0,0
-Razer,keyboard,BlackWidow V4 Pro 75% (Wireless),core/ui/art/keys/screen75-wide-display75.svg,family,Screen75,0,0,0
-Razer,keyboard,BlackWidow V4 TKL (Wired),core/ui/art/keys/mediatkl-inline-roll-flat.svg,family,MediaTkl,0,0,0
-Razer,keyboard,BlackWidow V4 TKL (Wireless),core/ui/art/keys/mediatkl-inline-roll-flat.svg,family,MediaTkl,0,0,0
-Razer,keyboard,BlackWidow V4 X,core/ui/art/keys/full-bank-inline-roll-chin.svg,family,Full,0,0,0
-Razer,keyboard,BlackWidow X,core/ui/art/keys/full-wide.svg,family,Full,0,0,0
-Razer,keyboard,BlackWidow X Chroma,core/ui/art/keys/full-wide.svg,family,Full,0,0,0
-Razer,keyboard,BlackWidow X Chroma Tournament Edition,core/ui/art/keys/tenkeyless-rail.svg,family,Tenkeyless,0,0,0
-Razer,keyboard,BlackWidow X TKL,core/ui/art/keys/tenkeyless-rail.svg,family,Tenkeyless,0,0,0
-Razer,keyboard,BlackWidow X Tournament Edition,core/ui/art/keys/tenkeyless-rail.svg,family,Tenkeyless,0,0,0
-Razer,keyboard,BlackWidow X Ultimate,core/ui/art/keys/full-wide.svg,family,Full,0,0,0
-Razer,keyboard,BlackWidow X Ultimate SE,core/ui/art/keys/full-wide.svg,family,Full,0,0,0
-Razer,keyboard,Blade (2016),core/ui/art/keys/compact75-laptop-low-flat.svg,family,Compact75,0,0,0
-Razer,keyboard,Blade (Late 2016),core/ui/art/keys/compact75-laptop-low-flat.svg,family,Compact75,0,0,0
-Razer,keyboard,Blade 14 (2013),core/ui/art/keys/compact75-laptop-low-flat.svg,family,Compact75,0,0,0
-Razer,keyboard,Blade 14 (2021),core/ui/art/keys/compact75-laptop-low-flat.svg,family,Compact75,0,0,0
-Razer,keyboard,Blade 14 (2022),core/ui/art/keys/compact75-laptop-low-flat.svg,family,Compact75,0,0,0
-Razer,keyboard,Blade 14 (2023),core/ui/art/keys/compact75-laptop-low-flat.svg,family,Compact75,0,0,0
-Razer,keyboard,Blade 14 (2024),core/ui/art/keys/compact75-laptop-low-flat.svg,family,Compact75,0,0,0
-Razer,keyboard,Blade 14 (2025),core/ui/art/keys/compact75-laptop-low-flat.svg,family,Compact75,0,0,0
-Razer,keyboard,Blade 15 (2018 Advanced),core/ui/art/keys/compact75-laptop-low-flat.svg,family,Compact75,0,0,0
-Razer,keyboard,Blade 15 (2018 Base),core/ui/art/keys/compact75-laptop-low-flat.svg,family,Compact75,0,0,0
-Razer,keyboard,Blade 15 (2018 Mercury),core/ui/art/keys/compact75-laptop-low-flat.svg,family,Compact75,0,0,0
-Razer,keyboard,Blade 15 (2019 Advanced),core/ui/art/keys/compact75-laptop-low-flat.svg,family,Compact75,0,0,0
-Razer,keyboard,Blade 15 (2019 Base),core/ui/art/keys/compact75-laptop-low-flat.svg,family,Compact75,0,0,0
-Razer,keyboard,Blade 15 (2019 Mercury),core/ui/art/keys/compact75-laptop-low-flat.svg,family,Compact75,0,0,0
-Razer,keyboard,Blade 15 (2019 Studio),core/ui/art/keys/compact75-laptop-low-flat.svg,family,Compact75,0,0,0
-Razer,keyboard,Blade 15 (2020 Advanced),core/ui/art/keys/compact75-laptop-low-flat.svg,family,Compact75,0,0,0
-Razer,keyboard,Blade 15 (2020 Base),core/ui/art/keys/compact75-laptop-low-flat.svg,family,Compact75,0,0,0
-Razer,keyboard,Blade 15 (2021 Advanced),core/ui/art/keys/compact75-laptop-low-flat.svg,family,Compact75,0,0,0
-Razer,keyboard,Blade 15 (2021 Base),core/ui/art/keys/compact75-laptop-low-flat.svg,family,Compact75,0,0,0
-Razer,keyboard,Blade 15 (2022),core/ui/art/keys/compact75-laptop-low-flat.svg,family,Compact75,0,0,0
-Razer,keyboard,Blade 15 (2023),core/ui/art/keys/compact75-laptop-low-flat.svg,family,Compact75,0,0,0
-Razer,keyboard,Blade 15 (Late 2020),core/ui/art/keys/compact75-laptop-low-flat.svg,family,Compact75,0,0,0
-Razer,keyboard,Blade 15 (Late 2021 Advanced),core/ui/art/keys/compact75-laptop-low-flat.svg,family,Compact75,0,0,0
-Razer,keyboard,Blade 16 (2023),core/ui/art/keys/compact75-laptop-low-flat.svg,family,Compact75,0,0,0
-Razer,keyboard,Blade 16 (2024),core/ui/art/keys/compact75-laptop-low-flat.svg,family,Compact75,0,0,0
-Razer,keyboard,Blade 16 (2025),core/ui/art/keys/compact75-laptop-low-flat.svg,family,Compact75,0,0,0
-Razer,keyboard,Blade 16 (2026),core/ui/art/keys/compact75-laptop-low-flat.svg,family,Compact75,0,0,0
-Razer,keyboard,Blade 17 (2022),core/ui/art/keys/compact75-laptop-low-flat.svg,family,Compact75,0,0,0
-Razer,keyboard,Blade 17 Pro (Early 2021),core/ui/art/keys/compact75-laptop-low-flat.svg,family,Compact75,0,0,0
-Razer,keyboard,Blade 18 (2023),core/ui/art/keys/compact75-laptop-low-flat.svg,family,Compact75,0,0,0
-Razer,keyboard,Blade 18 (2024),core/ui/art/keys/compact75-laptop-low-flat.svg,family,Compact75,0,0,0
-Razer,keyboard,Blade 18 (2025),core/ui/art/keys/compact75-laptop-low-flat.svg,family,Compact75,0,0,0
-Razer,keyboard,Blade 18 (2026),core/ui/art/keys/compact75-laptop-low-flat.svg,family,Compact75,0,0,0
-Razer,keyboard,Blade Advanced (Late 2019),core/ui/art/keys/compact75-laptop-low-flat.svg,family,Compact75,0,0,0
-Razer,keyboard,Blade Pro (2014),core/ui/art/keys/compact75-pad-vent-low-flat.svg,family,Compact75,0,0,0
-Razer,keyboard,Blade Pro (2016),core/ui/art/keys/compact75-pad-vent-low-flat.svg,family,Compact75,0,0,0
-Razer,keyboard,Blade Pro (2017 FullHD),core/ui/art/keys/compact75-pad-vent-low-flat.svg,family,Compact75,0,0,0
-Razer,keyboard,Blade Pro (2017),core/ui/art/keys/compact75-pad-vent-low-flat.svg,family,Compact75,0,0,0
-Razer,keyboard,Blade Pro (2019),core/ui/art/keys/compact75-laptop-low-flat.svg,family,Compact75,0,0,0
-Razer,keyboard,Blade Pro (Late 2019),core/ui/art/keys/compact75-laptop-low-flat.svg,family,Compact75,0,0,0
-Razer,keyboard,Blade Pro 17 (2020),core/ui/art/keys/compact75-laptop-low-flat.svg,family,Compact75,0,0,0
-Razer,keyboard,Blade Pro 17 (2021),core/ui/art/keys/compact75-laptop-low-flat.svg,family,Compact75,0,0,0
-Razer,keyboard,Blade Stealth (2016),core/ui/art/keys/compact75-laptop-low-flat.svg,family,Compact75,0,0,0
-Razer,keyboard,Blade Stealth (2017),core/ui/art/keys/compact75-laptop-low-flat.svg,family,Compact75,0,0,0
-Razer,keyboard,Blade Stealth (2019),core/ui/art/keys/compact75-laptop-low-flat.svg,family,Compact75,0,0,0
-Razer,keyboard,Blade Stealth (2020),core/ui/art/keys/compact75-laptop-low-flat.svg,family,Compact75,0,0,0
-Razer,keyboard,Blade Stealth (Late 2016),core/ui/art/keys/compact75-laptop-low-flat.svg,family,Compact75,0,0,0
-Razer,keyboard,Blade Stealth (Late 2017),core/ui/art/keys/compact75-laptop-low-flat.svg,family,Compact75,0,0,0
-Razer,keyboard,Blade Stealth (Late 2019),core/ui/art/keys/compact75-laptop-low-flat.svg,family,Compact75,0,0,0
-Razer,keyboard,Blade Stealth (Late 2020),core/ui/art/keys/compact75-laptop-low-flat.svg,family,Compact75,0,0,0
-Razer,keyboard,Book 13 (2020),core/ui/art/keys/compact75-laptop-low-flat.svg,family,Compact75,0,0,0
-Razer,keyboard,Cyclosa,core/ui/art/keys/full-wide.svg,family,Full,0,0,0
+Razer,keyboard,BlackWidow V4 Pro,core/ui/art/keys/full-bank-roll-dial.svg,family,Full,0,0,0
+Razer,keyboard,BlackWidow V4 Pro 75% (Wired),core/ui/art/keys/screen75-dial.svg,family,Screen75,0,0,0
+Razer,keyboard,BlackWidow V4 Pro 75% (Wireless),core/ui/art/keys/screen75-dial.svg,family,Screen75,0,0,0
+Razer,keyboard,BlackWidow V4 TKL (Wired),core/ui/art/keys/mediatkl-roll.svg,family,MediaTkl,0,0,0
+Razer,keyboard,BlackWidow V4 TKL (Wireless),core/ui/art/keys/mediatkl-roll.svg,family,MediaTkl,0,0,0
+Razer,keyboard,BlackWidow V4 X,core/ui/art/keys/full-bank-roll.svg,family,Full,0,0,0
+Razer,keyboard,BlackWidow X,core/ui/art/keys/full-chin-bank.svg,family,Full,0,0,0
+Razer,keyboard,BlackWidow X Chroma,core/ui/art/keys/full-chin-bank.svg,family,Full,0,0,0
+Razer,keyboard,BlackWidow X Chroma Tournament Edition,core/ui/art/keys/tenkeyless-chin.svg,family,Tenkeyless,0,0,0
+Razer,keyboard,BlackWidow X TKL,core/ui/art/keys/tenkeyless-chin.svg,family,Tenkeyless,0,0,0
+Razer,keyboard,BlackWidow X Tournament Edition,core/ui/art/keys/tenkeyless-chin.svg,family,Tenkeyless,0,0,0
+Razer,keyboard,BlackWidow X Ultimate,core/ui/art/keys/full-chin-bank.svg,family,Full,0,0,0
+Razer,keyboard,BlackWidow X Ultimate SE,core/ui/art/keys/full-chin-bank.svg,family,Full,0,0,0
+Razer,keyboard,Blade (2016),core/ui/art/keys/laptop-speakers.svg,family,Compact75,0,0,0
+Razer,keyboard,Blade (Late 2016),core/ui/art/keys/laptop-speakers.svg,family,Compact75,0,0,0
+Razer,keyboard,Blade 14 (2013),core/ui/art/keys/laptop-speakers.svg,family,Compact75,0,0,0
+Razer,keyboard,Blade 14 (2021),core/ui/art/keys/laptop-speakers.svg,family,Compact75,0,0,0
+Razer,keyboard,Blade 14 (2022),core/ui/art/keys/laptop-speakers.svg,family,Compact75,0,0,0
+Razer,keyboard,Blade 14 (2023),core/ui/art/keys/laptop-speakers.svg,family,Compact75,0,0,0
+Razer,keyboard,Blade 14 (2024),core/ui/art/keys/laptop-speakers.svg,family,Compact75,0,0,0
+Razer,keyboard,Blade 14 (2025),core/ui/art/keys/laptop-speakers.svg,family,Compact75,0,0,0
+Razer,keyboard,Blade 15 (2018 Advanced),core/ui/art/keys/laptop-speakers.svg,family,Compact75,0,0,0
+Razer,keyboard,Blade 15 (2018 Base),core/ui/art/keys/laptop-speakers.svg,family,Compact75,0,0,0
+Razer,keyboard,Blade 15 (2018 Mercury),core/ui/art/keys/laptop-speakers.svg,family,Compact75,0,0,0
+Razer,keyboard,Blade 15 (2019 Advanced),core/ui/art/keys/laptop-speakers.svg,family,Compact75,0,0,0
+Razer,keyboard,Blade 15 (2019 Base),core/ui/art/keys/laptop-speakers.svg,family,Compact75,0,0,0
+Razer,keyboard,Blade 15 (2019 Mercury),core/ui/art/keys/laptop-speakers.svg,family,Compact75,0,0,0
+Razer,keyboard,Blade 15 (2019 Studio),core/ui/art/keys/laptop-speakers.svg,family,Compact75,0,0,0
+Razer,keyboard,Blade 15 (2020 Advanced),core/ui/art/keys/laptop-speakers.svg,family,Compact75,0,0,0
+Razer,keyboard,Blade 15 (2020 Base),core/ui/art/keys/laptop-speakers.svg,family,Compact75,0,0,0
+Razer,keyboard,Blade 15 (2021 Advanced),core/ui/art/keys/laptop-speakers.svg,family,Compact75,0,0,0
+Razer,keyboard,Blade 15 (2021 Base),core/ui/art/keys/laptop-speakers.svg,family,Compact75,0,0,0
+Razer,keyboard,Blade 15 (2022),core/ui/art/keys/laptop-speakers.svg,family,Compact75,0,0,0
+Razer,keyboard,Blade 15 (2023),core/ui/art/keys/laptop-speakers.svg,family,Compact75,0,0,0
+Razer,keyboard,Blade 15 (Late 2020),core/ui/art/keys/laptop-speakers.svg,family,Compact75,0,0,0
+Razer,keyboard,Blade 15 (Late 2021 Advanced),core/ui/art/keys/laptop-speakers.svg,family,Compact75,0,0,0
+Razer,keyboard,Blade 16 (2023),core/ui/art/keys/laptop-speakers.svg,family,Compact75,0,0,0
+Razer,keyboard,Blade 16 (2024),core/ui/art/keys/laptop-speakers.svg,family,Compact75,0,0,0
+Razer,keyboard,Blade 16 (2025),core/ui/art/keys/laptop-macro.svg,family,Compact75,0,0,0
+Razer,keyboard,Blade 16 (2026),core/ui/art/keys/laptop-macro.svg,family,Compact75,0,0,0
+Razer,keyboard,Blade 17 (2022),core/ui/art/keys/laptop-wide.svg,family,Compact75,0,0,0
+Razer,keyboard,Blade 17 Pro (Early 2021),core/ui/art/keys/laptop-wide.svg,family,Compact75,0,0,0
+Razer,keyboard,Blade 18 (2023),core/ui/art/keys/laptop-wide.svg,family,Compact75,0,0,0
+Razer,keyboard,Blade 18 (2024),core/ui/art/keys/laptop-wide.svg,family,Compact75,0,0,0
+Razer,keyboard,Blade 18 (2025),core/ui/art/keys/laptop-macro.svg,family,Compact75,0,0,0
+Razer,keyboard,Blade 18 (2026),core/ui/art/keys/laptop-macro.svg,family,Compact75,0,0,0
+Razer,keyboard,Blade Advanced (Late 2019),core/ui/art/keys/laptop-speakers.svg,family,Compact75,0,0,0
+Razer,keyboard,Blade Pro (2014),core/ui/art/keys/laptop-keys-touch.svg,family,Compact75,0,0,0
+Razer,keyboard,Blade Pro (2016),core/ui/art/keys/laptop-side-pad.svg,family,Compact75,0,0,0
+Razer,keyboard,Blade Pro (2017 FullHD),core/ui/art/keys/laptop-side-pad.svg,family,Compact75,0,0,0
+Razer,keyboard,Blade Pro (2017),core/ui/art/keys/laptop-side-pad.svg,family,Compact75,0,0,0
+Razer,keyboard,Blade Pro (2019),core/ui/art/keys/laptop-wide.svg,family,Compact75,0,0,0
+Razer,keyboard,Blade Pro (Late 2019),core/ui/art/keys/laptop-wide.svg,family,Compact75,0,0,0
+Razer,keyboard,Blade Pro 17 (2020),core/ui/art/keys/laptop-wide.svg,family,Compact75,0,0,0
+Razer,keyboard,Blade Pro 17 (2021),core/ui/art/keys/laptop-wide.svg,family,Compact75,0,0,0
+Razer,keyboard,Blade Stealth (2016),core/ui/art/keys/laptop-speakers.svg,family,Compact75,0,0,0
+Razer,keyboard,Blade Stealth (2017),core/ui/art/keys/laptop-speakers.svg,family,Compact75,0,0,0
+Razer,keyboard,Blade Stealth (2019),core/ui/art/keys/laptop-speakers.svg,family,Compact75,0,0,0
+Razer,keyboard,Blade Stealth (2020),core/ui/art/keys/laptop-speakers.svg,family,Compact75,0,0,0
+Razer,keyboard,Blade Stealth (Late 2016),core/ui/art/keys/laptop-speakers.svg,family,Compact75,0,0,0
+Razer,keyboard,Blade Stealth (Late 2017),core/ui/art/keys/laptop-speakers.svg,family,Compact75,0,0,0
+Razer,keyboard,Blade Stealth (Late 2019),core/ui/art/keys/laptop-speakers.svg,family,Compact75,0,0,0
+Razer,keyboard,Blade Stealth (Late 2020),core/ui/art/keys/laptop-speakers.svg,family,Compact75,0,0,0
+Razer,keyboard,Book 13 (2020),core/ui/art/keys/laptop-speakers.svg,family,Compact75,0,0,0
+Razer,keyboard,Cyclosa,core/ui/art/keys/full-media-round.svg,family,Full,0,0,0
 Razer,keyboard,Cynosa,core/ui/art/keys/full-chin.svg,family,Full,0,0,0
 Razer,keyboard,Cynosa Chroma,core/ui/art/keys/full-chin.svg,family,Full,0,0,0
 Razer,keyboard,Cynosa Chroma Pro,core/ui/art/keys/full-chin.svg,family,Full,0,0,0
@@ -1217,79 +1217,79 @@ Razer,keyboard,Cynosa Chroma V2,integrations/razer/art/cynosa-ornata.svg,model,F
 Razer,keyboard,Cynosa Lite,core/ui/art/keys/full-chin.svg,family,Full,0,0,0
 Razer,keyboard,Cynosa Pro,core/ui/art/keys/full-chin.svg,family,Full,0,0,0
 Razer,keyboard,Cynosa Pro (2014),core/ui/art/keys/full-chin.svg,family,Full,0,0,0
-Razer,keyboard,DeathStalker (Essential),core/ui/art/keys/full-chin.svg,family,Full,0,0,0
-Razer,keyboard,DeathStalker Chroma,core/ui/art/keys/full-chin.svg,family,Full,0,0,0
-Razer,keyboard,DeathStalker Essential,core/ui/art/keys/full-chin.svg,family,Full,0,0,0
-Razer,keyboard,DeathStalker Essential 2014,core/ui/art/keys/full-chin.svg,family,Full,0,0,0
-Razer,keyboard,DeathStalker Expert,core/ui/art/keys/full-chin.svg,family,Full,0,0,0
-Razer,keyboard,DeathStalker Ultimate,core/ui/art/keys/compact75-pad-rail-wide.svg,family,Compact75,0,0,0
-Razer,keyboard,DeathStalker V2,core/ui/art/keys/full-inline-roll-flat.svg,family,Full,0,0,0
-Razer,keyboard,DeathStalker V2 Pro (Wired),core/ui/art/keys/full-inline-roll-flat.svg,family,Full,0,0,0
-Razer,keyboard,DeathStalker V2 Pro (Wireless),core/ui/art/keys/full-inline-roll-flat.svg,family,Full,0,0,0
-Razer,keyboard,DeathStalker V2 Pro TKL (Wired),core/ui/art/keys/mediatkl-inline-roll-flat.svg,family,MediaTkl,0,0,0
-Razer,keyboard,DeathStalker V2 Pro TKL (Wireless),core/ui/art/keys/mediatkl-inline-roll-flat.svg,family,MediaTkl,0,0,0
-Razer,keyboard,Edge Keyboard Dock,core/ui/art/keys/compact75-low-flat.svg,family,Compact75,0,0,0
-Razer,keyboard,Huntsman,core/ui/art/keys/full-wide.svg,family,Full,0,0,0
+Razer,keyboard,DeathStalker (Essential),core/ui/art/keys/full-rest.svg,family,Full,0,0,0
+Razer,keyboard,DeathStalker Chroma,core/ui/art/keys/full-rest.svg,family,Full,0,0,0
+Razer,keyboard,DeathStalker Essential,core/ui/art/keys/full-rest.svg,family,Full,0,0,0
+Razer,keyboard,DeathStalker Essential 2014,core/ui/art/keys/full-rest.svg,family,Full,0,0,0
+Razer,keyboard,DeathStalker Expert,core/ui/art/keys/full-rest.svg,family,Full,0,0,0
+Razer,keyboard,DeathStalker Ultimate,core/ui/art/keys/screen-pad-rest.svg,family,Tenkeyless,0,0,0
+Razer,keyboard,DeathStalker V2,core/ui/art/keys/full-roll.svg,family,Full,0,0,0
+Razer,keyboard,DeathStalker V2 Pro (Wired),core/ui/art/keys/full-roll.svg,family,Full,0,0,0
+Razer,keyboard,DeathStalker V2 Pro (Wireless),core/ui/art/keys/full-roll.svg,family,Full,0,0,0
+Razer,keyboard,DeathStalker V2 Pro TKL (Wired),core/ui/art/keys/mediatkl-roll.svg,family,MediaTkl,0,0,0
+Razer,keyboard,DeathStalker V2 Pro TKL (Wireless),core/ui/art/keys/mediatkl-roll.svg,family,MediaTkl,0,0,0
+Razer,keyboard,Edge Keyboard Dock,core/ui/art/keys/compact75-low.svg,family,Compact75,0,0,0
+Razer,keyboard,Huntsman,core/ui/art/keys/full-flat.svg,family,Full,0,0,0
 Razer,keyboard,Huntsman Elite,integrations/razer/art/huntsman-elite.svg,model,Full,0,0,0
-Razer,keyboard,Huntsman Essential,core/ui/art/keys/full-wide.svg,family,Full,0,0,0
-Razer,keyboard,Huntsman Mini,integrations/razer/art/huntsman-mini.svg,model,Mini,0,0,0
-Razer,keyboard,Huntsman Mini (JP),core/ui/art/keys/mini-low-flat.svg,family,Mini,0,0,0
-Razer,keyboard,Huntsman Mini Analog,core/ui/art/keys/mini-low-flat.svg,family,Mini,0,0,0
-Razer,keyboard,Huntsman Signature Edition,core/ui/art/keys/full-wide.svg,family,Full,0,0,0
-Razer,keyboard,Huntsman Tournament Edition,integrations/razer/art/huntsman-te.svg,model,Tenkeyless,0,0,0
-Razer,keyboard,Huntsman V2,core/ui/art/keys/full-wide.svg,family,Full,0,0,0
-Razer,keyboard,Huntsman V2 Analog,integrations/razer/art/huntsman-elite.svg,model,Full,0,0,0
-Razer,keyboard,Huntsman V2 TKL,core/ui/art/keys/tenkeyless-rail.svg,family,Tenkeyless,0,0,0
-Razer,keyboard,Huntsman V3 HE Magnetic Mini,core/ui/art/keys/mini-low-flat.svg,family,Mini,0,0,0
-Razer,keyboard,Huntsman V3 HE Magnetic TKL 8KHz,core/ui/art/keys/mediatkl-inline-knob-flat.svg,family,MediaTkl,0,0,0
-Razer,keyboard,Huntsman V3 Pro,core/ui/art/keys/full-inline-knob-flat.svg,family,Full,0,0,0
-Razer,keyboard,Huntsman V3 Pro 8KHz,core/ui/art/keys/full-inline-knob-flat.svg,family,Full,0,0,0
-Razer,keyboard,Huntsman V3 Pro Low-Profile TKL 8KHz,core/ui/art/keys/mediatkl-inline-knob-flat.svg,family,MediaTkl,0,0,0
-Razer,keyboard,Huntsman V3 Pro Mini,core/ui/art/keys/mini-low-flat.svg,family,Mini,0,0,0
-Razer,keyboard,Huntsman V3 Pro Mini 8KHz,core/ui/art/keys/mini-low-flat.svg,family,Mini,0,0,0
-Razer,keyboard,Huntsman V3 Pro TKL 8KHz,core/ui/art/keys/mediatkl-inline-knob-flat.svg,family,MediaTkl,0,0,0
-Razer,keyboard,Huntsman V3 Pro TKL White,core/ui/art/keys/mediatkl-inline-knob-flat.svg,family,MediaTkl,0,0,0
-Razer,keyboard,Huntsman V3 TKL 8KHz,core/ui/art/keys/mediatkl-inline-knob-flat.svg,family,MediaTkl,0,0,0
-Razer,keyboard,Huntsman V3 X TKL,core/ui/art/keys/mediatkl-inline-knob-flat.svg,family,MediaTkl,0,0,0
-Razer,keyboard,Joro,core/ui/art/keys/compact75-low-flat.svg,family,Compact75,0,0,0
-Razer,keyboard,Joro (Wireless),core/ui/art/keys/compact75-low-flat.svg,family,Compact75,0,0,0
-Razer,keyboard,Lycosa,core/ui/art/keys/full-chin.svg,family,Full,0,0,0
-Razer,keyboard,Marauder,core/ui/art/keys/full-wide.svg,family,Full,0,0,0
-Razer,keyboard,Nostromo,core/ui/art/keys/hand.svg,family,Standard,0,0,0
-Razer,keyboard,Orbweaver,core/ui/art/keys/hand.svg,family,Standard,0,0,0
-Razer,keyboard,Orbweaver Chroma,core/ui/art/keys/hand.svg,family,Standard,0,0,0
+Razer,keyboard,Huntsman Essential,core/ui/art/keys/full-flat.svg,family,Full,0,0,0
+Razer,keyboard,Huntsman Mini,core/ui/art/keys/mini-low.svg,family,Mini,0,0,0
+Razer,keyboard,Huntsman Mini (JP),core/ui/art/keys/mini-low.svg,family,Mini,0,0,0
+Razer,keyboard,Huntsman Mini Analog,core/ui/art/keys/mini-low.svg,family,Mini,0,0,0
+Razer,keyboard,Huntsman Signature Edition,core/ui/art/keys/mediatkl-knob.svg,family,MediaTkl,0,0,0
+Razer,keyboard,Huntsman Tournament Edition,core/ui/art/keys/tenkeyless-flat.svg,family,Tenkeyless,0,0,0
+Razer,keyboard,Huntsman V2,integrations/razer/art/huntsman-dial.svg,model,Full,0,0,0
+Razer,keyboard,Huntsman V2 Analog,integrations/razer/art/huntsman-dial.svg,model,Full,0,0,0
+Razer,keyboard,Huntsman V2 TKL,core/ui/art/keys/tenkeyless-flat.svg,family,Tenkeyless,0,0,0
+Razer,keyboard,Huntsman V3 HE Magnetic Mini,core/ui/art/keys/mini-low.svg,family,Mini,0,0,0
+Razer,keyboard,Huntsman V3 HE Magnetic TKL 8KHz,core/ui/art/keys/mediatkl-knob.svg,family,MediaTkl,0,0,0
+Razer,keyboard,Huntsman V3 Pro,integrations/razer/art/huntsman-dial.svg,model,Full,0,0,0
+Razer,keyboard,Huntsman V3 Pro 8KHz,integrations/razer/art/huntsman-dial.svg,model,Full,0,0,0
+Razer,keyboard,Huntsman V3 Pro Low-Profile TKL 8KHz,core/ui/art/keys/mediatkl-knob.svg,family,MediaTkl,0,0,0
+Razer,keyboard,Huntsman V3 Pro Mini,core/ui/art/keys/mini-low.svg,family,Mini,0,0,0
+Razer,keyboard,Huntsman V3 Pro Mini 8KHz,core/ui/art/keys/mini-low.svg,family,Mini,0,0,0
+Razer,keyboard,Huntsman V3 Pro TKL 8KHz,core/ui/art/keys/mediatkl-knob.svg,family,MediaTkl,0,0,0
+Razer,keyboard,Huntsman V3 Pro TKL White,core/ui/art/keys/mediatkl-knob.svg,family,MediaTkl,0,0,0
+Razer,keyboard,Huntsman V3 TKL 8KHz,core/ui/art/keys/mediatkl-knob.svg,family,MediaTkl,0,0,0
+Razer,keyboard,Huntsman V3 X TKL,core/ui/art/keys/mediatkl-knob.svg,family,MediaTkl,0,0,0
+Razer,keyboard,Joro,core/ui/art/keys/compact75-low.svg,family,Compact75,0,0,0
+Razer,keyboard,Joro (Wireless),core/ui/art/keys/compact75-low.svg,family,Compact75,0,0,0
+Razer,keyboard,Lycosa,core/ui/art/keys/full-touch.svg,family,Full,0,0,0
+Razer,keyboard,Marauder,core/ui/art/keys/dense-corners.svg,family,Dense,0,0,0
+Razer,keyboard,Nostromo,core/ui/art/keys/pad-tartarus-classic.svg,family,Standard,0,0,0
+Razer,keyboard,Orbweaver,core/ui/art/keys/pad-orbweaver.svg,family,Standard,0,0,0
+Razer,keyboard,Orbweaver Chroma,core/ui/art/keys/pad-orbweaver.svg,family,Standard,0,0,0
 Razer,keyboard,Ornata,core/ui/art/keys/full-chin.svg,family,Full,0,0,0
 Razer,keyboard,Ornata Chroma,core/ui/art/keys/full-chin.svg,family,Full,0,0,0
 Razer,keyboard,Ornata Chroma V2,integrations/razer/art/ornata.svg,model,Full,0,0,0
-Razer,keyboard,Ornata V3,integrations/razer/art/cynosa-ornata.svg,model,Full,0,0,0
-Razer,keyboard,Ornata V3 Rev2,integrations/razer/art/cynosa-ornata.svg,model,Full,0,0,0
-Razer,keyboard,Ornata V3 TKL,core/ui/art/keys/tenkeyless-rail.svg,family,Tenkeyless,0,0,0
-Razer,keyboard,Ornata V3 X,core/ui/art/keys/full-chin.svg,family,Full,0,0,0
-Razer,keyboard,Ornata V3 X Rev2,core/ui/art/keys/full-chin.svg,family,Full,0,0,0
-Razer,keyboard,Pokémon Pikachu Keyboard,core/ui/art/keys/full-wide.svg,family,Full,0,0,0
-Razer,keyboard,Pro Type,core/ui/art/keys/full-wide.svg,family,Full,0,0,0
-Razer,keyboard,Pro Type Ergo (Wired),core/ui/art/keys/full-wide.svg,family,Full,0,0,0
-Razer,keyboard,Pro Type Ergo (Wireless),core/ui/art/keys/full-wide.svg,family,Full,0,0,0
-Razer,keyboard,Pro Type Ultra (Wired),core/ui/art/keys/full-wide.svg,family,Full,0,0,0
-Razer,keyboard,Pro Type Ultra (Wireless),core/ui/art/keys/full-wide.svg,family,Full,0,0,0
-Razer,keyboard,ProType,core/ui/art/keys/full-wide.svg,family,Full,0,0,0
-Razer,keyboard,Reclusa,core/ui/art/keys/full-wide.svg,family,Full,0,0,0
-Razer,keyboard,Reclusa Mini 65% (Wired),core/ui/art/keys/compact-low-sides.svg,family,Compact,0,0,0
-Razer,keyboard,Reclusa Mini 65% (Wireless),core/ui/art/keys/compact-low-sides.svg,family,Compact,0,0,0
-Razer,keyboard,Reclusa X Mini 65%,core/ui/art/keys/compact-low-sides.svg,family,Compact,0,0,0
-Razer,keyboard,Star Wars: The Old Republic Gaming Keyboard,core/ui/art/keys/compact75-pad-rail-wide.svg,family,Compact75,0,0,0
-Razer,keyboard,TRON Gaming Keyboard,core/ui/art/keys/full-wide.svg,family,Full,0,0,0
-Razer,keyboard,Tarantula,core/ui/art/keys/full-bank-media-pro.svg,family,Full,0,0,0
-Razer,keyboard,Tartarus,core/ui/art/keys/hand.svg,family,Standard,0,0,0
-Razer,keyboard,Tartarus Chroma,core/ui/art/keys/hand.svg,family,Standard,0,0,0
-Razer,keyboard,Tartarus Pro,core/ui/art/keys/hand.svg,family,Standard,0,0,0
-Razer,keyboard,Tartarus V2,core/ui/art/keys/hand.svg,family,Standard,0,0,0
-Razer,keyboard,Tartarus V2 Pro,core/ui/art/keys/hand.svg,family,Standard,0,0,0
-Razer,keyboard,Turret Keyboard (Gears of War 5),core/ui/art/keys/tenkeyless-rail.svg,family,Tenkeyless,0,0,0
-Razer,keyboard,Turret Keyboard (Wired),core/ui/art/keys/tenkeyless-rail.svg,family,Tenkeyless,0,0,0
-Razer,keyboard,Turret Keyboard (Wireless),core/ui/art/keys/tenkeyless-rail.svg,family,Tenkeyless,0,0,0
+Razer,keyboard,Ornata V3,core/ui/art/keys/full-quad-round.svg,family,Full,0,0,0
+Razer,keyboard,Ornata V3 Rev2,core/ui/art/keys/full-quad-round.svg,family,Full,0,0,0
+Razer,keyboard,Ornata V3 TKL,core/ui/art/keys/tenkeyless-flat.svg,family,Tenkeyless,0,0,0
+Razer,keyboard,Ornata V3 X,core/ui/art/keys/full-flat.svg,family,Full,0,0,0
+Razer,keyboard,Ornata V3 X Rev2,core/ui/art/keys/full-flat.svg,family,Full,0,0,0
+Razer,keyboard,Pokémon Pikachu Keyboard,core/ui/art/keys/full-chin.svg,family,Full,0,0,0
+Razer,keyboard,Pro Type,core/ui/art/keys/full-flat.svg,family,Full,0,0,0
+Razer,keyboard,Pro Type Ergo (Wired),core/ui/art/keys/full-ergo.svg,family,Standard,0,0,0
+Razer,keyboard,Pro Type Ergo (Wireless),core/ui/art/keys/full-ergo.svg,family,Standard,0,0,0
+Razer,keyboard,Pro Type Ultra (Wired),core/ui/art/keys/full-flat.svg,family,Full,0,0,0
+Razer,keyboard,Pro Type Ultra (Wireless),core/ui/art/keys/full-flat.svg,family,Full,0,0,0
+Razer,keyboard,ProType,core/ui/art/keys/full-flat.svg,family,Full,0,0,0
+Razer,keyboard,Reclusa,core/ui/art/keys/full-orbit.svg,family,Full,0,0,0
+Razer,keyboard,Reclusa Mini 65% (Wired),core/ui/art/keys/compact-low.svg,family,Compact,0,0,0
+Razer,keyboard,Reclusa Mini 65% (Wireless),core/ui/art/keys/compact-low.svg,family,Compact,0,0,0
+Razer,keyboard,Reclusa X Mini 65%,core/ui/art/keys/compact-low.svg,family,Compact,0,0,0
+Razer,keyboard,Star Wars: The Old Republic Gaming Keyboard,core/ui/art/keys/screen-pad-bank.svg,family,Tenkeyless,0,0,0
+Razer,keyboard,TRON Gaming Keyboard,core/ui/art/keys/full-grid.svg,family,Full,0,0,0
+Razer,keyboard,Tarantula,core/ui/art/keys/full-twin-bank.svg,family,Full,0,0,0
+Razer,keyboard,Tartarus,core/ui/art/keys/pad-fifteen.svg,family,Standard,0,0,0
+Razer,keyboard,Tartarus Chroma,core/ui/art/keys/pad-fifteen.svg,family,Standard,0,0,0
+Razer,keyboard,Tartarus Pro,core/ui/art/keys/pad-tartarus.svg,family,Standard,0,0,0
+Razer,keyboard,Tartarus V2,core/ui/art/keys/pad-tartarus.svg,family,Standard,0,0,0
+Razer,keyboard,Tartarus V2 Pro,core/ui/art/keys/pad-tartarus.svg,family,Standard,0,0,0
+Razer,keyboard,Turret Keyboard (Gears of War 5),core/ui/art/keys/tenkeyless-chin-mat.svg,family,Tenkeyless,0,0,0
+Razer,keyboard,Turret Keyboard (Wired),core/ui/art/keys/tenkeyless-chin-mat.svg,family,Tenkeyless,0,0,0
+Razer,keyboard,Turret Keyboard (Wireless),core/ui/art/keys/tenkeyless-chin-mat.svg,family,Tenkeyless,0,0,0
 Razer,microphone,Seiren,core/ui/art/audio/studio-yoke.svg,family,,0,0,2
-Razer,microphone,Seiren Elite,core/ui/art/audio/desktop-dynamic.svg,family,,0,0,2
+Razer,microphone,Seiren Elite,core/ui/art/audio/desktop-dial.svg,family,,0,0,2
 Razer,microphone,Seiren Emote,core/ui/art/audio/pixel-grille.svg,family,,0,0,1
 Razer,microphone,Seiren Emote (USB Audio),core/ui/art/audio/pixel-grille.svg,family,,0,0,1
 Razer,microphone,Seiren Mini,core/ui/art/audio/desktop-mini.svg,family,,0,0,1
@@ -1300,7 +1300,7 @@ Razer,microphone,Seiren V3 Chroma,core/ui/art/audio/desktop-rgb.svg,family,,0,2,
 Razer,microphone,Seiren V3 Chroma 32-Bit,core/ui/art/audio/desktop-rgb.svg,family,,0,2,3
 Razer,microphone,Seiren V3 Mini,core/ui/art/audio/desktop-mini.svg,family,,0,0,1
 Razer,microphone,Seiren V3 Pro,core/ui/art/audio/studio-dynamic.svg,family,,0,1,1
-Razer,microphone,Seiren X,core/ui/art/audio/desktop-capsule.svg,family,,0,0,2
+Razer,microphone,Seiren X,core/ui/art/audio/desktop-cylinder.svg,family,,0,0,2
 Razer,mouse,Abyssus 1800,core/ui/art/mice/classic-slim.svg,family,,5,2,0
 Razer,mouse,Abyssus 2000,core/ui/art/mice/classic-slim.svg,family,,5,2,0
 Razer,mouse,Abyssus 2014,core/ui/art/mice/classic-slim.svg,family,,5,2,0
@@ -1309,7 +1309,7 @@ Razer,mouse,Abyssus Elite D.Va Edition,core/ui/art/mice/classic-slim.svg,family,
 Razer,mouse,Abyssus Essential,core/ui/art/mice/classic-slim.svg,family,,5,2,0
 Razer,mouse,Abyssus Lite,core/ui/art/mice/classic-slim.svg,family,,5,2,0
 Razer,mouse,Abyssus V2,core/ui/art/mice/round-switch.svg,family,,6,2,0
-Razer,mouse,Atheris,core/ui/art/mice/small-oval.svg,family,,8,2,0
+Razer,mouse,Atheris,core/ui/art/mice/compact-round.svg,family,,8,2,0
 Razer,mouse,Basilisk,core/ui/art/mice/diagonal-switch.svg,family,,11,2,0
 Razer,mouse,Basilisk Essential,core/ui/art/mice/diagonal-switch.svg,family,,11,2,0
 Razer,mouse,Basilisk Mobile,core/ui/art/mice/diagonal-switch.svg,family,,11,2,0
@@ -1334,11 +1334,11 @@ Razer,mouse,Basilisk V4 Pro (Wireless),core/ui/art/mice/diagonal-glow.svg,family
 Razer,mouse,Basilisk X HyperSpeed,core/ui/art/mice/diagonal-switch.svg,family,,11,2,0
 Razer,mouse,Boomslang 20th Anniversary Edition,core/ui/art/mice/flared-front.svg,family,,7,2,0
 Razer,mouse,Boomslang Collector's Edition,core/ui/art/mice/flared-front.svg,family,,7,2,0
-Razer,mouse,Cobra,core/ui/art/mice/cut-switch.svg,family,,8,2,0
-Razer,mouse,Cobra HyperSpeed (Wired),core/ui/art/mice/cut-switch.svg,family,,8,2,0
-Razer,mouse,Cobra HyperSpeed (Wireless),core/ui/art/mice/cut-switch.svg,family,,8,2,0
-Razer,mouse,Cobra Pro (Wired),core/ui/art/mice/cut-switch.svg,family,,8,2,0
-Razer,mouse,Cobra Pro (Wireless),core/ui/art/mice/cut-switch.svg,family,,8,2,0
+Razer,mouse,Cobra,core/ui/art/mice/cut-switch.svg,family,,8,5,0
+Razer,mouse,Cobra HyperSpeed (Wired),core/ui/art/mice/cut-switch.svg,family,,8,5,0
+Razer,mouse,Cobra HyperSpeed (Wireless),core/ui/art/mice/cut-switch.svg,family,,8,5,0
+Razer,mouse,Cobra Pro (Wired),core/ui/art/mice/cut-switch.svg,family,,8,5,0
+Razer,mouse,Cobra Pro (Wireless),core/ui/art/mice/cut-switch.svg,family,,8,5,0
 Razer,mouse,Copperhead,core/ui/art/mice/long-rails.svg,family,,7,4,0
 Razer,mouse,DeathAdder,core/ui/art/mice/flared-grip.svg,family,,7,2,0
 Razer,mouse,DeathAdder 1800,core/ui/art/mice/flared-grip.svg,family,,7,2,0
@@ -1360,52 +1360,52 @@ Razer,mouse,DeathAdder V2 Mini,core/ui/art/mice/flared-switch.svg,family,,8,2,0
 Razer,mouse,DeathAdder V2 Pro (Wired),core/ui/art/mice/flared-switch.svg,family,,8,2,0
 Razer,mouse,DeathAdder V2 Pro (Wireless),core/ui/art/mice/flared-switch.svg,family,,8,2,0
 Razer,mouse,DeathAdder V2 X HyperSpeed,core/ui/art/mice/flared-grip.svg,family,,7,2,0
-Razer,mouse,DeathAdder V3,core/ui/art/mice/right-split.svg,family,,7,2,0
-Razer,mouse,DeathAdder V3 HyperSpeed,core/ui/art/mice/right-split.svg,family,,7,2,0
-Razer,mouse,DeathAdder V3 Pro,core/ui/art/mice/right-split.svg,family,,7,2,0
-Razer,mouse,DeathAdder V4 HyperSpeed,core/ui/art/mice/right-split.svg,family,,7,2,0
-Razer,mouse,DeathAdder V4 Pro,core/ui/art/mice/right-split.svg,family,,7,2,0
-Razer,mouse,DeathAdder V4 Pro Carbon Fiber Edition (Wired),core/ui/art/mice/right-split.svg,family,,7,2,0
-Razer,mouse,DeathAdder V4 Pro Carbon Fiber Edition (Wireless),core/ui/art/mice/right-split.svg,family,,7,2,0
+Razer,mouse,DeathAdder V3,core/ui/art/mice/right-notch.svg,family,,7,2,0
+Razer,mouse,DeathAdder V3 HyperSpeed,core/ui/art/mice/right-notch.svg,family,,7,2,0
+Razer,mouse,DeathAdder V3 Pro,core/ui/art/mice/right-notch.svg,family,,7,2,0
+Razer,mouse,DeathAdder V4 HyperSpeed,core/ui/art/mice/right-notch.svg,family,,7,2,0
+Razer,mouse,DeathAdder V4 Pro,core/ui/art/mice/right-notch.svg,family,,7,2,0
+Razer,mouse,DeathAdder V4 Pro Carbon Fiber Edition (Wired),core/ui/art/mice/right-notch.svg,family,,7,2,0
+Razer,mouse,DeathAdder V4 Pro Carbon Fiber Edition (Wireless),core/ui/art/mice/right-notch.svg,family,,7,2,0
 Razer,mouse,Diamondback,core/ui/art/mice/long-rails.svg,family,,7,4,0
 Razer,mouse,Diamondback (1600 DPI),core/ui/art/mice/long-rails.svg,family,,7,4,0
 Razer,mouse,Diamondback 3G,core/ui/art/mice/long-rails.svg,family,,7,4,0
 Razer,mouse,Diamondback Optical Mouse,core/ui/art/mice/long-rails.svg,family,,7,4,0
-Razer,mouse,Habu,core/ui/art/mice/oval-grip.svg,family,,8,2,0
-Razer,mouse,HyperPolling Wireless Dongle,core/ui/art/mice/receiver.svg,family,,0,0,0
-Razer,mouse,Imperator (5600 DPI),core/ui/art/mice/oval-grip.svg,family,,8,2,0
-Razer,mouse,Imperator 2012,core/ui/art/mice/oval-grip.svg,family,,8,2,0
+Razer,mouse,Habu,core/ui/art/mice/flared-long.svg,family,,8,2,0
+Razer,mouse,HyperPolling Wireless Dongle,integrations/razer/art/hyperpolling.svg,model,,0,0,0
+Razer,mouse,Imperator (5600 DPI),core/ui/art/mice/flared-long.svg,family,,8,2,0
+Razer,mouse,Imperator 2012,core/ui/art/mice/flared-long.svg,family,,8,2,0
 Razer,mouse,Jugan,core/ui/art/mice/round-switch.svg,family,,6,2,0
 Razer,mouse,Krait,core/ui/art/mice/classic-slim.svg,family,,5,2,0
 Razer,mouse,Krait 2013,core/ui/art/mice/round-switch.svg,family,,6,2,0
-Razer,mouse,Lachesis (4000 DPI),core/ui/art/mice/balanced-switch.svg,family,,8,2,0
-Razer,mouse,Lachesis (5600 DPI),core/ui/art/mice/balanced-switch.svg,family,,8,2,0
-Razer,mouse,Lancehead 2017 (Wired),core/ui/art/mice/balanced-rails.svg,family,,8,4,0
-Razer,mouse,Lancehead 2017 (Wireless),core/ui/art/mice/balanced-rails.svg,family,,8,4,0
-Razer,mouse,Lancehead 2019 (Wired),core/ui/art/mice/balanced-rails.svg,family,,8,4,0
-Razer,mouse,Lancehead 2019 (Wireless),core/ui/art/mice/balanced-rails.svg,family,,8,4,0
-Razer,mouse,Lancehead Tournament Edition,core/ui/art/mice/balanced-rails.svg,family,,8,4,0
-Razer,mouse,Mamba,core/ui/art/mice/flared-switch.svg,family,,8,2,0
+Razer,mouse,Lachesis (4000 DPI),core/ui/art/mice/balanced-crease.svg,family,,8,2,0
+Razer,mouse,Lachesis (5600 DPI),core/ui/art/mice/balanced-crease.svg,family,,8,2,0
+Razer,mouse,Lancehead 2017 (Wired),core/ui/art/mice/balanced-wing.svg,family,,8,4,0
+Razer,mouse,Lancehead 2017 (Wireless),core/ui/art/mice/balanced-wing.svg,family,,8,4,0
+Razer,mouse,Lancehead 2019 (Wired),core/ui/art/mice/balanced-wing.svg,family,,8,4,0
+Razer,mouse,Lancehead 2019 (Wireless),core/ui/art/mice/balanced-wing.svg,family,,8,4,0
+Razer,mouse,Lancehead Tournament Edition,core/ui/art/mice/balanced-wing.svg,family,,8,4,0
+Razer,mouse,Mamba,core/ui/art/mice/flared-ridge.svg,family,,10,2,0
 Razer,mouse,Mamba 2012 (Wired),core/ui/art/mice/flared-switch.svg,family,,8,2,0
 Razer,mouse,Mamba 2012 (Wireless),core/ui/art/mice/flared-switch.svg,family,,8,2,0
 Razer,mouse,Mamba 2015 (Wired),core/ui/art/mice/flared-rails.svg,family,,10,4,0
 Razer,mouse,Mamba 2015 (Wireless),core/ui/art/mice/flared-rails.svg,family,,10,4,0
-Razer,mouse,Mamba 2018 (Wired),core/ui/art/mice/flared-switch.svg,family,,8,2,0
-Razer,mouse,Mamba 2018 (Wireless),core/ui/art/mice/flared-switch.svg,family,,8,2,0
+Razer,mouse,Mamba 2018 (Wired),core/ui/art/mice/flared-ridge.svg,family,,10,2,0
+Razer,mouse,Mamba 2018 (Wireless),core/ui/art/mice/flared-ridge.svg,family,,10,2,0
 Razer,mouse,Mamba Elite,core/ui/art/mice/flared-rails.svg,family,,10,4,0
-Razer,mouse,Mamba Hyperflux (Wired),core/ui/art/mice/flared-switch.svg,family,,8,2,0
+Razer,mouse,Mamba Hyperflux (Wired),core/ui/art/mice/flared-ridge.svg,family,,10,2,0
 Razer,mouse,Mamba Tournament Edition,core/ui/art/mice/flared-rails.svg,family,,10,4,0
-Razer,mouse,Naga,core/ui/art/mice/side-keypad.svg,family,,20,2,0
-Razer,mouse,Naga 2012,core/ui/art/mice/side-keypad.svg,family,,20,2,0
-Razer,mouse,Naga 2014,core/ui/art/mice/side-keypad.svg,family,,20,2,0
-Razer,mouse,Naga Chroma,core/ui/art/mice/side-keypad.svg,family,,20,2,0
-Razer,mouse,Naga Classic,core/ui/art/mice/side-keypad.svg,family,,20,2,0
-Razer,mouse,Naga Epic,core/ui/art/mice/side-keypad.svg,family,,20,2,0
-Razer,mouse,Naga Epic Chroma,core/ui/art/mice/side-keypad.svg,family,,20,2,0
+Razer,mouse,Naga,core/ui/art/mice/side-keypad-slim.svg,family,,20,2,0
+Razer,mouse,Naga 2012,core/ui/art/mice/side-keypad-slim.svg,family,,20,2,0
+Razer,mouse,Naga 2014,core/ui/art/mice/side-keypad-slim.svg,family,,20,2,0
+Razer,mouse,Naga Chroma,core/ui/art/mice/side-keypad-slim.svg,family,,20,2,0
+Razer,mouse,Naga Classic,core/ui/art/mice/side-keypad-slim.svg,family,,20,2,0
+Razer,mouse,Naga Epic,core/ui/art/mice/side-keypad-slim.svg,family,,20,2,0
+Razer,mouse,Naga Epic Chroma,core/ui/art/mice/side-keypad-slim.svg,family,,20,2,0
 Razer,mouse,Naga Epic Chroma (Dock),core/ui/art/mice/charge-dock.svg,family,,0,0,0
-Razer,mouse,Naga Hex,core/ui/art/mice/side-circle.svg,family,,6,2,0
-Razer,mouse,Naga Hex (Red),core/ui/art/mice/side-circle.svg,family,,6,2,0
-Razer,mouse,Naga Hex V2,core/ui/art/mice/side-circle.svg,family,,6,2,0
+Razer,mouse,Naga Hex,core/ui/art/mice/side-circle.svg,family,,14,2,0
+Razer,mouse,Naga Hex (Red),core/ui/art/mice/side-circle.svg,family,,14,2,0
+Razer,mouse,Naga Hex V2,core/ui/art/mice/side-circle.svg,family,,14,2,0
 Razer,mouse,Naga Left Handed,core/ui/art/mice/side-keypad-left.svg,family,,20,2,0
 Razer,mouse,Naga Pro (Wired),core/ui/art/mice/side-keypad.svg,family,,20,2,0
 Razer,mouse,Naga Pro (Wireless),core/ui/art/mice/side-keypad.svg,family,,20,2,0
@@ -1413,37 +1413,37 @@ Razer,mouse,Naga Pro V2 (Wired),core/ui/art/mice/side-keypad.svg,family,,20,2,0
 Razer,mouse,Naga Pro V2 (Wireless),core/ui/art/mice/side-keypad.svg,family,,20,2,0
 Razer,mouse,Naga Pro V3 (Wired),core/ui/art/mice/side-keypad.svg,family,,20,2,0
 Razer,mouse,Naga Pro V3 (Wireless),core/ui/art/mice/side-keypad.svg,family,,20,2,0
-Razer,mouse,Naga Trinity,core/ui/art/mice/side-keypad.svg,family,,20,2,0
+Razer,mouse,Naga Trinity,core/ui/art/mice/side-keypad-slim.svg,family,,20,2,0
 Razer,mouse,Naga V2 HyperSpeed,core/ui/art/mice/side-keypad.svg,family,,20,2,0
 Razer,mouse,Naga X,core/ui/art/mice/side-keypad.svg,family,,20,2,0
-Razer,mouse,Orochi,core/ui/art/mice/small-oval.svg,family,,8,2,0
-Razer,mouse,Orochi 2011,core/ui/art/mice/small-oval.svg,family,,8,2,0
-Razer,mouse,Orochi 2013,core/ui/art/mice/small-oval.svg,family,,8,2,0
+Razer,mouse,Orochi,core/ui/art/mice/compact-round.svg,family,,8,2,0
+Razer,mouse,Orochi 2011,core/ui/art/mice/compact-round.svg,family,,8,2,0
+Razer,mouse,Orochi 2013,core/ui/art/mice/compact-round.svg,family,,8,2,0
 Razer,mouse,Orochi V2,core/ui/art/mice/small-oval.svg,family,,8,2,0
 Razer,mouse,Orochi V2 (2026),core/ui/art/mice/small-oval.svg,family,,8,2,0
 Razer,mouse,Orochi V2 (Bluetooth),core/ui/art/mice/small-oval.svg,family,,8,2,0
-Razer,mouse,Ouroboros,core/ui/art/mice/split-wings.svg,family,,10,4,0
-Razer,mouse,Ouroboros (Wireless),core/ui/art/mice/split-wings.svg,family,,10,4,0
-Razer,mouse,Pro Click,core/ui/art/mice/thumb-rest.svg,family,,8,2,0
-Razer,mouse,Pro Click Mini,core/ui/art/mice/small-oval.svg,family,,8,2,0
-Razer,mouse,Pro Click V2,core/ui/art/mice/thumb-rest.svg,family,,8,2,0
+Razer,mouse,Ouroboros,core/ui/art/mice/tall-wings.svg,family,,8,4,0
+Razer,mouse,Ouroboros (Wireless),core/ui/art/mice/tall-wings.svg,family,,8,4,0
+Razer,mouse,Pro Click,core/ui/art/mice/thumb-rest.svg,family,,10,2,0
+Razer,mouse,Pro Click Mini,core/ui/art/mice/compact-round.svg,family,,8,2,0
+Razer,mouse,Pro Click V2,core/ui/art/mice/thumb-rest.svg,family,,10,2,0
 Razer,mouse,Pro Click V2 Vertical Edition,core/ui/art/mice/vertical.svg,family,,8,1,0
 Razer,mouse,Salmosa,core/ui/art/mice/round-switch.svg,family,,6,2,0
-Razer,mouse,Spectre,core/ui/art/mice/ambidextrous.svg,family,,7,2,0
-Razer,mouse,Star Wars: The Old Republic Gaming Mouse,core/ui/art/mice/side-keypad.svg,family,,20,2,0
-Razer,mouse,TRON Gaming Mouse,core/ui/art/mice/balanced-rails.svg,family,,8,4,0
-Razer,mouse,Taipan,core/ui/art/mice/balanced-switch.svg,family,,8,2,0
-Razer,mouse,Taipan 3500,core/ui/art/mice/balanced-switch.svg,family,,8,2,0
+Razer,mouse,Spectre,core/ui/art/mice/flat-split.svg,family,,7,2,0
+Razer,mouse,Star Wars: The Old Republic Gaming Mouse,core/ui/art/mice/side-keypad-slim.svg,family,,20,2,0
+Razer,mouse,TRON Gaming Mouse,core/ui/art/mice/balanced-rails.svg,family,,8,5,0
+Razer,mouse,Taipan,core/ui/art/mice/balanced-crease.svg,family,,8,2,0
+Razer,mouse,Taipan 3500,core/ui/art/mice/balanced-crease.svg,family,,8,2,0
 Razer,mouse,Turret Mouse (Gears of War 5),core/ui/art/mice/flared-grip.svg,family,,7,2,0
 Razer,mouse,Turret Mouse for Xbox One,core/ui/art/mice/flared-grip.svg,family,,7,2,0
 Razer,mouse,Viper,core/ui/art/mice/cut-grip.svg,family,,7,2,0
 Razer,mouse,Viper 8kHz,core/ui/art/mice/cut-grip.svg,family,,7,2,0
-Razer,mouse,Viper Mini,core/ui/art/mice/cut-switch.svg,family,,8,2,0
+Razer,mouse,Viper Mini,core/ui/art/mice/cut-glow.svg,family,,8,5,0
 Razer,mouse,Viper Mini Signature Edition,core/ui/art/mice/open-frame.svg,family,,7,2,0
 Razer,mouse,Viper Ultimate (Wired),core/ui/art/mice/cut-grip.svg,family,,7,2,0
 Razer,mouse,Viper Ultimate (Wireless),core/ui/art/mice/cut-grip.svg,family,,7,2,0
-Razer,mouse,Viper V2 Pro,core/ui/art/mice/cut-grip.svg,family,,7,2,0
-Razer,mouse,Viper V3 HyperSpeed,core/ui/art/mice/cut-switch.svg,family,,8,2,0
+Razer,mouse,Viper V2 Pro,core/ui/art/mice/cut-grip-left.svg,family,,7,2,0
+Razer,mouse,Viper V3 HyperSpeed,core/ui/art/mice/slim-switch.svg,family,,8,2,0
 Razer,mouse,Viper V3 Pro,core/ui/art/mice/slim-split.svg,family,,7,2,0
 Razer,mouse,Viper V3 Pro SE (Wired),core/ui/art/mice/slim-split.svg,family,,7,2,0
 Razer,mouse,Viper V3 Pro SE (Wireless),core/ui/art/mice/slim-split.svg,family,,7,2,0
@@ -1522,8 +1522,8 @@ SteelSeries,headset,Arctis 9 (newer),core/ui/art/audio/sling-oval.svg,family,,0,
 SteelSeries,headset,Arctis GameBuds,core/ui/art/audio/button-earbuds.svg,family,,0,0,2
 SteelSeries,headset,Arctis GameBuds X,core/ui/art/audio/button-earbuds.svg,family,,0,0,2
 SteelSeries,headset,Arctis Nova 3,core/ui/art/audio/suspended-disc-lit.svg,family,,0,2,4
-SteelSeries,headset,Arctis Nova 3P Wireless,core/ui/art/audio/suspended-disc.svg,family,,0,0,4
-SteelSeries,headset,Arctis Nova 3X Wireless,core/ui/art/audio/suspended-disc.svg,family,,0,0,4
+SteelSeries,headset,Arctis Nova 3P Wireless,core/ui/art/audio/suspended-foam-boom.svg,family,,0,0,4
+SteelSeries,headset,Arctis Nova 3X Wireless,core/ui/art/audio/suspended-foam-boom.svg,family,,0,0,4
 SteelSeries,headset,Arctis Nova 4,core/ui/art/audio/suspended-disc.svg,family,,0,0,4
 SteelSeries,headset,Arctis Nova 4X,core/ui/art/audio/suspended-disc.svg,family,,0,0,4
 SteelSeries,headset,Arctis Nova 5,core/ui/art/audio/suspended-disc.svg,family,,0,0,4
@@ -1549,51 +1549,51 @@ SteelSeries,headset,Arctis Nova Pro Xbox,core/ui/art/audio/suspended-alloy.svg,f
 SteelSeries,headset,Arctis Pro,core/ui/art/audio/sling-oval-lit.svg,family,,0,2,4
 SteelSeries,headset,Arctis Pro + GameDAC,core/ui/art/audio/sling-oval-lit.svg,family,,0,2,4
 SteelSeries,headset,Arctis Pro Wireless,core/ui/art/audio/sling-oval.svg,family,,0,0,4
-SteelSeries,headset,Dell Performance AE2,core/ui/art/audio/gimbal-disc.svg,family,,0,0,4
-SteelSeries,headset,Diablo III,core/ui/art/audio/dual-wire.svg,family,,0,0,4
-SteelSeries,headset,Siberia 150,core/ui/art/audio/round-mesh.svg,family,,0,0,4
-SteelSeries,headset,Siberia 350,core/ui/art/audio/dual-wire.svg,family,,0,0,4
-SteelSeries,headset,Siberia [RAW] Prism,core/ui/art/audio/round-mesh.svg,family,,0,0,4
-SteelSeries,headset,Siberia v2 Frost Blue,core/ui/art/audio/dual-wire.svg,family,,0,0,4
-SteelSeries,headset,Siberia v3 Prism,core/ui/art/audio/dual-wire.svg,family,,0,0,4
-SteelSeries,headset,The Sims 4,core/ui/art/audio/gimbal-disc.svg,family,,0,0,4
-SteelSeries,keyboard,Apex (2014),core/ui/art/keys/full-wide-media-bank.svg,family,Full,0,0,0
-SteelSeries,keyboard,Apex 100,core/ui/art/keys/full-flat-rail.svg,family,Full,0,0,0
-SteelSeries,keyboard,Apex 150,core/ui/art/keys/full-flat-rail.svg,family,Full,0,0,0
-SteelSeries,keyboard,Apex 3,core/ui/art/keys/full-inline-roll-chin.svg,family,Full,0,0,0
+SteelSeries,headset,Dell Performance AE2,core/ui/art/audio/ring-round.svg,family,,0,0,4
+SteelSeries,headset,Diablo III,core/ui/art/audio/halo-wire.svg,family,,0,0,4
+SteelSeries,headset,Siberia 150,core/ui/art/audio/ring-round.svg,family,,0,0,4
+SteelSeries,headset,Siberia 350,core/ui/art/audio/halo-wire.svg,family,,0,0,4
+SteelSeries,headset,Siberia [RAW] Prism,core/ui/art/audio/ring-round.svg,family,,0,0,4
+SteelSeries,headset,Siberia v2 Frost Blue,core/ui/art/audio/halo-wire.svg,family,,0,0,4
+SteelSeries,headset,Siberia v3 Prism,core/ui/art/audio/halo-wire.svg,family,,0,0,4
+SteelSeries,headset,The Sims 4,core/ui/art/audio/ring-round.svg,family,,0,0,4
+SteelSeries,keyboard,Apex (2014),core/ui/art/keys/full-wedge-row.svg,family,Full,0,0,0
+SteelSeries,keyboard,Apex 100,core/ui/art/keys/full-badge.svg,family,Full,0,0,0
+SteelSeries,keyboard,Apex 150,core/ui/art/keys/full-badge.svg,family,Full,0,0,0
+SteelSeries,keyboard,Apex 3,core/ui/art/keys/full-roll-frame.svg,family,Full,0,0,0
 SteelSeries,keyboard,Apex 3 TKL,integrations/steel/panel/art/apex-3.svg,model,MediaTkl,0,0,0
-SteelSeries,keyboard,Apex 300,core/ui/art/keys/full-wide-media-bank.svg,family,Full,0,0,0
-SteelSeries,keyboard,Apex 350,core/ui/art/keys/full-wide-media-bank.svg,family,Full,0,0,0
-SteelSeries,keyboard,Apex 5,core/ui/art/keys/full-flat-rail-oled.svg,family,Full,0,0,0
-SteelSeries,keyboard,Apex 5 (2024),core/ui/art/keys/full-flat-rail-oled.svg,family,Full,0,0,0
-SteelSeries,keyboard,Apex 7,core/ui/art/keys/full-flat-rail-oled.svg,family,Full,0,0,0
-SteelSeries,keyboard,Apex 7 (2024),core/ui/art/keys/full-flat-rail-oled.svg,family,Full,0,0,0
+SteelSeries,keyboard,Apex 300,core/ui/art/keys/full-wedge-row.svg,family,Full,0,0,0
+SteelSeries,keyboard,Apex 350,core/ui/art/keys/full-wedge-row.svg,family,Full,0,0,0
+SteelSeries,keyboard,Apex 5,core/ui/art/keys/full-oled.svg,family,Full,0,0,0
+SteelSeries,keyboard,Apex 5 (2024),core/ui/art/keys/full-oled.svg,family,Full,0,0,0
+SteelSeries,keyboard,Apex 7,core/ui/art/keys/full-oled.svg,family,Full,0,0,0
+SteelSeries,keyboard,Apex 7 (2024),core/ui/art/keys/full-oled.svg,family,Full,0,0,0
 SteelSeries,keyboard,Apex 7 TKL,integrations/steel/panel/art/apex-7-tkl.svg,model,Standard,0,0,0
 SteelSeries,keyboard,Apex 9 Mini,core/ui/art/keys/mini-wide.svg,family,Mini,0,0,0
-SteelSeries,keyboard,Apex 9 TKL,core/ui/art/keys/mediatkl-inline-roll-flat.svg,family,MediaTkl,0,0,0
-SteelSeries,keyboard,Apex M400,core/ui/art/keys/full-flat-rail.svg,family,Full,0,0,0
-SteelSeries,keyboard,Apex M500,core/ui/art/keys/full-flat-rail.svg,family,Full,0,0,0
-SteelSeries,keyboard,Apex M500 Evil Geniuses,core/ui/art/keys/full-flat-rail.svg,family,Full,0,0,0
-SteelSeries,keyboard,Apex M650,core/ui/art/keys/full-flat-rail.svg,family,Full,0,0,0
-SteelSeries,keyboard,Apex M750,core/ui/art/keys/full-flat-rail.svg,family,Full,0,0,0
-SteelSeries,keyboard,Apex M750 TKL,core/ui/art/keys/tenkeyless-flat-low.svg,family,Tenkeyless,0,0,0
-SteelSeries,keyboard,Apex M750 TKL PUBG,core/ui/art/keys/tenkeyless-flat-low.svg,family,Tenkeyless,0,0,0
-SteelSeries,keyboard,Apex M800,core/ui/art/keys/full-wide-media-bank.svg,family,Full,0,0,0
-SteelSeries,keyboard,Apex M800 Dota 2,core/ui/art/keys/full-wide-media-bank.svg,family,Full,0,0,0
-SteelSeries,keyboard,Apex M800 Dota 2 2015,core/ui/art/keys/full-wide-media-bank.svg,family,Full,0,0,0
-SteelSeries,keyboard,Apex Pro,core/ui/art/keys/full-flat-rail-oled.svg,family,Full,0,0,0
-SteelSeries,keyboard,Apex Pro Gen 3,core/ui/art/keys/full-flat-rail-oled.svg,family,Full,0,0,0
+SteelSeries,keyboard,Apex 9 TKL,core/ui/art/keys/mediatkl-roll.svg,family,MediaTkl,0,0,0
+SteelSeries,keyboard,Apex M400,core/ui/art/keys/full-badge.svg,family,Full,0,0,0
+SteelSeries,keyboard,Apex M500,core/ui/art/keys/full-badge.svg,family,Full,0,0,0
+SteelSeries,keyboard,Apex M500 Evil Geniuses,core/ui/art/keys/full-badge.svg,family,Full,0,0,0
+SteelSeries,keyboard,Apex M650,core/ui/art/keys/full-plate.svg,family,Full,0,0,0
+SteelSeries,keyboard,Apex M750,core/ui/art/keys/full-badge.svg,family,Full,0,0,0
+SteelSeries,keyboard,Apex M750 TKL,core/ui/art/keys/tenkeyless-badge.svg,family,Tenkeyless,0,0,0
+SteelSeries,keyboard,Apex M750 TKL PUBG,core/ui/art/keys/tenkeyless-badge.svg,family,Tenkeyless,0,0,0
+SteelSeries,keyboard,Apex M800,core/ui/art/keys/full-wedge-bank.svg,family,Full,0,0,0
+SteelSeries,keyboard,Apex M800 Dota 2,core/ui/art/keys/full-wedge-bank.svg,family,Full,0,0,0
+SteelSeries,keyboard,Apex M800 Dota 2 2015,core/ui/art/keys/full-wedge-bank.svg,family,Full,0,0,0
+SteelSeries,keyboard,Apex Pro,core/ui/art/keys/full-oled.svg,family,Full,0,0,0
+SteelSeries,keyboard,Apex Pro Gen 3,core/ui/art/keys/full-oled.svg,family,Full,0,0,0
 SteelSeries,keyboard,Apex Pro Mini,core/ui/art/keys/mini-wide.svg,family,Mini,0,0,0
 SteelSeries,keyboard,Apex Pro Mini Gen 3,core/ui/art/keys/mini-wide.svg,family,Mini,0,0,0
 SteelSeries,keyboard,Apex Pro Mini Wireless,core/ui/art/keys/mini-wide.svg,family,Mini,0,0,0
-SteelSeries,keyboard,Apex Pro TKL,core/ui/art/keys/mediatkl-flat-rail-oled.svg,family,MediaTkl,0,0,0
-SteelSeries,keyboard,Apex Pro TKL 2023,core/ui/art/keys/mediatkl-flat-rail-oled.svg,family,MediaTkl,0,0,0
-SteelSeries,keyboard,Apex Pro TKL Gen 3,core/ui/art/keys/mediatkl-flat-rail-oled.svg,family,MediaTkl,0,0,0
-SteelSeries,keyboard,Apex Pro TKL Wireless 2023,core/ui/art/keys/mediatkl-flat-rail-oled.svg,family,MediaTkl,0,0,0
-SteelSeries,keyboard,Apex Pro TKL Wireless Gen 3,core/ui/art/keys/mediatkl-flat-rail-oled.svg,family,MediaTkl,0,0,0
-SteelSeries,keyboard,Apex [RAW],core/ui/art/keys/full-wide-media-bank.svg,family,Full,0,0,0
-SteelSeries,keyboard,Guild Wars 2,core/ui/art/keys/full-wide-media-bank.svg,family,Full,0,0,0
-SteelSeries,keyboard,OMEN Keyboard,core/ui/art/keys/full-wide-media-bank.svg,family,Full,0,0,0
+SteelSeries,keyboard,Apex Pro TKL,core/ui/art/keys/mediatkl-oled.svg,family,MediaTkl,0,0,0
+SteelSeries,keyboard,Apex Pro TKL 2023,core/ui/art/keys/mediatkl-oled.svg,family,MediaTkl,0,0,0
+SteelSeries,keyboard,Apex Pro TKL Gen 3,core/ui/art/keys/mediatkl-oled.svg,family,MediaTkl,0,0,0
+SteelSeries,keyboard,Apex Pro TKL Wireless 2023,core/ui/art/keys/mediatkl-oled.svg,family,MediaTkl,0,0,0
+SteelSeries,keyboard,Apex Pro TKL Wireless Gen 3,core/ui/art/keys/mediatkl-oled.svg,family,MediaTkl,0,0,0
+SteelSeries,keyboard,Apex [RAW],core/ui/art/keys/full-wedge-row.svg,family,Full,0,0,0
+SteelSeries,keyboard,Guild Wars 2,core/ui/art/keys/full-wedge-row.svg,family,Full,0,0,0
+SteelSeries,keyboard,OMEN Keyboard,core/ui/art/keys/full-badge.svg,family,Full,0,0,0
 SteelSeries,microphone,Alias,core/ui/art/audio/suspended-capsule.svg,family,,0,0,2
 SteelSeries,microphone,Alias Pro,core/ui/art/audio/suspended-studio.svg,family,,0,0,1
 SteelSeries,mouse,Aerox 3,core/ui/art/mice/diamond-shell.svg,family,,8,3,0
@@ -1615,7 +1615,7 @@ SteelSeries,mouse,Prime Mini Wireless,core/ui/art/mice/right-taper.svg,family,,7
 SteelSeries,mouse,Prime Rainbow 6 Siege Black Ice Edition,core/ui/art/mice/right-taper.svg,family,,7,1,0
 SteelSeries,mouse,Prime Wireless,core/ui/art/mice/right-taper.svg,family,,7,1,0
 SteelSeries,mouse,Prime+,core/ui/art/mice/right-taper.svg,family,,7,1,0
-SteelSeries,mouse,Rival,integrations/steel/panel/art/rival-2.svg,model,,8,2,0
+SteelSeries,mouse,Rival,core/ui/art/mice/long-grip.svg,family,,8,2,0
 SteelSeries,mouse,Rival 100,core/ui/art/mice/oval-grip.svg,family,,8,1,0
 SteelSeries,mouse,Rival 100 (Dell China),core/ui/art/mice/oval-grip.svg,family,,8,1,0
 SteelSeries,mouse,Rival 100 Dota 2 Edition (Lenovo),core/ui/art/mice/oval-grip.svg,family,,8,1,0
@@ -1624,9 +1624,9 @@ SteelSeries,mouse,Rival 100 PC Bang,core/ui/art/mice/oval-grip.svg,family,,8,0,0
 SteelSeries,mouse,Rival 105,core/ui/art/mice/oval-grip.svg,family,,8,1,0
 SteelSeries,mouse,Rival 106,core/ui/art/mice/oval-grip.svg,family,,8,1,0
 SteelSeries,mouse,Rival 110,core/ui/art/mice/oval-grip.svg,family,,8,1,0
-SteelSeries,mouse,Rival 3,core/ui/art/mice/low-switch.svg,family,,8,4,0
-SteelSeries,mouse,Rival 3 (firmware v0.37.0.0),core/ui/art/mice/low-switch.svg,family,,8,4,0
-SteelSeries,mouse,Rival 3 Gen 2,core/ui/art/mice/low-switch.svg,family,,8,3,0
+SteelSeries,mouse,Rival 3,core/ui/art/mice/low-glow.svg,family,,8,4,0
+SteelSeries,mouse,Rival 3 (firmware v0.37.0.0),core/ui/art/mice/low-glow.svg,family,,8,4,0
+SteelSeries,mouse,Rival 3 Gen 2,core/ui/art/mice/low-glow.svg,family,,8,3,0
 SteelSeries,mouse,Rival 3 Wireless,core/ui/art/mice/low-switch.svg,family,,8,0,0
 SteelSeries,mouse,Rival 3 Wireless Gen 2,core/ui/art/mice/low-switch.svg,family,,8,0,0
 SteelSeries,mouse,Rival 300,core/ui/art/mice/long-grip.svg,family,,8,2,0
@@ -1680,18 +1680,18 @@ SteelSeries,mousepad,QcK Prism Cloth XL Neo Noir,core/ui/art/desk/pad-xl.svg,fam
 SteelSeries,mousepad,QcK Prism Cloth XL Neon Rider,core/ui/art/desk/pad-xl.svg,family,,0,2,0
 SteelSeries,speakers,Arena 7,core/ui/art/audio/two-way-pair.svg,family,,0,2,0
 SteelSeries,speakers,Arena 9,core/ui/art/audio/two-way-surround.svg,family,,0,2,0
-Wooting,keyboard,60HE,core/ui/art/keys/mini-flat-strap.svg,family,Mini,0,0,0
-Wooting,keyboard,60HE (ARM),core/ui/art/keys/mini-flat-strap.svg,family,Mini,0,0,0
-Wooting,keyboard,60HE v2,core/ui/art/keys/mini-flat-strap.svg,family,Mini,0,0,0
-Wooting,keyboard,60HE+,core/ui/art/keys/mini-flat-strap.svg,family,Mini,0,0,0
-Wooting,keyboard,80HE,core/ui/art/keys/eighty-flat-wide-signal.svg,family,Eighty,0,0,0
-Wooting,keyboard,80HE+,core/ui/art/keys/eighty-flat-wide-signal.svg,family,Eighty,0,0,0
-Wooting,keyboard,One,core/ui/art/keys/tenkeyless-rail.svg,family,Tenkeyless,0,0,0
-Wooting,keyboard,One (firmware 1.x),core/ui/art/keys/tenkeyless-rail.svg,family,Tenkeyless,0,0,0
-Wooting,keyboard,Two,core/ui/art/keys/full-flat-rail.svg,family,Full,0,0,0
-Wooting,keyboard,Two (firmware 1.x),core/ui/art/keys/full-flat-rail.svg,family,Full,0,0,0
-Wooting,keyboard,Two HE,core/ui/art/keys/full-flat-rail.svg,family,Full,0,0,0
-Wooting,keyboard,Two HE (ARM),core/ui/art/keys/full-flat-rail.svg,family,Full,0,0,0
-Wooting,keyboard,Two Lekker Edition,core/ui/art/keys/full-flat-rail.svg,family,Full,0,0,0
+Wooting,keyboard,60HE,core/ui/art/keys/mini-loop.svg,family,Mini,0,0,0
+Wooting,keyboard,60HE (ARM),core/ui/art/keys/mini-loop.svg,family,Mini,0,0,0
+Wooting,keyboard,60HE v2,core/ui/art/keys/mini-loop.svg,family,Mini,0,0,0
+Wooting,keyboard,60HE+,core/ui/art/keys/mini-loop.svg,family,Mini,0,0,0
+Wooting,keyboard,80HE,core/ui/art/keys/eighty-signal.svg,family,Eighty,0,0,0
+Wooting,keyboard,80HE+,core/ui/art/keys/eighty-signal.svg,family,Eighty,0,0,0
+Wooting,keyboard,One,core/ui/art/keys/tenkeyless-frame.svg,family,Tenkeyless,0,0,0
+Wooting,keyboard,One (firmware 1.x),core/ui/art/keys/tenkeyless-frame.svg,family,Tenkeyless,0,0,0
+Wooting,keyboard,Two,core/ui/art/keys/full-quad.svg,family,Full,0,0,0
+Wooting,keyboard,Two (firmware 1.x),core/ui/art/keys/full-quad.svg,family,Full,0,0,0
+Wooting,keyboard,Two HE,core/ui/art/keys/full-quad.svg,family,Full,0,0,0
+Wooting,keyboard,Two HE (ARM),core/ui/art/keys/full-quad.svg,family,Full,0,0,0
+Wooting,keyboard,Two Lekker Edition,core/ui/art/keys/full-quad.svg,family,Full,0,0,0
 Wooting,keyboard,UwU,core/ui/art/keys/three.svg,family,Standard,0,0,0
 Wooting,keyboard,UwU RGB,core/ui/art/keys/three.svg,family,Standard,0,0,0

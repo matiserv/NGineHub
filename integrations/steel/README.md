@@ -11,7 +11,7 @@ On Windows, open **Tools → Audio** in NGineHub or launch `audiongine.exe` and 
 
 1. Close SteelSeries GG and disable its automatic startup. Both apps control the same devices.
 2. Select your headset as the output in Discord. Sonar outputs disappear when GG closes.
-3. Enable **Audio module** in the **Mixer** tab. Assign each app to Game or Chat, set its volume and try the headset dial.
+3. Enable **Audio module** in the **Mixer** tab. Apps join Game by default and known voice apps join Chat. Set their volume here, in the Windows volume mixer or in Xbox Game Bar and try the headset dial.
 4. In **Tools → Audio → Equalizer**, enable **Separate EQs without added latency** on a compatible output for separate Game and Chat curves.
 5. On the **Microphone** tab, enable processing on the mic so other apps receive clean audio from your usual input. Disable Krisp in Discord. You can also use a virtual cable as described below.
 

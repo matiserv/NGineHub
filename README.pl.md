@@ -14,7 +14,7 @@
 
 <p align="center">
   <a href="https://github.com/matiserv/NGineHub/releases"><strong>Pobierz na Windows i Linuksa</strong></a> ·
-  <a href="docs/v0.4.4.md">Nowości w v0.4.4</a> ·
+  <a href="docs/v0.4.5.md">Nowości w v0.4.5</a> ·
   <a href="docs/linux.md">Instrukcja dla Linuksa</a> ·
   <a href="#sprzęt">Sprzęt</a> ·
   <a href="#studio-rgb">Studio RGB</a> ·
@@ -73,7 +73,7 @@ Pobierz archiwum dla swojej dystrybucji oraz `SHA256SUMS.txt`. Sprawdź [wymagan
 
 ```sh
 tar -xzf NGineHub-linux-debian13-x64.tar.gz
-cd NGineHub-0.4.4-linux-debian13-x64
+cd NGineHub-0.4.5-linux-debian13-x64
 ./nginehub
 ```
 
@@ -99,13 +99,13 @@ Kliknij **Edytuj pulpit** i w sekcji **Przypnij urządzenie** wybierz podłączo
 
 ## Sprzęt
 
-Znajdź swój model na [liście urządzeń dla Windows](checked.md). Katalog v0.4.4 zawiera **1693 nazwy**. Na 7 urządzeniach sprawdzono działanie programu, 1580 powinno działać, a 106 program tylko rozpoznaje. Obsługa może ograniczać się do odczytu baterii. Sprawdź [zmiany w obsłudze USB w 0.4.4](docs/v0.4.4.md#what-the-usb-tests-cover) oraz [dotychczasowe funkcje i ograniczenia](docs/v0.4.3.md) swojego wariantu.
+Znajdź swój model na [liście urządzeń dla Windows](checked.md). Katalog v0.4.5 zawiera **1693 nazwy**. Na 7 urządzeniach sprawdzono działanie programu, 1580 powinno działać, a 106 program tylko rozpoznaje. Obsługa może ograniczać się do odczytu baterii. Sprawdź [zmiany w obsłudze USB w 0.4.4](docs/v0.4.4.md#what-the-usb-tests-cover) oraz [dotychczasowe funkcje i ograniczenia](docs/v0.4.3.md) swojego wariantu.
 
 ### Grafiki urządzeń
 
-![Rysunki w NGineHub przedstawiają klawiaturę Thor 230, sześć myszy, mikrofon Alias, głośniki Arena 7, słuchawki Kraken Kitty V2 Pro, kierownicę G923 i podkładkę QcK Prism](docs/images/devices-0.4.4.png)
+![Rysunki w NGineHub przedstawiają klawiaturę Thor 230, sześć myszy, mikrofon Alias, głośniki Arena 7, słuchawki Kraken Kitty V2 Pro, kierownicę G923 i podkładkę QcK Prism](docs/images/devices.png)
 
-W [wykazie grafik](docs/device-artwork.csv) znajdziesz 1696 wpisów i 372 lokalne pliki SVG. Kilka nazw występuje w więcej niż jednej kategorii sprzętu. Pokrewne modele mogą korzystać z tego samego rysunku, więc kształt obudowy i położenie przycisków mogą się różnić między wersjami.
+W [wykazie grafik](docs/device-artwork.csv) znajdziesz 1696 wpisów i 552 lokalne pliki SVG. Kilka nazw występuje w więcej niż jednej kategorii sprzętu. Pokrewne modele mogą korzystać z tego samego rysunku, więc kształt obudowy i położenie przycisków mogą się różnić między wersjami. W [przeglądzie ilustracji](docs/artwork-review/README.md) znajdziesz modele odniesienia i zdjęcia porównawcze.
 
 Panel urządzenia nakłada na rysunek układ klawiszy i zaznacza obsługiwane przyciski oraz strefy podświetlenia. Jeden punkt może oznaczać całą strefę. Jeśli brakuje dokładnej mapy diod, Studio RGB może pokazać próbkę koloru.
 
@@ -335,7 +335,7 @@ Możesz sterować balansem z innego urządzenia niż to, na którym słuchasz. W
 
 W Windows otwórz **Narzędzia → Audio** w NGineHub lub uruchom `audiongine.exe` i włącz **Moduł audio**. Mikser, obróbka mikrofonu, korektor, profile i skróty audio działają w procesie `audiongine-engine.exe`. Po nowej instalacji moduł jest wyłączony. Przy pierwszym uruchomieniu przenosi ustawienia audio z `steelngine.json` do `audiongine.json` obok programu. Hub wznawia pracę modułu tylko wtedy, gdy pozostał włączony. Fizyczne pokrętło ChatMix korzysta ze SteelNGine przy zgodnym sprzęcie SteelSeries. Suwak programowy działa niezależnie.
 
-1. W **Audio → Miks** wybierz wyjście Windows, na którym słychać grę i rozmowę. Uruchom obie aplikacje i przypisz grę do kanału **Gra**, a komunikator do **Czat**. **Brak** przywraca poziom bazowy i wyłącza aplikację z miksowania.
+1. W **Audio → Miks** wybierz wyjście Windows, na którym słychać grę i rozmowę. Aplikacje trafiają domyślnie do kanału **Gra**, a znane komunikatory do **Czat**. W razie potrzeby przenieś aplikację. **Brak** przywraca poziom bazowy i zostawia ją poza miksem. Głośność aplikacji zmienisz też w mikserze Windows i w Xbox Game Bar (**Win+G**).
 2. Wybierz **Suwak** i przesuń balans w stronę gry lub czatu. **Wyśrodkuj** znosi dodatkowe tłumienie. Regulacja działa niezależnie od marki słuchawek. Aplikacje korzystające z jednej [sesji audio Windows](https://learn.microsoft.com/en-us/windows/win32/coreaudio/audio-sessions) mają wspólną głośność.
 3. Wybierz **Pokrętło**, jeśli Twoje słuchawki lub stacja SteelSeries zgłaszają jego położenie.
 

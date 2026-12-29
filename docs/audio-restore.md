@@ -1,20 +1,39 @@
 # AudioNGine session volume recovery
 
-The direct Windows mixer changes only the sessions assigned to Game or Chat.
-Chat takes precedence if an imported profile puts an application on both lists.
-An unassigned application keeps its own volume and bypasses the equaliser, even
-if the profile still contains a volume override for it. Moving a session off
-both lists restores its base level. AudioNGine leaves the endpoint master
-volume and session mute state alone.
+The direct Windows mixer adds every application to Game unless it is on the Chat
+list or the user set it to **None**. Windows system sounds are not an application
+and join a channel only when assigned. Chat takes precedence if an imported
+profile puts an application on several lists. An application set to **None** keeps
+its own volume and bypasses the equaliser, even if the profile still contains a
+volume override for it. Setting it to **None** restores its base level. Releases
+0.4.2 to 0.4.4 did not store that choice, so set such applications to **None**
+again after updating. AudioNGine leaves the endpoint master volume and session
+mute state alone.
 
 ## Volume changes
 
 The session target is `V = Vbase × G`. The gain includes the channel balance,
 the application setting, Game ducking and, when needed, the gain from the
-equaliser. Each calculation starts from the same base. The Windows slider shows the effective volume. Increasing it from 40% to
-42% at 50% gain updates the base from 80% to 84%. The base is capped at
-100%. Below 0.1% gain the slider sets the base directly to avoid division by
-zero. Removing an assignment preserves the latest user adjustment.
+equaliser. Each calculation starts from the same base. The Windows slider shows
+the effective volume. Increasing it from 40% to 42% at 50% gain updates the base
+from 80% to 84%. The base is capped at 100%. Removing an assignment preserves the
+latest user adjustment.
+
+The Windows volume mixer and Xbox Game Bar move the same session slider, and it
+stays where the user puts it. When the requested level is above what the channel
+allows, the base becomes 100% and the application setting takes the rest. At 12%
+channel gain, moving the slider to 50% stores an application setting above 100%.
+The setting is saved about 0.3 seconds after the slider stops and appears in the
+**Mixer** page. **Match volumes** clears it. Later channel and dial changes scale
+from the new level. Once the channel alone reaches 100%, the excess is dropped so
+the dial works over its full travel. Lowering the slider removes the excess before
+it lowers the base.
+
+Three cases keep the channel in control. Below 0.1% channel gain, for example with
+Game muted, the slider sets the base directly and stays silent. While Game is
+ducked, a higher level takes effect after the conversation. During the first two
+seconds of a session a change counts as the base, because players write their own
+100% when they start.
 
 Every session write carries a dedicated [Core Audio event context](https://learn.microsoft.com/en-us/windows/win32/api/audiopolicy/nf-audiopolicy-iaudiosessionevents-onsimplevolumechanged).
 The listener ignores AudioNGine's own changes and mute-only events. It only
@@ -128,6 +147,15 @@ If recovery is incomplete, the interactive uninstaller offers three choices.
 Automated tests use temporary files, synthetic session identifiers, simulated
 volume transitions and a local COM event sink. They cover interrupted writes,
 recovery, independent outputs and instances, repeated turns, manual changes
-at zero gain and on exit, unassigned applications, observed manual unmute and
-bounded retries for the owner lock. There was no live endpoint, sleep/resume,
-interactive uninstall or physical headset test during this change.
+at zero gain and on exit, excluded applications, observed manual unmute and
+bounded retries for the owner lock. There was no sleep/resume, interactive
+uninstall or physical headset test during this change.
+
+An ignored test moves a real Windows session slider. It plays silence from a
+second process and leaves other applications on that output out of the mix. Use a
+virtual cable.
+
+```powershell
+$env:NGINE_TEST_OUTPUT = "CABLE Input"
+cargo test -p steelngine-engine --lib a_real_windows_slider -- --ignored
+```

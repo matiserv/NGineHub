@@ -1,6 +1,6 @@
 # AudioNGine input devices and endpoint control on Windows
 
-Choose the output in the mixer. Assign each participating program to **Game** or **Chat**. Selecting **None** returns its individual volume and removes it from direct processing. Choose the software slider for cross-brand control or the existing SteelSeries dial for its dedicated path. Selecting a source does not select a playback device. Changing the playback device keeps the balance.
+Choose the output in the mixer. Programs join **Game** by default and known voice apps join **Chat**. Selecting **None** returns a program's individual volume and keeps it out of direct processing. Choose the software slider for cross-brand control or the existing SteelSeries dial for its dedicated path. Selecting a source does not select a playback device. Changing the playback device keeps the balance.
 
 ## Input matrix
 
