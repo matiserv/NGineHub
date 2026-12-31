@@ -17,6 +17,7 @@ use ngine_core::{
 use crate::{preferences::Settings, spatial::Spatial, widgets::*};
 
 pub(crate) mod figures;
+pub(crate) use figures::Target;
 pub(crate) use figures::sync_preview;
 use figures::{Light, Models, figure, layers, pulse_ring, surface};
 
@@ -33,15 +34,38 @@ const HISTORY: usize = 32;
 /// Punkty na mapie są wiązane z kluczem USB, nigdy z numerem na etykiecie.
 /// Przy jednej myszy zachowujemy pozycję z istniejącego układu.
 pub(crate) fn assign_instances(layout: &mut Layout, inventory: &crate::Inventory) {
-    for kind in [crate::DeviceKind::Mouse, crate::DeviceKind::Strip] {
+    for kind in crate::DeviceKind::ALL {
         let part = kind.art();
-        let devices: Vec<_> = inventory
-            .lighting()
-            .filter(|r| r.device.kind == kind)
-            .filter_map(|r| Some((r.device.instance.as_deref()?, r.device.name.as_str())))
-            .collect();
-        if !devices.is_empty() {
-            layout.reconcile(part, &devices);
+        let legacy = matches!(part, Part::Mouse | Part::Strip);
+        let mut exact = Vec::new();
+        let mut other = Vec::new();
+        for report in inventory.lighting().filter(|r| r.device.kind == kind) {
+            let device = &report.device;
+            let Some(id) = device.instance.as_deref() else {
+                continue;
+            };
+            if crate::hardware::is_rgbngine(report.entry) {
+                if device.shared_rgb {
+                    exact.push((id, device.name.as_str()));
+                }
+            } else if legacy || device.shared_rgb {
+                other.push((id, device.name.as_str()));
+            }
+        }
+        if legacy {
+            layout.reconcile(part, &other);
+        } else if !exact.is_empty() || layout.slots(part).any(|s| layout.instance_id(s).is_some()) {
+            // Zachowaj dawny wspólny punkt, dopóki nie ma pozycji
+            // przypisanych konkretnym urządzeniom. Przy
+            // podziale pierwszeństwo do tego miejsca ma dotychczasowa marka.
+            for (id, name) in other {
+                layout.assign(part, id, name);
+            }
+        }
+        // Również pojedyncza sztuka potrzebuje trwałego klucza.
+        // Po odpięciu kolejny egzemplarz może dostać tę samą nazwę.
+        for (id, name) in exact {
+            layout.assign_exact(part, id, name);
         }
     }
 }
@@ -56,6 +80,8 @@ pub(crate) struct Studio {
     focus: FocusHandle,
     pub(crate) layout: Layout,
     selection: Slot,
+    /// Camera only. This never narrows the real outputs in the saved layout.
+    pub(crate) closeup: Option<Target>,
     history: Vec<Layout>,
     future: Vec<Layout>,
     drag: Option<Drag>,
@@ -81,9 +107,12 @@ fn translate(layout: &mut Layout, part: Slot, x: f32, y: f32) {
     let new = layout.get(part);
     if part.element == Part::Case {
         for component in [Part::Motherboard, Part::Gpu, Part::Fan, Part::Ram] {
-            let item = layout.get(component);
-            if item.visible && inside(old, item) {
-                layout.move_to(component, item.x + new.x - old.x, item.y + new.y - old.y);
+            let slots: Vec<_> = layout.slots(component).collect();
+            for slot in slots {
+                let item = layout.get(slot);
+                if item.visible && inside(old, item) {
+                    layout.move_to(slot, item.x + new.x - old.x, item.y + new.y - old.y);
+                }
             }
         }
     }
@@ -148,6 +177,7 @@ impl Studio {
             future: Vec::new(),
             drag: None,
             selection: Part::Keyboard.into(),
+            closeup: None,
             preview: None,
             room: None,
         }
@@ -155,11 +185,17 @@ impl Studio {
 
     pub(crate) fn reset(&mut self, layout: Layout) {
         self.layout = layout;
+        self.closeup = None;
         self.selection = Part::Keyboard.into();
         self.history.clear();
         self.future.clear();
         self.drag = None;
         self.preview = None;
+    }
+
+    pub(crate) fn focus_device(&mut self, slot: Slot, target: Target) {
+        self.selection = slot;
+        self.closeup = Some(target);
     }
 
     fn remember(&mut self, before: Layout) {
@@ -549,7 +585,7 @@ impl Studio {
             let light = match age {
                 _ if !is_in_use => Light::Plain(TRACK),
                 Some(age) => Light::Plain(wave_color(&self.layout, part, age)),
-                None => Light::Frame(frame),
+                None => Light::studio(frame, part),
             };
             let tile = figure(models, &self.layout, part, scale, light)
                 .when(!is_in_use, |v| v.opacity(0.52))
@@ -761,6 +797,97 @@ impl Studio {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::devices::{
+        DeviceKind, Report,
+        tests::{DPI, USB_RGB, mouse, organize},
+    };
+
+    fn device(kind: DeviceKind, id: &str, generic: bool) -> Report {
+        let mut report = mouse(if generic { &USB_RGB } else { &DPI }, id);
+        report.device.kind = kind;
+        report.device.shared_rgb = true;
+        report.device.name = "Twin".into();
+        report
+    }
+
+    #[test]
+    fn a_replacement_never_inherits_a_usb_targets_place_or_group() {
+        for kind in [
+            DeviceKind::Mouse,
+            DeviceKind::Strip,
+            DeviceKind::Keyboard,
+            DeviceKind::Mousepad,
+        ] {
+            let part = kind.art();
+            let mut library = desk::studio::Library::default();
+            let layout = &mut library.active_mut().layout;
+            layout.set_visible(part, true);
+            let first = device(kind, "a", true);
+            let second = device(kind, "b", true);
+            assign_instances(layout, &organize(vec![first.clone()]));
+            let a = layout.slots(part).next().unwrap();
+            assert_eq!(layout.instance_id(a), Some("a"));
+            layout.move_to(a, 29., 11.);
+            let saved = layout.get(a);
+            let group = library.add_group("Selected").unwrap();
+            assert!(library.toggle_member(group, a));
+            assert!(library.toggle_group(group));
+            for reports in [
+                vec![second.clone()],
+                vec![first.clone(), second.clone()],
+                vec![],
+                vec![second.clone()],
+                vec![second, first],
+            ] {
+                assign_instances(&mut library.active_mut().layout, &organize(reports));
+                let active = library.effective_layout();
+                assert_eq!(active.slots(part).count(), 2);
+                assert_eq!(active.get(a), saved);
+                assert!(active.includes(part, Some("a")));
+                assert!(!active.includes(part, Some("b")));
+            }
+        }
+    }
+
+    #[test]
+    fn shared_positions_split_only_when_usb_rgb_is_present_and_keep_both_ids() {
+        for kind in [DeviceKind::Keyboard, DeviceKind::Mousepad] {
+            let part = kind.art();
+            let mut layout = Layout::default();
+            let brand = device(kind, "brand", false);
+            let other = device(kind, "other", false);
+            let usb = device(kind, "rgb", true);
+            assign_instances(&mut layout, &organize(vec![brand.clone(), other]));
+            assert!(layout.slots(part).eq([Slot::from(part)]));
+            layout.move_to(part, 30., 12.);
+            assign_instances(&mut layout, &organize(vec![brand.clone(), usb.clone()]));
+            let slot = layout
+                .slots(part)
+                .find(|&s| layout.instance_id(s) == Some("brand"))
+                .unwrap();
+            assert_eq!(layout.get(slot), layout.get(part));
+            layout.move_to(slot, 33., 8.);
+            let saved = layout.get(slot);
+            for reports in [vec![brand.clone()], vec![usb.clone()], vec![usb, brand]] {
+                assign_instances(&mut layout, &organize(reports));
+                assert_eq!(layout.slots(part).count(), 2);
+                assert_eq!(layout.instance_id(slot), Some("brand"));
+                assert_eq!(layout.get(slot), saved);
+            }
+        }
+    }
+
+    #[test]
+    fn dedicated_mouse_drivers_keep_their_existing_model_reconciliation() {
+        let mut layout = Layout::default();
+        layout.assign(Part::Mouse, "cable", "Logitech G502 HERO");
+        let mut report = device(DeviceKind::Mouse, "radio", false);
+        report.device.name = "G502 HERO Gaming Mouse".into();
+        assign_instances(&mut layout, &organize(vec![report]));
+        assert_eq!(layout.slots(Part::Mouse).count(), 1);
+        assert!(layout.includes(Part::Mouse, Some("radio")));
+    }
+
     #[test]
     fn map_always_fits_the_window() {
         // Od najmniejszego okna, z nawigacją i bez, do ekranu 4K.

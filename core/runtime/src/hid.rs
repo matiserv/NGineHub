@@ -29,13 +29,17 @@ pub fn feature_length(path: &str) -> Option<usize> {
 #[cfg(windows)]
 pub use win::{Watch, interface_paths, paths, watch};
 #[cfg(windows)]
-use win::{descriptor, model, serial, shape, spot};
+use win::{descriptor, serial, shape};
+#[cfg(windows)]
+pub(crate) use win::{model, spot};
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
 pub use linux::{Watch, paths, watch};
 #[cfg(target_os = "linux")]
-use linux::{descriptor, model, serial, shape, spot};
+use linux::{descriptor, serial, shape};
+#[cfg(target_os = "linux")]
+pub(crate) use linux::{model, spot};
 
 pub use crate::adapters::{UsbInstance, usb_instance_for_hid, usb_instances};
 use crate::trace;

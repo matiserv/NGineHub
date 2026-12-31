@@ -48,6 +48,10 @@ pub struct Hardware {
     pub instance: fn(&Controller) -> Option<String>,
 }
 
+pub(crate) fn is_rgbngine(entry: &Integration) -> bool {
+    matches!(entry.rgb, Some(crate::RgbSupport::Controller(h)) if h.family == Family::RgbNgine)
+}
+
 /// Indeks kontrolera może się zmienić podczas odświeżania. Zachowujemy
 /// identyfikator egzemplarza razem z opisem z tego samego skanu.
 #[derive(Clone, Debug, PartialEq)]
@@ -70,6 +74,23 @@ impl Hardware {
     /// Odrzuca też niejednoznaczne urządzenia USB, bo kolory mogłyby trafić do
     /// innej sztuki tego samego modelu.
     pub(crate) fn identify(self, found: Found) -> Option<Identified> {
+        // The SDK scan precedes route assignment. A controller becomes
+        // writable only after the complete OS + SDK inventory elects it.
+        self.identify_with(found, |id, family| {
+            if family == Family::RgbNgine {
+                ngine_core::openrgb::usb::enabled()
+            } else {
+                sdk_allowed(id, family)
+            }
+        })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn identify_for_test(self, found: Found) -> Option<Identified> {
+        self.identify_with(found, |_, _| true)
+    }
+
+    fn identify_with(self, found: Found, allowed: fn(&str, Family) -> bool) -> Option<Identified> {
         let Found {
             device,
             digital,
@@ -78,18 +99,23 @@ impl Hardware {
             paintable,
             has_effects,
         } = found;
-        if (device.leds == 0 && digital.is_none()) || !(self.matches)(&device) {
+        if (device.leds == 0 && digital.is_none() && self.family != Family::RgbNgine)
+            || (self.family == Family::RgbNgine && digital.is_some())
+            || !(self.matches)(&device)
+        {
             return None;
         }
         let instance = (self.instance)(&device).filter(|id| !id.trim().is_empty());
         if instance
             .as_deref()
-            .is_some_and(|id| !sdk_allowed(id, self.family))
+            .is_some_and(|id| !allowed(id, self.family))
         {
             return None;
         }
         let part = (self.position)(&device);
-        if instance.is_none() && self.family.has_usb() && !is_built_in(part) {
+        if instance.is_none()
+            && (self.family == Family::RgbNgine || self.family.has_usb() && !is_built_in(part))
+        {
             return None;
         }
         let shape = shape(part, device.leds, &zones, &positions);
@@ -112,6 +138,7 @@ impl Hardware {
     fn has_own_settings(self, part: Element) -> bool {
         match self.family {
             Family::Razer => true,
+            Family::RgbNgine => false,
             Family::Asus => matches!(part, Element::Mouse | Element::Keyboard | Element::Headset),
             Family::Gigabyte | Family::Gainward | Family::Msi | Family::CoolerMaster => false,
         }
@@ -186,23 +213,77 @@ fn physical_zones(ports: &[lights::argb::Port], lengths: &[usize]) -> Arc<[LedZo
     zone_list(zones, None)
 }
 
-pub(crate) fn target(entry: &Integration, device: &Device, cx: &App) -> Option<Identified> {
-    if let Some(crate::RgbSupport::Controller(hardware)) = entry.rgb
-        && sdk_allowed(&device.instance, hardware.family)
-        && let Some(services) = cx.try_global::<Services>()
-        && let Some(roster) = services.sessions.roster(hardware.family)
-    {
-        let mut matched = roster
-            .devices
-            .iter()
-            .filter(|target| kind(target.part) == device.kind && target.id() == device.instance);
-        if let Some(target) = matched.next()
-            && matched.next().is_none()
-        {
-            return Some(target.clone());
-        }
+pub(crate) fn companion<'a>(
+    entry: &Integration,
+    device: &Device,
+    cx: &'a App,
+) -> Option<&'a crate::Report> {
+    let scan = cx.try_global::<Inventory>()?;
+    if scan.rgb_outputs.is_empty() || device.instance.trim().is_empty() {
+        return None;
     }
-    None
+    let card = scan.devices(device.kind).find(|card| {
+        card.entry.id == entry.id
+            && card.device.instance.as_deref() == Some(device.instance.as_str())
+    })?;
+    scan.companion(&card.device)
+}
+
+pub(crate) fn target(entry: &Integration, device: &Device, cx: &App) -> Option<Identified> {
+    let provider = companion(entry, device, cx).map_or(entry, |r| r.entry);
+    let crate::RgbSupport::Controller(hardware) = provider.rgb? else {
+        return None;
+    };
+    if !sdk_allowed(&device.instance, hardware.family) {
+        return None;
+    }
+    let roster = cx
+        .try_global::<Services>()?
+        .sessions
+        .roster(hardware.family)?;
+    let mut matched = roster
+        .devices
+        .iter()
+        .filter(|target| target.kind() == device.kind && target.id() == device.instance);
+    let target = matched.next()?;
+    matched.next().is_none().then(|| target.clone())
+}
+
+/// Panel zachowuje połączenie, ustawienia i grafikę marki. Od dodatkowego
+/// kontrolera przyjmuje tylko światła rozpoznanej sztuki.
+pub(crate) fn attach_rgb(entry: &Integration, device: &mut Device, cx: &App) -> Option<String> {
+    let report = companion(entry, device, cx)?;
+    let controller = target(entry, device, cx);
+    Some(attach_controller(
+        device,
+        report.entry.name,
+        controller,
+        link(Family::RgbNgine, cx),
+    ))
+}
+
+fn attach_controller(
+    device: &mut Device,
+    provider: &str,
+    controller: Option<Identified>,
+    state: Link,
+) -> String {
+    let status = match controller.as_ref() {
+        Some(target) if target.paintable => "",
+        Some(_) => t!("lights.onboard_only"),
+        None => match state {
+            Link::Ready | Link::NoMatch => t!("hub.rgb.no_controller"),
+            Link::Access => t!("rgbngine.access"),
+            Link::Connecting | Link::Retrying => t!("hub.rgb.connecting"),
+            Link::Unreachable => t!("hub.rgb.own_silent"),
+            Link::Failed => t!("hub.rgb.offline"),
+            Link::Package | Link::Idle => "",
+        },
+    };
+    device.lights = controller
+        .filter(|target| target.paintable)
+        .map(|target| target.shape.into());
+    joined(format!("RGB · {provider}"), status)
 }
 
 impl Identified {
@@ -226,8 +307,18 @@ impl Identified {
             .unwrap_or_else(|| built_in_id(self.family, &self.device))
     }
 
+    fn kind(&self) -> DeviceKind {
+        if self.family == Family::RgbNgine {
+            return DeviceKind::ALL
+                .into_iter()
+                .find(|k| k.art() == self.part)
+                .unwrap_or(DeviceKind::Strip);
+        }
+        kind(self.part)
+    }
+
     pub fn key(&self) -> String {
-        lights::key(kind(self.part).art(), &self.id())
+        lights::key(self.kind().art(), &self.id())
     }
 }
 
@@ -243,12 +334,19 @@ fn brand(family: Family) -> &'static str {
         Family::Asus => "asus",
         Family::Msi => "msi",
         Family::CoolerMaster => "coolermaster",
+        Family::RgbNgine => ngine_core::openrgb::usb::ID,
     }
 }
 
-/// Pamięć, wentylatory i obudowy nie mają kategorii w menu, więc są na stronie
-/// płyty głównej.
+/// Preserve the existing category, page and saved look key for controllers
+/// from dedicated drivers (including RAM on the motherboard page).
 fn kind(part: Element) -> DeviceKind {
+    if matches!(
+        part,
+        Element::Ram | Element::Case | Element::Fan | Element::Monitor
+    ) {
+        return DeviceKind::Motherboard;
+    }
     DeviceKind::ALL
         .into_iter()
         .find(|kind| kind.art() == part)
@@ -350,7 +448,7 @@ pub(crate) fn digital(
     let mut matching = roster
         .devices
         .iter()
-        .filter(|target| kind(target.part) == device.kind && target.id() == device.instance);
+        .filter(|target| target.kind() == device.kind && target.id() == device.instance);
     let target = matching.next()?;
     if matching.next().is_some() {
         return None;
@@ -397,6 +495,7 @@ pub fn mount(
             .collect();
         assemble(
             Sources {
+                family: hardware.family,
                 own: own(),
                 reports: &reports,
                 readings: readings(hardware.family, cx),
@@ -404,7 +503,14 @@ pub fn mount(
                 link: link(hardware.family, cx),
                 devices: roster.as_ref().map_or(&[], |roster| &roster.devices[..]),
             },
-            |target| effects::connection(hardware, roster.as_ref()?, target),
+            |target| {
+                effects::connection(
+                    hardware,
+                    &cx.try_global::<Services>()?.sessions,
+                    roster.as_ref()?,
+                    target,
+                )
+            },
         )
     };
     let page = device_panel::mount_from(integration, devices, category, editors, cx);
@@ -416,6 +522,7 @@ pub fn mount(
 }
 
 struct Sources<'a> {
+    family: Family,
     own: Vec<Device>,
     reports: &'a [&'a DetectedDevice],
     readings: &'a [Reading],
@@ -516,18 +623,31 @@ fn assemble(
         };
         if let Some(target) = target {
             lit(&mut device, target);
-            device.note = note;
+            device.note =
+                if target.family == Family::RgbNgine && !target.paintable && !target.has_effects {
+                    joined(note, t!("lights.onboard_only"))
+                } else {
+                    note
+                };
         } else {
             // Znany egzemplarz USB można ustawić, zanim OpenRGB poda diody.
             // Program zastosuje wygląd zaraz po połączeniu.
             let waiting = report.instance.is_some() && !sources.link.connected();
-            if report.shared_rgb && waiting && device.lights.is_none() && !native(&device.instance)
+            if sources.family != Family::RgbNgine
+                && report.shared_rgb
+                && waiting
+                && device.lights.is_none()
+                && sdk_allowed(&device.instance, sources.family)
             {
                 device.lights = Some(Lights::from(Shape::line(part, 8)));
             }
-            let reason = match device.lights {
-                Some(_) => "",
-                None => sources.missing_lights(report),
+            let reason = if device.lights.is_some()
+                || sources.family != Family::RgbNgine
+                    && !sdk_allowed(&device.instance, sources.family)
+            {
+                ""
+            } else {
+                sources.missing_lights(report)
             };
             if !native(&device.instance) {
                 device.note = joined(note, reason);
@@ -536,7 +656,9 @@ fn assemble(
         list.push(device);
     }
     // Pamięć, wentylatory i obudowy, których skan systemu nie zna.
-    for target in left {
+    // Każdy kontroler rgbNgine ma już raport. Pozostałe wyjścia zostały
+    // dołączone do kart marek lub utraciły przypisanie podczas skanu.
+    for target in left.into_iter().filter(|t| t.family != Family::RgbNgine) {
         let twins = sources.devices.iter();
         let twins = twins.filter(|other| other.device.name == target.device.name);
         let name = if twins.count() > 1 {
@@ -545,7 +667,7 @@ fn assemble(
             target.device.name.clone()
         };
         let mut device = Device {
-            kind: kind(target.part),
+            kind: target.kind(),
             name,
             instance: target.id(),
             connection: None,

@@ -16,6 +16,7 @@ use ::windows::{
 mod nvidia;
 mod sensors;
 mod shared;
+pub(crate) use shared::foreground_samples;
 
 pub(super) fn clock() -> Option<[u16; 6]> {
     let t = unsafe { GetLocalTime() };

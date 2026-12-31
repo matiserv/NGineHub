@@ -296,6 +296,10 @@ pub enum Axis {
 #[serde(default)]
 pub struct Lighting {
     pub effect: Effect,
+    /// Parametry wspólnego renderera poza pierwotnym formatem. Brak pola
+    /// zachowuje zgodność historycznych profili i ich próbkowania.
+    #[serde(rename = "studio_v1", skip_serializing_if = "Option::is_none")]
+    pub studio: Option<crate::desk::LocalEffect>,
     pub tint: Tint,
     pub color: Rgb,
     pub accent: Rgb,
@@ -313,6 +317,7 @@ impl Default for Lighting {
     fn default() -> Self {
         Self {
             effect: Effect::Device,
+            studio: None,
             tint: Tint::Original,
             color: Rgb(255, 24, 0),
             accent: Rgb(255, 255, 255),

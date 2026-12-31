@@ -41,7 +41,7 @@ function Assert-X64Binary([string]$Path) {
     }
 }
 
-function New-SdkArchive([string]$Path, [string[]]$Entries, [switch]$Flat) {
+function New-SdkArchive([string]$Path, [string[]]$Entries, [switch]$Flat, [hashtable]$Extra = @{}) {
     # Package only named source files. A developer directory may contain local providers.
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $buffer = [IO.MemoryStream]::new()
@@ -52,6 +52,9 @@ function New-SdkArchive([string]$Path, [string[]]$Entries, [switch]$Flat) {
                 $source = Join-Path $root $entry
                 $name = if ($Flat) { [IO.Path]::GetFileName($entry) } else { $entry }
                 [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $source, $name)
+            }
+            foreach ($name in $Extra.Keys) {
+                [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $Extra[$name], $name)
             }
         } finally {
             $zip.Dispose()
@@ -106,7 +109,7 @@ try {
         'gigangine.exe', 'gainngine.exe', 'razengine.exe', 'nubingine.exe', 'darkngine.exe', 'genengine.exe', 'asungine.exe', 'corsngine.exe',
         'lumingine.exe', 'wootngine.exe', 'qmkngine.exe', 'rocngine.exe', 'endongine.exe', 'coolngine.exe', 'mystngine.exe', 'aimngine.exe',
         'ngine-chatmix.exe',
-        'audiongine-engine.exe', 'steelngine-engine.exe', 'logingine-engine.exe',
+        'audiongine-engine.exe', 'steelngine-engine.exe', 'logingine-engine.exe', 'momentsngine.exe',
         'steelngine_effect.dll', 'lifengine_ets2.dll'
     )
     foreach ($name in $payload) {
@@ -134,6 +137,13 @@ try {
         $env:NGINE_TEST_OPENRGB_DIR = $previousTestDir
     }
     $payload += 'OpenRGB.zip', 'OpenRGB-LICENSE.txt', 'OpenRGB-source.tar.gz'
+
+    # -Offline is propagated by CARGO_NET_OFFLINE above. Stage the standalone
+    # console only, without installing Intel's service or running its binaries.
+    & python -IB "$PSScriptRoot\presentmon.py" $bin
+    if ($LASTEXITCODE -ne 0) { throw 'PresentMon verification failed.' }
+    Assert-X64Binary (Join-Path $bin 'PresentMon.exe')
+    $payload += 'PresentMon.exe', 'PresentMon-LICENSE.txt', 'PresentMon-THIRD_PARTY.txt'
 
     $dist = Join-Path $root 'dist'
     [void][IO.Directory]::CreateDirectory($dist)
@@ -170,9 +180,18 @@ try {
         'sdk/oled/test_oled.py', 'sdk/oled/test_pipe.py'
     )
     $gameRgbSdk = Join-Path $dist 'NGineHub-Game-RGB-SDK.zip'
-    New-SdkArchive -Path $gameRgbSdk -Flat -Entries @(
+    $chroma = Join-Path $bin 'ngine_chroma.dll'
+    Assert-X64Binary $chroma
+    New-SdkArchive -Path $gameRgbSdk -Flat -Extra @{
+        'ngine_chroma.dll' = $chroma
+        'native/README.md' = (Join-Path $root 'sdk/game-rgb/native/README.md')
+        'logitech/README.md' = (Join-Path $root 'sdk/game-rgb/logitech/README.md')
+        'THIRD-PARTY-NOTICES.txt' = $notices
+    } -Entries @(
         'sdk/game-rgb/LICENSE', 'sdk/game-rgb/README.md', 'sdk/game-rgb/game_rgb.py',
-        'sdk/game-rgb/demo.py', 'sdk/game-rgb/test_game_rgb.py'
+        'sdk/game-rgb/demo.py', 'sdk/game-rgb/test_game_rgb.py',
+        'sdk/game-rgb/lightsync.py', 'sdk/game-rgb/test_lightsync.py',
+        'sdk/game-rgb/events.py', 'sdk/game-rgb/test_events.py'
     )
     $apiSdk = Join-Path $dist 'NGineHub-API-SDK.zip'
     New-SdkArchive -Path $apiSdk -Flat -Entries @(

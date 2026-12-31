@@ -1,7 +1,7 @@
 //! Duży rysunek urządzenia z miejscami do kliknięcia. Wspólny dla wszystkich
 //! marek, więc położenie przycisków i stref opisujemy tylko tutaj.
 
-use std::rc::Rc;
+use std::{cell::Cell, rc::Rc};
 
 use gpui::{
     AnyElement, Bounds, Context, IntoElement, MouseMoveEvent, ParentElement, PathBuilder, Pixels,
@@ -264,8 +264,44 @@ pub(crate) struct Hotspot<T> {
     pub colour: Option<Rgb>,
 }
 
+/// Jeden podgląd może być widoczny w kilku miejscach (rysunek, przyciski
+/// stref, edytor skrótów). Wystarczy, że choć jedno z nich jest na ekranie.
+#[derive(Clone, Default)]
+pub(crate) struct Visibility(Rc<Cell<bool>>);
+
+impl Visibility {
+    pub fn reset(&self) {
+        self.0.set(false);
+    }
+
+    pub fn visible(&self) -> bool {
+        self.0.get()
+    }
+
+    fn check(&self, bounds: Bounds<Pixels>, clip: Bounds<Pixels>) -> bool {
+        let visible = clip.intersects(&bounds);
+        if visible {
+            self.0.set(true);
+        }
+        visible
+    }
+
+    pub fn marker(&self) -> impl IntoElement + use<> {
+        let visibility = self.clone();
+        canvas(
+            |_, _, _| (),
+            move |bounds, _, window, _| {
+                visibility.check(bounds, window.content_mask().bounds);
+            },
+        )
+        .absolute()
+        .size_full()
+    }
+}
+
 /// Rysunek i światła, które na nim widać.
 pub(crate) struct Scene {
+    pub visibility: Visibility,
     pub element: Element,
     pub artwork: Option<&'static Artwork>,
     /// Avoid tinting the entire silhouette when only specific LEDs are lit.
@@ -403,6 +439,9 @@ pub(crate) fn scene<P: 'static, T: Copy + PartialEq + 'static>(
     let glow = canvas(
         |_, _, _| (),
         move |bounds, _, window, _| {
+            if !scene.visibility.check(bounds, window.content_mask().bounds) {
+                return;
+            }
             for ((u, v), colour) in &lights {
                 let center = point(
                     bounds.origin.x + px(x + u * w),
@@ -992,7 +1031,11 @@ impl Keyboard {
         if self.keys.is_empty() {
             return div().into_any_element();
         }
-        let board = |grid| keyboard(id, grid, &self.keys, cap, press, cx, pick);
+        let board = |grid| {
+            keyboard(id, grid, &self.keys, cap, press, cx, pick)
+                .child(scene.visibility.marker())
+                .into_any_element()
+        };
         match scene.artwork.and_then(|art| Some((art, art.key_block()?))) {
             Some((art, block)) => cased(art, block, scene, &self.keys, board),
             None => framed(scene.width, &self.keys, board),
@@ -1008,7 +1051,7 @@ fn keyboard<P: WidgetHost>(
     press: Press,
     cx: &mut Context<P>,
     pick: impl Fn(&mut P, &'static Key, bool, &mut Context<P>) + 'static,
-) -> AnyElement {
+) -> gpui::Div {
     let unit = grid.unit();
     let gap = (unit * 0.09).clamp(2., 5.);
     let pick = Rc::new(pick);
@@ -1023,19 +1066,26 @@ fn keyboard<P: WidgetHost>(
                 press == Press::Pick,
                 cx,
             );
+            let (left, top, width, height) = grid.rect(placed);
+            let font = (unit * 0.29).clamp(8., 12.);
             let name = match key.name {
                 "SteelSeries" => "Fn",
                 name => name.strip_prefix("Num ").unwrap_or(name),
             };
+            let label = ngine_core::i18n::label(name);
+            // Położenie na rysunku wskazuje stronę. Na wąskim klawiszu
+            // zmieści się „Ctrl”, a pełna nazwa pozostaje w podpowiedzi.
+            let compact = name.strip_suffix(" P").filter(|_| {
+                label.chars().count() as f32 * font * 0.6 > width * grid.width - gap - 4.
+            });
             let (down, moved) = (pick.clone(), pick.clone());
             let keycap = cap
-                .render(
-                    element,
-                    ngine_core::i18n::label(name),
-                    press != Press::Nothing,
-                )
+                .render(element, compact.unwrap_or(label), press != Press::Nothing)
+                .when(compact.is_some(), |this| {
+                    this.tooltip(move |_, cx| tooltip(label.into(), cx))
+                })
                 .size_full()
-                .text_size(px((unit * 0.29).clamp(8., 12.)))
+                .text_size(px(font))
                 .when(press == Press::Pick, |this| {
                     this.on_click(cx.listener(move |panel, _, _, cx| {
                         down(panel, key, true, cx);
@@ -1061,7 +1111,6 @@ fn keyboard<P: WidgetHost>(
                         },
                     ))
                 });
-            let (left, top, width, height) = grid.rect(placed);
             div()
                 .absolute()
                 .left(relative(left))
@@ -1080,7 +1129,6 @@ fn keyboard<P: WidgetHost>(
         .w(px(grid.width))
         .h(px(grid.height))
         .children(caps)
-        .into_any_element()
 }
 
 /// Punkt wykresu: położenie 0.0–1.0, `y` w górę.
@@ -1187,6 +1235,21 @@ const STEEL: u32 = 0x5b6675;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preview_tracks_partial_scrolling_and_multiple_rgb_surfaces() {
+        let area = |y| Bounds::new(point(px(0.), px(y)), size(px(500.), px(100.)));
+        let viewport = area(0.);
+        let picture = Visibility::default();
+        let zones = picture.clone();
+        assert!(!picture.check(area(-110.), viewport));
+        assert!(!picture.visible());
+        assert!(zones.check(area(-98.), viewport));
+        assert!(!picture.check(area(120.), viewport));
+        assert!(picture.visible());
+        picture.reset();
+        assert!(!zones.visible());
+    }
 
     fn overlaps(places: &[Place], distance: f32) -> bool {
         // Rysunek myszy ma proporcje 3:5.

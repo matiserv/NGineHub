@@ -2,6 +2,7 @@
 //! zaplanowane, a Delivered tylko faktycznie przyjęte przez SendInput.
 use super::{Action, Event, Focus, PAUSE_KEY, Player, Receiver, Router, play, windows};
 use crate::bindings::WHEEL_UP;
+use crate::osd_sources::{Engine, Publisher};
 use ::windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
@@ -59,6 +60,30 @@ fn current(router: &Router, focus: Focus) -> bool {
         && windows::foreground() == focus
 }
 
+// Keep allocations, string handling and shared-memory writes entirely off
+// the hook thread. Selection includes a profile changed by a device button.
+pub(super) fn profiles(router: &Router) -> Vec<(String, String)> {
+    let mut selected = Vec::with_capacity(router.targets.len());
+    {
+        let state = router.state.lock().unwrap();
+        selected.extend(state.slots.iter().map(|slot| slot.selected));
+    }
+    router
+        .targets
+        .iter()
+        .zip(selected)
+        .enumerate()
+        .map(|(i, ((device, deck), index))| {
+            let module = if router.targets.len() > 1 {
+                format!("{} #{}", device.provider, i + 1)
+            } else {
+                device.provider.clone()
+            };
+            (module, deck.profiles[index].name.clone())
+        })
+        .collect()
+}
+
 pub(super) fn run(router: &Router, inbox: Receiver<Event>, keyboard_hook: bool) {
     let start = Instant::now();
     let mut player = Player::default();
@@ -70,6 +95,8 @@ pub(super) fn run(router: &Router, inbox: Receiver<Event>, keyboard_hook: bool) 
     let mut previous = None;
     let mut pending = None;
     let mut next_pause_check = 0;
+    let mut osd = Publisher::new(Engine::Assignments);
+    let mut executable = String::new();
     while !router.stopped.load(Ordering::Acquire) {
         // A standalone integration can be running in another process.
         // Leave the recorder alone and cancel pending playback on entry.
@@ -82,6 +109,7 @@ pub(super) fn run(router: &Router, inbox: Receiver<Event>, keyboard_hook: bool) 
                     break;
                 }
                 router.focus(None, "", &inbox);
+                osd.profile(None);
             }
             let _ = inbox.recv_timeout(Duration::from_millis(25));
             continue;
@@ -105,6 +133,12 @@ pub(super) fn run(router: &Router, inbox: Receiver<Event>, keyboard_hook: bool) 
                 continue;
             }
             router.focus(focus, &exe, &inbox);
+            executable = exe;
+            if focus.is_none() || (linked && executable.is_empty()) {
+                osd.profile(None);
+            } else {
+                osd.profiles(&executable, profiles(router));
+            }
             previous = focus;
         }
 
@@ -123,8 +157,12 @@ pub(super) fn run(router: &Router, inbox: Receiver<Event>, keyboard_hook: bool) 
             }
         }
         if let Some(event) = pending.take() {
+            if matches!(event, Event::Reset(_)) && (!linked || !executable.is_empty()) {
+                osd.profiles(&executable, profiles(router));
+            }
             play(event, &router.targets, &mut player, now);
         }
+        osd.refresh();
         player.advance(now);
         match sent.flush(player.events(), || current(router, focus), windows::send) {
             Ok(()) => {}

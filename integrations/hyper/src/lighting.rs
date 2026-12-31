@@ -160,7 +160,7 @@ impl Scene {
     fn reactive(&self) -> bool {
         let reactive = match self.group.as_ref().or(self.shared.as_ref()) {
             Some(profile) => profile.mode.reactive(),
-            None => self.look.lighting.effect.needs_keys(),
+            None => self.look.lighting.profile().mode.reactive(),
         };
         reactive && self.moving()
     }
@@ -291,7 +291,9 @@ impl Painter {
             self.clock.get_or_insert_default().recycle(frame);
             colors?
         } else if let Some(look) = own {
-            self.renderer.paint(self.element, &self.shape, look)?.zones
+            self.renderer
+                .paint_for(self.element, Some(&self.instance), &self.shape, look)?
+                .zones
         } else {
             scene.lights.spots().map(|_| Rgb::default()).collect()
         };

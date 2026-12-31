@@ -25,8 +25,41 @@ const GRID: f32 = 22.;
 #[derive(Default)]
 pub(crate) struct Models(Vec<Model>);
 
+/// Slot indices are private to one layout. Links and the preview camera keep
+/// the same address as the device page instead, including its provider.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Target {
+    pub provider: &'static str,
+    pub part: Part,
+    pub instance: String,
+}
+
+impl Target {
+    pub(crate) fn for_card(
+        entry: &crate::Integration,
+        device: &crate::device_panel::Device,
+        cx: &App,
+    ) -> Self {
+        let provider = crate::hardware::companion(entry, device, cx)
+            .map_or(entry.id, |report| report.entry.id);
+        // A motherboard page may host separate fan, RAM and LED channels.
+        let part = crate::hardware::target(entry, device, cx)
+            .map_or_else(|| device.kind.art(), |controller| controller.part);
+        Self {
+            provider,
+            part,
+            instance: device.instance.clone(),
+        }
+    }
+}
+
+#[derive(Clone)]
 struct Model {
     part: Part,
+    provider: &'static str,
+    /// Dedicated PC controllers share a layout point but have their own
+    /// device-page keys derived from their location on the bus.
+    controller: Option<String>,
     instance: Option<String>,
     name: String,
     artwork: Option<&'static Artwork>,
@@ -34,16 +67,24 @@ struct Model {
 
 impl Models {
     pub(crate) fn connected(cx: &App) -> Self {
-        let mut all: Vec<_> = cx
+        let all: Vec<_> = cx
             .try_global::<crate::Inventory>()
             .into_iter()
             .flat_map(|inventory| inventory.lighting())
-            .filter(|report| report.device.shared_rgb)
+            .filter(|report| {
+                report.device.shared_rgb
+                    && (!crate::hardware::is_rgbngine(report.entry)
+                        || report.device.instance.as_deref().is_some_and(|key| {
+                            crate::hardware::sdk_allowed(key, ngine_core::openrgb::Family::RgbNgine)
+                        }))
+            })
             .map(|report| {
                 let device = &report.device;
                 let instance = device.instance.as_deref();
                 Model {
                     part: device.kind.art(),
+                    provider: report.entry.id,
+                    controller: None,
                     instance: device.instance.clone(),
                     name: device.name.clone(),
                     artwork: artwork::choose(
@@ -56,25 +97,105 @@ impl Models {
             })
             .collect();
         // Pamięci, wentylatory i monitory zna dopiero sterownik podzespołów.
-        let found = all.len();
-        for part in controller_parts(cx) {
-            if !all[..found].iter().any(|model| model.part == part.part) {
-                all.push(part);
+        let mut models = Self(all);
+        models.merge_controllers(controller_parts(cx));
+        models
+    }
+
+    fn merge_controllers(&mut self, controllers: Vec<Model>) {
+        let reported = self.0.len();
+        for controller in controllers {
+            if let Some(model) = self.0[..reported].iter_mut().find(|model| {
+                model.part == controller.part
+                    && model.instance == controller.instance
+                    && (model.instance.is_some()
+                        || model.provider == controller.provider && model.controller.is_none())
+            }) {
+                model.controller = controller.controller;
+            } else {
+                self.0.push(controller);
             }
         }
-        Self(all)
+    }
+
+    /// Never pick the first device with a matching product name. If two
+    /// identical keys were reported, wait for a new unambiguous inventory.
+    pub(crate) fn isolate(&self, layout: &Layout, target: &Target) -> Option<(Slot, Models)> {
+        if target.instance.trim().is_empty() {
+            return None;
+        }
+        let mut matches = self.0.iter().filter(|model| {
+            model.provider == target.provider
+                && model.part == target.part
+                && model.instance.as_ref().or(model.controller.as_ref()) == Some(&target.instance)
+        });
+        let model = matches.next()?;
+        let slot = layout.visible_slot(model.part, model.instance.as_deref())?;
+        matches
+            .next()
+            .is_none()
+            .then(|| (slot, Models(vec![model.clone()])))
+    }
+
+    pub(crate) fn targets(&self, layout: &Layout, group: Option<u32>) -> Vec<(Target, String)> {
+        use std::collections::HashMap;
+        let mut counts = HashMap::new();
+        let mut names = HashMap::new();
+        let mut entries = Vec::new();
+        for model in &self.0 {
+            let Some(id) = model
+                .instance
+                .as_ref()
+                .or(model.controller.as_ref())
+                .filter(|id| !id.trim().is_empty())
+            else {
+                continue;
+            };
+            let key = (model.provider, model.part, id);
+            *counts.entry(key).or_insert(0) += 1;
+            let Some(slot) = layout.visible_slot(model.part, model.instance.as_deref()) else {
+                continue;
+            };
+            if layout.group_for(slot) == group {
+                let n = names.entry(&model.name).or_insert(0);
+                *n += 1;
+                entries.push((key, &model.name, *n));
+            }
+        }
+        entries
+            .into_iter()
+            .filter(|(key, _, _)| counts[key] == 1)
+            .map(|((provider, part, id), name, n)| {
+                let text = if names[name] > 1 {
+                    format!("{name} #{n}")
+                } else {
+                    name.clone()
+                };
+                (
+                    Target {
+                        provider,
+                        part,
+                        instance: id.clone(),
+                    },
+                    text,
+                )
+            })
+            .collect()
     }
 
     fn matching<'a>(&'a self, layout: &'a Layout, slot: Slot) -> impl Iterator<Item = &'a Model> {
         let instance = layout.instance_id(slot);
+        let shared = instance.is_none() && layout.slots(slot.element).nth(1).is_none();
         self.0.iter().filter(move |model| {
-            model.part == slot.element
-                && (instance.is_none() || model.instance.as_deref() == instance)
+            model.part == slot.element && (shared || model.instance.as_deref() == instance)
         })
     }
 
     pub(crate) fn has(&self, layout: &Layout, slot: Slot) -> bool {
-        self.matching(layout, slot).next().is_some()
+        // Po rozdzieleniu klawiatur początkowe zaznaczenie wspólnej pozycji
+        // trzeba przenieść na rzeczywisty slot dostępny do edycji.
+        (layout.instance_id(slot).is_some() || layout.slots(slot.element).next() == Some(slot))
+            && self.matching(layout, slot).next().is_some()
     }
 
     /// Wszystkie podłączone urządzenia, także te niedodane do mapy.
@@ -157,6 +278,8 @@ impl Models {
     pub(super) fn sample(parts: &[Part]) -> Self {
         let model = |part: &Part| Model {
             part: *part,
+            provider: "test",
+            controller: None,
             instance: None,
             name: format!("{part:?}"),
             artwork: None,
@@ -175,16 +298,22 @@ fn controller_parts(cx: &App) -> Vec<Model> {
     registry
         .0
         .iter()
+        // rgbNgine jest tu już uwzględnione przez rozstrzygnięte trasy
+        // w Inventory. Surowa lista SDK może zawierać cudze kontrolery.
+        .filter(|entry| !crate::hardware::is_rgbngine(entry))
         .filter_map(|entry| match entry.rgb {
-            Some(crate::RgbSupport::Controller(hardware)) => {
-                services.sessions.roster(hardware.family)
-            }
+            Some(crate::RgbSupport::Controller(hardware)) => services
+                .sessions
+                .roster(hardware.family)
+                .map(|list| (entry.id, list)),
             _ => None,
         })
-        .flat_map(|roster| {
+        .flat_map(|(provider, roster)| {
             let lit = roster.devices.iter().filter(|target| target.paintable);
             lit.map(|target| Model {
                 part: target.part,
+                provider,
+                controller: target.instance.is_none().then(|| target.id()),
                 instance: target.instance.clone(),
                 name: target.device.name.clone(),
                 artwork: None,
@@ -219,19 +348,58 @@ fn keyboard_area(place: Placement, artwork: &Artwork, keys: Keys) -> Placement {
 
 /// Skąd urządzenie na mapie bierze kolory.
 #[derive(Clone, Copy)]
-pub(super) enum Light<'a> {
-    Frame(&'a SyncFrame),
+pub(crate) enum Light<'a> {
+    Studio(desk::Sampler<'a>, bool),
+    Published {
+        dots: &'a [((f32, f32), Rgb)],
+        keys: &'a [[Rgb; 23]; 6],
+    },
     Plain(u32),
 }
 
-impl Light<'_> {
-    fn at(self, at: desk::Point) -> Rgb {
+impl<'a> Light<'a> {
+    pub(crate) fn studio(frame: &'a SyncFrame, slot: Slot) -> Self {
+        Self::Studio(
+            frame.sampler(slot.element, frame.layout.instance_id(slot)),
+            frame.profile.pc || !crate::sync::is_built_in(slot.element),
+        )
+    }
+
+    fn point(self, x: f32, y: f32) -> Rgb {
         match self {
-            Self::Frame(frame) => frame.at(at),
+            Self::Studio(sampler, _) => sampler.point(x, y),
+            Self::Published { dots, .. } => {
+                let distance = |(u, v): (f32, f32)| (x - u).powi(2) + (y - v).powi(2);
+                dots.iter()
+                    .min_by(|a, b| distance(a.0).total_cmp(&distance(b.0)))
+                    .map_or(crate::stage::UNLIT, |(_, color)| *color)
+            }
             Self::Plain(color) => {
                 let [_, r, g, b] = color.to_be_bytes();
                 Rgb(r, g, b)
             }
+        }
+    }
+
+    fn key(self, x: f32, row: f32) -> Rgb {
+        match self {
+            Self::Studio(sampler, _) => sampler.key(x, row),
+            Self::Published { keys, .. } => keys
+                .get(row as usize)
+                .and_then(|row| row.get(x as usize))
+                .copied()
+                .unwrap_or(crate::stage::UNLIT),
+            Self::Plain(_) => self.point(0.5, 0.5),
+        }
+    }
+
+    fn strip(self, at: f32) -> Rgb {
+        match self {
+            Self::Studio(sampler, _) => sampler.strip(at),
+            Self::Published { dots, .. } => dots
+                .get((at * dots.len().saturating_sub(1) as f32).round() as usize)
+                .map_or(crate::stage::UNLIT, |(_, color)| *color),
+            Self::Plain(_) => self.point(0.5, 0.5),
         }
     }
 }
@@ -243,32 +411,20 @@ pub(super) fn figure(
     scale: f32,
     light: Light,
 ) -> gpui::Div {
-    let light = match light {
-        Light::Frame(frame) => {
-            Light::Frame(frame.for_device(slot.element, layout.instance_id(slot)))
-        }
-        plain => plain,
-    };
     let area = models.area(layout, slot);
     let (width, height) = (area.width * scale, area.height * scale);
-    let middle = layout.point(slot, 0.5, 0.5);
     let accent = match light {
-        Light::Frame(frame)
-            if !frame.profile.pc
-                && matches!(slot.element, Part::Motherboard | Part::Gpu | Part::Ram) =>
-        {
-            TRACK
-        }
-        _ => hex(light.at(middle)),
+        Light::Studio(_, false) => TRACK,
+        _ => hex(light.point(0.5, 0.5)),
     };
     let artwork = models.get(layout, slot).and_then(|model| model.artwork);
     let art = match (artwork, slot.element) {
-        (Some(artwork), _) => photo(artwork, layout, slot, (width, height), light),
+        (Some(artwork), _) => photo(artwork, (width, height), light),
         (None, Part::Keyboard) => {
-            let keys = matches!(light, Light::Frame(_)).then(|| {
+            let keys = (!matches!(light, Light::Plain(_))).then(|| {
                 Box::new(std::array::from_fn(|y| {
                     std::array::from_fn(|x| {
-                        let color = light.at(layout.keyboard(x as f32 + 0.5, y as f32));
+                        let color = light.key(x as f32 + 0.5, y as f32);
                         hex(CAP.mix(color, 0.85))
                     })
                 }))
@@ -280,7 +436,7 @@ pub(super) fn figure(
             }
         }
         (None, Part::Strip) => {
-            let colors = std::array::from_fn(|i| hex(light.at(layout.strip(slot, i as f32 / 23.))));
+            let colors = std::array::from_fn(|i| hex(light.strip(i as f32 / 23.)));
             device_art::illuminated(slot.element, width, height, accent, None, Some(colors))
         }
         _ => device_art::device(slot.element, width, height, accent),
@@ -294,14 +450,8 @@ pub(super) fn figure(
         .child(art)
 }
 
-fn photo(
-    artwork: &'static Artwork,
-    layout: &Layout,
-    slot: Slot,
-    (width, height): (f32, f32),
-    light: Light,
-) -> AnyElement {
-    let first = light.at(layout.point(slot, 0., 0.5));
+fn photo(artwork: &'static Artwork, (width, height): (f32, f32), light: Light) -> AnyElement {
+    let first = light.point(0., 0.5);
     let picture = artwork.draw(&Preview {
         width,
         height,
@@ -311,7 +461,7 @@ fn photo(
     let zones: Vec<_> = artwork
         .zone_places()
         .map(|place| {
-            let color = light.at(layout.point(slot, place.x, place.y));
+            let color = light.point(place.x, place.y);
             (place.x, place.y, hex(color))
         })
         .collect();
@@ -322,7 +472,7 @@ fn photo(
             let unit = width * keys.width / keys.columns;
             artwork.caps(keys).into_iter().map(move |key| {
                 let row = f32::from(key.row) + artwork.first_key_row();
-                let color = light.at(layout.keyboard(key.x, row));
+                let color = light.key(key.x, row);
                 let left = keys.x * width + (key.x - key.width / 2.) * unit;
                 let top = keys.y * height + f32::from(key.row) * unit;
                 let area = [
@@ -336,8 +486,7 @@ fn photo(
         })
         .collect();
     // Keep an effect swatch for a passive enclosure without inventing LEDs.
-    let swatch =
-        (zones.is_empty() && caps.is_empty()).then(|| hex(light.at(layout.point(slot, 0.5, 0.5))));
+    let swatch = (zones.is_empty() && caps.is_empty()).then(|| hex(light.point(0.5, 0.5)));
     let glow = canvas(
         |_, _, _| (),
         move |bounds, _, window, _| {
@@ -456,6 +605,37 @@ pub(super) fn pulse_ring(map: gpui::Div, scale: f32, event: Option<desk::Impulse
     map.child(circle(scale * 1.6, 0.11)).child(circle(2., 0.85))
 }
 
+// Both the device page and the narrowest two-column Studio panel have room
+// for this camera. Changing the camera must never rescale the sampled layout.
+fn camera(area: Placement, available: f32) -> (f32, f32, f32) {
+    let width = available.clamp(1., 270.);
+    let height = 180.;
+    let scale = ((width - 20.).max(1.) / area.width).min((height - 20.) / area.height);
+    (width, height, scale)
+}
+
+pub(crate) fn detail(
+    models: &Models,
+    layout: &Layout,
+    slot: Slot,
+    light: Light,
+    available: f32,
+) -> gpui::Div {
+    let area = models.area(layout, slot);
+    let (width, height, scale) = camera(area, available);
+    let part = figure(models, layout, slot, scale, light)
+        .left(px((width - area.width * scale) / 2.))
+        .top(px((height - area.height * scale) / 2.));
+    row().justify_center().rounded_xl().bg(rgb(FLOOR)).child(
+        div()
+            .relative()
+            .flex_none()
+            .w(px(width))
+            .h(px(height))
+            .child(part),
+    )
+}
+
 /// Fragment mapy, na którym stoi sprzęt: lewy górny róg i powiększenie.
 /// Dwa urządzenia nie giną wtedy w rogu pustego biurka.
 fn closeup(models: &Models, layout: &Layout) -> (f32, f32, f32) {
@@ -495,7 +675,7 @@ pub(crate) fn sync_preview(frame: &SyncFrame, scale: f32, whole: bool, cx: &App)
     };
     let inner = scale * zoom;
     let parts = layers(&models, layout)
-        .map(|part| figure(&models, layout, part, inner, Light::Frame(frame)));
+        .map(|part| figure(&models, layout, part, inner, Light::studio(frame, part)));
     let mut map = surface(inner).children(parts);
     if frame.profile.mode == desk::SyncMode::Desk && !frame.profile.route.enabled {
         for &event in frame.events.iter().rev().take(4) {
@@ -534,10 +714,157 @@ mod tests {
     fn models(part: Part, instance: Option<&str>, artwork: Option<&'static Artwork>) -> Models {
         Models(vec![Model {
             part,
+            provider: "test",
+            controller: None,
             instance: instance.map(str::to_owned),
             name: "K70 TKL".into(),
             artwork,
         }])
+    }
+
+    #[test]
+    fn focus_uses_live_group_priority_and_survives_reordering_twins() {
+        use ngine_core::desk::{SyncMode, SyncProfile, studio::Library};
+        let part = Part::Mouse;
+        let mut models = models(part, Some("A"), None);
+        let mut twin = models.0[0].clone();
+        twin.instance = Some("B".into());
+        models.0.push(twin);
+        let mut lib = Library::default();
+        let layout = &mut lib.active_mut().layout;
+        for id in ["A", "B"] {
+            layout.assign_exact(part, id, "Twin");
+        }
+        let slots: Vec<_> = layout.slots(part).collect();
+        assert_eq!(slots.len(), 2);
+        for &slot in &slots {
+            layout.set_visible(slot, true);
+        }
+        let choices = models.targets(layout, None);
+        assert_eq!(choices.len(), 2);
+        assert_ne!(choices[0].1, choices[1].1);
+        let target = &choices[1].0;
+        let first = lib.add_group("First").unwrap();
+        let second = lib.add_group("Second").unwrap();
+        let same_color = SyncProfile {
+            mode: SyncMode::Solid,
+            ..Default::default()
+        };
+        for id in [second, first] {
+            lib.toggle_group(id);
+            lib.toggle_member(id, slots[1]);
+            lib.active_mut().effects.insert(id, same_color);
+        }
+        models.0.reverse();
+        for expected in [first, second] {
+            let output = lib.effective_layout();
+            let (slot, only) = models.isolate(&output, target).unwrap();
+            assert_eq!(output.instance_id(slot), Some("B"));
+            assert_eq!(output.group_for(slot), Some(expected));
+            assert_eq!(only.slots(&output), [slot]);
+            assert_eq!(models.targets(&output, Some(expected)).len(), 1);
+            assert!(models.isolate(&output, &choices[0].0).is_none());
+            lib.groups.reverse();
+        }
+        let output = lib.effective_layout();
+        models.0.remove(0);
+        assert!(models.isolate(&output, target).is_none());
+    }
+
+    #[test]
+    fn camera_is_identical_in_both_editors_and_keeps_world_coordinates() {
+        let part = Part::Keyboard;
+        let layout = Layout::default();
+        let models = models(part, Some("K"), Some(&BOARD));
+        let slot = Slot::from(part);
+        let area = models.area(&layout, slot);
+        let card = camera(area, 932.);
+        let studio = camera(area, 270.);
+        assert_eq!(card, studio);
+        assert!(studio.0 >= area.width * studio.2 + 19.99);
+        assert!(studio.1 >= area.height * studio.2 + 19.99);
+        let mut moved = layout.clone();
+        moved.move_to(slot, 16., 14.);
+        assert_eq!(camera(models.area(&moved, slot), 311.), card);
+        let frame = SyncFrame::from_impulses(
+            desk::SyncProfile {
+                mode: desk::SyncMode::Rainbow,
+                ..Default::default()
+            },
+            moved,
+            Vec::new(),
+            1210,
+        );
+        let light = Light::studio(&frame, slot);
+        let hardware = frame.sampler(part, None);
+        for (x, y) in [(0.01, 0.12), (0.25, 0.75), (0.91, 0.8)] {
+            assert_eq!(light.point(x, y), hardware.point(x, y));
+            assert_eq!(light.strip(x), hardware.strip(x));
+            assert_eq!(light.key(x * 20., y * 5.), hardware.key(x * 20., y * 5.));
+        }
+    }
+
+    #[test]
+    fn focus_refuses_duplicate_or_unknown_instances_and_selects_dedicated_pc_key() {
+        let mut layout = Layout::default();
+        let part = Part::Gpu;
+        layout.set_visible(part, true);
+        let mut models = models(part, None, None);
+        models.0[0].controller = Some("vendor:gpu@slot-1".into());
+        let target = models.targets(&layout, None).remove(0).0;
+        assert_eq!(target.instance, "vendor:gpu@slot-1");
+        assert_eq!(models.isolate(&layout, &target).unwrap().0, part.into());
+        let mut wrong = target.clone();
+        wrong.provider = "different";
+        assert!(models.isolate(&layout, &wrong).is_none());
+        models.0.push(models.0[0].clone());
+        assert!(models.isolate(&layout, &target).is_none());
+        assert!(models.targets(&layout, None).is_empty());
+        models.0[0].controller = None;
+        models.0[1].controller = Some(" ".into());
+        assert!(models.targets(&layout, None).is_empty());
+    }
+
+    #[test]
+    fn sdk_parts_and_a_dedicated_driver_are_listed_once_per_map_target() {
+        let part = Part::Gpu;
+        let mut layout = Layout::default();
+        layout.assign_exact(part, "a", "One");
+        layout.assign_exact(part, "b", "Two");
+        let mut models = models(part, Some("a"), None);
+        let controller = |instance: Option<&str>, name: &str| Model {
+            part,
+            provider: "test",
+            controller: None,
+            instance: instance.map(str::to_owned),
+            name: name.into(),
+            artwork: None,
+        };
+        models.merge_controllers(vec![
+            controller(Some("a"), "duplicate"),
+            controller(Some("b"), "Two"),
+            controller(None, "Dedicated"),
+        ]);
+        assert_eq!(models.0.len(), 3);
+        assert_eq!(models.slots(&layout).len(), 3);
+        assert_eq!(models.name(&layout, part.into()), "Dedicated");
+        for slot in layout.slots(part) {
+            assert_eq!(models.matching(&layout, slot).count(), 1);
+        }
+    }
+
+    #[test]
+    fn a_split_keyboard_cannot_select_the_old_shared_slot() {
+        let mut layout = Layout::default();
+        let part = Part::Keyboard;
+        let models = models(part, Some("b"), None);
+        assert!(models.has(&layout, part.into()));
+        layout.assign_exact(part, "a", "First");
+        layout.assign_exact(part, "b", "Second");
+        assert!(!models.has(&layout, part.into()));
+        let slots = models.slots(&layout);
+        assert_eq!(slots.len(), 1);
+        assert_eq!(layout.instance_id(slots[0]), Some("b"));
     }
 
     #[test]
@@ -665,6 +992,8 @@ mod tests {
         for name in ["RTX 4070", "Arc B580"] {
             models.0.push(Model {
                 part: Part::Gpu,
+                provider: "test",
+                controller: None,
                 instance: None,
                 name: name.into(),
                 artwork: None,

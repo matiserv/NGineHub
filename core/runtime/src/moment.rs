@@ -27,6 +27,7 @@ pub struct Spark {
 
 #[derive(Debug)]
 pub struct Moment {
+    pub(crate) studio: crate::desk::local::Clock,
     /// Ostatni układ odczytany przez silnik lub podgląd. Samo liczenie efektu
     /// nie odwołuje się do systemu plików.
     pub layout: Layout,
@@ -60,6 +61,7 @@ pub struct Moment {
 impl Default for Moment {
     fn default() -> Self {
         Self {
+            studio: Default::default(),
             layout: Layout::default(),
             time: 0.0,
             heat: [0.0; KEYS.len()],
@@ -93,6 +95,12 @@ pub struct Input<F> {
 impl Moment {
     pub fn desk_color(&self, point: Point, light: &Lighting) -> Rgb {
         self.ripple(point, light.color, light.background)
+    }
+
+    /// Odczyt historycznego efektu Biurko dla punktu wybranego przez geometrię urządzenia.
+    pub fn desk_zone(&self, point: Point, light: &Lighting, position: f32) -> Rgb {
+        let tinted = light.tinted(position, self.time * crate::tempo::turns(light.speed));
+        self.desk_color(point, &tinted).scale(light.brightness)
     }
 
     pub(crate) fn ripple(&self, point: Point, color: Rgb, background: Rgb) -> Rgb {

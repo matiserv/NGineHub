@@ -24,7 +24,7 @@ const BATTERY: Duration = Duration::from_secs(60);
 pub enum Command {
     /// Ustawienia do pamięci ulotnej: czułość na czas gry albo profil
     /// ze starszego pliku. Nigdy nie zapisują się na stałe.
-    Setup(u64, Vec<Packet>),
+    Setup(u64, Vec<Packet>, Vec<u16>),
     Colors(u64, Vec<Rgb>),
     Release(u64),
     Ask(Question),
@@ -46,6 +46,8 @@ pub enum Event {
     Present(Vec<ConnectedMouse>),
     Battery(u64, Option<(u8, bool)>),
     Awake(u64),
+    /// The complete volatile setup was sent to this USB session.
+    Applied(u64, Vec<u16>),
 }
 
 /// Wybieramy najlepszą kolekcję oddzielnie dla każdego fizycznego USB.
@@ -78,15 +80,28 @@ fn collections(
 
 #[derive(Default)]
 struct Pending {
-    setup: Vec<Packet>,
+    setup: Option<(Vec<Packet>, Vec<u16>)>,
     colors: Option<Vec<Rgb>>,
     release: bool,
 }
 
 impl Pending {
+    /// Przed pierwszym pakietem koloru czekamy w kolejce, żeby w tym
+    /// czasie móc obsłużyć inną mysz lub zastąpić klatkę nowszą.
+    fn colors_at(&self, frame: Instant, packet: Instant) -> Option<Instant> {
+        self.colors.as_ref().map(|_| frame.max(packet))
+    }
+
+    fn take_colors(&mut self, now: Instant, frame: Instant, packet: Instant) -> Option<Vec<Rgb>> {
+        if now < self.colors_at(frame, packet)? {
+            return None;
+        }
+        self.colors.take()
+    }
+
     fn accept(&mut self, session: u64, command: Command) {
         match command {
-            Command::Setup(to, packets) if session == to => self.setup = packets,
+            Command::Setup(to, packets, dpi) if session == to => self.setup = Some((packets, dpi)),
             Command::Colors(to, colors) if session == to => self.colors = Some(colors),
             Command::Release(to) if session == to => {
                 self.colors = None;
@@ -160,21 +175,25 @@ impl Connection {
     }
 
     fn flush(&mut self, emit: &impl Fn(Event)) -> HidResult<()> {
-        let mut pending = std::mem::take(&mut self.pending);
-        if Instant::now() < self.shown.ready {
-            // Liczy się tylko ostatnia klatka, więc poczeka na swoją kolej.
-            self.pending.colors = pending.colors.take();
-        }
         let mut line = line_to(&self.device, &self.mouse, self.next_packet);
-        line.send_all(&pending.setup)?;
-        if pending.colors.is_some() && ngine_core::openrgb::external_active() {
-            pending.colors = None;
+        if let Some((packets, dpi)) = self.pending.setup.take()
+            && !packets.is_empty()
+        {
+            line.send_all(&packets)?;
+            emit(Event::Applied(self.mouse.session, dpi));
+        }
+        // Ustawienia mogły przesunąć termin następnego pakietu.
+        let mut colors = self
+            .pending
+            .take_colors(Instant::now(), self.shown.ready, line.ready);
+        if colors.is_some() && ngine_core::openrgb::external_active() {
+            colors = None;
             self.shown.clear();
         }
-        if pending.release {
+        if std::mem::take(&mut self.pending.release) {
             self.shown.clear();
         }
-        if let Some(colors) = pending.colors
+        if let Some(colors) = colors
             && colors.len() == self.profile.zones.len()
         {
             self.shown.send(
@@ -269,8 +288,10 @@ fn run(rx: Receiver<Command>, emit: impl Fn(Event)) {
             publish(&connected, &emit);
         }
 
-        let waiting = connected.values().filter(|c| c.pending.colors.is_some());
-        let wake_at = waiting.map(|c| c.shown.ready).fold(scan_at, Instant::min);
+        let wake_at = connected
+            .values()
+            .filter_map(|c| c.pending.colors_at(c.shown.ready, c.next_packet))
+            .fold(scan_at, Instant::min);
         let first = rx.recv_timeout(wake_at.saturating_duration_since(Instant::now()));
         if matches!(first, Err(RecvTimeoutError::Disconnected)) {
             return;
@@ -290,7 +311,7 @@ fn run(rx: Receiver<Command>, emit: impl Fn(Event)) {
                 }
             }
             Ok(
-                command @ (Command::Setup(target, _)
+                command @ (Command::Setup(target, ..)
                 | Command::Colors(target, _)
                 | Command::Release(target)),
             ) => {
@@ -340,6 +361,33 @@ mod tests {
     use super::*;
 
     #[test]
+    fn colors_wait_for_both_deadlines_and_only_the_latest_survives() {
+        let start = Instant::now();
+        let frame = start + WIRED_FRAME;
+        let packet = start + GAP;
+        let mut pending = Pending::default();
+        assert_eq!(pending.colors_at(frame, packet), None);
+        pending.accept(1, Command::Colors(1, vec![Rgb(1, 2, 3)]));
+        assert_eq!(pending.colors_at(frame, start), Some(frame));
+        assert_eq!(pending.take_colors(start, frame, start), None);
+
+        // Po ustawieniach pakiet może być gotowy później niż klatka.
+        assert_eq!(pending.colors_at(frame, packet), Some(packet));
+        assert_eq!(pending.take_colors(frame, frame, packet), None);
+        pending.accept(1, Command::Colors(1, vec![Rgb(4, 5, 6)]));
+        assert_eq!(
+            pending.take_colors(packet, frame, packet).unwrap(),
+            [Rgb(4, 5, 6)]
+        );
+        assert_eq!(pending.colors_at(frame, packet), None);
+
+        pending.accept(1, Command::Colors(1, vec![Rgb(7, 8, 9)]));
+        pending.accept(1, Command::Release(1));
+        assert!(pending.release);
+        assert_eq!(pending.take_colors(packet, frame, packet), None);
+    }
+
+    #[test]
     fn picks_a_vendor_collection_for_each_instance_and_never_guesses() {
         let interface = mice::find(mice::RIVAL_5).unwrap().interface;
         let entry = |path: &str, page| Found {
@@ -379,16 +427,18 @@ mod tests {
     #[test]
     fn replug_rejects_all_commands_of_old_session_even_when_pid_matches() {
         let mut pending = Pending::default();
-        pending.accept(2, Command::Setup(1, vec![Packet::default()]));
+        pending.accept(2, Command::Setup(1, vec![Packet::default()], vec![400]));
         pending.accept(2, Command::Colors(1, vec![Rgb(1, 2, 3)]));
         pending.accept(2, Command::Release(1));
-        assert!(pending.setup.is_empty());
+        assert!(pending.setup.is_none());
         assert!(pending.colors.is_none());
         assert!(!pending.release);
-        pending.accept(2, Command::Setup(2, vec![Packet::default()]));
+        pending.accept(2, Command::Setup(2, vec![Packet::default()], vec![800]));
         pending.accept(2, Command::Colors(2, vec![Rgb(3, 2, 1)]));
         pending.accept(2, Command::Release(1));
-        assert_eq!(pending.setup.len(), 1);
+        let (packets, dpi) = pending.setup.unwrap();
+        assert_eq!(packets.len(), 1);
+        assert_eq!(dpi, [800]);
         assert_eq!(pending.colors.unwrap(), [Rgb(3, 2, 1)]);
     }
 }

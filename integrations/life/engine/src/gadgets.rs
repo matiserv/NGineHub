@@ -382,8 +382,13 @@ impl Painter {
                     (true, own.brightness > 0. && own.animated())
                 }
                 None => (
-                    self.renderer
-                        .paint_into(element, &light.shape, look, &mut frame),
+                    self.renderer.paint_into_for(
+                        element,
+                        instance(gadget),
+                        &light.shape,
+                        look,
+                        &mut frame,
+                    ),
                     is_moving(&look.lighting),
                 ),
             };

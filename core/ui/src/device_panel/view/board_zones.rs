@@ -68,6 +68,7 @@ impl Panel {
             return None;
         }
         let mut scene = Scene {
+            visibility: self.rgb_visible.clone(),
             element: Element::Motherboard,
             artwork: self.artwork,
             lights_only: self.light.has_hidden_outputs(),
@@ -219,7 +220,7 @@ impl Panel {
             }));
             leds = leds.child(led);
         }
-        Some(panel.child(leds))
+        Some(panel.child(leds.relative().child(self.rgb_visible.marker())))
     }
 }
 

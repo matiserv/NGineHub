@@ -1,9 +1,5 @@
 //! Profile gier sterujące dźwiękiem, podświetleniem i urządzeniami wejściowymi.
-use crate::{
-    lighting::{self, Samples},
-    panel::Content,
-    widgets::*,
-};
+use crate::{lighting, panel::Content, widgets::*};
 use gpui::{AnyElement, Context, IntoElement, ParentElement, SharedString, Styled, div};
 use ngine_core::{
     config::{Effect, GameProfile, Lighting},
@@ -23,7 +19,6 @@ pub trait Host: WidgetHost {
     fn edit_profiles(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Vec<GameProfile>));
     fn audio(&self) -> bool;
     fn game_eq(&self) -> &Equalizer;
-    fn samples(&self) -> &Samples;
     fn has_mouse(&self) -> bool;
     fn mouse_dpi(&self) -> u16;
     fn known_dpi(&self) -> bool;
@@ -273,7 +268,7 @@ fn input<P: Host>(card: gpui::Div, panel: &P, n: usize, cx: &mut Context<P>) -> 
             &id("effect"),
             lighting::Target::new(Element::Keyboard),
             lighting,
-            panel.samples(),
+            None,
             panel,
             cx,
             move |panel, cx, change| {

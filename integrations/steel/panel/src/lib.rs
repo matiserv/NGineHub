@@ -86,7 +86,7 @@ pub const AUDIO_PROFILES: Source = Source {
 };
 
 fn game_summary(p: steelngine_core::config::GameProfile, audio_enabled: bool) -> Game {
-    use ngine_core::{config::Effect, i18n::label, t};
+    use ngine_core::{desk::catalogue, t};
     let mut details = Vec::new();
     if let Some(eq) = &p.game_eq {
         details.push(t!("game_profiles.eq", eq.name));
@@ -95,11 +95,7 @@ fn game_summary(p: steelngine_core::config::GameProfile, audio_enabled: bool) ->
         }
     }
     if let Some(light) = &p.lighting {
-        let name = Effect::GROUPS
-            .iter()
-            .flat_map(|(_, modes)| modes.iter())
-            .find(|(effect, _)| *effect == light.effect)
-            .map_or("", |(_, name)| label(name));
+        let name = catalogue::effect_name(light.profile().mode);
         details.push(format!("RGB {name}"));
     }
     for levels in p
@@ -203,7 +199,11 @@ pub const INTEGRATION: Integration = Integration {
     ],
     detect: connected,
     rgb: Some(ngine_ui::RgbSupport::Engine(|| {
-        ngine_ui::link::ensure_engine(steelngine_core::ipc::connect, "steelngine-engine.exe")
+        ngine_ui::link::ensure_engine_with(
+            steelngine_core::ipc::connect,
+            "steelngine-engine.exe",
+            &["--panel"],
+        )
     })),
     input_profiles: cfg!(windows),
     game_events: true,

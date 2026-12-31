@@ -83,8 +83,13 @@ mod win {
         let writer = Section::create(&key).unwrap();
         writer.words()[2].store(1, Release);
         let retained = Section::open(&key).unwrap();
+        let mut reader = Reader::new(&key);
+        let mut frame = Frame::default();
+        assert!(reader.read_into(&mut frame));
         assert_eq!(latest(&key).unwrap().zones.len(), 1);
         drop(writer);
+        assert!(!reader.read_into(&mut frame));
+        assert!(frame.is_empty());
         assert!(latest(&key).is_none());
         let _next = Publisher::try_new(&key).unwrap();
         assert!(latest(&key).is_none());
@@ -151,25 +156,66 @@ mod win {
 
         pub(crate) fn open(key: &str) -> Option<Self> {
             let name = Self::name(key);
+            let section = Self::open_named(&name)?;
+            Self::check_writer(&format!("{name}.writer").into())?;
+            Some(section)
+        }
+
+        fn open_named(name: &HSTRING) -> Option<Self> {
             // SAFETY: jak wyżej.
-            let handle = unsafe { OpenFileMappingW(FILE_MAP_READ.0, false, &name) };
-            let section = Self::map(handle.ok()?, false)?;
+            let handle = unsafe { OpenFileMappingW(FILE_MAP_READ.0, false, name) };
+            Self::map(handle.ok()?, false)
+        }
+
+        fn check_writer(lock: &HSTRING) -> Option<()> {
             // Po awarii nadawcy wcześniejszy czytelnik może nadal trzymać
             // widok. Samo istnienie mapy nie wystarcza do pokazania koloru.
-            let lock = HSTRING::from(format!("{name}.writer"));
             // SAFETY: nazwa żyje do końca wywołania. Nie przechowujemy uchwytu
             // w widoku, aby czytelnik nie utrzymywał znaku po odejściu nadawcy.
             unsafe {
-                let event = OpenEventW(SYNCHRONIZATION_SYNCHRONIZE, false, &lock).ok()?;
+                let event = OpenEventW(SYNCHRONIZATION_SYNCHRONIZE, false, lock).ok()?;
                 drop(OwnedHandle::from_raw_handle(event.0));
             }
-            Some(section)
+            Some(())
         }
 
         pub(crate) fn words(&self) -> &[AtomicU32] {
             // SAFETY: widok jest wyrównany do strony i ma WORDS słów, a obie
             // strony korzystają z nich tylko atomowo.
             unsafe { std::slice::from_raw_parts(self.view.Value.cast(), WORDS) }
+        }
+    }
+
+    /// Otwarty panel może zachować widok sekcji Windows pomiędzy klatkami.
+    /// Nigdy nie zachowuje uchwytu sygnalizującego obecność sterownika.
+    pub struct Reader {
+        name: HSTRING,
+        writer: HSTRING,
+        section: Option<Section>,
+    }
+
+    impl Reader {
+        pub fn new(key: &str) -> Self {
+            let name = Section::name(key);
+            Self {
+                writer: format!("{name}.writer").into(),
+                name,
+                section: None,
+            }
+        }
+
+        pub(crate) fn shared(&mut self) -> Option<&Section> {
+            if self.section.is_none() {
+                self.section = Section::open_named(&self.name);
+            }
+            if self.section.is_some() && Section::check_writer(&self.writer).is_none() {
+                self.section = None;
+            }
+            self.section.as_ref()
+        }
+
+        pub fn read_into(&mut self, frame: &mut Frame) -> bool {
+            memory::read_into(self.shared(), frame)
         }
     }
 }
@@ -269,7 +315,16 @@ mod memory {
 
     /// Ostatnia klatka albo nic, gdy nikt nie steruje tym urządzeniem.
     pub fn latest(key: &str) -> Option<Frame> {
-        let section = Section::open(key)?;
+        let mut frame = Frame::default();
+        read_into(Section::open(key).as_ref(), &mut frame).then_some(frame)
+    }
+
+    pub(super) fn read_into(section: Option<&Section>, frame: &mut Frame) -> bool {
+        frame.keys.clear();
+        frame.zones.clear();
+        let Some(section) = section else {
+            return false;
+        };
         let words = section.words();
         for _ in 0..8 {
             let version = words[0].load(Acquire);
@@ -286,18 +341,42 @@ mod memory {
                 let words = words[range].iter();
                 words.map(|word| unpack(word.load(Relaxed)))
             };
-            let frame = Frame {
-                keys: read(HEAD..HEAD + keys).collect(),
-                zones: read(HEAD + keys..HEAD + keys + zones)
-                    .map(|(_, colour)| colour)
-                    .collect(),
-            };
+            frame.keys.extend(read(HEAD..HEAD + keys));
+            frame
+                .zones
+                .extend(read(HEAD + keys..HEAD + keys + zones).map(|(_, colour)| colour));
             fence(Acquire);
             if words[0].load(Relaxed) == version {
-                return (!frame.is_empty()).then_some(frame);
+                return !frame.is_empty();
             }
+            frame.keys.clear();
+            frame.zones.clear();
         }
-        None
+        false
+    }
+}
+
+#[cfg(windows)]
+pub use win::Reader;
+
+#[cfg(not(windows))]
+pub struct Reader(String);
+
+#[cfg(not(windows))]
+impl Reader {
+    pub fn new(key: &str) -> Self {
+        Self(key.to_owned())
+    }
+
+    pub fn read_into(&mut self, frame: &mut Frame) -> bool {
+        // Po restarcie na Linuksie plik może mieć nowy inode.
+        #[cfg(target_os = "linux")]
+        return memory::read_into(SharedSection::open(&self.0).as_ref(), frame);
+        #[cfg(not(target_os = "linux"))]
+        {
+            *frame = latest(&self.0).unwrap_or_default();
+            !frame.is_empty()
+        }
     }
 }
 
@@ -332,6 +411,40 @@ mod tests {
 
     fn key(name: &str) -> String {
         format!("test/{}/{name}", std::process::id())
+    }
+
+    #[test]
+    fn preview_reuses_zone_storage_and_follows_driver_restarts() {
+        let key = key("stream");
+        let mut reader = Reader::new(&key);
+        let mut frame = Frame::default();
+        assert!(!reader.read_into(&mut frame));
+        let mut writer = Publisher::try_new(&key).unwrap();
+        for value in [7, 8] {
+            let next = Frame {
+                zones: vec![Rgb(value, 2, 3); 10],
+                ..Default::default()
+            };
+            assert!(writer.publish(&next));
+            let previous = frame.zones.as_ptr();
+            assert!(reader.read_into(&mut frame));
+            assert_eq!(frame, next);
+            if value == 8 {
+                assert_eq!(frame.zones.as_ptr(), previous);
+            }
+        }
+        drop(writer);
+        assert!(!reader.read_into(&mut frame));
+        assert!(frame.is_empty());
+        let mut next = Publisher::try_new(&key).unwrap();
+        assert!(!reader.read_into(&mut frame));
+        let color = Rgb(5, 6, 7);
+        assert!(next.publish(&Frame {
+            zones: vec![color],
+            ..Default::default()
+        }));
+        assert!(reader.read_into(&mut frame));
+        assert_eq!(frame.zones, [color]);
     }
 
     #[test]

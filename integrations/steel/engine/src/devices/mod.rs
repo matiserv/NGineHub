@@ -429,7 +429,10 @@ impl<'a> Line<'a> {
     }
 
     fn send(&mut self, packet: &Packet) -> HidResult<()> {
-        thread::sleep(self.ready.saturating_duration_since(Instant::now()));
+        let wait = self.ready.saturating_duration_since(Instant::now());
+        if !wait.is_zero() {
+            thread::sleep(wait);
+        }
         hid::send(self.device, &packet.raw(), packet.feature)?;
         if packet.reply {
             self.device.read_timeout(&mut [0; 64], 200)?;

@@ -188,18 +188,20 @@ impl General {
         }
         Ok(())
     }
+    fn game(&self, exe: &str) -> Option<&Game> {
+        let name = exe.to_lowercase();
+        self.profiles
+            .iter()
+            .skip(1)
+            .find(|p| p.app.to_lowercase() == name)
+    }
+
     pub fn active(&self, exe: &str) -> Vec<Shortcut> {
         if !self.enabled {
             return vec![];
         }
         let mut merged = self.profiles[0].bindings.clone();
-        let name = exe.to_lowercase();
-        if let Some(game) = self
-            .profiles
-            .iter()
-            .skip(1)
-            .find(|p| p.app.to_lowercase() == name)
-        {
+        if let Some(game) = self.game(exe) {
             for b in &game.bindings {
                 if let Some(other) = merged.iter_mut().find(|other| other.chord == b.chord) {
                     *other = *b

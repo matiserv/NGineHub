@@ -38,6 +38,8 @@ use crate::watch::{self, Snapshot, Wanted};
 use crate::{sonar, system};
 use ngine_tray::engine as tray;
 
+mod osd;
+
 pub enum Event {
     Audio(u64, Report),
     ChatMix(crate::chatmix::Query),
@@ -63,6 +65,7 @@ pub enum Event {
     Seen(Box<Snapshot>),
     Keys(Signal),
     GameChanged,
+    ClipReader,
     ToggleMic,
     Quit,
 }
@@ -162,6 +165,7 @@ const METERS: Duration = Duration::from_millis(50);
 
 pub struct App {
     config: Config,
+    osd: ngine_core::osd_sources::Publisher,
     path: PathBuf,
     /// Zmienione ustawienia czekają na zapis, aż suwak się zatrzyma.
     save_at: Option<Instant>,
@@ -185,6 +189,8 @@ pub struct App {
     lights: Sender<lights::Command>,
     scene: Scene,
     mouse_applied: BTreeMap<u64, Mouse>,
+    /// Separate transport receipts from queued changes used for batching.
+    mouse_sent: BTreeMap<u64, Vec<u16>>,
     mouse_at: Option<Instant>,
     runner: Option<Runner>,
     keys: Keys,
@@ -194,10 +200,12 @@ pub struct App {
     /// Czyszczenie, do którego wraca skrót.
     last_denoiser: Denoiser,
     games: Arc<Mutex<GameSense>>,
-    server: Option<gamesense::Running>,
+    server: gamesense::Servers,
+    league: gamesense::league::League,
     sync_profile: ngine_core::desk::ProfileCache,
     sync_layout: ngine_core::layout::LayoutCache,
     share_game: bool,
+    game_frame_at: Option<Instant>,
     defaults: Option<Defaults>,
     default_mic: Option<Defaults>,
     display: Displays,
@@ -361,14 +369,31 @@ pub fn run(server: Server, inbox: Receiver<Event>, events: Sender<Event>, tray: 
         crate::chatmix::listen(events.clone());
     }
     let mut app = App::new(events, tray);
+    if !crate::audio() && !steelngine_core::ipc::is_apart() {
+        let games = Arc::downgrade(&app.games);
+        let notify = app.events.clone();
+        ngine_core::moments::feed::serve(move |target| {
+            let (start, data) = games.upgrade()?.lock().ok()?.moments.request(target);
+            if start {
+                let _ = notify.send(Event::ClipReader);
+            }
+            Some(data)
+        });
+    }
     app.apply();
     let mut next_frame = Instant::now();
     loop {
-        let wait = next_frame.saturating_duration_since(Instant::now());
+        let next = app
+            .game_frame_at
+            .map_or(next_frame, |at| at.min(next_frame));
+        let wait = next.saturating_duration_since(Instant::now());
         match inbox.recv_timeout(wait) {
             Ok(Event::Quit) | Err(RecvTimeoutError::Disconnected) => break,
             Ok(event) => app.handle(event),
             Err(RecvTimeoutError::Timeout) => {}
+        }
+        if app.game_frame_at.is_some_and(|at| Instant::now() >= at) {
+            app.publish_game();
         }
         if Instant::now() >= next_frame {
             next_frame = Instant::now() + app.tick();
@@ -536,6 +561,15 @@ impl App {
             || headset::spawn(move |e| emit(Event::Headset(e))),
         );
         let games = Arc::new(Mutex::new(GameSense::default()));
+        if !crate::audio()
+            && let Ok(root) = ngine_platform::data_dir()
+        {
+            games
+                .lock()
+                .unwrap()
+                .router
+                .enable_recovery(root.join("game-rgb").join("receipts.v1"));
+        }
         let typing = Arc::new(Typing::default());
         let scene = scene(&config, &state);
         let outputs = Outputs {
@@ -555,6 +589,7 @@ impl App {
 
         Self {
             config,
+            osd: osd::publisher(),
             path,
             save_at,
             sent: state.clone(),
@@ -577,6 +612,7 @@ impl App {
             lights,
             scene,
             mouse_applied: BTreeMap::new(),
+            mouse_sent: BTreeMap::new(),
             mouse_at: None,
             runner,
             keys: Keys::default(),
@@ -584,10 +620,12 @@ impl App {
             muted_device: None,
             last_denoiser: Denoiser::DeepFilter,
             games,
-            server: None,
+            server: Default::default(),
+            league: Default::default(),
             sync_profile: Default::default(),
             sync_layout: Default::default(),
             share_game: false,
+            game_frame_at: None,
             defaults: None,
             default_mic: None,
             display: Displays::new(),
@@ -680,14 +718,24 @@ impl App {
             }
             Event::Mouse(mouse::Event::Awake(session)) => {
                 self.mouse_applied.remove(&session);
+                self.mouse_sent.remove(&session);
+                self.publish_profile();
                 self.mouse_at = Some(Instant::now() + SETTLE);
                 let _ = self.lights.send(lights::Command::MouseAwake(session));
+            }
+            Event::Mouse(mouse::Event::Applied(session, dpi)) => {
+                if self.state.mice.iter().any(|m| m.session == session) {
+                    self.mouse_sent.insert(session, dpi);
+                    self.publish_profile();
+                }
             }
             Event::Mouse(mouse::Event::Present(devices)) => {
                 self.state
                     .mouse_samples
                     .retain(|session, _| devices.iter().any(|m| m.session == *session));
                 self.mouse_applied
+                    .retain(|session, _| devices.iter().any(|m| m.session == *session));
+                self.mouse_sent
                     .retain(|session, _| devices.iter().any(|m| m.session == *session));
                 self.state.mice = devices;
                 let mut changed = self.config.attach_mice(&self.state.mice);
@@ -857,6 +905,7 @@ impl App {
                 }
             }
             Event::Keys(Signal::Action(action)) => self.act(action),
+            Event::ClipReader => self.serve_games(),
             Event::GameChanged => {
                 self.publish_game();
                 drop(self.lights.send(lights::Command::Wake));
@@ -1185,6 +1234,7 @@ impl App {
             {
                 // Mysz ma teraz w pamięci zapisane wartości, nie te z gry.
                 self.mouse_applied.remove(&device.session);
+                self.mouse_sent.remove(&device.session);
             }
             self.config_changed_here();
         }
@@ -1399,57 +1449,79 @@ impl App {
         }
         self.want();
         self.serve_games();
+        self.publish_profile();
     }
 
     fn serve_games(&mut self) {
         if crate::audio() {
             return;
         }
-        use ngine_core::desk::SyncMode;
         let profile = self.sync_profile.current();
-        let shared = profile.enabled
-            && (profile.mode == SyncMode::Game
-                || self
-                    .sync_layout
-                    .current()
-                    .effects()
-                    .any(|p| p.mode == SyncMode::Game));
-        if self.share_game && !shared {
+        let layout = profile.enabled.then(|| self.sync_layout.current());
+        let mut rules = ngine_core::game::Rules::from_profile(&profile, layout);
+        let sources = rules.sources();
+        // A clip session may need the listeners even with RGB disabled.
+        // Keep RGB publishing, device access and listener ownership separate.
+        let mut listeners = sources;
+        if let Some(target) = self.games.lock().unwrap().moments.target() {
+            rules.record(&target.game_key);
+            listeners |= ngine_core::game::Source::Auto.mask();
+        }
+        let was_shared = self.share_game;
+        self.share_game = sources != 0;
+        let league = rules.league();
+        self.games
+            .lock()
+            .unwrap()
+            .router
+            .configure(rules, Instant::now());
+        let events = self.events.clone();
+        self.league.update(&self.games, league, move || {
+            drop(events.send(Event::GameChanged))
+        });
+        let events = self.events.clone();
+        let err = self.server.update(
+            &self.games,
+            listeners,
+            self.config.gamesense,
+            self.state.gg_running,
+            move || drop(events.send(Event::GameChanged)),
+        );
+        self.state.gamesense_error = err;
+        let mut games = self.games.lock().unwrap();
+        games
+            .router
+            .foreground(self.state.game.as_deref(), Instant::now());
+        if was_shared && !self.share_game {
             ngine_core::game::publish(ngine_core::game::Signal::Offline, Duration::ZERO);
+            ngine_core::game::publish_live(&Default::default(), 0, Instant::now());
         }
-        self.share_game = shared;
-        self.games.lock().unwrap().shared_only = shared && !self.config.gamesense;
-        let wanted = (self.config.gamesense || shared) && !self.state.gg_running;
-        if !wanted {
-            if self.server.take().is_some() {
-                self.games.lock().unwrap().clear();
-            }
-            self.state.gamesense_error = (self.config.gamesense && self.state.gg_running)
-                .then(|| "zamknij SteelSeries GG, bo gry łączą się teraz z nim".into());
-        } else if self.server.is_none() {
-            let events = self.events.clone();
-            let changed = move || drop(events.send(Event::GameChanged));
-            match gamesense::start(self.games.clone(), &gamesense::properties_path(), changed) {
-                Ok(server) => {
-                    self.server = Some(server);
-                    self.state.gamesense_error = None;
-                }
-                Err(error) => self.state.gamesense_error = Some(format!("{error:#}")),
-            }
-        }
+        drop(games);
         self.publish_game();
     }
 
-    fn publish_game(&self) {
-        use ngine_core::game::{Signal, publish};
+    fn publish_game(&mut self) {
+        use ngine_core::game::{Signal, publish, publish_live};
         if !self.share_game {
+            self.game_frame_at = None;
             return;
         }
+        let mut games = self.games.lock().unwrap();
+        let now = Instant::now();
+        // A GameSense blink is a client-side animation. Keep the shared
+        // picture moving without inventing packets or extending its lease.
+        if !games.has_animated_lighting(now) {
+            self.game_frame_at = None;
+        } else if self.game_frame_at.is_none_or(|at| now >= at) {
+            games.refresh_lighting(now);
+            self.game_frame_at = Some(now + Duration::from_millis(33));
+        }
+        publish_live(&games.router, self.server.failures, now);
         let ttl = Duration::from_secs(4);
-        if self.server.is_none() {
-            publish(Signal::Blocked, ttl);
-        } else if let Some((level, left)) = self.games.lock().unwrap().level(Instant::now()) {
+        if let Some((level, left)) = games.router.level(now) {
             publish(Signal::Level(level), left.min(ttl));
+        } else if self.server.failures != 0 {
+            publish(Signal::Blocked, ttl);
         } else {
             publish(Signal::Waiting, ttl);
         }
@@ -1652,7 +1724,7 @@ impl App {
         for (session, mouse, packets) in self.mouse_changes(&self.effective()) {
             if self
                 .mouse
-                .send(mouse::Command::Setup(session, packets))
+                .send(mouse::Command::Setup(session, packets, mouse.dpi.clone()))
                 .is_ok()
             {
                 self.mouse_applied.insert(session, mouse);
@@ -1661,6 +1733,10 @@ impl App {
     }
 
     fn publish(&mut self) {
+        if self.state.channels != self.sent.channels {
+            self.publish_profile();
+        }
+        self.publish_sound();
         if self.state != self.sent {
             self.sent = self.state.clone();
             self.broadcast(Update::State(Box::new(self.state.clone())));
@@ -1728,7 +1804,12 @@ impl App {
         }
         self.wanted.stop.store(true, Relaxed);
         self.stop_audio();
-        self.server.take();
+        self.server = Default::default();
+        self.league = Default::default();
+        if self.share_game {
+            ngine_core::game::publish(ngine_core::game::Signal::Offline, Duration::ZERO);
+            ngine_core::game::publish_live(&Default::default(), 0, Instant::now());
+        }
         // Światła gasną pierwsze, żeby nie nadpisały powrotu do pamięci.
         let _ = self.lights.send(lights::Command::Quit);
         if let Some(thread) = self.lights_thread.take() {

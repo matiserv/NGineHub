@@ -626,7 +626,7 @@ impl Config {
         shortcuts.any(|s| s.action == Action::PushToTalk && s.key != 0)
     }
 
-    fn profile_for(&self, exe: Option<&str>) -> Option<&GameProfile> {
+    pub fn profile_for(&self, exe: Option<&str>) -> Option<&GameProfile> {
         let exe = exe?;
         let mut profiles = self.profiles.iter();
         profiles.find(|p| p.on && p.exe.eq_ignore_ascii_case(exe))

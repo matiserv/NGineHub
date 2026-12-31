@@ -178,6 +178,7 @@ impl Family {
         if *misses >= 3 {
             state.connected = false;
             state.dial = None;
+            state.muted = None;
         }
     }
 
@@ -289,6 +290,7 @@ impl Family {
         state.connected = online.unwrap_or(state.connected);
         if !state.connected {
             state.dial = None;
+            state.muted = None;
         }
         if let (Some(game), Some(chat), true) = (dial.0, dial.1, state.connected) {
             state.dial = Some((game, chat));

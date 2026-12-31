@@ -744,6 +744,8 @@ class Place:
 class Source:
     """Looks for USB numbers in our catalogues. Tests are left out, because they use the numbers too."""
 
+    GRANTS = "hub/tests/udev.rs"
+
     TESTS = re.compile(r"^#\[cfg\(test\)\]\s*mod \w+ \{.*|^#\[test\]\n.*?^\}\n", re.M | re.S)
     NUMBERS = re.compile(r"\b0x([0-9a-f]{4})\b|\bPID_([0-9a-f]{4})", re.I)
     # Only small inclusive ranges in Rust match arms. A filter_map scan
@@ -790,6 +792,17 @@ class Source:
                 self.folders[found[1].lower()] = self.folders[found[2].lower()] = folder
         for path in sorted(root.glob("integrations/**/data/*.json")):
             self.tables[path.relative_to(root).as_posix()] = path.read_text(encoding="utf-8")
+        # This generator also owns explicit hidraw grants. Keep the VID and
+        # PID together. Permission to open a device does not identify a driver.
+        self.grants: dict[tuple[int, int], Place] = {}
+        generator = root / self.GRANTS
+        if generator.is_file():
+            lines = generator.read_text(encoding="utf-8").splitlines()
+            for line, code in enumerate(lines, 1):
+                match = re.fullmatch(r"UsbModel::new\(0x([0-9a-fA-F]{4}),\s*0x([0-9a-fA-F]{4})\),?", code.strip())
+                if match:
+                    pair = (int(match[1], 16), int(match[2], 16))
+                    self.grants[pair] = Place(self.GRANTS, line, code.strip(), True)
 
     @staticmethod
     def folder(file: str) -> str:
@@ -876,6 +889,8 @@ class Source:
         for file, text in self.tables.items():
             if vid in self.makes.get(self.folder(file), ()) and (row := re.search(rf'\[{pid}, ?"([^"]+)"\]', text)):
                 found.append(Place(file, text.count("\n", 0, row.start()) + 1, row[1], True))
+        if not found and (grant := self.grants.get((vid, pid))):
+            return [grant]
         found.sort(key=lambda place: (
             not place.is_certain, not place.file.startswith("integrations/"), '"' not in place.code))
         return found
@@ -1016,9 +1031,13 @@ def next_steps(report: Report, source: Source, name: str, known: dict[str, list[
     # Parts of the computer have no USB number, so the name of the integration stands first.
     names = device.integrations if device else title.split()[:1]
     folder = next((source.folders[name] for name in names if name in source.folders), "")
-    if not folder and places:
+    grant_only = len(places) == 1 and places[0].file == source.GRANTS
+    if grant_only:
+        steps.append(f"{model} has a Linux hidraw permission at {places[0]}. "
+                     "Check the live OpenRGB controller list for rgbNgine support.")
+    if not folder and places and not grant_only:
         folder = source.folder(places[0].file)
-    if places and device and not names:
+    if places and device and not names and not grant_only:
         steps.append(f"{model} is in our source, but the app did not recognise it. Check the version and the extra "
                      f"conditions near {places[0]}, for example the USB name or the usage page.")
     if folder:
@@ -1033,7 +1052,7 @@ def next_steps(report: Report, source: Source, name: str, known: dict[str, list[
         notes = [note for note in notes if (source.root / note).is_file()]
         if notes:
             steps.append("Notes: " + ", ".join(notes))
-    elif model:
+    elif model and not grant_only:
         vendors = source.makers(int(model[:4], 16))
         where = f"The same vendor number is used in {', '.join(vendors)}." if vendors else (
             "No integration uses its vendor number.")

@@ -62,17 +62,25 @@ impl Look {
         }
     }
 
+    #[cfg(test)]
     fn settings(&self, modes: &[Mode], saved: bool) -> Settings {
+        self.controls(modes, saved, false)
+    }
+
+    fn controls(&self, modes: &[Mode], saved: bool, volatile: bool) -> Settings {
+        let options = if volatile {
+            modes::volatile_effects(modes)
+        } else {
+            modes::effects(modes)
+        };
         let storage = if self.mode.saves() {
             Storage::Device
         } else {
             Storage::UntilReconnected
         };
         // Serwer pamięta wysłane wartości, a po starcie podaje domyślne.
-        let mut settings = Settings::new(storage, Origin::Assumed).with(
-            Setting::Effect,
-            Input::choice(self.index as u32, &modes::effects(modes)),
-        );
+        let mut settings = Settings::new(storage, Origin::Assumed)
+            .with(Setting::Effect, Input::choice(self.index as u32, &options));
         settings.unsaved = self.mode.saves() && !saved;
         if self.mode.uses_led_colors()
             && let Some(color) = self.leds.first()
@@ -106,8 +114,9 @@ impl Effects {
     /// W OpenRGB użytkownika zmieniamy tylko to, co widać. O zapisie w pamięci
     /// urządzeń decyduje on sam.
     fn offer(&self, look: &Look, modes: &[Mode], saved: bool) -> Settings {
-        let mut settings = look.settings(modes, saved);
-        if self.session.attached() {
+        let mut settings =
+            look.controls(modes, saved, self.session.family == super::Family::RgbNgine);
+        if self.session.attached() || self.session.family == super::Family::RgbNgine {
             settings.storage = Storage::UntilReconnected;
             settings.unsaved = false;
         }
@@ -149,12 +158,16 @@ impl Connection for Effects {
     }
 
     fn write(&self, _: &Settings, after: &Settings) -> Result<Settings, Error> {
+        let generic = self.session.family == super::Family::RgbNgine;
+        if generic && !super::usb::enabled() {
+            return Err(Error::Unavailable);
+        }
         // Klatka animacji między zmianą a zapisem utrwaliłaby inny obraz.
         let details = {
             let _writer = self.session.lock.lock().unwrap();
             let mut client = Client::connect(self.session.endpoint).map_err(problem)?;
             let saved = self.session.saved_look(&self.device);
-            let keep = !self.session.attached();
+            let keep = !generic && !self.session.attached();
             let change = change(&mut client, &self.device, after, saved.as_ref(), keep)?;
             if let Some(look) = change.newly_saved {
                 self.session.remember_look(&self.device, look);
@@ -180,6 +193,13 @@ fn change(
     keep: bool,
 ) -> Result<Change, Error> {
     let (id, mut details) = client.locate(device).map_err(problem)?;
+    if !keep
+        && !modes::volatile_effects(&details.modes)
+            .iter()
+            .any(|choice| Some(choice.value) == settings.number(Setting::Effect))
+    {
+        return Err(Error::Unavailable);
+    }
     let mut wanted = Look::chosen(&details, settings).ok_or(Error::UnexpectedReply)?;
     wanted.adjust(settings);
     let packet = wanted.mode.packet(wanted.index);

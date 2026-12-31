@@ -2,7 +2,7 @@
 //! Podgląd nie uruchamia silników, sterowników ani pomiarów audio.
 use crate::{
     Integration, Navigation, OpenRgbPackage, RgbSupport,
-    field::{FieldEditor, text_field},
+    field::FieldEditor,
     studio,
     sync::{Services, Status},
     widgets::*,
@@ -10,9 +10,8 @@ use crate::{
 use gpui::{AnyView, App, Context, Render, Window, div, prelude::*, px, rgb};
 use ngine_core::{
     audio,
-    config::{Axis, Effect, Palette},
+    desk::catalogue as gallery,
     desk::{self, SyncFrame, SyncMode, SyncProfile},
-    game,
     i18n::{Language, language, set_language},
     layout::{Element as Part, Layout},
     t,
@@ -26,12 +25,10 @@ mod autosave;
 mod channels;
 pub(crate) const CHANNELS: &str = "Strefy i wyjścia RGB";
 pub(crate) mod diagnostics;
-mod gallery;
 mod library;
 mod media;
 mod outputs;
 mod programs;
-mod reel;
 pub(crate) use programs::access_name;
 mod route;
 mod scenes;
@@ -81,7 +78,6 @@ pub(crate) struct Settings {
     draft: SyncProfile,
     current: SyncProfile,
     profile_cache: desk::ProfileCache,
-    gallery: gallery::Gallery,
     /// Otwarta część panelu bocznego.
     open: Option<tuning::Section>,
     changes: autosave::Changes,
@@ -89,6 +85,7 @@ pub(crate) struct Settings {
     library: library::Workspace,
     started: Clock,
     preview_mouse: bool,
+    game_test: Option<Instant>,
     move_start: bool,
     notice: Option<&'static str>,
     sources: Vec<audio::Source>,
@@ -112,13 +109,7 @@ impl std::ops::DerefMut for Settings {
 
 /// Własne skrypty i profile przeniesione z innego systemu także mogą
 /// potrzebować źródła, którego na tym komputerze nie ma.
-pub(crate) fn supported(profile: &SyncProfile) -> bool {
-    let capabilities = ngine_platform::CAPABILITIES;
-    (!profile.mode.audio() || capabilities.sound_capture)
-        && (!profile.mode.reactive() || capabilities.key_events)
-        && (profile.mode != SyncMode::Game || capabilities.game_events)
-        && (profile.mode != SyncMode::Image || !profile.screen || capabilities.screen_capture)
-}
+pub(crate) use ngine_core::desk::catalogue::supported;
 
 /// Wszystkie efekty wspólnego RGB z nazwami, także dla innych programów.
 pub(crate) fn effects() -> Vec<(SyncMode, &'static str)> {
@@ -154,8 +145,7 @@ pub(crate) fn mount(
             license: None,
             diagnostics: diagnostics::Form::restore(cx),
             draft,
-            gallery: Default::default(),
-            open: None,
+            open: crate::lighting::game::stats::preview(cx).map(|_| tuning::Section::GameStats),
             changes: Default::default(),
             current,
             profile_cache: Default::default(),
@@ -163,6 +153,7 @@ pub(crate) fn mount(
             library,
             started: Clock::new(tempo::USUAL),
             preview_mouse: false,
+            game_test: None,
             move_start: false,
             notice,
             sources: Vec::new(),
@@ -205,12 +196,6 @@ pub(crate) fn mount(
             cx.notify();
         })
         .detach();
-        cx.on_release(|view: &mut Settings, cx| {
-            for image in view.gallery.reel.close() {
-                cx.drop_image(image, None);
-            }
-        })
-        .detach();
         if !rgb || draft.mode.audio() {
             view.read_sources(cx);
         }
@@ -220,6 +205,65 @@ pub(crate) fn mount(
 }
 
 impl Settings {
+    pub(super) fn choose(&mut self, mode: SyncMode, cx: &mut Context<Self>) {
+        if mode == SyncMode::Game {
+            crate::lighting::game::choose(&mut self.draft);
+        } else {
+            self.draft.mode = mode;
+        }
+        if !ngine_platform::CAPABILITIES.screen_capture {
+            self.draft.screen = false;
+        }
+        self.started.restart();
+        self.notice = None;
+        if mode.audio() && self.sources.is_empty() {
+            self.read_sources(cx);
+        }
+    }
+
+    fn star(&self, mode: SyncMode, place: &str, cx: &mut Context<Self>) -> gpui::AnyElement {
+        crate::lighting::gallery::star(mode, place, cx, |view, failed| {
+            view.notice = failed.then(|| t!("hub.save_error"));
+        })
+    }
+
+    fn game_available(&self) -> bool {
+        self.entries.iter().any(|entry| entry.game_events)
+    }
+
+    fn gallery(&self, cx: &Context<Self>) -> crate::lighting::gallery::Gallery {
+        use crate::lighting::gallery::{Choice, Gallery, Scope};
+        let game = self.game_available();
+        let scope = if self.library.target.is_some() {
+            Scope::Group { game }
+        } else {
+            Scope::Studio { game }
+        };
+        Gallery::new(
+            "studio-gallery",
+            scope,
+            self.draft,
+            cx,
+            |view, choice, cx| match choice {
+                Choice::Built(mode) => view.choose(mode, cx),
+                Choice::Image { screen } => {
+                    view.draft.screen = screen;
+                    view.choose(SyncMode::Image, cx);
+                }
+                Choice::Script(entry) => view.pick_script(entry, cx),
+                Choice::Saved(profile, _) => {
+                    // Wygląd grupy nie przejmuje włącznika i zakresu biurka.
+                    view.draft = SyncProfile {
+                        enabled: view.draft.enabled,
+                        pc: view.draft.pc,
+                        ..*profile
+                    };
+                    view.choose(profile.mode, cx);
+                }
+            },
+        )
+    }
+
     fn read_sources(&mut self, cx: &mut Context<Self>) {
         if !ngine_platform::CAPABILITIES.sound_capture || self.reading {
             return;
@@ -503,6 +547,9 @@ impl Settings {
         let mut outside = Vec::new();
         for entry in self.entries {
             let Some(support) = entry.rgb else { continue };
+            if crate::hardware::is_rgbngine(entry) && !ngine_core::openrgb::usb::enabled() {
+                continue;
+            }
             let only_parts = matches!(
                 support,
                 RgbSupport::Controller(h) if h.family.has_parts() && !h.family.has_usb()
@@ -535,10 +582,7 @@ impl Settings {
                 .filter(|r| r.entry.id == entry.id && r.device.shared_rgb)
                 .map(|r| &r.device)
                 .filter(|device| {
-                    if entry.id == crate::extensions::ID
-                        && !self.master().pc
-                        && matches!(device.kind.art(), Part::Motherboard | Part::Gpu)
-                    {
+                    if !self.master().pc && crate::sync::is_built_in(device.kind.art()) {
                         return false;
                     }
                     let included = layout.includes(device.kind.art(), device.instance.as_deref());
@@ -611,16 +655,20 @@ impl Settings {
     }
 
     fn pc_controls(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
-        let openrgb = self.entries.iter().any(
-            |entry| matches!(entry.rgb, Some(RgbSupport::Controller(h)) if h.family.has_parts()),
-        );
+        let openrgb = self.entries.iter().any(|entry| {
+            if crate::hardware::is_rgbngine(entry) {
+                ngine_core::openrgb::usb::enabled()
+            } else {
+                matches!(entry.rgb, Some(RgbSupport::Controller(h)) if h.family.has_parts())
+            }
+        });
         if !openrgb
             && !self.entries.iter().any(|entry| {
                 entry.id == crate::extensions::ID
-                    && cx.global::<crate::Inventory>().reports.iter().any(|r| {
+                    && cx.global::<crate::Inventory>().lighting().any(|r| {
                         r.entry.id == entry.id
                             && r.device.shared_rgb
-                            && matches!(r.device.kind.art(), Part::Motherboard | Part::Gpu)
+                            && crate::sync::is_built_in(r.device.kind.art())
                     })
             })
         {
@@ -688,11 +736,11 @@ impl Settings {
     fn lighting(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui::Div {
         self.refresh_profile(false, cx);
         self.restore_image(cx);
-        self.refresh_scripts();
+        self.refresh_scripts(cx);
         self.collect_effect();
         let master = self.master();
         self.settle(cx);
-        let supported = self.effects_supported();
+        let effect_error = self.effects_error();
         let enabled = self.current.enabled;
         let dirty = self.dirty();
         let is_stuck = self.library.failed || self.notice == Some(t!("studio.conflict"));
@@ -732,7 +780,7 @@ impl Settings {
                     |view, cx| view.disable_rgb(cx),
                 ))
             })
-            .when(supported && !enabled, |bar| {
+            .when(effect_error.is_none() && !enabled, |bar| {
                 bar.child(primary(
                     "apply",
                     Icon::Power,
@@ -759,9 +807,7 @@ impl Settings {
         let mut page = panel_page()
             .child(head)
             .child(tabs)
-            .when(!supported, |page| {
-                page.child(warning(t!("hub.linux.unsupported")))
-            });
+            .children(effect_error.map(warning));
         let seconds = self.started.seconds(self.draft.speed);
         let interval = desk::RIPPLE_LIFETIME / desk::speed_factor(self.draft.speed);
         let layout = self.library.edit.project(&self.map.layout);
@@ -773,9 +819,9 @@ impl Settings {
         if !listed.is_empty() && !listed.iter().any(|&slot| layout.get(slot).visible) {
             page = page.child(warning(t!("studio.no_targets")));
         }
-        let keys = layout.includes(Part::Keyboard, None);
+        let key_origin = desk::DeskInput::first_key(&layout, 3., 2.);
+        let keys = key_origin.is_some();
         let mouse = desk::DeskInput::first_mouse(&layout);
-        let key_origin = keys.then(|| layout.keyboard(3., 2.));
         let start = if self.preview_mouse {
             mouse.or(key_origin)
         } else {
@@ -783,11 +829,21 @@ impl Settings {
         };
         // Dla zastosowanego efektu pokazujemy rzeczywiste naciśnięcia.
         // GPUI zwalnia ten zegar po zejściu ze strony lub zmianie trybu.
-        let live_input = (reactive || master.mode == SyncMode::Image && master.screen)
+        let external_input = reactive || master.mode == SyncMode::Image && master.screen;
+        let live = (external_input || game_effect)
             && enabled
             && !dirty
-            && layout == *self.library.saved.output_layout()
+            && effect_error.is_none()
             && !self.entries.iter().all(|entry| (entry.isolated)());
+        let can_test = live && self.editor == Editor::Effects && self.draft.mode == SyncMode::Game;
+        if !can_test
+            || self
+                .game_test
+                .is_some_and(|at| at.elapsed() >= Duration::from_secs(3))
+        {
+            self.game_test = None;
+        }
+        let live_input = live && external_input && layout == *self.library.saved.output_layout();
         let frame = if live_input {
             let clock = window.use_keyed_state("desk-preview-clock", cx, |_, _| {
                 std::cell::RefCell::new(desk::SyncClock::default())
@@ -812,14 +868,17 @@ impl Settings {
         } else {
             frame
         };
-        let frame = if game_effect {
-            let live = self.current.enabled && !dirty;
-            let value = if live {
-                game::current().level()
+        // Zegar podglądu wejścia już dołączył dane każdej warstwy.
+        // A test replaces only the preview frame. It never writes a profile,
+        // sends a packet to the game server or changes the live outputs.
+        let frame = if let Some(at) = self.game_test {
+            frame.with_game_demo(at.elapsed().as_secs_f32())
+        } else if game_effect && !live_input {
+            if live {
+                frame.with_live_game()
             } else {
-                Some(0.5 + 0.45 * seconds.sin())
-            };
-            frame.with_game_level(value)
+                frame.with_game_demo(seconds)
+            }
         } else {
             frame
         };
@@ -830,35 +889,45 @@ impl Settings {
                 .child(self.map.draw(&frame, window, cx));
         }
         let sample;
-        let focused = match self.library.target {
-            None => &frame,
-            Some(id) => match frame.for_group(id) {
-                Some(layer) => layer,
-                None => {
-                    if self.editor == Editor::Effects {
-                        page = page.child(hint(t!("studio.no_visible")));
-                    }
-                    sample = SyncFrame::from_impulses(
-                        self.draft,
-                        self.map.layout.clone(),
-                        start
-                            .map(|origin| desk::Impulse {
-                                origin,
-                                age: seconds % interval,
-                            })
-                            .into_iter()
-                            .collect(),
-                        (seconds * 1000.) as u64,
-                    );
-                    &sample
+        let assigned = match self.library.target {
+            None => Some(&frame),
+            Some(id) => frame.for_group(id),
+        };
+        let focused = match assigned {
+            Some(layer) => layer,
+            None => {
+                if self.editor == Editor::Effects {
+                    page = page.child(hint(t!("studio.no_visible")));
                 }
-            },
+                let preview = SyncFrame::from_impulses(
+                    self.draft,
+                    self.map.layout.clone(),
+                    start
+                        .map(|origin| desk::Impulse {
+                            origin,
+                            age: seconds % interval,
+                        })
+                        .into_iter()
+                        .collect(),
+                    (seconds * 1000.) as u64,
+                );
+                sample = if self.draft.mode == SyncMode::Game {
+                    preview.with_game_demo(seconds)
+                } else {
+                    preview
+                };
+                &sample
+            }
         };
         let origin = route::origin(focused, start);
         let width = window.viewport_size().width / px(1.)
             - 48.
             - if crate::in_hub(cx) { SIDEBAR_WIDTH } else { 0. };
-        let right_width = (width * 0.38).clamp(310., 520.);
+        let right_width = if self.editor == Editor::Effects {
+            crate::lighting::side_width(width).unwrap_or(width)
+        } else {
+            (width * 0.38).clamp(310., 520.)
+        };
         // Pasek przewijania ma swoje miejsce obok ramek, a nie na nich.
         let inner = right_width
             - if self.editor == Editor::Effects {
@@ -867,7 +936,28 @@ impl Settings {
                 0.
             };
         let scale = (inner - 26.) / ngine_core::layout::WIDTH;
-        let preview = self.route_preview(&frame, origin, scale, cx);
+        let camera = self.editor == Editor::Effects;
+        let picker = camera
+            .then(|| self.preview_picker(&models, &frame.layout, cx))
+            .flatten();
+        let preview = match self.map.closeup.as_ref().filter(|_| camera) {
+            Some(target) => {
+                if let Some((slot, single)) = models.isolate(&frame.layout, target)
+                    && frame.layout.group_for(slot) == self.library.target
+                {
+                    studio::figures::detail(
+                        &single,
+                        &frame.layout,
+                        slot,
+                        studio::figures::Light::studio(&frame, slot),
+                        inner - 26.,
+                    )
+                } else {
+                    warning(t!("lights.map_unavailable"))
+                }
+            }
+            None => self.route_preview(&frame, origin, scale, cx),
+        };
         let mut actions = row().gap_2().flex_wrap();
         if self.draft.mode.reactive() {
             for (from_mouse, visible, id, label) in [
@@ -915,7 +1005,18 @@ impl Settings {
         let preview = panel_box()
             .p_3()
             .gap_3()
+            .children(picker)
             .child(preview)
+            .when(can_test && assigned.is_some(), |v| {
+                v.child(row().child(button_with(
+                    "game-test",
+                    Icon::Play,
+                    t!("hub.sync.game_test"),
+                    true,
+                    cx,
+                    |view, _| view.game_test = Some(Instant::now()),
+                )))
+            })
             .when(self.draft.mode.reactive() && start.is_some(), |v| {
                 v.child(actions)
             })
@@ -929,35 +1030,24 @@ impl Settings {
                 }
             });
         if self.editor == Editor::Effects {
-            let left = (width - right_width - 16.).max(280.);
             let targets = self.effect_picker(cx);
             let settings = column()
                 .gap_3()
                 .pr(px(14.))
                 .child(preview)
                 .children(targets)
-                .child(self.tuning(cx))
+                .child(self.tuning(assigned.filter(|_| live), cx))
                 .when(
                     ngine_platform::CAPABILITIES.sound_capture && self.draft.mode.audio(),
                     |v| v.child(self.audio(cx)),
                 )
                 .children(self.sections(cx));
-            let side = div().id("effect-side").flex_1().min_h_0().child(settings);
-            return page.size_full().min_h_0().child(
-                div()
-                    .flex()
-                    .flex_1()
-                    .min_h_0()
-                    .gap_4()
-                    .child(self.gallery(left, cx))
-                    .child(
-                        column()
-                            .w(px(right_width))
-                            .flex_none()
-                            .min_h_0()
-                            .child(crate::spatial::scroll("effect-side-scroll", side)),
-                    ),
-            );
+            return page.size_full().min_h_0().child(crate::lighting::layout(
+                width,
+                self.gallery(cx),
+                settings,
+                true,
+            ));
         }
         let left = column().flex_1().min_w_0().gap_3();
         let left = if self.editor == Editor::Profiles {
@@ -981,7 +1071,7 @@ impl Settings {
     fn sections(&self, cx: &mut Context<Self>) -> Vec<gpui::Div> {
         use tuning::Section;
         let mut list = Vec::new();
-        if self.draft.mode != SyncMode::Solid {
+        if self.has_background() {
             list.push(self.section(
                 Section::Background,
                 t!("hub.rgb.background"),
@@ -1004,7 +1094,7 @@ impl Settings {
         ));
         // Tylko w hubie, bo zapisane wyglądy dotyczą całego biurka.
         if self.library.target.is_none() && crate::in_hub(cx) {
-            let count = crate::remote::scenes(cx).list.len();
+            let count = crate::remote::saved_looks(cx).len();
             list.push(self.section(
                 Section::Looks,
                 t!("scenes.title"),
@@ -1022,18 +1112,13 @@ impl Render for Settings {
         // Animacja tylko na widocznej stronie. Kolor stały odświeża jedynie stan usług.
         if self.rgb && !self.tick {
             self.tick = true;
-            // Miniatury ruszają się zawsze, więc strona efektów nie zamiera
-            // przy stałym kolorze.
-            let moving = self.preview_animated() || self.editor == Editor::Effects;
+            let moving = self.preview_animated();
             let step = |view: &mut Self, cx: &mut Context<Self>| {
                 view.tick = false;
                 cx.notify();
             };
-            if moving && !window.is_window_active() {
-                // Okno obok gry nie potrzebuje pełnego tempa.
-                crate::motion::after(Duration::from_millis(66), window, cx, step);
-            } else if moving {
-                crate::motion::next(window, cx, step);
+            if moving {
+                crate::motion::preview(window, cx, move |view, _, cx| step(view, cx));
             } else {
                 cx.spawn(async move |view, cx| {
                     cx.background_executor().timer(Duration::from_secs(1)).await;

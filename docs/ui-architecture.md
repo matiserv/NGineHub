@@ -32,6 +32,20 @@ Historia przechowuje cel, rolę, dostawcę, sekcję i identyfikator egzemplarza.
 
 Panel urządzenia i przypisania korzystają z tej samej sceny klawiatury lub myszy, pozycji przycisków i odczytanego oświetlenia. `Picture::Svg`, `Picture::Png` i `Picture::Keyboard` opisują zasób lub obudowę. Obsługę wyboru, świateł, znaczników i pól aktywnych realizuje wspólna warstwa.
 
+## Edytor RGB
+
+Studio, grupa, urządzenie i profil gry używają [jednego edytora](../core/ui/src/lighting.rs). Widok przekazuje cel i sposób zmiany szkicu. Wyszukiwanie, ulubione, własne pliki i kafelki obsługuje [galeria](../core/ui/src/lighting/gallery.rs). [Formularz](../core/ui/src/lighting/options.rs) tworzy kontrolki według parametrów efektu. Rysunek urządzenia służy też do malowania klawiszy i stref, a mapa Studio do rozmieszczania urządzeń.
+
+1. Zarejestruj efekt w [katalogu](../core/runtime/src/desk/catalogue.rs). Zachowaj osobne identyfikatory `SyncMode` dla różnych animacji. W katalogu umieść reguły dostępności, tłumaczenia nazw i dobór parametrów. Sprawdź też identyfikator publicznego API.
+2. Udostępnij obliczenia przez `SyncFrame`. [Lokalny profil](../core/runtime/src/desk/local.rs) korzysta z tej samej klatki na powierzchni urządzenia. Tryb biurka zachowuje pozycję egzemplarza. Źródła dostępne wyłącznie lokalnie, np. historia klawiszy, korzystają z `Moment`. Stare pliki `lights.json` zachowują poprzedni sposób renderowania do wyboru efektu lub ustawienia wymagającego `studio_v1`.
+3. Przetestuj efekt w [testach zgodności](../core/runtime/src/desk/local/tests.rs) i w galerii. Miniatury używają danych próbnych. [Kolejka obrazów](../core/ui/src/lighting/reel.rs) przyjmuje najwyżej jedno zamówienie na widoczny kafelek naraz. Nie uruchamiaj na potrzeby miniatur sterowników ani przechwytywania wejść.
+
+Podgląd i Studio korzystają z [zegara okna](../core/ui/src/motion.rs). Na karcie urządzenia widoczność rysunku i osobnych kontrolek stref wyznacza obszar przewijania. Gdy wszystkie znikną z ekranu, panel przestaje próbkować klatki. Zapis i odczyt zmian profilu działają niezależnie od rysowania. Częstotliwość transmisji do sprzętu ustala sterownik.
+
+Na Windows polecenie `cargo run --release -p nginehub --example preview -- --device --mouse --steel-mice` otwiera symulację z geometrią Rival 5, Aerox 3 i Rival 310. Po wybraniu animacji sprawdź też zakładkę przycisków, przewinięcie rysunku poza ekran i powrót. Symulator przechowuje ustawienia oddzielnie i nie wysyła poleceń do myszy.
+
+Panel [przechowuje geometrię i indeks klawiszy](../core/ui/src/device_panel/light.rs) do zmiany urządzenia lub układu jego diod. Ruch miniatur ma własny zegar. Zmiany suwaka trafiają do podglądu od razu. Panel łączy pośrednie zapisy, zapisuje w tle i pilnuje kolejności przy zamykaniu. Zapisane wyglądy kopiują parametry do bieżącego celu bez przełączania profilu biurka.
+
 ## Dashboard i Ekrany
 
 W [telemetrii](../core/runtime/src/telemetry.rs) `Metric` określa pomiar, jednostkę, nazwę oraz powiązanie ze starszym identyfikatorem widżetu. `Snapshot` przechowuje wynik. `Reading` podaje liczbę, sformatowaną wartość i opcjonalny udział dla wielkości procentowych. `History` utrzymuje do 60 ostatnich rzeczywistych próbek. Kolejna klatka tej samej próbki nie wydłuża wykresu. Brak danych lub długa przerwa przerywa serię.
@@ -42,6 +56,14 @@ Wątek pomiarowy pracuje na żądanie. Po wygaśnięciu żądań kończy pracę.
 - **Narzędzia → Ekrany** to jeden edytor dla wielu powierzchni. Model projektu zachowuje położenie, wielkość, kolejność i kolor warstw, strony oraz stan sterowania. Domyślna przestrzeń robocza zależy od możliwości sprzętu. Podgląd i wyjście korzystają ze wspólnego renderera. Na ekranie jednobitowym tekst powstaje z całych pikseli, a zdjęcia zachowują dithering. LCD obsługuje kolor i gradienty. Okrągły panel odcina narożniki także w klatce wysyłanej do sprzętu.
 
 Oba edytory przechowują szkice podczas nawigacji. Zapis porównuje aktualny projekt z wersją odczytaną podczas otwierania. Przy zmianie po stronie drugiego procesu nie należy nadpisywać projektu. UI nie może potwierdzić zapisu do urządzenia na podstawie samego podglądu. Sposób działania wcześniejszych stron i zgód opisuje [migracja OLED](screen-oled.md).
+
+## Nakładka w grze
+
+Na Windows [edytor nakładki](../core/ui/src/osd.rs) przechowuje szkic ustawień, a [obserwator](../core/ui/src/osd/background.rs) uruchamia pomiary podczas wyświetlania. [Odczyty silników](../core/runtime/src/osd_sources.rs) pochodzą z aktywnych usług. Wybór profilu na stronie konfiguracji nie jest potwierdzeniem zastosowania. Widoki baterii współdzielą dane monitora urządzeń. Wykresy i jednostki używają `telemetry::History` oraz `Snapshot`. Źródło FPS musi należeć do aktualnej gry.
+
+[Pomiary procesu i PC](../core/runtime/src/osd_usage.rs) trafiają do wspólnego panelu z wątku roboczego. Dane GPU w obu kolumnach dotyczą tego samego adaptera. [PresentMon](../core/runtime/src/presentmon.rs) działa dla PID gry w osobnej sesji ETW. Własny plik CSV oraz wyjście programu trafiają do [tego samego parsera](../core/runtime/src/osd_metrics/frames.rs). Seria czasów aplikacji jest niezależna od wyświetleń i prezentacji bez klasyfikacji. Ukrycie panelu lub wyłączenie wydajności zwalnia pomiary i proces pomocniczy.
+
+Podgląd i panel korzystają z tych samych [wierszy](../core/ui/src/osd/content.rs) i [renderera](../core/ui/src/osd/paint.rs). [Warstwa Windows](../core/platform/src/moments/overlay.rs) dostaje gotowy obraz i pilnuje geometrii, fokusu oraz przepuszczania wejścia. Po zmianie gry obserwator usuwa stan poprzedniego okna. Ustawienie nakładki działa niezależnie od zgody na rejestrację.
 
 ## Kontrola zmian
 

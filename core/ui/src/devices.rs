@@ -15,10 +15,14 @@ pub enum DeviceKind {
     Wheel,
     Speakers,
     Strip,
+    Ram,
+    Fan,
+    Case,
+    Monitor,
 }
 
 impl DeviceKind {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 14] = [
         Self::Keyboard,
         Self::Mouse,
         Self::Mousepad,
@@ -29,6 +33,10 @@ impl DeviceKind {
         Self::Wheel,
         Self::Speakers,
         Self::Strip,
+        Self::Ram,
+        Self::Fan,
+        Self::Case,
+        Self::Monitor,
     ];
 
     pub fn from_id(id: &str) -> Option<Self> {
@@ -59,6 +67,10 @@ impl DeviceKind {
             Self::Gpu => ("gpu", Element::Gpu, Icon::Bars),
             Self::Wheel => ("wheel", Element::Wheel, Icon::Wheel),
             Self::Strip => ("strip", Element::Strip, Icon::Lamp),
+            Self::Ram => ("ram", Element::Ram, Icon::Bars),
+            Self::Fan => ("fan", Element::Fan, Icon::Gear),
+            Self::Case => ("case", Element::Case, Icon::Grid),
+            Self::Monitor => ("monitor", Element::Monitor, Icon::Screen),
             Self::Speakers => ("speakers", Element::Speakers, Icon::Dial),
         }
     }
@@ -121,11 +133,28 @@ impl gpui::Global for Monitor {}
 
 impl Inventory {
     pub(crate) fn lighting(&self) -> impl Iterator<Item = &Report> {
-        self.reports.iter().chain(&self.rgb_outputs)
+        // Karta marki z dołączonym RGB ma jedną trasę wykonawczą. Pozostałe
+        // wyjścia (np. LampArray) zachowują własne, niezależne adresy.
+        self.reports
+            .iter()
+            .filter(|r| self.companion(&r.device).is_none())
+            .chain(&self.rgb_outputs)
+    }
+
+    pub(crate) fn companion(&self, device: &DetectedDevice) -> Option<&Report> {
+        self.rgb_outputs.iter().find(|r| {
+            crate::hardware::is_rgbngine(r.entry)
+                && device.kind == r.device.kind
+                && device.instance.is_some()
+                && device.instance == r.device.instance
+        })
     }
 
     pub(crate) fn has_brand(&self, id: &str) -> bool {
-        self.reports.iter().any(|r| r.entry.id == id)
+        self.reports
+            .iter()
+            .chain(&self.rgb_outputs)
+            .any(|r| r.entry.id == id)
     }
     /// Jeden skan w toku. Powiadomienia z wielu interfejsów tego samego
     /// urządzenia łączymy w jedno. Brak cyklicznego odpytywania w spoczynku.
@@ -187,9 +216,14 @@ impl Inventory {
                     cx.global_mut::<Self>().scanning = true;
                     cx.refresh_windows();
                 });
+                let discovered = cx.update(|cx| {
+                    cx.try_global::<crate::sync::Services>()
+                        .map(|services| services.sessions.generic_devices())
+                        .unwrap_or_default()
+                });
                 let (mut next, updated) = cx
                     .background_spawn(async move {
-                        let next = Self::scan_inventory(entries, preview);
+                        let next = Self::scan_inventory(entries, preview, &discovered);
                         let updated = directory.refresh(&next);
                         if isolated {
                             return (next, updated);
@@ -237,26 +271,35 @@ impl Inventory {
     }
 
     pub fn scan(entries: &'static [Integration]) -> Self {
-        Self::scan_inventory(entries, false)
+        Self::scan_inventory(entries, false, &[])
     }
 
-    fn scan_inventory(entries: &'static [Integration], preview: bool) -> Self {
+    fn scan_inventory(
+        entries: &'static [Integration],
+        preview: bool,
+        discovered: &[crate::hardware::Identified],
+    ) -> Self {
         let hardware = ngine_core::adapters::HardwareSnapshot::default();
-        let mut reports = Self::detect(entries, &hardware);
-        Self::organize(&mut reports);
+        let mut reports = Self::with_sdk(entries, &hardware, Some(discovered));
+        let rgb_outputs = Self::organize_lighting(&mut reports);
         #[cfg(windows)]
-        let rgb_outputs = entries
-            .iter()
-            .find(|e| {
-                e.id == crate::windows_devices::ID && crate::login::allows(e.id) && !(e.isolated)()
-            })
-            .into_iter()
-            .flat_map(|entry| {
-                crate::windows_devices::outputs()
-                    .into_iter()
-                    .map(move |device| Report { entry, device })
-            })
-            .collect();
+        let mut rgb_outputs = rgb_outputs;
+        #[cfg(windows)]
+        rgb_outputs.extend(
+            entries
+                .iter()
+                .find(|e| {
+                    e.id == crate::windows_devices::ID
+                        && crate::login::allows(e.id)
+                        && !(e.isolated)()
+                })
+                .into_iter()
+                .flat_map(|entry| {
+                    crate::windows_devices::outputs()
+                        .into_iter()
+                        .map(move |device| Report { entry, device })
+                }),
+        );
         Self {
             usb: if preview {
                 Default::default()
@@ -264,10 +307,7 @@ impl Inventory {
                 hardware.usb().into()
             },
             reports,
-            #[cfg(windows)]
             rgb_outputs,
-            #[cfg(not(windows))]
-            rgb_outputs: Vec::new(),
             scanned: true,
             scanning: false,
             generation: 0,
@@ -280,8 +320,17 @@ impl Inventory {
         entries: &'static [Integration],
         hardware: &ngine_core::adapters::HardwareSnapshot,
     ) -> Vec<Report> {
-        let reports =
-            ngine_core::screen::discover(|| crate::hardware::scan_routes(entries, hardware));
+        Self::with_sdk(entries, hardware, None)
+    }
+
+    fn with_sdk(
+        entries: &'static [Integration],
+        hardware: &ngine_core::adapters::HardwareSnapshot,
+        discovered: Option<&[crate::hardware::Identified]>,
+    ) -> Vec<Report> {
+        let reports = ngine_core::screen::discover(|| {
+            crate::hardware::scan_routes(entries, hardware, discovered)
+        });
         #[cfg(windows)]
         let mut reports = reports;
         #[cfg(windows)]
@@ -296,6 +345,10 @@ impl Inventory {
     /// Numer ułatwia rozróżnienie kart. Polecenia identyfikujemy zawsze
     /// kluczem egzemplarza, również po odłączeniu pierwszego urządzenia.
     pub fn organize(reports: &mut Vec<Report>) {
+        Self::organize_lighting(reports);
+    }
+
+    pub(crate) fn organize_lighting(reports: &mut Vec<Report>) -> Vec<Report> {
         reports.sort_by(|a, b| {
             (a.device.kind, a.entry.id, &a.device.instance).cmp(&(
                 b.device.kind,
@@ -309,7 +362,34 @@ impl Inventory {
                 && a.device.instance.is_some()
                 && a.device.instance == b.device.instance
         });
+        // Nazwa nadana przez OpenRGB nie rozstrzyga, która marka obsługuje
+        // pozostałe funkcje. Najpierw wybieramy jej zwykłą kartę.
+        let generic: Vec<_> = reports
+            .extract_if(.., |r| crate::hardware::is_rgbngine(r.entry))
+            .collect();
         keep_surest_owner(reports);
+        let mut outputs = Vec::new();
+        for output in generic {
+            let device = &output.device;
+            if device
+                .instance
+                .as_deref()
+                .is_none_or(|id| id.trim().is_empty())
+            {
+                continue;
+            }
+            let mut matching = reports
+                .iter_mut()
+                .filter(|r| r.device.kind == device.kind && r.device.instance == device.instance);
+            let Some(card) = matching.next() else {
+                reports.push(output);
+                continue;
+            };
+            if matching.next().is_none() && !card.device.shared_rgb && device.shared_rgb {
+                card.device.shared_rgb = true;
+                outputs.push(output);
+            }
+        }
         hide_idle_receivers(reports);
         let mut totals = std::collections::HashMap::new();
         for r in reports.iter() {
@@ -318,7 +398,7 @@ impl Inventory {
                 .or_insert(0) += 1;
         }
         let mut ordinals = std::collections::HashMap::new();
-        for r in reports {
+        for r in reports.iter_mut() {
             let key = (r.device.kind, r.device.name.clone());
             if totals[&key] > 1 {
                 let n = ordinals.entry(key).or_insert(0);
@@ -326,6 +406,16 @@ impl Inventory {
                 r.device.name.push_str(&format!(" #{n}"));
             }
         }
+        outputs.retain_mut(|output| {
+            let Some(card) = reports.iter().find(|r| {
+                r.device.kind == output.device.kind && r.device.instance == output.device.instance
+            }) else {
+                return false;
+            };
+            output.device.name.clone_from(&card.device.name);
+            true
+        });
+        outputs
     }
 
     pub fn devices(&self, kind: DeviceKind) -> impl Iterator<Item = &Report> {
@@ -463,6 +553,109 @@ pub(crate) mod tests {
         batteries: None,
         artwork: &[],
     };
+
+    pub(crate) const USB_RGB: Integration = Integration {
+        id: "rgbngine",
+        name: "rgbNgine",
+        rgb: Some(crate::RgbSupport::Controller(crate::hardware::Hardware {
+            family: ngine_core::openrgb::Family::RgbNgine,
+            read: || Ok(Vec::new()),
+            matches: |_| true,
+            position: |_| Element::Mouse,
+            instance: |device| Some(device.location.clone()),
+        })),
+        ..FIXTURE
+    };
+
+    pub(crate) const DPI: Integration = Integration {
+        id: "controls",
+        ..FIXTURE
+    };
+
+    pub(crate) fn mouse(entry: &'static Integration, instance: &str) -> Report {
+        Report {
+            entry,
+            device: DetectedDevice {
+                kind: DeviceKind::Mouse,
+                name: if entry.id == DPI.id {
+                    "Twin"
+                } else {
+                    "USB mouse"
+                }
+                .into(),
+                shared_rgb: entry.rgb.is_some(),
+                instance: Some(instance.into()),
+            },
+        }
+    }
+
+    pub(crate) fn organize(mut reports: Vec<Report>) -> Inventory {
+        let rgb_outputs = Inventory::organize_lighting(&mut reports);
+        Inventory {
+            reports,
+            rgb_outputs,
+            scanned: true,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn settings_and_sdk_lighting_have_one_card_and_one_light_route() {
+        let settings = mouse(&DPI, "usb-a");
+        let lighting = mouse(&USB_RGB, "usb-a");
+        for reports in [
+            vec![settings.clone(), lighting.clone()],
+            vec![lighting, settings],
+        ] {
+            let scan = organize(reports);
+            let card = scan.only_device(DeviceKind::Mouse).unwrap();
+            assert_eq!(card.entry.id, DPI.id);
+            assert!(card.device.shared_rgb);
+            let output = scan.companion(&card.device).unwrap();
+            assert_eq!(output.entry.id, USB_RGB.id);
+            assert_eq!(output.device.name, "Twin");
+            assert_eq!(scan.lighting().count(), 1);
+            assert_eq!(scan.lighting().next().unwrap().entry.id, USB_RGB.id);
+        }
+    }
+
+    #[test]
+    fn lighting_follows_only_the_confirmed_twin_and_role() {
+        let mut other_role = mouse(&DPI, "usb-a");
+        other_role.device.kind = DeviceKind::Keyboard;
+        let mut unknown = mouse(&USB_RGB, "usb-a");
+        unknown.device.instance = None;
+        let scan = organize(vec![
+            mouse(&DPI, "usb-a"),
+            mouse(&DPI, "usb-b"),
+            mouse(&USB_RGB, "usb-b"),
+            mouse(&USB_RGB, "usb-c"),
+            mouse(&USB_RGB, "  "),
+            unknown,
+            other_role,
+        ]);
+        assert_eq!(scan.reports.len(), 4);
+        assert_eq!(scan.rgb_outputs.len(), 1);
+        assert_eq!(scan.rgb_outputs[0].device.name, "Twin #2");
+        let mut lit = scan
+            .lighting()
+            .filter(|r| r.device.shared_rgb)
+            .map(|r| r.device.instance.as_deref().unwrap())
+            .collect::<Vec<_>>();
+        lit.sort_unstable();
+        assert_eq!(lit, ["usb-b", "usb-c"]);
+        assert!(
+            scan.devices(DeviceKind::Keyboard)
+                .all(|r| !r.device.shared_rgb)
+        );
+        let ambiguous = organize(vec![
+            mouse(&DPI, "usb-b"),
+            mouse(&USB_RGB, "usb-b"),
+            mouse(&Integration { id: "other", ..DPI }, "usb-b"),
+        ]);
+        assert!(ambiguous.rgb_outputs.is_empty());
+        assert!(ambiguous.lighting().all(|r| !r.device.shared_rgb));
+    }
 
     #[test]
     fn a_shared_usb_number_belongs_to_the_brand_that_is_sure() {

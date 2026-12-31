@@ -91,12 +91,24 @@ fn extent(start: u32, stride: u32, count: u32, minimum: u32) -> Option<usize> {
     Some(start.checked_add(stride.checked_mul(count)?)? as usize)
 }
 
-pub(super) fn fps() -> Option<f64> {
+fn foreground() -> u32 {
     let mut pid = 0;
     unsafe {
         GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid));
     }
-    if pid == 0 {
+    pid
+}
+
+pub(super) fn fps() -> Option<f64> {
+    foreground_samples(foreground(), None).map(|(value, _, _)| value)
+}
+
+type FrameSamples = (f64, u32, Option<(u32, Vec<f64>)>);
+
+/// Scope the shared RTSS reading to the requested foreground process. The
+/// measurement end tick lets the graph ignore repeats of the same sample.
+pub(crate) fn foreground_samples(pid: u32, previous: Option<u32>) -> Option<FrameSamples> {
+    if pid == 0 || pid != foreground() {
         return None;
     }
     let name = w!("RTSSSharedMemoryV2");
@@ -106,18 +118,66 @@ pub(super) fn fps() -> Option<f64> {
     }
     let (stride, start, count) = (header.number(8)?, header.number(12)?, header.number(16)?);
     let data = View::open(name, extent(start, stride, count, 280)?)?;
-    for i in 0..count {
-        let at = (start + i * stride) as usize;
-        if data.number(at)? == pid {
-            let (a, b, frames) = (
-                data.number(at + 268)?,
-                data.number(at + 272)?,
-                data.number(at + 276)?,
-            );
-            if data.number(at)? != pid || data.number(at + 272)? != b {
+    let entries = (0..count).map(|i| (start + i * stride) as usize);
+    let (value, tick, at) = rtss_entry(pid, entries, |at| data.number(at), unsafe {
+        GetTickCount()
+    })?;
+    let ring = rtss_ring(header.number(4)?, stride, previous, |offset| {
+        data.number(at + offset)
+    });
+    (foreground() == pid && data.number(at)? == pid && data.number(at + 272)? == tick)
+        .then_some((value, tick, ring))
+}
+
+/// RTSSSharedMemory.h v2.5 added a circular buffer of frame durations in µs.
+/// Begin at the current cursor. Never import frames predating the session.
+fn rtss_ring(
+    version: u32,
+    stride: u32,
+    previous: Option<u32>,
+    mut read: impl FnMut(usize) -> Option<u32>,
+) -> Option<(u32, Vec<f64>)> {
+    const TIMES: usize = 924;
+    const COUNT: u32 = 1024;
+    const POSITION: usize = TIMES + COUNT as usize * 4;
+    if !(0x20005..0x30000).contains(&version) || stride < (POSITION + 4) as u32 {
+        return None;
+    }
+    let end = read(POSITION)?;
+    let mut times = vec![];
+    if let Some(start) = previous {
+        let n = if end < start && start < COUNT {
+            COUNT - start + end
+        } else {
+            end.wrapping_sub(start)
+        };
+        if n > COUNT {
+            return None;
+        }
+        for i in 0..n {
+            let us = read(TIMES + (start.wrapping_add(i) % COUNT) as usize * 4)?;
+            if !(100..=60_000_000).contains(&us) {
                 return None;
             }
-            return rate(a, b, frames, unsafe { GetTickCount() });
+            times.push(f64::from(us) / 1000.);
+        }
+    }
+    (read(POSITION)? == end).then_some((end, times))
+}
+
+fn rtss_entry(
+    pid: u32,
+    entries: impl Iterator<Item = usize>,
+    mut read: impl FnMut(usize) -> Option<u32>,
+    now: u32,
+) -> Option<(f64, u32, usize)> {
+    for at in entries {
+        if read(at)? == pid {
+            let (a, b, frames) = (read(at + 268)?, read(at + 272)?, read(at + 276)?);
+            if read(at)? != pid || read(at + 272)? != b {
+                return None;
+            }
+            return Some((rate(a, b, frames, now)?, b, at));
         }
     }
     None
@@ -213,6 +273,61 @@ mod tests {
         assert!(!super::readable(&info));
     }
     use super::*;
+    #[test]
+    fn only_a_stable_rtss_frame_buffer_produces_individual_durations() {
+        let read = |offset| match offset {
+            5020 => Some(1),
+            5016 => Some(20000),
+            924 => Some(5000),
+            _ => None,
+        };
+        assert_eq!(rtss_ring(0x20005, 5024, None, read), Some((1, vec![])));
+        assert_eq!(
+            rtss_ring(0x20005, 5024, Some(1023), read),
+            Some((1, vec![20., 5.]))
+        );
+        assert_eq!(rtss_ring(0x20005, 5024, Some(1), read), Some((1, vec![])));
+        assert!(rtss_ring(0x20004, 5024, None, read).is_none());
+        assert!(rtss_ring(0x20005, 5000, None, read).is_none());
+        let mut next = 0u32;
+        assert!(
+            rtss_ring(0x20005, 5024, None, |_| {
+                next += 1;
+                Some(next)
+            })
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn rtss_selects_the_exact_process_and_rejects_replaced_entries() {
+        let entries = [20, 320];
+        let read = |offset| match offset {
+            20 => Some(1),
+            320 => Some(2),
+            588 => Some(100),
+            592 => Some(1100),
+            596 => Some(144),
+            _ => None,
+        };
+        assert_eq!(
+            rtss_entry(2, entries.into_iter(), read, 1200),
+            Some((144., 1100, 320))
+        );
+        assert_eq!(rtss_entry(3, entries.into_iter(), read, 1200), None);
+        assert_eq!(rtss_entry(2, entries.into_iter(), read, 7000), None);
+        for changed in [320, 592] {
+            let mut first = true;
+            let torn = |offset| {
+                if offset == changed && !std::mem::take(&mut first) {
+                    return Some(7);
+                }
+                read(offset)
+            };
+            assert_eq!(rtss_entry(2, entries.into_iter(), torn, 1200), None);
+        }
+    }
+
     #[test]
     fn only_fresh_rates_are_used_including_tick_rollover() {
         assert_eq!(rate(100, 1100, 144, 1200), Some(144.));

@@ -56,6 +56,26 @@ fn drain(router: &Router, rx: &Receiver<Event>, player: &mut Player) -> Vec<(u16
 }
 
 #[test]
+fn osd_uses_live_profile_selection_per_device() {
+    let mut first = deck(vec![bind(4, Action::NextProfile)]);
+    first.profiles.push(Profile {
+        app: "orbit.exe".into(),
+        name: "Aim".into(),
+        ..Default::default()
+    });
+    let (router, rx) = router(vec![first.clone(), first], 8);
+    let names = || worker::profiles(&router);
+    assert_eq!(names()[0], ("test #1".into(), "Base".into()));
+    assert!(router.dispatch(1, 4, true, TARGET));
+    assert_eq!(names()[0].1, "Base");
+    assert_eq!(names()[1], ("test #2".into(), "Aim".into()));
+    router.focus(TARGET, "Orbit.exe", &rx);
+    assert!(names().iter().all(|(_, name)| name == "Aim"));
+    router.focus(TARGET, "another.exe", &rx);
+    assert!(names().iter().all(|(_, name)| name == "Base"));
+}
+
+#[test]
 fn layer_release_does_not_change_an_already_held_action() {
     let deck = deck(vec![
         bind(4, Action::Layer),

@@ -29,6 +29,10 @@ pub mod home;
 mod host;
 mod instance;
 mod login;
+#[cfg(windows)]
+mod moments;
+#[cfg(windows)]
+mod osd;
 mod motion;
 /// False until the user opens a device of a sleeping logon integration.
 /// Passive inventory queries may still report that device.

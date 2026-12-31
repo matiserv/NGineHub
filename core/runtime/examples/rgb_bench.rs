@@ -1,4 +1,4 @@
-//! Pomiar renderowania, mapowania kanałów i publikacji podglądu.
+//! Pomiar renderowania, mapowania kanałów, publikacji i odczytu podglądu.
 //! Nie obejmuje transportu ani odbioru przez urządzenie. „Tęcza osobno”
 //! wywołuje bieżący algorytm punkt po punkcie. Porównanie wersji wymaga
 //! uruchomienia obu binariów. Wszystkie przypadki liczą stałą serię klatek.
@@ -20,7 +20,7 @@ use ngine_core::{
         Board, Look, Renderer, Shape, Spot,
         channels::{Mapping, Order},
     },
-    live::{Frame, Publisher},
+    live::{self, Frame, Publisher, Reader},
     moment::Input,
     noise::rnd,
 };
@@ -342,6 +342,30 @@ fn publish(lights: usize) -> Paint {
     })
 }
 
+/// Ten sam raport myszy, odczyt jednorazowy i przez otwartą kartę urządzenia.
+fn mouse_preview(lights: usize, cached: bool) -> Paint {
+    let key = format!("bench/mouse/{}/{lights}/{cached}", std::process::id());
+    let mut publisher = Publisher::try_new(&key).expect("preview mapping");
+    let sample = Frame {
+        zones: vec![Rgb(1, 2, 3); lights],
+        ..Default::default()
+    };
+    assert!(publisher.publish(&sample));
+    let mut reader = Reader::new(&key);
+    let mut frame = Frame::default();
+    assert!(reader.read_into(&mut frame));
+    assert_eq!(frame, sample);
+    Box::new(move |_| {
+        black_box(&publisher);
+        if cached {
+            assert!(reader.read_into(&mut frame));
+            black_box(&frame);
+        } else {
+            black_box(live::latest(&key).unwrap());
+        }
+    })
+}
+
 fn cases(lights: usize) -> Vec<Case> {
     let plain = |mode| shared(profile(mode), 0, lights, |frame| frame);
     let program = Program::parse(EXAMPLES[0].1).unwrap();
@@ -420,6 +444,11 @@ fn earlier() -> HashMap<String, f64> {
 fn main() {
     let earlier = earlier();
     let mut all: Vec<_> = SIZES.into_iter().flat_map(cases).collect();
+    for lights in [2, 3, 10] {
+        for (name, cached) in [("mysz odczyt", false), ("mysz otwarta karta", true)] {
+            all.push(Case::new(name, lights, mouse_preview(lights, cached)));
+        }
+    }
     for (name, full) in [("klawisze TKL", false), ("klawisze pełne", true)] {
         let paint = own(Effect::Plasma, Shape::Keys { full });
         let lights = KEYS.iter().filter(|key| full || !key.is_numpad()).count();

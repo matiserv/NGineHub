@@ -17,13 +17,18 @@ asus = { path = "../integrations/asus" }
 via = { path = "../integrations/via" }
 endorfy = { path = "../integrations/endorfy" }
 coolermaster = { path = "../integrations/coolermaster" }
+rgbngine = { path = "../integrations/rgb" }
 msi = { path = "../integrations/msi" }
 aim = { path = "../integrations/aim" }
 
 [dev-dependencies]
 tempfile = "3"
 
+[target.'cfg(windows)'.dev-dependencies]
+steelngine-core = { path = "../integrations/steel/core" }
+
 [target.'cfg(windows)'.dependencies]
+ngine-platform.workspace = true
 steelngine = { path = "../integrations/steel/panel" }
 lifengine = { path = "../integrations/life/panel" }
 hyperngine = { path = "../integrations/hyper" }

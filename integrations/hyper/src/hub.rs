@@ -104,6 +104,7 @@ impl Device {
         if !awake {
             // Po włączeniu słuchawki mogą zgłosić co innego.
             self.state.battery = None;
+            self.state.muted = None;
             self.state.charge = Charge::None;
         }
         before != (self.awake, self.state)
@@ -157,6 +158,7 @@ impl Device {
 
 pub struct Hub {
     pub devices: Vec<Device>,
+    osd: ngine_core::osd_sources::Publisher,
     sync: SyncProfile,
     layout: Arc<Layout>,
     looks: Looks,
@@ -170,6 +172,9 @@ impl Hub {
     pub fn new(events: async_channel::Sender<Event>) -> Self {
         Self {
             devices: vec![],
+            osd: ngine_core::osd_sources::Publisher::new(
+                ngine_core::osd_sources::Engine::Microphone,
+            ),
             sync: SyncProfile::default(),
             layout: Arc::default(),
             looks: LooksCache::default().current().clone(),
@@ -206,7 +211,7 @@ impl Hub {
     }
 
     pub fn apply(&mut self, event: Event) -> Update {
-        match event {
+        let update = match event {
             Event::Order(target, order) => {
                 if self.obey(&target, order) {
                     self.pending_save = true;
@@ -222,7 +227,25 @@ impl Hub {
                     Update::Unchanged
                 }
             }
+        };
+        if update != Update::Unchanged {
+            // Report the physical flag only. A silent Windows capture
+            // endpoint does not tell us whether the button is engaged.
+            self.osd.microphones(
+                "hyperngine",
+                self.devices
+                    .iter()
+                    .filter(|device| device.ready() && device.model.has_microphone())
+                    .map(|device| {
+                        (
+                            device.target.instance.as_ref(),
+                            device.model.name,
+                            device.state.muted,
+                        )
+                    }),
+            );
         }
+        update
     }
 
     fn observe(&mut self, event: Event) -> bool {
@@ -445,6 +468,7 @@ impl Hub {
     }
 
     pub fn shutdown(&mut self) {
+        self.osd = Default::default();
         self.flush_pending();
         for device in &mut self.devices {
             device.leds = None;
@@ -489,6 +513,7 @@ mod tests {
         let (audio, levels) = channel();
         let hub = Hub {
             devices,
+            osd: Default::default(),
             sync: SyncProfile::default(),
             layout: Arc::default(),
             looks: Looks::new(),

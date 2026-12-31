@@ -3,10 +3,13 @@
 //! Dopuszczamy różnicę 1 na kanał, bo sinus zależy od biblioteki systemowej.
 use super::*;
 use crate::{
-    desk::{media, script::Program},
+    config::Lighting,
+    desk::{catalogue, media, script::Program},
     effects,
     keys::{KEYS, Key},
-    lights::{Board, Spot},
+    layout::HEIGHT,
+    lights::{Board, Look, Renderer, Shape, Spot},
+    live::Frame,
     moment::{Input, Moment},
     noise::rnd,
 };
@@ -96,6 +99,7 @@ impl Dice {
     fn lighting(&mut self, effect: Effect) -> Lighting {
         Lighting {
             effect,
+            studio: None,
             tint: self.pick(&TINTS),
             color: self.color(),
             accent: self.color(),
@@ -246,6 +250,75 @@ fn every_effect_keeps_its_colors() {
             );
         }
     }
+}
+
+#[test]
+fn gallery_device_preview_and_group_output_agree_with_identical_inputs() {
+    // Rozciągamy jedno urządzenie na całą mapę miniatury. Umieszczamy je
+    // w grupie z własnym tempem, nad innym efektem na głównym profilu.
+    let part = Element::Mousepad;
+    let mut surface = Layout::default();
+    surface.set_size(part, WIDTH, HEIGHT);
+    let shape = Shape::zones(
+        (0..9).flat_map(|y| (0..17).map(move |x| Spot::new(x as f32 / 16., y as f32 / 8.))),
+    );
+    let mut renderer = Renderer::default();
+    renderer.moment.layout = surface.clone();
+    let mut preview = Frame::default();
+    let mut waves = Vec::new();
+    for mode in [
+        SyncMode::Wave,
+        SyncMode::Effect(Effect::Wave),
+        SyncMode::Audio,
+        SyncMode::Desk,
+        SyncMode::Effect(Effect::Reactive),
+        SyncMode::Effect(Effect::Cross),
+    ] {
+        let profile = SyncProfile {
+            mode,
+            speed: 0.62,
+            brightness: 0.83,
+            background: Rgb(6, 8, 21),
+            ..Default::default()
+        };
+        let mut look = Look::default();
+        look.lighting.set_profile(profile);
+        assert_eq!(look.lighting.profile(), profile);
+        let mut layout = surface.clone();
+        layout.assign_effect(part.into(), 7, profile);
+        let base = SyncProfile {
+            mode: SyncMode::Solid,
+            speed: 0.1,
+            ..Default::default()
+        };
+        let mut frames = Vec::new();
+        for millis in [0, 125, 326, 740, 1320, 2770] {
+            let seconds = millis as f32 / 1000.;
+            let gallery = catalogue::gallery_frame(profile, seconds);
+            let inputs = catalogue::gallery_impulses(mode, seconds);
+            let shared = SyncFrame::from_impulses(base, layout.clone(), inputs.clone(), millis);
+            let mut output = Vec::new();
+            shared.sample_spots_into(part, None, shape.spots(), &mut output);
+
+            // Stałe dane zamiast Renderer::step, który odczytuje sprzęt.
+            renderer.moment.time = seconds;
+            renderer.moment.desk = Some(inputs);
+            assert!(renderer.paint_into_for(part, None, &shape, &look, &mut preview));
+            let tile: Vec<_> = shape
+                .spots()
+                .iter()
+                .map(|s| gallery.at(surface.point(part, s.x, s.y)))
+                .collect();
+            assert_eq!(preview.zones, tile, "device {mode:?} at {millis} ms");
+            assert_eq!(output, tile, "group {mode:?} at {millis} ms");
+            frames.push(tile);
+        }
+        assert!(frames.windows(2).any(|p| p[0] != p[1]), "{mode:?}");
+        if matches!(mode, SyncMode::Wave | SyncMode::Effect(Effect::Wave)) {
+            waves.push(frames);
+        }
+    }
+    assert_ne!(waves[0], waves[1]);
 }
 
 /// Tylko po zamierzonej zmianie wyglądu albo dodaniu efektu:

@@ -28,6 +28,8 @@ enum Notice {
     Retrying,
     Failed,
     Unreachable,
+    NoMatch,
+    Access,
 }
 
 fn notice(link: Link, package: OpenRgbPackage) -> Notice {
@@ -44,6 +46,8 @@ fn notice(link: Link, package: OpenRgbPackage) -> Notice {
         Link::Retrying => Notice::Retrying,
         Link::Failed => Notice::Failed,
         Link::Unreachable => Notice::Unreachable,
+        Link::Access => Notice::Access,
+        Link::NoMatch => Notice::NoMatch,
     }
 }
 
@@ -73,7 +77,7 @@ impl Page {
         let Some(inventory) = cx.try_global::<Inventory>() else {
             return false;
         };
-        inventory.reports.iter().any(|report| {
+        inventory.lighting().any(|report| {
             report.entry.id == self.integration.id
                 && report.device.shared_rgb
                 && self.kind.is_none_or(|kind| kind == report.device.kind)
@@ -82,13 +86,41 @@ impl Page {
     }
 
     fn strip(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
-        if !self.needs_openrgb(cx) {
-            return None;
-        }
-        let link = cx.try_global::<Services>()?.sessions.link(self.family);
         let line = row().gap_3().flex_wrap().px_6().pt_4();
         let text = |note: gpui::Div| div().min_w_0().flex_1().child(note);
-        Some(match notice(link, OpenRgbPackage::current(cx)) {
+        let usb = self.family == Family::RgbNgine;
+        if usb && !ngine_core::openrgb::usb::enabled() {
+            return Some(line.child(text(hint(t!("rgbngine.disabled")))));
+        }
+        if !usb && !self.needs_openrgb(cx) {
+            return None;
+        }
+        let sessions = &cx.try_global::<Services>()?.sessions;
+        let link = sessions.link(self.family);
+        let mut state = notice(link, OpenRgbPackage::current(cx));
+        if usb
+            && link.connected()
+            && let Some(roster) = sessions.roster(self.family)
+        {
+            let mut targets = roster
+                .devices
+                .iter()
+                .filter(|d| {
+                    self.kind.is_none_or(|kind| kind.art() == d.part)
+                        && (self.instance.is_none() || self.instance == d.instance)
+                })
+                .peekable();
+            if targets.peek().is_none()
+                || !cx
+                    .try_global::<Inventory>()
+                    .is_some_and(|i| i.has_brand(self.integration.id))
+            {
+                state = Notice::NoMatch;
+            } else if targets.all(|d| !d.paintable && !d.has_effects) {
+                return Some(line.child(text(hint(t!("lights.onboard_only")))));
+            }
+        }
+        Some(match state {
             Notice::Nothing => return None,
             Notice::Installing => line.child(text(hint(t!("hub.devices.preparing")))),
             Notice::Connecting => line.child(text(hint(t!("hub.rgb.connecting")))),
@@ -110,8 +142,13 @@ impl Page {
                     cx,
                     |_, cx| OpenRgbPackage::prepare(cx),
                 )),
-            Notice::Failed => line
-                .child(text(warning(t!("hub.rgb.offline"))))
+            why @ (Notice::Failed | Notice::Access | Notice::NoMatch) => line
+                .child(text(warning(match why {
+                    Notice::Access => t!("rgbngine.access"),
+                    Notice::NoMatch if usb && link.connected() => t!("rgbngine.missing"),
+                    Notice::NoMatch => t!("rgbngine.mismatch"),
+                    _ => t!("hub.rgb.offline"),
+                })))
                 .child(button_with(
                     "retry-openrgb",
                     Icon::Refresh,
@@ -154,5 +191,7 @@ mod tests {
         assert_eq!(notice(Link::Idle, OpenRgbPackage::Missing), Notice::Nothing);
         assert_eq!(notice(Link::Unreachable, ready), Notice::Unreachable);
         assert_eq!(notice(Link::Failed, ready), Notice::Failed);
+        assert_eq!(notice(Link::Access, ready), Notice::Access);
+        assert_eq!(notice(Link::NoMatch, ready), Notice::NoMatch);
     }
 }

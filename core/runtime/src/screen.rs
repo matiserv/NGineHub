@@ -28,6 +28,13 @@ mod tests;
 pub mod workers;
 pub use paint::Renderer;
 
+/// Reuse the display compositor's typeface, ink bounds and bitmap fallback
+/// for an alpha-composited in-game label.
+#[cfg(windows)]
+pub fn label_mask(text: &str, width: u32, height: u32) -> Option<image::GrayImage> {
+    paint::mask(text, width.clamp(1, 4096), height.clamp(1, 512))
+}
+
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Hash)]
 pub struct Display {
     pub width: u32,

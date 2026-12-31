@@ -759,7 +759,7 @@ fn blank_places(text: &str) -> impl Iterator<Item = usize> {
         .map(move |(n, (at, _))| at - n * extra)
 }
 
-fn mask(text: &str, w: u32, h: u32) -> Option<GrayImage> {
+pub(super) fn mask(text: &str, w: u32, h: u32) -> Option<GrayImage> {
     let text = text
         .chars()
         .filter(|&c| !c.is_control() || c == '\n')

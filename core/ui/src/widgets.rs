@@ -71,6 +71,8 @@ pub struct Controls<P> {
     pub focus: gpui::FocusHandle,
     pub field: Option<Field<P>>,
     pub hsv: [f32; 3],
+    pub(crate) expanded: Option<SharedString>,
+    pub(crate) favorite_failed: bool,
 }
 
 impl<P: 'static> Controls<P> {
@@ -82,6 +84,8 @@ impl<P: 'static> Controls<P> {
             focus: cx.focus_handle(),
             field: None,
             hsv: [0.0; 3],
+            expanded: None,
+            favorite_failed: false,
         }
     }
 

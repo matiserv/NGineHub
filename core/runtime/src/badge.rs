@@ -28,6 +28,7 @@ pub enum Badge {
     Cool,
     Myst,
     Aim,
+    Rgb,
 }
 
 impl Badge {
@@ -54,6 +55,7 @@ impl Badge {
             "coolermaster" => Self::Cool,
             "msi" => Self::Myst,
             "aim" => Self::Aim,
+            "rgbngine" => Self::Rgb,
             _ => Self::Hub,
         }
     }
@@ -80,6 +82,7 @@ impl Badge {
             Self::Cool => 0xa678f0,
             Self::Myst => 0xff4b4b,
             Self::Aim => 0xb6e35a,
+            Self::Rgb => 0x47d7bf,
         }
     }
 
@@ -106,6 +109,7 @@ impl Badge {
             Self::Cool => include_str!("../badges/coolermaster.svg"),
             Self::Myst => include_str!("../badges/msi.svg"),
             Self::Aim => include_str!("../badges/aim.svg"),
+            Self::Rgb => include_str!("../badges/rgbngine.svg"),
             Self::Microphone => include_str!("../badges/microphone.svg"),
         }
     }
@@ -335,7 +339,7 @@ mod tests {
         let mut seen = std::collections::HashSet::new();
         for app in [
             Hub, Steel, Hyper, Microphone, Life, Giga, Gain, Raze, Gene, Dark, Nubi, Asus, Cors,
-            Lumi, Woot, Qmk, Roc, Endo, Cool, Myst, Aim,
+            Lumi, Woot, Qmk, Roc, Endo, Cool, Myst, Aim, Rgb,
         ] {
             let offline = app.rgba(16, false, false);
             let active = app.rgba(16, true, false);

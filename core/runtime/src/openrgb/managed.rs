@@ -10,20 +10,16 @@ use std::{
 };
 
 #[cfg(windows)]
-use std::os::windows::{
-    io::{AsRawHandle, FromRawHandle, OwnedHandle},
-    process::CommandExt,
-};
+use std::os::windows::{io::OwnedHandle, process::CommandExt};
 use tempfile::TempDir;
 #[cfg(windows)]
-use windows::Win32::{
-    Foundation::HANDLE,
-    System::{JobObjects::*, Threading::CREATE_NO_WINDOW},
-};
+use windows::Win32::System::Threading::CREATE_NO_WINDOW;
 
 #[cfg(windows)]
 use super::foreign;
-use super::{COUNT, Client, DEFAULT_PORT, Endpoint, Family, MAX_CONTROLLERS, msi, razer_strip};
+use super::{
+    COUNT, Client, DEFAULT_PORT, Endpoint, Family, MAX_CONTROLLERS, msi, razer_strip, usb,
+};
 
 pub(super) struct Server {
     process: Child,
@@ -44,24 +40,6 @@ impl Drop for Server {
         // ubić cudzej sesji, nawet jeśli w międzyczasie przejęła port.
         let _ = self.process.kill();
         let _ = self.process.wait();
-    }
-}
-
-#[cfg(windows)]
-fn job() -> windows::core::Result<OwnedHandle> {
-    let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
-    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-    // System zamknie również proces pomocniczy po awarii aplikacji.
-    unsafe {
-        let handle = CreateJobObjectW(None, None)?;
-        let owner = OwnedHandle::from_raw_handle(handle.0);
-        SetInformationJobObject(
-            handle,
-            JobObjectExtendedLimitInformation,
-            (&raw const limits).cast(),
-            size_of_val(&limits) as u32,
-        )?;
-        Ok(owner)
     }
 }
 
@@ -156,6 +134,8 @@ const RISKY_ASUS: [&str; 8] = [
     "asus rog arion",
 ];
 
+/// Detektory zarezerwowane przez dedykowaną integrację, także gdy na
+/// konkretnej płycie lub przy danej liczbie urządzeń pomija ona część z nich.
 fn enabled(family: Family, name: &str) -> bool {
     let name = name.to_ascii_lowercase();
     match family {
@@ -222,12 +202,14 @@ fn enabled(family: Family, name: &str) -> bool {
         Family::Asus => name.starts_with("asus ") && !RISKY_ASUS.contains(&name.as_str()),
         Family::Msi => msi::enabled(&name),
         Family::CoolerMaster => name.starts_with("cooler master "),
+        Family::RgbNgine => false,
     }
 }
 
-/// Detektory dopuszczone tylko wtedy, gdy pasuje do nich sprzęt w komputerze.
+/// Podział detektorów między serwery i warunki uruchomienia sterowników marki.
 #[derive(Clone, Copy, Default)]
-struct Conditions {
+struct Conditions<'a> {
+    dedicated: &'a [Family],
     unique_argb: bool,
     super_io_board: bool,
     msi_board: msi::Board,
@@ -235,19 +217,20 @@ struct Conditions {
     beside: bool,
 }
 
-impl Conditions {
-    fn check(family: Option<Family>, beside: bool) -> Self {
+impl<'a> Conditions<'a> {
+    fn check(family: Option<Family>, beside: bool, dedicated: &'a [Family]) -> Self {
         let hardware = crate::adapters::HardwareSnapshot::default();
         Self {
+            dedicated,
             // Ogranicz dobieranie dwóch interfejsów 0F1F już podczas startu OpenRGB.
             unique_argb: family == Some(Family::Razer)
                 && razer_strip::unique_id(hardware.usb()).is_some(),
             super_io_board: family == Some(Family::Gigabyte)
                 && !super::has_usb_rgb_board(hardware.usb())
                 && hardware.base_board().is_some_and(super_io_board),
-            msi_board: hardware
-                .base_board()
-                .filter(|_| family == Some(Family::Msi))
+            msi_board: (family == Some(Family::Msi))
+                .then(|| hardware.base_board())
+                .flatten()
                 .map(msi::Board::new)
                 .unwrap_or_default(),
             beside,
@@ -279,16 +262,24 @@ fn super_io_board((vendor, model): (&str, &str)) -> bool {
 fn settings(
     family: Option<Family>,
     address: SocketAddr,
-    conditions: Conditions,
+    conditions: Conditions<'_>,
 ) -> serde_json::Value {
-    // OpenRGB domyślnie uruchamia każdy brakujący detektor. Lista pochodzi
-    // z tej samej wersji co archiwum pobierane przez package.rs.
+    // DetectionManager::UpdateDetectorSettings w OpenRGB 1.1 uzupełnia
+    // brakujące wpisy domyślną wartością każdego sterownika. Dla rgbNgine
+    // wyłączamy tylko detektory aktywnych integracji, także spoza USB.
     let detectors: std::collections::BTreeMap<_, _> = include_str!("detectors.txt")
         .lines()
-        .map(|name| {
+        .filter_map(|name| {
             let name = name.replace("\\x20", " ");
+            if family == Some(Family::RgbNgine) {
+                return conditions
+                    .dedicated
+                    .iter()
+                    .any(|&brand| enabled(brand, &name))
+                    .then_some((name, false));
+            }
             let active = family.is_some_and(|f| enabled(f, &name)) && conditions.allow(&name);
-            (name, active)
+            Some((name, active))
         })
         .collect();
     serde_json::json!({
@@ -328,6 +319,7 @@ pub(super) fn start(
     exe: &Path,
     family: Option<Family>,
     beside: bool,
+    dedicated: &[Family],
 ) -> io::Result<(Endpoint, Server)> {
     let root = tempfile::Builder::new().prefix("nginehub-rgb-").tempdir()?;
     let profile = root.path().join("OpenRGB");
@@ -336,7 +328,12 @@ pub(super) fn start(
     let endpoint = socket.local_addr()?;
     fs::write(
         profile.join("OpenRGB.json"),
-        settings(family, endpoint, Conditions::check(family, beside)).to_string(),
+        settings(
+            family,
+            endpoint,
+            Conditions::check(family, beside, dedicated),
+        )
+        .to_string(),
     )?;
     let mut command = Command::new(exe);
     command
@@ -364,7 +361,7 @@ pub(super) fn start(
     #[cfg(windows)]
     let job = {
         command.creation_flags(CREATE_NO_WINDOW.0);
-        job()?
+        crate::process::child_job()?
     };
     #[cfg(target_os = "linux")]
     {
@@ -394,6 +391,11 @@ pub(super) fn start(
             });
         }
     }
+    if family == Some(Family::RgbNgine)
+        && (beside || !usb::enabled() || super::running() != super::Running::Nobody)
+    {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
     drop(socket);
     let mut server = Server {
         process: command.spawn()?,
@@ -402,12 +404,7 @@ pub(super) fn start(
         _profile: root,
     };
     #[cfg(windows)]
-    unsafe {
-        AssignProcessToJobObject(
-            HANDLE(server._job.as_raw_handle()),
-            HANDLE(server.process.as_raw_handle()),
-        )?;
-    }
+    crate::process::attach(&server._job, &server.process)?;
     let endpoint = Endpoint {
         address: endpoint,
         pid: server.process.id(),
@@ -451,6 +448,17 @@ pub(super) fn start(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeSet;
+
+    const DEDICATED: [Family; Family::COUNT - 1] = [
+        Family::Gigabyte,
+        Family::Gainward,
+        Family::Razer,
+        Family::Asus,
+        Family::Msi,
+        Family::CoolerMaster,
+    ];
+
     #[test]
     fn separate_sessions_reserve_distinct_private_ports() {
         let first = reserve_port().unwrap();
@@ -637,17 +645,64 @@ mod tests {
         }
     }
 
+    fn generic_detectors(dedicated: &[Family]) -> serde_json::Value {
+        let address = SocketAddr::from((Ipv4Addr::LOCALHOST, 16424));
+        let mut config = settings(
+            Some(Family::RgbNgine),
+            address,
+            Conditions {
+                dedicated,
+                ..Conditions::default()
+            },
+        );
+        config["Detectors"]["detectors"].take()
+    }
+
     #[test]
-    fn native_only_brands_do_not_enter_a_private_server() {
-        let families = [
-            Family::Asus,
-            Family::CoolerMaster,
-            Family::Gigabyte,
-            Family::Msi,
-            Family::Razer,
-            Family::Gainward,
-        ];
-        assert_eq!(families.len(), Family::COUNT);
+    fn generic_discovery_inherits_usb_and_system_bus_defaults() {
+        assert_eq!(generic_detectors(&[]), serde_json::json!({}));
+        assert_eq!(
+            generic_detectors(&[Family::RgbNgine]),
+            serde_json::json!({})
+        );
+        let flags = generic_detectors(&[Family::Razer, Family::Gainward]);
+        assert_eq!(flags["Razer Basilisk V3"], false);
+        assert_eq!(flags[razer_strip::DETECTOR], false);
+        assert_eq!(flags["Nvidia NvAPI Illumination"], false);
+        for name in [
+            "AOC GM500",
+            "ENE SMBus DRAM",
+            "MSI-RGB",
+            "Gigabyte RGB Fusion 2 USB",
+            "Gigabyte RGB Fusion 2 SMBus",
+        ] {
+            assert!(flags.get(name).is_none(), "{name}");
+        }
+    }
+
+    #[test]
+    fn generic_discovery_excludes_the_union_of_active_families_only() {
+        let flags = generic_detectors(&DEDICATED);
+        let all = flags.as_object().unwrap();
+        assert!(all.values().all(|value| *value == false));
+        assert_eq!(flags[SUPER_IO], false);
+        assert_eq!(flags["MSI Mystic Light Common"], false);
+        let mut union = BTreeSet::new();
+        for family in DEDICATED {
+            let single = generic_detectors(&[family, family]);
+            let single = single.as_object().unwrap();
+            assert!(!single.is_empty());
+            for name in include_str!("detectors.txt").lines() {
+                let name = name.replace("\\x20", " ");
+                assert_eq!(single.contains_key(&name), enabled(family, &name), "{name}");
+            }
+            union.extend(single.keys().cloned());
+        }
+        assert_eq!(union, all.keys().cloned().collect::<BTreeSet<_>>());
+    }
+
+    #[test]
+    fn native_only_brands_do_not_enter_dedicated_servers() {
         for name in include_str!("detectors.txt").lines() {
             if [
                 "corsair ",
@@ -664,7 +719,7 @@ mod tests {
             .any(|prefix| name.to_ascii_lowercase().starts_with(prefix))
             {
                 assert!(
-                    families.iter().all(|&family| !enabled(family, name)),
+                    DEDICATED.iter().all(|&family| !enabled(family, name)),
                     "{name}"
                 );
             }
@@ -673,7 +728,7 @@ mod tests {
         // the newer 05A3 Leviathan V2 is native.
         assert!(enabled(Family::Razer, "Razer Leviathan V2"));
         for detector in ["Genesis Thor 230", "Glorious Model O Eternal"] {
-            assert!(families.iter().all(|&family| !enabled(family, detector)));
+            assert!(DEDICATED.iter().all(|&family| !enabled(family, detector)));
         }
         let conditions = Conditions::default();
         for model in ["MK850", "CK720", "CK721", "SK620 Black", "SK620 White"] {
@@ -709,16 +764,8 @@ mod tests {
             let names = detectors.iter().filter(|(_, on)| **on == true);
             names.map(|(name, _)| name.clone()).collect()
         };
-        let families = [
-            Family::Gigabyte,
-            Family::Gainward,
-            Family::Razer,
-            Family::Asus,
-            Family::Msi,
-            Family::CoolerMaster,
-        ];
         let mut seen = std::collections::HashSet::new();
-        for family in families {
+        for family in DEDICATED {
             for name in active(family, true) {
                 let lower = name.to_ascii_lowercase();
                 assert!(
@@ -787,7 +834,7 @@ mod tests {
             }
             None => package::executable().unwrap(),
         };
-        let (endpoint, server) = start(&exe, None, false).unwrap();
+        let (endpoint, server) = start(&exe, None, false, &[]).unwrap();
         assert_eq!(endpoint.pid, server.process.id());
         assert_ne!(endpoint.address.port(), DEFAULT_PORT);
         assert!(

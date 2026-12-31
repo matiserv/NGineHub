@@ -14,7 +14,7 @@ impl Settings {
                 let apply = button(
                     format!("scene-{id}"),
                     scene.name.clone(),
-                    supported(&scene.profile),
+                    self.effect_error(&scene.profile).is_none(),
                     cx,
                     move |view: &mut Self, cx| {
                         let done = remote::user_scene(id, cx);

@@ -127,6 +127,11 @@ impl Brand {
     }
 
     fn needs_detection(&self) -> bool {
+        // For rgbNgine the USB snapshot only triggers hotplug discovery.
+        // It intentionally contains non-lighting devices and native owners.
+        if self.hardware.is_some_and(|h| h.family == Family::RgbNgine) {
+            return false;
+        }
         let Some(roster) = &self.roster else {
             return false;
         };
@@ -173,8 +178,56 @@ impl State {
         self.has(family) && self.brands[family as usize].expected == expected
     }
 
+    fn dedicated(&self) -> Vec<Family> {
+        self.brands
+            .iter()
+            .filter_map(|b| b.hardware.map(|h| h.family))
+            .filter(|&f| f != Family::RgbNgine)
+            .collect()
+    }
+
+    fn reserved(&self, candidate: &Identified) -> bool {
+        self.brands
+            .iter()
+            .filter(|b| b.hardware.is_some_and(|h| h.family != Family::RgbNgine))
+            .filter_map(|b| b.roster.as_ref())
+            .flat_map(|roster| roster.devices.iter())
+            .any(|target| same_endpoint(candidate, target))
+    }
+
+    pub fn generic_devices(&self) -> Arc<[Identified]> {
+        self.brands[Family::RgbNgine as usize]
+            .roster
+            .as_ref()
+            .map(|roster| {
+                roster
+                    .devices
+                    .iter()
+                    .filter(|d| !self.reserved(d))
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    fn reconfigure(&mut self) {
+        if self.has(Family::RgbNgine) {
+            self.retry(Family::RgbNgine);
+        }
+    }
+
     pub fn want(&mut self, hardware: Hardware, expected: Vec<String>) {
+        if hardware.family != Family::RgbNgine && !self.has(hardware.family) {
+            self.reconfigure();
+        }
         let brand = self.brand(hardware.family);
+        // The private detector list is fixed at startup. Even the removal
+        // of a single USB unit can invalidate the scope of this session.
+        if hardware.family == Family::RgbNgine && brand.expected != expected {
+            brand.drop_session();
+            brand.fresh();
+            brand.link = Link::Connecting;
+        }
         // Nowy sprzęt usprawiedliwia kolejne próby.
         if expected.iter().any(|id| !brand.expected.contains(id)) {
             brand.fresh();
@@ -189,6 +242,9 @@ impl State {
     }
 
     pub fn forget(&mut self, family: Family) {
+        if family != Family::RgbNgine && self.has(family) {
+            self.reconfigure();
+        }
         let brand = self.brand(family);
         brand.drop_session();
         *brand = Brand {
@@ -204,6 +260,10 @@ impl State {
     pub fn retry(&mut self, family: Family) {
         let brand = self.brand(family);
         brand.fresh();
+        if family == Family::RgbNgine && brand.hardware.is_some() {
+            brand.drop_session();
+            brand.link = Link::Connecting;
+        }
         if brand.hardware.is_some() && !brand.link.connected() {
             brand.link = Link::Connecting;
         }
@@ -219,6 +279,23 @@ impl State {
 
     pub fn roster(&self, family: Family) -> Option<Roster> {
         self.brands[family as usize].roster.clone()
+    }
+
+    pub fn accepts(&self, family: Family, revision: u64, instance: Option<&str>) -> bool {
+        let brand = &self.brands[family as usize];
+        !self.closing
+            && brand.link.connected()
+            && brand.roster.as_ref().is_some_and(|r| {
+                r.revision == revision
+                    && (family != Family::RgbNgine
+                        || openrgb::usb::enabled()
+                            && instance.is_some_and(|id| {
+                                !id.is_empty()
+                                    && r.devices.iter().any(|d| {
+                                        d.instance.as_deref() == Some(id) && !self.reserved(d)
+                                    })
+                            }))
+            })
     }
 
     pub fn shut_down(&mut self) {
@@ -361,6 +438,13 @@ fn visit(shared: &Shared, index: usize, tell: &impl Fn(Event)) {
     let step = {
         let mut state = shared.lock();
         let no_package = state.no_package;
+        // Never start a dedicated detector while the old fallback process
+        // still owns it, or vice versa.
+        let overlap = if hardware.family == Family::RgbNgine {
+            state.is_leaving()
+        } else {
+            state.brands[Family::RgbNgine as usize].is_leaving()
+        };
         let brand = &mut state.brands[index];
         // Podczas rozmowy ktoś mógł zakończyć sesję.
         if brand.roster.is_some() != held.is_some() {
@@ -369,7 +453,7 @@ fn visit(shared: &Shared, index: usize, tell: &impl Fn(Event)) {
         match &probe {
             Some(Ok(count)) => {
                 brand.silent = 0;
-                brand.survey |= brand.counted != *count;
+                brand.survey |= brand.counted != *count || hardware.family == Family::RgbNgine;
             }
             Some(Err(_)) => brand.silent = brand.silent.saturating_add(1),
             None => {}
@@ -382,12 +466,13 @@ fn visit(shared: &Shared, index: usize, tell: &impl Fn(Event)) {
         decide(View {
             running,
             held: held.is_some(),
-            alive: brand.silent < SILENCE,
+            alive: brand.silent == 0
+                || (hardware.family != Family::RgbNgine && brand.silent < SILENCE),
             no_package,
             failures: brand.failures,
             due: brand.next.is_none_or(|at| at <= Instant::now()),
             needs_detection: brand.waited > PATIENCE,
-            leaving: brand.is_leaving(),
+            leaving: overlap || brand.is_leaving(),
             lent: brand.is_in_the_way(),
         })
     };
@@ -417,6 +502,7 @@ fn visit(shared: &Shared, index: usize, tell: &impl Fn(Event)) {
             drop(state);
             tell(Event::Devices(hardware.family));
         }
+        Step::Start if matches!(before, Link::NoMatch | Link::Access) => {}
         Step::Start => connect(shared, hardware, tell),
         Step::AskForPackage => settle(shared, hardware.family, before, Link::Package, tell),
         Step::StandAside => settle(shared, hardware.family, before, Link::Unreachable, tell),
@@ -437,15 +523,16 @@ fn connect(shared: &Shared, hardware: Hardware, tell: &impl Fn(Event)) {
     let Ok(turn) = lent::enter_any() else {
         return;
     };
-    let expected = {
+    let (expected, dedicated) = {
         let mut state = shared.lock();
+        let dedicated = state.dedicated();
         let brand = state.brand(hardware.family);
         brand.link = Link::Connecting;
-        brand.expected.clone()
+        (brand.expected.clone(), dedicated)
     };
     tell(Event::Link);
     let sampled = Instant::now();
-    let result = Session::open(hardware.family).and_then(|session| {
+    let result = Session::open_for(hardware.family, &dedicated).and_then(|session| {
         let count = session.probe().map_err(|_| StartError::Server)?;
         let devices = survey(hardware, &session, &[]).ok_or(StartError::Server)?;
         Ok((Arc::new(session), count, devices))
@@ -454,7 +541,10 @@ fn connect(shared: &Shared, hardware: Hardware, tell: &impl Fn(Event)) {
     let conflict = result.is_ok() && openrgb::running() != Running::Nobody;
     let mut state = shared.lock();
     let brand = &state.brands[hardware.family as usize];
-    let replaced = brand.roster.is_some() || brand.expected != expected;
+    let replaced = brand.roster.is_some()
+        || brand.expected != expected
+        || hardware.family == Family::RgbNgine
+            && (dedicated != state.dedicated() || !openrgb::usb::enabled());
     if state.closing || !state.has(hardware.family) || replaced {
         if let Ok((session, ..)) = result {
             let brand = state.brand(hardware.family);
@@ -476,6 +566,8 @@ fn connect(shared: &Shared, hardware: Hardware, tell: &impl Fn(Event)) {
             brand.link = Link::Unreachable;
         }
         Ok((session, count, (devices, unknown_usb))) => {
+            let unknown_usb = unknown_usb
+                || (hardware.family == Family::RgbNgine && devices.len() != count as usize);
             let Ok(busy) = hold(&expected, &devices, unknown_usb) else {
                 let brand = state.brand(hardware.family);
                 brand.retire(move || {
@@ -514,6 +606,8 @@ fn connect(shared: &Shared, hardware: Hardware, tell: &impl Fn(Event)) {
             tell(Event::Package(OpenRgbPackage::Missing));
         }
         Err(StartError::Server) => state.brand(hardware.family).failed(Instant::now()),
+        Err(StartError::NoMatch) => state.brand(hardware.family).link = Link::NoMatch,
+        Err(StartError::Access) => state.brand(hardware.family).link = Link::Access,
     }
     tell(Event::Devices(hardware.family));
 }
@@ -538,7 +632,11 @@ fn survey(
             target
         })
         .collect();
-    crate::rgb_outputs::apply_gpu_defaults(&mut devices, ngine_core::adapters::adapters);
+    if hardware.family == Family::RgbNgine {
+        prefer_one_controller(&mut devices);
+    } else {
+        crate::rgb_outputs::apply_gpu_defaults(&mut devices, ngine_core::adapters::adapters);
+    }
     for target in &devices {
         if target.variable_zones()
             && !previous.contains(target)
@@ -549,6 +647,54 @@ fn survey(
         }
     }
     Some((devices, unknown_usb))
+}
+
+/// A USB parent identifies the physical unit even when drivers expose
+/// different names. For internal buses the controller address is authoritative.
+fn same_endpoint(a: &Identified, b: &Identified) -> bool {
+    if let (Some(a), Some(b)) = (&a.instance, &b.instance)
+        && a.eq_ignore_ascii_case(b)
+    {
+        return true;
+    }
+    let location = a.device.location.trim();
+    a.device == b.device
+        || (!location.is_empty()
+            && a.device.kind == b.device.kind
+            && location.eq_ignore_ascii_case(b.device.location.trim()))
+}
+
+/// OpenRGB may report both a vendor HID driver and a generic interface
+/// for one USB parent. Pick a single deterministic output. Two identical
+/// SDK descriptors cannot be addressed unambiguously, even by Client::locate.
+fn prefer_one_controller(devices: &mut Vec<Identified>) {
+    devices.retain(|d| d.instance.as_ref().is_some_and(|id| !id.is_empty()));
+    devices.sort_by(|a, b| {
+        let rank = |d: &Identified| (d.paintable, d.has_effects, d.device.leds);
+        a.instance
+            .cmp(&b.instance)
+            .then_with(|| rank(b).cmp(&rank(a)))
+            .then_with(|| a.device.location.cmp(&b.device.location))
+            .then_with(|| a.device.kind.cmp(&b.device.kind))
+            .then_with(|| a.device.vendor.cmp(&b.device.vendor))
+            .then_with(|| a.device.name.cmp(&b.device.name))
+    });
+    let mut selected = Vec::new();
+    for group in devices.chunk_by(|a, b| a.instance == b.instance) {
+        // Distinct OS interfaces of one physical device are alternatives.
+        // In contrast, repeated SDK-only keys with no physical parent are
+        // ambiguous and should never be resolved using the enumeration order.
+        if let Some(target) = group.iter().find(|candidate| {
+            group
+                .iter()
+                .filter(|other| other.device == candidate.device)
+                .count()
+                == 1
+        }) {
+            selected.push(target.clone());
+        }
+    }
+    *devices = selected;
 }
 
 fn refresh(shared: &Shared, hardware: Hardware, session: &Arc<Session>, tell: &impl Fn(Event)) {
@@ -581,6 +727,8 @@ fn refresh(shared: &Shared, hardware: Hardware, session: &Arc<Session>, tell: &i
         .ok()
         .zip(devices)
         .and_then(|(count, (devices, unknown_usb))| {
+            let unknown_usb = unknown_usb
+                || (hardware.family == Family::RgbNgine && devices.len() != count as usize);
             let busy = hold(&brand.expected, &devices, unknown_usb).ok()?;
             Some((count, devices, unknown_usb, busy))
         });
@@ -654,6 +802,89 @@ mod tests {
         position: |_| Element::Mouse,
         instance: |_| None,
     };
+
+    #[test]
+    fn sdk_twins_and_duplicate_interfaces_are_resolved_without_relying_on_order() {
+        let new = |name: &str, location: &str, id: &str, paintable| {
+            let hardware = Hardware {
+                family: Family::RgbNgine,
+                instance: |device| Some(device.location.clone()),
+                ..HARDWARE
+            };
+            let mut item = hardware
+                .identify_for_test(openrgb::Found {
+                    device: openrgb::Controller {
+                        name: name.into(),
+                        location: location.into(),
+                        leds: 3,
+                        kind: 6,
+                        ..Default::default()
+                    },
+                    digital: None,
+                    paintable,
+                    has_effects: true,
+                    positions: vec![],
+                    zones: vec![],
+                })
+                .unwrap();
+            item.instance = Some(id.to_owned());
+            item
+        };
+        let a = new("Twin", "HID: A", "a", true);
+        let b = new("Twin", "HID: B", "b", true);
+        let alternate = new("Other interface", "HID: A2", "a", false);
+        assert!(same_endpoint(&a, &alternate));
+        assert!(!same_endpoint(&a, &b));
+        for mut devices in [
+            vec![alternate.clone(), b.clone(), a.clone()],
+            vec![a.clone(), b.clone(), alternate],
+        ] {
+            prefer_one_controller(&mut devices);
+            assert_eq!(devices, [a.clone(), b.clone()]);
+        }
+        let mut no_address = new("Twin", "unknown", "c", true);
+        no_address.device.location.clear();
+        let mut devices = vec![no_address.clone(), no_address, b.clone()];
+        prefer_one_controller(&mut devices);
+        assert_eq!(devices, [b]);
+    }
+
+    #[test]
+    fn fallback_tracks_active_dedicated_families_even_without_usb() {
+        let mut state = State::default();
+        let fallback = Hardware {
+            family: Family::RgbNgine,
+            ..HARDWARE
+        };
+        state.want(fallback, Vec::new());
+        assert!(state.dedicated().is_empty());
+        state.brand(fallback.family).link = Link::Ready;
+        state.want(HARDWARE, vec!["a".into()]);
+        assert_eq!(state.dedicated(), [Family::Razer]);
+        assert_eq!(state.link(fallback.family), Link::Connecting);
+        state.brand(fallback.family).link = Link::Ready;
+        state.forget(HARDWARE.family);
+        assert!(state.dedicated().is_empty());
+        assert_eq!(state.link(fallback.family), Link::Connecting);
+    }
+
+    #[test]
+    fn retry_rebuilds_usb_scope_and_never_uses_an_old_revision() {
+        let family = Family::RgbNgine;
+        let mut state = State::default();
+        let hardware = Hardware { family, ..HARDWARE };
+        state.want(hardware, vec!["a".into()]);
+        state.brand(family).link = Link::Access;
+        state.retry(family);
+        assert_eq!(state.link(family), Link::Connecting);
+        state.brand(family).link = Link::Ready;
+        assert!(!state.accepts(family, 0, Some("a")));
+        state.want(hardware, vec!["b".into()]);
+        assert_eq!(state.link(family), Link::Connecting);
+        assert!(!state.accepts(family, 0, Some("a")));
+        state.forget(family);
+        assert!(!state.has(family));
+    }
 
     #[test]
     fn a_ready_package_starts_by_itself_and_a_missing_one_never_downloads() {

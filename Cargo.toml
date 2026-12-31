@@ -3,6 +3,8 @@ resolver = "3"
 default-members = ["hub"]
 members = [
     "hub",
+    "moments",
+    "sdk/game-rgb/native",
     "launchers",
     "integrations/gigabyte",
     "integrations/gainward",
@@ -29,6 +31,7 @@ members = [
     "integrations/roccat",
     "integrations/endorfy",
     "integrations/coolermaster",
+    "integrations/rgb",
     "integrations/msi",
     "integrations/aim",
     "integrations/dark",

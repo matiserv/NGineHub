@@ -37,6 +37,12 @@ pub enum Element {
 }
 
 impl Element {
+    /// Starsze sterowniki podzespołów używają wspólnego miejsca bez klucza
+    /// egzemplarza. Zachowujemy je obok indywidualnych kontrolerów SDK.
+    fn shared_pc_slot(self) -> bool {
+        matches!(self, Self::Motherboard | Self::Gpu | Self::Ram)
+    }
+
     pub const ALL: [Self; 14] = [
         Self::Keyboard,
         Self::Mouse,
@@ -191,6 +197,11 @@ impl Placement {
         }
     }
 
+    /// Oryginalna siatka klawiszy ma wymiary 22 × 5 również po skalowaniu.
+    pub fn keyboard(self, x: f32, y: f32) -> Point {
+        self.point(x / KEY_GRID_WIDTH, y / KEY_GRID_HEIGHT)
+    }
+
     pub(crate) fn strip(self, position: f32) -> Point {
         if self.width >= self.height {
             self.point(position, 0.5)
@@ -239,6 +250,10 @@ struct Instance {
     id: String,
     name: String,
     placement: Placement,
+    /// Tej pozycji nie wolno przenosić po samej nazwie modelu, nawet
+    /// gdy jej dostawca jest teraz wyłączony i nie bierze udziału w skanie.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    exact: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     effect: Option<u8>,
 }
@@ -288,6 +303,14 @@ impl Layout {
         self.effects
             .get(self.effect_index(element, id)?)
             .map(|(_, profile)| profile)
+    }
+
+    /// The group actually projected onto this device. Never infer ownership
+    /// from equal effect parameters or a translated group name.
+    pub fn group_for(&self, slot: Slot) -> Option<u32> {
+        self.effects
+            .get(self.effect_index(slot.element, self.instance_id(slot))?)
+            .map(|(id, _)| *id)
     }
 
     pub(crate) fn group_index(&self, id: u32) -> Option<usize> {
@@ -429,11 +452,13 @@ impl Layout {
                     .is_none_or(|key| model_key(&item.name) == *key)
         });
         let found = matches.next()?;
-        matches.next().is_none().then_some(found.id.as_str())
+        // Dawny wspólny punkt nie potwierdza tożsamości nowej sztuki.
+        (!found.exact && matches.next().is_none()).then_some(found.id.as_str())
     }
 
     pub fn slots(&self, element: Element) -> impl Iterator<Item = Slot> + '_ {
-        let basic = !self.instances.iter().any(|v| v.element == element);
+        let basic = self.keeps_shared_pc_slot(element)
+            || !self.instances.iter().any(|v| v.element == element);
         basic.then(|| element.into()).into_iter().chain(
             self.instances
                 .iter()
@@ -449,6 +474,15 @@ impl Layout {
     /// Dodaje nowe egzemplarze obok siebie. Nie nadpisuje ręcznie ustawionych
     /// współrzędnych po ponownym skanowaniu lub zmianie kolejności urządzeń.
     pub fn assign(&mut self, element: Element, id: &str, name: &str) {
+        self.assign_instance(element, id, name, false);
+    }
+
+    /// Zachowuje powiązanie ze wskazaną sztuką również po odłączeniu.
+    pub fn assign_exact(&mut self, element: Element, id: &str, name: &str) {
+        self.assign_instance(element, id, name, true);
+    }
+
+    fn assign_instance(&mut self, element: Element, id: &str, name: &str, exact: bool) {
         if !valid_instance(id, name) {
             return;
         }
@@ -459,9 +493,11 @@ impl Layout {
             .find(|v| v.element == element && v.id == id)
         {
             existing.name = name.to_owned();
+            existing.exact |= exact;
             return;
         }
-        let n = instances.iter().filter(|v| v.element == element).count();
+        let n = instances.iter().filter(|v| v.element == element).count()
+            + usize::from(exact && element.shared_pc_slot());
         let (x, y) = if element == Element::Strip {
             (
                 placement.x,
@@ -477,11 +513,22 @@ impl Layout {
             (x, y)
         };
         placement.move_to(x, y);
+        // Po dojściu do prawej krawędzi kolejne kontrolery SDK zaczynałyby
+        // dokładnie jeden na drugim, np. już przy drugiej karcie graficznej.
+        while exact
+            && placement.x > placement.width / 2.
+            && instances
+                .iter()
+                .any(|item| item.element == element && item.placement.same_place(placement))
+        {
+            placement.move_to(placement.x - placement.width - 0.75, placement.y);
+        }
         instances.push(Instance {
             element,
             id: id.into(),
             name: name.into(),
             placement,
+            exact,
             effect: None,
         });
     }
@@ -506,7 +553,8 @@ impl Layout {
                 .any(|v| v.element == element && v.id == id);
             let new = !present;
             Arc::make_mut(&mut self.instances).retain_mut(|v| {
-                let stale = v.element == element
+                let stale = !v.exact
+                    && v.element == element
                     && !connected.iter().any(|(other, _)| *other == v.id)
                     && model_key(&v.name) == model
                     && (new || v.name != name);
@@ -524,14 +572,31 @@ impl Layout {
         }
     }
 
+    fn keeps_shared_pc_slot(&self, element: Element) -> bool {
+        element.shared_pc_slot()
+            && self
+                .instances
+                .iter()
+                .any(|v| v.element == element && v.exact)
+    }
+
     /// Po przypisaniu konkretnych egzemplarzy nie wolno wysłać sygnału
     /// nieznanej sztuce tylko dlatego, że dawny wspólny punkt był widoczny.
     pub fn includes(&self, element: Element, id: Option<&str>) -> bool {
+        self.visible_slot(element, id).is_some()
+    }
+
+    /// Resolve within this layout only. Re-resolve by identity after a rescan
+    /// or profile change, as numeric slot indices can change.
+    pub fn visible_slot(&self, element: Element, id: Option<&str>) -> Option<Slot> {
         let slot = self.instance_slot(element, id);
-        if slot.index.is_none() && self.instances.iter().any(|v| v.element == element) {
-            return false;
+        if slot.index.is_none()
+            && self.instances.iter().any(|v| v.element == element)
+            && !(id.is_none() && self.keeps_shared_pc_slot(element))
+        {
+            return None;
         }
-        self.get(slot).visible
+        self.get(slot).visible.then_some(slot)
     }
 
     /// Raw Input wskazuje węzeł USB. Odbiornik HID++ może zgłaszać
@@ -595,9 +660,8 @@ impl Layout {
         self.get(element).point(u, v)
     }
 
-    /// Oryginalna siatka klawiszy ma wymiary 22 × 5 również po skalowaniu.
     pub fn keyboard(&self, x: f32, y: f32) -> Point {
-        self.point(Element::Keyboard, x / KEY_GRID_WIDTH, y / KEY_GRID_HEIGHT)
+        self.get(Element::Keyboard).keyboard(x, y)
     }
 
     /// Jednowymiarową strefę prowadzimy środkiem wzdłuż dłuższej osi.
@@ -808,6 +872,12 @@ impl Default for LayoutCache {
 }
 
 impl LayoutCache {
+    /// Read the mapping already used by the last update, without polling
+    /// the filesystem from a render callback.
+    pub fn snapshot(&self) -> &Layout {
+        &self.layout
+    }
+
     pub fn current(&mut self) -> &Layout {
         self.at(Instant::now())
     }
@@ -1001,6 +1071,27 @@ mod tests {
         );
         assert_eq!(split_link("Viper (2019)"), ("Viper (2019)", None));
         assert_ne!(model_key("Viper (Wired) #1"), model_key("Viper (Wired) #2"));
+    }
+
+    #[test]
+    fn exact_assignments_survive_reloads_and_older_files_need_no_extra_field() {
+        let mut layout = Layout::default();
+        let mouse = Element::Mouse;
+        layout.assign(mouse, "a", "Twin");
+        let old = serde_json::to_value(&layout).unwrap();
+        assert!(old["instances"][0].get("exact").is_none());
+        let mut restored: Layout = serde_json::from_value(old).unwrap();
+        assert_eq!(restored, layout);
+
+        restored.assign_exact(mouse, "a", "Twin");
+        restored.assign(mouse, "a", "Twin");
+        let saved = serde_json::to_value(&restored).unwrap();
+        assert_eq!(saved["instances"][0]["exact"], true);
+        let mut layout: Layout = serde_json::from_value(saved).unwrap();
+        layout.reconcile(mouse, &[("b", "Twin")]);
+        assert_eq!(layout.slots(mouse).count(), 2);
+        assert!(layout.includes(mouse, Some("a")));
+        assert!(layout.includes(mouse, Some("b")));
     }
 
     #[test]

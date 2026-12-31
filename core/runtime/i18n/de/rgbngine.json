@@ -1,0 +1,8 @@
+{
+  "rgbngine.summary": "Steuere die Beleuchtung der von OpenRGB erkannten Geräte. Eigene Integrationen haben Vorrang.",
+  "rgbngine.enable": "rgbNgine aktivieren",
+  "rgbngine.access": "Zugriff verweigert. Prüfe die Geräteberechtigungen und suche erneut.",
+  "rgbngine.missing": "OpenRGB hat keine weiteren Geräte gefunden. Prüfe die Verbindung und die Berechtigungen.",
+  "rgbngine.disabled": "Aktiviere rgbNgine unter Integrationen, um diese Geräte zu verwenden.",
+  "rgbngine.mismatch": "Controller und Zonen konnten nicht bestätigt werden. Die Lichtsteuerung pausiert."
+}

@@ -5,6 +5,10 @@ mod registry;
 use registry::INTEGRATIONS;
 
 fn main() -> std::process::ExitCode {
+    #[cfg(windows)]
+    if let Some(result) = ngine_platform::lightsync::command() {
+        return result;
+    }
     // `--check-effect plik.txt` sprawdza własny efekt RGB bez otwierania okna.
     if let [command, file] = std::env::args_os().skip(1).collect::<Vec<_>>().as_slice()
         && command == "--check-effect"
@@ -18,6 +22,13 @@ fn main() -> std::process::ExitCode {
             std::process::ExitCode::SUCCESS
         } else {
             std::process::ExitCode::FAILURE
+        };
+    }
+    #[cfg(windows)]
+    if std::env::args().nth(1).as_deref() == Some("--remove-chroma-trust") {
+        return match ngine_core::game::chroma::trust::forget() {
+            Ok(true) => std::process::ExitCode::SUCCESS,
+            _ => std::process::ExitCode::FAILURE,
         };
     }
     if let Some(commit) = option_env!("NGINE_COMMIT") {

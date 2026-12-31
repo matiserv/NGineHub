@@ -91,6 +91,18 @@ class UiOwnership(unittest.TestCase):
             self.assertTrue(list(check_source(path, source)))
             self.assertFalse(list(check_source(path, source.replace("gpui::AnyView", "PanelView"))))
 
+    def test_software_rgb_uses_one_catalogue_and_gallery(self):
+        editor = Path("core/ui/src/lighting/gallery.rs")
+        for path in (Path("core/ui/src/device_panel/view.rs"), Path("core/ui/src/preferences.rs"),
+                     Path("integrations/brand/panel/src/games.rs")):
+            for source in ("for section in Effect::GROUPS {}", "let list = Ambient::GROUPS;",
+                           "use ngine_ui::lighting::Samples;", "fn effect_card() {}"):
+                with self.subTest(path=path, source=source):
+                    self.assertTrue(list(check_source(path, source)))
+                    self.assertFalse(list(check_source(editor, source)))
+            self.assertFalse(list(check_source(path, "catalogue::effect_name(light.profile().mode);")))
+            self.assertFalse(list(check_source(path, "let modes = firmware.effects();")))
+
     def test_screen_providers_supply_only_data(self):
         path = Path("core/ui/src/screens.rs")
         for callback in ("fn(&mut App) -> PanelView", "fn() -> gpui::AnyView",

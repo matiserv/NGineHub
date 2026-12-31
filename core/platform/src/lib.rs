@@ -1,7 +1,11 @@
 //! Usługi zależne od systemu, wspólne dla paneli i silników.
 use std::path::PathBuf;
 
+pub mod moments;
 pub mod startup;
+
+#[cfg(windows)]
+pub mod lightsync;
 
 #[cfg(windows)]
 mod windows;

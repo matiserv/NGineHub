@@ -3659,6 +3659,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "momentsngine"
+version = "0.4.6"
+dependencies = [
+ "anyhow",
+ "image",
+ "ngine-core",
+ "ngine-platform",
+ "tempfile",
+ "windows 0.62.2",
+ "windows-core 0.62.2",
+]
+
+[[package]]
 name = "moxcms"
 version = "0.8.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3832,6 +3845,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 
 [[package]]
+name = "ngine-chroma"
+version = "0.4.6"
+dependencies = [
+ "serde_json",
+ "windows 0.62.2",
+]
+
+[[package]]
 name = "ngine-core"
 version = "0.4.6"
 dependencies = [
@@ -3883,6 +3904,7 @@ dependencies = [
 name = "ngine-platform"
 version = "0.4.6"
 dependencies = [
+ "find-msvc-tools",
  "notify-rust",
  "rustix",
  "smol",
@@ -3948,12 +3970,15 @@ dependencies = [
  "msi",
  "network",
  "ngine-core",
+ "ngine-platform",
  "ngine-ui",
  "nubi",
  "razer",
  "resvg",
+ "rgbngine",
  "roccat",
  "steelngine",
+ "steelngine-core",
  "tempfile",
  "via",
  "wooting",
@@ -5409,6 +5434,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rgbngine"
+version = "0.4.6"
+dependencies = [
+ "ngine-core",
+ "ngine-ui",
+]
+
+[[package]]
 name = "ring"
 version = "0.17.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6121,25 +6154,33 @@ dependencies = [
  "anyhow",
  "deep_filter",
  "embed-resource",
+ "httparse",
  "ndarray",
  "ngine-core",
  "ngine-oled",
  "ngine-platform",
  "ngine-tray",
+ "pem",
+ "rcgen",
  "resvg",
  "rtrb",
  "rusqlite",
+ "rustls",
  "serde",
  "serde_json",
  "steelngine-core",
  "steelngine-effect",
+ "tempfile",
+ "time",
  "tiny_http",
  "tract-core",
  "tract-hir",
  "tract-onnx",
  "tract-pulse",
+ "tungstenite",
  "windows 0.62.2",
  "windows-core 0.62.2",
+ "zeroize",
 ]
 
 [[package]]
@@ -6842,6 +6883,22 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d2df906b07856748fa3f6e0ad0cbaa047052d4a7dd609e231c4f72cee8c36f31"
 dependencies = [
  "core_maths",
+]
+
+[[package]]
+name = "tungstenite"
+version = "0.30.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e48ac77174b19c110a50ab2128b24215ac9cb40e0e12e093fb602d175c569d22"
+dependencies = [
+ "bytes",
+ "data-encoding",
+ "http",
+ "httparse",
+ "log",
+ "rand 0.10.5",
+ "sha1",
+ "thiserror 2.0.24",
 ]
 
 [[package]]

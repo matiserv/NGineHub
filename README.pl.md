@@ -77,7 +77,7 @@ cd NGineHub-0.4.6-linux-debian13-x64
 ./nginehub
 ```
 
-Wersja eksperymentalna zawiera [12 paneli integracji](docs/linux.md#devices-and-lighting), edytor biurka i lokalne API. Moduł audio, globalne makra i przechwytywanie ekranu działają tylko w Windows. Zobacz [instalację dla bieżącego użytkownika](docs/linux.md#optional-desktop-launcher), [opcjonalne reguły udev](docs/linux.md#hid-permissions) i [ograniczenia wersji linuksowej](docs/linux.md#remaining-platform-work).
+Wersja eksperymentalna zawiera [13 paneli integracji](docs/linux.md#devices-and-lighting), edytor biurka i lokalne API. Moduł audio, globalne makra i przechwytywanie ekranu działają tylko w Windows. Zobacz [instalację dla bieżącego użytkownika](docs/linux.md#optional-desktop-launcher), [opcjonalne reguły udev](docs/linux.md#hid-permissions) i [ograniczenia wersji linuksowej](docs/linux.md#remaining-platform-work).
 
 ## Co gdzie znajdziesz
 
@@ -150,6 +150,7 @@ Wersję przenośną rozpakuj do nowego folderu. Po zamknięciu poprzedniej wersj
 | Nubi / AJAZZ | NubiNGine | `nubingine.exe` | [Klawiatury z własną pamięcią i ekran AK820 Pro](docs/review-nubi.md) |
 | MSI | MystNGine | `mystngine.exe` | [Podświetlenie płyt głównych, kart graficznych, monitorów i Vigor GK30](docs/review-msi.md) · [Wyszukaj kod MS-](checked.md#msi) |
 | Cooler Master | CoolNGine | `coolngine.exe` | [Klawiatury, myszy i kontrolery ARGB](docs/review-coolermaster.md) |
+| Pozostałe urządzenia OpenRGB | rgbNgine | W hubie | [Automatyczne wykrywanie oświetlenia](docs/rgb.md#rgbngine) · włącz w **Integracjach**. Pierwszeństwo mają sterowniki dedykowane. |
 | ROCCAT / Turtle Beach | RocNGine | `rocngine.exe` | [Myszy, klawiatury, podkładki i słuchawki](docs/review-roccat.md) |
 | Wooting | WootNGine | `wootngine.exe` | [Światła pod każdym klawiszem, profile i przełączniki magnetyczne](docs/review-wooting.md) |
 | QMK / VIA / Vial / Keychron / Glorious i inne | QmkNGine | `qmkngine.exe` | [Światła i klawisze otwartych klawiatur](docs/review-via.md) · [Wybrane klawiatury z oprogramowaniem producenta](docs/keyboard-controls.md) |
@@ -292,13 +293,20 @@ W **Po naciśnięciu** wybierz **Fala od kliknięcia**. Naciśnięcie klawisza w
 </details>
 
 <details>
-<summary><strong>Muzyka i GameSense</strong></summary>
+<summary><strong>Muzyka i zdarzenia z gier</strong></summary>
 
 Dla efektów **Do muzyki** wybierz wyjście lub wejście Windows w **Ustawienia → Ogólne → Źródło dźwięku dla RGB** albo w **Studiu RGB**, gdy zaznaczony jest efekt muzyczny. Domyślne jest systemowe wyjście multimedialne. Wspólny [miernik](core/runtime/src/audio.rs) odczytuje poziom sygnału podczas działania efektu, bez nagrywania próbek i bez przełączania urządzeń Windows.
 
-Zamknij SteelSeries GG, wybierz **Obraz i gra → GameSense** i włącz wspólne RGB przed uruchomieniem gry zgodnej z [GameSense SDK](https://github.com/SteelSeries/gamesense-sdk/blob/master/doc/api/sending-game-events.md). SteelNGine uruchamia lokalny odbiornik HTTP, udostępnia jego adres w `coreProps.json` i przy zatrzymaniu przywraca poprzedni plik, jeśli nadal jest właścicielem wpisu. Przy konflikcie z GG panel pokazuje niedostępność odbiornika.
+Na Windows wybierz **Obraz i gra → Gra** i włącz wspólne RGB. Zostaw **Wszystkie gry → Automatycznie → Kolory z gry**. Jedno ustawienie obejmuje gry korzystające z obsługiwanych wejść GameSense, Chroma i LIGHTSYNC. Aktywna gra ma pierwszeństwo. Wykryty tytuł możesz też przypiąć jako filtr. W profilu lub grupie ustaw pasek poziomu, pulsowanie poniżej wybranego progu, kolory z gry albo błysk przy eliminacji, śmierci, asyście lub dowolnej rozpoznanej akcji. Serwer NGine działa lokalnie w procesie SteelNGine, również bez urządzeń SteelSeries. Nowe przypisanie domyślnie uruchamia wszystkie wejścia. Możesz ograniczyć je do wybranego źródła.
 
-Pasek na mapie wskazuje zdrowie gracza (`HEALTH`, `HP`, `PLAYER_HEALTH`, `PLAYER-HEALTH`) lub ostatnią wartość liczbową aktywnej gry. Skala pochodzi z rejestracji zdarzenia, domyślnie 0–100. Bez danych lub po wygaśnięciu sesji widoczne jest tło. Do pozostałych integracji trafia tylko [poziom lub stan i czas ważności](core/runtime/src/game.rs).
+- **Wszystkie gry** działa bez listy tytułów i skryptów dla poszczególnych gier. Jeśli gra przesyła tylko poziom, pojawia się pasek. Pierwszeństwo ma obraz z dowolnego włączonego SDK. Dane meczu z Riot są dodatkowym źródłem dla League of Legends, gdy wybierzesz ten tytuł ze źródłem **Automatycznie** lub **NGine** albo włączysz automatyczne klipy dla tej gry.
+- **GameSense** pozostaje przypisany do starszych profili. Zamknij SteelSeries GG przed uruchomieniem [zgodnej gry](https://github.com/SteelSeries/gamesense-sdk/blob/master/doc/api/sending-game-events.md). Odbiornik udostępnia adres w `coreProps.json` i przywraca poprzedni plik, jeśli nadal jest właścicielem wpisu. NGine renderuje kolory, strefy, klawisze i bitmapy. Pasek preferuje zdrowie gracza, potem ostatni dostępny wskaźnik. Domyślna skala wynosi 0–100.
+- Włącz **Automatycznie → Kolory z gry** przed uruchomieniem gry. **Razer Chroma** obsługuje lokalne HTTP (54235), HTTPS (54236) i WSS (13339). Część gier łączy się przez TLS z `chromasdk.io`, a publiczny DNS kieruje tę nazwę na Twój komputer. Dla nich włącz **Gry Chroma bez Synapse** pod **Źródłem danych z gry** i potwierdź pytanie Windows. W pakiecie SDK jest też [biblioteka NGine](sdk/game-rgb/native/README.md) dla aplikacji z opcją wyboru dostawcy. Gry wczytujące bibliotekę podpisaną przez Razera nie są obsługiwane tą drogą. [Konfiguracja bez Synapse](sdk/game-rgb/README.md#local-chroma-without-synapse).
+- **LIGHTSYNC (LGS)** działa bez G HUB. Gry z własnym klientem potoku LGS łączą się bezpośrednio. Jeśli gra szuka dostawcy LED SDK w Windows, zamknij gry, ustaw **Źródło danych z gry** na **Automatycznie** lub **LIGHTSYNC (LGS)** i włącz **Gry LIGHTSYNC bez G HUB**. Potwierdź zmianę jako administrator. Wersja instalowana i przenośna zawierają [biblioteki dla gier 32- i 64-bitowych](sdk/game-rgb/logitech/README.md). Przełącznik działa dla wszystkich użytkowników. NGine zapamiętuje standardowe wpisy G HUB osobno dla obu architektur. Przy wyłączaniu przywraca je tam, gdzie nadal jest zarejestrowany jako dostawca. Nierozpoznany dostawca blokuje włączenie. Jeśli G HUB zajmuje kanał LGS, zamknij G HUB i uruchom grę ponownie.
+- **NGine** rozpoznaje proces gry i utrzymuje jeden obraz. Przy zakończeniu wybranego strumienia może użyć drugiego. [Wspólny serwer](core/runtime/src/game/router.rs) nadaje ID każdej rozpoznanej akcji. Przykładowo krok licznika `PLAYER_KILLS` w GameSense uruchamia jeden błysk, nawet gdy dwa inne SDK odświeżają kolory. Sam kolor nie oznacza eliminacji. [Opis protokołów i ograniczeń](sdk/game-rgb/README.md#existing-games).
+- Rozwiń **Diagnostyka gry**, żeby sprawdzić cztery ostatnie zgłoszenia akcji, ich źródła i ID. Panel osobno liczy nowe zdarzenia, duplikaty, pominięcia ze źródeł zapasowych i błędy. Ostatni czas, mediana (p50) i 95. percentyl (p95) dotyczą obsługi paczek w NGine. Pomiar nie obejmuje transmisji ani reakcji diod.
+
+Po wygaśnięciu danych pojawia się tło efektu. Wyłączenie wspólnego RGB przywraca lokalne podświetlenie.
 
 </details>
 
@@ -312,6 +320,34 @@ Każdy kontroler ma tę samą stronę co klawiatura SteelSeries: rysunek, wspól
 Rozpoznanie płyty głównej i odczyty karty graficznej działają też bez RGB. Jeśli karta Gainward z podmienionym VBIOS przedstawia się jako Palit, możesz zmienić jej nazwę w programie. Odczyt i polecenia dla sprzętu się nie zmieniają. [Opis działania, sterowniki i ograniczenia](docs/rgb.md) zawiera też informacje o opcjonalnym PawnIO. Sam odczyt nazwy modelu nie potwierdza obsługi jego diod.
 
 </details>
+
+## momentsNgine i klipy z gier
+
+Na Windows otwórz **Narzędzia → Klipy → Gry → Dodaj grę**. Wybierz uruchomione okno i zapisz profil. Opcja **Nagrywaj tę grę** jest domyślnie zaznaczona. Przy następnych uruchomieniach [momentsNgine](moments/src/session.rs) buforuje zatwierdzone okno, gdy jest na pierwszym planie. Przełączenie okna, blokada lub wstrzymanie z zasobnika kończy sesję i czyści bufor po domknięciu oznaczonego fragmentu.
+
+- **Ctrl+Shift+F8** zachowuje domyślnie 30 sekund przed akcją i 10 po niej. Skrót i czasy można zmienić. Bliskie akcje trafiają do jednego filmu z osobnymi znacznikami, do 90 sekund. Granice pliku zależą od klatek kluczowych i dostępnego materiału.
+- W **każdej grze** wybierasz te same akcje. Nowy profil ma zaznaczoną eliminację. Możesz włączyć śmierci, asysty i inne zdarzenia `player.*` z identyfikatorem. Wyłącz wszystkie akcje, aby używać wyłącznie skrótu. Zapisane wcześniej wybory pozostają bez zmian.
+- Podczas automatycznego nagrywania hub uruchamia lokalne odbiorniki SDK również przy wyłączonym wspólnym RGB. [Serwer](integrations/steel/engine/src/gamesense.rs) rozpoznaje przyrost licznika gracza GameSense, akcje z kluczem przesłane przez zatwierdzony proces i dane z dostępnych czytników meczu. Przy samych kolorach lub braku wiarygodnych danych użyj skrótu.
+- W **Klipy → Ustawienia → Powiadomienie w grze** włączysz komunikat na trzy sekundy po zapisaniu pliku. Jest widoczny nad zatwierdzonym oknem gry. Jeśli włączysz również powiadomienia Windows, pojawią się w zastępstwie, gdy nakładka jest niedostępna.
+- Dźwięk gry, wybrany mikrofon i aplikację Discord włączysz osobno w profilu gry. Domyślnie wszystkie trzy źródła są wyłączone. **Ctrl+Shift+M** wycisza mikrofon tylko w nagraniu. Discord obejmuje też powiadomienia i dźwięk udostępnianych transmisji. Głos odtwarzany przez grę może pozostać na ścieżce gry.
+- Wybierz **Biblioteka → Odtwórz i edytuj**. Spacja przełącza odtwarzanie i pauzę. Ustaw początek klawiszem **I**, koniec klawiszem **O**. Dostosuj głośność albo wycisz wybrane źródła i kliknij **Zapisz kopię**.
+- **Do udostępnienia wybierz kopię.** Zawiera wybrany fragment i jeden miks lub sam obraz po wyciszeniu wszystkiego. Oryginał zachowuje miks i osobne ścieżki AAC wszystkich nagranych źródeł. W starszych klipach z jedną ścieżką można regulować tylko cały miks.
+- Zmiana samego dźwięku zachowuje zakodowany obraz H.264. Przycięcie uruchamia ponowne kodowanie wybranego fragmentu. Rozpoczęty eksport może dokończyć się po zamknięciu huba.
+- W **Klipy → Gry** sprawdzisz tempo nagrywania, opóźnienie kodera, kolejkę i zajętość bufora. Gdy obraz pozostaje nieruchomy, rejestrator może powtarzać klatki. Licznik pominiętych klatek pokazuje straty osobno. Po wykryciu przeciążenia możesz wypróbować 720p30. Zapisz profil, aby zastosować zmianę.
+- W **Bibliotece** otworzysz plik w domyślnym odtwarzaczu, przypniesz go lub usuniesz po potwierdzeniu. Limit początkowy wynosi 10 GiB. Usuwanie najstarszych nieprzypiętych klipów wymaga włączenia w ustawieniach.
+
+## Nakładka i monitorowanie w grze
+
+W Windows otwórz **Narzędzia → Nakładka**, włącz nakładkę, a na karcie **Gry** dodaj okno lub plik EXE. Kliknij **Zapisz**. Tylko ta ścieżka włącza zapisany układ automatycznie. Możesz też wywołać nakładkę skrótem w bieżącym oknie do chwili zmiany aplikacji. Nagrywanie, RGB i ekrany urządzeń mają własne ustawienia.
+
+- **Ctrl+Alt+F9** pokazuje lub ukrywa panel. **Ctrl+Alt+F10** przełącza pomiary. W zakładce **Skróty** zmienisz lub wyłączysz każde przypisanie.
+- W trybie **Dyskretny** zmiany pojawiają się na trzy sekundy. **Stały pasek** wyświetla baterię i ładowanie, aktywne profile, mikrofon sprzętowy i AudioNGine, ChatMix oraz bufor klipów. **Wydajność** pokazuje wybrane pomiary i wykresy. Możesz łączyć oba panele.
+- W **Widżetach** wybierz kolejność, egzemplarz urządzenia i próg ostrzeżenia. Przy kilku mikrofonach wybierz konkretny. Gdy stan jest nieznany, zobaczysz kreskę. Profil pojawia się po potwierdzeniu przez silnik. Komunikat o zapisanym klipie wymaga gotowego pliku w bibliotece.
+- W **Widżetach → Obciążenie i pamięć** wybierz **Aktywna gra**, **Cały komputer** lub **Gra i komputer**. W ostatnim trybie zobaczysz obok siebie CPU, GPU, RAM i VRAM. PC obejmuje grę. Gra oznacza proces aktywnego okna bez osobnych procesów pomocniczych. RAM gry to prywatna pamięć fizyczna, a VRAM dotyczy tej samej karty w obu kolumnach. Wybierz **GB** (miliard bajtów) lub **%** dostępnej pojemności. Temperatury dotyczą sprzętu.
+- **FPS gry i ekranu** pokazuje klatki aplikacji w kolumnie **Render** i faktycznie wyświetlone klatki, w tym generowane, w kolumnie **Ekran**. Oznaczenie FG pojawia się po wykryciu takich klatek. Rozróżnienie zależy od [danych gry i sterownika](https://github.com/GameTechDev/PresentMon/blob/v2.6.1/README-ConsoleApplication.md). **Present** oznacza wywołania prezentacji bez klasyfikacji. Z samej liczby FPS nie da się ustalić liczby klatek generowanych. Edytor pokazuje dane przykładowe.
+- Bieżące FPS obejmują około sekundy. Średnie FPS, czas klatki, P99 oraz 1% i 0,1% low obejmują do 60 s. Low to 1000 podzielone przez średni czas najwolniejszego ułamka klatek w ms. 1% low i P99 wymagają 100 próbek, 0,1% low wymaga 1000. Wykres czasu klatki pokazuje ostatnie 60 odstępów.
+- Lokalny CSV przypisany w **Grach** ma pierwszeństwo. Bez CSV hub może uruchomić dołączony PresentMon dla aktywnego PID. Przy braku danych korzysta z RTSS. Gdy pojawi się błąd sesji ETW, sprawdź [uprawnienia do pomiaru](https://github.com/GameTechDev/PresentMon/blob/v2.6.1/README.md#user-access-denied). NGineHub nie dodaje kont do grup systemowych. Pomiar PresentMon można wyłączyć dla każdego układu.
+- Na karcie **Gry** wybierz **Edytuj układ**, aby zmienić monitor, róg, margines, skalę, kontrast lub krycie dla jednej gry. Wyłączenie indywidualnego układu przywraca dziedziczenie. Nakładka pozostaje w obszarze gry na wybranym monitorze i przepuszcza wejście. Obsługiwane są okna z ramką i bez niej. W trybie pełnoekranowym na wyłączność system może ukryć nakładkę.
 
 ## ScreenNGine i ekrany LCD oraz OLED
 
@@ -383,12 +419,12 @@ Po zakończeniu renderowania możesz na chwilę zmienić kolor biurka.
 | Pokrętło, skrót lub kontroler USB do ChatMix | [API ChatMix v1](docs/chatmix.md) · [Klient w Pythonie](examples/chatmix.py) | `NGineHub-ChatMix-SDK.zip` |
 | Odczyt urządzeń i baterii, zmiana wspólnego RGB i zdarzenia dla reguł ze Stream Decka, Home Assistanta lub skryptu | [Lokalne API v1](docs/api.md) · [Klient w Pythonie](sdk/hub-api/hub.py) | `NGineHub-API-SDK.zip` |
 | Tekst, pasek postępu lub rysunek na ekranie OLED SteelSeries | [SDK OLED v1](sdk/oled/README.md) · [Przykład w Pythonie](sdk/oled/demo.py) | `NGineHub-OLED-SDK.zip` |
-| Wskaźnik z gry we Wspólnym RGB lub własne klatki na klawiaturze i myszy w SteelNGine | [SDK Game RGB](sdk/game-rgb/README.md) · [Przykład w Pythonie](sdk/game-rgb/demo.py) | `NGineHub-Game-RGB-SDK.zip` |
+| Poziom, kolory i zdarzenia gry we wspólnym RGB lub lokalne klatki w SteelNGine | [SDK Game RGB](sdk/game-rgb/README.md) · [Przykład w Pythonie](sdk/game-rgb/demo.py) | `NGineHub-Game-RGB-SDK.zip` |
 
 Przykłady OLED i Game RGB możesz sprawdzić bez sprzętu w Pythonie 3.11 lub nowszym, bez dodatkowych pakietów. Rozpakuj każde archiwum do osobnego folderu i uruchom w nim `python demo.py`, żeby zobaczyć podgląd w terminalu.
 
 - Żeby skorzystać z fizycznego ekranu OLED, otwórz **Narzędzia → Ekrany** i wybierz wyświetlacz. W zakładce **Wyświetlanie** włącz **Treści aplikacji (OLED SDK)** i kliknij **Zastosuj**. Po migracji trzeba ponownie udzielić zgody dla każdego ekranu. Odczytaj jego identyfikator poleceniem `python demo.py --list`.
-- Żeby wypróbować Game RGB na urządzeniach, zamknij SteelSeries GG, wybierz **Studio RGB → Efekty → Obraz i gra → GameSense** i włącz wspólne RGB. Uruchom `python demo.py --send shared`. Przycisk **Wyłącz wspólne RGB** przywraca lokalne podświetlenie.
+- Żeby wypróbować Game RGB na urządzeniach, zamknij SteelSeries GG, wybierz **Studio RGB → Efekty → Obraz i gra → Gra → GameSense** i włącz wspólne RGB. Uruchom `python demo.py --send shared`. Przycisk **Wyłącz wspólne RGB** przywraca lokalne podświetlenie.
 
 Game RGB wysyła zdarzenia przez lokalne HTTP. Lokalne API korzysta z HTTP i zdarzeń serwera (SSE). ChatMix, OLED i integracje zewnętrzne z programem wymieniają dane w formacie JSON Lines.
 

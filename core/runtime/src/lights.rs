@@ -12,7 +12,7 @@ use std::time::{Duration, Instant, SystemTime};
 use serde::{Deserialize, Serialize};
 
 use crate::config::{Effect, Lighting, Rgb};
-use crate::desk::{DeskInput, RIPPLE_LIFETIME};
+use crate::desk::DeskInput;
 use crate::device::{Error, LightZone};
 use crate::effects;
 use crate::keys::Key;
@@ -292,7 +292,11 @@ fn read(path: &Path) -> io::Result<Looks> {
 fn write(path: &Path, looks: &Entries) -> io::Result<()> {
     let folder = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
     let mut temp = tempfile::NamedTempFile::new_in(folder)?;
-    temp.write_all(&serde_json::to_vec_pretty(looks)?)?;
+    let bytes = serde_json::to_vec_pretty(looks)?;
+    if bytes.len() as u64 > MAX_FILE_SIZE {
+        return Err(io::ErrorKind::FileTooLarge.into());
+    }
+    temp.write_all(&bytes)?;
     // Bez tego po zaniku zasilania zostaje pusty plik pod właściwą nazwą.
     temp.as_file().sync_all()?;
     let until = Instant::now() + PATIENCE;
@@ -454,27 +458,26 @@ impl Renderer {
         let now = Instant::now();
         let passed = (now - self.last).as_secs_f32();
         self.last = now;
-        let used = |test: fn(Effect) -> bool| {
+        let used = |test: fn(&Lighting) -> bool| {
             let mut looks = looks.clone();
-            looks.any(|light| light.brightness > 0. && test(light.effect))
+            looks.any(|light| light.brightness > 0. && test(light))
         };
-        let desk = used(|effect| effect == Effect::Desk);
+        let desk = used(|light| light.effect == Effect::Desk);
         if desk {
             self.moment.refresh_layout(&mut self.layout);
             let input = self.desk.get_or_insert_default();
             let mut pulses = self.moment.desk.take().unwrap_or_default();
             input.sample_into(&self.moment.layout, &mut pulses);
-            pulses.retain(|event| event.age < RIPPLE_LIFETIME);
             self.moment.desk = Some(pulses);
         } else {
             self.desk = None;
             self.moment.desk = None;
         }
-        let watched = used(|effect| effect != Effect::Desk && effect.needs_keys());
+        let watched = used(|light| light.effect != Effect::Desk && light.effect.needs_keys());
         let down = |vk: u16| watched && is_down(vk);
         let mut spectrum = std::mem::take(&mut self.moment.spectrum);
         spectrum.clear();
-        if used(Effect::needs_sound) {
+        if used(|light| light.effect.needs_sound() && light.studio_profile().is_none()) {
             crate::spectrum::bands_into(&mut spectrum);
         }
         let cooling = looks.clone().map(|light| light.speed).fold(0., f32::max);
@@ -488,11 +491,22 @@ impl Renderer {
                 cooling,
             },
         );
+        self.moment.step_studio(looks);
     }
 
     /// `None`, gdy urządzenie ma świecić samo.
     pub fn paint(&self, element: Element, shape: &Shape, look: &Look) -> Option<Frame> {
         paint(&self.moment, element, shape, look)
+    }
+
+    pub fn paint_for(
+        &self,
+        element: Element,
+        instance: Option<&str>,
+        shape: &Shape,
+        look: &Look,
+    ) -> Option<Frame> {
+        paint_for(&self.moment, element, instance, shape, look)
     }
 
     /// To samo w buforze poprzedniej klatki. `false` zostawia ją pustą.
@@ -503,7 +517,18 @@ impl Renderer {
         look: &Look,
         frame: &mut Frame,
     ) -> bool {
-        paint_into(&self.moment, element, shape, look, frame)
+        self.paint_into_for(element, None, shape, look, frame)
+    }
+
+    pub fn paint_into_for(
+        &self,
+        element: Element,
+        instance: Option<&str>,
+        shape: &Shape,
+        look: &Look,
+        frame: &mut Frame,
+    ) -> bool {
+        paint_into(&self.moment, element, instance, shape, look, frame)
     }
 
     /// Przerwa do następnej klatki. Nieruchome światła czekają na zmianę zapisu.
@@ -520,21 +545,36 @@ pub fn is_moving(light: &Lighting) -> bool {
 
 /// Kolory wszystkich diod w tej chwili. Tak samo liczy je sterownik i podgląd.
 pub fn paint(moment: &Moment, element: Element, shape: &Shape, look: &Look) -> Option<Frame> {
+    paint_for(moment, element, None, shape, look)
+}
+
+pub fn paint_for(
+    moment: &Moment,
+    element: Element,
+    instance: Option<&str>,
+    shape: &Shape,
+    look: &Look,
+) -> Option<Frame> {
     let mut frame = Frame::default();
-    paint_into(moment, element, shape, look, &mut frame).then_some(frame)
+    paint_into(moment, element, instance, shape, look, &mut frame).then_some(frame)
 }
 
 fn paint_into(
     moment: &Moment,
     element: Element,
+    instance: Option<&str>,
     shape: &Shape,
     look: &Look,
     frame: &mut Frame,
 ) -> bool {
     let light = &look.lighting;
+    frame.keys.clear();
+    frame.zones.clear();
+    if crate::desk::local::paint_into(moment, element, instance, shape, look, frame) {
+        painted_zones(look, &mut frame.zones);
+        return true;
+    }
     let Frame { keys, zones } = frame;
-    keys.clear();
-    zones.clear();
     let spots = match shape {
         Shape::Keys { full } => {
             return effects::keys_into(light, &look.keys, moment, *full, keys);
@@ -543,6 +583,19 @@ fn paint_into(
     };
     let lit = if element == Element::Keyboard {
         effects::points_into(light, moment, shape.board_size(), spots, zones)
+    } else if element == Element::Mouse && light.effect == Effect::Desk && instance.is_some() {
+        // Starsza fala na biurku. Każda mysz ma własne położenie, a jej
+        // boczne diody leżą po dwóch stronach osi kółka i logo.
+        let mouse = moment.layout.instance_placement(element, instance);
+        zones.extend(spots.iter().map(|spot| {
+            let point = if spot.x == 0.5 {
+                mouse.strip(spot.y)
+            } else {
+                mouse.point(spot.x, spot.y)
+            };
+            moment.desk_zone(point, light, spot.y)
+        }));
+        true
     } else {
         effects::zones_into(
             element,
@@ -552,12 +605,16 @@ fn paint_into(
             zones,
         )
     };
+    painted_zones(look, zones);
+    lit
+}
+
+fn painted_zones(look: &Look, zones: &mut [Rgb]) {
     for (number, colour) in &look.zones {
         if let Some(zone) = zones.get_mut(usize::from(*number)) {
-            *zone = colour.scale(light.brightness);
+            *zone = colour.scale(look.lighting.brightness);
         }
     }
-    lit
 }
 
 #[cfg(windows)]
@@ -640,6 +697,37 @@ mod tests {
         let frame = paint(&moment, Element::Keyboard, &shape, &look(Effect::Reactive)).unwrap();
         assert_ne!(frame.zones[0], frame.zones[1]);
         assert_eq!(frame.zones[0], Rgb(0, 0, 200));
+    }
+
+    #[test]
+    fn desk_wave_uses_each_mouse_and_preserves_a_painted_zone() {
+        let mut moment = Moment::default();
+        let mouse = Element::Mouse;
+        moment.layout.assign(mouse, "first", "Rival 5 #1");
+        moment.layout.assign(mouse, "second", "Rival 5 #2");
+        let spots = [
+            Spot::new(0.1, 0.3),
+            Spot::new(0.9, 0.3),
+            Spot::new(0.5, 0.8),
+        ];
+        let shape = Shape::zones(spots);
+        let mut look = look(Effect::Desk);
+        look.lighting.brightness = 0.5;
+        look.zones.insert(2, Rgb(0, 100, 0));
+        let origin = moment
+            .layout
+            .instance_point(mouse, Some("second"), 0.1, 0.3);
+        moment.desk = Some(vec![crate::desk::Impulse { origin, age: 0. }]);
+        let sample = |id| {
+            paint_for(&moment, mouse, Some(id), &shape, &look)
+                .unwrap()
+                .zones
+        };
+        let second = sample("second");
+        assert_eq!(second[0], moment.desk_zone(origin, &look.lighting, 0.3));
+        assert_ne!(second[0], second[1]);
+        assert_ne!(second[0], sample("first")[0]);
+        assert_eq!(second[2], Rgb(0, 50, 0));
     }
 
     #[test]

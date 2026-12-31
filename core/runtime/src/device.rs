@@ -1004,20 +1004,27 @@ impl Settings {
         self.controls.is_empty()
     }
 
-    /// Karty z kontrolkami w stałej kolejności.
-    pub fn topics(&self) -> Vec<(Topic, Vec<(Setting, &Input)>)> {
-        let mut topics: Vec<(Topic, Vec<(Setting, &Input)>)> = Vec::new();
-        for (setting, input) in &self.controls {
+    /// Kolejność jak w formularzu, bez osobnej kontrolki sprzężonej osi Y.
+    pub fn visible_controls(&self) -> impl Iterator<Item = (Setting, &Input)> {
+        self.controls.iter().filter_map(|(setting, input)| {
             if let Setting::DpiStageVertical(stage) = setting
                 && self.linked_axes.contains(stage)
                 && self.value(Setting::DpiStage(*stage)) == Some(input.value())
             {
-                continue;
+                return None;
             }
+            Some((*setting, input))
+        })
+    }
+
+    /// Karty z kontrolkami w stałej kolejności.
+    pub fn topics(&self) -> Vec<(Topic, Vec<(Setting, &Input)>)> {
+        let mut topics: Vec<(Topic, Vec<(Setting, &Input)>)> = Vec::new();
+        for (setting, input) in self.visible_controls() {
             let topic = setting.topic();
             match topics.iter_mut().find(|(other, _)| *other == topic) {
-                Some((_, controls)) => controls.push((*setting, input)),
-                None => topics.push((topic, vec![(*setting, input)])),
+                Some((_, controls)) => controls.push((setting, input)),
+                None => topics.push((topic, vec![(setting, input)])),
             }
         }
         topics.sort_by_key(|(topic, _)| *topic);
@@ -1492,6 +1499,18 @@ mod tests {
         let light = thread::spawn(|| frame_turn("gate/wait", Duration::from_secs(20)).is_some());
         drop(guard);
         assert!(light.join().unwrap());
+    }
+
+    #[test]
+    fn filtering_the_visible_controls_respects_linked_mouse_axes() {
+        let vertical = Setting::DpiStageVertical(1);
+        let mut settings = mouse().with(vertical, Input::range(790, 200..=1200, 100, Unit::Dpi));
+        settings.linked_axes.push(1);
+        let visible = |settings: &Settings| settings.visible_controls().any(|(s, _)| s == vertical);
+        assert!(!visible(&settings));
+        assert!(settings.set(vertical, Value::Number(1200)));
+        assert!(visible(&settings));
+        assert!(settings.topics()[0].1.iter().any(|(s, _)| *s == vertical));
     }
 
     #[test]

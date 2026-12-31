@@ -7,11 +7,11 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use ngine_core::desk::{DeskInput, RIPPLE_LIFETIME, SyncClock, SyncFrame};
+use ngine_core::desk::{DeskInput, SyncClock, SyncFrame};
 use ngine_core::layout::{Element, Layout, LayoutCache};
 use ngine_core::lights::{
-    Look, Looks, LooksCache, Shape, Spot, channels, is_moving, key as lights_key, outputs, paint,
-    rates, watch,
+    Look, Looks, LooksCache, Shape, Spot, channels, is_moving, key as lights_key, outputs,
+    paint_for, rates, watch,
 };
 use ngine_core::live::Frame;
 use ngine_core::pacing::{Alarm, Pace};
@@ -218,28 +218,13 @@ impl Light {
             ..self.look.clone()
         });
         let look = game.as_ref().unwrap_or(&self.look);
-        let mut colors = paint(moment, self.element, &self.shape, look)?;
-        if self.element == Element::Mouse && look.lighting.effect == Effect::Desk {
-            // Fala ma dotrzeć do każdej myszy tam, gdzie stoi ona na mapie.
-            for (n, (color, spot)) in colors.zones.iter_mut().zip(self.shape.spots()).enumerate() {
-                if !look.zones.contains_key(&(n as u16)) {
-                    *color = self.ripple(moment, spot);
-                }
-            }
-        }
-        Some(colors)
-    }
-
-    fn ripple(&self, moment: &Moment, spot: &Spot) -> Rgb {
-        let (layout, id) = (&moment.layout, Some(self.instance.as_str()));
-        let at = if on_side(spot) {
-            layout.instance_point(self.element, id, spot.x, spot.y)
-        } else {
-            layout.instance_strip(self.element, id, spot.y)
-        };
-        let light = self.lighting();
-        let tinted = light.tinted(spot.y, moment.time * ngine_core::tempo::turns(light.speed));
-        moment.desk_color(at, &tinted).scale(light.brightness)
+        paint_for(
+            moment,
+            self.element,
+            Some(&self.instance),
+            &self.shape,
+            look,
+        )
     }
 
     fn desk_colors(&self, frame: &SyncFrame) -> Frame {
@@ -273,12 +258,11 @@ impl Light {
 
     /// Klawisze z własną diodą.
     fn keys(&self) -> impl Iterator<Item = &'static Key> {
-        let shape = &self.shape;
-        let own = move |key: &&Key| match shape {
-            Shape::Keys { full } => *full || !key.is_numpad(),
-            Shape::Zones(_) | Shape::Board { .. } => false,
+        let (keys, full) = match &self.shape {
+            Shape::Keys { full } => (&KEYS[..], *full),
+            Shape::Zones(_) | Shape::Board { .. } => (&[][..], false),
         };
-        KEYS.iter().filter(own)
+        keys.iter().filter(move |key| full || !key.is_numpad())
     }
 
     /// Kolory z gry na wierzchu `base`. Bez nich nic się nie zmienia.
@@ -648,7 +632,6 @@ fn run(
             let input = desk_input.get_or_insert_default();
             let mut pulses = moment.desk.take().unwrap_or_default();
             input.sample_into(&moment.layout, &mut pulses);
-            pulses.retain(|event| event.age < RIPPLE_LIFETIME);
             moment.desk = Some(pulses);
         } else {
             desk_input = None;
@@ -662,7 +645,8 @@ fn run(
                     .local(shared)
                     .any(|l| l.effect != Effect::Desk && l.effect.needs_keys());
         let down = |vk: u16| watched && unsafe { GetAsyncKeyState(vk as i32) } < 0;
-        let dancing = |l: &Lighting| l.effect.needs_sound() && l.brightness > 0.0;
+        let dancing =
+            |l: &Lighting| l.studio.is_none() && l.effect.needs_sound() && l.brightness > 0.0;
         let mut bands = std::mem::take(&mut moment.spectrum);
         bands.clear();
         if !asleep && scene.local(shared).any(dancing) {
@@ -678,6 +662,7 @@ fn run(
                 cooling: scene.cooling(),
             },
         );
+        moment.step_studio(scene.local(shared).filter(|_| !asleep));
         typing.keys.store(moment.count, Relaxed);
         typing.pace.store(moment.pace() as u32, Relaxed);
 

@@ -33,9 +33,7 @@ struct Press {
 impl Source {
     fn origin(&self, layout: &Layout) -> Option<Point> {
         match self {
-            Self::Key(x, y) => layout
-                .includes(Element::Keyboard, None)
-                .then(|| layout.keyboard(*x, *y)),
+            Self::Key(x, y) => DeskInput::first_key(layout, *x, *y),
             #[cfg(any(windows, test))]
             Self::Mouse { device, button } => {
                 let slot = layout.mouse_slot(device.as_deref())?;
@@ -74,6 +72,15 @@ impl Default for DeskInput {
 }
 
 impl DeskInput {
+    /// Odczyt stanu klawisza nie podaje urządzenia. Dla impulsu na mapie
+    /// używamy pierwszej widocznej klawiatury, jak w podglądzie Studio.
+    pub fn first_key(layout: &Layout, x: f32, y: f32) -> Option<Point> {
+        layout
+            .slots(Element::Keyboard)
+            .find(|&slot| layout.get(slot).visible)
+            .map(|slot| layout.get(slot).keyboard(x, y))
+    }
+
     pub fn first_mouse(layout: &Layout) -> Option<Point> {
         layout
             .slots(Element::Mouse)
@@ -82,7 +89,7 @@ impl DeskInput {
     }
 
     pub fn available(layout: &Layout) -> bool {
-        layout.includes(Element::Keyboard, None) || Self::first_mouse(layout).is_some()
+        Self::first_key(layout, 3., 2.).is_some() || Self::first_mouse(layout).is_some()
     }
 
     pub fn sample(&self, layout: &Layout) -> Vec<Impulse> {
@@ -218,7 +225,7 @@ impl Presses {
         use windows::Win32::UI::Input::KeyboardAndMouse::{
             GetAsyncKeyState, GetLastInputInfo, LASTINPUTINFO,
         };
-        let keys = layout.includes(Element::Keyboard, None);
+        let keys = DeskInput::first_key(layout, 3., 2.).is_some();
         let mice = DeskInput::first_mouse(layout).is_some();
         if mice {
             if self.mouse.is_none() && !self.fallback {
@@ -306,6 +313,26 @@ mod tests {
         let mut events = Vec::new();
         input.project(layout, now, &mut events);
         events
+    }
+
+    #[test]
+    fn key_impulses_follow_the_visible_keyboard_after_slot_assignment() {
+        let mut layout = Layout::default();
+        layout.set_visible(Element::Mouse, false);
+        layout.assign_exact(Element::Keyboard, "a", "First");
+        layout.assign_exact(Element::Keyboard, "b", "Second");
+        let slots: Vec<_> = layout.slots(Element::Keyboard).collect();
+        let (a, b) = (slots[0], slots[1]);
+        layout.set_visible(a, false);
+        layout.move_to(b, 47., 6.);
+        assert!(DeskInput::available(&layout));
+        assert_eq!(
+            Source::Key(3., 2.).origin(&layout),
+            Some(layout.get(b).keyboard(3., 2.))
+        );
+        layout.set_visible(b, false);
+        assert!(!DeskInput::available(&layout));
+        assert!(Source::Key(3., 2.).origin(&layout).is_none());
     }
 
     #[test]

@@ -77,7 +77,7 @@ cd NGineHub-0.4.6-linux-debian13-x64
 ./nginehub
 ```
 
-The experimental build includes [12 integration panels](docs/linux.md#devices-and-lighting), the desk editor and local API. Audio, global macros and live screen capture remain Windows features. See [per-user installation](docs/linux.md#optional-desktop-launcher), [optional udev rules](docs/linux.md#hid-permissions) and [Linux limitations](docs/linux.md#remaining-platform-work).
+The experimental build includes [13 integration panels](docs/linux.md#devices-and-lighting), the desk editor and local API. Audio, global macros and live screen capture remain Windows features. See [per-user installation](docs/linux.md#optional-desktop-launcher), [optional udev rules](docs/linux.md#hid-permissions) and [Linux limitations](docs/linux.md#remaining-platform-work).
 
 ## Find your way around
 
@@ -150,6 +150,7 @@ Extract the portable version into a fresh folder. Close the older version, copy 
 | Nubi / AJAZZ | NubiNGine | `nubingine.exe` | [Keyboards with onboard memory and the AK820 Pro screen](docs/review-nubi.md) |
 | MSI | MystNGine | `mystngine.exe` | [Motherboards, graphics cards, monitors and Vigor GK30 lighting](docs/review-msi.md) · [Look up an MS- code](checked.md#msi) |
 | Cooler Master | CoolNGine | `coolngine.exe` | [Keyboards, mice and ARGB controllers](docs/review-coolermaster.md) |
+| Other OpenRGB devices | rgbNgine | In the hub | [Automatic lighting discovery](docs/rgb.md#rgbngine) · enable in **Integrations**. Dedicated drivers take priority. |
 | ROCCAT / Turtle Beach | RocNGine | `rocngine.exe` | [Mice, keyboards, mouse pads and headsets](docs/review-roccat.md) |
 | Wooting | WootNGine | `wootngine.exe` | [Per-key lighting, profiles and magnetic switches](docs/review-wooting.md) |
 | QMK / VIA / Vial / Keychron / Glorious and others | QmkNGine | `qmkngine.exe` | [Lighting and key mapping on open keyboards](docs/review-via.md) · [Selected keyboards with stock firmware](docs/keyboard-controls.md) |
@@ -291,13 +292,20 @@ Single-color zones can vary in brightness on compatible SteelNGine and HyperNGin
 </details>
 
 <details>
-<summary><strong>Music and GameSense</strong></summary>
+<summary><strong>Music and game events</strong></summary>
 
 For **Music**, select a Windows input or output under **Settings → General → Audio source for RGB**, or in **RGB Studio** while a music effect is selected. The [level meter](core/runtime/src/audio.rs) defaults to the multimedia output, works independently of the audio module and reads levels without recording samples or changing Windows audio devices.
 
-Close SteelSeries GG, select **Image and game → GameSense** and enable shared RGB before launching a [GameSense-compatible game](https://github.com/SteelSeries/gamesense-sdk/blob/master/doc/api/sending-game-events.md). SteelNGine runs a local HTTP receiver, advertises it through `coreProps.json` and restores the previous file on shutdown if it still owns the entry. If GG is still running, the panel shows that the receiver is unavailable.
+On Windows, choose **Image and game → Game** and enable shared RGB. Leave **All games → Automatic → Game lighting** selected. One profile accepts games using the supported GameSense, Chroma and LIGHTSYNC inputs. The foreground game has priority. Pin a detected executable to limit a layer to that game. Use a level bar, a pulse below a threshold, game lighting, or a flash for a kill, death, assist or any recognized action. Each group can display a different reaction. The NGine server runs locally in the SteelNGine process, even without SteelSeries hardware. A new assignment enables all inputs by default. Choose a specific source to limit them.
 
-The bar follows `HEALTH`, `HP`, `PLAYER_HEALTH`, `PLAYER-HEALTH` or the latest numeric value. The game supplies the range, which defaults to 0–100. The background returns when data expires. Other integrations receive only the [level or status and expiry](core/runtime/src/game.rs).
+- **All games** needs no title list or per-game scripts. A level bar appears if the game only sends a meter. A live picture from any enabled SDK takes priority. The Riot match reader is an additional input for League of Legends when pinned to **Automatic** or **NGine**, or when automatic clips are enabled for that game.
+- **GameSense** remains selected for existing profiles. Close SteelSeries GG before starting a [compatible game](https://github.com/SteelSeries/gamesense-sdk/blob/master/doc/api/sending-game-events.md). The receiver publishes its address in `coreProps.json` and restores the previous file if it still owns the entry. NGine renders colors, zones, keys and bitmaps. The bar prefers health, then the most recent eligible meter. The default range is 0–100.
+- Start **Automatic → Game lighting** before the game. **Razer Chroma** supports local HTTP (54235), HTTPS (54236) and WSS (13339). Some games connect over TLS to `chromasdk.io`, which public DNS points at your own computer. For these turn on **Chroma games without Synapse** below **Game source** and confirm the Windows question. The SDK includes a [native provider](sdk/game-rgb/native/README.md) for clients that can select one. Games that load Razer’s signed library are outside this scope. See [local Chroma without Synapse](sdk/game-rgb/README.md#local-chroma-without-synapse).
+- **LIGHTSYNC (LGS)** works without G HUB. Games with an LGS pipe client connect directly. For games that look up an LED SDK provider in Windows, close the games, set **Game source** to **Automatic** or **LIGHTSYNC (LGS)** and turn on **LIGHTSYNC without G HUB**. Confirm the Windows administrator prompt. Both installed and portable versions include the [32-bit and 64-bit providers](sdk/game-rgb/logitech/README.md). The switch applies to all users. NGine saves the standard G HUB entries for each architecture. Turning the switch off restores them wherever NGine is still registered. An unrecognized provider blocks activation. If G HUB is using the LGS pipe, close G HUB and restart the game.
+- **NGine** identifies the game process and keeps one active picture, with other inputs on standby. The [server](core/runtime/src/game/router.rs) assigns an ID to each recognized occurrence. For example, a single step in a GameSense `PLAYER_KILLS` counter triggers one flash even while two other SDKs update colors. A color alone cannot identify a kill. See [protocols and limitations](sdk/game-rgb/README.md#existing-games).
+- Expand **Game diagnostics** to see the last four action reports, their sources and IDs. The panel counts new events, duplicates, skipped standby reports and errors separately. The latest time, median (p50) and 95th percentile (p95) measure batch processing in NGine. They exclude transport and LED response time.
+
+The effect background returns when data expires. Disable shared RGB to restore local lighting.
 
 </details>
 
@@ -311,6 +319,34 @@ Every controller has the same page as a SteelSeries keyboard: a drawing, the sha
 Motherboard identification and GPU readings also work independently of RGB. With a custom VBIOS, a Gainward card reported as Palit can have a display label. The original reading and hardware commands stay unchanged. See [OpenRGB and optional PawnIO](docs/rgb.md).
 
 </details>
+
+## momentsNgine game clips
+
+On Windows, go to **Tools → Clips → Games → Add game**. Select a running window and save its profile. Recording is preselected for the chosen game. On later launches, [momentsNgine](moments/src/session.rs) buffers the approved window while it is in the foreground. Switching away, locking Windows or pausing from the tray ends the session, finalizes any marked footage and clears the buffer.
+
+- **Ctrl+Shift+F8** keeps 30 seconds before and 10 seconds after the action by default. Change the shortcut and timing in Clips. Nearby actions share one file with multiple markers, up to 90 seconds. Boundaries depend on available keyframes and footage.
+- **Every game** has the same action settings. New profiles preselect kills. You can also select deaths, assists and other keyed `player.*` events. Deselect every action for hotkey-only capture. Existing profiles keep their selections.
+- Automatic clips use the local SDK listeners even with shared RGB off. The [server](integrations/steel/engine/src/gamesense.rs) accepts player counter increments from GameSense, keyed actions from the approved process and verified match data from available adapters. Use the hotkey when a game sends colors alone or has no reliable event source.
+- Enable **In-game notification** in clip settings for a three-second confirmation over the approved game window once the file is saved. If Windows notifications are also on, they provide a fallback when the overlay is unavailable.
+- Enable game sound, a specific microphone and the Discord desktop app independently in the game profile. All three are off by default. **Ctrl+Shift+M** mutes the microphone for clips only. Discord audio can include notifications and shared streams. Voice chat played by the game can remain on the game track.
+- Choose **Library → Play and edit**. Press Space to play or pause, **I** to set the start and **O** to set the end. Adjust or mute individual tracks and click **Save a copy**.
+- **Share the copy.** It contains the selection and a single mix, or video alone if you muted everything. The original MP4 retains its mix and separate AAC tracks for every recorded source. Older clips with a single audio track only support adjusting the full mix.
+- Audio-only edits preserve the encoded H.264 video. Trimming re-encodes the selected frames. An accepted export can finish after you close the Hub.
+- **Clips → Games** shows recording speed, encoder latency, queued frames and buffer usage. Repeated frames from a static image are counted separately from dropped frames. When the recorder detects overload, you can try 720p30 and save the profile to apply it.
+- In **Library**, open a clip in your default player, pin it or confirm deletion. The default limit is 10 GiB. Automatic removal of the oldest unpinned clips is opt-in.
+
+## In-game overlay and monitoring
+
+On Windows, open **Tools → Overlay**, enable it, then use **Games** to add an open window or EXE and save. Automatic activation matches the full executable path. You can also use a shortcut in an unlisted window until you switch away. The overlay works independently of recording, RGB and device screens.
+
+- **Ctrl+Alt+F9** shows or hides the panel. **Ctrl+Alt+F10** toggles performance metrics. Change or disable each key under **Shortcuts**.
+- **Discreet** shows changes for three seconds. **Status bar** reports battery and charging, confirmed profiles, separate hardware and AudioNGine mute states, ChatMix and the clip buffer. **Performance** shows selected metrics and charts. Combine both panels if desired.
+- **Widgets** controls order, battery threshold and device selection. Pick a specific microphone if multiple devices are connected. A dash indicates missing data. Clip confirmations require a completed file in the library.
+- In **Widgets → Load and memory**, choose **Active game**, **Whole PC** or **Game and PC**. Compare CPU, GPU, RAM and VRAM side by side. The PC includes the game. Game readings cover the foreground process alone. Process RAM is its private working set. Both VRAM columns refer to the same adapter. Choose **GB** (one billion bytes) or **%** of capacity. Temperatures describe the hardware.
+- **Game and display FPS** separates application frames (**Render**) from all displayed frames (**Display**), including generated frames. The FG indicator requires positive classification by the [game or driver](https://github.com/GameTechDev/PresentMon/blob/v2.6.1/README-ConsoleApplication.md). **Present** counts unclassified presentations. A single FPS reading cannot determine the number of generated frames. The editor uses labeled example readings.
+- Current FPS covers about one second. Average FPS, mean frame time, P99 and lows use up to 60 seconds of frame intervals. Each low is 1000 divided by the mean duration in milliseconds of the slowest fraction. 1% low and P99 require 100 intervals, 0.1% low requires 1,000. The chart shows the last 60 intervals.
+- A local CSV assigned under **Games** takes priority. Otherwise the bundled PresentMon can capture the active PID, with RTSS as a fallback. If an ETW session fails, check [capture permissions](https://github.com/GameTechDev/PresentMon/blob/v2.6.1/README.md#user-access-denied). NGineHub does not change Windows group membership. You can turn off live capture per layout.
+- Choose **Games → Edit layout** to customize monitor, corner, margin, scale, contrast and opacity per game. Disable customization to inherit the default again. The overlay stays within the game area on the selected display and passes input through. Use windowed or borderless mode. Exclusive fullscreen may hide the overlay.
 
 ## ScreenNGine for LCD and OLED displays
 
@@ -380,12 +416,12 @@ The [public session SDK v1](sdk/hub-api/README.md) has separate permissions for 
 | A ChatMix dial, shortcut or USB controller | [ChatMix API v1](docs/chatmix.md) · [Python client](examples/chatmix.py) | `NGineHub-ChatMix-SDK.zip` |
 | Read devices and batteries, change Shared RGB and trigger rules from a Stream Deck, Home Assistant or a script | [Local API v1](docs/api.md) · [Python client](sdk/hub-api/hub.py) | `NGineHub-API-SDK.zip` |
 | Text, progress bars or drawings on a SteelSeries OLED | [OLED SDK v1](sdk/oled/README.md) · [Python demo](sdk/oled/demo.py) | `NGineHub-OLED-SDK.zip` |
-| A game meter for Shared RGB or custom keyboard and mouse frames for SteelNGine | [Game RGB SDK](sdk/game-rgb/README.md) · [Python demo](sdk/game-rgb/demo.py) | `NGineHub-Game-RGB-SDK.zip` |
+| Game levels, lighting and events for shared RGB or local frames for SteelNGine | [Game RGB SDK](sdk/game-rgb/README.md) · [Python demo](sdk/game-rgb/demo.py) | `NGineHub-Game-RGB-SDK.zip` |
 
 Try the OLED and Game RGB demos offline with Python 3.11+ and no extra packages. Extract each ZIP into its own folder and run `python demo.py` for a terminal preview.
 
 - To use a physical OLED, open **Tools → Screens**, choose the display, enable **Display settings → App content (OLED SDK)** and select **Apply**. Each display needs its own permission after migration. Run `python demo.py --list` to find its ID.
-- For the shared Game RGB demo, close SteelSeries GG, select **RGB Studio → Effects → Image and game → GameSense** and enable shared RGB. Run `python demo.py --send shared`. Choose **Disable shared RGB** to return to local lighting.
+- For the shared Game RGB demo, close SteelSeries GG, select **RGB Studio → Effects → Image and game → Game → GameSense** and enable shared RGB. Run `python demo.py --send shared`. Choose **Disable shared RGB** to return to local lighting.
 
 The Game RGB SDK sends game events over local HTTP. The local API uses HTTP and server-sent events. The ChatMix, OLED and executable integration protocols use JSON Lines.
 

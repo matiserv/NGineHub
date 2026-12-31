@@ -66,6 +66,15 @@ fn same(a: &Report, b: &Report) -> bool {
     identified(a) && a.entry.id == b.entry.id && a.device.instance == b.device.instance
 }
 
+// Gdy marka przejmie kartę obsługiwaną wcześniej tylko przez rgbNgine,
+// nie zostawiamy jej drugiego egzemplarza na liście odłączonych urządzeń.
+fn same_card(a: &Report, b: &Report) -> bool {
+    same(a, b)
+        || (crate::hardware::is_rgbngine(a.entry) || crate::hardware::is_rgbngine(b.entry))
+            && identified(a)
+            && a.device.instance == b.device.instance
+}
+
 impl Directory {
     pub fn refresh(&self, scan: &Inventory) -> Self {
         // The model lists contain data only. Resolve each relevant provider once
@@ -107,7 +116,10 @@ impl Directory {
         let mut ordered = Vec::new();
         let mut offline = 0;
         for old in self.0.iter() {
-            if let Some(i) = items.iter().position(|new| same(&old.report, &new.report)) {
+            if let Some(i) = items
+                .iter()
+                .position(|new| same_card(&old.report, &new.report))
+            {
                 let mut new = items.remove(i);
                 if model(&old.name) == model(&new.name) {
                     new.name.clone_from(&old.name);
@@ -116,6 +128,9 @@ impl Directory {
             } else if identified(&old.report) && offline < 32 {
                 // A fallback light route disappears as soon as the physical owner
                 // becomes known. Keeping it as unplugged would duplicate the device.
+                if crate::hardware::is_rgbngine(old.report.entry) {
+                    continue;
+                }
                 #[cfg(windows)]
                 if old.report.entry.id == crate::windows_devices::ID {
                     continue;
@@ -203,5 +218,38 @@ mod tests {
         assert!(list.0[0].matches(FIXTURE.id, Some("one"), Mouse));
         assert!(list.0[0].rgb());
         assert_eq!(list.refresh(&scan(&[])).0.len(), 1);
+    }
+
+    #[test]
+    fn fallback_does_not_leave_a_second_card_after_reclassification_or_disable() {
+        use crate::devices::tests::{DPI, USB_RGB, mouse, organize};
+        let generic = Directory::default().refresh(&organize(vec![mouse(&USB_RGB, "a")]));
+        let mut dedicated = mouse(&DPI, "a");
+        dedicated.device.kind = Keyboard;
+        let known = generic.refresh(&organize(vec![dedicated]));
+        assert_eq!(known.0.len(), 1);
+        assert!(known.0[0].matches(DPI.id, Some("a"), Keyboard));
+        assert!(generic.refresh(&Inventory::default()).0.is_empty());
+    }
+
+    #[test]
+    fn switching_the_lighting_provider_never_creates_a_second_mouse_card() {
+        use crate::devices::tests::{DPI, USB_RGB, mouse, organize};
+        let rgb = mouse(&USB_RGB, "one");
+        let controls = mouse(&DPI, "one");
+        let mut directory = Directory::default();
+        for (reports, provider, lights) in [
+            (vec![rgb.clone()], USB_RGB.id, true),
+            (vec![rgb.clone(), controls.clone()], DPI.id, true),
+            (vec![controls.clone()], DPI.id, false),
+            (vec![controls, rgb.clone()], DPI.id, true),
+            (vec![rgb], USB_RGB.id, true),
+        ] {
+            directory = directory.refresh(&organize(reports));
+            assert_eq!(directory.0.len(), 1);
+            let item = &directory.0[0];
+            assert!(item.connected && item.matches(provider, Some("one"), Mouse));
+            assert_eq!(item.rgb(), lights);
+        }
     }
 }

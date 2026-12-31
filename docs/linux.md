@@ -100,19 +100,20 @@ Keep the extracted directory in place. The symlink keeps the verified OpenRGB fi
 
 ## Devices and lighting
 
-The [integration registry](../hub/src/registry.rs) includes twelve panels in the Linux build.
+The [integration registry](../hub/src/registry.rs) includes thirteen panels in the Linux build.
 
 | Panel IDs | Hardware families |
 | --- | --- |
 | `aim`, `coolermaster`, `dark`, `endorfy` | Lamzu, Pulsar, Endgame Gear, Glorious, VXE, Zaopin, Cooler Master, Dark Project, Endorfy, SPC Gear |
 | `genesis`, `nubi`, `razer`, `via` | Genesis, Nubi, Razer, QMK, VIA, Vial |
 | `asus`, `gainward`, `gigabyte`, `msi` | ASUS, ROG, TUF Gaming, Gainward, GIGABYTE, AORUS, MSI |
+| `rgbngine` | Additional lighting controllers discovered by OpenRGB when enabled in **Integrations** |
 
 The hub reads USB, PCI and motherboard information from sysfs. It monitors changes to `/dev/hidraw*` and uses hidapi for device protocols. A device can appear in the list even when the current user lacks permission to open its HID interface. Run the app as your normal desktop user. The USB identifier includes the physical port so two devices reporting the same serial number remain distinct. Moving a device to a different port can change its settings association.
 
 ### HID permissions
 
-If you see the device but cannot read or save its settings, check its permissions as your desktop user. The optional [70-nginehub.rules](../packaging/linux/70-nginehub.rules) file targets USB peripherals from the Linux catalogues with a device protocol or an OpenRGB controller. It applies to `hidraw` nodes with specific vendor and product IDs. Some models also require a matching USB product name or serial marker. Gainward uses PCI, and keyboards running custom QMK, VIA or Vial firmware can choose their own IDs.
+If you see the device but cannot read or save its settings, check its permissions as your desktop user. The optional [70-nginehub.rules](../packaging/linux/70-nginehub.rules) file includes USB peripherals from the Linux catalogues and selected OpenRGB devices. It applies to `hidraw` nodes with specific vendor and product IDs. Some models also require a matching USB product name or serial marker. Gainward uses PCI, and keyboards running custom QMK, VIA or Vial firmware can choose their own IDs.
 
 On a desktop using systemd-logind, the `uaccess` tag grants the active local user access to the matching interfaces. Other apps running as that user also gain access. Several brands share USB IDs. Review the list before installing or use the single-model option below. Keep the `70-` prefix so the tag exists when [systemd's 73-seat-late.rules](https://github.com/systemd/systemd/blob/main/rules.d/73-seat-late.rules.in) runs.
 
@@ -136,9 +137,13 @@ Reload the rules and reconnect as above. The build and dependency scripts leave 
 
 ### OpenRGB and effects
 
+Enable [rgbNgine](rgb.md#rgbngine) in **Integrations** to discover additional OpenRGB controllers. Discovery depends on the interfaces your account can access. The bundled rules retain the AOC and ThingM grants. OpenRGB can discover other models without a change to NGineHub. For a missing HID device, check [HID permissions](#hid-permissions), reconnect it to the same USB port and refresh rgbNgine.
+
+OpenRGB 1.1 generates its own rules. See `openrgb/Documentation/UdevRules.md` inside the bundled `OpenRGB-source.tar.gz` for the `--print-udev-rules` option. Use the output as a reference for the interface your device requires. Some upstream rules cover whole vendors or other buses. Prefer a single-device rule and ask your administrator about non-HID interfaces. NGineHub never installs these rules or grants access during discovery.
+
 The release includes [OpenRGB 1.1 build 8e16de2](rgb.md#hub-managed-server) in the `OpenRGB/` directory beside `nginehub`. The hub verifies this copy and starts its own local server with a separate profile. Close any other OpenRGB instance and leave port 6742 free. The server requires libusb 1.0, EGL, GLX and OpenGL, included in the dependency list in [linux-deps.sh](../scripts/linux-deps.sh). FUSE and a system OpenRGB installation are unnecessary. Restricted access to procfs can prevent verification of the private connection.
 
-[RGB Studio](rgb.md#rgb-studio) saves changes to profiles and layouts automatically. Leave shared RGB off to preview changes before sending them to the devices. The Linux editor supports time-based patterns, colors, file-backed images, animated GIFs and custom scripts. Effects requiring system audio, global keystrokes, GameSense events or live screen capture are unavailable. The editor warns when a script or an imported profile needs one of these sources. The local HTTP API and battery rules share the same app process. Desktop notifications use the session’s freedesktop notification service over D-Bus.
+[RGB Studio](rgb.md#rgb-studio) saves changes to profiles and layouts automatically. Leave shared RGB off to preview changes before sending them to the devices. The Linux editor supports time-based patterns, colors, file-backed images, animated GIFs and custom scripts. Effects requiring system audio, global keystrokes, live game inputs or live screen capture are unavailable. The editor warns when a script or an imported profile needs one of these sources. The local HTTP API and battery rules share the same app process. Desktop notifications use the session’s freedesktop notification service over D-Bus.
 
 ## USB recording
 
@@ -242,7 +247,7 @@ Replace `HASH` with the name printed by the first command.
 
 Open **Macros**, choose a keyboard or mouse, edit a profile and use **Export** to save a JSON copy. You can import the file into NGineHub on Windows. Review the text and commands before sharing it. Macro playback and device bindings require Windows.
 
-SteelSeries, HyperX, Logitech, Corsair, Wooting, ROCCAT, network lighting and the external device SDK are excluded from this build. Audio processing, ChatMix, wheel support, global shortcuts and macro playback, automatic installer updates and the Windows background engines remain outside the Linux build.
+The dedicated SteelSeries, HyperX, Logitech, Corsair, Wooting, ROCCAT and network lighting integrations and the external device SDK are excluded from this build. A lighting controller detected by rgbNgine provides no brand-specific settings. Audio processing, ChatMix, wheel support, global shortcuts and macro playback, automatic installer updates and the Windows background engines remain outside the Linux build.
 
 [core/platform](../core/platform/src/lib.rs) selects system services at compile time. It provides paths, the clock, startup, a single-instance mechanism and a capability list for the shared UI. The runtime keeps platform-specific USB enumeration, hotplug monitoring, preview memory and OpenRGB discovery beside their shared APIs. New integrations should use these APIs and keep device protocols independent of the OS.
 

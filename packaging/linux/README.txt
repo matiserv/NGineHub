@@ -22,7 +22,11 @@ rule with the same name before installing this one.
     sudo install -Dm644 70-nginehub.rules /etc/udev/rules.d/70-nginehub.rules
     sudo udevadm control --reload-rules
 
-Reconnect the device.
+Reconnect the device. Enable rgbNgine in Integrations to discover more lighting
+controllers with OpenRGB. Discovery uses existing device permissions. The
+bundled rules cover only selected hidraw devices. For other models, see the
+single-device example in the Linux guide and openrgb/Documentation/UdevRules.md
+in OpenRGB-source.tar.gz. Review any extra permissions before granting access.
 
 To record what a program says to a USB device for a problem report, install the
 optional helper from usb-capture/. Verify the archive and review both files

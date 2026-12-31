@@ -21,18 +21,6 @@ fn starter(master: SyncProfile) -> SyncProfile {
     }
 }
 
-fn first_group(lib: &Library, layout: &Layout, slot: Slot) -> Option<u32> {
-    let profile = lib.active();
-    lib.groups
-        .iter()
-        .find(|g| {
-            profile.groups.contains(&g.id)
-                && profile.effects.contains_key(&g.id)
-                && g.contains(layout, slot)
-        })
-        .map(|g| g.id)
-}
-
 impl Settings {
     pub(in super::super) fn master(&self) -> SyncProfile {
         if self.library.target.is_some() {
@@ -50,14 +38,25 @@ impl Settings {
         }
     }
 
-    pub(in super::super) fn effects_supported(&self) -> bool {
+    pub(in super::super) fn effect_error(&self, profile: &SyncProfile) -> Option<&'static str> {
+        if !supported(profile) {
+            Some(t!("hub.linux.unsupported"))
+        } else if profile.mode == SyncMode::Game && !self.game_available() {
+            Some(t!("hub.sync.game_help"))
+        } else {
+            None
+        }
+    }
+
+    pub(in super::super) fn effects_error(&self) -> Option<&'static str> {
         let active = self.library.edit.active();
-        supported(&self.master())
-            && active
+        self.effect_error(&self.master()).or_else(|| {
+            active
                 .groups
                 .iter()
                 .filter_map(|id| active.effects.get(id))
-                .all(supported)
+                .find_map(|p| self.effect_error(p))
+        })
     }
 
     pub(super) fn edited_effect(&self) -> SyncProfile {
@@ -81,6 +80,7 @@ impl Settings {
     }
 
     fn set_target(&mut self, target: Option<u32>, cx: &mut Context<Self>) {
+        self.map.closeup = None;
         self.library.target = target;
         self.draft = self.edited_effect();
         self.move_start = false;
@@ -91,6 +91,73 @@ impl Settings {
         if self.draft.mode.audio() && self.sources.is_empty() {
             self.read_sources(cx);
         }
+    }
+
+    /// Follow the same projected assignment as the LED renderer. A group
+    /// inheriting its parent's effect must not gain an override on navigation.
+    pub(crate) fn open_device(&mut self, target: &studio::Target, cx: &mut Context<Self>) {
+        self.refresh_profile(true, cx);
+        self.collect_effect();
+        let layout = self.library.edit.project(&self.map.layout);
+        let models = studio::figures::Models::connected(cx);
+        if let Some((slot, _)) = models.isolate(&layout, target)
+            && !self.library.failed
+        {
+            let group = layout.group_for(slot);
+            self.set_target(group, cx);
+            self.library.selected = group;
+            self.map.focus_device(slot, target.clone());
+            self.open_tab(Editor::Effects);
+        } else {
+            self.map.closeup = None;
+            self.open_tab(Editor::Devices);
+            self.notice = Some(t!("lights.map_unavailable"));
+        }
+        cx.notify();
+    }
+
+    pub(in super::super) fn preview_picker(
+        &self,
+        models: &studio::figures::Models,
+        layout: &Layout,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        let targets = models.targets(layout, self.library.target);
+        if targets.is_empty() && self.map.closeup.is_none() {
+            return None;
+        }
+        let mut names = vec![gpui::SharedString::from(t!("lights.map_all"))];
+        let mut ids = vec![None];
+        for (target, name) in targets {
+            ids.push(Some(target));
+            names.push(name.into());
+        }
+        let index = ids.iter().position(|id| *id == self.map.closeup);
+        let current = index.map_or_else(|| t!("lights.map_missing").into(), |i| names[i].clone());
+        Some(select_marked(
+            "studio-preview-device",
+            t!("lights.map_preview"),
+            (current, index),
+            names,
+            self,
+            cx,
+            move |view, i, cx| {
+                let Some(target) = ids.get(i) else { return };
+                if let Some(target) = target {
+                    let current = view.library.edit.project(&view.map.layout);
+                    if let Some((slot, _)) =
+                        studio::figures::Models::connected(cx).isolate(&current, target)
+                        && current.group_for(slot) == view.library.target
+                    {
+                        view.map.focus_device(slot, target.clone());
+                    } else {
+                        view.notice = Some(t!("lights.map_unavailable"));
+                    }
+                } else {
+                    view.map.closeup = None;
+                }
+            },
+        ))
     }
 
     fn edit_target(&mut self, target: Option<u32>, cx: &mut Context<Self>) {
@@ -137,7 +204,7 @@ impl Settings {
         let lib = &self.library.edit;
         let active = lib.active();
         if active.groups.is_empty() {
-            return None;
+            return Some(crate::lighting::target_label(t!("studio.base")));
         }
         let mut ids = vec![None];
         let mut names = vec![t!("studio.base").to_owned()];
@@ -224,7 +291,11 @@ impl Settings {
                 format!(
                     "{} · {}",
                     t!("studio.override"),
-                    gallery::effect_name(p.mode)
+                    if p.mode == SyncMode::Game {
+                        crate::lighting::game::assignment(p)
+                    } else {
+                        gallery::effect_name(p.mode).to_owned()
+                    }
                 )
             } else {
                 t!("studio.base").to_owned()
@@ -250,13 +321,13 @@ impl Settings {
         panel.child(divider())
     }
 
-    pub(super) fn member_effect_note(&self, active: bool, slot: Slot) -> String {
+    pub(super) fn member_effect_note(&self, output: &Layout, active: bool, slot: Slot) -> String {
         if !self.map.layout.get(slot).visible {
             return t!("studio.hidden").to_owned();
         }
         let lib = &self.library.edit;
         if active
-            && let Some(id) = first_group(lib, &self.map.layout, slot)
+            && let Some(id) = output.group_for(slot)
             && let Some(group) = lib.groups.iter().find(|g| g.id == id)
         {
             return t!("studio.owner", group.name.as_str());
@@ -307,7 +378,7 @@ mod tests {
             lib.active_mut().effects.insert(id, effect);
         }
         for winner in [a, b] {
-            assert_eq!(first_group(&lib, &lib.active().layout, slot), Some(winner));
+            assert_eq!(lib.effective_layout().group_for(slot), Some(winner));
             assert_eq!(
                 lib.effective_layout()
                     .effect_for(Part::Keyboard, None)
@@ -319,6 +390,10 @@ mod tests {
             lib.groups.reverse();
         }
         lib.active_mut().effects.remove(&a);
-        assert_eq!(first_group(&lib, &lib.active().layout, slot), Some(b));
+        assert_eq!(lib.effective_layout().group_for(slot), Some(b));
+        lib.active_mut().effects.remove(&b);
+        let output = lib.effective_layout();
+        assert!(output.get(slot).visible);
+        assert_eq!(output.group_for(slot), None);
     }
 }

@@ -78,6 +78,7 @@ enum Request {
     /// Uruchamia markę bez zmiany strony.
     Start(&'static str),
     Layout,
+    RgbTarget(crate::studio::Target),
     Show(&'static str, Option<&'static str>),
     Quit,
 }
@@ -181,6 +182,9 @@ impl Navigation {
     }
     pub fn shared_rgb(&self) {
         self.show(RGB);
+    }
+    pub(crate) fn rgb_target(&self, target: crate::studio::Target) {
+        let _ = self.0.try_send(Request::RgbTarget(target));
     }
     pub(crate) fn integrations(&self) {
         self.show(MORE);
@@ -304,6 +308,14 @@ impl Host {
     }
 
     fn view(&self, id: &str, tab: Option<&str>, cx: &mut App) -> AnyView {
+        #[cfg(windows)]
+        if self.home.is_some() && id == crate::moments::PAGE {
+            return crate::moments::mount(cx);
+        }
+        #[cfg(windows)]
+        if self.home.is_some() && id == crate::osd::PAGE {
+            return crate::osd::mount(cx);
+        }
         if id == HUB
             && let Some(kind) = tab.and_then(DeviceKind::from_id)
         {
@@ -327,7 +339,12 @@ impl Host {
             crate::game_profiles::mount(self.integrations, self.nav.clone(), cx)
         } else if id == MORE {
             let (entries, nav) = (self.integrations, self.nav.clone());
-            cx.new(|_| MoreIntegrations { entries, nav }).into()
+            cx.new(|_| MoreIntegrations {
+                entries,
+                nav,
+                save_error: false,
+            })
+            .into()
         } else if id == crate::screens::PAGE {
             crate::screens::mount(self.nav.clone(), cx)
         } else if id == sound::PAGE {
@@ -439,6 +456,11 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
             cx.set_global(Refresh);
             if home.is_some() {
                 cx.set_global(HubMode);
+                #[cfg(windows)]
+                if !isolated && !quiet {
+                    crate::moments::start(cx);
+                    crate::osd::start(cx);
+                }
             }
             if sound::owner(integrations).is_some() {
                 cx.set_global(sound::Present);
@@ -513,6 +535,7 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
                     let mut instance = None;
                     let mut choose = false;
                     let mut restrict = None;
+                    let mut rgb = None;
                     let section;
                     let target = match request {
                         Request::Scanned => {
@@ -674,6 +697,11 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
                             }
                             continue;
                         }
+                        Request::RgbTarget(target) => {
+                            section = None;
+                            rgb = Some(target);
+                            RGB
+                        }
                         Request::Layout => {
                             if let Some(window) = window {
                                 let _ = window.update(cx, |shell, window, cx| {
@@ -706,6 +734,7 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
                     page.section = section;
                     page.choosing = choose;
                     page.provider = restrict;
+                    page.rgb = rgb;
                     if let Some(handle) = window
                         && handle
                             .update(cx, |shell, window, cx| {
@@ -790,6 +819,10 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
                             window = Some(handle);
                             #[cfg(windows)]
                             cx.update(|cx| {
+                                if home.is_some() && !isolated && quiet {
+                                    crate::moments::start(cx);
+                                    crate::osd::start(cx);
+                                }
                                 // A module-only logon needs a tray until its first window.
                                 // From here on respect the user's close-to-tray choice.
                                 if cx
@@ -882,12 +915,9 @@ fn by_presence(
     entries: &'static [Integration],
     cx: &App,
 ) -> (Vec<&'static Integration>, Vec<&'static Integration>) {
-    let reports = cx
-        .try_global::<Inventory>()
-        .map_or(&[][..], |inventory| &inventory.reports);
+    let inventory = cx.try_global::<Inventory>();
     entries.iter().partition(|entry| {
-        entry.id != crate::extensions::ID
-            && reports.iter().any(|report| report.entry.id == entry.id)
+        entry.id != crate::extensions::ID && inventory.is_some_and(|scan| scan.has_brand(entry.id))
     })
 }
 
@@ -902,6 +932,7 @@ pub(crate) fn title(entry: &Integration) -> &'static str {
 struct MoreIntegrations {
     entries: &'static [Integration],
     nav: Navigation,
+    save_error: bool,
 }
 
 impl Render for MoreIntegrations {
@@ -911,6 +942,9 @@ impl Render for MoreIntegrations {
             sound::owner(self.entries).filter(|a| !self.entries.iter().any(|e| e.id == a.id));
         let (present, other) = by_presence(self.entries, cx);
         for entry in audio.into_iter().chain(present).chain(other) {
+            use ngine_core::openrgb::{Family, usb};
+            let optional = entry.id == usb::ID;
+            let enabled = !optional || usb::enabled();
             let page = if entry.sound.is_some() {
                 sound::PAGE
             } else {
@@ -920,7 +954,7 @@ impl Render for MoreIntegrations {
                 entry.id,
                 Icon::Right,
                 t!("hub.devices.open"),
-                true,
+                enabled,
                 cx,
                 move |view: &mut Self, _| view.nav.show(page),
             );
@@ -942,15 +976,63 @@ impl Render for MoreIntegrations {
                     format!("reload-{}", entry.id),
                     Icon::Refresh,
                     t!("hub.integration.reload", title(entry)),
-                    sync::can_restart(entry, cx),
+                    enabled && sync::can_restart(entry, cx),
                     cx,
                     move |_: &mut Self, cx| sync::restart(entry, cx),
                 )
             });
             let actions = row().flex_none().gap_2().children(reload).child(open);
-            content = content.child(
-                panel_box().child(row().justify_between().gap_4().child(name).child(actions)),
-            );
+            let mut card =
+                panel_box().child(row().justify_between().gap_4().child(name).child(actions));
+            if optional {
+                card = card.child(divider()).child(switch(
+                    "usb-lighting",
+                    t!("rgbngine.enable"),
+                    "",
+                    enabled,
+                    cx,
+                    move |view: &mut Self, cx| {
+                        view.save_error = !crate::status::edit(cx, |p| p.rgbngine = !enabled);
+                        if view.save_error {
+                            return;
+                        }
+                        usb::set_enabled(!enabled);
+                        if enabled {
+                            cx.global::<sync::Services>()
+                                .sessions
+                                .forget(Family::RgbNgine);
+                        } else {
+                            crate::login::wake(entry.id, cx);
+                        }
+                        Inventory::refresh(cx);
+                        crate::device_panel::reload(cx);
+                    },
+                ));
+                if self.save_error {
+                    card = card.child(warning(t!("hub.save_error")));
+                }
+                // A brand may own the device card and let the USB adapter
+                // drive its LEDs. Always navigate to that same physical unit.
+                if enabled && let Some(scan) = cx.try_global::<Inventory>() {
+                    let merged = scan
+                        .reports
+                        .iter()
+                        .filter(|r| scan.companion(&r.device).is_some())
+                        .cloned()
+                        .collect::<Vec<_>>();
+                    for (n, report) in merged.into_iter().enumerate() {
+                        card = card.child(button_with(
+                            format!("usb-card-{n}"),
+                            Icon::Right,
+                            report.device.name.clone(),
+                            true,
+                            cx,
+                            move |view, _| view.nav.manage(&report),
+                        ));
+                    }
+                }
+            }
+            content = content.child(card);
         }
         crate::spatial::scroll("more", div().id("more").size_full().child(content))
     }
@@ -1213,6 +1295,11 @@ impl Shell {
             };
         } else if page.section != previous.section {
             cx.set_global(RestoreSection(page.section));
+        }
+        if let Some(target) = &page.rgb
+            && let Ok(editor) = self.view.clone().downcast::<preferences::Settings>()
+        {
+            editor.update(cx, |studio, cx| studio.open_device(target, cx));
         }
         cx.notify();
     }
@@ -1504,7 +1591,18 @@ impl Shell {
                 t!("screenui.title"),
                 Icon::Screen,
                 cx,
-            ))
+            ));
+        #[cfg(windows)]
+        {
+            menu = menu.child(link(
+                crate::moments::PAGE,
+                t!("moments.title"),
+                Icon::Film,
+                cx,
+            ));
+            menu = menu.child(link(crate::osd::PAGE, t!("osd.title"), Icon::Graph, cx));
+        }
+        menu = menu
             .child(link(
                 crate::game_profiles::PAGE,
                 t!("game_profiles.title"),

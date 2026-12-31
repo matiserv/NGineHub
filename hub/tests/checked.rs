@@ -40,6 +40,12 @@ fn brands() -> Vec<Brand> {
         brand("Cooler Master", coolermaster::catalogue()),
         brand("MSI", msi::catalogue()),
         brand("AimNGine (multi-brand mice)", aim::catalogue()),
+        Brand {
+            note: "Enable [rgbNgine](docs/rgb.md#rgbngine) to discover additional lighting \
+                controllers through OpenRGB. Dedicated integrations take priority. Dynamically \
+                detected devices are excluded from the model totals and USB appendix.",
+            ..brand("rgbNgine (OpenRGB)", (rgbngine::INTEGRATION.catalogue)())
+        },
         brand("Network lighting", network::catalogue()),
         Brand {
             note: "Also covers ASUS graphics cards, USB Aura motherboards, coolers, stands and \
@@ -246,6 +252,10 @@ fn plural(kind: DeviceKind) -> &'static str {
         DeviceKind::Wheel => "Wheels",
         DeviceKind::Speakers => "Speakers",
         DeviceKind::Strip => "Light strips and accessories",
+        DeviceKind::Ram => "Memory modules",
+        DeviceKind::Fan => "Fans",
+        DeviceKind::Monitor => "Monitors",
+        DeviceKind::Case => "PC cases",
     }
 }
 

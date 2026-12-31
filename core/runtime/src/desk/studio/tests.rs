@@ -370,6 +370,69 @@ fn a_save_waits_for_another_program_that_is_just_finishing_its_own() {
 }
 
 #[test]
+fn dedicated_pc_group_stays_separate_from_sdk_instances_and_unknown_parts() {
+    for part in [Motherboard, Gpu, Ram] {
+        let mut lib = Library::default();
+        lib.active_mut().layout.set_visible(part, true);
+        let group = lib.add_group("PC").unwrap();
+        assert!(lib.toggle_member(group, part.into()));
+        assert!(lib.toggle_group(group));
+        lib.active_mut().effects.insert(group, solid(0.5));
+        let layout = &mut lib.active_mut().layout;
+        layout.assign_exact(part, "sdk-a", "Part");
+        layout.assign_exact(part, "sdk-b", "Part");
+        let slot = layout
+            .slots(part)
+            .find(|&s| layout.instance_id(s) == Some("sdk-a"))
+            .unwrap();
+        assert_ne!(
+            layout.instance_placement(part, Some("sdk-a")),
+            layout.instance_placement(part, Some("sdk-b"))
+        );
+        let active = lib.effective_layout();
+        assert!(active.includes(part, None));
+        assert_eq!(active.effect_for(part, None), Some(&solid(0.5)));
+        assert!(!active.includes(part, Some("sdk-a")));
+        assert!(!active.includes(part, Some("unknown")));
+
+        assert!(lib.toggle_member(group, part.into()));
+        assert!(lib.toggle_member(group, slot));
+        let active = lib.effective_layout();
+        assert!(!active.includes(part, None));
+        assert!(active.includes(part, Some("sdk-a")));
+        assert_eq!(active.effect_for(part, Some("sdk-a")), Some(&solid(0.5)));
+        assert!(!active.includes(part, Some("sdk-b")));
+    }
+}
+
+#[test]
+fn exact_devices_cannot_inherit_a_group_by_name_or_by_device_type() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let mut lib = Library::default();
+    lib.active_mut().layout.assign_exact(Mouse, "a", "Twin");
+    let first = lib.active().layout.slots(Mouse).next().unwrap();
+    let id = lib.add_group("Selected").unwrap();
+    assert!(lib.toggle_member(id, first));
+    assert!(lib.toggle_member(id, Keyboard.into()));
+    assert!(lib.toggle_group(id));
+    lib.active_mut().effects.insert(id, solid(0.5));
+    lib.write(dir, true, None, None).unwrap();
+
+    Library::follow_in(dir, |layout| {
+        layout.assign_exact(Mouse, "b", "Twin");
+        layout.assign_exact(Keyboard, "new", "Keyboard");
+    })
+    .unwrap();
+    let layout = Library::load_in(dir).unwrap().effective_layout();
+    assert!(layout.includes(Mouse, Some("a")));
+    assert_eq!(layout.effect_for(Mouse, Some("a")), Some(&solid(0.5)));
+    assert!(!layout.includes(Mouse, Some("b")));
+    assert!(!layout.includes(Keyboard, Some("new")));
+    assert_eq!(layout.effect_for(Mouse, Some("b")), None);
+}
+
+#[test]
 fn usb_scan_follows_an_existing_mouse_but_does_not_opt_newcomers_into_the_group() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();

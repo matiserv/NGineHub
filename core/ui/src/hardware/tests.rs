@@ -60,6 +60,7 @@ fn silent(_: &Identified) -> Option<Arc<dyn Connection>> {
 
 fn sources<'a>(reports: &'a [&'a DetectedDevice], devices: &'a [Identified]) -> Sources<'a> {
     Sources {
+        family: BOARDS.family,
         own: Vec::new(),
         reports,
         readings: &[],
@@ -226,6 +227,69 @@ fn a_known_mouse_can_be_set_before_openrgb_answers() {
     let list = assemble(sources(&reports, &[]), silent);
     assert!(list.iter().all(|device| device.lights.is_none()));
     assert!(list.iter().all(|d| d.note == t!("hub.rgb.no_controller")));
+}
+
+#[test]
+fn generic_controller_waits_for_real_geometry_and_exposes_supported_effects() {
+    let mouse = report(DeviceKind::Mouse, "USB mouse", Some("usb"));
+    let reports = [&mouse];
+    let mut waiting = sources(&reports, &[]);
+    waiting.family = Family::RgbNgine;
+    waiting.link = Link::Connecting;
+    let list = assemble(waiting, |_| unreachable!());
+    assert!(list[0].lights.is_none() && list[0].connection.is_none());
+    assert_eq!(list[0].note, t!("hub.rgb.connecting"));
+
+    let generic = Hardware {
+        family: Family::RgbNgine,
+        ..BOARDS
+    };
+    assert!(generic.identify_for_test(found("M", 6, "", 2)).is_none());
+    assert!(
+        generic
+            .identify_for_test(found("Board", 0, "I2C: 1", 2))
+            .is_none()
+    );
+
+    let target = generic.identify_for_test(found("M", 6, "usb", 2)).unwrap();
+    assert!(target.paintable && target.has_effects && !target.variable_zones());
+}
+
+#[test]
+fn attaching_and_losing_lighting_keeps_dpi_connection_and_profile_key() {
+    let connection: Arc<dyn Connection> = Arc::new(Silent);
+    let mut device = Device {
+        kind: DeviceKind::Mouse,
+        name: "Twin".into(),
+        instance: "usb-a".into(),
+        note: "DPI".into(),
+        lights: None,
+        connection: Some(connection.clone()),
+    };
+    let generic = Hardware {
+        family: Family::RgbNgine,
+        ..BOARDS
+    };
+    let mut target = generic
+        .identify_for_test(found("M", 6, "usb-a", 3))
+        .unwrap();
+    let key = target.key();
+    let note = attach_controller(&mut device, "rgbNgine", Some(target.clone()), Link::Ready);
+    assert_eq!(device.lights.as_ref().unwrap().shape, target.shape);
+    assert!(note.contains("rgbNgine"));
+    attach_controller(&mut device, "rgbNgine", None, Link::Retrying);
+    assert!(device.lights.is_none());
+    target.paintable = false;
+    let note = attach_controller(&mut device, "rgbNgine", Some(target), Link::Ready);
+    assert!(device.lights.is_none());
+    assert!(note.contains(t!("lights.onboard_only")));
+    assert_eq!(device.note, "DPI");
+    assert!(Arc::ptr_eq(
+        &connection,
+        device.connection.as_ref().unwrap()
+    ));
+    assert_eq!(device.name, "Twin");
+    assert_eq!(lights::key(device.kind.art(), &device.instance), key);
 }
 
 #[test]

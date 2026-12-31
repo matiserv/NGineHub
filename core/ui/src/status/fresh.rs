@@ -79,6 +79,27 @@ fn port(id: &str) -> &str {
 }
 
 impl History {
+    #[cfg(windows)]
+    pub(super) fn power(&self) -> Vec<crate::osd::Power> {
+        self.entries
+            .iter()
+            .filter_map(|(id, r)| {
+                let (_, battery, at) = r.last?;
+                Some(crate::osd::Power {
+                    key: key(r.device.entry, Some(id)),
+                    name: r.device.name.clone(),
+                    headset: r.device.kind == DeviceKind::Headset,
+                    value: battery,
+                    expires: if r.fresh && r.present {
+                        at + MAX_AGE
+                    } else {
+                        at
+                    },
+                })
+            })
+            .collect()
+    }
+
     pub(super) fn present(&self) -> impl Iterator<Item = super::Seen> + '_ {
         self.entries
             .iter()

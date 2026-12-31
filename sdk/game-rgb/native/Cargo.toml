@@ -1,0 +1,17 @@
+[package]
+name = "ngine-chroma"
+version.workspace = true
+edition.workspace = true
+license = "MIT"
+publish = false
+description = "Optional native Chroma-compatible RGB provider for NGineHub"
+
+[lib]
+name = "ngine_chroma"
+crate-type = ["cdylib"]
+
+[dependencies]
+serde_json.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = ["Win32_System_Memory"] }

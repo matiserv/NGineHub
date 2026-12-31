@@ -48,6 +48,10 @@ pub struct NovaState {
     /// Zapasowa bateria w stacji, 0–8.
     pub spare: u8,
     pub mic_muted: bool,
+    /// Only the 0xb0 report contains the actual microphone flag. A wired
+    /// station can be present before its first reply.
+    #[serde(default)]
+    pub mic_reported: bool,
     /// 0 brak, 1 przepuszczanie otoczenia, 2 redukcja hałasu.
     pub anc: u8,
     pub high_gain: bool,
@@ -427,6 +431,7 @@ impl NovaState {
                 self.spare = r[7];
                 self.battery_at = Some(std::time::SystemTime::now());
                 self.mic_muted = r[9] == 1;
+                self.mic_reported = r[9] <= 1;
                 self.anc = r[10];
                 self.mute_led = r[11];
                 self.off_minutes = minutes(r[12]);
@@ -444,6 +449,7 @@ impl NovaState {
             (EVENT, 0xb5) if !is_wired(self.model) => {
                 self.connected = r[4] == 8;
                 self.battery_at = None;
+                self.mic_reported = false;
                 parsed.requery = true;
             }
             (EVENT, 0x27) => self.high_gain = r[2] == 2,
@@ -568,7 +574,10 @@ mod tests {
         nova.apply(&bytes("07 b7 00 04 00"));
         assert_eq!(nova.battery_level(), Some(0));
         assert_eq!(nova.spare_level(), Some(50));
+        nova.apply(&bytes("06 b0 00 00 00 00 01 04 00 01 00 00 00 00 08 00"));
+        assert!(nova.mic_reported && nova.mic_muted);
         nova.apply(&bytes("07 b5 00 00 08"));
+        assert!(!nova.mic_reported);
         assert_eq!(nova.battery_level(), None);
         nova.apply(&bytes("07 b7 ff ff 00"));
         assert_eq!(nova.battery_level(), None);

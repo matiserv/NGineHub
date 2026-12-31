@@ -190,6 +190,15 @@ second
         self.assertGreater(len(models), 500)
         self.assertEqual([model for model in sorted(models) if not SOURCE.find(model)], [])
 
+    def test_explicit_hidraw_grants_do_not_imply_a_dedicated_driver(self):
+        found = report.diagnose(report.Report(SMALL.replace("1234:5678", "3938:1162")), SOURCE)
+        text = "\n".join(report.show_diagnosis(found))
+        self.assertIn("Linux hidraw permission", text)
+        self.assertIn("OpenRGB", text)
+        self.assertNotIn("Integration: hub/tests", text)
+        self.assertNotIn("did not recognise it", text)
+        self.assertFalse(SOURCE.find("27B8:1162"))
+
     def test_a_shared_product_number_does_not_match_another_vendor(self):
         self.assertTrue(SOURCE.find("331A:500E"))
         self.assertEqual(SOURCE.find("046D:500E"), [])

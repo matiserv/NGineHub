@@ -15,6 +15,8 @@ pub mod chatmix;
 pub mod config;
 pub mod desk;
 pub mod device;
+#[cfg(windows)]
+pub mod dpapi;
 pub mod driving;
 pub mod effects;
 pub mod equalizer;
@@ -36,10 +38,21 @@ pub mod lights;
 pub mod live;
 pub mod mailbox;
 pub mod moment;
+#[cfg(windows)]
+pub mod moments;
 pub mod noise;
 pub mod oled;
 pub mod oled_sdk;
 pub mod openrgb;
+#[cfg(windows)]
+pub mod osd;
+pub mod osd_metrics;
+#[cfg(windows)]
+pub mod osd_sources;
+#[cfg(windows)]
+pub mod osd_usage;
+#[cfg(windows)]
+pub mod presentmon;
 pub mod pacing;
 pub mod privacy;
 #[cfg(windows)]

@@ -12,6 +12,9 @@ pub(super) struct Page {
     /// Discovery may resolve an initially empty route, never an explicit chooser.
     pub choosing: bool,
     pub provider: Option<&'static str>,
+    /// Device-based Studio links use stable identities. Slot indices belong
+    /// to a single profile and must never be restored from navigation history.
+    pub rgb: Option<crate::studio::Target>,
     /// Parametr przekazany przy uruchomieniu programu samodzielnego.
     pub launch_tab: Option<String>,
     /// Wewnętrzna zakładka panelu. Etykieta sprzed tłumaczenia, nie indeks.
@@ -26,6 +29,7 @@ impl Page {
             instance,
             choosing: false,
             provider: None,
+            rgb: None,
             launch_tab: None,
             section: None,
         }
@@ -37,6 +41,7 @@ impl Page {
             && self.instance == other.instance
             && self.choosing == other.choosing
             && self.provider == other.provider
+            && self.rgb == other.rgb
     }
 
     /// Tylko pusty wybór kategorii czeka na pierwsze urządzenie. Odpięcie
@@ -189,6 +194,30 @@ mod tests {
         history.step(Back);
         assert_eq!(history.current().section, Some("Program"));
         assert_eq!(history.current().instance.as_deref(), Some("one"));
+    }
+
+    #[test]
+    fn studio_links_keep_the_same_device_and_do_not_select_a_sidebar_device() {
+        let link = |provider, instance: &str| {
+            let mut page = Page::new(super::super::RGB, None, None);
+            page.rgb = Some(crate::studio::Target {
+                provider,
+                part: DeviceKind::Mouse.art(),
+                instance: instance.into(),
+            });
+            page
+        };
+        let card = mouse("one");
+        let mut history = History::new(card.clone());
+        let focus = link("test", "one");
+        assert!(!focus.same_panel(&link("test", "two")));
+        assert!(!focus.same_panel(&link("different", "one")));
+        history.visit(focus.clone());
+        history.step(Back);
+        assert_eq!(history.current(), &card);
+        history.step(Forward);
+        assert_eq!(history.current(), &focus);
+        assert!(history.current().device.is_none());
     }
 
     #[test]

@@ -274,6 +274,26 @@ pub fn connected(keyboard_name: &str) -> Vec<Device> {
         lights: lights.map(Lights::from),
         note: String::new(),
     };
+    #[cfg(windows)]
+    if std::env::args().any(|arg| arg == "--steel-mice")
+        && std::env::args().nth(1).as_deref() == Some("--device")
+        && std::env::args().any(|arg| arg == "--mouse")
+    {
+        use steelngine_core::mice;
+        // Rival 5, Aerox 3 i Rival 310 z geometrią sterownika i ustawieniami w pamięci.
+        return [mice::RIVAL_5, 0x1836, 0x1720]
+            .into_iter()
+            .map(|pid| {
+                let profile = mice::find(pid).expect("known preview mouse");
+                device(
+                    DeviceKind::Mouse,
+                    mice::name(pid).unwrap(),
+                    mouse(),
+                    Some(Shape::zones(profile.spots())),
+                )
+            })
+            .collect();
+    }
     let mouse_zones = Shape::zones([
         Spot::new(0.5, 0.25).named(LightZone::Wheel),
         Spot::new(0.5, 0.72).named(LightZone::Logo),
@@ -365,7 +385,7 @@ pub fn mount(integration: &'static Integration, category: Option<&str>, cx: &mut
 }
 
 /// Trzy poziomy, żeby na pasku było widać każdy kolor.
-#[cfg(windows)]
+#[cfg(all(windows, debug_assertions))]
 pub fn batteries() -> Vec<ngine_ui::Reading> {
     use ngine_core::device::Battery;
     use ngine_ui::Reading;

@@ -8,6 +8,16 @@
 
 ![Two mice placed on opposite sides of a keyboard in the 2D layout](images/layout-en.png)
 
+### Use an effect on one device
+
+Open the device's **Lighting** page. Search for an effect or open **Favorites**. The gallery, animated tiles, stars and effect controls work the same way as in Studio. The heading identifies what you are editing. Gallery colours are fixed for comparison. The device drawing shows your own settings and any keys or zones you have painted.
+
+While shared RGB controls a device, **Live** shows the last colours sent to it. **No data** means no frame is available yet. Editing the local effect switches the drawing to **Local preview**. You can switch back to **Live** without losing the edit. The local effect takes over when shared control ends, subject to game and SDK overrides.
+
+To reuse a Studio setup, save it under **Saved looks** in Studio. Choose the saved look on a device or in a group's editor to copy its effect and parameters. This keeps the desk power setting, group membership and hand-painted keys intact. The picker appears when compatible looks are available.
+
+The gallery reflects the target's capabilities. For example, devices that write every change to onboard memory only offer static effects. Local keyboard history and spectrum effects require their own inputs. Image, screen capture and the shared [Game effect](../sdk/game-rgb/README.md) use Studio. Game sources and views can be set independently for each group. The device panel shows the effective assignment. A device that can stream colours can also keep a copy of a selected script. Groups and game profiles use built-in effects.
+
 ### Give a group its own effect
 
 In **Profiles & groups**, create a group, add its devices and select it for the active profile. With no groups selected, the profile covers the whole visible layout. A dimmed device is outside the profile's selection.
@@ -19,6 +29,18 @@ Choose **Custom effect** for the selected group or choose it under **Editing** i
 ### Check a missing light
 
 Start with the model's [device panel](device-panels.md) and the [driver that controls its lighting](rgb-ownership.md). Studio may show one color sample on a shared illustration when it lacks a detailed LED map. The locations in an illustration do not determine the hardware channel order. If the device is present but dark, check the selected groups and the switches under **Settings → RGB zones and outputs**. For the [Genesis Thor 230 TKL](review-genesis.md#live-colors), the keyboard must already be in Static mode.
+
+## rgbNgine
+
+Enable **Integrations → rgbNgine** to discover additional lighting controllers on Windows or Linux. This switch is off by default. The hub remembers it independently of the startup list. Close any other OpenRGB instance first. The bundled copy runs its own scan, which can change the current lighting on some devices.
+
+Choose **Manage** to see what OpenRGB found. [rgbNgine](../integrations/rgb/src/lib.rs) uses the current SDK controller list. New models need no entry in a separate NGineHub catalogue. Coverage depends on the bundled version, the platform, device permissions and the capabilities reported by each controller. The [static support table](../checked.md#rgbngine-openrgb) excludes these dynamic results.
+
+If a dedicated integration already controls the lights, keep using that device's page. If it only provides settings such as DPI or button assignments, rgbNgine can add lighting to the same card when the physical device matches. [Driver selection](rgb-ownership.md) prevents duplicate outputs. Two units of one model can have different owners.
+
+For controllers that accept live colors, open **Lighting** on the device or use **RGB Studio** for the 2D layout, effects, groups and game profiles. The controller supplies its zones and LEDs. A controller without streaming can offer built-in effects that run without a permanent save. Detection alone does not guarantee live effects or a physically accurate LED map.
+
+If a device is missing, check its dedicated integration, [Linux permissions](linux.md#openrgb-and-effects) and competing lighting applications. Refresh rgbNgine in **Integrations** after reconnecting a device or resolving a conflict. Turning the switch off stops this session and preserves the saved layout and other device settings. Some hardware retains its last color.
 
 ## When lighting starts
 
@@ -36,14 +58,16 @@ If the server does not start or stops responding, the hub tries again after 5, 3
 ## Hub-managed server
 
 1. The [release lock](../core/runtime/src/openrgb/release.json) pins both official [OpenRGB archives](https://openrgb.org/releases.html) and their SHA-256 digests. [Windows](../core/runtime/src/openrgb/package.rs) verifies a cached copy or extracts the bundled `OpenRGB.zip` to `%LOCALAPPDATA%\NGineHub\OpenRGB-1.1-x64`. [Linux](../core/runtime/src/openrgb/linux_package.rs) checks the extracted AppImage tree under `OpenRGB/` next to the executable. Both check files and libraries before starting a session.
-2. [The supervisor](../core/ui/src/openrgb/supervisor.rs) runs a private server for each detected family on a random loopback port. Before sending the first packet, the client checks the owner of the accepted connection with the Windows TCP table or Linux procfs. The SDK itself does not authenticate other local clients.
+2. [The supervisor](../core/ui/src/openrgb/supervisor.rs) runs a private server for each detected family and a separate one for rgbNgine when enabled. Each uses a random loopback port. Before sending the first packet, the client checks the owner of the accepted connection with the Windows TCP table or Linux procfs. The SDK itself does not authenticate other local clients.
 3. [The launcher](../core/runtime/src/openrgb/managed.rs) isolates the temporary profile. It closes the server on disconnect and uses a Windows job object or a Linux parent death signal for cleanup.
 4. [OpenRGB opens the port before scanning](https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/release_1.1/ResourceManager.cpp#L1239-1254). The client waits for a stable controller list. It allows eight seconds for an empty list and up to 25 seconds for a full startup. In SDK version 5, the scan completion event is unavailable, so very slow hardware may require refreshing.
 5. [SDK client](../core/runtime/src/openrgb.rs) checks the identity of the selected device and the color handling mode of individual LEDs. The first sent frame is compared with the server buffer. For animations, it maintains one connection and checks the controller before every frame. Changing the list interrupts the stream. If another program selects its own effect on the controller, the hub keeps it until the device appearance or Shared RGB changes. Buffer confirmation does not guarantee physical LED reaction.
 
 ## Detection scope
 
-[The list of names](../core/runtime/src/openrgb/detectors.txt) was prepared based on [OpenRGB 1.1](https://codeberg.org/OpenRGB/OpenRGB/src/tag/release_1.1/Controllers) detector registrations. The literal sequence `\x20` means a trailing space in one of the keys. The hub-launched server has enabled detectors for one family: RGB Fusion and GIGABYTE cards, Palit and Gainward cards, Razer, ASUS, MSI, or Cooler Master. This also includes older Palit GTX 10xx cards and AORUS peripherals. The SuperIO detector works only on two [supported boards](review-gigabyte.md#additional-models). MSI board detectors require an MSI board, and some of them also require a [known model](review-msi.md#motherboard-safety).
+[The list of names](../core/runtime/src/openrgb/detectors.txt) follows the [OpenRGB 1.1](https://codeberg.org/OpenRGB/OpenRGB/src/tag/release_1.1/Controllers) detector registrations. The literal sequence `\x20` means a trailing space in one of the keys. The six dedicated families cover RGB Fusion and GIGABYTE cards, Palit and Gainward cards, Razer, ASUS, MSI and Cooler Master. This includes older Palit GTX 10xx cards and AORUS peripherals. In those dedicated sessions, the SuperIO detector works only on two [supported boards](review-gigabyte.md#additional-models). MSI board detectors require an MSI board, and some of them also require a [known model](review-msi.md#motherboard-safety).
+
+The optional rgbNgine session starts with OpenRGB's default detection and disables detectors in use by active dedicated families. It can discover devices beyond USB. The hub checks ownership again when combining SDK controllers with the device list. It never imports controllers from an external server.
 
 The name filter limits scanning. It does not isolate hardware from the bus enumeration and OpenRGB initialization procedures. [Detection](https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/release_1.1/DetectionManager.cpp) may activate detectors missing from the configuration. [GIGABYTE USB driver](https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/release_1.1/Controllers/GigabyteRGBFusion2USBController/GigabyteRGBFusion2USBController.cpp#L79-94) may reset the controller state upon detection. If the LEDs belong to another application, first end the control in that application.
 
@@ -69,9 +93,11 @@ Open **Settings → RGB zones and outputs** and find the device. Each connector 
 
 For [one-way ARGB chains](https://openrgb.org/resize.html), enter the actual number of LEDs on each output. Add the lengths of strips connected end to end. A splitter that duplicates a signal sends the same sequence down each branch. Leave an unused output at zero where the controller permits it. The displayed limit only describes the controller's addressable range.
 
-Choose **Apply lengths** to update the private server. The hub checks the controller and each returned zone after resizing and saves the lengths locally. The device preview follows changes to the port layout.
+On supported dedicated drivers, choose **Apply lengths** to update the private server. The hub checks the controller and each returned zone after resizing and saves the lengths locally. The device preview follows changes to the port layout. rgbNgine uses the lengths reported by the controller and leaves them unchanged.
 
 ## Built-in effects
+
+rgbNgine offers built-in effects that can run without writing settings to the device's permanent memory. The manual save procedure below applies to dedicated integrations.
 
 GigaNGine, GainNGine, MystNGine, and CoolNGine also show effects running within the controller itself. The client uses [SDK version 5](https://codeberg.org/OpenRGB/OpenRGB/src/tag/release_1.1/Documentation/OpenRGBSDK.md). Brightness and mode saving have existed since version 3. Version 6 changes device numbering, so the hub does not negotiate it.
 
@@ -103,7 +129,7 @@ The [packaging script](../scripts/openrgb.py) stages the official files, license
 ### Changing the bundled release
 
 1. Evaluate the new upstream tag in a test branch. Verify the commit, the two archives, matching sources and the extracted files independently. Update the [lock](../core/runtime/src/openrgb/release.json), Windows tree size and directory, detector names and version-specific UI messages together.
-2. Review the detector allowlist, SDK packet formats, connection ownership, Gen2 command 1130 and zone mappings. Record the approved version and commit in [the qualification test](../core/runtime/src/openrgb/release.rs).
+2. Review dedicated detector lists, rgbNgine discovery and duplicate handling, SDK packet formats, connection ownership, Gen2 command 1130 and zone mappings. Record the approved version and commit in [the qualification test](../core/runtime/src/openrgb/release.rs).
 3. Run the protocol tests and package both platforms. Packaging checks the real private server with detection disabled. Test the supported boards, unplug and recovery, effects and a conflicting OpenRGB process on physical systems before distributing a new version.
 
 ## Image

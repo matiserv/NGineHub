@@ -174,6 +174,8 @@ pub struct Preferences {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub login_integrations: Option<std::collections::BTreeSet<String>>,
     pub bluetooth_battery: bool,
+    /// Opt-in to the catalogued USB detectors in the private OpenRGB package.
+    pub rgbngine: bool,
     pub title_bar: bool,
     pub tray: TrayStyle,
     pub rules: Vec<Rule>,
@@ -185,6 +187,7 @@ impl Default for Preferences {
             background: false,
             login_integrations: None,
             bluetooth_battery: false,
+            rgbngine: false,
             title_bar: true,
             tray: TrayStyle::Off,
             rules: Vec::new(),
@@ -514,6 +517,13 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("NGineHub").join("alerts.json");
         let mut saved = Preferences::read(&path).unwrap();
+        assert!(!saved.rgbngine);
+        assert!(
+            !serde_json::from_str::<Preferences>(r#"{"background":true}"#)
+                .unwrap()
+                .rgbngine
+        );
+        saved.rgbngine = true;
         assert_eq!(saved.rules.len(), 1);
         assert!(!saved.background && saved.tray == TrayStyle::Off);
         presets().into_iter().for_each(|rule| saved.add(rule));

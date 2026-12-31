@@ -7,7 +7,6 @@ use ngine_core::adapters::HardwareSnapshot;
 use ngine_core::device::{Error, Topic};
 use ngine_core::t;
 use ngine_ui::device_panel::TaskGroup;
-use ngine_ui::lighting::Samples;
 use ngine_ui::panel::{
     self, App, AppContext, Content, Context, Entity, KeyDownEvent, PanelView, Status,
 };
@@ -26,7 +25,6 @@ use ngine_ui::link::{Link, Message};
 use ngine_ui::widgets::{Controls, Icon};
 
 /// Ruch na kafelkach efektów.
-const FRAME: Duration = Duration::from_millis(40);
 /// Tak często zakładka sprawdza, czy ktoś na nią patrzy.
 const CHECK: Duration = Duration::from_millis(500);
 const HIDDEN: Duration = Duration::from_millis(1500);
@@ -136,7 +134,6 @@ pub struct Panel {
     /// Kiedy ostatnio okno narysowało tę zakładkę.
     seen: Instant,
     visible: bool,
-    pub samples: Samples,
     /// Szerokość okna w pikselach logicznych.
     pub width: f32,
     pub target: Target,
@@ -458,7 +455,6 @@ impl Panel {
             started: now,
             seen: now,
             visible: false,
-            samples: Samples::default(),
             width: 1240.0,
             target: Target::Game,
             band: 0,
@@ -472,13 +468,11 @@ impl Panel {
 
     fn animate(cx: &mut Context<Self>) {
         cx.spawn(async move |panel, cx| {
-            let mut pause = CHECK;
             loop {
-                cx.background_executor().timer(pause).await;
-                let Ok(moving) = panel.update(cx, |panel, cx| panel.tick(cx)) else {
+                cx.background_executor().timer(CHECK).await;
+                if panel.update(cx, |panel, cx| panel.tick(cx)).is_err() {
                     return;
-                };
-                pause = if moving { FRAME } else { CHECK };
+                }
             }
         })
         .detach();
@@ -487,21 +481,15 @@ impl Panel {
     /// Strona urządzenia nie mówi, że pokazała inną zakładkę. Prosimy więc
     /// o klatkę, a jej brak oznacza, że nikt tu nie patrzy i silnik może
     /// zamknąć podsłuch mikrofonu, widmo i podgląd ekranu.
-    fn tick(&mut self, cx: &mut Context<Self>) -> bool {
+    fn tick(&mut self, cx: &mut Context<Self>) {
         if self.visible && self.seen.elapsed() > HIDDEN {
             self.visible = false;
             self.capture = None;
             self.watch();
         }
-        let mut profiles = self.config.profiles.iter();
-        let moving = self.visible
-            && self.tab == Tab::Games
-            && profiles.any(|profile| profile.lighting.is_some());
-        if moving {
-            self.samples.step();
+        if self.visible {
+            cx.notify();
         }
-        cx.notify();
-        moving
     }
 
     fn show(&mut self) {

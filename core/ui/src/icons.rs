@@ -30,6 +30,8 @@ macro_rules! icons {
 }
 
 icons! {
+    Film: "<rect x='3' y='4' width='18' height='16' rx='2'/><path d='M3 9h18M8 4l3 5M14 4l3 5M10 12l5 2.5L10 17z'/>",
+    Pause: "<path d='M9 5v14M15 5v14' stroke-width='3.2'/>",
     Info: "<circle cx='12' cy='12' r='9'/><path d='M11 11h1v5h1M12 7.5h.01'/>",
     Warning: "<path d='M10.3 4a2 2 0 0 1 3.4 0l8 14a2 2 0 0 1-1.7 3H4a2 2 0 0 1-1.7-3zM12 9v5M12 17v.1'/>",
     External: "<path d='M10 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5M14 3h7v7M21 3 10 14'/>",

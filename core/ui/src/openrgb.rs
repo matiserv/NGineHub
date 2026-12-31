@@ -86,6 +86,8 @@ pub(crate) enum Link {
     Ready,
     /// Inny proces może już sterować tym sprzętem.
     Unreachable,
+    NoMatch,
+    Access,
     Retrying,
     /// Próby się skończyły. Następną uruchamia użytkownik.
     Failed,
@@ -165,6 +167,9 @@ impl Sessions {
                     }
                     Event::Link => cx.set_global(Changed),
                     Event::Devices(family) => {
+                        if family == Family::RgbNgine || openrgb::usb::enabled() {
+                            crate::Inventory::refresh(cx);
+                        }
                         cx.set_global(Changed);
                         crate::device_panel::refresh_family(family, true, cx);
                     }
@@ -209,8 +214,16 @@ impl Sessions {
         self.0.lock().link(family)
     }
 
+    pub(crate) fn generic_devices(&self) -> Arc<[Identified]> {
+        self.0.lock().generic_devices()
+    }
+
     pub fn roster(&self, family: Family) -> Option<Roster> {
         self.0.lock().roster(family)
+    }
+
+    pub(crate) fn accepts(&self, family: Family, revision: u64, instance: Option<&str>) -> bool {
+        self.0.lock().accepts(family, revision, instance)
     }
 
     /// Kończy własne serwery razem z programem. Zawieszony proces zamknie

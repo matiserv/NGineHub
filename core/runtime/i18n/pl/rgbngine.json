@@ -1,0 +1,8 @@
+{
+  "rgbngine.summary": "Steruj oświetleniem urządzeń wykrytych przez OpenRGB. Dedykowane integracje mają pierwszeństwo.",
+  "rgbngine.enable": "Włącz rgbNgine",
+  "rgbngine.access": "Brak dostępu do urządzenia. Sprawdź uprawnienia i ponów wykrywanie.",
+  "rgbngine.missing": "OpenRGB nie znalazł dodatkowych urządzeń. Sprawdź połączenie i uprawnienia.",
+  "rgbngine.disabled": "Aby używać tych urządzeń, włącz rgbNgine w Integracjach.",
+  "rgbngine.mismatch": "Nie udało się potwierdzić kontrolera i jego stref. Sterowanie jest wstrzymane."
+}

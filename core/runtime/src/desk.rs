@@ -5,8 +5,11 @@ use crate::layout::Layout;
 use crate::moment::Spark;
 
 mod ambient;
+pub mod catalogue;
 mod favorites;
 mod input;
+pub(crate) mod local;
+pub use local::LocalEffect;
 pub mod media;
 #[cfg(windows)]
 mod mouse;
@@ -21,7 +24,7 @@ pub use ambient::Ambient;
 pub use favorites::Favorites;
 pub use input::{DeskInput, test_mouse};
 pub use patterns::{Backdrop, Impact};
-pub use sync::{ProfileCache, SyncClock, SyncFrame, SyncMode, SyncProfile, test_wave};
+pub use sync::{ProfileCache, Sampler, SyncClock, SyncFrame, SyncMode, SyncProfile, test_wave};
 
 /// Liczba szerokości klawisza na sekundę, wspólna dla silników i podglądu.
 pub const WAVE_SPEED: f32 = 28.0;

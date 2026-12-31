@@ -28,7 +28,7 @@ mod comparison;
 use crate::{
     lighting::{self, Target as EffectTarget},
     spatial::Spatial,
-    stage::{self, Cap, Hotspot, Part, Place, Placed, Press, Scene, Side},
+    stage::{self, Cap, Hotspot, Part, Place, Press, Scene, Side},
     widgets::*,
 };
 
@@ -206,8 +206,16 @@ impl Panel {
         // Bez pierwszego odczytu nie wiemy jeszcze, czy domyślną zakładką
         // będzie podświetlenie, ustawienia myszy czy np. korektor.
         let waiting = self.busy() && self.stored().is_none() && !self.light.has_editor();
-        let current = if waiting { None } else { self.current_tab() };
         let tabs = self.tabs();
+        let current = if waiting {
+            None
+        } else {
+            self.selected_tab(&tabs)
+        };
+        self.rgb_gallery = current == Some(Tab::Topic(Topic::Lighting)) && self.light.has_editor();
+        if self.light.pending() || self.light.is_shared {
+            self.light.preview_edits(self.rgb_gallery);
+        }
         let bar = (tabs.len() > 1).then_some(current).flatten().map(|tab| {
             use super::TaskGroup;
             let grouped = [
@@ -404,6 +412,7 @@ impl Panel {
         let about: Vec<_> = [
             Some(self.device.kind.label().to_owned()),
             (!self.device.note.is_empty()).then(|| self.device.note.clone()),
+            self.rgb_note.clone(),
             self.device.lights.as_ref().map(|lights| {
                 if lights.single_colour {
                     return t!("scope.fixed").into();
@@ -697,7 +706,7 @@ impl Panel {
         let silent = self.device.connection.is_none()
             && self.device.lights.is_none()
             && self.digital.is_none();
-        if silent && self.device.note.is_empty() {
+        if silent && self.device.note.is_empty() && self.rgb_note.is_none() {
             return Some(
                 panel_box()
                     .child(hint(t!("device.unsupported")))
@@ -717,31 +726,31 @@ impl Panel {
     fn topic(&self, topic: Topic, cx: &mut Context<Self>) -> gpui::Div {
         let empty = Settings::new(Storage::Device, Origin::Device);
         let draft = self.edited().unwrap_or(&empty);
-        let topics = draft.topics();
+        let inputs = |topic| {
+            draft
+                .visible_controls()
+                .filter(move |(s, _)| s.topic() == topic)
+        };
         // Warstwa z Fn ma własny temat, ale tę samą zakładkę.
-        let has_plain = topics.iter().any(|(other, _)| *other == Topic::Keys);
-        let has_fn = topics.iter().any(|(other, _)| *other == Topic::FnKeys);
+        let has_plain = topic == Topic::Keys && inputs(Topic::Keys).next().is_some();
+        let has_fn = topic == Topic::Keys && inputs(Topic::FnKeys).next().is_some();
         let wanted = if topic == Topic::Keys && has_fn && (self.fn_layer || !has_plain) {
             Topic::FnKeys
         } else {
             topic
         };
-        let response = (topic == Topic::Sensitivity
-            && self.range.tab_topic(self.device.kind, Topic::Response) == topic)
-            .then(|| topics.iter().find(|(t, _)| *t == Topic::Response))
-            .flatten()
-            .map(|(_, inputs)| {
-                card(Topic::Response.title()).children(
-                    inputs
-                        .iter()
-                        .map(|(setting, input)| self.control(*setting, input, cx)),
-                )
-            });
-        let mut controls: Controls = topics
-            .into_iter()
-            .find(|(other, _)| *other == wanted)
-            .map(|(_, controls)| controls)
-            .unwrap_or_default();
+        let response =
+            (topic == Topic::Sensitivity
+                && self.range.tab_topic(self.device.kind, Topic::Response) == topic)
+                .then(|| {
+                    let mut response = inputs(Topic::Response).peekable();
+                    response.peek()?;
+                    Some(card(Topic::Response.title()).children(
+                        response.map(|(setting, input)| self.control(setting, input, cx)),
+                    ))
+                })
+                .flatten();
+        let mut controls: Controls = inputs(wanted).collect();
         if topic == Topic::Macros {
             return self.macros(controls, cx);
         }
@@ -1160,6 +1169,7 @@ impl Panel {
             .enumerate()
             .find_map(|(n, color)| self.light.visible(n).then_some(*color));
         Scene {
+            visibility: self.rgb_visible.clone(),
             element: self.light.element,
             artwork: self.artwork,
             lights_only: self.light.outputs.fusion || self.light.has_hidden_outputs(),
@@ -1198,12 +1208,8 @@ impl Panel {
         )
     }
 
-    fn board_keys(&self) -> Vec<Placed> {
-        stage::board_layout(self.light.lights.as_ref().map(|lights| &lights.shape))
-    }
-
     pub(super) fn keyboard(&self) -> stage::Keyboard {
-        let keys = self.board_keys();
+        let keys = self.light.board_keys.clone();
         let own = self
             .edited()
             .and_then(|draft| draft.colour(Setting::Colour(1)));
@@ -1234,6 +1240,8 @@ impl Panel {
                     300.,
                 );
                 return column()
+                    .relative()
+                    .child(self.rgb_visible.marker())
                     .items_center()
                     .gap_3()
                     .child(preview)
@@ -1303,7 +1311,12 @@ impl Panel {
         width: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let drawn: Vec<u8> = self.board_keys().iter().map(|key| key.key.hid).collect();
+        let drawn: Vec<u8> = self
+            .light
+            .board_keys
+            .iter()
+            .map(|key| key.key.hid)
+            .collect();
         let hidden: Vec<_> = controls
             .iter()
             .filter_map(|(setting, _)| match setting {
@@ -1351,6 +1364,12 @@ impl Panel {
     fn light_stage(&self, stage: gpui::Div, width: f32, cx: &mut Context<Self>) -> gpui::Div {
         let (name, note, colour) = match self.light.source {
             Source::Live => (t!("lights.live"), t!("lights.live_hint"), GOOD),
+            Source::Unavailable => (t!("lights.no_frame"), t!("lights.waiting_frame"), TEXT_DIM),
+            Source::Simulated if self.light.is_shared => (
+                t!("lights.local_preview"),
+                t!("lights.local_hint"),
+                TEXT_DIM,
+            ),
             Source::Simulated => (
                 t!("lights.simulated"),
                 t!("lights.simulated_hint"),
@@ -1369,7 +1388,8 @@ impl Panel {
             )
             .child(div().flex_none().text_color(rgb(colour)).child(name))
             .child(hint(note).min_w_0().truncate());
-        let obstacle = (self.light.source == Source::Simulated)
+        let obstacle = (self.light.source == Source::Unavailable
+            || self.light.source == Source::Simulated && !self.light.is_shared)
             .then(|| cx.try_global::<crate::sync::Services>())
             .flatten()
             .and_then(|all| all.device_status(self.light.element, &self.device.instance))
@@ -1378,7 +1398,7 @@ impl Panel {
         // Bez mapy HID zachowujemy rzeczywiste strefy, również przy więcej
         // niż dwunastu diodach. Nie przypisujemy im umownych klawiszy.
         let keyboard = self.light.element == Element::Keyboard;
-        let has_keys = keyboard && !self.board_keys().is_empty();
+        let has_keys = keyboard && !self.light.board_keys.is_empty();
         let groups = if keyboard && !has_keys {
             lights
                 .map(|l| l.shape.spots())
@@ -1389,24 +1409,85 @@ impl Panel {
         let paintable =
             self.light.look.is_ours() && lights.is_some_and(|lights| !lights.single_colour);
         let shared = self.light.is_shared.then(|| {
-            banner(t!("lights.shared")).child(button(
-                self.id("shared"),
-                t!("studio.title"),
-                true,
-                cx,
-                |_, cx| {
-                    if let Some(nav) = cx.try_global::<crate::Navigation>() {
-                        nav.shared_rgb();
-                    }
-                },
-            ))
+            let note = match self.light.game {
+                Some(ref profile) => format!(
+                    "{}\n{}",
+                    lighting::game::assignment(profile),
+                    t!("lights.shared")
+                ),
+                None => t!("lights.shared").to_owned(),
+            };
+            let detail = self.light.map_preview.is_some();
+            let controls = row()
+                .gap_2()
+                .flex_wrap()
+                .when(
+                    self.integration.is_some() && !self.aliases.editing(),
+                    |bar| {
+                        bar.child(button_with(
+                            self.id("map-preview"),
+                            Icon::Frame,
+                            if detail {
+                                t!("lights.map_hide")
+                            } else {
+                                t!("lights.map_show")
+                            },
+                            true,
+                            cx,
+                            |panel, cx| {
+                                panel.light.end_stroke();
+                                if panel.light.map_preview.take().is_none() {
+                                    panel.light.map_preview = panel.integration.map(|entry| {
+                                        crate::studio::Target::for_card(entry, &panel.device, cx)
+                                    });
+                                }
+                            },
+                        ))
+                    },
+                )
+                .child(button(
+                    self.id("shared"),
+                    t!("studio.title"),
+                    true,
+                    cx,
+                    |panel, cx| {
+                        if let Some(nav) = cx.try_global::<crate::Navigation>() {
+                            if let Some(entry) = panel.integration {
+                                nav.rgb_target(crate::studio::Target::for_card(
+                                    entry,
+                                    &panel.device,
+                                    cx,
+                                ));
+                            } else {
+                                nav.shared_rgb();
+                            }
+                        }
+                    },
+                ));
+            banner(note).flex_wrap().child(controls)
         });
         let editing = self.aliases.editing();
         let tools = paintable && !editing;
+        let status = status.when(self.light.is_shared && self.light.look.is_ours(), |bar| {
+            bar.child(choices(
+                &self.id("rgb-preview"),
+                self.light.local_preview,
+                &[
+                    (false, t!("lights.live")),
+                    (true, t!("lights.local_preview")),
+                ],
+                cx,
+                |panel, local, _| panel.light.local_preview = local,
+            ))
+        });
         let stage = stage
             .child(status)
             .children(obstacle.map(warning))
-            .children(shared)
+            .children(shared);
+        if !editing && let Some(target) = &self.light.map_preview {
+            return stage.child(self.map_preview(target, width, cx));
+        }
+        let stage = stage
             .children(
                 (!editing
                     && !self.light.look.is_ours()
@@ -1527,6 +1608,40 @@ impl Panel {
             .children(tools.then(|| self.led_detail(cx)).flatten())
     }
 
+    fn map_preview(
+        &self,
+        target: &crate::studio::Target,
+        width: f32,
+        cx: &Context<Self>,
+    ) -> gpui::Div {
+        use crate::studio::figures;
+        let layout = self.light.shared_layout();
+        let Some((slot, model)) = figures::Models::connected(cx).isolate(layout, target) else {
+            return warning(t!("lights.map_unavailable"));
+        };
+        // The card already has the published LED frame or the local draft.
+        // Reuse it instead of starting another game, screen or audio reader.
+        let mut keys = [[stage::UNLIT; 23]; 6];
+        for placed in &self.light.board_keys {
+            let key = placed.key;
+            if let Some(color) = self.light.on_key(key)
+                && let Some(cell) = keys
+                    .get_mut(key.row as usize)
+                    .and_then(|row| row.get_mut(key.x as usize))
+            {
+                *cell = color;
+            }
+        }
+        let dots = self.light.spots(self.artwork);
+        let colors = figures::Light::Published {
+            dots: &dots,
+            keys: &keys,
+        };
+        figures::detail(&model, layout, slot, colors, width)
+            .relative()
+            .child(self.rgb_visible.marker())
+    }
+
     /// Diody klawiatury, które nie leżą pod żadnym klawiszem.
     fn zone_buttons(
         &self,
@@ -1555,7 +1670,12 @@ impl Panel {
                 )
             })
             .collect();
-        let line = row().flex_wrap().gap_2().children(zones);
+        let line = row()
+            .relative()
+            .child(self.rgb_visible.marker())
+            .flex_wrap()
+            .gap_2()
+            .children(zones);
         labeled(
             if groups.is_some() {
                 t!("lights.outputs")
@@ -1596,7 +1716,7 @@ impl Panel {
                     cx,
                     move |panel, _| {
                         panel.light.begin_stroke();
-                        for placed in panel.board_keys() {
+                        for placed in panel.light.board_keys.clone() {
                             if belongs(placed.key) {
                                 panel.light.paint_key(placed.key);
                             }
@@ -1671,53 +1791,27 @@ impl Panel {
         };
         let look = &self.light.look.lighting;
         let id = self.id("effect");
-        let gallery = lighting::gallery(
+        let editor = lighting::editor(
             &id,
             target,
             look,
-            &self.light.samples,
-            cx,
-            |panel: &mut Self, effect, _| {
-                panel.light.change(|look| look.lighting.effect = effect);
-            },
-        );
-        let options = lighting::options(
-            &id,
-            target,
-            look,
+            Some(self.width),
             self,
             cx,
-            std::rc::Rc::new(
-                |panel: &mut Self, _: &mut Context<Self>, change: lighting::Change<'_>| {
-                    panel.light.change(|look| change(&mut look.lighting));
-                },
-            ),
+            |panel, _, change| panel.light.change(|look| change(&mut look.lighting)),
         );
-        let failed = self.light.save_failed;
-        let beside = self.width >= 860.;
-        let options = (!options.is_empty())
-            .then(|| card(t!("lights.options")).children(options))
-            .map(|card| {
-                if beside {
-                    card.flex_none().w(px(INSPECTOR))
-                } else {
-                    card
-                }
-            });
-        let gallery = card(t!("lights.effect"))
-            .child(gallery)
+        let name = self
+            .stored()
+            .and_then(|stored| stored.own_name)
+            .unwrap_or(&self.device.name);
+        column()
+            .gap_3()
+            .child(lighting::target_label(name))
+            .child(editor)
             .child(hint(t!("lights.saved")))
-            .children(failed.then(|| warning(t!("lights.not_saved"))));
-        if beside {
-            div()
-                .flex()
-                .items_start()
-                .gap_4()
-                .child(gallery.flex_1().min_w_0())
-                .children(options)
-        } else {
-            column().gap_4().child(gallery).children(options)
-        }
+            .when(self.light.save_failed, |v| {
+                v.child(warning(t!("lights.not_saved")))
+            })
     }
 
     /// Ustawienia wskazanego miejsca, a pod nimi te, które dotyczą całości.

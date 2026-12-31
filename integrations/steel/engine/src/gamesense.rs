@@ -1,6 +1,7 @@
 //! Serwer zgodny z GameSense: gry wysyłają zdarzenia, a my rysujemy je na
 //! klawiaturze, myszy i ekranach.
 
+pub(crate) mod league;
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -9,6 +10,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, ensure};
+use ngine_core::game::{self, Frame, Input, Payload, Report, Router, Source};
 use ngine_core::screen::playback::{Line, Overlay};
 use serde_json::{Value, json};
 use steelngine_core::config::Rgb;
@@ -16,6 +18,10 @@ use steelngine_core::effects::ZONES;
 use steelngine_core::keys::KEYS;
 use steelngine_core::oled::Area;
 use tiny_http::{Method, Request, Response, Server};
+
+mod lighting;
+mod signals;
+use signals::{Counter, Meter, Signals};
 
 const BODY_LIMIT: u64 = 1 << 20;
 const TIMEOUT: Duration = Duration::from_secs(15);
@@ -28,6 +34,8 @@ pub struct GameSense {
     /// klawiszy, ekranów ani myszy, zwłaszcza tych usuniętych z mapy.
     pub shared_only: bool,
     games: HashMap<String, Game>,
+    pub router: Router,
+    pub moments: ngine_core::moments::feed::Source,
 }
 
 struct Game {
@@ -36,16 +44,23 @@ struct Game {
     /// Ostatni znak życia.
     seen: Option<Instant>,
     events: HashMap<String, Event>,
+    signals: Signals,
+    sequence: u64,
+    animated: bool,
 }
 
 #[derive(Default)]
 struct Event {
+    meter: Meter,
     handlers: Vec<Value>,
+    context_colors: bool,
     value_optional: bool,
     value: Option<f32>,
     range: Option<(f32, f32)>,
-    received: Option<Instant>,
+    /// Ordering within a batch matters when two handlers address the same LED.
+    sequence: u64,
     frame: Value,
+    picture: Option<Frame>,
     /// Kiedy przyszła ta wartość: od tego liczy się miganie i klatki ekranu.
     since: Option<Instant>,
 }
@@ -57,6 +72,9 @@ impl Default for Game {
             timeout: TIMEOUT,
             seen: None,
             events: HashMap::new(),
+            signals: Signals::default(),
+            sequence: 0,
+            animated: false,
         }
     }
 }
@@ -68,27 +86,164 @@ pub struct GameLights {
 }
 
 impl GameSense {
-    /// Obsługuje jedno żądanie gry. `true`, gdy trzeba odświeżyć urządzenia.
+    /// Only newly committed IDs can reach the recording feed. Duplicate and
+    /// standby acknowledgements can refer to an older event from another SDK.
+    fn forward_clips(&mut self, name: &str, before: u64, ids: &[u64], evidence: &[Option<u64>]) {
+        if self.moments.sdk_session(name).is_none() {
+            return;
+        }
+        let feed = &mut self.moments.feed;
+        feed.begin(name, self.router.session(), ngine_core::moments::tick_ms());
+        for event in self.router.events_after(before) {
+            if let Some(i) = ids.iter().position(|&id| id == event.event_id)
+                && let Some(age) = evidence.get(i).copied().flatten()
+            {
+                feed.append(event.event_id, &event.topic, age);
+            }
+        }
+    }
+
+    #[cfg(test)]
     fn handle(&mut self, path: &str, body: &Value, now: Instant) -> Result<bool> {
+        self.handle_from(path, body, now, false)
+    }
+
+    /// Obsługuje jedno żądanie gry. `true`, gdy trzeba odświeżyć urządzenia.
+    fn handle_from(&mut self, path: &str, body: &Value, now: Instant, bound: bool) -> Result<bool> {
         if path == "/supports_multiple_game_events" {
             return Ok(false);
         }
-        let name = text(body, "game").context("brak pola game")?;
+        let declared = text(body, "game").context("brak pola game")?;
+        ensure!(game::valid_name(declared), "invalid game");
+        // Use the same key as the router, including when Windows cannot
+        // resolve the caller and the SDK supplies the fallback name.
+        let key = game::game_key(declared);
+        let name = key.as_str();
         let known = self.games.contains_key(name);
-        ensure!(known || self.games.len() < MAX_GAMES, "za dużo gier");
+        // Each new process incarnation gets a separate slot. Reclaim a stale
+        // process when the registry fills, retaining live bindings and metadata.
+        if !known && self.games.len() >= MAX_GAMES {
+            let expired = self
+                .games
+                .iter()
+                .filter(|(_, g)| !g.is_active(now))
+                .min_by_key(|(_, g)| g.seen)
+                .map(|(key, _)| key.clone())
+                .context("za dużo gier")?;
+            self.games.remove(&expired);
+        }
         match path {
-            "/game_event" => {
-                let game = self.games.entry(name.into()).or_default();
-                game.event(body, now)?;
-            }
-            "/multiple_game_events" => {
-                let game = self.games.entry(name.into()).or_default();
-                for event in body["events"].as_array().context("brak pola events")? {
-                    game.event(event, now)?;
+            "/game_event" | "/multiple_game_events" => {
+                let batch = if path == "/game_event" {
+                    std::slice::from_ref(body)
+                } else {
+                    body["events"]
+                        .as_array()
+                        .context("brak pola events")?
+                        .as_slice()
+                };
+                ensure!((1..=256).contains(&batch.len()), "invalid batch size");
+                let mut updates = Vec::with_capacity(batch.len());
+                let mut actions = Vec::new();
+                let clip_session = bound.then(|| self.moments.sdk_session(name)).flatten();
+                let mut eligible = Vec::new();
+                let mut observed = false;
+                let mut added = std::collections::HashSet::new();
+                let old = self.games.get(name);
+                let mut signals = old
+                    .filter(|g| g.is_active(now))
+                    .map(|g| g.signals)
+                    .unwrap_or_default();
+                for item in batch {
+                    let mut picture = None;
+                    let topic = text(item, "event")
+                        .filter(|v| game::valid_name(v))
+                        .context("brak pola event")?;
+                    if !old.is_some_and(|g| g.events.contains_key(topic)) {
+                        added.insert(topic);
+                    }
+                    let mut data = game_object(&item["data"])?;
+                    let display_only = old
+                        .and_then(|game| game.events.get(topic))
+                        .is_some_and(|event| event.context_colors);
+                    let mut counter = Counter::None;
+                    let pulse = if display_only {
+                        None
+                    } else {
+                        signals.observe(topic, &data, clip_session, &mut counter)
+                    };
+                    observed |= counter != Counter::None;
+                    if let Some(action) = data["frame"].get("ngine") {
+                        let report =
+                            serde_json::from_value::<Report>(action.clone())?.normalized()?;
+                        let keyed = !matches!(report, Report::Pulse { .. });
+                        observed |= keyed;
+                        eligible.push(keyed.then_some(0));
+                        actions.push(report);
+                    } else if let Some(pulse) = pulse {
+                        eligible.push((counter == Counter::Advanced).then_some(0));
+                        actions.push(pulse);
+                    }
+                    if let Some(pixels) = data["frame"]["bitmap"].as_array()
+                        && pixels.len() == 132
+                    {
+                        let colors = pixels
+                            .iter()
+                            .map(|v| serde_json::from_value::<Rgb>(v.clone()))
+                            .collect::<Result<Vec<_>, _>>()?;
+                        picture = Some(Frame::new(22, 6, colors)?);
+                        data["frame"]["bitmap"].take();
+                    }
+                    updates.push((topic, data, picture));
                 }
+                ensure!(
+                    old.map_or(0, |g| g.events.len()) + added.len() <= 256,
+                    "za dużo zdarzeń"
+                );
+                let timeout = old.map_or(TIMEOUT, |g| g.timeout);
+                let input = |payload| Input {
+                    game: name.into(),
+                    source: Source::GameSense,
+                    stream: 0,
+                    payload,
+                };
+                self.router.ingest(
+                    input(Payload::Update {
+                        level: None,
+                        frame: None,
+                    }),
+                    now,
+                    timeout,
+                )?;
+                if (!actions.is_empty() || observed)
+                    && self.router.accepts_action(name, Source::GameSense, now)
+                {
+                    let before = self.router.latest_event_id();
+                    let ids = self.router.reports(name, Source::GameSense, actions, now)?;
+                    if observed && clip_session.is_some() {
+                        self.forward_clips(name, before, &ids, &eligible);
+                    }
+                }
+                let game = self.games.entry(name.into()).or_default();
+                for (topic, data, picture) in updates {
+                    game.event(topic, data, picture, now);
+                }
+                game.signals = signals;
+                game.publish(&mut self.router, name, now)?;
             }
             "/game_heartbeat" => {
-                self.games.entry(name.into()).or_default().touch(now);
+                let game = self.games.entry(name.into()).or_default();
+                game.touch(now);
+                self.router.ingest(
+                    Input {
+                        game: name.into(),
+                        source: Source::GameSense,
+                        stream: 0,
+                        payload: Payload::Heartbeat,
+                    },
+                    now,
+                    game.timeout,
+                )?;
             }
             "/game_metadata" => {
                 let game = self.games.entry(name.into()).or_default();
@@ -98,48 +253,89 @@ impl GameSense {
                 }
             }
             "/register_game_event" | "/bind_game_event" => {
-                let event = text(body, "event").context("brak pola event")?;
+                let topic = text(body, "event")
+                    .filter(|v| game::valid_name(v))
+                    .context("brak pola event")?;
+                let handlers = body["handlers"]
+                    .as_array()
+                    .map(|list| list.iter().map(game_object).collect::<Result<Vec<_>>>())
+                    .transpose()?;
                 let game = self.games.entry(name.into()).or_default();
                 ensure!(
-                    game.events.contains_key(event) || game.events.len() < 256,
+                    game.events.contains_key(topic) || game.events.len() < 256,
                     "za dużo zdarzeń"
                 );
-                let event = game.events.entry(event.into()).or_default();
+                let event = game.events.entry(topic.into()).or_default();
+                // Some clients first register their metadata, then send just
+                // the handler list. Keep the previously advertised range/icon.
+                if event.meter == Meter::Generic || body.get("icon_id").is_some() {
+                    event.meter.register(topic, body["icon_id"].as_u64());
+                }
                 if let Some(max) = number(&body["max_value"]) {
                     let min = number(&body["min_value"]).unwrap_or(0.);
                     event.range =
                         (max.is_finite() && min.is_finite() && max > min).then_some((min, max));
                 }
-                event.value_optional = body["value_optional"].as_bool().unwrap_or(false);
-                if let Some(handlers) = body["handlers"].as_array() {
-                    event.handlers = handlers.clone();
+                if let Some(optional) = body["value_optional"].as_bool() {
+                    event.value_optional = optional;
+                }
+                if let Some(handlers) = handlers {
+                    event.context_colors = handlers.iter().any(|handler| {
+                        matches!(
+                            text(handler, "mode"),
+                            Some("bitmap" | "partial-bitmap" | "context-color")
+                        )
+                    });
+                    event.handlers = handlers;
+                }
+                if event.since.is_some() {
+                    game.publish(&mut self.router, name, now)?;
                 }
             }
             "/remove_game_event" => {
                 let event = text(body, "event").context("brak pola event")?;
                 if let Some(game) = self.games.get_mut(name) {
                     game.events.remove(event);
+                    game.signals.forget(event);
+                    game.publish(&mut self.router, name, now)?;
                 }
             }
-            "/remove_game" => {
-                self.games.remove(name);
-            }
-            "/stop_game" => {
-                if let Some(game) = self.games.get_mut(name) {
+            "/remove_game" | "/stop_game" => {
+                self.router.ingest(
+                    Input {
+                        game: name.into(),
+                        source: Source::GameSense,
+                        stream: 0,
+                        payload: Payload::Stop,
+                    },
+                    now,
+                    TIMEOUT,
+                )?;
+                if path == "/remove_game" {
+                    self.games.remove(name);
+                } else if let Some(game) = self.games.get_mut(name) {
                     game.seen = None;
                     for event in game.events.values_mut() {
-                        event.received = None;
                         event.since = None;
                     }
                 }
             }
             _ => return Err(anyhow!("nieznany adres {path}")),
         }
+        if declared != name
+            && let Some(game) = self.games.get_mut(name)
+        {
+            game.title.get_or_insert_with(|| declared.trim().to_owned());
+        }
         Ok(true)
     }
 
     fn active(&self, now: Instant) -> impl Iterator<Item = &Game> {
-        self.games.values().filter(move |game| game.is_active(now))
+        self.router
+            .local_gamesense(now)
+            .and_then(|name| self.games.get(name))
+            .filter(|game| game.is_active(now))
+            .into_iter()
     }
 
     pub fn titles(&self, now: Instant) -> Vec<String> {
@@ -153,36 +349,14 @@ impl GameSense {
         titles
     }
 
-    /// Ostatnia aktywna gra. Zdrowie ma pierwszeństwo przed np. liczbą
-    /// nabojów. Zdarzenia ekranów bez wartości liczbowej nie sterują RGB.
+    #[cfg(test)]
     pub fn level(&self, now: Instant) -> Option<(f32, Duration)> {
-        let game = self.active(now).max_by_key(|game| game.seen)?;
-        let remaining = game
-            .timeout
-            .saturating_sub(now.saturating_duration_since(game.seen?));
-        let (_, _, _, level) = game
-            .events
-            .iter()
-            .filter_map(|(name, event)| {
-                let value = event.value.filter(|v| v.is_finite())?;
-                let (min, max) = event.range.unwrap_or((0., 100.));
-                let health = matches!(
-                    name.as_str(),
-                    "HEALTH" | "HP" | "PLAYER_HEALTH" | "PLAYER-HEALTH"
-                );
-                Some((
-                    health,
-                    event.received?,
-                    name,
-                    ((value - min) / (max - min)).clamp(0., 1.),
-                ))
-            })
-            .max_by_key(|(health, time, name, _)| (*health, *time, *name))?;
-        Some((level, remaining))
+        self.router.level(now)
     }
 
     pub fn clear(&mut self) {
         self.games.clear();
+        self.router.remove(Source::GameSense, Instant::now());
     }
 
     /// `None`, gdy żadna gra nic nie wysyła.
@@ -190,29 +364,7 @@ impl GameSense {
         if self.shared_only {
             return None;
         }
-        let mut out: Option<GameLights> = None;
-        for game in self.active(now) {
-            let lights = out.get_or_insert_default();
-            // Najpierw tła całej klawiatury, potem to, co ma leżeć na nich.
-            for background in [true, false] {
-                for event in game.events.values() {
-                    let Some(since) = event.since else { continue };
-                    for handler in &event.handlers {
-                        let mode = text(handler, "mode").unwrap_or("color");
-                        let bitmap = matches!(mode, "bitmap" | "partial-bitmap");
-                        if bitmap != background {
-                            continue;
-                        }
-                        if bitmap {
-                            game.paint_bitmap(event, handler, lights);
-                        } else if mode != "screen" {
-                            event.paint(handler, mode, now - since, lights);
-                        }
-                    }
-                }
-            }
-        }
-        out
+        self.active(now).next().map(|game| game.scene(now).local())
     }
 
     /// Ekran najświeższego zdarzenia, które ma coś do pokazania.
@@ -225,7 +377,9 @@ impl GameSense {
             .flat_map(|game| game.events.values())
             .filter_map(|event| Some((event, event.since?)))
             .collect();
-        events.sort_by_key(|(_, since)| std::cmp::Reverse(*since));
+        // Events in a single batch share an Instant. Use the same arrival
+        // order as the RGB compositor instead of the hash map iteration order.
+        events.sort_unstable_by_key(|(event, since)| std::cmp::Reverse((*since, event.sequence)));
         events.iter().find_map(|(event, since)| {
             event
                 .handlers
@@ -237,71 +391,66 @@ impl GameSense {
 }
 
 impl Game {
+    fn level(&self) -> Option<f32> {
+        let (_, _, level) = self
+            .events
+            .values()
+            .filter_map(|event| {
+                event.since?;
+                let value = event.value.filter(|v| v.is_finite())?;
+                let (min, max) = event.range.unwrap_or((0., 100.));
+                let health = event.meter == Meter::Health;
+                if matches!(event.meter, Meter::Action | Meter::Auxiliary)
+                    || (event.meter == Meter::Generic
+                        && (event.picture.is_some() || event.context_colors))
+                {
+                    return None;
+                }
+                Some((
+                    health,
+                    event.sequence,
+                    ((value - min) / (max - min)).clamp(0., 1.),
+                ))
+            })
+            .max_by_key(|(health, sequence, _)| (*health, *sequence))?;
+        Some(level)
+    }
+
     fn is_active(&self, now: Instant) -> bool {
         self.seen.is_some_and(|seen| now - seen < self.timeout)
     }
 
     fn touch(&mut self, now: Instant) {
         if !self.is_active(now) {
+            self.signals = Signals::default();
+            self.animated = false;
             for event in self.events.values_mut() {
-                event.received = None;
                 event.since = None;
             }
         }
         self.seen = Some(now);
     }
 
-    fn event(&mut self, body: &Value, now: Instant) -> Result<()> {
-        let name = text(body, "event").context("brak pola event")?;
-        // Dokumentacja dopuszcza też obiekt zapisany jako napis.
-        let data = match &body["data"] {
-            Value::String(text) => serde_json::from_str(text)?,
-            data => data.clone(),
-        };
+    fn event(&mut self, name: &str, mut data: Value, picture: Option<Frame>, now: Instant) {
         let value = number(&data["value"]);
         self.touch(now);
-        ensure!(
-            self.events.contains_key(name) || self.events.len() < 256,
-            "za dużo zdarzeń"
-        );
-        let event = self.events.entry(name.into()).or_default();
+        let event = self.events.entry(name.into()).or_insert_with(|| Event {
+            meter: Meter::for_name(name),
+            ..Event::default()
+        });
         if event.value_optional || value != event.value || event.since.is_none() {
             event.since = Some(now);
         }
-        event.received = Some(now);
+        self.sequence += 1;
+        event.sequence = self.sequence;
         event.value = value;
-        event.frame = data["frame"].clone();
-        Ok(())
-    }
-
-    /// 132 kolory: 22 kolumny na 6 rzędów pełnej klawiatury.
-    fn paint_bitmap(&self, event: &Event, handler: &Value, out: &mut GameLights) {
-        let Some(bitmap) = event.frame["bitmap"].as_array() else {
-            return;
-        };
-        let excluded = match &event.frame["excluded-events"] {
-            Value::Null => &handler["excluded-events"],
-            list => list,
-        };
-        let skipped: Vec<u8> = excluded
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|name| self.events.get(name.as_str()?))
-            .flat_map(|event| event.handlers.iter().flat_map(keys_of))
-            .collect();
-        for key in KEYS.iter().filter(|key| !skipped.contains(&key.hid)) {
-            let at = key.row as usize * 22 + key.x as usize;
-            if let Some([r, g, b]) = bitmap.get(at).and_then(Value::as_array).map(Vec::as_slice) {
-                let part = |v: &Value| number(v).unwrap_or(0.0) as u8;
-                out.keys.insert(key.hid, Rgb(part(r), part(g), part(b)));
-            }
-        }
+        event.frame = data["frame"].take();
+        event.picture = picture;
     }
 }
 
 impl Event {
-    fn paint(&self, handler: &Value, mode: &str, age: Duration, out: &mut GameLights) {
+    fn paint(&self, handler: &Value, mode: &str, age: Duration, out: &mut lighting::Scene) {
         let value = self.value.unwrap_or(0.0);
         let color = if mode == "context-color" {
             text(handler, "context-frame-key").and_then(|key| static_color(&self.frame[key]))
@@ -315,6 +464,7 @@ impl Event {
         let rate = &handler["rate"];
         let frequency = in_range(&rate["frequency"], "frequency", value).unwrap_or(0.0);
         let limit = in_range(&rate["repeat_limit"], "repeat_limit", value).unwrap_or(0.0);
+        out.animated |= frequency > 0. && (limit <= 0. || age.as_secs_f32() * frequency < limit);
         if !flash_is_lit(frequency, limit, age) {
             color = Rgb::default();
         }
@@ -328,11 +478,9 @@ impl Event {
         for (n, hid) in keys.into_iter().enumerate() {
             // Ostatni zapalony klawisz świeci częściowo.
             let share = (lit - n as f32).clamp(0.0, 1.0);
-            out.keys.insert(hid, color.scale(share));
+            out.lights.keys.insert(hid, color.scale(share));
         }
-        if let Some(zone) = zone_of(handler) {
-            out.zones[zone] = Some(color);
-        }
+        out.zone(handler, color);
     }
 
     fn overlay(&self, handler: &Value, area: Area, age: Duration) -> Option<Overlay> {
@@ -373,8 +521,8 @@ impl Event {
     fn line(&self, line: &Value) -> Option<Line> {
         let value = self.accessor(line);
         if line["has-progress-bar"].as_bool() == Some(true) {
-            let percent = value.trim().parse::<f32>().unwrap_or(0.0);
-            return Some(Line::Bar(percent / 100.0));
+            let percent = value.trim().parse::<f32>().ok()?;
+            return percent.is_finite().then_some(Line::Bar(percent / 100.0));
         }
         if line["has-text"].as_bool() == Some(false) {
             return None;
@@ -453,6 +601,17 @@ fn text<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
     value.get(key)?.as_str()
 }
 
+/// GameSense accepts both objects and JSON-encoded objects in event data
+/// and handler lists. Decode only once before mutating live state.
+fn game_object(raw: &Value) -> Result<Value> {
+    let value = match raw {
+        Value::String(s) => serde_json::from_str::<Value>(s)?,
+        object => object.clone(),
+    };
+    ensure!(value.is_object(), "invalid GameSense object");
+    Ok(value)
+}
+
 fn number(value: &Value) -> Option<f32> {
     match value {
         Value::Bool(on) => Some(*on as u8 as f32),
@@ -523,10 +682,13 @@ fn named_keys(zone: &str) -> Vec<u8> {
     if let Some(Ok(n @ 1..=12)) = zone.strip_prefix('f').map(str::parse::<u8>) {
         return single(57 + n);
     }
+    if let Some(Ok(n @ 0..=9)) = zone.strip_prefix("keypad-").map(str::parse::<u8>) {
+        return single(if n == 0 { 98 } else { 88 + n });
+    }
     if let [letter @ b'a'..=b'z'] = zone.as_bytes() {
         return single(letter - b'a' + 4);
     }
-    let main = |hid: &u8| !matches!(hid, 58..=69 | 73..=82);
+    let main = |hid: &u8| !matches!(hid, 58..=99);
     match zone {
         "function-keys" => (58..=69).collect(),
         "number-keys" => (30..=39).collect(),
@@ -535,8 +697,17 @@ fn named_keys(zone: &str) -> Vec<u8> {
         "z-row" => vec![29, 27, 6, 25, 5, 17, 16, 54, 55, 56],
         "main-keyboard" => KEYS.iter().map(|k| k.hid).filter(main).collect(),
         "all" => KEYS.iter().map(|k| k.hid).collect(),
-        "nav-cluster" => (73..=78).collect(),
+        "nav-cluster" => (70..=78).collect(),
         "arrows" => (79..=82).collect(),
+        "keypad" => (83..=99).collect(),
+        "keypad-nums" => (89..=97).collect(),
+        "keypad-num-lock" => single(83),
+        "keypad-divide" => single(84),
+        "keypad-times" => single(85),
+        "keypad-minus" => single(86),
+        "keypad-plus" => single(87),
+        "keypad-enter" => single(88),
+        "keypad-period" => single(99),
         "return" => single(40),
         "escape" => single(41),
         "backspace" => single(42),
@@ -548,12 +719,16 @@ fn named_keys(zone: &str) -> Vec<u8> {
         "l-bracket" => single(47),
         "r-bracket" => single(48),
         "backslash" => single(49),
+        "pound" => single(50),
         "semicolon" => single(51),
         "quote" => single(52),
         "backquote" => single(53),
         "comma" => single(54),
         "period" => single(55),
         "slash" => single(56),
+        "printscreen" => single(70),
+        "scrolllock" => single(71),
+        "pause" => single(72),
         "insert" => single(73),
         "home" => single(74),
         "pageup" => single(75),
@@ -573,142 +748,17 @@ fn named_keys(zone: &str) -> Vec<u8> {
         "r-alt" => single(230),
         "r-win" => single(231),
         "ss-key" => single(240),
+        "win-menu" => single(101),
         _ => Vec::new(),
     }
 }
 
-/// Strefa myszy, której dotyczy opis.
-fn zone_of(handler: &Value) -> Option<usize> {
-    const NUMBERS: [&str; ZONES] = [
-        "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
-    ];
-    let device = text(handler, "device-type")?;
-    if !matches!(device, "mouse" | "rgb-zoned-device" | "rgb-10-zone") {
-        return None;
-    }
-    match text(handler, "zone")? {
-        "wheel" => Some(0),
-        "logo" | "base" => Some(ZONES - 1),
-        zone => NUMBERS.iter().position(|n| *n == zone),
-    }
-}
-
-/// Działający serwer. Po zatrzymaniu przywraca plik z adresem serwera GG.
-pub struct Running {
-    server: Arc<Server>,
-    thread: Option<JoinHandle<()>>,
-    address_file: AddressFile,
-}
-
-pub fn start(
-    games: Arc<Mutex<GameSense>>,
-    properties: &Path,
-    changed: impl Fn() + Send + 'static,
-) -> Result<Running> {
-    let server = Server::http("127.0.0.1:0").map_err(|e| anyhow!("{e}"))?;
-    let server = Arc::new(server);
-    let port = server.server_addr().to_ip().context("brak adresu")?.port();
-    let address_file = AddressFile::replace(properties, port)?;
-    let listening = server.clone();
-    let thread = thread::spawn(move || {
-        for request in listening.incoming_requests() {
-            if serve(&games, request) {
-                changed();
-            }
-        }
-    });
-    Ok(Running {
-        server,
-        thread: Some(thread),
-        address_file,
-    })
-}
-
-fn serve(games: &Mutex<GameSense>, mut request: Request) -> bool {
-    // Gry nie wysyłają nagłówka Origin, a strony w przeglądarce zawsze.
-    let from_page = request.headers().iter().any(|h| h.field.equiv("Origin"));
-    let result = if from_page || *request.method() != Method::Post {
-        Err(anyhow!("tylko POST z gry"))
-    } else {
-        use std::io::Read;
-        let mut body = Vec::new();
-        let read = request
-            .as_reader()
-            .take(BODY_LIMIT)
-            .read_to_end(&mut body)
-            .map_err(anyhow::Error::from);
-        read.and_then(|_| {
-            let json = if body.is_empty() {
-                Value::Null
-            } else {
-                serde_json::from_slice(&body)?
-            };
-            let path = request.url().trim_end_matches('/').to_string();
-            games.lock().unwrap().handle(&path, &json, Instant::now())
-        })
-    };
-    let (status, answer) = match &result {
-        Ok(_) => (200, json!({})),
-        Err(error) => (400, json!({ "error": error.to_string() })),
-    };
-    let _ = request.respond(Response::from_string(answer.to_string()).with_status_code(status));
-    result.unwrap_or(false)
-}
-
-impl Drop for Running {
-    fn drop(&mut self) {
-        self.server.unblock();
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
-        self.address_file.restore();
-    }
-}
-
-/// Plik `coreProps.json`, w którym gry szukają adresu serwera.
-struct AddressFile {
-    path: PathBuf,
-    original: Option<String>,
-    ours: String,
-}
-
-impl AddressFile {
-    fn replace(path: &Path, port: u16) -> Result<Self> {
-        let backup = path.with_file_name("coreProps.przed-steelngine.json");
-        let mut original = fs::read_to_string(path).ok();
-        // Po awarii w pliku leży nasz stary adres, a prawdziwa treść w kopii.
-        if original
-            .as_ref()
-            .is_some_and(|t| t.contains("\"steelngine\""))
-        {
-            original = fs::read_to_string(&backup).ok();
-        } else if let Some(text) = &original {
-            fs::write(&backup, text).context("nie mogę zapisać kopii coreProps.json")?;
-        }
-        if let Some(folder) = path.parent() {
-            fs::create_dir_all(folder)?;
-        }
-        let ours =
-            json!({ "address": format!("127.0.0.1:{port}"), "steelngine": true }).to_string();
-        fs::write(path, &ours).context("nie mogę zapisać coreProps.json")?;
-        Ok(Self {
-            path: path.into(),
-            original,
-            ours,
-        })
-    }
-
-    fn restore(&self) {
-        // Gdy w międzyczasie wstało GG, plik jest już jego.
-        if fs::read_to_string(&self.path).is_ok_and(|text| text == self.ours) {
-            let _ = match &self.original {
-                Some(text) => fs::write(&self.path, text),
-                None => fs::remove_file(&self.path),
-            };
-        }
-        let _ = fs::remove_file(self.path.with_file_name("coreProps.przed-steelngine.json"));
-    }
-}
+#[cfg(test)]
+mod regression;
+mod server;
+pub(crate) use server::Servers;
+#[cfg(test)]
+use server::start;
 
 pub fn properties_path() -> PathBuf {
     std::env::var_os("ProgramData")
@@ -803,6 +853,148 @@ mod tests {
     }
 
     #[test]
+    fn arbitrary_game_uses_its_own_handler_names_in_shared_rgb() {
+        let mut bench = Bench::new();
+        bench.games.shared_only = true;
+        let game = format!("CUSTOM_CLIENT_{}", std::process::id());
+        let gold = json!({"red":180,"green":140,"blue":10});
+        for (topic, handler) in [
+            (
+                "Z_BEACON",
+                json!({"device-type":"rgb-per-key-zones",
+                "custom-zone-keys":[26,4,22,7], "mode":"count","color":red()}),
+            ),
+            (
+                "A_OVERLAY",
+                json!({"device-type":"keyboard","zone":"w",
+                "mode":"context-color","context-frame-key":"beacon"}),
+            ),
+            (
+                "DEATH",
+                json!({"device-type":"keyboard","zone":"keypad-minus",
+                "mode":"context-color","context-frame-key":"team"}),
+            ),
+        ] {
+            let body = json!({"game":game, "event":topic, "handlers":[handler]});
+            bench
+                .games
+                .handle("/bind_game_event", &body, bench.start)
+                .unwrap();
+        }
+        let events = json!({"game":game,"events":[
+            {"event":"Z_BEACON","data":{"value":2}},
+            {"event":"A_OVERLAY","data":{"frame":{"beacon":gold}}},
+            {"event":"DEATH","data":{"frame":{"team":gold}}}
+        ]});
+        bench
+            .games
+            .handle("/multiple_game_events", &events, bench.start)
+            .unwrap();
+        let (source, frame) = bench.games.router.lighting(bench.start).unwrap();
+        assert_eq!(source, Source::GameSense);
+        assert_eq!(frame.pixel(3, 2), Rgb(180, 140, 10)); // W, last handler wins
+        assert_eq!(frame.pixel(2, 3), Rgb(200, 0, 0)); // A
+        assert_eq!(frame.pixel(3, 3), Rgb::default()); // S
+        assert_eq!(frame.pixel(21, 1), Rgb(180, 140, 10)); // keypad minus
+        assert!(bench.games.lights(bench.start).is_none());
+        assert_eq!(bench.games.router.events_after(0).count(), 0);
+    }
+
+    #[test]
+    fn known_resources_do_not_replace_custom_health_in_any_game() {
+        let mut bench = Bench::new();
+        bench.send("PLAYER_MANA_PERCENT", json!({"value":99}), 0);
+        bench.send("BREATH-PERCENT", json!({"value":52}), 1);
+        assert_eq!(bench.games.level(bench.at(1)), None);
+        bench
+            .games
+            .handle(
+                "/register_game_event",
+                &json!({
+                    "game":"GRA","event":"SHIELD_CORE","min_value":-20,"max_value":180,"icon_id":1
+                }),
+                bench.at(2),
+            )
+            .unwrap();
+        bench.bind(
+            "SHIELD_CORE",
+            json!({"device-type":"screened", "mode":"screen"}),
+        );
+        bench.send("SHIELD_CORE", json!({"value":30}), 3);
+        bench.send("FUEL_X", json!({"value":82}), 4);
+        assert_eq!(bench.games.level(bench.at(4)).unwrap().0, 0.25);
+        assert!(bench.games.router.lighting(bench.at(4)).is_none());
+        assert_eq!(bench.games.router.events_after(0).count(), 0);
+    }
+
+    #[test]
+    fn fixed_zone_and_peripheral_handlers_work_without_keyboard_or_bitmap() {
+        for (device, zone) in [
+            ("rgb-zoned-device", "one"),
+            ("rgb-1-zone", "one"),
+            ("rgb-2-zone", "two"),
+            ("rgb-12-zone", "twelve"),
+            ("rgb-24-zone", "twenty-four"),
+            ("rgb-103-zone", "one-hundred-three"),
+            ("mouse", "wheel"),
+            ("headset", "earcups"),
+            ("indicator", "one"),
+        ] {
+            let mut bench = Bench::new();
+            bench.bind(
+                "PULSE",
+                json!({"device-type":device,"zone":zone,"mode":"color","color":red()}),
+            );
+            bench.send("PULSE", json!({"value":1}), 0);
+            assert_eq!(
+                bench
+                    .games
+                    .router
+                    .lighting(bench.start)
+                    .unwrap()
+                    .1
+                    .pixel(0, 0),
+                Rgb(200, 0, 0),
+                "{device}"
+            );
+            bench.send("PULSE", json!({"value":0}), 1);
+            assert_eq!(
+                bench
+                    .games
+                    .router
+                    .lighting(bench.at(1))
+                    .unwrap()
+                    .1
+                    .pixel(0, 0),
+                Rgb::default()
+            );
+        }
+    }
+
+    #[test]
+    fn shared_handler_animations_stop_without_extending_the_lease() {
+        let mut bench = Bench::new();
+        bench.bind(
+            "POWER",
+            json!({"device-type":"mouse","zone":"logo","mode":"color",
+            "color":red(),"rate":{"frequency":2,"repeat_limit":2}}),
+        );
+        bench.send("POWER", json!({"value":1}), 0);
+        for (ms, rgb, animated) in [
+            (0, Rgb(200, 0, 0), true),
+            (300, Rgb::default(), true),
+            (1050, Rgb(200, 0, 0), false),
+        ] {
+            let at = bench.at(ms);
+            bench.games.refresh_lighting(at);
+            assert_eq!(bench.games.has_animated_lighting(at), animated);
+            assert_eq!(bench.games.router.lighting(at).unwrap().1.pixel(0, 0), rgb);
+        }
+        assert!(bench.games.router.lighting(bench.at(15_000)).is_none());
+        assert_eq!(bench.games.router.events_after(0).count(), 0);
+    }
+
+    #[test]
     fn percent_fills_function_keys_with_a_partial_last_one() {
         let mut bench = Bench::new();
         bench.bind(
@@ -881,8 +1073,14 @@ mod tests {
         bench.send("TLO", json!({"value": 1, "frame": {"bitmap": bitmap}}), 0);
         assert_eq!(bench.key(4, 1), Some(Rgb(1, 2, 3)));
         assert_eq!(bench.key(58, 1), None);
+        let frame = bench.games.router.lighting(bench.at(1)).unwrap().1;
+        assert_eq!(frame.pixel(2, 3), Rgb(1, 2, 3));
+        assert_eq!(frame.pixel(2, 0), Rgb::default());
         bench.send("ZYCIE", json!({"value": 1}), 0);
         assert_eq!(bench.key(58, 1), Some(Rgb(200, 0, 0)));
+        let frame = bench.games.router.lighting(bench.at(1)).unwrap().1;
+        assert_eq!(frame.pixel(2, 0), Rgb(200, 0, 0));
+        assert_eq!(frame.pixel(21, 5), Rgb(1, 2, 3));
     }
 
     #[test]
@@ -962,7 +1160,7 @@ mod tests {
             let mut stream = std::net::TcpStream::connect(&address).unwrap();
             write!(
                 stream,
-                "POST /game_event HTTP/1.1\r\nHost: x\r\n{headers}Content-Length: {}\r\n\
+                "POST /game_event HTTP/1.1\r\nHost: {address}\r\n{headers}Content-Length: {}\r\n\
                  Connection: close\r\n\r\n{body}",
                 body.len()
             )

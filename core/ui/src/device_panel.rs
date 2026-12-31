@@ -40,8 +40,8 @@ use recovery::{Proposal, Review};
 use restore::{Earlier, HistoryWarning, Rescue, Talk};
 use view::Target;
 
-/// Tak szybko odświeża się ruch na rysunku, a tak wolno nieruchomy obraz.
-const FRAME: Duration = Duration::from_millis(15);
+/// Zapis jest niezależny od odświeżania okna, także po jego zminimalizowaniu.
+const SAVE_POLL: Duration = Duration::from_millis(16);
 const STILL: Duration = Duration::from_millis(200);
 /// Podgląd nacisku pyta samo urządzenie, więc rzadziej niż rysunek.
 const TRAVEL: Duration = Duration::from_millis(40);
@@ -226,20 +226,22 @@ pub fn mount_from(
     crate::panel::PanelView::new(cx.new(|cx| {
         cx.observe_global::<crate::host::Refresh>(Page::reload)
             .detach();
-        if let Some(crate::RgbSupport::Controller(hardware)) = integration.rgb {
-            cx.observe_global::<FamilyRefresh>(move |page: &mut Page, cx| {
-                let changed = cx.global::<FamilyRefresh>();
-                if changed.family != hardware.family {
-                    return;
-                }
-                if changed.controllers {
-                    page.reconcile(cx, true);
-                } else {
-                    page.update_notes(cx);
-                }
-            })
-            .detach();
-        }
+        cx.observe_global::<FamilyRefresh>(move |page: &mut Page, cx| {
+            let changed = cx.global::<FamilyRefresh>();
+            let own = matches!(integration.rgb, Some(crate::RgbSupport::Controller(h))
+                if changed.family == h.family);
+            let attached = changed.family == ngine_core::openrgb::Family::RgbNgine
+                && page.detected.iter().any(|(_, attached)| *attached);
+            if !own && !attached {
+                return;
+            }
+            if changed.controllers {
+                page.reconcile(cx, true);
+            } else {
+                page.update_notes(cx);
+            }
+        })
+        .detach();
         cx.observe_global::<crate::Inventory>(Page::scanned)
             .detach();
         let mut page = Page {
@@ -288,7 +290,9 @@ struct Page {
     devices: List,
     kind: Option<DeviceKind>,
     instance: Option<String>,
-    detected: Vec<crate::DetectedDevice>,
+    /// Zmiana sterownika RGB też wymaga odświeżenia, nawet jeżeli oba
+    /// obsługują wspólne światło, a nazwa urządzenia się nie zmieniła.
+    detected: Vec<(crate::DetectedDevice, bool)>,
     panels: Vec<Entity<Panel>>,
     /// Odłączone urządzenia z niedokończonym zapisem.
     away: Vec<Place>,
@@ -300,15 +304,15 @@ struct Page {
 }
 
 impl Page {
-    fn reports(&self, cx: &App) -> Vec<crate::DetectedDevice> {
-        cx.global::<crate::Inventory>()
-            .reports
+    fn reports(&self, cx: &App) -> Vec<(crate::DetectedDevice, bool)> {
+        let scan = cx.global::<crate::Inventory>();
+        scan.reports
             .iter()
             .filter(|r| r.entry.id == self.integration.id)
             .map(|r| &r.device)
             .filter(|d| self.kind.is_none_or(|kind| kind == d.kind))
             .filter(|d| self.instance.is_none() || self.instance == d.instance)
-            .cloned()
+            .map(|d| (d.clone(), scan.companion(d).is_some()))
             .collect()
     }
 
@@ -353,7 +357,8 @@ impl Page {
         let panels: Vec<_> = devices
             .into_iter()
             .filter(|device| device.matches(self.kind, self.instance.as_deref()))
-            .map(|device| {
+            .map(|mut device| {
+                let rgb_note = crate::hardware::attach_rgb(self.integration, &mut device, cx);
                 let key = light::key(&device);
                 let old = places.iter().position(|place| place.key == key);
                 // Odczyt w tle (np. po podłączeniu drugiej myszy) nie może
@@ -361,9 +366,10 @@ impl Page {
                 if let Some(entity) = old.and_then(|index| self.panels.get(index)) {
                     let panel = entity.read(cx);
                     if ((passive
-                        && panel.device.lights == device.lights
+                        && (rgb_note.is_some() || panel.device.lights == device.lights)
                         && panel.failure.is_none())
                         || panel.busy()
+                        || panel.light.pending()
                         || panel.aliases.editing()
                         || panel.is_changed())
                         && panel.device.connection.is_some() == device.connection.is_some()
@@ -371,7 +377,7 @@ impl Page {
                     {
                         entity.update(cx, |panel, cx| {
                             panel.digital = digital::Monitor::new(self.integration, &device, cx);
-                            panel.light.lights = device.lights.clone();
+                            panel.light.set_lights(device.lights.clone());
                             panel.light.set_outputs(crate::rgb_outputs::for_panel(
                                 self.integration,
                                 &device,
@@ -380,6 +386,7 @@ impl Page {
                             panel.aliases.zones =
                                 crate::hardware::zones(self.integration, &device, cx);
                             panel.update_zone_map();
+                            panel.rgb_note = rgb_note;
                             panel.device = device;
                             cx.notify();
                         });
@@ -397,6 +404,7 @@ impl Page {
                 let entry = cache::open(cx, self.integration.id, &device);
                 cx.new(|cx| {
                     let mut panel = Panel::new(device, artwork, editors, range, place, entry, cx);
+                    panel.rgb_note = rgb_note;
                     panel.integration = Some(self.integration);
                     panel.digital = digital::Monitor::new(self.integration, &panel.device, cx);
                     panel.aliases = aliases::Aliases::open(self.integration, &panel.device, cx);
@@ -408,6 +416,7 @@ impl Page {
                     panel.update_zone_map();
                     // Render the correct shared/local state in the very first frame.
                     panel.light.joins_desk = crate::devices::joins_desk(&panel.device.instance, cx);
+                    panel.light.refresh_settings();
                     panel
                         .light
                         .step(panel.current_tab() == Some(Tab::Topic(Topic::Lighting)));
@@ -478,7 +487,13 @@ impl Page {
         // Zakładki marki pokazują to samo urządzenie co strona.
         self.select(cx);
         for (n, panel) in self.panels.iter().enumerate() {
-            panel.update(cx, |panel, _| panel.shown = n == index);
+            panel.update(cx, |panel, _| {
+                if panel.shown && n != index {
+                    panel.light.poll_save(true);
+                    panel.light.suspend();
+                }
+                panel.shown = n == index;
+            });
         }
         cx.notify();
     }
@@ -766,6 +781,8 @@ enum Tab {
     Editor(usize),
 }
 
+type TabEntry = (Tab, &'static str, Icon, &'static str);
+
 /// To, co przetrwa odświeżenie listy urządzeń.
 #[derive(Clone)]
 struct Place {
@@ -783,6 +800,8 @@ fn absent(places: Vec<Place>, present: &[String]) -> Vec<Place> {
 
 struct Panel {
     device: Device,
+    /// Osobny opis RGB nie uruchamia odpytywania telemetrii marki.
+    rgb_note: Option<String>,
     /// Rysunek tego modelu, jeśli marka go podała.
     artwork: Option<&'static Artwork>,
     cache: Rc<cache::Entry>,
@@ -823,6 +842,11 @@ struct Panel {
     aliases: aliases::Aliases,
     /// Tylko widoczne urządzenie liczy klatki podglądu.
     shown: bool,
+    rgb_visible: crate::stage::Visibility,
+    visibility_observer: Option<gpui::Subscription>,
+    rgb_scheduled: bool,
+    rgb_gallery: bool,
+    last_motion: Instant,
     width: f32,
     confirming_reset: bool,
     show_preview: bool,
@@ -869,6 +893,7 @@ impl Panel {
             aliases: aliases::Aliases::default(),
             digital: None,
             integration: None,
+            rgb_note: None,
             artwork,
             device,
             draft: None,
@@ -893,6 +918,11 @@ impl Panel {
             calibration: calibration::State::default(),
             grabbed: None,
             shown: true,
+            rgb_visible: Default::default(),
+            visibility_observer: None,
+            rgb_scheduled: false,
+            rgb_gallery: false,
+            last_motion: Instant::now(),
             width: cache.width(range),
             preview: cache.preview(),
             cache,
@@ -906,7 +936,7 @@ impl Panel {
             controls: Controls::new(cx),
         };
         panel.read(cx);
-        panel.animate(cx);
+        panel.watch_light(cx);
         if fans {
             panel.watch_fan_control(cx);
         }
@@ -927,32 +957,69 @@ impl Panel {
         }
     }
 
-    /// Rysunek pokazuje kolory wysyłane do urządzenia, więc strona sprawdza je
-    /// tak często, jak często się zmieniają.
-    fn animate(&self, cx: &mut Context<Self>) {
+    /// Okno wyznacza tempo podglądu. Pomiędzy dwiema klatkami sterownika
+    /// zwykle mieści się kilka klatek monitora.
+    fn schedule_rgb(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if self.rgb_scheduled {
+            return;
+        }
+        self.rgb_scheduled = true;
+        crate::motion::preview(window, cx, |panel, window, cx| {
+            panel.rgb_scheduled = false;
+            if !panel.shown || !panel.rgb_visible.visible() {
+                panel.light.suspend();
+                return;
+            }
+            if panel.sample_rgb() {
+                // Kolejną próbkę zamówi dopiero faktyczne rysowanie panelu.
+                cx.notify();
+            } else if panel.last_motion.elapsed() < STILL {
+                panel.schedule_rgb(window, cx);
+            }
+        });
+    }
+
+    fn sample_rgb(&mut self) -> bool {
+        if !self.light.step(self.rgb_gallery) {
+            return false;
+        }
+        self.rgb_visible.reset();
+        self.last_motion = Instant::now();
+        true
+    }
+
+    /// Zmiany profilu i powrót z nieruchomego podglądu nie wymagają
+    /// odpytywania plików i listy urządzeń w każdej klatce.
+    fn watch_light(&self, cx: &mut Context<Self>) {
         cx.spawn(async move |panel, cx| {
-            let mut pause = FRAME;
+            let mut pause = SAVE_POLL;
+            let mut check = Instant::now();
             loop {
                 cx.background_executor().timer(pause).await;
-                let Ok(moving) = panel.update(cx, |panel, cx| {
-                    if !panel.shown {
-                        return false;
-                    }
-                    let gallery = panel.light.has_editor()
-                        && panel.current_tab() == Some(Tab::Topic(Topic::Lighting));
-                    panel.light.joins_desk = crate::devices::joins_desk(&panel.device.instance, cx);
-                    let moving = panel.light.step(gallery);
-                    if std::mem::take(&mut panel.light.just_saved) {
+                let Ok(saving) = panel.update(cx, |panel, cx| {
+                    // Nawigacja może ukryć panel tuż po edycji. Zapis działa
+                    // dalej, lecz ukryte urządzenie nie liczy klatek.
+                    let mut changed = panel.light.poll_save(!panel.shown);
+                    if !panel.light.pending() && std::mem::take(&mut panel.light.just_saved) {
                         crate::sync::keep_engines(cx);
                     }
-                    if moving {
+                    if panel.shown && check.elapsed() >= STILL {
+                        check = Instant::now();
+                        panel.light.joins_desk =
+                            crate::devices::joins_desk(&panel.device.instance, cx);
+                        changed |= panel.light.refresh_settings();
+                        if !panel.rgb_scheduled && panel.rgb_visible.visible() {
+                            changed |= panel.sample_rgb();
+                        }
+                    }
+                    if changed && panel.shown {
                         cx.notify();
                     }
-                    moving
+                    panel.light.pending() && !panel.light.save_failed
                 }) else {
                     return;
                 };
-                pause = if moving { FRAME } else { STILL };
+                pause = if saving { SAVE_POLL } else { STILL };
             }
         })
         .detach();
@@ -1404,26 +1471,25 @@ impl Panel {
     }
 
     fn topics(&self) -> Vec<Topic> {
-        let mut topics: Vec<Topic> = self
-            .edited()
-            .into_iter()
-            .flat_map(Settings::topics)
-            .map(|(topic, _)| topic)
-            .collect();
-        // Obie warstwy klawiszy są na jednej zakładce.
-        if topics.contains(&Topic::FnKeys) && !topics.contains(&Topic::Keys) {
-            topics.push(Topic::Keys);
-        }
-        topics.retain(|topic| *topic != Topic::FnKeys);
-        if (self.light.has_editor() || self.digital.is_some()) && !topics.contains(&Topic::Lighting)
-        {
+        let mut topics = Vec::new();
+        if self.light.has_editor() || self.digital.is_some() {
             topics.push(Topic::Lighting);
         }
-        for topic in &mut topics {
-            *topic = self.range.tab_topic(self.device.kind, *topic);
+        for (setting, _) in self
+            .edited()
+            .into_iter()
+            .flat_map(Settings::visible_controls)
+        {
+            let topic = match setting.topic() {
+                Topic::FnKeys => Topic::Keys,
+                other => other,
+            };
+            let topic = self.range.tab_topic(self.device.kind, topic);
+            if !topics.contains(&topic) {
+                topics.push(topic);
+            }
         }
         topics.sort();
-        topics.dedup();
         topics
     }
 
@@ -1446,7 +1512,7 @@ impl Panel {
             .collect()
     }
 
-    fn tabs(&self) -> Vec<(Tab, &'static str, Icon, &'static str)> {
+    fn tabs(&self) -> Vec<TabEntry> {
         let mut topics = self.topics();
         topics.retain(|topic| self.range.shows(*topic));
         let editors = self
@@ -1473,12 +1539,16 @@ impl Panel {
     }
 
     fn current_tab(&self) -> Option<Tab> {
-        let tabs = self.tabs();
+        self.selected_tab(&self.tabs())
+    }
+
+    fn selected_tab(&self, tabs: &[TabEntry]) -> Option<Tab> {
         let chosen = tabs.iter().find(|item| Some(item.0) == self.tab);
         chosen.or(tabs.first()).map(|item| item.0)
     }
 
     fn open_tab(&mut self, tab: Tab, _: &mut Context<Self>) {
+        self.light.poll_save(true);
         self.travel = None;
         self.show_preview = false;
         self.tab = Some(tab);
@@ -1514,6 +1584,13 @@ impl Panel {
     fn origin(&self) -> Option<Origin> {
         self.stored().map(|stored| stored.origin)
     }
+
+    fn finish_light_edit(&mut self, cx: &mut Context<Self>) {
+        self.light.end_stroke();
+        if self.light.poll_save(true) {
+            cx.notify();
+        }
+    }
 }
 
 impl Drop for Panel {
@@ -1523,7 +1600,20 @@ impl Drop for Panel {
 }
 
 impl Render for Panel {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.visibility_observer.get_or_insert_with(|| {
+            cx.observe_window_visibility(window, |panel, visibility, _, cx| {
+                if !visibility.is_visible() {
+                    // Po minimalizacji nie przyjdzie już następna klatka okna.
+                    panel.rgb_visible.reset();
+                    panel.light.suspend();
+                } else if panel.shown {
+                    cx.notify();
+                }
+            })
+        });
+        self.rgb_visible.reset();
+        self.schedule_rgb(window, cx);
         if self.dragging.is_none() {
             self.grabbed = None;
         }
@@ -1542,11 +1632,11 @@ impl Render for Panel {
             )
             .on_mouse_up(
                 gpui::MouseButton::Left,
-                cx.listener(|panel, _, _, _| panel.light.end_stroke()),
+                cx.listener(|panel, _, _, cx| panel.finish_light_edit(cx)),
             )
             .on_mouse_up_out(
                 gpui::MouseButton::Left,
-                cx.listener(|panel, _, _, _| panel.light.end_stroke()),
+                cx.listener(|panel, _, _, cx| panel.finish_light_edit(cx)),
             )
             .on_key_down(cx.listener(|panel, event: &gpui::KeyDownEvent, _, cx| {
                 if panel.alias_key(event, cx) || panel.field_key(event, cx) {

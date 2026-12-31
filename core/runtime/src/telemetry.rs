@@ -17,6 +17,8 @@ mod windows;
 use linux as local;
 #[cfg(windows)]
 use windows as local;
+#[cfg(windows)]
+pub(crate) use windows::foreground_samples;
 
 pub(crate) const FRESH: Duration = Duration::from_secs(5);
 

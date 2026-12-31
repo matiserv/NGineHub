@@ -1,0 +1,8 @@
+{
+  "rgbngine.summary": "Control lighting on devices detected by OpenRGB. Dedicated integrations take priority.",
+  "rgbngine.enable": "Enable rgbNgine",
+  "rgbngine.access": "Access denied. Check device permissions and scan again.",
+  "rgbngine.missing": "OpenRGB found no additional devices. Check connections and permissions.",
+  "rgbngine.disabled": "Enable rgbNgine in Integrations to use these devices.",
+  "rgbngine.mismatch": "The controller and its zones could not be verified. Lighting control is paused."
+}

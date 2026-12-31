@@ -15,7 +15,7 @@ fi
 
 # The remaining workspace members require Windows drivers or SDKs.
 packages=(nginehub ngine-platform ngine-ui ngine-core ngine-i18n ngine-usbmon
-    asus gainward gigabyte razer nubi dark genesis via endorfy coolermaster msi aim)
+    asus gainward gigabyte razer nubi dark genesis via endorfy coolermaster msi aim rgbngine)
 args=()
 for package in "${packages[@]}"; do args+=(-p "$package"); done
 cargo build --locked -p nginehub --bins --example preview

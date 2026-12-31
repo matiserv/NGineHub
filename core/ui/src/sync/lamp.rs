@@ -1,6 +1,6 @@
 //! Jedno urządzenie i to, co na nim świeci. Tak samo dla OpenRGB i dla marek,
 //! z którymi program rozmawia sam.
-use super::{Job, Status, Targets, allowed, sample_into};
+use super::{Job, Status, Targets, allowed};
 use ngine_core::{
     asleep::Asleep,
     desk::{SyncClock, SyncFrame, SyncProfile},
@@ -415,7 +415,7 @@ fn desk_into(desk: &SyncFrame, lamp: &Lamp, frame: &mut Frame) {
             keys.extend(own.map(|key| (key.hid, light.key(key.x, key.row.into()))));
         }
         Shape::Zones(spots) | Shape::Board { spots, .. } => {
-            sample_into(desk, lamp.part, instance, spots, zones);
+            desk.sample_spots_into(lamp.part, instance, spots, zones);
         }
     }
 }
@@ -675,7 +675,13 @@ impl Painter {
                 (Source::Own, _) => {
                     lamp.moving = lights::is_moving(&look.lighting);
                     let shape = &lamp.shape;
-                    self.renderer.paint_into(lamp.part, shape, look, &mut frame)
+                    self.renderer.paint_into_for(
+                        lamp.part,
+                        lamp.instance.as_deref(),
+                        shape,
+                        look,
+                        &mut frame,
+                    )
                 }
                 _ => false,
             };
@@ -849,10 +855,11 @@ pub(super) mod tests {
             status: Status::Starting,
             targets: Targets {
                 parts: Parts::default(),
-                usb: ids
+                instances: ids
                     .iter()
                     .map(|id| (Element::Mouse, (*id).to_owned()))
                     .collect(),
+                ..Default::default()
             },
             revision: 0,
         }
@@ -1075,6 +1082,86 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn sdk_boards_keep_the_wire_order_and_use_their_own_position() {
+        use ngine_core::lights::{Board, Spot};
+        let part = Element::Keyboard;
+        let mut layout = Layout::default();
+        layout.assign_exact(part, "a", "Board #1");
+        layout.assign_exact(part, "b", "Board #2");
+        let second = layout.slots(part).nth(1).unwrap();
+        layout.move_to(second, 49., 8.);
+        let profile = SyncProfile {
+            enabled: true,
+            mode: SyncMode::Rainbow,
+            ..Default::default()
+        };
+        let frame = SyncFrame::new(profile, layout, vec![], 250);
+        let spots = (0..104).map(|i| Spot::new((i % 22) as f32 / 21., (i / 22) as f32 / 4.));
+        let board = Lamp::new(
+            "test/gk500".into(),
+            part,
+            Some("b".into()),
+            Shape::board(Board::FULL, spots),
+            Box::new(Fake::default()),
+            true,
+        );
+        let sent = from_desk(&frame, &board);
+        assert!(sent.keys.is_empty());
+        assert_eq!(sent.zones.len(), 104);
+        for (color, spot) in sent.zones.iter().zip(board.shape.spots()) {
+            assert_eq!(
+                *color,
+                frame.instance_point(part, Some("b"), spot.x, spot.y)
+            );
+        }
+    }
+
+    #[test]
+    fn a_game_group_only_drives_the_assigned_twin_and_then_returns_to_its_local_look() {
+        let (a, b) = (Fake::default(), Fake::default());
+        let ids = ["sdk-game-a", "sdk-game-b"];
+        let mut lamps = [lamp(ids[0], &a), lamp(ids[1], &b)];
+        let mut layout = Layout::default();
+        for id in ids {
+            layout.assign(Element::Mouse, id, "Twin");
+        }
+        let first = layout.slots(Element::Mouse).next().unwrap();
+        let live = Rgb(0, 204, 14);
+        let base = SyncProfile {
+            enabled: true,
+            mode: SyncMode::Solid,
+            brightness: 1.,
+            ..Default::default()
+        };
+        let mut library = ngine_core::desk::studio::Library::new(base, layout);
+        let group = library.add_group("Game").unwrap();
+        assert!(library.toggle_member(group, first) && library.toggle_group(group));
+        library.active_mut().effects.insert(
+            group,
+            SyncProfile {
+                mode: SyncMode::Game,
+                accent: live,
+                ..base
+            },
+        );
+        let scene =
+            SyncFrame::new(base, library.effective_layout(), vec![], 0).with_game_level(Some(1.));
+        let local = Rgb(30, 20, 10);
+        let looks = [look(Effect::Solid, local), Look::default()];
+        let mut stage = Stage::new();
+        stage.paint(&mut lamps, &looks, &job(&ids), Some(&scene));
+        stage.paint(&mut lamps, &looks, &job(&[]), None);
+        let sent = |color| {
+            Call::Sent(Frame {
+                keys: vec![],
+                zones: vec![color; 2],
+            })
+        };
+        assert_eq!(*a.calls.lock().unwrap(), [sent(live), sent(local)]);
+        assert!(b.calls.lock().unwrap().is_empty());
+    }
+
+    #[test]
     fn the_preview_sees_the_sent_frame_and_the_device_gets_its_lights_back_once() {
         let fake = Fake::default();
         let mut lamps = [lamp("preview", &fake)];
@@ -1172,7 +1259,7 @@ pub(super) mod tests {
         assert!(lamps[0].needs_own(&second[0], job.revision));
         stage.paint(&mut lamps, &second, &job, None);
         assert_eq!(f.calls.lock().unwrap().len(), 2);
-        job.targets.usb = [(Element::Mouse, "a".into())].into();
+        job.targets.instances = [(Element::Mouse, "a".into())].into();
         let mut frame = desk(Rgb(4, 5, 6));
         stage.paint(&mut lamps, &second, &job, Some(&frame));
         assert_eq!(f.calls.lock().unwrap().len(), 3);

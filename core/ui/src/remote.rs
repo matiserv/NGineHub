@@ -467,6 +467,11 @@ fn merge(profile: &mut SyncProfile, mode: Option<SyncMode>, change: &RgbChange) 
     profile.intensity = change.intensity.unwrap_or(profile.intensity);
 }
 
+pub(crate) fn saved_looks(cx: &App) -> &[ngine_core::scenes::Scene] {
+    cx.try_global::<Remote>()
+        .map_or(&[], |remote| remote.scenes.list.as_slice())
+}
+
 pub(crate) fn scenes(cx: &App) -> Scenes {
     cx.try_global::<Remote>()
         .map(|remote| remote.scenes.clone())

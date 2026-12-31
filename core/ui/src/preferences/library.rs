@@ -191,8 +191,8 @@ impl Settings {
             return false;
         }
         self.collect_profile();
-        if enabled && !self.effects_supported() {
-            self.notice = Some(t!("hub.linux.unsupported"));
+        if enabled && let Some(message) = self.effects_error() {
+            self.notice = Some(message);
             return false;
         }
         let profile = SyncProfile {
@@ -522,10 +522,11 @@ impl Settings {
         .child(row().flex_wrap().gap_2().children(links))
         .child(hint(t!("studio.shared")));
         let layout = &self.map.layout;
+        let output = ws.edit.project(layout);
         let models = studio::figures::Models::connected(cx);
         for slot in models.slots(layout) {
             let active = group.contains(layout, slot);
-            let note = self.member_effect_note(active, slot);
+            let note = self.member_effect_note(&output, active, slot);
             panel = panel.child(switch(
                 format!("member-{slot:?}"),
                 models.name(layout, slot),

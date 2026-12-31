@@ -6,6 +6,7 @@ use crate::bindings::{
     playback::{Player, Source},
     windows as input,
 };
+use crate::osd_sources::{Engine, Publisher};
 use std::{
     io,
     sync::{Arc, Mutex, mpsc},
@@ -193,8 +194,11 @@ fn run(config: General, stop: mpsc::Receiver<()>, report: Arc<Mutex<Status>>) {
     let mut pending: Option<(Shortcut, u64)> = None;
     let mut actions = vec![];
     let mut installed = false;
+    let mut osd = Publisher::new(Engine::Shortcuts);
+    let mut game = None;
     let origin = Instant::now();
     loop {
+        osd.refresh();
         let now = origin.elapsed().as_millis() as u64;
         let window = input::foreground().filter(|_| !input::recording() && !down(PAUSE_KEY));
         if window != focus {
@@ -203,8 +207,12 @@ fn run(config: General, stop: mpsc::Receiver<()>, report: Arc<Mutex<Status>>) {
             cancel(&mut player);
             installed = false;
             focus = window;
+            osd.profile(None);
+            game = None;
             actions = if focus.is_some() {
-                config.active(&input::foreground_exe().unwrap_or_default())
+                let exe = input::foreground_exe().unwrap_or_default();
+                game = config.game(&exe);
+                config.active(&exe)
             } else {
                 vec![]
             };
@@ -231,6 +239,10 @@ fn run(config: General, stop: mpsc::Receiver<()>, report: Arc<Mutex<Status>>) {
             if player.deadline().is_none() && pending.is_none() {
                 if !installed {
                     let bad = keys.install(&actions);
+                    osd.profile(
+                        game.filter(|g| g.bindings.iter().any(|b| keys.0.contains(b)))
+                            .map(|g| (g.app.as_str(), "NGineHub", g.app.as_str())),
+                    );
                     report.lock().unwrap().unavailable = bad;
                     installed = true;
                 }

@@ -337,7 +337,11 @@ impl App {
         self.telemetry.watch(self.state.game.is_some());
         self.wheel.order(Order::Apply {
             profile: Box::new(profile.clone()),
-            playing: self.state.game.is_some(),
+            game: self
+                .state
+                .game
+                .and_then(|i| self.config.games.get(i))
+                .map(|g| (g.exe.clone(), g.name.clone())),
             bends: self.config.bends_wheel(),
         });
         self.gadgets

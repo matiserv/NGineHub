@@ -382,7 +382,12 @@ impl SyncFrame {
         self.with_script_at(program, MIDDLE)
     }
 
-    fn with_script_at(self, program: Option<&Program>, place: Point) -> Self {
+    fn with_script_at(mut self, program: Option<&Program>, place: Point) -> Self {
+        self.draw_script(program, place);
+        self
+    }
+
+    pub(super) fn draw_script(&mut self, program: Option<&Program>, place: Point) {
         let (presses, count) = newest(&self.events);
         let image = program.map(|program| {
             let moment = Moment {
@@ -392,7 +397,7 @@ impl SyncFrame {
             };
             program.render(&self.profile, moment, place)
         });
-        self.with_image(image)
+        self.image = image;
     }
 }
 

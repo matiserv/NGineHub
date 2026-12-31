@@ -15,6 +15,7 @@ use lifengine_core::{Connection, Engine, Live, command};
 use lifengine_device::axes::Axes;
 use lifengine_device::filter::Filter;
 use lifengine_device::{ps4, wheel};
+use ngine_core::osd_sources::{Engine as OsdEngine, Publisher};
 use ngine_core::trace;
 
 use crate::app::Event;
@@ -39,7 +40,7 @@ pub enum Order {
     Apply {
         profile: Box<Profile>,
         /// Działa gra, do której należy ten profil.
-        playing: bool,
+        game: Option<(String, String)>,
         /// Któryś profil, niekoniecznie ten, zmienia czułość kierownicy.
         bends: bool,
     },
@@ -73,7 +74,13 @@ impl Wheel {
                 shift,
                 revs,
                 profile: Profile::default(),
-                playing: false,
+                game: None,
+                osd: if lifengine_core::ipc::is_apart() {
+                    Publisher::default()
+                } else {
+                    Publisher::new(OsdEngine::Wheel)
+                },
+                applied: false,
                 bends: false,
                 viewing: false,
                 shown: None,
@@ -111,7 +118,9 @@ struct Worker {
     shift: Arc<AtomicBool>,
     revs: Revs,
     profile: Profile,
-    playing: bool,
+    game: Option<(String, String)>,
+    osd: Publisher,
+    applied: bool,
     bends: bool,
     viewing: bool,
     shown: Option<(Live, Instant)>,
@@ -203,6 +212,8 @@ impl Worker {
     }
 
     fn disconnect(&mut self) {
+        self.osd.profile(None);
+        self.applied = false;
         self.presses.send(0);
         self.shown = None;
         self.say(Connection::Absent);
@@ -212,10 +223,11 @@ impl Worker {
         match order {
             Order::Apply {
                 profile,
-                playing,
+                game,
                 bends,
             } => {
-                (self.profile, self.playing, self.bends) = (*profile, playing, bends);
+                (self.profile, self.game, self.bends) = (*profile, game, bends);
+                self.applied = false;
             }
             Order::Viewing(on) => {
                 self.viewing = on;
@@ -288,10 +300,10 @@ impl Worker {
     /// Jeden obrót pętli: ustawienia, odczyt, diody, podgląd.
     fn turn(&mut self, link: &mut Link) -> Result<()> {
         // Poznanie końców osi na chwilę przestawia odczyt, więc nie w grze.
-        if self.bends && !self.playing {
+        if self.bends && self.game.is_none() {
             link.show_the_end(self.profile.range)?;
         }
-        link.set(&self.profile, self.playing)?;
+        link.set(&self.profile, self.game.is_some())?;
         if link.read()? {
             self.presses.send(pressed(&link.report));
         }
@@ -300,6 +312,23 @@ impl Worker {
         {
             let _frame = trace::streaming();
             link.light(leds)?;
+        }
+        // Publish the selected profile only after this wheel accepted it.
+        if !self.applied {
+            self.osd.profile(self.game.as_ref().map(|(exe, title)| {
+                (
+                    exe.as_str(),
+                    "LogiNGine",
+                    if title.is_empty() {
+                        exe.as_str()
+                    } else {
+                        title.as_str()
+                    },
+                )
+            }));
+            self.applied = true;
+        } else {
+            self.osd.refresh();
         }
         if self.viewing {
             self.show(Live {

@@ -208,7 +208,9 @@ impl Mode {
     /// AORUS M2 podaje w OpenRGB 1.1 kolor i zarazem limit zera kolorów. Serwer
     /// odrzuca taki tryb, a usunięcie koloru wywołałoby błąd jego sterownika.
     fn can_be_set(&self) -> bool {
-        !self.has(HAS_OWN_COLORS) || self.colors.len() <= self.color_counts.max as usize
+        !self.has(HAS_OWN_COLORS)
+            || (self.color_counts.min <= u16::MAX as u32
+                && self.colors.len() <= self.color_counts.max as usize)
     }
 
     fn directions(&self) -> Arc<[Choice]> {
@@ -245,7 +247,7 @@ impl Mode {
             controls.push((Setting::RandomColour, Input::Toggle(random)));
         }
         if self.color_source == OWN_COLORS {
-            let colors = (1..).zip(&self.colors);
+            let colors = (1..=u8::MAX).zip(&self.colors);
             controls.extend(colors.map(|(n, c)| (Setting::Colour(n), Input::Colour(*c))));
         }
         controls
@@ -280,7 +282,7 @@ impl Mode {
                 false => LED_COLORS,
             };
         }
-        for (number, color) in (1..).zip(&mut self.colors) {
+        for (number, color) in (1..=u8::MAX).zip(&mut self.colors) {
             if let Some(new) = wanted.colour(Setting::Colour(number))
                 && self.color_source == OWN_COLORS
             {
@@ -303,7 +305,10 @@ impl Mode {
         if !sources.clone().any(|(_, s)| *s == self.color_source) {
             self.color_source = sources.next().map_or(NO_COLORS, |(_, source)| *source);
         }
-        if self.has(HAS_OWN_COLORS) && self.colors.len() < self.color_counts.min as usize {
+        if self.has(HAS_OWN_COLORS)
+            && self.color_counts.min <= u16::MAX as u32
+            && self.colors.len() < self.color_counts.min as usize
+        {
             self.colors.resize(self.color_counts.min as usize, WHITE);
         }
     }
@@ -340,9 +345,17 @@ pub(super) fn streams_colors(vendor: &str, modes: &[Mode]) -> bool {
 
 /// Lista efektów z numerami trybów. Pomija te, których nie da się włączyć.
 pub(super) fn effects(modes: &[Mode]) -> Arc<[Choice]> {
+    choices(modes, false)
+}
+
+pub(super) fn volatile_effects(modes: &[Mode]) -> Arc<[Choice]> {
+    choices(modes, true)
+}
+
+fn choices(modes: &[Mode], volatile: bool) -> Arc<[Choice]> {
     (0..)
         .zip(modes)
-        .filter(|(_, mode)| mode.can_be_set())
+        .filter(|(_, mode)| mode.can_be_set() && (!volatile || !mode.saves_itself()))
         .filter_map(|(value, mode)| {
             let label = effect_label(&mode.name)?;
             Some(Choice { value, label })

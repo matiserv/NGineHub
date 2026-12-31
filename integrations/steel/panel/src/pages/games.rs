@@ -4,7 +4,6 @@ pub use ngine_ui::game_editor::page;
 use ngine_ui::{
     DeviceKind,
     game_editor::{Host, Mouse},
-    lighting::Samples,
     panel::Context,
 };
 use steelngine_core::config::{Equalizer, GameProfile};
@@ -25,9 +24,6 @@ impl Host for Panel {
     }
     fn game_eq(&self) -> &Equalizer {
         &self.config.channels.game.eq
-    }
-    fn samples(&self) -> &Samples {
-        &self.samples
     }
     fn has_mouse(&self) -> bool {
         self.device() != Some(DeviceKind::Keyboard)

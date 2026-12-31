@@ -26,6 +26,9 @@ pub(crate) fn far(dx: f32, dy: f32) -> f32 {
 }
 
 pub fn animated(lighting: &Lighting) -> bool {
+    if let Some(profile) = lighting.studio_profile() {
+        return profile.animated();
+    }
     !matches!(
         lighting.effect,
         Effect::Device | Effect::Off | Effect::Solid | Effect::Gradient
@@ -831,11 +834,9 @@ pub(crate) fn zones_into(
         return false;
     }
     if lighting.effect == Effect::Desk {
-        let phase = now.time * tempo::turns(lighting.speed);
         let ripple = |spot| {
             let point = now.layout.strip(element, spot);
-            let tinted = lighting.tinted(spot, phase);
-            Some(now.desk_color(point, &tinted).scale(lighting.brightness))
+            Some(now.desk_zone(point, lighting, spot))
         };
         return fill(out, spots.map(ripple));
     }

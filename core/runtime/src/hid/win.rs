@@ -130,7 +130,7 @@ pub(super) fn shape(path: &str) -> Option<Shape> {
 
 /// Windows ma osobną ścieżkę dla każdej kolekcji. Kolekcja producenta też może
 /// mieć w raporcie przyciski albo ruch.
-pub(super) fn spot(path: &str) -> Spot {
+pub(crate) fn spot(path: &str) -> Spot {
     let collection = described(path, |caps, description| {
         let [input, output, feature] = counts(caps).map(|counts| {
             // SAFETY: opis żyje do końca `described`.
@@ -152,7 +152,7 @@ fn hardware(path: &str) -> Option<&str> {
     path.split('#').nth(1)
 }
 
-pub(super) fn model(path: &str) -> Option<(u16, u16)> {
+pub(crate) fn model(path: &str) -> Option<(u16, u16)> {
     crate::adapters::usb_model_id(hardware(path)?)
 }
 

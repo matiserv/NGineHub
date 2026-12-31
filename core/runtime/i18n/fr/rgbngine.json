@@ -1,0 +1,8 @@
+{
+  "rgbngine.summary": "Pilotez l’éclairage des appareils détectés par OpenRGB. Les intégrations dédiées sont prioritaires.",
+  "rgbngine.enable": "Activer rgbNgine",
+  "rgbngine.access": "Accès refusé. Vérifiez les autorisations de l’appareil et relancez la détection.",
+  "rgbngine.missing": "OpenRGB n’a trouvé aucun autre appareil. Vérifiez les connexions et les autorisations.",
+  "rgbngine.disabled": "Activez rgbNgine dans Intégrations pour utiliser ces périphériques.",
+  "rgbngine.mismatch": "Le contrôleur et ses zones n’ont pas pu être vérifiés. Le contrôle de l’éclairage est suspendu."
+}

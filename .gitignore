@@ -11,3 +11,7 @@ ustawienia.json
 /lifengine.json
 /device-labels.txt
 __pycache__/
+
+# Lokalny plan rozwoju
+/Plan_rozwoju.md
+/docs_rozowoj/

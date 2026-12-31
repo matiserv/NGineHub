@@ -7,10 +7,9 @@ mod lamp;
 use crate::{Integration, Inventory, hardware::Hardware, openrgb::Sessions};
 use gpui::App;
 use ngine_core::{
-    config::Rgb,
-    desk::{SyncFrame, SyncProfile},
+    desk::SyncProfile,
     layout::{Element, Layout},
-    lights::{Output, Shape, Spot},
+    lights::{Output, Shape},
     openrgb::Family,
     pacing::{Alarm, Waker},
     t,
@@ -106,7 +105,7 @@ impl Parts {
 
     fn for_family(self, family: Family) -> Self {
         match family {
-            Family::Razer => Self::default(),
+            Family::Razer | Family::RgbNgine => Self::default(),
             Family::Gigabyte => self,
             Family::Gainward | Family::CoolerMaster => Self {
                 gpu: self.gpu,
@@ -131,48 +130,76 @@ impl Parts {
     }
 }
 
-/// Części komputera są pojedyncze. Urządzeń USB tej samej kategorii może być
-/// na mapie kilka, więc każde ma własny identyfikator.
+/// Dotychczasowe sterowniki PC mają po jednym wspólnym punkcie na rodzaj
+/// części. Osobne wyjścia, w tym kontrolery SDK bez USB, wybieramy po kluczu.
 #[derive(Clone, Default, PartialEq, Eq)]
 struct Targets {
     parts: Parts,
-    usb: Arc<[(Element, String)]>,
+    instances: Arc<[(Element, String)]>,
+    /// Uprawnione wyjścia rgbNgine, także dla lokalnych efektów poza mapą.
+    routes: Arc<[String]>,
 }
 
 impl Targets {
-    fn usb(id: &str, inventory: &crate::Inventory, layout: &Layout, pc: bool) -> Self {
+    fn from_inventory(id: &str, inventory: &crate::Inventory, layout: &Layout, pc: bool) -> Self {
         let devices = inventory
             .lighting()
             .filter(|r| r.entry.id == id && r.device.shared_rgb)
             .filter_map(|r| {
                 let part = r.device.kind.art();
-                let instance = r.device.instance.as_deref()?;
+                let instance = r
+                    .device
+                    .instance
+                    .as_deref()
+                    .filter(|s| !s.trim().is_empty())?;
                 (allowed(part, pc) && layout.includes(part, Some(instance)))
                     .then(|| (part, instance.to_owned()))
             })
             .collect();
         Self {
-            parts: Parts::default(),
-            usb: devices,
+            instances: devices,
+            ..Default::default()
         }
     }
 
+    fn set_routes(&mut self, inventory: &Inventory, allowed: impl Fn(&str) -> bool) {
+        let mut routes: Vec<_> = inventory
+            .lighting()
+            .filter(|r| crate::hardware::is_rgbngine(r.entry) && r.device.shared_rgb)
+            .filter_map(|r| r.device.instance.as_deref())
+            .filter(|id| !id.trim().is_empty() && allowed(id))
+            .map(str::to_owned)
+            .collect();
+        routes.sort_unstable();
+        routes.dedup();
+        self.instances = self
+            .instances
+            .iter()
+            .filter(|(_, key)| routes.binary_search(key).is_ok())
+            .cloned()
+            .collect();
+        self.routes = routes.into();
+    }
+
     fn includes(&self, part: Element, instance: Option<&str>) -> bool {
-        self.parts.includes(part)
+        (instance.is_none() && self.parts.includes(part))
             || self
-                .usb
+                .instances
                 .iter()
                 .any(|(kind, id)| *kind == part && Some(id.as_str()) == instance)
     }
 
     fn any(&self) -> bool {
-        self.parts.any() || !self.usb.is_empty()
+        self.parts.any() || !self.instances.is_empty()
     }
 }
 
-/// Element wbudowany w komputer. Pozostałe podłącza się przez USB.
+/// Ta sama zgoda na podzespoły PC obowiązuje sterowniki marek i SDK.
 pub(crate) fn is_built_in(part: Element) -> bool {
-    matches!(part, Element::Motherboard | Element::Gpu | Element::Ram)
+    matches!(
+        part,
+        Element::Motherboard | Element::Gpu | Element::Ram | Element::Case | Element::Fan
+    )
 }
 
 fn allowed(part: Element, pc: bool) -> bool {
@@ -269,21 +296,77 @@ impl gpui::Global for Services {}
 
 /// Czy ostatni skan znalazł sprzęt, któremu program może wysyłać kolory.
 pub(crate) fn on_desk(id: &str, inventory: &Inventory, layout: Option<&Layout>) -> bool {
-    layout.is_some_and(|layout| Targets::usb(id, inventory, layout, true).any())
+    layout.is_some_and(|layout| Targets::from_inventory(id, inventory, layout, true).any())
 }
 
-fn present(id: &str, inventory: &Inventory) -> bool {
-    let mut reports = inventory.lighting();
-    reports.any(|report| {
+fn needs_engine(
+    entry: &Integration,
+    profile: &SyncProfile,
+    inventory: &Inventory,
+    layout: Option<&Layout>,
+) -> bool {
+    !(entry.isolated)()
+        && (on_desk(entry.id, inventory, layout)
+            || (entry.game_events
+                && ngine_core::game::Rules::from_profile(profile, layout).sources() != 0))
+}
+
+fn present(entry: &Integration, inventory: &Inventory) -> bool {
+    if crate::hardware::is_rgbngine(entry) {
+        // Dopiero własny serwer zgłosi kontrolery, również na komputerze
+        // bez obsługiwanych urządzeń USB.
+        return enabled(Family::RgbNgine);
+    }
+    inventory.lighting().any(|report| {
         // Własny efekt może mieć też urządzenie, które nie bierze udziału we
         // wspólnym RGB. Wątek otwiera je dopiero, gdy taki efekt istnieje.
         let is_direct = report.entry.rgb.is_some_and(RgbSupport::is_direct);
-        report.entry.id == id && (report.device.shared_rgb || is_direct)
+        report.entry.id == entry.id && (report.device.shared_rgb || is_direct)
     })
 }
 
-/// Marki do uruchomienia po skanie. Podgląd bez urządzeń i sprzęt, którego nie
-/// ma, niczego nie włączają.
+/// Dla rgbNgine USB jest sygnałem do ponownego wykrycia sprzętu. Lista
+/// klientów SDK nie może być wejściem dla skanu, który dopiero ją utworzy.
+/// Dla integracji dedykowanych zachowujemy dotychczasowe filtrowanie.
+fn sdk_request(
+    id: &str,
+    family: Family,
+    inventory: &Inventory,
+    active: bool,
+) -> Option<Vec<String>> {
+    if !active {
+        return None;
+    }
+    if family == Family::RgbNgine {
+        let mut ids: Vec<_> = inventory
+            .usb
+            .iter()
+            .filter(|device| !device.id.trim().is_empty())
+            .map(|device| device.id.clone())
+            .collect();
+        ids.sort_unstable();
+        ids.dedup();
+        return Some(ids);
+    }
+    let mut devices = inventory
+        .lighting()
+        .filter(|r| r.entry.id == id && r.device.shared_rgb)
+        .map(|r| r.device.instance.as_deref())
+        .filter(|instance| {
+            instance.is_none_or(|key| {
+                !key.trim().is_empty() && crate::hardware::sdk_allowed(key, family)
+            })
+        })
+        .peekable();
+    devices.peek()?;
+    Some(devices.flatten().map(str::to_owned).collect())
+}
+
+fn enabled(family: Family) -> bool {
+    family != Family::RgbNgine || ngine_core::openrgb::usb::enabled()
+}
+
+/// Marki do uruchomienia po skanie i opcjonalne wykrywanie przez SDK.
 fn waiting(
     entries: &'static [Integration],
     inventory: &Inventory,
@@ -295,14 +378,18 @@ fn waiting(
     entries
         .iter()
         .filter(|entry| {
-            let lit = matches!(
-                entry.rgb,
-                Some(RgbSupport::Controller(_) | RgbSupport::Direct(_) | RgbSupport::Yielding(..))
-            );
-            lit && crate::login::allows(entry.id)
+            crate::login::allows(entry.id)
                 && !(entry.isolated)()
                 && !owned.contains(entry.id)
-                && present(entry.id, inventory)
+                && matches!(
+                    entry.rgb,
+                    Some(
+                        RgbSupport::Controller(_)
+                            | RgbSupport::Direct(_)
+                            | RgbSupport::Yielding(..),
+                    )
+                )
+                && present(entry, inventory)
         })
         .collect()
 }
@@ -312,7 +399,7 @@ fn readable(entries: &'static [Integration], inventory: &Inventory) -> Vec<Hardw
         .iter()
         .filter(|entry| crate::login::allows(entry.id) && !(entry.isolated)())
         .filter(|entry| {
-            inventory.reports.iter().any(|r| {
+            inventory.lighting().any(|r| {
                 r.entry.id == entry.id
                     && !r
                         .device
@@ -322,7 +409,7 @@ fn readable(entries: &'static [Integration], inventory: &Inventory) -> Vec<Hardw
             })
         })
         .filter_map(|entry| match entry.rgb {
-            Some(RgbSupport::Controller(hardware)) => Some(hardware),
+            Some(RgbSupport::Controller(hardware)) if enabled(hardware.family) => Some(hardware),
             _ => None,
         })
         .collect()
@@ -348,7 +435,7 @@ pub(crate) fn keep_engines(cx: &App) {
         }
     }
     // Marki działające w tym procesie uruchamia pętla okna.
-    let mut embedded = inventory.reports.iter().map(|report| report.entry);
+    let mut embedded = inventory.lighting().map(|report| report.entry);
     let waits = embedded.any(|entry| {
         crate::login::allows(entry.id)
             && is_lit_here(entry, inventory)
@@ -367,7 +454,7 @@ fn has_own_look(key: &str) -> bool {
 pub(crate) fn is_lit_here(entry: &Integration, inventory: &Inventory) -> bool {
     matches!(entry.rgb, Some(RgbSupport::Embedded))
         && !(entry.isolated)()
-        && inventory.reports.iter().any(|report| {
+        && inventory.lighting().any(|report| {
             let device = &report.device;
             let look = device.instance.as_deref().map(|instance| {
                 has_own_look(&ngine_core::lights::key(device.kind.art(), instance))
@@ -408,7 +495,7 @@ fn lit_engines(
     is_ours: impl Fn(&str) -> bool,
 ) -> Vec<(&'static str, Start)> {
     let mut engines: Vec<(&'static str, Start)> = Vec::new();
-    for report in &inventory.reports {
+    for report in inventory.lighting() {
         let entry = report.entry;
         let Some(RgbSupport::Engine(start)) = entry.rgb else {
             continue;
@@ -541,7 +628,9 @@ impl Services {
         self.direct
             .borrow_mut()
             .retain(|_, device| device.integration != entry.id);
-        if let Some(RgbSupport::Controller(hardware)) = entry.rgb {
+        if let Some(RgbSupport::Controller(hardware)) = entry.rgb
+            && enabled(hardware.family)
+        {
             self.sessions.retry(hardware.family);
             self.sessions.survey(hardware.family);
         }
@@ -567,13 +656,13 @@ impl Services {
             }
             let mut targets = match &layout {
                 Some(layout) if support.uses_inventory() => {
-                    Targets::usb(entry.id, inventory, layout, profile.pc)
+                    Targets::from_inventory(entry.id, inventory, layout, profile.pc)
                 }
                 _ => Targets::default(),
             };
             match support {
                 RgbSupport::Engine(start) => {
-                    if (entry.isolated)() || !on_desk(entry.id, inventory, layout.as_ref()) {
+                    if !needs_engine(entry, &profile, inventory, layout.as_ref()) {
                         self.workers.borrow_mut().remove(entry.id);
                     } else if self
                         .status(entry.id)
@@ -595,7 +684,7 @@ impl Services {
                         continue;
                     }
                     targets.parts = parts.unwrap_or_default().for_family(hardware.family);
-                    if inventory.scanned {
+                    if inventory.scanned && hardware.family != Family::RgbNgine {
                         self.direct(
                             entry.id,
                             Opener::alone(crate::hardware::open_native),
@@ -605,19 +694,7 @@ impl Services {
                             true,
                         );
                     }
-                    let mut present = inventory.reports.iter().any(|r| {
-                        r.entry.id == entry.id
-                            && r.device.shared_rgb
-                            && r.device
-                                .instance
-                                .as_deref()
-                                .is_none_or(|id| crate::hardware::sdk_allowed(id, hardware.family))
-                    });
-                    if !inventory.scanned {
-                        // Pierwszy skan jeszcze trwa, więc nic nie wiadomo.
-                        present = self.controllers.borrow().contains_key(entry.id);
-                    }
-                    self.controllers(entry.id, hardware, targets, inventory, present, usb_only);
+                    self.controllers(entry.id, hardware, targets, inventory, usb_only);
                 }
                 RgbSupport::Direct(_) | RgbSupport::Yielding(..) => {
                     let opener = match support {
@@ -647,25 +724,36 @@ impl Services {
         &self,
         id: &'static str,
         hardware: Hardware,
-        targets: Targets,
+        mut targets: Targets,
         inventory: &Inventory,
-        present: bool,
         usb_only: bool,
     ) {
         let mut controllers = self.controllers.borrow_mut();
-        if !present {
+        let active = enabled(hardware.family);
+        if !inventory.scanned && active {
+            // Pierwszy skan ustala pierwszeństwo integracji dedykowanych.
+            if let Some(state) = controllers.get(id) {
+                retarget(state, targets, usb_only);
+            }
+            return;
+        }
+        let Some(expected) = sdk_request(id, hardware.family, inventory, active) else {
             if controllers.remove(id).is_some() {
                 self.sessions.forget(hardware.family);
             }
             return;
-        }
-        let mine = inventory.reports.iter().filter(|r| r.entry.id == id);
-        let expected = mine
-            .filter(|report| report.device.shared_rgb)
-            .filter_map(|report| report.device.instance.clone())
-            .filter(|id| crate::hardware::sdk_allowed(id, hardware.family))
-            .collect();
+        };
         self.sessions.want(hardware, expected);
+        if hardware.family == Family::RgbNgine {
+            let roster = self.sessions.roster(hardware.family);
+            targets.set_routes(inventory, |key| {
+                crate::hardware::sdk_allowed(key, hardware.family)
+                    && roster.as_ref().is_some_and(|r| {
+                        self.sessions
+                            .accepts(hardware.family, r.revision, Some(key))
+                    })
+            });
+        }
         if let Some(state) = controllers.get(id) {
             retarget(state, targets, usb_only);
             return;
@@ -807,30 +895,11 @@ fn finish(handle: &Weak<Order>, support: RgbSupport, result: Result<(), Status>)
     }
 }
 
-/// Diody w jednej linii prowadzimy wzdłuż dłuższej osi urządzenia na mapie,
-/// bo użytkownik mógł je obrócić. Pozostałe mają na mapie swoje miejsca.
-fn sample_into(
-    frame: &SyncFrame,
-    part: Element,
-    instance: Option<&str>,
-    spots: &[Spot],
-    colors: &mut Vec<Rgb>,
-) {
-    let same = |axis: fn(&Spot) -> f32| spots.iter().all(|spot| axis(spot) == axis(&spots[0]));
-    let (upright, level) = (same(|spot| spot.x), same(|spot| spot.y));
-    let light = frame.sampler(part, instance);
-    let color = |spot: &Spot| match (upright, level) {
-        (_, true) => light.strip(spot.x),
-        (true, false) => light.strip(spot.y),
-        (false, false) => light.point(spot.x, spot.y),
-    };
-    colors.extend(spots.iter().map(color));
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{DetectedDevice, DeviceKind, Report};
+    use ngine_core::{desk::SyncFrame, lights::Spot};
 
     #[test]
     fn pc_uses_only_the_components_on_the_map_and_supported_by_its_driver() {
@@ -849,6 +918,7 @@ mod tests {
         layout.set_visible(Element::Motherboard, true);
         layout.set_visible(Element::Gpu, true);
         let all = Parts::visible(&layout);
+        assert!(!all.for_family(Family::RgbNgine).any());
         let gainward = all.for_family(Family::Gainward);
         assert!(gainward.includes(Element::Gpu));
         assert!(!gainward.includes(Element::Motherboard));
@@ -869,7 +939,8 @@ mod tests {
         };
         let mut asus = Targets {
             parts: all.for_family(Family::Asus),
-            usb: vec![(Element::Mouse, "a".to_owned())].into(),
+            instances: vec![(Element::Mouse, "a".to_owned())].into(),
+            ..Default::default()
         };
         assert!(asus.includes(Element::Gpu, None));
         assert!(!asus.includes(Element::Ram, None));
@@ -914,6 +985,126 @@ mod tests {
     };
 
     #[test]
+    fn usb_lighting_on_a_brand_card_uses_the_sdk_route_even_off_the_map() {
+        use crate::devices::tests::{DPI, USB_RGB, mouse, organize};
+        let inventory = organize(vec![
+            mouse(&DPI, "usb-a"),
+            mouse(&DPI, "usb-b"),
+            mouse(&USB_RGB, "usb-a"),
+            mouse(&USB_RGB, "usb-b"),
+        ]);
+        let part = Element::Mouse;
+        let mut layout = Layout::default();
+        layout.assign(part, "usb-a", "Twin #1");
+        layout.assign(part, "usb-b", "Twin #2");
+        let first = layout.slots(part).next().unwrap();
+        layout.set_visible(first, false);
+        let targets = Targets::from_inventory(USB_RGB.id, &inventory, &layout, false);
+        assert!(!targets.includes(part, Some("usb-a")));
+        assert!(targets.includes(part, Some("usb-b")));
+        assert!(!Targets::from_inventory(DPI.id, &inventory, &layout, true).any());
+        // Zmiana widoczności urządzeń nie restartuje wykrywania SDK.
+        assert_eq!(
+            sdk_request(USB_RGB.id, Family::RgbNgine, &inventory, true),
+            Some(vec![])
+        );
+    }
+
+    #[test]
+    fn sdk_route_changes_retarget_local_looks_without_adding_them_to_the_desk() {
+        use crate::devices::tests::{USB_RGB, mouse, organize};
+        let mut modes_only = mouse(&USB_RGB, "modes");
+        modes_only.device.shared_rgb = false;
+        let inventory = organize(vec![
+            mouse(&USB_RGB, "direct"),
+            mouse(&USB_RGB, "sdk"),
+            modes_only,
+        ]);
+        let mut local = Targets::default();
+        local.set_routes(&inventory, |id| id != "direct");
+        assert_eq!(local.routes.as_ref(), ["sdk"]);
+        assert!(!local.any());
+        let state = job(Status::Active, local.clone());
+        local.set_routes(&inventory, |_| false);
+        retarget(&state, local, true);
+        assert_eq!(state.lock().unwrap().revision, 1);
+        let mut shared = Targets::from_inventory(USB_RGB.id, &inventory, &Layout::default(), true);
+        shared.set_routes(&inventory, |id| id != "direct");
+        assert!(shared.includes(Element::Mouse, Some("sdk")));
+        assert!(!shared.includes(Element::Mouse, Some("direct")));
+        assert!(!shared.includes(Element::Mouse, Some("modes")));
+    }
+
+    #[test]
+    fn sdk_discovery_starts_without_usb_and_does_not_depend_on_its_own_reports() {
+        use crate::devices::tests::{USB_RGB, mouse};
+        use ngine_core::adapters::UsbInstance;
+        let scan = |inv: &Inventory, active| sdk_request(USB_RGB.id, Family::RgbNgine, inv, active);
+        let mut inventory = Inventory {
+            scanned: true,
+            ..Default::default()
+        };
+        assert_eq!(scan(&inventory, true), Some(vec![]));
+        assert_eq!(scan(&inventory, false), None);
+        assert_eq!(sdk_request("razer", Family::Razer, &inventory, true), None);
+        inventory.reports.push(mouse(&USB_RGB, "sdk-only"));
+        assert_eq!(scan(&inventory, true), Some(vec![]));
+        let usb = |id: &str| UsbInstance {
+            vid: 123,
+            pid: 987,
+            id: id.into(),
+        };
+        inventory.usb = [usb("b"), usb("a"), usb("b"), usb("")].into();
+        assert_eq!(scan(&inventory, true), Some(vec!["a".into(), "b".into()]));
+        inventory.usb = [usb("b")].into();
+        assert_eq!(scan(&inventory, true), Some(vec!["b".into()]));
+    }
+
+    #[test]
+    fn sdk_parts_require_pc_consent_and_their_own_map_slot() {
+        use crate::devices::tests::{USB_RGB, mouse, organize};
+        for kind in crate::DeviceKind::ALL {
+            let part = kind.art();
+            let mut first = mouse(&USB_RGB, "a");
+            first.device.kind = kind;
+            let mut second = first.clone();
+            second.device.instance = Some("b".into());
+            let inventory = organize(vec![first, second]);
+            let mut layout = Layout::default();
+            layout.set_visible(part, true);
+            crate::studio::assign_instances(&mut layout, &inventory);
+            let hidden = layout
+                .slots(part)
+                .find(|&s| layout.instance_id(s) == Some("b"))
+                .unwrap();
+            layout.set_visible(hidden, false);
+            for pc in [false, true] {
+                let targets = Targets::from_inventory(USB_RGB.id, &inventory, &layout, pc);
+                assert_eq!(
+                    targets.includes(part, Some("a")),
+                    pc || !is_built_in(part),
+                    "{part:?}"
+                );
+                assert!(!targets.includes(part, Some("b")));
+                assert!(!targets.includes(part, None));
+            }
+        }
+    }
+
+    #[test]
+    fn sdk_rejects_anonymous_hardware_even_if_the_map_includes_mice() {
+        use crate::devices::tests::{USB_RGB, mouse};
+        let mut unknown = mouse(&USB_RGB, "not-an-address");
+        unknown.device.instance = None;
+        let inventory = Inventory {
+            reports: vec![unknown, mouse(&USB_RGB, "  ")],
+            scanned: true,
+            ..Default::default()
+        };
+        assert!(!Targets::from_inventory(USB_RGB.id, &inventory, &Layout::default(), true).any());
+    }
+
+    #[test]
     fn shared_rgb_only_starts_brands_with_included_rgb_devices() {
         let entry = Box::leak(Box::new(integration(
             "hyperngine",
@@ -940,6 +1131,43 @@ mod tests {
         assert!(on_desk(entry.id, &inventory, Some(&layout)));
         layout.set_visible(Element::Mouse, false);
         assert!(!on_desk(entry.id, &inventory, Some(&layout)));
+    }
+
+    #[test]
+    fn game_receiver_starts_without_brand_hardware_for_master_or_group_only() {
+        use ngine_core::{
+            desk::SyncMode,
+            game::{Rules, Source},
+        };
+        let inventory = Inventory::default();
+        let mut entry = integration("server", RgbSupport::Engine(|| true), || false);
+        let mut master = SyncProfile {
+            enabled: true,
+            mode: SyncMode::Game,
+            ..Default::default()
+        };
+        assert!(!needs_engine(&entry, &master, &inventory, None));
+        entry.game_events = true;
+        assert!(needs_engine(&entry, &master, &inventory, None));
+        assert_eq!(
+            Rules::from_profile(&master, None).sources(),
+            Source::GameSense.mask()
+        );
+        let effect = master;
+        master.mode = SyncMode::Wave;
+        let mut library = ngine_core::desk::studio::Library::new(master, Layout::default());
+        let group = library.add_group("Mouse").unwrap();
+        assert!(library.toggle_group(group));
+        assert!(library.toggle_member(group, Element::Mouse.into()));
+        library.active_mut().effects.insert(group, effect);
+        let layout = library.effective_layout();
+        assert!(!needs_engine(&entry, &master, &inventory, None));
+        assert!(needs_engine(&entry, &master, &inventory, Some(&layout)));
+        master.enabled = false;
+        assert!(!needs_engine(&entry, &master, &inventory, Some(&layout)));
+        master.enabled = true;
+        entry.isolated = || true;
+        assert!(!needs_engine(&entry, &master, &inventory, Some(&layout)));
     }
 
     #[test]
@@ -1010,7 +1238,7 @@ mod tests {
         let services = Services::default();
         let part = |targets| job(Status::Active, targets);
         let mouse = Targets {
-            usb: vec![(Element::Mouse, "a".to_owned())].into(),
+            instances: vec![(Element::Mouse, "a".to_owned())].into(),
             ..Default::default()
         };
         let mut controllers = services.controllers.borrow_mut();
@@ -1040,7 +1268,7 @@ mod tests {
     fn a_working_twin_does_not_hide_the_failure_of_the_other_one() {
         let services = Services::default();
         let both = Targets {
-            usb: ["one", "two"].map(|id| (Element::Strip, id.into())).into(),
+            instances: ["one", "two"].map(|id| (Element::Strip, id.into())).into(),
             ..Default::default()
         };
         for (id, status) in [("one", Status::Active), ("two", Status::Failed)] {
@@ -1100,7 +1328,7 @@ mod tests {
     #[test]
     fn a_scan_without_changes_keeps_the_running_animation() {
         let mouse = Targets {
-            usb: vec![(Element::Mouse, "a".to_owned())].into(),
+            instances: vec![(Element::Mouse, "a".to_owned())].into(),
             ..Default::default()
         };
         let alarm = Alarm::default();
@@ -1133,7 +1361,7 @@ mod tests {
         let second = layout.slots(Element::Mouse).nth(1).unwrap();
         layout.set_visible(second, false);
         let selected = Targets {
-            usb: vec![(Element::Mouse, "a".to_owned())].into(),
+            instances: vec![(Element::Mouse, "a".to_owned())].into(),
             ..Default::default()
         };
         assert!(selected.includes(Element::Mouse, Some("a")));
@@ -1149,7 +1377,7 @@ mod tests {
         let spots = [(1., 0.), (0.5, 0.5), (0., 0.)].map(|(x, y)| Spot::new(x, y));
         let sample = |part, spots: &[Spot]| {
             let mut colors = Vec::new();
-            sample_into(&frame, part, None, spots, &mut colors);
+            frame.sample_spots_into(part, None, spots, &mut colors);
             colors
         };
         let pixels = sample(Element::Keyboard, &spots);

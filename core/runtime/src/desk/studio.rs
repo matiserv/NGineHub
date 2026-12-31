@@ -323,10 +323,7 @@ impl Library {
         for element in Element::ALL {
             // Przyszłe, jeszcze nieprzypisane sztuki nie dziedziczą zgody
             // niezależnie od widoczności już wybranych egzemplarzy.
-            if layout
-                .slots(element)
-                .any(|s| layout.instance_id(s).is_some())
-            {
+            if !layout.slots(element).any(|s| s == Slot::from(element)) {
                 output.set_visible(element, false);
             }
             for slot in layout.slots(element) {

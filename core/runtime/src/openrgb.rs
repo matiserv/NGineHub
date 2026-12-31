@@ -94,6 +94,7 @@ pub use package::remove_bundled_lighting;
 #[cfg(windows)]
 pub mod pawnio;
 pub mod razer_strip;
+pub mod usb;
 mod zones;
 pub use zones::{has_usb_rgb_board, usb_rgb_board_present};
 
@@ -265,10 +266,11 @@ pub enum Family {
     Asus,
     Msi,
     CoolerMaster,
+    RgbNgine,
 }
 
 impl Family {
-    pub const COUNT: usize = 6;
+    pub const COUNT: usize = 7;
 
     fn has_digital_ports(self) -> bool {
         matches!(
@@ -329,23 +331,34 @@ pub struct Session {
 pub enum StartError {
     Package,
     Server,
+    NoMatch,
+    Access,
 }
 
 impl Session {
     /// Uruchamia jedynie prywatną, zweryfikowaną kopię.
     pub fn open(family: Family) -> Result<Self, StartError> {
+        Self::open_for(family, &[])
+    }
+
+    /// Keep the dedicated sessions' detectors out of the fallback server.
+    pub fn open_for(family: Family, dedicated: &[Family]) -> Result<Self, StartError> {
         if running() != Running::Nobody {
             return Err(StartError::Server);
         }
         {
+            if family == Family::RgbNgine && !usb::enabled() {
+                return Err(StartError::NoMatch);
+            }
             let path = package::executable().map_err(|why| {
                 crate::trace::error("openrgb", format_args!("package: {why}"));
                 StartError::Package
             })?;
-            let (endpoint, server) = managed::start(&path, Some(family), false).map_err(|why| {
-                crate::trace::error("openrgb", format_args!("server for {family:?}: {why}"));
-                StartError::Server
-            })?;
+            let (endpoint, server) = managed::start(&path, Some(family), false, dedicated)
+                .map_err(|why| {
+                    crate::trace::error("openrgb", format_args!("server for {family:?}: {why}"));
+                    StartError::Server
+                })?;
             if family.has_digital_ports() {
                 if family == Family::Gigabyte
                     && let Err(why) = digital::scan_gen2(endpoint)
@@ -417,6 +430,18 @@ impl Session {
 
     /// Pobiera strefy i możliwości w tym samym skanie co identyfikatory.
     pub fn survey(&self) -> io::Result<Vec<Found>> {
+        if self.family == Family::RgbNgine {
+            // A malformed descriptor from one driver must not hide every
+            // other controller on a mixed bus.
+            return query_at(self.endpoint, |client| {
+                Ok(client
+                    .lenient()?
+                    .into_iter()
+                    .flatten()
+                    .map(usb::found)
+                    .collect())
+            });
+        }
         Ok(self.details()?.into_iter().map(Details::found).collect())
     }
 
@@ -435,10 +460,29 @@ impl Session {
     /// Otwiera jedno połączenie na czas animacji. Właściciel musi zachować sesję.
     /// Po błędzie strumień zamykamy i wymagamy ponownego wyboru kontrolera.
     pub fn stream(&self, device: &Controller) -> io::Result<ColorStream> {
+        self.stream_for(device, None)
+    }
+
+    pub fn stream_for(
+        &self,
+        device: &Controller,
+        instance: Option<&str>,
+    ) -> io::Result<ColorStream> {
+        let generic = self.family == Family::RgbNgine;
+        if generic
+            && (!usb::enabled()
+                || instance.is_none()
+                || usb::identify(device).as_deref() != instance)
+        {
+            return Err(ErrorKind::PermissionDenied.into());
+        }
         let shared = self.family.has_parts() || razer_strip::is_argb(device);
         let lock = shared.then(|| self.lock.clone());
         let _guard = lock.as_ref().map(|lock| lock.lock().unwrap());
         let mut stream = Client::connect(self.endpoint)?.stream(device)?;
+        if generic {
+            stream.instance = instance.map(str::to_owned);
+        }
         stream.lock = lock.clone();
         stream.originals = self.originals.clone();
         Ok(stream)
@@ -509,6 +553,8 @@ fn query_at<T>(endpoint: Endpoint, query: impl Fn(&mut Client) -> io::Result<T>)
 /// nadaje zmienne indeksy, więc weryfikujemy wybrany kontroler przed każdą klatką.
 pub struct ColorStream {
     client: Client,
+    instance: Option<String>,
+    layout: Vec<zones::Zone>,
     id: u32,
     device: Controller,
     lock: Option<Arc<Mutex<()>>>,
@@ -521,6 +567,20 @@ pub struct ColorStream {
 }
 
 impl ColorStream {
+    fn validate(&self, current: &Details) -> io::Result<()> {
+        if current.device != self.device {
+            return Err(ErrorKind::NotFound.into());
+        }
+        if let Some(expected) = &self.instance
+            && (!usb::current(&current.device, expected)
+                || self.layout != current.zones
+                || !usb::can_stream(current))
+        {
+            return Err(ErrorKind::PermissionDenied.into());
+        }
+        Ok(())
+    }
+
     /// `ResourceBusy` oznacza, że ktoś inny wybrał w tym czasie własny efekt.
     pub fn set_colors(&mut self, colors: &[Rgb]) -> io::Result<()> {
         if colors.len() != self.device.leds {
@@ -557,11 +617,11 @@ impl ColorStream {
         let _guard = self.lock.as_ref().map(|lock| lock.lock().unwrap());
         self.client.renew();
         let current = self.client.details(self.id)?;
-        if current.device != self.device
-            || self
-                .digital
-                .as_ref()
-                .is_some_and(|known| !known.matches(&current))
+        self.validate(&current)?;
+        if self
+            .digital
+            .as_ref()
+            .is_some_and(|known| !known.matches(&current))
         {
             return Err(io::Error::from(ErrorKind::NotFound));
         }
@@ -592,9 +652,7 @@ impl ColorStream {
         let _guard = self.lock.as_ref().map(|lock| lock.lock().unwrap());
         self.client.renew();
         let before = self.client.details(self.id)?;
-        if before.device != self.device {
-            return Err(io::Error::from(ErrorKind::NotFound));
-        }
+        self.validate(&before)?;
         // Po przeniesieniu taśmy na inne złącze suma diod może pozostać taka sama.
         if let Some(expected) = self.strip_lengths
             && expected != razer_strip::Lengths::from_details(&before)?
@@ -620,7 +678,8 @@ impl ColorStream {
             }
             self.client.send(self.id, CUSTOM_MODE, &[])?;
             let mode = self.client.details(self.id)?;
-            if mode.device != self.device || !mode.direct {
+            self.validate(&mode)?;
+            if !mode.direct {
                 return Err(io::Error::from(ErrorKind::Unsupported));
             }
             if self.strip_lengths.is_some() && mode.led_zones() != before.led_zones() {
@@ -632,6 +691,7 @@ impl ColorStream {
         // tym samym połączeniem sprawdza ich obsługę przed zamknięciem gniazda.
         if self.first {
             let after = self.client.details(self.id)?;
+            self.validate(&after)?;
             if after.device != self.device || !after.direct || after.colors != self.packet[6..] {
                 return Err(invalid());
             }
@@ -827,6 +887,8 @@ impl Client {
             .transpose()?;
         Ok(ColorStream {
             client: self,
+            instance: None,
+            layout: details.zones.clone(),
             id,
             device: device.clone(),
             lock: None,
@@ -991,8 +1053,13 @@ fn parse_controller(payload: &[u8], version: u32) -> io::Result<Details> {
     let vendor = data.string()?.to_owned();
     data.string()?; // opis
     data.string()?; // wersja
-    data.string()?; // numer seryjny
-    let location = data.string()?.to_owned();
+    let serial = data.string()?.trim();
+    let mut location = data.string()?.to_owned();
+    // Some network and virtual devices only expose a serial. Never store
+    // the raw serial in a profile or publish it in the label.
+    if location.trim().is_empty() && !serial.is_empty() {
+        location = format!("SDK: {}", crate::adapters::interface_key(serial));
+    }
 
     let mode_count = data.count()?;
     let active = data.u32()? as usize;

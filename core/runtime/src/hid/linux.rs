@@ -47,13 +47,13 @@ pub(super) fn descriptor(path: &str) -> Option<Vec<u8>> {
 
 const CLASS: &str = "/sys/class/hidraw";
 
-pub(super) fn model(path: &str) -> Option<(u16, u16)> {
+pub(crate) fn model(path: &str) -> Option<(u16, u16)> {
     crate::adapters::usb_model_for_hid(path)
 }
 
 /// Wszystkie kolekcje ścieżki, a nie tylko pierwsza z listy hidapi: klawiatura
 /// i multimedia mają często ten sam hidraw co kolekcja producenta.
-pub(super) fn spot(path: &str) -> Spot {
+pub(crate) fn spot(path: &str) -> Spot {
     let interface = crate::adapters::usb_interface_for_hid(path);
     let collections = descriptor(path).and_then(|bytes| privacy::collections(&bytes));
     privacy::spot(interface, collections.as_deref())

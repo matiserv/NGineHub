@@ -1920,6 +1920,10 @@ Search for the MS- code on your board or its USB ID. Several boards can share a 
 - Delux M600 Pro USB
 
 
+## rgbNgine (OpenRGB)
+
+Enable [rgbNgine](docs/rgb.md#rgbngine) to discover additional lighting controllers through OpenRGB. Dedicated integrations take priority. Dynamically detected devices are excluded from the model totals and USB appendix.
+
 ## Network lighting
 
 ### Expected to work

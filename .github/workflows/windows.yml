@@ -61,6 +61,17 @@ jobs:
       - name: Test OLED SDK against the Rust named pipe server
         run: cargo test --workspace --locked --lib python_demo_server -- --ignored
 
+      - name: Exercise local game lighting transports and the optional native provider
+        run: |
+          cargo build --locked -p ngine-chroma
+          if ($LASTEXITCODE -ne 0) { throw 'Native RGB provider build failed.' }
+          cargo test --locked -p steelngine-engine --lib gamesense::server -- --ignored
+
+      - name: Test both Windows LED SDK provider architectures with the LGS server
+        run: |
+          .\sdk\game-rgb\logitech\build.ps1 -Tests
+          cargo test --locked -p ngine-core --lib lightsync_sdk_process_roundtrip -- --ignored
+
       - name: Test libraries in all four languages
         run: .\scripts\test-languages.ps1
 
@@ -109,7 +120,9 @@ jobs:
               'LICENSE', 'README.md', 'oled.py', 'demo.py', 'test_oled.py', 'test_pipe.py'
           )
           Test-SdkArchive 'Game-RGB' @(
-              'LICENSE', 'README.md', 'game_rgb.py', 'demo.py', 'test_game_rgb.py'
+              'LICENSE', 'README.md', 'game_rgb.py', 'demo.py', 'test_game_rgb.py',
+              'lightsync.py', 'test_lightsync.py', 'events.py', 'test_events.py',
+              'ngine_chroma.dll', 'native/README.md', 'logitech/README.md', 'THIRD-PARTY-NOTICES.txt'
           )
           Test-SdkArchive 'API' @(
               'LICENSE', 'api.md', 'hub.py', 'demo.py', 'test_hub.py',

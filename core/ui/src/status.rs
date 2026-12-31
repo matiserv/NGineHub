@@ -130,6 +130,13 @@ pub(crate) fn battery_sources(cx: &App) -> Vec<String> {
     cx.global::<Status>().history.lines()
 }
 
+#[cfg(windows)]
+pub(crate) fn power(cx: &App) -> Vec<crate::osd::Power> {
+    cx.try_global::<Status>()
+        .map(|s| s.history.power())
+        .unwrap_or_default()
+}
+
 pub(crate) fn battery(provider: &str, instance: &str, cx: &App) -> Option<Battery> {
     let (_, reading) = cx
         .try_global::<Status>()?
@@ -288,6 +295,7 @@ pub(crate) fn monitor(
     } else {
         Preferences::load()
     };
+    ngine_core::openrgb::usb::set_enabled(preferences.as_ref().is_ok_and(|p| p.rgbngine));
     cx.set_global(Status {
         broken: preferences.is_err(),
         preferences: preferences.unwrap_or_default(),
@@ -425,6 +433,8 @@ fn publish(
             .map(|(entry, reading)| (key(entry, Some(&reading.instance)), reading.battery)),
     );
     status.readings = readings;
+    #[cfg(windows)]
+    crate::osd::battery_update(cx);
     notify(nav, cx);
     if changed {
         #[cfg(windows)]

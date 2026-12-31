@@ -9,6 +9,7 @@ SetCompressor /SOLID lzma
 !include x64.nsh
 !include FileFunc.nsh
 !include WordFunc.nsh
+!include "${__FILEDIR__}\moments.nsh"
 
 Var Stage
 Var PreviousVersion
@@ -67,6 +68,11 @@ VIAddVersionKey "LegalCopyright" ""
   "Another NGineHub setup is running." \
   "Eine weitere NGineHub-Installation läuft bereits." \
   "Une autre installation de NGineHub est en cours."
+!insertmacro Text MomentsBusy \
+  "Nie można teraz zastąpić pliku momentsNgine. Poczekaj na zakończenie zapisu klipu lub eksportu i spróbuj ponownie." \
+  "The momentsNgine file is still in use or unavailable. Wait for clips and exports to finish and try again." \
+  "Die Datei von momentsNgine ist noch belegt oder nicht verfügbar. Warte, bis die Clips und Exporte gespeichert sind, und versuche es erneut." \
+  "Le fichier momentsNgine est occupé ou indisponible. Attendez la fin de l’enregistrement ou de l’exportation et réessayez."
 !insertmacro Text CloseError \
   "Nie udało się zakończyć $1. Zamknij aplikację i gry korzystające z jej dodatków, a następnie spróbuj ponownie." \
   "Could not stop $1. Close the app and any games using its plugins, then try again." \
@@ -102,6 +108,16 @@ VIAddVersionKey "LegalCopyright" ""
   "A system-wide AudioNGine audio effect is active. To remove it, cancel and disable the effect in AudioNGine. Continue without removing it?" \
   "Ein systemweiter AudioNGine-Audioeffekt ist aktiv. Zum Entfernen abbrechen und den Effekt in AudioNGine deaktivieren. Ohne Entfernen fortfahren?" \
   "Un effet audio système de AudioNGine est actif. Pour le retirer, annulez et désactivez-le dans AudioNGine. Continuer sans le retirer ?"
+!insertmacro Text un.Lightsync \
+  "Wyłączyć obsługę LIGHTSYNC bez G HUB dla wszystkich użytkowników? Zapisane wpisy G HUB wrócą na miejsce aktywnych wpisów NGine. Zamknij gry i potwierdź zmianę jako administrator. Wybierz Nie, aby zachować moduł dla innych instalacji NGineHub." \
+  "Turn off LIGHTSYNC without G HUB for all users? NGine will restore any saved G HUB entries where NGine is still registered. Close games and confirm as administrator. Choose No to keep the provider for other NGineHub installations." \
+  "LIGHTSYNC ohne G HUB für alle Benutzer deaktivieren? NGine stellt gesicherte G HUB-Einträge wieder her, sofern NGine noch registriert ist. Schließe die Spiele und bestätige mit Administratorrechten. Wähle Nein, um das Modul für andere NGineHub-Installationen zu behalten." \
+  "Désactiver LIGHTSYNC sans G HUB pour tous les utilisateurs ? NGine restaurera les entrées G HUB sauvegardées là où NGine est encore enregistré. Fermez les jeux et confirmez en tant qu’administrateur. Choisissez Non pour conserver le module pour les autres installations de NGineHub."
+!insertmacro Text un.LightsyncFailed \
+  "Nie udało się wyłączyć modułu LIGHTSYNC. Zamknij gry i sprawdź stan modułu w Studiu RGB przed ponowną próbą." \
+  "Could not turn off LIGHTSYNC. Close games and check the provider status in RGB Studio before retrying." \
+  "LIGHTSYNC konnte nicht deaktiviert werden. Schließe die Spiele und prüfe vor dem nächsten Versuch den Modulstatus im RGB-Studio." \
+  "Impossible de désactiver LIGHTSYNC. Fermez les jeux et vérifiez l’état du module dans le Studio RGB avant de réessayer."
 !insertmacro Text un.AudioRecovery \
   "Nie udało się potwierdzić przywrócenia wszystkich ustawień dźwięku. Głośność aplikacji, domyślne urządzenia lub wyciszenie mikrofonu mogą pozostać zmienione.$\r$\n$\r$\nTak — spróbuj ponownie po podłączeniu urządzeń i uruchomieniu aplikacji.$\r$\nNie — odinstaluj mimo to. Pliki odzyskiwania pozostaną na dysku.$\r$\nAnuluj — zachowaj NGineHub." \
   "Some audio settings could not be verified. App volumes, default devices or microphone mute may still be changed.$\r$\n$\r$\nYes — retry after reconnecting devices and opening your apps.$\r$\nNo — uninstall anyway and keep recovery files on disk.$\r$\nCancel — keep NGineHub installed." \
@@ -140,6 +156,7 @@ VIAddVersionKey "LegalCopyright" ""
   !insertmacro ${Action} "aimngine.exe"
   !insertmacro ${Action} "ngine-chatmix.exe"
   !insertmacro ${Action} "steelngine-engine.exe"
+  !insertmacro ${Action} "momentsngine.exe"
   !insertmacro ${Action} "logingine-engine.exe"
   !insertmacro ${Action} "steelngine_effect.dll"
   !insertmacro ${Action} "lifengine_ets2.dll"
@@ -147,6 +164,9 @@ VIAddVersionKey "LegalCopyright" ""
   !insertmacro ${Action} "OpenRGB.zip"
   !insertmacro ${Action} "OpenRGB-LICENSE.txt"
   !insertmacro ${Action} "OpenRGB-source.tar.gz"
+  !insertmacro ${Action} "PresentMon.exe"
+  !insertmacro ${Action} "PresentMon-LICENSE.txt"
+  !insertmacro ${Action} "PresentMon-THIRD_PARTY.txt"
 !macroend
 
 !macro AllFiles Action
@@ -234,6 +254,7 @@ VIAddVersionKey "LegalCopyright" ""
   ${Else}
     !insertmacro Stop "lifengine-engine.exe" "${LifeCommand}"
   ${EndIf}
+  !insertmacro WaitForMoments 300
 !macroend
 
 !macro Extract FileName
@@ -334,6 +355,9 @@ Function RecoverStage
       Abort "$(RestoreError)"
     ${EndIf}
     ${If} ${FileExists} "$Stage\active.ini"
+      ; Do not restore an interrupted setup over a running clip worker.
+      !insertmacro WaitForMoments 300
+      !insertmacro ReleaseMoments
       ClearErrors
       ReadINIStr $6 "$Stage\active.ini" "setup" "previous"
       IfErrors interrupted
@@ -452,6 +476,7 @@ Section "NGineHub" SecApp
   ${EndIf}
   ClearErrors
   !insertmacro AllFiles Replace
+  !insertmacro ReleaseMoments
 
   ClearErrors
   WriteRegStr HKCU "${UNINSTALL}" "DisplayName" "${APP}"
@@ -510,6 +535,7 @@ Section "NGineHub" SecApp
       WriteRegStr HKCU "${UNINSTALL}" "DisplayVersion" "$PreviousVersion"
     ${EndIf}
   rollback:
+    !insertmacro ReleaseMoments
     ClearErrors
     !insertmacro AllFiles Restore
     !insertmacro RenamedLaunchers RestoreLegacy
@@ -606,6 +632,22 @@ Function un.CheckAudioRecovery
 FunctionEnd
 
 Section "Uninstall"
+  ${IfNot} ${Silent}
+  ${AndIf} ${FileExists} "$PROGRAMFILES64\NGineHub LED\owner"
+  ${AndIf} ${FileExists} "$INSTDIR\nginehub.exe"
+    MessageBox MB_YESNOCANCEL|MB_ICONQUESTION "$(un.Lightsync)" IDYES disableLED IDNO keepLED
+    SetErrorLevel 2
+    Abort
+    disableLED:
+      ClearErrors
+      ExecWait '"$INSTDIR\nginehub.exe" --remove-lightsync' $0
+      ${If} ${Errors}
+      ${OrIf} $0 != 0
+        SetErrorLevel 2
+        Abort "$(un.LightsyncFailed)"
+      ${EndIf}
+    keepLED:
+  ${EndIf}
   ; --odinstaluj obejmuje zamknięcie oraz przywrócenie ustawień G HUB.
   !insertmacro StopApps "--zakoncz"
   Call un.CheckAudioRecovery
@@ -616,15 +658,24 @@ Section "Uninstall"
   ${EndIf}
   ${If} ${FileExists} "$INSTDIR\nginehub.exe"
     ExecWait '"$INSTDIR\nginehub.exe" --remove-bundled-lighting' $0
+    ; Windows asks before it removes the trusted certificate, so not in silent mode.
+    ${IfNot} ${Silent}
+      ExecWait '"$INSTDIR\nginehub.exe" --remove-chroma-trust' $0
+    ${EndIf}
   ${EndIf}
+  ; Without its key the certificate is useless, even if it stays trusted.
+  Delete "$LOCALAPPDATA\NGineHub\game-rgb\chromasdk.dpapi"
+  Delete "$LOCALAPPDATA\NGineHub\game-rgb\chromasdk.cer"
   Delete "$INSTDIR\audiongine-owner.state"
   Delete "$LOCALAPPDATA\NGineHub\.openrgb.lock"
   ClearErrors
   !insertmacro Payload RemoveFile
   ${If} ${Errors}
+    !insertmacro ReleaseMoments
     SetErrorLevel 2
     Abort "$(un.FileError)"
   ${EndIf}
+  !insertmacro ReleaseMoments
   !insertmacro RemoveAutostart "SteelNGine" '"$INSTDIR\steelngine-engine.exe"'
   !insertmacro RemoveAutostart "AudioNGine" '"$INSTDIR\audiongine-engine.exe" --startup'
   !insertmacro RemoveAutostart "LogiNGine" '"$INSTDIR\logingine-engine.exe"'

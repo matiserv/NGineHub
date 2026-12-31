@@ -108,6 +108,15 @@ def check_contracts(path, text):
 def check_source(path, text):
     # Secondary checks catch re-exports and native APIs in otherwise legitimate
     # dependencies. Point to the first offending line for each source file.
+    # Firmware effect lists are distinct. Only the software RGB editor can
+    # enumerate the application's catalogue or own effect thumbnails.
+    if path.parts[:2] != ("core", "runtime") and path.parts[:4] != ("core", "ui", "src", "lighting"):
+        for line, source in enumerate(text.splitlines(), 1):
+            code = source.split("//", 1)[0]
+            if re.search(r"\b(?:Effect|Ambient)\s*::\s*GROUPS\b|\bImpact\s*::\s*ALL\b"
+                         r"|\blighting\s*::\s*Samples\b|\bfn\s+effect_card\b", code):
+                yield f"{path}:{line}: use desk::catalogue and the RGB editor in core/ui/src/lighting"
+                break
     if path.parts[:2] != ("core", "tray"):
         for line, source in enumerate(text.splitlines(), 1):
             source = source.split("//", 1)[0]

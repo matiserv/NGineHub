@@ -58,6 +58,47 @@ const DESK_KIT: (&str, &str, &str, &str) = (
 #[cfg(not(windows))]
 const DESK_KIT: (&str, &str, &str, &str) = ("razer", "Huntsman Mini", "Basilisk V3", "Kraken V3");
 
+// --device --mouse --steel-mice --map-focus. Only the first demo mouse
+// belongs to this group. Publish a fixed colour under its synthetic ID.
+fn demo_focus() -> ngine_core::live::Publisher {
+    use ngine_core::{
+        config::Rgb,
+        desk::{SyncMode, SyncProfile, studio::Library},
+        lights, live,
+    };
+    let mouse = device_demo::connected(device_demo::KEYBOARD)
+        .into_iter()
+        .find(|d| d.kind == DeviceKind::Mouse)
+        .unwrap();
+    let part = mouse.kind.art();
+    let mut lib = Library::load().unwrap();
+    lib.active_mut().sync.enabled = true;
+    let layout = &mut lib.active_mut().layout;
+    layout.assign(part, &mouse.instance, &mouse.name);
+    let slot = layout.slots(part).next().unwrap();
+    layout.set_visible(slot, true);
+    let group = lib.add_group("Aurora").unwrap();
+    lib.toggle_group(group);
+    lib.toggle_member(group, slot);
+    let color = Rgb(40, 211, 255);
+    lib.active_mut().effects.insert(
+        group,
+        SyncProfile {
+            mode: SyncMode::Solid,
+            color,
+            brightness: 1.,
+            ..Default::default()
+        },
+    );
+    lib.apply(None, None).unwrap();
+    let mut output = live::Publisher::new(&lights::key(part, &mouse.instance));
+    output.publish(&live::Frame {
+        keys: Vec::new(),
+        zones: vec![color; mouse.lights.unwrap().shape.spots().len()],
+    });
+    output
+}
+
 // --layout --desk-demo lub --rgb --desk-demo [--image-demo] [--en].
 // Dane i zmiany w katalogu testowym.
 fn demo_desk() {
@@ -80,6 +121,33 @@ fn demo_desk() {
         pc: true,
         ..Default::default()
     };
+    if std::env::args().any(|arg| {
+        matches!(
+            arg.as_str(),
+            "--game-demo" | "--game-actions" | "--game-low" | "--game-stats"
+        )
+    }) {
+        use ngine_core::game::{Source, Trigger, View};
+        profile.mode = SyncMode::Game;
+        profile.game_source = if std::env::args().any(|arg| arg == "--chroma") {
+            Source::Chroma
+        } else if std::env::args().any(|arg| arg == "--lightsync") {
+            Source::Lightsync
+        } else {
+            Source::Auto
+        };
+        profile.game_view = if std::env::args().any(|arg| arg == "--game-actions") {
+            profile.game_trigger = Trigger::Kill;
+            View::Action
+        } else if profile.game_source.supports(View::Low)
+            && std::env::args().any(|arg| arg == "--game-low")
+        {
+            profile.game_threshold = 25;
+            View::Low
+        } else {
+            View::Lighting
+        };
+    }
     if std::env::args().any(|arg| arg == "--image-demo") {
         use ngine_core::desk::media::{Clip, HEIGHT, ImageFrame, WIDTH};
         // Przykładowa klatka bez czytania pulpitu i zdjęć użytkownika.
@@ -104,11 +172,66 @@ fn demo_desk() {
     profile.save().unwrap();
 }
 
+/// --rgb --desk-demo --game-stats [--disconnected | --empty]
+/// UI fixture only. No listener, shared memory publisher or live events.
+#[cfg(debug_assertions)]
+fn game_stats(cx: &mut App) {
+    use ngine_core::game::{Diagnostics, EventRecord, EventStats, Outcome, Source, Trigger};
+    let game = "orbit";
+    let mut data = Diagnostics::default();
+    if !std::env::args().any(|arg| arg == "--disconnected") {
+        data.selected = game.into();
+        data.active = Source::GameSense.mask() | Source::Lightsync.mask() | Source::Chroma.mask();
+    }
+    if !std::env::args().any(|arg| arg == "--empty") {
+        let record = |source, outcome, event_id, latency_us| EventRecord {
+            event_id,
+            source,
+            outcome,
+            latency_us,
+            trigger: Trigger::Kill,
+        };
+        data.stats = Some(EventStats {
+            game: game.into(),
+            received: 80,
+            accepted: 47,
+            duplicates: 23,
+            standby: 9,
+            errors: 1,
+            samples: 64,
+            last_us: 72,
+            p50_us: 184,
+            p95_us: 1420,
+            recent: vec![
+                record(Source::Chroma, Outcome::Duplicate, 47, 72),
+                record(Source::Lightsync, Outcome::Standby, 47, 19),
+                record(Source::GameSense, Outcome::Accepted, 47, 1210),
+                record(Source::Ngine, Outcome::Error, 0, 8),
+            ],
+        });
+    }
+    ngine_ui::lighting::preview_game_stats(cx, data);
+}
+
 fn landing(nav: Navigation, cx: &mut App) -> PanelView {
     struct Opened;
     impl Global for Opened {}
+    #[cfg(windows)]
+    if std::env::args().nth(1).as_deref() == Some("--overlay") && !cx.has_global::<Opened>() {
+        cx.set_global(Opened);
+        nav.show("hub-overlay");
+    }
+    #[cfg(windows)]
+    if std::env::args().nth(1).as_deref() == Some("--clips") && !cx.has_global::<Opened>() {
+        cx.set_global(Opened);
+        nav.show("hub-moments");
+    }
     if std::env::args().nth(1).as_deref() == Some("--rgb") && !cx.has_global::<Opened>() {
         cx.set_global(Opened);
+        #[cfg(debug_assertions)]
+        if std::env::args().any(|arg| arg == "--game-stats") {
+            game_stats(cx);
+        }
         nav.shared_rgb();
     }
     if std::env::args().nth(1).as_deref() == Some("--profiles") && !cx.has_global::<Opened>() {
@@ -254,6 +377,9 @@ fn main() -> std::process::ExitCode {
             .unwrap()
     };
     let nubi = index("nubi");
+    let _focus = (std::env::args().nth(1).as_deref() == Some("--device")
+        && std::env::args().any(|arg| arg == "--map-focus"))
+    .then(demo_focus);
     let desk = std::env::args().any(|arg| arg == "--desk-demo");
     if desk {
         demo_desk();
@@ -369,6 +495,16 @@ fn main() -> std::process::ExitCode {
             entries[nubi].devices = &[DeviceKind::Mouse];
             entries[nubi].name = "Mouse demo";
             entries[nubi].rgb = None;
+            #[cfg(windows)]
+            if std::env::args().any(|arg| arg == "--steel-mice") {
+                const MICE: Integration = Integration {
+                    artwork: steelngine::INTEGRATION.artwork,
+                    rgb: None,
+                    ..nubi::INTEGRATION
+                };
+                entries[nubi].artwork = MICE.artwork;
+                entries[nubi].mount = |tab, _, cx| device_demo::mount(&MICE, tab, cx);
+            }
         }
         // Rysunki modeli należą do marki, więc G502 pokazuje się pod Logitech.
         #[cfg(windows)]

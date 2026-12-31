@@ -4,13 +4,8 @@
 use std::{fmt, io};
 
 use base64::{Engine, prelude::BASE64_STANDARD};
+use ngine_core::dpapi;
 use serde::{Deserialize, Serialize};
-use windows::Win32::{
-    Foundation::{HLOCAL, LocalFree},
-    Security::Cryptography::{
-        CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData, CryptUnprotectData,
-    },
-};
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -24,43 +19,19 @@ impl fmt::Debug for Secret {
 
 impl Secret {
     pub fn seal(text: &str) -> io::Result<Self> {
-        let sealed = convert(text.as_bytes(), true)?;
+        let sealed = dpapi::protect(text.as_bytes())?;
         Ok(Self(BASE64_STANDARD.encode(sealed)))
     }
 
     pub fn open(&self) -> io::Result<String> {
         let sealed = BASE64_STANDARD.decode(&self.0).map_err(invalid)?;
-        String::from_utf8(convert(&sealed, false)?).map_err(invalid)
+        String::from_utf8(dpapi::unprotect(&sealed)?).map_err(invalid)
     }
 }
 
 /// Bez treści błędu, bo mogłaby zawierać kawałek klucza.
 fn invalid<E>(_: E) -> io::Error {
     io::ErrorKind::InvalidData.into()
-}
-
-fn convert(bytes: &[u8], protect: bool) -> io::Result<Vec<u8>> {
-    let input = CRYPT_INTEGER_BLOB {
-        cbData: u32::try_from(bytes.len()).map_err(invalid)?,
-        pbData: bytes.as_ptr().cast_mut(),
-    };
-    let mut output = CRYPT_INTEGER_BLOB::default();
-    let flags = CRYPTPROTECT_UI_FORBIDDEN;
-    // SAFETY: wejście żyje do końca wywołania i system go nie zmienia.
-    unsafe {
-        if protect {
-            CryptProtectData(&input, None, None, None, None, flags, &mut output)
-        } else {
-            CryptUnprotectData(&input, None, None, None, None, flags, &mut output)
-        }
-    }
-    .map_err(invalid)?;
-    // SAFETY: po sukcesie system oddaje bufor tej długości, a my go zwalniamy.
-    unsafe {
-        let result = std::slice::from_raw_parts(output.pbData, output.cbData as usize).to_vec();
-        LocalFree(Some(HLOCAL(output.pbData.cast())));
-        Ok(result)
-    }
 }
 
 #[cfg(test)]

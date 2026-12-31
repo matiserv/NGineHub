@@ -8,6 +8,55 @@ SETUP = (ROOT / "installer/setup.nsi").read_text(encoding="utf-8")
 
 
 class Packaging(unittest.TestCase):
+    def test_presentmon_and_notices_in_both_windows_packages(self):
+        from presentmon import FILES
+
+        portable = (ROOT / 'scripts/build-windows.ps1').read_text(encoding="utf-8")
+        payload = SETUP.split("!macro Payload Action", 1)[1].split("!macroend", 1)[0]
+        self.assertLess(portable.index('presentmon.py'), portable.index('Compress-Archive -LiteralPath'))
+        self.assertEqual(set(FILES), {"PresentMon.exe", "PresentMon-LICENSE.txt", "PresentMon-THIRD_PARTY.txt"})
+        for name in FILES:
+            self.assertEqual(payload.count('!insertmacro ${Action} "' + name + '"'), 1)
+            self.assertEqual(len(re.findall(r"(?m)^ +\$payload \+= .*'" + re.escape(name) + "'", portable)), 1)
+
+    def test_presentmon_verifies_download_and_offline_cache_before_publication(self):
+        import hashlib
+        import tempfile
+        from unittest.mock import patch
+        import presentmon
+
+        files = {name: presentmon.Artifact(item.url, len(name), hashlib.sha256(name.encode()).hexdigest())
+                 for name, item in presentmon.FILES.items()}
+        contents = {item: name.encode() for name, item in files.items()}
+        with tempfile.TemporaryDirectory() as tmp, patch.object(presentmon, "FILES", files):
+            cache, out = Path(tmp) / "cache", Path(tmp) / "bin"
+            with patch.object(presentmon, "download", side_effect=contents.__getitem__):
+                presentmon.stage(out, cache, offline=False)
+            with patch.object(presentmon, "download", side_effect=AssertionError("unexpected network request")):
+                presentmon.stage(out, cache, offline=True)
+                self.assertEqual({p.name: p.read_bytes() for p in out.iterdir()},
+                                 {name: name.encode() for name in files})
+                path = cache / presentmon.VERSION / "PresentMon-THIRD_PARTY.txt"
+                path.write_bytes(b"X" * path.stat().st_size)
+                (out / "PresentMon.exe").write_bytes(b"previous")
+                with self.assertRaisesRegex(ValueError, "offline cache"):
+                    presentmon.stage(out, cache, offline=True)
+            with patch.object(presentmon, "download", return_value=path.read_bytes()):
+                with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+                    presentmon.stage(out, cache, offline=False)
+            self.assertEqual((out / "PresentMon.exe").read_bytes(), b"previous")
+
+    def test_wait_for_clip_workers_before_replacing_or_removing_binaries(self):
+        stop = SETUP.split("!macro StopApps LifeCommand", 1)[1].split("!macroend", 1)[0]
+        self.assertLess(stop.index('Stop "nginehub.exe" "--quit"'), stop.index("WaitForMoments"))
+        for section, operation in [('NGineHub', 'AllFiles Replace'), ('Uninstall', 'Payload RemoveFile')]:
+            body = SETUP.split(f'Section "{section}"', 1)[1].split("SectionEnd", 1)[0]
+            self.assertLess(body.index('!insertmacro StopApps'), body.index(operation))
+            self.assertIn('!insertmacro ReleaseMoments', body.split(operation, 1)[1])
+        self.assertIn('!insertmacro ${Action} "momentsngine.exe"', SETUP)
+        portable = (ROOT / 'scripts/build-windows.ps1').read_text(encoding="utf-8")
+        self.assertIn("'momentsngine.exe'", portable)
+
     def test_check_audio_before_irreversible_removal(self):
         uninstall = SETUP.split('Section "Uninstall"', 1)[1]
         decision = uninstall.index("Call un.CheckAudioRecovery")
