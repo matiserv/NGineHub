@@ -1,6 +1,7 @@
 """Packaging invariants that can run without installing or elevating anything."""
 from pathlib import Path
 import re
+import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -8,6 +9,38 @@ SETUP = (ROOT / "installer/setup.nsi").read_text(encoding="utf-8")
 
 
 class Packaging(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == "win32", "requires the Windows Cargo dependency cache")
+    def test_windows_notices_include_the_embedded_qr_license(self):
+        from unittest.mock import patch
+        import notices
+
+        # CI has already fetched the locked sources during the workspace tests.
+        with patch.dict("os.environ", CARGO_NET_OFFLINE="true"):
+            output = notices.generate()
+        entry = re.search(r"^qrcodegen 1\.8\.0 \| MIT \| (\[\d+\])$", output, re.M)
+        self.assertIsNotNone(entry)
+        body = output.split("\n" + entry[1] + "\n", 1)[1].split("\n\n[", 1)[0].strip()
+        self.assertIn("Copyright (c) Project Nayuki. (MIT License)", body)
+        self.assertIn("Permission is hereby granted", body)
+        self.assertTrue(body.endswith("other dealings in the\n  Software."))
+        self.assertNotIn("pub struct", body)
+
+    def test_qr_license_fallback_rejects_modified_headers_and_other_versions(self):
+        import tempfile
+        import notices
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "src").mkdir()
+            package = dict(name="qrcodegen", version="1.8.0", license="MIT",
+                           manifest_path=str(root / "Cargo.toml"), license_file=None)
+            (root / "src/lib.rs").write_text("/* Copyright (c) Project Nayuki. (MIT License) */")
+            with self.assertRaisesRegex(ValueError, "Review the embedded"):
+                notices.notices(package, "apache", "mit")
+            for change in (dict(version="1.8.1"), dict(name="unrelated"), dict(license="ISC")):
+                with self.subTest(change=change), self.assertRaisesRegex(ValueError, "Missing license files"):
+                    notices.notices(package | change, "apache", "mit")
+
     def test_presentmon_and_notices_in_both_windows_packages(self):
         from presentmon import FILES
 

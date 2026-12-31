@@ -36,6 +36,8 @@ Include the generated file in the release. The script reads `cargo metadata --lo
 
 ## Release contents
 
+The Windows notices include the complete MIT notice from Project Nayuki's `qrcodegen` 1.8.0. This crate embeds the notice at the top of `src/lib.rs`. The [generator](../scripts/notices.py) checks the reviewed text before compiling the release. Review the header again when updating the crate.
+
 | Component | Source and terms |
 |---|---|
 | Rust and libraries | The [standard library](https://rustc-dev-guide.rust-lang.org/licenses.html) generally uses MIT or Apache-2.0. Package information comes from manifests and license files. For `regex-syntax`, the notices also include the Unicode table license. |

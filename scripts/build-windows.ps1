@@ -77,6 +77,11 @@ try {
     $target = ($metadata | ConvertFrom-Json).target_directory
     if ($env:CARGO_BUILD_TARGET) { $target = Join-Path $target $env:CARGO_BUILD_TARGET }
     $bin = Join-Path $target 'release'
+    # Check the locked dependency sources before the three release builds.
+    $notices = Join-Path $bin 'THIRD-PARTY-NOTICES.txt'
+    & "$PSScriptRoot\notices.ps1" -Out $notices
+    if ((Get-Item -LiteralPath $notices).Length -eq 0) { throw 'Empty third-party notices.' }
+
     if (-not $SkipBuild) {
         # Keep the feature set identical for all three builds. Only the crates
         # reading these compile-time values (and dependents) need rebuilding.
@@ -120,9 +125,6 @@ try {
     & python -IB "$PSScriptRoot\check_audio_pins.py" $bin
     if ($LASTEXITCODE -ne 0) { throw 'Audio package integrity check failed.' }
 
-    $notices = Join-Path $bin 'THIRD-PARTY-NOTICES.txt'
-    & "$PSScriptRoot\notices.ps1" -Out $notices
-    if ((Get-Item -LiteralPath $notices).Length -eq 0) { throw 'Empty third-party notices.' }
     $payload += 'THIRD-PARTY-NOTICES.txt'
     $bundleArgs = @('windows', $bin)
     if ($Offline) { $bundleArgs += '--offline' }

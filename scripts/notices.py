@@ -15,6 +15,9 @@ LINUX = "x86_64-unknown-linux-gnu"
 DF_REVISION = "7b14b895fe7fc42cab72b4a4c1e49c982bd6404b"
 DF_MODEL = "models/DeepFilterNet3_ll_onnx.tar.gz"
 DF_SHA256 = "5998e58e8ba0e09bb76986ef97b84afa065a571ef282d4a1222f341e3251cf3a"
+# qrcodegen 1.8.0 ships the full MIT notice in src/lib.rs. This digest covers
+# the reviewed text with LF line endings and the Rust comment markers removed.
+QR_NOTICE_SHA256 = "714512be3ef78592732f9bcdeebe4ff968b243bf80944b73e23b0ca35a59da39"
 FONT_NAMES = "5x8 6x10 7x13 7x13B 9x15 9x15B 9x18 9x18B 10x20".split()
 NOTICE_PREFIXES = (
     "license", "licence", "copying", "copyright", "authors", "notice", "unlicense",
@@ -71,6 +74,12 @@ def notices(package: dict, apache: str, mit: str) -> list[str]:
         return [read(path) for path in files]
     if name in APACHE_FALLBACK and expression in {"MIT OR Apache-2.0", "MIT/Apache-2.0"}:
         return [apache]
+    if expression == "MIT" and (name, package["version"]) == ("qrcodegen", "1.8.0"):
+        header, end, _ = read(package_dir(package) / "src/lib.rs").partition("*/")
+        notice = re.sub(r"^ \* ?", "", header.removeprefix("/*"), flags=re.M).strip()
+        if not header.startswith("/*") or not end or hashlib.sha256(notice.encode()).hexdigest() != QR_NOTICE_SHA256:
+            raise ValueError("Review the embedded qrcodegen 1.8.0 license in src/lib.rs")
+        return [notice]
     if expression == "MIT" and (name, package["version"]) == ("taffy", "0.16.1"):
         # https://github.com/DioxusLabs/taffy/blob/main/LICENSE
         return ["Copyright (c) 2018 Visly Inc.\nCopyright (c) 2026 Taffy Authors\n\n" + mit]
