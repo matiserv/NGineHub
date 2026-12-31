@@ -4,7 +4,7 @@
 
 ## Project code
 
-The [Mozilla Public License 2.0](../LICENSE) covers the NGineHub source code in this repository, including the core, UI, release tools and built-in integrations SteelNGine, HyperNGine, LogiNGine, GigaNGine, GainNGine, RazeNGine, AsuNGine, CorsNGine, GeneNGine, DarkNGine, NubiNGine, MystNGine, CoolNGine, RocNGine, WootNGine, QmkNGine, EndoNGine, AimNGine, LumiNGine and AudioNGine. The SDK exceptions are listed below. Third-party libraries and assets retain their own licenses.
+The [Mozilla Public License 2.0](../LICENSE) covers the NGineHub source code in this repository, including the core, UI, release tools and built-in integrations SteelNGine, HyperNGine, LogiNGine, GigaNGine, GainNGine, RazeNGine, AsuNGine, CorsNGine, GeneNGine, DarkNGine, NubiNGine, MystNGine, CoolNGine, RocNGine, WootNGine, QmkNGine, EndoNGine, AimNGine, PadNGine, rgbNgine, LumiNGine and AudioNGine. The hub also includes the mobile server and the separate momentsNgine recorder. The SDK exceptions are listed below. Third-party libraries and assets retain their own licenses.
 
 The [MIT license](../sdk/LICENSE) covers the following parts of the project.
 
@@ -16,7 +16,7 @@ The [MIT license](../sdk/LICENSE) covers the following parts of the project.
 | ChatMix | [Documentation](chatmix.md), [Python client](../examples/chatmix.py), [client tests](../examples/test_chatmix.py), [protocol](../core/runtime/src/chatmix.rs) and [command-line client](../integrations/steel/engine/src/chatmix_cli.rs) |
 | OLED | [Protocol and server](../core/runtime/src/oled_sdk.rs) and [Python client, example, tests and documentation](../sdk/oled/) |
 | ChatMix and OLED | [Shared Windows named pipe transport](../core/runtime/src/sdk_pipe.rs) |
-| Game RGB | [Python client, example, tests and documentation](../sdk/game-rgb/) |
+| Game RGB | [Python clients, examples, tests and documentation](../sdk/game-rgb/) · [Chroma provider](../sdk/game-rgb/native/) · [LIGHTSYNC provider](../sdk/game-rgb/logitech/) |
 
 The `MPL-2.0 AND MIT` expression in the Cargo manifests for `ngine-core` and `steelngine-engine` reflects the different licenses of individual files. [AudioNGine mixer handling](../integrations/steel/engine/src/chatmix.rs) and [external process handling in the hub](../core/runtime/src/extensions.rs) remain under MPL-2.0. Independent integration authors choose their own licenses. Keep the copyright notice and MIT license text when distributing copies or substantial portions of the SDK code.
 
@@ -39,6 +39,7 @@ Include the generated file in the release. The script reads `cargo metadata --lo
 | Component | Source and terms |
 |---|---|
 | Rust and libraries | The [standard library](https://rustc-dev-guide.rust-lang.org/licenses.html) generally uses MIT or Apache-2.0. Package information comes from manifests and license files. For `regex-syntax`, the notices also include the Unicode table license. |
+| Frame measurements | Windows packages include the [standalone PresentMon 2.6.1 x64 console](../scripts/presentmon.py), `PresentMon-LICENSE.txt` and `PresentMon-THIRD_PARTY.txt`. The installer does not install a PresentMon service. |
 | Voice filter | [DeepFilterNet](https://github.com/Rikorose/DeepFilterNet/blob/7b14b895fe7fc42cab72b4a4c1e49c982bd6404b/README.md#license) provides code and weights under MIT or Apache-2.0. The script checks the revision, the active `default-model-ll` variant and the SHA-256 digest of `DeepFilterNet3_ll_onnx.tar.gz`. |
 | OLED displays | Nine bitmap font variants come from [X.Org via embedded-graphics](https://github.com/embedded-graphics/embedded-graphics/tree/master/fonts/src). The script reads the public domain declarations in the BDF headers. NGineHub reads Segoe UI, Bahnschrift, Consolas and Impact from the user's computer under [Microsoft's font guidelines](https://learn.microsoft.com/en-us/typography/fonts/font-faq). Packages omit system font files. |
 | Device data and imports | SteelSeries mouse descriptions come from [rivalcfg under WTFPL v2](https://github.com/flozz/rivalcfg/blob/master/LICENSE). The Genesis Thor 303 key table comes from [Genesis-Thor-303-TKL-Linux under MIT](../integrations/genesis/data/thor303-LICENSE.txt). Some Razer product numbers, names and capabilities come from [UnSynapsed under MIT](../integrations/razer/data/unsynapsed-LICENSE.txt). The rules for reading USB recordings were adapted from [PeriHub under MIT](../core/runtime/src/usb_record/perihub-LICENSE.txt). The SteelSeries magnetic switch tables come from [steelmc under MIT](../integrations/steel/core/data/switches-LICENSE.txt). The [SQLite](https://sqlite.org/copyright.html) code bundled with `libsqlite3-sys` is in the public domain. |

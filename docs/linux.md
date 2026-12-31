@@ -1,6 +1,6 @@
 # NGineHub on Linux
 
-NGineHub 0.4.6 has experimental x86_64 builds for Debian 13, Fedora and Arch Linux. Download the archive for your distribution or [build from source](#build-and-run). The main window, device panels, desk editor and RGB effects use the same Rust and GPUI code as the Windows app. Device support on Linux still needs tests with physical hardware. The compatibility ratings in [checked.md](../checked.md) do not establish Linux support.
+NGineHub 0.5.0 has experimental x86_64 builds for Debian 13, Fedora and Arch Linux. Download the archive for your distribution or [build from source](#build-and-run). The main window, device panels, desk editor and RGB effects use the same Rust and GPUI code as the Windows app. Device support on Linux still needs tests with physical hardware. The compatibility ratings in [checked.md](../checked.md) do not establish Linux support.
 
 ![RGB Studio with a simulated desk on Debian 13 under X11](images/linux-rgb.png)
 
@@ -39,11 +39,11 @@ Compare the printed digest with the line for this exact archive in `SHA256SUMS.t
 
 ### Launch the app
 
-In the same terminal, extract the archive and start the app as your regular desktop user. The example uses version 0.4.6.
+In the same terminal, extract the archive and start the app as your regular desktop user. The example uses version 0.5.0.
 
 ```sh
 tar -xzf "$archive"
-cd "NGineHub-0.4.6-linux-$distro-x64"
+cd "NGineHub-0.5.0-linux-$distro-x64"
 ./nginehub
 ```
 
@@ -248,7 +248,7 @@ Replace `HASH` with the name printed by the first command.
 
 Open **Macros**, choose a keyboard or mouse, edit a profile and use **Export** to save a JSON copy. You can import the file into NGineHub on Windows. Review the text and commands before sharing it. Macro playback and device bindings require Windows.
 
-The dedicated SteelSeries, HyperX, Logitech, Corsair, Wooting, ROCCAT and network lighting integrations and the external device SDK are excluded from this build. A lighting controller detected by rgbNgine provides no brand-specific settings. Audio processing, ChatMix, wheel support, global shortcuts and macro playback, automatic installer updates and the Windows background engines remain outside the Linux build.
+The dedicated SteelSeries, HyperX, Logitech, Corsair, Wooting, ROCCAT and network lighting integrations and the external device SDK are excluded from this build. A lighting controller detected by rgbNgine provides no brand-specific settings. Audio processing, ChatMix, wheel support, global shortcuts and macro playback, automatic installer updates and the Windows background engines remain outside the Linux build. The Windows hub also provides the NgineApp server, game SDK receiver, momentsNgine recorder and in-game overlay. These features are unavailable on Linux.
 
 [core/platform](../core/platform/src/lib.rs) selects system services at compile time. It provides paths, the clock, startup, a single-instance mechanism and a capability list for the shared UI. The runtime keeps platform-specific USB enumeration, hotplug monitoring, preview memory and OpenRGB discovery beside their shared APIs. New integrations should use these APIs and keep device protocols independent of the OS.
 

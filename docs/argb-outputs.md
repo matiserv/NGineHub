@@ -17,7 +17,8 @@ Choose **Settings → RGB zones and outputs** and identify the physical unit, th
 | [Mystic Light 761](msi-761.md) | Four explicitly sized ports with up to 240 addresses each |
 | E1.31 | Edit LED count under [network lights](review-network.md). Active masks keep the same universe allocation. |
 | Cooler Master ARGB Gen 2 A1 and V2, Mini | On a verified Gen1 header the minimum is 6 and the maximum is 60. A1 and V2 expose three connectors, Mini one. Gen2 uses the reported geometry. |
-| Other supported OpenRGB controllers | Controller identity and the returned minimum, maximum and zone shape determine resize permission. Auto-detected subzones and fixed headers only permit masking. |
+| Dedicated OpenRGB integrations | Only supported controller families expose length changes. Controller identity, the reported limits and zone shape determine whether a port can be resized. |
+| [rgbNgine](rgb.md#rgbngine) | Uses the reported LED counts. The generic integration leaves the physical length unchanged. |
 | Network, LampArray and integration outputs | Protocol-specific lengths or detected geometry take precedence. Logical zones without a physical LED map cannot expose independent pixels. |
 
 For shared ownership and fallbacks see [lighting drivers](rgb-ownership.md). The [Cooler Master reference](https://gitlab.com/CalcProgrammer1/OpenRGB/-/tree/release_1.1/Controllers/CoolerMasterController/CMARGBGen2A1Controller) and the integration notes describe protocol capabilities. The new port tests use simulated arrays.

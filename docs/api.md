@@ -2,6 +2,8 @@
 
 Stream Deck, Home Assistant and custom scripts can read device and battery information, change shared RGB, activate saved looks and send events to notification rules.
 
+For [NgineApp on Android](v0.5.0.md#manage-the-hub-from-android), use **Settings → NgineApp** on Windows. The mobile service uses HTTPS on port 47326 under `/mobile/v1/` and has its own pairing and permissions. You can keep HTTP access from the network off.
+
 The API is off by default. Enable it under **Settings → Programs**. Keep the hub running, either in a window or in the Windows system tray. Once the API is enabled, `nginehub.exe --sdk` runs it without a window.
 
 - Connect to `http://127.0.0.1:47325`. The hub rejects web page requests, including requests through a custom domain.

@@ -14,7 +14,7 @@
 
 <p align="center">
   <a href="https://github.com/matiserv/NGineHub/releases"><strong>Pobierz na Windows i Linuksa</strong></a> ·
-  <a href="docs/v0.4.6.md">Nowości w v0.4.6</a> ·
+  <a href="docs/v0.5.0.md">Nowości w v0.5.0</a> ·
   <a href="docs/linux.md">Instrukcja dla Linuksa</a> ·
   <a href="#sprzęt">Sprzęt</a> ·
   <a href="#studio-rgb">Studio RGB</a> ·
@@ -73,11 +73,11 @@ Pobierz archiwum dla swojej dystrybucji oraz `SHA256SUMS.txt`. Sprawdź [wymagan
 
 ```sh
 tar -xzf NGineHub-linux-debian13-x64.tar.gz
-cd NGineHub-0.4.6-linux-debian13-x64
+cd NGineHub-0.5.0-linux-debian13-x64
 ./nginehub
 ```
 
-Wersja eksperymentalna zawiera [13 paneli integracji](docs/linux.md#devices-and-lighting), edytor biurka i lokalne API. Moduł audio, globalne makra i przechwytywanie ekranu działają tylko w Windows. Zobacz [instalację dla bieżącego użytkownika](docs/linux.md#optional-desktop-launcher), [opcjonalne reguły udev](docs/linux.md#hid-permissions) i [ograniczenia wersji linuksowej](docs/linux.md#remaining-platform-work).
+Wersja eksperymentalna zawiera [14 paneli integracji](docs/linux.md#devices-and-lighting), edytor biurka i lokalne API. Moduł audio, globalne makra i przechwytywanie ekranu działają tylko w Windows. Zobacz [instalację dla bieżącego użytkownika](docs/linux.md#optional-desktop-launcher), [opcjonalne reguły udev](docs/linux.md#hid-permissions) i [ograniczenia wersji linuksowej](docs/linux.md#remaining-platform-work).
 
 ## Co gdzie znajdziesz
 
@@ -91,15 +91,23 @@ Kliknij **Edytuj pulpit** i w sekcji **Przypnij urządzenie** wybierz podłączo
 | **Urządzenia** | Osobna pozycja dla każdego rozpoznanego urządzenia. Na jego stronie są ustawienia, podświetlenie, przypisania i bateria, zależnie od możliwości modelu. |
 | **Studio RGB** | [Wspólne efekty, profile, grupy i układ 2D](#studio-rgb). |
 | **Ekrany** | [Układy dla wyświetlaczy LCD i OLED](#screenngine-i-ekrany-lcd-oraz-oled). |
+| **Klipy** | [Nagrywanie gry, przycinanie klipów i miks dźwięku](#momentsngine-i-klipy-z-gier) w Windows. |
+| **Nakładka** | [Wydajność gry i komputera, bateria i stan klipów](#nakładka-i-monitorowanie-w-grze) w Windows. |
 | **Profile gier** | Przypisania do aplikacji i profile z pamięci urządzeń na jednej liście. |
 | **Makra** | [Skróty dla dowolnej klawiatury i makra urządzeń](#makra). |
 | **Audio** | [Mikser, korektor, mikrofon i ChatMix](#audio-i-chatmix) w Windows. |
 | **Integracje** | Panele producentów, światła w sieci domowej i [integracje zewnętrzne](#sdk). |
-| **Ustawienia** | Autostart, strefy i wyjścia RGB, baterie i powiadomienia, dostęp innych programów, raport o problemie. |
+| **Ustawienia** | Autostart, strefy i wyjścia RGB, baterie i powiadomienia, [NgineApp](#ngineapp-na-androida), dostęp innych programów, raport o problemie. |
+
+## NgineApp na Androida
+
+W Windows otwórz **Ustawienia → NgineApp**, wybierz prywatny adres IP komputera w sieci telefonu i kliknij **Włącz połączenia → Dodaj telefon**. W osobnej aplikacji NgineApp na Androidzie 9 lub nowszym zeskanuj kod QR. Porównaj kody i zatwierdź uprawnienia na PC. Każdy telefon możesz odłączyć osobno. Hub może pozostać w zasobniku. Starsze API HTTP może pozostać wyłączone.
+
+Widoki prosty i zaawansowany zachowują wspólny szkic. Telefon pobiera katalog efektów RGB i klatki podglądu z komputera. Zobacz [instrukcję parowania, edycji i odzyskiwania zmian](docs/ngineapp.md).
 
 ## Sprzęt
 
-Znajdź swój model na [liście urządzeń dla Windows](checked.md). Katalog v0.4.6 zawiera **1693 nazwy**. Na 7 urządzeniach sprawdzono działanie programu, 1584 powinno działać, a 102 program tylko rozpoznaje. Obsługa może ograniczać się do odczytu baterii. Sprawdź [zmiany w obsłudze USB w 0.4.4](docs/v0.4.4.md#what-the-usb-tests-cover) oraz [dotychczasowe funkcje i ograniczenia](docs/v0.4.3.md) swojego wariantu.
+Znajdź swój model na [liście urządzeń dla Windows](checked.md). Katalog v0.5.0 zawiera **1834 nazwy**. Dla 10 pozycji potwierdzono działanie na sprzęcie, dla 1718 przewidujemy obsługę, a 106 program tylko rozpoznaje. Obsługa może ograniczać się do odczytu baterii. Sprawdź [zmiany w obsłudze USB w 0.4.4](docs/v0.4.4.md#what-the-usb-tests-cover) oraz [dotychczasowe funkcje i ograniczenia](docs/v0.4.3.md) swojego wariantu.
 
 ### Grafiki urządzeń
 
@@ -474,7 +482,7 @@ Utwórz bibliotekę Rust w `integrations/<id>`. Dodaj pakiet do workspace oraz d
 2. [API HID](core/runtime/src/hid.rs) udostępnia ścieżki, kolekcje, zdarzenia podłączania i odłączania, otwieranie połączenia oraz wysyłanie raportów. `usb_instance_for_hid` przechodzi od interfejsu do fizycznego rodzica USB przez [drzewo urządzeń Windows](https://learn.microsoft.com/en-us/windows/win32/api/cfgmgr32/nf-cfgmgr32-cm_get_parent). Identyfikator wywodzi się z [identyfikatora instancji](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/device-instance-ids). Do profilu trafia skrót. Integracja dobiera kolekcję, implementuje protokół i dekoduje odpowiedzi. Przy rozłączeniu unieważnij kolejkę poleceń powiązaną z danym połączeniem.
 3. Funkcja `mount` zwraca `PanelView`. Otwórz wspólną stronę przez `device_panel::mount`, `mount_with` lub `mount_from` i podaj urządzenia, `Connection`, światła oraz wpisy `Editor`. Pole `settings` dodaje ustawienia wspólne dla marki. Pole `startup` opisuje wpis autostartu, a `background` uruchamia obsługę w procesie huba. Operacje sprzętowe wykonuj poza wątkiem interfejsu. Przy osobnym silniku użyj [wspólnego połączenia](core/ui/src/link.rs).
 4. W `rgb` wybierz silnik, obsługę osadzoną albo kontroler OpenRGB. Przed pobraniem klatki sprawdź udział urządzenia przez `SyncClock::frame_if` i `Layout::includes`. Jeśli jedna klatka obsługuje więcej urządzeń, sprawdzaj widoczność każdego przed wysłaniem. Korzystaj z `SyncFrame::instance_color` lub `SyncFrame::instance_point` z tym samym kluczem co w `detect`, aby zachować pozycję urządzenia na mapie.
-5. Domyślnie ustaw `game_events: false`. Dostawca zdarzeń gry udostępnia przez `ngine_core::game::publish` poziom 0–1 z krótkim czasem ważności lub sygnał braku danych. Obecnym dostawcą jest SteelNGine. Odbiorcy korzystają z `SyncFrame` tak jak przy innych efektach. Obsługa protokołu gry pozostaje w integracji.
+5. Domyślnie ustaw `game_events: false`. SteelNGine przekazuje stan źródeł gry przez `ngine_core::game::publish_live`. Starsza funkcja `publish` udostępnia poziom 0–1 z krótkim czasem ważności lub sygnał braku danych. Odbiorcy korzystają z `SyncFrame` tak jak przy innych efektach. Obsługa protokołu gry pozostaje w integracji.
 
 Najmniejszym przykładem jest [GigaNGine](integrations/gigabyte/src/lib.rs). Wariant z własnym silnikiem i dodatkowymi zakładkami pokazuje [SteelNGine](integrations/steel/panel/src/lib.rs). Dodaj wpis do `INTEGRATIONS` w hubie oraz nazwę pliku do skryptu pakowania i NSIS. Własne okno marki to `launchers/src/bin/<nazwa>.rs` oraz identyfikator z nazwą w [launchers/build.rs](launchers/build.rs). Na przykład `nubingine.rs` otwiera identyfikator `nubi`. Ten mały program, około 0,5 MB, uruchamia `nginehub.exe --only <id>`, więc interfejs jest zainstalowany tylko raz.
 
@@ -490,7 +498,7 @@ Domyślnie program używa polskiego. Wybór języka jest zapisywany w `%LOCALAPP
 
 Na Linuksie [zainstaluj biblioteki systemowe i zbuduj pakiet huba](docs/linux.md#build-and-run). Pełny workspace zawiera także komponenty dostępne tylko w Windows.
 
-W Windows wymagane są Rust stable MSVC x64, Visual Studio Build Tools z C++ i Windows SDK. Do wydania potrzebne są też Python 3.11+, PowerShell oraz NSIS 3 z `makensis.exe`. Uruchom poniższe polecenia z katalogu głównego repozytorium.
+W Windows wymagane są Rust stable MSVC x64, Visual Studio Build Tools z narzędziami **C++ dla x86 i x64** oraz Windows SDK. Hub zawiera biblioteki LIGHTSYNC dla obu architektur klientów. Do wydania potrzebne są też Python 3.11+, PowerShell oraz NSIS 3 z `makensis.exe`. Uruchom poniższe polecenia z katalogu głównego repozytorium.
 
 ```powershell
 cargo fmt --all -- --check

@@ -14,7 +14,7 @@
 
 <p align="center">
   <a href="https://github.com/matiserv/NGineHub/releases"><strong>Windows and Linux downloads</strong></a> ·
-  <a href="docs/v0.4.6.md">What's new in v0.4.6</a> ·
+  <a href="docs/v0.5.0.md">What's new in v0.5.0</a> ·
   <a href="docs/linux.md">Linux guide</a> ·
   <a href="#hardware">Hardware</a> ·
   <a href="#rgb-studio">RGB Studio</a> ·
@@ -73,11 +73,11 @@ Download the archive for your distribution and `SHA256SUMS.txt`. Check the [syst
 
 ```sh
 tar -xzf NGineHub-linux-debian13-x64.tar.gz
-cd NGineHub-0.4.6-linux-debian13-x64
+cd NGineHub-0.5.0-linux-debian13-x64
 ./nginehub
 ```
 
-The experimental build includes [13 integration panels](docs/linux.md#devices-and-lighting), the desk editor and local API. Audio, global macros and live screen capture remain Windows features. See [per-user installation](docs/linux.md#optional-desktop-launcher), [optional udev rules](docs/linux.md#hid-permissions) and [Linux limitations](docs/linux.md#remaining-platform-work).
+The experimental build includes [14 integration panels](docs/linux.md#devices-and-lighting), the desk editor and local API. Audio, global macros and live screen capture remain Windows features. See [per-user installation](docs/linux.md#optional-desktop-launcher), [optional udev rules](docs/linux.md#hid-permissions) and [Linux limitations](docs/linux.md#remaining-platform-work).
 
 ## Find your way around
 
@@ -91,15 +91,23 @@ Choose **Edit dashboard** and select a connected device under **Pin device** for
 | **Devices** | One entry for each detected device. Its page covers the settings, lighting, assignments and battery that the model supports. |
 | **RGB Studio** | [Shared effects, profiles, groups and the 2D layout](#rgb-studio). |
 | **Screens** | [Layouts for LCD and OLED displays](#screenngine-for-lcd-and-oled-displays). |
+| **Clips** | [Record a game, trim the clip and mix the audio](#momentsngine-game-clips) on Windows. |
+| **Overlay** | [See game and PC performance, battery and clip status](#in-game-overlay-and-monitoring) on Windows. |
 | **Game profiles** | App assignments and onboard profiles in one list. |
 | **Macros** | [Shortcuts for any keyboard and macros for devices](#macros). |
 | **Audio** | [Mixer, equalizer, microphone and ChatMix](#audio-and-chatmix) on Windows. |
 | **Integrations** | Vendor panels, smart lights on your network and [external integrations](#sdk). |
-| **Settings** | Startup, RGB zones and outputs, batteries and alerts, access for other programs, problem reports. |
+| **Settings** | Startup, RGB zones and outputs, batteries and alerts, [NgineApp](#ngineapp-for-android), access for other programs, problem reports. |
+
+## NgineApp for Android
+
+On Windows, open **Settings → NgineApp**, select your PC’s IP address on the same private network as your phone and choose **Enable connections → Add phone**. In the separate NgineApp APK for Android 9 or later, scan the QR code. Compare the codes and approve the permissions on the PC. You can revoke each phone separately. The service works while the hub is in the tray. Leave the older HTTP API disabled unless another client needs it.
+
+Switch between simple and advanced views without losing a draft. The phone uses the PC's RGB catalogue and previews. See [getting started](docs/v0.5.0.md#manage-the-hub-from-android) and the [mobile guide in Polish](docs/ngineapp.md).
 
 ## Hardware
 
-Find your model in the [Windows device list](checked.md). Of the **1,693 names** in v0.4.6, 7 have been tested on hardware, 1,584 are expected to work and 102 have detection only. Support can be as limited as a battery reading. Check the [USB changes in 0.4.4](docs/v0.4.4.md#what-the-usb-tests-cover) and the [existing connection and feature limits](docs/v0.4.3.md) for your variant.
+Find your model in the [Windows device list](checked.md). Of the **1,834 names** in v0.5.0, 10 have been tested on hardware, 1,718 are expected to work and 106 have detection only. Support can be as limited as a battery reading. Check the [USB changes in 0.4.4](docs/v0.4.4.md#what-the-usb-tests-cover) and the [existing connection and feature limits](docs/v0.4.3.md) for your variant.
 
 ### Device illustrations
 
@@ -465,7 +473,7 @@ Read the [integration contract](docs/integrations.md) and the [UI architecture](
 3. Use the [HID API](core/runtime/src/hid.rs) for paths, collections, hotplug and reports. `usb_instance_for_hid` follows the [Windows device tree](https://learn.microsoft.com/en-us/windows/win32/api/cfgmgr32/nf-cfgmgr32-cm_get_parent) to a USB parent. Profiles use a hash of the [instance ID](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/device-instance-ids). Decode replies in the integration and invalidate pending commands on disconnect.
 4. `mount` returns a `PanelView`. Open the shared page with `device_panel::mount`, `mount_with` or `mount_from` and supply the devices, a `Connection`, lights and `Editor` entries. If the brand has its own engine, use the shared [engine connection](core/ui/src/link.rs). Use `settings` for brand-wide settings, `startup` for sign-in and `background` for resident tasks. Keep hardware I/O off the UI thread.
 5. Declare an engine, embedded handler or OpenRGB controller in `rgb`. Check `SyncClock::frame_if` and `Layout::includes` for every target. Sample `SyncFrame::instance_color` or `SyncFrame::instance_point` with the same instance key as `detect`. Use `Layout::point` for coordinates and `Layout::strip` for strips.
-6. Keep `game_events: false` unless you provide game data. SteelNGine publishes a short-lived 0–1 value or a missing-data signal with `ngine_core::game::publish`. Other integrations use `SyncFrame`.
+6. Keep `game_events: false` unless you provide game data. SteelNGine publishes the game router state with `ngine_core::game::publish_live`. The older `publish` path carries a short-lived 0–1 value or a missing-data signal. Other integrations use `SyncFrame`.
 7. Add the integration to the static [hub registry](hub/src/registry.rs), Windows package script and NSIS installer. For its own window, add `launchers/src/bin/<name>.rs` and the ID with its display name in [launchers/build.rs](launchers/build.rs). For example, `nubingine.rs` opens the ID `nubi`. This small program of about 0.5 MB starts `nginehub.exe --only <id>`, so the interface is installed only once. See [GigaNGine](integrations/gigabyte/src/lib.rs) for a small example and [SteelNGine](integrations/steel/panel/src/lib.rs) for one with its own engine and extra tabs. [Shared device page, lights and custom model artwork](docs/integrations.md) lists what NGineHub provides and what the brand supplies.
 
 The [translation catalogs](core/runtime/i18n) share JSON keys across PL, EN, DE and FR. Use `ngine_core::t!("hub.title")` or `ngine_core::t!("hub.update.available", version)` for checked messages. Keep protocol IDs, model names and user data unchanged. The language is stored in `%LOCALAPPDATA%\NGineHub\language.txt`. Background processes may need a restart.
@@ -476,7 +484,7 @@ The [translation catalogs](core/runtime/i18n) share JSON keys across PL, EN, DE 
 
 For Linux, [install the native dependencies and build the hub package](docs/linux.md#build-and-run). The full workspace includes Windows-only components.
 
-On Windows x64, install stable Rust for MSVC, Visual Studio Build Tools with C++ and the Windows SDK. Packaging also needs Python 3.11+, PowerShell and NSIS 3 with `makensis.exe`. Run these commands from the repository root.
+On Windows x64, install stable Rust for MSVC, Visual Studio Build Tools with the **x86 and x64 C++ tools** and the Windows SDK. The hub embeds LIGHTSYNC providers for both client architectures. Packaging also needs Python 3.11+, PowerShell and NSIS 3 with `makensis.exe`. Run these commands from the repository root.
 
 ```powershell
 cargo fmt --all -- --check

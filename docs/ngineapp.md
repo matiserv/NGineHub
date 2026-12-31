@@ -1,6 +1,6 @@
 # NgineApp i NGineHub
 
-NgineApp ma osobne repozytorium Git i własne wydania APK. Wersja mobilna działa na Androidzie 9 lub nowszym. Serwer mobilny jest częścią NGineHub dla Windows i działa także po zminimalizowaniu okna. Wymaga działającego huba.
+NgineApp jest osobnym projektem dla Androida 9 lub nowszego. Do prób z NGineHub v0.5.0 służy APK w wersji debug. Paczki NGineHub dla Windows i Linuksa nie zawierają aplikacji na telefon. Serwer mobilny jest częścią NGineHub dla Windows i działa także po zminimalizowaniu okna. Wymaga działającego huba.
 
 ## Parowanie w sieci lokalnej
 

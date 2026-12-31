@@ -32,7 +32,13 @@ Neither Windows nor the hub performs this attestation check automatically.
 
 Run `cargo test -p ngine-ui update::tests --locked` for offline tests that leave the installer untouched. Before publishing a release, verify the full upgrade on a Windows x64 test machine, from detection of a newer tag through startup of the updated hub. The [GitHub Actions workflow](../.github/workflows/windows.yml) builds packages and publishes releases from new tags.
 
-## Installer behaviour in 0.4.3
+## Updating or removing v0.5.0 on Windows
+
+Finish any clip exports before updating. If the recorder is still writing a clip or exporting a copy, the [installer](../installer/moments.nsh) waits up to about 30 seconds for the executable in that installation. Choose **Retry** after the export finishes, or cancel and try again later. A silent installation stops if the executable stays busy.
+
+When removing the hub, the interactive uninstaller offers to restore the previous [LIGHTSYNC registrations](../sdk/game-rgb/logitech/README.md) if the NGine provider is installed. Windows may also ask to remove the locally trusted Chroma certificate. Silent removal skips these prompts. Both modes delete the local Chroma certificate file and its protected key. To undo the optional integrations before silent removal, turn them off in RGB Studio first.
+
+## Installer recovery
 
 Quit other installed or portable copies in this Windows session before
 updating. Shutdown events use the application's identity throughout the
