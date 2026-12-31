@@ -139,7 +139,7 @@ NGineHub reads files up to 1 GB. It stops at 64 connections of the device, 16 se
 | `problem` | your answers |
 | `findings` | likely causes the app noticed on its own |
 | `computer` | motherboard, graphics cards |
-| `devices` | every HID device with its USB numbers, interfaces, report lengths and the integration that recognised it. The selected device and unrecognised ones also have their HID report descriptors |
+| `devices` | every HID device with its USB numbers, interfaces, report lengths and the integration that recognised it. A second USB device of a recognised one, such as the lights of a microphone, is marked `part of` it. The selected device and unrecognised ones also have their HID report descriptors |
 | `programs` | running vendor apps that may use the same devices |
 | `state` | shared RGB, OpenRGB, engines and extensions |
 | `pace` | how each program keeps up with the lights of each device |

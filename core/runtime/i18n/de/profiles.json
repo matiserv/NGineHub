@@ -49,6 +49,7 @@
   "profiles.invalid_key": "Tastenbelegungen und Makroverweise prüfen.",
   "profiles.invalid_layer": "Eine Ebenentaste in der Basisbelegung festlegen.",
   "profiles.invalid_block": "Das Sperren einer Taste erfordert Taste ersetzen.",
+  "profiles.invalid_left": "Weise den Linksklick in der Basisbelegung einer anderen Taste zu.",
   "profiles.limit": "Limit für Profile, Belegungen oder Makros erreicht.",
   "profiles.empty": "Füge eine Belegung hinzu oder wähle ein belegtes Profil.",
   "profiles.missing": "Schließe eine Maus oder Tastatur an, um Belegungen zu aktivieren.",

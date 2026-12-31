@@ -1,6 +1,8 @@
 {
   "msi.761": "Set the JARGB and JAF lengths in RGB channels. Zero leaves a header unchanged. When control ends, the driver attempts to restore its previous effect.",
+  "msi.rival": "{} is running too. If the colours flicker, stop it from controlling this device.",
   "msi.summary": "MSI motherboards, graphics cards and accessories with Mystic Light.",
+  "msi.effect.dance": "Dance",
   "msi.effect.meteor": "Meteor",
   "msi.effect.double_meteor": "Double meteor",
   "msi.effect.stack": "Stacking",

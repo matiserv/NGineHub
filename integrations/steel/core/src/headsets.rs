@@ -605,6 +605,11 @@ const fn model(pid: u16, name: &'static str, family: &'static Family) -> Model {
     Model { pid, name, family }
 }
 
+/// Drugie urządzenie USB tych samych słuchawek. Obok nadajnika `12C2` ma tylko
+/// klawisze multimedialne, więc niczego nie ustawia.
+pub const ARCTIS_9_SOUND: u16 = 0x12c4;
+pub const ARCTIS_9_STATION: u16 = 0x12c2;
+
 pub static MODELS: [Model; 59] = [
     model(0x1250, "Arctis 5", &ARCTIS_5),
     model(0x1251, "Arctis 5 Dota 2", &ARCTIS_5),
@@ -639,8 +644,8 @@ pub static MODELS: [Model; 59] = [
     model(0x2236, "Arctis 7+ Destiny 2", &ARCTIS_7_PLUS),
     model(0x2212, "Arctis 7P+", &ARCTIS_7_PLUS),
     model(0x2216, "Arctis 7X+", &ARCTIS_7_PLUS),
-    model(0x12c2, "Arctis 9", &ARCTIS_9),
-    model(0x12c4, "Arctis 9 (nowsza)", &ARCTIS_9),
+    model(ARCTIS_9_STATION, "Arctis 9", &ARCTIS_9),
+    model(ARCTIS_9_SOUND, "Arctis 9", &ARCTIS_9),
     model(0x1290, "Arctis Pro Wireless", &ARCTIS_PRO),
     model(0x1280, "Arctis Pro + GameDAC", &GAME_DAC),
     model(0x12ec, "Arctis Nova 3", &NOVA_3),

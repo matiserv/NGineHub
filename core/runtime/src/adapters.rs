@@ -3,8 +3,10 @@
 
 use std::sync::OnceLock;
 
+mod bluetooth;
 #[cfg(target_os = "linux")]
 mod linux;
+pub use bluetooth::{bluetooth_battery, bluetooth_descriptions, instance_for_hid, is_bluetooth};
 #[cfg(target_os = "linux")]
 use linux::base_board;
 #[cfg(target_os = "linux")]
@@ -18,6 +20,7 @@ pub(crate) use linux::{usb_interface_for_hid, usb_model_for_hid};
 pub struct HardwareSnapshot {
     usb: OnceLock<Vec<UsbInstance>>,
     usb_descriptions: OnceLock<Vec<UsbDescription>>,
+    bluetooth: OnceLock<Vec<UsbDescription>>,
     gpus: OnceLock<Vec<Adapter>>,
     board: OnceLock<Option<(String, String)>>,
 }
@@ -31,6 +34,11 @@ impl HardwareSnapshot {
     /// jeden identyfikator USB.
     pub fn usb_descriptions(&self) -> &[UsbDescription] {
         self.usb_descriptions.get_or_init(usb_descriptions)
+    }
+
+    /// Urządzenia HID połączone przez Bluetooth, z kluczem w `usb.id`.
+    pub fn bluetooth(&self) -> &[UsbDescription] {
+        self.bluetooth.get_or_init(bluetooth_descriptions)
     }
 
     pub fn gpus(&self) -> &[Adapter] {
@@ -451,13 +459,12 @@ fn parse_usb_list(ids: &[u16]) -> Vec<UsbInstance> {
     devices
 }
 
-/// Powiąż dokładną ścieżkę z hidapi z tym samym węzłem, który widzi skan.
-/// Nie otwieramy uchwytu HID. Nie wybieramy zastępczej myszy na podstawie PID.
+/// Węzeł kolekcji HID i jego identyfikator, bez otwierania uchwytu.
 #[cfg(windows)]
-pub fn usb_instance_for_hid(path: &str) -> Option<String> {
+fn hid_node(path: &str) -> Option<(u32, String)> {
     use windows::Win32::Devices::DeviceAndDriverInstallation::{
-        CM_Get_Device_IDW, CM_Get_Device_Interface_PropertyW, CM_Get_Parent,
-        CM_LOCATE_DEVNODE_NORMAL, CM_Locate_DevNodeW, CR_SUCCESS, MAX_DEVICE_ID_LEN,
+        CM_Get_Device_Interface_PropertyW, CM_LOCATE_DEVNODE_NORMAL, CM_Locate_DevNodeW,
+        CR_SUCCESS, MAX_DEVICE_ID_LEN,
     };
     use windows::Win32::Devices::Properties::{
         DEVPKEY_Device_InstanceId, DEVPROP_TYPE_STRING, DEVPROPTYPE,
@@ -491,17 +498,34 @@ pub fn usb_instance_for_hid(path: &str) -> Option<String> {
     {
         return None;
     }
+    Some((node, display_name(&id)?))
+}
+
+#[cfg(windows)]
+fn parent_node(node: u32) -> Option<(u32, String)> {
+    use windows::Win32::Devices::DeviceAndDriverInstallation::{
+        CM_Get_Device_IDW, CM_Get_Parent, CR_SUCCESS, MAX_DEVICE_ID_LEN,
+    };
+    let mut id = [0u16; MAX_DEVICE_ID_LEN as usize];
+    let mut parent = 0;
+    // SAFETY: bufor ma największą długość, jaką podaje Windows.
+    let found = unsafe {
+        CM_Get_Parent(&mut parent, node, 0) == CR_SUCCESS
+            && CM_Get_Device_IDW(parent, &mut id, 0) == CR_SUCCESS
+    };
+    found.then(|| Some((parent, display_name(&id)?)))?
+}
+
+/// Powiąż dokładną ścieżkę z hidapi z tym samym węzłem, który widzi skan.
+/// Nie otwieramy uchwytu HID. Nie wybieramy zastępczej myszy na podstawie PID.
+#[cfg(windows)]
+pub fn usb_instance_for_hid(path: &str) -> Option<String> {
+    let (mut node, mut id) = hid_node(path)?;
     for _ in 0..8 {
-        if let Some(device) = physical_usb(&display_name(&id)?) {
+        if let Some(device) = physical_usb(&id) {
             return Some(device.id);
         }
-        let mut parent = 0;
-        if unsafe { CM_Get_Parent(&mut parent, node, 0) } != CR_SUCCESS
-            || unsafe { CM_Get_Device_IDW(parent, &mut id, 0) } != CR_SUCCESS
-        {
-            return None;
-        }
-        node = parent;
+        (node, id) = parent_node(node)?;
     }
     None
 }

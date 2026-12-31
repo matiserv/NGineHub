@@ -15,7 +15,7 @@ Pick your Razer mouse or keyboard under **Devices** in the sidebar and open **As
 | Add action | The original function remains. The hub also executes the selected action. | Separate assignments for each instance recognized by Windows. |
 | Replace button (mouse) or Replace key (keyboard) | The hub intercepts the assigned input and executes the selected action. You can also select **Block**. | The mode covers all mice in Windows. You can enable only one set of assignments for this device class. |
 
-The same rules apply to keyboards. If a two-mouse conflict occurs after reconnecting the hardware, select **Add action** for both or disable assignments for one of them. The keyboard can continue to function. The left mouse button is protected, and F12 is reserved for pausing assignments.
+The same rules apply to keyboards. If a two-mouse conflict occurs after reconnecting the hardware, select **Add action** for both or disable assignments for one of them. The keyboard can continue to function. You can assign the left mouse button, but at least one input must keep the left click. F12 is reserved for pausing assignments.
 
 ## Editor examples
 

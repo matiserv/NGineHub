@@ -38,7 +38,7 @@ const PROFILE_NAMES: [&str; 8] = ["1", "2", "3", "4", "5", "6", "7", "8"];
 const INSPECTOR: f32 = 300.;
 const GAP: f32 = 16.;
 /// Obramowanie i margines `panel_box` po obu stronach.
-const BOX: f32 = 38.;
+pub(super) const BOX: f32 = 38.;
 /// Tyle stref mieści się z podpisami po bokach rysunku.
 const MOST_CAPTIONS: usize = 8;
 /// Tyle nazw rozróżnia punkty przywracania na liście i tyle znaków mieści jej wiersz.
@@ -95,6 +95,8 @@ pub(super) fn icon(topic: Topic) -> Icon {
     match topic {
         Topic::Sensitivity => Icon::Dial,
         Topic::Response => Icon::Bolt,
+        Topic::Sticks => Icon::Gamepad,
+        Topic::Vibration => Icon::Force,
         Topic::Lighting => Icon::Lamp,
         Topic::GameMode => Icon::Gamepad,
         Topic::Keys | Topic::FnKeys => Icon::Keyboard,
@@ -107,7 +109,7 @@ pub(super) fn icon(topic: Topic) -> Icon {
     }
 }
 
-type Controls<'a> = Vec<(Setting, &'a Input)>;
+pub(super) type Controls<'a> = Vec<(Setting, &'a Input)>;
 
 /// Geometry is independent of the key map. A remap and the corresponding
 /// LED share one cell, while a colour-only device keeps every LED selectable.
@@ -203,6 +205,7 @@ fn preview_only(view: gpui::Div) -> gpui::Div {
 
 impl Panel {
     pub(super) fn page(&mut self, cx: &mut Context<Self>) -> gpui::Div {
+        self.watch_pad(cx);
         // Bez pierwszego odczytu nie wiemy jeszcze, czy domyślną zakładką
         // będzie podświetlenie, ustawienia myszy czy np. korektor.
         let waiting = self.busy() && self.stored().is_none() && !self.light.has_editor();
@@ -218,9 +221,14 @@ impl Panel {
         }
         let bar = (tabs.len() > 1).then_some(current).flatten().map(|tab| {
             use super::TaskGroup;
+            // Przy padzie jest tu też test, gałki i wibracje.
+            let input = match self.has_pad() {
+                true => (t!("layout.gamepad"), Icon::Gamepad),
+                false => (t!("hub.tabs.input"), Icon::Buttons),
+            };
             let grouped = [
                 (TaskGroup::Visual, t!("hub.tabs.visual"), Icon::Lamp),
-                (TaskGroup::Input, t!("hub.tabs.input"), Icon::Buttons),
+                (TaskGroup::Input, input.0, input.1),
                 (TaskGroup::Gaming, t!("hub.tabs.gaming"), Icon::Gamepad),
                 (
                     TaskGroup::Performance,
@@ -267,7 +275,8 @@ impl Panel {
                 .into_any_element(),
             Some(Tab::Topic(topic)) => {
                 let content = self.topic(topic, cx);
-                if self.preview.is_some() || self.busy() || self.review.is_some() {
+                let is_waiting = self.preview.is_some() || self.busy() || self.review.is_some();
+                if is_waiting && !self.pad.is_tuning() {
                     preview_only(content).into_any_element()
                 } else {
                     content.into_any_element()
@@ -716,7 +725,7 @@ impl Panel {
         let stored = self.stored()?;
         let only_battery =
             stored.is_empty() && stored.battery_percent.is_some() && stored.details.is_empty();
-        (only_battery && !self.light.has_editor()).then(|| {
+        (only_battery && !self.light.has_editor() && !self.has_pad()).then(|| {
             panel_box()
                 .child(hint(t!("device.battery_only")))
                 .into_any_element()
@@ -753,6 +762,15 @@ impl Panel {
         let mut controls: Controls = inputs(wanted).collect();
         if topic == Topic::Macros {
             return self.macros(controls, cx);
+        }
+        if topic == Topic::Sticks {
+            // Częstotliwość i kalibracja dotyczą całego pada, a nie jednej gałki.
+            let whole = self.range.tab_topic(self.device.kind, Topic::Response) == topic;
+            controls.extend(inputs(Topic::Response).filter(|_| whole));
+            return self.pad_page(cx).children(self.pad_settings(controls, cx));
+        }
+        if topic == Topic::Buttons && self.has_pad() {
+            return self.pad_buttons(controls, cx);
         }
         let mut switches: Vec<_> = controls
             .iter()
@@ -1840,7 +1858,8 @@ impl Panel {
         if own.is_empty() && rest.is_empty() {
             return None;
         }
-        let onboard = topic == Topic::Lighting;
+        // Światła pada działają tylko do wyłączenia i nie mają efektów.
+        let onboard = topic == Topic::Lighting && !self.has_pad();
         let title = if onboard {
             t!("lights.onboard")
         } else if targets.is_empty() {
@@ -1880,6 +1899,11 @@ impl Panel {
         let label = match setting {
             Setting::Magnetic(_, field) => field.label(),
             Setting::Macro(_, part) => part.label(),
+            // Resztę nazwy podaje tytuł ramki.
+            Setting::Motor(motor) => motor.label().to_owned(),
+            Setting::Stick(_, part) => part.label().to_owned(),
+            Setting::Travel(_, part) => part.label().to_owned(),
+            Setting::Trigger(_, part) => part.label().to_owned(),
             Setting::Key(_) | Setting::FnKey(_) | Setting::LayerKey(..) => {
                 t!("device.key_action").to_owned()
             }

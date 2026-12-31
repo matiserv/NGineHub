@@ -20,20 +20,26 @@ Punktem odniesienia jest `36a75a2` (0.4.2). Cztery wpisy Endgame Gear z listy lu
 | Lamzu i rodzina XVI | LunaFury LUNA33 i TYPE33, CRDRAKO KO-ONE, Vancer Akitsu, Unius Black Lotus, Attack Shark R5 Ultra, R6 i R8, MCHOSE A5 Pro Max gen. 1, Hitscan Hyperlight X/N | Sterownik korzysta z wariantu danego modelu. Identyfikacja za odbiornikiem współdzielonym wymaga danych sparowanego urządzenia. |
 | GearHub i RY6601 | AJAZZ AJ159 Apex i AJ179 Pro, Lingbao M5 Pro, Attack Shark R2, R3 i X3 Pro oraz Xinmeng M3. Identyfikacja 8F, DPI, kolory, polling i opcje sensora | Osobne ścieżki kabla, odbiornika i BT. Dostęp BT zależy od udostępnionych kolekcji. Zapisany polling nie mierzy szybkości BT. |
 | A4Tech Bloody R36 Ultra, 8BitDo Retro R8, HECATE G3M Pro | R36 Ultra tymczasowe CPI i polling. R8 wybór poziomu, DPI, polling i LOD. G3M Pro ustawienia profilu i bateria | R36 i R8 bez odczytu baterii. HECATE wymaga obsługiwanego sensora. |
-| VAXEE E1 Wireless | Kabel i odbiornik VXD02. Weryfikacja sparowanego PID 1010, odczyt baterii i ładowania, edycja czterech stopni DPI i wybór aktywnego | Edytor wymaga czterech włączonych stopni. Bez zmian profili, trybu śledzenia i przycisków. [Opis E1](https://github.com/OpenMouse-Project/mouse-protocol/blob/main/docs/vaxee-testing.md). |
+| VAXEE E1 Wireless | Kabel i odbiornik VXD02. Weryfikacja sparowanego PID 1010, odczyt baterii i ładowania, edycja czterech stopni DPI i wybór aktywnego, odpytywanie | Edytor wymaga czterech włączonych stopni. Bez zmian profili, trybu śledzenia i przycisków. [Opis E1](https://github.com/OpenMouse-Project/mouse-protocol/blob/main/docs/vaxee-testing.md). |
 
-## Odczyt bez konfiguracji
+## Odczyt i odpytywanie
+
+Te myszy nie mają edytora DPI. Które z nich pozwalają zmienić odpytywanie, podaje [osobna tabela](review-aim.md#polling-rate-on-mice-without-an-editor).
 
 | Rodzina | Dostępne informacje i ograniczenia |
 | --- | --- |
 | Delux M800 Pro, M600 Pro, Attack Shark X11 | M800 Pro wymaga nazwy XCTECH i sygnatury M802. M600 Pro i X11 korzystają z pasywnego raportu odbiornika. Kabel M600 Pro pozostaje tylko wykrywany. |
-| Redragon M690 Pro, M719RGB Pro, M991/M913 | Bateria lub stan ładowania zależnie od połączenia. Bez zapisu banku. |
+| Redragon M690 Pro, M719RGB Pro, M991/M913 | Bateria lub stan ładowania zależnie od połączenia oraz odpytywanie. Zmiana w M690 Pro i M719RGB Pro, sam odczyt w M991/M913. |
 | VGN Dragonfly F2 Master+, Fantech Helios II Pro, G-Wolves | Odczyt baterii z odpowiedzi na raport 08. G-Wolves HTX Ultra, HTS Plus i Plus Pro oraz wspólny odbiornik 3854. Brak rozpoznania konkretnego modelu za 3854. Nie obejmuje innych rodzin G-Wolves ani Fantech Yari. |
 | Angry Miao Infinity .100 | Odrębna ścieżka identyfikowana po nazwie. Kabel przez ID 2222, radio przez F7, Bluetooth przez 77. Odczyt baterii myszy. Pomijamy zapasowy akumulator i ustawienia stacji. .97 i .100R2 używają odrębnego protokołu RACE, poza zakresem sterownika. |
 | Finalmouse UltralightX i Starlight X | Odbiorniki oraz kabel SLX. Poziom tylko z raportowanego procentu, osobno napięcie, DPI i polling, jeśli dotrą. Bez przeliczania napięcia na procenty, kalibracji lub zapisu. SLX opiera się na niepotwierdzonym sprzętowo wariancie. |
-| Keychron M1, M2, M2 Mini, M3, M3 Mini, M5 8K, M6 i M6 8K | Dla 1K odczyt baterii w raporcie 51 po sprawdzeniu VID/PID. Wariant FFC1 odczytuje też bieżący poziom DPI. Link-KM D029 wymaga pojedynczej aktywnej M6 D060. |
-| WLMouse Beast X, Beast Max i Beast Mini | Tylko bateria przez 64-bajtowy kanał urządzenia. Pomijamy interfejs LCD i A887, który wymaga innego protokołu. |
-| Incott G23 V2 Pro, Rapoo VT2 i VT2 Max, Darmoshark M5 V2, Ninjutso Sora V1 | Bateria po odpowiedzi właściwej kolekcji. Rapoo i Incott mogą nie dostarczyć raportu w krótkim oknie odczytu. VT2 Max wymaga potwierdzenia. M5 V2 ograniczony do odbiornika 8KPL. |
+| Keychron M1, M2, M2 Mini, M3, M3 Mini, M5 8K, M6 i M6 8K | Dla 1K odczyt baterii w raporcie 51 po sprawdzeniu VID/PID. Wariant FFC1 odczytuje też bieżący poziom DPI i odpytywanie. Link-KM D029 wymaga pojedynczej aktywnej M6 D060. |
+| WLMouse Beast X, Beast Max i Beast Mini | Bateria i odczyt odpytywania przez 64-bajtowy kanał urządzenia. Pomijamy interfejs LCD i A887, który wymaga innego protokołu. |
+| Incott G23 V2 Pro, Rapoo VT2 i VT2 Max, Darmoshark M5 V2, Ninjutso Sora V1 | Bateria po odpowiedzi właściwej kolekcji i odpytywanie. Rapoo i Incott mogą nie dostarczyć raportu w krótkim oknie odczytu. VT2 Max wymaga potwierdzenia. M5 V2 ograniczony do odbiornika 8KPL. |
+
+## Sama bateria
+
+Po wydaniu 0.4.3 doszły słuchawki, klawiatury i kolejne myszy, z których AimNGine czyta wyłącznie baterię: między innymi Audeze Maxwell, JBL Quantum, Jabra, EPOS H3PRO Hybrid, Sony INZONE, CHERRY, ATK A87 Ultra, MCHOSE, starsze VAXEE i ZOWIE EC-CW. Rodziny, źródła i modele pominięte razem z powodem są w [opisie protokołów](review-aim.md#battery-only-devices).
 
 ## Oddzielne integracje
 

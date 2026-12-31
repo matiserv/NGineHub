@@ -103,6 +103,8 @@ pub(crate) fn button_place(button: MouseButton, extras: &[u8]) -> Place {
         MouseButton::Sniper => left(0.085, 0.27),
         MouseButton::Forward => left(0.085, 0.393),
         MouseButton::Back => left(0.085, 0.53),
+        MouseButton::Light => below(0, 1),
+        MouseButton::Mute => left(0.12, 0.17),
         MouseButton::Side { panel, number } => plate(panel, number),
         MouseButton::Extra(number) => {
             let index = extras.iter().position(|other| *other == number);
@@ -160,6 +162,7 @@ pub(crate) fn zone_place(element: Element, zone: LightZone, count: usize) -> Pla
         (Element::Microphone, LightZone::Bottom) => left(0.5, 0.35),
         (Element::Headset, LightZone::Left) => left(0.09, 0.64),
         (Element::Headset, LightZone::Right) => right(0.91, 0.64),
+        (Element::Gamepad, LightZone::Top) => right(0.5, 0.19),
         (_, LightZone::Logo) => right(0.5, 0.5),
         (_, LightZone::Top) => right(0.5, 0.075),
         (_, LightZone::Middle | LightZone::Wheel) => left(0.5, 0.5),

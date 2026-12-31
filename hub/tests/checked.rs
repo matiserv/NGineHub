@@ -39,7 +39,8 @@ fn brands() -> Vec<Brand> {
         brand("Endorfy and SPC Gear", endorfy::catalogue()),
         brand("Cooler Master", coolermaster::catalogue()),
         brand("MSI", msi::catalogue()),
-        brand("AimNGine (multi-brand mice)", aim::catalogue()),
+        brand("AimNGine (multi-brand)", aim::catalogue()),
+        brand("Game controllers", padngine::catalogue()),
         Brand {
             note: "Enable [rgbNgine](docs/rgb.md#rgbngine) to discover additional lighting \
                 controllers through OpenRGB. Dedicated integrations take priority. Dynamically \
@@ -177,7 +178,8 @@ fn all_catalogue_models_have_an_illustration_for_their_actual_kind() {
             "Endorfy and SPC Gear" => endorfy::INTEGRATION.artwork,
             "Cooler Master" => coolermaster::INTEGRATION.artwork,
             "MSI" => msi::INTEGRATION.artwork,
-            "AimNGine (multi-brand mice)" => aim::INTEGRATION.artwork,
+            "AimNGine (multi-brand)" => aim::INTEGRATION.artwork,
+            "Game controllers" => padngine::INTEGRATION.artwork,
             "Network lighting" => network::INTEGRATION.artwork,
             "ASUS" => asus::INTEGRATION.artwork,
             "GIGABYTE" => gigabyte::INTEGRATION.artwork,
@@ -215,8 +217,7 @@ fn section(title: &str, brand: &str, models: &Models, support: Support) -> Strin
             return "HyperX headset".into();
         }
         let rest = name.strip_prefix(brand).unwrap_or(name);
-        rest.trim_start()
-            .replace("Arctis 9 (nowsza)", "Arctis 9 (newer)")
+        rest.trim_start().to_owned()
     };
     let mut text = String::new();
     for kind in DeviceKind::ALL {
@@ -256,6 +257,7 @@ fn plural(kind: DeviceKind) -> &'static str {
         DeviceKind::Fan => "Fans",
         DeviceKind::Monitor => "Monitors",
         DeviceKind::Case => "PC cases",
+        DeviceKind::Gamepad => "Controllers",
     }
 }
 

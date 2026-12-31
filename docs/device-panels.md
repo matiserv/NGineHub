@@ -4,7 +4,7 @@
 
 1. Connect the device or its receiver and wake it. Close other software controlling the same hardware.
 2. On **Dashboard**, find the model in **My devices**. Press **F5** to refresh. Choose **Requirements** on the card if the device needs a driver, a connection or a running service.
-3. Open the device and check the connection before editing. A cable and a receiver can give the same mouse two entries. If you have two identical devices and cannot tell them apart, unplug one and refresh.
+3. Open the device and check the connection before editing. When a mouse or keyboard is on its cable, its receiver usually has no card of its own. If the hub cannot tell what uses a receiver, you see two entries. If you have two identical devices and cannot tell them apart, unplug one and refresh.
 4. To keep the panel within reach, choose **Edit dashboard** and pin the connected device. Drag a widget by its header to move it or use the right handle to resize it. Choose **Save**.
 
 ![Dashboard with connected hardware, battery levels and shortcuts](images/dashboard-en.png)

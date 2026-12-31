@@ -58,9 +58,8 @@ pub(crate) fn assign_instances(layout: &mut Layout, inventory: &crate::Inventory
             // Zachowaj dawny wspólny punkt, dopóki nie ma pozycji
             // przypisanych konkretnym urządzeniom. Przy
             // podziale pierwszeństwo do tego miejsca ma dotychczasowa marka.
-            for (id, name) in other {
-                layout.assign(part, id, name);
-            }
+            // Klawiatura za odbiornikiem zostaje w miejscu tej z kabla.
+            layout.reconcile(part, &other);
         }
         // Również pojedyncza sztuka potrzebuje trwałego klucza.
         // Po odpięciu kolejny egzemplarz może dostać tę samą nazwę.
@@ -659,6 +658,7 @@ fn symbol_for(part: Part) -> Icon {
         Part::Case => Icon::Frame,
         Part::Ram | Part::Gpu => Icon::Bars,
         Part::Strip => Icon::Lamp,
+        Part::Gamepad => Icon::Gamepad,
     }
 }
 
@@ -886,6 +886,21 @@ mod tests {
         assign_instances(&mut layout, &organize(vec![report]));
         assert_eq!(layout.slots(Part::Mouse).count(), 1);
         assert!(layout.includes(Part::Mouse, Some("radio")));
+    }
+
+    #[test]
+    fn a_keyboard_keeps_its_place_when_it_moves_to_the_receiver() {
+        let mut layout = Layout::default();
+        layout.assign(Part::Keyboard, "cable", "Keychron Q6 Ultra 8K");
+        let slot = layout.slots(Part::Keyboard).next().unwrap();
+        layout.move_to(slot, 30., 12.);
+        let placed = layout.get(slot);
+        let mut report = device(DeviceKind::Keyboard, "radio", false);
+        report.device.name = "Keychron Q6 Ultra 8K (2.4 GHz)".into();
+        assign_instances(&mut layout, &organize(vec![report]));
+        assert_eq!(layout.slots(Part::Keyboard).count(), 1);
+        assert!(layout.includes(Part::Keyboard, Some("radio")));
+        assert_eq!(layout.get(slot), placed);
     }
 
     #[test]

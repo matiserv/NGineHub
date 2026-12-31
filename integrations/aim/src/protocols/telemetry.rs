@@ -1,4 +1,5 @@
 //! Small, read-only status protocols. No mode unlocks or profile writes.
+//! `polling` adds the report rate where its source confirmed it.
 use super::{Family, sheet};
 use ngine_core::{
     device::{Battery, Error, Identity, Setting as S, Settings},
@@ -6,17 +7,19 @@ use ngine_core::{
     t,
 };
 use std::time::Duration;
+/// A flag marks the wireless receiver. A number is the USB product ID.
+#[derive(Clone, Copy)]
 pub enum Status {
     Beken,
-    Delux,
-    Sora,
-    Incott,
-    Rapoo,
+    Delux(bool),
+    Sora(bool),
+    Incott(bool),
+    Rapoo(u16),
     Finalmouse(bool),
     Keychron(u16),
     WlMouse,
     M5,
-    Redragon,
+    Redragon(u16),
     Mirage(bool),
 }
 fn delux(reply: &[u8]) -> Result<Settings, Error> {
@@ -49,7 +52,7 @@ fn delux(reply: &[u8]) -> Result<Settings, Error> {
     s.details.push(("M802".into(), "PAW3370".into()));
     Ok(s)
 }
-fn mirage(port: &mut dyn Port, op: u8) -> Result<Vec<u8>, Error> {
+pub(super) fn mirage(port: &mut dyn Port, op: u8) -> Result<Vec<u8>, Error> {
     port.send_feature(&[5, op, 0, 0, 0, 0, 0, 0])?;
     port.pause(Duration::from_millis(40));
     let r = port.feature(5, 8)?;
@@ -89,15 +92,45 @@ fn keychron_status(r: &[u8], radio: bool) -> Result<Settings, Error> {
     ));
     Ok(s)
 }
-fn keychron_request(port: &mut dyn Port, out: u8, op: u8) -> Result<Vec<u8>, Error> {
+/// `query` is the command followed by its arguments.
+pub(super) fn keychron_request(
+    port: &mut dyn Port,
+    out: u8,
+    query: &[u8],
+) -> Result<Vec<u8>, Error> {
     let mut cmd = vec![0; if out == 0xb3 { 64 } else { 21 }];
-    cmd[..2].copy_from_slice(&[out, op]);
+    cmd[0] = out;
+    cmd[1..=query.len()].copy_from_slice(query);
     port.send_output(&cmd)?;
     for _ in 0..6 {
         let Some(r) = port.input(out + 1, Duration::from_millis(220))? else {
             continue;
         };
-        if r.starts_with(&[out + 1, op]) {
+        if r.starts_with(&[out + 1, query[0]]) {
+            return Ok(r);
+        }
+    }
+    Err(Error::Asleep)
+}
+/// One 17-byte Compx exchange at memory address zero. The reply repeats the
+/// command. Notifications and busy replies are skipped.
+pub(super) fn compx(port: &mut dyn Port, op: u8, data: &[u8]) -> Result<Vec<u8>, Error> {
+    let mut q = [0; 17];
+    q[..2].copy_from_slice(&[8, op]);
+    q[5] = data.len() as u8;
+    q[6..6 + data.len()].copy_from_slice(data);
+    q[16] = q[..16]
+        .iter()
+        .fold(0x55, |left: u8, b| left.wrapping_sub(*b));
+    port.send_feature(&q)?;
+    for _ in 0..4 {
+        let Some(r) = port.input(9, Duration::from_millis(100))? else {
+            continue;
+        };
+        if r.len() == 17
+            && r[..3] == [9, op, 0]
+            && r.iter().copied().fold(0u8, u8::wrapping_add) == 0x55
+        {
             return Ok(r);
         }
     }
@@ -105,7 +138,7 @@ fn keychron_request(port: &mut dyn Port, out: u8, op: u8) -> Result<Vec<u8>, Err
 }
 fn keychron(port: &mut dyn Port, pid: u16) -> Result<Settings, Error> {
     if pid == 0xd029 {
-        let r = keychron_request(port, 0xb5, 3)?;
+        let r = keychron_request(port, 0xb5, &[3])?;
         let count = *r.get(2).ok_or(Error::UnexpectedReply)? as usize;
         let entries = r.get(3..3 + 5 * count).ok_or(Error::UnexpectedReply)?;
         let mut linked = entries.as_chunks::<5>().0.iter().filter(|row| row[4] == 1);
@@ -115,7 +148,7 @@ fn keychron(port: &mut dyn Port, pid: u16) -> Result<Settings, Error> {
         }
     }
     if matches!(pid, 0xd029 | 0xd060 | 0xd048 | 0xd049) {
-        return keychron_status(&keychron_request(port, 0xb3, 6)?, pid == 0xd029);
+        return keychron_status(&keychron_request(port, 0xb3, &[6])?, pid == 0xd029);
     }
     if port.feature_size(0x51) != Some(21) {
         return Err(Error::OtherModel);
@@ -252,11 +285,11 @@ impl Family for Status {
                 interface: None,
                 usages: &[(0x8c, Some(1))],
             },
-            Self::Rapoo => Place {
+            Self::Rapoo(_) => Place {
                 interface: None,
                 usages: &[(0xff00, Some(2))],
             },
-            Self::Incott => Place {
+            Self::Incott(_) => Place {
                 interface: None,
                 usages: &[(0xff05, None)],
             },
@@ -264,7 +297,7 @@ impl Family for Status {
                 interface: Some(3),
                 usages: &[(0xff0a, Some(1))],
             },
-            Self::Redragon => Place {
+            Self::Redragon(_) => Place {
                 interface: None,
                 usages: &[(0xff02, Some(2)), (0xff01, Some(1))],
             },
@@ -283,7 +316,7 @@ impl Family for Status {
             Self::Keychron(pid) => keychron(port, *pid),
             Self::WlMouse => super::lamzu::wl_power(port),
             Self::Finalmouse(slx) => finalmouse(port, *slx),
-            Self::Incott => {
+            Self::Incott(_) => {
                 let r = port
                     .input(9, Duration::from_millis(300))?
                     .ok_or(Error::Asleep)?;
@@ -298,7 +331,7 @@ impl Family for Status {
                     .push((S::ActiveDpiStage.label(), ((r[2] >> 4) + 1).to_string()));
                 Ok(s)
             }
-            Self::Rapoo => {
+            Self::Rapoo(_) => {
                 let r = port
                     .input(7, Duration::from_millis(300))?
                     .ok_or(Error::Asleep)?;
@@ -351,37 +384,21 @@ impl Family for Status {
                 ));
                 Ok(s)
             }
-            Self::Redragon => {
+            Self::Redragon(_) => {
                 if port.feature_size(8) != Some(17) {
                     return Err(Error::OtherModel);
                 }
-                let mut q = [0; 17];
-                q[0] = 8;
-                q[1] = 4;
-                q[16] = 0x55 - 8 - 4;
-                port.send_feature(&q)?;
-                for _ in 0..4 {
-                    let Some(r) = port.input(9, Duration::from_millis(100))? else {
-                        continue;
-                    };
-                    if r.len() != 17
-                        || r[..3] != [9, 4, 0]
-                        || r.iter().copied().fold(0u8, u8::wrapping_add) != 0x55
-                    {
-                        continue;
-                    }
-                    let n = r[6] & 127;
-                    if n > 10 || r[5] == 0 && r[6] == 0 && r[7] == 0 {
-                        return Err(Error::UnexpectedReply);
-                    }
-                    return Ok(sheet(Some(Battery {
-                        percent: n * 10,
-                        charging: Some(r[6] & 128 != 0 || r[7] == 1),
-                    })));
+                let r = compx(port, 4, &[])?;
+                let n = r[6] & 127;
+                if n > 10 || r[5] == 0 && r[6] == 0 && r[7] == 0 {
+                    return Err(Error::UnexpectedReply);
                 }
-                Err(Error::Asleep)
+                Ok(sheet(Some(Battery {
+                    percent: n * 10,
+                    charging: Some(r[6] & 128 != 0 || r[7] == 1),
+                })))
             }
-            Self::Sora => {
+            Self::Sora(radio) => {
                 if port.feature_size(12) != Some(33) {
                     return Err(Error::OtherModel);
                 }
@@ -393,7 +410,8 @@ impl Family for Status {
                 if r.len() < 22 || r[..5] != q[..5] || r[8..12] != *b"M108" || r[15] != 149 {
                     return Err(Error::OtherModel);
                 }
-                if r[21] != 1 {
+                // The cable does not use this link byte.
+                if *radio && r[21] != 1 {
                     return Err(Error::Asleep);
                 }
                 let mut s = sheet((r[18] <= 100 && r[19] != 1).then_some(Battery {
@@ -433,7 +451,7 @@ impl Family for Status {
                 s.identity = Identity::Own(format!("beken:{}", r[1]));
                 Ok(s)
             }
-            Self::Delux => {
+            Self::Delux(_) => {
                 if port.feature_size(12) != Some(33) {
                     return Err(Error::OtherModel);
                 }

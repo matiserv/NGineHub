@@ -37,6 +37,8 @@ Tests cover identity rejection, stale reports, split RACE frames, unknown config
 | Genesis Neon 764 Black `331A:5025`, White `5026`, Neon XV `5048`, Toron 706 `0BDA:87C7`, HX88 `28F8:0001` | USB audio only. HX88 needs a matching product name. |
 | Genesis Radium 250 `331A:503A`, 350D `5027`, 600 G2 `35DE:000C` | USB microphone. Vendor commands unknown. |
 | Endorfy Thock TKL `3299:0041/0070`, Omnis `0026/002D`, SPC Gear GK650K Omnis `4E9C`, GK630K `4E5A`, cable | Different IDs from the known EVision models. |
+| SPC Gear GK550 Omnis `0C45:8508`, cable | EVision collection on a Sonix ID. Commands unconfirmed on this model. |
+| SPC Gear SM950 `3299:4E55` | USB microphone. Vendor commands unknown. |
 | Endorfy Thock V2 `3738:00CB`, cable | Different controller from the supported Thock V2 variants. |
 | Endorfy LIV `3738:00B3/00B4`, cable | Documented full-state writes replace button assignments. No reliable readback to preserve them. |
 | Endorfy VIRO Wireless `3738:00EE/00F0`, VIRO Infra `00A9`, receiver | No confirmed RACE collection and command pairing on these revisions. |

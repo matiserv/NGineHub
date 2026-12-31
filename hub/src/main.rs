@@ -257,9 +257,13 @@ mod tests {
                 .all(|l| l.ends_with(r#"\${APP}.lnk" "$INSTDIR\nginehub.exe""#))
         );
         let mut files = std::collections::HashSet::new();
-        let brands = INTEGRATIONS
-            .iter()
-            .filter(|e| e.id != ngine_ui::extensions::ID && e.id != ngine_ui::WINDOWS_LIGHTING.id);
+        // Te integracje działają tylko w hubie i nie mają własnego programu.
+        let in_hub = [
+            ngine_ui::extensions::ID,
+            ngine_ui::WINDOWS_LIGHTING.id,
+            ngine_core::openrgb::usb::ID,
+        ];
+        let brands = INTEGRATIONS.iter().filter(|e| !in_hub.contains(&e.id));
         for entry in brands {
             assert!(entry.name.ends_with("NGine"), "{}", entry.name);
             let row = format!("(\"{}\", \"{}\")", entry.id, entry.name);

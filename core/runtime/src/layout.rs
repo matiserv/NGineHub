@@ -34,6 +34,7 @@ pub enum Element {
     Strip,
     Speakers,
     Wheel,
+    Gamepad,
 }
 
 impl Element {
@@ -43,7 +44,12 @@ impl Element {
         matches!(self, Self::Motherboard | Self::Gpu | Self::Ram)
     }
 
-    pub const ALL: [Self; 14] = [
+    /// Nie ma go w układach zapisanych przed dodaniem kontrolerów.
+    fn is_recent(self) -> bool {
+        self == Self::Gamepad
+    }
+
+    pub const ALL: [Self; 15] = [
         Self::Keyboard,
         Self::Mouse,
         Self::Mousepad,
@@ -58,6 +64,7 @@ impl Element {
         Self::Strip,
         Self::Speakers,
         Self::Wheel,
+        Self::Gamepad,
     ];
 
     pub fn label(self) -> &'static str {
@@ -76,6 +83,7 @@ impl Element {
             Self::Strip => crate::t!("layout.strip"),
             Self::Speakers => crate::t!("layout.speakers"),
             Self::Wheel => crate::t!("layout.wheel"),
+            Self::Gamepad => crate::t!("layout.gamepad"),
         }
     }
 
@@ -97,6 +105,7 @@ impl Element {
             Self::Strip => (24.0, 1.0),
             Self::Speakers => (7.0, 10.5),
             Self::Wheel => (14.0, 14.0),
+            Self::Gamepad => (8.0, 5.5),
         }
     }
 
@@ -126,6 +135,7 @@ impl Element {
             Self::Strip => (26.0, 1.0, false),
             Self::Speakers => (5.5, 5.5, false),
             Self::Wheel => (7.0, 28.0, false),
+            Self::Gamepad => (7.0, 22.5, false),
         };
         let (width, height) = self.size();
         Placement {
@@ -155,6 +165,8 @@ impl Element {
             Self::Strip => (30.0, 2.5, 24.0, 1.0),
             Self::Speakers => (43.0, 12.0, 4.0, 6.0),
             Self::Wheel => (7.0, 25.0, 8.0, 8.0),
+            // Przed wspólną skalą kontrolera jeszcze nie było.
+            Self::Gamepad => return self.initial(),
         };
         Placement {
             x,
@@ -778,18 +790,24 @@ struct LayoutFile {
     instances: Vec<Instance>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     effects: Vec<(u32, SyncProfile)>,
-    elements: [Entry; Element::ALL.len()],
+    elements: Vec<Entry>,
 }
 
 impl From<Layout> for LayoutFile {
     fn from(layout: Layout) -> Self {
         Self {
             version: VERSION,
-            elements: Element::ALL.map(|element| Entry {
-                element,
-                placement: layout.get(element),
-                effect: layout.by_element[element as usize],
-            }),
+            elements: Element::ALL
+                .into_iter()
+                .map(|element| Entry {
+                    element,
+                    placement: layout.slots[element as usize],
+                    effect: layout.by_element[element as usize],
+                })
+                // Nietknięty kontroler zostaje poza plikiem, więc starsza wersja
+                // i działający jeszcze silnik nadal go odczytają.
+                .filter(|entry| !entry.element.is_recent() || !entry.is_initial())
+                .collect(),
             instances: Arc::unwrap_or_clone(layout.instances),
             effects: Arc::unwrap_or_clone(layout.effects),
         }
@@ -812,7 +830,6 @@ impl TryFrom<LayoutFile> for Layout {
         }
         let invalid =
             |index: Option<u8>| index.is_some_and(|i| usize::from(i) >= data.effects.len());
-        // Tablica ma stałą długość. Sprawdzając powtórzenia wykrywamy też braki.
         let mut seen = [false; Element::ALL.len()];
         let mut layout = Self::default();
         for entry in data.elements {
@@ -823,6 +840,12 @@ impl TryFrom<LayoutFile> for Layout {
             seen[index] = true;
             layout.slots[index] = entry.placement;
             layout.by_element[index] = entry.effect;
+        }
+        if Element::ALL
+            .into_iter()
+            .any(|part| !seen[part as usize] && !part.is_recent())
+        {
+            return Err(io::ErrorKind::InvalidData);
         }
         let mut ids = std::collections::HashSet::new();
         for item in &data.instances {
@@ -848,6 +871,12 @@ struct Entry {
     placement: Placement,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     effect: Option<u8>,
+}
+
+impl Entry {
+    fn is_initial(&self) -> bool {
+        self.effect.is_none() && self.placement == self.element.initial()
+    }
 }
 
 /// Jedna kopia na silnik. Pobierz current() na początku klatki i użyj
@@ -1262,6 +1291,24 @@ mod tests {
         file.elements.reverse();
         fs::write(&path, serde_json::to_vec(&file).unwrap()).unwrap();
         assert_eq!(read(&path).unwrap(), layout);
+    }
+
+    #[test]
+    fn a_layout_from_before_controllers_still_loads_and_stays_readable_there() {
+        let mut layout = Layout::default();
+        layout.move_to(Element::Mouse, 45.0, 25.0);
+        let names = |layout: &Layout| -> Vec<Value> {
+            let file: Value = serde_json::from_slice(&layout.encoded().unwrap()).unwrap();
+            let elements = file["elements"].as_array().unwrap();
+            elements.iter().map(|e| e["element"].clone()).collect()
+        };
+        // Tyle wpisów, ile czyta poprzednia wersja, bez nieznanej jej nazwy.
+        assert_eq!(names(&layout).len(), Element::ALL.len() - 1);
+        assert!(!names(&layout).contains(&json!("gamepad")));
+        assert_eq!(reload(&layout), layout);
+        layout.set_visible(Element::Gamepad, true);
+        assert!(names(&layout).contains(&json!("gamepad")));
+        assert_eq!(reload(&layout), layout);
     }
 
     #[test]

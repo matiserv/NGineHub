@@ -107,7 +107,7 @@ try {
     $payload = @(
         'nginehub.exe', 'audiongine.exe', 'steelngine.exe', 'hyperngine.exe', 'logingine.exe',
         'gigangine.exe', 'gainngine.exe', 'razengine.exe', 'nubingine.exe', 'darkngine.exe', 'genengine.exe', 'asungine.exe', 'corsngine.exe',
-        'lumingine.exe', 'wootngine.exe', 'qmkngine.exe', 'rocngine.exe', 'endongine.exe', 'coolngine.exe', 'mystngine.exe', 'aimngine.exe',
+        'lumingine.exe', 'wootngine.exe', 'qmkngine.exe', 'rocngine.exe', 'endongine.exe', 'coolngine.exe', 'mystngine.exe', 'aimngine.exe', 'padngine.exe',
         'ngine-chatmix.exe',
         'audiongine-engine.exe', 'steelngine-engine.exe', 'logingine-engine.exe', 'momentsngine.exe',
         'steelngine_effect.dll', 'lifengine_ets2.dll'

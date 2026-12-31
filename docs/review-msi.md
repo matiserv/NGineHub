@@ -2,7 +2,7 @@
 
 MystNGine controls [selected Mystic Light 761 boards](msi-761.md) directly. Other supported models use a [private OpenRGB session](rgb.md).
 
-**These models still need hardware testing.** The scope is based on OpenRGB 1.1 code, and tests check the detector list and recognition without connected devices.
+**The OpenRGB lighting models still need hardware testing.** Their scope is based on OpenRGB 1.1 code, and tests check the detector list and recognition without connected devices. On a real VERSA PRO WIRELESS mouse the app reads all settings. Changing DPI levels, the active level, prediction and SpeedShift was confirmed by reading the values back. Changing buttons and profiles from the app still needs testing.
 
 ## Finding a device
 
@@ -27,6 +27,20 @@ The additional list pairs board codes with USB identifiers. It covers 109 dedica
 - The app does not affect pumps and fans. The "Fan control" mode is not included in the effects list.
 
 On Windows the hub imports strip lengths for the `JRAINBOW`, `JCORSAIR`, `JAF`, and `JARGB` headers from your OpenRGB settings. For supported variable-length outputs, use [Settings → RGB zones and outputs](rgb.md#digital-led-lengths) to enter or change the length in a hub-managed session.
+
+## Mice and keyboards
+
+| Device | Available |
+| --- | --- |
+| VERSA PRO WIRELESS `0DB0:1FC6` | battery, three profiles, five DPI levels, polling rate up to 1000 Hz, lift-off distance, prediction, Motion Sync, SpeedShift, LED sleep, 13 buttons including the left click and the silver mute button, live colours in three zones and built-in effects |
+| MOUSE DOCK PRO `0DB0:1188` | live colour and built-in effects |
+| STRIKE PRO WIRELESS `0DB0:1620` | battery |
+| VERSA 300 ELITE WIRELESS `0DB0:9E22` | battery |
+| CLUTCH GM31 LIGHTWEIGHT WIRELESS, receiver `0DB0:0D3C` and cable `0D3B` | battery |
+
+The [protocol description](protocols/msi-versa.md) lists the commands, their sources and the differences between the three MSI protocols. The battery of the last three devices follows other people's captures and still needs testing. Their settings are unknown.
+
+Close MSI Center before you change the mouse settings. Both programs write to the same memory. Mystic Light runs in the background all the time, so the app does not wait for it to close. If the colours of the mouse or the dock flicker, stop Mystic Light from controlling them.
 
 ## Motherboard safety
 
@@ -59,7 +73,7 @@ We also omit the MSI-RGB driver from any connection to a user-run OpenRGB instan
 
 ## Unsupported features
 
-The Clutch mouse, Immerse headsets, and other Vigor keyboards are not detected by the app. OpenRGB 1.1 does not have detectors for them, and we have not found public documentation for DPI, polling rate, or battery. We do not guess USB IDs.
+Other Clutch mice, Immerse headsets, and other Vigor keyboards are not detected by the app. OpenRGB 1.1 does not have detectors for them, and we have not found public documentation for DPI, polling rate, or battery. We do not guess USB IDs.
 
 ## Sources
 

@@ -58,6 +58,8 @@ OpenRGB supports Omnis, and its variant also supports GK650K. Do not include the
 | Model | Reason |
 | --- | --- |
 | Omnis `3299:0026`, `002D`, Thock TKL `0041`, `0070`, GK650K Omnis `4E9C`, GK630K `4E5A` | USB ID is known, but the protocol is unconfirmed |
+| SPC Gear GK550 Omnis `0C45:8508` | same `FF1C` collection and report `04` as the EVision keyboards, but nobody has confirmed the commands on this chipset |
+| SPC Gear SM950 `3299:4E55` | USB microphone, the only known control collection carries media keys |
 | Thock V2 `3738:00CB` | a report identifies a different chipset, SONiX |
 | LIV wired `3738:00B3`, `00B4` | settings cannot be read, and every write overwrites buttons |
 | VIRO Wireless `3738:00EE`, `00F0` | neither receiver has a confirmed RACE collection and command pairing |
@@ -65,6 +67,7 @@ OpenRGB supports Omnis, and its variant also supports GK650K. Do not include the
 
 ## Open questions
 
+- Whether the GK550 Omnis accepts the settings read `05` like the Omnis `3299:0012`. The ID comes from [OpenRGB Issue 2408](https://gitlab.com/CalcProgrammer1/OpenRGB/-/issues/2408) and the collection from a user report.
 - Wired USB IDs for LIX, GEM, GEM Plus, LYRA, and keyboards GK530, GK540, and EK. We do not guess them, so the app will not recognize these models.
 - Whether GK630K has the exact same setting layout as Omnis. The only source we have writes just the effect type.
 - Which model uses `3299:0054`. The driver author only provides the TKL layout.

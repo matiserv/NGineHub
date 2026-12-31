@@ -1129,6 +1129,18 @@ pub const AUDIO_SIDE_DYNAMIC: Artwork = Artwork::new(
 .catalogue()
 .parts(&[(Part::Microphone, Place::left(0.4, 0.16667))]);
 
+pub const AUDIO_SPIDER_ARM: Artwork = Artwork::new(
+    DeviceKind::Microphone,
+    &[],
+    (540., 660.),
+    Picture::Svg(include_str!("../../art/audio/spider-arm.svg")),
+)
+.catalogue()
+.parts(&[
+    (Part::Microphone, Place::right(0.40741, 0.16667)),
+    (Part::Mute, Place::left(0.2963, 0.02121)),
+]);
+
 pub const AUDIO_STUDIO_DYNAMIC: Artwork = Artwork::new(
     DeviceKind::Microphone,
     &[],

@@ -3686,6 +3686,7 @@ name = "msi"
 version = "0.4.6"
 dependencies = [
  "ngine-core",
+ "ngine-platform",
  "ngine-ui",
 ]
 
@@ -3973,6 +3974,7 @@ dependencies = [
  "ngine-platform",
  "ngine-ui",
  "nubi",
+ "padngine",
  "razer",
  "resvg",
  "rgbngine",
@@ -4570,6 +4572,15 @@ checksum = "7e27344bab6bd370563c941d3bc338c1af8c6b93245abbe4a9a75f7c03a8c41f"
 dependencies = [
  "futures-core",
  "pin-project-lite",
+]
+
+[[package]]
+name = "padngine"
+version = "0.4.6"
+dependencies = [
+ "ngine-core",
+ "ngine-ui",
+ "windows 0.62.2",
 ]
 
 [[package]]
@@ -7129,6 +7140,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 name = "via"
 version = "0.4.6"
 dependencies = [
+ "aim",
  "dark",
  "genesis",
  "ngine-core",

@@ -27,6 +27,7 @@ pub const INTEGRATIONS: &[Integration] = &[
     coolermaster::INTEGRATION,
     msi::INTEGRATION,
     aim::INTEGRATION,
+    padngine::INTEGRATION,
     rgbngine::INTEGRATION,
     #[cfg(windows)]
     ngine_ui::extensions::INTEGRATION,

@@ -148,14 +148,15 @@ Wersję przenośną rozpakuj do nowego folderu. Po zamknięciu poprzedniej wersj
 | Genesis | GeneNGine | `genengine.exe` | [Myszy, klawiatury i zestawy audio](docs/review-genesis.md) |
 | Dark Project | DarkNGine | `darkngine.exe` | [Klawiatury z własną pamięcią](docs/review-dark.md) |
 | Nubi / AJAZZ | NubiNGine | `nubingine.exe` | [Klawiatury z własną pamięcią i ekran AK820 Pro](docs/review-nubi.md) |
-| MSI | MystNGine | `mystngine.exe` | [Podświetlenie płyt głównych, kart graficznych, monitorów i Vigor GK30](docs/review-msi.md) · [Wyszukaj kod MS-](checked.md#msi) |
+| MSI | MystNGine | `mystngine.exe` | [Podświetlenie płyt głównych, kart graficznych, monitorów i Vigor GK30 oraz myszy bezprzewodowe](docs/review-msi.md) · [Wyszukaj kod MS-](checked.md#msi) |
 | Cooler Master | CoolNGine | `coolngine.exe` | [Klawiatury, myszy i kontrolery ARGB](docs/review-coolermaster.md) |
 | Pozostałe urządzenia OpenRGB | rgbNgine | W hubie | [Automatyczne wykrywanie oświetlenia](docs/rgb.md#rgbngine) · włącz w **Integracjach**. Pierwszeństwo mają sterowniki dedykowane. |
 | ROCCAT / Turtle Beach | RocNGine | `rocngine.exe` | [Myszy, klawiatury, podkładki i słuchawki](docs/review-roccat.md) |
 | Wooting | WootNGine | `wootngine.exe` | [Światła pod każdym klawiszem, profile i przełączniki magnetyczne](docs/review-wooting.md) |
 | QMK / VIA / Vial / Keychron / Glorious i inne | QmkNGine | `qmkngine.exe` | [Światła i klawisze otwartych klawiatur](docs/review-via.md) · [Wybrane klawiatury z oprogramowaniem producenta](docs/keyboard-controls.md) |
-| Endorfy / SPC Gear | EndoNGine | `endongine.exe` | [Klawiatury i myszy](docs/review-endorfy.md) |
-| Lamzu / Pulsar / Endgame Gear / Glorious / VXE / Zaopin i inne | AimNGine | `aimngine.exe` | [Myszy z własną pamięcią](docs/review-aim.md) · [Wszystkie marki](checked.md#aimngine-multi-brand-mice) |
+| Endorfy / SPC Gear | EndoNGine | `endongine.exe` | [Klawiatury, myszy i mikrofon](docs/review-endorfy.md) |
+| Lamzu / Pulsar / Endgame Gear / Glorious / VXE / Zaopin i inne | AimNGine | `aimngine.exe` | [Myszy z własną pamięcią](docs/review-aim.md) · [Bateria słuchawek, klawiatur i myszy](docs/review-aim.md#battery-only-devices) · [Wszystkie marki](checked.md#aimngine-multi-brand) |
+| PlayStation / Xbox / Nintendo Switch / Steam i inne kontrolery do gier | PadNGine | `padngine.exe` | [Bateria, test i przypisania przycisków, profile, światła, triggery i kalibracja gałek](docs/review-pads.md) |
 | Philips Hue / Govee / Nanoleaf / WLED / E1.31 | LumiNGine | `lumingine.exe` | [Światła w sieci domowej](docs/review-network.md) |
 
 Każda marka ma taką samą stronę ustawień. **Zapisz w urządzeniu** zapisuje je w pamięci sprzętu, więc działają na innym komputerze i bez NGineHub. Jeśli urządzenie nie potrafi czegoś zapamiętać, przycisk nazywa się **Zastosuj**. Zobacz, [co działa, a co trzeba jeszcze sprawdzić](checked.md).

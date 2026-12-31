@@ -1,6 +1,8 @@
 {
   "msi.761": "Définissez la longueur des sorties JARGB et JAF dans les canaux RVB. Zéro laisse la sortie intacte. À la fin du contrôle, le pilote tente de rétablir l’effet précédent.",
+  "msi.rival": "{} est aussi en cours d’exécution. Si les couleurs clignotent, désactivez-y le contrôle de cet appareil.",
   "msi.summary": "Cartes mères, cartes graphiques et accessoires MSI avec Mystic Light.",
+  "msi.effect.dance": "Danse",
   "msi.effect.meteor": "Météore",
   "msi.effect.double_meteor": "Double météore",
   "msi.effect.stack": "Empilement",

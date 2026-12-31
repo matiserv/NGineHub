@@ -45,7 +45,7 @@ fn catalogue_status_requires_a_routable_controller_or_native_frame() {
         assert!(!(sdk && native), "two light routes for {}", row.name);
         assert_eq!(
             row.support != Support::Recognised,
-            sdk || native,
+            sdk || native || crate::mouse::has_settings(pid),
             "{}",
             row.name
         );

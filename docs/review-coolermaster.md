@@ -23,6 +23,20 @@ CoolNGine uses [native USB lighting](keyboard-coverage.md) for MK850, SK620 Blac
 - Monitors, desks, and controllers are listed among lighting accessories because the hub does not have separate categories for them.
 - The app does not control pumps and fans. It only changes the light connected to the controller.
 
+## Mouse settings
+
+| Mouse | Polling rate | Battery |
+| --- | --- | --- |
+| MM710 `012F` | 125–1000 Hz, stored in the mouse | wired |
+| MM711 `0101` | 125–1000 Hz, may return to the old value after unplugging | wired |
+| MM712, cable `0169` and receiver `01B7` | 125–1000 Hz, may return to the old value after unplugging | yes |
+| MM731, cable `0167` and receiver `01B7` | not available | yes |
+
+- The polling rate is on the same card as the OpenRGB effects, and each change goes only to the protocol it belongs to.
+- MM712 and MM731 share one receiver. The mouse names itself in every status report, and the app checks this before a write. The settings layout of the MM731 is unconfirmed, so nothing is written to it.
+- The commands that store settings permanently save the whole current state, including a frame of an animation. The app uses them only on the MM710, which has no lights and where the save was confirmed.
+- None of these mice was available for testing. The bytes come from captures made by others.
+
 ## Strip length
 
 Headers on controllers `1011` and `1000` initially report zero LEDs. On Windows, the hub transfers lengths from the user's OpenRGB settings if the model, USB port, and connector name match. This only happens in a private session and only for empty connectors. Set unconfigured outputs in [Settings → RGB zones and outputs](rgb.md#digital-led-lengths).
@@ -38,7 +52,7 @@ A1, A1 V2 and A1 Mini report their geometry in Gen2 mode. On identified Gen1 hea
 
 ## Unsupported features
 
-- DPI, polling rates, batteries, and button assignments. The MM712 protocol description in OpenRGB covers lighting, profile change, and write, but for other mice, we did not find any description.
+- DPI and button assignments, and the polling rate of other mice.
 - The AMD Wraith Prism cooler. It has a Cooler Master vendor ID, but it is a separate device, and its detector remains disabled.
 - Headsets and water coolers. We do not have confirmed USB IDs for them.
 
@@ -51,6 +65,9 @@ A1, A1 V2 and A1 Mini report their geometry in Gen2 mode. On identified Gen1 hea
 We used these projects to document device behavior. We wrote the implementation independently.
 
 - [OpenRGB 1.1](https://codeberg.org/OpenRGB/OpenRGB/src/tag/release_1.1/Controllers/CoolerMasterController), GPL-2.0. USB IDs, modes, connector names, and MM712 protocol description.
+- [OpenMouse](https://github.com/OpenMouse-Project/mouse-protocol), AGPL-3.0, facts only. Captures of the MM710 and MM711 polling rate.
+- [coolermaster-usb-protocol](https://github.com/syntactic-spice/coolermaster-usb-protocol/blob/main/docs/PROTOCOL.md). Blocks and status of the MM712.
+- [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/main/src/providers/devices/mice_brands.rs), MIT. The byte that tells an MM712 from an MM731.
 - `CMKeyboardDevices.h` from the same directory provides the origin of keyboard numbers: [libcmmk](https://github.com/chmod222/libcmmk), [ck550-macos](https://github.com/vookimedlo/ck550-macos) and [SignalRGB plugins](https://gitlab.com/signalrgb/signal-plugins).
 
 Run `cargo test --locked -p coolermaster --lib`.

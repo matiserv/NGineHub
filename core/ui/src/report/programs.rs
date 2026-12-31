@@ -154,7 +154,7 @@ impl Program {
 /// Numer producenta, integracja, marka i słowo wymagane w nazwie urządzenia,
 /// gdy numer należy też do innego sprzętu. Nie ma tu wytwórców samych układów,
 /// np. Sonix, bo ich numerów używa wiele marek.
-const BRANDS: [(u16, &str, &str, &str); 16] = [
+const BRANDS: [(u16, &str, &str, &str); 17] = [
     (0x046d, "lifengine", "Logitech", ""),
     (0x1038, "steelngine", "SteelSeries", ""),
     (0x1532, "razer", "Razer", ""),
@@ -171,6 +171,7 @@ const BRANDS: [(u16, &str, &str, &str); 16] = [
     (0x331a, "genesis", "Genesis", ""),
     (0x3367, "aim", "Endgame Gear", ""),
     (0x3738, "endorfy", "Endorfy", ""),
+    (0x3299, "endorfy", "SPC Gear", ""),
 ];
 
 /// Mysz i klawiatura, które G HUB tworzy w systemie dla swoich makr.

@@ -52,6 +52,8 @@ impl Model {
 
 const SPC_GEAR: u16 = 0x3299;
 const ENDORFY: u16 = 0x3738;
+/// Numer wytwórcy układu, którego używa wiele marek.
+const SONIX: u16 = 0x0c45;
 
 /// Mysz sprawdzona na sprzęcie przez autora poprawki do OpenMouse.
 pub static LIV_PLUS: [compx::Model; 1] = [compx::Model {
@@ -102,6 +104,7 @@ const LIV_BATTERY: Driver = Driver::MouseBattery(Transport::Output);
 const KEYBOARD: Driver = Driver::RecognisedOnly(DeviceKind::Keyboard);
 const MOUSE: Driver = Driver::RecognisedOnly(DeviceKind::Mouse);
 const HEADSET: Driver = Driver::RecognisedOnly(DeviceKind::Headset);
+const MICROPHONE: Driver = Driver::RecognisedOnly(DeviceKind::Microphone);
 
 use Driver::Evision;
 use Link::{Cable, Receiver};
@@ -149,6 +152,8 @@ pub static MODELS: &[Model] = &[
     spc_gear(0x0070, "Endorfy Thock TKL", Cable, KEYBOARD),
     spc_gear(0x4e9c, "SPC Gear GK650K Omnis", Cable, KEYBOARD),
     spc_gear(0x4e5a, "SPC Gear GK630K", Cable, KEYBOARD),
+    Model { vid: SONIX, ..spc_gear(0x8508, "SPC Gear GK550 Omnis", Cable, KEYBOARD) },
+    spc_gear(0x4e55, "SPC Gear SM950", Cable, MICROPHONE),
     endorfy(0x00cb, "Endorfy Thock V2", Cable, KEYBOARD),
     endorfy(0x00b3, "Endorfy LIV", Cable, MOUSE),
     endorfy(0x00b4, "Endorfy LIV", Cable, MOUSE),

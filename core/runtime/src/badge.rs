@@ -28,6 +28,7 @@ pub enum Badge {
     Cool,
     Myst,
     Aim,
+    Pads,
     Rgb,
 }
 
@@ -55,6 +56,7 @@ impl Badge {
             "coolermaster" => Self::Cool,
             "msi" => Self::Myst,
             "aim" => Self::Aim,
+            "pads" => Self::Pads,
             "rgbngine" => Self::Rgb,
             _ => Self::Hub,
         }
@@ -82,6 +84,7 @@ impl Badge {
             Self::Cool => 0xa678f0,
             Self::Myst => 0xff4b4b,
             Self::Aim => 0xb6e35a,
+            Self::Pads => 0xff9ecb,
             Self::Rgb => 0x47d7bf,
         }
     }
@@ -109,6 +112,7 @@ impl Badge {
             Self::Cool => include_str!("../badges/coolermaster.svg"),
             Self::Myst => include_str!("../badges/msi.svg"),
             Self::Aim => include_str!("../badges/aim.svg"),
+            Self::Pads => include_str!("../badges/pads.svg"),
             Self::Rgb => include_str!("../badges/rgbngine.svg"),
             Self::Microphone => include_str!("../badges/microphone.svg"),
         }

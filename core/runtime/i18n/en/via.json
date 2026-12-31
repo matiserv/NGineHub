@@ -1,5 +1,6 @@
 {
   "via.summary": "Settings for QMK, VIA, Vial and selected magnetic keyboards. Available controls depend on the model, firmware and layout definition.",
+  "via.receiver.unpaired": "Connect the keyboard once with a USB cable, and the hub will remember which model uses this receiver.",
   "via.socd.first": "First key",
   "via.socd.second": "Second key",
   "via.socd.last": "Last pressed",

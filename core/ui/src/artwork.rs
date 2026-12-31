@@ -24,6 +24,7 @@ pub mod desk;
 mod key_layout;
 pub mod keys;
 pub mod mice;
+pub mod pads;
 use crate::{DetectedDevice, DeviceKind, Integration, device_art, widgets::hex};
 pub use key_layout::KeyLayout;
 
@@ -304,17 +305,25 @@ pub fn find(all: &'static [Artwork], kind: DeviceKind, name: &str) -> Option<&'s
     // legacy aliases use loose token matching. Respect punctuation in names
     // like 60HE+ and G9x, where a suffix identifies a different edition.
     let tokens = std::cell::OnceCell::new();
+    // A receiver carries the model name with a link suffix.
+    let bare = ngine_core::layout::split_link(name).0;
+    let ends_with = |name: &str, model: &str| {
+        let start = name.len().checked_sub(model.len());
+        start
+            .and_then(|start| name.split_at_checked(start))
+            .is_some_and(|(prefix, tail)| {
+                !tail.is_empty()
+                    && (prefix.is_empty() || prefix.ends_with(char::is_whitespace))
+                    && tail.eq_ignore_ascii_case(model)
+            })
+    };
     all.iter()
         .filter(|artwork| artwork.kind == kind)
         .filter_map(|artwork| {
             let lengths = artwork.models.iter().filter_map(|model| {
                 if artwork.catalogue {
-                    let start = name.len().checked_sub(model.len())?;
-                    let (prefix, tail) = name.split_at_checked(start)?;
-                    return (!tail.is_empty()
-                        && (prefix.is_empty() || prefix.ends_with(char::is_whitespace))
-                        && tail.eq_ignore_ascii_case(model))
-                    .then_some(model.len());
+                    let fits = ends_with(name, model) || ends_with(bare, model);
+                    return fits.then_some(model.len());
                 }
                 let name = tokens.get_or_init(|| words(name));
                 let model = words(model);
@@ -555,6 +564,29 @@ mod tests {
         );
         let fixed = "<svg width=\"3\"></svg>";
         assert_eq!(resized(fixed, 1., 1.), fixed);
+    }
+
+    #[test]
+    fn a_receiver_uses_the_drawing_of_its_model() {
+        static LISTED: [Artwork; 2] = [
+            Artwork::new(DeviceKind::Mouse, &["Q6"], (1., 1.), Picture::Svg("a")).catalogue(),
+            Artwork::new(
+                DeviceKind::Mouse,
+                &["Q6 Ultra"],
+                (1., 1.),
+                Picture::Svg("b"),
+            )
+            .catalogue(),
+        ];
+        let source = |name| match find(&LISTED, DeviceKind::Mouse, name)?.picture {
+            Picture::Svg(source) => Some(source),
+            _ => None,
+        };
+        assert_eq!(source("Keychron Q6 Ultra"), Some("b"));
+        assert_eq!(source("Keychron Q6 Ultra (2.4 GHz)"), Some("b"));
+        assert_eq!(source("Keychron Q6 (2.4 GHz)"), Some("a"));
+        assert_eq!(source("Keychron Q6 (2019)"), None);
+        assert_eq!(source("Q6+ (2.4 GHz)"), None);
     }
 
     #[test]

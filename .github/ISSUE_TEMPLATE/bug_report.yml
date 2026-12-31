@@ -44,6 +44,7 @@ body:
         - QmkNGine (QMK / VIA / Vial)
         - EndoNGine (Endorfy / SPC Gear)
         - AimNGine (Lamzu / Pulsar / Endgame Gear / Glorious / VXE / Zaopin)
+        - PadNGine (PlayStation, Xbox, Nintendo and other controllers)
         - LumiNGine (network lighting)
         - SDK or external integration
         - Installer or Linux package

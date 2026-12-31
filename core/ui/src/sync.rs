@@ -62,12 +62,25 @@ impl RgbSupport {
     }
 }
 
+/// OpenRGB, którego nie uruchomił NGineHub, steruje wszystkim naraz, więc
+/// oddajemy mu całe światła, dopóki działa.
+fn foreign_session() -> Option<Status> {
+    use ngine_core::openrgb;
+    openrgb::external_active().then(|| {
+        if openrgb::external_seen() {
+            Status::Yielding("OpenRGB")
+        } else {
+            Status::Paused
+        }
+    })
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Status {
     Starting,
     Active,
     Paused,
-    /// Światłami steruje program producenta o tej nazwie.
+    /// Światłami steruje program o tej nazwie.
     Yielding(&'static str),
     Missing,
     Package,
@@ -819,9 +832,9 @@ impl Services {
                 rival,
                 integration: id,
                 conflicting_session: if id == "network" {
-                    || false
+                    || None
                 } else {
-                    ngine_core::openrgb::external_active
+                    foreign_session
                 },
                 part,
                 instance,

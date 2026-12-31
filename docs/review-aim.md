@@ -17,7 +17,7 @@ AimNGine uses native HID reports. Some mice store settings onboard, while others
 | Pulsar Feinmann F01 `3710:5404` | Pulsar Sonix | as above without buttons |
 | VXE R1 SE+, selected ATK X1, F1 and A9 | CompX with model ID check | DPI including SE encoding and high-DPI scaling where documented, polling and model-specific switches |
 | MCHOSE A5 Pro Max gen. 1, Hitscan Hyperlight X and N | XVI | DPI, polling and model-specific switches. A shared receiver also needs an identifiable paired model. |
-| Incott, Rapoo VT2 variants, Ninjutso Sora V1, Darmoshark M5 V2 and selected Redragon wireless mice | model-specific | Battery only, subject to report availability, model and receiver checks. |
+| Incott, Rapoo VT2 variants, Ninjutso Sora V1, Darmoshark M5 V2 and selected Redragon wireless mice | model-specific | Battery, subject to report availability, model and receiver checks. Polling rate as listed [below](#polling-rate-on-mice-without-an-editor). |
 | VXE R1, R1 Pro, R1 Pro Max `3554` | Compx | DPI levels and their colors, polling rate, lift-off distance, angle snapping, Motion Sync, Ripple Control, debounce, sleep, buttons, battery |
 | Zaopin Z1 Pro (F524 and F526), Z1 Pro Max, Z2 `3554:F524`, `F526`, `F527` | Compx | as above without sleep |
 | Glorious Model O, O-, D `258A:0036`, `0033` | [Glorious](protocols/glorious.md) | DPI levels, polling rate |
@@ -47,7 +47,83 @@ AimNGine uses native HID reports. Some mice store settings onboard, while others
 
 - Delux M800 Pro reports battery and active stage via command 20. Require an XCTECH product name plus the M802 sensor signature. Empty configuration requests could write values, so these requests are excluded.
 - Delux M600 Pro and Attack Shark X11 use the receiver's unsolicited battery reports. Distinguish the mouse by the model byte in input report 3. Windows may block this collection. The M600 Pro cable is detection only.
-- Redragon M690 Pro reports battery on the receiver when linked and charge status by cable. No settings bank writes.
+- Redragon M690 Pro reports battery on the receiver when linked and charge status by cable. The settings block is written back whole when the polling rate changes, so the other settings stay as they were.
+
+## Polling rate on mice without an editor
+
+For these mice AimNGine has only the battery and the polling rate. A rate can be changed only on connections where someone confirmed the write on a real mouse. No such mouse was available to us.
+
+| Mouse | Polling rate |
+| --- | --- |
+| VAXEE E1 Wireless | read and change |
+| Rapoo VT2 | read and change, for the active profile |
+| Incott G23 V2 Pro | read and change |
+| Ninjutso Sora V1 | read and change over the cable. The receiver accepts a change but does not report the value |
+| Redragon M719RGB Pro, M690 Pro | read and change |
+| Keychron M6 `D060` and its receiver `D029` | read and change |
+| Delux M800 Pro | change only, the mouse does not report the value |
+| Rapoo VT2 Max, Redragon M991 and M913, Darmoshark M5 V2, WLMouse Beast X, Keychron M5 8K and M6 8K | read only |
+
+The formats come from the [OpenMouse](https://github.com/OpenMouse-Project/mouse-protocol/tree/main/docs) test notes, AGPL-3.0. We used the facts and wrote the code independently. Attack Shark X11, Delux M600 Pro and the older Keychron 1K mice stay without a polling rate.
+
+## Battery-only devices
+
+AimNGine reads the battery of these devices and offers no settings for them. The formats come from [BatteryTray](https://github.com/qu1ncky/BatteryTray) and [Battery Hub](https://github.com/battery-hub/battery-hub), both under the MIT license. We used the protocol facts, wrote the code independently, and tested it on replies published by those projects. **No one has run NGineHub on any of these devices**, so all of them are listed as expected.
+
+AimNGine sends only battery requests here. A device that needs a session or a pairing query before it reports its level is recognized without a reading.
+
+### Headsets
+
+| Family | Devices | Request and reply |
+| --- | --- | --- |
+| Airoha RACE, `FF13:0001` | Audeze Maxwell, Maxwell 2 and 2 ANC, AKG N9 Hybrid, Skullcandy PLYR and Crusher PLYR 720, Alienware Pro Wireless Headset | Output report 06, then input report 07. The parser is shared with Endorfy VIRO in `core/runtime/src/protocols/race.rs`. No charging state. |
+| C-Media | MCHOSE X9, V9 Turbo and V9 Pro, FIFINE HT6, ATK N9 V2, AULA A700, VGN OMNISOUND | `55 65 01`. V9 Pro also reports state 0, whose meaning differs between sources, so charging stays unknown then. OMNISOUND sends no state. |
+| MCHOSE `55 AA` | R9, V9 Pro 2 | Level and charging. |
+| JBL Quantum | 350, 360, 520, 520X, 610, 650, 650X, 800, 810, 850, 910, 910P, 950, 950X | Input report 86, or a stored feature report on older receivers. Values 0–6 can mean either percent or bars, so they are not shown. |
+| Jabra GNP | Link 370, 380 and 390, Evolve 75, Evolve2 65 Flex, Evolve3 75, Engage 75 | The address depends on whether the headset is behind an adapter, a base or on USB. |
+| Others | Alienware AW920H, EPOS H3PRO Hybrid, Fractal Design Scape, MOONDROP GM01 Pro, Sony INZONE H5, H9 II and Buds, Lenovo Wireless VoIP Headset | One format each. |
+
+### Keyboards
+
+| Device | Request and reply |
+| --- | --- |
+| CHERRY MX 3.0S Wireless, PIXIU 75, MX 2.0S Wireless and WL Pro | Report 04 on `FF1C:0092`, command 1A. A sleeping keyboard stays silent. |
+| ATK A87 Ultra | Report 09 on `FF60:0061`, command 87. The 8K receiver splits it into parts and expects a receipt for each. An older cable uses `02 96 24`. |
+| Alienware Pro Wireless Keyboard | Feature report `0E A1`, answered by an input report. |
+
+### Mice
+
+| Family | Devices | Notes |
+| --- | --- | --- |
+| MCHOSE | L7, M7, A7, K7, A7 V2 and A5 V2 on inverted reports 11 and 12, A7 V3, A5 V3 and K7 V2 on report 4D | The older format names the mouse behind a shared receiver. The newer one does not do so reliably. |
+| VAXEE | XE, XE-S, XE-S-L, XE V2, AX, ZYGEN NP-01 and NP-01S with their versions, x Ninjutso Sora | The same two battery commands as E1. Settings are not opened. |
+| ATK BitMouse | VXE R1 NK and ATK NearLink receiver, ATK ZERO | Report 08, commands 07 and 0F. |
+| 32-byte information report | AJAZZ AJ179 V2, AULA SC580 | Other brands use the AJ179 receiver, so its name appears only after the mouse confirms it. SC580 reports 100 while charging, so the level is hidden then. |
+| Telink | Machenike L7, Darmoshark M3 and M3S on a cable | The USB ID in the reply must match. |
+| Others | Darmoshark N5 and M3S Pro receiver, Ninjutso Sora V2 and Ten, Sprime PM1, ZOWIE EC-CW | ZOWIE gets only `A5 03`. Other `A5` commands restart the receiver. |
+
+### Recognized without a reading
+
+| Device | Reason |
+| --- | --- |
+| Poly BT600 and BT700 | The adapter answers only after a session is opened. |
+| Darmoshark M3 and M3S receivers | The receiver first needs a query about paired mice. |
+
+### Left out
+
+| Device | Reason |
+| --- | --- |
+| ATK V75X and VGN keyboards on `320F:5088`, ATK Z87, AJAZZ AK992, MCHOSE K87 V3 | Owners report that regular requests keep the keyboard awake. |
+| AULA mice on the AULA-8K receiver, keyboards on the shared `3554:FA09` receiver | The request wakes the device. |
+| DAREU A980 Pro | Needs a query about the paired slot first. |
+| HyperX Cloud Stinger 3 Wireless | The sources give the report and usage page, but not the collection that HyperNGine needs. |
+| RK MG6 Pro, JBL Quantum 360X, Jabra Evolve 65 and Engage 65, Skullcandy `5320`, EPOS BTD 800, AULA A9, IQUNIX ITX Pro, HATOR, HECATE and Edifier headsets | The sources disagree on the bytes or mark the device as not confirmed on hardware. |
+| Niceboy MW400 | Only an uncalibrated voltage. |
+| Game controllers | They have [their own integration](review-pads.md). |
+
+### Where the facts come from
+
+BatteryTray and Battery Hub credit owners and earlier projects, among them [HeadsetControl](https://github.com/Sapd/HeadsetControl), [Wireless-Device-Battery-Monitor](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor), [OpenMouse](https://github.com/OpenMouse-Project/mouse-protocol) and [HyperHeadset](https://github.com/LennardKittner/HyperHeadset). Their code is not included here either.
 
 ## Shared USB IDs
 

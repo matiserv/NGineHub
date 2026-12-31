@@ -7,7 +7,7 @@ use ngine_core::{
 use crate::stage::{Side, zone_place};
 
 #[test]
-fn only_mouse_pages_group_response_with_sensitivity() {
+fn mice_and_pads_keep_response_next_to_what_it_changes() {
     use super::{DeviceKind, Range, Topic};
     for range in [Range::All, Range::WithoutEqualiser] {
         assert_eq!(
@@ -21,6 +21,10 @@ fn only_mouse_pages_group_response_with_sensitivity() {
         assert_eq!(
             range.tab_topic(DeviceKind::Mouse, Topic::Buttons),
             Topic::Buttons
+        );
+        assert_eq!(
+            range.tab_topic(DeviceKind::Gamepad, Topic::Response),
+            Topic::Sticks
         );
         assert_eq!(
             range.tab_topic(DeviceKind::Keyboard, Topic::Response),

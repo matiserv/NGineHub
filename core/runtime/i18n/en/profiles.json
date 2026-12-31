@@ -49,6 +49,7 @@
   "profiles.invalid_key": "Check button assignments and macro references.",
   "profiles.invalid_layer": "Assign a layer key in the base bindings.",
   "profiles.invalid_block": "Blocking requires replacement mode.",
+  "profiles.invalid_left": "Assign the left click to another button in the base bindings.",
   "profiles.limit": "Profile, binding or macro limit reached.",
   "profiles.empty": "Add a binding or choose a profile with bindings.",
   "profiles.missing": "Connect a mouse or keyboard to enable bindings.",

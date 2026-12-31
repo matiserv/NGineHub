@@ -8,7 +8,7 @@ pub use output::send;
 pub(super) use output::type_text;
 pub use raw::Raw;
 
-use super::{PAUSE_KEY, WHEEL_DOWN, WHEEL_UP, valid_source};
+use super::{PAUSE_KEY, WHEEL_DOWN, WHEEL_UP, valid_output};
 use std::cell::RefCell;
 use std::io;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -64,7 +64,7 @@ pub fn recording() -> bool {
 const OUR_INPUT: u32 = 0x4e47_494e;
 
 fn source(vk: u16) -> bool {
-    vk == PAUSE_KEY || valid_source(vk)
+    vk == PAUSE_KEY || valid_output(vk)
 }
 
 /// HWND i PID razem ograniczają ryzyko ponownego użycia uchwytu okna.
@@ -434,6 +434,7 @@ mod tests {
         assert_eq!(
             received,
             [
+                (1, true),
                 (5, true),
                 (5, false),
                 (6, true),

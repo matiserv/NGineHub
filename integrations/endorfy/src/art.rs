@@ -4,12 +4,14 @@ use ngine_ui::artwork::Artwork;
 pub const ALL: &[Artwork] = &[
     ngine_ui::artwork::audio::AUDIO_GIMBAL_DISC
         .for_models(&["Endorfy VIRO Infra", "Endorfy VIRO Wireless"]),
+    ngine_ui::artwork::audio::AUDIO_SPIDER_ARM.for_models(&["SPC Gear SM950"]),
     ngine_ui::artwork::keys::KEY_COMPACT_BEVEL.for_models(&[
         "Endorfy Thock V2 Compact",
         "Endorfy Thock V2 Compact Wireless",
     ]),
     ngine_ui::artwork::keys::KEY_FULL_BEVEL
         .for_models(&["Endorfy Thock V2", "Endorfy Thock V2 Wireless"]),
+    ngine_ui::artwork::keys::KEY_FULL_NOTCH_REST.for_models(&["SPC Gear GK550 Omnis"]),
     ngine_ui::artwork::keys::KEY_FULL_ROLL.for_models(&[
         "Endorfy Omnis",
         "SPC Gear GK650K",

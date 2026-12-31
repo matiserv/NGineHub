@@ -1,13 +1,21 @@
-//! Znane numery USB i sposób rozmowy z każdą myszą. Źródła są w
+//! Znane numery USB i sposób rozmowy z każdym urządzeniem. Źródła są w
 //! docs/review-aim.md.
+
+mod headsets;
+mod keyboards;
+mod mice;
 
 use ngine_core::{
     device::{MouseButton, Setting},
     protocols::compx::{self, DpiCode, Layout, SENSOR_TOGGLES, Transport, address},
 };
+use ngine_ui::DeviceKind;
 
 use crate::protocols::{
     endgame::Sensor,
+    headsets::Headset,
+    keyboards::Keyboard,
+    mice::MouseBattery,
     sonix::{self, Body, LiftOff},
 };
 
@@ -43,6 +51,8 @@ pub enum Protocol {
     Sora,
     Incott,
     Vaxee,
+    /// Starsze myszy VAXEE, z których czytamy tylko baterię.
+    VaxeeBattery,
     Finalmouse,
     Keychron,
     WlMouse,
@@ -54,6 +64,9 @@ pub enum Protocol {
     Beken,
     Mirage,
     GloriousRadio,
+    Headset(Headset),
+    Keyboard(Keyboard),
+    MouseBattery(MouseBattery),
     RecognisedOnly,
 }
 
@@ -62,6 +75,7 @@ pub struct Model {
     pub vid: u16,
     pub pid: u16,
     pub name: &'static str,
+    pub kind: DeviceKind,
     pub link: Link,
     pub protocol: Protocol,
     /// Numeru używają też inne marki, więc rozstrzyga nazwa produktu USB,
@@ -72,7 +86,7 @@ pub struct Model {
 impl Model {
     pub fn find(vid: u16, pid: u16, product: &str) -> Option<&'static Self> {
         let product = product.to_lowercase();
-        MODELS.iter().find(|model| {
+        models().find(|model| {
             let named = model
                 .only_if_named
                 .is_none_or(|word| product.contains(word));
@@ -739,6 +753,7 @@ const fn mouse(
         vid,
         pid,
         name,
+        kind: DeviceKind::Mouse,
         link,
         protocol,
         only_if_named: None,
@@ -862,8 +877,15 @@ use Protocol::{Endgame, Glorious, GloriousRadio, PulsarPro, Wireless4k};
 const V5: &str = "GearHub V5 (AJAZZ, Attack Shark, Lingbao)";
 const RY: &str = "RY6601 (Xinmeng M3)";
 
+/// Cały katalog, z myszami na początku.
+pub fn models() -> impl Iterator<Item = &'static Model> {
+    [MICE, mice::MODELS, headsets::MODELS, keyboards::MODELS]
+        .into_iter()
+        .flatten()
+}
+
 #[rustfmt::skip]
-pub static MODELS: &[Model] = &[
+static MICE: &[Model] = &[
     named((0x248a, 0x5b2e), "Ninjutso Sora V1", "ninjutso sora", Cable, Protocol::Sora),
     named((0x248a, 0x5b2f), "Ninjutso Sora V1", "ninjutso sora", Receiver, Protocol::Sora),
     mouse((0x093a,0x522c),"Incott G23 V2 Pro",Receiver,Protocol::Incott),

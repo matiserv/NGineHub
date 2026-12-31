@@ -36,6 +36,9 @@ pub(crate) struct Unit {
     pub product: String,
     pub interfaces: Vec<Interface>,
     pub owners: Vec<Owner>,
+    /// Integracja i nazwa modelu, który umiemy tylko nazwać. Bez własnej karty,
+    /// bo np. stacja ładująca należy do karty myszy.
+    pub known: Option<String>,
     /// `false`, gdy urządzenie zostało już tylko w dzienniku.
     pub connected: bool,
 }

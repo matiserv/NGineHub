@@ -41,7 +41,7 @@ use linux::{descriptor, serial, shape};
 #[cfg(target_os = "linux")]
 pub(crate) use linux::{model, spot};
 
-pub use crate::adapters::{UsbInstance, usb_instance_for_hid, usb_instances};
+pub use crate::adapters::{UsbInstance, instance_for_hid, usb_instance_for_hid, usb_instances};
 use crate::trace;
 pub use device::HidDevice;
 #[cfg(windows)]
@@ -53,7 +53,7 @@ pub use survey::{Interface, Shape, describe, survey};
 /// Opis raportów jednej wybranej kolekcji bez skanowania pozostałych
 /// urządzeń. Nadawca nadal otwiera uchwyt dla konkretnego egzemplarza.
 pub fn report_shape(path: &str) -> Option<Shape> {
-    let instance = usb_instance_for_hid(path)?;
+    let instance = instance_for_hid(path)?;
     let _hold = lent::enter(&instance).ok()?;
     shape(path)
 }
@@ -149,7 +149,7 @@ fn open_checked(path: &str, expected: Option<&str>) -> HidResult<HidDevice> {
     let held = watched.enter()?;
     let result = with_api(false, |api| api.open_path(&name));
     if result.is_ok() {
-        watched.confirm(usb_instance_for_hid(path).as_deref(), expected)?;
+        watched.confirm(instance_for_hid(path).as_deref(), expected)?;
     }
     // Dopiero teraz, bo otwarta ścieżka nie przejdzie już na inne urządzenie.
     let link = link(path);
@@ -168,7 +168,7 @@ fn link(path: &str) -> trace::LinkId {
     let model = model(path).or_else(|| listed.as_ref().map(listed_model))?;
     let identity = trace::Identity {
         model,
-        instance: usb_instance_for_hid(path),
+        instance: instance_for_hid(path),
         serial: serial(path),
         spot: spot(path),
     };
@@ -200,7 +200,7 @@ pub fn open_instance_path(path: &str, instance: &str) -> HidResult<HidDevice> {
     open_checked(path, Some(instance))
 }
 
-/// Wszystkie kolekcje jednego egzemplarza USB.
+/// Wszystkie kolekcje jednego egzemplarza, na kablu albo przez Bluetooth.
 pub fn instance_collections(
     vid: u16,
     pid: u16,
@@ -208,7 +208,7 @@ pub fn instance_collections(
 ) -> Result<Vec<DeviceInfo>, crate::device::Error> {
     let belongs = |info: &DeviceInfo| {
         let path = info.path().to_str().ok();
-        info.product_id() == pid && path.and_then(usb_instance_for_hid).as_deref() == Some(instance)
+        info.product_id() == pid && path.and_then(instance_for_hid).as_deref() == Some(instance)
     };
     let mut devices = collections(vid).map_err(|_| crate::device::Error::Unavailable)?;
     devices.retain(belongs);

@@ -261,7 +261,6 @@ pub const ALL: &[Artwork] = &[
         "Arctis 7X",
         "Arctis 7X+",
         "Arctis 9",
-        "SteelSeries Arctis 9 (nowsza)",
         "Arctis Pro Wireless",
     ]),
     ngine_ui::artwork::audio::AUDIO_SLING_OVAL_LIT.for_models(&[

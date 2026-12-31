@@ -1,5 +1,5 @@
-//! AimNGine: wspólne sterowniki myszy wielu producentów.
-//! Ustawienia trafiają do pamięci urządzenia.
+//! AimNGine: wspólne sterowniki myszy wielu producentów i bateria słuchawek
+//! bez własnej integracji. Ustawienia trafiają do pamięci urządzenia.
 
 mod art;
 mod catalog;
@@ -21,18 +21,19 @@ use ngine_ui::{
     icons::Icon,
 };
 use protocols::{
-    Family, endgame::Endgame, glorious, lamzu::Lamzu, sonix::Sonix, wireless::Wireless4k,
+    Family, endgame::Endgame, glorious, lamzu::Lamzu, polling::Polling, sonix::Sonix,
+    telemetry::Status, wireless::Wireless4k,
 };
 
 pub const INTEGRATION: Integration = Integration {
     catalogue,
     id: "aim",
     name: "AimNGine",
-    vendor: "Lamzu, Pulsar, Endgame Gear, Glorious, VXE, Zaopin, Scyrox, Attack Shark, Hator, LunaFury, CRDRAKO, Vancer, Unius, AJAZZ, Lingbao, Xinmeng, Redragon, 8BitDo, A4Tech, HECATE, Delux, MCHOSE, Hitscan, ATK, Rapoo, Darmoshark, Ninjutso, Incott, VAXEE, Angry Miao, VGN, Fantech, G-Wolves, Keychron, Finalmouse, WLMouse",
+    vendor: "Lamzu, Pulsar, Endgame Gear, Glorious, VXE, Zaopin, Scyrox, Attack Shark, Hator, LunaFury, CRDRAKO, Vancer, Unius, AJAZZ, Lingbao, Xinmeng, Redragon, 8BitDo, A4Tech, HECATE, Delux, MCHOSE, Hitscan, ATK, Rapoo, Darmoshark, Ninjutso, Incott, VAXEE, Angry Miao, VGN, Fantech, G-Wolves, Keychron, Finalmouse, WLMouse, ZOWIE, Machenike, AULA, Sprime, Audeze, AKG, JBL, Skullcandy, Alienware, Jabra, Poly, EPOS, Fractal Design, MOONDROP, FIFINE, Sony, Lenovo, CHERRY",
     icon: Icon::Mouse,
     accent: 0xb6e35a,
     description: || t!("aim.summary"),
-    devices: &[DeviceKind::Mouse],
+    devices: &[DeviceKind::Mouse, DeviceKind::Headset, DeviceKind::Keyboard],
     detect: |scan| {
         recognise(scan.usb_descriptions())
             .iter()
@@ -55,8 +56,7 @@ pub const INTEGRATION: Integration = Integration {
 pub fn usb_models() -> impl Iterator<Item = ngine_ui::catalogue::UsbModel> {
     use ngine_ui::catalogue::{Qualifier, UsbModel};
 
-    catalog::MODELS
-        .iter()
+    catalog::models()
         .filter(|m| !matches!(m.protocol, Protocol::RecognisedOnly))
         .map(|m| {
             let usb = UsbModel::new(m.vid, m.pid);
@@ -69,11 +69,10 @@ pub fn usb_models() -> impl Iterator<Item = ngine_ui::catalogue::UsbModel> {
 
 /// Modele do listy w `checked.md`. Każda droga łączności ma osobną ocenę.
 pub fn catalogue() -> Vec<Listed> {
-    catalog::MODELS
-        .iter()
+    catalog::models()
         .map(|model| {
             let supported = !matches!(model.protocol, Protocol::RecognisedOnly);
-            Listed::unchecked(DeviceKind::Mouse, model.name, supported).usb(model.vid, model.pid)
+            Listed::unchecked(model.kind, model.name, supported).usb(model.vid, model.pid)
         })
         .collect()
 }
@@ -110,6 +109,7 @@ impl<'a> Recognised<'a> {
     }
 
     fn connect(&self) -> Option<Arc<dyn Connection>> {
+        let radio = self.model.link == Link::Receiver;
         Some(match self.model.protocol {
             Protocol::Compx(models, layout) => {
                 let UsbInstance { vid, pid, id } = self.device.usb.clone();
@@ -137,36 +137,38 @@ impl<'a> Recognised<'a> {
             Protocol::Hecate => {
                 self.connection(protocols::hecate::Hecate(self.model.link == Link::Receiver))
             }
-            Protocol::Sora => self.connection(protocols::telemetry::Status::Sora),
-            Protocol::Incott => self.connection(protocols::telemetry::Status::Incott),
+            Protocol::Sora => self.polling(Status::Sora(radio)),
+            Protocol::Incott => self.polling(Status::Incott(radio)),
             Protocol::Report8Battery => Arc::new(ngine_core::protocols::compx::CompxBattery::new(
                 ngine_core::protocols::compx::Transport::Output,
                 self.device.usb.clone(),
             )),
             Protocol::Infinity => self.connection(protocols::gearhub::Infinity(self.model.pid)),
-            Protocol::Finalmouse => self.connection(protocols::telemetry::Status::Finalmouse(
-                self.model.pid != 0x0100,
-            )),
-            Protocol::WlMouse => self.connection(protocols::telemetry::Status::WlMouse),
-            Protocol::Keychron => {
-                self.connection(protocols::telemetry::Status::Keychron(self.model.pid))
-            }
-            Protocol::Vaxee => self.connection(protocols::vaxee::E1),
-            Protocol::Rapoo => self.connection(protocols::telemetry::Status::Rapoo),
-            Protocol::M5 => self.connection(protocols::telemetry::Status::M5),
-            Protocol::Redragon => self.connection(protocols::telemetry::Status::Redragon),
-            Protocol::Delux => self.connection(protocols::telemetry::Status::Delux),
-            Protocol::Beken => self.connection(protocols::telemetry::Status::Beken),
-            Protocol::Mirage => self.connection(protocols::telemetry::Status::Mirage(
-                self.model.link == Link::Receiver,
-            )),
+            Protocol::Finalmouse => self.connection(Status::Finalmouse(self.model.pid != 0x0100)),
+            Protocol::WlMouse => self.polling(Status::WlMouse),
+            Protocol::Keychron => self.polling(Status::Keychron(self.model.pid)),
+            Protocol::Vaxee => self.connection(protocols::vaxee::E1 { radio }),
+            Protocol::VaxeeBattery => self.connection(protocols::vaxee::Basic),
+            Protocol::Rapoo => self.polling(Status::Rapoo(self.model.pid)),
+            Protocol::M5 => self.polling(Status::M5),
+            Protocol::Redragon => self.polling(Status::Redragon(self.model.pid)),
+            Protocol::Delux => self.polling(Status::Delux(radio)),
+            Protocol::Beken => self.connection(Status::Beken),
+            Protocol::Mirage => self.polling(Status::Mirage(radio)),
             Protocol::Gear => self.connection(protocols::gearhub::Gear(self.model.pid)),
             Protocol::ModelI => self.connection(protocols::model_i::ModelI),
             Protocol::GloriousRadio => {
                 self.connection(protocols::radio::Glorious::new(self.model.pid))
             }
+            Protocol::Headset(headset) => self.connection(headset),
+            Protocol::Keyboard(keyboard) => self.connection(keyboard),
+            Protocol::MouseBattery(mouse) => self.connection(mouse),
             Protocol::RecognisedOnly => return None,
         })
+    }
+
+    fn polling(&self, status: Status) -> Arc<dyn Connection> {
+        self.connection(Polling::new(status))
     }
 
     fn connection<F: Family>(&self, family: F) -> Arc<dyn Connection> {
@@ -179,7 +181,7 @@ impl<'a> Recognised<'a> {
 
     fn detected(&self) -> DetectedDevice {
         DetectedDevice {
-            kind: DeviceKind::Mouse,
+            kind: self.model.kind,
             name: self.model.name.into(),
             instance: Some(self.device.usb.id.clone()),
             shared_rgb: false,
@@ -190,7 +192,7 @@ impl<'a> Recognised<'a> {
         Device {
             lights: None,
             note: String::new(),
-            kind: DeviceKind::Mouse,
+            kind: self.model.kind,
             name: self.model.name.into(),
             instance: self.device.usb.id.clone(),
             connection: self.connect(),
@@ -286,8 +288,8 @@ mod tests {
     }
 
     #[test]
-    fn only_mice_without_a_known_protocol_have_no_connection() {
-        for model in catalog::MODELS {
+    fn only_devices_without_a_known_protocol_have_no_connection() {
+        for model in catalog::models() {
             let product = model.only_if_named.unwrap_or_default();
             let devices = [usb(model.vid, model.pid, product, "a")];
             let found = recognise(&devices);
@@ -300,7 +302,7 @@ mod tests {
     #[test]
     fn every_number_appears_once() {
         let mut seen = HashSet::new();
-        for model in catalog::MODELS {
+        for model in catalog::models() {
             let key = (model.vid, model.pid, model.only_if_named);
             assert!(seen.insert(key), "{:04x}:{:04x}", model.vid, model.pid);
         }
@@ -308,7 +310,7 @@ mod tests {
 
     #[test]
     fn one_answer_points_to_one_model() {
-        for model in catalog::MODELS {
+        for model in catalog::models() {
             let Protocol::Compx(models, _) = model.protocol else {
                 continue;
             };
@@ -322,9 +324,7 @@ mod tests {
     #[test]
     fn a_shared_receiver_is_known_by_its_mouse_or_not_at_all() {
         use ngine_core::device::{Identity, Origin, Settings, Storage};
-        let shared = catalog::MODELS
-            .iter()
-            .filter(|model| model.is_shared_receiver());
+        let shared = catalog::models().filter(|model| model.is_shared_receiver());
         let mut silent = Vec::new();
         for model in shared {
             match model.protocol {
@@ -333,10 +333,19 @@ mod tests {
                 // Tożsamość z 0x0e jest wymagana ponownie przed zapisem.
                 Protocol::Wireless4k | Protocol::Gear | Protocol::Beken | Protocol::Redragon => {}
                 Protocol::Lamzu(..) if model.vid == 0x3770 => {}
+                // Model stoi w odpowiedzi. Nieznany zostaje bez nazwy.
+                Protocol::MouseBattery(protocols::mice::MouseBattery::Mchose) => {}
                 _ => silent.push(model.name),
             }
         }
-        assert_eq!(silent, ["Lamzu Maya M, Thorn V2"]);
+        silent.dedup();
+        let expected = [
+            "Lamzu Maya M, Thorn V2",
+            "MCHOSE A7 V3, A5 V3, K7 V2",
+            "VXE R1 NK, ATK NearLink",
+            "Darmoshark N5, M3S Pro",
+        ];
+        assert_eq!(silent, expected);
 
         let device = |is_shared| protocols::Device {
             family: protocols::battery::Pro,

@@ -40,7 +40,7 @@ use DeviceKind::{Gpu, Keyboard, Mouse, Mousepad, Strip};
 
 /// Numery z OpenRGB 1.1, Controllers/CoolerMasterController. Monitory i biurko
 /// nie mają w hubie kategorii, więc są wśród akcesoriów świetlnych.
-const MODELS: [Model; 47] = [
+const MODELS: [Model; 50] = [
     lit(0x003b, Keyboard, "MasterKeys Pro L"),
     lit(0x0047, Keyboard, "MasterKeys Pro L White"),
     lit(0x003c, Keyboard, "MasterKeys Pro S"),
@@ -73,8 +73,11 @@ const MODELS: [Model; 47] = [
     known(0x0127, Keyboard, "SK651 White"),
     lit(0x0065, Mouse, "MM530"),
     known(0x0097, Mouse, "MM531"),
+    known(0x012f, Mouse, "MM710"),
     lit(0x0101, Mouse, "MM711"),
-    lit(0x0169, Mouse, "MM712"),
+    lit(crate::mouse::MM712, Mouse, "MM712"),
+    known(crate::mouse::MM731, Mouse, "MM731"),
+    known(crate::mouse::RECEIVER, Mouse, "MM712 / MM731"),
     lit(0x0141, Mouse, "MM720"),
     lit(0x0165, Mouse, "MM730"),
     lit(0x0105, Mousepad, "MP750 Medium"),
@@ -108,7 +111,7 @@ pub fn usb_models() -> impl Iterator<Item = ngine_ui::catalogue::UsbModel> {
     MODELS
         .iter()
         .chain(&CARDS)
-        .filter(|m| m.lit)
+        .filter(|m| m.lit || crate::mouse::has_settings(m.pid))
         .map(|m| UsbModel::new(VID, m.pid))
 }
 
@@ -117,7 +120,9 @@ pub fn catalogue() -> impl Iterator<Item = Listed> {
         Listed::unchecked(
             model.kind,
             model.name(),
-            model.lit || crate::keyboard::native(model.pid),
+            model.lit
+                || crate::keyboard::native(model.pid)
+                || crate::mouse::has_settings(model.pid),
         )
         .usb(VID, model.pid)
     })
@@ -160,7 +165,22 @@ pub fn instance(controller: &Controller) -> Option<String> {
 
 /// Dane z Windows. Nie otwiera żadnego urządzenia.
 pub fn connected(scan: &HardwareSnapshot) -> Vec<DetectedDevice> {
-    scan.usb().iter().filter_map(device).collect()
+    visible(scan.usb()).filter_map(device).collect()
+}
+
+/// Odbiornik nie dostaje osobnej karty, gdy jego mysz jest na kablu.
+fn visible(usb: &[UsbInstance]) -> impl Iterator<Item = &UsbInstance> {
+    use crate::mouse::{MM712, MM731, RECEIVER};
+    let is_wired = usb
+        .iter()
+        .any(|unit| unit.vid == VID && matches!(unit.pid, MM712 | MM731));
+    usb.iter()
+        .filter(move |unit| !(is_wired && (unit.vid, unit.pid) == (VID, RECEIVER)))
+}
+
+/// Nazwa z listy modeli.
+pub fn name(usb: &UsbInstance) -> Option<String> {
+    model(usb.vid, usb.pid).map(Model::name)
 }
 
 fn device(usb: &UsbInstance) -> Option<DetectedDevice> {
@@ -244,6 +264,12 @@ mod tests {
             ))));
         }
         assert!(!device(&usb(VID, 0x01ee, "line")).unwrap().shared_rgb);
+        let radio = usb(VID, crate::mouse::RECEIVER, "radio");
+        let cable = usb(VID, crate::mouse::MM712, "cable");
+        let shown =
+            |usb: &[UsbInstance]| -> Vec<_> { visible(usb).map(|unit| unit.id.clone()).collect() };
+        assert_eq!(shown(&[radio.clone(), cable]), ["cable"]);
+        assert_eq!(shown(&[radio]), ["radio"]);
         let card = device(&usb(VID, 0x014d, "one")).unwrap();
         assert!(card.instance.is_none() && card.name == "AMD Radeon RX 6000");
     }

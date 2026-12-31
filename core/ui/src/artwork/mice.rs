@@ -435,6 +435,36 @@ pub const DIAGONAL_GLOW: Artwork = Artwork::new(
     (LightZone::Logo, Place::right(0.51942, 0.8144)),
 ]);
 
+pub const DIAGONAL_STRIP: Artwork = Artwork::new(
+    DeviceKind::Mouse,
+    &[],
+    (640., 640.),
+    Picture::Svg(include_str!("../../art/mice/diagonal-strip.svg")),
+)
+.catalogue()
+.buttons(&[
+    (MouseButton::WheelUp, Place::right(0.55464, 0.1848)),
+    (MouseButton::Middle, Place::right(0.55464, 0.23232)),
+    (MouseButton::WheelDown, Place::right(0.55464, 0.27984)),
+    (MouseButton::Forward, Place::left(0.29528, 0.43823)),
+    (MouseButton::Back, Place::left(0.29211, 0.59662)),
+    (MouseButton::TiltLeft, Place::left(0.47505, 0.23311)),
+    (MouseButton::TiltRight, Place::right(0.63028, 0.23311)),
+    (MouseButton::Left, Place::left(0.43308, 0.20856)),
+    (MouseButton::Right, Place::right(0.6865, 0.20856)),
+    (MouseButton::Mute, Place::left(0.34438, 0.18876)),
+    // Leży pod spodem, więc linia prowadzi do dolnej krawędzi.
+    (MouseButton::Dpi, Place::left(0.5, 0.955)),
+    (MouseButton::Sniper, Place::left(0.30637, 0.33924)),
+    (MouseButton::Light, Place::right(0.55345, 0.47386)),
+])
+.zones(&[
+    // Rolka i logo świecą razem.
+    (LightZone::Middle, Place::right(0.55464, 0.23232)),
+    (LightZone::Left, Place::left(0.27469, 0.72333)),
+    (LightZone::Right, Place::right(0.7752, 0.6085)),
+]);
+
 pub const DIAGONAL_SWITCH: Artwork = Artwork::new(
     DeviceKind::Mouse,
     &[],

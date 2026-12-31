@@ -20,6 +20,7 @@ coolermaster = { path = "../integrations/coolermaster" }
 rgbngine = { path = "../integrations/rgb" }
 msi = { path = "../integrations/msi" }
 aim = { path = "../integrations/aim" }
+padngine = { path = "../integrations/pads" }
 
 [dev-dependencies]
 tempfile = "3"

@@ -154,6 +154,7 @@ VIAddVersionKey "LegalCopyright" ""
   !insertmacro ${Action} "coolngine.exe"
   !insertmacro ${Action} "mystngine.exe"
   !insertmacro ${Action} "aimngine.exe"
+  !insertmacro ${Action} "padngine.exe"
   !insertmacro ${Action} "ngine-chatmix.exe"
   !insertmacro ${Action} "steelngine-engine.exe"
   !insertmacro ${Action} "momentsngine.exe"
@@ -223,6 +224,7 @@ VIAddVersionKey "LegalCopyright" ""
   !insertmacro ${Action} "coolermaster" "coolngine.exe"
   !insertmacro ${Action} "msi" "mystngine.exe"
   !insertmacro ${Action} "aim" "aimngine.exe"
+  !insertmacro ${Action} "pads" "padngine.exe"
 !macroend
 
 ; LogiNGine zachowuje identyfikator integracji i pliki profili.
@@ -395,6 +397,7 @@ FunctionEnd
   Delete "$SMPROGRAMS\${APP}\CoolNGine.lnk"
   Delete "$SMPROGRAMS\${APP}\MystNGine.lnk"
   Delete "$SMPROGRAMS\${APP}\AimNGine.lnk"
+  Delete "$SMPROGRAMS\${APP}\PadNGine.lnk"
   Delete "$SMPROGRAMS\${APP}\SteelNGine.lnk"
   Delete "$SMPROGRAMS\${APP}\AudioNGine.lnk"
   Delete "$SMPROGRAMS\${APP}\LogiNGine.lnk"

@@ -191,7 +191,7 @@ pub fn is_leaving(instance: &str) -> bool {
 /// `is_leaving` dla ścieżki dowolnego interfejsu urządzenia.
 pub fn is_path_leaving(path: &str) -> bool {
     // Zwykle nic nie jest oddane i nie trzeba szukać urządzenia dla ścieżki.
-    blocked(|| super::usb_instance_for_hid(path).is_none_or(|id| is_leaving(&id)))
+    blocked(|| super::instance_for_hid(path).is_none_or(|id| is_leaving(&id)))
 }
 
 fn refusal() -> HidError {
@@ -215,7 +215,7 @@ pub(super) struct Watched {
 
 impl Watched {
     pub fn new(path: &str, expected: Option<&str>) -> HidResult<Self> {
-        let found = super::usb_instance_for_hid(path);
+        let found = super::instance_for_hid(path);
         if let (Some(first), Some(id)) = (&found, expected)
             && !first.eq_ignore_ascii_case(id)
         {

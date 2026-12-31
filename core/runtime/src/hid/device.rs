@@ -204,6 +204,16 @@ impl HidDevice {
         })
     }
 
+    /// Stan gałek i przycisków kontrolera. Przychodzi setki razy na sekundę,
+    /// więc wyparłby z dziennika wszystko inne, a niczego by nie wyjaśnił.
+    pub fn read_pad(&self, buffer: &mut [u8], milliseconds: i32) -> HidResult<usize> {
+        self.check()?;
+        match &self.source {
+            Source::Device(device, _) => device.read_timeout(buffer, milliseconds.clamp(0, 50)),
+            Source::Recording(_) => self.read_timeout(buffer, milliseconds),
+        }
+    }
+
     /// Raporty nacisku mogą ujawnić wpisywany tekst. Nigdy nie zapisujemy
     /// ich w dzienniku ani w historii konfiguracji.
     pub fn read_key_travel(&self, buffer: &mut [u8], milliseconds: i32) -> HidResult<usize> {
@@ -262,7 +272,7 @@ impl Requests {
             .share_mode(SHARE_READ_AND_WRITE)
             .open(path)?;
         watched
-            .confirm(super::usb_instance_for_hid(path).as_deref(), expected)
+            .confirm(super::instance_for_hid(path).as_deref(), expected)
             .map_err(std::io::Error::other)?;
         let link = super::link(path);
         drop(held);

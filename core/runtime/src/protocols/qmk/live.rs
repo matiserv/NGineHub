@@ -11,10 +11,13 @@ use crate::device::Error;
 use crate::keys::KEYS;
 use crate::lights::Output;
 use crate::live::Frame;
+use std::time::Duration;
 
 const SET_LEDS: u8 = 0x42;
 /// Tyle diod mieści jeden raport.
 const LEDS_IN_REPORT: usize = 9;
+/// Klatka przez odbiornik trwa około 60 ms i zużywa baterię klawiatury.
+const RADIO_PAUSE: Duration = Duration::from_millis(100);
 
 type Hsv = [u8; 3];
 
@@ -53,6 +56,7 @@ pub(super) struct Live<P: Port> {
     shown: Vec<Hsv>,
     /// Tym uchwytem włączyliśmy już tryb na żywo.
     engaged: bool,
+    is_radio: bool,
 }
 
 impl<P: Port> Live<P> {
@@ -79,7 +83,13 @@ impl<P: Port> Live<P> {
             brightest,
             shown: Vec::new(),
             engaged: false,
+            is_radio: false,
         })
+    }
+
+    pub(super) fn over_radio(mut self, is_radio: bool) -> Self {
+        self.is_radio = is_radio;
+        self
     }
 
     /// Zapamiętuje efekt klawiatury i włącza tryb, w którym widać nasze kolory.
@@ -153,6 +163,14 @@ impl<P: Port> Live<P> {
 }
 
 impl<P: Port> Output for Live<P> {
+    fn usual_pause(&self) -> Duration {
+        if self.is_radio {
+            RADIO_PAUSE
+        } else {
+            self.pause().max(Duration::from_millis(25))
+        }
+    }
+
     fn send(&mut self, frame: &Frame) -> Result<(), Error> {
         let mut taken = turn();
         if !self.engaged {

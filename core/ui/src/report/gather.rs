@@ -12,7 +12,7 @@ use ngine_core::{hid, trace};
 
 use super::devices::{Claim, Owner, arrange, public_name};
 use super::{COMMIT, Engine, Facts, Unit, programs, window_name};
-use crate::{Integration, Inventory, host::HUB};
+use crate::{Integration, Inventory, catalogue::Support, host::HUB};
 
 const ENGINES: [&str; 3] = ["logingine", "steelngine", "audiongine"];
 
@@ -63,6 +63,7 @@ pub(crate) fn gather(
         claims(entries, &hardware),
         &places,
     );
+    name_parts(entries, &mut units);
     if !isolated {
         // Nieznanego modelu nie da się dodać bez opisu jego raportów. Opis
         // wybranego urządzenia dochodzi po wyborze.
@@ -107,6 +108,30 @@ pub(crate) fn gather(
         crashes: scrubbed_crashes(),
         serials: serials.filter(|serial| !serial.is_empty()).collect(),
         now: trace::now(),
+    }
+}
+
+/// Nazywa urządzenia, które umiemy tylko nazwać i które nie mają karty.
+fn name_parts(entries: &'static [Integration], units: &mut [Unit]) {
+    let mut unnamed: Vec<_> = units
+        .iter_mut()
+        .filter(|unit| unit.owners.is_empty() && unit.connected)
+        .collect();
+    if unnamed.is_empty() {
+        return;
+    }
+    for entry in entries {
+        for listed in (entry.catalogue)() {
+            // Model z obsługą, którego skan nie rozpoznał, to nadal kłopot.
+            if listed.usb.is_none() || listed.support != Support::Recognised {
+                continue;
+            }
+            let same = unnamed.iter_mut().filter(|unit| unit.model() == listed.usb);
+            for unit in same {
+                let name = || format!("{}: {}", entry.id, listed.name);
+                unit.known.get_or_insert_with(name);
+            }
+        }
     }
 }
 

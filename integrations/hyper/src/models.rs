@@ -9,7 +9,7 @@ use crate::layouts::{
     self, BOTTOM, LOGO, SEVENTY_FIVE, SIXTY, SIXTY_FIVE, TOP, WHEEL, across, along,
 };
 use crate::memory;
-use crate::protocol::Protocol;
+use crate::protocol::{Cell, Protocol};
 use ngine_core::lights::{Board, Spot};
 
 /// Numeracja z QuadCast S i QuadCast 2 S. QuadCast 2 ma inną.
@@ -255,9 +255,15 @@ pub static MODELS: &[Model] = &[
         dongle: &[
             "VID_03F0&PID_0995&MI_03&COL02",
             "VID_03F0&PID_069F&MI_03&COL02",
+            // Numer na czas ładowania.
+            "VID_03F0&PID_0795&MI_03&COL02",
         ],
         protocol: Protocol::CloudCore { gate: true },
-        audio: &["VID_03F0&PID_0995", "VID_03F0&PID_069F"],
+        audio: &[
+            "VID_03F0&PID_0995",
+            "VID_03F0&PID_069F",
+            "VID_03F0&PID_0795",
+        ],
         ..HEADSET
     },
     Model {
@@ -279,9 +285,14 @@ pub static MODELS: &[Model] = &[
         dongle: &[
             "VID_03F0&PID_0C9D&MI_03&COL01",
             "VID_03F0&PID_05B7&MI_03&COL01",
+            "VID_03F0&PID_0FCC&MI_03&COL01",
         ],
         protocol: Protocol::CloudCore { gate: false },
-        audio: &["VID_03F0&PID_0C9D", "VID_03F0&PID_05B7"],
+        audio: &[
+            "VID_03F0&PID_0C9D",
+            "VID_03F0&PID_05B7",
+            "VID_03F0&PID_0FCC",
+        ],
         ..HEADSET
     },
     Model {
@@ -336,9 +347,12 @@ pub static MODELS: &[Model] = &[
     },
     Model {
         name: "Cloud Flight S",
-        dongle: &["VID_0951&PID_16EA&MI_05&COL03"],
+        dongle: &[
+            "VID_0951&PID_16EA&MI_05&COL03",
+            "VID_0951&PID_16EB&MI_05&COL03",
+        ],
         protocol: Protocol::FlightS,
-        audio: &["VID_0951&PID_16EA"],
+        audio: &["VID_0951&PID_16EA", "VID_0951&PID_16EB"],
         ..HEADSET
     },
     Model {
@@ -376,8 +390,28 @@ pub static MODELS: &[Model] = &[
     },
     Model {
         name: "Cloud Stinger Core Wireless",
-        control: &["VID_0951&PID_170B&MI_03&COL03"],
-        audio: &["VID_0951&PID_170B"],
+        // Kolejne numery to odbiorniki do PlayStation i wersja DTS.
+        control: &[
+            "VID_0951&PID_170B&MI_03&COL03",
+            "VID_0951&PID_1713&MI_03&COL03",
+            "VID_03F0&PID_0A93&MI_03&COL03",
+            "VID_03F0&PID_0A8E&MI_03&COL03",
+        ],
+        protocol: Protocol::Voltage(Cell::Stinger),
+        audio: &[
+            "VID_0951&PID_170B",
+            "VID_0951&PID_1713",
+            "VID_03F0&PID_0A93",
+            "VID_03F0&PID_0A8E",
+        ],
+        ..HEADSET
+    },
+    Model {
+        name: "Cloud Core Wireless",
+        // Źródło podaje tylko stronę FF00, bez numeru kolekcji.
+        control: &["VID_0951&PID_173F", "VID_0951&PID_1740"],
+        protocol: Protocol::Voltage(Cell::Flight),
+        audio: &["VID_0951&PID_173F", "VID_0951&PID_1740"],
         ..HEADSET
     },
     Model {

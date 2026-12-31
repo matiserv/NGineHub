@@ -7,6 +7,7 @@
   "layout.monitor": "Monitor",
   "layout.case": "PC-Gehäuse",
   "layout.motherboard": "Mainboard",
+  "layout.gamepad": "Controller",
   "layout.gpu": "Grafikkarte",
   "layout.ram": "Arbeitsspeicher",
   "layout.fan": "Lüfter",

@@ -1,6 +1,8 @@
 {
   "msi.761": "W Kanałach RGB ustaw liczbę LED na każdym złączu JARGB i JAF. Zero pozostawia złącze bez zmian. Przy oddaniu sterowania program próbuje przywrócić poprzedni efekt.",
+  "msi.rival": "Działa też {}. Jeśli kolory migają, wyłącz w nim sterowanie tym urządzeniem.",
   "msi.summary": "Płyty główne, karty graficzne i akcesoria MSI z Mystic Light.",
+  "msi.effect.dance": "Taniec",
   "msi.effect.meteor": "Meteor",
   "msi.effect.double_meteor": "Podwójny meteor",
   "msi.effect.stack": "Układanie",

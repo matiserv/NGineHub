@@ -6,5 +6,6 @@ pub mod effects;
 pub mod mouse;
 pub mod onboard;
 pub mod qmk;
+pub mod race;
 pub mod reports;
 pub mod sonix;

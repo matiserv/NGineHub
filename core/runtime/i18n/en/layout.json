@@ -7,6 +7,7 @@
   "layout.monitor": "Monitor",
   "layout.case": "PC case",
   "layout.motherboard": "Motherboard",
+  "layout.gamepad": "Controller",
   "layout.gpu": "Graphics card",
   "layout.ram": "RAM",
   "layout.fan": "Fan",

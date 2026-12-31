@@ -38,7 +38,7 @@ fn catalogs() -> &'static [Catalog; 4] {
                 $lang, "hub", "moments", "osd", "steel", "life", "hyper", "tray", "oled", "layout", "ambient",
                 "razer", "razer_strip", "diagnostics", "binding_editor", "profiles", "global", "game_profiles", "studio", "zone_aliases",
                 "device", "nubi", "dark", "genesis", "asus", "corsair", "corsair_nodes", "corsair_link", "argb", "ports", "lights",
-                "alerts", "remote", "scripts", "network", "wooting", "via", "roccat", "endorfy", "coolermaster", "msi", "aim", "rgbngine"
+                "alerts", "remote", "scripts", "network", "wooting", "via", "roccat", "endorfy", "coolermaster", "msi", "aim", "pad", "rgbngine"
             )),+]
         };
     }

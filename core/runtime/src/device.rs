@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 
 use crate::config::Rgb;
+use crate::gamepad::{Button, Extra, Marks, Motor};
 use crate::hid::lent::{self, Saving};
 use crate::t;
 
@@ -20,6 +21,8 @@ use crate::t;
 pub enum Topic {
     Sensitivity,
     Response,
+    Sticks,
+    Vibration,
     Lighting,
     GameMode,
     Keys,
@@ -37,6 +40,8 @@ impl Topic {
         match self {
             Self::Sensitivity => t!("device.topic.sensitivity"),
             Self::Response => t!("device.topic.response"),
+            Self::Sticks => t!("pad.topic.sticks"),
+            Self::Vibration => t!("pad.topic.vibration"),
             Self::Lighting => t!("device.topic.lighting"),
             Self::GameMode => t!("device.topic.game_mode"),
             Self::Keys => t!("device.topic.keys"),
@@ -188,6 +193,10 @@ pub enum MouseButton {
     TiltRight,
     /// Zmienia czułość na czas trzymania.
     Sniper,
+    /// Zmienia podświetlenie myszy.
+    Light,
+    /// Wycisza dźwięk w systemie.
+    Mute,
     /// Przycisk bocznego panelu. `panel` to liczba przycisków na płytce.
     Side {
         panel: u8,
@@ -211,6 +220,8 @@ impl MouseButton {
             Self::TiltLeft => t!("device.mouse.tilt_left").into(),
             Self::TiltRight => t!("device.mouse.tilt_right").into(),
             Self::Sniper => t!("device.mouse.sniper").into(),
+            Self::Light => t!("device.mouse.light").into(),
+            Self::Mute => t!("device.mouse.mute").into(),
             Self::Side { panel, number } => t!("device.mouse.side", panel, number),
             Self::Extra(number) => t!("device.button", number),
         }
@@ -286,6 +297,8 @@ pub enum Setting {
     ClickFilter(MouseButton),
     PowerSaveMinutes,
     PollingRate,
+    /// Gdy urządzenie pamięta osobno kabel i odbiornik 2,4 GHz.
+    RadioPollingRate,
     Debounce,
     ActuationPoint,
     RapidTrigger,
@@ -380,6 +393,117 @@ pub enum Setting {
     MediaFirst,
     ToggleFn,
     ResponseLevel,
+    /// Pasek świetlny kontrolera.
+    LightBar,
+    PlayerLights,
+    MuteLight,
+    VibrationStrength,
+    TriggerForce,
+    Trigger(Hand, TriggerPart),
+    Stick(Hand, StickPart),
+    /// Droga spustu, od której i do której liczy się nacisk.
+    Travel(Hand, TravelPart),
+    StickResolution,
+    SwapSticks,
+    SwapTriggers,
+    SwapStickAndDpad,
+    /// Krzyżak przyjmuje tylko cztery kierunki.
+    NoDiagonals,
+    Motor(Motor),
+    /// Czy pad ma własny profil o tym numerze.
+    PadProfile(u8),
+    PadButton(Button),
+    PadExtra(Extra),
+}
+
+/// Strona kontrolera, patrząc od użytkownika.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum Hand {
+    Left,
+    Right,
+}
+
+/// Efekt spustu z regulowanym oporem. Zakres i siłę ma tylko część efektów.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum TriggerPart {
+    Effect,
+    Start,
+    End,
+    Strength,
+    Frequency,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum StickPart {
+    /// Mniejszego wychylenia pad nie zgłasza.
+    Start,
+    /// Od tego wychylenia pad zgłasza pełne.
+    End,
+    Curve,
+    Shape,
+    InvertX,
+    InvertY,
+}
+
+impl StickPart {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Start => t!("pad.part.dead_zone"),
+            Self::End => t!("pad.part.full"),
+            Self::Curve => t!("pad.part.curve"),
+            Self::Shape => t!("pad.part.shape"),
+            Self::InvertX => t!("pad.part.invert_x"),
+            Self::InvertY => t!("pad.part.invert_y"),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum TravelPart {
+    Start,
+    End,
+    /// Spust puszcza od razu po cofnięciu palca.
+    Hair,
+}
+
+impl TravelPart {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Start => t!("pad.part.dead_zone"),
+            Self::End => t!("pad.part.full"),
+            Self::Hair => t!("pad.part.hair"),
+        }
+    }
+}
+
+impl Hand {
+    pub const ALL: [Self; 2] = [Self::Left, Self::Right];
+
+    pub fn stick(self) -> &'static str {
+        match self {
+            Self::Left => t!("pad.stick.left"),
+            Self::Right => t!("pad.stick.right"),
+        }
+    }
+
+    pub fn trigger(self) -> &'static str {
+        match self {
+            Self::Left => t!("pad.motor.left_trigger"),
+            Self::Right => t!("pad.motor.right_trigger"),
+        }
+    }
+}
+
+impl TriggerPart {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Effect => t!("pad.trigger.effect"),
+            Self::Start => t!("pad.trigger.start"),
+            Self::End => t!("pad.trigger.end"),
+            Self::Strength => t!("pad.trigger.strength"),
+            Self::Frequency => t!("pad.trigger.frequency"),
+        }
+    }
 }
 
 impl Setting {
@@ -395,6 +519,8 @@ impl Setting {
                 | Self::Button(_)
                 | Self::ButtonModifiers(_)
                 | Self::Macro(..)
+                | Self::PadButton(_)
+                | Self::PadExtra(_)
                 | Self::Magnetic(
                     _,
                     Magnetic::Dks(_, Stroke::Key)
@@ -428,6 +554,7 @@ impl Setting {
             Self::SlamClick | Self::MultiClick | Self::ClickFilter(_) => Topic::Buttons,
             Self::PowerSaveMinutes => Topic::Power,
             Self::PollingRate
+            | Self::RadioPollingRate
             | Self::ResponseLevel
             | Self::Debounce
             | Self::ActuationPoint
@@ -457,7 +584,17 @@ impl Setting {
             | Self::ZoneBrightness(_)
             | Self::ReactiveColour
             | Self::GameIndicator
+            | Self::LightBar
+            | Self::PlayerLights
+            | Self::MuteLight
             | Self::PowerOnEffect => Topic::Lighting,
+            Self::Trigger(..)
+            | Self::Stick(..)
+            | Self::Travel(..)
+            | Self::StickResolution
+            | Self::SwapSticks
+            | Self::SwapTriggers => Topic::Sticks,
+            Self::VibrationStrength | Self::TriggerForce | Self::Motor(_) => Topic::Vibration,
             Self::ToggleFn
             | Self::MediaFirst
             | Self::GameMode
@@ -483,7 +620,12 @@ impl Setting {
             | Self::ButtonModifiers(_)
             | Self::WheelMode
             | Self::WheelAcceleration
-            | Self::SmartWheel => Topic::Buttons,
+            | Self::SmartWheel
+            | Self::SwapStickAndDpad
+            | Self::NoDiagonals
+            | Self::PadProfile(_)
+            | Self::PadButton(_)
+            | Self::PadExtra(_) => Topic::Buttons,
             Self::Haptics
             | Self::HapticsLevel
             | Self::SubwooferLevel
@@ -522,6 +664,23 @@ impl Setting {
 
     pub fn label(self) -> String {
         match self {
+            Self::LightBar => t!("pad.light_bar").into(),
+            Self::PlayerLights => t!("pad.player_lights").into(),
+            Self::MuteLight => t!("pad.mute_light").into(),
+            Self::VibrationStrength => t!("pad.vibration").into(),
+            Self::TriggerForce => t!("pad.trigger_force").into(),
+            Self::Trigger(hand, part) => format!("{} · {}", hand.trigger(), part.label()),
+            Self::Stick(hand, part) => format!("{} · {}", hand.stick(), part.label()),
+            Self::Travel(hand, part) => format!("{} · {}", hand.trigger(), part.label()),
+            Self::StickResolution => t!("pad.resolution").into(),
+            Self::SwapSticks => t!("pad.swap.sticks").into(),
+            Self::SwapTriggers => t!("pad.swap.triggers").into(),
+            Self::SwapStickAndDpad => t!("pad.swap.dpad").into(),
+            Self::NoDiagonals => t!("pad.no_diagonals").into(),
+            Self::Motor(motor) => format!("{} · {}", t!("pad.topic.vibration"), motor.label()),
+            Self::PadProfile(number) => t!("pad.own_profile", number),
+            Self::PadButton(button) => button.label(Marks::Letters).into(),
+            Self::PadExtra(button) => button.label().into(),
             Self::SlamClick => t!("egg.slam").into(),
             Self::MotionJitter => t!("egg.jitter").into(),
             Self::MaxSensorFps => t!("egg.fps").into(),
@@ -537,6 +696,7 @@ impl Setting {
             Self::GameIndicator => t!("device.game_indicator").into(),
             Self::RestoreProfile => t!("device.restore_profile").into(),
             Self::PollingRate => t!("device.polling_rate").into(),
+            Self::RadioPollingRate => t!("device.polling_rate_radio").into(),
             Self::ToggleFn => t!("device.toggle_fn").into(),
             Self::ResponseLevel => t!("device.response_level").into(),
             Self::Debounce => t!("device.debounce").into(),
@@ -1182,6 +1342,10 @@ pub enum Error {
     LightingUnavailable,
     /// W pamięci urządzenia nie ma miejsca na nowe dane. Niczego nie wysłano.
     NoRoom,
+    /// Żaden przycisk myszy nie zostałby lewym. Niczego nie wysłano.
+    LastLeftClick,
+    /// Przerwa w zasilaniu w trakcie zapisu mogłaby uszkodzić urządzenie.
+    LowBattery,
 }
 
 impl Error {
@@ -1200,12 +1364,19 @@ impl Error {
             Self::HistoryUnavailable => t!("device.error.history"),
             Self::LightingUnavailable => t!("device.error.lighting"),
             Self::NoRoom => t!("device.error.no_room"),
+            Self::LastLeftClick => t!("device.error.last_left_click"),
+            Self::LowBattery => t!("pad.error.low_battery"),
         }
     }
 }
 
 /// Rozmowa z jednym egzemplarzem. Panel wywołuje ją zawsze poza wątkiem okna.
 pub trait Connection: Send + Sync + 'static {
+    /// Protokół nie zna świateł, więc karta może dołączyć efekty z OpenRGB.
+    fn lacks_lighting(&self) -> bool {
+        false
+    }
+
     /// Dostępność podglądu sprawdzana bez operacji wejścia i wyjścia.
     fn can_preview_travel(&self) -> bool {
         false
@@ -1223,6 +1394,11 @@ pub trait Connection: Send + Sync + 'static {
     /// Zaczyna kalibrację przełączników. Porzucenie wyniku ją kończy.
     fn calibrate(&self) -> Result<Box<dyn Calibration>, Error> {
         Err(Error::Unavailable)
+    }
+
+    /// Podgląd, próba wibracji i kalibracja, jeśli to kontroler do gier.
+    fn gamepad(&self) -> Option<&dyn crate::gamepad::Gamepad> {
+        None
     }
 
     /// Odczyt nie zmienia stanu urządzenia.

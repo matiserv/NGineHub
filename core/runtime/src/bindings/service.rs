@@ -177,7 +177,7 @@ impl Router {
         if key == PAUSE_KEY && down {
             self.pause();
         }
-        if self.stopped.load(Ordering::Acquire) || !super::valid_source(key) {
+        if self.stopped.load(Ordering::Acquire) || !super::valid_output(key) {
             return false;
         }
         let Some(i) = self.target(instance, key) else {

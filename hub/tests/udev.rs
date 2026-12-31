@@ -52,7 +52,8 @@ fn rules() -> String {
     append("Endorfy / SPC Gear", endorfy::usb_models().collect());
     append("Genesis", genesis::usb_models().collect());
     append("GIGABYTE / AORUS", gigabyte::usb_models().collect());
-    append("AimNGine (multi-brand mice)", aim::usb_models().collect());
+    append("AimNGine (multi-brand)", aim::usb_models().collect());
+    append("Game controllers", padngine::usb_models().collect());
     append("MSI", msi::usb_models().collect());
     append("Nubi / AJAZZ", nubi::usb_models().collect());
     append("QmkNGine (known USB IDs only)", via::usb_models().collect());

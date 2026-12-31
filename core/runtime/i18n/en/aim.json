@@ -1,5 +1,5 @@
 {
-  "aim.summary": "Set DPI, polling, buttons and lighting, or check your mouse battery. Features depend on the model and connection.",
+  "aim.summary": "Set DPI, polling, buttons and lighting, or check the battery of your mouse, headset or keyboard. Features depend on the model and connection.",
   "aim.notice.motion_sync": "Choosing 8000 Hz turns off Motion Sync in the mouse.",
   "aim.off": "Off",
   "aim.on": "On",

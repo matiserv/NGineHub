@@ -8,7 +8,7 @@
   "binding_editor.marked": "●  Affecté à ce niveau",
   "binding_editor.no_layer": "Affectez d’abord « Second niveau » à un bouton du niveau standard.",
   "binding_editor.hold": "Maintenez {} et appuyez sur un deuxième bouton.",
-  "binding_editor.safe_mouse": "Le clic gauche est protégé. Maintenez F12 pendant une macro pour suspendre les affectations.",
+  "binding_editor.safe_mouse": "Un bouton doit toujours rester le clic gauche. Maintenez F12 pendant une macro pour suspendre les affectations.",
   "binding_editor.safe_key": "F12 est réservée à la suspension de toutes les affectations.",
   "binding_editor.action": "{} · Action",
   "binding_editor.full": "Rétablissez l’action par défaut d’un autre bouton pour ajouter une affectation.",

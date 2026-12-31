@@ -284,7 +284,18 @@ fn no_reply(facts: &Facts) -> Vec<Finding> {
             received += link.stats.received + quiet.sum::<u64>();
             silent += link.stats.silent;
         }
-        (sent > 0 && silent > 0 && received == 0).then(|| Finding::NoReply {
+        // Dziennik nie pokazuje odpowiedzi z kolekcji, w której mogłyby być
+        // klawisze. O rozmowie świadczy wtedy udany odczyt albo zapis.
+        let is_success = |event: &Event| {
+            let rest = event.text.strip_prefix(&unit.key);
+            let rest = rest.filter(|_| event.area == "device" && !unit.key.is_empty());
+            rest.is_some_and(|rest| {
+                rest.starts_with(" read ok in ") || rest.starts_with(" save ok in ")
+            })
+        };
+        let mut events = facts.journals.iter().flat_map(|journal| &journal.events);
+        let has_talked = events.any(is_success);
+        (sent > 0 && silent > 0 && received == 0 && !has_talked).then(|| Finding::NoReply {
             device: unit.title(),
             sent,
         })
@@ -347,7 +358,7 @@ fn two_owners(facts: &Facts) -> Vec<Finding> {
 fn unknown_models(facts: &Facts, chosen: Option<&Unit>) -> Vec<Finding> {
     let find = |unit: &Unit| {
         let (vid, _) = unit.model()?;
-        if !unit.owners.is_empty() || !unit.connected {
+        if !unit.owners.is_empty() || !unit.connected || unit.known.is_some() {
             return None;
         }
         let is_chosen = chosen == Some(unit);
@@ -358,7 +369,7 @@ fn unknown_models(facts: &Facts, chosen: Option<&Unit>) -> Vec<Finding> {
             && !unit.interfaces.is_empty()
             && !lights_only(unit)
             && !programs::VIRTUAL.contains(&unit.model()?)
-            && !is_part_of_known(facts, unit);
+            && whole(facts, unit).is_none();
         (ours || is_chosen).then(|| Finding::UnknownModel {
             device: unit.title(),
             brand: brand.map(|(_, name)| name),
@@ -375,9 +386,9 @@ fn unknown_models(facts: &Facts, chosen: Option<&Unit>) -> Vec<Finding> {
 }
 
 /// `HyperX QuadCast 2 Controller` to osobne urządzenie USB w rozpoznanym
-/// `HyperX QuadCast 2`.
-fn is_part_of_known(facts: &Facts, part: &Unit) -> bool {
-    facts.units.iter().any(|unit| {
+/// `HyperX QuadCast 2`. Zwraca to rozpoznane.
+pub(super) fn whole<'a>(facts: &'a Facts, part: &Unit) -> Option<&'a Unit> {
+    facts.units.iter().find(|unit| {
         let (Some((vid, ..)), Some((other, ..))) = (unit.usb, part.usb) else {
             return false;
         };

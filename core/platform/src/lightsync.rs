@@ -200,7 +200,8 @@ impl Provider {
         }
         // Create exclusively beneath Program Files. Never write into a
         // pre-existing directory. The registrations remain invisible until
-        // both payloads and the owner marker are safely on disk.
+        // both payloads and the owner marker are safely on disk. Without
+        // registry transactions they are visible at once and undone on failure.
         fs::create_dir(&self.dir)?;
         let mut created = Vec::new();
         let result = (|| {

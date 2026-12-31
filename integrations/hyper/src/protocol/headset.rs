@@ -1,6 +1,6 @@
 //! Słuchawki.
 
-use super::{Change, Command, Packet, Protocol, battery, charge};
+use super::{Cell, Change, Command, Packet, Protocol, battery, charge};
 use crate::devices::{Charge, Noise};
 
 /// Numery poleceń w jednej rodzinie słuchawek. Zero oznacza brak.
@@ -192,6 +192,10 @@ pub fn packets(protocol: Protocol, command: Command) -> Vec<Packet> {
         },
         Protocol::Flight => match command {
             Command::Refresh | Command::Poll => vec![Packet::Output(vec![0x21, 0xFF, 0x05])],
+            _ => vec![],
+        },
+        Protocol::Voltage(_) => match command {
+            Command::Refresh | Command::Poll => vec![Packet::Ask(VOLTAGE_REQUEST.into())],
             _ => vec![],
         },
         Protocol::Buds | Protocol::Buds2 => buds(protocol, command),
@@ -453,6 +457,47 @@ fn flight(millivolts: u16) -> Vec<Change> {
     changes
 }
 
+const VOLTAGE_REQUEST: [u8; 12] = [0xFF, 7, 0, 0xFD, 4, 12, 0xF1, 2, 1, 4, 0xF0, 12];
+
+/// `FF 12 05 FE .. <3 bateria, 5 ładowanie, 6 pełna> .. <mV>`. Między
+/// odpowiedziami odbiornik podaje `FF 01 00` i resztę poprzedniej.
+fn voltage(cell: Cell, reply: &[u8]) -> Vec<Change> {
+    let Some(&[0xFF, 0x12, 5, 0xFE, _, _, _, _, _, state, _, low, high]) = reply.first_chunk()
+    else {
+        return vec![];
+    };
+    let millivolts = u16::from_le_bytes([low, high]);
+    match state {
+        3 => match cell {
+            Cell::Flight => flight(millivolts),
+            Cell::Stinger => stinger(millivolts),
+        },
+        // Ładowarka podnosi napięcie, więc procent byłby za wysoki.
+        5 => vec![charging(true)],
+        6 => vec![Change::Charge(Charge::Full), Change::Battery(100)],
+        _ => vec![],
+    }
+}
+
+/// Napięcia Cloud Stinger Core co 10 procent, od zera.
+fn stinger(millivolts: u16) -> Vec<Change> {
+    const CURVE: [u16; 11] = [
+        3517, 3651, 3700, 3738, 3763, 3785, 3838, 3905, 3954, 4042, 4121,
+    ];
+    if !(3000..=4400).contains(&millivolts) {
+        return vec![];
+    }
+    let percent = match CURVE.iter().position(|point| millivolts < *point) {
+        None => 100,
+        Some(0) => 0,
+        Some(above) => {
+            let (low, high) = (CURVE[above - 1], CURVE[above]);
+            (above as u16 - 1) * 10 + (millivolts - low) * 10 / (high - low)
+        }
+    };
+    vec![charging(false), Change::Battery(percent as u8)]
+}
+
 /// Słuchawki douszne: liczy się ta, która padnie pierwsza. Zero podaje ta,
 /// która leży w etui.
 fn ears(left: u8, right: u8) -> Vec<Change> {
@@ -467,6 +512,7 @@ pub fn answer(protocol: Protocol, asked: &[u8], reply: &[u8]) -> Vec<Change> {
         return vec![];
     };
     match (protocol, asked) {
+        (Protocol::Voltage(cell), _) => voltage(cell, reply),
         (Protocol::CloudIII { .. }, [_, 0x06, ..]) => vec![Change::Sidetone(third == 1)],
         (Protocol::Buds, [_, _, 0x02, ..]) => vec![Change::Awake(second == 1)],
         (Protocol::Buds, [_, _, 0x22, ..]) => ears(second, third),
@@ -700,6 +746,33 @@ mod tests {
         assert_eq!(shown(0x0F, 0x82), [charging(false), Change::Battery(100)]);
         assert_eq!(shown(0x10, 0x14), [charging(true), Change::Battery(100)]);
         assert_eq!(shown(0x00, 0x00), []);
+    }
+
+    #[test]
+    fn stinger_core_receivers_answer_with_a_voltage() {
+        let asked = |name, state, low, high| {
+            let reply = [
+                0xFF, 0x12, 5, 0xFE, 12, 4, 0x1F, 11, 1, state, 5, low, high, 0, 0, 3,
+            ];
+            super::super::answer(named(name), &VOLTAGE_REQUEST, &reply)
+        };
+        let (stinger, core) = ("Cloud Stinger Core Wireless", "Cloud Core Wireless");
+        assert_eq!(sent(stinger, Command::Poll), [VOLTAGE_REQUEST]);
+        // Nagrania z Cloud Core: 3602 i 4085 mV na baterii, 4102 mV na ładowarce.
+        let on_battery = |percent| vec![charging(false), Change::Battery(percent)];
+        assert_eq!(asked(stinger, 3, 0x12, 0x0E), on_battery(6));
+        assert_eq!(asked(stinger, 3, 0xF5, 0x0F), on_battery(95));
+        assert_eq!(asked(core, 3, 0x12, 0x0E), on_battery(10));
+        assert_eq!(asked(stinger, 5, 0x06, 0x10), [charging(true)]);
+        assert_eq!(asked(stinger, 6, 0x20, 0x10)[1], Change::Battery(100));
+        // Puste napięcie i odpowiedź odbiornika, który nic nie wie.
+        assert_eq!(asked(stinger, 3, 0, 0), []);
+        assert_eq!(asked(stinger, 10, 0x12, 0x0E), []);
+        let idle = [0xFF, 1, 0, 0xFE, 12, 4, 0x1F, 11, 1, 3, 5, 0x12, 0x0E];
+        assert_eq!(
+            super::super::answer(named(stinger), &VOLTAGE_REQUEST, &idle),
+            []
+        );
     }
 
     #[test]

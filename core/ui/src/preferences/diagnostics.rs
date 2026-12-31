@@ -1,6 +1,7 @@
 //! Formularz zgłoszenia problemu i zdarzenia okna w dzienniku. Zbieranie danych
 //! i zapis pliku należą do `crate::report`.
 
+use std::borrow::Cow;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -97,17 +98,18 @@ pub(crate) fn sync_error(support: RgbSupport, error: Status) {
     }
 }
 
-fn status_name(status: Option<Status>) -> &'static str {
-    match status {
+fn status_name(status: Option<Status>) -> Cow<'static, str> {
+    let name = match status {
         None => "idle",
         Some(Status::Starting) => "starting",
         Some(Status::Active) => "active",
         Some(Status::Paused) => "paused by another lighting owner or recording",
-        Some(Status::Yielding(_)) => "paused while the vendor app is running",
+        Some(Status::Yielding(name)) => return format!("paused while {name} is running").into(),
         Some(Status::Missing) => "nothing to light",
         Some(Status::Package) => "no openrgb package",
         Some(Status::Failed) => "failed",
-    }
+    };
+    name.into()
 }
 
 enum Notice {
@@ -293,9 +295,12 @@ fn option(facts: &Facts, unit: &Unit) -> SharedString {
 impl Settings {
     /// To, co wie tylko wątek okna.
     fn report_state(&self, cx: &App) -> Vec<(String, String)> {
+        // Kopia w edytorze odświeża się dopiero po otwarciu strony RGB.
+        let applied = ngine_core::desk::SyncProfile::load();
+        let applied = applied.as_ref().unwrap_or(&self.current);
         let mut state = vec![
-            ("shared rgb".into(), on_off(self.current.enabled)),
-            ("computer lights".into(), on_off(self.current.pc)),
+            ("shared rgb".into(), on_off(applied.enabled)),
+            ("computer lights".into(), on_off(applied.pc)),
         ];
         if let Some(inventory) = cx.try_global::<Inventory>() {
             let lit = inventory.reports.iter().filter(|r| r.device.shared_rgb);
@@ -330,7 +335,7 @@ impl Settings {
                     let link = services.sessions.link(hardware.family);
                     format!("{status}, openrgb {}", format!("{link:?}").to_lowercase())
                 }
-                _ => status.to_owned(),
+                _ => status.into_owned(),
             };
             state.push((format!("rgb {}", entry.id), text));
         }

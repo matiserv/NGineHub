@@ -75,6 +75,7 @@ fn explain(error: Invalid) -> &'static str {
         Invalid::Limit => t!("profiles.limit"),
         Invalid::Layer => t!("profiles.invalid_layer"),
         Invalid::Block => t!("profiles.invalid_block"),
+        Invalid::LeftClick => t!("profiles.invalid_left"),
         Invalid::Assignment => t!("profiles.invalid_key"),
         Invalid::Sequence => t!("profiles.invalid_step"),
     }

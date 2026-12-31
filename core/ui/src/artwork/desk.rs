@@ -857,6 +857,14 @@ pub const RGB_TABLE: Artwork = Artwork::new(
 )
 .catalogue();
 
+pub const SLOPE_DOCK: Artwork = Artwork::new(
+    DeviceKind::Strip,
+    &[],
+    (644., 334.),
+    Picture::Svg(include_str!("../../art/desk/slope-dock.svg")),
+)
+.catalogue();
+
 pub const STAND_FLAT: Artwork = Artwork::new(
     DeviceKind::Strip,
     &[],

@@ -33,6 +33,7 @@ fn base(element: Element) -> Option<&'static str> {
         Element::Fan => include_str!("../art/fan.svg"),
         Element::Speakers => include_str!("../art/speakers.svg"),
         Element::Wheel => include_str!("../art/wheel.svg"),
+        Element::Gamepad => include_str!("../art/gamepad.svg"),
         Element::Keyboard | Element::Mousepad | Element::Ram | Element::Strip => return None,
     })
 }
@@ -149,6 +150,7 @@ fn draw(
                 Element::Strip => art.strip(),
                 Element::Speakers => art.speakers(),
                 Element::Wheel => art.wheel(),
+                Element::Gamepad => art.gamepad(),
             }
         },
     )
@@ -181,6 +183,7 @@ fn dimensions(element: Element) -> (f32, f32) {
         Element::Strip => (240.0, 10.0),
         Element::Speakers => (40.0, 60.0),
         Element::Wheel => (80.0, 80.0),
+        Element::Gamepad => (80.0, 55.0),
     }
 }
 
@@ -493,6 +496,10 @@ impl Art<'_> {
         for i in 0..5 {
             self.rect([30.8 + i as f32 * 3.9, 23.7, 2.8, 1.2], 0.4, self.led);
         }
+    }
+
+    fn gamepad(&mut self) {
+        self.rect([33.0, 9.9, 14.0, 0.8], 0.4, self.led);
     }
 }
 

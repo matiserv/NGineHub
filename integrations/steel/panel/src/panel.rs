@@ -175,7 +175,7 @@ enum Scope {
 fn models(kind: DeviceKind, cx: &App) -> Vec<u16> {
     let chosen = ngine_ui::selected_device(cx);
     let scan = HardwareSnapshot::default();
-    let found = scan.usb().iter().filter(|usb| {
+    let found = crate::units(scan.usb()).filter(|usb| {
         let device = crate::identify(usb.vid, usb.pid, usb.id.clone());
         chosen.is_none_or(|id| id == usb.id) && device.is_some_and(|device| device.kind == kind)
     });

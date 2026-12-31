@@ -3,7 +3,10 @@
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
+use crate::radio;
+use crate::rates::{self, Rates};
 use ngine_core::{
     adapters::UsbInstance,
     device::{Connection, Error, Origin, Setting, Settings, Storage},
@@ -17,6 +20,10 @@ use ngine_core::{
         vial::Keys,
     },
 };
+
+/// Tyle razy sprawdzamy, czy klawiatura przyjęła nową częstotliwość.
+const RATE_CHECKS: u32 = 10;
+const RATE_PAUSE: Duration = Duration::from_millis(200);
 
 /// Wynik poznania. `None`, gdy to nie jest klawiatura QMK.
 type Known = BTreeMap<String, Option<Arc<Profile>>>;
@@ -73,6 +80,16 @@ impl Board {
         profile
     }
 
+    /// Czy za odbiornikiem jest teraz klawiatura. `None`, gdy nie dało się spytać.
+    pub fn answers(&self) -> Option<bool> {
+        match self.talk(|port| keymap::identify(port, false)) {
+            // Inny model też odpowiedział.
+            Ok(_) | Err(Error::OtherModel) => Some(true),
+            Err(Error::Unavailable) => Some(false),
+            Err(_) => None,
+        }
+    }
+
     pub fn open_lights(&self) -> Option<(Shape, Box<dyn Output>)> {
         if crate::native::title(&self.usb).is_some() {
             return None;
@@ -99,6 +116,41 @@ impl Board {
     fn talk<T>(&self, action: impl FnOnce(&mut dyn Port) -> Result<T, Error>) -> Result<T, Error> {
         qmk::talk(self.usb.vid, self.usb.pid, &self.usb.id, action)
     }
+
+    /// `None`, gdy firmware nie podaje częstotliwości odpytywania.
+    pub fn rates(&self) -> Option<Rates> {
+        let is_stock = self.usb.vid == crate::KEYCHRON && !self.has_vial_mark;
+        is_stock.then(|| self.talk(Rates::read).ok())?
+    }
+
+    /// Czy odbiornik sparowano z tą klawiaturą. `None`, gdy sam tego nie mówi.
+    pub fn is_paired_with(&self, cable: &UsbInstance) -> Option<bool> {
+        let paired = self.talk(radio::paired).ok()?;
+        let cable = (cable.vid, cable.pid);
+        (!paired.is_empty()).then(|| paired.iter().any(|slot| slot.usb == cable))
+    }
+
+    fn set_rates(
+        &self,
+        profile: &Profile,
+        before: &Settings,
+        after: &Settings,
+    ) -> Result<(), Error> {
+        let wanted = self.talk(|port| {
+            if self.stamp(port)? != profile.stamp {
+                return Err(Error::ChangedMeanwhile);
+            }
+            Rates::read(port)?.write(port, before, after)
+        })?;
+        // Klawiatura może na chwilę zniknąć, zanim zacznie działać po nowemu.
+        for _ in 0..RATE_CHECKS {
+            if self.rates() == Some(wanted) {
+                return Ok(());
+            }
+            std::thread::sleep(RATE_PAUSE);
+        }
+        Err(Error::NotConfirmed)
+    }
 }
 
 impl Connection for Board {
@@ -117,6 +169,10 @@ impl Connection for Board {
         let settings = match profile.firmware {
             Some(firmware) => self.keyboard(firmware).read()?,
             None => Settings::new(Storage::Device, Origin::Device),
+        };
+        let settings = match self.rates() {
+            Some(rates) => rates.show(settings),
+            None => settings,
         };
         if let Some(keys) = &profile.keys {
             return self.talk(|port| keys.read(port, settings));
@@ -142,6 +198,10 @@ impl Connection for Board {
         }
         let profile = self.profile()?;
         let changed = after.changed_from(before);
+        let is_rate = |s: &Setting| rates::SETTINGS.contains(s);
+        if changed.iter().any(is_rate) {
+            self.set_rates(&profile, before, after)?;
+        }
         let magnetic = |s: &Setting| matches!(s, Setting::Magnetic(..));
         if changed.iter().any(magnetic) {
             let board = crate::keychron::board(self).ok_or(Error::OtherModel)?;
@@ -175,7 +235,9 @@ impl Connection for Board {
             })?;
         }
         if let Some(firmware) = profile.firmware
-            && changed.iter().any(|s| !is_key(s) && !magnetic(s))
+            && changed
+                .iter()
+                .any(|s| !is_key(s) && !magnetic(s) && !is_rate(s))
         {
             self.keyboard(firmware).write(before, after)?;
         }
@@ -242,6 +304,8 @@ pub struct Profile {
     firmware: Option<Firmware>,
     /// Diody, którym można wysyłać kolory na żywo.
     pub shape: Option<Shape>,
+    /// Klawiatura, o której mówi odbiornik.
+    pub behind: Option<(u16, u16)>,
     keys: Option<Keys>,
     standard: Option<crate::standard::Via>,
 }
@@ -280,7 +344,9 @@ impl Profile {
             }
             _ => None,
         };
+        let is_receiver = qmk::is_receiver(stamp.model.0, stamp.model.1);
         Ok(Self {
+            behind: is_receiver.then(|| radio::active(port)).flatten(),
             stamp,
             firmware,
             shape,

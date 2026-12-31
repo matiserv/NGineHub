@@ -54,6 +54,7 @@ pub const ALL: &[Artwork] = &[
     ngine_ui::artwork::audio::AUDIO_STEM_EARBUDS
         .for_models(&["Cloud MIX Buds", "Cloud Mix Buds 2"]),
     ngine_ui::artwork::audio::AUDIO_SWING_BOOM.for_models(&[
+        "Cloud Core Wireless",
         "Cloud Stinger 2 Wireless",
         "Cloud Stinger Core 7.1",
         "Cloud Stinger Core Wireless",

@@ -1,6 +1,7 @@
 //! Łącze HID++: które urządzenia Logitech są podłączone i rozmowa z nimi.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -150,6 +151,10 @@ pub struct Channel {
     handles: Vec<HidDevice>,
     /// Pakiety, które przyszły w trakcie czekania na odpowiedź.
     events: RefCell<Vec<Vec<u8>>>,
+    /// Kanał, który przyjął już raport o danym numerze.
+    routes: RefCell<BTreeMap<u8, usize>>,
+    /// Kanał, którym przyszła ostatnia odpowiedź.
+    heard: Cell<usize>,
 }
 
 impl Channel {
@@ -162,17 +167,37 @@ impl Channel {
             matches!(page, 0xff00 | 0xff43).then_some(handle)
         };
         let handles: Vec<HidDevice> = port.paths.iter().filter_map(open).collect();
-        (!handles.is_empty()).then(|| Self {
-            handles,
-            events: RefCell::default(),
-        })
+        (!handles.is_empty()).then(|| Self::new(handles))
     }
 
-    /// Czy któryś kanał przyjął pakiet tej długości.
+    fn new(handles: Vec<HidDevice>) -> Self {
+        Self {
+            handles,
+            events: RefCell::default(),
+            routes: RefCell::default(),
+            heard: Cell::default(),
+        }
+    }
+
+    /// Wskazany kanał jest pierwszy, a pozostałe zachowują kolejność.
+    fn starting_at(&self, first: usize) -> impl Iterator<Item = (usize, &HidDevice)> {
+        let handles = || self.handles.iter().enumerate();
+        let others = handles().filter(move |(n, _)| *n != first);
+        handles().filter(move |(n, _)| *n == first).chain(others)
+    }
+
+    /// Czy któryś kanał przyjął pakiet tej długości. Następny taki pakiet idzie
+    /// od razu właściwym kanałem.
     fn send(&self, packet: &[u8]) -> bool {
-        self.handles
-            .iter()
-            .any(|handle| ngine_core::hid::send(handle, packet, false).is_ok())
+        let report = packet.first().copied().unwrap_or_default();
+        let known = self.routes.borrow().get(&report).copied();
+        let mut channels = self.starting_at(known.unwrap_or_default());
+        let taken = channels.find(|(_, h)| ngine_core::hid::send(h, packet, false).is_ok());
+        let Some((channel, _)) = taken else {
+            return false;
+        };
+        self.routes.borrow_mut().insert(report, channel);
+        true
     }
 
     fn call(&self, call: Call, parameters: &[u8]) -> Result<[u8; 16]> {
@@ -194,11 +219,19 @@ impl Channel {
     fn wait(&self, call: Call) -> Result<[u8; 16]> {
         let start = Instant::now();
         while start.elapsed() < TIMEOUT {
-            for handle in &self.handles {
-                let Some(packet) = receive(handle, 5)? else {
+            let heard = self.heard.get();
+            for (channel, handle) in self.starting_at(heard) {
+                // Windows zaokrągla czekanie do około 15 ms, a zapis pamięci to
+                // setki pytań. Czekamy więc tam, skąd przychodzą odpowiedzi.
+                let wait = if channel == heard { 5 } else { 0 };
+                let Some(packet) = receive(handle, wait)? else {
                     continue;
                 };
-                match call.answer(&packet) {
+                let answer = call.answer(&packet);
+                if answer.is_some() {
+                    self.heard.set(channel);
+                }
+                match answer {
                     Some(Answer::Data(data)) => return Ok(data),
                     Some(Answer::Refused(code)) => bail!(Refused(code)),
                     None => self.keep(packet),
@@ -293,10 +326,7 @@ mod tests {
 
     #[test]
     fn receivers_use_device_slots_and_wired_devices_do_not() {
-        let channel = Rc::new(Channel {
-            handles: Vec::new(),
-            events: RefCell::default(),
-        });
+        let channel = Rc::new(Channel::new(Vec::new()));
         let slots = |product| {
             let port = Port {
                 key: String::new(),
@@ -317,6 +347,40 @@ mod tests {
         }
         assert_eq!(slots(COMBO_RECEIVER), [1, 2]);
         assert_eq!(slots(0xc08b), [WIRED]);
+    }
+
+    /// Nagranie kończy test przy każdym dodatkowym pakiecie, więc drugi długi
+    /// pakiet nie może już trafić do kanału krótkich.
+    #[test]
+    fn long_packets_go_straight_to_the_channel_that_took_the_first() {
+        use ngine_core::trace::replay::Replay;
+        let handle = |talk: &str| {
+            let report = format!("[traffic 046D:C08B#1]\n{talk}");
+            HidDevice::replay(Replay::from_report(&report, "046D:C08B").unwrap())
+        };
+        let ask = "> 0.1 11 FF 03 1A +16";
+        let answer = "< 0.1 11 FF 03 1A 07 +15";
+        let channel = Channel::new(vec![
+            handle(&format!("-9 {ask} ! only sent 0 out of 20 bytes")),
+            handle(&format!("-8 {ask}\n-7 {answer}\n-6 {ask}\n-5 {answer}")),
+        ]);
+        let call = Call {
+            device: WIRED,
+            index: 3,
+            function: 1,
+        };
+        for _ in 0..2 {
+            assert_eq!(channel.call(call, &[]).unwrap()[0], 7);
+        }
+        assert_eq!(channel.heard.get(), 1);
+        assert!(channel.handles.iter().all(|handle| handle.left() == 0));
+        let order = |first| {
+            channel
+                .starting_at(first)
+                .map(|(n, _)| n)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!((order(0), order(1)), (vec![0, 1], vec![1, 0]));
     }
 
     fn path(device: &str, instance: &str) -> String {

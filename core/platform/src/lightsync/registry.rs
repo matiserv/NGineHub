@@ -1,6 +1,9 @@
 //! Windows LED SDK lookup. One transaction covers both registry views.
 //! Save and restore only the original G HUB LED SDK default in each view.
+//! Windows can shut down registry transactions until the next restart. The same
+//! steps then run directly and are undone one by one if the switch fails.
 use std::{
+    cell::RefCell,
     io,
     os::windows::ffi::{OsStrExt, OsStringExt},
     path::Path,
@@ -9,7 +12,8 @@ use std::{
 use windows::{
     Win32::{
         Foundation::{
-            CloseHandle, ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_PATH_NOT_FOUND, HANDLE,
+            CloseHandle, ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_PATH_NOT_FOUND,
+            ERROR_RM_NOT_ACTIVE, HANDLE, WIN32_ERROR,
         },
         Storage::FileSystem::{CommitTransaction, CreateTransaction},
         System::Registry::*,
@@ -21,37 +25,94 @@ use windows::{
 // committed together, even across a reboot or an update of the hub.
 pub(super) const PREVIOUS: PCWSTR = w!("NGineHub.PreviousGHubLED");
 
-pub(super) struct Transaction(HANDLE);
+pub(super) struct Transaction<'a> {
+    handle: HANDLE,
+    /// Changes made outside the transaction, oldest first.
+    direct: RefCell<Vec<Step<'a>>>,
+}
 
-impl Transaction {
+impl Transaction<'_> {
     pub fn new() -> io::Result<Self> {
         // SAFETY: no optional attributes, description or custom transaction ID.
-        Ok(Self(unsafe {
-            CreateTransaction(null_mut(), null_mut(), 0, 0, 0, 0, None)?
-        }))
+        let handle = unsafe { CreateTransaction(null_mut(), null_mut(), 0, 0, 0, 0, None)? };
+        Ok(Self {
+            handle,
+            direct: RefCell::default(),
+        })
     }
 
-    pub fn commit(self) -> io::Result<()> {
-        unsafe { CommitTransaction(self.0)? };
+    pub fn commit(mut self) -> io::Result<()> {
+        unsafe { CommitTransaction(self.handle)? };
+        self.direct.get_mut().clear();
         Ok(())
     }
 }
 
-impl Drop for Transaction {
+impl Drop for Transaction<'_> {
     fn drop(&mut self) {
+        for step in self.direct.get_mut().drain(..).rev() {
+            let _ = step.undo();
+        }
         // Closing the last handle also rolls back every uncommitted operation.
         unsafe {
-            let _ = CloseHandle(self.0);
+            let _ = CloseHandle(self.handle);
         }
     }
 }
 
-struct Key(HKEY);
+/// One value changed without a transaction.
+struct Step<'a> {
+    entry: &'a Entry,
+    name: PCWSTR,
+    before: Value,
+    after: Value,
+    /// The key itself was created for this value.
+    is_new: bool,
+}
+
+impl Step<'_> {
+    fn undo(self) -> io::Result<()> {
+        let key = match self.entry.open_direct(KEY_QUERY_VALUE | KEY_SET_VALUE)? {
+            Some(key) => key,
+            None if matches!(self.before, Value::String(_)) => self.entry.create_direct()?.0,
+            None => return Ok(()),
+        };
+        // Someone else may have written here since. Their value stays.
+        if key.read(self.name)? == self.after {
+            match &self.before {
+                Value::String(raw) => key.write(self.name, raw)?,
+                Value::Missing => key.delete(self.name)?,
+                Value::Other => {}
+            }
+        }
+        if self.is_new {
+            self.entry.delete_if_empty(&key, None)?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Run the test as if Windows had shut down registry transactions.
+    pub(super) static NO_TRANSACTIONS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The hive refuses transactions, but ordinary access still works.
+fn is_refused(error: WIN32_ERROR) -> bool {
+    error == ERROR_RM_NOT_ACTIVE
+}
+
+struct Key {
+    raw: HKEY,
+    /// Opened outside the transaction.
+    is_direct: bool,
+}
 
 impl Drop for Key {
     fn drop(&mut self) {
         unsafe {
-            let _ = RegCloseKey(self.0);
+            let _ = RegCloseKey(self.raw);
         }
     }
 }
@@ -85,6 +146,7 @@ pub(super) fn value(path: &Path) -> Vec<u16> {
     path.as_os_str().encode_wide().chain([0]).collect()
 }
 
+#[derive(PartialEq)]
 enum Value {
     Missing,
     String(Vec<u16>),
@@ -120,7 +182,7 @@ impl Key {
         // raw value avoids expanding foreign strings or following their paths.
         let error = unsafe {
             RegQueryValueExW(
-                self.0,
+                self.raw,
                 name,
                 None,
                 Some(&mut kind),
@@ -146,9 +208,37 @@ impl Key {
         // SAFETY: the initialized UTF-16 allocation outlives the call.
         unsafe {
             let bytes = std::slice::from_raw_parts(raw.as_ptr().cast::<u8>(), size_of_val(raw));
-            RegSetValueExW(self.0, name, None, REG_SZ, Some(bytes)).ok()?;
+            RegSetValueExW(self.raw, name, None, REG_SZ, Some(bytes)).ok()?;
         }
         Ok(())
+    }
+
+    fn delete(&self, name: PCWSTR) -> io::Result<()> {
+        unsafe { RegDeleteValueW(self.raw, name).ok()? };
+        Ok(())
+    }
+
+    fn is_empty(&self) -> io::Result<bool> {
+        let (mut children, mut values) = (0, 0);
+        // SAFETY: both counters outlive the call.
+        unsafe {
+            RegQueryInfoKeyW(
+                self.raw,
+                None,
+                None,
+                None,
+                Some(&mut children),
+                None,
+                None,
+                Some(&mut values),
+                None,
+                None,
+                None,
+                None,
+            )
+            .ok()?;
+        }
+        Ok(children == 0 && values == 0)
     }
 }
 
@@ -162,39 +252,116 @@ impl Entry {
         }
     }
 
-    fn open(&self, tx: Option<&Transaction>) -> io::Result<Option<Key>> {
+    fn open(&self, tx: &Transaction) -> io::Result<Option<Key>> {
+        let access = KEY_QUERY_VALUE | KEY_SET_VALUE;
+        #[cfg(test)]
+        if NO_TRANSACTIONS.get() {
+            return self.open_direct(access);
+        }
         let mut raw = HKEY::default();
         // SAFETY: root is predefined. A returned key owns its handle.
         let error = unsafe {
-            if let Some(tx) = tx {
-                RegOpenKeyTransactedW(
-                    self.root,
-                    &self.name,
-                    None,
-                    KEY_QUERY_VALUE | KEY_SET_VALUE | self.view,
-                    &mut raw,
-                    tx.0,
-                    None,
-                )
-            } else {
-                RegOpenKeyExW(
-                    self.root,
-                    &self.name,
-                    None,
-                    KEY_QUERY_VALUE | self.view,
-                    &mut raw,
-                )
-            }
+            RegOpenKeyTransactedW(
+                self.root,
+                &self.name,
+                None,
+                access | self.view,
+                &mut raw,
+                tx.handle,
+                None,
+            )
         };
-        if matches!(error, ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND) {
-            return Ok(None);
+        if is_refused(error) {
+            return self.open_direct(access);
         }
-        error.ok()?;
-        Ok(Some(Key(raw)))
+        opened(error, raw, false)
+    }
+
+    fn open_direct(&self, access: REG_SAM_FLAGS) -> io::Result<Option<Key>> {
+        let mut raw = HKEY::default();
+        // SAFETY: root is predefined. A returned key owns its handle.
+        let error =
+            unsafe { RegOpenKeyExW(self.root, &self.name, None, access | self.view, &mut raw) };
+        opened(error, raw, true)
+    }
+
+    /// The key and whether it is new.
+    fn create_direct(&self) -> io::Result<(Key, bool)> {
+        let mut raw = HKEY::default();
+        let mut disposition = REG_CREATE_KEY_DISPOSITION::default();
+        // SAFETY: paths are internal. A returned key owns its handle.
+        unsafe {
+            RegCreateKeyExW(
+                self.root,
+                &self.name,
+                None,
+                PCWSTR::null(),
+                REG_OPTION_NON_VOLATILE,
+                KEY_QUERY_VALUE | KEY_SET_VALUE | self.view,
+                None,
+                &mut raw,
+                Some(&mut disposition),
+            )
+            .ok()?;
+        }
+        let key = Key {
+            raw,
+            is_direct: true,
+        };
+        Ok((key, disposition == REG_CREATED_NEW_KEY))
+    }
+
+    /// Change one value. `None` deletes it.
+    fn set<'a>(
+        &'a self,
+        tx: &Transaction<'a>,
+        key: &Key,
+        name: PCWSTR,
+        raw: Option<&[u16]>,
+        is_new: bool,
+    ) -> io::Result<()> {
+        if key.is_direct {
+            // Recorded first. Undoing a write that never happened changes nothing.
+            tx.direct.borrow_mut().push(Step {
+                entry: self,
+                name,
+                before: key.read(name)?,
+                after: raw.map_or(Value::Missing, |raw| Value::String(raw.into())),
+                is_new,
+            });
+        }
+        match raw {
+            Some(raw) => key.write(name, raw),
+            None => key.delete(name),
+        }
+    }
+
+    /// Leave any third-party values and subkeys in place, including the parent CLSID.
+    fn delete_if_empty(&self, key: &Key, tx: Option<&Transaction>) -> io::Result<()> {
+        if !key.is_empty()? {
+            return Ok(());
+        }
+        let tx = tx.filter(|_| !key.is_direct);
+        // SAFETY: paths are internal. The caller still owns the open handle.
+        unsafe {
+            match tx {
+                Some(tx) => RegDeleteKeyTransactedW(
+                    self.root,
+                    &self.name,
+                    self.view.0,
+                    None,
+                    tx.handle,
+                    None,
+                ),
+                None => RegDeleteKeyExW(self.root, &self.name, self.view.0, None),
+            }
+            .ok()?;
+        }
+        Ok(())
     }
 
     pub fn binding(&self, path: &Path, ghub: &Path, expected: Option<bool>) -> io::Result<Binding> {
-        let Some(key) = self.open(None)? else {
+        let Some(key) = self.open_direct(KEY_QUERY_VALUE)? else {
             return Ok(Binding::Free);
         };
         let current = key.read(PCWSTR::null())?;
@@ -212,8 +379,13 @@ impl Entry {
     }
 
     /// Return whether this view needs its original default restored.
-    pub fn enable(&self, tx: &Transaction, path: &Path, ghub: &Path) -> io::Result<bool> {
-        let Some(key) = self.open(Some(tx))? else {
+    pub fn enable<'a>(
+        &'a self,
+        tx: &Transaction<'a>,
+        path: &Path,
+        ghub: &Path,
+    ) -> io::Result<bool> {
+        let Some(key) = self.open(tx)? else {
             self.create(tx, path)?;
             return Ok(false);
         };
@@ -222,16 +394,30 @@ impl Entry {
         if !matches!(key.read(PREVIOUS)?, Value::Missing) {
             return Err(io::ErrorKind::AlreadyExists.into());
         }
-        key.write(PREVIOUS, original)?;
-        key.write(PCWSTR::null(), &value(path))?;
+        self.set(tx, &key, PREVIOUS, Some(original), false)?;
+        self.set(tx, &key, PCWSTR::null(), Some(&value(path)), false)?;
         Ok(true)
     }
 
-    pub fn create(&self, tx: &Transaction, path: &Path) -> io::Result<()> {
+    pub fn create<'a>(&'a self, tx: &Transaction<'a>, path: &Path) -> io::Result<()> {
+        let (key, is_new) = self.create_key(tx)?;
+        // Only a newly-created key can receive data.
+        if !is_new {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
+        self.set(tx, &key, PCWSTR::null(), Some(&value(path)), true)
+    }
+
+    /// The key and whether it is new.
+    fn create_key(&self, tx: &Transaction) -> io::Result<(Key, bool)> {
+        #[cfg(test)]
+        if NO_TRANSACTIONS.get() {
+            return self.create_direct();
+        }
         let mut raw = HKEY::default();
         let mut disposition = REG_CREATE_KEY_DISPOSITION::default();
-        // SAFETY: paths are internal. Only a newly-created key can receive data.
-        unsafe {
+        // SAFETY: paths are internal. A returned key owns its handle.
+        let error = unsafe {
             RegCreateKeyTransactedW(
                 self.root,
                 &self.name,
@@ -242,26 +428,29 @@ impl Entry {
                 None,
                 &mut raw,
                 Some(&mut disposition),
-                tx.0,
+                tx.handle,
                 None,
             )
-            .ok()?;
+        };
+        if is_refused(error) {
+            return self.create_direct();
         }
-        let key = Key(raw);
-        if disposition != REG_CREATED_NEW_KEY {
-            return Err(io::ErrorKind::AlreadyExists.into());
-        }
-        key.write(PCWSTR::null(), &value(path))
+        error.ok()?;
+        let key = Key {
+            raw,
+            is_direct: false,
+        };
+        Ok((key, disposition == REG_CREATED_NEW_KEY))
     }
 
-    pub fn disable(
-        &self,
-        tx: &Transaction,
+    pub fn disable<'a>(
+        &'a self,
+        tx: &Transaction<'a>,
         path: &Path,
         ghub: &Path,
         expected: Option<bool>,
     ) -> io::Result<()> {
-        let Some(key) = self.open(Some(tx))? else {
+        let Some(key) = self.open(tx)? else {
             return Ok(());
         };
         let ours = key.read(PCWSTR::null())?.path(path).is_some();
@@ -273,49 +462,33 @@ impl Entry {
             && let Some(original) = backup.path(ghub)
         {
             if ours {
-                key.write(PCWSTR::null(), original)?;
+                self.set(tx, &key, PCWSTR::null(), Some(original), false)?;
             }
             // A vendor update may have replaced just the default. In
             // that case discard our saved copy, leaving the new value.
-            unsafe { RegDeleteValueW(key.0, PREVIOUS).ok()? };
-            return Ok(());
+            return self.set(tx, &key, PREVIOUS, None, false);
         }
         if !ours {
             return Ok(());
         }
-        let (mut children, mut values) = (0, 0);
-        // SAFETY: compare and remove in the same transaction. Leave any
-        // third-party values and subkeys in place, including the parent CLSID.
-        unsafe {
-            RegDeleteValueW(key.0, None).ok()?;
-            RegQueryInfoKeyW(
-                key.0,
-                None,
-                None,
-                None,
-                Some(&mut children),
-                None,
-                None,
-                Some(&mut values),
-                None,
-                None,
-                None,
-                None,
-            )
-            .ok()?;
-            if children == 0 && values == 0 {
-                RegDeleteKeyTransactedW(self.root, &self.name, self.view.0, None, tx.0, None)
-                    .ok()?;
-            }
-        }
-        Ok(())
+        // Compare and remove in the same transaction.
+        self.set(tx, &key, PCWSTR::null(), None, false)?;
+        self.delete_if_empty(&key, Some(tx))
     }
+}
+
+fn opened(error: WIN32_ERROR, raw: HKEY, is_direct: bool) -> io::Result<Option<Key>> {
+    if matches!(error, ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND) {
+        return Ok(None);
+    }
+    error.ok()?;
+    Ok(Some(Key { raw, is_direct }))
 }
 
 #[cfg(test)]
 impl Entry {
     pub(super) fn test_read(&self, name: PCWSTR) -> Option<Vec<u16>> {
-        let key = self.open(None).unwrap()?;
+        let key = self.open_direct(KEY_QUERY_VALUE).unwrap()?;
         match key.read(name).unwrap() {
             Value::String(raw) => Some(raw),
             Value::Missing => None,
@@ -326,12 +499,8 @@ impl Entry {
     pub(super) fn test_write(&self, name: PCWSTR, raw: Option<&[u16]>) {
         assert_eq!(self.root, HKEY_CURRENT_USER);
         let tx = Transaction::new().unwrap();
-        let key = self.open(Some(&tx)).unwrap().unwrap();
-        if let Some(raw) = raw {
-            key.write(name, raw).unwrap();
-        } else {
-            unsafe { RegDeleteValueW(key.0, name).ok().unwrap() };
-        }
+        let key = self.open(&tx).unwrap().unwrap();
+        self.set(&tx, &key, name, raw, false).unwrap();
         drop(key);
         tx.commit().unwrap();
     }

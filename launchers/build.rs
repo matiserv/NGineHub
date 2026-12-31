@@ -25,6 +25,7 @@ const BRANDS: &[(&str, &str)] = &[
     ("coolermaster", "CoolNGine"),
     ("msi", "MystNGine"),
     ("aim", "AimNGine"),
+    ("pads", "PadNGine"),
 ];
 
 fn main() {

@@ -42,6 +42,22 @@ pub(super) struct HidPort(pub HidDevice, pub bool);
 /// Keychron's vendor channel is separate from the generic VIA allow-list.
 /// Only one selected switch may be modified. No reset or calibration.
 fn keychron(request: &Report) -> bool {
+    if request[0] == 0xa7 {
+        // Same grupy A7 używa też przywracania ustawień fabrycznych (11).
+        const SLOWEST: u8 = 6;
+        return match request[1] {
+            0x01 | 0x0d => request[2..].iter().all(|&b| b == 0),
+            0x0e => {
+                request[2..4].iter().all(|&level| level <= SLOWEST)
+                    && request[4..].iter().all(|&b| b == 0)
+            }
+            _ => false,
+        };
+    }
+    // Z czym sparowano odbiornik.
+    if request[0] == 0xb2 {
+        return request[1..].iter().all(|&b| b == 0);
+    }
     if request[0] != 0xa9 {
         return false;
     }
@@ -165,6 +181,28 @@ mod tests {
         for op in [0x1d, 0x1e, 0x40, 0x51] {
             assert!(!keychron(&request(&[0xa9, op])));
         }
+    }
+
+    #[test]
+    fn only_polling_and_pairing_are_open_in_the_shared_keychron_groups() {
+        for packet in [
+            &[0xa7, 0x01][..],
+            &[0xa7, 0x0d],
+            &[0xa7, 0x0e, 6, 3],
+            &[0xb2],
+        ] {
+            assert!(keychron(&request(packet)));
+            assert!(!is_allowed(&request(packet)));
+        }
+        assert!(!keychron(&request(&[0xa7, 0x0e, 7, 0])));
+        assert!(!keychron(&request(&[0xa7, 0x0e, 0, 7])));
+        assert!(!keychron(&request(&[0xa7, 0x0e, 0, 0, 1])));
+        // 11 przywraca ustawienia fabryczne, a 06, 0C i 10 zmieniają inne rzeczy.
+        for op in [0x00, 0x04, 0x06, 0x0a, 0x0c, 0x10, 0x11, 0x13, 0x22, 0x31] {
+            assert!(!keychron(&request(&[0xa7, op])), "{op:02x}");
+        }
+        // BA uruchamia aktualizację firmware'u.
+        assert!(!keychron(&request(&[0xba])));
     }
 
     #[test]

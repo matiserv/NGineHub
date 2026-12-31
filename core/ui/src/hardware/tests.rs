@@ -256,6 +256,38 @@ fn generic_controller_waits_for_real_geometry_and_exposes_supported_effects() {
 }
 
 #[test]
+fn effects_join_settings_that_have_no_lights() {
+    struct Plain;
+    impl Connection for Plain {
+        fn lacks_lighting(&self) -> bool {
+            true
+        }
+        fn read(&self) -> Result<Settings, Error> {
+            Err(Error::Asleep)
+        }
+        fn write(&self, _: &Settings, _: &Settings) -> Result<Settings, Error> {
+            Err(Error::Asleep)
+        }
+    }
+    let own: Arc<dyn Connection> = Arc::new(Plain);
+    let devices = [BOARDS.identify(found("M2", 6, "usb", 2)).unwrap()];
+    let mouse = report(DeviceKind::Mouse, "M2", Some("usb"));
+    let reports = [&mouse];
+    let mut sources = sources(&reports, &devices);
+    sources.own = vec![Device {
+        kind: DeviceKind::Mouse,
+        name: "M2".into(),
+        instance: devices[0].instance.clone().unwrap(),
+        connection: Some(own.clone()),
+        lights: None,
+        note: String::new(),
+    }];
+    let list = assemble(sources, silent);
+    assert_eq!(list.len(), 1);
+    assert!(!Arc::ptr_eq(&own, list[0].connection.as_ref().unwrap()));
+}
+
+#[test]
 fn attaching_and_losing_lighting_keeps_dpi_connection_and_profile_key() {
     let connection: Arc<dyn Connection> = Arc::new(Silent);
     let mut device = Device {

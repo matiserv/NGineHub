@@ -1,5 +1,6 @@
 {
   "via.summary": "Einstellungen für QMK, VIA, Vial und ausgewählte magnetische Tastaturen. Die verfügbaren Funktionen hängen von Modell, Firmware und Layoutdefinition ab.",
+  "via.receiver.unpaired": "Schließe die Tastatur einmal per USB-Kabel an, dann merkt sich der Hub, welches Modell diesen Empfänger nutzt.",
   "via.socd.first": "Erste Taste",
   "via.socd.second": "Zweite Taste",
   "via.socd.last": "Zuletzt gedrückt",

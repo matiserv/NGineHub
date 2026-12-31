@@ -34,6 +34,7 @@ members = [
     "integrations/rgb",
     "integrations/msi",
     "integrations/aim",
+    "integrations/pads",
     "integrations/dark",
     "integrations/genesis",
     "integrations/hyper",

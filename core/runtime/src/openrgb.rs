@@ -5,7 +5,7 @@
 
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use crate::config::Rgb;
@@ -104,8 +104,16 @@ pub enum Running {
     Nobody,
     /// Program użytkownika z włączonym serwerem SDK i numer jego procesu.
     Server(u32),
-    /// Działa bez serwera albo jego port zajął ktoś inny.
+    /// Działa bez serwera SDK.
     Unreachable,
+    /// Port serwera zajął inny program albo systemu nie da się zapytać.
+    Occupied,
+}
+
+impl Running {
+    fn is_openrgb(self) -> bool {
+        matches!(self, Self::Server(_) | Self::Unreachable)
+    }
 }
 
 /// Tylko odczyt listy procesów i portów. Wywoływać poza wątkiem okna.
@@ -113,7 +121,7 @@ pub fn running() -> Running {
     #[cfg(any(windows, target_os = "linux"))]
     {
         // Gdy systemu nie da się zapytać, nie wolno ryzykować drugiego serwera.
-        foreign::find().unwrap_or(Running::Unreachable)
+        foreign::find().unwrap_or(Running::Occupied)
     }
     #[cfg(not(any(windows, target_os = "linux")))]
     Running::Nobody
@@ -127,6 +135,14 @@ struct External {
     sample: Option<(std::time::Instant, bool)>,
     checking: bool,
     refused: bool,
+    /// Ostatnie sprawdzenie naprawdę znalazło OpenRGB.
+    is_openrgb: bool,
+}
+
+static EXTERNAL: LazyLock<Mutex<External>> = LazyLock::new(Mutex::default);
+
+fn external() -> MutexGuard<'static, External> {
+    EXTERNAL.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 impl External {
@@ -156,10 +172,14 @@ impl External {
     }
 }
 
+/// Czy światła wstrzymuje OpenRGB użytkownika. Zajęty port i brak świeżego
+/// wyniku też je wstrzymują, ale wtedy nie wiadomo, kto nimi steruje.
+pub fn external_seen() -> bool {
+    external().is_openrgb
+}
+
 pub fn external_active() -> bool {
-    use std::sync::LazyLock;
-    static LAST: LazyLock<Mutex<External>> = LazyLock::new(Mutex::default);
-    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    let mut last = external();
     if !last.begin() {
         let paused = last.cached();
         last.refused |= paused;
@@ -171,12 +191,12 @@ pub fn external_active() -> bool {
             .is_some_and(|(at, _)| at.elapsed() >= Duration::from_secs(2));
     drop(last);
     let refresh = || {
-        let active =
-            std::panic::catch_unwind(running).unwrap_or(Running::Unreachable) != Running::Nobody;
-        let resume = LAST
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .publish(active);
+        let found = std::panic::catch_unwind(running).unwrap_or(Running::Occupied);
+        let active = found != Running::Nobody;
+        let mut last = external();
+        last.is_openrgb = found.is_openrgb();
+        let resume = last.publish(active);
+        drop(last);
         if resume {
             crate::lights::watch::owner_released();
         }
@@ -198,11 +218,11 @@ pub fn external_active() -> bool {
         })
         .is_err()
     {
-        let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+        let mut last = external();
         last.checking = false;
         last.sample = None;
     }
-    LAST.lock().unwrap_or_else(|e| e.into_inner()).cached()
+    external().cached()
 }
 
 #[test]

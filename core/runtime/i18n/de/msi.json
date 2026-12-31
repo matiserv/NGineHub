@@ -1,6 +1,8 @@
 {
   "msi.761": "Lege in den RGB-Kanälen die LED-Anzahl für JARGB und JAF fest. Null lässt einen Anschluss unverändert. Beim Beenden versucht der Treiber, den vorherigen Effekt wiederherzustellen.",
+  "msi.rival": "{} läuft ebenfalls. Falls die Farben flackern, schalte dort die Steuerung dieses Geräts aus.",
   "msi.summary": "MSI-Mainboards, Grafikkarten und Zubehör mit Mystic Light.",
+  "msi.effect.dance": "Tanz",
   "msi.effect.meteor": "Meteor",
   "msi.effect.double_meteor": "Doppelter Meteor",
   "msi.effect.stack": "Stapeln",

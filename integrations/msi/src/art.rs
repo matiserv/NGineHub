@@ -208,5 +208,10 @@ pub const ALL: &[Artwork] = &[
         "GeForce RTX 2080 Sea Hawk EK X",
         "GeForce RTX 2080 Ti Sea Hawk EK X",
     ]),
+    ngine_ui::artwork::desk::SLOPE_DOCK.for_models(&["MOUSE DOCK PRO"]),
     ngine_ui::artwork::keys::KEY_FULL_CHIN.for_models(&["Vigor GK30"]),
+    ngine_ui::artwork::keys::KEY_FULL_MEDIA_PLATE.for_models(&["STRIKE PRO WIRELESS"]),
+    ngine_ui::artwork::mice::BALANCED_VEE.for_models(&["CLUTCH GM31 LIGHTWEIGHT WIRELESS"]),
+    ngine_ui::artwork::mice::DIAGONAL_STRIP.for_models(&["VERSA PRO WIRELESS"]),
+    ngine_ui::artwork::mice::NOTCH_VEE.for_models(&["VERSA 300 ELITE WIRELESS"]),
 ];

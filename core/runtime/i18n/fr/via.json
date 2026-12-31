@@ -1,5 +1,6 @@
 {
   "via.summary": "Réglages pour QMK, VIA, Vial et certains claviers magnétiques. Les fonctions disponibles dépendent du modèle, du micrologiciel et de la définition de la disposition.",
+  "via.receiver.unpaired": "Branchez une fois le clavier avec un câble USB et le hub retiendra quel modèle utilise ce récepteur.",
   "via.socd.first": "Première touche",
   "via.socd.second": "Deuxième touche",
   "via.socd.last": "Dernière touche enfoncée",

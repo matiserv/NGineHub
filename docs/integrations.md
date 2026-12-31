@@ -18,6 +18,8 @@ See the [shared UI contract](ui-architecture.md). A supplier provides a controll
 | Related controls | `device_panel::Editor`, `TaskGroup` | A core panel grouped with related settings |
 | Display capabilities | `screen::register_for` or `screen::workers` | The Screens editor, previews and ScreenNGine frames |
 | Live data | `telemetry::Metric`, `telemetry::Snapshot` | Shared demand-driven sampling for dashboard and displays |
+| Game controller | `Connection::gamepad`, `gamepad::Gamepad` | Button and stick test, vibration test, guided stick calibration with undo |
+| Controller settings | `Setting::Stick`, `Travel`, `Motor`, `PadButton`, `PadExtra` | A card for each stick and trigger, vibration sliders and a grid of button assignments |
 | PC audio processing | `Integration::sound` | Tabs on the common Audio page |
 | Brand-wide options | `device_panel::Editor` in the hub, `Integration::settings` in a standalone app | An Integration tab on the device page, or Settings in standalone mode |
 
@@ -33,6 +35,16 @@ Use the lowercase integration name for the Windows executable. For example, `lau
 - Use `Editor::joins` for controls that complement an existing topic. Use `Editor::group` for the task family. The shared panel chooses the navigation layout. The controller provides `panel::Content`. Only core can construct a raw `PanelView`.
 - **Tools → Screens** owns layouts, media, monitor settings and effects. Register the exact display ID and parent instance. For a multi-display device, each surface has its own ID. Send the resulting frame through the driver at the supported cadence. The optional legacy source supplies data only.
 - **Dashboard** widgets and **Screens** share the same measurement descriptors. Expose data through core so the card and the pixel renderer can choose their own presentation. A missing measurement stays unavailable. Do not query hardware from a view.
+
+## Cable and receiver
+
+A cable and its receiver have separate USB IDs but are one device. Name the receiver after the model with ` (2.4 GHz)` at the end. The hub then hides an idle receiver and keeps the place on the desk.
+
+If the receiver cannot name its device, pass both ends to `ngine_core::pairs::settle`. It remembers the pair, returns the model behind each receiver and moves the saved look. Report what the receiver says while the device is on the cable with `pairs::answered` or `pairs::silent`, so a wrong guess gets corrected. If the receiver names its device, use `pairs::confirmed`. If only a conversation shows whether a device has LEDs, pass the scan through `ngine_core::lit::settle`, so the device stays in Shared RGB after a restart and on its receiver. See [QmkNGine](../integrations/via/src/lib.rs) for an example.
+
+## Own settings next to OpenRGB effects
+
+A device can have settings from its own protocol and lights controlled by OpenRGB. Return `true` from `Connection::lacks_lighting` to show both on one card. The hub then sends each change only to the protocol it belongs to, and the effects stay available while the device sleeps. See the [Cooler Master mice](../integrations/coolermaster/src/mouse.rs).
 
 ## Batteries
 

@@ -100,13 +100,14 @@ Keep the extracted directory in place. The symlink keeps the verified OpenRGB fi
 
 ## Devices and lighting
 
-The [integration registry](../hub/src/registry.rs) includes thirteen panels in the Linux build.
+The [integration registry](../hub/src/registry.rs) includes fourteen panels in the Linux build.
 
 | Panel IDs | Hardware families |
 | --- | --- |
 | `aim`, `coolermaster`, `dark`, `endorfy` | Lamzu, Pulsar, Endgame Gear, Glorious, VXE, Zaopin, Cooler Master, Dark Project, Endorfy, SPC Gear |
 | `genesis`, `nubi`, `razer`, `via` | Genesis, Nubi, Razer, QMK, VIA, Vial |
 | `asus`, `gainward`, `gigabyte`, `msi` | ASUS, ROG, TUF Gaming, Gainward, GIGABYTE, AORUS, MSI |
+| `pads` | PlayStation, Nintendo Switch, Steam and other [game controllers](review-pads.md). Xbox controllers are listed without settings. |
 | `rgbngine` | Additional lighting controllers discovered by OpenRGB when enabled in **Integrations** |
 
 The hub reads USB, PCI and motherboard information from sysfs. It monitors changes to `/dev/hidraw*` and uses hidapi for device protocols. A device can appear in the list even when the current user lacks permission to open its HID interface. Run the app as your normal desktop user. The USB identifier includes the physical port so two devices reporting the same serial number remain distinct. Moving a device to a different port can change its settings association.

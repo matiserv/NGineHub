@@ -94,7 +94,11 @@ fn owns(dir: &Path, inodes: &[u64]) -> bool {
 
 pub(super) fn find() -> io::Result<Running> {
     let inodes = sockets(Socket::Listening(DEFAULT_PORT))?;
-    let mut found = !inodes.is_empty();
+    let mut found = if inodes.is_empty() {
+        Running::Nobody
+    } else {
+        Running::Occupied
+    };
     for entry in fs::read_dir("/proc")?.flatten() {
         let Some(pid) = entry.file_name().to_str().and_then(|s| s.parse().ok()) else {
             continue;
@@ -106,14 +110,10 @@ pub(super) fn find() -> io::Result<Running> {
             if owns(&dir, &inodes) {
                 return Ok(Running::Server(pid));
             }
-            found = true;
+            found = Running::Unreachable;
         }
     }
-    Ok(if found {
-        Running::Unreachable
-    } else {
-        Running::Nobody
-    })
+    Ok(found)
 }
 
 pub(super) fn verify_peer(socket: &TcpStream, pid: u32) -> io::Result<()> {

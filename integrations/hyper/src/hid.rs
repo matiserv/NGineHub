@@ -538,13 +538,21 @@ impl Talk {
     fn send(&self, device: &HidDevice, packet: &Packet) -> HidResult<()> {
         send(device, packet)?;
         if let Packet::Ask(asked) = packet {
-            thread::sleep(Duration::from_millis(50));
-            let mut reply = [0u8; 65];
-            reply[0] = asked[0];
-            // Brak odpowiedzi to jeszcze nie awaria.
-            if let Ok(len) = device.get_feature_report(&mut reply) {
+            let (pause, tries) = self.model.protocol.listen();
+            for _ in 0..tries {
+                thread::sleep(pause);
+                let mut reply = [0u8; 65];
+                reply[0] = asked[0];
+                // Brak odpowiedzi to jeszcze nie awaria.
+                let Ok(len) = device.get_feature_report(&mut reply) else {
+                    break;
+                };
                 let reply = &reply[..len.min(reply.len())];
-                self.report(protocol::answer(self.model, asked, reply));
+                let changes = protocol::answer(self.model, asked, reply);
+                if !changes.is_empty() {
+                    self.report(changes);
+                    break;
+                }
             }
         }
         Ok(())

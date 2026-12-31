@@ -244,6 +244,31 @@ fn orphaned_entries_can_recover_but_an_unrecognized_folder_is_never_cleaned() {
     }
 }
 
+/// Windows can shut down registry transactions until the next restart.
+#[test]
+fn the_same_rules_hold_without_registry_transactions() {
+    registry::NO_TRANSACTIONS.set(true);
+    both_views_toggle_together_and_locked_files_can_be_retried();
+    a_new_owner_is_never_removed_and_a_conflict_rolls_back_both_views();
+    ghub_defaults_round_trip_in_each_view_including_original_case_and_unrelated_values();
+    changed_default_wins_over_the_backup_and_other_view_still_restores();
+    missing_or_corrupt_backup_and_locked_files_do_not_partly_restore_ghub();
+    orphaned_entries_can_recover_but_an_unrecognized_folder_is_never_cleaned();
+    backup_collision_or_wrong_sdk_path_rolls_back_a_staged_ghub_switch();
+
+    // A value written by someone else in the meantime survives the undo.
+    let (_temp, p) = fixture();
+    let newer = value(&p.dir.with_file_name("updated-provider"));
+    let tx = Transaction::new().unwrap();
+    let file = p.dir.join(FILES[0].0);
+    p.registry[0].create(&tx, &file).unwrap();
+    p.registry[1].create(&tx, &file).unwrap();
+    p.registry[0].test_write(DEFAULT, Some(&newer));
+    drop(tx);
+    assert_eq!(p.registry[0].test_read(DEFAULT), Some(newer));
+    assert_eq!(p.registry[1].test_read(DEFAULT), None);
+}
+
 #[test]
 fn backup_collision_or_wrong_sdk_path_rolls_back_a_staged_ghub_switch() {
     let (_temp, p) = fixture();

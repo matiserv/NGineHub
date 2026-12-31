@@ -2,6 +2,8 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 #[path = "support/device_demo.rs"]
 mod device_demo;
+#[path = "support/pad_demo.rs"]
+mod pad_demo;
 #[cfg(debug_assertions)]
 #[path = "support/panel_demo.rs"]
 mod panel_demo;
@@ -258,8 +260,13 @@ fn landing(nav: Navigation, cx: &mut App) -> PanelView {
         if flag("--gainward") {
             provider = gainward::INTEGRATION.id;
         }
+        if flag("--gamepad") {
+            provider = padngine::INTEGRATION.id;
+        }
         let kind = if flag("--mouse") {
             DeviceKind::Mouse
+        } else if flag("--gamepad") {
+            DeviceKind::Gamepad
         } else if flag("--gainward") {
             DeviceKind::Gpu
         } else {
@@ -518,6 +525,15 @@ fn main() -> std::process::ExitCode {
             let i = index(gainward::INTEGRATION.id);
             entries[i].detect = entries[nubi].detect;
             entries[i].mount = |tab, _, cx| device_demo::mount(&gainward::INTEGRATION, tab, cx);
+            entries[nubi].detect = |_| Vec::new();
+        }
+        if std::env::args().any(|arg| arg == "--gamepad") {
+            let i = index(padngine::INTEGRATION.id);
+            entries[i].detect = |_| pad_demo::detected();
+            entries[i].mount = |tab, _, cx| {
+                let pads = pad_demo::connected;
+                ngine_ui::device_panel::mount(&padngine::INTEGRATION, pads, tab, cx)
+            };
             entries[nubi].detect = |_| Vec::new();
         }
         #[cfg(windows)]

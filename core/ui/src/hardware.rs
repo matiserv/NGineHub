@@ -4,6 +4,7 @@
 #[cfg(windows)]
 mod driver;
 mod effects;
+mod joined;
 pub(crate) mod migration;
 mod notice;
 mod ownership;
@@ -587,8 +588,12 @@ fn assemble(
     let mut list = Vec::new();
     let lit = |device: &mut Device, target: &Identified| {
         device.lights = target.paintable.then(|| target.shape.clone().into());
-        if device.connection.is_none() && target.has_effects {
-            device.connection = connect(target);
+        let own = device.connection.as_ref();
+        if target.has_effects && own.is_none_or(|own| own.lacks_lighting()) {
+            device.connection = match (device.connection.take(), connect(target)) {
+                (Some(own), Some(effects)) => Some(joined::connection(own, effects)),
+                (own, effects) => own.or(effects),
+            };
         }
     };
     for report in sources.reports {

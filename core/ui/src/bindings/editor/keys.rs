@@ -10,6 +10,7 @@ pub(super) fn wheel(key: u16) -> bool {
 
 pub(super) use ngine_core::bindings::mouse_key;
 
+/// Rysunek klawiatury nie ma przycisków myszy, więc nie musi ich odróżniać.
 struct Diagram {
     selected: u16,
     assigned: [bool; WHEEL_DOWN as usize + 1],
@@ -19,7 +20,7 @@ impl Diagram {
     fn new(selected: u16, shifted: bool, bindings: &[Binding]) -> Self {
         let mut assigned = [false; WHEEL_DOWN as usize + 1];
         for binding in bindings {
-            if binding.shifted == shifted && valid_source(binding.source) {
+            if binding.shifted == shifted && device_source(true, binding.source) {
                 assigned[binding.source as usize] = true;
             }
         }
@@ -27,10 +28,10 @@ impl Diagram {
     }
 
     fn state(&self, key: u16) -> Cap {
-        let selected = valid_source(key) && self.selected == key;
+        let selected = device_source(true, key) && self.selected == key;
         let marked = self.assigned.get(key as usize).copied().unwrap_or(false);
         Cap {
-            enabled: valid_source(key),
+            enabled: device_source(true, key),
             selected,
             marked,
             light: if marked { GOOD_RGB } else { stage::UNLIT },
@@ -148,7 +149,7 @@ impl Diagram {
 
 fn category_keys(selected: u16) -> impl Iterator<Item = u16> {
     (1..=WHEEL_DOWN).filter(move |&key| {
-        (valid_source(key) || key == 1 || key == 0x7b) && group(key) == group(selected)
+        (device_source(true, key) || key == 0x7b) && group(key) == group(selected)
     })
 }
 
@@ -348,7 +349,7 @@ mod tests {
             for key in layout.iter().map(|placed| placed.key) {
                 assert!(hids.insert(key.hid), "{}", key.name);
                 let state = map.state(key.vk);
-                assert_eq!(state.enabled, valid_source(key.vk));
+                assert_eq!(state.enabled, device_source(true, key.vk));
                 assert_eq!(state.selected, key.vk == 0x57);
             }
             assert!(hids.contains(&240)); // Fn
@@ -384,9 +385,9 @@ mod tests {
         assert_eq!(spots[0].target, 5);
         assert!(!remaining.contains(&5));
         assert_eq!(remaining.len() + 1, all.len());
-        assert!(remaining.contains(&1) && !map.state(1).enabled);
+        assert!(remaining.contains(&1) && map.state(1).enabled);
         assert!(category_keys(0x41).all(|key| (0x41..=0x5a).contains(&key)));
-        for key in (1..=WHEEL_DOWN).filter(|key| valid_source(*key)) {
+        for key in (1..=WHEEL_DOWN).filter(|key| device_source(true, *key)) {
             assert!(category_keys(key).any(|code| code == key));
         }
     }

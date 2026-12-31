@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+aim = { path = "../aim" }
 dark = { path = "../dark" }
 genesis = { path = "../genesis" }
 ngine-core.workspace = true

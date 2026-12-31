@@ -8,7 +8,7 @@
   "binding_editor.marked": "●  Auf dieser Ebene belegt",
   "binding_editor.no_layer": "Weise zuerst „Zweite Ebene“ einer Taste auf der Standardebene zu.",
   "binding_editor.hold": "Halte {} gedrückt und drücke eine zweite Taste.",
-  "binding_editor.safe_mouse": "Der Linksklick ist geschützt. Halte während eines Makros F12 gedrückt, um Belegungen zu pausieren.",
+  "binding_editor.safe_mouse": "Eine Taste muss immer der Linksklick bleiben. Halte während eines Makros F12 gedrückt, um Belegungen zu pausieren.",
   "binding_editor.safe_key": "F12 ist zum Pausieren aller Belegungen reserviert.",
   "binding_editor.action": "{} · Aktion",
   "binding_editor.full": "Setze eine andere Taste zurück, um eine Belegung hinzuzufügen.",

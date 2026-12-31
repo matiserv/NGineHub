@@ -19,10 +19,11 @@ pub enum DeviceKind {
     Fan,
     Case,
     Monitor,
+    Gamepad,
 }
 
 impl DeviceKind {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::Keyboard,
         Self::Mouse,
         Self::Mousepad,
@@ -37,6 +38,7 @@ impl DeviceKind {
         Self::Fan,
         Self::Case,
         Self::Monitor,
+        Self::Gamepad,
     ];
 
     pub fn from_id(id: &str) -> Option<Self> {
@@ -72,6 +74,7 @@ impl DeviceKind {
             Self::Case => ("case", Element::Case, Icon::Grid),
             Self::Monitor => ("monitor", Element::Monitor, Icon::Screen),
             Self::Speakers => ("speakers", Element::Speakers, Icon::Dial),
+            Self::Gamepad => ("gamepad", Element::Gamepad, Icon::Gamepad),
         }
     }
 }

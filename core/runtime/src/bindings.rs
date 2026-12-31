@@ -135,14 +135,18 @@ pub fn mouse_key(key: u16) -> bool {
     matches!(key, 1 | 2 | 4..=6 | WHEEL_UP | WHEEL_DOWN)
 }
 
+const LEFT_CLICK: u16 = 1;
+
+/// Bez lewego przycisku. Wolno go przypisać tylko w profilu myszy, bo tam
+/// `Profile::validate` pilnuje, żeby coś nadal nim klikało.
 pub fn valid_source(key: u16) -> bool {
-    key != 1 && valid_output(key)
+    key != LEFT_CLICK && valid_output(key)
 }
 
 /// Panel boczny myszy może mieć własny interfejs klawiatury HID.
 /// Te klawisze obsługujemy wyłącznie po dopasowaniu urządzenia USB.
 pub fn device_source(mouse: bool, key: u16) -> bool {
-    valid_source(key) && (mouse || !mouse_key(key))
+    valid_output(key) && (mouse || !mouse_key(key))
 }
 
 pub fn valid_output(key: u16) -> bool {
@@ -253,6 +257,8 @@ pub enum Invalid {
     Assignment,
     Layer,
     Block,
+    /// Żaden przycisk nie byłby już lewym przyciskiem myszy.
+    LeftClick,
     Sequence,
     Limit,
 }
@@ -350,7 +356,21 @@ impl Profile {
         if !layer && self.bindings.iter().any(|b| b.shifted) {
             return Err(Invalid::Layer);
         }
+        // Poza trybem zastępowania przycisk zachowuje też swoją funkcję.
+        if replace && !self.can_click() {
+            return Err(Invalid::LeftClick);
+        }
         Ok(())
+    }
+
+    /// Liczy się warstwa podstawowa. Drugą kończy puszczenie przycisku.
+    fn can_click(&self) -> bool {
+        let base = || self.bindings.iter().filter(|b| !b.shifted);
+        let click = Action::Key(Chord {
+            key: LEFT_CLICK,
+            ..Default::default()
+        });
+        base().all(|b| b.source != LEFT_CLICK) || base().any(|b| b.action == click)
     }
 }
 

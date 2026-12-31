@@ -88,30 +88,30 @@ pub fn devices() -> Vec<Device> {
     }]
 }
 
-fn busy() -> bool {
-    if openrgb::external_active() {
-        return true;
-    }
+/// Działający program, który też steruje światłami MSI. Błąd oznacza, że nie
+/// udało się tego sprawdzić.
+pub fn rival() -> Result<Option<&'static str>, Error> {
     #[cfg(windows)]
     {
-        let Ok(list) = ngine_core::process::list() else {
-            return true;
-        };
-        list.iter().any(|(_, name)| {
-            matches!(
-                name.to_ascii_lowercase().as_str(),
+        let list = ngine_core::process::list().map_err(|_| Error::Unavailable)?;
+        Ok(list
+            .iter()
+            .find_map(|(_, name)| match name.to_ascii_lowercase().as_str() {
                 "ledkeeper2.exe"
-                    | "ledkeeper.exe"
-                    | "mystic_light_service.exe"
-                    | "lightkeeperservice.exe"
-                    | "signalrgb.exe"
-                    | "signalrgbcore.exe"
-                    | "linkmystic.exe"
-            )
-        })
+                | "ledkeeper.exe"
+                | "mystic_light_service.exe"
+                | "lightkeeperservice.exe"
+                | "linkmystic.exe" => Some("Mystic Light"),
+                "signalrgb.exe" | "signalrgbcore.exe" => Some("SignalRGB"),
+                _ => None,
+            }))
     }
     #[cfg(not(windows))]
-    false
+    Ok(None)
+}
+
+fn busy() -> bool {
+    openrgb::external_active() || rival() != Ok(None)
 }
 
 pub fn open(id: &str) -> Option<DirectLights> {

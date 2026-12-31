@@ -164,7 +164,7 @@ fn assign(profile: &mut Profile, source: u16, shifted: bool, action: Option<Acti
         (Some(i), None) => {
             bindings.remove(i);
         }
-        (None, Some(action)) if valid_source(source) && bindings.len() < MAX_BINDINGS => {
+        (None, Some(action)) if device_source(true, source) && bindings.len() < MAX_BINDINGS => {
             bindings.push(Binding {
                 source,
                 shifted,
@@ -289,7 +289,7 @@ impl Editor {
         let picker = keys::picker(
             "bind-source",
             self.source,
-            move |key| valid_source(key) && keys::mouse_key(key) == (mouse && !side_panel),
+            move |key| device_source(mouse, key) && keys::mouse_key(key) == (mouse && !side_panel),
             self,
             cx,
             |view, key, _| view.pick_source(key),
@@ -640,6 +640,7 @@ impl Render for Editor {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ngine_core::bindings::Invalid;
 
     #[test]
     fn a_long_note_may_shrink_to_the_card_and_is_not_cut() {
@@ -689,11 +690,14 @@ mod tests {
     }
 
     #[test]
-    fn reserved_buttons_cannot_be_blocked() {
-        let mut profile = Profile::default();
-        for key in [1, 0x7b] {
-            assign(&mut profile, key, false, Some(Action::Disabled));
-        }
+    fn the_pause_key_and_the_only_left_click_cannot_be_blocked() {
+        let mut profile = Profile {
+            name: "test".into(),
+            ..Default::default()
+        };
+        assign(&mut profile, 0x7b, false, Some(Action::Disabled));
         assert!(profile.bindings.is_empty());
+        assign(&mut profile, 1, false, Some(Action::Disabled));
+        assert_eq!(profile.validate(true, true), Err(Invalid::LeftClick));
     }
 }

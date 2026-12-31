@@ -4,7 +4,10 @@
 //! stroną i funkcją HID. Właściwą wybieramy więc po numerze raportu, który
 //! kolekcja sama deklaruje. Do urządzenia nic przy tym nie trafia.
 
-use std::{thread::sleep, time::Duration};
+use std::{
+    thread::sleep,
+    time::{Duration, Instant},
+};
 
 use crate::{
     adapters::UsbInstance,
@@ -27,6 +30,35 @@ pub trait Port {
     fn send_output(&mut self, report: &[u8]) -> Result<(), Error>;
     /// `None` oznacza, że w podanym czasie nic nie przyszło.
     fn input(&mut self, id: u8, wait: Duration) -> Result<Option<Vec<u8>>, Error>;
+    /// Raport wejściowy pobrany na żądanie, razem z numerem. Potrzebują go
+    /// urządzenia, które odpowiedzi same nie wysyłają.
+    fn fetch_input(&mut self, _id: u8, _length: usize) -> Result<Vec<u8>, Error> {
+        Err(Error::Unavailable)
+    }
+    /// Najnowszy ze stanów wysyłanych bez pytania, spośród podanych raportów.
+    /// Starsze przepadają, a dziennik ich nie widzi. Pusta lista to dowolny.
+    fn stream(&mut self, _ids: &[u8], _wait: Duration) -> Result<Option<Vec<u8>>, Error> {
+        Err(Error::Unavailable)
+    }
+    /// Pierwszy raport o tym numerze, który pasuje. Reszta przepada i nie trafia
+    /// do dziennika, bo kontroler wysyła swój stan nawet tysiąc razy na sekundę.
+    fn matching(
+        &mut self,
+        id: u8,
+        wait: Duration,
+        accept: &dyn Fn(&[u8]) -> bool,
+    ) -> Result<Option<Vec<u8>>, Error> {
+        let deadline = Instant::now() + wait;
+        while let Some(report) = self.input(id, wait)? {
+            if accept(&report) {
+                return Ok(Some(report));
+            }
+            if Instant::now() >= deadline {
+                break;
+            }
+        }
+        Ok(None)
+    }
     fn pause(&mut self, time: Duration);
 }
 
@@ -37,6 +69,7 @@ pub struct Place {
     /// `None`, gdy źródło nie podaje numeru interfejsu.
     pub interface: Option<i32>,
     /// Strona HID i funkcja. `None` w miejscu funkcji, gdy źródło jej nie podaje.
+    /// Pusta lista to cały interfejs bez zwykłej myszy i klawiatury.
     pub usages: &'static [(u16, Option<u16>)],
 }
 
@@ -44,9 +77,18 @@ impl Place {
     fn contains(&self, info: &DeviceInfo) -> bool {
         self.interface
             .is_none_or(|number| number == info.interface_number())
-            && self.usages.iter().any(|&(page, usage)| {
-                page == info.usage_page() && usage.is_none_or(|usage| usage == info.usage())
-            })
+            && self.has_usage(info.usage_page(), info.usage())
+    }
+
+    fn has_usage(&self, page: u16, usage: u16) -> bool {
+        if self.usages.is_empty() {
+            const MOUSE: (u16, u16) = (1, 2);
+            const KEYBOARD: (u16, u16) = (1, 6);
+            return self.interface.is_some() && ![MOUSE, KEYBOARD].contains(&(page, usage));
+        }
+        self.usages
+            .iter()
+            .any(|&(known, number)| known == page && number.is_none_or(|number| number == usage))
     }
 
     /// Otwiera kolekcje dokładnie tego egzemplarza USB.
@@ -81,17 +123,45 @@ enum Kind {
 struct Collection {
     device: HidDevice,
     reports: Vec<(Kind, u8)>,
+    #[cfg(windows)]
+    path: String,
+    #[cfg(windows)]
+    instance: String,
+    /// Drugi uchwyt, otwierany dopiero przy pierwszym `fetch_input`.
+    #[cfg(windows)]
+    requests: Option<hid::Requests>,
 }
 
 impl Collection {
     fn open(info: &DeviceInfo, instance: &str) -> Option<Self> {
-        let device = hid::open_instance_path(info.path().to_str().ok()?, instance).ok()?;
+        let path = info.path().to_str().ok()?;
+        let device = hid::open_instance_path(path, instance).ok()?;
         let mut descriptor = [0; hid::MAX_REPORT_DESCRIPTOR_SIZE];
         let length = device.get_report_descriptor(&mut descriptor).ok()?;
         Some(Self {
             device,
             reports: declared_reports(&descriptor[..length]),
+            #[cfg(windows)]
+            path: path.into(),
+            #[cfg(windows)]
+            instance: instance.into(),
+            #[cfg(windows)]
+            requests: None,
         })
+    }
+
+    #[cfg(windows)]
+    fn fetch_input(&mut self, report: &mut [u8]) -> Option<usize> {
+        if self.requests.is_none() {
+            self.requests = hid::Requests::open_checked(&self.path, Some(&self.instance)).ok();
+        }
+        self.requests.as_ref()?.input(report).ok()?;
+        Some(report.len())
+    }
+
+    #[cfg(target_os = "linux")]
+    fn fetch_input(&mut self, report: &mut [u8]) -> Option<usize> {
+        self.device.get_input_report(report).ok()
     }
 }
 
@@ -150,16 +220,17 @@ pub struct HidPort(Vec<Collection>);
 impl HidPort {
     /// Raport zadeklarowany w dwóch kolekcjach mógłby trafić nie tam, gdzie
     /// trzeba, dlatego wtedy niczego nie wysyłamy.
-    fn collection(&self, kind: Kind, id: u8) -> Result<&HidDevice, Error> {
-        let mut matching = self
-            .0
-            .iter()
-            .filter(|collection| collection.reports.contains(&(kind, id)));
-        let found = matching.next().ok_or(Error::Unavailable)?;
-        match matching.next() {
-            Some(_) => Err(Error::Ambiguous),
-            None => Ok(&found.device),
+    fn position(&self, kind: Kind, id: u8) -> Result<usize, Error> {
+        let declares = |collection: &Collection| collection.reports.contains(&(kind, id));
+        let first = self.0.iter().position(declares).ok_or(Error::Unavailable)?;
+        match self.0[first + 1..].iter().any(declares) {
+            true => Err(Error::Ambiguous),
+            false => Ok(first),
         }
+    }
+
+    fn collection(&self, kind: Kind, id: u8) -> Result<&HidDevice, Error> {
+        Ok(&self.0[self.position(kind, id)?].device)
     }
 }
 
@@ -194,12 +265,81 @@ impl Port for HidPort {
 
     fn input(&mut self, id: u8, wait: Duration) -> Result<Option<Vec<u8>>, Error> {
         let device = self.collection(Kind::Input, id)?;
-        // GearHub Bluetooth adds a report ID and envelope to its 64-byte block.
-        let mut report = [0; 66];
+        // GearHub przez Bluetooth daje 66 bajtów, a EPOS 107.
+        let mut report = [0; 128];
         let received = device
             .read_timeout(&mut report, wait.as_millis() as i32)
             .map_err(|_| Error::Unavailable)?;
         Ok((received > 0).then(|| report[..received].to_vec()))
+    }
+
+    fn fetch_input(&mut self, id: u8, length: usize) -> Result<Vec<u8>, Error> {
+        let index = self.position(Kind::Input, id)?;
+        let mut report = vec![0; length];
+        report[0] = id;
+        let received = self.0[index]
+            .fetch_input(&mut report)
+            .ok_or(Error::Unavailable)?;
+        report.truncate(received);
+        Ok(report)
+    }
+
+    fn stream(&mut self, ids: &[u8], wait: Duration) -> Result<Option<Vec<u8>>, Error> {
+        /// Tyle raportów mieści kolejka systemu. Szybszy kontroler nie może
+        /// zatrzymać odczytu na zawsze.
+        const QUEUED: usize = 128;
+        let sends = |collection: &&Collection| {
+            let mut reports = collection.reports.iter();
+            reports.any(|(kind, id)| *kind == Kind::Input && (ids.is_empty() || ids.contains(id)))
+        };
+        let mut matching = self.0.iter().filter(sends);
+        let device = &matching.next().ok_or(Error::Unavailable)?.device;
+        if matching.next().is_some() {
+            return Err(Error::Ambiguous);
+        }
+        let deadline = Instant::now() + wait;
+        let mut newest = None;
+        for _ in 0..QUEUED {
+            let patience = match newest {
+                None => deadline.saturating_duration_since(Instant::now()),
+                Some(_) => Duration::ZERO,
+            };
+            let mut report = [0; 128];
+            let received = device
+                .read_pad(&mut report, patience.as_millis() as i32)
+                .map_err(|_| Error::Unavailable)?;
+            if received == 0 {
+                if newest.is_some() || Instant::now() >= deadline {
+                    break;
+                }
+            } else if ids.is_empty() || ids.contains(&report[0]) {
+                newest = Some(report[..received].to_vec());
+            }
+        }
+        Ok(newest)
+    }
+
+    fn matching(
+        &mut self,
+        id: u8,
+        wait: Duration,
+        accept: &dyn Fn(&[u8]) -> bool,
+    ) -> Result<Option<Vec<u8>>, Error> {
+        let device = self.collection(Kind::Input, id)?;
+        let deadline = Instant::now() + wait;
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            let mut report = [0; 128];
+            let received = device
+                .read_pad(&mut report, left.as_millis() as i32)
+                .map_err(|_| Error::Unavailable)?;
+            if received > 0 && accept(&report[..received]) {
+                return Ok(Some(report[..received].to_vec()));
+            }
+            if left.is_zero() {
+                return Ok(None);
+            }
+        }
     }
 
     fn pause(&mut self, time: Duration) {
@@ -257,6 +397,19 @@ mod tests {
             Some(3)
         );
         assert_eq!(feature_size(&descriptor[..14], 0xa0), None);
+    }
+
+    #[test]
+    fn an_interface_without_named_usages_leaves_the_plain_mouse_and_keyboard_alone() {
+        let place = |interface, usages| Place { interface, usages };
+        let whole = place(Some(2), &[]);
+        assert!(whole.has_usage(1, 0) && whole.has_usage(0xff00, 1));
+        assert!(!whole.has_usage(1, 2) && !whole.has_usage(1, 6));
+        // Bez numeru interfejsu pusta lista objęłaby całe urządzenie.
+        assert!(!place(None, &[]).has_usage(0xff00, 1));
+        let named = place(None, &[(0xff00, None), (1, Some(0))]);
+        assert!(named.has_usage(0xff00, 7) && named.has_usage(1, 0));
+        assert!(!named.has_usage(1, 2));
     }
 
     #[test]

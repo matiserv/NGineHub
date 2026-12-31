@@ -22,7 +22,7 @@ fn binding(source: u16, action: Action) -> Binding {
 }
 
 #[test]
-fn emergency_stop_and_left_click_are_never_mapped() {
+fn emergency_stop_is_never_mapped_and_left_click_only_on_a_mouse() {
     for k in [0, 1, 3, 7, PAUSE_KEY, 0xffff] {
         assert!(!valid_source(k));
     }
@@ -30,6 +30,34 @@ fn emergency_stop_and_left_click_are_never_mapped() {
     for key in [5, 6, WHEEL_UP, WHEEL_DOWN, 0x70, 0xb3] {
         assert!(valid_source(key));
     }
+    assert!(device_source(true, 1) && !device_source(false, 1));
+    assert!(!device_source(true, PAUSE_KEY));
+}
+
+#[test]
+fn something_always_stays_the_left_click() {
+    let click = Action::Key(Chord {
+        key: 1,
+        ..Default::default()
+    });
+    let right = Action::Key(Chord {
+        key: 2,
+        ..Default::default()
+    });
+    let mut profile = Deck::default().profiles.remove(0);
+    profile.bindings.push(binding(1, right));
+    assert_eq!(profile.validate(true, true), Err(Invalid::LeftClick));
+    // Obok przypisanej akcji przycisk nadal klika.
+    assert!(profile.validate(true, false).is_ok());
+    assert_eq!(profile.validate(false, false), Err(Invalid::Assignment));
+    profile.bindings.push(binding(2, click));
+    assert!(profile.validate(true, true).is_ok());
+    // Druga warstwa działa tylko z przytrzymanym przyciskiem.
+    profile.bindings[1].shifted = true;
+    profile.bindings.push(binding(6, Action::Layer));
+    assert_eq!(profile.validate(true, true), Err(Invalid::LeftClick));
+    profile.bindings[0].shifted = true;
+    assert!(profile.validate(true, true).is_ok());
 }
 
 #[test]

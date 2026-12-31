@@ -8,7 +8,7 @@
   "binding_editor.marked": "●  Assigned on this layer",
   "binding_editor.no_layer": "Assign “Second layer” to a button on the standard layer first.",
   "binding_editor.hold": "Hold {} and press a second button.",
-  "binding_editor.safe_mouse": "Left click is protected. Hold F12 while a macro is running to pause assignments.",
+  "binding_editor.safe_mouse": "One button always has to stay the left click. Hold F12 while a macro is running to pause assignments.",
   "binding_editor.safe_key": "F12 is reserved for pausing all assignments.",
   "binding_editor.action": "{} · Action",
   "binding_editor.full": "Reset another button to its default action to add an assignment.",

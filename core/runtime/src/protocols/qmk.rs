@@ -32,6 +32,15 @@ pub const SERIAL_MARK: &str = "vial:f64c2b3c";
 const USAGE_PAGE: u16 = 0xff60;
 const USAGE: u16 = 0x61;
 
+const KEYCHRON: u16 = 0x3434;
+/// Ultra-Link 8K i Link. Odpowiadają za klawiaturę, która się przez nie łączy,
+/// a gdy jest ona na kablu albo śpi, milczą.
+const KEYCHRON_RECEIVERS: [u16; 2] = [0xd028, 0xd030];
+
+pub fn is_receiver(vid: u16, pid: u16) -> bool {
+    vid == KEYCHRON && KEYCHRON_RECEIVERS.contains(&pid)
+}
+
 /// Podpolecenia podświetlenia VialRGB.
 mod vial_rgb {
     pub const DIRECT: u16 = 1;
@@ -119,8 +128,9 @@ impl QmkKeyboard {
     ) -> Result<Box<dyn Output>, Error> {
         let _turn = turn();
         let port = HidPort(self.collection.open(&self.instance)?, false);
+        let is_radio = is_receiver(self.collection.vid, self.collection.pid);
         let lights = live::Live::new(self.firmware, port, self.instance.clone(), leds)?;
-        Ok(Box::new(lights))
+        Ok(Box::new(lights.over_radio(is_radio)))
     }
 }
 
@@ -134,7 +144,7 @@ pub fn talk<T>(
     let _turn = turn();
     action(&mut HidPort(
         raw_hid(vid, pid).open(instance)?,
-        vid == 0x3434,
+        vid == KEYCHRON,
     ))
 }
 

@@ -52,7 +52,7 @@ pub const ALL: &[Artwork] = &[
         "SK631 White",
     ]),
     ngine_ui::artwork::keys::KEY_TENKEYLESS_FRAME.for_models(&["MasterKeys Pro S"]),
-    ngine_ui::artwork::mice::HONEYCOMB.for_models(&["MM711", "MM712"]),
+    ngine_ui::artwork::mice::HONEYCOMB.for_models(&["MM710", "MM711", "MM712", "MM712 / MM731"]),
     Artwork::new(
         DeviceKind::Mouse,
         &[],
@@ -74,6 +74,6 @@ pub const ALL: &[Artwork] = &[
         (LightZone::Logo, Place::left(0.51094, 0.81094)),
     ])
     .for_models(&["MM530", "MM531"]),
-    ngine_ui::artwork::mice::RIGHT_TAPER.for_models(&["MM730"]),
+    ngine_ui::artwork::mice::RIGHT_TAPER.for_models(&["MM730", "MM731"]),
     ngine_ui::artwork::mice::WIDE_VENTS.for_models(&["MM720"]),
 ];

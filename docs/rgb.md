@@ -48,7 +48,7 @@ This applies to GigaNGine, GainNGine, RazeNGine, AsuNGine, MystNGine, and CoolNG
 
 NGineHub ships with **OpenRGB 1.1, build `8e16de2`**. Keep the entire release directory together. The app launches only its verified copy. It never uses the system search path, an external SDK server or a newer release downloaded at startup.
 
-- If another OpenRGB process is running or port 6742 is occupied, NGineHub waits. Close the other app to resume lighting automatically. NGineHub leaves that process alone.
+- If another OpenRGB process is running or port 6742 is occupied, NGineHub waits. Close the other app to resume lighting automatically. NGineHub leaves that process alone. On Windows, OpenRGB can also be installed as a service that starts with the computer and has no window or tray icon. RGB Studio then says that OpenRGB controls the lights. Stop the `OpenRGB` service and set its startup type to manual.
 - If verification fails, restore the original files from the same NGineHub release and choose **Check files again**.
 
 The color of each device comes from the first available source: game or SDK, Shared RGB, or saved appearance for that device. The hub sends nothing without any of these. The board, card, and memory participate in Shared RGB after you turn on **RGB Studio → Devices → Include PC components**, if visible on the 2D map.

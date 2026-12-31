@@ -49,6 +49,7 @@
   "profiles.invalid_key": "Sprawdź przypisania przycisków i odwołania do makr.",
   "profiles.invalid_layer": "Przypisz przycisk warstwy w podstawowych przypisaniach.",
   "profiles.invalid_block": "Blokowanie wymaga trybu zastępowania.",
+  "profiles.invalid_left": "Przypisz lewy klik innemu przyciskowi w podstawowych przypisaniach.",
   "profiles.limit": "Osiągnięto limit profili, przypisań lub makr.",
   "profiles.empty": "Dodaj przypisanie lub wybierz profil z przypisaniami.",
   "profiles.missing": "Podłącz mysz lub klawiaturę, aby włączyć przypisania.",

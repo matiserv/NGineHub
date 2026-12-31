@@ -30,6 +30,7 @@ pub fn position(device: &Controller) -> Element {
         6 => Element::Mouse,
         7 => Element::Mousepad,
         8 => Element::Headset,
+        10 => Element::Gamepad,
         12 => Element::Speakers,
         15 => Element::Case,
         16 => Element::Microphone,

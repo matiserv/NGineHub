@@ -267,7 +267,7 @@ fn lamps(
 fn waiting(link: Link) -> Status {
     match link {
         Link::Package => Status::Package,
-        Link::Unreachable => Status::Paused,
+        Link::Unreachable => super::foreign_session().unwrap_or(Status::Paused),
         Link::Failed | Link::NoMatch | Link::Access => Status::Failed,
         _ => Status::Starting,
     }

@@ -30,6 +30,7 @@ mod digital;
 mod graphs;
 mod light;
 mod macros;
+mod pad;
 mod recovery;
 mod restore;
 mod view;
@@ -98,6 +99,7 @@ impl TaskGroup {
     fn topic(topic: Topic) -> Self {
         match topic {
             Topic::Keys | Topic::FnKeys | Topic::Macros | Topic::Buttons => Self::Input,
+            Topic::Sticks | Topic::Vibration => Self::Input,
             Topic::Sensitivity | Topic::Response | Topic::Power => Self::Performance,
             Topic::Lighting | Topic::Screen => Self::Visual,
             Topic::Sound | Topic::Equaliser => Self::Audio,
@@ -157,12 +159,15 @@ impl Range {
         }
     }
 
-    // Keep the protocol topics distinct. Only the mouse panel groups them.
+    // Keep the protocol topics distinct. Only mice and gamepads group them.
     fn tab_topic(self, kind: DeviceKind, topic: Topic) -> Topic {
-        if kind == DeviceKind::Mouse && topic == Topic::Response && !matches!(self, Self::Only(_)) {
-            Topic::Sensitivity
-        } else {
-            topic
+        if topic != Topic::Response || matches!(self, Self::Only(_)) {
+            return topic;
+        }
+        match kind {
+            DeviceKind::Mouse => Topic::Sensitivity,
+            DeviceKind::Gamepad => Topic::Sticks,
+            _ => topic,
         }
     }
 }
@@ -836,6 +841,7 @@ struct Panel {
     macro_number: Option<u8>,
     travel: Option<(u16, Instant, Option<u8>)>,
     calibration: calibration::State,
+    pad: pad::Pad,
     /// Punkt wykresu trzymany myszą.
     grabbed: Option<Setting>,
     light: Light,
@@ -916,6 +922,7 @@ impl Panel {
             macro_number: None,
             travel: None,
             calibration: calibration::State::default(),
+            pad: pad::Pad::default(),
             grabbed: None,
             shown: true,
             rgb_visible: Default::default(),
@@ -1048,7 +1055,7 @@ impl Panel {
     }
 
     fn busy(&self) -> bool {
-        self.operation.is_some() || self.calibration.is_running()
+        self.operation.is_some() || self.calibration.is_running() || self.pad.is_tuning()
     }
 
     fn read(&mut self, cx: &mut Context<Self>) {
@@ -1475,6 +1482,9 @@ impl Panel {
         if self.light.has_editor() || self.digital.is_some() {
             topics.push(Topic::Lighting);
         }
+        if self.has_pad() {
+            topics.push(Topic::Sticks);
+        }
         for (setting, _) in self
             .edited()
             .into_iter()
@@ -1526,11 +1536,10 @@ impl Panel {
         topics
             .iter()
             .map(|topic| {
-                let title = if self.device.kind == DeviceKind::Mouse && *topic == Topic::Sensitivity
-                {
-                    t!("device.topic.mouse_settings")
-                } else {
-                    topic.title()
+                let title = match (self.device.kind, topic) {
+                    (DeviceKind::Mouse, Topic::Sensitivity) => t!("device.topic.mouse_settings"),
+                    (DeviceKind::Gamepad, Topic::Buttons) => t!("pad.topic.buttons"),
+                    _ => topic.title(),
                 };
                 (Tab::Topic(*topic), title, view::icon(*topic), "")
             })

@@ -1,16 +1,21 @@
 //! Protokoły używane tylko przez marki AimNGine. Myszy Compx mają wspólny
 //! moduł w ngine-core. Opisy i źródła: docs/review-aim.md.
 
+pub mod answers;
 pub mod battery;
 pub mod bloody;
 pub mod endgame;
 pub mod gearhub;
 pub mod glorious;
+pub mod headsets;
 pub mod hecate;
 pub mod holtek;
+pub mod keyboards;
 pub mod lamzu;
+pub mod mice;
 pub mod model_i;
 pub mod ot;
+pub mod polling;
 pub mod pro;
 pub mod radio;
 pub mod retro;

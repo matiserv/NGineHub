@@ -1,4 +1,5 @@
 //! Original NGineHub schematics. Positions are fractions of the unscaled illustration.
+use crate::Q6_ULTRA;
 use ngine_ui::{
     DeviceKind,
     artwork::{Artwork, KeyLayout, Keys, Picture},
@@ -217,16 +218,16 @@ pub const ALL: &[Artwork] = &[
     .layout(KeyLayout::Knob96),
     Artwork::new(
         DeviceKind::Keyboard,
-        &["Keychron Q6 HE", "Keychron Q6 HE 8K"],
-        (1174., 333.),
+        &["Keychron Q6 HE", "Keychron Q6 HE 8K", Q6_ULTRA],
+        (1130., 333.),
         Picture::Svg(include_str!("../art/q6.svg")),
     )
     .catalogue()
     .keys(Keys {
-        x: 0.01959,
-        y: 0.06306,
-        width: 0.96082,
-        columns: 23.5,
+        x: 0.02513,
+        y: 0.07508,
+        width: 0.95575,
+        columns: 22.5,
     })
     .layout(KeyLayout::DialFull),
     ngine_ui::artwork::keys::KEY_COMPACT75_LOOP.for_models(&["Attack Shark R82 HE"]),

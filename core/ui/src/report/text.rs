@@ -301,7 +301,13 @@ fn devices(facts: &Facts, chosen: Option<&Unit>) -> Block {
             .collect();
         let owners = match (owners.is_empty(), unit.connected) {
             (false, _) => owners.join(" | "),
-            (true, true) => "not recognised".into(),
+            (true, true) => super::findings::whole(facts, unit).map_or_else(
+                || match &unit.known {
+                    Some(known) => format!("known, without its own page, {known}"),
+                    None => "not recognised".into(),
+                },
+                |known| format!("part of {}", known.mark()),
+            ),
             (true, false) => "no longer connected".into(),
         };
         block.push(format!("{} \"{product}\" | {owners}", unit.mark()));

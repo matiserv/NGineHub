@@ -49,6 +49,7 @@
   "profiles.invalid_key": "Vérifiez les affectations et les macros associées.",
   "profiles.invalid_layer": "Définissez une touche de couche dans les affectations de base.",
   "profiles.invalid_block": "Le blocage nécessite le mode de remplacement.",
+  "profiles.invalid_left": "Attribuez le clic gauche à un autre bouton dans les affectations de base.",
   "profiles.limit": "Limite de profils, d’affectations ou de macros atteinte.",
   "profiles.empty": "Ajoutez une affectation ou choisissez un profil avec des affectations.",
   "profiles.missing": "Connectez une souris ou un clavier pour activer les affectations.",

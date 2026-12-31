@@ -32,7 +32,12 @@ pub const INTEGRATION: Integration = Integration {
     icon: Icon::Mouse,
     accent: 0xe9e4d8,
     description: || t!("endorfy.summary"),
-    devices: &[DeviceKind::Mouse, DeviceKind::Keyboard, DeviceKind::Headset],
+    devices: &[
+        DeviceKind::Mouse,
+        DeviceKind::Keyboard,
+        DeviceKind::Headset,
+        DeviceKind::Microphone,
+    ],
     detect: |scan| {
         recognise(scan.usb())
             .into_iter()

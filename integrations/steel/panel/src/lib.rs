@@ -35,6 +35,7 @@ pub const OLED: ngine_ui::screens::Source = ngine_ui::screens::Source {
 };
 
 use icons::Icon;
+use ngine_core::adapters::UsbInstance;
 use ngine_ui::catalogue::{Listed, Support};
 use ngine_ui::game_profiles::{Game, Source, read_config};
 use ngine_ui::{DetectedDevice, DeviceKind, Integration, icons};
@@ -233,8 +234,7 @@ pub fn catalogue() -> Vec<Listed> {
 /// Samo rozpoznanie nie otwiera HID i nie uruchamia silnika. Odbiornik radiowy świadczy
 /// o obecności odbiornika, stan połączenia pokazuje dopiero panel.
 pub fn connected(scan: &ngine_core::adapters::HardwareSnapshot) -> Vec<DetectedDevice> {
-    scan.usb()
-        .iter()
+    units(scan.usb())
         .filter_map(|usb| {
             let device = identify(usb.vid, usb.pid, usb.id.clone())?;
             if !usb.id.is_empty()
@@ -250,6 +250,14 @@ pub fn connected(scan: &ngine_core::adapters::HardwareSnapshot) -> Vec<DetectedD
             Some(device)
         })
         .collect()
+}
+
+/// Słuchawki, które Windows widzi jako dwa urządzenia, mają jedną kartę.
+pub(crate) fn units(usb: &[UsbInstance]) -> impl Iterator<Item = &UsbInstance> {
+    let is = |usb: &UsbInstance, pid| (usb.vid, usb.pid) == (0x1038, pid);
+    let has_station = usb.iter().any(|usb| is(usb, headsets::ARCTIS_9_STATION));
+    usb.iter()
+        .filter(move |usb| !(has_station && is(usb, headsets::ARCTIS_9_SOUND)))
 }
 
 fn identify(vid: u16, pid: u16, id: String) -> Option<DetectedDevice> {
@@ -299,6 +307,22 @@ pub const MACROS: ngine_ui::macro_page::Source = ngine_ui::macro_page::Source {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn two_usb_devices_of_one_headset_have_one_card() {
+        let usb = |pid| UsbInstance {
+            vid: 0x1038,
+            pid,
+            id: format!("{pid:04x}"),
+        };
+        let pids = |list: &[UsbInstance]| units(list).map(|usb| usb.pid).collect::<Vec<_>>();
+        assert_eq!(
+            pids(&[usb(0x12c4), usb(0x12c2), usb(0x12ad)]),
+            [0x12c2, 0x12ad]
+        );
+        // Samej drugiej części nie ukrywamy.
+        assert_eq!(pids(&[usb(0x12c4)]), [0x12c4]);
+    }
 
     #[test]
     fn game_profiles_include_actual_overrides_and_audio() {

@@ -41,6 +41,9 @@ Other headsets, SoloCast and QuadCast 2 accept changes immediately, but no sourc
 | 03f0:08be | Cloud Alpha 2 Wireless, dock | live ring lighting, battery, dock settings | as above |
 | 03f0:02cc | Cloud III S Wireless, second receiver version | same as 03f0:06be | [cloud3s-web-control](https://raw.githubusercontent.com/Tomlacko/cloud3s-web-control/main/docs/PROTOCOL.md) |
 | 03f0:03cc | Cloud III (2026), wired | sidetone only, no readback | [HeadsetControl](https://raw.githubusercontent.com/Sapd/HeadsetControl/master/lib/devices/hyperx_cloud_3.hpp) |
+| 0951:170b, 0951:1713, 03f0:0a93, 03f0:0a8e | Cloud Stinger Core Wireless | battery estimated from the cell voltage, no level while charging | [BatteryTray](https://github.com/qu1ncky/BatteryTray) and [Battery Hub](https://github.com/battery-hub/battery-hub), both MIT |
+| 0951:173f, 0951:1740 | Cloud Core Wireless | battery estimated from the cell voltage | Battery Hub |
+| 0951:16eb, 03f0:0fcc, 03f0:0795 | further IDs of Cloud Flight S, Cloud III Wireless and Cloud II Core Wireless | as the ID already listed | BatteryTray for `16eb`, Battery Hub for all three |
 | 0951:1749 | Cloud Flight Wireless | battery and microphone switch | [HyperHeadset](https://raw.githubusercontent.com/LennardKittner/HyperHeadset/main/src/devices/cloud_flight_wireless.rs) |
 | 0951:16ed | Cloud Alpha S | sidetone with readback | [HeadsetControl](https://raw.githubusercontent.com/Sapd/HeadsetControl/master/lib/devices/hyperx_cloud_alpha_s.hpp) |
 | 03f0:08c2 | Eve 1800 | ten live zones | [OpenRGB](https://raw.githubusercontent.com/CalcProgrammer1/OpenRGB/master/Controllers/HyperXKeyboardController/HyperXEve1800Controller/HyperXEve1800Controller.cpp) |

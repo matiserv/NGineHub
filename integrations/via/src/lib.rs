@@ -6,20 +6,26 @@ mod board;
 mod feature;
 mod keychron;
 mod native;
+mod radio;
+mod rates;
 mod standard;
 
 use std::collections::BTreeSet;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use ngine_core::{
     adapters::{HardwareSnapshot, UsbDescription},
-    layout::Element,
+    layout::{Element, split_link},
+    lit, pairs,
     protocols::qmk::{self, presence},
     t,
 };
 use ngine_ui::{
-    DetectedDevice, DeviceKind, DirectLights, Integration, RgbSupport, catalogue::Listed,
-    device_panel::Device, icons::Icon, service,
+    DetectedDevice, DeviceKind, DirectLights, Integration, RgbSupport,
+    catalogue::{Listed, Support},
+    device_panel::Device,
+    icons::Icon,
+    service,
 };
 
 use board::{Board, Knowledge};
@@ -48,7 +54,9 @@ pub const INTEGRATION: Integration = Integration {
 };
 
 /// Klawiatury innych integracji. Mają już swoją stronę w hubie.
-const OWNERS: [&Integration; 3] = [
+const OWNERS: [&Integration; 4] = [
+    // ATK A87 Ultra ma tę samą stronę FF60 co QMK.
+    &aim::INTEGRATION,
     &nubi::INTEGRATION,
     &dark::INTEGRATION,
     &genesis::INTEGRATION,
@@ -73,12 +81,16 @@ pub fn usb_models() -> impl Iterator<Item = ngine_ui::catalogue::UsbModel> {
             UsbModel::new(0x7470, 0x0002),
             UsbModel::new(0x3434, 0x0a30),
             UsbModel::new(0x3434, 0xd030),
+            UsbModel::new(0x3434, 0xd028),
+            UsbModel::new(0x3434, 0x1260),
         ])
         .chain(keychron::models().map(|(pid, _)| UsbModel::new(0x3434, pid)))
         .chain(feature::models().map(|(vid, pid, _)| UsbModel::new(vid, pid)))
 }
 
+const KEYCHRON: u16 = 0x3434;
 const K3_MAX: &str = "Keychron K3 Max ANSI RGB";
+const Q6_ULTRA: &str = "Keychron Q6 Ultra 8K";
 
 pub fn catalogue() -> Vec<Listed> {
     let device = |name: &str| Listed::unchecked(DeviceKind::Keyboard, name, true);
@@ -90,16 +102,36 @@ pub fn catalogue() -> Vec<Listed> {
     for pid in [0x0a30, 0xd030] {
         list.push(device(K3_MAX).usb(0x3434, pid));
     }
+    for pid in [0x1260, 0xd028] {
+        list.push(Listed::new(DeviceKind::Keyboard, Q6_ULTRA, Support::Checked).usb(0x3434, pid));
+    }
     list.extend(native::models().map(|(vid, pid, name)| device(name).usb(vid, pid)));
     list.extend(keychron::models().map(|(pid, model)| device(model.name).usb(0x3434, pid)));
     list.extend(feature::models().map(|(vid, pid, name)| device(name).usb(vid, pid)));
     list
 }
 
+fn keychron_name(pid: u16) -> Option<&'static str> {
+    match pid {
+        0x0a30 => Some(K3_MAX),
+        0x1260 => Some(Q6_ULTRA),
+        _ => keychron::model(pid).map(|model| model.name),
+    }
+}
+
+/// Hub po tym dopisku poznaje, że to ta sama klawiatura co na kablu.
+fn over_radio(model: &str) -> String {
+    format!("{model} (2.4 GHz)")
+}
+
 struct Found {
     board: Board,
     name: String,
     stock: Option<feature::Device>,
+    /// Tylko dla odbiornika Keychron.
+    radio: Option<pairs::Radio>,
+    /// Kiedyś okazało się, że ma diody.
+    is_lit: bool,
 }
 
 impl Found {
@@ -118,7 +150,7 @@ impl Found {
             (0x372e, 0x106c) => "AULA 8K",
             (0x3554, 0xfa09) => "AULA 2.4 GHz",
             (0x320f, _) => feature::Device::for_usb(&device.usb).map_or(name, |d| d.title()),
-            (0x3434, 0x0a30) => K3_MAX,
+            (KEYCHRON, pid) if let Some(name) = keychron_name(pid) => name,
             // A shared receiver alone does not identify a keyboard.
             // The non-Vial probe validates 3434:0a30 in identify_k3.
             (0x3434, 0xd030)
@@ -126,21 +158,66 @@ impl Found {
             {
                 K3_MAX
             }
-            (0x3434, pid) => keychron::model(pid).map_or(name, |model| model.name),
             _ => native::title(&device.usb).unwrap_or(name),
         };
+        let behind = match board.knowledge() {
+            Knowledge::Profile(profile) => profile.behind,
+            _ => None,
+        };
+        // Nowsze odbiorniki same mówią, jaka klawiatura się przez nie łączy.
+        let name = match behind {
+            Some((KEYCHRON, pid)) => keychron_name(pid).map(over_radio),
+            _ => None,
+        }
+        .unwrap_or_else(|| name.into());
         Self {
             stock: None,
+            is_lit: false,
+            radio: qmk::is_receiver(device.usb.vid, device.usb.pid).then(pairs::Radio::default),
             board,
-            name: name.into(),
+            name,
         }
     }
 
+    /// Klawiatura, która może się łączyć przez odbiornik tej samej marki.
+    fn is_wired_keychron(&self) -> bool {
+        self.radio.is_none() && self.board.usb.vid == KEYCHRON
+    }
+
+    fn unit(&self) -> pairs::Unit<'_> {
+        pairs::Unit {
+            id: &self.board.usb.id,
+            model: &self.name,
+        }
+    }
+
+    fn lit_unit(&self) -> lit::Unit<'_> {
+        // Inne klawiatury QMK miewają nazwy wspólne dla wielu modeli.
+        let is_model = self.board.usb.vid == KEYCHRON;
+        lit::Unit {
+            id: &self.board.usb.id,
+            model: is_model.then(|| split_link(&self.name).0),
+            has_lights: match self.board.knowledge() {
+                Knowledge::Profile(profile) => Some(profile.shape.is_some()),
+                _ => None,
+            },
+        }
+    }
+
+    fn note(&self) -> String {
+        let is_unpaired = self.radio.as_ref().is_some_and(|r| r.model.is_none());
+        if is_unpaired && !matches!(self.board.knowledge(), Knowledge::Profile(_)) {
+            return t!("via.receiver.unpaired").into();
+        }
+        String::new()
+    }
+
     fn detected(&self) -> DetectedDevice {
-        // Do pierwszej rozmowy wiadomo tylko, że Vial zwykle ma diody RGB.
+        // Do rozmowy wiadomo tylko, że Vial zwykle ma diody RGB, i to, co
+        // zapamiętaliśmy z poprzednich uruchomień.
         let shared_rgb = match self.board.knowledge() {
             Knowledge::Profile(profile) => profile.shape.is_some(),
-            Knowledge::Nothing => self.board.has_vial_mark,
+            Knowledge::Nothing => self.board.has_vial_mark || self.is_lit,
             Knowledge::NotQmk => false,
         };
         DetectedDevice {
@@ -152,6 +229,7 @@ impl Found {
     }
 
     fn device(self) -> Device {
+        let note = self.note();
         if let Some(stock) = self.stock {
             return Device {
                 lights: None,
@@ -168,7 +246,7 @@ impl Found {
         };
         Device {
             lights,
-            note: String::new(),
+            note,
             kind: DeviceKind::Keyboard,
             name: self.name,
             instance: self.board.usb.id.clone(),
@@ -180,7 +258,37 @@ impl Found {
 /// Opisy Windows, bez otwierania urządzeń.
 fn keyboards(scan: &HardwareSnapshot) -> Vec<Found> {
     let raw_hid = presence::raw_hid_instances();
-    choose(scan.usb_descriptions(), &raw_hid, &owned(scan))
+    let mut found = choose(scan.usb_descriptions(), &raw_hid, &owned(scan));
+    name_receivers(&mut found, |radios, cables| {
+        pairs::settle(Element::Keyboard, radios, cables)
+    });
+    let units: Vec<_> = found.iter().map(Found::lit_unit).collect();
+    let known = lit::settle(&units);
+    for (found, is_lit) in found.iter_mut().zip(known) {
+        found.is_lit = is_lit;
+    }
+    found
+}
+
+/// Odbiornik przedstawia się tylko własną nazwą, więc model klawiatury bierzemy
+/// z zapamiętanej pary. Dopisek o łączu pozwala hubowi zostawić samą klawiaturę
+/// na kablu.
+fn name_receivers(
+    found: &mut [Found],
+    settle: impl FnOnce(&[&str], &[pairs::Unit]) -> Vec<pairs::Radio>,
+) {
+    let radios: Vec<_> = found.iter().filter(|f| f.radio.is_some()).collect();
+    let radios: Vec<_> = radios.iter().map(|f| f.board.usb.id.as_str()).collect();
+    let cables = found.iter().filter(|f| f.is_wired_keychron());
+    let cables: Vec<_> = cables.map(Found::unit).collect();
+    let known = settle(&radios, &cables);
+    let receivers = found.iter_mut().filter(|f| f.radio.is_some());
+    for (receiver, radio) in receivers.zip(known) {
+        if let Some(model) = &radio.model {
+            receiver.name = over_radio(model);
+        }
+        receiver.radio = Some(radio);
+    }
 }
 
 fn choose(devices: &[UsbDescription], raw_hid: &[String], owned: &BTreeSet<String>) -> Vec<Found> {
@@ -222,16 +330,26 @@ fn owned(scan: &HardwareSnapshot) -> BTreeSet<String> {
 
 /// The host de-duplicates these initial reads and refreshes the panel.
 fn connected() -> Vec<service::Probe> {
-    keyboards(&HardwareSnapshot::default())
+    let found = keyboards(&HardwareSnapshot::default());
+    let mut check = PairCheck::find(&found);
+    found
         .into_iter()
+        // Klawiatura na kablu ma już swoją stronę.
+        .filter(|found| found.radio.as_ref().is_none_or(|radio| !radio.is_idle))
         .map(|found| {
-            let initialize = (found.stock.is_none()
+            let is_new = found.stock.is_none()
                 && native::title(&found.board.usb).is_none()
-                && matches!(found.board.knowledge(), Knowledge::Nothing))
-            .then(|| {
-                let board = found.board.clone();
+                && matches!(found.board.knowledge(), Knowledge::Nothing);
+            let board = is_new.then(|| found.board.clone());
+            let check = check.take_if(|check| check.cable.usb.id == found.board.usb.id);
+            let initialize = (board.is_some() || check.is_some()).then(|| {
                 Box::new(move || {
-                    let _ = board.profile();
+                    if let Some(board) = board {
+                        let _ = board.profile();
+                    }
+                    if let Some(check) = check {
+                        check.run();
+                    }
                 }) as Box<dyn FnOnce() + Send>
             });
             service::Probe {
@@ -240,6 +358,64 @@ fn connected() -> Vec<service::Probe> {
             }
         })
         .collect()
+}
+
+/// Jedno pytanie do odbiornika, gdy jedyna klawiatura jest na kablu. Nowsze
+/// odbiorniki same mówią, z czym je sparowano. Przy pozostałych cisza potwierdza
+/// parę, a odpowiedź znaczy, że łączy się przez nie inna klawiatura.
+struct PairCheck {
+    radio: Board,
+    cable: Board,
+    model: String,
+}
+
+/// Pary zapytane od uruchomienia programu.
+static ASKED: Mutex<BTreeSet<(String, String)>> = Mutex::new(BTreeSet::new());
+
+impl PairCheck {
+    fn find(found: &[Found]) -> Option<Self> {
+        let mut radios = found.iter().filter(|f| f.radio.is_some());
+        let mut cables = found.iter().filter(|f| f.is_wired_keychron());
+        let (radio, cable) = (radios.next()?, cables.next()?);
+        if radios.next().is_some() || cables.next().is_some() {
+            return None;
+        }
+        // Milczący odbiornik blokuje rozmowę na pół sekundy, więc raz wystarczy.
+        let check = Self {
+            radio: radio.board.clone(),
+            cable: cable.board.clone(),
+            model: cable.name.clone(),
+        };
+        let mut asked = ASKED.lock().unwrap_or_else(PoisonError::into_inner);
+        asked.insert(check.ids()).then_some(check)
+    }
+
+    fn ids(&self) -> (String, String) {
+        (self.radio.usb.id.clone(), self.cable.usb.id.clone())
+    }
+
+    fn run(self) {
+        let radio = &self.radio.usb.id;
+        let cable = pairs::Unit {
+            id: &self.cable.usb.id,
+            model: &self.model,
+        };
+        match self.radio.is_paired_with(&self.cable.usb) {
+            Some(true) => return pairs::confirmed(Element::Keyboard, radio, cable),
+            Some(false) => return pairs::answered(radio, &self.model),
+            None => {}
+        }
+        // Tuż po przełączeniu klawiatury na odbiornik system pokazuje jeszcze
+        // kabel. Bez jej odpowiedzi na kablu nie ma więc wniosku.
+        match (self.radio.answers(), self.cable.answers()) {
+            (Some(true), Some(true)) => pairs::answered(radio, &self.model),
+            (Some(false), Some(true)) => pairs::silent(Element::Keyboard, radio, cable),
+            _ => {
+                let mut asked = ASKED.lock().unwrap_or_else(PoisonError::into_inner);
+                asked.remove(&self.ids());
+            }
+        }
+    }
 }
 
 fn open_lights(instance: &str) -> Option<DirectLights> {
@@ -311,6 +487,105 @@ mod tests {
         }
     }
 
+    fn keychron(pid: u16, product: &str) -> Found {
+        let mut device = usb(product, "");
+        (device.usb.vid, device.usb.pid) = (KEYCHRON, pid);
+        Found::new(&device)
+    }
+
+    #[test]
+    fn a_receiver_is_named_after_its_keyboard() {
+        let mut found = vec![
+            keychron(0xd028, "Keychron Ultra-Link 8K"),
+            keychron(0x1260, "Keychron Q6 Ultra 8K"),
+            Found::new(&usb("KBD67", "vial:f64c2b3c")),
+        ];
+        assert_eq!(found[0].note(), t!("via.receiver.unpaired"));
+        let receiver = found[0].board.usb.id.clone();
+        name_receivers(&mut found, |radios, cables| {
+            assert_eq!(radios, [receiver.as_str()]);
+            let models: Vec<_> = cables.iter().map(|cable| cable.model).collect();
+            assert_eq!(models, ["Keychron Q6 Ultra 8K"]);
+            vec![pairs::Radio {
+                model: Some(cables[0].model.into()),
+                is_idle: true,
+            }]
+        });
+        assert_eq!(found[0].name, "Keychron Q6 Ultra 8K (2.4 GHz)");
+        assert!(found[0].note().is_empty() && found[1].note().is_empty());
+        assert_eq!(split_link(&found[0].name).0, found[1].name);
+        // Diody poznane na kablu działają też za odbiornikiem.
+        let models: Vec<_> = found.iter().map(|found| found.lit_unit().model).collect();
+        assert_eq!(models, [Some(Q6_ULTRA), Some(Q6_ULTRA), None]);
+    }
+
+    #[test]
+    fn a_receiver_is_asked_once_and_only_beside_one_keyboard() {
+        let receiver = || keychron(0xd028, "asked once");
+        let cable = |name| keychron(0x1260, name);
+        assert!(PairCheck::find(&[receiver()]).is_none());
+        assert!(PairCheck::find(&[receiver(), cable("a"), cable("b")]).is_none());
+        let pair = [receiver(), cable("a")];
+        let check = PairCheck::find(&pair).unwrap();
+        assert_eq!(check.model, Q6_ULTRA);
+        assert_eq!(check.cable.usb.id, pair[1].board.usb.id);
+        assert!(PairCheck::find(&pair).is_none());
+    }
+
+    /// Wynik zależy od podłączonego sprzętu. Plik z parami trafia do katalogu
+    /// ze zmiennej LOCALAPPDATA.
+    #[test]
+    #[ignore = "Rozmawia z podłączoną klawiaturą Keychron"]
+    fn physical_receiver_and_cable() {
+        let show = |title: &str| {
+            for found in keyboards(&HardwareSnapshot::default()) {
+                eprintln!("{title}: {} {:?}", found.name, found.radio);
+            }
+        };
+        show("skan");
+        for probe in connected() {
+            eprintln!("strona: {} | {}", probe.device.name, probe.device.note);
+            if let Some(initialize) = probe.initialize {
+                initialize();
+            }
+        }
+        show("po rozmowie");
+        for found in keyboards(&HardwareSnapshot::default()) {
+            let board = &found.board;
+            eprintln!("odpowiada: {} {:?}", found.name, board.answers());
+            eprintln!("odpytywanie: {:?}", board.rates());
+        }
+    }
+
+    #[test]
+    #[ignore = "Zmienia na chwilę odpytywanie podłączonej klawiatury Keychron"]
+    fn physical_polling_rate_changes_and_returns() {
+        use ngine_core::device::{Connection, Value};
+        let found = keyboards(&HardwareSnapshot::default());
+        let mut tried = 0;
+        for found in found.iter().filter(|f| f.board.answers() == Some(true)) {
+            let board = &found.board;
+            for setting in rates::SETTINGS {
+                let before = board.read().unwrap();
+                let Some(now) = before.number(setting) else {
+                    continue;
+                };
+                let other = if now == 500 { 1000 } else { 500 };
+                let mut after = before.clone();
+                assert!(after.set(setting, Value::Number(other)));
+                let changed = board.write(&before, &after);
+                // Najpierw wraca stara wartość, dopiero potem ocena.
+                let current = board.read().unwrap();
+                let back = board.write(&current, &before);
+                eprintln!("{} {setting:?}: {now} -> {other} -> {now}", found.name);
+                assert_eq!(changed.unwrap().number(setting), Some(other));
+                assert_eq!(back.unwrap().number(setting), Some(now));
+                tried += 1;
+            }
+        }
+        assert!(tried > 0, "żadna klawiatura nie odpowiada");
+    }
+
     #[test]
     fn before_the_first_talk_only_vial_is_offered_shared_lights() {
         let vial = Found::new(&usb("KBD67", "vial:f64c2b3c"));
@@ -318,6 +593,11 @@ mod tests {
         let via = Found::new(&usb(" ", ""));
         assert!(!via.detected().shared_rgb);
         assert_eq!(via.name, "QMK");
+        let seen = Found {
+            is_lit: true,
+            ..Found::new(&usb(" ", ""))
+        };
+        assert!(seen.detected().shared_rgb);
         assert!(via.device().lights.is_none());
     }
 

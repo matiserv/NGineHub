@@ -1,5 +1,5 @@
 {
-  "aim.summary": "DPI, Abfragerate, Tasten und Beleuchtung anpassen oder den Akkustand prüfen. Die Optionen hängen von Modell und Verbindung ab.",
+  "aim.summary": "DPI, Abfragerate, Tasten und Beleuchtung anpassen oder den Akkustand von Maus, Headset oder Tastatur prüfen. Die Optionen hängen von Modell und Verbindung ab.",
   "aim.notice.motion_sync": "Bei 8000 Hz schaltet die Maus Motion Sync aus.",
   "aim.off": "Aus",
   "aim.on": "Ein",

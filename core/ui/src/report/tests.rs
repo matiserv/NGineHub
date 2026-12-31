@@ -984,6 +984,23 @@ fn descriptors_are_written_for_the_chosen_and_the_unknown_devices() {
     assert!(text.contains("shortened: ") && text.len() <= 60_000);
 }
 
+/// Światła mikrofonu mają osobny numer USB, którego integracja nie zgłasza.
+#[test]
+fn a_second_usb_device_of_a_known_one_is_called_its_part() {
+    let mut facts = example();
+    let model = |facts: &Facts, vid| {
+        let mut units = facts.units.iter();
+        units
+            .position(|unit| unit.model() == Some((vid, 0x5678)))
+            .unwrap()
+    };
+    let part = model(&facts, 0x1234);
+    facts.units[part].usb = Some((0x046d, 0x5678, 1));
+    facts.units[part].product = "G502 HERO Gaming Mouse Lights".into();
+    let text = render(&facts, &Answers::default(), Scope::File);
+    assert!(text.contains("046D:5678#1 \"G502 HERO Gaming Mouse Lights\" | part of 046D:C08B#1"));
+}
+
 #[test]
 fn a_crash_of_twins_does_not_say_whose_bytes_it_holds() {
     let mut facts = example();
@@ -1193,7 +1210,37 @@ fn findings_disappear_with_their_cause() {
     let link = &mut facts.journals[1].links[0];
     link.stats.received = 0;
     link.quiet.clear();
+    // Udany odczyt świadczy o rozmowie, nawet gdy dziennik nie pokazuje odpowiedzi.
+    assert!(!codes(&facts, &none).contains(&"no-reply"));
+    for journal in &mut facts.journals {
+        journal
+            .events
+            .retain(|event| !event.text.contains(" ok in "));
+    }
     assert!(codes(&facts, &none).contains(&"no-reply"));
+    for (text, is_error, is_silent) in [
+        (format!("{MOUSE} read ok in 718 ms"), false, false),
+        (
+            format!("{MOUSE} save ok in 617 ms: PollingRate"),
+            false,
+            false,
+        ),
+        (
+            format!("{MOUSE} save failed in 90 ms with Asleep"),
+            true,
+            true,
+        ),
+        (format!("{KEYBOARD} read ok in 5 ms"), false, true),
+    ] {
+        let events = &mut facts.journals[0].events;
+        events.push_back(event(-1., "device", &text, is_error));
+        assert_eq!(
+            codes(&facts, &none).contains(&"no-reply"),
+            is_silent,
+            "{text}"
+        );
+        facts.journals[0].events.pop_back();
+    }
     facts.journals[1].links[0].stats.silent = 0;
     assert!(!codes(&facts, &none).contains(&"no-reply"));
 
@@ -1212,6 +1259,14 @@ fn findings_disappear_with_their_cause() {
         (0x046d, 0xc999)
     ));
     assert!(!is_unknown("", (0x046d, 0xc232)));
+    // Stacja ładująca, której kartą jest mysz.
+    let mut named = example();
+    let part = named.units.iter_mut().find(|unit| unit.key == NEW_MODEL);
+    part.unwrap().known = Some("msi: MSI MOUSE DOCK PRO".into());
+    assert!(!codes(&named, &none).contains(&"unknown-model"));
+    let text = render(&named, &none, Scope::File);
+    assert!(text.contains("known, without its own page, msi: MSI MOUSE DOCK PRO"));
+
     facts.integrations.retain(|id| *id != "razer");
     assert!(!codes(&facts, &none).contains(&"unknown-model"));
 

@@ -1,5 +1,6 @@
 {
   "via.summary": "Ustawienia klawiatur QMK, VIA, Vial i wybranych modeli magnetycznych. Dostępne funkcje zależą od modelu, oprogramowania i definicji układu.",
+  "via.receiver.unpaired": "Podłącz klawiaturę raz kablem USB, a hub zapamięta, który model łączy się przez ten odbiornik.",
   "via.socd.first": "Pierwszy klawisz",
   "via.socd.second": "Drugi klawisz",
   "via.socd.last": "Ostatnio wciśnięty",

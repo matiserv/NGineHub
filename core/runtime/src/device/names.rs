@@ -106,6 +106,7 @@ mod tests {
     fn published_names_never_change() {
         let names = [
             (Setting::PollingRate, "polling_rate"),
+            (Setting::RadioPollingRate, "radio_polling_rate"),
             (Setting::DpiStage(2), "dpi_stage:2"),
             (Setting::LockAltF4, "lock_alt_f4"),
             (Setting::SnapTap(SnapPair::LeftRight), "snap_tap:left_right"),

@@ -8,7 +8,7 @@
   "binding_editor.marked": "●  Przypisano na tej warstwie",
   "binding_editor.no_layer": "Najpierw przypisz „Drugą warstwę” do przycisku na warstwie podstawowej.",
   "binding_editor.hold": "Przytrzymaj {} i naciśnij drugi przycisk.",
-  "binding_editor.safe_mouse": "Lewy przycisk jest chroniony. Przytrzymaj F12 podczas makra, aby wstrzymać przypisania.",
+  "binding_editor.safe_mouse": "Jeden przycisk musi zawsze działać jako lewy. Przytrzymaj F12 podczas makra, aby wstrzymać przypisania.",
   "binding_editor.safe_key": "F12 jest zarezerwowany do wstrzymywania wszystkich przypisań.",
   "binding_editor.action": "{} · Działanie",
   "binding_editor.full": "Aby dodać przypisanie, przywróć domyślne działanie innego przycisku.",

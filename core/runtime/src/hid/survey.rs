@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use hidapi::HidApi;
 
 use super::with_api;
-use crate::adapters::usb_instance_for_hid;
+use crate::adapters::instance_for_hid;
 
 /// Długości w bajtach razem z numerem raportu. Zero, gdy system ich nie podaje.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -25,7 +25,7 @@ pub struct Interface {
     pub path: String,
     pub vid: u16,
     pub pid: u16,
-    /// Klucz egzemplarza USB. `None` dla Bluetooth i urządzeń wirtualnych.
+    /// Klucz egzemplarza na USB albo w Bluetooth. `None` dla urządzeń wirtualnych.
     pub instance: Option<String>,
     pub maker: String,
     pub product: String,
@@ -52,7 +52,7 @@ pub fn survey() -> Vec<Interface> {
                 path: path.to_owned(),
                 vid: info.vendor_id(),
                 pid: info.product_id(),
-                instance: usb_instance_for_hid(path),
+                instance: instance_for_hid(path),
                 maker: text(info.manufacturer_string()),
                 product: text(info.product_string()),
                 release: info.release_number(),
@@ -88,7 +88,7 @@ pub fn survey() -> Vec<Interface> {
 pub fn describe(interfaces: &mut [Interface]) {
     fill(interfaces, |interface| {
         // Linux mógł tymczasem oddać tę ścieżkę innemu urządzeniu.
-        let is_same = usb_instance_for_hid(&interface.path) == interface.instance;
+        let is_same = instance_for_hid(&interface.path) == interface.instance;
         is_same.then(|| super::descriptor(&interface.path))?
     });
 }

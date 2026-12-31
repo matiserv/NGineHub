@@ -148,14 +148,15 @@ Extract the portable version into a fresh folder. Close the older version, copy 
 | Genesis | GeneNGine | `genengine.exe` | [Mice, keyboards and audio devices](docs/review-genesis.md) |
 | Dark Project | DarkNGine | `darkngine.exe` | [Keyboards with onboard memory](docs/review-dark.md) |
 | Nubi / AJAZZ | NubiNGine | `nubingine.exe` | [Keyboards with onboard memory and the AK820 Pro screen](docs/review-nubi.md) |
-| MSI | MystNGine | `mystngine.exe` | [Motherboards, graphics cards, monitors and Vigor GK30 lighting](docs/review-msi.md) · [Look up an MS- code](checked.md#msi) |
+| MSI | MystNGine | `mystngine.exe` | [Motherboards, graphics cards, monitors, Vigor GK30 lighting and wireless mice](docs/review-msi.md) · [Look up an MS- code](checked.md#msi) |
 | Cooler Master | CoolNGine | `coolngine.exe` | [Keyboards, mice and ARGB controllers](docs/review-coolermaster.md) |
 | Other OpenRGB devices | rgbNgine | In the hub | [Automatic lighting discovery](docs/rgb.md#rgbngine) · enable in **Integrations**. Dedicated drivers take priority. |
 | ROCCAT / Turtle Beach | RocNGine | `rocngine.exe` | [Mice, keyboards, mouse pads and headsets](docs/review-roccat.md) |
 | Wooting | WootNGine | `wootngine.exe` | [Per-key lighting, profiles and magnetic switches](docs/review-wooting.md) |
 | QMK / VIA / Vial / Keychron / Glorious and others | QmkNGine | `qmkngine.exe` | [Lighting and key mapping on open keyboards](docs/review-via.md) · [Selected keyboards with stock firmware](docs/keyboard-controls.md) |
-| Endorfy / SPC Gear | EndoNGine | `endongine.exe` | [Keyboards and mice](docs/review-endorfy.md) |
-| Lamzu / Pulsar / Endgame Gear / Glorious / VXE / Zaopin and others | AimNGine | `aimngine.exe` | [Mice with onboard memory](docs/review-aim.md) · [All brands](checked.md#aimngine-multi-brand-mice) |
+| Endorfy / SPC Gear | EndoNGine | `endongine.exe` | [Keyboards, mice and a microphone](docs/review-endorfy.md) |
+| Lamzu / Pulsar / Endgame Gear / Glorious / VXE / Zaopin and others | AimNGine | `aimngine.exe` | [Mice with onboard memory](docs/review-aim.md) · [Battery of headsets, keyboards and mice](docs/review-aim.md#battery-only-devices) · [All brands](checked.md#aimngine-multi-brand) |
+| PlayStation / Xbox / Nintendo Switch / Steam and other game controllers | PadNGine | `padngine.exe` | [Battery, button and stick test, button mapping, profiles, lights, triggers and stick calibration](docs/review-pads.md) |
 | Philips Hue / Govee / Nanoleaf / WLED / E1.31 | LumiNGine | `lumingine.exe` | [Smart lights in your home network](docs/review-network.md) |
 
 Every brand uses the same settings page. **Save to device** writes your settings to the device, so they work on another computer and without NGineHub. If a device cannot store a setting, the button says **Apply** instead. See [which devices work and which still need testing](checked.md).

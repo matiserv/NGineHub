@@ -103,10 +103,10 @@ fn choose(programs: &[u32], listeners: &[u32]) -> Running {
     if let Some(pid) = listeners.iter().find(|pid| programs.contains(pid)) {
         return Running::Server(*pid);
     }
-    if programs.is_empty() && listeners.is_empty() {
-        Running::Nobody
-    } else {
-        Running::Unreachable
+    match (programs.is_empty(), listeners.is_empty()) {
+        (false, _) => Running::Unreachable,
+        (true, false) => Running::Occupied,
+        (true, true) => Running::Nobody,
     }
 }
 
@@ -128,7 +128,7 @@ mod tests {
         // Program bez serwera SDK i obcy program na tym porcie też wykluczają
         // uruchomienie własnego serwera.
         assert_eq!(choose(&[7], &[]), Running::Unreachable);
-        assert_eq!(choose(&[], &[5]), Running::Unreachable);
+        assert_eq!(choose(&[], &[5]), Running::Occupied);
         assert_eq!(choose(&[7], &[5]), Running::Unreachable);
     }
 

@@ -352,6 +352,23 @@ pub fn adopt(key: &str, look: &Look) -> io::Result<()> {
     Ok(())
 }
 
+/// To samo urządzenie pod innym kluczem USB, np. po przejściu z kabla na
+/// odbiornik. Bez zapisanego wyglądu niczego nie zmienia.
+pub fn carry(from: &str, to: &str, replace: bool) -> io::Result<()> {
+    if carry_in(&file()?, from, to, replace)? {
+        watch::changed();
+    }
+    Ok(())
+}
+
+fn carry_in(path: &Path, from: &str, to: &str, replace: bool) -> io::Result<bool> {
+    let Some(look) = read(path)?.remove(from) else {
+        return Ok(false);
+    };
+    save_in(path, to, &look, replace)?;
+    Ok(true)
+}
+
 fn save_in(path: &Path, key: &str, look: &Look, replace: bool) -> io::Result<()> {
     let folder = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
     std::fs::create_dir_all(folder)?;
@@ -771,6 +788,22 @@ mod tests {
         assert_eq!(read(&path).unwrap().len(), 1);
         let broken = path.with_extension("broken.json");
         assert_eq!(std::fs::read(broken).unwrap(), b"{");
+    }
+
+    #[test]
+    fn a_look_follows_the_device_to_its_new_key() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("lights.json");
+        let [cable, radio] = ["cable", "radio"].map(|id| key(Element::Keyboard, id));
+        // Bez zapisanego wyglądu nie powstaje nawet plik.
+        assert!(!carry_in(&path, &cable, &radio, true).unwrap());
+        assert!(!path.exists());
+        save_in(&path, &cable, &look(Effect::Fire), true).unwrap();
+        assert!(carry_in(&path, &cable, &radio, true).unwrap());
+        assert_eq!(read(&path).unwrap()[&radio], look(Effect::Fire));
+        save_in(&path, &cable, &look(Effect::Solid), true).unwrap();
+        carry_in(&path, &radio, &cable, false).unwrap();
+        assert_eq!(read(&path).unwrap()[&cable], look(Effect::Solid));
     }
 
     #[test]

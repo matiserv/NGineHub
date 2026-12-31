@@ -19,7 +19,7 @@ use std::{
 pub(super) struct Port {
     pub open: OpenLights,
     pub integration: &'static str,
-    pub conflicting_session: fn() -> bool,
+    pub conflicting_session: fn() -> Option<Status>,
     /// Program producenta, który ma pierwszeństwo do tych świateł.
     pub rival: Rival,
     pub part: Element,
@@ -38,9 +38,11 @@ impl Port {
         if let Some(name) = (self.rival)() {
             return Some(Status::Yielding(name));
         }
-        let taken = (self.conflicting_session)()
-            || !crate::hardware::direct_allowed(&self.instance, self.integration);
-        taken.then_some(Status::Paused)
+        if let Some(status) = (self.conflicting_session)() {
+            return Some(status);
+        }
+        let is_ours = crate::hardware::direct_allowed(&self.instance, self.integration);
+        (!is_ours).then_some(Status::Paused)
     }
 
     fn lamp(&self) -> Result<Lamp, Error> {
@@ -225,7 +227,7 @@ mod tests {
         Port {
             open,
             integration: "fake",
-            conflicting_session: || false,
+            conflicting_session: || None,
             rival: || None,
             part,
             instance: instance.into(),
@@ -367,21 +369,21 @@ mod tests {
         let mut port = port(Element::Mouse, "one", |_| {
             panic!("device opened while busy")
         });
-        port.conflicting_session = || true;
+        port.conflicting_session = || Some(Status::Paused);
         assert_eq!(port.lamp().err(), Some(Error::Unavailable));
-        port.conflicting_session = || false;
+        port.conflicting_session = || None;
         port.open = open;
         assert!(port.lamp().is_ok());
     }
 
     #[test]
-    fn a_conflicting_process_reports_paused_before_retrying() {
+    fn a_foreign_openrgb_is_named_before_retrying() {
         let (alarm, state) = job();
         let handle = Arc::downgrade(&state);
         let mut output = port(Element::Mouse, "paused", |_| {
             panic!("opening a paused device")
         });
-        output.conflicting_session = || true;
+        output.conflicting_session = || Some(Status::Yielding("OpenRGB"));
         let worker = thread::spawn(move || {
             run(
                 &output,
@@ -390,7 +392,7 @@ mod tests {
                 Painter::with(|_| look(Effect::Solid, Rgb(2, 3, 4))),
             );
         });
-        until(|| state.lock().unwrap().status == Status::Paused);
+        until(|| state.lock().unwrap().status == Status::Yielding("OpenRGB"));
         drop(state);
         worker.join().unwrap();
     }

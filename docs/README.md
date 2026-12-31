@@ -36,13 +36,14 @@ See the [device illustration review](artwork-review/README.md) for reference ima
 | Genesis | [GeneNGine](review-genesis.md) | |
 | Dark Project | [DarkNGine](review-dark.md) | [Lighting](dark-project.md) |
 | Nubi / AJAZZ | [NubiNGine](review-nubi.md) | [AJAZZ limits](v0.4.3.md#ajazz) |
-| MSI | [MystNGine](review-msi.md) | [Mystic Light 761](msi-761.md) |
+| MSI | [MystNGine](review-msi.md) | [Mystic Light 761](msi-761.md), [VERSA PRO WIRELESS](protocols/msi-versa.md) |
 | Cooler Master | [CoolNGine](review-coolermaster.md) | |
 | ROCCAT / Turtle Beach | [RocNGine](review-roccat.md) | [Additional models](roccat-coverage.md) |
 | Wooting | [WootNGine](review-wooting.md) | [Keyboard controls](keyboard-controls.md#wootngine) |
 | QMK / VIA / Vial and others | [QmkNGine](review-via.md) | [Keyboard coverage](keyboard-coverage.md) |
 | Endorfy / SPC Gear | [EndoNGine](review-endorfy.md) | |
-| Mice from Lamzu, Pulsar and other brands | [AimNGine](review-aim.md) | [Coverage by model (PL)](aim-coverage.md) |
+| Mice from Lamzu, Pulsar and other brands, battery of Audeze, JBL, Jabra, CHERRY and other devices | [AimNGine](review-aim.md) | [Coverage by model (PL)](aim-coverage.md) |
+| Game controllers | [PadNGine](review-pads.md) | |
 | Smart lights | [LumiNGine](review-network.md) | |
 
 ## Build something

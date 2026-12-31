@@ -75,7 +75,7 @@ fn bluetooth(port: &mut dyn Port, request: &[u8; 66], reading: bool) -> Result<B
         let Some(reply) = port.input(6, Duration::from_millis(200))? else {
             continue;
         };
-        if reply.len() != 66 || reply[0] != 6 || reply == request[..] {
+        if reply.len() < 66 || reply[0] != 6 || reply[..66] == request[..] {
             continue;
         }
         if request[1] == 0x77 {
@@ -88,7 +88,7 @@ fn bluetooth(port: &mut dyn Port, request: &[u8; 66], reading: bool) -> Result<B
         } else if reply[1..3] != request[1..3] {
             continue;
         }
-        return reply[2..].try_into().map_err(|_| Error::UnexpectedReply);
+        return reply[2..66].try_into().map_err(|_| Error::UnexpectedReply);
     }
     Err(Error::Asleep)
 }

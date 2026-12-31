@@ -62,6 +62,8 @@ pub enum Protocol {
     },
     /// Cloud Flight, mówi tylko o baterii.
     Flight,
+    /// Cloud Stinger Core i Cloud Core: jedno pytanie, odpowiedzią jest napięcie.
+    Voltage(Cell),
     Buds,
     Buds2,
     /// Stacja Cloud Alpha 2.
@@ -70,6 +72,13 @@ pub enum Protocol {
     Universal,
     /// Pulsefire Dart i pokrewne.
     Radio,
+}
+
+/// Z której krzywej liczy się procent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cell {
+    Stinger,
+    Flight,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -210,7 +219,7 @@ impl Protocol {
     pub fn speaks(self) -> bool {
         !matches!(
             self,
-            Protocol::None | Protocol::CloudIII { .. } | Protocol::Buds
+            Protocol::None | Protocol::CloudIII { .. } | Protocol::Buds | Protocol::Voltage(_)
         )
     }
 
@@ -223,6 +232,15 @@ impl Protocol {
             // Na samym kablu nie ma baterii.
             Universal | Radio if model.dongle.is_empty() => Option::None,
             _ => Some(Duration::from_secs(60)),
+        }
+    }
+
+    /// Co ile i ile razy czytać odpowiedź na `Packet::Ask`. Odbiornik Cloud
+    /// Stinger Core trzyma ją tylko przez chwilę.
+    pub fn listen(self) -> (Duration, usize) {
+        match self {
+            Protocol::Voltage(_) => (Duration::from_millis(20), 10),
+            _ => (Duration::from_millis(50), 1),
         }
     }
 
@@ -357,6 +375,9 @@ mod tests {
                         // `10 02` uruchamia tryb aktualizacji stacji.
                         Protocol::Dock => matches!(b[..], [0x50 | 0x60, 0x02]),
                         Protocol::Flight => b[..] == [0x21, 0xFF, 5],
+                        Protocol::Voltage(_) => {
+                            b[..] == [0xFF, 7, 0, 0xFD, 4, 12, 0xF1, 2, 1, 4, 0xF0, 12]
+                        }
                         Protocol::Buds | Protocol::Buds2 => b[..2] == [0x0C, 0x1E],
                         Protocol::Universal => {
                             matches!(b[0], 0x50 | 0x52 | 0x54 | 0x32)

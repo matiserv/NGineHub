@@ -79,8 +79,8 @@ pub fn ask(devices: Vec<Device>) -> Box<dyn Iterator<Item = Reading>> {
 }
 
 fn can_have_battery(kind: DeviceKind) -> bool {
-    use DeviceKind::{Headset, Keyboard, Mouse};
-    matches!(kind, Headset | Keyboard | Mouse)
+    use DeviceKind::{Gamepad, Headset, Keyboard, Mouse};
+    matches!(kind, Gamepad | Headset | Keyboard | Mouse)
 }
 
 #[derive(Default)]
@@ -638,6 +638,7 @@ mod tests {
     #[test]
     fn wired_devices_are_asked_less_and_less_often() {
         assert_eq!(rounds("status-wireless", Some(40), DeviceKind::Mouse), 32);
+        assert_eq!(rounds("status-pad", Some(40), DeviceKind::Gamepad), 32);
         assert!(rounds("status-wired", None, DeviceKind::Keyboard) <= 6);
         assert_eq!(rounds("status-card", None, DeviceKind::Gpu), 0);
     }

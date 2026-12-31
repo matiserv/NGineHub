@@ -10,6 +10,8 @@ pub enum KeyLayout {
     MediaTkl,
     IsoTkl,
     DialTkl,
+    /// Full with narrow gaps in the top row, a dial above Backspace and four keys
+    /// above the number pad.
     DialFull,
     Mini,
     Compact,
@@ -73,13 +75,14 @@ impl KeyLayout {
                     add(key.x - 0.75, 0, key.width, 1.);
                     continue;
                 }
+                if self == DialFull && key.row == 0 && key.hid != 41 {
+                    // The gaps shrink from 1 and 0.5 to 0.25 of a key.
+                    let group = f32::from((key.hid - 58) / 4);
+                    add(key.x - 0.75 - 0.25 * group, 0, key.width, 1.);
+                    continue;
+                }
                 let height = if matches!(key.hid, 87 | 88) { 2. } else { 1. };
-                let offset = if self == DialFull && key.x > 15. {
-                    1.
-                } else {
-                    0.
-                };
-                add(key.x + offset, key.row, key.width, height);
+                add(key.x, key.row, key.width, height);
             } else if key.x < 15. && key.row > 0 {
                 // Compact boards give the right end of the last two rows to arrows.
                 if self != Mini && (key.row == 5 && key.x > 10. || key.hid == 229) {
@@ -96,13 +99,13 @@ impl KeyLayout {
                 add(1.75, 4, 1., 1.);
             }
             if self == DialFull {
-                for x in [20., 21., 22., 23.] {
+                for x in [19., 20., 21., 22.] {
                     add(x, 0, 1., 1.);
                 }
             }
             if !matches!(self, Standard | MediaTkl) {
                 for x in [15.75, 16.75, 17.75] {
-                    add(x + if self == DialFull { 1. } else { 0. }, 0, 1., 1.);
+                    add(x, 0, 1., 1.);
                 }
             }
             return caps;
@@ -200,7 +203,7 @@ mod tests {
             (Spaced96, 20.5, 6),
             (Southpaw, 20.5, 6),
             (IsoTkl, 18.25, 6),
-            (DialFull, 23.5, 6),
+            (DialFull, 22.5, 6),
             (DialTkl, 18.25, 6),
             (MediaTkl, 18.25, 6),
             (Spaced75, 16.5, 6),
@@ -211,6 +214,15 @@ mod tests {
             match layout {
                 Full => assert_eq!(caps.len(), 104),
                 Tenkeyless => assert_eq!(caps.len(), 87),
+                DialFull => {
+                    // Esc, F1–F12, the dial, three keys and four keys. Measured on photos.
+                    let top: Vec<_> = caps.iter().filter(|k| k.row == 0).collect();
+                    assert_eq!((caps.len(), top.len()), (108, 20));
+                    for x in [0.5, 1.75, 6., 10.25, 13.25, 15.75, 19., 22.] {
+                        assert!(top.iter().any(|k| k.x == x), "{x}");
+                    }
+                    assert!(top.iter().all(|k| (k.x - 14.5).abs() >= 1.));
+                }
                 Mini => assert_eq!(caps.len(), 61),
                 Eighty => {
                     assert_eq!(caps.len(), 84);

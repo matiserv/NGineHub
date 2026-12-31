@@ -126,155 +126,246 @@ ASUS,mouse,TUF Gaming Mini Miku Edition,core/ui/art/mice/slim-split.svg,family,,
 ASUS,mouse,TX Gaming Mouse,core/ui/art/mice/slim-split.svg,family,,7,2,0
 ASUS,mouse,TX Gaming Mouse Mini,core/ui/art/mice/slim-split.svg,family,,7,2,0
 ASUS,speakers,ROG Gjallar,core/ui/art/audio/wing-bar.svg,family,,0,0,0
-AimNGine (multi-brand mice),mouse,8BitDo Retro R8,core/ui/art/mice/retro.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,A4Tech Bloody R36 Ultra,integrations/aim/art/bloody-r36.svg,model,,8,2,0
-AimNGine (multi-brand mice),mouse,ATK A9 Plus NearLink,core/ui/art/mice/slim-split.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,ATK A9 Ultimate,core/ui/art/mice/slim-split.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,ATK F1 Pro Max,core/ui/art/mice/round-back.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,ATK X1 Pro Max,core/ui/art/mice/slim-split.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,"ATK X1 Pro Max, F1 Pro Max",core/ui/art/mice/slim-split.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Angry Miao Infinity .100,core/ui/art/mice/open-frame.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Attack Shark R5 Ultra,core/ui/art/mice/honeycomb.svg,family,,8,2,0
-AimNGine (multi-brand mice),mouse,Attack Shark R6,core/ui/art/mice/round-back.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Attack Shark R8,core/ui/art/mice/slim-split.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Attack Shark RS3 Ultra,core/ui/art/mice/slim-split.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,CRDRAKO KO-ONE,core/ui/art/mice/slim-split.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Darmoshark M5 V2,core/ui/art/mice/round-back.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Delux M600 Pro USB,core/ui/art/mice/round-back.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,"Delux M600 Pro, Attack Shark X11",core/ui/art/mice/round-back.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Delux M800 Pro,core/ui/art/mice/cut-grip-left.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Endgame Gear EL1,core/ui/art/mice/narrow-split.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Endgame Gear OP1,core/ui/art/mice/narrow-split.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Endgame Gear OP1 8K,core/ui/art/mice/narrow-split.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Endgame Gear OP1 8K Purple Frost,core/ui/art/mice/narrow-split.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Endgame Gear OP1 8K v2,core/ui/art/mice/narrow-split.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Endgame Gear OP1 RGB,core/ui/art/mice/narrow-split.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Endgame Gear OP1w 4K,core/ui/art/mice/narrow-split.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Endgame Gear OP1w 4K v2,core/ui/art/mice/narrow-split.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,"Endgame Gear OP1w 4K, XM2w 4K",core/ui/art/mice/narrow-split.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Endgame Gear OP1we,core/ui/art/mice/narrow-split.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Endgame Gear XM1r,core/ui/art/mice/wide-rear.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Endgame Gear XM2 8K,core/ui/art/mice/wide-rear.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Endgame Gear XM2 8K v2,core/ui/art/mice/wide-rear.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Endgame Gear XM2w 4K,core/ui/art/mice/wide-rear.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Endgame Gear XM2w 4K v2,core/ui/art/mice/wide-rear.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Endgame Gear XM2we,core/ui/art/mice/wide-rear.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Fantech Helios II Pro,core/ui/art/mice/round-back.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Finalmouse Starlight X,core/ui/art/mice/honeycomb.svg,family,,8,2,0
-AimNGine (multi-brand mice),mouse,Finalmouse UltralightX,core/ui/art/mice/honeycomb.svg,family,,8,2,0
-AimNGine (multi-brand mice),mouse,G-Wolves 8K (XVI:0),core/ui/art/mice/receiver.svg,family,,0,0,0
-AimNGine (multi-brand mice),mouse,G-Wolves HTS Plus,core/ui/art/mice/honeycomb.svg,family,,8,2,0
-AimNGine (multi-brand mice),mouse,G-Wolves HTS Plus Pro,core/ui/art/mice/honeycomb.svg,family,,8,2,0
-AimNGine (multi-brand mice),mouse,G-Wolves HTX Ultra,core/ui/art/mice/honeycomb.svg,family,,8,2,0
-AimNGine (multi-brand mice),mouse,"GearHub V5 (AJAZZ, Attack Shark, Lingbao)",core/ui/art/mice/receiver.svg,family,,0,0,0
-AimNGine (multi-brand mice),mouse,Glorious Model D,integrations/aim/art/modeld.svg,model,,8,3,0
-AimNGine (multi-brand mice),mouse,Glorious Model D 2 Pro,integrations/aim/art/modeld-2-pro.svg,model,,8,2,0
-AimNGine (multi-brand mice),mouse,Glorious Model D 2 Pro 4K/8K,integrations/aim/art/modeld-2-pro.svg,model,,8,2,0
-AimNGine (multi-brand mice),mouse,Glorious Model D Wireless,integrations/aim/art/modeld.svg,model,,8,3,0
-AimNGine (multi-brand mice),mouse,Glorious Model D- Wireless,integrations/aim/art/modeld.svg,model,,8,3,0
-AimNGine (multi-brand mice),mouse,Glorious Model I,integrations/aim/art/modeli.svg,model,,8,4,0
-AimNGine (multi-brand mice),mouse,Glorious Model O 2 Pro,core/ui/art/mice/slim-switch.svg,family,,8,2,0
-AimNGine (multi-brand mice),mouse,Glorious Model O 2 Pro 4K/8K,core/ui/art/mice/slim-switch.svg,family,,8,2,0
-AimNGine (multi-brand mice),mouse,Glorious Model O Eternal,core/ui/art/mice/honeycomb.svg,family,,8,2,0
-AimNGine (multi-brand mice),mouse,Glorious Model O Pro,core/ui/art/mice/round-back.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Glorious Model O Wireless,core/ui/art/mice/honeycomb.svg,family,,8,2,0
-AimNGine (multi-brand mice),mouse,"Glorious Model O, O-",integrations/aim/art/modelo.svg,model,,8,3,0
-AimNGine (multi-brand mice),mouse,Glorious Model O- Wireless,core/ui/art/mice/honeycomb.svg,family,,8,2,0
-AimNGine (multi-brand mice),mouse,Glorious Series 2 Pro,core/ui/art/mice/round-back.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Glorious Series One Pro,core/ui/art/mice/round-back.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,HECATE G3M Pro,core/ui/art/mice/low-switch.svg,family,,8,2,0
-AimNGine (multi-brand mice),mouse,Hator Quasar 3 Ultra,core/ui/art/mice/slim-switch.svg,family,,8,2,0
-AimNGine (multi-brand mice),mouse,Hitscan Hyperlight N,core/ui/art/mice/slim-split.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Hitscan Hyperlight X,core/ui/art/mice/slim-split.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,"Hitscan Hyperlight X, Hyperlight N",core/ui/art/mice/slim-split.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Incott G23 V2 Pro,core/ui/art/mice/round-back.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Keychron M1,core/ui/art/mice/honeycomb.svg,family,,8,2,0
-AimNGine (multi-brand mice),mouse,Keychron M2,core/ui/art/mice/right-split.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Keychron M2 Mini,core/ui/art/mice/right-split.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Keychron M3,core/ui/art/mice/low-switch.svg,family,,8,2,0
-AimNGine (multi-brand mice),mouse,Keychron M3 Mini,core/ui/art/mice/low-switch.svg,family,,8,2,0
-AimNGine (multi-brand mice),mouse,Keychron M5 8K,core/ui/art/mice/vertical-scroll.svg,family,,7,0,0
-AimNGine (multi-brand mice),mouse,Keychron M6,core/ui/art/mice/thumb-wheel.svg,family,,10,2,0
-AimNGine (multi-brand mice),mouse,Keychron M6 8K,core/ui/art/mice/thumb-wheel.svg,family,,10,2,0
-AimNGine (multi-brand mice),mouse,Lamzu Atlantis,core/ui/art/mice/wide-rear.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Lamzu Atlantis Mini,core/ui/art/mice/wide-rear.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Lamzu Atlantis OG Champion,core/ui/art/mice/wide-rear.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,"Lamzu Atlantis, Maya, Thorn, Paro",core/ui/art/mice/wide-rear.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Lamzu Aurora 1K,core/ui/art/mice/receiver.svg,family,,0,0,0
-AimNGine (multi-brand mice),mouse,Lamzu Aurora 8K,core/ui/art/mice/receiver.svg,family,,0,0,0
-AimNGine (multi-brand mice),mouse,Lamzu Inca 8K,core/ui/art/mice/wide-rear.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Lamzu Inca V2,core/ui/art/mice/wide-rear.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Lamzu LX11,core/ui/art/mice/slim-split.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Lamzu Maya,core/ui/art/mice/round-back.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Lamzu Maya M,core/ui/art/mice/round-back.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,"Lamzu Maya M, Thorn V2",core/ui/art/mice/round-back.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Lamzu Maya X,core/ui/art/mice/round-back.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Lamzu Maya X V2,core/ui/art/mice/round-back.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Lamzu Mini,core/ui/art/mice/wide-rear.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Lamzu Orcus,core/ui/art/mice/wide-rear.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Lamzu Orcus V2,core/ui/art/mice/wide-rear.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Lamzu Paro Aurora,core/ui/art/mice/right-split.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Lamzu Tachi,core/ui/art/mice/slim-split.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Lamzu Tachi Lite,core/ui/art/mice/slim-split.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Lamzu Thorn,core/ui/art/mice/right-taper.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Lamzu Thorn V2,core/ui/art/mice/right-taper.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,LunaFury LUNA33,core/ui/art/mice/slim-split.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,LunaFury TYPE33,core/ui/art/mice/slim-split.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,MCHOSE A5 Pro Max Gen 1,core/ui/art/mice/round-back.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Ninjutso Sora V1,core/ui/art/mice/wide-rear.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Pulsar 8K,integrations/aim/art/pulsar-8k.svg,model,,0,0,0
-AimNGine (multi-brand mice),mouse,Pulsar Feinmann F01,integrations/aim/art/feinmann-f01.svg,model,,7,2,0
-AimNGine (multi-brand mice),mouse,Pulsar Feinmann F01 Noctua,integrations/aim/art/feinmann-f01.svg,model,,7,2,0
-AimNGine (multi-brand mice),mouse,Pulsar LED 8K,integrations/aim/art/pulsar-8k.svg,model,,0,0,0
-AimNGine (multi-brand mice),mouse,Pulsar Link 2,core/ui/art/mice/receiver.svg,family,,0,0,0
-AimNGine (multi-brand mice),mouse,Pulsar Link 8K,core/ui/art/mice/receiver.svg,family,,0,0,0
-AimNGine (multi-brand mice),mouse,Pulsar Pro,core/ui/art/mice/receiver.svg,family,,0,0,0
-AimNGine (multi-brand mice),mouse,Pulsar TenZ,core/ui/art/mice/wide-rear.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Pulsar V3 1K,core/ui/art/mice/receiver.svg,family,,0,0,0
-AimNGine (multi-brand mice),mouse,Pulsar V3 8K,core/ui/art/mice/receiver.svg,family,,0,0,0
-AimNGine (multi-brand mice),mouse,Pulsar X2 CrazyLight,core/ui/art/mice/wide-rear.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Pulsar X2 CrazyLight Mini,core/ui/art/mice/wide-rear.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Pulsar X2 V3,core/ui/art/mice/wide-rear.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Pulsar X2 V3 eS,core/ui/art/mice/wide-rear.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Pulsar X2 Wired,core/ui/art/mice/wide-rear.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Pulsar X2 Wireless,core/ui/art/mice/wide-rear.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,"Pulsar X2, X2V2, X2H, X2A, Xlite",core/ui/art/mice/wide-rear.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Pulsar X2A V3,core/ui/art/mice/ambidextrous.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Pulsar X2A Wired,core/ui/art/mice/ambidextrous.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Pulsar X2H Wired,core/ui/art/mice/wide-rear.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Pulsar X2N CrazyLight,core/ui/art/mice/wide-rear.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Pulsar X3,core/ui/art/mice/right-ridge.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Pulsar X3 LHD,core/ui/art/mice/left-ridge.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Pulsar X3 LHD CrazyLight,core/ui/art/mice/left-ridge.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Pulsar Xlite V4,core/ui/art/mice/right-split.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Pulsar Xlite Wired,core/ui/art/mice/right-vents.svg,family,,8,4,0
-AimNGine (multi-brand mice),mouse,Pulsar ZywOo The Chosen X,core/ui/art/mice/right-split.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,RY6601 (Xinmeng M3),core/ui/art/mice/narrow-split.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Rapoo VT2,core/ui/art/mice/slim-split.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Rapoo VT2 Max,core/ui/art/mice/slim-split.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Redragon K1NG M724,core/ui/art/mice/slim-split.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Redragon M719RGB Pro,core/ui/art/mice/oval-grip.svg,family,,8,2,0
-AimNGine (multi-brand mice),mouse,Redragon M901,core/ui/art/mice/wing-keypad.svg,family,,20,4,0
-AimNGine (multi-brand mice),mouse,Redragon M908,core/ui/art/mice/wing-keypad.svg,family,,20,4,0
-AimNGine (multi-brand mice),mouse,Redragon M933-ULT,core/ui/art/mice/slim-switch.svg,family,,8,2,0
-AimNGine (multi-brand mice),mouse,"Redragon M991, M913",core/ui/art/mice/wing-keypad.svg,family,,20,4,0
-AimNGine (multi-brand mice),mouse,Redragon Mirage M690 Pro,core/ui/art/mice/wing-vee.svg,family,,8,2,0
-AimNGine (multi-brand mice),mouse,Redragon Predator M612,core/ui/art/mice/right-paddles.svg,family,,8,4,0
-AimNGine (multi-brand mice),mouse,Redragon Storm M808,core/ui/art/mice/honeycomb.svg,family,,8,2,0
-AimNGine (multi-brand mice),mouse,"Scyrox V8, V6",core/ui/art/mice/slim-split.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Scyrox V8S,core/ui/art/mice/slim-split.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Unius Black Lotus,core/ui/art/mice/open-frame.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,VAXEE E1 Wireless,core/ui/art/mice/right-taper.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,VGN Dragonfly F2 Master+,core/ui/art/mice/round-back.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,"VXE R1 SE+, R1 Pro, R1 Pro Max",core/ui/art/mice/slim-split.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,"VXE R1, R1 Pro, R1 Pro Max",core/ui/art/mice/slim-split.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Vancer Akitsu 3395,core/ui/art/mice/open-frame.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,Vancer Akitsu Medium 3950,core/ui/art/mice/open-frame.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,WLMouse Beast Max,core/ui/art/mice/open-frame.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,WLMouse Beast Mini,core/ui/art/mice/open-frame.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,WLMouse Beast X,core/ui/art/mice/open-frame.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,"Zaopin Z1 Pro Max, Z2",core/ui/art/mice/round-back.svg,family,,7,2,0
-AimNGine (multi-brand mice),mouse,"Zaopin Z1 Pro, Z1 Pro Max, Z2",core/ui/art/mice/round-back.svg,family,,7,2,0
+AimNGine (multi-brand),headset,AKG N9 Hybrid,core/ui/art/audio/compact-oval.svg,family,,0,0,3
+AimNGine (multi-brand),headset,ATK N9 V2 Pro,core/ui/art/audio/tapered-disc.svg,family,,0,0,4
+AimNGine (multi-brand),headset,ATK N9 V2 Ultimate,core/ui/art/audio/tapered-disc.svg,family,,0,0,4
+AimNGine (multi-brand),headset,ATK N9 V2 Ultra,core/ui/art/audio/tapered-disc.svg,family,,0,0,4
+AimNGine (multi-brand),headset,AULA A700,core/ui/art/audio/ring-round.svg,family,,0,0,4
+AimNGine (multi-brand),headset,Alienware AW920H,core/ui/art/audio/tapered-oval.svg,family,,0,0,4
+AimNGine (multi-brand),headset,Alienware Pro Wireless Headset,core/ui/art/audio/tapered-oval.svg,family,,0,0,4
+AimNGine (multi-brand),headset,Audeze Maxwell,core/ui/art/audio/suspended-alloy.svg,family,,0,0,4
+AimNGine (multi-brand),headset,Audeze Maxwell 2,core/ui/art/audio/suspended-alloy.svg,family,,0,0,4
+AimNGine (multi-brand),headset,Audeze Maxwell 2 ANC,core/ui/art/audio/suspended-alloy.svg,family,,0,0,4
+AimNGine (multi-brand),headset,EPOS H3PRO Hybrid,core/ui/art/audio/pelta-oval.svg,family,,0,0,4
+AimNGine (multi-brand),headset,FIFINE HT6,core/ui/art/audio/round-slim.svg,family,,0,0,4
+AimNGine (multi-brand),headset,Fractal Design Scape,core/ui/art/audio/fabric-oval-boom.svg,family,,0,0,4
+AimNGine (multi-brand),headset,JBL Quantum 350 Wireless,core/ui/art/audio/ring-round.svg,family,,0,0,4
+AimNGine (multi-brand),headset,JBL Quantum 360 Wireless,core/ui/art/audio/ring-round.svg,family,,0,0,4
+AimNGine (multi-brand),headset,JBL Quantum 520 Wireless,core/ui/art/audio/ring-round.svg,family,,0,0,4
+AimNGine (multi-brand),headset,JBL Quantum 520X Wireless,core/ui/art/audio/ring-round.svg,family,,0,0,4
+AimNGine (multi-brand),headset,JBL Quantum 610 Wireless,core/ui/art/audio/ring-round.svg,family,,0,0,4
+AimNGine (multi-brand),headset,JBL Quantum 650 Wireless,core/ui/art/audio/ring-round.svg,family,,0,0,4
+AimNGine (multi-brand),headset,JBL Quantum 650X Wireless,core/ui/art/audio/ring-round.svg,family,,0,0,4
+AimNGine (multi-brand),headset,JBL Quantum 800,core/ui/art/audio/ring-round.svg,family,,0,0,4
+AimNGine (multi-brand),headset,JBL Quantum 810 Wireless,core/ui/art/audio/ring-round.svg,family,,0,0,4
+AimNGine (multi-brand),headset,JBL Quantum 850 Wireless,core/ui/art/audio/ring-round.svg,family,,0,0,4
+AimNGine (multi-brand),headset,JBL Quantum 910 Wireless,core/ui/art/audio/ring-round.svg,family,,0,0,4
+AimNGine (multi-brand),headset,JBL Quantum 910P Wireless,core/ui/art/audio/ring-round.svg,family,,0,0,4
+AimNGine (multi-brand),headset,JBL Quantum 950 Wireless,core/ui/art/audio/suspended-disc.svg,family,,0,0,4
+AimNGine (multi-brand),headset,JBL Quantum 950X Wireless,core/ui/art/audio/suspended-disc.svg,family,,0,0,4
+AimNGine (multi-brand),headset,Jabra Engage 75,core/ui/art/audio/compact-ring.svg,family,,0,0,4
+AimNGine (multi-brand),headset,Jabra Evolve 75,core/ui/art/audio/compact-ring.svg,family,,0,0,4
+AimNGine (multi-brand),headset,Jabra Evolve2 65 Flex,core/ui/art/audio/compact-ring.svg,family,,0,0,4
+AimNGine (multi-brand),headset,Jabra Evolve3 75,core/ui/art/audio/compact-ring.svg,family,,0,0,4
+AimNGine (multi-brand),headset,Jabra Link 370,core/ui/art/audio/mini-adapter.svg,family,,0,0,0
+AimNGine (multi-brand),headset,Jabra Link 380,core/ui/art/audio/mini-adapter.svg,family,,0,0,0
+AimNGine (multi-brand),headset,Jabra Link 390,core/ui/art/audio/mini-adapter.svg,family,,0,0,0
+AimNGine (multi-brand),headset,Lenovo Wireless VoIP Headset,core/ui/art/audio/compact-ring.svg,family,,0,0,4
+AimNGine (multi-brand),headset,MCHOSE R9,core/ui/art/audio/round-slim.svg,family,,0,0,4
+AimNGine (multi-brand),headset,MCHOSE V9 Pro,core/ui/art/audio/round-slim.svg,family,,0,0,4
+AimNGine (multi-brand),headset,MCHOSE V9 Pro 2,core/ui/art/audio/round-slim.svg,family,,0,0,4
+AimNGine (multi-brand),headset,MCHOSE V9 Turbo,core/ui/art/audio/round-slim.svg,family,,0,0,4
+AimNGine (multi-brand),headset,MCHOSE X9,core/ui/art/audio/round-slim.svg,family,,0,0,4
+AimNGine (multi-brand),headset,MOONDROP GM01 Pro,core/ui/art/audio/tapered-disc.svg,family,,0,0,4
+AimNGine (multi-brand),headset,Poly BT600,core/ui/art/audio/mini-adapter.svg,family,,0,0,0
+AimNGine (multi-brand),headset,Poly BT700,core/ui/art/audio/mini-adapter.svg,family,,0,0,0
+AimNGine (multi-brand),headset,Skullcandy Crusher PLYR 720,core/ui/art/audio/swivel-oval.svg,family,,0,0,4
+AimNGine (multi-brand),headset,Skullcandy PLYR,core/ui/art/audio/swivel-oval.svg,family,,0,0,4
+AimNGine (multi-brand),headset,Sony INZONE Buds,core/ui/art/audio/button-earbuds.svg,family,,0,0,2
+AimNGine (multi-brand),headset,Sony INZONE H5,core/ui/art/audio/flip-oval.svg,family,,0,0,4
+AimNGine (multi-brand),headset,Sony INZONE H9 II,core/ui/art/audio/tapered-oval.svg,family,,0,0,4
+AimNGine (multi-brand),headset,VGN OMNISOUND,core/ui/art/audio/tapered-disc.svg,family,,0,0,4
+AimNGine (multi-brand),keyboard,ATK A87 Ultra,core/ui/art/keys/tenkeyless-frame.svg,family,Tenkeyless,0,0,0
+AimNGine (multi-brand),keyboard,Alienware Pro Wireless Keyboard,core/ui/art/keys/knob75-wide.svg,family,Knob75,0,0,0
+AimNGine (multi-brand),keyboard,CHERRY MX 2.0S WL Pro,core/ui/art/keys/full-frame.svg,family,Full,0,0,0
+AimNGine (multi-brand),keyboard,CHERRY MX 2.0S Wireless,core/ui/art/keys/full-frame.svg,family,Full,0,0,0
+AimNGine (multi-brand),keyboard,CHERRY MX 3.0S Wireless,core/ui/art/keys/full-frame.svg,family,Full,0,0,0
+AimNGine (multi-brand),keyboard,CHERRY PIXIU 75,core/ui/art/keys/compact75-frame.svg,family,Compact75,0,0,0
+AimNGine (multi-brand),mouse,8BitDo Retro R8,core/ui/art/mice/retro.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,A4Tech Bloody R36 Ultra,integrations/aim/art/bloody-r36.svg,model,,8,2,0
+AimNGine (multi-brand),mouse,AJAZZ AJ179 V2,core/ui/art/mice/round-back.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,ATK A9 Plus NearLink,core/ui/art/mice/slim-split.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,ATK A9 Ultimate,core/ui/art/mice/slim-split.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,ATK F1 Pro Max,core/ui/art/mice/round-back.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,ATK X1 Pro Max,core/ui/art/mice/slim-split.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,"ATK X1 Pro Max, F1 Pro Max",core/ui/art/mice/slim-split.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,ATK ZERO,core/ui/art/mice/slim-split.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,AULA SC580,core/ui/art/mice/round-back.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Angry Miao Infinity .100,core/ui/art/mice/open-frame.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Attack Shark R5 Ultra,core/ui/art/mice/honeycomb.svg,family,,8,2,0
+AimNGine (multi-brand),mouse,Attack Shark R6,core/ui/art/mice/round-back.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Attack Shark R8,core/ui/art/mice/slim-split.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Attack Shark RS3 Ultra,core/ui/art/mice/slim-split.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,CRDRAKO KO-ONE,core/ui/art/mice/slim-split.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Darmoshark M3,core/ui/art/mice/round-back.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Darmoshark M3S,core/ui/art/mice/round-back.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Darmoshark M5 V2,core/ui/art/mice/round-back.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,"Darmoshark N5, M3S Pro",core/ui/art/mice/round-back.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Delux M600 Pro USB,core/ui/art/mice/round-back.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,"Delux M600 Pro, Attack Shark X11",core/ui/art/mice/round-back.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Delux M800 Pro,core/ui/art/mice/cut-grip-left.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Endgame Gear EL1,core/ui/art/mice/narrow-split.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Endgame Gear OP1,core/ui/art/mice/narrow-split.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Endgame Gear OP1 8K,core/ui/art/mice/narrow-split.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Endgame Gear OP1 8K Purple Frost,core/ui/art/mice/narrow-split.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Endgame Gear OP1 8K v2,core/ui/art/mice/narrow-split.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Endgame Gear OP1 RGB,core/ui/art/mice/narrow-split.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Endgame Gear OP1w 4K,core/ui/art/mice/narrow-split.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Endgame Gear OP1w 4K v2,core/ui/art/mice/narrow-split.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,"Endgame Gear OP1w 4K, XM2w 4K",core/ui/art/mice/narrow-split.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Endgame Gear OP1we,core/ui/art/mice/narrow-split.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Endgame Gear XM1r,core/ui/art/mice/wide-rear.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Endgame Gear XM2 8K,core/ui/art/mice/wide-rear.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Endgame Gear XM2 8K v2,core/ui/art/mice/wide-rear.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Endgame Gear XM2w 4K,core/ui/art/mice/wide-rear.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Endgame Gear XM2w 4K v2,core/ui/art/mice/wide-rear.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Endgame Gear XM2we,core/ui/art/mice/wide-rear.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Fantech Helios II Pro,core/ui/art/mice/round-back.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Finalmouse Starlight X,core/ui/art/mice/honeycomb.svg,family,,8,2,0
+AimNGine (multi-brand),mouse,Finalmouse UltralightX,core/ui/art/mice/honeycomb.svg,family,,8,2,0
+AimNGine (multi-brand),mouse,G-Wolves 8K (XVI:0),core/ui/art/mice/receiver.svg,family,,0,0,0
+AimNGine (multi-brand),mouse,G-Wolves HTS Plus,core/ui/art/mice/honeycomb.svg,family,,8,2,0
+AimNGine (multi-brand),mouse,G-Wolves HTS Plus Pro,core/ui/art/mice/honeycomb.svg,family,,8,2,0
+AimNGine (multi-brand),mouse,G-Wolves HTX Ultra,core/ui/art/mice/honeycomb.svg,family,,8,2,0
+AimNGine (multi-brand),mouse,"GearHub V5 (AJAZZ, Attack Shark, Lingbao)",core/ui/art/mice/receiver.svg,family,,0,0,0
+AimNGine (multi-brand),mouse,Glorious Model D,integrations/aim/art/modeld.svg,model,,8,3,0
+AimNGine (multi-brand),mouse,Glorious Model D 2 Pro,integrations/aim/art/modeld-2-pro.svg,model,,8,2,0
+AimNGine (multi-brand),mouse,Glorious Model D 2 Pro 4K/8K,integrations/aim/art/modeld-2-pro.svg,model,,8,2,0
+AimNGine (multi-brand),mouse,Glorious Model D Wireless,integrations/aim/art/modeld.svg,model,,8,3,0
+AimNGine (multi-brand),mouse,Glorious Model D- Wireless,integrations/aim/art/modeld.svg,model,,8,3,0
+AimNGine (multi-brand),mouse,Glorious Model I,integrations/aim/art/modeli.svg,model,,8,4,0
+AimNGine (multi-brand),mouse,Glorious Model O 2 Pro,core/ui/art/mice/slim-switch.svg,family,,8,2,0
+AimNGine (multi-brand),mouse,Glorious Model O 2 Pro 4K/8K,core/ui/art/mice/slim-switch.svg,family,,8,2,0
+AimNGine (multi-brand),mouse,Glorious Model O Eternal,core/ui/art/mice/honeycomb.svg,family,,8,2,0
+AimNGine (multi-brand),mouse,Glorious Model O Pro,core/ui/art/mice/round-back.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Glorious Model O Wireless,core/ui/art/mice/honeycomb.svg,family,,8,2,0
+AimNGine (multi-brand),mouse,"Glorious Model O, O-",integrations/aim/art/modelo.svg,model,,8,3,0
+AimNGine (multi-brand),mouse,Glorious Model O- Wireless,core/ui/art/mice/honeycomb.svg,family,,8,2,0
+AimNGine (multi-brand),mouse,Glorious Series 2 Pro,core/ui/art/mice/round-back.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Glorious Series One Pro,core/ui/art/mice/round-back.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,HECATE G3M Pro,core/ui/art/mice/low-switch.svg,family,,8,2,0
+AimNGine (multi-brand),mouse,Hator Quasar 3 Ultra,core/ui/art/mice/slim-switch.svg,family,,8,2,0
+AimNGine (multi-brand),mouse,Hitscan Hyperlight N,core/ui/art/mice/slim-split.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Hitscan Hyperlight X,core/ui/art/mice/slim-split.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,"Hitscan Hyperlight X, Hyperlight N",core/ui/art/mice/slim-split.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Incott G23 V2 Pro,core/ui/art/mice/round-back.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Keychron M1,core/ui/art/mice/honeycomb.svg,family,,8,2,0
+AimNGine (multi-brand),mouse,Keychron M2,core/ui/art/mice/right-split.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Keychron M2 Mini,core/ui/art/mice/right-split.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Keychron M3,core/ui/art/mice/low-switch.svg,family,,8,2,0
+AimNGine (multi-brand),mouse,Keychron M3 Mini,core/ui/art/mice/low-switch.svg,family,,8,2,0
+AimNGine (multi-brand),mouse,Keychron M5 8K,core/ui/art/mice/vertical-scroll.svg,family,,7,0,0
+AimNGine (multi-brand),mouse,Keychron M6,core/ui/art/mice/thumb-wheel.svg,family,,10,2,0
+AimNGine (multi-brand),mouse,Keychron M6 8K,core/ui/art/mice/thumb-wheel.svg,family,,10,2,0
+AimNGine (multi-brand),mouse,Lamzu Atlantis,core/ui/art/mice/wide-rear.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Lamzu Atlantis Mini,core/ui/art/mice/wide-rear.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Lamzu Atlantis OG Champion,core/ui/art/mice/wide-rear.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,"Lamzu Atlantis, Maya, Thorn, Paro",core/ui/art/mice/wide-rear.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Lamzu Aurora 1K,core/ui/art/mice/receiver.svg,family,,0,0,0
+AimNGine (multi-brand),mouse,Lamzu Aurora 8K,core/ui/art/mice/receiver.svg,family,,0,0,0
+AimNGine (multi-brand),mouse,Lamzu Inca 8K,core/ui/art/mice/wide-rear.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Lamzu Inca V2,core/ui/art/mice/wide-rear.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Lamzu LX11,core/ui/art/mice/slim-split.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Lamzu Maya,core/ui/art/mice/round-back.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Lamzu Maya M,core/ui/art/mice/round-back.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,"Lamzu Maya M, Thorn V2",core/ui/art/mice/round-back.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Lamzu Maya X,core/ui/art/mice/round-back.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Lamzu Maya X V2,core/ui/art/mice/round-back.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Lamzu Mini,core/ui/art/mice/wide-rear.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Lamzu Orcus,core/ui/art/mice/wide-rear.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Lamzu Orcus V2,core/ui/art/mice/wide-rear.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Lamzu Paro Aurora,core/ui/art/mice/right-split.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Lamzu Tachi,core/ui/art/mice/slim-split.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Lamzu Tachi Lite,core/ui/art/mice/slim-split.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Lamzu Thorn,core/ui/art/mice/right-taper.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Lamzu Thorn V2,core/ui/art/mice/right-taper.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,LunaFury LUNA33,core/ui/art/mice/slim-split.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,LunaFury TYPE33,core/ui/art/mice/slim-split.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,MCHOSE A5 Pro Max Gen 1,core/ui/art/mice/round-back.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,MCHOSE A7 V2 Pro,core/ui/art/mice/slim-split.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,MCHOSE A7 V2 Pro+,core/ui/art/mice/slim-split.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,MCHOSE A7 V2 Ultra,core/ui/art/mice/slim-split.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,MCHOSE A7 V2 Ultra+,core/ui/art/mice/slim-split.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,"MCHOSE A7 V2, A5 V2",core/ui/art/mice/slim-split.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,"MCHOSE A7 V3, A5 V3, K7 V2",core/ui/art/mice/slim-split.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,MCHOSE K7 Ultra,core/ui/art/mice/slim-split.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,MCHOSE L7 Pro,core/ui/art/mice/slim-split.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,MCHOSE L7 Pro+,core/ui/art/mice/slim-split.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,"MCHOSE L7, M7, A7, K7",core/ui/art/mice/slim-split.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,MCHOSE M7 Ultra,core/ui/art/mice/slim-split.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Machenike L7,core/ui/art/mice/round-back.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Ninjutso Sora V1,core/ui/art/mice/wide-rear.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Ninjutso Sora V2,core/ui/art/mice/wide-rear.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Ninjutso Ten,core/ui/art/mice/slim-split.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Pulsar 8K,integrations/aim/art/pulsar-8k.svg,model,,0,0,0
+AimNGine (multi-brand),mouse,Pulsar Feinmann F01,integrations/aim/art/feinmann-f01.svg,model,,7,2,0
+AimNGine (multi-brand),mouse,Pulsar Feinmann F01 Noctua,integrations/aim/art/feinmann-f01.svg,model,,7,2,0
+AimNGine (multi-brand),mouse,Pulsar LED 8K,integrations/aim/art/pulsar-8k.svg,model,,0,0,0
+AimNGine (multi-brand),mouse,Pulsar Link 2,core/ui/art/mice/receiver.svg,family,,0,0,0
+AimNGine (multi-brand),mouse,Pulsar Link 8K,core/ui/art/mice/receiver.svg,family,,0,0,0
+AimNGine (multi-brand),mouse,Pulsar Pro,core/ui/art/mice/receiver.svg,family,,0,0,0
+AimNGine (multi-brand),mouse,Pulsar TenZ,core/ui/art/mice/wide-rear.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Pulsar V3 1K,core/ui/art/mice/receiver.svg,family,,0,0,0
+AimNGine (multi-brand),mouse,Pulsar V3 8K,core/ui/art/mice/receiver.svg,family,,0,0,0
+AimNGine (multi-brand),mouse,Pulsar X2 CrazyLight,core/ui/art/mice/wide-rear.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Pulsar X2 CrazyLight Mini,core/ui/art/mice/wide-rear.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Pulsar X2 V3,core/ui/art/mice/wide-rear.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Pulsar X2 V3 eS,core/ui/art/mice/wide-rear.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Pulsar X2 Wired,core/ui/art/mice/wide-rear.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Pulsar X2 Wireless,core/ui/art/mice/wide-rear.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,"Pulsar X2, X2V2, X2H, X2A, Xlite",core/ui/art/mice/wide-rear.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Pulsar X2A V3,core/ui/art/mice/ambidextrous.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Pulsar X2A Wired,core/ui/art/mice/ambidextrous.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Pulsar X2H Wired,core/ui/art/mice/wide-rear.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Pulsar X2N CrazyLight,core/ui/art/mice/wide-rear.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Pulsar X3,core/ui/art/mice/right-ridge.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Pulsar X3 LHD,core/ui/art/mice/left-ridge.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Pulsar X3 LHD CrazyLight,core/ui/art/mice/left-ridge.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Pulsar Xlite V4,core/ui/art/mice/right-split.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Pulsar Xlite Wired,core/ui/art/mice/right-vents.svg,family,,8,4,0
+AimNGine (multi-brand),mouse,Pulsar ZywOo The Chosen X,core/ui/art/mice/right-split.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,RY6601 (Xinmeng M3),core/ui/art/mice/narrow-split.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Rapoo VT2,core/ui/art/mice/slim-split.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Rapoo VT2 Max,core/ui/art/mice/slim-split.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Redragon K1NG M724,core/ui/art/mice/slim-split.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Redragon M719RGB Pro,core/ui/art/mice/oval-grip.svg,family,,8,2,0
+AimNGine (multi-brand),mouse,Redragon M901,core/ui/art/mice/wing-keypad.svg,family,,20,4,0
+AimNGine (multi-brand),mouse,Redragon M908,core/ui/art/mice/wing-keypad.svg,family,,20,4,0
+AimNGine (multi-brand),mouse,Redragon M933-ULT,core/ui/art/mice/slim-switch.svg,family,,8,2,0
+AimNGine (multi-brand),mouse,"Redragon M991, M913",core/ui/art/mice/wing-keypad.svg,family,,20,4,0
+AimNGine (multi-brand),mouse,Redragon Mirage M690 Pro,core/ui/art/mice/wing-vee.svg,family,,8,2,0
+AimNGine (multi-brand),mouse,Redragon Predator M612,core/ui/art/mice/right-paddles.svg,family,,8,4,0
+AimNGine (multi-brand),mouse,Redragon Storm M808,core/ui/art/mice/honeycomb.svg,family,,8,2,0
+AimNGine (multi-brand),mouse,"Scyrox V8, V6",core/ui/art/mice/slim-split.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Scyrox V8S,core/ui/art/mice/slim-split.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Sprime PM1,core/ui/art/mice/round-back.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Unius Black Lotus,core/ui/art/mice/open-frame.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,VAXEE AX Wireless,core/ui/art/mice/round-back.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,VAXEE E1 Wireless,core/ui/art/mice/right-taper.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,VAXEE Wireless,core/ui/art/mice/receiver.svg,family,,0,0,0
+AimNGine (multi-brand),mouse,VAXEE XE V2 Wireless,core/ui/art/mice/round-back.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,VAXEE XE Wireless,core/ui/art/mice/round-back.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,VAXEE XE-S Wireless,core/ui/art/mice/round-back.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,VAXEE XE-S-L Wireless,core/ui/art/mice/round-back.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,VAXEE x Ninjutso Sora Wireless,core/ui/art/mice/wide-rear.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,VGN Dragonfly F2 Master+,core/ui/art/mice/round-back.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,"VXE R1 NK, ATK NearLink",core/ui/art/mice/slim-split.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,"VXE R1 SE+, R1 Pro, R1 Pro Max",core/ui/art/mice/slim-split.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,"VXE R1, R1 Pro, R1 Pro Max",core/ui/art/mice/slim-split.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Vancer Akitsu 3395,core/ui/art/mice/open-frame.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,Vancer Akitsu Medium 3950,core/ui/art/mice/open-frame.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,WLMouse Beast Max,core/ui/art/mice/open-frame.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,WLMouse Beast Mini,core/ui/art/mice/open-frame.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,WLMouse Beast X,core/ui/art/mice/open-frame.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,ZOWIE EC-CW,core/ui/art/mice/right-taper.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,ZYGEN NP-01 Ergo Wireless,core/ui/art/mice/right-taper.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,ZYGEN NP-01 Wireless,core/ui/art/mice/right-taper.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,ZYGEN NP-01S Ergo Wireless,core/ui/art/mice/right-taper.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,ZYGEN NP-01S V2 Wireless,core/ui/art/mice/right-taper.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,ZYGEN NP-01S V3 Wireless,core/ui/art/mice/right-taper.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,ZYGEN NP-01S Wireless,core/ui/art/mice/right-taper.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,"Zaopin Z1 Pro Max, Z2",core/ui/art/mice/round-back.svg,family,,7,2,0
+AimNGine (multi-brand),mouse,"Zaopin Z1 Pro, Z1 Pro Max, Z2",core/ui/art/mice/round-back.svg,family,,7,2,0
 Cooler Master,gpu,AMD Radeon RX 6000,core/ui/art/desk/tri-frame.svg,family,,0,0,0
 Cooler Master,gpu,AMD Radeon RX 6900,core/ui/art/desk/tri-frame.svg,family,,0,0,0
 Cooler Master,keyboard,CK351,core/ui/art/keys/full-plate.svg,family,Full,0,0,0
@@ -308,10 +399,13 @@ Cooler Master,keyboard,SK652,core/ui/art/keys/full-plate.svg,family,Full,0,0,0
 Cooler Master,keyboard,SK653,core/ui/art/keys/full-plate.svg,family,Full,0,0,0
 Cooler Master,mouse,MM530,integrations/coolermaster/art/mm530.svg,model,,8,2,0
 Cooler Master,mouse,MM531,integrations/coolermaster/art/mm530.svg,model,,8,2,0
+Cooler Master,mouse,MM710,core/ui/art/mice/honeycomb.svg,family,,8,2,0
 Cooler Master,mouse,MM711,core/ui/art/mice/honeycomb.svg,family,,8,2,0
 Cooler Master,mouse,MM712,core/ui/art/mice/honeycomb.svg,family,,8,2,0
+Cooler Master,mouse,MM712 / MM731,core/ui/art/mice/honeycomb.svg,family,,8,2,0
 Cooler Master,mouse,MM720,core/ui/art/mice/wide-vents.svg,family,,7,2,0
 Cooler Master,mouse,MM730,core/ui/art/mice/right-taper.svg,family,,7,2,0
+Cooler Master,mouse,MM731,core/ui/art/mice/right-taper.svg,family,,7,2,0
 Cooler Master,mousepad,MP750 Large,core/ui/art/desk/pad-woven-large.svg,family,,0,0,0
 Cooler Master,mousepad,MP750 Medium,core/ui/art/desk/pad-woven.svg,family,,0,0,0
 Cooler Master,mousepad,MP750 XL,core/ui/art/desk/pad-woven-xl.svg,family,,0,0,0
@@ -514,9 +608,11 @@ Endorfy and SPC Gear,keyboard,Endorfy Thock V2 Compact,core/ui/art/keys/compact-
 Endorfy and SPC Gear,keyboard,Endorfy Thock V2 Compact Wireless,core/ui/art/keys/compact-bevel.svg,family,Compact,0,0,0
 Endorfy and SPC Gear,keyboard,Endorfy Thock V2 TKL Wireless,core/ui/art/keys/tenkeyless-bevel.svg,family,Tenkeyless,0,0,0
 Endorfy and SPC Gear,keyboard,Endorfy Thock V2 Wireless,core/ui/art/keys/full-bevel.svg,family,Full,0,0,0
+Endorfy and SPC Gear,keyboard,SPC Gear GK550 Omnis,core/ui/art/keys/full-notch-rest.svg,model,Full,0,0,0
 Endorfy and SPC Gear,keyboard,SPC Gear GK630K,core/ui/art/keys/tenkeyless-bevel.svg,family,Tenkeyless,0,0,0
 Endorfy and SPC Gear,keyboard,SPC Gear GK650K,core/ui/art/keys/full-roll.svg,family,Full,0,0,0
 Endorfy and SPC Gear,keyboard,SPC Gear GK650K Omnis,core/ui/art/keys/full-roll.svg,family,Full,0,0,0
+Endorfy and SPC Gear,microphone,SPC Gear SM950,core/ui/art/audio/spider-arm.svg,model,,0,0,2
 Endorfy and SPC Gear,mouse,Endorfy LIV,core/ui/art/mice/triangle-vents.svg,family,,8,2,0
 Endorfy and SPC Gear,mouse,Endorfy LIV Plus Wireless,core/ui/art/mice/triangle-vents.svg,family,,8,2,0
 Endorfy and SPC Gear,mouse,Endorfy LIV Wireless,core/ui/art/mice/triangle-vents.svg,family,,8,2,0
@@ -534,6 +630,46 @@ GIGABYTE,mouse,AORUS M2,core/ui/art/mice/oval-grip.svg,family,,8,2,0
 GIGABYTE,strip,AORUS ATC800,core/ui/art/desk/air-cooler.svg,family,,0,0,0
 GIGABYTE,strip,AORUS C300 GLASS,core/ui/art/desk/glass-pc.svg,family,,0,0,0
 GIGABYTE,strip,AORUS WATERFORCE X II 360,core/ui/art/desk/liquid-cooler-long.svg,family,,0,0,0
+Game controllers,controller,8BitDo Ultimate 2 Wireless,core/ui/art/gamepad.svg,family,,0,0,0
+Game controllers,controller,8BitDo Ultimate 3C+,core/ui/art/gamepad.svg,family,,0,0,0
+Game controllers,controller,ASUS ROG Raikiri II,core/ui/art/gamepad.svg,family,,0,0,0
+Game controllers,controller,ASUS ROG Raikiri II (2.4 GHz),core/ui/art/gamepad.svg,family,,0,0,0
+Game controllers,controller,BEITONG KP40D,core/ui/art/gamepad.svg,family,,0,0,0
+Game controllers,controller,"BIGBIG WON Rainbow 2 Pro, Black Shark",core/ui/art/gamepad.svg,family,,0,0,0
+Game controllers,controller,Flydigi Apex 5,core/ui/art/pads/offset-panel.svg,family,,0,0,0
+Game controllers,controller,Flydigi Apex 6,core/ui/art/pads/offset-panel.svg,family,,0,0,0
+Game controllers,controller,Flydigi Vader 5 Pro,core/ui/art/gamepad.svg,family,,0,0,0
+Game controllers,controller,GameSir Cyclone 2,core/ui/art/gamepad.svg,family,,0,0,0
+Game controllers,controller,GameSir Cyclone 2 (2.4 GHz),core/ui/art/gamepad.svg,family,,0,0,0
+Game controllers,controller,GameSir G7 Pro 8K PC,core/ui/art/gamepad.svg,family,,0,0,0
+Game controllers,controller,GameSir G7 Pro 8K PC (2.4 GHz),core/ui/art/gamepad.svg,family,,0,0,0
+Game controllers,controller,"GameSir Nova 2, Nova 2 Lite",core/ui/art/gamepad.svg,family,,0,0,0
+Game controllers,controller,"GameSir Nova 2, Nova 2 Lite (2.4 GHz)",core/ui/art/gamepad.svg,family,,0,0,0
+Game controllers,controller,GameSir Nova Vision,core/ui/art/gamepad.svg,family,,0,0,0
+Game controllers,controller,GameSir Nova Vision (2.4 GHz),core/ui/art/gamepad.svg,family,,0,0,0
+Game controllers,controller,"GameSir Super Nova, Tarantula Pro",core/ui/art/gamepad.svg,family,,0,0,0
+Game controllers,controller,LeadJoy Saber Plus,core/ui/art/gamepad.svg,family,,0,0,0
+Game controllers,controller,NVIDIA SHIELD Controller,core/ui/art/gamepad.svg,family,,0,0,0
+Game controllers,controller,Nintendo Joy-Con (L),core/ui/art/pads/half-left.svg,family,,0,0,0
+Game controllers,controller,Nintendo Joy-Con (R),core/ui/art/pads/half-right.svg,family,,0,0,0
+Game controllers,controller,Nintendo Switch Pro Controller,core/ui/art/pads/offset-four.svg,family,,0,0,0
+Game controllers,controller,Sony DualSense,core/ui/art/pads/twin-touch.svg,family,,0,1,0
+Game controllers,controller,Sony DualSense Edge,core/ui/art/pads/twin-touch.svg,family,,0,1,0
+Game controllers,controller,Sony DualShock 4,core/ui/art/pads/twin-bar.svg,family,,0,1,0
+Game controllers,controller,Sony DualShock 4 (2016),core/ui/art/pads/twin-bar.svg,family,,0,1,0
+Game controllers,controller,Sony DualShock 4 USB Wireless Adapter,core/ui/art/pads/twin-bar.svg,family,,0,1,0
+Game controllers,controller,Steam Controller,core/ui/art/pads/quad-touch.svg,family,,0,0,0
+Game controllers,controller,Steam Controller (2.4 GHz),core/ui/art/pads/quad-touch.svg,family,,0,0,0
+Game controllers,controller,Steam Controller (2015),core/ui/art/pads/round-touch.svg,family,,0,0,0
+Game controllers,controller,Xbox 360 Controller,core/ui/art/gamepad.svg,family,,0,0,0
+Game controllers,controller,Xbox 360 Wireless Receiver,core/ui/art/gamepad.svg,family,,0,0,0
+Game controllers,controller,Xbox Adaptive Controller,core/ui/art/gamepad.svg,family,,0,0,0
+Game controllers,controller,Xbox Elite Controller,core/ui/art/gamepad.svg,family,,0,0,0
+Game controllers,controller,Xbox Elite Series 2,core/ui/art/gamepad.svg,family,,0,0,0
+Game controllers,controller,Xbox One Controller,core/ui/art/gamepad.svg,family,,0,0,0
+Game controllers,controller,Xbox One S Controller,core/ui/art/gamepad.svg,family,,0,0,0
+Game controllers,controller,Xbox Wireless Adapter,core/ui/art/gamepad.svg,family,,0,0,0
+Game controllers,controller,Xbox Wireless Controller,core/ui/art/gamepad.svg,family,,0,0,0
 Genesis,headset,HX88,core/ui/art/audio/tall-vents.svg,family,,0,0,4
 Genesis,headset,Neon 764 Black,core/ui/art/audio/gimbal-ring.svg,family,,0,2,4
 Genesis,headset,Neon 764 White,core/ui/art/audio/gimbal-ring.svg,family,,0,2,4
@@ -579,6 +715,7 @@ HyperX,headset,Cloud MIX Buds,core/ui/art/audio/stem-earbuds.svg,family,,0,0,2
 HyperX,headset,Cloud Mix 2,core/ui/art/audio/hinged-oval.svg,family,,0,0,3
 HyperX,headset,Cloud Mix Buds 2,core/ui/art/audio/stem-earbuds.svg,family,,0,0,2
 HyperX,headset,Cloud Stinger 2 Wireless,core/ui/art/audio/swing-boom.svg,family,,0,0,4
+HyperX,headset,Cloud Core Wireless,core/ui/art/audio/swing-boom.svg,family,,0,0,4
 HyperX,headset,Cloud Stinger Core 7.1,core/ui/art/audio/swing-boom.svg,family,,0,0,4
 HyperX,headset,Cloud Stinger Core Wireless,core/ui/art/audio/swing-boom.svg,family,,0,0,4
 HyperX,headset,Cloud Stinger S,core/ui/art/audio/swing-boom.svg,family,,0,0,4
@@ -861,6 +998,7 @@ MSI,gpu,Radeon RX 6900 XT Gaming Z Trio,core/ui/art/desk/tri-claw.svg,family,,0,
 MSI,gpu,Radeon RX 6950 XT Gaming X Trio,core/ui/art/desk/tri-claw.svg,family,,0,0,0
 MSI,gpu,Radeon RX 7900 XT Gaming Trio Classic,core/ui/art/desk/tri-claw.svg,family,,0,0,0
 MSI,gpu,Radeon RX 7900 XTX Gaming X Trio,core/ui/art/desk/tri-claw.svg,family,,0,0,0
+MSI,keyboard,STRIKE PRO WIRELESS,core/ui/art/keys/full-media-plate.svg,family,Full,0,0,0
 MSI,keyboard,Vigor GK30,core/ui/art/keys/full-chin.svg,family,Full,0,0,0
 MSI,motherboard,B840M GAMING WIFI6E (MS-7E76),core/ui/art/desk/board-compact-white-pair.svg,family,,0,0,0
 MSI,motherboard,B850 GAMING PLUS WIFI (MS-7E56),core/ui/art/desk/board-full.svg,family,,0,0,0
@@ -897,7 +1035,11 @@ MSI,motherboard,PRO Z890-P WIFI (MS-7E34),core/ui/art/desk/board-long-pro.svg,fa
 MSI,motherboard,X870 GAMING PLUS WIFI (MS-7E47),core/ui/art/desk/board-full.svg,family,,0,0,0
 MSI,motherboard,X870E GAMING PLUS WIFI (MS-7E70),core/ui/art/desk/board-full.svg,family,,0,0,0
 MSI,motherboard,Z890 GAMING PLUS WIFI (MS-7E34),core/ui/art/desk/board-long-stripe.svg,family,,0,0,0
+MSI,mouse,CLUTCH GM31 LIGHTWEIGHT WIRELESS,core/ui/art/mice/balanced-vee.svg,family,,8,2,0
+MSI,mouse,VERSA 300 ELITE WIRELESS,core/ui/art/mice/notch-vee.svg,family,,8,2,0
+MSI,mouse,VERSA PRO WIRELESS,core/ui/art/mice/diagonal-strip.svg,model,,11,4,0
 MSI,strip,Gaming Monitor,core/ui/art/desk/monitor.svg,family,,0,0,0
+MSI,strip,MOUSE DOCK PRO,core/ui/art/desk/slope-dock.svg,model,,0,0,0
 Network lighting,strip,E1.31 (sACN),core/ui/art/desk/strips.svg,family,,0,0,0
 Network lighting,strip,Govee LAN,core/ui/art/desk/strips.svg,family,,0,0,0
 Network lighting,strip,"Nanoleaf Light Panels, Canvas, Shapes, Elements, Lines",core/ui/art/desk/panels.svg,family,,0,0,0
@@ -953,6 +1095,7 @@ Nubi and AJAZZ,keyboard,Nubi NK87 HE,core/ui/art/keys/tenkeyless-wide.svg,family
 "QMK, VIA, Vial and other keyboards",keyboard,Keychron Q5 HE,integrations/via/art/q5.svg,model,Knob96,0,0,0
 "QMK, VIA, Vial and other keyboards",keyboard,Keychron Q6 HE,integrations/via/art/q6.svg,model,DialFull,0,0,0
 "QMK, VIA, Vial and other keyboards",keyboard,Keychron Q6 HE 8K,integrations/via/art/q6.svg,model,DialFull,0,0,0
+"QMK, VIA, Vial and other keyboards",keyboard,Keychron Q6 Ultra 8K,integrations/via/art/q6.svg,model,DialFull,0,0,0
 "QMK, VIA, Vial and other keyboards",keyboard,Kochi Hummingbird 68,core/ui/art/keys/compact-low.svg,family,Compact,0,0,0
 "QMK, VIA, Vial and other keyboards",keyboard,MADLIONS MAD68 HE,core/ui/art/keys/compact-loop.svg,family,Compact,0,0,0
 "QMK, VIA, Vial and other keyboards",keyboard,MCHOSE Ace 68 Air II,core/ui/art/keys/compact-loop.svg,family,Compact,0,0,0

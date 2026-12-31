@@ -193,6 +193,22 @@ pub(super) fn wl_power(port: &mut dyn Port) -> Result<Settings, Error> {
     }
 }
 
+/// Read-only as well. Nobody has confirmed this command as a write on WLMouse.
+pub(super) fn wl_rate(port: &mut dyn Port) -> Result<u32, Error> {
+    let mut ask = |address, length, arguments: &[u8]| {
+        exchange_status(port, MOUSE, address, length, arguments, true)?.ok_or(Error::Unavailable)
+    };
+    let profile = *ask(Question::Profile.address(), 1, &[])?
+        .first()
+        .ok_or(Error::UnexpectedReply)?;
+    match ask(Field::Rate.read(), Field::Rate.length(), &[profile])?.as_slice() {
+        &[found, code] if found == profile => {
+            mouse::rate_from_code(&RATES, code).ok_or(Error::UnexpectedReply)
+        }
+        _ => Err(Error::UnexpectedReply),
+    }
+}
+
 impl Lamzu {
     fn ask(&self, port: &mut dyn Port, question: Question) -> Result<Vec<u8>, Error> {
         let length = match question {
@@ -714,6 +730,19 @@ mod tests {
         }
 
         fn pause(&mut self, _: Duration) {}
+    }
+
+    #[test]
+    fn wlmouse_reports_the_rate_of_its_active_profile() {
+        let mut mouse = Inca::new();
+        assert_eq!(wl_rate(&mut mouse), Ok(4000));
+        mouse.fields.insert((1, 0x80), vec![0x02, 0x40]);
+        assert_eq!(wl_rate(&mut mouse), Err(Error::UnexpectedReply));
+        mouse.fields.insert((1, 0x80), vec![0x01, 0x03]);
+        assert_eq!(wl_rate(&mut mouse), Err(Error::UnexpectedReply));
+        mouse.fields.remove(&(1, 0x80));
+        assert_eq!(wl_rate(&mut mouse), Err(Error::Unavailable));
+        assert!(mouse.written.is_empty());
     }
 
     #[test]

@@ -12,8 +12,8 @@ Own a device on this list? [Tell us what works](https://github.com/matiserv/NGin
 
 | Brand | Tested on hardware | Expected to work | Detection only |
 | --- | ---: | ---: | ---: |
-| SteelSeries | 3 | 175 | 0 |
-| HyperX | 0 | 57 | 0 |
+| SteelSeries | 3 | 174 | 0 |
+| HyperX | 0 | 58 | 0 |
 | Logitech | 2 | 110 | 5 |
 | Razer | 0 | 425 | 51 |
 | Genesis | 0 | 12 | 16 |
@@ -21,12 +21,13 @@ Own a device on this list? [Tell us what works](https://github.com/matiserv/NGin
 | Nubi and AJAZZ | 0 | 15 | 0 |
 | Corsair | 0 | 133 | 0 |
 | Wooting | 0 | 15 | 0 |
-| QMK, VIA, Vial and other keyboards | 0 | 45 | 0 |
+| QMK, VIA, Vial and other keyboards | 1 | 45 | 0 |
 | ROCCAT and Turtle Beach | 0 | 50 | 12 |
-| Endorfy and SPC Gear | 0 | 17 | 5 |
-| Cooler Master | 0 | 39 | 10 |
-| MSI | 0 | 160 | 0 |
-| AimNGine (multi-brand mice) | 0 | 148 | 1 |
+| Endorfy and SPC Gear | 0 | 17 | 7 |
+| Cooler Master | 0 | 42 | 10 |
+| MSI | 2 | 163 | 0 |
+| AimNGine (multi-brand) | 0 | 236 | 3 |
+| Game controllers | 0 | 40 | 0 |
 | Network lighting | 0 | 5 | 0 |
 | ASUS | 0 | 125 | 2 |
 | GIGABYTE | 2 | 9 | 0 |
@@ -194,7 +195,6 @@ Own a device on this list? [Tell us what works](https://github.com/matiserv/NGin
 - Arctis 7X
 - Arctis 7X+
 - Arctis 9
-- Arctis 9 (newer)
 - Arctis GameBuds
 - Arctis GameBuds X
 - Arctis Nova 3
@@ -293,6 +293,7 @@ Own a device on this list? [Tell us what works](https://github.com/matiserv/NGin
 - Cloud Alpha 2 Wireless
 - Cloud Alpha S
 - Cloud Alpha Wireless
+- Cloud Core Wireless
 - Cloud Flight 2
 - Cloud Flight S
 - Cloud Flight Wireless
@@ -1306,6 +1307,13 @@ Own a device on this list? [Tell us what works](https://github.com/matiserv/NGin
 
 ## QMK, VIA, Vial and other keyboards
 
+### Tested on hardware
+
+**Keyboards**
+
+- Keychron Q6 Ultra 8K
+
+
 ### Expected to work
 
 **Keyboards**
@@ -1488,6 +1496,7 @@ Own a device on this list? [Tell us what works](https://github.com/matiserv/NGin
 
 - Endorfy Thock TKL
 - Endorfy Thock V2
+- SPC Gear GK550 Omnis
 - SPC Gear GK650K Omnis
 
 **Mice**
@@ -1497,6 +1506,10 @@ Own a device on this list? [Tell us what works](https://github.com/matiserv/NGin
 **Headsets**
 
 - Endorfy VIRO Infra
+
+**Microphones**
+
+- SPC Gear SM950
 
 
 ## Cooler Master
@@ -1529,10 +1542,13 @@ Own a device on this list? [Tell us what works](https://github.com/matiserv/NGin
 **Mice**
 
 - MM530
+- MM710
 - MM711
 - MM712
+- MM712 / MM731
 - MM720
 - MM730
+- MM731
 
 **Mouse pads**
 
@@ -1579,11 +1595,28 @@ Own a device on this list? [Tell us what works](https://github.com/matiserv/NGin
 
 ## MSI
 
+### Tested on hardware
+
+**Mice**
+
+- VERSA PRO WIRELESS
+
+**Light strips and accessories**
+
+- MOUSE DOCK PRO
+
+
 ### Expected to work
 
 **Keyboards**
 
+- STRIKE PRO WIRELESS
 - Vigor GK30
+
+**Mice**
+
+- CLUTCH GM31 LIGHTWEIGHT WIRELESS
+- VERSA 300 ELITE WIRELESS
 
 **Motherboards**
 
@@ -1757,26 +1790,41 @@ Own a device on this list? [Tell us what works](https://github.com/matiserv/NGin
 
 Search for the MS- code on your board or its USB ID. Several boards can share a controller. Board IDs are excluded from the model totals. See the exact model checks for [native 761](docs/msi-761.md) and [OpenRGB](docs/review-msi.md).
 
-## AimNGine (multi-brand mice)
+## AimNGine (multi-brand)
 
 ### Expected to work
+
+**Keyboards**
+
+- ATK A87 Ultra
+- Alienware Pro Wireless Keyboard
+- CHERRY MX 2.0S WL Pro
+- CHERRY MX 2.0S Wireless
+- CHERRY MX 3.0S Wireless
+- CHERRY PIXIU 75
 
 **Mice**
 
 - 8BitDo Retro R8
 - A4Tech Bloody R36 Ultra
+- AJAZZ AJ179 V2
 - ATK A9 Plus NearLink
 - ATK A9 Ultimate
 - ATK F1 Pro Max
 - ATK X1 Pro Max
 - ATK X1 Pro Max, F1 Pro Max
+- ATK ZERO
+- AULA SC580
 - Angry Miao Infinity .100
 - Attack Shark R5 Ultra
 - Attack Shark R6
 - Attack Shark R8
 - Attack Shark RS3 Ultra
 - CRDRAKO KO-ONE
+- Darmoshark M3
+- Darmoshark M3S
 - Darmoshark M5 V2
+- Darmoshark N5, M3S Pro
 - Delux M600 Pro, Attack Shark X11
 - Delux M800 Pro
 - Endgame Gear EL1
@@ -1857,7 +1905,20 @@ Search for the MS- code on your board or its USB ID. Several boards can share a 
 - LunaFury LUNA33
 - LunaFury TYPE33
 - MCHOSE A5 Pro Max Gen 1
+- MCHOSE A7 V2 Pro
+- MCHOSE A7 V2 Pro+
+- MCHOSE A7 V2 Ultra
+- MCHOSE A7 V2 Ultra+
+- MCHOSE A7 V2, A5 V2
+- MCHOSE A7 V3, A5 V3, K7 V2
+- MCHOSE K7 Ultra
+- MCHOSE L7 Pro+
+- MCHOSE L7, M7, A7, K7
+- MCHOSE M7 Ultra
+- Machenike L7
 - Ninjutso Sora V1
+- Ninjutso Sora V2
+- Ninjutso Ten
 - Pulsar 8K
 - Pulsar Feinmann F01
 - Pulsar Feinmann F01 Noctua
@@ -1899,9 +1960,18 @@ Search for the MS- code on your board or its USB ID. Several boards can share a 
 - Redragon Storm M808
 - Scyrox V8, V6
 - Scyrox V8S
+- Sprime PM1
 - Unius Black Lotus
+- VAXEE AX Wireless
 - VAXEE E1 Wireless
+- VAXEE Wireless
+- VAXEE XE V2 Wireless
+- VAXEE XE Wireless
+- VAXEE XE-S Wireless
+- VAXEE XE-S-L Wireless
+- VAXEE x Ninjutso Sora Wireless
 - VGN Dragonfly F2 Master+
+- VXE R1 NK, ATK NearLink
 - VXE R1 SE+, R1 Pro, R1 Pro Max
 - VXE R1, R1 Pro, R1 Pro Max
 - Vancer Akitsu 3395
@@ -1909,8 +1979,65 @@ Search for the MS- code on your board or its USB ID. Several boards can share a 
 - WLMouse Beast Max
 - WLMouse Beast Mini
 - WLMouse Beast X
+- ZOWIE EC-CW
+- ZYGEN NP-01 Ergo Wireless
+- ZYGEN NP-01 Wireless
+- ZYGEN NP-01S Ergo Wireless
+- ZYGEN NP-01S V2 Wireless
+- ZYGEN NP-01S V3 Wireless
+- ZYGEN NP-01S Wireless
 - Zaopin Z1 Pro Max, Z2
 - Zaopin Z1 Pro, Z1 Pro Max, Z2
+
+**Headsets**
+
+- AKG N9 Hybrid
+- ATK N9 V2 Pro
+- ATK N9 V2 Ultimate
+- ATK N9 V2 Ultra
+- AULA A700
+- Alienware AW920H
+- Alienware Pro Wireless Headset
+- Audeze Maxwell
+- Audeze Maxwell 2
+- Audeze Maxwell 2 ANC
+- EPOS H3PRO Hybrid
+- FIFINE HT6
+- Fractal Design Scape
+- JBL Quantum 350 Wireless
+- JBL Quantum 360 Wireless
+- JBL Quantum 520 Wireless
+- JBL Quantum 520X Wireless
+- JBL Quantum 610 Wireless
+- JBL Quantum 650 Wireless
+- JBL Quantum 650X Wireless
+- JBL Quantum 800
+- JBL Quantum 810 Wireless
+- JBL Quantum 850 Wireless
+- JBL Quantum 910 Wireless
+- JBL Quantum 910P Wireless
+- JBL Quantum 950 Wireless
+- JBL Quantum 950X Wireless
+- Jabra Engage 75
+- Jabra Evolve 75
+- Jabra Evolve2 65 Flex
+- Jabra Evolve3 75
+- Jabra Link 370
+- Jabra Link 380
+- Jabra Link 390
+- Lenovo Wireless VoIP Headset
+- MCHOSE R9
+- MCHOSE V9 Pro
+- MCHOSE V9 Pro 2
+- MCHOSE V9 Turbo
+- MCHOSE X9
+- MOONDROP GM01 Pro
+- Skullcandy Crusher PLYR 720
+- Skullcandy PLYR
+- Sony INZONE Buds
+- Sony INZONE H5
+- Sony INZONE H9 II
+- VGN OMNISOUND
 
 
 ### Detection only
@@ -1918,6 +2045,59 @@ Search for the MS- code on your board or its USB ID. Several boards can share a 
 **Mice**
 
 - Delux M600 Pro USB
+
+**Headsets**
+
+- Poly BT600
+- Poly BT700
+
+
+## Game controllers
+
+### Expected to work
+
+**Controllers**
+
+- 8BitDo Ultimate 2 Wireless
+- 8BitDo Ultimate 3C+
+- ASUS ROG Raikiri II
+- ASUS ROG Raikiri II (2.4 GHz)
+- BEITONG KP40D
+- BIGBIG WON Rainbow 2 Pro, Black Shark
+- Flydigi Apex 5
+- Flydigi Apex 6
+- Flydigi Vader 5 Pro
+- GameSir Cyclone 2
+- GameSir Cyclone 2 (2.4 GHz)
+- GameSir G7 Pro 8K PC
+- GameSir G7 Pro 8K PC (2.4 GHz)
+- GameSir Nova 2, Nova 2 Lite
+- GameSir Nova 2, Nova 2 Lite (2.4 GHz)
+- GameSir Nova Vision
+- GameSir Nova Vision (2.4 GHz)
+- GameSir Super Nova, Tarantula Pro
+- LeadJoy Saber Plus
+- NVIDIA SHIELD Controller
+- Nintendo Joy-Con (L)
+- Nintendo Joy-Con (R)
+- Nintendo Switch Pro Controller
+- Sony DualSense
+- Sony DualSense Edge
+- Sony DualShock 4
+- Sony DualShock 4 (2016)
+- Sony DualShock 4 USB Wireless Adapter
+- Steam Controller
+- Steam Controller (2.4 GHz)
+- Steam Controller (2015)
+- Xbox 360 Controller
+- Xbox 360 Wireless Receiver
+- Xbox Adaptive Controller
+- Xbox Elite Controller
+- Xbox Elite Series 2
+- Xbox One Controller
+- Xbox One S Controller
+- Xbox Wireless Adapter
+- Xbox Wireless Controller
 
 
 ## rgbNgine (OpenRGB)
@@ -2131,265 +2311,442 @@ The driver reports temperature and power for these brands’ NVIDIA graphics car
 
 ## USB variants
 
-1736 distinct brand, name and VID/PID combinations. These overlap the model counts above. Integrations with dynamic routes or no exported USB IDs are omitted. Multiple ratings for one ID denote different variants.
+1990 distinct brand, name and VID/PID combinations. These overlap the model counts above. Integrations with dynamic routes or no exported USB IDs are omitted. Multiple ratings for one ID denote different variants.
 
 | Integration | Name | VID:PID | Rating |
 | --- | --- | --- | --- |
-| AimNGine (multi-brand mice) | 8BitDo Retro R8 | 2DC8:5206 | Expected |
-| AimNGine (multi-brand mice) | A4Tech Bloody R36 Ultra | 09DA:FA38 | Expected |
-| AimNGine (multi-brand mice) | ATK A9 Plus NearLink | 373B:10C9 | Expected |
-| AimNGine (multi-brand mice) | ATK A9 Plus NearLink | 373B:1115 | Expected |
-| AimNGine (multi-brand mice) | ATK A9 Ultimate | 373B:11B6 | Expected |
-| AimNGine (multi-brand mice) | ATK A9 Ultimate | 373B:11D9 | Expected |
-| AimNGine (multi-brand mice) | ATK F1 Pro Max | 373B:1015 | Expected |
-| AimNGine (multi-brand mice) | ATK X1 Pro Max | 373B:1017 | Expected |
-| AimNGine (multi-brand mice) | ATK X1 Pro Max, F1 Pro Max | 373B:101A | Expected |
-| AimNGine (multi-brand mice) | ATK X1 Pro Max, F1 Pro Max | 373B:101B | Expected |
-| AimNGine (multi-brand mice) | Angry Miao Infinity .100 | 3151:402A | Expected |
-| AimNGine (multi-brand mice) | Angry Miao Infinity .100 | 3151:402C | Expected |
-| AimNGine (multi-brand mice) | Angry Miao Infinity .100 | 3151:5007 | Expected |
-| AimNGine (multi-brand mice) | Attack Shark R5 Ultra | 373E:0046 | Expected |
-| AimNGine (multi-brand mice) | Attack Shark R5 Ultra | 373E:0047 | Expected |
-| AimNGine (multi-brand mice) | Attack Shark R6 | 373E:0021 | Expected |
-| AimNGine (multi-brand mice) | Attack Shark R6 | 373E:0022 | Expected |
-| AimNGine (multi-brand mice) | Attack Shark R8 | 373E:003A | Expected |
-| AimNGine (multi-brand mice) | Attack Shark R8 | 373E:003B | Expected |
-| AimNGine (multi-brand mice) | Attack Shark RS3 Ultra | 3554:F515 | Expected |
-| AimNGine (multi-brand mice) | Attack Shark RS3 Ultra | 3554:F517 | Expected |
-| AimNGine (multi-brand mice) | CRDRAKO KO-ONE | 373E:006A | Expected |
-| AimNGine (multi-brand mice) | CRDRAKO KO-ONE | 373E:006B | Expected |
-| AimNGine (multi-brand mice) | Darmoshark M5 V2 | 1915:0801 | Expected |
-| AimNGine (multi-brand mice) | Delux M600 Pro USB | 1D57:FA71 | Detection only |
-| AimNGine (multi-brand mice) | Delux M600 Pro, Attack Shark X11 | 1D57:FA60 | Expected |
-| AimNGine (multi-brand mice) | Delux M800 Pro | 248A:5B2E | Expected |
-| AimNGine (multi-brand mice) | Delux M800 Pro | 248A:5B2F | Expected |
-| AimNGine (multi-brand mice) | Endgame Gear EL1 | 3367:1988 | Expected |
-| AimNGine (multi-brand mice) | Endgame Gear OP1 | 3367:1906 | Expected |
-| AimNGine (multi-brand mice) | Endgame Gear OP1 8K | 3367:1964 | Expected |
-| AimNGine (multi-brand mice) | Endgame Gear OP1 8K Purple Frost | 3367:1976 | Expected |
-| AimNGine (multi-brand mice) | Endgame Gear OP1 8K v2 | 3367:1978 | Expected |
-| AimNGine (multi-brand mice) | Endgame Gear OP1 RGB | 3367:1905 | Expected |
-| AimNGine (multi-brand mice) | Endgame Gear OP1w 4K | 3367:1972 | Expected |
-| AimNGine (multi-brand mice) | Endgame Gear OP1w 4K v2 | 3367:1984 | Expected |
-| AimNGine (multi-brand mice) | Endgame Gear OP1w 4K, XM2w 4K | 3367:1970 | Expected |
-| AimNGine (multi-brand mice) | Endgame Gear OP1we | 3367:1961 | Expected |
-| AimNGine (multi-brand mice) | Endgame Gear OP1we | 3367:1962 | Expected |
-| AimNGine (multi-brand mice) | Endgame Gear XM1r | 3367:1903 | Expected |
-| AimNGine (multi-brand mice) | Endgame Gear XM2 8K | 3367:1966 | Expected |
-| AimNGine (multi-brand mice) | Endgame Gear XM2 8K v2 | 3367:1980 | Expected |
-| AimNGine (multi-brand mice) | Endgame Gear XM2w 4K | 3367:1968 | Expected |
-| AimNGine (multi-brand mice) | Endgame Gear XM2w 4K v2 | 3367:1982 | Expected |
-| AimNGine (multi-brand mice) | Endgame Gear XM2we | 3367:1960 | Expected |
-| AimNGine (multi-brand mice) | Fantech Helios II Pro | 3554:F521 | Expected |
-| AimNGine (multi-brand mice) | Finalmouse Starlight X | 361D:0300 | Expected |
-| AimNGine (multi-brand mice) | Finalmouse Starlight X | 361D:0301 | Expected |
-| AimNGine (multi-brand mice) | Finalmouse Starlight X | 361D:0310 | Expected |
-| AimNGine (multi-brand mice) | Finalmouse Starlight X | 361D:0311 | Expected |
-| AimNGine (multi-brand mice) | Finalmouse UltralightX | 361D:0100 | Expected |
-| AimNGine (multi-brand mice) | G-Wolves 8K (XVI:0) | 33E4:3854 | Expected |
-| AimNGine (multi-brand mice) | G-Wolves HTS Plus | 33E4:5418 | Expected |
-| AimNGine (multi-brand mice) | G-Wolves HTS Plus | 33E4:5419 | Expected |
-| AimNGine (multi-brand mice) | G-Wolves HTS Plus Pro | 33E4:5219 | Expected |
-| AimNGine (multi-brand mice) | G-Wolves HTX Ultra | 33E4:5618 | Expected |
-| AimNGine (multi-brand mice) | G-Wolves HTX Ultra | 33E4:5619 | Expected |
-| AimNGine (multi-brand mice) | GearHub V5 (AJAZZ, Attack Shark, Lingbao) | 3151:4026 | Expected |
-| AimNGine (multi-brand mice) | GearHub V5 (AJAZZ, Attack Shark, Lingbao) | 3151:402C | Expected |
-| AimNGine (multi-brand mice) | GearHub V5 (AJAZZ, Attack Shark, Lingbao) | 3151:402D | Expected |
-| AimNGine (multi-brand mice) | GearHub V5 (AJAZZ, Attack Shark, Lingbao) | 3151:5007 | Expected |
-| AimNGine (multi-brand mice) | Glorious Model D | 258A:0033 | Expected |
-| AimNGine (multi-brand mice) | Glorious Model D 2 Pro | 258A:201A | Expected |
-| AimNGine (multi-brand mice) | Glorious Model D 2 Pro | 258A:2034 | Expected |
-| AimNGine (multi-brand mice) | Glorious Model D 2 Pro 4K/8K | 258A:201C | Expected |
-| AimNGine (multi-brand mice) | Glorious Model D 2 Pro 4K/8K | 258A:2036 | Expected |
-| AimNGine (multi-brand mice) | Glorious Model D Wireless | 258A:2012 | Expected |
-| AimNGine (multi-brand mice) | Glorious Model D Wireless | 258A:2023 | Expected |
-| AimNGine (multi-brand mice) | Glorious Model D- Wireless | 258A:2014 | Expected |
-| AimNGine (multi-brand mice) | Glorious Model D- Wireless | 258A:2025 | Expected |
-| AimNGine (multi-brand mice) | Glorious Model I | 22D4:1503 | Expected |
-| AimNGine (multi-brand mice) | Glorious Model O 2 Pro | 258A:2019 | Expected |
-| AimNGine (multi-brand mice) | Glorious Model O 2 Pro | 258A:2033 | Expected |
-| AimNGine (multi-brand mice) | Glorious Model O 2 Pro 4K/8K | 258A:201B | Expected |
-| AimNGine (multi-brand mice) | Glorious Model O 2 Pro 4K/8K | 258A:2035 | Expected |
-| AimNGine (multi-brand mice) | Glorious Model O Eternal | 3794:A000 | Expected |
-| AimNGine (multi-brand mice) | Glorious Model O Pro | 258A:2015 | Expected |
-| AimNGine (multi-brand mice) | Glorious Model O Pro | 258A:2027 | Expected |
-| AimNGine (multi-brand mice) | Glorious Model O Wireless | 258A:2011 | Expected |
-| AimNGine (multi-brand mice) | Glorious Model O Wireless | 258A:2022 | Expected |
-| AimNGine (multi-brand mice) | Glorious Model O, O- | 258A:0036 | Expected |
-| AimNGine (multi-brand mice) | Glorious Model O- Wireless | 258A:2013 | Expected |
-| AimNGine (multi-brand mice) | Glorious Model O- Wireless | 258A:2024 | Expected |
-| AimNGine (multi-brand mice) | Glorious Series 2 Pro | 258A:201D | Expected |
-| AimNGine (multi-brand mice) | Glorious Series 2 Pro | 258A:2039 | Expected |
-| AimNGine (multi-brand mice) | Glorious Series One Pro | 258A:2018 | Expected |
-| AimNGine (multi-brand mice) | Glorious Series One Pro | 258A:2031 | Expected |
-| AimNGine (multi-brand mice) | HECATE G3M Pro | 320F:706B | Expected |
-| AimNGine (multi-brand mice) | HECATE G3M Pro | 320F:706E | Expected |
-| AimNGine (multi-brand mice) | Hator Quasar 3 Ultra | 379A:0CEC | Expected |
-| AimNGine (multi-brand mice) | Hitscan Hyperlight N | 3770:0194 | Expected |
-| AimNGine (multi-brand mice) | Hitscan Hyperlight X | 3770:0136 | Expected |
-| AimNGine (multi-brand mice) | Hitscan Hyperlight X, Hyperlight N | 3770:0300 | Expected |
-| AimNGine (multi-brand mice) | Incott G23 V2 Pro | 093A:522C | Expected |
-| AimNGine (multi-brand mice) | Incott G23 V2 Pro | 093A:622C | Expected |
-| AimNGine (multi-brand mice) | Keychron M1 | 3434:D035 | Expected |
-| AimNGine (multi-brand mice) | Keychron M2 | 3434:D03B | Expected |
-| AimNGine (multi-brand mice) | Keychron M2 Mini | 3434:D03D | Expected |
-| AimNGine (multi-brand mice) | Keychron M3 | 3434:D033 | Expected |
-| AimNGine (multi-brand mice) | Keychron M3 Mini | 3434:D036 | Expected |
-| AimNGine (multi-brand mice) | Keychron M5 8K | 3434:D048 | Expected |
-| AimNGine (multi-brand mice) | Keychron M6 | 3434:D029 | Expected |
-| AimNGine (multi-brand mice) | Keychron M6 | 3434:D060 | Expected |
-| AimNGine (multi-brand mice) | Keychron M6 8K | 3434:D049 | Expected |
-| AimNGine (multi-brand mice) | Lamzu Atlantis | 25A7:FA7B | Expected |
-| AimNGine (multi-brand mice) | Lamzu Atlantis | 25A7:FA7C | Expected |
-| AimNGine (multi-brand mice) | Lamzu Atlantis Mini | 37B0:0028 | Expected |
-| AimNGine (multi-brand mice) | Lamzu Atlantis Mini | 37B0:002A | Expected |
-| AimNGine (multi-brand mice) | Lamzu Atlantis Mini | 37B0:002B | Expected |
-| AimNGine (multi-brand mice) | Lamzu Atlantis Mini | 37B0:003E | Expected |
-| AimNGine (multi-brand mice) | Lamzu Atlantis Mini | 37B0:003F | Expected |
-| AimNGine (multi-brand mice) | Lamzu Atlantis OG Champion | 37B0:0025 | Expected |
-| AimNGine (multi-brand mice) | Lamzu Atlantis OG Champion | 37B0:0027 | Expected |
-| AimNGine (multi-brand mice) | Lamzu Atlantis, Maya, Thorn, Paro | 3554:F50D | Expected |
-| AimNGine (multi-brand mice) | Lamzu Atlantis, Maya, Thorn, Paro | 3554:F50F | Expected |
-| AimNGine (multi-brand mice) | Lamzu Atlantis, Maya, Thorn, Paro | 3554:F510 | Expected |
-| AimNGine (multi-brand mice) | Lamzu Aurora 1K | 37B0:0003 | Expected |
-| AimNGine (multi-brand mice) | Lamzu Aurora 8K | 37B0:0001 | Expected |
-| AimNGine (multi-brand mice) | Lamzu Aurora 8K | 37B0:0036 | Expected |
-| AimNGine (multi-brand mice) | Lamzu Aurora 8K | 37B0:0048 | Expected |
-| AimNGine (multi-brand mice) | Lamzu Inca 8K | 37B0:0009 | Expected |
-| AimNGine (multi-brand mice) | Lamzu Inca 8K | 37B0:000F | Expected |
-| AimNGine (multi-brand mice) | Lamzu Inca 8K | 37B0:0010 | Expected |
-| AimNGine (multi-brand mice) | Lamzu Inca V2 | 37B0:005A | Expected |
-| AimNGine (multi-brand mice) | Lamzu LX11 | 37B0:0058 | Expected |
-| AimNGine (multi-brand mice) | Lamzu Maya | 37B0:0011 | Expected |
-| AimNGine (multi-brand mice) | Lamzu Maya | 37B0:0013 | Expected |
-| AimNGine (multi-brand mice) | Lamzu Maya | 37B0:0015 | Expected |
-| AimNGine (multi-brand mice) | Lamzu Maya | 37B0:003C | Expected |
-| AimNGine (multi-brand mice) | Lamzu Maya | 37B0:0050 | Expected |
-| AimNGine (multi-brand mice) | Lamzu Maya M | 37B0:002C | Expected |
-| AimNGine (multi-brand mice) | Lamzu Maya M | 37B0:0052 | Expected |
-| AimNGine (multi-brand mice) | Lamzu Maya M, Thorn V2 | 37B0:002E | Expected |
-| AimNGine (multi-brand mice) | Lamzu Maya X | 373E:001C | Expected |
-| AimNGine (multi-brand mice) | Lamzu Maya X | 373E:001D | Expected |
-| AimNGine (multi-brand mice) | Lamzu Maya X | 373E:001E | Expected |
-| AimNGine (multi-brand mice) | Lamzu Maya X | 37B0:003A | Expected |
-| AimNGine (multi-brand mice) | Lamzu Maya X | 37B0:003B | Expected |
-| AimNGine (multi-brand mice) | Lamzu Maya X | 37B0:0044 | Expected |
-| AimNGine (multi-brand mice) | Lamzu Maya X V2 | 373E:0016 | Expected |
-| AimNGine (multi-brand mice) | Lamzu Maya X V2 | 37B0:001F | Expected |
-| AimNGine (multi-brand mice) | Lamzu Mini | 37B0:0046 | Expected |
-| AimNGine (multi-brand mice) | Lamzu Mini | 37B0:0054 | Expected |
-| AimNGine (multi-brand mice) | Lamzu Orcus | 37B0:0042 | Expected |
-| AimNGine (multi-brand mice) | Lamzu Orcus V2 | 37B0:0056 | Expected |
-| AimNGine (multi-brand mice) | Lamzu Paro Aurora | 37B0:0007 | Expected |
-| AimNGine (multi-brand mice) | Lamzu Paro Aurora | 37B0:000D | Expected |
-| AimNGine (multi-brand mice) | Lamzu Paro Aurora | 37B0:000E | Expected |
-| AimNGine (multi-brand mice) | Lamzu Tachi | 37B0:0005 | Expected |
-| AimNGine (multi-brand mice) | Lamzu Tachi | 37B0:000B | Expected |
-| AimNGine (multi-brand mice) | Lamzu Tachi | 37B0:000C | Expected |
-| AimNGine (multi-brand mice) | Lamzu Tachi Lite | 37B0:001C | Expected |
-| AimNGine (multi-brand mice) | Lamzu Tachi Lite | 37B0:001E | Expected |
-| AimNGine (multi-brand mice) | Lamzu Thorn | 37B0:0017 | Expected |
-| AimNGine (multi-brand mice) | Lamzu Thorn | 37B0:0019 | Expected |
-| AimNGine (multi-brand mice) | Lamzu Thorn | 37B0:001B | Expected |
-| AimNGine (multi-brand mice) | Lamzu Thorn V2 | 37B0:0021 | Expected |
-| AimNGine (multi-brand mice) | Lamzu Thorn V2 | 37B0:0023 | Expected |
-| AimNGine (multi-brand mice) | Lamzu Thorn V2 | 37B0:0030 | Expected |
-| AimNGine (multi-brand mice) | Lamzu Thorn V2 | 37B0:0032 | Expected |
-| AimNGine (multi-brand mice) | Lamzu Thorn V2 | 37B0:0040 | Expected |
-| AimNGine (multi-brand mice) | LunaFury LUNA33 | 373E:0032 | Expected |
-| AimNGine (multi-brand mice) | LunaFury LUNA33 | 373E:0033 | Expected |
-| AimNGine (multi-brand mice) | LunaFury TYPE33 | 373E:0054 | Expected |
-| AimNGine (multi-brand mice) | LunaFury TYPE33 | 373E:0084 | Expected |
-| AimNGine (multi-brand mice) | MCHOSE A5 Pro Max Gen 1 | 2023:F013 | Expected |
-| AimNGine (multi-brand mice) | MCHOSE A5 Pro Max Gen 1 | 2023:F015 | Expected |
-| AimNGine (multi-brand mice) | MCHOSE A5 Pro Max Gen 1 | 2023:F019 | Expected |
-| AimNGine (multi-brand mice) | Ninjutso Sora V1 | 248A:5B2E | Expected |
-| AimNGine (multi-brand mice) | Ninjutso Sora V1 | 248A:5B2F | Expected |
-| AimNGine (multi-brand mice) | Pulsar 8K | 3710:5406 | Expected |
-| AimNGine (multi-brand mice) | Pulsar Feinmann F01 | 3710:5404 | Expected |
-| AimNGine (multi-brand mice) | Pulsar Feinmann F01 Noctua | 3710:7507 | Expected |
-| AimNGine (multi-brand mice) | Pulsar LED 8K | 3710:5502 | Expected |
-| AimNGine (multi-brand mice) | Pulsar Link 2 | 3710:5504 | Expected |
-| AimNGine (multi-brand mice) | Pulsar Link 8K | 3710:5501 | Expected |
-| AimNGine (multi-brand mice) | Pulsar Pro | 3710:5405 | Expected |
-| AimNGine (multi-brand mice) | Pulsar TenZ | 3710:3415 | Expected |
-| AimNGine (multi-brand mice) | Pulsar V3 1K | 3710:5402 | Expected |
-| AimNGine (multi-brand mice) | Pulsar V3 8K | 3710:5403 | Expected |
-| AimNGine (multi-brand mice) | Pulsar X2 CrazyLight | 3710:3524 | Expected |
-| AimNGine (multi-brand mice) | Pulsar X2 CrazyLight Mini | 3710:3414 | Expected |
-| AimNGine (multi-brand mice) | Pulsar X2 V3 | 3710:3402 | Expected |
-| AimNGine (multi-brand mice) | Pulsar X2 V3 eS | 3710:3406 | Expected |
-| AimNGine (multi-brand mice) | Pulsar X2 Wired | 3710:1402 | Expected |
-| AimNGine (multi-brand mice) | Pulsar X2 Wireless | 25A7:FA7B | Expected |
-| AimNGine (multi-brand mice) | Pulsar X2 Wireless | 25A7:FA7C | Expected |
-| AimNGine (multi-brand mice) | Pulsar X2, X2V2, X2H, X2A, Xlite | 3554:F507 | Expected |
-| AimNGine (multi-brand mice) | Pulsar X2, X2V2, X2H, X2A, Xlite | 3554:F508 | Expected |
-| AimNGine (multi-brand mice) | Pulsar X2, X2V2, X2H, X2A, Xlite | 3554:F509 | Expected |
-| AimNGine (multi-brand mice) | Pulsar X2A V3 | 3710:3404 | Expected |
-| AimNGine (multi-brand mice) | Pulsar X2A Wired | 3710:1404 | Expected |
-| AimNGine (multi-brand mice) | Pulsar X2H Wired | 3710:1403 | Expected |
-| AimNGine (multi-brand mice) | Pulsar X2N CrazyLight | 3710:3510 | Expected |
-| AimNGine (multi-brand mice) | Pulsar X3 | 3710:3409 | Expected |
-| AimNGine (multi-brand mice) | Pulsar X3 LHD | 3710:3410 | Expected |
-| AimNGine (multi-brand mice) | Pulsar X3 LHD CrazyLight | 3710:3527 | Expected |
-| AimNGine (multi-brand mice) | Pulsar Xlite V4 | 3710:3401 | Expected |
-| AimNGine (multi-brand mice) | Pulsar Xlite Wired | 3710:1401 | Expected |
-| AimNGine (multi-brand mice) | Pulsar ZywOo The Chosen X | 3710:7401 | Expected |
-| AimNGine (multi-brand mice) | RY6601 (Xinmeng M3) | 3151:503C | Expected |
-| AimNGine (multi-brand mice) | RY6601 (Xinmeng M3) | 3151:5043 | Expected |
-| AimNGine (multi-brand mice) | RY6601 (Xinmeng M3) | 3151:5045 | Expected |
-| AimNGine (multi-brand mice) | Rapoo VT2 | 24AE:1422 | Expected |
-| AimNGine (multi-brand mice) | Rapoo VT2 | 24AE:4622 | Expected |
-| AimNGine (multi-brand mice) | Rapoo VT2 Max | 24AE:1423 | Expected |
-| AimNGine (multi-brand mice) | Rapoo VT2 Max | 24AE:4623 | Expected |
-| AimNGine (multi-brand mice) | Redragon K1NG M724 | 04D9:FC7A | Expected |
-| AimNGine (multi-brand mice) | Redragon M719RGB Pro | 25A7:FA7E | Expected |
-| AimNGine (multi-brand mice) | Redragon M719RGB Pro | 25A7:FAB0 | Expected |
-| AimNGine (multi-brand mice) | Redragon M901 | 04D9:FC5E | Expected |
-| AimNGine (multi-brand mice) | Redragon M908 | 04D9:FC4D | Expected |
-| AimNGine (multi-brand mice) | Redragon M933-ULT | 3554:FB35 | Expected |
-| AimNGine (multi-brand mice) | Redragon M933-ULT | 3554:FB36 | Expected |
-| AimNGine (multi-brand mice) | Redragon M991, M913 | 25A7:FA07 | Expected |
-| AimNGine (multi-brand mice) | Redragon M991, M913 | 25A7:FA08 | Expected |
-| AimNGine (multi-brand mice) | Redragon Mirage M690 Pro | 258A:002E | Expected |
-| AimNGine (multi-brand mice) | Redragon Mirage M690 Pro | 258A:002F | Expected |
-| AimNGine (multi-brand mice) | Redragon Predator M612 | 04D9:FC61 | Expected |
-| AimNGine (multi-brand mice) | Redragon Storm M808 | 04D9:FC5F | Expected |
-| AimNGine (multi-brand mice) | Scyrox V8, V6 | 3554:F5F6 | Expected |
-| AimNGine (multi-brand mice) | Scyrox V8, V6 | 3554:F5F7 | Expected |
-| AimNGine (multi-brand mice) | Scyrox V8S | 3554:F515 | Expected |
-| AimNGine (multi-brand mice) | Scyrox V8S | 3554:F517 | Expected |
-| AimNGine (multi-brand mice) | Unius Black Lotus | 373E:003C | Expected |
-| AimNGine (multi-brand mice) | Unius Black Lotus | 373E:003D | Expected |
-| AimNGine (multi-brand mice) | VAXEE E1 Wireless | 3057:1010 | Expected |
-| AimNGine (multi-brand mice) | VAXEE E1 Wireless | 3057:2001 | Expected |
-| AimNGine (multi-brand mice) | VGN Dragonfly F2 Master+ | 3554:FB56 | Expected |
-| AimNGine (multi-brand mice) | VGN Dragonfly F2 Master+ | 3554:FB57 | Expected |
-| AimNGine (multi-brand mice) | VXE R1 SE+, R1 Pro, R1 Pro Max | 3554:F58F | Expected |
-| AimNGine (multi-brand mice) | VXE R1, R1 Pro, R1 Pro Max | 3554:F502 | Expected |
-| AimNGine (multi-brand mice) | VXE R1, R1 Pro, R1 Pro Max | 3554:F503 | Expected |
-| AimNGine (multi-brand mice) | VXE R1, R1 Pro, R1 Pro Max | 3554:F505 | Expected |
-| AimNGine (multi-brand mice) | VXE R1, R1 Pro, R1 Pro Max | 3554:F506 | Expected |
-| AimNGine (multi-brand mice) | VXE R1, R1 Pro, R1 Pro Max | 3554:F50A | Expected |
-| AimNGine (multi-brand mice) | VXE R1, R1 Pro, R1 Pro Max | 3554:F50B | Expected |
-| AimNGine (multi-brand mice) | VXE R1, R1 Pro, R1 Pro Max | 3554:F58A | Expected |
-| AimNGine (multi-brand mice) | VXE R1, R1 Pro, R1 Pro Max | 3554:F58C | Expected |
-| AimNGine (multi-brand mice) | VXE R1, R1 Pro, R1 Pro Max | 3554:F58D | Expected |
-| AimNGine (multi-brand mice) | VXE R1, R1 Pro, R1 Pro Max | 3554:F58E | Expected |
-| AimNGine (multi-brand mice) | VXE R1, R1 Pro, R1 Pro Max | 3554:FB12 | Expected |
-| AimNGine (multi-brand mice) | Vancer Akitsu 3395 | 373E:0009 | Expected |
-| AimNGine (multi-brand mice) | Vancer Akitsu 3395 | 373E:000A | Expected |
-| AimNGine (multi-brand mice) | Vancer Akitsu Medium 3950 | 373E:0066 | Expected |
-| AimNGine (multi-brand mice) | Vancer Akitsu Medium 3950 | 373E:0067 | Expected |
-| AimNGine (multi-brand mice) | WLMouse Beast Max | 36A7:A880 | Expected |
-| AimNGine (multi-brand mice) | WLMouse Beast Max | 36A7:A881 | Expected |
-| AimNGine (multi-brand mice) | WLMouse Beast Mini | 36A7:A885 | Expected |
-| AimNGine (multi-brand mice) | WLMouse Beast Mini | 36A7:A886 | Expected |
-| AimNGine (multi-brand mice) | WLMouse Beast X | 36A7:A883 | Expected |
-| AimNGine (multi-brand mice) | WLMouse Beast X | 36A7:A884 | Expected |
-| AimNGine (multi-brand mice) | Zaopin Z1 Pro Max, Z2 | 3554:F527 | Expected |
-| AimNGine (multi-brand mice) | Zaopin Z1 Pro, Z1 Pro Max, Z2 | 3554:F524 | Expected |
-| AimNGine (multi-brand mice) | Zaopin Z1 Pro, Z1 Pro Max, Z2 | 3554:F526 | Expected |
+| AimNGine (multi-brand) | 8BitDo Retro R8 | 2DC8:5206 | Expected |
+| AimNGine (multi-brand) | A4Tech Bloody R36 Ultra | 09DA:FA38 | Expected |
+| AimNGine (multi-brand) | AJAZZ AJ179 V2 | 248A:5C2E | Expected |
+| AimNGine (multi-brand) | AJAZZ AJ179 V2 | 248A:5D2E | Expected |
+| AimNGine (multi-brand) | AJAZZ AJ179 V2 | 248A:5E2E | Expected |
+| AimNGine (multi-brand) | AJAZZ AJ179 V2 | 249A:5C2F | Expected |
+| AimNGine (multi-brand) | AKG N9 Hybrid | 0ECB:20D9 | Expected |
+| AimNGine (multi-brand) | ATK A87 Ultra | 373B:1231 | Expected |
+| AimNGine (multi-brand) | ATK A87 Ultra | 373B:1241 | Expected |
+| AimNGine (multi-brand) | ATK A87 Ultra | 373B:1242 | Expected |
+| AimNGine (multi-brand) | ATK A9 Plus NearLink | 373B:10C9 | Expected |
+| AimNGine (multi-brand) | ATK A9 Plus NearLink | 373B:1115 | Expected |
+| AimNGine (multi-brand) | ATK A9 Ultimate | 373B:11B6 | Expected |
+| AimNGine (multi-brand) | ATK A9 Ultimate | 373B:11D9 | Expected |
+| AimNGine (multi-brand) | ATK F1 Pro Max | 373B:1015 | Expected |
+| AimNGine (multi-brand) | ATK N9 V2 Pro | 373B:12D4 | Expected |
+| AimNGine (multi-brand) | ATK N9 V2 Ultimate | 373B:1262 | Expected |
+| AimNGine (multi-brand) | ATK N9 V2 Ultra | 373B:12D6 | Expected |
+| AimNGine (multi-brand) | ATK X1 Pro Max | 373B:1017 | Expected |
+| AimNGine (multi-brand) | ATK X1 Pro Max, F1 Pro Max | 373B:101A | Expected |
+| AimNGine (multi-brand) | ATK X1 Pro Max, F1 Pro Max | 373B:101B | Expected |
+| AimNGine (multi-brand) | ATK ZERO | 373B:1154 | Expected |
+| AimNGine (multi-brand) | ATK ZERO | 373B:1155 | Expected |
+| AimNGine (multi-brand) | ATK ZERO | 373B:124F | Expected |
+| AimNGine (multi-brand) | AULA A700 | 38A6:0001 | Expected |
+| AimNGine (multi-brand) | AULA A700 | 38A6:001F | Expected |
+| AimNGine (multi-brand) | AULA SC580 | 088D:062E | Expected |
+| AimNGine (multi-brand) | AULA SC580 | 089D:062F | Expected |
+| AimNGine (multi-brand) | Alienware AW920H | 413C:A515 | Expected |
+| AimNGine (multi-brand) | Alienware Pro Wireless Headset | 413C:A529 | Expected |
+| AimNGine (multi-brand) | Alienware Pro Wireless Keyboard | 413C:211D | Expected |
+| AimNGine (multi-brand) | Angry Miao Infinity .100 | 3151:402A | Expected |
+| AimNGine (multi-brand) | Angry Miao Infinity .100 | 3151:402C | Expected |
+| AimNGine (multi-brand) | Angry Miao Infinity .100 | 3151:5007 | Expected |
+| AimNGine (multi-brand) | Attack Shark R5 Ultra | 373E:0046 | Expected |
+| AimNGine (multi-brand) | Attack Shark R5 Ultra | 373E:0047 | Expected |
+| AimNGine (multi-brand) | Attack Shark R6 | 373E:0021 | Expected |
+| AimNGine (multi-brand) | Attack Shark R6 | 373E:0022 | Expected |
+| AimNGine (multi-brand) | Attack Shark R8 | 373E:003A | Expected |
+| AimNGine (multi-brand) | Attack Shark R8 | 373E:003B | Expected |
+| AimNGine (multi-brand) | Attack Shark RS3 Ultra | 3554:F515 | Expected |
+| AimNGine (multi-brand) | Attack Shark RS3 Ultra | 3554:F517 | Expected |
+| AimNGine (multi-brand) | Audeze Maxwell | 3329:4B18 | Expected |
+| AimNGine (multi-brand) | Audeze Maxwell | 3329:4B19 | Expected |
+| AimNGine (multi-brand) | Audeze Maxwell | 3329:4B1A | Expected |
+| AimNGine (multi-brand) | Audeze Maxwell | 3329:4B1E | Expected |
+| AimNGine (multi-brand) | Audeze Maxwell 2 | 3329:4B28 | Expected |
+| AimNGine (multi-brand) | Audeze Maxwell 2 | 3329:4B29 | Expected |
+| AimNGine (multi-brand) | Audeze Maxwell 2 ANC | 3329:4BA9 | Expected |
+| AimNGine (multi-brand) | CHERRY MX 2.0S WL Pro | 046A:01DE | Expected |
+| AimNGine (multi-brand) | CHERRY MX 2.0S WL Pro | 046A:01E0 | Expected |
+| AimNGine (multi-brand) | CHERRY MX 2.0S Wireless | 046A:01AC | Expected |
+| AimNGine (multi-brand) | CHERRY MX 3.0S Wireless | 046A:00E3 | Expected |
+| AimNGine (multi-brand) | CHERRY MX 3.0S Wireless | 046A:00EA | Expected |
+| AimNGine (multi-brand) | CHERRY PIXIU 75 | 046A:01E4 | Expected |
+| AimNGine (multi-brand) | CRDRAKO KO-ONE | 373E:006A | Expected |
+| AimNGine (multi-brand) | CRDRAKO KO-ONE | 373E:006B | Expected |
+| AimNGine (multi-brand) | Darmoshark M3 | 248A:FF12 | Expected |
+| AimNGine (multi-brand) | Darmoshark M3 | 248A:FF30 | Detection only |
+| AimNGine (multi-brand) | Darmoshark M3S | 248A:FF18 | Expected |
+| AimNGine (multi-brand) | Darmoshark M3S | 248A:FF31 | Detection only |
+| AimNGine (multi-brand) | Darmoshark M5 V2 | 1915:0801 | Expected |
+| AimNGine (multi-brand) | Darmoshark N5, M3S Pro | 1915:0723 | Expected |
+| AimNGine (multi-brand) | Delux M600 Pro USB | 1D57:FA71 | Detection only |
+| AimNGine (multi-brand) | Delux M600 Pro, Attack Shark X11 | 1D57:FA60 | Expected |
+| AimNGine (multi-brand) | Delux M800 Pro | 248A:5B2E | Expected |
+| AimNGine (multi-brand) | Delux M800 Pro | 248A:5B2F | Expected |
+| AimNGine (multi-brand) | EPOS H3PRO Hybrid | 1395:0101 | Expected |
+| AimNGine (multi-brand) | EPOS H3PRO Hybrid | 1395:0303 | Expected |
+| AimNGine (multi-brand) | Endgame Gear EL1 | 3367:1988 | Expected |
+| AimNGine (multi-brand) | Endgame Gear OP1 | 3367:1906 | Expected |
+| AimNGine (multi-brand) | Endgame Gear OP1 8K | 3367:1964 | Expected |
+| AimNGine (multi-brand) | Endgame Gear OP1 8K Purple Frost | 3367:1976 | Expected |
+| AimNGine (multi-brand) | Endgame Gear OP1 8K v2 | 3367:1978 | Expected |
+| AimNGine (multi-brand) | Endgame Gear OP1 RGB | 3367:1905 | Expected |
+| AimNGine (multi-brand) | Endgame Gear OP1w 4K | 3367:1972 | Expected |
+| AimNGine (multi-brand) | Endgame Gear OP1w 4K v2 | 3367:1984 | Expected |
+| AimNGine (multi-brand) | Endgame Gear OP1w 4K, XM2w 4K | 3367:1970 | Expected |
+| AimNGine (multi-brand) | Endgame Gear OP1we | 3367:1961 | Expected |
+| AimNGine (multi-brand) | Endgame Gear OP1we | 3367:1962 | Expected |
+| AimNGine (multi-brand) | Endgame Gear XM1r | 3367:1903 | Expected |
+| AimNGine (multi-brand) | Endgame Gear XM2 8K | 3367:1966 | Expected |
+| AimNGine (multi-brand) | Endgame Gear XM2 8K v2 | 3367:1980 | Expected |
+| AimNGine (multi-brand) | Endgame Gear XM2w 4K | 3367:1968 | Expected |
+| AimNGine (multi-brand) | Endgame Gear XM2w 4K v2 | 3367:1982 | Expected |
+| AimNGine (multi-brand) | Endgame Gear XM2we | 3367:1960 | Expected |
+| AimNGine (multi-brand) | FIFINE HT6 | 3142:00C3 | Expected |
+| AimNGine (multi-brand) | Fantech Helios II Pro | 3554:F521 | Expected |
+| AimNGine (multi-brand) | Finalmouse Starlight X | 361D:0300 | Expected |
+| AimNGine (multi-brand) | Finalmouse Starlight X | 361D:0301 | Expected |
+| AimNGine (multi-brand) | Finalmouse Starlight X | 361D:0310 | Expected |
+| AimNGine (multi-brand) | Finalmouse Starlight X | 361D:0311 | Expected |
+| AimNGine (multi-brand) | Finalmouse UltralightX | 361D:0100 | Expected |
+| AimNGine (multi-brand) | Fractal Design Scape | 36BC:0001 | Expected |
+| AimNGine (multi-brand) | Fractal Design Scape | 36BC:2001 | Expected |
+| AimNGine (multi-brand) | G-Wolves 8K (XVI:0) | 33E4:3854 | Expected |
+| AimNGine (multi-brand) | G-Wolves HTS Plus | 33E4:5418 | Expected |
+| AimNGine (multi-brand) | G-Wolves HTS Plus | 33E4:5419 | Expected |
+| AimNGine (multi-brand) | G-Wolves HTS Plus Pro | 33E4:5219 | Expected |
+| AimNGine (multi-brand) | G-Wolves HTX Ultra | 33E4:5618 | Expected |
+| AimNGine (multi-brand) | G-Wolves HTX Ultra | 33E4:5619 | Expected |
+| AimNGine (multi-brand) | GearHub V5 (AJAZZ, Attack Shark, Lingbao) | 3151:4026 | Expected |
+| AimNGine (multi-brand) | GearHub V5 (AJAZZ, Attack Shark, Lingbao) | 3151:402C | Expected |
+| AimNGine (multi-brand) | GearHub V5 (AJAZZ, Attack Shark, Lingbao) | 3151:402D | Expected |
+| AimNGine (multi-brand) | GearHub V5 (AJAZZ, Attack Shark, Lingbao) | 3151:5007 | Expected |
+| AimNGine (multi-brand) | Glorious Model D | 258A:0033 | Expected |
+| AimNGine (multi-brand) | Glorious Model D 2 Pro | 258A:201A | Expected |
+| AimNGine (multi-brand) | Glorious Model D 2 Pro | 258A:2034 | Expected |
+| AimNGine (multi-brand) | Glorious Model D 2 Pro 4K/8K | 258A:201C | Expected |
+| AimNGine (multi-brand) | Glorious Model D 2 Pro 4K/8K | 258A:2036 | Expected |
+| AimNGine (multi-brand) | Glorious Model D Wireless | 258A:2012 | Expected |
+| AimNGine (multi-brand) | Glorious Model D Wireless | 258A:2023 | Expected |
+| AimNGine (multi-brand) | Glorious Model D- Wireless | 258A:2014 | Expected |
+| AimNGine (multi-brand) | Glorious Model D- Wireless | 258A:2025 | Expected |
+| AimNGine (multi-brand) | Glorious Model I | 22D4:1503 | Expected |
+| AimNGine (multi-brand) | Glorious Model O 2 Pro | 258A:2019 | Expected |
+| AimNGine (multi-brand) | Glorious Model O 2 Pro | 258A:2033 | Expected |
+| AimNGine (multi-brand) | Glorious Model O 2 Pro 4K/8K | 258A:201B | Expected |
+| AimNGine (multi-brand) | Glorious Model O 2 Pro 4K/8K | 258A:2035 | Expected |
+| AimNGine (multi-brand) | Glorious Model O Eternal | 3794:A000 | Expected |
+| AimNGine (multi-brand) | Glorious Model O Pro | 258A:2015 | Expected |
+| AimNGine (multi-brand) | Glorious Model O Pro | 258A:2027 | Expected |
+| AimNGine (multi-brand) | Glorious Model O Wireless | 258A:2011 | Expected |
+| AimNGine (multi-brand) | Glorious Model O Wireless | 258A:2022 | Expected |
+| AimNGine (multi-brand) | Glorious Model O, O- | 258A:0036 | Expected |
+| AimNGine (multi-brand) | Glorious Model O- Wireless | 258A:2013 | Expected |
+| AimNGine (multi-brand) | Glorious Model O- Wireless | 258A:2024 | Expected |
+| AimNGine (multi-brand) | Glorious Series 2 Pro | 258A:201D | Expected |
+| AimNGine (multi-brand) | Glorious Series 2 Pro | 258A:2039 | Expected |
+| AimNGine (multi-brand) | Glorious Series One Pro | 258A:2018 | Expected |
+| AimNGine (multi-brand) | Glorious Series One Pro | 258A:2031 | Expected |
+| AimNGine (multi-brand) | HECATE G3M Pro | 320F:706B | Expected |
+| AimNGine (multi-brand) | HECATE G3M Pro | 320F:706E | Expected |
+| AimNGine (multi-brand) | Hator Quasar 3 Ultra | 379A:0CEC | Expected |
+| AimNGine (multi-brand) | Hitscan Hyperlight N | 3770:0194 | Expected |
+| AimNGine (multi-brand) | Hitscan Hyperlight X | 3770:0136 | Expected |
+| AimNGine (multi-brand) | Hitscan Hyperlight X, Hyperlight N | 3770:0300 | Expected |
+| AimNGine (multi-brand) | Incott G23 V2 Pro | 093A:522C | Expected |
+| AimNGine (multi-brand) | Incott G23 V2 Pro | 093A:622C | Expected |
+| AimNGine (multi-brand) | JBL Quantum 350 Wireless | 0ECB:206B | Expected |
+| AimNGine (multi-brand) | JBL Quantum 360 Wireless | 0ECB:2115 | Expected |
+| AimNGine (multi-brand) | JBL Quantum 520 Wireless | 0ECB:218D | Expected |
+| AimNGine (multi-brand) | JBL Quantum 520 Wireless | 0ECB:218E | Expected |
+| AimNGine (multi-brand) | JBL Quantum 520X Wireless | 0ECB:21A7 | Expected |
+| AimNGine (multi-brand) | JBL Quantum 520X Wireless | 0ECB:21A9 | Expected |
+| AimNGine (multi-brand) | JBL Quantum 610 Wireless | 0ECB:205C | Expected |
+| AimNGine (multi-brand) | JBL Quantum 650 Wireless | 0ECB:2125 | Expected |
+| AimNGine (multi-brand) | JBL Quantum 650 Wireless | 0ECB:2126 | Expected |
+| AimNGine (multi-brand) | JBL Quantum 650X Wireless | 0ECB:213B | Expected |
+| AimNGine (multi-brand) | JBL Quantum 650X Wireless | 0ECB:213D | Expected |
+| AimNGine (multi-brand) | JBL Quantum 800 | 0ECB:203E | Expected |
+| AimNGine (multi-brand) | JBL Quantum 810 Wireless | 0ECB:2069 | Expected |
+| AimNGine (multi-brand) | JBL Quantum 850 Wireless | 0ECB:219A | Expected |
+| AimNGine (multi-brand) | JBL Quantum 850 Wireless | 0ECB:219B | Expected |
+| AimNGine (multi-brand) | JBL Quantum 910 Wireless | 0ECB:2088 | Expected |
+| AimNGine (multi-brand) | JBL Quantum 910P Wireless | 0ECB:20A2 | Expected |
+| AimNGine (multi-brand) | JBL Quantum 950 Wireless | 0ECB:2127 | Expected |
+| AimNGine (multi-brand) | JBL Quantum 950 Wireless | 0ECB:2128 | Expected |
+| AimNGine (multi-brand) | JBL Quantum 950X Wireless | 0ECB:213E | Expected |
+| AimNGine (multi-brand) | JBL Quantum 950X Wireless | 0ECB:2140 | Expected |
+| AimNGine (multi-brand) | Jabra Engage 75 | 0B0E:1110 | Expected |
+| AimNGine (multi-brand) | Jabra Engage 75 | 0B0E:1112 | Expected |
+| AimNGine (multi-brand) | Jabra Engage 75 | 0B0E:1113 | Expected |
+| AimNGine (multi-brand) | Jabra Engage 75 | 0B0E:111D | Expected |
+| AimNGine (multi-brand) | Jabra Engage 75 | 0B0E:111E | Expected |
+| AimNGine (multi-brand) | Jabra Engage 75 | 0B0E:111F | Expected |
+| AimNGine (multi-brand) | Jabra Engage 75 | 0B0E:1120 | Expected |
+| AimNGine (multi-brand) | Jabra Engage 75 | 0B0E:1140 | Expected |
+| AimNGine (multi-brand) | Jabra Engage 75 | 0B0E:1141 | Expected |
+| AimNGine (multi-brand) | Jabra Engage 75 | 0B0E:1142 | Expected |
+| AimNGine (multi-brand) | Jabra Engage 75 | 0B0E:114A | Expected |
+| AimNGine (multi-brand) | Jabra Engage 75 | 0B0E:114B | Expected |
+| AimNGine (multi-brand) | Jabra Engage 75 | 0B0E:114C | Expected |
+| AimNGine (multi-brand) | Jabra Engage 75 | 0B0E:114D | Expected |
+| AimNGine (multi-brand) | Jabra Evolve 75 | 0B0E:2465 | Expected |
+| AimNGine (multi-brand) | Jabra Evolve 75 | 0B0E:2466 | Expected |
+| AimNGine (multi-brand) | Jabra Evolve 75 | 0B0E:2467 | Expected |
+| AimNGine (multi-brand) | Jabra Evolve 75 | 0B0E:246C | Expected |
+| AimNGine (multi-brand) | Jabra Evolve 75 | 0B0E:246D | Expected |
+| AimNGine (multi-brand) | Jabra Evolve 75 | 0B0E:246E | Expected |
+| AimNGine (multi-brand) | Jabra Evolve2 65 Flex | 0B0E:2517 | Expected |
+| AimNGine (multi-brand) | Jabra Evolve2 65 Flex | 0B0E:2518 | Expected |
+| AimNGine (multi-brand) | Jabra Evolve2 65 Flex | 0B0E:2519 | Expected |
+| AimNGine (multi-brand) | Jabra Evolve3 75 | 0B0E:2546 | Expected |
+| AimNGine (multi-brand) | Jabra Evolve3 75 | 0B0E:2547 | Expected |
+| AimNGine (multi-brand) | Jabra Evolve3 75 | 0B0E:2548 | Expected |
+| AimNGine (multi-brand) | Jabra Link 370 | 0B0E:245D | Expected |
+| AimNGine (multi-brand) | Jabra Link 370 | 0B0E:245E | Expected |
+| AimNGine (multi-brand) | Jabra Link 370 | 0B0E:24AE | Expected |
+| AimNGine (multi-brand) | Jabra Link 380 | 0B0E:24C7 | Expected |
+| AimNGine (multi-brand) | Jabra Link 380 | 0B0E:24C8 | Expected |
+| AimNGine (multi-brand) | Jabra Link 380 | 0B0E:24C9 | Expected |
+| AimNGine (multi-brand) | Jabra Link 380 | 0B0E:24CA | Expected |
+| AimNGine (multi-brand) | Jabra Link 390 | 0B0E:2E50 | Expected |
+| AimNGine (multi-brand) | Jabra Link 390 | 0B0E:2E51 | Expected |
+| AimNGine (multi-brand) | Jabra Link 390 | 0B0E:2E56 | Expected |
+| AimNGine (multi-brand) | Jabra Link 390 | 0B0E:2E57 | Expected |
+| AimNGine (multi-brand) | Keychron M1 | 3434:D035 | Expected |
+| AimNGine (multi-brand) | Keychron M2 | 3434:D03B | Expected |
+| AimNGine (multi-brand) | Keychron M2 Mini | 3434:D03D | Expected |
+| AimNGine (multi-brand) | Keychron M3 | 3434:D033 | Expected |
+| AimNGine (multi-brand) | Keychron M3 Mini | 3434:D036 | Expected |
+| AimNGine (multi-brand) | Keychron M5 8K | 3434:D048 | Expected |
+| AimNGine (multi-brand) | Keychron M6 | 3434:D029 | Expected |
+| AimNGine (multi-brand) | Keychron M6 | 3434:D060 | Expected |
+| AimNGine (multi-brand) | Keychron M6 8K | 3434:D049 | Expected |
+| AimNGine (multi-brand) | Lamzu Atlantis | 25A7:FA7B | Expected |
+| AimNGine (multi-brand) | Lamzu Atlantis | 25A7:FA7C | Expected |
+| AimNGine (multi-brand) | Lamzu Atlantis Mini | 37B0:0028 | Expected |
+| AimNGine (multi-brand) | Lamzu Atlantis Mini | 37B0:002A | Expected |
+| AimNGine (multi-brand) | Lamzu Atlantis Mini | 37B0:002B | Expected |
+| AimNGine (multi-brand) | Lamzu Atlantis Mini | 37B0:003E | Expected |
+| AimNGine (multi-brand) | Lamzu Atlantis Mini | 37B0:003F | Expected |
+| AimNGine (multi-brand) | Lamzu Atlantis OG Champion | 37B0:0025 | Expected |
+| AimNGine (multi-brand) | Lamzu Atlantis OG Champion | 37B0:0027 | Expected |
+| AimNGine (multi-brand) | Lamzu Atlantis, Maya, Thorn, Paro | 3554:F50D | Expected |
+| AimNGine (multi-brand) | Lamzu Atlantis, Maya, Thorn, Paro | 3554:F50F | Expected |
+| AimNGine (multi-brand) | Lamzu Atlantis, Maya, Thorn, Paro | 3554:F510 | Expected |
+| AimNGine (multi-brand) | Lamzu Aurora 1K | 37B0:0003 | Expected |
+| AimNGine (multi-brand) | Lamzu Aurora 8K | 37B0:0001 | Expected |
+| AimNGine (multi-brand) | Lamzu Aurora 8K | 37B0:0036 | Expected |
+| AimNGine (multi-brand) | Lamzu Aurora 8K | 37B0:0048 | Expected |
+| AimNGine (multi-brand) | Lamzu Inca 8K | 37B0:0009 | Expected |
+| AimNGine (multi-brand) | Lamzu Inca 8K | 37B0:000F | Expected |
+| AimNGine (multi-brand) | Lamzu Inca 8K | 37B0:0010 | Expected |
+| AimNGine (multi-brand) | Lamzu Inca V2 | 37B0:005A | Expected |
+| AimNGine (multi-brand) | Lamzu LX11 | 37B0:0058 | Expected |
+| AimNGine (multi-brand) | Lamzu Maya | 37B0:0011 | Expected |
+| AimNGine (multi-brand) | Lamzu Maya | 37B0:0013 | Expected |
+| AimNGine (multi-brand) | Lamzu Maya | 37B0:0015 | Expected |
+| AimNGine (multi-brand) | Lamzu Maya | 37B0:003C | Expected |
+| AimNGine (multi-brand) | Lamzu Maya | 37B0:0050 | Expected |
+| AimNGine (multi-brand) | Lamzu Maya M | 37B0:002C | Expected |
+| AimNGine (multi-brand) | Lamzu Maya M | 37B0:0052 | Expected |
+| AimNGine (multi-brand) | Lamzu Maya M, Thorn V2 | 37B0:002E | Expected |
+| AimNGine (multi-brand) | Lamzu Maya X | 373E:001C | Expected |
+| AimNGine (multi-brand) | Lamzu Maya X | 373E:001D | Expected |
+| AimNGine (multi-brand) | Lamzu Maya X | 373E:001E | Expected |
+| AimNGine (multi-brand) | Lamzu Maya X | 37B0:003A | Expected |
+| AimNGine (multi-brand) | Lamzu Maya X | 37B0:003B | Expected |
+| AimNGine (multi-brand) | Lamzu Maya X | 37B0:0044 | Expected |
+| AimNGine (multi-brand) | Lamzu Maya X V2 | 373E:0016 | Expected |
+| AimNGine (multi-brand) | Lamzu Maya X V2 | 37B0:001F | Expected |
+| AimNGine (multi-brand) | Lamzu Mini | 37B0:0046 | Expected |
+| AimNGine (multi-brand) | Lamzu Mini | 37B0:0054 | Expected |
+| AimNGine (multi-brand) | Lamzu Orcus | 37B0:0042 | Expected |
+| AimNGine (multi-brand) | Lamzu Orcus V2 | 37B0:0056 | Expected |
+| AimNGine (multi-brand) | Lamzu Paro Aurora | 37B0:0007 | Expected |
+| AimNGine (multi-brand) | Lamzu Paro Aurora | 37B0:000D | Expected |
+| AimNGine (multi-brand) | Lamzu Paro Aurora | 37B0:000E | Expected |
+| AimNGine (multi-brand) | Lamzu Tachi | 37B0:0005 | Expected |
+| AimNGine (multi-brand) | Lamzu Tachi | 37B0:000B | Expected |
+| AimNGine (multi-brand) | Lamzu Tachi | 37B0:000C | Expected |
+| AimNGine (multi-brand) | Lamzu Tachi Lite | 37B0:001C | Expected |
+| AimNGine (multi-brand) | Lamzu Tachi Lite | 37B0:001E | Expected |
+| AimNGine (multi-brand) | Lamzu Thorn | 37B0:0017 | Expected |
+| AimNGine (multi-brand) | Lamzu Thorn | 37B0:0019 | Expected |
+| AimNGine (multi-brand) | Lamzu Thorn | 37B0:001B | Expected |
+| AimNGine (multi-brand) | Lamzu Thorn V2 | 37B0:0021 | Expected |
+| AimNGine (multi-brand) | Lamzu Thorn V2 | 37B0:0023 | Expected |
+| AimNGine (multi-brand) | Lamzu Thorn V2 | 37B0:0030 | Expected |
+| AimNGine (multi-brand) | Lamzu Thorn V2 | 37B0:0032 | Expected |
+| AimNGine (multi-brand) | Lamzu Thorn V2 | 37B0:0040 | Expected |
+| AimNGine (multi-brand) | Lenovo Wireless VoIP Headset | 17EF:A07D | Expected |
+| AimNGine (multi-brand) | LunaFury LUNA33 | 373E:0032 | Expected |
+| AimNGine (multi-brand) | LunaFury LUNA33 | 373E:0033 | Expected |
+| AimNGine (multi-brand) | LunaFury TYPE33 | 373E:0054 | Expected |
+| AimNGine (multi-brand) | LunaFury TYPE33 | 373E:0084 | Expected |
+| AimNGine (multi-brand) | MCHOSE A5 Pro Max Gen 1 | 2023:F013 | Expected |
+| AimNGine (multi-brand) | MCHOSE A5 Pro Max Gen 1 | 2023:F015 | Expected |
+| AimNGine (multi-brand) | MCHOSE A5 Pro Max Gen 1 | 2023:F019 | Expected |
+| AimNGine (multi-brand) | MCHOSE A7 V2 Pro | 3837:4018 | Expected |
+| AimNGine (multi-brand) | MCHOSE A7 V2 Pro+ | 3837:4023 | Expected |
+| AimNGine (multi-brand) | MCHOSE A7 V2 Ultra | 3837:4019 | Expected |
+| AimNGine (multi-brand) | MCHOSE A7 V2 Ultra+ | 3837:4021 | Expected |
+| AimNGine (multi-brand) | MCHOSE A7 V2, A5 V2 | 3837:100A | Expected |
+| AimNGine (multi-brand) | MCHOSE A7 V2, A5 V2 | 3837:100B | Expected |
+| AimNGine (multi-brand) | MCHOSE A7 V2, A5 V2 | 3837:100C | Expected |
+| AimNGine (multi-brand) | MCHOSE A7 V3, A5 V3, K7 V2 | 3837:1014 | Expected |
+| AimNGine (multi-brand) | MCHOSE A7 V3, A5 V3, K7 V2 | 3837:1016 | Expected |
+| AimNGine (multi-brand) | MCHOSE A7 V3, A5 V3, K7 V2 | 3837:1018 | Expected |
+| AimNGine (multi-brand) | MCHOSE A7 V3, A5 V3, K7 V2 | 3837:102C | Expected |
+| AimNGine (multi-brand) | MCHOSE A7 V3, A5 V3, K7 V2 | 3837:102D | Expected |
+| AimNGine (multi-brand) | MCHOSE A7 V3, A5 V3, K7 V2 | 3837:4026 | Expected |
+| AimNGine (multi-brand) | MCHOSE A7 V3, A5 V3, K7 V2 | 3837:4027 | Expected |
+| AimNGine (multi-brand) | MCHOSE A7 V3, A5 V3, K7 V2 | 3837:4028 | Expected |
+| AimNGine (multi-brand) | MCHOSE A7 V3, A5 V3, K7 V2 | 3837:4029 | Expected |
+| AimNGine (multi-brand) | MCHOSE A7 V3, A5 V3, K7 V2 | 3837:402A | Expected |
+| AimNGine (multi-brand) | MCHOSE A7 V3, A5 V3, K7 V2 | 3837:4030 | Expected |
+| AimNGine (multi-brand) | MCHOSE A7 V3, A5 V3, K7 V2 | 3837:4031 | Expected |
+| AimNGine (multi-brand) | MCHOSE A7 V3, A5 V3, K7 V2 | 3837:4032 | Expected |
+| AimNGine (multi-brand) | MCHOSE A7 V3, A5 V3, K7 V2 | 3837:4033 | Expected |
+| AimNGine (multi-brand) | MCHOSE A7 V3, A5 V3, K7 V2 | 3837:4034 | Expected |
+| AimNGine (multi-brand) | MCHOSE A7 V3, A5 V3, K7 V2 | 3837:4035 | Expected |
+| AimNGine (multi-brand) | MCHOSE A7 V3, A5 V3, K7 V2 | 3837:4036 | Expected |
+| AimNGine (multi-brand) | MCHOSE A7 V3, A5 V3, K7 V2 | 3837:4037 | Expected |
+| AimNGine (multi-brand) | MCHOSE A7 V3, A5 V3, K7 V2 | 3837:4038 | Expected |
+| AimNGine (multi-brand) | MCHOSE K7 Ultra | 3837:1001 | Expected |
+| AimNGine (multi-brand) | MCHOSE L7 Pro+ | 3837:4015 | Expected |
+| AimNGine (multi-brand) | MCHOSE L7, M7, A7, K7 | 5253:1020 | Expected |
+| AimNGine (multi-brand) | MCHOSE M7 Ultra | 5253:0031 | Expected |
+| AimNGine (multi-brand) | MCHOSE R9 | 3837:6013 | Expected |
+| AimNGine (multi-brand) | MCHOSE V9 Pro | 291D:385D | Expected |
+| AimNGine (multi-brand) | MCHOSE V9 Pro 2 | 3837:6011 | Expected |
+| AimNGine (multi-brand) | MCHOSE V9 Turbo | 3837:600D | Expected |
+| AimNGine (multi-brand) | MCHOSE X9 | 3837:6045 | Expected |
+| AimNGine (multi-brand) | MOONDROP GM01 Pro | 35D8:0133 | Expected |
+| AimNGine (multi-brand) | Machenike L7 | 248A:FF4C | Expected |
+| AimNGine (multi-brand) | Machenike L7 | 248A:FF4E | Expected |
+| AimNGine (multi-brand) | Ninjutso Sora V1 | 248A:5B2E | Expected |
+| AimNGine (multi-brand) | Ninjutso Sora V1 | 248A:5B2F | Expected |
+| AimNGine (multi-brand) | Ninjutso Sora V2 | 1915:AE11 | Expected |
+| AimNGine (multi-brand) | Ninjutso Sora V2 | 1915:AE1C | Expected |
+| AimNGine (multi-brand) | Ninjutso Ten | 093A:E020 | Expected |
+| AimNGine (multi-brand) | Ninjutso Ten | 093A:EB01 | Expected |
+| AimNGine (multi-brand) | Poly BT600 | 047F:02EE | Detection only |
+| AimNGine (multi-brand) | Poly BT600 | 047F:02F7 | Detection only |
+| AimNGine (multi-brand) | Poly BT700 | 047F:02E6 | Detection only |
+| AimNGine (multi-brand) | Pulsar 8K | 3710:5406 | Expected |
+| AimNGine (multi-brand) | Pulsar Feinmann F01 | 3710:5404 | Expected |
+| AimNGine (multi-brand) | Pulsar Feinmann F01 Noctua | 3710:7507 | Expected |
+| AimNGine (multi-brand) | Pulsar LED 8K | 3710:5502 | Expected |
+| AimNGine (multi-brand) | Pulsar Link 2 | 3710:5504 | Expected |
+| AimNGine (multi-brand) | Pulsar Link 8K | 3710:5501 | Expected |
+| AimNGine (multi-brand) | Pulsar Pro | 3710:5405 | Expected |
+| AimNGine (multi-brand) | Pulsar TenZ | 3710:3415 | Expected |
+| AimNGine (multi-brand) | Pulsar V3 1K | 3710:5402 | Expected |
+| AimNGine (multi-brand) | Pulsar V3 8K | 3710:5403 | Expected |
+| AimNGine (multi-brand) | Pulsar X2 CrazyLight | 3710:3524 | Expected |
+| AimNGine (multi-brand) | Pulsar X2 CrazyLight Mini | 3710:3414 | Expected |
+| AimNGine (multi-brand) | Pulsar X2 V3 | 3710:3402 | Expected |
+| AimNGine (multi-brand) | Pulsar X2 V3 eS | 3710:3406 | Expected |
+| AimNGine (multi-brand) | Pulsar X2 Wired | 3710:1402 | Expected |
+| AimNGine (multi-brand) | Pulsar X2 Wireless | 25A7:FA7B | Expected |
+| AimNGine (multi-brand) | Pulsar X2 Wireless | 25A7:FA7C | Expected |
+| AimNGine (multi-brand) | Pulsar X2, X2V2, X2H, X2A, Xlite | 3554:F507 | Expected |
+| AimNGine (multi-brand) | Pulsar X2, X2V2, X2H, X2A, Xlite | 3554:F508 | Expected |
+| AimNGine (multi-brand) | Pulsar X2, X2V2, X2H, X2A, Xlite | 3554:F509 | Expected |
+| AimNGine (multi-brand) | Pulsar X2A V3 | 3710:3404 | Expected |
+| AimNGine (multi-brand) | Pulsar X2A Wired | 3710:1404 | Expected |
+| AimNGine (multi-brand) | Pulsar X2H Wired | 3710:1403 | Expected |
+| AimNGine (multi-brand) | Pulsar X2N CrazyLight | 3710:3510 | Expected |
+| AimNGine (multi-brand) | Pulsar X3 | 3710:3409 | Expected |
+| AimNGine (multi-brand) | Pulsar X3 LHD | 3710:3410 | Expected |
+| AimNGine (multi-brand) | Pulsar X3 LHD CrazyLight | 3710:3527 | Expected |
+| AimNGine (multi-brand) | Pulsar Xlite V4 | 3710:3401 | Expected |
+| AimNGine (multi-brand) | Pulsar Xlite Wired | 3710:1401 | Expected |
+| AimNGine (multi-brand) | Pulsar ZywOo The Chosen X | 3710:7401 | Expected |
+| AimNGine (multi-brand) | RY6601 (Xinmeng M3) | 3151:503C | Expected |
+| AimNGine (multi-brand) | RY6601 (Xinmeng M3) | 3151:5043 | Expected |
+| AimNGine (multi-brand) | RY6601 (Xinmeng M3) | 3151:5045 | Expected |
+| AimNGine (multi-brand) | Rapoo VT2 | 24AE:1422 | Expected |
+| AimNGine (multi-brand) | Rapoo VT2 | 24AE:4622 | Expected |
+| AimNGine (multi-brand) | Rapoo VT2 Max | 24AE:1423 | Expected |
+| AimNGine (multi-brand) | Rapoo VT2 Max | 24AE:4623 | Expected |
+| AimNGine (multi-brand) | Redragon K1NG M724 | 04D9:FC7A | Expected |
+| AimNGine (multi-brand) | Redragon M719RGB Pro | 25A7:FA7E | Expected |
+| AimNGine (multi-brand) | Redragon M719RGB Pro | 25A7:FAB0 | Expected |
+| AimNGine (multi-brand) | Redragon M901 | 04D9:FC5E | Expected |
+| AimNGine (multi-brand) | Redragon M908 | 04D9:FC4D | Expected |
+| AimNGine (multi-brand) | Redragon M933-ULT | 3554:FB35 | Expected |
+| AimNGine (multi-brand) | Redragon M933-ULT | 3554:FB36 | Expected |
+| AimNGine (multi-brand) | Redragon M991, M913 | 25A7:FA07 | Expected |
+| AimNGine (multi-brand) | Redragon M991, M913 | 25A7:FA08 | Expected |
+| AimNGine (multi-brand) | Redragon Mirage M690 Pro | 258A:002E | Expected |
+| AimNGine (multi-brand) | Redragon Mirage M690 Pro | 258A:002F | Expected |
+| AimNGine (multi-brand) | Redragon Predator M612 | 04D9:FC61 | Expected |
+| AimNGine (multi-brand) | Redragon Storm M808 | 04D9:FC5F | Expected |
+| AimNGine (multi-brand) | Scyrox V8, V6 | 3554:F5F6 | Expected |
+| AimNGine (multi-brand) | Scyrox V8, V6 | 3554:F5F7 | Expected |
+| AimNGine (multi-brand) | Scyrox V8S | 3554:F515 | Expected |
+| AimNGine (multi-brand) | Scyrox V8S | 3554:F517 | Expected |
+| AimNGine (multi-brand) | Skullcandy Crusher PLYR 720 | 34F0:5310 | Expected |
+| AimNGine (multi-brand) | Skullcandy PLYR | 34F0:3210 | Expected |
+| AimNGine (multi-brand) | Sony INZONE Buds | 054C:0EC2 | Expected |
+| AimNGine (multi-brand) | Sony INZONE H5 | 054C:0EBF | Expected |
+| AimNGine (multi-brand) | Sony INZONE H9 II | 054C:0FA8 | Expected |
+| AimNGine (multi-brand) | Sprime PM1 | 1915:AC11 | Expected |
+| AimNGine (multi-brand) | Sprime PM1 | 1915:AC12 | Expected |
+| AimNGine (multi-brand) | Sprime PM1 | 1915:AC13 | Expected |
+| AimNGine (multi-brand) | Sprime PM1 | 1915:AC1C | Expected |
+| AimNGine (multi-brand) | Unius Black Lotus | 373E:003C | Expected |
+| AimNGine (multi-brand) | Unius Black Lotus | 373E:003D | Expected |
+| AimNGine (multi-brand) | VAXEE AX Wireless | 3057:1005 | Expected |
+| AimNGine (multi-brand) | VAXEE E1 Wireless | 3057:1010 | Expected |
+| AimNGine (multi-brand) | VAXEE E1 Wireless | 3057:2001 | Expected |
+| AimNGine (multi-brand) | VAXEE Wireless | 3057:0005 | Expected |
+| AimNGine (multi-brand) | VAXEE Wireless | 3057:1001 | Expected |
+| AimNGine (multi-brand) | VAXEE Wireless | 3057:1002 | Expected |
+| AimNGine (multi-brand) | VAXEE Wireless | 3057:2002 | Expected |
+| AimNGine (multi-brand) | VAXEE XE V2 Wireless | 3057:1012 | Expected |
+| AimNGine (multi-brand) | VAXEE XE Wireless | 3057:1003 | Expected |
+| AimNGine (multi-brand) | VAXEE XE-S Wireless | 3057:1007 | Expected |
+| AimNGine (multi-brand) | VAXEE XE-S-L Wireless | 3057:1008 | Expected |
+| AimNGine (multi-brand) | VAXEE x Ninjutso Sora Wireless | 3057:1009 | Expected |
+| AimNGine (multi-brand) | VGN Dragonfly F2 Master+ | 3554:FB56 | Expected |
+| AimNGine (multi-brand) | VGN Dragonfly F2 Master+ | 3554:FB57 | Expected |
+| AimNGine (multi-brand) | VGN OMNISOUND | 372E:10BB | Expected |
+| AimNGine (multi-brand) | VXE R1 NK, ATK NearLink | 373B:1216 | Expected |
+| AimNGine (multi-brand) | VXE R1 SE+, R1 Pro, R1 Pro Max | 3554:F58F | Expected |
+| AimNGine (multi-brand) | VXE R1, R1 Pro, R1 Pro Max | 3554:F502 | Expected |
+| AimNGine (multi-brand) | VXE R1, R1 Pro, R1 Pro Max | 3554:F503 | Expected |
+| AimNGine (multi-brand) | VXE R1, R1 Pro, R1 Pro Max | 3554:F505 | Expected |
+| AimNGine (multi-brand) | VXE R1, R1 Pro, R1 Pro Max | 3554:F506 | Expected |
+| AimNGine (multi-brand) | VXE R1, R1 Pro, R1 Pro Max | 3554:F50A | Expected |
+| AimNGine (multi-brand) | VXE R1, R1 Pro, R1 Pro Max | 3554:F50B | Expected |
+| AimNGine (multi-brand) | VXE R1, R1 Pro, R1 Pro Max | 3554:F58A | Expected |
+| AimNGine (multi-brand) | VXE R1, R1 Pro, R1 Pro Max | 3554:F58C | Expected |
+| AimNGine (multi-brand) | VXE R1, R1 Pro, R1 Pro Max | 3554:F58D | Expected |
+| AimNGine (multi-brand) | VXE R1, R1 Pro, R1 Pro Max | 3554:F58E | Expected |
+| AimNGine (multi-brand) | VXE R1, R1 Pro, R1 Pro Max | 3554:FB12 | Expected |
+| AimNGine (multi-brand) | Vancer Akitsu 3395 | 373E:0009 | Expected |
+| AimNGine (multi-brand) | Vancer Akitsu 3395 | 373E:000A | Expected |
+| AimNGine (multi-brand) | Vancer Akitsu Medium 3950 | 373E:0066 | Expected |
+| AimNGine (multi-brand) | Vancer Akitsu Medium 3950 | 373E:0067 | Expected |
+| AimNGine (multi-brand) | WLMouse Beast Max | 36A7:A880 | Expected |
+| AimNGine (multi-brand) | WLMouse Beast Max | 36A7:A881 | Expected |
+| AimNGine (multi-brand) | WLMouse Beast Mini | 36A7:A885 | Expected |
+| AimNGine (multi-brand) | WLMouse Beast Mini | 36A7:A886 | Expected |
+| AimNGine (multi-brand) | WLMouse Beast X | 36A7:A883 | Expected |
+| AimNGine (multi-brand) | WLMouse Beast X | 36A7:A884 | Expected |
+| AimNGine (multi-brand) | ZOWIE EC-CW | 04A5:8005 | Expected |
+| AimNGine (multi-brand) | ZOWIE EC-CW | 04A5:8006 | Expected |
+| AimNGine (multi-brand) | ZYGEN NP-01 Ergo Wireless | 3057:1015 | Expected |
+| AimNGine (multi-brand) | ZYGEN NP-01 Wireless | 3057:1006 | Expected |
+| AimNGine (multi-brand) | ZYGEN NP-01S Ergo Wireless | 3057:1013 | Expected |
+| AimNGine (multi-brand) | ZYGEN NP-01S V2 Wireless | 3057:1011 | Expected |
+| AimNGine (multi-brand) | ZYGEN NP-01S V3 Wireless | 3057:1014 | Expected |
+| AimNGine (multi-brand) | ZYGEN NP-01S Wireless | 3057:1004 | Expected |
+| AimNGine (multi-brand) | Zaopin Z1 Pro Max, Z2 | 3554:F527 | Expected |
+| AimNGine (multi-brand) | Zaopin Z1 Pro, Z1 Pro Max, Z2 | 3554:F524 | Expected |
+| AimNGine (multi-brand) | Zaopin Z1 Pro, Z1 Pro Max, Z2 | 3554:F526 | Expected |
 | Cooler Master | AMD Radeon RX 6000 | 2516:014D | Expected |
 | Cooler Master | AMD Radeon RX 6900 | 2516:015B | Expected |
 | Cooler Master | Cooler Master ARGB Gen 2 A1 | 2516:0173 | Expected |
@@ -2415,10 +2772,13 @@ The driver reports temperature and power for these brands’ NVIDIA graphics car
 | Cooler Master | Cooler Master MK850 | 2516:0069 | Expected |
 | Cooler Master | Cooler Master MM530 | 2516:0065 | Expected |
 | Cooler Master | Cooler Master MM531 | 2516:0097 | Detection only |
+| Cooler Master | Cooler Master MM710 | 2516:012F | Expected |
 | Cooler Master | Cooler Master MM711 | 2516:0101 | Expected |
 | Cooler Master | Cooler Master MM712 | 2516:0169 | Expected |
+| Cooler Master | Cooler Master MM712 / MM731 | 2516:01B7 | Expected |
 | Cooler Master | Cooler Master MM720 | 2516:0141 | Expected |
 | Cooler Master | Cooler Master MM730 | 2516:0165 | Expected |
+| Cooler Master | Cooler Master MM731 | 2516:0167 | Expected |
 | Cooler Master | Cooler Master MP750 Large | 2516:0107 | Expected |
 | Cooler Master | Cooler Master MP750 Medium | 2516:0105 | Expected |
 | Cooler Master | Cooler Master MP750 XL | 2516:0109 | Expected |
@@ -2721,11 +3081,77 @@ The driver reports temperature and power for these brands’ NVIDIA graphics car
 | Endorfy and SPC Gear | Endorfy VIRO Wireless | 3738:00F0 | Detection only |
 | Endorfy and SPC Gear | Endorfy Wireless | 3299:006E | Expected |
 | Endorfy and SPC Gear | Endorfy Wireless | 3299:0074 | Expected |
+| Endorfy and SPC Gear | SPC Gear GK550 Omnis | 0C45:8508 | Detection only |
 | Endorfy and SPC Gear | SPC Gear GK630K | 3299:4E5A | Detection only |
 | Endorfy and SPC Gear | SPC Gear GK630K | 3299:4E5B | Expected |
 | Endorfy and SPC Gear | SPC Gear GK650K | 3299:4E93 | Expected |
 | Endorfy and SPC Gear | SPC Gear GK650K Omnis | 3299:4E9C | Detection only |
 | Endorfy and SPC Gear | SPC Gear LIX Plus Wireless | 3299:5406 | Expected |
+| Endorfy and SPC Gear | SPC Gear SM950 | 3299:4E55 | Detection only |
+| Game controllers | 8BitDo Ultimate 2 Wireless | 2DC8:310B | Expected |
+| Game controllers | 8BitDo Ultimate 2 Wireless | 2DC8:6013 | Expected |
+| Game controllers | 8BitDo Ultimate 3C+ | 2DC8:2069 | Expected |
+| Game controllers | ASUS ROG Raikiri II | 0B05:1C91 | Expected |
+| Game controllers | ASUS ROG Raikiri II (2.4 GHz) | 0B05:1C92 | Expected |
+| Game controllers | BEITONG KP40D | 20BC:515C | Expected |
+| Game controllers | BIGBIG WON Rainbow 2 Pro, Black Shark | 413D:2104 | Expected |
+| Game controllers | Flydigi Apex 5 | 37D7:2501 | Expected |
+| Game controllers | Flydigi Apex 6 | 37D7:2502 | Expected |
+| Game controllers | Flydigi Vader 5 Pro | 37D7:2401 | Expected |
+| Game controllers | GameSir Cyclone 2 | 3537:101D | Expected |
+| Game controllers | GameSir Cyclone 2 | 3537:1053 | Expected |
+| Game controllers | GameSir Cyclone 2 (2.4 GHz) | 3537:100B | Expected |
+| Game controllers | GameSir Cyclone 2 (2.4 GHz) | 3537:102A | Expected |
+| Game controllers | GameSir G7 Pro 8K PC | 3537:0913 | Expected |
+| Game controllers | GameSir G7 Pro 8K PC | 3537:1032 | Expected |
+| Game controllers | GameSir G7 Pro 8K PC | 3537:1034 | Expected |
+| Game controllers | GameSir G7 Pro 8K PC | 3537:10B7 | Expected |
+| Game controllers | GameSir G7 Pro 8K PC | 3537:10C5 | Expected |
+| Game controllers | GameSir G7 Pro 8K PC | 3537:10C7 | Expected |
+| Game controllers | GameSir G7 Pro 8K PC (2.4 GHz) | 3537:0914 | Expected |
+| Game controllers | GameSir G7 Pro 8K PC (2.4 GHz) | 3537:1033 | Expected |
+| Game controllers | GameSir G7 Pro 8K PC (2.4 GHz) | 3537:1035 | Expected |
+| Game controllers | GameSir G7 Pro 8K PC (2.4 GHz) | 3537:10B9 | Expected |
+| Game controllers | GameSir G7 Pro 8K PC (2.4 GHz) | 3537:10C6 | Expected |
+| Game controllers | GameSir G7 Pro 8K PC (2.4 GHz) | 3537:10C8 | Expected |
+| Game controllers | GameSir Nova 2, Nova 2 Lite | 3537:100F | Expected |
+| Game controllers | GameSir Nova 2, Nova 2 Lite (2.4 GHz) | 3537:1098 | Expected |
+| Game controllers | GameSir Nova Vision | 3537:1141 | Expected |
+| Game controllers | GameSir Nova Vision (2.4 GHz) | 3537:10BD | Expected |
+| Game controllers | GameSir Super Nova, Tarantula Pro | 3537:103E | Expected |
+| Game controllers | LeadJoy Saber Plus | 4131:3519 | Expected |
+| Game controllers | NVIDIA SHIELD Controller | 0955:7214 | Expected |
+| Game controllers | Nintendo Joy-Con (L) | 057E:2006 | Expected |
+| Game controllers | Nintendo Joy-Con (R) | 057E:2007 | Expected |
+| Game controllers | Nintendo Switch Pro Controller | 057E:2009 | Expected |
+| Game controllers | Sony DualSense | 054C:0CE6 | Expected |
+| Game controllers | Sony DualSense Edge | 054C:0DF2 | Expected |
+| Game controllers | Sony DualShock 4 | 054C:05C4 | Expected |
+| Game controllers | Sony DualShock 4 (2016) | 054C:09CC | Expected |
+| Game controllers | Sony DualShock 4 USB Wireless Adapter | 054C:0BA0 | Expected |
+| Game controllers | Steam Controller | 28DE:1302 | Expected |
+| Game controllers | Steam Controller (2.4 GHz) | 28DE:1304 | Expected |
+| Game controllers | Steam Controller (2.4 GHz) | 28DE:1305 | Expected |
+| Game controllers | Steam Controller (2015) | 28DE:1142 | Expected |
+| Game controllers | Xbox 360 Controller | 045E:028E | Expected |
+| Game controllers | Xbox 360 Wireless Receiver | 045E:0719 | Expected |
+| Game controllers | Xbox Adaptive Controller | 045E:0B0A | Expected |
+| Game controllers | Xbox Adaptive Controller | 045E:0B0C | Expected |
+| Game controllers | Xbox Adaptive Controller | 045E:0B21 | Expected |
+| Game controllers | Xbox Elite Controller | 045E:02E3 | Expected |
+| Game controllers | Xbox Elite Series 2 | 045E:0B00 | Expected |
+| Game controllers | Xbox Elite Series 2 | 045E:0B05 | Expected |
+| Game controllers | Xbox Elite Series 2 | 045E:0B22 | Expected |
+| Game controllers | Xbox One Controller | 045E:02D1 | Expected |
+| Game controllers | Xbox One Controller | 045E:02DD | Expected |
+| Game controllers | Xbox One S Controller | 045E:02E0 | Expected |
+| Game controllers | Xbox One S Controller | 045E:02EA | Expected |
+| Game controllers | Xbox One S Controller | 045E:02FD | Expected |
+| Game controllers | Xbox One S Controller | 045E:0B20 | Expected |
+| Game controllers | Xbox Wireless Adapter | 045E:02E6 | Expected |
+| Game controllers | Xbox Wireless Adapter | 045E:02FE | Expected |
+| Game controllers | Xbox Wireless Controller | 045E:0B12 | Expected |
+| Game controllers | Xbox Wireless Controller | 045E:0B13 | Expected |
 | Genesis | Genesis HX88 | 28F8:0001 | Detection only |
 | Genesis | Genesis Krypton 510 | 331A:5009 | Detection only |
 | Genesis | Genesis Neon 764 Black | 331A:5025 | Detection only |
@@ -2883,6 +3309,12 @@ The driver reports temperature and power for these brands’ NVIDIA graphics car
 | Logitech | Logitech PRO X SUPERLIGHT 2c | 046D:C09F | Expected |
 | Logitech | Logitech PRO X TKL | 046D:C352 | Expected |
 | Logitech | Logitech PRO X TKL Rapid | 046D:C35B | Expected |
+| MSI | MSI CLUTCH GM31 LIGHTWEIGHT WIRELESS | 0DB0:0D3B | Expected |
+| MSI | MSI CLUTCH GM31 LIGHTWEIGHT WIRELESS | 0DB0:0D3C | Expected |
+| MSI | MSI MOUSE DOCK PRO | 0DB0:1188 | Tested |
+| MSI | MSI STRIKE PRO WIRELESS | 0DB0:1620 | Expected |
+| MSI | MSI VERSA 300 ELITE WIRELESS | 0DB0:9E22 | Expected |
+| MSI | MSI VERSA PRO WIRELESS | 0DB0:1FC6 | Tested |
 | Nubi and AJAZZ | AJAZZ AK820 | 320F:505B | Expected |
 | Nubi and AJAZZ | AJAZZ AK820 Pro | 0C45:8009 | Expected |
 | Nubi and AJAZZ | AJAZZ AK820 Pro | 0C45:800A | Expected |
@@ -3066,6 +3498,8 @@ The driver reports temperature and power for these brands’ NVIDIA graphics car
 | QMK, VIA, Vial and other keyboards | Keychron Q6 HE | 3434:0B65 | Expected |
 | QMK, VIA, Vial and other keyboards | Keychron Q6 HE | 3434:0B66 | Expected |
 | QMK, VIA, Vial and other keyboards | Keychron Q6 HE 8K | 3434:1060 | Expected |
+| QMK, VIA, Vial and other keyboards | Keychron Q6 Ultra 8K | 3434:1260 | Tested |
+| QMK, VIA, Vial and other keyboards | Keychron Q6 Ultra 8K | 3434:D028 | Tested |
 | QMK, VIA, Vial and other keyboards | Kochi Hummingbird 68 | 1CA2:0901 | Expected |
 | QMK, VIA, Vial and other keyboards | MADLIONS MAD68 HE | 373B:105C | Expected |
 | QMK, VIA, Vial and other keyboards | MCHOSE Ace 68 Air II | 41E4:2120 | Expected |
@@ -3727,7 +4161,7 @@ The driver reports temperature and power for these brands’ NVIDIA graphics car
 | SteelSeries | SteelSeries Arctis 7X | 1038:12D7 | Expected |
 | SteelSeries | SteelSeries Arctis 7X+ | 1038:2216 | Expected |
 | SteelSeries | SteelSeries Arctis 9 | 1038:12C2 | Expected |
-| SteelSeries | SteelSeries Arctis 9 (nowsza) | 1038:12C4 | Expected |
+| SteelSeries | SteelSeries Arctis 9 | 1038:12C4 | Expected |
 | SteelSeries | SteelSeries Arctis GameBuds | 1038:230A | Expected |
 | SteelSeries | SteelSeries Arctis GameBuds X | 1038:2317 | Expected |
 | SteelSeries | SteelSeries Arctis Nova 3 | 1038:12EC | Expected |

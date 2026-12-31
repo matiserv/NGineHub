@@ -854,6 +854,21 @@ pub const KEY_FULL_MEDIA_TOP: Artwork = Artwork::new(
 })
 .layout(KeyLayout::Full);
 
+pub const KEY_FULL_NOTCH_REST: Artwork = Artwork::new(
+    DeviceKind::Keyboard,
+    &[],
+    (1122., 478.),
+    Picture::Svg(include_str!("../../art/keys/full-notch-rest.svg")),
+)
+.catalogue()
+.keys(Keys {
+    x: 0.01872,
+    y: 0.04393,
+    width: 0.96257,
+    columns: 22.5,
+})
+.layout(KeyLayout::Full);
+
 pub const KEY_FULL_OLED: Artwork = Artwork::new(
     DeviceKind::Keyboard,
     &[],

@@ -25,6 +25,7 @@ pub mod extensions;
 #[cfg(any(windows, target_os = "linux"))]
 pub mod fans;
 pub mod game;
+pub mod gamepad;
 #[cfg(any(windows, target_os = "linux"))]
 pub mod hid;
 pub mod i18n;
@@ -35,6 +36,7 @@ pub mod ipc;
 pub mod keys;
 pub mod layout;
 pub mod lights;
+pub mod lit;
 pub mod live;
 pub mod mailbox;
 pub mod moment;
@@ -51,9 +53,10 @@ pub mod osd_metrics;
 pub mod osd_sources;
 #[cfg(windows)]
 pub mod osd_usage;
+pub mod pacing;
+pub mod pairs;
 #[cfg(windows)]
 pub mod presentmon;
-pub mod pacing;
 pub mod privacy;
 #[cfg(windows)]
 pub mod process;
